@@ -42,6 +42,7 @@ public final class ClientLoadScreenRenderer {
     private static volatile float targetProgress01 = 0.0f;
     private static volatile String currentFilePath = "";
     private static volatile String reloadCustomReason = "";
+    private static volatile boolean scriptcraftReloadActive = false;
 
     private static float smoothedProgress01 = 0.0f;
     private static Overlay trackedOverlay = null;
@@ -144,8 +145,15 @@ public final class ClientLoadScreenRenderer {
         }
     }
 
+    public static void markScriptCraftReload() {
+        scriptcraftReloadActive = true;
+    }
+
     public static void setReloadReason(String reasonRu, String reasonEn) {
         reloadCustomReason = isRu() ? reasonRu : reasonEn;
+        if (!reloadCustomReason.isBlank()) {
+            scriptcraftReloadActive = true;
+        }
     }
 
     public static void clearReloadReason() {
@@ -162,6 +170,7 @@ public final class ClientLoadScreenRenderer {
         smoothedProgress01 = 0.0f;
         currentFilePath = "";
         reloadCustomReason = "";
+        scriptcraftReloadActive = false;
         wasReloadOverlayActive = false;
         lastRenderedScaledHeightPx = 0;
     }
@@ -189,6 +198,7 @@ public final class ClientLoadScreenRenderer {
             }
             wasReloadOverlayActive = false;
             trackedOverlay = null;
+            scriptcraftReloadActive = false;
             if (!reloadCustomReason.isEmpty()) {
                 reloadCustomReason = "";
             }
@@ -207,7 +217,7 @@ public final class ClientLoadScreenRenderer {
             }
         }
 
-        if (!downloadingActive && !hasReloadOverlay) {
+        if (!downloadingActive && !(hasReloadOverlay && scriptcraftReloadActive)) {
             lastRenderedScaledHeightPx = 0;
             return;
         }

@@ -281,10 +281,12 @@ public final class ClientResources {
         com.scriptcraft.client.geo.GeoRenderer.invalidateCaches();
         com.scriptcraft.client.geo.ScriptFakeNpcRenderer.invalidateCache();
         GuiEntityRenderer.invalidateCache();
+        ClientResourceCatalog.invalidate();
         ScriptCraft.LOGGER.info("[ScriptCraft] Ресурсы обновлены: {} файлов, GUI-картинок без перезагрузки: {}", CHANGED.size(), gui);
         CHANGED.clear();
         if (needReload) {
             // Атлас текстур блоков/предметов и запечённые модели собираются только при перезагрузке ресурсов.
+            ClientLoadScreenRenderer.markScriptCraftReload();
             Minecraft.getInstance().reloadResourcePacks();
         }
     }

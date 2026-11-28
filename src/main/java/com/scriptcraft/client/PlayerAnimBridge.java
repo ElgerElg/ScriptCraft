@@ -354,6 +354,67 @@ public final class PlayerAnimBridge {
         }
     }
 
+    // --- Воспроизведение PlayerAnimator-анимаций на GUI-превью игрока ---
+
+    private static final class PreviewAnimState {
+        String animId = "";
+        long lastTickMs = 0L;
+    }
+
+    private static final java.util.Map<AbstractClientPlayer, PreviewAnimState> PREVIEW_STATES = new java.util.WeakHashMap<>();
+
+    public static void applyPreviewAnimation(AbstractClientPlayer player, String rawId) {
+        if (player == null) return;
+        ModifierLayer<IAnimation> layer = getLayerById(player, LAYER_ID);
+        if (layer == null) return;
+        String spec = rawId == null ? "" : rawId.strip();
+        PreviewAnimState st = PREVIEW_STATES.computeIfAbsent(player, p -> new PreviewAnimState());
+        if (spec.isEmpty()) {
+            if (!st.animId.isEmpty() || layer.getAnimation() != null) {
+                st.animId = "";
+                layer.setAnimation(null);
+            }
+            return;
+        }
+        long nowMs = System.currentTimeMillis();
+        if (!spec.equals(st.animId) || layer.getAnimation() == null) {
+            ResourceLocation id = normalizeId(spec);
+            KeyframeAnimation anim = id == null ? null : resolveAnimation(id);
+            st.animId = spec;
+            st.lastTickMs = nowMs;
+            if (anim != null) {
+                KeyframeAnimationPlayer playerAnim = new KeyframeAnimationPlayer(anim);
+                playerAnim.setFirstPersonMode(FirstPersonMode.DISABLED);
+                layer.setAnimation(playerAnim);
+            } else {
+                layer.setAnimation(null);
+            }
+            return;
+        }
+        if (st.lastTickMs <= 0L) {
+            st.lastTickMs = nowMs;
+            return;
+        }
+        long elapsed = nowMs - st.lastTickMs;
+        int ticks = (int) Math.min(10L, elapsed / 50L);
+        if (ticks > 0) {
+            st.lastTickMs += ticks * 50L;
+            for (int i = 0; i < ticks; i++) {
+                layer.tick();
+            }
+            if (layer.getAnimation() == null || !layer.isActive()) {
+                // Зацикливаем превью-анимацию в GUI, если она закончилась
+                ResourceLocation id = normalizeId(spec);
+                KeyframeAnimation anim = id == null ? null : resolveAnimation(id);
+                if (anim != null) {
+                    KeyframeAnimationPlayer playerAnim = new KeyframeAnimationPlayer(anim);
+                    playerAnim.setFirstPersonMode(FirstPersonMode.DISABLED);
+                    layer.setAnimation(playerAnim);
+                }
+            }
+        }
+    }
+
     // --- Штатное воспроизведение анимаций из скриптов ---
 
     public static void play(UUID targetUuid, String rawId, boolean firstPerson, float speed, int fadeTicks) {

@@ -2863,6 +2863,7 @@ public final class ScriptParser {
             "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch",
             "on_hover", "on-hover", "hover_run", "hover-run",
             "skin", "model", "auto", "slim", "alex", "wide", "steve", "classic", "overlay", "no", "without",
+            "anim", "animation", "player_anim", "player-anim",
             "yaw", "rotate", "rotation", "pitch", "roll", "spin", "look", "clip",
             "baby", "child", "sneak", "sneaking", "crouch", "crouching", "walk", "walking", "nametag", "nbt",
             "with", "weapon", "hand", "mainhand", "offhand", "shield", "helmet", "head", "chestplate", "chest", "leggings", "legs", "boots", "feet"
@@ -2872,7 +2873,7 @@ public final class ScriptParser {
             Map.entry("text", Set.of("at", "anchor", "color", "shadow", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
-            Map.entry("button", Set.of("at", "size", "anchor", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "layer", "id", "tooltip", "hover",
+            Map.entry("button", Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "layer", "id", "tooltip", "hover",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
             Map.entry("image", Set.of("at", "size", "texture", "anchor", "color", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "frames", "fps", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
@@ -2888,11 +2889,11 @@ public final class ScriptParser {
                     "background", "fill", "text", "shadow", "hidden", "tooltip", "hover",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
             Map.entry("hotbar", Set.of("at", "size", "anchor", "color", "no", "layer", "id", "spacing")),
-            Map.entry("input", Set.of("at", "size", "anchor", "color", "layer", "id", "value", "placeholder", "hint", "max", "length", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
+            Map.entry("input", Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "value", "placeholder", "hint", "max", "length", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
-            Map.entry("slider", Set.of("at", "size", "anchor", "color", "layer", "id", "from", "to", "min", "max", "value", "step", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
+            Map.entry("slider", Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "from", "to", "min", "max", "value", "step", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
-            Map.entry("toggle", Set.of("at", "size", "anchor", "color", "layer", "id", "value", "checked", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
+            Map.entry("toggle", Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "value", "checked", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
             Map.entry("entity", ENTITY_OPT_SET));
 
@@ -3025,6 +3026,8 @@ public final class ScriptParser {
         int boxRadius = 0;
         boolean boxHoriz = false;
         boolean boxBlur = false;
+        int styleBg = 0;
+        boolean styleChanged = false;
         double elScale = kind.equals("entity") ? 0.0 : 1.0;
         double elHoverScale = 1.0;
         double elRotation = 0.0;
@@ -3047,6 +3050,7 @@ public final class ScriptParser {
         int entLookX = 0, entLookY = 0;
         boolean entClip = false, entBaby = false, entSneaking = false, entWalk = false, entNametag = false;
         String entNbt = "";
+        String entAnim = "";
         Map<String, String> entEquip = new LinkedHashMap<>();
         while (idx < t.size()) {
             String opt = word(t, idx);
@@ -3223,15 +3227,19 @@ public final class ScriptParser {
                     direction = d;
                     idx += 2;
                 }
-                case "background" -> {
+                case "background", "bg" -> {
                     // background #80000000 | background "ns:textures/gui/bar_bg.png" | background none
                     if (idx + 1 < t.size() && t.get(idx + 1).quoted()) {
                         backgroundTexture = t.get(idx + 1).value();
                     } else if (word(t, idx + 1).equals("none")) {
                         backgroundColor = 0;
                         backgroundTexture = "";
+                        styleBg = 0;
                     } else {
-                        backgroundColor = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                        int c = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                        backgroundColor = c;
+                        styleBg = c;
+                        styleChanged = true;
                     }
                     idx += 2;
                 }
@@ -3249,12 +3257,14 @@ public final class ScriptParser {
                     barText = quoted(t, idx + 1);
                     idx += 2;
                 }
-                case "gradient" -> {
+                case "gradient", "grad" -> {
                     boxGrad = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    styleChanged = true;
                     idx += 2;
                 }
                 case "horizontal" -> {
                     boxHoriz = true;
+                    styleChanged = true;
                     idx++;
                 }
                 case "vertical" -> {
@@ -3263,18 +3273,22 @@ public final class ScriptParser {
                 }
                 case "border" -> {
                     boxBorder = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    styleChanged = true;
                     idx += 2;
                 }
                 case "border_width", "border-width" -> {
                     boxBorderW = parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "1");
+                    styleChanged = true;
                     idx += 2;
                 }
-                case "radius" -> {
+                case "radius", "round" -> {
                     boxRadius = Math.max(0, Math.min(32, parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "0")));
+                    styleChanged = true;
                     idx += 2;
                 }
                 case "blur" -> {
                     boxBlur = true;
+                    styleChanged = true;
                     idx++;
                 }
                 case "scale", "entity_size", "entity-size" -> {
@@ -3408,6 +3422,11 @@ public final class ScriptParser {
                 }
                 case "nbt" -> {
                     entNbt = quoted(t, idx + 1);
+                    idx += 2;
+                }
+                case "anim", "animation", "player_anim", "player-anim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim \"<ns:anim>\"");
+                    entAnim = t.get(idx + 1).value();
                     idx += 2;
                 }
                 case "with" -> {
@@ -3545,6 +3564,15 @@ public final class ScriptParser {
         if (hoverCircle > 0) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("hc").append(hoverCircle).append('x').append(Integer.toHexString(hoverCircleColor & 0x00FFFFFF));
+        }
+        if (!kind.equals("box") && (styleChanged || (shadow && !kind.equals("text") && !kind.equals("bar")))) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("bx").append(new com.scriptcraft.screen.ScreenMeta.BoxStyle(
+                    styleBg, boxGrad, boxBorder, boxHoriz, boxBorderW, boxRadius, shadow, boxBlur).toExtraTag());
+        }
+        if (!entAnim.isEmpty()) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("pa").append(entAnim.replace(';', ' ').strip());
         }
         Layout layout = new Layout(x, y, w, h, anchor, color, layer);
         boolean effectiveKeep = keepOpen || kind.equals("input") || kind.equals("slider") || kind.equals("toggle");

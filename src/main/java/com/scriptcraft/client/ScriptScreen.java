@@ -338,9 +338,23 @@ public class ScriptScreen extends Screen {
                 int h = l.height() > 0 ? l.height() : 20;
                 int x = l.anchor().resolveX(this.width, w, l.x());
                 int y = l.anchor().resolveY(this.height, h, l.y());
-                Button widget = Button.builder(Component.literal(button.label()), b -> onButton(button))
-                        .bounds(x, y, w, h)
-                        .build();
+                ScreenMeta.BoxStyle btnStyle = ScreenMeta.boxStyle(button);
+                Button widget;
+                if (btnStyle != null) {
+                    int txtCol = (l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFFFFFF : (l.color() & 0x00FFFFFF);
+                    widget = new Button(x, y, w, h, Component.literal(button.label()), b -> onButton(button), s -> s.get()) {
+                        @Override
+                        protected void renderWidget(GuiGraphics g, int mx, int my, float pt) {
+                            ElementRenderer.renderBoxStyle(g, btnStyle, getX(), getY(), getWidth(), getHeight(), 0xFF3B4252, isHoveredOrFocused());
+                            g.drawCenteredString(ScriptScreen.this.font, getMessage(), getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2,
+                                    active ? txtCol : 0xFFA0A0A0);
+                        }
+                    };
+                } else {
+                    widget = Button.builder(Component.literal(button.label()), b -> onButton(button))
+                            .bounds(x, y, w, h)
+                            .build();
+                }
                 widget.active = !ScreenMeta.isDisabled(button);
                 buttons.put(element, addWidget(widget));
             } else if (element instanceof InputElement in) {
@@ -351,6 +365,9 @@ public class ScriptScreen extends Screen {
                 int y = l.anchor().resolveY(this.height, h, l.y());
                 String id = ScreenMeta.elementId(in);
                 EditBox box = new EditBox(this.font, x, y, w, h, Component.literal(in.placeholder()));
+                if (ScreenMeta.boxStyle(in) != null) {
+                    box.setBordered(false);
+                }
                 box.setMaxLength(Math.max(1, Math.min(1024, in.maxLength())));
                 box.setEditable(!ScreenMeta.isDisabled(in));
                 String val = !id.isEmpty() && inputDrafts.containsKey(id) ? inputDrafts.get(id) : in.value();
@@ -466,6 +483,10 @@ public class ScriptScreen extends Screen {
                     box.setX(l.anchor().resolveX(this.width, bw, l.x()));
                     box.setY(l.anchor().resolveY(this.height, bh, l.y()));
                 }
+                ScreenMeta.BoxStyle inStyle = ScreenMeta.boxStyle(element);
+                if (inStyle != null) {
+                    ElementRenderer.renderBoxStyle(graphics, inStyle, box.getX() - 2, box.getY() - 4, box.getWidth() + 4, box.getHeight() + 4, 0xCC111827, box.isFocused());
+                }
                 box.render(graphics, mouseX, mouseY, partialTick);
             } else if (element instanceof SliderElement sl) {
                 renderSlider(graphics, sl, mouseX, mouseY);
@@ -564,11 +585,16 @@ public class ScriptScreen extends Screen {
         boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
         int accent = (l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFF3B82F6 : l.color();
 
-        g.fill(x, y, x + w, y + h, 0xCC1E1E24);
-        g.fill(x, y, x + w, y + 1, hover ? 0xFF60A5FA : 0xFF45475A);
-        g.fill(x, y + h - 1, x + w, y + h, hover ? 0xFF60A5FA : 0xFF45475A);
-        g.fill(x, y, x + 1, y + h, hover ? 0xFF60A5FA : 0xFF45475A);
-        g.fill(x + w - 1, y, x + w, y + h, hover ? 0xFF60A5FA : 0xFF45475A);
+        ScreenMeta.BoxStyle slStyle = ScreenMeta.boxStyle(sl);
+        if (slStyle != null) {
+            ElementRenderer.renderBoxStyle(g, slStyle, x, y, w, h, 0xCC1E1E24, hover);
+        } else {
+            g.fill(x, y, x + w, y + h, 0xCC1E1E24);
+            g.fill(x, y, x + w, y + 1, hover ? 0xFF60A5FA : 0xFF45475A);
+            g.fill(x, y + h - 1, x + w, y + h, hover ? 0xFF60A5FA : 0xFF45475A);
+            g.fill(x, y, x + 1, y + h, hover ? 0xFF60A5FA : 0xFF45475A);
+            g.fill(x + w - 1, y, x + w, y + h, hover ? 0xFF60A5FA : 0xFF45475A);
+        }
 
         int fillW = (int) Math.round((w - 2) * norm);
         if (fillW > 0) {
@@ -593,11 +619,16 @@ public class ScriptScreen extends Screen {
         boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
         int onColor = (l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFF22C55E : l.color();
 
-        g.fill(x, y, x + w, y + h, hover ? 0xCC2A2B36 : 0xB0181920);
-        g.fill(x, y, x + w, y + 1, 0xFF45475A);
-        g.fill(x, y + h - 1, x + w, y + h, 0xFF45475A);
-        g.fill(x, y, x + 1, y + h, 0xFF45475A);
-        g.fill(x + w - 1, y, x + w, y + h, 0xFF45475A);
+        ScreenMeta.BoxStyle tgStyle = ScreenMeta.boxStyle(tg);
+        if (tgStyle != null) {
+            ElementRenderer.renderBoxStyle(g, tgStyle, x, y, w, h, 0xB0181920, hover);
+        } else {
+            g.fill(x, y, x + w, y + h, hover ? 0xCC2A2B36 : 0xB0181920);
+            g.fill(x, y, x + w, y + 1, 0xFF45475A);
+            g.fill(x, y + h - 1, x + w, y + h, 0xFF45475A);
+            g.fill(x, y, x + 1, y + h, 0xFF45475A);
+            g.fill(x + w - 1, y, x + w, y + h, 0xFF45475A);
+        }
 
         int swW = 24;
         int swH = Math.min(12, h - 4);

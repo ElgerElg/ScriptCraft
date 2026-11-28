@@ -69,8 +69,11 @@ public class StudioScreen extends Screen {
     private static final int TOOL_H = 22;
 
     private enum Drag { NONE, MOVE, N, S, E, W, NE, NW, SE, SW, TEXT, JOURNAL, VSCROLL, HSCROLL,
-        SIDEBAR_RESIZE, EXPLORER_MOVE,
+        SIDEBAR_RESIZE, EXPLORER_MOVE, EXPLORER_MARQUEE,
         PANEL_MOVE, PANEL_N, PANEL_S, PANEL_E, PANEL_W, PANEL_NE, PANEL_NW, PANEL_SE, PANEL_SW }
+
+    private static final net.minecraft.resources.ResourceLocation STUDIO_ICON =
+            new net.minecraft.resources.ResourceLocation("scriptcraft", "textures/gui/studio_icon.png");
 
     private String menu;
     private boolean catalog;
@@ -103,6 +106,8 @@ public class StudioScreen extends Screen {
     private boolean explorerFocused;
     private boolean expDragPending;
     private int expPressX, expPressY;
+    private int expMarqueeX1, expMarqueeY1, expMarqueeX2, expMarqueeY2;
+    private final java.util.Set<String> expMarqueeBase = new java.util.LinkedHashSet<>();
     private String expPressPath;
     private boolean expPressDir;
     private long lastExpClickMs;
@@ -395,8 +400,19 @@ public class StudioScreen extends Screen {
     private void renderTitle(GuiGraphics g, int mx, int my) {
         g.fill(px, py + 1, px + pw, py + TITLE, BAR);
         g.fill(px, py + TITLE - 1, px + pw, py + TITLE, EDGE);
-        g.drawString(this.font, "ScriptCraft", px + 10, py + 8, GOLD, false);
-        int x = px + 10 + this.font.width("ScriptCraft") + 12;
+        RenderSystem.enableBlend();
+        g.blit(STUDIO_ICON, px + 7, py + 5, 13, 13, 0f, 0f, 1, 1, 1, 1);
+        RenderSystem.disableBlend();
+        String brandMain = "ScriptCraft";
+        String brandTag = "STUDIO";
+        int bx = px + 24;
+        g.drawString(this.font, brandMain, bx, py + 8, GOLD, false);
+        int tagX = bx + this.font.width(brandMain) + 4;
+        int tagW = this.font.width(brandTag) + 6;
+        g.fill(tagX, py + 6, tagX + tagW, py + 17, 0xFF172B44);
+        border(g, tagX, py + 6, tagW, 11, 0xFF38BDF8);
+        g.drawString(this.font, brandTag, tagX + 3, py + 8, 0xFF7DD3FC, false);
+        int x = tagX + tagW + 10;
         int limit = px + pw - 82;
         x = tab(g, mx, my, x, Messages.get("studio.home"), StudioSession.HOME, false);
         String journalLabel = Messages.get("studio.journal");
@@ -778,14 +794,22 @@ public class StudioScreen extends Screen {
         g.fillGradient(px + 1, y, px + pw - 1, y + h, 0xFF111722, 0xFF0D111A);
         renderSidebar(g, mx, my, sbOpen, sbRight);
 
-        // Заголовок + бейдж версии + анимированный слоган
+        // Заголовок + большой логотип + эксклюзивный бейдж
         int titleY = y + Math.max(12, Math.min(26, h / 14));
-        float titleScale = homeW > 420 ? 2.2f : 1.7f;
+        float titleScale = homeW > 420 ? 2.1f : 1.65f;
+        int iconSz = homeW > 420 ? 38 : 28;
+        String title = "✦ ScriptCraft Studio ✦";
+        int scaledTitleW = Math.round(this.font.width(title) * titleScale);
+        int totalBrandW = iconSz + 10 + scaledTitleW;
+        int brandLeft = cx - totalBrandW / 2;
+        int iconY = titleY + Math.round(9 * titleScale) / 2 - iconSz / 2;
+        RenderSystem.enableBlend();
+        g.blit(STUDIO_ICON, brandLeft, iconY, iconSz, iconSz, 0f, 0f, 1, 1, 1, 1);
+        RenderSystem.disableBlend();
         g.pose().pushPose();
-        g.pose().translate(cx, titleY, 0);
+        g.pose().translate(brandLeft + iconSz + 10, titleY, 0);
         g.pose().scale(titleScale, titleScale, 1f);
-        String title = "ScriptCraft";
-        g.drawString(this.font, title, -this.font.width(title) / 2, 0, GOLD, false);
+        g.drawString(this.font, title, 0, 0, GOLD, true);
         g.pose().popPose();
 
         int accentY = titleY + Math.round(10 * titleScale) + 3;
@@ -1960,6 +1984,16 @@ public class StudioScreen extends Screen {
             }
             ry += 16;
         }
+        if (drag == Drag.EXPLORER_MARQUEE) {
+            int rx1 = Math.max(sbX + 1, Math.min(expMarqueeX1, expMarqueeX2));
+            int ry1 = Math.max(listTop, Math.min(expMarqueeY1, expMarqueeY2));
+            int rx2 = Math.min(sbX + sbW - 1, Math.max(expMarqueeX1, expMarqueeX2));
+            int ry2 = Math.min(sbY + sbH - 1, Math.max(expMarqueeY1, expMarqueeY2));
+            if (rx2 > rx1 && ry2 > ry1) {
+                g.fill(rx1, ry1, rx2, ry2, 0x3338BDF8);
+                border(g, rx1, ry1, rx2 - rx1, ry2 - ry1, 0xFF38BDF8);
+            }
+        }
         g.disableScissor();
     }
 
@@ -3101,7 +3135,13 @@ public class StudioScreen extends Screen {
                             return true;
                         }
                         if (hit.parent) {
-                            navigateDir(hit.fullPath, true);
+                            long now = System.currentTimeMillis();
+                            boolean dblClick = (now - lastExpClickMs) < 380L && "..".equals(lastExpClickPath);
+                            lastExpClickMs = now;
+                            lastExpClickPath = "..";
+                            if (dblClick) {
+                                navigateDir(hit.fullPath, true);
+                            }
                             return true;
                         }
                         if (hit.toggleX >= 0 && mx >= hit.toggleX && mx < hit.toggleX + 12) {
@@ -3163,8 +3203,16 @@ public class StudioScreen extends Screen {
                     expCtxOpen = true;
                     return true;
                 }
-                if (my > sbBarY + 34 && !hasControlDown() && !hasShiftDown()) {
-                    StudioSession.clearExplorerSelection();
+                if (my > sbBarY + 34) {
+                    expMarqueeBase.clear();
+                    if (hasControlDown() || hasShiftDown()) {
+                        expMarqueeBase.addAll(StudioSession.selectedExplorerPaths);
+                    } else {
+                        StudioSession.clearExplorerSelection();
+                    }
+                    expMarqueeX1 = expMarqueeX2 = mx;
+                    expMarqueeY1 = expMarqueeY2 = my;
+                    drag = Drag.EXPLORER_MARQUEE;
                 }
                 return true;
             }
@@ -3286,7 +3334,29 @@ public class StudioScreen extends Screen {
             }
             return true;
         }
+        if (drag == Drag.EXPLORER_MARQUEE) {
+            drag = Drag.NONE;
+            return true;
+        }
         if (drag == Drag.EXPLORER_MOVE) {
+            return true;
+        }
+        if (drag == Drag.EXPLORER_MARQUEE) {
+            expMarqueeX2 = mx;
+            expMarqueeY2 = my;
+            int ry1 = Math.min(expMarqueeY1, expMarqueeY2);
+            int ry2 = Math.max(expMarqueeY1, expMarqueeY2);
+            StudioSession.selectedExplorerPaths.clear();
+            StudioSession.selectedExplorerPaths.addAll(expMarqueeBase);
+            if (Math.abs(expMarqueeX2 - expMarqueeX1) >= 3 || Math.abs(expMarqueeY2 - expMarqueeY1) >= 3) {
+                for (SidebarHit hit : sidebarHits) {
+                    if (hit.parent) continue;
+                    if (hit.y + hit.h >= ry1 && hit.y <= ry2) {
+                        StudioSession.selectedExplorerPaths.add(hit.fullPath);
+                        StudioSession.selectedExplorerPath = hit.fullPath;
+                    }
+                }
+            }
             return true;
         }
         if (drag == Drag.SIDEBAR_RESIZE) {
@@ -3374,6 +3444,10 @@ public class StudioScreen extends Screen {
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         int mx = (int) mouseX;
         int my = (int) mouseY;
+        if (drag == Drag.EXPLORER_MARQUEE) {
+            drag = Drag.NONE;
+            return true;
+        }
         if (drag == Drag.EXPLORER_MOVE) {
             if (hover(mx, my, sbX, sbY, sbW, sbH) && !StudioSession.selectedExplorerPaths.isEmpty()) {
                 for (SidebarHit hit : sidebarHits) {

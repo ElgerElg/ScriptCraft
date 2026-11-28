@@ -155,6 +155,7 @@ public final class ScriptLoader {
         MinecraftServer server = source.getServer();
         ScriptScheduler.clear(null);
         fireScriptEvent(ScriptEvent.UNLOAD, f -> true, server);
+        HudManager.unloadAll(server);
         loadAllFromDisk();
         afterChange(source);
         fireScriptEvent(ScriptEvent.LOAD, f -> true, server);
@@ -189,6 +190,7 @@ public final class ScriptLoader {
         ScriptLog.clearRuntime();
         ScriptScheduler.clear(name);
         fireScriptEvent(ScriptEvent.UNLOAD, name::equals, source.getServer());
+        HudManager.unloadScript(name, source.getServer());
         SOURCES.put(name, fresh);
         recompile();
         afterChange(source);

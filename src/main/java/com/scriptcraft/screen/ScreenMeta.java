@@ -181,6 +181,62 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return withExtraTag(e, "dis", disabled ? "1" : "");
     }
 
+    public record BoxStyle(int bg, int grad, int border, boolean horiz, int borderW, int radius, boolean shadow, boolean blur) {
+        public String toSpec() {
+            return "box:" + (grad == 0 ? "0" : Integer.toHexString(grad))
+                    + ":" + (border == 0 ? "0" : Integer.toHexString(border))
+                    + ":" + (horiz ? "h" : "v") + ":" + borderW
+                    + ":" + radius + ":" + (shadow ? "1" : "0") + ":" + (blur ? "1" : "0");
+        }
+
+        public String toExtraTag() {
+            return Integer.toHexString(bg) + "," + Integer.toHexString(grad) + "," + Integer.toHexString(border)
+                    + "," + (horiz ? "1" : "0") + "," + borderW + "," + radius
+                    + "," + (shadow ? "1" : "0") + "," + (blur ? "1" : "0");
+        }
+    }
+
+    @Nullable
+    public static BoxStyle boxStyle(ScreenElement e) {
+        String v = tagValue(e, "bx");
+        if (v == null || v.isEmpty()) return null;
+        String[] p = v.split(",", -1);
+        if (p.length < 8) return null;
+        return new BoxStyle(
+                parseHex(p[0], 0),
+                parseHex(p[1], 0),
+                parseHex(p[2], 0),
+                "1".equals(p[3]),
+                parseIntSafe(p[4], 1),
+                parseIntSafe(p[5], 0),
+                "1".equals(p[6]),
+                "1".equals(p[7])
+        );
+    }
+
+    private static int parseHex(String s, int def) {
+        if (s == null || s.isEmpty() || "0".equals(s)) return 0;
+        try {
+            return (int) Long.parseLong(s, 16);
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    private static int parseIntSafe(String s, int def) {
+        if (s == null || s.isEmpty()) return def;
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    public static String entityAnim(ScreenElement e) {
+        String v = tagValue(e, "pa");
+        return v == null ? "" : v;
+    }
+
     public static int tweenMs(ScreenElement e) {
         String v = tagValue(e, "tw");
         if (v == null) return 0;

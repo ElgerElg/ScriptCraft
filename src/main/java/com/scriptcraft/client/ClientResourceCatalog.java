@@ -1,0 +1,188 @@
+package com.scriptcraft.client;
+
+import com.scriptcraft.ModPaths;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.registries.ForgeRegistries;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Stream;
+
+/**
+ * Клиентский каталог доступных ресурсов (текстуры, модели, анимации, звуки, предметы, сущности)
+ * для мгновенного автодополнения в редакторе скриптов и в GUI-редакторе.
+ */
+@OnlyIn(Dist.CLIENT)
+public final class ClientResourceCatalog {
+    public enum Kind {
+        ALL,
+        TEXTURE,
+        GEO_OR_ENTITY,
+        ANIMATION,
+        SOUND,
+        ITEM
+    }
+
+    public record Entry(String id, String tag, Kind kind) {
+    }
+
+    private static volatile List<Entry> cached = List.of();
+    private static volatile long lastBuildMs = 0L;
+
+    private ClientResourceCatalog() {
+    }
+
+    public static void invalidate() {
+        lastBuildMs = 0L;
+    }
+
+    private static List<Entry> entries() {
+        long now = System.currentTimeMillis();
+        if (!cached.isEmpty() && now - lastBuildMs < 5000L) {
+            return cached;
+        }
+        Map<String, Entry> map = new LinkedHashMap<>();
+
+        // 1. Кэш ресурсов сервера/мода (scriptcraft/cache/assets/<ns>/...)
+        Path assetsRoot = ModPaths.cache().resolve("assets");
+        if (Files.isDirectory(assetsRoot)) {
+            try (Stream<Path> walk = Files.walk(assetsRoot, 8)) {
+                walk.filter(Files::isRegularFile).forEach(p -> {
+                    Path rel = assetsRoot.relativize(p);
+                    if (rel.getNameCount() < 2) return;
+                    String ns = rel.getName(0).toString().toLowerCase(Locale.ROOT);
+                    StringBuilder sub = new StringBuilder();
+                    for (int i = 1; i < rel.getNameCount(); i++) {
+                        if (i > 1) sub.append('/');
+                        sub.append(rel.getName(i).toString().replace('\\', '/'));
+                    }
+                    String path = sub.toString().toLowerCase(Locale.ROOT);
+                    String full = ns + ":" + path;
+                    if (path.endsWith(".png")) {
+                        map.putIfAbsent(full, new Entry(full, "texture", Kind.TEXTURE));
+                    } else if (path.endsWith(".geo.json")) {
+                        map.putIfAbsent(full, new Entry(full, "geo", Kind.GEO_OR_ENTITY));
+                        String stem = fileStem(path, ".geo.json");
+                        if (!stem.isEmpty()) {
+                            map.putIfAbsent(ns + ":" + stem, new Entry(ns + ":" + stem, "geo", Kind.GEO_OR_ENTITY));
+                        }
+                    } else if (path.endsWith(".animation.json")) {
+                        map.putIfAbsent(full, new Entry(full, "geo-anim", Kind.GEO_OR_ENTITY));
+                        String stem = fileStem(path, ".animation.json");
+                        if (!stem.isEmpty()) {
+                            map.putIfAbsent(ns + ":" + stem, new Entry(ns + ":" + stem, "geo-anim", Kind.GEO_OR_ENTITY));
+                        }
+                    } else if ((path.startsWith("player_animation/") || path.startsWith("player_animations/")) && path.endsWith(".json")) {
+                        String stem = fileStem(path, ".json");
+                        if (!stem.isEmpty()) {
+                            map.putIfAbsent(ns + ":" + stem, new Entry(ns + ":" + stem, "anim", Kind.ANIMATION));
+                        }
+                    } else if (path.endsWith(".ogg")) {
+                        String stem = path.startsWith("sounds/") ? path.substring("sounds/".length()) : path;
+                        if (stem.endsWith(".ogg")) stem = stem.substring(0, stem.length() - 4);
+                        if (!stem.isEmpty()) {
+                            String snd = ns + ":" + stem.replace('/', '.');
+                            map.putIfAbsent(snd, new Entry(snd, "sound", Kind.SOUND));
+                        }
+                    }
+                });
+            } catch (Exception ignored) {
+            }
+        }
+
+        // 2. Зарегистрированные предметы, блоки, сущности и звуки
+        for (ResourceLocation rl : ForgeRegistries.ITEMS.getKeys()) {
+            String id = rl.toString();
+            map.putIfAbsent(id, new Entry(id, "item", Kind.ITEM));
+        }
+        for (ResourceLocation rl : ForgeRegistries.BLOCKS.getKeys()) {
+            String id = rl.toString();
+            map.putIfAbsent(id, new Entry(id, "block", Kind.ITEM));
+        }
+        for (ResourceLocation rl : ForgeRegistries.ENTITY_TYPES.getKeys()) {
+            String id = rl.toString();
+            map.putIfAbsent(id, new Entry(id, "entity", Kind.GEO_OR_ENTITY));
+        }
+        for (ResourceLocation rl : ForgeRegistries.SOUND_EVENTS.getKeys()) {
+            String id = rl.toString();
+            map.putIfAbsent(id, new Entry(id, "sound", Kind.SOUND));
+        }
+
+        // 3. Встроенные GUI-текстуры из ResourceManager (только textures/gui и textures/item)
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getResourceManager() != null) {
+            try {
+                for (ResourceLocation rl : mc.getResourceManager().listResources("textures/gui", p -> p.getPath().endsWith(".png")).keySet()) {
+                    String id = rl.toString();
+                    map.putIfAbsent(id, new Entry(id, "texture", Kind.TEXTURE));
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        cached = List.copyOf(map.values());
+        lastBuildMs = now;
+        return cached;
+    }
+
+    private static String fileStem(String path, String suffix) {
+        int slash = path.lastIndexOf('/');
+        String name = slash >= 0 ? path.substring(slash + 1) : path;
+        if (!name.endsWith(suffix)) return "";
+        return name.substring(0, name.length() - suffix.length());
+    }
+
+    public static List<Entry> suggest(String query, Kind filter, int limit) {
+        if (query == null) return List.of();
+        String q = query.strip().toLowerCase(Locale.ROOT);
+        if (q.isEmpty()) return List.of();
+        int colon = q.indexOf(':');
+        String qNs = colon >= 0 ? q.substring(0, colon) : "";
+        String qPath = colon >= 0 ? q.substring(colon + 1) : q;
+
+        List<Entry> prefixMatches = new ArrayList<>();
+        List<Entry> subMatches = new ArrayList<>();
+        for (Entry e : entries()) {
+            if (filter != null && filter != Kind.ALL && e.kind() != filter) {
+                continue;
+            }
+            String id = e.id();
+            if (colon >= 0) {
+                int ec = id.indexOf(':');
+                if (ec < 0) continue;
+                String eNs = id.substring(0, ec);
+                String ePath = id.substring(ec + 1);
+                if (!eNs.equals(qNs) && !eNs.startsWith(qNs)) continue;
+                if (qPath.isEmpty() || ePath.startsWith(qPath)) {
+                    prefixMatches.add(e);
+                } else if (ePath.contains(qPath)) {
+                    subMatches.add(e);
+                }
+            } else {
+                if (id.startsWith(q)) {
+                    prefixMatches.add(e);
+                } else if (id.contains(q)) {
+                    subMatches.add(e);
+                }
+            }
+        }
+        List<Entry> out = new ArrayList<>(Math.min(limit, prefixMatches.size() + subMatches.size()));
+        for (Entry e : prefixMatches) {
+            if (out.size() >= limit) break;
+            out.add(e);
+        }
+        for (Entry e : subMatches) {
+            if (out.size() >= limit) break;
+            out.add(e);
+        }
+        return out;
+    }
+}

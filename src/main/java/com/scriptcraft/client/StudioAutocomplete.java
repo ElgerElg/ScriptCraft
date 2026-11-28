@@ -558,6 +558,14 @@ public final class StudioAutocomplete {
                     return suggestPlaceholders(lines, lineIdx, lastPct, phPrefix);
                 }
             }
+            int resStart = findResourceTokenStart(before);
+            String resTok = before.substring(resStart);
+            if (resTok.contains(":")) {
+                Match rm = suggestResources(resStart, resTok);
+                if (rm != null) {
+                    return rm;
+                }
+            }
             return null;
         }
 
@@ -577,7 +585,15 @@ public final class StudioAutocomplete {
             }
         }
 
-        // 4. Ввод плейсхолдера %...% вне кавычек
+        // 4. Ввод плейсхолдера %...% или ресурса namespace:path вне кавычек
+        int resStart = findResourceTokenStart(before);
+        String resTok = before.substring(resStart);
+        if (resTok.contains(":")) {
+            Match rm = suggestResources(resStart, resTok);
+            if (rm != null) {
+                return rm;
+            }
+        }
         int wordStart = findTokenStart(before);
         String word = before.substring(wordStart).toLowerCase(Locale.ROOT);
         if (word.startsWith("%")) {
@@ -1021,6 +1037,30 @@ public final class StudioAutocomplete {
             else break;
         }
         return w;
+    }
+
+    private static Match suggestResources(int tokenStart, String rawToken) {
+        List<ClientResourceCatalog.Entry> found = ClientResourceCatalog.suggest(rawToken, ClientResourceCatalog.Kind.ALL, 24);
+        if (found.isEmpty()) {
+            return null;
+        }
+        List<Item> items = new ArrayList<>(found.size());
+        for (ClientResourceCatalog.Entry e : found) {
+            items.add(new Item(e.id(), e.id(), e.id().length(), e.tag(), 0xFF38BDF8, "resource: " + e.id()));
+        }
+        return new Match(tokenStart, items);
+    }
+
+    private static int findResourceTokenStart(String before) {
+        int i = before.length();
+        while (i > 0) {
+            char c = before.charAt(i - 1);
+            if (Character.isWhitespace(c) || c == '(' || c == ')' || c == ',' || c == '"' || c == '=') {
+                break;
+            }
+            i--;
+        }
+        return i;
     }
 
     private static int findTokenStart(String before) {

@@ -198,7 +198,9 @@ public final class StudioGuiEditor {
         public String text = ""; // text, button label, image texture, slot item, slider/toggle label, bar text, entity id / player skin
         public boolean shadow = false;
 
-        // Box properties
+        // Box / Style properties
+        public int styleBg = 0;
+        public boolean styleChanged = false;
         public int boxGrad = 0;
         public int boxBorder = 0;
         public int boxBorderW = 1;
@@ -236,6 +238,7 @@ public final class StudioGuiEditor {
         public boolean entWalk = false;
         public boolean entNametag = false;
         public String entNbt = "";
+        public String entAnim = "";
         public String entWeapon = "";
         public String entOffhand = "";
         public String entHelmet = "";
@@ -320,6 +323,8 @@ public final class StudioGuiEditor {
             c.colorSet = colorSet;
             c.text = text;
             c.shadow = shadow;
+            c.styleBg = styleBg;
+            c.styleChanged = styleChanged;
             c.boxGrad = boxGrad;
             c.boxBorder = boxBorder;
             c.boxBorderW = boxBorderW;
@@ -353,6 +358,7 @@ public final class StudioGuiEditor {
             c.entWalk = entWalk;
             c.entNametag = entNametag;
             c.entNbt = entNbt;
+            c.entAnim = entAnim;
             c.entWeapon = entWeapon;
             c.entOffhand = entOffhand;
             c.entHelmet = entHelmet;
@@ -440,6 +446,8 @@ public final class StudioGuiEditor {
         boolean placed = false;
         int scroll = 0;
         int maxScroll = 0;
+        int horizScroll = 0;
+        int maxHorizScroll = 0;
 
         FloatingDock(String id, int w, int h) {
             this.id = id;
@@ -490,6 +498,7 @@ public final class StudioGuiEditor {
         DOCK_MOVE,
         DOCK_RESIZE_H,
         CANVAS_PAN,
+        MARQUEE,
         NODE_MOVE,
         NODE_N, NODE_S, NODE_E, NODE_W, NODE_NE, NODE_NW, NODE_SE, NODE_SW
     }
@@ -500,6 +509,8 @@ public final class StudioGuiEditor {
     private static final List<ParsedScreenBlock> screens = new ArrayList<>();
     private static int activeScreenIdx = 0;
     private static int selectedNodeIdx = -1;
+    private static final Set<Integer> selectedNodes = new LinkedHashSet<>();
+    private static final List<GuiNode> CLIPBOARD = new ArrayList<>();
     private static boolean dirtyOnCanvas = false;
     private static final Map<String, String> fileOptions = new LinkedHashMap<>();
 
@@ -543,6 +554,8 @@ public final class StudioGuiEditor {
     private static int dragStartMouseX, dragStartMouseY;
     private static float dragStartPanX, dragStartPanY;
     private static int dragStartX, dragStartY, dragStartW, dragStartH;
+    private static int marqueeStartVX, marqueeStartVY, marqueeCurVX, marqueeCurVY;
+    private static final List<int[]> multiDragStarts = new ArrayList<>();
 
     // Геометрия последнего кадра
     private static int viewX, viewY, viewW, viewH;
@@ -551,6 +564,10 @@ public final class StudioGuiEditor {
     private static int stageX, stageY, stageW, stageH;
     private static String hoverTip = null;
     private static int hoverTipX, hoverTipY;
+    private static int acX, acY, acW;
+    private static int acFieldSel = 0;
+    private static List<ClientResourceCatalog.Entry> acFieldItems = List.of();
+    private static final List<HitBtn> acHits = new ArrayList<>();
 
     private static final List<HitBtn> topHits = new ArrayList<>();
     private static final List<HitBtn> dropdownHits = new ArrayList<>();
@@ -667,6 +684,8 @@ public final class StudioGuiEditor {
 
     private static void selectNode(ScriptDocument doc, int idx) {
         selectedNodeIdx = idx;
+        selectedNodes.clear();
+        if (idx >= 0) selectedNodes.add(idx);
         ParsedScreenBlock scr = activeScreen();
         if (doc != null && scr != null && idx >= 0 && idx < scr.nodes.size()) {
             GuiNode n = scr.nodes.get(idx);
@@ -1184,8 +1203,11 @@ public final class StudioGuiEditor {
                         }
                         idx += 2;
                     }
-                    case "gradient" -> {
-                        if (idx + 1 < t.size()) n.boxGrad = parseColorSafe(t.get(idx + 1).value(), 0);
+                    case "gradient", "grad" -> {
+                        if (idx + 1 < t.size()) {
+                            n.boxGrad = parseColorSafe(t.get(idx + 1).value(), 0);
+                            n.styleChanged = true;
+                        }
                         idx += 2;
                     }
                     case "border" -> {
@@ -1194,16 +1216,23 @@ public final class StudioGuiEditor {
                                 n.listBorderColor = word(t, idx + 1).equals("none") ? 0 : parseColorSafe(t.get(idx + 1).value(), ListElement.DEFAULT_BORDER);
                             } else {
                                 n.boxBorder = parseColorSafe(t.get(idx + 1).value(), 0);
+                                n.styleChanged = true;
                             }
                         }
                         idx += 2;
                     }
                     case "border_width", "border-width" -> {
-                        if (idx + 1 < t.size()) n.boxBorderW = Math.max(0, Math.min(16, parseIntSafe(t.get(idx + 1).value(), 1)));
+                        if (idx + 1 < t.size()) {
+                            n.boxBorderW = Math.max(0, Math.min(16, parseIntSafe(t.get(idx + 1).value(), 1)));
+                            n.styleChanged = true;
+                        }
                         idx += 2;
                     }
-                    case "radius" -> {
-                        if (idx + 1 < t.size()) n.boxRadius = Math.max(0, Math.min(32, parseIntSafe(t.get(idx + 1).value(), 0)));
+                    case "radius", "round" -> {
+                        if (idx + 1 < t.size()) {
+                            n.boxRadius = Math.max(0, Math.min(32, parseIntSafe(t.get(idx + 1).value(), 0)));
+                            n.styleChanged = true;
+                        }
                         idx += 2;
                     }
                     case "shadow" -> {
@@ -1212,6 +1241,7 @@ public final class StudioGuiEditor {
                     }
                     case "blur" -> {
                         n.boxBlur = true;
+                        n.styleChanged = true;
                         idx++;
                     }
                     case "horizontal" -> {
@@ -1348,13 +1378,18 @@ public final class StudioGuiEditor {
                         if (idx + 1 < t.size()) {
                             if ("list".equals(n.kind)) {
                                 n.listBgColor = word(t, idx + 1).equals("none") ? 0 : parseColorSafe(t.get(idx + 1).value(), ListElement.DEFAULT_BG);
-                            } else if (t.get(idx + 1).quoted()) {
-                                n.barBgTex = t.get(idx + 1).value();
-                            } else if (word(t, idx + 1).equals("none")) {
-                                n.barBgColor = 0;
-                                n.barBgTex = "";
+                            } else if ("bar".equals(n.kind)) {
+                                if (t.get(idx + 1).quoted()) {
+                                    n.barBgTex = t.get(idx + 1).value();
+                                } else if (word(t, idx + 1).equals("none")) {
+                                    n.barBgColor = 0;
+                                    n.barBgTex = "";
+                                } else {
+                                    n.barBgColor = parseColorSafe(t.get(idx + 1).value(), 0x80000000);
+                                }
                             } else {
-                                n.barBgColor = parseColorSafe(t.get(idx + 1).value(), 0x80000000);
+                                n.styleBg = word(t, idx + 1).equals("none") ? 0 : parseColorSafe(t.get(idx + 1).value(), 0xCC111827);
+                                n.styleChanged = true;
                             }
                         }
                         idx += 2;
@@ -1520,6 +1555,10 @@ public final class StudioGuiEditor {
                     }
                     case "nbt" -> {
                         if (idx + 1 < t.size()) n.entNbt = t.get(idx + 1).value();
+                        idx += 2;
+                    }
+                    case "anim", "animation", "player_anim", "player-anim" -> {
+                        if (idx + 1 < t.size()) n.entAnim = t.get(idx + 1).value();
                         idx += 2;
                     }
                     case "with" -> idx++;
@@ -2175,6 +2214,8 @@ public final class StudioGuiEditor {
                 sb.append(" at ").append(n.x).append(' ').append(n.y);
                 sb.append(" size ").append(Math.max(1, n.w)).append('x').append(Math.max(1, n.h));
                 sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
+                if (n.colorSet && n.color != 0xFFFFFFFF) sb.append(" color ").append(formatHexColor(n.color, false));
+                appendStyleOptions(sb, n);
             }
             case "image" -> {
                 sb.append("image \"").append(escapeQuotes(n.text)).append("\"");
@@ -2238,6 +2279,8 @@ public final class StudioGuiEditor {
                 if (!n.placeholder.isEmpty()) sb.append(" placeholder \"").append(escapeQuotes(n.placeholder)).append("\"");
                 if (!n.inputValue.isEmpty()) sb.append(" value \"").append(escapeQuotes(n.inputValue)).append("\"");
                 if (n.maxLength != 64) sb.append(" length ").append(n.maxLength);
+                if (n.colorSet && n.color != 0xFFFFFFFF) sb.append(" color ").append(formatHexColor(n.color, false));
+                appendStyleOptions(sb, n);
             }
             case "slider" -> {
                 sb.append("slider \"").append(escapeQuotes(n.text)).append("\"");
@@ -2246,6 +2289,8 @@ public final class StudioGuiEditor {
                 sb.append(" at ").append(n.x).append(' ').append(n.y);
                 sb.append(" size ").append(Math.max(1, n.w)).append('x').append(Math.max(1, n.h));
                 sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
+                if (n.colorSet && n.color != 0xFFFFFFFF) sb.append(" color ").append(formatHexColor(n.color, false));
+                appendStyleOptions(sb, n);
             }
             case "toggle" -> {
                 sb.append("toggle \"").append(escapeQuotes(n.text)).append("\"");
@@ -2253,6 +2298,8 @@ public final class StudioGuiEditor {
                 sb.append(" at ").append(n.x).append(' ').append(n.y);
                 sb.append(" size ").append(Math.max(1, n.w)).append('x').append(Math.max(1, n.h));
                 sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
+                if (n.colorSet && n.color != 0xFFFFFFFF) sb.append(" color ").append(formatHexColor(n.color, false));
+                appendStyleOptions(sb, n);
             }
             case "entity", "player" -> {
                 boolean isPl = "player".equals(n.kind);
@@ -2300,6 +2347,7 @@ public final class StudioGuiEditor {
                 if (!n.entLeggings.isEmpty()) sb.append(" leggings ").append(n.entLeggings);
                 if (!n.entBoots.isEmpty()) sb.append(" boots ").append(n.entBoots);
                 if (!n.entNbt.isEmpty()) sb.append(" nbt \"").append(escapeQuotes(n.entNbt)).append("\"");
+                if (!n.entAnim.isEmpty()) sb.append(" anim \"").append(escapeQuotes(n.entAnim)).append("\"");
             }
             case "list" -> {
                 sb.append("list");
@@ -2374,6 +2422,21 @@ public final class StudioGuiEditor {
             sb.append(':');
         }
         return sb.toString();
+    }
+
+    private static void appendStyleOptions(StringBuilder sb, GuiNode n) {
+        if (n.styleBg != 0) sb.append(" bg ").append(formatHexColor(n.styleBg, true));
+        if (n.boxGrad != 0) {
+            sb.append(" gradient ").append(formatHexColor(n.boxGrad, true));
+            if (n.boxHoriz) sb.append(" horizontal");
+        }
+        if (n.boxBorder != 0) {
+            sb.append(" border ").append(formatHexColor(n.boxBorder, true));
+            if (n.boxBorderW != 1) sb.append(" border_width ").append(n.boxBorderW);
+        }
+        if (n.boxRadius > 0) sb.append(" radius ").append(n.boxRadius);
+        if (n.shadow) sb.append(" shadow");
+        if (n.boxBlur) sb.append(" blur");
     }
 
     /** Применяет текущий экран обратно в открытый {@link ScriptDocument} (с поддержкой Ctrl+Z в документе). */
@@ -2490,6 +2553,16 @@ public final class StudioGuiEditor {
         if (n.hoverCircle > 0) {
             if (!extra.isEmpty()) extra.append(';');
             extra.append("hc").append(n.hoverCircle).append('x').append(Integer.toHexString(n.hoverCircleColor & 0x00FFFFFF));
+        }
+        if (!"box".equals(n.kind) && (n.styleChanged || n.styleBg != 0 || n.boxGrad != 0 || n.boxBorder != 0
+                || n.boxRadius > 0 || n.boxBlur || (n.shadow && !"text".equals(n.kind) && !"bar".equals(n.kind)))) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("bx").append(new ScreenMeta.BoxStyle(
+                    n.styleBg, n.boxGrad, n.boxBorder, n.boxHoriz, n.boxBorderW, n.boxRadius, n.shadow, n.boxBlur).toExtraTag());
+        }
+        if (("entity".equals(n.kind) || "player".equals(n.kind)) && !n.entAnim.isEmpty()) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("pa").append(n.entAnim.replace(';', ' ').strip());
         }
         String packed = ScreenMeta.pack(n.id, n.keepOpen, n.hotkey, false, colorize(n.tooltip), extra.toString(), n.runAction);
         return switch (n.kind) {
@@ -2754,6 +2827,29 @@ public final class StudioGuiEditor {
                 g.drawString(font, badge, badgeX + 4, badgeY + 2, selCol, false);
                 g.pose().popPose();
             }
+            if (selectedNodes.size() > 1) {
+                g.pose().pushPose();
+                g.pose().translate(0f, 0f, z + 19f);
+                for (int si : selectedNodes) {
+                    if (si == selectedNodeIdx || si < 0 || si >= scr.nodes.size()) continue;
+                    GuiNode sn = scr.nodes.get(si);
+                    if (!sn.editorVisible) continue;
+                    int[] sb = nodeBounds(font, sn, virtualW, virtualH);
+                    border(g, sb[0] - 1, sb[1] - 1, sb[2] + 2, sb[3] + 2, sn.editorLocked ? RED : ACCENT);
+                }
+                g.pose().popPose();
+            }
+            if (dragMode == DragMode.MARQUEE) {
+                int mx1 = Math.min(marqueeStartVX, marqueeCurVX);
+                int my1 = Math.min(marqueeStartVY, marqueeCurVY);
+                int mx2 = Math.max(marqueeStartVX, marqueeCurVX);
+                int my2 = Math.max(marqueeStartVY, marqueeCurVY);
+                g.pose().pushPose();
+                g.pose().translate(0f, 0f, z + 30f);
+                g.fill(mx1, my1, mx2, my2, 0x3338BDF8);
+                border(g, mx1, my1, Math.max(1, mx2 - mx1), Math.max(1, my2 - my1), 0xFF38BDF8);
+                g.pose().popPose();
+            }
 
             // Совместное редактирование: рамки и бейджи других редакторов на их выбранных элементах
             if (doc != null && doc.live) {
@@ -2792,7 +2888,11 @@ public final class StudioGuiEditor {
                 + tr("Колесо: зум | ПКМ/СКМ: панорама | Tab: скрыть панели", "Wheel: zoom | RMB/MMB: pan | Tab: toggle panels");
         g.drawString(font, resInfo, x + 8, y + h - 12, 0x998A96AA, false);
 
-        // 3. Плавающие панели инструментов (Палитра, Слои Photoshop, Инспектор)
+        // 3. Плавающие панели инструментов (Палитра, Слои Photoshop, Инспектор) — сбрасываем depth-буфер, чтобы 3D-сущности/слоты/кнопки не просвечивали поверх окон
+        g.flush();
+        com.mojang.blaze3d.systems.RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+        g.pose().pushPose();
+        g.pose().translate(0f, 0f, 500f);
         if (!allPanelsHiddenTab) {
             if (paletteDock.open) renderPaletteDock(g, font, mx, my);
             if (layersDock.open) renderLayersDock(g, font, doc, mx, my);
@@ -2811,6 +2911,9 @@ public final class StudioGuiEditor {
         }
 
         // Тултип поверх всего
+        if (focusedField != null && !acFieldItems.isEmpty() && acW > 0) {
+            renderFieldAutocomplete(g, font, mx, my);
+        }
         if (hoverTip != null && !hoverTip.isEmpty()) {
             int tw = font.width(hoverTip) + 10;
             int tx = Math.max(x + 4, Math.min(hoverTipX, x + w - tw - 4));
@@ -2819,6 +2922,7 @@ public final class StudioGuiEditor {
             border(g, tx, ty - 14, tw, 14, EDGE_HOT);
             g.drawString(font, hoverTip, tx + 5, ty - 11, TEXT, false);
         }
+        g.pose().popPose();
     }
 
     private static void renderPreviewElement(GuiGraphics g, Font font, GuiNode n, ScreenElement el,
@@ -2827,18 +2931,29 @@ public final class StudioGuiEditor {
             int[] b = nodeBounds(font, n, sw, sh);
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
             boolean hot = vmx >= bx && vmy >= by && vmx < bx + bw && vmy < by + bh;
-            g.fill(bx, by, bx + bw, by + bh, 0xFF000000);
-            g.fill(bx + 1, by + 1, bx + bw - 1, by + bh - 1, hot ? 0xFF5A6578 : 0xFF49505C);
-            g.fill(bx + 1, by + 1, bx + bw - 2, by + 2, hot ? 0xFF8B9BB4 : 0xFF6E7785);
-            g.fill(bx + 1, by + bh - 2, bx + bw - 1, by + bh - 1, 0xFF2B3038);
-            g.drawCenteredString(font, btn.label(), bx + bw / 2, by + (bh - 8) / 2, 0xFFFFFF);
+            ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(el);
+            if (bs != null) {
+                ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xFF3B4252, hot);
+            } else {
+                g.fill(bx, by, bx + bw, by + bh, 0xFF000000);
+                g.fill(bx + 1, by + 1, bx + bw - 1, by + bh - 1, hot ? 0xFF5A6578 : 0xFF49505C);
+                g.fill(bx + 1, by + 1, bx + bw - 2, by + 2, hot ? 0xFF8B9BB4 : 0xFF6E7785);
+                g.fill(bx + 1, by + bh - 2, bx + bw - 1, by + bh - 1, 0xFF2B3038);
+            }
+            int txtCol = (n.color == 0xFFFFFFFF || n.color == 0) ? 0xFFFFFF : (n.color & 0x00FFFFFF);
+            g.drawCenteredString(font, btn.label(), bx + bw / 2, by + (bh - 8) / 2, txtCol);
         } else if (el instanceof InputElement in) {
             int[] b = nodeBounds(font, n, sw, sh);
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
-            g.fill(bx, by, bx + bw, by + bh, 0xFF000000);
-            border(g, bx, by, bw, bh, 0xFFA0A0A0);
+            ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(el);
+            if (bs != null) {
+                ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xCC111827, false);
+            } else {
+                g.fill(bx, by, bx + bw, by + bh, 0xFF000000);
+                border(g, bx, by, bw, bh, 0xFFA0A0A0);
+            }
             String shown = !in.value().isEmpty() ? in.value() : in.placeholder();
-            int col = !in.value().isEmpty() ? 0xFFE0E0E0 : 0xFF707070;
+            int col = !in.value().isEmpty() ? ((n.color == 0xFFFFFFFF || n.color == 0) ? 0xFFE0E0E0 : n.color) : 0xFF707070;
             g.drawString(font, trimWidth(font, shown, bw - 8), bx + 4, by + (bh - 8) / 2, col, false);
         } else if (el instanceof SliderElement sl) {
             int[] b = nodeBounds(font, n, sw, sh);
@@ -2846,8 +2961,13 @@ public final class StudioGuiEditor {
             double range = sl.max() - sl.min();
             double norm = range > 0 ? Math.max(0.0, Math.min(1.0, (sl.value() - sl.min()) / range)) : 0.5;
             int accent = (n.color == 0xFFFFFFFF || n.color == 0) ? 0xFF3B82F6 : n.color;
-            g.fill(bx, by, bx + bw, by + bh, 0xCC1E1E24);
-            border(g, bx, by, bw, bh, 0xFF45475A);
+            ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(el);
+            if (bs != null) {
+                ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xCC1E1E24, false);
+            } else {
+                g.fill(bx, by, bx + bw, by + bh, 0xCC1E1E24);
+                border(g, bx, by, bw, bh, 0xFF45475A);
+            }
             int fillW = (int) Math.round((bw - 2) * norm);
             if (fillW > 0) g.fill(bx + 1, by + 1, bx + 1 + fillW, by + bh - 1, (accent & 0x00FFFFFF) | 0x99000000);
             int knobX = bx + 1 + (int) Math.round((bw - 8) * norm);
@@ -2859,8 +2979,13 @@ public final class StudioGuiEditor {
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
             boolean on = tg.value();
             int onColor = (n.color == 0xFFFFFFFF || n.color == 0) ? 0xFF22C55E : n.color;
-            g.fill(bx, by, bx + bw, by + bh, 0xB0181920);
-            border(g, bx, by, bw, bh, 0xFF45475A);
+            ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(el);
+            if (bs != null) {
+                ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xB0181920, false);
+            } else {
+                g.fill(bx, by, bx + bw, by + bh, 0xB0181920);
+                border(g, bx, by, bw, bh, 0xFF45475A);
+            }
             int swW = 24, swH = Math.min(12, bh - 4);
             int swX = bx + 5, swY = by + (bh - swH) / 2;
             g.fill(swX, swY, swX + swW, swY + swH, on ? onColor : 0xFF52525B);
@@ -3076,6 +3201,11 @@ public final class StudioGuiEditor {
         drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 15, tr("🗑 Удал.", "🗑 Del"), "node:del",
                 tr("Удалить выбранный элемент (Delete)", "Delete selected element (Delete)"), false, paletteHits);
         cy += 17;
+        drawDockBtn(g, font, mx, my, ix, cy, half, 15, tr("⎘ Копир.", "⎘ Copy"), "node:copy",
+                tr("Копировать выделенные элементы (Ctrl+C)", "Copy selected elements (Ctrl+C)"), false, paletteHits);
+        drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 15, tr("📋 Встав.", "📋 Paste"), "node:paste",
+                tr("Вставить скопированные элементы (Ctrl+V, работает между скриптами)", "Paste copied elements (Ctrl+V, works across scripts)"), false, paletteHits);
+        cy += 17;
         drawDockBtn(g, font, mx, my, ix, cy, half, 15, "↶ Undo", "edit:undo",
                 tr("Отменить действие на холсте (Ctrl+Z)", "Undo canvas edit (Ctrl+Z)"), false, paletteHits);
         drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 15, "↷ Redo", "edit:redo",
@@ -3139,6 +3269,19 @@ public final class StudioGuiEditor {
         layersDock.maxScroll = Math.max(0, totalH - listH);
         layersDock.scroll = Math.max(0, Math.min(layersDock.scroll, layersDock.maxScroll));
 
+        int maxContentW = 0;
+        for (int nodeIdx : psOrder) {
+            GuiNode n = scr.nodes.get(nodeIdx);
+            String lBadge = "L" + n.layer;
+            String label = "[" + shortKind(n.kind) + "] " + (!n.id.isEmpty() ? "#" + n.id : n.text);
+            if (n.scriptHidden) label = "(hid) " + label;
+            int rowNeedW = 25 + font.width(lBadge) + 4 + font.width(label) + 34;
+            if (rowNeedW > maxContentW) maxContentW = rowNeedW;
+        }
+        layersDock.maxHorizScroll = Math.max(0, maxContentW - iw);
+        layersDock.horizScroll = Math.max(0, Math.min(layersDock.horizScroll, layersDock.maxHorizScroll));
+        int hxOff = layersDock.horizScroll;
+
         g.fill(ix, listTop, ix + iw, listTop + listH, 0xFF0D121B);
         border(g, ix, listTop, iw, listH, EDGE);
 
@@ -3147,7 +3290,7 @@ public final class StudioGuiEditor {
         for (int nodeIdx : psOrder) {
             GuiNode n = scr.nodes.get(nodeIdx);
             if (ry + rowH >= listTop && ry <= listTop + listH) {
-                boolean sel = nodeIdx == selectedNodeIdx;
+                boolean sel = nodeIdx == selectedNodeIdx || selectedNodes.contains(nodeIdx);
                 boolean hot = hover(mx, my, ix + 1, ry, iw - 2, rowH - 1);
                 g.fill(ix + 1, ry, ix + iw - 1, ry + rowH - 1, sel ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
                 if (sel) {
@@ -3155,48 +3298,49 @@ public final class StudioGuiEditor {
                 }
 
                 // 1) Иконка глаза (видимость слоя 👁)
-                int eyeX = ix + 4;
+                int eyeX = ix + 4 - hxOff;
                 boolean vis = n.editorVisible && (!n.scriptHidden || showScriptHidden);
                 g.drawString(font, n.editorVisible ? "◉" : "○", eyeX, ry + 3,
                         vis ? GREEN : 0xFF525E72, false);
 
                 // 2) Иконка замка (блокировка слоя 🔒)
-                int lockX = ix + 15;
+                int lockX = ix + 15 - hxOff;
                 g.drawString(font, n.editorLocked ? "🔒" : "·", lockX, ry + 3,
                         n.editorLocked ? RED : 0xFF525E72, false);
 
                 // 3) Номер слоя L:N
                 String lBadge = "L" + n.layer;
-                int lbX = ix + 25;
+                int lbX = ix + 25 - hxOff;
                 g.drawString(font, lBadge, lbX, ry + 3, ACCENT, false);
 
-                // 4) Тип и имя/ID элемента (+ голова пира, если кто-то редактирует этот слой)
+                // 4) Тип и имя/ID элемента (со скроллом влево/вправо!)
                 int nameX = lbX + font.width(lBadge) + 4;
                 int upX = ix + iw - 24;
                 int downX = ix + iw - 13;
-                int nameRight = upX - 3;
+                String label = "[" + shortKind(n.kind) + "] " + (!n.id.isEmpty() ? "#" + n.id : n.text);
+                if (n.scriptHidden) label = "(hid) " + label;
+                g.drawString(font, label, nameX, ry + 3, sel ? GOLD : (vis ? TEXT : MUTED), false);
+
+                // Заглушка справа, чтобы кнопки ▲/▼ всегда читались поверх прокручиваемого текста
+                g.fill(upX - 3, ry, ix + iw - 1, ry + rowH - 1, sel ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
                 if (doc != null && doc.live && n.sourceLine >= 0) {
                     java.util.UUID selfId = Minecraft.getInstance().player != null ? Minecraft.getInstance().player.getUUID() : null;
+                    int pxOff = upX - 13;
                     for (StudioLivePacket.Peer p : StudioSession.peers(doc.name)) {
                         if (selfId != null && selfId.equals(p.id())) continue;
                         if (p.line() == n.sourceLine) {
-                            nameRight -= 11;
                             int pc = StudioScreen.peerColor(p);
-                            g.fill(nameRight - 1, ry + 2, nameRight + 9, ry + 12, pc);
-                            blitPeerHead(g, p.id(), nameRight, ry + 3, 8);
-                            if (hover(mx, my, nameRight - 1, ry + 2, 10, 10)) {
+                            g.fill(pxOff - 1, ry + 2, pxOff + 9, ry + 12, pc);
+                            blitPeerHead(g, p.id(), pxOff, ry + 3, 8);
+                            if (hover(mx, my, pxOff - 1, ry + 2, 10, 10)) {
                                 hoverTip = p.name();
                                 hoverTipX = mx + 8;
                                 hoverTipY = my + 14;
                             }
-                            nameRight -= 2;
+                            pxOff -= 12;
                         }
                     }
                 }
-                String label = "[" + shortKind(n.kind) + "] " + (!n.id.isEmpty() ? "#" + n.id : n.text);
-                if (n.scriptHidden) label = "(hid) " + label;
-                g.drawString(font, trimWidth(font, label, Math.max(16, nameRight - nameX)),
-                        nameX, ry + 3, sel ? GOLD : (vis ? TEXT : MUTED), false);
 
                 // 5) Кнопки перемещения слоя вверх/вниз (▲ / ▼)
                 g.drawString(font, "▲", upX, ry + 3, hover(mx, my, upX, ry, 10, rowH) ? GOLD : MUTED, false);
@@ -3206,18 +3350,31 @@ public final class StudioGuiEditor {
             }
             ry += rowH;
         }
+        if (layersDock.maxHorizScroll > 0) {
+            int barW = Math.max(16, (iw - 4) * iw / (iw + layersDock.maxHorizScroll));
+            int barX = ix + 2 + ((iw - 4 - barW) * hxOff) / layersDock.maxHorizScroll;
+            g.fill(ix + 2, listTop + listH - 3, ix + iw - 2, listTop + listH - 1, 0x44000000);
+            g.fill(barX, listTop + listH - 3, barX + barW, listTop + listH - 1, ACCENT);
+        }
         g.disableScissor();
 
-        // Нижняя панель управления слоями: [+Layer] [-Layer] [👁 Все] [🔒 Фон]
+        // Нижняя панель управления слоями: [◀] [▶] [+L] [-L] [👁] [🔒]
         int fy = listTop + listH + 3;
-        int bw = (iw - 6) / 4;
-        drawDockBtn(g, font, mx, my, ix, fy, bw, 14, "+L", "layer:inc",
+        int navW = 14;
+        drawDockBtn(g, font, mx, my, ix, fy, navW, 14, "◀", "layer:hleft",
+                tr("Прокрутить слои влево (Shift+Колесо)", "Scroll layers left (Shift+Wheel)"), false, layerBtnHits);
+        drawDockBtn(g, font, mx, my, ix + navW + 2, fy, navW, 14, "▶", "layer:hright",
+                tr("Прокрутить слои вправо (Shift+Колесо)", "Scroll layers right (Shift+Wheel)"), false, layerBtnHits);
+        int remX = ix + (navW + 2) * 2;
+        int remW = iw - (navW + 2) * 2;
+        int bw = (remW - 6) / 4;
+        drawDockBtn(g, font, mx, my, remX, fy, bw, 14, "+L", "layer:inc",
                 tr("Поднять выбранный элемент на слой выше (+1 к layer)", "Increase layer (+1)"), false, layerBtnHits);
-        drawDockBtn(g, font, mx, my, ix + bw + 2, fy, bw, 14, "-L", "layer:dec",
+        drawDockBtn(g, font, mx, my, remX + bw + 2, fy, bw, 14, "-L", "layer:dec",
                 tr("Опустить выбранный элемент на слой ниже (-1 к layer)", "Decrease layer (-1)"), false, layerBtnHits);
-        drawDockBtn(g, font, mx, my, ix + (bw + 2) * 2, fy, bw, 14, "👁", "layer:vis_all",
+        drawDockBtn(g, font, mx, my, remX + (bw + 2) * 2, fy, bw, 14, "👁", "layer:vis_all",
                 tr("Показать / скрыть все слои", "Show / hide all layers"), false, layerBtnHits);
-        drawDockBtn(g, font, mx, my, ix + (bw + 2) * 3, fy, iw - (bw + 2) * 3, 14, "🔒", "layer:lock_sel",
+        drawDockBtn(g, font, mx, my, remX + (bw + 2) * 3, fy, remW - (bw + 2) * 3, 14, "🔒", "layer:lock_sel",
                 tr("Заблокировать / разблокировать выбранный слой", "Lock / unlock selected layer"),
                 selectedNode() != null && selectedNode().editorLocked, layerBtnHits);
     }
@@ -3341,6 +3498,7 @@ public final class StudioGuiEditor {
             case "button" -> {
                 g.drawString(font, tr("Текст:", "Label:"), ix, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + 36, cy, iw - 36, "text", n.text, inspectorHits) + 3;
+                cy = drawBoxStyleSection(g, font, mx, my, ix, cy, iw, n, false);
             }
             case "image" -> {
                 g.drawString(font, "Tex:", ix, cy + 3, MUTED, false);
@@ -3387,6 +3545,7 @@ public final class StudioGuiEditor {
                 cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "inputValue", n.inputValue, inspectorHits) + 3;
                 g.drawString(font, "Hint:", ix, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "placeholder", n.placeholder, inspectorHits) + 3;
+                cy = drawBoxStyleSection(g, font, mx, my, ix, cy, iw, n, false);
             }
             case "slider" -> {
                 g.drawString(font, "Lbl:", ix, cy + 3, MUTED, false);
@@ -3399,12 +3558,14 @@ public final class StudioGuiEditor {
                 drawField(g, font, mx, my, ix + 24, cy, half - 24, "sliderVal", fmtNum(n.sliderVal), inspectorHits);
                 g.drawString(font, "Stp:", ix + half + 4, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + half + 28, cy, half - 24, "sliderStep", fmtNum(n.sliderStep), inspectorHits) + 3;
+                cy = drawBoxStyleSection(g, font, mx, my, ix, cy, iw, n, false);
             }
             case "toggle" -> {
                 g.drawString(font, "Lbl:", ix, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "text", n.text, inspectorHits) + 3;
                 drawDockBtn(g, font, mx, my, ix, cy, iw, 14, "Checked: " + n.toggleChecked, "tog:toggleChecked", null, n.toggleChecked, inspectorHits);
                 cy += 17;
+                cy = drawBoxStyleSection(g, font, mx, my, ix, cy, iw, n, false);
             }
             case "entity", "player" -> {
                 boolean isPl = "player".equals(n.kind);
@@ -3431,6 +3592,8 @@ public final class StudioGuiEditor {
                             tr("Второй слой скина (шляпа, куртка, рукава, штаны)", "2nd skin overlay layer"),
                             n.entOverlay, inspectorHits);
                     cy += 16;
+                    g.drawString(font, "Anim:", ix, cy + 3, MUTED, false);
+                    cy = drawField(g, font, mx, my, ix + 30, cy, iw - 30, "entAnim", n.entAnim, inspectorHits) + 3;
                 } else {
                     g.drawString(font, "Entity:", ix, cy + 3, MUTED, false);
                     cy = drawField(g, font, mx, my, ix + 34, cy, iw - 34, "text", n.text, inspectorHits) + 3;
@@ -3676,6 +3839,28 @@ public final class StudioGuiEditor {
         g.disableScissor();
     }
 
+    private static int drawBoxStyleSection(GuiGraphics g, Font font, int mx, int my,
+                                           int ix, int cy, int iw, GuiNode n, boolean isBox) {
+        int tabW = (iw - 4) / 3;
+        drawDockBtn(g, font, mx, my, ix, cy, tabW, 13, isBox ? tr("Цвет", "Fill") : tr("Фон", "Bg"), "ctarg:0", null, colorTarget == 0, inspectorHits);
+        drawDockBtn(g, font, mx, my, ix + tabW + 2, cy, tabW, 13, tr("Град.", "Grad"), "ctarg:1", null, colorTarget == 1, inspectorHits);
+        drawDockBtn(g, font, mx, my, ix + (tabW + 2) * 2, cy, iw - (tabW + 2) * 2, 13, tr("Рамка", "Bord"), "ctarg:2", null, colorTarget == 2, inspectorHits);
+        cy += 15;
+
+        String cField = colorTarget == 0 ? (isBox ? "color" : "styleBg") : (colorTarget == 1 ? "boxGrad" : "boxBorder");
+        int cVal = colorTarget == 0 ? (isBox ? n.color : n.styleBg) : (colorTarget == 1 ? n.boxGrad : n.boxBorder);
+        cy = drawColorSection(g, font, mx, my, ix, cy, iw, cField, cVal) + 3;
+
+        cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "Rad", "boxRadius", n.boxRadius, "Brd", "boxBorderW", n.boxBorderW) + 3;
+
+        int third = (iw - 4) / 3;
+        drawDockBtn(g, font, mx, my, ix, cy, third, 14, "Shadow", "tog:shadow", null, n.shadow, inspectorHits);
+        drawDockBtn(g, font, mx, my, ix + third + 2, cy, third, 14, "Blur", "tog:blur", null, n.boxBlur, inspectorHits);
+        drawDockBtn(g, font, mx, my, ix + (third + 2) * 2, cy, iw - (third + 2) * 2, 14,
+                n.boxHoriz ? "Horiz" : "Vert", "tog:boxHoriz", null, n.boxHoriz, inspectorHits);
+        return cy + 17;
+    }
+
     private static int drawStepperRow(GuiGraphics g, Font font, int mx, int my,
                                       int x, int y, int w,
                                       String lbl1, String field1, int val1,
@@ -3743,6 +3928,9 @@ public final class StudioGuiEditor {
         boolean hot = hover(mx, my, x, y, fw, 14);
         if (focused) {
             activeField.render(g, font, x, y, fw, 14, true, "", 0xFF0B1018, GOLD, GOLD, MUTED);
+            acX = x;
+            acY = y + 15;
+            acW = Math.max(150, fw + (expandable ? 15 : 0));
         } else {
             g.fill(x, y, x + fw, y + 14, 0xFF0B1018);
             border(g, x, y, fw, 14, hot ? ACCENT : EDGE);
@@ -3756,6 +3944,82 @@ public final class StudioGuiEditor {
                     tr("Раскрыть и редактировать всю строку", "Expand full text editor"), false, hits);
         }
         return y + 14;
+    }
+
+    private static ClientResourceCatalog.Kind resourceKindForField(GuiNode n, String field) {
+        if (field == null) return null;
+        return switch (field) {
+            case "entSkin", "barFillTex", "barBgTex" -> ClientResourceCatalog.Kind.TEXTURE;
+            case "entAnim" -> ClientResourceCatalog.Kind.ANIMATION;
+            case "hoverSound", "r_hsnd" -> ClientResourceCatalog.Kind.SOUND;
+            case "entWeapon", "entOffhand", "entHelmet", "entChestplate", "entLeggings", "entBoots", "r_icon" ->
+                    ClientResourceCatalog.Kind.ITEM;
+            case "text" -> {
+                if (n == null) yield null;
+                yield switch (n.kind) {
+                    case "image" -> ClientResourceCatalog.Kind.TEXTURE;
+                    case "slot" -> ClientResourceCatalog.Kind.ITEM;
+                    case "entity", "player" -> ClientResourceCatalog.Kind.GEO_OR_ENTITY;
+                    default -> null;
+                };
+            }
+            default -> null;
+        };
+    }
+
+    private static void refreshFieldAutocomplete() {
+        GuiNode sel = selectedNode();
+        ClientResourceCatalog.Kind kind = resourceKindForField(sel, focusedField);
+        if (kind == null) {
+            acFieldItems = List.of();
+            acFieldSel = 0;
+            return;
+        }
+        String val = activeField.value();
+        if (val.isEmpty()) {
+            acFieldItems = List.of();
+            acFieldSel = 0;
+            return;
+        }
+        acFieldItems = ClientResourceCatalog.suggest(val, kind, 8);
+        acFieldSel = 0;
+    }
+
+    private static void acceptFieldAutocomplete(ScriptDocument doc, int idx) {
+        if (focusedField == null || idx < 0 || idx >= acFieldItems.size()) return;
+        String picked = acFieldItems.get(idx).id();
+        if (!fieldUndoPushed) {
+            pushUndo();
+            fieldUndoPushed = true;
+        }
+        activeField.setValue(picked);
+        applyFieldLive(focusedField, picked);
+        acFieldItems = List.of();
+        syncLiveIfNeeded(doc);
+    }
+
+    private static void renderFieldAutocomplete(GuiGraphics g, Font font, int mx, int my) {
+        acHits.clear();
+        int maxVis = Math.min(8, acFieldItems.size());
+        int rowH = 13;
+        int h = maxVis * rowH + 4;
+        int x = Math.max(viewX + 4, Math.min(acX, viewX + viewW - acW - 4));
+        int y = acY + h <= viewY + viewH - 4 ? acY : Math.max(viewY + TOP_BAR_H + 2, acY - 15 - h);
+        g.fill(x, y, x + acW, y + h, 0xF6101622);
+        border(g, x, y, acW, h, ACCENT);
+        for (int i = 0; i < maxVis; i++) {
+            ClientResourceCatalog.Entry e = acFieldItems.get(i);
+            int ry = y + 2 + i * rowH;
+            boolean hot = hover(mx, my, x + 1, ry, acW - 2, rowH);
+            boolean sel = i == acFieldSel;
+            if (sel || hot) {
+                g.fill(x + 1, ry, x + acW - 1, ry + rowH, sel ? ROW_SEL : ROW_HOT);
+            }
+            int tagW = font.width(e.tag()) + 4;
+            g.drawString(font, trimWidth(font, e.id(), acW - tagW - 8), x + 4, ry + 2, sel ? GOLD : TEXT, false);
+            g.drawString(font, e.tag(), x + acW - tagW - 2, ry + 2, ACCENT, false);
+            acHits.add(new HitBtn(x + 1, ry, acW - 2, rowH, "ac:" + i, null));
+        }
     }
 
     private static void renderExpandedEditor(GuiGraphics g, Font font, int mx, int my) {
@@ -3874,11 +4138,22 @@ public final class StudioGuiEditor {
             return true;
         }
 
+        // Если кликнули по подсказке автодополнения ресурса
+        if (focusedField != null && !acFieldItems.isEmpty()) {
+            for (int i = 0; i < acHits.size(); i++) {
+                HitBtn hit = acHits.get(i);
+                if (hover(mx, my, hit.x, hit.y, hit.w, hit.h)) {
+                    acceptFieldAutocomplete(doc, i);
+                    return true;
+                }
+            }
+        }
         // Если кликнули внутри уже активного поля — перемещаем курсор мышкой / выделяем
         if (focusedField != null && activeField.mouseClicked(font, mx, my, button)) {
             return true;
         }
         commitFocusedField(doc);
+        acFieldItems = List.of();
 
         // 1. Выпадающий список экранов
         if (screenDropdownOpen) {
@@ -3970,31 +4245,62 @@ public final class StudioGuiEditor {
             }
         }
 
-        if (!hitsUnderMouse.isEmpty()) {
-            int pickIdx = hitsUnderMouse.get(0);
-            // Alt+Клик циклически выбирает элементы, лежащие друг под другом
-            if (Screen.hasAltDown() && hitsUnderMouse.size() > 1) {
-                int curPos = hitsUnderMouse.indexOf(selectedNodeIdx);
-                if (curPos >= 0) {
-                    pickIdx = hitsUnderMouse.get((curPos + 1) % hitsUnderMouse.size());
+            if (!hitsUnderMouse.isEmpty()) {
+                int pickIdx = hitsUnderMouse.get(0);
+                // Alt+Клик циклически выбирает элементы, лежащие друг под другом
+                if (Screen.hasAltDown() && hitsUnderMouse.size() > 1) {
+                    int curPos = hitsUnderMouse.indexOf(selectedNodeIdx);
+                    if (curPos >= 0) {
+                        pickIdx = hitsUnderMouse.get((curPos + 1) % hitsUnderMouse.size());
+                    }
                 }
+                if (Screen.hasShiftDown()) {
+                    if (selectedNodes.contains(pickIdx)) {
+                        selectedNodes.remove(pickIdx);
+                        if (selectedNodeIdx == pickIdx) {
+                            selectedNodeIdx = selectedNodes.isEmpty() ? -1 : selectedNodes.iterator().next();
+                        }
+                    } else {
+                        selectedNodes.add(pickIdx);
+                        selectedNodeIdx = pickIdx;
+                    }
+                    return true;
+                }
+                if (!selectedNodes.contains(pickIdx)) {
+                    selectNode(doc, pickIdx);
+                } else {
+                    selectedNodeIdx = pickIdx;
+                }
+                GuiNode picked = scr.nodes.get(pickIdx);
+                if (!picked.editorLocked) {
+                    pushUndo();
+                    dragMode = DragMode.NODE_MOVE;
+                    dragStartMouseX = vmx;
+                    dragStartMouseY = vmy;
+                    dragStartX = picked.x;
+                    dragStartY = picked.y;
+                    multiDragStarts.clear();
+                    for (int si : selectedNodes) {
+                        if (si >= 0 && si < scr.nodes.size()) {
+                            GuiNode sn = scr.nodes.get(si);
+                            if (!sn.editorLocked) {
+                                multiDragStarts.add(new int[]{si, sn.x, sn.y});
+                            }
+                        }
+                    }
+                }
+                return true;
             }
-            selectNode(doc, pickIdx);
-            GuiNode picked = scr.nodes.get(pickIdx);
-            if (!picked.editorLocked) {
-                pushUndo();
-                dragMode = DragMode.NODE_MOVE;
-                dragStartMouseX = vmx;
-                dragStartMouseY = vmy;
-                dragStartX = picked.x;
-                dragStartY = picked.y;
-            }
-            return true;
-        }
 
-        // Клик в пустое место снимает выделение
-        selectedNodeIdx = -1;
-        return true;
+            // Зажатие в пустом месте — квадрат выделения (marquee)
+            if (!Screen.hasShiftDown()) {
+                selectedNodeIdx = -1;
+                selectedNodes.clear();
+            }
+            marqueeStartVX = marqueeCurVX = vmx;
+            marqueeStartVY = marqueeCurVY = vmy;
+            dragMode = DragMode.MARQUEE;
+            return true;
     }
 
     private static boolean clickDock(FloatingDock dock, List<HitBtn> hits, ScriptDocument doc, int mx, int my) {
@@ -4110,6 +4416,34 @@ public final class StudioGuiEditor {
             panY = dragStartPanY + (my - dragStartMouseY);
             return true;
         }
+        if (dragMode == DragMode.MARQUEE) {
+            marqueeCurVX = Math.round((mx - stageX) / effScale);
+            marqueeCurVY = Math.round((my - stageY) / effScale);
+            ParsedScreenBlock scr = activeScreen();
+            if (scr != null) {
+                int rx1 = Math.min(marqueeStartVX, marqueeCurVX);
+                int ry1 = Math.min(marqueeStartVY, marqueeCurVY);
+                int rx2 = Math.max(marqueeStartVX, marqueeCurVX);
+                int ry2 = Math.max(marqueeStartVY, marqueeCurVY);
+                if (Math.abs(rx2 - rx1) >= 2 || Math.abs(ry2 - ry1) >= 2) {
+                    selectedNodes.clear();
+                    int lastPicked = -1;
+                    for (int i = 0; i < scr.nodes.size(); i++) {
+                        GuiNode node = scr.nodes.get(i);
+                        if (!node.editorVisible) continue;
+                        if (node.scriptHidden && !showScriptHidden) continue;
+                        if (layerFilter != null && node.layer != layerFilter) continue;
+                        int[] b = nodeBounds(font, node, virtualW, virtualH);
+                        if (b[0] + b[2] >= rx1 && b[0] <= rx2 && b[1] + b[3] >= ry1 && b[1] <= ry2) {
+                            selectedNodes.add(i);
+                            lastPicked = i;
+                        }
+                    }
+                    selectedNodeIdx = lastPicked;
+                }
+            }
+            return true;
+        }
 
         GuiNode sel = selectedNode();
         if (sel == null || sel.editorLocked) return true;
@@ -4121,8 +4455,21 @@ public final class StudioGuiEditor {
         int step = (snapToGrid && gridSize > 0 && !Screen.hasAltDown()) ? gridSize : 1;
 
         if (dragMode == DragMode.NODE_MOVE) {
-            sel.x = snap(dragStartX + dx, step);
-            sel.y = snap(dragStartY + dy, step);
+            if (multiDragStarts.size() > 1) {
+                ParsedScreenBlock scr = activeScreen();
+                if (scr != null) {
+                    for (int[] st : multiDragStarts) {
+                        if (st[0] >= 0 && st[0] < scr.nodes.size()) {
+                            GuiNode sn = scr.nodes.get(st[0]);
+                            sn.x = snap(st[1] + dx, step);
+                            sn.y = snap(st[2] + dy, step);
+                        }
+                    }
+                }
+            } else {
+                sel.x = snap(dragStartX + dx, step);
+                sel.y = snap(dragStartY + dy, step);
+            }
             return true;
         }
 
@@ -4185,7 +4532,11 @@ public final class StudioGuiEditor {
             }
             if (layersDock.open && !layersDock.collapsed
                     && hover(mx, my, layersDock.x, layersDock.y, layersDock.w, layersDock.currentH())) {
-                layersDock.scroll = Math.max(0, Math.min(layersDock.maxScroll, layersDock.scroll + step));
+                if (Screen.hasShiftDown()) {
+                    layersDock.horizScroll = Math.max(0, Math.min(layersDock.maxHorizScroll, layersDock.horizScroll + step));
+                } else {
+                    layersDock.scroll = Math.max(0, Math.min(layersDock.maxScroll, layersDock.scroll + step));
+                }
                 return true;
             }
         }
@@ -4215,10 +4566,26 @@ public final class StudioGuiEditor {
         if (focusedField != null) {
             if (key == GLFW.GLFW_KEY_ESCAPE) {
                 focusedField = null;
+                acFieldItems = List.of();
                 return true;
+            }
+            if (!acFieldItems.isEmpty()) {
+                if (key == GLFW.GLFW_KEY_DOWN) {
+                    acFieldSel = (acFieldSel + 1) % acFieldItems.size();
+                    return true;
+                }
+                if (key == GLFW.GLFW_KEY_UP) {
+                    acFieldSel = (acFieldSel - 1 + acFieldItems.size()) % acFieldItems.size();
+                    return true;
+                }
+                if (key == GLFW.GLFW_KEY_TAB) {
+                    acceptFieldAutocomplete(doc, acFieldSel);
+                    return true;
+                }
             }
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_TAB) {
                 commitFocusedField(doc);
+                acFieldItems = List.of();
                 return true;
             }
             if (activeField.keyPressed(key)) {
@@ -4227,6 +4594,7 @@ public final class StudioGuiEditor {
                     fieldUndoPushed = true;
                 }
                 applyFieldLive(focusedField, activeField.value());
+                refreshFieldAutocomplete();
             }
             return true;
         }
@@ -4249,6 +4617,14 @@ public final class StudioGuiEditor {
         }
         if (ctrl && key == GLFW.GLFW_KEY_D) {
             duplicateSelected(doc);
+            return true;
+        }
+        if (ctrl && key == GLFW.GLFW_KEY_C) {
+            copySelectedNodes();
+            return true;
+        }
+        if (ctrl && key == GLFW.GLFW_KEY_V) {
+            pasteNodes(doc);
             return true;
         }
         GuiNode sel = selectedNode();
@@ -4300,6 +4676,7 @@ public final class StudioGuiEditor {
                     fieldUndoPushed = true;
                 }
                 applyFieldLive(focusedField, activeField.value());
+                refreshFieldAutocomplete();
             }
             return true;
         }
@@ -4346,6 +4723,7 @@ public final class StudioGuiEditor {
             if (clickX >= 0 && clickY >= 0) {
                 activeField.mouseClicked(Minecraft.getInstance().font, clickX, clickY, 0);
             }
+            refreshFieldAutocomplete();
             return;
         }
         if (id.startsWith("add:")) {
@@ -4600,6 +4978,10 @@ public final class StudioGuiEditor {
         }
 
         switch (id) {
+            case "node:copy" -> copySelectedNodes();
+            case "node:paste" -> pasteNodes(doc);
+            case "layer:hleft" -> layersDock.horizScroll = Math.max(0, layersDock.horizScroll - 24);
+            case "layer:hright" -> layersDock.horizScroll = Math.min(layersDock.maxHorizScroll, layersDock.horizScroll + 24);
             case "scr:prev" -> {
                 if (!screens.isEmpty()) {
                     activeScreenIdx = (activeScreenIdx - 1 + screens.size()) % screens.size();
@@ -4846,12 +5228,70 @@ public final class StudioGuiEditor {
         syncLiveIfNeeded(doc);
     }
 
+    private static void copySelectedNodes() {
+        ParsedScreenBlock scr = activeScreen();
+        if (scr == null) return;
+        List<GuiNode> copied = new ArrayList<>();
+        if (!selectedNodes.isEmpty()) {
+            for (int i = 0; i < scr.nodes.size(); i++) {
+                if (selectedNodes.contains(i)) {
+                    copied.add(scr.nodes.get(i).copy());
+                }
+            }
+        } else if (selectedNodeIdx >= 0 && selectedNodeIdx < scr.nodes.size()) {
+            copied.add(scr.nodes.get(selectedNodeIdx).copy());
+        }
+        if (copied.isEmpty()) return;
+        CLIPBOARD.clear();
+        CLIPBOARD.addAll(copied);
+        ClientToasts.push(tr("&aСкопировано элементов: " + copied.size(), "&aCopied elements: " + copied.size()));
+    }
+
+    private static void pasteNodes(ScriptDocument doc) {
+        ParsedScreenBlock scr = activeScreen();
+        if (scr == null || CLIPBOARD.isEmpty()) return;
+        pushUndo();
+        selectedNodes.clear();
+        int lastIdx = -1;
+        for (GuiNode src : CLIPBOARD) {
+            GuiNode c = src.copy();
+            c.x += 8;
+            c.y += 8;
+            c.sourceLine = -1;
+            scr.nodes.add(c);
+            lastIdx = scr.nodes.size() - 1;
+            selectedNodes.add(lastIdx);
+        }
+        selectedNodeIdx = lastIdx;
+        dirtyOnCanvas = true;
+        syncLiveIfNeeded(doc);
+        ClientToasts.push(tr("&aВставлено элементов: " + CLIPBOARD.size(), "&aPasted elements: " + CLIPBOARD.size()));
+    }
+
     private static void deleteSelected(ScriptDocument doc) {
         ParsedScreenBlock scr = activeScreen();
-        if (scr == null || selectedNodeIdx < 0 || selectedNodeIdx >= scr.nodes.size()) return;
+        if (scr == null) return;
+        if (selectedNodes.size() > 1) {
+            pushUndo();
+            List<Integer> desc = new ArrayList<>(selectedNodes);
+            desc.sort(Comparator.reverseOrder());
+            for (int idx : desc) {
+                if (idx >= 0 && idx < scr.nodes.size()) {
+                    scr.nodes.remove(idx);
+                }
+            }
+            selectedNodes.clear();
+            selectedNodeIdx = scr.nodes.isEmpty() ? -1 : Math.min(selectedNodeIdx, scr.nodes.size() - 1);
+            if (selectedNodeIdx >= 0) selectedNodes.add(selectedNodeIdx);
+            syncLiveIfNeeded(doc);
+            return;
+        }
+        if (selectedNodeIdx < 0 || selectedNodeIdx >= scr.nodes.size()) return;
         pushUndo();
         scr.nodes.remove(selectedNodeIdx);
+        selectedNodes.clear();
         selectedNodeIdx = Math.min(selectedNodeIdx, scr.nodes.size() - 1);
+        if (selectedNodeIdx >= 0) selectedNodes.add(selectedNodeIdx);
         syncLiveIfNeeded(doc);
     }
 
@@ -4868,6 +5308,7 @@ public final class StudioGuiEditor {
             case "h" -> Integer.toString(n.h);
             case "text" -> n.text;
             case "color" -> formatHexColor(n.color, true);
+            case "styleBg" -> n.styleBg == 0 ? "#00000000" : formatHexColor(n.styleBg, true);
             case "boxGrad" -> n.boxGrad == 0 ? "#00000000" : formatHexColor(n.boxGrad, true);
             case "boxBorder" -> n.boxBorder == 0 ? "#00000000" : formatHexColor(n.boxBorder, true);
             case "boxRadius" -> Integer.toString(n.boxRadius);
@@ -4900,6 +5341,7 @@ public final class StudioGuiEditor {
             case "listBorderColor" -> n.listBorderColor == 0 ? "#00000000" : formatHexColor(n.listBorderColor, true);
             case "entSkin" -> n.entSkin;
             case "entNbt" -> n.entNbt;
+            case "entAnim" -> n.entAnim;
             case "entScale" -> Integer.toString((int) Math.round(n.entScale));
             case "entYaw" -> Integer.toString((int) Math.round(n.entYaw));
             case "entPitch" -> Integer.toString((int) Math.round(n.entPitch));
@@ -4968,7 +5410,7 @@ public final class StudioGuiEditor {
             case "w" -> n.w = Math.max(1, parseIntSafe(raw, n.w));
             case "h" -> n.h = Math.max(1, parseIntSafe(raw, n.h));
             case "text" -> n.text = raw;
-            case "color", "boxGrad", "boxBorder", "barBgColor", "listBgColor", "listBorderColor" -> {
+            case "color", "styleBg", "boxGrad", "boxBorder", "barBgColor", "listBgColor", "listBorderColor" -> {
                 if (raw.matches("#?([0-9a-fA-F]{6}|[0-9a-fA-F]{8})")) {
                     String hex = raw.startsWith("#") ? raw : "#" + raw;
                     applyColorField(n, field, parseColorSafe(hex, 0));
@@ -5001,6 +5443,7 @@ public final class StudioGuiEditor {
             case "listScale" -> n.listScale = Math.max(0.5, Math.min(3.0, parseDoubleSafe(raw, n.listScale)));
             case "entSkin" -> n.entSkin = raw.strip();
             case "entNbt" -> n.entNbt = raw.strip();
+            case "entAnim" -> n.entAnim = raw.strip();
             case "entScale" -> n.entScale = Math.max(0, Math.min(400, parseDoubleSafe(raw, n.entScale)));
             case "entYaw" -> n.entYaw = parseDoubleSafe(raw, n.entYaw);
             case "entPitch" -> n.entPitch = Math.max(-90, Math.min(90, parseDoubleSafe(raw, n.entPitch)));
@@ -5060,8 +5503,18 @@ public final class StudioGuiEditor {
                 n.color = col;
                 n.colorSet = true;
             }
-            case "boxGrad" -> n.boxGrad = col;
-            case "boxBorder" -> n.boxBorder = col;
+            case "styleBg" -> {
+                n.styleBg = col;
+                n.styleChanged = true;
+            }
+            case "boxGrad" -> {
+                n.boxGrad = col;
+                n.styleChanged = true;
+            }
+            case "boxBorder" -> {
+                n.boxBorder = col;
+                n.styleChanged = true;
+            }
             case "barBgColor" -> n.barBgColor = col;
             case "listBgColor" -> n.listBgColor = col;
             case "listBorderColor" -> n.listBorderColor = col;

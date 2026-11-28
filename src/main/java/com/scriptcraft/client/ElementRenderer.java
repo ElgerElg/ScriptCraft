@@ -315,7 +315,19 @@ public final class ElementRenderer {
         }
     }
 
-    private static void renderBox(GuiGraphics g, String spec, int color1, int x, int y, int w, int h) {
+    public static void renderBoxStyle(GuiGraphics g, ScreenMeta.BoxStyle st, int x, int y, int w, int h, int defaultBg, boolean hovered) {
+        int bg = st.bg() != 0 ? st.bg() : defaultBg;
+        if (hovered && bg != 0) {
+            int a = (bg >>> 24) & 0xFF;
+            int r = Math.min(255, ((bg >> 16) & 0xFF) + 18);
+            int gr = Math.min(255, ((bg >> 8) & 0xFF) + 18);
+            int b = Math.min(255, (bg & 0xFF) + 18);
+            bg = (a << 24) | (r << 16) | (gr << 8) | b;
+        }
+        renderBox(g, st.toSpec(), bg, x, y, w, h);
+    }
+
+    public static void renderBox(GuiGraphics g, String spec, int color1, int x, int y, int w, int h) {
         String[] parts = spec.substring(4).split(":", -1);
         int color2 = parts.length > 0 ? parseHexArgb(parts[0]) : 0;
         int border = parts.length > 1 ? parseHexArgb(parts[1]) : 0;
@@ -749,15 +761,20 @@ public final class ElementRenderer {
         int viewH = Math.max(0, box.h - headerH);
 
         // 1. Фон и рамка списка
-        if ((list.bgColor() >>> 24) != 0) {
-            g.fill(box.x, box.y, box.x + box.w, box.y + box.h, list.bgColor());
-        }
-        if ((list.borderColor() >>> 24) != 0) {
-            int bc = listDisabled ? 0xFF2B2D35 : list.borderColor();
-            g.fill(box.x, box.y, box.x + box.w, box.y + 1, bc);
-            g.fill(box.x, box.y + box.h - 1, box.x + box.w, box.y + box.h, bc);
-            g.fill(box.x, box.y, box.x + 1, box.y + box.h, bc);
-            g.fill(box.x + box.w - 1, box.y, box.x + box.w, box.y + box.h, bc);
+        ScreenMeta.BoxStyle customStyle = ScreenMeta.boxStyle(list);
+        if (customStyle != null) {
+            renderBoxStyle(g, customStyle, box.x, box.y, box.w, box.h, list.bgColor(), false);
+        } else {
+            if ((list.bgColor() >>> 24) != 0) {
+                g.fill(box.x, box.y, box.x + box.w, box.y + box.h, list.bgColor());
+            }
+            if ((list.borderColor() >>> 24) != 0) {
+                int bc = listDisabled ? 0xFF2B2D35 : list.borderColor();
+                g.fill(box.x, box.y, box.x + box.w, box.y + 1, bc);
+                g.fill(box.x, box.y + box.h - 1, box.x + box.w, box.y + box.h, bc);
+                g.fill(box.x, box.y, box.x + 1, box.y + box.h, bc);
+                g.fill(box.x + box.w - 1, box.y, box.x + box.w, box.y + box.h, bc);
+            }
         }
 
         // 2. Заголовок с выравниванием
@@ -780,7 +797,12 @@ public final class ElementRenderer {
         boolean hasScrollbar = maxScroll > 0 && !list.horizontal() && ScreenMeta.hasListScrollbar(list);
         int innerW = hasScrollbar ? Math.max(12, box.w - 6) : box.w;
 
-        g.enableScissor(box.x + 1, viewY, box.x + box.w - 1, box.y + box.h - 1);
+        org.joml.Matrix4f mat = g.pose().last().pose();
+        int sx1 = Math.round(mat.m00() * (box.x + 1) + mat.m30());
+        int sy1 = Math.round(mat.m11() * viewY + mat.m31());
+        int sx2 = Math.round(mat.m00() * (box.x + box.w - 1) + mat.m30());
+        int sy2 = Math.round(mat.m11() * (box.y + box.h - 1) + mat.m31());
+        g.enableScissor(Math.min(sx1, sx2), Math.min(sy1, sy2), Math.max(sx1, sx2), Math.max(sy1, sy2));
 
         // 3. Пустой список — надпись emptyText
         if (list.rows().isEmpty()) {

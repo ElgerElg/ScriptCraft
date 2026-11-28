@@ -121,7 +121,22 @@ public final class GuiEntityRenderer {
         boolean previewBaby = false;
 
         GuiPreviewPlayer(ClientLevel level) {
-            super(level, new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000005c01"), "SCPreview"));
+            super(level, new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000005c01"), ""));
+        }
+
+        @Override
+        public boolean isCustomNameVisible() {
+            return false;
+        }
+
+        @Override
+        public net.minecraft.network.chat.Component getDisplayName() {
+            return net.minecraft.network.chat.Component.empty();
+        }
+
+        @Override
+        public net.minecraft.network.chat.Component getName() {
+            return net.minecraft.network.chat.Component.empty();
         }
 
         @Override
@@ -244,10 +259,14 @@ public final class GuiEntityRenderer {
                 previewPlayer.slimModel = slim;
                 previewPlayer.showOverlayParts = ent.showOverlay();
                 previewPlayer.previewBaby = ent.baby();
+                previewPlayer.tickCount = (int) ((System.currentTimeMillis() / 50L) & 0x7FFFFFFF);
                 previewPlayer.setPose(ent.sneaking() ? Pose.CROUCHING : Pose.STANDING);
                 previewPlayer.setShiftKeyDown(ent.sneaking());
                 applyEquipment(previewPlayer, ent.equipment());
                 applyWalkAndTick(previewPlayer, ent.walk());
+                if (net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
+                    PlayerAnimBridge.applyPreviewAnimation(previewPlayer, com.scriptcraft.screen.ScreenMeta.entityAnim(ent));
+                }
                 renderLivingViaDispatcher(g, mc, previewPlayer, cx, footY, pxScale, ang, ent.roll(), ent.layout().color());
                 return;
             }
@@ -477,14 +496,19 @@ public final class GuiEntityRenderer {
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
     }
 
+    private static final java.util.Map<LivingEntity, Long> LAST_WALK_NS = new java.util.WeakHashMap<>();
+
     private static void applyWalkAndTick(LivingEntity entity, boolean walk) {
         entity.attackAnim = entity.oAttackAnim = 0f;
+        long now = System.nanoTime();
+        Long prev = LAST_WALK_NS.put(entity, now);
+        float dt = prev == null ? 0.05f : Math.max(0.001f, Math.min(0.1f, (now - prev) * 1e-9f));
         if (walk) {
-            float pos = (float) ((System.nanoTime() * 1e-9) * 5.0);
             entity.walkAnimation.setSpeed(0.75f);
-            entity.walkAnimation.position(pos);
+            entity.walkAnimation.update(dt * 4.5f, 1.0f);
         } else {
             entity.walkAnimation.setSpeed(0f);
+            entity.walkAnimation.update(0f, 1.0f);
         }
     }
 

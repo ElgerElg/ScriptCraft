@@ -428,6 +428,51 @@ public final class HudManager {
         HUDS.values().removeIf(h -> h.entries.isEmpty() && h.vanillaMask == 0);
     }
 
+    /**
+     * Полностью выгружает все HUD-элементы и скрытия ванильного HUD, созданные любыми скриптами
+     * (сохраняя только элементы без владельца, если такие были). Используется перед /sc reload.
+     */
+    public static void unloadAll(MinecraftServer server) {
+        for (Map.Entry<UUID, PlayerHud> me : HUDS.entrySet()) {
+            PlayerHud hud = me.getValue();
+            List<HudOp> ops = new ArrayList<>();
+            for (Map.Entry<String, String> go : List.copyOf(hud.groupOwners.entrySet())) {
+                if (!NO_OWNER.equals(go.getValue())) {
+                    String group = go.getKey();
+                    hud.groupOwners.remove(group);
+                    List<String> ids = new ArrayList<>();
+                    for (HudEntry e : hud.entries.values()) {
+                        if (e.group().equals(group)) {
+                            ids.add(e.id());
+                        }
+                    }
+                    if (!ids.isEmpty()) {
+                        ids.forEach(hud.entries::remove);
+                        for (String id : ids) {
+                            dropElement(hud, me.getKey(), id);
+                        }
+                        ops.add(new HudOp.RemoveGroup(group));
+                    }
+                }
+            }
+            boolean vanillaChanged = hud.vanillaByOwner.keySet().removeIf(o -> !NO_OWNER.equals(o));
+            if (vanillaChanged) {
+                int updated = hud.computeVanillaMask();
+                if (updated != hud.vanillaMask) {
+                    hud.vanillaMask = updated;
+                    ops.add(new HudOp.Vanilla(updated));
+                }
+            }
+            if (server != null) {
+                ServerPlayer player = server.getPlayerList().getPlayer(me.getKey());
+                if (player != null) {
+                    send(player, ops);
+                }
+            }
+        }
+        HUDS.values().removeIf(h -> h.entries.isEmpty() && h.vanillaMask == 0);
+    }
+
     /** Вход игрока: клиент начинает с пустого HUD, поэтому отправляем всё сохранённое состояние целиком. */
     public static void onLogin(ServerPlayer player) {
         server = player.getServer();
