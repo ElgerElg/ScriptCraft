@@ -34,6 +34,13 @@ public final class ClientEvents {
     }
 
     @SubscribeEvent
+    public static void onRenderNameTag(net.minecraftforge.client.event.RenderNameTagEvent event) {
+        if (GuiEntityRenderer.shouldSuppressNametag(event.getEntity())) {
+            event.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
+        }
+    }
+
+    @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientLoadScreenRenderer.resetJoinState();
         ClientResources.reset();

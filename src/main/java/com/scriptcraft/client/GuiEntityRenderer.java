@@ -119,6 +119,8 @@ public final class GuiEntityRenderer {
         boolean slimModel = false;
         boolean showOverlayParts = true;
         boolean previewBaby = false;
+        boolean allowNametag = false;
+        String previewLabel = "";
 
         GuiPreviewPlayer(ClientLevel level) {
             super(level, new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000005c01"), ""));
@@ -126,17 +128,19 @@ public final class GuiEntityRenderer {
 
         @Override
         public boolean isCustomNameVisible() {
-            return false;
+            return allowNametag && !previewLabel.isEmpty();
         }
 
         @Override
         public net.minecraft.network.chat.Component getDisplayName() {
-            return net.minecraft.network.chat.Component.empty();
+            return allowNametag && !previewLabel.isEmpty()
+                    ? net.minecraft.network.chat.Component.literal(previewLabel)
+                    : net.minecraft.network.chat.Component.empty();
         }
 
         @Override
         public net.minecraft.network.chat.Component getName() {
-            return net.minecraft.network.chat.Component.empty();
+            return getDisplayName();
         }
 
         @Override
@@ -173,6 +177,16 @@ public final class GuiEntityRenderer {
         public boolean shouldShowName() {
             return false;
         }
+    }
+
+    private static boolean suppressNametag = false;
+
+    public static boolean shouldSuppressNametag(Entity entity) {
+        if (suppressNametag) return true;
+        if (entity instanceof GuiPreviewPlayer gp) {
+            return !gp.allowNametag;
+        }
+        return false;
     }
 
     private GuiEntityRenderer() {
@@ -259,6 +273,8 @@ public final class GuiEntityRenderer {
                 previewPlayer.slimModel = slim;
                 previewPlayer.showOverlayParts = ent.showOverlay();
                 previewPlayer.previewBaby = ent.baby();
+                previewPlayer.allowNametag = ent.nametag();
+                previewPlayer.previewLabel = ent.nametag() ? ent.target() : "";
                 previewPlayer.tickCount = (int) ((System.currentTimeMillis() / 50L) & 0x7FFFFFFF);
                 previewPlayer.setPose(ent.sneaking() ? Pose.CROUCHING : Pose.STANDING);
                 previewPlayer.setShiftKeyDown(ent.sneaking());
@@ -267,7 +283,7 @@ public final class GuiEntityRenderer {
                 if (net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
                     PlayerAnimBridge.applyPreviewAnimation(previewPlayer, com.scriptcraft.screen.ScreenMeta.entityAnim(ent));
                 }
-                renderLivingViaDispatcher(g, mc, previewPlayer, cx, footY, pxScale, ang, ent.roll(), ent.layout().color());
+                renderLivingViaDispatcher(g, mc, previewPlayer, cx, footY, pxScale, ang, ent.roll(), ent.layout().color(), ent.nametag());
                 return;
             }
         }
@@ -303,9 +319,9 @@ public final class GuiEntityRenderer {
             living.setPose(ent.sneaking() ? Pose.CROUCHING : Pose.STANDING);
             living.setShiftKeyDown(ent.sneaking());
             applyWalkAndTick(living, ent.walk());
-            renderLivingViaDispatcher(g, mc, living, cx, footY, pxScale, ang, ent.roll(), ent.layout().color());
+            renderLivingViaDispatcher(g, mc, living, cx, footY, pxScale, ang, ent.roll(), ent.layout().color(), ent.nametag());
         } else {
-            renderGenericEntityViaDispatcher(g, mc, entity, cx, footY, pxScale, ang, ent.roll());
+            renderGenericEntityViaDispatcher(g, mc, entity, cx, footY, pxScale, ang, ent.roll(), ent.nametag());
         }
     }
 
@@ -347,7 +363,7 @@ public final class GuiEntityRenderer {
 
     private static void renderLivingViaDispatcher(GuiGraphics g, Minecraft mc, LivingEntity entity,
                                                   float cx, float footY, float scale,
-                                                  Angles ang, float roll, int tint) {
+                                                  Angles ang, float roll, int tint, boolean showNametag) {
         float oldBody = entity.yBodyRot, oldBodyO = entity.yBodyRotO;
         float oldY = entity.getYRot(), oldYO = entity.yRotO;
         float oldX = entity.getXRot(), oldXO = entity.xRotO;
@@ -375,11 +391,21 @@ public final class GuiEntityRenderer {
         xRot.conjugate();
         dispatcher.overrideCameraOrientation(xRot);
         dispatcher.setRenderShadow(false);
-        RenderSystem.runAsFancy(() ->
-                dispatcher.render(entity, 0.0, 0.0, 0.0, 0.0f, 1.0f, pose, g.bufferSource(), 0xF000F0));
-        g.flush();
-        dispatcher.setRenderShadow(true);
-        pose.popPose();
+        boolean oldHideGui = mc.options.hideGui;
+        suppressNametag = !showNametag;
+        if (!showNametag) {
+            mc.options.hideGui = true;
+        }
+        try {
+            RenderSystem.runAsFancy(() ->
+                    dispatcher.render(entity, 0.0, 0.0, 0.0, 0.0f, 1.0f, pose, g.bufferSource(), 0xF000F0));
+            g.flush();
+        } finally {
+            mc.options.hideGui = oldHideGui;
+            suppressNametag = false;
+            dispatcher.setRenderShadow(true);
+            pose.popPose();
+        }
 
         restoreGlAfter3D();
 
@@ -395,7 +421,7 @@ public final class GuiEntityRenderer {
 
     private static void renderGenericEntityViaDispatcher(GuiGraphics g, Minecraft mc, Entity entity,
                                                          float cx, float footY, float scale,
-                                                         Angles ang, float roll) {
+                                                         Angles ang, float roll, boolean showNametag) {
         PoseStack pose = g.pose();
         pose.pushPose();
         pose.translate(cx, footY, 130.0);
@@ -411,11 +437,21 @@ public final class GuiEntityRenderer {
         xRot.conjugate();
         dispatcher.overrideCameraOrientation(xRot);
         dispatcher.setRenderShadow(false);
-        RenderSystem.runAsFancy(() ->
-                dispatcher.render(entity, 0.0, 0.0, 0.0, 0.0f, 1.0f, pose, g.bufferSource(), 0xF000F0));
-        g.flush();
-        dispatcher.setRenderShadow(true);
-        pose.popPose();
+        boolean oldHideGui = mc.options.hideGui;
+        suppressNametag = !showNametag;
+        if (!showNametag) {
+            mc.options.hideGui = true;
+        }
+        try {
+            RenderSystem.runAsFancy(() ->
+                    dispatcher.render(entity, 0.0, 0.0, 0.0, 0.0f, 1.0f, pose, g.bufferSource(), 0xF000F0));
+            g.flush();
+        } finally {
+            mc.options.hideGui = oldHideGui;
+            suppressNametag = false;
+            dispatcher.setRenderShadow(true);
+            pose.popPose();
+        }
         restoreGlAfter3D();
     }
 
