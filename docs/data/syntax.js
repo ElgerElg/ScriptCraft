@@ -5164,6 +5164,127 @@ useLegacySlotPool = false
 syncResourcesToClients = true
 disableVanillaResourcePackPrompt = true`,
     since: "0.9.15", related: ["define-entity", "define-armor", "res-auto-ogg-studio"]
+  },
+  {
+    id: "hud-animate-tween", category: "hud",
+    name: {
+      ru: "Плавные Tween-анимации элементов и групп HUD (animate hud)",
+      en: "Smooth HUD Element & Group Tween Animations (animate hud)"
+    },
+    syntax: [
+      "animate hud \"<id>\" [for <цель>] [to <X> <Y>] [alpha <0..1>] [scale <S>] [rotate <deg>] [in <N> ticks|seconds] [linear|ease_out|ease_in|ease_in_out|bounce]",
+      "animate hud group \"<группа>\" [for <цель>] [to <dX> <dY>] [alpha <0..1>] [scale <S>] [in <N> ticks|seconds] [easing]"
+    ],
+    desc: {
+      ru: "Плавная клиентская интерполяция (60–240+ FPS без спама пакетами!) координат `X/Y`, прозрачности `alpha`, масштаба `scale` и угла `rotate` как для отдельного элемента HUD по `id`, так и для целой карточки-группы (`animate hud group \"quest\"`). Поддерживаются кривые `ease_out` (по умолчанию), `linear`, `ease_in`, `ease_in_out` и пружинящая `bounce`.",
+      en: "Client-side 60–240+ FPS tweening of `X/Y` position, `alpha` opacity, `scale`, and `rotate` angle for individual HUD elements or entire HUD groups (`animate hud group`), with `ease_out`, `linear`, `ease_in`, `ease_in_out`, and `bounce` curves."
+    },
+    example: `animate hud group "quest_popup" for player to 0 18 alpha 1.0 scale 1.0 in 12 ticks bounce
+wait 3 seconds
+animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_in`,
+    since: "1.1.0", related: ["hud-create", "screen-animate", "hud-show-hide"]
+  },
+  {
+    id: "hud-waypoints", category: "hud",
+    name: {
+      ru: "3D-маркеры мира на экране (World-to-Screen Waypoints)",
+      en: "3D World-to-Screen Waypoints (set waypoint)"
+    },
+    syntax: [
+      "set waypoint \"<id>\" [for <цель>] at <X Y Z | цель | локация ~~vector(...)> [text \"<подпись с %distance%>\"] [icon \"<предмет | ns:путь.png>\"] [color #RRGGBB] [max_distance <N>] [clamp_edge | no_clamp]",
+      "remove waypoint \"<id>\" [for <цель>]",
+      "clear waypoints [for <цель>]"
+    ],
+    desc: {
+      ru: "Проецирует 3D-координаты мира или позицию цели прямо на 2D HUD игрока с учётом матрицы камеры, FOV и наклона! В тексте автоматически подставляется `%distance%` (дистанция в метрах). С флагом `clamp_edge` (включён по умолчанию) метка при отвороте камеры плавно прижимается к краям экрана как навигатор.",
+      en: "Projects 3D world coordinates onto the player's 2D HUD using the live camera view/projection matrices. Automatically formats `%distance%` in meters and optionally clamps off-screen markers to the screen edges (`clamp_edge`)."
+    },
+    example: `set waypoint "obj_alpha" for player at player ~~vector(25, 2, 0) text "&e★ Точка А &7(%distance%м)" icon "compass" color #FACC15 clamp_edge`,
+    since: "1.1.0", related: ["hud-create", "hud-animate-tween"]
+  },
+  {
+    id: "hud-radial-smooth-trail", category: "hud",
+    name: {
+      ru: "Круговые/кольцевые бары (radial / ring), плавность (smooth), шлейф урона (trail) и бегущая строка (marquee)",
+      en: "Radial / Ring Bars, Smooth Interpolation, Damage Trail & Marquee Text"
+    },
+    syntax: [
+      "bar \"<id>\" value <V> max <M> direction <radial | ring> size <WxH> color <#HEX> [smooth] [trail]",
+      "bar \"<id>\" value health max max_health size 140x10 color #EF4444 smooth trail",
+      "text \"<бегущий текст>\" at <X> <Y> size <WxH> marquee [скорость_px_сек]"
+    ],
+    desc: {
+      ru: "Новые режимы отображения для полос и текста в HUD и GUI:\n• `direction radial` (круговой сектор перезарядки скилла) и `direction ring` (кольцевой индикатор стамины/заряда вокруг прицела или иконки).\n• `smooth` — плавная покадровая доводка значения полосы на клиенте.\n• `trail` (`damage_trail`) — RPG-шлейф отнятого здоровья/энергии, который на долю секунды задерживается и плавно догоняет основную полосу.\n• `marquee [скорость]` на `text` — плавная бегущая строка с обрезкой по области `size WxH`.",
+      en: "Advanced bar and text modes for both HUDs and GUI screens:\n• `direction radial` (pie cooldown) and `direction ring` (circular ring gauge).\n• `smooth` client-side value interpolation and `trail` (`damage_trail`) RPG lag bar when values drop.\n• `marquee [speed]` on `text` for scissor-clipped scrolling ticker banners."
+    },
+    example: `create hud "combat_bars" for player:
+	bar "hp" value health max max_health at 12 -28 size 140x10 anchor bottom_left color #EF4444 smooth trail text "&f❤ %value%/%max%" shadow
+	bar "cd_ring" value cooldown max 100 direction ring at 0 0 size 26x26 anchor center color #38BDF8 background #440F172A smooth`,
+    since: "1.1.0", related: ["hud-bar", "hud-bar-sources", "screen-text"]
+  },
+  {
+    id: "hud-overlays-combat", category: "hud",
+    name: {
+      ru: "Полноэкранные эффекты и шутерные оверлеи (vignette, flash, shake, crosshair, hitmarker, damage indicator)",
+      en: "Fullscreen & Shooter Overlays (vignette, flash, shake, crosshair, hitmarker, damage indicator)"
+    },
+    syntax: [
+      "vignette [for <цель>] color <#AARRGGBB> [intensity <0..2>] [pulse <Гц>]   |   clear vignette [for <цель>]",
+      "flash screen [for <цель>] [color <#AARRGGBB>] [in <N> ticks|seconds]",
+      "shake hud [for <цель>] [intensity <px>] [in|for <N> ticks|seconds]",
+      "set crosshair [for <цель>] [style <cross|dot|circle|tactical>] [color <#HEX>] [size <px>] [gap <px>] [dynamic|static]   |   reset crosshair [for <цель>]",
+      "show hitmarker [for <цель>] [color <#HEX>] [crit] [in <N> ticks]",
+      "show damage indicator [for <цель>] from <attacker | локация> [color <#HEX>] [in <N> ticks]"
+    ],
+    desc: {
+      ru: "Встроенный набор боевых и атмосферных экранных эффектов:\n• **Виньетка (`vignette`)**: мягкое затемнение/окрашивание краёв экрана (кровь при низком HP, мороз, радиация) с опциональной пульсацией `pulse`.\n• **Вспышка (`flash screen`)** и **Тряска HUD (`shake hud`)**: мгновенная световая вспышка и затухающая отдача всего интерфейса при взрывах и попаданиях.\n• **Динамический прицел (`set crosshair`)**: автоматически скрывает ванильный крестик и расширяется при беге, прыжке и ударе (`dynamic`).\n• **Хитмаркер (`show hitmarker`)** и **Индикатор направления урона (`show damage indicator`)**: анимированный крестик попадания (двойной при `crit`) и направленная дуга вокруг центра экрана, указывающая на атаковавшего.",
+      en: "Built-in combat and atmospheric screen overlays:\n• **Vignette (`vignette`)** with smooth edge gradients and optional sine `pulse`.\n• **Screen Flash (`flash screen`)** and damped **HUD Trauma Shake (`shake hud`)**.\n• **Dynamic Crosshair (`set crosshair`)** (`cross`, `dot`, `circle`, `tactical`) with automatic movement/jump/attack spread.\n• **Animated Hitmarker (`show hitmarker [crit]`)** and **Directional Damage Arc (`show damage indicator from attacker`)**."
+    },
+    example: `on damage of player:
+	shake hud for victim intensity 5 in 10 ticks
+	vignette for victim color #AAEF4444 intensity 1.0 pulse 2.0
+	if attacker is set:
+		show damage indicator for victim from attacker in 20 ticks
+		show hitmarker for attacker crit in 8 ticks`,
+    since: "1.1.0", related: ["hud-create", "hud-vanilla", "hud-radial-smooth-trail"]
+  },
+  {
+    id: "hud-reactive-sources", category: "hud",
+    name: {
+      ru: "Реактивные клиентские плейсхолдеры и источники без пакетов (%fps%, %ping%, %speed%, %compass_dir%, %time_hhmm%)",
+      en: "Zero-Packet Reactive Client Sources & Placeholders (%fps%, %ping%, %speed%, %compass_dir%, %time_hhmm%)"
+    },
+    syntax: [
+      "Числовые источники (в bar value <источник> и в тексте %<источник>%): health, max_health, absorption, food, saturation, armor, air, max_air, xp, level, fps, ping, speed, compass_yaw, pitch, cooldown, durability, max_durability, client_x, client_y, client_z",
+      "Текстовые клиентские плейсхолдеры: %biome%, %time_hhmm%, %compass_dir%, %held_item%"
+    ],
+    desc: {
+      ru: "Клиент сам вычисляет эти значения на каждом кадре рендера без единого сетевого пакета от сервера! Можно выводить живой FPS, пинг, скорость движения в блоках/сек (`%speed%`), направление компаса (`%compass_dir%` / `%compass_yaw%`), игровые часы `%time_hhmm%`, биом `%biome%`, прочность предмета `%durability%` и процент перезарядки предмета в руке `cooldown`.",
+      en: "Evaluated directly on the client every render frame with zero network packets: live `%fps%`, `%ping%`, horizontal `%speed%` (blocks/s), `%compass_dir%` / `%compass_yaw%`, 24h world clock `%time_hhmm%`, `%biome%`, held item `%durability%`, and item `%cooldown%`."
+    },
+    example: `create hud "telemetry" for player:
+	text "&b%fps% FPS &8| &a%ping% ms &8| &e%compass_dir% &8| &f%time_hhmm% &7(%biome%)" at 8 8 anchor top_left shadow`,
+    since: "1.1.0", related: ["hud-bar-sources", "hud-create", "hud-radial-smooth-trail"]
+  },
+  {
+    id: "screen-uniform-style", category: "screen",
+    name: {
+      ru: "Единая стилизация контролов, + HUD в GUI-редакторе, глобальный ~~vector(...) и автодополнение ресурсов",
+      en: "Uniform Control Styling, Studio + HUD Builder, Global ~~vector(...) & Resource Autocomplete"
+    },
+    syntax: [
+      "button | input | slider | toggle ... [bg #AARRGGBB] [gradient #AARRGGBB [horizontal]] [border #AARRGGBB] [border_width N] [radius N] [shadow] [blur]",
+      "player \"%player%\" at 0 20 size 70x100 anim \"ns:wave\" walk",
+      "<цель | локация | npc \"id\"> ~~vector(dx, dy, dz)   # работает глобально в любых эффектах (spawn, teleport, particle, waypoint...)"
+    ],
+    desc: {
+      ru: "Обновления визуального конструктора Студии и языка в **v1.1.0**:\n• **Единый стиль как у `box`**: кнопки `button`, поля ввода `input`, ползунки `slider`, переключатели `toggle` и списки `list` поддерживают кастомный фон `bg`, градиент `gradient`, скругление `radius`, рамку `border` + `border_width`, `shadow` и `blur` (в коде и в Инспекторе GUI-редактора).\n• **Создание HUD прямо в GUI-редакторе**: кнопка `+ HUD` на верхней панели и переключатель `GUI Screen / HUD Overlay` в Палитре. Названия экранов `open screen \"id\"` больше не рисуются принудительно сверху и служат чистым ID.\n• **Мультивыделение рамкой и копирование между скриптами**: зажатие ЛКМ на пустом месте в GUI-редакторе и Проводнике выделяет элементы рамкой; `Ctrl+C` / `Ctrl+V` переносят выбранные элементы со всеми свойствами между разными `.sc` файлами.\n• **PlayerAnimator в GUI + глобальный `~~vector(...)` + Tab-автодополнение ресурсов**: параметр `anim \"ns:клип\"` проигрывает анимации PlayerAnimator прямо на 3D-превью игрока в меню/HUD, `~~vector(x, y, z)` работает во всех командах спавна/телепорта/поводков/меток без промежуточных переменных, а ввод `namespace:` подсказывает модели, текстуры, анимации и звуки из ресурсов.",
+      en: "Studio & language upgrades in **v1.1.0**:\n• **Uniform Box Styling** (`bg`, `gradient`, `border`, `border_width`, `radius`, `shadow`, `blur`) across `button`, `input`, `slider`, `toggle`, and `list`.\n• **One-click `+ HUD` creation** and `GUI Screen / HUD Overlay` mode switch in Studio's GUI Builder; screen titles now act strictly as clean IDs.\n• **Marquee multi-selection & cross-script Copy/Paste (`Ctrl+C` / `Ctrl+V`)** in Studio.\n• **PlayerAnimator on GUI player previews (`anim`)**, **global `~~vector(dx, dy, dz)`** across all position clauses, and **live resource Tab-autocomplete**."
+    },
+    example: `open screen "cyber_login" to player:
+	input "nick" at 0 -10 size 160x20 anchor center placeholder "Введите позывной..." bg #CC0F172A border #FF38BDF8 radius 5
+	button "&bПодключиться" at 0 20 size 160x22 anchor center bg #EE0284C7 gradient #EE2563EB horizontal border #FF7DD3FC radius 6 shadow close`,
+    since: "1.1.0", related: ["screen-box", "screen-gui-builder", "screen-entity-player"]
   }
   ]
 };

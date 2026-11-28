@@ -185,4 +185,147 @@ public final class HudActions {
             }
         }
     }
+
+    /** Плавная клиентская анимация элемента или группы HUD (animate hud ...). */
+    public record AnimateHud(Target target, boolean groupMode, Expression idExpr,
+                             @Nullable Expression xExpr, @Nullable Expression yExpr,
+                             @Nullable Expression alphaExpr, @Nullable Expression scaleExpr,
+                             @Nullable Expression rotExpr, @Nullable Expression ticksExpr,
+                             String easing) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            List<ServerPlayer> players = (target instanceof Target.Self && ctx.player() == null)
+                    ? new ArrayList<>(ctx.server().getPlayerList().getPlayers())
+                    : target.resolve(ctx);
+            if (players.isEmpty()) return;
+            String id = Expression.toText(idExpr.evaluate(ctx)).strip();
+            if (id.isEmpty()) return;
+            boolean hasPos = xExpr != null && yExpr != null;
+            int tx = hasPos ? (int) Math.round(numOr(xExpr, ctx, 0.0)) : 0;
+            int ty = hasPos ? (int) Math.round(numOr(yExpr, ctx, 0.0)) : 0;
+            float ta = alphaExpr == null ? -1f : (float) Math.max(0.0, Math.min(1.0, numOr(alphaExpr, ctx, 1.0)));
+            float ts = scaleExpr == null ? -1f : (float) Math.max(0.05, Math.min(10.0, numOr(scaleExpr, ctx, 1.0)));
+            float tr = rotExpr == null ? Float.NaN : (float) numOr(rotExpr, ctx, 0.0);
+            double ticks = ticksExpr == null ? 8.0 : Math.max(1.0, numOr(ticksExpr, ctx, 8.0));
+            int durMs = (int) Math.min(60000L, Math.round(ticks * 50.0));
+            for (ServerPlayer p : players) {
+                HudManager.animate(p, groupMode, id, hasPos, tx, ty, ta, ts, tr, durMs, easing);
+            }
+        }
+    }
+
+    /** 3D-маркер мира на HUD (set waypoint ...). */
+    public record SetWaypoint(Target target, Expression idExpr,
+                              @Nullable Target atTarget, @Nullable Expression atPlace,
+                              @Nullable Expression xExpr, @Nullable Expression yExpr, @Nullable Expression zExpr,
+                              @Nullable Expression labelExpr, @Nullable Expression iconExpr,
+                              int color, boolean clampEdge, @Nullable Expression maxDistExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            List<ServerPlayer> players = (target instanceof Target.Self && ctx.player() == null)
+                    ? new ArrayList<>(ctx.server().getPlayerList().getPlayers())
+                    : target.resolve(ctx);
+            if (players.isEmpty()) return;
+            String id = Expression.toText(idExpr.evaluate(ctx)).strip();
+            if (id.isEmpty()) return;
+            String dim = "";
+            double wx = 0, wy = 64, wz = 0;
+            if (xExpr != null && yExpr != null && zExpr != null) {
+                wx = numOr(xExpr, ctx, 0);
+                wy = numOr(yExpr, ctx, 64);
+                wz = numOr(zExpr, ctx, 0);
+                if (ctx.player() != null) dim = ctx.player().level().dimension().location().toString();
+            } else if (atTarget != null) {
+                List<ServerPlayer> ts = atTarget.resolve(ctx);
+                if (ts.isEmpty()) return;
+                ServerPlayer tp = ts.get(0);
+                dim = tp.level().dimension().location().toString();
+                wx = tp.getX();
+                wy = tp.getEyeY() + 0.35;
+                wz = tp.getZ();
+            } else if (atPlace != null) {
+                ScriptLocation loc = ScriptLocation.decode(atPlace.evaluate(ctx));
+                if (loc == null) return;
+                dim = loc.world();
+                wx = loc.x();
+                wy = loc.y();
+                wz = loc.z();
+            }
+            String lbl = labelExpr == null ? id : Expression.toText(labelExpr.evaluate(ctx));
+            String ico = iconExpr == null ? "" : Expression.toText(iconExpr.evaluate(ctx)).strip();
+            double maxD = maxDistExpr == null ? 0.0 : Math.max(0.0, numOr(maxDistExpr, ctx, 0.0));
+            var op = new com.scriptcraft.hud.HudOp.Waypoint(id, dim, wx, wy, wz, lbl, ico, color, clampEdge, maxD);
+            for (ServerPlayer p : players) {
+                HudManager.setWaypoint(p, op, ctx.script());
+            }
+        }
+    }
+
+    /** Удаление 3D-маркера (remove waypoint "<id>" / clear waypoints). */
+    public record RemoveWaypoint(Target target, @Nullable Expression idExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String id = idExpr == null ? "" : Expression.toText(idExpr.evaluate(ctx)).strip();
+            for (ServerPlayer p : target.resolveHud(ctx)) {
+                HudManager.removeWaypoint(p, id);
+            }
+        }
+    }
+
+    /** Полноэкранные и боевые HUD-оверлеи (vignette, flash, shake, hitmarker, damage_arc, crosshair). */
+    public record TriggerOverlayFx(Target target, String fxKind, int color,
+                                   @Nullable Expression intensityExpr, float defaultIntensity,
+                                   @Nullable Expression ticksExpr, int defaultTicks,
+                                   @Nullable Expression param1Expr, float defaultParam1,
+                                   @Nullable Target srcTarget, @Nullable Expression srcPlace,
+                                   String style) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            List<ServerPlayer> players = (target instanceof Target.Self && ctx.player() == null)
+                    ? new ArrayList<>(ctx.server().getPlayerList().getPlayers())
+                    : target.resolve(ctx);
+            if (players.isEmpty()) return;
+            float inten = intensityExpr == null ? defaultIntensity : (float) numOr(intensityExpr, ctx, defaultIntensity);
+            double ticks = ticksExpr == null ? defaultTicks : Math.max(0.0, numOr(ticksExpr, ctx, defaultTicks));
+            int durMs = (int) Math.min(120000L, Math.round(ticks * 50.0));
+            float p1 = param1Expr == null ? defaultParam1 : (float) numOr(param1Expr, ctx, defaultParam1);
+            double sx = Double.NaN, sz = Double.NaN;
+            if (srcTarget != null) {
+                List<ServerPlayer> sp = srcTarget.resolve(ctx);
+                if (!sp.isEmpty()) {
+                    sx = sp.get(0).getX();
+                    sz = sp.get(0).getZ();
+                }
+            } else if (srcPlace != null) {
+                Object raw = srcPlace.evaluate(ctx);
+                ScriptLocation loc = ScriptLocation.decode(raw);
+                if (loc != null) {
+                    sx = loc.x();
+                    sz = loc.z();
+                } else if (raw instanceof String s && !s.isBlank() && ctx.server() != null) {
+                    try {
+                        java.util.UUID u = java.util.UUID.fromString(s.strip());
+                        for (var lvl : ctx.server().getAllLevels()) {
+                            var ent = lvl.getEntity(u);
+                            if (ent != null) {
+                                sx = ent.getX();
+                                sz = ent.getZ();
+                                break;
+                            }
+                        }
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+            }
+            var op = new com.scriptcraft.hud.HudOp.OverlayFx(fxKind, color, inten, durMs, p1, sx, sz, style == null ? "" : style);
+            for (ServerPlayer p : players) {
+                HudManager.sendOverlayFx(p, op, ctx.script());
+            }
+        }
+    }
+
+    private static double numOr(Expression e, ExecutionContext ctx, double fallback) {
+        Double d = Expression.toNumber(e.evaluate(ctx));
+        return d == null || !Double.isFinite(d) ? fallback : d;
+    }
 }

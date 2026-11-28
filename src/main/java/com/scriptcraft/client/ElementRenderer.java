@@ -242,8 +242,23 @@ public final class ElementRenderer {
             }
             g.pose().translate(-cx, -cy, 0f);
         }
+        int mqSpeed = ScreenMeta.textMarqueeSpeed(text);
         if (lines == null) {
-            g.drawString(font, s, x, y, l.color(), text.shadow());
+            if (mqSpeed > 0 && l.width() > 0) {
+                org.joml.Matrix4f mat = g.pose().last().pose();
+                int sx1 = Math.round(mat.m00() * x + mat.m30());
+                int sy1 = Math.round(mat.m11() * (y - 1) + mat.m31());
+                int sx2 = Math.round(mat.m00() * (x + w) + mat.m30());
+                int sy2 = Math.round(mat.m11() * (y + h + 2) + mat.m31());
+                g.enableScissor(Math.min(sx1, sx2), Math.min(sy1, sy2), Math.max(sx1, sx2), Math.max(sy1, sy2));
+                int txtW = font.width(s);
+                int cycle = Math.max(1, txtW + w + 24);
+                int offset = (int) (((System.currentTimeMillis() * (long) mqSpeed) / 1000L) % cycle);
+                g.drawString(font, s, x + w - offset, y, l.color(), text.shadow());
+                g.disableScissor();
+            } else {
+                g.drawString(font, s, x, y, l.color(), text.shadow());
+            }
         } else {
             for (int i = 0; i < lines.length; i++) {
                 int lw = font.width(lines[i]);
@@ -487,7 +502,20 @@ public final class ElementRenderer {
         RenderSystem.disableBlend();
     }
 
-    // ------------------------------------------------------------------ полоса прогресса
+    // ------------------------------------------------------------------ полоса прогресса (линейная, плавная со шлейфом, радиальная/кольцевая)
+
+    private static final class BarAnimState {
+        double shown = -1.0;
+        double trail = -1.0;
+        long lastNs = 0L;
+        long trailHoldUntilMs = 0L;
+    }
+
+    private static final java.util.Map<String, BarAnimState> BAR_ANIMS = new java.util.HashMap<>();
+
+    public static void clearBarAnims() {
+        BAR_ANIMS.clear();
+    }
 
     private static void renderBar(GuiGraphics g, Font font, BarElement bar, int sw, int sh) {
         Layout l = bar.layout();
@@ -497,7 +525,55 @@ public final class ElementRenderer {
         int y = l.anchor().resolveY(sh, h, l.y());
         double value = number(bar.value());
         double max = number(bar.max());
-        double progress = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
+        double rawProgress = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
+
+        boolean smooth = ScreenMeta.barSmooth(bar);
+        boolean trailOn = ScreenMeta.barTrail(bar);
+        double progress = rawProgress;
+        double trailProgress = rawProgress;
+        if (smooth || trailOn) {
+            String key = ScreenMeta.elementId(bar) + "@" + l.x() + ":" + l.y() + ":" + w + "x" + h;
+            BarAnimState st = BAR_ANIMS.computeIfAbsent(key, k -> new BarAnimState());
+            long nowNs = System.nanoTime();
+            long nowMs = System.currentTimeMillis();
+            float dt = st.lastNs == 0L ? 0.016f : Math.min(0.1f, (nowNs - st.lastNs) * 1e-9f);
+            st.lastNs = nowNs;
+            if (st.shown < 0.0) {
+                st.shown = rawProgress;
+                st.trail = rawProgress;
+            } else {
+                if (rawProgress < st.trail - 0.005) {
+                    if (st.trail <= st.shown + 0.01) {
+                        st.trailHoldUntilMs = nowMs + 280L;
+                    }
+                } else if (rawProgress > st.trail) {
+                    st.trail = rawProgress;
+                }
+                if (smooth) {
+                    double diff = rawProgress - st.shown;
+                    st.shown += diff * Math.min(1.0, dt * 11.0);
+                    if (Math.abs(rawProgress - st.shown) < 0.002) st.shown = rawProgress;
+                } else {
+                    st.shown = rawProgress;
+                }
+                if (trailOn && st.trail > st.shown) {
+                    if (nowMs >= st.trailHoldUntilMs) {
+                        st.trail = Math.max(st.shown, st.trail - dt * 0.65);
+                    }
+                } else {
+                    st.trail = st.shown;
+                }
+            }
+            progress = st.shown;
+            trailProgress = st.trail;
+        }
+
+        BarDirection dir = bar.direction();
+        if (dir.circular()) {
+            renderCircularBar(g, font, bar, x, y, w, h, value, max, progress, trailOn ? trailProgress : progress, dir == BarDirection.RING);
+            return;
+        }
+
         int texW = bar.textureWidth() > 0 ? bar.textureWidth() : w;
         int texH = bar.textureHeight() > 0 ? bar.textureHeight() : h;
 
@@ -510,8 +586,22 @@ public final class ElementRenderer {
             g.fill(x, y, x + w, y + h, bar.backgroundColor());
         }
 
+        // Шлейф отнятого здоровья/энергии (damage trail) позади основной полосы
+        if (trailOn && trailProgress > progress + 0.003) {
+            int tx = x, ty = y, tw = w, th = h;
+            if (dir.vertical()) {
+                th = (int) Math.round(h * trailProgress);
+                if (dir == BarDirection.BOTTOM_TO_TOP) ty = y + h - th;
+            } else {
+                tw = (int) Math.round(w * trailProgress);
+                if (dir == BarDirection.RIGHT_TO_LEFT) tx = x + w - tw;
+            }
+            if (tw > 0 && th > 0) {
+                g.fill(tx, ty, tx + tw, ty + th, 0xCCFF6B6B);
+            }
+        }
+
         int fx = x, fy = y, fw = w, fh = h;
-        BarDirection dir = bar.direction();
         if (dir.vertical()) {
             fh = (int) Math.round(h * progress);
             if (dir == BarDirection.BOTTOM_TO_TOP) {
@@ -544,6 +634,67 @@ public final class ElementRenderer {
             int ty = y + (h - 8) / 2;
             g.drawString(font, s, tx, ty, 0xFFFFFFFF, bar.shadow());
         }
+    }
+
+    private static void renderCircularBar(GuiGraphics g, Font font, BarElement bar,
+                                          int x, int y, int w, int h,
+                                          double value, double max, double progress, double trailProgress, boolean ringMode) {
+        float cx = x + w * 0.5f;
+        float cy = y + h * 0.5f;
+        float outerR = Math.max(3f, Math.min(w, h) * 0.5f);
+        float innerR = ringMode ? Math.max(1.5f, outerR - Math.max(2.5f, outerR * 0.28f)) : 0f;
+        int bgCol = bar.backgroundColor();
+        int fillCol = bar.layout().color();
+
+        org.joml.Matrix4f mat = g.pose().last().pose();
+        com.mojang.blaze3d.vertex.Tesselator tess = com.mojang.blaze3d.vertex.Tesselator.getInstance();
+        com.mojang.blaze3d.vertex.BufferBuilder buf = tess.getBuilder();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        RenderSystem.setShader(net.minecraft.client.renderer.GameRenderer::getPositionColorShader);
+
+        int segs = 48;
+        if ((bgCol >>> 24) != 0) {
+            drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, 0.0, 1.0, segs, bgCol);
+        }
+        if (trailProgress > progress + 0.004) {
+            drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, progress, trailProgress, segs, 0xCCFF6B6B);
+        }
+        if (progress > 0.001) {
+            drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, 0.0, progress, segs, fillCol);
+        }
+        RenderSystem.enableCull();
+        RenderSystem.disableBlend();
+
+        if (!bar.text().isEmpty()) {
+            String s = placeholders(bar.text(), bar, value, max);
+            int tx = Math.round(cx) - font.width(s) / 2;
+            int ty = Math.round(cy) - 4;
+            g.drawString(font, s, tx, ty, 0xFFFFFFFF, bar.shadow());
+        }
+    }
+
+    private static void drawArcStrip(com.mojang.blaze3d.vertex.BufferBuilder buf,
+                                     com.mojang.blaze3d.vertex.Tesselator tess,
+                                     org.joml.Matrix4f mat,
+                                     float cx, float cy, float rIn, float rOut,
+                                     double start01, double end01, int totalSegs, int argb) {
+        int a = (argb >>> 24) & 0xFF;
+        int r = (argb >> 16) & 0xFF;
+        int gr = (argb >> 8) & 0xFF;
+        int b = argb & 0xFF;
+        int steps = Math.max(2, (int) Math.ceil(totalSegs * (end01 - start01)));
+        buf.begin(com.mojang.blaze3d.vertex.VertexFormat.Mode.TRIANGLE_STRIP, com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i <= steps; i++) {
+            double frac = start01 + (end01 - start01) * ((double) i / (double) steps);
+            double ang = -Math.PI * 0.5 + frac * Math.PI * 2.0;
+            float cos = (float) Math.cos(ang);
+            float sin = (float) Math.sin(ang);
+            buf.vertex(mat, cx + cos * rOut, cy + sin * rOut, 0f).color(r, gr, b, a).endVertex();
+            buf.vertex(mat, cx + cos * rIn, cy + sin * rIn, 0f).color(r, gr, b, a).endVertex();
+        }
+        tess.end();
     }
 
     // ------------------------------------------------------------------ слоты
@@ -626,8 +777,12 @@ public final class ElementRenderer {
 
     @Nullable
     static Double source(String name) {
-        LocalPlayer p = Minecraft.getInstance().player;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc.player;
         if (p == null) {
+            if ("fps".equals(name) || "client_fps".equals(name)) {
+                return (double) mc.getFps();
+            }
             return BarElement.isSource(name) ? 0.0 : null;
         }
         return switch (name) {
@@ -641,6 +796,59 @@ public final class ElementRenderer {
             case "max_air" -> (double) p.getMaxAirSupply();
             case "xp" -> (double) p.experienceProgress;
             case "level" -> (double) p.experienceLevel;
+            case "fps", "client_fps" -> (double) mc.getFps();
+            case "ping", "client_ping" -> {
+                var conn = mc.getConnection();
+                var info = conn == null ? null : conn.getPlayerInfo(p.getUUID());
+                yield info == null ? 0.0 : (double) info.getLatency();
+            }
+            case "speed", "bps" -> p.getDeltaMovement().horizontalDistance() * 20.0;
+            case "compass_yaw", "yaw" -> (double) net.minecraft.util.Mth.wrapDegrees(p.getYRot());
+            case "pitch" -> (double) p.getXRot();
+            case "cooldown" -> {
+                ItemStack held = p.getMainHandItem();
+                yield held.isEmpty() ? 0.0 : (double) (p.getCooldowns().getCooldownPercent(held.getItem(), mc.getFrameTime()) * 100.0f);
+            }
+            case "durability" -> {
+                ItemStack held = p.getMainHandItem();
+                yield held.isDamageableItem() ? (double) (held.getMaxDamage() - held.getDamageValue()) : 0.0;
+            }
+            case "max_durability" -> {
+                ItemStack held = p.getMainHandItem();
+                yield held.isDamageableItem() ? (double) held.getMaxDamage() : 0.0;
+            }
+            case "client_x" -> p.getX();
+            case "client_y" -> p.getY();
+            case "client_z" -> p.getZ();
+            default -> null;
+        };
+    }
+
+    @Nullable
+    private static String textSource(String key) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc.player;
+        if (p == null || mc.level == null) return null;
+        return switch (key) {
+            case "biome" -> mc.level.getBiome(p.blockPosition()).unwrapKey()
+                    .map(k -> k.location().getPath()).orElse("unknown");
+            case "time_hhmm" -> {
+                long dayTicks = (mc.level.getDayTime() + 6000L) % 24000L;
+                if (dayTicks < 0) dayTicks += 24000L;
+                int hours = (int) (dayTicks / 1000L);
+                int mins = (int) ((dayTicks % 1000L) * 60L / 1000L);
+                yield String.format(Locale.ROOT, "%02d:%02d", hours, mins);
+            }
+            case "compass_dir" -> {
+                float yaw = net.minecraft.util.Mth.wrapDegrees(p.getYRot());
+                String[] dirs = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
+                int idx = Math.floorMod(Math.round((yaw + 22.5f) / 45.0f), 8);
+                yield dirs[idx];
+            }
+            case "held_item" -> {
+                ItemStack st = p.getMainHandItem();
+                yield st.isEmpty() ? "" : st.getHoverName().getString();
+            }
             default -> null;
         };
     }
@@ -661,8 +869,13 @@ public final class ElementRenderer {
             } else if (bar != null && key.equals("percent")) {
                 replacement = formatNumber(max > 0 ? Math.round(Math.max(0, Math.min(1, value / max)) * 100) : 0);
             } else {
-                Double src = source(key);
-                replacement = src == null ? m.group(0) : formatNumber(src);
+                String ts = textSource(key);
+                if (ts != null) {
+                    replacement = ts;
+                } else {
+                    Double src = source(key);
+                    replacement = src == null ? m.group(0) : formatNumber(src);
+                }
             }
             m.appendReplacement(sb, Matcher.quoteReplacement(replacement));
         }

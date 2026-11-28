@@ -27,8 +27,12 @@ public record BarElement(Layout layout, String id, String value, String max, Bar
                          int textureWidth, int textureHeight, String text, boolean shadow) implements ScreenElement {
 
     /** Значения, которые клиент берёт у своего игрока каждый кадр (имена латиницей). */
-    public static final List<String> SOURCES = List.of("health", "max_health", "absorption", "food", "saturation",
-            "armor", "air", "max_air", "xp", "level");
+    public static final List<String> SOURCES = List.of(
+            "health", "max_health", "absorption", "food", "saturation",
+            "armor", "air", "max_air", "xp", "level",
+            "fps", "client_fps", "ping", "client_ping", "speed", "bps",
+            "compass_yaw", "yaw", "pitch", "cooldown", "durability", "max_durability",
+            "client_x", "client_y", "client_z");
 
     public static final int DEFAULT_WIDTH = 80;
     public static final int DEFAULT_HEIGHT = 8;

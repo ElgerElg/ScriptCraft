@@ -258,6 +258,9 @@ public final class StudioGuiEditor {
         public int barBgColor = 0x80000000;
         public String barFillTex = "";
         public String barBgTex = "";
+        public boolean barSmooth = false;
+        public boolean barTrail = false;
+        public int marqueeSpeed = 0;
 
         // Input / Slider / Toggle
         public String inputValue = "";
@@ -374,6 +377,9 @@ public final class StudioGuiEditor {
             c.barBgColor = barBgColor;
             c.barFillTex = barFillTex;
             c.barBgTex = barBgTex;
+            c.barSmooth = barSmooth;
+            c.barTrail = barTrail;
+            c.marqueeSpeed = marqueeSpeed;
             c.inputValue = inputValue;
             c.placeholder = placeholder;
             c.maxLength = maxLength;
@@ -916,6 +922,67 @@ public final class StudioGuiEditor {
         activeScreenIdx = Math.max(0, Math.min(activeScreenIdx, screens.size() - 1));
     }
 
+    private static ParsedScreenBlock createDefaultHud(ScriptDocument doc) {
+        ParsedScreenBlock b = new ParsedScreenBlock();
+        b.isHud = true;
+        b.title = "hud_" + (screens.size() + 1);
+        b.targetClause = "for player";
+        b.contextName = tr("Новый HUD", "New HUD");
+        b.headerLine = -1;
+        b.headerIndent = doc != null && doc.usesSpacesIndent() ? "    " : "\t";
+        b.bodyIndent = b.headerIndent + b.headerIndent;
+
+        GuiNode bg = new GuiNode();
+        bg.kind = "box";
+        bg.id = "hud_card";
+        bg.x = 8;
+        bg.y = 8;
+        bg.w = 132;
+        bg.h = 38;
+        bg.anchor = Anchor.TOP_LEFT;
+        bg.color = 0xCC0D1322;
+        bg.colorSet = true;
+        bg.boxGrad = 0xCC162034;
+        bg.boxBorder = 0xFF38BDF8;
+        bg.boxBorderW = 1;
+        bg.boxRadius = 5;
+        bg.shadow = true;
+        bg.layer = 0;
+        b.nodes.add(bg);
+
+        GuiNode hp = new GuiNode();
+        hp.kind = "bar";
+        hp.id = "hp_bar";
+        hp.barValue = "health";
+        hp.barMax = "max_health";
+        hp.x = 14;
+        hp.y = 28;
+        hp.w = 120;
+        hp.h = 10;
+        hp.anchor = Anchor.TOP_LEFT;
+        hp.color = 0xFFEF4444;
+        hp.barBgColor = 0x99111827;
+        hp.text = "&f❤ %value% / %max%";
+        hp.shadow = true;
+        hp.barSmooth = true;
+        hp.barTrail = true;
+        hp.layer = 1;
+        b.nodes.add(hp);
+
+        GuiNode info = new GuiNode();
+        info.kind = "text";
+        info.id = "hud_info";
+        info.text = "&b%player% &7· &a%fps% FPS &7· &e%compass_dir%";
+        info.x = 14;
+        info.y = 14;
+        info.anchor = Anchor.TOP_LEFT;
+        info.color = 0xFFFFFFFF;
+        info.shadow = true;
+        info.layer = 2;
+        b.nodes.add(info);
+        return b;
+    }
+
     private static ParsedScreenBlock createDefaultScreen(ScriptDocument doc) {
         ParsedScreenBlock b = new ParsedScreenBlock();
         b.title = "Меню";
@@ -1246,6 +1313,27 @@ public final class StudioGuiEditor {
                         n.boxBlur = true;
                         n.styleChanged = true;
                         idx++;
+                    }
+                    case "smooth" -> {
+                        n.barSmooth = true;
+                        idx++;
+                    }
+                    case "trail", "damage_trail", "damage-trail" -> {
+                        n.barTrail = true;
+                        idx++;
+                    }
+                    case "radial", "ring" -> {
+                        n.barDir = opt.equals("ring") ? BarDirection.RING : BarDirection.RADIAL;
+                        idx++;
+                    }
+                    case "marquee", "scroll_speed", "scroll-speed" -> {
+                        if (idx + 1 < t.size() && !t.get(idx + 1).quoted() && t.get(idx + 1).value().matches("\\d+")) {
+                            n.marqueeSpeed = Math.max(5, Math.min(400, parseIntSafe(t.get(idx + 1).value(), 45)));
+                            idx += 2;
+                        } else {
+                            n.marqueeSpeed = 45;
+                            idx++;
+                        }
                     }
                     case "horizontal" -> {
                         if ("list".equals(n.kind)) n.listHoriz = true;
@@ -2206,11 +2294,15 @@ public final class StudioGuiEditor {
             case "text" -> {
                 sb.append("text \"").append(escapeQuotes(n.text)).append("\"");
                 sb.append(" at ").append(n.x).append(' ').append(n.y);
+                if (n.marqueeSpeed > 0 && n.w > 0) {
+                    sb.append(" size ").append(Math.max(10, n.w)).append('x').append(Math.max(8, n.h));
+                }
                 sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
                 if (n.colorSet || (n.color & 0x00FFFFFF) != 0x00FFFFFF) {
                     sb.append(" color ").append(formatHexColor(n.color, false));
                 }
                 if (n.shadow) sb.append(" shadow");
+                if (n.marqueeSpeed > 0) sb.append(" marquee ").append(n.marqueeSpeed);
             }
             case "button" -> {
                 sb.append("button \"").append(escapeQuotes(n.text)).append("\"");
@@ -2253,6 +2345,8 @@ public final class StudioGuiEditor {
                 else if (n.barBgColor != 0x80000000) sb.append(" background ").append(formatHexColor(n.barBgColor, true));
                 if (!n.text.isEmpty()) sb.append(" text \"").append(escapeQuotes(n.text)).append("\"");
                 if (n.shadow) sb.append(" shadow");
+                if (n.barSmooth) sb.append(" smooth");
+                if (n.barTrail) sb.append(" trail");
             }
             case "slot" -> {
                 sb.append("slot ");
@@ -2487,13 +2581,14 @@ public final class StudioGuiEditor {
             doc.line = doc.lines.size() - 1;
             doc.col = doc.lines.get(doc.line).length();
             if (atTop || doc.text().isBlank()) {
-                String cmdWrap = prefix + "command /gui_menu:\n" + joined + "\n";
+                String wrapHdr = block.isHud ? "on join:" : "command /gui_menu:";
+                String cmdWrap = prefix + wrapHdr + "\n" + joined + "\n";
                 int startLine = doc.lines.size() + (prefix.isEmpty() ? 0 : 1);
                 doc.insert(cmdWrap);
                 block.headerLine = startLine;
                 block.bodyStartLine = startLine + 1;
                 block.bodyEndLine = startLine + generated.size();
-                block.contextName = "command /gui_menu";
+                block.contextName = block.isHud ? "on join" : "command /gui_menu";
             } else {
                 int insertAt = doc.line + (prefix.isEmpty() ? 0 : 1);
                 doc.insert(prefix + joined);
@@ -2566,6 +2661,20 @@ public final class StudioGuiEditor {
         if (("entity".equals(n.kind) || "player".equals(n.kind)) && !n.entAnim.isEmpty()) {
             if (!extra.isEmpty()) extra.append(';');
             extra.append("pa").append(n.entAnim.replace(';', ' ').strip());
+        }
+        if ("bar".equals(n.kind)) {
+            if (n.barSmooth) {
+                if (!extra.isEmpty()) extra.append(';');
+                extra.append("bsm1");
+            }
+            if (n.barTrail) {
+                if (!extra.isEmpty()) extra.append(';');
+                extra.append("btr1");
+            }
+        }
+        if ("text".equals(n.kind) && n.marqueeSpeed > 0) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("mq").append(n.marqueeSpeed);
         }
         String packed = ScreenMeta.pack(n.id, n.keepOpen, n.hotkey, false, colorize(n.tooltip), extra.toString(), n.runAction);
         return switch (n.kind) {
@@ -3045,8 +3154,10 @@ public final class StudioGuiEditor {
                 screenDropdownOpen) + 2;
         cx = addTopBtn(g, font, mx, my, cx, by, 15, 16, "▶", "scr:next",
                 tr("Следующий экран в скрипте", "Next screen in script"), false) + 3;
-        cx = addTopBtn(g, font, mx, my, cx, by, font.width("+") + 10, 16, "+", "scr:new",
-                tr("Создать новый экран open screen", "Create new open screen block"), false) + 6;
+        cx = addTopBtn(g, font, mx, my, cx, by, font.width("+ GUI") + 8, 16, "+ GUI", "scr:new",
+                tr("Создать новый интерактивный экран (open screen)", "Create new open screen block"), false) + 2;
+        cx = addTopBtn(g, font, mx, my, cx, by, font.width("+ HUD") + 8, 16, "+ HUD", "scr:new_hud",
+                tr("Создать новый игровой оверлей (create hud)", "Create new HUD overlay block"), false) + 6;
 
         g.fill(cx, y + 4, cx + 1, y + TOP_BAR_H - 4, EDGE);
         cx += 6;
@@ -3158,8 +3269,14 @@ public final class StudioGuiEditor {
         int iw = w - 12;
         int cy = y + 22;
 
-        // ID экрана / HUD и цель
+        // ID экрана / HUD, тип блока (GUI / HUD) и цель
         if (scr != null) {
+            int mHalf = (iw - 4) / 2;
+            drawDockBtn(g, font, mx, my, ix, cy, mHalf, 13, "GUI Screen", "scr:mode_gui",
+                    tr("Режим интерактивного окна: open screen \"id\" to player:", "Interactive window mode: open screen"), !scr.isHud, paletteHits);
+            drawDockBtn(g, font, mx, my, ix + mHalf + 4, cy, mHalf, 13, "HUD Overlay", "scr:mode_hud",
+                    tr("Режим игрового оверлея: create hud \"id\" for player:", "In-game HUD overlay mode: create hud"), scr.isHud, paletteHits);
+            cy += 16;
             g.drawString(font, scr.isHud ? "HUD ID:" : tr("ID экр.:", "Scr ID:"), ix, cy + 3, MUTED, false);
             cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "scr_title", scr.title, paletteHits) + 3;
             g.drawString(font, tr("Цель:", "Target:"), ix, cy + 3, MUTED, false);
@@ -3501,9 +3618,15 @@ public final class StudioGuiEditor {
                 g.drawString(font, tr("Текст:", "Text:"), ix, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + 36, cy, iw - 36, "text", n.text, inspectorHits) + 3;
                 cy = drawColorSection(g, font, mx, my, ix, cy, iw, "color", n.color) + 3;
-                drawDockBtn(g, font, mx, my, ix, cy, half, 14, "Shadow", "tog:shadow", null, n.shadow, inspectorHits);
-                g.drawString(font, "Scale:", ix + half + 6, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + half + 38, cy, half - 38, "scale", fmtNum(n.scale), inspectorHits) + 3;
+                int thirdT = (iw - 4) / 3;
+                drawDockBtn(g, font, mx, my, ix, cy, thirdT, 14, "Shadow", "tog:shadow", null, n.shadow, inspectorHits);
+                drawDockBtn(g, font, mx, my, ix + thirdT + 2, cy, thirdT, 14, "Marquee", "tog:marquee",
+                        tr("Бегущая строка (используйте W/H для области обрезки)", "Scrolling marquee ticker"), n.marqueeSpeed > 0, inspectorHits);
+                g.drawString(font, "Sc:", ix + (thirdT + 2) * 2 + 2, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, ix + (thirdT + 2) * 2 + 18, cy, iw - (thirdT + 2) * 2 - 18, "scale", fmtNum(n.scale), inspectorHits) + 3;
+                if (n.marqueeSpeed > 0) {
+                    cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "W", "w", Math.max(40, n.w), "Spd", "marqueeSpeed", n.marqueeSpeed) + 3;
+                }
             }
             case "button" -> {
                 g.drawString(font, tr("Текст:", "Label:"), ix, cy + 3, MUTED, false);
@@ -3531,9 +3654,14 @@ public final class StudioGuiEditor {
                 cy = drawField(g, font, mx, my, ix + 36, cy, iw - 36, "text", n.text, inspectorHits) + 3;
 
                 drawDockBtn(g, font, mx, my, ix, cy, iw - 50, 14, "Dir: " + n.barDir.name().toLowerCase(Locale.ROOT),
-                        "cycle:barDir", null, false, inspectorHits);
+                        "cycle:barDir", tr("Направление полосы (включая radial и ring!)", "Bar direction (including radial & ring!)"), false, inspectorHits);
                 drawDockBtn(g, font, mx, my, ix + iw - 48, cy, 48, 14, "Shadow", "tog:shadow", null, n.shadow, inspectorHits);
                 cy += 17;
+                drawDockBtn(g, font, mx, my, ix, cy, half, 13, "Smooth", "tog:barSmooth",
+                        tr("Плавная клиентская интерполяция полосы", "Smooth client-side bar interpolation"), n.barSmooth, inspectorHits);
+                drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 13, "Damage Trail", "tog:barTrail",
+                        tr("Шлейф отнятого здоровья/энергии (как в RPG)", "Damage/energy lag trail"), n.barTrail, inspectorHits);
+                cy += 16;
 
                 int tabW = (iw - 2) / 2;
                 drawDockBtn(g, font, mx, my, ix, cy, tabW, 13, tr("Полоса", "Fill Col"), "ctarg:0", null, colorTarget == 0, inspectorHits);
@@ -4975,6 +5103,7 @@ public final class StudioGuiEditor {
                     case "layer" -> sel.layer += delta;
                     case "boxRadius" -> sel.boxRadius = Math.max(0, Math.min(32, sel.boxRadius + delta));
                     case "boxBorderW" -> sel.boxBorderW = Math.max(0, Math.min(16, sel.boxBorderW + delta));
+                    case "marqueeSpeed" -> sel.marqueeSpeed = Math.max(5, Math.min(400, sel.marqueeSpeed + delta * 5));
                     case "texW" -> sel.texW = Math.max(0, sel.texW + delta);
                     case "texH" -> sel.texH = Math.max(0, sel.texH + delta);
                     case "frames" -> sel.frames = Math.max(1, sel.frames + delta);
@@ -5013,6 +5142,12 @@ public final class StudioGuiEditor {
                 case "shadow" -> sel.shadow = !sel.shadow;
                 case "blur" -> sel.boxBlur = !sel.boxBlur;
                 case "boxHoriz" -> sel.boxHoriz = !sel.boxHoriz;
+                case "barSmooth" -> sel.barSmooth = !sel.barSmooth;
+                case "barTrail" -> sel.barTrail = !sel.barTrail;
+                case "marquee" -> {
+                    sel.marqueeSpeed = sel.marqueeSpeed > 0 ? 0 : 45;
+                    if (sel.marqueeSpeed > 0 && sel.w <= 0) sel.w = 120;
+                }
                 case "followCursor" -> sel.followCursor = !sel.followCursor;
                 case "slotFrame" -> sel.slotFrame = !sel.slotFrame;
                 case "toggleChecked" -> sel.toggleChecked = !sel.toggleChecked;
@@ -5071,13 +5206,48 @@ public final class StudioGuiEditor {
             case "scr:drop" -> screenDropdownOpen = !screenDropdownOpen;
             case "scr:new" -> {
                 ParsedScreenBlock created = createDefaultScreen(doc);
-                created.title = "Меню " + (screens.size() + 1);
+                created.title = "menu_" + (screens.size() + 1);
                 screens.add(created);
                 activeScreenIdx = screens.size() - 1;
                 selectedNodeIdx = 0;
+                selectedNodes.clear();
+                selectedNodes.add(0);
                 layerFilter = null;
                 undoStack.clear();
                 redoStack.clear();
+            }
+            case "scr:new_hud" -> {
+                ParsedScreenBlock created = createDefaultHud(doc);
+                screens.add(created);
+                activeScreenIdx = screens.size() - 1;
+                selectedNodeIdx = 0;
+                selectedNodes.clear();
+                selectedNodes.add(0);
+                layerFilter = null;
+                undoStack.clear();
+                redoStack.clear();
+            }
+            case "scr:mode_gui" -> {
+                if (scr != null && scr.isHud) {
+                    scr.isHud = false;
+                    if (scr.targetClause.startsWith("for ")) {
+                        scr.targetClause = "to " + scr.targetClause.substring(4);
+                    }
+                    dirtyOnCanvas = true;
+                    syncLiveIfNeeded(doc);
+                }
+            }
+            case "scr:mode_hud" -> {
+                if (scr != null && !scr.isHud) {
+                    scr.isHud = true;
+                    if (scr.targetClause.startsWith("to ")) {
+                        scr.targetClause = "for " + scr.targetClause.substring(3);
+                    } else if (scr.targetClause.isBlank()) {
+                        scr.targetClause = "for player";
+                    }
+                    dirtyOnCanvas = true;
+                    syncLiveIfNeeded(doc);
+                }
             }
             case "opt:grid" -> gridSize = switch (gridSize) {
                 case 0 -> 2;
@@ -5381,6 +5551,7 @@ public final class StudioGuiEditor {
             case "boxBorder" -> n.boxBorder == 0 ? "#00000000" : formatHexColor(n.boxBorder, true);
             case "boxRadius" -> Integer.toString(n.boxRadius);
             case "boxBorderW" -> Integer.toString(n.boxBorderW);
+            case "marqueeSpeed" -> Integer.toString(n.marqueeSpeed);
             case "scale" -> fmtNum(n.scale);
             case "texW" -> Integer.toString(n.texW);
             case "texH" -> Integer.toString(n.texH);
@@ -5486,6 +5657,7 @@ public final class StudioGuiEditor {
             }
             case "boxRadius" -> n.boxRadius = Math.max(0, Math.min(32, parseIntSafe(raw, n.boxRadius)));
             case "boxBorderW" -> n.boxBorderW = Math.max(0, Math.min(16, parseIntSafe(raw, n.boxBorderW)));
+            case "marqueeSpeed" -> n.marqueeSpeed = Math.max(0, Math.min(400, parseIntSafe(raw, n.marqueeSpeed)));
             case "scale" -> n.scale = Math.max(0.1, Math.min(10.0, parseDoubleSafe(raw, n.scale)));
             case "texW" -> n.texW = Math.max(0, parseIntSafe(raw, n.texW));
             case "texH" -> n.texH = Math.max(0, parseIntSafe(raw, n.texH));

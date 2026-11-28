@@ -64,6 +64,13 @@ public final class HudManager {
         final Map<String, Integer> vanillaByOwner = new HashMap<>();
         /** id элемента -> шаблон с {переменными}, если элемент за ними следит. */
         final Map<String, HudBinding> bindings = new HashMap<>();
+        /** 3D-маркеры мира (waypoints) игрока + их владельцы-скрипты. */
+        final Map<String, HudOp.Waypoint> waypoints = new LinkedHashMap<>();
+        final Map<String, String> waypointOwners = new HashMap<>();
+        HudOp.OverlayFx activeVignette = null;
+        String vignetteOwner = NO_OWNER;
+        HudOp.OverlayFx activeCrosshair = null;
+        String crosshairOwner = NO_OWNER;
         int vanillaMask;
 
         int computeVanillaMask() {
@@ -364,7 +371,74 @@ public final class HudManager {
         if (hud.vanillaMask != 0) {
             ops.add(new HudOp.Vanilla(0));
         }
+        if (!hud.waypoints.isEmpty()) {
+            ops.add(new HudOp.RemoveWaypoint(""));
+        }
+        if (hud.activeVignette != null) {
+            ops.add(new HudOp.OverlayFx("clear_vignette", 0, 0f, 0, 0f, Double.NaN, Double.NaN, ""));
+        }
+        if (hud.activeCrosshair != null) {
+            ops.add(new HudOp.OverlayFx("reset_crosshair", 0, 0f, 0, 0f, Double.NaN, Double.NaN, ""));
+        }
         send(player, ops);
+    }
+
+    /** Плавная клиентская анимация элемента или группы HUD. */
+    public static void animate(ServerPlayer player, boolean groupMode, String id, boolean hasPos, int toX, int toY,
+                               float toAlpha, float toScale, float toRot, int durationMs, String easing) {
+        PlayerHud hud = hud(player);
+        if (!groupMode && hasPos) {
+            HudEntry existing = hud.entries.get(id);
+            if (existing != null) {
+                hud.entries.put(id, existing.withElement(com.scriptcraft.screen.ScreenMeta.withPosition(existing.element(), toX, toY)));
+            }
+        }
+        send(player, List.of(new HudOp.Tween(groupMode, id, hasPos, toX, toY, toAlpha, toScale, toRot, durationMs, easing)));
+    }
+
+    public static void setWaypoint(ServerPlayer player, HudOp.Waypoint wp, @Nullable String script) {
+        PlayerHud hud = hud(player);
+        hud.waypoints.put(wp.id(), wp);
+        hud.waypointOwners.put(wp.id(), owner(script));
+        send(player, List.of(wp));
+    }
+
+    public static void removeWaypoint(ServerPlayer player, String id) {
+        PlayerHud hud = HUDS.get(player.getUUID());
+        if (hud == null) return;
+        if (id == null || id.isEmpty()) {
+            if (!hud.waypoints.isEmpty()) {
+                hud.waypoints.clear();
+                hud.waypointOwners.clear();
+                send(player, List.of(new HudOp.RemoveWaypoint("")));
+            }
+        } else if (hud.waypoints.remove(id) != null) {
+            hud.waypointOwners.remove(id);
+            send(player, List.of(new HudOp.RemoveWaypoint(id)));
+        }
+    }
+
+    public static void sendOverlayFx(ServerPlayer player, HudOp.OverlayFx fx, @Nullable String script) {
+        PlayerHud hud = hud(player);
+        switch (fx.fxKind()) {
+            case "vignette" -> {
+                hud.activeVignette = fx;
+                hud.vignetteOwner = owner(script);
+            }
+            case "clear_vignette" -> {
+                hud.activeVignette = null;
+                hud.vignetteOwner = NO_OWNER;
+            }
+            case "crosshair" -> {
+                hud.activeCrosshair = fx;
+                hud.crosshairOwner = owner(script);
+            }
+            case "reset_crosshair" -> {
+                hud.activeCrosshair = null;
+                hud.crosshairOwner = NO_OWNER;
+            }
+        }
+        send(player, List.of(fx));
     }
 
     /** hide/show vanilla <часть>: маска из {@link VanillaHudPart}. */
@@ -420,12 +494,30 @@ public final class HudManager {
                     ops.add(new HudOp.Vanilla(updated));
                 }
             }
+            for (Map.Entry<String, String> wo : List.copyOf(hud.waypointOwners.entrySet())) {
+                if (wo.getValue().equals(script)) {
+                    hud.waypointOwners.remove(wo.getKey());
+                    hud.waypoints.remove(wo.getKey());
+                    ops.add(new HudOp.RemoveWaypoint(wo.getKey()));
+                }
+            }
+            if (script.equals(hud.vignetteOwner) && hud.activeVignette != null) {
+                hud.activeVignette = null;
+                hud.vignetteOwner = NO_OWNER;
+                ops.add(new HudOp.OverlayFx("clear_vignette", 0, 0f, 0, 0f, Double.NaN, Double.NaN, ""));
+            }
+            if (script.equals(hud.crosshairOwner) && hud.activeCrosshair != null) {
+                hud.activeCrosshair = null;
+                hud.crosshairOwner = NO_OWNER;
+                ops.add(new HudOp.OverlayFx("reset_crosshair", 0, 0f, 0, 0f, Double.NaN, Double.NaN, ""));
+            }
             ServerPlayer player = server.getPlayerList().getPlayer(me.getKey());
             if (player != null) {
                 send(player, ops);
             }
         }
-        HUDS.values().removeIf(h -> h.entries.isEmpty() && h.vanillaMask == 0);
+        HUDS.values().removeIf(h -> h.entries.isEmpty() && h.vanillaMask == 0 && h.waypoints.isEmpty()
+                && h.activeVignette == null && h.activeCrosshair == null);
     }
 
     /**
@@ -463,6 +555,23 @@ public final class HudManager {
                     ops.add(new HudOp.Vanilla(updated));
                 }
             }
+            for (Map.Entry<String, String> wo : List.copyOf(hud.waypointOwners.entrySet())) {
+                if (!NO_OWNER.equals(wo.getValue())) {
+                    hud.waypointOwners.remove(wo.getKey());
+                    hud.waypoints.remove(wo.getKey());
+                    ops.add(new HudOp.RemoveWaypoint(wo.getKey()));
+                }
+            }
+            if (!NO_OWNER.equals(hud.vignetteOwner) && hud.activeVignette != null) {
+                hud.activeVignette = null;
+                hud.vignetteOwner = NO_OWNER;
+                ops.add(new HudOp.OverlayFx("clear_vignette", 0, 0f, 0, 0f, Double.NaN, Double.NaN, ""));
+            }
+            if (!NO_OWNER.equals(hud.crosshairOwner) && hud.activeCrosshair != null) {
+                hud.activeCrosshair = null;
+                hud.crosshairOwner = NO_OWNER;
+                ops.add(new HudOp.OverlayFx("reset_crosshair", 0, 0f, 0, 0f, Double.NaN, Double.NaN, ""));
+            }
             if (server != null) {
                 ServerPlayer player = server.getPlayerList().getPlayer(me.getKey());
                 if (player != null) {
@@ -470,7 +579,8 @@ public final class HudManager {
                 }
             }
         }
-        HUDS.values().removeIf(h -> h.entries.isEmpty() && h.vanillaMask == 0);
+        HUDS.values().removeIf(h -> h.entries.isEmpty() && h.vanillaMask == 0 && h.waypoints.isEmpty()
+                && h.activeVignette == null && h.activeCrosshair == null);
     }
 
     /** Вход игрока: клиент начинает с пустого HUD, поэтому отправляем всё сохранённое состояние целиком. */
@@ -486,6 +596,13 @@ public final class HudManager {
         }
         if (hud.vanillaMask != 0) {
             ops.add(new HudOp.Vanilla(hud.vanillaMask));
+        }
+        ops.addAll(hud.waypoints.values());
+        if (hud.activeVignette != null) {
+            ops.add(hud.activeVignette);
+        }
+        if (hud.activeCrosshair != null) {
+            ops.add(hud.activeCrosshair);
         }
         sendImmediate(player, ops);
     }

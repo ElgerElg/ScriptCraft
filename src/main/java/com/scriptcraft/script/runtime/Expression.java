@@ -295,12 +295,37 @@ public interface Expression {
                 return ScriptLocation.decode(Places.ofPlayer(sp));
             }
             if (evaluated instanceof String name && !name.isBlank() && ctx.server() != null) {
-                ServerPlayer byName = ctx.server().getPlayerList().getPlayerByName(name.strip());
+                String clean = name.strip();
+                ServerPlayer byName = ctx.server().getPlayerList().getPlayerByName(clean);
                 if (byName != null) {
                     return ScriptLocation.decode(Places.ofPlayer(byName));
                 }
+                try {
+                    java.util.UUID uuid = java.util.UUID.fromString(clean);
+                    for (net.minecraft.server.level.ServerLevel lvl : ctx.server().getAllLevels()) {
+                        net.minecraft.world.entity.Entity ent = lvl.getEntity(uuid);
+                        if (ent != null) {
+                            return new ScriptLocation(lvl.dimension().location().toString(),
+                                    ent.getX(), ent.getY(), ent.getZ(), ent.getYRot(), ent.getXRot());
+                        }
+                    }
+                } catch (IllegalArgumentException ignored) {
+                }
             }
             return null;
+        }
+    }
+
+    /** npc "<id>" как базовая точка локации (например, npc "guard" ~~vector(0, 2, 0)). */
+    record NpcLocation(Expression npcId) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            String id = toText(npcId.evaluate(ctx)).strip();
+            if (id.isEmpty() || ctx.server() == null) return "";
+            var npc = NpcManager.find(ctx.server(), id);
+            if (npc == null) return "";
+            return new ScriptLocation(npc.level().dimension().location().toString(),
+                    npc.getX(), npc.getY(), npc.getZ(), npc.getYRot(), npc.getXRot()).encode();
         }
     }
 

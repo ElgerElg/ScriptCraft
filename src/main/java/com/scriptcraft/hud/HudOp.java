@@ -19,7 +19,8 @@ public sealed interface HudOp {
 
     /** Порядок важен для сети — новые операции добавлять в конец. */
     enum Kind {
-        PUT, REMOVE, REMOVE_GROUP, CLEAR, VALUE, TEXT, VISIBLE, VANILLA
+        PUT, REMOVE, REMOVE_GROUP, CLEAR, VALUE, TEXT, VISIBLE, VANILLA,
+        TWEEN, WAYPOINT, REMOVE_WAYPOINT, OVERLAY_FX
     }
 
     /** Добавить или заменить элементы (по id). */
@@ -116,6 +117,78 @@ public sealed interface HudOp {
         }
     }
 
+    /** Плавная клиентская анимация (tween) отдельного элемента или целой группы HUD. */
+    record Tween(boolean groupMode, String id, boolean hasPos, int toX, int toY,
+                 float toAlpha, float toScale, float toRot, int durationMs, String easing) implements HudOp {
+        public Kind kind() {
+            return Kind.TWEEN;
+        }
+
+        public void writeData(FriendlyByteBuf buf) {
+            buf.writeBoolean(groupMode);
+            buf.writeUtf(id);
+            buf.writeBoolean(hasPos);
+            buf.writeVarInt(toX);
+            buf.writeVarInt(toY);
+            buf.writeFloat(toAlpha);
+            buf.writeFloat(toScale);
+            buf.writeFloat(toRot);
+            buf.writeVarInt(durationMs);
+            buf.writeUtf(easing);
+        }
+    }
+
+    /** 3D-маркер мира (World-to-Screen Waypoint) на экране игрока. */
+    record Waypoint(String id, String dimension, double x, double y, double z,
+                    String label, String icon, int color, boolean clampEdge, double maxDist) implements HudOp {
+        public Kind kind() {
+            return Kind.WAYPOINT;
+        }
+
+        public void writeData(FriendlyByteBuf buf) {
+            buf.writeUtf(id);
+            buf.writeUtf(dimension);
+            buf.writeDouble(x);
+            buf.writeDouble(y);
+            buf.writeDouble(z);
+            buf.writeUtf(label);
+            buf.writeUtf(icon);
+            buf.writeInt(color);
+            buf.writeBoolean(clampEdge);
+            buf.writeDouble(maxDist);
+        }
+    }
+
+    /** Удалить один 3D-маркер по id (или все маркеры, если id пустой). */
+    record RemoveWaypoint(String id) implements HudOp {
+        public Kind kind() {
+            return Kind.REMOVE_WAYPOINT;
+        }
+
+        public void writeData(FriendlyByteBuf buf) {
+            buf.writeUtf(id);
+        }
+    }
+
+    /** Полноэкранные эффекты и шутерные/RPG-оверлеи (vignette, flash, shake, hitmarker, damage_arc, crosshair). */
+    record OverlayFx(String fxKind, int color, float intensity, int durationMs,
+                     float param1, double srcX, double srcZ, String style) implements HudOp {
+        public Kind kind() {
+            return Kind.OVERLAY_FX;
+        }
+
+        public void writeData(FriendlyByteBuf buf) {
+            buf.writeUtf(fxKind);
+            buf.writeInt(color);
+            buf.writeFloat(intensity);
+            buf.writeVarInt(durationMs);
+            buf.writeFloat(param1);
+            buf.writeDouble(srcX);
+            buf.writeDouble(srcZ);
+            buf.writeUtf(style);
+        }
+    }
+
     static void write(HudOp op, FriendlyByteBuf buf) {
         buf.writeEnum(op.kind());
         op.writeData(buf);
@@ -142,6 +215,15 @@ public sealed interface HudOp {
             case TEXT -> new Text(buf.readUtf(), buf.readUtf());
             case VISIBLE -> new Visible(buf.readUtf(), buf.readBoolean());
             case VANILLA -> new Vanilla(buf.readVarInt());
+            case TWEEN -> new Tween(buf.readBoolean(), buf.readUtf(), buf.readBoolean(),
+                    buf.readVarInt(), buf.readVarInt(), buf.readFloat(), buf.readFloat(), buf.readFloat(),
+                    buf.readVarInt(), buf.readUtf());
+            case WAYPOINT -> new Waypoint(buf.readUtf(), buf.readUtf(),
+                    buf.readDouble(), buf.readDouble(), buf.readDouble(),
+                    buf.readUtf(), buf.readUtf(), buf.readInt(), buf.readBoolean(), buf.readDouble());
+            case REMOVE_WAYPOINT -> new RemoveWaypoint(buf.readUtf());
+            case OVERLAY_FX -> new OverlayFx(buf.readUtf(), buf.readInt(), buf.readFloat(),
+                    buf.readVarInt(), buf.readFloat(), buf.readDouble(), buf.readDouble(), buf.readUtf());
         };
     }
 }

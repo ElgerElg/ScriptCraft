@@ -318,6 +318,14 @@ public final class ScriptCommands {
      * Чужую команду с тем же именем не трогаем.
      */
     public static void registerScriptCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
+        java.util.Set<String> activeNames = new java.util.HashSet<>(ScriptLoader.getProgram().commandNames());
+        for (String stale : List.copyOf(REGISTERED)) {
+            if (!activeNames.contains(stale)) {
+                if (dispatcher.getRoot().getChild(stale) == null || removeChild(dispatcher.getRoot(), stale)) {
+                    REGISTERED.remove(stale);
+                }
+            }
+        }
         for (String name : ScriptLoader.getProgram().commandNames()) {
             if (REGISTERED.contains(name)) {
                 if (dispatcher.getRoot().getChild(name) != null && !removeChild(dispatcher.getRoot(), name)) {

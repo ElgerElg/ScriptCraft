@@ -196,6 +196,31 @@ final class ExprParser {
     }
 
     static Parsed parseAtom(List<Token> t, int i) throws ParseException {
+        Parsed left = parsePrimaryAtom(t, i);
+        while (left.end() < t.size()) {
+            String op = word(t, left.end());
+            if (op.equals("~~vector") || op.equals("~vector")) {
+                Parsed vec = parseVectorCall(t, left.end() + 1);
+                left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression()), vec.end());
+                continue;
+            }
+            if (op.equals("~~") || op.equals("~")) {
+                int next = left.end() + 1;
+                if (word(t, next).equals("vector")) {
+                    Parsed vec = parseVectorCall(t, next + 1);
+                    left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression()), vec.end());
+                    continue;
+                }
+                Parsed right = parsePrimaryAtom(t, next);
+                left = new Parsed(new Expression.LocationOffset(left.expression(), right.expression()), right.end());
+                continue;
+            }
+            break;
+        }
+        return left;
+    }
+
+    private static Parsed parsePrimaryAtom(List<Token> t, int i) throws ParseException {
         if (i >= t.size()) {
             throw new ParseException("ожидается значение");
         }
@@ -376,6 +401,16 @@ final class ExprParser {
         }
         if (w.equals("loop-player")) {
             return new Parsed(new Expression.Property(Expression.Prop.NAME, new Target.LoopPlayer()), i + 1);
+        }
+        if (w.equals("victim") || w.equals("attacker") || w.equals("shooter")) {
+            TargetParser.ParsedEntity ent = TargetParser.parseEntity(t, i);
+            if (ent != null) {
+                return new Parsed(new Expression.EntityUuid(ent.target()), ent.end());
+            }
+        }
+        if (w.equals("npc") && i + 1 < t.size()) {
+            Parsed npcId = parsePrimaryAtom(t, i + 1);
+            return new Parsed(new Expression.NpcLocation(npcId.expression()), npcId.end());
         }
         if (w.equals("loop-index") || w.equals("loop-value")) {
             return new Parsed(new Expression.EventValue(w), i + 1);

@@ -7439,5 +7439,129 @@ function GeckoClearAll(p: player):
       ]
     },
     related: ["define-entity", "define-armor", "eff-geo-entity", "eff-geo-item-block", "eff-npc", "event-npc", "eff-prop-attach", "eff-camera-cutscene", "res-auto-ogg-studio"]
+  },
+  {
+    id: "tactical-hud-110",
+    title: {
+      ru: "Тактический HUD и боевые оверлеи 1.1.0 (Tween, Waypoints, Radial, Crosshair & Hitmarker)",
+      en: "Tactical HUD & Combat Overlays 1.1.0 (Tween, Waypoints, Radial, Crosshair & Hitmarker)"
+    },
+    intro: {
+      ru: "Полная демонстрация возможностей HUD и экранных оверлеев версии 1.1.0: постоянный тактический интерфейс с плавной полосой здоровья и RPG-шлейфом урона (smooth + trail), кольцевым индикатором кулдауна (direction ring), реактивными клиентскими датчиками (%fps%, %ping%, %speed%, %compass_dir%, %time_hhmm%, %biome%) без спама пакетами, бегущей радио-строкой (marquee), выезжающими карточками миссий (animate hud group ... bounce), 3D-маркерами мира (set waypoint ... clamp_edge), динамическим прицелом, хитмаркером и дугой направления полученного урона.",
+      en: "Complete showcase of ScriptCraft 1.1.0 HUD & Overlay features: smooth health bar with RPG damage trail, circular cooldown ring around the crosshair, zero-packet client telemetry (%fps%, %ping%, %speed%, %compass_dir%, %time_hhmm%, %biome%), scrolling marquee radio ticker, animated slide-in quest banners (animate hud group), 3D world-to-screen waypoints, dynamic tactical crosshair, hitmarkers, vignette, HUD shake, and directional damage indicators."
+    },
+    blocks: [
+      {
+        lang: "sc",
+        title: {
+          ru: "scripts/tactical_hud.sc — готовый скрипт тактического HUD 1.1.0",
+          en: "scripts/tactical_hud.sc — complete Tactical HUD 1.1.0 script"
+        },
+        code: `# =====================================================================
+# Tactical HUD & Combat Overlays Showcase (ScriptCraft 1.1.0)
+# Команды: /thud (вкл/меню), /thud quest, /thud mark, /thud flash, /thud off
+# =====================================================================
+
+on join:
+	wait 10 ticks
+	InitTacticalHud(player)
+
+command /thud <text>:
+	if arg-1 is not set:
+		OpenTacticalPanel(player)
+		stop
+	if arg-1 is "on":
+		InitTacticalHud(player)
+		send "&a[HUD] Тактический интерфейс активирован." to player
+	else if arg-1 is "quest":
+		ShowQuestBanner(player, "&e★ Новая цель: &fЗачистить аванпост")
+	else if arg-1 is "mark":
+		# Глобальный ~~vector(dx, dy, dz) ставит 3D-метку в 24 блоках впереди!
+		set waypoint "tac_target" for player at player ~~vector(24, 1.5, 12) text "&b◈ Аванпост &7(%distance%м)" icon "recovery_compass" color #38BDF8 clamp_edge
+		send "&b[Навигатор] 3D-маркер установлен!" to player
+	else if arg-1 is "clearmark":
+		clear waypoints for player
+		send "&7[Навигатор] Все маркеры убраны." to player
+	else if arg-1 is "flash":
+		flash screen for player color #DDFFFFFF in 14 ticks
+		shake hud for player intensity 6 in 12 ticks
+	else if arg-1 is "off":
+		clear hud of player
+		send "&c[HUD] Тактический интерфейс отключён." to player
+
+function InitTacticalHud(p: player):
+	hide vanilla health for p
+	set crosshair for p style tactical color #7DD3FC size 5 gap 3 dynamic
+
+	# 1. Верхняя телеметрия + бегущая радио-лента (0 пакетов в секунду!)
+	create hud "tac_top" for p:
+		box at 0 6 size 250x26 anchor top color #CC090D16 gradient #CC111827 horizontal border #FF1E293B radius 6 shadow blur layer 0
+		text "&b%fps% FPS &8| &a%ping%ms &8| &e%compass_dir% &8| &f%time_hhmm% &7(%biome%) &8| &3%speed% бл/с" at 0 9 anchor top shadow layer 1
+		text "&6[РАДИО] &7Связь со штабом стабильна · Сектор чист · Следите за уровнем заряда и маркерами целей..." at 0 20 size 236x10 anchor top marquee 42 layer 1
+
+	# 2. Левый нижний блок статуса: HP со шлейфом урона + броня + скорость
+	create hud "tac_vitals" for p:
+		box at 10 -10 size 162x44 anchor bottom_left color #D80B1120 gradient #D8162033 border #FF38BDF8 radius 6 shadow layer 0
+		text "&b&l%player% &7· Ур. &e%level%" at 18 -42 anchor bottom_left shadow layer 1
+		bar "tac_hp" value health max max_health at 18 -28 size 146x10 anchor bottom_left color #EF4444 background #AA1E293B smooth trail text "&f❤ %value% / %max%" shadow layer 1
+		bar "tac_food" value food max 20 at 18 -15 size 146x5 anchor bottom_left color #F59E0B background #AA1E293B smooth layer 1
+
+	# 3. Кольцевой индикатор перезарядки предмета прямо вокруг прицела
+	create hud "tac_ring" for p:
+		bar "item_cd" value cooldown max 100 direction ring at 0 0 size 28x28 anchor center color #38BDF8 background #220F172A smooth layer 2
+
+function ShowQuestBanner(p: player, msg: text):
+	create hud "tac_quest" for p:
+		box at 0 -40 size 210x26 anchor top color #E60F172A gradient #E61E293B border #FFFACC15 radius 6 shadow layer 5
+		text "%msg%" at 0 -31 anchor top shadow layer 6
+	# Плавно выезжает сверху с пружинящим bounce и уезжает обратно через 3 секунды
+	animate hud group "tac_quest" for p to 0 74 alpha 1.0 in 12 ticks bounce
+	wait 3 seconds
+	animate hud group "tac_quest" for p to 0 -40 alpha 0.0 in 10 ticks ease_in
+
+# Боевая обратная связь: хитмаркер у атакующего + дуга урона, тряска и кровавая виньетка у жертвы
+on damage:
+	if attacker is a player:
+		if damage >= 6:
+			show hitmarker for attacker color #FACC15 crit in 9 ticks
+		else:
+			show hitmarker for attacker color #FFFFFF in 6 ticks
+	if victim is a player:
+		shake hud for victim intensity 5 in 10 ticks
+		if attacker is set:
+			show damage indicator for victim from attacker color #EEFF3B3B in 20 ticks
+		if victim's health <= 8:
+			vignette for victim color #AAEF4444 intensity 1.1 pulse 1.8
+		else:
+			vignette for victim color #66EF4444 intensity 0.7
+			wait 15 ticks
+			if victim's health > 8:
+				clear vignette for victim
+
+# Стилизованное интерактивное меню управления HUD (кнопки в едином стиле box!)
+function OpenTacticalPanel(p: player):
+	open screen "tac_control" to p:
+		box at 0 0 size 250x168 anchor center color #EE0B101B gradient #EE131C2E border #FF38BDF8 radius 8 shadow blur layer 0
+		text "&b&l✦ ТАКТИЧЕСКИЙ ИНТЕРФЕЙС 1.1.0 ✦" at 0 -68 anchor center shadow layer 1
+		button "&aВключить HUD" at -58 -36 size 108x20 anchor center bg #DD065F46 gradient #DD047857 border #FF34D399 radius 5 shadow run "/thud on" keep open layer 2
+		button "&eТест миссии (Tween)" at 58 -36 size 108x20 anchor center bg #DD78350F gradient #DD92400E border #FFFBBF24 radius 5 shadow run "/thud quest" keep open layer 2
+		button "&bПоставить 3D-метку" at -58 -10 size 108x20 anchor center bg #DD0C4A6E gradient #DD0369A1 border #FF38BDF8 radius 5 shadow run "/thud mark" keep open layer 2
+		button "&7Убрать 3D-метки" at 58 -10 size 108x20 anchor center bg #DD1E293B border #FF64748B radius 5 run "/thud clearmark" keep open layer 2
+		button "&fВспышка + Тряска" at -58 16 size 108x20 anchor center bg #DD312E81 gradient #DD4338CA border #FF818CF8 radius 5 shadow run "/thud flash" close layer 2
+		button "&cОтключить HUD" at 58 16 size 108x20 anchor center bg #DD7F1D1D border #FFF87171 radius 5 run "/thud off" close layer 2
+		button "&7Закрыть" at 0 50 size 100x18 anchor center bg #CC111827 border #FF475569 radius 5 close layer 2`
+      }
+    ],
+    notes: {
+      ru: [
+        "Скопируйте скрипт в scriptcraft/scripts/tactical_hud.sc и выполните /sc reload.",
+        "Введите /thud для открытия стилизованной панели управления или протестируйте /thud quest, /thud mark и удары по мобам/игрокам!"
+      ],
+      en: [
+        "Save the script as scriptcraft/scripts/tactical_hud.sc and run /sc reload.",
+        "Run /thud in-game to open the styled control panel, or test /thud quest, /thud mark, and combat hits!"
+      ]
+    },
+    related: ["hud-create", "hud-animate-tween", "hud-waypoints", "hud-radial-smooth-trail", "hud-overlays-combat", "hud-reactive-sources", "screen-uniform-style"]
   }
 ];

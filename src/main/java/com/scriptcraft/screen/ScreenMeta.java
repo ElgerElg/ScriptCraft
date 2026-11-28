@@ -237,6 +237,20 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return v == null ? "" : v;
     }
 
+    public static boolean barSmooth(ScreenElement e) {
+        return "1".equals(tagValue(e, "bsm"));
+    }
+
+    public static boolean barTrail(ScreenElement e) {
+        return "1".equals(tagValue(e, "btr"));
+    }
+
+    public static int textMarqueeSpeed(ScreenElement e) {
+        String v = tagValue(e, "mq");
+        if (v == null || v.isEmpty()) return 0;
+        return Math.max(0, Math.min(400, parseIntSafe(v, 0)));
+    }
+
     public static int tweenMs(ScreenElement e) {
         String v = tagValue(e, "tw");
         if (v == null) return 0;

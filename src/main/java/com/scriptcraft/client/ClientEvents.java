@@ -34,6 +34,16 @@ public final class ClientEvents {
     }
 
     @SubscribeEvent
+    public static void onRenderLevelStage(net.minecraftforge.client.event.RenderLevelStageEvent event) {
+        if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+            ClientHud.captureWorldMatrices(
+                    event.getPoseStack().last().pose(),
+                    event.getProjectionMatrix(),
+                    event.getCamera().getPosition());
+        }
+    }
+
+    @SubscribeEvent
     public static void onRenderNameTag(net.minecraftforge.client.event.RenderNameTagEvent event) {
         if (GuiEntityRenderer.shouldSuppressNametag(event.getEntity())) {
             event.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);

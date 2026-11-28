@@ -1844,6 +1844,42 @@ public final class ScriptParser {
                 && (word(t, 1).equals("animation") || (word(t, 1).equals("player") && word(t, 2).equals("animation")))) {
             return head.equals("play") ? parsePlayAnimation(t) : parseStopAnimation(t);
         }
+        if ((head.equals("animate") || head.equals("tween")) && word(t, 1).equals("hud")) {
+            return parseAnimateHud(t);
+        }
+        if ((head.equals("set") || head.equals("create") || head.equals("add")) && word(t, 1).equals("waypoint")) {
+            return parseSetWaypoint(t);
+        }
+        if ((head.equals("remove") || head.equals("delete")) && word(t, 1).equals("waypoint")) {
+            return parseRemoveWaypoint(t, false);
+        }
+        if (head.equals("clear") && (word(t, 1).equals("waypoints") || (word(t, 1).equals("all") && word(t, 2).equals("waypoints")))) {
+            return parseRemoveWaypoint(t, true);
+        }
+        if (head.equals("vignette") || ((head.equals("set") || head.equals("show")) && word(t, 1).equals("vignette"))) {
+            return parseVignette(t, false);
+        }
+        if ((head.equals("clear") || head.equals("hide") || head.equals("remove")) && word(t, 1).equals("vignette")) {
+            return parseVignette(t, true);
+        }
+        if (head.equals("flash") && word(t, 1).equals("screen")) {
+            return parseFlashScreen(t);
+        }
+        if (head.equals("shake") && word(t, 1).equals("hud")) {
+            return parseShakeHud(t);
+        }
+        if (head.equals("hitmarker") || (head.equals("show") && word(t, 1).equals("hitmarker"))) {
+            return parseHitmarker(t);
+        }
+        if (head.equals("show") && word(t, 1).equals("damage") && (word(t, 2).equals("indicator") || word(t, 2).equals("arc"))) {
+            return parseDamageIndicator(t);
+        }
+        if (head.equals("set") && word(t, 1).equals("crosshair")) {
+            return parseCrosshair(t, false);
+        }
+        if ((head.equals("reset") || head.equals("clear")) && word(t, 1).equals("crosshair")) {
+            return parseCrosshair(t, true);
+        }
         // Сначала таблица эффектов (set gamemode of player..., heal player by 2, send title ...).
         Action effect = EffectPatterns.tryParse(t);
         if (effect != null) {
@@ -2870,7 +2906,7 @@ public final class ScriptParser {
     );
 
     private static final Map<String, Set<String>> ELEMENT_OPTIONS = Map.ofEntries(
-            Map.entry("text", Set.of("at", "anchor", "color", "shadow", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
+            Map.entry("text", Set.of("at", "size", "anchor", "color", "shadow", "marquee", "scroll_speed", "scroll-speed", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
             Map.entry("button", Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "layer", "id", "tooltip", "hover",
@@ -2885,7 +2921,7 @@ public final class ScriptParser {
             Map.entry("slot", Set.of("at", "size", "anchor", "color", "no", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
-            Map.entry("bar", Set.of("at", "size", "texture", "anchor", "color", "layer", "id", "value", "max", "direction",
+            Map.entry("bar", Set.of("at", "size", "texture", "anchor", "color", "layer", "id", "value", "max", "direction", "radial", "ring", "smooth", "trail", "damage_trail", "damage-trail",
                     "background", "fill", "text", "shadow", "hidden", "tooltip", "hover",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
             Map.entry("hotbar", Set.of("at", "size", "anchor", "color", "no", "layer", "id", "spacing")),
@@ -3028,6 +3064,9 @@ public final class ScriptParser {
         boolean boxBlur = false;
         int styleBg = 0;
         boolean styleChanged = false;
+        boolean barSmooth = false;
+        boolean barTrail = false;
+        int marqueeSpeed = 0;
         double elScale = kind.equals("entity") ? 0.0 : 1.0;
         double elHoverScale = 1.0;
         double elRotation = 0.0;
@@ -3290,6 +3329,27 @@ public final class ScriptParser {
                     boxBlur = true;
                     styleChanged = true;
                     idx++;
+                }
+                case "smooth" -> {
+                    barSmooth = true;
+                    idx++;
+                }
+                case "trail", "damage_trail", "damage-trail" -> {
+                    barTrail = true;
+                    idx++;
+                }
+                case "radial", "ring" -> {
+                    direction = opt.equals("ring") ? BarDirection.RING : BarDirection.RADIAL;
+                    idx++;
+                }
+                case "marquee", "scroll_speed", "scroll-speed" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted() && NUMBER.matcher(t.get(idx + 1).value()).matches()) {
+                        marqueeSpeed = Math.max(5, Math.min(400, parseInt(t.get(idx + 1).value())));
+                        idx += 2;
+                    } else {
+                        marqueeSpeed = 45;
+                        idx++;
+                    }
                 }
                 case "scale", "entity_size", "entity-size" -> {
                     elScale = parseDouble(idx + 1 < t.size() ? t.get(idx + 1).value() : "1");
@@ -3573,6 +3633,18 @@ public final class ScriptParser {
         if (!entAnim.isEmpty()) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("pa").append(entAnim.replace(';', ' ').strip());
+        }
+        if (barSmooth) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("bsm1");
+        }
+        if (barTrail) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("btr1");
+        }
+        if (marqueeSpeed > 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("mq").append(marqueeSpeed);
         }
         Layout layout = new Layout(x, y, w, h, anchor, color, layer);
         boolean effectiveKeep = keepOpen || kind.equals("input") || kind.equals("slider") || kind.equals("toggle");
@@ -3974,11 +4046,14 @@ public final class ScriptParser {
             idx += 3;
         } else {
             TargetParser.ParsedEntity he = TargetParser.parseEntity(t, idx);
-            if (he == null) {
-                throw new ParseException("не удалось разобрать точку крепления поводка");
+            if (he != null && !word(t, he.end()).startsWith("~")) {
+                holderEntity = he.target();
+                idx = he.end();
+            } else {
+                ExprParser.Parsed ep = ExprParser.parseAtom(t, idx);
+                locExpr = ep.expression();
+                idx = ep.end();
             }
-            holderEntity = he.target();
-            idx = he.end();
         }
 
         Expression maxLen = null;
@@ -4960,6 +5035,469 @@ public final class ScriptParser {
         }
         return new Effects.CameraCutscene(false, target, null, fromP.expression(), toP.expression(), duration, ticksPerUnit,
                 lookEnt, lookNpc, lookPlace, lx, ly, lz, lock, lockLook, hideHand);
+    }
+
+    // ------------------------------------------------------------------ HUD & Overlays 1.1.0
+
+    private Action parseAnimateHud(List<Token> t) throws ParseException {
+        int idx = 2;
+        boolean groupMode = false;
+        if (word(t, idx).equals("group")) {
+            groupMode = true;
+            idx++;
+        } else if (word(t, idx).equals("element")) {
+            idx++;
+        }
+        if (idx >= t.size()) {
+            throw new ParseException("нужно: animate hud \"<id>\" [for <цель>] [to <X> <Y>] [alpha <0..1>] [scale <S>] [in <N> ticks]");
+        }
+        ExprParser.Parsed idP = ExprParser.parseAtom(t, idx);
+        idx = idP.end();
+
+        Target target = new Target.Self();
+        Expression xExpr = null, yExpr = null, alphaExpr = null, scaleExpr = null, rotExpr = null, ticksExpr = null;
+        String easing = "ease_out";
+
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            switch (w) {
+                case "for", "of" -> {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается цель после '" + w + "'");
+                    target = tp.target();
+                    idx = tp.end();
+                }
+                case "to" -> {
+                    ExprParser.Parsed px = ExprParser.parseAtom(t, idx + 1);
+                    ExprParser.Parsed py = ExprParser.parseAtom(t, px.end());
+                    xExpr = px.expression();
+                    yExpr = py.expression();
+                    idx = py.end();
+                }
+                case "alpha", "opacity" -> {
+                    ExprParser.Parsed pa = ExprParser.parseAtom(t, idx + 1);
+                    alphaExpr = pa.expression();
+                    idx = pa.end();
+                }
+                case "scale" -> {
+                    ExprParser.Parsed ps = ExprParser.parseAtom(t, idx + 1);
+                    scaleExpr = ps.expression();
+                    idx = ps.end();
+                }
+                case "rotate", "rotation" -> {
+                    ExprParser.Parsed pr = ExprParser.parseAtom(t, idx + 1);
+                    rotExpr = pr.expression();
+                    idx = pr.end();
+                }
+                case "in", "over", "duration" -> {
+                    ExprParser.Parsed pt = ExprParser.parseAtom(t, idx + 1);
+                    ticksExpr = pt.expression();
+                    idx = pt.end();
+                    if (idx < t.size() && isTimeUnitWord(word(t, idx))) {
+                        int mul = timeUnitMultiplier(word(t, idx));
+                        if (mul != 1) {
+                            ticksExpr = new Expression.MathBinary(ticksExpr, "*", new Expression.Literal((double) mul));
+                        }
+                        idx++;
+                    }
+                }
+                case "linear", "ease_out", "ease-out", "ease_in", "ease-in", "ease_in_out", "ease-in-out", "bounce" -> {
+                    easing = w.replace('-', '_');
+                    idx++;
+                }
+                default -> throw new ParseException("неизвестный параметр animate hud: '" + t.get(idx).value() + "'");
+            }
+        }
+        return new com.scriptcraft.script.runtime.HudActions.AnimateHud(
+                target, groupMode, idP.expression(), xExpr, yExpr, alphaExpr, scaleExpr, rotExpr, ticksExpr, easing);
+    }
+
+    private Action parseSetWaypoint(List<Token> t) throws ParseException {
+        if (t.size() < 5) {
+            throw new ParseException("нужно: set waypoint \"<id>\" [for <цель>] at <X Y Z | цель | локация> [text \"...\"] [icon \"...\"] [color #HEX] [clamp_edge]");
+        }
+        ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
+        int idx = idP.end();
+        Target target = new Target.Self();
+        Target[] atTarget = new Target[1];
+        Expression[] atPlace = new Expression[1];
+        Expression[] xyz = new Expression[3];
+        Expression labelExpr = null;
+        Expression iconExpr = null;
+        Expression maxDistExpr = null;
+        int color = 0xFFFFD166;
+        boolean clampEdge = true;
+        Set<String> wpOpts = Set.of("for", "to", "text", "label", "named", "name", "icon", "color", "max_distance", "max-distance", "distance", "clamp_edge", "clamp-edge", "no_clamp", "no-clamp");
+
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            switch (w) {
+                case "for", "to" -> {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается цель после '" + w + "'");
+                    target = tp.target();
+                    idx = tp.end();
+                }
+                case "at" -> {
+                    idx = parsePositionClause(t, idx + 1, atTarget, atPlace, xyz, wpOpts);
+                }
+                case "text", "label", "named", "name" -> {
+                    ExprParser.Parsed lp = ExprParser.parseAtom(t, idx + 1);
+                    labelExpr = lp.expression();
+                    idx = lp.end();
+                }
+                case "icon" -> {
+                    ExprParser.Parsed ip = ExprParser.parseAtom(t, idx + 1);
+                    iconExpr = ip.expression();
+                    idx = ip.end();
+                }
+                case "color" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: color #RRGGBB");
+                    color = parseColor(t.get(idx + 1).value());
+                    idx += 2;
+                }
+                case "max_distance", "max-distance", "distance" -> {
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    maxDistExpr = dp.expression();
+                    idx = dp.end();
+                }
+                case "clamp_edge", "clamp-edge" -> {
+                    clampEdge = true;
+                    idx++;
+                }
+                case "no_clamp", "no-clamp" -> {
+                    clampEdge = false;
+                    idx++;
+                }
+                default -> throw new ParseException("неизвестный параметр set waypoint: '" + t.get(idx).value() + "'");
+            }
+        }
+        return new com.scriptcraft.script.runtime.HudActions.SetWaypoint(
+                target, idP.expression(), atTarget[0], atPlace[0], xyz[0], xyz[1], xyz[2],
+                labelExpr, iconExpr, color, clampEdge, maxDistExpr);
+    }
+
+    private Action parseRemoveWaypoint(List<Token> t, boolean clearAll) throws ParseException {
+        Target target = new Target.Self();
+        Expression idExpr = null;
+        int idx;
+        if (clearAll) {
+            idx = word(t, 1).equals("all") ? 3 : 2;
+        } else {
+            ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
+            idExpr = idP.expression();
+            idx = idP.end();
+        }
+        if (idx < t.size() && (word(t, idx).equals("for") || word(t, idx).equals("from") || word(t, idx).equals("of"))) {
+            TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+            if (tp != null) target = tp.target();
+        }
+        return new com.scriptcraft.script.runtime.HudActions.RemoveWaypoint(target, clearAll ? null : idExpr);
+    }
+
+    private Action parseVignette(List<Token> t, boolean clear) throws ParseException {
+        Target target = new Target.Self();
+        int idx = word(t, 0).equals("vignette") ? 1 : 2;
+        if (clear) {
+            if (idx < t.size() && (word(t, idx).equals("for") || word(t, idx).equals("from") || word(t, idx).equals("of"))) {
+                TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                if (tp != null) target = tp.target();
+            }
+            return new com.scriptcraft.script.runtime.HudActions.TriggerOverlayFx(
+                    target, "clear_vignette", 0, null, 0f, null, 0, null, 0f, null, null, "");
+        }
+        int color = 0x99DC2626;
+        Expression intensityExpr = null;
+        Expression pulseExpr = null;
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            switch (w) {
+                case "for", "to", "of" -> {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается цель после '" + w + "'");
+                    target = tp.target();
+                    idx = tp.end();
+                }
+                case "color" -> {
+                    color = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "intensity", "alpha", "opacity" -> {
+                    ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1);
+                    intensityExpr = p.expression();
+                    idx = p.end();
+                }
+                case "pulse", "speed" -> {
+                    ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1);
+                    pulseExpr = p.expression();
+                    idx = p.end();
+                }
+                default -> {
+                    if (t.get(idx).value().startsWith("#")) {
+                        color = parseColor(t.get(idx).value());
+                        idx++;
+                    } else {
+                        throw new ParseException("неизвестный параметр vignette: '" + t.get(idx).value() + "'");
+                    }
+                }
+            }
+        }
+        return new com.scriptcraft.script.runtime.HudActions.TriggerOverlayFx(
+                target, "vignette", color, intensityExpr, 1.0f, null, 0, pulseExpr, 0f, null, null, "");
+    }
+
+    private Action parseFlashScreen(List<Token> t) throws ParseException {
+        Target target = new Target.Self();
+        int color = 0xCCFFFFFF;
+        Expression ticksExpr = null;
+        int idx = 2;
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            switch (w) {
+                case "for", "to", "of" -> {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается цель после '" + w + "'");
+                    target = tp.target();
+                    idx = tp.end();
+                }
+                case "color" -> {
+                    color = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "in", "duration" -> {
+                    ExprParser.Parsed pt = ExprParser.parseAtom(t, idx + 1);
+                    ticksExpr = pt.expression();
+                    idx = pt.end();
+                    if (idx < t.size() && isTimeUnitWord(word(t, idx))) {
+                        int mul = timeUnitMultiplier(word(t, idx));
+                        if (mul != 1) ticksExpr = new Expression.MathBinary(ticksExpr, "*", new Expression.Literal((double) mul));
+                        idx++;
+                    }
+                }
+                default -> {
+                    if (t.get(idx).value().startsWith("#")) {
+                        color = parseColor(t.get(idx).value());
+                        idx++;
+                    } else {
+                        throw new ParseException("неизвестный параметр flash screen: '" + t.get(idx).value() + "'");
+                    }
+                }
+            }
+        }
+        return new com.scriptcraft.script.runtime.HudActions.TriggerOverlayFx(
+                target, "flash", color, null, 1f, ticksExpr, 10, null, 0f, null, null, "");
+    }
+
+    private Action parseShakeHud(List<Token> t) throws ParseException {
+        Target target = new Target.Self();
+        Expression intensityExpr = null;
+        Expression ticksExpr = null;
+        int idx = 2;
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            switch (w) {
+                case "for", "to", "of" -> {
+                    if (idx + 1 < t.size() && looksNumericOrVar(t.get(idx + 1))) {
+                        ExprParser.Parsed pt = ExprParser.parseAtom(t, idx + 1);
+                        ticksExpr = pt.expression();
+                        idx = pt.end();
+                        if (idx < t.size() && isTimeUnitWord(word(t, idx))) {
+                            int mul = timeUnitMultiplier(word(t, idx));
+                            if (mul != 1) ticksExpr = new Expression.MathBinary(ticksExpr, "*", new Expression.Literal((double) mul));
+                            idx++;
+                        }
+                    } else {
+                        TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                        if (tp == null) throw new ParseException("ожидается цель после '" + w + "'");
+                        target = tp.target();
+                        idx = tp.end();
+                    }
+                }
+                case "intensity", "strength", "power", "amount" -> {
+                    ExprParser.Parsed pi = ExprParser.parseAtom(t, idx + 1);
+                    intensityExpr = pi.expression();
+                    idx = pi.end();
+                }
+                case "in", "duration" -> {
+                    ExprParser.Parsed pt = ExprParser.parseAtom(t, idx + 1);
+                    ticksExpr = pt.expression();
+                    idx = pt.end();
+                    if (idx < t.size() && isTimeUnitWord(word(t, idx))) {
+                        int mul = timeUnitMultiplier(word(t, idx));
+                        if (mul != 1) ticksExpr = new Expression.MathBinary(ticksExpr, "*", new Expression.Literal((double) mul));
+                        idx++;
+                    }
+                }
+                default -> throw new ParseException("неизвестный параметр shake hud: '" + t.get(idx).value() + "'");
+            }
+        }
+        return new com.scriptcraft.script.runtime.HudActions.TriggerOverlayFx(
+                target, "shake", 0, intensityExpr, 4.0f, ticksExpr, 8, null, 0f, null, null, "");
+    }
+
+    private Action parseHitmarker(List<Token> t) throws ParseException {
+        Target target = new Target.Self();
+        int color = 0xFFFFFFFF;
+        String style = "normal";
+        Expression ticksExpr = null;
+        int idx = word(t, 0).equals("hitmarker") ? 1 : 2;
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            switch (w) {
+                case "for", "to", "of" -> {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается цель после '" + w + "'");
+                    target = tp.target();
+                    idx = tp.end();
+                }
+                case "color" -> {
+                    color = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "crit", "critical", "head", "headshot" -> {
+                    style = "crit";
+                    idx++;
+                }
+                case "in", "duration" -> {
+                    ExprParser.Parsed pt = ExprParser.parseAtom(t, idx + 1);
+                    ticksExpr = pt.expression();
+                    idx = pt.end();
+                    if (idx < t.size() && isTimeUnitWord(word(t, idx))) {
+                        int mul = timeUnitMultiplier(word(t, idx));
+                        if (mul != 1) ticksExpr = new Expression.MathBinary(ticksExpr, "*", new Expression.Literal((double) mul));
+                        idx++;
+                    }
+                }
+                default -> {
+                    if (t.get(idx).value().startsWith("#")) {
+                        color = parseColor(t.get(idx).value());
+                        idx++;
+                    } else {
+                        throw new ParseException("неизвестный параметр hitmarker: '" + t.get(idx).value() + "'");
+                    }
+                }
+            }
+        }
+        return new com.scriptcraft.script.runtime.HudActions.TriggerOverlayFx(
+                target, "hitmarker", color, null, 1f, ticksExpr, 7, null, 0f, null, null, style);
+    }
+
+    private Action parseDamageIndicator(List<Token> t) throws ParseException {
+        Target target = new Target.Self();
+        Target srcTarget = null;
+        Expression srcPlace = null;
+        Expression angleExpr = null;
+        Expression ticksExpr = null;
+        int color = 0xDDFF3333;
+        int idx = 3;
+        Set<String> dmOpts = Set.of("for", "to", "color", "in", "duration", "angle");
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            switch (w) {
+                case "for", "to" -> {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается цель после '" + w + "'");
+                    target = tp.target();
+                    idx = tp.end();
+                }
+                case "from" -> {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    String after = tp == null ? "" : word(t, tp.end());
+                    if (tp != null && (tp.end() == t.size() || dmOpts.contains(after))) {
+                        srcTarget = tp.target();
+                        idx = tp.end();
+                    } else {
+                        ExprParser.Parsed ep = ExprParser.parseAtom(t, idx + 1);
+                        srcPlace = ep.expression();
+                        idx = ep.end();
+                    }
+                }
+                case "angle" -> {
+                    ExprParser.Parsed ap = ExprParser.parseAtom(t, idx + 1);
+                    angleExpr = ap.expression();
+                    idx = ap.end();
+                }
+                case "color" -> {
+                    color = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "in", "duration" -> {
+                    ExprParser.Parsed pt = ExprParser.parseAtom(t, idx + 1);
+                    ticksExpr = pt.expression();
+                    idx = pt.end();
+                    if (idx < t.size() && isTimeUnitWord(word(t, idx))) {
+                        int mul = timeUnitMultiplier(word(t, idx));
+                        if (mul != 1) ticksExpr = new Expression.MathBinary(ticksExpr, "*", new Expression.Literal((double) mul));
+                        idx++;
+                    }
+                }
+                default -> throw new ParseException("неизвестный параметр show damage indicator: '" + t.get(idx).value() + "'");
+            }
+        }
+        return new com.scriptcraft.script.runtime.HudActions.TriggerOverlayFx(
+                target, "damage_arc", color, null, 1f, ticksExpr, 18, angleExpr, 0f, srcTarget, srcPlace, "");
+    }
+
+    private Action parseCrosshair(List<Token> t, boolean reset) throws ParseException {
+        Target target = new Target.Self();
+        int idx = 2;
+        if (reset) {
+            if (idx < t.size() && (word(t, idx).equals("for") || word(t, idx).equals("of"))) {
+                TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                if (tp != null) target = tp.target();
+            }
+            return new com.scriptcraft.script.runtime.HudActions.TriggerOverlayFx(
+                    target, "reset_crosshair", 0, null, 0f, null, 0, null, 0f, null, null, "");
+        }
+        String style = "cross";
+        int color = 0xEEFFFFFF;
+        Expression sizeExpr = null;
+        Expression gapExpr = null;
+        boolean dynamic = true;
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            switch (w) {
+                case "for", "to", "of" -> {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается цель после '" + w + "'");
+                    target = tp.target();
+                    idx = tp.end();
+                }
+                case "style" -> {
+                    style = idx + 1 < t.size() ? t.get(idx + 1).value().toLowerCase(Locale.ROOT) : "cross";
+                    idx += 2;
+                }
+                case "cross", "dot", "circle", "tactical", "off", "none" -> {
+                    style = w;
+                    idx++;
+                }
+                case "color" -> {
+                    color = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "size" -> {
+                    ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
+                    sizeExpr = sp.expression();
+                    idx = sp.end();
+                }
+                case "gap" -> {
+                    ExprParser.Parsed gp = ExprParser.parseAtom(t, idx + 1);
+                    gapExpr = gp.expression();
+                    idx = gp.end();
+                }
+                case "dynamic" -> {
+                    dynamic = true;
+                    idx++;
+                }
+                case "static", "fixed" -> {
+                    dynamic = false;
+                    idx++;
+                }
+                default -> throw new ParseException("неизвестный параметр set crosshair: '" + t.get(idx).value() + "'");
+            }
+        }
+        return new com.scriptcraft.script.runtime.HudActions.TriggerOverlayFx(
+                target, "crosshair", color, sizeExpr, 5f, null, dynamic ? 1 : 0, gapExpr, 3f, null, null, style);
     }
 
     private Action parseStopCutscene(List<Token> t) throws ParseException {

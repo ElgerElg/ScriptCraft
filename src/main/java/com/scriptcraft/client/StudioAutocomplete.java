@@ -284,6 +284,17 @@ public final class StudioAutocomplete {
         eff("gui float \"$0\" at 0 0 color #FACC15 for 20 ticks to player", "gui float \"...\" at <X> <Y> color <#HEX>", "всплывающий текст в GUI", "gui float particle fx");
         eff("gui particle \"spark\" count 10 at 0 0 color #38BDF8 spread 20 to player", "gui particle \"<тип>\" count <N> at <X> <Y>", "частицы поверх GUI", "gui particle spark magic gold fire ice");
         eff("create hud \"$0\" for player:", "create hud \"<группа>\" for <цель>:", "постоянный HUD на экране", "create show hide remove clear hud hide vanilla");
+        eff("animate hud \"$0\" for player to 0 0 alpha 1.0 scale 1.0 in 8 ticks ease_out", "animate hud [group] \"<id>\" [for <цель>] [to <X> <Y>] [alpha <A>] [scale <S>] [in <N> ticks]", "плавная 60+ FPS анимация HUD (tween)", "animate tween hud group alpha scale rotate bounce ease_out");
+        eff("set waypoint \"$0\" for player at 0 70 0 text \"&eТочка (%distance%м)\" color #FACC15 clamp_edge", "set waypoint \"<id>\" [for <цель>] at <лок> [text \"...\"] [icon \"...\"] [clamp_edge]", "3D-маркер мира на экране", "set create remove clear waypoint waypoints навигатор метка");
+        eff("remove waypoint \"$0\" for player", "remove waypoint \"<id>\" [for <цель>]", "удалить 3D-маркер", "remove clear waypoints");
+        eff("vignette for player color #99DC2626 intensity 1.0 pulse 1.5", "vignette [for <цель>] color <#HEX> [intensity <0..2>] [pulse <скорость>]", "полноэкранная виньетка (кровь/холод/пульс)", "vignette clear vignette overlay виньетка");
+        eff("clear vignette for player", "clear vignette [for <цель>]", "убрать виньетку", "clear hide vignette");
+        eff("flash screen for player color #CCFFFFFF in 10 ticks", "flash screen [for <цель>] [color <#HEX>] [in <N> ticks]", "вспышка экрана с затуханием", "flash screen overlay вспышка");
+        eff("shake hud for player intensity 5 in 10 ticks", "shake hud [for <цель>] [intensity <px>] [in <N> ticks]", "тряска интерфейса HUD при уроне/взрыве", "shake hud trauma тряска");
+        eff("show hitmarker for player color #FFFFFF in 7 ticks", "show hitmarker [for <цель>] [color <#HEX>] [crit] [in <N> ticks]", "анимированный хитмаркер вокруг прицела", "show hitmarker crit хитмаркер");
+        eff("show damage indicator for player from attacker in 18 ticks", "show damage indicator [for <цель>] from <источник> [in <N> ticks]", "дуга направления полученного урона", "show damage indicator arc направление урона");
+        eff("set crosshair for player style tactical color #38BDF8 size 5 gap 3 dynamic", "set crosshair [for <цель>] [cross|dot|circle|tactical] [dynamic]", "кастомный динамический прицел", "set reset crosshair прицел");
+        eff("reset crosshair for player", "reset crosshair [for <цель>]", "вернуть стандартный прицел", "reset clear crosshair");
 
         // ==================== УСЛОВИЯ (if ...:) ====================
         cond("{$0} is set", "{переменная} is set", "переменная задана", "is set not variable");

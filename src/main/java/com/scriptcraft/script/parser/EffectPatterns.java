@@ -760,6 +760,8 @@ final class EffectPatterns {
                 c -> new Effects.HologramAction("move", c.exprValue(0), null, null, c.target(1), null, null, null, null, null));
         rule("move hologram %piece% to %expr%",
                 c -> new Effects.HologramAction("move", c.exprValue(0), null, c.expr(1), null, null, null, null, null, null));
+        rule("move hologram %piece% to %expr%",
+                c -> new Effects.HologramAction("move", c.exprValue(0), null, c.expr(1), null, null, null, null, null, null));
         rule("remove|delete hologram %expr%",
                 c -> new Effects.HologramAction("remove", c.expr(0), null, null, null, null, null, null, null, null));
         rule("clear all holograms",

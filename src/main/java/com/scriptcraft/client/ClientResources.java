@@ -331,12 +331,12 @@ public final class ClientResources {
         if (id == null) {
             return false;
         }
-        try {
-            NativeImage image = NativeImage.read(Files.readAllBytes(ModPaths.cache().resolve(path)));
-            // register() сам закрывает старую текстуру с тем же id.
+        try (java.io.InputStream in = Files.newInputStream(ModPaths.cache().resolve(path))) {
+            // NativeImage.read(InputStream) читает через off-heap буфер и не переполняет 64 КБ LWJGL MemoryStack на больших PNG!
+            NativeImage image = NativeImage.read(in);
             Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
             return true;
-        } catch (IOException | RuntimeException e) {
+        } catch (Throwable e) {
             ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось загрузить картинку {}: {}", path, e.toString());
             return false;
         }
