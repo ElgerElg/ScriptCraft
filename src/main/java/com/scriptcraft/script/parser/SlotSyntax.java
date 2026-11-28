@@ -74,10 +74,10 @@ final class SlotSyntax {
 
     private static Cursor readSlot(List<Token> t, int i) throws ParseException {
         if (word(t, i).equals("hotbar")) {
-            ExprParser.Parsed n = ExprParser.parse(t, i + 1);
+            ExprParser.Parsed n = ExprParser.parseKeyBeforeOf(t, i + 1);
             return new Cursor(n.expression(), true, n.end());
         }
-        ExprParser.Parsed n = ExprParser.parse(t, i);
+        ExprParser.Parsed n = ExprParser.parseKeyBeforeOf(t, i);
         return new Cursor(n.expression(), false, n.end());
     }
 

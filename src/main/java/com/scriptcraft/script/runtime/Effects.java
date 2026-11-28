@@ -622,7 +622,7 @@ public final class Effects {
     private static Integer namedSlot(ServerPlayer player, String name) {
         return switch (name) {
             case "mainhand", "hand", "tool" -> player.getInventory().selected;
-            case "offhand" -> 40;
+            case "offhand", "off-hand" -> 40;
             case "boots", "feet" -> 36;
             case "leggings", "legs" -> 37;
             case "chestplate", "chest" -> 38;
@@ -1977,7 +1977,7 @@ public final class Effects {
             case "leggings" -> 37;
             case "chestplate" -> 38;
             case "helmet" -> 39;
-            case "offhand" -> 40;
+            case "offhand", "off-hand" -> 40;
             case "mainhand" -> p.getInventory().selected;
             default -> {
                 Double n = Expression.toNumber(raw);

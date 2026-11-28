@@ -941,8 +941,12 @@ final class EffectPatterns {
         }
         if (alts[0].equals("%piece%")) {
             // Одно выражение не в конце строки (drop player's tool at player).
-            // %value% так не называется: его занимает set gamemode ... to <слово> и ждёт один токен.
-            ExprParser.Parsed parsed = ExprParser.parse(tokens, ti);
+            // Если следующий токен шаблона — "of" (например slot %piece% of %target%), используем parseKeyBeforeOf,
+            // чтобы именованный слот helmet/chestplate/tool не поглотил "of <target>" как свойство.
+            boolean nextIsOf = pi + 1 < parts.length && matchesAny("of", parts[pi + 1]);
+            ExprParser.Parsed parsed = nextIsOf
+                    ? ExprParser.parseKeyBeforeOf(tokens, ti)
+                    : ExprParser.parse(tokens, ti);
             captures.add(parsed.expression());
             if (match(parts, pi + 1, tokens, parsed.end(), captures)) {
                 return true;

@@ -51,7 +51,7 @@ final class LuckPermsSyntax {
     }
 
     private static Action permission(List<Token> t, String verb, int i) throws ParseException {
-        ExprParser.Parsed node = ExprParser.parse(t, i);
+        ExprParser.Parsed node = ExprParser.parseKeyBeforeOf(t, i);
         i = node.end();
         return switch (verb) {
             case "set" -> {
@@ -138,7 +138,7 @@ final class LuckPermsSyntax {
 
     private static Action meta(List<Token> t, String verb, int i) throws ParseException {
         if (verb.equals("set")) {
-            ExprParser.Parsed key = ExprParser.parse(t, i);
+            ExprParser.Parsed key = ExprParser.parseKeyBeforeOf(t, i);
             i = expect(t, key.end(), "of");
             Subject subj = subject(t, i);
             i = expect(t, subj.end(), "to");
@@ -147,7 +147,7 @@ final class LuckPermsSyntax {
             return change(LuckPermsActions.Kind.SET_META, subj, key.expression(), value.expression(), Tail.NONE);
         }
         if (verb.equals("remove")) {
-            ExprParser.Parsed key = ExprParser.parse(t, i);
+            ExprParser.Parsed key = ExprParser.parseKeyBeforeOf(t, i);
             String link = word(t, key.end());
             if (!link.equals("of") && !link.equals("from")) {
                 throw need("remove meta <ключ> of <цель>");

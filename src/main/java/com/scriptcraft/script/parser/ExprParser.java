@@ -162,6 +162,19 @@ public final class ExprParser {
         return parseAdd(t, i, false);
     }
 
+    /**
+     * Для конструкций вида {@code slot <слот> of <цель>}, {@code nbt <путь> of ...}, {@code meta <ключ> of ...}:
+     * если токен одиночный и сразу за ним идёт {@code of}, не даём ему склеиться со свойством {@code <prop> of <target>}
+     * (иначе {@code set slot helmet of p to ...} разбирает {@code helmet of p} как выражение шлема игрока).
+     */
+    static Parsed parseKeyBeforeOf(List<Token> t, int i) throws ParseException {
+        if (i < t.size() && !t.get(i).quoted() && !t.get(i).value().startsWith("{")
+                && !word(t, i).equals("(") && word(t, i + 1).equals("of")) {
+            return new Parsed(ScriptParser.expression(t.get(i)), i + 1);
+        }
+        return parseAdd(t, i, false);
+    }
+
     /** Строгий разбор выражения: неизвестные слова без кавычек вызывают ParseException (для %...% и ?send <expr>). */
     public static Parsed parseStrict(List<Token> t, int i) throws ParseException {
         return parseAdd(t, i, true);
@@ -867,7 +880,7 @@ public final class ExprParser {
             }
             return null;
         }
-        Parsed key = parse(t, i + 1);
+        Parsed key = parseKeyBeforeOf(t, i + 1);
         if (!word(t, key.end()).equals("of")) {
             return null;
         }
@@ -888,7 +901,7 @@ public final class ExprParser {
         if (i + 1 >= t.size()) {
             return null;
         }
-        Parsed path = parse(t, i + 1);
+        Parsed path = parseKeyBeforeOf(t, i + 1);
         if (word(t, path.end()).equals("of")) {
             return itemNbt(t, path.end(), path.expression());
         }
@@ -947,7 +960,7 @@ public final class ExprParser {
         if (hotbar) {
             i++;
         }
-        Parsed slot = parse(t, i);
+        Parsed slot = parseKeyBeforeOf(t, i);
         if (!word(t, slot.end()).equals("of")) {
             throw new ParseException("need: nbt of slot <slot> of <target>", "нужно: nbt of slot <слот> of <цель>");
         }
@@ -980,7 +993,7 @@ public final class ExprParser {
                 int sIdx = at + 1;
                 boolean hotbar = word(t, sIdx).equals("hotbar");
                 if (hotbar) sIdx++;
-                Parsed slot = parse(t, sIdx);
+                Parsed slot = parseKeyBeforeOf(t, sIdx);
                 if (!word(t, slot.end()).equals("of")) {
                     throw new ParseException("нужно: " + String.join(" ", name) + " of slot <слот> of <цель>");
                 }
