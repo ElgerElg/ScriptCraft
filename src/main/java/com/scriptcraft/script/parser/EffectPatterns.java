@@ -67,15 +67,21 @@ final class EffectPatterns {
         setterExpr("oxygen", Effects.SetAir::new);
         setterExpr("absorption", Effects.SetAbsorption::new);
 
-        // --- здоровье и голод
+        // --- здоровье и голод (без цели — по умолчанию сам игрок, удобно в ?heal, ?feed и скриптах)
+        rule("heal", c -> new Effects.Heal(new Target.Self(), null));
+        rule("heal by %expr%", c -> new Effects.Heal(new Target.Self(), c.expr(0)));
         rule("heal %target%", c -> new Effects.Heal(c.target(0), null));
         rule("heal %target% by %expr%", c -> new Effects.Heal(c.target(0), c.expr(1)));
         rule("damage %target% by %expr%", c -> new Effects.Damage(c.target(0), c.expr(1)));
+        rule("feed", c -> new Effects.Feed(new Target.Self(), null));
+        rule("feed by %expr%", c -> new Effects.Feed(new Target.Self(), c.expr(0)));
         rule("feed %target%", c -> new Effects.Feed(c.target(0), null));
         rule("feed %target% by %expr%", c -> new Effects.Feed(c.target(0), c.expr(1)));
         rule("kill %target%", c -> new Effects.Kill(c.target(0)));
+        rule("extinguish", c -> new Effects.Extinguish(new Target.Self()));
         rule("extinguish %target%", c -> new Effects.Extinguish(c.target(0)));
         rule("ignite %target% for %num% " + SECONDS, c -> new Effects.Ignite(c.target(0), c.num(1)));
+        rule("clear inventory", c -> new Effects.ClearInventory(new Target.Self()));
         rule("clear inventory of %target%", c -> new Effects.ClearInventory(c.target(0)));
         rule("clear player's inventory", c -> new Effects.ClearInventory(new Target.Self()));
 
@@ -85,6 +91,8 @@ final class EffectPatterns {
         rule("give %target% effect %id% for %num% " + SECONDS + " level|lvl %num%",
                 c -> new Effects.GiveEffect(c.target(0), c.id(1), c.num(2), c.num(3)));
         rule("remove effect %id% from %target%", c -> new Effects.RemoveEffect(c.target(1), c.id(0)));
+        rule("clear effects", c -> new Effects.ClearEffects(new Target.Self()));
+        rule("clear all effects", c -> new Effects.ClearEffects(new Target.Self()));
         rule("clear effects of %target%", c -> new Effects.ClearEffects(c.target(0)));
         rule("clear all effects of %target%", c -> new Effects.ClearEffects(c.target(0)));
 
@@ -407,19 +415,25 @@ final class EffectPatterns {
         rule("play sound %id% to %target% with volume %expr%",
                 c -> new Effects.PlaySound(c.target(1), c.id(0), c.expr(2), null));
         rule("play sound %id% to %target%", c -> new Effects.PlaySound(c.target(1), c.id(0), null, null));
+        rule("play sound %id%", c -> new Effects.PlaySound(new Target.Self(), c.id(0), null, null));
         rule("stop sound %id% for|to %target%", c -> new Effects.StopSound(c.target(1), c.id(0)));
         rule("stop sound for|to %target%", c -> new Effects.StopSound(c.target(0), null));
         rule("stop all sounds for|to %target%", c -> new Effects.StopSound(c.target(0), null));
         rule("send title %text% to %target%", c -> new Effects.Title(c.target(1), c.text(0), null));
         rule("send title %text% with subtitle %text% to %target%", c -> new Effects.Title(c.target(2), c.text(0), c.text(1)));
+        rule("send title %text% with subtitle %text%", c -> new Effects.Title(new Target.Self(), c.text(0), c.text(1)));
+        rule("send title %text%", c -> new Effects.Title(new Target.Self(), c.text(0), null));
         rule("send action bar %text% to %target%", c -> new Effects.ActionBar(c.target(1), c.text(0)));
         rule("send actionbar %text% to %target%", c -> new Effects.ActionBar(c.target(1), c.text(0)));
+        rule("send action bar %text%", c -> new Effects.ActionBar(new Target.Self(), c.text(0)));
+        rule("send actionbar %text%", c -> new Effects.ActionBar(new Target.Self(), c.text(0)));
         rule("give %num% level|levels to %target%", c -> new Effects.GiveLevels(c.target(1), c.num(0)));
         rule("give %num% xp|experience to %target%", c -> new Effects.GiveXp(c.target(1), c.num(0)));
 
-        // --- сообщения, предметы, телепорт (раньше были отдельными действиями только для "player")
+        // --- сообщения, предметы, телепорт
         rule("send %text%", c -> new Effects.SendMessage(new Target.Self(), c.text(0)));
         rule("send %text% to %target%", c -> new Effects.SendMessage(c.target(1), c.text(0)));
+        rule("message %text%", c -> new Effects.SendMessage(new Target.Self(), c.text(0)));
         rule("message %text% to %target%", c -> new Effects.SendMessage(c.target(1), c.text(0)));
         // give <цель> <предмет> [кол-во] — после "give ... effect ..." и "give N xp ...", чтобы не перехватить их
         rule("give %target% %id% %num%", c -> new Effects.GiveItem(c.target(0), c.id(1), c.num(2)));
@@ -633,6 +647,7 @@ final class EffectPatterns {
                 c -> new Effects.CameraRoll(c.target(0), c.expr(1), null, 20));
 
         rule("reset camera of %target%", c -> new Effects.CameraReset(c.target(0)));
+        rule("reset camera", c -> new Effects.CameraReset(new Target.Self()));
 
         // --- скорборд
         rule("set scoreboard title %text% for|to|of %target%", c -> new Effects.ScoreboardTitle(c.target(1), c.text(0)));

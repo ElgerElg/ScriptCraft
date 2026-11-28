@@ -857,11 +857,42 @@ public final class ElementRenderer {
         if (text.indexOf('%') < 0) {
             return text;
         }
-        Matcher m = PLACEHOLDER.matcher(text);
-        StringBuilder sb = new StringBuilder();
-        while (m.find()) {
-            String key = m.group(1);
-            String replacement;
+        StringBuilder sb = new StringBuilder(text.length());
+        int n = text.length();
+        int i = 0;
+        while (i < n) {
+            int p = text.indexOf('%', i);
+            if (p < 0) {
+                sb.append(text, i, n);
+                break;
+            }
+            sb.append(text, i, p);
+            if (p + 1 < n && text.charAt(p + 1) == '%') {
+                sb.append('%');
+                i = p + 2;
+                continue;
+            }
+            int end = text.indexOf('%', p + 1);
+            if (end <= p + 1) {
+                sb.append('%');
+                i = p + 1;
+                continue;
+            }
+            String key = text.substring(p + 1, end);
+            boolean validKey = true;
+            for (int k = 0; k < key.length(); k++) {
+                char c = key.charAt(k);
+                if (!((c >= 'a' && c <= 'z') || c == '_')) {
+                    validKey = false;
+                    break;
+                }
+            }
+            if (!validKey) {
+                sb.append('%');
+                i = p + 1;
+                continue;
+            }
+            String replacement = null;
             if (bar != null && key.equals("value")) {
                 replacement = formatNumber(value);
             } else if (bar != null && key.equals("max")) {
@@ -874,12 +905,19 @@ public final class ElementRenderer {
                     replacement = ts;
                 } else {
                     Double src = source(key);
-                    replacement = src == null ? m.group(0) : formatNumber(src);
+                    if (src != null) {
+                        replacement = formatNumber(src);
+                    }
                 }
             }
-            m.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+            if (replacement != null) {
+                sb.append(replacement);
+                i = end + 1;
+            } else {
+                sb.append('%');
+                i = p + 1;
+            }
         }
-        m.appendTail(sb);
         return sb.toString();
     }
 

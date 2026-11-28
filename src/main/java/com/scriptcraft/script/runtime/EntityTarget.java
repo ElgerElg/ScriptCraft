@@ -21,7 +21,8 @@ import java.util.Set;
  * Используется в эффектах, которые умеют работать не только с игроками (например, push).
  */
 public sealed interface EntityTarget permits EntityTarget.Players, EntityTarget.TargetedEntity,
-        EntityTarget.InRadius, EntityTarget.Selector, EntityTarget.LastSpawned {
+        EntityTarget.InRadius, EntityTarget.Selector, EntityTarget.LastSpawned,
+        EntityTarget.ContextEntity, EntityTarget.NpcById {
 
     List<Entity> select(ExecutionContext ctx);
 
@@ -68,6 +69,48 @@ public sealed interface EntityTarget permits EntityTarget.Players, EntityTarget.
         public List<Entity> select(ExecutionContext ctx) {
             Entity e = Effects.resolveLastSpawned(ctx);
             return e != null && e.isAlive() ? List.of(e) : List.of();
+        }
+    }
+
+    /** victim / attacker / shooter / clicked_entity из текущего события (игрок или моб). */
+    record ContextEntity(String role) implements EntityTarget {
+        @Override
+        public List<Entity> select(ExecutionContext ctx) {
+            String uuidStr = ctx.placeholder(role + "_uuid");
+            if (!uuidStr.isEmpty() && ctx.server() != null) {
+                try {
+                    java.util.UUID uuid = java.util.UUID.fromString(uuidStr);
+                    Entity found = LeashManager.findEntity(ctx.server(), uuid, null);
+                    if (found != null) {
+                        return List.of(found);
+                    }
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+            String name = ctx.placeholder(role);
+            if (!name.isEmpty() && !name.equals("<none>") && ctx.server() != null) {
+                ServerPlayer p = ctx.server().getPlayerList().getPlayerByName(name);
+                if (p != null) {
+                    return List.of(p);
+                }
+            }
+            return List.of();
+        }
+    }
+
+    /** npc "<id>" — фейковый NPC по его id. */
+    record NpcById(Expression idExpr) implements EntityTarget {
+        @Override
+        public List<Entity> select(ExecutionContext ctx) {
+            if (ctx.server() == null) {
+                return List.of();
+            }
+            String id = Expression.toText(idExpr.evaluate(ctx)).strip();
+            if (id.isEmpty() || id.equals("<none>")) {
+                return List.of();
+            }
+            var npc = NpcManager.find(ctx.server(), id);
+            return npc != null ? List.of(npc) : List.of();
         }
     }
 

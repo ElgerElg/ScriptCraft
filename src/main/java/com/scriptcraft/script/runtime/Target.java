@@ -231,6 +231,10 @@ public sealed interface Target permits Target.Self, Target.Named, Target.LoopPla
     record Local(String name) implements Target {
         @Override
         public List<ServerPlayer> select(ExecutionContext ctx) {
+            if (!ctx.hasLocal(name)) {
+                ServerPlayer byName = ctx.server().getPlayerList().getPlayerByName(name);
+                return byName == null ? List.of() : List.of(byName);
+            }
             Object value = ctx.local(name);
             if (value instanceof ServerPlayer player) {
                 ServerPlayer live = ctx.server().getPlayerList().getPlayer(player.getUUID());

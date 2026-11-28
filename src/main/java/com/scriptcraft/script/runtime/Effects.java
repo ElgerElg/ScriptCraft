@@ -372,12 +372,16 @@ public final class Effects {
         }
     }
 
-    /** send title "..." [with subtitle "..."] to player */
-    public record Title(Target target, String title, @Nullable String subtitle) implements Action {
+    /** send title "..."/<expr> [with subtitle "..."/<expr>] [to player] */
+    public record Title(Target target, Expression titleExpr, @Nullable Expression subtitleExpr) implements Action {
+        public Title(Target target, String title, @Nullable String subtitle) {
+            this(target, new Expression.Text(title), subtitle == null ? null : new Expression.Text(subtitle));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            Component titleText = Component.literal(ctx.format(title));
-            Component subtitleText = subtitle == null ? null : Component.literal(ctx.format(subtitle));
+            Component titleText = Component.literal(Expression.toText(titleExpr.evaluate(ctx)));
+            Component subtitleText = subtitleExpr == null ? null : Component.literal(Expression.toText(subtitleExpr.evaluate(ctx)));
             for (ServerPlayer p : target.resolve(ctx)) {
                 // Порядок как у ванильной /title: тайминги, подзаголовок, потом заголовок (он запускает показ).
                 p.connection.send(new ClientboundSetTitlesAnimationPacket(10, 70, 20));
@@ -389,11 +393,15 @@ public final class Effects {
         }
     }
 
-    /** send action bar "..." to player */
-    public record ActionBar(Target target, String text) implements Action {
+    /** send action bar "..."/<expr> [to player] */
+    public record ActionBar(Target target, Expression textExpr) implements Action {
+        public ActionBar(Target target, String text) {
+            this(target, new Expression.Text(text));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            Component message = Component.literal(ctx.format(text));
+            Component message = Component.literal(Expression.toText(textExpr.evaluate(ctx)));
             for (ServerPlayer p : target.resolve(ctx)) {
                 p.displayClientMessage(message, true);
             }
@@ -450,11 +458,15 @@ public final class Effects {
 
     // ------------------------------------------------------------------ чат, предметы, телепорт
 
-    /** send "текст" [to <цель>] — сообщение игрокам. */
-    public record SendMessage(Target target, String text) implements Action {
+    /** send "текст"/<выражение> [to <цель>] — сообщение игрокам (по умолчанию — самому игроку). */
+    public record SendMessage(Target target, Expression textExpr) implements Action {
+        public SendMessage(Target target, String text) {
+            this(target, new Expression.Text(text));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            Component message = Component.literal(ctx.format(text));
+            Component message = Component.literal(Expression.toText(textExpr.evaluate(ctx)));
             for (ServerPlayer p : target.resolve(ctx)) {
                 p.sendSystemMessage(message);
             }
@@ -888,11 +900,15 @@ public final class Effects {
         }
     }
 
-    /** log "текст" — строка в лог сервера. */
-    public record Log(String text) implements Action {
+    /** log "текст"/<выражение> — строка в лог сервера. */
+    public record Log(Expression textExpr) implements Action {
+        public Log(String text) {
+            this(new Expression.Text(text));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            ScriptCraft.LOGGER.info("[Script] {}", ctx.format(text));
+            ScriptCraft.LOGGER.info("[Script] {}", Expression.toText(textExpr.evaluate(ctx)));
         }
     }
 

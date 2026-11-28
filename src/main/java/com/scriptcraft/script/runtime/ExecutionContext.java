@@ -1,168 +1,84 @@
 package com.scriptcraft.script.runtime;
 
+import com.scriptcraft.lang.Feedback;
+import com.scriptcraft.lang.Messages;
+import com.scriptcraft.script.ScriptLoader;
+import com.scriptcraft.script.parser.ExprParser;
+import com.scriptcraft.script.parser.ParseException;
+import com.scriptcraft.script.variables.VariableStore;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
-
-import com.scriptcraft.script.variables.VariableStore;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Контекст одного запуска скрипта: сервер, игрок (если есть), источник команды,
- * плейсхолдеры (%player%, %args%...), доступ к переменным {name} и лимит выполнения.
+ * плейсхолдеры (%player%, %player's world%, %%текст%%...), доступ к переменным {name} и лимит выполнения.
  */
 public final class ExecutionContext {
-    /** Плейсхолдеры, nbt и targeted. Более длинные формы стоят первыми. */
-    private static final Pattern PLACEHOLDER = Pattern.compile(
-            "%nbt ([^%]+?) of targeted (entity|block|player)%"
-                    + "|%nbt of targeted (entity|block|player)%"
-                    + "|%targeted (player|entity|block)%"
-                    + "|%([a-zA-Z0-9_-]+)%");
-    /** Инвентарь и LuckPerms. Отдельный шаблон, чтобы номера групп выше не сдвинулись. */
-    private static final Pattern EXTRA = Pattern.compile(
-            "%nbt from items in player's inventory%"
-                    + "|%nbt of items in player's inventory%"
-                    + "|%nbt of player's inventory%"
-                    + "|%nbt ([^%]+?) of slot (\\d+) of player(?:'s inventory)?%"
-                    + "|%nbt of slot (\\d+) of player(?:'s inventory)?%"
-                    + "|%(prefix|suffix|group|groups) of player%");
     /** В кавычках значение переменной только так: %{имя}%. Голые {имя} в тексте остаются как есть. */
     private static final Pattern TEXT_VARIABLE = Pattern.compile("%\\{([^{}]+)}%");
-    /** Шаблоны полосы HUD по-прежнему хранят {имя} целиком. */
-    private static final Pattern VARIABLE = Pattern.compile("\\{([^{}]+)}");
     /** Цветовые коды в стиле Bukkit: &a, &l ... -> §a, §l. */
     private static final Pattern COLOR = Pattern.compile("&([0-9a-fk-orA-FK-OR])");
 
-    /**
-     * Предкомпиляция шаблонов строк с плейсхолдерами (%player%, %{-var}%) и цветами (&a).
-     * Кэширует разобранные сегменты, чтобы в горячих циклах (every N ticks) не гонять 4 regex Matcher'а на каждую строку.
-     */
-    private static final int MAX_TEMPLATE_CACHE = 4096;
-    private static final java.util.concurrent.ConcurrentHashMap<String, CompiledTemplate> TEMPLATE_CACHE =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    /** Клиентские реактивные плейсхолдеры HUD/экранов/вейпоинтов (считаются на клиенте каждый кадр). */
+    private static final Set<String> CLIENT_UI_PLACEHOLDERS = Set.of(
+            "health", "max_health", "absorption", "food", "saturation", "armor",
+            "air", "max_air", "xp", "level", "fps", "client_fps", "ping", "client_ping",
+            "speed", "bps", "compass_yaw", "yaw", "pitch", "cooldown",
+            "durability", "max_durability", "client_x", "client_y", "client_z",
+            "biome", "time_hhmm", "compass_dir", "held_item",
+            "value", "max", "percent", "distance"
+    );
 
-    private static final class CompiledTemplate {
-        static final byte SEG_LITERAL = 0;
-        static final byte SEG_PLACEHOLDER = 1;
-        static final byte SEG_SIMPLE_VAR = 2;
+    /** Законные событийные/контекстные одиночные плейсхолдеры (даже если в данной ветке не заданы -> <none>). */
+    private static final Set<String> KNOWN_EVENT_PLACEHOLDERS = Set.of(
+            "player", "uuid", "online", "script", "args", "command", "message",
+            "attacker", "victim", "shooter", "projectile", "cause", "damage",
+            "block", "x", "y", "z", "from_x", "from_y", "from_z",
+            "yaw", "pitch", "from_yaw", "from_pitch", "distance", "moved", "turned",
+            "clicked_entity", "clicked_entity_name", "clicked_player",
+            "npc", "npc_name", "item", "amount", "from", "world", "gamemode",
+            "sneaking", "sprinting", "key", "screen", "menu",
+            "loop-player", "loop-index", "loop-value", "loop-number",
+            "targeted", "location", "tool", "nl", "newline",
+            "prefix", "suffix", "group", "groups", "element"
+    );
 
-        final boolean fast;
-        final boolean hasPercent;
-        final boolean hasAmp;
-        final String coloredStatic; // если нет % — готовая строка с §
-        final byte[] segKinds;
-        final String[] segValues;
+    private static final int MAX_EXPR_CACHE = 2048;
+    private static final ConcurrentHashMap<String, Optional<Expression>> EXPR_CACHE = new ConcurrentHashMap<>();
 
-        CompiledTemplate(boolean fast, boolean hasPercent, boolean hasAmp,
-                         @Nullable String coloredStatic, byte[] segKinds, String[] segValues) {
-            this.fast = fast;
-            this.hasPercent = hasPercent;
-            this.hasAmp = hasAmp;
-            this.coloredStatic = coloredStatic;
-            this.segKinds = segKinds;
-            this.segValues = segValues;
-        }
-
-        static CompiledTemplate compile(String raw) {
-            boolean hasPercent = raw.indexOf('%') >= 0;
-            boolean hasAmp = raw.indexOf('&') >= 0;
-            if (!hasPercent) {
-                String colored = hasAmp ? applyColorsFast(raw) : raw;
-                return new CompiledTemplate(true, false, hasAmp, colored, null, null);
-            }
-            // Если есть сложные EXTRA-формы (%nbt..., %targeted..., %prefix of player%) — fallback на regex
-            if (raw.contains("%nbt ") || raw.contains("%nbt of") || raw.contains("%targeted ")
-                    || raw.contains(" of player%")) {
-                return new CompiledTemplate(false, true, hasAmp, null, null, null);
-            }
-            java.util.ArrayList<Byte> kinds = new java.util.ArrayList<>();
-            java.util.ArrayList<String> vals = new java.util.ArrayList<>();
-            int i = 0;
-            int n = raw.length();
-            int litStart = 0;
-            while (i < n) {
-                int p = raw.indexOf('%', i);
-                if (p < 0) {
-                    break;
-                }
-                // Проверяем %{...}% (простая переменная без вложенных %)
-                if (p + 1 < n && raw.charAt(p + 1) == '{') {
-                    int close = raw.indexOf("}%", p + 2);
-                    if (close > p + 2) {
-                        String inner = raw.substring(p + 2, close);
-                        if (inner.indexOf('{') < 0 && inner.indexOf('}') < 0 && inner.indexOf('%') < 0) {
-                            if (p > litStart) {
-                                kinds.add(SEG_LITERAL);
-                                vals.add(raw.substring(litStart, p));
-                            }
-                            kinds.add(SEG_SIMPLE_VAR);
-                            vals.add(inner.strip());
-                            i = close + 2;
-                            litStart = i;
-                            continue;
-                        }
-                        // Вложенные плейсхолдеры/переменные вроде %{-td-gold::%{-tp}%}% — fallback на полный путь
-                        return new CompiledTemplate(false, true, hasAmp, null, null, null);
-                    }
-                }
-                // Проверяем простой плейсхолдер %name%
-                int end = raw.indexOf('%', p + 1);
-                if (end > p + 1) {
-                    boolean validName = true;
-                    for (int k = p + 1; k < end; k++) {
-                        char c = raw.charAt(k);
-                        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-                                || (c >= '0' && c <= '9') || c == '_' || c == '-')) {
-                            validName = false;
-                            break;
-                        }
-                    }
-                    if (validName) {
-                        if (p > litStart) {
-                            kinds.add(SEG_LITERAL);
-                            vals.add(raw.substring(litStart, p));
-                        }
-                        kinds.add(SEG_PLACEHOLDER);
-                        vals.add(raw.substring(p + 1, end).toLowerCase(Locale.ROOT));
-                        i = end + 1;
-                        litStart = i;
-                        continue;
-                    }
-                }
-                i = p + 1;
-            }
-            if (litStart < n) {
-                kinds.add(SEG_LITERAL);
-                vals.add(raw.substring(litStart));
-            }
-            byte[] kArr = new byte[kinds.size()];
-            for (int j = 0; j < kinds.size(); j++) {
-                kArr[j] = kinds.get(j);
-            }
-            return new CompiledTemplate(true, true, hasAmp, null, kArr, vals.toArray(String[]::new));
-        }
-    }
-
-    private static CompiledTemplate templateFor(String raw) {
-        CompiledTemplate cached = TEMPLATE_CACHE.get(raw);
+    @Nullable
+    private static Expression cachedStrictExpr(String raw) {
+        Optional<Expression> cached = EXPR_CACHE.get(raw);
         if (cached != null) {
-            return cached;
+            return cached.orElse(null);
         }
-        CompiledTemplate compiled = CompiledTemplate.compile(raw);
-        if (TEMPLATE_CACHE.size() < MAX_TEMPLATE_CACHE) {
-            TEMPLATE_CACHE.put(raw, compiled);
+        Expression parsed;
+        try {
+            parsed = ExprParser.parseWholeStrict(raw);
+        } catch (ParseException e) {
+            parsed = null;
         }
-        return compiled;
+        if (EXPR_CACHE.size() < MAX_EXPR_CACHE) {
+            EXPR_CACHE.put(raw, Optional.ofNullable(parsed));
+        }
+        return parsed;
     }
 
     private static String applyColorsFast(String s) {
@@ -195,10 +111,13 @@ public final class ExecutionContext {
     private final ExecutionBudget budget = ExecutionBudget.fromConfig();
     /** Запуск из эффект-команды в чате (?heal player): некоторые эффекты здесь строже. */
     private boolean effectCommand;
+    /** Форматирование для клиентского UI (HUD, open screen, вейпоинты), где %health%/%fps% считает клиент. */
+    private boolean uiFormat;
+    @Nullable
+    private Set<String> warnedUnknownExprs;
     /** Текущий игрок цикла "loop <цель>:" (loop-player), null вне цикла. */
     @Nullable
     private ServerPlayer loopPlayer;
-    /** Сколько раз действия выбирали цели и сколько игроков всего нашлось (для "нет целей" в эффект-командах). */
     /** Файл скрипта, чей код сейчас выполняется (владелец созданного HUD); null — эффект-команда в чате. */
     @Nullable
     private String script;
@@ -261,6 +180,20 @@ public final class ExecutionContext {
     public ExecutionContext markEffectCommand() {
         this.effectCommand = true;
         return this;
+    }
+
+    public boolean enterUiFormat() {
+        boolean prev = this.uiFormat;
+        this.uiFormat = true;
+        return prev;
+    }
+
+    public void exitUiFormat(boolean prev) {
+        this.uiFormat = prev;
+    }
+
+    public boolean isUiFormat() {
+        return uiFormat;
     }
 
     @Nullable
@@ -563,26 +496,23 @@ public final class ExecutionContext {
     }
 
     /**
-     * Имя переменной из скрипта -> настоящее имя: подставляются плейсхолдеры (%player%, %who%)
-     * и вложенные переменные (%{-rank::%who%}%), например:
-     * {snake::lb::%who%::%{-snake-lb-rank::%who%}%::name} -> snake::lb::Steve::1::name.
+     * Имя переменной из скрипта -> настоящее имя: подставляются плейсхолдеры (%player%, %player's world%)
+     * и вложенные переменные (%{-rank::%who%}%).
      */
     public String variableName(String rawName) {
         String stripped = rawName.strip();
         if (stripped.indexOf('%') < 0) {
             return stripped;
         }
-        CompiledTemplate tpl = templateFor(stripped);
-        if (tpl.fast) {
-            return evalTemplate(tpl, false);
-        }
-        String text = expandPlaceholders0(stripped);
-        return replaceTextVariables(text, name -> Expression.toText(getVariable(name)));
+        return evaluateTemplate(stripped, true, false, false);
     }
 
-    /** Плейсхолдеры %player% и остальные, без подстановки {переменных}. Нужно, чтобы HUD запомнил шаблон. */
+    /** Плейсхолдеры %player% и выражения, без подстановки {переменных}. Нужно, чтобы HUD запомнил шаблон. */
     public String expandPlaceholders(String raw) {
-        return expandPlaceholders0(raw);
+        if (raw.indexOf('%') < 0) {
+            return raw;
+        }
+        return evaluateTemplate(raw, false, false, true);
     }
 
     /**
@@ -629,58 +559,329 @@ public final class ExecutionContext {
     }
 
     /**
-     * Подставляет в строку из скрипта: 1) плейсхолдеры %name% (в том числе внутри имён переменных),
-     * 2) значения переменных {name}, 3) цветовые коды &x.
-     * Значения переменных повторно не разбираются — так текст из переменной не может "подставить" что-то лишнее.
+     * Подставляет в строку из скрипта:
+     * 1) экранирование %% -> % (например, %%тест%% -> %тест%, 100%% -> 100%),
+     * 2) значения переменных %{name}%,
+     * 3) плейсхолдеры и любые выражения %expression% (с уведомлением, если такого выражения не существует),
+     * 4) цветовые коды &x.
      */
     public String format(String raw) {
         if (raw.isEmpty()) {
             return raw;
         }
-        CompiledTemplate tpl = templateFor(raw);
-        if (tpl.fast) {
-            if (!tpl.hasPercent) {
-                return tpl.coloredStatic;
-            }
-            return evalTemplate(tpl, true);
+        if (raw.indexOf('%') < 0) {
+            return applyColorsFast(raw);
         }
-        String text = expandPlaceholders0(raw);
-        text = replaceTextVariables(text, name -> Expression.toText(getVariable(name)));
-        return applyColorsFast(text);
+        return evaluateTemplate(raw, true, true, uiFormat);
     }
 
-    private String evalTemplate(CompiledTemplate tpl, boolean applyColors) {
-        StringBuilder sb = new StringBuilder(32);
-        byte[] kinds = tpl.segKinds;
-        String[] vals = tpl.segValues;
-        for (int i = 0; i < kinds.length; i++) {
-            byte k = kinds[i];
-            if (k == CompiledTemplate.SEG_LITERAL) {
-                sb.append(vals[i]);
-            } else if (k == CompiledTemplate.SEG_SIMPLE_VAR) {
-                sb.append(Expression.toText(getVariable(vals[i])));
-            } else {
-                String key = vals[i];
-                sb.append(resolveSimplePlaceholder(key));
+    private String evaluateTemplate(String raw, boolean substituteVars, boolean applyColors, boolean uiMode) {
+        StringBuilder sb = new StringBuilder(raw.length() + 16);
+        int n = raw.length();
+        int i = 0;
+        while (i < n) {
+            int p = raw.indexOf('%', i);
+            if (p < 0) {
+                sb.append(raw, i, n);
+                break;
             }
+            sb.append(raw, i, p);
+
+            // 1. Экранирование двойного процента %% -> буквальный % (%%тест%% -> %тест%)
+            if (p + 1 < n && raw.charAt(p + 1) == '%') {
+                if (uiMode) {
+                    int closeEsc = raw.indexOf("%%", p + 2);
+                    if (closeEsc > p + 2) {
+                        String maybeClientKey = raw.substring(p + 2, closeEsc).toLowerCase(Locale.ROOT);
+                        if (CLIENT_UI_PLACEHOLDERS.contains(maybeClientKey)) {
+                            sb.append("%%").append(raw, p + 2, closeEsc).append("%%");
+                            i = closeEsc + 2;
+                            continue;
+                        }
+                    }
+                }
+                sb.append('%');
+                i = p + 2;
+                continue;
+            }
+
+            // 2. Переменная %{имя}% (с поддержкой вложенных %...% и скобок внутри имени)
+            if (p + 1 < n && raw.charAt(p + 1) == '{') {
+                int braceEnd = scanBalancedBrace(raw, p + 1);
+                if (braceEnd > p + 2 && braceEnd + 1 < n && raw.charAt(braceEnd + 1) == '%') {
+                    String innerVar = raw.substring(p + 2, braceEnd);
+                    String resolvedName = variableName(innerVar);
+                    if (substituteVars) {
+                        sb.append(Expression.toText(getVariable(resolvedName)));
+                    } else {
+                        sb.append("%{").append(resolvedName).append("}%");
+                    }
+                    i = braceEnd + 2;
+                    continue;
+                }
+            }
+
+            // 3. Одиночный знак процента перед пробелом или в конце строки (например "50% урон")
+            if (p + 1 >= n || Character.isWhitespace(raw.charAt(p + 1))) {
+                sb.append('%');
+                i = p + 1;
+                continue;
+            }
+
+            // 4. Поиск закрывающего % на этой же строке
+            int end = findClosingPercent(raw, p + 1);
+            if (end < 0) {
+                sb.append('%');
+                i = p + 1;
+                continue;
+            }
+
+            String inner = raw.substring(p + 1, end).strip();
+            if (inner.isEmpty()) {
+                sb.append('%');
+                i = end + 1;
+                continue;
+            }
+            sb.append(resolvePercentToken(inner, uiMode));
+            i = end + 1;
         }
         String res = sb.toString();
         return applyColors ? applyColorsFast(res) : res;
     }
 
-    private String resolveSimplePlaceholder(String key) {
+    private static int scanBalancedBrace(String s, int openBrace) {
+        int depth = 0;
+        for (int k = openBrace; k < s.length(); k++) {
+            char c = s.charAt(k);
+            if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return k;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static int findClosingPercent(String s, int from) {
+        boolean inQuote = false;
+        for (int k = from; k < s.length(); k++) {
+            char c = s.charAt(k);
+            if (c == '\n' || c == '\r') {
+                return -1;
+            }
+            if (c == '"') {
+                inQuote = !inQuote;
+                continue;
+            }
+            if (!inQuote && c == '%') {
+                if (Character.isWhitespace(s.charAt(k - 1))) {
+                    return -1;
+                }
+                return k;
+            }
+        }
+        return -1;
+    }
+
+    private String resolvePercentToken(String inner, boolean uiMode) {
+        String key = inner.toLowerCase(Locale.ROOT);
+
+        // В режиме HUD/Screen/Waypoint реактивные клиентские источники оставляем клиенту (кроме явно заданных событийных значений, кроме distance в вейпоинте)
+        if (uiMode && CLIENT_UI_PLACEHOLDERS.contains(key) && !hasLocal(key)) {
+            if ("distance".equals(key) || !variables.containsKey(key)) {
+                return "%" + key + "%";
+            }
+        }
+
+        // 1. Локальный параметр функции
         if (hasLocal(key)) {
-            Object local = local(key);
-            if (local instanceof ServerPlayer sp) {
+            Object loc = local(key);
+            if (loc instanceof ServerPlayer sp) {
                 return sp.getGameProfile().getName();
             }
-            return Expression.toText(local);
+            return Expression.toText(loc);
         }
-        String value = variables.get(key);
-        if (value == null) {
-            value = dynamicPlaceholder(key, "%" + key + "%");
+
+        // 2. Плейсхолдер текущего события / команды
+        String fromVars = variables.get(key);
+        if (fromVars != null) {
+            return fromVars;
         }
-        return value;
+
+        // 3. Встроенные одиночные плейсхолдеры и свойства игрока/сервера
+        String builtin = resolveBuiltinPlaceholder(key, uiMode);
+        if (builtin != null) {
+            return builtin;
+        }
+
+        // 4. Совместимость с %targeted block% / %targeted entity% / %targeted player%
+        if (key.equals("targeted player")) {
+            return lookText("player");
+        }
+        if (key.equals("targeted entity")) {
+            return lookText("entity");
+        }
+        if (key.equals("targeted block")) {
+            return lookText("block");
+        }
+
+        // 5. Любое выражение из ExprParser (%player's world%, %tps%, %distance between ...%, %round(...)%, %arg-1%...)
+        Expression expr = cachedStrictExpr(inner);
+        if (expr != null) {
+            return Expression.toText(expr.evaluate(this));
+        }
+
+        // 6. Неизвестное выражение — отправляем уведомление!
+        notifyUnknownExpression("%" + inner + "%");
+        return "%" + inner + "%";
+    }
+
+    @Nullable
+    private String resolveBuiltinPlaceholder(String key, boolean uiMode) {
+        switch (key) {
+            case "nl", "newline" -> {
+                return "\n";
+            }
+            case "targeted" -> {
+                return lookText("player");
+            }
+            case "location" -> {
+                return player == null ? "<none>" : Expression.toText(Places.ofPlayer(player));
+            }
+            case "tool" -> {
+                return player == null ? "<none>" : Places.tool(player);
+            }
+            case "loop-player" -> {
+                return loopPlayer == null ? "<none>" : loopPlayer.getGameProfile().getName();
+            }
+            case "script" -> {
+                return scriptName();
+            }
+            case "prefix", "suffix", "group", "groups" -> {
+                return lpText(key, null);
+            }
+            default -> {
+            }
+        }
+        if (!uiMode && player != null) {
+            switch (key) {
+                case "world", "dimension" -> {
+                    return player.level().dimension().location().toString();
+                }
+                case "world_name" -> {
+                    return player.level().dimension().location().getPath();
+                }
+                case "biome" -> {
+                    return player.level().getBiome(player.blockPosition()).unwrapKey()
+                            .map(k -> k.location().toString()).orElse("minecraft:plains");
+                }
+                case "health" -> {
+                    return Expression.toText((double) player.getHealth());
+                }
+                case "max_health" -> {
+                    return Expression.toText((double) player.getMaxHealth());
+                }
+                case "absorption" -> {
+                    return Expression.toText((double) player.getAbsorptionAmount());
+                }
+                case "food" -> {
+                    return Integer.toString(player.getFoodData().getFoodLevel());
+                }
+                case "saturation" -> {
+                    return Expression.toText((double) player.getFoodData().getSaturationLevel());
+                }
+                case "armor" -> {
+                    return Integer.toString(player.getArmorValue());
+                }
+                case "air" -> {
+                    return Integer.toString(Math.max(0, player.getAirSupply()));
+                }
+                case "max_air" -> {
+                    return Integer.toString(player.getMaxAirSupply());
+                }
+                case "xp" -> {
+                    return Integer.toString(player.totalExperience);
+                }
+                case "level" -> {
+                    return Integer.toString(player.experienceLevel);
+                }
+                case "ping", "client_ping" -> {
+                    return Integer.toString(player.latency);
+                }
+                case "speed", "bps" -> {
+                    return Expression.toText(Math.round(player.getDeltaMovement().horizontalDistance() * 2000.0) / 100.0);
+                }
+                case "yaw", "compass_yaw" -> {
+                    return Expression.toText((double) player.getYRot());
+                }
+                case "pitch" -> {
+                    return Expression.toText((double) player.getXRot());
+                }
+                case "gamemode" -> {
+                    return player.gameMode.getGameModeForPlayer().getName();
+                }
+                case "x", "client_x" -> {
+                    return Expression.toText(Math.round(player.getX() * 100.0) / 100.0);
+                }
+                case "y", "client_y" -> {
+                    return Expression.toText(Math.round(player.getY() * 100.0) / 100.0);
+                }
+                case "z", "client_z" -> {
+                    return Expression.toText(Math.round(player.getZ() * 100.0) / 100.0);
+                }
+                case "held_item" -> {
+                    ItemStack st = player.getMainHandItem();
+                    return st.isEmpty() ? "<none>" : st.getHoverName().getString();
+                }
+                case "durability" -> {
+                    ItemStack st = player.getMainHandItem();
+                    return st.isDamageableItem() ? Integer.toString(st.getMaxDamage() - st.getDamageValue()) : "0";
+                }
+                case "max_durability" -> {
+                    ItemStack st = player.getMainHandItem();
+                    return st.isDamageableItem() ? Integer.toString(st.getMaxDamage()) : "0";
+                }
+                case "cooldown" -> {
+                    return Expression.toText((double) Math.round(player.getAttackStrengthScale(0.5f) * 100.0));
+                }
+                case "compass_dir" -> {
+                    float yw = net.minecraft.util.Mth.wrapDegrees(player.getYRot());
+                    String[] dirs = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
+                    return dirs[Math.floorMod(Math.round((yw + 22.5f) / 45.0f), 8)];
+                }
+                case "time_hhmm" -> {
+                    long dayTicks = (player.level().getDayTime() + 6000L) % 24000L;
+                    if (dayTicks < 0) dayTicks += 24000L;
+                    int hours = (int) (dayTicks / 1000L);
+                    int mins = (int) ((dayTicks % 1000L) * 60L / 1000L);
+                    return String.format(Locale.ROOT, "%02d:%02d", hours, mins);
+                }
+                default -> {
+                }
+            }
+        }
+        if (KNOWN_EVENT_PLACEHOLDERS.contains(key)) {
+            return "<none>";
+        }
+        return null;
+    }
+
+    private void notifyUnknownExpression(String token) {
+        if (warnedUnknownExprs == null) {
+            warnedUnknownExprs = new HashSet<>();
+        }
+        if (!warnedUnknownExprs.add(token)) {
+            return;
+        }
+        if (effectCommand && player != null) {
+            Feedback.toPlayer(player, "expr.unknown", token);
+        } else {
+            ScriptLoader.noteRuntime(script == null ? "" : script, currentLine,
+                    Messages.get("expr.unknown", token), player, server);
+        }
     }
 
     private static String replaceTextVariables(String raw, java.util.function.Function<String, String> values) {
@@ -700,79 +901,12 @@ public final class ExecutionContext {
         return current;
     }
 
-    private String expandPlaceholders0(String raw) {
-        raw = expand(raw, EXTRA, this::extraHit);
-        return expand(raw, PLACEHOLDER, this::placeholderHit);
-    }
-
-    private String expand(String raw, Pattern pattern, java.util.function.Function<Matcher, String> hit) {
-        Matcher m = pattern.matcher(raw);
-        StringBuilder sb = new StringBuilder();
-        while (m.find()) {
-            m.appendReplacement(sb, Matcher.quoteReplacement(hit.apply(m)));
-        }
-        m.appendTail(sb);
-        return sb.toString();
-    }
-
-    private String extraHit(Matcher m) {
-        if (m.group(4) != null) {
-            return lpText(m.group(4), null);
-        }
-        if (player == null) {
-            return m.group(2) != null || m.group(3) != null ? "<none>" : "[]";
-        }
-        if (m.group(2) != null) {
-            return InventoryItems.slot(player, Integer.parseInt(m.group(2)), m.group(1).strip());
-        }
-        if (m.group(3) != null) {
-            return InventoryItems.slot(player, Integer.parseInt(m.group(3)), null);
-        }
-        return InventoryItems.inventory(player);
-    }
-
     private String lpText(String kind, @Nullable String key) {
         if (player == null || !LuckPermsLink.available()) {
             return "<none>";
         }
         String value = LuckPermsLink.value(this, new Target.Self(), kind, key);
         return value == null || value.isBlank() ? "<none>" : value;
-    }
-
-    private String placeholderHit(Matcher m) {
-        if (m.group(2) != null) {
-            return nbtText(m.group(1).strip(), m.group(2));
-        }
-        if (m.group(3) != null) {
-            return nbtText("", m.group(3));
-        }
-        if (m.group(4) != null) {
-            return lookText(m.group(4));
-        }
-        String key = m.group(5).toLowerCase(Locale.ROOT);
-        if (hasLocal(key)) {
-            Object local = local(key);
-            if (local instanceof ServerPlayer player) {
-                return player.getGameProfile().getName();
-            }
-            return Expression.toText(local);
-        }
-        String value = variables.get(key);
-        if (value == null) {
-            value = dynamicPlaceholder(key, m.group(0));
-        }
-        return value;
-    }
-
-    private String nbtText(String path, String kind) {
-        if (player == null) {
-            return "<none>";
-        }
-        try {
-            return NbtAccess.read(player, kind, path);
-        } catch (RuntimeException e) {
-            return "<none>";
-        }
     }
 
     private String lookText(String kind) {
@@ -786,24 +920,6 @@ public final class ExecutionContext {
             }
             case "entity", "block" -> NbtAccess.describe(player, kind);
             default -> "<none>";
-        };
-    }
-
-    /**
-     * Плейсхолдеры, которые считаются только при использовании:
-     * %targeted% — имя игрока, на которого смотрит игрок из контекста (или &lt;none&gt;),
-     * %loop-player% — имя текущего игрока цикла (или &lt;none&gt;).
-     */
-    private String dynamicPlaceholder(String key, String fallback) {
-        return switch (key) {
-            case "nl", "newline" -> "\n";
-            case "targeted" -> lookText("player");
-            case "location" -> player == null ? "<none>" : Expression.toText(Places.ofPlayer(player));
-            case "tool" -> player == null ? "<none>" : Places.tool(player);
-            case "loop-player" -> loopPlayer == null ? "<none>" : loopPlayer.getGameProfile().getName();
-            case "script" -> scriptName();
-            case "prefix", "suffix", "group", "groups" -> lpText(key, null);
-            default -> fallback;
         };
     }
 

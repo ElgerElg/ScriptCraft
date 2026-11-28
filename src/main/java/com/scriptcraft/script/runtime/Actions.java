@@ -304,19 +304,28 @@ public final class Actions {
         }
     }
 
-    /** broadcast "текст" — сообщение всем игрокам. */
-    public record Broadcast(String text) implements Action {
+    /** broadcast "текст"/<выражение> — сообщение всем игрокам. */
+    public record Broadcast(Expression textExpr) implements Action {
+        public Broadcast(String text) {
+            this(new Expression.Text(text));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            ctx.server().getPlayerList().broadcastSystemMessage(Component.literal(ctx.format(text)), false);
+            ctx.server().getPlayerList().broadcastSystemMessage(
+                    Component.literal(Expression.toText(textExpr.evaluate(ctx))), false);
         }
     }
 
-    /** reply "текст" — ответ тому, кто вызвал (работает и из консоли). */
-    public record Reply(String text) implements Action {
+    /** reply "текст"/<выражение> — ответ тому, кто вызвал (работает и из консоли). */
+    public record Reply(Expression textExpr) implements Action {
+        public Reply(String text) {
+            this(new Expression.Text(text));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            ctx.reply(ctx.format(text));
+            ctx.reply(Expression.toText(textExpr.evaluate(ctx)));
         }
     }
 
@@ -333,10 +342,16 @@ public final class Actions {
                 return;
             }
             List<ScreenElement> formatted = new ArrayList<>(elements.size());
-            for (ScreenElement element : elements) {
-                formatted.add(VariableLists.expand(element, ctx).format(ctx::format));
+            String formattedTitle;
+            boolean prevUi = ctx.enterUiFormat();
+            try {
+                for (ScreenElement element : elements) {
+                    formatted.add(VariableLists.expand(element, ctx).format(ctx::format));
+                }
+                formattedTitle = ctx.format(title);
+            } finally {
+                ctx.exitUiFormat(prevUi);
             }
-            String formattedTitle = ctx.format(title);
             for (ServerPlayer player : players) {
                 com.scriptcraft.screen.ScreenManager.open(player, formattedTitle, formatted);
             }
@@ -352,10 +367,16 @@ public final class Actions {
                 return;
             }
             List<ScreenElement> formatted = new ArrayList<>(elements.size());
-            for (ScreenElement element : elements) {
-                formatted.add(VariableLists.expand(element, ctx).format(ctx::format));
+            String formattedTitle;
+            boolean prevUi = ctx.enterUiFormat();
+            try {
+                for (ScreenElement element : elements) {
+                    formatted.add(VariableLists.expand(element, ctx).format(ctx::format));
+                }
+                formattedTitle = title == null || title.isEmpty() ? null : ctx.format(title);
+            } finally {
+                ctx.exitUiFormat(prevUi);
             }
-            String formattedTitle = title == null || title.isEmpty() ? null : ctx.format(title);
             for (ServerPlayer player : players) {
                 com.scriptcraft.screen.ScreenManager.updateElements(player, formattedTitle, formatted);
             }
@@ -366,7 +387,13 @@ public final class Actions {
         @Override
         public void execute(ExecutionContext ctx) {
             String resolvedId = ctx.format(id);
-            String val = Expression.toText(text.evaluate(ctx));
+            boolean prevUi = ctx.enterUiFormat();
+            String val;
+            try {
+                val = Expression.toText(text.evaluate(ctx));
+            } finally {
+                ctx.exitUiFormat(prevUi);
+            }
             for (ServerPlayer p : target.resolve(ctx)) {
                 com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withText(e, val));
             }

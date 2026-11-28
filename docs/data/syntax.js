@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.0.7",
+  version: "1.1.0",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -5285,6 +5285,56 @@ animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_i
 	input "nick" at 0 -10 size 160x20 anchor center placeholder "Введите позывной..." bg #CC0F172A border #FF38BDF8 radius 5
 	button "&bПодключиться" at 0 20 size 160x22 anchor center bg #EE0284C7 gradient #EE2563EB horizontal border #FF7DD3FC radius 6 shadow close`,
     since: "1.1.0", related: ["screen-box", "screen-gui-builder", "screen-entity-player"]
+  },
+  {
+    id: "expr-extended-110", category: "expressions",
+    name: {
+      ru: "Расширенные выражения (player's world, biome, velocity, distance, tps), %выражение% и экранирование %%текст%%",
+      en: "Extended Expressions (player's world, biome, velocity, distance, tps), %expression% & %%text%% Escaping"
+    },
+    syntax: [
+      "<владелец>'s <свойство>   |   <свойство> of <цель/сущность>   (player's world, victim's health, targeted entity's type, Steve's ping...)",
+      "Свойства игрока/сущности: world (dimension), world name, biome, armor, offhand, helmet, chestplate, leggings, boots, selected slot, hotbar slot, empty slots, display name, velocity (motion), speed, look vector, eye location, facing, chunk, light level, block light, sky light, fall distance, fire ticks, attack cooldown, ip, language, type, sneaking, sprinting, swimming, gliding, flying, on ground, burning, glowing, alive, op",
+      "Свойства предмета и инвентаря: name | lore | amount | durability | max durability | custom model data of player's tool|offhand|slot <N> of <цель>, amount of <предмет> in player's inventory",
+      "Мир, сервер и геометрия: tps, mspt, max players, online players, motd, time [of world], time hhmm, day, weather, difficulty, seed, unix time (now), system millis, distance between <A> and <B>, block at <локация>, highest y at <локация>",
+      "Внутри строк: \"%<любое выражение>%\"   |   Экранирование процента: \"%%текст%%\" -> %текст%, \"100%%\" -> 100%"
+    ],
+    desc: {
+      ru: "В **v1.1.0** язык выражений значительно расширен:\n• **Универсальные формы `<владелец>'s <свойство>` и `<свойство> of <сущность>`**: работают не только для `player`, но и для `victim`, `attacker`, `shooter`, `targeted entity`, `targeted player`, `clicked entity`, `last spawned entity`, параметров функций и ников игроков.\n• **Любое выражение прямо внутри `%...%`**: в кавычках можно писать `\"%player's world%\"`, `\"%tps%\"`, `\"%distance between player and targeted block%\"`, `\"%round(player's health)%\"` и т.д.\n• **Контроль ошибок**: если указано несуществующее выражение (например, `\"%player's banana%\"`), ScriptCraft сразу покажет всплывающее уведомление и запишет строку в Журнал Студии.\n• **Экранирование двойным процентом `%%`**: запись `%%тест%%` выводится буквально как текст `%тест%` (а `100%%` — как `100%`) без попытки вычислить выражение.",
+      en: "Expanded expression engine in **v1.1.0**:\n• **Possessive `<owner>'s <prop>` & `<prop> of <entity>`** across players, `victim`, `attacker`, `targeted entity`, `clicked entity`, `last spawned entity`, function params, and player names.\n• **Any expression inside `%...%`** in strings (`\"%player's world%\"`, `\"%tps%\"`, `\"%distance between player and targeted block%\"`).\n• **Unknown expression alerts**: typos or non-existent expressions trigger an immediate toast notification and Studio Journal entry.\n• **Double-percent escaping `%%`**: `%%text%%` outputs literal `%text%` (`100%%` -> `100%`) as plain text."
+    },
+    example: `command /info:
+	send "&7Мир: &b%player's world% &8(%player's biome%) &7| TPS: &a%tps%"
+	send "&7Дистанция до блока: &e%distance between player and targeted block% м"
+	send "&7Шанс крита: &6100%% &8| Буквальный тег: &f%%тест%%"`,
+    since: "1.1.0", related: ["eff-send-quick-110"]
+  },
+  {
+    id: "eff-send-quick-110", category: "effects",
+    name: {
+      ru: "Быстрый send без 'to player' и проверка выражений через ? в чате",
+      en: "Quick send Without 'to player' & Live ? Expression Testing in Chat"
+    },
+    syntax: [
+      "send \"<текст>\" [to <цель>]   |   send <выражение> [to <цель>]",
+      "send actionbar <\"текст\" | выражение> [to <цель>]   |   send title <\"текст\" | выражение> [with subtitle <...>] [to <цель>]",
+      "В игровом чате (эффект-команды): ?send \"\"   |   ?send targeted player   |   ?send player's world   |   ?= <выражение>"
+    ],
+    desc: {
+      ru: "Для максимального удобства отладки и написания скриптов:\n• **`to player` больше не обязателен** в `send`, `message`, `print`, `send actionbar` и `send title` (а также в `?heal`, `?feed`, `?extinguish`, `?clear inventory`, `?clear effects`, `?reset camera`) — по умолчанию действие применяется сразу к текущему игроку.\n• **Проверка любого `expression` без кавычек и процентов**: в скриптах и через префикс эффект-команд `?` в чате можно писать напрямую `?send targeted player`, `?send player's world`, `?send nbt of player's tool`, `?send 2 + 2 * 5` (или коротко `?= player's world`). Если такого выражения не существует, мод сразу выведет уведомление.",
+      en: "Streamlined messaging and live REPL debugging:\n• **Optional `to player`** on `send`, `message`, `print`, `send actionbar`, `send title`, `heal`, `feed`, `clear inventory`, `clear effects`, and `reset camera`.\n• **Bare expressions without quotes or `%`**: run `?send targeted player`, `?send player's world`, `?send tps` (or `?= player's world`) directly in chat. Invalid expressions immediately notify you."
+    },
+    example: `# В чате игры (эффект-команды с префиксом ?):
+# ?send ""
+# ?send targeted player
+# ?send player's world
+# ?send distance between player and targeted block
+# ?= tps
+
+# В .sc скрипте:
+command /lookwho:
+	send targeted player`,
+    since: "1.1.0", related: ["expr-extended-110"]
   }
   ]
 };

@@ -69,9 +69,14 @@ public final class HudActions {
             }
             List<HudEntry> formatted = new ArrayList<>(entries.size());
             List<com.scriptcraft.hud.HudBinding> bindings = new ArrayList<>(entries.size());
-            for (HudEntry e : entries) {
-                bindings.add(com.scriptcraft.hud.HudBinding.capture(e, ctx));
-                formatted.add(e.withElement(VariableLists.expand(e.element(), ctx).format(ctx::format)));
+            boolean prevUi = ctx.enterUiFormat();
+            try {
+                for (HudEntry e : entries) {
+                    bindings.add(com.scriptcraft.hud.HudBinding.capture(e, ctx));
+                    formatted.add(e.withElement(VariableLists.expand(e.element(), ctx).format(ctx::format)));
+                }
+            } finally {
+                ctx.exitUiFormat(prevUi);
             }
             for (ServerPlayer p : players) {
                 HudManager.create(p, group, formatted, bindings, ctx.script());
@@ -129,8 +134,15 @@ public final class HudActions {
             if (players.isEmpty()) {
                 return;
             }
-            String formatted = ctx.format(text);
-            String template = ctx.expandPlaceholders(text);
+            boolean prevUi = ctx.enterUiFormat();
+            String formatted;
+            String template;
+            try {
+                formatted = ctx.format(text);
+                template = ctx.expandPlaceholders(text);
+            } finally {
+                ctx.exitUiFormat(prevUi);
+            }
             String live = template.contains("%{") ? template : null;
             for (ServerPlayer p : players) {
                 HudManager.setText(p, id, formatted);
@@ -251,7 +263,13 @@ public final class HudActions {
                 wy = loc.y();
                 wz = loc.z();
             }
-            String lbl = labelExpr == null ? id : Expression.toText(labelExpr.evaluate(ctx));
+            boolean prevUi = ctx.enterUiFormat();
+            String lbl;
+            try {
+                lbl = labelExpr == null ? id : Expression.toText(labelExpr.evaluate(ctx));
+            } finally {
+                ctx.exitUiFormat(prevUi);
+            }
             String ico = iconExpr == null ? "" : Expression.toText(iconExpr.evaluate(ctx)).strip();
             double maxD = maxDistExpr == null ? 0.0 : Math.max(0.0, numOr(maxDistExpr, ctx, 0.0));
             var op = new com.scriptcraft.hud.HudOp.Waypoint(id, dim, wx, wy, wz, lbl, ico, color, clampEdge, maxD);

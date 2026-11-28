@@ -18,10 +18,17 @@ public interface Expression {
     @Nullable
     Object evaluate(ExecutionContext ctx);
 
-    /** Свойство игрока в духе Skript: health of player, gamemode of player, x of player... */
+    /** Свойство игрока или сущности в духе Skript: player's world, health of victim, biome of player... */
     enum Prop {
         HEALTH, MAX_HEALTH, FOOD, SATURATION, LEVEL, XP, AIR, MAX_AIR, ABSORPTION,
-        WALK_SPEED, FLY_SPEED, PING, X, Y, Z, YAW, PITCH, GAMEMODE, WORLD, NAME, UUID, HELD, LOCATION, ONLINE, SCREEN
+        WALK_SPEED, FLY_SPEED, PING, X, Y, Z, YAW, PITCH, GAMEMODE, WORLD, WORLD_NAME,
+        NAME, DISPLAY_NAME, UUID, HELD, OFFHAND, HELMET, CHESTPLATE, LEGGINGS, BOOTS,
+        SELECTED_SLOT, HOTBAR_SLOT, EMPTY_SLOTS, IP, LANGUAGE, ATTACK_COOLDOWN,
+        FALL_DISTANCE, FIRE_TICKS, VELOCITY, SPEED, FACING, LOOK_VECTOR, EYE_LOCATION,
+        CHUNK, LIGHT_LEVEL, BLOCK_LIGHT, SKY_LIGHT, BIOME, ARMOR, ENTITY_TYPE,
+        SNEAKING, SPRINTING, SWIMMING, GLIDING, FLYING, ON_GROUND, SLEEPING,
+        BLOCKING, BURNING, GLOWING, INVISIBLE, ALIVE, OP,
+        LOCATION, ONLINE, SCREEN
     }
 
     /** Число/логическое значение как есть. */
@@ -48,47 +55,129 @@ public interface Expression {
         }
     }
 
-    /** health of player / x of loop-player / number of all players (target = null, prop = ONLINE). */
-    record Property(Prop prop, @Nullable Target target) implements Expression {
+    /** health of player / victim's health / player's world / number of all players. */
+    record Property(Prop prop, @Nullable Target target, @Nullable EntityTarget entityTarget) implements Expression {
+        public Property(Prop prop, @Nullable Target target) {
+            this(prop, target, null);
+        }
+
+        public Property(Prop prop, EntityTarget entityTarget) {
+            this(prop, null, entityTarget);
+        }
+
         @Override
         public Object evaluate(ExecutionContext ctx) {
             if (prop == Prop.ONLINE) {
                 return (double) ctx.server().getPlayerCount();
             }
-            ServerPlayer p = target == null ? null : target.first(ctx);
-            if (p == null) {
+            net.minecraft.world.entity.Entity e = null;
+            if (entityTarget != null) {
+                e = entityTarget.first(ctx);
+            } else if (target != null) {
+                e = target.first(ctx);
+            }
+            if (e == null) {
                 return null;
             }
+            ServerPlayer p = e instanceof ServerPlayer sp ? sp : null;
+            net.minecraft.world.entity.LivingEntity le = e instanceof net.minecraft.world.entity.LivingEntity l ? l : null;
             return switch (prop) {
-                case HEALTH -> (double) p.getHealth();
-                case MAX_HEALTH -> (double) p.getMaxHealth();
-                case FOOD -> (double) p.getFoodData().getFoodLevel();
-                case SATURATION -> (double) p.getFoodData().getSaturationLevel();
-                case LEVEL -> (double) p.experienceLevel;
-                case XP -> (double) p.totalExperience;
-                case AIR -> (double) p.getAirSupply();
-                case MAX_AIR -> (double) p.getMaxAirSupply();
-                case ABSORPTION -> (double) p.getAbsorptionAmount();
-                case WALK_SPEED -> (double) p.getAbilities().getWalkingSpeed();
-                case FLY_SPEED -> (double) p.getAbilities().getFlyingSpeed();
-                case PING -> (double) p.latency;
-                case X -> p.getX();
-                case Y -> p.getY();
-                case Z -> p.getZ();
-                case YAW -> (double) p.getYRot();
-                case PITCH -> (double) p.getXRot();
-                case GAMEMODE -> p.gameMode.getGameModeForPlayer().getName();
-                case WORLD -> p.level().dimension().location().toString();
-                case NAME -> p.getGameProfile().getName();
-                case UUID -> p.getStringUUID();
-                case HELD -> itemId(p.getMainHandItem());
-                case LOCATION -> Places.ofPlayer(p);
+                case HEALTH -> le != null ? (double) le.getHealth() : null;
+                case MAX_HEALTH -> le != null ? (double) le.getMaxHealth() : null;
+                case FOOD -> p != null ? (double) p.getFoodData().getFoodLevel() : null;
+                case SATURATION -> p != null ? (double) p.getFoodData().getSaturationLevel() : null;
+                case LEVEL -> p != null ? (double) p.experienceLevel : null;
+                case XP -> p != null ? (double) p.totalExperience : null;
+                case AIR -> (double) Math.max(0, e.getAirSupply());
+                case MAX_AIR -> (double) e.getMaxAirSupply();
+                case ABSORPTION -> le != null ? (double) le.getAbsorptionAmount() : 0.0;
+                case WALK_SPEED -> p != null ? (double) p.getAbilities().getWalkingSpeed()
+                        : (le != null ? le.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED) : null);
+                case FLY_SPEED -> p != null ? (double) p.getAbilities().getFlyingSpeed() : null;
+                case PING -> p != null ? (double) p.latency : null;
+                case X -> e.getX();
+                case Y -> e.getY();
+                case Z -> e.getZ();
+                case YAW -> (double) e.getYRot();
+                case PITCH -> (double) e.getXRot();
+                case GAMEMODE -> p != null ? p.gameMode.getGameModeForPlayer().getName() : null;
+                case WORLD -> e.level().dimension().location().toString();
+                case WORLD_NAME -> e.level().dimension().location().getPath();
+                case NAME -> p != null ? p.getGameProfile().getName() : e.getName().getString();
+                case DISPLAY_NAME -> e.getDisplayName().getString();
+                case UUID -> e.getStringUUID();
+                case HELD -> le != null ? itemId(le.getMainHandItem()) : "minecraft:air";
+                case OFFHAND -> le != null ? itemId(le.getOffhandItem()) : "minecraft:air";
+                case HELMET -> le != null ? itemId(le.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD)) : "minecraft:air";
+                case CHESTPLATE -> le != null ? itemId(le.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST)) : "minecraft:air";
+                case LEGGINGS -> le != null ? itemId(le.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.LEGS)) : "minecraft:air";
+                case BOOTS -> le != null ? itemId(le.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET)) : "minecraft:air";
+                case SELECTED_SLOT -> p != null ? (double) p.getInventory().selected : null;
+                case HOTBAR_SLOT -> p != null ? (double) (p.getInventory().selected + 1) : null;
+                case EMPTY_SLOTS -> {
+                    if (p == null) yield null;
+                    int empty = 0;
+                    for (int s = 0; s < 36; s++) {
+                        if (p.getInventory().getItem(s).isEmpty()) empty++;
+                    }
+                    yield (double) empty;
+                }
+                case IP -> p != null ? p.getIpAddress() : null;
+                case LANGUAGE -> p != null ? p.getLanguage() : null;
+                case ATTACK_COOLDOWN -> p != null ? (double) p.getAttackStrengthScale(0.5f) : null;
+                case FALL_DISTANCE -> (double) e.fallDistance;
+                case FIRE_TICKS -> (double) Math.max(0, e.getRemainingFireTicks());
+                case VELOCITY -> {
+                    var dm = e.getDeltaMovement();
+                    yield ScriptLocation.encodeVec(dm.x, dm.y, dm.z);
+                }
+                case SPEED -> e.getDeltaMovement().horizontalDistance() * 20.0;
+                case FACING -> e.getDirection().getName();
+                case LOOK_VECTOR -> {
+                    var lv = e.getViewVector(1.0f);
+                    yield ScriptLocation.encodeVec(lv.x, lv.y, lv.z);
+                }
+                case EYE_LOCATION -> new ScriptLocation(e.level().dimension().location().toString(),
+                        e.getX(), e.getEyeY(), e.getZ(), e.getYRot(), e.getXRot()).encode();
+                case CHUNK -> (e.blockPosition().getX() >> 4) + ", " + (e.blockPosition().getZ() >> 4);
+                case LIGHT_LEVEL -> (double) e.level().getMaxLocalRawBrightness(e.blockPosition());
+                case BLOCK_LIGHT -> (double) e.level().getBrightness(net.minecraft.world.level.LightLayer.BLOCK, e.blockPosition());
+                case SKY_LIGHT -> (double) e.level().getBrightness(net.minecraft.world.level.LightLayer.SKY, e.blockPosition());
+                case BIOME -> e.level().getBiome(e.blockPosition()).unwrapKey()
+                        .map(k -> k.location().toString()).orElse("minecraft:plains");
+                case ARMOR -> le != null ? (double) le.getArmorValue() : 0.0;
+                case ENTITY_TYPE -> {
+                    if (e instanceof com.scriptcraft.entity.ScriptGeoEntity geo && !geo.getDefId().isEmpty()) {
+                        yield geo.getDefId();
+                    }
+                    if (e instanceof com.scriptcraft.entity.ScriptFakeNpcEntity npc && !npc.getNpcId().isEmpty()) {
+                        yield npc.getNpcId();
+                    }
+                    ResourceLocation rl = ForgeRegistries.ENTITY_TYPES.getKey(e.getType());
+                    yield rl != null ? rl.toString() : e.getType().toShortString();
+                }
+                case SNEAKING -> e.isShiftKeyDown();
+                case SPRINTING -> e.isSprinting();
+                case SWIMMING -> e.isSwimming();
+                case GLIDING -> le != null && le.isFallFlying();
+                case FLYING -> p != null ? p.getAbilities().flying : !e.onGround();
+                case ON_GROUND -> e.onGround();
+                case SLEEPING -> le != null && le.isSleeping();
+                case BLOCKING -> le != null && le.isBlocking();
+                case BURNING -> e.isOnFire();
+                case GLOWING -> e.isCurrentlyGlowing();
+                case INVISIBLE -> e.isInvisible();
+                case ALIVE -> e.isAlive();
+                case OP -> p != null && p.hasPermissions(2);
+                case LOCATION -> p != null ? Places.ofPlayer(p)
+                        : new ScriptLocation(e.level().dimension().location().toString(),
+                        e.getX(), e.getY(), e.getZ(), e.getYRot(), e.getXRot()).encode();
                 case ONLINE -> (double) ctx.server().getPlayerCount();
-                case SCREEN -> com.scriptcraft.screen.ScreenManager.activeScreen(p);
+                case SCREEN -> p != null ? com.scriptcraft.screen.ScreenManager.activeScreen(p) : null;
             };
         }
 
-        private static String itemId(ItemStack stack) {
+        static String itemId(ItemStack stack) {
             if (stack.isEmpty()) {
                 return "minecraft:air";
             }
@@ -265,7 +354,7 @@ public interface Expression {
         }
 
         @Nullable
-        private static ScriptLocation resolveBaseLocation(@Nullable Expression base, ExecutionContext ctx) {
+        static ScriptLocation resolveBaseLocation(@Nullable Expression base, ExecutionContext ctx) {
             if (base == null) {
                 ServerPlayer self = ctx.player();
                 return self == null
@@ -692,6 +781,232 @@ public interface Expression {
                 }
                 default -> s;
             };
+        }
+    }
+
+    /** Свойства предмета в руке/оффхенде/слоте: name/lore/amount/durability/max_durability/custom_model_data of player's tool. */
+    record ItemProperty(String kind, Target target, @Nullable Expression slot, boolean hotbar, boolean offhand) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            ServerPlayer p = target == null ? ctx.player() : target.first(ctx);
+            if (p == null) {
+                return null;
+            }
+            ItemStack stack;
+            if (slot != null) {
+                int idx = Effects.inventorySlot(p, slot, hotbar, ctx);
+                stack = idx >= 0 && idx < p.getInventory().getContainerSize() ? p.getInventory().getItem(idx) : ItemStack.EMPTY;
+            } else if (offhand) {
+                stack = p.getOffhandItem();
+            } else {
+                stack = p.getMainHandItem();
+            }
+            return switch (kind) {
+                case "name" -> stack.isEmpty() ? "<none>" : stack.getHoverName().getString();
+                case "lore" -> {
+                    if (stack.isEmpty() || !stack.hasTag() || !stack.getTag().contains("display", 10)) {
+                        yield "";
+                    }
+                    var disp = stack.getTag().getCompound("display");
+                    if (!disp.contains("Lore", 9)) {
+                        yield "";
+                    }
+                    var list = disp.getList("Lore", 8);
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < list.size(); i++) {
+                        if (i > 0) sb.append('\n');
+                        String json = list.getString(i);
+                        var comp = net.minecraft.network.chat.Component.Serializer.fromJson(json);
+                        sb.append(comp != null ? comp.getString() : json);
+                    }
+                    yield sb.toString();
+                }
+                case "amount" -> (double) stack.getCount();
+                case "durability" -> stack.isDamageableItem() ? (double) (stack.getMaxDamage() - stack.getDamageValue()) : 0.0;
+                case "damage" -> stack.isDamageableItem() ? (double) stack.getDamageValue() : 0.0;
+                case "max_durability" -> stack.isDamageableItem() ? (double) stack.getMaxDamage() : 0.0;
+                case "custom_model_data" -> stack.hasTag() && stack.getTag().contains("CustomModelData", 99)
+                        ? (double) stack.getTag().getInt("CustomModelData") : 0.0;
+                case "id" -> Property.itemId(stack);
+                default -> null;
+            };
+        }
+    }
+
+    /** amount of <item> in <target>'s inventory — общее количество предметов у игрока. */
+    record InventoryCount(Expression itemExpr, Target target) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            ServerPlayer p = target == null ? ctx.player() : target.first(ctx);
+            if (p == null) {
+                return 0.0;
+            }
+            String want = toText(itemExpr.evaluate(ctx)).strip().toLowerCase(Locale.ROOT);
+            if (want.isEmpty() || want.equals("<none>")) {
+                return 0.0;
+            }
+            if (!want.contains(":")) {
+                want = "minecraft:" + want;
+            }
+            int total = 0;
+            for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+                ItemStack st = p.getInventory().getItem(i);
+                if (!st.isEmpty()) {
+                    String logical = Property.itemId(st).toLowerCase(Locale.ROOT);
+                    ResourceLocation reg = ForgeRegistries.ITEMS.getKey(st.getItem());
+                    if (logical.equals(want) || (reg != null && reg.toString().equals(want))
+                            || logical.endsWith(":" + want.substring(want.indexOf(':') + 1))) {
+                        total += st.getCount();
+                    }
+                }
+            }
+            return (double) total;
+        }
+    }
+
+    /** Серверные и мировые показатели: tps, mspt, max players, online players, time, weather, difficulty, seed, now... */
+    record ServerStat(String kind, @Nullable Expression worldExpr) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            var server = ctx.server();
+            if (server == null) {
+                return null;
+            }
+            return switch (kind) {
+                case "tps" -> {
+                    double ms = avgTickMs(server);
+                    double tps = ms <= 0.0 ? 20.0 : Math.min(20.0, 1000.0 / ms);
+                    yield Math.round(tps * 100.0) / 100.0;
+                }
+                case "mspt" -> Math.round(avgTickMs(server) * 100.0) / 100.0;
+                case "max_players" -> (double) server.getMaxPlayers();
+                case "online_players" -> {
+                    StringBuilder sb = new StringBuilder();
+                    for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+                        if (!sb.isEmpty()) sb.append(", ");
+                        sb.append(sp.getGameProfile().getName());
+                    }
+                    yield sb.toString();
+                }
+                case "motd" -> server.getMotd();
+                case "now" -> (double) (System.currentTimeMillis() / 1000L);
+                case "millis" -> (double) System.currentTimeMillis();
+                case "time", "time_hhmm", "day", "weather", "difficulty", "seed" -> {
+                    net.minecraft.server.level.ServerLevel lvl = resolveWorld(ctx, worldExpr);
+                    if (lvl == null) yield null;
+                    yield switch (kind) {
+                        case "time" -> (double) (lvl.getDayTime() % 24000L);
+                        case "time_hhmm" -> {
+                            long dayTicks = (lvl.getDayTime() + 6000L) % 24000L;
+                            if (dayTicks < 0) dayTicks += 24000L;
+                            int hours = (int) (dayTicks / 1000L);
+                            int mins = (int) ((dayTicks % 1000L) * 60L / 1000L);
+                            yield String.format(Locale.ROOT, "%02d:%02d", hours, mins);
+                        }
+                        case "day" -> (double) (lvl.getDayTime() / 24000L);
+                        case "weather" -> lvl.isThundering() ? "thunder" : (lvl.isRaining() ? "rain" : "clear");
+                        case "difficulty" -> lvl.getDifficulty().getKey();
+                        case "seed" -> Long.toString(lvl.getSeed());
+                        default -> null;
+                    };
+                }
+                default -> null;
+            };
+        }
+
+        private static double avgTickMs(net.minecraft.server.MinecraftServer server) {
+            long[] times = server.tickTimes;
+            if (times == null || times.length == 0) return 0.0;
+            long sum = 0L;
+            for (long t : times) sum += t;
+            return (sum / (double) times.length) * 1.0e-6;
+        }
+
+        @Nullable
+        private static net.minecraft.server.level.ServerLevel resolveWorld(ExecutionContext ctx, @Nullable Expression worldExpr) {
+            if (worldExpr == null) {
+                return ctx.player() != null ? ctx.player().serverLevel() : ctx.server().overworld();
+            }
+            Object raw = worldExpr.evaluate(ctx);
+            if (raw == null) return null;
+            String wId = worldId(toText(raw));
+            ResourceLocation rl = ResourceLocation.tryParse(wId);
+            if (rl != null) {
+                for (net.minecraft.server.level.ServerLevel lvl : ctx.server().getAllLevels()) {
+                    if (lvl.dimension().location().equals(rl)
+                            || lvl.dimension().location().getPath().equalsIgnoreCase(rl.getPath())) {
+                        return lvl;
+                    }
+                }
+            }
+            return null;
+        }
+    }
+
+    /** distance between <A> and <B> — расстояние между двумя локациями/сущностями/игроками. */
+    record DistanceBetween(Expression a, Expression b) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            ScriptLocation la = LocationOffset.resolveBaseLocation(a, ctx);
+            ScriptLocation lb = LocationOffset.resolveBaseLocation(b, ctx);
+            if (la == null || lb == null) {
+                return null;
+            }
+            if (!la.world().equalsIgnoreCase(lb.world())) {
+                return null;
+            }
+            double dx = la.x() - lb.x();
+            double dy = la.y() - lb.y();
+            double dz = la.z() - lb.z();
+            return Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz) * 100.0) / 100.0;
+        }
+    }
+
+    /** block at <loc> / highest y at <loc> */
+    record BlockAt(Expression locExpr, boolean highestY) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            ScriptLocation loc = LocationOffset.resolveBaseLocation(locExpr, ctx);
+            if (loc == null || ctx.server() == null) {
+                return null;
+            }
+            net.minecraft.server.level.ServerLevel lvl;
+            try {
+                lvl = Places.level(ctx.server(), loc);
+            } catch (RuntimeException e) {
+                return null;
+            }
+            int bx = (int) Math.floor(loc.x());
+            int by = (int) Math.floor(loc.y());
+            int bz = (int) Math.floor(loc.z());
+            if (highestY) {
+                return (double) lvl.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+            }
+            var state = lvl.getBlockState(new net.minecraft.core.BlockPos(bx, by, bz));
+            return com.scriptcraft.registry.Bindings.Snapshot.logicalBlockId(state.getBlock());
+        }
+    }
+
+    /** NBT у targeted entity/block/player или у предмета в руке (player's tool/offhand). */
+    record TargetNbt(String kind, @Nullable Expression path, @Nullable Target toolOwner, boolean offhand) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            String pStr = path == null ? "" : toText(path.evaluate(ctx)).strip();
+            if (pStr.equals("<none>")) pStr = "";
+            if ("tool".equals(kind)) {
+                ServerPlayer p = toolOwner == null ? ctx.player() : toolOwner.first(ctx);
+                if (p == null) return "<none>";
+                ItemStack st = offhand ? p.getOffhandItem() : p.getMainHandItem();
+                if (st.isEmpty()) return "<none>";
+                return NbtAccess.format(st.getTag() == null ? new net.minecraft.nbt.CompoundTag() : st.getTag(), pStr);
+            }
+            ServerPlayer viewer = ctx.player();
+            if (viewer == null) return "<none>";
+            try {
+                return NbtAccess.read(viewer, kind, pStr);
+            } catch (RuntimeException e) {
+                return "<none>";
+            }
         }
     }
 

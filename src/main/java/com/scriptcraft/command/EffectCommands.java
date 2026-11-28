@@ -231,9 +231,13 @@ public final class EffectCommands {
             return;
         }
         ScriptCraft.LOGGER.info("[ScriptCraft] {} выполнил эффект-команду: {}", player.getGameProfile().getName(), line);
+        String execLine = line;
+        if (execLine.startsWith("=")) {
+            execLine = "send " + execLine.substring(1).strip();
+        }
         Action action;
         try {
-            action = ScriptParser.parseEffectLine(line);
+            action = ScriptParser.parseEffectLine(execLine);
         } catch (ParseException e) {
             Feedback.toPlayer(player, "effectcmd.parse_error", e.getMessage());
             return;

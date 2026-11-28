@@ -82,6 +82,14 @@ final class TargetParser {
             case "loop-player" -> {
                 return new Parsed(new Target.LoopPlayer(), i + 1);
             }
+            case "victim", "attacker", "shooter" -> {
+                return new Parsed(new Target.Named(new Expression.EventValue(w)), i + 1);
+            }
+            case "clicked" -> {
+                if (word(t, i + 1).equals("player")) {
+                    return new Parsed(new Target.Named(new Expression.EventValue("clicked_player")), i + 2);
+                }
+            }
             default -> {
             }
         }
@@ -163,6 +171,16 @@ final class TargetParser {
             }
             if (w.equals("spawned") && word(t, i + 1).equals("entity")) {
                 return new ParsedEntity(new EntityTarget.LastSpawned(), i + 2);
+            }
+            if (w.equals("victim") || w.equals("attacker") || w.equals("shooter")) {
+                return new ParsedEntity(new EntityTarget.ContextEntity(w), i + 1);
+            }
+            if (w.equals("clicked") && word(t, i + 1).equals("entity")) {
+                return new ParsedEntity(new EntityTarget.ContextEntity("clicked_entity"), i + 2);
+            }
+            if (w.equals("npc") && i + 1 < t.size()) {
+                ExprParser.Parsed idExpr = ExprParser.parseAtom(t, i + 1);
+                return new ParsedEntity(new EntityTarget.NpcById(idExpr.expression()), idExpr.end());
             }
             if (w.equals("targeted") && word(t, i + 1).equals("entity")) {
                 if (word(t, i + 2).equals("of")) {

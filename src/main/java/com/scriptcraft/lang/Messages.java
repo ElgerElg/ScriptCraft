@@ -117,6 +117,8 @@ public final class Messages {
                 "эффекты-команды выключены (allowCommandEffects = false)");
         add("effect.commands_need_op", "running commands from chat effect commands requires operator level 2",
                 "запуск команд из эффект-команд в чате доступен только операторам (уровень 2)");
+        add("expr.unknown", "&cUnknown expression: %s &7(use %%%%text%%%% for literal %%)",
+                "&cНеизвестное выражение: %s &7(для обычного знака %% пишите %%%%текст%%%%)");
 
         // --- HUD
         add("hud.too_many", "too many HUD elements for one player (max %d)", "слишком много элементов HUD у одного игрока (максимум %d)");

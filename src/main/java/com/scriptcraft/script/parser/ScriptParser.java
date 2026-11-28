@@ -1880,6 +1880,9 @@ public final class ScriptParser {
         if ((head.equals("reset") || head.equals("clear")) && word(t, 1).equals("crosshair")) {
             return parseCrosshair(t, true);
         }
+        if (head.equals("send") || head.equals("message") || head.equals("print")) {
+            return parseSendLike(t);
+        }
         // Сначала таблица эффектов (set gamemode of player..., heal player by 2, send title ...).
         Action effect = EffectPatterns.tryParse(t);
         if (effect != null) {
@@ -1978,15 +1981,41 @@ public final class ScriptParser {
             case "reverse" -> {
                 return new Actions.ReverseList(variableName(t, 1));
             }
-            case "send", "message" -> {
-                // Правильные формы разобраны таблицей эффектов; сюда попадают только ошибки.
-                throw new ParseException("нужно: send \"текст\" [to <цель>], например send \"Привет\" to all players");
+            case "send", "message", "print" -> {
+                return parseSendLike(t);
             }
             case "broadcast" -> {
-                return new Actions.Broadcast(quoted(t, 1));
+                if (t.size() < 2) {
+                    throw new ParseException("нужно: broadcast \"текст\" или broadcast <выражение>");
+                }
+                ExprParser.Parsed msg = ExprParser.parseStrict(t, 1);
+                if (msg.end() != t.size()) {
+                    throw new ParseException("unknown expression: '" + joinTokens(t, 1) + "'",
+                            "неизвестное выражение (expression): '" + joinTokens(t, 1) + "'");
+                }
+                return new Actions.Broadcast(msg.expression());
             }
             case "reply" -> {
-                return new Actions.Reply(quoted(t, 1));
+                if (t.size() < 2) {
+                    throw new ParseException("нужно: reply \"текст\" или reply <выражение>");
+                }
+                ExprParser.Parsed msg = ExprParser.parseStrict(t, 1);
+                if (msg.end() != t.size()) {
+                    throw new ParseException("unknown expression: '" + joinTokens(t, 1) + "'",
+                            "неизвестное выражение (expression): '" + joinTokens(t, 1) + "'");
+                }
+                return new Actions.Reply(msg.expression());
+            }
+            case "log" -> {
+                if (t.size() < 2) {
+                    throw new ParseException("нужно: log \"текст\" или log <выражение>");
+                }
+                ExprParser.Parsed msg = ExprParser.parseStrict(t, 1);
+                if (msg.end() != t.size()) {
+                    throw new ParseException("unknown expression: '" + joinTokens(t, 1) + "'",
+                            "неизвестное выражение (expression): '" + joinTokens(t, 1) + "'");
+                }
+                return new Effects.Log(msg.expression());
             }
             case "give" -> throw new ParseException("нужно: give <цель> <предмет> [количество], например give player diamond 3");
             case "heal" -> throw new ParseException("нужно: heal <цель> [by N], например heal all players");
@@ -2076,6 +2105,73 @@ public final class ScriptParser {
             }
             default -> throw new ParseException("неизвестное действие: " + head);
         }
+    }
+
+    private static Action parseSendLike(List<Token> t) throws ParseException {
+        String head = word(t, 0);
+        if (t.size() < 2) {
+            throw new ParseException("need: " + head + " \"text\" or " + head + " <expression> [to <target>]",
+                    "нужно: " + head + " \"текст\" или " + head + " <выражение> [to <цель>], например " + head + " \"\" или " + head + " targeted player");
+        }
+        if (head.equals("send")) {
+            if (word(t, 1).equals("actionbar") || (word(t, 1).equals("action") && word(t, 2).equals("bar"))) {
+                int start = word(t, 1).equals("action") ? 3 : 2;
+                if (start >= t.size()) {
+                    throw new ParseException("нужно: send actionbar \"текст\" или send actionbar <выражение> [to <цель>]");
+                }
+                ExprParser.Parsed msg = ExprParser.parseStrict(t, start);
+                if (msg.end() == t.size()) {
+                    return new Effects.ActionBar(new Target.Self(), msg.expression());
+                }
+                if (word(t, msg.end()).equals("to")) {
+                    Target tgt = TargetParser.parseWhole(t, msg.end() + 1, "send actionbar \"текст\" to player");
+                    return new Effects.ActionBar(tgt, msg.expression());
+                }
+                throw new ParseException("unknown expression in send actionbar: '" + joinTokens(t, start) + "'",
+                        "неизвестное выражение в send actionbar: '" + joinTokens(t, start) + "'");
+            }
+            if (word(t, 1).equals("title")) {
+                if (t.size() < 3) {
+                    throw new ParseException("нужно: send title \"текст\" [with subtitle \"текст\"] [to <цель>]");
+                }
+                ExprParser.Parsed ttl = ExprParser.parseStrict(t, 2);
+                int cur = ttl.end();
+                Expression sub = null;
+                if (word(t, cur).equals("with") && word(t, cur + 1).equals("subtitle")) {
+                    ExprParser.Parsed sp = ExprParser.parseStrict(t, cur + 2);
+                    sub = sp.expression();
+                    cur = sp.end();
+                }
+                if (cur == t.size()) {
+                    return new Effects.Title(new Target.Self(), ttl.expression(), sub);
+                }
+                if (word(t, cur).equals("to")) {
+                    Target tgt = TargetParser.parseWhole(t, cur + 1, "send title \"текст\" to player");
+                    return new Effects.Title(tgt, ttl.expression(), sub);
+                }
+                throw new ParseException("unknown expression in send title: '" + joinTokens(t, 2) + "'",
+                        "неизвестное выражение в send title: '" + joinTokens(t, 2) + "'");
+            }
+        }
+        ExprParser.Parsed msg = ExprParser.parseStrict(t, 1);
+        if (msg.end() == t.size()) {
+            return new Effects.SendMessage(new Target.Self(), msg.expression());
+        }
+        if (word(t, msg.end()).equals("to")) {
+            Target tgt = TargetParser.parseWhole(t, msg.end() + 1, "send \"Привет\" to all players");
+            return new Effects.SendMessage(tgt, msg.expression());
+        }
+        throw new ParseException("unknown expression: '" + joinTokens(t, 1) + "'",
+                "неизвестное выражение (expression): '" + joinTokens(t, 1) + "' (обычный текст пишите в кавычках)");
+    }
+
+    private static String joinTokens(List<Token> t, int from) {
+        StringBuilder sb = new StringBuilder();
+        for (int k = from; k < t.size(); k++) {
+            if (k > from) sb.append(' ');
+            sb.append(t.get(k).quoted() ? "\"" + t.get(k).value() + "\"" : t.get(k).value());
+        }
+        return sb.toString();
     }
 
     /** on key e: / on open inventory: — одно имя, фильтр хранится в обработчике. */

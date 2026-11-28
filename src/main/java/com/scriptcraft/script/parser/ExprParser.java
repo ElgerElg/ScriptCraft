@@ -1,6 +1,8 @@
 package com.scriptcraft.script.parser;
 
 import com.scriptcraft.script.parser.Tokenizer.Token;
+import com.scriptcraft.script.runtime.ArgType;
+import com.scriptcraft.script.runtime.EntityTarget;
 import com.scriptcraft.script.runtime.Expression;
 import com.scriptcraft.script.runtime.Target;
 
@@ -9,12 +11,12 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Значение из нескольких слов: health of player, random integer between 1 and 10,
- * number of all players, либо один токен (число, "текст", {переменная}).
+ * Значение из нескольких слов: health of player, player's world, random integer between 1 and 10,
+ * distance between player and targeted block, tps, либо один токен (число, "текст", {переменная}).
  * Останавливается перед оператором условия (is, and, or, &gt;, ...), не съедая его.
  */
-final class ExprParser {
-    record Parsed(Expression expression, int end) {
+public final class ExprParser {
+    public record Parsed(Expression expression, int end) {
     }
 
     private static final Set<String> STOP = Set.of(
@@ -35,16 +37,78 @@ final class ExprParser {
             {words("fly", "speed"), Expression.Prop.FLY_SPEED},
             {words("flying", "speed"), Expression.Prop.FLY_SPEED},
             {words("held", "item"), Expression.Prop.HELD},
+            {words("main", "hand"), Expression.Prop.HELD},
+            {words("offhand", "item"), Expression.Prop.OFFHAND},
+            {words("offhand", "tool"), Expression.Prop.OFFHAND},
+            {words("off", "hand"), Expression.Prop.OFFHAND},
+            {words("head", "slot"), Expression.Prop.HELMET},
+            {words("chest", "slot"), Expression.Prop.CHESTPLATE},
+            {words("leg", "slot"), Expression.Prop.LEGGINGS},
+            {words("feet", "slot"), Expression.Prop.BOOTS},
+            {words("selected", "slot"), Expression.Prop.SELECTED_SLOT},
+            {words("held", "slot"), Expression.Prop.SELECTED_SLOT},
+            {words("hotbar", "slot"), Expression.Prop.HOTBAR_SLOT},
+            {words("empty", "slots"), Expression.Prop.EMPTY_SLOTS},
+            {words("free", "slots"), Expression.Prop.EMPTY_SLOTS},
+            {words("display", "name"), Expression.Prop.DISPLAY_NAME},
+            {words("tablist", "name"), Expression.Prop.DISPLAY_NAME},
+            {words("world", "name"), Expression.Prop.WORLD_NAME},
             {words("game", "mode"), Expression.Prop.GAMEMODE},
+            {words("attack", "cooldown"), Expression.Prop.ATTACK_COOLDOWN},
+            {words("fall", "distance"), Expression.Prop.FALL_DISTANCE},
+            {words("fire", "ticks"), Expression.Prop.FIRE_TICKS},
+            {words("burn", "time"), Expression.Prop.FIRE_TICKS},
+            {words("look", "vector"), Expression.Prop.LOOK_VECTOR},
+            {words("view", "vector"), Expression.Prop.LOOK_VECTOR},
+            {words("direction", "vector"), Expression.Prop.LOOK_VECTOR},
+            {words("eye", "location"), Expression.Prop.EYE_LOCATION},
+            {words("head", "location"), Expression.Prop.EYE_LOCATION},
+            {words("horizontal", "facing"), Expression.Prop.FACING},
+            {words("light", "level"), Expression.Prop.LIGHT_LEVEL},
+            {words("block", "light"), Expression.Prop.BLOCK_LIGHT},
+            {words("sky", "light"), Expression.Prop.SKY_LIGHT},
+            {words("entity", "type"), Expression.Prop.ENTITY_TYPE},
+            {words("on", "ground"), Expression.Prop.ON_GROUND},
+            {words("on", "fire"), Expression.Prop.BURNING},
+            {words("is", "alive"), Expression.Prop.ALIVE},
             {words("x-coordinate"), Expression.Prop.X},
             {words("y-coordinate"), Expression.Prop.Y},
             {words("z-coordinate"), Expression.Prop.Z},
             {words("x-coord"), Expression.Prop.X},
             {words("y-coord"), Expression.Prop.Y},
             {words("z-coord"), Expression.Prop.Z},
+            {words("displayname"), Expression.Prop.DISPLAY_NAME},
             {words("gamemode"), Expression.Prop.GAMEMODE},
             {words("absorption"), Expression.Prop.ABSORPTION},
             {words("saturation"), Expression.Prop.SATURATION},
+            {words("chestplate"), Expression.Prop.CHESTPLATE},
+            {words("leggings"), Expression.Prop.LEGGINGS},
+            {words("mainhand"), Expression.Prop.HELD},
+            {words("off-hand"), Expression.Prop.OFFHAND},
+            {words("offhand"), Expression.Prop.OFFHAND},
+            {words("helmet"), Expression.Prop.HELMET},
+            {words("boots"), Expression.Prop.BOOTS},
+            {words("cooldown"), Expression.Prop.ATTACK_COOLDOWN},
+            {words("direction"), Expression.Prop.FACING},
+            {words("facing"), Expression.Prop.FACING},
+            {words("velocity"), Expression.Prop.VELOCITY},
+            {words("motion"), Expression.Prop.VELOCITY},
+            {words("dimension"), Expression.Prop.WORLD},
+            {words("language"), Expression.Prop.LANGUAGE},
+            {words("locale"), Expression.Prop.LANGUAGE},
+            {words("address"), Expression.Prop.IP},
+            {words("sneaking"), Expression.Prop.SNEAKING},
+            {words("sprinting"), Expression.Prop.SPRINTING},
+            {words("swimming"), Expression.Prop.SWIMMING},
+            {words("sleeping"), Expression.Prop.SLEEPING},
+            {words("blocking"), Expression.Prop.BLOCKING},
+            {words("invisible"), Expression.Prop.INVISIBLE},
+            {words("gliding"), Expression.Prop.GLIDING},
+            {words("elytra"), Expression.Prop.GLIDING},
+            {words("flying"), Expression.Prop.FLYING},
+            {words("burning"), Expression.Prop.BURNING},
+            {words("glowing"), Expression.Prop.GLOWING},
+            {words("alive"), Expression.Prop.ALIVE},
             {words("health"), Expression.Prop.HEALTH},
             {words("hunger"), Expression.Prop.FOOD},
             {words("food"), Expression.Prop.FOOD},
@@ -53,6 +117,13 @@ final class ExprParser {
             {words("tool"), Expression.Prop.HELD},
             {words("location"), Expression.Prop.LOCATION},
             {words("world"), Expression.Prop.WORLD},
+            {words("biome"), Expression.Prop.BIOME},
+            {words("armor"), Expression.Prop.ARMOR},
+            {words("armour"), Expression.Prop.ARMOR},
+            {words("speed"), Expression.Prop.SPEED},
+            {words("chunk"), Expression.Prop.CHUNK},
+            {words("light"), Expression.Prop.LIGHT_LEVEL},
+            {words("type"), Expression.Prop.ENTITY_TYPE},
             {words("name"), Expression.Prop.NAME},
             {words("uuid"), Expression.Prop.UUID},
             {words("ping"), Expression.Prop.PING},
@@ -61,55 +132,96 @@ final class ExprParser {
             {words("air"), Expression.Prop.AIR},
             {words("experience"), Expression.Prop.XP},
             {words("xp"), Expression.Prop.XP},
+            {words("ip"), Expression.Prop.IP},
+            {words("op"), Expression.Prop.OP},
             {words("x"), Expression.Prop.X},
             {words("y"), Expression.Prop.Y},
             {words("z"), Expression.Prop.Z},
+    };
+
+    private static final Object[][] ITEM_PROPS = {
+            {words("custom", "model", "data"), "custom_model_data"},
+            {words("max", "durability"), "max_durability"},
+            {words("display", "name"), "name"},
+            {words("item", "name"), "name"},
+            {words("item", "amount"), "amount"},
+            {words("durability"), "durability"},
+            {words("damage"), "damage"},
+            {words("amount"), "amount"},
+            {words("count"), "amount"},
+            {words("lore"), "lore"},
+            {words("name"), "name"},
+            {words("type"), "id"},
+            {words("id"), "id"},
     };
 
     private ExprParser() {
     }
 
     static Parsed parse(List<Token> t, int i) throws ParseException {
-        return parseAdd(t, i);
+        return parseAdd(t, i, false);
     }
 
-    private static Parsed parseAdd(List<Token> t, int i) throws ParseException {
-        Parsed left = parseMul(t, i);
+    /** Строгий разбор выражения: неизвестные слова без кавычек вызывают ParseException (для %...% и ?send <expr>). */
+    public static Parsed parseStrict(List<Token> t, int i) throws ParseException {
+        return parseAdd(t, i, true);
+    }
+
+    /** Разбирает всю строку целиком как строгое выражение. */
+    public static Expression parseWholeStrict(String raw) throws ParseException {
+        String s = raw == null ? "" : raw.strip();
+        if (s.isEmpty()) {
+            throw new ParseException("empty expression", "пустое выражение");
+        }
+        List<Token> tokens = Tokenizer.tokenize(s);
+        if (tokens.isEmpty()) {
+            throw new ParseException("empty expression", "пустое выражение");
+        }
+        Parsed parsed = parseStrict(tokens, 0);
+        if (parsed.end() != tokens.size()) {
+            throw new ParseException("unknown expression: '" + s + "'",
+                    "неизвестное выражение (expression): '" + s + "'");
+        }
+        return parsed.expression();
+    }
+
+    private static Parsed parseAdd(List<Token> t, int i, boolean strict) throws ParseException {
+        Parsed left = parseMul(t, i, strict);
         while (left.end() < t.size()) {
             String op = word(t, left.end());
             if (op.equals("~~vector") || op.equals("~vector")) {
-                Parsed vec = parseVectorCall(t, left.end() + 1);
+                Parsed vec = parseVectorCall(t, left.end() + 1, strict);
                 left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression()), vec.end());
                 continue;
             }
             if (op.equals("~~") || op.equals("~")) {
                 int next = left.end() + 1;
                 if (word(t, next).equals("vector")) {
-                    Parsed vec = parseVectorCall(t, next + 1);
+                    Parsed vec = parseVectorCall(t, next + 1, strict);
                     left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression()), vec.end());
                     continue;
                 }
-                Parsed right = parseMul(t, next);
+                Parsed right = parseMul(t, next, strict);
                 left = new Parsed(new Expression.LocationOffset(left.expression(), right.expression()), right.end());
                 continue;
             }
             if (!op.equals("+") && !op.equals("-")) {
                 break;
             }
-            Parsed right = parseMul(t, left.end() + 1);
+            Parsed right = parseMul(t, left.end() + 1, strict);
             left = new Parsed(new Expression.MathBinary(left.expression(), op, right.expression()), right.end());
         }
         return left;
     }
 
     /** Разбирает (x, y, z) после слова vector / ~vector / ~~vector. */
-    private static Parsed parseVectorCall(List<Token> t, int openIdx) throws ParseException {
+    private static Parsed parseVectorCall(List<Token> t, int openIdx, boolean strict) throws ParseException {
         if (!word(t, openIdx).equals("(")) {
             throw new ParseException("нужно: vector(x, y, z) или ~~vector(x, y, z)");
         }
-        Parsed x = parseAdd(t, openIdx + 1);
-        Parsed y = parseAdd(t, x.end());
-        Parsed z = parseAdd(t, y.end());
+        Parsed x = parseAdd(t, openIdx + 1, strict);
+        Parsed y = parseAdd(t, x.end(), strict);
+        Parsed z = parseAdd(t, y.end(), strict);
         if (!word(t, z.end()).equals(")")) {
             throw new ParseException("ожидается ')' после vector(x, y, z)");
         }
@@ -118,13 +230,11 @@ final class ExprParser {
 
     /**
      * Разбирает location(x, y, z [, [world] "мир"] [, yaw, pitch]).
-     * Поддерживает 3 аргумента (x, y, z), 4 аргумента (x, y, z, world),
-     * 5 аргументов (x, y, z, yaw, pitch) и 6 аргументов (x, y, z, world, yaw, pitch).
      */
-    private static Parsed parseLocationCall(List<Token> t, int openIdx) throws ParseException {
-        Parsed x = parseAdd(t, openIdx + 1);
-        Parsed y = parseAdd(t, x.end());
-        Parsed z = parseAdd(t, y.end());
+    private static Parsed parseLocationCall(List<Token> t, int openIdx, boolean strict) throws ParseException {
+        Parsed x = parseAdd(t, openIdx + 1, strict);
+        Parsed y = parseAdd(t, x.end(), strict);
+        Parsed z = parseAdd(t, y.end(), strict);
         int cur = z.end();
         if (word(t, cur).equals(")")) {
             return new Parsed(new Expression.LocationAt(x.expression(), y.expression(), z.expression()), cur + 1);
@@ -136,29 +246,29 @@ final class ExprParser {
             cur++;
         }
         if (word(t, cur).equals("world")) {
-            Parsed w = parseAdd(t, cur + 1);
+            Parsed w = parseAdd(t, cur + 1, false);
             worldExpr = w.expression();
             cur = w.end();
             if (!word(t, cur).equals(")")) {
-                Parsed yw = parseAdd(t, cur);
-                Parsed pt = parseAdd(t, yw.end());
+                Parsed yw = parseAdd(t, cur, strict);
+                Parsed pt = parseAdd(t, yw.end(), strict);
                 yawExpr = yw.expression();
                 pitchExpr = pt.expression();
                 cur = pt.end();
             }
         } else {
-            Parsed arg4 = parseAdd(t, cur);
+            Parsed arg4 = parseAdd(t, cur, false);
             cur = arg4.end();
             if (word(t, cur).equals(")")) {
                 worldExpr = arg4.expression();
             } else {
-                Parsed arg5 = parseAdd(t, cur);
+                Parsed arg5 = parseAdd(t, cur, strict);
                 cur = arg5.end();
                 if (word(t, cur).equals(")")) {
                     yawExpr = arg4.expression();
                     pitchExpr = arg5.expression();
                 } else {
-                    Parsed arg6 = parseAdd(t, cur);
+                    Parsed arg6 = parseAdd(t, cur, strict);
                     worldExpr = arg4.expression();
                     yawExpr = arg5.expression();
                     pitchExpr = arg6.expression();
@@ -173,45 +283,49 @@ final class ExprParser {
                 x.expression(), y.expression(), z.expression(), worldExpr, yawExpr, pitchExpr), cur + 1);
     }
 
-    private static Parsed parseMul(List<Token> t, int i) throws ParseException {
-        Parsed left = parsePow(t, i);
+    private static Parsed parseMul(List<Token> t, int i, boolean strict) throws ParseException {
+        Parsed left = parsePow(t, i, strict);
         while (left.end() < t.size()) {
             String op = word(t, left.end());
             if (!op.equals("*") && !op.equals("/") && !op.equals("%")) {
                 break;
             }
-            Parsed right = parsePow(t, left.end() + 1);
+            Parsed right = parsePow(t, left.end() + 1, strict);
             left = new Parsed(new Expression.MathBinary(left.expression(), op, right.expression()), right.end());
         }
         return left;
     }
 
-    private static Parsed parsePow(List<Token> t, int i) throws ParseException {
-        Parsed left = parseAtom(t, i);
+    private static Parsed parsePow(List<Token> t, int i, boolean strict) throws ParseException {
+        Parsed left = parseAtom(t, i, strict);
         if (left.end() < t.size() && word(t, left.end()).equals("^")) {
-            Parsed right = parsePow(t, left.end() + 1);
+            Parsed right = parsePow(t, left.end() + 1, strict);
             return new Parsed(new Expression.MathBinary(left.expression(), "^", right.expression()), right.end());
         }
         return left;
     }
 
     static Parsed parseAtom(List<Token> t, int i) throws ParseException {
-        Parsed left = parsePrimaryAtom(t, i);
+        return parseAtom(t, i, false);
+    }
+
+    static Parsed parseAtom(List<Token> t, int i, boolean strict) throws ParseException {
+        Parsed left = parsePrimaryAtom(t, i, strict);
         while (left.end() < t.size()) {
             String op = word(t, left.end());
             if (op.equals("~~vector") || op.equals("~vector")) {
-                Parsed vec = parseVectorCall(t, left.end() + 1);
+                Parsed vec = parseVectorCall(t, left.end() + 1, strict);
                 left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression()), vec.end());
                 continue;
             }
             if (op.equals("~~") || op.equals("~")) {
                 int next = left.end() + 1;
                 if (word(t, next).equals("vector")) {
-                    Parsed vec = parseVectorCall(t, next + 1);
+                    Parsed vec = parseVectorCall(t, next + 1, strict);
                     left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression()), vec.end());
                     continue;
                 }
-                Parsed right = parsePrimaryAtom(t, next);
+                Parsed right = parsePrimaryAtom(t, next, strict);
                 left = new Parsed(new Expression.LocationOffset(left.expression(), right.expression()), right.end());
                 continue;
             }
@@ -220,18 +334,20 @@ final class ExprParser {
         return left;
     }
 
-    private static Parsed parsePrimaryAtom(List<Token> t, int i) throws ParseException {
+    private static Parsed parsePrimaryAtom(List<Token> t, int i, boolean strict) throws ParseException {
         if (i >= t.size()) {
             throw new ParseException("ожидается значение");
         }
-        // word() для кавычек возвращает "" (это не слово команды). Текст в кавычках — готовое значение,
-        // иначе set {a} to "сегодня" падает с «ожидается значение».
         if (t.get(i).quoted()) {
             return new Parsed(ScriptParser.expression(t.get(i)), i + 1);
         }
         String w = word(t, i);
+        if (w.equals("-")) {
+            Parsed neg = parseAtom(t, i + 1, strict);
+            return new Parsed(new Expression.MathUnary("neg", neg.expression()), neg.end());
+        }
         if (w.equals("(")) {
-            Parsed inner = parseAdd(t, i + 1);
+            Parsed inner = parseAdd(t, i + 1, strict);
             if (!word(t, inner.end()).equals(")")) {
                 throw new ParseException("ожидается закрывающая скобка ')'");
             }
@@ -239,88 +355,92 @@ final class ExprParser {
         }
         if (w.equals("round") || w.equals("floor") || w.equals("ceil") || w.equals("abs")
                 || w.equals("sqrt") || w.equals("sin") || w.equals("cos") || w.equals("tan")) {
-            Parsed arg = parseAtom(t, i + 1);
+            Parsed arg = parseAtom(t, i + 1, strict);
             return new Parsed(new Expression.MathUnary(w, arg.expression()), arg.end());
         }
         if (w.equals("min") || w.equals("max") || w.equals("pow")) {
             if (word(t, i + 1).equals("(")) {
-                Parsed a = parse(t, i + 2);
+                Parsed a = parseAdd(t, i + 2, strict);
                 int next = word(t, a.end()).equals("and") ? a.end() + 1 : a.end();
-                Parsed b = parse(t, next);
+                Parsed b = parseAdd(t, next, strict);
                 if (!word(t, b.end()).equals(")")) {
                     throw new ParseException("expected closing ')' after " + w + "(...)",
                             "ожидается закрывающая скобка ')' после " + w + "(...)");
                 }
                 return new Parsed(new Expression.MathBinary(a.expression(), w, b.expression()), b.end() + 1);
             }
-            Parsed a = parseAtom(t, i + 1);
+            Parsed a = parseAtom(t, i + 1, strict);
             int next = word(t, a.end()).equals("and") ? a.end() + 1 : a.end();
-            Parsed b = parseAtom(t, next);
+            Parsed b = parseAtom(t, next, strict);
             return new Parsed(new Expression.MathBinary(a.expression(), w, b.expression()), b.end());
         }
         if (w.equals("clamp")) {
             if (word(t, i + 1).equals("(")) {
-                Parsed v = parse(t, i + 2);
-                Parsed lo = parse(t, v.end());
-                Parsed hi = parse(t, lo.end());
+                Parsed v = parseAdd(t, i + 2, strict);
+                Parsed lo = parseAdd(t, v.end(), strict);
+                Parsed hi = parseAdd(t, lo.end(), strict);
                 if (!word(t, hi.end()).equals(")")) {
                     throw new ParseException("expected closing ')' after clamp(...)",
                             "ожидается закрывающая скобка ')' после clamp(...)");
                 }
                 return new Parsed(new Expression.MathClamp(v.expression(), lo.expression(), hi.expression()), hi.end() + 1);
             }
-            Parsed v = parseAtom(t, i + 1);
-            Parsed lo = parseAtom(t, v.end());
-            Parsed hi = parseAtom(t, lo.end());
+            Parsed v = parseAtom(t, i + 1, strict);
+            Parsed lo = parseAtom(t, v.end(), strict);
+            Parsed hi = parseAtom(t, lo.end(), strict);
             return new Parsed(new Expression.MathClamp(v.expression(), lo.expression(), hi.expression()), hi.end());
         }
         if (w.equals("lowercase") || w.equals("uppercase") || w.equals("trim")) {
             int next = word(t, i + 1).equals("of") ? i + 2 : i + 1;
-            Parsed arg = parseAtom(t, next);
+            Parsed arg = parseAtom(t, next, strict);
             return new Parsed(new Expression.StringOp(w, arg.expression(), null, null), arg.end());
         }
         if (w.equals("substring")) {
             int next = word(t, i + 1).equals("of") ? i + 2 : i + 1;
-            Parsed src = parseAtom(t, next);
+            Parsed src = parseAtom(t, next, strict);
             int p = src.end();
             if (!word(t, p).equals("from")) {
                 throw new ParseException("expected 'from' in substring", "ожидается 'from' в substring");
             }
-            Parsed from = parseAtom(t, p + 1);
+            Parsed from = parseAtom(t, p + 1, strict);
             int q = from.end();
             Expression toExpr = null;
             if (word(t, q).equals("to")) {
-                Parsed to = parseAtom(t, q + 1);
+                Parsed to = parseAtom(t, q + 1, strict);
                 toExpr = to.expression();
                 q = to.end();
             }
             return new Parsed(new Expression.StringOp("substring", src.expression(), from.expression(), toExpr), q);
         }
         if (w.equals("replace")) {
-            Parsed find = parseAtom(t, i + 1);
+            Parsed find = parseAtom(t, i + 1, strict);
             int p = find.end();
             if (!word(t, p).equals("with")) {
                 throw new ParseException("expected 'with' in replace", "ожидается 'with' в replace");
             }
-            Parsed repl = parseAtom(t, p + 1);
+            Parsed repl = parseAtom(t, p + 1, strict);
             int q = repl.end();
             if (!word(t, q).equals("in")) {
                 throw new ParseException("expected 'in' in replace", "ожидается 'in' в replace");
             }
-            Parsed src = parseAtom(t, q + 1);
+            Parsed src = parseAtom(t, q + 1, strict);
             return new Parsed(new Expression.StringOp("replace", src.expression(), find.expression(), repl.expression()), src.end());
         }
         if (w.equals("random")) {
-            return parseRandom(t, i);
+            return parseRandom(t, i, strict);
         }
         if (w.equals("number") && word(t, i + 1).equals("of")
                 && (word(t, i + 2).equals("all") || word(t, i + 2).equals("online"))
                 && word(t, i + 3).equals("players")) {
-            return new Parsed(new Expression.Property(Expression.Prop.ONLINE, null), i + 4);
+            return new Parsed(new Expression.Property(Expression.Prop.ONLINE, (Target) null), i + 4);
         }
-        Parsed element = tryElement(t, i);
+        Parsed element = tryElement(t, i, strict);
         if (element != null) {
             return element;
+        }
+        Parsed itemProp = tryItemProperty(t, i);
+        if (itemProp != null) {
+            return itemProp;
         }
         Parsed prop = tryProperty(t, i);
         if (prop != null) {
@@ -337,10 +457,26 @@ final class ExprParser {
         if (w.isEmpty() || STOP.contains(w)) {
             throw new ParseException("ожидается значение, а не '" + (i < t.size() ? t.get(i).value() : "") + "'");
         }
-        return new Parsed(ScriptParser.expression(t.get(i)), i + 1);
+        Token tok = t.get(i);
+        Expression expr = ScriptParser.expression(tok);
+        if (strict && expr instanceof Expression.Text && !tok.quoted()) {
+            throw new ParseException("unknown expression: '" + sliceText(t, i) + "'",
+                    "неизвестное выражение (expression): '" + sliceText(t, i) + "'");
+        }
+        return new Parsed(expr, i + 1);
     }
 
-    private static Parsed parseRandom(List<Token> t, int i) throws ParseException {
+    private static String sliceText(List<Token> t, int from) {
+        StringBuilder sb = new StringBuilder();
+        int lim = Math.min(t.size(), from + 5);
+        for (int k = from; k < lim; k++) {
+            if (k > from) sb.append(' ');
+            sb.append(t.get(k).quoted() ? "\"" + t.get(k).value() + "\"" : t.get(k).value());
+        }
+        return sb.toString();
+    }
+
+    private static Parsed parseRandom(List<Token> t, int i, boolean strict) throws ParseException {
         String kind = word(t, i + 1);
         if (kind.equals("element")) {
             int at = i + 2;
@@ -360,22 +496,18 @@ final class ExprParser {
         if (!word(t, i + 2).equals("between")) {
             throw new ParseException("нужно: random " + kind + " between <число> and <число>");
         }
-        Parsed a = parseAtom(t, i + 3);
+        Parsed a = parseAtom(t, i + 3, strict);
         if (!word(t, a.end()).equals("and")) {
             throw new ParseException("нужно: random " + kind + " between <число> and <число>");
         }
-        Parsed b = parseAtom(t, a.end() + 1);
+        Parsed b = parseAtom(t, a.end() + 1, strict);
         Expression value = integer
                 ? new Expression.RandomInt(a.expression(), b.expression())
                 : new Expression.RandomNum(a.expression(), b.expression());
         return new Parsed(value, b.end());
     }
 
-    /**
-     * targeted block|entity|player|location, location of targeted ..., location at x y z,
-     * spawn of &lt;цель&gt;, world spawn.
-     */
-    private static Parsed tryElement(List<Token> t, int i) throws ParseException {
+    private static Parsed tryElement(List<Token> t, int i, boolean strict) throws ParseException {
         String w = word(t, i);
         FuncType local = ScriptParser.localType(w);
         if (local != null) {
@@ -396,6 +528,114 @@ final class ExprParser {
         if (items != null) {
             return items;
         }
+        // Серверные и глобальные метрики: tps, mspt, max players, online players, motd, now, unix time, time, weather, difficulty, seed...
+        if (w.equals("tps") || (w.equals("server") && word(t, i + 1).equals("tps"))) {
+            return new Parsed(new Expression.ServerStat("tps", null), w.equals("server") ? i + 2 : i + 1);
+        }
+        if (w.equals("mspt") || (w.equals("server") && word(t, i + 1).equals("mspt"))) {
+            return new Parsed(new Expression.ServerStat("mspt", null), w.equals("server") ? i + 2 : i + 1);
+        }
+        if (w.equals("max") && word(t, i + 1).equals("players")) {
+            return new Parsed(new Expression.ServerStat("max_players", null), i + 2);
+        }
+        if ((w.equals("online") || w.equals("all")) && word(t, i + 1).equals("players")) {
+            return new Parsed(new Expression.ServerStat("online_players", null), i + 2);
+        }
+        if (w.equals("online") && word(t, i + 1).equals("count")) {
+            return new Parsed(new Expression.Property(Expression.Prop.ONLINE, (Target) null), i + 2);
+        }
+        if (w.equals("motd") || (w.equals("server") && word(t, i + 1).equals("motd"))) {
+            return new Parsed(new Expression.ServerStat("motd", null), w.equals("server") ? i + 2 : i + 1);
+        }
+        if (w.equals("now") || w.equals("timestamp")) {
+            return new Parsed(new Expression.ServerStat("now", null), i + 1);
+        }
+        if (w.equals("unix") && word(t, i + 1).equals("time")) {
+            return new Parsed(new Expression.ServerStat("now", null), i + 2);
+        }
+        if (w.equals("system") && (word(t, i + 1).equals("millis") || word(t, i + 1).equals("time"))) {
+            return new Parsed(new Expression.ServerStat("millis", null), i + 2);
+        }
+        if ((w.equals("formatted") && word(t, i + 1).equals("time")) || (w.equals("time") && word(t, i + 1).equals("hhmm"))) {
+            int at = i + 2;
+            Expression wExpr = null;
+            if (word(t, at).equals("of") || word(t, at).equals("in")) {
+                at++;
+                if (word(t, at).equals("world") && at + 1 < t.size() && !STOP.contains(word(t, at + 1))) {
+                    at++;
+                }
+                Parsed wp = parseAtom(t, at, false);
+                wExpr = wp.expression();
+                at = wp.end();
+            }
+            return new Parsed(new Expression.ServerStat("time_hhmm", wExpr), at);
+        }
+        if (w.equals("world") && (word(t, i + 1).equals("time") || word(t, i + 1).equals("day")
+                || word(t, i + 1).equals("weather") || word(t, i + 1).equals("difficulty") || word(t, i + 1).equals("seed"))) {
+            return new Parsed(new Expression.ServerStat(word(t, i + 1), null), i + 2);
+        }
+        if (w.equals("time") || w.equals("day") || w.equals("weather") || w.equals("difficulty") || w.equals("seed")) {
+            int at = i + 1;
+            Expression wExpr = null;
+            if (word(t, at).equals("of") || word(t, at).equals("in")) {
+                at++;
+                if (word(t, at).equals("world")) {
+                    if (at + 1 < t.size() && !STOP.contains(word(t, at + 1)) && !word(t, at + 1).equals("to")) {
+                        Parsed wp = parseAtom(t, at + 1, false);
+                        wExpr = wp.expression();
+                        at = wp.end();
+                    } else {
+                        at++;
+                    }
+                } else {
+                    Parsed wp = parseAtom(t, at, strict);
+                    wExpr = wp.expression();
+                    at = wp.end();
+                }
+            }
+            return new Parsed(new Expression.ServerStat(w, wExpr), at);
+        }
+        // distance between <A> and <B>
+        if (w.equals("distance") && word(t, i + 1).equals("between")) {
+            Parsed a = parseAtom(t, i + 2, strict);
+            if (!word(t, a.end()).equals("and")) {
+                throw new ParseException("нужно: distance between <точка/игрок> and <точка/игрок>");
+            }
+            Parsed b = parseAtom(t, a.end() + 1, strict);
+            return new Parsed(new Expression.DistanceBetween(a.expression(), b.expression()), b.end());
+        }
+        // block at <loc> / highest y at <loc> / highest block at <loc>
+        if (w.equals("block") && word(t, i + 1).equals("at")) {
+            Parsed loc = parseAtom(t, i + 2, strict);
+            return new Parsed(new Expression.BlockAt(loc.expression(), false), loc.end());
+        }
+        if (w.equals("highest") && (word(t, i + 1).equals("y") || word(t, i + 1).equals("block")) && word(t, i + 2).equals("at")) {
+            Parsed loc = parseAtom(t, i + 3, strict);
+            return new Parsed(new Expression.BlockAt(loc.expression(), true), loc.end());
+        }
+        // amount/count/number of <item> in <target>'s inventory
+        if ((w.equals("amount") || w.equals("count") || w.equals("number")) && word(t, i + 1).equals("of") && !isListVar(t, i + 2)) {
+            if (i + 4 < t.size()) {
+                Parsed itemCandidate = null;
+                try {
+                    itemCandidate = parsePrimaryAtom(t, i + 2, false);
+                } catch (ParseException ignored) {
+                }
+                if (itemCandidate != null && word(t, itemCandidate.end()).equals("in")) {
+                    int at = itemCandidate.end() + 1;
+                    if (word(t, at).equals("inventory") && word(t, at + 1).equals("of")) {
+                        TargetParser.Parsed tp = TargetParser.parse(t, at + 2);
+                        if (tp != null) {
+                            return new Parsed(new Expression.InventoryCount(itemCandidate.expression(), tp.target()), tp.end());
+                        }
+                    }
+                    OwnerMatch om = matchPossessiveOwner(t, at);
+                    if (om != null && om.playerTarget != null && word(t, om.nextIdx).equals("inventory")) {
+                        return new Parsed(new Expression.InventoryCount(itemCandidate.expression(), om.playerTarget), om.nextIdx + 1);
+                    }
+                }
+            }
+        }
         if (w.equals("player") || w.equals("%player%")) {
             return new Parsed(new Expression.Property(Expression.Prop.NAME, new Target.Self()), i + 1);
         }
@@ -403,28 +643,52 @@ final class ExprParser {
             return new Parsed(new Expression.Property(Expression.Prop.NAME, new Target.LoopPlayer()), i + 1);
         }
         if (w.equals("victim") || w.equals("attacker") || w.equals("shooter")) {
+            if (word(t, i + 1).equals("of")) {
+                return null;
+            }
             TargetParser.ParsedEntity ent = TargetParser.parseEntity(t, i);
             if (ent != null) {
                 return new Parsed(new Expression.EntityUuid(ent.target()), ent.end());
             }
         }
         if (w.equals("npc") && i + 1 < t.size()) {
-            Parsed npcId = parsePrimaryAtom(t, i + 1);
+            Parsed npcId = parsePrimaryAtom(t, i + 1, strict);
             return new Parsed(new Expression.NpcLocation(npcId.expression()), npcId.end());
         }
-        if (w.equals("loop-index") || w.equals("loop-value")) {
+        if (w.equals("loop-index") || w.equals("loop-value") || w.equals("loop-number")) {
             return new Parsed(new Expression.EventValue(w), i + 1);
         }
         if (w.equals("message") || w.equals("%message%")) {
             return new Parsed(new Expression.EventValue("message"), i + 1);
         }
-        // Списки и массивы: size/count/amount/length of {list::*}, first/last element of {list::*}, index of X in {list::*}, join {list::*} with ", "
+        if (w.equals("args") || w.equals("arguments")) {
+            return new Parsed(new Expression.EventValue("args"), i + 1);
+        }
+        if ((w.equals("cause") || (w.equals("damage") && word(t, i + 1).equals("cause")))) {
+            return new Parsed(new Expression.EventValue("cause"), w.equals("damage") ? i + 2 : i + 1);
+        }
+        if (w.equals("damage") && !word(t, i + 1).equals("of")) {
+            return new Parsed(new Expression.EventValue("damage"), i + 1);
+        }
+        if (w.equals("event-block") || w.equals("clicked-block")) {
+            return new Parsed(new Expression.EventValue("block"), i + 1);
+        }
+        if (w.equals("event-item")) {
+            return new Parsed(new Expression.EventValue("item"), i + 1);
+        }
+        if (w.equals("event-world")) {
+            return new Parsed(new Expression.EventValue("world"), i + 1);
+        }
+        if (w.equals("command")) {
+            return new Parsed(new Expression.EventValue("command"), i + 1);
+        }
+        // Списки и массивы
         if ((w.equals("size") || w.equals("count") || w.equals("amount") || w.equals("length"))
                 && word(t, i + 1).equals("of") && isListVar(t, i + 2)) {
             return new Parsed(new Expression.ListSize(stripBraces(t.get(i + 2).value())), i + 3);
         }
         if (w.equals("length") && word(t, i + 1).equals("of") && !isListVar(t, i + 2)) {
-            Parsed strExpr = parseAtom(t, i + 2);
+            Parsed strExpr = parseAtom(t, i + 2, strict);
             return new Parsed(new Expression.TextLength(strExpr.expression()), strExpr.end());
         }
         if ((w.equals("first") || w.equals("last")) && word(t, i + 1).equals("element")
@@ -432,19 +696,19 @@ final class ExprParser {
             return new Parsed(new Expression.ListEdge(stripBraces(t.get(i + 3).value()), w.equals("last")), i + 4);
         }
         if (w.equals("index") && word(t, i + 1).equals("of")) {
-            Parsed needle = parseAtom(t, i + 2);
+            Parsed needle = parseAtom(t, i + 2, strict);
             if (word(t, needle.end()).equals("in") && isListVar(t, needle.end() + 1)) {
                 return new Parsed(new Expression.ListIndexOf(needle.expression(), stripBraces(t.get(needle.end() + 1).value())), needle.end() + 2);
             }
         }
         if (w.equals("join") && isListVar(t, i + 1) && word(t, i + 2).equals("with")) {
-            Parsed sep = parseAtom(t, i + 3);
+            Parsed sep = parseAtom(t, i + 3, strict);
             return new Parsed(new Expression.ListJoin(stripBraces(t.get(i + 1).value()), sep.expression()), sep.end());
         }
-        // Интерактивные контролы GUI: value of screen [element] "<id>" [of <target>] / screen value "<id>" [of <target>] / input "<id>" [of <target>]
+        // Интерактивные контролы GUI
         if (w.equals("value") && word(t, i + 1).equals("of") && word(t, i + 2).equals("screen")) {
             int at = word(t, i + 3).equals("element") ? i + 4 : i + 3;
-            Parsed idExpr = parseAtom(t, at);
+            Parsed idExpr = parseAtom(t, at, strict);
             int cur = idExpr.end();
             Target target = null;
             if (word(t, cur).equals("of") || word(t, cur).equals("for")) {
@@ -458,7 +722,7 @@ final class ExprParser {
         }
         if ((w.equals("screen") && word(t, i + 1).equals("value")) || (w.equals("input") && i + 1 < t.size() && t.get(i + 1).quoted())) {
             int at = w.equals("screen") ? i + 2 : i + 1;
-            Parsed idExpr = parseAtom(t, at);
+            Parsed idExpr = parseAtom(t, at, strict);
             int cur = idExpr.end();
             Target target = null;
             if (word(t, cur).equals("of") || word(t, cur).equals("for")) {
@@ -516,12 +780,16 @@ final class ExprParser {
         }
         if (w.equals("targeted")) {
             String kind = word(t, i + 1);
-            if (kind.equals("player") && word(t, i + 2).equals("of")) {
+            if ((kind.equals("player") && word(t, i + 2).equals("of"))
+                    || kind.endsWith("'s")) {
                 return null;
             }
             if (kind.equals("block") || kind.equals("entity") || kind.equals("player") || kind.equals("location")) {
                 return new Parsed(new Expression.Look(kind), i + 2);
             }
+            throw new ParseException("unknown targeted expression: 'targeted " + kind + "'",
+                    "неизвестное выражение: 'targeted " + (i + 1 < t.size() ? t.get(i + 1).value() : "")
+                            + "' (доступно: targeted player, targeted entity, targeted block, targeted location)");
         }
         if (w.equals("location") && word(t, i + 1).equals("of") && word(t, i + 2).equals("targeted")) {
             String kind = word(t, i + 3);
@@ -530,23 +798,23 @@ final class ExprParser {
             }
         }
         if (w.equals("location") && word(t, i + 1).equals("(")) {
-            return parseLocationCall(t, i + 1);
+            return parseLocationCall(t, i + 1, strict);
         }
         if (w.equals("vector") && word(t, i + 1).equals("(")) {
-            return parseVectorCall(t, i + 1);
+            return parseVectorCall(t, i + 1, strict);
         }
         if (w.equals("~~vector") || w.equals("~vector")) {
-            Parsed vec = parseVectorCall(t, i + 1);
+            Parsed vec = parseVectorCall(t, i + 1, strict);
             return new Parsed(new Expression.LocationOffset(null, vec.expression()), vec.end());
         }
         if ((w.equals("~~") || w.equals("~")) && word(t, i + 1).equals("vector")) {
-            Parsed vec = parseVectorCall(t, i + 2);
+            Parsed vec = parseVectorCall(t, i + 2, strict);
             return new Parsed(new Expression.LocationOffset(null, vec.expression()), vec.end());
         }
         if (w.equals("location") && word(t, i + 1).equals("at")) {
-            Parsed x = parseMul(t, i + 2);
-            Parsed y = parseMul(t, x.end());
-            Parsed z = parseMul(t, y.end());
+            Parsed x = parseMul(t, i + 2, strict);
+            Parsed y = parseMul(t, x.end(), strict);
+            Parsed z = parseMul(t, y.end(), strict);
             int cur = z.end();
             Expression worldExpr = null;
             if (word(t, cur).equals("in")) {
@@ -554,11 +822,11 @@ final class ExprParser {
                 if (word(t, cur).equals("world")) {
                     cur++;
                 }
-                Parsed wExp = parseMul(t, cur);
+                Parsed wExp = parseMul(t, cur, false);
                 worldExpr = wExp.expression();
                 cur = wExp.end();
             } else if (word(t, cur).equals("world")) {
-                Parsed wExp = parseMul(t, cur + 1);
+                Parsed wExp = parseMul(t, cur + 1, false);
                 worldExpr = wExp.expression();
                 cur = wExp.end();
             }
@@ -568,7 +836,7 @@ final class ExprParser {
             return new Parsed(new Expression.Spawn(null, true), i + 2);
         }
         if (w.equals("world") && i + 1 < t.size() && !word(t, i + 1).equals("of") && !STOP.contains(word(t, i + 1))) {
-            Parsed wName = parseAtom(t, i + 1);
+            Parsed wName = parseAtom(t, i + 1, false);
             return new Parsed(new Expression.WorldRef(wName.expression()), wName.end());
         }
         if (w.equals("spawn") && word(t, i + 1).equals("of")) {
@@ -621,34 +889,54 @@ final class ExprParser {
             return null;
         }
         Parsed path = parse(t, i + 1);
-        if (word(t, path.end()).equals("of") && word(t, path.end() + 1).equals("slot")) {
-            return slotNbt(t, path.end() + 2, path.expression());
+        if (word(t, path.end()).equals("of")) {
+            return itemNbt(t, path.end(), path.expression());
         }
         return null;
     }
 
     private static Parsed itemNbt(List<Token> t, int i, Expression path) throws ParseException {
         if (word(t, i).equals("from") || (word(t, i).equals("of") && word(t, i + 1).equals("items") && word(t, i + 2).equals("in"))) {
-            int at = word(t, i).equals("from") ? i + 1 : i + 1;
+            int at = i + 1;
             if (word(t, i).equals("from") && !(word(t, i + 1).equals("items") && word(t, i + 2).equals("in"))) {
                 throw new ParseException("need: nbt from items in player's inventory",
                         "нужно: nbt from items in player's inventory");
             }
             return inventoryTarget(t, at + 2);
         }
+        if (word(t, i).equals("of") && word(t, i + 1).equals("targeted")) {
+            String kind = word(t, i + 2);
+            if (kind.equals("entity") || kind.equals("block") || kind.equals("player")) {
+                return new Parsed(new Expression.TargetNbt(kind, path, null, false), i + 3);
+            }
+        }
         if (word(t, i).equals("of") && word(t, i + 1).equals("slot")) {
             return slotNbt(t, i + 2, path);
         }
-        if (word(t, i).equals("of") && word(t, i + 1).equals("player's") && word(t, i + 2).equals("inventory")) {
-            return new Parsed(new Expression.InventoryNbt(playerTarget()), i + 3);
+        OwnerMatch om = matchPossessiveOwner(t, i + 1);
+        if (word(t, i).equals("of") && om != null && om.playerTarget != null) {
+            String sub = word(t, om.nextIdx);
+            if (sub.equals("inventory")) {
+                return new Parsed(new Expression.InventoryNbt(om.playerTarget), om.nextIdx + 1);
+            }
+            if (sub.equals("tool") || sub.equals("mainhand")) {
+                return new Parsed(new Expression.TargetNbt("tool", path, om.playerTarget, false), om.nextIdx + 1);
+            }
+            if (sub.equals("held") && word(t, om.nextIdx + 1).equals("item")) {
+                return new Parsed(new Expression.TargetNbt("tool", path, om.playerTarget, false), om.nextIdx + 2);
+            }
+            if (sub.equals("offhand") || sub.equals("off-hand")) {
+                return new Parsed(new Expression.TargetNbt("tool", path, om.playerTarget, true), om.nextIdx + 1);
+            }
         }
-        throw new ParseException("need: nbt of player's inventory or nbt of slot <slot> of <target>",
-                "нужно: nbt of player's inventory или nbt of slot <слот> of <цель>");
+        throw new ParseException("need: nbt [path] of targeted entity|block|player, player's tool, player's inventory or slot <slot> of <target>",
+                "нужно: nbt [путь] of targeted entity|block|player, player's tool, player's inventory или slot <слот> of <цель>");
     }
 
     private static Parsed inventoryTarget(List<Token> t, int i) throws ParseException {
-        if (word(t, i).equals("player's") && word(t, i + 1).equals("inventory")) {
-            return new Parsed(new Expression.InventoryNbt(playerTarget()), i + 2);
+        OwnerMatch om = matchPossessiveOwner(t, i);
+        if (om != null && om.playerTarget != null && word(t, om.nextIdx).equals("inventory")) {
+            return new Parsed(new Expression.InventoryNbt(om.playerTarget), om.nextIdx + 1);
         }
         throw new ParseException("need: nbt from items in player's inventory",
                 "нужно: nbt from items in player's inventory");
@@ -664,8 +952,9 @@ final class ExprParser {
             throw new ParseException("need: nbt of slot <slot> of <target>", "нужно: nbt of slot <слот> of <цель>");
         }
         int at = slot.end() + 1;
-        if (word(t, at).equals("player's") && word(t, at + 1).equals("inventory")) {
-            return new Parsed(new Expression.SlotNbt(playerTarget(), slot.expression(), hotbar, path), at + 2);
+        OwnerMatch om = matchPossessiveOwner(t, at);
+        if (om != null && om.playerTarget != null && word(t, om.nextIdx).equals("inventory")) {
+            return new Parsed(new Expression.SlotNbt(om.playerTarget, slot.expression(), hotbar, path), om.nextIdx + 1);
         }
         TargetParser.Parsed target = TargetParser.parse(t, at);
         if (target == null) {
@@ -678,6 +967,118 @@ final class ExprParser {
         return new Parsed(new Expression.SlotNbt(target.target(), slot.expression(), hotbar, path), end);
     }
 
+    /** name/lore/durability/amount/max durability/custom model data of player's tool | offhand | slot N of <target>. */
+    private static Parsed tryItemProperty(List<Token> t, int i) throws ParseException {
+        for (Object[] row : ITEM_PROPS) {
+            String[] name = (String[]) row[0];
+            if (!matches(t, i, name) || !word(t, i + name.length).equals("of")) {
+                continue;
+            }
+            String kind = (String) row[1];
+            int at = i + name.length + 1;
+            if (word(t, at).equals("slot")) {
+                int sIdx = at + 1;
+                boolean hotbar = word(t, sIdx).equals("hotbar");
+                if (hotbar) sIdx++;
+                Parsed slot = parse(t, sIdx);
+                if (!word(t, slot.end()).equals("of")) {
+                    throw new ParseException("нужно: " + String.join(" ", name) + " of slot <слот> of <цель>");
+                }
+                TargetParser.Parsed tp = TargetParser.parse(t, slot.end() + 1);
+                if (tp == null) {
+                    throw new ParseException("нужно: " + String.join(" ", name) + " of slot <слот> of <цель>");
+                }
+                int end = tp.end();
+                if (word(t, end).equals("inventory")) end++;
+                return new Parsed(new Expression.ItemProperty(kind, tp.target(), slot.expression(), hotbar, false), end);
+            }
+            OwnerMatch om = matchPossessiveOwner(t, at);
+            if (om != null && om.playerTarget != null) {
+                String sub = word(t, om.nextIdx);
+                if (sub.equals("tool") || sub.equals("mainhand")) {
+                    return new Parsed(new Expression.ItemProperty(kind, om.playerTarget, null, false, false), om.nextIdx + 1);
+                }
+                if (sub.equals("held") && word(t, om.nextIdx + 1).equals("item")) {
+                    return new Parsed(new Expression.ItemProperty(kind, om.playerTarget, null, false, false), om.nextIdx + 2);
+                }
+                if (sub.equals("offhand") || sub.equals("off-hand")) {
+                    return new Parsed(new Expression.ItemProperty(kind, om.playerTarget, null, false, true), om.nextIdx + 1);
+                }
+                if (sub.equals("off") && word(t, om.nextIdx + 1).equals("hand")) {
+                    return new Parsed(new Expression.ItemProperty(kind, om.playerTarget, null, false, true), om.nextIdx + 2);
+                }
+            }
+        }
+        return null;
+    }
+
+    private record OwnerMatch(Target playerTarget, EntityTarget entityTarget, int nextIdx, String label) {
+    }
+
+    private static OwnerMatch matchPossessiveOwner(List<Token> t, int i) {
+        String w = word(t, i);
+        if (w.equals("player's")) {
+            Target pt = playerTarget();
+            return new OwnerMatch(pt, new EntityTarget.Players(pt), i + 1, "player's");
+        }
+        if (w.equals("loop-player's")) {
+            Target pt = new Target.LoopPlayer();
+            return new OwnerMatch(pt, new EntityTarget.Players(pt), i + 1, "loop-player's");
+        }
+        if (w.equals("victim's")) {
+            return new OwnerMatch(new Target.Named(new Expression.EventValue("victim")),
+                    new EntityTarget.ContextEntity("victim"), i + 1, "victim's");
+        }
+        if (w.equals("attacker's")) {
+            return new OwnerMatch(new Target.Named(new Expression.EventValue("attacker")),
+                    new EntityTarget.ContextEntity("attacker"), i + 1, "attacker's");
+        }
+        if (w.equals("shooter's")) {
+            return new OwnerMatch(new Target.Named(new Expression.EventValue("shooter")),
+                    new EntityTarget.ContextEntity("shooter"), i + 1, "shooter's");
+        }
+        if (w.equals("player-argument's")) {
+            Target pt = new Target.Named(new Expression.Arg(0, ArgType.PLAYER));
+            return new OwnerMatch(pt, new EntityTarget.Players(pt), i + 1, "player-argument's");
+        }
+        if (w.matches("arg(?:ument)?-[1-9]\\d*'s")) {
+            int dash = w.indexOf('-');
+            int apo = w.indexOf('\'');
+            int idx = Integer.parseInt(w.substring(dash + 1, apo));
+            Target pt = new Target.Named(new Expression.Arg(idx, null));
+            return new OwnerMatch(pt, new EntityTarget.Players(pt), i + 1, w);
+        }
+        if (w.endsWith("'s") && w.length() > 2) {
+            String base = w.substring(0, w.length() - 2);
+            FuncType local = ScriptParser.localType(base);
+            if (local == FuncType.PLAYER || local == FuncType.OFFLINE || base.matches("[a-z0-9_]{1,16}")) {
+                Target pt = new Target.Local(base);
+                return new OwnerMatch(pt, new EntityTarget.Players(pt), i + 1, t.get(i).value());
+            }
+        }
+        if (w.equals("targeted") && word(t, i + 1).equals("player's")) {
+            Target pt = new Target.Targeted(new Target.Self());
+            return new OwnerMatch(pt, new EntityTarget.Players(pt), i + 2, "targeted player's");
+        }
+        if (w.equals("targeted") && word(t, i + 1).equals("entity's")) {
+            return new OwnerMatch(null, new EntityTarget.TargetedEntity(new Target.Self()), i + 2, "targeted entity's");
+        }
+        if (w.equals("clicked") && word(t, i + 1).equals("entity's")) {
+            return new OwnerMatch(null, new EntityTarget.ContextEntity("clicked_entity"), i + 2, "clicked entity's");
+        }
+        if (w.equals("clicked") && word(t, i + 1).equals("player's")) {
+            Target pt = new Target.Named(new Expression.EventValue("clicked_player"));
+            return new OwnerMatch(pt, new EntityTarget.Players(pt), i + 2, "clicked player's");
+        }
+        if (w.equals("spawned") && word(t, i + 1).equals("entity's")) {
+            return new OwnerMatch(null, new EntityTarget.LastSpawned(), i + 2, "spawned entity's");
+        }
+        if (w.equals("last") && word(t, i + 1).equals("spawned") && word(t, i + 2).equals("entity's")) {
+            return new OwnerMatch(null, new EntityTarget.LastSpawned(), i + 3, "last spawned entity's");
+        }
+        return null;
+    }
+
     private static Target playerTarget() {
         FuncType local = ScriptParser.localType("player");
         if (local == FuncType.PLAYER || local == FuncType.OFFLINE) {
@@ -686,32 +1087,41 @@ final class ExprParser {
         return new Target.Self();
     }
 
-    /** player's tool, loop-player's location, targeted player's health. */
+    /** player's world, victim's health, targeted entity's type, player's tool's lore... */
     private static Parsed tryPossessive(List<Token> t, int i) throws ParseException {
-        String w = word(t, i);
-        Target target = null;
-        int from = i + 1;
-        if (w.equals("player's")) {
-            FuncType local = ScriptParser.localType("player");
-            target = local == FuncType.PLAYER || local == FuncType.OFFLINE
-                    ? new Target.Local("player") : new Target.Self();
-        } else if (w.equals("loop-player's")) {
-            target = new Target.LoopPlayer();
-        } else if (w.equals("targeted") && word(t, i + 1).equals("player's")) {
-            target = new Target.Targeted(new Target.Self());
-            from = i + 2;
-        }
-        if (target == null) {
+        OwnerMatch om = matchPossessiveOwner(t, i);
+        if (om == null) {
             return null;
+        }
+        int from = om.nextIdx;
+        if (word(t, from).equals("inventory")) {
+            return null;
+        }
+        if (om.playerTarget != null && (word(t, from).equals("tool's") || word(t, from).equals("offhand's"))) {
+            boolean off = word(t, from).startsWith("off");
+            int ipAt = from + 1;
+            for (Object[] row : ITEM_PROPS) {
+                String[] name = (String[]) row[0];
+                if (matches(t, ipAt, name)) {
+                    return new Parsed(new Expression.ItemProperty((String) row[1], om.playerTarget, null, false, off), ipAt + name.length);
+                }
+            }
+            throw new ParseException("unknown item property: '" + om.label + " " + sliceText(t, from) + "'",
+                    "неизвестное свойство предмета (expression): '" + om.label + " " + sliceText(t, from) + "'");
         }
         for (Object[] row : PROPS) {
             String[] name = (String[]) row[0];
             if (!matches(t, from, name)) {
                 continue;
             }
-            return new Parsed(new Expression.Property((Expression.Prop) row[1], target), from + name.length);
+            Expression.Prop prop = (Expression.Prop) row[1];
+            Expression res = om.playerTarget != null && !(om.entityTarget instanceof EntityTarget.ContextEntity)
+                    ? new Expression.Property(prop, om.playerTarget)
+                    : new Expression.Property(prop, om.entityTarget);
+            return new Parsed(res, from + name.length);
         }
-        return null;
+        throw new ParseException("unknown expression property: '" + om.label + " " + sliceText(t, from) + "'",
+                "неизвестное свойство (expression): '" + om.label + " " + sliceText(t, from) + "'");
     }
 
     /** arg 1, argument 2, offline player-argument. Одно слово (arg-1, script) разбирает ScriptParser.expression. */
@@ -721,7 +1131,7 @@ final class ExprParser {
             return new Parsed(new Expression.Arg(Integer.parseInt(word(t, i + 1)), null), i + 2);
         }
         if (w.equals("offline") && word(t, i + 1).equals("player-argument")) {
-            return new Parsed(new Expression.Arg(0, com.scriptcraft.script.runtime.ArgType.OFFLINE), i + 2);
+            return new Parsed(new Expression.Arg(0, ArgType.OFFLINE), i + 2);
         }
         return null;
     }
@@ -732,11 +1142,16 @@ final class ExprParser {
             if (!matches(t, i, name) || !word(t, i + name.length).equals("of")) {
                 continue;
             }
-            TargetParser.Parsed target = TargetParser.parse(t, i + name.length + 1);
-            if (target == null) {
+            int targetIdx = i + name.length + 1;
+            TargetParser.ParsedEntity entityTarget = TargetParser.parseEntity(t, targetIdx);
+            if (entityTarget == null) {
                 throw new ParseException("после 'of' нужна цель, например health of player");
             }
-            return new Parsed(new Expression.Property((Expression.Prop) row[1], target.target()), target.end());
+            Expression.Prop prop = (Expression.Prop) row[1];
+            if (entityTarget.target() instanceof EntityTarget.Players ep) {
+                return new Parsed(new Expression.Property(prop, ep.target()), entityTarget.end());
+            }
+            return new Parsed(new Expression.Property(prop, entityTarget.target()), entityTarget.end());
         }
         return null;
     }

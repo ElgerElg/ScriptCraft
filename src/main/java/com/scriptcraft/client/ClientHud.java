@@ -548,7 +548,10 @@ public final class ClientHud {
             }
 
             String distStr = dist < 10 ? String.format(Locale.ROOT, "%.1f", dist) : Integer.toString((int) Math.round(dist));
-            String rawLbl = wp.label().isEmpty() ? (distStr + "m") : wp.label().replace("%distance%", distStr).replace('&', '\u00a7');
+            String rawLbl = wp.label().isEmpty() ? (distStr + "m")
+                    : ElementRenderer.placeholders(wp.label().replace("%%distance%%", "\u0000DIST\u0000")
+                            .replace("%distance%", distStr).replace("\u0000DIST\u0000", "%distance%"), null, 0, 0)
+                            .replace('&', '\u00a7');
             int tw = font.width(rawLbl);
             int lx = Mth.clamp(px - tw / 2, 4, sw - tw - 4);
             int ly = py + 8 > sh - 12 ? py - 16 : py + 8;

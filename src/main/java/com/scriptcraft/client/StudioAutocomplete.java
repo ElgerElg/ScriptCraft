@@ -182,14 +182,15 @@ public final class StudioAutocomplete {
         eff("clear all leashes", "clear all leashes", "снять все поводки на сервере", "clear all leashes поводок");
 
         // Сообщения, Тайтлы, Уведомления
-        eff("send \"$0\" to player", "send \"...\" to player", "сообщение игроку", "send message chat player");
+        eff("send \"$0\"", "send \"...\" [to <цель>]", "сообщение себе или цели", "send message chat player");
+        eff("send $0", "send <выражение> [to <цель>]", "вывести значение expression", "send print expression targeted player world");
         eff("send \"$0\" to all players", "send \"...\" to all players", "сообщение всем", "send message all players");
-        eff("broadcast \"$0\"", "broadcast \"...\"", "объявление в чат", "broadcast chat all");
-        eff("reply \"$0\"", "reply \"...\"", "ответ вызвавшему", "reply command message");
-        eff("send actionbar \"$0\" to player", "send actionbar \"...\" to player", "текст над хотбаром", "send actionbar action bar player");
-        eff("send title \"$0\" with subtitle \"\" to player for 3 seconds", "send title \"...\" with subtitle \"...\"", "экранный заголовок", "send title subtitle fadein stay fadeout");
+        eff("broadcast \"$0\"", "broadcast \"...\" | <выражение>", "объявление в чат", "broadcast chat all");
+        eff("reply \"$0\"", "reply \"...\" | <выражение>", "ответ вызвавшему", "reply command message");
+        eff("send actionbar \"$0\"", "send actionbar \"...\" [to <цель>]", "текст над хотбаром", "send actionbar action bar player");
+        eff("send title \"$0\" with subtitle \"\"", "send title \"...\" [with subtitle \"...\"] [to <цель>]", "экранный заголовок", "send title subtitle fadein stay fadeout");
         eff("notify \"$0\" to player", "notify \"...\" to player", "тост-уведомление", "notify toast alert");
-        eff("log \"$0\"", "log \"...\"", "запись в консоль/журнал", "log console debug");
+        eff("log \"$0\"", "log \"...\" | <выражение>", "запись в консоль/журнал", "log console debug");
 
         // Игрок: характеристики, эффекты, предметы
         eff("heal player", "heal player", "полное исцеление", "heal player health лечение");
@@ -317,6 +318,30 @@ public final class StudioAutocomplete {
         cond("targeted entity is set", "targeted entity is set", "есть ли сущность в прицеле", "targeted clicked entity player block is set");
 
         // ==================== ВЫРАЖЕНИЯ (Expressions) ====================
+        expr("player's world", "измерение игрока (minecraft:overworld)", "player's world dimension мир");
+        expr("player's world name", "короткое имя мира (overworld)", "player's world name мир");
+        expr("player's biome", "биом игрока (minecraft:plains)", "player's biome биом");
+        expr("player's armor", "очки брони игрока", "player's armor armour броня");
+        expr("player's offhand", "предмет во второй руке", "player's offhand off-hand");
+        expr("player's helmet", "шлем на игроке", "player's helmet chestplate leggings boots броня");
+        expr("player's velocity", "вектор скорости игрока", "player's velocity motion speed");
+        expr("player's look vector", "вектор направления взгляда", "player's look view direction vector");
+        expr("player's eye location", "локация глаз игрока", "player's eye head location");
+        expr("player's facing", "сторона света (north/south/east/west)", "player's facing direction");
+        expr("player's display name", "отображаемое имя", "player's display name");
+        expr("player's selected slot", "активный слот хотбара (0..8)", "player's selected hotbar empty slots");
+        expr("player's light level", "уровень освещения (0..15)", "player's light level block sky");
+        expr("victim's health", "здоровье жертвы (игрока или моба)", "victim's attacker's health world location type");
+        expr("targeted entity's type", "тип сущности в прицеле", "targeted entity's type health location");
+        expr("name of player's tool", "имя предмета в руке", "name lore durability amount max custom model data of player's tool");
+        expr("durability of player's tool", "остаток прочности предмета", "durability damage max durability of player's tool");
+        expr("amount of $0 in player's inventory", "amount of <предмет> in player's inventory", "кол-во предметов в инвентаре", "amount count of item in player's inventory");
+        expr("distance between player and $0", "distance between <A> and <B>", "расстояние в блоках", "distance between player targeted block location");
+        expr("block at $0", "block at <локация>", "id блока в точке", "block highest y at location vector");
+        expr("tps", "текущий TPS сервера (до 20.0)", "tps mspt server max online players motd");
+        expr("time of world", "игровое время мира (0..24000)", "time formatted hhmm day weather difficulty seed of world");
+        expr("weather of world", "погода (clear / rain / thunder)", "weather of world");
+        expr("unix time", "UNIX-время в секундах", "unix time now timestamp system millis");
         expr("health of player", "текущее HP (число)", "health hp of player");
         expr("max health of player", "максимум HP", "max health of player");
         expr("food level of player", "сытость (0..20)", "food level hunger saturation of player");

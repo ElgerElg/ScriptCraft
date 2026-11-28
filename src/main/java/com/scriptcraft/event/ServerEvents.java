@@ -242,17 +242,26 @@ public final class ServerEvents {
 
     @SubscribeEvent
     public static void onDeath(LivingDeathEvent event) {
+        Entity srcEnt = event.getSource().getEntity();
         if (event.getEntity() instanceof ServerPlayer player) {
-            run(ScriptEvent.DEATH, player, event, Map.of(
-                    "attacker", attackerName(event.getSource().getEntity()),
-                    "cause", event.getSource().getMsgId()));
+            Map<String, String> ph = new HashMap<>();
+            ph.put("victim", player.getGameProfile().getName());
+            ph.put("victim_uuid", player.getStringUUID());
+            ph.put("attacker", attackerName(srcEnt));
+            if (srcEnt != null) {
+                ph.put("attacker_uuid", srcEnt.getStringUUID());
+            }
+            ph.put("cause", event.getSource().getMsgId());
+            run(ScriptEvent.DEATH, player, event, ph);
         }
-        if (!event.isCanceled() && event.getSource().getEntity() instanceof ServerPlayer killer) {
+        if (!event.isCanceled() && srcEnt instanceof ServerPlayer killer) {
             Entity victim = event.getEntity();
             String vName = victim instanceof Player p ? p.getGameProfile().getName() : entityId(victim);
             ScriptLoader.fireEvent(ScriptEvent.KILL, killer, Map.of(
                     "victim", vName,
+                    "victim_uuid", victim.getStringUUID(),
                     "attacker", killer.getGameProfile().getName(),
+                    "attacker_uuid", killer.getStringUUID(),
                     "cause", event.getSource().getMsgId()));
         }
     }
@@ -301,6 +310,7 @@ public final class ServerEvents {
         Entity target = event.getTarget();
         Map<String, String> ph = new HashMap<>();
         ph.put("clicked_entity", entityId(target));
+        ph.put("clicked_entity_uuid", target.getStringUUID());
         ph.put("clicked_entity_name", target.getName().getString());
         if (target instanceof Player targetPlayer) {
             ph.put("clicked_player", targetPlayer.getGameProfile().getName());
@@ -319,14 +329,19 @@ public final class ServerEvents {
             String vName = target instanceof Player p ? p.getGameProfile().getName() : entityId(target);
             run(ScriptEvent.ATTACK, player, event, Map.of(
                     "victim", vName,
-                    "attacker", player.getGameProfile().getName()));
+                    "victim_uuid", target.getStringUUID(),
+                    "attacker", player.getGameProfile().getName(),
+                    "attacker_uuid", player.getStringUUID()));
         }
     }
 
     @SubscribeEvent
     public static void onShoot(ArrowLooseEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            run(ScriptEvent.SHOOT, player, event, Map.of("projectile", "minecraft:arrow"));
+            run(ScriptEvent.SHOOT, player, event, Map.of(
+                    "projectile", "minecraft:arrow",
+                    "shooter", player.getGameProfile().getName(),
+                    "shooter_uuid", player.getStringUUID()));
         }
     }
 
@@ -337,10 +352,13 @@ public final class ServerEvents {
         }
         Map<String, String> ph = new HashMap<>();
         ph.put("projectile", entityId(event.getProjectile()));
+        ph.put("shooter", shooter.getGameProfile().getName());
+        ph.put("shooter_uuid", shooter.getStringUUID());
         HitResult hit = event.getRayTraceResult();
         if (hit instanceof EntityHitResult ehr) {
             Entity v = ehr.getEntity();
             ph.put("victim", v instanceof Player p ? p.getGameProfile().getName() : entityId(v));
+            ph.put("victim_uuid", v.getStringUUID());
             BlockPos pos = v.blockPosition();
             ph.put("x", Integer.toString(pos.getX()));
             ph.put("y", Integer.toString(pos.getY()));
@@ -573,10 +591,17 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onDamage(LivingHurtEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            run(ScriptEvent.DAMAGE, player, event, Map.of(
-                    "damage", Expression.toText((double) event.getAmount()),
-                    "attacker", attackerName(event.getSource().getEntity()),
-                    "cause", event.getSource().getMsgId()));
+            Entity srcEnt = event.getSource().getEntity();
+            Map<String, String> ph = new HashMap<>();
+            ph.put("damage", Expression.toText((double) event.getAmount()));
+            ph.put("victim", player.getGameProfile().getName());
+            ph.put("victim_uuid", player.getStringUUID());
+            ph.put("attacker", attackerName(srcEnt));
+            if (srcEnt != null) {
+                ph.put("attacker_uuid", srcEnt.getStringUUID());
+            }
+            ph.put("cause", event.getSource().getMsgId());
+            run(ScriptEvent.DAMAGE, player, event, ph);
         }
     }
 
