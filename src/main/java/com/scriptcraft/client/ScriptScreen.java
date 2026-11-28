@@ -432,7 +432,6 @@ public class ScriptScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics);
-        graphics.drawCenteredString(this.font, this.title, this.width / 2, 8, 0xFFFFFF);
 
         ItemStack hoveredItem = ItemStack.EMPTY;
         String hoveredTooltip = "";

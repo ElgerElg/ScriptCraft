@@ -2755,9 +2755,6 @@ public final class StudioGuiEditor {
             g.pose().translate(stageX, stageY, 0f);
             g.pose().scale(effScale, effScale, 1f);
 
-            // Заголовок экрана сверху по центру, как в ScriptScreen
-            g.drawCenteredString(font, colorize(scr.title), virtualW / 2, 8, 0xFFFFFF);
-
             List<Integer> drawOrder = getSortedDrawOrder(scr);
             float z = 0f;
             for (int idx : drawOrder) {
@@ -3161,12 +3158,12 @@ public final class StudioGuiEditor {
         int iw = w - 12;
         int cy = y + 22;
 
-        // Заголовок экрана и цель
+        // ID экрана / HUD и цель
         if (scr != null) {
-            g.drawString(font, tr("Экран:", "Title:"), ix, cy + 3, MUTED, false);
-            cy = drawField(g, font, mx, my, ix + 36, cy, iw - 36, "scr_title", scr.title, paletteHits) + 3;
+            g.drawString(font, scr.isHud ? "HUD ID:" : tr("ID экр.:", "Scr ID:"), ix, cy + 3, MUTED, false);
+            cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "scr_title", scr.title, paletteHits) + 3;
             g.drawString(font, tr("Цель:", "Target:"), ix, cy + 3, MUTED, false);
-            cy = drawField(g, font, mx, my, ix + 36, cy, iw - 36, "scr_target", scr.targetClause, paletteHits) + 5;
+            cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "scr_target", scr.targetClause, paletteHits) + 5;
         }
 
         g.fill(ix, cy, ix + iw, cy + 1, EDGE);
