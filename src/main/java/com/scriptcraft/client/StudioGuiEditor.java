@@ -496,7 +496,8 @@ public final class StudioGuiEditor {
     private enum DragMode {
         NONE,
         DOCK_MOVE,
-        DOCK_RESIZE_H,
+        DOCK_RESIZE,
+        LAYERS_HSCROLL,
         CANVAS_PAN,
         MARQUEE,
         NODE_MOVE,
@@ -554,6 +555,8 @@ public final class StudioGuiEditor {
     private static int dragStartMouseX, dragStartMouseY;
     private static float dragStartPanX, dragStartPanY;
     private static int dragStartX, dragStartY, dragStartW, dragStartH;
+    private static boolean dockResizeLeft, dockResizeRight, dockResizeBottom;
+    private static int layersHBarX, layersHBarY, layersHBarW, layersHThumbX, layersHThumbW, layersHGrab;
     private static int marqueeStartVX, marqueeStartVY, marqueeCurVX, marqueeCurVY;
     private static final List<int[]> multiDragStarts = new ArrayList<>();
 
@@ -3077,7 +3080,7 @@ public final class StudioGuiEditor {
                 paletteDock.open && !allPanelsHiddenTab) + 3;
         cx = addTopBtn(g, font, mx, my, cx, by, font.width(tr("Слои", "Layers")) + 10, 16,
                 tr("Слои", "Layers"), "dock:layers",
-                tr("Показать / скрыть панель слоёв (Photoshop)", "Toggle Photoshop Layers panel"),
+                tr("Показать / скрыть панель слоёв", "Toggle Layers panel"),
                 layersDock.open && !allPanelsHiddenTab) + 3;
         cx = addTopBtn(g, font, mx, my, cx, by, font.width(tr("Инспектор", "Inspector")) + 10, 16,
                 tr("Инспектор", "Inspector"), "dock:inspector",
@@ -3218,7 +3221,7 @@ public final class StudioGuiEditor {
 
     private static void renderLayersDock(GuiGraphics g, Font font, ScriptDocument doc, int mx, int my) {
         ParsedScreenBlock scr = activeScreen();
-        String title = tr("◫ Слои (Photoshop)", "◫ Layers") + (scr == null ? "" : " [" + scr.nodes.size() + "]");
+        String title = tr("◫ Слои", "◫ Layers") + (scr == null ? "" : " [" + scr.nodes.size() + "]");
         drawDockFrame(g, font, layersDock, title, mx, my, layerBtnHits);
         if (layersDock.collapsed || scr == null) return;
 
@@ -3281,15 +3284,19 @@ public final class StudioGuiEditor {
         layersDock.maxHorizScroll = Math.max(0, maxContentW - iw);
         layersDock.horizScroll = Math.max(0, Math.min(layersDock.horizScroll, layersDock.maxHorizScroll));
         int hxOff = layersDock.horizScroll;
+        int hBarSpace = layersDock.maxHorizScroll > 0 ? 7 : 0;
+        int availRowsH = Math.max(12, listH - hBarSpace);
+        layersDock.maxScroll = Math.max(0, totalH - availRowsH);
+        layersDock.scroll = Math.max(0, Math.min(layersDock.scroll, layersDock.maxScroll));
 
         g.fill(ix, listTop, ix + iw, listTop + listH, 0xFF0D121B);
         border(g, ix, listTop, iw, listH, EDGE);
 
-        g.enableScissor(ix + 1, listTop + 1, ix + iw - 1, listTop + listH - 1);
+        g.enableScissor(ix + 1, listTop + 1, ix + iw - 1, listTop + listH - 1 - hBarSpace);
         int ry = listTop + 2 - layersDock.scroll;
         for (int nodeIdx : psOrder) {
             GuiNode n = scr.nodes.get(nodeIdx);
-            if (ry + rowH >= listTop && ry <= listTop + listH) {
+            if (ry + rowH >= listTop && ry <= listTop + listH - hBarSpace) {
                 boolean sel = nodeIdx == selectedNodeIdx || selectedNodes.contains(nodeIdx);
                 boolean hot = hover(mx, my, ix + 1, ry, iw - 2, rowH - 1);
                 g.fill(ix + 1, ry, ix + iw - 1, ry + rowH - 1, sel ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
@@ -3350,13 +3357,19 @@ public final class StudioGuiEditor {
             }
             ry += rowH;
         }
-        if (layersDock.maxHorizScroll > 0) {
-            int barW = Math.max(16, (iw - 4) * iw / (iw + layersDock.maxHorizScroll));
-            int barX = ix + 2 + ((iw - 4 - barW) * hxOff) / layersDock.maxHorizScroll;
-            g.fill(ix + 2, listTop + listH - 3, ix + iw - 2, listTop + listH - 1, 0x44000000);
-            g.fill(barX, listTop + listH - 3, barX + barW, listTop + listH - 1, ACCENT);
-        }
         g.disableScissor();
+        if (layersDock.maxHorizScroll > 0) {
+            layersHBarX = ix + 2;
+            layersHBarY = listTop + listH - 7;
+            layersHBarW = Math.max(20, iw - 4);
+            layersHThumbW = Math.max(16, layersHBarW * iw / (iw + layersDock.maxHorizScroll));
+            layersHThumbX = layersHBarX + ((layersHBarW - layersHThumbW) * hxOff) / layersDock.maxHorizScroll;
+            boolean barHot = dragMode == DragMode.LAYERS_HSCROLL || hover(mx, my, layersHBarX, layersHBarY, layersHBarW, 6);
+            g.fill(layersHBarX, layersHBarY, layersHBarX + layersHBarW, layersHBarY + 6, 0x88070A10);
+            g.fill(layersHThumbX, layersHBarY + 1, layersHThumbX + layersHThumbW, layersHBarY + 5, barHot ? GOLD : ACCENT);
+        } else {
+            layersHBarW = 0;
+        }
 
         // Нижняя панель управления слоями: [◀] [▶] [+L] [-L] [👁] [🔒]
         int fy = listTop + listH + 3;
@@ -4303,7 +4316,40 @@ public final class StudioGuiEditor {
             return true;
     }
 
+    private static boolean tryStartDockResize(FloatingDock dock, int mx, int my) {
+        int ch = dock.currentH();
+        boolean belowHdr = my >= dock.y + 18;
+        boolean left = (belowHdr || mx < dock.x + 4) && mx <= dock.x + 4;
+        boolean right = belowHdr && mx >= dock.x + dock.w - 4;
+        boolean bottom = !dock.collapsed && my >= dock.y + ch - 5;
+        if (!left && !right && !bottom) {
+            return false;
+        }
+        dragMode = DragMode.DOCK_RESIZE;
+        draggedDock = dock;
+        dockResizeLeft = left;
+        dockResizeRight = right;
+        dockResizeBottom = bottom;
+        dragStartMouseX = mx;
+        dragStartMouseY = my;
+        dragStartX = dock.x;
+        dragStartY = dock.y;
+        dragStartW = dock.w;
+        dragStartH = dock.h;
+        return true;
+    }
+
+    private static void applyLayersHScrollFromMouse(int mx) {
+        if (layersDock.maxHorizScroll <= 0 || layersHBarW <= layersHThumbW) return;
+        int trackSpan = Math.max(1, layersHBarW - layersHThumbW);
+        int pos = Math.max(0, Math.min(trackSpan, mx - layersHBarX - layersHGrab));
+        layersDock.horizScroll = Math.round((float) pos * layersDock.maxHorizScroll / (float) trackSpan);
+    }
+
     private static boolean clickDock(FloatingDock dock, List<HitBtn> hits, ScriptDocument doc, int mx, int my) {
+        if (tryStartDockResize(dock, mx, my)) {
+            return true;
+        }
         // Кнопки в шапке и внутри панели
         for (HitBtn hit : hits) {
             if (hover(mx, my, hit.x, hit.y, hit.w, hit.h)) {
@@ -4319,18 +4365,13 @@ public final class StudioGuiEditor {
             dragStartMouseY = my - dock.y;
             return true;
         }
-        // Ресайз высоты панели за нижний край
-        if (!dock.collapsed && my >= dock.y + dock.h - 5) {
-            dragMode = DragMode.DOCK_RESIZE_H;
-            draggedDock = dock;
-            dragStartMouseY = my;
-            dragStartH = dock.h;
-            return true;
-        }
         return true;
     }
 
     private static boolean clickLayersDock(ScriptDocument doc, int mx, int my) {
+        if (tryStartDockResize(layersDock, mx, my)) {
+            return true;
+        }
         for (HitBtn hit : layerBtnHits) {
             if (hover(mx, my, hit.x, hit.y, hit.w, hit.h)) {
                 handleActionId(doc, hit.id);
@@ -4339,6 +4380,14 @@ public final class StudioGuiEditor {
         }
         ParsedScreenBlock scr = activeScreen();
         if (scr != null && !layersDock.collapsed) {
+            if (layersDock.maxHorizScroll > 0 && layersHBarW > 0
+                    && hover(mx, my, layersHBarX, layersHBarY - 1, layersHBarW, 8)) {
+                dragMode = DragMode.LAYERS_HSCROLL;
+                layersHGrab = (mx >= layersHThumbX && mx <= layersHThumbX + layersHThumbW)
+                        ? (mx - layersHThumbX) : (layersHThumbW / 2);
+                applyLayersHScrollFromMouse(mx);
+                return true;
+            }
             for (LayerRowHit row : layerRowHits) {
                 if (hover(mx, my, row.x, row.y, row.w, row.h)) {
                     GuiNode n = scr.nodes.get(row.nodeIndex);
@@ -4407,8 +4456,26 @@ public final class StudioGuiEditor {
             draggedDock.placed = true;
             return true;
         }
-        if (dragMode == DragMode.DOCK_RESIZE_H && draggedDock != null) {
-            draggedDock.h = Math.max(90, Math.min(viewH - 30, dragStartH + (my - dragStartMouseY)));
+        if (dragMode == DragMode.LAYERS_HSCROLL) {
+            applyLayersHScrollFromMouse(mx);
+            return true;
+        }
+        if (dragMode == DragMode.DOCK_RESIZE && draggedDock != null) {
+            int minW = 128;
+            int maxW = Math.max(160, viewW - 16);
+            if (dockResizeRight) {
+                draggedDock.w = Math.max(minW, Math.min(maxW, dragStartW + (mx - dragStartMouseX)));
+                draggedDock.placed = true;
+            } else if (dockResizeLeft) {
+                int newW = Math.max(minW, Math.min(maxW, dragStartW - (mx - dragStartMouseX)));
+                draggedDock.x = dragStartX + (dragStartW - newW);
+                draggedDock.w = newW;
+                draggedDock.placed = true;
+            }
+            if (dockResizeBottom) {
+                draggedDock.h = Math.max(90, Math.min(Math.max(90, viewH - TOP_BAR_H - 8), dragStartH + (my - dragStartMouseY)));
+                draggedDock.placed = true;
+            }
             return true;
         }
         if (dragMode == DragMode.CANVAS_PAN) {
@@ -4511,7 +4578,11 @@ public final class StudioGuiEditor {
         activeField.mouseReleased();
         expandedInput.mouseReleased();
         if (dragMode != DragMode.NONE) {
-            boolean wasNodeEdit = dragMode != DragMode.DOCK_MOVE && dragMode != DragMode.DOCK_RESIZE_H && dragMode != DragMode.CANVAS_PAN;
+            boolean wasNodeEdit = dragMode != DragMode.DOCK_MOVE
+                    && dragMode != DragMode.DOCK_RESIZE
+                    && dragMode != DragMode.LAYERS_HSCROLL
+                    && dragMode != DragMode.CANVAS_PAN
+                    && dragMode != DragMode.MARQUEE;
             dragMode = DragMode.NONE;
             draggedDock = null;
             if (wasNodeEdit) {
@@ -5547,6 +5618,7 @@ public final class StudioGuiEditor {
     }
 
     private static void clampDock(FloatingDock d, int ax, int ay, int aw, int ah) {
+        d.w = Math.max(128, Math.min(d.w, Math.max(140, aw - 8)));
         d.h = Math.min(d.h, Math.max(90, ah - 8));
         int ch = d.currentH();
         d.x = Math.max(ax + 2, Math.min(d.x, ax + aw - Math.min(d.w, 60) - 2));
@@ -5561,6 +5633,22 @@ public final class StudioGuiEditor {
         g.fill(x + 1, y + 1, x + w - 1, y + 18, PANEL_HDR);
         g.fillGradient(x + 1, y + 1, x + w - 1, y + 2, 0xCCF0B85B, 0xAA58A6FF);
         border(g, x, y, w, h, EDGE_HOT);
+        // Подсветка активных границ ресайза (слева, справа, снизу) + уголок ◢
+        boolean overDock = hover(mx, my, x, y, w, h);
+        boolean activeResize = dragMode == DragMode.DOCK_RESIZE && draggedDock == dock;
+        if ((activeResize && dockResizeLeft) || (overDock && my >= y + 18 && mx <= x + 4)) {
+            g.fill(x, y + 18, x + 2, y + h, GOLD);
+        }
+        if ((activeResize && dockResizeRight) || (overDock && my >= y + 18 && mx >= x + w - 4)) {
+            g.fill(x + w - 2, y + 18, x + w, y + h, GOLD);
+        }
+        if (!dock.collapsed) {
+            if ((activeResize && dockResizeBottom) || (overDock && my >= y + h - 5)) {
+                g.fill(x, y + h - 2, x + w, y + h, GOLD);
+            }
+            g.fill(x + w - 4, y + h - 2, x + w - 1, y + h - 1, MUTED);
+            g.fill(x + w - 2, y + h - 4, x + w - 1, y + h - 1, MUTED);
+        }
         if (!dock.collapsed) {
             g.fill(x + 1, y + 18, x + w - 1, y + 19, EDGE);
         }
