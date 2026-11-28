@@ -397,22 +397,20 @@ public class StudioScreen extends Screen {
         }
     }
 
+    private static final String TITLE_BRAND = "✦ ScriptCraft ✦";
+
+    private int titleTabsStartX() {
+        return px + 24 + this.font.width(TITLE_BRAND) + 12;
+    }
+
     private void renderTitle(GuiGraphics g, int mx, int my) {
         g.fill(px, py + 1, px + pw, py + TITLE, BAR);
         g.fill(px, py + TITLE - 1, px + pw, py + TITLE, EDGE);
         RenderSystem.enableBlend();
         g.blit(STUDIO_ICON, px + 7, py + 5, 13, 13, 0f, 0f, 1, 1, 1, 1);
         RenderSystem.disableBlend();
-        String brandMain = "ScriptCraft";
-        String brandTag = "STUDIO";
-        int bx = px + 24;
-        g.drawString(this.font, brandMain, bx, py + 8, GOLD, false);
-        int tagX = bx + this.font.width(brandMain) + 4;
-        int tagW = this.font.width(brandTag) + 6;
-        g.fill(tagX, py + 6, tagX + tagW, py + 17, 0xFF172B44);
-        border(g, tagX, py + 6, tagW, 11, 0xFF38BDF8);
-        g.drawString(this.font, brandTag, tagX + 3, py + 8, 0xFF7DD3FC, false);
-        int x = tagX + tagW + 10;
+        g.drawString(this.font, TITLE_BRAND, px + 24, py + 8, GOLD, false);
+        int x = titleTabsStartX();
         int limit = px + pw - 82;
         x = tab(g, mx, my, x, Messages.get("studio.home"), StudioSession.HOME, false);
         String journalLabel = Messages.get("studio.journal");
@@ -798,7 +796,7 @@ public class StudioScreen extends Screen {
         int titleY = y + Math.max(12, Math.min(26, h / 14));
         float titleScale = homeW > 420 ? 2.1f : 1.65f;
         int iconSz = homeW > 420 ? 38 : 28;
-        String title = "✦ ScriptCraft Studio ✦";
+        String title = "✦ ScriptCraft ✦";
         int scaledTitleW = Math.round(this.font.width(title) * titleScale);
         int totalBrandW = iconSz + 10 + scaledTitleW;
         int brandLeft = cx - totalBrandW / 2;
@@ -5082,7 +5080,7 @@ public class StudioScreen extends Screen {
     }
 
     private String tabAt(int mx) {
-        int x = px + 10 + this.font.width("ScriptCraft") + 12;
+        int x = titleTabsStartX();
         int limit = px + pw - 82;
         String home = hitTab(mx, x, Messages.get("studio.home"), false);
         x += tabWidth(Messages.get("studio.home"), false, false);
