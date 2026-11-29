@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.1.0",
+  version: "1.1.4",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -535,17 +535,15 @@ on gamemode change:
       "command /<имя>:",
       "command /<имя> <слово> <тип>:",
       "command /<имя> <тип> [тип]:",
-      "permission: <0-4>",
-      "permission: <узел>",
+      "permission: <0-4 | узел LuckPerms>",
       "aliases: <имя>, <имя>",
       "arguments: <тип>, [тип]",
-      "executable by: players",
-      "executable by: console",
-      "executable by: players and console"
+      "executable by: players | console | players and console",
+      "auto tab complete: true | false"
     ],
     desc: {
-      ru: "Объявляет команду сервера. Слово без скобок — подкоманда (`command /bag take <text>:` → `/bag take <текст>`, `%arg-1%` — текст). `<тип>` — аргумент (можно не передавать, тогда `if arg-1 is not set:` сработает внутри команды!), `[тип]` — необязательный. Все типы аргументов и синонимы: `text` (`string`, `strings`), `player` (`online player`), `offline player` (`offlineplayer`), `integer` (`int`), `number` (`double`, `float`), `boolean` (`bool`), `date` (`time` — `today`, `tomorrow`, `yesterday`, `ГГГГ-ММ-ДД`), `world` (`dimension`), `item`. Без списка аргументов хвост строки — `%args%`. Заголовки в теле: `permission: <0-4>` (уровень оператора) или `permission: <узел>` (LuckPerms), `aliases: a, b`, `executable by: players | console | players and console`. `/sc reload` пересобирает команды без перезапуска сервера.",
-      en: "Declares a server command. A bare word is a subcommand (`command /bag take <text>:` → `/bag take <text>`, `%arg-1%` is the text). `<type>` is a typed argument (if omitted by the player, `if arg-1 is not set:` runs cleanly inside the command), `[type]` is optional. All argument types & aliases: `text` (`string`, `strings`), `player` (`online player`), `offline player` (`offlineplayer`), `integer` (`int`), `number` (`double`, `float`), `boolean` (`bool`), `date` (`time` — `today`, `tomorrow`, `yesterday`, `YYYY-MM-DD`), `world` (`dimension`), `item`. Without typed args, the rest of the line is `%args%`. Header options: `permission: <0-4>` or `permission: <node>` (LuckPerms), `aliases: a, b`, `executable by: players | console | players and console`. `/sc reload` rebuilds commands without restarting."
+      ru: "Объявляет команду сервера. Слово без скобок — подкоманда (`command /bag take <text>:` → `/bag take <текст>`, `%arg-1%` — текст). `<тип>` — аргумент (можно не передавать, тогда `if arg-1 is not set:` сработает внутри команды!), `[тип]` — необязательный. Все типы аргументов и синонимы: `text` (`string`, `strings`), `player` (`online player`), `offline player` (`offlineplayer` — строго оффлайн-игроки из кэша сервера, которых сейчас нет в сети!), `integer` (`int`), `number` (`double`, `float`), `boolean` (`bool`), `date` (`time` — `today`, `tomorrow`, `yesterday`, `ГГГГ-ММ-ДД`), `world` (`dimension`), `item`. Без списка аргументов хвост строки — `%args%` (и одновременно слова доступны в `arg-1`, `arg-2`, ...). Заголовки в теле: `permission: <0-4>` или `permission: <узел>` (LuckPerms), `aliases: a, b`, `executable by: players | console | players and console`, `auto tab complete: true | false` (при `true` движок сам анализирует `if arg-N is ...`, списки `{list::*}` и права игрока в теле команды и предлагает варианты по Tab; при `false` все автоподсказки отключены). `/sc reload` пересобирает команды без перезапуска сервера.",
+      en: "Declares a server command. A bare word is a subcommand (`command /bag take <text>:` → `/bag take <text>`, `%arg-1%` is the text). `<type>` is a typed argument (if omitted by the player, `if arg-1 is not set:` runs cleanly inside the command), `[type]` is optional. All argument types & aliases: `text` (`string`, `strings`), `player` (`online player`), `offline player` (`offlineplayer` — strictly offline players from the server cache who are NOT currently online!), `integer` (`int`), `number` (`double`, `float`), `boolean` (`bool`), `date` (`time` — `today`, `tomorrow`, `yesterday`, `YYYY-MM-DD`), `world` (`dimension`), `item`. Without typed args, the rest of the line is `%args%` (and individual tokens are also populated into `arg-1`, `arg-2`, ...). Header options: `permission: <0-4>` or `permission: <node>` (LuckPerms), `aliases: a, b`, `executable by: players | console | players and console`, `auto tab complete: true | false` (when `true`, automatically infers Tab suggestions from `if arg-N` checks, `{list::*}` variables, and player permissions in the command body; when `false`, disables automatic suggestions). `/sc reload` rebuilds commands without restarting."
     },
     example: `# Простая команда со свободным хвостом %args%
 command /hello:
@@ -5335,6 +5333,123 @@ animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_i
 command /lookwho:
 	send targeted player`,
     since: "1.1.0", related: ["expr-extended-110"]
+  },
+  {
+    id: "event-tab-complete", category: "events",
+    name: {
+      ru: "Автодополнение команды по Tab (on tab complete of /команда:)",
+      en: "Command Tab Completion Event (on tab complete of /command:)"
+    },
+    syntax: [
+      "on tab complete of /<команда>:",
+      "on tab complete of /<команда1> or /<команда2>:",
+      "on tab complete:"
+    ],
+    desc: {
+      ru: "Срабатывает на сервере каждый раз, когда игрок набирает аргументы указанной команды (или любой команды при `on tab complete:`) и запрашивает подсказки клавишей `Tab`.\n• Внутри события доступен **весь функционал ScriptCraft**: `player` (игрок, вводящий команду), проверки прав (`if player has permission \"td.admin\":`), переменные, списки `{list::*}`, вызовы функций и условия по уже введённым аргументам (`if arg-1 is \"arena\":`).\n• Контекстные значения: `arg-1`, `arg-2`, ... — уже набранные слова после имени команды; `%position%` (`%tab-position%`) — номер аргумента (1, 2, 3...), на котором сейчас стоит курсор; `%command%` — введённая команда или алиас.\n• `cancel event` или `clear tab completions` полностью скрывает подсказки.",
+      en: "Fires on the server whenever a player types arguments for the specified command (or any command with `on tab complete:`) and requests `Tab` suggestions.\n• Full **ScriptCraft runtime support** inside the handler: `player`, permission checks (`if player has permission \"td.admin\":`), variables, list variables `{list::*}`, functions, and conditions on previously typed arguments (`if arg-1 is \"arena\":`).\n• Context values: `arg-1`, `arg-2`, ... hold the typed tokens; `%position%` (`%tab-position%`) is the 1-based argument index currently being completed; `%command%` is the typed command/alias.\n• `cancel event` or `clear tab completions` hides all suggestions."
+    },
+    example: `on tab complete of /td:
+	set tab completions for position 1 to "join", "leave" and "top"
+	if player has permission "td.admin":
+		add "create", "delete" and "reload" to tab completions for position 1
+
+	if arg-1 is "join" or "delete":
+		set tab completions for position 2 to {td_arenas::*}
+	if arg-1 is "create":
+		set tab completions for position 3 to "тест" and "тест2"`,
+    since: "1.1.4", related: ["eff-tab-completions", "struct-auto-tab-complete", "struct-command", "cond-permission"]
+  },
+  {
+    id: "eff-tab-completions", category: "effects",
+    name: {
+      ru: "Управление подсказками Tab (set / add / remove / clear tab completions)",
+      en: "Modify Tab Completions (set / add / remove / clear tab completions)"
+    },
+    syntax: [
+      "set tab completions [for position <N>] to <знач1> [and|, <знач2> ...]",
+      "add <знач1> [and|, <знач2> ...] to tab completions [for position <N>]",
+      "remove <знач1> [and|, <знач2> ...] from tab completions [for position <N>]",
+      "clear tab completions [for position <N>]"
+    ],
+    desc: {
+      ru: "Задаёт, дополняет, фильтрует или очищает список вариантов автодополнения внутри `on tab complete`.\n• **Любые источники значений**: можно передавать строки в кавычках (`\"тест\" and \"тест2\"`), одиночные переменные (`{default_arena}`), **переменные-списки целиком** (`{arenas::*}` или `{-maps::*}` — все элементы списка развернутся автоматически!) и любые выражения.\n• **Точная позиция `for position <N>`**: указывает номер аргумента после команды (`1` — первый аргумент, `2` — второй, `3` — третий и т.д.). Номер позиции тоже может быть числом, переменной или выражением. Если `for position` не указан — действие применяется к текущей позиции курсора (`%position%`).\n• Автоматическая фильтрация по префиксу: игроку показываются те варианты из списка, которые начинаются с уже введённых букв.",
+      en: "Sets, appends to, removes from, or clears the suggestion list inside `on tab complete`.\n• **Flexible value sources**: accepts quoted strings (`\"test1\" and \"test2\"`), single variables (`{default_arena}`), **entire list variables** (`{arenas::*}` or `{-maps::*}` — automatically expands every element!), and arbitrary expressions.\n• **Position targeting `for position <N>`**: targets the 1-based argument index (`1`, `2`, `3`, ...). Omit `for position` to target the active cursor position (`%position%`).\n• Automatic prefix filtering matches suggestions against characters already typed by the player."
+    },
+    example: `on tab complete of /kit:
+	# Позиция 1: все наборы из переменной-списка + бонусный набор для VIP
+	set tab completions for position 1 to {kits::*}
+	if player has permission "server.vip":
+		add {vip_kits::*} and "legendary" to tab completions for position 1
+	remove "disabled_kit" from tab completions for position 1
+
+	# Позиция 3: фиксированные режимы + значение из переменной
+	set tab completions for position 3 to "тест" and "тест2" and {custom_mode}`,
+    since: "1.1.4", related: ["event-tab-complete", "struct-auto-tab-complete", "expr-variable"]
+  },
+  {
+    id: "struct-auto-tab-complete", category: "structures",
+    name: {
+      ru: "Умный auto tab complete: true/false и аргумент <offline player>",
+      en: "Smart auto tab complete: true/false & <offline player> Argument"
+    },
+    syntax: [
+      "command /<имя> <аргументы>:\n\tauto tab complete: true | false",
+      "command /<имя> <offline player> [text]:"
+    ],
+    desc: {
+      ru: "Два новых инструмента для объявления команд в **v1.1.4**:\n• **`auto tab complete: true | false`**: свойство внутри `command /...:`. При `true` встроенный анализатор AST автоматически исследует тело вашей команды и сам предлагает аргументы в чате:\n  — находит сравнения `if arg-1 is \"start\" or \"stop\":` и защитные проверки `if arg-2 is not \"main\": stop`;\n  — подтягивает живые значения и ключи из списков при `if {arenas::*} contains arg-2:` и `if {kits::*} has key arg-1:`;\n  — учитывает вложенные ветки и права игрока (`if arg-1 is \"admin\":` + `if player has permission \"...\":` предложат `arg-2` только подходящему игроку и только после ввода `admin`!);  \n  — распознаёт `arg-N parsed as player / offline player / item / world / boolean`. При `auto tab complete: false` все автоматические подсказки команды отключаются.\n• **Тип аргумента `<offline player>`**: предлагает в Tab-дополнении **только оффлайн-игроков** из кэша сервера (`usercache.json`, заходившие игроки, бан-лист), исключая тех, кто сейчас онлайн! Если ввести ник игрока, который сейчас в сети, команда сообщит об этом.",
+      en: "Two command upgrades in **v1.1.4**:\n• **`auto tab complete: true | false`**: command property inside `command /...:`. When `true`, ScriptCraft's AST analyzer inspects your command body and automatically suggests valid arguments:\n  — extracts literals/expressions from `if arg-1 is \"start\" or \"stop\":` and guard clauses `if arg-2 is not \"main\": stop`;\n  — expands live list values/keys from `if {arenas::*} contains arg-2:` and `if {kits::*} has key arg-1:`;\n  — prunes nested branches dynamically using previously typed arguments and player permissions (`if player has permission \"...\":`);\n  — detects `arg-N parsed as player / offline player / item / world / boolean`. Setting `false` disables all automatic suggestions.\n• **`<offline player>` argument type**: suggests **only offline players** known to the server (excluding anyone currently online) and rejects currently online nicknames when executed."
+    },
+    example: `# 1. Автоматический поиск возможных аргументов (auto tab complete: true)
+command /cutscene <player> <text>:
+	auto tab complete: true
+	if arg-2 is not "main" or "intro":
+		reply "&cДоступные катсцены: main, intro"
+		stop
+	play cutscene for arg-1 points "8 -45 49; 8 -45 30" for 6 seconds
+
+# 2. Команда строго для оффлайн-игроков (<offline player>)
+command /offnote <offline player> <text>:
+	permission: server.moder
+	set {join_note::%arg-1%} to arg-2
+	reply "&aЗаметка для оффлайн-игрока &f%arg-1% &aсохранена!"`,
+    since: "1.1.4", related: ["struct-command", "event-tab-complete", "eff-tab-completions", "expr-parsed-as"]
+  },
+  {
+    id: "expr-parsed-as", category: "expressions",
+    name: {
+      ru: "Приведение типов: <выражение> parsed as <тип> (player, offline player, integer...)",
+      en: "Type Parsing: <expression> parsed as <type> (player, offline player, integer...)"
+    },
+    syntax: [
+      "<выражение> parsed as player",
+      "<выражение> parsed as offline player",
+      "<выражение> parsed as integer | number | boolean | text | item | block | world"
+    ],
+    desc: {
+      ru: "Преобразует текстовое выражение (например, `arg-1` типа `<text>` или переменную `{input}`) в нужный игровой тип. Если преобразование невозможно — возвращает `<none>` (`is not set`), поэтому результат легко проверять через `if ... is set:`!\n• **`parsed as player`** (`online player`): ищет игрока **в сети** по нику или UUID. Если игрок онлайн — его сразу можно использовать как цель в любых эффектах и условиях (`heal arg-1 parsed as player`, `send \"Привет!\" to (arg-1 parsed as player)`, `if arg-1 parsed as player has permission \"vip\":`). Если игрока нет на сервере — вернёт `<none>`.\n• **`parsed as offline player`**: распознаёт профиль оффлайн-игрока (из `usercache.json` или валидный ник Minecraft), позволяя узнавать `uuid of (arg-1 parsed as offline player)`, проверять бан (`is banned`) или выдавать группы/права LuckPerms оффлайн.\n• **`parsed as integer` / `number` / `boolean` / `item` / `block` / `world`**: безопасно проверяет и приводит строку к целому/дробному числу, логическому значению, существующему предмету, блоку или загруженному миру сервера.",
+      en: "Parses a text value (such as a `<text>` command argument `arg-1` or `{input}` variable) into a target type, returning `<none>` (`is not set`) if invalid.\n• **`parsed as player`** (`online player`): resolves an **online** player by name or UUID. Works directly as a target in effects and conditions (`heal arg-1 parsed as player`, `if arg-1 parsed as player has permission \"vip\":`). Returns `<none>` if the player is offline.\n• **`parsed as offline player`**: resolves an offline/known player profile (`usercache.json` or valid MC username), supporting `uuid of (arg-1 parsed as offline player)`, `is banned`, and offline LuckPerms actions.\n• **`parsed as integer` / `number` / `boolean` / `item` / `block` / `world`**: safely validates and converts strings into numbers, booleans, registered items/blocks, or loaded dimensions."
+    },
+    example: `command /manage <text> [text]:
+	permission: 2
+	# Если arg-1 сейчас онлайн — лечим его напрямую!
+	set {-online_target} to arg-1 parsed as player
+	if {-online_target} is set:
+		if arg-2 parsed as integer is set:
+			heal {-online_target} by (arg-2 parsed as integer)
+		else:
+			heal {-online_target}
+		reply "&aОнлайн-игрок %{-online_target}% исцелён!"
+		stop
+
+	# Иначе пробуем обработать как оффлайн-игрока
+	set {-off_target} to arg-1 parsed as offline player
+	if {-off_target} is set:
+		reply "&eИгрок %{-off_target}% оффлайн (UUID: %uuid of (arg-1 parsed as offline player)%)"
+	else:
+		reply "&cНекорректный ник игрока: %arg-1%"`,
+    since: "1.1.4", related: ["struct-command", "struct-auto-tab-complete", "cond-var-set", "target-named"]
   }
   ]
 };

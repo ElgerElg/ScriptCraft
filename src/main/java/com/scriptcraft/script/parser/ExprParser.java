@@ -218,6 +218,10 @@ public final class ExprParser {
                 left = new Parsed(new Expression.LocationOffset(left.expression(), right.expression()), right.end());
                 continue;
             }
+            if (op.equals("parsed") && word(t, left.end() + 1).equals("as")) {
+                left = parseParsedAsTail(left.expression(), t, left.end());
+                continue;
+            }
             if (!op.equals("+") && !op.equals("-")) {
                 break;
             }
@@ -342,9 +346,48 @@ public final class ExprParser {
                 left = new Parsed(new Expression.LocationOffset(left.expression(), right.expression()), right.end());
                 continue;
             }
+            if (op.equals("parsed") && word(t, left.end() + 1).equals("as")) {
+                left = parseParsedAsTail(left.expression(), t, left.end());
+                continue;
+            }
             break;
         }
         return left;
+    }
+
+    static Parsed parseParsedAsTail(Expression inner, List<Token> t, int at) throws ParseException {
+        int typeIdx = at + 2;
+        if (typeIdx >= t.size()) {
+            throw new ParseException("need a type after 'parsed as' (player, offline player, integer, number, boolean, text, item, block, world)",
+                    "укажите тип после 'parsed as' (player, offline player, integer, number, boolean, text, item, block, world)");
+        }
+        String w1 = word(t, typeIdx);
+        String w2 = word(t, typeIdx + 1);
+        if ((w1.equals("a") || w1.equals("an")) && !w2.isEmpty()) {
+            typeIdx++;
+            w1 = w2;
+            w2 = word(t, typeIdx + 1);
+        }
+        if (w1.equals("online") && w2.equals("player")) {
+            return new Parsed(new Expression.ParsedAs(inner, "player"), typeIdx + 2);
+        }
+        if (w1.equals("offline") && w2.equals("player")) {
+            return new Parsed(new Expression.ParsedAs(inner, "offline_player"), typeIdx + 2);
+        }
+        return switch (w1) {
+            case "player" -> new Parsed(new Expression.ParsedAs(inner, "player"), typeIdx + 1);
+            case "offlineplayer", "offline_player" -> new Parsed(new Expression.ParsedAs(inner, "offline_player"), typeIdx + 1);
+            case "integer", "int" -> new Parsed(new Expression.ParsedAs(inner, "integer"), typeIdx + 1);
+            case "number", "double", "float", "num" -> new Parsed(new Expression.ParsedAs(inner, "number"), typeIdx + 1);
+            case "boolean", "bool" -> new Parsed(new Expression.ParsedAs(inner, "boolean"), typeIdx + 1);
+            case "text", "string" -> new Parsed(new Expression.ParsedAs(inner, "text"), typeIdx + 1);
+            case "item" -> new Parsed(new Expression.ParsedAs(inner, "item"), typeIdx + 1);
+            case "block" -> new Parsed(new Expression.ParsedAs(inner, "block"), typeIdx + 1);
+            case "world", "dimension" -> new Parsed(new Expression.ParsedAs(inner, "world"), typeIdx + 1);
+            default -> throw new ParseException(
+                    "unknown type '" + t.get(typeIdx).value() + "' after 'parsed as' (player, offline player, integer, number, boolean, text, item, block, world)",
+                    "неизвестный тип '" + t.get(typeIdx).value() + "' после 'parsed as' (доступные: player, offline player, integer, number, boolean, text, item, block, world)");
+        };
     }
 
     private static Parsed parsePrimaryAtom(List<Token> t, int i, boolean strict) throws ParseException {

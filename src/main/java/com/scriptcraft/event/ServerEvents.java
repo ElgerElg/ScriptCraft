@@ -86,6 +86,7 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onPlayerJoin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            com.scriptcraft.script.runtime.OfflinePlayers.remember(player);
             // Предметы из временных слотов, чьи define теперь настоящие, — на настоящие id (до отправки привязок).
             SlotMigration.onPlayerLogin(player);
             // Сначала манифест ресурсов: клиент начнёт докачку, пока скрипт приветствует игрока.
@@ -113,6 +114,7 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onPlayerQuit(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            com.scriptcraft.script.runtime.OfflinePlayers.remember(player);
             ScriptLoader.fireEvent(ScriptEvent.QUIT, player);
             InventoryWatch.forget(player);
             ResourceSync.onLogout(player);

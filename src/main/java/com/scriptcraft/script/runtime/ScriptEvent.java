@@ -93,6 +93,8 @@ public enum ScriptEvent {
     NPC_CLICK("npc click", true, "click npc", "right click npc", "npc interact"),
     /** ЛКМ / удар по фейковому NPC (on npc attack ["id"]:). %npc%, %npc_name%, %x%, %y%, %z%. */
     NPC_ATTACK("npc attack", true, "attack npc", "hit npc", "left click npc"),
+    /** Автодополнение команды по Tab (on tab complete [of /cmd]:). %command%, %args%, %position%, arg-1..N. */
+    TAB_COMPLETE("tab complete", true, "tab completion", "command tab complete"),
     /**
      * Скрипт загружен: старт сервера, /sc reload, /sc reload &lt;скрипт&gt;, /sc enable &lt;скрипт&gt;.
      * Срабатывает только у ЭТОГО скрипта (перезагрузка другого файла его не вызывает). Игрока в контексте нет.

@@ -57,7 +57,8 @@ public final class ExecutionContext {
             "sneaking", "sprinting", "key", "screen", "menu",
             "loop-player", "loop-index", "loop-value", "loop-number",
             "targeted", "location", "tool", "nl", "newline",
-            "prefix", "suffix", "group", "groups", "element"
+            "prefix", "suffix", "group", "groups", "element",
+            "position", "tab-position", "tab_position", "root_command"
     );
 
     private static final int MAX_EXPR_CACHE = 2048;
@@ -139,6 +140,10 @@ public final class ExecutionContext {
     private int functionDepth;
     /** cancel event — отменить отменяемое событие Forge (чат, ломание блока, урон...). */
     private boolean cancelled;
+    /** Позиция аргумента (1..N) и список вариантов в "on tab complete:". */
+    private int tabPosition;
+    @Nullable
+    private Map<Integer, List<String>> tabCompletions;
 
     public ExecutionContext(MinecraftServer server, @Nullable ServerPlayer player, @Nullable CommandSourceStack source) {
         this.server = server;
@@ -931,5 +936,81 @@ public final class ExecutionContext {
         } else if (player != null) {
             player.sendSystemMessage(text);
         }
+    }
+
+    // ------------------------------------------------------------------ tab complete
+
+    public void initTabComplete(int position, List<String> initial) {
+        this.tabPosition = Math.max(1, position);
+        this.tabCompletions = new LinkedHashMap<>();
+        this.tabCompletions.put(this.tabPosition, new java.util.ArrayList<>(initial));
+        setPlaceholder("position", Integer.toString(this.tabPosition));
+        setPlaceholder("tab-position", Integer.toString(this.tabPosition));
+        setPlaceholder("tab_position", Integer.toString(this.tabPosition));
+    }
+
+    public int tabPosition() {
+        return tabPosition;
+    }
+
+    public void setTabCompletions(int pos, List<String> values) {
+        if (tabCompletions == null) {
+            tabCompletions = new LinkedHashMap<>();
+        }
+        int targetPos = pos <= 0 ? Math.max(1, tabPosition) : pos;
+        java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
+        for (String v : values) {
+            if (v != null && !v.isEmpty() && !v.equals("<none>")) {
+                unique.add(v);
+            }
+        }
+        tabCompletions.put(targetPos, new java.util.ArrayList<>(unique));
+    }
+
+    public void addTabCompletions(int pos, List<String> values) {
+        if (tabCompletions == null) {
+            tabCompletions = new LinkedHashMap<>();
+        }
+        int targetPos = pos <= 0 ? Math.max(1, tabPosition) : pos;
+        List<String> list = tabCompletions.computeIfAbsent(targetPos, k -> new java.util.ArrayList<>());
+        for (String v : values) {
+            if (v != null && !v.isEmpty() && !v.equals("<none>") && !list.contains(v)) {
+                list.add(v);
+            }
+        }
+    }
+
+    public void removeTabCompletions(int pos, List<String> values) {
+        if (tabCompletions == null) {
+            return;
+        }
+        int targetPos = pos <= 0 ? Math.max(1, tabPosition) : pos;
+        List<String> list = tabCompletions.get(targetPos);
+        if (list == null || list.isEmpty()) {
+            return;
+        }
+        for (String want : values) {
+            if (want == null) continue;
+            list.removeIf(x -> x.equalsIgnoreCase(want));
+        }
+    }
+
+    public void clearTabCompletions(int pos) {
+        if (tabCompletions == null) {
+            return;
+        }
+        if (pos <= 0) {
+            tabCompletions.clear();
+        } else {
+            tabCompletions.put(pos, new java.util.ArrayList<>());
+        }
+    }
+
+    public List<String> tabCompletionsForCurrentPosition() {
+        if (cancelled || tabCompletions == null) {
+            return List.of();
+        }
+        List<String> list = tabCompletions.get(Math.max(1, tabPosition));
+        return list == null ? List.of() : List.copyOf(list);
     }
 }

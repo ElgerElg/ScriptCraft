@@ -52,15 +52,59 @@ final class TargetParser {
             return null;
         }
         Token tok = t.get(i);
+        if (!tok.quoted() && word(t, i).equals("(")) {
+            int depth = 0;
+            int close = -1;
+            for (int k = i; k < t.size(); k++) {
+                String kw = word(t, k);
+                if (kw.equals("(")) depth++;
+                else if (kw.equals(")")) {
+                    depth--;
+                    if (depth == 0) {
+                        close = k;
+                        break;
+                    }
+                }
+            }
+            if (close > i + 1) {
+                ExprParser.Parsed inner = ExprParser.parse(t.subList(i + 1, close), 0);
+                if (inner.end() == close - i - 1) {
+                    if (word(t, close + 1).equals("parsed") && word(t, close + 2).equals("as")) {
+                        return matchParsedPlayerTail(inner.expression(), t, close + 1);
+                    }
+                    if (inner.expression() instanceof Expression.ParsedAs pa
+                            && (pa.kind().equals("player") || pa.kind().equals("offline_player"))) {
+                        return new Parsed(new Target.Named(pa), close + 1);
+                    }
+                }
+            }
+            return null;
+        }
         if (tok.quoted()) {
+            if (word(t, i + 1).equals("parsed") && word(t, i + 2).equals("as")) {
+                return matchParsedPlayerTail(new Expression.Text(tok.value()), t, i + 1);
+            }
             return new Parsed(new Target.Named(new Expression.Text(tok.value())), i + 1);
         }
         String v = tok.value();
         String w = v.toLowerCase(Locale.ROOT);
+        if ((w.equals("arg") || w.equals("argument")) && word(t, i + 1).matches("[1-9]\\d*")) {
+            Expression argExpr = new Expression.Arg(Integer.parseInt(word(t, i + 1)), null);
+            if (word(t, i + 2).equals("parsed") && word(t, i + 3).equals("as")) {
+                return matchParsedPlayerTail(argExpr, t, i + 2);
+            }
+            return new Parsed(new Target.Named(argExpr), i + 2);
+        }
+        if (w.equals("offline") && word(t, i + 1).equals("player-argument")) {
+            return new Parsed(new Target.Named(new Expression.Arg(0, com.scriptcraft.script.runtime.ArgType.OFFLINE)), i + 2);
+        }
         if (v.length() > 2 && v.startsWith("{") && v.endsWith("}")) {
             String inner = v.substring(1, v.length() - 1).strip();
             if (inner.endsWith("::*") && inner.length() > 3) {
                 return new Parsed(new Target.VarList(inner.substring(0, inner.length() - 3)), i + 1);
+            }
+            if (word(t, i + 1).equals("parsed") && word(t, i + 2).equals("as")) {
+                return matchParsedPlayerTail(ScriptParser.expression(tok), t, i + 1);
             }
             return new Parsed(new Target.Named(ScriptParser.expression(tok)), i + 1);
         }
@@ -149,8 +193,26 @@ final class TargetParser {
             Parsed center = required(t, k + 1, "players in radius N of <цель>");
             return new Parsed(new Target.InRadius(radius, center.target(), other), center.end());
         }
-        // Любое другое слово — имя игрока (как раньше: heal Steve, heal %args%).
+        // Любое другое слово — имя игрока (как раньше: heal Steve, heal %args%), либо <слово> parsed as [offline] player.
+        if (word(t, i + 1).equals("parsed") && word(t, i + 2).equals("as")) {
+            return matchParsedPlayerTail(ScriptParser.expression(tok), t, i + 1);
+        }
         return new Parsed(new Target.Named(ScriptParser.expression(tok)), i + 1);
+    }
+
+    /**
+     * Если после базового выражения стоит {@code parsed as [online|offline] player}, возвращает цель-игрока;
+     * если там другой тип ({@code parsed as integer}, {@code parsed as number} и т.д.), возвращает {@code null},
+     * чтобы разбор ушёл в {@link ExprParser}.
+     */
+    @Nullable
+    private static Parsed matchParsedPlayerTail(Expression base, List<Token> t, int at) throws ParseException {
+        ExprParser.Parsed pa = ExprParser.parseParsedAsTail(base, t, at);
+        if (pa.expression() instanceof Expression.ParsedAs parsed
+                && (parsed.kind().equals("player") || parsed.kind().equals("offline_player"))) {
+            return new Parsed(new Target.Named(parsed), pa.end());
+        }
+        return null;
     }
 
     /**

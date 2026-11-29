@@ -471,6 +471,12 @@ public final class ScriptLoader {
         ExecutionContext ctx = new ExecutionContext(source.getServer(), source.getPlayer(), source);
         if (types.isEmpty()) {
             ctx.setPlaceholder("args", rawArgs == null ? "" : rawArgs);
+            List<Object> split = com.scriptcraft.command.CommandTabCompleter.splitRawArgs(rawArgs);
+            if (!split.isEmpty()) {
+                List<ArgType> textTypes = java.util.Collections.nCopies(split.size(), ArgType.TEXT);
+                ctx.setCommandArguments(textTypes, split);
+                ctx.setPlaceholder("args", rawArgs == null ? "" : rawArgs);
+            }
         } else {
             ctx.setCommandArguments(types, values);
         }

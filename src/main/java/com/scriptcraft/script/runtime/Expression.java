@@ -77,6 +77,15 @@ public interface Expression {
                 e = target.first(ctx);
             }
             if (e == null) {
+                if ((prop == Prop.UUID || prop == Prop.NAME) && target instanceof Target.Named named) {
+                    Object raw = named.name().evaluate(ctx);
+                    if (raw != null) {
+                        OfflinePlayers.Ref ref = OfflinePlayers.parseOfflinePlayer(ctx.server(), toText(raw));
+                        if (ref != null) {
+                            return prop == Prop.UUID ? ref.uuid().toString() : ref.name();
+                        }
+                    }
+                }
                 return null;
             }
             ServerPlayer p = e instanceof ServerPlayer sp ? sp : null;
@@ -1010,10 +1019,148 @@ public interface Expression {
         }
     }
 
+    /** <выражение> parsed as <тип> (player, offline player, integer, number, boolean, text, item, block, world). */
+    record ParsedAs(Expression source, String kind) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            Object raw = source.evaluate(ctx);
+            if (raw == null) {
+                return null;
+            }
+            return switch (kind) {
+                case "player" -> {
+                    if (ctx.server() == null) {
+                        yield null;
+                    }
+                    if (raw instanceof ServerPlayer sp) {
+                        ServerPlayer live = ctx.server().getPlayerList().getPlayer(sp.getUUID());
+                        yield live != null ? live.getGameProfile().getName() : null;
+                    }
+                    String clean = toText(raw).strip();
+                    if (clean.isEmpty() || clean.equals("<none>")) {
+                        yield null;
+                    }
+                    ServerPlayer byName = ctx.server().getPlayerList().getPlayerByName(clean);
+                    if (byName != null) {
+                        yield byName.getGameProfile().getName();
+                    }
+                    try {
+                        ServerPlayer byId = ctx.server().getPlayerList().getPlayer(java.util.UUID.fromString(clean));
+                        yield byId != null ? byId.getGameProfile().getName() : null;
+                    } catch (IllegalArgumentException ignored) {
+                        yield null;
+                    }
+                }
+                case "offline_player" -> {
+                    if (raw instanceof ServerPlayer sp) {
+                        yield sp.getGameProfile().getName();
+                    }
+                    if (raw instanceof OfflinePlayers.Ref ref) {
+                        yield ref.name();
+                    }
+                    OfflinePlayers.Ref ref = OfflinePlayers.parseOfflinePlayer(ctx.server(), toText(raw));
+                    yield ref != null ? ref.name() : null;
+                }
+                case "integer" -> {
+                    if (raw instanceof Number n) {
+                        double d = n.doubleValue();
+                        yield Double.isFinite(d) ? (double) n.longValue() : null;
+                    }
+                    String s = toText(raw).strip();
+                    if (s.isEmpty() || s.equals("<none>")) {
+                        yield null;
+                    }
+                    try {
+                        yield (double) Long.parseLong(s);
+                    } catch (NumberFormatException e) {
+                        try {
+                            double d = Double.parseDouble(s);
+                            yield (Double.isFinite(d) && d == Math.rint(d)) ? d : null;
+                        } catch (NumberFormatException e2) {
+                            yield null;
+                        }
+                    }
+                }
+                case "number" -> toNumber(raw);
+                case "boolean" -> {
+                    if (raw instanceof Boolean b) {
+                        yield b;
+                    }
+                    yield switch (toText(raw).strip().toLowerCase(Locale.ROOT)) {
+                        case "true", "yes", "on", "1" -> Boolean.TRUE;
+                        case "false", "no", "off", "0" -> Boolean.FALSE;
+                        default -> null;
+                    };
+                }
+                case "text" -> {
+                    String s = toText(raw);
+                    yield "<none>".equals(s) ? null : s;
+                }
+                case "item" -> {
+                    String s = toText(raw).strip();
+                    if (s.isEmpty() || s.equals("<none>")) {
+                        yield null;
+                    }
+                    yield ItemResolver.resolve(s)
+                            .map(com.scriptcraft.registry.Bindings.Snapshot::logicalItemId)
+                            .orElse(null);
+                }
+                case "block" -> {
+                    String s = toText(raw).strip().toLowerCase(Locale.ROOT);
+                    if (s.isEmpty() || s.equals("<none>")) {
+                        yield null;
+                    }
+                    var snap = com.scriptcraft.registry.Bindings.current();
+                    String candidatesId = s.contains(":") ? s : "scriptcraft:" + s;
+                    if (snap.realBlock(s) != null || snap.blockSlots().containsKey(s)) {
+                        yield s;
+                    }
+                    if (!s.contains(":") && (snap.realBlock(candidatesId) != null || snap.blockSlots().containsKey(candidatesId))) {
+                        yield candidatesId;
+                    }
+                    ResourceLocation rl = ResourceLocation.tryParse(s.contains(":") ? s : "minecraft:" + s);
+                    if (rl == null || !ForgeRegistries.BLOCKS.containsKey(rl)) {
+                        yield null;
+                    }
+                    var blk = ForgeRegistries.BLOCKS.getValue(rl);
+                    yield blk != null ? com.scriptcraft.registry.Bindings.Snapshot.logicalBlockId(blk) : null;
+                }
+                case "world" -> {
+                    if (ctx.server() == null) {
+                        yield null;
+                    }
+                    String s = toText(raw).strip();
+                    if (s.isEmpty() || s.equals("<none>")) {
+                        yield null;
+                    }
+                    String wId = worldId(s);
+                    ResourceLocation rl = ResourceLocation.tryParse(wId);
+                    if (rl == null) {
+                        yield null;
+                    }
+                    for (net.minecraft.server.level.ServerLevel lvl : ctx.server().getAllLevels()) {
+                        if (lvl.dimension().location().equals(rl)
+                                || lvl.dimension().location().getPath().equalsIgnoreCase(rl.getPath())) {
+                            yield lvl.dimension().location().toString();
+                        }
+                    }
+                    yield null;
+                }
+                default -> null;
+            };
+        }
+    }
+
     /** Значение -> текст для вывода: 5.0 -> "5", null -> "<none>" (как в Skript). */
     static String toText(@Nullable Object value) {
         if (value == null) {
             return "<none>";
+        }
+        if (value instanceof ServerPlayer sp) {
+            return sp.getGameProfile().getName();
+        }
+        if (value instanceof OfflinePlayers.Ref ref) {
+            return ref.name();
         }
         ScriptLocation location = ScriptLocation.decode(value);
         if (location != null) {

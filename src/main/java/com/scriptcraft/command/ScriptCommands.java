@@ -341,6 +341,7 @@ public final class ScriptCommands {
             if (def == null || def.arguments().isEmpty()) {
                 root.executes(ctx -> ScriptLoader.runCommand(name, ctx.getSource(), "", List.of(), List.of()));
                 root.then(Commands.argument("args", StringArgumentType.greedyString())
+                        .suggests((ctx, builder) -> CommandTabCompleter.suggest(name, ctx, builder))
                         .executes(ctx -> ScriptLoader.runCommand(name, ctx.getSource(),
                                 StringArgumentType.getString(ctx, "args"), List.of(), List.of())));
             } else {
@@ -348,6 +349,69 @@ public final class ScriptCommands {
             }
             dispatcher.register(root);
             REGISTERED.add(name);
+        }
+        hookExternalTabCompleteTargets(dispatcher);
+    }
+
+    private static final java.util.Map<com.mojang.brigadier.tree.ArgumentCommandNode<?, ?>, SuggestionProvider<CommandSourceStack>> WRAPPED_EXTERNAL =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    /** Если в скрипте объявлен "on tab complete of /чужая_команда:", оборачиваем её аргументы без потери ванильных подсказок. */
+    @SuppressWarnings("unchecked")
+    private static void hookExternalTabCompleteTargets(CommandDispatcher<CommandSourceStack> dispatcher) {
+        var handlers = ScriptLoader.getProgram().eventHandlers(com.scriptcraft.script.runtime.ScriptEvent.TAB_COMPLETE);
+        if (handlers.isEmpty()) {
+            return;
+        }
+        Set<String> externalTargets = new HashSet<>();
+        for (var h : handlers) {
+            if (h.filter() == null || h.filter().equals("*") || h.filter().equals("any")) {
+                continue;
+            }
+            for (String part : h.filter().split(",")) {
+                String c = part.strip();
+                if (!c.isEmpty() && !REGISTERED.contains(c) && !ROOTS.contains(c)) {
+                    externalTargets.add(c);
+                }
+            }
+        }
+        if (externalTargets.isEmpty()) {
+            return;
+        }
+        try {
+            Field customField = com.mojang.brigadier.tree.ArgumentCommandNode.class.getDeclaredField("customSuggestions");
+            customField.setAccessible(true);
+            for (String ext : externalTargets) {
+                var node = dispatcher.getRoot().getChild(ext);
+                if (node != null) {
+                    wrapNodeChildren(node, ext, customField);
+                }
+            }
+        } catch (ReflectiveOperationException ignored) {
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void wrapNodeChildren(com.mojang.brigadier.tree.CommandNode<CommandSourceStack> parent,
+                                         String rootName, Field customField) throws IllegalAccessException {
+        for (var child : parent.getChildren()) {
+            if (child instanceof com.mojang.brigadier.tree.ArgumentCommandNode<CommandSourceStack, ?> argNode) {
+                if (!WRAPPED_EXTERNAL.containsKey(argNode)) {
+                    SuggestionProvider<CommandSourceStack> orig =
+                            (SuggestionProvider<CommandSourceStack>) customField.get(argNode);
+                    WRAPPED_EXTERNAL.put(argNode, orig);
+                    SuggestionProvider<CommandSourceStack> wrapper = (ctx, builder) -> {
+                        var res = CommandTabCompleter.suggest(rootName, ctx, builder);
+                        if (!ScriptLoader.getProgram().eventHandlers(com.scriptcraft.script.runtime.ScriptEvent.TAB_COMPLETE).isEmpty()) {
+                            return res;
+                        }
+                        SuggestionProvider<CommandSourceStack> saved = WRAPPED_EXTERNAL.get(argNode);
+                        return saved != null ? saved.getSuggestions(ctx, builder) : argNode.listSuggestions(ctx, builder);
+                    };
+                    customField.set(argNode, wrapper);
+                }
+            }
+            wrapNodeChildren(child, rootName, customField);
         }
     }
 
@@ -392,7 +456,8 @@ public final class ScriptCommands {
                 break;
             }
         }
-        var next = Commands.argument("a" + index, argumentType(spec.type(), lastTyped));
+        var next = Commands.argument("a" + index, argumentType(spec.type(), lastTyped))
+                .suggests((ctx, builder) -> CommandTabCompleter.suggest(name, ctx, builder));
         attachArguments(next, name, specs, index + 1);
         parent.then(next);
     }
@@ -404,8 +469,29 @@ public final class ScriptCommands {
             if (specs.get(i).isLiteral()) {
                 continue;
             }
-            types.add(specs.get(i).type());
-            values.add(readArgument(ctx, specs.get(i).type(), "a" + i));
+            ArgType argType = specs.get(i).type();
+            Object val = readArgument(ctx, argType, "a" + i);
+            if (argType == ArgType.OFFLINE && val instanceof String s && !s.isBlank()) {
+                var srv = ctx.getSource().getServer();
+                if (com.scriptcraft.script.runtime.OfflinePlayers.isOnline(srv, s)) {
+                    boolean ru = "ru".equalsIgnoreCase(ScriptCraftConfig.language());
+                    Feedback.failText(ctx.getSource(), ru
+                            ? "Игрок '" + s + "' сейчас в сети (аргумент <offline player> принимает только оффлайн-игроков)!"
+                            : "Player '" + s + "' is currently online (<offline player> only accepts offline players)!");
+                    return 0;
+                }
+                var resolved = com.scriptcraft.script.runtime.OfflinePlayers.resolveStrictlyOffline(srv, s);
+                if (resolved == null) {
+                    boolean ru = "ru".equalsIgnoreCase(ScriptCraftConfig.language());
+                    Feedback.failText(ctx.getSource(), ru
+                            ? "Некорректный оффлайн-ник '" + s + "'"
+                            : "Invalid offline player name '" + s + "'");
+                    return 0;
+                }
+                val = resolved.name();
+            }
+            types.add(argType);
+            values.add(val);
         }
         return ScriptLoader.runCommand(name, ctx.getSource(), null, types, values);
     }
@@ -415,7 +501,7 @@ public final class ScriptCommands {
             case TEXT -> last ? StringArgumentType.greedyString() : StringArgumentType.string();
             case DATE -> StringArgumentType.string();
             case PLAYER -> EntityArgument.player();
-            case OFFLINE -> GameProfileArgument.gameProfile();
+            case OFFLINE -> StringArgumentType.word();
             case INTEGER -> IntegerArgumentType.integer();
             case NUMBER -> DoubleArgumentType.doubleArg();
             case BOOLEAN -> BoolArgumentType.bool();
@@ -444,10 +530,7 @@ public final class ScriptCommands {
             case TEXT -> StringArgumentType.getString(ctx, id);
             case DATE -> dateText(StringArgumentType.getString(ctx, id));
             case PLAYER -> EntityArgument.getPlayer(ctx, id).getGameProfile().getName();
-            case OFFLINE -> {
-                Collection<com.mojang.authlib.GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, id);
-                yield profiles.isEmpty() ? "" : profiles.iterator().next().getName();
-            }
+            case OFFLINE -> StringArgumentType.getString(ctx, id);
             case INTEGER -> (double) IntegerArgumentType.getInteger(ctx, id);
             case NUMBER -> DoubleArgumentType.getDouble(ctx, id);
             case BOOLEAN -> BoolArgumentType.getBool(ctx, id);

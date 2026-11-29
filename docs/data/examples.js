@@ -7563,5 +7563,125 @@ function OpenTacticalPanel(p: player):
       ]
     },
     related: ["hud-create", "hud-animate-tween", "hud-waypoints", "hud-radial-smooth-trail", "hud-overlays-combat", "hud-reactive-sources", "screen-uniform-style"]
+  },
+  {
+    id: "tab-complete-114",
+    title: {
+      ru: "Умный Tab Complete, auto tab complete, offline player и parsed as (1.1.4)",
+      en: "Smart Tab Complete, auto tab complete, offline player & parsed as (1.1.4)"
+    },
+    intro: {
+      ru: "Полный пример новых возможностей команд версии 1.1.4: ручное управление подсказками в on tab complete of /td: с проверкой прав и подстановкой списков {list::*}, автоматический анализ аргументов auto tab complete: true, тип <offline player> только для оффлайн-ников и приведение типов через parsed as.",
+      en: "Complete showcase of v1.1.4 command features: dynamic suggestions via on tab complete of /td: with permission checks and {list::*} expansion, AST-powered auto tab complete: true, the offline-only <offline player> argument type, and safe type casting via parsed as."
+    },
+    blocks: [
+      {
+        lang: "sc",
+        title: {
+          ru: "scripts/smart_commands_114.sc — команды, Tab Complete и parsed as",
+          en: "scripts/smart_commands_114.sc — commands, Tab Complete & parsed as"
+        },
+        code: `# =====================================================================
+# Умные команды, Tab Complete, offline player и parsed as (v1.1.4)
+# =====================================================================
+
+on load:
+	if {td_arenas::*} is empty:
+		add "desert" to {td_arenas::*}
+		add "cyber_city" to {td_arenas::*}
+		add "frost_peak" to {td_arenas::*}
+	set {td_default_mode} to "normal"
+
+# 1. Динамический Tab Completer с правами, списками и позициями
+command /td <text> [text] [text]:
+	executable by: players and console
+	if arg-1 is not set:
+		reply "&eИспользование: /td <join|leave|create|reward> ..."
+		stop
+	if arg-1 is "join":
+		reply "&aПодключение к арене &f%arg-2% &7(режим: %arg-3%)..."
+	else if arg-1 is "create":
+		if player does not have permission "td.admin":
+			reply "&cНет прав td.admin!"
+			stop
+		add arg-2 to {td_arenas::*}
+		reply "&aАрена &f%arg-2% &aсоздана (шаблон: &e%arg-3%&a)!"
+
+on tab complete of /td:
+	# Позиция 1: базовые подкоманды всем + админские только при наличии права
+	set tab completions for position 1 to "join" and "leave"
+	if player has permission "td.admin":
+		add "create" and "delete" to tab completions for position 1
+
+	# Позиция 2: живой список арен прямо из переменной {td_arenas::*}
+	if arg-1 is "join" or "delete":
+		set tab completions for position 2 to {td_arenas::*}
+
+	# Позиция 3: строки, переменные и списки
+	if arg-1 is "join":
+		set tab completions for position 3 to {td_default_mode} and "hardcore" and "insane"
+	if arg-1 is "create" and player has permission "td.admin":
+		set tab completions for position 3 to "тест" and "тест2"
+
+# 2. Автоматический Tab Complete (движок сам находит варианты arg-1 и arg-2 в коде!)
+command /stage <text> [text]:
+	auto tab complete: true
+	if arg-1 is "cutscene":
+		if arg-2 is not "main" or "boss_intro" or "ending":
+			reply "&cДоступные сцены: main, boss_intro, ending"
+			stop
+		reply "&bЗапуск сцены: %arg-2%"
+	else if arg-1 is "weather":
+		if arg-2 is "clear" or "rain" or "thunder":
+			reply "&bПогода переключена на %arg-2%"
+
+# 3. Команда с <offline player> (в Tab предлагаются ТОЛЬКО игроки не в сети!)
+command /offmail <offline player> <text>:
+	set {offline_mail::%arg-1%} to "&eОт %player%: &f%arg-2%"
+	reply "&aПисьмо для оффлайн-игрока &f%arg-1% &aдоставлено в ящик!"
+
+on join:
+	if {offline_mail::%player%} is set:
+		send "&6[Почта] %{offline_mail::%player%}%" to player
+		delete {offline_mail::%player%}
+
+# 4. Приведение типов <выражение> parsed as <тип>
+command /bonus <text> <text>:
+	permission: 2
+	set {-amount} to arg-2 parsed as integer
+	if {-amount} is not set:
+		reply "&cВторой аргумент должен быть целым числом, а не '%arg-2%'!"
+		stop
+
+	# Проверяем: онлайн ли игрок, указанный в текстовом arg-1?
+	set {-online_p} to arg-1 parsed as player
+	if {-online_p} is set:
+		add {-amount} to {coins::%{-online_p}%}
+		send "&aВам начислено +%{-amount}% монет!" to {-online_p}
+		reply "&aНачислено онлайн-игроку %{-online_p}%."
+		stop
+
+	# Если не в сети — разбираем как offline player
+	set {-off_p} to arg-1 parsed as offline player
+	if {-off_p} is set:
+		add {-amount} to {coins::%{-off_p}%}
+		reply "&eИгрок %{-off_p}% сейчас оффлайн (UUID: %uuid of (arg-1 parsed as offline player)%), монеты зачислены на счёт!"
+	else:
+		reply "&cНекорректное имя игрока: %arg-1%"`
+      }
+    ],
+    notes: {
+      ru: [
+        "В on tab complete of /td: можно комбинировать обычные строки, одиночные переменные и списки {list::*}, а также проверять права игрока через if player has permission.",
+        "Свойство auto tab complete: true само анализирует условия if arg-1 / arg-2 и списки в теле команды.",
+        "Тип <offline player> предлагает в Tab только тех игроков, которые сейчас не в сети, а parsed as player / offline player / integer позволяет гибко проверять текстовые аргументы."
+      ],
+      en: [
+        "Inside on tab complete of /td:, mix strings, single variables, and {list::*} variables freely, gated by player permissions.",
+        "auto tab complete: true automatically discovers valid argument values by analyzing if conditions and lists in the command body.",
+        "<offline player> suggests only players who are currently offline, while parsed as player / offline player / integer safely converts text arguments."
+      ]
+    },
+    related: ["event-tab-complete", "eff-tab-completions", "struct-auto-tab-complete", "expr-parsed-as", "struct-command"]
   }
 ];

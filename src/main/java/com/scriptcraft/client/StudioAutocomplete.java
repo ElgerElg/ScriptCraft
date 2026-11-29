@@ -81,6 +81,8 @@ public final class StudioAutocomplete {
         ev("on respawn:", "%player%", "on player respawn возрождение");
         ev("on chat:", "cancel, %message%", "on player chat message чат");
         ev("on command:", "cancel, %command%, %args%", "on player command cmd команда");
+        ev("on tab complete of /$0:", "on tab complete of /<команда>:", "%position%, arg-1, set tab completions", "on tab complete completion command таб автодополнение команды");
+        ev("on tab complete:", "глобальный tab complete", "%command%, %position%, arg-1", "on tab complete completion таб");
         ev("on damage:", "cancel, %damage%, %attacker%, %cause%", "on player damage hurt урон");
         ev("on attack:", "cancel, %victim%, %attacker%", "on player attack hit удар атака");
         ev("on kill:", "%victim%, %attacker%, %cause%", "on player kill entity death убийство");
@@ -126,6 +128,7 @@ public final class StudioAutocomplete {
 
         // ==================== СТРУКТУРЫ ВЕРХНЕГО УРОВНЯ ====================
         TOP_STRUCTURES.add(new Spec("command /$0 [text]:", "command /<имя> [аргументы]:", "CMD", COL_FLOW, "команда чата", "command cmd команда"));
+        TOP_STRUCTURES.add(new Spec("command /$0 <offline player>:", "command /<имя> <offline player>:", "CMD", COL_FLOW, "команда для оффлайн-игроков", "command offline player оффлайн игрок"));
         TOP_STRUCTURES.add(new Spec("every $0 seconds:", "every <N> seconds:", "TMR", COL_FLOW, "таймер (сек)", "every seconds timer периодически"));
         TOP_STRUCTURES.add(new Spec("every $0 ticks:", "every <N> ticks:", "TMR", COL_FLOW, "таймер (тики)", "every ticks timer тики"));
         TOP_STRUCTURES.add(new Spec("function $0(p: player):", "function Name(p: player):", "FUN", COL_FUNC, "объявление функции", "function def функция"));
@@ -267,6 +270,11 @@ public final class StudioAutocomplete {
         eff("set scoreboard line $0 to \"\" for player", "set scoreboard line <1..15> to \"...\" for <цель>", "строка скорборда", "set scoreboard line");
         eff("execute console command \"$0\"", "execute console command \"...\"", "команда от консоли", "execute console make player command");
         eff("make player execute command \"$0\"", "make <цель> execute command \"...\"", "команда от имени игрока", "make player execute command");
+        eff("auto tab complete: true", "auto tab complete: true|false", "умный авто-таб аргументов команды", "auto tab complete command property автодополнение");
+        eff("set tab completions for position $0 to \"\"", "set tab completions [for position N] to ...", "задать варианты Tab на позиции N", "set tab completions position таб автодополнение");
+        eff("add $0 to tab completions for position 1", "add <знач | {list::*}> to tab completions [for position N]", "добавить в варианты Tab", "add to tab completions list position таб");
+        eff("remove $0 from tab completions for position 1", "remove <знач> from tab completions [for position N]", "убрать вариант из Tab", "remove from tab completions таб");
+        eff("clear tab completions", "clear tab completions [for position N]", "очистить подсказки Tab", "clear delete tab completions таб");
         eff("add group \"$0\" to player", "add group \"<группа>\" to <цель>", "LuckPerms группа", "add remove set group grant revoke permission prefix suffix luckperms");
 
         // Кастомные GUI-экраны и HUD
@@ -387,10 +395,14 @@ public final class StudioAutocomplete {
         expr("substring of $0 from 1 to 5", "substring of <текст> from <A> to <B>", "срез строки", "substring replace string");
         expr("nbt of player's tool", "SNBT предмета в руке", "nbt of slot player's tool inventory");
         expr("group of player", "основная группа LuckPerms", "group groups prefix suffix meta of player");
+        expr("arg-1 parsed as player", "<выражение> parsed as player", "привести текст к онлайн-игроку", "parsed as player online ник игрок");
+        expr("arg-1 parsed as offline player", "<выражение> parsed as offline player", "привести текст к оффлайн-профилю", "parsed as offline player оффлайн игрок");
+        expr("arg-1 parsed as integer", "<выражение> parsed as integer|number|boolean|item|world", "привести текст к типу", "parsed as integer number boolean item block world число предмет");
 
         // ==================== ПЛЕЙСХОЛДЕРЫ (%...%) ====================
         ph("%player%", "имя игрока", "join quit chat death move");
         ph("%online%", "онлайн сервера", "");
+        ph("%position%", "номер текущего аргумента в on tab complete", "tab complete");
         ph("%arg-1%", "1-й аргумент команды", "command");
         ph("%arg-2%", "2-й аргумент команды", "command");
         ph("%args%", "все аргументы команды", "command");

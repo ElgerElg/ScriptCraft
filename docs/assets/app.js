@@ -46,7 +46,7 @@
       "copy.fail": "Ошибка",
       "ex.eyebrow": "Готовые проекты · v{v}",
       "ex.title": "Примеры скриптов",
-      "ex.sub": "Полноценные мини-игры, тактический HUD 1.1.0, 3D-модели и меню — скопируйте в Studio и выполните /sc reload.",
+      "ex.sub": "Полноценные мини-игры, Tab-дополнение 1.1.4, тактический HUD, 3D-модели и меню — скопируйте в Studio и выполните /sc reload.",
       "ex.notes": "Обратите внимание",
       "ex.related": "Используемый синтаксис:",
       "foot": "ScriptCraft — скриптовый движок и внутриигровая Studio для Minecraft Forge 1.20.1 · v{v}"
@@ -89,7 +89,7 @@
       "copy.fail": "Failed",
       "ex.eyebrow": "Ready-to-run showcases · v{v}",
       "ex.title": "Script examples",
-      "ex.sub": "Complete minigames, Tactical HUD 1.1.0, 3D entities, and menus — paste into Studio and run /sc reload.",
+      "ex.sub": "Complete minigames, Tab Complete 1.1.4, Tactical HUD, 3D entities, and menus — paste into Studio and run /sc reload.",
       "ex.notes": "Good to know",
       "ex.related": "Used syntax:",
       "foot": "ScriptCraft — scripting engine & in-game Studio for Minecraft Forge 1.20.1 · v{v}"
@@ -106,7 +106,7 @@
 
   SC.lang = store("sc-lang") === "en" ? "en" : (store("sc-lang") === "ru" ? "ru" : "ru");
   SC.ver = function () {
-    return (window.SC_DOCS && window.SC_DOCS.syntax && window.SC_DOCS.syntax.version) || "1.1.0";
+    return (window.SC_DOCS && window.SC_DOCS.syntax && window.SC_DOCS.syntax.version) || "1.1.4";
   };
 
   SC.t = function (key, vars) {
@@ -205,7 +205,7 @@
   };
 
   // Syntax Highlighter (.sc / .toml / .json)
-  var KW = "on|command|permission|aliases|executable|by|function|return|if|else|while|loop|every|wait|stop|cancel|event|define|block|item|entity|namespace|modid|open|screen|create|hud|animate|group|waypoint|vignette|crosshair|hitmarker|cutscene|to|from|of|in|radius|is|not|set|for|seconds|ticks|at|size|texture|anchor|color|gradient|border|radius|shadow|blur|layer|smooth|trail|marquee|run|close|keep|all|other|players";
+  var KW = "on|command|permission|aliases|executable|by|auto|tab|complete|completions|position|parsed|as|offline|function|return|if|else|while|loop|every|wait|stop|cancel|event|define|block|item|entity|namespace|modid|open|screen|create|hud|animate|group|waypoint|vignette|crosshair|hitmarker|cutscene|to|from|of|in|radius|is|not|set|for|seconds|ticks|at|size|texture|anchor|color|gradient|border|radius|shadow|blur|layer|smooth|trail|marquee|run|close|keep|all|other|players";
   var FN = "send|broadcast|reply|title|subtitle|action|bar|box|list|row|play|sound|spawn|particle|ring|give|teleport|tp|heal|damage|feed|kill|ignite|extinguish|clear|inventory|gamemode|flying|effect|remove|add|delete|xp|levels|level|experience|execute|console|make|text|button|slot|image|health|max_health|food|hunger|fire|shake|flash|fade|equip|npc";
   var TG = "player|attacker|victim|shooter|targeted|loop-player";
   var SK_RE = new RegExp(

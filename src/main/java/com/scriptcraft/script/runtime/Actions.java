@@ -846,4 +846,96 @@ public final class Actions {
             Loop.runLoopPlayers(ids, nextIdx, body, previousId, ctx);
         }
     }
+
+    // ------------------------------------------------------------------ tab completions
+
+    /** Элемент списка в set/add/remove tab completions: выражение либо переменная-список {list::*}. */
+    public sealed interface TabSource permits TabSource.ExprItem, TabSource.ListVarItem {
+        void collect(ExecutionContext ctx, List<String> out);
+
+        record ExprItem(Expression expr) implements TabSource {
+            @Override
+            public void collect(ExecutionContext ctx, List<String> out) {
+                Object val = expr.evaluate(ctx);
+                if (val == null) {
+                    return;
+                }
+                if (val instanceof Iterable<?> it) {
+                    for (Object elem : it) {
+                        if (elem != null) {
+                            String s = Expression.toText(elem);
+                            if (!s.isEmpty() && !s.equals("<none>")) {
+                                out.add(s);
+                            }
+                        }
+                    }
+                    return;
+                }
+                String s = Expression.toText(val);
+                if (!s.isEmpty() && !s.equals("<none>")) {
+                    out.add(s);
+                }
+            }
+        }
+
+        record ListVarItem(String rawPrefix) implements TabSource {
+            @Override
+            public void collect(ExecutionContext ctx, List<String> out) {
+                String name = ctx.variableName(rawPrefix);
+                String prefix = name.endsWith("::*") ? name.substring(0, name.length() - 3) : name;
+                for (var entry : VariableStore.children(prefix)) {
+                    Object val = entry.getValue();
+                    if (val != null) {
+                        String s = Expression.toText(val);
+                        if (!s.isEmpty() && !s.equals("<none>")) {
+                            out.add(s);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Управление вариантами Tab-дополнения внутри {@code on tab complete [of /cmd]:}:
+     * mode: "set", "add", "remove", "clear".
+     * position == null -> текущая позиция курсора (или все для clear без позиции).
+     */
+    public record ModifyTabCompletions(String mode, @Nullable Expression position, List<TabSource> items) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            int pos = 0;
+            if (position != null) {
+                Double n = Expression.toNumber(position.evaluate(ctx));
+                if (n == null) {
+                    return;
+                }
+                pos = (int) Math.round(n);
+                if (pos < 1) {
+                    return;
+                }
+            }
+            if ("clear".equals(mode)) {
+                ctx.clearTabCompletions(pos);
+                return;
+            }
+            int effectivePos = pos <= 0 ? ctx.tabPosition() : pos;
+            if (effectivePos <= 0) {
+                return;
+            }
+            // Не тратим время на вычисление вариантов для других позиций, которые сейчас не запрашиваются
+            if (ctx.tabPosition() > 0 && effectivePos != ctx.tabPosition()) {
+                return;
+            }
+            List<String> resolved = new ArrayList<>();
+            for (TabSource src : items) {
+                src.collect(ctx, resolved);
+            }
+            switch (mode) {
+                case "set" -> ctx.setTabCompletions(effectivePos, resolved);
+                case "add" -> ctx.addTabCompletions(effectivePos, resolved);
+                case "remove" -> ctx.removeTabCompletions(effectivePos, resolved);
+            }
+        }
+    }
 }

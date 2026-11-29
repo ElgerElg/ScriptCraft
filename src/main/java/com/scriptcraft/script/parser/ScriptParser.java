@@ -296,6 +296,12 @@ public final class ScriptParser {
                 parseKeyed(headerLine, ScriptEvent.NPC_ATTACK, npcEventFilter(headerLine, rawRest), body);
                 return;
             }
+            if (rest.equals("tab complete") || rest.startsWith("tab complete ")
+                    || rest.equals("tab completion") || rest.startsWith("tab completion ")
+                    || rest.equals("command tab complete") || rest.startsWith("command tab complete ")) {
+                parseKeyed(headerLine, ScriptEvent.TAB_COMPLETE, tabCompleteFilter(headerLine, rawRest), body);
+                return;
+            }
             // "on join:", "on load:", несколько событий — "on join or load:" (одно тело на все).
             // Сначала проверяем целое имя события (например, "move or turning around"), чтобы не разбить его по "or".
             List<ScriptEvent> list = new ArrayList<>();
@@ -802,12 +808,14 @@ public final class ScriptParser {
         List<String> aliases = new ArrayList<>();
         boolean players = true;
         boolean console = true;
+        Boolean autoTabComplete = null;
         List<Line> actions = new ArrayList<>();
         int base = body.isEmpty() ? 0 : body.stream().mapToInt(Line::indent).min().orElse(0);
         for (Line line : body) {
             if (line.indent() == base && commandProperty(line.text())) {
                 applyCommandProperty(line, name, aliases, arguments);
-                if (line.text().toLowerCase(Locale.ROOT).startsWith("permission")) {
+                String lowProp = line.text().toLowerCase(Locale.ROOT);
+                if (lowProp.startsWith("permission")) {
                     Integer level = permissionValue(line);
                     if (level != null) {
                         permission = level;
@@ -819,11 +827,17 @@ public final class ScriptParser {
                         }
                     }
                 }
-                if (line.text().toLowerCase(Locale.ROOT).startsWith("executable")) {
+                if (lowProp.startsWith("executable")) {
                     boolean[] who = executableBy(line);
                     if (who != null) {
                         players = who[0];
                         console = who[1];
+                    }
+                }
+                if (isAutoTabCompleteKey(lowProp)) {
+                    Boolean v = autoTabCompleteValue(line);
+                    if (v != null) {
+                        autoTabComplete = v;
                     }
                 }
             } else {
@@ -831,11 +845,30 @@ public final class ScriptParser {
             }
         }
         CommandDefinition def = new CommandDefinition(name, permission, List.copyOf(aliases), List.copyOf(arguments),
-                players, console, parseActions(actions), currentFile, permissionNode);
+                players, console, parseActions(actions), currentFile, permissionNode, autoTabComplete);
         commands.put(name, def);
         for (String alias : aliases) {
             commands.put(alias, def);
         }
+    }
+
+    private static boolean isAutoTabCompleteKey(String lower) {
+        return lower.startsWith("auto tab complete:") || lower.startsWith("auto-tab-complete:")
+                || lower.startsWith("auto_tab_complete:") || lower.startsWith("autotabcomplete:");
+    }
+
+    @Nullable
+    private static Boolean autoTabCompleteValue(Line line) {
+        int colon = line.text().indexOf(':');
+        if (colon < 0) {
+            return null;
+        }
+        String val = line.text().substring(colon + 1).replace("\"", "").strip().toLowerCase(Locale.ROOT);
+        return switch (val) {
+            case "true", "yes", "on" -> Boolean.TRUE;
+            case "false", "no", "off" -> Boolean.FALSE;
+            default -> null;
+        };
     }
 
     private static boolean commandProperty(String text) {
@@ -843,7 +876,8 @@ public final class ScriptParser {
         return l.startsWith("permission:") || l.startsWith("permission ")
                 || l.startsWith("aliases:") || l.startsWith("alias:")
                 || l.startsWith("arguments:") || l.startsWith("argument:")
-                || l.startsWith("executable by:") || l.startsWith("executable:");
+                || l.startsWith("executable by:") || l.startsWith("executable:")
+                || isAutoTabCompleteKey(l);
     }
 
     private void applyCommandProperty(Line line, String command, List<String> aliases, List<ArgSpec> arguments) {
@@ -851,6 +885,13 @@ public final class ScriptParser {
         String lower = text.toLowerCase(Locale.ROOT);
         int colon = text.indexOf(':');
         String value = colon >= 0 ? text.substring(colon + 1).strip() : "";
+        if (isAutoTabCompleteKey(lower)) {
+            if (autoTabCompleteValue(line) == null) {
+                error(line, "auto tab complete: true or false",
+                        "auto tab complete: ожидается true или false");
+            }
+            return;
+        }
         if (lower.startsWith("permission")) {
             if (permissionValue(line) == null && permissionNode(line) == null) {
                 error(line, "permission: a level 0-4 or a LuckPerms node",
@@ -1907,6 +1948,10 @@ public final class ScriptParser {
         if (luck != null) {
             return luck;
         }
+        Action tabComp = tryParseTabCompletions(t);
+        if (tabComp != null) {
+            return tabComp;
+        }
 
         switch (head) {
             case "set" -> {
@@ -2303,6 +2348,230 @@ public final class ScriptParser {
             error(header, e.getMessage());
             return null;
         }
+    }
+
+    @Nullable
+    private String tabCompleteFilter(Line header, String rawRest) {
+        String s = rawRest.strip();
+        String low = s.toLowerCase(Locale.ROOT);
+        int prefixLen = 0;
+        if (low.startsWith("command tab complete")) {
+            prefixLen = "command tab complete".length();
+        } else if (low.startsWith("tab completion")) {
+            prefixLen = "tab completion".length();
+        } else if (low.startsWith("tab complete")) {
+            prefixLen = "tab complete".length();
+        }
+        String tail = s.substring(prefixLen).strip();
+        if (tail.isEmpty()) {
+            return "*";
+        }
+        String lowTail = tail.toLowerCase(Locale.ROOT);
+        if (lowTail.startsWith("of ")) {
+            tail = tail.substring(3).strip();
+        } else if (lowTail.startsWith("for ")) {
+            tail = tail.substring(4).strip();
+        } else {
+            error(header, "need: on tab complete of /command:  or  on tab complete:",
+                    "нужно: on tab complete of /команда:  или  on tab complete:");
+            return null;
+        }
+        String lowCmd = tail.toLowerCase(Locale.ROOT);
+        if (lowCmd.startsWith("command ")) {
+            tail = tail.substring(8).strip();
+        } else if (lowCmd.startsWith("commands ")) {
+            tail = tail.substring(9).strip();
+        }
+        if (tail.isEmpty()) {
+            error(header, "need command name after 'on tab complete of', e.g. on tab complete of /td:",
+                    "укажите имя команды после 'on tab complete of', например: on tab complete of /td:");
+            return null;
+        }
+        List<String> names = new ArrayList<>();
+        for (String piece : tail.split("(?i)\\s+or\\s+|,")) {
+            String c = piece.strip();
+            if (c.length() >= 2 && c.startsWith("\"") && c.endsWith("\"")) {
+                c = c.substring(1, c.length() - 1).strip();
+            }
+            if (c.startsWith("/")) {
+                c = c.substring(1).strip();
+            }
+            if (c.isEmpty() || !c.matches("[A-Za-z0-9_:-]+")) {
+                error(header, "invalid command name '" + piece.strip() + "' in 'on tab complete'",
+                        "некорректное имя команды '" + piece.strip() + "' в 'on tab complete'");
+                return null;
+            }
+            names.add(c.toLowerCase(Locale.ROOT));
+        }
+        return names.isEmpty() ? null : String.join(",", names);
+    }
+
+    /**
+     * Эффекты управления Tab-дополнением:
+     * - set [the] tab completions [for position <N>] to <v1> [and|, <v2> ...]
+     * - add <v1> [...] to [the] tab completions [for position <N>]
+     * - remove <v1> [...] from [the] tab completions [for position <N>]
+     * - clear|delete [the] tab completions [for position <N>]
+     */
+    @Nullable
+    private static Action tryParseTabCompletions(List<Token> t) throws ParseException {
+        if (t.size() < 3) {
+            return null;
+        }
+        String head = word(t, 0);
+        if (head.equals("set") || head.equals("clear") || head.equals("delete") || head.equals("reset")) {
+            int cur = 1;
+            if (word(t, cur).equals("the")) {
+                cur++;
+            }
+            int kwEnd = matchTabCompletionsKw(t, cur);
+            if (kwEnd < 0) {
+                return null;
+            }
+            cur = kwEnd;
+            Expression posExpr = null;
+            if (cur < t.size() && (word(t, cur).equals("for") || word(t, cur).equals("at")
+                    || word(t, cur).equals("of") || word(t, cur).equals("position") || word(t, cur).equals("arg"))) {
+                if (word(t, cur).equals("for") || word(t, cur).equals("at") || word(t, cur).equals("of")) {
+                    cur++;
+                }
+                if (word(t, cur).equals("position") || word(t, cur).equals("arg") || word(t, cur).equals("argument")) {
+                    cur++;
+                }
+                ExprParser.Parsed p = ExprParser.parse(t, cur);
+                posExpr = p.expression();
+                cur = p.end();
+            }
+            if (!head.equals("set")) {
+                if (cur != t.size()) {
+                    throw new ParseException("need: clear tab completions [for position <N>]",
+                            "нужно: clear tab completions [for position <N>]");
+                }
+                return new Actions.ModifyTabCompletions("clear", posExpr, List.of());
+            }
+            if (!word(t, cur).equals("to")) {
+                throw new ParseException("need: set tab completions [for position <N>] to \"val1\" and \"val2\"",
+                        "нужно: set tab completions [for position <N>] to \"знач1\" and \"знач2\"");
+            }
+            List<Actions.TabSource> items = parseTabSourceItems(t, cur + 1, t.size());
+            return new Actions.ModifyTabCompletions("set", posExpr, items);
+        }
+        if (head.equals("add") || head.equals("remove")) {
+            String prep = head.equals("add") ? "to" : "from";
+            int prepIdx = -1;
+            int kwEnd = -1;
+            for (int k = 2; k < t.size(); k++) {
+                if (word(t, k).equals(prep)) {
+                    int afterPrep = k + 1;
+                    if (word(t, afterPrep).equals("the")) {
+                        afterPrep++;
+                    }
+                    int m = matchTabCompletionsKw(t, afterPrep);
+                    if (m > 0) {
+                        prepIdx = k;
+                        kwEnd = m;
+                        break;
+                    }
+                }
+            }
+            if (prepIdx < 0) {
+                return null;
+            }
+            List<Actions.TabSource> items = parseTabSourceItems(t, 1, prepIdx);
+            Expression posExpr = null;
+            int cur = kwEnd;
+            if (cur < t.size()) {
+                if (word(t, cur).equals("for") || word(t, cur).equals("at") || word(t, cur).equals("of")) {
+                    cur++;
+                }
+                if (word(t, cur).equals("position") || word(t, cur).equals("arg") || word(t, cur).equals("argument")) {
+                    cur++;
+                }
+                ExprParser.Parsed p = ExprParser.parse(t, cur);
+                if (p.end() != t.size()) {
+                    throw new ParseException("extra text after position in tab completions",
+                            "лишний текст после номера позиции в tab completions");
+                }
+                posExpr = p.expression();
+            }
+            return new Actions.ModifyTabCompletions(head, posExpr, items);
+        }
+        return null;
+    }
+
+    private static int matchTabCompletionsKw(List<Token> t, int at) {
+        String w1 = word(t, at);
+        String w2 = word(t, at + 1);
+        if (w1.equals("tab") && (w2.equals("completions") || w2.equals("completion")
+                || w2.equals("completer") || w2.equals("completers"))) {
+            return at + 2;
+        }
+        if (w1.equals("tab-completions") || w1.equals("tab_completions")
+                || w1.equals("tab-completion") || w1.equals("tab_completion")) {
+            return at + 1;
+        }
+        return -1;
+    }
+
+    private static List<Actions.TabSource> parseTabSourceItems(List<Token> t, int from, int to) throws ParseException {
+        if (from >= to) {
+            throw new ParseException("specify at least one tab completion value",
+                    "укажите хотя бы одно значение для tab completions");
+        }
+        List<Actions.TabSource> out = new ArrayList<>();
+        int segStart = from;
+        int depth = 0;
+        for (int i = from; i <= to; i++) {
+            boolean split = false;
+            if (i == to) {
+                split = true;
+            } else if (!t.get(i).quoted()) {
+                String w = word(t, i);
+                if (w.equals("(")) {
+                    depth++;
+                } else if (w.equals(")") && depth > 0) {
+                    depth--;
+                } else if (depth == 0 && (w.equals("and") || w.equals(","))) {
+                    // Не делим "random integer between 1 and 5"!
+                    boolean insideBetween = false;
+                    for (int b = segStart; b < i; b++) {
+                        if (word(t, b).equals("between")) {
+                            insideBetween = true;
+                            break;
+                        }
+                    }
+                    if (!insideBetween || w.equals(",")) {
+                        split = true;
+                    }
+                }
+            }
+            if (split) {
+                if (segStart < i) {
+                    out.add(parseSingleTabSource(t.subList(segStart, i)));
+                }
+                segStart = i + 1;
+            }
+        }
+        if (out.isEmpty()) {
+            throw new ParseException("specify at least one tab completion value",
+                    "укажите хотя бы одно значение для tab completions");
+        }
+        return out;
+    }
+
+    private static Actions.TabSource parseSingleTabSource(List<Token> sub) throws ParseException {
+        if (sub.size() == 1 && !sub.get(0).quoted()) {
+            String raw = sub.get(0).value();
+            if (raw.length() > 4 && raw.startsWith("{") && raw.endsWith("::*}")) {
+                return new Actions.TabSource.ListVarItem(raw.substring(1, raw.length() - 1));
+            }
+        }
+        ExprParser.Parsed parsed = ExprParser.parse(sub, 0);
+        if (parsed.end() != sub.size()) {
+            throw new ParseException("invalid value in tab completions: '" + joinTokens(sub, 0) + "'",
+                    "некорректное выражение в tab completions: '" + joinTokens(sub, 0) + "'");
+        }
+        return new Actions.TabSource.ExprItem(parsed.expression());
     }
 
     /** Строки элементов open screen / create hud. Вложенные строки есть только у list. */

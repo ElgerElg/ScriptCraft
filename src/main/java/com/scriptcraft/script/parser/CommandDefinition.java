@@ -15,5 +15,11 @@ import java.util.List;
  */
 public record CommandDefinition(String name, int permissionLevel, List<String> aliases, List<ArgSpec> arguments,
                                 boolean players, boolean console, List<Action> actions, String file,
-                                @org.jetbrains.annotations.Nullable String permissionNode) {
+                                @org.jetbrains.annotations.Nullable String permissionNode,
+                                @org.jetbrains.annotations.Nullable Boolean autoTabComplete) {
+    public CommandDefinition(String name, int permissionLevel, List<String> aliases, List<ArgSpec> arguments,
+                             boolean players, boolean console, List<Action> actions, String file,
+                             @org.jetbrains.annotations.Nullable String permissionNode) {
+        this(name, permissionLevel, aliases, arguments, players, console, actions, file, permissionNode, null);
+    }
 }
