@@ -157,6 +157,8 @@ public final class ClientHud {
                 for (HudEntry e : put.entries()) {
                     ENTRIES.remove(e.id());
                     ENTRIES.put(e.id(), e);
+                    ELEMENT_TWEENS.remove(e.id());
+                    GROUP_TWEENS.remove(e.group());
                 }
             } else if (op instanceof HudOp.Remove remove) {
                 ENTRIES.remove(remove.id());
@@ -203,7 +205,16 @@ public final class ClientHud {
     }
 
     private static void applyTween(HudOp.Tween tw, long now) {
-        Map<String, ActiveTween> map = tw.groupMode() ? GROUP_TWEENS : ELEMENT_TWEENS;
+        boolean isGroup = tw.groupMode();
+        if (!isGroup && !ENTRIES.containsKey(tw.id())) {
+            for (HudEntry e : ENTRIES.values()) {
+                if (e.group().equals(tw.id())) {
+                    isGroup = true;
+                    break;
+                }
+            }
+        }
+        Map<String, ActiveTween> map = isGroup ? GROUP_TWEENS : ELEMENT_TWEENS;
         ActiveTween prev = map.get(tw.id());
         ActiveTween next = new ActiveTween();
         next.startMs = now;
@@ -217,7 +228,7 @@ public final class ClientHud {
             next.fromAlpha = prev.curAlpha(now);
             next.fromScale = prev.curScale(now);
             next.fromRot = prev.curRot(now);
-        } else if (!tw.groupMode()) {
+        } else if (!isGroup) {
             HudEntry e = ENTRIES.get(tw.id());
             if (e != null) {
                 startX = e.element().layout().x();
@@ -233,7 +244,7 @@ public final class ClientHud {
         next.toScale = tw.toScale() > 0f ? tw.toScale() : next.fromScale;
         next.toRot = !Float.isNaN(tw.toRot()) ? tw.toRot() : next.fromRot;
 
-        if (!tw.groupMode() && tw.hasPos()) {
+        if (!isGroup && tw.hasPos()) {
             HudEntry existing = ENTRIES.get(tw.id());
             if (existing != null) {
                 ENTRIES.put(tw.id(), existing.withElement(ScreenMeta.withPosition(existing.element(), tw.toX(), tw.toY())));
@@ -408,12 +419,17 @@ public final class ClientHud {
                     graphics.pose().translate(-cx, -cy, 0f);
                 }
                 if (alpha < 0.995f) {
+                    ElementRenderer.setAlphaMultiplier(alpha);
                     RenderSystem.enableBlend();
                     RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
                 }
-                ElementRenderer.render(graphics, mc.font, el, width, height, -1, -1);
-                if (alpha < 0.995f) {
-                    RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                try {
+                    ElementRenderer.render(graphics, mc.font, el, width, height, -1, -1);
+                } finally {
+                    if (alpha < 0.995f) {
+                        ElementRenderer.setAlphaMultiplier(1f);
+                        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                    }
                 }
                 graphics.pose().popPose();
                 if (ElementRenderer.drawsItem(el)) {

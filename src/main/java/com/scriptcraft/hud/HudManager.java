@@ -383,17 +383,26 @@ public final class HudManager {
         send(player, ops);
     }
 
-    /** Плавная клиентская анимация элемента или группы HUD. */
+    /** Плавная клиентская анимация элемента или группы HUD (автоопределение группы по имени, как у show/hide/remove hud). */
     public static void animate(ServerPlayer player, boolean groupMode, String id, boolean hasPos, int toX, int toY,
                                float toAlpha, float toScale, float toRot, int durationMs, String easing) {
         PlayerHud hud = hud(player);
-        if (!groupMode && hasPos) {
+        boolean resolvedGroup = groupMode;
+        if (!resolvedGroup && !hud.entries.containsKey(id)) {
+            for (HudEntry e : hud.entries.values()) {
+                if (e.group().equals(id)) {
+                    resolvedGroup = true;
+                    break;
+                }
+            }
+        }
+        if (!resolvedGroup && hasPos) {
             HudEntry existing = hud.entries.get(id);
             if (existing != null) {
                 hud.entries.put(id, existing.withElement(com.scriptcraft.screen.ScreenMeta.withPosition(existing.element(), toX, toY)));
             }
         }
-        send(player, List.of(new HudOp.Tween(groupMode, id, hasPos, toX, toY, toAlpha, toScale, toRot, durationMs, easing)));
+        send(player, List.of(new HudOp.Tween(resolvedGroup, id, hasPos, toX, toY, toAlpha, toScale, toRot, durationMs, easing)));
     }
 
     public static void setWaypoint(ServerPlayer player, HudOp.Waypoint wp, @Nullable String script) {

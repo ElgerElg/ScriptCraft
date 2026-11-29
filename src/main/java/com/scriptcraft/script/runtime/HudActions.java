@@ -215,7 +215,14 @@ public final class HudActions {
             boolean hasPos = xExpr != null && yExpr != null;
             int tx = hasPos ? (int) Math.round(numOr(xExpr, ctx, 0.0)) : 0;
             int ty = hasPos ? (int) Math.round(numOr(yExpr, ctx, 0.0)) : 0;
-            float ta = alphaExpr == null ? -1f : (float) Math.max(0.0, Math.min(1.0, numOr(alphaExpr, ctx, 1.0)));
+            float ta = -1f;
+            if (alphaExpr != null) {
+                double rawA = numOr(alphaExpr, ctx, 1.0);
+                if (rawA > 1.001) {
+                    rawA /= 255.0;
+                }
+                ta = (float) Math.max(0.0, Math.min(1.0, rawA));
+            }
             float ts = scaleExpr == null ? -1f : (float) Math.max(0.05, Math.min(10.0, numOr(scaleExpr, ctx, 1.0)));
             float tr = rotExpr == null ? Float.NaN : (float) numOr(rotExpr, ctx, 0.0);
             double ticks = ticksExpr == null ? 8.0 : Math.max(1.0, numOr(ticksExpr, ctx, 8.0));

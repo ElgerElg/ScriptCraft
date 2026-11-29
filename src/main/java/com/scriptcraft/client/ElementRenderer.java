@@ -43,6 +43,35 @@ import java.util.regex.Pattern;
 @OnlyIn(Dist.CLIENT)
 public final class ElementRenderer {
     public static final int SLOT_SIZE = SlotElement.SIZE;
+    private static float alphaMultiplier = 1.0f;
+
+    public static void setAlphaMultiplier(float alpha) {
+        alphaMultiplier = Math.max(0f, Math.min(1f, alpha));
+    }
+
+    private static int mulAlpha(int argb) {
+        if (alphaMultiplier >= 0.999f) {
+            return argb;
+        }
+        int a = (argb >>> 24) & 0xFF;
+        if (a == 0) {
+            return 0;
+        }
+        int na = Math.max(0, Math.min(255, Math.round(a * alphaMultiplier)));
+        return (na << 24) | (argb & 0x00FFFFFF);
+    }
+
+    private static int mulTextAlpha(int argb) {
+        int a = (argb >>> 24) & 0xFF;
+        if (a == 0) {
+            a = 255;
+        }
+        if (alphaMultiplier >= 0.999f) {
+            return (a << 24) | (argb & 0x00FFFFFF);
+        }
+        int na = Math.max(0, Math.min(255, Math.round(a * alphaMultiplier)));
+        return na < 4 ? 0 : ((na << 24) | (argb & 0x00FFFFFF));
+    }
     public static final float ITEM_Z_STEP = 250f;
     /** Предел подъёма по z (видимая глубина GUI намного больше, но оставляем запас для подсказок и чата). */
     public static final float MAX_Z = 8000f;
@@ -242,6 +271,13 @@ public final class ElementRenderer {
             }
             g.pose().translate(-cx, -cy, 0f);
         }
+        int textColor = mulTextAlpha(l.color());
+        if (textColor == 0) {
+            if (xform) {
+                g.pose().popPose();
+            }
+            return;
+        }
         int mqSpeed = ScreenMeta.textMarqueeSpeed(text);
         if (lines == null) {
             if (mqSpeed > 0 && l.width() > 0) {
@@ -254,16 +290,16 @@ public final class ElementRenderer {
                 int txtW = font.width(s);
                 int cycle = Math.max(1, txtW + w + 24);
                 int offset = (int) (((System.currentTimeMillis() * (long) mqSpeed) / 1000L) % cycle);
-                g.drawString(font, s, x + w - offset, y, l.color(), text.shadow());
+                g.drawString(font, s, x + w - offset, y, textColor, text.shadow());
                 g.disableScissor();
             } else {
-                g.drawString(font, s, x, y, l.color(), text.shadow());
+                g.drawString(font, s, x, y, textColor, text.shadow());
             }
         } else {
             for (int i = 0; i < lines.length; i++) {
                 int lw = font.width(lines[i]);
                 int lx = l.anchor().resolveX(sw, lw, l.x());
-                g.drawString(font, lines[i], lx, y + i * lineStep, l.color(), text.shadow());
+                g.drawString(font, lines[i], lx, y + i * lineStep, textColor, text.shadow());
             }
         }
         if (xform) {
@@ -344,8 +380,9 @@ public final class ElementRenderer {
 
     public static void renderBox(GuiGraphics g, String spec, int color1, int x, int y, int w, int h) {
         String[] parts = spec.substring(4).split(":", -1);
-        int color2 = parts.length > 0 ? parseHexArgb(parts[0]) : 0;
-        int border = parts.length > 1 ? parseHexArgb(parts[1]) : 0;
+        color1 = mulAlpha(color1);
+        int color2 = mulAlpha(parts.length > 0 ? parseHexArgb(parts[0]) : 0);
+        int border = mulAlpha(parts.length > 1 ? parseHexArgb(parts[1]) : 0);
         boolean horiz = parts.length > 2 && "h".equals(parts[2]);
         int bw = 1;
         if (parts.length > 3 && !parts[3].isEmpty()) {
@@ -359,13 +396,13 @@ public final class ElementRenderer {
         boolean blur = parts.length > 6 && "1".equals(parts[6]);
 
         if (shadow) {
-            fillRoundedSolid(g, x + 3, y + 4, w, h, radius, 0x26000000);
-            fillRoundedSolid(g, x + 2, y + 3, w, h, radius, 0x30000000);
-            fillRoundedSolid(g, x + 1, y + 2, w, h, radius, 0x28000000);
+            fillRoundedSolid(g, x + 3, y + 4, w, h, radius, mulAlpha(0x26000000));
+            fillRoundedSolid(g, x + 2, y + 3, w, h, radius, mulAlpha(0x30000000));
+            fillRoundedSolid(g, x + 1, y + 2, w, h, radius, mulAlpha(0x28000000));
         }
         if (blur) {
-            fillRoundedSolid(g, x - 1, y - 1, w + 2, h + 2, radius + 1, 0x280B1220);
-            fillRoundedSolid(g, x, y, w, h, radius, 0x440F172A);
+            fillRoundedSolid(g, x - 1, y - 1, w + 2, h + 2, radius + 1, mulAlpha(0x280B1220));
+            fillRoundedSolid(g, x, y, w, h, radius, mulAlpha(0x440F172A));
         }
         if (radius <= 0) {
             if (color2 == 0) {
@@ -380,7 +417,7 @@ public final class ElementRenderer {
         }
         if (blur && w > 6 && h > 4) {
             int inset = Math.max(1, radius / 2);
-            g.fill(x + inset, y + 1, x + w - inset, y + 2, 0x26FFFFFF);
+            g.fill(x + inset, y + 1, x + w - inset, y + 2, mulAlpha(0x26FFFFFF));
         }
         if (border != 0 && bw > 0) {
             if (radius <= 0) {
@@ -492,6 +529,7 @@ public final class ElementRenderer {
         if (a == 0f) {
             a = 1f;
         }
+        a *= alphaMultiplier;
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShaderColor(((c >> 16) & 0xFF) / 255f, ((c >> 8) & 0xFF) / 255f, (c & 0xFF) / 255f, a);
@@ -583,7 +621,7 @@ public final class ElementRenderer {
             g.blit(bg, x, y, w, h, 0f, 0f, texW, texH, texW, texH);
             resetTint();
         } else if ((bar.backgroundColor() >>> 24) != 0) {
-            g.fill(x, y, x + w, y + h, bar.backgroundColor());
+            g.fill(x, y, x + w, y + h, mulAlpha(bar.backgroundColor()));
         }
 
         // Шлейф отнятого здоровья/энергии (damage trail) позади основной полосы
@@ -597,7 +635,7 @@ public final class ElementRenderer {
                 if (dir == BarDirection.RIGHT_TO_LEFT) tx = x + w - tw;
             }
             if (tw > 0 && th > 0) {
-                g.fill(tx, ty, tx + tw, ty + th, 0xCCFF6B6B);
+                g.fill(tx, ty, tx + tw, ty + th, mulAlpha(0xCCFF6B6B));
             }
         }
 
@@ -624,15 +662,18 @@ public final class ElementRenderer {
                 g.blit(fill, fx, fy, fw, fh, u, v, uw, vh, texW, texH);
                 resetTint();
             } else {
-                g.fill(fx, fy, fx + fw, fy + fh, l.color());
+                g.fill(fx, fy, fx + fw, fy + fh, mulAlpha(l.color()));
             }
         }
 
         if (!bar.text().isEmpty()) {
-            String s = placeholders(bar.text(), bar, value, max);
-            int tx = x + (w - font.width(s)) / 2;
-            int ty = y + (h - 8) / 2;
-            g.drawString(font, s, tx, ty, 0xFFFFFFFF, bar.shadow());
+            int tc = mulTextAlpha(0xFFFFFFFF);
+            if (tc != 0) {
+                String s = placeholders(bar.text(), bar, value, max);
+                int tx = x + (w - font.width(s)) / 2;
+                int ty = y + (h - 8) / 2;
+                g.drawString(font, s, tx, ty, tc, bar.shadow());
+            }
         }
     }
 
@@ -643,8 +684,8 @@ public final class ElementRenderer {
         float cy = y + h * 0.5f;
         float outerR = Math.max(3f, Math.min(w, h) * 0.5f);
         float innerR = ringMode ? Math.max(1.5f, outerR - Math.max(2.5f, outerR * 0.28f)) : 0f;
-        int bgCol = bar.backgroundColor();
-        int fillCol = bar.layout().color();
+        int bgCol = mulAlpha(bar.backgroundColor());
+        int fillCol = mulAlpha(bar.layout().color());
 
         org.joml.Matrix4f mat = g.pose().last().pose();
         com.mojang.blaze3d.vertex.Tesselator tess = com.mojang.blaze3d.vertex.Tesselator.getInstance();
@@ -659,7 +700,7 @@ public final class ElementRenderer {
             drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, 0.0, 1.0, segs, bgCol);
         }
         if (trailProgress > progress + 0.004) {
-            drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, progress, trailProgress, segs, 0xCCFF6B6B);
+            drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, progress, trailProgress, segs, mulAlpha(0xCCFF6B6B));
         }
         if (progress > 0.001) {
             drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, 0.0, progress, segs, fillCol);
@@ -668,10 +709,13 @@ public final class ElementRenderer {
         RenderSystem.disableBlend();
 
         if (!bar.text().isEmpty()) {
-            String s = placeholders(bar.text(), bar, value, max);
-            int tx = Math.round(cx) - font.width(s) / 2;
-            int ty = Math.round(cy) - 4;
-            g.drawString(font, s, tx, ty, 0xFFFFFFFF, bar.shadow());
+            int tc = mulTextAlpha(0xFFFFFFFF);
+            if (tc != 0) {
+                String s = placeholders(bar.text(), bar, value, max);
+                int tx = Math.round(cx) - font.width(s) / 2;
+                int ty = Math.round(cy) - 4;
+                g.drawString(font, s, tx, ty, tc, bar.shadow());
+            }
         }
     }
 
