@@ -73,14 +73,20 @@ public final class TexturePreview {
         } else {
             return null;
         }
-        if (!path.endsWith(".png")) {
+        if (!path.endsWith(".png") || ns.isEmpty() || !ns.matches("[A-Za-z0-9_.-]+")
+                || path.contains(":") || path.contains("%") || path.contains("{") || path.contains("}")
+                || path.contains("*") || path.contains("?") || path.contains("<") || path.contains(">") || path.contains("|")) {
             return null;
         }
-        Path local = ModPaths.resources().resolve("assets").resolve(ns).resolve(path);
-        if (Files.isRegularFile(local)) {
-            return local;
+        try {
+            Path local = ModPaths.resources().resolve("assets").resolve(ns).resolve(path);
+            if (Files.isRegularFile(local)) {
+                return local;
+            }
+            Path cached = ModPaths.cache().resolve("assets").resolve(ns).resolve(path);
+            return Files.isRegularFile(cached) ? cached : local;
+        } catch (Exception ignored) {
+            return null;
         }
-        Path cached = ModPaths.cache().resolve("assets").resolve(ns).resolve(path);
-        return Files.isRegularFile(cached) ? cached : local;
     }
 }

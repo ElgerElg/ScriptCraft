@@ -34,8 +34,10 @@ public record HudPacket(List<HudOp> ops) {
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        // Клиентский код — через DistExecutor, чтобы клиентские классы не грузились на выделенном сервере.
-        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.scriptcraft.client.ClientHud.apply(ops));
-        ctx.get().setPacketHandled(true);
+        // Клиентский код — строго в потоке рендера через enqueueWork (иначе гонка Netty IO vs Render thread в ClientHud).
+        NetworkEvent.Context context = ctx.get();
+        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(
+                Dist.CLIENT, () -> () -> com.scriptcraft.client.ClientHud.apply(ops)));
+        context.setPacketHandled(true);
     }
 }

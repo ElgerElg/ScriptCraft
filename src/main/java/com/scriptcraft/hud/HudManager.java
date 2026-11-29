@@ -357,30 +357,25 @@ public final class HudManager {
         send(player, ops);
     }
 
-    /** clear hud: убрать все элементы и вернуть ванильный HUD. */
+    /** clear hud: убрать все элементы, маркеры и оверлеи, сбросить очередь тика и вернуть ванильный HUD. */
     public static void clear(ServerPlayer player) {
-        PlayerHud hud = HUDS.remove(player.getUUID());
-        if (hud == null) {
+        if (player == null) {
             return;
         }
-        dropAll(player.getUUID(), hud);
-        List<HudOp> ops = new ArrayList<>();
-        if (!hud.entries.isEmpty()) {
-            ops.add(new HudOp.Clear());
+        server = player.getServer();
+        PENDING.remove(player.getUUID());
+        PlayerHud hud = HUDS.remove(player.getUUID());
+        if (hud != null) {
+            dropAll(player.getUUID(), hud);
         }
-        if (hud.vanillaMask != 0) {
-            ops.add(new HudOp.Vanilla(0));
-        }
-        if (!hud.waypoints.isEmpty()) {
-            ops.add(new HudOp.RemoveWaypoint(""));
-        }
-        if (hud.activeVignette != null) {
-            ops.add(new HudOp.OverlayFx("clear_vignette", 0, 0f, 0, 0f, Double.NaN, Double.NaN, ""));
-        }
-        if (hud.activeCrosshair != null) {
-            ops.add(new HudOp.OverlayFx("reset_crosshair", 0, 0f, 0, 0f, Double.NaN, Double.NaN, ""));
-        }
-        send(player, ops);
+        List<HudOp> ops = List.of(
+                new HudOp.Clear(),
+                new HudOp.Vanilla(0),
+                new HudOp.RemoveWaypoint(""),
+                new HudOp.OverlayFx("clear_vignette", 0, 0f, 0, 0f, Double.NaN, Double.NaN, ""),
+                new HudOp.OverlayFx("reset_crosshair", 0, 0f, 0, 0f, Double.NaN, Double.NaN, "")
+        );
+        sendImmediate(player, ops);
     }
 
     /** Плавная клиентская анимация элемента или группы HUD (автоопределение группы по имени, как у show/hide/remove hud). */

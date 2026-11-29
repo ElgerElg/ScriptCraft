@@ -117,8 +117,10 @@ final class EffectPatterns {
         rule("hide hud %text%", c -> new HudActions.Visibility(new Target.Self(), hudName(c.text(0)), false));
         rule("remove hud %text% from|for %target%", c -> new HudActions.Remove(c.target(1), hudName(c.text(0))));
         rule("remove hud %text%", c -> new HudActions.Remove(new Target.Self(), hudName(c.text(0))));
-        rule("clear hud of|for %target%", c -> new HudActions.Clear(c.target(0)));
-        rule("clear hud", c -> new HudActions.Clear(new Target.Self()));
+        rule("clear all hud|huds of|for|from %target%", c -> new HudActions.Clear(c.target(0)));
+        rule("clear all hud|huds", c -> new HudActions.Clear(new Target.Self()));
+        rule("clear hud|huds of|for|from %target%", c -> new HudActions.Clear(c.target(0)));
+        rule("clear hud|huds", c -> new HudActions.Clear(new Target.Self()));
         // Части ванильного HUD: hide vanilla hotbar for player / show vanilla health for all players
         rule("hide vanilla %part% for|from %target%", c -> new HudActions.Vanilla(c.target(1), vanillaPart(c.raw(0)), true));
         rule("hide vanilla %part%", c -> new HudActions.Vanilla(new Target.Self(), vanillaPart(c.raw(0)), true));

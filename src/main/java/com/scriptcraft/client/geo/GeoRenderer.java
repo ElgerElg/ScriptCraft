@@ -196,17 +196,20 @@ public final class GeoRenderer {
     @SuppressWarnings("removal")
     private static ResourceLocation findOrLoadTexture(String ns, String[] candidates) {
         Minecraft mc = Minecraft.getInstance();
-        for (Path base : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")}) {
-            if (!Files.isDirectory(base)) continue;
-            for (String cand : candidates) {
-                Path file = base.resolve(ns).resolve(cand);
-                if (Files.isRegularFile(file)) {
+        if (ns != null && ns.matches("[a-z0-9_.-]+")) {
+            for (Path base : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")}) {
+                if (!Files.isDirectory(base)) continue;
+                for (String cand : candidates) {
                     try {
-                        byte[] bytes = Files.readAllBytes(file);
-                        NativeImage img = NativeImage.read(new ByteArrayInputStream(bytes));
-                        ResourceLocation dynId = new ResourceLocation(ScriptCraft.MODID, "geo_tex/" + (++dynTexSeq));
-                        mc.getTextureManager().register(dynId, new DynamicTexture(img));
-                        return dynId;
+                        Path file = base.resolve(ns).resolve(cand);
+                        if (Files.isRegularFile(file)) {
+                            try (InputStream in = Files.newInputStream(file)) {
+                                NativeImage img = NativeImage.read(in);
+                                ResourceLocation dynId = new ResourceLocation(ScriptCraft.MODID, "geo_tex/" + (++dynTexSeq));
+                                mc.getTextureManager().register(dynId, new DynamicTexture(img));
+                                return dynId;
+                            }
+                        }
                     } catch (Exception ignored) {
                     }
                 }
@@ -225,13 +228,15 @@ public final class GeoRenderer {
 
     @Nullable
     private static String readAssetText(String ns, String[] candidates) {
-        for (Path base : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")}) {
-            if (!Files.isDirectory(base)) continue;
-            for (String cand : candidates) {
-                Path f = base.resolve(ns).resolve(cand);
-                if (Files.isRegularFile(f)) {
+        if (ns != null && ns.matches("[a-z0-9_.-]+")) {
+            for (Path base : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")}) {
+                if (!Files.isDirectory(base)) continue;
+                for (String cand : candidates) {
                     try {
-                        return Files.readString(f, StandardCharsets.UTF_8);
+                        Path f = base.resolve(ns).resolve(cand);
+                        if (Files.isRegularFile(f)) {
+                            return Files.readString(f, StandardCharsets.UTF_8);
+                        }
                     } catch (Exception ignored) {
                     }
                 }

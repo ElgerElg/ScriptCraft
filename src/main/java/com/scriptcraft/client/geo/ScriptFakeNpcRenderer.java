@@ -198,19 +198,21 @@ public class ScriptFakeNpcRenderer extends MobRenderer<ScriptFakeNpcEntity, Play
         };
 
         String json = null;
-        for (Path base : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")}) {
-            if (!Files.isDirectory(base)) continue;
-            for (String c : candidates) {
-                Path f = base.resolve(ns).resolve(c);
-                if (Files.isRegularFile(f)) {
+        if (ns != null && ns.matches("[a-z0-9_.-]+")) {
+            for (Path base : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")}) {
+                if (!Files.isDirectory(base)) continue;
+                for (String c : candidates) {
                     try {
-                        json = Files.readString(f, StandardCharsets.UTF_8);
-                        break;
+                        Path f = base.resolve(ns).resolve(c);
+                        if (Files.isRegularFile(f)) {
+                            json = Files.readString(f, StandardCharsets.UTF_8);
+                            break;
+                        }
                     } catch (Exception ignored) {
                     }
                 }
+                if (json != null) break;
             }
-            if (json != null) break;
         }
         if (json == null && Minecraft.getInstance().getResourceManager() != null) {
             for (String c : candidates) {

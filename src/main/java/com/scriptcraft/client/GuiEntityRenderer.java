@@ -665,11 +665,20 @@ public final class GuiEntityRenderer {
     public static SkinInfo resolveSkin(String rawSource) {
         Minecraft mc = Minecraft.getInstance();
         String src = rawSource == null ? "" : rawSource.strip();
-        if (src.isEmpty() || "self".equalsIgnoreCase(src) || "player".equalsIgnoreCase(src)) {
+        if (src.isEmpty() || "self".equalsIgnoreCase(src) || "player".equalsIgnoreCase(src)
+                || "%player%".equalsIgnoreCase(src) || "%p%".equalsIgnoreCase(src)) {
             if (mc.player != null) {
                 return new SkinInfo(mc.player.getSkinTextureLocation(), "slim".equals(mc.player.getModelName()), true);
             }
             return new SkinInfo(DefaultPlayerSkin.getDefaultSkin(), false, true);
+        }
+
+        // Плейсхолдеры и переменные (%{-lbh::1}%, {var}, %arg-1%) в превью Studio GUI Editor не раскрыты:
+        // нельзя передавать ':' или '*' в Path.resolve на Windows (InvalidPathException) и спамить сеть.
+        if (containsUnexpandedPlaceholderOrIllegalChars(src)) {
+            UUID fallbackUuid = UUID.nameUUIDFromBytes(("OfflinePlayer:" + src).getBytes(StandardCharsets.UTF_8));
+            boolean defSlim = "slim".equals(DefaultPlayerSkin.getSkinModelName(fallbackUuid));
+            return new SkinInfo(DefaultPlayerSkin.getDefaultSkin(fallbackUuid), defSlim, true);
         }
 
         // 1. Быстрая проверка онлайн-игроков в текущей сессии по нику
@@ -721,6 +730,20 @@ public final class GuiEntityRenderer {
         return new SkinInfo(entry.texture, entry.slim, entry.ready);
     }
 
+    private static boolean containsUnexpandedPlaceholderOrIllegalChars(String s) {
+        if (s == null || s.isEmpty()) return false;
+        if (s.startsWith("http://") || s.startsWith("https://")) {
+            return s.indexOf('%') >= 0 && (s.contains("%{") || s.matches(".*%[A-Za-z_][A-Za-z0-9_.-]*%.*"));
+        }
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '%' || c == '{' || c == '}' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static CachedSkin loadResourceSkinSync(Minecraft mc, String rawPath) {
         String ns = ScriptCraft.MODID;
         String path = rawPath;
@@ -730,6 +753,12 @@ public final class GuiEntityRenderer {
             path = rawPath.substring(colon + 1).strip().toLowerCase(Locale.ROOT);
         } else {
             path = path.toLowerCase(Locale.ROOT);
+        }
+        if (ns.isEmpty() || !ns.matches("[a-z0-9_.-]+") || path.contains(":") || path.contains("..")
+                || containsUnexpandedPlaceholderOrIllegalChars(path)) {
+            CachedSkin miss = new CachedSkin(DefaultPlayerSkin.getDefaultSkin(), false);
+            miss.ready = false;
+            return miss;
         }
         if (!path.endsWith(".png")) {
             path = path + ".png";
@@ -742,19 +771,20 @@ public final class GuiEntityRenderer {
         // Сначала проверяем синхронизированный кэш ресурсов ScriptCraft (работает без перезагрузки ресурспаков!)
         Path cacheRoot = ModPaths.cache();
         for (String cand : candidates) {
-            Path file = cacheRoot.resolve("assets/" + ns + "/" + cand);
-            if (Files.isRegularFile(file)) {
-                try {
-                    byte[] bytes = Files.readAllBytes(file);
-                    NativeImage rawImg = NativeImage.read(new ByteArrayInputStream(bytes));
-                    NativeImage normalized = normalizeSkinImage(rawImg);
-                    boolean slim = detectSlimFromImage(normalized);
-                    ResourceLocation dynId = registerDynamicSkin(mc, "res_" + sha1Short(ns + ":" + cand), normalized);
-                    CachedSkin ok = new CachedSkin(dynId, slim);
-                    ok.ready = true;
-                    return ok;
-                } catch (Exception ignored) {
+            try {
+                Path file = cacheRoot.resolve("assets/" + ns + "/" + cand);
+                if (Files.isRegularFile(file)) {
+                    try (InputStream in = Files.newInputStream(file)) {
+                        NativeImage rawImg = NativeImage.read(in);
+                        NativeImage normalized = normalizeSkinImage(rawImg);
+                        boolean slim = detectSlimFromImage(normalized);
+                        ResourceLocation dynId = registerDynamicSkin(mc, "res_" + sha1Short(ns + ":" + cand), normalized);
+                        CachedSkin ok = new CachedSkin(dynId, slim);
+                        ok.ready = true;
+                        return ok;
+                    }
                 }
+            } catch (Exception ignored) {
             }
         }
 

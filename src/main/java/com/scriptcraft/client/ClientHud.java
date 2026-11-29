@@ -174,8 +174,18 @@ public final class ClientHud {
                 GROUP_TWEENS.remove(group.group());
             } else if (op instanceof HudOp.Clear) {
                 ENTRIES.clear();
+                sorted = List.of();
                 ELEMENT_TWEENS.clear();
                 GROUP_TWEENS.clear();
+                WAYPOINTS.clear();
+                DAMAGE_ARCS.clear();
+                ElementRenderer.clearBarAnims();
+                activeVignette = null;
+                activeCrosshair = null;
+                flashDurMs = 0;
+                shakeDurMs = 0;
+                hitmarkerDurMs = 0;
+                hiddenMask = 0;
             } else if (op instanceof HudOp.Value value) {
                 ENTRIES.computeIfPresent(value.id(), (id, e) -> {
                     HudEntry updated = e.withValues(value.value(), value.max());

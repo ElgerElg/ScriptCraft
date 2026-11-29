@@ -1962,6 +1962,9 @@ public final class ScriptParser {
                 return new Actions.AddToVariable(variableName(t, bare ? at : at + 1), amount.expression(), remove);
             }
             case "delete", "clear" -> {
+                if (word(t, 0).equals("clear") && t.size() >= 2 && (word(t, 1).equals("hud") || word(t, 1).equals("huds"))) {
+                    throw new ParseException("нужно: clear hud [of|for|from <цель>]");
+                }
                 // delete {name} / clear {list::*}
                 return new Actions.DeleteVariable(variableName(t, 1));
             }
@@ -2716,7 +2719,10 @@ public final class ScriptParser {
                     idx = parsedRun.nextIdx();
                 }
                 case "close" -> {
-                    action = "close";
+                    if (action.isEmpty()) {
+                        action = "close";
+                    }
+                    keepOpen = false;
                     idx++;
                 }
                 case "keep", "stay" -> {
@@ -3235,7 +3241,10 @@ public final class ScriptParser {
                     idx = parsedRun.nextIdx();
                 }
                 case "close" -> {
-                    action = "close";
+                    if (action.isEmpty()) {
+                        action = "close";
+                    }
+                    keepOpen = false;
                     idx++;
                 }
                 case "keep", "stay" -> {

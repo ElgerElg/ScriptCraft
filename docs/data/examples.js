@@ -7466,7 +7466,7 @@ on join:
 	wait 10 ticks
 	InitTacticalHud(player)
 
-command /thud <text>:
+command /thud [text]:
 	if arg-1 is not set:
 		OpenTacticalPanel(player)
 		stop
