@@ -5541,131 +5541,354 @@ public class StudioScreen extends Screen {
     private record HistEntryHit(int x, int y, int w, int h, String id) {
     }
 
+    private static void drawProfCard(GuiGraphics g, int x, int y, int w, int h, int r, int bg, int brd) {
+        if (w <= 0 || h <= 0) return;
+        ElementRenderer.fillRoundedSolid(g, x, y, w, h, r, bg);
+        if (brd != 0) {
+            ElementRenderer.drawRoundedBorder(g, x, y, w, h, r, 1, brd);
+        }
+    }
+
+    private void drawScaledText(GuiGraphics g, String text, int x, int y, float scale, int color) {
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0f);
+        g.pose().scale(scale, scale, 1f);
+        g.drawString(this.font, text, 0, 0, color, false);
+        g.pose().popPose();
+    }
+
+    private static String formatUptime(long totalSec) {
+        long s = Math.max(0L, totalSec);
+        long h = s / 3600L;
+        long m = (s % 3600L) / 60L;
+        long sec = s % 60L;
+        if (h > 0) {
+            return String.format(java.util.Locale.ROOT, "%dh %02dm %02ds", h, m, sec);
+        }
+        return String.format(java.util.Locale.ROOT, "%02dm %02ds", m, sec);
+    }
+
     private void renderProfiler(GuiGraphics g, int mx, int my) {
         long now = System.currentTimeMillis();
         if (now - lastProfFetchMs >= 1000L && this.minecraft != null && this.minecraft.getConnection() != null) {
             lastProfFetchMs = now;
             ModNetwork.sendToServer(new com.scriptcraft.network.ProfilerPacket.Request(com.scriptcraft.network.ProfilerPacket.FETCH));
         }
-        int x0 = px + 10;
+        int pad = 10;
+        int x0 = px + pad;
         int y0 = py + TITLE + MENU_H + 8;
-        int w = pw - 20;
+        int w = pw - pad * 2;
         int h = ph - TITLE - MENU_H - 16;
+        if (w < 120 || h < 80) {
+            return;
+        }
 
         com.scriptcraft.network.ProfilerPacket.Data data = StudioSession.profilerData;
+        com.scriptcraft.script.ScriptProfiler.ServerMetrics m = (data != null && data.metrics() != null)
+                ? data.metrics()
+                : com.scriptcraft.script.ScriptProfiler.ServerMetrics.empty();
         boolean srvOn = data == null || data.enabled();
+        float mspt = data != null ? data.serverMspt() : 0f;
+        float scMs = data != null ? data.scriptTickMs() : 0f;
+        float tps = data != null ? m.tps() : 20.0f;
+        int handlersCount = data != null ? data.rows().size() : 0;
 
-        // Верхняя панель управления профайлером
-        g.fill(x0, y0, x0 + w, y0 + 24, SURFACE);
-        border(g, x0, y0, w, 24, EDGE);
+        // =====================================================================
+        // 1. ВЕРХНИЙ РЯД: 4 СВОДНЫЕ BENTO-КАРТОЧКИ (TPS, СКРИПТЫ, RAM, АКТИВНЫЕ)
+        // =====================================================================
+        int cardGap = 8;
+        int topH = h >= 250 ? 50 : 42;
+        int cw = (w - cardGap * 3) / 4;
+
+        // Карточка 1: TPS и общая нагрузка тика (MSPT)
+        int c1x = x0;
+        int tpsCol = mspt > 45f ? RED : (mspt > 30f ? GOLD : GREEN);
+        drawProfCard(g, c1x, y0, cw, topH, 4, SURFACE, EDGE);
+        g.drawString(this.font, trim(Messages.get("studio.prof.card.tps"), cw - 12), c1x + 7, y0 + 5, MUTED, false);
+        String tpsVal = String.format(java.util.Locale.ROOT, "%.1f TPS · %.1f ms", tps, mspt);
+        drawScaledText(g, trim(tpsVal, Math.max(20, (int) ((cw - 14) / 1.15f))), c1x + 7, y0 + 17, 1.15f, tpsCol);
+        float msptPct = Math.min(100f, (mspt / 50.0f) * 100.0f);
+        if (topH >= 48) {
+            g.drawString(this.font, trim(String.format(java.util.Locale.ROOT, Messages.get("studio.prof.card.tps_sub"), msptPct), cw - 14),
+                    c1x + 7, y0 + 31, TEXT, false);
+            int bw1 = Math.max(8, cw - 14);
+            ElementRenderer.fillRoundedSolid(g, c1x + 7, y0 + topH - 6, bw1, 3, 1, ROW);
+            int fill1 = Math.round(bw1 * Math.min(1f, mspt / 50f));
+            if (fill1 > 0) ElementRenderer.fillRoundedSolid(g, c1x + 7, y0 + topH - 6, fill1, 3, 1, tpsCol);
+        }
+
+        // Карточка 2: Нагрузка скриптов ScriptCraft
+        int c2x = c1x + cw + cardGap;
+        int scCol = scMs > 10f ? RED : (scMs > 2f ? GOLD : 0xFF38BDF8);
+        drawProfCard(g, c2x, y0, cw, topH, 4, SURFACE, EDGE);
+        g.drawString(this.font, trim(Messages.get("studio.prof.card.scripts"), cw - 12), c2x + 7, y0 + 5, MUTED, false);
+        String scVal = String.format(java.util.Locale.ROOT, "%.3f ms/t", scMs);
+        drawScaledText(g, trim(scVal, Math.max(20, (int) ((cw - 14) / 1.15f))), c2x + 7, y0 + 17, 1.15f, scCol);
+        if (topH >= 48) {
+            float scPct = Math.min(100f, (scMs / 50.0f) * 100.0f);
+            g.drawString(this.font, trim(String.format(java.util.Locale.ROOT, Messages.get("studio.prof.card.scripts_sub"), scPct, handlersCount), cw - 14),
+                    c2x + 7, y0 + 31, TEXT, false);
+            int bw2 = Math.max(8, cw - 14);
+            ElementRenderer.fillRoundedSolid(g, c2x + 7, y0 + topH - 6, bw2, 3, 1, ROW);
+            int fill2 = Math.round(bw2 * Math.min(1f, scMs / 10f));
+            if (fill2 > 0) ElementRenderer.fillRoundedSolid(g, c2x + 7, y0 + topH - 6, fill2, 3, 1, scCol);
+        }
+
+        // Карточка 3: Память JVM (RAM)
+        int c3x = c2x + cw + cardGap;
+        float ramRatio = m.ramMaxMb() > 0 ? (float) m.ramUsedMb() / (float) m.ramMaxMb() : 0f;
+        int ramCol = ramRatio > 0.85f ? RED : (ramRatio > 0.68f ? GOLD : ACCENT);
+        drawProfCard(g, c3x, y0, cw, topH, 4, SURFACE, EDGE);
+        g.drawString(this.font, trim(Messages.get("studio.prof.card.ram"), cw - 12), c3x + 7, y0 + 5, MUTED, false);
+        String ramVal = m.ramMaxMb() > 0 ? (m.ramUsedMb() + " / " + m.ramMaxMb() + " MB") : "—";
+        drawScaledText(g, trim(ramVal, Math.max(20, (int) ((cw - 14) / 1.15f))), c3x + 7, y0 + 17, 1.15f, ramCol);
+        if (topH >= 48) {
+            int freePct = Math.max(0, Math.round((1f - ramRatio) * 100f));
+            g.drawString(this.font, trim(String.format(java.util.Locale.ROOT, Messages.get("studio.prof.card.ram_sub"), m.ramAllocMb(), freePct), cw - 14),
+                    c3x + 7, y0 + 31, TEXT, false);
+            int bw3 = Math.max(8, cw - 14);
+            ElementRenderer.fillRoundedSolid(g, c3x + 7, y0 + topH - 6, bw3, 3, 1, ROW);
+            int fill3 = Math.round(bw3 * Math.min(1f, ramRatio));
+            if (fill3 > 0) ElementRenderer.fillRoundedSolid(g, c3x + 7, y0 + topH - 6, fill3, 3, 1, ramCol);
+        }
+
+        // Карточка 4: Активные скрипты, команды и переменные
+        int c4x = c3x + cw + cardGap;
+        int c4w = x0 + w - c4x;
+        drawProfCard(g, c4x, y0, c4w, topH, 4, SURFACE, EDGE);
+        g.drawString(this.font, trim(Messages.get("studio.prof.card.active"), c4w - 12), c4x + 7, y0 + 5, MUTED, false);
+        String actVal = String.format(java.util.Locale.ROOT, Messages.get("studio.prof.card.active_val"), m.activeScripts());
+        drawScaledText(g, trim(actVal, Math.max(20, (int) ((c4w - 14) / 1.15f))), c4x + 7, y0 + 17, 1.15f, GOLD);
+        if (topH >= 48) {
+            String sub4 = String.format(java.util.Locale.ROOT, Messages.get("studio.prof.card.active_sub"),
+                    m.disabledScripts(), m.commandsCount(), m.variablesCount());
+            g.drawString(this.font, trim(sub4, c4w - 14), c4x + 7, y0 + 31, TEXT, false);
+            int bw4 = Math.max(8, c4w - 14);
+            int totSc = Math.max(1, m.activeScripts() + m.disabledScripts());
+            ElementRenderer.fillRoundedSolid(g, c4x + 7, y0 + topH - 6, bw4, 3, 1, ROW);
+            int fill4 = Math.round(bw4 * ((float) m.activeScripts() / totSc));
+            if (fill4 > 0) ElementRenderer.fillRoundedSolid(g, c4x + 7, y0 + topH - 6, fill4, 3, 1, GOLD);
+        }
+
+        // =====================================================================
+        // 2. ОСНОВНАЯ ПАНЕЛЬ: СЛЕВА СКРИПТЫ, СПРАВА ТЕХ. ХАРАКТЕРИСТИКИ СЕРВЕРА
+        // =====================================================================
+        int mainY = y0 + topH + 8;
+        int mainH = Math.max(60, h - topH - 8);
+        boolean twoCols = w >= 500;
+        int leftW = twoCols ? Math.round((w - cardGap) * 0.59f) : w;
+        int rightX = x0 + leftW + cardGap;
+        int rightW = x0 + w - rightX;
+
+        // --- Левый блок: Профайлер скриптов в реальном времени ---
+        drawProfCard(g, x0, mainY, leftW, mainH, 4, SURFACE, EDGE);
+        g.drawString(this.font, trim(Messages.get("studio.prof.panel.scripts"), Math.max(60, leftW - 190)),
+                x0 + 9, mainY + 7, GOLD, false);
 
         String togLbl = Messages.get(srvOn ? "studio.profiler.on" : "studio.profiler.off");
-        profToggleW = this.font.width(togLbl) + 14;
-        profToggleX = x0 + 6;
-        profToggleY = y0 + 4;
-        g.fill(profToggleX, profToggleY, profToggleX + profToggleW, profToggleY + 16, srvOn ? 0xFF1F382E : 0xFF3A1E24);
-        border(g, profToggleX, profToggleY, profToggleW, 16, srvOn ? GREEN : 0xFFEF4444);
-        g.drawString(this.font, togLbl, profToggleX + 7, profToggleY + 4, srvOn ? GREEN : 0xFFFCA5A5, false);
+        profToggleW = this.font.width(togLbl) + 12;
+        profToggleX = x0 + leftW - profToggleW - 8;
+        profToggleY = mainY + 5;
+        boolean togHot = hover(mx, my, profToggleX, profToggleY, profToggleW, 15);
+        drawProfCard(g, profToggleX, profToggleY, profToggleW, 15, 3,
+                srvOn ? (togHot ? 0xFF234738 : 0xFF183429) : (togHot ? 0xFF4A232B : 0xFF381B22),
+                srvOn ? GREEN : RED);
+        g.drawString(this.font, togLbl, profToggleX + 6, profToggleY + 4, srvOn ? GREEN : 0xFFFCA5A5, false);
 
         String rstLbl = Messages.get("studio.profiler.reset");
         profResetW = this.font.width(rstLbl) + 12;
-        profResetX = profToggleX + profToggleW + 6;
-        profResetY = y0 + 4;
-        paintMiniBtn(g, mx, my, profResetX, profResetY, profResetW, 16, rstLbl, "prof:reset");
+        profResetX = profToggleX - profResetW - 5;
+        profResetY = mainY + 5;
+        boolean rstHot = hover(mx, my, profResetX, profResetY, profResetW, 15);
+        drawProfCard(g, profResetX, profResetY, profResetW, 15, 3, rstHot ? ROW_HOT : ROW, rstHot ? ACCENT : EDGE);
+        g.drawString(this.font, rstLbl, profResetX + 6, profResetY + 4, rstHot ? GOLD : TEXT, false);
 
-        if (data != null) {
-            String summary = String.format(java.util.Locale.ROOT, "MSPT: %.2f ms  |  Scripts: %.3f ms/t  |  %d",
-                    data.serverMspt(), data.scriptTickMs(), data.rows().size());
-            g.drawString(this.font, summary, profResetX + profResetW + 12, y0 + 8, TEXT, false);
-        }
-
-        // Заголовки таблицы
-        int tblY = y0 + 30;
-        int tblH = Math.max(40, h - 30);
-        g.fill(x0, tblY, x0 + w, tblY + tblH, 0xFF0E131D);
-        border(g, x0, tblY, w, tblH, EDGE);
-
-        int hdrY = tblY + 1;
-        g.fill(x0 + 1, hdrY, x0 + w - 1, hdrY + 16, BAR);
-        g.drawString(this.font, "Script / Section", x0 + 8, hdrY + 4, MUTED, false);
-
-        profSortY = hdrY;
-        int colCalls = x0 + w - 62;
-        int colMax = colCalls - 64;
-        int colAvg = colMax - 64;
-        int colRecent = colAvg - 72;
-        profSortX[0] = colRecent;
-        profSortX[1] = colAvg;
-        profSortX[2] = colMax;
-        profSortX[3] = colCalls;
-        String[] hdrs = {"ms/s", "avg ms", "max ms", "calls"};
+        // Полоса сортировки
+        int sortBarY = mainY + 23;
+        g.fill(x0 + 6, sortBarY + 14, x0 + leftW - 6, sortBarY + 15, EDGE);
+        profSortY = sortBarY;
+        String[] sortLabels = {"ms/s", "avg ms", "max ms", "calls"};
+        int sx = x0 + 8;
         for (int i = 0; i < 4; i++) {
             boolean active = StudioSession.profilerSort == i;
-            String lbl = active ? hdrs[i] + " v" : hdrs[i];
-            g.drawString(this.font, lbl, profSortX[i], hdrY + 4, active ? GOLD : MUTED, false);
+            String sl = active ? "▾ " + sortLabels[i] : sortLabels[i];
+            int sw = this.font.width(sl) + 10;
+            profSortX[i] = sx;
+            boolean sHot = hover(mx, my, sx, sortBarY, sw, 13);
+            if (active || sHot) {
+                drawProfCard(g, sx, sortBarY, sw, 13, 3, active ? 0xFF233248 : ROW, active ? GOLD : EDGE_HOT);
+            }
+            g.drawString(this.font, sl, sx + 5, sortBarY + 3, active ? GOLD : (sHot ? TEXT : MUTED), false);
+            sx += sw + 4;
         }
 
         profHits.clear();
-        int bodyY = hdrY + 17;
-        int bodyH = Math.max(10, tblH - 18);
+        int bodyY = sortBarY + 18;
+        int bodyH = Math.max(16, mainY + mainH - bodyY - 6);
         if (data == null || data.rows().isEmpty()) {
             String msg = Messages.get(srvOn ? "studio.profiler.empty" : "studio.profiler.disabled");
-            g.drawCenteredString(this.font, msg, x0 + w / 2, bodyY + bodyH / 2 - 4, MUTED);
+            g.drawCenteredString(this.font, msg, x0 + leftW / 2, bodyY + bodyH / 2 - 4, MUTED);
             profMaxScroll = 0;
             profScroll = 0;
+        } else {
+            List<com.scriptcraft.network.ProfilerPacket.Row> rows = new ArrayList<>(data.rows());
+            rows.sort((a, b) -> switch (StudioSession.profilerSort) {
+                case 1 -> Float.compare(b.avgMs(), a.avgMs());
+                case 2 -> Float.compare(b.maxMs(), a.maxMs());
+                case 3 -> Long.compare(b.calls(), a.calls());
+                default -> Float.compare(b.recentMsPerSec(), a.recentMsPerSec());
+            });
+
+            float topMetric = 0.05f;
+            for (var r : rows) {
+                float v = switch (StudioSession.profilerSort) {
+                    case 1 -> r.avgMs();
+                    case 2 -> r.maxMs();
+                    case 3 -> (float) r.calls();
+                    default -> Math.max(r.recentMsPerSec(), r.avgMs());
+                };
+                if (v > topMetric) topMetric = v;
+            }
+
+            int cardH = 30;
+            int gapY = 4;
+            int stepH = cardH + gapY;
+            int totalH = rows.size() * stepH;
+            profMaxScroll = Math.max(0, totalH - bodyH);
+            profScroll = Math.max(0, Math.min(profScroll, profMaxScroll));
+
+            g.enableScissor(x0 + 4, bodyY, x0 + leftW - 4, bodyY + bodyH);
+            int ry = bodyY - profScroll;
+            int innerW = leftW - 16;
+            for (var r : rows) {
+                if (ry + cardH >= bodyY && ry <= bodyY + bodyH) {
+                    int rxCard = x0 + 8;
+                    boolean hot = hover(mx, my, rxCard, ry, innerW, cardH);
+                    int barCol = r.recentMsPerSec() > 10f ? RED
+                            : (r.recentMsPerSec() > 2f ? GOLD : (r.recentMsPerSec() > 0.25f ? 0xFF38BDF8 : GREEN));
+                    drawProfCard(g, rxCard, ry, innerW, cardH, 3,
+                            hot ? 0xFF151E2E : 0xFF0C1018, hot ? ACCENT : EDGE);
+
+                    String rightMs = String.format(java.util.Locale.ROOT, "%.2f ms/s", r.recentMsPerSec());
+                    int rightMsW = this.font.width(rightMs);
+                    g.drawString(this.font, rightMs, rxCard + innerW - rightMsW - 8, ry + 5, barCol, false);
+
+                    String meta = r.recentCalls() > 0
+                            ? String.format(java.util.Locale.ROOT, Messages.get("studio.prof.calls_s"), r.recentCalls(), r.avgMs(), r.maxMs())
+                            : String.format(java.util.Locale.ROOT, Messages.get("studio.prof.calls_tot"), r.calls(), r.avgMs(), r.maxMs());
+                    int metaW = this.font.width(meta);
+                    int metaX = rxCard + innerW - rightMsW - metaW - 18;
+                    if (metaX > rxCard + 120) {
+                        g.drawString(this.font, meta, metaX, ry + 5, MUTED, false);
+                    } else {
+                        metaX = rxCard + innerW - rightMsW - 12;
+                    }
+
+                    String title = r.script() + "  ·  " + r.section();
+                    g.drawString(this.font, trim(title, Math.max(40, metaX - rxCard - 14)), rxCard + 8, ry + 5,
+                            hot ? GOLD : TEXT, false);
+
+                    // Скруглённая полоса нагрузки в нижней части карточки
+                    int barTrackW = Math.max(12, innerW - 16);
+                    ElementRenderer.fillRoundedSolid(g, rxCard + 8, ry + 20, barTrackW, 4, 2, ROW);
+                    float curVal = switch (StudioSession.profilerSort) {
+                        case 1 -> r.avgMs();
+                        case 2 -> r.maxMs();
+                        case 3 -> (float) r.calls();
+                        default -> Math.max(r.recentMsPerSec(), r.avgMs() * 0.5f);
+                    };
+                    float frac = Math.min(1f, Math.max(0.03f, curVal / topMetric));
+                    int fillW = Math.round(barTrackW * frac);
+                    ElementRenderer.fillRoundedSolid(g, rxCard + 8, ry + 20, fillW, 4, 2, barCol);
+
+                    profHits.add(new ProfRowHit(rxCard, ry, innerW, cardH, r.script()));
+                }
+                ry += stepH;
+            }
+            g.disableScissor();
+        }
+
+        // --- Правый блок: Технические характеристики сервера и живой график MSPT ---
+        if (!twoCols) {
             return;
         }
+        drawProfCard(g, rightX, mainY, rightW, mainH, 4, SURFACE, EDGE);
+        g.drawString(this.font, trim(Messages.get("studio.prof.panel.specs"), rightW - 16), rightX + 9, mainY + 7, ACCENT, false);
+        g.fill(rightX + 6, mainY + 20, rightX + rightW - 6, mainY + 21, EDGE);
 
-        List<com.scriptcraft.network.ProfilerPacket.Row> rows = new ArrayList<>(data.rows());
-        rows.sort((a, b) -> switch (StudioSession.profilerSort) {
-            case 1 -> Float.compare(b.avgMs(), a.avgMs());
-            case 2 -> Float.compare(b.maxMs(), a.maxMs());
-            case 3 -> Long.compare(b.calls(), a.calls());
-            default -> Float.compare(b.recentMsPerSec(), a.recentMsPerSec());
-        });
+        String procStr = m.processCpuPct() >= 0f ? String.format(java.util.Locale.ROOT, "%.1f%%", m.processCpuPct()) : "—";
+        String sysStr = m.systemCpuPct() >= 0f ? String.format(java.util.Locale.ROOT, "%.1f%%", m.systemCpuPct()) : "—";
+        String[][] specs = {
+                {Messages.get("studio.prof.spec.cpu"),
+                        String.format(java.util.Locale.ROOT, Messages.get("studio.prof.spec.cpu_val"), m.cpuCores(), procStr, sysStr)},
+                {Messages.get("studio.prof.spec.world"),
+                        String.format(java.util.Locale.ROOT, Messages.get("studio.prof.spec.world_val"), m.onlinePlayers(), m.maxPlayers(), m.worldsCount())},
+                {Messages.get("studio.prof.spec.chunks"),
+                        String.format(java.util.Locale.ROOT, Messages.get("studio.prof.spec.chunks_val"), m.loadedChunks(), m.worldEntities())},
+                {Messages.get("studio.prof.spec.defs"),
+                        String.format(java.util.Locale.ROOT, Messages.get("studio.prof.spec.defs_val"), m.customBlocks(), m.customItems(), m.geoEntities(), m.errorsCount())},
+                {Messages.get("studio.prof.spec.jvm"),
+                        String.format(java.util.Locale.ROOT, Messages.get("studio.prof.spec.jvm_val"), m.javaVer(), formatUptime(m.uptimeSec()))}
+        };
 
-        int rowH = 17;
-        int totalH = rows.size() * rowH + 4;
-        profMaxScroll = Math.max(0, totalH - bodyH);
-        profScroll = Math.max(0, Math.min(profScroll, profMaxScroll));
-
-        g.enableScissor(x0 + 1, bodyY, x0 + w - 1, bodyY + bodyH);
-        int ry = bodyY + 2 - profScroll;
-        for (var r : rows) {
-            if (ry + rowH >= bodyY && ry <= bodyY + bodyH) {
-                boolean hot = hover(mx, my, x0 + 2, ry, w - 4, rowH - 1);
-                g.fill(x0 + 2, ry, x0 + w - 2, ry + rowH - 1, hot ? ROW_HOT : ROW);
-                int barColor = r.recentMsPerSec() > 10f ? 0x60EF4444 : (r.recentMsPerSec() > 1f ? 0x55F59E0B : 0x4522C55E);
-                float frac = Math.min(1f, r.recentMsPerSec() / 20f);
-                int barW = Math.round((w - 4) * frac);
-                if (barW > 0) {
-                    g.fill(x0 + 2, ry, x0 + 2 + barW, ry + rowH - 1, barColor);
-                }
-                String name = r.script() + "  ::  " + r.section();
-                g.drawString(this.font, trim(name, Math.max(40, colRecent - x0 - 16)), x0 + 8, ry + 4, TEXT, false);
-                g.drawString(this.font, String.format(java.util.Locale.ROOT, "%.2f", r.recentMsPerSec()), colRecent, ry + 4,
-                        r.recentMsPerSec() > 10f ? 0xFFFCA5A5 : (r.recentMsPerSec() > 1f ? GOLD : GREEN), false);
-                g.drawString(this.font, String.format(java.util.Locale.ROOT, "%.3f", r.avgMs()), colAvg, ry + 4, TEXT, false);
-                g.drawString(this.font, String.format(java.util.Locale.ROOT, "%.2f", r.maxMs()), colMax, ry + 4, MUTED, false);
-                g.drawString(this.font, Long.toString(r.calls()), colCalls, ry + 4, MUTED, false);
-                profHits.add(new ProfRowHit(x0 + 2, ry, w - 4, rowH - 1, r.script()));
-            }
-            ry += rowH;
+        int sy = mainY + 25;
+        int specCardH = 26;
+        int specW = rightW - 16;
+        for (int i = 0; i < specs.length; i++) {
+            if (sy + specCardH > mainY + mainH - 6) break;
+            boolean hasErr = (i == 3 && m.errorsCount() > 0);
+            drawProfCard(g, rightX + 8, sy, specW, specCardH, 3, 0xFF0C1018, hasErr ? GOLD : EDGE);
+            g.drawString(this.font, specs[i][0], rightX + 14, sy + 4, MUTED, false);
+            g.drawString(this.font, trim(specs[i][1], specW - 12), rightX + 14, sy + 14,
+                    hasErr ? GOLD : (i == 0 ? 0xFF38BDF8 : TEXT), false);
+            sy += specCardH + 4;
         }
-        g.disableScissor();
+
+        // Нижний живой график MSPT за последние 40 секунд (если остаётся место по высоте)
+        int graphH = mainY + mainH - sy - 8;
+        if (graphH >= 42) {
+            drawProfCard(g, rightX + 8, sy, specW, graphH, 3, 0xFF0C1018, EDGE);
+            g.drawString(this.font, trim(Messages.get("studio.prof.spec.graph"), specW - 46), rightX + 14, sy + 5, GOLD, false);
+            g.drawString(this.font, "50ms", rightX + specW - 30, sy + 5, MUTED, false);
+
+            int gx0 = rightX + 14;
+            int gy0 = sy + 18;
+            int gw = Math.max(20, specW - 20);
+            int gh = Math.max(14, graphH - 24);
+            // Линия порога 50 мс (20 TPS)
+            int line50Y = gy0 + 2;
+            g.fill(gx0, line50Y, gx0 + gw, line50Y + 1, 0x44EF4444);
+
+            float[] hist = m.msptHistory();
+            if (hist != null && hist.length > 0) {
+                int n = hist.length;
+                float slotW = (float) gw / (float) n;
+                int barW = Math.max(1, (int) Math.floor(slotW) - 1);
+                for (int i = 0; i < n; i++) {
+                    float v = hist[i];
+                    if (v <= 0.001f) continue;
+                    float ratio = Math.min(1f, v / 55f);
+                    int bh = Math.max(2, Math.round(gh * ratio));
+                    int bx = gx0 + Math.round(i * slotW);
+                    int by = gy0 + gh - bh;
+                    int bCol = v > 45f ? RED : (v > 30f ? GOLD : GREEN);
+                    g.fill(bx, by, bx + barW, gy0 + gh, bCol);
+                }
+            }
+        }
     }
 
     private void profilerClick(int mx, int my) {
-        if (hover(mx, my, profToggleX, profToggleY, profToggleW, 16)) {
+        if (hover(mx, my, profToggleX, profToggleY, profToggleW, 15)) {
             ModNetwork.sendToServer(new com.scriptcraft.network.ProfilerPacket.Request(com.scriptcraft.network.ProfilerPacket.TOGGLE));
             return;
         }
-        if (hover(mx, my, profResetX, profResetY, profResetW, 16)) {
+        if (hover(mx, my, profResetX, profResetY, profResetW, 15)) {
             ModNetwork.sendToServer(new com.scriptcraft.network.ProfilerPacket.Request(com.scriptcraft.network.ProfilerPacket.RESET));
             return;
         }
         for (int i = 0; i < 4; i++) {
-            if (hover(mx, my, profSortX[i] - 2, profSortY, 62, 16)) {
+            if (hover(mx, my, profSortX[i], profSortY, 54, 14)) {
                 StudioSession.profilerSort = i;
                 return;
             }

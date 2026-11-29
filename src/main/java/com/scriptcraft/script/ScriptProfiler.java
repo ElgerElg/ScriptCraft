@@ -1,8 +1,13 @@
 package com.scriptcraft.script;
 
 import com.scriptcraft.config.ScriptCraftConfig;
+import com.scriptcraft.script.variables.VariableStore;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 
+import java.lang.management.ManagementFactory;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -11,15 +16,49 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Профайлер выполнения скриптов.
+ * Профайлер выполнения скриптов + сборщик живой телеметрии сервера для вкладки Studio Profiler.
  * При выключении проверка одного volatile boolean практически бесплатна.
- * Собирает общую статистику (вызовы, среднее, макс) и скользящее окно за последнюю секунду (20 тиков).
+ * Собирает общую статистику (вызовы, среднее, макс), скользящее окно за 20 тиков и историю MSPT за 40 секунд.
  */
 public final class ScriptProfiler {
+    public static final int HISTORY_LEN = 40;
+
+    public record ServerMetrics(
+            float tps,
+            int ramUsedMb,
+            int ramAllocMb,
+            int ramMaxMb,
+            int cpuCores,
+            float processCpuPct,
+            float systemCpuPct,
+            long uptimeSec,
+            String javaVer,
+            int onlinePlayers,
+            int maxPlayers,
+            int worldsCount,
+            int loadedChunks,
+            int worldEntities,
+            int activeScripts,
+            int disabledScripts,
+            int commandsCount,
+            int variablesCount,
+            int customBlocks,
+            int customItems,
+            int geoEntities,
+            int errorsCount,
+            float[] msptHistory
+    ) {
+        public static ServerMetrics empty() {
+            return new ServerMetrics(20f, 0, 0, 0, 1, -1f, -1f, 0L, "17",
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, new float[HISTORY_LEN]);
+        }
+    }
+
     public record Snapshot(
             boolean enabled,
             float serverMspt,
             float scriptTickMs,
+            ServerMetrics metrics,
             List<Row> rows
     ) {
     }
@@ -86,7 +125,6 @@ public final class ScriptProfiler {
                 int stale = Math.max(0, currentTick - lastTick);
                 for (int i = 0; i < 20; i++) {
                     int age = Math.floorMod(currentTick - i, 20);
-                    // Слот валиден только если он не новее lastTick (т.е. age >= stale)
                     if (age >= stale) {
                         rNanos += ringNanos[i];
                         rCalls += ringCalls[i];
@@ -106,8 +144,42 @@ public final class ScriptProfiler {
     private static volatile boolean userOverridden = false;
     private static final Map<String, Bucket> BUCKETS = new ConcurrentHashMap<>();
     private static final long[] TICK_SCRIPT_NANOS = new long[20];
+    private static final float[] MSPT_RING = new float[HISTORY_LEN];
+    private static volatile int msptWriteIdx = 0;
     private static volatile int currentTick = 0;
     private static final AtomicLong CURRENT_TICK_ACC = new AtomicLong();
+
+    private static final Object OS_BEAN = ManagementFactory.getOperatingSystemMXBean();
+    private static final Method PROC_CPU_METHOD = findCpuMethod("getProcessCpuLoad");
+    private static final Method SYS_CPU_METHOD = findCpuMethod("getCpuLoad", "getSystemCpuLoad");
+
+    private static Method findCpuMethod(String... names) {
+        if (OS_BEAN == null) return null;
+        for (String name : names) {
+            try {
+                Method m = OS_BEAN.getClass().getMethod(name);
+                m.setAccessible(true);
+                return m;
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static float readCpuPct(Method m) {
+        if (m == null || OS_BEAN == null) return -1f;
+        try {
+            Object v = m.invoke(OS_BEAN);
+            if (v instanceof Number n) {
+                double d = n.doubleValue();
+                if (d >= 0.0 && !Double.isNaN(d)) {
+                    return (float) Math.min(100.0, d * 100.0);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1f;
+    }
 
     private ScriptProfiler() {
     }
@@ -143,6 +215,10 @@ public final class ScriptProfiler {
         for (int i = 0; i < TICK_SCRIPT_NANOS.length; i++) {
             TICK_SCRIPT_NANOS[i] = 0L;
         }
+        for (int i = 0; i < MSPT_RING.length; i++) {
+            MSPT_RING[i] = 0f;
+        }
+        msptWriteIdx = 0;
         CURRENT_TICK_ACC.set(0L);
     }
 
@@ -153,6 +229,11 @@ public final class ScriptProfiler {
         int tick = server.getTickCount();
         long acc = CURRENT_TICK_ACC.getAndSet(0L);
         TICK_SCRIPT_NANOS[Math.floorMod(tick, 20)] = acc;
+        if (tick % 20 == 0) {
+            int idx = msptWriteIdx;
+            MSPT_RING[idx] = Math.max(0f, server.getAverageTickTime());
+            msptWriteIdx = (idx + 1) % HISTORY_LEN;
+        }
         currentTick = tick;
     }
 
@@ -175,12 +256,66 @@ public final class ScriptProfiler {
 
     public static Snapshot snapshot(MinecraftServer server) {
         int tick = server != null ? server.getTickCount() : currentTick;
-        float mspt = server != null ? server.getAverageTickTime() : 0f;
+        float mspt = server != null ? Math.max(0f, server.getAverageTickTime()) : 0f;
+        float tps = mspt <= 0.001f ? 20.0f : Math.min(20.0f, 1000.0f / Math.max(50.0f, mspt));
+
         long sumTickNanos = 0L;
         for (long n : TICK_SCRIPT_NANOS) {
             sumTickNanos += n;
         }
         float scriptTickMs = (sumTickNanos / 20.0f) / 1_000_000f;
+
+        Runtime rt = Runtime.getRuntime();
+        int ramAllocMb = (int) (rt.totalMemory() / (1024L * 1024L));
+        int ramUsedMb = (int) ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L));
+        int ramMaxMb = (int) (rt.maxMemory() / (1024L * 1024L));
+        int cores = rt.availableProcessors();
+        float procCpu = readCpuPct(PROC_CPU_METHOD);
+        float sysCpu = readCpuPct(SYS_CPU_METHOD);
+        long uptimeSec = 0L;
+        try {
+            uptimeSec = ManagementFactory.getRuntimeMXBean().getUptime() / 1000L;
+        } catch (Throwable ignored) {
+        }
+        String javaVer = System.getProperty("java.version", "17");
+
+        int online = 0, maxPlayers = 0, worlds = 0, chunks = 0, entities = 0;
+        if (server != null) {
+            online = server.getPlayerList().getPlayerCount();
+            maxPlayers = server.getPlayerList().getMaxPlayers();
+            for (ServerLevel lvl : server.getAllLevels()) {
+                worlds++;
+                chunks += lvl.getChunkSource().getLoadedChunksCount();
+                for (Entity ignored : lvl.getAllEntities()) {
+                    entities++;
+                }
+            }
+        }
+
+        var prog = ScriptLoader.getProgram();
+        float[] hist = new float[HISTORY_LEN];
+        int head = msptWriteIdx;
+        for (int i = 0; i < HISTORY_LEN; i++) {
+            hist[i] = MSPT_RING[(head + i) % HISTORY_LEN];
+        }
+        if (mspt > 0f && hist[HISTORY_LEN - 1] == 0f) {
+            hist[HISTORY_LEN - 1] = mspt;
+        }
+
+        ServerMetrics metrics = new ServerMetrics(
+                tps, ramUsedMb, ramAllocMb, ramMaxMb, cores, procCpu, sysCpu, uptimeSec, javaVer,
+                online, maxPlayers, worlds, chunks, entities,
+                ScriptLoader.activeScriptCount(),
+                ScriptLoader.disabledScriptCount(),
+                prog.commandNames().size(),
+                VariableStore.size(),
+                prog.blocks().size(),
+                prog.items().size(),
+                prog.entities().size(),
+                ScriptLoader.errorCount(),
+                hist
+        );
+
         List<Row> rows = new ArrayList<>(BUCKETS.size());
         for (Bucket b : BUCKETS.values()) {
             rows.add(b.toRow(tick));
@@ -190,6 +325,6 @@ public final class ScriptProfiler {
         if (rows.size() > 120) {
             rows = new ArrayList<>(rows.subList(0, 120));
         }
-        return new Snapshot(enabled, mspt, scriptTickMs, List.copyOf(rows));
+        return new Snapshot(enabled, mspt, scriptTickMs, metrics, List.copyOf(rows));
     }
 }

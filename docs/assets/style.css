@@ -1242,6 +1242,25 @@ mark {
 .code-h .copy.ok {
   background: linear-gradient(135deg, #0284c7, #38bdf8);
 }
+.code-body {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+}
+.code-gutter {
+  padding: 13px 8px 13px 0;
+  text-align: right;
+  color: var(--muted);
+  opacity: 0.55;
+  font: 12.5px/1.58 "JetBrains Mono", Consolas, ui-monospace, monospace;
+  user-select: none;
+  border-right: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+}
+html[data-theme="light"] .code-gutter {
+  background: rgba(15, 23, 42, 0.025);
+}
 .code pre {
   margin: 0;
   padding: 13px 16px;
@@ -1426,7 +1445,7 @@ mark {
   margin: 0;
   color: var(--muted);
   font-size: 15px;
-  max-width: 780px;
+  max-width: none;
 }
 
 .ex {
@@ -1535,7 +1554,8 @@ mark {
  * GETTING STARTED ("НАЧАЛО") — Bento Cards, Studio Showcase & Config Grid
  * ========================================================================== */
 .start-wrap {
-  max-width: 1080px;
+  width: 100%;
+  max-width: none;
 }
 
 .bento-pills {

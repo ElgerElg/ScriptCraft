@@ -61,6 +61,18 @@ public final class ScriptLoader {
         return program;
     }
 
+    public static int activeScriptCount() {
+        return SOURCES.size();
+    }
+
+    public static int disabledScriptCount() {
+        return (int) ScriptPaths.listScripts().stream().filter(ScriptPaths::isDisabled).count();
+    }
+
+    public static int errorCount() {
+        return lastErrors.size();
+    }
+
     /** Вызов function из эффекта. Смотрит в программу, которая загружена прямо сейчас. */
     public static void callFunction(String name, List<Object> args, ExecutionContext ctx) {
         program.callFunction(name, args, ctx);

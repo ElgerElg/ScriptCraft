@@ -283,10 +283,15 @@
   };
 
   SC.codeBlock = function (code, lang, title) {
+    var clean = String(code || "").replace(/\r\n/g, "\n");
+    var lineCount = clean.split("\n").length;
+    var nums = [];
+    for (var i = 1; i <= lineCount; i++) nums.push("<span>" + i + "</span>");
     return '<div class="code"><div class="code-h">' +
       '<span class="code-h-left"><span class="code-dots"><i></i><i></i><i></i></span><span>' + SC.esc(title || lang || "script.sc") + "</span></span>" +
-      '<button class="btn copy" type="button" data-code="' + SC.esc(code) + '">' + SC.esc(SC.t("copy")) + "</button></div>" +
-      "<pre><code>" + SC.highlight(code, lang || "sc") + "</code></pre></div>";
+      '<button class="btn copy" type="button" data-code="' + SC.esc(clean) + '">' + SC.esc(SC.t("copy")) + "</button></div>" +
+      '<div class="code-body"><div class="code-gutter" aria-hidden="true">' + nums.join("") + "</div>" +
+      "<pre><code>" + SC.highlight(clean, lang || "sc") + "</code></pre></div></div>";
   };
 
   function fallbackCopy(text) {

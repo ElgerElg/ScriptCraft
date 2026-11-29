@@ -227,7 +227,6 @@
     els.list.innerHTML = html || '<div class="empty">' + SC.esc(SC.t("empty")) + "</div>";
     renderSide(list, ts);
     if (state.selected) markSide(state.selected);
-    renderPreview();
   }
 
   var SIDE_KEY = "sc-side-collapsed";

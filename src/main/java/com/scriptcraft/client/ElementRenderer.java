@@ -454,7 +454,7 @@ public final class ElementRenderer {
         }
     }
 
-    private static void fillRoundedSolid(GuiGraphics g, int x, int y, int w, int h, int r, int color) {
+    static void fillRoundedSolid(GuiGraphics g, int x, int y, int w, int h, int r, int color) {
         if (r <= 0) {
             g.fill(x, y, x + w, y + h, color);
             return;
@@ -497,7 +497,7 @@ public final class ElementRenderer {
         }
     }
 
-    private static void drawRoundedBorder(GuiGraphics g, int x, int y, int w, int h, int r, int bw, int border) {
+    static void drawRoundedBorder(GuiGraphics g, int x, int y, int w, int h, int r, int bw, int border) {
         int cr = Math.min(r, Math.min(w, h) / 2);
         for (int row = 0; row < h; row++) {
             int inset = 0;
