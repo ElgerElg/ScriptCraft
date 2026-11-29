@@ -1,8 +1,8 @@
 /*
- * ScriptCraft Docs — Вариант A: 3-колоночный IDE-справочник.
- * Слева: сворачиваемое дерево категорий + быстрые примеры.
- * По центру: раскрывающиеся на месте карточки (синтаксис, описание, пример, связанные — без прыжка наверх!).
- * Справа: закреплённый редактор «Quick Example & Preview» с нумерацией строк и кнопкой копирования.
+ * ScriptCraft Docs v1.1.0 — 3-колоночный интерактивный справочник синтаксиса.
+ * Слева: сворачиваемое дерево категорий с быстрыми кнопками «Все + / Все −» и шоукейсами.
+ * По центру: фильтры по категориям + плавные карточки синтаксиса.
+ * Справа: живой «Studio Inspector» с нумерацией строк и копированием в один клик.
  */
 (function () {
   "use strict";
@@ -11,6 +11,7 @@
   var EXAMPLES = Array.isArray(window.SC_DOCS.examples)
     ? window.SC_DOCS.examples
     : ((window.SC_DOCS.examples && window.SC_DOCS.examples.items) || []);
+
   var byId = {};
   var catById = {};
   DATA.categories.forEach(function (c, i) { c.order = i; catById[c.id] = c; });
@@ -47,7 +48,9 @@
     var limit = needle.length * 2;
     for (var start = hay.indexOf(needle[0]); start >= 0; start = hay.indexOf(needle[0], start + 1)) {
       var i = 1;
-      for (var j = start + 1; j < hay.length && j - start < limit && i < needle.length; j++) if (hay[j] === needle[i]) i++;
+      for (var j = start + 1; j < hay.length && j - start < limit && i < needle.length; j++) {
+        if (hay[j] === needle[i]) i++;
+      }
       if (i === needle.length) return true;
     }
     return false;
@@ -109,7 +112,6 @@
     return list.map(function (x) { return x.e; });
   }
 
-  /** Раскрывающаяся на месте карточка: заголовок + основной синтаксис; по клику раскрываются все формы, описание, пример и связи. */
   function accCard(e, ts) {
     var cat = catById[e.category];
     var isOpen = !!state.open[e.id];
@@ -123,7 +125,7 @@
           ? '<div class="ide-syn-list">' + e.syntax.map(function (s, i) {
               return '<div class="ide-syn-row"><span class="ide-syn-idx">' + (i + 1) + '</span><code>' + mark(s, ts) + '</code>' +
                 '<button class="syntax-copy" type="button" data-copy-syntax="' + SC.esc(s) + '" title="' + SC.esc(SC.t("copy")) + '">⧉</button></div>';
-            }).join("") + '</div>'
+            }).join("") + "</div>"
           : "") +
         '<div class="desc ide-focus-desc">' + SC.readable(SC.tr(e.desc)) + "</div>" +
         SC.codeBlock(e.example, e.category === "config" ? "toml" : "sc", SC.t("card.example") + (e.category === "config" ? " · scriptcraft/config.toml" : "")) +
@@ -136,54 +138,62 @@
     }
     return '<article class="ide-acc' + (isOpen ? " open" : "") + (isSel ? " on" : "") + '" id="' + e.id + '" data-entry="' + e.id + '">' +
       '<div class="ide-acc-head" data-toggle="' + e.id + '">' +
-      '<span class="ide-acc-chev">' + (isOpen ? "▾" : "▸") + '</span>' +
-      '<h3>' + mark(SC.tr(e.name), ts) + '</h3>' +
-      '<span class="badge c-' + e.category + '">' + (CAT_ICONS[e.category] || "") + " " + SC.esc(SC.tr(cat)) + '</span>' +
-      '<span class="since' + (e.since === DATA.version ? " is-new" : "") + '">' + SC.esc(SC.t("card.since", { v: e.since })) + '</span>' +
+      '<span class="ide-acc-chev">▸</span>' +
+      "<h3>" + mark(SC.tr(e.name), ts) + "</h3>" +
+      '<span class="badge c-' + e.category + '">' + (CAT_ICONS[e.category] || "") + " " + SC.esc(SC.tr(cat)) + "</span>" +
+      '<span class="since' + (e.since === DATA.version ? " is-new" : "") + '">' + SC.esc(SC.t("card.since", { v: e.since })) + "</span>" +
       '<button class="syntax-copy ide-head-copy" type="button" data-copy-syntax="' + SC.esc(e.syntax[0]) + '" title="' + SC.esc(SC.t("copy")) + '">⧉</button>' +
-      '</div>' +
-      '<div class="ide-acc-syn" data-toggle="' + e.id + '"><code>' + mark(e.syntax[0], ts) + '</code></div>' +
+      "</div>" +
+      '<div class="ide-acc-syn" data-toggle="' + e.id + '"><code>' + mark(e.syntax[0], ts) + "</code></div>" +
       body +
-      '</article>';
+      "</article>";
   }
 
-  /** Правая панель: «Quick Example & Preview» с нумерацией строк и зелёной кнопкой копирования. */
   function renderPreview() {
     if (!els.preview) return;
     var e = state.selected && byId[state.selected];
     if (!e) {
-      els.preview.innerHTML = '<div class="ide-prev-wrap"><h2 class="ide-prev-h">' + SC.esc(SC.t("preview.title")) +
-        '</h2><p class="preview-empty">' + SC.esc(SC.t("preview.empty")) + "</p></div>";
+      els.preview.innerHTML =
+        '<div class="ide-prev-wrap">' +
+        '<span class="ide-prev-eyebrow">' + SC.esc(SC.t("preview.eyebrow")) + "</span>" +
+        '<h2 class="ide-prev-h">' + SC.esc(SC.t("preview.title")) + "</h2>" +
+        '<p class="empty" style="padding:28px 16px">' + SC.esc(SC.t("preview.empty")) + "</p></div>";
       return;
     }
-    var fileLabel = e.category === "config" ? "config.toml" : (e.id.replace(/^(event|eff|cond|expr|struct|target|screen|hud|cmd|cfg)-/, "") + ".sc");
+    var fileLabel = e.category === "config"
+      ? "config.toml"
+      : (e.id.replace(/^(event|eff|cond|expr|struct|target|screen|hud|cmd|cfg)-/, "") + ".sc");
     var lang = e.category === "config" ? "toml" : "sc";
     var lines = String(e.example || "").replace(/\r\n/g, "\n").split("\n");
-    var nums = lines.map(function (_, i) { return "<span>" + (i + 1) + ":</span>"; }).join("");
+    var nums = lines.map(function (_, i) { return "<span>" + (i + 1) + "</span>"; }).join("");
     var hl = SC.highlight ? SC.highlight(e.example, lang) : SC.esc(e.example);
 
     els.preview.innerHTML =
       '<div class="ide-prev-wrap">' +
-      '<h2 class="ide-prev-h">' + SC.esc(SC.t("preview.title")) + '</h2>' +
-      '<div class="ide-prev-sub">' + SC.esc(SC.tr(e.name)) + '</div>' +
+      '<span class="ide-prev-eyebrow">' + SC.esc(SC.t("preview.eyebrow")) + "</span>" +
+      '<h2 class="ide-prev-h">' + SC.esc(SC.tr(e.name)) + "</h2>" +
       '<div class="ide-editor-box">' +
-      '<div class="ide-editor-tabs"><span class="ide-editor-tab">' + SC.esc(fileLabel) + '</span></div>' +
-      '<div class="ide-editor-body"><div class="ide-gutter">' + nums + '</div><pre class="ide-pre">' + hl + '</pre></div>' +
-      '</div>' +
-      '<button type="button" class="ide-run-btn" id="preview-copy-btn">' + SC.esc(SC.t("preview.copy_btn")) + '</button>' +
-      '<div class="ide-output-box" id="preview-output">' + SC.esc(SC.t("preview.output")) + '</div>' +
-      '</div>';
+      '<div class="ide-editor-tabs"><span class="ide-editor-tab">' + SC.esc(fileLabel) + '</span><span class="code-dots"><i></i><i></i><i></i></span></div>' +
+      '<div class="ide-editor-body"><div class="ide-gutter">' + nums + '</div><pre class="ide-pre">' + hl + "</pre></div>" +
+      "</div>" +
+      '<button type="button" class="ide-run-btn" id="preview-copy-btn">' + SC.esc(SC.t("preview.copy_btn")) + "</button>" +
+      '<div class="ide-output-box" id="preview-output">' + SC.esc(SC.t("preview.output")) + "</div>" +
+      "</div>";
   }
 
   function renderChips() {
     var newCount = 0;
     DATA.entries.forEach(function (e) { if (e.since === DATA.version) newCount++; });
     var anyCat = Object.keys(state.cats).some(function (k) { return state.cats[k]; });
-    var chips = (newCount ? '<button type="button" class="chip chip-new' + (state.onlyNew ? " on" : "") + '" data-new="1">★ ' + SC.esc(SC.t("chips.new")) + '<span class="n">' + newCount + "</span></button>" : "");
+    var chips = "";
+    if (newCount) {
+      chips += '<button type="button" class="chip chip-new' + (state.onlyNew ? " on" : "") + '" data-new="1">★ ' +
+        SC.esc(SC.t("chips.new")) + '<span class="n">' + newCount + "</span></button>";
+    }
     DATA.categories.forEach(function (c) {
-      if (state.cats[c.id]) {
-        chips += '<button type="button" class="chip on" data-cat="' + c.id + '">' + (CAT_ICONS[c.id] || "") + " " + SC.esc(SC.tr(c)) + " ✕</button>";
-      }
+      var active = !!state.cats[c.id];
+      chips += '<button type="button" class="chip' + (active ? " on" : "") + '" data-cat="' + c.id + '">' +
+        (CAT_ICONS[c.id] || "") + " " + SC.esc(SC.tr(c)) + "</button>";
     });
     if (anyCat || state.q || state.onlyNew) {
       chips += '<button type="button" class="chip clear" data-clear="1">✕ ' + SC.esc(SC.t("chips.all")) + "</button>";
@@ -208,7 +218,8 @@
       if (!ts.length && e.category !== lastCat) {
         var c = catById[e.category];
         var n = list.filter(function (x) { return x.category === c.id; }).length;
-        html += '<h2 class="cat-title"><span class="cat-ico">' + (CAT_ICONS[c.id] || "") + "</span> " + SC.esc(SC.tr(c)) + "<small>" + n + "</small></h2>";
+        html += '<h2 class="cat-title"><span class="cat-ico">' + (CAT_ICONS[c.id] || "") + "</span>" +
+          SC.esc(SC.tr(c)) + "<small>" + n + "</small></h2>";
       }
       lastCat = e.category;
       html += accCard(e, ts);
@@ -216,9 +227,9 @@
     els.list.innerHTML = html || '<div class="empty">' + SC.esc(SC.t("empty")) + "</div>";
     renderSide(list, ts);
     if (state.selected) markSide(state.selected);
+    renderPreview();
   }
 
-  // ------------------------------------------------------------ левое дерево категорий
   var SIDE_KEY = "sc-side-collapsed";
   var collapsed = {};
   var searchClosed = {};
@@ -231,7 +242,9 @@
   }
 
   function saveCollapsed() {
-    try { localStorage.setItem(SIDE_KEY, JSON.stringify(Object.keys(collapsed).filter(function (k) { return collapsed[k]; }))); } catch (e) { /* ignore */ }
+    try {
+      localStorage.setItem(SIDE_KEY, JSON.stringify(Object.keys(collapsed).filter(function (k) { return collapsed[k]; })));
+    } catch (e) { /* ignore */ }
   }
   function isOpen(cat) { return terms().length ? !searchClosed[cat] : !collapsed[cat]; }
 
@@ -243,20 +256,25 @@
     });
     if (!ts.length) groups.sort(function (a, b) { return catById[a].order - catById[b].order; });
     var exBox = EXAMPLES.length
-      ? '<div class="side-ex"><div class="side-ex-h">' + SC.esc(SC.t("side.examples")) + '</div>' +
+      ? '<div class="side-ex"><div class="side-ex-h">' + SC.esc(SC.t("side.examples")) + "</div>" +
         EXAMPLES.slice().reverse().slice(0, 5).map(function (ex) {
-          return '<a class="side-ex-link" href="examples.html#' + SC.esc(ex.id) + '">' + SC.esc(SC.tr(ex.title)) + "</a>";
+          return '<a href="examples.html#' + SC.esc(ex.id) + '">' + SC.esc(SC.tr(ex.title)) + "</a>";
         }).join("") +
         '<a class="side-ex-all" href="examples.html">' + SC.esc(SC.t("side.all_examples")) + "</a></div>"
       : "";
     els.side.innerHTML =
+      '<div class="side-head-bar"><span class="side-head-title">' + SC.esc(SC.t("side.sections")) + '</span>' +
+      '<div class="side-head-actions">' +
+      '<button type="button" class="side-mini-btn" data-side-all="expand">' + SC.esc(SC.t("side.expand")) + "</button>" +
+      '<button type="button" class="side-mini-btn" data-side-all="collapse">' + SC.esc(SC.t("side.collapse")) + "</button>" +
+      "</div></div>" +
       '<div class="side-tree">' +
       groups.map(function (cat) {
         var open = isOpen(cat);
         return '<div class="side-group' + (open ? "" : " collapsed") + '" data-cat="' + cat + '">' +
           '<button type="button" class="side-cat" aria-expanded="' + open + '" aria-controls="side-' + cat + '">' +
-          '<span class="side-ico">' + (CAT_ICONS[cat] || "") + '</span>' +
-          '<span class="side-name">' + SC.esc(SC.tr(catById[cat])) + '</span><span class="side-n">' + byCat[cat].length + "</span></button>" +
+          '<span class="side-ico">' + (CAT_ICONS[cat] || "") + "</span>" +
+          '<span class="side-name">' + SC.esc(SC.tr(catById[cat])) + '</span><span class="side-n">' + byCat[cat].length + '</span><span class="side-chev">▾</span></button>' +
           '<div class="side-items" id="side-' + cat + '"><div class="side-inner">' +
           byCat[cat].map(function (e) {
             var active = e.id === state.selected;
@@ -274,7 +292,9 @@
     if (!g) return;
     g.classList.toggle("collapsed", !open);
     g.querySelector(".side-cat").setAttribute("aria-expanded", String(open));
-    g.querySelectorAll(".side-inner a").forEach(function (a) { if (open) a.removeAttribute("tabindex"); else a.setAttribute("tabindex", "-1"); });
+    g.querySelectorAll(".side-inner a").forEach(function (a) {
+      if (open) a.removeAttribute("tabindex"); else a.setAttribute("tabindex", "-1");
+    });
   }
 
   function markSide(id) {
@@ -285,7 +305,6 @@
     if (link) link.classList.add("cur");
   }
 
-  /** Раскрывает карточку на месте без прокрутки страницы наверх. */
   function toggleCardInPlace(id) {
     if (!id || !byId[id]) return;
     var wasOpen = !!state.open[id];
@@ -296,11 +315,11 @@
     if (els.center) els.center.scrollTop = scrollPos;
   }
 
-  /** Переход из сайдбара или по #id: раскрывает карточку и плавно прокручивает к ней. */
   function jumpToEntry(id, smooth) {
     if (!id || !byId[id]) return;
     if (!visible().some(function (x) { return x.id === id; })) {
       state.q = ""; state.cats = {}; state.onlyNew = false; els.input.value = "";
+      els.input.dispatchEvent(new Event("input"));
     }
     state.selected = id;
     state.open[id] = true;
@@ -325,12 +344,18 @@
     els.list = document.getElementById("list");
     els.side = document.getElementById("side");
     els.center = document.getElementById("center");
+    els.preview = document.getElementById("preview");
 
     var params = new URLSearchParams(location.search);
     if (params.get("q")) { state.q = params.get("q"); els.input.value = state.q; }
     (params.get("cat") || "").split(",").forEach(function (c) { if (catById[c]) state.cats[c] = true; });
 
-    els.input.addEventListener("input", function () { state.q = els.input.value; searchClosed = {}; render(); });
+    els.input.addEventListener("input", function () {
+      state.q = els.input.value;
+      searchClosed = {};
+      render();
+    });
+
     var navBtn = document.getElementById("nav-toggle");
     var shade = document.getElementById("nav-shade");
     function setNav(open) {
@@ -339,9 +364,21 @@
     }
     if (navBtn) navBtn.addEventListener("click", function () { setNav(!document.documentElement.classList.contains("nav-open")); });
     if (shade) shade.addEventListener("click", function () { setNav(false); });
-    window.addEventListener("resize", function () { if (window.innerWidth > 900) setNav(false); });
+    window.addEventListener("resize", function () { if (window.innerWidth > 920) setNav(false); });
 
     els.side.addEventListener("click", function (ev) {
+      var sideAll = ev.target.closest("button[data-side-all]");
+      if (sideAll) {
+        var expand = sideAll.getAttribute("data-side-all") === "expand";
+        DATA.categories.forEach(function (c) {
+          if (terms().length) searchClosed[c.id] = !expand;
+          else collapsed[c.id] = !expand;
+        });
+        saveCollapsed();
+        renderSide(visible(), terms());
+        if (state.selected) markSide(state.selected);
+        return;
+      }
       var a = ev.target.closest("a[data-id]");
       if (a) {
         ev.preventDefault();
@@ -407,9 +444,16 @@
     els.chips.addEventListener("click", function (ev) {
       var b = ev.target.closest("button");
       if (!b) return;
-      if (b.getAttribute("data-clear")) { state.cats = {}; state.q = ""; state.onlyNew = false; els.input.value = ""; }
-      else if (b.getAttribute("data-new")) { state.onlyNew = !state.onlyNew; }
-      else { var c = b.getAttribute("data-cat"); state.cats[c] = !state.cats[c]; }
+      if (b.getAttribute("data-clear")) {
+        state.cats = {}; state.q = ""; state.onlyNew = false; els.input.value = "";
+        els.input.dispatchEvent(new Event("input"));
+        return;
+      } else if (b.getAttribute("data-new")) {
+        state.onlyNew = !state.onlyNew;
+      } else {
+        var c = b.getAttribute("data-cat");
+        state.cats[c] = !state.cats[c];
+      }
       render();
     });
 
@@ -418,7 +462,7 @@
       if ((ev.key === "/" && document.activeElement !== els.input) || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k")) {
         ev.preventDefault(); els.input.focus(); els.input.select();
       } else if (ev.key === "Escape" && document.activeElement === els.input) {
-        els.input.value = ""; state.q = ""; render();
+        els.input.value = ""; state.q = ""; els.input.dispatchEvent(new Event("input"));
       }
     });
 

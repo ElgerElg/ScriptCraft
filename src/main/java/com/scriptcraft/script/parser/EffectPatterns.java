@@ -557,57 +557,7 @@ final class EffectPatterns {
         rule("explode at %piece% with force|power %expr%", c -> new Effects.ExplodeAt(c.exprValue(0), c.expr(1), false));
         rule("explode at %expr%", c -> new Effects.ExplodeAt(c.expr(0), null, false));
 
-        // --- частицы (включая цветной dust, offset, кольцо и фильтр игроков)
-        rule("spawn particle ring|circle %id% at %target% radius %num% points %num% color %color%",
-                c -> new Effects.SpawnParticleRing(c.id(0), c.target(1), null, c.num(2), c.num(3), c.raw(4).value()));
-        rule("spawn particle ring|circle %id% at %target% radius %num% color %color%",
-                c -> new Effects.SpawnParticleRing(c.id(0), c.target(1), null, c.num(2), null, c.raw(3).value()));
-        rule("spawn particle ring|circle %id% at %target% radius %num% points %expr%",
-                c -> new Effects.SpawnParticleRing(c.id(0), c.target(1), null, c.num(2), c.expr(3), null));
-        rule("spawn particle ring|circle %id% at %target% radius %expr%",
-                c -> new Effects.SpawnParticleRing(c.id(0), c.target(1), null, c.expr(2), null, null));
-        rule("spawn particle ring|circle %id% at %piece% radius %num% points %num% color %color%",
-                c -> new Effects.SpawnParticleRing(c.id(0), null, c.exprValue(1), c.num(2), c.num(3), c.raw(4).value()));
-        rule("spawn particle ring|circle %id% at %piece% radius %num% color %color%",
-                c -> new Effects.SpawnParticleRing(c.id(0), null, c.exprValue(1), c.num(2), null, c.raw(3).value()));
-        rule("spawn particle ring|circle %id% at %piece% radius %num% points %expr%",
-                c -> new Effects.SpawnParticleRing(c.id(0), null, c.exprValue(1), c.num(2), c.expr(3), null));
-        rule("spawn particle ring|circle %id% at %piece% radius %expr%",
-                c -> new Effects.SpawnParticleRing(c.id(0), null, c.exprValue(1), c.expr(2), null, null));
-
-        rule("spawn particle %id% at %target% count %num% offset %num% %num% %num% speed %num% for|to %target%",
-                c -> new Effects.SpawnParticle(c.id(0), c.target(1), null, null, null, null, c.num(2), c.num(6), c.num(3), c.num(4), c.num(5), null, c.target(7)));
-        rule("spawn particle %id% at %target% count %num% offset %num% %num% %num% speed %expr%",
-                c -> new Effects.SpawnParticle(c.id(0), c.target(1), null, null, null, null, c.num(2), c.expr(6), c.num(3), c.num(4), c.num(5), null, null));
-        rule("spawn particle %id% at %target% count %num% color %color% for|to %target%",
-                c -> new Effects.SpawnParticle(c.id(0), c.target(1), null, null, null, null, c.num(2), null, null, null, null, c.raw(3).value(), c.target(4)));
-        rule("spawn particle %id% at %target% count %num% color %color%",
-                c -> new Effects.SpawnParticle(c.id(0), c.target(1), null, null, null, null, c.num(2), null, null, null, null, c.raw(3).value(), null));
-        rule("spawn particle %id% at %target% color %color%",
-                c -> new Effects.SpawnParticle(c.id(0), c.target(1), null, null, null, null, null, null, null, null, null, c.raw(2).value(), null));
-        rule("spawn particle %id% at %piece% count %num% color %color%",
-                c -> new Effects.SpawnParticle(c.id(0), null, c.exprValue(1), null, null, null, c.num(2), null, null, null, null, c.raw(3).value(), null));
-        rule("spawn particle %id% at %piece% color %color%",
-                c -> new Effects.SpawnParticle(c.id(0), null, c.exprValue(1), null, null, null, null, null, null, null, null, c.raw(2).value(), null));
-
-        rule("spawn particle %id% at %num% %num% %num% count %num% speed %expr%",
-                c -> new Effects.SpawnParticle(c.id(0), null, null, c.num(1), c.num(2), c.num(3), c.num(4), c.expr(5)));
-        rule("spawn particle %id% at %num% %num% %num% count %expr%",
-                c -> new Effects.SpawnParticle(c.id(0), null, null, c.num(1), c.num(2), c.num(3), c.expr(4), null));
-        rule("spawn particle %id% at %num% %num% %num%",
-                c -> new Effects.SpawnParticle(c.id(0), null, null, c.num(1), c.num(2), c.num(3), null, null));
-        rule("spawn particle %id% at %target% count %num% speed %expr%",
-                c -> new Effects.SpawnParticle(c.id(0), c.target(1), null, null, null, null, c.num(2), c.expr(3)));
-        rule("spawn particle %id% at %target% count %expr%",
-                c -> new Effects.SpawnParticle(c.id(0), c.target(1), null, null, null, null, c.expr(2), null));
-        rule("spawn particle %id% at %target%",
-                c -> new Effects.SpawnParticle(c.id(0), c.target(1), null, null, null, null, null, null));
-        rule("spawn particle %id% at %piece% count %num% speed %expr%",
-                c -> new Effects.SpawnParticle(c.id(0), null, c.exprValue(1), null, null, null, c.num(2), c.expr(3)));
-        rule("spawn particle %id% at %piece% count %expr%",
-                c -> new Effects.SpawnParticle(c.id(0), null, c.exprValue(1), null, null, null, c.expr(2), null));
-        rule("spawn particle %id% at %expr%",
-                c -> new Effects.SpawnParticle(c.id(0), null, c.expr(1), null, null, null, null, null));
+        // --- частицы (разбираются универсальным parseSpawnParticle в ScriptParser с поддержкой любых опций и сущностей)
 
         // --- камера: shake, fade, fov, roll, reset
         rule("shake camera of %target% with intensity %num% for %num% ticks|tick",

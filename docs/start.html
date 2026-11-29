@@ -1,286 +1,512 @@
 <!DOCTYPE html>
-<html lang="en" data-lang="en" data-theme="dark">
+<html lang="ru" data-lang="ru" data-theme="dark">
 
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>ScriptCraft Docs — Getting Started</title>
+  <title>ScriptCraft Docs — Начало работы · Studio, команды и конфиг v1.1.0</title>
   <meta name="description"
-    content="Install ScriptCraft for Minecraft Forge 1.20.1, write a first .sc script, and reload it.">
+    content="Установка ScriptCraft v1.1.0 для Minecraft Forge 1.20.1, обзор всех возможностей внутриигровой Studio, команды мода и актуальный config.toml.">
   <link rel="icon" type="image/png" href="assets/icon.png">
-  <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/style.css?v=1.1.0">
 </head>
 
 <body class="ide-body">
-  <header class="top ide-top">
-    <div class="top-in ide-top-in">
+  <header class="top">
+    <div class="top-in">
       <div class="top-left">
-        <button class="nav-toggle ide-menu-btn" id="nav-toggle" type="button" aria-expanded="false"
-          aria-controls="start-side" aria-label="Menu">☰</button>
+        <button class="ide-menu-btn" id="nav-toggle" type="button" aria-expanded="false" aria-controls="start-side"
+          aria-label="Menu">☰</button>
         <a class="logo" href="index.html">
           <img class="logo-img" src="assets/icon.png" alt="ScriptCraft">
           <span>ScriptCraft <b>Docs</b></span>
           <span class="ver-pill">v1.1.0</span>
         </a>
       </div>
-      <form class="top-search" action="index.html" method="get">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path
-            d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.41 1.4-5.4-5.39A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z" />
-        </svg>
-        <input id="start-q" name="q" type="search" autocomplete="off" spellcheck="false" data-i18n-ph="search.ph"
-          aria-label="Search">
-        <kbd class="search-kbd">Ctrl+K</kbd>
-      </form>
-      <nav class="nav ide-nav">
-        <a href="index.html" data-i18n="nav.docs">Docs</a>
-        <a href="examples.html" data-i18n="nav.examples">Examples</a>
-        <a href="start.html" class="active" data-i18n="nav.start">Getting started</a>
+
+      <div class="search-wrap">
+        <form class="top-search" id="start-search-form" action="index.html" method="get">
+          <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input id="start-q" name="q" type="search" autocomplete="off" spellcheck="false" data-i18n-ph="search.ph"
+            aria-label="Search">
+          <span class="search-kbds" aria-hidden="true"><kbd>Ctrl</kbd><kbd>K</kbd></span>
+        </form>
+        <div class="search-pop" id="start-search-pop"></div>
+      </div>
+
+      <nav class="nav">
+        <a href="index.html" data-i18n="nav.docs">Документация</a>
+        <a href="examples.html" data-i18n="nav.examples">Примеры</a>
+        <a href="start.html" class="active" data-i18n="nav.start">Начало</a>
       </nav>
+
       <div class="tools">
-        <button class="btn" id="lang-toggle" type="button" data-i18n-title="lang.title"
-          title="Переключить на русский"><span data-i18n="lang.btn">RU</span></button>
-        <button class="btn" id="theme-toggle" type="button" data-i18n-title="theme.title"
-          title="Light / dark theme"><svg viewBox="0 0 24 24" aria-hidden="true">
+        <button class="btn" id="lang-toggle" type="button" data-i18n-title="lang.title" title="Switch language">
+          <span data-i18n="lang.btn">EN</span>
+        </button>
+        <button class="btn" id="theme-toggle" type="button" data-i18n-title="theme.title" title="Theme">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" />
-          </svg></button>
-        <a class="btn" href="https://github.com/ElgerElg/ScriptCraft" target="_blank" rel="noopener"><svg
-            viewBox="0 0 16 16" aria-hidden="true">
+          </svg>
+        </button>
+        <a class="btn" href="https://github.com/ElgerElg/ScriptCraft" target="_blank" rel="noopener">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
             <path
               d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
-          </svg><span class="txt" data-i18n="github">GitHub</span></a>
+          </svg>
+          <span class="txt" data-i18n="github">GitHub</span>
+        </a>
       </div>
     </div>
   </header>
 
   <div class="ide-shell ide-shell-2col">
     <button class="nav-shade" id="nav-shade" type="button" tabindex="-1" aria-label="Close"></button>
+
     <aside class="ide-side" id="start-side">
+      <div class="side-head-bar">
+        <span class="side-head-title"><span class="l-ru">Навигация</span><span class="l-en">On this page</span></span>
+        <span class="side-n">4</span>
+      </div>
       <div class="side-tree">
         <div class="side-group">
-          <div class="side-cat" style="cursor:default"><span class="side-ico">❖</span><span class="side-name"><span
-                class="l-ru">Начало работы</span><span class="l-en">Getting started</span></span><span
-              class="side-n">5</span></div>
           <div class="side-items">
-            <div class="side-inner">
-              <a href="#install" class="cur"><span class="l-ru">1. Установка</span><span class="l-en">1.
-                  Install</span></a>
-              <a href="#folder"><span class="l-ru">2. Папка scriptcraft/</span><span class="l-en">2. The scriptcraft/
-                  folder</span></a>
-              <a href="#first"><span class="l-ru">3. Первый скрипт</span><span class="l-en">3. Your first
-                  script</span></a>
-              <a href="#commands"><span class="l-ru">4. Команды мода</span><span class="l-en">4. Mod commands</span></a>
-              <a href="#config"><span class="l-ru">5. Конфиг</span><span class="l-en">5. Config</span></a>
+            <div class="side-inner" style="margin-left:0;border-left:0;padding-left:0">
+              <a href="#install" class="cur">
+                <span class="l-ru">1. Установка мода</span><span class="l-en">1. Installation</span>
+              </a>
+              <a href="#studio">
+                <span class="l-ru">2. Всё внутри Studio</span><span class="l-en">2. In-game Studio</span>
+              </a>
+              <a href="#commands">
+                <span class="l-ru">3. Команды и чат «?»</span><span class="l-en">3. Commands &amp; «?» chat</span>
+              </a>
+              <a href="#config">
+                <span class="l-ru">4. Конфиг v1.1.0</span><span class="l-en">4. Config v1.1.0</span>
+              </a>
             </div>
           </div>
         </div>
       </div>
+
       <div class="side-ex">
-        <div class="side-ex-h"><span class="l-ru">Дальше</span><span class="l-en">Next steps</span></div>
-        <a class="side-ex-link" href="index.html"><span class="l-ru">Справочник синтаксиса →</span><span
-            class="l-en">Syntax reference →</span></a>
-        <a class="side-ex-all" href="examples.html"><span class="l-ru">Готовые примеры →</span><span class="l-en">Browse
-            examples →</span></a>
+        <div class="side-ex-h"><span class="l-ru">Следующий шаг</span><span class="l-en">Explore next</span></div>
+        <a href="index.html"><span class="l-ru">✦ Справочник синтаксиса →</span><span class="l-en">✦ Syntax reference →</span></a>
+        <a class="side-ex-all" href="examples.html"><span class="l-ru">▣ Готовые шоукейсы →</span><span class="l-en">▣ Complete examples →</span></a>
       </div>
     </aside>
 
-    <main class="ide-center prose ide-prose">
-      <div class="ide-page-head">
-        <h1><span class="l-ru">Начало работы</span><span class="l-en">Getting started</span></h1>
-        <p><span class="l-ru">Установка мода, папка <code>scriptcraft/</code>, первый скрипт, команды перезагрузки и
-            конфиг.</span>
-          <span class="l-en">Installing the mod, the <code>scriptcraft/</code> folder, your first script, reload
-            commands and config.</span>
-        </p>
-      </div>
-
-      <section class="ide-prose-card" id="install">
-        <h2><span class="l-ru">1. Установка</span><span class="l-en">1. Install</span></h2>
-        <div class="l-ru">
-          <ul>
-            <li>Нужны <b>Minecraft 1.20.1</b> и <b>Forge 47.x</b> (Java 17).</li>
-            <li>Положите <code>scriptcraft-&lt;версия&gt;.jar</code> в папку <code>mods</code> <b>сервера и всех
-                клиентов</b>: экраны, свои блоки и раздача текстур работают только если мод есть у игрока.</li>
-            <li>Сборка из исходников: <code>gradlew build</code> (Windows: <code>gradlew.bat build</code>), jar появится
-              в <code>build/libs/</code>.</li>
-            <li>При первом запуске мод создаст папку <code>scriptcraft/</code> и скопирует туда примеры скриптов и
-              ресурсов.</li>
-          </ul>
+    <main class="ide-center">
+      <div class="start-wrap">
+        <div class="ide-page-head">
+          <span class="eyebrow">
+            <span class="l-ru">Быстрый старт · v1.1.0</span>
+            <span class="l-en">Getting started · v1.1.0</span>
+          </span>
+          <h1>
+            <span class="l-ru">Начало работы со ScriptCraft</span>
+            <span class="l-en">Getting Started with ScriptCraft</span>
+          </h1>
+          <p>
+            <span class="l-ru">Установка на сервер и клиент, полноценная разработка прямо в игре через встроенную <b>ScriptCraft Studio</b>, команды управления и актуальный конфиг <code>v1.1.0</code>.</span>
+            <span class="l-en">Install on server &amp; client, build everything right inside Minecraft with <b>ScriptCraft Studio</b>, explore mod commands, and configure <code>v1.1.0</code>.</span>
+          </p>
+          <div class="bento-pills">
+            <span class="bento-pill"><i></i>Minecraft 1.20.1</span>
+            <span class="bento-pill"><i></i>Forge 47.x · Java 17</span>
+            <span class="bento-pill"><i></i>Studio: <kbd>F3</kbd> + <kbd>`</kbd></span>
+            <span class="bento-pill"><i></i>Hot Reload: <code>/sc reload</code></span>
+          </div>
         </div>
-        <div class="l-en">
-          <ul>
-            <li>Requires <b>Minecraft 1.20.1</b> and <b>Forge 47.x</b> (Java 17).</li>
-            <li>Put <code>scriptcraft-&lt;version&gt;.jar</code> into the <code>mods</code> folder of <b>the server and
-                every client</b>: screens, custom blocks and texture sync only work when the player has the mod.</li>
-            <li>Build from source: <code>gradlew build</code> (Windows: <code>gradlew.bat build</code>), the jar lands
-              in <code>build/libs/</code>.</li>
-            <li>On first start the mod creates the <code>scriptcraft/</code> folder and copies example scripts and
-              resources into it.</li>
-          </ul>
-        </div>
-      </section>
 
-      <section class="ide-prose-card" id="folder">
-        <h2><span class="l-ru">2. Папка scriptcraft/</span><span class="l-en">2. The scriptcraft/ folder</span></h2>
-        <p class="l-ru">Всё, что относится к моду, лежит в одной папке рядом с <code>mods</code> (на сервере — рядом с
-          <code>server.properties</code>):</p>
-        <p class="l-en">Everything the mod uses lives in one folder next to <code>mods</code> (on a server — next to
-          <code>server.properties</code>):</p>
-        <pre data-lang="text" data-title="scriptcraft/">
-scriptcraft/
-  config.toml              (настройки / settings)
-  scripts/                 (*.sc, UTF-8; подпапки читаются; "-имя.sc" — выключен)
-    welcome.sc
-    menu.sc
-    ruby.sc
-    -hud.sc                (пример HUD, выключен / disabled: /sc enable hud)
-  variables/
-    variables.json         (постоянные переменные / persistent variables)
-  resources/
-    assets/&lt;namespace&gt;/...   (текстуры, модели, lang — сервер отправит игрокам)
-    data/&lt;namespace&gt;/...     (лут, теги, рецепты — только сервер)
-  cache/assets/...         (клиент: ресурсы, полученные с серверов)
-</pre>
-      </section>
+        <!-- 1. УСТАНОВКА МОДА -->
+        <section class="start-sec" id="install">
+          <div class="start-sec-head">
+            <div>
+              <h2><span class="l-ru">1. Установка мода</span><span class="l-en">1. Installing the Mod</span></h2>
+              <p>
+                <span class="l-ru">Никаких внешних плагинов, серверных ресурспаков или сторонних редакторов — один <code>.jar</code> файл закрывает весь цикл разработки.</span>
+                <span class="l-en">No external plugins, vanilla server resource-pack prompts, or outside tools required — a single <code>.jar</code> handles everything.</span>
+              </p>
+            </div>
+            <a class="btn primary" href="https://github.com/ElgerElg/ScriptCraft/releases" target="_blank" rel="noopener">
+              <span class="l-ru">⬇ Скачать с GitHub</span><span class="l-en">⬇ Download Release</span>
+            </a>
+          </div>
 
-      <section class="ide-prose-card" id="first">
-        <h2><span class="l-ru">3. Первый скрипт</span><span class="l-en">3. Your first script</span></h2>
-        <p class="l-ru">Создайте файл <code>scriptcraft/scripts/hello.sc</code> (кодировка UTF-8, отступ — Tab) и
-          выполните в игре <code>/sc reload hello</code>:</p>
-        <p class="l-en">Create <code>scriptcraft/scripts/hello.sc</code> (UTF-8, indent with Tab) and run
-          <code>/sc reload hello</code> in game:</p>
-        <pre data-lang="sc" data-title="scriptcraft/scripts/hello.sc">
-on join:
-	send "&aПривет, %player%!" to player
+          <div class="steps-grid">
+            <div class="step-card">
+              <div class="step-num">01</div>
+              <h3><span class="l-ru">Платформа</span><span class="l-en">Requirements</span></h3>
+              <p>
+                <span class="l-ru">Установите <b>Minecraft 1.20.1</b> и загрузчик модов <b>Forge 47.x</b> на <b>Java 17</b>. Для 3D-моделей и анимаций игрока поддерживаются GeckoLib и playerAnimator.</span>
+                <span class="l-en">Install <b>Minecraft 1.20.1</b> with <b>Forge 47.x</b> running on <b>Java 17</b>. Optional GeckoLib &amp; playerAnimator integration works out of the box.</span>
+              </p>
+            </div>
 
-command /hello:
-	send "&bHello, %player%! Ты написал: %args%" to player
-	play sound entity.experience_orb.pickup to player
-</pre>
-        <p class="l-ru">Ошибки в скрипте (с номером строки) попадают прямо в редактор студии (<code>F3 + `</code>) и в
-          лог сервера. Весь синтаксис — на вкладке <a href="index.html">Документация</a>, готовые скрипты — в <a
-            href="examples.html">Примерах</a>.</p>
-        <p class="l-en">Script errors (with line numbers) show directly inside the studio editor (<code>F3 + `</code>)
-          and the server log. All syntax is on the <a href="index.html">Docs</a> tab, complete scripts are in <a
-            href="examples.html">Examples</a>.</p>
-      </section>
+            <div class="step-card">
+              <div class="step-num">02</div>
+              <h3><span class="l-ru">Сервер + все клиенты</span><span class="l-en">Server + Every Client</span></h3>
+              <p>
+                <span class="l-ru">Поместите <code>scriptcraft-1.1.0.jar</code> в папку <code>mods/</code> <b>и на сервере, и у игроков</b>. Это даёт кастомные экраны, реактивный HUD, 3D-сущности и настоящие <code>modid:item</code> ID с первой попытки входа.</span>
+                <span class="l-en">Drop <code>scriptcraft-1.1.0.jar</code> into <code>mods/</code> on <b>both the server and every player client</b> to unlock custom GUI/HUD, 3D entities, and real <code>modid:item</code> IDs on first join.</span>
+              </p>
+            </div>
 
-      <section class="ide-prose-card" id="commands">
-        <h2><span class="l-ru">4. Команды мода</span><span class="l-en">4. Mod commands</span></h2>
-        <p class="l-ru"><code>/scriptcraft</code>, <code>/sc</code> и <code>/script</code> — одно и то же. Нужен уровень
-          оператора 2. Имена скриптов дополняются по Tab, <code>.sc</code> можно не писать.</p>
-        <p class="l-en"><code>/scriptcraft</code>, <code>/sc</code> and <code>/script</code> are the same command.
-          Operator level 2 is required. Script names tab-complete, <code>.sc</code> is optional.</p>
-        <table>
-          <tr>
-            <th><span class="l-ru">Команда</span><span class="l-en">Command</span></th>
-            <th><span class="l-ru">Что делает</span><span class="l-en">What it does</span></th>
-          </tr>
-          <tr>
-            <td><code>/sc help</code></td>
-            <td><span class="l-ru">справка</span><span class="l-en">help</span></td>
-          </tr>
-          <tr>
-            <td><code>F3 + `</code></td>
-            <td><span class="l-ru">студия (главная, журнал, редактор с сайдбаром, автодополнением, поиском и заменой,
-                совместной правкой)</span><span class="l-en">studio (home, journal, editor with sidebar, autocomplete,
-                find &amp; replace, and live collab)</span></td>
-          </tr>
-          <tr>
-            <td><code>/sc reload</code></td>
-            <td><span class="l-ru">перечитать конфиг, ресурсы и все скрипты</span><span class="l-en">reread the config,
-                resources and every script</span></td>
-          </tr>
-          <tr>
-            <td><code>/sc reload config</code></td>
-            <td><span class="l-ru">только <code>config.toml</code> (также применяется автоматически при правке
-                файла)</span><span class="l-en">only <code>config.toml</code> (also auto-reloads when edited on
-                disk)</span></td>
-          </tr>
-          <tr>
-            <td><code>/sc reload resources</code></td>
-            <td><span class="l-ru">только <code>scriptcraft/resources</code></span><span class="l-en">only
-                <code>scriptcraft/resources</code></span></td>
-          </tr>
-          <tr>
-            <td><code>/sc reload &lt;скрипт&gt;</code></td>
-            <td><span class="l-ru">перезагрузить один файл (подпапки: <code>sub/name</code>)</span><span
-                class="l-en">reload one file (subfolders: <code>sub/name</code>)</span></td>
-          </tr>
-          <tr>
-            <td><code>/sc disable &lt;скрипт&gt;</code></td>
-            <td><span class="l-ru">выключить: выгрузить и переименовать в <code>-имя.sc</code></span><span
-                class="l-en">disable: unload and rename to <code>-name.sc</code></span></td>
-          </tr>
-          <tr>
-            <td><code>/sc enable &lt;скрипт&gt;</code></td>
-            <td><span class="l-ru">включить обратно и загрузить</span><span class="l-en">enable again and load</span>
-            </td>
-          </tr>
-          <tr>
-            <td><code>/sc list</code></td>
-            <td><span class="l-ru">скрипты, команды, число переменных и ошибок</span><span class="l-en">scripts,
-                commands, variable and error counts</span></td>
-          </tr>
-          <tr>
-            <td><code>/sc ids</code></td>
-            <td><span class="l-ru">какие id слотов получили блоки/предметы скриптов</span><span class="l-en">which slot
-                ids script blocks/items got</span></td>
-          </tr>
-          <tr>
-            <td><code>/sc give &lt;игроки&gt; &lt;id&gt; [кол-во]</code></td>
-            <td><span class="l-ru">выдать блок/предмет по id скрипта</span><span class="l-en">give a script block/item
-                by its id</span></td>
-          </tr>
-        </table>
-        <div class="note">
-          <span class="l-ru"><b>Блоки и предметы: настоящие id + без перезапуска.</b> <code>define block/item</code>,
-            которые есть в скриптах при запуске, регистрируются под своими id (<code>example:ruby_block</code>). Новые
-            после <code>/sc reload</code> появляются сразу во временных слотах <code>scriptcraft:dyn_block_N</code> /
-            <code>dyn_item_N</code>, а после перезапуска переезжают на настоящие id.</span>
-          <span class="l-en"><b>Blocks and items: real ids + no restart.</b> <code>define block/item</code> present at
-            startup get real ids (<code>example:ruby_block</code>). New ones after <code>/sc reload</code> appear
-            immediately in temporary slots <code>scriptcraft:dyn_block_N</code> / <code>dyn_item_N</code> and move to
-            real ids on restart.</span>
-        </div>
-      </section>
+            <div class="step-card">
+              <div class="step-num">03</div>
+              <h3><span class="l-ru">Запуск и авто-раздача</span><span class="l-en">Launch &amp; Auto-Sync</span></h3>
+              <p>
+                <span class="l-ru">При первом старте мод сам создаст рабочую папку <code>scriptcraft/</code> с примерами. Все текстуры <code>.png</code>, модели <code>.geo.json</code> и звуки <code>.ogg</code> сервер незаметно синхронизирует в кэш клиентов.</span>
+                <span class="l-en">On first launch ScriptCraft creates <code>scriptcraft/</code> with starter examples and silently streams any custom <code>.png</code>, <code>.geo.json</code>, and <code>.ogg</code> assets straight to clients.</span>
+              </p>
+            </div>
+          </div>
 
-      <section class="ide-prose-card" id="config">
-        <h2><span class="l-ru">5. Конфиг</span><span class="l-en">5. Config</span></h2>
-        <p class="l-ru">Файл <code>scriptcraft/config.toml</code> создаётся при первом запуске и перечитывается
-          автоматически при изменении на диске (или по <code>/sc reload config</code>) без перезапуска сервера. Описание
-          каждого параметра — в разделе <a href="index.html?cat=config">Конфиг</a>.</p>
-        <p class="l-en"><code>scriptcraft/config.toml</code> is created on first start and reloads automatically when
-          edited on disk (or via <code>/sc reload config</code>) without restarting the server. Every option is
-          described in the <a href="index.html?cat=config">Config</a> section.</p>
-        <pre data-lang="toml" data-title="scriptcraft/config.toml">
+          <div class="callout-banner">
+            <span class="callout-ico">⚡</span>
+            <div>
+              <span class="l-ru"><b>Сборка из исходников (при необходимости):</b> выполните <code>.\gradlew.bat build</code> (Windows) или <code>./gradlew build</code> (Linux/macOS) — готовый мод появится в <code>build/libs/</code>.</span>
+              <span class="l-en"><b>Building from source (optional):</b> run <code>.\gradlew.bat build</code> (Windows) or <code>./gradlew build</code> (Linux/macOS) — the compiled jar is placed in <code>build/libs/</code>.</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. ВСЁ ВНУТРИ STUDIO -->
+        <section class="start-sec" id="studio">
+          <div class="start-sec-head">
+            <div>
+              <h2>
+                <span class="l-ru">2. Весь функционал прямо в игре — ScriptCraft Studio</span>
+                <span class="l-en">2. Full IDE Inside Minecraft — ScriptCraft Studio</span>
+              </h2>
+              <p>
+                <span class="l-ru">Нажмите в мире <kbd>F3</kbd> + <kbd>`</kbd> (<kbd>Ё</kbd>) — откроется полноценная студия. Вам не нужно сворачивать игру: файлы, код, визуальная вёрстка экранов и HUD, 3D-модели, звуки и профайлер собраны в одном окне.</span>
+                <span class="l-en">Press <kbd>F3</kbd> + <kbd>`</kbd> in-game to open the built-in Studio. File management, code editing, drag-and-drop GUI/HUD layout, 3D model preview, audio playback, and server profiling all live in one window.</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="studio-tabs" id="studio-tabs">
+            <button type="button" class="studio-tab active" data-shot="editor">
+              <span class="l-ru">✦ Редактор и Live Edit</span><span class="l-en">✦ Code &amp; Live Edit</span>
+            </button>
+            <button type="button" class="studio-tab" data-shot="gui">
+              <span class="l-ru">▣ Визуальный GUI и HUD</span><span class="l-en">▣ Visual GUI &amp; HUD</span>
+            </button>
+            <button type="button" class="studio-tab" data-shot="animator">
+              <span class="l-ru">🧊 3D Аниматор и Звуки</span><span class="l-en">🧊 3D Animator &amp; Audio</span>
+            </button>
+            <button type="button" class="studio-tab" data-shot="profiler">
+              <span class="l-ru">⚡ Профайлер и Журнал</span><span class="l-en">⚡ Profiler &amp; Journal</span>
+            </button>
+          </div>
+
+          <div class="studio-stage">
+            <!-- Panel 1: Editor -->
+            <div class="studio-panel active" data-panel="editor">
+              <div class="studio-shot-wrap" data-zoom="assets/studio-editor.png">
+                <img src="assets/studio-editor.png" alt="ScriptCraft Studio Code Editor & File Explorer" loading="eager">
+                <span class="studio-zoom-hint"><span class="l-ru">🔍 Нажмите для увеличения</span><span class="l-en">🔍 Click to zoom</span></span>
+              </div>
+              <div class="studio-caption">
+                <p>
+                  <span class="l-ru"><b>Умный редактор и проводник:</b> включайте и выключайте скрипты индикатором в дереве файлов, пользуйтесь автодополнением по <kbd>Tab</kbd>, откатывайте изменения через <b>Историю версий</b> и редактируйте код вдвоём в режиме <b>Live Edit</b> с видимыми курсорами соавторов.</span>
+                  <span class="l-en"><b>Smart Editor &amp; Explorer:</b> toggle scripts on/off in one click, trigger context-aware autocomplete with <kbd>Tab</kbd>, restore snapshots from <b>Version History</b>, and co-edit live with visible teammate cursors.</span>
+                </p>
+                <div class="studio-feat-chips">
+                  <span>Ctrl+S → Reload</span>
+                  <span>Live Edit</span>
+                  <span>Snapshots</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel 2: GUI & HUD -->
+            <div class="studio-panel" data-panel="gui">
+              <div class="studio-shot-wrap" data-zoom="assets/studio-gui-hud.png">
+                <img src="assets/studio-gui-hud.png" alt="ScriptCraft Studio Visual GUI and HUD Editor" loading="lazy">
+                <span class="studio-zoom-hint"><span class="l-ru">🔍 Нажмите для увеличения</span><span class="l-en">🔍 Click to zoom</span></span>
+              </div>
+              <div class="studio-caption">
+                <p>
+                  <span class="l-ru"><b>Визуальный конструктор GUI и HUD:</b> создавайте меню <code>open screen</code> и игровые оверлеи <code>create hud</code> кнопками <b>+ Новый экран</b> / <b>+ Новый HUD</b>, двигайте элементы мышью с привязкой к якорям (<code>anchor</code>) и настраивайте цвета, градиенты, скругления и полосы в инспекторе — код обновляется сам!</span>
+                  <span class="l-en"><b>Visual GUI &amp; HUD Builder:</b> create <code>open screen</code> menus and <code>create hud</code> overlays visually, drag &amp; resize elements with anchor guides, tweak colors/bars/radii in the inspector, and sync straight back to <code>.sc</code> code!</span>
+                </p>
+                <div class="studio-feat-chips">
+                  <span>+ Screen / + HUD</span>
+                  <span>2-Way Code Sync</span>
+                  <span>Live Preview</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel 3: 3D Animator -->
+            <div class="studio-panel" data-panel="animator">
+              <div class="studio-shot-wrap" data-zoom="assets/studio-animator.png">
+                <img src="assets/studio-animator.png" alt="ScriptCraft Studio 3D Blockbench GeckoLib Viewer & Audio Player" loading="lazy">
+                <span class="studio-zoom-hint"><span class="l-ru">🔍 Нажмите для увеличения</span><span class="l-en">🔍 Click to zoom</span></span>
+              </div>
+              <div class="studio-caption">
+                <p>
+                  <span class="l-ru"><b>3D Аниматор, текстуры и аудиоплеер:</b> вращайте модели Blockbench / GeckoLib (<code>.geo.json</code>), тестируйте клипы анимаций (<code>.animation.json</code>), просматривайте <code>.png</code> текстуры и слушайте кастомные <code>.ogg</code> звуки прямо из проводника Studio со вставкой ID в скрипт одной кнопкой.</span>
+                  <span class="l-en"><b>3D Model Viewer &amp; Media Player:</b> orbit Blockbench / GeckoLib models, scrub animation clips, preview <code>.png</code> textures, and play auto-registered <code>.ogg</code> sounds right inside Studio.</span>
+                </p>
+                <div class="studio-feat-chips">
+                  <span>Blockbench 3D</span>
+                  <span>.ogg Player</span>
+                  <span>Auto Asset Sync</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel 4: Profiler & Journal -->
+            <div class="studio-panel" data-panel="profiler">
+              <div class="studio-shot-wrap" data-zoom="assets/studio-profiler.png">
+                <img src="assets/studio-profiler.png" alt="ScriptCraft Studio Server Profiler & Diagnostic Journal" loading="lazy">
+                <span class="studio-zoom-hint"><span class="l-ru">🔍 Нажмите для увеличения</span><span class="l-en">🔍 Click to zoom</span></span>
+              </div>
+              <div class="studio-caption">
+                <p>
+                  <span class="l-ru"><b>Профайлер нагрузки и Журнал ошибок:</b> следите в реальном времени, сколько долей миллисекунды занимает каждый скрипт и событие, а при любой опечатке в коде нажмите на уведомление в <b>Журнале</b> — редактор сам откроет нужный файл на точной строке.</span>
+                  <span class="l-en"><b>Real-time Profiler &amp; Error Journal:</b> monitor exact <code>ms/tick</code> cost per script and event, and click any syntax/runtime warning in the Journal to jump straight to the exact line in the editor.</span>
+                </p>
+                <div class="studio-feat-chips">
+                  <span>ms/tick Profiler</span>
+                  <span>1-Click Error Jump</span>
+                  <span>20 TPS Safe</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. КОМАНДЫ МОДА -->
+        <section class="start-sec" id="commands">
+          <div class="start-sec-head">
+            <div>
+              <h2><span class="l-ru">3. Команды мода и чат-эффекты «?»</span><span class="l-en">3. Mod Commands &amp; «?» Chat Effects</span></h2>
+              <p>
+                <span class="l-ru">Корневые алиасы <code>/sc</code>, <code>/scriptcraft</code> и <code>/script</code> полностью идентичны (требуется уровень оператора <code>2</code>, работает автодополнение по <kbd>Tab</kbd>).</span>
+                <span class="l-en"><code>/sc</code>, <code>/scriptcraft</code>, and <code>/script</code> are interchangeable aliases (requires OP level <code>2</code> with full <kbd>Tab</kbd> completion).</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="cmd-grid">
+            <div class="cmd-card">
+              <div class="cmd-card-main">
+                <code>F3 + `</code>
+                <p><span class="l-ru">Открыть внутриигровую <b>ScriptCraft Studio</b> (редактор, проводник, GUI/HUD, 3D-аниматор, журнал и профайлер).</span><span class="l-en">Open the in-game <b>ScriptCraft Studio</b> (editor, explorer, GUI/HUD builder, 3D viewer, journal &amp; profiler).</span></p>
+              </div>
+            </div>
+
+            <div class="cmd-card">
+              <div class="cmd-card-main">
+                <code>/sc reload</code>
+                <p><span class="l-ru">Горячая перезагрузка: перечитать <code>config.toml</code>, синхронизировать ресурсы и перезапустить все скрипты.</span><span class="l-en">Hot reload everything: reread <code>config.toml</code>, sync assets, and reload all active scripts.</span></p>
+              </div>
+              <button class="syntax-copy" type="button" data-copy-cmd="/sc reload">⧉</button>
+            </div>
+
+            <div class="cmd-card">
+              <div class="cmd-card-main">
+                <code>/sc reload &lt;script&gt;</code>
+                <p><span class="l-ru">Мгновенно перезагрузить только один скрипт (поддерживаются подпапки: <code>minigames/td</code>, без <code>.sc</code>).</span><span class="l-en">Reload a single script file instantly (supports subfolders like <code>minigames/td</code>, <code>.sc</code> optional).</span></p>
+              </div>
+              <button class="syntax-copy" type="button" data-copy-cmd="/sc reload ">⧉</button>
+            </div>
+
+            <div class="cmd-card">
+              <div class="cmd-card-main">
+                <code>/sc reload resources</code>
+                <p><span class="l-ru">Пересканировать <code>scriptcraft/resources/</code> и отправить клиентам только новые/изменённые файлы.</span><span class="l-en">Rescan <code>scriptcraft/resources/</code> and delta-sync updated textures, models, and <code>.ogg</code> sounds to clients.</span></p>
+              </div>
+              <button class="syntax-copy" type="button" data-copy-cmd="/sc reload resources">⧉</button>
+            </div>
+
+            <div class="cmd-card">
+              <div class="cmd-card-main">
+                <code>/sc reload config</code>
+                <p><span class="l-ru">Перечитать только <code>scriptcraft/config.toml</code> (также применяется автоматически при сохранении файла).</span><span class="l-en">Reload only <code>scriptcraft/config.toml</code> (also auto-reloads whenever saved on disk).</span></p>
+              </div>
+              <button class="syntax-copy" type="button" data-copy-cmd="/sc reload config">⧉</button>
+            </div>
+
+            <div class="cmd-card">
+              <div class="cmd-card-main">
+                <code>/sc enable &lt;script&gt;</code> / <code>disable</code>
+                <p><span class="l-ru">Включить или выключить скрипт на лету (выключенные скрипты получают префикс <code>-имя.sc</code> и выгружают свои команды и HUD).</span><span class="l-en">Enable or disable a script live (disabled scripts are prefixed with <code>-name.sc</code> and cleanly unload their commands &amp; HUD).</span></p>
+              </div>
+              <button class="syntax-copy" type="button" data-copy-cmd="/sc enable ">⧉</button>
+            </div>
+
+            <div class="cmd-card">
+              <div class="cmd-card-main">
+                <code>/sc give &lt;players&gt; &lt;id&gt; [count]</code>
+                <p><span class="l-ru">Выдать кастомный предмет или блок из <code>define item</code> / <code>define block</code> с его моделями и статами.</span><span class="l-en">Give custom items or blocks defined via <code>define item</code> / <code>define block</code>.</span></p>
+              </div>
+              <button class="syntax-copy" type="button" data-copy-cmd="/sc give @s ">⧉</button>
+            </div>
+
+            <div class="cmd-card">
+              <div class="cmd-card-main">
+                <code>/sc summon &lt;id&gt; [x y z]</code>
+                <p><span class="l-ru">Призвать кастомную 3D-сущность (босса, моба, турель или декор) из <code>define entity</code> (синоним: <code>/sc spawn</code>).</span><span class="l-en">Summon a custom 3D GeckoLib entity from <code>define entity</code> (alias: <code>/sc spawn</code>).</span></p>
+              </div>
+              <button class="syntax-copy" type="button" data-copy-cmd="/sc summon ">⧉</button>
+            </div>
+
+            <div class="cmd-card">
+              <div class="cmd-card-main">
+                <code>/sc list</code> &amp; <code>/sc ids</code>
+                <p><span class="l-ru"><code>/sc list</code> показывает статистику скриптов, команд и переменных; <code>/sc ids</code> выводит зарегистрированные ID блоков и предметов.</span><span class="l-en"><code>/sc list</code> shows loaded scripts, commands, and variable counts; <code>/sc ids</code> lists bound custom block/item IDs.</span></p>
+              </div>
+              <button class="syntax-copy" type="button" data-copy-cmd="/sc list">⧉</button>
+            </div>
+
+            <div class="cmd-card">
+              <div class="cmd-card-main">
+                <code>?&lt;эффект&gt;</code> / <code>?send &lt;выражение&gt;</code>
+                <p><span class="l-ru"><b>Эффект-команды прямо в чате:</b> начните сообщение с <code>?</code>, чтобы мгновенно протестировать любой эффект или выражение без создания файла!</span><span class="l-en"><b>Live chat effect commands:</b> prefix any chat message with <code>?</code> to execute an effect or inspect any expression on the fly!</span></p>
+              </div>
+              <button class="syntax-copy" type="button" data-copy-cmd="?spawn particle flame at player count 25">⧉</button>
+            </div>
+          </div>
+
+          <div class="callout-banner">
+            <span class="callout-ico">💬</span>
+            <div>
+              <span class="l-ru"><b>Примеры быстрых проверок в чате через <code>?</code>:</b> напишите <code>?spawn particle end_rod at player count 30</code>, <code>?send player's world</code>, <code>?send targeted entity</code> или <code>?=distance between player and spawn</code> — результат мгновенно появится у вас в игре!</span>
+              <span class="l-en"><b>Instant testing in chat with <code>?</code>:</b> type <code>?spawn particle end_rod at player count 30</code>, <code>?send player's world</code>, <code>?send targeted entity</code>, or <code>?=distance between player and spawn</code> right in chat!</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. КОНФИГ V1.1.0 -->
+        <section class="start-sec" id="config">
+          <div class="start-sec-head">
+            <div>
+              <h2><span class="l-ru">4. Актуальный конфиг v1.1.0</span><span class="l-en">4. Configuration (v1.1.0)</span></h2>
+              <p>
+                <span class="l-ru">Файл <code>scriptcraft/config.toml</code> создаётся автоматически и подхватывает изменения на лету без перезапуска сервера. Полный справочник каждого ключа доступен в разделе <a href="index.html?cat=config">Конфиг →</a>.</span>
+                <span class="l-en"><code>scriptcraft/config.toml</code> is generated on first launch and hot-reloads automatically when saved. Every key is documented in the <a href="index.html?cat=config">Config reference →</a>.</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="cfg-grid">
+            <div class="cfg-box">
+              <h3><code>[general]</code> <span class="l-ru">— Ядро, лимиты и настоящие ID</span><span class="l-en">— Core, Limits &amp; Real IDs</span></h3>
+              <ul class="l-ru">
+                <li><code>useLegacySlotPool = false</code> — регистрирует настоящие <code>modid:item</code> и <code>modid:block</code> ID (видны в F3, <code>/give</code>, JEI) с синхронизацией при входе и горячим <code>/sc reload</code>.</li>
+                <li><code>enableTemporaryVariables = true</code> — переменные <code>{-temp}</code> живут только в RAM и очищаются при рестарте.</li>
+                <li><code>maxScriptSteps</code> / <code>maxScriptMillis</code> — защита TPS сервера от бесконечных циклов.</li>
+              </ul>
+              <ul class="l-en">
+                <li><code>useLegacySlotPool = false</code> — registers real <code>modid:item</code> &amp; <code>modid:block</code> Forge IDs (visible in F3, <code>/give</code>, JEI) with login sync and hot <code>/sc reload</code>.</li>
+                <li><code>enableTemporaryVariables = true</code> — <code>{-temp}</code> variables stay in RAM only.</li>
+                <li><code>maxScriptSteps</code> / <code>maxScriptMillis</code> — built-in 20 TPS runaway script protection.</li>
+              </ul>
+            </div>
+
+            <div class="cfg-box">
+              <h3><code>[resources]</code> <span class="l-ru">— Автосинхронизация ассетов</span><span class="l-en">— Automatic Asset Sync</span></h3>
+              <ul class="l-ru">
+                <li><code>syncResourcesToClients = true</code> — передаёт клиентам только новые или изменённые текстуры, модели и <code>.ogg</code> звуки через канал мода.</li>
+                <li><code>disableVanillaResourcePackPrompt = true</code> — убирает лишнее ванильное окно «Установить ресурспак сервера?».</li>
+                <li><code>maxResourceSizeMb = 32</code> — лимит общего объёма синхронизируемых ассетов.</li>
+              </ul>
+              <ul class="l-en">
+                <li><code>syncResourcesToClients = true</code> — delta-syncs textures, 3D models, and <code>.ogg</code> audio into <code>scriptcraft/cache/assets</code>.</li>
+                <li><code>disableVanillaResourcePackPrompt = true</code> — suppresses redundant vanilla server resource-pack prompts.</li>
+                <li><code>maxResourceSizeMb = 32</code> — max total synced asset size cap.</li>
+              </ul>
+            </div>
+
+            <div class="cfg-box">
+              <h3><code>[effectCommands]</code> <span class="l-ru">— Эффекты из чата</span><span class="l-en">— Chat Effect Commands</span></h3>
+              <ul class="l-ru">
+                <li><code>enableEffectCommands = true</code> — включает выполнение строк скрипта прямо из чата по префиксу <code>effectCommandToken = "?"</code>.</li>
+                <li><code>effectCommandsRequireOp = true</code> — доступ только операторам (уровень 2) или по праву <code>scriptcraft.effectcommands</code> в LuckPerms.</li>
+              </ul>
+              <ul class="l-en">
+                <li><code>enableEffectCommands = true</code> — enables single-line script execution in chat using <code>effectCommandToken = "?"</code>.</li>
+                <li><code>effectCommandsRequireOp = true</code> — restricts access to OP level 2 or LuckPerms node <code>scriptcraft.effectcommands</code>.</li>
+              </ul>
+            </div>
+
+            <div class="cfg-box">
+              <h3><code>[studio]</code> <span class="l-ru">— Совместная правка, история и профайлер</span><span class="l-en">— Live Edit, History &amp; Profiler</span></h3>
+              <ul class="l-ru">
+                <li><code>liveEdit = false</code> — при <code>true</code> включает отображение чужих курсоров, выделений и живого набора в Studio.</li>
+                <li><code>scriptHistoryEnabled = true</code> — автосохранение снимков перед каждым сохранением (хранение <code>scriptHistoryRetentionDays = 3</code> дня).</li>
+                <li><code>profilerEnabled = true</code> — включает серверный профайлер скриптов для вкладки Профайлер.</li>
+              </ul>
+              <ul class="l-en">
+                <li><code>liveEdit = false</code> — set to <code>true</code> to stream live peer cursors, selections, and typing in Studio.</li>
+                <li><code>scriptHistoryEnabled = true</code> — saves automatic version snapshots (kept for <code>scriptHistoryRetentionDays = 3</code> days).</li>
+                <li><code>profilerEnabled = true</code> — enables real-time server script profiling in Studio.</li>
+              </ul>
+            </div>
+          </div>
+
+          <pre data-lang="toml" data-title="scriptcraft/config.toml (v1.1.0)">
 [general]
+    # Язык сообщений мода: "en" или "ru"
     language = "en"
+    # Переменные на '-' ({-var}) хранятся только в памяти до перезапуска
     enableTemporaryVariables = true
+    # Интервал автосохранения постоянных переменных на диск (сек) и число бэкапов
     variablesSaveIntervalSeconds = 300
     variableBackups = 5
+    # Защита TPS: максимум шагов и миллисекунд на один синхронный запуск
     maxScriptSteps = 10000
     maxScriptMillis = 50
     logScriptLoadTimes = false
     allowCommandEffects = true
     targetedPlayerRange = 50
+    # false = настоящие modid:item / modid:block ID с синхронизацией при входе и горячим /sc reload
+    useLegacySlotPool = false
 
 [resources]
+    # Автоматическая раздача текстур, моделей и .ogg звуков в scriptcraft/cache/assets
     syncResourcesToClients = true
+    # Скрывать лишнее ванильное окно запроса серверного ресурспака
+    disableVanillaResourcePackPrompt = true
     maxResourceSizeMb = 32
     resourceChunkSizeKb = 256
 
 [effectCommands]
+    # Выполнение эффект-команд и проверка выражений в чате через префикс "?"
     enableEffectCommands = true
     effectCommandToken = "?"
+    # true: только OP 2 или право scriptcraft.effectcommands (LuckPerms)
     effectCommandsRequireOp = true
 
 [studio]
+    # Совместное редактирование в реальном времени (курсоры и набор текста)
     liveEdit = false
+    # true: доступ к Studio у OP 2 или по праву scriptcraft.studio
     requireOp = true
+    # Автоматические снимки истории версий скриптов и срок их хранения (дней)
+    scriptHistoryEnabled = true
+    scriptHistoryRetentionDays = 3
+    # Серверный профайлер производительности скриптов в реальном времени
+    profilerEnabled = true
 </pre>
-      </section>
+        </section>
+      </div>
     </main>
+  </div>
+
+  <!-- Lightbox Modal -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <img id="lightbox-img" src="" alt="Studio screenshot enlarged">
   </div>
 
   <script src="data/syntax.js?v=1.1.0"></script>
@@ -288,27 +514,131 @@ command /hello:
   <script src="assets/app.js?v=1.1.0"></script>
   <script>
     (function () {
+      var SC = window.SC;
       var navBtn = document.getElementById("nav-toggle");
       var shade = document.getElementById("nav-shade");
       var side = document.getElementById("start-side");
       var q = document.getElementById("start-q");
+      var pop = document.getElementById("start-search-pop");
+
       function setNav(open) {
         document.documentElement.classList.toggle("nav-open", open);
         if (navBtn) navBtn.setAttribute("aria-expanded", open ? "true" : "false");
       }
       if (navBtn) navBtn.addEventListener("click", function () { setNav(!document.documentElement.classList.contains("nav-open")); });
       if (shade) shade.addEventListener("click", function () { setNav(false); });
-      if (side) side.addEventListener("click", function (ev) {
-        var a = ev.target.closest('a[href^="#"]');
-        if (!a) return;
-        side.querySelectorAll("a.cur").forEach(function (x) { x.classList.remove("cur"); });
-        a.classList.add("cur");
-        setNav(false);
+
+      if (side) {
+        side.addEventListener("click", function (ev) {
+          var a = ev.target.closest('a[href^="#"]');
+          if (!a) return;
+          side.querySelectorAll("a.cur").forEach(function (x) { x.classList.remove("cur"); });
+          a.classList.add("cur");
+          setNav(false);
+        });
+      }
+
+      // Studio Showcase Tabs
+      var tabsWrap = document.getElementById("studio-tabs");
+      if (tabsWrap) {
+        tabsWrap.addEventListener("click", function (ev) {
+          var btn = ev.target.closest("button[data-shot]");
+          if (!btn) return;
+          var key = btn.getAttribute("data-shot");
+          tabsWrap.querySelectorAll(".studio-tab").forEach(function (b) { b.classList.toggle("active", b === btn); });
+          document.querySelectorAll(".studio-panel").forEach(function (p) {
+            p.classList.toggle("active", p.getAttribute("data-panel") === key);
+          });
+        });
+      }
+
+      // Lightbox zoom for Studio screenshots
+      var lb = document.getElementById("lightbox");
+      var lbImg = document.getElementById("lightbox-img");
+      document.addEventListener("click", function (ev) {
+        var zoom = ev.target.closest("[data-zoom]");
+        if (zoom && lb && lbImg) {
+          lbImg.src = zoom.getAttribute("data-zoom");
+          lb.classList.add("open");
+          return;
+        }
+        var cmdBtn = ev.target.closest("button[data-copy-cmd]");
+        if (cmdBtn) {
+          SC.copy(cmdBtn.getAttribute("data-copy-cmd")).then(function (ok) {
+            var prev = cmdBtn.textContent;
+            cmdBtn.textContent = ok ? "✓" : "!";
+            cmdBtn.classList.add("ok");
+            setTimeout(function () { cmdBtn.textContent = prev; cmdBtn.classList.remove("ok"); }, 1200);
+          });
+          return;
+        }
+        if (lb && lb.classList.contains("open") && (ev.target === lb || ev.target === lbImg)) {
+          lb.classList.remove("open");
+        }
+        if (pop && !ev.target.closest(".search-wrap")) {
+          pop.classList.remove("open");
+        }
       });
+
+      // Instant Quick-Jump Search Popover across Syntax + Examples
+      function renderQuickSearch() {
+        if (!q || !pop || !window.SC_DOCS) return;
+        var term = q.value.trim().toLowerCase().replace(/ё/g, "е");
+        if (!term) {
+          pop.classList.remove("open");
+          pop.innerHTML = "";
+          return;
+        }
+        var hits = [];
+        window.SC_DOCS.syntax.entries.forEach(function (e) {
+          var hay = (e.id + " " + e.name.ru + " " + e.name.en + " " + e.syntax.join(" ")).toLowerCase().replace(/ё/g, "е");
+          if (hay.indexOf(term) >= 0 && hits.length < 7) {
+            hits.push({
+              href: "index.html#" + e.id,
+              title: SC.tr(e.name),
+              sub: e.syntax[0],
+              kind: "Syntax"
+            });
+          }
+        });
+        (window.SC_DOCS.examples || []).forEach(function (ex) {
+          var hay = (ex.id + " " + ex.title.ru + " " + ex.title.en).toLowerCase().replace(/ё/g, "е");
+          if (hay.indexOf(term) >= 0 && hits.length < 9) {
+            hits.push({
+              href: "examples.html#" + ex.id,
+              title: SC.tr(ex.title),
+              sub: "examples.html",
+              kind: "Example"
+            });
+          }
+        });
+        if (!hits.length) {
+          pop.classList.remove("open");
+          return;
+        }
+        pop.innerHTML = hits.map(function (h) {
+          return '<a class="search-pop-item" href="' + SC.esc(h.href) + '">' +
+            '<div><strong>' + SC.esc(h.title) + '</strong><code>' + SC.esc(h.sub) + '</code></div>' +
+            '<span class="badge">' + SC.esc(h.kind) + '</span></a>';
+        }).join("");
+        pop.classList.add("open");
+      }
+
+      if (q) {
+        q.addEventListener("input", renderQuickSearch);
+        q.addEventListener("focus", renderQuickSearch);
+      }
+
       document.addEventListener("keydown", function (ev) {
-        if (ev.key === "Escape" && document.documentElement.classList.contains("nav-open")) { setNav(false); return; }
+        if (ev.key === "Escape") {
+          if (lb && lb.classList.contains("open")) { lb.classList.remove("open"); return; }
+          if (pop && pop.classList.contains("open")) { pop.classList.remove("open"); return; }
+          if (document.documentElement.classList.contains("nav-open")) { setNav(false); return; }
+        }
         if (((ev.key === "/" && document.activeElement !== q) || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k")) && q) {
-          ev.preventDefault(); q.focus(); q.select();
+          ev.preventDefault();
+          q.focus();
+          q.select();
         }
       });
     })();

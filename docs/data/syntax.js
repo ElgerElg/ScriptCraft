@@ -3652,7 +3652,7 @@ show vanilla all for player`,
   {
     id: "cfg-enableEffectCommands", category: "config",
     name: { ru: "effectCommands.enableEffectCommands", en: "effectCommands.enableEffectCommands" },
-    syntax: ["enableEffectCommands = false"],
+    syntax: ["enableEffectCommands = true"],
     desc: {
       ru: "Включить эффект-команды в чате (`?heal player`). На новом сервере включено. Уже записанный конфиг со значением `false` сам не меняется.",
       en: "Enable chat effect commands (`?heal player`). On for a new server. An existing config that says `false` is not changed by itself."

@@ -1775,6 +1775,9 @@ public final class ScriptParser {
         if (head.equals("set") && word(t, 1).equals("leash") && t.size() >= 6) {
             return parseSetLeashProp(t);
         }
+        if (head.equals("spawn") && (word(t, 1).equals("particle") || word(t, 1).equals("particles"))) {
+            return parseSpawnParticle(t);
+        }
         if (head.equals("spawn") && word(t, 1).equals("entity")) {
             return parseSpawnEntity(t);
         }
@@ -4305,6 +4308,240 @@ public final class ScriptParser {
             valExpr = parsed.expression();
         }
         return new Effects.SetLeashProperty(prop, ent.target(), valExpr);
+    }
+
+    private static final java.util.Set<String> PARTICLE_OPT_KEYWORDS = java.util.Set.of(
+            "count", "amount", "speed", "extra", "offset", "delta", "spread",
+            "color", "colour", "scale", "size", "radius", "points", "for", "to", "force"
+    );
+
+    private static boolean isExplicitLocationStart(List<Token> t, int idx) {
+        String w0 = word(t, idx);
+        String w1 = word(t, idx + 1);
+        if (w0.equals("location") || w0.equals("spawn") || w0.equals("bed")
+                || w0.equals("event-location") || w0.equals("event-block")
+                || w0.equals("~~vector") || w0.equals("~vector")) {
+            return true;
+        }
+        if ((w0.equals("~~") || w0.equals("~")) && w1.equals("vector")) {
+            return true;
+        }
+        if (w0.equals("world") && w1.equals("spawn")) {
+            return true;
+        }
+        if (w0.equals("targeted") && (w1.equals("block") || w1.equals("location"))) {
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean looksParticleCoordToken(Token tok) {
+        if (tok.quoted()) return false;
+        String v = tok.value().strip();
+        if (v.endsWith(",")) v = v.substring(0, v.length() - 1).strip();
+        if (v.isEmpty()) return false;
+        if (v.startsWith("{") && v.endsWith("}")) return true;
+        if (v.startsWith("%") && v.endsWith("%") && v.length() > 2) return true;
+        if (v.startsWith("~") && !v.toLowerCase(Locale.ROOT).startsWith("~vector") && !v.startsWith("~~")) {
+            String rest = v.substring(1).strip();
+            if (rest.isEmpty()) return true;
+            try {
+                Double.parseDouble(rest);
+                return true;
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        try {
+            Double.parseDouble(v);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private static Expression particleCoordExpr(Token tok) {
+        String v = tok.value().strip();
+        if (v.endsWith(",")) v = v.substring(0, v.length() - 1).strip();
+        if (v.startsWith("~") || (v.startsWith("%") && v.endsWith("%") && localType(v) == null)) {
+            return new Expression.Text(v);
+        }
+        return expression(new Token(v, false));
+    }
+
+    private static int readOptionalCoord(List<Token> t, int idx, Expression[] outSlot) {
+        if (idx < t.size() && word(t, idx).equals(",")) idx++;
+        if (idx >= t.size() || !looksParticleCoordToken(t.get(idx))) return -1;
+        outSlot[0] = particleCoordExpr(t.get(idx));
+        int next = idx + 1;
+        if (next < t.size() && word(t, next).equals(",")) next++;
+        return next;
+    }
+
+    private Action parseSpawnParticle(List<Token> t) throws ParseException {
+        int idx = 2;
+        boolean ring = false;
+        if (word(t, idx).equals("ring") || word(t, idx).equals("circle")) {
+            ring = true;
+            idx++;
+        }
+        if (idx >= t.size()) {
+            throw new ParseException("нужно: spawn particle <id> [at <цель|локация|x y z>] [count <N>] [speed <S>]");
+        }
+        Token idTok = t.get(idx);
+        Expression partIdExpr;
+        if (idTok.quoted() || idTok.value().startsWith("{") || (idTok.value().startsWith("%") && idTok.value().endsWith("%"))
+                || namedWord(idTok.value()) != null) {
+            ExprParser.Parsed ip = ExprParser.parseAtom(t, idx);
+            partIdExpr = ip.expression();
+            idx = ip.end();
+        } else {
+            partIdExpr = new Expression.Text(idTok.value());
+            idx++;
+        }
+
+        // Дополнительный аргумент для block / falling_dust / block_marker / item (например: spawn particle block stone at player)
+        String extraParam = null;
+        String lowRawId = idTok.value().toLowerCase(Locale.ROOT);
+        if (lowRawId.startsWith("minecraft:")) lowRawId = lowRawId.substring("minecraft:".length());
+        if ((lowRawId.equals("block") || lowRawId.equals("block_crack") || lowRawId.equals("block_dust")
+                || lowRawId.equals("block_marker") || lowRawId.equals("falling_dust")
+                || lowRawId.equals("item") || lowRawId.equals("item_crack"))
+                && idx < t.size() && !word(t, idx).equals("at") && !PARTICLE_OPT_KEYWORDS.contains(word(t, idx))) {
+            extraParam = t.get(idx).value();
+            idx++;
+        }
+
+        EntityTarget entTarget = null;
+        Expression place = null;
+        Expression px = null, py = null, pz = null;
+        Expression offsetVec = null;
+
+        if (idx < t.size() && word(t, idx).equals("at")) {
+            idx++;
+            if (idx >= t.size()) {
+                throw new ParseException("ожидается цель, локация или координаты после 'at'");
+            }
+            Expression[] c1 = new Expression[1], c2 = new Expression[1], c3 = new Expression[1];
+            int n1 = readOptionalCoord(t, idx, c1);
+            int n2 = n1 >= 0 ? readOptionalCoord(t, n1, c2) : -1;
+            int n3 = n2 >= 0 ? readOptionalCoord(t, n2, c3) : -1;
+            if (n3 >= 0) {
+                px = c1[0];
+                py = c2[0];
+                pz = c3[0];
+                idx = n3;
+            } else if (isExplicitLocationStart(t, idx)) {
+                ExprParser.Parsed lp = ExprParser.parse(t, idx);
+                place = lp.expression();
+                idx = lp.end();
+            } else {
+                TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
+                String afterEnt = ep == null ? "" : word(t, ep.end());
+                boolean vecAfterEnt = afterEnt.equals("~~vector") || afterEnt.equals("~vector")
+                        || ((afterEnt.equals("~~") || afterEnt.equals("~")) && word(t, ep.end() + 1).equals("vector"));
+                if (ep != null && (ep.end() == t.size() || PARTICLE_OPT_KEYWORDS.contains(afterEnt) || vecAfterEnt)) {
+                    entTarget = ep.target();
+                    idx = ep.end();
+                } else {
+                    ExprParser.Parsed lp = ExprParser.parse(t, idx);
+                    place = lp.expression();
+                    idx = lp.end();
+                }
+            }
+
+            // Постфикс ~~vector(dx, dy, dz) после x y z или после сущности (например at victim ~~vector(0, 1, 0))
+            String vw = word(t, idx);
+            if (vw.equals("~~vector") || vw.equals("~vector")
+                    || ((vw.equals("~~") || vw.equals("~")) && word(t, idx + 1).equals("vector"))) {
+                ExprParser.Parsed vp = ExprParser.parseAtom(t, idx);
+                if (vp.expression() instanceof Expression.LocationOffset lo) {
+                    offsetVec = lo.vector();
+                } else {
+                    offsetVec = vp.expression();
+                }
+                idx = vp.end();
+            }
+        } else {
+            entTarget = new EntityTarget.Players(new Target.Self());
+        }
+
+        Expression count = null, speed = null, dx = null, dy = null, dz = null;
+        Expression scale = null, radius = null, points = null;
+        String hexColor = null;
+        Target listeners = null;
+
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            if (w.equals("with")) {
+                idx++;
+                w = word(t, idx);
+            }
+            switch (w) {
+                case "count", "amount" -> {
+                    ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1);
+                    count = p.expression();
+                    idx = p.end();
+                }
+                case "speed", "extra" -> {
+                    ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1);
+                    speed = p.expression();
+                    idx = p.end();
+                }
+                case "offset", "delta", "spread" -> {
+                    ExprParser.Parsed oxP = ExprParser.parseAtom(t, idx + 1);
+                    if (oxP.end() < t.size() && !PARTICLE_OPT_KEYWORDS.contains(word(t, oxP.end()))) {
+                        ExprParser.Parsed oyP = ExprParser.parseAtom(t, oxP.end());
+                        ExprParser.Parsed ozP = ExprParser.parseAtom(t, oyP.end());
+                        dx = oxP.expression();
+                        dy = oyP.expression();
+                        dz = ozP.expression();
+                        idx = ozP.end();
+                    } else {
+                        dx = oxP.expression();
+                        dy = oxP.expression();
+                        dz = oxP.expression();
+                        idx = oxP.end();
+                    }
+                }
+                case "color", "colour" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: color #RRGGBB");
+                    hexColor = t.get(idx + 1).value();
+                    idx += 2;
+                }
+                case "scale", "size" -> {
+                    ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1);
+                    scale = p.expression();
+                    idx = p.end();
+                }
+                case "radius" -> {
+                    ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1);
+                    radius = p.expression();
+                    idx = p.end();
+                }
+                case "points" -> {
+                    ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1);
+                    points = p.expression();
+                    idx = p.end();
+                }
+                case "for", "to" -> {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается цель после '" + w + "'");
+                    listeners = tp.target();
+                    idx = tp.end();
+                }
+                case "force" -> idx++;
+                default -> throw new ParseException("неизвестный параметр spawn particle: '" + t.get(idx).value()
+                        + "' (доступны: at, count, speed, offset, color, scale, radius, points, for)");
+            }
+        }
+
+        if (ring || radius != null) {
+            return new Effects.SpawnParticleRing(partIdExpr, extraParam, entTarget, place, px, py, pz, offsetVec,
+                    radius, points, speed, hexColor, scale, listeners);
+        }
+        return new Effects.SpawnParticle(partIdExpr, extraParam, entTarget, place, px, py, pz, offsetVec,
+                count, speed, dx, dy, dz, hexColor, scale, listeners);
     }
 
     private Action parseSpawnEntity(List<Token> t) throws ParseException {

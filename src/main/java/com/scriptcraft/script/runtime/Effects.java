@@ -1342,60 +1342,166 @@ public final class Effects {
         }
     }
 
-    /** spawn particle <id> at <x y z | target | expr> [count N] [speed S] [offset dx dy dz] [color #RRGGBB] [for <listeners>] */
-    public record SpawnParticle(String particleId, @Nullable Target target, @Nullable Expression place,
+    /**
+     * spawn particle [ring|circle] <id> [block|itemId] [at <x y z | entity | location>]
+     *   [count N] [speed S] [offset dx dy dz] [color #RRGGBB] [scale S] [radius R] [points N] [for <listeners>]
+     */
+    public record SpawnParticle(Expression particleId, @Nullable String extraParam,
+                                @Nullable EntityTarget entityTarget, @Nullable Expression place,
                                 @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                                @Nullable Expression offsetVec,
                                 @Nullable Expression count, @Nullable Expression speed,
                                 @Nullable Expression dx, @Nullable Expression dy, @Nullable Expression dz,
-                                @Nullable String hexColor, @Nullable Target listeners) implements Action {
-        public SpawnParticle(String particleId, @Nullable Target target, @Nullable Expression place,
-                             @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
-                             @Nullable Expression count, @Nullable Expression speed) {
-            this(particleId, target, place, x, y, z, count, speed, null, null, null, null, null);
-        }
+                                @Nullable String hexColor, @Nullable Expression scale,
+                                @Nullable Target listeners) implements Action {
 
         @Override
         public void execute(ExecutionContext ctx) {
-            ParticleOptions opts = resolveParticle(ctx.format(particleId), hexColor == null ? null : ctx.format(hexColor));
-            int cnt = count == null ? 10 : (int) Math.max(1, Math.min(500, number(count, ctx)));
-            double spd = speed == null ? 0.05 : Math.max(0, Math.min(5, number(speed, ctx)));
-            double ox = dx == null ? 0.25 : Math.max(0, Math.min(32, number(dx, ctx)));
-            double oy = dy == null ? 0.25 : Math.max(0, Math.min(32, number(dy, ctx)));
-            double oz = dz == null ? 0.25 : Math.max(0, Math.min(32, number(dz, ctx)));
+            String rawPart = Expression.toText(particleId.evaluate(ctx)).strip();
+            float dustScale = scale == null ? 1.0f : (float) Math.max(0.05, Math.min(4.0, number(scale, ctx)));
+            String extra = extraParam == null ? null : ctx.format(extraParam).strip();
+            ParticleOptions opts = resolveParticle(rawPart, hexColor == null ? null : ctx.format(hexColor), dustScale, extra);
+
+            int cnt = count == null ? 12 : (int) Math.max(0, Math.min(1000, Math.round(number(count, ctx))));
+            double spd = speed == null ? 0.05 : Math.max(0.0, Math.min(10.0, number(speed, ctx)));
+            double ox = dx == null ? (cnt == 0 ? 0.0 : 0.25) : Math.max(-32.0, Math.min(32.0, number(dx, ctx)));
+            double oy = dy == null ? (cnt == 0 ? 0.0 : 0.25) : Math.max(-32.0, Math.min(32.0, number(dy, ctx)));
+            double oz = dz == null ? (cnt == 0 ? 0.0 : 0.25) : Math.max(-32.0, Math.min(32.0, number(ozExpr(dz), ctx)));
+
+            double vdx = 0.0, vdy = 0.0, vdz = 0.0;
+            if (offsetVec != null) {
+                double[] v = ScriptLocation.decodeVec(offsetVec.evaluate(ctx));
+                if (v != null && v.length >= 3) {
+                    vdx = v[0];
+                    vdy = v[1];
+                    vdz = v[2];
+                }
+            }
+
             if (x != null && y != null && z != null) {
-                emit(ctx, levelOf(ctx), opts, number(x, ctx), number(y, ctx), number(z, ctx), cnt, ox, oy, oz, spd, listeners);
+                ServerPlayer ref = ctx.player();
+                double px = evalCoord(x, ctx, ref != null ? ref.getX() : 0.0) + vdx;
+                double py = evalCoord(y, ctx, ref != null ? ref.getY() : 0.0) + vdy;
+                double pz = evalCoord(z, ctx, ref != null ? ref.getZ() : 0.0) + vdz;
+                emit(ctx, levelOf(ctx), opts, px, py, pz, cnt, ox, oy, oz, spd, listeners);
                 return;
             }
             if (place != null) {
                 ScriptLocation loc = Places.require(place, ctx);
-                emit(ctx, Places.level(ctx.server(), loc), opts, loc.x(), loc.y(), loc.z(), cnt, ox, oy, oz, spd, listeners);
+                emit(ctx, Places.level(ctx.server(), loc), opts, loc.x() + vdx, loc.y() + vdy, loc.z() + vdz, cnt, ox, oy, oz, spd, listeners);
                 return;
             }
-            if (target != null) {
-                ScriptLocation loc = Places.fromNamed(target, ctx);
-                if (loc != null) {
-                    emit(ctx, Places.level(ctx.server(), loc), opts, loc.x(), loc.y(), loc.z(), cnt, ox, oy, oz, spd, listeners);
-                    return;
+            if (entityTarget != null) {
+                if (entityTarget instanceof EntityTarget.Players pl && pl.target() instanceof Target.Named named) {
+                    ScriptLocation loc = ScriptLocation.decode(named.name().evaluate(ctx));
+                    if (loc != null) {
+                        emit(ctx, Places.level(ctx.server(), loc), opts, loc.x() + vdx, loc.y() + vdy, loc.z() + vdz, cnt, ox, oy, oz, spd, listeners);
+                        return;
+                    }
                 }
-                for (ServerPlayer p : target.resolve(ctx)) {
-                    emit(ctx, p.serverLevel(), opts, p.getX(), p.getY() + 1.0, p.getZ(), cnt, ox, oy, oz, spd, listeners);
+                for (Entity ent : entityTarget.resolve(ctx)) {
+                    if (ent.level() instanceof ServerLevel sLevel) {
+                        double yOff = offsetVec != null ? 0.0 : Math.max(0.2, ent.getBbHeight() * 0.55);
+                        emit(ctx, sLevel, opts, ent.getX() + vdx, ent.getY() + yOff + vdy, ent.getZ() + vdz, cnt, ox, oy, oz, spd, listeners);
+                    }
                 }
             }
         }
 
-        static ParticleOptions resolveParticle(String rawId, @Nullable String hexColor) {
-            String low = rawId.strip().toLowerCase(java.util.Locale.ROOT);
-            if (low.equals("dust") || low.equals("minecraft:dust") || low.equals("redstone") || low.equals("minecraft:redstone")) {
+        private static Expression ozExpr(Expression e) {
+            return e;
+        }
+
+        static double evalCoord(Expression expr, ExecutionContext ctx, double base) {
+            if (expr instanceof Expression.Text txt) {
+                String raw = ctx.format(txt.raw()).strip();
+                if (raw.endsWith(",")) raw = raw.substring(0, raw.length() - 1).strip();
+                if (raw.startsWith("~")) {
+                    String rest = raw.substring(1).strip();
+                    return rest.isEmpty() ? base : base + Double.parseDouble(rest);
+                }
+                return Double.parseDouble(raw);
+            }
+            Object val = expr.evaluate(ctx);
+            Double n = Expression.toNumber(val);
+            if (n != null) return n;
+            String raw = Expression.toText(val).strip();
+            if (raw.endsWith(",")) raw = raw.substring(0, raw.length() - 1).strip();
+            if (raw.startsWith("~")) {
+                String rest = raw.substring(1).strip();
+                return rest.isEmpty() ? base : base + Double.parseDouble(rest);
+            }
+            return number(expr, ctx);
+        }
+
+        static ParticleOptions resolveParticle(String rawId, @Nullable String hexColor, float dustScale, @Nullable String extraParam) {
+            String low = rawId == null ? "" : rawId.strip().toLowerCase(java.util.Locale.ROOT);
+            if (low.startsWith("\"") && low.endsWith("\"") && low.length() >= 2) {
+                low = low.substring(1, low.length() - 1).strip();
+            }
+            String plain = low.startsWith("minecraft:") ? low.substring("minecraft:".length()) : low;
+
+            if (plain.equals("dust") || plain.equals("redstone") || plain.equals("reddust")) {
                 int rgb = parseHexRgb(hexColor, 0xFF3333);
                 float r = ((rgb >> 16) & 0xFF) / 255f;
                 float g = ((rgb >> 8) & 0xFF) / 255f;
                 float b = (rgb & 0xFF) / 255f;
-                return new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(r, g, b), 1.0f);
+                return new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(r, g, b), dustScale);
             }
-            ResourceLocation rl = id(rawId);
+            if (plain.equals("block") || plain.equals("block_crack") || plain.equals("block_dust")
+                    || plain.equals("block_marker") || plain.equals("falling_dust")) {
+                net.minecraft.world.level.block.Block blk = extraParam != null && !extraParam.isEmpty()
+                        ? ForgeRegistries.BLOCKS.getValue(id(extraParam))
+                        : net.minecraft.world.level.block.Blocks.STONE;
+                if (blk == null) blk = net.minecraft.world.level.block.Blocks.STONE;
+                @SuppressWarnings("unchecked")
+                ParticleType<net.minecraft.core.particles.BlockParticleOption> bt =
+                        (ParticleType<net.minecraft.core.particles.BlockParticleOption>) (plain.equals("falling_dust")
+                                ? net.minecraft.core.particles.ParticleTypes.FALLING_DUST
+                                : (plain.equals("block_marker")
+                                ? net.minecraft.core.particles.ParticleTypes.BLOCK_MARKER
+                                : net.minecraft.core.particles.ParticleTypes.BLOCK));
+                return new net.minecraft.core.particles.BlockParticleOption(bt, blk.defaultBlockState());
+            }
+            if (plain.equals("item") || plain.equals("item_crack")) {
+                net.minecraft.world.item.Item it = extraParam != null && !extraParam.isEmpty()
+                        ? ForgeRegistries.ITEMS.getValue(id(extraParam))
+                        : net.minecraft.world.item.Items.SLIME_BALL;
+                if (it == null) it = net.minecraft.world.item.Items.SLIME_BALL;
+                return new net.minecraft.core.particles.ItemParticleOption(
+                        net.minecraft.core.particles.ParticleTypes.ITEM, new net.minecraft.world.item.ItemStack(it));
+            }
+
+            // Популярные алиасы из Skript / старых версий Minecraft -> точные ID 1.20.1
+            String mapped = switch (plain) {
+                case "villager_happy", "villagergreen" -> "minecraft:happy_villager";
+                case "villager_angry" -> "minecraft:angry_villager";
+                case "hearts" -> "minecraft:heart";
+                case "flames" -> "minecraft:flame";
+                case "spark", "sparks" -> "minecraft:electric_spark";
+                case "totem" -> "minecraft:totem_of_undying";
+                case "mobspell", "spell_mob" -> "minecraft:entity_effect";
+                case "witch_magic", "spell_witch" -> "minecraft:witch";
+                case "magic_crit", "crit_magic" -> "minecraft:enchanted_hit";
+                case "explosion_huge", "huge_explosion" -> "minecraft:explosion_emitter";
+                case "explosion_large", "large_explosion" -> "minecraft:explosion";
+                case "smoke_normal" -> "minecraft:smoke";
+                case "smoke_large" -> "minecraft:large_smoke";
+                case "snowball", "snow_shovel" -> "minecraft:item_snowball";
+                case "slime" -> "minecraft:item_slime";
+                case "water_drop", "droplet" -> "minecraft:rain";
+                case "water_splash" -> "minecraft:splash";
+                case "water_bubble" -> "minecraft:bubble";
+                case "enchantment_table" -> "minecraft:enchant";
+                case "spell", "instant_spell" -> "minecraft:effect";
+                default -> low;
+            };
+
+            ResourceLocation rl = id(mapped);
             ParticleType<?> type = ForgeRegistries.PARTICLE_TYPES.getValue(rl);
             if (!(type instanceof SimpleParticleType simple)) {
-                throw new ScriptRuntimeException("неизвестная или неподдерживаемая частица: " + rl);
+                throw new ScriptRuntimeException("неизвестная или неподдерживаемая частица: " + rl
+                        + " (примеры: flame, heart, end_rod, crit, cloud, totem_of_undying, electric_spark, happy_villager, dust)");
             }
             return simple;
         }
@@ -1412,50 +1518,92 @@ public final class Effects {
             }
         }
 
-        private static void emit(ExecutionContext ctx, ServerLevel level, ParticleOptions opts,
-                                 double px, double py, double pz, int cnt, double ox, double oy, double oz, double spd,
-                                 @Nullable Target listeners) {
-            if (listeners == null) {
-                level.sendParticles(opts, px, py, pz, cnt, ox, oy, oz, spd);
+        static void emit(ExecutionContext ctx, ServerLevel level, ParticleOptions opts,
+                         double px, double py, double pz, int cnt, double ox, double oy, double oz, double spd,
+                         @Nullable Target listeners) {
+            net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket pkt =
+                    new net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket(
+                            opts, true, px, py, pz, (float) ox, (float) oy, (float) oz, (float) spd, cnt);
+            if (listeners != null) {
+                for (ServerPlayer p : listeners.resolve(ctx)) {
+                    if (p.serverLevel() == level) {
+                        p.connection.send(pkt);
+                    }
+                }
                 return;
             }
-            for (ServerPlayer p : listeners.resolve(ctx)) {
-                if (p.serverLevel() == level) {
-                    level.sendParticles(p, opts, true, px, py, pz, cnt, ox, oy, oz, spd);
+            for (ServerPlayer p : level.players()) {
+                // overrideLimiter = true: видно до 512 блоков и не режется настройкой графики «Частицы: Минимум / Меньше»!
+                if (p.position().distanceToSqr(px, py, pz) <= 512.0 * 512.0) {
+                    p.connection.send(pkt);
                 }
             }
         }
     }
 
-    /** spawn particle ring <id> at <target|loc> radius <r> [points <n>] [color #RRGGBB] */
-    public record SpawnParticleRing(String particleId, @Nullable Target target, @Nullable Expression place,
-                                    Expression radius, @Nullable Expression points, @Nullable String hexColor) implements Action {
+    /** spawn particle ring|circle <id> [at <target|loc|x y z>] [radius <r>] [points <n>] [speed <s>] [color #RRGGBB] [scale <s>] [for <listeners>] */
+    public record SpawnParticleRing(Expression particleId, @Nullable String extraParam,
+                                    @Nullable EntityTarget entityTarget, @Nullable Expression place,
+                                    @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                                    @Nullable Expression offsetVec,
+                                    @Nullable Expression radius, @Nullable Expression points,
+                                    @Nullable Expression speed, @Nullable String hexColor,
+                                    @Nullable Expression scale, @Nullable Target listeners) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            ParticleOptions opts = SpawnParticle.resolveParticle(ctx.format(particleId), hexColor == null ? null : ctx.format(hexColor));
-            double rad = Math.max(0.1, Math.min(32.0, number(radius, ctx)));
-            int pts = points == null ? 24 : (int) Math.max(4, Math.min(180, Math.round(number(points, ctx))));
-            if (place != null) {
-                ScriptLocation loc = Places.require(place, ctx);
-                drawRing(Places.level(ctx.server(), loc), opts, loc.x(), loc.y(), loc.z(), rad, pts);
+            String rawPart = Expression.toText(particleId.evaluate(ctx)).strip();
+            float dustScale = scale == null ? 1.0f : (float) Math.max(0.05, Math.min(4.0, number(scale, ctx)));
+            String extra = extraParam == null ? null : ctx.format(extraParam).strip();
+            ParticleOptions opts = SpawnParticle.resolveParticle(rawPart, hexColor == null ? null : ctx.format(hexColor), dustScale, extra);
+            double rad = radius == null ? 2.0 : Math.max(0.1, Math.min(64.0, number(radius, ctx)));
+            int pts = points == null ? 28 : (int) Math.max(4, Math.min(360, Math.round(number(points, ctx))));
+            double spd = speed == null ? 0.0 : Math.max(0.0, Math.min(5.0, number(speed, ctx)));
+
+            double vdx = 0.0, vdy = 0.0, vdz = 0.0;
+            if (offsetVec != null) {
+                double[] v = ScriptLocation.decodeVec(offsetVec.evaluate(ctx));
+                if (v != null && v.length >= 3) {
+                    vdx = v[0];
+                    vdy = v[1];
+                    vdz = v[2];
+                }
+            }
+
+            if (x != null && y != null && z != null) {
+                ServerPlayer ref = ctx.player();
+                double cx = SpawnParticle.evalCoord(x, ctx, ref != null ? ref.getX() : 0.0) + vdx;
+                double cy = SpawnParticle.evalCoord(y, ctx, ref != null ? ref.getY() : 0.0) + vdy;
+                double cz = SpawnParticle.evalCoord(z, ctx, ref != null ? ref.getZ() : 0.0) + vdz;
+                drawRing(ctx, levelOf(ctx), opts, cx, cy, cz, rad, pts, spd, listeners);
                 return;
             }
-            if (target != null) {
-                ScriptLocation loc = Places.fromNamed(target, ctx);
-                if (loc != null) {
-                    drawRing(Places.level(ctx.server(), loc), opts, loc.x(), loc.y(), loc.z(), rad, pts);
-                    return;
+            if (place != null) {
+                ScriptLocation loc = Places.require(place, ctx);
+                drawRing(ctx, Places.level(ctx.server(), loc), opts, loc.x() + vdx, loc.y() + vdy, loc.z() + vdz, rad, pts, spd, listeners);
+                return;
+            }
+            if (entityTarget != null) {
+                if (entityTarget instanceof EntityTarget.Players pl && pl.target() instanceof Target.Named named) {
+                    ScriptLocation loc = ScriptLocation.decode(named.name().evaluate(ctx));
+                    if (loc != null) {
+                        drawRing(ctx, Places.level(ctx.server(), loc), opts, loc.x() + vdx, loc.y() + vdy, loc.z() + vdz, rad, pts, spd, listeners);
+                        return;
+                    }
                 }
-                for (ServerPlayer p : target.resolve(ctx)) {
-                    drawRing(p.serverLevel(), opts, p.getX(), p.getY() + 0.15, p.getZ(), rad, pts);
+                for (Entity ent : entityTarget.resolve(ctx)) {
+                    if (ent.level() instanceof ServerLevel sLevel) {
+                        double yOff = offsetVec != null ? 0.0 : 0.15;
+                        drawRing(ctx, sLevel, opts, ent.getX() + vdx, ent.getY() + yOff + vdy, ent.getZ() + vdz, rad, pts, spd, listeners);
+                    }
                 }
             }
         }
 
-        private static void drawRing(ServerLevel level, ParticleOptions opts, double cx, double cy, double cz, double r, int pts) {
+        private static void drawRing(ExecutionContext ctx, ServerLevel level, ParticleOptions opts,
+                                     double cx, double cy, double cz, double r, int pts, double spd, @Nullable Target listeners) {
             for (int i = 0; i < pts; i++) {
                 double ang = (Math.PI * 2.0 * i) / pts;
-                level.sendParticles(opts, cx + Math.cos(ang) * r, cy, cz + Math.sin(ang) * r, 1, 0, 0, 0, 0);
+                SpawnParticle.emit(ctx, level, opts, cx + Math.cos(ang) * r, cy, cz + Math.sin(ang) * r, 1, 0, 0, 0, spd, listeners);
             }
         }
     }

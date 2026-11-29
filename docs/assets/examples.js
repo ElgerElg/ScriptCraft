@@ -1,4 +1,4 @@
-/* ScriptCraft Docs — страница «Примеры» в стиле Варианта A (IDE сайдбар + карточки). */
+/* ScriptCraft Docs v1.1.0 — страница «Примеры» (живой фильтр + карточки шоукейсов). */
 (function () {
   "use strict";
   var SC = window.SC;
@@ -6,15 +6,21 @@
   var byId = {};
   window.SC_DOCS.syntax.entries.forEach(function (e) { byId[e.id] = e; });
 
-  var state = { q: "", active: EX.length ? EX[0].id : null };
+  var state = { q: "", active: EX.length ? EX[EX.length - 1].id : null };
   var els = {};
 
   function norm(s) { return String(s || "").toLowerCase().replace(/ё/g, "е"); }
 
+  function orderedExamples() {
+    // Свежие шоукейсы (v1.1.0 Tactical HUD, 3D GeckoLib, Tower Defense и т.д.) показываем сверху
+    return EX.slice().reverse();
+  }
+
   function filtered() {
+    var base = orderedExamples();
     var q = norm(state.q).trim();
-    if (!q) return EX;
-    return EX.filter(function (x) {
+    if (!q) return base;
+    return base.filter(function (x) {
       var hay = norm([x.id, x.title.ru, x.title.en, x.intro.ru, x.intro.en].join(" ") + " " +
         x.blocks.map(function (b) { return b.code; }).join(" "));
       return hay.indexOf(q) >= 0;
@@ -23,18 +29,19 @@
 
   function renderSide(list) {
     els.side.innerHTML =
+      '<div class="side-head-bar"><span class="side-head-title">' + SC.esc(SC.t("ex.title")) + '</span>' +
+      '<span class="side-n">' + list.length + "</span></div>" +
       '<div class="side-tree">' +
-      '<div class="side-group"><div class="side-cat" style="cursor:default">' +
-      '<span class="side-ico">✦</span><span class="side-name">' + SC.esc(SC.t("ex.title")) + '</span>' +
-      '<span class="side-n">' + list.length + '</span></div>' +
-      '<div class="side-items"><div class="side-inner">' +
+      '<div class="side-group">' +
+      '<div class="side-items"><div class="side-inner" style="margin-left:0;border-left:0;padding-left:0">' +
       list.map(function (x) {
         var on = x.id === state.active;
         return '<a href="#' + x.id + '" data-ex="' + x.id + '"' + (on ? ' class="cur"' : "") + ">" + SC.esc(SC.tr(x.title)) + "</a>";
       }).join("") +
       "</div></div></div></div>" +
-      '<div class="side-ex"><div class="side-ex-h">' + SC.esc(SC.t("nav.docs")) + '</div>' +
-      '<a class="side-ex-all" href="index.html">← ' + SC.esc(SC.t("docs.title")) + "</a></div>";
+      '<div class="side-ex"><div class="side-ex-h">' + SC.esc(SC.t("nav.docs")) + "</div>" +
+      '<a class="side-ex-all" href="index.html">← ' + SC.esc(SC.t("docs.title")) + "</a>" +
+      '<a href="start.html">' + SC.esc(SC.t("nav.start")) + " →</a></div>";
   }
 
   function render() {
@@ -55,14 +62,14 @@
       var dls = (x.downloads || []).map(function (d) {
         return '<a class="dl-btn" href="' + SC.esc(d.href) + '" download>' +
           '<span class="dl-ico">⬇</span>' +
-          '<span class="dl-meta"><strong>' + SC.esc(SC.tr(d.label)) + '</strong>' +
-          (d.desc ? '<small>' + SC.esc(SC.tr(d.desc)) + '</small>' : '') +
-          '</span></a>';
+          '<span class="dl-meta"><strong>' + SC.esc(SC.tr(d.label)) + "</strong>" +
+          (d.desc ? "<small>" + SC.esc(SC.tr(d.desc)) + "</small>" : "") +
+          "</span></a>";
       }).join("");
       return '<section class="ex' + (x.id === state.active ? " on" : "") + '" id="' + x.id + '">' +
-        '<h2>' + SC.esc(SC.tr(x.title)) + ' <a class="perma" href="#' + x.id + '">#</a></h2>' +
+        "<h2>" + SC.esc(SC.tr(x.title)) + ' <a class="perma" href="#' + x.id + '">#</a></h2>' +
         '<div class="desc">' + SC.paras(SC.tr(x.intro)) + "</div>" +
-        (dls ? '<div class="dl-row">' + dls + '</div>' : '') +
+        (dls ? '<div class="dl-row">' + dls + "</div>" : "") +
         x.blocks.map(function (b) { return SC.codeBlock(b.code, b.lang, SC.tr(b.title)); }).join("") +
         (notes.length ? '<div class="label">' + SC.esc(SC.t("ex.notes")) + "</div><ul>" +
           notes.map(function (n) { return "<li>" + SC.inline(n) + "</li>"; }).join("") + "</ul>" : "") +
@@ -75,8 +82,10 @@
     if (!id) return;
     state.active = id;
     renderSide(filtered());
+    document.querySelectorAll(".ex.on").forEach(function (s) { s.classList.remove("on"); });
     var el = document.getElementById(id);
     if (el) {
+      el.classList.add("on");
       el.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
       el.classList.remove("flash");
       void el.offsetWidth;
@@ -115,7 +124,7 @@
       if (((ev.key === "/" && document.activeElement !== els.input) || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k")) && els.input) {
         ev.preventDefault(); els.input.focus(); els.input.select();
       } else if (ev.key === "Escape" && document.activeElement === els.input) {
-        els.input.value = ""; state.q = ""; render();
+        els.input.value = ""; state.q = ""; els.input.dispatchEvent(new Event("input"));
       }
     });
 
