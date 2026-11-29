@@ -1174,7 +1174,7 @@ public final class ScriptDocument {
         anchorLine = -1;
     }
 
-    private Range range() {
+    public Range range() {
         if (anchorLine < 0) {
             return null;
         }
@@ -1232,6 +1232,6 @@ public final class ScriptDocument {
     private record Snap(String text, int line, int col, int anchorLine, int anchorCol) {
     }
 
-    private record Range(int fromLine, int fromCol, int toLine, int toCol) {
+    public record Range(int fromLine, int fromCol, int toLine, int toCol) {
     }
 }

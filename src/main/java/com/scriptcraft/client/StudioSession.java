@@ -98,6 +98,7 @@ public final class StudioSession {
     /** Полное дерево проекта, персистентные блокировки и корзина .trash/ (Explorer 2.0). */
     public static List<StudioExplorerPacket.TreeItem> projectTree = List.of();
     public static final Map<String, StudioExplorerPacket.LockInfo> explorerLocks = new LinkedHashMap<>();
+    public static final List<StudioExplorerPacket.RangeLockInfo> rangeLocks = new ArrayList<>();
     public static List<StudioExplorerPacket.TrashItem> explorerTrash = List.of();
     public static boolean canAdminUnlock = false;
     public static final java.util.Set<String> expandedDirs = new java.util.LinkedHashSet<>(List.of("scripts", "resources"));
@@ -147,6 +148,7 @@ public final class StudioSession {
         explorerPeers = List.of();
         projectTree = List.of();
         explorerLocks.clear();
+        rangeLocks.clear();
         explorerTrash = List.of();
         canAdminUnlock = false;
         expandedDirs.clear();
@@ -334,6 +336,10 @@ public final class StudioSession {
         for (StudioExplorerPacket.LockInfo lk : snap.locks()) {
             explorerLocks.put(lk.path(), lk);
         }
+        rangeLocks.clear();
+        if (snap.rangeLocks() != null) {
+            rangeLocks.addAll(snap.rangeLocks());
+        }
         explorerTrash = List.copyOf(snap.trash());
         canAdminUnlock = snap.canAdminUnlock();
         java.util.Set<String> valid = new java.util.HashSet<>(projectTree.size());
@@ -351,7 +357,10 @@ public final class StudioSession {
 
     /** Возвращает прямую или унаследованную от родительской папки блокировку для пути (либо null). */
     public static StudioExplorerPacket.LockInfo findLock(String rawPath) {
-        if (rawPath == null || rawPath.isEmpty() || explorerLocks.isEmpty()) return null;
+        if (explorerLocks.isEmpty()) return null;
+        if (rawPath == null || rawPath.isEmpty() || "*".equals(rawPath)) {
+            return explorerLocks.get("*");
+        }
         String cur = com.scriptcraft.studio.StudioExplorer.normalizeRel(rawPath);
         while (!cur.isEmpty()) {
             StudioExplorerPacket.LockInfo lk = explorerLocks.get(cur);
@@ -359,19 +368,170 @@ public final class StudioSession {
             int sl = cur.lastIndexOf('/');
             cur = sl < 0 ? "" : cur.substring(0, sl);
         }
-        return null;
+        return explorerLocks.get("*");
+    }
+
+    public static String docRelPath(ScriptDocument doc) {
+        if (doc == null || doc.name == null) return "";
+        return com.scriptcraft.studio.StudioExplorer.normalizeRel(
+                doc.name.startsWith("@") ? doc.name.substring(1) : ("scripts/" + doc.name));
     }
 
     public static StudioExplorerPacket.LockInfo findDocForeignLock(ScriptDocument doc, java.util.UUID selfId) {
         if (doc == null || doc.name == null) return null;
-        String rel = doc.name.startsWith("@")
-                ? doc.name.substring(1)
-                : ("scripts/" + doc.name);
+        String rel = docRelPath(doc);
         StudioExplorerPacket.LockInfo lk = findLock(rel);
         if (lk != null && (selfId == null || !lk.ownerId().equals(selfId))) {
             return lk;
         }
         return null;
+    }
+
+    public static List<StudioExplorerPacket.RangeLockInfo> docRangeLocks(ScriptDocument doc) {
+        if (doc == null || rangeLocks.isEmpty()) return List.of();
+        String rel = docRelPath(doc);
+        if (rel.isEmpty()) return List.of();
+        List<StudioExplorerPacket.RangeLockInfo> out = null;
+        for (StudioExplorerPacket.RangeLockInfo rl : rangeLocks) {
+            if (rel.equals(rl.path())) {
+                if (out == null) out = new ArrayList<>(4);
+                out.add(rl);
+            }
+        }
+        return out == null ? List.of() : out;
+    }
+
+    public static int countRangeLocksOnPath(String rawPath) {
+        if (rawPath == null || rawPath.isEmpty() || rangeLocks.isEmpty()) return 0;
+        String rel = com.scriptcraft.studio.StudioExplorer.normalizeRel(rawPath);
+        int c = 0;
+        for (StudioExplorerPacket.RangeLockInfo rl : rangeLocks) {
+            if (rel.equals(rl.path())) c++;
+        }
+        return c;
+    }
+
+    public static StudioExplorerPacket.RangeLockInfo findOverlappingRangeLock(ScriptDocument doc, int fromLine, int toLine) {
+        if (doc == null || rangeLocks.isEmpty()) return null;
+        String rel = docRelPath(doc);
+        int lo = Math.min(fromLine, toLine);
+        int hi = Math.max(fromLine, toLine);
+        for (StudioExplorerPacket.RangeLockInfo rl : rangeLocks) {
+            if (rel.equals(rl.path()) && lo <= rl.endLine() && hi >= rl.startLine()) {
+                return rl;
+            }
+        }
+        return null;
+    }
+
+    public static StudioExplorerPacket.RangeLockInfo findForeignRangeLockInSpan(ScriptDocument doc, java.util.UUID selfId,
+                                                                                int fromLine, int toLine) {
+        if (doc == null || rangeLocks.isEmpty()) return null;
+        String rel = docRelPath(doc);
+        int lo = Math.min(fromLine, toLine);
+        int hi = Math.max(fromLine, toLine);
+        for (StudioExplorerPacket.RangeLockInfo rl : rangeLocks) {
+            if (rel.equals(rl.path())
+                    && (selfId == null || !selfId.equals(rl.ownerId()))
+                    && lo <= rl.endLine() && hi >= rl.startLine()) {
+                return rl;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Вычисляет диапазон строк [startLine, endLine] (0-based) для блокировки/разблокировки по Ctrl+L в редакторе:
+     * 1) если выделен текст — выделенные строки;
+     * 2) если курсор внутри уже заблокированного поля — это поле (для мгновенной разблокировки);
+     * 3) если курсор на заголовке блока с двоеточием (command / function / on / screen / hud / if ...) — весь блок по отступу;
+     * 4) иначе текущая строка.
+     */
+    public static int[] computeSmartRangeToToggle(ScriptDocument doc) {
+        if (doc == null || doc.lines.isEmpty()) return new int[]{0, 0};
+        ScriptDocument.Range r = doc.range();
+        if (r != null) {
+            int s = Math.max(0, Math.min(r.fromLine(), doc.lines.size() - 1));
+            int e = Math.max(s, Math.min(r.toLine(), doc.lines.size() - 1));
+            if (e > s && r.toCol() == 0) {
+                e--;
+            }
+            return new int[]{s, e};
+        }
+        int cur = Math.max(0, Math.min(doc.line, doc.lines.size() - 1));
+        StudioExplorerPacket.RangeLockInfo existing = findOverlappingRangeLock(doc, cur, cur);
+        if (existing != null) {
+            return new int[]{existing.startLine(), existing.endLine()};
+        }
+        String head = stripInlineComment(doc.lines.get(cur)).stripTrailing();
+        if (head.endsWith(":")) {
+            int baseIndent = indentColumns(doc.lines.get(cur));
+            int lastBlockLine = cur;
+            for (int i = cur + 1; i < doc.lines.size(); i++) {
+                String raw = doc.lines.get(i);
+                String trimmed = raw.strip();
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                    continue;
+                }
+                int ind = indentColumns(raw);
+                if (ind > baseIndent) {
+                    lastBlockLine = i;
+                } else {
+                    break;
+                }
+            }
+            if (lastBlockLine > cur) {
+                return new int[]{cur, lastBlockLine};
+            }
+        }
+        return new int[]{cur, cur};
+    }
+
+    private static String stripInlineComment(String line) {
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '"' && (i == 0 || line.charAt(i - 1) != '\\')) {
+                inQuotes = !inQuotes;
+            } else if (c == '#' && !inQuotes) {
+                return line.substring(0, i);
+            }
+        }
+        return line;
+    }
+
+    private static int indentColumns(String line) {
+        int cols = 0;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '\t') cols += 4;
+            else if (c == ' ') cols++;
+            else break;
+        }
+        return cols;
+    }
+
+    /** Мгновенно сдвигает локальные координаты полей на клиенте при вставке/удалении строк до прихода ответа сервера. */
+    public static void shiftLocalRangeLocks(ScriptDocument doc, java.util.UUID selfId, int editAtLine, int lineDelta, boolean enterAtColZero) {
+        if (doc == null || lineDelta == 0 || rangeLocks.isEmpty()) return;
+        String rel = docRelPath(doc);
+        int maxIdx = Math.max(0, doc.lines.size() - 1);
+        for (int i = 0; i < rangeLocks.size(); i++) {
+            StudioExplorerPacket.RangeLockInfo rl = rangeLocks.get(i);
+            if (!rel.equals(rl.path())) continue;
+            if (rl.startLine() > editAtLine || (enterAtColZero && rl.startLine() == editAtLine)) {
+                int ns = Math.max(0, Math.min(maxIdx, rl.startLine() + lineDelta));
+                int ne = Math.max(ns, Math.min(maxIdx, rl.endLine() + lineDelta));
+                rangeLocks.set(i, new StudioExplorerPacket.RangeLockInfo(
+                        rl.id(), rl.path(), ns, ne, rl.ownerId(), rl.ownerName(), rl.lockedAt()));
+            } else if (selfId != null && selfId.equals(rl.ownerId())
+                    && editAtLine >= rl.startLine() && editAtLine <= rl.endLine()) {
+                int ns = Math.max(0, Math.min(maxIdx, rl.startLine()));
+                int ne = Math.max(ns, Math.min(maxIdx, rl.endLine() + lineDelta));
+                rangeLocks.set(i, new StudioExplorerPacket.RangeLockInfo(
+                        rl.id(), rl.path(), ns, ne, rl.ownerId(), rl.ownerName(), rl.lockedAt()));
+            }
+        }
     }
 
     public static boolean isTreeDir(String fullPath) {

@@ -66,6 +66,27 @@ public final class StudioRooms {
         }
     }
 
+    /** Текущий живой текст скрипта в комнате (или null, если комната не открыта). */
+    public static String currentTextOrNull(String name) {
+        Room r = ROOMS.get(name);
+        return r == null ? null : r.text;
+    }
+
+    /** Обновляет комнату, если локально на диске отредактировали только незаблокированные строки вне Studio. */
+    public static void onExternalUnlockedDiskChange(MinecraftServer server, String name, String newDiskText) {
+        if (newDiskText == null) return;
+        Room r = ROOMS.get(name);
+        if (r != null && r.text.equals(r.saved) && !r.saved.equals(newDiskText)) {
+            r.text = newDiskText;
+            r.saved = newDiskText;
+            r.revision = r.revision + 1;
+            r.rememberRevision();
+            if (server != null) {
+                tell(server, name, r, null, newDiskText, r.revision, true);
+            }
+        }
+    }
+
     /** Перенос комнаты при переименовании или включении/выключении скрипта. */
     public static void renameRoom(String oldName, String newName) {
         Room room = ROOMS.remove(oldName);
@@ -150,6 +171,7 @@ public final class StudioRooms {
             ScriptDataPacket.sendToClient(player, name == null ? "" : name, "", 0L, ScriptDataPacket.READ_ERROR);
             return;
         }
+        StudioExplorer.enforceDiskLocks(player.getServer());
         try {
             if (!Files.exists(ScriptPaths.resolve(name))) {
                 Feedback.toPlayer(player, "studio.read_failed", name);
@@ -208,13 +230,15 @@ public final class StudioRooms {
             Feedback.toPlayer(player, "studio.bad_name", name);
             return false;
         }
-        if (!StudioExplorer.checkWriteAllowed(player, "scripts/" + StudioExplorer.normalizeRel(name), false)) {
+        String relPath = "scripts/" + StudioExplorer.normalizeRel(name);
+        if (!StudioExplorer.checkWriteAllowed(player, relPath, false)) {
             return false;
         }
         if (text.getBytes(StandardCharsets.UTF_8).length > ScriptPayload.MAX_BYTES) {
             Feedback.toPlayer(player, "studio.too_large", name, ScriptPayload.MAX_BYTES / (1024 * 1024));
             return false;
         }
+        StudioExplorer.enforceDiskLocks(player.getServer());
         boolean live = ScriptCraftConfig.studioLiveEdit();
         try {
             String disk = diskText(name);
@@ -239,10 +263,19 @@ public final class StudioRooms {
                 ScriptDataPacket.sendToClient(player, name, current, rev, flags);
                 return false;
             }
+            String baseline = room != null ? room.text : disk;
+            if (!StudioExplorer.validateAndApplyTextChange(player.getServer(), player, relPath, baseline, text, false)) {
+                long rev = room == null ? stamp : room.revision;
+                String current = room == null ? disk : room.text;
+                int flags = ScriptDataPacket.FORCE | (live ? ScriptDataPacket.LIVE : 0) | ScriptDataPacket.DISK;
+                ScriptDataPacket.sendToClient(player, name, current, rev, flags);
+                return false;
+            }
             if (!disk.equals(text) && !disk.isEmpty()) {
                 ScriptHistory.recordBeforeSave(name, disk, name(player));
             }
             ScriptPaths.write(name, text);
+            StudioExplorer.refreshAuthorizedDiskSnapshots();
             long now = ScriptPaths.modified(name);
             if (room != null) {
                 room.text = text;
@@ -268,18 +301,25 @@ public final class StudioRooms {
         if (!ScriptPaths.contained(name) || text.getBytes(StandardCharsets.UTF_8).length > ScriptPayload.MAX_BYTES) {
             return false;
         }
-        if (!StudioExplorer.checkWriteAllowed(player, "scripts/" + StudioExplorer.normalizeRel(name), false)) {
+        String relPath = "scripts/" + StudioExplorer.normalizeRel(name);
+        if (!StudioExplorer.checkWriteAllowed(player, relPath, false)) {
             return false;
         }
+        StudioExplorer.enforceDiskLocks(player.getServer());
         boolean live = ScriptCraftConfig.studioLiveEdit();
         try {
             String disk = diskText(name);
+            Room room = live ? ROOMS.get(name) : null;
+            if (!StudioExplorer.validateAndApplyTextChange(
+                    player.getServer(), player, relPath, room != null ? room.text : disk, text, false)) {
+                return false;
+            }
             if (!disk.equals(text) && !disk.isEmpty()) {
                 ScriptHistory.recordBeforeSave(name, disk, name(player));
             }
             ScriptPaths.write(name, text);
+            StudioExplorer.refreshAuthorizedDiskSnapshots();
             long now = ScriptPaths.modified(name);
-            Room room = live ? ROOMS.get(name) : null;
             if (room != null) {
                 room.text = text;
                 room.saved = text;
@@ -377,6 +417,14 @@ public final class StudioRooms {
         }
         boolean changed = !nextText.equals(room.text);
         if (changed) {
+            String relPath = "scripts/" + StudioExplorer.normalizeRel(edit.file());
+            if (!StudioExplorer.validateAndApplyTextChange(server, player, relPath, room.text, nextText, false)) {
+                sendView(player, edit.file(), room, true, true, true);
+                if (server != null) {
+                    broadcastPeers(server, edit.file(), room);
+                }
+                return;
+            }
             shiftOtherSeats(room, player.getUUID(), room.text, nextText);
             room.text = nextText;
             room.lastEditor = player.getUUID();

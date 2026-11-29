@@ -56,9 +56,50 @@ public final class StudioExplorer {
     private static final Map<UUID, StudioExplorerPacket.PeerPresence> PEER_PRESENCE = new ConcurrentHashMap<>();
     /** Буферы чанковой загрузки файлов C2S (ключ: uuid:relPath). */
     private static final Map<String, ByteArrayOutputStream> UPLOAD_CHUNKS = new ConcurrentHashMap<>();
-    /** Персистентные блокировки файлов и папок (ключ: нормализованный путь относительно scriptcraft/). */
+    /** Персистентные блокировки файлов и папок (ключ: нормализованный путь относительно scriptcraft/, либо "*" для корня). */
     private static final Map<String, StudioExplorerPacket.LockInfo> LOCKS = new LinkedHashMap<>();
+    /** Персистентные блокировки диапазонов строк внутри скриптов/текстовых файлов. */
+    private static final List<ServerRangeLock> RANGE_LOCKS = new ArrayList<>();
+    private static final AtomicInteger RANGE_SEQ = new AtomicInteger(1);
     private static boolean locksLoaded = false;
+    /** Авторизованные эталонные слепки заблокированных файлов и папок для защиты от локальных правок на диске сервера. */
+    private static final Map<String, DiskFileSnap> LOCKED_FILE_SNAPS = new ConcurrentHashMap<>();
+    private static final Map<String, java.util.Set<String>> LOCKED_DIR_MEMBERS = new ConcurrentHashMap<>();
+    private static final Map<String, RangeDiskSnap> RANGE_FILE_SNAPS = new ConcurrentHashMap<>();
+    private static int diskGuardTickCounter = 0;
+
+    private record DiskFileSnap(byte[] bytes, long mtime) {
+    }
+
+    private record RangeDiskSnap(String validText, long mtime) {
+    }
+
+    private static final class ServerRangeLock {
+        final String id;
+        String path;
+        int startLine;
+        int endLine;
+        final UUID ownerId;
+        final String ownerName;
+        final long lockedAt;
+        List<String> lockedLines;
+
+        ServerRangeLock(String id, String path, int startLine, int endLine,
+                        UUID ownerId, String ownerName, long lockedAt, List<String> lockedLines) {
+            this.id = id;
+            this.path = path;
+            this.startLine = startLine;
+            this.endLine = endLine;
+            this.ownerId = ownerId;
+            this.ownerName = ownerName;
+            this.lockedAt = lockedAt;
+            this.lockedLines = new ArrayList<>(lockedLines);
+        }
+
+        StudioExplorerPacket.RangeLockInfo toPacket() {
+            return new StudioExplorerPacket.RangeLockInfo(id, path, startLine, endLine, ownerId, ownerName, lockedAt);
+        }
+    }
     /** Элементы корзины .trash/ (ключ: trashId). */
     private static final Map<String, StudioExplorerPacket.TrashItem> TRASH = new LinkedHashMap<>();
     private static boolean trashLoaded = false;
@@ -90,6 +131,10 @@ public final class StudioExplorer {
         LAST_LOCK_WARN_MS.clear();
         synchronized (LOCKS) {
             LOCKS.clear();
+            RANGE_LOCKS.clear();
+            LOCKED_FILE_SNAPS.clear();
+            LOCKED_DIR_MEMBERS.clear();
+            RANGE_FILE_SNAPS.clear();
             locksLoaded = false;
         }
         synchronized (TRASH) {
@@ -120,24 +165,62 @@ public final class StudioExplorer {
             if (locksLoaded) return;
             locksLoaded = true;
             LOCKS.clear();
+            RANGE_LOCKS.clear();
             Path file = locksFile();
             if (!Files.isRegularFile(file)) return;
             try {
                 String raw = Files.readString(file, StandardCharsets.UTF_8);
                 JsonElement el = JsonParser.parseString(raw);
-                if (!el.isJsonArray()) return;
-                for (JsonElement item : el.getAsJsonArray()) {
-                    if (!item.isJsonObject()) continue;
-                    JsonObject obj = item.getAsJsonObject();
-                    String path = normalizeRel(obj.has("path") ? obj.get("path").getAsString() : "");
-                    if (path.isEmpty() || !obj.has("ownerId")) continue;
-                    UUID ownerId = UUID.fromString(obj.get("ownerId").getAsString());
-                    String ownerName = obj.has("ownerName") ? obj.get("ownerName").getAsString() : "Developer";
-                    long at = obj.has("lockedAt") ? obj.get("lockedAt").getAsLong() : 0L;
-                    LOCKS.put(path, new StudioExplorerPacket.LockInfo(path, ownerId, ownerName, at));
+                JsonArray fileLocksArr = null;
+                JsonArray rangeLocksArr = null;
+                if (el.isJsonArray()) {
+                    fileLocksArr = el.getAsJsonArray();
+                } else if (el.isJsonObject()) {
+                    JsonObject rootObj = el.getAsJsonObject();
+                    if (rootObj.has("locks") && rootObj.get("locks").isJsonArray()) {
+                        fileLocksArr = rootObj.getAsJsonArray("locks");
+                    }
+                    if (rootObj.has("rangeLocks") && rootObj.get("rangeLocks").isJsonArray()) {
+                        rangeLocksArr = rootObj.getAsJsonArray("rangeLocks");
+                    }
+                }
+                if (fileLocksArr != null) {
+                    for (JsonElement item : fileLocksArr) {
+                        if (!item.isJsonObject()) continue;
+                        JsonObject obj = item.getAsJsonObject();
+                        String rawP = obj.has("path") ? obj.get("path").getAsString() : "";
+                        String path = "*".equals(rawP.trim()) ? "*" : normalizeRel(rawP);
+                        if (path.isEmpty() || !obj.has("ownerId")) continue;
+                        UUID ownerId = UUID.fromString(obj.get("ownerId").getAsString());
+                        String ownerName = obj.has("ownerName") ? obj.get("ownerName").getAsString() : "Developer";
+                        long at = obj.has("lockedAt") ? obj.get("lockedAt").getAsLong() : 0L;
+                        LOCKS.put(path, new StudioExplorerPacket.LockInfo(path, ownerId, ownerName, at));
+                    }
+                }
+                if (rangeLocksArr != null) {
+                    for (JsonElement item : rangeLocksArr) {
+                        if (!item.isJsonObject()) continue;
+                        JsonObject obj = item.getAsJsonObject();
+                        String path = normalizeRel(obj.has("path") ? obj.get("path").getAsString() : "");
+                        if (path.isEmpty() || !obj.has("ownerId")) continue;
+                        String id = obj.has("id") ? obj.get("id").getAsString() : ("rl_" + RANGE_SEQ.getAndIncrement());
+                        int sLine = Math.max(0, obj.has("startLine") ? obj.get("startLine").getAsInt() : 0);
+                        int eLine = Math.max(sLine, obj.has("endLine") ? obj.get("endLine").getAsInt() : sLine);
+                        UUID ownerId = UUID.fromString(obj.get("ownerId").getAsString());
+                        String ownerName = obj.has("ownerName") ? obj.get("ownerName").getAsString() : "Developer";
+                        long at = obj.has("lockedAt") ? obj.get("lockedAt").getAsLong() : 0L;
+                        List<String> lines = new ArrayList<>();
+                        if (obj.has("lines") && obj.get("lines").isJsonArray()) {
+                            for (JsonElement le : obj.getAsJsonArray("lines")) {
+                                lines.add(le.getAsString());
+                            }
+                        }
+                        RANGE_LOCKS.add(new ServerRangeLock(id, path, sLine, eLine, ownerId, ownerName, at, lines));
+                    }
                 }
             } catch (Exception ignored) {
             }
+            refreshAuthorizedDiskSnapshots();
         }
     }
 
@@ -145,10 +228,11 @@ public final class StudioExplorer {
         synchronized (LOCKS) {
             Path file = locksFile();
             try {
-                if (LOCKS.isEmpty()) {
+                if (LOCKS.isEmpty() && RANGE_LOCKS.isEmpty()) {
                     Files.deleteIfExists(file);
                     return;
                 }
+                JsonObject rootObj = new JsonObject();
                 JsonArray arr = new JsonArray();
                 for (StudioExplorerPacket.LockInfo lk : LOCKS.values()) {
                     JsonObject o = new JsonObject();
@@ -158,37 +242,291 @@ public final class StudioExplorer {
                     o.addProperty("lockedAt", lk.lockedAt());
                     arr.add(o);
                 }
+                rootObj.add("locks", arr);
+                JsonArray rArr = new JsonArray();
+                for (ServerRangeLock rl : RANGE_LOCKS) {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("id", rl.id);
+                    o.addProperty("path", rl.path);
+                    o.addProperty("startLine", rl.startLine);
+                    o.addProperty("endLine", rl.endLine);
+                    o.addProperty("ownerId", rl.ownerId.toString());
+                    o.addProperty("ownerName", rl.ownerName);
+                    o.addProperty("lockedAt", rl.lockedAt);
+                    JsonArray lArr = new JsonArray();
+                    for (String ln : rl.lockedLines) {
+                        lArr.add(ln);
+                    }
+                    o.add("lines", lArr);
+                    rArr.add(o);
+                }
+                rootObj.add("rangeLocks", rArr);
                 if (file.getParent() != null) Files.createDirectories(file.getParent());
-                Files.writeString(file, GSON.toJson(arr), StandardCharsets.UTF_8);
+                Files.writeString(file, GSON.toJson(rootObj), StandardCharsets.UTF_8);
             } catch (IOException ignored) {
             }
         }
     }
 
     /**
-     * Ищет чужую блокировку, защищающую {@code rawPath} (сам путь, любая родительская папка,
-     * а при {@code checkDescendants == true} — и любой вложенный файл/подпапка).
+     * Обновляет эталонные слепки заблокированных файлов, папок и полей после авторизованной записи через Studio.
+     * Любые локальные изменения на диске сервера в обход этих слепков автоматически откатываются.
+     */
+    public static void refreshAuthorizedDiskSnapshots() {
+        ensureLocksLoaded();
+        synchronized (LOCKS) {
+            LOCKED_FILE_SNAPS.clear();
+            LOCKED_DIR_MEMBERS.clear();
+            RANGE_FILE_SNAPS.clear();
+            Path root = ModPaths.root().toAbsolutePath().normalize();
+            for (StudioExplorerPacket.LockInfo lk : LOCKS.values()) {
+                String p = lk.path();
+                Path target = "*".equals(p) ? root : resolveSafe(p);
+                if (target == null || !Files.exists(target)) continue;
+                if (Files.isDirectory(target)) {
+                    java.util.Set<String> members = new java.util.LinkedHashSet<>();
+                    try (Stream<Path> walk = Files.walk(target, 12)) {
+                        for (Path child : walk.toList()) {
+                            if (child.equals(target) || child.equals(root)) continue;
+                            String rel = root.relativize(child).toString().replace('\\', '/');
+                            if (isInternalMeta(rel)) continue;
+                            members.add(rel);
+                            if (Files.isRegularFile(child) && safeSize(child) <= MAX_FILE_BYTES) {
+                                try {
+                                    LOCKED_FILE_SNAPS.put(rel, new DiskFileSnap(Files.readAllBytes(child), safeModified(child)));
+                                } catch (IOException ignored) {
+                                }
+                            }
+                        }
+                    } catch (IOException ignored) {
+                    }
+                    LOCKED_DIR_MEMBERS.put(p, members);
+                } else if (Files.isRegularFile(target) && safeSize(target) <= MAX_FILE_BYTES) {
+                    try {
+                        LOCKED_FILE_SNAPS.put(p, new DiskFileSnap(Files.readAllBytes(target), safeModified(target)));
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+            for (ServerRangeLock rl : RANGE_LOCKS) {
+                if (LOCKED_FILE_SNAPS.containsKey(rl.path) || RANGE_FILE_SNAPS.containsKey(rl.path)) continue;
+                Path target = resolveSafe(rl.path);
+                if (target != null && Files.isRegularFile(target) && safeSize(target) <= MAX_FILE_BYTES) {
+                    try {
+                        String txt = Files.readString(target, StandardCharsets.UTF_8)
+                                .replace("\r\n", "\n").replace('\r', '\n');
+                        if (rl.lockedLines.isEmpty()) {
+                            List<String> all = splitLines(txt);
+                            if (!all.isEmpty()) {
+                                int s = Math.max(0, Math.min(rl.startLine, all.size() - 1));
+                                int e = Math.max(s, Math.min(rl.endLine, all.size() - 1));
+                                rl.startLine = s;
+                                rl.endLine = e;
+                                rl.lockedLines = new ArrayList<>(all.subList(s, e + 1));
+                            }
+                        }
+                        RANGE_FILE_SNAPS.put(rl.path, new RangeDiskSnap(txt, safeModified(target)));
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+        }
+    }
+
+    /** Вызывается каждый серверный тик (проверяет диск раз в 20 тиков = 1 сек). */
+    public static void tickDiskGuard(MinecraftServer server) {
+        if (++diskGuardTickCounter < 20) return;
+        diskGuardTickCounter = 0;
+        enforceDiskLocks(server);
+    }
+
+    /**
+     * Защищает заблокированные файлы, папки и диапазоны строк от несанкционированных локальных правок на диске сервера.
+     * Если кто-то изменил/удалил заблокированный файл или вписал текст в заблокированное поле через проводник ОС/блокнот,
+     * сервер немедленно восстанавливает эталонную копию владельца блокировки.
+     */
+    public static void enforceDiskLocks(MinecraftServer server) {
+        ensureLocksLoaded();
+        boolean broadcastTree = false;
+        List<String> externalUnlockedScripts = new ArrayList<>();
+        Map<String, String> externalTexts = new java.util.HashMap<>();
+        synchronized (LOCKS) {
+            if (LOCKS.isEmpty() && RANGE_LOCKS.isEmpty()) return;
+            Path root = ModPaths.root().toAbsolutePath().normalize();
+
+            // 1. Защита заблокированных папок: удаляем чужие локально добавленные файлы/подпапки и возвращаем удалённые папки
+            for (Map.Entry<String, java.util.Set<String>> dirEntry : LOCKED_DIR_MEMBERS.entrySet()) {
+                String dirKey = dirEntry.getKey();
+                Path dirTarget = "*".equals(dirKey) ? root : resolveSafe(dirKey);
+                if (dirTarget == null) continue;
+                try {
+                    if (!Files.isDirectory(dirTarget)) {
+                        Files.createDirectories(dirTarget);
+                    }
+                    java.util.Set<String> allowed = dirEntry.getValue();
+                    try (Stream<Path> walk = Files.walk(dirTarget, 12)) {
+                        List<Path> extra = new ArrayList<>();
+                        for (Path child : walk.toList()) {
+                            if (child.equals(dirTarget) || child.equals(root)) continue;
+                            String rel = root.relativize(child).toString().replace('\\', '/');
+                            if (isInternalMeta(rel)) continue;
+                            if (!allowed.contains(rel)) {
+                                extra.add(child);
+                            }
+                        }
+                        extra.sort(Comparator.reverseOrder());
+                        for (Path p : extra) {
+                            try {
+                                Files.deleteIfExists(p);
+                            } catch (IOException ignored) {
+                            }
+                        }
+                    }
+                    for (String memberRel : allowed) {
+                        if (!LOCKED_FILE_SNAPS.containsKey(memberRel)) {
+                            Path subDir = resolveSafe(memberRel);
+                            if (subDir != null && !Files.exists(subDir)) {
+                                Files.createDirectories(subDir);
+                            }
+                        }
+                    }
+                } catch (IOException ignored) {
+                }
+            }
+
+            // 2. Защита заблокированных файлов (и всех файлов внутри заблокированных папок)
+            for (Map.Entry<String, DiskFileSnap> entry : new ArrayList<>(LOCKED_FILE_SNAPS.entrySet())) {
+                String rel = entry.getKey();
+                DiskFileSnap snap = entry.getValue();
+                Path p = resolveSafe(rel);
+                if (p == null) continue;
+                try {
+                    if (!Files.isRegularFile(p)) {
+                        if (p.getParent() != null) Files.createDirectories(p.getParent());
+                        Files.write(p, snap.bytes());
+                        LOCKED_FILE_SNAPS.put(rel, new DiskFileSnap(snap.bytes(), safeModified(p)));
+                    } else {
+                        long curMod = safeModified(p);
+                        long curSz = safeSize(p);
+                        if (curMod != snap.mtime() || curSz != snap.bytes().length) {
+                            byte[] curBytes = Files.readAllBytes(p);
+                            if (!java.util.Arrays.equals(curBytes, snap.bytes())) {
+                                Files.write(p, snap.bytes());
+                            }
+                            LOCKED_FILE_SNAPS.put(rel, new DiskFileSnap(snap.bytes(), safeModified(p)));
+                        }
+                    }
+                } catch (IOException ignored) {
+                }
+            }
+
+            // 3. Защита заблокированных диапазонов строк (полей) в незаблокированных целиком файлах
+            for (Map.Entry<String, RangeDiskSnap> entry : new ArrayList<>(RANGE_FILE_SNAPS.entrySet())) {
+                String rel = entry.getKey();
+                if (LOCKED_FILE_SNAPS.containsKey(rel)) continue;
+                RangeDiskSnap rSnap = entry.getValue();
+                Path p = resolveSafe(rel);
+                if (p == null) continue;
+                try {
+                    if (!Files.isRegularFile(p)) {
+                        if (p.getParent() != null) Files.createDirectories(p.getParent());
+                        Files.writeString(p, rSnap.validText(), StandardCharsets.UTF_8);
+                        RANGE_FILE_SNAPS.put(rel, new RangeDiskSnap(rSnap.validText(), safeModified(p)));
+                        continue;
+                    }
+                    long curMod = safeModified(p);
+                    if (curMod == rSnap.mtime()) continue;
+                    String diskTxt = Files.readString(p, StandardCharsets.UTF_8)
+                            .replace("\r\n", "\n").replace('\r', '\n');
+                    if (diskTxt.equals(rSnap.validText())) {
+                        RANGE_FILE_SNAPS.put(rel, new RangeDiskSnap(rSnap.validText(), curMod));
+                        continue;
+                    }
+                    List<ServerRangeLock> fileRanges = rangeLocksForLockedSync(rel);
+                    if (fileRanges.isEmpty()) {
+                        RANGE_FILE_SNAPS.remove(rel);
+                        continue;
+                    }
+                    List<String> oldLines = splitLines(rSnap.validText());
+                    List<String> newLines = splitLines(diskTxt);
+                    int[] shifted = matchAllRangesStrictly(fileRanges, oldLines, newLines);
+                    if (shifted == null) {
+                        // Затронуто заблокированное поле локально на диске -> откатываем к эталонному состоянию!
+                        Files.writeString(p, rSnap.validText(), StandardCharsets.UTF_8);
+                        RANGE_FILE_SNAPS.put(rel, new RangeDiskSnap(rSnap.validText(), safeModified(p)));
+                    } else {
+                        boolean anyPosChanged = false;
+                        for (int i = 0; i < fileRanges.size(); i++) {
+                            ServerRangeLock rl = fileRanges.get(i);
+                            int ns = shifted[i * 2];
+                            int ne = shifted[i * 2 + 1];
+                            if (rl.startLine != ns || rl.endLine != ne) {
+                                rl.startLine = ns;
+                                rl.endLine = ne;
+                                anyPosChanged = true;
+                            }
+                        }
+                        if (anyPosChanged) {
+                            saveLocks();
+                            broadcastTree = true;
+                        }
+                        RANGE_FILE_SNAPS.put(rel, new RangeDiskSnap(diskTxt, curMod));
+                        if (rel.startsWith("scripts/") && rel.endsWith(".sc")) {
+                            String scName = rel.substring("scripts/".length());
+                            externalUnlockedScripts.add(scName);
+                            externalTexts.put(scName, diskTxt);
+                        }
+                    }
+                } catch (IOException ignored) {
+                }
+            }
+        }
+        for (String scName : externalUnlockedScripts) {
+            StudioRooms.onExternalUnlockedDiskChange(server, scName, externalTexts.get(scName));
+        }
+        if (broadcastTree && server != null) {
+            broadcastDirs(server);
+        }
+    }
+
+    /**
+     * Ищет чужую блокировку, защищающую {@code rawPath} (сам путь, любая родительская папка, корень "*",
+     * а при {@code checkDescendants == true} — и любой вложенный файл/подпапка/поле).
      */
     public static StudioExplorerPacket.LockInfo findBlockingLock(String rawPath, UUID actorId, boolean checkDescendants) {
         ensureLocksLoaded();
-        String norm = normalizeRel(rawPath);
+        String norm = "*".equals(rawPath) ? "*" : normalizeRel(rawPath);
         synchronized (LOCKS) {
-            if (LOCKS.isEmpty()) return null;
-            String cur = norm;
-            while (!cur.isEmpty()) {
-                StudioExplorerPacket.LockInfo lk = LOCKS.get(cur);
-                if (lk != null && (actorId == null || !lk.ownerId().equals(actorId))) {
-                    return lk;
+            if (!LOCKS.isEmpty()) {
+                StudioExplorerPacket.LockInfo rootLk = LOCKS.get("*");
+                if (rootLk != null && (actorId == null || !rootLk.ownerId().equals(actorId))) {
+                    return rootLk;
                 }
-                int sl = cur.lastIndexOf('/');
-                cur = sl < 0 ? "" : cur.substring(0, sl);
-            }
-            if (checkDescendants) {
-                String prefix = norm.isEmpty() ? "" : norm + "/";
-                for (StudioExplorerPacket.LockInfo lk : LOCKS.values()) {
-                    if ((prefix.isEmpty() || lk.path().startsWith(prefix))
-                            && (actorId == null || !lk.ownerId().equals(actorId))) {
+                String cur = "*".equals(norm) ? "" : norm;
+                while (!cur.isEmpty()) {
+                    StudioExplorerPacket.LockInfo lk = LOCKS.get(cur);
+                    if (lk != null && (actorId == null || !lk.ownerId().equals(actorId))) {
                         return lk;
+                    }
+                    int sl = cur.lastIndexOf('/');
+                    cur = sl < 0 ? "" : cur.substring(0, sl);
+                }
+                if (checkDescendants) {
+                    String prefix = (norm.isEmpty() || "*".equals(norm)) ? "" : norm + "/";
+                    for (StudioExplorerPacket.LockInfo lk : LOCKS.values()) {
+                        if ((prefix.isEmpty() || lk.path().equals(norm) || lk.path().startsWith(prefix))
+                                && (actorId == null || !lk.ownerId().equals(actorId))) {
+                            return lk;
+                        }
+                    }
+                }
+            }
+            if (checkDescendants && !RANGE_LOCKS.isEmpty()) {
+                String prefix = (norm.isEmpty() || "*".equals(norm)) ? "" : norm + "/";
+                for (ServerRangeLock rl : RANGE_LOCKS) {
+                    boolean under = prefix.isEmpty() || rl.path.equals(norm) || rl.path.startsWith(prefix);
+                    if (under && (actorId == null || !rl.ownerId.equals(actorId))) {
+                        return new StudioExplorerPacket.LockInfo(rl.path, rl.ownerId, rl.ownerName, rl.lockedAt);
                     }
                 }
             }
@@ -203,13 +541,267 @@ public final class StudioExplorer {
         if (blk == null) {
             return true;
         }
+        warnLockThrottled(player, () -> Feedback.toPlayer(player, "studio.lock.denied", blk.ownerName()));
+        return false;
+    }
+
+    private static void warnLockThrottled(ServerPlayer player, Runnable send) {
         long now = System.currentTimeMillis();
         Long prev = LAST_LOCK_WARN_MS.get(player.getUUID());
-        if (prev == null || (now - prev) > 1200L) {
+        if (prev == null || (now - prev) > 1100L) {
             LAST_LOCK_WARN_MS.put(player.getUUID(), now);
-            Feedback.toPlayer(player, "studio.lock.denied", blk.ownerName());
+            send.run();
         }
-        return false;
+    }
+
+    private static List<ServerRangeLock> rangeLocksForLockedSync(String normPath) {
+        List<ServerRangeLock> list = new ArrayList<>();
+        for (ServerRangeLock rl : RANGE_LOCKS) {
+            if (rl.path.equals(normPath)) {
+                list.add(rl);
+            }
+        }
+        list.sort(Comparator.comparingInt((ServerRangeLock r) -> r.startLine).thenComparingInt(r -> r.endLine));
+        return list;
+    }
+
+    private static List<String> splitLines(String text) {
+        if (text == null || text.isEmpty()) {
+            List<String> single = new ArrayList<>(1);
+            single.add("");
+            return single;
+        }
+        String norm = text.replace("\r\n", "\n").replace('\r', '\n');
+        return new ArrayList<>(java.util.Arrays.asList(norm.split("\n", -1)));
+    }
+
+    /**
+     * Проверяет, что все переданные диапазоны строк сохранились в {@code newLines} без малейших изменений,
+     * и возвращает массив новых координат {@code [start0, end0, start1, end1, ...]} либо {@code null}, если хотя бы один затронут.
+     */
+    private static int[] matchAllRangesStrictly(List<ServerRangeLock> ranges, List<String> oldLines, List<String> newLines) {
+        int pref = 0;
+        int minLen = Math.min(oldLines.size(), newLines.size());
+        while (pref < minLen && oldLines.get(pref).equals(newLines.get(pref))) {
+            pref++;
+        }
+        int suf = 0;
+        while (suf < (minLen - pref)
+                && oldLines.get(oldLines.size() - 1 - suf).equals(newLines.get(newLines.size() - 1 - suf))) {
+            suf++;
+        }
+        int delta = newLines.size() - oldLines.size();
+        int oldEditEnd = oldLines.size() - suf - 1;
+
+        int[] result = new int[ranges.size() * 2];
+        int minSearchFrom = 0;
+        for (int i = 0; i < ranges.size(); i++) {
+            ServerRangeLock rl = ranges.get(i);
+            List<String> needle = rl.lockedLines;
+            if (needle.isEmpty()) {
+                int cl = Math.max(0, Math.min(rl.startLine, newLines.size() - 1));
+                result[i * 2] = cl;
+                result[i * 2 + 1] = cl;
+                continue;
+            }
+            if (rl.endLine < pref && rl.endLine < newLines.size()) {
+                result[i * 2] = rl.startLine;
+                result[i * 2 + 1] = rl.endLine;
+                minSearchFrom = Math.max(minSearchFrom, rl.endLine + 1);
+                continue;
+            }
+            if (rl.startLine > oldEditEnd) {
+                int ns = rl.startLine + delta;
+                int ne = rl.endLine + delta;
+                if (ns >= minSearchFrom && ne < newLines.size() && sublistMatchesAt(newLines, needle, ns)) {
+                    result[i * 2] = ns;
+                    result[i * 2 + 1] = ne;
+                    minSearchFrom = Math.max(minSearchFrom, ne + 1);
+                    continue;
+                }
+            }
+            // Если правка в oldLines напрямую пересекает сам диапазон чужого замка — проверяем, не изменились ли его строки
+            int expected = rl.startLine > oldEditEnd ? Math.max(0, rl.startLine + delta) : rl.startLine;
+            if (pref <= rl.endLine && oldEditEnd >= rl.startLine) {
+                // Допускается только в случае 3-way слияния, где сам блок остался нетронутым; если одиночная правка внутри блока — отказ!
+                int found = findSublistClosest(newLines, needle, minSearchFrom, expected);
+                if (found < 0) return null;
+                // Защита от удаления/замены при наличии дублирующегося куска кода в другом месте файла:
+                int countOld = countSublistOccurrences(oldLines, needle);
+                int countNew = countSublistOccurrences(newLines, needle);
+                if (countNew < countOld) return null;
+                result[i * 2] = found;
+                result[i * 2 + 1] = found + needle.size() - 1;
+                minSearchFrom = found + needle.size();
+            } else {
+                int found = findSublistClosest(newLines, needle, minSearchFrom, expected);
+                if (found < 0) return null;
+                result[i * 2] = found;
+                result[i * 2 + 1] = found + needle.size() - 1;
+                minSearchFrom = found + needle.size();
+            }
+        }
+        return result;
+    }
+
+    private static boolean sublistMatchesAt(List<String> hay, List<String> needle, int pos) {
+        if (pos < 0 || pos + needle.size() > hay.size()) return false;
+        for (int j = 0; j < needle.size(); j++) {
+            if (!hay.get(pos + j).equals(needle.get(j))) return false;
+        }
+        return true;
+    }
+
+    private static int findSublistClosest(List<String> hay, List<String> needle, int minStart, int expectedStart) {
+        if (needle.isEmpty() || hay.size() < needle.size()) return -1;
+        int maxStart = hay.size() - needle.size();
+        int best = -1;
+        int bestDist = Integer.MAX_VALUE;
+        for (int pos = Math.max(0, minStart); pos <= maxStart; pos++) {
+            if (sublistMatchesAt(hay, needle, pos)) {
+                int d = Math.abs(pos - expectedStart);
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = pos;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static int countSublistOccurrences(List<String> hay, List<String> needle) {
+        if (needle.isEmpty() || hay.size() < needle.size()) return 0;
+        int count = 0;
+        int pos = 0;
+        while (pos <= hay.size() - needle.size()) {
+            if (sublistMatchesAt(hay, needle, pos)) {
+                count++;
+                pos += needle.size();
+            } else {
+                pos++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Проверяет и обновляет блокировки полей (диапазонов строк) при правке или сохранении текста игроком в Studio.
+     *
+     * @return {@code true}, если правка разрешена; {@code false}, если затронуто чужое заблокированное поле.
+     */
+    public static boolean validateAndApplyTextChange(MinecraftServer server, ServerPlayer actor,
+                                                     String rawPath, String oldText, String newText,
+                                                     boolean savedToDisk) {
+        if (actor == null) return false;
+        String norm = normalizeRel(rawPath);
+        if (!checkWriteAllowed(actor, norm, false)) {
+            return false;
+        }
+        boolean broadcastTree = false;
+        ServerRangeLock violated = null;
+        synchronized (LOCKS) {
+            List<ServerRangeLock> fileRanges = rangeLocksForLockedSync(norm);
+            if (!fileRanges.isEmpty()) {
+                List<String> oldLines = splitLines(oldText);
+                List<String> newLines = splitLines(newText);
+
+                List<ServerRangeLock> foreign = new ArrayList<>();
+                List<ServerRangeLock> own = new ArrayList<>();
+                for (ServerRangeLock rl : fileRanges) {
+                    if (rl.ownerId.equals(actor.getUUID())) {
+                        own.add(rl);
+                    } else {
+                        foreign.add(rl);
+                    }
+                }
+
+                int[] foreignPos = foreign.isEmpty() ? new int[0] : matchAllRangesStrictly(foreign, oldLines, newLines);
+                if (foreignPos == null) {
+                    // Определяем конкретное чужое заблокированное поле, которое было нарушено
+                    int pref = 0;
+                    int minLen = Math.min(oldLines.size(), newLines.size());
+                    while (pref < minLen && oldLines.get(pref).equals(newLines.get(pref))) pref++;
+                    int suf = 0;
+                    while (suf < (minLen - pref)
+                            && oldLines.get(oldLines.size() - 1 - suf).equals(newLines.get(newLines.size() - 1 - suf))) suf++;
+                    int oldEditEnd = oldLines.size() - suf - 1;
+                    for (ServerRangeLock rl : foreign) {
+                        if (pref <= rl.endLine && oldEditEnd >= rl.startLine) {
+                            violated = rl;
+                            break;
+                        }
+                    }
+                    if (violated == null && !foreign.isEmpty()) {
+                        violated = foreign.get(0);
+                    }
+                } else {
+                    boolean changedMeta = false;
+                    for (int i = 0; i < foreign.size(); i++) {
+                        ServerRangeLock rl = foreign.get(i);
+                        int ns = foreignPos[i * 2];
+                        int ne = foreignPos[i * 2 + 1];
+                        if (rl.startLine != ns || rl.endLine != ne) {
+                            rl.startLine = ns;
+                            rl.endLine = ne;
+                            changedMeta = true;
+                            broadcastTree = true;
+                        }
+                    }
+
+                    // Обновляем собственные заблокированные поля автора правки (он может свободно править внутри них!)
+                    if (!own.isEmpty()) {
+                        int pref = 0;
+                        int minLen = Math.min(oldLines.size(), newLines.size());
+                        while (pref < minLen && oldLines.get(pref).equals(newLines.get(pref))) pref++;
+                        int suf = 0;
+                        while (suf < (minLen - pref)
+                                && oldLines.get(oldLines.size() - 1 - suf).equals(newLines.get(newLines.size() - 1 - suf))) suf++;
+                        int delta = newLines.size() - oldLines.size();
+                        int oldEditEnd = oldLines.size() - suf - 1;
+                        for (ServerRangeLock rl : own) {
+                            int ns;
+                            int ne;
+                            if (rl.endLine < pref && rl.endLine < newLines.size()) {
+                                ns = rl.startLine;
+                                ne = rl.endLine;
+                            } else if (rl.startLine > oldEditEnd) {
+                                ns = Math.max(0, Math.min(newLines.size() - 1, rl.startLine + delta));
+                                ne = Math.max(ns, Math.min(newLines.size() - 1, rl.endLine + delta));
+                            } else {
+                                ns = Math.max(0, Math.min(newLines.size() - 1, rl.startLine));
+                                ne = Math.max(ns, Math.min(newLines.size() - 1, rl.endLine + delta));
+                            }
+                            List<String> updatedSlice = new ArrayList<>(newLines.subList(ns, ne + 1));
+                            if (rl.startLine != ns || rl.endLine != ne) {
+                                broadcastTree = true;
+                            }
+                            if (rl.startLine != ns || rl.endLine != ne || !rl.lockedLines.equals(updatedSlice)) {
+                                rl.startLine = ns;
+                                rl.endLine = ne;
+                                rl.lockedLines = updatedSlice;
+                                changedMeta = true;
+                            }
+                        }
+                    }
+                    if (changedMeta) {
+                        saveLocks();
+                    }
+                }
+            }
+        }
+        if (violated != null) {
+            final ServerRangeLock v = violated;
+            warnLockThrottled(actor, () -> Feedback.toPlayer(actor, "studio.lock.range_denied",
+                    v.startLine + 1, v.endLine + 1, v.ownerName));
+            return false;
+        }
+        if (savedToDisk) {
+            refreshAuthorizedDiskSnapshots();
+        }
+        if (broadcastTree && server != null) {
+            broadcastTreeOnly(server);
+        }
+        return true;
     }
 
     private static void remapLocksOnRename(String oldPath, String newPath) {
@@ -231,24 +823,43 @@ public final class StudioExplorer {
                     }
                 }
             }
+            java.util.Iterator<ServerRangeLock> it = RANGE_LOCKS.iterator();
+            while (it.hasNext()) {
+                ServerRangeLock rl = it.next();
+                if (rl.path.equals(oldNorm) || rl.path.startsWith(oldNorm + "/")) {
+                    changed = true;
+                    if (newNorm.isEmpty()) {
+                        it.remove();
+                    } else {
+                        rl.path = newNorm + rl.path.substring(oldNorm.length());
+                    }
+                }
+            }
             if (changed) {
                 saveLocks();
             }
+            refreshAuthorizedDiskSnapshots();
         }
     }
 
     private static void handleLockToggle(MinecraftServer server, ServerPlayer player, String rawPath) {
         ensureLocksLoaded();
-        String norm = normalizeRel(rawPath);
-        if (norm.isEmpty() || isInternalMeta(norm)) {
+        boolean isRoot = "*".equals(rawPath == null ? "" : rawPath.trim());
+        String norm = isRoot ? "*" : normalizeRel(rawPath);
+        if (norm.isEmpty()) {
+            norm = "*";
+            isRoot = true;
+        }
+        if (!isRoot && isInternalMeta(norm)) {
             Feedback.toPlayer(player, "studio.bad_name", rawPath);
             return;
         }
-        Path target = resolveSafe(norm);
+        Path target = isRoot ? ModPaths.root().toAbsolutePath().normalize() : resolveSafe(norm);
         if (target == null) {
             Feedback.toPlayer(player, "studio.bad_name", norm);
             return;
         }
+        String displayLabel = isRoot ? "scriptcraft/" : norm;
         synchronized (LOCKS) {
             StudioExplorerPacket.LockInfo direct = LOCKS.get(norm);
             if (direct != null) {
@@ -260,7 +871,8 @@ public final class StudioExplorer {
                 }
                 LOCKS.remove(norm);
                 saveLocks();
-                Feedback.toPlayer(player, "studio.lock.unlocked_ok", norm);
+                refreshAuthorizedDiskSnapshots();
+                Feedback.toPlayer(player, "studio.lock.unlocked_ok", displayLabel);
                 broadcastDirs(server);
                 return;
             }
@@ -268,10 +880,11 @@ public final class StudioExplorer {
             StudioExplorerPacket.LockInfo parentLock = findBlockingLock(norm, player.getUUID(), false);
             if (parentLock != null) {
                 if (StudioAccess.hasAdminUnlock(player)) {
-                    // Админ с правом scriptcraft.admin_unlock снимает родительский замок при клике разблокировки
                     LOCKS.remove(parentLock.path());
                     saveLocks();
-                    Feedback.toPlayer(player, "studio.lock.unlocked_ok", parentLock.path());
+                    refreshAuthorizedDiskSnapshots();
+                    Feedback.toPlayer(player, "studio.lock.unlocked_ok",
+                            "*".equals(parentLock.path()) ? "scriptcraft/" : parentLock.path());
                     broadcastDirs(server);
                 } else {
                     Feedback.toPlayer(player, "studio.lock.unlock_denied", parentLock.ownerName());
@@ -284,15 +897,105 @@ public final class StudioExplorer {
                 return;
             }
             if (!Files.exists(target)) {
-                Feedback.toPlayer(player, "studio.bad_name", norm);
+                Feedback.toPlayer(player, "studio.bad_name", displayLabel);
                 return;
             }
             LOCKS.put(norm, new StudioExplorerPacket.LockInfo(
                     norm, player.getUUID(), player.getGameProfile().getName(), System.currentTimeMillis()));
             saveLocks();
+            refreshAuthorizedDiskSnapshots();
         }
-        Feedback.toPlayer(player, "studio.lock.locked_ok", norm);
+        Feedback.toPlayer(player, "studio.lock.locked_ok", displayLabel);
         broadcastDirs(server);
+    }
+
+    private static void handleRangeLockToggle(MinecraftServer server, ServerPlayer player, String rawPath, String extra) {
+        ensureLocksLoaded();
+        String norm = normalizeRel(rawPath);
+        if (norm.isEmpty() || isInternalMeta(norm)) {
+            Feedback.toPlayer(player, "studio.bad_name", rawPath);
+            return;
+        }
+        Path target = resolveSafe(norm);
+        if (target == null || !Files.isRegularFile(target)) {
+            Feedback.toPlayer(player, "studio.bad_name", norm);
+            return;
+        }
+        int reqStart = 0;
+        int reqEnd = 0;
+        if (extra != null && !extra.isBlank()) {
+            int colon = extra.indexOf(':');
+            try {
+                if (colon >= 0) {
+                    reqStart = Math.max(0, Integer.parseInt(extra.substring(0, colon).trim()));
+                    reqEnd = Math.max(reqStart, Integer.parseInt(extra.substring(colon + 1).trim()));
+                } else {
+                    reqStart = reqEnd = Math.max(0, Integer.parseInt(extra.trim()));
+                }
+            } catch (NumberFormatException ignored) {
+                return;
+            }
+        }
+
+        synchronized (LOCKS) {
+            List<ServerRangeLock> overlapping = new ArrayList<>();
+            for (ServerRangeLock rl : RANGE_LOCKS) {
+                if (rl.path.equals(norm) && reqStart <= rl.endLine && reqEnd >= rl.startLine) {
+                    overlapping.add(rl);
+                }
+            }
+            if (!overlapping.isEmpty()) {
+                boolean isAdmin = StudioAccess.hasAdminUnlock(player);
+                for (ServerRangeLock rl : overlapping) {
+                    if (!rl.ownerId.equals(player.getUUID()) && !isAdmin) {
+                        Feedback.toPlayer(player, "studio.lock.unlock_denied", rl.ownerName);
+                        return;
+                    }
+                }
+                int minL = Integer.MAX_VALUE;
+                int maxL = 0;
+                for (ServerRangeLock rl : overlapping) {
+                    minL = Math.min(minL, rl.startLine + 1);
+                    maxL = Math.max(maxL, rl.endLine + 1);
+                    RANGE_LOCKS.remove(rl);
+                }
+                saveLocks();
+                refreshAuthorizedDiskSnapshots();
+                Feedback.toPlayer(player, "studio.lock.range_unlocked_ok", norm, minL, maxL);
+                broadcastTreeOnly(server);
+                return;
+            }
+
+            if (!checkWriteAllowed(player, norm, false)) {
+                return;
+            }
+
+            String curText = null;
+            if (norm.startsWith("scripts/") && norm.endsWith(".sc")) {
+                curText = StudioRooms.currentTextOrNull(norm.substring("scripts/".length()));
+            }
+            if (curText == null) {
+                try {
+                    curText = Files.readString(target, StandardCharsets.UTF_8)
+                            .replace("\r\n", "\n").replace('\r', '\n');
+                } catch (IOException e) {
+                    Feedback.toPlayer(player, "studio.read_failed", norm);
+                    return;
+                }
+            }
+            List<String> lines = splitLines(curText);
+            if (lines.isEmpty()) lines.add("");
+            int s = Math.max(0, Math.min(reqStart, lines.size() - 1));
+            int e = Math.max(s, Math.min(reqEnd, lines.size() - 1));
+            List<String> slice = new ArrayList<>(lines.subList(s, e + 1));
+            String id = "rl_" + System.currentTimeMillis() + "_" + RANGE_SEQ.getAndIncrement();
+            RANGE_LOCKS.add(new ServerRangeLock(
+                    id, norm, s, e, player.getUUID(), player.getGameProfile().getName(), System.currentTimeMillis(), slice));
+            saveLocks();
+            refreshAuthorizedDiskSnapshots();
+            Feedback.toPlayer(player, "studio.lock.range_locked_ok", norm, s + 1, e + 1);
+        }
+        broadcastTreeOnly(server);
     }
 
     // =========================================================================
@@ -400,6 +1103,10 @@ public final class StudioExplorer {
         return true;
     }
 
+    public static void remapLocksExternal(String oldPath, String newPath) {
+        remapLocksOnRename(oldPath, newPath);
+    }
+
     private static void handleTrashRestore(MinecraftServer server, ServerPlayer player, String trashId) {
         ensureTrashLoaded();
         StudioExplorerPacket.TrashItem item;
@@ -434,6 +1141,7 @@ public final class StudioExplorer {
                 TRASH.remove(trashId);
                 saveTrashIndex();
             }
+            refreshAuthorizedDiskSnapshots();
             if (finalRel.startsWith("scripts/")) {
                 ScriptLoader.reloadAll(player.createCommandSourceStack());
                 broadcastScriptsAndLog(server);
@@ -581,6 +1289,7 @@ public final class StudioExplorer {
         String path = normalizeRel(action.path());
         switch (action.kind()) {
             case LIST -> {
+                enforceDiskLocks(server);
                 if ("$animations".equals(action.path())) {
                     sendAnimationsList(player);
                     return;
@@ -588,8 +1297,12 @@ public final class StudioExplorer {
                 WATCHING_DIR.put(player.getUUID(), path);
                 sendDir(player, path);
             }
-            case TREE_SYNC -> sendTreeSnapshot(player);
-            case LOCK_TOGGLE -> handleLockToggle(server, player, path);
+            case TREE_SYNC -> {
+                enforceDiskLocks(server);
+                sendTreeSnapshot(player);
+            }
+            case LOCK_TOGGLE -> handleLockToggle(server, player, action.path());
+            case RANGE_LOCK_TOGGLE -> handleRangeLockToggle(server, player, path, action.extra());
             case TRASH_RESTORE -> handleTrashRestore(server, player, action.path() == null ? "" : action.path().trim());
             case TRASH_DELETE -> handleTrashDelete(server, player, action.path() == null ? "" : action.path().trim());
             case MKDIR -> {
@@ -603,6 +1316,7 @@ public final class StudioExplorer {
                 }
                 try {
                     Files.createDirectories(target);
+                    refreshAuthorizedDiskSnapshots();
                     broadcastDirs(server);
                 } catch (IOException e) {
                     Feedback.toPlayer(player, "studio.save_failed", safeMsg(e));
@@ -699,6 +1413,7 @@ public final class StudioExplorer {
                 }
             }
             case READ_FILE -> {
+                enforceDiskLocks(server);
                 Path target = resolveSafe(path);
                 if (target == null || isInternalMeta(path) || !Files.isRegularFile(target)) {
                     Feedback.toPlayer(player, "studio.read_failed", path);
@@ -772,10 +1487,23 @@ public final class StudioExplorer {
                     return;
                 }
                 try {
+                    boolean isBinary = isImageName(path) || isAudioName(path);
+                    if (!isBinary && Files.isRegularFile(target)) {
+                        String oldTxt = Files.readString(target, StandardCharsets.UTF_8)
+                                .replace("\r\n", "\n").replace('\r', '\n');
+                        String newTxt = new String(fullBytes, StandardCharsets.UTF_8)
+                                .replace("\r\n", "\n").replace('\r', '\n');
+                        if (!validateAndApplyTextChange(server, player, path, oldTxt, newTxt, false)) {
+                            byte[] curBytes = oldTxt.getBytes(StandardCharsets.UTF_8);
+                            StudioExplorerPacket.sendFileViewToClient(player, path, false, curBytes, "");
+                            return;
+                        }
+                    }
                     if (target.getParent() != null) {
                         Files.createDirectories(target.getParent());
                     }
                     Files.write(target, fullBytes);
+                    refreshAuthorizedDiskSnapshots();
                     if (path.equals("config.toml")) {
                         ScriptCraftConfig.reloadFromDisk();
                         StudioRooms.onConfigChange(server);
@@ -889,6 +1617,7 @@ public final class StudioExplorer {
                 markResourcesDirty(server);
             }
             if (anyChanged) {
+                refreshAuthorizedDiskSnapshots();
                 broadcastDirs(server);
             }
         } catch (IOException e) {
@@ -1006,8 +1735,13 @@ public final class StudioExplorer {
         ensureTrashLoaded();
         List<StudioExplorerPacket.TreeItem> items = collectProjectTreeItems();
         List<StudioExplorerPacket.LockInfo> locks;
+        List<StudioExplorerPacket.RangeLockInfo> rangeLocks;
         synchronized (LOCKS) {
             locks = new ArrayList<>(LOCKS.values());
+            rangeLocks = new ArrayList<>(RANGE_LOCKS.size());
+            for (ServerRangeLock rl : RANGE_LOCKS) {
+                rangeLocks.add(rl.toPacket());
+            }
         }
         List<StudioExplorerPacket.TrashItem> trash;
         synchronized (TRASH) {
@@ -1015,7 +1749,7 @@ public final class StudioExplorer {
         }
         trash.sort(Comparator.comparingLong(StudioExplorerPacket.TrashItem::deletedAt).reversed());
         boolean adminUnlock = StudioAccess.hasAdminUnlock(player);
-        ModNetwork.sendTo(player, new StudioExplorerPacket.TreeSnapshot(items, locks, trash, adminUnlock));
+        ModNetwork.sendTo(player, new StudioExplorerPacket.TreeSnapshot(items, locks, rangeLocks, trash, adminUnlock));
     }
 
     public static void sendDir(ServerPlayer player, String dir) {
@@ -1095,8 +1829,13 @@ public final class StudioExplorer {
         ensureTrashLoaded();
         List<StudioExplorerPacket.TreeItem> treeItems = collectProjectTreeItems();
         List<StudioExplorerPacket.LockInfo> locks;
+        List<StudioExplorerPacket.RangeLockInfo> rangeLocks;
         synchronized (LOCKS) {
             locks = new ArrayList<>(LOCKS.values());
+            rangeLocks = new ArrayList<>(RANGE_LOCKS.size());
+            for (ServerRangeLock rl : RANGE_LOCKS) {
+                rangeLocks.add(rl.toPacket());
+            }
         }
         List<StudioExplorerPacket.TrashItem> trash;
         synchronized (TRASH) {
@@ -1109,7 +1848,35 @@ public final class StudioExplorer {
                 String dir = WATCHING_DIR.getOrDefault(p.getUUID(), "scripts");
                 sendDirWithoutTree(p, dir);
                 ModNetwork.sendTo(p, new StudioExplorerPacket.TreeSnapshot(
-                        treeItems, locks, trash, StudioAccess.hasAdminUnlock(p)));
+                        treeItems, locks, rangeLocks, trash, StudioAccess.hasAdminUnlock(p)));
+            }
+        }
+    }
+
+    /** Быстрая рассылка обновлённого слепка блокировок и диапазонов строк всем студийцам без лишнего пересканирования папок. */
+    public static void broadcastTreeOnly(MinecraftServer server) {
+        if (server == null) return;
+        ensureLocksLoaded();
+        ensureTrashLoaded();
+        List<StudioExplorerPacket.TreeItem> treeItems = collectProjectTreeItems();
+        List<StudioExplorerPacket.LockInfo> locks;
+        List<StudioExplorerPacket.RangeLockInfo> rangeLocks;
+        synchronized (LOCKS) {
+            locks = new ArrayList<>(LOCKS.values());
+            rangeLocks = new ArrayList<>(RANGE_LOCKS.size());
+            for (ServerRangeLock rl : RANGE_LOCKS) {
+                rangeLocks.add(rl.toPacket());
+            }
+        }
+        List<StudioExplorerPacket.TrashItem> trash;
+        synchronized (TRASH) {
+            trash = new ArrayList<>(TRASH.values());
+        }
+        trash.sort(Comparator.comparingLong(StudioExplorerPacket.TrashItem::deletedAt).reversed());
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            if (StudioAccess.may(p)) {
+                ModNetwork.sendTo(p, new StudioExplorerPacket.TreeSnapshot(
+                        treeItems, locks, rangeLocks, trash, StudioAccess.hasAdminUnlock(p)));
             }
         }
     }

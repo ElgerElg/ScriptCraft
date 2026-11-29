@@ -33,7 +33,7 @@ public final class StudioExplorerPacket {
     public enum Kind {
         LIST, MKDIR, DELETE, RENAME, TOGGLE_SCRIPT, READ_FILE, WRITE_FILE, WRITE_FILE_PART,
         MOVE_BATCH, COPY_BATCH, DELETE_BATCH,
-        LOCK_TOGGLE, TRASH_RESTORE, TRASH_DELETE, TREE_SYNC
+        LOCK_TOGGLE, RANGE_LOCK_TOGGLE, TRASH_RESTORE, TRASH_DELETE, TREE_SYNC
     }
 
     /** Безопасная отправка файла любого размера (до StudioExplorer.MAX_FILE_BYTES) с клиента на сервер кусками <= 20 КБ. */
@@ -195,11 +195,19 @@ public final class StudioExplorerPacket {
     public record LockInfo(String path, UUID ownerId, String ownerName, long lockedAt) {
     }
 
+    public record RangeLockInfo(String id, String path, int startLine, int endLine, UUID ownerId, String ownerName, long lockedAt) {
+    }
+
     public record TrashItem(String id, String origPath, boolean dir, long deletedAt, String deletedBy, long size) {
     }
 
-    /** Сервер -> клиент: полный слепок дерева проекта scriptcraft/, блокировок и корзины (.trash/). */
-    public record TreeSnapshot(List<TreeItem> items, List<LockInfo> locks, List<TrashItem> trash, boolean canAdminUnlock) {
+    /** Сервер -> клиент: полный слепок дерева проекта scriptcraft/, блокировок (файлов, папок и полей) и корзины (.trash/). */
+    public record TreeSnapshot(List<TreeItem> items, List<LockInfo> locks, List<RangeLockInfo> rangeLocks,
+                               List<TrashItem> trash, boolean canAdminUnlock) {
+        public TreeSnapshot(List<TreeItem> items, List<LockInfo> locks, List<TrashItem> trash, boolean canAdminUnlock) {
+            this(items, locks, List.of(), trash, canAdminUnlock);
+        }
+
         public static void encode(TreeSnapshot p, FriendlyByteBuf buf) {
             buf.writeVarInt(p.items.size());
             for (TreeItem it : p.items) {
@@ -214,6 +222,17 @@ public final class StudioExplorerPacket {
                 buf.writeUUID(lk.ownerId);
                 buf.writeUtf(lk.ownerName == null ? "" : lk.ownerName, 64);
                 buf.writeLong(lk.lockedAt);
+            }
+            List<RangeLockInfo> rLocks = p.rangeLocks == null ? List.of() : p.rangeLocks;
+            buf.writeVarInt(rLocks.size());
+            for (RangeLockInfo rl : rLocks) {
+                buf.writeUtf(rl.id == null ? "" : rl.id, 64);
+                buf.writeUtf(rl.path == null ? "" : rl.path, 300);
+                buf.writeVarInt(Math.max(0, rl.startLine));
+                buf.writeVarInt(Math.max(0, rl.endLine));
+                buf.writeUUID(rl.ownerId);
+                buf.writeUtf(rl.ownerName == null ? "" : rl.ownerName, 64);
+                buf.writeLong(rl.lockedAt);
             }
             buf.writeVarInt(p.trash.size());
             for (TrashItem tr : p.trash) {
@@ -238,6 +257,14 @@ public final class StudioExplorerPacket {
             for (int i = 0; i < nLocks; i++) {
                 locks.add(new LockInfo(buf.readUtf(300), buf.readUUID(), buf.readUtf(64), buf.readLong()));
             }
+            int nRanges = Math.min(1000, Math.max(0, buf.readVarInt()));
+            List<RangeLockInfo> rangeLocks = new ArrayList<>(nRanges);
+            for (int i = 0; i < nRanges; i++) {
+                rangeLocks.add(new RangeLockInfo(
+                        buf.readUtf(64), buf.readUtf(300),
+                        buf.readVarInt(), buf.readVarInt(),
+                        buf.readUUID(), buf.readUtf(64), buf.readLong()));
+            }
             int nTrash = Math.min(500, Math.max(0, buf.readVarInt()));
             List<TrashItem> trash = new ArrayList<>(nTrash);
             for (int i = 0; i < nTrash; i++) {
@@ -245,7 +272,7 @@ public final class StudioExplorerPacket {
                         buf.readLong(), buf.readUtf(64), buf.readVarLong()));
             }
             boolean adminUnlock = buf.readBoolean();
-            return new TreeSnapshot(items, locks, trash, adminUnlock);
+            return new TreeSnapshot(items, locks, rangeLocks, trash, adminUnlock);
         }
 
         public static void handle(TreeSnapshot packet, Supplier<NetworkEvent.Context> ctx) {

@@ -175,6 +175,7 @@ public final class ClientUiSettings {
         m.put("moveUp", new KeyBind(GLFW.GLFW_KEY_UP, false, false, true));
         m.put("moveDown", new KeyBind(GLFW.GLFW_KEY_DOWN, false, false, true));
         m.put("toggleSidebar", new KeyBind(GLFW.GLFW_KEY_B, true, false, false));
+        m.put("lockToggle", new KeyBind(GLFW.GLFW_KEY_L, true, false, false));
         m.put("autocomplete", new KeyBind(GLFW.GLFW_KEY_SPACE, true, false, false));
         return m;
     }

@@ -165,6 +165,7 @@ public final class ScriptLoader {
     /** /sc reload — перезагрузить все скрипты с диска. */
     public static int reloadAll(CommandSourceStack source) {
         MinecraftServer server = source.getServer();
+        com.scriptcraft.studio.StudioExplorer.enforceDiskLocks(server);
         ScriptScheduler.clear(null);
         fireScriptEvent(ScriptEvent.UNLOAD, f -> true, server);
         HudManager.unloadAll(server);
@@ -184,6 +185,7 @@ public final class ScriptLoader {
         if (isAll(input)) {
             return reloadAll(source);
         }
+        com.scriptcraft.studio.StudioExplorer.enforceDiskLocks(source.getServer());
         String name = ScriptPaths.normalize(input);
         if (name == null || !Files.isRegularFile(ScriptPaths.resolve(name))) {
             if (name != null && Files.isRegularFile(ScriptPaths.resolve(ScriptPaths.disabledName(name)))) {
@@ -228,8 +230,21 @@ public final class ScriptLoader {
                     : Messages.get("script.not_found", input));
             return 0;
         }
+        String relLock = "scripts/" + com.scriptcraft.studio.StudioExplorer.normalizeRel(name);
+        if (source.getEntity() instanceof ServerPlayer sp) {
+            if (!com.scriptcraft.studio.StudioExplorer.checkWriteAllowed(sp, relLock, true)) {
+                return 0;
+            }
+        } else {
+            var blk = com.scriptcraft.studio.StudioExplorer.findBlockingLock(relLock, null, true);
+            if (blk != null) {
+                Feedback.fail(source, "studio.lock.denied", blk.ownerName());
+                return 0;
+            }
+        }
         try {
             ScriptPaths.rename(name, disabled);
+            com.scriptcraft.studio.StudioExplorer.remapLocksExternal("scripts/" + name, "scripts/" + disabled);
             com.scriptcraft.studio.StudioRooms.renameRoom(name, disabled);
             com.scriptcraft.studio.StudioExplorer.broadcastRename(source.getServer(), "scripts/" + name, "scripts/" + disabled);
             com.scriptcraft.studio.StudioExplorer.broadcastDirs(source.getServer());
@@ -293,8 +308,21 @@ public final class ScriptLoader {
                     : Messages.get("script.not_found", input));
             return 0;
         }
+        String relLock = "scripts/" + com.scriptcraft.studio.StudioExplorer.normalizeRel(disabled);
+        if (source.getEntity() instanceof ServerPlayer sp) {
+            if (!com.scriptcraft.studio.StudioExplorer.checkWriteAllowed(sp, relLock, true)) {
+                return 0;
+            }
+        } else {
+            var blk = com.scriptcraft.studio.StudioExplorer.findBlockingLock(relLock, null, true);
+            if (blk != null) {
+                Feedback.fail(source, "studio.lock.denied", blk.ownerName());
+                return 0;
+            }
+        }
         try {
             ScriptPaths.rename(disabled, name);
+            com.scriptcraft.studio.StudioExplorer.remapLocksExternal("scripts/" + disabled, "scripts/" + name);
             com.scriptcraft.studio.StudioRooms.renameRoom(disabled, name);
             com.scriptcraft.studio.StudioExplorer.broadcastRename(source.getServer(), "scripts/" + disabled, "scripts/" + name);
             com.scriptcraft.studio.StudioExplorer.broadcastDirs(source.getServer());
@@ -364,6 +392,7 @@ public final class ScriptLoader {
         java.util.Set<String> nodes = new java.util.LinkedHashSet<>();
         nodes.add("scriptcraft.effectcommands");
         nodes.add("scriptcraft.studio");
+        nodes.add("scriptcraft.admin_unlock");
         for (String name : program.commandNames()) {
             com.scriptcraft.script.parser.CommandDefinition def = program.command(name);
             if (def != null && def.permissionNode() != null) {
@@ -409,6 +438,7 @@ public final class ScriptLoader {
 
     /** "every ..." и отложенные "wait". Конец серверного тика. */
     public static void tick(MinecraftServer server) {
+        com.scriptcraft.studio.StudioExplorer.tickDiskGuard(server);
         try {
             program.tickEvery(server);
         } catch (RuntimeException e) {

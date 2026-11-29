@@ -1600,16 +1600,37 @@ public class StudioScreen extends Screen {
             }
             int[] pairMatch = ClientUiSettings.autoClose() ? doc.matchingBracket() : null;
             String errorHover = null;
+            UUID selfId = this.minecraft.player == null ? null : this.minecraft.player.getUUID();
+            List<StudioExplorerPacket.RangeLockInfo> docRanges = StudioSession.docRangeLocks(doc);
+            String rangeHoverTip = null;
 
             for (int i = doc.scroll; i < doc.lines.size(); i++) {
                 int ly = editorY + (i - doc.scroll) * LINE_H + 2;
                 if (ly > textBottom) {
                     break;
                 }
+                StudioExplorerPacket.RangeLockInfo lineRange = null;
+                for (StudioExplorerPacket.RangeLockInfo rl : docRanges) {
+                    if (i >= rl.startLine() && i <= rl.endLine()) {
+                        lineRange = rl;
+                        break;
+                    }
+                }
+                if (lineRange != null) {
+                    boolean ownRange = selfId != null && selfId.equals(lineRange.ownerId());
+                    int tintCol = ownRange ? 0x14F0B85B : 0x18E56B6F;
+                    int barCol = ownRange ? 0xAAF0B85B : 0xBBE56B6F;
+                    g.fill(editorX + gw - 3, ly - 1, textRight, ly + LINE_H - 1, tintCol);
+                    g.fill(editorX + gw - 3, ly - 1, editorX + gw - 1, ly + LINE_H - 1, barCol);
+                    if (my >= ly - 1 && my < ly + LINE_H - 1 && mx >= editorX && mx < textRight) {
+                        rangeHoverTip = String.format(Locale.ROOT, Messages.get("studio.lock.range_tip"),
+                                lineRange.startLine() + 1, lineRange.endLine() + 1, lineRange.ownerName());
+                    }
+                }
                 if (lineErrors.containsKey(i)) {
                     g.fill(editorX + 1, ly - 1, textRight, ly + LINE_H - 1, 0x33E55050);
                 } else if (i == doc.line && StudioSession.optActiveLine) {
-                    g.fill(editorX + 1, ly - 1, textRight, ly + LINE_H - 1, 0xFF162031);
+                    g.fill(editorX + 1, ly - 1, textRight, ly + LINE_H - 1, lineRange != null ? 0x88162031 : 0xFF162031);
                     g.fill(editorX + 1, ly - 1, editorX + 3, ly + LINE_H - 1, GOLD);
                 }
                 if (lineErrors.containsKey(i) && my >= ly - 1 && my < ly + LINE_H - 1 && mx >= editorX && mx < textRight) {
@@ -1620,7 +1641,6 @@ public class StudioScreen extends Screen {
                     ? doc.findAllMatches(findField.value(), StudioSession.optMatchCase, StudioSession.optWholeWord)
                     : List.of();
             List<StudioLivePacket.Peer> roomPeers = StudioSession.peers(doc.name);
-            UUID selfId = this.minecraft.player == null ? null : this.minecraft.player.getUUID();
             StudioLivePacket.Peer hoveredPeer = null;
             String peerHover = null;
             g.enableScissor(editorX + gw - 2, editorY + 1, textRight, textBottom);
@@ -1689,6 +1709,21 @@ public class StudioScreen extends Screen {
                     }
                 }
                 ScriptColors.draw(g, this.font, line, editorX + gw - doc.horiz, ly, TEXT, doc.horiz + textW, StudioSession.optQuoteColors);
+                // Компактный ненавязчивый бейдж на первой строке заблокированного поля
+                for (StudioExplorerPacket.RangeLockInfo rl : docRanges) {
+                    if (rl.startLine() == i) {
+                        boolean ownRange = selfId != null && selfId.equals(rl.ownerId());
+                        String rBadge = "🔒 " + rl.ownerName() + " (" + (rl.startLine() + 1) + "–" + (rl.endLine() + 1) + ")";
+                        int rw = this.font.width(rBadge) + 8;
+                        int rx = textRight - rw - 4;
+                        int lineEndPx = textX(line, line.length()) + 10;
+                        if (rx > lineEndPx && rx > editorX + gw + 20) {
+                            g.fill(rx, ly - 1, rx + rw, ly + LINE_H - 2, ownRange ? 0x33F0B85B : 0x38E56B6F);
+                            g.drawString(this.font, rBadge, rx + 4, ly, ownRange ? 0xCCF0B85B : 0xDDE56B6F, false);
+                        }
+                        break;
+                    }
+                }
                 // Подсветка парных скобок и кавычек
                 if (pairMatch != null) {
                     if (pairMatch[0] == i && pairMatch[1] < line.length()) {
@@ -1761,6 +1796,10 @@ public class StudioScreen extends Screen {
 
             if (errorHover != null && !inToolPanel(mx, my)) {
                 tip = errorHover;
+                tipX = mx + 10;
+                tipY = my - 4;
+            } else if (rangeHoverTip != null && !inToolPanel(mx, my) && hover(mx, my, editorX, editorY, editorW, editorH)) {
+                tip = rangeHoverTip;
                 tipX = mx + 10;
                 tipY = my - 4;
             }
@@ -1980,11 +2019,29 @@ public class StudioScreen extends Screen {
     }
 
     private void toggleLockSelectedOrCurrent() {
-        String target = StudioSession.selectedExplorerPaths.size() == 1
-                ? StudioSession.selectedExplorerPath
-                : (StudioSession.explorerDir == null ? "" : StudioSession.explorerDir);
+        String target = null;
+        if (!StudioSession.selectedExplorerPaths.isEmpty()) {
+            target = StudioSession.selectedExplorerPath != null
+                    ? StudioSession.selectedExplorerPath
+                    : StudioSession.selectedExplorerPaths.iterator().next();
+        } else if (expHoverPath != null && !expHoverPath.isEmpty()) {
+            target = expHoverPath;
+        } else {
+            target = (StudioSession.explorerDir == null || StudioSession.explorerDir.isEmpty())
+                    ? "*"
+                    : StudioSession.explorerDir;
+        }
         if (target == null || target.isEmpty()) return;
         ModNetwork.sendToServer(new StudioExplorerPacket.Action(StudioExplorerPacket.Kind.LOCK_TOGGLE, target, ""));
+    }
+
+    private void toggleRangeLockInEditor(ScriptDocument doc) {
+        if (doc == null || !doc.loaded || doc.isImage || doc.isAudio || doc.geoPreviewMode) return;
+        String rel = StudioSession.docRelPath(doc);
+        if (rel.isEmpty()) return;
+        int[] span = StudioSession.computeSmartRangeToToggle(doc);
+        ModNetwork.sendToServer(new StudioExplorerPacket.Action(
+                StudioExplorerPacket.Kind.RANGE_LOCK_TOGGLE, rel, span[0] + ":" + span[1]));
     }
 
     private void handleSmartDropIntoEditor(ScriptDocument doc, int mx, int my) {
@@ -2020,6 +2077,9 @@ public class StudioScreen extends Screen {
             if (!hasShiftDown()) {
                 placeCursor(doc, mx, my, false);
             }
+            if (!canModifyDocSpanLocally(doc, doc.line, doc.line)) {
+                return;
+            }
             StringBuilder fullSnippet = new StringBuilder();
             for (String p : StudioSession.selectedExplorerPaths) {
                 if (isExplorerPathDir(p)) continue;
@@ -2030,7 +2090,11 @@ public class StudioScreen extends Screen {
                 }
             }
             if (fullSnippet.length() > 0) {
+                int prevCnt = doc.lines.size();
+                int atLine = doc.line;
+                boolean atZero = doc.col == 0;
                 doc.insert(fullSnippet.toString());
+                shiftLocalRanges(doc, atLine, doc.lines.size() - prevCnt, atZero);
                 acMatch = null;
             }
         }
@@ -2749,15 +2813,19 @@ public class StudioScreen extends Screen {
                     rightLim = animX - 2;
                 }
 
-                // Индикатор блокировки файла/папки (🔒)
+                // Индикатор блокировки файла/папки или заблокированных полей внутри (🔒)
                 StudioExplorerPacket.LockInfo directLock = StudioSession.explorerLocks.get(full);
                 StudioExplorerPacket.LockInfo effLock = directLock != null ? directLock : StudioSession.findLock(full);
-                if (effLock != null && rightLim - 10 > paneX + indentPx + 20) {
-                    boolean ownLock = selfId != null && selfId.equals(effLock.ownerId());
+                int rangeCnt = effLock == null && !row.dir() ? StudioSession.countRangeLocksOnPath(full) : 0;
+                if ((effLock != null || rangeCnt > 0) && rightLim - 10 > paneX + indentPx + 20) {
+                    boolean ownLock = effLock != null && selfId != null && selfId.equals(effLock.ownerId());
                     rightLim -= 9;
-                    g.drawString(this.font, "🔒", rightLim, ry + 3, ownLock ? GOLD : RED, false);
+                    int lkCol = effLock != null ? (ownLock ? GOLD : RED) : 0xCC58A6FF;
+                    g.drawString(this.font, "🔒", rightLim, ry + 3, lkCol, false);
                     if (hover(mx, my, rightLim - 1, ry + 1, 10, 12) && my < listBottom) {
-                        tip = String.format(Locale.ROOT, Messages.get("studio.lock.badge_tip"), effLock.ownerName());
+                        tip = effLock != null
+                                ? String.format(Locale.ROOT, Messages.get("studio.lock.badge_tip"), effLock.ownerName())
+                                : String.format(Locale.ROOT, Messages.get("studio.lock.has_ranges_tip"), rangeCnt);
                         tipX = mx + 8;
                         tipY = my + 12;
                     }
@@ -3653,11 +3721,20 @@ public class StudioScreen extends Screen {
     }
 
     private List<String> ctxItems() {
+        ScriptDocument doc = script();
+        String lockLabel = Messages.get("studio.lock.lock_range");
+        if (doc != null) {
+            int[] span = StudioSession.computeSmartRangeToToggle(doc);
+            if (StudioSession.findOverlappingRangeLock(doc, span[0], span[1]) != null) {
+                lockLabel = Messages.get("studio.lock.unlock_range");
+            }
+        }
         return List.of(
                 Messages.get("studio.m.cut"),
                 Messages.get("studio.m.copy"),
                 Messages.get("studio.m.paste"),
                 Messages.get("studio.m.all"),
+                lockLabel,
                 Messages.get("studio.find_replace"),
                 Messages.get("studio.m.tools")
         );
@@ -3699,8 +3776,9 @@ public class StudioScreen extends Screen {
             case 3 -> {
                 if (doc != null) doc.selectAll();
             }
-            case 4 -> openToolPanel(1);
-            case 5 -> {
+            case 4 -> toggleRangeLockInEditor(doc);
+            case 5 -> openToolPanel(1);
+            case 6 -> {
                 StudioSession.toolPanelOpen = !StudioSession.toolPanelOpen;
                 if (StudioSession.toolPanelOpen) {
                     panelOpenedAt = System.currentTimeMillis();
@@ -4812,6 +4890,18 @@ public class StudioScreen extends Screen {
             ClientUiSettings.setSidebarOpen(!ClientUiSettings.sidebarOpen());
             return true;
         }
+        if (ClientUiSettings.matches("lockToggle", key, ctrl, shift, alt) && !settings) {
+            boolean mouseInSidebar = sbW > 0 && ClientUiSettings.sidebarOpen()
+                    && hover((int) (this.minecraft.mouseHandler.xpos() * this.width / Math.max(1, this.minecraft.getWindow().getScreenWidth())),
+                    (int) (this.minecraft.mouseHandler.ypos() * this.height / Math.max(1, this.minecraft.getWindow().getScreenHeight())),
+                    sbX, sbY, sbW, sbH);
+            if (explorerFocused || (mouseInSidebar && !expHoverPath.isEmpty()) || doc == null) {
+                toggleLockSelectedOrCurrent();
+            } else {
+                toggleRangeLockInEditor(doc);
+            }
+            return true;
+        }
         if (StudioSession.toolPanelOpen && panelFocus != 0 && doc != null && !settings) {
             if (key == GLFW.GLFW_KEY_TAB) {
                 panelFocus = panelFocus == 1 ? 2 : 1;
@@ -4906,12 +4996,18 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (ClientUiSettings.matches("comment", key, ctrl, shift, alt)) {
+            if (!canModifyDocSpanLocally(doc, affectedFromLine(doc, 0), affectedToLine(doc, 0))) return true;
             doc.toggleComment();
             acMatch = null;
             return true;
         }
         if (ClientUiSettings.matches("duplicate", key, ctrl, shift, alt)) {
+            int from = affectedFromLine(doc, 0);
+            int to = affectedToLine(doc, 0);
+            if (!canModifyDocSpanLocally(doc, from, to)) return true;
+            int prevCnt = doc.lines.size();
             doc.duplicateLine();
+            shiftLocalRanges(doc, to, doc.lines.size() - prevCnt, false);
             acMatch = null;
             return true;
         }
@@ -4922,11 +5018,17 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (ClientUiSettings.matches("moveUp", key, ctrl, shift, alt)) {
+            int from = affectedFromLine(doc, 0);
+            int to = affectedToLine(doc, 0);
+            if (from > 0 && !canModifyDocSpanLocally(doc, from - 1, to)) return true;
             doc.moveLines(-1);
             acMatch = null;
             return true;
         }
         if (ClientUiSettings.matches("moveDown", key, ctrl, shift, alt)) {
+            int from = affectedFromLine(doc, 0);
+            int to = affectedToLine(doc, 0);
+            if (to + 1 < doc.lines.size() && !canModifyDocSpanLocally(doc, from, to + 1)) return true;
             doc.moveLines(1);
             acMatch = null;
             return true;
@@ -4941,40 +5043,69 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (ctrl && key == GLFW.GLFW_KEY_X) {
+            int from = affectedFromLine(doc, -1);
+            int to = affectedToLine(doc, 0);
+            if (!canModifyDocSpanLocally(doc, from, to)) return true;
             copy(doc);
+            int prevCnt = doc.lines.size();
             doc.backspace();
+            shiftLocalRanges(doc, Math.min(from, doc.line), doc.lines.size() - prevCnt, false);
             acMatch = null;
             return true;
         }
         if (ctrl && key == GLFW.GLFW_KEY_V) {
+            int from = affectedFromLine(doc, 0);
+            int to = affectedToLine(doc, 0);
+            if (!canModifyDocSpanLocally(doc, from, to)) return true;
+            int prevCnt = doc.lines.size();
             doc.insert(clipboard());
+            shiftLocalRanges(doc, from, doc.lines.size() - prevCnt, doc.col == 0);
             acMatch = null;
             return true;
         }
         if (key == GLFW.GLFW_KEY_BACKSPACE) {
+            int from = affectedFromLine(doc, -1);
+            int to = affectedToLine(doc, 0);
+            if (!canModifyDocSpanLocally(doc, from, to)) return true;
+            int prevCnt = doc.lines.size();
             if (ctrl) {
                 doc.deleteWord();
             } else if (!ClientUiSettings.autoClose() || !doc.backspaceEmptyPair()) {
                 doc.backspace();
             }
+            shiftLocalRanges(doc, doc.line, doc.lines.size() - prevCnt, false);
             refreshAutocomplete(doc, false);
             return true;
         }
         if (key == GLFW.GLFW_KEY_DELETE) {
+            int from = affectedFromLine(doc, 0);
+            int to = affectedToLine(doc, 1);
+            if (!canModifyDocSpanLocally(doc, from, to)) return true;
+            int prevCnt = doc.lines.size();
             if (ctrl) {
                 doc.deleteWordForward();
             } else {
                 doc.deleteForward();
             }
+            shiftLocalRanges(doc, doc.line, doc.lines.size() - prevCnt, false);
             acMatch = null;
             return true;
         }
         if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+            int from = affectedFromLine(doc, 0);
+            int to = affectedToLine(doc, 0);
+            if (!canModifyDocSpanLocally(doc, from, to)) return true;
+            boolean atZero = doc.anchorLine < 0 && doc.col == 0;
+            int prevCnt = doc.lines.size();
             doc.insertNewLine(StudioSession.optAutoIndent);
+            shiftLocalRanges(doc, from, doc.lines.size() - prevCnt, atZero);
             acMatch = null;
             return true;
         }
         if (key == GLFW.GLFW_KEY_TAB) {
+            int from = affectedFromLine(doc, 0);
+            int to = affectedToLine(doc, 0);
+            if (!canModifyDocSpanLocally(doc, from, to)) return true;
             if (!doc.indentSelection(shift)) {
                 doc.insert("\t");
             }
@@ -5091,6 +5222,9 @@ public class StudioScreen extends Screen {
             }
         }
         if (doc != null && doc.loaded && !doc.isImage && !doc.isAudio && !doc.geoPreviewMode && !settings && !hasControlDown() && ch >= 32) {
+            if (!canModifyDocSpanLocally(doc, affectedFromLine(doc, 0), affectedToLine(doc, 0))) {
+                return true;
+            }
             if (!ClientUiSettings.autoClose() || !doc.typeWithAutoClose(ch)) {
                 doc.insert(String.valueOf(ch));
             }
@@ -5289,15 +5423,16 @@ public class StudioScreen extends Screen {
             list.add(new ExpCtxAction("paste", Messages.get("studio.exp.paste")));
         }
         String curDir = StudioSession.explorerDir == null ? "" : StudioSession.explorerDir;
-        String lockTarget = singleSel && only != null ? only : (!hasSel ? curDir : null);
+        String lockTarget = singleSel && only != null ? only : (!hasSel ? (curDir.isEmpty() ? "*" : curDir) : null);
         if (lockTarget != null && !lockTarget.isEmpty()) {
+            boolean targetIsDir = "*".equals(lockTarget) || isExplorerPathDir(lockTarget);
             UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
             StudioExplorerPacket.LockInfo directLk = StudioSession.explorerLocks.get(lockTarget);
             StudioExplorerPacket.LockInfo inheritedLk = StudioSession.findLock(lockTarget);
             if (directLk != null) {
                 boolean own = selfId != null && selfId.equals(directLk.ownerId());
                 if (own) {
-                    list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.unlock")));
+                    list.add(new ExpCtxAction("lock_toggle", Messages.get(targetIsDir ? "studio.lock.unlock_folder" : "studio.lock.unlock_file")));
                 } else if (StudioSession.canAdminUnlock) {
                     list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.admin_unlock") + " [" + directLk.ownerName() + "]"));
                 } else {
@@ -5310,7 +5445,7 @@ public class StudioScreen extends Screen {
                     list.add(new ExpCtxAction("lock_toggle", "🔒 " + inheritedLk.ownerName()));
                 }
             } else {
-                list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.lock")));
+                list.add(new ExpCtxAction("lock_toggle", Messages.get(targetIsDir ? "studio.lock.lock_folder" : "studio.lock.lock_file")));
             }
         }
         if (singleSel && only != null) {
@@ -5936,11 +6071,17 @@ public class StudioScreen extends Screen {
         if (doc == null || find.isEmpty()) {
             return;
         }
+        if (doc.anchorLine >= 0 && !canModifyDocSpanLocally(doc, affectedFromLine(doc, 0), affectedToLine(doc, 0))) {
+            return;
+        }
         if (doc.replaceCurrent(find, replace, StudioSession.optMatchCase, StudioSession.optWholeWord)) {
             findNext(doc);
             return;
         }
         findNext(doc);
+        if (!canModifyDocSpanLocally(doc, affectedFromLine(doc, 0), affectedToLine(doc, 0))) {
+            return;
+        }
         doc.replaceCurrent(find, replace, StudioSession.optMatchCase, StudioSession.optWholeWord);
     }
 
@@ -5949,6 +6090,15 @@ public class StudioScreen extends Screen {
         String replace = replaceField.value();
         if (doc == null || find.isEmpty()) {
             return;
+        }
+        List<int[]> matches = doc.findAllMatches(find, StudioSession.optMatchCase, StudioSession.optWholeWord);
+        UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        for (int[] m : matches) {
+            StudioExplorerPacket.RangeLockInfo fk = StudioSession.findForeignRangeLockInSpan(doc, selfId, m[0], m[0]);
+            if (fk != null) {
+                ClientToasts.push(Messages.toast("studio.lock.range_denied", fk.startLine() + 1, fk.endLine() + 1, fk.ownerName()));
+                return;
+            }
         }
         int count = doc.replaceAll(find, replace, StudioSession.optMatchCase, StudioSession.optWholeWord);
         if (count == 0) {
@@ -6096,13 +6246,46 @@ public class StudioScreen extends Screen {
     }
 
     private boolean canModifyDocLocally(ScriptDocument doc) {
+        return canModifyDocSpanLocally(doc, affectedFromLine(doc, 0), affectedToLine(doc, 0));
+    }
+
+    private boolean canModifyDocSpanLocally(ScriptDocument doc, int fromLine, int toLine) {
         UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
         StudioExplorerPacket.LockInfo lk = StudioSession.findDocForeignLock(doc, selfId);
         if (lk != null) {
             ClientToasts.push(Messages.toast("studio.lock.denied", lk.ownerName()));
             return false;
         }
+        StudioExplorerPacket.RangeLockInfo rlk = StudioSession.findForeignRangeLockInSpan(doc, selfId, fromLine, toLine);
+        if (rlk != null) {
+            ClientToasts.push(Messages.toast("studio.lock.range_denied", rlk.startLine() + 1, rlk.endLine() + 1, rlk.ownerName()));
+            return false;
+        }
         return true;
+    }
+
+    private int affectedFromLine(ScriptDocument doc, int dirHint) {
+        if (doc == null) return 0;
+        ScriptDocument.Range r = doc.range();
+        if (r != null) return r.fromLine();
+        if (dirHint < 0 && doc.col == 0 && doc.line > 0) return doc.line - 1;
+        return doc.line;
+    }
+
+    private int affectedToLine(ScriptDocument doc, int dirHint) {
+        if (doc == null) return 0;
+        ScriptDocument.Range r = doc.range();
+        if (r != null) return r.toLine();
+        if (dirHint > 0 && doc.line + 1 < doc.lines.size() && doc.col >= doc.lines.get(doc.line).length()) {
+            return doc.line + 1;
+        }
+        return doc.line;
+    }
+
+    private void shiftLocalRanges(ScriptDocument doc, int editLine, int delta, boolean atZero) {
+        if (delta == 0) return;
+        UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        StudioSession.shiftLocalRangeLocks(doc, selfId, editLine, delta, atZero);
     }
 
     private void toolClick(int mx) {
