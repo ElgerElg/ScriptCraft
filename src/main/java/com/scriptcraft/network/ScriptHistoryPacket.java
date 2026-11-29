@@ -77,6 +77,9 @@ public final class ScriptHistoryPacket {
                         }
                     }
                     case DELETE -> {
+                        if (!StudioExplorer.checkWriteAllowed(player, "scripts/" + StudioExplorer.normalizeRel(name), false)) {
+                            return;
+                        }
                         ScriptHistory.delete(name, packet.snapshotId);
                         sendList(player, name);
                     }

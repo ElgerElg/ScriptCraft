@@ -79,13 +79,17 @@ public final class ClientUiSettings {
     private static boolean autoClose = true;
     private static boolean sidebarRight = false;
     private static boolean sidebarOpen = true;
-    private static int sidebarWidth = 156;
+    private static int sidebarWidth = 188;
     private static String language = "ru";
     private static boolean showProfiler = true;
     /** Выбранный цвет курсора/рамки редактора для совместной работы (0 = авто по нику). */
     private static int editorColor = 0;
     /** Развёрнута ли нижняя панель закладок проводника. */
     private static boolean bookmarksOpen = true;
+    /** Режим плиток/миниатюр проводника (true = Сетка ⊞, false = Дерево/Список ☰). */
+    private static boolean explorerGrid = false;
+    /** Активная вкладка Activity Bar проводника: 0 = Файлы, 1 = Структура, 2 = Ассеты, 3 = Корзина. */
+    private static int explorerTab = 0;
 
     /** Закладка клиента в проводнике Studio (файл или папка относительно scriptcraft/). */
     public record Bookmark(String path, boolean dir) {
@@ -352,7 +356,29 @@ public final class ClientUiSettings {
 
     public static void setSidebarWidth(int value) {
         load();
-        sidebarWidth = Math.max(110, Math.min(320, value));
+        sidebarWidth = Math.max(128, Math.min(440, value));
+        save();
+    }
+
+    public static boolean explorerGrid() {
+        load();
+        return explorerGrid;
+    }
+
+    public static void setExplorerGrid(boolean value) {
+        load();
+        explorerGrid = value;
+        save();
+    }
+
+    public static int explorerTab() {
+        load();
+        return explorerTab;
+    }
+
+    public static void setExplorerTab(int tab) {
+        load();
+        explorerTab = Math.max(0, Math.min(3, tab));
         save();
     }
 
@@ -502,11 +528,13 @@ public final class ClientUiSettings {
         autoClose = Boolean.parseBoolean(p.getProperty("autoClose", "true"));
         sidebarRight = Boolean.parseBoolean(p.getProperty("sidebarRight", "false"));
         sidebarOpen = Boolean.parseBoolean(p.getProperty("sidebarOpen", "true"));
-        sidebarWidth = Math.max(110, Math.min(320, parseInt(p.getProperty("sidebarWidth"), sidebarWidth)));
+        sidebarWidth = Math.max(128, Math.min(440, parseInt(p.getProperty("sidebarWidth"), sidebarWidth)));
         language = normalizeLang(p.getProperty("language", language));
         showProfiler = Boolean.parseBoolean(p.getProperty("showProfiler", "true"));
         editorColor = parseInt(p.getProperty("editorColor"), editorColor);
         bookmarksOpen = Boolean.parseBoolean(p.getProperty("bookmarksOpen", "true"));
+        explorerGrid = Boolean.parseBoolean(p.getProperty("explorerGrid", "false"));
+        explorerTab = Math.max(0, Math.min(3, parseInt(p.getProperty("explorerTab"), 0)));
         BOOKMARKS.clear();
         int bmCount = Math.max(0, Math.min(48, parseInt(p.getProperty("bookmark.count"), 0)));
         for (int i = 0; i < bmCount; i++) {
@@ -546,6 +574,8 @@ public final class ClientUiSettings {
             sb.append("showProfiler=").append(showProfiler).append('\n');
             sb.append("editorColor=").append(editorColor).append('\n');
             sb.append("bookmarksOpen=").append(bookmarksOpen).append('\n');
+            sb.append("explorerGrid=").append(explorerGrid).append('\n');
+            sb.append("explorerTab=").append(explorerTab).append('\n');
             sb.append("bookmark.count=").append(BOOKMARKS.size()).append('\n');
             for (int i = 0; i < BOOKMARKS.size(); i++) {
                 Bookmark bm = BOOKMARKS.get(i);

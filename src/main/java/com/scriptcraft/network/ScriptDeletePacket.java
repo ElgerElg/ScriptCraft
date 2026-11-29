@@ -26,8 +26,20 @@ public record ScriptDeletePacket(String name) {
             if (player == null || !StudioAccess.allow(player) || !ScriptPaths.contained(packet.name)) {
                 return;
             }
-            if (ScriptLoader.removeScript(player.createCommandSourceStack(), packet.name) != 0) {
-                StudioRooms.forget(player.getServer(), packet.name, player.getUUID());
+            String rel = "scripts/" + com.scriptcraft.studio.StudioExplorer.normalizeRel(packet.name);
+            if (!com.scriptcraft.studio.StudioExplorer.checkWriteAllowed(player, rel, false)) {
+                return;
+            }
+            try {
+                if (com.scriptcraft.studio.StudioExplorer.moveToTrash(player.getServer(), player, rel)) {
+                    StudioRooms.forget(player.getServer(), packet.name, player.getUUID());
+                    ScriptLoader.reloadAll(player.createCommandSourceStack());
+                    com.scriptcraft.lang.Feedback.toPlayer(player, "studio.trash.moved", rel);
+                }
+            } catch (java.io.IOException e) {
+                if (ScriptLoader.removeScript(player.createCommandSourceStack(), packet.name) != 0) {
+                    StudioRooms.forget(player.getServer(), packet.name, player.getUUID());
+                }
             }
             com.scriptcraft.studio.StudioExplorer.broadcastScriptsAndLog(player.getServer());
             com.scriptcraft.studio.StudioExplorer.broadcastDirs(player.getServer());

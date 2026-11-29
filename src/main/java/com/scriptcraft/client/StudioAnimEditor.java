@@ -13,6 +13,7 @@ import com.scriptcraft.client.StudioAnimModel.Channel;
 import com.scriptcraft.client.StudioAnimModel.EaseCurve;
 import com.scriptcraft.client.StudioAnimModel.KeyPoint;
 import com.scriptcraft.client.StudioAnimModel.KeyRef;
+import com.scriptcraft.client.StudioAnimModel.LoopMode;
 import com.scriptcraft.lang.Messages;
 import com.scriptcraft.network.ModNetwork;
 import com.scriptcraft.network.StudioExplorerPacket;
@@ -87,7 +88,11 @@ public final class StudioAnimEditor {
     private static ToolMode toolMode = ToolMode.ROTATE;
     /** -1 = свободная ось, 0 = X, 1 = Y, 2 = Z. */
     private static int axisLock = -1;
-    private static EaseCurve activeEase = EaseCurve.INOUTSINE;
+    /** Временный Easing только для пустого тика, если пользователь выбрал кривую до создания кадра. */
+    private static EaseCurve pendingEase = null;
+    private static int pendingEaseTick = -1;
+    private static long lastRowClickMs = 0L;
+    private static String lastRowClickKey = "";
 
     // Воспроизведение и таймлайн
     private static boolean playing = false;
@@ -161,6 +166,7 @@ public final class StudioAnimEditor {
     private static boolean openModal = false;
     private static boolean newModal = false;
     private static boolean easeDropdown = false;
+    private static boolean modeDropdown = false;
     private static boolean helpPopup = false;
     private static int openModalScroll = 0;
     private static int easeModalScroll = 0;
@@ -175,6 +181,7 @@ public final class StudioAnimEditor {
     private static int rootX, rootY, rootW, rootH, workY, workH;
     private static int tlTrackX, tlTrackY, tlTrackW, tlTrackH, tlRulerY;
     private static int easeBtnX, easeBtnY, easeBtnW;
+    private static int modeBtnX, modeBtnY, modeBtnW;
 
     /** ownerLayer: 0 = топ-бар / привязанная панель, 1..3 = плавающая панель, 10 = модальное окно. */
     private static int currentLayerTag = 0;
@@ -227,7 +234,10 @@ public final class StudioAnimEditor {
         openModal = false;
         newModal = false;
         easeDropdown = false;
+        modeDropdown = false;
         helpPopup = false;
+        pendingEase = null;
+        pendingEaseTick = -1;
         dragKind = DragKind.NONE;
         activeFieldIdx = -1;
         selectedKeys.clear();
@@ -274,6 +284,7 @@ public final class StudioAnimEditor {
         DOC.beginTick = temp.beginTick;
         DOC.endTick = temp.endTick;
         DOC.stopTick = temp.stopTick;
+        DOC.loopMode = temp.loopMode;
         DOC.looped = temp.looped;
         DOC.returnTick = temp.returnTick;
         DOC.easingBefore = temp.easingBefore;
@@ -470,7 +481,7 @@ public final class StudioAnimEditor {
 
         computeLayout(x, y, w, h);
 
-        boolean popupActive = openModal || newModal || easeDropdown || helpPopup;
+        boolean popupActive = openModal || newModal || easeDropdown || modeDropdown || helpPopup;
         PanelId hoveredFloat = popupActive ? null : topmostFloatingAt(mx, my);
 
         // 1) Верхняя панель
@@ -520,6 +531,8 @@ public final class StudioAnimEditor {
             renderNewModal(g, font, mx, my);
         } else if (easeDropdown) {
             renderEaseDropdown(g, font, mx, my);
+        } else if (modeDropdown) {
+            renderModeDropdown(g, font, mx, my);
         } else if (helpPopup) {
             renderHelpPopup(g, font, mx, my);
         }
@@ -583,14 +596,27 @@ public final class StudioAnimEditor {
         if (!playing) return;
 
         playhead += dtSec * 20f * playbackSpeed;
-        int maxTick = DOC.looped ? Math.max(1, DOC.endTick) : Math.max(DOC.endTick, DOC.stopTick);
-        if (playhead > maxTick) {
-            if (DOC.looped) {
-                int span = Math.max(1, DOC.endTick - DOC.returnTick);
-                playhead = DOC.returnTick + ((playhead - DOC.returnTick) % span);
-            } else {
-                playhead = 0f;
-                playing = false;
+        switch (DOC.loopMode) {
+            case LOOP -> {
+                int maxTick = Math.max(1, DOC.endTick);
+                if (playhead > maxTick) {
+                    int span = Math.max(1, maxTick - DOC.returnTick);
+                    playhead = DOC.returnTick + ((playhead - DOC.returnTick) % span);
+                }
+            }
+            case HOLD_LAST -> {
+                int maxTick = Math.max(1, DOC.endTick);
+                if (playhead >= maxTick) {
+                    playhead = maxTick;
+                    playing = false;
+                }
+            }
+            case ONCE -> {
+                int maxTick = Math.max(DOC.endTick, DOC.stopTick);
+                if (playhead > maxTick) {
+                    playhead = 0f;
+                    playing = false;
+                }
             }
         }
         if (activeFieldIdx < 0) {
@@ -1575,7 +1601,7 @@ public final class StudioAnimEditor {
         int bodyTop = y + 18;
         int bodyBottom = y + h - 1;
         int bodyH = Math.max(20, bodyBottom - bodyTop);
-        int neededH = (selectedBone.bendable ? 208 : 168);
+        int neededH = (selectedBone.bendable ? 228 : 188);
         inspectorMaxScroll = Math.max(0, neededH - bodyH);
         inspectorScroll = Math.max(0, Math.min(inspectorScroll, inspectorMaxScroll));
 
@@ -1612,24 +1638,41 @@ public final class StudioAnimEditor {
         g.fill(x + 5, cy, x + 5 + innerW, cy + 1, EDGE);
         cy += 4;
 
-        g.drawString(font, "Easing:", x + 5, cy + 2, GOLD, false);
-        int graphW = 48;
+        EaseCurve shownEase = currentInspectedEase();
+        String easeHdr = !selectedKeys.isEmpty()
+                ? ("Easing [" + selectedKeys.size() + "◆]:")
+                : (DOC.boneHasKeyAt(selectedBone, curTick) ? ("Easing (T:" + curTick + "):") : "Easing:");
+        int graphW = 46;
         int graphH = 30;
         int graphX = x + 5 + innerW - graphW;
         int graphY = cy;
+        g.drawString(font, trim(font, easeHdr, Math.max(30, graphX - (x + 5) - 2)), x + 5, cy + 2, GOLD, false);
 
         int selW = Math.max(54, graphX - (x + 5) - 4);
         easeBtnX = x + 5;
         easeBtnY = cy + 13;
         easeBtnW = selW;
-        drawClippedBtn(g, font, effMx, effMy, easeBtnX, easeBtnY, easeBtnW, 16, activeEase.name(), "ease:open",
+        drawClippedBtn(g, font, effMx, effMy, easeBtnX, easeBtnY, easeBtnW, 16, shownEase.name() + " ▾", "ease:open",
                 Messages.get("studio.anim.tip.ease"), easeDropdown, ACCENT, bodyTop, bodyBottom);
 
-        renderEaseCurveGraph(g, graphX, graphY, graphW, graphH, activeEase);
+        renderEaseCurveGraph(g, graphX, graphY, graphW, graphH, shownEase);
         cy += graphH + 4;
 
         g.fill(x + 5, cy, x + 5 + innerW, cy + 1, EDGE);
         cy += 4;
+
+        // Свойство анимации: Селект-меню режима проигрывания (Один раз / Остановка на посл. кадре / Цикличная)
+        g.drawString(font, Messages.get("studio.anim.mode.label"), x + 5, cy + 1, MUTED, false);
+        cy += 11;
+        modeBtnX = x + 5;
+        modeBtnY = cy;
+        modeBtnW = innerW;
+        String modeLabel = Messages.get(DOC.loopMode.langKey) + " ▾";
+        int modeCol = DOC.loopMode == LoopMode.LOOP ? GREEN : (DOC.loopMode == LoopMode.HOLD_LAST ? GOLD : ACCENT);
+        drawClippedBtn(g, font, effMx, effMy, modeBtnX, modeBtnY, modeBtnW, 15,
+                modeLabel, "mode:open", Messages.get("studio.anim.tip.mode"), modeDropdown, modeCol, bodyTop, bodyBottom);
+        cy += 18;
+
         int halfW = (innerW - 4) / 2;
         g.drawString(font, "End:", x + 5, cy + 3, MUTED, false);
         int efX = x + 28;
@@ -1641,26 +1684,26 @@ public final class StudioAnimEditor {
         }
 
         int fx = x + 7 + halfW;
-        g.drawString(font, "Fade:", fx, cy + 3, MUTED, false);
-        int ffX = fx + 27;
-        int ffW = Math.max(20, x + 5 + innerW - ffX);
-        fadeField.render(g, font, ffX, cy, ffW, 13, activeFieldIdx == 9, "2", 0xFF0C1119,
-                activeFieldIdx == 9 ? GOLD : EDGE, TEXT, MUTED);
-        if (cy + 13 > bodyTop && cy < bodyBottom) {
-            fieldBoxes.add(new FieldBox(9, ffX, cy, ffW, 13, fadeField, null, currentLayerTag));
-        }
-        cy += 15;
-
-        drawClippedBtn(g, font, effMx, effMy, x + 5, cy, halfW, 14,
-                (DOC.looped ? "☑ " : "☐ ") + Messages.get("studio.anim.loop"),
-                "anim:loop", Messages.get("studio.anim.tip.loop"), DOC.looped, GREEN, bodyTop, bodyBottom);
-        g.drawString(font, "Ret:", fx, cy + 3, MUTED, false);
-        int rfX = fx + 23;
-        int rfW = Math.max(22, x + 5 + innerW - rfX);
-        returnTickField.render(g, font, rfX, cy, rfW, 14, activeFieldIdx == 10, "0", 0xFF0C1119,
-                activeFieldIdx == 10 ? GOLD : EDGE, TEXT, MUTED);
-        if (cy + 14 > bodyTop && cy < bodyBottom) {
-            fieldBoxes.add(new FieldBox(10, rfX, cy, rfW, 14, returnTickField, null, currentLayerTag));
+        if (DOC.loopMode == LoopMode.LOOP) {
+            g.drawString(font, "Ret:", fx, cy + 3, MUTED, false);
+            int rfX = fx + 23;
+            int rfW = Math.max(22, x + 5 + innerW - rfX);
+            returnTickField.render(g, font, rfX, cy, rfW, 13, activeFieldIdx == 10, "0", 0xFF0C1119,
+                    activeFieldIdx == 10 ? GOLD : EDGE, TEXT, MUTED);
+            if (cy + 13 > bodyTop && cy < bodyBottom) {
+                fieldBoxes.add(new FieldBox(10, rfX, cy, rfW, 13, returnTickField, null, currentLayerTag));
+            }
+        } else if (DOC.loopMode == LoopMode.ONCE) {
+            g.drawString(font, "Fade:", fx, cy + 3, MUTED, false);
+            int ffX = fx + 27;
+            int ffW = Math.max(20, x + 5 + innerW - ffX);
+            fadeField.render(g, font, ffX, cy, ffW, 13, activeFieldIdx == 9, "2", 0xFF0C1119,
+                    activeFieldIdx == 9 ? GOLD : EDGE, TEXT, MUTED);
+            if (cy + 13 > bodyTop && cy < bodyBottom) {
+                fieldBoxes.add(new FieldBox(9, ffX, cy, ffW, 13, fadeField, null, currentLayerTag));
+            }
+        } else {
+            g.drawString(font, "⇥ T:" + DOC.endTick, fx + 2, cy + 3, GOLD, false);
         }
 
         g.disableScissor();
@@ -2039,11 +2082,12 @@ public final class StudioAnimEditor {
         easeModalScroll = Math.max(0, Math.min(easeModalScroll, maxSc));
         g.enableScissor(dx + 1, listTop, dx + dw - 1, listBot);
         int ry = listTop - easeModalScroll;
+        EaseCurve curShownEase = currentInspectedEase();
         for (EaseCurve c : all) {
             if (ry + 13 > listTop && ry < listBot) {
                 int visTop = Math.max(listTop, ry);
                 int visBot = Math.min(listBot, ry + 13);
-                boolean on = c == activeEase;
+                boolean on = c == curShownEase;
                 boolean hot = visBot > visTop && hover(mx, my, dx + 2, visTop, dw - 7, visBot - visTop);
                 if (on || hot) g.fill(dx + 2, ry, dx + dw - 5, ry + 13, on ? 0xFF233856 : ROW_HOT);
                 g.drawString(font, c.name(), dx + 6, ry + 2, on ? GOLD : TEXT, false);
@@ -2055,6 +2099,36 @@ public final class StudioAnimEditor {
         }
         g.disableScissor();
         drawMiniScrollbar(g, dx + dw - 4, listTop, listH, easeModalScroll, maxSc);
+        g.pose().popPose();
+    }
+
+    private static void renderModeDropdown(GuiGraphics g, Font font, int mx, int my) {
+        LoopMode[] modes = LoopMode.values();
+        int dw = Math.max(134, modeBtnW);
+        int dh = modes.length * 15 + 6;
+        int dx = Math.max(rootX + 4, Math.min(modeBtnX, rootX + rootW - dw - 6));
+        int dy = (modeBtnY + 16 + dh <= rootY + rootH - 4)
+                ? (modeBtnY + 16)
+                : Math.max(rootY + 24, modeBtnY - dh - 2);
+
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 420);
+        g.fill(dx - 2, dy - 2, dx + dw + 2, dy + dh + 2, 0x77000000);
+        g.fill(dx, dy, dx + dw, dy + dh, 0xF8111722);
+        border(g, dx, dy, dw, dh, GOLD);
+        for (int i = 0; i < modes.length; i++) {
+            LoopMode m = modes[i];
+            int ry = dy + 3 + i * 15;
+            boolean on = m == DOC.loopMode;
+            boolean hot = hover(mx, my, dx + 2, ry, dw - 4, 15);
+            if (on || hot) {
+                g.fill(dx + 2, ry, dx + dw - 2, ry + 15, on ? 0xFF233856 : ROW_HOT);
+                if (on) g.fill(dx + 2, ry + 2, dx + 4, ry + 13, GOLD);
+            }
+            String lbl = Messages.get(m.langKey);
+            g.drawString(font, trim(font, lbl, dw - 14), dx + 8, ry + 4, on ? GOLD : (hot ? 0xFFFFFFFF : TEXT), false);
+            btns.add(new BtnHit(dx + 2, ry, dw - 4, 15, "setmode:" + m.name(), null, currentLayerTag));
+        }
         g.pose().popPose();
     }
 
@@ -2095,7 +2169,7 @@ public final class StudioAnimEditor {
         commitActiveField();
         activeFieldIdx = -1;
 
-        boolean popupActive = openModal || newModal || easeDropdown || helpPopup;
+        boolean popupActive = openModal || newModal || easeDropdown || modeDropdown || helpPopup;
         if (popupActive) {
             for (int i = fieldBoxes.size() - 1; i >= 0; i--) {
                 FieldBox fb = fieldBoxes.get(i);
@@ -2112,7 +2186,7 @@ public final class StudioAnimEditor {
                     return true;
                 }
             }
-            openModal = newModal = easeDropdown = helpPopup = false;
+            openModal = newModal = easeDropdown = modeDropdown = helpPopup = false;
             return true;
         }
 
@@ -2306,8 +2380,6 @@ public final class StudioAnimEditor {
                 }
                 selectedBone = hit.ref.bone();
                 playhead = hit.ref.tick();
-                KeyPoint kp = DOC.track(hit.ref.bone(), hit.ref.channel()).get(hit.ref.tick());
-                if (kp != null) activeEase = kp.ease();
                 syncInspectorFromDoc(true);
 
                 dragKind = DragKind.MOVE_KEYS;
@@ -2321,6 +2393,39 @@ public final class StudioAnimEditor {
                     }
                 }
                 return true;
+            }
+
+            // Двойной клик по пустой строке дорожки таймлайна — создаёт пустой кадр на этом тике!
+            int rowH = 13;
+            int rowCount = expandChannels ? (selectedBone.bendable ? 8 : 6) : BoneId.values().length;
+            int rowIdx = (my - tlTrackY + timelineScrollY) / rowH;
+            int clickTick = xToTick(mx);
+            if (button == 0 && rowIdx >= 0 && rowIdx < rowCount) {
+                String rowKey = (expandChannels ? "ch:" + rowIdx : "bn:" + rowIdx);
+                long nowMs = System.currentTimeMillis();
+                boolean dbl = (nowMs - lastRowClickMs) < 380L && rowKey.equals(lastRowClickKey);
+                lastRowClickMs = nowMs;
+                lastRowClickKey = rowKey;
+                if (!expandChannels) {
+                    selectedBone = BoneId.values()[rowIdx];
+                }
+                if (dbl) {
+                    playing = false;
+                    playhead = clickTick;
+                    if (expandChannels) {
+                        Channel ch = Channel.values()[rowIdx];
+                        DOC.pushUndo();
+                        float curVal = DOC.eval(selectedBone, ch, clickTick);
+                        DOC.putKeyInteractive(selectedBone, ch, clickTick, curVal,
+                                explicitEaseForInteractiveEdit(selectedBone, ch, clickTick));
+                        selectedKeys.clear();
+                        selectedKeys.add(new KeyRef(selectedBone, ch, clickTick));
+                        syncInspectorFromDoc(true);
+                    } else {
+                        insertEmptyKeyframeForBone(selectedBone, clickTick);
+                    }
+                    return true;
+                }
             }
 
             if (!Screen.hasShiftDown()) {
@@ -2464,7 +2569,9 @@ public final class StudioAnimEditor {
                     float factor = scrubChannel.angle ? 0.5f : 0.08f;
                     if (Screen.hasShiftDown()) factor *= 0.2f;
                     float next = scrubInitVal + (mx - dragStartX) * factor;
-                    DOC.putKey(selectedBone, scrubChannel, Math.round(playhead), next, activeEase);
+                    int t = Math.round(playhead);
+                    DOC.putKeyInteractive(selectedBone, scrubChannel, t, next,
+                            explicitEaseForInteractiveEdit(selectedBone, scrubChannel, t));
                     syncInspectorFromDoc(true);
                 }
                 return true;
@@ -2598,8 +2705,8 @@ public final class StudioAnimEditor {
         }
 
         if (key == GLFW.GLFW_KEY_ESCAPE) {
-            if (openModal || newModal || easeDropdown || helpPopup) {
-                openModal = newModal = easeDropdown = helpPopup = false;
+            if (openModal || newModal || easeDropdown || modeDropdown || helpPopup) {
+                openModal = newModal = easeDropdown = modeDropdown = helpPopup = false;
                 return true;
             }
             if (axisLock >= 0) {
@@ -2623,7 +2730,7 @@ public final class StudioAnimEditor {
         }
         if (ctrl && key == GLFW.GLFW_KEY_M) {
             DOC.pushUndo();
-            DOC.mirrorPoseAt(Math.round(playhead), activeEase);
+            DOC.mirrorPoseAt(Math.round(playhead), EaseCurve.INOUTSINE);
             syncInspectorFromDoc(true);
             ClientToasts.push(Messages.toast("studio.anim.mirrored"));
             return true;
@@ -2744,8 +2851,18 @@ public final class StudioAnimEditor {
             } else if ("reset".equals(sub)) {
                 resetBoneAtPlayhead(selectedBone);
             } else {
-                selectedBone = BoneId.valueOf(sub);
-                syncInspectorFromDoc(true);
+                BoneId clickedBone = BoneId.valueOf(sub);
+                long nowMs = System.currentTimeMillis();
+                String rowKey = "bone_row:" + sub;
+                boolean dbl = (nowMs - lastRowClickMs) < 380L && rowKey.equals(lastRowClickKey);
+                lastRowClickMs = nowMs;
+                lastRowClickKey = rowKey;
+                selectedBone = clickedBone;
+                if (dbl) {
+                    insertEmptyKeyframeForBone(clickedBone, Math.round(playhead));
+                } else {
+                    syncInspectorFromDoc(true);
+                }
             }
             return;
         }
@@ -2758,9 +2875,11 @@ public final class StudioAnimEditor {
             float dir = "+".equals(p[1]) ? 1f : -1f;
             if (Screen.hasShiftDown()) dir *= 0.2f;
             Channel ch = Channel.valueOf(p[2]);
+            int t = Math.round(playhead);
             DOC.pushUndo();
             float cur = DOC.eval(selectedBone, ch, playhead);
-            DOC.putKey(selectedBone, ch, Math.round(playhead), cur + dir * ch.step, activeEase);
+            DOC.putKeyInteractive(selectedBone, ch, t, cur + dir * ch.step,
+                    explicitEaseForInteractiveEdit(selectedBone, ch, t));
             syncInspectorFromDoc(true);
             return;
         }
@@ -2771,23 +2890,50 @@ public final class StudioAnimEditor {
             if (DOC.track(selectedBone, ch).containsKey(t)) {
                 DOC.removeKey(selectedBone, ch, t);
             } else {
-                DOC.putKey(selectedBone, ch, t, DOC.eval(selectedBone, ch, playhead), activeEase);
+                DOC.putKeyInteractive(selectedBone, ch, t, DOC.eval(selectedBone, ch, playhead),
+                        explicitEaseForInteractiveEdit(selectedBone, ch, t));
             }
             syncInspectorFromDoc(true);
             return;
         }
         if (id.startsWith("setease:")) {
-            activeEase = EaseCurve.valueOf(id.substring("setease:".length()));
+            EaseCurve picked = EaseCurve.valueOf(id.substring("setease:".length()));
+            int curTick = Math.round(playhead);
             if (!selectedKeys.isEmpty()) {
                 DOC.pushUndo();
                 for (KeyRef r : selectedKeys) {
                     KeyPoint kp = DOC.track(r.bone(), r.channel()).get(r.tick());
                     if (kp != null) {
-                        DOC.putKey(r.bone(), r.channel(), r.tick(), kp.value(), activeEase);
+                        DOC.putKey(r.bone(), r.channel(), r.tick(), kp.value(), picked);
                     }
                 }
+                pendingEase = null;
+                pendingEaseTick = -1;
+            } else if (DOC.boneHasKeyAt(selectedBone, curTick)) {
+                DOC.pushUndo();
+                selectedKeys.clear();
+                for (Channel ch : Channel.values()) {
+                    KeyPoint kp = DOC.track(selectedBone, ch).get(curTick);
+                    if (kp != null) {
+                        DOC.putKey(selectedBone, ch, curTick, kp.value(), picked);
+                        selectedKeys.add(new KeyRef(selectedBone, ch, curTick));
+                    }
+                }
+                pendingEase = null;
+                pendingEaseTick = -1;
+            } else {
+                pendingEase = picked;
+                pendingEaseTick = curTick;
             }
             easeDropdown = false;
+            return;
+        }
+        if (id.startsWith("setmode:")) {
+            LoopMode pickedMode = LoopMode.valueOf(id.substring("setmode:".length()));
+            DOC.pushUndo();
+            DOC.setLoopMode(pickedMode);
+            modeDropdown = false;
+            syncInspectorFromDoc(true);
             return;
         }
         if (id.startsWith("openfile:")) {
@@ -2809,26 +2955,26 @@ public final class StudioAnimEditor {
         switch (id) {
             case "file:open" -> {
                 openModal = !openModal;
-                newModal = easeDropdown = helpPopup = false;
+                newModal = easeDropdown = modeDropdown = helpPopup = false;
                 if (openModal) requestServerFiles();
             }
             case "file:new" -> {
                 newModal = !newModal;
-                openModal = easeDropdown = helpPopup = false;
+                openModal = easeDropdown = modeDropdown = helpPopup = false;
                 newNsField.setValue(DOC.namespace);
                 newNameField.setValue("new_anim");
                 activeFieldIdx = 13;
                 newNameField.selectAll();
             }
             case "file:save" -> saveCurrentToServer();
-            case "modal:close" -> openModal = newModal = easeDropdown = helpPopup = false;
+            case "modal:close" -> openModal = newModal = easeDropdown = modeDropdown = helpPopup = false;
             case "modal:refresh" -> requestServerFiles();
             case "modal:create_confirm" -> confirmCreateNew();
             case "tool:rot" -> toolMode = ToolMode.ROTATE;
             case "tool:pos" -> toolMode = ToolMode.MOVE;
             case "pose:mirror" -> {
                 DOC.pushUndo();
-                DOC.mirrorPoseAt(Math.round(playhead), activeEase);
+                DOC.mirrorPoseAt(Math.round(playhead), EaseCurve.INOUTSINE);
                 syncInspectorFromDoc(true);
                 ClientToasts.push(Messages.toast("studio.anim.mirrored"));
             }
@@ -2836,16 +2982,20 @@ public final class StudioAnimEditor {
             case "vp:reset_cam" -> resetCamera();
             case "ui:help" -> {
                 helpPopup = !helpPopup;
-                openModal = newModal = easeDropdown = false;
+                openModal = newModal = easeDropdown = modeDropdown = false;
             }
             case "ease:open" -> {
                 easeDropdown = !easeDropdown;
-                openModal = newModal = helpPopup = false;
+                openModal = newModal = modeDropdown = helpPopup = false;
+            }
+            case "mode:open" -> {
+                modeDropdown = !modeDropdown;
+                openModal = newModal = easeDropdown = helpPopup = false;
             }
             case "anim:loop" -> {
                 DOC.pushUndo();
-                DOC.looped = !DOC.looped;
-                DOC.touch();
+                LoopMode[] ms = LoopMode.values();
+                DOC.setLoopMode(ms[(DOC.loopMode.ordinal() + 1) % ms.length]);
             }
             case "tl:play" -> togglePlay();
             case "tl:stop" -> {
@@ -2925,11 +3075,13 @@ public final class StudioAnimEditor {
         DOC.namespace = ns;
         DOC.fileName = nm;
         DOC.displayName = nm;
-        DOC.beginTick = 2;
+        DOC.beginTick = 0;
         DOC.endTick = 40;
         DOC.stopTick = 45;
+        DOC.loopMode = LoopMode.ONCE;
         DOC.looped = false;
         DOC.returnTick = 0;
+        DOC.easingBefore = true;
         DOC.uuid = java.util.UUID.randomUUID();
         DOC.markSaved();
         playhead = 0f;
@@ -3007,13 +3159,15 @@ public final class StudioAnimEditor {
 
         if (dragGizmoHandle == 3 && selectedBone.bendable) {
             float along = dx * dragJacX[3] + dy * dragJacY[3];
-            DOC.putKey(selectedBone, Channel.BEND_ANG, tick, dragInitA + along * 1.15f, activeEase);
+            DOC.putKeyInteractive(selectedBone, Channel.BEND_ANG, tick, dragInitA + along * 1.15f,
+                    explicitEaseForInteractiveEdit(selectedBone, Channel.BEND_ANG, tick));
             syncInspectorFromDoc(true);
             return;
         }
         if (dragGizmoHandle == 4 && selectedBone.bendable) {
             float along = dx * dragJacX[4] + dy * dragJacY[4];
-            DOC.putKey(selectedBone, Channel.BEND_DIR, tick, dragInitB + along * 1.4f, activeEase);
+            DOC.putKeyInteractive(selectedBone, Channel.BEND_DIR, tick, dragInitB + along * 1.4f,
+                    explicitEaseForInteractiveEdit(selectedBone, Channel.BEND_DIR, tick));
             syncInspectorFromDoc(true);
             return;
         }
@@ -3039,7 +3193,8 @@ public final class StudioAnimEditor {
                 float sign = (toolMode == ToolMode.MOVE && a == 2) ? -1f : 1f;
                 deltaParam = along * sign * (chs[a].angle ? 1.1f : 0.14f);
             }
-            DOC.putKey(selectedBone, chs[a], tick, inits[a] + deltaParam, activeEase);
+            DOC.putKeyInteractive(selectedBone, chs[a], tick, inits[a] + deltaParam,
+                    explicitEaseForInteractiveEdit(selectedBone, chs[a], tick));
             syncInspectorFromDoc(true);
             return;
         }
@@ -3048,12 +3203,16 @@ public final class StudioAnimEditor {
             int horzIdx = (dragJacX[0] * dragJacX[0] + dragJacY[0] * dragJacY[0])
                     >= (dragJacX[2] * dragJacX[2] + dragJacY[2] * dragJacY[2]) ? 0 : 2;
             float[] d = solve2x2(dragJacX[horzIdx], dragJacY[horzIdx], dragJacX[1], dragJacY[1], dx, dy, 0.08f);
-            DOC.putKey(selectedBone, chs[horzIdx], tick, inits[horzIdx] + d[0], activeEase);
-            DOC.putKey(selectedBone, Channel.POS_Y, tick, dragInitB + d[1], activeEase);
+            DOC.putKeyInteractive(selectedBone, chs[horzIdx], tick, inits[horzIdx] + d[0],
+                    explicitEaseForInteractiveEdit(selectedBone, chs[horzIdx], tick));
+            DOC.putKeyInteractive(selectedBone, Channel.POS_Y, tick, dragInitB + d[1],
+                    explicitEaseForInteractiveEdit(selectedBone, Channel.POS_Y, tick));
         } else {
             float[] d = solve2x2(dragJacX[0], dragJacY[0], dragJacX[2], dragJacY[2], dx, dy, 0.65f);
-            DOC.putKey(selectedBone, Channel.ROT_X, tick, dragInitA + d[0], activeEase);
-            DOC.putKey(selectedBone, Channel.ROT_Z, tick, dragInitC + d[1], activeEase);
+            DOC.putKeyInteractive(selectedBone, Channel.ROT_X, tick, dragInitA + d[0],
+                    explicitEaseForInteractiveEdit(selectedBone, Channel.ROT_X, tick));
+            DOC.putKeyInteractive(selectedBone, Channel.ROT_Z, tick, dragInitC + d[1],
+                    explicitEaseForInteractiveEdit(selectedBone, Channel.ROT_Z, tick));
         }
         syncInspectorFromDoc(true);
     }
@@ -3079,18 +3238,24 @@ public final class StudioAnimEditor {
             if (!selectedBone.bendable && ch.isBend()) return;
             Float val = parseFloatSafe(channelFields[activeFieldIdx].value());
             if (val != null) {
+                int t = Math.round(playhead);
                 float cur = DOC.eval(selectedBone, ch, playhead);
-                if (Math.abs(val - cur) > 0.001f || !DOC.track(selectedBone, ch).containsKey(Math.round(playhead))) {
+                if (Math.abs(val - cur) > 0.001f || !DOC.track(selectedBone, ch).containsKey(t)) {
                     DOC.pushUndo();
-                    DOC.putKey(selectedBone, ch, Math.round(playhead), val, activeEase);
+                    DOC.putKeyInteractive(selectedBone, ch, t, val,
+                            explicitEaseForInteractiveEdit(selectedBone, ch, t));
                 }
             }
         } else if (activeFieldIdx == 8) {
             Integer v = parseIntSafe(endTickField.value());
             if (v != null && v >= 1) {
                 DOC.pushUndo();
+                int fadeSpan = Math.max(2, DOC.stopTick - DOC.endTick);
                 DOC.endTick = Math.min(2400, v);
-                DOC.stopTick = Math.max(DOC.endTick + 1, DOC.endTick + Math.max(1, DOC.beginTick));
+                DOC.stopTick = DOC.endTick + fadeSpan;
+                if (DOC.loopMode == LoopMode.HOLD_LAST) {
+                    DOC.returnTick = DOC.endTick;
+                }
                 DOC.touch();
             }
         } else if (activeFieldIdx == 9) {
@@ -3153,23 +3318,59 @@ public final class StudioAnimEditor {
         }
     }
 
-    private static void insertKeyframesForBone(BoneId bone) {
-        DOC.pushUndo();
-        int t = Math.round(playhead);
-        DOC.putKey(bone, Channel.ROT_X, t, DOC.eval(bone, Channel.ROT_X, playhead), activeEase);
-        DOC.putKey(bone, Channel.ROT_Y, t, DOC.eval(bone, Channel.ROT_Y, playhead), activeEase);
-        DOC.putKey(bone, Channel.ROT_Z, t, DOC.eval(bone, Channel.ROT_Z, playhead), activeEase);
-        if (bone.bendable && (DOC.hasKeys(bone, Channel.BEND_ANG) || DOC.hasKeys(bone, Channel.BEND_DIR))) {
-            DOC.putKey(bone, Channel.BEND_DIR, t, DOC.eval(bone, Channel.BEND_DIR, playhead), activeEase);
-            DOC.putKey(bone, Channel.BEND_ANG, t, DOC.eval(bone, Channel.BEND_ANG, playhead), activeEase);
+    private static EaseCurve currentInspectedEase() {
+        if (!selectedKeys.isEmpty()) {
+            for (KeyRef r : selectedKeys) {
+                KeyPoint kp = DOC.track(r.bone(), r.channel()).get(r.tick());
+                if (kp != null) return kp.ease();
+            }
         }
-        if (toolMode == ToolMode.MOVE
-                || DOC.hasKeys(bone, Channel.POS_X) || DOC.hasKeys(bone, Channel.POS_Y) || DOC.hasKeys(bone, Channel.POS_Z)) {
-            DOC.putKey(bone, Channel.POS_X, t, DOC.eval(bone, Channel.POS_X, playhead), activeEase);
-            DOC.putKey(bone, Channel.POS_Y, t, DOC.eval(bone, Channel.POS_Y, playhead), activeEase);
-            DOC.putKey(bone, Channel.POS_Z, t, DOC.eval(bone, Channel.POS_Z, playhead), activeEase);
+        int curTick = Math.round(playhead);
+        for (Channel ch : Channel.values()) {
+            KeyPoint kp = DOC.track(selectedBone, ch).get(curTick);
+            if (kp != null) return kp.ease();
+        }
+        if (pendingEase != null && pendingEaseTick == curTick) {
+            return pendingEase;
+        }
+        return EaseCurve.INOUTSINE;
+    }
+
+    private static EaseCurve explicitEaseForInteractiveEdit(BoneId bone, Channel ch, int tick) {
+        if (DOC.track(bone, ch).containsKey(tick)) {
+            return null; // сохраняем собственный Easing уже существующего кадра
+        }
+        if (pendingEase != null && pendingEaseTick == tick) {
+            return pendingEase;
+        }
+        return EaseCurve.INOUTSINE;
+    }
+
+    private static void insertEmptyKeyframeForBone(BoneId bone, int tick) {
+        DOC.pushUndo();
+        int t = Math.max(0, tick);
+        selectedKeys.clear();
+        Channel[] base = toolMode == ToolMode.MOVE
+                ? new Channel[]{Channel.POS_X, Channel.POS_Y, Channel.POS_Z}
+                : new Channel[]{Channel.ROT_X, Channel.ROT_Y, Channel.ROT_Z};
+        for (Channel ch : base) {
+            float curVal = DOC.eval(bone, ch, t);
+            DOC.putKeyInteractive(bone, ch, t, curVal, explicitEaseForInteractiveEdit(bone, ch, t));
+            selectedKeys.add(new KeyRef(bone, ch, t));
+        }
+        for (Channel ch : Channel.values()) {
+            if (!bone.bendable && ch.isBend()) continue;
+            if (DOC.hasKeys(bone, ch) && !DOC.track(bone, ch).containsKey(t)) {
+                float curVal = DOC.eval(bone, ch, t);
+                DOC.putKeyInteractive(bone, ch, t, curVal, explicitEaseForInteractiveEdit(bone, ch, t));
+                selectedKeys.add(new KeyRef(bone, ch, t));
+            }
         }
         syncInspectorFromDoc(true);
+    }
+
+    private static void insertKeyframesForBone(BoneId bone) {
+        insertEmptyKeyframeForBone(bone, Math.round(playhead));
     }
 
     private static void resetBoneAtPlayhead(BoneId bone) {
@@ -3177,7 +3378,7 @@ public final class StudioAnimEditor {
         int t = Math.round(playhead);
         for (Channel ch : Channel.values()) {
             if (DOC.hasKeys(bone, ch)) {
-                DOC.putKey(bone, ch, t, 0f, activeEase);
+                DOC.putKeyInteractive(bone, ch, t, 0f, explicitEaseForInteractiveEdit(bone, ch, t));
             }
         }
         syncInspectorFromDoc(true);
@@ -3227,7 +3428,9 @@ public final class StudioAnimEditor {
             for (BoneId b : BoneId.values()) {
                 for (Channel ch : Channel.values()) {
                     if (DOC.hasKeys(b, ch)) {
-                        keyClipboard.add(new CopiedKey(b, ch, 0, DOC.eval(b, ch, t), activeEase));
+                        KeyPoint kp = DOC.track(b, ch).get(t);
+                        EaseCurve ec = kp != null ? kp.ease() : EaseCurve.INOUTSINE;
+                        keyClipboard.add(new CopiedKey(b, ch, 0, DOC.eval(b, ch, t), ec));
                     }
                 }
             }

@@ -38,8 +38,8 @@ public final class StudioSession {
     public static boolean placed;
     public static int x;
     public static int y;
-    public static int w = 780;
-    public static int h = 460;
+    public static int w = 880;
+    public static int h = 510;
     /** Настройки редактора (переключатели в плавающей панели). */
     public static boolean optSyntax = true;
     public static boolean optQuoteColors = true;
@@ -95,6 +95,13 @@ public final class StudioSession {
     public static List<StudioExplorerPacket.Entry> explorerEntries = List.of();
     public static List<StudioExplorerPacket.ActiveEditor> activeEditors = List.of();
     public static List<StudioExplorerPacket.PeerPresence> explorerPeers = List.of();
+    /** Полное дерево проекта, персистентные блокировки и корзина .trash/ (Explorer 2.0). */
+    public static List<StudioExplorerPacket.TreeItem> projectTree = List.of();
+    public static final Map<String, StudioExplorerPacket.LockInfo> explorerLocks = new LinkedHashMap<>();
+    public static List<StudioExplorerPacket.TrashItem> explorerTrash = List.of();
+    public static boolean canAdminUnlock = false;
+    public static final java.util.Set<String> expandedDirs = new java.util.LinkedHashSet<>(List.of("scripts", "resources"));
+    public static final List<String> visibleExplorerOrder = new ArrayList<>();
     public static final Deque<String> dirBack = new ArrayDeque<>();
     public static final Deque<String> dirForward = new ArrayDeque<>();
     public static String selectedExplorerPath;
@@ -138,6 +145,14 @@ public final class StudioSession {
         explorerEntries = List.of();
         activeEditors = List.of();
         explorerPeers = List.of();
+        projectTree = List.of();
+        explorerLocks.clear();
+        explorerTrash = List.of();
+        canAdminUnlock = false;
+        expandedDirs.clear();
+        expandedDirs.add("scripts");
+        expandedDirs.add("resources");
+        visibleExplorerOrder.clear();
         dirBack.clear();
         dirForward.clear();
         selectedExplorerPath = null;
@@ -297,9 +312,33 @@ public final class StudioSession {
         explorerDir = view.dir() == null ? "" : view.dir();
         explorerEntries = List.copyOf(view.entries());
         activeEditors = List.copyOf(view.editors());
-        java.util.Set<String> valid = new java.util.HashSet<>();
-        for (StudioExplorerPacket.Entry e : explorerEntries) {
-            valid.add(explorerDir.isEmpty() ? e.name() : explorerDir + "/" + e.name());
+        if (projectTree.isEmpty()) {
+            java.util.Set<String> valid = new java.util.HashSet<>();
+            for (StudioExplorerPacket.Entry e : explorerEntries) {
+                valid.add(explorerDir.isEmpty() ? e.name() : explorerDir + "/" + e.name());
+            }
+            selectedExplorerPaths.retainAll(valid);
+            if (selectedExplorerPath != null && !valid.contains(selectedExplorerPath)) {
+                selectedExplorerPath = selectedExplorerPaths.stream().reduce((a, b) -> b).orElse(null);
+            }
+            if (explorerAnchorPath != null && !valid.contains(explorerAnchorPath)) {
+                explorerAnchorPath = selectedExplorerPath;
+            }
+        }
+    }
+
+    public static void acceptExplorerTree(StudioExplorerPacket.TreeSnapshot snap) {
+        if (snap == null) return;
+        projectTree = List.copyOf(snap.items());
+        explorerLocks.clear();
+        for (StudioExplorerPacket.LockInfo lk : snap.locks()) {
+            explorerLocks.put(lk.path(), lk);
+        }
+        explorerTrash = List.copyOf(snap.trash());
+        canAdminUnlock = snap.canAdminUnlock();
+        java.util.Set<String> valid = new java.util.HashSet<>(projectTree.size());
+        for (StudioExplorerPacket.TreeItem it : projectTree) {
+            valid.add(it.path());
         }
         selectedExplorerPaths.retainAll(valid);
         if (selectedExplorerPath != null && !valid.contains(selectedExplorerPath)) {
@@ -308,6 +347,39 @@ public final class StudioSession {
         if (explorerAnchorPath != null && !valid.contains(explorerAnchorPath)) {
             explorerAnchorPath = selectedExplorerPath;
         }
+    }
+
+    /** Возвращает прямую или унаследованную от родительской папки блокировку для пути (либо null). */
+    public static StudioExplorerPacket.LockInfo findLock(String rawPath) {
+        if (rawPath == null || rawPath.isEmpty() || explorerLocks.isEmpty()) return null;
+        String cur = com.scriptcraft.studio.StudioExplorer.normalizeRel(rawPath);
+        while (!cur.isEmpty()) {
+            StudioExplorerPacket.LockInfo lk = explorerLocks.get(cur);
+            if (lk != null) return lk;
+            int sl = cur.lastIndexOf('/');
+            cur = sl < 0 ? "" : cur.substring(0, sl);
+        }
+        return null;
+    }
+
+    public static StudioExplorerPacket.LockInfo findDocForeignLock(ScriptDocument doc, java.util.UUID selfId) {
+        if (doc == null || doc.name == null) return null;
+        String rel = doc.name.startsWith("@")
+                ? doc.name.substring(1)
+                : ("scripts/" + doc.name);
+        StudioExplorerPacket.LockInfo lk = findLock(rel);
+        if (lk != null && (selfId == null || !lk.ownerId().equals(selfId))) {
+            return lk;
+        }
+        return null;
+    }
+
+    public static boolean isTreeDir(String fullPath) {
+        if (fullPath == null || fullPath.isEmpty()) return true;
+        for (StudioExplorerPacket.TreeItem it : projectTree) {
+            if (it.path().equals(fullPath)) return it.dir();
+        }
+        return false;
     }
 
     public static void clearExplorerSelection() {
@@ -375,6 +447,9 @@ public final class StudioSession {
     }
 
     public static List<String> currentExplorerFullPaths() {
+        if (!visibleExplorerOrder.isEmpty()) {
+            return List.copyOf(visibleExplorerOrder);
+        }
         String cur = explorerDir == null ? "" : explorerDir;
         List<String> out = new ArrayList<>(explorerEntries.size());
         for (StudioExplorerPacket.Entry e : explorerEntries) {
@@ -413,6 +488,10 @@ public final class StudioSession {
         }
         if ("$anim_open".equals(view.renamedFrom())) {
             StudioAnimEditor.acceptLoadedJson(view.path(), new String(view.data(), StandardCharsets.UTF_8));
+            return;
+        }
+        if ("$inline_audio".equals(view.renamedFrom())) {
+            StudioAudioPlayer.acceptInlineBytes(view.path(), view.data());
             return;
         }
         if ("$read_error".equals(view.renamedFrom())) {

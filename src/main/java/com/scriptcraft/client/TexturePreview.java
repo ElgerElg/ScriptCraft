@@ -55,6 +55,41 @@ public final class TexturePreview {
         }
     }
 
+    /** Загружает превью текстуры по пути из проводника Studio (из локального кэша клиента или папки scriptcraft/). */
+    public static Image lookupExplorer(String relPath) {
+        if (relPath == null || relPath.isEmpty()) return null;
+        String norm = relPath.replace('\\', '/');
+        if (norm.startsWith("resources/assets/")) {
+            String rest = norm.substring("resources/assets/".length());
+            int sl = rest.indexOf('/');
+            if (sl > 0) {
+                return lookup(rest.substring(0, sl) + ":" + rest.substring(sl + 1));
+            }
+        }
+        String key = "@exp:" + norm;
+        if (FOUND.containsKey(key)) return FOUND.get(key);
+        if (MISSING.containsKey(key)) return null;
+        try {
+            Path direct = ModPaths.root().resolve(norm).normalize();
+            if (!direct.startsWith(ModPaths.root().normalize()) || !Files.isRegularFile(direct)) {
+                MISSING.put(key, Boolean.TRUE);
+                return null;
+            }
+            try (var in = Files.newInputStream(direct)) {
+                NativeImage image = NativeImage.read(in);
+                @SuppressWarnings("removal")
+                ResourceLocation id = new ResourceLocation(ScriptCraft.MODID, "preview/" + (seq++));
+                Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
+                Image info = new Image(id, image.getWidth(), image.getHeight());
+                FOUND.put(key, info);
+                return info;
+            }
+        } catch (Exception e) {
+            MISSING.put(key, Boolean.TRUE);
+            return null;
+        }
+    }
+
     private static Path resolve(String token) {
         String raw = token.replace('\\', '/').replace("\"", "");
         if (raw.startsWith("assets/")) {

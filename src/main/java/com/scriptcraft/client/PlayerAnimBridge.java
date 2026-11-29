@@ -164,8 +164,21 @@ public final class PlayerAnimBridge {
         builder.beginTick = Math.max(0, doc.beginTick);
         builder.endTick = Math.max(1, doc.endTick);
         builder.stopTick = Math.max(builder.endTick + 1, doc.stopTick);
-        builder.isLooped = doc.looped;
-        builder.returnTick = Math.max(0, Math.min(builder.endTick, doc.returnTick));
+        builder.extraData.put("loopMode", doc.loopMode.name());
+        switch (doc.loopMode) {
+            case ONCE -> {
+                builder.isLooped = false;
+                builder.returnTick = 0;
+            }
+            case HOLD_LAST -> {
+                builder.isLooped = true;
+                builder.returnTick = builder.endTick;
+            }
+            case LOOP -> {
+                builder.isLooped = true;
+                builder.returnTick = Math.max(0, Math.min(builder.endTick - 1, doc.returnTick));
+            }
+        }
         builder.isEasingBefore = doc.easingBefore;
 
         for (StudioAnimModel.BoneId bone : StudioAnimModel.BoneId.values()) {
@@ -227,6 +240,9 @@ public final class PlayerAnimBridge {
         out.stopTick = Math.max(out.endTick + 1, anim.stopTick);
         out.looped = anim.isInfinite;
         out.returnTick = Math.max(0, anim.returnToTick);
+        String rawLm = anim.extraData != null && anim.extraData.get("loopMode") instanceof String s ? s : null;
+        out.loopMode = StudioAnimModel.LoopMode.parse(rawLm, out.looped, out.returnTick, out.endTick);
+        out.looped = out.loopMode != StudioAnimModel.LoopMode.ONCE;
         out.easingBefore = anim.isEasingBefore;
         out.uuid = anim.getUuid();
         if (anim.extraData != null) {
@@ -253,6 +269,7 @@ public final class PlayerAnimBridge {
                 extractState(sc.bend, out, bone, StudioAnimModel.Channel.BEND_ANG, true);
             }
         }
+        out.normalizeToEasingBefore();
         return true;
     }
 

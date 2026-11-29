@@ -5452,6 +5452,50 @@ public final class StudioGuiEditor {
         syncLiveIfNeeded(doc);
     }
 
+    /** Добавление виджета Image перетаскиванием .png файла прямо из проводника Studio на холст GUI/HUD. */
+    public static boolean dropImageFromExplorer(ScriptDocument doc, String texId, int imgW, int imgH, int screenMx, int screenMy) {
+        if (doc == null || texId == null || texId.isBlank()) return false;
+        ensureSynced(doc);
+        if (screens.isEmpty()) {
+            ParsedScreenBlock created = createDefaultScreen(doc);
+            created.title = "menu_1";
+            screens.add(created);
+            activeScreenIdx = 0;
+        }
+        ParsedScreenBlock scr = activeScreen();
+        if (scr == null) return false;
+        pushUndo();
+        GuiNode n = new GuiNode();
+        n.kind = "image";
+        int topLayer = 0;
+        for (GuiNode existing : scr.nodes) topLayer = Math.max(topLayer, existing.layer);
+        n.layer = layerFilter != null ? layerFilter : Math.max(1, topLayer);
+        n.id = "image_" + (scr.nodes.size() + 1);
+        n.text = texId;
+        int w = imgW > 0 ? Math.max(12, Math.min(160, imgW)) : 32;
+        int h = imgH > 0 ? Math.max(12, Math.min(160, imgH)) : 32;
+        n.w = w;
+        n.h = h;
+        n.texW = imgW > 0 ? imgW : w;
+        n.texH = imgH > 0 ? imgH : h;
+        n.anchor = Anchor.CENTER;
+        if (effScale > 0.05f && stageW > 0 && stageH > 0) {
+            int vmx = Math.round((screenMx - stageX) / effScale) - w / 2;
+            int vmy = Math.round((screenMy - stageY) / effScale) - h / 2;
+            int baseX = n.anchor.resolveX(virtualW, w, 0);
+            int baseY = n.anchor.resolveY(virtualH, h, 0);
+            n.x = snapToGrid && gridSize > 0 ? Math.round((vmx - baseX) / (float) gridSize) * gridSize : (vmx - baseX);
+            n.y = snapToGrid && gridSize > 0 ? Math.round((vmy - baseY) / (float) gridSize) * gridSize : (vmy - baseY);
+        }
+        scr.nodes.add(n);
+        selectedNodeIdx = scr.nodes.size() - 1;
+        selectedNodes.clear();
+        selectedNodes.add(selectedNodeIdx);
+        dirtyOnCanvas = true;
+        syncLiveIfNeeded(doc);
+        return true;
+    }
+
     private static void duplicateSelected(ScriptDocument doc) {
         ParsedScreenBlock scr = activeScreen();
         GuiNode sel = selectedNode();

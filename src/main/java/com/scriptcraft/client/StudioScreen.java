@@ -126,6 +126,21 @@ public class StudioScreen extends Screen {
     private int acX, acY, acW, acH;
     private final List<SidebarHit> sidebarHits = new ArrayList<>();
     private final List<BookmarkHit> bookmarkHits = new ArrayList<>();
+    private final List<OutlineHit> outlineHits = new ArrayList<>();
+    private final List<AssetGroupHit> assetGroupHits = new ArrayList<>();
+    private final List<TrashHit> trashHits = new ArrayList<>();
+    private final java.util.Set<StudioExplorerHelper.AssetGroup> collapsedAssetGroups = new java.util.LinkedHashSet<>();
+    private final StudioTextField expFilterField = new StudioTextField().maxLength(96);
+    private boolean expFilterFocused = false;
+    private int sbFilterX = -1000, sbFilterY = -1000, sbFilterW = 0, sbFilterClearX = -1000;
+    private int sbGridBtnX = -1000, sbLockBtnX = -1000, sbQuickBtnX = -1000, sbHeadY = -1000;
+    private int sbTrashClearX = -1000, sbTrashClearY = -1000, sbTrashClearW = 0;
+    private int sbActX = -1000;
+    private final int[] sbActY = new int[]{-1000, -1000, -1000, -1000};
+    private String expHoverPath = "";
+    private boolean expHoverDir = false;
+    private long expHoverSinceMs = 0L;
+    private int expHoverAnchorY = 0;
     private int bmDockY = -1000, bmDockH = 0, bmHeadY = -1000, bmAddX = -1000;
     private int bmScroll = 0, bmMaxScroll = 0;
     private int lastRenderMx, lastRenderMy;
@@ -134,12 +149,22 @@ public class StudioScreen extends Screen {
 
     private record BookmarkHit(int y, int h, String path, boolean dir, int delX) {
     }
+
+    private record OutlineHit(int y, int h, int line0) {
+    }
+
+    private record AssetGroupHit(int y, int h, StudioExplorerHelper.AssetGroup group) {
+    }
+
+    private record TrashHit(int y, int h, String id, int restoreX, int purgeX) {
+    }
     private final List<PeerHeadHit> peerHeadHits = new ArrayList<>();
     private final List<HotkeyHit> hotkeyHits = new ArrayList<>();
     private int hkResetX, hkResetY, hkResetW;
     private int setAcX, setAcY, setAutoX, setAutoY, setSbLeftX, setSbRightX, setSbY, setLangRuX, setLangEnX, setLangY;
 
-    private record SidebarHit(int y, int h, String fullPath, boolean dir, boolean parent, int toggleX, int animX) {
+    private record SidebarHit(int x, int y, int w, int h, String fullPath, String toggleDirPath,
+                              boolean dir, boolean parent, int toggleX, int animX) {
     }
 
     private record PeerHeadHit(int x, int y, int w, int h, int line, int col) {
@@ -297,7 +322,7 @@ public class StudioScreen extends Screen {
         lastRenderMx = mouseX;
         lastRenderMy = localMy;
         boolean modalOpen = hasSystemModal();
-        boolean popupOpen = modalOpen || expCtxOpen || menu != null || catalog || ctxOpen;
+        boolean popupOpen = modalOpen || StudioExplorerHelper.isQuickOpen() || expCtxOpen || menu != null || catalog || ctxOpen;
         int bgMx = popupOpen ? -10000 : mouseX;
         int bgMy = popupOpen ? -10000 : localMy;
 
@@ -349,9 +374,16 @@ public class StudioScreen extends Screen {
                 }
             }
         }
+        boolean showExpHoverCard = !popupOpen && drag == Drag.NONE && ClientUiSettings.sidebarOpen()
+                && !expHoverPath.isEmpty() && (now - expHoverSinceMs) >= 400L;
         if (expCtxOpen || (drag == Drag.EXPLORER_MOVE && !StudioSession.selectedExplorerPaths.isEmpty())
-                || menu != null || catalog) {
+                || menu != null || catalog || showExpHoverCard || StudioExplorerHelper.isQuickOpen()) {
             beginTopLayer(g, 560f, true);
+            if (showExpHoverCard) {
+                boolean sbRight = ClientUiSettings.sidebarRight();
+                StudioExplorerHelper.renderHoverCard(g, this.font, expHoverPath, expHoverDir,
+                        sbRight ? sbX : (sbX + sbW), expHoverAnchorY, sbRight, px, py, pw, ph);
+            }
             if (expCtxOpen) {
                 renderExpCtxMenu(g, modalOpen ? -10000 : mouseX, modalOpen ? -10000 : localMy);
             }
@@ -363,6 +395,9 @@ public class StudioScreen extends Screen {
             }
             if (catalog) {
                 renderCatalog(g, modalOpen ? -10000 : mouseX, modalOpen ? -10000 : localMy);
+            }
+            if (StudioExplorerHelper.isQuickOpen()) {
+                StudioExplorerHelper.renderQuickOpen(g, this.font, px, py, pw, ph, mouseX, localMy);
             }
             endTopLayer(g);
         }
@@ -451,7 +486,7 @@ public class StudioScreen extends Screen {
     private String hoveredDropFolder(int mx, int my) {
         if (!hover(mx, my, sbX, sbY, sbW, sbH)) return "";
         for (SidebarHit hit : sidebarHits) {
-            if (my >= hit.y && my < hit.y + hit.h) {
+            if (mx >= hit.x && mx < hit.x + hit.w && my >= hit.y && my < hit.y + hit.h) {
                 if (hit.parent) {
                     return hit.fullPath.isEmpty() ? "/" : hit.fullPath;
                 }
@@ -1781,9 +1816,20 @@ public class StudioScreen extends Screen {
         g.fill(px + 1, stY, px + pw - 1, py + ph - 1, BAR);
         g.fill(px + 1, stY, px + pw - 1, stY + 1, EDGE);
 
-        // Правая часть статусбара: LIVE, UTF-8, отступы, размер документа, курсор, выделение
+        // Правая часть статусбара: LOCK READ-ONLY, LIVE, UTF-8, отступы, размер документа, курсор, выделение
         int rightEdge = px + pw - 10;
         int minRightX = px + (statusBad ? 140 : 12);
+        UUID stSelfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        StudioExplorerPacket.LockInfo foreignLock = StudioSession.findDocForeignLock(doc, stSelfId);
+        if (foreignLock != null) {
+            String lockLbl = String.format(Locale.ROOT, Messages.get("studio.lock.readonly_bar"), foreignLock.ownerName());
+            int lkw = this.font.width(lockLbl) + 10;
+            int lkx = rightEdge - lkw;
+            g.fill(lkx, stY + 3, lkx + lkw, stY + status - 3, 0xFF33161B);
+            border(g, lkx, stY + 3, lkw, status - 6, RED);
+            g.drawString(this.font, lockLbl, lkx + 5, stY + 5, 0xFFFFB4B8, false);
+            rightEdge = lkx - 8;
+        }
         if (doc.live) {
             String liveLabel = "LIVE";
             int lw = this.font.width(liveLabel) + 14;
@@ -1884,9 +1930,109 @@ public class StudioScreen extends Screen {
         if (bm == null) return;
         String p = bm.path() == null ? "" : bm.path();
         if (bm.dir()) {
+            ClientUiSettings.setExplorerTab(0);
+            expandAncestorsAndSelf(p);
             navigateDir(p, true);
+            StudioSession.selectSingleExplorer(p);
         } else {
+            expandAncestorsAndSelf(parentOf(p));
             openExplorerFile(p);
+        }
+    }
+
+    private void expandAncestorsAndSelf(String dirPath) {
+        if (dirPath == null || dirPath.isEmpty()) return;
+        String[] parts = dirPath.split("/");
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) cur.append('/');
+            cur.append(parts[i]);
+            StudioSession.expandedDirs.add(cur.toString());
+        }
+    }
+
+    private void toggleTreeFolder(String toggleRoot, String leafDir) {
+        if (toggleRoot == null || toggleRoot.isEmpty()) return;
+        if (StudioSession.expandedDirs.contains(toggleRoot)) {
+            StudioSession.expandedDirs.remove(toggleRoot);
+            String prefix = toggleRoot + "/";
+            StudioSession.expandedDirs.removeIf(d -> d.startsWith(prefix));
+        } else {
+            expandAncestorsAndSelf(leafDir != null && !leafDir.isEmpty() ? leafDir : toggleRoot);
+        }
+    }
+
+    private void openQuickResult(StudioExplorerHelper.QuickResult qr) {
+        if (qr == null) return;
+        openExplorerFile(qr.path());
+        if (qr.targetLine0() >= 0) {
+            ScriptDocument d = script();
+            if (d != null) {
+                if (d.loaded) {
+                    d.move(qr.targetLine0(), 0, false);
+                    d.centerCaret = true;
+                    d.followCaret = true;
+                } else {
+                    d.pendingJumpLine = qr.targetLine0() + 1;
+                }
+            }
+        }
+    }
+
+    private void toggleLockSelectedOrCurrent() {
+        String target = StudioSession.selectedExplorerPaths.size() == 1
+                ? StudioSession.selectedExplorerPath
+                : (StudioSession.explorerDir == null ? "" : StudioSession.explorerDir);
+        if (target == null || target.isEmpty()) return;
+        ModNetwork.sendToServer(new StudioExplorerPacket.Action(StudioExplorerPacket.Kind.LOCK_TOGGLE, target, ""));
+    }
+
+    private void handleSmartDropIntoEditor(ScriptDocument doc, int mx, int my) {
+        if (doc == null || !doc.loaded || StudioSession.selectedExplorerPaths.isEmpty()) return;
+        UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        StudioExplorerPacket.LockInfo blk = StudioSession.findDocForeignLock(doc, selfId);
+        if (blk != null) {
+            ClientToasts.push(Messages.toast("studio.lock.denied", blk.ownerName()));
+            return;
+        }
+        String firstPath = null;
+        for (String p : StudioSession.selectedExplorerPaths) {
+            if (!isExplorerPathDir(p)) {
+                firstPath = p;
+                break;
+            }
+        }
+        if (firstPath == null) return;
+
+        // 1) Если открыт визуальный GUI/HUD редактор и перетащили картинку .png -> сразу добавляем Image на холст!
+        if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage
+                && com.scriptcraft.studio.StudioExplorer.isImageName(firstPath)) {
+            String texSpec = StudioExplorerHelper.deriveTextureSpec(firstPath);
+            TexturePreview.Image img = TexturePreview.lookupExplorer(firstPath);
+            int iw = img != null ? img.width() : 32;
+            int ih = img != null ? img.height() : 32;
+            StudioGuiEditor.dropImageFromExplorer(doc, texSpec, iw, ih, mx, my);
+            return;
+        }
+
+        // 2) В текстовом редакторе кода ставим курсор в точку броска и вставляем умный фрагмент синтаксиса!
+        if (!doc.isImage && !doc.isAudio && !doc.geoPreviewMode) {
+            if (!hasShiftDown()) {
+                placeCursor(doc, mx, my, false);
+            }
+            StringBuilder fullSnippet = new StringBuilder();
+            for (String p : StudioSession.selectedExplorerPaths) {
+                if (isExplorerPathDir(p)) continue;
+                String snip = StudioExplorerHelper.buildSmartSnippet(doc, p, doc.line, doc.col);
+                if (!snip.isEmpty()) {
+                    if (fullSnippet.length() > 0) fullSnippet.append('\n');
+                    fullSnippet.append(snip);
+                }
+            }
+            if (fullSnippet.length() > 0) {
+                doc.insert(fullSnippet.toString());
+                acMatch = null;
+            }
         }
     }
 
@@ -1936,27 +2082,75 @@ public class StudioScreen extends Screen {
     private void renderSidebar(GuiGraphics g, int mx, int my, boolean open, boolean right) {
         sidebarHits.clear();
         bookmarkHits.clear();
+        outlineHits.clear();
+        assetGroupHits.clear();
+        trashHits.clear();
+        StudioSession.visibleExplorerOrder.clear();
         bmDockY = bmHeadY = bmAddX = -1000;
         bmDockH = 0;
+        sbBackX = sbFwdX = sbNewX = sbMkdirX = sbCutX = sbPasteX = sbRenX = sbDelX = sbLockBtnX = -1000;
+        sbGridBtnX = sbQuickBtnX = sbHeadY = -1000;
+        sbFilterX = sbFilterY = sbFilterClearX = -1000;
+        sbFilterW = 0;
+        sbTrashClearX = sbTrashClearY = -1000;
+        sbTrashClearW = 0;
+        sbActX = -1000;
+        for (int i = 0; i < sbActY.length; i++) sbActY[i] = -1000;
 
         g.fill(sbX, sbY, sbX + sbW, sbY + sbH, SURFACE);
         border(g, sbX, sbY, sbW, sbH, explorerFocused ? ACCENT : EDGE);
-        // Подсветка перетаскиваемого края проводника
         int resizeEdgeX = right ? sbX : sbX + sbW - 2;
         boolean edgeHot = open && (drag == Drag.SIDEBAR_RESIZE || (Math.abs(mx - resizeEdgeX) <= 3 && my >= sbY && my <= sbY + sbH));
         if (edgeHot) {
             g.fill(resizeEdgeX, sbY + 1, resizeEdgeX + 2, sbY + sbH - 1, GOLD);
         }
 
-        sbToggleY = sbY + 3;
+        sbToggleY = sbY + 2;
         if (!open) {
             sbToggleX = sbX + 3;
             boolean hot = hover(mx, my, sbToggleX, sbToggleY, 14, 14);
             if (hot) g.fill(sbToggleX, sbToggleY, sbToggleX + 14, sbToggleY + 14, ROW_HOT);
             g.drawString(this.font, right ? "«" : "»", sbToggleX + 4, sbToggleY + 3, hot ? GOLD : MUTED, false);
-            sbBackX = sbFwdX = sbNewX = sbMkdirX = sbCutX = sbPasteX = sbRenX = sbDelX = -1000;
+            expHoverPath = "";
             return;
         }
+
+        // 1. Левый Activity Bar (17px): Файлы / Структура / Ассеты / Корзина
+        int actW = 17;
+        sbActX = sbX + 1;
+        g.fill(sbActX, sbY + 1, sbActX + actW, sbY + sbH - 1, 0xFF101520);
+        g.fill(sbActX + actW, sbY + 1, sbActX + actW + 1, sbY + sbH - 1, EDGE);
+        int curTab = ClientUiSettings.explorerTab();
+        String[] actIcons = {"▤", "≡", "❖", "🗑"};
+        String[] actTips = {
+                Messages.get("studio.act.files"),
+                Messages.get("studio.act.outline"),
+                Messages.get("studio.act.assets"),
+                Messages.get("studio.act.trash") + (StudioSession.explorerTrash.isEmpty() ? "" : " (" + StudioSession.explorerTrash.size() + ")")
+        };
+        for (int i = 0; i < 4; i++) {
+            int ay = sbY + 4 + i * 20;
+            sbActY[i] = ay;
+            boolean aSel = (curTab == i);
+            boolean aHot = hover(mx, my, sbActX + 1, ay, actW - 2, 17);
+            if (aSel || aHot) {
+                g.fill(sbActX + 1, ay, sbActX + actW - 1, ay + 17, aSel ? 0xFF1E2B40 : ROW_HOT);
+                if (aSel) g.fill(sbActX, ay + 2, sbActX + 2, ay + 15, GOLD);
+            }
+            int icCol = aSel ? GOLD : (aHot ? TEXT : MUTED);
+            g.drawString(this.font, actIcons[i], sbActX + (actW - this.font.width(actIcons[i])) / 2, ay + 5, icCol, false);
+            if (i == 3 && !StudioSession.explorerTrash.isEmpty()) {
+                g.fill(sbActX + actW - 5, ay + 2, sbActX + actW - 2, ay + 5, GOLD);
+            }
+            if (aHot) {
+                tip = actTips[i];
+                tipX = mx + 8;
+                tipY = my + 12;
+            }
+        }
+
+        int paneX = sbActX + actW + 1;
+        int paneW = Math.max(40, sbX + sbW - 1 - paneX);
 
         UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
         List<StudioExplorerPacket.PeerPresence> otherPeers = new ArrayList<>();
@@ -1969,317 +2163,661 @@ public class StudioScreen extends Screen {
             }
         }
 
-        // Заголовок: Проводник + кнопка сворачивания
-        g.fill(sbX + 1, sbY + 1, sbX + sbW - 1, sbY + 19, BAR);
-        g.drawString(this.font, trim(Messages.get("studio.sidebar.files"), sbW - 26), sbX + 7, sbY + 6, GOLD, false);
-        sbToggleX = sbX + sbW - 17;
-        boolean tHot = hover(mx, my, sbToggleX, sbToggleY, 14, 14);
-        if (tHot) g.fill(sbToggleX, sbToggleY, sbToggleX + 14, sbToggleY + 14, ROW_HOT);
+        // 2. Компактная шапка сайдбара + кнопки Quick Open (Ctrl+P), Вид (☰/⊞), Свернуть
+        sbHeadY = sbY + 1;
+        g.fill(paneX, sbHeadY, paneX + paneW, sbHeadY + 16, BAR);
+        sbToggleX = paneX + paneW - 15;
+        boolean tHot = hover(mx, my, sbToggleX, sbToggleY, 14, 13);
+        if (tHot) g.fill(sbToggleX, sbToggleY, sbToggleX + 14, sbToggleY + 13, ROW_HOT);
         g.drawString(this.font, right ? "»" : "«", sbToggleX + 4, sbToggleY + 3, tHot ? GOLD : MUTED, false);
 
-        // Панель действий проводника: ← → + D ✂ ⎘ ✎ −
-        sbBarY = sbY + 20;
-        g.fill(sbX + 1, sbBarY, sbX + sbW - 1, sbBarY + 17, 0xFF131924);
-        g.fill(sbX + 1, sbBarY + 17, sbX + sbW - 1, sbBarY + 18, EDGE);
-        boolean hasSel = !StudioSession.selectedExplorerPaths.isEmpty();
-        boolean singleSel = StudioSession.selectedExplorerPaths.size() == 1;
-        boolean hasClip = !StudioSession.explorerClipPaths.isEmpty();
-        int stepX = sbW >= 140 ? 16 : 14;
-        int bx = sbX + 3;
-        sbBackX = bx; bx += stepX;
-        sbFwdX = bx; bx += stepX + 1;
-        sbNewX = bx; bx += stepX;
-        sbMkdirX = bx; bx += stepX;
-        sbCutX = bx; bx += stepX;
-        sbPasteX = bx; bx += stepX;
-        sbRenX = bx; bx += stepX;
-        sbDelX = bx;
-        paintExpBtn(g, mx, my, sbBackX, sbBarY + 2, "←", !StudioSession.dirBack.isEmpty(), null);
-        paintExpBtn(g, mx, my, sbFwdX, sbBarY + 2, "→", !StudioSession.dirForward.isEmpty(), null);
-        paintExpBtn(g, mx, my, sbNewX, sbBarY + 2, "+", true, Messages.get("studio.m.new"));
-        paintExpBtn(g, mx, my, sbMkdirX, sbBarY + 2, "D", true, Messages.get("studio.exp.mkdir"));
-        paintExpBtn(g, mx, my, sbCutX, sbBarY + 2, "✂", hasSel, Messages.get("studio.exp.cut"));
-        paintExpBtn(g, mx, my, sbPasteX, sbBarY + 2, "⎘", hasClip, Messages.get("studio.exp.paste"));
-        paintExpBtn(g, mx, my, sbRenX, sbBarY + 2, "✎", singleSel, Messages.get("studio.exp.rename"));
-        paintExpBtn(g, mx, my, sbDelX, sbBarY + 2, "-", hasSel, Messages.get("studio.exp.delete"));
-
-        // Текущий путь + головы разработчиков в этой же папке + индикатор мультивыделения
-        int pathY = sbBarY + 19;
-        String curDir = StudioSession.explorerDir == null ? "" : StudioSession.explorerDir;
-        String shownPath = curDir.isEmpty() ? "scriptcraft/" : "scriptcraft/" + curDir + "/";
-        g.fill(sbX + 1, pathY, sbX + sbW - 1, pathY + 14, 0xFF0F141D);
-        int rightPathX = sbX + sbW - 4;
-        int selCount = StudioSession.selectedExplorerPaths.size();
-        if (selCount > 1) {
-            String selBadge = "[" + selCount + "]";
-            int sw = this.font.width(selBadge);
-            rightPathX -= sw + 2;
-            g.drawString(this.font, selBadge, rightPathX, pathY + 3, ACCENT, false);
-            rightPathX -= 3;
-        }
-        StringBuilder hereNames = new StringBuilder();
-        for (StudioExplorerPacket.PeerPresence pr : otherPeers) {
-            if (!curDir.equals(pr.currentDir())) continue;
-            if (rightPathX - 11 < sbX + 42) break;
-            rightPathX -= 10;
-            int pc = expPeerColor(pr);
-            g.fill(rightPathX - 1, pathY + 2, rightPathX + 9, pathY + 12, pc);
-            blitHead(g, pr.id(), rightPathX, pathY + 3, 8);
-            if (hereNames.length() > 0) hereNames.append(", ");
-            hereNames.append(pr.name());
-            if (hover(mx, my, rightPathX - 1, pathY + 2, 10, 10)) {
-                tip = String.format(java.util.Locale.ROOT, Messages.get("studio.exp.here_peers"), hereNames);
-                tipX = mx + 8;
-                tipY = my + 12;
+        int headRight = sbToggleX - 2;
+        boolean gridMode = ClientUiSettings.explorerGrid();
+        if (curTab == 0 || curTab == 2) {
+            sbGridBtnX = headRight - 14;
+            boolean gHot = hover(mx, my, sbGridBtnX, sbToggleY, 13, 13);
+            if (gHot || gridMode) g.fill(sbGridBtnX, sbToggleY, sbGridBtnX + 13, sbToggleY + 13, gridMode ? 0xFF1F3047 : ROW_HOT);
+            g.drawString(this.font, gridMode ? "⊞" : "☰", sbGridBtnX + 3, sbToggleY + 3,
+                    gridMode ? GOLD : (gHot ? TEXT : MUTED), false);
+            if (gHot) {
+                tip = Messages.get(gridMode ? "studio.exp.view_grid" : "studio.exp.view_tree");
+                tipX = mx + 6;
+                tipY = my + 14;
             }
-            rightPathX -= 2;
+            headRight = sbGridBtnX - 2;
         }
-        g.drawString(this.font, trim(shownPath, Math.max(16, rightPathX - sbX - 7)), sbX + 5, pathY + 3, MUTED, false);
+        sbQuickBtnX = headRight - 14;
+        boolean qHot = hover(mx, my, sbQuickBtnX, sbToggleY, 13, 13);
+        if (qHot) g.fill(sbQuickBtnX, sbToggleY, sbQuickBtnX + 13, sbToggleY + 13, ROW_HOT);
+        g.drawString(this.font, "⌕", sbQuickBtnX + 3, sbToggleY + 3, qHot ? GOLD : ACCENT, false);
+        if (qHot) {
+            tip = "Quick Open (Ctrl+P)";
+            tipX = mx + 6;
+            tipY = my + 14;
+        }
+        headRight = sbQuickBtnX - 3;
 
-        int listTop = pathY + 15;
-        // Живая плашка активности соавтора (перетаскивание / вырезание / переименование / создание в реальном времени!)
-        if (liveIntentPeer != null) {
-            String bannerTxt = formatPeerIntentBanner(liveIntentPeer);
-            if (!bannerTxt.isEmpty()) {
-                int pc = expPeerColor(liveIntentPeer);
-                g.fill(sbX + 1, listTop, sbX + sbW - 1, listTop + 15, 0xFF141E2E);
-                g.fill(sbX + 1, listTop, sbX + 3, listTop + 15, pc);
-                g.fill(sbX + 1, listTop + 15, sbX + sbW - 1, listTop + 16, (pc & 0x00FFFFFF) | 0x66000000);
-                g.fill(sbX + 5, listTop + 2, sbX + 15, listTop + 12, pc);
-                blitHead(g, liveIntentPeer.id(), sbX + 6, listTop + 3, 8);
-                g.drawString(this.font, trim(bannerTxt, Math.max(16, sbW - 22)), sbX + 18, listTop + 4, GOLD, false);
-                if (hover(mx, my, sbX + 1, listTop, sbW - 2, 15)) {
-                    tip = bannerTxt;
+        String tabTitle = switch (curTab) {
+            case 1 -> Messages.get("studio.act.outline");
+            case 2 -> Messages.get("studio.act.assets");
+            case 3 -> Messages.get("studio.act.trash");
+            default -> Messages.get("studio.sidebar.files");
+        };
+        g.drawString(this.font, trim(tabTitle, Math.max(16, headRight - paneX - 4)), paneX + 4, sbY + 5, GOLD, false);
+
+        int cursorY = sbY + 17;
+
+        // 3. Панель быстрых действий (для Файлов или Корзины)
+        if (curTab == 0) {
+            sbBarY = cursorY;
+            g.fill(paneX, sbBarY, paneX + paneW, sbBarY + 15, 0xFF131924);
+            g.fill(paneX, sbBarY + 15, paneX + paneW, sbBarY + 16, EDGE);
+            boolean hasSel = !StudioSession.selectedExplorerPaths.isEmpty();
+            boolean singleSel = StudioSession.selectedExplorerPaths.size() == 1;
+            boolean hasClip = !StudioSession.explorerClipPaths.isEmpty();
+            String lockTarget = singleSel ? StudioSession.selectedExplorerPath
+                    : (StudioSession.explorerDir == null ? "" : StudioSession.explorerDir);
+            StudioExplorerPacket.LockInfo curLk = lockTarget == null || lockTarget.isEmpty() ? null : StudioSession.findLock(lockTarget);
+
+            int stepX = paneW >= 126 ? 15 : 13;
+            int bx = paneX + 2;
+            sbNewX = bx; bx += stepX;
+            sbMkdirX = bx; bx += stepX;
+            sbCutX = bx; bx += stepX;
+            sbPasteX = bx; bx += stepX;
+            sbRenX = bx; bx += stepX;
+            sbDelX = bx; bx += stepX;
+            if (bx + 13 <= paneX + paneW - 1) {
+                sbLockBtnX = bx;
+            }
+            paintExpBtn(g, mx, my, sbNewX, sbBarY + 1, "+", true, Messages.get("studio.m.new"));
+            paintExpBtn(g, mx, my, sbMkdirX, sbBarY + 1, "D", true, Messages.get("studio.exp.mkdir"));
+            paintExpBtn(g, mx, my, sbCutX, sbBarY + 1, "✂", hasSel, Messages.get("studio.exp.cut"));
+            paintExpBtn(g, mx, my, sbPasteX, sbBarY + 1, "⎘", hasClip, Messages.get("studio.exp.paste"));
+            paintExpBtn(g, mx, my, sbRenX, sbBarY + 1, "✎", singleSel, Messages.get("studio.exp.rename"));
+            paintExpBtn(g, mx, my, sbDelX, sbBarY + 1, "-", hasSel, Messages.get("studio.exp.delete"));
+            if (sbLockBtnX >= 0) {
+                boolean canLockBtn = lockTarget != null && !lockTarget.isEmpty();
+                String lkTip = curLk != null
+                        ? String.format(Locale.ROOT, Messages.get("studio.lock.badge_tip"), curLk.ownerName())
+                        : Messages.get("studio.lock.lock");
+                paintExpBtn(g, mx, my, sbLockBtnX, sbBarY + 1, curLk != null ? "🔒" : "🔓", canLockBtn, lkTip);
+            }
+            cursorY += 16;
+        } else if (curTab == 3) {
+            sbBarY = cursorY;
+            g.fill(paneX, sbBarY, paneX + paneW, sbBarY + 15, 0xFF131924);
+            g.fill(paneX, sbBarY + 15, paneX + paneW, sbBarY + 16, EDGE);
+            String cntLbl = StudioSession.explorerTrash.size() + " items";
+            g.drawString(this.font, cntLbl, paneX + 4, sbBarY + 4, MUTED, false);
+            if (!StudioSession.explorerTrash.isEmpty()) {
+                String clr = Messages.get("studio.trash.clear_all");
+                sbTrashClearW = this.font.width(clr) + 8;
+                sbTrashClearX = paneX + paneW - sbTrashClearW - 3;
+                sbTrashClearY = sbBarY + 1;
+                boolean cHot = hover(mx, my, sbTrashClearX, sbTrashClearY, sbTrashClearW, 13);
+                g.fill(sbTrashClearX, sbTrashClearY, sbTrashClearX + sbTrashClearW, sbTrashClearY + 13, cHot ? 0xFF3A1A1E : ROW);
+                border(g, sbTrashClearX, sbTrashClearY, sbTrashClearW, 13, cHot ? RED : EDGE);
+                g.drawString(this.font, clr, sbTrashClearX + 4, sbTrashClearY + 3, cHot ? 0xFFFFB4B8 : RED, false);
+            }
+            cursorY += 16;
+        }
+
+        // 4. Строка живого фильтра (Файлы / Структура / Ассеты)
+        if (curTab != 3) {
+            sbFilterX = paneX + 2;
+            sbFilterY = cursorY + 1;
+            boolean hasFilter = !expFilterField.value().isEmpty();
+            sbFilterW = Math.max(24, paneW - 4 - (hasFilter ? 13 : 0));
+            expFilterField.render(g, this.font, sbFilterX, sbFilterY, sbFilterW, 13, expFilterFocused,
+                    Messages.get("studio.exp.filter_ph"), 0xFF0B1018, expFilterFocused ? ACCENT : EDGE, TEXT, MUTED);
+            if (hasFilter) {
+                sbFilterClearX = sbFilterX + sbFilterW + 1;
+                boolean clHot = hover(mx, my, sbFilterClearX, sbFilterY, 12, 13);
+                if (clHot) g.fill(sbFilterClearX, sbFilterY, sbFilterClearX + 12, sbFilterY + 13, ROW_HOT);
+                g.drawString(this.font, "×", sbFilterClearX + 3, sbFilterY + 2, clHot ? RED : MUTED, false);
+            }
+            cursorY += 15;
+        }
+
+        // 5. Полоска целевой папки + головы разработчиков + живой баннер намерений (только во вкладке Файлы)
+        String curDir = StudioSession.explorerDir == null ? "" : StudioSession.explorerDir;
+        if (curTab == 0) {
+            String shownPath = curDir.isEmpty() ? "scriptcraft/" : ("/" + curDir + "/");
+            g.fill(paneX, cursorY, paneX + paneW, cursorY + 13, 0xFF0E131C);
+            int rightPathX = paneX + paneW - 3;
+            int selCount = StudioSession.selectedExplorerPaths.size();
+            if (selCount > 1) {
+                String selBadge = "[" + selCount + "]";
+                int sw = this.font.width(selBadge);
+                rightPathX -= sw + 2;
+                g.drawString(this.font, selBadge, rightPathX, cursorY + 2, ACCENT, false);
+                rightPathX -= 2;
+            }
+            StringBuilder hereNames = new StringBuilder();
+            for (StudioExplorerPacket.PeerPresence pr : otherPeers) {
+                if (!curDir.equals(pr.currentDir())) continue;
+                if (rightPathX - 10 < paneX + 28) break;
+                rightPathX -= 9;
+                int pc = expPeerColor(pr);
+                g.fill(rightPathX - 1, cursorY + 2, rightPathX + 8, cursorY + 11, pc);
+                blitHead(g, pr.id(), rightPathX, cursorY + 3, 7);
+                if (hereNames.length() > 0) hereNames.append(", ");
+                hereNames.append(pr.name());
+                if (hover(mx, my, rightPathX - 1, cursorY + 2, 9, 9)) {
+                    tip = String.format(Locale.ROOT, Messages.get("studio.exp.here_peers"), hereNames);
                     tipX = mx + 8;
                     tipY = my + 12;
                 }
-                listTop += 16;
+                rightPathX -= 2;
+            }
+            g.drawString(this.font, trim(shownPath, Math.max(14, rightPathX - paneX - 4)), paneX + 3, cursorY + 3, MUTED, false);
+            cursorY += 14;
+
+            if (liveIntentPeer != null) {
+                String bannerTxt = formatPeerIntentBanner(liveIntentPeer);
+                if (!bannerTxt.isEmpty()) {
+                    int pc = expPeerColor(liveIntentPeer);
+                    g.fill(paneX, cursorY, paneX + paneW, cursorY + 14, 0xFF141E2E);
+                    g.fill(paneX, cursorY, paneX + 2, cursorY + 14, pc);
+                    g.fill(paneX + 4, cursorY + 2, paneX + 13, cursorY + 11, pc);
+                    blitHead(g, liveIntentPeer.id(), paneX + 5, cursorY + 3, 7);
+                    g.drawString(this.font, trim(bannerTxt, Math.max(14, paneW - 17)), paneX + 15, cursorY + 3, GOLD, false);
+                    if (hover(mx, my, paneX, cursorY, paneW, 14)) {
+                        tip = bannerTxt;
+                        tipX = mx + 8;
+                        tipY = my + 12;
+                    }
+                    cursorY += 15;
+                }
             }
         }
 
-        // Расчёт нижней панели клиентских закладок (★ Закладки)
+        int listTop = cursorY;
+
+        // 6. Нижний док клиентских закладок (★ Закладки) — во вкладке Файлы
         List<ClientUiSettings.Bookmark> bookmarks = ClientUiSettings.bookmarks();
         boolean bmOpen = ClientUiSettings.bookmarksOpen();
-        int bmHeaderH = 16;
+        int bmHeaderH = 15;
         int bmBodyH = 0;
-        if (bmOpen && sbH >= 110) {
-            int maxAllowedBody = Math.max(20, Math.min(82, (sbY + sbH - listTop) * 36 / 100));
-            int wantedBody = Math.max(1, bookmarks.size()) * 15 + 4;
-            bmBodyH = Math.min(maxAllowedBody, wantedBody);
-        }
-        bmDockH = bmHeaderH + bmBodyH;
-        bmDockY = sbY + sbH - 1 - bmDockH;
-        bmHeadY = bmDockY;
-
-        int listBottom = Math.max(listTop + 16, bmDockY);
-        int listH = Math.max(10, listBottom - listTop);
-        boolean hasParent = !curDir.isEmpty();
-        int rowCount = (hasParent ? 1 : 0) + StudioSession.explorerEntries.size();
-        int totalH = Math.max(1, rowCount) * 16 + 4;
-        sidebarMaxScroll = Math.max(0, totalH - listH);
-        sidebarScroll = Math.max(0, Math.min(sidebarScroll, sidebarMaxScroll));
-
-        g.enableScissor(sbX + 1, listTop, sbX + sbW - 1, listBottom);
-        int ry = listTop + 2 - sidebarScroll;
-        if (hasParent) {
-            if (ry + 16 >= listTop && ry <= listBottom) {
-                String parentPath = parentOf(curDir);
-                String parentToken = parentPath.isEmpty() ? "/" : parentPath;
-                boolean hot = hover(mx, my, sbX + 2, ry, sbW - 4, 15) && my < listBottom;
-                boolean dropTarget = hot && drag == Drag.EXPLORER_MOVE;
-                StudioExplorerPacket.PeerPresence peerDroppingUp = null;
-                for (StudioExplorerPacket.PeerPresence pr : otherPeers) {
-                    if ("drag".equals(pr.intentKind()) && parentToken.equals(pr.intentTarget())) {
-                        peerDroppingUp = pr;
-                        break;
-                    }
-                }
-                if (dropTarget) {
-                    g.fill(sbX + 2, ry, sbX + sbW - 2, ry + 15, 0xFF1D352B);
-                    border(g, sbX + 2, ry, sbW - 4, 15, GREEN);
-                } else if (peerDroppingUp != null) {
-                    int pc = expPeerColor(peerDroppingUp);
-                    g.fill(sbX + 2, ry, sbX + sbW - 2, ry + 15, (pc & 0x00FFFFFF) | 0x2E000000);
-                    border(g, sbX + 2, ry, sbW - 4, 15, pc);
-                } else if (hot) {
-                    g.fill(sbX + 2, ry, sbX + sbW - 2, ry + 15, ROW);
-                }
-                g.drawString(this.font, "↰ ..", sbX + 7, ry + 4, dropTarget ? GREEN : GOLD, false);
-                if (peerDroppingUp != null) {
-                    String tag = "⇠ " + peerDroppingUp.name();
-                    int tw = this.font.width(tag);
-                    g.drawString(this.font, trim(tag, sbW - 36), sbX + sbW - tw - 6, ry + 4, expPeerColor(peerDroppingUp), false);
-                }
-                sidebarHits.add(new SidebarHit(ry, 15, parentPath, true, true, -1, -1));
+        if (curTab == 0) {
+            if (bmOpen && sbH >= 110) {
+                int maxAllowedBody = Math.max(18, Math.min(72, (sbY + sbH - listTop) * 34 / 100));
+                int wantedBody = Math.max(1, bookmarks.size()) * 13 + 4;
+                bmBodyH = Math.min(maxAllowedBody, wantedBody);
             }
-            ry += 16;
+            bmDockH = bmHeaderH + bmBodyH;
+            bmDockY = sbY + sbH - 1 - bmDockH;
+            bmHeadY = bmDockY;
         }
 
-        for (StudioExplorerPacket.Entry entry : StudioSession.explorerEntries) {
-            if (ry + 16 >= listTop && ry <= listBottom) {
-                String full = curDir.isEmpty() ? entry.name() : curDir + "/" + entry.name();
+        int listBottom = curTab == 0 ? Math.max(listTop + 16, bmDockY) : (sbY + sbH - 1);
+        int listH = Math.max(10, listBottom - listTop);
+        String newHoverPath = "";
+        boolean newHoverDir = false;
+        int newHoverY = my;
+
+        // 7. Отрисовка основного содержимого активной вкладки сайдбара
+        String filterText = expFilterField.value();
+        if (curTab == 1) {
+            renderSidebarOutline(g, mx, my, paneX, paneW, listTop, listBottom, listH, filterText);
+        } else if (curTab == 3) {
+            renderSidebarTrash(g, mx, my, paneX, paneW, listTop, listBottom, listH);
+        } else {
+            List<StudioExplorerHelper.TreeRow> rows;
+            if (curTab == 2) {
+                rows = buildAssetSidebarRows(filterText);
+            } else {
+                rows = StudioExplorerHelper.buildTreeRows(StudioSession.projectTree, StudioSession.expandedDirs, filterText);
+            }
+            for (StudioExplorerHelper.TreeRow r : rows) {
+                if (!r.fullPath().startsWith("$grp:")) {
+                    StudioSession.visibleExplorerOrder.add(r.fullPath());
+                }
+            }
+            if (gridMode) {
+                String[] hov = renderSidebarGrid(g, mx, my, paneX, paneW, listTop, listBottom, listH, rows, otherPeers, selfId);
+                if (hov != null) {
+                    newHoverPath = hov[0];
+                    newHoverDir = "1".equals(hov[1]);
+                    newHoverY = Integer.parseInt(hov[2]);
+                }
+            } else {
+                String[] hov = renderSidebarTreeList(g, mx, my, paneX, paneW, listTop, listBottom, listH, rows, otherPeers, selfId, curTab == 2);
+                if (hov != null) {
+                    newHoverPath = hov[0];
+                    newHoverDir = "1".equals(hov[1]);
+                    newHoverY = Integer.parseInt(hov[2]);
+                }
+            }
+        }
+
+        if (!newHoverPath.isEmpty()) {
+            if (!newHoverPath.equals(expHoverPath)) {
+                expHoverPath = newHoverPath;
+                expHoverDir = newHoverDir;
+                expHoverSinceMs = System.currentTimeMillis();
+                expHoverAnchorY = newHoverY;
+            }
+        } else {
+            expHoverPath = "";
+        }
+
+        // 8. Отрисовка нижней панели закладок (★ Закладки)
+        if (curTab == 0) {
+            boolean bmDropHover = drag == Drag.EXPLORER_MOVE && hover(mx, my, paneX, bmDockY, paneW, bmDockH);
+            g.fill(paneX, bmHeadY, paneX + paneW, bmHeadY + bmHeaderH, bmDropHover ? 0xFF282214 : BAR);
+            g.fill(paneX, bmHeadY, paneX + paneW, bmHeadY + 1, bmDropHover ? GOLD : EDGE);
+
+            bmAddX = paneX + paneW - 19;
+            boolean addHot = hover(mx, my, bmAddX, bmHeadY + 2, 17, 11);
+            if (addHot) {
+                g.fill(bmAddX, bmHeadY + 2, bmAddX + 17, bmHeadY + 13, ROW_HOT);
+                tip = Messages.get("studio.bm.add_tip");
+                tipX = mx + 8;
+                tipY = my - 10;
+            }
+            g.drawString(this.font, "+★", bmAddX + 2, bmHeadY + 3, addHot ? GOLD : ACCENT, false);
+
+            boolean headHot = hover(mx, my, paneX, bmHeadY, Math.max(10, bmAddX - paneX - 2), bmHeaderH);
+            String bmHeaderLbl = (bmOpen ? "▾ " : "▸ ") + Messages.get("studio.bm.title") + " (" + bookmarks.size() + ")";
+            g.drawString(this.font, trim(bmHeaderLbl, Math.max(18, bmAddX - paneX - 6)), paneX + 4, bmHeadY + 4,
+                    bmDropHover || headHot ? GOLD : TEXT, false);
+
+            if (bmBodyH > 0) {
+                int bodyTop = bmHeadY + bmHeaderH;
+                int bodyBot = bmDockY + bmDockH;
+                g.fill(paneX, bodyTop, paneX + paneW, bodyBot, bmDropHover ? 0xFF1A1710 : 0xFF101520);
+                if (bmDropHover) {
+                    border(g, paneX, bmDockY, paneW, bmDockH, GOLD);
+                }
+                if (bookmarks.isEmpty()) {
+                    String hint = bmDropHover ? Messages.get("studio.bm.drop_here") : Messages.get("studio.bm.empty");
+                    g.drawCenteredString(this.font, trim(hint, paneW - 6), paneX + paneW / 2, bodyTop + (bmBodyH - 8) / 2,
+                            bmDropHover ? GOLD : MUTED);
+                    bmMaxScroll = 0;
+                    bmScroll = 0;
+                } else {
+                    int bmTotH = bookmarks.size() * 13 + 4;
+                    bmMaxScroll = Math.max(0, bmTotH - bmBodyH);
+                    bmScroll = Math.max(0, Math.min(bmScroll, bmMaxScroll));
+                    g.enableScissor(paneX, bodyTop, paneX + paneW, bodyBot);
+                    int by = bodyTop + 2 - bmScroll;
+                    String activeFileRel = currentActiveExplorerFile();
+                    for (ClientUiSettings.Bookmark bm : bookmarks) {
+                        if (by + 13 >= bodyTop && by <= bodyBot) {
+                            boolean rowHot = hover(mx, my, paneX + 1, by, paneW - 2, 13) && my >= bodyTop && my < bodyBot;
+                            boolean isCur = bm.dir() ? curDir.equals(bm.path()) : bm.path().equals(activeFileRel);
+                            if (isCur || rowHot) {
+                                g.fill(paneX + 1, by, paneX + paneW - 1, by + 13, isCur ? 0xFF203048 : ROW);
+                                if (isCur) g.fill(paneX + 1, by, paneX + 3, by + 13, GOLD);
+                            }
+                            int delX = paneX + paneW - 13;
+                            boolean delHot = rowHot && hover(mx, my, delX, by + 1, 11, 11);
+                            if (rowHot) {
+                                g.drawString(this.font, "×", delX + 3, by + 2, delHot ? RED : MUTED, false);
+                            }
+                            int bxIcon = paneX + 4;
+                            g.drawString(this.font, bm.dir() ? "▸" : "★", bxIcon, by + 2, bm.dir() ? GOLD : ACCENT, false);
+                            bxIcon += 8;
+                            String lbl = bm.path().isEmpty() ? "scriptcraft/" : (shortExpLabel(bm.path()) + (bm.dir() ? "/" : ""));
+                            int maxLblW = Math.max(10, (rowHot ? delX - 2 : paneX + paneW - 4) - bxIcon);
+                            g.drawString(this.font, trim(lbl, maxLblW), bxIcon, by + 2,
+                                    bm.dir() ? GOLD : (isCur || rowHot ? TEXT : MUTED), false);
+                            if (rowHot && !delHot) {
+                                tip = bm.path().isEmpty() ? "scriptcraft/" : ("scriptcraft/" + bm.path());
+                                tipX = mx + 8;
+                                tipY = my - 10;
+                            }
+                            bookmarkHits.add(new BookmarkHit(by, 13, bm.path(), bm.dir(), delX));
+                        }
+                        by += 13;
+                    }
+                    g.disableScissor();
+                }
+            }
+        }
+    }
+
+    private List<StudioExplorerHelper.TreeRow> buildAssetSidebarRows(String rawFilter) {
+        String filter = rawFilter == null ? "" : rawFilter.strip();
+        Map<StudioExplorerHelper.AssetGroup, List<StudioExplorerPacket.TreeItem>> grouped = new java.util.EnumMap<>(StudioExplorerHelper.AssetGroup.class);
+        for (StudioExplorerHelper.AssetGroup ag : StudioExplorerHelper.AssetGroup.values()) {
+            grouped.put(ag, new ArrayList<>());
+        }
+        for (StudioExplorerPacket.TreeItem it : StudioSession.projectTree) {
+            if (it.dir()) continue;
+            StudioExplorerHelper.AssetGroup ag = StudioExplorerHelper.classifyAsset(it.path());
+            if (ag == null) continue;
+            if (!filter.isEmpty() && StudioExplorerHelper.fuzzyMatch(shortExpLabel(it.path()), filter) == null
+                    && StudioExplorerHelper.fuzzyMatch(it.path(), filter) == null) {
+                continue;
+            }
+            grouped.get(ag).add(it);
+        }
+        List<StudioExplorerHelper.TreeRow> out = new ArrayList<>();
+        for (StudioExplorerHelper.AssetGroup ag : StudioExplorerHelper.AssetGroup.values()) {
+            List<StudioExplorerPacket.TreeItem> list = grouped.get(ag);
+            if (list.isEmpty()) continue;
+            boolean collapsed = collapsedAssetGroups.contains(ag);
+            out.add(new StudioExplorerHelper.TreeRow("$grp:" + ag.name(), ag.name(),
+                    ag.icon + " " + ag.title() + " (" + list.size() + ")", "",
+                    true, !collapsed, 0, 0L, 0L, null));
+            if (!collapsed || ClientUiSettings.explorerGrid()) {
+                for (StudioExplorerPacket.TreeItem f : list) {
+                    String nm = shortExpLabel(f.path());
+                    int[] m = filter.isEmpty() ? null : StudioExplorerHelper.fuzzyMatch(nm, filter);
+                    out.add(new StudioExplorerHelper.TreeRow(f.path(), f.path(), nm, "", false, false,
+                            1, f.size(), f.modifiedMs(), m));
+                }
+            }
+        }
+        return out;
+    }
+
+    private void renderSidebarOutline(GuiGraphics g, int mx, int my, int paneX, int paneW,
+                                      int listTop, int listBottom, int listH, String filter) {
+        ScriptDocument doc = script();
+        if (doc == null && StudioSession.lastScriptTab != null) {
+            doc = StudioSession.docs.get(StudioSession.lastScriptTab);
+        }
+        List<StudioExplorerHelper.OutlineItem> items = StudioExplorerHelper.buildOutline(doc, filter);
+        if (items.isEmpty()) {
+            sidebarMaxScroll = 0;
+            sidebarScroll = 0;
+            g.drawCenteredString(this.font, trim(Messages.get("studio.outline.empty"), paneW - 6),
+                    paneX + paneW / 2, listTop + listH / 2 - 4, MUTED);
+            return;
+        }
+        int rowH = 14;
+        sidebarMaxScroll = Math.max(0, items.size() * rowH + 4 - listH);
+        sidebarScroll = Math.max(0, Math.min(sidebarScroll, sidebarMaxScroll));
+        g.enableScissor(paneX, listTop, paneX + paneW, listBottom);
+        int ry = listTop + 2 - sidebarScroll;
+        int curLine = doc != null ? doc.line : -1;
+        for (StudioExplorerHelper.OutlineItem oi : items) {
+            if (ry + rowH >= listTop && ry <= listBottom) {
+                boolean active = curLine >= oi.line0() && curLine <= oi.endLine0();
+                boolean hot = hover(mx, my, paneX + 1, ry, paneW - 2, rowH - 1) && my >= listTop && my < listBottom;
+                if (active || hot) {
+                    g.fill(paneX + 1, ry, paneX + paneW - 1, ry + rowH - 1, active ? 0xFF1F3047 : ROW);
+                    if (active) g.fill(paneX + 1, ry, paneX + 3, ry + rowH - 1, oi.color());
+                }
+                g.drawString(this.font, oi.icon(), paneX + 5, ry + 3, oi.color(), false);
+                String lnStr = ":" + (oi.line0() + 1);
+                int lnW = this.font.width(lnStr);
+                g.drawString(this.font, lnStr, paneX + paneW - lnW - 4, ry + 3, MUTED, false);
+                g.drawString(this.font, trim(oi.label(), Math.max(14, paneW - lnW - 22)),
+                        paneX + 15, ry + 3, active || hot ? 0xFFFFFFFF : TEXT, false);
+                outlineHits.add(new OutlineHit(ry, rowH - 1, oi.line0()));
+            }
+            ry += rowH;
+        }
+        g.disableScissor();
+    }
+
+    private void renderSidebarTrash(GuiGraphics g, int mx, int my, int paneX, int paneW,
+                                    int listTop, int listBottom, int listH) {
+        List<StudioExplorerPacket.TrashItem> trash = StudioSession.explorerTrash;
+        if (trash.isEmpty()) {
+            sidebarMaxScroll = 0;
+            sidebarScroll = 0;
+            g.drawCenteredString(this.font, trim(Messages.get("studio.trash.empty"), paneW - 6),
+                    paneX + paneW / 2, listTop + listH / 2 - 4, MUTED);
+            return;
+        }
+        int rowH = 15;
+        sidebarMaxScroll = Math.max(0, trash.size() * rowH + 4 - listH);
+        sidebarScroll = Math.max(0, Math.min(sidebarScroll, sidebarMaxScroll));
+        g.enableScissor(paneX, listTop, paneX + paneW, listBottom);
+        int ry = listTop + 2 - sidebarScroll;
+        for (StudioExplorerPacket.TrashItem tr : trash) {
+            if (ry + rowH >= listTop && ry <= listBottom) {
+                boolean hot = hover(mx, my, paneX + 1, ry, paneW - 2, rowH - 1) && my >= listTop && my < listBottom;
+                if (hot) g.fill(paneX + 1, ry, paneX + paneW - 1, ry + rowH - 1, ROW);
+
+                int purgeX = paneX + paneW - 13;
+                int restX = purgeX - 13;
+                boolean pHot = hover(mx, my, purgeX, ry + 1, 12, 12) && my < listBottom;
+                boolean rHot = hover(mx, my, restX, ry + 1, 12, 12) && my < listBottom;
+                if (rHot) {
+                    g.fill(restX, ry + 1, restX + 12, ry + 13, ROW_HOT);
+                    tip = Messages.get("studio.trash.restore") + " (" + tr.origPath() + ")";
+                    tipX = mx + 8;
+                    tipY = my + 12;
+                }
+                if (pHot) {
+                    g.fill(purgeX, ry + 1, purgeX + 12, ry + 13, 0xFF3A1A1E);
+                    tip = Messages.get("studio.trash.purge");
+                    tipX = mx + 8;
+                    tipY = my + 12;
+                }
+                g.drawString(this.font, "↺", restX + 3, ry + 3, rHot ? GOLD : GREEN, false);
+                g.drawString(this.font, "×", purgeX + 3, ry + 3, pHot ? 0xFFFF9A9E : RED, false);
+
+                String ic = tr.dir() ? "▸" : StudioExplorerHelper.fileBadgeIcon(tr.origPath());
+                int icCol = tr.dir() ? GOLD : StudioExplorerHelper.fileBadgeColor(tr.origPath());
+                g.drawString(this.font, ic, paneX + 4, ry + 3, icCol, false);
+                String nm = shortExpLabel(tr.origPath());
+                g.drawString(this.font, trim(nm, Math.max(14, restX - paneX - 16)), paneX + 13, ry + 3, hot ? TEXT : MUTED, false);
+                if (hot && !rHot && !pHot) {
+                    tip = tr.origPath() + (tr.deletedBy().isEmpty() ? "" : (" · " + tr.deletedBy()));
+                    tipX = mx + 8;
+                    tipY = my + 12;
+                }
+                trashHits.add(new TrashHit(ry, rowH - 1, tr.id(), restX, purgeX));
+            }
+            ry += rowH;
+        }
+        g.disableScissor();
+    }
+
+    private String[] renderSidebarTreeList(GuiGraphics g, int mx, int my, int paneX, int paneW,
+                                           int listTop, int listBottom, int listH,
+                                           List<StudioExplorerHelper.TreeRow> rows,
+                                           List<StudioExplorerPacket.PeerPresence> otherPeers,
+                                           UUID selfId, boolean assetsMode) {
+        int rowH = 14;
+        sidebarMaxScroll = Math.max(0, rows.size() * rowH + 4 - listH);
+        sidebarScroll = Math.max(0, Math.min(sidebarScroll, sidebarMaxScroll));
+        String[] hoveredOut = null;
+
+        g.enableScissor(paneX, listTop, paneX + paneW, listBottom);
+        int ry = listTop + 2 - sidebarScroll;
+
+        for (StudioExplorerHelper.TreeRow row : rows) {
+            if (row.fullPath().startsWith("$grp:")) {
+                if (ry + rowH >= listTop && ry <= listBottom) {
+                    StudioExplorerHelper.AssetGroup grp = StudioExplorerHelper.AssetGroup.valueOf(row.toggleDirPath());
+                    boolean hot = hover(mx, my, paneX + 1, ry, paneW - 2, rowH - 1) && my >= listTop && my < listBottom;
+                    g.fill(paneX + 1, ry, paneX + paneW - 1, ry + rowH - 1, hot ? ROW_HOT : 0xFF131B28);
+                    String tri = row.expanded() ? "▾ " : "▸ ";
+                    g.drawString(this.font, trim(tri + row.displayName(), paneW - 8), paneX + 4, ry + 3, grp.color, false);
+                    assetGroupHits.add(new AssetGroupHit(ry, rowH - 1, grp));
+                }
+                ry += rowH;
+                continue;
+            }
+
+            if (ry + rowH >= listTop && ry <= listBottom) {
+                String full = row.fullPath();
                 String tabKey = full.startsWith("scripts/") && full.endsWith(".sc")
                         ? full.substring("scripts/".length()) : "@" + full;
-                boolean active = tabKey.equals(StudioSession.active);
+                boolean active = tabKey.equals(StudioSession.active)
+                        || (row.dir() && full.equals(StudioSession.explorerDir));
                 boolean selected = StudioSession.isExplorerSelected(full);
                 boolean isCut = StudioSession.explorerClipCut && StudioSession.explorerClipPaths.contains(full);
-                boolean hot = hover(mx, my, sbX + 2, ry, sbW - 4, 15) && my < listBottom;
-                boolean dropTarget = entry.dir() && hot && drag == Drag.EXPLORER_MOVE && !selected;
+                boolean hot = hover(mx, my, paneX + 1, ry, paneW - 2, rowH - 1) && my >= listTop && my < listBottom;
+                boolean dropTarget = row.dir() && hot && drag == Drag.EXPLORER_MOVE && !selected;
 
-                // Проверяем живое действие соавторов над этим элементом (drop-цель папки или перетаскиваемый/вырезанный источник)
                 StudioExplorerPacket.PeerPresence peerDropHere = null;
                 StudioExplorerPacket.PeerPresence peerSourceAct = null;
                 for (StudioExplorerPacket.PeerPresence pr : otherPeers) {
-                    if (entry.dir() && "drag".equals(pr.intentKind()) && full.equals(pr.intentTarget())) {
+                    if (row.dir() && "drag".equals(pr.intentKind()) && full.equals(pr.intentTarget())) {
                         peerDropHere = pr;
                     }
                     if (("drag".equals(pr.intentKind()) || "cut".equals(pr.intentKind())) && peerHasSelectedPath(pr, full)) {
                         peerSourceAct = pr;
-                    } else if ("rename".equals(pr.intentKind()) && entry.name().equals(pr.intentSource()) && curDir.equals(pr.currentDir())) {
+                    } else if ("rename".equals(pr.intentKind()) && shortExpLabel(full).equals(pr.intentSource())
+                            && parentOf(full).equals(pr.currentDir())) {
                         peerSourceAct = pr;
                     }
                 }
 
                 if (dropTarget) {
-                    g.fill(sbX + 2, ry, sbX + sbW - 2, ry + 15, 0xFF1D352B);
-                    border(g, sbX + 2, ry, sbW - 4, 15, GREEN);
+                    g.fill(paneX + 1, ry, paneX + paneW - 1, ry + rowH - 1, 0xFF1D352B);
+                    border(g, paneX + 1, ry, paneW - 2, rowH - 1, GREEN);
                 } else if (peerDropHere != null) {
                     int pc = expPeerColor(peerDropHere);
-                    g.fill(sbX + 2, ry, sbX + sbW - 2, ry + 15, (pc & 0x00FFFFFF) | 0x33000000);
-                    border(g, sbX + 2, ry, sbW - 4, 15, pc);
+                    g.fill(paneX + 1, ry, paneX + paneW - 1, ry + rowH - 1, (pc & 0x00FFFFFF) | 0x33000000);
+                    border(g, paneX + 1, ry, paneW - 2, rowH - 1, pc);
                 } else if (active || selected) {
-                    g.fill(sbX + 2, ry, sbX + sbW - 2, ry + 15, selected ? 0xFF22334D : ROW_HOT);
-                    g.fill(sbX + 2, ry, sbX + 4, ry + 15, active ? GOLD : ACCENT);
+                    g.fill(paneX + 1, ry, paneX + paneW - 1, ry + rowH - 1, selected ? 0xFF22334D : ROW_HOT);
+                    g.fill(paneX + 1, ry, paneX + 3, ry + rowH - 1, active ? GOLD : ACCENT);
                 } else if (peerSourceAct != null) {
                     int pc = expPeerColor(peerSourceAct);
-                    g.fill(sbX + 2, ry, sbX + sbW - 2, ry + 15, (pc & 0x00FFFFFF) | 0x22000000);
-                    border(g, sbX + 2, ry, sbW - 4, 15, (pc & 0x00FFFFFF) | 0xAA000000);
+                    g.fill(paneX + 1, ry, paneX + paneW - 1, ry + rowH - 1, (pc & 0x00FFFFFF) | 0x22000000);
                 } else if (hot) {
-                    g.fill(sbX + 2, ry, sbX + sbW - 2, ry + 15, ROW);
+                    g.fill(paneX + 1, ry, paneX + paneW - 1, ry + rowH - 1, ROW);
                 }
 
-                // Справа: переключатель вкл/выкл для .sc, иконки медиа/3D + головы разработчиков в папке/файле
-                int rightLim = sbX + sbW - 5;
+                // Вертикальные линии вложенности дерева (indent guides)
+                int indentPx = assetsMode ? 4 : Math.min(paneW / 2, row.depth() * 8);
+                if (!assetsMode && row.depth() > 0) {
+                    for (int d = 0; d < row.depth(); d++) {
+                        int gx = paneX + 6 + d * 8;
+                        g.fill(gx, ry, gx + 1, ry + rowH, 0x332B364A);
+                    }
+                }
+
+                int rightLim = paneX + paneW - 3;
                 int toggleX = -1;
                 int animX = -1;
-                boolean isScript = !entry.dir() && full.startsWith("scripts/") && entry.name().endsWith(".sc");
-                boolean isJson = !entry.dir() && entry.name().toLowerCase(Locale.ROOT).endsWith(".json");
+                String baseName = shortExpLabel(full);
+                boolean isScript = !row.dir() && full.startsWith("scripts/") && baseName.endsWith(".sc");
+                boolean isJson = !row.dir() && baseName.toLowerCase(Locale.ROOT).endsWith(".json");
                 boolean isGeoJson = isJson && StudioGeoViewer.isGeoOrAnimFile(full);
-                boolean isOgg = !entry.dir() && com.scriptcraft.studio.StudioExplorer.isAudioName(entry.name());
+                boolean isOgg = !row.dir() && com.scriptcraft.studio.StudioExplorer.isAudioName(baseName);
                 boolean isAnimFolderJson = isJson && (full.contains("/player_animation/") || full.contains("/player_animations/"));
+
                 if (isScript) {
-                    boolean disabled = entry.name().startsWith("-");
-                    toggleX = rightLim - 11;
-                    boolean togHot = hover(mx, my, toggleX, ry + 2, 11, 11) && my < listBottom;
-                    g.fill(toggleX + 2, ry + 5, toggleX + 8, ry + 10, disabled ? 0xFF475264 : GREEN);
+                    boolean disabled = baseName.startsWith("-");
+                    toggleX = rightLim - 10;
+                    boolean togHot = hover(mx, my, toggleX, ry + 1, 10, 11) && my < listBottom;
+                    g.fill(toggleX + 2, ry + 4, toggleX + 7, ry + 9, disabled ? 0xFF475264 : GREEN);
                     if (togHot) {
-                        border(g, toggleX, ry + 2, 11, 11, GOLD);
+                        border(g, toggleX, ry + 1, 10, 11, GOLD);
                         tip = Messages.get("studio.exp.toggle");
                         tipX = mx + 8;
                         tipY = my + 12;
                     }
-                    rightLim = toggleX - 3;
+                    rightLim = toggleX - 2;
                 } else if (isOgg) {
                     animX = rightLim - 12;
-                    boolean oHot = hover(mx, my, animX, ry + 1, 12, 13) && my < listBottom;
-                    if (oHot) {
-                        g.fill(animX, ry + 1, animX + 12, ry + 14, ROW_HOT);
-                        border(g, animX, ry + 1, 12, 13, GOLD);
-                        tip = Messages.get("studio.exp.play_ogg");
-                        tipX = mx + 8;
-                        tipY = my + 12;
+                    boolean playingNow = StudioAudioPlayer.isInlinePlaying(full);
+                    boolean oHot = hover(mx, my, animX, ry + 1, 12, 12) && my < listBottom;
+                    if (oHot || playingNow) {
+                        g.fill(animX, ry + 1, animX + 12, ry + 13, playingNow ? 0xFF1A3328 : ROW_HOT);
+                        border(g, animX, ry + 1, 12, 12, playingNow ? GREEN : GOLD);
                     }
-                    g.drawString(this.font, "▶", animX + 3, ry + 4, oHot ? GOLD : GREEN, false);
-                    rightLim = animX - 3;
+                    g.drawString(this.font, playingNow ? "■" : "▶", animX + 3, ry + 3,
+                            playingNow ? GOLD : (oHot ? GOLD : GREEN), false);
+                    rightLim = animX - 2;
                 } else if (isGeoJson) {
                     animX = rightLim - 12;
-                    boolean gHot = hover(mx, my, animX, ry + 1, 12, 13) && my < listBottom;
+                    boolean gHot = hover(mx, my, animX, ry + 1, 12, 12) && my < listBottom;
                     if (gHot) {
-                        g.fill(animX, ry + 1, animX + 12, ry + 14, ROW_HOT);
-                        border(g, animX, ry + 1, 12, 13, GOLD);
+                        g.fill(animX, ry + 1, animX + 12, ry + 13, ROW_HOT);
+                        border(g, animX, ry + 1, 12, 12, GOLD);
                         tip = Messages.get("studio.geo.open_tip");
                         tipX = mx + 8;
                         tipY = my + 12;
                     }
-                    g.drawString(this.font, "◈", animX + 2, ry + 4, gHot ? GOLD : GREEN, false);
-                    rightLim = animX - 3;
+                    g.drawString(this.font, "◈", animX + 2, ry + 3, gHot ? GOLD : 0xFF38BDF8, false);
+                    rightLim = animX - 2;
                 } else if (isJson && (isAnimFolderJson || hot || selected)) {
                     animX = rightLim - 12;
-                    boolean aHot = hover(mx, my, animX, ry + 1, 12, 13) && my < listBottom;
+                    boolean aHot = hover(mx, my, animX, ry + 1, 12, 12) && my < listBottom;
                     if (aHot) {
-                        g.fill(animX, ry + 1, animX + 12, ry + 14, ROW_HOT);
-                        border(g, animX, ry + 1, 12, 13, GOLD);
+                        g.fill(animX, ry + 1, animX + 12, ry + 13, ROW_HOT);
+                        border(g, animX, ry + 1, 12, 12, GOLD);
                         tip = Messages.get("studio.exp.open_anim");
                         tipX = mx + 8;
                         tipY = my + 12;
                     }
-                    g.drawString(this.font, "✦", animX + 2, ry + 4, aHot ? GOLD : (isAnimFolderJson ? ACCENT : MUTED), false);
-                    rightLim = animX - 3;
+                    g.drawString(this.font, "✦", animX + 2, ry + 3, aHot ? GOLD : ACCENT, false);
+                    rightLim = animX - 2;
                 }
 
-                // Метка живого наведения соавтора при перетаскивании в папку («⇠ Alex»)
-                if (peerDropHere != null && rightLim - 24 > sbX + 36) {
-                    String dropTag = "⇠";
-                    int dw = this.font.width(dropTag);
-                    rightLim -= dw + 2;
-                    g.drawString(this.font, dropTag, rightLim, ry + 4, expPeerColor(peerDropHere), false);
-                    rightLim -= 2;
-                }
-
-                // Головы соавторов: для папок — кто сидит внутри этой папки (или её подпапок), для файлов — у кого открыт этот файл!
-                java.util.Set<UUID> drawnHeads = new java.util.HashSet<>();
-                for (StudioExplorerPacket.PeerPresence pr : otherPeers) {
-                    boolean inThisFolder = entry.dir() && (full.equals(pr.currentDir()) || pr.currentDir().startsWith(full + "/"));
-                    boolean inThisFile = !entry.dir() && full.equals(pr.activeFile());
-                    if (!inThisFolder && !inThisFile) continue;
-                    if (rightLim - 11 < sbX + 26) break;
-                    drawnHeads.add(pr.id());
-                    rightLim -= 10;
-                    int pc = expPeerColor(pr);
-                    g.fill(rightLim - 1, ry + 2, rightLim + 9, ry + 12, pc);
-                    blitHead(g, pr.id(), rightLim, ry + 3, 8);
-                    if (hover(mx, my, rightLim - 1, ry + 2, 10, 10) && my < listBottom) {
-                        tip = inThisFolder
-                                ? String.format(java.util.Locale.ROOT, Messages.get("studio.exp.peer_in_dir"), pr.name(),
-                                pr.currentDir().isEmpty() ? "scriptcraft/" : pr.currentDir())
-                                : String.format(java.util.Locale.ROOT, Messages.get("studio.exp.peer_editing"), pr.name(), shortExpLabel(full));
+                // Индикатор блокировки файла/папки (🔒)
+                StudioExplorerPacket.LockInfo directLock = StudioSession.explorerLocks.get(full);
+                StudioExplorerPacket.LockInfo effLock = directLock != null ? directLock : StudioSession.findLock(full);
+                if (effLock != null && rightLim - 10 > paneX + indentPx + 20) {
+                    boolean ownLock = selfId != null && selfId.equals(effLock.ownerId());
+                    rightLim -= 9;
+                    g.drawString(this.font, "🔒", rightLim, ry + 3, ownLock ? GOLD : RED, false);
+                    if (hover(mx, my, rightLim - 1, ry + 1, 10, 12) && my < listBottom) {
+                        tip = String.format(Locale.ROOT, Messages.get("studio.lock.badge_tip"), effLock.ownerName());
                         tipX = mx + 8;
                         tipY = my + 12;
                     }
                     rightLim -= 2;
                 }
-                if (!entry.dir()) {
+
+                // Головы соавторов в папке/подпапке и редактирующих файл
+                java.util.Set<UUID> drawnHeads = new java.util.HashSet<>();
+                for (StudioExplorerPacket.PeerPresence pr : otherPeers) {
+                    boolean inThisFolder = row.dir() && !row.expanded()
+                            && (full.equals(pr.currentDir()) || pr.currentDir().startsWith(full + "/")
+                            || pr.activeFile().startsWith(full + "/"));
+                    boolean inThisDirDirect = row.dir() && full.equals(pr.currentDir());
+                    boolean inThisFile = !row.dir() && full.equals(pr.activeFile());
+                    if (!inThisFolder && !inThisDirDirect && !inThisFile) continue;
+                    if (rightLim - 10 < paneX + indentPx + 22) break;
+                    drawnHeads.add(pr.id());
+                    rightLim -= 9;
+                    int pc = expPeerColor(pr);
+                    g.fill(rightLim - 1, ry + 2, rightLim + 8, ry + 11, pc);
+                    blitHead(g, pr.id(), rightLim, ry + 3, 7);
+                    if (hover(mx, my, rightLim - 1, ry + 2, 9, 9) && my < listBottom) {
+                        tip = (row.dir())
+                                ? String.format(Locale.ROOT, Messages.get("studio.exp.peer_in_dir"), pr.name(),
+                                pr.currentDir().isEmpty() ? "scriptcraft/" : pr.currentDir())
+                                : String.format(Locale.ROOT, Messages.get("studio.exp.peer_editing"), pr.name(), baseName);
+                        tipX = mx + 8;
+                        tipY = my + 12;
+                    }
+                    rightLim -= 2;
+                }
+                if (!row.dir()) {
                     for (StudioExplorerPacket.ActiveEditor ed : StudioSession.activeEditors) {
                         if ((selfId != null && selfId.equals(ed.id())) || drawnHeads.contains(ed.id())) continue;
                         if (!ed.path().equals(full)) continue;
-                        if (rightLim - 11 < sbX + 26) break;
-                        rightLim -= 10;
+                        if (rightLim - 10 < paneX + indentPx + 22) break;
+                        rightLim -= 9;
                         int pc = peerColor(ed.name());
-                        g.fill(rightLim - 1, ry + 2, rightLim + 9, ry + 12, pc);
-                        blitHead(g, ed.id(), rightLim, ry + 3, 8);
-                        if (hover(mx, my, rightLim - 1, ry + 2, 10, 10) && my < listBottom) {
-                            tip = String.format(java.util.Locale.ROOT, Messages.get("studio.exp.peer_editing"), ed.name(), shortExpLabel(full));
-                            tipX = mx + 8;
-                            tipY = my + 12;
-                        }
+                        g.fill(rightLim - 1, ry + 2, rightLim + 8, ry + 11, pc);
+                        blitHead(g, ed.id(), rightLim, ry + 3, 7);
                         rightLim -= 2;
                     }
                 }
 
-                int tx = sbX + 6;
+                int tx = paneX + 4 + indentPx;
                 if (isCut) {
-                    g.drawString(this.font, "✂", tx, ry + 4, GOLD, false);
-                    tx += 9;
+                    g.drawString(this.font, "✂", tx, ry + 3, GOLD, false);
+                    tx += 8;
                 } else if (peerSourceAct != null) {
                     String sym = "drag".equals(peerSourceAct.intentKind()) ? "⇄"
                             : ("cut".equals(peerSourceAct.intentKind()) ? "✂" : "✎");
-                    g.drawString(this.font, sym, tx, ry + 4, expPeerColor(peerSourceAct), false);
-                    tx += 9;
-                } else if (entry.dir()) {
+                    g.drawString(this.font, sym, tx, ry + 3, expPeerColor(peerSourceAct), false);
+                    tx += 8;
+                } else if (row.dir()) {
                     int fCol = dropTarget ? GREEN : (peerDropHere != null ? expPeerColor(peerDropHere) : GOLD);
-                    g.fill(tx, ry + 5, tx + 8, ry + 11, fCol);
-                    g.fill(tx, ry + 4, tx + 4, ry + 5, fCol);
-                    tx += 11;
+                    g.drawString(this.font, row.expanded() ? "▾" : "▸", tx, ry + 3, fCol, false);
+                    tx += 7;
+                    g.fill(tx, ry + 5, tx + 6, ry + 10, fCol);
+                    g.fill(tx, ry + 4, tx + 3, ry + 5, fCol);
+                    tx += 8;
                 } else {
                     boolean hasErr = false;
                     if (isScript) {
@@ -2292,33 +2830,44 @@ public class StudioScreen extends Screen {
                     }
                     if (hasErr) {
                         g.fill(tx, ry + 5, tx + 4, ry + 9, RED);
-                        tx += 7;
+                        tx += 6;
                     } else if (dirty(tabKey)) {
                         g.fill(tx, ry + 5, tx + 4, ry + 9, GOLD);
-                        tx += 7;
-                    } else if (com.scriptcraft.studio.StudioExplorer.isImageName(entry.name())) {
-                        g.fill(tx, ry + 4, tx + 6, ry + 10, ACCENT);
-                        tx += 9;
+                        tx += 6;
+                    } else {
+                        String badgeIc = StudioExplorerHelper.fileBadgeIcon(full);
+                        int badgeCol = StudioExplorerHelper.fileBadgeColor(full);
+                        g.drawString(this.font, badgeIc, tx, ry + 3, badgeCol, false);
+                        tx += this.font.width(badgeIc) + 3;
                     }
                 }
-                if (ClientUiSettings.isBookmarked(full) && rightLim - tx > 24) {
-                    g.drawString(this.font, "★", tx, ry + 4, GOLD, false);
-                    tx += 8;
+
+                if (ClientUiSettings.isBookmarked(full) && rightLim - tx > 22) {
+                    g.drawString(this.font, "★", tx, ry + 3, GOLD, false);
+                    tx += 7;
                 }
-                boolean disabled = isScript && entry.name().startsWith("-");
+
+                boolean disabled = isScript && baseName.startsWith("-");
                 int color = isCut ? 0x998A96AA
-                        : (entry.dir() ? (dropTarget ? GREEN : GOLD)
-                        : (active || selected ? TEXT : (disabled ? 0xFF636E80 : (hot ? TEXT : MUTED))));
-                int maxW = Math.max(12, rightLim - tx);
-                g.drawString(this.font, trim(entry.name(), maxW), tx, ry + 4, color, false);
-                sidebarHits.add(new SidebarHit(ry, 15, full, entry.dir(), false, toggleX, animX));
+                        : (row.dir() ? (dropTarget ? GREEN : GOLD)
+                        : (active || selected ? 0xFFFFFFFF : (disabled ? 0xFF636E80 : (hot ? TEXT : MUTED))));
+                int maxW = Math.max(10, rightLim - tx);
+                StudioExplorerHelper.drawHighlightedText(g, this.font, row.displayName(), row.matchIndices(),
+                        tx, ry + 3, maxW, color, GOLD);
+
+                if (hot && toggleX < 0 || (hot && mx < (toggleX > 0 ? toggleX : (animX > 0 ? animX : paneX + paneW)))) {
+                    hoveredOut = new String[]{full, row.dir() ? "1" : "0", Integer.toString(ry)};
+                }
+                sidebarHits.add(new SidebarHit(paneX + 1, ry, paneW - 2, rowH - 1, full, row.toggleDirPath(),
+                        row.dir(), false, toggleX, animX));
             }
-            ry += 16;
+            ry += rowH;
         }
+
         if (drag == Drag.EXPLORER_MARQUEE) {
-            int rx1 = Math.max(sbX + 1, Math.min(expMarqueeX1, expMarqueeX2));
+            int rx1 = Math.max(paneX, Math.min(expMarqueeX1, expMarqueeX2));
             int ry1 = Math.max(listTop, Math.min(expMarqueeY1, expMarqueeY2));
-            int rx2 = Math.min(sbX + sbW - 1, Math.max(expMarqueeX1, expMarqueeX2));
+            int rx2 = Math.min(paneX + paneW, Math.max(expMarqueeX1, expMarqueeX2));
             int ry2 = Math.min(listBottom, Math.max(expMarqueeY1, expMarqueeY2));
             if (rx2 > rx1 && ry2 > ry1) {
                 g.fill(rx1, ry1, rx2, ry2, 0x3338BDF8);
@@ -2326,89 +2875,108 @@ public class StudioScreen extends Screen {
             }
         }
         g.disableScissor();
+        return hoveredOut;
+    }
 
-        // =====================================================================
-        // НИЖНЯЯ ПАНЕЛЬ КЛИЕНТСКИХ ЗАКЛАДОК (★ Закладки)
-        // =====================================================================
-        boolean bmDropHover = drag == Drag.EXPLORER_MOVE && hover(mx, my, sbX + 1, bmDockY, sbW - 2, bmDockH);
-        g.fill(sbX + 1, bmHeadY, sbX + sbW - 1, bmHeadY + bmHeaderH, bmDropHover ? 0xFF282214 : BAR);
-        g.fill(sbX + 1, bmHeadY, sbX + sbW - 1, bmHeadY + 1, bmDropHover ? GOLD : EDGE);
-
-        bmAddX = sbX + sbW - 21;
-        boolean addHot = hover(mx, my, bmAddX, bmHeadY + 2, 18, 12);
-        if (addHot) {
-            g.fill(bmAddX, bmHeadY + 2, bmAddX + 18, bmHeadY + 14, ROW_HOT);
-            tip = Messages.get("studio.bm.add_tip");
-            tipX = mx + 8;
-            tipY = my - 10;
-        }
-        g.drawString(this.font, "+★", bmAddX + 2, bmHeadY + 4, addHot ? GOLD : ACCENT, false);
-
-        boolean headHot = hover(mx, my, sbX + 1, bmHeadY, Math.max(10, bmAddX - sbX - 2), bmHeaderH);
-        String bmHeaderLbl = (bmOpen ? "▾ " : "▸ ") + Messages.get("studio.bm.title") + " (" + bookmarks.size() + ")";
-        g.drawString(this.font, trim(bmHeaderLbl, Math.max(20, bmAddX - sbX - 8)), sbX + 5, bmHeadY + 4,
-                bmDropHover || headHot ? GOLD : TEXT, false);
-
-        if (bmBodyH > 0) {
-            int bodyTop = bmHeadY + bmHeaderH;
-            int bodyBot = bmDockY + bmDockH;
-            g.fill(sbX + 1, bodyTop, sbX + sbW - 1, bodyBot, bmDropHover ? 0xFF1A1710 : 0xFF101520);
-            if (bmDropHover) {
-                border(g, sbX + 1, bmDockY, sbW - 2, bmDockH, GOLD);
+    private String[] renderSidebarGrid(GuiGraphics g, int mx, int my, int paneX, int paneW,
+                                       int listTop, int listBottom, int listH,
+                                       List<StudioExplorerHelper.TreeRow> rawRows,
+                                       List<StudioExplorerPacket.PeerPresence> otherPeers,
+                                       UUID selfId) {
+        List<StudioExplorerHelper.TreeRow> tiles = new ArrayList<>();
+        for (StudioExplorerHelper.TreeRow r : rawRows) {
+            if (!r.fullPath().startsWith("$grp:")) {
+                tiles.add(r);
             }
-            if (bookmarks.isEmpty()) {
-                String hint = bmDropHover ? Messages.get("studio.bm.drop_here") : Messages.get("studio.bm.empty");
-                g.drawCenteredString(this.font, trim(hint, sbW - 10), sbX + sbW / 2, bodyTop + (bmBodyH - 8) / 2,
-                        bmDropHover ? GOLD : MUTED);
-                bmMaxScroll = 0;
-                bmScroll = 0;
-            } else {
-                int bmTotH = bookmarks.size() * 15 + 4;
-                bmMaxScroll = Math.max(0, bmTotH - bmBodyH);
-                bmScroll = Math.max(0, Math.min(bmScroll, bmMaxScroll));
-                g.enableScissor(sbX + 1, bodyTop, sbX + sbW - 1, bodyBot);
-                int by = bodyTop + 2 - bmScroll;
-                String activeFileRel = currentActiveExplorerFile();
-                for (ClientUiSettings.Bookmark bm : bookmarks) {
-                    if (by + 15 >= bodyTop && by <= bodyBot) {
-                        boolean rowHot = hover(mx, my, sbX + 2, by, sbW - 4, 14) && my >= bodyTop && my < bodyBot;
-                        boolean isCur = bm.dir() ? curDir.equals(bm.path()) : bm.path().equals(activeFileRel);
-                        if (isCur || rowHot) {
-                            g.fill(sbX + 2, by, sbX + sbW - 2, by + 14, isCur ? 0xFF203048 : ROW);
-                            if (isCur) {
-                                g.fill(sbX + 2, by, sbX + 4, by + 14, GOLD);
-                            }
-                        }
-                        int delX = sbX + sbW - 14;
-                        boolean delHot = rowHot && hover(mx, my, delX, by + 1, 11, 12);
-                        if (rowHot) {
-                            g.drawString(this.font, "×", delX + 3, by + 3, delHot ? RED : MUTED, false);
-                        }
-                        int bxIcon = sbX + 6;
-                        if (bm.dir()) {
-                            g.fill(bxIcon, by + 5, bxIcon + 7, by + 10, GOLD);
-                            g.fill(bxIcon, by + 4, bxIcon + 4, by + 5, GOLD);
-                            bxIcon += 10;
-                        } else {
-                            g.drawString(this.font, "★", bxIcon, by + 3, ACCENT, false);
-                            bxIcon += 9;
-                        }
-                        String lbl = bm.path().isEmpty() ? "scriptcraft/" : (shortExpLabel(bm.path()) + (bm.dir() ? "/" : ""));
-                        int maxLblW = Math.max(12, (rowHot ? delX - 2 : sbX + sbW - 5) - bxIcon);
-                        g.drawString(this.font, trim(lbl, maxLblW), bxIcon, by + 3,
-                                bm.dir() ? GOLD : (isCur || rowHot ? TEXT : MUTED), false);
-                        if (rowHot && !delHot) {
-                            tip = bm.path().isEmpty() ? "scriptcraft/" : ("scriptcraft/" + bm.path());
-                            tipX = mx + 8;
-                            tipY = my - 10;
-                        }
-                        bookmarkHits.add(new BookmarkHit(by, 14, bm.path(), bm.dir(), delX));
+        }
+        int cols = Math.max(2, paneW / 58);
+        int gap = 3;
+        int tileW = Math.max(38, (paneW - gap * (cols + 1)) / cols);
+        int tileH = 44;
+        int numRows = (tiles.size() + cols - 1) / cols;
+        sidebarMaxScroll = Math.max(0, numRows * (tileH + gap) + 4 - listH);
+        sidebarScroll = Math.max(0, Math.min(sidebarScroll, sidebarMaxScroll));
+        String[] hoveredOut = null;
+
+        g.enableScissor(paneX, listTop, paneX + paneW, listBottom);
+        for (int idx = 0; idx < tiles.size(); idx++) {
+            StudioExplorerHelper.TreeRow row = tiles.get(idx);
+            int r = idx / cols;
+            int c = idx % cols;
+            int tx = paneX + gap + c * (tileW + gap);
+            int ty = listTop + gap + r * (tileH + gap) - sidebarScroll;
+            if (ty + tileH < listTop || ty > listBottom) continue;
+
+            String full = row.fullPath();
+            String baseName = shortExpLabel(full);
+            String tabKey = full.startsWith("scripts/") && full.endsWith(".sc")
+                    ? full.substring("scripts/".length()) : "@" + full;
+            boolean active = tabKey.equals(StudioSession.active);
+            boolean selected = StudioSession.isExplorerSelected(full);
+            boolean hot = hover(mx, my, tx, ty, tileW, tileH) && my >= listTop && my < listBottom;
+            boolean dropTarget = row.dir() && hot && drag == Drag.EXPLORER_MOVE && !selected;
+
+            int bg = dropTarget ? 0xFF1D352B : (selected || active ? 0xFF21334E : (hot ? ROW_HOT : 0xFF141B27));
+            int brd = dropTarget ? GREEN : (active ? GOLD : (selected ? ACCENT : (hot ? EDGE_HOT : EDGE)));
+            g.fill(tx, ty, tx + tileW, ty + tileH, bg);
+            border(g, tx, ty, tileW, tileH, brd);
+
+            int animX = -1;
+            int previewBoxH = tileH - 13;
+            if (row.dir()) {
+                int fx = tx + (tileW - 14) / 2;
+                int fy = ty + 9;
+                g.fill(fx, fy + 2, fx + 14, fy + 12, GOLD);
+                g.fill(fx, fy, fx + 6, fy + 2, GOLD);
+            } else if (com.scriptcraft.studio.StudioExplorer.isImageName(baseName)) {
+                TexturePreview.Image img = TexturePreview.lookupExplorer(full);
+                if (img != null && img.width() > 0 && img.height() > 0) {
+                    int maxThumb = Math.min(tileW - 8, previewBoxH - 4);
+                    float sc = Math.min(maxThumb / (float) img.width(), maxThumb / (float) img.height());
+                    int dw = Math.max(8, Math.round(img.width() * sc));
+                    int dh = Math.max(8, Math.round(img.height() * sc));
+                    g.blit(img.id(), tx + (tileW - dw) / 2, ty + 2 + (previewBoxH - 2 - dh) / 2,
+                            dw, dh, 0, 0, img.width(), img.height(), img.width(), img.height());
+                    String dim = img.width() + "×" + img.height();
+                    if (this.font.width(dim) <= tileW - 4) {
+                        g.drawString(this.font, dim, tx + 2, ty + 2, 0xAA8A96AA, false);
                     }
-                    by += 15;
+                } else {
+                    g.drawCenteredString(this.font, "PNG", tx + tileW / 2, ty + 11, GREEN);
                 }
-                g.disableScissor();
+            } else if (com.scriptcraft.studio.StudioExplorer.isAudioName(baseName)) {
+                boolean playingNow = StudioAudioPlayer.isInlinePlaying(full);
+                animX = tx + (tileW - 16) / 2;
+                int ay = ty + 7;
+                boolean oHot = hover(mx, my, animX, ay, 16, 15) && my < listBottom;
+                g.fill(animX, ay, animX + 16, ay + 15, playingNow ? 0xFF1A3628 : (oHot ? ROW_HOT : 0xFF0E1420));
+                border(g, animX, ay, 16, 15, playingNow ? GREEN : (oHot ? GOLD : 0xFFF59E0B));
+                g.drawString(this.font, playingNow ? "■" : "▶", animX + 5, ay + 4, playingNow ? GOLD : GREEN, false);
+            } else if (StudioGeoViewer.isGeoOrAnimFile(full)) {
+                animX = tx + (tileW - 22) / 2;
+                g.drawCenteredString(this.font, "◈ 3D", tx + tileW / 2, ty + 11, 0xFF38BDF8);
+            } else {
+                String ic = StudioExplorerHelper.fileBadgeIcon(full);
+                g.drawCenteredString(this.font, ic, tx + tileW / 2, ty + 11, StudioExplorerHelper.fileBadgeColor(full));
             }
+
+            StudioExplorerPacket.LockInfo lk = StudioSession.findLock(full);
+            if (lk != null) {
+                boolean mine = selfId != null && selfId.equals(lk.ownerId());
+                g.drawString(this.font, "🔒", tx + tileW - 10, ty + 2, mine ? GOLD : RED, false);
+            }
+
+            g.fill(tx + 1, ty + tileH - 12, tx + tileW - 1, ty + tileH - 1, 0xAA0C111A);
+            g.drawString(this.font, trim(baseName, tileW - 4), tx + 2, ty + tileH - 10,
+                    row.dir() ? GOLD : (selected || hot ? 0xFFFFFFFF : TEXT), false);
+
+            if (hot) {
+                hoveredOut = new String[]{full, row.dir() ? "1" : "0", Integer.toString(ty)};
+            }
+            sidebarHits.add(new SidebarHit(tx, ty, tileW, tileH, full, row.toggleDirPath(), row.dir(), false, -1, animX));
         }
+        g.disableScissor();
+        return hoveredOut;
     }
 
     private void paintExpBtn(GuiGraphics g, int mx, int my, int x, int y, String sym, boolean enabled, String hint) {
@@ -3193,6 +3761,14 @@ public class StudioScreen extends Screen {
             }
             return true;
         }
+        if (StudioExplorerHelper.isQuickOpen()) {
+            StudioExplorerHelper.QuickResult qr = StudioExplorerHelper.mouseClickedQuickOpen(this.font, mx, my, button);
+            if (qr != null) {
+                openQuickResult(qr);
+            }
+            return true;
+        }
+        expFilterFocused = false;
         if (expCtxOpen) {
             List<ExpCtxAction> items = expCtxActions();
             int cw = 178;
@@ -3492,58 +4068,80 @@ public class StudioScreen extends Screen {
                     ClientUiSettings.setSidebarOpen(!ClientUiSettings.sidebarOpen());
                     return true;
                 }
-                if (sbBackX >= 0 && hover(mx, my, sbBackX, sbBarY + 2, 14, 13)) {
-                    if (!StudioSession.dirBack.isEmpty()) {
-                        StudioSession.dirForward.push(StudioSession.explorerDir == null ? "" : StudioSession.explorerDir);
-                        navigateDir(StudioSession.dirBack.pop(), false);
+                if (sbActX >= 0) {
+                    for (int i = 0; i < 4; i++) {
+                        if (sbActY[i] >= 0 && hover(mx, my, sbActX, sbActY[i], 17, 17)) {
+                            ClientUiSettings.setExplorerTab(i);
+                            sidebarScroll = 0;
+                            return true;
+                        }
                     }
+                }
+                if (sbQuickBtnX >= 0 && hover(mx, my, sbQuickBtnX, sbToggleY, 13, 13)) {
+                    StudioExplorerHelper.openQuickModal(false);
                     return true;
                 }
-                if (sbFwdX >= 0 && hover(mx, my, sbFwdX, sbBarY + 2, 14, 13)) {
-                    if (!StudioSession.dirForward.isEmpty()) {
-                        StudioSession.dirBack.push(StudioSession.explorerDir == null ? "" : StudioSession.explorerDir);
-                        navigateDir(StudioSession.dirForward.pop(), false);
-                    }
+                if (sbGridBtnX >= 0 && hover(mx, my, sbGridBtnX, sbToggleY, 13, 13)) {
+                    ClientUiSettings.setExplorerGrid(!ClientUiSettings.explorerGrid());
+                    sidebarScroll = 0;
                     return true;
                 }
-                if (sbNewX >= 0 && hover(mx, my, sbNewX, sbBarY + 2, 14, 13)) {
+                if (sbFilterClearX >= 0 && hover(mx, my, sbFilterClearX, sbFilterY, 12, 13)) {
+                    expFilterField.setValue("");
+                    sidebarScroll = 0;
+                    return true;
+                }
+                if (sbFilterX >= 0 && hover(mx, my, sbFilterX, sbFilterY, sbFilterW, 13)) {
+                    expFilterFocused = true;
+                    expFilterField.mouseClicked(this.font, mx, my, button);
+                    return true;
+                }
+                if (sbTrashClearX >= 0 && hover(mx, my, sbTrashClearX, sbTrashClearY, sbTrashClearW, 13)) {
+                    ModNetwork.sendToServer(new StudioExplorerPacket.Action(StudioExplorerPacket.Kind.TRASH_DELETE, "$all", ""));
+                    return true;
+                }
+                if (sbNewX >= 0 && hover(mx, my, sbNewX, sbBarY + 1, 14, 13)) {
                     naming = true;
                     namingMode = "file";
                     nameField.setValue("");
                     return true;
                 }
-                if (sbMkdirX >= 0 && hover(mx, my, sbMkdirX, sbBarY + 2, 14, 13)) {
+                if (sbMkdirX >= 0 && hover(mx, my, sbMkdirX, sbBarY + 1, 14, 13)) {
                     naming = true;
                     namingMode = "mkdir";
                     nameField.setValue("");
                     return true;
                 }
-                if (sbCutX >= 0 && hover(mx, my, sbCutX, sbBarY + 2, 14, 13) && !StudioSession.selectedExplorerPaths.isEmpty()) {
+                if (sbCutX >= 0 && hover(mx, my, sbCutX, sbBarY + 1, 14, 13) && !StudioSession.selectedExplorerPaths.isEmpty()) {
                     cutOrCopyExplorer(true);
                     return true;
                 }
-                if (sbPasteX >= 0 && hover(mx, my, sbPasteX, sbBarY + 2, 14, 13) && !StudioSession.explorerClipPaths.isEmpty()) {
+                if (sbPasteX >= 0 && hover(mx, my, sbPasteX, sbBarY + 1, 14, 13) && !StudioSession.explorerClipPaths.isEmpty()) {
                     pasteExplorerInto(StudioSession.explorerDir);
                     return true;
                 }
-                if (sbRenX >= 0 && hover(mx, my, sbRenX, sbBarY + 2, 14, 13) && StudioSession.selectedExplorerPaths.size() == 1) {
+                if (sbRenX >= 0 && hover(mx, my, sbRenX, sbBarY + 1, 14, 13) && StudioSession.selectedExplorerPaths.size() == 1) {
                     startRenameSelected();
                     return true;
                 }
-                if (sbDelX >= 0 && hover(mx, my, sbDelX, sbBarY + 2, 14, 13) && !StudioSession.selectedExplorerPaths.isEmpty()) {
+                if (sbDelX >= 0 && hover(mx, my, sbDelX, sbBarY + 1, 14, 13) && !StudioSession.selectedExplorerPaths.isEmpty()) {
                     promptDeleteSelectedExplorer();
                     return true;
                 }
+                if (sbLockBtnX >= 0 && hover(mx, my, sbLockBtnX, sbBarY + 1, 14, 13)) {
+                    toggleLockSelectedOrCurrent();
+                    return true;
+                }
                 if (bmDockY > 0 && my >= bmDockY) {
-                    if (bmAddX >= 0 && hover(mx, my, bmAddX, bmHeadY + 2, 18, 12)) {
+                    if (bmAddX >= 0 && hover(mx, my, bmAddX, bmHeadY + 2, 17, 11)) {
                         pinSelectedOrCurrentFolderToBookmarks();
                         return true;
                     }
-                    if (hover(mx, my, sbX + 1, bmHeadY, Math.max(10, bmAddX - sbX - 2), 16)) {
+                    if (hover(mx, my, sbX + 18, bmHeadY, Math.max(10, bmAddX - sbX - 20), 15)) {
                         ClientUiSettings.setBookmarksOpen(!ClientUiSettings.bookmarksOpen());
                         return true;
                     }
-                    if (ClientUiSettings.bookmarksOpen() && my >= bmHeadY + 16) {
+                    if (ClientUiSettings.bookmarksOpen() && my >= bmHeadY + 15) {
                         for (BookmarkHit bHit : bookmarkHits) {
                             if (my >= bHit.y() && my < bHit.y() + bHit.h()) {
                                 if (button == 1 || mx >= bHit.delX()) {
@@ -3557,11 +4155,49 @@ public class StudioScreen extends Screen {
                     }
                     return true;
                 }
+                for (OutlineHit oHit : outlineHits) {
+                    if (my >= oHit.y() && my < oHit.y() + oHit.h()) {
+                        ScriptDocument targetDoc = script();
+                        if (targetDoc == null && StudioSession.lastScriptTab != null) {
+                            openScript(StudioSession.lastScriptTab);
+                            targetDoc = script();
+                        }
+                        if (targetDoc != null && targetDoc.loaded && !targetDoc.isImage) {
+                            targetDoc.move(oHit.line0(), 0, false);
+                            targetDoc.centerCaret = true;
+                            targetDoc.followCaret = true;
+                        }
+                        return true;
+                    }
+                }
+                for (TrashHit tHit : trashHits) {
+                    if (my >= tHit.y() && my < tHit.y() + tHit.h()) {
+                        if (mx >= tHit.purgeX()) {
+                            ModNetwork.sendToServer(new StudioExplorerPacket.Action(
+                                    StudioExplorerPacket.Kind.TRASH_DELETE, tHit.id(), ""));
+                        } else if (mx >= tHit.restoreX() || button == 0) {
+                            ModNetwork.sendToServer(new StudioExplorerPacket.Action(
+                                    StudioExplorerPacket.Kind.TRASH_RESTORE, tHit.id(), ""));
+                        }
+                        return true;
+                    }
+                }
+                for (AssetGroupHit gHit : assetGroupHits) {
+                    if (my >= gHit.y() && my < gHit.y() + gHit.h()) {
+                        if (!collapsedAssetGroups.remove(gHit.group())) {
+                            collapsedAssetGroups.add(gHit.group());
+                        }
+                        return true;
+                    }
+                }
                 for (SidebarHit hit : sidebarHits) {
-                    if (my >= hit.y && my < hit.y + hit.h) {
+                    if (mx >= hit.x && mx < hit.x + hit.w && my >= hit.y && my < hit.y + hit.h) {
                         if (button == 1) {
                             if (!hit.parent && !StudioSession.isExplorerSelected(hit.fullPath)) {
                                 StudioSession.selectSingleExplorer(hit.fullPath);
+                            }
+                            if (hit.dir && !hit.parent) {
+                                StudioSession.explorerDir = hit.fullPath;
                             }
                             expCtxTarget = hit.parent ? null : hit.fullPath;
                             expCtxTargetDir = !hit.parent && hit.dir;
@@ -3571,24 +4207,14 @@ public class StudioScreen extends Screen {
                             expCtxOpen = true;
                             return true;
                         }
-                        if (hit.parent) {
-                            long now = System.currentTimeMillis();
-                            boolean dblClick = (now - lastExpClickMs) < 380L && "..".equals(lastExpClickPath);
-                            lastExpClickMs = now;
-                            lastExpClickPath = "..";
-                            if (dblClick) {
-                                navigateDir(hit.fullPath, true);
-                            }
-                            return true;
-                        }
-                        if (hit.toggleX >= 0 && mx >= hit.toggleX && mx < hit.toggleX + 12) {
+                        if (hit.toggleX >= 0 && mx >= hit.toggleX && mx < hit.toggleX + 11) {
                             ModNetwork.sendToServer(new StudioExplorerPacket.Action(StudioExplorerPacket.Kind.TOGGLE_SCRIPT, hit.fullPath, ""));
                             return true;
                         }
-                        if (hit.animX >= 0 && mx >= hit.animX && mx < hit.animX + 13) {
+                        if (hit.animX >= 0 && mx >= hit.animX && mx < hit.animX + 16) {
                             StudioSession.selectSingleExplorer(hit.fullPath);
                             if (com.scriptcraft.studio.StudioExplorer.isAudioName(hit.fullPath)) {
-                                openExplorerFile(hit.fullPath);
+                                StudioAudioPlayer.toggleInlinePlay(hit.fullPath);
                             } else if (StudioGeoViewer.isGeoOrAnimFile(hit.fullPath)) {
                                 openExplorerFile(hit.fullPath);
                                 ScriptDocument gd = StudioSession.docs.get("@" + hit.fullPath);
@@ -3612,14 +4238,33 @@ public class StudioScreen extends Screen {
                         boolean dblClick = (now - lastExpClickMs) < 380L && hit.fullPath.equals(lastExpClickPath);
                         lastExpClickMs = now;
                         lastExpClickPath = hit.fullPath;
-                        if (hit.dir && (dblClick || mx < sbX + 18)) {
-                            navigateDir(hit.fullPath, true);
+                        if (hit.dir) {
+                            StudioSession.explorerDir = hit.fullPath;
+                            if (!StudioSession.isExplorerSelected(hit.fullPath)) {
+                                StudioSession.selectSingleExplorer(hit.fullPath);
+                            }
+                            if (ClientUiSettings.explorerGrid()) {
+                                if (dblClick) {
+                                    StudioSession.expandedDirs.add(hit.toggleDirPath);
+                                    StudioSession.expandedDirs.add(hit.fullPath);
+                                    ClientUiSettings.setExplorerGrid(false);
+                                }
+                            } else {
+                                toggleTreeFolder(hit.toggleDirPath, hit.fullPath);
+                                navigateDir(hit.fullPath, false);
+                            }
+                            expDragPending = true;
+                            expPressX = mx;
+                            expPressY = my;
+                            expPressPath = hit.fullPath;
+                            expPressDir = true;
                             return true;
                         }
+                        StudioSession.explorerDir = parentOf(hit.fullPath);
                         if (!StudioSession.isExplorerSelected(hit.fullPath)) {
                             StudioSession.selectSingleExplorer(hit.fullPath);
                         }
-                        if (dblClick && !hit.dir) {
+                        if (dblClick) {
                             openExplorerFile(hit.fullPath);
                             return true;
                         }
@@ -3627,11 +4272,11 @@ public class StudioScreen extends Screen {
                         expPressX = mx;
                         expPressY = my;
                         expPressPath = hit.fullPath;
-                        expPressDir = hit.dir;
+                        expPressDir = false;
                         return true;
                     }
                 }
-                if (button == 1) {
+                if (button == 1 && ClientUiSettings.explorerTab() == 0) {
                     expCtxTarget = null;
                     expCtxTargetDir = false;
                     expCtxX = mx;
@@ -3640,7 +4285,7 @@ public class StudioScreen extends Screen {
                     expCtxOpen = true;
                     return true;
                 }
-                if (my > sbBarY + 34) {
+                if (ClientUiSettings.explorerTab() == 0 || ClientUiSettings.explorerTab() == 2) {
                     expMarqueeBase.clear();
                     if (hasControlDown() || hasShiftDown()) {
                         expMarqueeBase.addAll(StudioSession.selectedExplorerPaths);
@@ -3714,6 +4359,12 @@ public class StudioScreen extends Screen {
             gotoField.mouseDragged(this.font, mx);
             return true;
         }
+        if (expFilterFocused && expFilterField.mouseDragged(this.font, mx)) {
+            return true;
+        }
+        if (StudioExplorerHelper.isQuickOpen()) {
+            return true;
+        }
         if (ask != null || StudioSession.historyOpen) {
             return true;
         }
@@ -3771,16 +4422,14 @@ public class StudioScreen extends Screen {
             }
             return true;
         }
-        if (drag == Drag.EXPLORER_MARQUEE) {
-            drag = Drag.NONE;
-            return true;
-        }
         if (drag == Drag.EXPLORER_MOVE) {
             return true;
         }
         if (drag == Drag.EXPLORER_MARQUEE) {
             expMarqueeX2 = mx;
             expMarqueeY2 = my;
+            int rx1 = Math.min(expMarqueeX1, expMarqueeX2);
+            int rx2 = Math.max(expMarqueeX1, expMarqueeX2);
             int ry1 = Math.min(expMarqueeY1, expMarqueeY2);
             int ry2 = Math.max(expMarqueeY1, expMarqueeY2);
             StudioSession.selectedExplorerPaths.clear();
@@ -3788,7 +4437,7 @@ public class StudioScreen extends Screen {
             if (Math.abs(expMarqueeX2 - expMarqueeX1) >= 3 || Math.abs(expMarqueeY2 - expMarqueeY1) >= 3) {
                 for (SidebarHit hit : sidebarHits) {
                     if (hit.parent) continue;
-                    if (hit.y + hit.h >= ry1 && hit.y <= ry2) {
+                    if (hit.x + hit.w >= rx1 && hit.x <= rx2 && hit.y + hit.h >= ry1 && hit.y <= ry2) {
                         StudioSession.selectedExplorerPaths.add(hit.fullPath);
                         StudioSession.selectedExplorerPath = hit.fullPath;
                     }
@@ -3886,19 +4535,24 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (drag == Drag.EXPLORER_MOVE) {
-            if (hover(mx, my, sbX, sbY, sbW, sbH) && !StudioSession.selectedExplorerPaths.isEmpty()) {
-                if (bmDockY > 0 && hover(mx, my, sbX + 1, bmDockY, sbW - 2, bmDockH)) {
-                    for (String p : StudioSession.selectedExplorerPaths) {
-                        ClientUiSettings.addBookmark(p, isExplorerPathDir(p));
-                    }
-                    ClientUiSettings.setBookmarksOpen(true);
-                } else {
-                    for (SidebarHit hit : sidebarHits) {
-                        if (my >= hit.y && my < hit.y + hit.h && (hit.parent || (hit.dir && !StudioSession.isExplorerSelected(hit.fullPath)))) {
-                            moveSelectedExplorerTo(hit.fullPath);
-                            break;
+            if (!StudioSession.selectedExplorerPaths.isEmpty()) {
+                if (hover(mx, my, sbX, sbY, sbW, sbH)) {
+                    if (bmDockY > 0 && hover(mx, my, sbX + 1, bmDockY, sbW - 2, bmDockH)) {
+                        for (String p : StudioSession.selectedExplorerPaths) {
+                            ClientUiSettings.addBookmark(p, isExplorerPathDir(p));
+                        }
+                        ClientUiSettings.setBookmarksOpen(true);
+                    } else {
+                        for (SidebarHit hit : sidebarHits) {
+                            if (mx >= hit.x && mx < hit.x + hit.w && my >= hit.y && my < hit.y + hit.h
+                                    && (hit.parent || (hit.dir && !StudioSession.isExplorerSelected(hit.fullPath)))) {
+                                moveSelectedExplorerTo(hit.fullPath);
+                                break;
+                            }
                         }
                     }
+                } else if (script() != null && !settings && hover(mx, my, editorX, editorY, editorW, editorH)) {
+                    handleSmartDropIntoEditor(script(), mx, my);
                 }
             }
             expDragPending = false;
@@ -3917,6 +4571,7 @@ public class StudioScreen extends Screen {
         }
         nameField.mouseReleased();
         gotoField.mouseReleased();
+        expFilterField.mouseReleased();
         findField.mouseReleased();
         replaceField.mouseReleased();
         StudioAnimEditor.mouseReleased();
@@ -3940,6 +4595,9 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (ask != null || naming || gotoOpen) {
+            return true;
+        }
+        if (StudioExplorerHelper.mouseScrolledQuickOpen(delta)) {
             return true;
         }
         if (expCtxOpen || ctxOpen || menu != null || catalog) {
@@ -4076,6 +4734,25 @@ public class StudioScreen extends Screen {
             }
             return true;
         }
+        if (StudioExplorerHelper.isQuickOpen()) {
+            StudioExplorerHelper.QuickResult qr = StudioExplorerHelper.keyPressedQuickOpen(key);
+            if (qr != null) {
+                openQuickResult(qr);
+            }
+            return true;
+        }
+        if (hasControlDown() && !hasAltDown() && key == GLFW.GLFW_KEY_P) {
+            StudioExplorerHelper.openQuickModal(hasShiftDown());
+            return true;
+        }
+        if (expFilterFocused) {
+            if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                expFilterFocused = false;
+            } else if (expFilterField.keyPressed(key)) {
+                sidebarScroll = 0;
+            }
+            return true;
+        }
         if (StudioSession.ANIMATOR.equals(StudioSession.active) && !settings && menu == null && !catalog) {
             if (StudioAnimEditor.keyPressed(key)) {
                 return true;
@@ -4174,6 +4851,20 @@ public class StudioScreen extends Screen {
         }
         if (doc == null || !doc.loaded || doc.isImage || doc.isAudio || doc.geoPreviewMode || settings) {
             return true;
+        }
+        UUID selfKeyId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        StudioExplorerPacket.LockInfo docKeyLock = StudioSession.findDocForeignLock(doc, selfKeyId);
+        if (docKeyLock != null) {
+            // Разрешаем только навигацию курсором и копирование в режиме Read-Only
+            boolean navOrCopy = key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT
+                    || key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN
+                    || key == GLFW.GLFW_KEY_HOME || key == GLFW.GLFW_KEY_END
+                    || (ctrl && (key == GLFW.GLFW_KEY_C || key == GLFW.GLFW_KEY_A))
+                    || ClientUiSettings.matches("gotoLine", key, ctrl, shift, alt);
+            if (!navOrCopy) {
+                ClientToasts.push(Messages.toast("studio.lock.denied", docKeyLock.ownerName()));
+                return true;
+            }
         }
         if (StudioSession.guiEditorMode && !doc.genericFile) {
             if (StudioGuiEditor.keyPressed(doc, key)) {
@@ -4366,6 +5057,15 @@ public class StudioScreen extends Screen {
             nameField.charTyped(ch);
             return true;
         }
+        if (StudioExplorerHelper.charTypedQuickOpen(ch)) {
+            return true;
+        }
+        if (expFilterFocused) {
+            if (expFilterField.charTyped(ch)) {
+                sidebarScroll = 0;
+            }
+            return true;
+        }
         if (StudioSession.toolPanelOpen && panelFocus != 0) {
             if (panelFocus == 1) {
                 findField.charTyped(ch);
@@ -4379,6 +5079,12 @@ public class StudioScreen extends Screen {
             return true;
         }
         ScriptDocument doc = script();
+        UUID selfChId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        StudioExplorerPacket.LockInfo chLock = StudioSession.findDocForeignLock(doc, selfChId);
+        if (chLock != null) {
+            ClientToasts.push(Messages.toast("studio.lock.denied", chLock.ownerName()));
+            return true;
+        }
         if (StudioSession.guiEditorMode && doc != null && !doc.genericFile && !doc.isImage && !settings) {
             if (StudioGuiEditor.charTyped(ch)) {
                 return true;
@@ -4583,6 +5289,30 @@ public class StudioScreen extends Screen {
             list.add(new ExpCtxAction("paste", Messages.get("studio.exp.paste")));
         }
         String curDir = StudioSession.explorerDir == null ? "" : StudioSession.explorerDir;
+        String lockTarget = singleSel && only != null ? only : (!hasSel ? curDir : null);
+        if (lockTarget != null && !lockTarget.isEmpty()) {
+            UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+            StudioExplorerPacket.LockInfo directLk = StudioSession.explorerLocks.get(lockTarget);
+            StudioExplorerPacket.LockInfo inheritedLk = StudioSession.findLock(lockTarget);
+            if (directLk != null) {
+                boolean own = selfId != null && selfId.equals(directLk.ownerId());
+                if (own) {
+                    list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.unlock")));
+                } else if (StudioSession.canAdminUnlock) {
+                    list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.admin_unlock") + " [" + directLk.ownerName() + "]"));
+                } else {
+                    list.add(new ExpCtxAction("lock_toggle", "🔒 " + directLk.ownerName()));
+                }
+            } else if (inheritedLk != null && (selfId == null || !selfId.equals(inheritedLk.ownerId()))) {
+                if (StudioSession.canAdminUnlock) {
+                    list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.admin_unlock") + " [" + inheritedLk.ownerName() + "]"));
+                } else {
+                    list.add(new ExpCtxAction("lock_toggle", "🔒 " + inheritedLk.ownerName()));
+                }
+            } else {
+                list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.lock")));
+            }
+        }
         if (singleSel && only != null) {
             list.add(new ExpCtxAction("bookmark_toggle",
                     ClientUiSettings.isBookmarked(only) ? Messages.get("studio.bm.unpin") : Messages.get("studio.bm.pin")));
@@ -4611,6 +5341,7 @@ public class StudioScreen extends Screen {
             case "open" -> {
                 if (StudioSession.selectedExplorerPath != null) {
                     if (isExplorerPathDir(StudioSession.selectedExplorerPath)) {
+                        toggleTreeFolder(StudioSession.selectedExplorerPath, StudioSession.selectedExplorerPath);
                         navigateDir(StudioSession.selectedExplorerPath, true);
                     } else {
                         openExplorerFile(StudioSession.selectedExplorerPath);
@@ -4622,6 +5353,7 @@ public class StudioScreen extends Screen {
                     openInAnimEditor(StudioSession.selectedExplorerPath);
                 }
             }
+            case "lock_toggle" -> toggleLockSelectedOrCurrent();
             case "bookmark_toggle" -> {
                 if (StudioSession.selectedExplorerPaths.size() == 1 && StudioSession.selectedExplorerPath != null) {
                     ClientUiSettings.toggleBookmark(StudioSession.selectedExplorerPath,
@@ -4671,7 +5403,7 @@ public class StudioScreen extends Screen {
 
     private void renderExpCtxMenu(GuiGraphics g, int mx, int my) {
         List<ExpCtxAction> items = expCtxActions();
-        int w = 178;
+        int w = 186;
         int fullH = items.size() * 15 + 6;
         int x = Math.max(px + 4, Math.min(expCtxX, px + pw - w - 4));
         int y = Math.max(py + TITLE, Math.min(expCtxY, py + ph - fullH - 4));
@@ -4694,7 +5426,8 @@ public class StudioScreen extends Screen {
             String id = items.get(i).id();
             int col = "delete".equals(id) ? (hot ? 0xFFFF9A9E : RED)
                     : ("bookmark_toggle".equals(id) ? (hot ? 0xFFFFE58F : GOLD)
-                    : ("open_anim".equals(id) ? (hot ? GOLD : ACCENT) : (hot ? 0xFFFFFFFF : TEXT)));
+                    : ("lock_toggle".equals(id) ? (hot ? GOLD : ACCENT)
+                    : ("open_anim".equals(id) ? (hot ? GOLD : ACCENT) : (hot ? 0xFFFFFFFF : TEXT))));
             g.drawString(this.font, trim(lbl, w - 14), x + 8, iy + 4, col, false);
         }
         g.disableScissor();
@@ -4702,8 +5435,26 @@ public class StudioScreen extends Screen {
 
     private void renderExplorerDragBadge(GuiGraphics g, int mx, int my) {
         int count = StudioSession.selectedExplorerPaths.size();
+        ScriptDocument doc = script();
+        boolean overEditor = doc != null && doc.loaded && !settings && hover(mx, my, editorX, editorY, editorW, editorH);
+        String firstFile = null;
+        for (String p : StudioSession.selectedExplorerPaths) {
+            if (!isExplorerPathDir(p)) {
+                firstFile = p;
+                break;
+            }
+        }
+        boolean smartDrop = overEditor && firstFile != null;
         String label;
-        if (count == 1) {
+        int accentCol = GOLD;
+        int bgCol = 0xF0152033;
+        if (smartDrop) {
+            boolean guiImg = StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage
+                    && com.scriptcraft.studio.StudioExplorer.isImageName(firstFile);
+            label = Messages.get(guiImg ? "studio.exp.smart_drop_gui" : "studio.exp.smart_drop_code");
+            accentCol = GREEN;
+            bgCol = 0xF0132A21;
+        } else if (count == 1) {
             String p = StudioSession.selectedExplorerPaths.iterator().next();
             int sl = p.lastIndexOf('/');
             label = "↪ " + (sl < 0 ? p : p.substring(sl + 1));
@@ -4713,9 +5464,9 @@ public class StudioScreen extends Screen {
         int bw = this.font.width(label) + 12;
         int bx = Math.min(mx + 10, px + pw - bw - 4);
         int by = Math.max(py + TITLE, my - 8);
-        g.fill(bx, by, bx + bw, by + 15, 0xF0152033);
-        border(g, bx, by, bw, 15, GOLD);
-        g.drawString(this.font, label, bx + 6, by + 4, GOLD, false);
+        g.fill(bx, by, bx + bw, by + 15, bgCol);
+        border(g, bx, by, bw, 15, accentCol);
+        g.drawString(this.font, label, bx + 6, by + 4, accentCol, false);
     }
 
     private void cutOrCopyExplorer(boolean cut) {
@@ -4766,6 +5517,10 @@ public class StudioScreen extends Screen {
     }
 
     private boolean isExplorerPathDir(String fullPath) {
+        if (fullPath == null || fullPath.isEmpty()) return true;
+        if (!StudioSession.projectTree.isEmpty()) {
+            return StudioSession.isTreeDir(fullPath);
+        }
         String curDir = StudioSession.explorerDir == null ? "" : StudioSession.explorerDir;
         for (StudioExplorerPacket.Entry e : StudioSession.explorerEntries) {
             String full = curDir.isEmpty() ? e.name() : curDir + "/" + e.name();
@@ -5340,6 +6095,16 @@ public class StudioScreen extends Screen {
         }
     }
 
+    private boolean canModifyDocLocally(ScriptDocument doc) {
+        UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        StudioExplorerPacket.LockInfo lk = StudioSession.findDocForeignLock(doc, selfId);
+        if (lk != null) {
+            ClientToasts.push(Messages.toast("studio.lock.denied", lk.ownerName()));
+            return false;
+        }
+        return true;
+    }
+
     private void toolClick(int mx) {
         int x = px + 8;
         String[] ids = {"new", "open", "save", "saveall", "closetab", "delete", "", "cut", "copy", "paste", "", "undo", "redo", "", "find"};
@@ -5383,7 +6148,7 @@ public class StudioScreen extends Screen {
                 }
             }
             case "cut" -> {
-                if (doc != null) {
+                if (doc != null && canModifyDocLocally(doc)) {
                     copy(doc);
                     doc.backspace();
                 }
@@ -5394,22 +6159,26 @@ public class StudioScreen extends Screen {
                 }
             }
             case "paste" -> {
-                if (doc != null && this.minecraft != null) {
+                if (doc != null && this.minecraft != null && canModifyDocLocally(doc)) {
                     doc.insert(clipboard());
                 }
             }
             case "undo" -> {
-                if (StudioSession.guiEditorMode && doc != null && !doc.genericFile && !doc.isImage) {
-                    StudioGuiEditor.undo(doc);
-                } else if (doc != null) {
-                    doc.undo();
+                if (doc != null && canModifyDocLocally(doc)) {
+                    if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage) {
+                        StudioGuiEditor.undo(doc);
+                    } else {
+                        doc.undo();
+                    }
                 }
             }
             case "redo" -> {
-                if (StudioSession.guiEditorMode && doc != null && !doc.genericFile && !doc.isImage) {
-                    StudioGuiEditor.redo(doc);
-                } else if (doc != null) {
-                    doc.redo();
+                if (doc != null && canModifyDocLocally(doc)) {
+                    if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage) {
+                        StudioGuiEditor.redo(doc);
+                    } else {
+                        doc.redo();
+                    }
                 }
             }
             case "find" -> {

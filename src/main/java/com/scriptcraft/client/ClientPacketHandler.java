@@ -87,6 +87,10 @@ public final class ClientPacketHandler {
         StudioSession.acceptExplorerPresence(list);
     }
 
+    public static void studioExplorerTree(com.scriptcraft.network.StudioExplorerPacket.TreeSnapshot snap) {
+        StudioSession.acceptExplorerTree(snap);
+    }
+
     public static void toast(String text) {
         ClientToasts.push(text);
     }

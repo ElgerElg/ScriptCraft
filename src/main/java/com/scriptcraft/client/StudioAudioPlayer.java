@@ -47,10 +47,92 @@ public final class StudioAudioPlayer {
     private static int volX, volY, volW, pitchX, pitchY, pitchW;
     private static String currentSoundId = "";
 
+    // Мини-прослушивание .ogg прямо из проводника без открытия вкладки
+    private static String inlinePath = "";
+    private static int inlineBuffer = 0;
+    private static int inlineSource = 0;
+
     private StudioAudioPlayer() {
     }
 
+    public static boolean isInlinePlaying(String relPath) {
+        if (relPath == null || relPath.isEmpty() || !relPath.equals(inlinePath) || inlineSource == 0) {
+            return false;
+        }
+        try {
+            return AL10.alGetSourcei(inlineSource, AL10.AL_SOURCE_STATE) == AL10.AL_PLAYING;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static void stopInline() {
+        try {
+            if (inlineSource != 0) {
+                AL10.alSourceStop(inlineSource);
+                AL10.alDeleteSources(inlineSource);
+                inlineSource = 0;
+            }
+            if (inlineBuffer != 0) {
+                AL10.alDeleteBuffers(inlineBuffer);
+                inlineBuffer = 0;
+            }
+        } catch (Throwable ignored) {
+        }
+        inlinePath = "";
+    }
+
+    public static void toggleInlinePlay(String relPath) {
+        if (relPath == null || relPath.isEmpty()) return;
+        if (isInlinePlaying(relPath)) {
+            stopInline();
+            return;
+        }
+        stopInline();
+        inlinePath = relPath;
+        // Пробуем сначала мгновенно взять из локального кэша ресурсов клиента или папки scriptcraft/
+        try {
+            java.nio.file.Path local = com.scriptcraft.ModPaths.root().resolve(relPath);
+            if (!java.nio.file.Files.isRegularFile(local) && relPath.startsWith("resources/assets/")) {
+                local = com.scriptcraft.ModPaths.cache().resolve(relPath.substring("resources/".length()));
+            }
+            if (java.nio.file.Files.isRegularFile(local)) {
+                acceptInlineBytes(relPath, java.nio.file.Files.readAllBytes(local));
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        com.scriptcraft.network.ModNetwork.sendToServer(new com.scriptcraft.network.StudioExplorerPacket.Action(
+                com.scriptcraft.network.StudioExplorerPacket.Kind.READ_FILE, relPath, "$inline_audio"));
+    }
+
+    public static void acceptInlineBytes(String relPath, byte[] bytes) {
+        if (bytes == null || bytes.length == 0) return;
+        stopInline();
+        inlinePath = relPath == null ? "" : relPath;
+        try (OggAudioStream stream = new OggAudioStream(new ByteArrayInputStream(bytes))) {
+            AudioFormat fmt = stream.getFormat();
+            int sr = Math.max(8000, (int) fmt.getSampleRate());
+            int ch = Math.max(1, fmt.getChannels());
+            int bits = Math.max(8, fmt.getSampleSizeInBits());
+            ByteBuffer pcm = stream.readAll();
+            int alFmt = ch == 1
+                    ? (bits == 16 ? AL10.AL_FORMAT_MONO16 : AL10.AL_FORMAT_MONO8)
+                    : (bits == 16 ? AL10.AL_FORMAT_STEREO16 : AL10.AL_FORMAT_STEREO8);
+            inlineBuffer = AL10.alGenBuffers();
+            AL10.alBufferData(inlineBuffer, alFmt, pcm, sr);
+            inlineSource = AL10.alGenSources();
+            AL10.alSourcei(inlineSource, AL10.AL_SOURCE_RELATIVE, AL10.AL_TRUE);
+            AL10.alSourcei(inlineSource, AL10.AL_BUFFER, inlineBuffer);
+            AL10.alSourcef(inlineSource, AL10.AL_GAIN, volume);
+            AL10.alSourcePlay(inlineSource);
+        } catch (Throwable ignored) {
+            stopInline();
+        }
+    }
+
     public static void stopAndRelease() {
+        stopInline();
         try {
             if (alSource != 0) {
                 AL10.alSourceStop(alSource);

@@ -220,18 +220,51 @@ public final class StudioAnimModel {
     public record KeyRef(BoneId bone, Channel channel, int tick) {
     }
 
+    /** Режим воспроизведения анимации: один раз, остановка на последнем кадре или цикличная. */
+    public enum LoopMode {
+        ONCE("studio.anim.mode.once"),
+        HOLD_LAST("studio.anim.mode.hold_last"),
+        LOOP("studio.anim.mode.loop");
+
+        public final String langKey;
+
+        LoopMode(String langKey) {
+            this.langKey = langKey;
+        }
+
+        public static LoopMode parse(String raw, boolean isLooped, int returnTick, int endTick) {
+            if (raw != null && !raw.isBlank()) {
+                String k = raw.trim().toUpperCase(Locale.ROOT);
+                if (k.equals("HOLD_LAST") || k.equals("HOLD_ON_LAST_FRAME") || k.equals("HOLD")) {
+                    return HOLD_LAST;
+                }
+                if (k.equals("LOOP") || k.equals("TRUE") || k.equals("REPEAT")) {
+                    return LOOP;
+                }
+                if (k.equals("ONCE") || k.equals("PLAY_ONCE") || k.equals("FALSE")) {
+                    return ONCE;
+                }
+            }
+            if (isLooped) {
+                return returnTick >= endTick && endTick > 0 ? HOLD_LAST : LOOP;
+            }
+            return ONCE;
+        }
+    }
+
     public static final class AnimDoc {
         public String namespace = "scriptcraft";
         public String fileName = "new_anim";
         public String displayName = "New Animation";
         public String author = "ScriptCraft";
         public String description = "";
-        public int beginTick = 2;
+        public int beginTick = 0;
         public int endTick = 40;
         public int stopTick = 45;
+        public LoopMode loopMode = LoopMode.ONCE;
         public boolean looped = false;
         public int returnTick = 0;
-        public boolean easingBefore = false;
+        public boolean easingBefore = true;
         public UUID uuid = UUID.randomUUID();
 
         private final EnumMap<BoneId, EnumMap<Channel, TreeMap<Integer, KeyPoint>>> tracks = new EnumMap<>(BoneId.class);
@@ -309,6 +342,24 @@ public final class StudioAnimModel {
             return false;
         }
 
+        public void setLoopMode(LoopMode mode) {
+            this.loopMode = mode == null ? LoopMode.ONCE : mode;
+            switch (this.loopMode) {
+                case ONCE -> this.looped = false;
+                case HOLD_LAST -> {
+                    this.looped = true;
+                    this.returnTick = this.endTick;
+                }
+                case LOOP -> {
+                    this.looped = true;
+                    if (this.returnTick >= this.endTick) {
+                        this.returnTick = 0;
+                    }
+                }
+            }
+            touch();
+        }
+
         public void putKey(BoneId bone, Channel ch, int tick, float value, EaseCurve ease) {
             if (!bone.bendable && ch.isBend()) return;
             int clampedTick = Math.max(0, tick);
@@ -316,11 +367,53 @@ public final class StudioAnimModel {
             if (ch == Channel.BEND_ANG) {
                 rounded = Math.max(-180f, Math.min(180f, rounded));
             }
-            tracks.get(bone).get(ch).put(clampedTick, new KeyPoint(clampedTick, rounded, ease == null ? EaseCurve.INOUTSINE : ease));
+            TreeMap<Integer, KeyPoint> map = tracks.get(bone).get(ch);
+            KeyPoint prev = map.get(clampedTick);
+            EaseCurve resolvedEase = ease != null ? ease : (prev != null ? prev.ease() : EaseCurve.INOUTSINE);
+            map.put(clampedTick, new KeyPoint(clampedTick, rounded, resolvedEase));
             if (clampedTick > endTick) {
+                int fadeSpan = Math.max(2, stopTick - endTick);
                 endTick = clampedTick;
-                if (stopTick <= endTick) stopTick = endTick + 5;
+                stopTick = endTick + fadeSpan;
+                if (loopMode == LoopMode.HOLD_LAST) {
+                    returnTick = endTick;
+                }
             }
+            touch();
+        }
+
+        /**
+         * Вставляет или обновляет ключевой кадр при интерактивном редактировании:
+         * 1) Если дорожка была совершенно пустой, а таймлайн уже сдвинут (tick > 0), автоматически
+         *    создаёт начальный нейтральный кадр на тике 0 (значение 0), чтобы движение шло плавно от 0;
+         * 2) Если на этом тике уже есть кадр и explicitEase == null, сохраняет его собственный Easing!
+         */
+        public void putKeyInteractive(BoneId bone, Channel ch, int tick, float value, EaseCurve explicitEase) {
+            if (!bone.bendable && ch.isBend()) return;
+            int clampedTick = Math.max(0, tick);
+            TreeMap<Integer, KeyPoint> map = tracks.get(bone).get(ch);
+            if (clampedTick > 0 && map.isEmpty()) {
+                putKey(bone, ch, 0, 0f, EaseCurve.LINEAR);
+            }
+            putKey(bone, ch, clampedTick, value, explicitEase);
+        }
+
+        /** Конвертирует старые анимации (isEasingBefore == false) к по-кадровому режиму (isEasingBefore == true). */
+        public void normalizeToEasingBefore() {
+            if (easingBefore) return;
+            for (BoneId b : BoneId.values()) {
+                for (Channel ch : Channel.values()) {
+                    TreeMap<Integer, KeyPoint> map = tracks.get(b).get(ch);
+                    if (map.size() < 2) continue;
+                    java.util.List<KeyPoint> list = new java.util.ArrayList<>(map.values());
+                    for (int i = list.size() - 1; i >= 1; i--) {
+                        KeyPoint prev = list.get(i - 1);
+                        KeyPoint cur = list.get(i);
+                        map.put(cur.tick(), new KeyPoint(cur.tick(), cur.value(), prev.ease()));
+                    }
+                }
+            }
+            easingBefore = true;
             touch();
         }
 
@@ -337,7 +430,9 @@ public final class StudioAnimModel {
             if (map.isEmpty()) return 0f;
 
             float t = Math.max(0f, tick);
-            if (looped && endTick > returnTick && t > endTick) {
+            if (loopMode == LoopMode.HOLD_LAST && t >= endTick) {
+                t = endTick;
+            } else if (loopMode == LoopMode.LOOP && endTick > returnTick && t > endTick) {
                 int span = Math.max(1, endTick - returnTick);
                 t = returnTick + ((t - returnTick) % span);
             }
@@ -355,7 +450,10 @@ public final class StudioAnimModel {
             }
             if (beforeEntry != null && afterEntry == null) {
                 KeyPoint last = beforeEntry.getValue();
-                if (looped) {
+                if (loopMode == LoopMode.HOLD_LAST) {
+                    return last.value;
+                }
+                if (loopMode == LoopMode.LOOP) {
                     Map.Entry<Integer, KeyPoint> loopTarget = map.ceilingEntry(returnTick);
                     if (loopTarget != null && last.tick < endTick) {
                         int totalSpan = (endTick - last.tick) + (loopTarget.getKey() - returnTick);
@@ -628,8 +726,14 @@ public final class StudioAnimModel {
         emote.addProperty("beginTick", Math.max(0, doc.beginTick));
         emote.addProperty("endTick", Math.max(1, doc.endTick));
         emote.addProperty("stopTick", Math.max(doc.endTick + 1, doc.stopTick));
-        emote.addProperty("isLoop", doc.looped);
-        emote.addProperty("returnTick", Math.max(0, Math.min(doc.endTick, doc.returnTick)));
+        boolean effLoop = doc.loopMode != LoopMode.ONCE;
+        int effRet = doc.loopMode == LoopMode.HOLD_LAST
+                ? Math.max(1, doc.endTick)
+                : Math.max(0, Math.min(doc.endTick, doc.returnTick));
+        emote.addProperty("isLoop", effLoop);
+        emote.addProperty("returnTick", effRet);
+        emote.addProperty("isEasingBefore", doc.easingBefore);
+        emote.addProperty("loopMode", doc.loopMode.name());
         emote.addProperty("nsfw", false);
         emote.addProperty("degrees", true);
 
@@ -713,26 +817,21 @@ public final class StudioAnimModel {
         out.stopTick = root.has("stopTick") && root.get("stopTick").isJsonPrimitive()
                 ? Math.max(len + 1, root.get("stopTick").getAsInt()) : len + 5;
         out.looped = false;
+        out.loopMode = LoopMode.ONCE;
         out.returnTick = root.has("returnTick") && root.get("returnTick").isJsonPrimitive()
                 ? Math.max(0, root.get("returnTick").getAsInt()) : 0;
-        out.easingBefore = false;
+        out.easingBefore = true;
 
         if (root.has("loop") && root.get("loop").isJsonPrimitive()) {
             var lp = root.get("loop").getAsJsonPrimitive();
             if (lp.isBoolean()) {
-                out.looped = lp.getAsBoolean();
+                out.setLoopMode(lp.getAsBoolean() ? LoopMode.LOOP : LoopMode.ONCE);
             } else if (lp.isString()) {
-                String mode = lp.getAsString().trim().toLowerCase(Locale.ROOT);
-                if (mode.equals("hold_last") || mode.equals("hold_on_last_frame") || mode.equals("hold")) {
-                    out.looped = true;
-                    out.returnTick = out.endTick;
-                } else if (mode.equals("true") || mode.equals("loop") || mode.equals("repeat")) {
-                    out.looped = true;
-                }
+                out.setLoopMode(LoopMode.parse(lp.getAsString(), false, out.returnTick, out.endTick));
             }
         }
 
-        boolean holdLast = out.looped && out.returnTick == out.endTick;
+        boolean holdLast = out.loopMode == LoopMode.HOLD_LAST;
         JsonObject bonesObj = root.getAsJsonObject("bones");
         for (Map.Entry<String, JsonElement> boneEntry : bonesObj.entrySet()) {
             BoneId bone = BoneId.byPartKey(boneEntry.getKey());
@@ -797,7 +896,10 @@ public final class StudioAnimModel {
             out.stopTick = emote.has("stopTick") ? Math.max(out.endTick + 1, emote.get("stopTick").getAsInt()) : out.endTick + 5;
             out.looped = emote.has("isLoop") && emote.get("isLoop").getAsBoolean();
             out.returnTick = emote.has("returnTick") ? emote.get("returnTick").getAsInt() : 0;
-            out.easingBefore = false;
+            String rawLoopMode = emote.has("loopMode") ? emote.get("loopMode").getAsString() : null;
+            out.loopMode = LoopMode.parse(rawLoopMode, out.looped, out.returnTick, out.endTick);
+            out.looped = out.loopMode != LoopMode.ONCE;
+            out.easingBefore = emote.has("isEasingBefore") && emote.get("isEasingBefore").getAsBoolean();
 
             if (emote.has("moves") && emote.get("moves").isJsonArray()) {
                 for (JsonElement el : emote.getAsJsonArray("moves")) {
@@ -822,6 +924,7 @@ public final class StudioAnimModel {
                     }
                 }
             }
+            out.normalizeToEasingBefore();
             return true;
         } catch (Exception e) {
             return false;

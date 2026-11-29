@@ -208,6 +208,9 @@ public final class StudioRooms {
             Feedback.toPlayer(player, "studio.bad_name", name);
             return false;
         }
+        if (!StudioExplorer.checkWriteAllowed(player, "scripts/" + StudioExplorer.normalizeRel(name), false)) {
+            return false;
+        }
         if (text.getBytes(StandardCharsets.UTF_8).length > ScriptPayload.MAX_BYTES) {
             Feedback.toPlayer(player, "studio.too_large", name, ScriptPayload.MAX_BYTES / (1024 * 1024));
             return false;
@@ -263,6 +266,9 @@ public final class StudioRooms {
     public static boolean forceRestore(ServerPlayer player, String name, String text) {
         text = norm(text);
         if (!ScriptPaths.contained(name) || text.getBytes(StandardCharsets.UTF_8).length > ScriptPayload.MAX_BYTES) {
+            return false;
+        }
+        if (!StudioExplorer.checkWriteAllowed(player, "scripts/" + StudioExplorer.normalizeRel(name), false)) {
             return false;
         }
         boolean live = ScriptCraftConfig.studioLiveEdit();
@@ -348,6 +354,10 @@ public final class StudioRooms {
         }
         String body = norm(edit.body());
         if (body.getBytes(StandardCharsets.UTF_8).length > ScriptPayload.MAX_BYTES) {
+            return;
+        }
+        if (!StudioExplorer.checkWriteAllowed(player, "scripts/" + StudioExplorer.normalizeRel(edit.file()), false)) {
+            sendView(player, edit.file(), room, true, true, true);
             return;
         }
         String nextText = body;

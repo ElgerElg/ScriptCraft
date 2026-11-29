@@ -32,7 +32,8 @@ public final class ModNetwork {
     // 21: Mixin-синхронизация настоящих modid:id при входе (LoginSyncNetwork) и горячем /sc reload (HotRegistryPacket).
     // 22: lore, glow и customDamage в таблицах define предметов и блоков + полное &-форматирование цветов.
     // 23: синхронизация define entity в Bindings.Snapshot для клиентского 3D-превью мобов в экранах и Студии.
-    private static final String PROTOCOL_VERSION = "23";
+    // 24: профайлер технических метрик сервера + Explorer 2.0 (Presence, TreeSnapshot, блокировки и корзина).
+    private static final String PROTOCOL_VERSION = "24";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -181,6 +182,11 @@ public final class ModNetwork {
                 .encoder(StudioExplorerPacket.PresenceList::encode)
                 .decoder(StudioExplorerPacket.PresenceList::decode)
                 .consumerMainThread(StudioExplorerPacket.PresenceList::handle)
+                .add();
+        CHANNEL.messageBuilder(StudioExplorerPacket.TreeSnapshot.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(StudioExplorerPacket.TreeSnapshot::encode)
+                .decoder(StudioExplorerPacket.TreeSnapshot::decode)
+                .consumerMainThread(StudioExplorerPacket.TreeSnapshot::handle)
                 .add();
         CHANNEL.messageBuilder(CameraEffectPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(CameraEffectPacket::encode)

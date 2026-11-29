@@ -32,7 +32,8 @@ public final class StudioExplorerPacket {
 
     public enum Kind {
         LIST, MKDIR, DELETE, RENAME, TOGGLE_SCRIPT, READ_FILE, WRITE_FILE, WRITE_FILE_PART,
-        MOVE_BATCH, COPY_BATCH, DELETE_BATCH
+        MOVE_BATCH, COPY_BATCH, DELETE_BATCH,
+        LOCK_TOGGLE, TRASH_RESTORE, TRASH_DELETE, TREE_SYNC
     }
 
     /** Безопасная отправка файла любого размера (до StudioExplorer.MAX_FILE_BYTES) с клиента на сервер кусками <= 20 КБ. */
@@ -184,6 +185,73 @@ public final class StudioExplorerPacket {
             ctx.get().enqueueWork(() ->
                     DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
                             com.scriptcraft.client.ClientPacketHandler.studioExplorerPresence(packet)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    public record TreeItem(String path, boolean dir, long size, long modifiedMs) {
+    }
+
+    public record LockInfo(String path, UUID ownerId, String ownerName, long lockedAt) {
+    }
+
+    public record TrashItem(String id, String origPath, boolean dir, long deletedAt, String deletedBy, long size) {
+    }
+
+    /** Сервер -> клиент: полный слепок дерева проекта scriptcraft/, блокировок и корзины (.trash/). */
+    public record TreeSnapshot(List<TreeItem> items, List<LockInfo> locks, List<TrashItem> trash, boolean canAdminUnlock) {
+        public static void encode(TreeSnapshot p, FriendlyByteBuf buf) {
+            buf.writeVarInt(p.items.size());
+            for (TreeItem it : p.items) {
+                buf.writeUtf(it.path == null ? "" : it.path, 300);
+                buf.writeBoolean(it.dir);
+                buf.writeVarLong(Math.max(0L, it.size));
+                buf.writeLong(it.modifiedMs);
+            }
+            buf.writeVarInt(p.locks.size());
+            for (LockInfo lk : p.locks) {
+                buf.writeUtf(lk.path == null ? "" : lk.path, 300);
+                buf.writeUUID(lk.ownerId);
+                buf.writeUtf(lk.ownerName == null ? "" : lk.ownerName, 64);
+                buf.writeLong(lk.lockedAt);
+            }
+            buf.writeVarInt(p.trash.size());
+            for (TrashItem tr : p.trash) {
+                buf.writeUtf(tr.id == null ? "" : tr.id, 120);
+                buf.writeUtf(tr.origPath == null ? "" : tr.origPath, 300);
+                buf.writeBoolean(tr.dir);
+                buf.writeLong(tr.deletedAt);
+                buf.writeUtf(tr.deletedBy == null ? "" : tr.deletedBy, 64);
+                buf.writeVarLong(Math.max(0L, tr.size));
+            }
+            buf.writeBoolean(p.canAdminUnlock);
+        }
+
+        public static TreeSnapshot decode(FriendlyByteBuf buf) {
+            int nItems = Math.min(4000, Math.max(0, buf.readVarInt()));
+            List<TreeItem> items = new ArrayList<>(nItems);
+            for (int i = 0; i < nItems; i++) {
+                items.add(new TreeItem(buf.readUtf(300), buf.readBoolean(), buf.readVarLong(), buf.readLong()));
+            }
+            int nLocks = Math.min(500, Math.max(0, buf.readVarInt()));
+            List<LockInfo> locks = new ArrayList<>(nLocks);
+            for (int i = 0; i < nLocks; i++) {
+                locks.add(new LockInfo(buf.readUtf(300), buf.readUUID(), buf.readUtf(64), buf.readLong()));
+            }
+            int nTrash = Math.min(500, Math.max(0, buf.readVarInt()));
+            List<TrashItem> trash = new ArrayList<>(nTrash);
+            for (int i = 0; i < nTrash; i++) {
+                trash.add(new TrashItem(buf.readUtf(120), buf.readUtf(300), buf.readBoolean(),
+                        buf.readLong(), buf.readUtf(64), buf.readVarLong()));
+            }
+            boolean adminUnlock = buf.readBoolean();
+            return new TreeSnapshot(items, locks, trash, adminUnlock);
+        }
+
+        public static void handle(TreeSnapshot packet, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() ->
+                    DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
+                            com.scriptcraft.client.ClientPacketHandler.studioExplorerTree(packet)));
             ctx.get().setPacketHandled(true);
         }
     }

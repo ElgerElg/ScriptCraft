@@ -18,18 +18,45 @@ import net.minecraftforge.server.permission.nodes.PermissionTypes;
  */
 public final class StudioAccess {
     public static final String NODE = ScriptCraft.MODID + ".studio";
+    public static final String ADMIN_UNLOCK_NODE = ScriptCraft.MODID + ".admin_unlock";
 
     public static final PermissionNode<Boolean> PERMISSION = new PermissionNode<>(ScriptCraft.MODID, "studio",
             PermissionTypes.BOOLEAN,
             (player, uuid, context) -> player != null
                     && (!ScriptCraftConfig.studioRequireOp() || player.hasPermissions(2)));
 
+    /** Строгое право снятия чужой блокировки файла/папки (OP по умолчанию НЕ даёт это право!). */
+    public static final PermissionNode<Boolean> ADMIN_UNLOCK_PERMISSION = new PermissionNode<>(ScriptCraft.MODID, "admin_unlock",
+            PermissionTypes.BOOLEAN,
+            (player, uuid, context) -> false);
+
     private StudioAccess() {
     }
 
     @SubscribeEvent
     public static void onPermissionNodes(PermissionGatherEvent.Nodes event) {
-        event.addNodes(PERMISSION);
+        event.addNodes(PERMISSION, ADMIN_UNLOCK_PERMISSION);
+    }
+
+    /**
+     * Проверяет наличие явно выданного права {@code scriptcraft.admin_unlock}.
+     * Обычная опка (OP) без этого права возвращает {@code false}.
+     */
+    public static boolean hasAdminUnlock(ServerPlayer player) {
+        if (player == null) {
+            return false;
+        }
+        if (com.scriptcraft.script.runtime.LuckPermsLink.available()) {
+            Boolean lp = com.scriptcraft.script.runtime.LuckPermsLink.check(player, ADMIN_UNLOCK_NODE);
+            if (lp != null) {
+                return lp;
+            }
+        }
+        try {
+            return PermissionAPI.getPermission(player, ADMIN_UNLOCK_PERMISSION);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     public static boolean may(ServerPlayer player) {
