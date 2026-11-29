@@ -84,6 +84,14 @@ public final class ClientUiSettings {
     private static boolean showProfiler = true;
     /** Выбранный цвет курсора/рамки редактора для совместной работы (0 = авто по нику). */
     private static int editorColor = 0;
+    /** Развёрнута ли нижняя панель закладок проводника. */
+    private static boolean bookmarksOpen = true;
+
+    /** Закладка клиента в проводнике Studio (файл или папка относительно scriptcraft/). */
+    public record Bookmark(String path, boolean dir) {
+    }
+
+    private static final java.util.List<Bookmark> BOOKMARKS = new java.util.ArrayList<>();
 
     /** Настройки закрепления, сворачивания и пропорций панелей 3D-редактора анимаций на клиенте. */
     public static final class AnimPanelState {
@@ -348,6 +356,72 @@ public final class ClientUiSettings {
         save();
     }
 
+    public static boolean bookmarksOpen() {
+        load();
+        return bookmarksOpen;
+    }
+
+    public static void setBookmarksOpen(boolean value) {
+        load();
+        bookmarksOpen = value;
+        save();
+    }
+
+    public static java.util.List<Bookmark> bookmarks() {
+        load();
+        return java.util.List.copyOf(BOOKMARKS);
+    }
+
+    private static String normBookmarkPath(String raw) {
+        if (raw == null) return "";
+        String s = raw.replace('\\', '/').trim();
+        while (s.startsWith("/")) s = s.substring(1);
+        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        return s;
+    }
+
+    public static boolean isBookmarked(String rawPath) {
+        load();
+        String p = normBookmarkPath(rawPath);
+        for (Bookmark b : BOOKMARKS) {
+            if (b.path().equals(p)) return true;
+        }
+        return false;
+    }
+
+    public static void addBookmark(String rawPath, boolean dir) {
+        load();
+        String p = normBookmarkPath(rawPath);
+        for (int i = 0; i < BOOKMARKS.size(); i++) {
+            if (BOOKMARKS.get(i).path().equals(p)) {
+                BOOKMARKS.set(i, new Bookmark(p, dir));
+                save();
+                return;
+            }
+        }
+        if (BOOKMARKS.size() < 48) {
+            BOOKMARKS.add(new Bookmark(p, dir));
+            save();
+        }
+    }
+
+    public static void removeBookmark(String rawPath) {
+        load();
+        String p = normBookmarkPath(rawPath);
+        if (BOOKMARKS.removeIf(b -> b.path().equals(p))) {
+            save();
+        }
+    }
+
+    public static boolean toggleBookmark(String rawPath, boolean dir) {
+        if (isBookmarked(rawPath)) {
+            removeBookmark(rawPath);
+            return false;
+        }
+        addBookmark(rawPath, dir);
+        return true;
+    }
+
     public static void setKeyBind(String id, KeyBind bind) {
         load();
         if (bind == null || bind.key() == GLFW.GLFW_KEY_UNKNOWN) {
@@ -432,6 +506,18 @@ public final class ClientUiSettings {
         language = normalizeLang(p.getProperty("language", language));
         showProfiler = Boolean.parseBoolean(p.getProperty("showProfiler", "true"));
         editorColor = parseInt(p.getProperty("editorColor"), editorColor);
+        bookmarksOpen = Boolean.parseBoolean(p.getProperty("bookmarksOpen", "true"));
+        BOOKMARKS.clear();
+        int bmCount = Math.max(0, Math.min(48, parseInt(p.getProperty("bookmark.count"), 0)));
+        for (int i = 0; i < bmCount; i++) {
+            String rawBm = p.getProperty("bookmark." + i, "");
+            int sep = rawBm.indexOf(':');
+            if (sep > 0) {
+                boolean isDir = "d".equals(rawBm.substring(0, sep));
+                String bmPath = normBookmarkPath(rawBm.substring(sep + 1));
+                BOOKMARKS.add(new Bookmark(bmPath, isDir));
+            }
+        }
         animLeftPanel.decodeFrom(p.getProperty("animPanel.left"));
         animRightPanel.decodeFrom(p.getProperty("animPanel.right"));
         animTimelinePanel.decodeFrom(p.getProperty("animPanel.tl"));
@@ -459,6 +545,12 @@ public final class ClientUiSettings {
             sb.append("language=").append(language).append('\n');
             sb.append("showProfiler=").append(showProfiler).append('\n');
             sb.append("editorColor=").append(editorColor).append('\n');
+            sb.append("bookmarksOpen=").append(bookmarksOpen).append('\n');
+            sb.append("bookmark.count=").append(BOOKMARKS.size()).append('\n');
+            for (int i = 0; i < BOOKMARKS.size(); i++) {
+                Bookmark bm = BOOKMARKS.get(i);
+                sb.append("bookmark.").append(i).append('=').append(bm.dir() ? "d:" : "f:").append(bm.path()).append('\n');
+            }
             sb.append("animPanel.left=").append(animLeftPanel.encode()).append('\n');
             sb.append("animPanel.right=").append(animRightPanel.encode()).append('\n');
             sb.append("animPanel.tl=").append(animTimelinePanel.encode()).append('\n');

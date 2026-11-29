@@ -83,6 +83,10 @@ public final class ClientPacketHandler {
         StudioSession.acceptExplorerFile(view);
     }
 
+    public static void studioExplorerPresence(com.scriptcraft.network.StudioExplorerPacket.PresenceList list) {
+        StudioSession.acceptExplorerPresence(list);
+    }
+
     public static void toast(String text) {
         ClientToasts.push(text);
     }

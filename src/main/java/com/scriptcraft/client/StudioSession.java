@@ -94,6 +94,7 @@ public final class StudioSession {
     public static String explorerDir = "scripts";
     public static List<StudioExplorerPacket.Entry> explorerEntries = List.of();
     public static List<StudioExplorerPacket.ActiveEditor> activeEditors = List.of();
+    public static List<StudioExplorerPacket.PeerPresence> explorerPeers = List.of();
     public static final Deque<String> dirBack = new ArrayDeque<>();
     public static final Deque<String> dirForward = new ArrayDeque<>();
     public static String selectedExplorerPath;
@@ -136,6 +137,7 @@ public final class StudioSession {
         explorerDir = "scripts";
         explorerEntries = List.of();
         activeEditors = List.of();
+        explorerPeers = List.of();
         dirBack.clear();
         dirForward.clear();
         selectedExplorerPath = null;
@@ -522,6 +524,10 @@ public final class StudioSession {
 
     public static void acceptProfiler(com.scriptcraft.network.ProfilerPacket.Data data) {
         profilerData = data;
+    }
+
+    public static void acceptExplorerPresence(StudioExplorerPacket.PresenceList list) {
+        explorerPeers = list == null ? List.of() : List.copyOf(list.peers());
     }
 
     public static void acceptHistoryList(com.scriptcraft.network.ScriptHistoryPacket.ListView view) {

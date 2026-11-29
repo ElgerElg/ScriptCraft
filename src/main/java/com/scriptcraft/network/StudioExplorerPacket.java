@@ -80,6 +80,114 @@ public final class StudioExplorerPacket {
     public record ActiveEditor(UUID id, String name, String path) {
     }
 
+    /**
+     * Живое присутствие и намерение разработчика в проводнике Studio:
+     * в какой папке сидит, какой файл открыт, что выделил и что прямо сейчас тянет/перемещает/переименовывает.
+     */
+    public record PeerPresence(
+            UUID id,
+            String name,
+            int color,
+            String currentDir,
+            String activeFile,
+            String selectedCsv,
+            String intentKind,
+            String intentSource,
+            String intentTarget
+    ) {
+    }
+
+    /** Клиент -> сервер: обновление живого состояния проводника (или active == false при закрытии Studio). */
+    public record PresenceUpdate(
+            boolean active,
+            int color,
+            String currentDir,
+            String activeFile,
+            String selectedCsv,
+            String intentKind,
+            String intentSource,
+            String intentTarget
+    ) {
+        public static void encode(PresenceUpdate p, FriendlyByteBuf buf) {
+            buf.writeBoolean(p.active);
+            buf.writeInt(p.color);
+            buf.writeUtf(p.currentDir == null ? "" : p.currentDir, 256);
+            buf.writeUtf(p.activeFile == null ? "" : p.activeFile, 256);
+            buf.writeUtf(p.selectedCsv == null ? "" : p.selectedCsv, 1024);
+            buf.writeUtf(p.intentKind == null ? "" : p.intentKind, 32);
+            buf.writeUtf(p.intentSource == null ? "" : p.intentSource, 256);
+            buf.writeUtf(p.intentTarget == null ? "" : p.intentTarget, 256);
+        }
+
+        public static PresenceUpdate decode(FriendlyByteBuf buf) {
+            return new PresenceUpdate(
+                    buf.readBoolean(),
+                    buf.readInt(),
+                    buf.readUtf(256),
+                    buf.readUtf(256),
+                    buf.readUtf(1024),
+                    buf.readUtf(32),
+                    buf.readUtf(256),
+                    buf.readUtf(256)
+            );
+        }
+
+        public static void handle(PresenceUpdate packet, Supplier<NetworkEvent.Context> ctx) {
+            ServerPlayer player = ctx.get().getSender();
+            ctx.get().enqueueWork(() -> {
+                if (player == null || !StudioAccess.may(player)) {
+                    return;
+                }
+                StudioExplorer.updatePresence(player, packet);
+            });
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    /** Сервер -> клиент: список всех разработчиков в Studio и их действий в проводнике в реальном времени. */
+    public record PresenceList(List<PeerPresence> peers) {
+        public static void encode(PresenceList p, FriendlyByteBuf buf) {
+            buf.writeVarInt(p.peers.size());
+            for (PeerPresence pr : p.peers) {
+                buf.writeUUID(pr.id);
+                buf.writeUtf(pr.name == null ? "" : pr.name, 64);
+                buf.writeInt(pr.color);
+                buf.writeUtf(pr.currentDir == null ? "" : pr.currentDir, 256);
+                buf.writeUtf(pr.activeFile == null ? "" : pr.activeFile, 256);
+                buf.writeUtf(pr.selectedCsv == null ? "" : pr.selectedCsv, 1024);
+                buf.writeUtf(pr.intentKind == null ? "" : pr.intentKind, 32);
+                buf.writeUtf(pr.intentSource == null ? "" : pr.intentSource, 256);
+                buf.writeUtf(pr.intentTarget == null ? "" : pr.intentTarget, 256);
+            }
+        }
+
+        public static PresenceList decode(FriendlyByteBuf buf) {
+            int n = Math.min(64, Math.max(0, buf.readVarInt()));
+            List<PeerPresence> list = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                list.add(new PeerPresence(
+                        buf.readUUID(),
+                        buf.readUtf(64),
+                        buf.readInt(),
+                        buf.readUtf(256),
+                        buf.readUtf(256),
+                        buf.readUtf(1024),
+                        buf.readUtf(32),
+                        buf.readUtf(256),
+                        buf.readUtf(256)
+                ));
+            }
+            return new PresenceList(list);
+        }
+
+        public static void handle(PresenceList packet, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() ->
+                    DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
+                            com.scriptcraft.client.ClientPacketHandler.studioExplorerPresence(packet)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
     /** Клиент -> сервер: действие в проводнике. */
     public record Action(Kind kind, String path, String extra, byte[] data) {
         public Action(Kind kind, String path, String extra) {

@@ -35,6 +35,8 @@ public final class StudioExplorer {
     public static final int MAX_FILE_BYTES = 4 * 1024 * 1024;
     /** Какую папку сейчас просматривает каждый редактор (для авто-рассылки обновлений). */
     private static final Map<UUID, String> WATCHING_DIR = new ConcurrentHashMap<>();
+    /** Живое присутствие и текущее действие каждого открывшего Studio разработчика. */
+    private static final Map<UUID, StudioExplorerPacket.PeerPresence> PEER_PRESENCE = new ConcurrentHashMap<>();
     /** Буферы чанковой загрузки файлов C2S (ключ: uuid:relPath). */
     private static final Map<String, java.io.ByteArrayOutputStream> UPLOAD_CHUNKS = new ConcurrentHashMap<>();
     /** Изменялись ли файлы в resources/ через студию с момента последней перезагрузки ресурсов. */
@@ -46,15 +48,58 @@ public final class StudioExplorer {
     public static void onQuit(ServerPlayer player) {
         if (player != null) {
             WATCHING_DIR.remove(player.getUUID());
+            boolean hadPresence = PEER_PRESENCE.remove(player.getUUID()) != null;
             String prefix = player.getUUID() + ":";
             UPLOAD_CHUNKS.keySet().removeIf(k -> k.startsWith(prefix));
+            if (hadPresence && player.getServer() != null) {
+                broadcastPresence(player.getServer());
+            }
         }
     }
 
     public static void clear() {
         WATCHING_DIR.clear();
+        PEER_PRESENCE.clear();
         UPLOAD_CHUNKS.clear();
         resourcesDirty = false;
+    }
+
+    public static void updatePresence(ServerPlayer player, StudioExplorerPacket.PresenceUpdate pkt) {
+        if (player == null) return;
+        MinecraftServer server = player.getServer();
+        if (!pkt.active()) {
+            if (PEER_PRESENCE.remove(player.getUUID()) != null && server != null) {
+                broadcastPresence(server);
+            }
+            return;
+        }
+        String normDir = normalizeRel(pkt.currentDir());
+        WATCHING_DIR.put(player.getUUID(), normDir);
+        StudioExplorerPacket.PeerPresence next = new StudioExplorerPacket.PeerPresence(
+                player.getUUID(),
+                player.getGameProfile().getName(),
+                pkt.color(),
+                normDir,
+                normalizeRel(pkt.activeFile()),
+                pkt.selectedCsv() == null ? "" : pkt.selectedCsv(),
+                pkt.intentKind() == null ? "" : pkt.intentKind(),
+                pkt.intentSource() == null ? "" : pkt.intentSource(),
+                pkt.intentTarget() == null ? "" : pkt.intentTarget()
+        );
+        StudioExplorerPacket.PeerPresence prev = PEER_PRESENCE.put(player.getUUID(), next);
+        if (!next.equals(prev) && server != null) {
+            broadcastPresence(server);
+        }
+    }
+
+    public static void broadcastPresence(MinecraftServer server) {
+        if (server == null) return;
+        StudioExplorerPacket.PresenceList msg = new StudioExplorerPacket.PresenceList(List.copyOf(PEER_PRESENCE.values()));
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            if (StudioAccess.may(p)) {
+                ModNetwork.sendTo(p, msg);
+            }
+        }
     }
 
     public static void markResourcesDirty(MinecraftServer server) {
@@ -486,6 +531,9 @@ public final class StudioExplorer {
         } catch (IOException ignored) {
         }
         ModNetwork.sendTo(player, new StudioExplorerPacket.DirView(norm, entries, StudioRooms.activeEditors()));
+        if (!PEER_PRESENCE.isEmpty()) {
+            ModNetwork.sendTo(player, new StudioExplorerPacket.PresenceList(List.copyOf(PEER_PRESENCE.values())));
+        }
         if (resourcesDirty) {
             ModNetwork.sendTo(player, new StudioExplorerPacket.FileView("1", false, new byte[0], "$res_dirty"));
         }

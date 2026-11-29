@@ -172,6 +172,16 @@ public final class ModNetwork {
                 .decoder(StudioExplorerPacket.FileView::decode)
                 .consumerMainThread(StudioExplorerPacket.FileView::handle)
                 .add();
+        CHANNEL.messageBuilder(StudioExplorerPacket.PresenceUpdate.class, id++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(StudioExplorerPacket.PresenceUpdate::encode)
+                .decoder(StudioExplorerPacket.PresenceUpdate::decode)
+                .consumerMainThread(StudioExplorerPacket.PresenceUpdate::handle)
+                .add();
+        CHANNEL.messageBuilder(StudioExplorerPacket.PresenceList.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(StudioExplorerPacket.PresenceList::encode)
+                .decoder(StudioExplorerPacket.PresenceList::decode)
+                .consumerMainThread(StudioExplorerPacket.PresenceList::handle)
+                .add();
         CHANNEL.messageBuilder(CameraEffectPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(CameraEffectPacket::encode)
                 .decoder(CameraEffectPacket::decode)
