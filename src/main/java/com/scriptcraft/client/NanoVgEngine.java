@@ -60,6 +60,11 @@ public final class NanoVgEngine {
     private NanoVgEngine() {
     }
 
+    public static void invalidateFontList() {
+        cachedFontList = List.of();
+        lastFontScanMs = 0L;
+    }
+
     public static void clearFontCache() {
         cachedFontList = List.of();
         lastFontScanMs = 0L;

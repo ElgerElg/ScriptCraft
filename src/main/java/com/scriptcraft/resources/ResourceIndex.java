@@ -27,6 +27,8 @@ import java.util.stream.Stream;
 public final class ResourceIndex {
     /** Допустимый путь: assets/<namespace>/<путь>, только символы, разрешённые Minecraft в ResourceLocation. */
     private static final Pattern SAFE_PATH = Pattern.compile("assets/[a-z0-9_.-]+/[a-z0-9_.\\-/]+");
+    /** Для шрифтов (.ttf/.otf) допускаются заглавные буквы и папка fonts/, т.к. они загружаются напрямую через STBTruetype. */
+    private static final Pattern SAFE_FONT_PATH = Pattern.compile("(?:assets|fonts)/[A-Za-z0-9_.\\-/]+\\.(?i:ttf|otf)");
 
     public record Entry(String path, String sha1, byte[] data) {
     }
@@ -43,7 +45,7 @@ public final class ResourceIndex {
      */
     public static boolean isSafePath(String path) {
         return path.length() <= ResourceManifestPacket.MAX_PATH
-                && SAFE_PATH.matcher(path).matches()
+                && (SAFE_PATH.matcher(path).matches() || SAFE_FONT_PATH.matcher(path).matches())
                 && !path.contains("..") && !path.contains("//") && !path.endsWith("/");
     }
 
@@ -53,18 +55,18 @@ public final class ResourceIndex {
      */
     public static synchronized String rescan() {
         Path root = ModPaths.resources();
-        Path assets = root.resolve("assets");
         Map<String, Entry> map = new LinkedHashMap<>();
         long total = 0;
         long limit = ScriptCraftConfig.maxResourceSizeMb() * 1024L * 1024L;
-        if (Files.isDirectory(assets)) {
+        for (Path dir : new Path[]{root.resolve("assets"), root.resolve("fonts")}) {
+            if (!Files.isDirectory(dir)) continue;
             List<Path> files;
-            try (Stream<Path> walk = Files.walk(assets)) {
+            try (Stream<Path> walk = Files.walk(dir)) {
                 files = walk.filter(Files::isRegularFile).sorted().toList();
             } catch (IOException e) {
                 entries = Map.of();
                 totalBytes = 0;
-                ScriptCraft.LOGGER.error("[ScriptCraft] Не удалось прочитать {}", assets, e);
+                ScriptCraft.LOGGER.error("[ScriptCraft] Не удалось прочитать {}", dir, e);
                 return e.toString();
             }
             for (Path file : files) {

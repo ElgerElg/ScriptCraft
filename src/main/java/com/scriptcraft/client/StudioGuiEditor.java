@@ -5438,6 +5438,9 @@ public final class StudioGuiEditor {
                 fontDropY = parseIntSafe(p[1], inspectorDock.y + 40);
                 fontDropW = parseIntSafe(p[2], 130);
                 fontDropdownOpen = !fontDropdownOpen;
+                if (fontDropdownOpen) {
+                    NanoVgEngine.invalidateFontList();
+                }
             }
             return;
         }

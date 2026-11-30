@@ -253,6 +253,7 @@ public final class ClientResources {
         bindingsReload = false;
         int gui = 0;
         boolean hasAnim = false;
+        boolean hasFont = false;
         for (String path : CHANGED) {
             if (isGuiTexture(path)) {
                 if (registerDynamic(path)) {
@@ -273,7 +274,15 @@ public final class ClientResources {
             if (isDynamicGeoAsset(path)) {
                 continue;
             }
+            String lowPath = path.toLowerCase(java.util.Locale.ROOT);
+            if (lowPath.endsWith(".ttf") || lowPath.endsWith(".otf")) {
+                hasFont = true;
+                continue;
+            }
             needReload = true;
+        }
+        if (hasFont) {
+            NanoVgEngine.clearFontCache();
         }
         if (hasAnim && net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
             PlayerAnimBridge.invalidateCache();
