@@ -352,10 +352,10 @@ public class ScriptScreen extends Screen {
                     widget = new Button(x, y, w, h, Component.literal(button.label()), b -> onButton(button), s -> s.get()) {
                         @Override
                         protected void renderWidget(GuiGraphics g, int mx, int my, float pt) {
-                            if (btnStyle != null) {
+                            if (btnNano) {
+                                NanoVgEngine.drawNanoButton(g, getX(), getY(), getWidth(), getHeight(), l.color(), btnStyle, isHoveredOrFocused(), !active);
+                            } else if (btnStyle != null) {
                                 ElementRenderer.renderBoxStyle(g, btnStyle, getX(), getY(), getWidth(), getHeight(), 0xFF3B4252, isHoveredOrFocused());
-                            } else if (btnNano) {
-                                NanoVgEngine.drawNanoButton(g, getX(), getY(), getWidth(), getHeight(), l.color(), isHoveredOrFocused(), !active);
                             } else {
                                 super.renderWidget(g, mx, my, pt);
                                 return;
@@ -501,11 +501,11 @@ public class ScriptScreen extends Screen {
                     box.setY(l.anchor().resolveY(this.height, bh, l.y()));
                 }
                 ScreenMeta.BoxStyle inStyle = ScreenMeta.boxStyle(element);
-                if (inStyle != null) {
+                if (ScreenMeta.isNanoVg(element)) {
+                    NanoVgEngine.drawNanoInput(graphics, box.getX() - 2, box.getY() - 3, box.getWidth() + 4, box.getHeight() + 4,
+                            element.layout().color(), inStyle, box.isFocused());
+                } else if (inStyle != null) {
                     ElementRenderer.renderBoxStyle(graphics, inStyle, box.getX() - 2, box.getY() - 4, box.getWidth() + 4, box.getHeight() + 4, 0xCC111827, box.isFocused());
-                } else if (ScreenMeta.isNanoVg(element)) {
-                    NanoVgEngine.drawNanoInput(graphics, box.getX() - 2, box.getY() - 2, box.getWidth() + 4, box.getHeight() + 4,
-                            element.layout().color(), box.isFocused());
                 }
                 box.render(graphics, mouseX, mouseY, partialTick);
             } else if (element instanceof SliderElement sl) {
@@ -607,7 +607,9 @@ public class ScriptScreen extends Screen {
 
         ScreenMeta.BoxStyle slStyle = ScreenMeta.boxStyle(sl);
         boolean nanoSl = ScreenMeta.isNanoVg(sl);
-        if (slStyle != null) {
+        if (nanoSl) {
+            NanoVgEngine.drawNanoSlider(g, x, y, w, h, norm, accent, slStyle, hover || draggingSlider == sl);
+        } else if (slStyle != null) {
             ElementRenderer.renderBoxStyle(g, slStyle, x, y, w, h, 0xCC1E1E24, hover);
             int fillW = (int) Math.round((w - 2) * norm);
             if (fillW > 0) {
@@ -615,8 +617,6 @@ public class ScriptScreen extends Screen {
             }
             int knobX = x + 1 + (int) Math.round((w - 8) * norm);
             g.fill(knobX, y + 1, knobX + 6, y + h - 1, hover || draggingSlider == sl ? 0xFFFFFFFF : 0xFFE2E8F0);
-        } else if (nanoSl) {
-            NanoVgEngine.drawNanoSlider(g, x, y, w, h, norm, accent, hover || draggingSlider == sl);
         } else {
             g.fill(x, y, x + w, y + h, 0xCC1E1E24);
             g.fill(x, y, x + w, y + 1, hover ? 0xFF60A5FA : 0xFF45475A);
@@ -635,7 +635,8 @@ public class ScriptScreen extends Screen {
         String txt = sl.label().isEmpty() ? numText : (sl.label() + ": " + numText);
         byte ha = ScreenMeta.hAlign(sl) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : ScreenMeta.hAlign(sl);
         byte va = ScreenMeta.vAlign(sl) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(sl);
-        NanoVgEngine.drawAlignedText(g, this.font, ScreenMeta.fontName(sl), txt, x + 4, y, Math.max(4, w - 8), h,
+        int textH = nanoSl && h > 14 ? Math.max(8, h - 6) : h;
+        NanoVgEngine.drawAlignedText(g, this.font, ScreenMeta.fontName(sl), txt, x + 4, y, Math.max(4, w - 8), textH,
                 ha, va, ScreenMeta.wrapWidth(sl), 0xFFFFFFFF, true);
     }
 
@@ -652,11 +653,10 @@ public class ScriptScreen extends Screen {
 
         ScreenMeta.BoxStyle tgStyle = ScreenMeta.boxStyle(tg);
         boolean nanoTg = ScreenMeta.isNanoVg(tg);
-        if (tgStyle != null) {
+        if (nanoTg) {
+            NanoVgEngine.drawNanoToggleCard(g, x, y, w, h, on, onColor, tgStyle, hover);
+        } else if (tgStyle != null) {
             ElementRenderer.renderBoxStyle(g, tgStyle, x, y, w, h, 0xB0181920, hover);
-        } else if (nanoTg) {
-            ElementRenderer.fillRoundedSolid(g, x, y, w, h, 5, hover ? 0xCC1E293B : 0xB00F172A);
-            ElementRenderer.drawRoundedBorder(g, x, y, w, h, 5, 1, hover ? 0xFF38BDF8 : 0xFF334155);
         } else {
             g.fill(x, y, x + w, y + h, hover ? 0xCC2A2B36 : 0xB0181920);
             g.fill(x, y, x + w, y + 1, 0xFF45475A);

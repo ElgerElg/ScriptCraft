@@ -130,6 +130,14 @@ public final class ElementRenderer {
             return renderList(g, font, list, screenW, screenH, mouseX, mouseY, listScroll);
         } else if (e instanceof EntityElement entity) {
             GuiEntityRenderer.render(g, entity, screenW, screenH, mouseX, mouseY);
+        } else if (e instanceof com.scriptcraft.screen.ButtonElement btn) {
+            renderStaticButton(g, font, btn, screenW, screenH, mouseX, mouseY);
+        } else if (e instanceof com.scriptcraft.screen.InputElement in) {
+            renderStaticInput(g, font, in, screenW, screenH);
+        } else if (e instanceof com.scriptcraft.screen.SliderElement sl) {
+            renderStaticSlider(g, font, sl, screenW, screenH, mouseX, mouseY);
+        } else if (e instanceof com.scriptcraft.screen.ToggleElement tg) {
+            renderStaticToggle(g, font, tg, screenW, screenH, mouseX, mouseY);
         }
         return ItemStack.EMPTY;
     }
@@ -332,7 +340,11 @@ public final class ElementRenderer {
             g.pose().translate(-cx, -cy, 0f);
         }
         if (image.texture() != null && image.texture().startsWith("box:")) {
-            renderBox(g, image.texture(), l.color(), x, y, w, h);
+            if (ScreenMeta.isNanoVg(image)) {
+                renderNanoBox(g, image.texture(), l.color(), x, y, w, h);
+            } else {
+                renderBox(g, image.texture(), l.color(), x, y, w, h);
+            }
             if (xform) g.pose().popPose();
             return;
         }
@@ -374,6 +386,152 @@ public final class ElementRenderer {
             bg = (a << 24) | (r << 16) | (gr << 8) | b;
         }
         renderBox(g, st.toSpec(), bg, x, y, w, h);
+    }
+
+    public static void renderNanoBox(GuiGraphics g, String spec, int color1, int x, int y, int w, int h) {
+        String[] parts = spec.substring(4).split(":", -1);
+        int c1 = mulAlpha(color1);
+        int c2 = mulAlpha(parts.length > 0 ? parseHexArgb(parts[0]) : 0);
+        int border = mulAlpha(parts.length > 1 ? parseHexArgb(parts[1]) : 0);
+        boolean horiz = parts.length > 2 && "h".equals(parts[2]);
+        int bw = 1;
+        if (parts.length > 3 && !parts[3].isEmpty()) {
+            try { bw = Math.max(0, Math.min(16, Integer.parseInt(parts[3]))); } catch (NumberFormatException ignored) {}
+        }
+        int radius = 0;
+        if (parts.length > 4 && !parts[4].isEmpty()) {
+            try { radius = Math.max(0, Math.min(Math.min(w, h) / 2, Integer.parseInt(parts[4]))); } catch (NumberFormatException ignored) {}
+        }
+        boolean shadow = parts.length > 5 && "1".equals(parts[5]);
+        boolean blur = parts.length > 6 && "1".equals(parts[6]);
+        NanoVgEngine.drawNanoBox(g, x, y, w, h, c1, c2, border, horiz, bw, radius, shadow, blur);
+    }
+
+    private static void renderStaticButton(GuiGraphics g, Font font, com.scriptcraft.screen.ButtonElement btn,
+                                           int sw, int sh, int mouseX, int mouseY) {
+        Layout l = btn.layout();
+        int w = l.width() > 0 ? l.width() : 100;
+        int h = l.height() > 0 ? l.height() : 20;
+        int x = l.anchor().resolveX(sw, w, l.x());
+        int y = l.anchor().resolveY(sh, h, l.y());
+        boolean hot = mouseX >= x && mouseY >= y && mouseX < x + w && mouseY < y + h;
+        boolean dis = ScreenMeta.isDisabled(btn);
+        ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(btn);
+        boolean nano = ScreenMeta.isNanoVg(btn);
+        if (nano) {
+            NanoVgEngine.drawNanoButton(g, x, y, w, h, mulAlpha(l.color()), bs, hot, dis);
+        } else if (bs != null) {
+            renderBoxStyle(g, bs, x, y, w, h, 0xFF3B4252, hot);
+        } else {
+            g.fill(x, y, x + w, y + h, mulAlpha(0xFF000000));
+            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, mulAlpha(hot ? 0xFF5A6578 : 0xFF49505C));
+            g.fill(x + 1, y + 1, x + w - 2, y + 2, mulAlpha(hot ? 0xFF8B9BB4 : 0xFF6E7785));
+            g.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, mulAlpha(0xFF2B3038));
+        }
+        int txtCol = dis ? 0xFFA0A0A0 : ((l.color() == 0xFFFFFFFF || l.color() == 0 || (nano && bs == null)) ? 0xFFFFFFFF : (0xFF000000 | (l.color() & 0x00FFFFFF)));
+        byte ha = ScreenMeta.hAlign(btn) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : ScreenMeta.hAlign(btn);
+        byte va = ScreenMeta.vAlign(btn) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(btn);
+        NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(btn), placeholders(btn.label(), null, 0, 0),
+                x + 4, y, Math.max(4, w - 8), h, ha, va, ScreenMeta.wrapWidth(btn), mulTextAlpha(txtCol), true);
+    }
+
+    private static void renderStaticInput(GuiGraphics g, Font font, com.scriptcraft.screen.InputElement in, int sw, int sh) {
+        Layout l = in.layout();
+        int w = l.width() > 0 ? l.width() : com.scriptcraft.screen.InputElement.DEFAULT_WIDTH;
+        int h = l.height() > 0 ? l.height() : com.scriptcraft.screen.InputElement.DEFAULT_HEIGHT;
+        int x = l.anchor().resolveX(sw, w, l.x());
+        int y = l.anchor().resolveY(sh, h, l.y());
+        ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(in);
+        if (ScreenMeta.isNanoVg(in)) {
+            NanoVgEngine.drawNanoInput(g, x, y, w, h, mulAlpha(l.color()), bs, false);
+        } else if (bs != null) {
+            renderBoxStyle(g, bs, x, y, w, h, 0xCC111827, false);
+        } else {
+            g.fill(x, y, x + w, y + h, mulAlpha(0xFF000000));
+            g.fill(x, y, x + w, y + 1, mulAlpha(0xFFA0A0A0));
+            g.fill(x, y + h - 1, x + w, y + h, mulAlpha(0xFFA0A0A0));
+            g.fill(x, y, x + 1, y + h, mulAlpha(0xFFA0A0A0));
+            g.fill(x + w - 1, y, x + w, y + h, mulAlpha(0xFFA0A0A0));
+        }
+        String shown = !in.value().isEmpty() ? in.value() : in.placeholder();
+        int col = !in.value().isEmpty() ? ((l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFFE0E0E0 : l.color()) : 0xFF707070;
+        byte ha = ScreenMeta.hAlign(in) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : ScreenMeta.hAlign(in);
+        byte va = ScreenMeta.vAlign(in) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(in);
+        NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(in), placeholders(shown, null, 0, 0),
+                x + 4, y, Math.max(4, w - 8), h, ha, va, ScreenMeta.wrapWidth(in), mulTextAlpha(col), false);
+    }
+
+    private static void renderStaticSlider(GuiGraphics g, Font font, com.scriptcraft.screen.SliderElement sl,
+                                           int sw, int sh, int mouseX, int mouseY) {
+        Layout l = sl.layout();
+        int w = l.width() > 0 ? l.width() : com.scriptcraft.screen.SliderElement.DEFAULT_WIDTH;
+        int h = l.height() > 0 ? l.height() : com.scriptcraft.screen.SliderElement.DEFAULT_HEIGHT;
+        int x = l.anchor().resolveX(sw, w, l.x());
+        int y = l.anchor().resolveY(sh, h, l.y());
+        boolean hot = mouseX >= x && mouseY >= y && mouseX < x + w && mouseY < y + h;
+        double range = sl.max() - sl.min();
+        double norm = range > 0 ? Math.max(0.0, Math.min(1.0, (sl.value() - sl.min()) / range)) : 0.0;
+        int accent = (l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFF3B82F6 : l.color();
+        ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(sl);
+        if (ScreenMeta.isNanoVg(sl)) {
+            NanoVgEngine.drawNanoSlider(g, x, y, w, h, norm, mulAlpha(accent), bs, hot);
+        } else if (bs != null) {
+            renderBoxStyle(g, bs, x, y, w, h, 0xCC1E1E24, hot);
+            int fillW = (int) Math.round((w - 2) * norm);
+            if (fillW > 0) g.fill(x + 1, y + 1, x + 1 + fillW, y + h - 1, mulAlpha((accent & 0x00FFFFFF) | 0x99000000));
+            int knobX = x + 1 + (int) Math.round((w - 8) * norm);
+            g.fill(knobX, y + 1, knobX + 6, y + h - 1, mulAlpha(0xFFE2E8F0));
+        } else {
+            g.fill(x, y, x + w, y + h, mulAlpha(0xCC1E1E24));
+            int fillW = (int) Math.round((w - 2) * norm);
+            if (fillW > 0) g.fill(x + 1, y + 1, x + 1 + fillW, y + h - 1, mulAlpha((accent & 0x00FFFFFF) | 0x99000000));
+            int knobX = x + 1 + (int) Math.round((w - 8) * norm);
+            g.fill(knobX, y + 1, knobX + 6, y + h - 1, mulAlpha(0xFFE2E8F0));
+        }
+        String numTxt = formatNumber(sl.value());
+        String txt = sl.label().isEmpty() ? numTxt : (sl.label() + ": " + numTxt);
+        byte ha = ScreenMeta.hAlign(sl) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : ScreenMeta.hAlign(sl);
+        byte va = ScreenMeta.vAlign(sl) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(sl);
+        int textAreaH = ScreenMeta.isNanoVg(sl) && h > 14 ? Math.max(8, h - 6) : h;
+        NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(sl), placeholders(txt, null, 0, 0),
+                x + 4, y, Math.max(4, w - 8), textAreaH, ha, va, ScreenMeta.wrapWidth(sl), mulTextAlpha(0xFFFFFFFF), true);
+    }
+
+    private static void renderStaticToggle(GuiGraphics g, Font font, com.scriptcraft.screen.ToggleElement tg,
+                                           int sw, int sh, int mouseX, int mouseY) {
+        Layout l = tg.layout();
+        int w = l.width() > 0 ? l.width() : com.scriptcraft.screen.ToggleElement.DEFAULT_WIDTH;
+        int h = l.height() > 0 ? l.height() : com.scriptcraft.screen.ToggleElement.DEFAULT_HEIGHT;
+        int x = l.anchor().resolveX(sw, w, l.x());
+        int y = l.anchor().resolveY(sh, h, l.y());
+        boolean hot = mouseX >= x && mouseY >= y && mouseX < x + w && mouseY < y + h;
+        boolean on = tg.value();
+        int onCol = (l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFF22C55E : l.color();
+        ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(tg);
+        boolean nano = ScreenMeta.isNanoVg(tg);
+        if (nano) {
+            NanoVgEngine.drawNanoToggleCard(g, x, y, w, h, on, mulAlpha(onCol), bs, hot);
+            NanoVgEngine.drawNanoToggle(g, x + 5, y, h, on, mulAlpha(onCol), hot);
+        } else {
+            if (bs != null) {
+                renderBoxStyle(g, bs, x, y, w, h, 0xB0181920, hot);
+            } else {
+                g.fill(x, y, x + w, y + h, mulAlpha(0xB0181920));
+            }
+            int swH = Math.min(12, h - 4);
+            int swY = y + (h - swH) / 2;
+            g.fill(x + 5, swY, x + 29, swY + swH, mulAlpha(on ? onCol : 0xFF52525B));
+            int knob = swH - 2;
+            int kx = on ? (x + 29 - knob - 1) : (x + 6);
+            g.fill(kx, swY + 1, kx + knob, swY + 1 + knob, mulAlpha(0xFFFFFFFF));
+        }
+        String lbl = tg.label().isEmpty() ? (on ? "ON" : "OFF") : tg.label();
+        byte ha = ScreenMeta.hAlign(tg) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : ScreenMeta.hAlign(tg);
+        byte va = ScreenMeta.vAlign(tg) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(tg);
+        int tx = x + 35;
+        NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(tg), placeholders(lbl, null, 0, 0),
+                tx, y, Math.max(8, x + w - tx - 4), h, ha, va, ScreenMeta.wrapWidth(tg),
+                mulTextAlpha(on ? 0xFFFFFFFF : 0xFFB4B4C2), true);
     }
 
     public static void renderBox(GuiGraphics g, String spec, int color1, int x, int y, int w, int h) {
@@ -686,33 +844,37 @@ public final class ElementRenderer {
     private static void renderCircularBar(GuiGraphics g, Font font, BarElement bar,
                                           int x, int y, int w, int h,
                                           double value, double max, double progress, double trailProgress, boolean ringMode) {
-        float cx = x + w * 0.5f;
-        float cy = y + h * 0.5f;
-        float outerR = Math.max(3f, Math.min(w, h) * 0.5f);
-        float innerR = ringMode ? Math.max(1.5f, outerR - Math.max(2.5f, outerR * 0.28f)) : 0f;
         int bgCol = mulAlpha(bar.backgroundColor());
         int fillCol = mulAlpha(bar.layout().color());
+        if (ScreenMeta.isNanoVg(bar)) {
+            NanoVgEngine.drawNanoCircularBar(g, x, y, w, h, bgCol, fillCol, progress, trailProgress, ringMode);
+        } else {
+            float cx = x + w * 0.5f;
+            float cy = y + h * 0.5f;
+            float outerR = Math.max(3f, Math.min(w, h) * 0.5f);
+            float innerR = ringMode ? Math.max(1.5f, outerR - Math.max(2.5f, outerR * 0.28f)) : 0f;
 
-        org.joml.Matrix4f mat = g.pose().last().pose();
-        com.mojang.blaze3d.vertex.Tesselator tess = com.mojang.blaze3d.vertex.Tesselator.getInstance();
-        com.mojang.blaze3d.vertex.BufferBuilder buf = tess.getBuilder();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableCull();
-        RenderSystem.setShader(net.minecraft.client.renderer.GameRenderer::getPositionColorShader);
+            org.joml.Matrix4f mat = g.pose().last().pose();
+            com.mojang.blaze3d.vertex.Tesselator tess = com.mojang.blaze3d.vertex.Tesselator.getInstance();
+            com.mojang.blaze3d.vertex.BufferBuilder buf = tess.getBuilder();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.disableCull();
+            RenderSystem.setShader(net.minecraft.client.renderer.GameRenderer::getPositionColorShader);
 
-        int segs = 48;
-        if ((bgCol >>> 24) != 0) {
-            drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, 0.0, 1.0, segs, bgCol);
+            int segs = 48;
+            if ((bgCol >>> 24) != 0) {
+                drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, 0.0, 1.0, segs, bgCol);
+            }
+            if (trailProgress > progress + 0.004) {
+                drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, progress, trailProgress, segs, mulAlpha(0xCCFF6B6B));
+            }
+            if (progress > 0.001) {
+                drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, 0.0, progress, segs, fillCol);
+            }
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
         }
-        if (trailProgress > progress + 0.004) {
-            drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, progress, trailProgress, segs, mulAlpha(0xCCFF6B6B));
-        }
-        if (progress > 0.001) {
-            drawArcStrip(buf, tess, mat, cx, cy, innerR, outerR, 0.0, progress, segs, fillCol);
-        }
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
 
         if (!bar.text().isEmpty()) {
             int tc = mulTextAlpha(0xFFFFFFFF);
@@ -1073,14 +1235,22 @@ public final class ElementRenderer {
         // 1. Фон и рамка списка
         boolean nanoList = ScreenMeta.isNanoVg(list);
         ScreenMeta.BoxStyle customStyle = ScreenMeta.boxStyle(list);
-        if (customStyle != null) {
+        if (nanoList) {
+            int bg = (customStyle != null && customStyle.bg() != 0) ? customStyle.bg()
+                    : ((list.bgColor() >>> 24) != 0 ? list.bgColor() : 0xD80D1526);
+            int grad = customStyle != null ? customStyle.grad() : 0xD8090E1A;
+            int brd = listDisabled ? 0xFF2B2D35
+                    : ((customStyle != null && customStyle.border() != 0) ? customStyle.border()
+                    : ((list.borderColor() >>> 24) != 0 && list.borderColor() != ListElement.DEFAULT_BORDER
+                    ? list.borderColor() : 0x8838BDF8));
+            int rad = (customStyle != null && customStyle.radius() > 0) ? customStyle.radius() : 7;
+            NanoVgEngine.drawNanoBox(g, box.x, box.y, box.w, box.h,
+                    mulAlpha(bg), mulAlpha(grad), mulAlpha(brd),
+                    customStyle != null && customStyle.horiz(),
+                    customStyle != null ? customStyle.borderW() : 1,
+                    rad, customStyle == null || customStyle.shadow(), customStyle != null && customStyle.blur());
+        } else if (customStyle != null) {
             renderBoxStyle(g, customStyle, box.x, box.y, box.w, box.h, list.bgColor(), false);
-        } else if (nanoList) {
-            int bg = (list.bgColor() >>> 24) != 0 ? list.bgColor() : 0xCC0F172A;
-            int brd = listDisabled ? 0xFF2B2D35 : ((list.borderColor() >>> 24) != 0 ? list.borderColor() : 0xFF334155);
-            fillRoundedSolid(g, box.x + 1, box.y + 2, box.w, box.h, 6, 0x33000000);
-            fillRoundedSolid(g, box.x, box.y, box.w, box.h, 6, bg);
-            drawRoundedBorder(g, box.x, box.y, box.w, box.h, 6, 1, brd);
         } else {
             if ((list.bgColor() >>> 24) != 0) {
                 g.fill(box.x, box.y, box.x + box.w, box.y + box.h, list.bgColor());
@@ -1098,8 +1268,13 @@ public final class ElementRenderer {
 
         // 2. Заголовок с выравниванием
         if (headerH > 0) {
-            g.fill(box.x + 1, box.y + 1, box.x + box.w - 1, box.y + headerH, 0x44000000);
-            g.fill(box.x + 1, box.y + headerH - 1, box.x + box.w - 1, box.y + headerH, 0x6645475A);
+            if (nanoList) {
+                NanoVgEngine.nvgFillRoundedSolid(g, box.x + 2f, box.y + 2f, Math.max(4f, box.w - 4f), Math.max(4f, headerH - 2f), 5f, 0x441E293B);
+                g.fill(box.x + 4, box.y + headerH - 1, box.x + box.w - 4, box.y + headerH, 0x55475569);
+            } else {
+                g.fill(box.x + 1, box.y + 1, box.x + box.w - 1, box.y + headerH, 0x44000000);
+                g.fill(box.x + 1, box.y + headerH - 1, box.x + box.w - 1, box.y + headerH, 0x6645475A);
+            }
             String hdr = codes(headerText);
             byte ha = ScreenMeta.hAlign(list);
             if (ha == ScreenMeta.ALIGN_AUTO) {
@@ -1171,18 +1346,39 @@ public final class ElementRenderer {
                         && mouseX >= box.x && mouseX < box.x + innerW && mouseY >= viewY && mouseY < box.y + box.h;
 
                 // Фон строки (кастомный, активный или hover)
-                if (row.rowColor() != 0) {
-                    g.fill(rx, ry, rx + rw, ry + rh, row.rowColor());
-                }
-                if (rowActive) {
-                    g.fill(rx, ry, rx + rw, ry + rh, (accentCol & 0x00FFFFFF) | 0x38000000);
-                    if (list.horizontal()) {
-                        g.fill(rx, ry + rh - 2, rx + rw, ry + rh, accentCol | 0xFF000000);
-                    } else {
-                        g.fill(rx, ry + 1, rx + 2, ry + rh - 1, accentCol | 0xFF000000);
+                if (nanoList) {
+                    int padX = list.horizontal() ? 1 : 3;
+                    int crx = rx + padX;
+                    int crw = Math.max(4, rw - padX * 2);
+                    float rr = Math.min(4.5f, rh * 0.35f);
+                    if (row.rowColor() != 0) {
+                        NanoVgEngine.nvgFillRoundedSolid(g, crx, ry + 0.5f, crw, Math.max(2f, rh - 1f), rr, row.rowColor());
+                    } else if (!rowDisabled) {
+                        NanoVgEngine.nvgFillRoundedSolid(g, crx, ry + 0.5f, crw, Math.max(2f, rh - 1f), rr, 0x241E293B);
                     }
-                } else if (list.select() && rowHovered) {
-                    g.fill(rx, ry, rx + rw, ry + rh, 0x33FFFFFF);
+                    if (rowActive) {
+                        NanoVgEngine.nvgFillRoundedGradient(g, crx, ry + 0.5f, crw, Math.max(2f, rh - 1f), rr,
+                                (accentCol & 0x00FFFFFF) | 0x48000000, (accentCol & 0x00FFFFFF) | 0x20000000, true);
+                        NanoVgEngine.nvgStrokeRoundedRect(g, crx, ry + 0.5f, crw, Math.max(2f, rh - 1f), rr, 1.0f,
+                                (accentCol & 0x00FFFFFF) | 0xBB000000, (accentCol & 0x00FFFFFF) | 0x55000000);
+                    } else if (list.select() && rowHovered) {
+                        NanoVgEngine.nvgFillRoundedSolid(g, crx, ry + 0.5f, crw, Math.max(2f, rh - 1f), rr, 0x2EFFFFFF);
+                        NanoVgEngine.nvgStrokeRoundedRect(g, crx, ry + 0.5f, crw, Math.max(2f, rh - 1f), rr, 1.0f, 0x66FFFFFF, 0x22FFFFFF);
+                    }
+                } else {
+                    if (row.rowColor() != 0) {
+                        g.fill(rx, ry, rx + rw, ry + rh, row.rowColor());
+                    }
+                    if (rowActive) {
+                        g.fill(rx, ry, rx + rw, ry + rh, (accentCol & 0x00FFFFFF) | 0x38000000);
+                        if (list.horizontal()) {
+                            g.fill(rx, ry + rh - 2, rx + rw, ry + rh, accentCol | 0xFF000000);
+                        } else {
+                            g.fill(rx, ry + 1, rx + 2, ry + rh - 1, accentCol | 0xFF000000);
+                        }
+                    } else if (list.select() && rowHovered) {
+                        g.fill(rx, ry, rx + rw, ry + rh, 0x33FFFFFF);
+                    }
                 }
 
                 ItemStack rowStack = renderRichRowContent(g, font, list, row, rx, ry, rw, rh,
@@ -1202,24 +1398,34 @@ public final class ElementRenderer {
         // 4. Скроллбар (вертикальный или горизонтальный)
         if (maxScroll > 0 && ScreenMeta.hasListScrollbar(list)) {
             if (!list.horizontal()) {
-                int trackX = box.x + box.w - 4;
-                int trackY = viewY + 1;
-                int trackH = Math.max(8, viewH - 2);
+                int trackX = box.x + box.w - 5;
+                int trackY = viewY + 2;
+                int trackH = Math.max(8, viewH - 4);
                 int contentH = viewH + maxScroll;
                 int thumbH = Math.max(12, Math.min(trackH, Math.round((float) trackH * trackH / Math.max(1, contentH))));
                 int thumbY = trackY + Math.round(((float) Math.max(0, Math.min(maxScroll, scroll)) / maxScroll) * (trackH - thumbH));
                 boolean hoverBar = mouseX >= trackX - 2 && mouseX <= box.x + box.w && mouseY >= trackY && mouseY <= trackY + trackH;
-                g.fill(trackX, trackY, trackX + 3, trackY + trackH, 0x66000000);
-                g.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, hoverBar ? 0xFF60A5FA : 0xFFB0BAC9);
+                if (nanoList) {
+                    NanoVgEngine.nvgFillRoundedSolid(g, trackX, trackY, 3f, trackH, 1.5f, 0x66070B14);
+                    NanoVgEngine.nvgFillRoundedSolid(g, trackX, thumbY, 3f, thumbH, 1.5f, hoverBar ? 0xFF38BDF8 : 0xCC94A3B8);
+                } else {
+                    g.fill(trackX + 1, trackY, trackX + 4, trackY + trackH, 0x66000000);
+                    g.fill(trackX + 1, thumbY, trackX + 4, thumbY + thumbH, hoverBar ? 0xFF60A5FA : 0xFFB0BAC9);
+                }
             } else {
-                int trackX = box.x + 1;
-                int trackY = box.y + box.h - 4;
-                int trackW = Math.max(8, box.w - 2);
+                int trackX = box.x + 2;
+                int trackY = box.y + box.h - 5;
+                int trackW = Math.max(8, box.w - 4);
                 int contentW = box.w + maxScroll;
                 int thumbW = Math.max(12, Math.min(trackW, Math.round((float) trackW * trackW / Math.max(1, contentW))));
                 int thumbX = trackX + Math.round(((float) Math.max(0, Math.min(maxScroll, scroll)) / maxScroll) * (trackW - thumbW));
-                g.fill(trackX, trackY, trackX + trackW, trackY + 3, 0x66000000);
-                g.fill(thumbX, trackY, thumbX + thumbW, trackY + 3, 0xFFB0BAC9);
+                if (nanoList) {
+                    NanoVgEngine.nvgFillRoundedSolid(g, trackX, trackY, trackW, 3f, 1.5f, 0x66070B14);
+                    NanoVgEngine.nvgFillRoundedSolid(g, thumbX, trackY, thumbW, 3f, 1.5f, 0xCC94A3B8);
+                } else {
+                    g.fill(trackX, trackY + 1, trackX + trackW, trackY + 4, 0x66000000);
+                    g.fill(thumbX, trackY + 1, thumbX + thumbW, trackY + 4, 0xFFB0BAC9);
+                }
             }
         }
         return hoveredInlineStack;
@@ -1261,8 +1467,10 @@ public final class ElementRenderer {
                                                   int rx, int ry, int rw, int rh, byte align, boolean disabled,
                                                   int[] colWidths, int mouseX, int mouseY) {
         ItemStack hoveredStack = ItemStack.EMPTY;
-        int leftX = rx + 4;
-        int rightX = rx + rw - 4;
+        boolean nano = ScreenMeta.isNanoVg(list);
+        String listFont = ScreenMeta.fontName(list);
+        int leftX = rx + (nano ? 6 : 4);
+        int rightX = rx + rw - (nano ? 6 : 4);
         float sc = Math.max(0.5f, Math.min(3.0f, list.rowScale()));
         int textColor = disabled ? 0xFF7A8191
                 : ((list.layout().color() == 0) ? 0xFFFFFFFF : list.layout().color());
@@ -1270,27 +1478,32 @@ public final class ElementRenderer {
         // 1. Справа: вложенная мини-кнопка (buttonLabel)
         if (!row.buttonLabel().isEmpty()) {
             String bl = codes(row.buttonLabel());
-            int btnW = font.width(bl) + 8;
-            int btnH = Math.min(rh - 2, Math.max(11, font.lineHeight + 3));
+            int btnW = NanoVgEngine.measureWidth(font, listFont, bl) + 8;
+            int btnH = Math.min(rh - 2, Math.max(11, NanoVgEngine.lineHeight(font, listFont) + 3));
             int btnX = rightX - btnW;
             int btnY = ry + (rh - btnH) / 2;
             boolean btnHot = !disabled && mouseX >= btnX && mouseX < btnX + btnW && mouseY >= btnY && mouseY < btnY + btnH;
-            g.fill(btnX, btnY, btnX + btnW, btnY + btnH, disabled ? 0x8820242E : (btnHot ? 0xFF2563EB : 0xCC1E293B));
-            int bBorder = disabled ? 0xFF3F4452 : (btnHot ? 0xFF60A5FA : 0xFF475569);
-            g.fill(btnX, btnY, btnX + btnW, btnY + 1, bBorder);
-            g.fill(btnX, btnY + btnH - 1, btnX + btnW, btnY + btnH, bBorder);
-            g.fill(btnX, btnY, btnX + 1, btnY + btnH, bBorder);
-            g.fill(btnX + btnW - 1, btnY, btnX + btnW, btnY + btnH, bBorder);
-            g.drawString(font, bl, btnX + 4, btnY + (btnH - font.lineHeight) / 2 + 1, disabled ? 0xFF888E9E : 0xFFFFFFFF, false);
+            if (nano) {
+                NanoVgEngine.drawNanoButton(g, btnX, btnY, btnW, btnH, 0xFF2563EB, null, btnHot, disabled);
+            } else {
+                g.fill(btnX, btnY, btnX + btnW, btnY + btnH, disabled ? 0x8820242E : (btnHot ? 0xFF2563EB : 0xCC1E293B));
+                int bBorder = disabled ? 0xFF3F4452 : (btnHot ? 0xFF60A5FA : 0xFF475569);
+                g.fill(btnX, btnY, btnX + btnW, btnY + 1, bBorder);
+                g.fill(btnX, btnY + btnH - 1, btnX + btnW, btnY + btnH, bBorder);
+                g.fill(btnX, btnY, btnX + 1, btnY + btnH, bBorder);
+                g.fill(btnX + btnW - 1, btnY, btnX + btnW, btnY + btnH, bBorder);
+            }
+            NanoVgEngine.drawTextLine(g, font, listFont, bl, btnX + 4, btnY + (btnH - NanoVgEngine.lineHeight(font, listFont)) / 2 + 1,
+                    disabled ? 0xFF888E9E : 0xFFFFFFFF, false);
             rightX = btnX - 4;
         }
 
         // 2. Справа: дополнительный текст / цена (rightText)
         if (!row.rightText().isEmpty() && rightX > leftX + 16) {
             String rt = codes(row.rightText());
-            int rtw = Math.round(font.width(rt) * sc);
+            int rtw = Math.round(NanoVgEngine.measureWidth(font, listFont, rt) * sc);
             int rtx = rightX - rtw;
-            drawScaledRowString(g, font, rt, rtx, ry, rh, sc, disabled ? 0xFF7A8191 : 0xFFE2E8F0);
+            drawScaledRowString(g, font, listFont, rt, rtx, ry, rh, sc, disabled ? 0xFF7A8191 : 0xFFE2E8F0);
             rightX = rtx - 5;
         }
 
@@ -1300,11 +1513,16 @@ public final class ElementRenderer {
             int barH = Math.min(6, Math.max(4, rh - 6));
             int barX = rightX - barW;
             int barY = ry + (rh - barH) / 2;
-            g.fill(barX, barY, barX + barW, barY + barH, 0xAA0B0F17);
-            int fillW = Math.round(barW * Math.max(0f, Math.min(1f, row.barProgress())));
-            if (fillW > 0) {
-                int bc = disabled ? 0xFF525B6E : (row.barColor() | 0xFF000000);
-                g.fill(barX, barY, barX + fillW, barY + barH, bc);
+            int bc = disabled ? 0xFF525B6E : (row.barColor() | 0xFF000000);
+            if (nano) {
+                NanoVgEngine.drawNanoBar(g, barX, barY, barW, barH, 0xCC070B14, bc,
+                        Math.max(0f, Math.min(1f, row.barProgress())), 0.0, true, false);
+            } else {
+                g.fill(barX, barY, barX + barW, barY + barH, 0xAA0B0F17);
+                int fillW = Math.round(barW * Math.max(0f, Math.min(1f, row.barProgress())));
+                if (fillW > 0) {
+                    g.fill(barX, barY, barX + fillW, barY + barH, bc);
+                }
             }
             rightX = barX - 5;
         }
@@ -1356,7 +1574,7 @@ public final class ElementRenderer {
             for (int c = 0; c < cells.length && cx < rightX; c++) {
                 int cw = c < colWidths.length ? colWidths[c] : Math.max(24, (rightX - cx) / Math.max(1, cells.length - c));
                 String cell = font.plainSubstrByWidth(cells[c].strip(), Math.max(8, (int) ((cw - 3) / sc)));
-                drawScaledRowString(g, font, cell, cx, ry, rh, sc, textColor);
+                drawScaledRowString(g, font, listFont, cell, cx, ry, rh, sc, textColor);
                 cx += cw;
             }
             leftX = cx;
@@ -1365,46 +1583,53 @@ public final class ElementRenderer {
             String bTxt = "";
             if (!row.badge().isEmpty()) {
                 bTxt = codes(row.badge());
-                badgeTotalW = font.width(bTxt) + 8;
+                badgeTotalW = NanoVgEngine.measureWidth(font, listFont, bTxt) + 8;
             }
             int availW = Math.max(8, rightX - leftX - badgeTotalW);
-            int textPxW = Math.round(font.width(main) * sc);
+            int textPxW = Math.round(NanoVgEngine.measureWidth(font, listFont, main) * sc);
             String clipped = textPxW > availW
                     ? font.plainSubstrByWidth(main, Math.max(6, (int) (availW / sc)))
                     : main;
-            int drawnW = Math.round(font.width(clipped) * sc);
+            int drawnW = Math.round(NanoVgEngine.measureWidth(font, listFont, clipped) * sc);
             int groupW = drawnW + badgeTotalW;
             int tx = switch (align) {
                 case ListElement.ALIGN_CENTER -> leftX + Math.max(0, (rightX - leftX - groupW) / 2);
                 case ListElement.ALIGN_RIGHT -> Math.max(leftX, rightX - groupW);
                 default -> leftX;
             };
-            drawScaledRowString(g, font, clipped, tx, ry, rh, sc, textColor);
+            drawScaledRowString(g, font, listFont, clipped, tx, ry, rh, sc, textColor);
             if (badgeTotalW > 0 && tx + drawnW + 3 + badgeTotalW - 3 <= rightX + 2) {
                 int bx = tx + drawnW + 4;
-                int bh = Math.min(rh - 2, font.lineHeight + 2);
+                int bh = Math.min(rh - 2, NanoVgEngine.lineHeight(font, listFont) + 2);
                 int by = ry + (rh - bh) / 2;
                 int bCol = disabled ? 0xFF475569 : (row.badgeColor() == 0 ? 0xFFF59E0B : row.badgeColor());
-                g.fill(bx, by, bx + badgeTotalW - 4, by + bh, (bCol & 0x00FFFFFF) | 0x44000000);
-                g.fill(bx, by, bx + badgeTotalW - 4, by + 1, (bCol & 0x00FFFFFF) | 0xCC000000);
-                g.fill(bx, by + bh - 1, bx + badgeTotalW - 4, by + bh, (bCol & 0x00FFFFFF) | 0xCC000000);
-                g.drawString(font, bTxt, bx + 2, by + (bh - font.lineHeight) / 2 + 1,
+                if (nano) {
+                    NanoVgEngine.nvgFillRoundedSolid(g, bx, by, badgeTotalW - 4, bh, bh * 0.5f, (bCol & 0x00FFFFFF) | 0x48000000);
+                    NanoVgEngine.nvgStrokeRoundedRect(g, bx, by, badgeTotalW - 4, bh, bh * 0.5f, 1.0f,
+                            (bCol & 0x00FFFFFF) | 0xCC000000, (bCol & 0x00FFFFFF) | 0x88000000);
+                } else {
+                    g.fill(bx, by, bx + badgeTotalW - 4, by + bh, (bCol & 0x00FFFFFF) | 0x44000000);
+                    g.fill(bx, by, bx + badgeTotalW - 4, by + 1, (bCol & 0x00FFFFFF) | 0xCC000000);
+                    g.fill(bx, by + bh - 1, bx + badgeTotalW - 4, by + bh, (bCol & 0x00FFFFFF) | 0xCC000000);
+                }
+                NanoVgEngine.drawTextLine(g, font, listFont, bTxt, bx + 2, by + (bh - NanoVgEngine.lineHeight(font, listFont)) / 2 + 1,
                         disabled ? 0xFF94A3B8 : ((bCol & 0x00FFFFFF) | 0xFF000000), false);
             }
         }
         return hoveredStack;
     }
 
-    private static void drawScaledRowString(GuiGraphics g, Font font, String text, int x, int ry, int rh, float scale, int color) {
+    private static void drawScaledRowString(GuiGraphics g, Font font, String fontId, String text, int x, int ry, int rh, float scale, int color) {
+        int lh = NanoVgEngine.lineHeight(font, fontId);
         if (Math.abs(scale - 1f) < 0.01f) {
-            int ty = ry + (rh - font.lineHeight) / 2 + 1;
-            g.drawString(font, text, x, ty, color, false);
+            int ty = ry + (rh - lh) / 2 + 1;
+            NanoVgEngine.drawTextLine(g, font, fontId, text, x, ty, color, false);
         } else {
-            float ty = ry + (rh - font.lineHeight * scale) * 0.5f;
+            float ty = ry + (rh - lh * scale) * 0.5f;
             g.pose().pushPose();
             g.pose().translate(x, ty, 0f);
             g.pose().scale(scale, scale, 1f);
-            g.drawString(font, text, 0, 0, color, false);
+            NanoVgEngine.drawTextLine(g, font, fontId, text, 0, 0, color, false);
             g.pose().popPose();
         }
     }

@@ -77,8 +77,12 @@ public final class StudioGuiEditor {
     private static final Pattern SIZE_PAT = Pattern.compile("(\\d{1,4})x(\\d{1,4})");
     private static final Pattern OPTION_REF = Pattern.compile("\\{@([A-Za-z0-9_-]+)}");
 
-    /** Последние цвета, выбранные клиентом за текущий сеанс (до 8 слотов). */
-    private static final List<Integer> RECENT_COLORS = new ArrayList<>();
+    /** 10 индивидуальных клиентских слотов цвета на сеанс (перезаписывается только выбранный слот). */
+    private static final int COLOR_SLOT_COUNT = 10;
+    private static final int[] COLOR_SLOTS = new int[COLOR_SLOT_COUNT];
+    private static final boolean[] COLOR_SLOT_USED = new boolean[COLOR_SLOT_COUNT];
+    private static int activeColorSlot = -1;
+
     /** Базовые цвета Minecraft (&0 - &f) для быстрого выбора в палитре NanoVG. */
     private static final int[] VANILLA_COLORS = {
             0xFF000000, 0xFF0000AA, 0xFF00AA00, 0xFF00AAAA,
@@ -100,14 +104,11 @@ public final class StudioGuiEditor {
     private static int fontDropX, fontDropY, fontDropW;
     private static final List<HitBtn> fontDropHits = new ArrayList<>();
 
-    private static void rememberRecentColor(int argb) {
-        if (argb == 0) return;
+    private static void writeActiveColorSlot(int argb) {
+        if (argb == 0 || activeColorSlot < 0 || activeColorSlot >= COLOR_SLOT_COUNT) return;
         int norm = (argb >>> 24) == 0 ? (argb | 0xFF000000) : argb;
-        RECENT_COLORS.remove(Integer.valueOf(norm));
-        RECENT_COLORS.add(0, norm);
-        while (RECENT_COLORS.size() > 8) {
-            RECENT_COLORS.remove(RECENT_COLORS.size() - 1);
-        }
+        COLOR_SLOTS[activeColorSlot] = norm;
+        COLOR_SLOT_USED[activeColorSlot] = true;
     }
 
     /** Описание одной строки внутри {@code list} в визуальном редакторе. */
@@ -1141,7 +1142,7 @@ public final class StudioGuiEditor {
                     n.kind = "text";
                     n.text = t.size() > 1 ? t.get(1).value() : "Текст";
                     n.w = 0;
-                    n.h = 10;
+                    n.h = 0;
                     idx = 2;
                 }
                 case "button" -> {
@@ -2371,8 +2372,8 @@ public final class StudioGuiEditor {
             case "text" -> {
                 sb.append("text \"").append(escapeQuotes(n.text)).append("\"");
                 sb.append(" at ").append(n.x).append(' ').append(n.y);
-                if (n.marqueeSpeed > 0 && n.w > 0) {
-                    sb.append(" size ").append(Math.max(10, n.w)).append('x').append(Math.max(8, n.h));
+                if (n.w > 0 && (n.h > 0 || n.marqueeSpeed > 0)) {
+                    sb.append(" size ").append(Math.max(8, n.w)).append('x').append(Math.max(8, n.h > 0 ? n.h : 10));
                 }
                 sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
                 if (n.colorSet || (n.color & 0x00FFFFFF) != 0x00FFFFFF) {
@@ -2829,7 +2830,7 @@ public final class StudioGuiEditor {
             }
             case "list" -> {
                 String pHdr = ScreenMeta.pack(n.id, false, n.listNoScrollbar ? "noslider" : "", false,
-                        colorize(n.tooltip), n.scriptDisabled ? "dis1" : "", colorize(n.listHeader));
+                        colorize(n.tooltip), extra.toString(), colorize(n.listHeader));
                 List<ListElement.Row> pvRows = new ArrayList<>();
                 if (!n.listFrom.isEmpty()) {
                     ListRowNode tpl = n.listRows.isEmpty() ? null : n.listRows.get(0);
@@ -2871,12 +2872,16 @@ public final class StudioGuiEditor {
         int ew = n.w;
         int eh = n.h;
         if ("text".equals(n.kind)) {
-            String s = colorize(n.text).replace("%nl%", "\n").replace("%newline%", "\n");
-            String[] lines = s.split("\n", -1);
+            String s = colorize(n.text);
+            List<String> lines = NanoVgEngine.wrapLines(font, n.font, s, n.wrapWidth);
+            int lh = NanoVgEngine.lineHeight(font, n.font);
             int maxW = 8;
-            for (String ln : lines) maxW = Math.max(maxW, font.width(ln));
-            ew = maxW;
-            eh = lines.length * (font.lineHeight + 2) - 2;
+            for (String ln : lines) {
+                maxW = Math.max(maxW, NanoVgEngine.measureWidth(font, n.font, ln));
+            }
+            int contentH = Math.max(lh, lines.size() * (lh + 2) - 2);
+            ew = n.w > 0 ? n.w : (n.wrapWidth > 0 ? Math.max(n.wrapWidth, maxW) : maxW);
+            eh = n.h > 0 ? n.h : contentH;
         } else {
             if (ew <= 0) ew = "slot".equals(n.kind) ? 18 : ("bar".equals(n.kind) ? 80 : 100);
             if (eh <= 0) eh = "slot".equals(n.kind) ? 18 : ("bar".equals(n.kind) ? 8 : 20);
@@ -3016,7 +3021,7 @@ public final class StudioGuiEditor {
                 border(g, bx - 1, by - 1, bw + 2, bh + 2, selCol);
 
                 // 8 маркеров изменения размера (если слой не заблокирован)
-                if (!sel.editorLocked && !"text".equals(sel.kind)) {
+                if (!sel.editorLocked) {
                     drawHandle(g, bx - 2, by - 2);
                     drawHandle(g, bx + bw / 2 - 2, by - 2);
                     drawHandle(g, bx + bw - 2, by - 2);
@@ -3150,10 +3155,10 @@ public final class StudioGuiEditor {
             boolean hot = vmx >= bx && vmy >= by && vmx < bx + bw && vmy < by + bh;
             ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(el);
             boolean nanoBtn = ScreenMeta.isNanoVg(el);
-            if (bs != null) {
+            if (nanoBtn) {
+                NanoVgEngine.drawNanoButton(g, bx, by, bw, bh, n.color, bs, hot, n.scriptDisabled);
+            } else if (bs != null) {
                 ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xFF3B4252, hot);
-            } else if (nanoBtn) {
-                NanoVgEngine.drawNanoButton(g, bx, by, bw, bh, n.color, hot, false);
             } else {
                 g.fill(bx, by, bx + bw, by + bh, 0xFF000000);
                 g.fill(bx + 1, by + 1, bx + bw - 1, by + bh - 1, hot ? 0xFF5A6578 : 0xFF49505C);
@@ -3162,6 +3167,7 @@ public final class StudioGuiEditor {
             }
             int txtCol = (n.color == 0xFFFFFFFF || n.color == 0) ? 0xFFFFFFFF : (0xFF000000 | (n.color & 0x00FFFFFF));
             if (nanoBtn && bs == null && n.color != 0 && n.color != 0xFFFFFFFF) txtCol = 0xFFFFFFFF;
+            if (n.scriptDisabled) txtCol = 0xFFA0A0A0;
             byte ha = n.hAlign == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : n.hAlign;
             byte va = n.vAlign == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : n.vAlign;
             NanoVgEngine.drawAlignedText(g, font, n.font, btn.label(), bx + 4, by, Math.max(4, bw - 8), bh,
@@ -3170,10 +3176,10 @@ public final class StudioGuiEditor {
             int[] b = nodeBounds(font, n, sw, sh);
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
             ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(el);
-            if (bs != null) {
+            if (ScreenMeta.isNanoVg(el)) {
+                NanoVgEngine.drawNanoInput(g, bx, by, bw, bh, n.color, bs, false);
+            } else if (bs != null) {
                 ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xCC111827, false);
-            } else if (ScreenMeta.isNanoVg(el)) {
-                NanoVgEngine.drawNanoInput(g, bx, by, bw, bh, n.color, false);
             } else {
                 g.fill(bx, by, bx + bw, by + bh, 0xFF000000);
                 border(g, bx, by, bw, bh, 0xFFA0A0A0);
@@ -3182,23 +3188,26 @@ public final class StudioGuiEditor {
             int col = !in.value().isEmpty() ? ((n.color == 0xFFFFFFFF || n.color == 0) ? 0xFFE0E0E0 : n.color) : 0xFF707070;
             byte ha = n.hAlign == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : n.hAlign;
             byte va = n.vAlign == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : n.vAlign;
-            NanoVgEngine.drawAlignedText(g, font, n.font, trimWidth(font, shown, bw - 8), bx + 4, by, Math.max(4, bw - 8), bh,
+            String shownTxt = n.wrapWidth > 0 ? shown : trimWidth(font, shown, bw - 8);
+            NanoVgEngine.drawAlignedText(g, font, n.font, shownTxt, bx + 4, by, Math.max(4, bw - 8), bh,
                     ha, va, n.wrapWidth, col, false);
         } else if (el instanceof SliderElement sl) {
             int[] b = nodeBounds(font, n, sw, sh);
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
+            boolean hot = vmx >= bx && vmy >= by && vmx < bx + bw && vmy < by + bh;
             double range = sl.max() - sl.min();
             double norm = range > 0 ? Math.max(0.0, Math.min(1.0, (sl.value() - sl.min()) / range)) : 0.5;
             int accent = (n.color == 0xFFFFFFFF || n.color == 0) ? 0xFF3B82F6 : n.color;
             ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(el);
-            if (bs != null) {
-                ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xCC1E1E24, false);
+            boolean nanoSl = ScreenMeta.isNanoVg(el);
+            if (nanoSl) {
+                NanoVgEngine.drawNanoSlider(g, bx, by, bw, bh, norm, accent, bs, hot);
+            } else if (bs != null) {
+                ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xCC1E1E24, hot);
                 int fillW = (int) Math.round((bw - 2) * norm);
                 if (fillW > 0) g.fill(bx + 1, by + 1, bx + 1 + fillW, by + bh - 1, (accent & 0x00FFFFFF) | 0x99000000);
                 int knobX = bx + 1 + (int) Math.round((bw - 8) * norm);
                 g.fill(knobX, by + 1, knobX + 6, by + bh - 1, 0xFFE2E8F0);
-            } else if (ScreenMeta.isNanoVg(el)) {
-                NanoVgEngine.drawNanoSlider(g, bx, by, bw, bh, norm, accent, false);
             } else {
                 g.fill(bx, by, bx + bw, by + bh, 0xCC1E1E24);
                 border(g, bx, by, bw, bh, 0xFF45475A);
@@ -3210,20 +3219,21 @@ public final class StudioGuiEditor {
             String txt = sl.label().isEmpty() ? fmtNum(sl.value()) : (sl.label() + ": " + fmtNum(sl.value()));
             byte ha = n.hAlign == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : n.hAlign;
             byte va = n.vAlign == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : n.vAlign;
-            NanoVgEngine.drawAlignedText(g, font, n.font, txt, bx + 4, by, Math.max(4, bw - 8), bh,
+            int textH = nanoSl && bh > 14 ? Math.max(8, bh - 6) : bh;
+            NanoVgEngine.drawAlignedText(g, font, n.font, txt, bx + 4, by, Math.max(4, bw - 8), textH,
                     ha, va, n.wrapWidth, 0xFFFFFFFF, true);
         } else if (el instanceof ToggleElement tg) {
             int[] b = nodeBounds(font, n, sw, sh);
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
+            boolean hot = vmx >= bx && vmy >= by && vmx < bx + bw && vmy < by + bh;
             boolean on = tg.value();
             int onColor = (n.color == 0xFFFFFFFF || n.color == 0) ? 0xFF22C55E : n.color;
             ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(el);
             boolean nanoTg = ScreenMeta.isNanoVg(el);
-            if (bs != null) {
-                ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xB0181920, false);
-            } else if (nanoTg) {
-                ElementRenderer.fillRoundedSolid(g, bx, by, bw, bh, 5, 0xB00F172A);
-                ElementRenderer.drawRoundedBorder(g, bx, by, bw, bh, 5, 1, 0xFF334155);
+            if (nanoTg) {
+                NanoVgEngine.drawNanoToggleCard(g, bx, by, bw, bh, on, onColor, bs, hot);
+            } else if (bs != null) {
+                ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xB0181920, hot);
             } else {
                 g.fill(bx, by, bx + bw, by + bh, 0xB0181920);
                 border(g, bx, by, bw, bh, 0xFF45475A);
@@ -3231,7 +3241,7 @@ public final class StudioGuiEditor {
             int swW = 24;
             int swX = bx + 5;
             if (nanoTg) {
-                NanoVgEngine.drawNanoToggle(g, swX, by, bh, on, onColor, false);
+                NanoVgEngine.drawNanoToggle(g, swX, by, bh, on, onColor, hot);
             } else {
                 int swH = Math.min(12, bh - 4);
                 int swY = by + (bh - swH) / 2;
@@ -3704,11 +3714,9 @@ public final class StudioGuiEditor {
         drawDockBtn(g, font, mx, my, lx + half - 13, cy, 13, 14, "+", "step:layer:1", null, false, inspectorHits);
         cy += 17;
 
-        // 2. Координаты X, Y и размеры W, H
+        // 2. Координаты X, Y и размеры W, H (для text 0 = авто-размер)
         cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "X", "x", n.x, "Y", "y", n.y) + 3;
-        if (!"text".equals(n.kind)) {
-            cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "W", "w", n.w, "H", "h", n.h) + 3;
-        }
+        cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "W", "w", n.w, "H", "h", n.h) + 3;
 
         // 3. Якорь привязки (Anchor 3×3 сетка + название)
         g.drawString(font, "Anchor:", ix, cy + 3, MUTED, false);
@@ -4217,7 +4225,17 @@ public final class StudioGuiEditor {
             }
 
             g.drawString(font, tr("Перенос:", "Wrap:"), ix, cy + 3, MUTED, false);
-            drawSingleStepper(g, font, mx, my, ix + 44, cy, iw - 44, "px", "wrapWidth", n.wrapWidth);
+            int togW = 30;
+            boolean wrapOn = n.wrapWidth > 0;
+            drawDockBtn(g, font, mx, my, ix + 44, cy, togW, 14, wrapOn ? "Вкл" : "Выкл", "tog:wrapWidth",
+                    tr("Включить / выключить перенос строк по ширине в пикселях", "Toggle word-wrap boundary in pixels"),
+                    wrapOn, inspectorHits);
+            int stpX = ix + 46 + togW;
+            int stpW = Math.max(44, iw - 46 - togW);
+            drawDockBtn(g, font, mx, my, stpX, cy, 12, 14, "-", "step:wrapWidth:-1", null, false, inspectorHits);
+            drawField(g, font, mx, my, stpX + 13, cy, Math.max(18, stpW - 26), "wrapWidth",
+                    wrapOn ? Integer.toString(n.wrapWidth) : "0", inspectorHits);
+            drawDockBtn(g, font, mx, my, stpX + stpW - 12, cy, 12, 14, "+", "step:wrapWidth:1", null, false, inspectorHits);
             cy += 16;
         }
         return cy;
@@ -4234,52 +4252,69 @@ public final class StudioGuiEditor {
         boolean sqHot = hover(mx, my, x, y, 14, 14);
         border(g, x, y, 14, 14, pickerActive || sqHot ? GOLD : EDGE_HOT);
         inspectorHits.add(new HitBtn(x, y, 14, 14, "cpick:" + field,
-                tr("Открыть палитру NanoVG и ванильные цвета", "Open NanoVG palette & vanilla colors")));
+                tr("Открыть палитру NanoVG (цвет элемента без перезаписи слотов)",
+                        "Open NanoVG palette (element color without overwriting slots)")));
 
         drawDockBtn(g, font, mx, my, x + 16, y, 14, 14, "🎨", "cpick:" + field,
-                tr("Палитра NanoVG", "NanoVG Palette"), pickerActive, inspectorHits);
+                tr("Палитра NanoVG", "NanoVG Palette"),
+                pickerActive, inspectorHits);
 
         String hexStr = colorVal == 0 ? "#00000000" : formatHexColor(colorVal, true);
         drawField(g, font, mx, my, x + 32, y, Math.max(30, w - 32), field, hexStr, inspectorHits);
         int cy = y + 16;
 
-        // Слоты последних использованных цветов клиента за сеанс (до 8 слотов)
-        int cols = 8;
-        int sw = (w - (cols - 1) * 2) / cols;
+        // 10 индивидуальных клиентских слотов за сеанс (меняется ТОЛЬКО тот слот, на который нажали для настройки)
+        int cols = COLOR_SLOT_COUNT;
+        int gap = 1;
+        int sw = Math.max(10, (w - (cols - 1) * gap) / cols);
         for (int i = 0; i < cols; i++) {
-            int sx = x + i * (sw + 2);
-            boolean has = i < RECENT_COLORS.size();
-            int sc = has ? RECENT_COLORS.get(i) : 0;
-            g.fill(sx, cy, sx + sw, cy + 10, has ? sc : 0xFF0F1520);
-            boolean hot = hover(mx, my, sx, cy, sw, 10);
-            border(g, sx, cy, sw, 10, hot && has ? GOLD : EDGE);
-            if (has) {
-                inspectorHits.add(new HitBtn(sx, cy, sw, 10, "swatch:" + field + ":" + sc,
-                        tr("Недавний цвет: ", "Recent color: ") + formatHexColor(sc, true)));
+            int sx = x + i * (sw + gap);
+            boolean has = COLOR_SLOT_USED[i];
+            boolean isSelSlot = i == activeColorSlot;
+            int sc = has ? COLOR_SLOTS[i] : 0;
+            g.fill(sx, cy, sx + sw, cy + 11, has ? sc : 0xFF0C121D);
+            if (!has) {
+                g.fill(sx + sw / 2, cy + 4, sx + sw / 2 + 1, cy + 7, 0x558A96AA);
+                g.fill(sx + sw / 2 - 1, cy + 5, sx + sw / 2 + 2, cy + 6, 0x558A96AA);
             }
+            boolean hot = hover(mx, my, sx, cy, sw, 11);
+            int brdCol = isSelSlot ? GOLD : (hot ? ACCENT : EDGE);
+            border(g, sx, cy, sw, 11, brdCol);
+            if (isSelSlot) {
+                g.fill(sx + 1, cy - 1, sx + sw - 1, cy, GOLD);
+            }
+            String tip = has
+                    ? tr("Слот #" + (i + 1) + " (" + formatHexColor(sc, true) + ") — ЛКМ: выбрать/применить, повторный клик/ПКМ: настроить",
+                    "Slot #" + (i + 1) + " (" + formatHexColor(sc, true) + ") — LMB: select/apply, click again/RMB: edit")
+                    : tr("Пустой слот #" + (i + 1) + " — нажмите, чтобы настроить цвет именно этого слота",
+                    "Empty slot #" + (i + 1) + " — click to configure this slot's color");
+            inspectorHits.add(new HitBtn(sx, cy, sw, 11, "cslot:" + field + ":" + i, tip));
         }
-        return cy + 12;
+        return cy + 13;
     }
 
     private static void renderColorPickerPopup(GuiGraphics g, Font font, GuiNode n, int mx, int my) {
-        int pw = 166;
-        int ph = 186;
+        int pw = 172;
+        int ph = 204;
         cpX = Math.max(viewX + 4, Math.min(inspectorDock.x - pw - 6, viewX + viewW - pw - 4));
-        cpY = Math.max(viewY + TOP_BAR_H + 4, Math.min(inspectorDock.y + 40, viewY + viewH - ph - 4));
+        cpY = Math.max(viewY + TOP_BAR_H + 4, Math.min(inspectorDock.y + 32, viewY + viewH - ph - 4));
 
-        ElementRenderer.fillRoundedSolid(g, cpX + 2, cpY + 2, pw, ph, 6, 0x66000000);
-        ElementRenderer.fillRoundedSolid(g, cpX, cpY, pw, ph, 6, 0xF8101622);
-        ElementRenderer.drawRoundedBorder(g, cpX, cpY, pw, ph, 6, 1, EDGE_HOT);
+        NanoVgEngine.nvgDropShadow(g, cpX, cpY, pw, ph, 7f, 6f, 2f, 0x77000000);
+        NanoVgEngine.nvgFillRoundedGradient(g, cpX, cpY, pw, ph, 7f, 0xFA121928, 0xFA0C111C, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, cpX, cpY, pw, ph, 7f, 1.1f, EDGE_HOT, EDGE);
 
-        g.drawString(font, tr("Палитра NanoVG", "NanoVG Palette"), cpX + 8, cpY + 6, GOLD, false);
+        String hdrTxt = activeColorSlot >= 0
+                ? tr("NanoVG · Слот #", "NanoVG · Slot #") + (activeColorSlot + 1)
+                : tr("Палитра NanoVG", "NanoVG Palette");
+        g.drawString(font, hdrTxt, cpX + 8, cpY + 6, GOLD, false);
         boolean closeHot = hover(mx, my, cpX + pw - 16, cpY + 4, 12, 12);
         g.drawString(font, "×", cpX + pw - 13, cpY + 5, closeHot ? RED : MUTED, false);
 
         // 1. SV-квадрат (Saturation x Brightness)
         int svX = cpX + 8;
         int svY = cpY + 20;
-        int svW = 114;
-        int svH = 86;
+        int svW = 118;
+        int svH = 84;
         int step = 3;
         for (int py = 0; py < svH; py += step) {
             float b = 1.0f - (float) py / Math.max(1, svH - 1);
@@ -4308,7 +4343,7 @@ public final class StudioGuiEditor {
 
         // 3. Полоса прозрачности (Alpha)
         int alpX = hueX + hueW + 5;
-        int alpW = 12;
+        int alpW = 13;
         int pureRgb = java.awt.Color.HSBtoRGB(cpHue, cpSat, cpBri) & 0x00FFFFFF;
         for (int py = 0; py < svH; py += 2) {
             float a = 1.0f - (float) py / Math.max(1, svH - 1);
@@ -4319,14 +4354,25 @@ public final class StudioGuiEditor {
         int curAY = svY + Math.round((1f - cpAlpha) * (svH - 1));
         g.fill(alpX - 1, curAY - 1, alpX + alpW + 1, curAY + 1, 0xFFFFFFFF);
 
+        // 3.5. 10 слотов прямо внутри окна палитры — клик переключает настраиваемый слот без перезаписи остальных
+        int slY = svY + svH + 6;
+        int slW = 14;
+        for (int i = 0; i < COLOR_SLOT_COUNT; i++) {
+            int sx = cpX + 8 + i * (slW + 2);
+            boolean has = COLOR_SLOT_USED[i];
+            boolean act = i == activeColorSlot;
+            g.fill(sx, slY, sx + slW, slY + 11, has ? COLOR_SLOTS[i] : 0xFF0B101A);
+            border(g, sx, slY, slW, 11, act ? GOLD : (hover(mx, my, sx, slY, slW, 11) ? ACCENT : EDGE));
+        }
+
         // 4. Базовые цвета ванильного Minecraft (&0 - &f)
-        int vanY = svY + svH + 8;
+        int vanY = slY + 15;
         g.drawString(font, tr("Ванильные (&0–&f):", "Vanilla (&0–&f):"), cpX + 8, vanY, MUTED, false);
         int gridY = vanY + 11;
         int cw = 18;
         int ch = 15;
         for (int i = 0; i < VANILLA_COLORS.length; i++) {
-            int vx = cpX + 8 + (i % 8) * (cw + 1);
+            int vx = cpX + 8 + (i % 8) * (cw + 2);
             int vy = gridY + (i / 8) * (ch + 2);
             int vc = VANILLA_COLORS[i];
             boolean vHot = hover(mx, my, vx, vy, cw, ch);
@@ -4635,16 +4681,16 @@ public final class StudioGuiEditor {
             return true;
         }
         if (colorPickerField != null && selectedNode() != null) {
-            int pw = 166, ph = 186;
+            int pw = 172, ph = 204;
             if (hover(mx, my, cpX, cpY, pw, ph)) {
                 if (hover(mx, my, cpX + pw - 16, cpY + 4, 12, 12)) {
                     colorPickerField = null;
                     cpDragZone = 0;
                     return true;
                 }
-                int svX = cpX + 8, svY = cpY + 20, svW = 114, svH = 86;
+                int svX = cpX + 8, svY = cpY + 20, svW = 118, svH = 84;
                 int hueX = svX + svW + 6, hueW = 14;
-                int alpX = hueX + hueW + 5, alpW = 12;
+                int alpX = hueX + hueW + 5, alpW = 13;
                 if (hover(mx, my, svX, svY, svW, svH)) {
                     cpDragZone = 1;
                     pushUndo();
@@ -4663,15 +4709,41 @@ public final class StudioGuiEditor {
                     applyPickerMouse(doc, selectedNode(), mx, my);
                     return true;
                 }
-                int gridY = svY + svH + 19;
+                int slY = svY + svH + 6;
+                int slW = 14;
+                for (int i = 0; i < COLOR_SLOT_COUNT; i++) {
+                    int sx = cpX + 8 + i * (slW + 2);
+                    if (hover(mx, my, sx, slY, slW, 11)) {
+                        activeColorSlot = i;
+                        if (button == 1) {
+                            COLOR_SLOT_USED[i] = false;
+                            COLOR_SLOTS[i] = 0;
+                            return true;
+                        }
+                        if (COLOR_SLOT_USED[i]) {
+                            pushUndo();
+                            setNodeColorOnly(selectedNode(), colorPickerField, COLOR_SLOTS[i]);
+                            syncHsbFromArgb(COLOR_SLOTS[i]);
+                            syncLiveIfNeeded(doc);
+                        } else {
+                            int cur = readColorFieldVal(selectedNode(), colorPickerField);
+                            if (cur != 0) {
+                                writeActiveColorSlot(cur);
+                                syncHsbFromArgb(cur);
+                            }
+                        }
+                        return true;
+                    }
+                }
+                int gridY = slY + 26;
                 int cw = 18, ch = 15;
                 for (int i = 0; i < VANILLA_COLORS.length; i++) {
-                    int vx = cpX + 8 + (i % 8) * (cw + 1);
+                    int vx = cpX + 8 + (i % 8) * (cw + 2);
                     int vy = gridY + (i / 8) * (ch + 2);
                     if (hover(mx, my, vx, vy, cw, ch)) {
                         pushUndo();
                         int vc = VANILLA_COLORS[i];
-                        applyColorField(selectedNode(), colorPickerField, vc);
+                        setNodeColorAndSelectedSlot(selectedNode(), colorPickerField, vc);
                         syncHsbFromArgb(vc);
                         syncLiveIfNeeded(doc);
                         return true;
@@ -4680,7 +4752,7 @@ public final class StudioGuiEditor {
                 int clrY = gridY + 36;
                 if (hover(mx, my, cpX + 8, clrY, pw - 16, 13)) {
                     pushUndo();
-                    applyColorField(selectedNode(), colorPickerField, 0);
+                    setNodeColorOnly(selectedNode(), colorPickerField, 0);
                     syncLiveIfNeeded(doc);
                     return true;
                 }
@@ -4721,13 +4793,13 @@ public final class StudioGuiEditor {
         // 3. Плавающие панели инструментов (проверяем в обратном порядке отрисовки: Инспектор -> Слои -> Палитра)
         if (!allPanelsHiddenTab) {
             if (inspectorDock.open && hover(mx, my, inspectorDock.x, inspectorDock.y, inspectorDock.w, inspectorDock.currentH())) {
-                return clickDock(inspectorDock, inspectorHits, doc, mx, my);
+                return clickDock(inspectorDock, inspectorHits, doc, mx, my, button);
             }
             if (layersDock.open && hover(mx, my, layersDock.x, layersDock.y, layersDock.w, layersDock.currentH())) {
                 return clickLayersDock(doc, mx, my);
             }
             if (paletteDock.open && hover(mx, my, paletteDock.x, paletteDock.y, paletteDock.w, paletteDock.currentH())) {
-                return clickDock(paletteDock, paletteHits, doc, mx, my);
+                return clickDock(paletteDock, paletteHits, doc, mx, my, button);
             }
         }
 
@@ -4749,7 +4821,7 @@ public final class StudioGuiEditor {
 
         // Проверяем маркеры ресайза выделенного элемента
         GuiNode sel = selectedNode();
-        if (sel != null && sel.editorVisible && !sel.editorLocked && !"text".equals(sel.kind)) {
+        if (sel != null && sel.editorVisible && !sel.editorLocked) {
             int[] b = nodeBounds(font, sel, virtualW, virtualH);
             DragMode handle = hitResizeHandle(vmx, vmy, b[0], b[1], b[2], b[3]);
             if (handle != DragMode.NONE) {
@@ -4868,14 +4940,14 @@ public final class StudioGuiEditor {
         layersDock.horizScroll = Math.round((float) pos * layersDock.maxHorizScroll / (float) trackSpan);
     }
 
-    private static boolean clickDock(FloatingDock dock, List<HitBtn> hits, ScriptDocument doc, int mx, int my) {
+    private static boolean clickDock(FloatingDock dock, List<HitBtn> hits, ScriptDocument doc, int mx, int my, int button) {
         if (tryStartDockResize(dock, mx, my)) {
             return true;
         }
         // Кнопки в шапке и внутри панели
         for (HitBtn hit : hits) {
             if (hover(mx, my, hit.x, hit.y, hit.w, hit.h)) {
-                handleActionId(doc, hit.id, mx, my);
+                handleActionId(doc, hit.id, mx, my, button);
                 return true;
             }
         }
@@ -4934,7 +5006,7 @@ public final class StudioGuiEditor {
                 }
             }
         }
-        return clickDock(layersDock, List.of(), doc, mx, my);
+        return clickDock(layersDock, List.of(), doc, mx, my, 0);
     }
 
     private static void moveNodeInStack(ScriptDocument doc, ParsedScreenBlock scr, int idx, boolean upVisual) {
@@ -5301,10 +5373,10 @@ public final class StudioGuiEditor {
     // =========================================================================
 
     private static void handleActionId(ScriptDocument doc, String id) {
-        handleActionId(doc, id, -1, -1);
+        handleActionId(doc, id, -1, -1, 0);
     }
 
-    private static void handleActionId(ScriptDocument doc, String id, int clickX, int clickY) {
+    private static void handleActionId(ScriptDocument doc, String id, int clickX, int clickY, int mouseBtn) {
         ParsedScreenBlock scr = activeScreen();
         GuiNode sel = selectedNode();
 
@@ -5343,10 +5415,11 @@ public final class StudioGuiEditor {
         }
         if (id.startsWith("cpick:") && sel != null) {
             String f = id.substring("cpick:".length());
-            if (f.equals(colorPickerField)) {
+            if (f.equals(colorPickerField) && activeColorSlot < 0) {
                 colorPickerField = null;
             } else {
                 colorPickerField = f;
+                activeColorSlot = -1;
                 syncHsbFromArgb(readColorFieldVal(sel, f));
             }
             cpDragZone = 0;
@@ -5382,13 +5455,40 @@ public final class StudioGuiEditor {
             syncLiveIfNeeded(doc);
             return;
         }
-        if (id.startsWith("swatch:") && sel != null) {
+        if (id.startsWith("cslot:") && sel != null) {
             String[] parts = id.split(":");
             if (parts.length == 3) {
-                pushUndo();
-                int col = Integer.parseInt(parts[2]);
-                applyColorField(sel, parts[1], col);
-                syncLiveIfNeeded(doc);
+                String f = parts[1];
+                int slotIdx = Math.max(0, Math.min(COLOR_SLOT_COUNT - 1, parseIntSafe(parts[2], 0)));
+                boolean wasAlreadyActive = (activeColorSlot == slotIdx);
+                activeColorSlot = slotIdx;
+                if (mouseBtn == 1) {
+                    // ПКМ по слоту сразу открывает палитру NanoVG для настройки именно этого слота
+                    colorPickerField = f;
+                    int base = COLOR_SLOT_USED[slotIdx] ? COLOR_SLOTS[slotIdx] : readColorFieldVal(sel, f);
+                    syncHsbFromArgb(base);
+                    cpDragZone = 0;
+                    return;
+                }
+                if (COLOR_SLOT_USED[slotIdx]) {
+                    pushUndo();
+                    setNodeColorOnly(sel, f, COLOR_SLOTS[slotIdx]);
+                    syncLiveIfNeeded(doc);
+                    if (wasAlreadyActive || f.equals(colorPickerField)) {
+                        colorPickerField = f;
+                        syncHsbFromArgb(COLOR_SLOTS[slotIdx]);
+                        cpDragZone = 0;
+                    }
+                } else {
+                    // Клик по пустому слоту выбирает его и открывает палитру NanoVG для записи цвета в этот слот
+                    int cur = readColorFieldVal(sel, f);
+                    if (cur != 0) {
+                        writeActiveColorSlot(cur);
+                    }
+                    colorPickerField = f;
+                    syncHsbFromArgb(cur);
+                    cpDragZone = 0;
+                }
             }
             return;
         }
@@ -5545,13 +5645,21 @@ public final class StudioGuiEditor {
                 switch (parts[1]) {
                     case "x" -> sel.x += delta;
                     case "y" -> sel.y += delta;
-                    case "w" -> sel.w = Math.max(1, sel.w + delta);
-                    case "h" -> sel.h = Math.max(1, sel.h + delta);
+                    case "w" -> sel.w = Math.max("text".equals(sel.kind) ? 0 : 1, sel.w + delta);
+                    case "h" -> sel.h = Math.max("text".equals(sel.kind) ? 0 : 1, sel.h + delta);
                     case "layer" -> sel.layer += delta;
                     case "boxRadius" -> sel.boxRadius = Math.max(0, Math.min(32, sel.boxRadius + delta));
                     case "boxBorderW" -> sel.boxBorderW = Math.max(0, Math.min(16, sel.boxBorderW + delta));
                     case "marqueeSpeed" -> sel.marqueeSpeed = Math.max(5, Math.min(400, sel.marqueeSpeed + delta * 5));
-                    case "wrapWidth" -> sel.wrapWidth = Math.max(0, Math.min(2000, sel.wrapWidth + delta * 10));
+                    case "wrapWidth" -> {
+                        if (sel.wrapWidth <= 0 && delta > 0) {
+                            int defW = sel.w > 24 ? sel.w : 120;
+                            sel.wrapWidth = Math.max(60, Math.min(2000, defW));
+                        } else {
+                            int next = sel.wrapWidth + delta * 10;
+                            sel.wrapWidth = next < 20 ? 0 : Math.min(2000, next);
+                        }
+                    }
                     case "texW" -> sel.texW = Math.max(0, sel.texW + delta);
                     case "texH" -> sel.texH = Math.max(0, sel.texH + delta);
                     case "frames" -> sel.frames = Math.max(1, sel.frames + delta);
@@ -5595,6 +5703,13 @@ public final class StudioGuiEditor {
                 case "marquee" -> {
                     sel.marqueeSpeed = sel.marqueeSpeed > 0 ? 0 : 45;
                     if (sel.marqueeSpeed > 0 && sel.w <= 0) sel.w = 120;
+                }
+                case "wrapWidth" -> {
+                    if (sel.wrapWidth > 0) {
+                        sel.wrapWidth = 0;
+                    } else {
+                        sel.wrapWidth = sel.w > 24 ? sel.w : 120;
+                    }
                 }
                 case "followCursor" -> sel.followCursor = !sel.followCursor;
                 case "slotFrame" -> sel.slotFrame = !sel.slotFrame;
@@ -5805,7 +5920,7 @@ public final class StudioGuiEditor {
             case "text" -> {
                 n.text = "&eНовый текст";
                 n.w = 0;
-                n.h = 10;
+                n.h = 0;
                 n.shadow = true;
             }
             case "button" -> {
@@ -6139,13 +6254,18 @@ public final class StudioGuiEditor {
             case "layer" -> n.layer = parseIntSafe(raw, n.layer);
             case "x" -> n.x = parseIntSafe(raw, n.x);
             case "y" -> n.y = parseIntSafe(raw, n.y);
-            case "w" -> n.w = Math.max(1, parseIntSafe(raw, n.w));
-            case "h" -> n.h = Math.max(1, parseIntSafe(raw, n.h));
+            case "w" -> n.w = Math.max("text".equals(n.kind) ? 0 : 1, parseIntSafe(raw, n.w));
+            case "h" -> n.h = Math.max("text".equals(n.kind) ? 0 : 1, parseIntSafe(raw, n.h));
             case "text" -> n.text = raw;
             case "color", "styleBg", "boxGrad", "boxBorder", "barBgColor", "listBgColor", "listBorderColor" -> {
                 if (raw.matches("#?([0-9a-fA-F]{6}|[0-9a-fA-F]{8})")) {
                     String hex = raw.startsWith("#") ? raw : "#" + raw;
-                    applyColorField(n, field, parseColorSafe(hex, 0));
+                    int parsed = parseColorSafe(hex, 0);
+                    setNodeColorOnly(n, field, parsed);
+                    if (field.equals(colorPickerField)) {
+                        writeActiveColorSlot(parsed);
+                        syncHsbFromArgb(parsed);
+                    }
                 }
             }
             case "boxRadius" -> n.boxRadius = Math.max(0, Math.min(32, parseIntSafe(raw, n.boxRadius)));
@@ -6245,7 +6365,7 @@ public final class StudioGuiEditor {
     }
 
     private static void applyPickerMouse(ScriptDocument doc, GuiNode sel, int mx, int my) {
-        int svX = cpX + 8, svY = cpY + 20, svW = 114, svH = 86;
+        int svX = cpX + 8, svY = cpY + 20, svW = 118, svH = 84;
         if (cpDragZone == 1) {
             cpSat = Math.max(0f, Math.min(1f, (mx - svX) / (float) Math.max(1, svW - 1)));
             cpBri = 1.0f - Math.max(0f, Math.min(1f, (my - svY) / (float) Math.max(1, svH - 1)));
@@ -6256,7 +6376,7 @@ public final class StudioGuiEditor {
         }
         int rgb = java.awt.Color.HSBtoRGB(cpHue, cpSat, cpBri) & 0x00FFFFFF;
         int alpha = Math.max(0, Math.min(255, Math.round(cpAlpha * 255f)));
-        applyColorField(sel, colorPickerField, (alpha << 24) | rgb);
+        setNodeColorAndSelectedSlot(sel, colorPickerField, (alpha << 24) | rgb);
     }
 
     private static int readColorFieldVal(GuiNode n, String field) {
@@ -6272,8 +6392,12 @@ public final class StudioGuiEditor {
         };
     }
 
-    private static void applyColorField(GuiNode n, String field, int col) {
-        rememberRecentColor(col);
+    private static void setNodeColorAndSelectedSlot(GuiNode n, String field, int col) {
+        writeActiveColorSlot(col);
+        setNodeColorOnly(n, field, col);
+    }
+
+    private static void setNodeColorOnly(GuiNode n, String field, int col) {
         switch (field) {
             case "color" -> {
                 n.color = col;
