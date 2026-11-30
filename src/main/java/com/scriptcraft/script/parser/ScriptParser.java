@@ -480,7 +480,7 @@ public final class ScriptParser {
                             props.getOrDefault("sound", "stone").toLowerCase(Locale.ROOT),
                             (int) floatProp(props, "light", 0), boolProp(props, "requires_tool"), facing, render, full,
                             friction, speed, jump, boolProp(props, "gravity"), collision, Math.max(0, burn), Math.max(0, spread),
-                            props.get("model"), props.get("texture"),
+                            props.getOrDefault("model", props.get("geo_model")), props.get("texture"),
                             props.getOrDefault("animation", props.get("animations")),
                             props.getOrDefault("idle_animation", props.get("idle")),
                             floatProp(props, "scale", 1.0f),
@@ -501,10 +501,16 @@ public final class ScriptParser {
                                 "tier: wood, stone, iron, gold, diamond или netherite");
                         return;
                     }
+                    String rawModel = props.getOrDefault("model", props.get("geo_model"));
+                    String rawAnim = props.getOrDefault("animation", props.get("animations"));
+                    boolean isGeoItemModel = rawModel != null && !rawModel.isBlank()
+                            && (rawModel.trim().toLowerCase(Locale.ROOT).endsWith(".geo.json")
+                            || rawModel.trim().toLowerCase(Locale.ROOT).contains("geo/")
+                            || (rawAnim != null && !rawAnim.isBlank()));
                     boolean singleStack = switch (type) {
                         case "sword", "pickaxe", "axe", "shovel", "hoe", "fishing_rod", "shears",
                              "helmet", "chestplate", "leggings", "boots" -> true;
-                        default -> props.containsKey("model");
+                        default -> isGeoItemModel;
                     };
                     int stack = (int) floatProp(props, "stack_size", singleStack ? 1 : 64);
                     int durability = props.containsKey("durability")
@@ -526,8 +532,8 @@ public final class ScriptParser {
                             Math.max(0f, Math.min(2f, floatProp(props, "saturation", 0.6f))),
                             boolProp(props, "always_eat"), tier, durability,
                             defense, toughness,
-                            props.get("model"), props.get("texture"),
-                            props.getOrDefault("animation", props.get("animations")),
+                            rawModel, props.get("texture"),
+                            rawAnim,
                             props.getOrDefault("idle_animation", props.get("idle")),
                             floatProp(props, "scale", 1.0f),
                             props.get("lore"), boolProp(props, "glow"), customDamage));
@@ -2641,6 +2647,10 @@ public final class ScriptParser {
         int borderColor = ListElement.DEFAULT_BORDER;
         int x = 0, y = 0, w = 120, h = 140, layer = 0;
         int color = 0xFFFFFFFF;
+        String listDesign = "";
+        String listFont = "";
+        byte listVAlign = com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO;
+        int listWrap = 0;
         Anchor anchor = Anchor.CENTER;
         while (idx < t.size()) {
             String opt = word(t, idx);
@@ -2831,12 +2841,57 @@ public final class ScriptParser {
                     hoverAction = parsedHover.action();
                     idx = parsedHover.nextIdx();
                 }
-                default -> throw new ParseException("у list нет параметра '" + opt + "' (from, vertical, horizontal, select, header, row_height, spacing, scale, align, disabled, active, empty_text, columns, background, border, at, size, anchor, layer, color, id, hidden, tooltip, hover_sound, on_hover, no scrollbar)");
+                case "design", "style" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: design vanilla|nanovg");
+                    listDesign = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
+                    idx += 2;
+                }
+                case "nanovg" -> {
+                    listDesign = "nanovg";
+                    idx++;
+                }
+                case "vanilla" -> {
+                    listDesign = "vanilla";
+                    idx++;
+                }
+                case "font" -> {
+                    listFont = quoted(t, idx + 1);
+                    idx += 2;
+                }
+                case "valign", "v_align", "v-align" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: valign top|middle|bottom");
+                    listVAlign = com.scriptcraft.screen.ScreenMeta.parseVAlign(t.get(idx + 1).value(), com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO);
+                    idx += 2;
+                }
+                case "wrap", "wrap_width", "wrap-width" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: wrap <число>");
+                    listWrap = Math.max(0, Math.min(2000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                default -> throw new ParseException("у list нет параметра '" + opt + "' (from, vertical, horizontal, select, header, row_height, spacing, scale, align, valign, wrap, font, design, disabled, active, empty_text, columns, background, border, at, size, anchor, layer, color, id, hidden, tooltip, hover_sound, on_hover, no scrollbar)");
             }
         }
         Layout layout = new Layout(x, y, w, h, anchor, color, layer);
+        StringBuilder listTagSb = new StringBuilder();
+        if (disabled) listTagSb.append("dis1");
+        if ("nanovg".equals(listDesign)) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("dsn=nanovg");
+        }
+        if (!listFont.isEmpty() && !"default".equalsIgnoreCase(listFont)) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("fnt=").append(listFont.strip().replace(';', '_'));
+        }
+        if (listVAlign != com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("va=").append(listVAlign == com.scriptcraft.screen.ScreenMeta.VALIGN_TOP ? "t" : (listVAlign == com.scriptcraft.screen.ScreenMeta.VALIGN_MIDDLE ? "m" : "b"));
+        }
+        if (listWrap > 0) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("ww=").append(listWrap);
+        }
         String listExtra = com.scriptcraft.screen.ScreenMeta.appendHoverTags(
-                disabled ? "dis1" : "", hoverSound, hoverVolume, hoverPitch, hoverAction);
+                listTagSb.toString(), hoverSound, hoverVolume, hoverPitch, hoverAction);
         String packedHeader = com.scriptcraft.screen.ScreenMeta.pack(id, false, noScrollbar ? "noslider" : "", hidden, tooltip,
                 listExtra, header);
         if (!from.isEmpty()) {
@@ -3279,33 +3334,45 @@ public final class ScriptParser {
             "with", "weapon", "hand", "mainhand", "offhand", "shield", "helmet", "head", "chestplate", "chest", "leggings", "legs", "boots", "feet"
     );
 
+    private static final Set<String> STYLE_FONT_OPTS = Set.of(
+            "design", "style", "nanovg", "vanilla", "font",
+            "align", "h_align", "h-align", "valign", "v_align", "v-align",
+            "wrap", "wrap_width", "wrap-width"
+    );
+
     private static final Map<String, Set<String>> ELEMENT_OPTIONS = Map.ofEntries(
-            Map.entry("text", Set.of("at", "size", "anchor", "color", "shadow", "marquee", "scroll_speed", "scroll-speed", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
+            Map.entry("text", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "shadow", "marquee", "scroll_speed", "scroll-speed", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
-                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
-            Map.entry("button", Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "layer", "id", "tooltip", "hover",
-                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
-            Map.entry("image", Set.of("at", "size", "texture", "anchor", "color", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
+                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
+            Map.entry("button", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "layer", "id", "tooltip", "hover",
+                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
+            Map.entry("image", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "texture", "anchor", "color", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "frames", "fps", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
-                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
-            Map.entry("box", Set.of("at", "size", "anchor", "color", "gradient", "to", "horizontal", "vertical", "border", "border_width", "border-width",
+                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
+            Map.entry("box", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "gradient", "to", "horizontal", "vertical", "border", "border_width", "border-width",
                     "radius", "shadow", "blur", "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run",
-                    "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover")),
-            Map.entry("slot", Set.of("at", "size", "anchor", "color", "no", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
+                    "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover"))),
+            Map.entry("slot", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "no", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
-                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
-            Map.entry("bar", Set.of("at", "size", "texture", "anchor", "color", "layer", "id", "value", "max", "direction", "radial", "ring", "smooth", "trail", "damage_trail", "damage-trail",
+                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
+            Map.entry("bar", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "texture", "anchor", "color", "layer", "id", "value", "max", "direction", "radial", "ring", "smooth", "trail", "damage_trail", "damage-trail",
                     "background", "fill", "text", "shadow", "hidden", "tooltip", "hover",
-                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
+                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
             Map.entry("hotbar", Set.of("at", "size", "anchor", "color", "no", "layer", "id", "spacing")),
-            Map.entry("input", Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "value", "placeholder", "hint", "max", "length", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
-                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
-            Map.entry("slider", Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "from", "to", "min", "max", "value", "step", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
-                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
-            Map.entry("toggle", Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "value", "checked", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
-                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run")),
+            Map.entry("input", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "value", "placeholder", "hint", "max", "length", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
+                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
+            Map.entry("slider", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "from", "to", "min", "max", "value", "step", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
+                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
+            Map.entry("toggle", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "value", "checked", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
+                    "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
             Map.entry("entity", ENTITY_OPT_SET));
+
+    private static Set<String> unionOpts(Set<String> a, Set<String> b) {
+        java.util.HashSet<String> s = new java.util.HashSet<>(a);
+        s.addAll(b);
+        return Set.copyOf(s);
+    }
 
     /**
      * Элемент экрана или HUD (одна строка; "hotbar" раскладывается в 9 слотов):
@@ -3414,6 +3481,10 @@ public final class ScriptParser {
         int x = 0, y = 0, w = 0, h = 0, texW = 0, texH = 0, layer = 0, spacing = -1;
         int color = 0xFFFFFFFF;
         boolean colorSet = false, atSet = false, anchorSet = false;
+        String listDesign = "";
+        String listFont = "";
+        byte listVAlign = com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO;
+        int listWrap = 0;
         Anchor anchor = Anchor.CENTER;
         boolean shadow = false, frame = true, keepOpen = false, hidden = false, disabled = false;
         String hotkey = "";
@@ -3453,6 +3524,11 @@ public final class ScriptParser {
         float elHoverVol = 0.45f;
         float elHoverPitch = 1.0f;
         String elHoverAct = "";
+        String elDesign = "";
+        String elFont = "";
+        byte elHAlign = com.scriptcraft.screen.ScreenMeta.ALIGN_AUTO;
+        byte elVAlign = com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO;
+        int elWrap = 0;
 
         // Параметры 3D-рендера сущности / игрока / скина
         String entSkin = "";
@@ -3953,6 +4029,38 @@ public final class ScriptParser {
                     elHoverAct = parsedHover.action();
                     idx = parsedHover.nextIdx();
                 }
+                case "design", "style" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: design vanilla|nanovg");
+                    elDesign = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
+                    idx += 2;
+                }
+                case "nanovg" -> {
+                    elDesign = "nanovg";
+                    idx++;
+                }
+                case "vanilla" -> {
+                    elDesign = "vanilla";
+                    idx++;
+                }
+                case "font" -> {
+                    elFont = quoted(t, idx + 1);
+                    idx += 2;
+                }
+                case "align", "h_align", "h-align" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: align left|center|right");
+                    elHAlign = com.scriptcraft.screen.ScreenMeta.parseHAlign(t.get(idx + 1).value(), com.scriptcraft.screen.ScreenMeta.ALIGN_AUTO);
+                    idx += 2;
+                }
+                case "valign", "v_align", "v-align" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: valign top|middle|bottom");
+                    elVAlign = com.scriptcraft.screen.ScreenMeta.parseVAlign(t.get(idx + 1).value(), com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO);
+                    idx += 2;
+                }
+                case "wrap", "wrap_width", "wrap-width" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: wrap <число>");
+                    elWrap = Math.max(0, Math.min(2000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
                 default -> throw new ParseException("неизвестный параметр элемента: " + opt);
             }
         }
@@ -4022,6 +4130,28 @@ public final class ScriptParser {
         if (marqueeSpeed > 0) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("mq").append(marqueeSpeed);
+        }
+        if ("nanovg".equals(elDesign)) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("dsn=nanovg");
+        }
+        if (!elFont.isEmpty() && !"default".equalsIgnoreCase(elFont)) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("fnt=").append(elFont.strip().replace(';', '_'));
+        }
+        if (elHAlign != com.scriptcraft.screen.ScreenMeta.ALIGN_AUTO) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ha=").append(elHAlign == com.scriptcraft.screen.ScreenMeta.ALIGN_LEFT ? "l"
+                    : (elHAlign == com.scriptcraft.screen.ScreenMeta.ALIGN_CENTER ? "c" : "r"));
+        }
+        if (elVAlign != com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("va=").append(elVAlign == com.scriptcraft.screen.ScreenMeta.VALIGN_TOP ? "t"
+                    : (elVAlign == com.scriptcraft.screen.ScreenMeta.VALIGN_MIDDLE ? "m" : "b"));
+        }
+        if (elWrap > 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ww=").append(elWrap);
         }
         Layout layout = new Layout(x, y, w, h, anchor, color, layer);
         boolean effectiveKeep = keepOpen || kind.equals("input") || kind.equals("slider") || kind.equals("toggle");

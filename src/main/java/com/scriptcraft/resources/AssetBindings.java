@@ -60,6 +60,9 @@ public final class AssetBindings {
     private static volatile Set<String> geoItems = Set.of();
     /** Кастомные пути 2D-текстур предметов (если в define item указан texture: "..." отличный от ns:item/path). */
     private static volatile Map<String, String> customItemTextures = Map.of();
+    /** Кастомные не-Geo JSON-модели предметов и блоков (model: "ns:item/..." или "ns:block/..."). */
+    private static volatile Map<String, String> customItemModels = Map.of();
+    private static volatile Map<String, String> customBlockModels = Map.of();
     private static volatile Set<String> realIdSignature = Set.of();
     private static boolean loaded = false;
 
@@ -94,6 +97,8 @@ public final class AssetBindings {
             geoBlocks = readIdSet(root.getAsJsonArray("geo_blocks"));
             geoItems = readIdSet(root.getAsJsonArray("geo_items"));
             customItemTextures = readStringMap(root.getAsJsonObject("item_textures"));
+            customItemModels = readStringMap(root.getAsJsonObject("item_models"));
+            customBlockModels = readStringMap(root.getAsJsonObject("block_models"));
         } catch (IOException | RuntimeException e) {
             ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось прочитать {}: {}", file, e.getMessage());
         }
@@ -192,18 +197,29 @@ public final class AssetBindings {
         mergedRenders.putAll(r);
 
         Set<String> gb = new HashSet<>();
-        snapshot.realBlocks().forEach((id, def) -> { if (def.isGeo()) gb.add(id); });
+        Map<String, String> cbm = new HashMap<>();
+        snapshot.realBlocks().forEach((id, def) -> {
+            if (def.isGeo()) gb.add(id);
+            else if (!def.customModel().isEmpty()) cbm.put(id, def.customModel());
+        });
         snapshot.blockSlots().keySet().forEach(id -> {
             BlockDefinition def = snapshot.blockById(id);
-            if (def != null && def.isGeo()) gb.add(id);
+            if (def != null) {
+                if (def.isGeo()) gb.add(id);
+                else if (!def.customModel().isEmpty()) cbm.put(id, def.customModel());
+            }
         });
         Set<String> gi = new HashSet<>();
         Map<String, String> cit = new HashMap<>(customItemTextures);
+        Map<String, String> cim = new HashMap<>();
         snapshot.realItems().forEach((id, def) -> {
             if (def.isGeo()) {
                 gi.add(id);
-            } else if (def.geoTexture() != null && !def.geoTexture().isBlank()) {
-                cit.put(id, textureRef(ns(id), def.geoTexture()));
+            } else {
+                if (!def.customModel().isEmpty()) cim.put(id, def.customModel());
+                if (def.geoTexture() != null && !def.geoTexture().isBlank()) {
+                    cit.put(id, textureRef(ns(id), def.geoTexture()));
+                }
             }
         });
         snapshot.itemSlots().keySet().forEach(id -> {
@@ -211,8 +227,11 @@ public final class AssetBindings {
             if (def != null) {
                 if (def.isGeo()) {
                     gi.add(id);
-                } else if (def.geoTexture() != null && !def.geoTexture().isBlank()) {
-                    cit.put(id, textureRef(ns(id), def.geoTexture()));
+                } else {
+                    if (!def.customModel().isEmpty()) cim.put(id, def.customModel());
+                    if (def.geoTexture() != null && !def.geoTexture().isBlank()) {
+                        cit.put(id, textureRef(ns(id), def.geoTexture()));
+                    }
                 }
             }
         });
@@ -222,6 +241,7 @@ public final class AssetBindings {
 
         if (b.equals(blocks) && i.equals(items) && mergedFacings.equals(facings) && mergedRenders.equals(renders)
                 && gb.equals(geoBlocks) && gi.equals(geoItems) && cit.equals(customItemTextures)
+                && cim.equals(customItemModels) && cbm.equals(customBlockModels)
                 && newRealSig.equals(realIdSignature)) {
             return false;
         }
@@ -233,6 +253,8 @@ public final class AssetBindings {
         geoBlocks = Set.copyOf(gb);
         geoItems = Set.copyOf(gi);
         customItemTextures = Map.copyOf(cit);
+        customItemModels = Map.copyOf(cim);
+        customBlockModels = Map.copyOf(cbm);
         JsonObject root = new JsonObject();
         JsonObject jb = new JsonObject();
         b.forEach((slot, id) -> jb.addProperty(Integer.toString(slot), id));
@@ -255,6 +277,12 @@ public final class AssetBindings {
         JsonObject jcit = new JsonObject();
         cit.forEach(jcit::addProperty);
         root.add("item_textures", jcit);
+        JsonObject jcim = new JsonObject();
+        cim.forEach(jcim::addProperty);
+        root.add("item_models", jcim);
+        JsonObject jcbm = new JsonObject();
+        cbm.forEach(jcbm::addProperty);
+        root.add("block_models", jcbm);
         try {
             Files.createDirectories(file().getParent());
             Files.writeString(file(), root.toString(), StandardCharsets.UTF_8);
@@ -326,6 +354,8 @@ public final class AssetBindings {
             String id = items.get(slot);
             if (id == null) {
                 json = "{\"parent\":\"minecraft:item/barrier\"}";
+            } else if (customItemModels.containsKey(id)) {
+                json = "{\"parent\":\"" + customItemModels.get(id) + "\"}";
             } else if (hasAsset(id, "models/item/")) {
                 json = "{\"parent\":\"" + ns(id) + ":item/" + path(id) + "\"}";
             } else if (geoItems.contains(id)) {
@@ -539,7 +569,8 @@ public final class AssetBindings {
             }
             String texture = namespace + ":" + (block ? "block/" : "item/") + path(id);
             if (folder.equals("blockstates/") && block) {
-                String model = namespace + ":block/" + path(id);
+                String customBm = customBlockModels.get(id);
+                String model = customBm != null ? customBm : (namespace + ":block/" + path(id));
                 json = rotated(JsonParser.parseString("{\"model\":\"" + model + "\"}"),
                         facings.getOrDefault(id, BlockDefinition.FACING_NONE));
             } else if (folder.equals("models/block/") && block) {
@@ -547,6 +578,10 @@ public final class AssetBindings {
             } else if (folder.equals("models/item/")) {
                 if ((block && geoBlocks.contains(id)) || (item && geoItems.contains(id))) {
                     json = "{\"parent\":\"builtin/entity\"}";
+                } else if (item && customItemModels.containsKey(id)) {
+                    json = "{\"parent\":\"" + customItemModels.get(id) + "\"}";
+                } else if (block && customBlockModels.containsKey(id)) {
+                    json = "{\"parent\":\"" + customBlockModels.get(id) + "\"}";
                 } else {
                     String itemTex = customItemTextures.getOrDefault(id, texture);
                     json = block ? "{\"parent\":\"" + namespace + ":block/" + path(id) + "\"}"
@@ -627,8 +662,12 @@ public final class AssetBindings {
         }
     }
 
-    /** Модель блока: своя ns:block/path, если есть в кэше, иначе сгенерированный куб с текстурой ns:block/path. */
+    /** Модель блока: кастомная из define block (если указана), своя ns:block/path из кэша, иначе сгенерированный куб. */
     private static String blockModel(int slot, String id) {
+        String customBm = id == null ? null : customBlockModels.get(id);
+        if (customBm != null && !customBm.isEmpty()) {
+            return customBm;
+        }
         return hasAsset(id, "models/block/") ? ns(id) + ":block/" + path(id)
                 : ScriptCraft.MODID + ":block/" + ScriptRegistries.BLOCK_PREFIX + slot;
     }

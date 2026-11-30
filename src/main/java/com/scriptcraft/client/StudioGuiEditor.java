@@ -77,12 +77,38 @@ public final class StudioGuiEditor {
     private static final Pattern SIZE_PAT = Pattern.compile("(\\d{1,4})x(\\d{1,4})");
     private static final Pattern OPTION_REF = Pattern.compile("\\{@([A-Za-z0-9_-]+)}");
 
-    private static final int[] SWATCHES = {
-            0xE60D1322, 0xCC162032, 0xFF1E293B, 0xCC000000,
-            0xFFFFFFFF, 0xFF94A3B8, 0xFFFACC15, 0xFFF59E0B,
-            0xFF38BDF8, 0xFF3B82F6, 0xFF4ADE80, 0xFF10B981,
-            0xFFEF4444, 0xFFF43F5E, 0xFFA855F7, 0x00000000
+    /** Последние цвета, выбранные клиентом за текущий сеанс (до 8 слотов). */
+    private static final List<Integer> RECENT_COLORS = new ArrayList<>();
+    /** Базовые цвета Minecraft (&0 - &f) для быстрого выбора в палитре NanoVG. */
+    private static final int[] VANILLA_COLORS = {
+            0xFF000000, 0xFF0000AA, 0xFF00AA00, 0xFF00AAAA,
+            0xFFAA0000, 0xFFAA00AA, 0xFFFFAA00, 0xFFAAAAAA,
+            0xFF555555, 0xFF5555FF, 0xFF55FF55, 0xFF55FFFF,
+            0xFFFF5555, 0xFFFF55FF, 0xFFFFFF55, 0xFFFFFFFF
     };
+    private static final String[] VANILLA_CODES = {
+            "&0", "&1", "&2", "&3", "&4", "&5", "&6", "&7",
+            "&8", "&9", "&a", "&b", "&c", "&d", "&e", "&f"
+    };
+
+    private static String colorPickerField = null;
+    private static int cpX, cpY;
+    private static float cpHue = 0.58f, cpSat = 0.8f, cpBri = 0.9f, cpAlpha = 1.0f;
+    private static int cpDragZone = 0; // 1 = SV square, 2 = Hue bar, 3 = Alpha bar
+
+    private static boolean fontDropdownOpen = false;
+    private static int fontDropX, fontDropY, fontDropW;
+    private static final List<HitBtn> fontDropHits = new ArrayList<>();
+
+    private static void rememberRecentColor(int argb) {
+        if (argb == 0) return;
+        int norm = (argb >>> 24) == 0 ? (argb | 0xFF000000) : argb;
+        RECENT_COLORS.remove(Integer.valueOf(norm));
+        RECENT_COLORS.add(0, norm);
+        while (RECENT_COLORS.size() > 8) {
+            RECENT_COLORS.remove(RECENT_COLORS.size() - 1);
+        }
+    }
 
     /** Описание одной строки внутри {@code list} в визуальном редакторе. */
     public static final class ListRowNode {
@@ -197,6 +223,13 @@ public final class StudioGuiEditor {
         // Primary content
         public String text = ""; // text, button label, image texture, slot item, slider/toggle label, bar text, entity id / player skin
         public boolean shadow = false;
+
+        // Design, Font & Text Layout (v1.1.5+)
+        public String design = "vanilla"; // "vanilla" | "nanovg"
+        public String font = "";          // "", "default", "alt", "illageralt", "uniform", or custom .ttf/.otf
+        public byte hAlign = ScreenMeta.ALIGN_AUTO;
+        public byte vAlign = ScreenMeta.VALIGN_AUTO;
+        public int wrapWidth = 0;
 
         // Box / Style properties
         public int styleBg = 0;
@@ -326,6 +359,11 @@ public final class StudioGuiEditor {
             c.colorSet = colorSet;
             c.text = text;
             c.shadow = shadow;
+            c.design = design;
+            c.font = font;
+            c.hAlign = hAlign;
+            c.vAlign = vAlign;
+            c.wrapWidth = wrapWidth;
             c.styleBg = styleBg;
             c.styleChanged = styleChanged;
             c.boxGrad = boxGrad;
@@ -1428,8 +1466,47 @@ public final class StudioGuiEditor {
                         if (idx + 1 < t.size()) n.listSpacing = Math.max(0, Math.min(32, parseIntSafe(t.get(idx + 1).value(), 0)));
                         idx += 2;
                     }
-                    case "align" -> {
-                        if (idx + 1 < t.size()) n.listAlign = ListElement.parseAlign(t.get(idx + 1).value(), ListElement.ALIGN_LEFT);
+                    case "align", "h_align", "h-align" -> {
+                        if (idx + 1 < t.size()) {
+                            if ("list".equals(n.kind)) {
+                                n.listAlign = ListElement.parseAlign(t.get(idx + 1).value(), ListElement.ALIGN_LEFT);
+                            } else {
+                                n.hAlign = ScreenMeta.parseHAlign(t.get(idx + 1).value(), ScreenMeta.ALIGN_AUTO);
+                            }
+                        }
+                        idx += 2;
+                    }
+                    case "valign", "v_align", "v-align" -> {
+                        if (idx + 1 < t.size()) {
+                            n.vAlign = ScreenMeta.parseVAlign(t.get(idx + 1).value(), ScreenMeta.VALIGN_AUTO);
+                        }
+                        idx += 2;
+                    }
+                    case "wrap", "wrap_width", "wrap-width" -> {
+                        if (idx + 1 < t.size()) {
+                            n.wrapWidth = Math.max(0, Math.min(2000, parseIntSafe(t.get(idx + 1).value(), 0)));
+                        }
+                        idx += 2;
+                    }
+                    case "design", "style" -> {
+                        if (idx + 1 < t.size()) {
+                            String d = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
+                            n.design = "nanovg".equals(d) ? "nanovg" : "vanilla";
+                        }
+                        idx += 2;
+                    }
+                    case "nanovg" -> {
+                        n.design = "nanovg";
+                        idx++;
+                    }
+                    case "vanilla" -> {
+                        n.design = "vanilla";
+                        idx++;
+                    }
+                    case "font" -> {
+                        if (idx + 1 < t.size()) {
+                            n.font = t.get(idx + 1).value();
+                        }
                         idx += 2;
                     }
                     case "centered" -> {
@@ -2513,6 +2590,11 @@ public final class StudioGuiEditor {
             }
         }
         if (!n.tooltip.isEmpty()) sb.append(" tooltip \"").append(escapeQuotes(n.tooltip)).append("\"");
+        if ("nanovg".equals(n.design)) sb.append(" design nanovg");
+        if (!n.font.isEmpty() && !"default".equalsIgnoreCase(n.font)) sb.append(" font \"").append(escapeQuotes(n.font)).append("\"");
+        if (!"list".equals(n.kind) && n.hAlign != ScreenMeta.ALIGN_AUTO) sb.append(" align ").append(ScreenMeta.formatHAlign(n.hAlign));
+        if (n.vAlign != ScreenMeta.VALIGN_AUTO) sb.append(" valign ").append(ScreenMeta.formatVAlign(n.vAlign));
+        if (n.wrapWidth > 0) sb.append(" wrap ").append(n.wrapWidth);
         if (n.scriptDisabled) sb.append(" disabled");
         if (n.scriptHidden) sb.append(" hidden");
         if ("list".equals(n.kind) && (!n.listRows.isEmpty() || n.listFrom.isEmpty())) {
@@ -2675,6 +2757,26 @@ public final class StudioGuiEditor {
         if ("text".equals(n.kind) && n.marqueeSpeed > 0) {
             if (!extra.isEmpty()) extra.append(';');
             extra.append("mq").append(n.marqueeSpeed);
+        }
+        if ("nanovg".equals(n.design)) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("dsn=nanovg");
+        }
+        if (!n.font.isEmpty() && !"default".equalsIgnoreCase(n.font)) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("fnt=").append(n.font.strip().replace(';', '_'));
+        }
+        if (n.hAlign != ScreenMeta.ALIGN_AUTO) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("ha=").append(n.hAlign == ScreenMeta.ALIGN_LEFT ? "l" : (n.hAlign == ScreenMeta.ALIGN_CENTER ? "c" : "r"));
+        }
+        if (n.vAlign != ScreenMeta.VALIGN_AUTO) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("va=").append(n.vAlign == ScreenMeta.VALIGN_TOP ? "t" : (n.vAlign == ScreenMeta.VALIGN_MIDDLE ? "m" : "b"));
+        }
+        if (n.wrapWidth > 0) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("ww=").append(n.wrapWidth);
         }
         String packed = ScreenMeta.pack(n.id, n.keepOpen, n.hotkey, false, colorize(n.tooltip), extra.toString(), n.runAction);
         return switch (n.kind) {
@@ -3015,6 +3117,12 @@ public final class StudioGuiEditor {
         if (screenDropdownOpen && scr != null) {
             renderScreenDropdown(g, font, doc, x + 6, y + TOP_BAR_H + 1, mx, my);
         }
+        if (colorPickerField != null && selectedNode() != null) {
+            renderColorPickerPopup(g, font, selectedNode(), mx, my);
+        }
+        if (fontDropdownOpen && selectedNode() != null) {
+            renderFontDropdown(g, font, selectedNode(), mx, my);
+        }
         if (expandedField != null) {
             renderExpandedEditor(g, font, mx, my);
         }
@@ -3041,29 +3149,41 @@ public final class StudioGuiEditor {
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
             boolean hot = vmx >= bx && vmy >= by && vmx < bx + bw && vmy < by + bh;
             ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(el);
+            boolean nanoBtn = ScreenMeta.isNanoVg(el);
             if (bs != null) {
                 ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xFF3B4252, hot);
+            } else if (nanoBtn) {
+                NanoVgEngine.drawNanoButton(g, bx, by, bw, bh, n.color, hot, false);
             } else {
                 g.fill(bx, by, bx + bw, by + bh, 0xFF000000);
                 g.fill(bx + 1, by + 1, bx + bw - 1, by + bh - 1, hot ? 0xFF5A6578 : 0xFF49505C);
                 g.fill(bx + 1, by + 1, bx + bw - 2, by + 2, hot ? 0xFF8B9BB4 : 0xFF6E7785);
                 g.fill(bx + 1, by + bh - 2, bx + bw - 1, by + bh - 1, 0xFF2B3038);
             }
-            int txtCol = (n.color == 0xFFFFFFFF || n.color == 0) ? 0xFFFFFF : (n.color & 0x00FFFFFF);
-            g.drawCenteredString(font, btn.label(), bx + bw / 2, by + (bh - 8) / 2, txtCol);
+            int txtCol = (n.color == 0xFFFFFFFF || n.color == 0) ? 0xFFFFFFFF : (0xFF000000 | (n.color & 0x00FFFFFF));
+            if (nanoBtn && bs == null && n.color != 0 && n.color != 0xFFFFFFFF) txtCol = 0xFFFFFFFF;
+            byte ha = n.hAlign == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : n.hAlign;
+            byte va = n.vAlign == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : n.vAlign;
+            NanoVgEngine.drawAlignedText(g, font, n.font, btn.label(), bx + 4, by, Math.max(4, bw - 8), bh,
+                    ha, va, n.wrapWidth, txtCol, true);
         } else if (el instanceof InputElement in) {
             int[] b = nodeBounds(font, n, sw, sh);
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
             ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(el);
             if (bs != null) {
                 ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xCC111827, false);
+            } else if (ScreenMeta.isNanoVg(el)) {
+                NanoVgEngine.drawNanoInput(g, bx, by, bw, bh, n.color, false);
             } else {
                 g.fill(bx, by, bx + bw, by + bh, 0xFF000000);
                 border(g, bx, by, bw, bh, 0xFFA0A0A0);
             }
             String shown = !in.value().isEmpty() ? in.value() : in.placeholder();
             int col = !in.value().isEmpty() ? ((n.color == 0xFFFFFFFF || n.color == 0) ? 0xFFE0E0E0 : n.color) : 0xFF707070;
-            g.drawString(font, trimWidth(font, shown, bw - 8), bx + 4, by + (bh - 8) / 2, col, false);
+            byte ha = n.hAlign == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : n.hAlign;
+            byte va = n.vAlign == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : n.vAlign;
+            NanoVgEngine.drawAlignedText(g, font, n.font, trimWidth(font, shown, bw - 8), bx + 4, by, Math.max(4, bw - 8), bh,
+                    ha, va, n.wrapWidth, col, false);
         } else if (el instanceof SliderElement sl) {
             int[] b = nodeBounds(font, n, sw, sh);
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
@@ -3073,36 +3193,59 @@ public final class StudioGuiEditor {
             ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(el);
             if (bs != null) {
                 ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xCC1E1E24, false);
+                int fillW = (int) Math.round((bw - 2) * norm);
+                if (fillW > 0) g.fill(bx + 1, by + 1, bx + 1 + fillW, by + bh - 1, (accent & 0x00FFFFFF) | 0x99000000);
+                int knobX = bx + 1 + (int) Math.round((bw - 8) * norm);
+                g.fill(knobX, by + 1, knobX + 6, by + bh - 1, 0xFFE2E8F0);
+            } else if (ScreenMeta.isNanoVg(el)) {
+                NanoVgEngine.drawNanoSlider(g, bx, by, bw, bh, norm, accent, false);
             } else {
                 g.fill(bx, by, bx + bw, by + bh, 0xCC1E1E24);
                 border(g, bx, by, bw, bh, 0xFF45475A);
+                int fillW = (int) Math.round((bw - 2) * norm);
+                if (fillW > 0) g.fill(bx + 1, by + 1, bx + 1 + fillW, by + bh - 1, (accent & 0x00FFFFFF) | 0x99000000);
+                int knobX = bx + 1 + (int) Math.round((bw - 8) * norm);
+                g.fill(knobX, by + 1, knobX + 6, by + bh - 1, 0xFFE2E8F0);
             }
-            int fillW = (int) Math.round((bw - 2) * norm);
-            if (fillW > 0) g.fill(bx + 1, by + 1, bx + 1 + fillW, by + bh - 1, (accent & 0x00FFFFFF) | 0x99000000);
-            int knobX = bx + 1 + (int) Math.round((bw - 8) * norm);
-            g.fill(knobX, by + 1, knobX + 6, by + bh - 1, 0xFFE2E8F0);
             String txt = sl.label().isEmpty() ? fmtNum(sl.value()) : (sl.label() + ": " + fmtNum(sl.value()));
-            g.drawCenteredString(font, txt, bx + bw / 2, by + (bh - 8) / 2, 0xFFFFFFFF);
+            byte ha = n.hAlign == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : n.hAlign;
+            byte va = n.vAlign == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : n.vAlign;
+            NanoVgEngine.drawAlignedText(g, font, n.font, txt, bx + 4, by, Math.max(4, bw - 8), bh,
+                    ha, va, n.wrapWidth, 0xFFFFFFFF, true);
         } else if (el instanceof ToggleElement tg) {
             int[] b = nodeBounds(font, n, sw, sh);
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
             boolean on = tg.value();
             int onColor = (n.color == 0xFFFFFFFF || n.color == 0) ? 0xFF22C55E : n.color;
             ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(el);
+            boolean nanoTg = ScreenMeta.isNanoVg(el);
             if (bs != null) {
                 ElementRenderer.renderBoxStyle(g, bs, bx, by, bw, bh, 0xB0181920, false);
+            } else if (nanoTg) {
+                ElementRenderer.fillRoundedSolid(g, bx, by, bw, bh, 5, 0xB00F172A);
+                ElementRenderer.drawRoundedBorder(g, bx, by, bw, bh, 5, 1, 0xFF334155);
             } else {
                 g.fill(bx, by, bx + bw, by + bh, 0xB0181920);
                 border(g, bx, by, bw, bh, 0xFF45475A);
             }
-            int swW = 24, swH = Math.min(12, bh - 4);
-            int swX = bx + 5, swY = by + (bh - swH) / 2;
-            g.fill(swX, swY, swX + swW, swY + swH, on ? onColor : 0xFF52525B);
-            int knob = swH - 2;
-            int kx = on ? (swX + swW - knob - 1) : (swX + 1);
-            g.fill(kx, swY + 1, kx + knob, swY + 1 + knob, 0xFFFFFFFF);
+            int swW = 24;
+            int swX = bx + 5;
+            if (nanoTg) {
+                NanoVgEngine.drawNanoToggle(g, swX, by, bh, on, onColor, false);
+            } else {
+                int swH = Math.min(12, bh - 4);
+                int swY = by + (bh - swH) / 2;
+                g.fill(swX, swY, swX + swW, swY + swH, on ? onColor : 0xFF52525B);
+                int knob = swH - 2;
+                int kx = on ? (swX + swW - knob - 1) : (swX + 1);
+                g.fill(kx, swY + 1, kx + knob, swY + 1 + knob, 0xFFFFFFFF);
+            }
             String lbl = tg.label().isEmpty() ? (on ? "ON" : "OFF") : tg.label();
-            g.drawString(font, lbl, swX + swW + 6, by + (bh - 8) / 2, on ? 0xFFFFFFFF : 0xFFB4B4C2, true);
+            byte ha = n.hAlign == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : n.hAlign;
+            byte va = n.vAlign == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : n.vAlign;
+            int tx = swX + swW + 6;
+            NanoVgEngine.drawAlignedText(g, font, n.font, lbl, tx, by, Math.max(8, bx + bw - tx - 4), bh,
+                    ha, va, n.wrapWidth, on ? 0xFFFFFFFF : 0xFFB4B4C2, true);
         } else {
             ElementRenderer.render(g, font, el, sw, sh, vmx, vmy, 0);
             // Если это картинка и текстура ещё не загружена, рисуем аккуратный плейсхолдер, чтобы элемент было видно на холсте
@@ -3941,6 +4084,12 @@ public final class StudioGuiEditor {
         g.fill(ix, cy, ix + iw, cy + 1, EDGE);
         cy += 4;
 
+        // 4.5. Дизайн (Ванила / NanoVG), Шрифт, Выравнивание (H/V) и Перенос текста
+        cy = drawStyleFontAlignSection(g, font, mx, my, ix, cy, iw, n);
+
+        g.fill(ix, cy, ix + iw, cy + 1, EDGE);
+        cy += 4;
+
         // 5. Действие клика (Run / Function / Close), Звук/действие наведения, Тултип, Клавиша, Keep Open, Hidden
         g.drawString(font, "Run:", ix, cy + 3, MUTED, false);
         cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "runAction", n.runAction, inspectorHits) + 3;
@@ -4019,34 +4168,208 @@ public final class StudioGuiEditor {
         drawDockBtn(g, font, mx, my, x + w - 12, y, 12, 14, "+", "step:" + field + ":1", null, false, inspectorHits);
     }
 
+    private static int drawStyleFontAlignSection(GuiGraphics g, Font font, int mx, int my,
+                                                   int ix, int cy, int iw, GuiNode n) {
+        boolean supportsDesign = !"text".equals(n.kind) && !"image".equals(n.kind)
+                && !"entity".equals(n.kind) && !"player".equals(n.kind) && !"raw".equals(n.kind);
+        boolean hasText = "text".equals(n.kind) || "button".equals(n.kind) || "bar".equals(n.kind)
+                || "input".equals(n.kind) || "slider".equals(n.kind) || "toggle".equals(n.kind)
+                || "list".equals(n.kind) || ("slot".equals(n.kind) && n.slotContent == SlotElement.Content.TEXT);
+
+        if (!supportsDesign && !hasText) {
+            return cy;
+        }
+        if (supportsDesign) {
+            g.drawString(font, tr("Дизайн:", "Design:"), ix, cy + 3, MUTED, false);
+            int bw = (iw - 44) / 2;
+            boolean isNvg = "nanovg".equals(n.design);
+            drawDockBtn(g, font, mx, my, ix + 42, cy, bw, 13, tr("Ванила", "Vanilla"), "design:vanilla",
+                    tr("Классический стиль Minecraft", "Classic Minecraft style"), !isNvg, inspectorHits);
+            drawDockBtn(g, font, mx, my, ix + 44 + bw, cy, iw - 44 - bw, 13, "NanoVG", "design:nanovg",
+                    tr("Современный векторный стиль NanoVG", "Modern vector NanoVG style"), isNvg, inspectorHits);
+            cy += 16;
+        }
+        if (hasText) {
+            g.drawString(font, tr("Шрифт:", "Font:"), ix, cy + 3, MUTED, false);
+            String fLbl = NanoVgEngine.shortFontLabel(n.font) + " ▾";
+            int fx = ix + 40;
+            int fw = Math.max(40, iw - 40);
+            drawDockBtn(g, font, mx, my, fx, cy, fw, 14, fLbl, "font_drop:" + fx + ":" + (cy + 15) + ":" + fw,
+                    tr("Выбрать ванильный или загруженный .ttf/.otf шрифт", "Select vanilla or custom .ttf/.otf font"),
+                    fontDropdownOpen, inspectorHits);
+            cy += 17;
+
+            if (!"list".equals(n.kind)) {
+                g.drawString(font, "H:", ix, cy + 3, MUTED, false);
+                int hbW = 15;
+                int hx = ix + 13;
+                drawDockBtn(g, font, mx, my, hx, cy, hbW, 13, "◀", "ha:0", tr("Выравнивание влево", "Align Left"), n.hAlign == ScreenMeta.ALIGN_LEFT, inspectorHits);
+                drawDockBtn(g, font, mx, my, hx + hbW + 1, cy, hbW, 13, "▬", "ha:1", tr("Выравнивание по центру", "Align Center"), n.hAlign == ScreenMeta.ALIGN_CENTER, inspectorHits);
+                drawDockBtn(g, font, mx, my, hx + (hbW + 1) * 2, cy, hbW, 13, "▶", "ha:2", tr("Выравнивание вправо", "Align Right"), n.hAlign == ScreenMeta.ALIGN_RIGHT, inspectorHits);
+
+                int vx0 = hx + (hbW + 1) * 3 + 5;
+                g.drawString(font, "V:", vx0, cy + 3, MUTED, false);
+                int vx = vx0 + 13;
+                drawDockBtn(g, font, mx, my, vx, cy, hbW, 13, "▲", "va:0", tr("Выравнивание вверх", "Align Top"), n.vAlign == ScreenMeta.VALIGN_TOP, inspectorHits);
+                drawDockBtn(g, font, mx, my, vx + hbW + 1, cy, hbW, 13, "═", "va:1", tr("Выравнивание по центру", "Align Middle"), n.vAlign == ScreenMeta.VALIGN_MIDDLE, inspectorHits);
+                drawDockBtn(g, font, mx, my, vx + (hbW + 1) * 2, cy, hbW, 13, "▼", "va:2", tr("Выравнивание вниз", "Align Bottom"), n.vAlign == ScreenMeta.VALIGN_BOTTOM, inspectorHits);
+                cy += 16;
+            }
+
+            g.drawString(font, tr("Перенос:", "Wrap:"), ix, cy + 3, MUTED, false);
+            drawSingleStepper(g, font, mx, my, ix + 44, cy, iw - 44, "px", "wrapWidth", n.wrapWidth);
+            cy += 16;
+        }
+        return cy;
+    }
+
     private static int drawColorSection(GuiGraphics g, Font font, int mx, int my,
                                         int x, int y, int w, String field, int colorVal) {
-        // Квадратик текущего цвета + текстовое поле #AARRGGBB
+        // Квадратик текущего цвета (клик -> открыть NanoVG-палитру) + кнопка 🎨 + текстовое поле #AARRGGBB
         g.fill(x, y, x + 14, y + 14, 0xFF000000);
         if (colorVal != 0) {
             g.fill(x + 1, y + 1, x + 13, y + 13, (colorVal >>> 24) == 0 ? (colorVal | 0xFF000000) : colorVal);
         }
-        border(g, x, y, 14, 14, EDGE_HOT);
+        boolean pickerActive = field.equals(colorPickerField);
+        boolean sqHot = hover(mx, my, x, y, 14, 14);
+        border(g, x, y, 14, 14, pickerActive || sqHot ? GOLD : EDGE_HOT);
+        inspectorHits.add(new HitBtn(x, y, 14, 14, "cpick:" + field,
+                tr("Открыть палитру NanoVG и ванильные цвета", "Open NanoVG palette & vanilla colors")));
+
+        drawDockBtn(g, font, mx, my, x + 16, y, 14, 14, "🎨", "cpick:" + field,
+                tr("Палитра NanoVG", "NanoVG Palette"), pickerActive, inspectorHits);
+
         String hexStr = colorVal == 0 ? "#00000000" : formatHexColor(colorVal, true);
-        drawField(g, font, mx, my, x + 17, y, w - 17, field, hexStr, inspectorHits);
+        drawField(g, font, mx, my, x + 32, y, Math.max(30, w - 32), field, hexStr, inspectorHits);
         int cy = y + 16;
 
-        // 16 быстрых образцов цвета (Swatches)
+        // Слоты последних использованных цветов клиента за сеанс (до 8 слотов)
         int cols = 8;
         int sw = (w - (cols - 1) * 2) / cols;
-        for (int i = 0; i < SWATCHES.length; i++) {
-            int sx = x + (i % cols) * (sw + 2);
-            int sy = cy + (i / cols) * 11;
-            int sc = SWATCHES[i];
-            g.fill(sx, sy, sx + sw, sy + 9, sc == 0 ? 0xFF111827 : ((sc >>> 24) == 0 ? (sc | 0xFF000000) : sc));
-            if (sc == 0) {
-                g.drawString(font, "×", sx + (sw - 5) / 2, sy + 1, RED, false);
+        for (int i = 0; i < cols; i++) {
+            int sx = x + i * (sw + 2);
+            boolean has = i < RECENT_COLORS.size();
+            int sc = has ? RECENT_COLORS.get(i) : 0;
+            g.fill(sx, cy, sx + sw, cy + 10, has ? sc : 0xFF0F1520);
+            boolean hot = hover(mx, my, sx, cy, sw, 10);
+            border(g, sx, cy, sw, 10, hot && has ? GOLD : EDGE);
+            if (has) {
+                inspectorHits.add(new HitBtn(sx, cy, sw, 10, "swatch:" + field + ":" + sc,
+                        tr("Недавний цвет: ", "Recent color: ") + formatHexColor(sc, true)));
             }
-            boolean hot = hover(mx, my, sx, sy, sw, 9);
-            border(g, sx, sy, sw, 9, hot ? GOLD : EDGE);
-            inspectorHits.add(new HitBtn(sx, sy, sw, 9, "swatch:" + field + ":" + sc, formatHexColor(sc, true)));
         }
-        return cy + 22;
+        return cy + 12;
+    }
+
+    private static void renderColorPickerPopup(GuiGraphics g, Font font, GuiNode n, int mx, int my) {
+        int pw = 166;
+        int ph = 186;
+        cpX = Math.max(viewX + 4, Math.min(inspectorDock.x - pw - 6, viewX + viewW - pw - 4));
+        cpY = Math.max(viewY + TOP_BAR_H + 4, Math.min(inspectorDock.y + 40, viewY + viewH - ph - 4));
+
+        ElementRenderer.fillRoundedSolid(g, cpX + 2, cpY + 2, pw, ph, 6, 0x66000000);
+        ElementRenderer.fillRoundedSolid(g, cpX, cpY, pw, ph, 6, 0xF8101622);
+        ElementRenderer.drawRoundedBorder(g, cpX, cpY, pw, ph, 6, 1, EDGE_HOT);
+
+        g.drawString(font, tr("Палитра NanoVG", "NanoVG Palette"), cpX + 8, cpY + 6, GOLD, false);
+        boolean closeHot = hover(mx, my, cpX + pw - 16, cpY + 4, 12, 12);
+        g.drawString(font, "×", cpX + pw - 13, cpY + 5, closeHot ? RED : MUTED, false);
+
+        // 1. SV-квадрат (Saturation x Brightness)
+        int svX = cpX + 8;
+        int svY = cpY + 20;
+        int svW = 114;
+        int svH = 86;
+        int step = 3;
+        for (int py = 0; py < svH; py += step) {
+            float b = 1.0f - (float) py / Math.max(1, svH - 1);
+            for (int px = 0; px < svW; px += step) {
+                float s = (float) px / Math.max(1, svW - 1);
+                int rgb = java.awt.Color.HSBtoRGB(cpHue, s, b) | 0xFF000000;
+                g.fill(svX + px, svY + py, Math.min(svX + svW, svX + px + step), Math.min(svY + svH, svY + py + step), rgb);
+            }
+        }
+        border(g, svX, svY, svW, svH, EDGE_HOT);
+        int curSvX = svX + Math.round(cpSat * (svW - 1));
+        int curSvY = svY + Math.round((1f - cpBri) * (svH - 1));
+        border(g, curSvX - 2, curSvY - 2, 5, 5, 0xFFFFFFFF);
+
+        // 2. Полоса оттенка (Hue)
+        int hueX = svX + svW + 6;
+        int hueW = 14;
+        for (int py = 0; py < svH; py += 2) {
+            float h = (float) py / Math.max(1, svH - 1);
+            int rgb = java.awt.Color.HSBtoRGB(h, 1f, 1f) | 0xFF000000;
+            g.fill(hueX, svY + py, hueX + hueW, Math.min(svY + svH, svY + py + 2), rgb);
+        }
+        border(g, hueX, svY, hueW, svH, EDGE_HOT);
+        int curHY = svY + Math.round(cpHue * (svH - 1));
+        g.fill(hueX - 1, curHY - 1, hueX + hueW + 1, curHY + 1, 0xFFFFFFFF);
+
+        // 3. Полоса прозрачности (Alpha)
+        int alpX = hueX + hueW + 5;
+        int alpW = 12;
+        int pureRgb = java.awt.Color.HSBtoRGB(cpHue, cpSat, cpBri) & 0x00FFFFFF;
+        for (int py = 0; py < svH; py += 2) {
+            float a = 1.0f - (float) py / Math.max(1, svH - 1);
+            int col = (Math.round(a * 255f) << 24) | pureRgb;
+            g.fill(alpX, svY + py, alpX + alpW, Math.min(svY + svH, svY + py + 2), col);
+        }
+        border(g, alpX, svY, alpW, svH, EDGE_HOT);
+        int curAY = svY + Math.round((1f - cpAlpha) * (svH - 1));
+        g.fill(alpX - 1, curAY - 1, alpX + alpW + 1, curAY + 1, 0xFFFFFFFF);
+
+        // 4. Базовые цвета ванильного Minecraft (&0 - &f)
+        int vanY = svY + svH + 8;
+        g.drawString(font, tr("Ванильные (&0–&f):", "Vanilla (&0–&f):"), cpX + 8, vanY, MUTED, false);
+        int gridY = vanY + 11;
+        int cw = 18;
+        int ch = 15;
+        for (int i = 0; i < VANILLA_COLORS.length; i++) {
+            int vx = cpX + 8 + (i % 8) * (cw + 1);
+            int vy = gridY + (i / 8) * (ch + 2);
+            int vc = VANILLA_COLORS[i];
+            boolean vHot = hover(mx, my, vx, vy, cw, ch);
+            g.fill(vx, vy, vx + cw, vy + ch, vc);
+            border(g, vx, vy, cw, ch, vHot ? GOLD : 0xFF2B364A);
+            int lum = (((vc >> 16) & 0xFF) * 299 + ((vc >> 8) & 0xFF) * 587 + (vc & 0xFF) * 114) / 1000;
+            g.drawString(font, VANILLA_CODES[i], vx + 2, vy + 4, lum > 130 ? 0xFF0A0E15 : 0xFFE8EDF5, false);
+        }
+
+        // Кнопка прозрачного сброса (0x00000000)
+        int clrY = gridY + 36;
+        boolean clrHot = hover(mx, my, cpX + 8, clrY, pw - 16, 13);
+        g.fill(cpX + 8, clrY, cpX + pw - 8, clrY + 13, clrHot ? ROW_HOT : ROW_BG);
+        border(g, cpX + 8, clrY, pw - 16, 13, clrHot ? RED : EDGE);
+        g.drawCenteredString(font, tr("Сбросить / Прозрачный", "Clear / Transparent"), cpX + pw / 2, clrY + 3, clrHot ? RED : MUTED);
+    }
+
+    private static void renderFontDropdown(GuiGraphics g, Font font, GuiNode n, int mx, int my) {
+        fontDropHits.clear();
+        List<String> fonts = NanoVgEngine.availableFonts();
+        int vis = Math.min(10, fonts.size());
+        int dw = Math.max(120, fontDropW);
+        int dh = vis * 14 + 4;
+        int dx = Math.max(viewX + 4, Math.min(fontDropX, viewX + viewW - dw - 4));
+        int dy = Math.max(viewY + TOP_BAR_H + 2, Math.min(fontDropY, viewY + viewH - dh - 4));
+
+        g.fill(dx + 2, dy + 2, dx + dw + 2, dy + dh + 2, 0x66000000);
+        g.fill(dx, dy, dx + dw, dy + dh, 0xFA101622);
+        border(g, dx, dy, dw, dh, EDGE_HOT);
+        for (int i = 0; i < vis; i++) {
+            String fName = fonts.get(i);
+            int iy = dy + 2 + i * 14;
+            boolean sel = ("default".equals(fName) && n.font.isEmpty()) || fName.equalsIgnoreCase(n.font);
+            boolean hot = hover(mx, my, dx + 1, iy, dw - 2, 14);
+            if (sel || hot) {
+                g.fill(dx + 2, iy, dx + dw - 2, iy + 14, sel ? ROW_SEL : ROW_HOT);
+            }
+            String tag = NanoVgEngine.isVanillaFont(fName) ? "[MC] " : "[TTF] ";
+            int tagCol = NanoVgEngine.isVanillaFont(fName) ? GREEN : ACCENT;
+            g.drawString(font, tag, dx + 5, iy + 3, tagCol, false);
+            g.drawString(font, trimWidth(font, NanoVgEngine.shortFontLabel(fName), dw - 38), dx + 34, iy + 3, sel ? GOLD : TEXT, false);
+            fontDropHits.add(new HitBtn(dx + 1, iy, dw - 2, 14, "pick_font:" + fName, null));
+        }
     }
 
     private static boolean isExpandableField(String fieldId) {
@@ -4292,6 +4615,80 @@ public final class StudioGuiEditor {
         }
         commitFocusedField(doc);
         acFieldItems = List.of();
+
+        // 0. Выпадающее меню шрифтов и всплывающая палитра NanoVG
+        if (fontDropdownOpen) {
+            for (HitBtn hit : fontDropHits) {
+                if (hover(mx, my, hit.x, hit.y, hit.w, hit.h) && hit.id.startsWith("pick_font:")) {
+                    GuiNode sel = selectedNode();
+                    if (sel != null) {
+                        pushUndo();
+                        String picked = hit.id.substring("pick_font:".length());
+                        sel.font = "default".equals(picked) ? "" : picked;
+                        syncLiveIfNeeded(doc);
+                    }
+                    fontDropdownOpen = false;
+                    return true;
+                }
+            }
+            fontDropdownOpen = false;
+            return true;
+        }
+        if (colorPickerField != null && selectedNode() != null) {
+            int pw = 166, ph = 186;
+            if (hover(mx, my, cpX, cpY, pw, ph)) {
+                if (hover(mx, my, cpX + pw - 16, cpY + 4, 12, 12)) {
+                    colorPickerField = null;
+                    cpDragZone = 0;
+                    return true;
+                }
+                int svX = cpX + 8, svY = cpY + 20, svW = 114, svH = 86;
+                int hueX = svX + svW + 6, hueW = 14;
+                int alpX = hueX + hueW + 5, alpW = 12;
+                if (hover(mx, my, svX, svY, svW, svH)) {
+                    cpDragZone = 1;
+                    pushUndo();
+                    applyPickerMouse(doc, selectedNode(), mx, my);
+                    return true;
+                }
+                if (hover(mx, my, hueX, svY, hueW, svH)) {
+                    cpDragZone = 2;
+                    pushUndo();
+                    applyPickerMouse(doc, selectedNode(), mx, my);
+                    return true;
+                }
+                if (hover(mx, my, alpX, svY, alpW, svH)) {
+                    cpDragZone = 3;
+                    pushUndo();
+                    applyPickerMouse(doc, selectedNode(), mx, my);
+                    return true;
+                }
+                int gridY = svY + svH + 19;
+                int cw = 18, ch = 15;
+                for (int i = 0; i < VANILLA_COLORS.length; i++) {
+                    int vx = cpX + 8 + (i % 8) * (cw + 1);
+                    int vy = gridY + (i / 8) * (ch + 2);
+                    if (hover(mx, my, vx, vy, cw, ch)) {
+                        pushUndo();
+                        int vc = VANILLA_COLORS[i];
+                        applyColorField(selectedNode(), colorPickerField, vc);
+                        syncHsbFromArgb(vc);
+                        syncLiveIfNeeded(doc);
+                        return true;
+                    }
+                }
+                int clrY = gridY + 36;
+                if (hover(mx, my, cpX + 8, clrY, pw - 16, 13)) {
+                    pushUndo();
+                    applyColorField(selectedNode(), colorPickerField, 0);
+                    syncLiveIfNeeded(doc);
+                    return true;
+                }
+                return true;
+            }
+            colorPickerField = null;
+            cpDragZone = 0;
+        }
 
         // 1. Выпадающий список экранов
         if (screenDropdownOpen) {
@@ -4572,6 +4969,10 @@ public final class StudioGuiEditor {
     }
 
     public static boolean mouseDragged(Font font, int mx, int my, int button) {
+        if (cpDragZone != 0 && colorPickerField != null && selectedNode() != null) {
+            applyPickerMouse(null, selectedNode(), mx, my);
+            return true;
+        }
         if (expandedField != null && expandedInput.mouseDragged(font, mx)) return true;
         if (focusedField != null && activeField.mouseDragged(font, mx)) return true;
         if (dragMode == DragMode.NONE) return false;
@@ -4700,6 +5101,11 @@ public final class StudioGuiEditor {
     }
 
     public static boolean mouseReleased(ScriptDocument doc) {
+        if (cpDragZone != 0) {
+            cpDragZone = 0;
+            syncLiveIfNeeded(doc);
+            return true;
+        }
         activeField.mouseReleased();
         expandedInput.mouseReleased();
         if (dragMode != DragMode.NONE) {
@@ -4935,6 +5341,47 @@ public final class StudioGuiEditor {
             colorTarget = parseIntSafe(id.substring("ctarg:".length()), 0);
             return;
         }
+        if (id.startsWith("cpick:") && sel != null) {
+            String f = id.substring("cpick:".length());
+            if (f.equals(colorPickerField)) {
+                colorPickerField = null;
+            } else {
+                colorPickerField = f;
+                syncHsbFromArgb(readColorFieldVal(sel, f));
+            }
+            cpDragZone = 0;
+            return;
+        }
+        if (id.startsWith("design:") && sel != null) {
+            pushUndo();
+            sel.design = "nanovg".equals(id.substring("design:".length())) ? "nanovg" : "vanilla";
+            syncLiveIfNeeded(doc);
+            return;
+        }
+        if (id.startsWith("font_drop:") && sel != null) {
+            String[] p = id.substring("font_drop:".length()).split(":");
+            if (p.length == 3) {
+                fontDropX = parseIntSafe(p[0], inspectorDock.x);
+                fontDropY = parseIntSafe(p[1], inspectorDock.y + 40);
+                fontDropW = parseIntSafe(p[2], 130);
+                fontDropdownOpen = !fontDropdownOpen;
+            }
+            return;
+        }
+        if (id.startsWith("ha:") && sel != null) {
+            pushUndo();
+            byte next = (byte) parseIntSafe(id.substring("ha:".length()), 0);
+            sel.hAlign = (sel.hAlign == next) ? ScreenMeta.ALIGN_AUTO : next;
+            syncLiveIfNeeded(doc);
+            return;
+        }
+        if (id.startsWith("va:") && sel != null) {
+            pushUndo();
+            byte next = (byte) parseIntSafe(id.substring("va:".length()), 0);
+            sel.vAlign = (sel.vAlign == next) ? ScreenMeta.VALIGN_AUTO : next;
+            syncLiveIfNeeded(doc);
+            return;
+        }
         if (id.startsWith("swatch:") && sel != null) {
             String[] parts = id.split(":");
             if (parts.length == 3) {
@@ -5104,6 +5551,7 @@ public final class StudioGuiEditor {
                     case "boxRadius" -> sel.boxRadius = Math.max(0, Math.min(32, sel.boxRadius + delta));
                     case "boxBorderW" -> sel.boxBorderW = Math.max(0, Math.min(16, sel.boxBorderW + delta));
                     case "marqueeSpeed" -> sel.marqueeSpeed = Math.max(5, Math.min(400, sel.marqueeSpeed + delta * 5));
+                    case "wrapWidth" -> sel.wrapWidth = Math.max(0, Math.min(2000, sel.wrapWidth + delta * 10));
                     case "texW" -> sel.texW = Math.max(0, sel.texW + delta);
                     case "texH" -> sel.texH = Math.max(0, sel.texH + delta);
                     case "frames" -> sel.frames = Math.max(1, sel.frames + delta);
@@ -5596,6 +6044,7 @@ public final class StudioGuiEditor {
             case "boxRadius" -> Integer.toString(n.boxRadius);
             case "boxBorderW" -> Integer.toString(n.boxBorderW);
             case "marqueeSpeed" -> Integer.toString(n.marqueeSpeed);
+            case "wrapWidth" -> Integer.toString(n.wrapWidth);
             case "scale" -> fmtNum(n.scale);
             case "texW" -> Integer.toString(n.texW);
             case "texH" -> Integer.toString(n.texH);
@@ -5702,6 +6151,7 @@ public final class StudioGuiEditor {
             case "boxRadius" -> n.boxRadius = Math.max(0, Math.min(32, parseIntSafe(raw, n.boxRadius)));
             case "boxBorderW" -> n.boxBorderW = Math.max(0, Math.min(16, parseIntSafe(raw, n.boxBorderW)));
             case "marqueeSpeed" -> n.marqueeSpeed = Math.max(0, Math.min(400, parseIntSafe(raw, n.marqueeSpeed)));
+            case "wrapWidth" -> n.wrapWidth = Math.max(0, Math.min(2000, parseIntSafe(raw, n.wrapWidth)));
             case "scale" -> n.scale = Math.max(0.1, Math.min(10.0, parseDoubleSafe(raw, n.scale)));
             case "texW" -> n.texW = Math.max(0, parseIntSafe(raw, n.texW));
             case "texH" -> n.texH = Math.max(0, parseIntSafe(raw, n.texH));
@@ -5781,7 +6231,49 @@ public final class StudioGuiEditor {
         }
     }
 
+    private static void syncHsbFromArgb(int argb) {
+        if (argb == 0) {
+            cpAlpha = 1.0f;
+            return;
+        }
+        int a = (argb >>> 24) & 0xFF;
+        cpAlpha = (a == 0 ? 255 : a) / 255f;
+        float[] hsb = java.awt.Color.RGBtoHSB((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, null);
+        cpHue = hsb[0];
+        cpSat = hsb[1];
+        cpBri = hsb[2];
+    }
+
+    private static void applyPickerMouse(ScriptDocument doc, GuiNode sel, int mx, int my) {
+        int svX = cpX + 8, svY = cpY + 20, svW = 114, svH = 86;
+        if (cpDragZone == 1) {
+            cpSat = Math.max(0f, Math.min(1f, (mx - svX) / (float) Math.max(1, svW - 1)));
+            cpBri = 1.0f - Math.max(0f, Math.min(1f, (my - svY) / (float) Math.max(1, svH - 1)));
+        } else if (cpDragZone == 2) {
+            cpHue = Math.max(0f, Math.min(1f, (my - svY) / (float) Math.max(1, svH - 1)));
+        } else if (cpDragZone == 3) {
+            cpAlpha = 1.0f - Math.max(0f, Math.min(1f, (my - svY) / (float) Math.max(1, svH - 1)));
+        }
+        int rgb = java.awt.Color.HSBtoRGB(cpHue, cpSat, cpBri) & 0x00FFFFFF;
+        int alpha = Math.max(0, Math.min(255, Math.round(cpAlpha * 255f)));
+        applyColorField(sel, colorPickerField, (alpha << 24) | rgb);
+    }
+
+    private static int readColorFieldVal(GuiNode n, String field) {
+        return switch (field) {
+            case "color" -> n.color;
+            case "styleBg" -> n.styleBg;
+            case "boxGrad" -> n.boxGrad;
+            case "boxBorder" -> n.boxBorder;
+            case "barBgColor" -> n.barBgColor;
+            case "listBgColor" -> n.listBgColor;
+            case "listBorderColor" -> n.listBorderColor;
+            default -> n.color;
+        };
+    }
+
     private static void applyColorField(GuiNode n, String field, int col) {
+        rememberRecentColor(col);
         switch (field) {
             case "color" -> {
                 n.color = col;

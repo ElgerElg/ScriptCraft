@@ -40,7 +40,46 @@ public record ItemDefinition(String id, @Nullable String displayName, int stackS
     }
 
     public boolean isGeo() {
-        return geoModel != null && !geoModel.isBlank();
+        if (geoModel == null || geoModel.isBlank()) {
+            return false;
+        }
+        String low = geoModel.trim().toLowerCase(Locale.ROOT);
+        if (low.endsWith(".geo.json") || low.contains("geo/") || low.startsWith("geo:")) {
+            return true;
+        }
+        return geoAnimation != null && !geoAnimation.isBlank();
+    }
+
+    /** Обычная (не-Geo) JSON-модель предмета, например "minecraft:item/diamond_sword" или "mymod:item/staff". */
+    public String customModel() {
+        if (isGeo() || geoModel == null || geoModel.isBlank()) {
+            return "";
+        }
+        return normalizeModelRef(namespace(), geoModel, "item/");
+    }
+
+    public static String normalizeModelRef(String defaultNs, String raw, String defaultSubdir) {
+        String s = raw.trim().replace('\\', '/');
+        String ns = defaultNs;
+        String body = s;
+        int colon = s.indexOf(':');
+        if (colon >= 0) {
+            ns = s.substring(0, colon).trim();
+            body = s.substring(colon + 1).trim();
+        }
+        if (body.startsWith("models/")) {
+            body = body.substring("models/".length());
+        }
+        if (body.endsWith(".json")) {
+            body = body.substring(0, body.length() - ".json".length());
+        }
+        if (!body.contains("/") && defaultSubdir != null && !defaultSubdir.isEmpty()) {
+            body = defaultSubdir + body;
+        }
+        if (ns.isEmpty()) {
+            ns = defaultNs;
+        }
+        return ns + ":" + body;
     }
 
     public boolean isArmor() {

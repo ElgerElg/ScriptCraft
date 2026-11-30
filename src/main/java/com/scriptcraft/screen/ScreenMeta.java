@@ -167,6 +167,129 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return sb.toString();
     }
 
+    public static final byte ALIGN_AUTO = -1;
+    public static final byte ALIGN_LEFT = 0;
+    public static final byte ALIGN_CENTER = 1;
+    public static final byte ALIGN_RIGHT = 2;
+
+    public static final byte VALIGN_AUTO = -1;
+    public static final byte VALIGN_TOP = 0;
+    public static final byte VALIGN_MIDDLE = 1;
+    public static final byte VALIGN_BOTTOM = 2;
+
+    public static String design(ScreenElement e) {
+        String v = tagValue(e, "dsn=");
+        return "nanovg".equalsIgnoreCase(v) ? "nanovg" : "vanilla";
+    }
+
+    public static boolean isNanoVg(ScreenElement e) {
+        return "nanovg".equals(design(e));
+    }
+
+    public static ScreenElement withDesign(ScreenElement e, @Nullable String design) {
+        String val = "nanovg".equalsIgnoreCase(design) ? "nanovg" : "";
+        return withExtraTag(e, "dsn=", val);
+    }
+
+    public static String fontName(ScreenElement e) {
+        String v = tagValue(e, "fnt=");
+        return v == null ? "" : v;
+    }
+
+    public static ScreenElement withFontName(ScreenElement e, @Nullable String fontName) {
+        String clean = fontName == null ? "" : fontName.strip().replace(';', '_');
+        if ("default".equalsIgnoreCase(clean) || "minecraft:default".equalsIgnoreCase(clean)) {
+            clean = "";
+        }
+        return withExtraTag(e, "fnt=", clean);
+    }
+
+    public static byte hAlign(ScreenElement e) {
+        String v = tagValue(e, "ha=");
+        if ("l".equals(v)) return ALIGN_LEFT;
+        if ("c".equals(v)) return ALIGN_CENTER;
+        if ("r".equals(v)) return ALIGN_RIGHT;
+        return ALIGN_AUTO;
+    }
+
+    public static ScreenElement withHAlign(ScreenElement e, byte align) {
+        String val = switch (align) {
+            case ALIGN_LEFT -> "l";
+            case ALIGN_CENTER -> "c";
+            case ALIGN_RIGHT -> "r";
+            default -> "";
+        };
+        return withExtraTag(e, "ha=", val);
+    }
+
+    public static byte vAlign(ScreenElement e) {
+        String v = tagValue(e, "va=");
+        if ("t".equals(v)) return VALIGN_TOP;
+        if ("m".equals(v)) return VALIGN_MIDDLE;
+        if ("b".equals(v)) return VALIGN_BOTTOM;
+        return VALIGN_AUTO;
+    }
+
+    public static ScreenElement withVAlign(ScreenElement e, byte align) {
+        String val = switch (align) {
+            case VALIGN_TOP -> "t";
+            case VALIGN_MIDDLE -> "m";
+            case VALIGN_BOTTOM -> "b";
+            default -> "";
+        };
+        return withExtraTag(e, "va=", val);
+    }
+
+    public static int wrapWidth(ScreenElement e) {
+        String v = tagValue(e, "ww=");
+        if (v == null || v.isEmpty()) return 0;
+        return Math.max(0, Math.min(2000, parseIntSafe(v, 0)));
+    }
+
+    public static ScreenElement withWrapWidth(ScreenElement e, int width) {
+        return withExtraTag(e, "ww=", width > 0 ? Integer.toString(Math.min(2000, width)) : "");
+    }
+
+    public static byte parseHAlign(@Nullable String raw, byte fallback) {
+        if (raw == null) return fallback;
+        return switch (raw.replace("\"", "").strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "left", "l", "start" -> ALIGN_LEFT;
+            case "center", "centre", "c", "mid", "middle" -> ALIGN_CENTER;
+            case "right", "r", "end" -> ALIGN_RIGHT;
+            case "auto" -> ALIGN_AUTO;
+            default -> fallback;
+        };
+    }
+
+    public static byte parseVAlign(@Nullable String raw, byte fallback) {
+        if (raw == null) return fallback;
+        return switch (raw.replace("\"", "").strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "top", "t", "up" -> VALIGN_TOP;
+            case "middle", "mid", "center", "centre", "m", "c" -> VALIGN_MIDDLE;
+            case "bottom", "b", "down" -> VALIGN_BOTTOM;
+            case "auto" -> VALIGN_AUTO;
+            default -> fallback;
+        };
+    }
+
+    public static String formatHAlign(byte a) {
+        return switch (a) {
+            case ALIGN_LEFT -> "left";
+            case ALIGN_CENTER -> "center";
+            case ALIGN_RIGHT -> "right";
+            default -> "auto";
+        };
+    }
+
+    public static String formatVAlign(byte a) {
+        return switch (a) {
+            case VALIGN_TOP -> "top";
+            case VALIGN_MIDDLE -> "middle";
+            case VALIGN_BOTTOM -> "bottom";
+            default -> "auto";
+        };
+    }
+
     public static boolean isDisabled(ScreenElement e) {
         if (e instanceof ListElement list) {
             return list.disabled() || "1".equals(tagValue(list, "dis"));

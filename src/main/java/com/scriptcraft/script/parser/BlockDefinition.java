@@ -40,7 +40,22 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
     }
 
     public boolean isGeo() {
-        return geoModel != null && !geoModel.isBlank();
+        if (geoModel == null || geoModel.isBlank()) {
+            return false;
+        }
+        String low = geoModel.trim().toLowerCase(java.util.Locale.ROOT);
+        if (low.endsWith(".geo.json") || low.contains("geo/") || low.startsWith("geo:")) {
+            return true;
+        }
+        return geoAnimation != null && !geoAnimation.isBlank();
+    }
+
+    /** Обычная (не-Geo) JSON-модель блока, например "minecraft:block/oak_log" или "mymod:block/pillar". */
+    public String customModel() {
+        if (isGeo() || geoModel == null || geoModel.isBlank()) {
+            return "";
+        }
+        return ItemDefinition.normalizeModelRef(namespace(), geoModel, "block/");
     }
 
     /** Нормализует значение свойства facing из скрипта; null — значение неизвестно. */
