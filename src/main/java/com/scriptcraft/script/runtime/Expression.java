@@ -261,10 +261,14 @@ public interface Expression {
      * targeted block / entity / player / location и location of targeted block|entity|player.
      * Нет цели — null.
      */
-    record Look(String kind) implements Expression {
+    record Look(String kind, @Nullable Target source) implements Expression {
+        public Look(String kind) {
+            this(kind, null);
+        }
+
         @Override
         public Object evaluate(ExecutionContext ctx) {
-            ServerPlayer viewer = ctx.player();
+            ServerPlayer viewer = source != null ? source.first(ctx) : ctx.player();
             if (viewer == null) {
                 return null;
             }

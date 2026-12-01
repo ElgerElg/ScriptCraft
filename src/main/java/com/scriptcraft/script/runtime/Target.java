@@ -80,11 +80,22 @@ public sealed interface Target permits Target.Self, Target.Named, Target.LoopPla
     record Named(Expression name) implements Target {
         @Override
         public List<ServerPlayer> select(ExecutionContext ctx) {
-            String n = Expression.toText(name.evaluate(ctx)).strip();
-            if (n.isEmpty()) {
+            Object raw = name.evaluate(ctx);
+            if (raw instanceof ServerPlayer sp) {
+                ServerPlayer live = ctx.server().getPlayerList().getPlayer(sp.getUUID());
+                return live == null ? List.of() : List.of(live);
+            }
+            String n = Expression.toText(raw).strip();
+            if (n.isEmpty() || n.equals("<none>")) {
                 return List.of();
             }
             ServerPlayer p = ctx.server().getPlayerList().getPlayerByName(n);
+            if (p == null && n.length() == 36 && n.indexOf('-') == 8) {
+                try {
+                    p = ctx.server().getPlayerList().getPlayer(java.util.UUID.fromString(n));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
             return p == null ? List.of() : List.of(p);
         }
     }
@@ -241,7 +252,14 @@ public sealed interface Target permits Target.Self, Target.Named, Target.LoopPla
                 return live == null ? List.of() : List.of(live);
             }
             if (value instanceof String text && !text.isBlank() && !text.equals("<none>")) {
-                ServerPlayer found = ctx.server().getPlayerList().getPlayerByName(text.strip());
+                String clean = text.strip();
+                ServerPlayer found = ctx.server().getPlayerList().getPlayerByName(clean);
+                if (found == null && clean.length() == 36 && clean.indexOf('-') == 8) {
+                    try {
+                        found = ctx.server().getPlayerList().getPlayer(java.util.UUID.fromString(clean));
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
                 return found == null ? List.of() : List.of(found);
             }
             return List.of();
@@ -272,6 +290,12 @@ public sealed interface Target permits Target.Self, Target.Named, Target.LoopPla
                     String n = Expression.toText(val).strip();
                     if (!n.isEmpty() && !n.equals("<none>")) {
                         ServerPlayer found = ctx.server().getPlayerList().getPlayerByName(n);
+                        if (found == null && n.length() == 36 && n.indexOf('-') == 8) {
+                            try {
+                                found = ctx.server().getPlayerList().getPlayer(java.util.UUID.fromString(n));
+                            } catch (IllegalArgumentException ignored) {
+                            }
+                        }
                         if (found != null) {
                             result.add(found);
                         }

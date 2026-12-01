@@ -836,11 +836,16 @@ public final class ExprParser {
         }
         if (w.equals("targeted")) {
             String kind = word(t, i + 1);
-            if ((kind.equals("player") && word(t, i + 2).equals("of"))
-                    || kind.endsWith("'s")) {
+            if (kind.endsWith("'s")) {
                 return null;
             }
             if (kind.equals("block") || kind.equals("entity") || kind.equals("player") || kind.equals("location")) {
+                if (word(t, i + 2).equals("of")) {
+                    TargetParser.Parsed src = TargetParser.parse(t, i + 3);
+                    if (src != null) {
+                        return new Parsed(new Expression.Look(kind, src.target()), src.end());
+                    }
+                }
                 return new Parsed(new Expression.Look(kind), i + 2);
             }
             throw new ParseException("unknown targeted expression: 'targeted " + kind + "'",
@@ -850,6 +855,12 @@ public final class ExprParser {
         if (w.equals("location") && word(t, i + 1).equals("of") && word(t, i + 2).equals("targeted")) {
             String kind = word(t, i + 3);
             if (kind.equals("block") || kind.equals("entity") || kind.equals("player")) {
+                if (word(t, i + 4).equals("of")) {
+                    TargetParser.Parsed src = TargetParser.parse(t, i + 5);
+                    if (src != null) {
+                        return new Parsed(new Expression.Look("loc-" + kind, src.target()), src.end());
+                    }
+                }
                 return new Parsed(new Expression.Look("loc-" + kind), i + 4);
             }
         }
@@ -1103,6 +1114,10 @@ public final class ExprParser {
             int idx = Integer.parseInt(w.substring(dash + 1, apo));
             Target pt = new Target.Named(new Expression.Arg(idx, null));
             return new OwnerMatch(pt, new EntityTarget.Players(pt), i + 1, w);
+        }
+        if (t.get(i).value().startsWith("{") && t.get(i).value().endsWith("}") && word(t, i + 1).equals("'s")) {
+            Target pt = new Target.Named(ScriptParser.expression(t.get(i)));
+            return new OwnerMatch(pt, new EntityTarget.Players(pt), i + 2, t.get(i).value() + "'s");
         }
         if (w.endsWith("'s") && w.length() > 2) {
             String base = w.substring(0, w.length() - 2);

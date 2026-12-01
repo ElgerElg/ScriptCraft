@@ -92,6 +92,34 @@ public final class NbtAccess {
         holder.write(tag);
     }
 
+    public static void writeEntity(Entity entity, String path, Object value) {
+        if (path == null || path.isBlank()) {
+            throw new ScriptRuntimeException(fail("nbt.need_path", ""));
+        }
+        Holder holder = new EntityHolder(entity);
+        CompoundTag tag = holder.read();
+        try {
+            path(path).set(tag, toTag(value));
+        } catch (Exception e) {
+            throw new ScriptRuntimeException(fail("nbt.bad_path", path));
+        }
+        holder.write(tag);
+    }
+
+    public static void removeEntity(Entity entity, String path) {
+        if (path == null || path.isBlank()) {
+            throw new ScriptRuntimeException(fail("nbt.need_path", ""));
+        }
+        Holder holder = new EntityHolder(entity);
+        CompoundTag tag = holder.read();
+        try {
+            path(path).remove(tag);
+        } catch (Exception e) {
+            throw new ScriptRuntimeException(fail("nbt.bad_path", path));
+        }
+        holder.write(tag);
+    }
+
     private static String entityText(Entity entity) {
         if (entity == null) {
             return "<none>";

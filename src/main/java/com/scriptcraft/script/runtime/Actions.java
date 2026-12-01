@@ -145,19 +145,52 @@ public final class Actions {
     }
 
     /** set nbt "путь" of targeted entity|block|player to <значение> */
-    public record SetNbt(String path, String kind, Expression value) implements Action {
+    /** set nbt "путь" of <сущность|игрок|targeted block> to <значение> */
+    public record SetNbt(String path, String kind, Expression value,
+                         @org.jetbrains.annotations.Nullable EntityTarget entityTarget,
+                         @org.jetbrains.annotations.Nullable Target blockViewer) implements Action {
+        public SetNbt(String path, String kind, Expression value) {
+            this(path, kind, value, null, null);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            ServerPlayer viewer = ctx.requirePlayer();
-            NbtAccess.write(viewer, kind, ctx.format(path), value.evaluate(ctx));
+            String p = ctx.format(path);
+            Object v = value.evaluate(ctx);
+            if (entityTarget != null) {
+                for (net.minecraft.world.entity.Entity e : entityTarget.resolve(ctx)) {
+                    NbtAccess.writeEntity(e, p, v);
+                }
+                return;
+            }
+            ServerPlayer viewer = blockViewer != null ? blockViewer.first(ctx) : ctx.requirePlayer();
+            if (viewer != null) {
+                NbtAccess.write(viewer, kind, p, v);
+            }
         }
     }
 
-    /** remove nbt "путь" of targeted entity|block|player */
-    public record RemoveNbt(String path, String kind) implements Action {
+    /** remove nbt "путь" of <сущность|игрок|targeted block> */
+    public record RemoveNbt(String path, String kind,
+                            @org.jetbrains.annotations.Nullable EntityTarget entityTarget,
+                            @org.jetbrains.annotations.Nullable Target blockViewer) implements Action {
+        public RemoveNbt(String path, String kind) {
+            this(path, kind, null, null);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            NbtAccess.remove(ctx.requirePlayer(), kind, ctx.format(path));
+            String p = ctx.format(path);
+            if (entityTarget != null) {
+                for (net.minecraft.world.entity.Entity e : entityTarget.resolve(ctx)) {
+                    NbtAccess.removeEntity(e, p);
+                }
+                return;
+            }
+            ServerPlayer viewer = blockViewer != null ? blockViewer.first(ctx) : ctx.requirePlayer();
+            if (viewer != null) {
+                NbtAccess.remove(viewer, kind, p);
+            }
         }
     }
 

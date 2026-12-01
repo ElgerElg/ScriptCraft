@@ -1933,6 +1933,12 @@ public final class ScriptParser {
         if (head.equals("send") || head.equals("message") || head.equals("print")) {
             return parseSendLike(t);
         }
+        if ((head.equals("give") || head.equals("drop")) && hasItemModifiers(t)) {
+            Action itemAct = head.equals("give") ? parseGiveWithModifiers(t) : parseDropWithModifiers(t);
+            if (itemAct != null) {
+                return itemAct;
+            }
+        }
         // Сначала таблица эффектов (set gamemode of player..., heal player by 2, send title ...).
         Action effect = EffectPatterns.tryParse(t);
         if (effect != null) {
@@ -5061,45 +5067,168 @@ public final class ScriptParser {
         }
     }
 
-    /** set/remove nbt "путь" of targeted entity|block|player|player */
+    /** set/remove nbt "путь" of <сущность|игрок|targeted block [of цель]> */
     private Action parseNbt(List<Token> t, boolean set) throws ParseException {
         int idx = 2;
         if (idx >= t.size()) {
             throw new ParseException("nbt path is missing", "не указан путь nbt");
         }
-        String path = t.get(idx).quoted() ? t.get(idx).value() : t.get(idx).value();
+        String path = t.get(idx).value();
         idx++;
         if (!word(t, idx).equals("of")) {
-            throw new ParseException("need: nbt \"path\" of targeted entity", "нужно: nbt \"путь\" of targeted entity");
+            throw new ParseException("need: nbt \"path\" of <target>", "нужно: nbt \"путь\" of <цель>");
         }
         idx++;
-        String kind;
-        if (word(t, idx).equals("targeted") && (word(t, idx + 1).equals("entity") || word(t, idx + 1).equals("block")
-                || word(t, idx + 1).equals("player"))) {
-            kind = word(t, idx + 1);
+
+        String kind = "entity";
+        EntityTarget entityTarget = null;
+        Target blockViewer = null;
+        if (word(t, idx).equals("targeted") && word(t, idx + 1).equals("block")) {
+            kind = "block";
             idx += 2;
-        } else if (word(t, idx).equals("player")) {
-            kind = "self";
-            idx++;
+            if (word(t, idx).equals("of")) {
+                TargetParser.Parsed bv = TargetParser.parse(t, idx + 1);
+                if (bv == null) {
+                    throw new ParseException("need: targeted block of <player>", "нужно: targeted block of <игрок>");
+                }
+                blockViewer = bv.target();
+                idx = bv.end();
+            }
         } else {
-            throw new ParseException("nbt target: targeted entity, targeted block, targeted player or player",
-                    "цель nbt: targeted entity, targeted block, targeted player или player");
+            TargetParser.ParsedEntity ent = TargetParser.parseEntity(t, idx);
+            if (ent == null) {
+                throw new ParseException("nbt target: targeted entity, targeted block, targeted player, player or {var}",
+                        "цель nbt: targeted entity, targeted block, targeted player, player или {переменная}");
+            }
+            entityTarget = ent.target();
+            idx = ent.end();
         }
+
         if (!set) {
             if (idx != t.size()) {
                 throw new ParseException("extra text after remove nbt", "лишний текст после remove nbt");
             }
-            return new Actions.RemoveNbt(path, kind);
+            return new Actions.RemoveNbt(path, kind, entityTarget, blockViewer);
         }
         if (!word(t, idx).equals("to")) {
-            throw new ParseException("need: set nbt \"path\" of targeted entity to <value>",
-                    "нужно: set nbt \"путь\" of targeted entity to <значение>");
+            throw new ParseException("need: set nbt \"path\" of <target> to <value>",
+                    "нужно: set nbt \"путь\" of <цель> to <значение>");
         }
         ExprParser.Parsed value = ExprParser.parse(t, idx + 1);
         if (value.end() != t.size()) {
             throw new ParseException("extra text after the nbt value", "лишний текст после значения nbt");
         }
-        return new Actions.SetNbt(path, kind, value.expression());
+        return new Actions.SetNbt(path, kind, value.expression(), entityTarget, blockViewer);
+    }
+
+    private static boolean hasItemModifiers(List<Token> t) {
+        for (int i = 1; i < t.size(); i++) {
+            if (SlotSyntax.isModifierStart(t, i)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** give <цель> [кол-во] <предмет> [кол-во] [named/with name ...] [with lore ...] [with nbt ...] */
+    @Nullable
+    private Action parseGiveWithModifiers(List<Token> t) throws ParseException {
+        TargetParser.Parsed tp = TargetParser.parse(t, 1);
+        if (tp == null) {
+            return null;
+        }
+        int idx = tp.end();
+        if (idx >= t.size() || word(t, idx).equals("effect")) {
+            return null;
+        }
+        Expression count = null;
+        Expression itemExpr;
+        if (looksNumericOrVar(t.get(idx)) && idx + 1 < t.size() && !SlotSyntax.isModifierStart(t, idx + 1)) {
+            count = expression(t.get(idx));
+            idx++;
+            ExprParser.Parsed itemP = parseItemAtom(t, idx);
+            itemExpr = itemP.expression();
+            idx = itemP.end();
+        } else {
+            ExprParser.Parsed itemP = parseItemAtom(t, idx);
+            itemExpr = itemP.expression();
+            idx = itemP.end();
+            if (idx < t.size() && !SlotSyntax.isModifierStart(t, idx)) {
+                count = expression(t.get(idx));
+                idx++;
+            }
+        }
+        SlotSyntax.ItemModifiers mods = SlotSyntax.parseModifiers(t, idx);
+        if (mods.end() != t.size()) {
+            throw new ParseException("лишний текст в give: " + t.get(mods.end()).value());
+        }
+        if (itemExpr instanceof Expression.Text txt) {
+            return new Effects.GiveItem(tp.target(), txt.raw(), count, mods.name(), mods.lore(), mods.nbt());
+        }
+        return new Effects.GiveExpr(tp.target(), itemExpr, count, mods.name(), mods.lore(), mods.nbt());
+    }
+
+    /** drop [кол-во] <предмет> [named/with name ...] [with lore ...] [with nbt ...] at <цель|локация> */
+    @Nullable
+    private Action parseDropWithModifiers(List<Token> t) throws ParseException {
+        int atIdx = -1;
+        for (int i = 1; i < t.size(); i++) {
+            if (word(t, i).equals("at")) {
+                atIdx = i;
+                break;
+            }
+        }
+        if (atIdx < 2 || atIdx + 1 >= t.size()) {
+            return null;
+        }
+        int idx = 1;
+        Expression count = null;
+        if (looksNumericOrVar(t.get(idx)) && idx + 1 < atIdx && !SlotSyntax.isModifierStart(t, idx + 1)) {
+            count = expression(t.get(idx));
+            idx++;
+        }
+        ExprParser.Parsed itemP = parseItemAtom(t.subList(0, atIdx), idx);
+        Expression itemExpr = itemP.expression();
+        idx = itemP.end();
+        SlotSyntax.ItemModifiers mods = SlotSyntax.parseModifiers(t.subList(0, atIdx), idx);
+        if (mods.end() != atIdx) {
+            throw new ParseException("лишний текст в drop перед 'at': " + t.get(mods.end()).value());
+        }
+        TargetParser.Parsed tp = TargetParser.parse(t, atIdx + 1);
+        Target atPlayer = null;
+        Expression atPlace = null;
+        if (tp != null && tp.end() == t.size()) {
+            atPlayer = tp.target();
+        } else {
+            ExprParser.Parsed locP = ExprParser.parse(t, atIdx + 1);
+            if (locP.end() != t.size()) {
+                throw new ParseException("некорректная цель после 'at' в drop");
+            }
+            atPlace = locP.expression();
+        }
+        if (itemExpr instanceof Expression.Text txt && atPlayer != null) {
+            return new Effects.DropItem(atPlayer, txt.raw(), count, mods.name(), mods.lore(), mods.nbt());
+        }
+        return new Effects.DropExpr(itemExpr, count, atPlayer, atPlace, mods.name(), mods.lore(), mods.nbt());
+    }
+
+    private ExprParser.Parsed parseItemAtom(List<Token> t, int idx) throws ParseException {
+        if (idx >= t.size()) {
+            throw new ParseException("ожидается предмет");
+        }
+        Token tok = t.get(idx);
+        if (!tok.quoted() && !tok.value().startsWith("{")) {
+            String v = tok.value();
+            if (v.matches("(?:%[a-z0-9_-]+%|[a-z0-9_.-])+(?::(?:%[a-z0-9_-]+%|[a-z0-9_./-]+))?(?:\\{.*\\})?")) {
+                return new ExprParser.Parsed(new Expression.Text(v), idx + 1);
+            }
+        }
+        int end = idx + 1;
+        while (end < t.size() && !SlotSyntax.isModifierStart(t, end)) {
+            end++;
+        }
+        ExprParser.Parsed p = ExprParser.parse(t.subList(idx, end), 0);
+        return new ExprParser.Parsed(p.expression(), idx + p.end());
     }
 
     // ------------------------------------------------------------------ разбор 3D Geo, NPC, Props и Cutscenes

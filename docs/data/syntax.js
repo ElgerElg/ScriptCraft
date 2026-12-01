@@ -20,6 +20,7 @@ window.SC_DOCS.syntax = {
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
     { id: "effects", ru: "Эффекты", en: "Effects" },
+    { id: "nbt", ru: "NBT и теги предметов", en: "NBT & Item Tags" },
     { id: "conditions", ru: "Условия", en: "Conditions" },
     { id: "expressions", ru: "Выражения и плейсхолдеры", en: "Expressions & placeholders" },
     { id: "targets", ru: "Цели (селекторы)", en: "Targets (selectors)" },
@@ -997,22 +998,22 @@ delete {bag::%player%::*}`,
     since: "0.1.0", related: ["eff-set-var","cond-var-set"]
   },
   {
-    id: "eff-nbt", category: "effects",
+    id: "eff-nbt", category: "nbt",
     name: { ru: "Записать NBT", en: "Set NBT" },
     syntax: [
-      "set nbt \"<путь>\" of targeted entity to <значение>",
-      "set nbt \"<путь>\" of targeted block to <значение>",
-      "set nbt \"<путь>\" of targeted player to <значение>",
-      "set nbt \"<путь>\" of player to <значение>"
+      "set nbt \"<путь>\" of <сущность|игрок|{переменная}> to <значение>",
+      "set nbt \"<путь>\" of targeted entity [of <игрок>] to <значение>",
+      "set nbt \"<путь>\" of targeted block [of <игрок>] to <значение>"
     ],
     desc: {
-      ru: "Пишет NBT-тег сущности, игрока или блока в прицеле. Путь как в `/data`: `CustomName`, `Items[0].id`. Число пишется числом, `true`/`false` — байтом, текст — строкой, `{...}` и `[...]` — как SNBT. У блока без данных будет ошибка. Весь тег целиком: `%nbt of targeted entity%`, один путь: `%nbt CustomName of targeted entity%`. NBT предметов в инвентаре — отдельное выражение.",
-      en: "Writes an NBT tag on the entity, player or block in the crosshair. The path is the same as `/data`: `CustomName`, `Items[0].id`. A number is stored as a number, `true`/`false` as a byte, text as a string, `{...}` and `[...]` as SNBT. A block with no data is an error. The whole tag: `%nbt of targeted entity%`. One path: `%nbt CustomName of targeted entity%`."
+      ru: "Пишет NBT-тег сущности, игрока, переменной (имя/UUID) или блока в прицеле. Путь как в `/data`: `CustomName`, `Items[0].id`. Число пишется числом, `true`/`false` — байтом, текст — строкой, `{...}` и `[...]` — как SNBT. У блока без данных будет ошибка. Весь тег целиком: `%nbt of targeted entity%`, один путь: `%nbt CustomName of targeted entity%`.",
+      en: "Writes an NBT tag on an entity, player, variable (name/UUID) or targeted block. Path matches `/data`: `CustomName`, `Items[0].id`. Numbers are stored as numbers, `true`/`false` as bytes, text as strings, `{...}` and `[...]` as SNBT."
     },
     example: `# Переименовать моба в прицеле и сделать его бессмертным
 set nbt "CustomName" of targeted entity to ""&6Страж""
 set nbt "Invulnerable" of targeted entity to true
 set nbt "NoAI" of targeted entity to true
+set nbt "CustomName" of last spawned entity to ""&bБосс""
 
 # Прочитать весь NBT или отдельный тег
 send "%nbt of targeted entity%" to player
@@ -1020,17 +1021,16 @@ send "%nbt CustomName of targeted entity%" to player`,
     since: "0.3.9", related: ["eff-nbt-remove","ph-targeted","target-targeted","expr-item-nbt"]
   },
   {
-    id: "eff-nbt-remove", category: "effects",
+    id: "eff-nbt-remove", category: "nbt",
     name: { ru: "Стереть NBT", en: "Remove NBT" },
     syntax: [
-      "remove nbt \"<путь>\" of targeted entity",
-      "remove nbt \"<путь>\" of targeted block",
-      "remove nbt \"<путь>\" of targeted player",
-      "remove nbt \"<путь>\" of player"
+      "remove nbt \"<путь>\" of <сущность|игрок|{переменная}>",
+      "remove nbt \"<путь>\" of targeted entity [of <игрок>]",
+      "remove nbt \"<путь>\" of targeted block [of <игрок>]"
     ],
     desc: {
-      ru: "Стирает один NBT-путь у сущности, игрока или блока в прицеле. Путь как в `/data`: `CustomName`, `Items[0].id`. У блока без данных будет ошибка.",
-      en: "Removes one NBT path from the entity, player or block in the crosshair. The path is the same as `/data`: `CustomName`, `Items[0].id`. A block with no data is an error."
+      ru: "Стирает один NBT-путь у сущности, игрока, переменной или блока в прицеле. Путь как в `/data`: `CustomName`, `Items[0].id`. У блока без данных будет ошибка.",
+      en: "Removes one NBT path from an entity, player, variable or targeted block. The path is the same as `/data`: `CustomName`, `Items[0].id`."
     },
     example: `# Снять кастомное имя или тег с сущности / блока в прицеле
 remove nbt "CustomName" of targeted entity
@@ -1151,51 +1151,45 @@ play sound mypack:victory_fanfare to player with volume 0.9 pitch 1.0`,
     id: "eff-give-item", category: "effects",
     name: { ru: "Выдать предмет", en: "Give item" },
     syntax: [
-      "give <цель> <предмет>",
-      "give <цель> <предмет> <количество>",
-      "give <цель> <предмет>{<nbt>}",
+      "give <цель> <предмет> [<количество>]",
+      "give <цель> <количество> <предмет> [named|with name \"...\"] [with lore \"...\"] [with nbt {...}]",
+      "give <цель> <предмет>{<nbt>} [<количество>]",
       "give <цель> player's tool",
       "give <цель> {<переменная>}"
     ],
     desc: {
-      ru: "Выдаёт предмет (если инвентарь полон — бросает рядом). Количество — число или `{переменная}` (до 2304). В id можно плейсхолдер: `give player %arg-1%`. Сразу за id можно написать SNBT: `give player tacz:modern_kinetic_gun{GunId:\"tacz:glock_17\"} 1`. Если двоеточие перед кавычкой пропущено (`GunId\"tacz:glock_17\"`), оно подставляется. То же nbt принимает `drop`, слот и проверки `has` / `holding`. Предмет может быть выражением: `player's tool`, `{слот}`. Короткий id ищется как `minecraft:`, потом `scriptcraft:`, потом namespace скриптов.",
-      en: "Gives an item (drops it nearby if the inventory is full). Count is a number or `{variable}` (up to 2304). The id may contain a placeholder: `give player %arg-1%`. SNBT may follow the id: `give player tacz:modern_kinetic_gun{GunId:\"tacz:glock_17\"} 1`. A missing colon before the quote (`GunId\"tacz:glock_17\"`) is inserted. `drop`, slots and `has` / `holding` accept the same nbt. The item may be an expression: `player's tool`, `{slot}`. A short id is looked up as `minecraft:`, then `scriptcraft:`, then script namespaces."
+      ru: "Выдаёт предмет (если инвентарь полон — бросает рядом). В качестве цели можно использовать игрока, `loop-player`, `targeted player [of loop-player]` или `{переменную}` (`give {test::%loop-player%} stick 1`). Поддерживаются глобальные модификаторы предметов: `named \"...\"` / `with name \"...\"`, `with lore \"...\"` (несколько строк через `%nl%` или запятую) и `with nbt {...}` (либо SNBT прямо в id `diamond_sword{Unbreakable:1b}`). Те же модификаторы работают в `set slot` и `drop`.",
+      en: "Gives an item (drops nearby if full). Target may be a player, `loop-player`, `targeted player [of loop-player]`, or `{variable}`. Supports global item modifiers: `named \"...\"` / `with name \"...\"`, `with lore \"...\"`, and `with nbt {...}` (or inline SNBT `diamond_sword{Unbreakable:1b}`). Same modifiers work in `set slot` and `drop`."
     },
-    example: `# Обычные и кастомные предметы
+    example: `# Обычные, кастомные и именованные предметы с описанием и NBT
 give player diamond 5
-give all players example:ruby 1
+give {test::%loop-player%} minecraft:stick 1 named "&bПосох" with lore "&7Магический жезл", "&eУр. 1" with nbt {Unbreakable:1b}
+give all players 1 diamond_sword with name "&6Клинок" with lore "&c+10 урона"
 
-# Предмет с NBT (например, неломаемый или из мода)
-give player diamond_sword{Unbreakable:1b} 1
-give player tacz:modern_kinetic_gun{GunId:"tacz:glock_17"} 1
-
-# Выдать предмет из переменной, аргумента или руки игрока
-give player %arg-1% {amount}
-give player player's tool`,
+# Предмет с NBT (например, из мода)
+give player tacz:modern_kinetic_gun{GunId:"tacz:glock_17"} 1`,
     since: "0.1.0", related: ["struct-define-item","eff-give-effect","eff-set-slot"]
   },
   {
     id: "eff-set-slot", category: "effects",
     name: { ru: "Слот инвентаря", en: "Inventory slot" },
     syntax: [
-      "set slot <слот> of <цель> to <предмет>",
-      "set slot <слот> of <цель> to <количество> <предмет>",
+      "set slot <слот> of <цель|'s inventory> to [<количество>] <предмет> [named|with name \"...\"] [with lore \"...\"] [with nbt {...}]",
       "set slot hotbar <1-9> of <цель> to <предмет>",
       "clear slot <слот> of <цель>"
     ],
     desc: {
-      ru: "Кладёт один стак в слот. Номера 0–8 — хотбар, 9–35 — инвентарь, 36 ботинки, 37 штаны, 38 нагрудник, 39 шлем, 40 левая рука. `slot hotbar 1` — это слот 0. Имена: `helmet`, `chestplate`, `leggings`, `boots`, `offhand`, `mainhand`. Количество больше максимума стака обрезается. `air` и количество 0 очищают слот. Предмет — выражение: `diamond`, `diamond{Unbreakable:1b}`, `player's tool`, `{переменная}`, параметр функции. `named \"текст\"` ставит имя (цвета `&`, без курсива). `with nbt {тег}` дописывает NBT после тега в id. Имя пишется последним и перекрывает `display.Name` из тега. Можно `of player's inventory` и `of who`, если `who` — параметр-игрок.",
-      en: "Puts one stack into a slot. Indices 0–8 are the hotbar, 9–35 storage, 36 boots, 37 leggings, 38 chestplate, 39 helmet, 40 offhand. `slot hotbar 1` is slot 0. Names: `helmet`, `chestplate`, `leggings`, `boots`, `offhand`, `mainhand`. A count above the stack limit is clamped. `air` and a count of 0 clear the slot. The item is an expression: `diamond`, `diamond{Unbreakable:1b}`, `player's tool`, `{variable}`, a function parameter. `named \"text\"` sets the display name (`&` colours, not italic). `with nbt {tag}` merges NBT after the tag in the id. The name is applied last and overrides `display.Name` from the tag. `of player's inventory` and `of who` work when `who` is a player parameter."
+      ru: "Кладёт один стак в слот. Поддерживает любую цель, включая `{переменную}` и `{test::%player%}'s inventory`. Номера 0–8 — хотбар, 9–35 — инвентарь, 36 ботинки, 37 штаны, 38 нагрудник, 39 шлем, 40 левая рука. Доступны `named` / `with name`, `with lore` и `with nbt {тег}`.",
+      en: "Puts one stack into a slot. Supports any target including `{variable}` and `{test::%player%}'s inventory`. Indices 0–8 hotbar, 9–35 storage, 36–39 armor, 40 offhand. Supports `named` / `with name`, `with lore`, and `with nbt {tag}`."
     },
-    example: `# Заполнение хотбара, брони и левой руки
-set slot hotbar 1 of player to 1 diamond_sword{Unbreakable:1b} named "&bМеч героя"
-set slot 1 of player to 16 cooked_beef
+    example: `# Заполнение хотбара, брони и инвентаря по переменной
+set slot hotbar 1 of player to 1 diamond_sword{Unbreakable:1b} named "&bМеч героя" with lore "&7Легендарный клинок"
+set slot 0 of {test::%player%}'s inventory to 1 stick with name "&aКлюч" with nbt {Custom:1b}
 set slot helmet of player to 1 netherite_helmet named "&5Корона"
-set slot offhand of player to 1 shield
 
 # Очистить конкретный слот
 clear slot 40 of player
-clear slot hotbar 9 of player`,
+clear slot hotbar 9 of {test::%player%}'s inventory`,
     since: "0.4.5", related: ["eff-give-item","expr-item-nbt","eff-nbt"]
   },
   {
@@ -2424,9 +2418,9 @@ command /healp:
     name: { ru: "%targeted% — куда смотрит игрок", en: "%targeted% — what the player looks at" },
     syntax: [
       "%targeted%",
-      "%targeted player%",
-      "%targeted entity%",
-      "%targeted block%"
+      "%targeted player [of <цель>]%",
+      "%targeted entity [of <цель>]%",
+      "%targeted block [of <цель>]%"
     ],
     desc: {
       ru: "`%targeted%` и `%targeted player%` — имя игрока в прицеле. `%targeted entity%` — моб или другая сущность (id, или имя). `%targeted block%` — id блока и координаты. Никого и ничего — `<none>`. Луч до `targetedPlayerRange` блоков, сквозь блоки не идёт. Ближе побеждает: сущность или блок.",
@@ -2622,7 +2616,7 @@ if meta "color" of player is "gold":
     since: "0.4.5", related: ["eff-lp-prefix","eff-lp-group","cond-group","ph-player"]
   },
   {
-    id: "expr-item-nbt", category: "expressions",
+    id: "expr-item-nbt", category: "nbt",
     name: { ru: "NBT предметов", en: "Item NBT" },
     syntax: [
       "nbt from items in player's inventory",

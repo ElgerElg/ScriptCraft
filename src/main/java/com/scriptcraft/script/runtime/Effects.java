@@ -108,16 +108,22 @@ public final class Effects {
         }
     }
 
-    /** heal player (полностью) / heal player by 4 */
-    public record Heal(Target target, @Nullable Expression amount) implements Action {
+    /** heal <сущность|игрок> (полностью) / heal <сущность|игрок> by 4 */
+    public record Heal(EntityTarget target, @Nullable Expression amount) implements Action {
+        public Heal(Target target, @Nullable Expression amount) {
+            this(new EntityTarget.Players(target), amount);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             Float by = amount == null ? null : (float) number(amount, ctx);
-            for (ServerPlayer p : target.resolve(ctx)) {
-                if (by == null) {
-                    p.setHealth(p.getMaxHealth());
-                } else {
-                    p.heal(by);
+            for (Entity e : target.resolve(ctx)) {
+                if (e instanceof LivingEntity le) {
+                    if (by == null) {
+                        le.setHealth(le.getMaxHealth());
+                    } else {
+                        le.heal(by);
+                    }
                 }
             }
         }
@@ -134,13 +140,17 @@ public final class Effects {
         }
     }
 
-    /** damage player by 4 (обычный урон: учитывает броню и режим игры) */
-    public record Damage(Target target, Expression amount) implements Action {
+    /** damage <сущность|игрок> by 4 (обычный урон: учитывает броню и режим игры) */
+    public record Damage(EntityTarget target, Expression amount) implements Action {
+        public Damage(Target target, Expression amount) {
+            this(new EntityTarget.Players(target), amount);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             float v = (float) Math.max(0, number(amount, ctx));
-            for (ServerPlayer p : target.resolve(ctx)) {
-                p.hurt(p.damageSources().generic(), v);
+            for (Entity e : target.resolve(ctx)) {
+                e.hurt(e.damageSources().generic(), v);
             }
         }
     }
@@ -185,33 +195,45 @@ public final class Effects {
         }
     }
 
-    /** kill player */
-    public record Kill(Target target) implements Action {
+    /** kill <сущность|игрок> */
+    public record Kill(EntityTarget target) implements Action {
+        public Kill(Target target) {
+            this(new EntityTarget.Players(target));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            for (ServerPlayer p : target.resolve(ctx)) {
-                p.kill();
+            for (Entity e : target.resolve(ctx)) {
+                e.kill();
             }
         }
     }
 
-    /** extinguish player */
-    public record Extinguish(Target target) implements Action {
+    /** extinguish <сущность|игрок> */
+    public record Extinguish(EntityTarget target) implements Action {
+        public Extinguish(Target target) {
+            this(new EntityTarget.Players(target));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            for (ServerPlayer p : target.resolve(ctx)) {
-                p.clearFire();
+            for (Entity e : target.resolve(ctx)) {
+                e.clearFire();
             }
         }
     }
 
-    /** ignite player for 5 seconds */
-    public record Ignite(Target target, Expression seconds) implements Action {
+    /** ignite <сущность|игрок> for 5 seconds */
+    public record Ignite(EntityTarget target, Expression seconds) implements Action {
+        public Ignite(Target target, Expression seconds) {
+            this(new EntityTarget.Players(target), seconds);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             int v = (int) Math.max(1, Math.min(3600, number(seconds, ctx)));
-            for (ServerPlayer p : target.resolve(ctx)) {
-                p.setSecondsOnFire(v);
+            for (Entity e : target.resolve(ctx)) {
+                e.setSecondsOnFire(v);
             }
         }
     }
@@ -228,37 +250,54 @@ public final class Effects {
 
     // ------------------------------------------------------------------ эффекты зелий
 
-    /** give player effect speed for 30 seconds [level 2] (level 1 = без усиления) */
-    public record GiveEffect(Target target, String effectId, Expression seconds, @Nullable Expression level) implements Action {
+    /** give <сущность|игрок> effect speed for 30 seconds [level 2] (level 1 = без усиления) */
+    public record GiveEffect(EntityTarget target, String effectId, Expression seconds, @Nullable Expression level) implements Action {
+        public GiveEffect(Target target, String effectId, Expression seconds, @Nullable Expression level) {
+            this(new EntityTarget.Players(target), effectId, seconds, level);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             MobEffect effect = mobEffect(effectId);
             int amplifier = level == null ? 0 : (int) Math.max(0, Math.min(255, number(level, ctx) - 1));
             int duration = ticks(number(seconds, ctx));
-            for (ServerPlayer p : target.resolve(ctx)) {
-                // Свой экземпляр на каждого игрока: MobEffectInstance изменяемый (тикает длительность).
-                p.addEffect(new MobEffectInstance(effect, duration, amplifier));
+            for (Entity e : target.resolve(ctx)) {
+                if (e instanceof LivingEntity le) {
+                    le.addEffect(new MobEffectInstance(effect, duration, amplifier));
+                }
             }
         }
     }
 
-    /** remove effect speed from player */
-    public record RemoveEffect(Target target, String effectId) implements Action {
+    /** remove effect speed from <сущность|игрок> */
+    public record RemoveEffect(EntityTarget target, String effectId) implements Action {
+        public RemoveEffect(Target target, String effectId) {
+            this(new EntityTarget.Players(target), effectId);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             MobEffect effect = mobEffect(effectId);
-            for (ServerPlayer p : target.resolve(ctx)) {
-                p.removeEffect(effect);
+            for (Entity e : target.resolve(ctx)) {
+                if (e instanceof LivingEntity le) {
+                    le.removeEffect(effect);
+                }
             }
         }
     }
 
-    /** clear effects of player */
-    public record ClearEffects(Target target) implements Action {
+    /** clear effects of <сущность|игрок> */
+    public record ClearEffects(EntityTarget target) implements Action {
+        public ClearEffects(Target target) {
+            this(new EntityTarget.Players(target));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            for (ServerPlayer p : target.resolve(ctx)) {
-                p.removeAllEffects();
+            for (Entity e : target.resolve(ctx)) {
+                if (e instanceof LivingEntity le) {
+                    le.removeAllEffects();
+                }
             }
         }
     }
@@ -536,11 +575,69 @@ public final class Effects {
         return count == null ? 1 : (int) Math.max(1, Math.min(64 * 36, number(count, ctx)));
     }
 
-    /** give <цель> <предмет> [количество] — выдать предмет; если инвентарь полон, предмет падает рядом. */
-    public record GiveItem(Target target, String itemId, @Nullable Expression count) implements Action {
+    /** Универсальная сборка предмета с поддержкой inline-NBT, with nbt, named / with name и with lore. */
+    public static ItemStack buildItemStack(String idOrSpec, int count,
+                                           @Nullable Expression nameExpr,
+                                           @Nullable List<Expression> loreExprs,
+                                           @Nullable Expression nbtExpr,
+                                           ExecutionContext ctx) {
+        String id = idOrSpec == null ? "" : idOrSpec.strip();
+        if (id.equalsIgnoreCase("air") || id.equalsIgnoreCase("minecraft:air") || count <= 0) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack stack = ItemStacks.create(id, 1);
+        stack.setCount(Math.min(count, Math.max(1, stack.getMaxStackSize())));
+        applyItemDecorations(stack, nameExpr, loreExprs, nbtExpr, ctx);
+        return stack;
+    }
+
+    public static void applyItemDecorations(ItemStack stack,
+                                            @Nullable Expression nameExpr,
+                                            @Nullable List<Expression> loreExprs,
+                                            @Nullable Expression nbtExpr,
+                                            ExecutionContext ctx) {
+        if (stack.isEmpty()) {
+            return;
+        }
+        if (nbtExpr != null) {
+            String extra = ctx.format(Expression.toText(nbtExpr.evaluate(ctx))).strip();
+            if (!extra.isEmpty() && !extra.equals("<none>")) {
+                stack.getOrCreateTag().merge(ItemStacks.parseCompound(extra));
+            }
+        }
+        if (nameExpr != null) {
+            String label = ctx.format(Expression.toText(nameExpr.evaluate(ctx)));
+            if (!label.isEmpty() && !label.equals("<none>")) {
+                stack.setHoverName(colored(label).copy().withStyle(style -> style.withItalic(false)));
+            }
+        }
+        if (loreExprs != null && !loreExprs.isEmpty()) {
+            CompoundTag display = stack.getOrCreateTagElement("display");
+            net.minecraft.nbt.ListTag loreTag = new net.minecraft.nbt.ListTag();
+            for (Expression lineExpr : loreExprs) {
+                String txt = ctx.format(Expression.toText(lineExpr.evaluate(ctx)))
+                        .replace("\\n", "\n").replace("%nl%", "\n").replace("%newline%", "\n");
+                for (String piece : txt.split("\n", -1)) {
+                    Component comp = colored(piece).copy().withStyle(s -> s.withItalic(false));
+                    loreTag.add(net.minecraft.nbt.StringTag.valueOf(Component.Serializer.toJson(comp)));
+                }
+            }
+            display.put("Lore", loreTag);
+        }
+    }
+
+    /** give <цель> <предмет> [количество] [named ...] [with lore ...] [with nbt ...] */
+    public record GiveItem(Target target, String itemId, @Nullable Expression count,
+                           @Nullable Expression name, @Nullable List<Expression> lore,
+                           @Nullable Expression nbt) implements Action {
+        public GiveItem(Target target, String itemId, @Nullable Expression count) {
+            this(target, itemId, count, null, null, null);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             ItemStack proto = stackOf(itemId, ctx);
+            applyItemDecorations(proto, name, lore, nbt, ctx);
             int total = itemCount(count, ctx);
             for (ServerPlayer p : target.resolve(ctx)) {
                 giveStacks(p, proto, total);
@@ -549,11 +646,17 @@ public final class Effects {
     }
 
     /**
-     * set slot 0 of player to 1 diamond named "тест" with nbt {Unbreakable:1b}.
+     * set slot 0 of player to 1 diamond [named/with name "тест"] [with lore "..."] [with nbt {Unbreakable:1b}].
      * item == null — очистить слот. 0–8 хотбар, 9–35 инвентарь, 36–39 броня, 40 левая рука.
      */
     public record SetSlot(Expression slot, boolean hotbar, Target target, @Nullable Expression count,
-                          @Nullable Expression item, @Nullable Expression name, @Nullable Expression nbt) implements Action {
+                          @Nullable Expression item, @Nullable Expression name,
+                          @Nullable List<Expression> lore, @Nullable Expression nbt) implements Action {
+        public SetSlot(Expression slot, boolean hotbar, Target target, @Nullable Expression count,
+                       @Nullable Expression item, @Nullable Expression name, @Nullable Expression nbt) {
+            this(slot, hotbar, target, count, item, name, null, nbt);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             ItemStack stack = item == null ? ItemStack.EMPTY : decorate(ctx);
@@ -566,28 +669,8 @@ public final class Effects {
 
         private ItemStack decorate(ExecutionContext ctx) {
             String id = itemText(item, ctx);
-            if (id.equalsIgnoreCase("air") || id.equalsIgnoreCase("minecraft:air")) {
-                return ItemStack.EMPTY;
-            }
             int total = count == null ? 1 : (int) Math.round(number(count, ctx));
-            if (total <= 0) {
-                return ItemStack.EMPTY;
-            }
-            ItemStack stack = ItemStacks.create(id, 1);
-            stack.setCount(Math.min(total, Math.max(1, stack.getMaxStackSize())));
-            if (nbt != null) {
-                String extra = Expression.toText(nbt.evaluate(ctx)).strip();
-                if (!extra.isEmpty() && !extra.equals("<none>")) {
-                    stack.getOrCreateTag().merge(ItemStacks.parseCompound(extra));
-                }
-            }
-            if (name != null) {
-                String label = ctx.format(Expression.toText(name.evaluate(ctx)));
-                if (!label.isEmpty() && !label.equals("<none>")) {
-                    stack.setHoverName(Component.literal(label).withStyle(style -> style.withItalic(false)));
-                }
-            }
-            return stack;
+            return buildItemStack(id, total, name, lore, nbt, ctx);
         }
 
         private int slotIndex(ServerPlayer player, ExecutionContext ctx) {
@@ -632,10 +715,17 @@ public final class Effects {
     }
 
     /** give player player's tool / give player {слот} — предмет из выражения. */
-    public record GiveExpr(Target target, Expression item, @Nullable Expression count) implements Action {
+    public record GiveExpr(Target target, Expression item, @Nullable Expression count,
+                           @Nullable Expression name, @Nullable List<Expression> lore,
+                           @Nullable Expression nbt) implements Action {
+        public GiveExpr(Target target, Expression item, @Nullable Expression count) {
+            this(target, item, count, null, null, null);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             ItemStack proto = ItemStacks.create(itemText(item, ctx), 1);
+            applyItemDecorations(proto, name, lore, nbt, ctx);
             int total = itemCount(count, ctx);
             for (ServerPlayer p : target.resolve(ctx)) {
                 giveStacks(p, proto, total);
@@ -643,53 +733,84 @@ public final class Effects {
         }
     }
 
-    /** teleport <цель> to x, y, z — в текущем мире каждого игрока. */
-    public record TeleportToPos(Target target, Expression x, Expression y, Expression z) implements Action {
+    /** teleport <сущность|игрок> to x, y, z — в текущем мире каждой сущности. */
+    public record TeleportToPos(EntityTarget target, Expression x, Expression y, Expression z) implements Action {
+        public TeleportToPos(Target target, Expression x, Expression y, Expression z) {
+            this(new EntityTarget.Players(target), x, y, z);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             double tx = number(x, ctx), ty = number(y, ctx), tz = number(z, ctx);
-            for (ServerPlayer p : target.resolve(ctx)) {
-                p.teleportTo(tx, ty, tz);
+            for (Entity e : target.resolve(ctx)) {
+                if (e instanceof ServerPlayer p) {
+                    p.teleportTo(tx, ty, tz);
+                } else {
+                    e.teleportTo(tx, ty, tz);
+                }
             }
         }
     }
 
     /**
-     * teleport <цель> to <цель> — к первому игроку второго набора (в его мир, с его поворотом головы).
+     * teleport <сущность|игрок> to <сущность|игрок> — к первой цели второго набора.
      * Пустой второй набор = ничего не делать.
      */
-    public record TeleportToPlayer(Target target, Target destination) implements Action {
+    public record TeleportToPlayer(EntityTarget target, EntityTarget destination) implements Action {
+        public TeleportToPlayer(Target target, Target destination) {
+            this(new EntityTarget.Players(target), new EntityTarget.Players(destination));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            if (destination instanceof Target.Named named) {
+            if (destination instanceof EntityTarget.Players pl && pl.target() instanceof Target.Named named) {
                 ScriptLocation loc = ScriptLocation.decode(named.name().evaluate(ctx));
                 if (loc != null) {
-                    for (ServerPlayer p : target.resolve(ctx)) {
-                        Places.teleport(p, loc, ctx.server());
+                    for (Entity e : target.resolve(ctx)) {
+                        if (e instanceof ServerPlayer p) {
+                            Places.teleport(p, loc, ctx.server());
+                        } else if (Places.level(ctx.server(), loc) != null) {
+                            e.teleportTo(Places.level(ctx.server(), loc), loc.x(), loc.y(), loc.z(), java.util.Set.of(), loc.yaw(), loc.pitch());
+                        }
                     }
                     return;
                 }
             }
-            List<ServerPlayer> dest = destination.resolve(ctx);
+            List<Entity> dest = destination.resolve(ctx);
             if (dest.isEmpty()) {
                 return;
             }
-            ServerPlayer to = dest.get(0);
-            for (ServerPlayer p : target.resolve(ctx)) {
-                if (p != to) {
-                    p.teleportTo(to.serverLevel(), to.getX(), to.getY(), to.getZ(), to.getYRot(), to.getXRot());
+            Entity to = dest.get(0);
+            if (to.level() instanceof ServerLevel sl) {
+                for (Entity e : target.resolve(ctx)) {
+                    if (e != to) {
+                        if (e instanceof ServerPlayer p) {
+                            p.teleportTo(sl, to.getX(), to.getY(), to.getZ(), to.getYRot(), to.getXRot());
+                        } else {
+                            e.teleportTo(sl, to.getX(), to.getY(), to.getZ(), java.util.Set.of(), to.getYRot(), to.getXRot());
+                        }
+                    }
                 }
             }
         }
     }
 
-    /** teleport <цель> to player's location / location of targeted block / {переменная}. */
-    public record TeleportToLocation(Target target, Expression place) implements Action {
+    /** teleport <сущность|игрок> to player's location / location of targeted block / {переменная}. */
+    public record TeleportToLocation(EntityTarget target, Expression place) implements Action {
+        public TeleportToLocation(Target target, Expression place) {
+            this(new EntityTarget.Players(target), place);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             ScriptLocation loc = Places.require(place, ctx);
-            for (ServerPlayer p : target.resolve(ctx)) {
-                Places.teleport(p, loc, ctx.server());
+            ServerLevel sl = Places.level(ctx.server(), loc);
+            for (Entity e : target.resolve(ctx)) {
+                if (e instanceof ServerPlayer p) {
+                    Places.teleport(p, loc, ctx.server());
+                } else if (sl != null) {
+                    e.teleportTo(sl, loc.x(), loc.y(), loc.z(), java.util.Set.of(), loc.yaw(), loc.pitch());
+                }
             }
         }
     }
@@ -972,11 +1093,15 @@ public final class Effects {
         }
     }
 
-    /** strike [fake|effect] lightning at player / at x y z (в мире игрока из контекста, иначе в обычном мире). */
-    public record Lightning(Target target, @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+    /** strike [fake|effect] lightning at <сущность|игрок|x y z>. */
+    public record Lightning(@Nullable EntityTarget target, @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
                             boolean visualOnly) implements Action {
-        public Lightning(Target target, @Nullable Expression x, @Nullable Expression y, @Nullable Expression z) {
-            this(target, x, y, z, false);
+        public Lightning(@Nullable Target target, @Nullable Expression x, @Nullable Expression y, @Nullable Expression z) {
+            this(target == null ? null : new EntityTarget.Players(target), x, y, z, false);
+        }
+
+        public Lightning(@Nullable Target target, @Nullable Expression x, @Nullable Expression y, @Nullable Expression z, boolean visualOnly) {
+            this(target == null ? null : new EntityTarget.Players(target), x, y, z, visualOnly);
         }
 
         @Override
@@ -985,13 +1110,19 @@ public final class Effects {
                 bolt(levelOf(ctx), number(x, ctx), number(y, ctx), number(z, ctx), visualOnly);
                 return;
             }
-            ScriptLocation loc = Places.fromNamed(target, ctx);
-            if (loc != null) {
-                bolt(Places.level(ctx.server(), loc), loc.x(), loc.y(), loc.z(), visualOnly);
-                return;
+            if (target instanceof EntityTarget.Players pl) {
+                ScriptLocation loc = Places.fromNamed(pl.target(), ctx);
+                if (loc != null) {
+                    bolt(Places.level(ctx.server(), loc), loc.x(), loc.y(), loc.z(), visualOnly);
+                    return;
+                }
             }
-            for (ServerPlayer p : target.resolve(ctx)) {
-                bolt(p.serverLevel(), p.getX(), p.getY(), p.getZ(), visualOnly);
+            if (target != null) {
+                for (Entity e : target.resolve(ctx)) {
+                    if (e.level() instanceof ServerLevel sl) {
+                        bolt(sl, e.getX(), e.getY(), e.getZ(), visualOnly);
+                    }
+                }
             }
         }
     }
@@ -1061,11 +1192,18 @@ public final class Effects {
         }
     }
 
-    /** drop [N] <предмет> at <цель> */
-    public record DropItem(Target target, String itemId, @Nullable Expression count) implements Action {
+    /** drop [N] <предмет> [named ...] [with lore ...] [with nbt ...] at <цель> */
+    public record DropItem(Target target, String itemId, @Nullable Expression count,
+                           @Nullable Expression name, @Nullable List<Expression> lore,
+                           @Nullable Expression nbt) implements Action {
+        public DropItem(Target target, String itemId, @Nullable Expression count) {
+            this(target, itemId, count, null, null, null);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             ItemStack proto = stackOf(itemId, ctx);
+            applyItemDecorations(proto, name, lore, nbt, ctx);
             int total = itemCount(count, ctx);
             ScriptLocation loc = Places.fromNamed(target, ctx);
             if (loc != null) {
@@ -1080,10 +1218,16 @@ public final class Effects {
 
     /** drop player's tool at player / drop diamond at location of targeted block. */
     public record DropExpr(Expression item, @Nullable Expression count, @Nullable Target atPlayer,
-                           @Nullable Expression atPlace) implements Action {
+                           @Nullable Expression atPlace, @Nullable Expression name,
+                           @Nullable List<Expression> lore, @Nullable Expression nbt) implements Action {
+        public DropExpr(Expression item, @Nullable Expression count, @Nullable Target atPlayer, @Nullable Expression atPlace) {
+            this(item, count, atPlayer, atPlace, null, null, null);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             ItemStack proto = ItemStacks.create(itemText(item, ctx), 1);
+            applyItemDecorations(proto, name, lore, nbt, ctx);
             int total = itemCount(count, ctx);
             if (atPlace != null) {
                 dropStacks(ctx, Places.require(atPlace, ctx), proto, total);
@@ -1161,19 +1305,27 @@ public final class Effects {
         }
     }
 
-    /** set velocity of player to x y z */
-    public record SetVelocity(Target target, Expression x, Expression y, Expression z) implements Action {
+    /** set velocity of <сущность|игрок> to x y z */
+    public record SetVelocity(EntityTarget target, Expression x, Expression y, Expression z) implements Action {
+        public SetVelocity(Target target, Expression x, Expression y, Expression z) {
+            this(new EntityTarget.Players(target), x, y, z);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             double vx = number(x, ctx), vy = number(y, ctx), vz = number(z, ctx);
-            for (ServerPlayer p : target.resolve(ctx)) {
-                motion(p, vx, vy, vz);
+            for (Entity e : target.resolve(ctx)) {
+                motion(e, vx, vy, vz);
             }
         }
     }
 
-    /** set velocity of player to vector(x, y, z) */
-    public record SetVelocityVec(Target target, Expression vector) implements Action {
+    /** set velocity of <сущность|игрок> to vector(x, y, z) */
+    public record SetVelocityVec(EntityTarget target, Expression vector) implements Action {
+        public SetVelocityVec(Target target, Expression vector) {
+            this(new EntityTarget.Players(target), vector);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             Object raw = vector.evaluate(ctx);
@@ -1181,23 +1333,27 @@ public final class Effects {
             if (vec == null) {
                 throw new ScriptRuntimeException("ожидается vector(x, y, z), а не '" + Expression.toText(raw) + "'");
             }
-            for (ServerPlayer p : target.resolve(ctx)) {
-                motion(p, vec[0], vec[1], vec[2]);
+            for (Entity e : target.resolve(ctx)) {
+                motion(e, vec[0], vec[1], vec[2]);
             }
         }
     }
 
-    /** launch player upwards|forwards [by N] */
-    public record Launch(Target target, boolean forwards, @Nullable Expression speed) implements Action {
+    /** launch <сущность|игрок> upwards|forwards [by N] */
+    public record Launch(EntityTarget target, boolean forwards, @Nullable Expression speed) implements Action {
+        public Launch(Target target, boolean forwards, @Nullable Expression speed) {
+            this(new EntityTarget.Players(target), forwards, speed);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             double v = speed == null ? (forwards ? 1.5 : 1.2) : Math.max(-8, Math.min(8, number(speed, ctx)));
-            for (ServerPlayer p : target.resolve(ctx)) {
+            for (Entity e : target.resolve(ctx)) {
                 if (forwards) {
-                    Vec3 look = p.getLookAngle();
-                    motion(p, look.x * v, look.y * v, look.z * v);
+                    Vec3 look = e.getLookAngle();
+                    motion(e, look.x * v, look.y * v, look.z * v);
                 } else {
-                    motion(p, 0, v, 0);
+                    motion(e, 0, v, 0);
                 }
             }
         }
@@ -1301,11 +1457,16 @@ public final class Effects {
     }
 
     /** explode / create [safe] explosion at ... [with force|power N]. */
-    public record Explode(@Nullable Target target, @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+    public record Explode(@Nullable EntityTarget target, @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
                           @Nullable Expression force, boolean safe) implements Action {
         public Explode(@Nullable Target target, @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
                        @Nullable Expression force) {
-            this(target, x, y, z, force, false);
+            this(target == null ? null : new EntityTarget.Players(target), x, y, z, force, false);
+        }
+
+        public Explode(@Nullable Target target, @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                       @Nullable Expression force, boolean safe) {
+            this(target == null ? null : new EntityTarget.Players(target), x, y, z, force, safe);
         }
 
         @Override
@@ -1316,13 +1477,19 @@ public final class Effects {
                 levelOf(ctx).explode(null, number(x, ctx), number(y, ctx), number(z, ctx), power, mode);
                 return;
             }
-            ScriptLocation loc = Places.fromNamed(target, ctx);
-            if (loc != null) {
-                Places.level(ctx.server(), loc).explode(null, loc.x(), loc.y(), loc.z(), power, mode);
-                return;
+            if (target instanceof EntityTarget.Players pl) {
+                ScriptLocation loc = Places.fromNamed(pl.target(), ctx);
+                if (loc != null) {
+                    Places.level(ctx.server(), loc).explode(null, loc.x(), loc.y(), loc.z(), power, mode);
+                    return;
+                }
             }
-            for (ServerPlayer p : target.resolve(ctx)) {
-                p.serverLevel().explode(null, p.getX(), p.getY(), p.getZ(), power, mode);
+            if (target != null) {
+                for (Entity e : target.resolve(ctx)) {
+                    if (e.level() instanceof ServerLevel sl) {
+                        sl.explode(null, e.getX(), e.getY(), e.getZ(), power, mode);
+                    }
+                }
             }
         }
     }

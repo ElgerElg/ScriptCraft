@@ -70,31 +70,32 @@ final class EffectPatterns {
         // --- здоровье и голод (без цели — по умолчанию сам игрок, удобно в ?heal, ?feed и скриптах)
         rule("heal", c -> new Effects.Heal(new Target.Self(), null));
         rule("heal by %expr%", c -> new Effects.Heal(new Target.Self(), c.expr(0)));
-        rule("heal %target%", c -> new Effects.Heal(c.target(0), null));
-        rule("heal %target% by %expr%", c -> new Effects.Heal(c.target(0), c.expr(1)));
-        rule("damage %target% by %expr%", c -> new Effects.Damage(c.target(0), c.expr(1)));
+        rule("heal %entity%", c -> new Effects.Heal(c.entity(0), null));
+        rule("heal %entity% by %expr%", c -> new Effects.Heal(c.entity(0), c.expr(1)));
+        rule("damage %entity% by %expr%", c -> new Effects.Damage(c.entity(0), c.expr(1)));
         rule("feed", c -> new Effects.Feed(new Target.Self(), null));
         rule("feed by %expr%", c -> new Effects.Feed(new Target.Self(), c.expr(0)));
         rule("feed %target%", c -> new Effects.Feed(c.target(0), null));
         rule("feed %target% by %expr%", c -> new Effects.Feed(c.target(0), c.expr(1)));
-        rule("kill %target%", c -> new Effects.Kill(c.target(0)));
+        rule("kill %entity%", c -> new Effects.Kill(c.entity(0)));
         rule("extinguish", c -> new Effects.Extinguish(new Target.Self()));
-        rule("extinguish %target%", c -> new Effects.Extinguish(c.target(0)));
-        rule("ignite %target% for %num% " + SECONDS, c -> new Effects.Ignite(c.target(0), c.num(1)));
+        rule("extinguish %entity%", c -> new Effects.Extinguish(c.entity(0)));
+        rule("ignite %entity% for %num% " + SECONDS, c -> new Effects.Ignite(c.entity(0), c.num(1)));
         rule("clear inventory", c -> new Effects.ClearInventory(new Target.Self()));
         rule("clear inventory of %target%", c -> new Effects.ClearInventory(c.target(0)));
         rule("clear player's inventory", c -> new Effects.ClearInventory(new Target.Self()));
+        rule("clear %target% 's inventory", c -> new Effects.ClearInventory(c.target(0)));
 
         // --- эффекты зелий
-        rule("give %target% effect %id% for %num% " + SECONDS,
-                c -> new Effects.GiveEffect(c.target(0), c.id(1), c.num(2), null));
-        rule("give %target% effect %id% for %num% " + SECONDS + " level|lvl %num%",
-                c -> new Effects.GiveEffect(c.target(0), c.id(1), c.num(2), c.num(3)));
-        rule("remove effect %id% from %target%", c -> new Effects.RemoveEffect(c.target(1), c.id(0)));
+        rule("give %entity% effect %id% for %num% " + SECONDS,
+                c -> new Effects.GiveEffect(c.entity(0), c.id(1), c.num(2), null));
+        rule("give %entity% effect %id% for %num% " + SECONDS + " level|lvl %num%",
+                c -> new Effects.GiveEffect(c.entity(0), c.id(1), c.num(2), c.num(3)));
+        rule("remove effect %id% from %entity%", c -> new Effects.RemoveEffect(c.entity(1), c.id(0)));
         rule("clear effects", c -> new Effects.ClearEffects(new Target.Self()));
         rule("clear all effects", c -> new Effects.ClearEffects(new Target.Self()));
-        rule("clear effects of %target%", c -> new Effects.ClearEffects(c.target(0)));
-        rule("clear all effects of %target%", c -> new Effects.ClearEffects(c.target(0)));
+        rule("clear effects of %entity%", c -> new Effects.ClearEffects(c.entity(0)));
+        rule("clear all effects of %entity%", c -> new Effects.ClearEffects(c.entity(0)));
 
         // --- HUD (create hud "..." — блок с элементами, разбирается в ScriptParser)
         // Обновление полосы: значение — число, {переменная} или источник клиента (health, food...).
@@ -444,10 +445,10 @@ final class EffectPatterns {
         rule("give %target% %piece%", c -> new Effects.GiveExpr(c.target(0), c.exprValue(1), null));
         rule("teleport|tp %target% to world spawn", c -> new Effects.TeleportSpawn(c.target(0), true));
         rule("teleport|tp %target% to spawn", c -> new Effects.TeleportSpawn(c.target(0), false));
-        rule("teleport|tp %target% to %num% %num% %num%",
-                c -> new Effects.TeleportToPos(c.target(0), c.num(1), c.num(2), c.num(3)));
-        rule("teleport|tp %target% to %target%", c -> new Effects.TeleportToPlayer(c.target(0), c.target(1)));
-        rule("teleport|tp %target% to %expr%", c -> new Effects.TeleportToLocation(c.target(0), c.expr(1)));
+        rule("teleport|tp %entity% to %num% %num% %num%",
+                c -> new Effects.TeleportToPos(c.entity(0), c.num(1), c.num(2), c.num(3)));
+        rule("teleport|tp %entity% to %entity%", c -> new Effects.TeleportToPlayer(c.entity(0), c.entity(1)));
+        rule("teleport|tp %entity% to %expr%", c -> new Effects.TeleportToLocation(c.entity(0), c.expr(1)));
 
         // --- как в Skript: кик, права, мир, предметы, движение
         rule("kick %target% due to %text%", c -> new Effects.Kick(c.target(0), c.text(1)));
@@ -470,14 +471,14 @@ final class EffectPatterns {
         rule("close inventory of %target%", c -> new Effects.CloseInventory(c.target(0)));
         rule("wake up %target%", c -> new Effects.Wake(c.target(0)));
         rule("wake %target% up", c -> new Effects.Wake(c.target(0)));
-        rule("strike fake|effect|visual lightning at %num% %num% %num%", c -> new Effects.Lightning(null, c.num(0), c.num(1), c.num(2), true));
-        rule("strike fake|effect|visual lightning at %target%", c -> new Effects.Lightning(c.target(0), null, null, null, true));
+        rule("strike fake|effect|visual lightning at %num% %num% %num%", c -> new Effects.Lightning((EntityTarget) null, c.num(0), c.num(1), c.num(2), true));
+        rule("strike fake|effect|visual lightning at %entity%", c -> new Effects.Lightning(c.entity(0), null, null, null, true));
         rule("strike fake|effect|visual lightning at %expr%", c -> new Effects.LightningAt(c.expr(0), true));
-        rule("strike lightning effect at %num% %num% %num%", c -> new Effects.Lightning(null, c.num(0), c.num(1), c.num(2), true));
-        rule("strike lightning effect at %target%", c -> new Effects.Lightning(c.target(0), null, null, null, true));
+        rule("strike lightning effect at %num% %num% %num%", c -> new Effects.Lightning((EntityTarget) null, c.num(0), c.num(1), c.num(2), true));
+        rule("strike lightning effect at %entity%", c -> new Effects.Lightning(c.entity(0), null, null, null, true));
         rule("strike lightning effect at %expr%", c -> new Effects.LightningAt(c.expr(0), true));
-        rule("strike lightning at %num% %num% %num%", c -> new Effects.Lightning(null, c.num(0), c.num(1), c.num(2), false));
-        rule("strike lightning at %target%", c -> new Effects.Lightning(c.target(0), null, null, null, false));
+        rule("strike lightning at %num% %num% %num%", c -> new Effects.Lightning((EntityTarget) null, c.num(0), c.num(1), c.num(2), false));
+        rule("strike lightning at %entity%", c -> new Effects.Lightning(c.entity(0), null, null, null, false));
         rule("strike lightning at %expr%", c -> new Effects.LightningAt(c.expr(0), false));
         rule("set time to %expr%", c -> new Effects.SetTime(c.expr(0)));
         rule("set weather to clear|sun", c -> new Effects.SetWeather("clear", null));
@@ -497,20 +498,20 @@ final class EffectPatterns {
                 c -> new Effects.SetSpawn(c.target(0), c.num(1), c.num(2), c.num(3)));
         rule("set spawn of %target% to %expr%", c -> new Effects.SetSpawnAt(c.target(0), c.expr(1)));
         rule("set spawn of %target%", c -> new Effects.SetSpawn(c.target(0), null, null, null));
-        rule("set velocity of %target% to %num% %num% %num%",
-                c -> new Effects.SetVelocity(c.target(0), c.num(1), c.num(2), c.num(3)));
-        rule("set velocity of %target% to %expr%",
-                c -> new Effects.SetVelocityVec(c.target(0), c.expr(1)));
+        rule("set velocity of %entity% to %num% %num% %num%",
+                c -> new Effects.SetVelocity(c.entity(0), c.num(1), c.num(2), c.num(3)));
+        rule("set velocity of %entity% to %expr%",
+                c -> new Effects.SetVelocityVec(c.entity(0), c.expr(1)));
         rule("set player's velocity to %num% %num% %num%",
                 c -> new Effects.SetVelocity(new Target.Self(), c.num(0), c.num(1), c.num(2)));
         rule("set player's velocity to %expr%",
                 c -> new Effects.SetVelocityVec(new Target.Self(), c.expr(0)));
-        rule("launch %target% forwards|forward by|with speed|force %expr%", c -> new Effects.Launch(c.target(0), true, c.expr(1)));
-        rule("launch %target% forwards|forward by|with %expr%", c -> new Effects.Launch(c.target(0), true, c.expr(1)));
-        rule("launch %target% upwards|up by|with speed|force %expr%", c -> new Effects.Launch(c.target(0), false, c.expr(1)));
-        rule("launch %target% upwards|up by|with %expr%", c -> new Effects.Launch(c.target(0), false, c.expr(1)));
-        rule("launch %target% forwards|forward", c -> new Effects.Launch(c.target(0), true, null));
-        rule("launch %target% upwards|up", c -> new Effects.Launch(c.target(0), false, null));
+        rule("launch %entity% forwards|forward by|with speed|force %expr%", c -> new Effects.Launch(c.entity(0), true, c.expr(1)));
+        rule("launch %entity% forwards|forward by|with %expr%", c -> new Effects.Launch(c.entity(0), true, c.expr(1)));
+        rule("launch %entity% upwards|up by|with speed|force %expr%", c -> new Effects.Launch(c.entity(0), false, c.expr(1)));
+        rule("launch %entity% upwards|up by|with %expr%", c -> new Effects.Launch(c.entity(0), false, c.expr(1)));
+        rule("launch %entity% forwards|forward", c -> new Effects.Launch(c.entity(0), true, null));
+        rule("launch %entity% upwards|up", c -> new Effects.Launch(c.entity(0), false, null));
         rule("push %entity% away from %entity% with force|speed %expr%", c -> new Effects.PushFrom(c.entity(0), c.entity(1), null, Effects.PushMode.AWAY, c.expr(2)));
         rule("push %entity% away from %entity% by|with %expr%", c -> new Effects.PushFrom(c.entity(0), c.entity(1), null, Effects.PushMode.AWAY, c.expr(2)));
         rule("push %entity% away from %entity%", c -> new Effects.PushFrom(c.entity(0), c.entity(1), null, Effects.PushMode.AWAY, null));
@@ -536,24 +537,24 @@ final class EffectPatterns {
         rule("push %entity% %dir% by|with %expr%", c -> new Effects.Push(c.entity(0), c.raw(1).value(), c.expr(2)));
         rule("push %entity% %dir%", c -> new Effects.Push(c.entity(0), c.raw(1).value(), null));
         rule("create safe explosion at %num% %num% %num% with force|power %expr%",
-                c -> new Effects.Explode(null, c.num(0), c.num(1), c.num(2), c.expr(3), true));
-        rule("create safe explosion at %num% %num% %num%", c -> new Effects.Explode(null, c.num(0), c.num(1), c.num(2), null, true));
-        rule("create safe explosion at %target% with force|power %expr%", c -> new Effects.Explode(c.target(0), null, null, null, c.expr(1), true));
-        rule("create safe explosion at %target%", c -> new Effects.Explode(c.target(0), null, null, null, null, true));
+                c -> new Effects.Explode((EntityTarget) null, c.num(0), c.num(1), c.num(2), c.expr(3), true));
+        rule("create safe explosion at %num% %num% %num%", c -> new Effects.Explode((EntityTarget) null, c.num(0), c.num(1), c.num(2), null, true));
+        rule("create safe explosion at %entity% with force|power %expr%", c -> new Effects.Explode(c.entity(0), null, null, null, c.expr(1), true));
+        rule("create safe explosion at %entity%", c -> new Effects.Explode(c.entity(0), null, null, null, null, true));
         rule("create safe explosion at %piece% with force|power %expr%", c -> new Effects.ExplodeAt(c.exprValue(0), c.expr(1), true));
         rule("create safe explosion at %expr%", c -> new Effects.ExplodeAt(c.expr(0), null, true));
         rule("create explosion at %num% %num% %num% with force|power %expr%",
-                c -> new Effects.Explode(null, c.num(0), c.num(1), c.num(2), c.expr(3), false));
-        rule("create explosion at %num% %num% %num%", c -> new Effects.Explode(null, c.num(0), c.num(1), c.num(2), null, false));
-        rule("create explosion at %target% with force|power %expr%", c -> new Effects.Explode(c.target(0), null, null, null, c.expr(1), false));
-        rule("create explosion at %target%", c -> new Effects.Explode(c.target(0), null, null, null, null, false));
+                c -> new Effects.Explode((EntityTarget) null, c.num(0), c.num(1), c.num(2), c.expr(3), false));
+        rule("create explosion at %num% %num% %num%", c -> new Effects.Explode((EntityTarget) null, c.num(0), c.num(1), c.num(2), null, false));
+        rule("create explosion at %entity% with force|power %expr%", c -> new Effects.Explode(c.entity(0), null, null, null, c.expr(1), false));
+        rule("create explosion at %entity%", c -> new Effects.Explode(c.entity(0), null, null, null, null, false));
         rule("create explosion at %piece% with force|power %expr%", c -> new Effects.ExplodeAt(c.exprValue(0), c.expr(1), false));
         rule("create explosion at %expr%", c -> new Effects.ExplodeAt(c.expr(0), null, false));
         rule("explode at %num% %num% %num% with force|power %expr%",
-                c -> new Effects.Explode(null, c.num(0), c.num(1), c.num(2), c.expr(3), false));
-        rule("explode at %num% %num% %num%", c -> new Effects.Explode(null, c.num(0), c.num(1), c.num(2), null, false));
-        rule("explode at %target% with force|power %expr%", c -> new Effects.Explode(c.target(0), null, null, null, c.expr(1), false));
-        rule("explode at %target%", c -> new Effects.Explode(c.target(0), null, null, null, null, false));
+                c -> new Effects.Explode((EntityTarget) null, c.num(0), c.num(1), c.num(2), c.expr(3), false));
+        rule("explode at %num% %num% %num%", c -> new Effects.Explode((EntityTarget) null, c.num(0), c.num(1), c.num(2), null, false));
+        rule("explode at %entity% with force|power %expr%", c -> new Effects.Explode(c.entity(0), null, null, null, c.expr(1), false));
+        rule("explode at %entity%", c -> new Effects.Explode(c.entity(0), null, null, null, null, false));
         rule("explode at %piece% with force|power %expr%", c -> new Effects.ExplodeAt(c.exprValue(0), c.expr(1), false));
         rule("explode at %expr%", c -> new Effects.ExplodeAt(c.expr(0), null, false));
 
@@ -789,16 +790,18 @@ final class EffectPatterns {
         RULES.add(new Rule(parts, builder));
     }
 
-    /** Регистрирует обе формы: "set X of <цель> to <v>" и "set player's X to <v>" (одно слово). */
+    /** Регистрирует формы: "set X of <цель> to <v>", "set player's X to <v>" и "set <цель>'s X to <v>". */
     private static void setter(String property, ValueBuilder builder) {
         rule("set " + property + " of %target% to %value%", c -> builder.build(c.target(0), c.raw(1)));
         rule("set player's " + property + " to %value%", c -> builder.build(new Target.Self(), c.raw(0)));
+        rule("set %target% 's " + property + " to %value%", c -> builder.build(c.target(0), c.raw(1)));
     }
 
     /** То же, но значение — выражение до конца строки (число, {переменная} или health of player). */
     private static void setterExpr(String property, ExprBuilder builder) {
         rule("set " + property + " of %target% to %expr%", c -> builder.build(c.target(0), c.expr(1)));
         rule("set player's " + property + " to %expr%", c -> builder.build(new Target.Self(), c.expr(0)));
+        rule("set %target% 's " + property + " to %expr%", c -> builder.build(c.target(0), c.expr(1)));
     }
 
     @FunctionalInterface
