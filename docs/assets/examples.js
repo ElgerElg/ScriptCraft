@@ -22,7 +22,7 @@
     if (!q) return base;
     return base.filter(function (x) {
       var hay = norm([x.id, x.title.ru, x.title.en, x.intro.ru, x.intro.en].join(" ") + " " +
-        x.blocks.map(function (b) { return b.code; }).join(" "));
+        x.blocks.map(function (b) { return typeof b.code === "string" ? b.code : ((b.code && ((b.code.ru || "") + " " + (b.code.en || ""))) || ""); }).join(" "));
       return hay.indexOf(q) >= 0;
     });
   }
@@ -70,7 +70,7 @@
         "<h2>" + SC.esc(SC.tr(x.title)) + ' <a class="perma" href="#' + x.id + '">#</a></h2>' +
         '<div class="desc">' + SC.paras(SC.tr(x.intro)) + "</div>" +
         (dls ? '<div class="dl-row">' + dls + "</div>" : "") +
-        x.blocks.map(function (b) { return SC.codeBlock(b.code, b.lang, SC.tr(b.title)); }).join("") +
+        x.blocks.map(function (b) { return SC.codeBlock(SC.tr(b.code), b.lang, SC.tr(b.title)); }).join("") +
         (notes.length ? '<div class="label">' + SC.esc(SC.t("ex.notes")) + "</div><ul>" +
           notes.map(function (n) { return "<li>" + SC.inline(n) + "</li>"; }).join("") + "</ul>" : "") +
         (rel ? '<div class="related"><span>' + SC.esc(SC.t("ex.related")) + "</span>" + rel + "</div>" : "") +

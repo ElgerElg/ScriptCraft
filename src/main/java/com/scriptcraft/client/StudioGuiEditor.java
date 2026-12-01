@@ -231,6 +231,7 @@ public final class StudioGuiEditor {
         public byte hAlign = ScreenMeta.ALIGN_AUTO;
         public byte vAlign = ScreenMeta.VALIGN_AUTO;
         public int wrapWidth = 0;
+        public int fontSize = 0;
 
         // Box / Style properties
         public int styleBg = 0;
@@ -365,6 +366,7 @@ public final class StudioGuiEditor {
             c.hAlign = hAlign;
             c.vAlign = vAlign;
             c.wrapWidth = wrapWidth;
+            c.fontSize = fontSize;
             c.styleBg = styleBg;
             c.styleChanged = styleChanged;
             c.boxGrad = boxGrad;
@@ -1489,6 +1491,12 @@ public final class StudioGuiEditor {
                         }
                         idx += 2;
                     }
+                    case "font_size", "font-size" -> {
+                        if (idx + 1 < t.size()) {
+                            n.fontSize = Math.max(0, Math.min(72, parseIntSafe(t.get(idx + 1).value(), 0)));
+                        }
+                        idx += 2;
+                    }
                     case "design", "style" -> {
                         if (idx + 1 < t.size()) {
                             String d = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
@@ -2596,6 +2604,7 @@ public final class StudioGuiEditor {
         if (!"list".equals(n.kind) && n.hAlign != ScreenMeta.ALIGN_AUTO) sb.append(" align ").append(ScreenMeta.formatHAlign(n.hAlign));
         if (n.vAlign != ScreenMeta.VALIGN_AUTO) sb.append(" valign ").append(ScreenMeta.formatVAlign(n.vAlign));
         if (n.wrapWidth > 0) sb.append(" wrap ").append(n.wrapWidth);
+        if (n.fontSize > 0) sb.append(" font_size ").append(n.fontSize);
         if (n.scriptDisabled) sb.append(" disabled");
         if (n.scriptHidden) sb.append(" hidden");
         if ("list".equals(n.kind) && (!n.listRows.isEmpty() || n.listFrom.isEmpty())) {
@@ -2779,6 +2788,10 @@ public final class StudioGuiEditor {
             if (!extra.isEmpty()) extra.append(';');
             extra.append("ww=").append(n.wrapWidth);
         }
+        if (n.fontSize > 0) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("fsz=").append(n.fontSize);
+        }
         String packed = ScreenMeta.pack(n.id, n.keepOpen, n.hotkey, false, colorize(n.tooltip), extra.toString(), n.runAction);
         return switch (n.kind) {
             case "box" -> {
@@ -2873,11 +2886,11 @@ public final class StudioGuiEditor {
         int eh = n.h;
         if ("text".equals(n.kind)) {
             String s = colorize(n.text);
-            List<String> lines = NanoVgEngine.wrapLines(font, n.font, s, n.wrapWidth);
-            int lh = NanoVgEngine.lineHeight(font, n.font);
+            List<String> lines = NanoVgEngine.wrapLines(font, n.font, n.fontSize, s, n.wrapWidth);
+            int lh = NanoVgEngine.lineHeight(font, n.font, n.fontSize);
             int maxW = 8;
             for (String ln : lines) {
-                maxW = Math.max(maxW, NanoVgEngine.measureWidth(font, n.font, ln));
+                maxW = Math.max(maxW, NanoVgEngine.measureWidth(font, n.font, n.fontSize, ln));
             }
             int contentH = Math.max(lh, lines.size() * (lh + 2) - 2);
             ew = n.w > 0 ? n.w : (n.wrapWidth > 0 ? Math.max(n.wrapWidth, maxW) : maxW);
@@ -3170,7 +3183,7 @@ public final class StudioGuiEditor {
             if (n.scriptDisabled) txtCol = 0xFFA0A0A0;
             byte ha = n.hAlign == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : n.hAlign;
             byte va = n.vAlign == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : n.vAlign;
-            NanoVgEngine.drawAlignedText(g, font, n.font, btn.label(), bx + 4, by, Math.max(4, bw - 8), bh,
+            NanoVgEngine.drawAlignedText(g, font, n.font, n.fontSize, btn.label(), bx + 4, by, Math.max(4, bw - 8), bh,
                     ha, va, n.wrapWidth, txtCol, true);
         } else if (el instanceof InputElement in) {
             int[] b = nodeBounds(font, n, sw, sh);
@@ -3189,7 +3202,7 @@ public final class StudioGuiEditor {
             byte ha = n.hAlign == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : n.hAlign;
             byte va = n.vAlign == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : n.vAlign;
             String shownTxt = n.wrapWidth > 0 ? shown : trimWidth(font, shown, bw - 8);
-            NanoVgEngine.drawAlignedText(g, font, n.font, shownTxt, bx + 4, by, Math.max(4, bw - 8), bh,
+            NanoVgEngine.drawAlignedText(g, font, n.font, n.fontSize, shownTxt, bx + 4, by, Math.max(4, bw - 8), bh,
                     ha, va, n.wrapWidth, col, false);
         } else if (el instanceof SliderElement sl) {
             int[] b = nodeBounds(font, n, sw, sh);
@@ -3220,7 +3233,7 @@ public final class StudioGuiEditor {
             byte ha = n.hAlign == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : n.hAlign;
             byte va = n.vAlign == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : n.vAlign;
             int textH = nanoSl && bh > 14 ? Math.max(8, bh - 6) : bh;
-            NanoVgEngine.drawAlignedText(g, font, n.font, txt, bx + 4, by, Math.max(4, bw - 8), textH,
+            NanoVgEngine.drawAlignedText(g, font, n.font, n.fontSize, txt, bx + 4, by, Math.max(4, bw - 8), textH,
                     ha, va, n.wrapWidth, 0xFFFFFFFF, true);
         } else if (el instanceof ToggleElement tg) {
             int[] b = nodeBounds(font, n, sw, sh);
@@ -3254,7 +3267,7 @@ public final class StudioGuiEditor {
             byte ha = n.hAlign == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : n.hAlign;
             byte va = n.vAlign == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : n.vAlign;
             int tx = swX + swW + 6;
-            NanoVgEngine.drawAlignedText(g, font, n.font, lbl, tx, by, Math.max(8, bx + bw - tx - 4), bh,
+            NanoVgEngine.drawAlignedText(g, font, n.font, n.fontSize, lbl, tx, by, Math.max(8, bx + bw - tx - 4), bh,
                     ha, va, n.wrapWidth, on ? 0xFFFFFFFF : 0xFFB4B4C2, true);
         } else {
             ElementRenderer.render(g, font, el, sw, sh, vmx, vmy, 0);
@@ -4206,6 +4219,17 @@ public final class StudioGuiEditor {
                     tr("Выбрать ванильный или загруженный .ttf/.otf шрифт", "Select vanilla or custom .ttf/.otf font"),
                     fontDropdownOpen, inspectorHits);
             cy += 17;
+
+            g.drawString(font, tr("Разм:", "Size:"), ix, cy + 3, MUTED, false);
+            int fsX = ix + 40;
+            int fsW = Math.max(44, iw - 40);
+            drawDockBtn(g, font, mx, my, fsX, cy, 14, 14, "-", "step:fontSize:-1",
+                    tr("Уменьшить размер шрифта", "Decrease font size"), false, inspectorHits);
+            drawField(g, font, mx, my, fsX + 15, cy, Math.max(18, fsW - 30), "fontSize",
+                    Integer.toString(n.fontSize > 0 ? n.fontSize : 10), inspectorHits);
+            drawDockBtn(g, font, mx, my, fsX + fsW - 14, cy, 14, 14, "+", "step:fontSize:1",
+                    tr("Увеличить размер шрифта", "Increase font size"), false, inspectorHits);
+            cy += 16;
 
             if (!"list".equals(n.kind)) {
                 g.drawString(font, "H:", ix, cy + 3, MUTED, false);
@@ -5663,6 +5687,10 @@ public final class StudioGuiEditor {
                             sel.wrapWidth = next < 20 ? 0 : Math.min(2000, next);
                         }
                     }
+                    case "fontSize" -> {
+                        int cur = sel.fontSize > 0 ? sel.fontSize : 10;
+                        sel.fontSize = Math.max(6, Math.min(72, cur + delta));
+                    }
                     case "texW" -> sel.texW = Math.max(0, sel.texW + delta);
                     case "texH" -> sel.texH = Math.max(0, sel.texH + delta);
                     case "frames" -> sel.frames = Math.max(1, sel.frames + delta);
@@ -6163,6 +6191,7 @@ public final class StudioGuiEditor {
             case "boxBorderW" -> Integer.toString(n.boxBorderW);
             case "marqueeSpeed" -> Integer.toString(n.marqueeSpeed);
             case "wrapWidth" -> Integer.toString(n.wrapWidth);
+            case "fontSize" -> Integer.toString(n.fontSize > 0 ? n.fontSize : 10);
             case "scale" -> fmtNum(n.scale);
             case "texW" -> Integer.toString(n.texW);
             case "texH" -> Integer.toString(n.texH);
@@ -6275,6 +6304,10 @@ public final class StudioGuiEditor {
             case "boxBorderW" -> n.boxBorderW = Math.max(0, Math.min(16, parseIntSafe(raw, n.boxBorderW)));
             case "marqueeSpeed" -> n.marqueeSpeed = Math.max(0, Math.min(400, parseIntSafe(raw, n.marqueeSpeed)));
             case "wrapWidth" -> n.wrapWidth = Math.max(0, Math.min(2000, parseIntSafe(raw, n.wrapWidth)));
+            case "fontSize" -> {
+                int v = parseIntSafe(raw, n.fontSize > 0 ? n.fontSize : 10);
+                n.fontSize = v <= 0 ? 0 : Math.max(6, Math.min(72, v));
+            }
             case "scale" -> n.scale = Math.max(0.1, Math.min(10.0, parseDoubleSafe(raw, n.scale)));
             case "texW" -> n.texW = Math.max(0, parseIntSafe(raw, n.texW));
             case "texH" -> n.texH = Math.max(0, parseIntSafe(raw, n.texH));

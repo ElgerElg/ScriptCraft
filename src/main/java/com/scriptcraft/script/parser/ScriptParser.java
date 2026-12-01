@@ -1170,7 +1170,7 @@ public final class ScriptParser {
                 } catch (ParseException e) {
                     error(line, e.getMessage());
                 }
-            } else if ((lower.startsWith("else if ") || lower.startsWith("elseif ")) && lower.endsWith(":")) {
+            } else if ((lower.startsWith("else if ") || lower.startsWith("elseif ") || lower.startsWith("elif ")) && lower.endsWith(":")) {
                 if (openIf < 0) {
                     error(line, "'else if' без 'if' прямо над ним");
                 } else {
@@ -2657,6 +2657,7 @@ public final class ScriptParser {
         String listFont = "";
         byte listVAlign = com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO;
         int listWrap = 0;
+        int listFontSize = 0;
         Anchor anchor = Anchor.CENTER;
         while (idx < t.size()) {
             String opt = word(t, idx);
@@ -2874,6 +2875,11 @@ public final class ScriptParser {
                     listWrap = Math.max(0, Math.min(2000, parseInt(t.get(idx + 1).value())));
                     idx += 2;
                 }
+                case "font_size", "font-size" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: font_size <число>");
+                    listFontSize = Math.max(0, Math.min(72, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
                 default -> throw new ParseException("у list нет параметра '" + opt + "' (from, vertical, horizontal, select, header, row_height, spacing, scale, align, valign, wrap, font, design, disabled, active, empty_text, columns, background, border, at, size, anchor, layer, color, id, hidden, tooltip, hover_sound, on_hover, no scrollbar)");
             }
         }
@@ -2895,6 +2901,10 @@ public final class ScriptParser {
         if (listWrap > 0) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
             listTagSb.append("ww=").append(listWrap);
+        }
+        if (listFontSize > 0) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("fsz=").append(listFontSize);
         }
         String listExtra = com.scriptcraft.screen.ScreenMeta.appendHoverTags(
                 listTagSb.toString(), hoverSound, hoverVolume, hoverPitch, hoverAction);
@@ -3343,7 +3353,8 @@ public final class ScriptParser {
     private static final Set<String> STYLE_FONT_OPTS = Set.of(
             "design", "style", "nanovg", "vanilla", "font",
             "align", "h_align", "h-align", "valign", "v_align", "v-align",
-            "wrap", "wrap_width", "wrap-width"
+            "wrap", "wrap_width", "wrap-width",
+            "font_size", "font-size"
     );
 
     private static final Map<String, Set<String>> ELEMENT_OPTIONS = Map.ofEntries(
@@ -3491,6 +3502,7 @@ public final class ScriptParser {
         String listFont = "";
         byte listVAlign = com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO;
         int listWrap = 0;
+        int listFontSize = 0;
         Anchor anchor = Anchor.CENTER;
         boolean shadow = false, frame = true, keepOpen = false, hidden = false, disabled = false;
         String hotkey = "";
@@ -3535,6 +3547,7 @@ public final class ScriptParser {
         byte elHAlign = com.scriptcraft.screen.ScreenMeta.ALIGN_AUTO;
         byte elVAlign = com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO;
         int elWrap = 0;
+        int elFontSize = 0;
 
         // Параметры 3D-рендера сущности / игрока / скина
         String entSkin = "";
@@ -4067,6 +4080,11 @@ public final class ScriptParser {
                     elWrap = Math.max(0, Math.min(2000, parseInt(t.get(idx + 1).value())));
                     idx += 2;
                 }
+                case "font_size", "font-size" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: font_size <число>");
+                    elFontSize = Math.max(0, Math.min(72, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
                 default -> throw new ParseException("неизвестный параметр элемента: " + opt);
             }
         }
@@ -4158,6 +4176,10 @@ public final class ScriptParser {
         if (elWrap > 0) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("ww=").append(elWrap);
+        }
+        if (elFontSize > 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("fsz=").append(elFontSize);
         }
         Layout layout = new Layout(x, y, w, h, anchor, color, layer);
         boolean effectiveKeep = keepOpen || kind.equals("input") || kind.equals("slider") || kind.equals("toggle");

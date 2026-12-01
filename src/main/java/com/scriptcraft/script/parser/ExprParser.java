@@ -409,6 +409,13 @@ public final class ExprParser {
             }
             return new Parsed(inner.expression(), inner.end() + 1);
         }
+        if (w.equals("round") && i + 1 < t.size()) {
+            String dir = word(t, i + 1);
+            if (dir.equals("up") || dir.equals("down")) {
+                Parsed arg = parseAtom(t, i + 2, strict);
+                return new Parsed(new Expression.MathUnary(dir.equals("up") ? "ceil" : "floor", arg.expression()), arg.end());
+            }
+        }
         if (w.equals("round") || w.equals("floor") || w.equals("ceil") || w.equals("abs")
                 || w.equals("sqrt") || w.equals("sin") || w.equals("cos") || w.equals("tan")) {
             Parsed arg = parseAtom(t, i + 1, strict);

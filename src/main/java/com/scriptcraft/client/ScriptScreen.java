@@ -363,7 +363,7 @@ public class ScriptScreen extends Screen {
                             int col = active ? ((btnNano && l.color() != 0 && l.color() != 0xFFFFFFFF && btnStyle == null) ? 0xFFFFFFFF : txtCol) : 0xFFA0A0A0;
                             byte ha = btnHa == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : btnHa;
                             byte va = btnVa == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : btnVa;
-                            NanoVgEngine.drawAlignedText(g, ScriptScreen.this.font, btnFont, button.label(),
+                            NanoVgEngine.drawAlignedText(g, ScriptScreen.this.font, btnFont, ScreenMeta.fontSize(button), button.label(),
                                     getX() + 4, getY(), Math.max(4, getWidth() - 8), getHeight(),
                                     ha, va, btnWrap, col, true);
                         }
@@ -636,7 +636,7 @@ public class ScriptScreen extends Screen {
         byte ha = ScreenMeta.hAlign(sl) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : ScreenMeta.hAlign(sl);
         byte va = ScreenMeta.vAlign(sl) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(sl);
         int textH = nanoSl && h > 14 ? Math.max(8, h - 6) : h;
-        NanoVgEngine.drawAlignedText(g, this.font, ScreenMeta.fontName(sl), txt, x + 4, y, Math.max(4, w - 8), textH,
+        NanoVgEngine.drawAlignedText(g, this.font, ScreenMeta.fontName(sl), ScreenMeta.fontSize(sl), txt, x + 4, y, Math.max(4, w - 8), textH,
                 ha, va, ScreenMeta.wrapWidth(sl), 0xFFFFFFFF, true);
     }
 
@@ -682,7 +682,7 @@ public class ScriptScreen extends Screen {
         byte ha = ScreenMeta.hAlign(tg) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : ScreenMeta.hAlign(tg);
         byte va = ScreenMeta.vAlign(tg) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(tg);
         int tx = swX + swW + 6;
-        NanoVgEngine.drawAlignedText(g, this.font, ScreenMeta.fontName(tg), label, tx, y, Math.max(8, x + w - tx - 4), h,
+        NanoVgEngine.drawAlignedText(g, this.font, ScreenMeta.fontName(tg), ScreenMeta.fontSize(tg), label, tx, y, Math.max(8, x + w - tx - 4), h,
                 ha, va, ScreenMeta.wrapWidth(tg), on ? 0xFFFFFFFF : 0xFFB4B4C2, true);
     }
 

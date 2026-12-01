@@ -46,7 +46,7 @@
       "copy.fail": "Ошибка",
       "ex.eyebrow": "Готовые проекты · v{v}",
       "ex.title": "Примеры скриптов",
-      "ex.sub": "Полноценные мини-игры, Tab-дополнение 1.1.4, тактический HUD, 3D-модели и меню — скопируйте в Studio и выполните /sc reload.",
+      "ex.sub": "Полноценные мини-игры, Tab-дополнение, тактический HUD, 3D-модели и меню — скопируйте в Studio и выполните /sc reload.",
       "ex.notes": "Обратите внимание",
       "ex.related": "Используемый синтаксис:",
       "foot": "ScriptCraft — скриптовый движок и внутриигровая Studio для Minecraft Forge 1.20.1 · v{v}"
@@ -89,7 +89,7 @@
       "copy.fail": "Failed",
       "ex.eyebrow": "Ready-to-run showcases · v{v}",
       "ex.title": "Script examples",
-      "ex.sub": "Complete minigames, Tab Complete 1.1.4, Tactical HUD, 3D entities, and menus — paste into Studio and run /sc reload.",
+      "ex.sub": "Complete minigames, Tab Complete, Tactical HUD, 3D entities, and menus — paste into Studio and run /sc reload.",
       "ex.notes": "Good to know",
       "ex.related": "Used syntax:",
       "foot": "ScriptCraft — scripting engine & in-game Studio for Minecraft Forge 1.20.1 · v{v}"
@@ -106,7 +106,7 @@
 
   SC.lang = store("sc-lang") === "en" ? "en" : (store("sc-lang") === "ru" ? "ru" : "ru");
   SC.ver = function () {
-    return (window.SC_DOCS && window.SC_DOCS.syntax && window.SC_DOCS.syntax.version) || "1.1.4";
+    return (window.SC_DOCS && window.SC_DOCS.syntax && window.SC_DOCS.syntax.version) || "1.1.8";
   };
 
   SC.t = function (key, vars) {
@@ -117,6 +117,7 @@
   };
 
   SC.tr = function (obj) {
+    if (typeof obj === "string") return obj;
     return obj ? (obj[SC.lang] || obj.ru || obj.en || "") : "";
   };
 

@@ -24,6 +24,7 @@
     events: "⚡",
     structures: "❖",
     effects: "✦",
+    nbt: "◈",
     conditions: "◈",
     expressions: "λ",
     targets: "◎",
@@ -36,11 +37,12 @@
   function norm(s) { return String(s).toLowerCase().replace(/ё/g, "е"); }
 
   DATA.entries.forEach(function (e) {
+    var exAll = typeof e.example === "string" ? e.example : ((e.example && ((e.example.ru || "") + " " + (e.example.en || ""))) || "");
     e.h = {
       name: norm([e.id, e.name.ru, e.name.en].join(" ")),
       syntax: norm(e.syntax.join(" ")),
       desc: norm([e.desc.ru, e.desc.en].join(" ")),
-      example: norm(e.example)
+      example: norm(exAll)
     };
   });
 
@@ -128,7 +130,7 @@
             }).join("") + "</div>"
           : "") +
         '<div class="desc ide-focus-desc">' + SC.readable(SC.tr(e.desc)) + "</div>" +
-        SC.codeBlock(e.example, e.category === "config" ? "toml" : "sc", SC.t("card.example") + (e.category === "config" ? " · scriptcraft/config.toml" : "")) +
+        SC.codeBlock(SC.tr(e.example), e.category === "config" ? "toml" : "sc", SC.t("card.example") + (e.category === "config" ? " · scriptcraft/config.toml" : "")) +
         (related.length
           ? '<div class="related"><span>' + SC.esc(SC.t("card.related")) + ":</span>" + related.map(function (r) {
               return '<a href="#' + r + '" data-pick="' + r + '">' + SC.esc(SC.tr(byId[r].name)) + "</a>";
@@ -164,9 +166,10 @@
       ? "config.toml"
       : (e.id.replace(/^(event|eff|cond|expr|struct|target|screen|hud|cmd|cfg)-/, "") + ".sc");
     var lang = e.category === "config" ? "toml" : "sc";
-    var lines = String(e.example || "").replace(/\r\n/g, "\n").split("\n");
+    var exText = SC.tr(e.example);
+    var lines = String(exText || "").replace(/\r\n/g, "\n").split("\n");
     var nums = lines.map(function (_, i) { return "<span>" + (i + 1) + "</span>"; }).join("");
-    var hl = SC.highlight ? SC.highlight(e.example, lang) : SC.esc(e.example);
+    var hl = SC.highlight ? SC.highlight(exText, lang) : SC.esc(exText);
 
     els.preview.innerHTML =
       '<div class="ide-prev-wrap">' +
@@ -428,7 +431,7 @@
         if (!btn) return;
         var e = state.selected && byId[state.selected];
         if (!e) return;
-        SC.copy(e.example).then(function (ok) {
+        SC.copy(SC.tr(e.example)).then(function (ok) {
           var out = document.getElementById("preview-output");
           btn.textContent = ok ? SC.t("preview.copied_btn") : SC.t("copy.fail");
           if (out && ok) out.textContent = SC.t("preview.copied_btn");

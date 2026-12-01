@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.1.4",
+  version: "1.1.8",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -369,11 +369,11 @@ on receive:
     id: "event-key", category: "events",
     name: { ru: "Клавиша (нажатие / отпускание / удержание)", en: "Key press / release / hold" },
     syntax: [
-      "on key <клавиша>:",
-      "on key <клавиша> in screen [\"<заголовок>\"]:",
-      "on key release <клавиша> [in screen [\"<заголовок>\"]]:",
-      "on key hold <клавиша> [in screen [\"<заголовок>\"]]:",
-      "on any key [in screen [\"<заголовок>\"]]:"
+      "on key <key>:",
+      "on key <key> in screen [\"<title>\"]:",
+      "on key release <key> [in screen [\"<title>\"]]:",
+      "on key hold <key> [in screen [\"<title>\"]]:",
+      "on any key [in screen [\"<title>\"]]:"
     ],
     desc: {
       ru: "Обработка физических клавиш (независимо от раскладки клавиатуры RU/EN): `a-z`, `0-9`, `f1-f12`, `space`, `escape`, `tab`, `enter`, `backspace`, `delete`, стрелки (`up`, `down`, `left`, `right`), `lshift`, `rshift`, `lctrl`, `rctrl`, `lalt`, `ralt`, `grave`, либо `any` (любая клавиша). Работает как в игре, так и при открытом кастомном экране (`open screen`). Добавка `in screen` (или `in screen \"Змейка\"`) фильтрует событие только когда открыт кастомный экран. `on key release` срабатывает при отпускании, `on key hold` — каждый тик (20 раз/сек), пока клавиша зажата. В открытом GUI нажатия поглощаются и не передаются стандартному управлению Minecraft (а `cancel event` в `on key escape in screen:` запрещает закрытие экрана по Esc). Плейсхолдеры: `%key%` — клавиша, `%screen%` — заголовок открытого экрана (или `none`).",
@@ -402,8 +402,8 @@ on key g:
     id: "event-screen-open", category: "events",
     name: { ru: "Открытие и закрытие экрана скрипта", en: "Custom screen open & close" },
     syntax: [
-      "on screen open [\"<заголовок>\"]:",
-      "on screen close [\"<заголовок>\"]:"
+      "on screen open [\"<title>\"]:",
+      "on screen close [\"<title>\"]:"
     ],
     desc: {
       ru: "Срабатывает, когда у игрока открывается (`on screen open:`) или закрывается (`on screen close:`) кастомный GUI-экран (`open screen`). Можно указать конкретный заголовок в кавычках. При закрытии экрана (по Esc, кнопке `close`, эффекту `close screen` или выходу игрока) автоматически очищаются все зажатые клавиши и колбэки этого экрана. Плейсхолдер `%screen%` — заголовок экрана.",
@@ -422,8 +422,8 @@ on screen close "Змейка":
     id: "event-open", category: "events",
     name: { ru: "Открытие меню", en: "Menu open" },
     syntax: [
-      "on open <меню>:",
-      "on open menu <меню>:",
+      "on open <menu>:",
+      "on open menu <menu>:",
       "on open any:"
     ],
     desc: {
@@ -533,12 +533,12 @@ on gamemode change:
     id: "struct-command", category: "structures",
     name: { ru: "Своя команда", en: "Custom command" },
     syntax: [
-      "command /<имя>:",
-      "command /<имя> <слово> <тип>:",
-      "command /<имя> <тип> [тип]:",
-      "permission: <0-4 | узел LuckPerms>",
-      "aliases: <имя>, <имя>",
-      "arguments: <тип>, [тип]",
+      "command /<name>:",
+      "command /<name> <word> <type>:",
+      "command /<name> <type> [type]:",
+      "permission: <0-4 | LuckPerms node>",
+      "aliases: <name>, <name>",
+      "arguments: <type>, [type]",
       "executable by: players | console | players and console",
       "auto tab complete: true | false"
     ],
@@ -576,8 +576,8 @@ command /heal <player> [integer]:
     id: "struct-function", category: "structures",
     name: { ru: "Функция", en: "Function" },
     syntax: [
-      "function <имя>(<п1>: <тип>, <п2>: <тип>, ...):",
-      "<имя>(<аргумент1>, <аргумент2>, <аргумент3>, ...)"
+      "function <name>(<p1>: <type>, <p2>: <type>, ...):",
+      "<name>(<arg1>, <arg2>, <arg3>, ...)"
     ],
     desc: {
       ru: "Объявляет переиспользуемую функцию внутри скрипта. Поддерживается **любое количество параметров** (0, 1, 2, 3 и более — через запятую). Двоеточие в заголовке необязательно, тело пишется с отступом. Все типы параметров и синонимы: `player`, `offline player` (`offline`), `entity`, `block`, `location`, `text` (`string`), `integer` (`int`), `number`, `boolean` (`bool`), `world`, `item`. Вызывается отдельной строкой или из `run MyFunc(...)` в GUI. Аргументами могут быть любые выражения (`player`, `targeted player`, `location of targeted block`, `{переменная}`). Параметр `player` работает как цель (`send \"hi\" to who`, `health of who`, `%who%`). Имя функции нечувствительно к регистру. `stop` завершает только эту функцию.",
@@ -603,8 +603,8 @@ command /bonus:
     name: { ru: "Заготовки options", en: "Options" },
     syntax: [
       "options:",
-      "<имя>: <значение>",
-      "{@<имя>}"
+      "<name>: <value>",
+      "{@<name>}"
     ],
     desc: {
       ru: "Заготовки файла, как в Skript. Имя — буквы, цифры, _ и -. Значение подставляется вместо `{@имя}` до разбора строки, в том числе внутри кавычек и в других заготовках. Неизвестное `{@имя}` — ошибка в журнале.",
@@ -630,13 +630,14 @@ command /buy_diamond:
     id: "struct-if", category: "structures",
     name: { ru: "Условие if / else", en: "if / else" },
     syntax: [
-      "if <условие>:",
-      "else if <условие>:",
+      "if <condition>:",
+      "else if <condition>:",
+      "elif <condition>:",
       "else:"
     ],
     desc: {
-      ru: "Выполняет вложенные действия, если условие верно. `else:` и `else if` пишутся на том же отступе сразу после блока. Можно вкладывать. Несколько проверок в одной строке — через `and` и `or` (`and` связывается теснее).",
-      en: "Runs the nested actions when the condition is true. `else:` and `else if` go at the same indent right after the block. Can be nested. Several checks in one line use `and` and `or` (`and` binds tighter)."
+      ru: "Выполняет вложенные действия, если условие верно. `else:`, `else if` и `elif` пишутся на том же отступе сразу после блока. Можно также писать несколько независимых `if:` подряд — каждое проверится отдельно. Несколько проверок в одной строке — через `and` и `or` (`and` связывается теснее).",
+      en: "Runs the nested actions when the condition is true. `else:`, `else if`, and `elif` go at the same indent right after the block. Consecutive independent `if:` blocks also work sequentially without needing `else if`. Several checks in one line use `and` and `or` (`and` binds tighter)."
     },
     example: `# Цепочка if / else if / else
 command /rank:
@@ -656,9 +657,9 @@ if player is alive and {role::%player%} is "mage" or "archer":
     id: "struct-every", category: "structures",
     name: { ru: "Таймер every", en: "every timer" },
     syntax: [
-      "every <число> seconds:",
-      "every <число> minutes:",
-      "every <число> ticks:",
+      "every <number> seconds:",
+      "every <number> minutes:",
+      "every <number> ticks:",
       "every second:",
       "every minute:",
       "every tick:"
@@ -687,9 +688,9 @@ every 4 ticks:
     id: "struct-wait", category: "structures",
     name: { ru: "Пауза wait", en: "wait" },
     syntax: [
-      "wait <число> seconds",
-      "wait <число> ticks",
-      "wait <число> minutes"
+      "wait <number> seconds",
+      "wait <number> ticks",
+      "wait <number> minutes"
     ],
     desc: {
       ru: "Приостанавливает выполнение строк **ниже на том же отступе** на указанное время (без двоеточия). Единицы времени: `tick`/`ticks`, `second`/`seconds`, `minute`/`minutes` (максимум 5 минут). Число может быть `{переменной}` или выражением. Код вне текущего блока не ждёт. Если игрок вышел с сервера во время паузы — остаток не выполнится. `loop-player` после паузы не сохраняется.",
@@ -716,7 +717,7 @@ command /blink:
   {
     id: "struct-chance", category: "structures",
     name: { ru: "Шанс", en: "Chance" },
-    syntax: ["chance of <число>%:"],
+    syntax: ["chance of <number>%:"],
     desc: {
       ru: "Вложенные действия выполняются с шансом 0–100. Знак `%` можно не писать. Число — литерал, `{переменная}` или выражение.",
       en: "The nested actions run with a 0–100 chance. The `%` sign is optional. The number is a literal, a `{variable}` or an expression."
@@ -739,8 +740,8 @@ on kill:
     id: "struct-loop", category: "structures",
     name: { ru: "Цикл", en: "Loop" },
     syntax: [
-      "loop <цель>:",
-      "loop {<имя>::*}:"
+      "loop <target>:",
+      "loop {<name>::*}:"
     ],
     desc: {
       ru: "`loop <цель>:` — для каждого игрока. Внутри `loop-player` и `%loop-player%`. `loop {имя::*}:` — по прямым индексам списка: `%loop-index%` — ключ, `%loop-value%` — значение. `player` остаётся тем, кто вызвал скрипт. Каждый проход тратит шаги `maxScriptSteps`.",
@@ -899,7 +900,7 @@ define item custom:key:       # -> custom:key
   {
     id: "struct-comment", category: "structures",
     name: { ru: "Комментарий и отступы", en: "Comments and indentation" },
-    syntax: ["# комментарий"],
+    syntax: ["# comment"],
     desc: {
       ru: "Строка, начинающаяся с `#`, — комментарий. Блоки верхнего уровня (`on`, `command`, `define`, `every`) пишутся без отступа и заканчиваются двоеточием, действия — с отступом. В примерах отступ — Tab; один Tab равен четырём пробелам, пробелы тоже понимаются. Ошибка в строке не ломает файл: строка пропускается, ошибка видна в логе и при `/sc reload`. Файлы — UTF-8, `*.sc`; файл с именем на `-` выключен. Старые `*.sk` при запуске мода переименовываются в `*.sc`.",
       en: "A line starting with `#` is a comment. Top-level blocks (`on`, `command`, `define`, `every`) have no indent and end with a colon; actions are indented. Examples use Tab; one Tab equals four spaces, and spaces still work. An error in one line does not break the file: the line is skipped and reported in the log and on `/sc reload`. Files are UTF-8 `*.sc`; a file whose name starts with `-` is disabled. Old `*.sk` files are renamed to `*.sc` when the mod starts."
@@ -917,7 +918,7 @@ command /demo:
   {
     id: "eff-set-var", category: "effects",
     name: { ru: "Записать переменную", en: "Set variable" },
-    syntax: ["set {<имя>} to <значение>"],
+    syntax: ["set {<name>} to <value>"],
     desc: {
       ru: "Записывает значение (число, \"текст\", true/false или другую `{переменную}`). Текст с пробелами — в кавычках. `set {a} to {не_заданная}` удаляет `{a}`.",
       en: "Stores a value (number, \"text\", true/false or another `{variable}`). Text with spaces must be quoted. `set {a} to {unset}` deletes `{a}`."
@@ -936,9 +937,9 @@ set {backup::%player%} to {coins::%player%}`,
     id: "eff-add-var", category: "effects",
     name: { ru: "Прибавить к переменной", en: "Add to variable" },
     syntax: [
-      "add <значение> to {<имя>}",
-      "add <значение> {<имя>}",
-      "add <значение> to {<имя>::*}"
+      "add <value> to {<name>}",
+      "add <value> {<name>}",
+      "add <value> to {<name>::*}"
     ],
     desc: {
       ru: "Число к числу: незаданная переменная считается 0. Текст дописывается в конец. `{список::*}` — список, не число: элемент кладётся под следующим номером (1, 2, 3…). Слово `to` можно не писать, если сразу после значения стоит переменная. В значение годится текст, `player` (имя), `loop-player`, `targeted block`, `player's tool` и локация.",
@@ -959,9 +960,9 @@ add %player% to {queue::*}`,
     id: "eff-remove-var", category: "effects",
     name: { ru: "Отнять от переменной", en: "Remove from variable" },
     syntax: [
-      "remove <значение> from {<имя>}",
-      "remove <значение> {<имя>}",
-      "remove <значение> from {<имя>::*}"
+      "remove <value> from {<name>}",
+      "remove <value> {<name>}",
+      "remove <value> from {<name>::*}"
     ],
     desc: {
       ru: "Из числа вычитает. Из текста вырезает первое вхождение. Из списка `{список::*}` убирает одно равное значение. Слово `from` можно не писать, если сразу после значения стоит переменная.",
@@ -981,9 +982,9 @@ remove %player% from {queue::*}`,
     id: "eff-delete-var", category: "effects",
     name: { ru: "Удалить переменную", en: "Delete variable" },
     syntax: [
-      "delete {<имя>}",
-      "clear {<имя>}",
-      "delete {<имя>::*}"
+      "delete {<name>}",
+      "clear {<name>}",
+      "delete {<name>::*}"
     ],
     desc: {
       ru: "Удаляет переменную (после этого `is not set`). `delete {list::*}` удаляет все прямые индексы, сам список отдельно не хранится.",
@@ -1001,9 +1002,9 @@ delete {bag::%player%::*}`,
     id: "eff-nbt", category: "nbt",
     name: { ru: "Записать NBT", en: "Set NBT" },
     syntax: [
-      "set nbt \"<путь>\" of <сущность|игрок|{переменная}> to <значение>",
-      "set nbt \"<путь>\" of targeted entity [of <игрок>] to <значение>",
-      "set nbt \"<путь>\" of targeted block [of <игрок>] to <значение>"
+      "set nbt \"<path>\" of <entity|player|{variable}> to <value>",
+      "set nbt \"<path>\" of targeted entity [of <player>] to <value>",
+      "set nbt \"<path>\" of targeted block [of <player>] to <value>"
     ],
     desc: {
       ru: "Пишет NBT-тег сущности, игрока, переменной (имя/UUID) или блока в прицеле. Путь как в `/data`: `CustomName`, `Items[0].id`. Число пишется числом, `true`/`false` — байтом, текст — строкой, `{...}` и `[...]` — как SNBT. У блока без данных будет ошибка. Весь тег целиком: `%nbt of targeted entity%`, один путь: `%nbt CustomName of targeted entity%`.",
@@ -1024,9 +1025,9 @@ send "%nbt CustomName of targeted entity%" to player`,
     id: "eff-nbt-remove", category: "nbt",
     name: { ru: "Стереть NBT", en: "Remove NBT" },
     syntax: [
-      "remove nbt \"<путь>\" of <сущность|игрок|{переменная}>",
-      "remove nbt \"<путь>\" of targeted entity [of <игрок>]",
-      "remove nbt \"<путь>\" of targeted block [of <игрок>]"
+      "remove nbt \"<path>\" of <entity|player|{variable}>",
+      "remove nbt \"<path>\" of targeted entity [of <player>]",
+      "remove nbt \"<path>\" of targeted block [of <player>]"
     ],
     desc: {
       ru: "Стирает один NBT-путь у сущности, игрока, переменной или блока в прицеле. Путь как в `/data`: `CustomName`, `Items[0].id`. У блока без данных будет ошибка.",
@@ -1041,9 +1042,9 @@ remove nbt "Lock" of targeted block`,
     id: "eff-send", category: "effects",
     name: { ru: "Сообщение игрокам", en: "Send message" },
     syntax: [
-      "send \"<текст>\"",
-      "send \"<текст>\" to <цель>",
-      "message \"<текст>\" to <цель>"
+      "send \"<text>\"",
+      "send \"<text>\" to <target>",
+      "message \"<text>\" to <target>"
     ],
     desc: {
       ru: "Личное сообщение игрокам цели (без `to` — игроку из контекста). Поддерживает плейсхолдеры, `{переменные}`, `{@заготовку}` и цвета `&`. Кавычка внутри текста пишется дважды: `send \"оружие \"\"karabin\"\" старое\" to player`. Плейсхолдеры считаются от вызвавшего, а не от получателя.",
@@ -1063,7 +1064,7 @@ send "&cРядом враг!" to other players in radius 20 of player`,
   {
     id: "eff-broadcast", category: "effects",
     name: { ru: "Сообщение всем", en: "Broadcast" },
-    syntax: ["broadcast \"<текст>\""],
+    syntax: ["broadcast \"<text>\""],
     desc: {
       ru: "Сообщение в чат всем игрокам сервера.",
       en: "A chat message to every player on the server."
@@ -1076,7 +1077,7 @@ broadcast "&a%player% &7выиграл турнир и получил &e500 мо
   {
     id: "eff-reply", category: "effects",
     name: { ru: "Ответ вызвавшему", en: "Reply" },
-    syntax: ["reply \"<текст>\""],
+    syntax: ["reply \"<text>\""],
     desc: {
       ru: "Ответ тому, кто запустил команду — работает и из консоли (где `player` нет).",
       en: "Replies to whoever ran the command — works from the console too (where there is no `player`)."
@@ -1096,8 +1097,8 @@ command /addcoins <text> <integer>:
     id: "eff-title", category: "effects",
     name: { ru: "Титры", en: "Title" },
     syntax: [
-      "send title \"<текст>\" to <цель>",
-      "send title \"<текст>\" with subtitle \"<текст>\" to <цель>"
+      "send title \"<text>\" to <target>",
+      "send title \"<text>\" with subtitle \"<text>\" to <target>"
     ],
     desc: {
       ru: "Большой текст по центру экрана (0.5 с появление, 3.5 с показ, 1 с исчезновение).",
@@ -1114,8 +1115,8 @@ send title "&cБОСС ПОЯВИЛСЯ" to all players`,
     id: "eff-actionbar", category: "effects",
     name: { ru: "Строка над хотбаром", en: "Action bar" },
     syntax: [
-      "send action bar \"<текст>\" to <цель>",
-      "send actionbar \"<текст>\" to <цель>"
+      "send action bar \"<text>\" to <target>",
+      "send actionbar \"<text>\" to <target>"
     ],
     desc: {
       ru: "Короткий текст над панелью быстрого доступа.",
@@ -1130,9 +1131,9 @@ send actionbar "&c❤ %health%/%max_health%  &7|  &e⚡ %food%/20" to all player
     id: "eff-sound", category: "effects",
     name: { ru: "Звук", en: "Play sound" },
     syntax: [
-      "play sound <id звука> to <цель>",
-      "play sound <id> to <цель> with volume <громкость>",
-      "play sound <id> to <цель> with volume <громкость> pitch <высота>"
+      "play sound <sound_id> to <target>",
+      "play sound <id> to <target> with volume <volume>",
+      "play sound <id> to <target> with volume <volume> pitch <pitch>"
     ],
     desc: {
       ru: "Проигрывает звук лично указанным игрокам (другие не слышат). Поддерживаются все ванильные звуки (`entity.player.levelup`, `entity.experience_orb.pickup`, `ui.button.click`, `block.anvil.land`, `entity.ender_dragon.growl`, `block.note_block.pling`), звуки модов (`mod:sound`) и кастомные `.ogg` из `scriptcraft/resources/assets/<ns>/sounds.json`. Параметры: `volume` — громкость `0`–`10` (по умолчанию `1`), `pitch` — высота `0.5`–`2` (по умолчанию `1`).",
@@ -1151,11 +1152,11 @@ play sound mypack:victory_fanfare to player with volume 0.9 pitch 1.0`,
     id: "eff-give-item", category: "effects",
     name: { ru: "Выдать предмет", en: "Give item" },
     syntax: [
-      "give <цель> <предмет> [<количество>]",
-      "give <цель> <количество> <предмет> [named|with name \"...\"] [with lore \"...\"] [with nbt {...}]",
-      "give <цель> <предмет>{<nbt>} [<количество>]",
-      "give <цель> player's tool",
-      "give <цель> {<переменная>}"
+      "give <target> <item> [<amount>]",
+      "give <target> <amount> <item> [named|with name \"...\"] [with lore \"...\"] [with nbt {...}]",
+      "give <target> <item>{<nbt>} [<amount>]",
+      "give <target> player's tool",
+      "give <target> {<variable>}"
     ],
     desc: {
       ru: "Выдаёт предмет (если инвентарь полон — бросает рядом). В качестве цели можно использовать игрока, `loop-player`, `targeted player [of loop-player]` или `{переменную}` (`give {test::%loop-player%} stick 1`). Поддерживаются глобальные модификаторы предметов: `named \"...\"` / `with name \"...\"`, `with lore \"...\"` (несколько строк через `%nl%` или запятую) и `with nbt {...}` (либо SNBT прямо в id `diamond_sword{Unbreakable:1b}`). Те же модификаторы работают в `set slot` и `drop`.",
@@ -1174,9 +1175,9 @@ give player tacz:modern_kinetic_gun{GunId:"tacz:glock_17"} 1`,
     id: "eff-set-slot", category: "effects",
     name: { ru: "Слот инвентаря", en: "Inventory slot" },
     syntax: [
-      "set slot <слот> of <цель|'s inventory> to [<количество>] <предмет> [named|with name \"...\"] [with lore \"...\"] [with nbt {...}]",
-      "set slot hotbar <1-9> of <цель> to <предмет>",
-      "clear slot <слот> of <цель>"
+      "set slot <slot> of <target|'s inventory> to [<amount>] <item> [named|with name \"...\"] [with lore \"...\"] [with nbt {...}]",
+      "set slot hotbar <1-9> of <target> to <item>",
+      "clear slot <slot> of <target>"
     ],
     desc: {
       ru: "Кладёт один стак в слот. Поддерживает любую цель, включая `{переменную}` и `{test::%player%}'s inventory`. Номера 0–8 — хотбар, 9–35 — инвентарь, 36 ботинки, 37 штаны, 38 нагрудник, 39 шлем, 40 левая рука. Доступны `named` / `with name`, `with lore` и `with nbt {тег}`.",
@@ -1196,12 +1197,12 @@ clear slot hotbar 9 of {test::%player%}'s inventory`,
     id: "eff-teleport", category: "effects",
     name: { ru: "Телепорт", en: "Teleport" },
     syntax: [
-      "teleport <цель> to <x> <y> <z>",
-      "teleport <цель> to <цель>",
-      "teleport <цель> to <локация>",
-      "teleport <цель> to spawn",
-      "teleport <цель> to world spawn",
-      "tp <цель> to ..."
+      "teleport <target> to <x> <y> <z>",
+      "teleport <target> to <target>",
+      "teleport <target> to <location>",
+      "teleport <target> to spawn",
+      "teleport <target> to world spawn",
+      "tp <target> to ..."
     ],
     desc: {
       ru: "Телепорт по координатам (в текущем мире игрока; запятые между числами можно писать), к первому игроку второй цели (в его мир, с его поворотом) или в локацию: `player's location`, `location of targeted block`, `{дом}`. `to spawn` — точка возрождения, `to world spawn` — общий спавн обычного мира. Пустая вторая цель — ничего.",
@@ -1223,8 +1224,8 @@ tp player to world spawn`,
     id: "eff-open-screen", category: "effects",
     name: { ru: "Открыть экран", en: "Open screen" },
     syntax: [
-      "open screen \"<заголовок>\":",
-      "open screen \"<заголовок>\" to <цель>:"
+      "open screen \"<title>\":",
+      "open screen \"<title>\" to <target>:"
     ],
     desc: {
       ru: "Открывает игрокам кастомный экран (GUI) с перечисленными ниже элементами: `text`, `button`, `slot`, `image`, `bar`, `hotbar`, `list`, `input`, `slider`, `toggle`. У каждого элемента поддерживаются `at X Y`, `anchor`, `size WxH`, `layer N`, `id <имя>`, `hidden`, `tooltip \"...\"`, а также дизайн `design nanovg` (или `vanilla`), шрифт `font \"default|alt|illageralt|uniform|файл.ttf\"`, выравнивание текста `align left|center|right`, `valign top|middle|bottom` и граница переноса `wrap <пиксели>`. См. категории «Экраны (GUI)» и «UI / HUD».",
@@ -1242,8 +1243,8 @@ tp player to world spawn`,
     id: "eff-heal", category: "effects",
     name: { ru: "Вылечить", en: "Heal" },
     syntax: [
-      "heal <цель>",
-      "heal <цель> by <число>"
+      "heal <target>",
+      "heal <target> by <number>"
     ],
     desc: {
       ru: "Полностью восстанавливает здоровье или добавляет указанное количество (4 = два сердца).",
@@ -1260,7 +1261,7 @@ heal players in radius 10 of player by {heal_power}`,
   {
     id: "eff-damage", category: "effects",
     name: { ru: "Урон", en: "Damage" },
-    syntax: ["damage <цель> by <число>"],
+    syntax: ["damage <target> by <number>"],
     desc: {
       ru: "Обычный урон: учитывает броню и режим игры (в креативе не действует).",
       en: "Generic damage: armour and game mode apply (no effect in creative)."
@@ -1274,8 +1275,8 @@ damage other players in radius 5 of player by 6`,
     id: "eff-set-health", category: "effects",
     name: { ru: "Задать здоровье", en: "Set health" },
     syntax: [
-      "set health of <цель> to <число>",
-      "set player's health to <число>"
+      "set health of <target> to <number>",
+      "set player's health to <number>"
     ],
     desc: {
       ru: "Ставит здоровье (от 0 до максимума игрока).",
@@ -1290,8 +1291,8 @@ set player's health to 6`,
     id: "eff-feed", category: "effects",
     name: { ru: "Накормить", en: "Feed" },
     syntax: [
-      "feed <цель>",
-      "feed <цель> by <число>"
+      "feed <target>",
+      "feed <target> by <number>"
     ],
     desc: {
       ru: "Без числа — голод и насыщение на максимум (20); с числом — прибавляет голод.",
@@ -1308,10 +1309,10 @@ feed all players by 6`,
     id: "eff-set-food", category: "effects",
     name: { ru: "Голод", en: "Food level" },
     syntax: [
-      "set food level of <цель> to <число>",
-      "set hunger of <цель> to <число>",
-      "set player's food level to <число>",
-      "set player's hunger to <число>"
+      "set food level of <target> to <number>",
+      "set hunger of <target> to <number>",
+      "set player's food level to <number>",
+      "set player's hunger to <number>"
     ],
     desc: {
       ru: "Ставит голод, 0–20. `hunger` — то же, что `food level`.",
@@ -1326,8 +1327,8 @@ set player's hunger to 6`,
     id: "eff-set-saturation", category: "effects",
     name: { ru: "Насыщение", en: "Saturation" },
     syntax: [
-      "set saturation of <цель> to <число>",
-      "set player's saturation to <число>"
+      "set saturation of <target> to <number>",
+      "set player's saturation to <number>"
     ],
     desc: {
       ru: "Ставит насыщение. Оно не бывает больше текущего голода — так устроена ванилла.",
@@ -1341,7 +1342,7 @@ set saturation of player to 10`,
   {
     id: "eff-kill", category: "effects",
     name: { ru: "Убить", en: "Kill" },
-    syntax: ["kill <цель>"],
+    syntax: ["kill <target>"],
     desc: {
       ru: "Убивает игроков цели.",
       en: "Kills the target players."
@@ -1354,7 +1355,7 @@ kill players in radius 5 of player`,
   {
     id: "eff-ignite", category: "effects",
     name: { ru: "Поджечь", en: "Ignite" },
-    syntax: ["ignite <цель> for <число> seconds"],
+    syntax: ["ignite <target> for <number> seconds"],
     desc: {
       ru: "Поджигает игроков цели на N секунд (1–3600).",
       en: "Sets the target players on fire for N seconds (1–3600)."
@@ -1367,7 +1368,7 @@ ignite targeted player for 10 seconds`,
   {
     id: "eff-extinguish", category: "effects",
     name: { ru: "Потушить", en: "Extinguish" },
-    syntax: ["extinguish <цель>"],
+    syntax: ["extinguish <target>"],
     desc: {
       ru: "Тушит игроков цели.",
       en: "Puts out the fire on the target players."
@@ -1381,7 +1382,7 @@ extinguish all players`,
     id: "eff-clear-inventory", category: "effects",
     name: { ru: "Очистить инвентарь", en: "Clear inventory" },
     syntax: [
-      "clear inventory of <цель>",
+      "clear inventory of <target>",
       "clear player's inventory"
     ],
     desc: {
@@ -1397,9 +1398,9 @@ clear player's inventory`,
     id: "eff-gamemode", category: "effects",
     name: { ru: "Режим игры", en: "Game mode" },
     syntax: [
-      "set gamemode of <цель> to <режим>",
-      "set game mode of <цель> to <режим>",
-      "set player's gamemode to <режим>"
+      "set gamemode of <target> to <mode>",
+      "set game mode of <target> to <mode>",
+      "set player's gamemode to <mode>"
     ],
     desc: {
       ru: "Меняет игровой режим цели. Все допустимые варианты и сокращения:\n• `survival` / `s` / `0` — выживание\n• `creative` / `c` / `1` — творческий\n• `adventure` / `a` / `2` — приключение\n• `spectator` / `sp` / `3` — наблюдатель",
@@ -1415,9 +1416,9 @@ set game mode of arg-1 to spectator`,
     id: "eff-flying", category: "effects",
     name: { ru: "Полёт", en: "Flying" },
     syntax: [
-      "set flying of <цель> to true",
-      "set flying of <цель> to false",
-      "set flight of <цель> to true",
+      "set flying of <target> to true",
+      "set flying of <target> to false",
+      "set flight of <target> to true",
       "set player's flying to false"
     ],
     desc: {
@@ -1439,8 +1440,8 @@ command /fly:
     id: "eff-give-effect", category: "effects",
     name: { ru: "Эффект зелья", en: "Potion effect" },
     syntax: [
-      "give <цель> effect <id> for <число> seconds",
-      "give <цель> effect <id> for <число> seconds level <число>"
+      "give <target> effect <id> for <number> seconds",
+      "give <target> effect <id> for <number> seconds level <number>"
     ],
     desc: {
       ru: "Накладывает эффект зелья. `level 1` — I (по умолчанию), `level 2` — II и т.д. Единицы: `seconds`, `second`, `secs`, `sec`. Популярные ванильные id: `speed`, `slowness`, `haste`, `mining_fatigue`, `strength`, `instant_health`, `instant_damage`, `jump_boost`, `nausea`, `regeneration`, `resistance`, `fire_resistance`, `water_breathing`, `invisibility`, `blindness`, `night_vision`, `hunger`, `weakness`, `poison`, `wither`, `health_boost`, `absorption`, `saturation`, `glowing`, `levitation`, `luck`, `slow_falling`, `conduit_power`, `dolphins_grace`, `darkness`, а также модовые `othermod:frost`.",
@@ -1455,7 +1456,7 @@ give @a[distance=..10] effect regeneration for 10 seconds level 2`,
   {
     id: "eff-remove-effect", category: "effects",
     name: { ru: "Снять эффект", en: "Remove effect" },
-    syntax: ["remove effect <id> from <цель>"],
+    syntax: ["remove effect <id> from <target>"],
     desc: {
       ru: "Снимает один эффект зелья.",
       en: "Removes one potion effect."
@@ -1469,8 +1470,8 @@ remove effect invisibility from all players`,
     id: "eff-clear-effects", category: "effects",
     name: { ru: "Снять все эффекты", en: "Clear effects" },
     syntax: [
-      "clear effects of <цель>",
-      "clear all effects of <цель>"
+      "clear effects of <target>",
+      "clear all effects of <target>"
     ],
     desc: {
       ru: "Снимает все эффекты зелий. `clear all effects` — то же самое.",
@@ -1485,8 +1486,8 @@ clear all effects of all players`,
     id: "eff-xp", category: "effects",
     name: { ru: "Дать опыт", en: "Give experience" },
     syntax: [
-      "give <число> xp to <цель>",
-      "give <число> experience to <цель>"
+      "give <number> xp to <target>",
+      "give <number> experience to <target>"
     ],
     desc: {
       ru: "Добавляет очки опыта, не уровни. Число может быть отрицательным.",
@@ -1501,8 +1502,8 @@ give -25 experience to player`,
     id: "eff-give-levels", category: "effects",
     name: { ru: "Дать уровни", en: "Give levels" },
     syntax: [
-      "give <число> levels to <цель>",
-      "give <число> level to <цель>"
+      "give <number> levels to <target>",
+      "give <number> level to <target>"
     ],
     desc: {
       ru: "Прибавляет уровни опыта. Число может быть отрицательным.",
@@ -1517,10 +1518,10 @@ give -1 level to player`,
     id: "eff-set-xp", category: "effects",
     name: { ru: "Задать уровень", en: "Set experience level" },
     syntax: [
-      "set xp level of <цель> to <число>",
-      "set level of <цель> to <число>",
-      "set player's xp level to <число>",
-      "set player's level to <число>"
+      "set xp level of <target> to <number>",
+      "set level of <target> to <number>",
+      "set player's xp level to <number>",
+      "set player's level to <number>"
     ],
     desc: {
       ru: "Ставит уровень опыта. `level` — то же, что `xp level`.",
@@ -1534,7 +1535,7 @@ set player's level to 0`,
   {
     id: "eff-console-command", category: "effects",
     name: { ru: "Команда от консоли", en: "Console command" },
-    syntax: ["execute console command \"<команда>\""],
+    syntax: ["execute console command \"<command>\""],
     desc: {
       ru: "Выполняет команду с правами **консоли** (`/` в начале не обязателен). Выключается `allowCommandEffects = false`. Не подставляйте сюда `%args%` в командах для обычных игроков. Из эффект-команд в чате — только операторам.",
       en: "Runs a command with **console** permissions (leading `/` optional). Disabled by `allowCommandEffects = false`. Never put `%args%` here in commands available to regular players. From chat effect commands — operators only."
@@ -1549,7 +1550,7 @@ command /day:
   {
     id: "eff-player-command", category: "effects",
     name: { ru: "Команда от игрока", en: "Make player run command" },
-    syntax: ["make <цель> execute command \"<команда>\""],
+    syntax: ["make <target> execute command \"<command>\""],
     desc: {
       ru: "Каждый игрок цели выполняет команду со своими правами. Выключается `allowCommandEffects = false`.",
       en: "Each target player runs the command with their own permissions. Disabled by `allowCommandEffects = false`."
@@ -1563,9 +1564,9 @@ make all players execute command "me готов к игре!"`,
     id: "eff-kick", category: "effects",
     name: { ru: "Кикнуть", en: "Kick" },
     syntax: [
-      "kick <цель>",
-      "kick <цель> due to \"<причина>\"",
-      "kick <цель> because \"<причина>\""
+      "kick <target>",
+      "kick <target> due to \"<reason>\"",
+      "kick <target> because \"<reason>\""
     ],
     desc: {
       ru: "Отключает игроков цели. Без причины сообщение — `Kicked`.",
@@ -1583,10 +1584,10 @@ kick targeted player because "Нарушение правил"`,
     id: "eff-ban", category: "effects",
     name: { ru: "Забанить", en: "Ban" },
     syntax: [
-      "ban <цель>",
-      "ban <цель> due to \"<причина>\"",
-      "ban <цель> because \"<причина>\"",
-      "ban <цель> for \"<причина>\""
+      "ban <target>",
+      "ban <target> due to \"<reason>\"",
+      "ban <target> because \"<reason>\"",
+      "ban <target> for \"<reason>\""
     ],
     desc: {
       ru: "Пишет игрока в бан-лист сервера и отключает, если он онлайн. Без причины сообщение — `Banned`. Имя оффлайн банится, только если этот профиль уже заходил на сервер. `kick` по-прежнему только отключает и не пишет в бан-лист.",
@@ -1609,14 +1610,14 @@ command /banoffline <text>:
     id: "eff-lp-permission", category: "effects",
     name: { ru: "Право LuckPerms", en: "LuckPerms permission" },
     syntax: [
-      "set permission <узел> of <цель> to true|false [for <число> seconds|minutes|hours|days]",
-      "add permission <узел> to <цель> [for <число> seconds|minutes|hours|days]",
-      "give permission <узел> to <цель>",
-      "remove permission <узел> from <цель>",
-      "clear permissions of <цель>",
-      "add permission <узел> to group <имя> [for <срок>]",
-      "remove permission <узел> from group <имя>",
-      "set permission <узел> of group <имя> to true|false [for <срок>]"
+      "set permission <node> of <target> to true|false [for <number> seconds|minutes|hours|days]",
+      "add permission <node> to <target> [for <number> seconds|minutes|hours|days]",
+      "give permission <node> to <target>",
+      "remove permission <node> from <target>",
+      "clear permissions of <target>",
+      "add permission <node> to group <name> [for <duration>]",
+      "remove permission <node> from group <name>",
+      "set permission <node> of group <name> to true|false [for <duration>]"
     ],
     desc: {
       ru: "Управляет правами LuckPerms для игрока (онлайн или оффлайн) или для группы (`group \"vip\"`). В конце можно указать срок действия: `for <число> seconds|minutes|hours|days`. `set ... to false` записывает явный запрет. `clear permissions of <цель>` стирает обычные и regex-права, группы не трогает.",
@@ -1638,12 +1639,12 @@ set permission "server.beta" of group "tester" to true for 7 days`,
     id: "eff-lp-group", category: "effects",
     name: { ru: "Группа LuckPerms", en: "LuckPerms group" },
     syntax: [
-      "add group <имя> to <цель>",
-      "give group <имя> to <цель>",
-      "remove group <имя> from <цель>",
-      "set group of <цель> to <имя>",
-      "set primary group of <цель> to <имя>",
-      "clear groups of <цель>"
+      "add group <name> to <target>",
+      "give group <name> to <target>",
+      "remove group <name> from <target>",
+      "set group of <target> to <name>",
+      "set primary group of <target> to <name>",
+      "clear groups of <target>"
     ],
     desc: {
       ru: "Добавляет или снимает наследование группы. `set group` и `set primary group` делают группу основной и добавляют её в наследование. `clear groups` снимает наследование и ставит основную группу `default`. Имя приводится к нижнему регистру. Срок — `for <число> days` (и seconds, minutes, hours). Оффлайн-имя пишется, если профиль уже есть на сервере.",
@@ -1660,10 +1661,10 @@ clear groups of player`,
     id: "eff-lp-prefix", category: "effects",
     name: { ru: "Префикс LuckPerms", en: "LuckPerms prefix" },
     syntax: [
-      "set prefix of <цель> to <текст>",
-      "add prefix <текст> to <цель>",
-      "remove prefix of <цель>",
-      "clear prefixes of <цель>"
+      "set prefix of <target> to <text>",
+      "add prefix <text> to <target>",
+      "remove prefix of <target>",
+      "clear prefixes of <target>"
     ],
     desc: {
       ru: "Префикс в чате LuckPerms. Цвета `&` работают. Приоритет по умолчанию 100: `with priority 200`. `set` без приоритета заменяет все префиксы, с приоритетом — только этот вес. `add` не стирает остальные. `remove` без приоритета стирает все, с приоритетом — один вес. Срок и приоритет можно писать в любом порядке: `for 1 hour with priority 10`.",
@@ -1681,10 +1682,10 @@ clear prefixes of player`,
     id: "eff-lp-suffix", category: "effects",
     name: { ru: "Суффикс LuckPerms", en: "LuckPerms suffix" },
     syntax: [
-      "set suffix of <цель> to <текст>",
-      "add suffix <текст> to <цель>",
-      "remove suffix of <цель>",
-      "clear suffixes of <цель>"
+      "set suffix of <target> to <text>",
+      "add suffix <text> to <target>",
+      "remove suffix of <target>",
+      "clear suffixes of <target>"
     ],
     desc: {
       ru: "Суффикс LuckPerms. Те же правила, что у префикса: цвета `&`, `with priority`, `for <срок>`, `set` заменяет, `add` добавляет, `clear suffixes` стирает все.",
@@ -1700,9 +1701,9 @@ clear suffixes of player`,
     id: "eff-lp-meta", category: "effects",
     name: { ru: "Meta LuckPerms", en: "LuckPerms meta" },
     syntax: [
-      "set meta <ключ> of <цель> to <значение>",
-      "remove meta <ключ> of <цель>",
-      "clear meta of <цель>"
+      "set meta <key> of <target> to <value>",
+      "remove meta <key> of <target>",
+      "clear meta of <target>"
     ],
     desc: {
       ru: "Произвольная meta-запись LuckPerms. Ключ и значение — выражения. `clear meta` стирает все meta-ключи игрока и не трогает префикс, суффикс и группы.",
@@ -1718,7 +1719,7 @@ remove meta "chat_color" of player`,
   {
     id: "eff-op", category: "effects",
     name: { ru: "Сделать оператором", en: "Op" },
-    syntax: ["op <цель>"],
+    syntax: ["op <target>"],
     desc: {
       ru: "Добавляет игрока в список операторов сервера. Права применяются сразу.",
       en: "Adds the player to the server operator list. Permissions apply immediately."
@@ -1733,7 +1734,7 @@ command /grantop <player>:
   {
     id: "eff-deop", category: "effects",
     name: { ru: "Снять оператора", en: "Deop" },
-    syntax: ["deop <цель>"],
+    syntax: ["deop <target>"],
     desc: {
       ru: "Убирает игрока из списка операторов сервера. Права применяются сразу.",
       en: "Removes the player from the server operator list. Permissions apply immediately."
@@ -1749,8 +1750,8 @@ command /revokeop <player>:
     id: "eff-say", category: "effects",
     name: { ru: "Сказать в чат", en: "Say" },
     syntax: [
-      "make <цель> say \"<текст>\"",
-      "make <цель> chat \"<текст>\""
+      "make <target> say \"<text>\"",
+      "make <target> chat \"<text>\""
     ],
     desc: {
       ru: "Показывает строку в чате как сообщение этого игрока. `chat` — то же, что `say`.",
@@ -1764,7 +1765,7 @@ make targeted player chat "Я сдаюсь!"`,
   {
     id: "eff-log", category: "effects",
     name: { ru: "Записать в лог", en: "Log" },
-    syntax: ["log \"<текст>\""],
+    syntax: ["log \"<text>\""],
     desc: {
       ru: "Пишет строку в лог сервера (`[Script]`). Игроки её не видят.",
       en: "Writes the line to the server log (`[Script]`). Players do not see it."
@@ -1821,7 +1822,7 @@ on break:
       "set time to noon",
       "set time to night",
       "set time to midnight",
-      "set time to <тики>"
+      "set time to <ticks>"
     ],
     desc: {
       ru: "Устанавливает время суток во всех мирах. Именованные значения: `day` (`1000` тиков — утро), `noon` (`6000` — полдень), `night` (`13000` — ночь), `midnight` (`18000` — полночь). Также можно указать любое число тиков от `0` до `24000` (например `12000` — закат).",
@@ -1842,8 +1843,8 @@ set time to 12000   # закат`,
       "set weather to rain",
       "set weather to thunder",
       "set weather to storm",
-      "set weather to rain for <секунды> seconds",
-      "set weather to thunder for <секунды> seconds"
+      "set weather to rain for <seconds> seconds",
+      "set weather to thunder for <seconds> seconds"
     ],
     desc: {
       ru: "Меняет погоду во всех мирах. Все допустимые варианты: `clear` / `sun` (ясно), `rain` (дождь), `thunder` / `storm` (гроза). С хвостом `for <N> seconds` задаётся длительность погоды.",
@@ -1859,9 +1860,9 @@ set weather to storm for 60 seconds`,
     id: "eff-lightning", category: "effects",
     name: { ru: "Молния", en: "Lightning" },
     syntax: [
-      "strike lightning at <цель>",
+      "strike lightning at <target>",
       "strike lightning at <x> <y> <z>",
-      "strike lightning at <локация>"
+      "strike lightning at <location>"
     ],
     desc: {
       ru: "Бьёт молнией по игрокам цели, по координатам или по локации (`location of targeted block`, `{дом}`). Координаты — в мире игрока из контекста, иначе в обычном мире.",
@@ -1877,9 +1878,9 @@ strike lightning at 0 64 0`,
     id: "eff-set-block", category: "effects",
     name: { ru: "Поставить блок", en: "Set block" },
     syntax: [
-      "set block at <x> <y> <z> to <блок>",
-      "set block at <локация> to <блок>",
-      "set block at targeted block to <блок>"
+      "set block at <x> <y> <z> to <block>",
+      "set block at <location> to <block>",
+      "set block at targeted block to <block>"
     ],
     desc: {
       ru: "Ставит блок в состоянии по умолчанию. Координаты без локации — мир игрока из контекста, иначе обычный мир. `<блок>` — id (`stone`, `minecraft:glass`, `{блок}`) или параметр функции типа block. `air` убирает блок. `targeted block` — блок, на который смотрит игрок.",
@@ -1896,11 +1897,11 @@ set block at location of targeted block to air`,
     id: "eff-explode", category: "effects",
     name: { ru: "Взрыв", en: "Explosion" },
     syntax: [
-      "explode at <цель>",
+      "explode at <target>",
       "explode at <x> <y> <z>",
-      "explode at <локация>",
-      "explode at <цель> with force <0-8>",
-      "explode at <локация> with force <0-8>"
+      "explode at <location>",
+      "explode at <target> with force <0-8>",
+      "explode at <location> with force <0-8>"
     ],
     desc: {
       ru: "Взрыв у игроков цели, по координатам или по локации. Сила 0–8, по умолчанию 3. Блоки ломаются. Координаты — в мире игрока из контекста, иначе в обычном мире. `power` — то же, что `force`.",
@@ -1915,8 +1916,8 @@ explode at location of targeted block with power 4`,
     id: "eff-velocity", category: "effects",
     name: { ru: "Скорость (вектор движения)", en: "Velocity" },
     syntax: [
-      "set velocity of <цель> to <x> <y> <z>",
-      "set velocity of <цель> to vector(<x>, <y>, <z>)",
+      "set velocity of <target> to <x> <y> <z>",
+      "set velocity of <target> to vector(<x>, <y>, <z>)",
       "set player's velocity to vector(<x>, <y>, <z>)"
     ],
     desc: {
@@ -1932,10 +1933,10 @@ set player's velocity to vector(0.5, 0.9, 0.0)`,
     id: "eff-launch", category: "effects",
     name: { ru: "Толчок", en: "Launch" },
     syntax: [
-      "launch <цель> upwards",
-      "launch <цель> forwards",
-      "launch <цель> upwards by <скорость>",
-      "launch <цель> forwards by <скорость>"
+      "launch <target> upwards",
+      "launch <target> forwards",
+      "launch <target> upwards by <speed>",
+      "launch <target> forwards by <speed>"
     ],
     desc: {
       ru: "Подбрасывает цель вверх (`upwards`) или толкает вперёд по направлению взгляда (`forwards`). По умолчанию вверх ~`1.2`, вперёд ~`1.5`, максимум `−8…8`. Вместо `by` можно писать `with speed`.",
@@ -1953,9 +1954,9 @@ command /dash:
     id: "eff-spawn", category: "effects",
     name: { ru: "Точка возрождения", en: "Spawn point" },
     syntax: [
-      "set spawn of <цель>",
-      "set spawn of <цель> to <x> <y> <z>",
-      "set spawn of <цель> to <локация>"
+      "set spawn of <target>",
+      "set spawn of <target> to <x> <y> <z>",
+      "set spawn of <target> to <location>"
     ],
     desc: {
       ru: "Без координат ставит точку возрождения там, где стоит игрок (в его мире). С координатами — в его текущем мире. С локацией — в мире и точке этой локации. Телепорт туда — `teleport ... to spawn`.",
@@ -1974,9 +1975,9 @@ command /home:
     id: "eff-drop", category: "effects",
     name: { ru: "Бросить предмет", en: "Drop item" },
     syntax: [
-      "drop <предмет> at <цель>",
-      "drop <количество> <предмет> at <цель>",
-      "drop <предмет> at <локация>"
+      "drop <item> at <target>",
+      "drop <amount> <item> at <target>",
+      "drop <item> at <location>"
     ],
     desc: {
       ru: "Роняет предмет у ног игроков цели или в точке локации (не в инвентарь). Предмет может быть `player's tool`, `{слот}` или id с nbt, как у `give`.",
@@ -1992,8 +1993,8 @@ drop player's tool at player`,
     id: "eff-walk-speed", category: "effects",
     name: { ru: "Скорость ходьбы", en: "Walk speed" },
     syntax: [
-      "set walk speed of <цель> to <число>",
-      "set player's walk speed to <число>"
+      "set walk speed of <target> to <number>",
+      "set player's walk speed to <number>"
     ],
     desc: {
       ru: "Скорость ходьбы. У ванили это `0.1`, диапазон 0–1.",
@@ -2009,9 +2010,9 @@ set player's walk speed to 0.1`,
     id: "eff-fly-speed", category: "effects",
     name: { ru: "Скорость полёта", en: "Fly speed" },
     syntax: [
-      "set fly speed of <цель> to <число>",
-      "set flying speed of <цель> to <число>",
-      "set player's fly speed to <число>"
+      "set fly speed of <target> to <number>",
+      "set flying speed of <target> to <number>",
+      "set player's fly speed to <number>"
     ],
     desc: {
       ru: "Скорость полёта. У ванили это `0.05`, диапазон 0–1. `flying speed` — то же, что `fly speed`.",
@@ -2027,9 +2028,9 @@ set player's fly speed to 0.05`,
     id: "eff-air", category: "effects",
     name: { ru: "Воздух", en: "Air" },
     syntax: [
-      "set air of <цель> to <число>",
-      "set oxygen of <цель> to <число>",
-      "set player's air to <число>"
+      "set air of <target> to <number>",
+      "set oxygen of <target> to <number>",
+      "set player's air to <number>"
     ],
     desc: {
       ru: "Запас воздуха. Обрезается по максимуму игрока. `oxygen` — то же, что `air`.",
@@ -2044,8 +2045,8 @@ set oxygen of all players to 300`,
     id: "eff-absorption", category: "effects",
     name: { ru: "Абсорбция", en: "Absorption" },
     syntax: [
-      "set absorption of <цель> to <число>",
-      "set player's absorption to <число>"
+      "set absorption of <target> to <number>",
+      "set player's absorption to <number>"
     ],
     desc: {
       ru: "Ставит жёлтые сердца абсорбции.",
@@ -2060,7 +2061,7 @@ set player's absorption to 0`,
   {
     id: "eff-close-inventory", category: "effects",
     name: { ru: "Закрыть инвентарь", en: "Close inventory" },
-    syntax: ["close inventory of <цель>"],
+    syntax: ["close inventory of <target>"],
     desc: {
       ru: "Закрывает открытый сундук или верстак.",
       en: "Closes an open chest or crafting table."
@@ -2074,8 +2075,8 @@ close inventory of all players`,
     id: "eff-wake", category: "effects",
     name: { ru: "Разбудить", en: "Wake up" },
     syntax: [
-      "wake up <цель>",
-      "wake <цель> up"
+      "wake up <target>",
+      "wake <target> up"
     ],
     desc: {
       ru: "Будит игрока, если он спит.",
@@ -2089,11 +2090,11 @@ wake up all players`,
     id: "cond-compare", category: "conditions",
     name: { ru: "Равно / не равно (и списки значений через or / and)", en: "Equals / not equals (& multi-value or / and lists)" },
     syntax: [
-      "<значение> is <значение> [or <значение2> ...]",
-      "<значение> is not <значение> [or|and <значение2> ...]",
-      "<значение> = <значение>",
-      "<значение> == <значение>",
-      "<значение> != <значение>"
+      "<value> is <value> [or <value2> ...]",
+      "<value> is not <value> [or|and <value2> ...]",
+      "<value> = <value>",
+      "<value> == <value>",
+      "<value> != <value>"
     ],
     desc: {
       ru: "Числа сравниваются как числа, текст — без учёта регистра. Справа можно перечислить несколько значений через `or` / `and`: например `if arg-1 is \"on\" or \"enable\":` или `if arg-1 is not \"on\" or \"off\":` (при отрицании `is not A or B` означает «ни A, ни B»).",
@@ -2118,10 +2119,10 @@ if {team::%player%} != "red":
     id: "cond-number", category: "conditions",
     name: { ru: "Сравнение чисел", en: "Number comparison" },
     syntax: [
-      "<значение> > <значение>",
-      "<значение> < <значение>",
-      "<значение> >= <значение>",
-      "<значение> <= <значение>"
+      "<value> > <value>",
+      "<value> < <value>",
+      "<value> >= <value>",
+      "<value> <= <value>"
     ],
     desc: {
       ru: "Если хоть одна сторона не число — условие ложно.",
@@ -2143,8 +2144,8 @@ if health of player <= 6 and y of player < 0:
     id: "cond-var-set", category: "conditions",
     name: { ru: "Переменная задана", en: "Variable is set" },
     syntax: [
-      "{<имя>} is set",
-      "{<имя>} is not set"
+      "{<name>} is set",
+      "{<name>} is not set"
     ],
     desc: {
       ru: "Есть ли значение у переменной.",
@@ -2165,8 +2166,8 @@ else:
     id: "cond-target-set", category: "conditions",
     name: { ru: "Есть ли игроки в цели", en: "Target is set" },
     syntax: [
-      "<цель> is set",
-      "<цель> is not set"
+      "<target> is set",
+      "<target> is not set"
     ],
     desc: {
       ru: "Есть ли хоть один игрок в цели (для `targeted player`, `players in radius ...`, `all players`, `@a[...]`, `player`). Для имени игрока не работает — `\"Steve\" is set` сравнивается как текст.",
@@ -2187,8 +2188,8 @@ if other players in radius 15 of player is set:
     id: "cond-and", category: "conditions",
     name: { ru: "and / or", en: "and / or" },
     syntax: [
-      "<условие> and <условие>",
-      "<условие> or <условие>"
+      "<condition> and <condition>",
+      "<condition> or <condition>"
     ],
     desc: {
       ru: "Связывает условия в одной строке. `and` проверяется раньше `or`. Работает и со сравнениями, и с проверками игрока.",
@@ -2210,25 +2211,25 @@ if player is in world overworld and player is holding diamond_sword and {coins::
     id: "cond-player", category: "conditions",
     name: { ru: "Состояние игрока", en: "Player state" },
     syntax: [
-      "<цель> is sneaking",
-      "<цель> is not sneaking",
-      "<цель> is sprinting",
-      "<цель> is flying",
-      "<цель> is sleeping",
-      "<цель> is burning",
-      "<цель> is on fire",
-      "<цель> is op",
-      "<цель> is alive",
-      "<цель> is blocking",
-      "<цель> is gliding",
-      "<цель> is swimming",
-      "<цель> is online",
-      "<цель> is not online",
-      "<цель> is holding <предмет>",
-      "<цель> has <предмет>",
-      "<цель> does not have <предмет>",
-      "<цель> has permission <0-4>",
-      "<цель> has permission \"<узел>\""
+      "<target> is sneaking",
+      "<target> is not sneaking",
+      "<target> is sprinting",
+      "<target> is flying",
+      "<target> is sleeping",
+      "<target> is burning",
+      "<target> is on fire",
+      "<target> is op",
+      "<target> is alive",
+      "<target> is blocking",
+      "<target> is gliding",
+      "<target> is swimming",
+      "<target> is online",
+      "<target> is not online",
+      "<target> is holding <item>",
+      "<target> has <item>",
+      "<target> does not have <item>",
+      "<target> has permission <0-4>",
+      "<target> has permission \"<node>\""
     ],
     desc: {
       ru: "Проверяет состояние каждого игрока цели (если цель пуста — ложь и для `is`, и для `is not`). Все доступные проверки:\n• Движение/действие: `is [not] sneaking` (присел), `is [not] sprinting` (бежит), `is [not] flying` (летит), `is [not] sleeping` (спит), `is [not] blocking` (блокирует щитом), `is [not] gliding` (летит на элитрах), `is [not] swimming` (плывёт).\n• Статус: `is [not] burning` / `is [not] on fire` (горит), `is [not] alive` (жив), `is [not] op` (оператор), `is [not] online` (в сети).\n• Инвентарь: `is [not] holding <предмет>` (держит в основной руке), `has <предмет>` / `does not have <предмет>` (есть где угодно в инвентаре; поддерживается NBT, например `diamond{CustomModelData:1}`).\n• Права: `has permission <0-4>` (уровень OP) или `has permission \"<узел>\"` (LuckPerms / Forge).",
@@ -2254,8 +2255,8 @@ if player is on fire:
     id: "cond-banned", category: "conditions",
     name: { ru: "Игрок забанен", en: "Player is banned" },
     syntax: [
-      "<цель> is banned",
-      "<цель> is not banned"
+      "<target> is banned",
+      "<target> is not banned"
     ],
     desc: {
       ru: "Смотрит бан-лист сервера. Для имени, которого нет в сети (`\"Steve\" is banned`), проверяется профиль, если сервер его уже видел. Никого в цели нет и имени нет — условие ложно.",
@@ -2273,8 +2274,8 @@ command /checkban <text>:
     id: "cond-group", category: "conditions",
     name: { ru: "Группа LuckPerms", en: "LuckPerms group" },
     syntax: [
-      "<цель> is in group <имя>",
-      "<цель> is not in group <имя>"
+      "<target> is in group <name>",
+      "<target> is not in group <name>"
     ],
     desc: {
       ru: "Игрок в этой группе LuckPerms: основная группа или наследование. Имя — выражение. Никого в цели нет и имени нет — ложь и для `is`, и для `is not`. Имя оффлайн проверяется, если LuckPerms уже загрузил этот профиль. Без LuckPerms условие ложно.",
@@ -2295,12 +2296,12 @@ if "Steve" is not in group "vip":
     id: "cond-permission", category: "conditions",
     name: { ru: "Есть право (у игрока или группы)", en: "Has permission (player or group)" },
     syntax: [
-      "<цель> has permission <0-4>",
-      "<цель> has permission \"<узел>\"",
-      "<цель> does not have permission <0-4>",
-      "<цель> does not have permission \"<узел>\"",
-      "group \"<имя>\" has permission \"<узел>\"",
-      "group \"<имя>\" does not have permission \"<узел>\""
+      "<target> has permission <0-4>",
+      "<target> has permission \"<node>\"",
+      "<target> does not have permission <0-4>",
+      "<target> does not have permission \"<node>\"",
+      "group \"<name>\" has permission \"<node>\"",
+      "group \"<name>\" does not have permission \"<node>\""
     ],
     desc: {
       ru: "Число 0–4 — ванильный уровень (2 — оператор). Строка — узел прав, например `scriptcraft.shop`. Его проверяет LuckPerms (мод или плагин) как для игроков, так и для групп (`group \"vip\" has permission \"...\"`). Выдавать и забирать права тоже можно как игроку (`add permission \"...\" to player`), так и группе (`add permission \"...\" to group \"vip\"`, `remove permission \"...\" from group \"vip\"`).",
@@ -2323,12 +2324,12 @@ else:
     id: "cond-gamemode", category: "conditions",
     name: { ru: "Режим игры", en: "Game mode" },
     syntax: [
-      "<цель> is in creative",
-      "<цель> is in survival",
-      "<цель> is in adventure",
-      "<цель> is in spectator",
-      "<цель> is not in creative",
-      "<цель> is in gamemode <режим>"
+      "<target> is in creative",
+      "<target> is in survival",
+      "<target> is in adventure",
+      "<target> is in spectator",
+      "<target> is not in creative",
+      "<target> is in gamemode <mode>"
     ],
     desc: {
       ru: "Проверяет игровой режим цели. Доступные режимы: `survival`, `creative`, `adventure`, `spectator`. Можно писать со словом `mode` (`is in creative mode`) или через `is in gamemode <режим>`. Если цель пуста — условие ложно.",
@@ -2345,8 +2346,8 @@ else if player is not in spectator:
     id: "cond-world", category: "conditions",
     name: { ru: "Мир игрока", en: "Player's world" },
     syntax: [
-      "<цель> is in world <мир>",
-      "<цель> is not in world <мир>"
+      "<target> is in world <world>",
+      "<target> is not in world <world>"
     ],
     desc: {
       ru: "Проверяет измерение (мир), в котором находится игрок. Короткие имена: `overworld`, `nether` / `the_nether`, `end` / `the_end`, либо полный id любого ванильного или модового измерения (`minecraft:overworld`, `twilightforest:twilight_forest`).",
@@ -2418,9 +2419,9 @@ command /healp:
     name: { ru: "%targeted% — куда смотрит игрок", en: "%targeted% — what the player looks at" },
     syntax: [
       "%targeted%",
-      "%targeted player [of <цель>]%",
-      "%targeted entity [of <цель>]%",
-      "%targeted block [of <цель>]%"
+      "%targeted player [of <target>]%",
+      "%targeted entity [of <target>]%",
+      "%targeted block [of <target>]%"
     ],
     desc: {
       ru: "`%targeted%` и `%targeted player%` — имя игрока в прицеле. `%targeted entity%` — моб или другая сущность (id, или имя). `%targeted block%` — id блока и координаты. Никого и ничего — `<none>`. Луч до `targetedPlayerRange` блоков, сквозь блоки не идёт. Ближе побеждает: сущность или блок.",
@@ -2464,10 +2465,10 @@ loop {bag::%player%::*}:
     id: "expr-variable", category: "expressions",
     name: { ru: "Переменные {имя}", en: "Variables {name}" },
     syntax: [
-      "{<имя>}",
-      "{<имя>::%player%}",
-      "{<имя>::*}",
-      "\"%{<имя>}%\""
+      "{<name>}",
+      "{<name>::%player%}",
+      "{<name>::*}",
+      "\"%{<name>}%\""
     ],
     desc: {
       ru: "Постоянные переменные в `scriptcraft/variables/variables.json`. В условиях и эффектах пишется `{coins::%player%}`. В тексте в кавычках фигурные скобки остаются как есть: значение подставляется только из `%{coins::%player%}%`. `{list::*}` — сколько прямых индексов. `set {list::*}` нельзя. `add ... to {list::*}` добавляет элемент, `remove ... from {list::*}` убирает одно равное значение.",
@@ -2487,7 +2488,7 @@ send "&7Предметов в наборе: %{-total}%" to player`,
   {
     id: "expr-temp-variable", category: "expressions",
     name: { ru: "Временные переменные {-имя}", en: "Temporary variables {-name}" },
-    syntax: ["{-<имя>}"],
+    syntax: ["{-<name>}"],
     desc: {
       ru: "Имя начинается с `-`: живут только в памяти и стираются при старте/остановке сервера (если `enableTemporaryVariables = true`).",
       en: "Name starts with `-`: kept in memory only, wiped on server start/stop (when `enableTemporaryVariables = true`)."
@@ -2504,7 +2505,7 @@ send "&7Временное HP: %{-arena_hp::%player%}%" to player`,
     syntax: [
       "123",
       "-4.5",
-      "\"текст\"",
+      "\"text\"",
       "true",
       "false"
     ],
@@ -2539,34 +2540,34 @@ send "&c&mСтарая цена: 100 &r&aНовая: 50" to player`,
     id: "expr-property", category: "expressions",
     name: { ru: "Свойства игрока", en: "Player properties" },
     syntax: [
-      "health of <цель>",
-      "max health of <цель>",
-      "food level of <цель>",
-      "hunger of <цель>",
-      "saturation of <цель>",
-      "level of <цель>",
-      "xp level of <цель>",
-      "experience of <цель>",
-      "air of <цель>",
-      "oxygen of <цель>",
-      "max air of <цель>",
-      "absorption of <цель>",
-      "walk speed of <цель>",
-      "fly speed of <цель>",
-      "flying speed of <цель>",
-      "ping of <цель>",
-      "x of <цель>",
-      "y of <цель>",
-      "z of <цель>",
-      "yaw of <цель>",
-      "pitch of <цель>",
-      "gamemode of <цель>",
-      "game mode of <цель>",
-      "world of <цель>",
-      "name of <цель>",
-      "uuid of <цель>",
-      "tool of <цель>",
-      "held item of <цель>",
+      "health of <target>",
+      "max health of <target>",
+      "food level of <target>",
+      "hunger of <target>",
+      "saturation of <target>",
+      "level of <target>",
+      "xp level of <target>",
+      "experience of <target>",
+      "air of <target>",
+      "oxygen of <target>",
+      "max air of <target>",
+      "absorption of <target>",
+      "walk speed of <target>",
+      "fly speed of <target>",
+      "flying speed of <target>",
+      "ping of <target>",
+      "x of <target>",
+      "y of <target>",
+      "z of <target>",
+      "yaw of <target>",
+      "pitch of <target>",
+      "gamemode of <target>",
+      "game mode of <target>",
+      "world of <target>",
+      "name of <target>",
+      "uuid of <target>",
+      "tool of <target>",
+      "held item of <target>",
       "number of all players"
     ],
     desc: {
@@ -2590,11 +2591,11 @@ if number of all players >= 5:
     id: "expr-lp", category: "expressions",
     name: { ru: "Данные LuckPerms", en: "LuckPerms data" },
     syntax: [
-      "prefix of <цель>",
-      "suffix of <цель>",
-      "group of <цель>",
-      "groups of <цель>",
-      "meta <ключ> of <цель>",
+      "prefix of <target>",
+      "suffix of <target>",
+      "group of <target>",
+      "groups of <target>",
+      "meta <key> of <target>",
       "%prefix%",
       "%suffix%",
       "%group%",
@@ -2622,8 +2623,8 @@ if meta "color" of player is "gold":
       "nbt from items in player's inventory",
       "nbt of player's inventory",
       "%nbt from items in player's inventory%",
-      "%nbt of slot <слот> of player%",
-      "%nbt <путь> of slot <слот> of player%"
+      "%nbt of slot <slot> of player%",
+      "%nbt <path> of slot <slot> of player%"
     ],
     desc: {
       ru: "Весь инвентарь — SNBT-список непустых слотов с полем `Slot`. Пустой инвентарь — `[]`. Один слот — SNBT предмета, пустой слот — `<none>`. Путь читает тег предмета, как `%nbt CustomName of targeted entity%`. Слот — число, `hotbar 1` или выражение. В тексте: `%nbt from items in player's inventory%`, `%nbt of items in player's inventory%`, `%nbt of player's inventory%`, `%nbt of slot 0 of player%`, `%nbt Damage of slot 0 of player's inventory%`. В функции `nbt of slot 0 of who` читает параметр.",
@@ -2640,17 +2641,17 @@ send "&7Прочность слота 0: %nbt Damage of slot 0 of player%" to pl
     name: { ru: "Локация и вектор смещения", en: "Location & vector offset" },
     syntax: [
       "location(<x>, <y>, <z>)",
-      "location(<x>, <y>, <z>, world \"<мир>\")",
-      "location(<x>, <y>, <z>, world \"<мир>\", <yaw>, <pitch>)",
+      "location(<x>, <y>, <z>, world \"<world>\")",
+      "location(<x>, <y>, <z>, world \"<world>\", <yaw>, <pitch>)",
       "location(<x>, <y>, <z>, <yaw>, <pitch>)",
-      "location at <x> <y> <z> [in world \"<мир>\"]",
+      "location at <x> <y> <z> [in world \"<world>\"]",
       "player's location",
-      "location of <цель>",
-      "<локация> ~~vector(<dx>, <dy>, <dz>)",
-      "<локация> ~vector(<dx>, <dy>, <dz>)",
+      "location of <target>",
+      "<location> ~~vector(<dx>, <dy>, <dz>)",
+      "<location> ~vector(<dx>, <dy>, <dz>)",
       "~~vector(<dx>, <dy>, <dz>)",
       "vector(<x>, <y>, <z>)",
-      "spawn of <цель>",
+      "spawn of <target>",
       "world spawn",
       "%location%"
     ],
@@ -2672,8 +2673,8 @@ set block at ~~vector(0, -1, 0) to gold_block`,
     name: { ru: "Предмет в руке", en: "Held item" },
     syntax: [
       "player's tool",
-      "tool of <цель>",
-      "held item of <цель>",
+      "tool of <target>",
+      "held item of <target>",
       "%tool%"
     ],
     desc: {
@@ -2862,10 +2863,10 @@ command /me_heal:
     id: "target-named", category: "targets",
     name: { ru: "Игрок по имени", en: "Player by name" },
     syntax: [
-      "\"<имя>\"",
-      "{<переменная>}",
+      "\"<name>\"",
+      "{<variable>}",
       "\"%args%\"",
-      "<имя>"
+      "<name>"
     ],
     desc: {
       ru: "Игрок онлайн с таким именем. Если его нет в сети — пустая цель (действие ничего не делает). Селекторы внутри текста не разбираются: `\"%args%\"` = `@a` не выберет всех.",
@@ -2905,8 +2906,8 @@ command /event_start:
     name: { ru: "Игрок, на которого смотрят", en: "Targeted player" },
     syntax: [
       "targeted player",
-      "targeted player of <цель>",
-      "target of <цель>"
+      "targeted player of <target>",
+      "target of <target>"
     ],
     desc: {
       ru: "Игрок, на которого смотрит `player` (или игроки другой цели): луч из глаз до `targetedPlayerRange` блоков, сквозь блоки не видит, наблюдатели не считаются. Никого — пустая цель.",
@@ -2927,10 +2928,10 @@ command /freeze:
     id: "target-radius", category: "targets",
     name: { ru: "Игроки в радиусе", en: "Players in radius" },
     syntax: [
-      "players in radius <N> of <цель>",
-      "players within <N> [blocks] of <цель>",
-      "players in radius <N> around <цель>",
-      "other players in radius <N> of <цель>"
+      "players in radius <N> of <target>",
+      "players within <N> [blocks] of <target>",
+      "players in radius <N> around <target>",
+      "other players in radius <N> of <target>"
     ],
     desc: {
       ru: "Игроки в том же мире не дальше N блоков от каждого игрока цели-центра. N — число или `{переменная}`. Центр входит в набор; с `other` — без самих центров.",
@@ -2954,7 +2955,7 @@ command /shockwave:
       "@p",
       "@r",
       "@s",
-      "@a[<аргументы>]",
+      "@a[<args>]",
       "@p[...]",
       "@r[...]",
       "@s[...]"
@@ -2989,14 +2990,14 @@ command /payday:
     id: "screen-text", category: "screen",
     name: { ru: "Текст на экране", en: "Screen text" },
     syntax: [
-      "text \"<текст>\" [at <X> <Y>] [anchor <точка>] [color #RRGGBB] [shadow]",
-      "text \"<текст>\" run \"/<команда>\"",
-      "text \"<текст>\" run <Функция>(<аргументы>)",
-      "text \"<текст>\" close"
+      "text \"<text>\" [at <X> <Y>] [anchor <point>] [color #RRGGBB] [font \"<name>\"] [font_size <px>] [align left|center|right] [valign top|middle|bottom] [wrap <px>] [shadow]",
+      "text \"<text>\" run \"/<command>\"",
+      "text \"<text>\" run <Function>(<args>)",
+      "text \"<text>\" close"
     ],
     desc: {
-      ru: "Надпись. `color` — `#RRGGBB` или `#AARRGGBB`, `shadow` — с тенью. Плейсхолдеры и `{переменные}` подставляются при открытии. `run` (команда `\"/cmd\"` или функция `MyFunc(player)`), `function MyFunc(player)` или `close` делают хитбокс: ЛКМ по тексту (или по `size`, если задан) выполняет действие и закрывает экран. На HUD клика нет.",
-      en: "A label. `color` is `#RRGGBB` or `#AARRGGBB`, `shadow` adds a shadow. Placeholders and `{variables}` are filled in when opening. `run` (a `\"/cmd\"` command or a `MyFunc(player)` function call), `function MyFunc(player)` or `close` adds a hitbox: left click on the text (or on `size`, if set) runs the action and closes the screen. HUD elements are not clickable."
+      ru: "Надпись. `color` — `#RRGGBB` или `#AARRGGBB`, `shadow` — с тенью, `font` — ванильный или загруженный `.ttf`/`.otf` шрифт, `font_size` (`6..72`) — размер шрифта в пикселях, `align`/`valign` — выравнивание текста, `wrap` — ширина переноса строк. Плейсхолдеры и `{переменные}` подставляются при открытии. `run` (команда `\"/cmd\"` или функция `MyFunc(player)`), `function MyFunc(player)` или `close` делают хитбокс: ЛКМ по тексту (или по `size`, если задан) выполняет действие и закрывает экран. На HUD клика нет.",
+      en: "A label. `color` is `#RRGGBB` or `#AARRGGBB`, `shadow` adds a shadow, `font` selects a vanilla or custom `.ttf`/`.otf` font, `font_size` (`6..72`) sets crisp pixel font size, `align`/`valign` align text inside the box, and `wrap` sets line-wrap width. Placeholders and `{variables}` are filled in when opening. `run` (a `\"/cmd\"` command or a `MyFunc(player)` function call), `function MyFunc(player)` or `close` adds a hitbox: left click on the text (or on `size`, if set) runs the action and closes the screen. HUD elements are not clickable."
     },
     example: `# Обычная надпись с тенью и цветом
 text "&6Добро пожаловать, %player%!" at 0, -60 color #FFD700 shadow
@@ -3012,9 +3013,9 @@ text "&fСчёт: 0" id "score" at 0, -10 anchor center`,
     id: "screen-button", category: "screen",
     name: { ru: "Кнопка", en: "Button" },
     syntax: [
-      "button \"<надпись>\" [at <X> <Y>] [size <W>x<H>] [anchor <точка>] [key <клавиша>] run \"/<команда>\" [keep open]",
-      "button \"<надпись>\" [at <X> <Y>] [size <W>x<H>] [anchor <точка>] [key <клавиша>] run <Функция>(<аргументы>) [keep open]",
-      "button \"<надпись>\" [at <X> <Y>] [size <W>x<H>] [anchor <точка>] [id <имя>] [hidden] close"
+      "button \"<label>\" [at <X> <Y>] [size <W>x<H>] [anchor <point>] [key <key>] run \"/<command>\" [keep open]",
+      "button \"<label>\" [at <X> <Y>] [size <W>x<H>] [anchor <point>] [key <key>] run <Function>(<args>) [keep open]",
+      "button \"<label>\" [at <X> <Y>] [size <W>x<H>] [anchor <point>] [id <name>] [hidden] close"
     ],
     desc: {
       ru: "Кнопка (по умолчанию 100x20). `run \"/cmd\"` выполняет команду от игрока, `run MyFunc(player, 10)` (или `function MyFunc(...)`) вызывает функцию скрипта на сервере. По умолчанию клик закрывает экран (сохранено поведение для старых скриптов); если дописать **`keep open`**, команда или функция выполнится **без закрытия экрана**. Параметр **`key <клавиша>`** (или `hotkey <клавиша>`, например `key w`, `key up`, `key space`) назначает кнопке горячую клавишу в открытом окне (независимо от раскладки клавиатуры). `id <имя>` позволяет обновлять кнопку на лету, `hidden` — создать скрытой.",
@@ -3034,11 +3035,11 @@ button "&cЗакрыть" at 0, 30 size 120x20 close`,
     id: "screen-slot", category: "screen",
     name: { ru: "Слот с предметом", en: "Item slot" },
     syntax: [
-      "slot <предмет> [<количество>] [at <X> <Y>] [anchor <точка>]",
-      "slot <предмет> ... run <Функция>(<аргументы>)",
+      "slot <item> [<amount>] [at <X> <Y>] [anchor <point>]",
+      "slot <item> ... run <Function>(<args>)",
       "slot hotbar <1-9>",
-      "slot image \"<картинка>\"",
-      "slot text \"<текст>\""
+      "slot image \"<image>\"",
+      "slot text \"<text>\""
     ],
     desc: {
       ru: "Показывает предмет с подсказкой при наведении. Сам по себе слот ничего не берёт. В id можно дописать nbt, как в `give`. `run \"/команда\"`, `run MyFunc(player)` или `close` — хитбокс ЛКМ по прямоугольнику слота на `open screen` (на HUD клика нет). С 0.1.33 слот может показывать предмет из хотбара игрока, картинку или текст (см. «Слоты HUD»).",
@@ -3058,7 +3059,7 @@ slot text "Q" at 70, -15`,
   {
     id: "screen-image", category: "screen",
     name: { ru: "Картинка", en: "Image" },
-    syntax: ["image \"<ns>:<путь>.png\" [at <X> <Y>] [size <W>x<H>] [texture <W>x<H>] [anchor <точка>] [color #AARRGGBB] [run \"/<команда>\" | run <Функция>(<аргументы>) | close]"],
+    syntax: ["image \"<ns>:<path>.png\" [at <X> <Y>] [size <W>x<H>] [texture <W>x<H>] [anchor <point>] [color #AARRGGBB] [run \"/<command>\" | run <Function>(<args>) | close]"],
     desc: {
       ru: "Рисует текстуру. `texture` — реальный размер файла, `color` — оттенок. `run` (команда или функция) или `close` — хитбокс ЛКМ по `size` (без размера это 16x16) на `open screen`. Картинки из `scriptcraft/resources/assets/<ns>/textures/gui/` сервер отправляет игрокам сам, они показываются сразу.",
       en: "Draws a texture. `texture` is the real file size, `color` tints it. `run` (command or function) or `close` is a left-click hitbox on `size` (16x16 when size is omitted) in `open screen`. Images from `scriptcraft/resources/assets/<ns>/textures/gui/` are sent to players by the server and show up immediately."
@@ -3099,11 +3100,11 @@ text "&7v0.7.6" at -6, -6 anchor bottom_right color #808080`,
     id: "screen-click", category: "screen",
     name: { ru: "Хитбокс клика", en: "Click hitbox" },
     syntax: [
-      "text \"<текст>\" run \"/<команда>\"",
-      "text \"<текст>\" run <Функция>(<аргументы>)",
-      "image \"<путь>\" size <W>x<H> run <Функция>(<аргументы>)",
-      "text \"<текст>\" close",
-      "<элемент> ... hover_sound <звук> [volume <V>] [pitch <P>] [on_hover <Функция>(...) | \"/<команда>\"]"
+      "text \"<text>\" run \"/<command>\"",
+      "text \"<text>\" run <Function>(<args>)",
+      "image \"<path>\" size <W>x<H> run <Function>(<args>)",
+      "text \"<text>\" close",
+      "<element> ... hover_sound <sound> [volume <V>] [pitch <P>] [on_hover <Function>(...) | \"/<command>\"]"
     ],
     desc: {
       ru: "ЛКМ и наведение курсора на элементы в `open screen`:\n• **Клик (`run` / `close`)**: работает у `button`, `text`, `image`, `box`, `slot`, `entity`/`player` и строк `row` в `list`. `run \"/команда\"` выполняет команду от игрока, `run MyFunc(player)` вызывает функцию на сервере, `close` закрывает экран (или добавьте `keep open`, чтобы не закрывать).\n• **Звук при наведении (`hover_sound`)**: мгновенно проигрывает клиентский UI-звук (0 мс задержки) в момент входа курсора на элемент или на конкретную строку `row` в `list` (например: `hover_sound block.note_block.hat volume 0.4 pitch 1.35`).\n• **Действие при наведении (`on_hover` / `hover_run`)**: вызывает функцию скрипта или команду один раз при наведении мыши на элемент или строку `row` (например, для живого переключения 3D-превью роли без клика).",
@@ -3120,10 +3121,10 @@ text "&cВыход" at 0, 60 close`,
     id: "screen-list", category: "screen",
     name: { ru: "Продвинутый список (размер, разделители, иконки, тултипы, выравнивание)", en: "Advanced List (sizing, separators, inline elements, tooltips, alignment)" },
     syntax: [
-      "list [from {<имя>::*}] [vertical|horizontal] [at <X> <Y>] [size <W>x<H>] [row_height <N>] [spacing <N>] [scale <S>] [align left|center|right] [header \"<текст>\"] [empty_text \"<текст>\"] [columns \"W1,W2,...\"] [select] [disabled|active] [background #hex|none] [border #hex|none] [tooltip \"<текст>\"] [no scrollbar|no slider]:",
-      "row \"<текст>\" [width <W>] [height <H>] [align left|center|right] [active|disabled] [item <id> [<N>] | icon \"<путь>\"] [head \"<ник|URL|ресурс>\"] [badge \"<тег>\" [badge_color #hex]] [right \"<текст>\"] [bar <0..100|V/M> [bar_color #hex]] [button \"<текст>\" [button_run ...]] [color #hex] [tooltip \"<текст>\"] [hover_sound <id> [volume <V>] [pitch <P>]] [on_hover <Функция>(...)] [run ... | close] [keep open]",
-      "separator [\"<заголовок раздела>\"] [color #hex] [height <H>] [align left|center|right]",
-      "empty [<высота>] [height <H>] [width <W>]"
+      "list [from {<name>::*}] [vertical|horizontal] [at <X> <Y>] [size <W>x<H>] [row_height <N>] [spacing <N>] [scale <S>] [align left|center|right] [header \"<text>\"] [empty_text \"<text>\"] [columns \"W1,W2,...\"] [select] [disabled|active] [background #hex|none] [border #hex|none] [tooltip \"<text>\"] [no scrollbar|no slider]:",
+      "row \"<text>\" [width <W>] [height <H>] [align left|center|right] [active|disabled] [item <id> [<N>] | icon \"<path>\"] [head \"<nick|URL|resource>\"] [badge \"<tag>\" [badge_color #hex]] [right \"<text>\"] [bar <0..100|V/M> [bar_color #hex]] [button \"<text>\" [button_run ...]] [color #hex] [tooltip \"<text>\"] [hover_sound <id> [volume <V>] [pitch <P>]] [on_hover <Function>(...)] [run ... | close] [keep open]",
+      "separator [\"<section title>\"] [color #hex] [height <H>] [align left|center|right]",
+      "empty [<pitch>] [height <H>] [width <W>]"
     ],
     desc: {
       ru: "Полноценный прокручиваемый список для магазинов, лидербордов, инвентарей, вкладок и журналов квестов:\n• **Размер и масштаб**: `size <W>x<H>` задаёт область списка, `row_height <N>` (по умолчанию `14`) увеличивает высоту строк, `spacing <N>` (`gap`) добавляет отступ между позициями, а `scale <S>` масштабирует текст внутри строк.\n• **Индивидуальная ширина и высота позиций**: у любой строки можно указать `width <W>` (например, разная ширина вкладок в `horizontal`-списке или суженная карточка в `vertical`) и `height <H>`, а также задать табличные колонки `columns \"30, 120, 60\"` с разделением ячеек через `|` или `||`.\n• **Разделители и пустые списки**: строка `separator [\"Раздел\"]` рисует линию-разделитель с подписью, `empty [N]` (`spacer`) — пустой отступ. Сам блок `list:` может быть пустым (без строк), а параметр `empty_text \"&7Список пуст\"` автоматически выводит надпись, когда список или `{переменная::*}` пусты.\n• **Активные и неактивные списки / строки**: флаг `disabled` (`inactive`) на `list` делает весь список неактивным (приглушается, клики блокируются; переключается на лету через `enable screen \"id\"` / `disable screen \"id\"`). На отдельных `row` доступны `active` (`selected` — акцентная подсветка выбранного пункта) и `disabled` (строка недоступна для нажатия).\n• **Тултипы**: `tooltip \"...\"` работает и на всём `list`, и индивидуально на каждой строке `row` (а при наведении на `item` без кастомного тултипа показывается ванильное описание предмета).\n• **Элементы внутри строки**: `item <предмет> [<кол-во>]` или `icon \"ns:textures/...\"`, 2D-голова скина `head \"<ник|URL|ресурс>\"`, цветной тег `badge \"VIP\"`, правая подпись/цена `right \"&e500 ⛁\"`, мини-полоса `bar 7/10` и встроенная кнопка `button \"Купить\"`.\n• **Выравнивание**: `align left | center | right` задаётся как для всего списка (включая `header`), так и отдельно для конкретной `row` или `separator`.",
@@ -3148,25 +3149,25 @@ list horizontal at 0 -90 size 240x22 row_height 18 spacing 4 align center no scr
     id: "screen-dynamic", category: "screen",
     name: { ru: "Динамическое обновление экрана", en: "Dynamic screen updates" },
     syntax: [
-      "update screen [\"<заголовок>\"] [for <цель>]:",
-      "set text of screen \"<id>\" [for <цель>] to \"<текст>\"",
-      "set image of screen \"<id>\" [for <цель>] to \"<текстура>\"",
-      "set skin of screen \"<id>\" [for <цель>] to \"<ник|URL|ресурс>\"",
-      "set entity of screen \"<id>\" [for <цель>] to \"<entity_id>\"",
-      "set spin of screen \"<id>\" [for <цель>] to [left|right] <скорость>",
-      "set look of screen \"<id>\" [for <цель>] to cursor | none | <X> <Y>",
-      "set position of screen \"<id>\" [for <цель>] to <X> <Y>",
-      "set size of screen \"<id>\" [for <цель>] to <W> <H>",
-      "move screen \"<id>\" [for <цель>] to <X> <Y>",
-      "set item of screen \"<id>\" [for <цель>] to <предмет> [<кол-во>]",
-      "set value of screen bar \"<id>\" [for <цель>] to <значение>",
-      "enable screen \"<id>\" [for <цель>]",
-      "disable screen \"<id>\" [for <цель>]",
-      "show screen \"<id>\" [for <цель>]",
-      "hide screen \"<id>\" [for <цель>]",
-      "remove screen \"<id>\" [from <цель>]",
-      "clear screen [of <цель>]",
-      "close screen [of <цель>]"
+      "update screen [\"<title>\"] [for <target>]:",
+      "set text of screen \"<id>\" [for <target>] to \"<text>\"",
+      "set image of screen \"<id>\" [for <target>] to \"<texture>\"",
+      "set skin of screen \"<id>\" [for <target>] to \"<nick|URL|resource>\"",
+      "set entity of screen \"<id>\" [for <target>] to \"<entity_id>\"",
+      "set spin of screen \"<id>\" [for <target>] to [left|right] <speed>",
+      "set look of screen \"<id>\" [for <target>] to cursor | none | <X> <Y>",
+      "set position of screen \"<id>\" [for <target>] to <X> <Y>",
+      "set size of screen \"<id>\" [for <target>] to <W> <H>",
+      "move screen \"<id>\" [for <target>] to <X> <Y>",
+      "set item of screen \"<id>\" [for <target>] to <item> [<amount>]",
+      "set value of screen bar \"<id>\" [for <target>] to <value>",
+      "enable screen \"<id>\" [for <target>]",
+      "disable screen \"<id>\" [for <target>]",
+      "show screen \"<id>\" [for <target>]",
+      "hide screen \"<id>\" [for <target>]",
+      "remove screen \"<id>\" [from <target>]",
+      "clear screen [of <target>]",
+      "close screen [of <target>]"
     ],
     desc: {
       ru: "Обновляет уже открытый кастомный экран игрока на лету **без повторного `open screen` и без пересоздания окна** (фокус, прокрутка и зажатые клавиши сохраняются). Блок `update screen for player:` добавляет новые элементы или заменяет существующие элементы с тем же `id`. Точечные эффекты изменяют текст, картинку, скин/моба/вращение/взгляд 3D-рендера, координаты (`at X Y`), размер (`set size`), предмет слота, значение полосы, активность (`enable`/`disable`) и видимость (`show`/`hide`) элемента по его `id`, либо удаляют элемент (`remove screen \"id\"`). Если новое состояние элемента или экрана не отличается от текущего, пакет по сети не отправляется. Для проверки открытого экрана используйте условия `if player has screen open:`, `if player has screen \"Меню\" open:`, `if player is in screen \"Меню\":` или выражение `screen of player` / `%screen%`.",
@@ -3188,8 +3189,8 @@ update screen for player:
     id: "hud-create", category: "hud",
     name: { ru: "Создать HUD", en: "Create HUD" },
     syntax: [
-      "create hud \"<группа>\":",
-      "create hud \"<группа>\" for <цель>:"
+      "create hud \"<group>\":",
+      "create hud \"<group>\" for <target>:"
     ],
     desc: {
       ru: "Рисует поверх экрана игры группу элементов, перечисленных с отступом ниже: `text`, `image`, `slot`, `bar`, `hotbar` (кнопок нет — HUD не принимает клики). Имя группы — латиница. Повторный `create hud` с тем же именем заменяет группу целиком (если ничего не изменилось — пакет не отправляется). Если в тексте, `value` или `max` есть `{переменная}`, HUD обновляет её сам в момент записи: пакет уходит только этому игроку и только если строка изменилась. HUD хранится на сервере: после перезахода игрок получает его снова, при остановке сервера он очищается. `/sc reload` и `/sc reload <скрипт>` заново применяют HUD из `on load` и `on join` этого скрипта игрокам, которые уже онлайн: `create hud for player` без игрока в контексте идёт всем онлайн. Группа запоминает создавший её скрипт: `/sc disable` этого скрипта убирает её у всех. До 128 элементов на игрока.",
@@ -3208,8 +3209,8 @@ on join or load:
     id: "hud-bar", category: "hud",
     name: { ru: "Полоса прогресса", en: "Progress bar" },
     syntax: [
-      "bar [\"<имя>\"] [value <значение>] [max <значение>] [direction left_to_right|right_to_left|bottom_to_top|top_to_bottom]",
-      "    [size <W>x<H>] [color #заполнение] [background #цвет|\"картинка\"|none] [fill \"картинка\"] [texture <W>x<H>] [text \"<надпись>\"] [shadow]"
+      "bar [\"<name>\"] [value <value>] [max <value>] [direction left_to_right|right_to_left|bottom_to_top|top_to_bottom]",
+      "    [size <W>x<H>] [color #fill] [background #color|\"image\"|none] [fill \"image\"] [texture <W>x<H>] [text \"<label>\"] [shadow]"
     ],
     desc: {
       ru: "Горизонтальная или вертикальная полоса прогресса (по умолчанию `80x8`, `left_to_right`).\n• Все направления (`direction`) и синонимы: `left_to_right` (`right`, `horizontal`), `right_to_left` (`left`), `bottom_to_top` (`up`, `vertical`), `top_to_bottom` (`down`).\n• `value` / `max`: число, `{переменная}` или клиентский источник (`health`, `max_health`, `absorption`, `food`, `saturation`, `armor`, `air`, `max_air`, `xp`, `level`). Без `max` подбирается автоматически (`health` → `max_health`, `food` → `20`, `air` → `max_air`, иначе `100`).\n• Оформление: `color #RRGGBB`, `background #AARRGGBB | \"картинка\" | none`, `fill \"картинка\"` (обрезается по прогрессу), `texture WxH`, `text \"...\"` (поддерживает `%value%`, `%max%`, `%percent%`), `shadow`. `progress` — синоним `bar`. Работает и в HUD, и в `open screen`.",
@@ -3245,7 +3246,7 @@ text "&c❤ %health%/%max_health%  &7🛡 %armor%  &aLVL %level%" anchor top_lef
   {
     id: "hud-hotbar", category: "hud",
     name: { ru: "Свой хотбар", en: "Custom hotbar" },
-    syntax: ["hotbar [at <X> <Y>] [anchor <точка>] [size <W>x<H>] [spacing <N>] [color #выделение] [no frame] [id <имя>] [layer <N>]"],
+    syntax: ["hotbar [at <X> <Y>] [anchor <point>] [size <W>x<H>] [spacing <N>] [color #highlight] [no frame] [id <name>] [layer <N>]"],
     desc: {
       ru: "Ряд из 9 слотов с настоящими предметами хотбара игрока; выбранный слот обводится цветом `color`. По умолчанию — внизу по центру, как ванильный. `spacing` — шаг между слотами (по умолчанию размер слота + 2), `size` — размер слота (по умолчанию 18). С `id hb` слоты получают имена `hb1`…`hb9`. Ванильный хотбар прячется отдельно: `hide vanilla hotbar`.",
       en: "A row of 9 slots showing the player's real hotbar items; the selected slot is outlined in `color`. By default it sits at the bottom centre like the vanilla one. `spacing` is the step between slots (slot size + 2 by default), `size` is the slot size (18 by default). With `id hb` the slots are named `hb1`…`hb9`. Hide the vanilla hotbar separately: `hide vanilla hotbar`."
@@ -3261,11 +3262,11 @@ on join or load:
     id: "hud-slot", category: "hud",
     name: { ru: "Слоты HUD: предмет, хотбар, картинка, текст", en: "HUD slots: item, hotbar, image, text" },
     syntax: [
-      "slot <предмет> [<количество>]",
+      "slot <item> [<amount>]",
       "slot hotbar <1-9>",
-      "slot image \"<ns>:<путь>.png\"",
-      "slot text \"<текст>\"",
-      "... [at <X> <Y>] [anchor <точка>] [size <W>x<H>] [color #выделение] [no frame] [id <имя>] [layer <N>]"
+      "slot image \"<ns>:<path>.png\"",
+      "slot text \"<text>\"",
+      "... [at <X> <Y>] [anchor <point>] [size <W>x<H>] [color #highlight] [no frame] [id <name>] [layer <N>]"
     ],
     desc: {
       ru: "Слот (18x18 с рамкой) может содержать предмет, предмет из слота хотбара игрока, картинку или короткий текст. `no frame` — без рамки, `size` масштабирует содержимое. Работает и в HUD, и в `open screen`.",
@@ -3283,7 +3284,7 @@ slot text "Q" at 76, 6 anchor top_left color #FFD700`,
     name: { ru: "Слои (layer) и имена (id)", en: "Layers (layer) and names (id)" },
     syntax: [
       "layer <N>",
-      "id <имя>"
+      "id <name>"
     ],
     desc: {
       ru: "У любого элемента HUD и экрана: `layer` — порядок отрисовки (больше = выше, по умолчанию 0; при равных слоях — по порядку в скрипте). Элементы с отрицательным слоем в HUD рисуются под ванильным HUD. Предметы в слотах тоже подчиняются слоям: картинка со слоем выше перекроет предмет. `id` — имя элемента для `set value/text`, `show/hide/remove hud` (у `bar \"имя\"` имя задаётся сразу). Элементы без имени управляются через имя группы.",
@@ -3299,9 +3300,9 @@ text "HP" anchor bottom at 0, -38 layer 4 id hp_label`,
     id: "hud-set-bar", category: "hud",
     name: { ru: "Значение и максимум полосы", en: "Bar value and max" },
     syntax: [
-      "set value of bar \"<имя>\" [for <цель>] to <значение>",
-      "set progress of bar \"<имя>\" [for <цель>] to <значение>",
-      "set max of bar \"<имя>\" [for <цель>] to <значение>"
+      "set value of bar \"<name>\" [for <target>] to <value>",
+      "set progress of bar \"<name>\" [for <target>] to <value>",
+      "set max of bar \"<name>\" [for <target>] to <value>"
     ],
     desc: {
       ru: "Меняет значение или максимум полосы: число, `{переменная}` или источник (`health`, `food`…). Без `for` — игроку из контекста. Клиенту уходит только изменение, и только если значение действительно поменялось.",
@@ -3316,7 +3317,7 @@ set value of bar "coins_goal" for player to {coins::%player%}`,
   {
     id: "hud-set-text", category: "hud",
     name: { ru: "Текст элемента HUD", en: "HUD element text" },
-    syntax: ["set text of hud \"<имя>\" [for <цель>] to \"<текст>\""],
+    syntax: ["set text of hud \"<name>\" [for <target>] to \"<text>\""],
     desc: {
       ru: "Меняет текст у `text`, `slot text` или надпись на полосе `bar`. `%player%` подставляется для игрока из контекста. Если в тексте есть `{переменная}`, элемент и дальше следит за ней. Текст без переменных эту связь снимает.",
       en: "Changes the text of a `text`, a `slot text` or the label on a `bar`. `%player%` is filled in for the context player. If the text contains a `{variable}`, the element keeps following it. Text without a variable drops that link."
@@ -3330,10 +3331,10 @@ set text of hud "status" for all players to "&aИдёт раунд 2"`,
     id: "hud-show-hide", category: "hud",
     name: { ru: "Показать, скрыть, удалить HUD", en: "Show, hide, remove HUD" },
     syntax: [
-      "show hud \"<имя>\" [to <цель>]",
-      "hide hud \"<имя>\" [from <цель>]",
-      "remove hud \"<имя>\" [from <цель>]",
-      "clear hud [for <цель>]"
+      "show hud \"<name>\" [to <target>]",
+      "hide hud \"<name>\" [from <target>]",
+      "remove hud \"<name>\" [from <target>]",
+      "clear hud [for <target>]"
     ],
     desc: {
       ru: "`<имя>` — имя элемента или целой группы из `create hud`. `hide` прячет, но хранит (вернуть — `show`), `remove` удаляет насовсем, `clear hud` убирает весь свой HUD игрока (ванильные части не трогает).",
@@ -3352,9 +3353,9 @@ clear hud for player`,
     id: "hud-vanilla", category: "hud",
     name: { ru: "Скрыть ванильный HUD", en: "Hide vanilla HUD" },
     syntax: [
-      "hide vanilla <часть> [for <цель>]",
-      "show vanilla <часть> [for <цель>]",
-      "<часть>: hotbar, health, food, armor, air, experience, mount_health, jump_bar, crosshair, effects, item_name, scoreboard, bossbar, hud (всё)"
+      "hide vanilla <part> [for <target>]",
+      "show vanilla <part> [for <target>]",
+      "<part>: hotbar, health, food, armor, air, experience, mount_health, jump_bar, crosshair, effects, item_name, scoreboard, bossbar, hud (all)"
     ],
     desc: {
       ru: "Прячет или возвращает стандартные элементы интерфейса Minecraft. Все доступные части и синонимы:\n• `hotbar` — панель быстрого доступа\n• `health` (`hearts`, `health_bar`) — сердца здоровья\n• `food` (`hunger`, `food_level`) — голод\n• `armor` — иконки брони\n• `air` — пузырьки воздуха\n• `experience` (`xp`, `experience_bar`, `exp`) — шкала опыта\n• `mount_health` — здоровье транспорта/лошади\n• `jump_bar` — полоса прыжка лошади\n• `crosshair` — прицел по центру\n• `effects` (`potion_effects`, `potions`) — иконки зелий\n• `item_name` — всплывающее название предмета\n• `scoreboard` — правый скорборд\n• `bossbar` (`boss_bar`, `bossbars`) — полосы боссов\n• `hud` (`all`, `everything`) — весь ванильный HUD сразу.\nСостояние восстанавливается при перезаходе и автоматически сбрасывается при `/sc disable` скрипта.",
@@ -3407,7 +3408,7 @@ show vanilla all for player`,
       "/sc reload",
       "/sc reload config",
       "/sc reload resources",
-      "/sc reload <скрипт>"
+      "/sc reload <script>"
     ],
     desc: {
       ru: "`/sc reload` перечитывает `config.toml`, `scriptcraft/resources` и все скрипты. `config` и `resources` — не имена скриптов: первое перечитывает только конфиг, второе — только ресурсы. `/sc reload <скрипт>` перезагружает один файл. Аргументы своих команд (`<player>`, `[text]` и остальные) собираются заново. Ошибки — в журнале (F3 + `).",
@@ -3428,8 +3429,8 @@ show vanilla all for player`,
     id: "cmd-disable", category: "commands",
     name: { ru: "/sc enable | disable", en: "/sc enable | disable" },
     syntax: [
-      "/sc disable <скрипт>",
-      "/sc enable <скрипт>"
+      "/sc disable <script>",
+      "/sc enable <script>"
     ],
     desc: {
       ru: "`disable` выгружает скрипт и переименовывает файл в `-имя.sc`; `enable` возвращает имя и загружает (срабатывает `on load:`). При `disable` срабатывает `on unload:`, а HUD-группы и спрятанные ванильные части этого скрипта убираются у всех игроков. Команды выключенного скрипта остаются в списке до перезапуска и отвечают «выключена».",
@@ -3469,7 +3470,7 @@ show vanilla all for player`,
   {
     id: "cmd-give", category: "commands",
     name: { ru: "/sc give", en: "/sc give" },
-    syntax: ["/sc give <игроки> <id> [количество]"],
+    syntax: ["/sc give <players> <id> [amount]"],
     desc: {
       ru: "Выдать блок или предмет по id скрипта (`example:ruby_block`, короткий `ruby`) или любой обычный предмет. В отличие от ванильной `/give` (она с 0.1.8 тоже принимает `example:ruby_block`), понимает короткий id и подсказывает id скриптов при наборе. Полный инвентарь — предмет падает рядом.",
       en: "Give a block or item by its script id (`example:ruby_block`, short `ruby`) or any regular item. Unlike vanilla `/give` (which also accepts `example:ruby_block` since 0.1.8), it understands short ids and suggests script ids while typing. Full inventory — the item drops nearby."
@@ -3482,7 +3483,7 @@ show vanilla all for player`,
   {
     id: "cmd-effect-commands", category: "commands",
     name: { ru: "Эффект-команды в чате ?...", en: "Chat effect commands ?..." },
-    syntax: ["?<строка скрипта>"],
+    syntax: ["?<script line>"],
     desc: {
       ru: "Сообщение в чате, начинающееся с токена (по умолчанию `?`), выполняется как одна строка скрипта от имени написавшего. На новом сервере включено. Если в конфиге уже стоит `enableEffectCommands = false`, `?` молчит, пока это не сменить и не сделать `/sc reload config`. На гибриде чат читается и через Bukkit. Право `scriptcraft.effectcommands` проверяет LuckPerms (мод или плагин) и Forge. Блоки (`if`, `loop`, `open screen`) не поддерживаются; пустая цель — сообщение «Нет целей».",
       en: "A chat message starting with the token (`?` by default) runs as one script line on behalf of the sender. On a new server it is on. If the config already has `enableEffectCommands = false`, `?` stays quiet until that is changed and `/sc reload config` is run. On a hybrid, chat is also read through Bukkit. The node `scriptcraft.effectcommands` is checked in LuckPerms (mod or plugin) and Forge. Blocks (`if`, `loop`, `open screen`) are not supported; an empty target replies “No targets”."
@@ -4019,6 +4020,8 @@ on item break:
       "<a> % <b>",
       "<a> ^ <b>",
       "round(<x>)",
+      "round up(<x>)",
+      "round down(<x>)",
       "floor(<x>)",
       "ceil(<x>)",
       "abs(<x>)",
@@ -4029,8 +4032,8 @@ on item break:
       "random element out of {list::*}"
     ],
     desc: {
-      ru: "Арифметика с приоритетом операций (`+`, `-`, `*`, `/`, `%` остаток, `^` степень) и скобками `( ... )`. Встроенные функции: `round(x)` (округлить), `floor(x)` (вниз), `ceil(x)` (вверх), `abs(x)` (модуль), `sqrt(x)` (корень), `min(a, b)`, `max(a, b)`, `clamp(v, lo, hi)` (ограничить в диапазоне). Также выбор случайного значения из списка: `random element out of {list::*}`.",
-      en: "Arithmetic with operator precedence (`+`, `-`, `*`, `/`, `%`, `^`) and parentheses `( ... )`. Built-in functions: `round(x)`, `floor(x)`, `ceil(x)`, `abs(x)`, `sqrt(x)`, `min(a, b)`, `max(a, b)`, `clamp(v, lo, hi)`. Plus `random element out of {list::*}`."
+      ru: "Точная десятичная арифметика с приоритетом операций (`+`, `-`, `*`, `/`, `%` остаток, `^` степень) и скобками `( ... )`. Встроенные функции: `round(x)` (округлить), `round up(x)` / `ceil(x)` (вверх), `round down(x)` / `floor(x)` (вниз), `abs(x)` (модуль), `sqrt(x)` (корень), `min(a, b)`, `max(a, b)`, `clamp(v, lo, hi)` (ограничить в диапазоне). Также выбор случайного значения из списка: `random element out of {list::*}`.",
+      en: "Exact decimal arithmetic with operator precedence (`+`, `-`, `*`, `/`, `%`, `^`) and parentheses `( ... )`. Built-in functions: `round(x)`, `round up(x)` / `ceil(x)`, `round down(x)` / `floor(x)`, `abs(x)`, `sqrt(x)`, `min(a, b)`, `max(a, b)`, `clamp(v, lo, hi)`. Plus `random element out of {list::*}`."
     },
     example: `# Формулы с приоритетом и функциями
 set {-dmg} to round((health of player + 4) * 1.5)
@@ -4046,8 +4049,8 @@ give player {-prize} 1`,
     id: "struct-loop-while", category: "structures",
     name: { ru: "Циклы loop N times и while", en: "loop N times & while loops" },
     syntax: [
-      "loop <число> times:",
-      "while <условие>:"
+      "loop <number> times:",
+      "while <condition>:"
     ],
     desc: {
       ru: "`loop N times:` повторяет блок N раз (текущий шаг в `%loop-number%`). `while <условие>:` выполняется, пока условие истинно (ограничено бюджетом шагов).",
@@ -4069,7 +4072,7 @@ command /fill_list:
   {
     id: "eff-particle", category: "effects",
     name: { ru: "Частицы", en: "Spawn particles" },
-    syntax: ["spawn particle <id> at <цель|локация|x y z> [count <N>] [speed <S>]"],
+    syntax: ["spawn particle <id> at <target|location|x y z> [count <N>] [speed <S>]"],
     desc: {
       ru: "Создаёт облако частиц в точке, у игрока или на локации. По умолчанию `count 10`, `speed 0.05`. Популярные id частиц: `flame`, `heart`, `crit`, `enchanted_hit`, `smoke`, `large_smoke`, `portal`, `enchant`, `soul_fire_flame`, `explosion`, `cloud`, `happy_villager`, `angry_villager`, `end_rod`, `snowflake`, `cherry_leaves`, `totem_of_undying`, `note`, `dust`, `sonic_boom`. Для цветной пыли, `offset` и колец см. «Цветные партиклы, разброс и кольца».",
       en: "Spawns particles at a target, location or coordinates. Default `count 10`, `speed 0.05`. Common particle ids: `flame`, `heart`, `crit`, `enchanted_hit`, `smoke`, `large_smoke`, `portal`, `enchant`, `soul_fire_flame`, `explosion`, `cloud`, `happy_villager`, `angry_villager`, `end_rod`, `snowflake`, `cherry_leaves`, `totem_of_undying`, `note`, `dust`, `sonic_boom`. For hex-colored dust, offsets and rings see “Colored particles, offsets & rings”."
@@ -4084,9 +4087,9 @@ spawn particle totem_of_undying at player ~~vector(0, 1, 0) count 40 speed 0.25`
     id: "eff-scoreboard", category: "effects",
     name: { ru: "Скорборд (боковая панель)", en: "Scoreboard sidebar" },
     syntax: [
-      "set scoreboard title \"...\" [for <цель>]",
-      "set scoreboard line <N> to \"...\" [for <цель>]",
-      "clear scoreboard [of <цель>]"
+      "set scoreboard title \"...\" [for <target>]",
+      "set scoreboard line <N> to \"...\" [for <target>]",
+      "clear scoreboard [of <target>]"
     ],
     desc: {
       ru: "Персональный сайдбар-скорборд для каждого игрока с поддержкой цветов `&` и плейсхолдеров.",
@@ -4109,8 +4112,8 @@ command /hidesb:
     id: "eff-push", category: "effects",
     name: { ru: "Толчок сущности/игрока (push)", en: "Push entity / player" },
     syntax: [
-      "push <цель-сущность> away from|from|towards|in direction of <источник> [with force <N>]",
-      "push <цель-сущность> upwards|downwards|forwards|backwards|north|south|east|west [with force <N>]"
+      "push <target-entity> away from|from|towards|in direction of <source> [with force <N>]",
+      "push <target-entity> upwards|downwards|forwards|backwards|north|south|east|west [with force <N>]"
     ],
     desc: {
       ru: "Добавляет импульс игроку или любой сущности (`player`, `targeted player`, `targeted entity`, `entities in radius N of player`, `@e[...]`). Поддерживает два режима:\n• **Относительно источника** (игрока, другой сущности или локации): `away from` / `from` (оттолкнуть от источника), `towards` (притянуть к источнику), `in direction of` (толкнуть по направлению взгляда источника).\n• **По направлению**: `upwards` (`up`), `downwards` (`down`), `forwards` (`forward`), `backwards` (`backward`), `north`, `south`, `east`, `west`.\nСила задаётся через `with force <N>` (или `with speed <N>`, `with <N>`).",
@@ -4136,7 +4139,7 @@ push targeted entity upwards with force 1.4`,
   {
     id: "eff-spawn-entity", category: "effects",
     name: { ru: "Спавн сущности (с NBT и экипировкой)", en: "Spawn entity (NBT & gear)" },
-    syntax: ["spawn entity \"<id>\" at <цель|локация|x y z> [named \"...\"] [with health <N>] [with nbt \"{...}\"] [with weapon|helmet|chestplate|leggings|boots <предмет>]"],
+    syntax: ["spawn entity \"<id>\" at <target|location|x y z> [named \"...\"] [with health <N>] [with nbt \"{...}\"] [with weapon|helmet|chestplate|leggings|boots <item>]"],
     desc: {
       ru: "Спавнит любую ванильную или модовую сущность (`minecraft:zombie`, `minecraft:skeleton`, `minecraft:villager`, `minecraft:iron_golem`, `minecraft:wolf`, `minecraft:armor_stand` и т.д.). Опции: `named \"...\"` (имя с цветами `&`), `with health <N>` (максимальное и текущее здоровье), `with nbt \"{...}\"` (любые SNBT-теги), экипировка: `with weapon <предмет>`, `with helmet <предмет>`, `with chestplate <предмет>`, `with leggings <предмет>`, `with boots <предмет>`.",
       en: "Spawns any vanilla or modded entity (`minecraft:zombie`, `minecraft:skeleton`, `minecraft:villager`, `minecraft:iron_golem`, `minecraft:wolf`, `minecraft:armor_stand`, etc.). Options: `named \"...\"`, `with health <N>`, `with nbt \"{...}\"`, gear: `with weapon`, `with helmet`, `with chestplate`, `with leggings`, `with boots`."
@@ -4151,7 +4154,7 @@ spawn entity "minecraft:villager" at location of targeted block named "&6Тор�
   {
     id: "eff-lightning-fake", category: "effects",
     name: { ru: "Декоративная молния (без урона)", en: "Fake / visual lightning" },
-    syntax: ["strike fake|effect|visual lightning at <цель|локация|x y z>"],
+    syntax: ["strike fake|effect|visual lightning at <target|location|x y z>"],
     desc: {
       ru: "Бьёт декоративной молнией без урона и поджога.",
       en: "Strikes visual-only lightning without damage or fire."
@@ -4164,7 +4167,7 @@ strike visual lightning at location of targeted block`,
   {
     id: "eff-explosion", category: "effects",
     name: { ru: "Взрыв (обычный и безопасный)", en: "Explosion (normal & safe)" },
-    syntax: ["create [safe] explosion at <цель|локация|x y z> [with power <N>]"],
+    syntax: ["create [safe] explosion at <target|location|x y z> [with power <N>]"],
     desc: {
       ru: "Создаёт взрыв. Слово `safe` отключает разрушение блоков.",
       en: "Creates an explosion. `safe` prevents block destruction."
@@ -4177,7 +4180,7 @@ create explosion at player with power 3`,
   {
     id: "eff-playsound-at", category: "effects",
     name: { ru: "Звук в точке / от игрока", en: "Play sound at location / player" },
-    syntax: ["play sound <id> at <x y z|цель|локация> [for <слушатели>] [with volume <V> [pitch <P>]]"],
+    syntax: ["play sound <id> at <x y z|target|location> [for <listeners>] [with volume <V> [pitch <P>]]"],
     desc: {
       ru: "Проигрывает звук в координатах, от игрока или от `targeted block`/`targeted entity`. Без `for` слышно всем рядом; с `for <цель>` — только выбранным игрокам. Поддерживаются как ванильные звуки, так и кастомные `.ogg` из `scriptcraft/resources/assets/<ns>/sounds.json`.",
       en: "Plays a sound at coordinates, a player, or a location expression. Without `for`, everyone nearby hears it; with `for <target>`, only chosen players hear it. Supports both vanilla and custom `.ogg` sounds from `scriptcraft/resources/assets/<ns>/sounds.json`."
@@ -4197,8 +4200,8 @@ play sound mypack:boss_roar at player with volume 1.5 pitch 0.9`,
     name: { ru: "Поле ввода текста (input)", en: "Text input field (input)" },
     syntax: [
       "input [\"<id>\"] [id <id>] at <x> <y> [size <WxH>] [anchor <A>] [value \"...\"] [placeholder \"...\"] [max <N>] [color #hex] [tooltip \"...\"] [run ...]",
-      "value of screen element \"<id>\" [of <цель>]",
-      "set value of screen element \"<id>\" [for <цель>] to <выражение>"
+      "value of screen element \"<id>\" [of <target>]",
+      "set value of screen element \"<id>\" [for <target>] to <expression>"
     ],
     desc: {
       ru: "Интерактивное текстовое поле в `open screen`. Введённый текст синхронизируется на сервер в реальном времени, вызывает событие `on input \"<id>\":` и доступен через выражение `value of screen element \"<id>\"` (или `input \"<id>\"`). Экран при вводе не закрывается.",
@@ -4222,7 +4225,7 @@ function ApplyPromo(p: player):
   {
     id: "screen-slider", category: "screen",
     name: { ru: "Слайдер / ползунок (slider)", en: "Slider control (slider)" },
-    syntax: ["slider [\"<подпись>\"] id <id> at <x> <y> [size <WxH>] [anchor <A>] from <min> to <max> [value <V>] [step <S>] [color #hex] [tooltip \"...\"] [run ...]"],
+    syntax: ["slider [\"<label>\"] id <id> at <x> <y> [size <WxH>] [anchor <A>] from <min> to <max> [value <V>] [step <S>] [color #hex] [tooltip \"...\"] [run ...]"],
     desc: {
       ru: "Интерактивный ползунок с шагом `step` и диапазоном `from <min> to <max>`. При перетаскивании отправляет числовое значение на сервер, вызывает `on slider \"<id>\":` (в `%value%` — текущее число) и опциональный `run`.",
       en: "Interactive range slider with `from <min> to <max>` and `step`. Dragging syncs the numeric value to the server, fires `on slider \"<id>\":` (`%value%`), and runs the optional `run` action."
@@ -4239,7 +4242,7 @@ on slider "vol":
   {
     id: "screen-toggle", category: "screen",
     name: { ru: "Тумблер / чекбокс (toggle)", en: "Toggle / checkbox (toggle)" },
-    syntax: ["toggle|checkbox [\"<подпись>\"] id <id> at <x> <y> [size <WxH>] [anchor <A>] [value true|false] [checked] [color #hex] [tooltip \"...\"] [run ...]"],
+    syntax: ["toggle|checkbox [\"<label>\"] id <id> at <x> <y> [size <WxH>] [anchor <A>] [value true|false] [checked] [color #hex] [tooltip \"...\"] [run ...]"],
     desc: {
       ru: "Переключатель (тумблер) `true` / `false` на экране. При клике сразу меняет состояние без закрытия экрана, вызывает `on toggle \"<id>\":` (`%value%` = `true` или `false`) и сохраняет состояние в `value of screen element \"<id>\"`.",
       en: "Boolean toggle switch (`true` / `false`) on a custom screen. Clicking toggles immediately without closing, fires `on toggle \"<id>\":` (`%value%`), and updates `value of screen element \"<id>\"`."
@@ -4259,8 +4262,8 @@ on toggle "show_hud":
     id: "screen-tooltip", category: "screen",
     name: { ru: "Тултипы элементов (tooltip)", en: "Element tooltips (tooltip)" },
     syntax: [
-      "... tooltip \"Подсказка\\nВторая строка\"",
-      "... hover \"Подсказка\""
+      "... tooltip \"Tooltip\\nSecond line\"",
+      "... hover \"Tooltip\""
     ],
     desc: {
       ru: "Параметр `tooltip \"...\"` (или `hover \"...\"`) работает у любых элементов экрана (`button`, `text`, `image`, `slot`, `bar`, `list`, `input`, `slider`, `toggle`). Поддерживаются цветовые коды `&` и переносы строк `\\n`.",
@@ -4307,15 +4310,15 @@ on toggle "music":
     id: "list-operations", category: "effects",
     name: { ru: "Списки и массивы (sort, reverse, size, join)", en: "Lists & arrays (sort, reverse, size, join)" },
     syntax: [
-      "add <значение> to {list::*}",
-      "remove <значение> from {list::*}",
-      "remove index <ключ> from {list::*}",
+      "add <value> to {list::*}",
+      "remove <value> from {list::*}",
+      "remove index <key> from {list::*}",
       "sort {list::*} [ascending|descending]",
       "reverse {list::*}",
       "clear {list::*}",
       "size|count|amount|length of {list::*}",
       "first|last element of {list::*}",
-      "index of <значение> in {list::*}",
+      "index of <value> in {list::*}",
       "join {list::*} with \", \""
     ],
     desc: {
@@ -4344,10 +4347,10 @@ remove index {-idx} from {queue::*}`,
     id: "list-conditions", category: "conditions",
     name: { ru: "Проверки списков (contains, has key, is empty)", en: "List conditions (contains, has key, is empty)" },
     syntax: [
-      "{list::*} contains <значение>",
-      "{list::*} does not contain <значение>",
-      "{list::*} has key <ключ>",
-      "{list::*} does not have key <ключ>",
+      "{list::*} contains <value>",
+      "{list::*} does not contain <value>",
+      "{list::*} has key <key>",
+      "{list::*} does not have key <key>",
       "{list::*} is [not] empty"
     ],
     desc: {
@@ -4371,14 +4374,14 @@ else:
     id: "cond-text-match", category: "conditions",
     name: { ru: "Проверки текста (contains, starts with, ends with)", en: "Text conditions (contains, starts with, ends with)" },
     syntax: [
-      "<текст> contains <подстрока>",
-      "<текст> does not contain <подстрока>",
-      "<текст> starts with <префикс>",
-      "<текст> does not start with <префикс>",
-      "<текст> ends with <суффикс>",
-      "<текст> does not end with <суффикс>",
-      "<текст> is [not] empty",
-      "length of <текст>"
+      "<text> contains <substring>",
+      "<text> does not contain <substring>",
+      "<text> starts with <prefix>",
+      "<text> does not start with <prefix>",
+      "<text> ends with <suffix>",
+      "<text> does not end with <suffix>",
+      "<text> is [not] empty",
+      "length of <text>"
     ],
     desc: {
       ru: "Проверка любого текста, переменной `{var}` или сообщения чата (`message` / `%message%`): содержит ли подстроку (`contains`), начинается ли с символа/префикса (`starts with`), заканчивается ли на суффикс (`ends with`), пуст ли текст (`is empty`), а также длина строки `length of <текст>`.",
@@ -4436,9 +4439,9 @@ command /cheapest:
     id: "eff-stop-sound", category: "effects",
     name: { ru: "Остановка звука и кастомные звуки", en: "Stop sound & custom sounds" },
     syntax: [
-      "play sound <ns:sound_id> to <цель> [with volume <V> [pitch <P>]]",
-      "stop sound [<id>] for|to <цель>",
-      "stop all sounds for|to <цель>"
+      "play sound <ns:sound_id> to <target> [with volume <V> [pitch <P>]]",
+      "stop sound [<id>] for|to <target>",
+      "stop all sounds for|to <target>"
     ],
     desc: {
       ru: "`play sound` поддерживает кастомные `.ogg` звуки из `scriptcraft/resources/assets/<ns>/sounds/` + `sounds.json` (автоматически синхронизируются клиентам). `stop sound` останавливает конкретный звук или все звуки у игрока.",
@@ -4459,9 +4462,9 @@ command /muteall:
     id: "eff-particle-advanced", category: "effects",
     name: { ru: "Цветные партиклы, разброс и кольца", en: "Colored particles, offsets & rings" },
     syntax: [
-      "spawn particle dust at <цель|локация> [count <N>] color #RRGGBB [for <слушатели>]",
-      "spawn particle <id> at <цель> count <N> offset <dx> <dy> <dz> speed <S> [for <слушатели>]",
-      "spawn particle ring|circle <id> at <цель|локация> radius <R> [points <N>] [color #RRGGBB]"
+      "spawn particle dust at <target|location> [count <N>] color #RRGGBB [for <listeners>]",
+      "spawn particle <id> at <target> count <N> offset <dx> <dy> <dz> speed <S> [for <listeners>]",
+      "spawn particle ring|circle <id> at <target|location> radius <R> [points <N>] [color #RRGGBB]"
     ],
     desc: {
       ru: "Расширенные эффекты частиц: цветная пыль `dust` с HEX-цветом `#RRGGBB`, настраиваемый разброс `offset dx dy dz`, показ только выбранным игрокам `for <цель>`, а также готовое кольцо частиц `spawn particle ring`.",
@@ -4481,12 +4484,12 @@ spawn particle dust at location of targeted block count 30 color #00FFCC`,
     id: "eff-camera", category: "effects",
     name: { ru: "Эффекты камеры (shake, fade, fov, roll)", en: "Camera effects (shake, fade, fov, roll)" },
     syntax: [
-      "shake camera of <цель> [with intensity <N>] [for <T> ticks|seconds]",
-      "fade screen of <цель> [to #RRGGBB] [in <T> stay <T> out <T> [ticks]]",
-      "fade screen of <цель> [to #RRGGBB] for <N> seconds",
-      "set camera fov of <цель> to <смещение> [for <T> ticks|seconds]",
-      "roll|tilt camera of <цель> by <градусы> [for <T> ticks|seconds]",
-      "reset camera of <цель>"
+      "shake camera of <target> [with intensity <N>] [for <T> ticks|seconds]",
+      "fade screen of <target> [to #RRGGBB] [in <T> stay <T> out <T> [ticks]]",
+      "fade screen of <target> [to #RRGGBB] for <N> seconds",
+      "set camera fov of <target> to <offset> [for <T> ticks|seconds]",
+      "roll|tilt camera of <target> by <degrees> [for <T> ticks|seconds]",
+      "reset camera of <target>"
     ],
     desc: {
       ru: "Плавные клиентские эффекты камеры: встряска (`shake camera`), затемнение или вспышка экрана (`fade screen`), динамический зум/FOV (`set camera fov`), наклон камеры (`roll camera`) и мгновенный сброс (`reset camera`).",
@@ -4534,13 +4537,13 @@ command /camreset:
     id: "expr-string-ops", category: "expressions",
     name: { ru: "Строковые функции (replace, split, lowercase, substring)", en: "String functions (replace, split, lowercase, substring)" },
     syntax: [
-      "replace <что> with <на_что> in {<переменная>}",
-      "replace <что> with <на_что> in <выражение>",
-      "split <текст> by <разделитель> into {<список>::*}",
-      "lowercase [of] <выражение>",
-      "uppercase [of] <выражение>",
-      "trim [of] <выражение>",
-      "substring [of] <выражение> from <начало> [to <конец>]"
+      "replace <what> with <with> in {<variable>}",
+      "replace <what> with <with> in <expression>",
+      "split <text> by <delimiter> into {<list>::*}",
+      "lowercase [of] <expression>",
+      "uppercase [of] <expression>",
+      "trim [of] <expression>",
+      "substring [of] <expression> from <start> [to <end>]"
     ],
     desc: {
       ru: "Полный набор работы со строками:\n• `replace \"a\" with \"b\" in {-s}` — заменяет все вхождения прямо в переменной (или как выражение в `set {-out} to replace ...`).\n• `split {-s} by \",\" into {-arr::*}` — разбивает текст по разделителю и сохраняет части в список `{-arr::1}`, `{-arr::2}`…\n• `lowercase` / `uppercase` / `trim` — перевод в нижний/верхний регистр и обрезка пробелов.\n• `substring of {-s} from 1 to 5` — вырезает подстроку (нумерация с `1`; без `to` — до конца строки).",
@@ -4582,8 +4585,8 @@ loop {-fruits::*}:
     id: "screen-animate", category: "screen",
     name: { ru: "Плавная анимация элемента (animate / tween)", en: "Smooth client animation (animate / tween)" },
     syntax: [
-      "animate|tween screen \"<id>\" [for <цель>] to <X> <Y> [in <T> ticks|seconds]",
-      "animate|tween screen element \"<id>\" [for <цель>] to <X> <Y> [in <T> ticks|seconds]"
+      "animate|tween screen \"<id>\" [for <target>] to <X> <Y> [in <T> ticks|seconds]",
+      "animate|tween screen element \"<id>\" [for <target>] to <X> <Y> [in <T> ticks|seconds]"
     ],
     desc: {
       ru: "Плавно перемещает любой элемент открытого экрана (`image`, `box`, `bar`, `text`, `button`, `slot`, `input`, `slider`, `toggle`) в новые координаты `<X> <Y>` прямо на клиенте со скоростью **60+ FPS** в одном компактном дельта-пакете. Длительность задаётся в `ticks` (по умолчанию `6`) или `seconds`. С версии `0.8.3` работает и для полосок `bar` (например, HP-баров над мобами).",
@@ -4599,9 +4602,9 @@ tween screen "popup" to 0 -60 in 0.5 seconds`,
     id: "eff-hologram", category: "effects",
     name: { ru: "3D-голограммы в мире (TextDisplay)", en: "3D World Holograms (TextDisplay)" },
     syntax: [
-      "create hologram \"<id>\" text \"<текст>\" at <x y z|локация|цель> [scale <N>] [billboard center|vertical|horizontal|fixed]",
-      "set text of hologram \"<id>\" to \"<текст>\"",
-      "move hologram \"<id>\" to <x y z|локация|цель>",
+      "create hologram \"<id>\" text \"<text>\" at <x y z|location|target> [scale <N>] [billboard center|vertical|horizontal|fixed]",
+      "set text of hologram \"<id>\" to \"<text>\"",
+      "move hologram \"<id>\" to <x y z|location|target>",
       "remove|delete hologram \"<id>\"",
       "clear holograms"
     ],
@@ -4623,13 +4626,13 @@ remove hologram "shop"`,
     id: "eff-bossbar", category: "effects",
     name: { ru: "Ванильные боссбары сверху экрана (bossbar)", en: "Vanilla BossBars (bossbar)" },
     syntax: [
-      "create bossbar \"<id>\" title \"<текст>\" [color pink|blue|red|green|yellow|purple|white] [style progress|notched_6|notched_10|notched_12|notched_20] [progress <0..1|0..100>] [for <цель>]",
-      "set title of bossbar \"<id>\" to \"<текст>\"",
-      "set progress of bossbar \"<id>\" to <число>",
-      "set color of bossbar \"<id>\" to <цвет>",
-      "set style of bossbar \"<id>\" to <стиль>",
-      "show bossbar \"<id>\" to <цель>",
-      "hide bossbar \"<id>\" from <цель>",
+      "create bossbar \"<id>\" title \"<text>\" [color pink|blue|red|green|yellow|purple|white] [style progress|notched_6|notched_10|notched_12|notched_20] [progress <0..1|0..100>] [for <target>]",
+      "set title of bossbar \"<id>\" to \"<text>\"",
+      "set progress of bossbar \"<id>\" to <number>",
+      "set color of bossbar \"<id>\" to <color>",
+      "set style of bossbar \"<id>\" to <style>",
+      "show bossbar \"<id>\" to <target>",
+      "hide bossbar \"<id>\" from <target>",
       "remove|delete bossbar \"<id>\"",
       "clear bossbars"
     ],
@@ -4654,13 +4657,13 @@ remove bossbar "raid"`,
     id: "eff-item-lore-enchant", category: "effects",
     name: { ru: "Лор, зачарования и макс. здоровье (lore / enchant / max health)", en: "Item Lore, Enchants & Max Health" },
     syntax: [
-      "set lore of player's tool to \"<строка1\\nстрока2>\"",
-      "set lore of slot [hotbar] <слот> of <цель> to \"<текст>\"",
-      "add lore \"<строка>\" to player's tool | slot [hotbar] <слот> of <цель>",
-      "clear lore of player's tool | slot [hotbar] <слот> of <цель>",
-      "enchant player's tool | slot [hotbar] <слот> of <цель> with <id> [level <N>]",
-      "set max health of <цель> to <число>",
-      "set player's max health to <число>"
+      "set lore of player's tool to \"<string1\\nstring2>\"",
+      "set lore of slot [hotbar] <slot> of <target> to \"<text>\"",
+      "add lore \"<string>\" to player's tool | slot [hotbar] <slot> of <target>",
+      "clear lore of player's tool | slot [hotbar] <slot> of <target>",
+      "enchant player's tool | slot [hotbar] <slot> of <target> with <id> [level <N>]",
+      "set max health of <target> to <number>",
+      "set player's max health to <number>"
     ],
     desc: {
       ru: "Удобное редактирование предметов и характеристик игрока без сложного SNBT:\n• `set lore` / `add lore` / `clear lore` — задаёт описание (лор) предмета в руке (`player's tool`) или любом слоте (`slot 0`, `slot hotbar 1`, `slot helmet`). Поддерживает цвета `&` (без ванильного курсива) и `\\n` для нескольких строк.\n• `enchant ... with <id> [level <N>]` — накладывает любое ванильное или модовое зачарование (`sharpness`, `unbreaking`, `mending`, `efficiency`, `protection`, `fire_aspect`, `looting`, `fortune`, `silk_touch`, `power`, `infinity`, `frost_walker` и др.) с уровнем `1`–`255`.\n• `set max health of <цель> to <N>` — меняет максимальное здоровье игрока (`Attributes.MAX_HEALTH`, например `40` = 20 сердец).",
@@ -4683,8 +4686,8 @@ heal player`,
     id: "screen-gui-fx", category: "screen",
     name: { ru: "Всплывающие цифры и GUI-частицы (gui float / gui particle)", en: "Client Floating Numbers & GUI Particles" },
     syntax: [
-      "gui float <текст> at <X> <Y> [color #RRGGBB] [for <T> ticks] [to|for <цель>]",
-      "gui particle|particles <пресет> [count <N>] at <X> <Y> [color #RRGGBB] [spread <R>] [to|for <цель>]"
+      "gui float <text> at <X> <Y> [color #RRGGBB] [for <T> ticks] [to|for <target>]",
+      "gui particle|particles <preset> [count <N>] at <X> <Y> [color #RRGGBB] [spread <R>] [to|for <target>]"
     ],
     desc: {
       ru: "Создаёт эффекты прямо поверх открытого экрана (`open screen`), полностью анимируемые на клиенте в **60+ FPS** (сервер шлёт всего 1 короткий пакет):\n• `gui float` — всплывающий текст/урон с плавным подъёмом, лёгким pop-эффектом и затуханием.\n• `gui particle` — вспышка 2D-частиц с физикой разлёта, гравитацией и затуханием.\n• Пресеты частиц: `spark` (искры), `explosion` / `boom` (взрыв), `fire` / `flame` (огонь вверх), `ice` / `frost` (снежинки), `poison` (яд), `gold` / `coin` (звёзды золота), `magic` (магия), `heart` / `heal` (сердечки), `smoke` (дым).",
@@ -4700,11 +4703,11 @@ gui particle "ice" count 10 at -50 10 to player`,
     id: "screen-transform-sprites", category: "screen",
     name: { ru: "Поворот, масштаб, hover-scale и спрайтшиты", en: "Rotation, Scale, Hover-Scale & Spritesheets" },
     syntax: [
-      "image \"...\" ... [scale <N>] [hover_scale <N>] [rotate <градусы>] [frames <N>] [fps <N>] [follow cursor] [hover_circle <R>] [hover_color #RRGGBB]",
-      "text \"...\" ... [scale <N>] [hover_scale <N>] [rotate <градусы>] [follow cursor] [hover_circle <R>] [hover_color #RRGGBB]",
-      "set scale of screen [element] \"<id>\" [for <цель>] to <число>",
-      "set rotation of screen [element] \"<id>\" [for <цель>] to <градусы>",
-      "set hover_circle of screen [element] \"<id>\" [for <цель>] to <радиус> [color \"#RRGGBB\"]"
+      "image \"...\" ... [scale <N>] [hover_scale <N>] [rotate <degrees>] [frames <N>] [fps <N>] [follow cursor] [hover_circle <R>] [hover_color #RRGGBB]",
+      "text \"...\" ... [scale <N>] [hover_scale <N>] [rotate <degrees>] [follow cursor] [hover_circle <R>] [hover_color #RRGGBB]",
+      "set scale of screen [element] \"<id>\" [for <target>] to <number>",
+      "set rotation of screen [element] \"<id>\" [for <target>] to <degrees>",
+      "set hover_circle of screen [element] \"<id>\" [for <target>] to <radius> [color \"#RRGGBB\"]"
     ],
     desc: {
       ru: "Клиентские трансформации, привязка к курсору, круг при наведении и покадровая анимация спрайтов без нагрузки на сервер:\n• `scale <N>` (0.1–10.0) — масштаб элемента (`image`, `text`, `box`).\n• `hover_scale <N>` (`hscale`) — автоматическое увеличение при наведении курсора на клиенте.\n• `rotate <deg>` (`rotation`) — поворот элемента на заданный угол в градусах.\n• `follow cursor` — элемент автоматически следует за курсором мыши на экране (управляется через `show` / `hide`).\n• `hover_circle <R>` и `hover_color #RRGGBB` — при наведении на элемент клиент рисует полупрозрачный тактический круг радиуса `R` вокруг него (можно менять на лету через `set hover_circle ... to <R> [color \"#...\"]`, `0` — выключить).\n• `frames <N>` и `fps <N>` у `image` — клиентская анимация спрайтшита.\n• `set scale` и `set rotation` — динамическое изменение масштаба и угла на лету.",
@@ -4725,8 +4728,8 @@ set scale of screen "arrow" for player to 1.3`,
     id: "target-varlist", category: "targets",
     name: { ru: "Список игроков в цели ({list::*})", en: "Player list target ({list::*})" },
     syntax: [
-      "<действие> ... to|for {список::*}",
-      "<действие> ... to|for {-локальный-список::*}"
+      "<action> ... to|for {list::*}",
+      "<action> ... to|for {-local-list::*}"
     ],
     desc: {
       ru: "Любую переменную-список с никами игроков (или объектами `player`) можно передавать **напрямую как цель** любого эффекта — без `loop`! Онлайн-игроки из списка выбираются автоматически с дедупликацией. Ускоряет групповые рассылки и кооп-скрипты.",
@@ -4761,8 +4764,8 @@ set lore of player's tool to "&6Редкий меч%nl%&7Урон: &c+15"`,
     id: "eff-player-animation", category: "effects",
     name: { ru: "Анимации игрока (PlayerAnimator + Bendy-lib)", en: "Player Animations (PlayerAnimator + Bendy-lib)" },
     syntax: [
-      "play [player] animation \"<id>\" [on|of <цель>] [for|to <зрители>] [first person|no first person|first person <bool>] [speed <N>] [fade <тики>]",
-      "stop [player] animation [on|of <цель>] [for|to <зрители>] [fade <тики>]"
+      "play [player] animation \"<id>\" [on|of <target>] [for|to <viewers>] [first person|no first person|first person <bool>] [speed <N>] [fade <ticks>]",
+      "stop [player] animation [on|of <target>] [for|to <viewers>] [fade <ticks>]"
     ],
     desc: {
       ru: "Проигрывает или останавливает 3D-анимацию модели игрока через опциональные клиентские библиотеки **PlayerAnimator** и **Bendy-lib** (сгибание конечностей).\n• **Загрузка из ресурсов**: положите файл анимации `.json` (формат Emotecraft / GeckoLib / Blockbench player animation) в `scriptcraft/resources/assets/<namespace>/player_animation/<name>.json` (или `player_animations/<name>.json`) и выполните `/sc reload resources` — файл синхронизируется клиентам и подхватывается сразу без перезагрузки ресурспаков! Если namespace не указан (`\"wave\"`), используется `scriptcraft:wave`.\n• `on|of <цель>` — на чьей модели проиграть анимацию (`player`, `targeted player`, `all players`, `{-team::*}`; по умолчанию `player`).\n• `for|to <зрители>` — кто увидит анимацию (`for player` — только один игрок, `for all players` — все; по умолчанию все игроки в том же мире).\n• `first person` (по умолчанию) / `no first person` (`without first person`) / `first person <bool>` — показывать ли анимацию рук и тела самому игроку от первого лица.\n• `speed <N>` (`0.05`–`10.0`, по умолчанию `1.0`) — множитель скорости.\n• `fade <тики>` (`0`–`40`, по умолчанию `4`) — плавный вход/выход между позами.",
@@ -4787,7 +4790,7 @@ command /stopanim:
     id: "studio-anim-editor", category: "commands",
     name: { ru: "3D-редактор анимаций игрока в Студии", en: "3D Player Animation Editor in Studio" },
     syntax: [
-      "Студия (F3 + ~) → вкладка «Анимация игрока» (слева от «Профайлер»)"
+      "Studio (F3 + ~) -> Player Animation"
     ],
     desc: {
       ru: "Полноценный встроенный 3D-редактор анимаций модели игрока уровня Blockbench прямо внутри Студии ScriptCraft:\n• **Живой 3D-вьюпорт с Bendy-lib и видом от 1-го лица (`1P`)**: рендерит вашего персонажа со скином, вторым слоем, бронёй и предметами в руках; при установленных `PlayerAnimator` + `Bendy-lib` показывает плавный изгиб конечностей в реальном времени, а кнопка **`1P`** включает настоящую перспективную камеру от первого лица из глаз игрока.\n• **Ортогональный 3D-Гизмо + 2 стрелки изгиба прямо на кости**: кликайте ЛКМ по частям тела на 3D-модели — в суставе отображаются строгие ортогональные оси **`X` (вправо), `Y` (строго вверх), `Z` (вперёд)** для **Поворота (`R`)** и **Сдвига (`G`)**, а посередине каждой сгибаемой кости одновременно доступны **2 отдельные стрелки изгиба Bendy-lib** (`B` — угол изгиба, `D` — направление изгиба) без переключения режима!\n• **Отсоединяемые и настраиваемые панели**: левая панель («Скелет»), правая («Инспектор») и нижняя («Таймлайн») по умолчанию закреплены у краёв экрана, но каждую можно **свернуть/развернуть (`▾`/`▸`)**, **растянуть за края** или **отсоединить (`⧉`)** в плавающее окно любого размера и привязать обратно (`▣`). Все пропорции и позиции автоматически сохраняются у клиента.\n• **Многодорожечный таймлайн и 31 кривая Easing**: перемотка ползунка, выделение нескольких ключей рамкой мыши (**box-select**), сдвиг групп ключей по времени, переключение вида «Все кости / 8 каналов выбранной кости», живой график кривой (`INOUTSINE`, `OUTBACK`, `OUTELASTIC`, `OUTBOUNCE` и др.), цикл (`Loop` + `returnTick`).\n• **Тест в мире и мгновенная синхронизация**: кнопки **`▶ В игре`** и **`■ Стоп`** проверяют и останавливают анимацию на вашем персонаже вне меню; `Ctrl+S` сохраняет `.json` в `scriptcraft/resources/assets/<ns>/player_animation/<name>.json` и сразу рассылает ресурс всем игрокам.",
@@ -4803,8 +4806,8 @@ command /slash:
     id: "screen-entity-player", category: "screen",
     name: { ru: "3D-рендер сущностей, игроков и скинов (entity / player / skin)", en: "3D Entity, Player & Skin Render (entity / player / skin)" },
     syntax: [
-      "player [\"<ник|URL|ресурс>\"] [at <X> <Y>] [size <W>x<H>] [scale <S>] [model auto|slim|wide] [overlay|no overlay] [spin [left|right] [speed <deg>]] [look cursor | look at <X> <Y> | yaw <Y> [pitch <P>]] [walk] [sneaking] [baby] [weapon <id>] [helmet <id>] [chestplate <id>] [leggings <id>] [boots <id>] [clip] [id <id>] [tooltip \"...\"] [run ...]",
-      "skin \"<ник | https://... | ns:textures/skins/file.png>\" [at <X> <Y>] [size <W>x<H>] [scale <S>] [model auto|slim|wide] [no overlay] [spin left|right speed <N>] [look cursor | look at <X> <Y>]",
+      "player [\"<nick|URL|resource>\"] [at <X> <Y>] [size <W>x<H>] [scale <S>] [model auto|slim|wide] [overlay|no overlay] [spin [left|right] [speed <deg>]] [look cursor | look at <X> <Y> | yaw <Y> [pitch <P>]] [walk] [sneaking] [baby] [weapon <id>] [helmet <id>] [chestplate <id>] [leggings <id>] [boots <id>] [clip] [id <id>] [tooltip \"...\"] [run ...]",
+      "skin \"<nick | https://... | ns:textures/skins/file.png>\" [at <X> <Y>] [size <W>x<H>] [scale <S>] [model auto|slim|wide] [no overlay] [spin left|right speed <N>] [look cursor | look at <X> <Y>]",
       "entity \"<ns:entity_id>\" [at <X> <Y>] [size <W>x<H>] [scale <S>] [spin [left|right] [speed <deg>]] [look cursor | look at <X> <Y> | yaw <Y> [pitch <P>]] [nbt \"{...}\"] [baby] [walk] [weapon <id>] [helmet <id>] [clip] [id <id>]"
     ],
     desc: {
@@ -4827,7 +4830,7 @@ command /slash:
     id: "screen-gui-builder", category: "screen",
     name: { ru: "Визуальный редактор экранов (GUI Builder) в Студии", en: "Visual GUI Screen Builder in Studio" },
     syntax: [
-      "Кнопка «GUI» в верхней панели Студии (для любого .sc с open screen)"
+      "Studio (F3 + ~) -> GUI"
     ],
     desc: {
       ru: "Встроенный визуальный WYSIWYG-редактор экранов прямо внутри Студии (`F3 + ~`):\n• Автоматически находит все блоки `open screen` и `create hud` в открытом `.sc` файле и разделяет их на отдельные экраны.\n• **Холст 1-в-1 с игрой (включая 3D-сущности и списки)**: перетаскивание мышью, ресайз за уголки, сетка/привязка, палитра элементов (`+ Box`, `+ Text`, `+ Button`, `+ Image`, `+ Player`, `+ Entity`, `+ List`, `+ Slot`, `+ Bar`, `+ Input`, `+ Slider`, `+ Toggle`), слои в стиле Photoshop и инспектор свойств.\n• **Инспектор 3D-рендеров и списков**: настройка скина (ник / URL / ресурс), автоподбора Alex/Steve, второго слоя, скорости/направления вращения, взгляда за курсором или в точку (с прицелом на холсте), а также визуальный конструктор строк списка (`+Row`, `+Sep`, `+Empty`, ширина/высота позиции, иконки, головы, бейджи, выравнивание, активность и тултипы).\n• **Раскрываемые текстовые поля (`⤢`)**, **`Ctrl+Z` / `Ctrl+Y`** и **совместное редактирование GUI (`liveEdit`)**.",
@@ -4845,7 +4848,7 @@ command /menu:
     id: "studio-libs-and-colors", category: "commands",
     name: { ru: "Статус библиотек и цвет редактора в Студии", en: "Studio Library Status & Editor Color Palette" },
     syntax: [
-      "Студия (F3 + ~) → Настройки (⚙)"
+      "Studio (F3 + ~) -> Settings"
     ],
     desc: {
       ru: "В настройках Студии (`⚙`) доступны диагностика подключённых интеграций и персонализация совместной работы:\n• **Библиотеки и интеграции**: показывает в реальном времени, загружены ли на клиенте `PlayerAnimator` и `Bendy-lib` (с версией мода), а также какой режим поддержки `LuckPerms` активен на сервере (`мод`, `плагин`, `мод и плагин`, `api` или `нет`).\n• **Палитра цвета редактора**: выбор из 12 цветов (или авто-цвет `A`), которым ваш курсор, выделение текста и рамка выбранного элемента в GUI-редакторе отображаются у всех остальных участников сессии.",
@@ -4863,12 +4866,12 @@ command /vipwave:
     id: "eff-leash", category: "effects",
     name: { ru: "Настраиваемый поводок (сущность/игрок ↔ сущность/игрок или блок)", en: "Configurable Leash (Entity/Player ↔ Entity/Player or Block)" },
     syntax: [
-      "leash <сущность/игрок> to <сущность/игрок> [length <N>] [min_length <N>] [strength <N>] [break <N> | unbreakable] [color <#HEX>] [width <N>] [sag <N>] [two_way] [drop_lead]",
-      "leash <сущность/игрок> to targeted block [length <N>] [color <#HEX>] [knot true|false] ...",
-      "leash <сущность/игрок> to block at <X> <Y> <Z> [length <N>] ...",
-      "leash <сущность/игрок> to location <локация> [length <N>] ...",
-      "set leash <length|min_length|strength|break|color|width|sag|two_way|knot> of <сущность/игрок> to <значение>",
-      "unleash <сущность/игрок>",
+      "leash <entity/player> to <entity/player> [length <N>] [min_length <N>] [strength <N>] [break <N> | unbreakable] [color <#HEX>] [width <N>] [sag <N>] [two_way] [drop_lead]",
+      "leash <entity/player> to targeted block [length <N>] [color <#HEX>] [knot true|false] ...",
+      "leash <entity/player> to block at <X> <Y> <Z> [length <N>] ...",
+      "leash <entity/player> to location <location> [length <N>] ...",
+      "set leash <length|min_length|strength|break|color|width|sag|two_way|knot> of <entity/player> to <value>",
+      "unleash <entity/player>",
       "clear all leashes"
     ],
     desc: {
@@ -4906,8 +4909,8 @@ command /tiepost:
     id: "cond-leashed", category: "conditions",
     name: { ru: "Проверка поводка (is leashed)", en: "Leashed Check (is leashed)" },
     syntax: [
-      "<сущность/игрок> is leashed",
-      "<сущность/игрок> is not leashed"
+      "<entity/player> is leashed",
+      "<entity/player> is not leashed"
     ],
     desc: {
       ru: "Проверяет, привязана ли сущность или игрок поводком (поддерживает как кастомные поводки `leash`, так и ванильные поводки мобов).",
@@ -4921,10 +4924,10 @@ command /tiepost:
     id: "expr-leash", category: "expressions",
     name: { ru: "Свойства поводка и созданной сущности", en: "Leash Properties & Last Spawned Entity" },
     syntax: [
-      "leash length of <сущность/игрок>",
-      "leash distance of <сущность/игрок>",
-      "leash holder of <сущность/игрок>",
-      "leash anchor of <сущность/игрок>",
+      "leash length of <entity/player>",
+      "leash distance of <entity/player>",
+      "leash holder of <entity/player>",
+      "leash anchor of <entity/player>",
       "last spawned entity",
       "uuid of last spawned entity",
       "uuid of targeted entity"
@@ -4944,7 +4947,7 @@ command /tiepost:
     id: "define-entity", category: "structures",
     name: { ru: "Кастомные 3D-мобы, боссы, турели и декор (define entity)", en: "Custom 3D Mobs, Bosses, Turrets & Decor (define entity)" },
     syntax: [
-      "define entity <id>:\n\tname: \"<имя>\"\n\tai: hostile|passive|turret|none\n\tmodel: \"<ns:модель>\"\n\ttexture: \"<ns:textures/entity/текстура.png>\"\n\tanimation: \"<ns:анимации>\"\n\tidle_animation: \"idle\"\n\twalk_animation: \"walk\"\n\tattack_animation: \"attack\"\n\tdeath_animation: \"death\"\n\tspawn_animation: \"roar\"\n\thealth: <N>\n\tspeed: <N>\n\tdamage: <N>\n\tattack_range: <N>\n\tfollow_range: <N>\n\thitbox: <Ш>x<В>\n\tscale: <N>\n\tglow: true|false\n\tparticle_bone: \"<локатор=частица>\""
+      "define entity <id>:\n\tname: \"<name>\"\n\tai: hostile|passive|turret|none\n\tmodel: \"<ns:model>\"\n\ttexture: \"<ns:textures/entity/texture.png>\"\n\tanimation: \"<ns:animations>\"\n\tidle_animation: \"idle\"\n\twalk_animation: \"walk\"\n\tattack_animation: \"attack\"\n\tdeath_animation: \"death\"\n\tspawn_animation: \"roar\"\n\thealth: <N>\n\tspeed: <N>\n\tdamage: <N>\n\tattack_range: <N>\n\tfollow_range: <N>\n\thitbox: <W>x<H>\n\tscale: <N>\n\tglow: true|false\n\tparticle_bone: \"<locator=particle>\""
     ],
     desc: {
       ru: "Объявляет полноценную 3D-сущность в формате Blockbench / GeckoLib (`.geo.json` + `.animation.json`) **вообще без лимита слотов** и без перезапуска игры при добавлении новых видов!\n• **Режимы ИИ (`ai:`)**: `hostile` (агрессивный моб/босс), `passive` (мирный), `turret` (неподвижная 3D-турель с авто-наведением и стрельбой по враждебным мобам), `none` (статичный 3D-декор/статуя).\n• **Светящиеся текстуры (`_glowmask.png`)**: если рядом с `cyber_guardian.png` положить `cyber_guardian_glowmask.png`, светящиеся части рендерятся в полной яркости в темноте и с шейдерами.\n• **Партиклы из костей/локаторов**: `particle_bone: \"core_locator=end_rod\"` (а также `particle_effects` и `sound_effects` прямо внутри `.animation.json`!) спавнят частицы в точных мировых 3D-координатах кости с учётом её поворотов.",
@@ -4972,9 +4975,9 @@ define entity cyber_guardian:
     id: "define-armor", category: "structures",
     name: { ru: "3D-броня, 3D-оружие и 3D-блоки (define armor / item / block)", en: "3D Armor, 3D Weapons & 3D Animated Blocks (define armor / item / block)" },
     syntax: [
-      "define armor <id>:\n\tslot: helmet|chestplate|leggings|boots\n\tdefense: <N>\n\ttoughness: <N>\n\tmodel: \"<ns:модель>\"\n\ttexture: \"<ns:textures/armor/текстура.png>\"\n\tanimation: \"<ns:анимации>\"\n\tidle_animation: \"idle\"",
-      "define item <id>:\n\tmodel: \"<ns:модель>\"\n\ttexture: \"<ns:textures/item/текстура.png>\"\n\tanimation: \"<ns:анимации>\"\n\tidle_animation: \"idle\"\n\tscale: <N>",
-      "define block <id>:\n\tfull: false\n\tfacing: horizontal\n\tmodel: \"<ns:модель>\"\n\ttexture: \"<ns:textures/block/текстура.png>\"\n\tanimation: \"<ns:анимации>\"\n\tidle_animation: \"idle\""
+      "define armor <id>:\n\tslot: helmet|chestplate|leggings|boots\n\tdefense: <N>\n\ttoughness: <N>\n\tmodel: \"<ns:model>\"\n\ttexture: \"<ns:textures/armor/texture.png>\"\n\tanimation: \"<ns:animations>\"\n\tidle_animation: \"idle\"",
+      "define item <id>:\n\tmodel: \"<ns:model>\"\n\ttexture: \"<ns:textures/item/texture.png>\"\n\tanimation: \"<ns:animations>\"\n\tidle_animation: \"idle\"\n\tscale: <N>",
+      "define block <id>:\n\tfull: false\n\tfacing: horizontal\n\tmodel: \"<ns:model>\"\n\ttexture: \"<ns:textures/block/texture.png>\"\n\tanimation: \"<ns:animations>\"\n\tidle_animation: \"idle\""
     ],
     desc: {
       ru: "Полная поддержка 3D-моделей Blockbench (`.geo.json` + `.animation.json` + `*_glowmask.png`) для брони, предметов и блоков:\n• **`define armor`**: привязывает кости `armorHead`, `armorBody`, `armorRightArm`, `armorLeftArm`, `armorPelvis`, `armorRightLeg`, `armorLeftLeg`, `armorRightBoot`, `armorLeftBoot` напрямую к скелету игрока и фейковых NPC — **100% синхронизация с анимациями `PlayerAnimator`!**\n• **3D `define item`**: рендерит 3D-модель с анимациями от 1-го лица, от 3-го лица, в хотбаре/инвентаре, в рамке и на земле (автоматический `builtin/entity`, ручной JSON в `models/item` не нужен!).\n• **3D `define block`**: создаёт анимированный `BlockEntity` с поддержкой `facing: horizontal`, `light:` и переключением клипов через `play block animation`.",
@@ -5003,13 +5006,13 @@ define item plasma_rifle:
     id: "eff-geo-entity", category: "effects",
     name: { ru: "Призыв и анимации 3D-мобов (spawn geo entity / play geo animation)", en: "Spawn & Animate 3D Geo Entities" },
     syntax: [
-      "spawn geo entity|boss|turret|prop \"<ns:id>\" at <локация/игрок/X Y Z> [named \"<имя>\"] [health <N>] [damage <N>] [scale <N>] [hitbox <Ш>x<В>] [ai <режим>]",
-      "play geo animation \"<клип>\" on <сущность> [once|loop|hold] [speed <N>]",
-      "stop geo animation on <сущность>",
-      "set geo texture of <сущность> to \"<ns:путь.png>\"",
-      "set geo scale of <сущность> to <N>",
+      "spawn geo entity|boss|turret|prop \"<ns:id>\" at <location|player|X Y Z> [named \"<name>\"] [health <N>] [damage <N>] [scale <N>] [hitbox <W>x<H>] [ai <mode>]",
+      "play geo animation \"<clip>\" on <entity> [once|loop|hold] [speed <N>]",
+      "stop geo animation on <entity>",
+      "set geo texture of <entity> to \"<ns:path.png>\"",
+      "set geo scale of <entity> to <N>",
       "clear all geo entities",
-      "/sc summon <ns:id> [X Y Z]   (команда администратора в чате)"
+      "/sc summon <ns:id> [X Y Z]   (admin chat command)"
     ],
     desc: {
       ru: "Призывает 3D-мобов из `define entity` (или напрямую по модели `model \"...\" texture \"...\"`) и управляет их анимациями, текстурой фаз босса и масштабом в реальном времени. Сразу после спавна сущность доступна через `last spawned entity` (а также её можно выводить в 3D прямо внутри GUI через `entity \"gecko:cyber_guardian\"`!).",
@@ -5024,10 +5027,10 @@ define item plasma_rifle:
     id: "eff-geo-item-block", category: "effects",
     name: { ru: "Анимации 3D-предметов и 3D-блоков (play item / block animation)", en: "Trigger 3D Item & 3D Block Animations" },
     syntax: [
-      "play item animation \"<клип>\" [for <игрок>] [mainhand|offhand] [once|loop] [speed <N>]",
-      "stop item animation [for <игрок>] [mainhand|offhand]",
-      "play block animation \"<клип>\" at <targeted block | X Y Z | локация> [once|loop|hold] [speed <N>]",
-      "stop block animation at <targeted block | X Y Z | локация>"
+      "play item animation \"<clip>\" [for <player>] [mainhand|offhand] [once|loop] [speed <N>]",
+      "stop item animation [for <player>] [mainhand|offhand]",
+      "play block animation \"<clip>\" at <targeted block | X Y Z | location> [once|loop|hold] [speed <N>]",
+      "stop block animation at <targeted block | X Y Z | location>"
     ],
     desc: {
       ru: "Запускает 3D-анимацию (`.animation.json` с поддержкой математических выражений Molang `math.sin(query.anim_time * ...)`) на кастомном 3D-предмете в руке игрока (отдача выстрела, перезарядка, осмотр оружия) или на установленном в мире 3D-блоке (открытие сейфа, активация голограммы).",
@@ -5044,13 +5047,13 @@ define item plasma_rifle:
     id: "eff-npc", category: "effects",
     name: { ru: "Фейковые игроки-NPC со скинами и эмоциями (spawn npc)", en: "Fake Player NPCs with Skins & Emotes (spawn npc)" },
     syntax: [
-      "spawn npc \"<id>\" at <игрок/локация/X Y Z> [named \"<имя>\"] [skin \"<ник | URL | ns:путь.png>\"] [wide|slim] [look true|false] [vulnerable] [sneaking]",
-      "equip npc \"<id>\" with <mainhand|offhand|helmet|chestplate|leggings|boots> <предмет>",
-      "play npc animation \"<ns:эмоция>\" on npc \"<id>\" [speed <N>]",
+      "spawn npc \"<id>\" at <player|location|X Y Z> [named \"<name>\"] [skin \"<nick | URL | ns:path.png>\"] [wide|slim] [look true|false] [vulnerable] [sneaking]",
+      "equip npc \"<id>\" with <mainhand|offhand|helmet|chestplate|leggings|boots> <item>",
+      "play npc animation \"<ns:emote>\" on npc \"<id>\" [speed <N>]",
       "stop npc animation on npc \"<id>\"",
-      "make npc \"<id>\" look at <игрок/локация/X Y Z>",
-      "make npc \"<id>\" walk to <игрок/локация/X Y Z> [speed <N>]",
-      "set skin|name of npc \"<id>\" to <значение>",
+      "make npc \"<id>\" look at <player|location|X Y Z>",
+      "make npc \"<id>\" walk to <player|location|X Y Z> [speed <N>]",
+      "set skin|name of npc \"<id>\" to <value>",
       "remove npc \"<id>\"",
       "clear all npcs"
     ],
@@ -5086,10 +5089,10 @@ define item plasma_rifle:
     id: "eff-prop-attach", category: "effects",
     name: { ru: "3D-аттачи (Props) к костям игрока и NPC (attach prop)", en: "3D Bone Attachments / Props (attach prop)" },
     syntax: [
-      "attach prop \"<слот>\" model \"<ns:модель>\" [texture \"<ns:путь.png>\"] [animation \"<клип>\"] to <head|body|right_arm|left_arm|right_leg|left_leg> of <игрок | npc \"id\"> [offset <X> <Y> <Z>] [rotation <RX> <RY> <RZ>] [scale <N>]",
-      "attach prop \"<слот>\" item \"<id_предмета>\" to <кость> of <игрок | npc \"id\"> [offset <X> <Y> <Z>] [rotation <RX> <RY> <RZ>] [scale <N>]",
-      "detach prop \"<слот>\" from <игрок | npc \"id\">",
-      "clear props of <игрок | npc \"id\">"
+      "attach prop \"<slot>\" model \"<ns:model>\" [texture \"<ns:path.png>\"] [animation \"<clip>\"] to <head|body|right_arm|left_arm|right_leg|left_leg> of <player | npc \"id\"> [offset <X> <Y> <Z>] [rotation <RX> <RY> <RZ>] [scale <N>]",
+      "attach prop \"<slot>\" item \"<item_id>\" to <bone> of <player | npc \"id\"> [offset <X> <Y> <Z>] [rotation <RX> <RY> <RZ>] [scale <N>]",
+      "detach prop \"<slot>\" from <player | npc \"id\">",
+      "clear props of <player | npc \"id\">"
     ],
     desc: {
       ru: "Прикрепляет 3D-модель `.geo.json` (с собственной цикличной анимацией и `_glowmask.png`!) или любой предмет прямо к выбранной кости тела игрока или фейкового NPC (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`). Идеально для рюкзаков, крыльев, дронов на плечо, кобуры, наручников или меча за спиной — аттачи плавно двигаются вместе с ходьбой, приседанием и эмоциями `PlayerAnimator`!",
@@ -5103,9 +5106,9 @@ define item plasma_rifle:
     id: "eff-camera-cutscene", category: "effects",
     name: { ru: "Катсцены и плавный пролёт камеры по точкам (play cutscene)", en: "Smooth Spline Camera Cutscenes (play cutscene)" },
     syntax: [
-      "play cutscene for <игрок> points \"<X1 Y1 Z1; X2 Y2 Z2; X3 Y3 Z3...>\" for <N> seconds|ticks [looking at <цель | npc \"id\" | X Y Z>] [lock|unlock] [lock_look|free_look] [hide_hand|show_hand]",
-      "move camera of <игрок> from \"<X1 Y1 Z1 [yaw pitch]>\" to \"<X2 Y2 Z2 [yaw pitch]>\" in <N> seconds|ticks [looking at <цель>] [lock|unlock] [lock_look|free_look] [hide_hand|show_hand]",
-      "stop cutscene [for <игрок>]"
+      "play cutscene for <player> points \"<X1 Y1 Z1; X2 Y2 Z2; X3 Y3 Z3...>\" for <N> seconds|ticks [looking at <target | npc \"id\" | X Y Z>] [lock|unlock] [lock_look|free_look] [hide_hand|show_hand]",
+      "move camera of <player> from \"<X1 Y1 Z1 [yaw pitch]>\" to \"<X2 Y2 Z2 [yaw pitch]>\" in <N> seconds|ticks [looking at <target>] [lock|unlock] [lock_look|free_look] [hide_hand|show_hand]",
+      "stop cutscene [for <player>]"
     ],
     desc: {
       ru: "Кинематографичный пролёт камеры с по-кадровой интерполяцией по гладкому сплайну **Catmull-Rom** (240+ FPS без ступенек тиков!):\n• Поддерживаются как абсолютные координаты, так и относительные от игрока через `~` (`\"~0 ~2.2 ~5.5; ~5 ~3.5 ~1; ~0 ~2 ~-5\"`), а также явные углы `X Y Z yaw pitch` в каждой точке.\n• Опция `looking at <игрок | npc \"id\" | X Y Z>` плавно удерживает фокус камеры на персонаже, боссе или точке интереса. Во время пролёта модель самого игрока остаётся видимой со стороны (с 3D-бронёй и эмоциями)!\n• **Полный контроль над персонажем и рукой (всё опционально!)**:\n  – По умолчанию во время катсцены **заблокирована ходьба** (`lock`), **заблокирован поворот головы/тела мышкой** (`lock_look`) и **скрыта правая рука от 1-го лица** (`hide_hand`).\n  – Любое ограничение можно гибко переключить прямо в команде: `unlock` (или `free_move`) — разрешить ходьбу; `free_look` (или `lock_look false`) — разрешить вращать головой мышкой; `show_hand` (или `hand true` / `hide_hand false`) — оставить руку справа видимой; `free` — разблокировать и движение, и мышку.",
@@ -5120,8 +5123,8 @@ define item plasma_rifle:
     id: "res-auto-ogg-studio", category: "config",
     name: { ru: "Авто-регистрация звуков .ogg + 3D-вьюер и аудиоплеер в Студии", en: "Auto .ogg Sound Registration + Studio 3D Geo Viewer & Audio Player" },
     syntax: [
-      "scriptcraft/resources/assets/<ns>/sounds/<имя>.ogg  →  play sound <ns>:<имя> to player",
-      "scriptcraft/resources/assets/<ns>/geo/<модель>.geo.json  →  кнопка [◈ 3D Geo] в Студии"
+      "scriptcraft/resources/assets/<ns>/sounds/<name>.ogg -> play sound <ns>:<name> to player",
+      "scriptcraft/resources/assets/<ns>/geo/<model>.geo.json"
     ],
     desc: {
       ru: "Удобная работа со звуками и 3D-моделями прямо внутри игры:\n• **Никакого окна «Установить серверный ресурспак: Да / Нет?» (`disableVanillaResourcePackPrompt = true`)**: ресурсы из `scriptcraft/resources/assets` передаются через собственный кэш мода (`scriptcraft/cache/assets`), 3D-модели `.geo.json`/`.animation.json` и текстуры мобов/брони подхватываются на лету вообще без перезагрузки ресурспаков, а лишний ванильный запрос из `server.properties` автоматически подавляется.\n• **Авто-звуки `.ogg` без ручного `sounds.json`**: достаточно положить любой `.ogg` файл в `scriptcraft/resources/assets/<ns>/sounds/` (например `assets/gecko/sounds/plasma_shot.ogg`) и выполнить `/sc reload resources` — ScriptCraft автоматически сгенерирует и объединит `sounds.json`, синхронизирует звук клиентам и позволит сразу вызывать `play sound gecko:plasma_shot`! Подпапки переводятся в точки или слэши (`sounds/ui/click.ogg` → `ns:ui.click` или `ns:ui/click`).\n• **Встроенный OGG-аудиоплеер в Студии**: при открытии `.ogg` в Проводнике Студии отображается реальная звуковая волна (Waveform), кнопки Play/Pause/Stop/Loop, перемотка, ползунки Volume/Pitch и кнопка `→ В скрипт`, вставляющая готовую команду `play sound ...`!\n• **Интерактивный 3D-превьюер `.geo.json` в Студии**: открывает любую модель Blockbench прямо в редакторе с вращением ЛКМ, панорамированием ПКМ, зумом колёсиком, проверкой всех клипов `.animation.json`, подсветкой `_glowmask.png`, списком костей/локаторов и генератором заготовок `+ Entity / + Item / + Armor / + Block`!",
@@ -5142,7 +5145,7 @@ on right click:
       en: "Mixin Dynamic Real IDs (modid:item / modid:block) + Top-Left Download Progress Toast"
     },
     syntax: [
-      "useLegacySlotPool = false   # в scriptcraft/config.toml (по умолчанию false — сразу настоящие modid:item!)"
+      "useLegacySlotPool = false"
     ],
     desc: {
       ru: "Полный отказ от ручного кэша слотов и перезапусков игры за счёт встроенного **Mixin-движка динамической регистрации** и фоновой синхронизации кэша:\n• **Вход с 1-й попытки с настоящими `modid:item` / `modid:block`**: при подключении сервер передаёт описания `define block / item / armor` и пачки ресурсов в `scriptcraft/cache/assets/`, а клиент через Mixin на лету регистрирует настоящие объекты (`gecko:plasma_rifle`, `gecko:holo_terminal` и т.д.) перед сверкой реестров Forge. Все ID сразу настоящие в F3, `/give`, датапаках, рецептах и JEI!\n• **Горячая регистрация новых ID по `/sc reload` (Вариант Б)**: новые `define block` / `define item` на работающем сервере сразу регистрируются у всех онлайн-игроков (`HotRegistryPacket`) без кика и без рестарта!\n• **Компактная плашка прогресса слева сверху (в стиле уведомлений скриптов)**: ванильные и модовые меню входа и загрузки мира остаются нетронутыми — поверх них в левом верхнем углу выводится аккуратный прогресс-бар с **процентом (`0%..100%`)**, **именем текущего скачиваемого файла** и **счётчиком оставшихся файлов (`Осталось файлов: X из Y`)**, который не исчезает, пока абсолютно все файлы не скачаются и не применятся.",
@@ -5164,8 +5167,8 @@ disableVanillaResourcePackPrompt = true`,
       en: "Smooth HUD Element & Group Tween Animations (animate hud)"
     },
     syntax: [
-      "animate hud \"<id>\" [for <цель>] [to <X> <Y>] [alpha <0..1>] [scale <S>] [rotate <deg>] [in <N> ticks|seconds] [linear|ease_out|ease_in|ease_in_out|bounce]",
-      "animate hud group \"<группа>\" [for <цель>] [to <dX> <dY>] [alpha <0..1>] [scale <S>] [in <N> ticks|seconds] [easing]"
+      "animate hud \"<id>\" [for <target>] [to <X> <Y>] [alpha <0..1>] [scale <S>] [rotate <deg>] [in <N> ticks|seconds] [linear|ease_out|ease_in|ease_in_out|bounce]",
+      "animate hud group \"<group>\" [for <target>] [to <dX> <dY>] [alpha <0..1>] [scale <S>] [in <N> ticks|seconds] [easing]"
     ],
     desc: {
       ru: "Плавная клиентская интерполяция (60–240+ FPS без спама пакетами!) координат `X/Y`, прозрачности `alpha`, масштаба `scale` и угла `rotate` как для отдельного элемента HUD по `id`, так и для целой карточки-группы (`animate hud group \"quest\"`). Поддерживаются кривые `ease_out` (по умолчанию), `linear`, `ease_in`, `ease_in_out` и пружинящая `bounce`.",
@@ -5183,9 +5186,9 @@ animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_i
       en: "3D World-to-Screen Waypoints (set waypoint)"
     },
     syntax: [
-      "set waypoint \"<id>\" [for <цель>] at <X Y Z | цель | локация ~~vector(...)> [text \"<подпись с %distance%>\"] [icon \"<предмет | ns:путь.png>\"] [color #RRGGBB] [max_distance <N>] [clamp_edge | no_clamp]",
-      "remove waypoint \"<id>\" [for <цель>]",
-      "clear waypoints [for <цель>]"
+      "set waypoint \"<id>\" [for <target>] at <X Y Z | target | location ~~vector(...)> [text \"<label with %distance%>\"] [icon \"<item | ns:path.png>\"] [color #RRGGBB] [max_distance <N>] [clamp_edge | no_clamp]",
+      "remove waypoint \"<id>\" [for <target>]",
+      "clear waypoints [for <target>]"
     ],
     desc: {
       ru: "Проецирует 3D-координаты мира или позицию цели прямо на 2D HUD игрока с учётом матрицы камеры, FOV и наклона! В тексте автоматически подставляется `%distance%` (дистанция в метрах). С флагом `clamp_edge` (включён по умолчанию) метка при отвороте камеры плавно прижимается к краям экрана как навигатор.",
@@ -5203,7 +5206,7 @@ animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_i
     syntax: [
       "bar \"<id>\" value <V> max <M> direction <radial | ring> size <WxH> color <#HEX> [smooth] [trail]",
       "bar \"<id>\" value health max max_health size 140x10 color #EF4444 smooth trail",
-      "text \"<бегущий текст>\" at <X> <Y> size <WxH> marquee [скорость_px_сек]"
+      "text \"<scrolling text>\" at <X> <Y> size <WxH> marquee [speed_px_sec]"
     ],
     desc: {
       ru: "Новые режимы отображения для полос и текста в HUD и GUI:\n• `direction radial` (круговой сектор перезарядки скилла) и `direction ring` (кольцевой индикатор стамины/заряда вокруг прицела или иконки).\n• `smooth` — плавная покадровая доводка значения полосы на клиенте.\n• `trail` (`damage_trail`) — RPG-шлейф отнятого здоровья/энергии, который на долю секунды задерживается и плавно догоняет основную полосу.\n• `marquee [скорость]` на `text` — плавная бегущая строка с обрезкой по области `size WxH`.",
@@ -5221,12 +5224,12 @@ animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_i
       en: "Fullscreen & Shooter Overlays (vignette, flash, shake, crosshair, hitmarker, damage indicator)"
     },
     syntax: [
-      "vignette [for <цель>] color <#AARRGGBB> [intensity <0..2>] [pulse <Гц>]   |   clear vignette [for <цель>]",
-      "flash screen [for <цель>] [color <#AARRGGBB>] [in <N> ticks|seconds]",
-      "shake hud [for <цель>] [intensity <px>] [in|for <N> ticks|seconds]",
-      "set crosshair [for <цель>] [style <cross|dot|circle|tactical>] [color <#HEX>] [size <px>] [gap <px>] [dynamic|static]   |   reset crosshair [for <цель>]",
-      "show hitmarker [for <цель>] [color <#HEX>] [crit] [in <N> ticks]",
-      "show damage indicator [for <цель>] from <attacker | локация> [color <#HEX>] [in <N> ticks]"
+      "vignette [for <target>] color <#AARRGGBB> [intensity <0..2>] [pulse <Hz>]   |   clear vignette [for <target>]",
+      "flash screen [for <target>] [color <#AARRGGBB>] [in <N> ticks|seconds]",
+      "shake hud [for <target>] [intensity <px>] [in|for <N> ticks|seconds]",
+      "set crosshair [for <target>] [style <cross|dot|circle|tactical>] [color <#HEX>] [size <px>] [gap <px>] [dynamic|static]   |   reset crosshair [for <target>]",
+      "show hitmarker [for <target>] [color <#HEX>] [crit] [in <N> ticks]",
+      "show damage indicator [for <target>] from <attacker | location> [color <#HEX>] [in <N> ticks]"
     ],
     desc: {
       ru: "Встроенный набор боевых и атмосферных экранных эффектов:\n• **Виньетка (`vignette`)**: мягкое затемнение/окрашивание краёв экрана (кровь при низком HP, мороз, радиация) с опциональной пульсацией `pulse`.\n• **Вспышка (`flash screen`)** и **Тряска HUD (`shake hud`)**: мгновенная световая вспышка и затухающая отдача всего интерфейса при взрывах и попаданиях.\n• **Динамический прицел (`set crosshair`)**: автоматически скрывает ванильный крестик и расширяется при беге, прыжке и ударе (`dynamic`).\n• **Хитмаркер (`show hitmarker`)** и **Индикатор направления урона (`show damage indicator`)**: анимированный крестик попадания (двойной при `crit`) и направленная дуга вокруг центра экрана, указывающая на атаковавшего.",
@@ -5247,8 +5250,8 @@ animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_i
       en: "Zero-Packet Reactive Client Sources & Placeholders (%fps%, %ping%, %speed%, %compass_dir%, %time_hhmm%)"
     },
     syntax: [
-      "Числовые источники (в bar value <источник> и в тексте %<источник>%): health, max_health, absorption, food, saturation, armor, air, max_air, xp, level, fps, ping, speed, compass_yaw, pitch, cooldown, durability, max_durability, client_x, client_y, client_z",
-      "Текстовые клиентские плейсхолдеры: %biome%, %time_hhmm%, %compass_dir%, %held_item%"
+      "bar value <health|max_health|absorption|food|saturation|armor|air|max_air|xp|level|fps|ping|speed|compass_yaw|pitch|cooldown|durability|max_durability|client_x|client_y|client_z>",
+      "%fps% | %ping% | %speed% | %biome% | %time_hhmm% | %compass_dir% | %held_item% | %durability%"
     ],
     desc: {
       ru: "Клиент сам вычисляет эти значения на каждом кадре рендера без единого сетевого пакета от сервера! Можно выводить живой FPS, пинг, скорость движения в блоках/сек (`%speed%`), направление компаса (`%compass_dir%` / `%compass_yaw%`), игровые часы `%time_hhmm%`, биом `%biome%`, прочность предмета `%durability%` и процент перезарядки предмета в руке `cooldown`.",
@@ -5267,7 +5270,7 @@ animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_i
     syntax: [
       "button | input | slider | toggle ... [bg #AARRGGBB] [gradient #AARRGGBB [horizontal]] [border #AARRGGBB] [border_width N] [radius N] [shadow] [blur]",
       "player \"%player%\" at 0 20 size 70x100 anim \"ns:wave\" walk",
-      "<цель | локация | npc \"id\"> ~~vector(dx, dy, dz)   # работает глобально в любых эффектах (spawn, teleport, particle, waypoint...)"
+      "<target | location | npc \"id\"> ~~vector(dx, dy, dz)"
     ],
     desc: {
       ru: "Обновления визуального конструктора Студии и языка в **v1.1.0**:\n• **Единый стиль как у `box`**: кнопки `button`, поля ввода `input`, ползунки `slider`, переключатели `toggle` и списки `list` поддерживают кастомный фон `bg`, градиент `gradient`, скругление `radius`, рамку `border` + `border_width`, `shadow` и `blur` (в коде и в Инспекторе GUI-редактора).\n• **Создание HUD прямо в GUI-редакторе**: кнопка `+ HUD` на верхней панели и переключатель `GUI Screen / HUD Overlay` в Палитре. Названия экранов `open screen \"id\"` больше не рисуются принудительно сверху и служат чистым ID.\n• **Мультивыделение рамкой и копирование между скриптами**: зажатие ЛКМ на пустом месте в GUI-редакторе и Проводнике выделяет элементы рамкой; `Ctrl+C` / `Ctrl+V` переносят выбранные элементы со всеми свойствами между разными `.sc` файлами.\n• **PlayerAnimator в GUI + глобальный `~~vector(...)` + Tab-автодополнение ресурсов**: параметр `anim \"ns:клип\"` проигрывает анимации PlayerAnimator прямо на 3D-превью игрока в меню/HUD, `~~vector(x, y, z)` работает во всех командах спавна/телепорта/поводков/меток без промежуточных переменных, а ввод `namespace:` подсказывает модели, текстуры, анимации и звуки из ресурсов.",
@@ -5285,11 +5288,10 @@ animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_i
       en: "Extended Expressions (player's world, biome, velocity, distance, tps), %expression% & %%text%% Escaping"
     },
     syntax: [
-      "<владелец>'s <свойство>   |   <свойство> of <цель/сущность>   (player's world, victim's health, targeted entity's type, Steve's ping...)",
-      "Свойства игрока/сущности: world (dimension), world name, biome, armor, offhand, helmet, chestplate, leggings, boots, selected slot, hotbar slot, empty slots, display name, velocity (motion), speed, look vector, eye location, facing, chunk, light level, block light, sky light, fall distance, fire ticks, attack cooldown, ip, language, type, sneaking, sprinting, swimming, gliding, flying, on ground, burning, glowing, alive, op",
-      "Свойства предмета и инвентаря: name | lore | amount | durability | max durability | custom model data of player's tool|offhand|slot <N> of <цель>, amount of <предмет> in player's inventory",
-      "Мир, сервер и геометрия: tps, mspt, max players, online players, motd, time [of world], time hhmm, day, weather, difficulty, seed, unix time (now), system millis, distance between <A> and <B>, block at <локация>, highest y at <локация>",
-      "Внутри строк: \"%<любое выражение>%\"   |   Экранирование процента: \"%%текст%%\" -> %текст%, \"100%%\" -> 100%"
+      "<owner>'s <property> | <property> of <target>",
+      "\"%<expression>%\" | \"%%literal%%\"",
+      "name|lore|amount|durability|max durability|custom model data of <owner>'s tool|offhand|slot <N>",
+      "distance between <A> and <B> | block at <location> | highest y at <location>"
     ],
     desc: {
       ru: "В **v1.1.0** язык выражений значительно расширен:\n• **Универсальные формы `<владелец>'s <свойство>` и `<свойство> of <сущность>`**: работают не только для `player`, но и для `victim`, `attacker`, `shooter`, `targeted entity`, `targeted player`, `clicked entity`, `last spawned entity`, параметров функций и ников игроков.\n• **Любое выражение прямо внутри `%...%`**: в кавычках можно писать `\"%player's world%\"`, `\"%tps%\"`, `\"%distance between player and targeted block%\"`, `\"%round(player's health)%\"` и т.д.\n• **Контроль ошибок**: если указано несуществующее выражение (например, `\"%player's banana%\"`), ScriptCraft сразу покажет всплывающее уведомление и запишет строку в Журнал Студии.\n• **Экранирование двойным процентом `%%`**: запись `%%тест%%` выводится буквально как текст `%тест%` (а `100%%` — как `100%`) без попытки вычислить выражение.",
@@ -5308,9 +5310,9 @@ animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_i
       en: "Quick send Without 'to player' & Live ? Expression Testing in Chat"
     },
     syntax: [
-      "send \"<текст>\" [to <цель>]   |   send <выражение> [to <цель>]",
-      "send actionbar <\"текст\" | выражение> [to <цель>]   |   send title <\"текст\" | выражение> [with subtitle <...>] [to <цель>]",
-      "В игровом чате (эффект-команды): ?send \"\"   |   ?send targeted player   |   ?send player's world   |   ?= <выражение>"
+      "send \"<text>\" [to <target>] | send <expression> [to <target>]",
+      "send actionbar <\"text\" | expression> [to <target>] | send title <\"text\" | expression> [with subtitle <...>] [to <target>]",
+      "?send <expression> | ?= <expression>"
     ],
     desc: {
       ru: "Для максимального удобства отладки и написания скриптов:\n• **`to player` больше не обязателен** в `send`, `message`, `print`, `send actionbar` и `send title` (а также в `?heal`, `?feed`, `?extinguish`, `?clear inventory`, `?clear effects`, `?reset camera`) — по умолчанию действие применяется сразу к текущему игроку.\n• **Проверка любого `expression` без кавычек и процентов**: в скриптах и через префикс эффект-команд `?` в чате можно писать напрямую `?send targeted player`, `?send player's world`, `?send nbt of player's tool`, `?send 2 + 2 * 5` (или коротко `?= player's world`). Если такого выражения не существует, мод сразу выведет уведомление.",
@@ -5335,8 +5337,8 @@ command /lookwho:
       en: "Command Tab Completion Event (on tab complete of /command:)"
     },
     syntax: [
-      "on tab complete of /<команда>:",
-      "on tab complete of /<команда1> or /<команда2>:",
+      "on tab complete of /<command>:",
+      "on tab complete of /<command1> or /<command2>:",
       "on tab complete:"
     ],
     desc: {
@@ -5361,9 +5363,9 @@ command /lookwho:
       en: "Modify Tab Completions (set / add / remove / clear tab completions)"
     },
     syntax: [
-      "set tab completions [for position <N>] to <знач1> [and|, <знач2> ...]",
-      "add <знач1> [and|, <знач2> ...] to tab completions [for position <N>]",
-      "remove <знач1> [and|, <знач2> ...] from tab completions [for position <N>]",
+      "set tab completions [for position <N>] to <val1> [and|, <val2> ...]",
+      "add <val1> [and|, <val2> ...] to tab completions [for position <N>]",
+      "remove <val1> [and|, <val2> ...] from tab completions [for position <N>]",
       "clear tab completions [for position <N>]"
     ],
     desc: {
@@ -5388,8 +5390,8 @@ command /lookwho:
       en: "Smart auto tab complete: true/false & <offline player> Argument"
     },
     syntax: [
-      "command /<имя> <аргументы>:\n\tauto tab complete: true | false",
-      "command /<имя> <offline player> [text]:"
+      "command /<name> <args>:\n\tauto tab complete: true | false",
+      "command /<name> <offline player> [text]:"
     ],
     desc: {
       ru: "Два новых инструмента для объявления команд в **v1.1.4**:\n• **`auto tab complete: true | false`**: свойство внутри `command /...:`. При `true` встроенный анализатор AST автоматически исследует тело вашей команды и сам предлагает аргументы в чате:\n  — находит сравнения `if arg-1 is \"start\" or \"stop\":` и защитные проверки `if arg-2 is not \"main\": stop`;\n  — подтягивает живые значения и ключи из списков при `if {arenas::*} contains arg-2:` и `if {kits::*} has key arg-1:`;\n  — учитывает вложенные ветки и права игрока (`if arg-1 is \"admin\":` + `if player has permission \"...\":` предложат `arg-2` только подходящему игроку и только после ввода `admin`!);  \n  — распознаёт `arg-N parsed as player / offline player / item / world / boolean`. При `auto tab complete: false` все автоматические подсказки команды отключаются.\n• **Тип аргумента `<offline player>`**: предлагает в Tab-дополнении **только оффлайн-игроков** из кэша сервера (`usercache.json`, заходившие игроки, бан-лист), исключая тех, кто сейчас онлайн! Если ввести ник игрока, который сейчас в сети, команда сообщит об этом.",
@@ -5417,9 +5419,9 @@ command /offnote <offline player> <text>:
       en: "Type Parsing: <expression> parsed as <type> (player, offline player, integer...)"
     },
     syntax: [
-      "<выражение> parsed as player",
-      "<выражение> parsed as offline player",
-      "<выражение> parsed as integer | number | boolean | text | item | block | world"
+      "<expression> parsed as player",
+      "<expression> parsed as offline player",
+      "<expression> parsed as integer | number | boolean | text | item | block | world"
     ],
     desc: {
       ru: "Преобразует текстовое выражение (например, `arg-1` типа `<text>` или переменную `{input}`) в нужный игровой тип. Если преобразование невозможно — возвращает `<none>` (`is not set`), поэтому результат легко проверять через `if ... is set:`!\n• **`parsed as player`** (`online player`): ищет игрока **в сети** по нику или UUID. Если игрок онлайн — его сразу можно использовать как цель в любых эффектах и условиях (`heal arg-1 parsed as player`, `send \"Привет!\" to (arg-1 parsed as player)`, `if arg-1 parsed as player has permission \"vip\":`). Если игрока нет на сервере — вернёт `<none>`.\n• **`parsed as offline player`**: распознаёт профиль оффлайн-игрока (из `usercache.json` или валидный ник Minecraft), позволяя узнавать `uuid of (arg-1 parsed as offline player)`, проверять бан (`is banned`) или выдавать группы/права LuckPerms оффлайн.\n• **`parsed as integer` / `number` / `boolean` / `item` / `block` / `world`**: безопасно проверяет и приводит строку к целому/дробному числу, логическому значению, существующему предмету, блоку или загруженному миру сервера.",

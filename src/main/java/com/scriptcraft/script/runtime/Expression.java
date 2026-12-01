@@ -6,6 +6,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.jetbrains.annotations.Nullable;
 
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
 import java.util.Locale;
 
 /**
@@ -610,9 +613,9 @@ public interface Expression {
                 return null;
             }
             return switch (op) {
-                case "+" -> a + b;
-                case "-" -> a - b;
-                case "*" -> a * b;
+                case "+" -> cleanAdd(a, b);
+                case "-" -> cleanSub(a, b);
+                case "*" -> cleanMul(a, b);
                 case "/" -> b == 0.0 ? 0.0 : a / b;
                 case "%" -> b == 0.0 ? 0.0 : a % b;
                 case "^", "pow" -> Math.pow(a, b);
@@ -1156,6 +1159,21 @@ public interface Expression {
     }
 
     /** Значение -> текст для вывода: 5.0 -> "5", null -> "<none>" (как в Skript). */
+    static double cleanAdd(double a, double b) {
+        if (!Double.isFinite(a) || !Double.isFinite(b)) return a + b;
+        return BigDecimal.valueOf(a).add(BigDecimal.valueOf(b)).doubleValue();
+    }
+
+    static double cleanSub(double a, double b) {
+        if (!Double.isFinite(a) || !Double.isFinite(b)) return a - b;
+        return BigDecimal.valueOf(a).subtract(BigDecimal.valueOf(b)).doubleValue();
+    }
+
+    static double cleanMul(double a, double b) {
+        if (!Double.isFinite(a) || !Double.isFinite(b)) return a * b;
+        return BigDecimal.valueOf(a).multiply(BigDecimal.valueOf(b)).doubleValue();
+    }
+
     static String toText(@Nullable Object value) {
         if (value == null) {
             return "<none>";
@@ -1175,8 +1193,20 @@ public interface Expression {
             return ScriptLocation.displayVec(vec);
         }
         if (value instanceof Double d) {
-            if (d == Math.rint(d) && !Double.isInfinite(d) && Math.abs(d) < 1e15) {
+            if (!Double.isFinite(d)) {
+                return Double.toString(d);
+            }
+            if (d == Math.rint(d) && Math.abs(d) < 1e15) {
                 return Long.toString(d.longValue());
+            }
+            if (Math.abs(d) < 1e12 && Math.abs(d) > 1e-12) {
+                BigDecimal bd = BigDecimal.valueOf(d)
+                        .round(new MathContext(12, RoundingMode.HALF_UP))
+                        .stripTrailingZeros();
+                if (bd.compareTo(BigDecimal.ZERO) == 0) {
+                    return "0";
+                }
+                return bd.toPlainString();
             }
             return Double.toString(d);
         }

@@ -250,6 +250,16 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return withExtraTag(e, "ww=", width > 0 ? Integer.toString(Math.min(2000, width)) : "");
     }
 
+    public static int fontSize(ScreenElement e) {
+        String v = tagValue(e, "fsz=");
+        if (v == null || v.isEmpty()) return 0;
+        return Math.max(0, Math.min(72, parseIntSafe(v, 0)));
+    }
+
+    public static ScreenElement withFontSize(ScreenElement e, int size) {
+        return withExtraTag(e, "fsz=", size > 0 ? Integer.toString(Math.max(6, Math.min(72, size))) : "");
+    }
+
     public static byte parseHAlign(@Nullable String raw, byte fallback) {
         if (raw == null) return fallback;
         return switch (raw.replace("\"", "").strip().toLowerCase(java.util.Locale.ROOT)) {

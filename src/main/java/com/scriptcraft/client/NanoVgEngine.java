@@ -143,19 +143,22 @@ public final class NanoVgEngine {
         final ResourceLocation texId;
         final int texW;
         final int texH;
-        final float pixelHeight;
+        final float displayHeight;
+        final float supersample;
         final float ascent;
         final float lineHeight;
         final STBTTBakedChar.Buffer asciiChars;
         final STBTTBakedChar.Buffer cyrChars;
         final boolean valid;
 
-        BakedFont(ResourceLocation texId, int texW, int texH, float pixelHeight, float ascent, float lineHeight,
+        BakedFont(ResourceLocation texId, int texW, int texH, float displayHeight, float supersample,
+                  float ascent, float lineHeight,
                   STBTTBakedChar.Buffer asciiChars, STBTTBakedChar.Buffer cyrChars, boolean valid) {
             this.texId = texId;
             this.texW = texW;
             this.texH = texH;
-            this.pixelHeight = pixelHeight;
+            this.displayHeight = displayHeight;
+            this.supersample = supersample;
             this.ascent = ascent;
             this.lineHeight = lineHeight;
             this.asciiChars = asciiChars;
@@ -192,18 +195,19 @@ public final class NanoVgEngine {
     }
 
     @Nullable
-    private static BakedFont getOrBakeFont(@Nullable String fontId, float pixelHeight) {
+    private static BakedFont getOrBakeFont(@Nullable String fontId, float displayHeight) {
         if (fontId == null || fontId.isBlank() || isVanillaFont(fontId)) {
             return null;
         }
-        String key = fontId.toLowerCase(Locale.ROOT) + "@" + Math.round(pixelHeight);
+        float effDisplay = displayHeight <= 0f ? 11f : Math.max(6f, Math.min(72f, displayHeight));
+        String key = fontId.toLowerCase(Locale.ROOT) + "@" + Math.round(effDisplay);
         if (FONT_CACHE.containsKey(key)) {
             BakedFont cached = FONT_CACHE.get(key);
             return cached != null && cached.valid ? cached : null;
         }
         Path file = resolveFontFile(fontId);
         if (file == null) {
-            FONT_CACHE.put(key, new BakedFont(null, 1, 1, pixelHeight, 0, pixelHeight, null, null, false));
+            FONT_CACHE.put(key, new BakedFont(null, 1, 1, effDisplay, 1f, 0, effDisplay, null, null, false));
             return null;
         }
         ByteBuffer ttfBuf = null;
@@ -215,10 +219,13 @@ public final class NanoVgEngine {
 
             STBTTFontinfo info = STBTTFontinfo.create();
             if (!STBTruetype.stbtt_InitFont(info, ttfBuf)) {
-                FONT_CACHE.put(key, new BakedFont(null, 1, 1, pixelHeight, 0, pixelHeight, null, null, false));
+                FONT_CACHE.put(key, new BakedFont(null, 1, 1, effDisplay, 1f, 0, effDisplay, null, null, false));
                 return null;
             }
-            float scale = STBTruetype.stbtt_ScaleForPixelHeight(info, pixelHeight);
+            // Суперсэмплинг 2.5x в HD-атласе 1024x1024 + билинейная фильтрация = чёткий и гладкий шрифт без пикселизации
+            float supersample = effDisplay <= 20f ? 2.5f : (effDisplay <= 36f ? 2.0f : 1.5f);
+            float bakePx = effDisplay * supersample;
+            float scale = STBTruetype.stbtt_ScaleForPixelHeight(info, effDisplay);
             float ascentPx;
             float lineH;
             try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -227,18 +234,18 @@ public final class NanoVgEngine {
                 IntBuffer gap = stack.mallocInt(1);
                 STBTruetype.stbtt_GetFontVMetrics(info, asc, desc, gap);
                 ascentPx = asc.get(0) * scale;
-                lineH = Math.max(9f, (asc.get(0) - desc.get(0) + gap.get(0)) * scale);
+                lineH = Math.max(8f, (asc.get(0) - desc.get(0) + gap.get(0)) * scale);
             }
 
-            int atlasW = 512;
-            int atlasH = 512;
+            int atlasW = 1024;
+            int atlasH = 1024;
             ByteBuffer bitmap = MemoryUtil.memAlloc(atlasW * atlasH);
             STBTTBakedChar.Buffer ascii = STBTTBakedChar.malloc(96);
             STBTTBakedChar.Buffer cyr = STBTTBakedChar.malloc(256);
 
-            STBTruetype.stbtt_BakeFontBitmap(ttfBuf, pixelHeight, bitmap, atlasW, atlasH / 2, 32, ascii);
+            STBTruetype.stbtt_BakeFontBitmap(ttfBuf, bakePx, bitmap, atlasW, atlasH / 2, 32, ascii);
             ByteBuffer lowerHalf = MemoryUtil.memSlice(bitmap, atlasW * (atlasH / 2), atlasW * (atlasH / 2));
-            STBTruetype.stbtt_BakeFontBitmap(ttfBuf, pixelHeight, lowerHalf, atlasW, atlasH / 2, 0x0400, cyr);
+            STBTruetype.stbtt_BakeFontBitmap(ttfBuf, bakePx, lowerHalf, atlasW, atlasH / 2, 0x0400, cyr);
 
             NativeImage img = new NativeImage(NativeImage.Format.RGBA, atlasW, atlasH, false);
             for (int py = 0; py < atlasH; py++) {
@@ -251,15 +258,16 @@ public final class NanoVgEngine {
             MemoryUtil.memFree(bitmap);
 
             DynamicTexture dyn = new DynamicTexture(img);
+            dyn.setFilter(true, false);
             ResourceLocation texId = new ResourceLocation(ScriptCraft.MODID, "nvg_font/" + (++fontTexSeq));
             Minecraft.getInstance().getTextureManager().register(texId, dyn);
 
-            BakedFont bf = new BakedFont(texId, atlasW, atlasH, pixelHeight, ascentPx, lineH, ascii, cyr, true);
+            BakedFont bf = new BakedFont(texId, atlasW, atlasH, effDisplay, supersample, ascentPx, lineH, ascii, cyr, true);
             FONT_CACHE.put(key, bf);
             return bf;
         } catch (Throwable t) {
             ScriptCraft.LOGGER.warn("[ScriptCraft] Failed to load font '{}': {}", fontId, t.getMessage());
-            FONT_CACHE.put(key, new BakedFont(null, 1, 1, pixelHeight, 0, pixelHeight, null, null, false));
+            FONT_CACHE.put(key, new BakedFont(null, 1, 1, effDisplay, 1f, 0, effDisplay, null, null, false));
             return null;
         } finally {
             if (ttfBuf != null) {
@@ -271,13 +279,20 @@ public final class NanoVgEngine {
     // ------------------------------------------------------------------ измерение, перенос и отрисовка текста
 
     public static int measureWidth(Font mcFont, @Nullable String fontId, String text) {
+        return measureWidth(mcFont, fontId, 0, text);
+    }
+
+    public static int measureWidth(Font mcFont, @Nullable String fontId, int fontSize, String text) {
         if (text == null || text.isEmpty()) return 0;
-        BakedFont bf = getOrBakeFont(fontId, 11f);
+        BakedFont bf = getOrBakeFont(fontId, fontSize > 0 ? fontSize : 11f);
         if (bf == null) {
-            if (fontId == null || fontId.isBlank() || "default".equalsIgnoreCase(fontId)) {
-                return mcFont.width(text);
+            int baseW = (fontId == null || fontId.isBlank() || "default".equalsIgnoreCase(fontId))
+                    ? mcFont.width(text)
+                    : mcFont.width(styledVanilla(fontId, text));
+            if (fontSize > 0 && fontSize != 10) {
+                return Math.max(0, Math.round(baseW * (fontSize / 10.0f)));
             }
-            return mcFont.width(styledVanilla(fontId, text));
+            return baseW;
         }
         String clean = stripFormatting(text);
         float w = 0f;
@@ -292,17 +307,27 @@ public final class NanoVgEngine {
                 } else if (c >= 0x0400 && c <= 0x04FF) {
                     STBTruetype.stbtt_GetBakedQuad(bf.cyrChars, bf.texW, bf.texH, c - 0x0400, xb, yb, q, true);
                 } else {
-                    xb.put(0, xb.get(0) + mcFont.width(String.valueOf(c)));
+                    xb.put(0, xb.get(0) + mcFont.width(String.valueOf(c)) * bf.supersample);
                 }
             }
-            w = xb.get(0);
+            w = xb.get(0) / bf.supersample;
         }
         return Math.max(0, Math.round(w));
     }
 
     public static int lineHeight(Font mcFont, @Nullable String fontId) {
-        BakedFont bf = getOrBakeFont(fontId, 11f);
-        return bf == null ? mcFont.lineHeight : Math.max(9, Math.round(bf.lineHeight));
+        return lineHeight(mcFont, fontId, 0);
+    }
+
+    public static int lineHeight(Font mcFont, @Nullable String fontId, int fontSize) {
+        BakedFont bf = getOrBakeFont(fontId, fontSize > 0 ? fontSize : 11f);
+        if (bf == null) {
+            if (fontSize > 0 && fontSize != 10) {
+                return Math.max(6, Math.round(mcFont.lineHeight * (fontSize / 10.0f)));
+            }
+            return mcFont.lineHeight;
+        }
+        return Math.max(7, Math.round(bf.lineHeight));
     }
 
     /**
@@ -313,6 +338,10 @@ public final class NanoVgEngine {
      * а цветовые/стилевые §-коды переносятся на следующую строку.
      */
     public static List<String> wrapLines(Font mcFont, @Nullable String fontId, String text, int wrapWidth) {
+        return wrapLines(mcFont, fontId, 0, text, wrapWidth);
+    }
+
+    public static List<String> wrapLines(Font mcFont, @Nullable String fontId, int fontSize, String text, int wrapWidth) {
         String norm = text == null ? "" : text
                 .replace("%nl%", "\n")
                 .replace("%newline%", "\n")
@@ -330,12 +359,12 @@ public final class NanoVgEngine {
                 out.add("");
                 continue;
             }
-            if (measureWidth(mcFont, fontId, fullPara) <= limit) {
+            if (measureWidth(mcFont, fontId, fontSize, fullPara) <= limit) {
                 out.add(fullPara);
                 activeFormat = extractTrailingFormat(fullPara, activeFormat);
                 continue;
             }
-            wrapSingleParagraph(mcFont, fontId, para, limit, activeFormat, out);
+            wrapSingleParagraph(mcFont, fontId, fontSize, para, limit, activeFormat, out);
             if (!out.isEmpty()) {
                 activeFormat = extractTrailingFormat(out.get(out.size() - 1), activeFormat);
             }
@@ -343,7 +372,7 @@ public final class NanoVgEngine {
         return out.isEmpty() ? List.of("") : out;
     }
 
-    private static void wrapSingleParagraph(Font mcFont, @Nullable String fontId, String para,
+    private static void wrapSingleParagraph(Font mcFont, @Nullable String fontId, int fontSize, String para,
                                             int limit, String initialFmt, List<String> out) {
         String curFmt = initialFmt;
         StringBuilder line = new StringBuilder(curFmt);
@@ -352,45 +381,39 @@ public final class NanoVgEngine {
         int i = 0;
         int n = para.length();
         while (i < n) {
-            // Собираем либо последовательность пробелов, либо очередное слово (вместе с §-кодами)
             if (para.charAt(i) == ' ') {
                 int spStart = i;
                 while (i < n && para.charAt(i) == ' ') i++;
                 if (lineVisChars == 0) {
-                    // Ведущие пробелы в начале самого абзаца сохраняем, а после автопереноса пропускаем
                     if (spStart == 0) {
                         String spaces = para.substring(spStart, i);
-                        if (measureWidth(mcFont, fontId, line + spaces) <= limit) {
+                        if (measureWidth(mcFont, fontId, fontSize, line + spaces) <= limit) {
                             line.append(spaces);
                         }
                     }
                     continue;
                 }
-                // Заглядываем в следующее слово, чтобы проверить, поместится ли "пробелы + слово" в limit
                 String spaces = para.substring(spStart, i);
                 int wordEnd = i;
                 while (wordEnd < n && para.charAt(wordEnd) != ' ') wordEnd++;
                 String nextWord = para.substring(i, wordEnd);
                 if (nextWord.isEmpty()) {
-                    // Хвостовые пробелы в конце абзаца
-                    if (measureWidth(mcFont, fontId, line + spaces) <= limit) {
+                    if (measureWidth(mcFont, fontId, fontSize, line + spaces) <= limit) {
                         line.append(spaces);
                     }
                     break;
                 }
                 String candidate = line + spaces + nextWord;
-                if (measureWidth(mcFont, fontId, candidate) <= limit) {
+                if (measureWidth(mcFont, fontId, fontSize, candidate) <= limit) {
                     line.append(spaces).append(nextWord);
                     curFmt = extractTrailingFormat(nextWord, curFmt);
                     lineVisChars += countVisibleChars(spaces) + countVisibleChars(nextWord);
                     i = wordEnd;
                 } else {
-                    // Не помещается -> закрываем текущую строку и переносим nextWord на новую
                     out.add(line.toString());
                     line.setLength(0);
                     line.append(curFmt);
                     lineVisChars = 0;
-                    // Само слово обработается на следующей итерации цикла (без ведущего пробела)
                 }
             } else {
                 int wordEnd = i;
@@ -399,7 +422,7 @@ public final class NanoVgEngine {
                 i = wordEnd;
 
                 String candidate = line.toString() + word;
-                if (measureWidth(mcFont, fontId, candidate) <= limit) {
+                if (measureWidth(mcFont, fontId, fontSize, candidate) <= limit) {
                     line.append(word);
                     curFmt = extractTrailingFormat(word, curFmt);
                     lineVisChars += countVisibleChars(word);
@@ -410,8 +433,7 @@ public final class NanoVgEngine {
                         line.append(curFmt);
                         lineVisChars = 0;
                     }
-                    // Слово само по себе шире limit — режем его по символам строго по границе limit
-                    if (measureWidth(mcFont, fontId, curFmt + word) <= limit) {
+                    if (measureWidth(mcFont, fontId, fontSize, curFmt + word) <= limit) {
                         line.append(word);
                         curFmt = extractTrailingFormat(word, curFmt);
                         lineVisChars += countVisibleChars(word);
@@ -427,7 +449,7 @@ public final class NanoVgEngine {
                             }
                             char ch = word.charAt(wi);
                             String nextTry = line.toString() + ch;
-                            if (lineVisChars > 0 && measureWidth(mcFont, fontId, nextTry) > limit) {
+                            if (lineVisChars > 0 && measureWidth(mcFont, fontId, fontSize, nextTry) > limit) {
                                 out.add(line.toString());
                                 line.setLength(0);
                                 line.append(curFmt);
@@ -486,10 +508,27 @@ public final class NanoVgEngine {
 
     public static void drawTextLine(GuiGraphics g, Font mcFont, @Nullable String fontId,
                                     String text, int x, int y, int argb, boolean shadow) {
+        drawTextLine(g, mcFont, fontId, 0, text, x, y, argb, shadow);
+    }
+
+    public static void drawTextLine(GuiGraphics g, Font mcFont, @Nullable String fontId, int fontSize,
+                                    String text, int x, int y, int argb, boolean shadow) {
         if (text == null || text.isEmpty()) return;
-        BakedFont bf = getOrBakeFont(fontId, 11f);
+        BakedFont bf = getOrBakeFont(fontId, fontSize > 0 ? fontSize : 11f);
         if (bf == null) {
-            if (fontId == null || fontId.isBlank() || "default".equalsIgnoreCase(fontId)) {
+            boolean scaleVanilla = fontSize > 0 && fontSize != 10;
+            if (scaleVanilla) {
+                float sc = fontSize / 10.0f;
+                g.pose().pushPose();
+                g.pose().translate(x, y, 0f);
+                g.pose().scale(sc, sc, 1f);
+                if (fontId == null || fontId.isBlank() || "default".equalsIgnoreCase(fontId)) {
+                    g.drawString(mcFont, text, 0, 0, argb, shadow);
+                } else {
+                    g.drawString(mcFont, styledVanilla(fontId, text), 0, 0, argb, shadow);
+                }
+                g.pose().popPose();
+            } else if (fontId == null || fontId.isBlank() || "default".equalsIgnoreCase(fontId)) {
                 g.drawString(mcFont, text, x, y, argb, shadow);
             } else {
                 g.drawString(mcFont, styledVanilla(fontId, text), x, y, argb, shadow);
@@ -513,7 +552,8 @@ public final class NanoVgEngine {
 
     private static void drawBakedRun(GuiGraphics g, Font mcFont, BakedFont bf, String clean,
                                      float startX, float startY, float r, float gr, float b, float a) {
-        float baselineY = startY + bf.ascent - 1.0f;
+        float invSup = 1.0f / bf.supersample;
+        float baselineY = (startY + bf.ascent - 1.0f) * bf.supersample;
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShaderTexture(0, bf.texId);
@@ -532,7 +572,7 @@ public final class NanoVgEngine {
 
         List<float[]> fallbackChars = null;
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            FloatBuffer xb = stack.floats(startX);
+            FloatBuffer xb = stack.floats(startX * bf.supersample);
             FloatBuffer yb = stack.floats(baselineY);
             STBTTAlignedQuad q = STBTTAlignedQuad.malloc(stack);
             for (int i = 0; i < clean.length(); i++) {
@@ -546,14 +586,14 @@ public final class NanoVgEngine {
                 } else {
                     float curX = xb.get(0);
                     if (fallbackChars == null) fallbackChars = new ArrayList<>();
-                    fallbackChars.add(new float[]{c, curX, startY});
-                    xb.put(0, curX + mcFont.width(String.valueOf(c)));
+                    fallbackChars.add(new float[]{c, curX * invSup, startY});
+                    xb.put(0, curX + mcFont.width(String.valueOf(c)) * bf.supersample);
                     continue;
                 }
-                buf.vertex(mat, q.x0(), q.y0(), 0f).uv(q.s0(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
-                buf.vertex(mat, q.x0(), q.y1(), 0f).uv(q.s0(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
-                buf.vertex(mat, q.x1(), q.y1(), 0f).uv(q.s1(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
-                buf.vertex(mat, q.x1(), q.y0(), 0f).uv(q.s1(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
+                buf.vertex(mat, q.x0() * invSup, q.y0() * invSup, 0f).uv(q.s0(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
+                buf.vertex(mat, q.x0() * invSup, q.y1() * invSup, 0f).uv(q.s0(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
+                buf.vertex(mat, q.x1() * invSup, q.y1() * invSup, 0f).uv(q.s1(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
+                buf.vertex(mat, q.x1() * invSup, q.y0() * invSup, 0f).uv(q.s1(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
             }
         }
         tess.end();
@@ -568,16 +608,23 @@ public final class NanoVgEngine {
     }
 
     /**
-     * Единый рендер текста с поддержкой шрифта, переноса слов по границе wrapW и горизонтального/вертикального выравнивания.
+     * Единый рендер текста с поддержкой шрифта, размера шрифта, переноса слов по границе wrapW и H/V выравнивания.
      */
     public static void drawAlignedText(GuiGraphics g, Font mcFont, @Nullable String fontId, String text,
                                        int x, int y, int boxW, int boxH,
                                        byte hAlign, byte vAlign, int wrapW,
                                        int argb, boolean shadow) {
+        drawAlignedText(g, mcFont, fontId, 0, text, x, y, boxW, boxH, hAlign, vAlign, wrapW, argb, shadow);
+    }
+
+    public static void drawAlignedText(GuiGraphics g, Font mcFont, @Nullable String fontId, int fontSize, String text,
+                                       int x, int y, int boxW, int boxH,
+                                       byte hAlign, byte vAlign, int wrapW,
+                                       int argb, boolean shadow) {
         if (text == null || text.isEmpty()) return;
         int effWrap = wrapW > 0 ? wrapW : 0;
-        List<String> lines = wrapLines(mcFont, fontId, text, effWrap);
-        int lh = lineHeight(mcFont, fontId);
+        List<String> lines = wrapLines(mcFont, fontId, fontSize, text, effWrap);
+        int lh = lineHeight(mcFont, fontId, fontSize);
         int step = lh + 2;
         int totalH = Math.max(lh, lines.size() * step - 2);
 
@@ -589,13 +636,13 @@ public final class NanoVgEngine {
 
         for (int i = 0; i < lines.size(); i++) {
             String ln = lines.get(i);
-            int lw = measureWidth(mcFont, fontId, ln);
+            int lw = measureWidth(mcFont, fontId, fontSize, ln);
             int lx = switch (hAlign) {
                 case ScreenMeta.ALIGN_RIGHT -> x + Math.max(0, boxW - lw);
                 case ScreenMeta.ALIGN_CENTER -> x + (boxW - lw) / 2;
                 default -> x;
             };
-            drawTextLine(g, mcFont, fontId, ln, lx, startY + i * step, argb, shadow);
+            drawTextLine(g, mcFont, fontId, fontSize, ln, lx, startY + i * step, argb, shadow);
         }
     }
 

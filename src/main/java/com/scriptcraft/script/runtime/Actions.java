@@ -96,7 +96,7 @@ public final class Actions {
                     || (current instanceof String text && Expression.toNumber(text) != null);
             if (delta != null && currentIsNumber) {
                 double base = current == null ? 0d : Expression.toNumber(current);
-                ctx.setVariable(name, subtract ? base - delta : base + delta);
+                ctx.setVariable(name, subtract ? Expression.cleanSub(base, delta) : Expression.cleanAdd(base, delta));
                 return;
             }
             if (current == null) {

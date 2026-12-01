@@ -245,18 +245,19 @@ public final class ElementRenderer {
         Layout l = text.layout();
         String s = placeholders(text.text(), null, 0, 0).replace("%nl%", "\n").replace("%newline%", "\n");
         String fontId = ScreenMeta.fontName(text);
+        int fontSize = ScreenMeta.fontSize(text);
         int wrapW = ScreenMeta.wrapWidth(text);
         byte ha = ScreenMeta.hAlign(text);
         byte va = ScreenMeta.vAlign(text);
         if (ha == ScreenMeta.ALIGN_AUTO) ha = ScreenMeta.ALIGN_LEFT;
         if (va == ScreenMeta.VALIGN_AUTO) va = ScreenMeta.VALIGN_TOP;
 
-        List<String> lines = NanoVgEngine.wrapLines(font, fontId, s, wrapW);
-        int lh = NanoVgEngine.lineHeight(font, fontId);
+        List<String> lines = NanoVgEngine.wrapLines(font, fontId, fontSize, s, wrapW);
+        int lh = NanoVgEngine.lineHeight(font, fontId, fontSize);
         int lineStep = lh + 2;
         int contentW = 0;
         for (String ln : lines) {
-            contentW = Math.max(contentW, NanoVgEngine.measureWidth(font, fontId, ln));
+            contentW = Math.max(contentW, NanoVgEngine.measureWidth(font, fontId, fontSize, ln));
         }
         int contentH = Math.max(lh, lines.size() * lineStep - 2);
         int w = l.width() > 0 ? l.width() : (wrapW > 0 ? Math.max(wrapW, contentW) : contentW);
@@ -298,15 +299,15 @@ public final class ElementRenderer {
             int sx2 = Math.round(mat.m00() * (x + w) + mat.m30());
             int sy2 = Math.round(mat.m11() * (y + h + 2) + mat.m31());
             g.enableScissor(Math.min(sx1, sx2), Math.min(sy1, sy2), Math.max(sx1, sx2), Math.max(sy1, sy2));
-            int txtW = NanoVgEngine.measureWidth(font, fontId, s);
+            int txtW = NanoVgEngine.measureWidth(font, fontId, fontSize, s);
             int cycle = Math.max(1, txtW + w + 24);
             int offset = (int) (((System.currentTimeMillis() * (long) mqSpeed) / 1000L) % cycle);
             int ty = va == ScreenMeta.VALIGN_BOTTOM ? y + Math.max(0, h - lh)
                     : (va == ScreenMeta.VALIGN_MIDDLE ? y + (h - lh) / 2 : y);
-            NanoVgEngine.drawTextLine(g, font, fontId, s, x + w - offset, ty, textColor, text.shadow());
+            NanoVgEngine.drawTextLine(g, font, fontId, fontSize, s, x + w - offset, ty, textColor, text.shadow());
             g.disableScissor();
         } else {
-            NanoVgEngine.drawAlignedText(g, font, fontId, s, x, y, w, h, ha, va, wrapW, textColor, text.shadow());
+            NanoVgEngine.drawAlignedText(g, font, fontId, fontSize, s, x, y, w, h, ha, va, wrapW, textColor, text.shadow());
         }
         if (xform) {
             g.pose().popPose();
@@ -431,7 +432,7 @@ public final class ElementRenderer {
         int txtCol = dis ? 0xFFA0A0A0 : ((l.color() == 0xFFFFFFFF || l.color() == 0 || (nano && bs == null)) ? 0xFFFFFFFF : (0xFF000000 | (l.color() & 0x00FFFFFF)));
         byte ha = ScreenMeta.hAlign(btn) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : ScreenMeta.hAlign(btn);
         byte va = ScreenMeta.vAlign(btn) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(btn);
-        NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(btn), placeholders(btn.label(), null, 0, 0),
+        NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(btn), ScreenMeta.fontSize(btn), placeholders(btn.label(), null, 0, 0),
                 x + 4, y, Math.max(4, w - 8), h, ha, va, ScreenMeta.wrapWidth(btn), mulTextAlpha(txtCol), true);
     }
 
@@ -457,7 +458,7 @@ public final class ElementRenderer {
         int col = !in.value().isEmpty() ? ((l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFFE0E0E0 : l.color()) : 0xFF707070;
         byte ha = ScreenMeta.hAlign(in) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : ScreenMeta.hAlign(in);
         byte va = ScreenMeta.vAlign(in) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(in);
-        NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(in), placeholders(shown, null, 0, 0),
+        NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(in), ScreenMeta.fontSize(in), placeholders(shown, null, 0, 0),
                 x + 4, y, Math.max(4, w - 8), h, ha, va, ScreenMeta.wrapWidth(in), mulTextAlpha(col), false);
     }
 
@@ -493,7 +494,7 @@ public final class ElementRenderer {
         byte ha = ScreenMeta.hAlign(sl) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : ScreenMeta.hAlign(sl);
         byte va = ScreenMeta.vAlign(sl) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(sl);
         int textAreaH = ScreenMeta.isNanoVg(sl) && h > 14 ? Math.max(8, h - 6) : h;
-        NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(sl), placeholders(txt, null, 0, 0),
+        NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(sl), ScreenMeta.fontSize(sl), placeholders(txt, null, 0, 0),
                 x + 4, y, Math.max(4, w - 8), textAreaH, ha, va, ScreenMeta.wrapWidth(sl), mulTextAlpha(0xFFFFFFFF), true);
     }
 
@@ -529,7 +530,7 @@ public final class ElementRenderer {
         byte ha = ScreenMeta.hAlign(tg) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : ScreenMeta.hAlign(tg);
         byte va = ScreenMeta.vAlign(tg) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(tg);
         int tx = x + 35;
-        NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(tg), placeholders(lbl, null, 0, 0),
+        NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(tg), ScreenMeta.fontSize(tg), placeholders(lbl, null, 0, 0),
                 tx, y, Math.max(8, x + w - tx - 4), h, ha, va, ScreenMeta.wrapWidth(tg),
                 mulTextAlpha(on ? 0xFFFFFFFF : 0xFFB4B4C2), true);
     }
@@ -835,7 +836,7 @@ public final class ElementRenderer {
                 String s = placeholders(bar.text(), bar, value, max);
                 byte ha = ScreenMeta.hAlign(bar) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : ScreenMeta.hAlign(bar);
                 byte va = ScreenMeta.vAlign(bar) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(bar);
-                NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(bar), s, x, y, w, h,
+                NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(bar), ScreenMeta.fontSize(bar), s, x, y, w, h,
                         ha, va, ScreenMeta.wrapWidth(bar), tc, bar.shadow());
             }
         }
@@ -882,7 +883,7 @@ public final class ElementRenderer {
                 String s = placeholders(bar.text(), bar, value, max);
                 byte ha = ScreenMeta.hAlign(bar) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : ScreenMeta.hAlign(bar);
                 byte va = ScreenMeta.vAlign(bar) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(bar);
-                NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(bar), s, x, y, w, h,
+                NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(bar), ScreenMeta.fontSize(bar), s, x, y, w, h,
                         ha, va, ScreenMeta.wrapWidth(bar), tc, bar.shadow());
             }
         }
@@ -954,7 +955,7 @@ public final class ElementRenderer {
                 String s = placeholders(slot.value(), null, 0, 0);
                 byte ha = ScreenMeta.hAlign(slot) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : ScreenMeta.hAlign(slot);
                 byte va = ScreenMeta.vAlign(slot) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(slot);
-                NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(slot), s, x, y, w, h,
+                NanoVgEngine.drawAlignedText(g, font, ScreenMeta.fontName(slot), ScreenMeta.fontSize(slot), s, x, y, w, h,
                         ha, va, ScreenMeta.wrapWidth(slot), l.color(), true);
             }
         }
@@ -1285,7 +1286,7 @@ public final class ElementRenderer {
                 };
             }
             byte va = ScreenMeta.vAlign(list) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(list);
-            NanoVgEngine.drawAlignedText(g, font, listFont, hdr, box.x + 5, box.y, Math.max(10, box.w - 10), headerH,
+            NanoVgEngine.drawAlignedText(g, font, listFont, ScreenMeta.fontSize(list), hdr, box.x + 5, box.y, Math.max(10, box.w - 10), headerH,
                     ha, va, ScreenMeta.wrapWidth(list), listDisabled ? 0xFF8A8F9E : 0xFFFFD700, false);
         }
 
@@ -1469,6 +1470,7 @@ public final class ElementRenderer {
         ItemStack hoveredStack = ItemStack.EMPTY;
         boolean nano = ScreenMeta.isNanoVg(list);
         String listFont = ScreenMeta.fontName(list);
+        int listFontSize = ScreenMeta.fontSize(list);
         int leftX = rx + (nano ? 6 : 4);
         int rightX = rx + rw - (nano ? 6 : 4);
         float sc = Math.max(0.5f, Math.min(3.0f, list.rowScale()));
@@ -1478,8 +1480,8 @@ public final class ElementRenderer {
         // 1. Справа: вложенная мини-кнопка (buttonLabel)
         if (!row.buttonLabel().isEmpty()) {
             String bl = codes(row.buttonLabel());
-            int btnW = NanoVgEngine.measureWidth(font, listFont, bl) + 8;
-            int btnH = Math.min(rh - 2, Math.max(11, NanoVgEngine.lineHeight(font, listFont) + 3));
+            int btnW = NanoVgEngine.measureWidth(font, listFont, listFontSize, bl) + 8;
+            int btnH = Math.min(rh - 2, Math.max(11, NanoVgEngine.lineHeight(font, listFont, listFontSize) + 3));
             int btnX = rightX - btnW;
             int btnY = ry + (rh - btnH) / 2;
             boolean btnHot = !disabled && mouseX >= btnX && mouseX < btnX + btnW && mouseY >= btnY && mouseY < btnY + btnH;
@@ -1493,7 +1495,7 @@ public final class ElementRenderer {
                 g.fill(btnX, btnY, btnX + 1, btnY + btnH, bBorder);
                 g.fill(btnX + btnW - 1, btnY, btnX + btnW, btnY + btnH, bBorder);
             }
-            NanoVgEngine.drawTextLine(g, font, listFont, bl, btnX + 4, btnY + (btnH - NanoVgEngine.lineHeight(font, listFont)) / 2 + 1,
+            NanoVgEngine.drawTextLine(g, font, listFont, listFontSize, bl, btnX + 4, btnY + (btnH - NanoVgEngine.lineHeight(font, listFont, listFontSize)) / 2 + 1,
                     disabled ? 0xFF888E9E : 0xFFFFFFFF, false);
             rightX = btnX - 4;
         }
@@ -1501,9 +1503,9 @@ public final class ElementRenderer {
         // 2. Справа: дополнительный текст / цена (rightText)
         if (!row.rightText().isEmpty() && rightX > leftX + 16) {
             String rt = codes(row.rightText());
-            int rtw = Math.round(NanoVgEngine.measureWidth(font, listFont, rt) * sc);
+            int rtw = Math.round(NanoVgEngine.measureWidth(font, listFont, listFontSize, rt) * sc);
             int rtx = rightX - rtw;
-            drawScaledRowString(g, font, listFont, rt, rtx, ry, rh, sc, disabled ? 0xFF7A8191 : 0xFFE2E8F0);
+            drawScaledRowString(g, font, listFont, listFontSize, rt, rtx, ry, rh, sc, disabled ? 0xFF7A8191 : 0xFFE2E8F0);
             rightX = rtx - 5;
         }
 
@@ -1574,7 +1576,7 @@ public final class ElementRenderer {
             for (int c = 0; c < cells.length && cx < rightX; c++) {
                 int cw = c < colWidths.length ? colWidths[c] : Math.max(24, (rightX - cx) / Math.max(1, cells.length - c));
                 String cell = font.plainSubstrByWidth(cells[c].strip(), Math.max(8, (int) ((cw - 3) / sc)));
-                drawScaledRowString(g, font, listFont, cell, cx, ry, rh, sc, textColor);
+                drawScaledRowString(g, font, listFont, listFontSize, cell, cx, ry, rh, sc, textColor);
                 cx += cw;
             }
             leftX = cx;
@@ -1583,24 +1585,24 @@ public final class ElementRenderer {
             String bTxt = "";
             if (!row.badge().isEmpty()) {
                 bTxt = codes(row.badge());
-                badgeTotalW = NanoVgEngine.measureWidth(font, listFont, bTxt) + 8;
+                badgeTotalW = NanoVgEngine.measureWidth(font, listFont, listFontSize, bTxt) + 8;
             }
             int availW = Math.max(8, rightX - leftX - badgeTotalW);
-            int textPxW = Math.round(NanoVgEngine.measureWidth(font, listFont, main) * sc);
+            int textPxW = Math.round(NanoVgEngine.measureWidth(font, listFont, listFontSize, main) * sc);
             String clipped = textPxW > availW
                     ? font.plainSubstrByWidth(main, Math.max(6, (int) (availW / sc)))
                     : main;
-            int drawnW = Math.round(NanoVgEngine.measureWidth(font, listFont, clipped) * sc);
+            int drawnW = Math.round(NanoVgEngine.measureWidth(font, listFont, listFontSize, clipped) * sc);
             int groupW = drawnW + badgeTotalW;
             int tx = switch (align) {
                 case ListElement.ALIGN_CENTER -> leftX + Math.max(0, (rightX - leftX - groupW) / 2);
                 case ListElement.ALIGN_RIGHT -> Math.max(leftX, rightX - groupW);
                 default -> leftX;
             };
-            drawScaledRowString(g, font, listFont, clipped, tx, ry, rh, sc, textColor);
+            drawScaledRowString(g, font, listFont, listFontSize, clipped, tx, ry, rh, sc, textColor);
             if (badgeTotalW > 0 && tx + drawnW + 3 + badgeTotalW - 3 <= rightX + 2) {
                 int bx = tx + drawnW + 4;
-                int bh = Math.min(rh - 2, NanoVgEngine.lineHeight(font, listFont) + 2);
+                int bh = Math.min(rh - 2, NanoVgEngine.lineHeight(font, listFont, listFontSize) + 2);
                 int by = ry + (rh - bh) / 2;
                 int bCol = disabled ? 0xFF475569 : (row.badgeColor() == 0 ? 0xFFF59E0B : row.badgeColor());
                 if (nano) {
@@ -1612,24 +1614,24 @@ public final class ElementRenderer {
                     g.fill(bx, by, bx + badgeTotalW - 4, by + 1, (bCol & 0x00FFFFFF) | 0xCC000000);
                     g.fill(bx, by + bh - 1, bx + badgeTotalW - 4, by + bh, (bCol & 0x00FFFFFF) | 0xCC000000);
                 }
-                NanoVgEngine.drawTextLine(g, font, listFont, bTxt, bx + 2, by + (bh - NanoVgEngine.lineHeight(font, listFont)) / 2 + 1,
+                NanoVgEngine.drawTextLine(g, font, listFont, listFontSize, bTxt, bx + 2, by + (bh - NanoVgEngine.lineHeight(font, listFont, listFontSize)) / 2 + 1,
                         disabled ? 0xFF94A3B8 : ((bCol & 0x00FFFFFF) | 0xFF000000), false);
             }
         }
         return hoveredStack;
     }
 
-    private static void drawScaledRowString(GuiGraphics g, Font font, String fontId, String text, int x, int ry, int rh, float scale, int color) {
-        int lh = NanoVgEngine.lineHeight(font, fontId);
+    private static void drawScaledRowString(GuiGraphics g, Font font, String fontId, int fontSize, String text, int x, int ry, int rh, float scale, int color) {
+        int lh = NanoVgEngine.lineHeight(font, fontId, fontSize);
         if (Math.abs(scale - 1f) < 0.01f) {
             int ty = ry + (rh - lh) / 2 + 1;
-            NanoVgEngine.drawTextLine(g, font, fontId, text, x, ty, color, false);
+            NanoVgEngine.drawTextLine(g, font, fontId, fontSize, text, x, ty, color, false);
         } else {
             float ty = ry + (rh - lh * scale) * 0.5f;
             g.pose().pushPose();
             g.pose().translate(x, ty, 0f);
             g.pose().scale(scale, scale, 1f);
-            NanoVgEngine.drawTextLine(g, font, fontId, text, 0, 0, color, false);
+            NanoVgEngine.drawTextLine(g, font, fontId, fontSize, text, 0, 0, color, false);
             g.pose().popPose();
         }
     }
@@ -1801,13 +1803,14 @@ public final class ElementRenderer {
         Layout l = text.layout();
         String s = placeholders(text.text(), null, 0, 0);
         String fontId = ScreenMeta.fontName(text);
+        int fontSize = ScreenMeta.fontSize(text);
         int wrapW = ScreenMeta.wrapWidth(text);
-        List<String> lines = NanoVgEngine.wrapLines(font, fontId, s, wrapW);
+        List<String> lines = NanoVgEngine.wrapLines(font, fontId, fontSize, s, wrapW);
         int cw = 0;
         for (String ln : lines) {
-            cw = Math.max(cw, NanoVgEngine.measureWidth(font, fontId, ln));
+            cw = Math.max(cw, NanoVgEngine.measureWidth(font, fontId, fontSize, ln));
         }
-        int lh = NanoVgEngine.lineHeight(font, fontId);
+        int lh = NanoVgEngine.lineHeight(font, fontId, fontSize);
         int ch = Math.max(lh, lines.size() * (lh + 2) - 2);
         int w = l.width() > 0 ? l.width() : (wrapW > 0 ? Math.max(wrapW, cw) : cw);
         int h = l.height() > 0 ? l.height() : ch;
