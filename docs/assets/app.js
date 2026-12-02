@@ -408,11 +408,26 @@
         store("sc-theme", next);
       });
     }
+    var staticPreBlocks = [];
     document.querySelectorAll("pre[data-lang]").forEach(function (pre) {
       var code = pre.textContent.replace(/^\n/, "").replace(/\s+$/, "");
+      var langAttr = pre.getAttribute("data-lang");
+      var titleAttr = pre.getAttribute("data-title");
       var wrap = document.createElement("div");
-      wrap.innerHTML = SC.codeBlock(code, pre.getAttribute("data-lang"), pre.getAttribute("data-title"));
-      pre.parentNode.replaceChild(wrap.firstChild, pre);
+      wrap.innerHTML = SC.codeBlock(code, langAttr, titleAttr);
+      var node = wrap.firstChild;
+      pre.parentNode.replaceChild(node, pre);
+      staticPreBlocks.push({ node: node, code: code, lang: langAttr, title: titleAttr });
+    });
+    document.addEventListener("sc:lang", function () {
+      staticPreBlocks.forEach(function (b) {
+        if (!b.node || !b.node.parentNode) return;
+        var wrap = document.createElement("div");
+        wrap.innerHTML = SC.codeBlock(b.code, b.lang, b.title);
+        var nextNode = wrap.firstChild;
+        b.node.parentNode.replaceChild(nextNode, b.node);
+        b.node = nextNode;
+      });
     });
     setupNavGlide();
     setupSearchClearEnhancement();

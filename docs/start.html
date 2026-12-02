@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ru" data-lang="ru" data-theme="dark">
 
 <head>
@@ -597,7 +597,7 @@
             hits.push({
               href: "index.html#" + e.id,
               title: SC.tr(e.name),
-              sub: e.syntax[0],
+              sub: SC.localizeSyntax(e.syntax[0]),
               kind: "Syntax"
             });
           }

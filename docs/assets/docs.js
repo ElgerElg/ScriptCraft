@@ -37,12 +37,13 @@
   function norm(s) { return String(s).toLowerCase().replace(/ё/g, "е"); }
 
   DATA.entries.forEach(function (e) {
-    var exAll = typeof e.example === "string" ? e.example : ((e.example && ((e.example.ru || "") + " " + (e.example.en || ""))) || "");
+    var exRu = typeof e.example === "string" ? e.example : ((e.example && e.example.ru) || "");
+    var exEn = (window.SC_DOCS && window.SC_DOCS.localizeCode) ? window.SC_DOCS.localizeCode(e.example, "en") : "";
     e.h = {
       name: norm([e.id, e.name.ru, e.name.en].join(" ")),
-      syntax: norm(e.syntax.join(" ")),
+      syntax: norm(e.syntax.join(" ") + " " + e.syntax.map(function (s) { return window.SC_DOCS && window.SC_DOCS.localizeSyntax ? window.SC_DOCS.localizeSyntax(s, "ru") : ""; }).join(" ")),
       desc: norm([e.desc.ru, e.desc.en].join(" ")),
-      example: norm(exAll)
+      example: norm(exRu + " " + exEn)
     };
   });
 

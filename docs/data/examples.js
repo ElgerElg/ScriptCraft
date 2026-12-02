@@ -1218,7 +1218,7 @@ on quit:
         "Топ-10 рекордов хранится в постоянных переменных {snake_leader_name::1..10} и {snake_leader_score::1..10} и открывается отдельной кнопкой прямо из игры."
       ],
       en: [
-        "No extra commands are needed — buttons call functions directly via run SnakeDir(player, ...) with keep open, while WASD, arrows, Space and R are handled via on key ... in screen \"Змейка\": regardless of OS keyboard layout.",
+        "No extra commands are needed — buttons call functions directly via run SnakeDir(player, ...) with keep open, while WASD, arrows, Space and R are handled via on key ... in screen \"Snake\": regardless of OS keyboard layout.",
         "New tail segments are appended dynamically via update screen and cleaned up on restart via remove screen without recreating the GUI window.",
         "The Top-10 leaderboard is stored in persistent variables {snake_leader_name::1..10} and {snake_leader_score::1..10} and opened straight from the game UI."
       ]

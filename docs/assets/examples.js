@@ -22,7 +22,11 @@
     if (!q) return base;
     return base.filter(function (x) {
       var hay = norm([x.id, x.title.ru, x.title.en, x.intro.ru, x.intro.en].join(" ") + " " +
-        x.blocks.map(function (b) { return typeof b.code === "string" ? b.code : ((b.code && ((b.code.ru || "") + " " + (b.code.en || ""))) || ""); }).join(" "));
+        x.blocks.map(function (b) {
+          var ru = typeof b.code === "string" ? b.code : ((b.code && b.code.ru) || "");
+          var en = (window.SC_DOCS && window.SC_DOCS.localizeCode) ? window.SC_DOCS.localizeCode(b.code, "en") : "";
+          return ru + " " + en;
+        }).join(" "));
       return hay.indexOf(q) >= 0;
     });
   }
