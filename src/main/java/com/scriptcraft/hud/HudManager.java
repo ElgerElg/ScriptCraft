@@ -310,6 +310,39 @@ public final class HudManager {
         send(player, List.of(new HudOp.Text(id, text)));
     }
 
+    /** Универсальное изменение любого элемента HUD (оружие/скин/анимация/цвет/размер и т.д.) с отправкой дельты клиенту. */
+    public static boolean mutateElement(ServerPlayer player, String id, java.util.function.UnaryOperator<com.scriptcraft.screen.ScreenElement> mutator) {
+        if (player == null || id == null || id.isEmpty()) {
+            return false;
+        }
+        PlayerHud hud = HUDS.get(player.getUUID());
+        if (hud == null) {
+            return false;
+        }
+        HudEntry entry = hud.entries.get(id);
+        String realKey = id;
+        if (entry == null) {
+            for (Map.Entry<String, HudEntry> me : hud.entries.entrySet()) {
+                if (me.getKey().equalsIgnoreCase(id)) {
+                    realKey = me.getKey();
+                    entry = me.getValue();
+                    break;
+                }
+            }
+        }
+        if (entry == null) {
+            return false;
+        }
+        com.scriptcraft.screen.ScreenElement nextEl = mutator.apply(entry.element());
+        if (nextEl == null || nextEl.equals(entry.element())) {
+            return true;
+        }
+        HudEntry updated = entry.withElement(nextEl);
+        hud.entries.put(realKey, updated);
+        send(player, List.of(new HudOp.Put(List.of(updated))));
+        return true;
+    }
+
     /** show/hide hud "имя": имя элемента ИЛИ группы (тогда все её элементы). */
     public static void setVisible(ServerPlayer player, String name, boolean visible) {
         PlayerHud hud = HUDS.get(player.getUUID());

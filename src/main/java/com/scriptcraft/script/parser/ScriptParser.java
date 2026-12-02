@@ -2084,19 +2084,55 @@ public final class ScriptParser {
             case "heal" -> throw new ParseException("нужно: heal <цель> [by N], например heal all players");
             case "teleport", "tp" -> throw new ParseException("нужно: teleport <цель> to x, y, z  или  teleport <цель> to <цель>");
             case "open" -> {
-                // open screen "Заголовок" [to <цель>]:
+                // open screen "Заголовок" [to <цель>] [dim [true|false] | no dim | no background]:
                 expectWord(t, 1, "screen");
                 String title = quoted(t, 2);
+                boolean dimBackground = true;
+                List<Token> rest = new ArrayList<>();
+                int ti = 3;
+                while (ti < t.size()) {
+                    String w = word(t, ti);
+                    String wNext = word(t, ti + 1);
+                    if (w.equals("no") && (wNext.equals("dim") || wNext.equals("dimming") || wNext.equals("background") || wNext.equals("bg"))) {
+                        dimBackground = false;
+                        ti += 2;
+                        continue;
+                    }
+                    if (w.equals("nodim") || w.equals("no_dim") || w.equals("no-dim")
+                            || w.equals("no_background") || w.equals("no-background")) {
+                        dimBackground = false;
+                        ti++;
+                        continue;
+                    }
+                    if (w.equals("dim") || w.equals("dimming") || w.equals("background")) {
+                        if (wNext.equals("false") || wNext.equals("off") || wNext.equals("no") || wNext.equals("none") || wNext.equals("0")) {
+                            dimBackground = false;
+                            ti += 2;
+                        } else if (wNext.equals("true") || wNext.equals("on") || wNext.equals("yes") || wNext.equals("1")) {
+                            dimBackground = true;
+                            ti += 2;
+                        } else {
+                            dimBackground = true;
+                            ti++;
+                        }
+                        continue;
+                    }
+                    rest.add(t.get(ti));
+                    ti++;
+                }
                 Target target = new Target.Self();
-                if (t.size() > 3) {
-                    expectWord(t, 3, "to");
-                    target = TargetParser.parseWhole(t, 4, "open screen \"Меню\" to players in radius 5 of player:");
+                if (!rest.isEmpty()) {
+                    String firstRest = rest.get(0).quoted() ? "" : rest.get(0).value().toLowerCase(Locale.ROOT);
+                    if (!firstRest.equals("to") && !firstRest.equals("for")) {
+                        throw new ParseException("нужно: open screen \"Меню\" [to <цель>] [no dim]:");
+                    }
+                    target = TargetParser.parseWhole(rest, 1, "open screen \"Меню\" to players in radius 5 of player:");
                 }
                 List<ScreenElement> elements = new ArrayList<>();
                 for (ParsedElement pe : parseScreenBody(children)) {
                     elements.add(pe.element());
                 }
-                return new Actions.OpenScreen(target, title, elements);
+                return new Actions.OpenScreen(target, title, elements, dimBackground);
             }
             case "update" -> {
                 // update screen ["Заголовок"] [for|to <цель>]:
@@ -2658,6 +2694,9 @@ public final class ScriptParser {
         byte listVAlign = com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO;
         int listWrap = 0;
         int listFontSize = 0;
+        String listAnim = "";
+        String listEnterAnim = "";
+        String listIdleAnim = "";
         Anchor anchor = Anchor.CENTER;
         while (idx < t.size()) {
             String opt = word(t, idx);
@@ -2880,6 +2919,21 @@ public final class ScriptParser {
                     listFontSize = Math.max(0, Math.min(72, parseInt(t.get(idx + 1).value())));
                     idx += 2;
                 }
+                case "list_anim", "list-anim", "row_anim", "row-anim", "hover_anim", "hover-anim", "hanim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: list_anim glide|accent_bar|wave|shimmer|pop|none");
+                    listAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
+                case "enter_anim", "enter-anim", "open_anim", "open-anim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: enter_anim fade|pop|slide_up|slide_down|slide_left|slide_right|none");
+                    listEnterAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
+                case "idle_anim", "idle-anim", "loop_anim", "loop-anim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: idle_anim float|pulse|glow|shimmer|sway|none");
+                    listIdleAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
                 default -> throw new ParseException("у list нет параметра '" + opt + "' (from, vertical, horizontal, select, header, row_height, spacing, scale, align, valign, wrap, font, design, disabled, active, empty_text, columns, background, border, at, size, anchor, layer, color, id, hidden, tooltip, hover_sound, on_hover, no scrollbar)");
             }
         }
@@ -2905,6 +2959,18 @@ public final class ScriptParser {
         if (listFontSize > 0) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
             listTagSb.append("fsz=").append(listFontSize);
+        }
+        if (!listAnim.isEmpty() && !"none".equals(listAnim) && !"off".equals(listAnim)) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("ls_a=").append(listAnim);
+        }
+        if (!listEnterAnim.isEmpty() && !"none".equals(listEnterAnim) && !"off".equals(listEnterAnim)) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("en_a=").append(listEnterAnim);
+        }
+        if (!listIdleAnim.isEmpty() && !"none".equals(listIdleAnim) && !"off".equals(listIdleAnim)) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("id_a=").append(listIdleAnim);
         }
         String listExtra = com.scriptcraft.screen.ScreenMeta.appendHoverTags(
                 listTagSb.toString(), hoverSound, hoverVolume, hoverPitch, hoverAction);
@@ -3354,7 +3420,10 @@ public final class ScriptParser {
             "design", "style", "nanovg", "vanilla", "font",
             "align", "h_align", "h-align", "valign", "v_align", "v-align",
             "wrap", "wrap_width", "wrap-width",
-            "font_size", "font-size"
+            "font_size", "font-size",
+            "hover_anim", "hover-anim", "hanim",
+            "enter_anim", "enter-anim", "open_anim", "open-anim",
+            "idle_anim", "idle-anim", "loop_anim", "loop-anim"
     );
 
     private static final Map<String, Set<String>> ELEMENT_OPTIONS = Map.ofEntries(
@@ -3503,6 +3572,9 @@ public final class ScriptParser {
         byte listVAlign = com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO;
         int listWrap = 0;
         int listFontSize = 0;
+        String listAnim = "";
+        String listEnterAnim = "";
+        String listIdleAnim = "";
         Anchor anchor = Anchor.CENTER;
         boolean shadow = false, frame = true, keepOpen = false, hidden = false, disabled = false;
         String hotkey = "";
@@ -3548,6 +3620,9 @@ public final class ScriptParser {
         byte elVAlign = com.scriptcraft.screen.ScreenMeta.VALIGN_AUTO;
         int elWrap = 0;
         int elFontSize = 0;
+        String elHoverAnim = "";
+        String elEnterAnim = "";
+        String elIdleAnim = "";
 
         // Параметры 3D-рендера сущности / игрока / скина
         String entSkin = "";
@@ -4085,6 +4160,21 @@ public final class ScriptParser {
                     elFontSize = Math.max(0, Math.min(72, parseInt(t.get(idx + 1).value())));
                     idx += 2;
                 }
+                case "hover_anim", "hover-anim", "hanim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: hover_anim scale|lift|slide_right|slide_left|glow|shimmer|bounce|shake|tilt|pulse|underline|none");
+                    elHoverAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
+                case "enter_anim", "enter-anim", "open_anim", "open-anim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: enter_anim fade|pop|slide_up|slide_down|slide_left|slide_right|none");
+                    elEnterAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
+                case "idle_anim", "idle-anim", "loop_anim", "loop-anim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: idle_anim float|pulse|glow|shimmer|sway|none");
+                    elIdleAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
                 default -> throw new ParseException("неизвестный параметр элемента: " + opt);
             }
         }
@@ -4180,6 +4270,18 @@ public final class ScriptParser {
         if (elFontSize > 0) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("fsz=").append(elFontSize);
+        }
+        if (!elHoverAnim.isEmpty() && !"none".equals(elHoverAnim) && !"off".equals(elHoverAnim)) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ha_a=").append(elHoverAnim);
+        }
+        if (!elEnterAnim.isEmpty() && !"none".equals(elEnterAnim) && !"off".equals(elEnterAnim)) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("en_a=").append(elEnterAnim);
+        }
+        if (!elIdleAnim.isEmpty() && !"none".equals(elIdleAnim) && !"off".equals(elIdleAnim)) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("id_a=").append(elIdleAnim);
         }
         Layout layout = new Layout(x, y, w, h, anchor, color, layer);
         boolean effectiveKeep = keepOpen || kind.equals("input") || kind.equals("slider") || kind.equals("toggle");

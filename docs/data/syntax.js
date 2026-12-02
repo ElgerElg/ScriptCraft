@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.1.8",
+  version: "1.1.9",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -1224,12 +1224,12 @@ tp player to world spawn`,
     id: "eff-open-screen", category: "effects",
     name: { ru: "Открыть экран", en: "Open screen" },
     syntax: [
-      "open screen \"<title>\":",
-      "open screen \"<title>\" to <target>:"
+      "open screen \"<title>\" [no dim | dim false]:",
+      "open screen \"<title>\" to <target> [no dim | dim false]:"
     ],
     desc: {
-      ru: "Открывает игрокам кастомный экран (GUI) с перечисленными ниже элементами: `text`, `button`, `slot`, `image`, `bar`, `hotbar`, `list`, `input`, `slider`, `toggle`. У каждого элемента поддерживаются `at X Y`, `anchor`, `size WxH`, `layer N`, `id <имя>`, `hidden`, `tooltip \"...\"`, а также дизайн `design nanovg` (или `vanilla`), шрифт `font \"default|alt|illageralt|uniform|файл.ttf\"`, выравнивание текста `align left|center|right`, `valign top|middle|bottom` и граница переноса `wrap <пиксели>`. См. категории «Экраны (GUI)» и «UI / HUD».",
-      en: "Opens a custom GUI screen with indented elements: `text`, `button`, `slot`, `image`, `bar`, `hotbar`, `list`, `input`, `slider`, `toggle`. All elements support `at X Y`, `anchor`, `size WxH`, `layer N`, `id <name>`, `hidden`, `tooltip \"...\"`, plus `design nanovg` (or `vanilla`), `font \"default|alt|illageralt|uniform|file.ttf\"`, text alignment `align left|center|right`, `valign top|middle|bottom`, and word-wrap boundary `wrap <px>`. See “Screens (GUI)” and “UI / HUD”."
+      ru: "Открывает игрокам кастомный экран (GUI) с перечисленными ниже элементами: `text`, `button`, `slot`, `image`, `bar`, `hotbar`, `list`, `input`, `slider`, `toggle`, `player`, `entity`. По умолчанию позади меню включено стандартное затемнение экрана (`dim true`); добавьте `no dim` (`dim false` или `no background`) в заголовок `open screen` (или переключите в GUI-редакторе Studio / через `set dim of screen to false`), чтобы отключить затемнение. У каждого элемента поддерживаются `at X Y`, `anchor`, `size WxH`, `layer N`, `id <имя>`, `hidden`, `tooltip \"...\"`, дизайн `design nanovg` (`vanilla`), шрифт `font`, размер `font_size`, выравнивание `align`/`valign` и перенос `wrap`.",
+      en: "Opens a custom GUI screen with indented elements: `text`, `button`, `slot`, `image`, `bar`, `hotbar`, `list`, `input`, `slider`, `toggle`, `player`, `entity`. Screen background darkening behind the GUI is enabled by default (`dim true`); add `no dim` (`dim false` or `no background`) to the `open screen` header (or toggle it in Studio GUI Builder / via `set dim of screen to false`) to disable darkening. All elements support `at X Y`, `anchor`, `size WxH`, `layer N`, `id <name>`, `hidden`, `tooltip \"...\"`, `design nanovg` (`vanilla`), `font`, `font_size`, `align`/`valign`, and `wrap`."
     },
     example: `command /menu:
 	open screen "Главное меню" to player:
@@ -3152,10 +3152,19 @@ list horizontal at 0 -90 size 240x22 row_height 18 spacing 4 align center no scr
       "update screen [\"<title>\"] [for <target>]:",
       "set text of screen \"<id>\" [for <target>] to \"<text>\"",
       "set image of screen \"<id>\" [for <target>] to \"<texture>\"",
-      "set skin of screen \"<id>\" [for <target>] to \"<nick|URL|resource>\"",
-      "set entity of screen \"<id>\" [for <target>] to \"<entity_id>\"",
-      "set spin of screen \"<id>\" [for <target>] to [left|right] <speed>",
-      "set look of screen \"<id>\" [for <target>] to cursor | none | <X> <Y>",
+      "set skin of screen|hud [element] \"<id>\" [for <target>] to \"<nick|URL|resource>\"",
+      "set entity of screen|hud [element] \"<id>\" [for <target>] to \"<entity_id>\"",
+      "set weapon|offhand|helmet|chestplate|leggings|boots of screen|hud [element] \"<id>\" [for <target>] to <item{nbt} | none>",
+      "equip screen|hud [element] \"<id>\" [for <target>] with [weapon|offhand|helmet|chestplate|leggings|boots] <item{nbt}>",
+      "clear equipment of screen|hud [element] \"<id>\" [for <target>]",
+      "set anim of screen|hud [element] \"<id>\" [for <target>] to \"<ns:anim | none>\"",
+      "play anim \"<ns:anim>\" on screen|hud [element] \"<id>\" [for <target>]",
+      "stop anim on screen|hud [element] \"<id>\" [for <target>]",
+      "set walk|sneaking of screen|hud [element] \"<id>\" [for <target>] to true|false",
+      "set color|border of screen|hud [element] \"<id>\" [for <target>] to #AARRGGBB",
+      "set dim of screen [for <target>] to true|false",
+      "set spin of screen|hud [element] \"<id>\" [for <target>] to [left|right] <speed>",
+      "set look of screen|hud [element] \"<id>\" [for <target>] to cursor | none | <X> <Y>",
       "set position of screen \"<id>\" [for <target>] to <X> <Y>",
       "set size of screen \"<id>\" [for <target>] to <W> <H>",
       "move screen \"<id>\" [for <target>] to <X> <Y>",
@@ -3170,8 +3179,8 @@ list horizontal at 0 -90 size 240x22 row_height 18 spacing 4 align center no scr
       "close screen [of <target>]"
     ],
     desc: {
-      ru: "Обновляет уже открытый кастомный экран игрока на лету **без повторного `open screen` и без пересоздания окна** (фокус, прокрутка и зажатые клавиши сохраняются). Блок `update screen for player:` добавляет новые элементы или заменяет существующие элементы с тем же `id`. Точечные эффекты изменяют текст, картинку, скин/моба/вращение/взгляд 3D-рендера, координаты (`at X Y`), размер (`set size`), предмет слота, значение полосы, активность (`enable`/`disable`) и видимость (`show`/`hide`) элемента по его `id`, либо удаляют элемент (`remove screen \"id\"`). Если новое состояние элемента или экрана не отличается от текущего, пакет по сети не отправляется. Для проверки открытого экрана используйте условия `if player has screen open:`, `if player has screen \"Меню\" open:`, `if player is in screen \"Меню\":` или выражение `screen of player` / `%screen%`.",
-      en: "Updates a player's currently open custom screen on the fly **without re-running `open screen` and without recreating the GUI** (focus, scroll and held keys are preserved). The `update screen for player:` block adds new elements or replaces existing elements with the same `id`. Targeted effects change text, texture, 3D skin/entity/spin/look, coordinates, size (`set size`), slot item, bar value, active state (`enable`/`disable`), or visibility (`show`/`hide`) by `id`, or remove an element (`remove screen \"id\"`). Check the active screen with `if player has screen open:`, `if player has screen \"Menu\" open:`, `if player is in screen \"Menu\":` or `screen of player` / `%screen%`."
+      ru: "Обновляет уже открытый кастомный экран (`screen`) или активный `hud` игрока на лету **без повторного `open screen` и без пересоздания окна** (фокус, прокрутка и зажатые клавиши сохраняются). Поддерживается динамическая выдача оружия и брони (включая модовое оружие с SNBT вроде `tacz:modern_kinetic_gun{GunId:\"tacz:hk416d\"}`), смена и остановка 3D-анимаций (`set anim` / `play anim` / `stop anim`), поз (`walk`/`sneaking`), цветов и рамок (`set color`/`set border`), затемнения фона (`set dim of screen to true|false`), скина, моба, вращения, взгляда, координат и размеров. Все экраны и HUD также автоматически адаптируют масштаб элементов относительно их `anchor` на маленьких разрешениях / крупных GUI Scale и 4K.",
+      en: "Updates a player's currently open custom `screen` or active `hud` on the fly **without re-running `open screen` and without recreating the GUI** (focus, scroll and held keys are preserved). Supports dynamic weapon & armor equipping (including full SNBT items such as `tacz:modern_kinetic_gun{GunId:\"tacz:hk416d\"}`), live 3D animation switching (`set anim` / `play anim` / `stop anim`), poses (`walk`/`sneaking`), dynamic fill & border colors (`set color`/`set border`), screen background darkening (`set dim of screen to true|false`), 3D skin/entity/spin/look, coordinates, and size. All GUI screens and HUD overlays also globally auto-scale around each element's `anchor` on small resolutions, high GUI Scales, and 4K displays."
     },
     example: `# Точечное обновление текста, скин-модели, активности списка и видимости
 set text of screen "score" for player to "&eОчки: &f%{score::%player%}%"
@@ -5446,6 +5455,56 @@ command /offnote <offline player> <text>:
 	else:
 		reply "&cНекорректный ник игрока: %arg-1%"`,
     since: "1.1.4", related: ["struct-command", "struct-auto-tab-complete", "cond-var-set", "target-named"]
+  },
+  {
+    id: "screen-ui-animations", category: "screen",
+    name: {
+      ru: "Плавные UI-анимации элементов и списков (Vanilla + NanoVG)",
+      en: "Smooth UI Element & List Animations (Vanilla + NanoVG)"
+    },
+    syntax: [
+      "<element> ... hover_anim scale|lift|slide_right|slide_left|glow|shimmer|bounce|shake|tilt|pulse|underline",
+      "<element> ... enter_anim fade|pop|slide_up|slide_down|slide_left|slide_right",
+      "<element> ... idle_anim float|pulse|glow|shimmer|sway",
+      "list ... list_anim glide|accent_bar|wave|shimmer|pop"
+    ],
+    desc: {
+      ru: "Встроенный 60–240 FPS движок плавных UI-анимаций для любых элементов GUI (`open screen`), HUD (`create hud`) и живого предпросмотра в Studio GUI Editor. Все эффекты работают и в **Vanilla**, и в **NanoVG**:\n• **`hover_anim`** — реакция на наведение курсора (`scale`, `lift` с мягкой тенью, `slide_right`, `slide_left`, `glow`, `shimmer` — бегущий блик, `bounce`, `shake`, `tilt`, `pulse`, `underline`).\n• **`enter_anim`** — анимация появления при открытии экрана или HUD (`fade`, `pop`, `slide_up`, `slide_down`, `slide_left`, `slide_right`).\n• **`idle_anim`** — постоянная фоновая анимация (`float`, `pulse`, `glow`, `shimmer`, `sway`).\n• **`list_anim`** — плавный переход подсветки и строк при наведении внутри `list`: `glide` (перетекающая капсула), `accent_bar` (скользящая цветная полоса слева), `wave` (волна сдвига строк), `shimmer` (блик по активной строке), `pop` (акцентный масштаб).",
+      en: "Built-in 60–240 FPS UI animation engine for any GUI (`open screen`), HUD (`create hud`) element, and live preview in Studio GUI Editor. Works seamlessly in both **Vanilla** and **NanoVG**:\n• **`hover_anim`** — cursor hover response (`scale`, `lift` with soft shadow, `slide_right`, `slide_left`, `glow`, `shimmer` light sweep, `bounce`, `shake`, `tilt`, `pulse`, `underline`).\n• **`enter_anim`** — entrance animation on screen or HUD open (`fade`, `pop`, `slide_up`, `slide_down`, `slide_left`, `slide_right`).\n• **`idle_anim`** — continuous background motion (`float`, `pulse`, `glow`, `shimmer`, `sway`).\n• **`list_anim`** — smooth hover transition between `list` rows: `glide` (gliding highlight pill), `accent_bar` (sliding left accent bar), `wave` (spring row nudge), `shimmer` (active row sheen), `pop` (subtle scale pop)."
+    },
+    example: `command /animdemo:
+	open screen "Анимации" to player:
+		box at 0 0 size 240x190 color #D9111827 border #38BDF8 radius 10 design nanovg enter_anim pop
+		text "&b&lВыбор режима" at 0 -76 shadow enter_anim slide_down idle_anim float
+		list at 0 -10 size 200x88 design nanovg list_anim glide enter_anim fade:
+			item "&fВыживание" run "/say Выживание"
+			item "&eАрена PvP" run "/say Арена"
+			item "&bТворческий" run "/say Творческий"
+		button "&aИграть" at 0 66 size 140x24 color #22C55E design nanovg hover_anim shimmer enter_anim slide_up run "/say Старт!"`,
+    since: "1.1.9", related: ["screen-button", "screen-text", "eff-open-screen", "screen-dim-responsive"]
+  },
+  {
+    id: "screen-dim-responsive", category: "screen",
+    name: {
+      ru: "Затемнение фона меню (dim / no dim) и адаптивный масштаб anchor",
+      en: "Screen Background Dimming (dim / no dim) & Responsive Anchor Scaling"
+    },
+    syntax: [
+      "open screen \"<title>\" [dim | no dim] to <target>:",
+      "set item of screen element \"<id>\" [slot <mainhand|offhand|helmet|chestplate|leggings|boots>] for <target> to <item{nbt} | none>",
+      "play anim \"<ns:anim>\" on screen element \"<id>\" for <target>"
+    ],
+    desc: {
+      ru: "• **`dim` / `no dim`** (`no background`, `transparent`) в заголовке `open screen` управляет стандартным тёмным затемнением экрана позади меню (по умолчанию затемнение включено; с `no dim` мир позади меню остаётся полностью ярким).\n• **Глобальное адаптивное масштабирование по `anchor`**: при маленьком разрешении экрана или большом GUI Scale элементы GUI и HUD автоматически пропорционально масштабируются вокруг своей точки привязки (`center`, `top_left`, `bottom_right` и т.д.), не наезжая друг на друга и не уходя за края экрана.\n• **Динамическое обновление элементов GUI и HUD**: можно на лету менять экипировку (`mainhand`, `offhand`, броню) и запускать анимации у 3D-моделей/игроков (`entity` / `player`), а также менять цвет (`set color`) и рамку (`set border`) без переоткрытия меню.",
+      en: "• **`dim` / `no dim`** (`no background`, `transparent`) in the `open screen` header controls the standard dark backdrop behind a menu (enabled by default; `no dim` keeps the world fully visible behind the UI).\n• **Global responsive `anchor` scaling**: on smaller resolutions or larger GUI scales, GUI and HUD elements automatically scale proportionally around their anchor point (`center`, `top_left`, `bottom_right`, etc.) so layouts stay crisp and never clip off-screen.\n• **Dynamic GUI & HUD updates**: change equipped items (`mainhand`, `offhand`, armor) and trigger animations on 3D `entity`/`player` elements, or update `color` and `border` live without reopening the screen."
+    },
+    example: `command /preview_role:
+	open screen "Выбор роли" no dim to player:
+		box at 0 0 size 220x150 color #CC0F172A radius 8 design nanovg
+		player "%player%" at -50 10 scale 45 id "hero"
+		button "&aВыдать меч" at 45 -10 size 95x20 hover_anim lift run GivePreviewSword(player) keep open
+		button "&cЗакрыть" at 45 20 size 95x20 hover_anim scale close`,
+    since: "1.1.9", related: ["eff-open-screen", "screen-layout", "screen-ui-animations"]
   }
   ]
 };

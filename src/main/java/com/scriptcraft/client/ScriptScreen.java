@@ -57,6 +57,30 @@ public class ScriptScreen extends Screen {
     private final Map<String, ActiveTween> tweens = new LinkedHashMap<>();
     private String lastHoverKey = "";
     private boolean serverClosed;
+    private float uiScale = 1.0f;
+    private int virtualW = 480;
+    private int virtualH = 270;
+
+    private void updateResponsiveMetrics() {
+        int sw = Math.max(1, this.width);
+        int sh = Math.max(1, this.height);
+        this.uiScale = ElementRenderer.computeResponsiveScale(this.font, description.elements(), sw, sh, false);
+        if (this.uiScale == 1.0f) {
+            this.virtualW = sw;
+            this.virtualH = sh;
+        } else {
+            this.virtualW = Math.max(1, Math.round(sw / this.uiScale));
+            this.virtualH = Math.max(1, Math.round(sh / this.uiScale));
+        }
+    }
+
+    private double toVirtualXd(double mx) {
+        return this.width > 0 ? mx * ((double) this.virtualW / (double) this.width) : mx;
+    }
+
+    private double toVirtualYd(double my) {
+        return this.height > 0 ? my * ((double) this.virtualH / (double) this.height) : my;
+    }
 
     private record ActiveTween(float fromX, float fromY, float toX, float toY, long startMs, int durationMs) {
         float progress(long nowMs) {
@@ -112,7 +136,14 @@ public class ScriptScreen extends Screen {
      * и без пересоздания кнопок/полей ввода, если они не менялись.
      */
     public void applyDelta(List<ScreenElement> delta) {
+        applyDelta(delta, this.description.dimBackground());
+    }
+
+    public void applyDelta(List<ScreenElement> delta, boolean nextDim) {
         if (delta == null || delta.isEmpty()) {
+            if (this.description.dimBackground() != nextDim) {
+                this.description = new ScreenDescription(this.description.title(), this.description.elements(), nextDim);
+            }
             return;
         }
         List<ScreenElement> merged = new ArrayList<>(this.description.elements());
@@ -170,7 +201,7 @@ public class ScriptScreen extends Screen {
                 toggleValues.put(eid, tg.value());
             }
         }
-        this.description = new ScreenDescription(this.description.title(), merged);
+        this.description = new ScreenDescription(this.description.title(), merged, nextDim);
         if (layerChanged) {
             this.ordered = ElementRenderer.sortedByLayer(merged, e -> e.layout().layer());
         } else {
@@ -190,7 +221,10 @@ public class ScriptScreen extends Screen {
             }
             this.ordered = nextOrdered;
         }
-        if (widgetsAffected) {
+        int prevVw = this.virtualW;
+        int prevVh = this.virtualH;
+        updateResponsiveMetrics();
+        if (widgetsAffected || prevVw != this.virtualW || prevVh != this.virtualH) {
             String focusedInputId = null;
             int focusedCursor = 0;
             for (Map.Entry<ScreenElement, EditBox> entry : inputs.entrySet()) {
@@ -267,12 +301,13 @@ public class ScriptScreen extends Screen {
                 toggleValues.put(id, tg.value());
             }
         }
+        updateResponsiveMetrics();
         scroll.clear();
         for (ScreenElement element : ordered) {
             if (element instanceof ListElement list) {
                 String k = listKey(list);
                 Integer prevRows = prevRowsByKey.get(k);
-                int max = ElementRenderer.listMaxScroll(this.font, list, this.width, this.height);
+                int max = ElementRenderer.listMaxScroll(this.font, list, this.virtualW, this.virtualH);
                 if (prevRows != null && list.rows().size() > prevRows) {
                     // При добавлении новых строк (например, в чате) прокручиваем список к концу
                     scroll.put(list, max);
@@ -325,6 +360,7 @@ public class ScriptScreen extends Screen {
     }
 
     private void rebuildWidgets(String restoreFocusId, int restoreCursor) {
+        updateResponsiveMetrics();
         clearWidgets();
         buttons.clear();
         inputs.clear();
@@ -336,8 +372,8 @@ public class ScriptScreen extends Screen {
                 Layout l = button.layout();
                 int w = l.width() > 0 ? l.width() : 100;
                 int h = l.height() > 0 ? l.height() : 20;
-                int x = l.anchor().resolveX(this.width, w, l.x());
-                int y = l.anchor().resolveY(this.height, h, l.y());
+                int x = l.anchor().resolveX(this.virtualW, w, l.x());
+                int y = l.anchor().resolveY(this.virtualH, h, l.y());
                 ScreenMeta.BoxStyle btnStyle = ScreenMeta.boxStyle(button);
                 boolean btnNano = ScreenMeta.isNanoVg(button);
                 String btnFont = ScreenMeta.fontName(button);
@@ -379,8 +415,8 @@ public class ScriptScreen extends Screen {
                 Layout l = in.layout();
                 int w = l.width() > 0 ? l.width() : InputElement.DEFAULT_WIDTH;
                 int h = l.height() > 0 ? l.height() : InputElement.DEFAULT_HEIGHT;
-                int x = l.anchor().resolveX(this.width, w, l.x());
-                int y = l.anchor().resolveY(this.height, h, l.y());
+                int x = l.anchor().resolveX(this.virtualW, w, l.x());
+                int y = l.anchor().resolveY(this.virtualH, h, l.y());
                 String id = ScreenMeta.elementId(in);
                 EditBox box = new EditBox(this.font, x, y, w, h, Component.literal(in.placeholder()));
                 if (ScreenMeta.boxStyle(in) != null || ScreenMeta.isNanoVg(in)) {
@@ -448,14 +484,31 @@ public class ScriptScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics);
+    public void render(GuiGraphics graphics, int rawMouseX, int rawMouseY, float partialTick) {
+        if (description.dimBackground()) {
+            renderBackground(graphics);
+        }
+        int prevVw = this.virtualW;
+        int prevVh = this.virtualH;
+        updateResponsiveMetrics();
+        if (prevVw != this.virtualW || prevVh != this.virtualH) {
+            rebuildWidgets(null, 0);
+        }
+
+        int mouseX = (int) Math.round(toVirtualXd(rawMouseX));
+        int mouseY = (int) Math.round(toVirtualYd(rawMouseY));
+        boolean scaledCanvas = this.virtualW != this.width || this.virtualH != this.height;
+        if (scaledCanvas) {
+            graphics.pose().pushPose();
+            graphics.pose().scale((float) this.width / (float) this.virtualW, (float) this.height / (float) this.virtualH, 1.0f);
+        }
 
         ItemStack hoveredItem = ItemStack.EMPTY;
         String hoveredTooltip = "";
         ScreenElement hoveredCircleEl = null;
         ElementRenderer.HoverTarget topHoverTarget = null;
         long nowMs = System.currentTimeMillis();
+        long nowNs = System.nanoTime();
         float z = 0f;
         int elIndex = 0;
         for (ScreenElement rawElement : ordered) {
@@ -466,8 +519,8 @@ public class ScriptScreen extends Screen {
             ScreenElement element = rawElement;
             String tweenId = ScreenMeta.elementId(rawElement);
             if (ScreenMeta.followsCursor(rawElement)) {
-                int cx = mouseX - this.width / 2 + 11;
-                int cy = mouseY - this.height / 2 + 11;
+                int cx = mouseX - this.virtualW / 2 + 11;
+                int cy = mouseY - this.virtualH / 2 + 11;
                 element = ScreenMeta.withPosition(rawElement, cx, cy);
             } else if (!tweenId.isEmpty()) {
                 ActiveTween tw = tweens.get(tweenId);
@@ -479,54 +532,87 @@ public class ScriptScreen extends Screen {
                     }
                 }
             }
+            boolean hovered = ElementRenderer.isHovered(this.font, element, this.virtualW, this.virtualH, mouseX, mouseY);
+            String hoverAnim = ScreenMeta.hoverAnim(element);
+            String enterAnim = ScreenMeta.enterAnim(element);
+            String idleAnim = ScreenMeta.idleAnim(element);
+            String animKey = "scr:" + description.title() + ":" + (tweenId.isEmpty() ? ("#" + curIdx) : tweenId);
+            UiAnimEngine.Transform uiTr = UiAnimEngine.compute(animKey, hoverAnim, enterAnim, idleAnim, hovered, nowMs, nowNs);
+            if (uiTr.alpha() <= 0.005f) {
+                continue;
+            }
+
+            Layout elLayout = element.layout();
+            int elBw = elLayout.width() > 0 ? elLayout.width() : (element instanceof ButtonElement ? 100 : (element instanceof InputElement ? 120 : 60));
+            int elBh = elLayout.height() > 0 ? elLayout.height() : (element instanceof ButtonElement ? 20 : (element instanceof InputElement ? 18 : 16));
+            int elBx = elLayout.anchor().resolveX(this.virtualW, elBw, elLayout.x());
+            int elBy = elLayout.anchor().resolveY(this.virtualH, elBh, elLayout.y());
+
             graphics.pose().pushPose();
             graphics.pose().translate(0f, 0f, z);
-            Button btn = buttons.get(rawElement);
-            EditBox box = inputs.get(rawElement);
-            if (btn != null) {
-                if (element != rawElement) {
-                    Layout l = element.layout();
-                    int bw = l.width() > 0 ? l.width() : 100;
-                    int bh = l.height() > 0 ? l.height() : 20;
-                    btn.setX(l.anchor().resolveX(this.width, bw, l.x()));
-                    btn.setY(l.anchor().resolveY(this.height, bh, l.y()));
-                }
-                btn.render(graphics, mouseX, mouseY, partialTick);
-            } else if (box != null) {
-                if (element != rawElement) {
-                    Layout l = element.layout();
-                    int bw = l.width() > 0 ? l.width() : 120;
-                    int bh = l.height() > 0 ? l.height() : 18;
-                    box.setX(l.anchor().resolveX(this.width, bw, l.x()));
-                    box.setY(l.anchor().resolveY(this.height, bh, l.y()));
-                }
-                ScreenMeta.BoxStyle inStyle = ScreenMeta.boxStyle(element);
-                if (ScreenMeta.isNanoVg(element)) {
-                    NanoVgEngine.drawNanoInput(graphics, box.getX() - 2, box.getY() - 3, box.getWidth() + 4, box.getHeight() + 4,
-                            element.layout().color(), inStyle, box.isFocused());
-                } else if (inStyle != null) {
-                    ElementRenderer.renderBoxStyle(graphics, inStyle, box.getX() - 2, box.getY() - 4, box.getWidth() + 4, box.getHeight() + 4, 0xCC111827, box.isFocused());
-                }
-                box.render(graphics, mouseX, mouseY, partialTick);
-            } else if (element instanceof SliderElement sl) {
-                renderSlider(graphics, sl, mouseX, mouseY);
-            } else if (element instanceof ToggleElement tg) {
-                renderToggle(graphics, tg, mouseX, mouseY);
-            } else {
-                int listScroll = rawElement instanceof ListElement list ? scroll.getOrDefault(list, 0) : 0;
-                ItemStack stack = ElementRenderer.render(graphics, this.font, element, this.width, this.height, mouseX, mouseY, listScroll);
-                if (!stack.isEmpty()) {
-                    hoveredItem = stack;
-                }
+            UiAnimEngine.applyMatrix(graphics, uiTr, elBx + elBw * 0.5f, elBy + elBh * 0.5f);
+            boolean animAlpha = uiTr.alpha() < 0.995f;
+            if (animAlpha) {
+                ElementRenderer.setAlphaMultiplier(uiTr.alpha());
+                com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+                com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, uiTr.alpha());
             }
-            graphics.pose().popPose();
+            try {
+                Button btn = buttons.get(rawElement);
+                EditBox box = inputs.get(rawElement);
+                if (btn != null) {
+                    if (element != rawElement) {
+                        Layout l = element.layout();
+                        int bw = l.width() > 0 ? l.width() : 100;
+                        int bh = l.height() > 0 ? l.height() : 20;
+                        btn.setX(l.anchor().resolveX(this.virtualW, bw, l.x()));
+                        btn.setY(l.anchor().resolveY(this.virtualH, bh, l.y()));
+                    }
+                    btn.render(graphics, mouseX, mouseY, partialTick);
+                } else if (box != null) {
+                    if (element != rawElement) {
+                        Layout l = element.layout();
+                        int bw = l.width() > 0 ? l.width() : 120;
+                        int bh = l.height() > 0 ? l.height() : 18;
+                        box.setX(l.anchor().resolveX(this.virtualW, bw, l.x()));
+                        box.setY(l.anchor().resolveY(this.virtualH, bh, l.y()));
+                    }
+                    ScreenMeta.BoxStyle inStyle = ScreenMeta.boxStyle(element);
+                    if (ScreenMeta.isNanoVg(element)) {
+                        NanoVgEngine.drawNanoInput(graphics, box.getX() - 2, box.getY() - 3, box.getWidth() + 4, box.getHeight() + 4,
+                                element.layout().color(), inStyle, box.isFocused());
+                    } else if (inStyle != null) {
+                        ElementRenderer.renderBoxStyle(graphics, inStyle, box.getX() - 2, box.getY() - 4, box.getWidth() + 4, box.getHeight() + 4, 0xCC111827, box.isFocused());
+                    }
+                    box.render(graphics, mouseX, mouseY, partialTick);
+                } else if (element instanceof SliderElement sl) {
+                    renderSlider(graphics, sl, mouseX, mouseY);
+                } else if (element instanceof ToggleElement tg) {
+                    renderToggle(graphics, tg, mouseX, mouseY);
+                } else {
+                    int listScroll = rawElement instanceof ListElement list ? scroll.getOrDefault(list, 0) : 0;
+                    ItemStack stack = ElementRenderer.render(graphics, this.font, element, this.virtualW, this.virtualH, mouseX, mouseY, listScroll);
+                    if (!stack.isEmpty()) {
+                        hoveredItem = stack;
+                    }
+                }
+                if (!hoverAnim.isEmpty() || !idleAnim.isEmpty()) {
+                    UiAnimEngine.drawPostOverlay(graphics, hoverAnim, idleAnim, ScreenMeta.isNanoVg(element),
+                            elBx, elBy, elBw, elBh, elLayout.color(), uiTr, nowNs);
+                }
+            } finally {
+                if (animAlpha) {
+                    ElementRenderer.setAlphaMultiplier(1f);
+                    com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                }
+                graphics.pose().popPose();
+            }
             if (ElementRenderer.drawsItem(element)) {
                 z = Math.min(z + ElementRenderer.ITEM_Z_STEP, ElementRenderer.MAX_Z);
             }
             int elScroll = rawElement instanceof ListElement list ? scroll.getOrDefault(list, 0) : 0;
-            boolean hovered = ElementRenderer.isHovered(this.font, element, this.width, this.height, mouseX, mouseY);
             if (hovered) {
-                String tip = ElementRenderer.hoveredTooltip(this.font, element, this.width, this.height, mouseX, mouseY, elScroll);
+                String tip = ElementRenderer.hoveredTooltip(this.font, element, this.virtualW, this.virtualH, mouseX, mouseY, elScroll);
                 if (!tip.isEmpty()) {
                     hoveredTooltip = tip;
                 }
@@ -534,7 +620,7 @@ public class ScriptScreen extends Screen {
                     hoveredCircleEl = element;
                 }
                 ElementRenderer.HoverTarget ht = ElementRenderer.resolveHoverTarget(
-                        this.font, element, this.width, this.height, mouseX, mouseY, elScroll, curIdx);
+                        this.font, element, this.virtualW, this.virtualH, mouseX, mouseY, elScroll, curIdx);
                 if (ht != null) {
                     topHoverTarget = ht;
                 }
@@ -561,8 +647,8 @@ public class ScriptScreen extends Screen {
             Layout hl = hoveredCircleEl.layout();
             int ew = hl.width() > 0 ? hl.width() : 16;
             int eh = hl.height() > 0 ? hl.height() : 16;
-            int cx = hl.anchor().resolveX(this.width, ew, hl.x()) + ew / 2;
-            int cy = hl.anchor().resolveY(this.height, eh, hl.y()) + eh / 2;
+            int cx = hl.anchor().resolveX(this.virtualW, ew, hl.x()) + ew / 2;
+            int cy = hl.anchor().resolveY(this.virtualH, eh, hl.y()) + eh / 2;
             graphics.pose().pushPose();
             graphics.pose().translate(0f, 0f, z + 5f);
             drawHoverCircle(graphics, cx, cy, hr, hcol);
@@ -572,8 +658,12 @@ public class ScriptScreen extends Screen {
         // Клиентские GUI-частицы и всплывающие цифры урона поверх экрана
         graphics.pose().pushPose();
         graphics.pose().translate(0f, 0f, z + 30f);
-        ClientGuiFx.render(graphics, this.font, this.width, this.height);
+        ClientGuiFx.render(graphics, this.font, this.virtualW, this.virtualH);
         graphics.pose().popPose();
+
+        if (scaledCanvas) {
+            graphics.pose().popPose();
+        }
 
         if (!hoveredTooltip.isEmpty()) {
             graphics.pose().pushPose();
@@ -582,12 +672,12 @@ public class ScriptScreen extends Screen {
             for (String raw : hoveredTooltip.replace("%nl%", "\n").replace("%newline%", "\n").replace("\\n", "\n").split("\n")) {
                 lines.add(Component.literal(raw.replace('&', '\u00a7')));
             }
-            graphics.renderComponentTooltip(this.font, lines, mouseX, mouseY);
+            graphics.renderComponentTooltip(this.font, lines, rawMouseX, rawMouseY);
             graphics.pose().popPose();
         } else if (!hoveredItem.isEmpty()) {
             graphics.pose().pushPose();
             graphics.pose().translate(0f, 0f, z + 50f);
-            graphics.renderTooltip(this.font, hoveredItem, mouseX, mouseY);
+            graphics.renderTooltip(this.font, hoveredItem, rawMouseX, rawMouseY);
             graphics.pose().popPose();
         }
     }
@@ -596,8 +686,8 @@ public class ScriptScreen extends Screen {
         Layout l = sl.layout();
         int w = l.width() > 0 ? l.width() : SliderElement.DEFAULT_WIDTH;
         int h = l.height() > 0 ? l.height() : SliderElement.DEFAULT_HEIGHT;
-        int x = l.anchor().resolveX(this.width, w, l.x());
-        int y = l.anchor().resolveY(this.height, h, l.y());
+        int x = l.anchor().resolveX(this.virtualW, w, l.x());
+        int y = l.anchor().resolveY(this.virtualH, h, l.y());
         String id = ScreenMeta.elementId(sl);
         double val = !id.isEmpty() && sliderValues.containsKey(id) ? sliderValues.get(id) : sl.value();
         double range = sl.max() - sl.min();
@@ -644,8 +734,8 @@ public class ScriptScreen extends Screen {
         Layout l = tg.layout();
         int w = l.width() > 0 ? l.width() : ToggleElement.DEFAULT_WIDTH;
         int h = l.height() > 0 ? l.height() : ToggleElement.DEFAULT_HEIGHT;
-        int x = l.anchor().resolveX(this.width, w, l.x());
-        int y = l.anchor().resolveY(this.height, h, l.y());
+        int x = l.anchor().resolveX(this.virtualW, w, l.x());
+        int y = l.anchor().resolveY(this.virtualH, h, l.y());
         String id = ScreenMeta.elementId(tg);
         boolean on = !id.isEmpty() && toggleValues.containsKey(id) ? toggleValues.get(id) : tg.value();
         boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
@@ -696,7 +786,7 @@ public class ScriptScreen extends Screen {
     private void updateSliderFromMouse(SliderElement sl, double mouseX, boolean forceSend) {
         Layout l = sl.layout();
         int w = l.width() > 0 ? l.width() : SliderElement.DEFAULT_WIDTH;
-        int x = l.anchor().resolveX(this.width, w, l.x());
+        int x = l.anchor().resolveX(this.virtualW, w, l.x());
         double norm = Math.max(0.0, Math.min(1.0, (mouseX - x) / Math.max(1.0, w)));
         double raw = sl.min() + norm * (sl.max() - sl.min());
         SliderElement snapped = sl.withValue(raw);
@@ -716,7 +806,9 @@ public class ScriptScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(double rawMouseX, double rawMouseY, int button) {
+        double mouseX = toVirtualXd(rawMouseX);
+        double mouseY = toVirtualYd(rawMouseY);
         // Сначала проверяем EditBox-ы, чтобы снимать фокус при клике мимо
         boolean hitInput = false;
         for (EditBox box : inputs.values()) {
@@ -742,13 +834,13 @@ public class ScriptScreen extends Screen {
                 continue;
             }
             if (element instanceof SliderElement sl && !ScreenMeta.isDisabled(sl)
-                    && ElementRenderer.isHovered(this.font, sl, this.width, this.height, mouseX, mouseY)) {
+                    && ElementRenderer.isHovered(this.font, sl, this.virtualW, this.virtualH, mouseX, mouseY)) {
                 draggingSlider = sl;
                 updateSliderFromMouse(sl, mouseX, true);
                 return true;
             }
             if (element instanceof ToggleElement tg && !ScreenMeta.isDisabled(tg)
-                    && ElementRenderer.isHovered(this.font, tg, this.width, this.height, mouseX, mouseY)) {
+                    && ElementRenderer.isHovered(this.font, tg, this.virtualW, this.virtualH, mouseX, mouseY)) {
                 String id = ScreenMeta.elementId(tg);
                 boolean cur = !id.isEmpty() && toggleValues.containsKey(id) ? toggleValues.get(id) : tg.value();
                 boolean next = !cur;
@@ -759,7 +851,7 @@ public class ScriptScreen extends Screen {
                 return true;
             }
             if (element instanceof ListElement list) {
-                int barScroll = ElementRenderer.listScrollbarDrag(this.font, list, this.width, this.height, mouseX, mouseY, false);
+                int barScroll = ElementRenderer.listScrollbarDrag(this.font, list, this.virtualW, this.virtualH, mouseX, mouseY, false);
                 if (barScroll >= 0) {
                     draggingListScroll = list;
                     scroll.put(list, barScroll);
@@ -767,7 +859,7 @@ public class ScriptScreen extends Screen {
                 }
             }
             int listScroll = element instanceof ListElement list ? scroll.getOrDefault(list, 0) : 0;
-            String action = ElementRenderer.clickAction(this.font, element, this.width, this.height, mouseX, mouseY, listScroll);
+            String action = ElementRenderer.clickAction(this.font, element, this.virtualW, this.virtualH, mouseX, mouseY, listScroll);
             if (action != null) {
                 if (!ScreenMeta.rawAction(action).isEmpty()) {
                     activate(action);
@@ -779,13 +871,15 @@ public class ScriptScreen extends Screen {
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    public boolean mouseDragged(double rawMouseX, double rawMouseY, int button, double dragX, double dragY) {
+        double mouseX = toVirtualXd(rawMouseX);
+        double mouseY = toVirtualYd(rawMouseY);
         if (draggingSlider != null && button == 0) {
             updateSliderFromMouse(draggingSlider, mouseX, false);
             return true;
         }
         if (draggingListScroll != null && button == 0) {
-            int barScroll = ElementRenderer.listScrollbarDrag(this.font, draggingListScroll, this.width, this.height, mouseX, mouseY, true);
+            int barScroll = ElementRenderer.listScrollbarDrag(this.font, draggingListScroll, this.virtualW, this.virtualH, mouseX, mouseY, true);
             if (barScroll >= 0) {
                 scroll.put(draggingListScroll, barScroll);
             }
@@ -795,7 +889,9 @@ public class ScriptScreen extends Screen {
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    public boolean mouseReleased(double rawMouseX, double rawMouseY, int button) {
+        double mouseX = toVirtualXd(rawMouseX);
+        double mouseY = toVirtualYd(rawMouseY);
         if (draggingSlider != null && button == 0) {
             updateSliderFromMouse(draggingSlider, mouseX, true);
             draggingSlider = null;
@@ -809,15 +905,17 @@ public class ScriptScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+    public boolean mouseScrolled(double rawMouseX, double rawMouseY, double delta) {
+        double mouseX = toVirtualXd(rawMouseX);
+        double mouseY = toVirtualYd(rawMouseY);
         for (int i = ordered.size() - 1; i >= 0; i--) {
             if (!(ordered.get(i) instanceof ListElement list) || ScreenMeta.isHidden(list)) {
                 continue;
             }
-            if (!ElementRenderer.isHovered(this.font, list, this.width, this.height, mouseX, mouseY)) {
+            if (!ElementRenderer.isHovered(this.font, list, this.virtualW, this.virtualH, mouseX, mouseY)) {
                 continue;
             }
-            int max = ElementRenderer.listMaxScroll(this.font, list, this.width, this.height);
+            int max = ElementRenderer.listMaxScroll(this.font, list, this.virtualW, this.virtualH);
             int stepPx = Math.max(ListElement.ROW, list.rowHeight());
             int next = scroll.getOrDefault(list, 0) - (int) Math.signum(delta) * stepPx;
             scroll.put(list, Math.max(0, Math.min(max, next)));
@@ -913,6 +1011,7 @@ public class ScriptScreen extends Screen {
             }
         }
         heldKeys.clear();
+        UiAnimEngine.clearScreenStates("scr:" + description.title() + ":");
         if (!serverClosed) {
             ModNetwork.sendToServer(new InputPacket(InputPacket.SCREEN_CLOSE, description.title()));
         }

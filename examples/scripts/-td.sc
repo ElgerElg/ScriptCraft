@@ -782,7 +782,7 @@ function TdOpenMenu(p: player):
 	open screen "Tower Defense" to p:
 		box at 0 0 size 460x262 anchor center color #EE090E1A gradient #EE111C33 border #FF38BDF8 border_width 1 radius 10 shadow blur layer 0
 		box at 0 -115 size 450x24 anchor center color #FF1D4ED8 to #FF7C3AED horizontal radius 6 layer 1
-		text "&b&l✦ &f&lTOWER DEFENSE &b&lULTRA HD v6 &b&l✦" at 0 -115 anchor center shadow layer 2
+		text "&b&l✦ &f&lЗАЩИТА БАШНЯМИ &b&lULTRA HD v6 &b&l✦" at 0 -115 anchor center shadow layer 2
 		text "&76 карт (Телепорты!) | 18 эволюций 5★ + Приоритеты целей | Бесконечный режим ∞" at 0 -94 anchor center shadow scale 0.92 layer 2
 
 		# 6 карточек под HD превью карт + плавный индикатор выбора
@@ -4497,7 +4497,7 @@ function TdImpact(g: player, tgt: number, ptype: number, evo: number, dmg: numbe
 		if evo is 1:
 			chance of 45%:
 				set {-fdmg} to round(dmg * 2.5)
-				gui float "&c&l-%{-fdmg}% CRIT!" at hx hy color "#FF4444" for 14 ticks to {-td-online::%g%::*}
+				gui float "&c&l-%{-fdmg}% КРИТ!" at hx hy color "#FF4444" for 14 ticks to {-td-online::%g%::*}
 				gui particle "spark" count 10 at hx hy color "#EF4444" spread 24 to {-td-online::%g%::*}
 			if {-td-eboss::%g%::%tgt%} is 0 and {-td-ehp::%g%::%tgt%} <= {-td-emhp::%g%::%tgt%} * 0.22:
 				set {-fdmg} to 999999

@@ -104,9 +104,9 @@ function DinoStart(p: player):
 		image "dino:textures/gui/cactus_tall.png" at 180 31 size 16x32 texture 16x32 anchor center layer 4 id obs_t hidden
 		image "dino:textures/gui/cactus_double.png" at 180 34 size 28x26 texture 28x26 anchor center layer 4 id obs_d hidden
 		image "dino:textures/gui/ptero1.png" at 180 18 size 24x18 texture 24x18 anchor center layer 4 id obs_p hidden
-		text "&8HI %{dino::best::%p%}%   &00" at 82 -78 anchor center layer 10 id score_txt
+		text "&8РЕК. %{dino::best::%p%}%   &00" at 82 -78 anchor center layer 10 id score_txt
 		text "&7Space/W — прыжок  |  S — присесть" at -55 -78 anchor center layer 10 id hint_txt
-		text "&c&lGAME OVER" at 0 -22 anchor center shadow layer 20 id over_title hidden
+		text "&c&lИГРА ОКОНЧЕНА" at 0 -22 anchor center shadow layer 20 id over_title hidden
 		text "&fНажми &eSpace &fили &eR &fдля рестарта" at 0 -6 anchor center shadow layer 20 id over_sub hidden
 		text "&e&lПАУЗА" at 0 -16 anchor center shadow layer 20 id pause_txt hidden
 		button "Прыжок" at -120 86 size 70x20 anchor center run DinoJumpOrRestart(player) keep open tooltip "&eПрыжок &7(Space / W / Up)"
@@ -201,15 +201,15 @@ function DinoTick(p: player):
 			set {-dino-night::%p%} to {-cycle}
 			if {-cycle} is 1:
 				set image of screen element "bg" for p to "dino:textures/gui/bg_night.png"
-				set text of screen element "score_txt" for p to "&7HI %{dino::best::%p%}%   &f%{-sc}%"
+				set text of screen element "score_txt" for p to "&7РЕК. %{dino::best::%p%}%   &f%{-sc}%"
 			else:
 				set image of screen element "bg" for p to "dino:textures/gui/bg_day.png"
-				set text of screen element "score_txt" for p to "&8HI %{dino::best::%p%}%   &0%{-sc}%"
+				set text of screen element "score_txt" for p to "&8РЕК. %{dino::best::%p%}%   &0%{-sc}%"
 		else:
 			if {-dino-night::%p%} is 1:
-				set text of screen element "score_txt" for p to "&7HI %{dino::best::%p%}%   &f%{-sc}%"
+				set text of screen element "score_txt" for p to "&7РЕК. %{dino::best::%p%}%   &f%{-sc}%"
 			else:
-				set text of screen element "score_txt" for p to "&8HI %{dino::best::%p%}%   &0%{-sc}%"
+				set text of screen element "score_txt" for p to "&8РЕК. %{dino::best::%p%}%   &0%{-sc}%"
 
 	# Облака (параллакс)
 	set {-c1} to {-dino-cloud1::%p%} - 0.6

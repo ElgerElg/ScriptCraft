@@ -367,7 +367,11 @@ public final class Actions {
      * Сервер подставляет плейсхолдеры и отправляет описание экрана каждому игроку цели пакетом.
      * Плейсхолдеры считаются один раз (от игрока из контекста), а не для каждого получателя.
      */
-    public record OpenScreen(Target target, String title, List<ScreenElement> elements) implements Action {
+    public record OpenScreen(Target target, String title, List<ScreenElement> elements, boolean dimBackground) implements Action {
+        public OpenScreen(Target target, String title, List<ScreenElement> elements) {
+            this(target, title, elements, true);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             List<ServerPlayer> players = target.resolve(ctx);
@@ -386,7 +390,20 @@ public final class Actions {
                 ctx.exitUiFormat(prevUi);
             }
             for (ServerPlayer player : players) {
-                com.scriptcraft.screen.ScreenManager.open(player, formattedTitle, formatted);
+                com.scriptcraft.screen.ScreenManager.open(player, formattedTitle, formatted, dimBackground);
+            }
+        }
+    }
+
+    public record ScreenSetDim(Target target, Expression boolExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            Object raw = boolExpr.evaluate(ctx);
+            String s = String.valueOf(raw).strip();
+            boolean flag = raw instanceof Boolean b ? b
+                    : ("true".equalsIgnoreCase(s) || "1".equals(s) || "on".equalsIgnoreCase(s) || "yes".equalsIgnoreCase(s));
+            for (ServerPlayer p : target.resolve(ctx)) {
+                com.scriptcraft.screen.ScreenManager.setDimBackground(p, flag);
             }
         }
     }
@@ -573,38 +590,50 @@ public final class Actions {
         }
     }
 
-    public record ScreenSetSkin(Target target, String id, Expression skin) implements Action {
+    public record ScreenSetSkin(Target target, String id, Expression skin, boolean hud) implements Action {
+        public ScreenSetSkin(Target target, String id, Expression skin) {
+            this(target, id, skin, false);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             String resolvedId = ctx.format(id);
             String val = ctx.format(Expression.toText(skin.evaluate(ctx))).strip();
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId,
+                mutateUiElement(p, resolvedId, hud,
                         e -> e instanceof com.scriptcraft.screen.EntityElement ent ? ent.withSkin(val) : com.scriptcraft.screen.ScreenMeta.withTexture(e, val));
             }
         }
     }
 
-    public record ScreenSetEntity(Target target, String id, Expression entityId) implements Action {
+    public record ScreenSetEntity(Target target, String id, Expression entityId, boolean hud) implements Action {
+        public ScreenSetEntity(Target target, String id, Expression entityId) {
+            this(target, id, entityId, false);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             String resolvedId = ctx.format(id);
             String val = ctx.format(Expression.toText(entityId.evaluate(ctx))).strip();
             boolean isPl = "player".equalsIgnoreCase(val) || "minecraft:player".equalsIgnoreCase(val) || "self".equalsIgnoreCase(val);
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId,
+                mutateUiElement(p, resolvedId, hud,
                         e -> e instanceof com.scriptcraft.screen.EntityElement ent ? ent.withTarget(val, isPl) : e);
             }
         }
     }
 
-    public record ScreenSetSpin(Target target, String id, Expression speed, float sign) implements Action {
+    public record ScreenSetSpin(Target target, String id, Expression speed, float sign, boolean hud) implements Action {
+        public ScreenSetSpin(Target target, String id, Expression speed, float sign) {
+            this(target, id, speed, sign, false);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             String resolvedId = ctx.format(id);
             float sp = speed == null ? 0f : (float) Effects.number(speed, ctx) * sign;
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId,
+                mutateUiElement(p, resolvedId, hud,
                         e -> e instanceof com.scriptcraft.screen.EntityElement ent ? ent.withSpin(sp) : e);
             }
         }
@@ -612,14 +641,21 @@ public final class Actions {
 
     public record ScreenSetLook(Target target, String id, com.scriptcraft.screen.EntityElement.LookMode mode,
                                 @org.jetbrains.annotations.Nullable Expression lookX,
-                                @org.jetbrains.annotations.Nullable Expression lookY) implements Action {
+                                @org.jetbrains.annotations.Nullable Expression lookY,
+                                boolean hud) implements Action {
+        public ScreenSetLook(Target target, String id, com.scriptcraft.screen.EntityElement.LookMode mode,
+                             @org.jetbrains.annotations.Nullable Expression lookX,
+                             @org.jetbrains.annotations.Nullable Expression lookY) {
+            this(target, id, mode, lookX, lookY, false);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             String resolvedId = ctx.format(id);
             int lx = lookX == null ? 0 : (int) Math.round(Effects.number(lookX, ctx));
             int ly = lookY == null ? 0 : (int) Math.round(Effects.number(lookY, ctx));
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId,
+                mutateUiElement(p, resolvedId, hud,
                         e -> e instanceof com.scriptcraft.screen.EntityElement ent ? ent.withLook(mode, lx, ly) : e);
             }
         }
@@ -643,9 +679,109 @@ public final class Actions {
         public void execute(ExecutionContext ctx) {
             String resolvedId = ctx.format(id);
             int c = count == null ? 1 : Math.max(1, (int) Math.round(Effects.number(count, ctx)));
-            String resolvedItem = ctx.format(item);
+            String resolvedItem;
+            if (item.length() > 2 && item.startsWith("{") && item.endsWith("}") && !item.contains(":\"")) {
+                Object val = ctx.getVariable(ctx.variableName(item.substring(1, item.length() - 1)));
+                resolvedItem = val == null ? "" : ctx.format(Expression.toText(val));
+            } else {
+                resolvedItem = ctx.format(item);
+            }
             for (ServerPlayer p : target.resolve(ctx)) {
                 com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withSlotItem(e, resolvedItem, c));
+                com.scriptcraft.hud.HudManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withSlotItem(e, resolvedItem, c));
+            }
+        }
+    }
+
+    private static void mutateUiElement(ServerPlayer p, String id, boolean hudOnly,
+                                        java.util.function.UnaryOperator<com.scriptcraft.screen.ScreenElement> op) {
+        if (hudOnly) {
+            com.scriptcraft.hud.HudManager.mutateElement(p, id, op);
+        } else {
+            com.scriptcraft.screen.ScreenManager.mutateElement(p, id, op);
+            if (!com.scriptcraft.screen.ScreenManager.hasScreenOpen(p, null)) {
+                com.scriptcraft.hud.HudManager.mutateElement(p, id, op);
+            }
+        }
+    }
+
+    private static int parseFullArgb(@org.jetbrains.annotations.Nullable String raw, int fallback) {
+        if (raw == null || raw.isBlank()) return fallback;
+        String s = raw.strip();
+        if (s.startsWith("#")) s = s.substring(1);
+        if (s.startsWith("0x") || s.startsWith("0X")) s = s.substring(2);
+        try {
+            long v = Long.parseLong(s, 16);
+            return s.length() <= 6 ? (0xFF000000 | (int) v) : (int) v;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    public record ScreenSetEquipment(Target target, String id, boolean hud, String slot, Expression itemExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String resolvedId = ctx.format(id);
+            Object rawVal = itemExpr == null ? "" : itemExpr.evaluate(ctx);
+            String val = rawVal == null ? "" : ctx.format(Expression.toText(rawVal)).strip();
+            for (ServerPlayer p : target.resolve(ctx)) {
+                mutateUiElement(p, resolvedId, hud, e -> {
+                    if (e instanceof com.scriptcraft.screen.EntityElement ent) {
+                        return ent.withEquipmentSlot(slot, val);
+                    }
+                    if ("mainhand".equals(com.scriptcraft.screen.EntityElement.normalizeSlotKey(slot))) {
+                        return com.scriptcraft.screen.ScreenMeta.withSlotItem(e, val, 1);
+                    }
+                    return e;
+                });
+            }
+        }
+    }
+
+    public record ScreenSetAnim(Target target, String id, boolean hud, @org.jetbrains.annotations.Nullable Expression animExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String resolvedId = ctx.format(id);
+            String val = "";
+            if (animExpr != null) {
+                Object raw = animExpr.evaluate(ctx);
+                val = raw == null ? "" : ctx.format(Expression.toText(raw)).strip();
+            }
+            final String finalAnim = val;
+            for (ServerPlayer p : target.resolve(ctx)) {
+                mutateUiElement(p, resolvedId, hud, e -> com.scriptcraft.screen.ScreenMeta.withEntityAnim(e, finalAnim));
+            }
+        }
+    }
+
+    public record ScreenSetPose(Target target, String id, boolean hud, String poseKind, Expression boolExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String resolvedId = ctx.format(id);
+            Object raw = boolExpr.evaluate(ctx);
+            boolean flag = raw instanceof Boolean b ? b
+                    : ("true".equalsIgnoreCase(String.valueOf(raw).strip()) || "1".equals(String.valueOf(raw).strip()) || "on".equalsIgnoreCase(String.valueOf(raw).strip()));
+            for (ServerPlayer p : target.resolve(ctx)) {
+                mutateUiElement(p, resolvedId, hud, e -> {
+                    if (e instanceof com.scriptcraft.screen.EntityElement ent) {
+                        return "walk".equals(poseKind) ? ent.withWalk(flag) : ent.withSneaking(flag);
+                    }
+                    return e;
+                });
+            }
+        }
+    }
+
+    public record ScreenSetColor(Target target, String id, boolean hud, boolean borderOnly, Expression colorExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String resolvedId = ctx.format(id);
+            Object raw = colorExpr.evaluate(ctx);
+            int argb = parseFullArgb(raw == null ? "" : ctx.format(Expression.toText(raw)), 0xFFFFFFFF);
+            for (ServerPlayer p : target.resolve(ctx)) {
+                mutateUiElement(p, resolvedId, hud, e -> borderOnly
+                        ? com.scriptcraft.screen.ScreenMeta.withBorderColor(e, argb)
+                        : com.scriptcraft.screen.ScreenMeta.withColor(e, argb));
             }
         }
     }

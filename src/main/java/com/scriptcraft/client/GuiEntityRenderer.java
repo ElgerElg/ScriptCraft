@@ -114,6 +114,13 @@ public final class GuiEntityRenderer {
         }
     };
 
+    private static final Map<String, GuiPreviewPlayer> PREVIEW_PLAYER_POOL = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, GuiPreviewPlayer> eldest) {
+            return size() > 16;
+        }
+    };
+
     private static final class GuiPreviewPlayer extends AbstractClientPlayer {
         ResourceLocation customSkin = DefaultPlayerSkin.getDefaultSkin();
         boolean slimModel = false;
@@ -122,8 +129,8 @@ public final class GuiEntityRenderer {
         boolean allowNametag = false;
         String previewLabel = "";
 
-        GuiPreviewPlayer(ClientLevel level) {
-            super(level, new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000005c01"), ""));
+        GuiPreviewPlayer(ClientLevel level, UUID uuid) {
+            super(level, new GameProfile(uuid, ""));
         }
 
         @Override
@@ -223,7 +230,12 @@ public final class GuiEntityRenderer {
         float zoomMul = (hovered && hScale != 1f) ? hScale : 1f;
 
         if (ent.clip()) {
-            g.enableScissor(bx, by, bx + bw, by + bh);
+            org.joml.Matrix4f mat = g.pose().last().pose();
+            int sx1 = Math.round(mat.m00() * bx + mat.m30());
+            int sy1 = Math.round(mat.m11() * by + mat.m31());
+            int sx2 = Math.round(mat.m00() * (bx + bw) + mat.m30());
+            int sy2 = Math.round(mat.m11() * (by + bh) + mat.m31());
+            g.enableScissor(Math.min(sx1, sx2), Math.min(sy1, sy2), Math.max(sx1, sx2), Math.max(sy1, sy2));
         }
 
         boolean isPlayer = ent.playerMode()
@@ -268,22 +280,25 @@ public final class GuiEntityRenderer {
 
         if (mc.level != null) {
             ensureLevelCache(mc.level);
-            if (previewPlayer != null) {
-                previewPlayer.customSkin = skinInfo.texture();
-                previewPlayer.slimModel = slim;
-                previewPlayer.showOverlayParts = ent.showOverlay();
-                previewPlayer.previewBaby = ent.baby();
-                previewPlayer.allowNametag = ent.nametag();
-                previewPlayer.previewLabel = ent.nametag() ? ent.target() : "";
-                previewPlayer.tickCount = (int) ((System.currentTimeMillis() / 50L) & 0x7FFFFFFF);
-                previewPlayer.setPose(ent.sneaking() ? Pose.CROUCHING : Pose.STANDING);
-                previewPlayer.setShiftKeyDown(ent.sneaking());
-                applyEquipment(previewPlayer, ent.equipment());
-                applyWalkAndTick(previewPlayer, ent.walk());
+            String elId = com.scriptcraft.screen.ScreenMeta.elementId(ent);
+            String slotKey = !elId.isEmpty() ? elId : (bx + ":" + by + ":" + skinSpec);
+            GuiPreviewPlayer pp = getOrCreatePreviewPlayer(mc.level, slotKey);
+            if (pp != null) {
+                pp.customSkin = skinInfo.texture();
+                pp.slimModel = slim;
+                pp.showOverlayParts = ent.showOverlay();
+                pp.previewBaby = ent.baby();
+                pp.allowNametag = ent.nametag();
+                pp.previewLabel = ent.nametag() ? ent.target() : "";
+                pp.tickCount = (int) ((System.currentTimeMillis() / 50L) & 0x7FFFFFFF);
+                pp.setPose(ent.sneaking() ? Pose.CROUCHING : Pose.STANDING);
+                pp.setShiftKeyDown(ent.sneaking());
+                applyEquipment(pp, ent.equipment());
+                applyWalkAndTick(pp, ent.walk());
                 if (net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
-                    PlayerAnimBridge.applyPreviewAnimation(previewPlayer, com.scriptcraft.screen.ScreenMeta.entityAnim(ent));
+                    PlayerAnimBridge.applyPreviewAnimation(pp, com.scriptcraft.screen.ScreenMeta.entityAnim(ent));
                 }
-                renderLivingViaDispatcher(g, mc, previewPlayer, cx, footY, pxScale, ang, ent.roll(), ent.layout().color(), ent.nametag());
+                renderLivingViaDispatcher(g, mc, pp, cx, footY, pxScale, ang, ent.roll(), ent.layout().color(), ent.nametag());
                 return;
             }
         }
@@ -314,6 +329,17 @@ public final class GuiEntityRenderer {
 
         Angles ang = computeAngles(ent, cx, eyeY, sw, sh, mouseX, mouseY);
         entity.tickCount = (int) ((System.currentTimeMillis() / 50L) & 0x7FFFFFFF);
+
+        if (entity instanceof com.scriptcraft.entity.ScriptGeoEntity geo) {
+            String dynAnim = com.scriptcraft.screen.ScreenMeta.entityAnim(ent);
+            if (!dynAnim.isEmpty()) {
+                if (!dynAnim.equals(geo.getActiveAnim())) {
+                    geo.playAnimation(dynAnim, 1, 1.0f);
+                }
+            } else if (!geo.getActiveAnim().isEmpty()) {
+                geo.stopAnimation();
+            }
+        }
 
         if (entity instanceof LivingEntity living) {
             living.setPose(ent.sneaking() ? Pose.CROUCHING : Pose.STANDING);
@@ -552,11 +578,21 @@ public final class GuiEntityRenderer {
         if (cachedLevel != level) {
             cachedLevel = level;
             ENTITY_CACHE.clear();
-            try {
-                previewPlayer = new GuiPreviewPlayer(level);
-            } catch (Throwable t) {
-                previewPlayer = null;
-            }
+            PREVIEW_PLAYER_POOL.clear();
+            previewPlayer = null;
+        }
+    }
+
+    private static GuiPreviewPlayer getOrCreatePreviewPlayer(ClientLevel level, String key) {
+        GuiPreviewPlayer existing = PREVIEW_PLAYER_POOL.get(key);
+        if (existing != null) return existing;
+        try {
+            UUID uid = UUID.nameUUIDFromBytes(("ScriptCraftPreview:" + key).getBytes(StandardCharsets.UTF_8));
+            GuiPreviewPlayer created = new GuiPreviewPlayer(level, uid);
+            PREVIEW_PLAYER_POOL.put(key, created);
+            return created;
+        } catch (Throwable t) {
+            return null;
         }
     }
 
@@ -634,7 +670,7 @@ public final class GuiEntityRenderer {
             living.setItemSlot(slot, ItemStack.EMPTY);
         }
         if (spec == null || spec.isBlank()) return;
-        for (String part : spec.split(";")) {
+        for (String part : EntityElement.splitEquipmentParts(spec)) {
             int eq = part.indexOf('=');
             if (eq <= 0) continue;
             String slotKey = part.substring(0, eq).strip().toLowerCase(Locale.ROOT);

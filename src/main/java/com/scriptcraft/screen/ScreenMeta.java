@@ -260,6 +260,50 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return withExtraTag(e, "fsz=", size > 0 ? Integer.toString(Math.max(6, Math.min(72, size))) : "");
     }
 
+    public static String hoverAnim(ScreenElement e) {
+        String v = tagValue(e, "ha_a=");
+        return v == null ? "" : v;
+    }
+
+    public static ScreenElement withHoverAnim(ScreenElement e, @Nullable String anim) {
+        String clean = anim == null ? "" : anim.strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_');
+        if ("none".equals(clean) || "off".equals(clean)) clean = "";
+        return withExtraTag(e, "ha_a=", clean);
+    }
+
+    public static String enterAnim(ScreenElement e) {
+        String v = tagValue(e, "en_a=");
+        return v == null ? "" : v;
+    }
+
+    public static ScreenElement withEnterAnim(ScreenElement e, @Nullable String anim) {
+        String clean = anim == null ? "" : anim.strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_');
+        if ("none".equals(clean) || "off".equals(clean)) clean = "";
+        return withExtraTag(e, "en_a=", clean);
+    }
+
+    public static String idleAnim(ScreenElement e) {
+        String v = tagValue(e, "id_a=");
+        return v == null ? "" : v;
+    }
+
+    public static ScreenElement withIdleAnim(ScreenElement e, @Nullable String anim) {
+        String clean = anim == null ? "" : anim.strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_');
+        if ("none".equals(clean) || "off".equals(clean)) clean = "";
+        return withExtraTag(e, "id_a=", clean);
+    }
+
+    public static String listAnim(ScreenElement e) {
+        String v = tagValue(e, "ls_a=");
+        return v == null ? "" : v;
+    }
+
+    public static ScreenElement withListAnim(ScreenElement e, @Nullable String anim) {
+        String clean = anim == null ? "" : anim.strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_');
+        if ("none".equals(clean) || "off".equals(clean)) clean = "";
+        return withExtraTag(e, "ls_a=", clean);
+    }
+
     public static byte parseHAlign(@Nullable String raw, byte fallback) {
         if (raw == null) return fallback;
         return switch (raw.replace("\"", "").strip().toLowerCase(java.util.Locale.ROOT)) {
@@ -368,6 +412,14 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
     public static String entityAnim(ScreenElement e) {
         String v = tagValue(e, "pa");
         return v == null ? "" : v;
+    }
+
+    public static ScreenElement withEntityAnim(ScreenElement e, @Nullable String anim) {
+        String clean = anim == null ? "" : anim.strip().replace(';', ' ');
+        if ("none".equalsIgnoreCase(clean) || "stop".equalsIgnoreCase(clean) || "off".equalsIgnoreCase(clean)) {
+            clean = "";
+        }
+        return withExtraTag(e, "pa", clean);
     }
 
     public static boolean barSmooth(ScreenElement e) {
@@ -852,6 +904,31 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof SlotElement s) {
             return new SlotElement(s.layout(), SlotElement.Content.ITEM, item, Math.max(1, count), s.frame(), s.action());
         }
+        if (e instanceof EntityElement ent) {
+            return ent.withEquipmentSlot("mainhand", item);
+        }
         return e;
+    }
+
+    public static ScreenElement withBorderColor(ScreenElement e, int borderArgb) {
+        if (e instanceof ImageElement img && img.texture() != null && img.texture().startsWith("box:")) {
+            String[] parts = img.texture().substring(4).split(":", -1);
+            String grad = parts.length > 0 ? parts[0] : "0";
+            String dir = parts.length > 2 ? parts[2] : "v";
+            String bw = parts.length > 3 ? parts[3] : "1";
+            String rad = parts.length > 4 ? parts[4] : "0";
+            String sh = parts.length > 5 ? parts[5] : "0";
+            String bl = parts.length > 6 ? parts[6] : "0";
+            String nextSpec = "box:" + grad + ":" + (borderArgb == 0 ? "0" : Integer.toHexString(borderArgb))
+                    + ":" + dir + ":" + bw + ":" + rad + ":" + sh + ":" + bl;
+            return new ImageElement(img.layout(), nextSpec, img.textureWidth(), img.textureHeight(), img.action());
+        }
+        BoxStyle bs = boxStyle(e);
+        if (bs != null) {
+            BoxStyle nextBs = new BoxStyle(bs.bg(), bs.grad(), borderArgb, bs.horiz(),
+                    Math.max(1, bs.borderW()), bs.radius(), bs.shadow(), bs.blur());
+            return withExtraTag(e, "bx", nextBs.toExtraTag());
+        }
+        return withColor(e, borderArgb);
     }
 }

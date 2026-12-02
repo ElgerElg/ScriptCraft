@@ -19,6 +19,7 @@ const errors = [];
 const err = (m) => errors.push(m);
 const isText = (v) => typeof v === "string" && v.trim().length > 0;
 const isI18n = (v) => v && isText(v.ru) && isText(v.en);
+const isCode = (v) => isText(v) || isI18n(v);
 
 const cats = new Set();
 for (const c of docs.syntax.categories) {
@@ -38,7 +39,7 @@ for (const e of docs.syntax.entries) {
   if (!isI18n(e.name)) err(where + ": нет name.ru/name.en");
   if (!isI18n(e.desc)) err(where + ": нет desc.ru/desc.en");
   if (!Array.isArray(e.syntax) || !e.syntax.length || !e.syntax.every(isText)) err(where + ": нет syntax[]");
-  if (!isText(e.example)) err(where + ": нет example");
+  if (!isCode(e.example)) err(where + ": нет example");
   if (!/^\d+\.\d+\.\d+$/.test(e.since || "")) err(where + ": плохое since");
   if (!Array.isArray(e.related)) err(where + ": related должен быть массивом");
   counts[e.category] = (counts[e.category] || 0) + 1;
@@ -57,7 +58,7 @@ for (const x of docs.examples) {
   if (!isI18n(x.title) || !isI18n(x.intro)) err(x.id + ": нет title/intro ru+en");
   if (!Array.isArray(x.blocks) || !x.blocks.length) err(x.id + ": нет blocks");
   for (const b of x.blocks || []) {
-    if (!isText(b.code) || !isI18n(b.title) || !isText(b.lang)) err(x.id + ": плохой блок кода");
+    if (!isCode(b.code) || !isI18n(b.title) || !isText(b.lang)) err(x.id + ": плохой блок кода");
   }
   for (const r of x.related || []) if (!ids.has(r)) err(x.id + ": related " + r + " не найден");
 }

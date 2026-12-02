@@ -106,7 +106,21 @@
 
   SC.lang = store("sc-lang") === "en" ? "en" : (store("sc-lang") === "ru" ? "ru" : "ru");
   SC.ver = function () {
-    return (window.SC_DOCS && window.SC_DOCS.syntax && window.SC_DOCS.syntax.version) || "1.1.8";
+    return (window.SC_DOCS && window.SC_DOCS.syntax && window.SC_DOCS.syntax.version) || "1.1.9";
+  };
+
+  SC.localizeSyntax = function (str) {
+    if (window.SC_DOCS && typeof window.SC_DOCS.localizeSyntax === "function") {
+      return window.SC_DOCS.localizeSyntax(str, SC.lang);
+    }
+    return String(str || "");
+  };
+
+  SC.localizeCode = function (code) {
+    if (window.SC_DOCS && typeof window.SC_DOCS.localizeCode === "function") {
+      return window.SC_DOCS.localizeCode(code, SC.lang);
+    }
+    return SC.tr(code);
   };
 
   SC.t = function (key, vars) {
@@ -206,7 +220,7 @@
   };
 
   // Syntax Highlighter (.sc / .toml / .json)
-  var KW = "on|command|permission|aliases|executable|by|auto|tab|complete|completions|position|parsed|as|offline|function|return|if|else|while|loop|every|wait|stop|cancel|event|define|block|item|entity|namespace|modid|open|screen|create|hud|animate|group|waypoint|vignette|crosshair|hitmarker|cutscene|to|from|of|in|radius|is|not|set|for|seconds|ticks|at|size|texture|anchor|color|gradient|border|radius|shadow|blur|layer|smooth|trail|marquee|run|close|keep|all|other|players";
+  var KW = "on|command|permission|aliases|executable|by|auto|tab|complete|completions|position|parsed|as|offline|function|return|if|else|while|loop|every|wait|stop|cancel|event|define|block|item|entity|namespace|modid|open|screen|dim|no|create|hud|animate|group|waypoint|vignette|crosshair|hitmarker|cutscene|to|from|of|in|radius|is|not|set|for|seconds|ticks|at|size|texture|anchor|color|gradient|border|radius|shadow|blur|layer|smooth|trail|marquee|design|nanovg|font|font_size|hover_anim|enter_anim|idle_anim|list_anim|run|close|keep|all|other|players";
   var FN = "send|broadcast|reply|title|subtitle|action|bar|box|list|row|play|sound|spawn|particle|ring|give|teleport|tp|heal|damage|feed|kill|ignite|extinguish|clear|inventory|gamemode|flying|effect|remove|add|delete|xp|levels|level|experience|execute|console|make|text|button|slot|image|health|max_health|food|hunger|fire|shake|flash|fade|equip|npc";
   var TG = "player|attacker|victim|shooter|targeted|loop-player";
   var SK_RE = new RegExp(
@@ -284,7 +298,7 @@
   };
 
   SC.codeBlock = function (code, lang, title) {
-    var clean = String(code || "").replace(/\r\n/g, "\n");
+    var clean = String(SC.localizeCode(code) || "").replace(/\r\n/g, "\n");
     var lineCount = clean.split("\n").length;
     var nums = [];
     for (var i = 1; i <= lineCount; i++) nums.push("<span>" + i + "</span>");

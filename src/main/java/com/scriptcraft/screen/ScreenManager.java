@@ -40,11 +40,14 @@ public final class ScreenManager {
         final Map<String, Integer> idIndex = new HashMap<>();
         final Map<String, Object> values = new ConcurrentHashMap<>();
         final Map<String, ScreenElement> dirtyDelta = new LinkedHashMap<>();
+        boolean dimBackground = true;
+        boolean dimDirty;
         boolean fullDirty;
         boolean actionsDirty;
 
-        PlayerScreen(String title, List<ScreenElement> initial) {
+        PlayerScreen(String title, List<ScreenElement> initial, boolean dimBackground) {
             this.title = title;
+            this.dimBackground = dimBackground;
             this.elements.addAll(initial);
             rebuildIndex();
             seedValues(initial);
@@ -112,23 +115,39 @@ public final class ScreenManager {
      * Если у игрока уже открыт экран с точно таким же заголовком и элементами — пакет не отправляется.
      */
     public static void open(ServerPlayer player, String title, List<ScreenElement> elements) {
+        open(player, title, elements, true);
+    }
+
+    public static void open(ServerPlayer player, String title, List<ScreenElement> elements, boolean dimBackground) {
         if (player == null) {
             return;
         }
         UUID uuid = player.getUUID();
         PlayerScreen prev = OPEN.get(uuid);
         boolean sameTitle = prev != null && Objects.equals(prev.title, title);
-        if (sameTitle && prev.elements.equals(elements)) {
+        if (sameTitle && prev.dimBackground == dimBackground && prev.elements.equals(elements)) {
             return;
         }
         DIRTY_PLAYERS.remove(uuid);
-        OPEN.put(uuid, new PlayerScreen(title, elements));
+        OPEN.put(uuid, new PlayerScreen(title, elements, dimBackground));
         InputSync.allowScreenElements(player, elements);
         if (sameTitle) {
-            ModNetwork.sendTo(player, new OpenScreenPacket(new ScreenDescription(PATCH_PREFIX + title, List.copyOf(elements))));
+            ModNetwork.sendTo(player, new OpenScreenPacket(new ScreenDescription(PATCH_PREFIX + title, List.copyOf(elements), dimBackground)));
         } else {
-            ModNetwork.sendTo(player, new OpenScreenPacket(new ScreenDescription(title, List.copyOf(elements))));
+            ModNetwork.sendTo(player, new OpenScreenPacket(new ScreenDescription(title, List.copyOf(elements), dimBackground)));
             ScriptLoader.fireEvent(ScriptEvent.SCREEN_OPEN, player, Map.of("screen", title));
+        }
+    }
+
+    public static void setDimBackground(ServerPlayer player, boolean dimBackground) {
+        if (player == null) {
+            return;
+        }
+        PlayerScreen ps = OPEN.get(player.getUUID());
+        if (ps != null && ps.dimBackground != dimBackground) {
+            ps.dimBackground = dimBackground;
+            ps.dimDirty = true;
+            DIRTY_PLAYERS.add(player.getUUID());
         }
     }
 
@@ -369,14 +388,16 @@ public final class ScreenManager {
             }
             if (ps.fullDirty) {
                 ps.fullDirty = false;
+                ps.dimDirty = false;
                 ps.dirtyDelta.clear();
                 ModNetwork.sendTo(player, new OpenScreenPacket(
-                        new ScreenDescription(PATCH_PREFIX + ps.title, List.copyOf(ps.elements))));
-            } else if (!ps.dirtyDelta.isEmpty()) {
+                        new ScreenDescription(PATCH_PREFIX + ps.title, List.copyOf(ps.elements), ps.dimBackground)));
+            } else if (!ps.dirtyDelta.isEmpty() || ps.dimDirty) {
+                ps.dimDirty = false;
                 List<ScreenElement> delta = List.copyOf(ps.dirtyDelta.values());
                 ps.dirtyDelta.clear();
                 ModNetwork.sendTo(player, new OpenScreenPacket(
-                        new ScreenDescription(DELTA_PREFIX + ps.title, delta)));
+                        new ScreenDescription(DELTA_PREFIX + ps.title, delta, ps.dimBackground)));
             }
         }
     }

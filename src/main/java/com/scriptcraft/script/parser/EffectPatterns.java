@@ -367,6 +367,9 @@ final class EffectPatterns {
         rule("set look of screen %text% to %num% %num%",
                 c -> new Actions.ScreenSetLook(new Target.Self(), hudName(c.text(0)), com.scriptcraft.screen.EntityElement.LookMode.POINT, c.num(1), c.num(2)));
 
+        // --- Динамическая экипировка (оружие / руки / броня, включая TaCZ SNBT) и анимации 3D-персонажей в GUI (screen) и HUD
+        registerUiEntityRules();
+
         rule("remove screen element %text% from|for %target%", c -> new Actions.ScreenRemove(c.target(1), hudName(c.text(0))));
         rule("remove screen %text% from|for %target%", c -> new Actions.ScreenRemove(c.target(1), hudName(c.text(0))));
         rule("remove screen element %text%", c -> new Actions.ScreenRemove(new Target.Self(), hudName(c.text(0))));
@@ -379,6 +382,19 @@ final class EffectPatterns {
 
         rule("close screen of|for %target%", c -> new Actions.ScreenClose(c.target(0)));
         rule("close screen", c -> new Actions.ScreenClose(new Target.Self()));
+
+        rule("set dim|dimming|background of screen for|of %target% to %spec%",
+                c -> new Actions.ScreenSetDim(c.target(0), specTokenExpr(c.raw(1))));
+        rule("set dim|dimming|background of screen to %spec%",
+                c -> new Actions.ScreenSetDim(new Target.Self(), specTokenExpr(c.raw(0))));
+        rule("enable dim|dimming|background of screen for|of %target%",
+                c -> new Actions.ScreenSetDim(c.target(0), new Expression.Literal(true)));
+        rule("enable dim|dimming|background of screen",
+                c -> new Actions.ScreenSetDim(new Target.Self(), new Expression.Literal(true)));
+        rule("disable dim|dimming|background of screen for|of %target%",
+                c -> new Actions.ScreenSetDim(c.target(0), new Expression.Literal(false)));
+        rule("disable dim|dimming|background of screen",
+                c -> new Actions.ScreenSetDim(new Target.Self(), new Expression.Literal(false)));
 
         // --- звук, титры, опыт
         rule("play sound %id% at %num% %num% %num% for|to %target% with volume %num% pitch %expr%",
@@ -967,6 +983,141 @@ final class EffectPatterns {
             throw new ParseException("неизвестная часть ванильного HUD: '" + t.value() + "' (" + VanillaHudPart.names() + ")");
         }
         return mask;
+    }
+
+    private static void registerUiEntityRules() {
+        String[][] slotGroups = {
+                {"weapon|mainhand|hand", "mainhand"},
+                {"offhand|shield", "offhand"},
+                {"helmet|head", "head"},
+                {"chestplate|chest", "chest"},
+                {"leggings|legs", "legs"},
+                {"boots|feet", "feet"}
+        };
+        for (String surf : new String[]{"screen", "hud"}) {
+            final boolean isHud = "hud".equals(surf);
+            for (String elemOpt : new String[]{" " + surf + " element", " " + surf}) {
+                for (String[] sg : slotGroups) {
+                    final String words = sg[0];
+                    final String slotKey = sg[1];
+                    rule("set " + words + " of" + elemOpt + " %text% for|of %target% to %spec%",
+                            c -> new Actions.ScreenSetEquipment(c.target(1), hudName(c.text(0)), isHud, slotKey, specTokenExpr(c.raw(2))));
+                    rule("set " + words + " of" + elemOpt + " %text% for|of %target% to %expr%",
+                            c -> new Actions.ScreenSetEquipment(c.target(1), hudName(c.text(0)), isHud, slotKey, c.expr(2)));
+                    rule("set " + words + " of" + elemOpt + " %text% to %spec%",
+                            c -> new Actions.ScreenSetEquipment(new Target.Self(), hudName(c.text(0)), isHud, slotKey, specTokenExpr(c.raw(1))));
+                    rule("set " + words + " of" + elemOpt + " %text% to %expr%",
+                            c -> new Actions.ScreenSetEquipment(new Target.Self(), hudName(c.text(0)), isHud, slotKey, c.expr(1)));
+
+                    rule("equip" + elemOpt.substring(0) + " %text% for|of %target% with " + words + " %spec%",
+                            c -> new Actions.ScreenSetEquipment(c.target(1), hudName(c.text(0)), isHud, slotKey, specTokenExpr(c.raw(2))));
+                    rule("equip" + elemOpt.substring(0) + " %text% with " + words + " %spec%",
+                            c -> new Actions.ScreenSetEquipment(new Target.Self(), hudName(c.text(0)), isHud, slotKey, specTokenExpr(c.raw(1))));
+                }
+                // equip screen element "id" [for p] with <item> (по умолчанию mainhand)
+                rule("equip" + elemOpt + " %text% for|of %target% with %spec%",
+                        c -> new Actions.ScreenSetEquipment(c.target(1), hudName(c.text(0)), isHud, "mainhand", specTokenExpr(c.raw(2))));
+                rule("equip" + elemOpt + " %text% with %spec%",
+                        c -> new Actions.ScreenSetEquipment(new Target.Self(), hudName(c.text(0)), isHud, "mainhand", specTokenExpr(c.raw(1))));
+
+                // clear equipment / weapon
+                rule("clear equipment|weapon|items of" + elemOpt + " %text% for|of %target%",
+                        c -> new Actions.ScreenSetEquipment(c.target(1), hudName(c.text(0)), isHud, "all", new Expression.Text("")));
+                rule("clear equipment|weapon|items of" + elemOpt + " %text%",
+                        c -> new Actions.ScreenSetEquipment(new Target.Self(), hudName(c.text(0)), isHud, "all", new Expression.Text("")));
+
+                // set anim / play animation / stop animation
+                rule("set anim|animation|player_anim|player-anim of" + elemOpt + " %text% for|of %target% to %spec%",
+                        c -> new Actions.ScreenSetAnim(c.target(1), hudName(c.text(0)), isHud, specTokenExpr(c.raw(2))));
+                rule("set anim|animation|player_anim|player-anim of" + elemOpt + " %text% for|of %target% to %expr%",
+                        c -> new Actions.ScreenSetAnim(c.target(1), hudName(c.text(0)), isHud, c.expr(2)));
+                rule("set anim|animation|player_anim|player-anim of" + elemOpt + " %text% to %spec%",
+                        c -> new Actions.ScreenSetAnim(new Target.Self(), hudName(c.text(0)), isHud, specTokenExpr(c.raw(1))));
+                rule("set anim|animation|player_anim|player-anim of" + elemOpt + " %text% to %expr%",
+                        c -> new Actions.ScreenSetAnim(new Target.Self(), hudName(c.text(0)), isHud, c.expr(1)));
+
+                rule("play anim|animation %spec% on|in" + elemOpt + " %text% for|of|to %target%",
+                        c -> new Actions.ScreenSetAnim(c.target(2), hudName(c.text(1)), isHud, specTokenExpr(c.raw(0))));
+                rule("play anim|animation %spec% on|in" + elemOpt + " %text%",
+                        c -> new Actions.ScreenSetAnim(new Target.Self(), hudName(c.text(1)), isHud, specTokenExpr(c.raw(0))));
+                rule("play player|geo anim|animation %spec% on|in" + elemOpt + " %text% for|of|to %target%",
+                        c -> new Actions.ScreenSetAnim(c.target(2), hudName(c.text(1)), isHud, specTokenExpr(c.raw(0))));
+                rule("play player|geo anim|animation %spec% on|in" + elemOpt + " %text%",
+                        c -> new Actions.ScreenSetAnim(new Target.Self(), hudName(c.text(1)), isHud, specTokenExpr(c.raw(0))));
+
+                rule("stop anim|animation on|in|of" + elemOpt + " %text% for|of %target%",
+                        c -> new Actions.ScreenSetAnim(c.target(1), hudName(c.text(0)), isHud, null));
+                rule("stop anim|animation on|in|of" + elemOpt + " %text%",
+                        c -> new Actions.ScreenSetAnim(new Target.Self(), hudName(c.text(0)), isHud, null));
+                rule("stop player|geo anim|animation on|in|of" + elemOpt + " %text% for|of %target%",
+                        c -> new Actions.ScreenSetAnim(c.target(1), hudName(c.text(0)), isHud, null));
+                rule("stop player|geo anim|animation on|in|of" + elemOpt + " %text%",
+                        c -> new Actions.ScreenSetAnim(new Target.Self(), hudName(c.text(0)), isHud, null));
+
+                // walk / sneaking
+                rule("set walk of" + elemOpt + " %text% for|of %target% to %spec%",
+                        c -> new Actions.ScreenSetPose(c.target(1), hudName(c.text(0)), isHud, "walk", specTokenExpr(c.raw(2))));
+                rule("set walk of" + elemOpt + " %text% to %spec%",
+                        c -> new Actions.ScreenSetPose(new Target.Self(), hudName(c.text(0)), isHud, "walk", specTokenExpr(c.raw(1))));
+                rule("set sneaking|crouch of" + elemOpt + " %text% for|of %target% to %spec%",
+                        c -> new Actions.ScreenSetPose(c.target(1), hudName(c.text(0)), isHud, "sneaking", specTokenExpr(c.raw(2))));
+                rule("set sneaking|crouch of" + elemOpt + " %text% to %spec%",
+                        c -> new Actions.ScreenSetPose(new Target.Self(), hudName(c.text(0)), isHud, "sneaking", specTokenExpr(c.raw(1))));
+
+                // color / border
+                rule("set color of" + elemOpt + " %text% for|of %target% to %spec%",
+                        c -> new Actions.ScreenSetColor(c.target(1), hudName(c.text(0)), isHud, false, specTokenExpr(c.raw(2))));
+                rule("set color of" + elemOpt + " %text% to %spec%",
+                        c -> new Actions.ScreenSetColor(new Target.Self(), hudName(c.text(0)), isHud, false, specTokenExpr(c.raw(1))));
+                rule("set border|border_color|border-color of" + elemOpt + " %text% for|of %target% to %spec%",
+                        c -> new Actions.ScreenSetColor(c.target(1), hudName(c.text(0)), isHud, true, specTokenExpr(c.raw(2))));
+                rule("set border|border_color|border-color of" + elemOpt + " %text% to %spec%",
+                        c -> new Actions.ScreenSetColor(new Target.Self(), hudName(c.text(0)), isHud, true, specTokenExpr(c.raw(1))));
+
+                if (isHud) {
+                    // HUD parity for skin, entity, spin, look, item
+                    rule("set item|slot of" + elemOpt + " %text% for|of %target% to %id%",
+                            c -> new Actions.ScreenSetSlot(c.target(1), hudName(c.text(0)), c.id(2), null));
+                    rule("set item|slot of" + elemOpt + " %text% to %id%",
+                            c -> new Actions.ScreenSetSlot(new Target.Self(), hudName(c.text(0)), c.id(1), null));
+                    rule("set skin of" + elemOpt + " %text% for|of %target% to %expr%",
+                            c -> new Actions.ScreenSetSkin(c.target(1), hudName(c.text(0)), c.expr(2), true));
+                    rule("set skin of" + elemOpt + " %text% to %expr%",
+                            c -> new Actions.ScreenSetSkin(new Target.Self(), hudName(c.text(0)), c.expr(1), true));
+                    rule("set entity of" + elemOpt + " %text% for|of %target% to %expr%",
+                            c -> new Actions.ScreenSetEntity(c.target(1), hudName(c.text(0)), c.expr(2), true));
+                    rule("set entity of" + elemOpt + " %text% to %expr%",
+                            c -> new Actions.ScreenSetEntity(new Target.Self(), hudName(c.text(0)), c.expr(1), true));
+                    rule("set spin of" + elemOpt + " %text% for|of %target% to left %num%",
+                            c -> new Actions.ScreenSetSpin(c.target(1), hudName(c.text(0)), c.num(2), -1f, true));
+                    rule("set spin of" + elemOpt + " %text% for|of %target% to right %num%",
+                            c -> new Actions.ScreenSetSpin(c.target(1), hudName(c.text(0)), c.num(2), 1f, true));
+                    rule("set spin of" + elemOpt + " %text% for|of %target% to %num%",
+                            c -> new Actions.ScreenSetSpin(c.target(1), hudName(c.text(0)), c.num(2), 1f, true));
+                    rule("set spin of" + elemOpt + " %text% to left %num%",
+                            c -> new Actions.ScreenSetSpin(new Target.Self(), hudName(c.text(0)), c.num(1), -1f, true));
+                    rule("set spin of" + elemOpt + " %text% to right %num%",
+                            c -> new Actions.ScreenSetSpin(new Target.Self(), hudName(c.text(0)), c.num(1), 1f, true));
+                    rule("set spin of" + elemOpt + " %text% to %num%",
+                            c -> new Actions.ScreenSetSpin(new Target.Self(), hudName(c.text(0)), c.num(1), 1f, true));
+                    rule("set look of" + elemOpt + " %text% for|of %target% to cursor|mouse",
+                            c -> new Actions.ScreenSetLook(c.target(1), hudName(c.text(0)), com.scriptcraft.screen.EntityElement.LookMode.CURSOR, null, null, true));
+                    rule("set look of" + elemOpt + " %text% to cursor|mouse",
+                            c -> new Actions.ScreenSetLook(new Target.Self(), hudName(c.text(0)), com.scriptcraft.screen.EntityElement.LookMode.CURSOR, null, null, true));
+                    rule("set look of" + elemOpt + " %text% for|of %target% to none|fixed|off",
+                            c -> new Actions.ScreenSetLook(c.target(1), hudName(c.text(0)), com.scriptcraft.screen.EntityElement.LookMode.NONE, null, null, true));
+                    rule("set look of" + elemOpt + " %text% to none|fixed|off",
+                            c -> new Actions.ScreenSetLook(new Target.Self(), hudName(c.text(0)), com.scriptcraft.screen.EntityElement.LookMode.NONE, null, null, true));
+                }
+            }
+        }
+    }
+
+    private static Expression specTokenExpr(Token t) throws ParseException {
+        if (!t.quoted() && t.value().length() > 2 && t.value().startsWith("{") && t.value().endsWith("}") && !t.value().contains(":\"")) {
+            return ScriptParser.expression(t);
+        }
+        return new Expression.Text(t.value());
     }
 
     private static GameType gameMode(Token t) throws ParseException {

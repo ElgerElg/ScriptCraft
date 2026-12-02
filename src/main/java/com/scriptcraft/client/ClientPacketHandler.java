@@ -27,13 +27,13 @@ public final class ClientPacketHandler {
         }
         if (title.startsWith(com.scriptcraft.screen.ScreenManager.DELTA_PREFIX)) {
             if (mc.screen instanceof ScriptScreen current) {
-                current.applyDelta(description.elements());
+                current.applyDelta(description.elements(), description.dimBackground());
             }
             return;
         }
         if (title.startsWith(com.scriptcraft.screen.ScreenManager.PATCH_PREFIX)) {
             String realTitle = title.substring(com.scriptcraft.screen.ScreenManager.PATCH_PREFIX.length());
-            ScreenDescription clean = new ScreenDescription(realTitle, description.elements());
+            ScreenDescription clean = new ScreenDescription(realTitle, description.elements(), description.dimBackground());
             if (mc.screen instanceof ScriptScreen current) {
                 current.applyUpdate(clean);
             } else {

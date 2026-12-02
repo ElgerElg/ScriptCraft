@@ -24,6 +24,11 @@ public enum Anchor {
         return horizontal;
     }
 
+    /** 0 — верхний край, 1 — центр, 2 — нижний край. */
+    public int vertical() {
+        return vertical;
+    }
+
     public int resolveX(int screenWidth, int elementWidth, int offsetX) {
         return align(horizontal, screenWidth, elementWidth) + offsetX;
     }

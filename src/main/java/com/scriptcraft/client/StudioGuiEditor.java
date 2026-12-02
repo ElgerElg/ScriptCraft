@@ -233,6 +233,12 @@ public final class StudioGuiEditor {
         public int wrapWidth = 0;
         public int fontSize = 0;
 
+        // UI Animations (v1.1.9+)
+        public String hoverAnim = "";
+        public String enterAnim = "";
+        public String idleAnim = "";
+        public String listAnim = "";
+
         // Box / Style properties
         public int styleBg = 0;
         public boolean styleChanged = false;
@@ -367,6 +373,10 @@ public final class StudioGuiEditor {
             c.vAlign = vAlign;
             c.wrapWidth = wrapWidth;
             c.fontSize = fontSize;
+            c.hoverAnim = hoverAnim;
+            c.enterAnim = enterAnim;
+            c.idleAnim = idleAnim;
+            c.listAnim = listAnim;
             c.styleBg = styleBg;
             c.styleChanged = styleChanged;
             c.boxGrad = boxGrad;
@@ -468,6 +478,7 @@ public final class StudioGuiEditor {
         public boolean isHud = false;
         public String title = "Меню";
         public String targetClause = "to player";
+        public boolean dimBackground = true;
         public String contextName = ""; // например "function TdOpenMenu" или "command /menu"
         public int headerLine = -1;     // 0-based индекс строки "open screen ...:" (-1 для нового экрана)
         public int bodyStartLine = -1;  // 0-based первая строка тела
@@ -915,6 +926,24 @@ public final class StudioGuiEditor {
                             }
                         } else {
                             block.targetClause = isHud ? "for player" : "to player";
+                        }
+                        if (!isHud && block.targetClause != null) {
+                            String tcLow = block.targetClause.toLowerCase(Locale.ROOT);
+                            if (tcLow.endsWith(" no dim") || tcLow.endsWith(" nodim") || tcLow.endsWith(" no background")
+                                    || tcLow.endsWith(" dim false") || tcLow.endsWith(" dim off")) {
+                                block.dimBackground = false;
+                                block.targetClause = block.targetClause.replaceAll("(?i)\\s+(no\\s+dim|nodim|no\\s+background|dim\\s+false|dim\\s+off)$", "").strip();
+                            } else if (tcLow.equals("no dim") || tcLow.equals("nodim") || tcLow.equals("no background")
+                                    || tcLow.equals("dim false") || tcLow.equals("dim off")) {
+                                block.dimBackground = false;
+                                block.targetClause = "";
+                            } else if (tcLow.startsWith("no dim ") || tcLow.startsWith("no background ")) {
+                                block.dimBackground = false;
+                                block.targetClause = block.targetClause.replaceAll("(?i)^(no\\s+dim|no\\s+background)\\s+", "").strip();
+                            } else if (tcLow.endsWith(" dim true") || tcLow.endsWith(" dim on") || tcLow.endsWith(" dim")) {
+                                block.dimBackground = true;
+                                block.targetClause = block.targetClause.replaceAll("(?i)\\s+dim(\\s+(true|on))?$", "").strip();
+                            }
                         }
 
                         // Находим конец блока open screen по отступу
@@ -1494,6 +1523,36 @@ public final class StudioGuiEditor {
                     case "font_size", "font-size" -> {
                         if (idx + 1 < t.size()) {
                             n.fontSize = Math.max(0, Math.min(72, parseIntSafe(t.get(idx + 1).value(), 0)));
+                        }
+                        idx += 2;
+                    }
+                    case "hover_anim", "hover-anim", "hanim" -> {
+                        if (idx + 1 < t.size()) {
+                            String v = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
+                            String asList = UiAnimEngine.normalizeList(v);
+                            if ("list".equals(n.kind) && !asList.isEmpty()) n.listAnim = asList;
+                            else n.hoverAnim = UiAnimEngine.normalizeHover(v);
+                        }
+                        idx += 2;
+                    }
+                    case "enter_anim", "enter-anim", "open_anim", "open-anim" -> {
+                        if (idx + 1 < t.size()) {
+                            String v = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
+                            n.enterAnim = UiAnimEngine.normalizeEnter(v);
+                        }
+                        idx += 2;
+                    }
+                    case "idle_anim", "idle-anim", "loop_anim", "loop-anim" -> {
+                        if (idx + 1 < t.size()) {
+                            String v = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
+                            n.idleAnim = UiAnimEngine.normalizeIdle(v);
+                        }
+                        idx += 2;
+                    }
+                    case "list_anim", "list-anim", "row_anim", "row-anim" -> {
+                        if (idx + 1 < t.size()) {
+                            String v = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
+                            n.listAnim = UiAnimEngine.normalizeList(v);
                         }
                         idx += 2;
                     }
@@ -2333,7 +2392,8 @@ public final class StudioGuiEditor {
         String verb = block.isHud ? "create hud" : "open screen";
         String target = block.targetClause == null || block.targetClause.isBlank()
                 ? "" : " " + block.targetClause.strip();
-        out.add(hInd + verb + " \"" + escapeQuotes(block.title) + "\"" + target + ":");
+        String dimSuffix = (!block.isHud && !block.dimBackground) ? " no dim" : "";
+        out.add(hInd + verb + " \"" + escapeQuotes(block.title) + "\"" + target + dimSuffix + ":");
 
         for (GuiNode n : block.nodes) {
             for (String comment : n.leadingComments) {
@@ -2605,6 +2665,10 @@ public final class StudioGuiEditor {
         if (n.vAlign != ScreenMeta.VALIGN_AUTO) sb.append(" valign ").append(ScreenMeta.formatVAlign(n.vAlign));
         if (n.wrapWidth > 0) sb.append(" wrap ").append(n.wrapWidth);
         if (n.fontSize > 0) sb.append(" font_size ").append(n.fontSize);
+        if (!n.hoverAnim.isEmpty() && !"none".equalsIgnoreCase(n.hoverAnim)) sb.append(" hover_anim ").append(n.hoverAnim);
+        if (!n.enterAnim.isEmpty() && !"none".equalsIgnoreCase(n.enterAnim)) sb.append(" enter_anim ").append(n.enterAnim);
+        if (!n.idleAnim.isEmpty() && !"none".equalsIgnoreCase(n.idleAnim)) sb.append(" idle_anim ").append(n.idleAnim);
+        if ("list".equals(n.kind) && !n.listAnim.isEmpty() && !"none".equalsIgnoreCase(n.listAnim)) sb.append(" list_anim ").append(n.listAnim);
         if (n.scriptDisabled) sb.append(" disabled");
         if (n.scriptHidden) sb.append(" hidden");
         if ("list".equals(n.kind) && (!n.listRows.isEmpty() || n.listFrom.isEmpty())) {
@@ -2791,6 +2855,22 @@ public final class StudioGuiEditor {
         if (n.fontSize > 0) {
             if (!extra.isEmpty()) extra.append(';');
             extra.append("fsz=").append(n.fontSize);
+        }
+        if (!n.hoverAnim.isEmpty() && !"none".equalsIgnoreCase(n.hoverAnim)) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("ha_a=").append(n.hoverAnim.strip());
+        }
+        if (!n.enterAnim.isEmpty() && !"none".equalsIgnoreCase(n.enterAnim)) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("en_a=").append(n.enterAnim.strip());
+        }
+        if (!n.idleAnim.isEmpty() && !"none".equalsIgnoreCase(n.idleAnim)) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("id_a=").append(n.idleAnim.strip());
+        }
+        if ("list".equals(n.kind) && !n.listAnim.isEmpty() && !"none".equalsIgnoreCase(n.listAnim)) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("ls_a=").append(n.listAnim.strip());
         }
         String packed = ScreenMeta.pack(n.id, n.keepOpen, n.hotkey, false, colorize(n.tooltip), extra.toString(), n.runAction);
         return switch (n.kind) {
@@ -3162,6 +3242,27 @@ public final class StudioGuiEditor {
 
     private static void renderPreviewElement(GuiGraphics g, Font font, GuiNode n, ScreenElement el,
                                              int sw, int sh, int vmx, int vmy) {
+        int[] nb = nodeBounds(font, n, sw, sh);
+        boolean elHot = vmx >= nb[0] && vmy >= nb[1] && vmx < nb[0] + nb[2] && vmy < nb[1] + nb[3];
+        boolean hasUiAnim = !n.hoverAnim.isEmpty() || !n.enterAnim.isEmpty() || !n.idleAnim.isEmpty();
+        long nowMs = System.currentTimeMillis();
+        long nowNs = System.nanoTime();
+        UiAnimEngine.Transform anim = UiAnimEngine.Transform.IDENTITY;
+        boolean pushedAnim = false;
+        boolean changedAlpha = false;
+        if (hasUiAnim) {
+            String aKey = "stu:" + activeScreenIdx + ":" + n.id + ":" + n.kind + ":" + n.x + ":" + n.y;
+            anim = UiAnimEngine.compute(aKey, n.hoverAnim, n.enterAnim, n.idleAnim, elHot, nowMs, nowNs);
+            if (anim.hasMatrix()) {
+                g.pose().pushPose();
+                UiAnimEngine.applyMatrix(g, anim, nb[0] + nb[2] * 0.5f, nb[1] + nb[3] * 0.5f);
+                pushedAnim = true;
+            }
+            if (anim.alpha() < 0.995f) {
+                com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, anim.alpha());
+                changedAlpha = true;
+            }
+        }
         if (el instanceof ButtonElement btn) {
             int[] b = nodeBounds(font, n, sw, sh);
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
@@ -3275,6 +3376,16 @@ public final class StudioGuiEditor {
             if ("image".equals(n.kind)) {
                 int[] b = nodeBounds(font, n, sw, sh);
                 border(g, b[0], b[1], b[2], b[3], 0x3358A6FF);
+            }
+        }
+        if (hasUiAnim) {
+            UiAnimEngine.drawPostOverlay(g, n.hoverAnim, n.idleAnim, ScreenMeta.isNanoVg(el),
+                    nb[0], nb[1], nb[2], nb[3], n.color, anim, nowNs);
+            if (changedAlpha) {
+                com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            }
+            if (pushedAnim) {
+                g.pose().popPose();
             }
         }
     }
@@ -3446,7 +3557,17 @@ public final class StudioGuiEditor {
             g.drawString(font, scr.isHud ? "HUD ID:" : tr("ID экр.:", "Scr ID:"), ix, cy + 3, MUTED, false);
             cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "scr_title", scr.title, paletteHits) + 3;
             g.drawString(font, tr("Цель:", "Target:"), ix, cy + 3, MUTED, false);
-            cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "scr_target", scr.targetClause, paletteHits) + 5;
+            cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "scr_target", scr.targetClause, paletteHits) + 3;
+            if (!scr.isHud) {
+                drawDockBtn(g, font, mx, my, ix, cy, iw, 13,
+                        scr.dimBackground ? tr("Затемн. фона: ВКЛ", "BG Dimming: ON") : tr("Затемн. фона: ВЫКЛ", "BG Dimming: OFF"),
+                        "scr:toggle_dim",
+                        tr("Включить / выключить затемнение экрана позади меню (по умолчанию ВКЛ)", "Toggle screen background darkening behind GUI (default ON)"),
+                        scr.dimBackground, paletteHits);
+                cy += 15;
+            } else {
+                cy += 2;
+            }
         }
 
         g.fill(ix, cy, ix + iw, cy + 1, EDGE);
@@ -4197,7 +4318,7 @@ public final class StudioGuiEditor {
                 || "input".equals(n.kind) || "slider".equals(n.kind) || "toggle".equals(n.kind)
                 || "list".equals(n.kind) || ("slot".equals(n.kind) && n.slotContent == SlotElement.Content.TEXT);
 
-        if (!supportsDesign && !hasText) {
+        if ("raw".equals(n.kind)) {
             return cy;
         }
         if (supportsDesign) {
@@ -4261,6 +4382,40 @@ public final class StudioGuiEditor {
                     wrapOn ? Integer.toString(n.wrapWidth) : "0", inspectorHits);
             drawDockBtn(g, font, mx, my, stpX + stpW - 12, cy, 12, 14, "+", "step:wrapWidth:1", null, false, inspectorHits);
             cy += 16;
+        }
+
+        // UI Animations (v1.1.9)
+        g.drawString(font, tr("Навед:", "Hover:"), ix, cy + 3, MUTED, false);
+        String hLbl = n.hoverAnim.isEmpty() ? tr("нет", "none") : n.hoverAnim;
+        drawDockBtn(g, font, mx, my, ix + 40, cy, Math.max(40, iw - 40), 13, hLbl, "anim:hover",
+                tr("Анимация при наведении (ЛКМ — след., Shift+ЛКМ — пред.)", "Hover animation (Click: next, Shift+Click: prev)"),
+                !n.hoverAnim.isEmpty(), inspectorHits);
+        cy += 15;
+
+        g.drawString(font, tr("Появл:", "Enter:"), ix, cy + 3, MUTED, false);
+        String eLbl = n.enterAnim.isEmpty() ? tr("нет", "none") : n.enterAnim;
+        int repW = 15;
+        drawDockBtn(g, font, mx, my, ix + 40, cy, Math.max(24, iw - 40 - repW - 2), 13, eLbl, "anim:enter",
+                tr("Анимация появления при открытии экрана/HUD", "Entrance animation on screen/HUD open"),
+                !n.enterAnim.isEmpty(), inspectorHits);
+        drawDockBtn(g, font, mx, my, ix + iw - repW, cy, repW, 13, "▶", "anim:replay",
+                tr("Проиграть анимацию появления", "Replay entrance animation"), false, inspectorHits);
+        cy += 15;
+
+        g.drawString(font, tr("Цикл:", "Idle:"), ix, cy + 3, MUTED, false);
+        String iLbl = n.idleAnim.isEmpty() ? tr("нет", "none") : n.idleAnim;
+        drawDockBtn(g, font, mx, my, ix + 40, cy, Math.max(40, iw - 40), 13, iLbl, "anim:idle",
+                tr("Постоянная фоновая анимация элемента", "Continuous idle animation"),
+                !n.idleAnim.isEmpty(), inspectorHits);
+        cy += 15;
+
+        if ("list".equals(n.kind)) {
+            g.drawString(font, tr("Список:", "Rows:"), ix, cy + 3, MUTED, false);
+            String lLbl = n.listAnim.isEmpty() ? tr("нет", "none") : n.listAnim;
+            drawDockBtn(g, font, mx, my, ix + 40, cy, Math.max(40, iw - 40), 13, lLbl, "anim:list",
+                    tr("Плавная анимация перетекания между строками списка", "Smooth hover transition between list rows"),
+                    !n.listAnim.isEmpty(), inspectorHits);
+            cy += 15;
         }
         return cy;
     }
@@ -5455,6 +5610,27 @@ public final class StudioGuiEditor {
             syncLiveIfNeeded(doc);
             return;
         }
+        if (id.startsWith("anim:") && sel != null) {
+            String sub = id.substring("anim:".length());
+            String aKey = "stu:" + activeScreenIdx + ":" + sel.id + ":" + sel.kind + ":" + sel.x + ":" + sel.y;
+            if ("replay".equals(sub)) {
+                UiAnimEngine.resetEnterTime(aKey);
+                return;
+            }
+            pushUndo();
+            boolean prev = Screen.hasShiftDown();
+            switch (sub) {
+                case "hover" -> sel.hoverAnim = cycleAnim(UiAnimEngine.HOVER_ANIMS, sel.hoverAnim, prev);
+                case "enter" -> {
+                    sel.enterAnim = cycleAnim(UiAnimEngine.ENTER_ANIMS, sel.enterAnim, prev);
+                    UiAnimEngine.resetEnterTime(aKey);
+                }
+                case "idle" -> sel.idleAnim = cycleAnim(UiAnimEngine.IDLE_ANIMS, sel.idleAnim, prev);
+                case "list" -> sel.listAnim = cycleAnim(UiAnimEngine.LIST_ANIMS, sel.listAnim, prev);
+            }
+            syncLiveIfNeeded(doc);
+            return;
+        }
         if (id.startsWith("font_drop:") && sel != null) {
             String[] p = id.substring("font_drop:".length()).split(":");
             if (p.length == 3) {
@@ -5827,6 +6003,13 @@ public final class StudioGuiEditor {
                     if (scr.targetClause.startsWith("for ")) {
                         scr.targetClause = "to " + scr.targetClause.substring(4);
                     }
+                    dirtyOnCanvas = true;
+                    syncLiveIfNeeded(doc);
+                }
+            }
+            case "scr:toggle_dim" -> {
+                if (scr != null && !scr.isHud) {
+                    scr.dimBackground = !scr.dimBackground;
                     dirtyOnCanvas = true;
                     syncLiveIfNeeded(doc);
                 }
@@ -6702,6 +6885,16 @@ public final class StudioGuiEditor {
 
     private static boolean hover(int mx, int my, int x, int y, int w, int h) {
         return mx >= x && my >= y && mx < x + w && my < y + h;
+    }
+
+    private static String cycleAnim(List<String> list, String current, boolean prev) {
+        if (list.isEmpty()) return "";
+        String cur = (current == null || current.isEmpty()) ? "none" : current;
+        int idx = list.indexOf(cur);
+        if (idx < 0) idx = 0;
+        int nextIdx = prev ? (idx - 1 + list.size()) % list.size() : (idx + 1) % list.size();
+        String next = list.get(nextIdx);
+        return "none".equals(next) ? "" : next;
     }
 
     private static void border(GuiGraphics g, int x, int y, int w, int h, int color) {

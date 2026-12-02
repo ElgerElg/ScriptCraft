@@ -125,8 +125,9 @@
         '<div class="ide-acc-body">' +
         (e.syntax.length > 1
           ? '<div class="ide-syn-list">' + e.syntax.map(function (s, i) {
-              return '<div class="ide-syn-row"><span class="ide-syn-idx">' + (i + 1) + '</span><code>' + mark(s, ts) + '</code>' +
-                '<button class="syntax-copy" type="button" data-copy-syntax="' + SC.esc(s) + '" title="' + SC.esc(SC.t("copy")) + '">⧉</button></div>';
+              var ls = SC.localizeSyntax(s);
+              return '<div class="ide-syn-row"><span class="ide-syn-idx">' + (i + 1) + '</span><code>' + mark(ls, ts) + '</code>' +
+                '<button class="syntax-copy" type="button" data-copy-syntax="' + SC.esc(ls) + '" title="' + SC.esc(SC.t("copy")) + '">⧉</button></div>';
             }).join("") + "</div>"
           : "") +
         '<div class="desc ide-focus-desc">' + SC.readable(SC.tr(e.desc)) + "</div>" +
@@ -138,15 +139,16 @@
           : "") +
         "</div>";
     }
+    var syn0 = SC.localizeSyntax(e.syntax[0]);
     return '<article class="ide-acc' + (isOpen ? " open" : "") + (isSel ? " on" : "") + '" id="' + e.id + '" data-entry="' + e.id + '">' +
       '<div class="ide-acc-head" data-toggle="' + e.id + '">' +
       '<span class="ide-acc-chev">▸</span>' +
       "<h3>" + mark(SC.tr(e.name), ts) + "</h3>" +
       '<span class="badge c-' + e.category + '">' + (CAT_ICONS[e.category] || "") + " " + SC.esc(SC.tr(cat)) + "</span>" +
       '<span class="since' + (e.since === DATA.version ? " is-new" : "") + '">' + SC.esc(SC.t("card.since", { v: e.since })) + "</span>" +
-      '<button class="syntax-copy ide-head-copy" type="button" data-copy-syntax="' + SC.esc(e.syntax[0]) + '" title="' + SC.esc(SC.t("copy")) + '">⧉</button>' +
+      '<button class="syntax-copy ide-head-copy" type="button" data-copy-syntax="' + SC.esc(syn0) + '" title="' + SC.esc(SC.t("copy")) + '">⧉</button>' +
       "</div>" +
-      '<div class="ide-acc-syn" data-toggle="' + e.id + '"><code>' + mark(e.syntax[0], ts) + "</code></div>" +
+      '<div class="ide-acc-syn" data-toggle="' + e.id + '"><code>' + mark(syn0, ts) + "</code></div>" +
       body +
       "</article>";
   }
@@ -166,7 +168,7 @@
       ? "config.toml"
       : (e.id.replace(/^(event|eff|cond|expr|struct|target|screen|hud|cmd|cfg)-/, "") + ".sc");
     var lang = e.category === "config" ? "toml" : "sc";
-    var exText = SC.tr(e.example);
+    var exText = SC.localizeCode(e.example);
     var lines = String(exText || "").replace(/\r\n/g, "\n").split("\n");
     var nums = lines.map(function (_, i) { return "<span>" + (i + 1) + "</span>"; }).join("");
     var hl = SC.highlight ? SC.highlight(exText, lang) : SC.esc(exText);

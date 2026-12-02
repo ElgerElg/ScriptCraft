@@ -306,6 +306,7 @@ public final class ClientHud {
         WAYPOINTS.clear();
         DAMAGE_ARCS.clear();
         ElementRenderer.clearBarAnims();
+        UiAnimEngine.clearScreenStates("hud:");
         activeVignette = null;
         activeCrosshair = null;
         flashDurMs = 0;
@@ -376,6 +377,20 @@ public final class ClientHud {
                 graphics.pose().translate(shakeX, shakeY, 0f);
             }
 
+            List<ScreenElement> activeHudElements = new ArrayList<>(sorted.size());
+            for (HudEntry he : sorted) {
+                activeHudElements.add(he.element());
+            }
+            float hudScale = ElementRenderer.computeResponsiveScale(mc.font, activeHudElements, width, height, true);
+            int hudVw = hudScale == 1.0f ? width : Math.max(1, Math.round(width / hudScale));
+            int hudVh = hudScale == 1.0f ? height : Math.max(1, Math.round(height / hudScale));
+            boolean pushedHudScale = hudVw != width || hudVh != height;
+            if (pushedHudScale) {
+                graphics.pose().pushPose();
+                graphics.pose().scale((float) width / (float) hudVw, (float) height / (float) hudVh, 1.0f);
+            }
+
+            long nowNs = System.nanoTime();
             float z = 0f;
             for (HudEntry entry : sorted) {
                 boolean negative = entry.element().layout().layer() < 0;
@@ -390,6 +405,15 @@ public final class ClientHud {
                 float extraRot = 0f;
                 float grpDx = 0f, grpDy = 0f;
 
+                String enterAnim = ScreenMeta.enterAnim(el);
+                String idleAnim = ScreenMeta.idleAnim(el);
+                UiAnimEngine.Transform uiTr = UiAnimEngine.compute("hud:" + entry.id(), "", enterAnim, idleAnim, false, now, nowNs);
+                alpha *= uiTr.alpha();
+                extraScale *= uiTr.scale();
+                extraRot += uiTr.rotDeg();
+                grpDx += uiTr.dx();
+                grpDy += uiTr.dy();
+
                 if (elTw != null) {
                     if (elTw.hasPos) {
                         el = ScreenMeta.withPosition(el, Math.round(elTw.curX(now)), Math.round(elTw.curY(now)));
@@ -400,8 +424,8 @@ public final class ClientHud {
                 }
                 if (grTw != null) {
                     if (grTw.hasPos) {
-                        grpDx = grTw.curX(now);
-                        grpDy = grTw.curY(now);
+                        grpDx += grTw.curX(now);
+                        grpDy += grTw.curY(now);
                     }
                     alpha *= grTw.curAlpha(now);
                     extraScale *= grTw.curScale(now);
@@ -413,12 +437,14 @@ public final class ClientHud {
 
                 graphics.pose().pushPose();
                 graphics.pose().translate(grpDx, grpDy, z);
+                Layout l = el.layout();
+                int ew = Math.max(1, l.width());
+                int eh = Math.max(1, l.height());
+                int ex = l.anchor().resolveX(hudVw, ew, l.x());
+                int ey = l.anchor().resolveY(hudVh, eh, l.y());
                 if (Math.abs(extraScale - 1f) > 0.001f || Math.abs(extraRot) > 0.01f) {
-                    Layout l = el.layout();
-                    int ew = Math.max(1, l.width());
-                    int eh = Math.max(1, l.height());
-                    float cx = l.anchor().resolveX(width, ew, l.x()) + ew * 0.5f;
-                    float cy = l.anchor().resolveY(height, eh, l.y()) + eh * 0.5f;
+                    float cx = ex + ew * 0.5f;
+                    float cy = ey + eh * 0.5f;
                     graphics.pose().translate(cx, cy, 0f);
                     if (Math.abs(extraRot) > 0.01f) {
                         graphics.pose().mulPose(Axis.ZP.rotationDegrees(extraRot));
@@ -434,7 +460,11 @@ public final class ClientHud {
                     RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
                 }
                 try {
-                    ElementRenderer.render(graphics, mc.font, el, width, height, -1, -1);
+                    ElementRenderer.render(graphics, mc.font, el, hudVw, hudVh, -1, -1);
+                    if (!idleAnim.isEmpty()) {
+                        UiAnimEngine.drawPostOverlay(graphics, "", idleAnim, ScreenMeta.isNanoVg(el),
+                                ex, ey, ew, eh, l.color(), uiTr, nowNs);
+                    }
                 } finally {
                     if (alpha < 0.995f) {
                         ElementRenderer.setAlphaMultiplier(1f);
@@ -445,6 +475,9 @@ public final class ClientHud {
                 if (ElementRenderer.drawsItem(el)) {
                     z = Math.min(z + ElementRenderer.ITEM_Z_STEP, ElementRenderer.MAX_Z);
                 }
+            }
+            if (pushedHudScale) {
+                graphics.pose().popPose();
             }
             if (pushedShake) {
                 graphics.pose().popPose();
