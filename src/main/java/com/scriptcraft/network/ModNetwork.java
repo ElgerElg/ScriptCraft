@@ -33,7 +33,8 @@ public final class ModNetwork {
     // 22: lore, glow и customDamage в таблицах define предметов и блоков + полное &-форматирование цветов.
     // 23: синхронизация define entity в Bindings.Snapshot для клиентского 3D-превью мобов в экранах и Студии.
     // 24: профайлер технических метрик сервера + Explorer 2.0 (Presence, TreeSnapshot, блокировки и корзина).
-    private static final String PROTOCOL_VERSION = "24";
+    // 25: v1.2.0 (формы/динамические блоки/редстоун/напитки/яйца/зажатие ПКМ + чанковая раздача ResourceRequest/Manifest + GZIP Snapshot).
+    private static final String PROTOCOL_VERSION = "25";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),

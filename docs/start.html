@@ -419,12 +419,12 @@
               <ul class="l-ru">
                 <li><code>syncResourcesToClients = true</code> — передаёт клиентам только новые или изменённые текстуры, модели и <code>.ogg</code> звуки через канал мода.</li>
                 <li><code>disableVanillaResourcePackPrompt = true</code> — убирает лишнее ванильное окно «Установить ресурспак сервера?».</li>
-                <li><code>maxResourceSizeMb = 32</code> — лимит общего объёма синхронизируемых ассетов.</li>
+                <li><code>maxResourceSizeMb = 256</code> — лимит общего объёма синхронизируемых ассетов.</li>
               </ul>
               <ul class="l-en">
                 <li><code>syncResourcesToClients = true</code> — delta-syncs textures, 3D models, and <code>.ogg</code> audio into <code>scriptcraft/cache/assets</code>.</li>
                 <li><code>disableVanillaResourcePackPrompt = true</code> — suppresses redundant vanilla server resource-pack prompts.</li>
-                <li><code>maxResourceSizeMb = 32</code> — max total synced asset size cap.</li>
+                <li><code>maxResourceSizeMb = 256</code> — max total synced asset size cap.</li>
               </ul>
             </div>
 
@@ -478,7 +478,7 @@
     syncResourcesToClients = true
     # Скрывать лишнее ванильное окно запроса серверного ресурспака
     disableVanillaResourcePackPrompt = true
-    maxResourceSizeMb = 32
+    maxResourceSizeMb = 256
     resourceChunkSizeKb = 256
 
 [effectCommands]

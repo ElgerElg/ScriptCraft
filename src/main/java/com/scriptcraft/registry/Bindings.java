@@ -39,8 +39,9 @@ public final class Bindings {
     public static final class Snapshot {
         public static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of());
         /** Защита от мусорных пакетов. */
-        private static final int MAX_TEXT = 256;
-        private static final int MAX_REAL = 8192;
+        private static final int MAX_TEXT = 4096;
+        private static final int MAX_REAL = 32768;
+        private static final int MAX_SNAPSHOT_COMPRESSED_BYTES = 960 * 1024;
 
         private final BlockDefinition[] blocks = new BlockDefinition[ScriptRegistries.BLOCK_SLOTS];
         private final ItemDefinition[] items = new ItemDefinition[ScriptRegistries.ITEM_SLOTS];
@@ -335,6 +336,24 @@ public final class Bindings {
         // ------------------------------------------------------------------ сеть
 
         public void encode(FriendlyByteBuf buf) {
+            FriendlyByteBuf raw = new FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+            try {
+                encodeRaw(raw);
+                byte[] plain = new byte[raw.readableBytes()];
+                raw.readBytes(plain);
+                java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                try (java.util.zip.GZIPOutputStream gz = new java.util.zip.GZIPOutputStream(baos)) {
+                    gz.write(plain);
+                }
+                buf.writeByteArray(baos.toByteArray());
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("Failed to compress Bindings.Snapshot", e);
+            } finally {
+                raw.release();
+            }
+        }
+
+        private void encodeRaw(FriendlyByteBuf buf) {
             buf.writeVarInt(blockSlots.size());
             for (int slot : blockSlots.values()) {
                 buf.writeVarInt(slot);
@@ -353,7 +372,24 @@ public final class Bindings {
             entities.values().forEach(d -> writeEntity(buf, d));
         }
 
-        public static Snapshot decode(FriendlyByteBuf buf) {
+        public static Snapshot decode(FriendlyByteBuf outerBuf) {
+            byte[] compressed = outerBuf.readByteArray(MAX_SNAPSHOT_COMPRESSED_BYTES);
+            byte[] plain;
+            try (java.util.zip.GZIPInputStream gz = new java.util.zip.GZIPInputStream(
+                    new java.io.ByteArrayInputStream(compressed))) {
+                plain = gz.readAllBytes();
+            } catch (java.io.IOException e) {
+                throw new IllegalArgumentException("Failed to decompress Bindings.Snapshot", e);
+            }
+            FriendlyByteBuf buf = new FriendlyByteBuf(io.netty.buffer.Unpooled.wrappedBuffer(plain));
+            try {
+                return decodeRaw(buf);
+            } finally {
+                buf.release();
+            }
+        }
+
+        private static Snapshot decodeRaw(FriendlyByteBuf buf) {
             Map<Integer, BlockDefinition> b = new LinkedHashMap<>();
             int n = checkCount(buf.readVarInt(), ScriptRegistries.BLOCK_SLOTS);
             for (int k = 0; k < n; k++) {

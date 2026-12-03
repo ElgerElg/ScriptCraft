@@ -83,10 +83,10 @@ public final class ResourceSync {
         QUEUES.clear();
     }
 
-    /** Вход игрока: отправляем манифест. */
+    /** Вход игрока: отправляем манифест (автоматически режется на пачки <= 3000 записей). */
     public static void onLogin(ServerPlayer player) {
         if (ScriptCraftConfig.syncResourcesToClients()) {
-            ModNetwork.sendTo(player, ResourceIndex.manifest());
+            com.scriptcraft.network.ResourceManifestPacket.sendChunkedToClient(player, ResourceIndex.manifestEntries());
         }
     }
 
@@ -103,8 +103,9 @@ public final class ResourceSync {
         String error = ResourceIndex.rescan();
         QUEUES.clear(); // старые куски могли устареть
         if (ScriptCraftConfig.syncResourcesToClients()) {
+            var all = ResourceIndex.manifestEntries();
             for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-                ModNetwork.sendTo(p, ResourceIndex.manifest());
+                com.scriptcraft.network.ResourceManifestPacket.sendChunkedToClient(p, all);
             }
         }
         return error;

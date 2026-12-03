@@ -1,6 +1,7 @@
 package com.scriptcraft.network;
 
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
@@ -11,18 +12,40 @@ import java.util.function.Supplier;
 
 /**
  * Сервер -> клиент: список ресурсов сервера (путь + SHA-1 + размер).
- * Клиент сравнивает его со своим кэшем scriptcraft/cache/ и запрашивает только недостающие/изменённые файлы.
+ * Автоматически разбивается на части по <= 3000 записей (~330 КБ), чтобы никогда не превысить S2C лимит 1 МБ.
  */
-public record ResourceManifestPacket(List<Entry> entries) {
-    /** Максимум файлов в манифесте (защита от огромного пакета; лимит пакета сервер->клиент — 1 МБ). */
-    public static final int MAX_ENTRIES = 8000;
+public record ResourceManifestPacket(int partIndex, int partTotal, List<Entry> entries) {
+    /** Максимум файлов в общем индексе ресурсов сервера. */
+    public static final int MAX_ENTRIES = 100_000;
+    /** Максимум записей в одной сетевой пачке манифеста (~330 КБ << 1 МБ). */
+    public static final int ENTRIES_PER_PART = 3000;
     public static final int MAX_PATH = 256;
+
+    public ResourceManifestPacket(List<Entry> entries) {
+        this(0, 1, entries);
+    }
 
     /** @param path путь от корня ресурсов: assets/<ns>/... */
     public record Entry(String path, String sha1, int size) {
     }
 
+    public static void sendChunkedToClient(ServerPlayer player, List<Entry> allEntries) {
+        if (player == null) return;
+        if (allEntries == null || allEntries.isEmpty()) {
+            ModNetwork.sendTo(player, new ResourceManifestPacket(0, 1, List.of()));
+            return;
+        }
+        int total = (allEntries.size() + ENTRIES_PER_PART - 1) / ENTRIES_PER_PART;
+        for (int i = 0; i < total; i++) {
+            int from = i * ENTRIES_PER_PART;
+            int to = Math.min(allEntries.size(), from + ENTRIES_PER_PART);
+            ModNetwork.sendTo(player, new ResourceManifestPacket(i, total, allEntries.subList(from, to)));
+        }
+    }
+
     public void encode(FriendlyByteBuf buf) {
+        buf.writeVarInt(partIndex);
+        buf.writeVarInt(partTotal);
         buf.writeVarInt(entries.size());
         for (Entry e : entries) {
             buf.writeUtf(e.path(), MAX_PATH);
@@ -32,19 +55,22 @@ public record ResourceManifestPacket(List<Entry> entries) {
     }
 
     public static ResourceManifestPacket decode(FriendlyByteBuf buf) {
+        int partIdx = Math.max(0, buf.readVarInt());
+        int partTot = Math.max(1, buf.readVarInt());
         int count = buf.readVarInt();
-        if (count < 0 || count > MAX_ENTRIES) {
-            throw new IllegalArgumentException("Too many resource entries: " + count);
+        if (count < 0 || count > ENTRIES_PER_PART + 64) {
+            throw new IllegalArgumentException("Too many resource entries in manifest part: " + count);
         }
         List<Entry> list = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             list.add(new Entry(buf.readUtf(MAX_PATH), buf.readUtf(40), buf.readVarInt()));
         }
-        return new ResourceManifestPacket(list);
+        return new ResourceManifestPacket(partIdx, partTot, list);
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.scriptcraft.client.ClientResources.onManifest(entries));
+        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
+                com.scriptcraft.client.ClientResources.onManifestPart(partIndex, partTotal, entries));
         ctx.get().setPacketHandled(true);
     }
 }

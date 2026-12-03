@@ -116,7 +116,7 @@ public final class ScriptCraftConfig {
 
         RESOURCE_MAX_MB = b.comment("Max total size of synced assets in MB (server and client both check it)",
                         "Максимальный общий размер синхронизируемых ресурсов в МБ (проверяют и сервер, и клиент)")
-                .defineInRange("maxResourceSizeMb", 32, 1, 512);
+                .defineInRange("maxResourceSizeMb", 256, 1, 2048);
 
         RESOURCE_CHUNK_KB = b.comment("Size of one network chunk in KB (packet limit is 1 MB)",
                         "Размер одного сетевого куска в КБ (лимит пакета 1 МБ)")
@@ -304,7 +304,7 @@ public final class ScriptCraftConfig {
     }
 
     public static int maxResourceSizeMb() {
-        return safe(RESOURCE_MAX_MB::get, 32);
+        return safe(RESOURCE_MAX_MB::get, 256);
     }
 
     public static int resourceChunkSizeKb() {

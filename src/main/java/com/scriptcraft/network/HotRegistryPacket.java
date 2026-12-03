@@ -20,7 +20,7 @@ public record HotRegistryPacket(
         List<DynamicRegistryManager.HotEntry> entries,
         Bindings.Snapshot snapshot
 ) {
-    private static final int MAX_ENTRIES = 2048;
+    private static final int MAX_ENTRIES = 16384;
 
     public static void encode(HotRegistryPacket p, FriendlyByteBuf buf) {
         int count = Math.min(MAX_ENTRIES, p.entries.size());

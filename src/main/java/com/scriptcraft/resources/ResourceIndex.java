@@ -112,12 +112,16 @@ public final class ResourceIndex {
         return totalBytes;
     }
 
-    public static ResourceManifestPacket manifest() {
-        List<ResourceManifestPacket.Entry> list = new ArrayList<>();
+    public static List<ResourceManifestPacket.Entry> manifestEntries() {
+        List<ResourceManifestPacket.Entry> list = new ArrayList<>(entries.size());
         for (Entry e : entries.values()) {
             list.add(new ResourceManifestPacket.Entry(e.path(), e.sha1(), e.data().length));
         }
-        return new ResourceManifestPacket(list);
+        return list;
+    }
+
+    public static ResourceManifestPacket manifest() {
+        return new ResourceManifestPacket(manifestEntries());
     }
 
     public static String sha1(byte[] data) {

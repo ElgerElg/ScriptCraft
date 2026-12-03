@@ -67,8 +67,30 @@ public final class ClientResources {
     private static int totalBatchFiles = 0;
     private static long totalBatchBytes = 0L;
     private static long finishedBatchBytes = 0L;
+    /** Накопитель многочастного манифеста (если файлов > 3000). */
+    private static final List<ResourceManifestPacket.Entry> MANIFEST_ACCUM = new ArrayList<>();
 
     private ClientResources() {
+    }
+
+    /** Приём одной сетевой части манифеста с сервера и сборка полного списка. */
+    public static void onManifestPart(int partIndex, int partTotal, List<ResourceManifestPacket.Entry> partEntries) {
+        if (partTotal <= 1) {
+            MANIFEST_ACCUM.clear();
+            onManifest(partEntries);
+            return;
+        }
+        if (partIndex <= 0) {
+            MANIFEST_ACCUM.clear();
+        }
+        if (MANIFEST_ACCUM.size() + partEntries.size() <= ResourceManifestPacket.MAX_ENTRIES) {
+            MANIFEST_ACCUM.addAll(partEntries);
+        }
+        if (partIndex + 1 >= partTotal) {
+            List<ResourceManifestPacket.Entry> full = new ArrayList<>(MANIFEST_ACCUM);
+            MANIFEST_ACCUM.clear();
+            onManifest(full);
+        }
     }
 
     /** Манифест с сервера: сравниваем с кэшем и запрашиваем недостающее. */
@@ -118,7 +140,7 @@ public final class ClientResources {
         }
         ClientLoadScreenRenderer.onPlayDownloadProgress(0, totalBatchFiles, 0.0f, request.get(0));
         ScriptCraft.LOGGER.info("[ScriptCraft] Запрашиваю у сервера {} файлов ресурсов", request.size());
-        ModNetwork.sendToServer(new ResourceRequestPacket(request));
+        ResourceRequestPacket.sendChunkedToServer(request);
     }
 
     /** Кусок файла: собираем, проверяем SHA-1, пишем в кэш. */
@@ -174,6 +196,7 @@ public final class ClientResources {
 
     /** Выход из мира: забываем недокачанное (уже записанные файлы остаются в кэше). */
     public static void reset() {
+        MANIFEST_ACCUM.clear();
         PENDING.clear();
         BUFFERS.clear();
         RECEIVED.clear();
