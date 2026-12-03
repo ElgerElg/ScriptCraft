@@ -56,6 +56,11 @@ final class SimpleProgram implements ScriptProgram {
     }
 
     @Override
+    public Map<String, com.scriptcraft.script.parser.TabDefinition> tabs() {
+        return parsed.tabs();
+    }
+
+    @Override
     public Set<String> commandNames() {
         return parsed.commands().keySet();
     }

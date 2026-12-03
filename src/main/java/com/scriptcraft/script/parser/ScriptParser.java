@@ -90,6 +90,7 @@ public final class ScriptParser {
     private final Map<String, BlockDefinition> blocks = new LinkedHashMap<>();
     private final Map<String, ItemDefinition> items = new LinkedHashMap<>();
     private final Map<String, EntityDefinition> entities = new LinkedHashMap<>();
+    private final Map<String, TabDefinition> tabs = new LinkedHashMap<>();
     private final List<PeriodHandler> periods = new ArrayList<>();
     private final Map<String, FunctionDefinition> functions = new LinkedHashMap<>();
     private final List<String> errors = new ArrayList<>();
@@ -98,6 +99,9 @@ public final class ScriptParser {
     private String currentFile = "?";
     /** Текущее пространство имён для define (сбрасывается на scriptcraft в начале каждого файла). */
     private String currentNamespace = ScriptCraft.MODID;
+    /** Текущая вкладка креатива по умолчанию для define в этом файле (null = вкладка ScriptCraft). */
+    @Nullable
+    private String currentTab = null;
     /** Заготовки файла: {@name} подставляется в текст до разбора строк. */
     private final Map<String, String> options = new LinkedHashMap<>();
     private static final Pattern OPTION_REF = Pattern.compile("\\{@([A-Za-z0-9_-]+)}");
@@ -106,6 +110,7 @@ public final class ScriptParser {
         for (ScriptSource source : sources) {
             currentFile = source.fileName();
             currentNamespace = ScriptCraft.MODID;
+            currentTab = null;
             try {
                 parseFile(preprocess(source.lines()));
             } catch (RuntimeException e) {
@@ -113,7 +118,7 @@ public final class ScriptParser {
             }
         }
         return new ParseResult(events, commands, List.copyOf(blocks.values()), List.copyOf(items.values()),
-                Map.copyOf(entities), List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
+                Map.copyOf(entities), Map.copyOf(tabs), List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
     }
 
     /**
@@ -198,6 +203,21 @@ public final class ScriptParser {
                 }
                 if (end > i + 1) {
                     error(lines.get(i + 1), "у 'namespace' не бывает вложенных строк: пишите define без отступа ниже");
+                }
+                i = end;
+                continue;
+            }
+            if (line.indent() == 0 && (lowerText.startsWith("tab ") || lowerText.startsWith("creative_tab "))) {
+                String rawTab = line.text().substring(line.text().indexOf(' ') + 1).strip();
+                if (rawTab.endsWith(":")) {
+                    rawTab = rawTab.substring(0, rawTab.length() - 1).strip();
+                }
+                if ((rawTab.startsWith("\"") && rawTab.endsWith("\"")) || (rawTab.startsWith("'") && rawTab.endsWith("'"))) {
+                    rawTab = rawTab.substring(1, rawTab.length() - 1).strip();
+                }
+                currentTab = resolveAndEnsureTab(currentNamespace, rawTab);
+                if (end > i + 1) {
+                    error(lines.get(i + 1), "у директивы 'tab' не бывает вложенных строк: свойства вкладки задаются через 'define tab <id>:'");
                 }
                 i = end;
                 continue;
@@ -362,6 +382,38 @@ public final class ScriptParser {
             return;
         }
 
+        if (lower.startsWith("define tab ") || lower.startsWith("define creative_tab ")) {
+            int pfx = lower.startsWith("define creative_tab ") ? 20 : 11;
+            String raw = lower.substring(pfx).strip();
+            String ns = currentNamespace;
+            String path = raw;
+            int colon = raw.indexOf(':');
+            if (colon >= 0) {
+                ns = raw.substring(0, colon).strip();
+                path = raw.substring(colon + 1).strip();
+                String problem = namespaceProblem(ns);
+                if (problem != null) {
+                    error(headerLine, problem);
+                    return;
+                }
+            }
+            if (!ID.matcher(path).matches()) {
+                error(headerLine, "некорректный id вкладки '" + path + "' (только строчные a-z, 0-9, _ . -)");
+                return;
+            }
+            String id = ns + ":" + path;
+            Map<String, String> props = parseProperties(body);
+            String title = props.getOrDefault("name", props.get("title"));
+            String icon = props.get("icon");
+            if (icon != null && !icon.isBlank()) {
+                String ic = icon.strip().toLowerCase(Locale.ROOT);
+                icon = ic.contains(":") ? ic : (ns + ":" + ic);
+            }
+            boolean searchBar = boolProp(props, "search") || boolProp(props, "searchable");
+            tabs.put(id, new TabDefinition(id, title, icon, searchBar));
+            return;
+        }
+
         if (lower.startsWith("define entity ") || lower.startsWith("define mob ") || lower.startsWith("define boss ")) {
             int pfx = lower.startsWith("define entity ") ? 14 : 12;
             String raw = lower.substring(pfx).strip();
@@ -454,6 +506,8 @@ public final class ScriptParser {
                                     ? (baseEntName + " &7(Яйцо призыва)")
                                     : null;
                         }
+                        String eggTabRaw = props.getOrDefault("spawn_egg_tab", props.getOrDefault("tab", props.get("creative_tab")));
+                        String eggTab = eggTabRaw != null ? resolveAndEnsureTab(ns, eggTabRaw) : currentTab;
                         items.put(eggId, new ItemDefinition(
                                 eggId, eggName, 64, false, "common", "spawn_egg",
                                 0, 0f, false, "iron", 0, 0, 0f,
@@ -461,7 +515,7 @@ public final class ScriptParser {
                                 props.get("spawn_egg_lore"), false, -1f,
                                 0, null, 0, 0f, null, "", false,
                                 null, ItemDefinition.VIEW_ALL, null, ItemDefinition.VIEW_THIRD_PERSON,
-                                null, null, id, eggCols[0], eggCols[1]));
+                                null, null, id, eggCols[0], eggCols[1], eggTab));
                     }
                 }
             } catch (NumberFormatException e) {
@@ -557,12 +611,14 @@ public final class ScriptParser {
                     float geoScale = floatProp(props, "scale", 1.0f);
                     String lore = props.get("lore");
                     boolean glow = boolProp(props, "glow");
+                    String tabRaw = props.getOrDefault("tab", props.get("creative_tab"));
+                    String blockTab = tabRaw != null ? resolveAndEnsureTab(ns, tabRaw) : currentTab;
 
                     BlockDefinition mainBlock = new BlockDefinition(id, props.get("name"),
                             hardness, resistance, sound, light, reqTool, facing, render, full,
                             friction, speed, jump, boolProp(props, "gravity"), collision, Math.max(0, burn), Math.max(0, spread),
                             geoModel, props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
-                            shape, redstonePower, dynamic, dynamicClick, hitbox, baseTex);
+                            shape, redstonePower, dynamic, dynamicClick, hitbox, baseTex, blockTab);
                     blocks.put(id, mainBlock);
 
                     // Единое объявление нескольких форм одного блока: forms: slab, stairs, vertical_slab, pane, slope
@@ -607,7 +663,7 @@ public final class ScriptParser {
                                     hardness, resistance, sound, light, reqTool, varFacing, varRender, Boolean.FALSE,
                                     friction, speed, jump, false, collision, Math.max(0, burn), Math.max(0, spread),
                                     mainBlock.isGeo() ? geoModel : "", props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
-                                    parsedForm, redstonePower, dynamic, dynamicClick, null, inheritedBaseTex));
+                                    parsedForm, redstonePower, dynamic, dynamicClick, null, inheritedBaseTex, blockTab));
                         }
                     }
                 } else {
@@ -697,6 +753,9 @@ public final class ScriptParser {
                         eggCols[1] = parseSingleHexColor(props.get("secondary_color"), eggCols[1]);
                     }
 
+                    String itemTabRaw = props.getOrDefault("tab", props.get("creative_tab"));
+                    String itemTab = itemTabRaw != null ? resolveAndEnsureTab(ns, itemTabRaw) : currentTab;
+
                     items.put(id, new ItemDefinition(id, props.get("name"), stack, boolProp(props, "fire_resistant"),
                             props.getOrDefault("rarity", "common").toLowerCase(Locale.ROOT),
                             type, Math.max(0, Math.min(20, (int) floatProp(props, "nutrition", 4))),
@@ -710,7 +769,7 @@ public final class ScriptParser {
                             props.get("lore"), boolProp(props, "glow"), customDamage,
                             useDuration, returnItem, cooldownTicks, healAmount, consumeEffects,
                             useAnim, hold, holdGeoAnim, holdGeoView, holdPlayerAnim, holdPlayerView,
-                            releaseGeoAnim, releasePlayerAnim, spawnEntity, eggCols[0], eggCols[1]));
+                            releaseGeoAnim, releasePlayerAnim, spawnEntity, eggCols[0], eggCols[1], itemTab));
                 }
             } catch (NumberFormatException e) {
                 error(headerLine, "неверное число в свойствах: " + e.getMessage());
@@ -906,6 +965,15 @@ public final class ScriptParser {
             return "namespace '" + ns + "' зарезервирован (minecraft, forge, neoforge, c)";
         }
         return null;
+    }
+
+    @Nullable
+    private String resolveAndEnsureTab(String defaultNs, @Nullable String raw) {
+        String norm = TabDefinition.normalizeRef(defaultNs, raw);
+        if (norm != null && !"none".equals(norm) && !norm.startsWith("minecraft:")) {
+            tabs.putIfAbsent(norm, new TabDefinition(norm, null, null, false));
+        }
+        return norm;
     }
 
     private static boolean hasCyrillic(String s) {

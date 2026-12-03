@@ -567,8 +567,7 @@ define item othermod:gem:       # полный id в обход строки nam
   невозможен — пишите транслитом: `svoymod:rubinovyj_blok`, а русское название задайте через `name: "Рубиновый блок"`
   или в `lang/ru_ru.json`. Заглавные буквы приводятся к строчным.
 - Ресурсы такого блока ищутся в `assets/mymod/...` и `data/mymod/...` — кладите их в `scriptcraft/resources/` (см. ниже).
-- Пример: [`examples/scripts/ruby.sc`](../examples/scripts/ruby.sc) объявляет `example:ruby_block`/`example:ruby`
-  (модели, текстуры, названия — в `scriptcraft/resources/assets/example`, дроп и тег кирки — в `scriptcraft/resources/data`).
+- Ресурсы блока/предмета ищутся в `assets/mymod/...` и `data/mymod/...` — кладите их в `scriptcraft/resources/`.
   В jar мода своих блоков, предметов, моделей, текстур и рецептов нет.
 
 ### Текстуры, модели, дроп

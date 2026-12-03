@@ -37,6 +37,7 @@ public final class DefineCache {
 
     private static final Set<String> BLOCKS = new LinkedHashSet<>();
     private static final Set<String> ITEMS = new LinkedHashSet<>();
+    private static final Set<String> TABS = new LinkedHashSet<>();
     private static boolean loaded = false;
 
     private DefineCache() {
@@ -59,6 +60,7 @@ public final class DefineCache {
             JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
             read(root.getAsJsonArray("blocks"), BLOCKS);
             read(root.getAsJsonArray("items"), ITEMS);
+            read(root.getAsJsonArray("tabs"), TABS);
         } catch (IOException | RuntimeException e) {
             ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось прочитать {}: {}", file, e.getMessage());
         }
@@ -90,8 +92,17 @@ public final class DefineCache {
         return Collections.unmodifiableSet(new LinkedHashSet<>(ITEMS));
     }
 
-    /** Дописывает id (из MissingMappings при неудачном входе). true — файл изменился (нужен перезапуск клиента). */
+    public static synchronized Set<String> tabs() {
+        ensureLoaded();
+        return Collections.unmodifiableSet(new LinkedHashSet<>(TABS));
+    }
+
     public static synchronized boolean add(Collection<String> blockIds, Collection<String> itemIds) {
+        return add(blockIds, itemIds, java.util.List.of());
+    }
+
+    /** Дописывает id (из MissingMappings при неудачном входе). true — файл изменился (нужен перезапуск клиента). */
+    public static synchronized boolean add(Collection<String> blockIds, Collection<String> itemIds, Collection<String> tabIds) {
         ensureLoaded();
         boolean changed = false;
         for (String id : blockIds) {
@@ -104,10 +115,19 @@ public final class DefineCache {
                 changed |= ITEMS.add(id);
             }
         }
+        for (String id : tabIds) {
+            if (ID.matcher(id).matches() && TABS.size() < MAX_IDS) {
+                changed |= TABS.add(id);
+            }
+        }
         if (changed) {
             save();
         }
         return changed;
+    }
+
+    public static synchronized boolean replace(Collection<String> blockIds, Collection<String> itemIds) {
+        return replace(blockIds, itemIds, java.util.List.of());
     }
 
     /**
@@ -115,10 +135,11 @@ public final class DefineCache {
      * удаляет устаревшие/отключённые id (иначе лишние блоки клиента, которых нет на сервере,
      * ломают откат реестра Forge revertToFrozen при выходе/перезапуске сервера).
      */
-    public static synchronized boolean replace(Collection<String> blockIds, Collection<String> itemIds) {
+    public static synchronized boolean replace(Collection<String> blockIds, Collection<String> itemIds, Collection<String> tabIds) {
         ensureLoaded();
         Set<String> nextBlocks = new LinkedHashSet<>();
         Set<String> nextItems = new LinkedHashSet<>();
+        Set<String> nextTabs = new LinkedHashSet<>();
         for (String id : blockIds) {
             if (ID.matcher(id).matches() && nextBlocks.size() + nextItems.size() < MAX_IDS) {
                 nextBlocks.add(id);
@@ -129,13 +150,20 @@ public final class DefineCache {
                 nextItems.add(id);
             }
         }
-        if (nextBlocks.equals(BLOCKS) && nextItems.equals(ITEMS)) {
+        for (String id : tabIds) {
+            if (ID.matcher(id).matches() && nextTabs.size() < MAX_IDS) {
+                nextTabs.add(id);
+            }
+        }
+        if (nextBlocks.equals(BLOCKS) && nextItems.equals(ITEMS) && nextTabs.equals(TABS)) {
             return false;
         }
         BLOCKS.clear();
         BLOCKS.addAll(nextBlocks);
         ITEMS.clear();
         ITEMS.addAll(nextItems);
+        TABS.clear();
+        TABS.addAll(nextTabs);
         save();
         return true;
     }
@@ -147,8 +175,11 @@ public final class DefineCache {
         BLOCKS.forEach(b::add);
         JsonArray i = new JsonArray();
         ITEMS.forEach(i::add);
+        JsonArray t = new JsonArray();
+        TABS.forEach(t::add);
         root.add("blocks", b);
         root.add("items", i);
+        root.add("tabs", t);
         try {
             Files.createDirectories(file().getParent());
             Path tmp = file().resolveSibling("defines.json.tmp");

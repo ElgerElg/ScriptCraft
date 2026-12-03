@@ -139,6 +139,8 @@ public final class StudioAutocomplete {
         TOP_STRUCTURES.add(new Spec("define armor $0:", "define armor <ns:id>:", "DEF", COL_DEF, "3D Geo-броня / одежда", "define armor helmet chestplate leggings boots броня одежда"));
         TOP_STRUCTURES.add(new Spec("define block $0:", "define block <ns:id>:", "DEF", COL_DEF, "кастомный / 3D блок", "define block custom geo блок мебель"));
         TOP_STRUCTURES.add(new Spec("define entity $0:", "define entity <ns:id>:", "DEF", COL_DEF, "3D моб / босс / турель / декор", "define entity mob boss turret geo моб босс турель"));
+        TOP_STRUCTURES.add(new Spec("define tab $0:", "define tab <id>:", "DEF", COL_DEF, "своя вкладка креатива", "define tab creative_tab вкладка креатив"));
+        TOP_STRUCTURES.add(new Spec("tab $0", "tab <id>", "DEF", COL_DEF, "вкладка по умолчанию для файла", "tab creative_tab вкладка креатив"));
 
         // ==================== УПРАВЛЕНИЕ ПОТОКОМ ====================
         flow("if $0:", "if <условие>:", "ветвление", "if условие");
@@ -540,6 +542,9 @@ public final class StudioAutocomplete {
         defp("hold_player_view: third_person", "вид анимации игрока (third_person/first_person/all)");
         defp("release_geo_animation: \"$0\"", "GeckoLib-анимация при отпускании ПКМ");
         defp("release_player_animation: \"$0\"", "PlayerAnimator-анимация при отпускании ПКМ");
+        defp("tab: \"$0\"", "вкладка креатива (свой id / building_blocks / combat / none)");
+        defp("icon: \"$0\"", "предмет-иконка для define tab");
+        defp("search: true", "добавить строку поиска в define tab");
     }
 
     private static void ev(String tpl, String hint, String search) {

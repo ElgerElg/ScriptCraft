@@ -80,6 +80,8 @@ public final class ScriptRegistries {
     private static final Map<String, Block> DYNAMIC_BLOCKS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String, Item> DYNAMIC_BLOCK_ITEMS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String, Item> DYNAMIC_ITEMS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Set<String> PENDING_TABS = new java.util.LinkedHashSet<>();
+    private static final Map<String, CreativeModeTab> CUSTOM_TABS = new java.util.concurrent.ConcurrentHashMap<>();
 
     public static final RegistryObject<BlockEntityType<ScriptBlockEntity>> SCRIPT_BLOCK_ENTITY =
             BLOCK_ENTITIES.register("script_block_entity", () -> new BlockEntityType<>(ScriptBlockEntity::new, Set.of(), null) {
@@ -129,38 +131,125 @@ public final class ScriptRegistries {
     public static final RegistryObject<CreativeModeTab> TAB = TABS.register("scripted", () -> CreativeModeTab.builder()
             .title(Component.translatable("itemGroup.scriptcraft"))
             .icon(() -> new ItemStack(Items.WRITABLE_BOOK))
-            .displayItems((params, output) -> {
-                Bindings.Snapshot b = Bindings.current();
-                b.realBlocks().keySet().forEach(id -> {
-                    Item item = realBlockItem(id);
-                    if (item != null && item != Items.AIR) {
-                        output.accept(item);
-                    }
-                });
-                if (hasLegacyPool()) {
-                    b.blockSlots().values().forEach(slot -> {
-                        if (b.block(slot) != null) {
-                            Item bi = blockItem(slot);
-                            if (bi != null) output.accept(bi);
-                        }
-                    });
-                }
-                b.realItems().keySet().forEach(id -> {
-                    Item item = realItem(id);
-                    if (item != null && item != Items.AIR) {
-                        output.accept(item);
-                    }
-                });
-                if (hasLegacyPool()) {
-                    b.itemSlots().values().forEach(slot -> {
-                        if (b.item(slot) != null) {
-                            Item it = item(slot);
-                            if (it != null) output.accept(it);
-                        }
-                    });
-                }
-            })
+            .displayItems((params, output) -> populateTabItems(null, output))
             .build());
+
+    private static void populateTabItems(@org.jetbrains.annotations.Nullable String targetTabId, CreativeModeTab.Output output) {
+        Bindings.Snapshot b = Bindings.current();
+        b.realBlocks().forEach((id, def) -> {
+            if (matchesTab(def.creativeTab(), targetTabId)) {
+                Item item = realBlockItem(id);
+                if (item != null && item != Items.AIR) {
+                    output.accept(item);
+                }
+            }
+        });
+        if (hasLegacyPool()) {
+            b.blockSlots().values().forEach(slot -> {
+                var def = b.block(slot);
+                if (def != null && matchesTab(def.creativeTab(), targetTabId)) {
+                    Item bi = blockItem(slot);
+                    if (bi != null) output.accept(bi);
+                }
+            });
+        }
+        b.realItems().forEach((id, def) -> {
+            if (matchesTab(def.creativeTab(), targetTabId)) {
+                Item item = realItem(id);
+                if (item != null && item != Items.AIR) {
+                    output.accept(item);
+                }
+            }
+        });
+        if (hasLegacyPool()) {
+            b.itemSlots().values().forEach(slot -> {
+                var def = b.item(slot);
+                if (def != null && matchesTab(def.creativeTab(), targetTabId)) {
+                    Item it = item(slot);
+                    if (it != null) output.accept(it);
+                }
+            });
+        }
+    }
+
+    private static boolean matchesTab(@org.jetbrains.annotations.Nullable String itemTab, @org.jetbrains.annotations.Nullable String targetTabId) {
+        if ("none".equals(itemTab)) {
+            return false;
+        }
+        if (targetTabId == null) {
+            return itemTab == null || itemTab.isEmpty();
+        }
+        return targetTabId.equals(itemTab);
+    }
+
+    public static java.util.Collection<CreativeModeTab> customTabs() {
+        return CUSTOM_TABS.values();
+    }
+
+    private static CreativeModeTab buildCustomCreativeTab(String tabId) {
+        CreativeModeTab.Builder builder = CreativeModeTab.builder()
+                .title(dynamicTabTitle(tabId))
+                .icon(() -> resolveTabIcon(tabId))
+                .displayItems((params, output) -> populateTabItems(tabId, output));
+        var def = Bindings.current().tab(tabId);
+        if (def != null && def.searchBar()) {
+            builder.withSearchBar();
+        }
+        return builder.build();
+    }
+
+    private static Component dynamicTabTitle(String tabId) {
+        return net.minecraft.network.chat.MutableComponent.create(new net.minecraft.network.chat.ComponentContents() {
+            private Component resolve() {
+                var def = Bindings.current().tab(tabId);
+                String title = def != null ? def.effectiveTitle() : tabId;
+                return com.scriptcraft.util.TextFormat.format(title);
+            }
+
+            @Override
+            public <T> java.util.Optional<T> visit(net.minecraft.network.chat.FormattedText.ContentConsumer<T> consumer) {
+                return resolve().visit(consumer);
+            }
+
+            @Override
+            public <T> java.util.Optional<T> visit(net.minecraft.network.chat.FormattedText.StyledContentConsumer<T> consumer,
+                                                   net.minecraft.network.chat.Style style) {
+                return resolve().visit(consumer, style);
+            }
+        });
+    }
+
+    private static ItemStack resolveTabIcon(String tabId) {
+        Bindings.Snapshot b = Bindings.current();
+        var def = b.tab(tabId);
+        if (def != null && def.iconItem() != null && !def.iconItem().isBlank()) {
+            String raw = def.iconItem().strip().toLowerCase(java.util.Locale.ROOT);
+            Item scripted = b.resolveItem(raw);
+            if (scripted != null && scripted != Items.AIR) {
+                return new ItemStack(scripted);
+            }
+            ResourceLocation rl = ResourceLocation.tryParse(raw.contains(":") ? raw : ("minecraft:" + raw));
+            if (rl != null && ForgeRegistries.ITEMS.containsKey(rl)) {
+                Item vanilla = ForgeRegistries.ITEMS.getValue(rl);
+                if (vanilla != null && vanilla != Items.AIR) {
+                    return new ItemStack(vanilla);
+                }
+            }
+        }
+        for (var e : b.realBlocks().entrySet()) {
+            if (tabId.equals(e.getValue().creativeTab())) {
+                Item bi = realBlockItem(e.getKey());
+                if (bi != null && bi != Items.AIR) return new ItemStack(bi);
+            }
+        }
+        for (var e : b.realItems().entrySet()) {
+            if (tabId.equals(e.getValue().creativeTab())) {
+                Item it = realItem(e.getKey());
+                if (it != null && it != Items.AIR) return new ItemStack(it);
+            }
+        }
+        return new ItemStack(Items.CHEST);
+    }
 
     private ScriptRegistries() {
     }
@@ -220,6 +309,10 @@ public final class ScriptRegistries {
      * с приоритетом {@code LOWEST} (после всех других модов, чтобы не перезаписать чужие блоки/предметы).
      */
     public static synchronized void registerReal(Set<String> blockIds, Set<String> itemIds) {
+        registerReal(blockIds, itemIds, Set.of());
+    }
+
+    public static synchronized void registerReal(Set<String> blockIds, Set<String> itemIds, Set<String> tabIds) {
         if (realRegistered) {
             return;
         }
@@ -232,6 +325,11 @@ public final class ScriptRegistries {
         for (String id : itemIds) {
             if (validRealId(id) && !PENDING_REAL_BLOCKS.contains(id)) {
                 PENDING_REAL_ITEMS.add(id);
+            }
+        }
+        for (String id : tabIds) {
+            if (validRealId(id) && !"scriptcraft:scripted".equals(id)) {
+                PENDING_TABS.add(id);
             }
         }
     }
@@ -279,6 +377,17 @@ public final class ScriptRegistries {
             }
             ScriptCraft.LOGGER.info("[ScriptCraft] Настоящие id при запуске: блоков {}, предметов {}",
                     DYNAMIC_BLOCKS.size(), DYNAMIC_ITEMS.size());
+        } else if (event.getRegistryKey().equals(Registries.CREATIVE_MODE_TAB)) {
+            for (String tabId : PENDING_TABS) {
+                ResourceLocation rl = ResourceLocation.tryParse(tabId);
+                if (rl == null) continue;
+                CreativeModeTab built = buildCustomCreativeTab(tabId);
+                event.register(Registries.CREATIVE_MODE_TAB, rl, () -> built);
+                CUSTOM_TABS.put(tabId, built);
+            }
+            if (!CUSTOM_TABS.isEmpty()) {
+                ScriptCraft.LOGGER.info("[ScriptCraft] Кастомных вкладок креатива: {}", CUSTOM_TABS.size());
+            }
         }
     }
 
@@ -388,7 +497,20 @@ public final class ScriptRegistries {
         ENTITIES.register(modBus);
         TABS.register(modBus);
         modBus.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST, ScriptRegistries::onRegisterEvent);
+        modBus.addListener(ScriptRegistries::onBuildCreativeTabContents);
         modBus.addListener(ScriptRegistries::onEntityAttributes);
+    }
+
+    private static void onBuildCreativeTabContents(net.minecraftforge.event.BuildCreativeModeTabContentsEvent event) {
+        ResourceLocation key = event.getTabKey().location();
+        if (key == null || ScriptCraft.MODID.equals(key.getNamespace())) {
+            return;
+        }
+        String tabKey = key.toString();
+        if (CUSTOM_TABS.containsKey(tabKey)) {
+            return;
+        }
+        populateTabItems(tabKey, event);
     }
 
     private static void onEntityAttributes(EntityAttributeCreationEvent event) {

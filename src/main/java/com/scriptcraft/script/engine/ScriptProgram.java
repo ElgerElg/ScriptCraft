@@ -24,6 +24,11 @@ public interface ScriptProgram {
     /** Кастомные 3D-сущности из "define entity" (доступны сразу при /sc reload без лимита слотов!). */
     java.util.Map<String, com.scriptcraft.script.parser.EntityDefinition> entities();
 
+    /** Кастомные вкладки творческого режима ("define tab" / "tab <id>"). */
+    default java.util.Map<String, com.scriptcraft.script.parser.TabDefinition> tabs() {
+        return java.util.Map.of();
+    }
+
     @Nullable
     default com.scriptcraft.script.parser.EntityDefinition entity(String id) {
         if (id == null || id.isBlank()) return null;

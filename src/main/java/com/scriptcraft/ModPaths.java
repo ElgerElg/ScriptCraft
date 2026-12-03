@@ -34,7 +34,6 @@ public final class ModPaths {
     /** Запасной список, если index.txt ещё не сгенерирован в IDE. */
     private static final List<String> FALLBACK_DEFAULTS = List.of(
             "scripts/-welcome.sc",
-            "scripts/-ruby.sc",
             "scripts/-menu.sc",
             "scripts/-hud.sc",
             "scripts/-features.sc",

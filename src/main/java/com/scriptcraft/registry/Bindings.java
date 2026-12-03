@@ -3,6 +3,7 @@ package com.scriptcraft.registry;
 import com.scriptcraft.script.parser.BlockDefinition;
 import com.scriptcraft.script.parser.EntityDefinition;
 import com.scriptcraft.script.parser.ItemDefinition;
+import com.scriptcraft.script.parser.TabDefinition;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.Item;
 import org.jetbrains.annotations.Nullable;
@@ -55,22 +56,31 @@ public final class Bindings {
         private final Map<String, ItemDefinition> realItems;
         /** Кастомные 3D-сущности (define entity) -> синхронизируются клиентам для превью в GUI и Студии. */
         private final Map<String, EntityDefinition> entities;
+        /** Кастомные вкладки творческого режима (define tab / tab &lt;id&gt;). */
+        private final Map<String, TabDefinition> tabs;
 
         public Snapshot(Map<Integer, BlockDefinition> blockDefs, Map<Integer, ItemDefinition> itemDefs) {
-            this(blockDefs, itemDefs, Map.of(), Map.of(), Map.of());
+            this(blockDefs, itemDefs, Map.of(), Map.of(), Map.of(), Map.of());
         }
 
         public Snapshot(Map<Integer, BlockDefinition> blockDefs, Map<Integer, ItemDefinition> itemDefs,
                         Map<String, BlockDefinition> realBlockDefs, Map<String, ItemDefinition> realItemDefs) {
-            this(blockDefs, itemDefs, realBlockDefs, realItemDefs, Map.of());
+            this(blockDefs, itemDefs, realBlockDefs, realItemDefs, Map.of(), Map.of());
         }
 
         public Snapshot(Map<Integer, BlockDefinition> blockDefs, Map<Integer, ItemDefinition> itemDefs,
                         Map<String, BlockDefinition> realBlockDefs, Map<String, ItemDefinition> realItemDefs,
                         Map<String, EntityDefinition> entityDefs) {
+            this(blockDefs, itemDefs, realBlockDefs, realItemDefs, entityDefs, Map.of());
+        }
+
+        public Snapshot(Map<Integer, BlockDefinition> blockDefs, Map<Integer, ItemDefinition> itemDefs,
+                        Map<String, BlockDefinition> realBlockDefs, Map<String, ItemDefinition> realItemDefs,
+                        Map<String, EntityDefinition> entityDefs, Map<String, TabDefinition> tabDefs) {
             realBlocks = Collections.unmodifiableMap(new LinkedHashMap<>(realBlockDefs));
             realItems = Collections.unmodifiableMap(new LinkedHashMap<>(realItemDefs));
             entities = Collections.unmodifiableMap(new LinkedHashMap<>(entityDefs));
+            tabs = Collections.unmodifiableMap(new LinkedHashMap<>(tabDefs));
             Map<String, Integer> b = new LinkedHashMap<>();
             new TreeMap<>(blockDefs).forEach((slot, def) -> {
                 if (slot >= 0 && slot < blocks.length) {
@@ -133,6 +143,15 @@ public final class Bindings {
 
         public Map<String, EntityDefinition> entities() {
             return entities;
+        }
+
+        public Map<String, TabDefinition> tabs() {
+            return tabs;
+        }
+
+        @Nullable
+        public TabDefinition tab(String id) {
+            return tabs.get(id);
         }
 
         @Nullable
@@ -324,13 +343,13 @@ public final class Bindings {
         public boolean equals(Object o) {
             return o instanceof Snapshot s && Arrays.equals(blocks, s.blocks) && Arrays.equals(items, s.items)
                     && realBlocks.equals(s.realBlocks) && realItems.equals(s.realItems)
-                    && entities.equals(s.entities);
+                    && entities.equals(s.entities) && tabs.equals(s.tabs);
         }
 
         @Override
         public int hashCode() {
             return 31 * (31 * Arrays.hashCode(blocks) + Arrays.hashCode(items))
-                    + realBlocks.hashCode() * 7 + realItems.hashCode() * 3 + entities.hashCode();
+                    + realBlocks.hashCode() * 7 + realItems.hashCode() * 3 + entities.hashCode() + tabs.hashCode() * 13;
         }
 
         // ------------------------------------------------------------------ сеть
@@ -370,6 +389,8 @@ public final class Bindings {
             realItems.values().forEach(d -> writeItem(buf, d));
             buf.writeVarInt(entities.size());
             entities.values().forEach(d -> writeEntity(buf, d));
+            buf.writeVarInt(tabs.size());
+            tabs.values().forEach(t -> writeTab(buf, t));
         }
 
         public static Snapshot decode(FriendlyByteBuf outerBuf) {
@@ -420,7 +441,24 @@ public final class Bindings {
                 EntityDefinition ed = readEntity(buf);
                 ents.put(ed.id(), ed);
             }
-            return new Snapshot(b, i, rb, ri, ents);
+            Map<String, TabDefinition> tabMap = new LinkedHashMap<>();
+            n = checkCount(buf.readVarInt(), MAX_REAL);
+            for (int k = 0; k < n; k++) {
+                TabDefinition td = readTab(buf);
+                tabMap.put(td.id(), td);
+            }
+            return new Snapshot(b, i, rb, ri, ents, tabMap);
+        }
+
+        private static void writeTab(FriendlyByteBuf buf, TabDefinition t) {
+            buf.writeUtf(t.id());
+            writeName(buf, t.displayName());
+            writeName(buf, t.iconItem());
+            buf.writeBoolean(t.searchBar());
+        }
+
+        private static TabDefinition readTab(FriendlyByteBuf buf) {
+            return new TabDefinition(buf.readUtf(MAX_TEXT), readName(buf), readName(buf), buf.readBoolean());
         }
 
         private static void writeBlock(FriendlyByteBuf buf, BlockDefinition d) {
@@ -454,6 +492,7 @@ public final class Bindings {
             buf.writeUtf(d.dynamicClick());
             writeName(buf, d.hitbox());
             writeName(buf, d.baseTexture());
+            writeName(buf, d.creativeTab());
         }
 
         private static BlockDefinition readBlock(FriendlyByteBuf buf) {
@@ -488,6 +527,7 @@ public final class Bindings {
             String dynamicClick = BlockDefinition.parseDynamicClick(buf.readUtf(MAX_TEXT));
             String hitbox = readName(buf);
             String baseTexture = readName(buf);
+            String creativeTab = readName(buf);
             return new BlockDefinition(id, name, hardness, resistance, sound, light, requiresTool,
                     facing == null ? BlockDefinition.FACING_NONE : facing,
                     render == null ? BlockDefinition.RENDER_SOLID : render, full,
@@ -495,7 +535,7 @@ public final class Bindings {
                     geoModel, geoTex, geoAnim, idleAnim, geoScale,
                     lore, glow,
                     shape == null ? BlockDefinition.SHAPE_CUBE : shape,
-                    redstonePower, dynamic, dynamicClick, hitbox, baseTexture);
+                    redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab);
         }
 
         private static void writeItem(FriendlyByteBuf buf, ItemDefinition d) {
@@ -536,6 +576,7 @@ public final class Bindings {
             writeName(buf, d.spawnEntity());
             buf.writeInt(d.eggPrimaryColor());
             buf.writeInt(d.eggSecondaryColor());
+            writeName(buf, d.creativeTab());
         }
 
         private static ItemDefinition readItem(FriendlyByteBuf buf) {
@@ -555,7 +596,8 @@ public final class Bindings {
                     readName(buf), buf.readUtf(MAX_TEXT),
                     readName(buf), buf.readUtf(MAX_TEXT),
                     readName(buf), readName(buf),
-                    readName(buf), buf.readInt(), buf.readInt());
+                    readName(buf), buf.readInt(), buf.readInt(),
+                    readName(buf));
         }
 
         private static void writeEntity(FriendlyByteBuf buf, EntityDefinition d) {

@@ -6049,6 +6049,92 @@ on stop using "gecko:plasma_rifle":
 		send action bar "&b⚡ Overcharged plasma blast! (%use_ticks% ticks)" to player`
     },
     since: "1.2.0", related: ["struct-item-hold", "event-consume", "event-right-click"]
+  },
+  {
+    id: "struct-creative-tabs", category: "structures",
+    name: {
+      ru: "Свои вкладки креатива (define tab / tab: / директива tab)",
+      en: "Custom Creative Tabs (define tab / tab: / file-level tab)"
+    },
+    syntax: [
+      "define tab <id>:\n\tname: \"<title>\"\n\ticon: \"<item_id>\"\n\tsearch: true|false",
+      "tab <tab_id>     (file-level default, like namespace)",
+      "define block|item|armor <id>:\n\ttab: \"<tab_id | building_blocks | combat | none>\"",
+      "define entity <id>:\n\tspawn_egg: \"<#HEX1 #HEX2>\"\n\ttab: \"<tab_id>\""
+    ],
+    desc: {
+      ru: "Позволяет создавать неограниченное число собственных вкладок творческого режима и раскладывать по ним обычные и 3D Geo-блоки (включая их `forms:`), 2D/3D-предметы, броню и яйца призыва (в т.ч. авто-яйца `define entity`):\n• **`define tab <id>:`** (`define creative_tab <id>:`) — задаёт заголовок (`name:`, поддерживает `&`-цвета и меняется на лету при `/sc reload`), иконку (`icon:` — любой скрипт-предмет/блок или ванильный ID; если не указано, берётся первый предмет этой вкладки) и необязательную строку поиска (`search: true`).\n• **Директива `tab <id>` на уровне файла** (без отступа, как `namespace`) — автоматически отправляет все следующие `define block`, `define item`, `define armor` и `spawn_egg` в этом файле в указанную вкладку (если вкладка ещё не объявлена через `define tab`, она создастся автоматически!).\n• **Свойство `tab:` внутри конкретного `define`** — переопределяет вкладку для одного предмета/блока/яйца. Поддерживаются как свои вкладки (`scp_blocks`), так и ванильные (`building_blocks`, `colored_blocks`, `natural_blocks`, `functional_blocks`, `redstone_blocks`, `tools_and_utilities`, `combat`, `food_and_drinks`, `ingredients`, `spawn_eggs`), `default` (общая вкладка ScriptCraft) или `none` (скрыть из вкладок).\n*Примечание:* новые вкладки регистрируются при запуске игры (а клиентам кэшируются автоматически при первом входе, после чего появляются в креативе после перезапуска клиента).",
+      en: "Create unlimited custom Creative Mode inventory tabs and organize standard & 3D Geo blocks (including `forms:`), 2D/3D items, armor, and spawn eggs (including auto-generated `define entity` eggs):\n• **`define tab <id>:`** (`define creative_tab <id>:`) — sets the display title (`name:`, supports `&` color codes and updates live on `/sc reload`), icon (`icon:` — any scripted or vanilla item ID; defaults to the first item in that tab), and an optional search bar (`search: true`).\n• **File-level `tab <id>` directive** (unindented, just like `namespace`) — assigns every subsequent `define block`, `define item`, `define armor`, and `spawn_egg` in that file to the specified tab (even auto-creating the tab if no `define tab` was written!).\n• **Per-define `tab:` property** — overrides the tab for a single item, block, or entity spawn egg. Accepts custom tab IDs (`scp_blocks`), vanilla tabs (`building_blocks`, `colored_blocks`, `natural_blocks`, `functional_blocks`, `redstone_blocks`, `tools_and_utilities`, `combat`, `food_and_drinks`, `ingredients`, `spawn_eggs`), `default` (ScriptCraft's default tab), or `none` (hide from creative tabs).\n*Note:* new creative tabs register at game startup (remote clients cache server tabs on first join and display them after restarting)."
+    },
+    example: {
+      ru: `namespace unionmc_scprp
+
+# 1. Объявляем свои вкладки с иконками, цветными названиями и поиском
+define tab scp_blocks:
+	name: "&bSCP: Блоки и декор"
+	icon: "unionmc_scprp:white_block"
+	search: true
+
+define tab scp_weapons:
+	name: "&cSCP: Оружие и экипировка"
+	icon: "unionmc_scprp:flamethrower"
+
+# 2. Глобально для всех следующих define в этом файле (как namespace!)
+tab scp_blocks
+
+define block white_block:
+	name: "Белый блок"
+	forms: slab=white_slab, stairs=white_stairs   # все формы тоже попадут в scp_blocks!
+
+# 3. Переопределение вкладки точечно у конкретного предмета или 3D-оружия
+define item flamethrower:
+	name: "Огнемёт"
+	model: "unionmc_scprp:geo/flamethrower.geo.json"
+	texture: "unionmc_scprp:textures/item/flamethrower.png"
+	tab: scp_weapons
+
+# 4. Отправка авто-яйца призыва 3D-моба в ванильную вкладку spawn_eggs
+define entity cyber_guardian:
+	name: "&bКибер-Страж"
+	model: "gecko:cyber_guardian"
+	texture: "gecko:textures/entity/cyber_guardian.png"
+	spawn_egg: "#0F172A #38BDF8"
+	tab: spawn_eggs`,
+      en: `namespace unionmc_scprp
+
+# 1. Define custom creative tabs with icons, colored titles, and optional search bar
+define tab scp_blocks:
+	name: "&bSCP: Blocks & Decor"
+	icon: "unionmc_scprp:white_block"
+	search: true
+
+define tab scp_weapons:
+	name: "&cSCP: Weapons & Gear"
+	icon: "unionmc_scprp:flamethrower"
+
+# 2. File-level default tab for all following defines (works just like namespace!)
+tab scp_blocks
+
+define block white_block:
+	name: "White Block"
+	forms: slab=white_slab, stairs=white_stairs   # all child forms inherit scp_blocks!
+
+# 3. Per-item tab override (works on 2D & 3D Geo items, blocks, and armor)
+define item flamethrower:
+	name: "Flamethrower"
+	model: "unionmc_scprp:geo/flamethrower.geo.json"
+	texture: "unionmc_scprp:textures/item/flamethrower.png"
+	tab: scp_weapons
+
+# 4. Route an auto-generated 3D mob spawn egg into the vanilla spawn_eggs tab
+define entity cyber_guardian:
+	name: "&bCyber Guardian"
+	model: "gecko:cyber_guardian"
+	texture: "gecko:textures/entity/cyber_guardian.png"
+	spawn_egg: "#0F172A #38BDF8"
+	tab: spawn_eggs`
+    },
+    since: "1.2.0", related: ["struct-namespace", "struct-define-block", "struct-define-item", "define-entity"]
   }
   ]
 };

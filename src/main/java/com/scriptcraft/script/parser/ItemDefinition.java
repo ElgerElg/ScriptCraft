@@ -28,7 +28,8 @@ public record ItemDefinition(String id, @Nullable String displayName, int stackS
                              @Nullable String holdGeoAnim, String holdGeoView,
                              @Nullable String holdPlayerAnim, String holdPlayerView,
                              @Nullable String releaseGeoAnim, @Nullable String releasePlayerAnim,
-                             @Nullable String spawnEntity, int eggPrimaryColor, int eggSecondaryColor) {
+                             @Nullable String spawnEntity, int eggPrimaryColor, int eggSecondaryColor,
+                             @Nullable String creativeTab) {
     public static final Set<String> TYPES = Set.of(
             "item", "food", "drink", "spawn_egg",
             "sword", "pickaxe", "axe", "shovel", "hoe", "fishing_rod", "shears",
@@ -42,7 +43,7 @@ public record ItemDefinition(String id, @Nullable String displayName, int stackS
                           String type, int nutrition, float saturation, boolean alwaysEat, String tier, int durability) {
         this(id, displayName, stackSize, fireResistant, rarity, type, nutrition, saturation, alwaysEat, tier, durability,
                 0, 0f, "", "", "", "idle", 1.0f, null, false, -1f,
-                0, null, 0, 0f, null, "", false, null, VIEW_ALL, null, VIEW_THIRD_PERSON, null, null, null, 0x1E293B, 0x38BDF8);
+                0, null, 0, 0f, null, "", false, null, VIEW_ALL, null, VIEW_THIRD_PERSON, null, null, null, 0x1E293B, 0x38BDF8, null);
     }
 
     public ItemDefinition(String id, @Nullable String displayName, int stackSize, boolean fireResistant, String rarity,
@@ -52,7 +53,7 @@ public record ItemDefinition(String id, @Nullable String displayName, int stackS
                           String idleAnimation, float geoScale) {
         this(id, displayName, stackSize, fireResistant, rarity, type, nutrition, saturation, alwaysEat, tier, durability,
                 defense, toughness, geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, null, false, -1f,
-                0, null, 0, 0f, null, "", false, null, VIEW_ALL, null, VIEW_THIRD_PERSON, null, null, null, 0x1E293B, 0x38BDF8);
+                0, null, 0, 0f, null, "", false, null, VIEW_ALL, null, VIEW_THIRD_PERSON, null, null, null, 0x1E293B, 0x38BDF8, null);
     }
 
     public ItemDefinition(String id, @Nullable String displayName, int stackSize, boolean fireResistant, String rarity,
@@ -63,7 +64,27 @@ public record ItemDefinition(String id, @Nullable String displayName, int stackS
                           @Nullable String lore, boolean glow, float customDamage) {
         this(id, displayName, stackSize, fireResistant, rarity, type, nutrition, saturation, alwaysEat, tier, durability,
                 defense, toughness, geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, lore, glow, customDamage,
-                0, null, 0, 0f, null, "", false, null, VIEW_ALL, null, VIEW_THIRD_PERSON, null, null, null, 0x1E293B, 0x38BDF8);
+                0, null, 0, 0f, null, "", false, null, VIEW_ALL, null, VIEW_THIRD_PERSON, null, null, null, 0x1E293B, 0x38BDF8, null);
+    }
+
+    public ItemDefinition(String id, @Nullable String displayName, int stackSize, boolean fireResistant, String rarity,
+                          String type, int nutrition, float saturation, boolean alwaysEat, String tier, int durability,
+                          int defense, float toughness,
+                          String geoModel, String geoTexture, String geoAnimation,
+                          String idleAnimation, float geoScale,
+                          @Nullable String lore, boolean glow, float customDamage,
+                          int useDuration, @Nullable String returnItem, int cooldownTicks,
+                          float healAmount, @Nullable String consumeEffects,
+                          String useAnim, boolean hold,
+                          @Nullable String holdGeoAnim, String holdGeoView,
+                          @Nullable String holdPlayerAnim, String holdPlayerView,
+                          @Nullable String releaseGeoAnim, @Nullable String releasePlayerAnim,
+                          @Nullable String spawnEntity, int eggPrimaryColor, int eggSecondaryColor) {
+        this(id, displayName, stackSize, fireResistant, rarity, type, nutrition, saturation, alwaysEat, tier, durability,
+                defense, toughness, geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, lore, glow, customDamage,
+                useDuration, returnItem, cooldownTicks, healAmount, consumeEffects, useAnim, hold,
+                holdGeoAnim, holdGeoView, holdPlayerAnim, holdPlayerView, releaseGeoAnim, releasePlayerAnim,
+                spawnEntity, eggPrimaryColor, eggSecondaryColor, null);
     }
 
     public boolean isGeo() {

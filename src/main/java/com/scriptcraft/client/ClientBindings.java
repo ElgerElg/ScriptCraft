@@ -124,14 +124,15 @@ public final class ClientBindings {
         blocks.addAll(snapshot.blockSlots().keySet());
         List<String> items = new ArrayList<>(snapshot.realItems().keySet());
         items.addAll(snapshot.itemSlots().keySet());
+        List<String> tabs = new ArrayList<>(snapshot.tabs().keySet());
         if (Minecraft.getInstance().getSingleplayerServer() == null) {
-            DefineCache.replace(blocks, items);
+            DefineCache.replace(blocks, items, tabs);
         } else {
-            DefineCache.add(blocks, items);
+            DefineCache.add(blocks, items, tabs);
         }
     }
 
-    /** Вкладка "ScriptCraft" в творческом режиме: только привязанное сейчас. */
+    /** Вкладки творческого режима: дефолтная "ScriptCraft" + все кастомные вкладки из скриптов. */
     private static void rebuildCreativeTab() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
@@ -139,9 +140,12 @@ public final class ClientBindings {
             return;
         }
         boolean op = mc.options.operatorItemsTab().get() && player.canUseGameMasterBlocks();
-        CreativeModeTab tab = ScriptRegistries.TAB.get();
-        tab.buildContents(new CreativeModeTab.ItemDisplayParameters(player.connection.enabledFeatures(), op,
-                player.level().registryAccess()));
+        var params = new CreativeModeTab.ItemDisplayParameters(player.connection.enabledFeatures(), op,
+                player.level().registryAccess());
+        ScriptRegistries.TAB.get().buildContents(params);
+        for (CreativeModeTab customTab : ScriptRegistries.customTabs()) {
+            customTab.buildContents(params);
+        }
     }
 
     /** Выход с удалённого сервера: привязки этого сервера больше не действуют (в одиночной игре их сбросит сервер). */

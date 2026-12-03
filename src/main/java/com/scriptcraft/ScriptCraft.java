@@ -71,16 +71,19 @@ public class ScriptCraft {
         //     Новые ID на клиенте при входе на сервер дорегистрируются через Mixin (GameDataMixin).
         Set<String> realBlocks = new LinkedHashSet<>();
         Set<String> realItems = new LinkedHashSet<>();
+        Set<String> realTabs = new LinkedHashSet<>();
         if (ScriptCraftConfig.registerRealIdsAtBoot()) {
             ScriptLoader.getProgram().blocks().forEach(b -> realBlocks.add(b.id()));
             ScriptLoader.getProgram().items().forEach(i -> realItems.add(i.id()));
+            ScriptLoader.getProgram().tabs().keySet().forEach(realTabs::add);
             if (FMLEnvironment.dist.isClient()) {
                 realBlocks.addAll(DefineCache.blocks());
                 realItems.addAll(DefineCache.items());
+                realTabs.addAll(DefineCache.tabs());
             }
             realItems.removeAll(realBlocks);
         }
-        ScriptRegistries.registerReal(realBlocks, realItems);
+        ScriptRegistries.registerReal(realBlocks, realItems, realTabs);
         BindingStore.prepare(ScriptLoader.getProgram());
 
         // 3. Пул блоков/предметов (одинаковый у всех), настоящие id и вкладка творческого режима.

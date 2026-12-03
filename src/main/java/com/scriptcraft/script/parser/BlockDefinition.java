@@ -17,7 +17,8 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
                               String idleAnimation, float geoScale,
                               @Nullable String lore, boolean glow,
                               String shape, int redstonePower, boolean dynamic, String dynamicClick,
-                              @Nullable String hitbox, @Nullable String baseTexture) {
+                              @Nullable String hitbox, @Nullable String baseTexture,
+                              @Nullable String creativeTab) {
     public static final String FACING_NONE = "none";
     public static final String FACING_HORIZONTAL = "horizontal";
     public static final String FACING_ALL = "all";
@@ -43,7 +44,7 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
                            boolean gravity, boolean collision, int burn, int spread) {
         this(id, displayName, hardness, resistance, sound, lightLevel, requiresTool, facing, render, full,
                 friction, speed, jump, gravity, collision, burn, spread, "", "", "", "idle", 1.0f, null, false,
-                SHAPE_CUBE, 0, false, DYN_CLICK_CREATIVE, null, null);
+                SHAPE_CUBE, 0, false, DYN_CLICK_CREATIVE, null, null, null);
     }
 
     public BlockDefinition(String id, @Nullable String displayName, float hardness, float resistance,
@@ -55,7 +56,7 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
         this(id, displayName, hardness, resistance, sound, lightLevel, requiresTool, facing, render, full,
                 friction, speed, jump, gravity, collision, burn, spread,
                 geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, null, false,
-                SHAPE_CUBE, 0, false, DYN_CLICK_CREATIVE, null, null);
+                SHAPE_CUBE, 0, false, DYN_CLICK_CREATIVE, null, null, null);
     }
 
     public BlockDefinition(String id, @Nullable String displayName, float hardness, float resistance,
@@ -68,7 +69,22 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
         this(id, displayName, hardness, resistance, sound, lightLevel, requiresTool, facing, render, full,
                 friction, speed, jump, gravity, collision, burn, spread,
                 geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, lore, glow,
-                SHAPE_CUBE, 0, false, DYN_CLICK_CREATIVE, null, null);
+                SHAPE_CUBE, 0, false, DYN_CLICK_CREATIVE, null, null, null);
+    }
+
+    public BlockDefinition(String id, @Nullable String displayName, float hardness, float resistance,
+                           String sound, int lightLevel, boolean requiresTool, String facing,
+                           String render, @Nullable Boolean full, float friction, float speed, float jump,
+                           boolean gravity, boolean collision, int burn, int spread,
+                           String geoModel, String geoTexture, String geoAnimation,
+                           String idleAnimation, float geoScale,
+                           @Nullable String lore, boolean glow,
+                           String shape, int redstonePower, boolean dynamic, String dynamicClick,
+                           @Nullable String hitbox, @Nullable String baseTexture) {
+        this(id, displayName, hardness, resistance, sound, lightLevel, requiresTool, facing, render, full,
+                friction, speed, jump, gravity, collision, burn, spread,
+                geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, lore, glow,
+                shape, redstonePower, dynamic, dynamicClick, hitbox, baseTexture, null);
     }
 
     public boolean isGeo() {
