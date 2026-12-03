@@ -8,16 +8,29 @@ import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.client.model.data.ModelData;
+import net.minecraftforge.client.model.data.ModelProperty;
+import org.jetbrains.annotations.NotNull;
 
 /**
- * Блок-сущность для 3D Geo-блоков ScriptCraft ({@code define block ... model: ...}):
- * хранит активную анимацию, режим повтора, скорость и синхронизирует их с клиентами.
+ * Универсальная блок-сущность ScriptCraft:
+ * - хранит активную 3D Geo-анимацию, режим повтора и скорость;
+ * - хранит камуфляж (mimicBlockId + mimicFace) для динамических блоков-хамелеонов (dynamic: true);
+ * - хранит динамическое переопределение сигнала редстоуна (dynamicSignal = -1 -> брать из define block).
  */
 public class ScriptBlockEntity extends BlockEntity {
+    public static final ModelProperty<String> MIMIC_BLOCK = new ModelProperty<>();
+    public static final ModelProperty<Integer> MIMIC_FACE = new ModelProperty<>();
+    public static final ModelProperty<Integer> PANE_MASK = new ModelProperty<>();
+
     private String activeAnim = "";
     private int loopMode = 0; // 0 = once, 1 = loop, 2 = hold
     private float speed = 1.0f;
     private int animSerial = 0;
+
+    private String mimicBlockId = "";
+    private int mimicFace = -1; // -1 = auto (все 6 граней источника), 0..5 = принудительная грань Direction
+    private int dynamicSignal = -1; // -1 = по умолчанию из BlockDefinition
 
     public transient long clientStartTick = -1L;
     public transient int clientLastSeenSerial = 0;
@@ -31,10 +44,7 @@ public class ScriptBlockEntity extends BlockEntity {
         this.loopMode = loop;
         this.speed = Math.max(0.05f, animSpeed);
         this.animSerial++;
-        setChanged();
-        if (this.level != null && !this.level.isClientSide) {
-            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), Block.UPDATE_ALL);
-        }
+        syncToClients();
     }
 
     public void applyClientSync(String animName, int loop, float animSpeed) {
@@ -46,10 +56,59 @@ public class ScriptBlockEntity extends BlockEntity {
         this.clientStartTick = this.level != null ? this.level.getGameTime() : 0L;
     }
 
+    public void setMimic(String blockId, int face) {
+        this.mimicBlockId = blockId == null ? "" : blockId.strip();
+        this.mimicFace = face < -1 || face > 5 ? -1 : face;
+        syncToClients();
+        if (this.level != null && this.level.isClientSide) {
+            requestModelDataUpdate();
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(),
+                    Block.UPDATE_ALL | Block.UPDATE_IMMEDIATE);
+        }
+    }
+
+    public void setDynamicSignal(int signal) {
+        int clamped = signal < 0 ? -1 : Math.min(15, signal);
+        if (this.dynamicSignal == clamped) return;
+        this.dynamicSignal = clamped;
+        syncToClients();
+        if (this.level != null && !this.level.isClientSide) {
+            this.level.updateNeighborsAt(this.worldPosition, getBlockState().getBlock());
+        }
+    }
+
+    private void syncToClients() {
+        setChanged();
+        if (this.level != null && !this.level.isClientSide) {
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), Block.UPDATE_ALL);
+        }
+    }
+
     public String activeAnim() { return activeAnim; }
     public int loopMode() { return loopMode; }
     public float speed() { return speed; }
     public int animSerial() { return animSerial; }
+
+    public String mimicBlockId() { return mimicBlockId; }
+    public int mimicFace() { return mimicFace; }
+    public boolean hasMimic() { return mimicBlockId != null && !mimicBlockId.isEmpty(); }
+    public int dynamicSignal() { return dynamicSignal; }
+
+    @NotNull
+    @Override
+    public ModelData getModelData() {
+        int paneMask = ScriptBlockShapes.computePaneMask(this.level, this.worldPosition);
+        if (!hasMimic()) {
+            return ModelData.builder()
+                    .with(PANE_MASK, paneMask)
+                    .build();
+        }
+        return ModelData.builder()
+                .with(MIMIC_BLOCK, mimicBlockId)
+                .with(MIMIC_FACE, mimicFace)
+                .with(PANE_MASK, paneMask)
+                .build();
+    }
 
     @Override
     protected void saveAdditional(CompoundTag tag) {
@@ -60,15 +119,34 @@ public class ScriptBlockEntity extends BlockEntity {
             tag.putFloat("ScSpeed", speed);
             tag.putInt("ScSerial", animSerial);
         }
+        if (!mimicBlockId.isEmpty()) {
+            tag.putString("ScMimic", mimicBlockId);
+            tag.putInt("ScFace", mimicFace);
+        }
+        if (dynamicSignal >= 0) {
+            tag.putInt("ScSignal", dynamicSignal);
+        }
     }
 
     @Override
     public void load(CompoundTag tag) {
+        String prevMimic = this.mimicBlockId;
+        int prevFace = this.mimicFace;
         super.load(tag);
         this.activeAnim = tag.getString("ScAnim");
         this.loopMode = tag.getInt("ScLoop");
         this.speed = tag.contains("ScSpeed") ? tag.getFloat("ScSpeed") : 1.0f;
         this.animSerial = tag.getInt("ScSerial");
+        this.mimicBlockId = tag.getString("ScMimic");
+        this.mimicFace = tag.contains("ScFace") ? tag.getInt("ScFace") : -1;
+        this.dynamicSignal = tag.contains("ScSignal") ? tag.getInt("ScSignal") : -1;
+
+        if (this.level != null && this.level.isClientSide
+                && (!this.mimicBlockId.equals(prevMimic) || this.mimicFace != prevFace)) {
+            requestModelDataUpdate();
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(),
+                    Block.UPDATE_ALL | Block.UPDATE_IMMEDIATE);
+        }
     }
 
     @Override
@@ -78,6 +156,11 @@ public class ScriptBlockEntity extends BlockEntity {
         tag.putInt("ScLoop", loopMode);
         tag.putFloat("ScSpeed", speed);
         tag.putInt("ScSerial", animSerial);
+        tag.putString("ScMimic", mimicBlockId);
+        tag.putInt("ScFace", mimicFace);
+        if (dynamicSignal >= 0) {
+            tag.putInt("ScSignal", dynamicSignal);
+        }
         return tag;
     }
 

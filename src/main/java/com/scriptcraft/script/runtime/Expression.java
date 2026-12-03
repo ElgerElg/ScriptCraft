@@ -1003,6 +1003,49 @@ public interface Expression {
         }
     }
 
+    /** camouflage|mimic of block at <loc> / redstone power of block at <loc> */
+    record BlockStateInfo(Expression locExpr, String kind) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            ScriptLocation loc = LocationOffset.resolveBaseLocation(locExpr, ctx);
+            if (loc == null && ctx.player() != null) {
+                String evEnc = Places.eventBlockLocation(ctx.player(), ctx);
+                if (evEnc != null) {
+                    loc = ScriptLocation.decode(evEnc);
+                }
+            }
+            if (loc == null || ctx.server() == null) {
+                return "redstone".equals(kind) ? 0.0 : "none";
+            }
+            net.minecraft.server.level.ServerLevel lvl;
+            try {
+                lvl = Places.level(ctx.server(), loc);
+            } catch (RuntimeException e) {
+                return "redstone".equals(kind) ? 0.0 : "none";
+            }
+            net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.containing(loc.x(), loc.y(), loc.z());
+            if ("redstone".equals(kind)) {
+                var st = lvl.getBlockState(pos);
+                int sig = 0;
+                for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+                    sig = Math.max(sig, st.getSignal(lvl, pos, d));
+                }
+                return (double) sig;
+            }
+            if (lvl.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe && sbe.hasMimic()) {
+                net.minecraft.resources.ResourceLocation rl = net.minecraft.resources.ResourceLocation.tryParse(sbe.mimicBlockId());
+                if (rl != null) {
+                    net.minecraft.world.level.block.Block mb = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getValue(rl);
+                    if (mb != null) {
+                        return com.scriptcraft.registry.Bindings.Snapshot.logicalBlockId(mb);
+                    }
+                }
+                return sbe.mimicBlockId();
+            }
+            return "none";
+        }
+    }
+
     /** NBT у targeted entity/block/player или у предмета в руке (player's tool/offhand). */
     record TargetNbt(String kind, @Nullable Expression path, @Nullable Target toolOwner, boolean offhand) implements Expression {
         @Override

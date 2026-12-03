@@ -102,22 +102,30 @@ public class ScriptGeoBlockRenderer implements BlockEntityRenderer<ScriptBlockEn
         };
         float scale = def.geoScale();
 
-        poseStack.pushPose();
-        poseStack.translate(0.5D, 0.0D, 0.5D);
-        if (yDeg != 0f) {
-            poseStack.mulPose(Axis.YP.rotationDegrees(yDeg));
-        }
-        if (facing == Direction.UP) {
-            poseStack.mulPose(Axis.XP.rotationDegrees(90f));
-        } else if (facing == Direction.DOWN) {
-            poseStack.mulPose(Axis.XP.rotationDegrees(-90f));
-        }
-        if (scale != 1.0f) {
-            poseStack.scale(scale, scale, scale);
-        }
+        int part = state.hasProperty(ScriptBlock.PART) ? state.getValue(ScriptBlock.PART) : 0;
+        boolean isGeoSlab = BlockDefinition.SHAPE_SLAB.equals(def.shape());
+        int copies = (isGeoSlab && part == com.scriptcraft.registry.ScriptBlockShapes.PART_DOUBLE) ? 2 : 1;
 
-        GeoRenderer.renderModel(model, clip, animTimeSec, vars, poseStack, bufferSource,
-                tex, glowTex, packedLight, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f, null);
+        for (int copyIdx = 0; copyIdx < copies; copyIdx++) {
+            float yOff = (isGeoSlab && (part == com.scriptcraft.registry.ScriptBlockShapes.PART_TOP || copyIdx == 1)) ? 0.5f : 0.0f;
+            poseStack.pushPose();
+            poseStack.translate(0.5D, yOff, 0.5D);
+            if (yDeg != 0f) {
+                poseStack.mulPose(Axis.YP.rotationDegrees(yDeg));
+            }
+            if (facing == Direction.UP) {
+                poseStack.mulPose(Axis.XP.rotationDegrees(90f));
+            } else if (facing == Direction.DOWN) {
+                poseStack.mulPose(Axis.XP.rotationDegrees(-90f));
+            }
+            if (scale != 1.0f) {
+                poseStack.scale(scale, scale, scale);
+            }
+
+            GeoRenderer.renderModel(model, clip, animTimeSec, vars, poseStack, bufferSource,
+                    tex, glowTex, packedLight, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f, null);
+            poseStack.popPose();
+        }
         poseStack.popPose();
 
         if (clip != null && (!clip.particleEffects().isEmpty() || !clip.soundEffects().isEmpty())) {

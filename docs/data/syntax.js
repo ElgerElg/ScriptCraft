@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.1.9",
+  version: "1.2.0",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -773,8 +773,8 @@ command /mybag:
       "define block <namespace>:<id>:"
     ],
     desc: {
-      ru: "Регистрирует кастомный блок (и его предмет-блок) во вкладке ScriptCraft. Все свойства (необязательные):\n• `name:` — отображаемое имя (в кавычках).\n• `hardness:` — твёрдость/время ломания (по умолчанию `1.5`, камень `1.5`, обсидиан `50`).\n• `resistance:` — взрывоустойчивость (по умолчанию `6`).\n• `sound:` — звук шагов/ломания: `stone` (по умолчанию), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — уровень свечения `0`–`15` (по умолчанию `0`).\n• `requires_tool:` — `true` / `false` (нужен ли подходящий инструмент для дропа).\n• `facing:` — поворот при установке: `none` (`false`, `no` — без поворота), `horizontal` (`true`, `yes` — 4 стороны света, как печь), `all` (все 6 сторон, как раздатчик). Модель для поворота должна смотреть на север.\n• `render:` — режим отрисовки: `solid` (`opaque`, `cube` — обычный куб), `cutout` (`transparent`, `cutout_mipped` — прозрачные вырезы, как листва), `translucent` (`glass` — полупрозрачное стекло).\n• `model:` — путь к обычной JSON-модели блока (например `\"minecraft:block/oak_log\"` или `\"mymod:block/pillar\"`) либо к 3D `.geo.json` модели (GeckoLib).\n• `full:` — `true` / `false` (`false` не прячет грани соседних блоков под 3D-моделью).\n• Физика: `friction:` скольжение `0`–`1` (камень `0.6`, лёд `0.98`), `speed:` множитель скорости ходьбы `0`–`8` (песок душ `0.4`), `jump:` множитель прыжка `0`–`2` (мёд `0.5`), `gravity:` `true`/`false` (падает как песок), `collision:` `true`/`false` (`false` — можно проходить насквозь), `flammable:` `true`/`false` или `burn:` и `spread:` (горючесть и распространение огня; доски: `burn: 5`, `spread: 20`; шерсть: `burn: 30`, `spread: 60`).\nДопустимые символы id: `a-z 0-9 _ . -`. Блок, объявленный до старта сервера, получает настоящий id (`example:ruby_block`); новый после `/sc reload` живёт во временном слоте `scriptcraft:dyn_block_N` до перезапуска.",
-      en: "Registers a custom block (and its block item) in the ScriptCraft creative tab. All properties (optional):\n• `name:` — display name.\n• `hardness:` — break hardness (default `1.5`, obsidian `50`).\n• `resistance:` — blast resistance (default `6`).\n• `sound:` — sound group: `stone` (default), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — light emission `0`–`15` (default `0`).\n• `requires_tool:` — `true` / `false`.\n• `facing:` — placement rotation: `none` (`false`, `no`), `horizontal` (`true`, `yes` — 4 directions), `all` (6 directions). Rotating models must face north.\n• `render:` — render layer: `solid` (`opaque`, `cube`), `cutout` (`transparent`, `cutout_mipped`), `translucent` (`glass`).\n• `model:` — path to a standard JSON block model (e.g. `\"minecraft:block/oak_log\"` or `\"mymod:block/pillar\"`) or a 3D `.geo.json` model (GeckoLib).\n• `full:` — `true` / `false` (`false` avoids culling adjacent faces under 3D models).\n• Physics: `friction:` `0`–`1` (stone `0.6`, ice `0.98`), `speed:` `0`–`8` (soul sand `0.4`), `jump:` `0`–`2` (honey `0.5`), `gravity:` `true`/`false`, `collision:` `true`/`false` (`false` = walk-through), `flammable:` `true`/`false` or `burn:` & `spread:` (planks `5`/`20`, wool `30`/`60`).\nValid id chars: `a-z 0-9 _ . -`. Startup blocks get real ids; blocks added on `/sc reload` use temporary slots `scriptcraft:dyn_block_N` until restart."
+      ru: "Регистрирует кастомный блок (и его предмет-блок) во вкладке ScriptCraft. Все свойства (необязательные):\n• `name:` — отображаемое имя (в кавычках).\n• `hardness:` — твёрдость/время ломания (по умолчанию `1.5`, камень `1.5`, обсидиан `50`).\n• `resistance:` — взрывоустойчивость (по умолчанию `6`).\n• `sound:` — звук шагов/ломания: `stone` (по умолчанию), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — уровень свечения `0`–`15` (по умолчанию `0`).\n• `requires_tool:` — `true` / `false` (нужен ли подходящий инструмент для дропа).\n• `facing:` — поворот при установке: `none` (`false`, `no` — без поворота), `horizontal` (`true`, `yes` — 4 стороны света, как печь), `all` (все 6 сторон, как раздатчик). Модель для поворота должна смотреть на север.\n• `render:` — режим отрисовки: `solid` (`opaque`, `cube` — обычный куб), `cutout` (`transparent`, `cutout_mipped` — прозрачные вырезы, как листва), `translucent` (`glass` — полупрозрачное стекло).\n• `model:` — путь к обычной JSON-модели блока (например `\"minecraft:block/oak_log\"` или `\"mymod:block/pillar\"`) либо к 3D `.geo.json` модели (GeckoLib).\n• `full:` — `true` / `false` (`false` не прячет грани соседних блоков под 3D-моделью).\n• **Формы, мульти-генерация, хитбоксы, редстоун и хамелеоны (v1.2.0)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (авто-создание полублоков/ступенек/плит/панелей/клиньев из одного `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` (кастомный хитбокс 0–16 с авто-поворотом по `facing`), `redstone_power: 0..15` (отдача сигнала редстоуна), `dynamic: true` + `dynamic_click:` (динамические блоки-хамелеоны, перенимающие текстуры любого блока по ПКМ или из скрипта).\n• Физика: `friction:` скольжение `0`–`1` (камень `0.6`, лёд `0.98`), `speed:` множитель скорости ходьбы `0`–`8` (песок душ `0.4`), `jump:` множитель прыжка `0`–`2` (мёд `0.5`), `gravity:` `true`/`false` (падает как песок), `collision:` `true`/`false` (`false` — можно проходить насквозь), `flammable:` `true`/`false` или `burn:` и `spread:` (горючесть и распространение огня; доски: `burn: 5`, `spread: 20`; шерсть: `burn: 30`, `spread: 60`).\nДопустимые символы id: `a-z 0-9 _ . -`. Блок, объявленный до старта сервера, получает настоящий id (`example:ruby_block`); новый после `/sc reload` живёт во временном слоте `scriptcraft:dyn_block_N` до перезапуска.",
+      en: "Registers a custom block (and its block item) in the ScriptCraft creative tab. All properties (optional):\n• `name:` — display name.\n• `hardness:` — break hardness (default `1.5`, obsidian `50`).\n• `resistance:` — blast resistance (default `6`).\n• `sound:` — sound group: `stone` (default), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — light emission `0`–`15` (default `0`).\n• `requires_tool:` — `true` / `false`.\n• `facing:` — placement rotation: `none` (`false`, `no`), `horizontal` (`true`, `yes` — 4 directions), `all` (6 directions). Rotating models must face north.\n• `render:` — render layer: `solid` (`opaque`, `cube`), `cutout` (`transparent`, `cutout_mipped`), `translucent` (`glass`).\n• `model:` — path to a standard JSON block model (e.g. `\"minecraft:block/oak_log\"` or `\"mymod:block/pillar\"`) or a 3D `.geo.json` model (GeckoLib).\n• `full:` — `true` / `false` (`false` avoids culling adjacent faces under 3D models).\n• **Shapes, Multi-Forms, Hitboxes, Redstone & Dynamic Chameleons (v1.2.0)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (auto-generates slabs/stairs/vertical slabs/panes/slopes from one single `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` (custom 0–16 VoxelShapes auto-rotated by `facing`), `redstone_power: 0..15` (redstone signal output), `dynamic: true` + `dynamic_click:` (chameleon blocks that copy any block's textures on RMB or via script).\n• Physics: `friction:` `0`–`1` (stone `0.6`, ice `0.98`), `speed:` `0`–`8` (soul sand `0.4`), `jump:` `0`–`2` (honey `0.5`), `gravity:` `true`/`false`, `collision:` `true`/`false` (`false` = walk-through), `flammable:` `true`/`false` or `burn:` & `spread:` (planks `5`/`20`, wool `30`/`60`).\nValid id chars: `a-z 0-9 _ . -`. Startup blocks get real ids; blocks added on `/sc reload` use temporary slots `scriptcraft:dyn_block_N` until restart."
     },
     example: `# Твёрдый светящийся блок с поворотом по 4 сторонам
 define block ruby_block:
@@ -818,7 +818,7 @@ define block magic_wool:
 	sound: wool
 	burn: 30
 	spread: 60`,
-    since: "0.1.0", related: ["struct-define-item","struct-namespace"]
+    since: "0.1.0", related: ["struct-block-forms-shapes", "struct-dynamic-blocks", "struct-define-item", "struct-namespace"]
   },
   {
     id: "struct-define-item", category: "structures",
@@ -828,8 +828,8 @@ define block magic_wool:
       "define item <namespace>:<id>:"
     ],
     desc: {
-      ru: "Регистрирует кастомный предмет во вкладке ScriptCraft. Все свойства:\n• `name:` — отображаемое имя.\n• `type:` — тип поведения предмета (поддерживаются синонимы):\n  — `item` (`normal`, `basic`) — обычный предмет (по умолчанию).\n  — `food` (`eat`, `edible`) — еда (съедобный предмет).\n  — `sword` — меч (повышенный урон, режет паутину).\n  — `pickaxe` (`pick`) — кирка (копает камень и руды).\n  — `axe` — топор (рубит дерево, высокий урон).\n  — `shovel` (`spade`) — лопата (копает землю/песок/снег).\n  — `hoe` — мотыга (копает листву/сено/губки).\n  — `fishing_rod` (`fishing`, `rod`) — удочка (закидывает поплавок).\n  — `shears` (`shear`, `scissors`) — ножницы (стрижёт шерсть, листву, ковры, паутину).\n• `rarity:` — редкость и цвет названия: `common` (белый, по умолчанию), `uncommon` (жёлтый), `rare` (голубой), `epic` (фиолетовый).\n• `stack_size:` — максимальный стак `1`–`64` (по умолчанию `64`, для инструментов `1`).\n• `model:` — привязка обычной JSON-модели предмета (например `\"minecraft:item/diamond_sword\"` или `\"mymod:item/staff\"`) либо 3D `.geo.json` модели.\n• `fire_resistant:` — `true` / `false` (не горит в лаве и огне, как незерит).\n• Для еды (`type: food`): `nutrition:` голод `0`–`20` (2 = 1 ножка, хлеб = 5, по умолчанию 4), `saturation:` насыщение `0`–`2` (хлеб = 0.6), `always_eat:` `true`/`false` (можно есть даже сытым).\n• Для инструментов (`sword`, `pickaxe`, `axe`, `shovel`, `hoe`, `fishing_rod`, `shears`): `tier:` материал `wood` (`wooden`), `stone`, `iron` (по умолчанию), `gold` (`golden`), `diamond`, `netherite`; `durability:` прочность (`0` — не ломается; если не указывать — ванильная: wood `59`, stone `131`, iron `250`, gold `32`, diamond `1561`, netherite `2031`, fishing_rod `64`, shears `238`).",
-      en: "Registers a custom item in the ScriptCraft creative tab. All properties:\n• `name:` — display name.\n• `type:` — item behaviour (with aliases):\n  — `item` (`normal`, `basic`) — plain item (default).\n  — `food` (`eat`, `edible`) — edible food.\n  — `sword` — sword.\n  — `pickaxe` (`pick`) — pickaxe.\n  — `axe` — axe.\n  — `shovel` (`spade`) — shovel.\n  — `hoe` — hoe.\n  — `fishing_rod` (`fishing`, `rod`) — fishing rod.\n  — `shears` (`shear`, `scissors`) — shears.\n• `rarity:` — `common` (white, default), `uncommon` (yellow), `rare` (aqua), `epic` (light purple).\n• `stack_size:` — `1`–`64` (default `64`, `1` for tools).\n• `model:` — attach a standard JSON item model (e.g. `\"minecraft:item/diamond_sword\"` or `\"mymod:item/staff\"`) or a 3D `.geo.json` model.\n• `fire_resistant:` — `true` / `false` (survives lava/fire).\n• Food options (`type: food`): `nutrition:` `0`–`20` (default `4`, bread `5`), `saturation:` `0`–`2` (default `0.6`), `always_eat:` `true`/`false`.\n• Tool options (`sword`, `pickaxe`, `axe`, `shovel`, `hoe`, `fishing_rod`, `shears`): `tier:` `wood` (`wooden`), `stone`, `iron` (default), `gold` (`golden`), `diamond`, `netherite`; `durability:` (`0` = unbreakable; defaults: wood `59`, stone `131`, iron `250`, gold `32`, diamond `1561`, netherite `2031`, fishing_rod `64`, shears `238`)."
+      ru: "Регистрирует кастомный предмет во вкладке ScriptCraft. Все свойства:\n• `name:` — отображаемое имя.\n• `type:` — тип поведения предмета (поддерживаются синонимы):\n  — `item` (`normal`, `basic`) — обычный предмет (по умолчанию).\n  — `food` (`eat`, `edible`) — еда (съедобный предмет).\n  — `drink` (`beverage`, `potion` — v1.2.0) — напиток с анимацией и звуком питья (`always_eat: true` по умолчанию).\n  — `spawn_egg` (`egg` — v1.2.0) — двухцветное яйцо призыва моба (`spawn_entity:`, `egg_colors:`).\n  — `sword` — меч (повышенный урон, режет паутину).\n  — `pickaxe` (`pick`) — кирка (копает камень и руды).\n  — `axe` — топор (рубит дерево, высокий урон).\n  — `shovel` (`spade`) — лопата (копает землю/песок/снег).\n  — `hoe` — мотыга (копает листву/сено/губки).\n  — `fishing_rod` (`fishing`, `rod`) — удочка (закидывает поплавок).\n  — `shears` (`shear`, `scissors`) — ножницы (стрижёт шерсть, листву, ковры, паутину).\n• `rarity:` — редкость и цвет названия: `common` (белый, по умолчанию), `uncommon` (жёлтый), `rare` (голубой), `epic` (фиолетовый).\n• `stack_size:` — максимальный стак `1`–`64` (по умолчанию `64`, для инструментов `1`).\n• `model:` — привязка обычной JSON-модели предмета (например `\"minecraft:item/diamond_sword\"` или `\"mymod:item/staff\"`) либо 3D `.geo.json` модели.\n• `fire_resistant:` — `true` / `false` (не горит в лаве и огне, как незерит).\n• Для еды и напитков (`food`, `drink`): `nutrition:` голод `0`–`20`, `saturation:` насыщение `0`–`2`, `always_eat:` `true`/`false`, а также (v1.2.0) `use_duration:` длительность в тиках, `return_item:` возврат тары (пустой банки/миски/бутылки), `cooldown:` кулдаун в тиках, `heal:` мгновенное лечение HP и `effects:` эффекты зелий (`\"speed 20 1, regeneration 5 0\"`).\n• Зажатие ПКМ (`hold: true`, v1.2.0): ванильные позы (`use_animation: bow|spyglass|spear|block|drink`) и одновременные анимации **GeckoLib** (`hold_geo_animation` + `hold_geo_view: first_person|third_person|all`) и **PlayerAnimator** (`hold_player_animation` + `hold_player_view: third_person|first_person|all`).\n• Для инструментов (`sword`, `pickaxe`, `axe`, `shovel`, `hoe`, `fishing_rod`, `shears`): `tier:` материал `wood` (`wooden`), `stone`, `iron` (по умолчанию), `gold` (`golden`), `diamond`, `netherite`; `durability:` прочность (`0` — не ломается; если не указывать — ванильная: wood `59`, stone `131`, iron `250`, gold `32`, diamond `1561`, netherite `2031`, fishing_rod `64`, shears `238`).",
+      en: "Registers a custom item in the ScriptCraft creative tab. All properties:\n• `name:` — display name.\n• `type:` — item behaviour (with aliases):\n  — `item` (`normal`, `basic`) — plain item (default).\n  — `food` (`eat`, `edible`) — edible food.\n  — `drink` (`beverage`, `potion` — v1.2.0) — drinkable item with drinking animation & sound (`always_eat: true` by default).\n  — `spawn_egg` (`egg` — v1.2.0) — two-tone mob spawn egg (`spawn_entity:`, `egg_colors:`).\n  — `sword` — sword.\n  — `pickaxe` (`pick`) — pickaxe.\n  — `axe` — axe.\n  — `shovel` (`spade`) — shovel.\n  — `hoe` — hoe.\n  — `fishing_rod` (`fishing`, `rod`) — fishing rod.\n  — `shears` (`shear`, `scissors`) — shears.\n• `rarity:` — `common` (white, default), `uncommon` (yellow), `rare` (aqua), `epic` (light purple).\n• `stack_size:` — `1`–`64` (default `64`, `1` for tools).\n• `model:` — attach a standard JSON item model (e.g. `\"minecraft:item/diamond_sword\"` or `\"mymod:item/staff\"`) or a 3D `.geo.json` model.\n• `fire_resistant:` — `true` / `false` (survives lava/fire).\n• Food & Drink options (`food`, `drink`): `nutrition:` `0`–`20`, `saturation:` `0`–`2`, `always_eat:` `true`/`false`, plus (v1.2.0) `use_duration:` ticks, `return_item:` empty container item, `cooldown:` ticks, `heal:` instant HP heal, and `effects:` potion buffs (`\"speed 20 1, regeneration 5 0\"`).\n• RMB Hold (`hold: true`, v1.2.0): vanilla poses (`use_animation: bow|spyglass|spear|block|drink`) plus simultaneous **GeckoLib** (`hold_geo_animation` + `hold_geo_view: first_person|third_person|all`) and **PlayerAnimator** (`hold_player_animation` + `hold_player_view: third_person|first_person|all`) animations.\n• Tool options (`sword`, `pickaxe`, `axe`, `shovel`, `hoe`, `fishing_rod`, `shears`): `tier:` `wood` (`wooden`), `stone`, `iron` (default), `gold` (`golden`), `diamond`, `netherite`; `durability:` (`0` = unbreakable; defaults: wood `59`, stone `131`, iron `250`, gold `32`, diamond `1561`, netherite `2031`, fishing_rod `64`, shears `238`)."
     },
     example: `# Обычный предмет (валюта/артефакт)
 define item ruby:
@@ -867,7 +867,7 @@ define item crystal_shears:
 	name: "Кристальные ножницы"
 	type: shears
 	durability: 500`,
-    since: "0.1.0", related: ["struct-define-block","struct-namespace","eff-give-item"]
+    since: "0.1.0", related: ["struct-consumables-drinks", "struct-item-hold", "struct-spawn-eggs", "struct-define-block", "eff-give-item"]
   },
   {
     id: "struct-namespace", category: "structures",
@@ -4773,7 +4773,7 @@ set lore of player's tool to "&6Редкий меч%nl%&7Урон: &c+15"`,
     id: "eff-player-animation", category: "effects",
     name: { ru: "Анимации игрока (PlayerAnimator + Bendy-lib)", en: "Player Animations (PlayerAnimator + Bendy-lib)" },
     syntax: [
-      "play [player] animation \"<id>\" [on|of <target>] [for|to <viewers>] [first person|no first person|first person <bool>] [speed <N>] [fade <ticks>]",
+      "play [player] animation \"<id>\" [on|of <target>] [for|to <viewers>] [first person|first person only|third person|no first person] [speed <N>] [fade <ticks>]",
       "stop [player] animation [on|of <target>] [for|to <viewers>] [fade <ticks>]"
     ],
     desc: {
@@ -4956,11 +4956,11 @@ command /tiepost:
     id: "define-entity", category: "structures",
     name: { ru: "Кастомные 3D-мобы, боссы, турели и декор (define entity)", en: "Custom 3D Mobs, Bosses, Turrets & Decor (define entity)" },
     syntax: [
-      "define entity <id>:\n\tname: \"<name>\"\n\tai: hostile|passive|turret|none\n\tmodel: \"<ns:model>\"\n\ttexture: \"<ns:textures/entity/texture.png>\"\n\tanimation: \"<ns:animations>\"\n\tidle_animation: \"idle\"\n\twalk_animation: \"walk\"\n\tattack_animation: \"attack\"\n\tdeath_animation: \"death\"\n\tspawn_animation: \"roar\"\n\thealth: <N>\n\tspeed: <N>\n\tdamage: <N>\n\tattack_range: <N>\n\tfollow_range: <N>\n\thitbox: <W>x<H>\n\tscale: <N>\n\tglow: true|false\n\tparticle_bone: \"<locator=particle>\""
+      "define entity <id>:\n\tname: \"<name>\"\n\tai: hostile|passive|turret|none\n\tmodel: \"<ns:model>\"\n\ttexture: \"<ns:textures/entity/texture.png>\"\n\tanimation: \"<ns:animations>\"\n\tidle_animation: \"idle\"\n\twalk_animation: \"walk\"\n\tattack_animation: \"attack\"\n\tdeath_animation: \"death\"\n\tspawn_animation: \"roar\"\n\thealth: <N>\n\tspeed: <N>\n\tdamage: <N>\n\tattack_range: <N>\n\tfollow_range: <N>\n\thitbox: <W>x<H>\n\tscale: <N>\n\tglow: true|false\n\tparticle_bone: \"<locator=particle>\"\n\tspawn_egg: true | \"<#HEX1 #HEX2>\""
     ],
     desc: {
-      ru: "Объявляет полноценную 3D-сущность в формате Blockbench / GeckoLib (`.geo.json` + `.animation.json`) **вообще без лимита слотов** и без перезапуска игры при добавлении новых видов!\n• **Режимы ИИ (`ai:`)**: `hostile` (агрессивный моб/босс), `passive` (мирный), `turret` (неподвижная 3D-турель с авто-наведением и стрельбой по враждебным мобам), `none` (статичный 3D-декор/статуя).\n• **Светящиеся текстуры (`_glowmask.png`)**: если рядом с `cyber_guardian.png` положить `cyber_guardian_glowmask.png`, светящиеся части рендерятся в полной яркости в темноте и с шейдерами.\n• **Партиклы из костей/локаторов**: `particle_bone: \"core_locator=end_rod\"` (а также `particle_effects` и `sound_effects` прямо внутри `.animation.json`!) спавнят частицы в точных мировых 3D-координатах кости с учётом её поворотов.",
-      en: "Declares a custom Blockbench / GeckoLib 3D entity (`.geo.json` + `.animation.json`) with **zero slot limits** and live `/sc reload` support!\n• **AI Modes (`ai:`)**: `hostile` (melee boss/monster), `passive` (wandering mob), `turret` (stationary sentry auto-targeting monsters), `none` (3D prop/statue).\n• **Emissive Glowmasks (`_glowmask.png`)**: placing `<name>_glowmask.png` next to the texture automatically renders full-bright emissive layers.\n• **Bone & Locator Particles**: `particle_bone: \"core_locator=end_rod\"` (plus `.animation.json` `particle_effects` & `sound_effects` keyframes) emits particles from exact animated 3D bone/locator world positions."
+      ru: "Объявляет полноценную 3D-сущность в формате Blockbench / GeckoLib (`.geo.json` + `.animation.json`) **вообще без лимита слотов** и без перезапуска игры при добавлении новых видов!\n• **Режимы ИИ (`ai:`)**: `hostile` (агрессивный моб/босс), `passive` (мирный), `turret` (неподвижная 3D-турель с авто-наведением и стрельбой по враждебным мобам), `none` (статичный 3D-декор/статуя).\n• **Авто-создание яйца призыва (`spawn_egg:`, v1.2.0)**: добавьте `spawn_egg: true` или `spawn_egg: \"#0F172A #38BDF8\"` прямо в `define entity` — мод автоматически создаст предмет `<id>_spawn_egg` с двухцветной окраской без отдельного `define item`!\n• **Светящиеся текстуры (`_glowmask.png`)**: если рядом с `cyber_guardian.png` положить `cyber_guardian_glowmask.png`, светящиеся части рендерятся в полной яркости в темноте и с шейдерами.\n• **Партиклы из костей/локаторов**: `particle_bone: \"core_locator=end_rod\"` (а также `particle_effects` и `sound_effects` прямо внутри `.animation.json`!) спавнят частицы в точных мировых 3D-координатах кости с учётом её поворотов.",
+      en: "Declares a custom Blockbench / GeckoLib 3D entity (`.geo.json` + `.animation.json`) with **zero slot limits** and live `/sc reload` support!\n• **AI Modes (`ai:`)**: `hostile` (melee boss/monster), `passive` (wandering mob), `turret` (stationary sentry auto-targeting monsters), `none` (3D prop/statue).\n• **Auto Spawn Egg (`spawn_egg:`, v1.2.0)**: add `spawn_egg: true` or `spawn_egg: \"#0F172A #38BDF8\"` right inside `define entity` to auto-generate a `<id>_spawn_egg` item with two-layer tinting — no separate `define item` needed!\n• **Emissive Glowmasks (`_glowmask.png`)**: placing `<name>_glowmask.png` next to the texture automatically renders full-bright emissive layers.\n• **Bone & Locator Particles**: `particle_bone: \"core_locator=end_rod\"` (plus `.animation.json` `particle_effects` & `sound_effects` keyframes) emits particles from exact animated 3D bone/locator world positions."
     },
     example: `namespace gecko
 
@@ -4978,7 +4978,7 @@ define entity cyber_guardian:
 	hitbox: 1.3x2.6
 	scale: 1.15
 	particle_bone: "core_locator=end_rod"`,
-    since: "0.9.10", related: ["eff-geo-entity", "define-armor", "eff-geo-item-block", "res-auto-ogg-studio"]
+    since: "0.9.10", related: ["struct-spawn-eggs", "eff-geo-entity", "define-armor", "eff-geo-item-block", "res-auto-ogg-studio"]
   },
   {
     id: "define-armor", category: "structures",
@@ -5036,7 +5036,7 @@ define item plasma_rifle:
     id: "eff-geo-item-block", category: "effects",
     name: { ru: "Анимации 3D-предметов и 3D-блоков (play item / block animation)", en: "Trigger 3D Item & 3D Block Animations" },
     syntax: [
-      "play item animation \"<clip>\" [for <player>] [mainhand|offhand] [once|loop] [speed <N>]",
+      "play item animation \"<clip>\" [for <player>] [mainhand|offhand] [first person|third person] [once|loop] [speed <N>]",
       "stop item animation [for <player>] [mainhand|offhand]",
       "play block animation \"<clip>\" at <targeted block | X Y Z | location> [once|loop|hold] [speed <N>]",
       "stop block animation at <targeted block | X Y Z | location>"
@@ -5505,6 +5505,550 @@ command /offnote <offline player> <text>:
 		button "&aВыдать меч" at 45 -10 size 95x20 hover_anim lift run GivePreviewSword(player) keep open
 		button "&cЗакрыть" at 45 20 size 95x20 hover_anim scale close`,
     since: "1.1.9", related: ["eff-open-screen", "screen-layout", "screen-ui-animations"]
+  },
+  {
+    id: "struct-block-forms-shapes", category: "structures",
+    name: {
+      ru: "Формы блоков, единый генератор forms:, кастомные хитбоксы и редстоун-сигнал",
+      en: "Block Shapes, Single-Define forms: Generator, Custom Hitboxes & Redstone Signal"
+    },
+    syntax: [
+      "define block <id>:\n\tshape: cube | slab | stairs | vertical_slab | pane | slope\n\tforms: slab, stairs, vertical_slab, pane, slope\n\tforms: slab=<custom_slab_id>, stairs=<custom_stairs_id>\n\thitbox: \"x1 y1 z1 x2 y2 z2; x1 y1 z1 x2 y2 z2\"\n\tredstone_power: <0..15>"
+    ],
+    desc: {
+      ru: "Архитектурные формы блоков с автоматической генерацией всех многосоставных состояний, моделей и дропа (поддерживаются обычные блоки и `shape: slab` у 3D Geo-блоков):\n• **`shape:`** — форма самого блока: `cube` (по умолчанию), `slab` (нижний, верхний и сдваиваемый двойной полублок с дропом 2 шт.), `stairs` (нижние/верхние ступеньки + авто-соединение внутренних и внешних углов с соседними ступеньками), `vertical_slab` (вертикальная плита по 4 сторонам со сдваиванием в полный куб), `pane` (стеклянная панель / решётка с 16 состояниями соединения N/E/S/W), `slope` (ступенчатый наклонный пандус).\n• **`forms:`** — не нужно писать 5 отдельных `define block`! Укажите в базовом блоке `forms: slab, stairs, vertical_slab, pane, slope` — мод автоматически создаст все указанные блоки (`<id>_slab`, `<id>_stairs` и т.д.), унаследовав текстуру, физику, свет и `dynamic: true`. Можно задать свои ID через `=` (`forms: slab=white_slab, stairs=white_stairs`).\n• **`hitbox:`** — кастомный составной хитбокс в пикселях Blockbench (`0..16`, несколько параллелепипедов разделяются `;`). Автоматически поворачивается по `facing` (`horizontal` и `all`).\n• **`redstone_power: 0..15`** (синонимы `signal:`, `redstone:`) — блок отдаёт постоянный редстоун-сигнал во все стороны (работает и на обычных, и на 3D Geo-блоках, а в онлайне переопределяется эффектом `set redstone power of block`).",
+      en: "Multi-state architectural block shapes with automatic blockstate, model, and double-slab drop generation (supported on standard blocks and `shape: slab` on 3D Geo blocks):\n• **`shape:`** — block geometry: `cube` (default), `slab` (bottom, top, and mergeable double slab dropping 2 items), `stairs` (bottom/top + auto-snapping inner & outer corners with neighboring stairs), `vertical_slab` (4-way vertical slab merging into a full block), `pane` (16-mask N/E/S/W connected pane/bars), `slope` (directional ramp).\n• **`forms:`** — no need to write separate `define block` blocks! Add `forms: slab, stairs, vertical_slab, pane, slope` inside one base block and ScriptCraft auto-registers `<id>_slab`, `<id>_stairs`, etc., inheriting texture, light, physics, and `dynamic: true`. Custom IDs are supported via `=` (`forms: slab=white_slab, stairs=white_stairs`).\n• **`hitbox:`** — custom multi-box VoxelShape in Blockbench pixels (`0..16`, boxes separated by `;`), automatically rotated according to `facing` (`horizontal` and `all`).\n• **`redstone_power: 0..15`** (aliases `signal:`, `redstone:`) — emits redstone power on both standard and 3D Geo blocks (and can be overridden live via `set redstone power of block`)."
+    },
+    example: {
+      ru: `namespace facility
+
+# Один define создаёт 4 блока: concrete_tile, concrete_tile_slab, concrete_tile_stairs, concrete_tile_vertical_slab!
+define block concrete_tile:
+	name: "Армированная плитка"
+	hardness: 3.0
+	resistance: 8.0
+	sound: stone
+	forms: slab, stairs, vertical_slab
+
+# Блок с кастомными ID дочерних форм (как в ресурспаке/моде)
+define block white_block:
+	name: "Белый блок"
+	sound: stone
+	forms: slab=white_slab, stairs=white_stairs
+
+# Тонкая настенная кнопка с точным хитбоксом и отдачей сигнала редстоуна 15
+define block wall_sensor:
+	name: "Сенсорная панель"
+	sound: metal
+	facing: horizontal
+	full: false
+	redstone_power: 15
+	hitbox: "5 4 14 11 12 16"`,
+      en: `namespace facility
+
+# One define registers 4 blocks: concrete_tile, concrete_tile_slab, concrete_tile_stairs, concrete_tile_vertical_slab!
+define block concrete_tile:
+	name: "Reinforced Tile"
+	hardness: 3.0
+	resistance: 8.0
+	sound: stone
+	forms: slab, stairs, vertical_slab
+
+# Custom variant IDs matching existing resourcepack models
+define block white_block:
+	name: "White Block"
+	sound: stone
+	forms: slab=white_slab, stairs=white_stairs
+
+# Wall sensor with an exact 0..16 hitbox (auto-rotated by facing) and redstone output 15
+define block wall_sensor:
+	name: "Touch Sensor Panel"
+	sound: metal
+	facing: horizontal
+	full: false
+	redstone_power: 15
+	hitbox: "5 4 14 11 12 16"`
+    },
+    since: "1.2.0", related: ["struct-define-block", "struct-dynamic-blocks", "eff-block-camouflage-redstone"]
+  },
+  {
+    id: "struct-dynamic-blocks", category: "structures",
+    name: {
+      ru: "Динамические блоки-хамелеоны (dynamic: true)",
+      en: "Dynamic Chameleon / Mimic Blocks (dynamic: true)"
+    },
+    syntax: [
+      "define block <id>:\n\tdynamic: true\n\tdynamic_click: creative | op | all | none\n\tbase_texture: \"minecraft:block/glass\"\n\tforms: slab, stairs, vertical_slab, pane, slope"
+    ],
+    desc: {
+      ru: "Универсальные строительные блоки-хамелеоны (`dynamic: true`, синонимы `mimic:`, `chameleon:`), которые на лету натягивают 6-стороннюю текстуру **любого ванильного, модового или кастомного блока** прямо на свою 3D-форму (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope` или любой составной `hitbox:`) с сохранением Ambient Occlusion и правильной отсечки граней!\n• **Интерактивное управление в мире**:\n  — **ПКМ с любым блоком в руке** — маскирует блок под текстуру блока в руке (со звуком его установки).\n  — **Shift + ПКМ по замаскированному блоку** — циклически переключает грань текстуры (`авто 6 сторон` → `низ` → `верх` → `север` → `юг` → `запад` → `восток`), позволяя, например, натянуть только верхнюю текстуру бревна или кварца на все стороны ступеньки!\n  — **Shift + ПКМ пустой рукой** — сбрасывает камуфляж к исходному виду.\n  — **Средняя кнопка мыши (Pick Block)** в Креативе копирует предмет уже с сохранённым в `BlockEntityTag` камуфляжем — можно мгновенно застраивать целые залы готовыми текстурированными ступеньками и клиньями!\n• **`dynamic_click:`** — кто может менять текстуру руками: `creative` (по умолчанию — Креатив или OP), `op` (только операторы), `all` (все игроки в Выживании), `none` (только через `.sc`-скрипты!).",
+      en: "Universal builder chameleon blocks (`dynamic: true`, aliases `mimic:`, `chameleon:`) that dynamically bake the 6-face sprites of **any vanilla, modded, or ScriptCraft block** directly onto their 3D shape (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`, or any custom multi-box `hitbox:`) with full Ambient Occlusion and face culling!\n• **In-World Builder Controls**:\n  — **Right-click holding any block** — disguises the dynamic block with that block's textures.\n  — **Shift + Right-click on a disguised block** — cycles the texture face (`auto 6-sided` → `down` → `up` → `north` → `south` → `west` → `east`), letting builders wrap e.g. a log top or pillar face across all sides of stairs or wedges!\n  — **Shift + Right-click with an empty hand** — resets the camouflage.\n  — **Pick Block (Middle-click)** in Creative copies the item with `BlockEntityTag` camouflage preserved for rapid building!\n• **`dynamic_click:`** — controls who can change textures by clicking: `creative` (default — Creative or OP), `op` (operators only), `all` (all survival players), or `none` (script-only control!)."
+    },
+    example: {
+      ru: `namespace architect
+
+# Полный набор строительных блоков-хамелеонов из 2 define:
+# куб, полублок, ступеньки, вертикальная плита, наклонный клин, стекло и стеклянная панель!
+define block frame_block:
+	name: "&eКаркасный блок-хамелеон"
+	hardness: 1.5
+	resistance: 8.0
+	sound: stone
+	render: cutout
+	full: false
+	base_texture: "minecraft:block/glass"
+	dynamic: true
+	dynamic_click: creative
+	forms: slab=frame_slab, stairs=frame_stairs, vertical_slab=frame_vslab, slope=frame_slope
+
+define block frame_glass:
+	name: "&bКаркасное стекло-хамелеон"
+	hardness: 1.0
+	sound: glass
+	render: translucent
+	full: false
+	base_texture: "minecraft:block/glass"
+	dynamic: true
+	forms: pane=frame_glass_pane
+
+# Узкий угловой карниз-хамелеон с кастомным L-образным хитбоксом
+define block frame_trim_corner:
+	name: "&eКаркасный карниз (угол)"
+	sound: stone
+	facing: all
+	render: cutout
+	full: false
+	base_texture: "minecraft:block/glass"
+	dynamic: true
+	hitbox: "0 0 12 16 16 16; 0 0 0 4 16 12"`,
+      en: `namespace architect
+
+# Complete set of builder chameleon shapes from just 2 defines:
+# cube, slab, stairs, vertical slab, slope ramp, glass, and connected glass pane!
+define block frame_block:
+	name: "&eChameleon Frame Block"
+	hardness: 1.5
+	resistance: 8.0
+	sound: stone
+	render: cutout
+	full: false
+	base_texture: "minecraft:block/glass"
+	dynamic: true
+	dynamic_click: creative
+	forms: slab=frame_slab, stairs=frame_stairs, vertical_slab=frame_vslab, slope=frame_slope
+
+define block frame_glass:
+	name: "&bChameleon Frame Glass"
+	hardness: 1.0
+	sound: glass
+	render: translucent
+	full: false
+	base_texture: "minecraft:block/glass"
+	dynamic: true
+	forms: pane=frame_glass_pane
+
+# Custom L-shaped trim corner that also dynamically adopts any block's texture!
+define block frame_trim_corner:
+	name: "&eChameleon Corner Trim"
+	sound: stone
+	facing: all
+	render: cutout
+	full: false
+	base_texture: "minecraft:block/glass"
+	dynamic: true
+	hitbox: "0 0 12 16 16 16; 0 0 0 4 16 12"`
+    },
+    since: "1.2.0", related: ["eff-block-camouflage-redstone", "expr-block-camouflage-redstone", "struct-block-forms-shapes"]
+  },
+  {
+    id: "eff-block-camouflage-redstone", category: "effects",
+    name: {
+      ru: "Глобальное управление камуфляжем блоков и редстоун-сигналом",
+      en: "Global Block Camouflage & Redstone Signal Control"
+    },
+    syntax: [
+      "set camouflage|mimic|disguise of targeted block to <block> [face <0..5>]",
+      "set camouflage|mimic|disguise of block at <X Y Z | location> to <block> [face <0..5>]",
+      "disguise <targeted block | block at X Y Z | block at location> as <block> [face <0..5>]",
+      "reset|clear camouflage|mimic|disguise of <targeted block | block at X Y Z | block at location>",
+      "set redstone [power|signal] of <targeted block | block at X Y Z | block at location> to <0..15>",
+      "reset|clear redstone [power|signal] of <targeted block | block at X Y Z | block at location>"
+    ],
+    desc: {
+      ru: "Позволяет глобально управлять динамическими блоками-хамелеонами и редстоун-сигналом любых блоков ScriptCraft прямо из `.sc`-скриптов — для секретных проходов, голографических полов, реактивной брони бункеров, кейпадов и кодовых замков:\n• **`set camouflage ... to <блок> [face 0..5]`** — мгновенно маскирует динамический блок (и обновляет чанк у всех игроков поблизости без перестановки блока и с сохранением его формы ступенек/плиты!). Необязательный параметр `face 0..5` берёт конкретную грань блока-донора (`0` низ, `1` верх, `2` север, `3` юг, `4` запад, `5` восток).\n• **`reset camouflage ...`** — снимает маскировку, возвращая базовую текстуру блока.\n• **`set redstone power ... to <0..15>`** — включает или меняет силу редстоун-сигнала у конкретного блока на координатах (активируя соседние двери, поршни, лампы и редстоун-пыль), а `reset redstone power` возвращает значение `redstone_power:` из `define block`.",
+      en: "Programmatically control dynamic chameleon blocks and per-position redstone output from `.sc` scripts — ideal for secret passages, holographic floors, lockdown bunkers, keypads, and puzzle rooms:\n• **`set camouflage ... to <block> [face 0..5]`** — disguises a dynamic block on the fly (updating chunk meshes for all nearby players while keeping its exact slab/stairs/slope state). Optional `face 0..5` selects a single donor face (`0` down, `1` up, `2` north, `3` south, `4` west, `5` east).\n• **`reset camouflage ...`** — clears the disguise back to `base_texture`.\n• **`set redstone power ... to <0..15>`** — sets dynamic redstone signal output at that block position and notifies adjacent doors, lamps, pistons, and dust immediately; `reset redstone power` restores the `define block` default."
+    },
+    example: {
+      ru: `# Пример 1: Электронный кейпад — подаёт сигнал редстоуна 15 на 3 секунды по ключ-карте!
+on right click:
+	if "%block%" is "unionmc_scprp:key_pad_level_3":
+		cancel event
+		if player is holding tripwire_hook:
+			set {-pad_loc} to location(%x%, %y%, %z%, player's world)
+			set redstone power of block at {-pad_loc} to 15
+			play sound block.note_block.bit at {-pad_loc} with volume 1.0 pitch 1.8
+			send action bar "&a✔ Доступ разрешён — гермодверь открыта!" to player
+			wait 60 ticks
+			reset redstone power of block at {-pad_loc}
+		else:
+			play sound block.note_block.bass to player with volume 1.0 pitch 0.6
+			send action bar "&c✖ Требуется ключ-карта 3 уровня!" to player
+
+# Пример 2: «Жезл Архитектора» — копирует блок по ЛКМ и красит хамелеоны по ПКМ
+on left click:
+	if player is holding blaze_rod:
+		cancel event
+		set {brush::%player%} to "%block%"
+		send action bar "&eКисть скопирована: &f%{brush::%player%}%" to player
+
+on right click:
+	if player is holding blaze_rod:
+		if {brush::%player%} is set:
+			cancel event
+			set camouflage of targeted block to {brush::%player%}
+			spawn particle end_rod at location of targeted block count 6 speed 0.02
+
+# Пример 3: Адаптивная маскировка бункера (перекрашивает стену 5x3 под камень или бетон по команде)
+command /lockdown <text>:
+	permission: 2
+	loop 5 times:
+		set {-bx} to 100 + loop-number
+		loop 3 times:
+			set {-by} to 64 + loop-number
+			set {-wall} to location({-bx}, {-by}, 200, player's world)
+			if arg-1 is "seal":
+				set camouflage of block at {-wall} to "minecraft:iron_block"
+			else if arg-1 is "stealth":
+				set camouflage of block at {-wall} to "minecraft:stone_bricks"
+			else:
+				reset camouflage of block at {-wall}
+	send "&bРежим маскировки бункера переключён на: &f%arg-1%" to player`,
+      en: `# Example 1: Electronic Keypad — outputs redstone power 15 for 3 seconds with a keycard!
+on right click:
+	if "%block%" is "unionmc_scprp:key_pad_level_3":
+		cancel event
+		if player is holding tripwire_hook:
+			set {-pad_loc} to location(%x%, %y%, %z%, player's world)
+			set redstone power of block at {-pad_loc} to 15
+			play sound block.note_block.bit at {-pad_loc} with volume 1.0 pitch 1.8
+			send action bar "&a✔ Access granted — blast door unlocked!" to player
+			wait 60 ticks
+			reset redstone power of block at {-pad_loc}
+		else:
+			play sound block.note_block.bass to player with volume 1.0 pitch 0.6
+			send action bar "&c✖ Level 3 keycard required!" to player
+
+# Example 2: "Architect Wand" — samples any block on Left-Click, paints chameleon blocks on Right-Click
+on left click:
+	if player is holding blaze_rod:
+		cancel event
+		set {brush::%player%} to "%block%"
+		send action bar "&eSampled brush: &f%{brush::%player%}%" to player
+
+on right click:
+	if player is holding blaze_rod:
+		if {brush::%player%} is set:
+			cancel event
+			set camouflage of targeted block to {brush::%player%}
+			spawn particle end_rod at location of targeted block count 6 speed 0.02
+
+# Example 3: Adaptive Bunker Wall — switches a 5x3 chameleon wall between iron, stone bricks, or glass
+command /lockdown <text>:
+	permission: 2
+	loop 5 times:
+		set {-bx} to 100 + loop-number
+		loop 3 times:
+			set {-by} to 64 + loop-number
+			set {-wall} to location({-bx}, {-by}, 200, player's world)
+			if arg-1 is "seal":
+				set camouflage of block at {-wall} to "minecraft:iron_block"
+			else if arg-1 is "stealth":
+				set camouflage of block at {-wall} to "minecraft:stone_bricks"
+			else:
+				reset camouflage of block at {-wall}
+	send "&bBunker camouflage mode switched to: &f%arg-1%" to player`
+    },
+    since: "1.2.0", related: ["struct-dynamic-blocks", "expr-block-camouflage-redstone", "struct-block-forms-shapes"]
+  },
+  {
+    id: "expr-block-camouflage-redstone", category: "expressions",
+    name: {
+      ru: "Камуфляж и редстоун-сигнал блока (camouflage / redstone power of block)",
+      en: "Block Camouflage & Redstone Signal Expressions"
+    },
+    syntax: [
+      "camouflage|mimic|disguise of targeted block",
+      "camouflage|mimic|disguise of block at <location>",
+      "redstone [power|signal] of targeted block",
+      "redstone [power|signal] of block at <location>"
+    ],
+    desc: {
+      ru: "• `camouflage of ...` — возвращает ID блока, под который сейчас замаскирован динамический блок (например `\"minecraft:oak_planks\"`), либо `\"none\"`, если камуфляж не установлен.\n• `redstone power of ...` — возвращает текущую силу редстоун-сигнала блока (`0`–`15`).",
+      en: "• `camouflage of ...` — returns the logical block ID currently disguising a dynamic chameleon block (e.g. `\"minecraft:oak_planks\"`), or `\"none\"` if undisguised.\n• `redstone power of ...` — returns the block's current redstone signal strength (`0`–`15`)."
+    },
+    example: {
+      ru: `command /inspectblock:
+	set {-camo} to camouflage of targeted block
+	set {-sig} to redstone power of targeted block
+	send "&7Блок: &f%targeted block% &8| &7Камуфляж: &e%{-camo}% &8| &7Сигнал: &c%{-sig}%" to player`,
+      en: `command /inspectblock:
+	set {-camo} to camouflage of targeted block
+	set {-sig} to redstone power of targeted block
+	send "&7Block: &f%targeted block% &8| &7Camouflage: &e%{-camo}% &8| &7Signal: &c%{-sig}%" to player`
+    },
+    since: "1.2.0", related: ["struct-dynamic-blocks", "eff-block-camouflage-redstone", "expr-targeted-block"]
+  },
+  {
+    id: "struct-consumables-drinks", category: "structures",
+    name: {
+      ru: "Напитки, возврат пустой тары, длительность и эффекты еды (type: drink / food)",
+      en: "Drinks, Empty Containers, Use Duration & Consumable Effects (type: drink / food)"
+    },
+    syntax: [
+      "define item <id>:\n\ttype: drink | food\n\tnutrition: <0..20>\n\tsaturation: <0..2>\n\talways_eat: true|false\n\tuse_duration: <ticks>\n\treturn_item: \"<ns:empty_item>\"\n\tcooldown: <ticks>\n\theal: <hp>\n\teffects: \"<effect seconds amplifier>, ...\""
+    ],
+    desc: {
+      ru: "Расширенная система напитков, сухпайков, консервов и медикаментов в `define item`:\n• **`type: drink`** (синонимы `beverage`, `potion`) — включает ванильную анимацию питья (`UseAnim.DRINK`), звуки глотков без частиц крошек и по умолчанию разрешает пить при полной сытости (`always_eat: true`).\n• **`use_duration:`** (синонимы `eat_ticks:`, `drink_ticks:`) — точное время употребления в тиках (`15` — быстрый перекус/конфета, `32` — стандарт, `40` — плотное блюдо или банка газировки).\n• **`return_item:`** (синонимы `container:`, `remainder:`) — предмет-тара, возвращаемый игроку после употребления (пустая банка, деревянная миска, стеклянный пузырёк). Если в слоте был 1 предмет — заменяет его прямо в руке; если стак — кладёт в инвентарь или роняет под ноги.\n• **`cooldown:`** — кулдаун предмета в тиках с белым ванильным индикатором перезарядки на иконке.\n• **`heal:`** — мгновенно исцеляет указанное число полусердец (`4` = 2 сердца).\n• **`effects:`** — список эффектов зелий через `,` или `;` в формате `\"<эффект> <секунды> [уровень 0..] [шанс%]\"` (например `\"speed 20 1, regeneration 6 0\"`).",
+      en: "Expanded drinks, rations, canned food, and medical consumables in `define item`:\n• **`type: drink`** (aliases `beverage`, `potion`) — uses `UseAnim.DRINK` with drinking sounds (no food crumb particles) and defaults to `always_eat: true`.\n• **`use_duration:`** (aliases `eat_ticks:`, `drink_ticks:`) — exact consumption time in ticks (`15` quick candy, `32` vanilla default, `40` soda can or bowl meal).\n• **`return_item:`** (aliases `container:`, `remainder:`) — empty container returned after eating/drinking (empty soda can, bowl, bottle). Replaces a single stack in-hand or adds to inventory.\n• **`cooldown:`** — post-use item cooldown in ticks (renders vanilla cooldown overlay).\n• **`heal:`** — restores instant health points (`4` = 2 hearts).\n• **`effects:`** — comma/semicolon-separated potion effects formatted as `\"<effect> <seconds> [amplifier 0..] [chance%]\"` (e.g. `\"speed 20 1, regeneration 6 0\"`)."
+    },
+    example: {
+      ru: `namespace unionmc_scprp
+
+define item can_coca_empty:
+	name: "Пустая банка из-под Колы"
+	stack_size: 64
+
+# Напиток с анимацией питья 2 секунды (40 тиков), бодрящим ускорением и возвратом пустой банки!
+define item can_coca:
+	name: "&cБанка «Кока»"
+	type: drink
+	stack_size: 1
+	nutrition: 4
+	saturation: 0.4
+	use_duration: 40
+	return_item: "unionmc_scprp:can_coca_empty"
+	effects: "speed 15 0"
+
+# Горячий обед в тарелке (возвращает пустую миску и лечит 2 сердца)
+define item bowl_stew:
+	name: "Армейское рагу"
+	type: food
+	stack_size: 1
+	nutrition: 8
+	saturation: 0.8
+	use_duration: 40
+	heal: 4
+	cooldown: 40
+	return_item: "minecraft:bowl"`,
+      en: `namespace unionmc_scprp
+
+define item can_coca_empty:
+	name: "Empty Cola Can"
+	stack_size: 64
+
+# Soda drink taking 40 ticks (2s), granting Speed I, and returning the empty can!
+define item can_coca:
+	name: "&cCola Can"
+	type: drink
+	stack_size: 1
+	nutrition: 4
+	saturation: 0.4
+	use_duration: 40
+	return_item: "unionmc_scprp:can_coca_empty"
+	effects: "speed 15 0"
+
+# Hot bowl meal returning an empty bowl, healing 2 hearts, with a 2-second cooldown
+define item bowl_stew:
+	name: "Field Ration Stew"
+	type: food
+	stack_size: 1
+	nutrition: 8
+	saturation: 0.8
+	use_duration: 40
+	heal: 4
+	cooldown: 40
+	return_item: "minecraft:bowl"`
+    },
+    since: "1.2.0", related: ["struct-define-item", "event-consume", "struct-item-hold"]
+  },
+  {
+    id: "struct-spawn-eggs", category: "structures",
+    name: {
+      ru: "Яйца призыва (type: spawn_egg) и авто-яйца в define entity",
+      en: "Spawn Eggs (type: spawn_egg) & Auto Mob Eggs in define entity"
+    },
+    syntax: [
+      "define entity <id>:\n\tspawn_egg: true | \"<#PRIMARY #SPOTS>\"\n\tspawn_egg_name: \"<custom name>\"",
+      "define item <egg_id>:\n\ttype: spawn_egg\n\tspawn_entity: \"<ns:entity_id>\"\n\tegg_colors: \"<#PRIMARY #SPOTS>\""
+    ],
+    desc: {
+      ru: "Два удобных способа создания двухцветных яиц призыва (с автоматической моделью `template_spawn_egg` и динамической 2-слойной покраской `ItemColor` без единого текстурного файла!):\n• **Авто-создание прямо внутри `define entity`** — просто добавьте строку `spawn_egg: \"#0F172A #38BDF8\"` (или `spawn_egg: true`), и мод сам зарегистрирует предмет `<id>_spawn_egg` во вкладке ScriptCraft! Отдельный `define item` больше не нужен.\n• **Отдельный `type: spawn_egg` в `define item`** — подходит для создания яиц призыва любых ванильных или сторонних мобов Forge (`spawn_entity: \"minecraft:iron_golem\"` или `\"unionmc_scprp:scp_173\"`), включая установку моба в ванильный спавнер по ПКМ.",
+      en: "Two clean ways to register custom two-tone mob spawn eggs (automatically using `template_spawn_egg` and live 2-layer `ItemColor` tinting with zero texture files needed):\n• **Auto-generation inside `define entity`** — simply add `spawn_egg: \"#0F172A #38BDF8\"` (or `spawn_egg: true`) to any 3D GeckoLib mob and `<id>_spawn_egg` is created automatically without writing a separate `define item`!\n• **Standalone `type: spawn_egg` in `define item`** — creates spawn eggs for any custom, vanilla, or modded Forge entity (`spawn_entity:`), including right-clicking Monster Spawners."
+    },
+    example: {
+      ru: `namespace gecko
+
+# 1. Авто-создание gecko:cyber_guardian_spawn_egg прямо из define entity!
+define entity cyber_guardian:
+	name: "&b&lКибер-Страж"
+	ai: hostile
+	model: "gecko:cyber_guardian"
+	texture: "gecko:textures/entity/cyber_guardian.png"
+	health: 120
+	spawn_egg: "#0F172A #38BDF8"
+
+# 2. Отдельное яйцо призыва для любого моба из модов или ванили
+define item scp_173_spawn_egg:
+	name: "SCP-173 (Яйцо призыва)"
+	type: spawn_egg
+	spawn_entity: "unionmc_scprp:scp_173"
+	egg_colors: "#FFFF00 #996600"`,
+      en: `namespace gecko
+
+# 1. Auto-generates gecko:cyber_guardian_spawn_egg right from define entity!
+define entity cyber_guardian:
+	name: "&b&lCyber Guardian"
+	ai: hostile
+	model: "gecko:cyber_guardian"
+	texture: "gecko:textures/entity/cyber_guardian.png"
+	health: 120
+	spawn_egg: "#0F172A #38BDF8"
+
+# 2. Standalone spawn egg for any modded or vanilla entity
+define item scp_173_spawn_egg:
+	name: "SCP-173 Spawn Egg"
+	type: spawn_egg
+	spawn_entity: "unionmc_scprp:scp_173"
+	egg_colors: "#FFFF00 #996600"`
+    },
+    since: "1.2.0", related: ["define-entity", "struct-define-item", "eff-geo-entity"]
+  },
+  {
+    id: "struct-item-hold", category: "structures",
+    name: {
+      ru: "Зажатие ПКМ предметом: Ваниль + GeckoLib + PlayerAnimator и флаги вида",
+      en: "RMB Item Hold: Vanilla + GeckoLib + PlayerAnimator & Perspective Flags"
+    },
+    syntax: [
+      "define item <id>:\n\thold: true\n\tuse_animation: none | bow | crossbow | spyglass | spear | block | toot_horn | brush | eat | drink\n\tuse_duration: <ticks>\n\thold_geo_animation: \"<clip>\"\n\thold_geo_view: first_person | third_person | all\n\thold_player_animation: \"<ns:emote>\"\n\thold_player_view: third_person | first_person | all\n\trelease_geo_animation: \"<clip>\"\n\trelease_player_animation: \"<ns:emote>\""
+    ],
+    desc: {
+      ru: "Позволяет любому обычному или 3D-предмету переходить в режим удержания при зажатии ПКМ (`hold: true`) и **одновременно комбинировать сразу несколько систем анимации с раздельными флагами перспективы**:\n• **Ванильная поза (`use_animation:`)** — `bow` (натяжение двумя руками), `spyglass` (поднесение к глазу — рация/бинокль/планшет), `block` (щит), `spear` (замах), `crossbow`, `toot_horn`, `brush`, `none` (без ванильного наклона руки, чтобы не мешать кастомной 3D-анимации!).\n• **Двойной режим 1-го и 3-го лица (GeckoLib + PlayerAnimator одновременно!)**: например, сам игрок видит плавную 3D-анимацию оружия/планшета от первого лица (`hold_geo_animation: \"aim\"` + `hold_geo_view: first_person`), а все остальные игроки со стороны видят красивую стойку рук и корпуса через **PlayerAnimator** (`hold_player_animation: \"gecko:rifle_aim\"` + `hold_player_view: third_person`) — или наоборот (`hold_player_view: first_person` / `all`)!\n• **Авто-отпускание (`release_*`)**: при отпускании ПКМ цикл удержания автоматически останавливается и (если задано) проигрывается клип выстрела/уборки (`release_geo_animation:` / `release_player_animation:`).",
+      en: "Enables continuous right-click hold (`hold: true`) on any 2D or 3D item and lets you **combine Vanilla poses, GeckoLib item animations, and PlayerAnimator body animations simultaneously with independent perspective flags**:\n• **Vanilla Pose (`use_animation:`)** — `bow`, `spyglass` (radio/binoculars/tablet), `block` (riot shield), `spear`, `crossbow`, `toot_horn`, `brush`, or `none` (clean hand transform for custom 3D animations).\n• **Simultaneous Split-Perspective (GeckoLib + PlayerAnimator)**: e.g. the holder sees a crisp 1st-person GeckoLib weapon/tablet animation (`hold_geo_animation: \"aim\"` + `hold_geo_view: first_person`) while nearby players see a full-body **PlayerAnimator** stance in 3rd-person (`hold_player_animation: \"gecko:rifle_aim\"` + `hold_player_view: third_person`), or `first_person` / `all`!\n• **Release Clips (`release_*`)**: releasing RMB automatically stops hold loops and optionally plays `release_geo_animation:` / `release_player_animation:`."
+    },
+    example: {
+      ru: `namespace gecko
+
+# 3D Плазменная винтовка: от 1-го лица играет GeckoLib "aim", а со стороны — PlayerAnimator "gecko:rifle_aim"!
+define item plasma_rifle:
+	name: "&bПлазменная винтовка МК-II"
+	stack: 1
+	model: "gecko:plasma_rifle"
+	texture: "gecko:textures/item/plasma_rifle.png"
+	animation: "gecko:plasma_rifle"
+	idle_animation: "idle"
+	hold: true
+	hold_geo_animation: "aim"
+	hold_geo_view: first_person
+	hold_player_animation: "gecko:rifle_aim"
+	hold_player_view: third_person
+	release_geo_animation: "shoot"
+
+# Обычный РП-предмет (рация): ванильное поднесение к лицу + жест руки PlayerAnimator для окружающих
+define item tactical_radio:
+	name: "&eТактическая рация"
+	stack_size: 1
+	hold: true
+	use_animation: spyglass
+	hold_player_animation: "gecko:npc_salute"
+	hold_player_view: third_person`,
+      en: `namespace gecko
+
+# 3D Plasma Rifle: holder sees 1st-person GeckoLib "aim", others see 3rd-person PlayerAnimator "gecko:rifle_aim"!
+define item plasma_rifle:
+	name: "&bPlasma Rifle MK-II"
+	stack: 1
+	model: "gecko:plasma_rifle"
+	texture: "gecko:textures/item/plasma_rifle.png"
+	animation: "gecko:plasma_rifle"
+	idle_animation: "idle"
+	hold: true
+	hold_geo_animation: "aim"
+	hold_geo_view: first_person
+	hold_player_animation: "gecko:rifle_aim"
+	hold_player_view: third_person
+	release_geo_animation: "shoot"
+
+# Standard RP Radio: vanilla spyglass raise + 3rd-person PlayerAnimator hand pose
+define item tactical_radio:
+	name: "&eTactical Radio"
+	stack_size: 1
+	hold: true
+	use_animation: spyglass
+	hold_player_animation: "gecko:npc_salute"
+	hold_player_view: third_person`
+    },
+    since: "1.2.0", related: ["event-item-hold", "define-armor", "eff-player-animation", "eff-geo-item-block"]
+  },
+  {
+    id: "event-item-hold", category: "events",
+    name: {
+      ru: "События зажатия, удержания и отпускания ПКМ предметом (on start/stop using)",
+      en: "RMB Item Hold Start, Tick & Release Events (on start / using / stop using)"
+    },
+    syntax: [
+      "on start using [\"<item>\"]:",
+      "on using [\"<item>\"]:",
+      "on stop using [\"<item>\"]:",
+      "on release using [\"<item>\"]:"
+    ],
+    desc: {
+      ru: "Серверные события жизненного цикла зажатия ПКМ предметом (работают для любых предметов с `hold: true`, луков, арбалетов, щитов, подзорных труб, еды и напитков):\n• **`on start using [\"<id>\"]`** (`on hold start`) — игрок нажал и начал удерживать ПКМ (`cancel event` запрещает начало использования). Доступны `%item%`, `%max_duration%`.\n• **`on using [\"<id>\"]`** (`on hold tick`) — срабатывает каждый тик, пока зажата ПКМ (`cancel event` прерывает удержание!). Доступны `%item%`, `%use_ticks%` (`use_ticks` — сколько тиков уже зажато), `%remaining_ticks%`.\n• **`on stop using [\"<id>\"]`** (`on release using`, `on hold stop`) — игрок отпустил ПКМ. Доступны `%item%` и `%use_ticks%` — идеально для заряжаемых выстрелов, наручников с прогресс-баром, медкитов, огнетушителей и огнемётов!",
+      en: "Server-side lifecycle events for holding right-click with an item (works with `hold: true` items, bows, crossbows, shields, spyglasses, food, and drinks):\n• **`on start using [\"<id>\"]`** (`on hold start`) — fired when the player starts holding RMB (`cancel event` blocks usage). Provides `%item%`, `%max_duration%`.\n• **`on using [\"<id>\"]`** (`on hold tick`) — fired every tick while holding RMB (`cancel event` aborts holding). Provides `%item%`, `%use_ticks%` (ticks held so far), `%remaining_ticks%`.\n• **`on stop using [\"<id>\"]`** (`on release using`, `on hold stop`) — fired when RMB is released. Provides `%item%` and `%use_ticks%` — ideal for charged weapons, handcuffing progress bars, medkits, and flamethrowers!"
+    },
+    example: {
+      ru: `# Пример 1: Наручники — нужно удерживать ПКМ 3 секунды (60 тиков), глядя на игрока вблизи!
+on using "unionmc_scprp:hand_cuffs":
+	if targeted player is not set:
+		send action bar "&cНаведите прицел на нарушителя!" to player
+		cancel event
+		stop
+	if %use_ticks% is 20:
+		send action bar "&eЗаковывание... &f[■■■□□□□□□]" to player
+	if %use_ticks% is 40:
+		send action bar "&eЗаковывание... &f[■■■■■■□□□]" to player
+	if %use_ticks% is 60:
+		play sound item.armor.equip_chain at player with volume 1.0 pitch 1.2
+		send action bar "&a✔ Игрок %targeted player% закован в наручники!" to player
+		cancel event
+
+# Пример 2: Заряжаемый выстрел плазменной винтовки при отпускании ПКМ
+on stop using "gecko:plasma_rifle":
+	if %use_ticks% >= 15:
+		play sound gecko:plasma_shot at player with volume 1.0 pitch 0.9
+		send action bar "&b⚡ Сверхмощный заряженный выстрел! (%use_ticks% тиков)" to player`,
+      en: `# Example 1: Handcuffs — hold RMB for 3 seconds (60 ticks) while aiming at a nearby player!
+on using "unionmc_scprp:hand_cuffs":
+	if targeted player is not set:
+		send action bar "&cKeep your crosshair on the suspect!" to player
+		cancel event
+		stop
+	if %use_ticks% is 20:
+		send action bar "&eRestraining... &f[■■■□□□□□□]" to player
+	if %use_ticks% is 40:
+		send action bar "&eRestraining... &f[■■■■■■□□□]" to player
+	if %use_ticks% is 60:
+		play sound item.armor.equip_chain at player with volume 1.0 pitch 1.2
+		send action bar "&a✔ %targeted player% has been handcuffed!" to player
+		cancel event
+
+# Example 2: Charged Plasma Rifle shot when releasing RMB
+on stop using "gecko:plasma_rifle":
+	if %use_ticks% >= 15:
+		play sound gecko:plasma_shot at player with volume 1.0 pitch 0.9
+		send action bar "&b⚡ Overcharged plasma blast! (%use_ticks% ticks)" to player`
+    },
+    since: "1.2.0", related: ["struct-item-hold", "event-consume", "event-right-click"]
   }
   ]
 };

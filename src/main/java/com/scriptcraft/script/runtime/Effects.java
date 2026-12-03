@@ -2413,9 +2413,10 @@ public final class Effects {
         }
     }
 
-    /** play [player] animation <id> [on <цель>] [for <зрители>] [first person|no first person] [speed N] [fade N] */
+    /** play [player] animation <id> [on <цель>] [for <зрители>] [first person|first person only|third person] [speed N] [fade N] */
     public record PlayAnimation(Expression animation, @Nullable Target target, @Nullable Target viewers,
                                 @Nullable Expression firstPerson, boolean firstPersonDefault,
+                                int viewModeOverride,
                                 @Nullable Expression speed, @Nullable Expression fadeTicks) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
@@ -2423,9 +2424,16 @@ public final class Effects {
             if (animId.isEmpty()) {
                 return;
             }
-            boolean fp = firstPersonDefault;
-            if (firstPerson != null) {
-                fp = bool(firstPerson, ctx);
+            int vm;
+            if (viewModeOverride >= 0) {
+                vm = viewModeOverride;
+            } else {
+                boolean fp = firstPersonDefault;
+                if (firstPerson != null) {
+                    fp = bool(firstPerson, ctx);
+                }
+                vm = fp ? com.scriptcraft.network.PlayerAnimPacket.VIEW_ALL
+                        : com.scriptcraft.network.PlayerAnimPacket.VIEW_THIRD_PERSON;
             }
             float spd = speed == null ? 1.0f : (float) Math.max(0.05, Math.min(10.0, number(speed, ctx)));
             int fade = fadeTicks == null ? 4 : Math.max(0, Math.min(40, (int) Math.round(number(fadeTicks, ctx))));
@@ -2438,12 +2446,14 @@ public final class Effects {
             }
             List<ServerPlayer> audience = viewers == null ? null : viewers.resolve(ctx);
             for (ServerPlayer subject : animated) {
-                com.scriptcraft.network.PlayerAnimPacket pkt = com.scriptcraft.network.PlayerAnimPacket.play(
-                        subject.getUUID(), animId, fp, spd, fade);
+                com.scriptcraft.network.PlayerAnimPacket pkt = com.scriptcraft.network.PlayerAnimPacket.playWithMode(
+                        subject.getUUID(), animId, vm, spd, fade);
                 if (audience != null) {
                     for (ServerPlayer viewer : audience) {
                         com.scriptcraft.network.ModNetwork.sendTo(viewer, pkt);
                     }
+                } else if (vm == com.scriptcraft.network.PlayerAnimPacket.VIEW_FIRST_PERSON) {
+                    com.scriptcraft.network.ModNetwork.sendTo(subject, pkt);
                 } else {
                     for (ServerPlayer viewer : subject.serverLevel().players()) {
                         com.scriptcraft.network.ModNetwork.sendTo(viewer, pkt);
@@ -2670,12 +2680,13 @@ public final class Effects {
         }
     }
 
-    /** play / stop item animation <anim> [for <target>] [mainhand|offhand] [loop|once] [speed N] */
+    /** play / stop item animation <anim> [for <target>] [mainhand|offhand] [first person|third person] [loop|once] [speed N] */
     public record GeoItemAnim(
             @Nullable Expression animName,
             @Nullable Target target,
             boolean offhand,
             int loopMode,
+            int viewMode,
             @Nullable Expression speed
     ) implements Action {
         @Override
@@ -2686,9 +2697,13 @@ public final class Effects {
                     ? (ctx.player() == null ? List.of() : List.of(ctx.player()))
                     : target.resolve(ctx);
             for (ServerPlayer p : players) {
-                var pkt = com.scriptcraft.network.GeoSyncPacket.itemAnim(p.getUUID(), offhand, anim, loopMode, spd);
-                for (ServerPlayer viewer : p.serverLevel().players()) {
-                    com.scriptcraft.network.ModNetwork.sendTo(viewer, pkt);
+                var pkt = com.scriptcraft.network.GeoSyncPacket.itemAnim(p.getUUID(), offhand, anim, loopMode, spd, viewMode);
+                if (viewMode == com.scriptcraft.network.GeoSyncPacket.VIEW_FIRST_PERSON) {
+                    com.scriptcraft.network.ModNetwork.sendTo(p, pkt);
+                } else {
+                    for (ServerPlayer viewer : p.serverLevel().players()) {
+                        com.scriptcraft.network.ModNetwork.sendTo(viewer, pkt);
+                    }
                 }
             }
         }
@@ -3014,6 +3029,104 @@ public final class Effects {
                 return parseCoord(txt, origin);
             }
             return number(expr, ctx);
+        }
+    }
+
+    // =========================================================================
+    // ДИНАМИЧЕСКИЕ БЛОКИ-ХАМЕЛЕОНЫ И УПРАВЛЕНИЕ РЕДСТОУН-СИГНАЛОМ (v1.2.0)
+    // =========================================================================
+
+    private static ServerLevel resolveTargetBlockAndPos(ExecutionContext ctx, SetBlock.Mode mode,
+                                                        @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                                                        @Nullable Expression place, BlockPos[] outPos) {
+        switch (mode) {
+            case LOOK -> {
+                ServerPlayer viewer = ctx.requirePlayer();
+                String encoded = Places.blockLocation(viewer);
+                if (encoded == null) {
+                    encoded = Places.eventBlockLocation(viewer, ctx);
+                }
+                if (encoded == null) {
+                    return null;
+                }
+                ScriptLocation loc = Places.require(encoded);
+                outPos[0] = BlockPos.containing(loc.x(), loc.y(), loc.z());
+                return Places.level(ctx.server(), loc);
+            }
+            case PLACE -> {
+                ScriptLocation loc = Places.require(place, ctx);
+                outPos[0] = BlockPos.containing(loc.x(), loc.y(), loc.z());
+                return Places.level(ctx.server(), loc);
+            }
+            default -> {
+                outPos[0] = BlockPos.containing(number(x, ctx), number(y, ctx), number(z, ctx));
+                return levelOf(ctx);
+            }
+        }
+    }
+
+    /** set camouflage|mimic|disguise of block ... to <block> [face 0..5] / reset camouflage of block ... */
+    public record BlockCamouflage(SetBlock.Mode mode,
+                                  @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                                  @Nullable Expression place,
+                                  @Nullable Expression mimicBlock,
+                                  @Nullable Expression faceExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            BlockPos[] posHolder = new BlockPos[1];
+            ServerLevel level = resolveTargetBlockAndPos(ctx, mode, x, y, z, place, posHolder);
+            if (level == null || posHolder[0] == null) {
+                return;
+            }
+            BlockPos pos = posHolder[0];
+            if (!(level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe)) {
+                return;
+            }
+            if (mimicBlock == null) {
+                sbe.setMimic("", -1);
+                return;
+            }
+            String raw = Expression.toText(mimicBlock.evaluate(ctx)).strip().toLowerCase(java.util.Locale.ROOT);
+            if (raw.isEmpty() || raw.equals("none") || raw.equals("air") || raw.equals("minecraft:air") || raw.equals("reset")) {
+                sbe.setMimic("", -1);
+                return;
+            }
+            Block b = com.scriptcraft.registry.Bindings.current().resolveBlock(raw);
+            if (b == null || b == net.minecraft.world.level.block.Blocks.AIR) {
+                throw new ScriptRuntimeException(Messages.get("effect.unknown_block", raw));
+            }
+            net.minecraft.resources.ResourceLocation key = ForgeRegistries.BLOCKS.getKey(b);
+            if (key == null) {
+                return;
+            }
+            int face = faceExpr == null ? -1 : (int) Math.round(number(faceExpr, ctx));
+            sbe.setMimic(key.toString(), face);
+        }
+    }
+
+    /** set redstone [power|signal] of block ... to <0..15> / reset redstone of block ... */
+    public record BlockRedstone(SetBlock.Mode mode,
+                                @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                                @Nullable Expression place,
+                                @Nullable Expression powerExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            BlockPos[] posHolder = new BlockPos[1];
+            ServerLevel level = resolveTargetBlockAndPos(ctx, mode, x, y, z, place, posHolder);
+            if (level == null || posHolder[0] == null) {
+                return;
+            }
+            BlockPos pos = posHolder[0];
+            if (!(level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe)) {
+                return;
+            }
+            int val = powerExpr == null ? -1 : Math.max(-1, Math.min(15, (int) Math.round(number(powerExpr, ctx))));
+            sbe.setDynamicSignal(val);
+            Block srcBlock = level.getBlockState(pos).getBlock();
+            level.updateNeighborsAt(pos, srcBlock);
+            for (net.minecraft.core.Direction dir : net.minecraft.core.Direction.values()) {
+                level.updateNeighborsAt(pos.relative(dir), srcBlock);
+            }
         }
     }
 }

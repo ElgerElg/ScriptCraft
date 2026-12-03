@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 
 /**
  * Сервер -> клиент: запуск / остановка 3D Geo-анимаций на предметах в руках и на 3D-блоках.
+ * viewMode для ITEM_ANIM: 0 = third_person, 1 = all (оба вида), 2 = first_person.
  */
 public record GeoSyncPacket(
         byte kind,
@@ -19,19 +20,28 @@ public record GeoSyncPacket(
         BlockPos blockPos,
         String animName,
         int loopMode,
-        float speed
+        float speed,
+        int viewMode
 ) {
     public static final byte ITEM_ANIM = 0;
     public static final byte BLOCK_ANIM = 1;
 
+    public static final int VIEW_THIRD_PERSON = 0;
+    public static final int VIEW_ALL = 1;
+    public static final int VIEW_FIRST_PERSON = 2;
+
     public static GeoSyncPacket itemAnim(UUID targetUuid, boolean offhand, String animName, int loopMode, float speed) {
+        return itemAnim(targetUuid, offhand, animName, loopMode, speed, 1);
+    }
+
+    public static GeoSyncPacket itemAnim(UUID targetUuid, boolean offhand, String animName, int loopMode, float speed, int viewMode) {
         return new GeoSyncPacket(ITEM_ANIM, targetUuid, offhand, BlockPos.ZERO,
-                animName == null ? "" : animName, loopMode, speed);
+                animName == null ? "" : animName, loopMode, speed, viewMode);
     }
 
     public static GeoSyncPacket blockAnim(BlockPos pos, String animName, int loopMode, float speed) {
         return new GeoSyncPacket(BLOCK_ANIM, new UUID(0L, 0L), false, pos,
-                animName == null ? "" : animName, loopMode, speed);
+                animName == null ? "" : animName, loopMode, speed, 1);
     }
 
     public static void encode(GeoSyncPacket p, FriendlyByteBuf buf) {
@@ -45,6 +55,7 @@ public record GeoSyncPacket(
         buf.writeUtf(p.animName, 256);
         buf.writeVarInt(p.loopMode);
         buf.writeFloat(p.speed);
+        buf.writeByte(p.viewMode);
     }
 
     public static GeoSyncPacket decode(FriendlyByteBuf buf) {
@@ -61,7 +72,8 @@ public record GeoSyncPacket(
         String anim = buf.readUtf(256);
         int loop = buf.readVarInt();
         float speed = buf.readFloat();
-        return new GeoSyncPacket(kind, uuid, offhand, pos, anim, loop, speed);
+        int viewMode = buf.readByte();
+        return new GeoSyncPacket(kind, uuid, offhand, pos, anim, loop, speed, viewMode);
     }
 
     public static void handle(GeoSyncPacket packet, Supplier<NetworkEvent.Context> ctx) {

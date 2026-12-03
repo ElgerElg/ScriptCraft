@@ -142,6 +142,22 @@ final class SimpleProgram implements ScriptProgram {
                 String npc = ctx.placeholder("npc");
                 yield handlerFilter.equals("*") || handlerFilter.equals("any") || handlerFilter.equalsIgnoreCase(npc);
             }
+            case ITEM_USE_START, ITEM_USE_TICK, ITEM_USE_STOP -> {
+                if (handlerFilter.equals("*") || handlerFilter.equals("any")) {
+                    yield true;
+                }
+                String item = ctx.placeholder("item").toLowerCase(Locale.ROOT);
+                boolean matched = false;
+                for (String raw : handlerFilter.split(",")) {
+                    String want = raw.strip().toLowerCase(Locale.ROOT);
+                    if (want.isEmpty()) continue;
+                    if (want.equals(item) || (!want.contains(":") && item.endsWith(":" + want))) {
+                        matched = true;
+                        break;
+                    }
+                }
+                yield matched;
+            }
             case TAB_COMPLETE -> {
                 if (handlerFilter.equals("*") || handlerFilter.equals("any")) {
                     yield true;

@@ -98,6 +98,17 @@ public final class ClientBindings {
                     anyMissingBefore = true;
                 }
                 shaper.register(it, new net.minecraft.client.resources.model.ModelResourceLocation(rl, "inventory"));
+                if (it instanceof com.scriptcraft.registry.ScriptItem && mc.getItemColors() != null) {
+                    mc.getItemColors().register((stack, tintIndex) -> {
+                        if (stack.getItem() instanceof com.scriptcraft.registry.ScriptItem si) {
+                            var def = si.definition();
+                            if (def != null && def.spawnEgg()) {
+                                return tintIndex == 0 ? def.eggPrimaryColor() : def.eggSecondaryColor();
+                            }
+                        }
+                        return -1;
+                    }, it);
+                }
             }
         }
         shaper.rebuildCache();

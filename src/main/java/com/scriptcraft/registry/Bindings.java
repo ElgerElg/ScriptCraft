@@ -412,6 +412,12 @@ public final class Bindings {
             buf.writeFloat(d.geoScale());
             writeName(buf, d.lore());
             buf.writeBoolean(d.glow());
+            buf.writeUtf(d.shape());
+            buf.writeVarInt(d.redstonePower());
+            buf.writeBoolean(d.dynamic());
+            buf.writeUtf(d.dynamicClick());
+            writeName(buf, d.hitbox());
+            writeName(buf, d.baseTexture());
         }
 
         private static BlockDefinition readBlock(FriendlyByteBuf buf) {
@@ -426,13 +432,34 @@ public final class Bindings {
             String render = BlockDefinition.parseRender(buf.readUtf(MAX_TEXT));
             int fullByte = buf.readByte();
             Boolean full = fullByte == 2 ? Boolean.TRUE : fullByte == 1 ? Boolean.FALSE : null;
+            float friction = buf.readFloat();
+            float speed = buf.readFloat();
+            float jump = buf.readFloat();
+            boolean gravity = buf.readBoolean();
+            boolean collision = buf.readBoolean();
+            int burn = buf.readVarInt();
+            int spread = buf.readVarInt();
+            String geoModel = readName(buf);
+            String geoTex = readName(buf);
+            String geoAnim = readName(buf);
+            String idleAnim = readName(buf);
+            float geoScale = buf.readFloat();
+            String lore = readName(buf);
+            boolean glow = buf.readBoolean();
+            String shape = BlockDefinition.parseShape(buf.readUtf(MAX_TEXT));
+            int redstonePower = buf.readVarInt();
+            boolean dynamic = buf.readBoolean();
+            String dynamicClick = BlockDefinition.parseDynamicClick(buf.readUtf(MAX_TEXT));
+            String hitbox = readName(buf);
+            String baseTexture = readName(buf);
             return new BlockDefinition(id, name, hardness, resistance, sound, light, requiresTool,
                     facing == null ? BlockDefinition.FACING_NONE : facing,
                     render == null ? BlockDefinition.RENDER_SOLID : render, full,
-                    buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readBoolean(), buf.readBoolean(),
-                    buf.readVarInt(), buf.readVarInt(),
-                    readName(buf), readName(buf), readName(buf), readName(buf), buf.readFloat(),
-                    readName(buf), buf.readBoolean());
+                    friction, speed, jump, gravity, collision, burn, spread,
+                    geoModel, geoTex, geoAnim, idleAnim, geoScale,
+                    lore, glow,
+                    shape == null ? BlockDefinition.SHAPE_CUBE : shape,
+                    redstonePower, dynamic, dynamicClick, hitbox, baseTexture);
         }
 
         private static void writeItem(FriendlyByteBuf buf, ItemDefinition d) {
@@ -457,6 +484,22 @@ public final class Bindings {
             writeName(buf, d.lore());
             buf.writeBoolean(d.glow());
             buf.writeFloat(d.customDamage());
+            buf.writeVarInt(d.useDuration());
+            writeName(buf, d.returnItem());
+            buf.writeVarInt(d.cooldownTicks());
+            buf.writeFloat(d.healAmount());
+            writeName(buf, d.consumeEffects());
+            buf.writeUtf(d.useAnim() == null ? "" : d.useAnim());
+            buf.writeBoolean(d.hold());
+            writeName(buf, d.holdGeoAnim());
+            buf.writeUtf(d.holdGeoView() == null ? ItemDefinition.VIEW_ALL : d.holdGeoView());
+            writeName(buf, d.holdPlayerAnim());
+            buf.writeUtf(d.holdPlayerView() == null ? ItemDefinition.VIEW_THIRD_PERSON : d.holdPlayerView());
+            writeName(buf, d.releaseGeoAnim());
+            writeName(buf, d.releasePlayerAnim());
+            writeName(buf, d.spawnEntity());
+            buf.writeInt(d.eggPrimaryColor());
+            buf.writeInt(d.eggSecondaryColor());
         }
 
         private static ItemDefinition readItem(FriendlyByteBuf buf) {
@@ -469,7 +512,14 @@ public final class Bindings {
                     buf.readFloat(), buf.readBoolean(), buf.readUtf(MAX_TEXT), buf.readVarInt(),
                     buf.readVarInt(), buf.readFloat(),
                     readName(buf), readName(buf), readName(buf), readName(buf), buf.readFloat(),
-                    readName(buf), buf.readBoolean(), buf.readFloat());
+                    readName(buf), buf.readBoolean(), buf.readFloat(),
+                    buf.readVarInt(), readName(buf), buf.readVarInt(),
+                    buf.readFloat(), readName(buf),
+                    buf.readUtf(MAX_TEXT), buf.readBoolean(),
+                    readName(buf), buf.readUtf(MAX_TEXT),
+                    readName(buf), buf.readUtf(MAX_TEXT),
+                    readName(buf), readName(buf),
+                    readName(buf), buf.readInt(), buf.readInt());
         }
 
         private static void writeEntity(FriendlyByteBuf buf, EntityDefinition d) {

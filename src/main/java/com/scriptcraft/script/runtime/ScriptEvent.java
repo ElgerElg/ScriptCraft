@@ -67,6 +67,12 @@ public enum ScriptEvent {
     PROJECTILE_HIT("projectile hit", true, "projectile impact"),
     /** Съел еду или выпил зелье. %item%. */
     CONSUME("consume", true, "eat", "drink"),
+    /** Начал зажимать ПКМ предметом (лук, еда, напиток, предмет с hold: true). Можно отменить. %item%, %max_duration%, %use_ticks%. */
+    ITEM_USE_START("start using", true, "hold start", "item use start", "begin using"),
+    /** Удерживает ПКМ предметом (каждый тик). Можно отменить. %item%, %use_ticks%, %remaining_ticks%. */
+    ITEM_USE_TICK("using", true, "hold tick", "item use tick", "holding item"),
+    /** Отпустил ПКМ до завершения использования предмета. Можно отменить. %item%, %use_ticks%, %remaining_ticks%. */
+    ITEM_USE_STOP("stop using", true, "release using", "hold stop", "item use stop", "hold release"),
     /** Скрафтил предмет. %item%, %amount%. */
     CRAFT("craft", true, "item craft"),
     /** Поймал рыбу/предмет удочкой. Можно отменить. %item%. */

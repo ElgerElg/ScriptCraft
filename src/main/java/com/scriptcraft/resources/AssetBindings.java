@@ -63,6 +63,10 @@ public final class AssetBindings {
     /** Кастомные не-Geo JSON-модели предметов и блоков (model: "ns:item/..." или "ns:block/..."). */
     private static volatile Map<String, String> customItemModels = Map.of();
     private static volatile Map<String, String> customBlockModels = Map.of();
+    /** v1.2.0: формы блоков (slab, stairs, vertical_slab, pane, slope), базовые текстуры и яйца призыва. */
+    private static volatile Map<String, String> shapes = Map.of();
+    private static volatile Map<String, String> baseTextures = Map.of();
+    private static volatile Set<String> spawnEggItems = Set.of();
     private static volatile Set<String> realIdSignature = Set.of();
     private static boolean loaded = false;
 
@@ -99,6 +103,9 @@ public final class AssetBindings {
             customItemTextures = readStringMap(root.getAsJsonObject("item_textures"));
             customItemModels = readStringMap(root.getAsJsonObject("item_models"));
             customBlockModels = readStringMap(root.getAsJsonObject("block_models"));
+            shapes = readStringMap(root.getAsJsonObject("shapes"));
+            baseTextures = readStringMap(root.getAsJsonObject("base_textures"));
+            spawnEggItems = readIdSet(root.getAsJsonArray("spawn_eggs"));
         } catch (IOException | RuntimeException e) {
             ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось прочитать {}: {}", file, e.getMessage());
         }
@@ -198,21 +205,29 @@ public final class AssetBindings {
 
         Set<String> gb = new HashSet<>();
         Map<String, String> cbm = new HashMap<>();
+        Map<String, String> sh = new HashMap<>(shapes);
+        Map<String, String> btex = new HashMap<>(baseTextures);
         snapshot.realBlocks().forEach((id, def) -> {
             if (def.isGeo()) gb.add(id);
             else if (!def.customModel().isEmpty()) cbm.put(id, def.customModel());
+            sh.put(id, def.shape());
+            btex.put(id, def.effectiveBaseTexture());
         });
         snapshot.blockSlots().keySet().forEach(id -> {
             BlockDefinition def = snapshot.blockById(id);
             if (def != null) {
                 if (def.isGeo()) gb.add(id);
                 else if (!def.customModel().isEmpty()) cbm.put(id, def.customModel());
+                sh.put(id, def.shape());
+                btex.put(id, def.effectiveBaseTexture());
             }
         });
         Set<String> gi = new HashSet<>();
+        Set<String> eggs = new HashSet<>();
         Map<String, String> cit = new HashMap<>(customItemTextures);
         Map<String, String> cim = new HashMap<>();
         snapshot.realItems().forEach((id, def) -> {
+            if (def.spawnEgg()) eggs.add(id);
             if (def.isGeo()) {
                 gi.add(id);
             } else {
@@ -225,6 +240,7 @@ public final class AssetBindings {
         snapshot.itemSlots().keySet().forEach(id -> {
             var def = snapshot.itemById(id);
             if (def != null) {
+                if (def.spawnEgg()) eggs.add(id);
                 if (def.isGeo()) {
                     gi.add(id);
                 } else {
@@ -242,6 +258,7 @@ public final class AssetBindings {
         if (b.equals(blocks) && i.equals(items) && mergedFacings.equals(facings) && mergedRenders.equals(renders)
                 && gb.equals(geoBlocks) && gi.equals(geoItems) && cit.equals(customItemTextures)
                 && cim.equals(customItemModels) && cbm.equals(customBlockModels)
+                && sh.equals(shapes) && btex.equals(baseTextures) && eggs.equals(spawnEggItems)
                 && newRealSig.equals(realIdSignature)) {
             return false;
         }
@@ -255,6 +272,9 @@ public final class AssetBindings {
         customItemTextures = Map.copyOf(cit);
         customItemModels = Map.copyOf(cim);
         customBlockModels = Map.copyOf(cbm);
+        shapes = Map.copyOf(sh);
+        baseTextures = Map.copyOf(btex);
+        spawnEggItems = Set.copyOf(eggs);
         JsonObject root = new JsonObject();
         JsonObject jb = new JsonObject();
         b.forEach((slot, id) -> jb.addProperty(Integer.toString(slot), id));
@@ -283,6 +303,15 @@ public final class AssetBindings {
         JsonObject jcbm = new JsonObject();
         cbm.forEach(jcbm::addProperty);
         root.add("block_models", jcbm);
+        JsonObject jsh = new JsonObject();
+        sh.forEach(jsh::addProperty);
+        root.add("shapes", jsh);
+        JsonObject jbtex = new JsonObject();
+        btex.forEach(jbtex::addProperty);
+        root.add("base_textures", jbtex);
+        com.google.gson.JsonArray jeggs = new com.google.gson.JsonArray();
+        eggs.forEach(jeggs::add);
+        root.add("spawn_eggs", jeggs);
         try {
             Files.createDirectories(file().getParent());
             Files.writeString(file(), root.toString(), StandardCharsets.UTF_8);
@@ -301,6 +330,10 @@ public final class AssetBindings {
         for (int s = 0; s < ScriptRegistries.BLOCK_SLOTS; s++) {
             paths.add("blockstates/" + ScriptRegistries.BLOCK_PREFIX + s + ".json");
             paths.add("models/block/" + ScriptRegistries.BLOCK_PREFIX + s + ".json");
+            paths.add("models/block/" + ScriptRegistries.BLOCK_PREFIX + s + "_sc_top.json");
+            paths.add("models/block/" + ScriptRegistries.BLOCK_PREFIX + s + "_sc_double.json");
+            paths.add("models/block/" + ScriptRegistries.BLOCK_PREFIX + s + "_sc_inner.json");
+            paths.add("models/block/" + ScriptRegistries.BLOCK_PREFIX + s + "_sc_outer.json");
             paths.add("models/item/" + ScriptRegistries.BLOCK_PREFIX + s + ".json");
         }
         for (int s = 0; s < ScriptRegistries.ITEM_SLOTS; s++) {
@@ -326,21 +359,44 @@ public final class AssetBindings {
             }
             json = blockstate(slot);
         } else if (path.startsWith("models/block/")) {
-            int slot = slot(path, "models/block/", ScriptRegistries.BLOCK_PREFIX, ScriptRegistries.BLOCK_SLOTS);
+            String suffix = "";
+            String checkPath = path;
+            for (String sfx : List.of("_sc_top", "_sc_double", "_sc_inner", "_sc_outer")) {
+                if (path.endsWith(sfx + ".json")) {
+                    suffix = sfx;
+                    checkPath = path.substring(0, path.length() - (sfx + ".json").length()) + ".json";
+                    break;
+                }
+            }
+            int slot = slot(checkPath, "models/block/", ScriptRegistries.BLOCK_PREFIX, ScriptRegistries.BLOCK_SLOTS);
             if (slot < 0) {
                 return null;
             }
             String id = blocks.get(slot);
-            String texture = id == null ? "minecraft:missingno" : ns(id) + ":block/" + path(id);
-            json = cube(texture, renderOf(id));
+            if (id != null && !suffix.isEmpty()) {
+                String authorVariant = authorShapeVariantModel(id, suffix);
+                if (authorVariant != null) {
+                    return ("{\"parent\":\"" + authorVariant + "\"}").getBytes(StandardCharsets.UTF_8);
+                }
+            }
+            if (id != null && suffix.isEmpty() && hasAsset(id, "models/block/")) {
+                return ("{\"parent\":\"" + ns(id) + ":block/" + path(id) + "\"}").getBytes(StandardCharsets.UTF_8);
+            }
+            String texture = id == null ? "minecraft:missingno" : baseTextures.getOrDefault(id, ns(id) + ":block/" + path(id));
+            String shape = id == null ? BlockDefinition.SHAPE_CUBE : shapes.getOrDefault(id, BlockDefinition.SHAPE_CUBE);
+            json = shapedBlockModel(shape, suffix, texture, renderOf(id));
         } else if (path.startsWith("models/item/" + ScriptRegistries.BLOCK_PREFIX)) {
             int slot = slot(path, "models/item/", ScriptRegistries.BLOCK_PREFIX, ScriptRegistries.BLOCK_SLOTS);
             if (slot < 0) {
                 return null;
             }
             String id = blocks.get(slot);
+            String shape = id == null ? BlockDefinition.SHAPE_CUBE : shapes.getOrDefault(id, BlockDefinition.SHAPE_CUBE);
             if (id != null && geoBlocks.contains(id) && !hasAsset(id, "models/item/")) {
                 json = "{\"parent\":\"builtin/entity\"}";
+            } else if (id != null && BlockDefinition.SHAPE_PANE.equals(shape) && !hasAsset(id, "models/item/")) {
+                String tex = baseTextures.getOrDefault(id, ns(id) + ":block/" + path(id));
+                json = "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"" + tex + "\"}}";
             } else {
                 String parent = id == null ? UNBOUND_BLOCK_MODEL
                         : hasAsset(id, "models/item/") ? ns(id) + ":item/" + path(id) : blockModel(slot, id);
@@ -360,6 +416,8 @@ public final class AssetBindings {
                 json = "{\"parent\":\"" + ns(id) + ":item/" + path(id) + "\"}";
             } else if (geoItems.contains(id)) {
                 json = "{\"parent\":\"builtin/entity\"}";
+            } else if (spawnEggItems.contains(id)) {
+                json = "{\"parent\":\"minecraft:item/template_spawn_egg\"}";
             } else {
                 String itemTex = customItemTextures.getOrDefault(id, ns(id) + ":item/" + path(id));
                 json = "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"" + itemTex + "\"}}";
@@ -371,13 +429,18 @@ public final class AssetBindings {
     }
 
     /**
-     * Блок-слот: один вариант "" (подходит ко всем состояниям, в т.ч. к любому light) или, у поворотных,
-     * варианты facing=... с поворотом той же модели.
+     * Блок-слот: один вариант "" (подходит ко всем состояниям, в т.ч. к любому light), поворот facing=...,
+     * либо мульти-состояния для slab / stairs / vertical_slab / pane / slope.
      */
     private static String blockstate(int slot) {
         String id = blocks.get(slot);
         if (id == null) {
             return variant("{\"model\":\"" + UNBOUND_BLOCK_MODEL + "\"}");
+        }
+        String shape = shapes.getOrDefault(id, BlockDefinition.SHAPE_CUBE);
+        if (!BlockDefinition.SHAPE_CUBE.equals(shape) && !geoBlocks.contains(id)) {
+            String baseModel = ScriptCraft.MODID + ":block/" + ScriptRegistries.BLOCK_PREFIX + slot;
+            return shapedBlockstate(shape, baseModel);
         }
         Path file = assetFile(id, "blockstates/");
         if (Files.isRegularFile(file)) {
@@ -539,6 +602,12 @@ public final class AssetBindings {
                         paths.add(folder + path(id) + ".json");
                     }
                 }
+                String shape = shapes.getOrDefault(id, BlockDefinition.SHAPE_CUBE);
+                if (!BlockDefinition.SHAPE_CUBE.equals(shape) && !geoBlocks.contains(id)) {
+                    for (String sfx : List.of("_sc_top", "_sc_double", "_sc_inner", "_sc_outer")) {
+                        paths.add("models/block/" + path(id) + sfx + ".json");
+                    }
+                }
             }
         }
         for (String id : ScriptRegistries.realItemIds()) {
@@ -556,6 +625,22 @@ public final class AssetBindings {
         if (!path.endsWith(".json")) {
             return null;
         }
+        if (path.startsWith("models/block/")) {
+            for (String sfx : List.of("_sc_top", "_sc_double", "_sc_inner", "_sc_outer")) {
+                if (path.endsWith(sfx + ".json")) {
+                    String baseName = path.substring("models/block/".length(), path.length() - (sfx + ".json").length());
+                    String id = namespace + ":" + baseName;
+                    if (!ScriptRegistries.isRealBlock(id)) return null;
+                    String authorVariant = authorShapeVariantModel(id, sfx);
+                    if (authorVariant != null) {
+                        return ("{\"parent\":\"" + authorVariant + "\"}").getBytes(StandardCharsets.UTF_8);
+                    }
+                    String shape = shapes.getOrDefault(id, BlockDefinition.SHAPE_CUBE);
+                    String tex = baseTextures.getOrDefault(id, namespace + ":block/" + baseName);
+                    return shapedBlockModel(shape, sfx, tex, renderOf(id)).getBytes(StandardCharsets.UTF_8);
+                }
+            }
+        }
         String json = null;
         for (String folder : List.of("blockstates/", "models/block/", "models/item/")) {
             if (!path.startsWith(folder)) {
@@ -567,21 +652,32 @@ public final class AssetBindings {
             if ((!block && !item) || hasAsset(id, folder)) {
                 return null;
             }
-            String texture = namespace + ":" + (block ? "block/" : "item/") + path(id);
+            String shape = block ? shapes.getOrDefault(id, BlockDefinition.SHAPE_CUBE) : BlockDefinition.SHAPE_CUBE;
+            String texture = block
+                    ? baseTextures.getOrDefault(id, namespace + ":block/" + path(id))
+                    : (namespace + ":item/" + path(id));
             if (folder.equals("blockstates/") && block) {
-                String customBm = customBlockModels.get(id);
-                String model = customBm != null ? customBm : (namespace + ":block/" + path(id));
-                json = rotated(JsonParser.parseString("{\"model\":\"" + model + "\"}"),
-                        facings.getOrDefault(id, BlockDefinition.FACING_NONE));
+                if (!BlockDefinition.SHAPE_CUBE.equals(shape) && !geoBlocks.contains(id)) {
+                    json = shapedBlockstate(shape, namespace + ":block/" + path(id));
+                } else {
+                    String customBm = customBlockModels.get(id);
+                    String model = customBm != null ? customBm : (namespace + ":block/" + path(id));
+                    json = rotated(JsonParser.parseString("{\"model\":\"" + model + "\"}"),
+                            facings.getOrDefault(id, BlockDefinition.FACING_NONE));
+                }
             } else if (folder.equals("models/block/") && block) {
-                json = cube(texture, renderOf(id));
+                json = shapedBlockModel(shape, "", texture, renderOf(id));
             } else if (folder.equals("models/item/")) {
                 if ((block && geoBlocks.contains(id)) || (item && geoItems.contains(id))) {
                     json = "{\"parent\":\"builtin/entity\"}";
+                } else if (item && spawnEggItems.contains(id)) {
+                    json = "{\"parent\":\"minecraft:item/template_spawn_egg\"}";
                 } else if (item && customItemModels.containsKey(id)) {
                     json = "{\"parent\":\"" + customItemModels.get(id) + "\"}";
                 } else if (block && customBlockModels.containsKey(id)) {
                     json = "{\"parent\":\"" + customBlockModels.get(id) + "\"}";
+                } else if (block && BlockDefinition.SHAPE_PANE.equals(shape)) {
+                    json = "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"" + texture + "\"}}";
                 } else {
                     String itemTex = customItemTextures.getOrDefault(id, texture);
                     json = block ? "{\"parent\":\"" + namespace + ":block/" + path(id) + "\"}"
@@ -607,10 +703,136 @@ public final class AssetBindings {
         return "{\"parent\":\"minecraft:block/cube_all\"" + extra + ",\"textures\":{\"all\":\"" + texture + "\"}}";
     }
 
+    private static String shapedBlockModel(String shape, String suffix, String texture, @Nullable String render) {
+        String extra = render == null ? "" : ",\"render_type\":\"" + render + "\"";
+        if ("_sc_double".equals(suffix)) {
+            return cube(texture, render);
+        }
+        return switch (shape) {
+            case BlockDefinition.SHAPE_SLAB -> {
+                String parent = "_sc_top".equals(suffix) ? "minecraft:block/slab_top" : "minecraft:block/slab";
+                yield "{\"parent\":\"" + parent + "\"" + extra
+                        + ",\"textures\":{\"bottom\":\"" + texture + "\",\"top\":\"" + texture + "\",\"side\":\"" + texture + "\"}}";
+            }
+            case BlockDefinition.SHAPE_STAIRS -> {
+                String parent = "_sc_inner".equals(suffix) ? "minecraft:block/inner_stairs"
+                        : "_sc_outer".equals(suffix) ? "minecraft:block/outer_stairs" : "minecraft:block/stairs";
+                yield "{\"parent\":\"" + parent + "\"" + extra
+                        + ",\"textures\":{\"bottom\":\"" + texture + "\",\"top\":\"" + texture + "\",\"side\":\"" + texture + "\"}}";
+            }
+            case BlockDefinition.SHAPE_VERTICAL_SLAB ->
+                    "{\"parent\":\"minecraft:block/block\"" + extra + ",\"textures\":{\"tex\":\"" + texture + "\",\"particle\":\"" + texture + "\"},"
+                            + "\"elements\":[{\"from\":[0,0,8],\"to\":[16,16,16],\"faces\":{"
+                            + "\"north\":{\"uv\":[0,0,16,16],\"texture\":\"#tex\"},"
+                            + "\"south\":{\"uv\":[0,0,16,16],\"texture\":\"#tex\",\"cullface\":\"south\"},"
+                            + "\"west\":{\"uv\":[8,0,16,16],\"texture\":\"#tex\",\"cullface\":\"west\"},"
+                            + "\"east\":{\"uv\":[0,0,8,16],\"texture\":\"#tex\",\"cullface\":\"east\"},"
+                            + "\"up\":{\"uv\":[0,8,16,16],\"texture\":\"#tex\",\"cullface\":\"up\"},"
+                            + "\"down\":{\"uv\":[0,0,16,8],\"texture\":\"#tex\",\"cullface\":\"down\"}"
+                            + "}}]}";
+            case BlockDefinition.SHAPE_PANE -> {
+                String pExtra = render == null ? ",\"render_type\":\"cutout\"" : extra;
+                yield "{\"parent\":\"minecraft:block/block\"" + pExtra + ",\"textures\":{\"tex\":\"" + texture + "\",\"particle\":\"" + texture + "\"},"
+                        + "\"elements\":[{\"from\":[0,0,7],\"to\":[16,16,9],\"faces\":{"
+                        + "\"north\":{\"uv\":[0,0,16,16],\"texture\":\"#tex\"},"
+                        + "\"south\":{\"uv\":[0,0,16,16],\"texture\":\"#tex\"},"
+                        + "\"west\":{\"uv\":[7,0,9,16],\"texture\":\"#tex\"},"
+                        + "\"east\":{\"uv\":[7,0,9,16],\"texture\":\"#tex\"},"
+                        + "\"up\":{\"uv\":[0,7,16,9],\"texture\":\"#tex\"},"
+                        + "\"down\":{\"uv\":[0,7,16,9],\"texture\":\"#tex\"}"
+                        + "}}]}";
+            }
+            case BlockDefinition.SHAPE_SLOPE -> {
+                StringBuilder els = new StringBuilder();
+                for (int i = 0; i < 8; i++) {
+                    if (i > 0) els.append(',');
+                    int y1 = i * 2, y2 = y1 + 2, z1 = i * 2;
+                    els.append("{\"from\":[0,").append(y1).append(',').append(z1).append("],\"to\":[16,").append(y2).append(",16],\"faces\":{")
+                            .append("\"north\":{\"uv\":[0,").append(16 - y2).append(",16,").append(16 - y1).append("],\"texture\":\"#tex\"},")
+                            .append("\"south\":{\"uv\":[0,").append(16 - y2).append(",16,").append(16 - y1).append("],\"texture\":\"#tex\"},")
+                            .append("\"west\":{\"uv\":[").append(z1).append(',').append(16 - y2).append(",16,").append(16 - y1).append("],\"texture\":\"#tex\"},")
+                            .append("\"east\":{\"uv\":[0,").append(16 - y2).append(',').append(16 - z1).append(',').append(16 - y1).append("],\"texture\":\"#tex\"},")
+                            .append("\"up\":{\"uv\":[0,").append(z1).append(",16,16],\"texture\":\"#tex\"}")
+                            .append(i == 0 ? ",\"down\":{\"uv\":[0,0,16,16],\"texture\":\"#tex\"}" : "")
+                            .append("}}");
+                }
+                yield "{\"parent\":\"minecraft:block/block\"" + extra + ",\"textures\":{\"tex\":\"" + texture + "\",\"particle\":\"" + texture + "\"},\"elements\":[" + els + "]}";
+            }
+            default -> cube(texture, render);
+        };
+    }
+
+    private static String shapedBlockstate(String shape, String baseModel) {
+        JsonObject variants = new JsonObject();
+        switch (shape) {
+            case BlockDefinition.SHAPE_SLAB -> {
+                variants.add("part=0", modelEntry(baseModel, 0, 0, false));
+                variants.add("part=1", modelEntry(baseModel + "_sc_top", 0, 0, false));
+                variants.add("part=2", modelEntry(baseModel + "_sc_double", 0, 0, false));
+                for (int p = 3; p <= 9; p++) {
+                    variants.add("part=" + p, modelEntry(baseModel, 0, 0, false));
+                }
+            }
+            case BlockDefinition.SHAPE_VERTICAL_SLAB -> {
+                String[][] fRot = {{"north", "0"}, {"east", "90"}, {"south", "180"}, {"west", "270"}, {"up", "0"}, {"down", "0"}};
+                for (String[] fr : fRot) {
+                    int y = Integer.parseInt(fr[1]);
+                    for (int p = 0; p <= 9; p++) {
+                        if (p == 2) {
+                            variants.add("facing=" + fr[0] + ",part=2", modelEntry(baseModel + "_sc_double", 0, 0, false));
+                        } else {
+                            variants.add("facing=" + fr[0] + ",part=" + p, modelEntry(baseModel, 0, y, true));
+                        }
+                    }
+                }
+            }
+            case BlockDefinition.SHAPE_STAIRS -> {
+                String[][] hDirs = {{"north", "0"}, {"east", "90"}, {"south", "180"}, {"west", "270"}, {"up", "0"}, {"down", "0"}};
+                for (String[] hd : hDirs) {
+                    int addY = Integer.parseInt(hd[1]);
+                    // part 0 = bottom straight (vanilla y=90 при facing=north), part 1 = top straight (x=180, y=90)
+                    variants.add("facing=" + hd[0] + ",part=0", modelEntry(baseModel, 0, (90 + addY) % 360, true));
+                    variants.add("facing=" + hd[0] + ",part=1", modelEntry(baseModel, 180, (90 + addY) % 360, true));
+                    // bottom inner_left (2), inner_right (3), outer_left (4), outer_right (5)
+                    variants.add("facing=" + hd[0] + ",part=2", modelEntry(baseModel + "_sc_inner", 0, addY % 360, true));
+                    variants.add("facing=" + hd[0] + ",part=3", modelEntry(baseModel + "_sc_inner", 0, (90 + addY) % 360, true));
+                    variants.add("facing=" + hd[0] + ",part=4", modelEntry(baseModel + "_sc_outer", 0, addY % 360, true));
+                    variants.add("facing=" + hd[0] + ",part=5", modelEntry(baseModel + "_sc_outer", 0, (90 + addY) % 360, true));
+                    // top inner_left (6), inner_right (7), outer_left (8), outer_right (9)
+                    variants.add("facing=" + hd[0] + ",part=6", modelEntry(baseModel + "_sc_inner", 180, (90 + addY) % 360, true));
+                    variants.add("facing=" + hd[0] + ",part=7", modelEntry(baseModel + "_sc_inner", 180, (180 + addY) % 360, true));
+                    variants.add("facing=" + hd[0] + ",part=8", modelEntry(baseModel + "_sc_outer", 180, (90 + addY) % 360, true));
+                    variants.add("facing=" + hd[0] + ",part=9", modelEntry(baseModel + "_sc_outer", 180, (180 + addY) % 360, true));
+                }
+            }
+            case BlockDefinition.SHAPE_SLOPE -> {
+                String[][] hDirs = {{"north", "0"}, {"east", "90"}, {"south", "180"}, {"west", "270"}, {"up", "0"}, {"down", "0"}};
+                for (String[] hd : hDirs) {
+                    int y = Integer.parseInt(hd[1]);
+                    for (int p = 0; p <= 9; p++) {
+                        variants.add("facing=" + hd[0] + ",part=" + p, modelEntry(baseModel, p == 1 ? 180 : 0, y, false));
+                    }
+                }
+            }
+            default -> variants.add("", modelEntry(baseModel, 0, 0, false));
+        }
+        JsonObject root = new JsonObject();
+        root.add("variants", variants);
+        return root.toString();
+    }
+
+    private static JsonObject modelEntry(String model, int x, int y, boolean uvlock) {
+        JsonObject o = new JsonObject();
+        o.addProperty("model", model);
+        if (x != 0) o.addProperty("x", x);
+        if (y != 0) o.addProperty("y", y);
+        if (uvlock && (x != 0 || y != 0)) o.addProperty("uvlock", true);
+        return o;
+    }
+
     /**
      * Файл автора, который надо отдать иначе, чем он лежит на диске.
-     * Blockstate без ключей facing= поворачивается сам. В модель без render_type дописывается слой из скрипта.
-     * null — отдавать файл как есть.
+     * Blockstate без ключей facing= поворачивается сам. Для slab/stairs/vertical_slab/pane/slope без part= генерируется наш blockstate.
      */
     @Nullable
     static byte[] patchAuthor(String namespace, String path) {
@@ -626,6 +848,19 @@ public final class AssetBindings {
         String folder = blockstate ? "blockstates/" : "models/block/";
         String name = path.substring(folder.length(), path.length() - ".json".length());
         String id = namespace + ":" + name;
+        String shape = shapes.getOrDefault(id, BlockDefinition.SHAPE_CUBE);
+        if (blockstate && !BlockDefinition.SHAPE_CUBE.equals(shape) && !geoBlocks.contains(id)) {
+            Path file = ModPaths.cacheAssets().resolve(namespace).resolve(path);
+            if (Files.isRegularFile(file)) {
+                try {
+                    String text = Files.readString(file, StandardCharsets.UTF_8);
+                    if (!text.contains("part=")) {
+                        return shapedBlockstate(shape, namespace + ":block/" + name).getBytes(StandardCharsets.UTF_8);
+                    }
+                } catch (IOException ignored) {
+                }
+            }
+        }
         if (!isId(id) || (!facings.containsKey(id) && !renders.containsKey(id))) {
             return null;
         }
@@ -674,6 +909,24 @@ public final class AssetBindings {
 
     private static boolean hasAsset(String id, String folder) {
         return Files.isRegularFile(assetFile(id, folder));
+    }
+
+    @Nullable
+    private static String authorShapeVariantModel(String id, String scSuffix) {
+        String[] candidates = switch (scSuffix) {
+            case "_sc_top" -> new String[]{"_top"};
+            case "_sc_double" -> new String[]{"_full", "_double"};
+            case "_sc_inner" -> new String[]{"_inner"};
+            case "_sc_outer" -> new String[]{"_outer"};
+            default -> new String[0];
+        };
+        for (String c : candidates) {
+            String cid = id + c;
+            if (hasAsset(cid, "models/block/")) {
+                return ns(cid) + ":block/" + path(cid);
+            }
+        }
+        return null;
     }
 
     private static Path assetFile(String id, String folder) {

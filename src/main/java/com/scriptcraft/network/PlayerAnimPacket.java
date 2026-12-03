@@ -10,25 +10,42 @@ import java.util.function.Supplier;
 
 /**
  * Сервер -> клиент: проиграть или остановить анимацию игрока (PlayerAnimator + Bendy-lib).
+ * viewMode: 0 = только от 3-го лица (third_person), 1 = от 1-го и 3-го лица (all), 2 = только от 1-го лица (first_person).
  */
 public record PlayerAnimPacket(boolean stop, UUID targetUuid, String animationId,
-                               boolean firstPerson, float speed, int fadeTicks) {
+                               int viewMode, float speed, int fadeTicks) {
+    public static final int VIEW_THIRD_PERSON = 0;
+    public static final int VIEW_ALL = 1;
+    public static final int VIEW_FIRST_PERSON = 2;
 
     public static PlayerAnimPacket play(UUID targetUuid, String animationId, boolean firstPerson, float speed, int fadeTicks) {
-        return new PlayerAnimPacket(false, targetUuid, animationId == null ? "" : animationId, firstPerson, speed, fadeTicks);
+        return new PlayerAnimPacket(false, targetUuid, animationId == null ? "" : animationId,
+                firstPerson ? VIEW_ALL : VIEW_THIRD_PERSON, speed, fadeTicks);
+    }
+
+    public static PlayerAnimPacket playWithMode(UUID targetUuid, String animationId, int viewMode, float speed, int fadeTicks) {
+        return new PlayerAnimPacket(false, targetUuid, animationId == null ? "" : animationId,
+                Math.max(0, Math.min(2, viewMode)), speed, fadeTicks);
     }
 
     public static PlayerAnimPacket stop(UUID targetUuid, int fadeTicks) {
-        return new PlayerAnimPacket(true, targetUuid, "", true, 1.0f, fadeTicks);
+        return new PlayerAnimPacket(true, targetUuid, "", VIEW_ALL, 1.0f, fadeTicks);
+    }
+
+    public boolean firstPerson() {
+        return viewMode != VIEW_THIRD_PERSON;
     }
 
     public static void encode(PlayerAnimPacket p, FriendlyByteBuf buf) {
         buf.writeBoolean(p.stop);
         buf.writeUUID(p.targetUuid);
         buf.writeUtf(p.animationId, 256);
-        buf.writeBoolean(p.firstPerson);
+        buf.writeByte(p.viewMode);
         buf.writeFloat(p.speed);
         buf.writeVarInt(p.fadeTicks);
+    }
+
+    public static void decodeUnused() {
     }
 
     public static PlayerAnimPacket decode(FriendlyByteBuf buf) {
@@ -36,7 +53,7 @@ public record PlayerAnimPacket(boolean stop, UUID targetUuid, String animationId
                 buf.readBoolean(),
                 buf.readUUID(),
                 buf.readUtf(256),
-                buf.readBoolean(),
+                buf.readByte(),
                 buf.readFloat(),
                 buf.readVarInt());
     }

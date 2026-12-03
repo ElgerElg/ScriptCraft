@@ -1,5 +1,5 @@
 /*
- * ScriptCraft Docs v1.1.9 — полный двуязычный словарь примеров кода и синтаксиса (RU ↔ EN).
+ * ScriptCraft Docs v1.2.0 — полный двуязычный словарь примеров кода и синтаксиса (RU ↔ EN).
  * 100% литературный английский перевод всех комментариев и строк без транслитерации.
  */
 (function () {
@@ -112,7 +112,10 @@
   "px": "пикс",
   "anim": "анимация",
   "locator": "локатор",
-  "particle": "частица"
+  "particle": "частица",
+  "use_ticks": "тики_зажатия",
+  "remaining_ticks": "остаток_тиков",
+  "max_duration": "макс_длительность"
 };
   var SYNTAX_RU_KEYS = Object.keys(SYNTAX_RU_WORDS).sort(function (a, b) { return b.length - a.length; });
 
@@ -2006,7 +2009,10 @@
   "&6Страж": "&6Guardian",
   "&bБосс": "&bBoss",
   "\"\"&6Страж\"\"": "\"\"&6Guardian\"\"",
-  "\"\"&bБосс\"\"": "\"\"&bBoss\"\""
+  "\"\"&bБосс\"\"": "\"\"&bBoss\"\"",
+  "2. АНИМИРОВАННОЕ 3D-ОРУЖИЕ (DEFINE ITEM + ЗАЖАТИЕ ПКМ 1P GECKOLIB + 3P PLAYERANIMATOR)": "2. ANIMATED 3D WEAPON (DEFINE ITEM + RMB HOLD: 1P GECKOLIB + 3P PLAYERANIMATOR)",
+  "&7Зажми ПКМ — прицеливание и заряд ядра\\n&7Отпусти ПКМ — плазменный выстрел с отдачей": "&7Hold RMB — aim & charge core\\n&7Release RMB — plasma blast with recoil",
+  "&b⚡ Плазменное ядро заряжено — отпустите ПКМ для залпа!": "&b⚡ Plasma core charged — release RMB to fire!"
 };
 
   function lookupEn(s) {

@@ -409,43 +409,19 @@ command /boss <integer>:
   },
   {
     id: "custom-block",
-    title: { ru: "Свой блок и предмет: все свойства", en: "A custom block and item: every property" },
-    intro: { ru: "Блок и предмет example:ruby. Ресурсы лежат в scriptcraft/resources.", en: "The block and item example:ruby. Resources live in scriptcraft/resources." },
+    title: { ru: "Свои блоки, мульти-формы, хамелеоны, напитки и яйца призыва (v1.2.0)", en: "Custom blocks, multi-forms, chameleons, drinks & spawn eggs (v1.2.0)" },
+    intro: { ru: "Полная витрина define block и define item версии 1.2.0: единый генератор форм (forms: slab, stairs, vertical_slab), отдача сигнала редстоуна, кастомные хитбоксы, динамические блоки-хамелеоны (dynamic: true), напитки с возвратом пустой тары и двухцветные яйца призыва.", en: "Complete v1.2.0 showcase for define block & define item: single-define multi-shape generator (forms: slab, stairs, vertical_slab), redstone signal output, custom hitboxes, dynamic chameleon blocks (dynamic: true), drinks returning empty containers, and two-tone spawn eggs." },
     blocks: [
-      { lang: "sc", title: { ru: "scriptcraft/scripts/-ruby.sc", en: "scriptcraft/scripts/-ruby.sc" }, code: `# ==========================================================
-#  ruby.sc — свои блоки и предметы. Копируется выключенным: /sc enable ruby
-#  id только латиницей. Русское название — через name: или lang.
-#  Ресурсы: scriptcraft/resources/assets/example/  (модели, текстуры, lang)
-#  Дроп и теги: scriptcraft/resources/data/
-#  Новый define виден сразу после /sc reload (временный слот).
-#  Настоящий id example:ruby_block — после перезапуска сервера и клиента.
-#  Технический id в F3 смотри в /sc ids. Выдать: /sc give или /ruby.
-#
-#  define block <id>:          все строки ниже необязательны
-#    name: "текст"
-#    hardness: 1.5
-#    resistance: 6
-#    sound: stone | wood | metal | glass | grass | sand | wool | gravel
-#    light: 0..15
-#    requires_tool: true | false
-#    facing: none | horizontal | all
-#        horizontal — 4 стороны, как печь; all — ещё вверх и вниз, как раздатчик
-#        модель должна смотреть на север, поворот дописывает сам мод
-#    render: solid | cutout | translucent
-#        solid — обычный куб; cutout (или transparent) — дырки в png
-#        translucent (или glass) — полупрозрачность
-#    full: true | false
-#        false — модель не на весь куб, пол под блоком остаётся виден
-#
-#  define item <id>:
-#    name: "текст"
-#    stack_size: 1..64
-#    rarity: common | uncommon | rare | epic
-#    fire_resistant: true | false
+      { lang: "sc", title: { ru: "scriptcraft/scripts/-ruby.sc", en: "scriptcraft/scripts/-ruby.sc" }, code: {
+        ru: `# ==========================================================
+#  ruby.sc — свои блоки, мульти-формы, хамелеоны, напитки и яйца призыва (v1.2.0)
+#  Копируется выключенным: /sc enable ruby   |   Выдать набор: /ruby
 # ==========================================================
 
 namespace example
 
+# Один define создаёт сам блок + полублок (ruby_block_slab), ступеньки (ruby_block_stairs)
+# и вертикальную плиту (ruby_block_vertical_slab)!
 define block ruby_block:
 	name: "Рубиновый блок"
 	hardness: 5
@@ -456,17 +432,32 @@ define block ruby_block:
 	facing: horizontal
 	render: solid
 	full: true
+	forms: slab, stairs, vertical_slab
 
-# Фонарь нарочно закомментирован: для него нет своей png в examples/resources.
-# Сними решётки и положи текстуру assets/example/textures/block/ruby_lantern.png,
-# модель может быть не на весь куб (full: false, render: cutout).
-# define block ruby_lantern:
-# 	name: "Рубиновый фонарь"
-# 	sound: glass
-# 	light: 12
-# 	facing: all
-# 	render: cutout
-# 	full: false
+# Блок с отдачей редстоун-сигнала и кастомным хитбоксом пьедестала
+define block ruby_core:
+	name: "Рубиновое энергоядро"
+	hardness: 3
+	resistance: 6
+	sound: metal
+	light: 12
+	redstone_power: 15
+	full: false
+	base_texture: "example:block/ruby_block"
+	hitbox: "2 0 2 14 4 14; 4 4 4 12 14 12"
+
+# Динамический блок-хамелеон (куб + ступеньки + полублок): кликни любым блоком для маскировки!
+define block chameleon_block:
+	name: "Блок-хамелеон"
+	hardness: 1.5
+	resistance: 6
+	sound: glass
+	render: cutout
+	full: false
+	base_texture: "minecraft:block/glass"
+	dynamic: true
+	dynamic_click: creative
+	forms: slab=chameleon_slab, stairs=chameleon_stairs
 
 define item ruby:
 	name: "Рубин"
@@ -474,10 +465,27 @@ define item ruby:
 	rarity: rare
 	fire_resistant: false
 
-# define item ruby_shard:
-# 	name: "Осколок рубина"
-# 	stack_size: 16
-# 	rarity: uncommon
+# Напиток с кастомным временем питья, возвратом пустой бутылочки, эффектами и кулдауном
+define item ruby_elixir:
+	name: "&dРубиновый эликсир"
+	lore: "&7Освежающий энергетический напиток\\n&7Возвращает пустой пузырёк после питья"
+	type: drink
+	stack_size: 16
+	rarity: rare
+	nutrition: 4
+	saturation: 0.6
+	use_duration: 28
+	return_item: "minecraft:glass_bottle"
+	cooldown: 60
+	heal: 4
+	effects: "speed 15 1, regeneration 6 0"
+
+# Отдельное яйцо призыва с настраиваемой двухцветной окраской
+define item ruby_golem_egg:
+	name: "&cЯйцо призыва железного защитника"
+	type: spawn_egg
+	spawn_entity: "minecraft:iron_golem"
+	egg_colors: "#991B1B #FCA5A5"
 
 on place:
 	if "%block%" is "example:ruby_block":
@@ -486,9 +494,108 @@ on place:
 command /ruby:
 	permission: 2
 	aliases: gems
-	give player example:ruby_block 1
+	give player example:ruby_block 8
+	give player example:ruby_block_slab 8
+	give player example:ruby_block_stairs 8
+	give player example:ruby_core 2
+	give player example:chameleon_block 8
+	give player example:chameleon_stairs 8
 	give player example:ruby 8
-	send "&cДержи рубины." to player` },
+	give player example:ruby_elixir 4
+	give player example:ruby_golem_egg 1
+	send "&cВыдан полный рубиновый набор v1.2.0 (формы, энергоядро, хамелеоны, эликсир и яйцо призыва)!" to player`,
+        en: `# ==========================================================
+#  ruby.sc — custom blocks, multi-forms, chameleons, drinks & spawn eggs (v1.2.0)
+#  Copied disabled by default: /sc enable ruby   |   Give kit: /ruby
+# ==========================================================
+
+namespace example
+
+# A single define registers the cube + slab (ruby_block_slab), stairs (ruby_block_stairs),
+# and vertical slab (ruby_block_vertical_slab)!
+define block ruby_block:
+	name: "Ruby Block"
+	hardness: 5
+	resistance: 6
+	sound: metal
+	light: 7
+	requires_tool: true
+	facing: horizontal
+	render: solid
+	full: true
+	forms: slab, stairs, vertical_slab
+
+# Block with redstone power 15 and a custom multi-box pedestal hitbox
+define block ruby_core:
+	name: "Ruby Energy Core"
+	hardness: 3
+	resistance: 6
+	sound: metal
+	light: 12
+	redstone_power: 15
+	full: false
+	base_texture: "example:block/ruby_block"
+	hitbox: "2 0 2 14 4 14; 4 4 4 12 14 12"
+
+# Dynamic chameleon block (cube + stairs + slab): right-click with any block to disguise!
+define block chameleon_block:
+	name: "Chameleon Block"
+	hardness: 1.5
+	resistance: 6
+	sound: glass
+	render: cutout
+	full: false
+	base_texture: "minecraft:block/glass"
+	dynamic: true
+	dynamic_click: creative
+	forms: slab=chameleon_slab, stairs=chameleon_stairs
+
+define item ruby:
+	name: "Ruby"
+	stack_size: 64
+	rarity: rare
+	fire_resistant: false
+
+# Drinkable elixir with custom duration, empty bottle return, buffs, heal, and cooldown
+define item ruby_elixir:
+	name: "&dRuby Elixir"
+	lore: "&7Refreshing energy drink\\n&7Returns an empty glass bottle after drinking"
+	type: drink
+	stack_size: 16
+	rarity: rare
+	nutrition: 4
+	saturation: 0.6
+	use_duration: 28
+	return_item: "minecraft:glass_bottle"
+	cooldown: 60
+	heal: 4
+	effects: "speed 15 1, regeneration 6 0"
+
+# Standalone two-tone spawn egg
+define item ruby_golem_egg:
+	name: "&cIron Guardian Spawn Egg"
+	type: spawn_egg
+	spawn_entity: "minecraft:iron_golem"
+	egg_colors: "#991B1B #FCA5A5"
+
+on place:
+	if "%block%" is "example:ruby_block":
+		send "&cRuby block placed. Script: %script%" to player
+
+command /ruby:
+	permission: 2
+	aliases: gems
+	give player example:ruby_block 8
+	give player example:ruby_block_slab 8
+	give player example:ruby_block_stairs 8
+	give player example:ruby_core 2
+	give player example:chameleon_block 8
+	give player example:chameleon_stairs 8
+	give player example:ruby 8
+	give player example:ruby_elixir 4
+	give player example:ruby_golem_egg 1
+	send "&cGranted full v1.2.0 Ruby Kit (shapes, energy core, chameleons, elixir & spawn egg)!" to player`
+      } },
       { lang: "text", title: { ru: "Раскладка папки resources", en: "resources folder layout" }, code: `scriptcraft/resources/
   assets/example/
     blockstates/ruby_block.json
@@ -524,7 +631,7 @@ command /ruby:
 }` }
     ],
     notes: { ru: ["define block: name, hardness (1.5), resistance (6), sound stone|wood|metal|glass|grass|sand|wool|gravel, light 0–15, requires_tool true|false.","facing: none | horizontal (4 стороны, как печь) | all (ещё вверх и вниз, как раздатчик). Модель смотрит на север, поворот дописывает мод.","render: solid | cutout (дырки в png, синоним transparent) | translucent (стекло). full: false — модель не на весь куб, пол под блоком остаётся виден.","define item: name, stack_size 1–64, rarity common|uncommon|rare|epic, fire_resistant true|false.","id и имена файлов — только a-z 0-9 _ . -. Русское название — name: или lang.","В модели путь текстуры — namespace:block/имя, без textures/ и без .png. После правки assets: /sc reload resources, после data: /reload."], en: ["define block: name, hardness (1.5), resistance (6), sound stone|wood|metal|glass|grass|sand|wool|gravel, light 0–15, requires_tool true|false.","facing: none | horizontal (4 sides, like a furnace) | all (also up and down, like a dispenser). The model faces north; the mod writes the rotation.","render: solid | cutout (holes in the png, alias transparent) | translucent (glass). full: false — the model is not a full cube, so the floor under the block stays visible.","define item: name, stack_size 1–64, rarity common|uncommon|rare|epic, fire_resistant true|false.","ids and file names: only a-z 0-9 _ . -. A translated name goes in name: or lang.","A model texture path is namespace:block/name, with no textures/ and no .png. After editing assets: /sc reload resources; after data: /reload."] },
-    related: ["struct-namespace", "struct-define-block", "struct-define-item", "cmd-reload", "eff-give-item", "event-place", "event-break"]
+    related: ["struct-namespace", "struct-define-block", "struct-block-forms-shapes", "struct-dynamic-blocks", "struct-define-item", "struct-consumables-drinks", "struct-spawn-eggs", "eff-give-item"]
   },
   {
     id: "economy",
@@ -7161,6 +7268,7 @@ define entity cyber_guardian:
 	scale: 1.15
 	glow: true
 	particle_bone: "core_locator=end_rod"
+	spawn_egg: "#0F172A #38BDF8"
 
 define entity plasma_turret:
 	name: "&eАвто-Турель «Страж-4»"
@@ -7177,11 +7285,12 @@ define entity plasma_turret:
 	scale: 1.0
 	glow: true
 	particle_bone: "muzzle_locator=electric_spark"
+	spawn_egg: "#422006 #FACC15"
 
-# 2. АНИМИРОВАННОЕ 3D-ОРУЖИЕ (DEFINE ITEM + .GEO.JSON + _GLOWMASK.PNG)
+# 2. АНИМИРОВАННОЕ 3D-ОРУЖИЕ (DEFINE ITEM + ЗАЖАТИЕ ПКМ 1P GECKOLIB + 3P PLAYERANIMATOR)
 define item plasma_rifle:
 	name: "&bПлазменная винтовка МК-II"
-	lore: "&7ПКМ — выстрел с 3D-анимацией отдачи\\n&7Шейдерное свечение ячейки (_glowmask.png)"
+	lore: "&7Зажми ПКМ — прицеливание и заряд ядра\\n&7Отпусти ПКМ — плазменный выстрел с отдачей"
 	stack: 1
 	damage: 7
 	model: "gecko:plasma_rifle"
@@ -7189,6 +7298,12 @@ define item plasma_rifle:
 	animation: "gecko:plasma_rifle"
 	idle_animation: "idle"
 	scale: 1.0
+	hold: true
+	hold_geo_animation: "aim"
+	hold_geo_view: first_person
+	hold_player_animation: "gecko:rifle_aim"
+	hold_player_view: third_person
+	release_geo_animation: "shoot"
 
 # 3. 3D-БРОНЯ И КОСМЕТИКА (СИНХРОНИЗАЦИЯ С КОСТЯМИ ИГРОКА И PLAYERANIMATOR)
 define armor exo_helmet:
@@ -7238,19 +7353,22 @@ on right click:
 		GeckoOpenHub(player)
 		stop
 
-	if player is holding gecko:plasma_rifle:
-		if {-gecko_cd::%player%} is set:
-			stop
-		set {-gecko_cd::%player%} to 1
-		play item animation "shoot" for player once speed 1.25
-		play sound gecko:plasma_shot at player with volume 0.9 pitch 1.05
-		shake camera of player with intensity 0.8 for 4 ticks
-		spawn particle electric_spark at player count 18 speed 0.15
-		if "%targeted entity%" is not "":
+on using "gecko:plasma_rifle":
+	if %use_ticks% is 10:
+		play sound block.beacon.ambient to player with volume 0.6 pitch 1.6
+		send action bar "&b⚡ Плазменное ядро заряжено — отпустите ПКМ для залпа!" to player
+
+on stop using "gecko:plasma_rifle":
+	play sound gecko:plasma_shot at player with volume 0.9 pitch 1.05
+	shake camera of player with intensity 0.9 for 5 ticks
+	spawn particle electric_spark at player count 20 speed 0.16
+	if "%targeted entity%" is not "":
+		if %use_ticks% >= 10:
+			push targeted entity away from player with force 1.25
+			spawn particle end_rod at player count 18 speed 0.1
+		else:
 			push targeted entity away from player with force 0.7
-			spawn particle end_rod at player count 12 speed 0.08
-		wait 8 ticks
-		delete {-gecko_cd::%player%}
+			spawn particle end_rod at player count 10 speed 0.07
 
 # 6. ДИАЛОГИ И ЭМОЦИИ ФЕЙКОВОГО ИГРОКА-NPC (2.1)
 on npc click "commander":
@@ -7438,7 +7556,7 @@ function GeckoClearAll(p: player):
         "Run /gecko in-game (or right-click a placed gecko:holo_terminal block) to open the interactive 3D showcase hub. You can also click any .geo.json or .ogg file in Studio's Explorer (/sc studio) to test the built-in 3D Geo Viewer and OGG Waveform Player!"
       ]
     },
-    related: ["define-entity", "define-armor", "eff-geo-entity", "eff-geo-item-block", "eff-npc", "event-npc", "eff-prop-attach", "eff-camera-cutscene", "res-auto-ogg-studio"]
+    related: ["define-entity", "struct-spawn-eggs", "struct-item-hold", "event-item-hold", "define-armor", "eff-geo-entity", "eff-geo-item-block", "eff-npc", "event-npc", "eff-prop-attach", "eff-camera-cutscene", "res-auto-ogg-studio"]
   },
   {
     id: "tactical-hud-110",

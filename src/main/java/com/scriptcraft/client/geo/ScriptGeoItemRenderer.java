@@ -31,7 +31,7 @@ public class ScriptGeoItemRenderer extends BlockEntityWithoutLevelRenderer {
     private record HandKey(UUID playerUuid, boolean offhand) {
     }
 
-    private record ActiveHandAnim(String animName, int loopMode, float speed, double startSec) {
+    private record ActiveHandAnim(String animName, int loopMode, float speed, double startSec, int viewMode) {
     }
 
     private static final Map<HandKey, ActiveHandAnim> ACTIVE_ANIMS = new ConcurrentHashMap<>();
@@ -56,12 +56,16 @@ public class ScriptGeoItemRenderer extends BlockEntityWithoutLevelRenderer {
     }
 
     public static void triggerItemAnim(UUID targetUuid, boolean offhand, String animName, int loopMode, float speed) {
+        triggerItemAnim(targetUuid, offhand, animName, loopMode, speed, 1);
+    }
+
+    public static void triggerItemAnim(UUID targetUuid, boolean offhand, String animName, int loopMode, float speed, int viewMode) {
         HandKey key = new HandKey(targetUuid, offhand);
         if (animName == null || animName.isBlank()) {
             ACTIVE_ANIMS.remove(key);
         } else {
             double now = (System.nanoTime() * 1e-9);
-            ACTIVE_ANIMS.put(key, new ActiveHandAnim(animName, loopMode, Math.max(0.05f, speed), now));
+            ACTIVE_ANIMS.put(key, new ActiveHandAnim(animName, loopMode, Math.max(0.05f, speed), now, viewMode));
         }
     }
 
@@ -126,6 +130,8 @@ public class ScriptGeoItemRenderer extends BlockEntityWithoutLevelRenderer {
                 || displayContext == ItemDisplayContext.FIRST_PERSON_LEFT_HAND
                 || displayContext == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
                 || displayContext == ItemDisplayContext.THIRD_PERSON_LEFT_HAND;
+        boolean isFirstPerson = displayContext == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND
+                || displayContext == ItemDisplayContext.FIRST_PERSON_LEFT_HAND;
         boolean leftHand = displayContext == ItemDisplayContext.FIRST_PERSON_LEFT_HAND
                 || displayContext == ItemDisplayContext.THIRD_PERSON_LEFT_HAND;
 
@@ -134,7 +140,10 @@ public class ScriptGeoItemRenderer extends BlockEntityWithoutLevelRenderer {
             if (inHand && mc.player != null) {
                 ActiveHandAnim active = ACTIVE_ANIMS.get(new HandKey(mc.player.getUUID(), leftHand));
                 if (active != null) {
-                    GeoModelData.AnimationClip cand = animFile.find(active.animName);
+                    boolean matchesView = active.viewMode == 1
+                            || (active.viewMode == 2 && isFirstPerson)
+                            || (active.viewMode == 0 && !isFirstPerson);
+                    GeoModelData.AnimationClip cand = matchesView ? animFile.find(active.animName) : null;
                     if (cand != null) {
                         float elapsed = (float) Math.max(0.0, (nowSec - active.startSec) * active.speed);
                         if (active.loopMode == 0 && cand.lengthSec() > 0.001f && elapsed >= cand.lengthSec()) {
@@ -145,6 +154,30 @@ public class ScriptGeoItemRenderer extends BlockEntityWithoutLevelRenderer {
                                     cand.lengthSec(), cand.boneAnims(), cand.particleEffects(), cand.soundEffects())
                                     : cand;
                             animTimeSec = elapsed;
+                        }
+                    } else if (!matchesView && animFile.find(active.animName) != null) {
+                        float elapsed = (float) Math.max(0.0, (nowSec - active.startSec) * active.speed);
+                        GeoModelData.AnimationClip checkLen = animFile.find(active.animName);
+                        if (active.loopMode == 0 && checkLen != null && checkLen.lengthSec() > 0.001f && elapsed >= checkLen.lengthSec()) {
+                            ACTIVE_ANIMS.remove(new HandKey(mc.player.getUUID(), leftHand));
+                        }
+                    }
+                }
+                // Нативная поддержка hold_geo_animation при зажатии ПКМ предметом (с проверкой hold_geo_view)
+                if (clip == null && stack.getItem() instanceof ScriptItem siHold && mc.player.isUsingItem() && mc.player.getUseItem() == stack) {
+                    ItemDefinition hDef = siHold.definition();
+                    if (hDef != null && hDef.holdGeoAnim() != null && !hDef.holdGeoAnim().isBlank()) {
+                        int vm = ItemDefinition.viewModeCode(hDef.holdGeoView());
+                        boolean matchesHoldView = vm == 1 || (vm == 2 && isFirstPerson) || (vm == 0 && !isFirstPerson);
+                        if (matchesHoldView) {
+                            GeoModelData.AnimationClip hc = animFile.find(hDef.holdGeoAnim());
+                            if (hc != null) {
+                                clip = hc.loopMode() != GeoModelData.LoopMode.LOOP
+                                        ? new GeoModelData.AnimationClip(hc.name(), GeoModelData.LoopMode.LOOP,
+                                        hc.lengthSec(), hc.boneAnims(), hc.particleEffects(), hc.soundEffects())
+                                        : hc;
+                                animTimeSec = (mc.player.getTicksUsingItem() + mc.getFrameTime()) / 20.0f;
+                            }
                         }
                     }
                 }

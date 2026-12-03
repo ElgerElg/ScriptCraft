@@ -302,6 +302,28 @@ public final class ScriptParser {
                 parseKeyed(headerLine, ScriptEvent.TAB_COMPLETE, tabCompleteFilter(headerLine, rawRest), body);
                 return;
             }
+            if (rest.equals("start using") || rest.startsWith("start using ")
+                    || rest.equals("begin using") || rest.startsWith("begin using ")
+                    || rest.equals("hold start") || rest.startsWith("hold start ")
+                    || rest.equals("item use start") || rest.startsWith("item use start ")) {
+                parseKeyed(headerLine, ScriptEvent.ITEM_USE_START, itemUseFilter(rawRest), body);
+                return;
+            }
+            if (rest.equals("using") || rest.startsWith("using ")
+                    || rest.equals("hold tick") || rest.startsWith("hold tick ")
+                    || rest.equals("holding item") || rest.startsWith("holding item ")
+                    || rest.equals("item use tick") || rest.startsWith("item use tick ")) {
+                parseKeyed(headerLine, ScriptEvent.ITEM_USE_TICK, itemUseFilter(rawRest), body);
+                return;
+            }
+            if (rest.equals("stop using") || rest.startsWith("stop using ")
+                    || rest.equals("release using") || rest.startsWith("release using ")
+                    || rest.equals("hold stop") || rest.startsWith("hold stop ")
+                    || rest.equals("hold release") || rest.startsWith("hold release ")
+                    || rest.equals("item use stop") || rest.startsWith("item use stop ")) {
+                parseKeyed(headerLine, ScriptEvent.ITEM_USE_STOP, itemUseFilter(rawRest), body);
+                return;
+            }
             // "on join:", "on load:", несколько событий — "on join or load:" (одно тело на все).
             // Сначала проверяем целое имя события (например, "move or turning around"), чтобы не разбить его по "or".
             List<ScriptEvent> list = new ArrayList<>();
@@ -411,6 +433,37 @@ public final class ScriptParser {
                         floatProp(props, "follow_range", 24.0f),
                         w, h, floatProp(props, "scale", 1.0f),
                         glow, nametag, pushable, boolProp(props, "invulnerable"), gravity, pBones));
+
+                // Авто-создание яйца призыва для define entity (spawn_egg: true | "#RRGGBB #RRGGBB")
+                String eggSpec = props.getOrDefault("spawn_egg", props.get("egg"));
+                if (eggSpec != null && !eggSpec.isBlank() && !"false".equalsIgnoreCase(eggSpec.strip()) && !"none".equalsIgnoreCase(eggSpec.strip())) {
+                    int[] eggCols = parseTwoHexColors(eggSpec, 0x1E293B, 0x38BDF8);
+                    String customEggId = props.get("spawn_egg_id");
+                    String eggId;
+                    if (customEggId != null && !customEggId.isBlank()) {
+                        String ce = customEggId.strip().toLowerCase(Locale.ROOT);
+                        eggId = ce.contains(":") ? ce : (ns + ":" + ce);
+                    } else {
+                        eggId = ns + ":" + path + "_spawn_egg";
+                    }
+                    if (!blocks.containsKey(eggId) && !items.containsKey(eggId)) {
+                        String eggName = props.get("spawn_egg_name");
+                        if (eggName == null || eggName.isBlank()) {
+                            String baseEntName = props.get("name");
+                            eggName = (baseEntName != null && !baseEntName.isBlank())
+                                    ? (baseEntName + " &7(Яйцо призыва)")
+                                    : null;
+                        }
+                        items.put(eggId, new ItemDefinition(
+                                eggId, eggName, 64, false, "common", "spawn_egg",
+                                0, 0f, false, "iron", 0, 0, 0f,
+                                "", "", "", "idle", 1.0f,
+                                props.get("spawn_egg_lore"), false, -1f,
+                                0, null, 0, 0f, null, "", false,
+                                null, ItemDefinition.VIEW_ALL, null, ItemDefinition.VIEW_THIRD_PERSON,
+                                null, null, id, eggCols[0], eggCols[1]));
+                    }
+                }
             } catch (NumberFormatException e) {
                 error(headerLine, "неверное число в свойствах define entity: " + e.getMessage());
             }
@@ -449,6 +502,12 @@ public final class ScriptParser {
             Map<String, String> props = parseProperties(body);
             try {
                 if (isBlock) {
+                    String rawShape = props.getOrDefault("shape", props.getOrDefault("form", props.get("type")));
+                    String shape = BlockDefinition.parseShape(rawShape);
+                    if (shape == null) {
+                        error(headerLine, "shape: ожидается cube, slab, stairs, vertical_slab, pane или slope, а не '" + rawShape + "'");
+                        return;
+                    }
                     String facing = BlockDefinition.parseFacing(props.get("facing"));
                     if (facing == null) {
                         error(headerLine, "facing: ожидается none, horizontal или all, а не '" + props.get("facing") + "'");
@@ -475,24 +534,90 @@ public final class ScriptParser {
                     int burn = (int) floatProp(props, "burn", boolProp(props, "flammable") ? 5 : 0);
                     int spread = (int) floatProp(props, "spread", boolProp(props, "flammable") ? 20 : 0);
                     boolean collision = !props.containsKey("collision") || boolProp(props, "collision");
-                    blocks.put(id, new BlockDefinition(id, props.get("name"),
-                            floatProp(props, "hardness", 1.5f), floatProp(props, "resistance", 6f),
-                            props.getOrDefault("sound", "stone").toLowerCase(Locale.ROOT),
-                            (int) floatProp(props, "light", 0), boolProp(props, "requires_tool"), facing, render, full,
+
+                    int redstonePower = 0;
+                    String rsRaw = props.getOrDefault("redstone_power", props.getOrDefault("signal", props.get("redstone")));
+                    if (rsRaw != null && !rsRaw.isBlank()) {
+                        if ("true".equalsIgnoreCase(rsRaw.strip())) redstonePower = 15;
+                        else if (!"false".equalsIgnoreCase(rsRaw.strip())) redstonePower = Math.max(0, Math.min(15, (int) Float.parseFloat(rsRaw.strip())));
+                    }
+                    boolean dynamic = boolProp(props, "dynamic") || boolProp(props, "mimic") || boolProp(props, "chameleon");
+                    String dynamicClick = BlockDefinition.parseDynamicClick(props.getOrDefault("dynamic_click", props.get("mimic_click")));
+                    String hitbox = props.getOrDefault("hitbox", props.getOrDefault("bounds", props.get("shape_box")));
+                    String baseTex = props.getOrDefault("base_texture", props.get("texture"));
+
+                    float hardness = floatProp(props, "hardness", 1.5f);
+                    float resistance = floatProp(props, "resistance", 6f);
+                    String sound = props.getOrDefault("sound", "stone").toLowerCase(Locale.ROOT);
+                    int light = (int) floatProp(props, "light", 0);
+                    boolean reqTool = boolProp(props, "requires_tool");
+                    String geoModel = props.getOrDefault("model", props.get("geo_model"));
+                    String geoAnim = props.getOrDefault("animation", props.get("animations"));
+                    String idleAnim = props.getOrDefault("idle_animation", props.get("idle"));
+                    float geoScale = floatProp(props, "scale", 1.0f);
+                    String lore = props.get("lore");
+                    boolean glow = boolProp(props, "glow");
+
+                    BlockDefinition mainBlock = new BlockDefinition(id, props.get("name"),
+                            hardness, resistance, sound, light, reqTool, facing, render, full,
                             friction, speed, jump, boolProp(props, "gravity"), collision, Math.max(0, burn), Math.max(0, spread),
-                            props.getOrDefault("model", props.get("geo_model")), props.get("texture"),
-                            props.getOrDefault("animation", props.get("animations")),
-                            props.getOrDefault("idle_animation", props.get("idle")),
-                            floatProp(props, "scale", 1.0f),
-                            props.get("lore"), boolProp(props, "glow")));
+                            geoModel, props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
+                            shape, redstonePower, dynamic, dynamicClick, hitbox, baseTex);
+                    blocks.put(id, mainBlock);
+
+                    // Единое объявление нескольких форм одного блока: forms: slab, stairs, vertical_slab, pane, slope
+                    // (поддерживает и кастомные имена: forms: slab=white_slab, stairs=white_stairs)
+                    String formsRaw = props.getOrDefault("forms", props.getOrDefault("variants", props.get("shapes")));
+                    if (formsRaw != null && !formsRaw.isBlank()) {
+                        String inheritedBaseTex = (baseTex != null && !baseTex.isBlank()) ? baseTex : (ns + ":block/" + path);
+                        for (String token : formsRaw.split("[,;]")) {
+                            String entry = token.strip();
+                            if (entry.isEmpty()) continue;
+                            String formKey = entry;
+                            String customVarPath = null;
+                            int eq = entry.indexOf('=');
+                            if (eq > 0) {
+                                formKey = entry.substring(0, eq).strip();
+                                customVarPath = entry.substring(eq + 1).strip().toLowerCase(Locale.ROOT);
+                            }
+                            String parsedForm = BlockDefinition.parseShape(formKey);
+                            if (parsedForm == null || BlockDefinition.SHAPE_CUBE.equals(parsedForm)) {
+                                error(headerLine, "forms: неизвестная форма '" + formKey + "' (доступны: slab, stairs, vertical_slab, pane, slope)");
+                                return;
+                            }
+                            String varId;
+                            if (customVarPath != null && !customVarPath.isEmpty()) {
+                                varId = customVarPath.contains(":") ? customVarPath : (ns + ":" + customVarPath);
+                            } else {
+                                varId = ns + ":" + path + "_" + parsedForm;
+                            }
+                            if (blocks.containsKey(varId) || items.containsKey(varId)) {
+                                continue;
+                            }
+                            String baseName = props.get("name");
+                            String varName = baseName != null ? (baseName + formDisplaySuffix(parsedForm)) : null;
+                            String varFacing = (BlockDefinition.SHAPE_STAIRS.equals(parsedForm)
+                                    || BlockDefinition.SHAPE_VERTICAL_SLAB.equals(parsedForm)
+                                    || BlockDefinition.SHAPE_SLOPE.equals(parsedForm))
+                                    ? (BlockDefinition.FACING_ALL.equals(facing) ? BlockDefinition.FACING_ALL : BlockDefinition.FACING_HORIZONTAL)
+                                    : facing;
+                            String varRender = BlockDefinition.SHAPE_PANE.equals(parsedForm) && BlockDefinition.RENDER_SOLID.equals(render)
+                                    ? BlockDefinition.RENDER_CUTOUT : render;
+                            blocks.put(varId, new BlockDefinition(varId, varName,
+                                    hardness, resistance, sound, light, reqTool, varFacing, varRender, Boolean.FALSE,
+                                    friction, speed, jump, false, collision, Math.max(0, burn), Math.max(0, spread),
+                                    mainBlock.isGeo() ? geoModel : "", props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
+                                    parsedForm, redstonePower, dynamic, dynamicClick, null, inheritedBaseTex));
+                        }
+                    }
                 } else {
                     String rawType = isArmorKw
                             ? props.getOrDefault("slot", props.getOrDefault("type", "helmet"))
                             : props.getOrDefault("type", props.getOrDefault("slot", "item"));
                     String type = ItemDefinition.normalizeType(rawType);
                     if (type == null) {
-                        error(headerLine, "type: item, food, sword, pickaxe, axe, shovel, hoe, fishing_rod, shears, helmet, chestplate, leggings or boots",
-                                "type: item, food, sword, pickaxe, axe, shovel, hoe, fishing_rod, shears, helmet, chestplate, leggings или boots");
+                        error(headerLine, "type: item, food, drink, spawn_egg, sword, pickaxe, axe, shovel, hoe, fishing_rod, shears, helmet, chestplate, leggings or boots",
+                                "type: item, food, drink, spawn_egg, sword, pickaxe, axe, shovel, hoe, fishing_rod, shears, helmet, chestplate, leggings или boots");
                         return;
                     }
                     String tier = ItemDefinition.normalizeTier(props.getOrDefault("tier", "iron"));
@@ -512,7 +637,7 @@ public final class ScriptParser {
                              "helmet", "chestplate", "leggings", "boots" -> true;
                         default -> isGeoItemModel;
                     };
-                    int stack = (int) floatProp(props, "stack_size", singleStack ? 1 : 64);
+                    int stack = (int) floatProp(props, "stack_size", floatProp(props, "stack", singleStack ? 1 : 64));
                     int durability = props.containsKey("durability")
                             ? Math.max(0, (int) floatProp(props, "durability", 0))
                             : ItemDefinition.defaultDurability(type, tier);
@@ -526,17 +651,66 @@ public final class ScriptParser {
                     int defense = (int) floatProp(props, "defense", floatProp(props, "armor", defArmor));
                     float toughness = floatProp(props, "toughness", 0f);
                     float customDamage = props.containsKey("damage") ? floatProp(props, "damage", -1f) : -1f;
+
+                    boolean alwaysEat = props.containsKey("always_eat")
+                            ? boolProp(props, "always_eat")
+                            : "drink".equals(type);
+                    int useDuration = (int) floatProp(props, "use_duration",
+                            floatProp(props, "eat_ticks",
+                                    floatProp(props, "drink_ticks",
+                                            floatProp(props, "hold_duration", 0f))));
+                    String returnItem = props.getOrDefault("return_item",
+                            props.getOrDefault("container", props.get("remainder")));
+                    if (returnItem != null && !returnItem.isBlank() && !returnItem.contains(":")) {
+                        returnItem = ns + ":" + returnItem.strip().toLowerCase(Locale.ROOT);
+                    }
+                    int cooldownTicks = Math.max(0, (int) floatProp(props, "cooldown", floatProp(props, "cooldown_ticks", 0f)));
+                    float healAmount = floatProp(props, "heal", 0f);
+                    String consumeEffects = props.getOrDefault("effects", props.getOrDefault("potion_effects", props.get("effect")));
+
+                    String useAnim = props.getOrDefault("use_animation", props.getOrDefault("use_anim", "")).strip().toLowerCase(Locale.ROOT);
+                    boolean hold = boolProp(props, "hold");
+                    String holdGeoAnim = props.getOrDefault("hold_geo_animation", props.get("use_geo_animation"));
+                    String holdGeoView = ItemDefinition.parseViewMode(
+                            props.getOrDefault("hold_geo_view", props.getOrDefault("use_geo_view", props.get("geo_view"))),
+                            ItemDefinition.VIEW_ALL);
+                    String holdPlayerAnim = props.getOrDefault("hold_player_animation",
+                            props.getOrDefault("use_player_animation", props.get("pa_animation")));
+                    String holdPlayerView = ItemDefinition.parseViewMode(
+                            props.getOrDefault("hold_player_view", props.getOrDefault("use_player_view", props.get("pa_view"))),
+                            ItemDefinition.VIEW_THIRD_PERSON);
+                    String releaseGeoAnim = props.get("release_geo_animation");
+                    String releasePlayerAnim = props.get("release_player_animation");
+
+                    String spawnEntity = props.getOrDefault("spawn_entity", props.get("entity"));
+                    if (spawnEntity != null && !spawnEntity.isBlank() && !spawnEntity.contains(":")) {
+                        spawnEntity = ns + ":" + spawnEntity.strip().toLowerCase(Locale.ROOT);
+                    }
+                    int[] eggCols = parseTwoHexColors(
+                            props.getOrDefault("egg_colors",
+                                    props.getOrDefault("egg_color", "") + " " + props.getOrDefault("spot_color", "")),
+                            0x1E293B, 0x38BDF8);
+                    if (props.containsKey("primary_color")) {
+                        eggCols[0] = parseSingleHexColor(props.get("primary_color"), eggCols[0]);
+                    }
+                    if (props.containsKey("secondary_color")) {
+                        eggCols[1] = parseSingleHexColor(props.get("secondary_color"), eggCols[1]);
+                    }
+
                     items.put(id, new ItemDefinition(id, props.get("name"), stack, boolProp(props, "fire_resistant"),
                             props.getOrDefault("rarity", "common").toLowerCase(Locale.ROOT),
                             type, Math.max(0, Math.min(20, (int) floatProp(props, "nutrition", 4))),
                             Math.max(0f, Math.min(2f, floatProp(props, "saturation", 0.6f))),
-                            boolProp(props, "always_eat"), tier, durability,
+                            alwaysEat, tier, durability,
                             defense, toughness,
                             rawModel, props.get("texture"),
                             rawAnim,
                             props.getOrDefault("idle_animation", props.get("idle")),
                             floatProp(props, "scale", 1.0f),
-                            props.get("lore"), boolProp(props, "glow"), customDamage));
+                            props.get("lore"), boolProp(props, "glow"), customDamage,
+                            useDuration, returnItem, cooldownTicks, healAmount, consumeEffects,
+                            useAnim, hold, holdGeoAnim, holdGeoView, holdPlayerAnim, holdPlayerView,
+                            releaseGeoAnim, releasePlayerAnim, spawnEntity, eggCols[0], eggCols[1]));
                 }
             } catch (NumberFormatException e) {
                 error(headerLine, "неверное число в свойствах: " + e.getMessage());
@@ -782,6 +956,46 @@ public final class ScriptParser {
             return Boolean.FALSE;
         }
         return null;
+    }
+
+    private static String formDisplaySuffix(String shape) {
+        return switch (shape) {
+            case BlockDefinition.SHAPE_SLAB -> " (Плита)";
+            case BlockDefinition.SHAPE_STAIRS -> " (Ступени)";
+            case BlockDefinition.SHAPE_VERTICAL_SLAB -> " (Верт. плита)";
+            case BlockDefinition.SHAPE_PANE -> " (Панель)";
+            case BlockDefinition.SHAPE_SLOPE -> " (Скос)";
+            default -> "";
+        };
+    }
+
+    private static int parseSingleHexColor(@Nullable String raw, int def) {
+        if (raw == null || raw.isBlank()) return def;
+        String s = raw.replace("\"", "").strip();
+        if (s.startsWith("#")) s = s.substring(1);
+        else if (s.startsWith("0x") || s.startsWith("0X")) s = s.substring(2);
+        if (s.length() == 8) s = s.substring(2);
+        if (s.length() == 6) {
+            try {
+                return Integer.parseInt(s, 16) & 0xFFFFFF;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        try {
+            return Integer.parseInt(raw.strip()) & 0xFFFFFF;
+        } catch (NumberFormatException ignored) {
+            return def;
+        }
+    }
+
+    private static int[] parseTwoHexColors(@Nullable String raw, int defPrimary, int defSecondary) {
+        if (raw == null || raw.isBlank() || "true".equalsIgnoreCase(raw.strip()) || "yes".equalsIgnoreCase(raw.strip())) {
+            return new int[]{defPrimary, defSecondary};
+        }
+        String[] parts = raw.replace("\"", "").strip().split("[\\s,;]+");
+        int c1 = parts.length >= 1 ? parseSingleHexColor(parts[0], defPrimary) : defPrimary;
+        int c2 = parts.length >= 2 ? parseSingleHexColor(parts[1], defSecondary) : c1;
+        return new int[]{c1, c2};
     }
 
     // ------------------------------------------------------------------ действия
@@ -2396,6 +2610,36 @@ public final class ScriptParser {
             error(header, e.getMessage());
             return null;
         }
+    }
+
+    private String itemUseFilter(String rawRest) {
+        String s = rawRest.strip();
+        String low = s.toLowerCase(Locale.ROOT);
+        String[] prefixes = {
+                "item use start", "item use tick", "item use stop",
+                "release using", "start using", "begin using", "holding item",
+                "stop using", "hold start", "hold release", "hold tick", "hold stop", "using"
+        };
+        int pLen = 0;
+        for (String p : prefixes) {
+            if (low.equals(p) || low.startsWith(p + " ")) {
+                pLen = p.length();
+                break;
+            }
+        }
+        String tail = s.substring(pLen).strip();
+        if (tail.isEmpty()) {
+            return "*";
+        }
+        String lowTail = tail.toLowerCase(Locale.ROOT);
+        if (lowTail.startsWith("of ")) {
+            tail = tail.substring(3).strip();
+        }
+        if ((tail.startsWith("\"") && tail.endsWith("\"") && tail.length() >= 2)
+                || (tail.startsWith("'") && tail.endsWith("'") && tail.length() >= 2)) {
+            tail = tail.substring(1, tail.length() - 1).strip();
+        }
+        return tail.isEmpty() ? "*" : tail;
     }
 
     @Nullable
@@ -4489,6 +4733,7 @@ public final class ScriptParser {
         Target viewers = null;
         Expression firstPersonExpr = null;
         boolean firstPersonDefault = true;
+        int viewModeOverride = -1;
         Expression speed = null;
         Expression fade = null;
 
@@ -4529,9 +4774,19 @@ public final class ScriptParser {
                 }
                 case "in", "with" -> {
                     if (word(t, idx + 1).equals("first") && word(t, idx + 2).equals("person")) {
-                        firstPersonDefault = true;
-                        firstPersonExpr = null;
                         idx += 3;
+                        if (word(t, idx).equals("only")) {
+                            viewModeOverride = com.scriptcraft.network.PlayerAnimPacket.VIEW_FIRST_PERSON;
+                            idx++;
+                        } else {
+                            firstPersonDefault = true;
+                            firstPersonExpr = null;
+                            viewModeOverride = -1;
+                        }
+                    } else if (word(t, idx + 1).equals("third") && word(t, idx + 2).equals("person")) {
+                        viewModeOverride = com.scriptcraft.network.PlayerAnimPacket.VIEW_THIRD_PERSON;
+                        idx += 3;
+                        if (word(t, idx).equals("only")) idx++;
                     } else {
                         throw new ParseException("unknown option in play animation: '" + t.get(idx).value() + "'",
                                 "неизвестный параметр play animation: '" + t.get(idx).value() + "'");
@@ -4541,36 +4796,77 @@ public final class ScriptParser {
                     if (word(t, idx + 1).equals("first") && word(t, idx + 2).equals("person")) {
                         firstPersonDefault = false;
                         firstPersonExpr = null;
+                        viewModeOverride = com.scriptcraft.network.PlayerAnimPacket.VIEW_THIRD_PERSON;
                         idx += 3;
                     } else {
                         throw new ParseException("unknown option in play animation: '" + t.get(idx).value() + "'",
                                 "неизвестный параметр play animation: '" + t.get(idx).value() + "'");
                     }
                 }
+                case "only" -> {
+                    if (word(t, idx + 1).equals("first") && word(t, idx + 2).equals("person")) {
+                        viewModeOverride = com.scriptcraft.network.PlayerAnimPacket.VIEW_FIRST_PERSON;
+                        idx += 3;
+                    } else if (word(t, idx + 1).equals("third") && word(t, idx + 2).equals("person")) {
+                        viewModeOverride = com.scriptcraft.network.PlayerAnimPacket.VIEW_THIRD_PERSON;
+                        idx += 3;
+                    } else {
+                        throw new ParseException("expected 'only first person' or 'only third person'",
+                                "ожидается 'only first person' или 'only third person'");
+                    }
+                }
+                case "third" -> {
+                    if (!word(t, idx + 1).equals("person")) {
+                        throw new ParseException("expected 'third person'", "ожидается 'third person'");
+                    }
+                    viewModeOverride = com.scriptcraft.network.PlayerAnimPacket.VIEW_THIRD_PERSON;
+                    idx += 2;
+                    if (word(t, idx).equals("only")) idx++;
+                }
+                case "first_person", "fp_only" -> {
+                    viewModeOverride = com.scriptcraft.network.PlayerAnimPacket.VIEW_FIRST_PERSON;
+                    idx++;
+                }
+                case "third_person", "tp_only" -> {
+                    viewModeOverride = com.scriptcraft.network.PlayerAnimPacket.VIEW_THIRD_PERSON;
+                    idx++;
+                }
+                case "all_views", "both_views" -> {
+                    viewModeOverride = com.scriptcraft.network.PlayerAnimPacket.VIEW_ALL;
+                    idx++;
+                }
                 case "first" -> {
                     if (!word(t, idx + 1).equals("person")) {
                         throw new ParseException("expected 'first person'", "ожидается 'first person'");
                     }
                     idx += 2;
+                    if (word(t, idx).equals("only")) {
+                        viewModeOverride = com.scriptcraft.network.PlayerAnimPacket.VIEW_FIRST_PERSON;
+                        idx++;
+                        continue;
+                    }
                     if (idx < t.size()) {
                         String nxt = word(t, idx);
                         if (!nxt.equals("on") && !nxt.equals("of") && !nxt.equals("for") && !nxt.equals("to")
-                                && !nxt.equals("speed") && !nxt.equals("fade")) {
+                                && !nxt.equals("speed") && !nxt.equals("fade")
+                                && !nxt.equals("third") && !nxt.equals("only")) {
                             ExprParser.Parsed p = ExprParser.parseAtom(t, idx);
                             firstPersonExpr = p.expression();
+                            viewModeOverride = -1;
                             idx = p.end();
                             continue;
                         }
                     }
                     firstPersonDefault = true;
                     firstPersonExpr = null;
+                    viewModeOverride = -1;
                 }
                 default -> throw new ParseException("unknown option in play animation: '" + t.get(idx).value() + "'",
                         "неизвестный параметр play animation: '" + t.get(idx).value() + "'");
             }
         }
         return new com.scriptcraft.script.runtime.Effects.PlayAnimation(
-                animParsed.expression(), target, viewers, firstPersonExpr, firstPersonDefault, speed, fade);
+                animParsed.expression(), target, viewers, firstPersonExpr, firstPersonDefault, viewModeOverride, speed, fade);
     }
 
     /**
@@ -5486,6 +5782,7 @@ public final class ScriptParser {
         Target target = null;
         boolean offhand = false;
         int loop = 0;
+        int viewMode = com.scriptcraft.network.GeoSyncPacket.VIEW_ALL;
         Expression speed = null;
         while (idx < t.size()) {
             String w = word(t, idx);
@@ -5500,11 +5797,33 @@ public final class ScriptParser {
                 case "mainhand", "hand" -> { offhand = false; idx++; }
                 case "loop", "looped" -> { loop = 1; idx++; }
                 case "once" -> { loop = 0; idx++; }
+                case "first_person", "fp_only" -> { viewMode = com.scriptcraft.network.GeoSyncPacket.VIEW_FIRST_PERSON; idx++; }
+                case "third_person", "tp_only" -> { viewMode = com.scriptcraft.network.GeoSyncPacket.VIEW_THIRD_PERSON; idx++; }
+                case "all_views", "both_views" -> { viewMode = com.scriptcraft.network.GeoSyncPacket.VIEW_ALL; idx++; }
+                case "first" -> {
+                    if (!word(t, idx + 1).equals("person")) throw new ParseException("ожидается 'first person'");
+                    viewMode = com.scriptcraft.network.GeoSyncPacket.VIEW_FIRST_PERSON;
+                    idx += 2;
+                    if (word(t, idx).equals("only")) idx++;
+                }
+                case "third" -> {
+                    if (!word(t, idx + 1).equals("person")) throw new ParseException("ожидается 'third person'");
+                    viewMode = com.scriptcraft.network.GeoSyncPacket.VIEW_THIRD_PERSON;
+                    idx += 2;
+                    if (word(t, idx).equals("only")) idx++;
+                }
+                case "no", "without" -> {
+                    if (!word(t, idx + 1).equals("first") || !word(t, idx + 2).equals("person")) {
+                        throw new ParseException("ожидается 'no first person'");
+                    }
+                    viewMode = com.scriptcraft.network.GeoSyncPacket.VIEW_THIRD_PERSON;
+                    idx += 3;
+                }
                 case "speed" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); speed = p.expression(); idx = p.end(); }
                 default -> throw new ParseException("неизвестный параметр item animation: '" + t.get(idx).value() + "'");
             }
         }
-        return new Effects.GeoItemAnim(anim, target, offhand, loop, speed);
+        return new Effects.GeoItemAnim(anim, target, offhand, loop, viewMode, speed);
     }
 
     private Action parseGeoBlockAnimation(List<Token> t, boolean stop) throws ParseException {

@@ -107,7 +107,7 @@ public final class ClientPacketHandler {
             PlayerAnimBridge.stop(packet.targetUuid(), packet.fadeTicks());
         } else {
             PlayerAnimBridge.play(packet.targetUuid(), packet.animationId(),
-                    packet.firstPerson(), packet.speed(), packet.fadeTicks());
+                    packet.viewMode(), packet.speed(), packet.fadeTicks());
         }
     }
 
@@ -126,7 +126,7 @@ public final class ClientPacketHandler {
     public static void geoSync(com.scriptcraft.network.GeoSyncPacket packet) {
         if (packet.kind() == com.scriptcraft.network.GeoSyncPacket.ITEM_ANIM) {
             com.scriptcraft.client.geo.ScriptGeoItemRenderer.triggerItemAnim(
-                    packet.targetUuid(), packet.offhand(), packet.animName(), packet.loopMode(), packet.speed());
+                    packet.targetUuid(), packet.offhand(), packet.animName(), packet.loopMode(), packet.speed(), packet.viewMode());
         } else if (packet.kind() == com.scriptcraft.network.GeoSyncPacket.BLOCK_ANIM) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.level != null && mc.level.getBlockEntity(packet.blockPos()) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe) {

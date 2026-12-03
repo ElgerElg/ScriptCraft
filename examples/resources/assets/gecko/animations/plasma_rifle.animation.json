@@ -69,6 +69,36 @@
           }
         }
       }
+    },
+    "aim": {
+      "loop": true,
+      "animation_length": 1.0,
+      "bones": {
+        "rifle": {
+          "position": [
+            -2.4,
+            1.1,
+            1.2
+          ],
+          "rotation": [
+            -2.0,
+            0,
+            0
+          ]
+        },
+        "energy_cell": {
+          "rotation": [
+            0,
+            0,
+            "query.anim_time * 360"
+          ],
+          "scale": [
+            "1 + math.sin(query.anim_time * 360) * 0.08",
+            "1 + math.sin(query.anim_time * 360) * 0.08",
+            1.0
+          ]
+        }
+      }
     }
   }
 }

@@ -672,6 +672,38 @@ public final class ExprParser {
             Parsed loc = parseAtom(t, i + 2, strict);
             return new Parsed(new Expression.BlockAt(loc.expression(), false), loc.end());
         }
+        // camouflage|mimic|disguise of (targeted block | block at <loc>)
+        if ((w.equals("camouflage") || w.equals("mimic") || w.equals("disguise")) && word(t, i + 1).equals("of")) {
+            if (word(t, i + 2).equals("targeted") && word(t, i + 3).equals("block")) {
+                return new Parsed(new Expression.BlockStateInfo(new Expression.Look("loc-block"), "mimic"), i + 4);
+            }
+            if (word(t, i + 2).equals("block") && word(t, i + 3).equals("at")) {
+                Parsed loc = parseAtom(t, i + 4, strict);
+                return new Parsed(new Expression.BlockStateInfo(loc.expression(), "mimic"), loc.end());
+            }
+        }
+        // redstone [power|signal] of (targeted block | block at <loc>)
+        if (w.equals("redstone")) {
+            int nx = i + 1;
+            if (word(t, nx).equals("power") || word(t, nx).equals("signal")) {
+                nx++;
+            }
+            if (word(t, nx).equals("of")) {
+                if (word(t, nx + 1).equals("targeted") && word(t, nx + 2).equals("block")) {
+                    return new Parsed(new Expression.BlockStateInfo(new Expression.Look("loc-block"), "redstone"), nx + 3);
+                }
+                if (word(t, nx + 1).equals("block") && word(t, nx + 2).equals("at")) {
+                    Parsed loc = parseAtom(t, nx + 3, strict);
+                    return new Parsed(new Expression.BlockStateInfo(loc.expression(), "redstone"), loc.end());
+                }
+            }
+        }
+        if (w.equals("use-ticks") || w.equals("use_ticks")) {
+            return new Parsed(new Expression.EventValue("use_ticks"), i + 1);
+        }
+        if (w.equals("remaining-ticks") || w.equals("remaining_ticks")) {
+            return new Parsed(new Expression.EventValue("remaining_ticks"), i + 1);
+        }
         if (w.equals("highest") && (word(t, i + 1).equals("y") || word(t, i + 1).equals("block")) && word(t, i + 2).equals("at")) {
             Parsed loc = parseAtom(t, i + 3, strict);
             return new Parsed(new Expression.BlockAt(loc.expression(), true), loc.end());

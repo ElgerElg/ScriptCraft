@@ -480,6 +480,63 @@ final class EffectPatterns {
                 c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1)));
         rule("set block at %num% %num% %num% to %expr%",
                 c -> new Effects.SetBlock(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(3)));
+
+        // Динамические блоки-хамелеоны (камуфляж) и управление редстоун-сигналом блока (v1.2.0)
+        rule("set camouflage|mimic|disguise of targeted block to %expr% face %num%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0), c.num(1)));
+        rule("set camouflage|mimic|disguise of targeted block to %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0), null));
+        rule("set camouflage|mimic|disguise of block at %num% %num% %num% to %expr% face %num%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(3), c.num(4)));
+        rule("set camouflage|mimic|disguise of block at %num% %num% %num% to %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(3), null));
+        rule("set camouflage|mimic|disguise of block at %piece% to %expr% face %num%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), c.num(2)));
+        rule("set camouflage|mimic|disguise of block at %piece% to %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), null));
+        rule("disguise targeted block as %expr% face %num%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0), c.num(1)));
+        rule("disguise targeted block as %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0), null));
+        rule("disguise block at %num% %num% %num% as %expr% face %num%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(3), c.num(4)));
+        rule("disguise block at %num% %num% %num% as %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(3), null));
+        rule("disguise block at %piece% as %expr% face %num%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), c.num(2)));
+        rule("disguise block at %piece% as %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), null));
+        rule("reset|clear camouflage|mimic|disguise of targeted block",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, null, null));
+        rule("reset|clear camouflage|mimic|disguise of block at %num% %num% %num%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, null, null));
+        rule("reset|clear camouflage|mimic|disguise of block at %piece%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null, null));
+
+        rule("set redstone power|signal of targeted block to %num%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.num(0)));
+        rule("set redstone of targeted block to %num%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.num(0)));
+        rule("set redstone power|signal of block at %num% %num% %num% to %num%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.num(3)));
+        rule("set redstone of block at %num% %num% %num% to %num%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.num(3)));
+        rule("set redstone power|signal of block at %piece% to %num%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.num(1)));
+        rule("set redstone of block at %piece% to %num%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.num(1)));
+        rule("reset|clear redstone power|signal of targeted block",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.LOOK, null, null, null, null, null));
+        rule("reset|clear redstone of targeted block",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.LOOK, null, null, null, null, null));
+        rule("reset|clear redstone power|signal of block at %num% %num% %num%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, null));
+        rule("reset|clear redstone of block at %num% %num% %num%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, null));
+        rule("reset|clear redstone power|signal of block at %piece%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null));
+        rule("reset|clear redstone of block at %piece%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null));
         rule("op %target%", c -> new Effects.ChangeOp(c.target(0), true));
         rule("deop %target%", c -> new Effects.ChangeOp(c.target(0), false));
         rule("make %target% say|chat %text%", c -> new Effects.Say(c.target(0), c.text(1)));

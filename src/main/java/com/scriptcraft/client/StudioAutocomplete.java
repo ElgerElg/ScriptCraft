@@ -100,6 +100,9 @@ public final class StudioAutocomplete {
         ev("on pickup:", "cancel, %item%", "on player item pickup pick up подобрал");
         ev("on receive:", "cancel, %item%, %amount%", "on player item receive инвентарь получил");
         ev("on consume:", "cancel, %item%", "on player item consume eat drink еда зелье");
+        ev("on start using \"$0\":", "on start using [\"<item>\"]:", "cancel, %item%, %max_duration%", "on start using hold start item use пкм зажатие начало");
+        ev("on using \"$0\":", "on using [\"<item>\"]:", "cancel, %item%, %use_ticks%, %remaining_ticks%", "on using hold tick holding item зажатие пкм удержание");
+        ev("on stop using \"$0\":", "on stop using [\"<item>\"]:", "cancel, %item%, %use_ticks%", "on stop release using hold stop отпустил пкм");
         ev("on craft:", "%item%, %amount%", "on player item craft крафт");
         ev("on fish:", "cancel, %item%", "on player fish fishing рыбалка");
         ev("on item break:", "%item%", "on player item tool break поломка");
@@ -230,6 +233,10 @@ public final class StudioAutocomplete {
         eff("set velocity of player to $0 1 0", "set velocity of <цель> to <vx> <vy> <vz>", "задать вектор скорости", "set velocity vector motion");
         eff("spawn entity \"minecraft:$0\" at player", "spawn entity \"<id>\" at <локация>", "призвать сущность", "spawn entity mob summon named health equipment");
         eff("set block at $0 to stone", "set block at <x y z | локация> to <блок>", "поставить блок", "set block fill world");
+        eff("set camouflage of targeted block to $0", "set camouflage of <targeted block | block at ...> to <блок> [face 0..5]", "замаскировать динамический блок", "set camouflage mimic disguise dynamic block хамелеон камуфляж");
+        eff("reset camouflage of targeted block", "reset camouflage of <targeted block | block at ...>", "сбросить камуфляж блока", "reset clear camouflage mimic dynamic block");
+        eff("set redstone power of targeted block to $0", "set redstone power of <targeted block | block at ...> to <0..15>", "задать редстоун-сигнал блока", "set redstone power signal block редстоун сигнал");
+        eff("reset redstone power of targeted block", "reset redstone power of <targeted block | block at ...>", "вернуть дефолтный редстоун блока", "reset clear redstone power signal block");
         eff("fill from $0 to  with stone", "fill from <x1 y1 z1> to <x2 y2 z2> with <блок>", "заполнить область", "fill blocks region");
         eff("drop 1 $0 at player", "drop [кол-во] <предмет> at <локация>", "выбросить предмет в мир", "drop item location");
         eff("strike lightning at $0", "strike [fake] lightning at <цель|локация>", "удар молнии", "strike fake lightning");
@@ -346,6 +353,8 @@ public final class StudioAutocomplete {
         expr("amount of $0 in player's inventory", "amount of <предмет> in player's inventory", "кол-во предметов в инвентаре", "amount count of item in player's inventory");
         expr("distance between player and $0", "distance between <A> and <B>", "расстояние в блоках", "distance between player targeted block location");
         expr("block at $0", "block at <локация>", "id блока в точке", "block highest y at location vector");
+        expr("camouflage of targeted block", "камуфляж динамического блока (или none)", "camouflage mimic disguise of targeted block at");
+        expr("redstone power of targeted block", "текущий редстоун-сигнал блока (0..15)", "redstone power signal of targeted block at");
         expr("tps", "текущий TPS сервера (до 20.0)", "tps mspt server max online players motd");
         expr("time of world", "игровое время мира (0..24000)", "time formatted hhmm day weather difficulty seed of world");
         expr("weather of world", "погода (clear / rain / thunder)", "weather of world");
@@ -510,6 +519,27 @@ public final class StudioAutocomplete {
         defp("facing: horizontal", "поворот блока к игроку");
         defp("tool: pickaxe", "нужный инструмент");
         defp("render: cutout", "прозрачность (solid/cutout/translucent)");
+        defp("shape: $0", "форма блока (cube/slab/stairs/vertical_slab/pane/slope)");
+        defp("forms: slab, stairs, vertical_slab, pane, slope", "авто-генерация форм из одного define block");
+        defp("redstone_power: 15", "отдача редстоун-сигнала (0..15)");
+        defp("dynamic: true", "динамический блок-хамелеон (копирует текстуры ПКМ)");
+        defp("dynamic_click: creative", "кто меняет текстуру ПКМ (creative/op/all/none)");
+        defp("hitbox: \"0 0 0 16 8 16\"", "кастомный хитбокс блока (0..16, через ;)");
+        defp("use_duration: 32", "длительность еды/напитка/зажатия в тиках");
+        defp("return_item: \"minecraft:glass_bottle\"", "возвращаемый предмет после еды/питья");
+        defp("cooldown: 20", "кулдаун предмета после использования (тики)");
+        defp("effects: \"speed 20 1, regeneration 5 0\"", "эффекты зелий при съедании/выпивании");
+        defp("spawn_egg: \"#0F172A #38BDF8\"", "авто-создание яйца призыва в define entity");
+        defp("spawn_entity: \"$0\"", "ID призываемого моба для type: spawn_egg");
+        defp("egg_colors: \"#1E293B #38BDF8\"", "цвета яйца призыва (#основной #пятна)");
+        defp("hold: true", "режим зажатия ПКМ предметом");
+        defp("use_animation: bow", "ванильная поза зажатия (bow/spyglass/spear/block/drink)");
+        defp("hold_geo_animation: \"$0\"", "GeckoLib-анимация предмета при зажатии ПКМ");
+        defp("hold_geo_view: first_person", "вид Geo-анимации (first_person/third_person/all)");
+        defp("hold_player_animation: \"$0\"", "PlayerAnimator-анимация при зажатии ПКМ");
+        defp("hold_player_view: third_person", "вид анимации игрока (third_person/first_person/all)");
+        defp("release_geo_animation: \"$0\"", "GeckoLib-анимация при отпускании ПКМ");
+        defp("release_player_animation: \"$0\"", "PlayerAnimator-анимация при отпускании ПКМ");
     }
 
     private static void ev(String tpl, String hint, String search) {

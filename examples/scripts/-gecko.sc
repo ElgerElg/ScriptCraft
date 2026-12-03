@@ -40,6 +40,8 @@ define entity cyber_guardian:
 	scale: 1.15
 	glow: true
 	particle_bone: "core_locator=end_rod"
+	# Автоматически создаёт предмет gecko:cyber_guardian_spawn_egg с этими HEX-цветами!
+	spawn_egg: "#0F172A #38BDF8"
 
 define entity plasma_turret:
 	name: "&eАвто-Турель «Страж-4»"
@@ -56,6 +58,7 @@ define entity plasma_turret:
 	scale: 1.0
 	glow: true
 	particle_bone: "muzzle_locator=electric_spark"
+	spawn_egg: "#422006 #FACC15"
 
 # ------------------------------------------------------------------------------
 #  2. АНИМИРОВАННОЕ 3D-ОРУЖИЕ (DEFINE ITEM + .GEO.JSON + _GLOWMASK.PNG)
@@ -63,7 +66,7 @@ define entity plasma_turret:
 
 define item plasma_rifle:
 	name: "&bПлазменная винтовка МК-II"
-	lore: "&7ПКМ — выстрел с 3D-анимацией отдачи\n&7Шейдерное свечение ячейки (_glowmask.png)"
+	lore: "&7Зажми ПКМ — прицеливание и заряд ядра\n&7Отпусти ПКМ — плазменный выстрел с отдачей\n&71-е лицо: GeckoLib | 3-е лицо: PlayerAnimator"
 	stack: 1
 	damage: 7
 	model: "gecko:plasma_rifle"
@@ -71,6 +74,14 @@ define item plasma_rifle:
 	animation: "gecko:plasma_rifle"
 	idle_animation: "idle"
 	scale: 1.0
+	# Двойная анимация зажатия ПКМ (v1.2.0):
+	# игрок видит 3D-прицеливание винтовки от 1-го лица, а остальные — стойку стрелка через PlayerAnimator!
+	hold: true
+	hold_geo_animation: "aim"
+	hold_geo_view: first_person
+	hold_player_animation: "gecko:rifle_aim"
+	hold_player_view: third_person
+	release_geo_animation: "shoot"
 
 # ------------------------------------------------------------------------------
 #  3. 3D-БРОНЯ И КОСМЕТИКА (СИНХРОНИЗАЦИЯ С КОСТЯМИ ИГРОКА И PLAYERANIMATOR)
@@ -131,21 +142,23 @@ on right click:
 		GeckoOpenHub(player)
 		stop
 
-	# 2) Если в руке 3D-винтовка plasma_rifle — отдача, кастомный .ogg выстрел и импульс!
-	if player is holding gecko:plasma_rifle:
-		if {-gecko_cd::%player%} is set:
-			stop
-		set {-gecko_cd::%player%} to 1
-		play item animation "shoot" for player once speed 1.25
-		# Кастомный .ogg звук из assets/gecko/sounds/plasma_shot.ogg БЕЗ sounds.json!
-		play sound gecko:plasma_shot at player with volume 0.9 pitch 1.05
-		shake camera of player with intensity 0.8 for 4 ticks
-		spawn particle electric_spark at player count 18 speed 0.15
-		if "%targeted entity%" is not "":
+	# 2) Зажатие и отпускание ПКМ с 3D-винтовкой plasma_rifle: заряд ядра и мощный выстрел!
+on using "gecko:plasma_rifle":
+	if %use_ticks% is 10:
+		play sound block.beacon.ambient to player with volume 0.6 pitch 1.6
+		send action bar "&b⚡ Плазменное ядро заряжено — отпустите ПКМ для залпа!" to player
+
+on stop using "gecko:plasma_rifle":
+	play sound gecko:plasma_shot at player with volume 0.9 pitch 1.05
+	shake camera of player with intensity 0.9 for 5 ticks
+	spawn particle electric_spark at player count 20 speed 0.16
+	if "%targeted entity%" is not "":
+		if %use_ticks% >= 10:
+			push targeted entity away from player with force 1.25
+			spawn particle end_rod at player count 18 speed 0.1
+		else:
 			push targeted entity away from player with force 0.7
-			spawn particle end_rod at player count 12 speed 0.08
-		wait 8 ticks
-		delete {-gecko_cd::%player%}
+			spawn particle end_rod at player count 10 speed 0.07
 
 # ------------------------------------------------------------------------------
 #  6. ДИАЛОГИ И ЭМОЦИИ ФЕЙКОВОГО ИГРОКА-NPC (2.1)
@@ -221,10 +234,12 @@ function GeckoOpenHub(p: player):
 function GeckoGiveKit(p: player):
 	give p gecko:plasma_rifle 1
 	give p gecko:holo_terminal 2
+	give p gecko:cyber_guardian_spawn_egg 2
+	give p gecko:plasma_turret_spawn_egg 2
 	set slot helmet of p to 1 gecko:exo_helmet
 	set slot chestplate of p to 1 gecko:exo_chestplate
 	play sound gecko:terminal_boot to p with volume 0.9 pitch 1.15
-	send "&b[Gecko 3D] &fВыданы &eПлазменная винтовка&f, надета &e3D Экзо-броня &fи выдан &eГолографический терминал&f!" to p
+	send "&b[Gecko 3D] &fВыданы &eПлазменная винтовка&f, &eАвто-яйца призыва&f, &e3D Экзо-броня &fи &eГолографический терминал&f!" to p
 
 function GeckoSpawnBoss(p: player):
 	spawn geo entity "gecko:cyber_guardian" at p

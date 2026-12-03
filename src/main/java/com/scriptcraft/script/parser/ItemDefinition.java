@@ -4,6 +4,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.Tiers;
+import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
@@ -12,22 +13,36 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Предмет или 3D-броня из "define item <id>:" / "define armor <id>:".
+ * Предмет, еда/напиток, яйцо призыва, инструмент, зажимаемый предмет или 3D-броня
+ * из "define item <id>:" / "define armor <id>:".
  */
 public record ItemDefinition(String id, @Nullable String displayName, int stackSize, boolean fireResistant, String rarity,
                              String type, int nutrition, float saturation, boolean alwaysEat, String tier, int durability,
                              int defense, float toughness,
                              String geoModel, String geoTexture, String geoAnimation,
                              String idleAnimation, float geoScale,
-                             @Nullable String lore, boolean glow, float customDamage) {
+                             @Nullable String lore, boolean glow, float customDamage,
+                             int useDuration, @Nullable String returnItem, int cooldownTicks,
+                             float healAmount, @Nullable String consumeEffects,
+                             String useAnim, boolean hold,
+                             @Nullable String holdGeoAnim, String holdGeoView,
+                             @Nullable String holdPlayerAnim, String holdPlayerView,
+                             @Nullable String releaseGeoAnim, @Nullable String releasePlayerAnim,
+                             @Nullable String spawnEntity, int eggPrimaryColor, int eggSecondaryColor) {
     public static final Set<String> TYPES = Set.of(
-            "item", "food", "sword", "pickaxe", "axe", "shovel", "hoe", "fishing_rod", "shears",
+            "item", "food", "drink", "spawn_egg",
+            "sword", "pickaxe", "axe", "shovel", "hoe", "fishing_rod", "shears",
             "helmet", "chestplate", "leggings", "boots");
+
+    public static final String VIEW_ALL = "all";
+    public static final String VIEW_FIRST_PERSON = "first_person";
+    public static final String VIEW_THIRD_PERSON = "third_person";
 
     public ItemDefinition(String id, @Nullable String displayName, int stackSize, boolean fireResistant, String rarity,
                           String type, int nutrition, float saturation, boolean alwaysEat, String tier, int durability) {
         this(id, displayName, stackSize, fireResistant, rarity, type, nutrition, saturation, alwaysEat, tier, durability,
-                0, 0f, "", "", "", "idle", 1.0f, null, false, -1f);
+                0, 0f, "", "", "", "idle", 1.0f, null, false, -1f,
+                0, null, 0, 0f, null, "", false, null, VIEW_ALL, null, VIEW_THIRD_PERSON, null, null, null, 0x1E293B, 0x38BDF8);
     }
 
     public ItemDefinition(String id, @Nullable String displayName, int stackSize, boolean fireResistant, String rarity,
@@ -36,7 +51,19 @@ public record ItemDefinition(String id, @Nullable String displayName, int stackS
                           String geoModel, String geoTexture, String geoAnimation,
                           String idleAnimation, float geoScale) {
         this(id, displayName, stackSize, fireResistant, rarity, type, nutrition, saturation, alwaysEat, tier, durability,
-                defense, toughness, geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, null, false, -1f);
+                defense, toughness, geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, null, false, -1f,
+                0, null, 0, 0f, null, "", false, null, VIEW_ALL, null, VIEW_THIRD_PERSON, null, null, null, 0x1E293B, 0x38BDF8);
+    }
+
+    public ItemDefinition(String id, @Nullable String displayName, int stackSize, boolean fireResistant, String rarity,
+                          String type, int nutrition, float saturation, boolean alwaysEat, String tier, int durability,
+                          int defense, float toughness,
+                          String geoModel, String geoTexture, String geoAnimation,
+                          String idleAnimation, float geoScale,
+                          @Nullable String lore, boolean glow, float customDamage) {
+        this(id, displayName, stackSize, fireResistant, rarity, type, nutrition, saturation, alwaysEat, tier, durability,
+                defense, toughness, geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, lore, glow, customDamage,
+                0, null, 0, 0f, null, "", false, null, VIEW_ALL, null, VIEW_THIRD_PERSON, null, null, null, 0x1E293B, 0x38BDF8);
     }
 
     public boolean isGeo() {
@@ -123,6 +150,75 @@ public record ItemDefinition(String id, @Nullable String displayName, int stackS
 
     public boolean food() {
         return "food".equals(type);
+    }
+
+    public boolean drink() {
+        return "drink".equals(type);
+    }
+
+    public boolean consumable() {
+        return food() || drink();
+    }
+
+    public boolean spawnEgg() {
+        return "spawn_egg".equals(type);
+    }
+
+    public boolean holdable() {
+        if (consumable()) return false;
+        if (hold) return true;
+        if (holdGeoAnim != null && !holdGeoAnim.isBlank()) return true;
+        if (holdPlayerAnim != null && !holdPlayerAnim.isBlank()) return true;
+        return useAnim != null && !useAnim.isBlank() && !"none".equalsIgnoreCase(useAnim);
+    }
+
+    public int effectiveUseDuration() {
+        if (useDuration > 0) {
+            return useDuration;
+        }
+        if (consumable()) {
+            return 32;
+        }
+        if (holdable()) {
+            return 72000;
+        }
+        return 0;
+    }
+
+    public UseAnim effectiveUseAnim() {
+        if (useAnim != null && !useAnim.isBlank()) {
+            return switch (useAnim.toLowerCase(Locale.ROOT)) {
+                case "eat", "food" -> UseAnim.EAT;
+                case "drink" -> UseAnim.DRINK;
+                case "block", "shield" -> UseAnim.BLOCK;
+                case "bow" -> UseAnim.BOW;
+                case "spear", "trident", "throw" -> UseAnim.SPEAR;
+                case "crossbow" -> UseAnim.CROSSBOW;
+                case "spyglass", "scope", "zoom" -> UseAnim.SPYGLASS;
+                case "toot_horn", "horn" -> UseAnim.TOOT_HORN;
+                case "brush" -> UseAnim.BRUSH;
+                default -> UseAnim.NONE;
+            };
+        }
+        if (drink()) return UseAnim.DRINK;
+        if (food()) return UseAnim.EAT;
+        return UseAnim.NONE;
+    }
+
+    public static String parseViewMode(@Nullable String raw, String def) {
+        if (raw == null || raw.isBlank()) return def;
+        return switch (raw.replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_').replace(' ', '_')) {
+            case "first_person", "first", "fp", "1p", "self" -> VIEW_FIRST_PERSON;
+            case "third_person", "third", "tp", "3p", "others", "world" -> VIEW_THIRD_PERSON;
+            case "all", "both", "any", "true" -> VIEW_ALL;
+            default -> def;
+        };
+    }
+
+    public static int viewModeCode(String view) {
+        if (VIEW_FIRST_PERSON.equals(view)) return 2;
+        if (VIEW_ALL.equals(view)) return 1;
+        return 0; // third_person
     }
 
     public boolean fishingRod() {
@@ -296,6 +392,8 @@ public record ItemDefinition(String id, @Nullable String displayName, int stackS
         return switch (v) {
             case "item", "normal", "basic", "weapon", "gun", "prop" -> "item";
             case "food", "eat", "edible" -> "food";
+            case "drink", "beverage", "potion", "liquid" -> "drink";
+            case "spawn_egg", "egg", "spawnegg" -> "spawn_egg";
             case "sword" -> "sword";
             case "pickaxe", "pick" -> "pickaxe";
             case "axe" -> "axe";

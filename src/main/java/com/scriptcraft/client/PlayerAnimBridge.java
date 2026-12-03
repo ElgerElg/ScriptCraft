@@ -435,6 +435,15 @@ public final class PlayerAnimBridge {
     // --- Штатное воспроизведение анимаций из скриптов ---
 
     public static void play(UUID targetUuid, String rawId, boolean firstPerson, float speed, int fadeTicks) {
+        play(targetUuid, rawId, firstPerson ? 1 : 0, speed, fadeTicks);
+    }
+
+    public static void play(UUID targetUuid, String rawId, int viewMode, float speed, int fadeTicks) {
+        Minecraft mc = Minecraft.getInstance();
+        // Режим 2 (first_person) виден строго самому владельцу и только в камере от 1-го лица
+        if (viewMode == 2 && (mc.player == null || !mc.player.getUUID().equals(targetUuid))) {
+            return;
+        }
         ResourceLocation id = normalizeId(rawId);
         if (id == null) {
             return;
@@ -458,13 +467,58 @@ public final class PlayerAnimBridge {
         }
 
         KeyframeAnimationPlayer playerAnim = new KeyframeAnimationPlayer(anim);
-        playerAnim.setFirstPersonMode(firstPerson ? FirstPersonMode.THIRD_PERSON_MODEL : FirstPersonMode.DISABLED);
+        boolean showFp = viewMode != 0;
+        playerAnim.setFirstPersonMode(showFp ? FirstPersonMode.THIRD_PERSON_MODEL : FirstPersonMode.DISABLED);
         playerAnim.setFirstPersonConfiguration(new FirstPersonConfiguration(true, true, true, true));
 
+        IAnimation finalAnim = viewMode == 2 ? new FirstPersonOnlyAnimation(playerAnim) : playerAnim;
+
         if (fadeTicks > 0) {
-            layer.replaceAnimationWithFade(AbstractFadeModifier.standardFadeIn(fadeTicks, Ease.INOUTSINE), playerAnim);
+            layer.replaceAnimationWithFade(AbstractFadeModifier.standardFadeIn(fadeTicks, Ease.INOUTSINE), finalAnim);
         } else {
-            layer.setAnimation(playerAnim);
+            layer.setAnimation(finalAnim);
+        }
+    }
+
+    /** Обёртка IAnimation, активная только во время прохода рендера рук от первого лица (viewMode == 2). */
+    private static final class FirstPersonOnlyAnimation implements IAnimation {
+        private final KeyframeAnimationPlayer inner;
+
+        private FirstPersonOnlyAnimation(KeyframeAnimationPlayer inner) {
+            this.inner = inner;
+        }
+
+        @Override
+        public void tick() {
+            inner.tick();
+        }
+
+        @Override
+        public boolean isActive() {
+            return inner.isActive();
+        }
+
+        @Override
+        public Vec3f get3DTransform(String modelName, TransformType type, float tickDelta, Vec3f value0) {
+            if (!FirstPersonMode.isFirstPersonPass()) {
+                return value0;
+            }
+            return inner.get3DTransform(modelName, type, tickDelta, value0);
+        }
+
+        @Override
+        public void setupAnim(float tickDelta) {
+            inner.setupAnim(tickDelta);
+        }
+
+        @Override
+        public FirstPersonMode getFirstPersonMode(float tickDelta) {
+            return inner.getFirstPersonMode(tickDelta);
+        }
+
+        @Override
+        public FirstPersonConfiguration getFirstPersonConfiguration(float tickDelta) {
+            return inner.getFirstPersonConfiguration(tickDelta);
         }
     }
 

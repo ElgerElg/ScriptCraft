@@ -297,11 +297,25 @@ public final class ServerEvents {
 
     @SubscribeEvent
     public static void onRightClick(PlayerInteractEvent.RightClickBlock event) {
-        if (event.getHand() != InteractionHand.MAIN_HAND || !(event.getEntity() instanceof ServerPlayer player)) {
-            return;
-        }
         BlockState state = event.getLevel().getBlockState(event.getPos());
-        run(ScriptEvent.RIGHT_CLICK, player, event, blockPlaceholders(state, event.getPos()));
+        if (event.getHand() == InteractionHand.MAIN_HAND && event.getEntity() instanceof ServerPlayer player) {
+            run(ScriptEvent.RIGHT_CLICK, player, event, blockPlaceholders(state, event.getPos()));
+            if (event.isCanceled()) {
+                return;
+            }
+        }
+        Player clicker = event.getEntity();
+        if (clicker != null && clicker.isShiftKeyDown()
+                && state.getBlock() instanceof com.scriptcraft.registry.ScriptBlock sb) {
+            var def = sb.definition();
+            if (def != null && def.dynamic()
+                    && com.scriptcraft.registry.ScriptBlock.canPlayerUseDynamic(clicker, def.dynamicClick())
+                    && event.getLevel().getBlockEntity(event.getPos()) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe
+                    && sbe.hasMimic()) {
+                event.setUseBlock(Event.Result.ALLOW);
+                event.setUseItem(Event.Result.DENY);
+            }
+        }
     }
 
     @SubscribeEvent
@@ -377,6 +391,42 @@ public final class ServerEvents {
     public static void onConsume(LivingEntityUseItemEvent.Finish event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             ScriptLoader.fireEvent(ScriptEvent.CONSUME, player, Map.of("item", itemId(event.getItem())));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onUseItemStart(LivingEntityUseItemEvent.Start event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            run(ScriptEvent.ITEM_USE_START, player, event, Map.of(
+                    "item", itemId(event.getItem()),
+                    "max_duration", Integer.toString(event.getDuration()),
+                    "use_ticks", "0"));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onUseItemTick(LivingEntityUseItemEvent.Tick event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        if (ScriptLoader.getProgram().eventHandlers(ScriptEvent.ITEM_USE_TICK).isEmpty()) {
+            return;
+        }
+        int used = Math.max(0, event.getItem().getUseDuration() - event.getDuration());
+        run(ScriptEvent.ITEM_USE_TICK, player, event, Map.of(
+                "item", itemId(event.getItem()),
+                "use_ticks", Integer.toString(used),
+                "remaining_ticks", Integer.toString(event.getDuration())));
+    }
+
+    @SubscribeEvent
+    public static void onUseItemStop(LivingEntityUseItemEvent.Stop event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            int used = Math.max(0, event.getItem().getUseDuration() - event.getDuration());
+            run(ScriptEvent.ITEM_USE_STOP, player, event, Map.of(
+                    "item", itemId(event.getItem()),
+                    "use_ticks", Integer.toString(used),
+                    "remaining_ticks", Integer.toString(event.getDuration())));
         }
     }
 
