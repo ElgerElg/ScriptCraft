@@ -126,7 +126,6 @@ public class ScriptGeoBlockRenderer implements BlockEntityRenderer<ScriptBlockEn
                     tex, glowTex, packedLight, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f, null);
             poseStack.popPose();
         }
-        poseStack.popPose();
 
         if (clip != null && (!clip.particleEffects().isEmpty() || !clip.soundEffects().isEmpty())) {
             PoseStack calc = new PoseStack();

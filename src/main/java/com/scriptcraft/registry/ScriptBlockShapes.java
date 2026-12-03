@@ -103,6 +103,10 @@ public final class ScriptBlockShapes {
         if (def == null) {
             return Shapes.block();
         }
+        if (def.isGeoHitbox()) {
+            Direction dir = def.rotatable() ? state.getValue(ScriptBlock.FACING) : Direction.NORTH;
+            return GeoHitboxExtractor.layoutFor(def, dir).originShape();
+        }
         if (def.hasCustomHitbox()) {
             Map<Direction, VoxelShape> map = HITBOX_CACHE.computeIfAbsent(def.hitbox().strip(), ScriptBlockShapes::parseAndRotateHitbox);
             Direction dir = def.rotatable() ? state.getValue(ScriptBlock.FACING) : Direction.NORTH;

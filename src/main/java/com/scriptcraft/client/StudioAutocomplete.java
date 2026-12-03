@@ -239,6 +239,8 @@ public final class StudioAutocomplete {
         eff("reset camouflage of targeted block", "reset camouflage of <targeted block | block at ...>", "сбросить камуфляж блока", "reset clear camouflage mimic dynamic block");
         eff("set redstone power of targeted block to $0", "set redstone power of <targeted block | block at ...> to <0..15>", "задать редстоун-сигнал блока", "set redstone power signal block редстоун сигнал");
         eff("reset redstone power of targeted block", "reset redstone power of <targeted block | block at ...>", "вернуть дефолтный редстоун блока", "reset clear redstone power signal block");
+        eff("set collision of targeted block to $0", "set collision of <targeted block | block at ...> to <true|false>", "включить или выключить коллизию блока", "set collision solid block geo hitbox коллизия твердость");
+        eff("reset collision of targeted block", "reset collision of <targeted block | block at ...>", "сбросить коллизию блока к define block", "reset clear collision solid block");
         eff("fill from $0 to  with stone", "fill from <x1 y1 z1> to <x2 y2 z2> with <блок>", "заполнить область", "fill blocks region");
         eff("drop 1 $0 at player", "drop [кол-во] <предмет> at <локация>", "выбросить предмет в мир", "drop item location");
         eff("strike lightning at $0", "strike [fake] lightning at <цель|локация>", "удар молнии", "strike fake lightning");
@@ -527,6 +529,8 @@ public final class StudioAutocomplete {
         defp("dynamic: true", "динамический блок-хамелеон (копирует текстуры ПКМ)");
         defp("dynamic_click: creative", "кто меняет текстуру ПКМ (creative/op/all/none)");
         defp("hitbox: \"0 0 0 16 8 16\"", "кастомный хитбокс блока (0..16, через ;)");
+        defp("hitbox: auto", "авто-хитбокс из 3D .geo.json модели (включая многоблочные модели)");
+        defp("geo_hitbox: true", "синоним hitbox: auto для 3D Geo-блоков");
         defp("use_duration: 32", "длительность еды/напитка/зажатия в тиках");
         defp("return_item: \"minecraft:glass_bottle\"", "возвращаемый предмет после еды/питья");
         defp("cooldown: 20", "кулдаун предмета после использования (тики)");

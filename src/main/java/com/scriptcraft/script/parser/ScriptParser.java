@@ -598,6 +598,9 @@ public final class ScriptParser {
                     boolean dynamic = boolProp(props, "dynamic") || boolProp(props, "mimic") || boolProp(props, "chameleon");
                     String dynamicClick = BlockDefinition.parseDynamicClick(props.getOrDefault("dynamic_click", props.get("mimic_click")));
                     String hitbox = props.getOrDefault("hitbox", props.getOrDefault("bounds", props.get("shape_box")));
+                    if ((hitbox == null || hitbox.isBlank()) && (boolProp(props, "geo_hitbox") || boolProp(props, "model_hitbox"))) {
+                        hitbox = "auto";
+                    }
                     String baseTex = props.getOrDefault("base_texture", props.get("texture"));
 
                     float hardness = floatProp(props, "hardness", 1.5f);

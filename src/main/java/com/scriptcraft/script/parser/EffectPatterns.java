@@ -537,6 +537,18 @@ final class EffectPatterns {
                 c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null));
         rule("reset|clear redstone of block at %piece%",
                 c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null));
+        rule("set collision of targeted block to %piece%",
+                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0)));
+        rule("set collision of block at %num% %num% %num% to %piece%",
+                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.exprValue(3)));
+        rule("set collision of block at %piece% to %piece%",
+                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1)));
+        rule("reset|clear collision of targeted block",
+                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.LOOK, null, null, null, null, null));
+        rule("reset|clear collision of block at %num% %num% %num%",
+                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, null));
+        rule("reset|clear collision of block at %piece%",
+                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null));
         rule("op %target%", c -> new Effects.ChangeOp(c.target(0), true));
         rule("deop %target%", c -> new Effects.ChangeOp(c.target(0), false));
         rule("make %target% say|chat %text%", c -> new Effects.Say(c.target(0), c.text(1)));

@@ -3129,4 +3129,46 @@ public final class Effects {
             }
         }
     }
+
+    /** set collision of block ... to <true|false> / reset collision of block ... */
+    public record BlockCollision(SetBlock.Mode mode,
+                                 @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                                 @Nullable Expression place,
+                                 @Nullable Expression collisionExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            BlockPos[] posHolder = new BlockPos[1];
+            ServerLevel level = resolveTargetBlockAndPos(ctx, mode, x, y, z, place, posHolder);
+            if (level == null || posHolder[0] == null) {
+                return;
+            }
+            BlockPos pos = posHolder[0];
+            if (level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptGeoColliderEntity collider
+                    && collider.parentPos() != null) {
+                pos = collider.parentPos();
+            }
+            if (!(level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe)) {
+                return;
+            }
+            if (collisionExpr == null) {
+                sbe.setDynamicCollision(-1);
+                return;
+            }
+            Object raw = collisionExpr.evaluate(ctx);
+            boolean val;
+            if (raw instanceof Boolean b) {
+                val = b;
+            } else if (raw instanceof Number n) {
+                val = n.doubleValue() != 0;
+            } else {
+                String s = Expression.toText(raw).strip().toLowerCase(java.util.Locale.ROOT);
+                if (s.equals("reset") || s.equals("default") || s.equals("auto")) {
+                    sbe.setDynamicCollision(-1);
+                    return;
+                }
+                val = s.equals("true") || s.equals("yes") || s.equals("on") || s.equals("1");
+            }
+            sbe.setDynamicCollision(val ? 1 : 0);
+        }
+    }
 }

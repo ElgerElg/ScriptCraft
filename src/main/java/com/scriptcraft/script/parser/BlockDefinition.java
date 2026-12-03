@@ -186,8 +186,16 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
         return !FACING_NONE.equals(facing);
     }
 
+    public boolean isGeoHitbox() {
+        if (!isGeo() || hitbox == null || hitbox.isBlank()) {
+            return false;
+        }
+        String h = hitbox.strip().toLowerCase(Locale.ROOT);
+        return "auto".equals(h) || "geo".equals(h) || "model".equals(h);
+    }
+
     public boolean hasCustomHitbox() {
-        return hitbox != null && !hitbox.isBlank();
+        return hitbox != null && !hitbox.isBlank() && !isGeoHitbox();
     }
 
     /**

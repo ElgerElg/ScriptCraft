@@ -31,6 +31,7 @@ public class ScriptBlockEntity extends BlockEntity {
     private String mimicBlockId = "";
     private int mimicFace = -1; // -1 = auto (все 6 граней источника), 0..5 = принудительная грань Direction
     private int dynamicSignal = -1; // -1 = по умолчанию из BlockDefinition
+    private int dynamicCollision = -1; // -1 = по умолчанию из BlockDefinition, 0 = false, 1 = true
 
     public transient long clientStartTick = -1L;
     public transient int clientLastSeenSerial = 0;
@@ -77,6 +78,13 @@ public class ScriptBlockEntity extends BlockEntity {
         }
     }
 
+    public void setDynamicCollision(int collision) {
+        int clamped = collision < 0 ? -1 : (collision == 0 ? 0 : 1);
+        if (this.dynamicCollision == clamped) return;
+        this.dynamicCollision = clamped;
+        syncToClients();
+    }
+
     private void syncToClients() {
         setChanged();
         if (this.level != null && !this.level.isClientSide) {
@@ -93,6 +101,7 @@ public class ScriptBlockEntity extends BlockEntity {
     public int mimicFace() { return mimicFace; }
     public boolean hasMimic() { return mimicBlockId != null && !mimicBlockId.isEmpty(); }
     public int dynamicSignal() { return dynamicSignal; }
+    public int dynamicCollision() { return dynamicCollision; }
 
     @NotNull
     @Override
@@ -126,6 +135,9 @@ public class ScriptBlockEntity extends BlockEntity {
         if (dynamicSignal >= 0) {
             tag.putInt("ScSignal", dynamicSignal);
         }
+        if (dynamicCollision >= 0) {
+            tag.putInt("ScCollision", dynamicCollision);
+        }
     }
 
     @Override
@@ -140,6 +152,7 @@ public class ScriptBlockEntity extends BlockEntity {
         this.mimicBlockId = tag.getString("ScMimic");
         this.mimicFace = tag.contains("ScFace") ? tag.getInt("ScFace") : -1;
         this.dynamicSignal = tag.contains("ScSignal") ? tag.getInt("ScSignal") : -1;
+        this.dynamicCollision = tag.contains("ScCollision") ? tag.getInt("ScCollision") : -1;
 
         if (this.level != null && this.level.isClientSide
                 && (!this.mimicBlockId.equals(prevMimic) || this.mimicFace != prevFace)) {
@@ -160,6 +173,9 @@ public class ScriptBlockEntity extends BlockEntity {
         tag.putInt("ScFace", mimicFace);
         if (dynamicSignal >= 0) {
             tag.putInt("ScSignal", dynamicSignal);
+        }
+        if (dynamicCollision >= 0) {
+            tag.putInt("ScCollision", dynamicCollision);
         }
         return tag;
     }

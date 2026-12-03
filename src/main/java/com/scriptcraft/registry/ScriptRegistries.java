@@ -83,6 +83,12 @@ public final class ScriptRegistries {
     private static final Set<String> PENDING_TABS = new java.util.LinkedHashSet<>();
     private static final Map<String, CreativeModeTab> CUSTOM_TABS = new java.util.concurrent.ConcurrentHashMap<>();
 
+    public static final RegistryObject<Block> GEO_COLLIDER =
+            BLOCKS.register("geo_collider", ScriptGeoColliderBlock::new);
+    public static final RegistryObject<BlockEntityType<ScriptGeoColliderEntity>> GEO_COLLIDER_ENTITY =
+            BLOCK_ENTITIES.register("geo_collider",
+                    () -> BlockEntityType.Builder.of(ScriptGeoColliderEntity::new, GEO_COLLIDER.get()).build(null));
+
     public static final RegistryObject<BlockEntityType<ScriptBlockEntity>> SCRIPT_BLOCK_ENTITY =
             BLOCK_ENTITIES.register("script_block_entity", () -> new BlockEntityType<>(ScriptBlockEntity::new, Set.of(), null) {
                 @Override

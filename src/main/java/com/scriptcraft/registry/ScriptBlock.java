@@ -112,6 +112,12 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @SuppressWarnings("deprecation")
     public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         BlockDefinition def = definition();
+        if (level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe && sbe.dynamicCollision() >= 0) {
+            if (sbe.dynamicCollision() == 0) {
+                return Shapes.empty();
+            }
+            return ScriptBlockShapes.getShape(def, state, level, pos);
+        }
         if (def != null && !def.collision()) {
             return Shapes.empty();
         }
@@ -234,6 +240,9 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         if (!level.isClientSide && effectiveRedstonePower(level, pos, def) > 0) {
             level.updateNeighborsAt(pos, this);
         }
+        if (!level.isClientSide && def != null && def.isGeoHitbox()) {
+            placeGeoColliders(level, pos, state, def);
+        }
         scheduleFall(level, pos);
     }
 
@@ -243,12 +252,43 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         if (!state.is(newState.getBlock())) {
             BlockDefinition def = definition();
             boolean powered = effectiveRedstonePower(level, pos, def) > 0;
+            if (!level.isClientSide && def != null && def.isGeoHitbox()) {
+                removeGeoColliders(level, pos, state, def);
+            }
             super.onRemove(state, level, pos, newState, movedByPiston);
             if (!level.isClientSide && powered) {
                 level.updateNeighborsAt(pos, this);
             }
         } else {
             super.onRemove(state, level, pos, newState, movedByPiston);
+        }
+    }
+
+    private void placeGeoColliders(Level level, BlockPos pos, BlockState state, BlockDefinition def) {
+        Direction dir = def.rotatable() ? state.getValue(FACING) : Direction.NORTH;
+        GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(def, dir);
+        BlockState colliderState = ScriptRegistries.GEO_COLLIDER.get().defaultBlockState();
+        for (BlockPos offset : layout.neighborCells().keySet()) {
+            BlockPos target = pos.offset(offset);
+            BlockState existing = level.getBlockState(target);
+            if (existing.isAir() || existing.canBeReplaced()) {
+                level.setBlock(target, colliderState, Block.UPDATE_ALL);
+                if (level.getBlockEntity(target) instanceof ScriptGeoColliderEntity colliderBe) {
+                    colliderBe.setParentPos(pos);
+                }
+            }
+        }
+    }
+
+    private void removeGeoColliders(Level level, BlockPos pos, BlockState state, BlockDefinition def) {
+        Direction dir = def.rotatable() ? state.getValue(FACING) : Direction.NORTH;
+        GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(def, dir);
+        for (BlockPos offset : layout.neighborCells().keySet()) {
+            BlockPos target = pos.offset(offset);
+            if (level.getBlockEntity(target) instanceof ScriptGeoColliderEntity colliderBe
+                    && pos.equals(colliderBe.parentPos())) {
+                level.removeBlock(target, false);
+            }
         }
     }
 
