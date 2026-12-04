@@ -474,12 +474,32 @@ final class EffectPatterns {
         rule("ban %target% because %text%", c -> new Effects.Ban(c.target(0), c.text(1)));
         rule("ban %target% for %text%", c -> new Effects.Ban(c.target(0), c.text(1)));
         rule("ban %target%", c -> new Effects.Ban(c.target(0), null));
+        rule("set block at targeted block to %piece% with properties|state %piece% and nbt %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0), c.exprValue(1), c.exprValue(2)));
+        rule("set block at targeted block to %piece% with properties|state %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0), c.exprValue(1), null));
+        rule("set block at targeted block to %piece% with nbt %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0), null, c.exprValue(1)));
         rule("set block at targeted block to %expr%",
                 c -> new Effects.SetBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0)));
-        rule("set block at %piece% to %expr%",
-                c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1)));
+
+        rule("set block at %num% %num% %num% to %piece% with properties|state %piece% and nbt %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.exprValue(3), c.exprValue(4), c.exprValue(5)));
+        rule("set block at %num% %num% %num% to %piece% with properties|state %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.exprValue(3), c.exprValue(4), null));
+        rule("set block at %num% %num% %num% to %piece% with nbt %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.exprValue(3), null, c.exprValue(4)));
         rule("set block at %num% %num% %num% to %expr%",
                 c -> new Effects.SetBlock(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(3)));
+
+        rule("set block at %piece% to %piece% with properties|state %piece% and nbt %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1), c.exprValue(2), c.exprValue(3)));
+        rule("set block at %piece% to %piece% with properties|state %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1), c.exprValue(2), null));
+        rule("set block at %piece% to %piece% with nbt %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1), null, c.exprValue(2)));
+        rule("set block at %piece% to %expr%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1)));
 
         // Динамические блоки-хамелеоны (камуфляж) и управление редстоун-сигналом блока (v1.2.0)
         rule("set camouflage|mimic|disguise of targeted block to %expr% face %num%",
@@ -549,6 +569,70 @@ final class EffectPatterns {
                 c -> new Effects.BlockCollision(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, null));
         rule("reset|clear collision of block at %piece%",
                 c -> new Effects.BlockCollision(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null));
+
+        // Свойства и NBT любых блоков (facing, powered, lit, open, waterlogged, half, face, axis, part, roll, nbt)
+        for (String prop : new String[]{"facing", "powered", "lit", "open", "waterlogged", "half", "face", "axis", "part", "roll"}) {
+            String key = prop;
+            rule("set " + prop + " of targeted block to %piece%",
+                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.LOOK, null, null, null, null, key, null, c.exprValue(0)));
+            rule("set " + prop + " of block at %num% %num% %num% to %piece%",
+                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, key, null, c.exprValue(3)));
+            rule("set " + prop + " of block at %piece% to %piece%",
+                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), key, null, c.exprValue(1)));
+        }
+        rule("set direction of targeted block to %piece%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.LOOK, null, null, null, null, "facing", null, c.exprValue(0)));
+        rule("set direction of block at %num% %num% %num% to %piece%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, "facing", null, c.exprValue(3)));
+        rule("set direction of block at %piece% to %piece%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), "facing", null, c.exprValue(1)));
+
+        rule("set property|state %piece% of targeted block to %piece%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.LOOK, null, null, null, null, null, c.exprValue(0), c.exprValue(1)));
+        rule("set property|state %piece% of block at %num% %num% %num% to %piece%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.XYZ, c.num(1), c.num(2), c.num(3), null, null, c.exprValue(0), c.exprValue(4)));
+        rule("set property|state %piece% of block at %piece% to %piece%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(1), null, c.exprValue(0), c.exprValue(2)));
+
+        rule("set properties|state of targeted block to %piece%",
+                c -> new Effects.SetBlockProperties(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0)));
+        rule("set properties|state of block at %num% %num% %num% to %piece%",
+                c -> new Effects.SetBlockProperties(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.exprValue(3)));
+        rule("set properties|state of block at %piece% to %piece%",
+                c -> new Effects.SetBlockProperties(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1)));
+
+        rule("toggle property|state %piece% of targeted block",
+                c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0)));
+        rule("toggle property|state %piece% of block at %num% %num% %num%",
+                c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.XYZ, c.num(1), c.num(2), c.num(3), null, c.exprValue(0)));
+        rule("toggle property|state %piece% of block at %piece%",
+                c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(1), c.exprValue(0)));
+        rule("toggle targeted block",
+                c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, null));
+        rule("toggle block at %num% %num% %num%",
+                c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, null));
+        rule("toggle block at %piece%",
+                c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null));
+
+        rule("rotate targeted block",
+                c -> new Effects.RotateBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null));
+        rule("rotate block at %num% %num% %num%",
+                c -> new Effects.RotateBlock(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null));
+        rule("rotate block at %piece%",
+                c -> new Effects.RotateBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0)));
+
+        rule("set block nbt of targeted block to %piece%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0), false));
+        rule("set block nbt of block at %num% %num% %num% to %piece%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.exprValue(3), false));
+        rule("set block nbt of block at %piece% to %piece%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1), false));
+        rule("merge block nbt of targeted block to %piece%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0), true));
+        rule("merge block nbt of block at %num% %num% %num% to %piece%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.exprValue(3), true));
+        rule("merge block nbt of block at %piece% to %piece%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1), true));
         rule("op %target%", c -> new Effects.ChangeOp(c.target(0), true));
         rule("deop %target%", c -> new Effects.ChangeOp(c.target(0), false));
         rule("make %target% say|chat %text%", c -> new Effects.Say(c.target(0), c.text(1)));

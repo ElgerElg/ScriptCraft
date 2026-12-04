@@ -1,22 +1,22 @@
 # ==========================================================
-#  hud.sc — свой интерфейс поверх игры
-#  При первой установке файл копируется ВЫКЛЮЧЕННЫМ (-hud.sc):
-#  он прячет ванильный хотбар. Включить: /sc enable hud
-#  /sc disable hud убирает этот HUD и возвращает ванильные части.
+#  hud.sc — custom interface overlay
+#  Copied DISABLED on first install (-hud.sc):
+#  it hides the vanilla hotbar. To enable: /sc enable hud
+#  /sc disable hud removes this HUD and restores vanilla elements.
 #
-#  create hud "группа" for <цель>:
-#    text, image, slot, bar, hotbar — те же параметры, что у open screen
-#    id имя     — чтобы потом менять элемент
-#    layer N    — больше рисуется выше; layer < 0 рисуется под ванильным HUD
-#  Полоса:
-#    value health|max_health|food|saturation|armor|air|max_air|xp|level|{переменная}|число
-#    max число|{переменная}
+#  create hud "group" for <target>:
+#    text, image, slot, bar, hotbar — same parameters as open screen
+#    id name    — to modify the element later
+#    layer N    — higher draws on top; layer < 0 draws under the vanilla HUD
+#  Bar:
+#    value health|max_health|food|saturation|armor|air|max_air|xp|level|{variable}|number
+#    max number|{variable}
 #    direction left_to_right | right_to_left | bottom_to_top | top_to_bottom
-#    fill "картинка"   background цвет|картинка|none   text "%value% %percent%%"
-#  Ваниль, которую можно спрятать:
+#    fill "image"      background color|image|none   text "%value% %percent%%"
+#  Vanilla elements you can hide:
 #    hotbar, health, food, armor, air, experience, mount_health, jump_bar,
 #    crosshair, effects, item_name, scoreboard, bossbar, hud, all
-#  {переменная} в тексте, value или max сама обновляет HUD в момент записи.
+#  A {variable} in text, value, or max updates the HUD automatically when written.
 # ==========================================================
 
 on join or load:
@@ -36,7 +36,7 @@ on join or load:
 		text "%food%/20" at 51, -40 anchor bottom color #FFAA00 shadow layer 3
 		bar "armor" value armor max 20 at -51, -48 size 80x4 anchor bottom color #AAAAAA layer 1
 		bar "xp" value xp at 0, -8 size 182x4 anchor bottom color #55FF55 layer 1
-		text "ур. %level%" at 0, -16 anchor bottom color #55FF55 shadow layer 2
+		text "Lv. %level%" at 0, -16 anchor bottom color #55FF55 shadow layer 2
 		bar "air" value air direction bottom_to_top at -8, -70 size 6x36 anchor right color #55AAFF text "%percent%%" layer 1
 	create hud "coins" for player:
 		slot image "example:textures/gui/coin.png" at 4, 4 anchor top_left id coin_icon layer 0
@@ -54,7 +54,7 @@ function HudSetState(p: player, enabled: boolean):
 		hide vanilla food for p
 		hide vanilla armor for p
 		hide vanilla experience for p
-		send action bar "&aКастомный HUD включён" to p
+		send action bar "&aCustom HUD enabled" to p
 	else:
 		hide hud "stats" from p
 		hide hud "coins" from p
@@ -63,9 +63,9 @@ function HudSetState(p: player, enabled: boolean):
 		show vanilla food for p
 		show vanilla armor for p
 		show vanilla experience for p
-		send action bar "&7Кастомный HUD скрыт" to p
+		send action bar "&7Custom HUD hidden" to p
 
-# Единый переключатель кастомного HUD: /hud [on|off]
+# Single toggle for custom HUD: /hud [on|off]
 command /hud [text]:
 	if arg-1 is "off":
 		HudSetState(player, false)
@@ -80,6 +80,6 @@ command /boss <integer>:
 	permission: 2
 	aliases: bossbar
 	create hud "boss" for players in radius 30 of player:
-		text "Страж" at 0, 6 anchor top color #FF5555 shadow layer 1
+		text "Guardian" at 0, 6 anchor top color #FF5555 shadow layer 1
 		bar "boss_hp" value 100 max 100 at 0, 18 size 182x6 anchor top color #AA0000 layer 0
 	set progress of bar "boss_hp" for players in radius 30 of player to arg-1

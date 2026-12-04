@@ -1,23 +1,23 @@
 # ==========================================================
-#  snake.sc — Ультимативная ЗМЕЙКА в GUI с топ-10 лидербордом (/snake)
-#  Копируется выключенным. Включить: /sc enable snake
-#  Демонстрирует:
-#    - open screen / update screen (добавление и удаление сегментов хвоста на лету)
+#  snake.sc — Ultimate SNAKE in GUI with Top-10 leaderboard (/snake)
+#  Copied disabled by default. Enable: /sc enable snake
+#  Demonstrates:
+#    - open screen / update screen (adding and removing tail segments on the fly)
 #    - move screen / set text of screen / set value of screen bar / show & hide screen
-#    - keep open на кнопках + on key ... in screen "Змейка": (WASD, стрелки, Space, R)
-#    - on screen close "Змейка": и условие if loop-player has screen "Змейка" open:
-#    - вложенные переменные {sx::%p%::%{-idx}%} и постоянный топ-10 лидерборд
+#    - keep open on buttons + on key ... in screen "Snake": (WASD, arrow keys, Space, R)
+#    - on screen close "Snake": and condition if loop-player has screen "Snake" open:
+#    - nested variables {sx::%p%::%{-idx}%} and persistent Top-10 leaderboard
 # ==========================================================
 
 command /snake:
 	aliases: zmeyka, arcade
-	if player has screen "Змейка" open:
+	if player has screen "Snake" open:
 		SnakeRestart(player)
 	else:
 		SnakeStart(player)
 
 # ----------------------------------------------------------
-# Запуск и сброс
+# Startup and reset
 # ----------------------------------------------------------
 
 function SnakeResetData(p: player):
@@ -54,12 +54,12 @@ function SnakeResetData(p: player):
 function SnakeStart(p: player):
 	SnakeResetData(p)
 
-	open screen "Змейка" to p:
+	open screen "Snake" to p:
 		bar "board_border" value 100 max 100 at 0, 0 size 186x146 color #1E293B background #E60B0F17 layer 0
 		bar "board_inner" value 100 max 100 at 0, 0 size 182x142 color #0F172A background #F20F172A layer 1
 
-		text "&a&lЗМЕЙКА АРКАДА" at 0, -102 color #4ADE80 shadow layer 4 id title_lbl
-		text "&fСчёт: &a0  &8|  &7Рекорд: &6%{snake_best::%p%}%  &8|  &7Длина: &b4" at 0, -90 color #FFFFFF shadow layer 4 id score_lbl
+		text "&a&lSNAKE ARCADE" at 0, -102 color #4ADE80 shadow layer 4 id title_lbl
+		text "&fScore: &a0  &8|  &7Best: &6%{snake_best::%p%}%  &8|  &7Length: &b4" at 0, -90 color #FFFFFF shadow layer 4 id score_lbl
 		bar "bonus_bar" value 0 max 40 at 0, -78 size 182x5 color #FACC15 background #55000000 layer 3
 
 		slot minecraft:apple 1 at 36, 0 size 12x12 no frame layer 2 id apple
@@ -69,23 +69,23 @@ function SnakeStart(p: player):
 		slot minecraft:lime_concrete 1 at -24, 0 size 12x12 no frame layer 3 id seg_2
 		slot minecraft:lime_concrete 1 at -36, 0 size 12x12 no frame layer 3 id seg_3
 
-		text "&e&lПАУЗА" at 0, 0 color #FACC15 shadow layer 6 id status_banner hidden
+		text "&e&lPAUSED" at 0, 0 color #FACC15 shadow layer 6 id status_banner hidden
 
-		text "&7Управление" at -132, -52 color #94A3B8 shadow layer 4
+		text "&7Controls" at -132, -52 color #94A3B8 shadow layer 4
 		button "▲" at -132, -32 size 24x20 run SnakeDir(player, "up") keep open layer 4 id btn_up
 		button "◄" at -158, -10 size 24x20 run SnakeDir(player, "left") keep open layer 4 id btn_left
 		button "►" at -106, -10 size 24x20 run SnakeDir(player, "right") keep open layer 4 id btn_right
 		button "▼" at -132, 12 size 24x20 run SnakeDir(player, "down") keep open layer 4 id btn_down
-		button "Пауза [Space]" at -132, 40 size 78x18 run SnakeTogglePause(player) keep open layer 4 id btn_pause
+		button "Pause [Space]" at -132, 40 size 78x18 run SnakeTogglePause(player) keep open layer 4 id btn_pause
 
-		text "&7Режимы" at 136, -52 color #94A3B8 shadow layer 4
-		button "Скорость: Норма" at 136, -32 size 88x18 run SnakeCycleSpeed(player) keep open layer 4 id btn_speed
-		button "Стены: Портал" at 136, -10 size 88x18 run SnakeToggleWalls(player) keep open layer 4 id btn_walls
-		button "Заново [R]" at 136, 18 size 88x18 run SnakeRestart(player) keep open layer 4 id btn_restart
-		button "🏆 Лидерборд" at 136, 40 size 88x18 run SnakeOpenLeaderboard(player) keep open layer 4 id btn_leaderboard
-		button "Выход" at 136, 62 size 88x18 close layer 4
+		text "&7Modes" at 136, -52 color #94A3B8 shadow layer 4
+		button "Speed: Normal" at 136, -32 size 88x18 run SnakeCycleSpeed(player) keep open layer 4 id btn_speed
+		button "Walls: Portal" at 136, -10 size 88x18 run SnakeToggleWalls(player) keep open layer 4 id btn_walls
+		button "Restart [R]" at 136, 18 size 88x18 run SnakeRestart(player) keep open layer 4 id btn_restart
+		button "🏆 Leaderboard" at 136, 40 size 88x18 run SnakeOpenLeaderboard(player) keep open layer 4 id btn_leaderboard
+		button "Exit" at 136, 62 size 88x18 close layer 4
 
-		text "&8WASD / Стрелки — ход   |   Space — пауза   |   R — рестарт" at 0, 84 color #64748B layer 4
+		text "&8WASD / Arrows — move   |   Space — pause   |   R — restart" at 0, 84 color #64748B layer 4
 
 	SnakeRefreshModeButtons(p)
 	play sound block.note_block.pling to p with volume 0.7 pitch 1.4
@@ -111,21 +111,21 @@ function SnakeRestart(p: player):
 	play sound block.note_block.pling to p with volume 0.7 pitch 1.4
 
 # ----------------------------------------------------------
-# Кнопки и управление
+# Buttons and controls
 # ----------------------------------------------------------
 
 function SnakeRefreshModeButtons(p: player):
 	if {-snake_speed::%p%} is 3:
-		set text of screen "btn_speed" for p to "&aСкорость: Лайт"
+		set text of screen "btn_speed" for p to "&aSpeed: Slow"
 	else if {-snake_speed::%p%} is 2:
-		set text of screen "btn_speed" for p to "&eСкорость: Норма"
+		set text of screen "btn_speed" for p to "&eSpeed: Normal"
 	else:
-		set text of screen "btn_speed" for p to "&cСкорость: Турбо"
+		set text of screen "btn_speed" for p to "&cSpeed: Turbo"
 
 	if {-snake_walls::%p%} is "portal":
-		set text of screen "btn_walls" for p to "&bСтены: Портал"
+		set text of screen "btn_walls" for p to "&bWalls: Portal"
 	else:
-		set text of screen "btn_walls" for p to "&cСтены: Смерть"
+		set text of screen "btn_walls" for p to "&cWalls: Deadly"
 
 function SnakeCycleSpeed(p: player):
 	if {-snake_speed::%p%} is 3:
@@ -154,7 +154,7 @@ function SnakeTogglePause(p: player):
 
 	if {-snake_state::%p%} is "play":
 		set {-snake_state::%p%} to "pause"
-		set text of screen "status_banner" for p to "&e&lПАУЗА &7(Space — продолжить)"
+		set text of screen "status_banner" for p to "&e&lPAUSED &7(Space — resume)"
 		show screen "status_banner" for p
 		play sound block.note_block.bass to p with volume 0.6 pitch 0.9
 	else:
@@ -179,35 +179,35 @@ function SnakeDir(p: player, dir: text):
 		if {-snake_dir::%p%} is not "left":
 			set {-snake_next::%p%} to "right"
 
-on key up in screen "Змейка":
+on key up in screen "Snake":
 	SnakeDir(player, "up")
-on key down in screen "Змейка":
+on key down in screen "Snake":
 	SnakeDir(player, "down")
-on key left in screen "Змейка":
+on key left in screen "Snake":
 	SnakeDir(player, "left")
-on key right in screen "Змейка":
+on key right in screen "Snake":
 	SnakeDir(player, "right")
 
-on key w in screen "Змейка":
+on key w in screen "Snake":
 	SnakeDir(player, "up")
-on key s in screen "Змейка":
+on key s in screen "Snake":
 	SnakeDir(player, "down")
-on key a in screen "Змейка":
+on key a in screen "Snake":
 	SnakeDir(player, "left")
-on key d in screen "Змейка":
+on key d in screen "Snake":
 	SnakeDir(player, "right")
 
-on key space in screen "Змейка":
+on key space in screen "Snake":
 	SnakeTogglePause(player)
 
-on key r in screen "Змейка":
+on key r in screen "Snake":
 	SnakeRestart(player)
 
-on screen close "Змейка":
+on screen close "Snake":
 	set {-snake_state::%player%} to "closed"
 
 # ----------------------------------------------------------
-# Спавн еды и бонуса
+# Food and bonus spawning
 # ----------------------------------------------------------
 
 function SnakeSpawnApple(p: player):
@@ -243,7 +243,7 @@ function SnakeSpawnApple(p: player):
 	if {-snake-found::%p%} is true:
 		move screen "apple" for p to {-ax::%p%} {-ay::%p%}
 	else:
-		SnakeGameOver(p, "поле заполнено")
+		SnakeGameOver(p, "board full")
 
 function SnakeSpawnBonus(p: player):
 	set {-snake-bonus-found::%p%} to false
@@ -282,17 +282,17 @@ function SnakeSpawnBonus(p: player):
 		play sound block.amethyst_block.chime to p with volume 0.9 pitch 1.3
 
 # ----------------------------------------------------------
-# Интерфейс и лидерборд
+# UI and leaderboard
 # ----------------------------------------------------------
 
 function SnakeUpdateHud(p: player):
 	set {-snake-full-len::%p%} to {-snake_len::%p%} + 1
-	set text of screen "score_lbl" for p to "&fСчёт: &a%{-snake_score::%p%}%  &8|  &7Рекорд: &6%{snake_best::%p%}%  &8|  &7Длина: &b%{-snake-full-len::%p%}%"
+	set text of screen "score_lbl" for p to "&fScore: &a%{-snake_score::%p%}%  &8|  &7Best: &6%{snake_best::%p%}%  &8|  &7Length: &b%{-snake-full-len::%p%}%"
 
 function SnakeGameOver(p: player, reason: text):
 	SnakeSaveBest(p)
 	set {-snake_state::%p%} to "over"
-	set text of screen "status_banner" for p to "&c&lИГРА ОКОНЧЕНА! &7(%reason% — R или Space)"
+	set text of screen "status_banner" for p to "&c&lGAME OVER! &7(%reason% — R or Space)"
 	show screen "status_banner" for p
 	play sound entity.villager.no to p with volume 0.8 pitch 0.9
 
@@ -303,11 +303,11 @@ function SnakeSaveBest(p: player):
 	if {-snake_score::%p%} > {snake_best::%p%}:
 		set {snake_best::%p%} to {-snake_score::%p%}
 
-	# Обновляем постоянный общий топ-10.
+	# Update persistent global Top 10.
 	set {-snake-rank-name::%p%} to name of p
 	set {-snake-rank-score::%p%} to {snake_best::%p%}
 
-	# Инициализируем пустые строки и убираем старую запись игрока, чтобы не было дублей.
+	# Initialize empty slots and remove the player's old entry to avoid duplicates.
 	loop 10 times:
 		if {snake_leader_score::%loop-number%} is not set:
 			set {snake_leader_name::%loop-number%} to "—"
@@ -316,7 +316,7 @@ function SnakeSaveBest(p: player):
 			set {snake_leader_name::%loop-number%} to "—"
 			set {snake_leader_score::%loop-number%} to 0
 
-	# Вставляем рекорд на правильное место, сдвигая записи ниже.
+	# Insert the high score in the right position, shifting lower entries down.
 	loop 10 times:
 		if {-snake-rank-score::%p%} >= {snake_leader_score::%loop-number%}:
 			set {-snake-swap-score::%p%} to {snake_leader_score::%loop-number%}
@@ -332,9 +332,9 @@ function SnakeOpenLeaderboard(p: player):
 			set {snake_leader_name::%loop-number%} to "—"
 			set {snake_leader_score::%loop-number%} to 0
 
-	open screen "Змейка | Лидерборд" to p:
+	open screen "Snake | Leaderboard" to p:
 		bar "leader_bg" value 100 max 100 at 0, 0 size 190x166 color #0F172A background #F20B0F17 layer 0
-		text "&6&l🏆 ЛИДЕРБОРД ЗМЕЙКИ" at 0, -72 color #FACC15 shadow layer 3
+		text "&6&l🏆 SNAKE LEADERBOARD" at 0, -72 color #FACC15 shadow layer 3
 		text "&e#1 &f%{snake_leader_name::1}% &8— &a%{snake_leader_score::1}%" at 0, -48 color #FFFFFF layer 2
 		text "&e#2 &f%{snake_leader_name::2}% &8— &a%{snake_leader_score::2}%" at 0, -34 color #FFFFFF layer 2
 		text "&6#3 &f%{snake_leader_name::3}% &8— &a%{snake_leader_score::3}%" at 0, -20 color #FFFFFF layer 2
@@ -345,10 +345,10 @@ function SnakeOpenLeaderboard(p: player):
 		text "&7#8 &f%{snake_leader_name::8}% &8— &a%{snake_leader_score::8}%" at 0, 50 color #FFFFFF layer 2
 		text "&7#9 &f%{snake_leader_name::9}% &8— &a%{snake_leader_score::9}%" at 0, 64 color #FFFFFF layer 2
 		text "&7#10 &f%{snake_leader_name::10}% &8— &a%{snake_leader_score::10}%" at 0, 78 color #FFFFFF layer 2
-		button "&aНазад в игру" at 0, 104 size 100x20 run SnakeStart(player) layer 4
+		button "&aBack to Game" at 0, 104 size 100x20 run SnakeStart(player) layer 4
 
 # ----------------------------------------------------------
-# Один игровой шаг
+# Single game tick
 # ----------------------------------------------------------
 
 function SnakeStep(p: player):
@@ -370,7 +370,7 @@ function SnakeStep(p: player):
 	else:
 		set {-snake-new-x::%p%} to {-snake-old-x::%p%} + 12
 
-	# Стены или переход на противоположную сторону.
+	# Walls or wrap around to the opposite side.
 	if {-snake_walls::%p%} is "portal":
 		if {-snake-new-x::%p%} > 84:
 			set {-snake-new-x::%p%} to -84
@@ -383,19 +383,19 @@ function SnakeStep(p: player):
 			set {-snake-new-y::%p%} to 60
 	else:
 		if {-snake-new-x::%p%} > 84:
-			SnakeGameOver(p, "стена")
+			SnakeGameOver(p, "wall")
 			stop
 		if {-snake-new-x::%p%} < -84:
-			SnakeGameOver(p, "стена")
+			SnakeGameOver(p, "wall")
 			stop
 		if {-snake-new-y::%p%} > 60:
-			SnakeGameOver(p, "стена")
+			SnakeGameOver(p, "wall")
 			stop
 		if {-snake-new-y::%p%} < -60:
-			SnakeGameOver(p, "стена")
+			SnakeGameOver(p, "wall")
 			stop
 
-	# Проверяем, попала ли голова на обычное или бонусное яблоко.
+	# Check whether the head landed on a regular or bonus apple.
 	set {-snake-eat::%p%} to false
 	set {-snake-eat-bonus::%p%} to false
 
@@ -408,7 +408,7 @@ function SnakeStep(p: player):
 			if {-snake-new-y::%p%} is {-by::%p%}:
 				set {-snake-eat-bonus::%p%} to true
 
-	# Столкновение с телом.
+	# Self-collision check.
 	set {-snake-hit::%p%} to false
 	loop {-snake_len::%p%} times:
 		if {-snake-new-x::%p%} is {-sx::%p%::%loop-number%}:
@@ -423,26 +423,26 @@ function SnakeStep(p: player):
 							set {-snake-hit::%p%} to true
 
 	if {-snake-hit::%p%} is true:
-		SnakeGameOver(p, "укусил себя")
+		SnakeGameOver(p, "bit yourself")
 		stop
 
-	# Сохраняем старую позицию последнего сегмента для роста.
+	# Save the old position of the last segment for growth.
 	loop {-snake_len::%p%} times:
 		if %loop-number% is {-snake_len::%p%}:
 			set {-snake-tail-x::%p%} to {-sx::%p%::%loop-number%}
 			set {-snake-tail-y::%p%} to {-sy::%p%::%loop-number%}
 
-	# Если съели яблоко — увеличиваем длину и создаём новый сегмент.
+	# If an apple was eaten — increase length and create a new segment.
 	if {-snake-eat::%p%} is true:
 		add 1 to {-snake_len::%p%}
 		set {-snake-new-id::%p%} to {-snake_len::%p%}
 
-		update screen "Змейка" for p:
+		update screen "Snake" for p:
 			slot minecraft:lime_concrete 1 at 0, 0 size 12x12 no frame layer 3 id seg_%{-snake-new-id::%p%}%
 
 		move screen "seg_%{-snake-new-id::%p%}%" for p to {-snake-tail-x::%p%} {-snake-tail-y::%p%}
 
-	# Сдвигаем тело от хвоста к голове.
+	# Shift body segments from tail to head.
 	set {-snake-shift-count::%p%} to {-snake_len::%p%} - 1
 	loop {-snake-shift-count::%p%} times:
 		set {-snake-index::%p%} to {-snake_len::%p%} - %loop-number% + 1
@@ -453,7 +453,7 @@ function SnakeStep(p: player):
 	set {-sx::%p%::1} to {-snake-old-x::%p%}
 	set {-sy::%p%::1} to {-snake-old-y::%p%}
 
-	# Перемещаем голову и сегменты на экране.
+	# Move head and segments on the screen.
 	set {-hx::%p%} to {-snake-new-x::%p%}
 	set {-hy::%p%} to {-snake-new-y::%p%}
 	move screen "head" for p to {-hx::%p%} {-hy::%p%}
@@ -461,7 +461,7 @@ function SnakeStep(p: player):
 	loop {-snake_len::%p%} times:
 		move screen "seg_%loop-number%" for p to {-sx::%p%::%loop-number%} {-sy::%p%::%loop-number%}
 
-	# Обычное яблоко: +10 очков и новый сегмент.
+	# Regular apple: +10 points and a new segment.
 	if {-snake-eat::%p%} is true:
 		add 10 to {-snake_score::%p%}
 		SnakeSaveBest(p)
@@ -472,7 +472,7 @@ function SnakeStep(p: player):
 			chance of 35%:
 				SnakeSpawnBonus(p)
 
-	# Бонусное золотое яблоко: +30 очков.
+	# Bonus golden apple: +30 points.
 	if {-snake-eat-bonus::%p%} is true:
 		set {-snake_bonus_t::%p%} to 0
 		hide screen "bonus" for p
@@ -481,7 +481,7 @@ function SnakeStep(p: player):
 		SnakeSaveBest(p)
 		play sound entity.player.levelup to p with volume 0.7 pitch 1.5
 
-	# Таймер бонуса уменьшается каждый игровой ход.
+	# Bonus timer ticks down each game step.
 	if {-snake_bonus_t::%p%} > 0:
 		remove 1 from {-snake_bonus_t::%p%}
 		set value of screen bar "bonus_bar" for p to {-snake_bonus_t::%p%}
@@ -491,12 +491,12 @@ function SnakeStep(p: player):
 	SnakeUpdateHud(p)
 
 # ----------------------------------------------------------
-# Игровой цикл и очистка
+# Game loop and cleanup
 # ----------------------------------------------------------
 
 every 2 ticks:
 	loop all players:
-		if loop-player has screen "Змейка" open:
+		if loop-player has screen "Snake" open:
 			if {-snake_state::%loop-player%} is "play":
 				add 1 to {-snake_tick::%loop-player%}
 				if {-snake_tick::%loop-player%} >= {-snake_speed::%loop-player%}:

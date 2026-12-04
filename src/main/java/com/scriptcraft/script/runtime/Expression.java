@@ -983,6 +983,12 @@ public interface Expression {
         @Override
         public Object evaluate(ExecutionContext ctx) {
             ScriptLocation loc = LocationOffset.resolveBaseLocation(locExpr, ctx);
+            if (loc == null && ctx.player() != null) {
+                String evEnc = Places.eventBlockLocation(ctx.player(), ctx);
+                if (evEnc != null) {
+                    loc = ScriptLocation.decode(evEnc);
+                }
+            }
             if (loc == null || ctx.server() == null) {
                 return null;
             }
@@ -1043,6 +1049,21 @@ public interface Expression {
                 return sbe.mimicBlockId();
             }
             return "none";
+        }
+    }
+
+    /** facing|roll|properties|property <name> of targeted block / block at <loc>. */
+    record BlockProperty(Expression locExpr, @Nullable Expression propNameExpr, @Nullable String fixedProp) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            BlockStateHelper.LevelPos lp = BlockStateHelper.resolveBlockLocation(locExpr, ctx);
+            if (lp == null) {
+                return "none";
+            }
+            String prop = fixedProp != null
+                    ? fixedProp
+                    : (propNameExpr != null ? toText(propNameExpr.evaluate(ctx)) : "properties");
+            return BlockStateHelper.getPropertyValue(lp.level(), lp.pos(), prop);
         }
     }
 

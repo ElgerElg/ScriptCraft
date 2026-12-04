@@ -667,10 +667,43 @@ public final class ExprParser {
             Parsed b = parseAtom(t, a.end() + 1, strict);
             return new Parsed(new Expression.DistanceBetween(a.expression(), b.expression()), b.end());
         }
-        // block at <loc> / highest y at <loc> / highest block at <loc>
+        // block at <loc> / targeted block / highest y at <loc> / highest block at <loc>
         if (w.equals("block") && word(t, i + 1).equals("at")) {
             Parsed loc = parseAtom(t, i + 2, strict);
             return new Parsed(new Expression.BlockAt(loc.expression(), false), loc.end());
+        }
+        if (w.equals("targeted") && word(t, i + 1).equals("block")) {
+            return new Parsed(new Expression.BlockAt(new Expression.Look("loc-block"), false), i + 2);
+        }
+        // facing|direction|roll|properties|state of (targeted block | block at <loc>)
+        if ((w.equals("facing") || w.equals("direction") || w.equals("roll") || w.equals("properties") || w.equals("state"))
+                && word(t, i + 1).equals("of")) {
+            String fixed = "direction".equals(w) ? "facing" : ("state".equals(w) ? "properties" : w);
+            if (word(t, i + 2).equals("targeted") && word(t, i + 3).equals("block")) {
+                return new Parsed(new Expression.BlockProperty(new Expression.Look("loc-block"), null, fixed), i + 4);
+            }
+            if (word(t, i + 2).equals("block") && word(t, i + 3).equals("at")) {
+                Parsed loc = parseAtom(t, i + 4, strict);
+                return new Parsed(new Expression.BlockProperty(loc.expression(), null, fixed), loc.end());
+            }
+        }
+        // property|state <name> of (targeted block | block at <loc>)
+        if ((w.equals("property") || w.equals("state")) && !word(t, i + 1).equals("of") && i + 3 < t.size()) {
+            Parsed propExpr = null;
+            try {
+                propExpr = parsePrimaryAtom(t, i + 1, false);
+            } catch (ParseException ignored) {
+            }
+            if (propExpr != null && word(t, propExpr.end()).equals("of")) {
+                int at = propExpr.end() + 1;
+                if (word(t, at).equals("targeted") && word(t, at + 1).equals("block")) {
+                    return new Parsed(new Expression.BlockProperty(new Expression.Look("loc-block"), propExpr.expression(), null), at + 2);
+                }
+                if (word(t, at).equals("block") && word(t, at + 1).equals("at")) {
+                    Parsed loc = parseAtom(t, at + 2, strict);
+                    return new Parsed(new Expression.BlockProperty(loc.expression(), propExpr.expression(), null), loc.end());
+                }
+            }
         }
         // camouflage|mimic|disguise of (targeted block | block at <loc>)
         if ((w.equals("camouflage") || w.equals("mimic") || w.equals("disguise")) && word(t, i + 1).equals("of")) {

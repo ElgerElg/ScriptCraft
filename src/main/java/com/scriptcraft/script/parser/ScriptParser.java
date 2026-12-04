@@ -1639,6 +1639,15 @@ public final class ScriptParser {
         if (op.equals("is")) {
             boolean negate = word(t, opAt + 1).equals("not");
             int next = negate ? opAt + 2 : opAt + 1;
+            if (left.expression() instanceof Expression.BlockAt ba && !ba.highestY()
+                    && next < t.size() && !t.get(next).quoted()) {
+                String flag = word(t, next);
+                if (("powered".equals(flag) || "lit".equals(flag) || "open".equals(flag)
+                        || "waterlogged".equals(flag) || "solid".equals(flag))
+                        && (next + 1 == t.size() || isJoin(word(t, next + 1)))) {
+                    return new ParsedCond(new Condition.BlockPropertyFlag(ba.locExpr(), flag, negate), next + 1);
+                }
+            }
             if (word(t, next).equals("set") && (next + 1 == t.size() || isJoin(word(t, next + 1)))) {
                 return new ParsedCond(new Condition.IsSet(left.expression(), negate), next + 1);
             }
@@ -1647,6 +1656,22 @@ public final class ScriptParser {
             }
             return parseMultiExprCond(t, next, negate,
                     r -> new Condition.Compare(left.expression(), negate ? "is not" : "is", r));
+        }
+        if (left.expression() instanceof Expression.BlockAt ba && !ba.highestY()) {
+            boolean hasOp = op.equals("has");
+            boolean doesNotHaveOp = op.equals("does") && word(t, opAt + 1).equals("not") && word(t, opAt + 2).equals("have");
+            if (hasOp || doesNotHaveOp) {
+                boolean negate = doesNotHaveOp;
+                int at = hasOp ? opAt + 1 : opAt + 3;
+                if (!negate && word(t, at).equals("no")) {
+                    negate = true;
+                    at++;
+                }
+                if (word(t, at).equals("property") || word(t, at).equals("state")) {
+                    ExprParser.Parsed prop = ExprParser.parse(t, at + 1);
+                    return new ParsedCond(new Condition.BlockHasProperty(ba.locExpr(), prop.expression(), negate), prop.end());
+                }
+            }
         }
         if (op.equals("contains")) {
             return parseMultiExprCond(t, opAt + 1, false,

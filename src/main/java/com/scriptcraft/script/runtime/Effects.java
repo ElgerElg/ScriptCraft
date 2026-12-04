@@ -857,36 +857,34 @@ public final class Effects {
      * Координаты без локации — мир игрока из контекста, иначе обычный мир. Ставится состояние блока по умолчанию.
      */
     public record SetBlock(Mode mode, @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
-                           @Nullable Expression place, Expression block) implements Action {
+                           @Nullable Expression place, Expression block,
+                           @Nullable Expression propsExpr, @Nullable Expression nbtExpr) implements Action {
         public enum Mode { LOOK, XYZ, PLACE }
+
+        public SetBlock(Mode mode, @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                        @Nullable Expression place, Expression block) {
+            this(mode, x, y, z, place, block, null, null);
+        }
 
         @Override
         public void execute(ExecutionContext ctx) {
-            BlockState state = resolveBlock(block.evaluate(ctx)).defaultBlockState();
-            ServerLevel level;
-            BlockPos pos;
-            switch (mode) {
-                case LOOK -> {
-                    ServerPlayer viewer = ctx.requirePlayer();
-                    String encoded = Places.blockLocation(viewer);
-                    if (encoded == null) {
-                        throw new ScriptRuntimeException(Messages.get("effect.no_block"));
-                    }
-                    ScriptLocation loc = Places.require(encoded);
-                    level = Places.level(ctx.server(), loc);
-                    pos = BlockPos.containing(loc.x(), loc.y(), loc.z());
-                }
-                case PLACE -> {
-                    ScriptLocation loc = Places.require(place, ctx);
-                    level = Places.level(ctx.server(), loc);
-                    pos = BlockPos.containing(loc.x(), loc.y(), loc.z());
-                }
-                default -> {
-                    level = ctx.player() != null ? ctx.player().serverLevel() : ctx.server().overworld();
-                    pos = BlockPos.containing(number(x, ctx), number(y, ctx), number(z, ctx));
-                }
+            String rawBlock = Expression.toText(block.evaluate(ctx));
+            String extraProps = propsExpr == null ? null : Expression.toText(propsExpr.evaluate(ctx));
+            String extraNbt = nbtExpr == null ? null : Expression.toText(nbtExpr.evaluate(ctx));
+            BlockStateHelper.ParsedBlockSpec spec = BlockStateHelper.parseBlockSpec(rawBlock);
+            BlockState state = BlockStateHelper.buildState(rawBlock, extraProps);
+
+            BlockPos[] posHolder = new BlockPos[1];
+            ServerLevel level = resolveTargetBlockAndPos(ctx, mode, x, y, z, place, posHolder);
+            if (level == null || posHolder[0] == null) {
+                throw new ScriptRuntimeException(Messages.get("effect.no_block"));
             }
+            BlockPos pos = posHolder[0];
             level.setBlock(pos, state, 3);
+            String nbtToApply = extraNbt != null && !extraNbt.isBlank() ? extraNbt : spec.nbtSpec();
+            if (nbtToApply != null && !nbtToApply.isBlank()) {
+                BlockStateHelper.applyNbt(level, pos, nbtToApply, true);
+            }
         }
     }
 
@@ -3169,6 +3167,90 @@ public final class Effects {
                 val = s.equals("true") || s.equals("yes") || s.equals("on") || s.equals("1");
             }
             sbe.setDynamicCollision(val ? 1 : 0);
+        }
+    }
+
+    /** set facing|powered|lit|open|waterlogged|half|face|axis|part|roll | property <name> of block ... to <val> */
+    public record SetBlockProperty(SetBlock.Mode mode,
+                                   @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                                   @Nullable Expression place,
+                                   @Nullable String fixedProp,
+                                   @Nullable Expression propNameExpr,
+                                   Expression valueExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            BlockPos[] posHolder = new BlockPos[1];
+            ServerLevel level = resolveTargetBlockAndPos(ctx, mode, x, y, z, place, posHolder);
+            if (level == null || posHolder[0] == null) {
+                return;
+            }
+            String prop = fixedProp != null ? fixedProp : Expression.toText(propNameExpr.evaluate(ctx));
+            String val = Expression.toText(valueExpr.evaluate(ctx));
+            BlockStateHelper.setProperty(level, posHolder[0], prop, val);
+        }
+    }
+
+    /** set properties|state of block ... to "facing=south,powered=true" */
+    public record SetBlockProperties(SetBlock.Mode mode,
+                                     @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                                     @Nullable Expression place,
+                                     Expression propsExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            BlockPos[] posHolder = new BlockPos[1];
+            ServerLevel level = resolveTargetBlockAndPos(ctx, mode, x, y, z, place, posHolder);
+            if (level == null || posHolder[0] == null) {
+                return;
+            }
+            BlockStateHelper.setProperties(level, posHolder[0], Expression.toText(propsExpr.evaluate(ctx)));
+        }
+    }
+
+    /** toggle [property <name> of] block ... */
+    public record ToggleBlock(SetBlock.Mode mode,
+                              @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                              @Nullable Expression place,
+                              @Nullable Expression propNameExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            BlockPos[] posHolder = new BlockPos[1];
+            ServerLevel level = resolveTargetBlockAndPos(ctx, mode, x, y, z, place, posHolder);
+            if (level == null || posHolder[0] == null) {
+                return;
+            }
+            String prop = propNameExpr == null ? null : Expression.toText(propNameExpr.evaluate(ctx));
+            BlockStateHelper.toggleProperty(level, posHolder[0], prop);
+        }
+    }
+
+    /** rotate block ... */
+    public record RotateBlock(SetBlock.Mode mode,
+                              @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                              @Nullable Expression place) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            BlockPos[] posHolder = new BlockPos[1];
+            ServerLevel level = resolveTargetBlockAndPos(ctx, mode, x, y, z, place, posHolder);
+            if (level == null || posHolder[0] == null) {
+                return;
+            }
+            BlockStateHelper.rotateBlock(level, posHolder[0]);
+        }
+    }
+
+    /** set|merge block nbt of block ... to "{...}" */
+    public record SetBlockNbt(SetBlock.Mode mode,
+                              @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                              @Nullable Expression place,
+                              Expression nbtExpr, boolean merge) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            BlockPos[] posHolder = new BlockPos[1];
+            ServerLevel level = resolveTargetBlockAndPos(ctx, mode, x, y, z, place, posHolder);
+            if (level == null || posHolder[0] == null) {
+                return;
+            }
+            BlockStateHelper.applyNbt(level, posHolder[0], Expression.toText(nbtExpr.evaluate(ctx)), merge);
         }
     }
 }

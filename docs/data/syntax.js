@@ -1880,17 +1880,19 @@ strike lightning at 0 64 0`,
     syntax: [
       "set block at <x> <y> <z> to <block>",
       "set block at <location> to <block>",
-      "set block at targeted block to <block>"
+      "set block at targeted block to <block>",
+      "set block at <x> <y> <z | location | targeted block> to <block> with properties <\"k=v,...\"> [and nbt <\"{...}\">]",
+      "set block at <x> <y> <z | location | targeted block> to <block> with nbt <\"{...}\">"
     ],
     desc: {
-      ru: "Ставит блок в состоянии по умолчанию. Координаты без локации — мир игрока из контекста, иначе обычный мир. `<блок>` — id (`stone`, `minecraft:glass`, `{блок}`) или параметр функции типа block. `air` убирает блок. `targeted block` — блок, на который смотрит игрок.",
-      en: "Places the block's default state. Coordinates without a location use the context player's world, otherwise the overworld. `<block>` is an id (`stone`, `minecraft:glass`, `{block}`) or a function parameter of type block. `air` removes the block. `targeted block` is the block the player is looking at."
+      ru: "Ставит блок в мире (обычный, ванильный, с 3D-моделью или Geo). Поддерживает указание свойств состояния и NBT как прямо в строке блока (`\"minecraft:chest[facing=south]{CustomName:'\\\"Safe\\\"'}\"`), так и отдельными фразами `with properties \"...\"` / `with nbt \"...\"`. `air` убирает блок. `targeted block` — блок, на который смотрит игрок.",
+      en: "Places a block in the world (vanilla, custom JSON model, or 3D Geo). Supports blockstate properties and BlockEntity NBT either inline (`\"minecraft:chest[facing=south]{CustomName:'\\\"Safe\\\"'}\"`), or via `with properties \"...\"` / `with nbt \"...\"`. `air` removes the block. `targeted block` is the block the player is looking at."
     },
-    example: `# Установка и удаление блоков (air)
+    example: `# Установка блока, состояний и NBT
 set block at 10 64 10 to stone
-set block at targeted block to gold_block
-set block at ~~vector(0, -1, 0) to glass
-set block at location of targeted block to air`,
+set block at targeted block to "minecraft:lever[face=wall,facing=north,powered=true]"
+set block at player's location to oak_stairs with properties "facing=east,half=top"
+set block at ~~vector(0, 1, 0) to chest with properties "facing=south" and nbt "{CustomName:'\"Supply Crate\"'}"`,
     since: "0.4.4", related: ["expr-location","expr-targeted-block","struct-function"]
   },
   {
@@ -5799,6 +5801,97 @@ command /lockdown <text>:
 	send "&7Block: &f%targeted block% &8| &7Camouflage: &e%{-camo}% &8| &7Signal: &c%{-sig}%" to player`
     },
     since: "1.2.0", related: ["struct-dynamic-blocks", "eff-block-camouflage-redstone", "expr-targeted-block"]
+  },
+  {
+    id: "eff-block-properties", category: "effects",
+    name: {
+      ru: "Свойства блоков и NBT (facing, powered, open, roll, toggle, rotate)",
+      en: "Block Properties & NBT Effects (facing, powered, open, roll, toggle, rotate)"
+    },
+    syntax: [
+      "set facing|direction of <targeted block | block at X Y Z | block at location> to <north|south|east|west|up|down>",
+      "set powered|lit|open|waterlogged|half|face|axis|part|roll of <targeted block | block at ...> to <value>",
+      "set property|state <\"name\"> of <targeted block | block at ...> to <value>",
+      "set properties|state of <targeted block | block at ...> to <\"k=v,...\">",
+      "toggle [property <\"name\"> of] <targeted block | block at ...>",
+      "rotate <targeted block | block at ...>",
+      "set|merge block nbt of <targeted block | block at ...> to <\"{...}\">"
+    ],
+    desc: {
+      ru: "Изменяет любые свойства состояний и BlockEntity NBT у **любых** блоков (ванильных рычагов, дверей, печей, ламп, модовых блоков, JSON-моделей и 3D Geo-блоков, включая авто-перестановку многоблочных коллайдеров):\n• **`set facing of ... to south`** — поворачивает блок в нужную сторону (поддерживаются `north`, `south`, `east`, `west`, `up`, `down`).\n• **`set powered|lit|open|waterlogged|half|face|axis|part|roll of ... to ...`** и **`set property \"...\" of ... to ...`** — меняет любое свойство состояния блока (или `roll` 0..3 для поворота по оси).\n• **`toggle ...`** — автоматически переключает дверь/люк (`open`), рычаг/кнопку (`powered`), лампу/печь (`lit`) или конкретное свойство `toggle property \"...\"`.\n• **`rotate ...`** — поворачивает блок на 90° по часовой стрелке (`facing` или `roll`).\n• **`set|merge block nbt of ... to \"{...}\"`** — записывает или дополняет NBT у BlockEntity (таблички, сундуки, командные блоки, ScriptBlockEntity).",
+      en: "Reads or modifies blockstate properties and BlockEntity NBT on **any** block (vanilla levers, doors, furnaces, lamps, modded blocks, JSON models, and 3D Geo blocks, automatically updating multi-block colliders):\n• **`set facing of ... to south`** — sets the block's direction (`north`, `south`, `east`, `west`, `up`, `down`).\n• **`set powered|lit|open|waterlogged|half|face|axis|part|roll of ... to ...`** and **`set property \"...\" of ... to ...`** — modifies any blockstate property (or `roll` 0..3 axis rotation).\n• **`toggle ...`** — toggles doors/trapdoors (`open`), levers/buttons (`powered`), lamps/furnaces (`lit`), or a specific `toggle property \"...\"`.\n• **`rotate ...`** — rotates the block 90° clockwise (`facing` or `roll`).\n• **`set|merge block nbt of ... to \"{...}\"`** — sets or merges BlockEntity NBT (signs, chests, command blocks, ScriptBlockEntity)."
+    },
+    example: {
+      ru: `command /doorctrl:
+	set facing of targeted block to south
+	toggle targeted block
+	set powered of block at 10 65 10 to true
+	merge block nbt of targeted block to "{Lock:\"key_3\"}"`,
+      en: `command /doorctrl:
+	set facing of targeted block to south
+	toggle targeted block
+	set powered of block at 10 65 10 to true
+	merge block nbt of targeted block to "{Lock:\"key_3\"}"`
+    },
+    since: "1.2.0", related: ["eff-set-block", "cond-block-properties", "expr-block-properties"]
+  },
+  {
+    id: "cond-block-properties", category: "conditions",
+    name: {
+      ru: "Проверка свойств блока (is powered, open, facing, has property)",
+      en: "Block Property Conditions (is powered, open, facing, has property)"
+    },
+    syntax: [
+      "<targeted block | block at location> is [not] powered|lit|open|waterlogged|solid",
+      "<targeted block | block at location> has [no] property|state <\"name\">",
+      "facing of <targeted block | block at location> is [not] <\"north\"|\"south\"|...>",
+      "property|state <\"name\"> of <targeted block | block at location> is [not] <value>"
+    ],
+    desc: {
+      ru: "Проверяет состояние любого блока (ванильного, Geo или с обычной моделью): включён ли рычаг/кнопка (`is powered`), горит ли лампа/печь (`is lit`), открыта ли дверь (`is open`), затоплен ли блок (`is waterlogged`), твёрдая ли коллизия (`is solid`), куда смотрит блок (`facing of ...`) и наличие/значение любого свойства (`has property`, `property \"...\" of ...`).",
+      en: "Checks blockstate properties on any vanilla, Geo, or custom model block: whether a lever/button `is powered`, a furnace/lamp `is lit`, a door `is open`, `is waterlogged`, `is solid`, its `facing`, and whether a property exists or matches a value (`has property`, `property \"...\" of ...`)."
+    },
+    example: {
+      ru: `on right click:
+	if targeted block is powered:
+		send "&aРычаг включён!" to player
+	if facing of targeted block is "north":
+		set facing of targeted block to east`,
+      en: `on right click:
+	if targeted block is powered:
+		send "&aThe lever is ON!" to player
+	if facing of targeted block is "north":
+		set facing of targeted block to east`
+    },
+    since: "1.2.0", related: ["eff-block-properties", "expr-block-properties"]
+  },
+  {
+    id: "expr-block-properties", category: "expressions",
+    name: {
+      ru: "Чтение свойств блока (facing / roll / property / properties of block)",
+      en: "Block Property Expressions (facing / roll / property / properties of block)"
+    },
+    syntax: [
+      "facing|direction of <targeted block | block at location>",
+      "roll of <targeted block | block at location>",
+      "property|state <\"name\"> of <targeted block | block at location>",
+      "properties|state of <targeted block | block at location>"
+    ],
+    desc: {
+      ru: "Возвращает текущее значение свойства блока: направление (`facing of ...` → `north`/`south`...), поворот по оси (`roll of ...` → `0`..`3`), конкретное свойство (`property \"powered\" of ...`) или все свойства строкой (`properties of ...` → `facing=north,powered=true`).",
+      en: "Returns blockstate property values: facing direction (`facing of ...` → `north`/`south`...), axis roll (`roll of ...` → `0`..`3`), a named property (`property \"powered\" of ...`), or all properties (`properties of ...` → `facing=north,powered=true`)."
+    },
+    example: {
+      ru: `command /binfo:
+	set {-f} to facing of targeted block
+	set {-all} to properties of targeted block
+	send "&7Facing: &e%{-f}% &8| &7Props: &f%{-all}%" to player`,
+      en: `command /binfo:
+	set {-f} to facing of targeted block
+	set {-all} to properties of targeted block
+	send "&7Facing: &e%{-f}% &8| &7Props: &f%{-all}%" to player`
+    },
+    since: "1.2.0", related: ["eff-block-properties", "cond-block-properties"]
   },
   {
     id: "struct-consumables-drinks", category: "structures",

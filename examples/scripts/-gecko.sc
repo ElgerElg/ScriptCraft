@@ -1,28 +1,28 @@
 # ==============================================================================
-#  gecko.sc — Полная витрина 3D-движка GeckoLib / Blockbench и РП-механик
-#  Включить: /sc enable gecko   |   Перезагрузить ресурсы: /sc reload resources
-#  Команда-стенд в игре: /gecko (открывает интерактивный 3D-терминал со всеми демо)
+#  gecko.sc — Full showcase of the GeckoLib / Blockbench 3D engine and RP mechanics
+#  Enable: /sc enable gecko   |   Reload resources: /sc reload resources
+#  In-game showcase command: /gecko (opens an interactive 3D terminal with all demos)
 #
-#  Что демонстрирует этот единый скрипт:
-#   1. Кастомные 3D-мобы, боссы и турели без лимита слотов (define entity)
-#   2. Анимированное 3D-оружие и предметы (define item + play item animation)
-#   3. 3D-броня и РП-одежда с привязкой к костям и PlayerAnimator (define armor)
-#   4. Анимированные 3D-блоки и мебель (define block + play block animation)
-#   5. Светящиеся текстуры (_glowmask.png) и партиклы из костей/локаторов
-#   6. Фейковые игроки-NPC со скинами и анимациями PlayerAnimator (spawn npc)
-#   7. 3D-аттачи (Props) к костям игрока и NPC (attach prop — дрон на плечо)
-#   8. Авто-регистрация кастомных звуков .ogg БЕЗ ручного sounds.json
-#   9. Плавные кинематографичные пролёты камеры по сплайну (play cutscene)
+#  What this single script demonstrates:
+#   1. Custom 3D mobs, bosses, and turrets with no slot limit (define entity)
+#   2. Animated 3D weapons and items (define item + play item animation)
+#   3. 3D armor and RP outfits bound to bones and PlayerAnimator (define armor)
+#   4. Animated 3D blocks and furniture (define block + play block animation)
+#   5. Emissive textures (_glowmask.png) and particles from bones/locators
+#   6. Fake player NPCs with skins and PlayerAnimator animations (spawn npc)
+#   7. 3D attachments (Props) to player and NPC bones (attach prop — shoulder drone)
+#   8. Auto-registration of custom .ogg sounds WITHOUT manual sounds.json
+#   9. Smooth cinematic spline camera flythroughs (play cutscene)
 # ==============================================================================
 
 namespace gecko
 
 # ------------------------------------------------------------------------------
-#  1. КАСТОМНЫЕ 3D-МОБЫ, БОССЫ И ТУРЕЛИ (БЕЗ ЛИМИТА СЛОТОВ!) + ПАРТИКЛЫ ИЗ КОСТЕЙ
+#  1. CUSTOM 3D MOBS, BOSSES, AND TURRETS (NO SLOT LIMIT!) + BONE PARTICLES
 # ------------------------------------------------------------------------------
 
 define entity cyber_guardian:
-	name: "&b&lКибер-Страж"
+	name: "&b&lCyber Guardian"
 	ai: hostile
 	model: "gecko:cyber_guardian"
 	texture: "gecko:textures/entity/cyber_guardian.png"
@@ -40,11 +40,11 @@ define entity cyber_guardian:
 	scale: 1.15
 	glow: true
 	particle_bone: "core_locator=end_rod"
-	# Автоматически создаёт предмет gecko:cyber_guardian_spawn_egg с этими HEX-цветами!
+	# Automatically creates gecko:cyber_guardian_spawn_egg with these HEX colors!
 	spawn_egg: "#0F172A #38BDF8"
 
 define entity plasma_turret:
-	name: "&eАвто-Турель «Страж-4»"
+	name: "&eAuto-Turret 'Sentinel-4'"
 	ai: turret
 	model: "gecko:plasma_turret"
 	texture: "gecko:textures/entity/plasma_turret.png"
@@ -61,12 +61,12 @@ define entity plasma_turret:
 	spawn_egg: "#422006 #FACC15"
 
 # ------------------------------------------------------------------------------
-#  2. АНИМИРОВАННОЕ 3D-ОРУЖИЕ (DEFINE ITEM + .GEO.JSON + _GLOWMASK.PNG)
+#  2. ANIMATED 3D WEAPONS (DEFINE ITEM + .GEO.JSON + _GLOWMASK.PNG)
 # ------------------------------------------------------------------------------
 
 define item plasma_rifle:
-	name: "&bПлазменная винтовка МК-II"
-	lore: "&7Зажми ПКМ — прицеливание и заряд ядра\n&7Отпусти ПКМ — плазменный выстрел с отдачей\n&71-е лицо: GeckoLib | 3-е лицо: PlayerAnimator"
+	name: "&bPlasma Rifle MK-II"
+	lore: "&7Hold RMB — aim and charge core\n&7Release RMB — plasma shot with recoil\n&71st person: GeckoLib | 3rd person: PlayerAnimator"
 	stack: 1
 	damage: 7
 	model: "gecko:plasma_rifle"
@@ -74,8 +74,8 @@ define item plasma_rifle:
 	animation: "gecko:plasma_rifle"
 	idle_animation: "idle"
 	scale: 1.0
-	# Двойная анимация зажатия ПКМ (v1.2.0):
-	# игрок видит 3D-прицеливание винтовки от 1-го лица, а остальные — стойку стрелка через PlayerAnimator!
+	# Dual hold-RMB animation (v1.2.0):
+	# the player sees the 3D rifle aiming in 1st person, while others see a shooter stance via PlayerAnimator!
 	hold: true
 	hold_geo_animation: "aim"
 	hold_geo_view: first_person
@@ -84,37 +84,37 @@ define item plasma_rifle:
 	release_geo_animation: "shoot"
 
 # ------------------------------------------------------------------------------
-#  3. 3D-БРОНЯ И КОСМЕТИКА (СИНХРОНИЗАЦИЯ С КОСТЯМИ ИГРОКА И PLAYERANIMATOR)
+#  3. 3D ARMOR AND COSMETICS (SYNCED WITH PLAYER BONES AND PLAYERANIMATOR)
 # ------------------------------------------------------------------------------
 
 define armor exo_helmet:
-	name: "&bЭкзо-шлем «Авангард»"
+	name: "&bExo-Helmet 'Vanguard'"
 	slot: helmet
 	defense: 4
 	toughness: 2.0
-	lore: "&7Светящийся визор (_glowmask.png)\n&7Повторяет повороты головы в РП-эмоциях"
+	lore: "&7Glowing visor (_glowmask.png)\n&7Follows head rotation in RP emotes"
 	model: "gecko:exo_armor"
 	texture: "gecko:textures/armor/exo_armor.png"
 	animation: "gecko:exo_armor"
 	idle_animation: "idle"
 
 define armor exo_chestplate:
-	name: "&bЭкзо-кираса с реактором"
+	name: "&bReactor Exo-Chestplate"
 	slot: chestplate
 	defense: 8
 	toughness: 3.0
-	lore: "&7Пульсирующий спинной реактор\n&7Синхронизация рук с PlayerAnimator"
+	lore: "&7Pulsing dorsal reactor\n&7Arm sync with PlayerAnimator"
 	model: "gecko:exo_armor"
 	texture: "gecko:textures/armor/exo_armor.png"
 	animation: "gecko:exo_armor"
 	idle_animation: "idle"
 
 # ------------------------------------------------------------------------------
-#  4. АНИМИРОВАННЫЙ 3D-БЛОК / МЕБЕЛЬ (DEFINE BLOCK + .GEO.JSON)
+#  4. ANIMATED 3D BLOCK / FURNITURE (DEFINE BLOCK + .GEO.JSON)
 # ------------------------------------------------------------------------------
 
 define block holo_terminal:
-	name: "&3Голографический терминал"
+	name: "&3Holographic Terminal"
 	hardness: 3.0
 	resistance: 8.0
 	light: 12
@@ -128,25 +128,25 @@ define block holo_terminal:
 	scale: 1.0
 
 # ------------------------------------------------------------------------------
-#  ИНТЕРАКТИВ: СТРЕЛЬБА ИЗ 3D-ВИНТОВКИ И ОТКРЫТИЕ 3D-ТЕРМИНАЛА
+#  INTERACTION: FIRING THE 3D RIFLE AND OPENING THE 3D TERMINAL
 # ------------------------------------------------------------------------------
 
 on right click:
-	# 1) Если кликнули по 3D-блоку holo_terminal — крутим его куб и открываем меню
+	# 1) If clicking the 3D holo_terminal block — spin its cube and open the menu
 	if "%block%" is "gecko:holo_terminal":
 		cancel event
 		play block animation "activate" at targeted block once speed 1.2
-		# Кастомный .ogg звук из assets/gecko/sounds/terminal_boot.ogg БЕЗ sounds.json!
+		# Custom .ogg sound from assets/gecko/sounds/terminal_boot.ogg WITHOUT sounds.json!
 		play sound gecko:terminal_boot at location of targeted block with volume 0.9 pitch 1.0
 		spawn particle end_rod at player count 14 speed 0.04
 		GeckoOpenHub(player)
 		stop
 
-	# 2) Зажатие и отпускание ПКМ с 3D-винтовкой plasma_rifle: заряд ядра и мощный выстрел!
+	# 2) Hold and release RMB with the 3D plasma_rifle: charge core and fire a powerful shot!
 on using "gecko:plasma_rifle":
 	if %use_ticks% is 10:
 		play sound block.beacon.ambient to player with volume 0.6 pitch 1.6
-		send action bar "&b⚡ Плазменное ядро заряжено — отпустите ПКМ для залпа!" to player
+		send action bar "&b⚡ Plasma core charged — release RMB to fire!" to player
 
 on stop using "gecko:plasma_rifle":
 	play sound gecko:plasma_shot at player with volume 0.9 pitch 1.05
@@ -161,21 +161,21 @@ on stop using "gecko:plasma_rifle":
 			spawn particle end_rod at player count 10 speed 0.07
 
 # ------------------------------------------------------------------------------
-#  6. ДИАЛОГИ И ЭМОЦИИ ФЕЙКОВОГО ИГРОКА-NPC (2.1)
+#  6. FAKE PLAYER NPC DIALOGUES AND EMOTES (2.1)
 # ------------------------------------------------------------------------------
 
 on npc click "commander":
 	make npc "commander" look at player
 	play npc animation "gecko:npc_salute" on npc "commander" speed 1.0
 	play sound gecko:terminal_boot to player with volume 0.7 pitch 1.2
-	send "&b[Командор Векс] &fЗдравия желаю, &e%player%&f! Держи 3D-снаряжение или жми &b/gecko&f!" to player
+	send "&b[Commander Vex] &fAt ease, &e%player%&f! Grab your 3D gear or run &b/gecko&f!" to player
 
 on npc attack "commander":
 	play npc animation "gecko:npc_wave" on npc "commander" speed 1.2
-	send action bar "&eКомандор Векс: &fЭй, полегче с плазмой, боец!" to player
+	send action bar "&eCommander Vex: &fHey, easy with that plasma, soldier!" to player
 
 # ------------------------------------------------------------------------------
-#  ГЛАВНАЯ КОМАНДА СТЕНДА: /gecko [menu|kit|boss|turret|npc|drone|cutscene|clear]
+#  MAIN SHOWCASE COMMAND: /gecko [menu|kit|boss|turret|npc|drone|cutscene|clear]
 # ------------------------------------------------------------------------------
 
 command /gecko [text]:
@@ -205,31 +205,31 @@ command /gecko [text]:
 	if arg-1 is "clear":
 		GeckoClearAll(player)
 		stop
-	send "&bИспользование: &f/gecko [menu | kit | boss | turret | npc | drone | cutscene | clear]" to player
+	send "&bUsage: &f/gecko [menu | kit | boss | turret | npc | drone | cutscene | clear]" to player
 
 # ------------------------------------------------------------------------------
-#  ФУНКЦИИ ВИТРИНЫ И ИНТЕРАКТИВНОЕ 3D-МЕНЮ
+#  SHOWCASE FUNCTIONS AND INTERACTIVE 3D MENU
 # ------------------------------------------------------------------------------
 
 function GeckoOpenHub(p: player):
-	open screen "Терминал GeckoLib 3D" to p:
+	open screen "GeckoLib 3D Terminal" to p:
 		box at 0 0 size 336x204 anchor center color #E80B1220 border #FF38BDF8 radius 8 layer 0
 		box at 0 -84 size 336x26 anchor center color #660EA5E9 radius 8 layer 1
-		text "&b&l◈ SCRIPTCRAFT × GECKOLIB 3D СТЕНД" at 0 -88 anchor center shadow layer 2
+		text "&b&l◈ SCRIPTCRAFT × GECKOLIB 3D SHOWCASE" at 0 -88 anchor center shadow layer 2
 
-		# Живой 3D-рендер кастомного .geo.json босса прямо внутри GUI!
+		# Live 3D render of a custom .geo.json boss right inside the GUI!
 		box at -98 8 size 118x136 anchor center color #88090D16 border #FF1E293B radius 6 layer 1
-		text "&73D-превью босса" at -98 -52 anchor center layer 2
+		text "&73D Boss Preview" at -98 -52 anchor center layer 2
 		entity "gecko:cyber_guardian" at -98 56 scale 34 anchor center spin right speed 28 layer 3
 
-		# Кнопки демонстрации каждого из 9 пунктов
-		button "&b⚔ Выдать 3D-набор (оружие + броня + блок)" at 64 -46 size 192x20 anchor center run GeckoGiveKit(player) tooltip "&7Выдаёт:%nl%&f• 3D Плазменную винтовку%nl%&f• 3D Экзо-шлем и Экзо-кирасу%nl%&f• 3D Голографический терминал"
-		button "&c☠ Призвать 3D-Босса «Кибер-Страж»" at 64 -22 size 192x20 anchor center run GeckoSpawnBoss(player) tooltip "&7Кастомный моб без лимита слотов!%nl%&7Светящееся ядро + партиклы из локатора"
-		button "&e⚙ Поставить 3D-Турель (AI: turret)" at 64 2 size 192x20 anchor center run GeckoSpawnTurret(player) tooltip "&7Автоматически наводится на монстров%nl%&7и проигрывает анимацию отдачи стволов"
-		button "&a👤 Создать РП-NPC «Командор Векс»" at 64 26 size 192x20 anchor center run GeckoSpawnCommander(player) tooltip "&7Фейковый игрок со скином, 3D-бронёй%nl%&7и эмоциями PlayerAnimator по ПКМ!"
-		button "&d🛸 Дрон на плечо (3D-Prop)" at 14 50 size 92x20 anchor center run GeckoToggleDrone(player) keep open tooltip "&7Привязывает 3D-модель дрона к кости body"
-		button "&3🎬 Катсцена (пролёт)" at 114 50 size 92x20 anchor center run GeckoPlayCutscene(player) tooltip "&7Плавный пролёт камеры по сплайну вокруг вас"
-		button "&7✖ Очистить мобов / NPC / пропы" at 64 76 size 192x18 anchor center run GeckoClearAll(player) keep open
+		# Demo buttons for each of the 9 features
+		button "&b⚔ Give 3D Kit (weapon + armor + block)" at 64 -46 size 192x20 anchor center run GeckoGiveKit(player) tooltip "&7Gives:%nl%&f• 3D Plasma Rifle%nl%&f• 3D Exo-Helmet and Exo-Chestplate%nl%&f• 3D Holographic Terminal"
+		button "&c☠ Summon 3D Boss 'Cyber Guardian'" at 64 -22 size 192x20 anchor center run GeckoSpawnBoss(player) tooltip "&7Custom mob with no slot limit!%nl%&7Glowing core + locator particles"
+		button "&e⚙ Place 3D Turret (AI: turret)" at 64 2 size 192x20 anchor center run GeckoSpawnTurret(player) tooltip "&7Automatically targets monsters%nl%&7and plays barrel recoil animation"
+		button "&a👤 Spawn RP-NPC 'Commander Vex'" at 64 26 size 192x20 anchor center run GeckoSpawnCommander(player) tooltip "&7Fake player with skin, 3D armor%nl%&7and PlayerAnimator emotes on RMB!"
+		button "&d🛸 Shoulder Drone (3D Prop)" at 14 50 size 92x20 anchor center run GeckoToggleDrone(player) keep open tooltip "&7Attaches a 3D drone model to the body bone"
+		button "&3🎬 Cutscene (Flythrough)" at 114 50 size 92x20 anchor center run GeckoPlayCutscene(player) tooltip "&7Smooth spline camera flythrough around you"
+		button "&7✖ Clear Mobs / NPCs / Props" at 64 76 size 192x18 anchor center run GeckoClearAll(player) keep open
 
 function GeckoGiveKit(p: player):
 	give p gecko:plasma_rifle 1
@@ -239,48 +239,48 @@ function GeckoGiveKit(p: player):
 	set slot helmet of p to 1 gecko:exo_helmet
 	set slot chestplate of p to 1 gecko:exo_chestplate
 	play sound gecko:terminal_boot to p with volume 0.9 pitch 1.15
-	send "&b[Gecko 3D] &fВыданы &eПлазменная винтовка&f, &eАвто-яйца призыва&f, &e3D Экзо-броня &fи &eГолографический терминал&f!" to p
+	send "&b[Gecko 3D] &fGiven &ePlasma Rifle&f, &eAuto Spawn Eggs&f, &e3D Exo-Armor &fand &eHolographic Terminal&f!" to p
 
 function GeckoSpawnBoss(p: player):
 	spawn geo entity "gecko:cyber_guardian" at p
 	play geo animation "roar" on last spawned entity once speed 1.0
 	play sound entity.warden.roar at p with volume 0.9 pitch 1.25
 	shake camera of p with intensity 2.2 for 16 ticks
-	send "&c&l[БОСС] &bКибер-Страж &7призван! Обратите внимание на светящееся ядро и частицы end_rod." to p
+	send "&c&l[BOSS] &bCyber Guardian &7summoned! Notice the glowing core and end_rod particles." to p
 
 function GeckoSpawnTurret(p: player):
 	spawn geo turret "gecko:plasma_turret" at p
 	play sound gecko:terminal_boot at p with volume 0.9 pitch 1.3
-	send "&e[Турель] &fАвто-турель установлена! Она сама атакует враждебных мобов в радиусе 14 блоков." to p
+	send "&e[Turret] &fAuto-turret deployed! It automatically attacks hostile mobs within a 14-block radius." to p
 
 function GeckoSpawnCommander(p: player):
-	spawn npc "commander" at p named "&b★ Командор Векс" skin "gecko:textures/skins/commander.png" wide look true
+	spawn npc "commander" at p named "&b★ Commander Vex" skin "gecko:textures/skins/commander.png" wide look true
 	equip npc "commander" with chestplate gecko:exo_chestplate
 	equip npc "commander" with mainhand gecko:plasma_rifle
-	# Можно даже прицепить 3D-проп к кости самого фейкового NPC!
+	# You can even attach a 3D prop to a fake NPC's bone!
 	attach prop "npc_drone" model "gecko:shoulder_drone" animation "hover" to body of npc "commander" offset 6 5 2 scale 0.75
 	play npc animation "gecko:npc_salute" on npc "commander" speed 1.0
 	play sound gecko:terminal_boot at p with volume 0.8 pitch 1.1
-	send "&a[NPC] &fКомандор Векс на посту! Нажмите по нему &eПКМ &fдля диалога и РП-воинского приветствия." to p
+	send "&a[NPC] &fCommander Vex reporting for duty! &eRight-click &fhim for dialogue and an RP salute." to p
 
 function GeckoToggleDrone(p: player):
 	if {-gecko_drone::%p%} is set:
 		detach prop "drone" from p
 		delete {-gecko_drone::%p%}
-		send action bar "&7🛸 Плечевой 3D-дрон отключён" to p
+		send action bar "&7🛸 Shoulder 3D drone disabled" to p
 	else:
 		set {-gecko_drone::%p%} to 1
-		# 7. Аттач 3D-модели с постоянной анимацией винтов прямо к кости body игрока!
+		# 7. Attach a 3D model with continuous rotor animation directly to the player's body bone!
 		attach prop "drone" model "gecko:shoulder_drone" texture "gecko:textures/entity/shoulder_drone.png" animation "hover" to body of p offset -6 5 2 scale 0.85
 		play sound gecko:terminal_boot to p with volume 0.8 pitch 1.4
-		send action bar "&d🛸 3D-дрон прикреплён к плечу! Нажмите F5, чтобы увидеть его в движении" to p
+		send action bar "&d🛸 3D drone attached to shoulder! Press F5 to see it in motion" to p
 
 function GeckoPlayCutscene(p: player):
 	close screen of p
 	fade screen of p to #000000 in 5 stay 4 out 10 ticks
 	play sound gecko:terminal_boot to p with volume 0.9 pitch 0.9
-	send title "&3&lКАТСЦЕНА" with subtitle "&7Плавный пролёт по сплайну Catmull-Rom" to p
-	# 9. Плавный облёт вокруг игрока на 360° с авто-фокусом взгляда на игрока!
+	send title "&3&lCUTSCENE" with subtitle "&7Smooth Catmull-Rom spline flythrough" to p
+	# 9. Smooth 360° orbit around the player with automatic gaze focus on the player!
 	play cutscene for p points "~0 ~2.2 ~5.5; ~5.2 ~3.6 ~1.5; ~1.5 ~4.0 ~-5.2; ~-5.0 ~2.8 ~-1.0; ~0 ~1.9 ~4.2" for 6 seconds looking at p
 
 function GeckoClearAll(p: player):
@@ -289,4 +289,4 @@ function GeckoClearAll(p: player):
 	clear props of p
 	delete {-gecko_drone::%p%}
 	stop cutscene for p
-	send "&7[Gecko 3D] Все 3D-сущности, фейковые NPC и аттачи очищены." to p
+	send "&7[Gecko 3D] All 3D entities, fake NPCs, and attachments cleared." to p

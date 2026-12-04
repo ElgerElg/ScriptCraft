@@ -1,12 +1,12 @@
 # ==========================================================
-#  dino.sc — Chrome Dino Runner в GUI ScriptCraft
-#  Команда: /dino
-#  Управление:
-#    Space / W / Up  — прыжок (или рестарт после Game Over)
-#    S / Down        — присесть (уклонение от птеродактиля) / быстрое падение
-#    P               — пауза
-#    R               — перезапуск
-#  Текстуры: скопируйте папку assets/dino/textures/gui/ в scriptcraft/resources/
+#  dino.sc — Chrome Dino Runner in ScriptCraft GUI
+#  Command: /dino
+#  Controls:
+#    Space / W / Up  — jump (or restart after Game Over)
+#    S / Down        — duck (dodge pterodactyls) / fast fall
+#    P               — pause
+#    R               — restart
+#  Textures: copy the assets/dino/textures/gui/ folder into scriptcraft/resources/
 # ==========================================================
 
 on load:
@@ -21,7 +21,7 @@ on screen close "Dino":
 command /dino:
 	DinoStart(player)
 
-# --- Управление с клавиатуры внутри экрана "Dino" ---
+# --- Keyboard controls inside the "Dino" screen ---
 
 on key space in screen "Dino":
 	DinoJumpOrRestart(player)
@@ -50,7 +50,7 @@ on key p in screen "Dino":
 on key r in screen "Dino":
 	DinoStart(player)
 
-# --- Игровой цикл (20 FPS) ---
+# --- Game loop (20 FPS) ---
 
 every 1 tick:
 	loop all players:
@@ -60,7 +60,7 @@ every 1 tick:
 			else:
 				DinoCleanup(loop-player)
 
-# --- Основные функции ---
+# --- Core functions ---
 
 function DinoCleanup(p: player):
 	delete {-dino-active::%p%}
@@ -104,15 +104,15 @@ function DinoStart(p: player):
 		image "dino:textures/gui/cactus_tall.png" at 180 31 size 16x32 texture 16x32 anchor center layer 4 id obs_t hidden
 		image "dino:textures/gui/cactus_double.png" at 180 34 size 28x26 texture 28x26 anchor center layer 4 id obs_d hidden
 		image "dino:textures/gui/ptero1.png" at 180 18 size 24x18 texture 24x18 anchor center layer 4 id obs_p hidden
-		text "&8РЕК. %{dino::best::%p%}%   &00" at 82 -78 anchor center layer 10 id score_txt
-		text "&7Space/W — прыжок  |  S — присесть" at -55 -78 anchor center layer 10 id hint_txt
-		text "&c&lИГРА ОКОНЧЕНА" at 0 -22 anchor center shadow layer 20 id over_title hidden
-		text "&fНажми &eSpace &fили &eR &fдля рестарта" at 0 -6 anchor center shadow layer 20 id over_sub hidden
-		text "&e&lПАУЗА" at 0 -16 anchor center shadow layer 20 id pause_txt hidden
-		button "Прыжок" at -120 86 size 70x20 anchor center run DinoJumpOrRestart(player) keep open tooltip "&eПрыжок &7(Space / W / Up)"
-		button "Рестарт" at -40 86 size 70x20 anchor center run DinoStart(player) keep open tooltip "&aНачать заново &7(R)"
-		button "Пауза" at 40 86 size 70x20 anchor center run DinoTogglePause(player) keep open tooltip "&eПауза / продолжить &7(P)"
-		button "Топ-5" at 120 86 size 70x20 anchor center run DinoShowTop(player) keep open tooltip "&6Таблица рекордов сервера"
+		text "&8HI %{dino::best::%p%}%   &00" at 82 -78 anchor center layer 10 id score_txt
+		text "&7Space/W — jump  |  S — duck" at -55 -78 anchor center layer 10 id hint_txt
+		text "&c&lGAME OVER" at 0 -22 anchor center shadow layer 20 id over_title hidden
+		text "&fPress &eSpace &for &eR &fto restart" at 0 -6 anchor center shadow layer 20 id over_sub hidden
+		text "&e&lPAUSED" at 0 -16 anchor center shadow layer 20 id pause_txt hidden
+		button "Jump" at -120 86 size 70x20 anchor center run DinoJumpOrRestart(player) keep open tooltip "&eJump &7(Space / W / Up)"
+		button "Restart" at -40 86 size 70x20 anchor center run DinoStart(player) keep open tooltip "&aStart over &7(R)"
+		button "Pause" at 40 86 size 70x20 anchor center run DinoTogglePause(player) keep open tooltip "&ePause / resume &7(P)"
+		button "Top 5" at 120 86 size 70x20 anchor center run DinoShowTop(player) keep open tooltip "&6Server leaderboard"
 
 function DinoJumpOrRestart(p: player):
 	if {-dino-active::%p%} is not 1:
@@ -165,9 +165,9 @@ function DinoTogglePause(p: player):
 		show screen element "pause_txt" to p
 
 function DinoShowTop(p: player):
-	send "&6&l=== DINO ТОП-5 ===" to p
+	send "&6&l=== DINO TOP 5 ===" to p
 	if {dino::lb::*} is empty:
-		send "&7Пока нет рекордов. Сыграй первую игру!" to p
+		send "&7No records yet. Play your first game!" to p
 		stop
 	set {-rank} to 0
 	loop {dino::lb::*} sorted descending:
@@ -185,7 +185,7 @@ function DinoTick(p: player):
 	add 1 to {-dino-tick::%p%}
 	set {-t} to {-dino-tick::%p%}
 
-	# Счёт и ускорение
+	# Score and speed scaling
 	set {-prev-score} to floor({-dino-score::%p%})
 	add 0.35 to {-dino-score::%p%}
 	set {-sc} to floor({-dino-score::%p%})
@@ -201,17 +201,17 @@ function DinoTick(p: player):
 			set {-dino-night::%p%} to {-cycle}
 			if {-cycle} is 1:
 				set image of screen element "bg" for p to "dino:textures/gui/bg_night.png"
-				set text of screen element "score_txt" for p to "&7РЕК. %{dino::best::%p%}%   &f%{-sc}%"
+				set text of screen element "score_txt" for p to "&7HI %{dino::best::%p%}%   &f%{-sc}%"
 			else:
 				set image of screen element "bg" for p to "dino:textures/gui/bg_day.png"
-				set text of screen element "score_txt" for p to "&8РЕК. %{dino::best::%p%}%   &0%{-sc}%"
+				set text of screen element "score_txt" for p to "&8HI %{dino::best::%p%}%   &0%{-sc}%"
 		else:
 			if {-dino-night::%p%} is 1:
-				set text of screen element "score_txt" for p to "&7РЕК. %{dino::best::%p%}%   &f%{-sc}%"
+				set text of screen element "score_txt" for p to "&7HI %{dino::best::%p%}%   &f%{-sc}%"
 			else:
-				set text of screen element "score_txt" for p to "&8РЕК. %{dino::best::%p%}%   &0%{-sc}%"
+				set text of screen element "score_txt" for p to "&8HI %{dino::best::%p%}%   &0%{-sc}%"
 
-	# Облака (параллакс)
+	# Clouds (parallax)
 	set {-c1} to {-dino-cloud1::%p%} - 0.6
 	if {-c1} < -142:
 		set {-c1} to 142
@@ -224,7 +224,7 @@ function DinoTick(p: player):
 	set {-dino-cloud2::%p%} to {-c2}
 	set position of screen element "cloud2" for p to {-c2} -38
 
-	# Физика прыжка динозаврика
+	# Dino jump physics
 	set {-dy} to {-dino-y::%p%}
 	set {-vy} to {-dino-vy::%p%}
 	if {-dy} < 34 or {-vy} < 0:
@@ -240,7 +240,7 @@ function DinoTick(p: player):
 		set {-dino-vy::%p%} to {-vy}
 		set position of screen element "dino" for p to -112 {-dy}
 	else:
-		# Анимация бега / приседания каждые 3 тика
+		# Run / duck animation every 3 ticks
 		set {-anim} to floor({-t} / 3) % 2
 		if {-dino-duck::%p%} is 1:
 			if {-anim} is 0:
@@ -253,7 +253,7 @@ function DinoTick(p: player):
 			else:
 				set image of screen element "dino" for p to "dino:textures/gui/dino_run2.png"
 
-	# Движение препятствий
+	# Obstacle movement
 	if {-dino-obs-s-on::%p%} is 1:
 		set {-ox} to {-dino-obs-s-x::%p%} - {-spd}
 		if {-ox} < -152:
@@ -296,12 +296,12 @@ function DinoTick(p: player):
 			else:
 				set image of screen element "obs_p" for p to "dino:textures/gui/ptero2.png"
 
-	# Спавн новых препятствий
+	# Spawn new obstacles
 	remove 1 from {-dino-spawn-cd::%p%}
 	if {-dino-spawn-cd::%p%} <= 0:
 		DinoTrySpawn(p, {-sc})
 
-	# Проверка столкновений (AABB с мягким допуском)
+	# Collision check (forgiving AABB)
 	DinoCheckHit(p)
 
 function DinoTrySpawn(p: player, sc: number):
@@ -349,7 +349,7 @@ function DinoTrySpawn(p: player, sc: number):
 		set {-dino-spawn-cd::%p%} to 6
 
 function DinoCheckHit(p: player):
-	# Хитбокс динозаврика (смягчённый на 3px)
+	# Dino hitbox (forgiven by 3px)
 	set {-dl} to -121
 	set {-dr} to -103
 	if {-dino-duck::%p%} is 1 and {-dino-y::%p%} >= 33.5:
@@ -397,5 +397,5 @@ function DinoGameOver(p: player):
 	if {-sc} > {dino::best::%p%}:
 		set {dino::best::%p%} to {-sc}
 		set {dino::lb::%p%} to {-sc}
-		set text of screen element "over_sub" for p to "&6Новый рекорд: &e%{-sc}%&f! (Space / R)"
+		set text of screen element "over_sub" for p to "&6New high score: &e%{-sc}%&f! (Space / R)"
 		play sound ui.toast.challenge_complete to p with volume 0.6 pitch 1.1

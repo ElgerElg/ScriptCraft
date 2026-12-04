@@ -234,7 +234,14 @@ public final class StudioAutocomplete {
         eff("push targeted entity away from player with force $0", "push <сущность> away from|towards <цель> with force <N>", "оттолкнуть / притянуть", "push entity away from towards");
         eff("set velocity of player to $0 1 0", "set velocity of <цель> to <vx> <vy> <vz>", "задать вектор скорости", "set velocity vector motion");
         eff("spawn entity \"minecraft:$0\" at player", "spawn entity \"<id>\" at <локация>", "призвать сущность", "spawn entity mob summon named health equipment");
-        eff("set block at $0 to stone", "set block at <x y z | локация> to <блок>", "поставить блок", "set block fill world");
+        eff("set block at $0 to stone", "set block at <x y z | локация> to <блок> [with properties \"...\" and nbt \"...\"]", "поставить блок (свойства и NBT)", "set block properties state nbt fill world");
+        eff("set facing of targeted block to $0", "set facing of <targeted block | block at ...> to <north|south|east|west|up|down>", "повернуть блок (facing)", "set facing direction rotate block");
+        eff("set powered of targeted block to $0", "set powered|lit|open|waterlogged|half|roll of <targeted block | block at ...> to <значение>", "изменить свойство блока", "set powered lit open waterlogged half face axis part roll block");
+        eff("set property \"$0\" of targeted block to true", "set property \"<имя>\" of <targeted block | block at ...> to <значение>", "изменить любое свойство блока", "set property state of targeted block at");
+        eff("set properties of targeted block to \"$0\"", "set properties of <targeted block | block at ...> to \"k=v,...\"", "задать сразу несколько свойств блока", "set properties state of targeted block");
+        eff("toggle targeted block", "toggle [property \"...\"] of <targeted block | block at ...>", "переключить дверь/рычаг/лампу", "toggle property open powered lit block");
+        eff("rotate targeted block", "rotate <targeted block | block at ...>", "повернуть блок по часовой", "rotate targeted block facing roll");
+        eff("merge block nbt of targeted block to \"$0\"", "set|merge block nbt of <targeted block | block at ...> to \"{...}\"", "задать/дополнить NBT блока", "set merge block nbt entity");
         eff("set camouflage of targeted block to $0", "set camouflage of <targeted block | block at ...> to <блок> [face 0..5]", "замаскировать динамический блок", "set camouflage mimic disguise dynamic block хамелеон камуфляж");
         eff("reset camouflage of targeted block", "reset camouflage of <targeted block | block at ...>", "сбросить камуфляж блока", "reset clear camouflage mimic dynamic block");
         eff("set redstone power of targeted block to $0", "set redstone power of <targeted block | block at ...> to <0..15>", "задать редстоун-сигнал блока", "set redstone power signal block редстоун сигнал");
@@ -359,6 +366,10 @@ public final class StudioAutocomplete {
         expr("block at $0", "block at <локация>", "id блока в точке", "block highest y at location vector");
         expr("camouflage of targeted block", "камуфляж динамического блока (или none)", "camouflage mimic disguise of targeted block at");
         expr("redstone power of targeted block", "текущий редстоун-сигнал блока (0..15)", "redstone power signal of targeted block at");
+        expr("facing of targeted block", "направление блока (north/south/east/west...)", "facing direction of targeted block at");
+        expr("roll of targeted block", "крен блока вокруг оси (0..3)", "roll of targeted block at");
+        expr("property \"$0\" of targeted block", "значение свойства блока", "property state properties of targeted block at");
+        expr("properties of targeted block", "все свойства состояния блока (k=v,...)", "properties state of targeted block at");
         expr("tps", "текущий TPS сервера (до 20.0)", "tps mspt server max online players motd");
         expr("time of world", "игровое время мира (0..24000)", "time formatted hhmm day weather difficulty seed of world");
         expr("weather of world", "погода (clear / rain / thunder)", "weather of world");

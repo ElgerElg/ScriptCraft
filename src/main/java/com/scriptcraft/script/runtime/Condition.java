@@ -344,6 +344,34 @@ public interface Condition {
         }
     }
 
+    /** block is [not] powered|lit|open|waterlogged|solid */
+    record BlockPropertyFlag(Expression locExpr, String propName, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            BlockStateHelper.LevelPos lp = BlockStateHelper.resolveBlockLocation(locExpr, ctx);
+            if (lp == null) {
+                return negate;
+            }
+            boolean flag = "solid".equals(propName)
+                    ? BlockStateHelper.isBooleanPropertyTrue(lp.level(), lp.pos(), "collision")
+                    : BlockStateHelper.isBooleanPropertyTrue(lp.level(), lp.pos(), propName);
+            return flag != negate;
+        }
+    }
+
+    /** block has [no] property <name> */
+    record BlockHasProperty(Expression locExpr, Expression propExpr, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            BlockStateHelper.LevelPos lp = BlockStateHelper.resolveBlockLocation(locExpr, ctx);
+            if (lp == null) {
+                return negate;
+            }
+            boolean has = BlockStateHelper.hasProperty(lp.level(), lp.pos(), Expression.toText(propExpr.evaluate(ctx)));
+            return has != negate;
+        }
+    }
+
     /**
      * Условие верно, если оно верно для каждого игрока цели.
      * Никого нет — условие ложно (и для "is", и для "is not"): оффлайн — это не "не крадётся".

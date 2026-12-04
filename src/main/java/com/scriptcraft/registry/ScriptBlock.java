@@ -264,7 +264,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         }
     }
 
-    private void placeGeoColliders(Level level, BlockPos pos, BlockState state, BlockDefinition def) {
+    public void placeGeoColliders(Level level, BlockPos pos, BlockState state, BlockDefinition def) {
         Direction dir = def.rotatable() ? state.getValue(FACING) : Direction.NORTH;
         int roll = (def.roll() && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) ? sbe.roll() : 0;
         GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(def, dir, roll);
@@ -281,7 +281,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         }
     }
 
-    private void removeGeoColliders(Level level, BlockPos pos, BlockState state, BlockDefinition def) {
+    public void removeGeoColliders(Level level, BlockPos pos, BlockState state, BlockDefinition def) {
         Direction dir = def.rotatable() ? state.getValue(FACING) : Direction.NORTH;
         int roll = (def.roll() && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) ? sbe.roll() : 0;
         GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(def, dir, roll);
