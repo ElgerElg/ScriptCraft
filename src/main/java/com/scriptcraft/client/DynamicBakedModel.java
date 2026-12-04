@@ -287,7 +287,7 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
 
         if (!addedFromJson && BlockDefinition.SHAPE_SLOPE.equals(def.shape())) {
             int part = state.hasProperty(ScriptBlock.PART) ? state.getValue(ScriptBlock.PART) : 0;
-            float angle = part == ScriptBlockShapes.PART_TOP ? -45.0f : 45.0f;
+            float angle = part == ScriptBlockShapes.PART_TOP ? 45.0f : -45.0f;
             Vector3f from = new Vector3f(0f, -3.314f, 7.95f);
             Vector3f to = new Vector3f(16f, 19.314f, 8.05f);
             BlockElementRotation elemRot = new BlockElementRotation(
