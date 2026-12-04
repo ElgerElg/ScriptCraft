@@ -597,10 +597,22 @@ public final class ScriptParser {
                     }
                     boolean dynamic = boolProp(props, "dynamic") || boolProp(props, "mimic") || boolProp(props, "chameleon");
                     String dynamicClick = BlockDefinition.parseDynamicClick(props.getOrDefault("dynamic_click", props.get("mimic_click")));
+                    String geoModel = props.getOrDefault("model", props.get("geo_model"));
+                    String geoAnim = props.getOrDefault("animation", props.get("animations"));
                     String hitbox = props.getOrDefault("hitbox", props.getOrDefault("bounds", props.get("shape_box")));
-                    if ((hitbox == null || hitbox.isBlank())
+                    boolean isGeoSpec = geoModel != null && !geoModel.isBlank()
+                            && (geoModel.toLowerCase(Locale.ROOT).contains(".geo.json")
+                                || geoModel.toLowerCase(Locale.ROOT).contains("geo/")
+                                || geoModel.toLowerCase(Locale.ROOT).startsWith("geo:")
+                                || (geoAnim != null && !geoAnim.isBlank()));
+                    boolean explicitFalseAutoHitbox =
+                            (props.containsKey("auto_hitbox") && !boolProp(props, "auto_hitbox"))
+                            || (props.containsKey("geo_hitbox") && !boolProp(props, "geo_hitbox"))
+                            || (props.containsKey("model_hitbox") && !boolProp(props, "model_hitbox"));
+                    if ((hitbox == null || hitbox.isBlank()) && !explicitFalseAutoHitbox
                             && (boolProp(props, "auto_hitbox") || boolProp(props, "auto_bounds")
-                                || boolProp(props, "geo_hitbox") || boolProp(props, "model_hitbox"))) {
+                                || boolProp(props, "geo_hitbox") || boolProp(props, "model_hitbox")
+                                || (isGeoSpec && BlockDefinition.SHAPE_CUBE.equals(shape)))) {
                         hitbox = "auto";
                     }
                     String baseTex = props.getOrDefault("base_texture", props.get("texture"));
@@ -610,8 +622,6 @@ public final class ScriptParser {
                     String sound = props.getOrDefault("sound", "stone").toLowerCase(Locale.ROOT);
                     int light = (int) floatProp(props, "light", 0);
                     boolean reqTool = boolProp(props, "requires_tool");
-                    String geoModel = props.getOrDefault("model", props.get("geo_model"));
-                    String geoAnim = props.getOrDefault("animation", props.get("animations"));
                     String idleAnim = props.getOrDefault("idle_animation", props.get("idle"));
                     float geoScale = floatProp(props, "scale", 1.0f);
                     String lore = props.get("lore");
