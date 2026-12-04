@@ -1,6 +1,10 @@
 package com.scriptcraft.client;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.scriptcraft.ScriptCraft;
+import com.scriptcraft.registry.JsonModelHitboxExtractor;
 import com.scriptcraft.registry.ScriptBlock;
 import com.scriptcraft.registry.ScriptBlockEntity;
 import com.scriptcraft.registry.ScriptBlockShapes;
@@ -9,6 +13,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.BlockElementFace;
+import net.minecraft.client.renderer.block.model.BlockElementRotation;
 import net.minecraft.client.renderer.block.model.BlockFaceUV;
 import net.minecraft.client.renderer.block.model.FaceBakery;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
@@ -60,11 +65,15 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
     private static final double FACE_EPS = 1.0E-4D;
     private static final int CACHE_LIMIT = 2048;
 
-    private record CacheKey(BlockState state, BlockState source, int face, int paneMask) {
+    private record CacheKey(BlockState state, BlockState source, int face, int paneMask, int roll) {
+    }
+
+    private record RollKey(BlockState state, int roll) {
     }
 
     private final BakedModel base;
     private final Map<CacheKey, QuadGroup> quadCache = new ConcurrentHashMap<>();
+    private final Map<RollKey, QuadGroup> rolledBaseCache = new ConcurrentHashMap<>();
 
     public DynamicBakedModel(BakedModel base) {
         this.base = base;
@@ -87,9 +96,20 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         Integer paneMaskObj = data.get(ScriptBlockEntity.PANE_MASK);
         int paneMask = paneMaskObj != null ? paneMaskObj : (2 | 8);
 
+        Integer rollObj = data.get(ScriptBlockEntity.ROLL_PROP);
+        int roll = rollObj != null ? Math.floorMod(rollObj, 4) : 0;
+
         // Быстрый путь для обычных блоков без камуфляжа и без динамических соединений панели
         if ((mimicId == null || mimicId.isEmpty()) && !isPane) {
-            return base.getQuads(state, side, rand, data, renderType);
+            if (roll == 0) {
+                return base.getQuads(state, side, rand, data, renderType);
+            }
+            if (rolledBaseCache.size() > CACHE_LIMIT) {
+                rolledBaseCache.clear();
+            }
+            QuadGroup rolledGroup = rolledBaseCache.computeIfAbsent(new RollKey(state, roll),
+                    k -> buildRolledBase(def, k.state, k.roll, rand, data));
+            return rolledGroup.get(side);
         }
 
         BlockState sourceState = resolveSourceState(mimicId);
@@ -98,7 +118,15 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             sourceState = state;
         }
         if (sourceState == null) {
-            return base.getQuads(state, side, rand, data, renderType);
+            if (roll == 0) {
+                return base.getQuads(state, side, rand, data, renderType);
+            }
+            if (rolledBaseCache.size() > CACHE_LIMIT) {
+                rolledBaseCache.clear();
+            }
+            QuadGroup rolledGroup = rolledBaseCache.computeIfAbsent(new RollKey(state, roll),
+                    k -> buildRolledBase(def, k.state, k.roll, rand, data));
+            return rolledGroup.get(side);
         }
 
         if (renderType != null && !getRenderTypes(state, rand, data).contains(renderType)) {
@@ -111,8 +139,8 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         if (quadCache.size() > CACHE_LIMIT) {
             quadCache.clear();
         }
-        CacheKey key = new CacheKey(state, sourceState, face, isPane ? paneMask : 0);
-        QuadGroup group = quadCache.computeIfAbsent(key, k -> buildQuads(def, k.state, k.source, k.face, k.paneMask, isPane));
+        CacheKey key = new CacheKey(state, sourceState, face, isPane ? paneMask : 0, roll);
+        QuadGroup group = quadCache.computeIfAbsent(key, k -> buildQuads(def, k.state, k.source, k.face, k.paneMask, isPane, k.roll));
         return group.get(side);
     }
 
@@ -132,11 +160,31 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         return b.defaultBlockState();
     }
 
+    private QuadGroup buildRolledBase(@Nullable BlockDefinition def, BlockState state, int roll,
+                                      RandomSource rand, ModelData data) {
+        QuadGroup group = new QuadGroup();
+        Direction.Axis axis = ScriptBlockShapes.rollAxis(state, def);
+        for (Direction side : Direction.values()) {
+            Direction rotatedSide = rotateDirByAxis(side, axis, roll);
+            for (BakedQuad q : base.getQuads(state, side, rand, data, null)) {
+                group.add(rotatedSide, transformQuad(q, null, axis, roll));
+            }
+        }
+        for (BakedQuad q : base.getQuads(state, null, rand, data, null)) {
+            group.add(null, transformQuad(q, null, axis, roll));
+        }
+        group.freeze();
+        return group;
+    }
+
     private QuadGroup buildQuads(@Nullable BlockDefinition def, BlockState state, BlockState source,
-                                 int face, int paneMask, boolean isPane) {
+                                 int face, int paneMask, boolean isPane, int roll) {
         VoxelShape shape = isPane
                 ? ScriptBlockShapes.getPaneShapeByMask(paneMask)
                 : state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
+        if (roll != 0 && !isPane) {
+            shape = ScriptBlockShapes.rollAround(shape, ScriptBlockShapes.rollAxis(state, def), roll);
+        }
         List<AABB> boxes = shape.toAabbs();
         QuadGroup group = new QuadGroup();
         if (boxes.isEmpty()) {
@@ -176,8 +224,200 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
                 group.add(cull, quad);
             }
         }
+        addRotatedElements(group, def, state, roll, sprites);
         group.freeze();
         return group;
+    }
+
+    private static void addRotatedElements(QuadGroup out, @Nullable BlockDefinition def, BlockState state, int roll,
+                                           TextureAtlasSprite[] sprites) {
+        if (def == null || def.isGeo()) {
+            return;
+        }
+        Direction facing = (def.rotatable() && state.hasProperty(ScriptBlock.FACING))
+                ? state.getValue(ScriptBlock.FACING) : Direction.NORTH;
+        Direction.Axis rollAxis = ScriptBlockShapes.rollAxis(state, def);
+
+        String modelRef = !def.customModel().isEmpty()
+                ? def.customModel()
+                : (def.namespace() + ":block/" + def.path());
+        JsonArray elements = JsonModelHitboxExtractor.resolveElements(modelRef, 0);
+        boolean addedFromJson = false;
+        if (elements != null) {
+            for (JsonElement el : elements) {
+                if (!el.isJsonObject()) continue;
+                JsonObject obj = el.getAsJsonObject();
+                if (!obj.has("rotation") || !obj.get("rotation").isJsonObject()) continue;
+                JsonObject rot = obj.getAsJsonObject("rotation");
+                float angle = rot.has("angle") ? rot.get("angle").getAsFloat() : 0f;
+                if (Math.abs(angle) <= 1e-4f) continue;
+
+                float[] fromArr = vec3(obj.get("from"), 0f);
+                float[] toArr = vec3(obj.get("to"), 16f);
+                float[] origArr = vec3(rot.get("origin"), 8f);
+                String axisStr = rot.has("axis") ? rot.get("axis").getAsString().toLowerCase(java.util.Locale.ROOT) : "y";
+                Direction.Axis rotAxis = switch (axisStr) {
+                    case "x" -> Direction.Axis.X;
+                    case "z" -> Direction.Axis.Z;
+                    default -> Direction.Axis.Y;
+                };
+                boolean rescale = rot.has("rescale") && rot.get("rescale").getAsBoolean();
+
+                Vector3f from = new Vector3f(fromArr[0], fromArr[1], fromArr[2]);
+                Vector3f to = new Vector3f(toArr[0], toArr[1], toArr[2]);
+                BlockElementRotation elemRot = new BlockElementRotation(
+                        new Vector3f(origArr[0] / 16f, origArr[1] / 16f, origArr[2] / 16f),
+                        rotAxis, angle, rescale);
+
+                for (Direction dir : Direction.values()) {
+                    TextureAtlasSprite sprite = sprites[dir.get3DDataValue()];
+                    if (sprite == null) continue;
+                    float[] uv = new float[]{0f, 0f, 16f, 16f};
+                    BlockElementFace elemFace = new BlockElementFace(null, -1, "", new BlockFaceUV(uv, 0));
+                    BakedQuad quad = FACE_BAKERY.bakeQuad(from, to, elemFace, sprite, dir,
+                            BlockModelRotation.X0_Y0, elemRot, false, MODEL_LOC);
+                    if (facing != Direction.NORTH || roll != 0) {
+                        quad = transformQuad(quad, facing, rollAxis, roll);
+                    }
+                    out.add(null, quad);
+                }
+                addedFromJson = true;
+            }
+        }
+
+        if (!addedFromJson && BlockDefinition.SHAPE_SLOPE.equals(def.shape())) {
+            int part = state.hasProperty(ScriptBlock.PART) ? state.getValue(ScriptBlock.PART) : 0;
+            float angle = part == ScriptBlockShapes.PART_TOP ? -45.0f : 45.0f;
+            Vector3f from = new Vector3f(0f, -3.314f, 7.95f);
+            Vector3f to = new Vector3f(16f, 19.314f, 8.05f);
+            BlockElementRotation elemRot = new BlockElementRotation(
+                    new Vector3f(0.5f, 0.5f, 0.5f), Direction.Axis.X, angle, false);
+            for (Direction dir : Direction.values()) {
+                TextureAtlasSprite sprite = sprites[dir.get3DDataValue()];
+                if (sprite == null) continue;
+                float[] uv = new float[]{0f, 0f, 16f, 16f};
+                BlockElementFace elemFace = new BlockElementFace(null, -1, "", new BlockFaceUV(uv, 0));
+                BakedQuad quad = FACE_BAKERY.bakeQuad(from, to, elemFace, sprite, dir,
+                        BlockModelRotation.X0_Y0, elemRot, false, MODEL_LOC);
+                if (facing != Direction.NORTH || roll != 0) {
+                    quad = transformQuad(quad, facing, rollAxis, roll);
+                }
+                out.add(null, quad);
+            }
+        }
+    }
+
+    private static float[] vec3(@Nullable JsonElement el, float defVal) {
+        if (el == null || !el.isJsonArray()) return new float[]{defVal, defVal, defVal};
+        JsonArray arr = el.getAsJsonArray();
+        return new float[]{
+                arr.size() > 0 && arr.get(0).isJsonPrimitive() ? arr.get(0).getAsFloat() : defVal,
+                arr.size() > 1 && arr.get(1).isJsonPrimitive() ? arr.get(1).getAsFloat() : defVal,
+                arr.size() > 2 && arr.get(2).isJsonPrimitive() ? arr.get(2).getAsFloat() : defVal
+        };
+    }
+
+    private static BakedQuad transformQuad(BakedQuad src, @Nullable Direction facingFromNorth,
+                                           Direction.Axis rollAxis, int roll) {
+        int[] v = src.getVertices().clone();
+        float[] pos = new float[3];
+        for (int i = 0; i < 4; i++) {
+            int off = i * 8;
+            pos[0] = Float.intBitsToFloat(v[off]);
+            pos[1] = Float.intBitsToFloat(v[off + 1]);
+            pos[2] = Float.intBitsToFloat(v[off + 2]);
+            if (facingFromNorth != null && facingFromNorth != Direction.NORTH) {
+                rotatePointFromNorth(pos, facingFromNorth);
+            }
+            for (int r = 0; r < roll; r++) {
+                rollPointOnce(pos, rollAxis);
+            }
+            v[off] = Float.floatToRawIntBits(pos[0]);
+            v[off + 1] = Float.floatToRawIntBits(pos[1]);
+            v[off + 2] = Float.floatToRawIntBits(pos[2]);
+
+            int packedNorm = v[off + 7];
+            if (packedNorm != 0) {
+                float[] n = new float[]{
+                        ((byte) (packedNorm & 0xFF)) / 127.0f,
+                        ((byte) ((packedNorm >> 8) & 0xFF)) / 127.0f,
+                        ((byte) ((packedNorm >> 16) & 0xFF)) / 127.0f
+                };
+                if (facingFromNorth != null && facingFromNorth != Direction.NORTH) {
+                    rotateNormalFromNorth(n, facingFromNorth);
+                }
+                for (int r = 0; r < roll; r++) {
+                    rollNormalOnce(n, rollAxis);
+                }
+                int nx = Math.max(-127, Math.min(127, Math.round(n[0] * 127.0f))) & 0xFF;
+                int ny = Math.max(-127, Math.min(127, Math.round(n[1] * 127.0f))) & 0xFF;
+                int nz = Math.max(-127, Math.min(127, Math.round(n[2] * 127.0f))) & 0xFF;
+                v[off + 7] = (packedNorm & 0xFF000000) | (nz << 16) | (ny << 8) | nx;
+            }
+        }
+        Direction dir = src.getDirection();
+        if (facingFromNorth != null && facingFromNorth != Direction.NORTH) {
+            dir = rotateDirFromNorth(dir, facingFromNorth);
+        }
+        dir = rotateDirByAxis(dir, rollAxis, roll);
+        return new BakedQuad(v, src.getTintIndex(), dir, src.getSprite(), src.isShade());
+    }
+
+    private static void rotatePointFromNorth(float[] p, Direction dir) {
+        float x = p[0], y = p[1], z = p[2];
+        switch (dir) {
+            case SOUTH -> { p[0] = 1f - x; p[2] = 1f - z; }
+            case EAST -> { p[0] = 1f - z; p[2] = x; }
+            case WEST -> { p[0] = z; p[2] = 1f - x; }
+            case UP -> { p[1] = 1f - z; p[2] = y; }
+            case DOWN -> { p[1] = z; p[2] = 1f - y; }
+            default -> {}
+        }
+    }
+
+    private static void rollPointOnce(float[] p, Direction.Axis axis) {
+        float x = p[0], y = p[1], z = p[2];
+        switch (axis) {
+            case X -> { p[1] = 1f - z; p[2] = y; }
+            case Y -> { p[0] = 1f - z; p[2] = x; }
+            case Z -> { p[0] = 1f - y; p[1] = x; }
+        }
+    }
+
+    private static void rotateNormalFromNorth(float[] n, Direction dir) {
+        float x = n[0], y = n[1], z = n[2];
+        switch (dir) {
+            case SOUTH -> { n[0] = -x; n[2] = -z; }
+            case EAST -> { n[0] = -z; n[2] = x; }
+            case WEST -> { n[0] = z; n[2] = -x; }
+            case UP -> { n[1] = -z; n[2] = y; }
+            case DOWN -> { n[1] = z; n[2] = -y; }
+            default -> {}
+        }
+    }
+
+    private static void rollNormalOnce(float[] n, Direction.Axis axis) {
+        float x = n[0], y = n[1], z = n[2];
+        switch (axis) {
+            case X -> { n[1] = -z; n[2] = y; }
+            case Y -> { n[0] = -z; n[2] = x; }
+            case Z -> { n[0] = -y; n[1] = x; }
+        }
+    }
+
+    private static Direction rotateDirFromNorth(Direction d, Direction facing) {
+        float[] n = new float[]{d.getStepX(), d.getStepY(), d.getStepZ()};
+        rotateNormalFromNorth(n, facing);
+        return Direction.getNearest(n[0], n[1], n[2]);
+    }
+
+    private static Direction rotateDirByAxis(Direction d, Direction.Axis axis, int roll) {
+        if (roll == 0) return d;
+        float[] n = new float[]{d.getStepX(), d.getStepY(), d.getStepZ()};
+        for (int r = 0; r < roll; r++) {
+            rollNormalOnce(n, axis);
+        }
+        return Direction.getNearest(n[0], n[1], n[2]);
     }
 
     private static TextureAtlasSprite resolveSprite(BlockState source, Direction dir) {

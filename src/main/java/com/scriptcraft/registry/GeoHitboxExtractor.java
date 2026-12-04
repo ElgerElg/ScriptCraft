@@ -52,18 +52,23 @@ public final class GeoHitboxExtractor {
     }
 
     public static ModelLayout layoutFor(@Nullable BlockDefinition def, Direction facing) {
+        return layoutFor(def, facing, 0);
+    }
+
+    public static ModelLayout layoutFor(@Nullable BlockDefinition def, Direction facing, int roll) {
         if (def == null) {
             return ModelLayout.FULL_BLOCK;
         }
+        int r = Math.floorMod(roll, 4);
         if (!def.isGeo()) {
-            return JsonModelHitboxExtractor.layoutFor(def, facing);
+            return JsonModelHitboxExtractor.layoutFor(def, facing, r);
         }
         Direction dir = def.rotatable() ? facing : Direction.NORTH;
-        String key = def.geoModel() + "|" + def.geoScale() + "|" + dir.getName();
-        return CACHE.computeIfAbsent(key, k -> computeLayout(def.geoModel(), def.geoScale(), dir));
+        String key = def.geoModel() + "|" + def.geoScale() + "|" + dir.getName() + "|" + r;
+        return CACHE.computeIfAbsent(key, k -> computeLayout(def.geoModel(), def.geoScale(), dir, r));
     }
 
-    private static ModelLayout computeLayout(String rawSpec, float scale, Direction facing) {
+    private static ModelLayout computeLayout(String rawSpec, float scale, Direction facing, int roll) {
         String json = readGeoJsonText(rawSpec);
         if (json == null) {
             return ModelLayout.FULL_BLOCK;
@@ -71,6 +76,18 @@ public final class GeoHitboxExtractor {
         List<AABB> worldBoxes = extractWorldBoxes(json, scale, facing);
         if (worldBoxes.isEmpty()) {
             return ModelLayout.FULL_BLOCK;
+        }
+        if (roll != 0) {
+            Direction.Axis axis = facing.getAxis().isVertical() ? Direction.Axis.Y : facing.getAxis();
+            List<AABB> rolled = new ArrayList<>(worldBoxes.size());
+            for (AABB b : worldBoxes) {
+                AABB cur = b;
+                for (int i = 0; i < roll; i++) {
+                    cur = ScriptBlockShapes.rollBoxOnce(cur, axis);
+                }
+                rolled.add(cur);
+            }
+            worldBoxes = rolled;
         }
         return sliceBoxesIntoLayout(worldBoxes);
     }

@@ -22,6 +22,7 @@ public class ScriptBlockEntity extends BlockEntity {
     public static final ModelProperty<String> MIMIC_BLOCK = new ModelProperty<>();
     public static final ModelProperty<Integer> MIMIC_FACE = new ModelProperty<>();
     public static final ModelProperty<Integer> PANE_MASK = new ModelProperty<>();
+    public static final ModelProperty<Integer> ROLL_PROP = new ModelProperty<>();
 
     private String activeAnim = "";
     private int loopMode = 0; // 0 = once, 1 = loop, 2 = hold
@@ -32,6 +33,7 @@ public class ScriptBlockEntity extends BlockEntity {
     private int mimicFace = -1; // -1 = auto (все 6 граней источника), 0..5 = принудительная грань Direction
     private int dynamicSignal = -1; // -1 = по умолчанию из BlockDefinition
     private int dynamicCollision = -1; // -1 = по умолчанию из BlockDefinition, 0 = false, 1 = true
+    private int roll = 0; // 0..3: крен/поворот вокруг оси блока (90° * roll)
 
     public transient long clientStartTick = -1L;
     public transient int clientLastSeenSerial = 0;
@@ -85,6 +87,18 @@ public class ScriptBlockEntity extends BlockEntity {
         syncToClients();
     }
 
+    public void setRoll(int roll) {
+        int norm = Math.floorMod(roll, 4);
+        if (this.roll == norm) return;
+        this.roll = norm;
+        syncToClients();
+        if (this.level != null && this.level.isClientSide) {
+            requestModelDataUpdate();
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(),
+                    Block.UPDATE_ALL | Block.UPDATE_IMMEDIATE);
+        }
+    }
+
     private void syncToClients() {
         setChanged();
         if (this.level != null && !this.level.isClientSide) {
@@ -102,6 +116,7 @@ public class ScriptBlockEntity extends BlockEntity {
     public boolean hasMimic() { return mimicBlockId != null && !mimicBlockId.isEmpty(); }
     public int dynamicSignal() { return dynamicSignal; }
     public int dynamicCollision() { return dynamicCollision; }
+    public int roll() { return roll; }
 
     @NotNull
     @Override
@@ -110,12 +125,14 @@ public class ScriptBlockEntity extends BlockEntity {
         if (!hasMimic()) {
             return ModelData.builder()
                     .with(PANE_MASK, paneMask)
+                    .with(ROLL_PROP, roll)
                     .build();
         }
         return ModelData.builder()
                 .with(MIMIC_BLOCK, mimicBlockId)
                 .with(MIMIC_FACE, mimicFace)
                 .with(PANE_MASK, paneMask)
+                .with(ROLL_PROP, roll)
                 .build();
     }
 
@@ -138,12 +155,16 @@ public class ScriptBlockEntity extends BlockEntity {
         if (dynamicCollision >= 0) {
             tag.putInt("ScCollision", dynamicCollision);
         }
+        if (roll != 0) {
+            tag.putInt("ScRoll", roll);
+        }
     }
 
     @Override
     public void load(CompoundTag tag) {
         String prevMimic = this.mimicBlockId;
         int prevFace = this.mimicFace;
+        int prevRoll = this.roll;
         super.load(tag);
         this.activeAnim = tag.getString("ScAnim");
         this.loopMode = tag.getInt("ScLoop");
@@ -153,9 +174,10 @@ public class ScriptBlockEntity extends BlockEntity {
         this.mimicFace = tag.contains("ScFace") ? tag.getInt("ScFace") : -1;
         this.dynamicSignal = tag.contains("ScSignal") ? tag.getInt("ScSignal") : -1;
         this.dynamicCollision = tag.contains("ScCollision") ? tag.getInt("ScCollision") : -1;
+        this.roll = tag.contains("ScRoll") ? Math.floorMod(tag.getInt("ScRoll"), 4) : 0;
 
         if (this.level != null && this.level.isClientSide
-                && (!this.mimicBlockId.equals(prevMimic) || this.mimicFace != prevFace)) {
+                && (!this.mimicBlockId.equals(prevMimic) || this.mimicFace != prevFace || this.roll != prevRoll)) {
             requestModelDataUpdate();
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(),
                     Block.UPDATE_ALL | Block.UPDATE_IMMEDIATE);
@@ -177,6 +199,7 @@ public class ScriptBlockEntity extends BlockEntity {
         if (dynamicCollision >= 0) {
             tag.putInt("ScCollision", dynamicCollision);
         }
+        tag.putInt("ScRoll", roll);
         return tag;
     }
 

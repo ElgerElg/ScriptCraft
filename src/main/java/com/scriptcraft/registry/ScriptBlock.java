@@ -266,7 +266,8 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
 
     private void placeGeoColliders(Level level, BlockPos pos, BlockState state, BlockDefinition def) {
         Direction dir = def.rotatable() ? state.getValue(FACING) : Direction.NORTH;
-        GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(def, dir);
+        int roll = (def.roll() && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) ? sbe.roll() : 0;
+        GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(def, dir, roll);
         BlockState colliderState = ScriptRegistries.GEO_COLLIDER.get().defaultBlockState();
         for (BlockPos offset : layout.neighborCells().keySet()) {
             BlockPos target = pos.offset(offset);
@@ -282,7 +283,8 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
 
     private void removeGeoColliders(Level level, BlockPos pos, BlockState state, BlockDefinition def) {
         Direction dir = def.rotatable() ? state.getValue(FACING) : Direction.NORTH;
-        GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(def, dir);
+        int roll = (def.roll() && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) ? sbe.roll() : 0;
+        GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(def, dir, roll);
         for (BlockPos offset : layout.neighborCells().keySet()) {
             BlockPos target = pos.offset(offset);
             if (level.getBlockEntity(target) instanceof ScriptGeoColliderEntity colliderBe
@@ -327,6 +329,25 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
                                  InteractionHand hand, BlockHitResult hit) {
         BlockDefinition def = definition();
+        ItemStack held = player.getItemInHand(hand);
+
+        // Поворот по оси на 90° для любых блоков (Geo, обычных и dynamic) с roll: true — только в креативе ПКМ пустой рукой
+        if (def != null && def.roll() && player.isCreative() && !player.isShiftKeyDown() && held.isEmpty()) {
+            if (level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) {
+                if (!level.isClientSide) {
+                    if (def.isAutoHitbox()) {
+                        removeGeoColliders(level, pos, state, def);
+                    }
+                    sbe.setRoll(sbe.roll() + 1);
+                    if (def.isAutoHitbox()) {
+                        placeGeoColliders(level, pos, state, def);
+                    }
+                    level.playSound(null, pos, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.BLOCKS, 0.4f, 1.25f);
+                }
+                return InteractionResult.sidedSuccess(level.isClientSide);
+            }
+        }
+
         if (def == null || !def.dynamic()) {
             return super.use(state, level, pos, player, hand, hit);
         }
@@ -337,8 +358,6 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         if (!(be instanceof ScriptBlockEntity sbe)) {
             return InteractionResult.PASS;
         }
-
-        ItemStack held = player.getItemInHand(hand);
 
         // Shift + ПКМ пустой рукой — сброс камуфляжа
         if (player.isShiftKeyDown() && held.isEmpty() && sbe.hasMimic()) {
@@ -395,12 +414,17 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     public ItemStack getCloneItemStack(BlockState state, HitResult target, BlockGetter level, BlockPos pos, Player player) {
         ItemStack stack = new ItemStack(this.asItem());
         BlockDefinition def = definition();
-        if (def != null && def.dynamic()) {
+        if (def != null && (def.dynamic() || def.roll())) {
             BlockEntity be = level.getBlockEntity(pos);
-            if (be instanceof ScriptBlockEntity sbe && sbe.hasMimic()) {
+            if (be instanceof ScriptBlockEntity sbe && (sbe.hasMimic() || sbe.roll() != 0)) {
                 CompoundTag beTag = new CompoundTag();
-                beTag.putString("ScMimic", sbe.mimicBlockId());
-                beTag.putInt("ScFace", sbe.mimicFace());
+                if (sbe.hasMimic()) {
+                    beTag.putString("ScMimic", sbe.mimicBlockId());
+                    beTag.putInt("ScFace", sbe.mimicFace());
+                }
+                if (sbe.roll() != 0) {
+                    beTag.putInt("ScRoll", sbe.roll());
+                }
                 stack.getOrCreateTag().put("BlockEntityTag", beTag);
             }
         }

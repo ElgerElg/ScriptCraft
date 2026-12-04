@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
@@ -103,36 +104,75 @@ public final class ScriptBlockShapes {
         if (def == null) {
             return Shapes.block();
         }
+        int roll = (def.roll() && level != null && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) ? sbe.roll() : 0;
         if (def.isGeoHitbox()) {
             Direction dir = def.rotatable() ? state.getValue(ScriptBlock.FACING) : Direction.NORTH;
-            return GeoHitboxExtractor.layoutFor(def, dir).originShape();
+            return GeoHitboxExtractor.layoutFor(def, dir, roll).originShape();
         }
+        VoxelShape shape;
         if (def.hasCustomHitbox()) {
             Map<Direction, VoxelShape> map = HITBOX_CACHE.computeIfAbsent(def.hitbox().strip(), ScriptBlockShapes::parseAndRotateHitbox);
             Direction dir = def.rotatable() ? state.getValue(ScriptBlock.FACING) : Direction.NORTH;
-            return map.getOrDefault(dir, Shapes.block());
-        }
-        int part = state.getValue(ScriptBlock.PART);
-        Direction facing = state.getValue(ScriptBlock.FACING);
-        return switch (def.shape()) {
-            case BlockDefinition.SHAPE_SLAB -> switch (part) {
-                case PART_TOP -> SLAB_TOP;
-                case PART_DOUBLE -> Shapes.block();
-                default -> SLAB_BOTTOM;
-            };
-            case BlockDefinition.SHAPE_VERTICAL_SLAB -> {
-                if (part == PART_DOUBLE) yield Shapes.block();
-                yield switch (facing) {
-                    case SOUTH -> VSLAB_SOUTH;
-                    case EAST -> VSLAB_EAST;
-                    case WEST -> VSLAB_WEST;
-                    default -> VSLAB_NORTH;
+            shape = map.getOrDefault(dir, Shapes.block());
+        } else {
+            int part = state.getValue(ScriptBlock.PART);
+            Direction facing = state.getValue(ScriptBlock.FACING);
+            shape = switch (def.shape()) {
+                case BlockDefinition.SHAPE_SLAB -> switch (part) {
+                    case PART_TOP -> SLAB_TOP;
+                    case PART_DOUBLE -> Shapes.block();
+                    default -> SLAB_BOTTOM;
                 };
+                case BlockDefinition.SHAPE_VERTICAL_SLAB -> {
+                    if (part == PART_DOUBLE) yield Shapes.block();
+                    yield switch (facing) {
+                        case SOUTH -> VSLAB_SOUTH;
+                        case EAST -> VSLAB_EAST;
+                        case WEST -> VSLAB_WEST;
+                        default -> VSLAB_NORTH;
+                    };
+                }
+                case BlockDefinition.SHAPE_STAIRS -> STAIR_CACHE[horizIdx(facing)][Math.max(0, Math.min(9, part))];
+                case BlockDefinition.SHAPE_PANE -> PANE_SHAPES[computePaneMask(level, pos)];
+                case BlockDefinition.SHAPE_SLOPE -> SLOPE_SHAPES[horizIdx(facing)][part == PART_TOP ? 1 : 0];
+                default -> Shapes.block();
+            };
+        }
+        if (roll != 0) {
+            return rollAround(shape, rollAxis(state, def), roll);
+        }
+        return shape;
+    }
+
+    public static Direction.Axis rollAxis(BlockState state, @Nullable BlockDefinition def) {
+        if (def != null && def.rotatable() && state.hasProperty(ScriptBlock.FACING)) {
+            Direction facing = state.getValue(ScriptBlock.FACING);
+            return facing.getAxis().isVertical() ? Direction.Axis.Y : facing.getAxis();
+        }
+        return Direction.Axis.Y;
+    }
+
+    public static VoxelShape rollAround(VoxelShape shape, Direction.Axis axis, int times) {
+        times = Math.floorMod(times, 4);
+        if (times == 0 || shape.isEmpty()) {
+            return shape;
+        }
+        VoxelShape result = Shapes.empty();
+        for (AABB aabb : shape.toAabbs()) {
+            AABB rolled = aabb;
+            for (int i = 0; i < times; i++) {
+                rolled = rollBoxOnce(rolled, axis);
             }
-            case BlockDefinition.SHAPE_STAIRS -> STAIR_CACHE[horizIdx(facing)][Math.max(0, Math.min(9, part))];
-            case BlockDefinition.SHAPE_PANE -> PANE_SHAPES[computePaneMask(level, pos)];
-            case BlockDefinition.SHAPE_SLOPE -> SLOPE_SHAPES[horizIdx(facing)][part == PART_TOP ? 1 : 0];
-            default -> Shapes.block();
+            result = Shapes.or(result, Shapes.box(rolled.minX, rolled.minY, rolled.minZ, rolled.maxX, rolled.maxY, rolled.maxZ));
+        }
+        return result.optimize();
+    }
+
+    public static AABB rollBoxOnce(AABB b, Direction.Axis axis) {
+        return switch (axis) {
+            case X -> new AABB(b.minX, 1.0D - b.maxZ, b.minY, b.maxX, 1.0D - b.minZ, b.maxY);
+            case Y -> new AABB(1.0D - b.maxZ, b.minY, b.minX, 1.0D - b.minZ, b.maxY, b.maxX);
+            case Z -> new AABB(1.0D - b.maxY, b.minX, b.minZ, 1.0D - b.minY, b.maxX, b.maxZ);
         };
     }
 

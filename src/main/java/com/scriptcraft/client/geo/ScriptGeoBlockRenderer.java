@@ -118,6 +118,16 @@ public class ScriptGeoBlockRenderer implements BlockEntityRenderer<ScriptBlockEn
             } else if (facing == Direction.DOWN) {
                 poseStack.mulPose(Axis.XP.rotationDegrees(-90f));
             }
+            int roll = be.roll();
+            if (roll != 0) {
+                poseStack.translate(0.0D, 0.5D, 0.0D);
+                if (facing.getAxis().isHorizontal()) {
+                    poseStack.mulPose(Axis.ZP.rotationDegrees(-roll * 90f));
+                } else {
+                    poseStack.mulPose(Axis.YP.rotationDegrees(-roll * 90f));
+                }
+                poseStack.translate(0.0D, -0.5D, 0.0D);
+            }
             if (scale != 1.0f) {
                 poseStack.scale(scale, scale, scale);
             }

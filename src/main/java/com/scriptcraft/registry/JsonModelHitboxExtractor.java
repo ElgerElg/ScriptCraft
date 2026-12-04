@@ -39,6 +39,10 @@ public final class JsonModelHitboxExtractor {
     }
 
     public static GeoHitboxExtractor.ModelLayout layoutFor(@Nullable BlockDefinition def, Direction facing) {
+        return layoutFor(def, facing, 0);
+    }
+
+    public static GeoHitboxExtractor.ModelLayout layoutFor(@Nullable BlockDefinition def, Direction facing, int roll) {
         if (def == null || def.isGeo()) {
             return GeoHitboxExtractor.ModelLayout.FULL_BLOCK;
         }
@@ -46,11 +50,12 @@ public final class JsonModelHitboxExtractor {
                 ? def.customModel()
                 : (def.namespace() + ":block/" + def.path());
         Direction dir = def.rotatable() ? facing : Direction.NORTH;
-        String key = modelRef + "|" + dir.getName();
-        return CACHE.computeIfAbsent(key, k -> computeLayout(modelRef, dir));
+        int r = Math.floorMod(roll, 4);
+        String key = modelRef + "|" + dir.getName() + "|" + r;
+        return CACHE.computeIfAbsent(key, k -> computeLayout(modelRef, dir, r));
     }
 
-    private static GeoHitboxExtractor.ModelLayout computeLayout(String modelRef, Direction facing) {
+    private static GeoHitboxExtractor.ModelLayout computeLayout(String modelRef, Direction facing, int roll) {
         JsonArray elements = resolveElements(modelRef, 0);
         if (elements == null || elements.isEmpty()) {
             return GeoHitboxExtractor.ModelLayout.FULL_BLOCK;
@@ -95,11 +100,23 @@ public final class JsonModelHitboxExtractor {
         if (worldBoxes.isEmpty()) {
             return GeoHitboxExtractor.ModelLayout.FULL_BLOCK;
         }
+        if (roll != 0) {
+            Direction.Axis axis = facing.getAxis().isVertical() ? Direction.Axis.Y : facing.getAxis();
+            List<AABB> rolled = new ArrayList<>(worldBoxes.size());
+            for (AABB b : worldBoxes) {
+                AABB cur = b;
+                for (int i = 0; i < roll; i++) {
+                    cur = ScriptBlockShapes.rollBoxOnce(cur, axis);
+                }
+                rolled.add(cur);
+            }
+            worldBoxes = rolled;
+        }
         return GeoHitboxExtractor.sliceBoxesIntoLayout(worldBoxes);
     }
 
     @Nullable
-    private static JsonArray resolveElements(String modelRef, int depth) {
+    public static JsonArray resolveElements(String modelRef, int depth) {
         if (depth >= MAX_PARENT_DEPTH || modelRef == null || modelRef.isBlank()) {
             return null;
         }

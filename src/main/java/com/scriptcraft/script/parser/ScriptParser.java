@@ -618,12 +618,14 @@ public final class ScriptParser {
                     boolean glow = boolProp(props, "glow");
                     String tabRaw = props.getOrDefault("tab", props.get("creative_tab"));
                     String blockTab = tabRaw != null ? resolveAndEnsureTab(ns, tabRaw) : currentTab;
+                    boolean roll = boolProp(props, "roll") || boolProp(props, "creative_rotate")
+                            || boolProp(props, "axis_rotate") || boolProp(props, "turnable") || boolProp(props, "allow_roll");
 
                     BlockDefinition mainBlock = new BlockDefinition(id, props.get("name"),
                             hardness, resistance, sound, light, reqTool, facing, render, full,
                             friction, speed, jump, boolProp(props, "gravity"), collision, Math.max(0, burn), Math.max(0, spread),
                             geoModel, props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
-                            shape, redstonePower, dynamic, dynamicClick, hitbox, baseTex, blockTab);
+                            shape, redstonePower, dynamic, dynamicClick, hitbox, baseTex, blockTab, roll);
                     blocks.put(id, mainBlock);
 
                     // Единое объявление нескольких форм одного блока: forms: slab, stairs, vertical_slab, pane, slope
@@ -668,7 +670,7 @@ public final class ScriptParser {
                                     hardness, resistance, sound, light, reqTool, varFacing, varRender, Boolean.FALSE,
                                     friction, speed, jump, false, collision, Math.max(0, burn), Math.max(0, spread),
                                     mainBlock.isGeo() ? geoModel : "", props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
-                                    parsedForm, redstonePower, dynamic, dynamicClick, null, inheritedBaseTex, blockTab));
+                                    parsedForm, redstonePower, dynamic, dynamicClick, null, inheritedBaseTex, blockTab, roll));
                         }
                     }
                 } else {

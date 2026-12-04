@@ -493,6 +493,7 @@ public final class Bindings {
             writeName(buf, d.hitbox());
             writeName(buf, d.baseTexture());
             writeName(buf, d.creativeTab());
+            buf.writeBoolean(d.roll());
         }
 
         private static BlockDefinition readBlock(FriendlyByteBuf buf) {
@@ -528,6 +529,7 @@ public final class Bindings {
             String hitbox = readName(buf);
             String baseTexture = readName(buf);
             String creativeTab = readName(buf);
+            boolean roll = buf.readBoolean();
             return new BlockDefinition(id, name, hardness, resistance, sound, light, requiresTool,
                     facing == null ? BlockDefinition.FACING_NONE : facing,
                     render == null ? BlockDefinition.RENDER_SOLID : render, full,
@@ -535,7 +537,7 @@ public final class Bindings {
                     geoModel, geoTex, geoAnim, idleAnim, geoScale,
                     lore, glow,
                     shape == null ? BlockDefinition.SHAPE_CUBE : shape,
-                    redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab);
+                    redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll);
         }
 
         private static void writeItem(FriendlyByteBuf buf, ItemDefinition d) {

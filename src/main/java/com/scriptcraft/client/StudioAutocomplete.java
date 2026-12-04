@@ -532,6 +532,7 @@ public final class StudioAutocomplete {
         defp("hitbox: auto", "авто-хитбокс из 3D .geo.json или обычной JSON-модели (включая многоблочные модели)");
         defp("auto_hitbox: true", "авто-регулирование хитбокса по модели (для Geo и обычных блоков)");
         defp("geo_hitbox: true", "синоним auto_hitbox: true");
+        defp("roll: true", "поворот блока по оси на 90° ПКМ пустой рукой в креативе (Geo и обычные)");
         defp("use_duration: 32", "длительность еды/напитка/зажатия в тиках");
         defp("return_item: \"minecraft:glass_bottle\"", "возвращаемый предмет после еды/питья");
         defp("cooldown: 20", "кулдаун предмета после использования (тики)");
