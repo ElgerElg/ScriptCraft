@@ -10,7 +10,10 @@
     "MappedRegistryAccessor",
     "HolderReferenceAccessor",
     "GameDataMixin",
-    "ServerLoginPacketListenerMixin"
+    "ServerLoginPacketListenerMixin",
+    "CreativeModeTabsAccessor",
+    "CreativeModeTabsMixin",
+    "CreativeModeTabRegistryMixin"
   ],
   "client": [
     "LoadingOverlayAccessor",

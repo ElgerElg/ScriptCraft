@@ -48,11 +48,15 @@ public final class GeoHitboxExtractor {
 
     public static void invalidateCache() {
         CACHE.clear();
+        JsonModelHitboxExtractor.invalidateCache();
     }
 
     public static ModelLayout layoutFor(@Nullable BlockDefinition def, Direction facing) {
-        if (def == null || !def.isGeo()) {
+        if (def == null) {
             return ModelLayout.FULL_BLOCK;
+        }
+        if (!def.isGeo()) {
+            return JsonModelHitboxExtractor.layoutFor(def, facing);
         }
         Direction dir = def.rotatable() ? facing : Direction.NORTH;
         String key = def.geoModel() + "|" + def.geoScale() + "|" + dir.getName();
@@ -68,6 +72,10 @@ public final class GeoHitboxExtractor {
         if (worldBoxes.isEmpty()) {
             return ModelLayout.FULL_BLOCK;
         }
+        return sliceBoxesIntoLayout(worldBoxes);
+    }
+
+    static ModelLayout sliceBoxesIntoLayout(List<AABB> worldBoxes) {
 
         int minCx = 0, maxCx = 0, minCy = 0, maxCy = 0, minCz = 0, maxCz = 0;
         for (AABB b : worldBoxes) {

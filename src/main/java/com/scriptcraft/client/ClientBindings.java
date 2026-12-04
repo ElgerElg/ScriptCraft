@@ -42,6 +42,7 @@ public final class ClientBindings {
 
     private static void applyInternal(Bindings.Snapshot snapshot, boolean forceModelBake, boolean hotOnline) {
         Bindings.set(snapshot);
+        ScriptRegistries.syncDynamicCreativeTabs(snapshot);
         ElementRenderer.clearItemCache(); // слоты экранов/HUD ("item example:ruby") — заново через привязки
         GuiEntityRenderer.invalidateCache(); // обновляем 3D-превью кастомных сущностей в экранах и Студии
         boolean newlyShaped = registerDynamicItemModels();
@@ -142,6 +143,9 @@ public final class ClientBindings {
         boolean op = mc.options.operatorItemsTab().get() && player.canUseGameMasterBlocks();
         var params = new CreativeModeTab.ItemDisplayParameters(player.connection.enabledFeatures(), op,
                 player.level().registryAccess());
+        com.scriptcraft.mixin.CreativeModeTabsAccessor.scriptcraft$setCachedParameters(null);
+        net.minecraft.world.item.CreativeModeTabs.tryRebuildTabContents(
+                player.connection.enabledFeatures(), op, player.level().registryAccess());
         ScriptRegistries.TAB.get().buildContents(params);
         for (CreativeModeTab customTab : ScriptRegistries.customTabs()) {
             customTab.buildContents(params);

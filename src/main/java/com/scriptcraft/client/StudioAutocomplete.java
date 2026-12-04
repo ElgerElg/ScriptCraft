@@ -529,8 +529,9 @@ public final class StudioAutocomplete {
         defp("dynamic: true", "динамический блок-хамелеон (копирует текстуры ПКМ)");
         defp("dynamic_click: creative", "кто меняет текстуру ПКМ (creative/op/all/none)");
         defp("hitbox: \"0 0 0 16 8 16\"", "кастомный хитбокс блока (0..16, через ;)");
-        defp("hitbox: auto", "авто-хитбокс из 3D .geo.json модели (включая многоблочные модели)");
-        defp("geo_hitbox: true", "синоним hitbox: auto для 3D Geo-блоков");
+        defp("hitbox: auto", "авто-хитбокс из 3D .geo.json или обычной JSON-модели (включая многоблочные модели)");
+        defp("auto_hitbox: true", "авто-регулирование хитбокса по модели (для Geo и обычных блоков)");
+        defp("geo_hitbox: true", "синоним auto_hitbox: true");
         defp("use_duration: 32", "длительность еды/напитка/зажатия в тиках");
         defp("return_item: \"minecraft:glass_bottle\"", "возвращаемый предмет после еды/питья");
         defp("cooldown: 20", "кулдаун предмета после использования (тики)");

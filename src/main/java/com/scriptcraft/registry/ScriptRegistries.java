@@ -82,6 +82,10 @@ public final class ScriptRegistries {
     private static final Map<String, Item> DYNAMIC_ITEMS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Set<String> PENDING_TABS = new java.util.LinkedHashSet<>();
     private static final Map<String, CreativeModeTab> CUSTOM_TABS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<CreativeModeTab, String> CUSTOM_TAB_IDS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, CreativeModeTab> DYNAMIC_CUSTOM_TABS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<CreativeModeTab, String> DYNAMIC_TAB_IDS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<CreativeModeTab, ResourceLocation> DYNAMIC_TAB_LOCATIONS = new java.util.concurrent.ConcurrentHashMap<>();
 
     public static final RegistryObject<Block> GEO_COLLIDER =
             BLOCKS.register("geo_collider", ScriptGeoColliderBlock::new);
@@ -189,7 +193,104 @@ public final class ScriptRegistries {
     }
 
     public static java.util.Collection<CreativeModeTab> customTabs() {
-        return CUSTOM_TABS.values();
+        java.util.List<CreativeModeTab> all = new java.util.ArrayList<>();
+        for (var e : CUSTOM_TABS.entrySet()) {
+            if (isTabIdActive(e.getKey())) {
+                all.add(e.getValue());
+            }
+        }
+        for (var e : DYNAMIC_CUSTOM_TABS.entrySet()) {
+            if (isTabIdActive(e.getKey())) {
+                all.add(e.getValue());
+            }
+        }
+        return all;
+    }
+
+    /** Синхронизирует динамические вкладки креатива без перезапуска игры (создание/удаление/обновление иконки). */
+    public static void syncDynamicCreativeTabs(Bindings.Snapshot snapshot) {
+        java.util.Set<String> activeIds = collectActiveTabIds(snapshot);
+        for (String tabId : activeIds) {
+            if (CUSTOM_TABS.containsKey(tabId)) {
+                continue;
+            }
+            ResourceLocation rl = ResourceLocation.tryParse(tabId);
+            if (rl == null) continue;
+            CreativeModeTab old = DYNAMIC_CUSTOM_TABS.remove(tabId);
+            if (old != null) {
+                DYNAMIC_TAB_IDS.remove(old);
+                DYNAMIC_TAB_LOCATIONS.remove(old);
+            }
+            CreativeModeTab built = buildCustomCreativeTab(tabId);
+            DYNAMIC_CUSTOM_TABS.put(tabId, built);
+            DYNAMIC_TAB_IDS.put(built, tabId);
+            DYNAMIC_TAB_LOCATIONS.put(built, rl);
+        }
+        var it = DYNAMIC_CUSTOM_TABS.entrySet().iterator();
+        while (it.hasNext()) {
+            var e = it.next();
+            if (!activeIds.contains(e.getKey())) {
+                DYNAMIC_TAB_IDS.remove(e.getValue());
+                DYNAMIC_TAB_LOCATIONS.remove(e.getValue());
+                it.remove();
+            }
+        }
+    }
+
+    private static java.util.Set<String> collectActiveTabIds(Bindings.Snapshot snapshot) {
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>(snapshot.tabs().keySet());
+        snapshot.realBlocks().values().forEach(d -> {
+            String t = d.creativeTab();
+            if (t != null && !t.isEmpty() && !"none".equals(t)) ids.add(t);
+        });
+        snapshot.realItems().values().forEach(d -> {
+            String t = d.creativeTab();
+            if (t != null && !t.isEmpty() && !"none".equals(t)) ids.add(t);
+        });
+        return ids;
+    }
+
+    public static boolean isTabIdActive(String tabId) {
+        Bindings.Snapshot b = Bindings.current();
+        if (b.tabs().containsKey(tabId)) {
+            return true;
+        }
+        for (var d : b.realBlocks().values()) {
+            if (tabId.equals(d.creativeTab())) return true;
+        }
+        for (var d : b.realItems().values()) {
+            if (tabId.equals(d.creativeTab())) return true;
+        }
+        return false;
+    }
+
+    public static boolean isHiddenScriptTab(CreativeModeTab tab) {
+        String id = CUSTOM_TAB_IDS.get(tab);
+        if (id != null) {
+            return !isTabIdActive(id);
+        }
+        String dynId = DYNAMIC_TAB_IDS.get(tab);
+        return dynId != null && !isTabIdActive(dynId);
+    }
+
+    @org.jetbrains.annotations.Nullable
+    public static ResourceLocation dynamicTabLocation(CreativeModeTab tab) {
+        return DYNAMIC_TAB_LOCATIONS.get(tab);
+    }
+
+    public static java.util.List<CreativeModeTab> mergeDynamicTabs(java.util.List<CreativeModeTab> original) {
+        java.util.List<CreativeModeTab> out = new java.util.ArrayList<>(original.size() + DYNAMIC_CUSTOM_TABS.size());
+        for (CreativeModeTab tab : original) {
+            if (!isHiddenScriptTab(tab)) {
+                out.add(tab);
+            }
+        }
+        for (var e : DYNAMIC_CUSTOM_TABS.entrySet()) {
+            if (isTabIdActive(e.getKey()) && !out.contains(e.getValue())) {
+                out.add(e.getValue());
+            }
+        }
+        return java.util.Collections.unmodifiableList(out);
     }
 
     private static CreativeModeTab buildCustomCreativeTab(String tabId) {
@@ -390,6 +491,7 @@ public final class ScriptRegistries {
                 CreativeModeTab built = buildCustomCreativeTab(tabId);
                 event.register(Registries.CREATIVE_MODE_TAB, rl, () -> built);
                 CUSTOM_TABS.put(tabId, built);
+                CUSTOM_TAB_IDS.put(built, tabId);
             }
             if (!CUSTOM_TABS.isEmpty()) {
                 ScriptCraft.LOGGER.info("[ScriptCraft] Кастомных вкладок креатива: {}", CUSTOM_TABS.size());
