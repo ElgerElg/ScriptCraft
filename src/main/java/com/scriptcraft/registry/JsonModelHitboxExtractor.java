@@ -60,6 +60,21 @@ public final class JsonModelHitboxExtractor {
         if (elements == null || elements.isEmpty()) {
             return GeoHitboxExtractor.ModelLayout.FULL_BLOCK;
         }
+        boolean hasUnrotated = false;
+        for (JsonElement el : elements) {
+            if (!el.isJsonObject()) continue;
+            JsonObject obj = el.getAsJsonObject();
+            float angle = 0f;
+            if (obj.has("rotation") && obj.get("rotation").isJsonObject()) {
+                JsonObject rot = obj.getAsJsonObject("rotation");
+                angle = rot.has("angle") ? rot.get("angle").getAsFloat() : 0f;
+            }
+            if (Math.abs(angle) <= 1e-4f) {
+                hasUnrotated = true;
+                break;
+            }
+        }
+
         List<AABB> worldBoxes = new ArrayList<>();
         for (JsonElement el : elements) {
             if (!el.isJsonObject()) continue;
@@ -67,29 +82,45 @@ public final class JsonModelHitboxExtractor {
             float[] from = vec3(obj.get("from"), 0f);
             float[] to = vec3(obj.get("to"), 16f);
 
+            float rawDx = Math.abs(to[0] - from[0]);
+            float rawDy = Math.abs(to[1] - from[1]);
+            float rawDz = Math.abs(to[2] - from[2]);
+            float minRawDim = Math.min(rawDx, Math.min(rawDy, rawDz));
+
             float x1 = Math.min(from[0], to[0]) / 16f;
             float y1 = Math.min(from[1], to[1]) / 16f;
             float z1 = Math.min(from[2], to[2]) / 16f;
             float x2 = Math.max(from[0], to[0]) / 16f;
             float y2 = Math.max(from[1], to[1]) / 16f;
             float z2 = Math.max(from[2], to[2]) / 16f;
-            if (x2 - x1 < 0.004f) { float mid = 0.5f * (x1 + x2); x1 = mid - 0.015f; x2 = mid + 0.015f; }
-            if (y2 - y1 < 0.004f) { float mid = 0.5f * (y1 + y2); y1 = mid - 0.015f; y2 = mid + 0.015f; }
-            if (z2 - z1 < 0.004f) { float mid = 0.5f * (z1 + z2); z1 = mid - 0.015f; z2 = mid + 0.015f; }
 
             AABB box;
             if (obj.has("rotation") && obj.get("rotation").isJsonObject()) {
                 JsonObject rot = obj.getAsJsonObject("rotation");
                 float angle = rot.has("angle") ? rot.get("angle").getAsFloat() : 0f;
                 if (Math.abs(angle) > 1e-4f) {
+                    // Тонкие облицовочные пластины под углом (например 45° в треугольных блоках) не раздуваем в гигантский AABB,
+                    // если в модели уже есть осевые элементы основы/ступенек.
+                    if (hasUnrotated && minRawDim <= 1.0f) {
+                        continue;
+                    }
+                    if (x2 - x1 < 0.004f) { float mid = 0.5f * (x1 + x2); x1 = mid - 0.015f; x2 = mid + 0.015f; }
+                    if (y2 - y1 < 0.004f) { float mid = 0.5f * (y1 + y2); y1 = mid - 0.015f; y2 = mid + 0.015f; }
+                    if (z2 - z1 < 0.004f) { float mid = 0.5f * (z1 + z2); z1 = mid - 0.015f; z2 = mid + 0.015f; }
                     float[] origin = vec3(rot.get("origin"), 8f);
                     String axis = rot.has("axis") ? rot.get("axis").getAsString().toLowerCase(Locale.ROOT) : "y";
                     box = rotateElementBox(x1, y1, z1, x2, y2, z2,
                             origin[0] / 16f, origin[1] / 16f, origin[2] / 16f, axis, angle);
                 } else {
+                    if (x2 - x1 < 0.004f) { float mid = 0.5f * (x1 + x2); x1 = mid - 0.015f; x2 = mid + 0.015f; }
+                    if (y2 - y1 < 0.004f) { float mid = 0.5f * (y1 + y2); y1 = mid - 0.015f; y2 = mid + 0.015f; }
+                    if (z2 - z1 < 0.004f) { float mid = 0.5f * (z1 + z2); z1 = mid - 0.015f; z2 = mid + 0.015f; }
                     box = new AABB(x1, y1, z1, x2, y2, z2);
                 }
             } else {
+                if (x2 - x1 < 0.004f) { float mid = 0.5f * (x1 + x2); x1 = mid - 0.015f; x2 = mid + 0.015f; }
+                if (y2 - y1 < 0.004f) { float mid = 0.5f * (y1 + y2); y1 = mid - 0.015f; y2 = mid + 0.015f; }
+                if (z2 - z1 < 0.004f) { float mid = 0.5f * (z1 + z2); z1 = mid - 0.015f; z2 = mid + 0.015f; }
                 box = new AABB(x1, y1, z1, x2, y2, z2);
             }
 

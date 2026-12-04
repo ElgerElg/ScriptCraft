@@ -179,6 +179,20 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
 
     private QuadGroup buildQuads(@Nullable BlockDefinition def, BlockState state, BlockState source,
                                  int face, int paneMask, boolean isPane, int roll) {
+        Direction forced = (face >= 0 && face <= 5) ? Direction.from3DDataValue(face) : null;
+        TextureAtlasSprite[] sprites = new TextureAtlasSprite[6];
+        for (Direction d : Direction.values()) {
+            Direction srcDir = forced != null ? forced : d;
+            sprites[d.get3DDataValue()] = source == state ? base.getParticleIcon() : resolveSprite(source, srcDir);
+        }
+
+        // Если у динамического блока есть собственная JSON-модель (в т.ч. треугольные клинья с 45° гранями),
+        // берём уже запечённые квады base (с готовыми поворотами facing и углами) и перетягиваем на них текстуру source!
+        if (!isPane && def != null && !def.isGeo() && !def.customModel().isEmpty()
+                && BlockDefinition.SHAPE_CUBE.equals(def.shape())) {
+            return buildRetexturedBase(def, state, roll, sprites);
+        }
+
         VoxelShape shape = isPane
                 ? ScriptBlockShapes.getPaneShapeByMask(paneMask)
                 : state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
@@ -190,13 +204,6 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         if (boxes.isEmpty()) {
             group.freeze();
             return group;
-        }
-
-        Direction forced = (face >= 0 && face <= 5) ? Direction.from3DDataValue(face) : null;
-        TextureAtlasSprite[] sprites = new TextureAtlasSprite[6];
-        for (Direction d : Direction.values()) {
-            Direction srcDir = forced != null ? forced : d;
-            sprites[d.get3DDataValue()] = source == state ? base.getParticleIcon() : resolveSprite(source, srcDir);
         }
 
         for (AABB box : boxes) {
@@ -227,6 +234,62 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         addRotatedElements(group, def, state, roll, sprites);
         group.freeze();
         return group;
+    }
+
+    private QuadGroup buildRetexturedBase(@Nullable BlockDefinition def, BlockState state, int roll,
+                                          TextureAtlasSprite[] sprites) {
+        QuadGroup group = new QuadGroup();
+        Direction.Axis rollAxis = ScriptBlockShapes.rollAxis(state, def);
+        RandomSource rand = RandomSource.create(42L);
+        for (Direction side : Direction.values()) {
+            Direction outSide = rotateDirByAxis(side, rollAxis, roll);
+            for (BakedQuad q : base.getQuads(state, side, rand, ModelData.EMPTY, null)) {
+                TextureAtlasSprite sp = sprites[outSide.get3DDataValue()];
+                if (sp != null) {
+                    group.add(outSide, retextureQuad(q, sp, rollAxis, roll));
+                }
+            }
+        }
+        for (BakedQuad q : base.getQuads(state, null, rand, ModelData.EMPTY, null)) {
+            Direction qDir = q.getDirection() != null ? rotateDirByAxis(q.getDirection(), rollAxis, roll) : Direction.NORTH;
+            TextureAtlasSprite sp = sprites[qDir.get3DDataValue()];
+            if (sp != null) {
+                group.add(null, retextureQuad(q, sp, rollAxis, roll));
+            }
+        }
+        group.freeze();
+        return group;
+    }
+
+    private static BakedQuad retextureQuad(BakedQuad src, TextureAtlasSprite newSprite,
+                                           Direction.Axis rollAxis, int roll) {
+        TextureAtlasSprite oldSprite = src.getSprite();
+        int[] v = src.getVertices().clone();
+        float oldU0 = oldSprite.getU0(), oldU1 = oldSprite.getU1();
+        float oldV0 = oldSprite.getV0(), oldV1 = oldSprite.getV1();
+        float du = oldU1 - oldU0;
+        float dv = oldV1 - oldV0;
+        float newU0 = newSprite.getU0(), newU1 = newSprite.getU1();
+        float newV0 = newSprite.getV0(), newV1 = newSprite.getV1();
+        float ndu = newU1 - newU0;
+        float ndv = newV1 - newV0;
+
+        for (int i = 0; i < 4; i++) {
+            int off = i * 8;
+            float u = Float.intBitsToFloat(v[off + 4]);
+            float vc = Float.intBitsToFloat(v[off + 5]);
+            float nu = Math.abs(du) > 1e-7f ? (u - oldU0) / du : 0f;
+            float nv = Math.abs(dv) > 1e-7f ? (vc - oldV0) / dv : 0f;
+            nu = Math.max(0f, Math.min(1f, nu));
+            nv = Math.max(0f, Math.min(1f, nv));
+            v[off + 4] = Float.floatToRawIntBits(newU0 + nu * ndu);
+            v[off + 5] = Float.floatToRawIntBits(newV0 + nv * ndv);
+        }
+        BakedQuad out = new BakedQuad(v, -1, src.getDirection(), newSprite, src.isShade());
+        if (roll != 0) {
+            out = transformQuad(out, null, rollAxis, roll);
+        }
+        return out;
     }
 
     private static void addRotatedElements(QuadGroup out, @Nullable BlockDefinition def, BlockState state, int roll,

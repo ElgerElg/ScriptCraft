@@ -96,12 +96,12 @@ public final class GeoHitboxExtractor {
 
         int minCx = 0, maxCx = 0, minCy = 0, maxCy = 0, minCz = 0, maxCz = 0;
         for (AABB b : worldBoxes) {
-            minCx = Math.min(minCx, Math.max(-MAX_CELL_RADIUS, (int) Math.floor(b.minX + 1e-4)));
-            maxCx = Math.max(maxCx, Math.min(MAX_CELL_RADIUS, (int) Math.floor(b.maxX - 1e-4)));
-            minCy = Math.min(minCy, Math.max(-MAX_CELL_RADIUS, (int) Math.floor(b.minY + 1e-4)));
-            maxCy = Math.max(maxCy, Math.min(MAX_CELL_RADIUS, (int) Math.floor(b.maxY - 1e-4)));
-            minCz = Math.min(minCz, Math.max(-MAX_CELL_RADIUS, (int) Math.floor(b.minZ + 1e-4)));
-            maxCz = Math.max(maxCz, Math.min(MAX_CELL_RADIUS, (int) Math.floor(b.maxZ - 1e-4)));
+            minCx = Math.min(minCx, Math.max(-MAX_CELL_RADIUS, (int) Math.floor(b.minX + 0.002)));
+            maxCx = Math.max(maxCx, Math.min(MAX_CELL_RADIUS, (int) Math.floor(b.maxX - 0.002)));
+            minCy = Math.min(minCy, Math.max(-MAX_CELL_RADIUS, (int) Math.floor(b.minY + 0.002)));
+            maxCy = Math.max(maxCy, Math.min(MAX_CELL_RADIUS, (int) Math.floor(b.maxY - 0.002)));
+            minCz = Math.min(minCz, Math.max(-MAX_CELL_RADIUS, (int) Math.floor(b.minZ + 0.002)));
+            maxCz = Math.max(maxCz, Math.min(MAX_CELL_RADIUS, (int) Math.floor(b.maxZ - 0.002)));
         }
 
         VoxelShape origin = sliceCell(worldBoxes, 0, 0, 0);
@@ -136,7 +136,7 @@ public final class GeoHitboxExtractor {
             double x2 = Math.min(1.0, b.maxX - cx);
             double y2 = Math.min(1.0, b.maxY - cy);
             double z2 = Math.min(1.0, b.maxZ - cz);
-            if (x2 - x1 > 1e-4 && y2 - y1 > 1e-4 && z2 - z1 > 1e-4) {
+            if (x2 - x1 > 0.002 && y2 - y1 > 0.002 && z2 - z1 > 0.002) {
                 shape = Shapes.or(shape, Shapes.box(x1, y1, z1, x2, y2, z2));
             }
         }
