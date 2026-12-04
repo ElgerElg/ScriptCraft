@@ -70,7 +70,9 @@ public class ScriptGeoColliderBlock extends Block implements EntityBlock {
         BlockState pState = level.getBlockState(pPos);
         if (!(pState.getBlock() instanceof ScriptBlock sb)) return Shapes.empty();
         Direction facing = pState.hasProperty(ScriptBlock.FACING) ? pState.getValue(ScriptBlock.FACING) : Direction.NORTH;
-        GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(sb.definition(), facing);
+        int roll = (sb.definition() != null && sb.definition().roll() && level.getBlockEntity(pPos) instanceof ScriptBlockEntity sbe)
+                ? sbe.roll() : 0;
+        GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(sb.definition(), facing, roll);
         VoxelShape sliced = layout.neighborCells().get(pos.subtract(pPos));
         return sliced != null ? sliced : Shapes.empty();
     }

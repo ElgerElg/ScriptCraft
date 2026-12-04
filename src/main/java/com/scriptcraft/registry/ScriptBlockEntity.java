@@ -211,6 +211,6 @@ public class ScriptBlockEntity extends BlockEntity {
 
     @Override
     public AABB getRenderBoundingBox() {
-        return new AABB(this.worldPosition).inflate(16.0D);
+        return new AABB(this.worldPosition).inflate(20.0D);
     }
 }

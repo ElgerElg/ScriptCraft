@@ -40,7 +40,7 @@ public final class GeoHitboxExtractor {
         public static final ModelLayout FULL_BLOCK = new ModelLayout(Shapes.block(), Map.of());
     }
 
-    private static final int MAX_CELL_RADIUS = 6;
+    private static final int MAX_CELL_RADIUS = 16;
     private static final Map<String, ModelLayout> CACHE = new ConcurrentHashMap<>();
 
     private GeoHitboxExtractor() {
@@ -136,7 +136,7 @@ public final class GeoHitboxExtractor {
             double x2 = Math.min(1.0, b.maxX - cx);
             double y2 = Math.min(1.0, b.maxY - cy);
             double z2 = Math.min(1.0, b.maxZ - cz);
-            if (x2 - x1 > 0.01 && y2 - y1 > 0.01 && z2 - z1 > 0.01) {
+            if (x2 - x1 > 1e-4 && y2 - y1 > 1e-4 && z2 - z1 > 1e-4) {
                 shape = Shapes.or(shape, Shapes.box(x1, y1, z1, x2, y2, z2));
             }
         }
@@ -271,6 +271,10 @@ public final class GeoHitboxExtractor {
             float y2 = (c.origin[1] + c.size[1] + inf) / 16f;
             float z1 = (c.origin[2] - inf) / 16f;
             float z2 = (c.origin[2] + c.size[2] + inf) / 16f;
+            // Плоские 2D-стенки/панели (size == 0) в Blockbench должны иметь минимальную толщину хитбокса
+            if (Math.abs(x2 - x1) < 0.004f) { float mid = 0.5f * (x1 + x2); x1 = mid - 0.015f; x2 = mid + 0.015f; }
+            if (Math.abs(y2 - y1) < 0.004f) { float mid = 0.5f * (y1 + y2); y1 = mid - 0.015f; y2 = mid + 0.015f; }
+            if (Math.abs(z2 - z1) < 0.004f) { float mid = 0.5f * (z1 + z2); z1 = mid - 0.015f; z2 = mid + 0.015f; }
 
             float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
             float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;

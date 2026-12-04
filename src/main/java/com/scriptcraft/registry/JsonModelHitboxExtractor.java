@@ -73,6 +73,9 @@ public final class JsonModelHitboxExtractor {
             float x2 = Math.max(from[0], to[0]) / 16f;
             float y2 = Math.max(from[1], to[1]) / 16f;
             float z2 = Math.max(from[2], to[2]) / 16f;
+            if (x2 - x1 < 0.004f) { float mid = 0.5f * (x1 + x2); x1 = mid - 0.015f; x2 = mid + 0.015f; }
+            if (y2 - y1 < 0.004f) { float mid = 0.5f * (y1 + y2); y1 = mid - 0.015f; y2 = mid + 0.015f; }
+            if (z2 - z1 < 0.004f) { float mid = 0.5f * (z1 + z2); z1 = mid - 0.015f; z2 = mid + 0.015f; }
 
             AABB box;
             if (obj.has("rotation") && obj.get("rotation").isJsonObject()) {
