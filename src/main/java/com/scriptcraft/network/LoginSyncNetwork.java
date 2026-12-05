@@ -187,6 +187,8 @@ public final class LoginSyncNetwork {
 
         if (pkt.snapshot != null) {
             Bindings.set(pkt.snapshot);
+            com.scriptcraft.registry.ScriptRegistries.syncDynamicCreativeTabs(pkt.snapshot);
+            com.scriptcraft.mixin.CreativeModeTabsAccessor.scriptcraft$setCachedParameters(null);
             boolean layoutChanged = com.scriptcraft.resources.AssetBindings.update(pkt.snapshot);
             if (layoutChanged) {
                 com.scriptcraft.client.ClientResources.markLoginBakePending();

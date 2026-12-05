@@ -86,6 +86,7 @@ public final class ScriptRegistries {
     private static final Map<String, CreativeModeTab> DYNAMIC_CUSTOM_TABS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<CreativeModeTab, String> DYNAMIC_TAB_IDS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<CreativeModeTab, ResourceLocation> DYNAMIC_TAB_LOCATIONS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<ResourceLocation, CreativeModeTab> DYNAMIC_TABS_BY_RL = new java.util.concurrent.ConcurrentHashMap<>();
 
     public static final RegistryObject<Block> GEO_COLLIDER =
             BLOCKS.register("geo_collider", ScriptGeoColliderBlock::new);
@@ -146,10 +147,11 @@ public final class ScriptRegistries {
 
     private static void populateTabItems(@org.jetbrains.annotations.Nullable String targetTabId, CreativeModeTab.Output output) {
         Bindings.Snapshot b = Bindings.current();
+        java.util.Set<Item> seen = new java.util.HashSet<>();
         b.realBlocks().forEach((id, def) -> {
             if (matchesTab(def.creativeTab(), targetTabId)) {
                 Item item = realBlockItem(id);
-                if (item != null && item != Items.AIR) {
+                if (item != null && item != Items.AIR && seen.add(item)) {
                     output.accept(item);
                 }
             }
@@ -159,14 +161,14 @@ public final class ScriptRegistries {
                 var def = b.block(slot);
                 if (def != null && matchesTab(def.creativeTab(), targetTabId)) {
                     Item bi = blockItem(slot);
-                    if (bi != null) output.accept(bi);
+                    if (bi != null && bi != Items.AIR && seen.add(bi)) output.accept(bi);
                 }
             });
         }
         b.realItems().forEach((id, def) -> {
             if (matchesTab(def.creativeTab(), targetTabId)) {
                 Item item = realItem(id);
-                if (item != null && item != Items.AIR) {
+                if (item != null && item != Items.AIR && seen.add(item)) {
                     output.accept(item);
                 }
             }
@@ -176,7 +178,7 @@ public final class ScriptRegistries {
                 var def = b.item(slot);
                 if (def != null && matchesTab(def.creativeTab(), targetTabId)) {
                     Item it = item(slot);
-                    if (it != null) output.accept(it);
+                    if (it != null && it != Items.AIR && seen.add(it)) output.accept(it);
                 }
             });
         }
@@ -216,22 +218,36 @@ public final class ScriptRegistries {
             }
             ResourceLocation rl = ResourceLocation.tryParse(tabId);
             if (rl == null) continue;
-            CreativeModeTab old = DYNAMIC_CUSTOM_TABS.remove(tabId);
-            if (old != null) {
-                DYNAMIC_TAB_IDS.remove(old);
-                DYNAMIC_TAB_LOCATIONS.remove(old);
+            var def = snapshot.tab(tabId);
+            boolean wantSearch = def != null && def.searchBar();
+            CreativeModeTab existing = DYNAMIC_CUSTOM_TABS.get(tabId);
+            if (existing != null && existing.hasSearchBar() == wantSearch) {
+                DYNAMIC_TAB_IDS.put(existing, tabId);
+                DYNAMIC_TAB_LOCATIONS.put(existing, rl);
+                DYNAMIC_TABS_BY_RL.put(rl, existing);
+                continue;
+            }
+            if (existing != null) {
+                DYNAMIC_CUSTOM_TABS.remove(tabId);
+                DYNAMIC_TAB_IDS.remove(existing);
+                DYNAMIC_TAB_LOCATIONS.remove(existing);
+                DYNAMIC_TABS_BY_RL.remove(rl);
             }
             CreativeModeTab built = buildCustomCreativeTab(tabId);
             DYNAMIC_CUSTOM_TABS.put(tabId, built);
             DYNAMIC_TAB_IDS.put(built, tabId);
             DYNAMIC_TAB_LOCATIONS.put(built, rl);
+            DYNAMIC_TABS_BY_RL.put(rl, built);
         }
         var it = DYNAMIC_CUSTOM_TABS.entrySet().iterator();
         while (it.hasNext()) {
             var e = it.next();
             if (!activeIds.contains(e.getKey())) {
                 DYNAMIC_TAB_IDS.remove(e.getValue());
-                DYNAMIC_TAB_LOCATIONS.remove(e.getValue());
+                ResourceLocation rl = DYNAMIC_TAB_LOCATIONS.remove(e.getValue());
+                if (rl != null) {
+                    DYNAMIC_TABS_BY_RL.remove(rl);
+                }
                 it.remove();
             }
         }
@@ -241,11 +257,25 @@ public final class ScriptRegistries {
         java.util.Set<String> ids = new java.util.LinkedHashSet<>(snapshot.tabs().keySet());
         snapshot.realBlocks().values().forEach(d -> {
             String t = d.creativeTab();
-            if (t != null && !t.isEmpty() && !"none".equals(t)) ids.add(t);
+            if (t != null && !t.isEmpty() && !"none".equals(t) && !"scriptcraft:scripted".equals(t)) ids.add(t);
         });
         snapshot.realItems().values().forEach(d -> {
             String t = d.creativeTab();
-            if (t != null && !t.isEmpty() && !"none".equals(t)) ids.add(t);
+            if (t != null && !t.isEmpty() && !"none".equals(t) && !"scriptcraft:scripted".equals(t)) ids.add(t);
+        });
+        snapshot.blockSlots().values().forEach(slot -> {
+            var d = snapshot.block(slot);
+            if (d != null && d.creativeTab() != null && !d.creativeTab().isEmpty()
+                    && !"none".equals(d.creativeTab()) && !"scriptcraft:scripted".equals(d.creativeTab())) {
+                ids.add(d.creativeTab());
+            }
+        });
+        snapshot.itemSlots().values().forEach(slot -> {
+            var d = snapshot.item(slot);
+            if (d != null && d.creativeTab() != null && !d.creativeTab().isEmpty()
+                    && !"none".equals(d.creativeTab()) && !"scriptcraft:scripted".equals(d.creativeTab())) {
+                ids.add(d.creativeTab());
+            }
         });
         return ids;
     }
@@ -260,6 +290,14 @@ public final class ScriptRegistries {
         }
         for (var d : b.realItems().values()) {
             if (tabId.equals(d.creativeTab())) return true;
+        }
+        for (Integer slot : b.blockSlots().values()) {
+            var d = b.block(slot);
+            if (d != null && tabId.equals(d.creativeTab())) return true;
+        }
+        for (Integer slot : b.itemSlots().values()) {
+            var d = b.item(slot);
+            if (d != null && tabId.equals(d.creativeTab())) return true;
         }
         return false;
     }
@@ -276,6 +314,11 @@ public final class ScriptRegistries {
     @org.jetbrains.annotations.Nullable
     public static ResourceLocation dynamicTabLocation(CreativeModeTab tab) {
         return DYNAMIC_TAB_LOCATIONS.get(tab);
+    }
+
+    @org.jetbrains.annotations.Nullable
+    public static CreativeModeTab dynamicTabByLocation(ResourceLocation rl) {
+        return rl == null ? null : DYNAMIC_TABS_BY_RL.get(rl);
     }
 
     public static java.util.List<CreativeModeTab> mergeDynamicTabs(java.util.List<CreativeModeTab> original) {

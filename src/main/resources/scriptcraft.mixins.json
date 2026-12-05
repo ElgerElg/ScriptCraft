@@ -12,6 +12,7 @@
     "GameDataMixin",
     "ServerLoginPacketListenerMixin",
     "CreativeModeTabsAccessor",
+    "CreativeModeTabMixin",
     "CreativeModeTabsMixin",
     "CreativeModeTabRegistryMixin"
   ],

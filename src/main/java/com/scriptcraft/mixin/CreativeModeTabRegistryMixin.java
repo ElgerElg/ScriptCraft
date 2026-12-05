@@ -19,6 +19,16 @@ public abstract class CreativeModeTabRegistryMixin {
         cir.setReturnValue(ScriptRegistries.mergeDynamicTabs(cir.getReturnValue()));
     }
 
+    @Inject(method = "getTab", at = @At("RETURN"), cancellable = true)
+    private static void scriptcraft$getTab(ResourceLocation name, CallbackInfoReturnable<CreativeModeTab> cir) {
+        if (cir.getReturnValue() == null && name != null) {
+            CreativeModeTab dyn = ScriptRegistries.dynamicTabByLocation(name);
+            if (dyn != null) {
+                cir.setReturnValue(dyn);
+            }
+        }
+    }
+
     @Inject(method = "getName", at = @At("RETURN"), cancellable = true)
     private static void scriptcraft$getName(CreativeModeTab tab, CallbackInfoReturnable<ResourceLocation> cir) {
         if (cir.getReturnValue() == null) {

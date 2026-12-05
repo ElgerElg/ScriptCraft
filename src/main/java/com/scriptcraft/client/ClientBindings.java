@@ -135,20 +135,32 @@ public final class ClientBindings {
 
     /** Вкладки творческого режима: дефолтная "ScriptCraft" + все кастомные вкладки из скриптов. */
     private static void rebuildCreativeTab() {
+        com.scriptcraft.mixin.CreativeModeTabsAccessor.scriptcraft$setCachedParameters(null);
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
-        if (player == null) {
+        if (player == null || player.connection == null || player.level() == null) {
             return;
         }
         boolean op = mc.options.operatorItemsTab().get() && player.canUseGameMasterBlocks();
         var params = new CreativeModeTab.ItemDisplayParameters(player.connection.enabledFeatures(), op,
                 player.level().registryAccess());
-        com.scriptcraft.mixin.CreativeModeTabsAccessor.scriptcraft$setCachedParameters(null);
-        net.minecraft.world.item.CreativeModeTabs.tryRebuildTabContents(
-                player.connection.enabledFeatures(), op, player.level().registryAccess());
-        ScriptRegistries.TAB.get().buildContents(params);
+        try {
+            net.minecraft.world.item.CreativeModeTabs.tryRebuildTabContents(
+                    player.connection.enabledFeatures(), op, player.level().registryAccess());
+        } catch (Throwable t) {
+            com.scriptcraft.ScriptCraft.LOGGER.warn("[ScriptCraft] Ошибка tryRebuildTabContents: {}", t.toString());
+        }
+        try {
+            ScriptRegistries.TAB.get().buildContents(params);
+        } catch (Throwable ignored) {
+        }
         for (CreativeModeTab customTab : ScriptRegistries.customTabs()) {
-            customTab.buildContents(params);
+            try {
+                customTab.buildContents(params);
+            } catch (Throwable t) {
+                com.scriptcraft.ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось наполнить вкладку {}: {}",
+                        customTab.getDisplayName().getString(), t.toString());
+            }
         }
     }
 
