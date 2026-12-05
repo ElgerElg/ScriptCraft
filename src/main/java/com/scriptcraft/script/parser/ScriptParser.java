@@ -3949,7 +3949,7 @@ public final class ScriptParser {
             "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch",
             "on_hover", "on-hover", "hover_run", "hover-run",
             "skin", "model", "auto", "slim", "alex", "wide", "steve", "classic", "overlay", "no", "without",
-            "translucent", "glow", "cape", "cloak", "layer", "layers", "skin_layer", "skin-layer", "skin_fps", "skin-fps",
+            "translucent", "glow", "cape", "cloak", "layers", "skin_layer", "skin-layer", "skin_fps", "skin-fps",
             "anim", "animation", "player_anim", "player-anim",
             "yaw", "rotate", "rotation", "pitch", "roll", "spin", "look", "clip",
             "baby", "child", "sneak", "sneaking", "crouch", "crouching", "walk", "walking", "nametag", "nbt",
