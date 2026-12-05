@@ -301,7 +301,8 @@ public final class BindingStore {
         }
 
         Bindings.Snapshot old = Bindings.current();
-        Bindings.Snapshot snapshot = new Bindings.Snapshot(blocks, items, realBlocks, realItems, program.entities(), program.tabs());
+        Bindings.Snapshot snapshot = new Bindings.Snapshot(
+                blocks, items, realBlocks, realItems, program.entities(), program.tabs(), program.skins());
         Bindings.set(snapshot);
 
         // Новые привязки (или переехавшие в другой слот) — для сообщения администратору.

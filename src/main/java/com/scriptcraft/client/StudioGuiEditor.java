@@ -281,6 +281,11 @@ public final class StudioGuiEditor {
         public String entSkin = "";
         public EntityElement.ModelStyle entModelStyle = EntityElement.ModelStyle.AUTO;
         public boolean entOverlay = true;
+        public boolean entTranslucent = true;
+        public String entGlow = "";
+        public String entCape = "";
+        public String entLayers = "";
+        public int entSkinFps = 0;
         public double entScale = 0.0; // 0 = auto-fit to WxH
         public double entYaw = 0.0;
         public double entPitch = 0.0;
@@ -421,6 +426,11 @@ public final class StudioGuiEditor {
             c.entSkin = entSkin;
             c.entModelStyle = entModelStyle;
             c.entOverlay = entOverlay;
+            c.entTranslucent = entTranslucent;
+            c.entGlow = entGlow;
+            c.entCape = entCape;
+            c.entLayers = entLayers;
+            c.entSkinFps = entSkinFps;
             c.entScale = entScale;
             c.entYaw = entYaw;
             c.entPitch = entPitch;
@@ -1716,6 +1726,7 @@ public final class StudioGuiEditor {
                         if (nw.equals("frame")) n.slotFrame = false;
                         else if (nw.equals("scrollbar") || nw.equals("slider")) n.listNoScrollbar = true;
                         else if (nw.equals("overlay")) n.entOverlay = false;
+                        else if (nw.equals("translucent")) n.entTranslucent = false;
                         idx += 2;
                     }
                     case "scrollbar", "slider" -> {
@@ -1787,6 +1798,44 @@ public final class StudioGuiEditor {
                             n.entOverlay = true;
                             idx++;
                         }
+                    }
+                    case "translucent" -> {
+                        if (idx + 1 < t.size() && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                            n.entTranslucent = word(t, idx + 1).equals("true");
+                            idx += 2;
+                        } else {
+                            n.entTranslucent = true;
+                            idx++;
+                        }
+                    }
+                    case "glow" -> {
+                        if (idx + 1 < t.size()) {
+                            n.entGlow = t.get(idx + 1).value();
+                            n.kind = "player";
+                        }
+                        idx += 2;
+                    }
+                    case "cape", "cloak" -> {
+                        if (idx + 1 < t.size()) {
+                            n.entCape = t.get(idx + 1).value();
+                            n.kind = "player";
+                        }
+                        idx += 2;
+                    }
+                    case "layers", "skin_layer", "skin-layer" -> {
+                        if (idx + 1 < t.size()) {
+                            String lv = t.get(idx + 1).value();
+                            n.entLayers = n.entLayers.isEmpty() ? lv : (n.entLayers + "," + lv);
+                            n.kind = "player";
+                        }
+                        idx += 2;
+                    }
+                    case "skin_fps", "skin-fps" -> {
+                        if (idx + 1 < t.size()) {
+                            n.entSkinFps = Math.max(0, Math.min(60, parseIntSafe(t.get(idx + 1).value(), 0)));
+                            n.kind = "player";
+                        }
+                        idx += 2;
                     }
                     case "spin" -> {
                         int cur = idx + 1;
@@ -2629,6 +2678,21 @@ public final class StudioGuiEditor {
                 if (isPl && !n.entOverlay) {
                     sb.append(" no overlay");
                 }
+                if (isPl && !n.entTranslucent) {
+                    sb.append(" translucent false");
+                }
+                if (isPl && !n.entGlow.isEmpty()) {
+                    sb.append(" glow \"").append(escapeQuotes(n.entGlow)).append("\"");
+                }
+                if (isPl && !n.entCape.isEmpty()) {
+                    sb.append(" cape \"").append(escapeQuotes(n.entCape)).append("\"");
+                }
+                if (isPl && !n.entLayers.isEmpty()) {
+                    sb.append(" layers \"").append(escapeQuotes(n.entLayers)).append("\"");
+                }
+                if (isPl && n.entSkinFps > 0) {
+                    sb.append(" skin_fps ").append(n.entSkinFps);
+                }
                 sb.append(" at ").append(n.x).append(' ').append(n.y);
                 sb.append(" size ").append(Math.max(1, n.w)).append('x').append(Math.max(1, n.h));
                 sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
@@ -2891,6 +2955,22 @@ public final class StudioGuiEditor {
         if (("entity".equals(n.kind) || "player".equals(n.kind)) && !n.entAnim.isEmpty()) {
             if (!extra.isEmpty()) extra.append(';');
             extra.append("pa").append(n.entAnim.replace(';', ' ').strip());
+        }
+        if ("player".equals(n.kind)) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("sktr=").append(n.entTranslucent ? '1' : '0');
+            if (!n.entGlow.isEmpty()) {
+                extra.append(";skgl=").append(n.entGlow.strip().replace(';', '\u0003'));
+            }
+            if (!n.entCape.isEmpty()) {
+                extra.append(";skcp=").append(n.entCape.strip().replace(';', '\u0003'));
+            }
+            if (!n.entLayers.isEmpty()) {
+                extra.append(";skly=").append(n.entLayers.strip().replace(';', '\u0003'));
+            }
+            if (n.entSkinFps > 0) {
+                extra.append(";skfp=").append(n.entSkinFps);
+            }
         }
         if ("bar".equals(n.kind)) {
             if (n.barSmooth) {
@@ -4109,9 +4189,31 @@ public final class StudioGuiEditor {
                 cy += 16;
 
                 if (isPl) {
+                    // Быстрый выбор типа источника скина (Свой %player% / По нику / Из файла ресурсов / По URL / Пресет)
+                    String curSrc = n.text == null ? "" : n.text.strip();
+                    boolean isSelfSrc = curSrc.isEmpty() || "%player%".equalsIgnoreCase(curSrc) || "self".equalsIgnoreCase(curSrc);
+                    boolean isUrlSrc = curSrc.startsWith("http://") || curSrc.startsWith("https://");
+                    boolean isPresetSrc = !isSelfSrc && !isUrlSrc && ClientSkinManager.findPreset(curSrc) != null;
+                    boolean isFileSrc = !isSelfSrc && !isUrlSrc && !isPresetSrc
+                            && (curSrc.contains(":") || curSrc.contains("/") || curSrc.endsWith(".png"));
+                    boolean isNickSrc = !isSelfSrc && !isUrlSrc && !isPresetSrc && !isFileSrc;
+
+                    int swBtn = (iw - 8) / 5;
+                    drawDockBtn(g, font, mx, my, ix, cy, swBtn, 12, "Self", "ent_src:self",
+                            tr("Скин зрителя (%player%)", "Viewer's own skin (%player%)"), isSelfSrc, inspectorHits);
+                    drawDockBtn(g, font, mx, my, ix + (swBtn + 2), cy, swBtn, 12, tr("Ник", "Nick"), "ent_src:nick",
+                            tr("Скин по нику игрока (онлайн или Mojang API + кэш)", "Skin by player nickname"), isNickSrc, inspectorHits);
+                    drawDockBtn(g, font, mx, my, ix + (swBtn + 2) * 2, cy, swBtn, 12, tr("Файл", "File"), "ent_src:file",
+                            tr("PNG из папки resources/assets/<ns>/textures/skins/ (включая HD и прозрачные)", "PNG from scriptcraft/resources (supports HD & alpha)"), isFileSrc, inspectorHits);
+                    drawDockBtn(g, font, mx, my, ix + (swBtn + 2) * 3, cy, swBtn, 12, "URL", "ent_src:url",
+                            tr("Прямая ссылка https://... на PNG-скин (скачивается в кэш)", "Direct https:// PNG skin URL"), isUrlSrc, inspectorHits);
+                    drawDockBtn(g, font, mx, my, ix + (swBtn + 2) * 4, cy, iw - (swBtn + 2) * 4, 12, "Def", "ent_src:preset",
+                            tr("Пресет из define skin <id>:", "Preset from define skin <id>:"), isPresetSrc, inspectorHits);
+                    cy += 14;
+
                     g.drawString(font, tr("Скин:", "Skin:"), ix, cy + 3, MUTED, false);
                     cy = drawField(g, font, mx, my, ix + 30, cy, iw - 30, "text", n.text, inspectorHits) + 3;
-                    int mw = (iw - 6) / 4;
+                    int mw = (iw - 8) / 5;
                     drawDockBtn(g, font, mx, my, ix, cy, mw, 13, "Auto", "ent_mdl:AUTO",
                             tr("Автоподбор модели Стив/Алекс по профилю или PNG", "Auto-detect Alex/Steve"),
                             n.entModelStyle == EntityElement.ModelStyle.AUTO, inspectorHits);
@@ -4121,10 +4223,25 @@ public final class StudioGuiEditor {
                     drawDockBtn(g, font, mx, my, ix + (mw + 2) * 2, cy, mw, 13, "Alex", "ent_mdl:SLIM",
                             tr("Тонкие руки 3px (Алекс)", "Slim 3px arms (Alex)"),
                             n.entModelStyle == EntityElement.ModelStyle.SLIM, inspectorHits);
-                    drawDockBtn(g, font, mx, my, ix + (mw + 2) * 3, cy, iw - (mw + 2) * 3, 13, "Ovrl", "tog:entOverlay",
+                    drawDockBtn(g, font, mx, my, ix + (mw + 2) * 3, cy, mw, 13, "Ovrl", "tog:entOverlay",
                             tr("Второй слой скина (шляпа, куртка, рукава, штаны)", "2nd skin overlay layer"),
                             n.entOverlay, inspectorHits);
+                    drawDockBtn(g, font, mx, my, ix + (mw + 2) * 4, cy, iw - (mw + 2) * 4, 13, "Alpha", "tog:entTranslucent",
+                            tr("Полупрозрачность скина (alpha-канал визоров/призраков)", "Translucent alpha skin rendering"),
+                            n.entTranslucent, inspectorHits);
                     cy += 16;
+
+                    g.drawString(font, "Cape:", ix, cy + 3, MUTED, false);
+                    drawField(g, font, mx, my, ix + 28, cy, half - 28, "entCape", n.entCape, inspectorHits);
+                    g.drawString(font, "Glow:", ix + half + 4, cy + 3, MUTED, false);
+                    cy = drawField(g, font, mx, my, ix + half + 32, cy, half - 28, "entGlow", n.entGlow, inspectorHits) + 3;
+
+                    g.drawString(font, "Layr:", ix, cy + 3, MUTED, false);
+                    drawField(g, font, mx, my, ix + 28, cy, iw - 74, "entLayers", n.entLayers, inspectorHits);
+                    g.drawString(font, "FPS:", ix + iw - 43, cy + 3, MUTED, false);
+                    cy = drawField(g, font, mx, my, ix + iw - 22, cy, 22, "entSkinFps",
+                            n.entSkinFps > 0 ? Integer.toString(n.entSkinFps) : "0", inspectorHits) + 3;
+
                     g.drawString(font, "Anim:", ix, cy + 3, MUTED, false);
                     cy = drawField(g, font, mx, my, ix + 30, cy, iw - 30, "entAnim", n.entAnim, inspectorHits) + 3;
                 } else {
@@ -4957,7 +5074,8 @@ public final class StudioGuiEditor {
     private static ClientResourceCatalog.Kind resourceKindForField(GuiNode n, String field) {
         if (field == null) return null;
         return switch (field) {
-            case "entSkin", "barFillTex", "barBgTex" -> ClientResourceCatalog.Kind.TEXTURE;
+            case "entSkin", "entCape", "entGlow", "entLayers", "r_head" -> ClientResourceCatalog.Kind.SKIN_SOURCE;
+            case "barFillTex", "barBgTex" -> ClientResourceCatalog.Kind.TEXTURE;
             case "entAnim" -> ClientResourceCatalog.Kind.ANIMATION;
             case "hoverSound", "r_hsnd" -> ClientResourceCatalog.Kind.SOUND;
             case "entWeapon", "entOffhand", "entHelmet", "entChestplate", "entLeggings", "entBoots", "r_icon" ->
@@ -4967,7 +5085,8 @@ public final class StudioGuiEditor {
                 yield switch (n.kind) {
                     case "image" -> ClientResourceCatalog.Kind.TEXTURE;
                     case "slot" -> ClientResourceCatalog.Kind.ITEM;
-                    case "entity", "player" -> ClientResourceCatalog.Kind.GEO_OR_ENTITY;
+                    case "player" -> ClientResourceCatalog.Kind.SKIN_SOURCE;
+                    case "entity" -> ClientResourceCatalog.Kind.GEO_OR_ENTITY;
                     default -> null;
                 };
             }
@@ -6107,6 +6226,46 @@ public final class StudioGuiEditor {
             syncLiveIfNeeded(doc);
             return;
         }
+        if (id.startsWith("ent_src:") && sel != null) {
+            pushUndo();
+            String mode = id.substring("ent_src:".length());
+            switch (mode) {
+                case "self" -> sel.text = "%player%";
+                case "nick" -> {
+                    if (sel.text == null || sel.text.contains(":") || sel.text.contains("/") || sel.text.startsWith("%")) {
+                        sel.text = Minecraft.getInstance().player != null
+                                ? Minecraft.getInstance().player.getGameProfile().getName() : "Notch";
+                    }
+                }
+                case "file" -> {
+                    if (sel.text == null || !sel.text.contains(":") || sel.text.startsWith("http")) {
+                        sel.text = "gecko:textures/skins/commander.png";
+                    }
+                }
+                case "url" -> {
+                    if (sel.text == null || (!sel.text.startsWith("https://") && !sel.text.startsWith("http://"))) {
+                        sel.text = "https://s.namemc.com/i/2d6c1e2e8f1c1d2b.png";
+                    }
+                }
+                case "preset" -> {
+                    var presets = com.scriptcraft.registry.Bindings.current().skins().keySet();
+                    if (presets.isEmpty()) presets = com.scriptcraft.script.ScriptLoader.getProgram().skins().keySet();
+                    if (!presets.isEmpty()) {
+                        java.util.List<String> list = new java.util.ArrayList<>(presets);
+                        int curIdx = list.indexOf(sel.text);
+                        sel.text = list.get((curIdx + 1) % list.size());
+                    } else {
+                        sel.text = "commander";
+                    }
+                }
+            }
+            if ("text".equals(focusedField)) {
+                activeField.setValue(sel.text);
+                refreshFieldAutocomplete();
+            }
+            syncLiveIfNeeded(doc);
+            return;
+        }
         if (id.startsWith("ent_mdl:") && sel != null) {
             pushUndo();
             sel.entModelStyle = EntityElement.ModelStyle.valueOf(id.substring("ent_mdl:".length()));
@@ -6306,6 +6465,7 @@ public final class StudioGuiEditor {
                 case "scriptHidden" -> sel.scriptHidden = !sel.scriptHidden;
                 case "scriptDisabled" -> sel.scriptDisabled = !sel.scriptDisabled;
                 case "entOverlay" -> sel.entOverlay = !sel.entOverlay;
+                case "entTranslucent" -> sel.entTranslucent = !sel.entTranslucent;
                 case "entWalk" -> sel.entWalk = !sel.entWalk;
                 case "entSneaking" -> sel.entSneaking = !sel.entSneaking;
                 case "entBaby" -> sel.entBaby = !sel.entBaby;
@@ -6621,18 +6781,33 @@ public final class StudioGuiEditor {
         if (scr == null) return false;
         pushUndo();
         GuiNode n = new GuiNode();
-        n.kind = "image";
+        boolean isSkinTex = texId.toLowerCase(Locale.ROOT).contains("/skins/")
+                || texId.toLowerCase(Locale.ROOT).startsWith("skins/");
         int topLayer = 0;
         for (GuiNode existing : scr.nodes) topLayer = Math.max(topLayer, existing.layer);
         n.layer = layerFilter != null ? layerFilter : Math.max(1, topLayer);
-        n.id = "image_" + (scr.nodes.size() + 1);
-        n.text = texId;
-        int w = imgW > 0 ? Math.max(12, Math.min(160, imgW)) : 32;
-        int h = imgH > 0 ? Math.max(12, Math.min(160, imgH)) : 32;
-        n.w = w;
-        n.h = h;
-        n.texW = imgW > 0 ? imgW : w;
-        n.texH = imgH > 0 ? imgH : h;
+        int w;
+        int h;
+        if (isSkinTex) {
+            n.kind = "player";
+            n.id = "player_" + (scr.nodes.size() + 1);
+            n.text = texId;
+            n.entLookMode = EntityElement.LookMode.CURSOR;
+            w = EntityElement.DEFAULT_WIDTH;
+            h = EntityElement.DEFAULT_HEIGHT;
+            n.w = w;
+            n.h = h;
+        } else {
+            n.kind = "image";
+            n.id = "image_" + (scr.nodes.size() + 1);
+            n.text = texId;
+            w = imgW > 0 ? Math.max(12, Math.min(160, imgW)) : 32;
+            h = imgH > 0 ? Math.max(12, Math.min(160, imgH)) : 32;
+            n.w = w;
+            n.h = h;
+            n.texW = imgW > 0 ? imgW : w;
+            n.texH = imgH > 0 ? imgH : h;
+        }
         n.anchor = Anchor.CENTER;
         if (effScale > 0.05f && stageW > 0 && stageH > 0) {
             int vmx = Math.round((screenMx - stageX) / effScale) - w / 2;
@@ -6780,6 +6955,10 @@ public final class StudioGuiEditor {
             case "listBgColor" -> n.listBgColor == 0 ? "#00000000" : formatHexColor(n.listBgColor, true);
             case "listBorderColor" -> n.listBorderColor == 0 ? "#00000000" : formatHexColor(n.listBorderColor, true);
             case "entSkin" -> n.entSkin;
+            case "entCape" -> n.entCape;
+            case "entGlow" -> n.entGlow;
+            case "entLayers" -> n.entLayers;
+            case "entSkinFps" -> Integer.toString(n.entSkinFps);
             case "entNbt" -> n.entNbt;
             case "entAnim" -> n.entAnim;
             case "entScale" -> Integer.toString((int) Math.round(n.entScale));
@@ -6898,6 +7077,10 @@ public final class StudioGuiEditor {
             case "listSpacing" -> n.listSpacing = Math.max(0, Math.min(32, parseIntSafe(raw, n.listSpacing)));
             case "listScale" -> n.listScale = Math.max(0.5, Math.min(3.0, parseDoubleSafe(raw, n.listScale)));
             case "entSkin" -> n.entSkin = raw.strip();
+            case "entCape" -> n.entCape = raw.strip();
+            case "entGlow" -> n.entGlow = raw.strip();
+            case "entLayers" -> n.entLayers = raw.strip();
+            case "entSkinFps" -> n.entSkinFps = Math.max(0, Math.min(60, parseIntSafe(raw, n.entSkinFps)));
             case "entNbt" -> n.entNbt = raw.strip();
             case "entAnim" -> n.entAnim = raw.strip();
             case "entScale" -> n.entScale = Math.max(0, Math.min(400, parseDoubleSafe(raw, n.entScale)));

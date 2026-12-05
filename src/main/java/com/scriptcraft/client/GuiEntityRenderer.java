@@ -123,6 +123,7 @@ public final class GuiEntityRenderer {
 
     private static final class GuiPreviewPlayer extends AbstractClientPlayer {
         ResourceLocation customSkin = DefaultPlayerSkin.getDefaultSkin();
+        ResourceLocation customCape = null;
         boolean slimModel = false;
         boolean showOverlayParts = true;
         boolean previewBaby = false;
@@ -153,6 +154,21 @@ public final class GuiEntityRenderer {
         @Override
         public ResourceLocation getSkinTextureLocation() {
             return customSkin != null ? customSkin : super.getSkinTextureLocation();
+        }
+
+        @Override
+        public boolean isCapeLoaded() {
+            return customCape != null;
+        }
+
+        @Override
+        public ResourceLocation getCloakTextureLocation() {
+            return customCape;
+        }
+
+        @Override
+        public ResourceLocation getElytraTextureLocation() {
+            return customCape;
         }
 
         @Override
@@ -263,12 +279,27 @@ public final class GuiEntityRenderer {
                                             int bx, int by, int bw, int bh, int sw, int sh,
                                             int mouseX, int mouseY, float zoomMul) {
         String skinSpec = !ent.skin().isEmpty() ? ent.skin() : ent.target();
-        SkinInfo skinInfo = resolveSkin(skinSpec);
-        boolean slim = switch (ent.modelStyle()) {
-            case SLIM -> true;
-            case WIDE -> false;
-            case AUTO -> skinInfo.slim();
+        String modelHint = switch (ent.modelStyle()) {
+            case SLIM -> "slim";
+            case WIDE -> "wide";
+            case AUTO -> "auto";
         };
+        Boolean transOverride = ScreenMeta.skinTranslucentOverride(ent);
+        String glowSpec = ScreenMeta.skinGlow(ent);
+        String capeSpec = ScreenMeta.skinCape(ent);
+        String layersSpec = ScreenMeta.skinLayers(ent);
+        int skinFps = ScreenMeta.skinFps(ent);
+
+        ClientSkinManager.ResolvedSkin resolved = ClientSkinManager.resolveSpec(
+                skinSpec,
+                modelHint,
+                transOverride,
+                glowSpec,
+                capeSpec,
+                com.scriptcraft.skin.PlayerSkinData.parseLayersSpec(layersSpec),
+                skinFps
+        );
+        boolean slim = resolved.slim();
 
         float baseScale = ent.scale() > 0f ? ent.scale() : Math.min(bw * 0.62f, bh * 0.42f);
         float pxScale = Math.max(4f, baseScale * zoomMul);
@@ -284,7 +315,8 @@ public final class GuiEntityRenderer {
             String slotKey = !elId.isEmpty() ? elId : (bx + ":" + by + ":" + skinSpec);
             GuiPreviewPlayer pp = getOrCreatePreviewPlayer(mc.level, slotKey);
             if (pp != null) {
-                pp.customSkin = skinInfo.texture();
+                pp.customSkin = resolved.texture();
+                pp.customCape = resolved.capeTexture();
                 pp.slimModel = slim;
                 pp.showOverlayParts = ent.showOverlay();
                 pp.previewBaby = ent.baby();
@@ -298,13 +330,19 @@ public final class GuiEntityRenderer {
                 if (net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
                     PlayerAnimBridge.applyPreviewAnimation(pp, com.scriptcraft.screen.ScreenMeta.entityAnim(ent));
                 }
-                renderLivingViaDispatcher(g, mc, pp, cx, footY, pxScale, ang, ent.roll(), ent.layout().color(), ent.nametag());
+                ClientSkinManager.setGuiPreviewOverrides(resolved.translucent(), resolved.glowTexture());
+                try {
+                    renderLivingViaDispatcher(g, mc, pp, cx, footY, pxScale, ang, ent.roll(), ent.layout().color(), ent.nametag());
+                } finally {
+                    ClientSkinManager.clearGuiPreviewOverrides();
+                }
                 return;
             }
         }
 
         // Резервный прямой рендер через PlayerModel (если мир не загружен)
-        renderStandalonePlayer(g, mc, skinInfo.texture(), slim, ent.showOverlay(), ent.baby(), ent.sneaking(), ent.walk(),
+        renderStandalonePlayer(g, mc, resolved.texture(), resolved.glowTexture(), resolved.translucent(),
+                slim, ent.showOverlay(), ent.baby(), ent.sneaking(), ent.walk(),
                 cx, footY, pxScale, ang, ent.roll(), ent.layout().color());
     }
 
@@ -481,7 +519,17 @@ public final class GuiEntityRenderer {
         restoreGlAfter3D();
     }
 
+    /** Интерактивное 3D-превью скина в проводнике Studio (поддерживает 1:1 и 2:1, HD и прозрачность). */
+    public static void renderSkinTexture3DPreview(GuiGraphics g, ResourceLocation tex, boolean slim, boolean overlay,
+                                                  float yawDeg, float pitchDeg, float cx, float footY, float scale) {
+        Minecraft mc = Minecraft.getInstance();
+        Angles ang = new Angles(180f + yawDeg, 180f + yawDeg, pitchDeg, -pitchDeg * 0.35f);
+        renderStandalonePlayer(g, mc, tex, null, true, slim, overlay, false, false, false, cx, footY, scale, ang, 0f, 0xFFFFFFFF);
+    }
+
     private static void renderStandalonePlayer(GuiGraphics g, Minecraft mc, ResourceLocation skin,
+                                               @org.jetbrains.annotations.Nullable ResourceLocation glowTex,
+                                               boolean translucentBody,
                                                boolean slim, boolean overlay, boolean baby, boolean sneak, boolean walk,
                                                float cx, float footY, float scale, Angles ang, float roll, int tint) {
         if (mc.getEntityModels() == null) return;
@@ -521,7 +569,8 @@ public final class GuiEntityRenderer {
         Lighting.setupForEntityInInventory();
         var buf = g.bufferSource();
         setModelLayerVisibility(model, false);
-        model.renderToBuffer(pose, buf.getBuffer(RenderType.entityCutoutNoCull(skin)),
+        RenderType bodyRt = translucentBody ? RenderType.entityTranslucent(skin) : RenderType.entityCutoutNoCull(skin);
+        model.renderToBuffer(pose, buf.getBuffer(bodyRt),
                 0xF000F0, OverlayTexture.NO_OVERLAY, r, gr, b, a);
         if (overlay) {
             setModelLayerVisibility(model, true);
@@ -535,6 +584,10 @@ public final class GuiEntityRenderer {
                     0xF000F0, OverlayTexture.NO_OVERLAY, r, gr, b, a);
         }
         resetModelVisibility(model);
+        if (glowTex != null) {
+            model.renderToBuffer(pose, buf.getBuffer(RenderType.entityTranslucentEmissive(glowTex)),
+                    0xF000F0, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f);
+        }
         pose.popPose();
         g.flush();
         restoreGlAfter3D();
@@ -699,71 +752,8 @@ public final class GuiEntityRenderer {
     // =========================================================================
 
     public static SkinInfo resolveSkin(String rawSource) {
-        Minecraft mc = Minecraft.getInstance();
-        String src = rawSource == null ? "" : rawSource.strip();
-        if (src.isEmpty() || "self".equalsIgnoreCase(src) || "player".equalsIgnoreCase(src)
-                || "%player%".equalsIgnoreCase(src) || "%p%".equalsIgnoreCase(src)) {
-            if (mc.player != null) {
-                return new SkinInfo(mc.player.getSkinTextureLocation(), "slim".equals(mc.player.getModelName()), true);
-            }
-            return new SkinInfo(DefaultPlayerSkin.getDefaultSkin(), false, true);
-        }
-
-        // Плейсхолдеры и переменные (%{-lbh::1}%, {var}, %arg-1%) в превью Studio GUI Editor не раскрыты:
-        // нельзя передавать ':' или '*' в Path.resolve на Windows (InvalidPathException) и спамить сеть.
-        if (containsUnexpandedPlaceholderOrIllegalChars(src)) {
-            UUID fallbackUuid = UUID.nameUUIDFromBytes(("OfflinePlayer:" + src).getBytes(StandardCharsets.UTF_8));
-            boolean defSlim = "slim".equals(DefaultPlayerSkin.getSkinModelName(fallbackUuid));
-            return new SkinInfo(DefaultPlayerSkin.getDefaultSkin(fallbackUuid), defSlim, true);
-        }
-
-        // 1. Быстрая проверка онлайн-игроков в текущей сессии по нику
-        if (!src.contains("/") && !src.contains(":") && !src.endsWith(".png") && mc.getConnection() != null) {
-            for (PlayerInfo info : mc.getConnection().getOnlinePlayers()) {
-                if (info.getProfile() != null && src.equalsIgnoreCase(info.getProfile().getName())) {
-                    return new SkinInfo(info.getSkinLocation(), "slim".equals(info.getModelName()), true);
-                }
-            }
-        }
-
-        String cacheKey = src.startsWith("http://") || src.startsWith("https://")
-                ? src
-                : src.toLowerCase(Locale.ROOT);
-        CachedSkin cached = SKIN_CACHE.get(cacheKey);
-        long now = System.currentTimeMillis();
-        if (cached != null && (cached.ready || now < cached.retryAfterMs)) {
-            return new SkinInfo(cached.texture, cached.slim, cached.ready);
-        }
-
-        // 2. Ресурс из scriptcraft/resources/assets/... или встроенных ресурспаков
-        if (!src.startsWith("http://") && !src.startsWith("https://")
-                && (src.contains(":") || src.contains("/") || src.endsWith(".png"))) {
-            CachedSkin resSkin = loadResourceSkinSync(mc, src);
-            resSkin.retryAfterMs = now + 2000L;
-            SKIN_CACHE.put(cacheKey, resSkin);
-            return new SkinInfo(resSkin.texture, resSkin.slim, resSkin.ready);
-        }
-
-        // 3. HTTP / HTTPS ссылка или никнейм игрока (асинхронная загрузка без фризов GUI)
-        UUID fallbackUuid = UUID.nameUUIDFromBytes(("OfflinePlayer:" + src).getBytes(StandardCharsets.UTF_8));
-        boolean defSlim = "slim".equals(DefaultPlayerSkin.getSkinModelName(fallbackUuid));
-        CachedSkin entry = cached != null ? cached : new CachedSkin(DefaultPlayerSkin.getDefaultSkin(fallbackUuid), defSlim);
-        entry.retryAfterMs = now + 15000L;
-        SKIN_CACHE.put(cacheKey, entry);
-
-        boolean isUrl = src.startsWith("http://") || src.startsWith("https://");
-        SKIN_POOL.submit(() -> {
-            try {
-                if (isUrl) {
-                    loadUrlSkinAsync(mc, src, entry);
-                } else {
-                    loadNicknameSkinAsync(mc, src, entry);
-                }
-            } catch (Exception e) {
-                entry.retryAfterMs = System.currentTimeMillis() + 15000L;
-            }
-        });
-        return new SkinInfo(entry.texture, entry.slim, entry.ready);
+        ClientSkinManager.ResolvedSkin res = ClientSkinManager.resolveSpec(rawSource, "auto", null, "", "", java.util.List.of(), 0);
+        return new SkinInfo(res.texture(), res.slim(), res.ready());
     }
 
     private static boolean containsUnexpandedPlaceholderOrIllegalChars(String s) {

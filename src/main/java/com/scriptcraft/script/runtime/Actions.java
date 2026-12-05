@@ -144,6 +144,120 @@ public final class Actions {
         }
     }
 
+    /** Управление кастомными скинами игроков (set, reset, model, translucent, glow, cape, add_layer, remove_layer, clear_layers, fps). */
+    public record PlayerSkinAction(
+            String op,
+            Target target,
+            @org.jetbrains.annotations.Nullable Expression value,
+            @org.jetbrains.annotations.Nullable String model,
+            @org.jetbrains.annotations.Nullable Boolean translucent,
+            @org.jetbrains.annotations.Nullable Expression glow,
+            @org.jetbrains.annotations.Nullable Expression cape,
+            @org.jetbrains.annotations.Nullable Expression layers,
+            @org.jetbrains.annotations.Nullable Expression fps
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            java.util.List<java.util.UUID> uuids = new java.util.ArrayList<>();
+            for (ServerPlayer sp : target.resolve(ctx)) {
+                if (!uuids.contains(sp.getUUID())) {
+                    uuids.add(sp.getUUID());
+                }
+            }
+            if (uuids.isEmpty() && target instanceof Target.Named named) {
+                Object raw = named.name().evaluate(ctx);
+                if (raw != null) {
+                    OfflinePlayers.Ref ref = OfflinePlayers.parseOfflinePlayer(ctx.server(), Expression.toText(raw));
+                    if (ref != null) {
+                        uuids.add(ref.uuid());
+                    }
+                }
+            }
+            if (uuids.isEmpty()) return;
+
+            String valStr = value == null ? "" : Expression.toText(value.evaluate(ctx)).strip();
+            String glowStr = glow == null ? null : Expression.toText(glow.evaluate(ctx)).strip();
+            String capeStr = cape == null ? null : Expression.toText(cape.evaluate(ctx)).strip();
+            String layerStr = layers == null ? null : Expression.toText(layers.evaluate(ctx)).strip();
+            Integer fpsInt = null;
+            if (fps != null) {
+                Double d = Expression.toNumber(fps.evaluate(ctx));
+                if (d != null) fpsInt = Math.max(0, Math.min(60, (int) Math.round(d)));
+            }
+
+            final String fVal = valStr;
+            final String fGlow = glowStr;
+            final String fCape = capeStr;
+            final String fLayer = layerStr;
+            final Integer fFps = fpsInt;
+
+            for (java.util.UUID uid : uuids) {
+                switch (op) {
+                    case "reset" -> com.scriptcraft.skin.SkinManager.reset(ctx.server(), uid);
+                    case "set" -> com.scriptcraft.skin.SkinManager.update(ctx.server(), uid, cur -> {
+                        var preset = com.scriptcraft.script.ScriptLoader.getProgram().skin(fVal);
+                        com.scriptcraft.skin.PlayerSkinData next;
+                        if (preset != null) {
+                            next = new com.scriptcraft.skin.PlayerSkinData(
+                                    preset.id(),
+                                    model != null ? model : "auto",
+                                    translucent != null ? translucent : true,
+                                    fGlow != null ? fGlow : "",
+                                    fCape != null ? fCape : "",
+                                    fLayer != null ? com.scriptcraft.skin.PlayerSkinData.parseLayersSpec(fLayer) : cur.layers(),
+                                    fFps != null ? fFps : 0
+                            );
+                        } else {
+                            next = new com.scriptcraft.skin.PlayerSkinData(
+                                    fVal,
+                                    model != null ? model : cur.model(),
+                                    translucent != null ? translucent : true,
+                                    fGlow != null ? fGlow : cur.glow(),
+                                    fCape != null ? fCape : cur.cape(),
+                                    fLayer != null ? com.scriptcraft.skin.PlayerSkinData.parseLayersSpec(fLayer) : cur.layers(),
+                                    fFps != null ? fFps : cur.fps()
+                            );
+                        }
+                        return next;
+                    });
+                    case "model" -> com.scriptcraft.skin.SkinManager.update(ctx.server(), uid,
+                            cur -> cur.withModel(model != null ? model : fVal));
+                    case "translucent" -> {
+                        boolean tr = translucent != null ? translucent
+                                : ("true".equalsIgnoreCase(fVal) || "on".equalsIgnoreCase(fVal) || "1".equals(fVal));
+                        com.scriptcraft.skin.SkinManager.update(ctx.server(), uid, cur -> cur.withTranslucent(tr));
+                    }
+                    case "glow" -> com.scriptcraft.skin.SkinManager.update(ctx.server(), uid, cur -> cur.withGlow(fVal));
+                    case "reset_glow" -> com.scriptcraft.skin.SkinManager.update(ctx.server(), uid, cur -> cur.withGlow(""));
+                    case "cape" -> com.scriptcraft.skin.SkinManager.update(ctx.server(), uid, cur -> cur.withCape(fVal));
+                    case "reset_cape" -> com.scriptcraft.skin.SkinManager.update(ctx.server(), uid, cur -> cur.withCape(""));
+                    case "add_layer" -> com.scriptcraft.skin.SkinManager.update(ctx.server(), uid, cur -> {
+                        com.scriptcraft.skin.PlayerSkinData next = cur;
+                        for (String part : com.scriptcraft.skin.PlayerSkinData.parseLayersSpec(fVal)) {
+                            next = next.withAddedLayer(part);
+                        }
+                        return next;
+                    });
+                    case "remove_layer" -> com.scriptcraft.skin.SkinManager.update(ctx.server(), uid, cur -> {
+                        com.scriptcraft.skin.PlayerSkinData next = cur;
+                        for (String part : com.scriptcraft.skin.PlayerSkinData.parseLayersSpec(fVal)) {
+                            next = next.withRemovedLayer(part);
+                        }
+                        return next;
+                    });
+                    case "clear_layers" -> com.scriptcraft.skin.SkinManager.update(ctx.server(), uid,
+                            com.scriptcraft.skin.PlayerSkinData::withClearedLayers);
+                    case "fps" -> {
+                        int v = fFps != null ? fFps : 0;
+                        com.scriptcraft.skin.SkinManager.update(ctx.server(), uid, cur -> cur.withFps(v));
+                    }
+                    default -> {
+                    }
+                }
+            }
+        }
+    }
+
     /** set nbt "путь" of targeted entity|block|player to <значение> */
     /** set nbt "путь" of <сущность|игрок|targeted block> to <значение> */
     public record SetNbt(String path, String kind, Expression value,

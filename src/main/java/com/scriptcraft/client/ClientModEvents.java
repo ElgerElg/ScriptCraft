@@ -3,6 +3,7 @@ package com.scriptcraft.client;
 import com.scriptcraft.ScriptCraft;
 import com.scriptcraft.client.geo.GeoArmorLayer;
 import com.scriptcraft.client.geo.PlayerPropLayer;
+import com.scriptcraft.client.geo.PlayerSkinGlowLayer;
 import com.scriptcraft.client.geo.ScriptFakeNpcRenderer;
 import com.scriptcraft.client.geo.ScriptGeoBlockRenderer;
 import com.scriptcraft.client.geo.ScriptGeoEntityRenderer;
@@ -51,6 +52,7 @@ public final class ClientModEvents {
     public static void onAddPlayerLayers(EntityRenderersEvent.AddLayers event) {
         for (String skinName : event.getSkins()) {
             if (event.getSkin(skinName) instanceof PlayerRenderer playerRenderer) {
+                playerRenderer.addLayer(new PlayerSkinGlowLayer<>(playerRenderer));
                 playerRenderer.addLayer(new GeoArmorLayer<>(playerRenderer));
                 playerRenderer.addLayer(new PlayerPropLayer<>(playerRenderer));
             }

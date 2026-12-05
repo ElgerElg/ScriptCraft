@@ -12,6 +12,7 @@ public record ParseResult(Map<ScriptEvent, List<EventHandler>> events,
                           List<ItemDefinition> items,
                           Map<String, EntityDefinition> entities,
                           Map<String, TabDefinition> tabs,
+                          Map<String, SkinDefinition> skins,
                           List<PeriodHandler> periods,
                           Map<String, FunctionDefinition> functions,
                           List<String> errors) {
@@ -20,10 +21,22 @@ public record ParseResult(Map<ScriptEvent, List<EventHandler>> events,
                        List<BlockDefinition> blocks,
                        List<ItemDefinition> items,
                        Map<String, EntityDefinition> entities,
+                       Map<String, TabDefinition> tabs,
                        List<PeriodHandler> periods,
                        Map<String, FunctionDefinition> functions,
                        List<String> errors) {
-        this(events, commands, blocks, items, entities, Map.of(), periods, functions, errors);
+        this(events, commands, blocks, items, entities, tabs, Map.of(), periods, functions, errors);
+    }
+
+    public ParseResult(Map<ScriptEvent, List<EventHandler>> events,
+                       Map<String, CommandDefinition> commands,
+                       List<BlockDefinition> blocks,
+                       List<ItemDefinition> items,
+                       Map<String, EntityDefinition> entities,
+                       List<PeriodHandler> periods,
+                       Map<String, FunctionDefinition> functions,
+                       List<String> errors) {
+        this(events, commands, blocks, items, entities, Map.of(), Map.of(), periods, functions, errors);
     }
 
     public ParseResult(Map<ScriptEvent, List<EventHandler>> events,
@@ -33,6 +46,6 @@ public record ParseResult(Map<ScriptEvent, List<EventHandler>> events,
                        List<PeriodHandler> periods,
                        Map<String, FunctionDefinition> functions,
                        List<String> errors) {
-        this(events, commands, blocks, items, Map.of(), Map.of(), periods, functions, errors);
+        this(events, commands, blocks, items, Map.of(), Map.of(), Map.of(), periods, functions, errors);
     }
 }

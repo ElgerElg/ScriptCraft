@@ -7575,5 +7575,222 @@ command /bonus <text> <text>:
       ]
     },
     related: ["event-tab-complete", "eff-tab-completions", "struct-auto-tab-complete", "expr-parsed-as", "struct-command"]
+  },
+  {
+    id: "skins-wardrobe-124",
+    title: {
+      ru: "3D Гардероб скинов: HD, прозрачность, слои РП-одежды, свечение и плащи (1.2.4)",
+      en: "3D Skin Wardrobe: HD, Alpha, Layered RP Outfits, Glow & Capes (1.2.4)"
+    },
+    intro: {
+      ru: "Полноценная система кастомных скинов версии 1.2.4 без лимитов подписи Mojang: пресеты define skin, установка скинов по файлу из ресурсов, по прямой HTTPS-ссылке или по нику игрока, автосохранение в skins.json после перезахода и синхронизация для новых игроков, выбор модели Steve (4px) / Alex (3px), HD 128x128 полупрозрачные скины, наложение тактического РП-жилета поверх собственного лица игрока, свечение в темноте и интерактивное 3D-меню /skins.",
+      en: "Complete v1.2.4 custom skin showcase without Mojang signature limits: define skin presets, setting skins by resource file, direct HTTPS URL, or player nickname, automatic persistence in skins.json across reconnects with full sync for newly joining players, Steve (4px) / Alex (3px) arm selection, 128x128 HD translucent skins, compositing an RP tactical vest layer over the player's own face, fullbright glow masks, custom capes, and an interactive /skins 3D wardrobe GUI."
+    },
+    blocks: [
+      {
+        lang: "sc",
+        title: {
+          ru: "scripts/skins.sc — пресеты define skin, слои одежды и 3D-гардероб /skins",
+          en: "scripts/skins.sc — define skin presets, outfit layers & 3D /skins wardrobe"
+        },
+        code: {
+          ru: `namespace gecko
+
+# 1. Пресеты скинов (файл из ресурсов, ссылка https:// или ник игрока)
+define skin mtf_commander:
+	name: "Командир МТФ"
+	texture: "gecko:textures/skins/commander.png"
+	model: steve
+	glow: "gecko:textures/skins/commander_glow.png"
+	cape: "gecko:textures/capes/scriptcraft_cape.png"
+
+define skin phantom_hd:
+	name: "Фантом (128x128 HD + полупрозрачный)"
+	texture: "gecko:textures/skins/phantom_agent.png"
+	model: alex
+	translucent: true
+	glow: "gecko:textures/skins/commander_glow.png"
+
+# 2. Команда /skins (гардероб, сброс и копирование скина игрока в прицеле)
+command /skins [text]:
+	auto tab complete: true
+	if arg-1 is "reset":
+		reset skin of player
+		send "&aСкин, слои одежды, свечение и плащ сброшены." to player
+		stop
+	if arg-1 is "copy":
+		if targeted player is set:
+			set skin of player to skin of targeted player
+			send "&bВы скопировали скин игрока &f%targeted player%&b!" to player
+		else:
+			send "&cПосмотрите на другого игрока!" to player
+		stop
+	OpenSkinWardrobe(player)
+
+function OpenSkinWardrobe(p: player):
+	open screen "&b3D Гардероб скинов" to p:
+		box at 0 0 size 320x210 anchor center color #EE0F172A border #FF38BDF8 radius 8 layer 0
+		text "&b&lГАРДЕРОБ КАСТОМНЫХ СКИНОВ" at 0 -92 anchor center shadow layer 2
+
+		# Живое 3D-превью текущего скина игрока (включая HD, прозрачность, слои, свечение и плащ!)
+		box at -92 6 size 106x154 anchor center color #AA1E293B border #FF334155 radius 6 layer 1
+		player "%p%" at -92 10 size 92x136 anchor center scale 46 look cursor id "wardrobe_preview" layer 2
+		text "&7Модель: &f%skin model of p%" at -92 74 anchor center id "lbl_model" layer 2
+
+		button "&bКомандир МТФ (Glow+Cape)" at 48 -64 size 164x18 anchor center hover_anim lift run SkinApplyPreset(player, "gecko:mtf_commander") keep open layer 2
+		button "&3Фантом 128x128 (HD+Alpha)" at 48 -42 size 164x18 anchor center hover_anim lift run SkinApplyPreset(player, "gecko:phantom_hd") keep open layer 2
+		button "&eСкин по нику: Notch" at 48 -20 size 164x18 anchor center hover_anim lift run SkinApplyNick(player, "Notch") keep open layer 2
+		button "&a+ РП-жилет поверх вашего лица" at 48 4 size 164x18 anchor center hover_anim scale run SkinToggleVest(player) keep open layer 2
+
+		button "&fSteve (4px)" at 6 28 size 80x18 anchor center run SkinSetModel(player, "steve") keep open layer 2
+		button "&fAlex (3px)" at 90 28 size 80x18 anchor center run SkinSetModel(player, "alex") keep open layer 2
+		button "&6Плащ" at 6 50 size 80x18 anchor center run SkinEquipCape(player) keep open layer 2
+		button "&cСбросить" at 90 50 size 80x18 anchor center run SkinResetAll(player) keep open layer 2
+
+		input "skin_src_input" at 24 76 size 116x18 anchor center placeholder "Ник или https://...png" layer 2
+		button "&bОк" at 108 76 size 44x18 anchor center run SkinApplyCustomInput(player) keep open layer 2
+
+on input "skin_src_input":
+	set {-wardrobe_input::%player%} to "%value%"
+
+function SkinApplyPreset(p: player, presetId: text):
+	set skin of p to presetId
+	set text of screen "lbl_model" for p to "&7Модель: &f%skin model of p%"
+
+function SkinApplyNick(p: player, nick: text):
+	set skin of p to nick
+	set text of screen "lbl_model" for p to "&7Модель: &f%skin model of p%"
+
+function SkinToggleVest(p: player):
+	if {-vest_on::%p%} is true:
+		remove skin layer "gecko:textures/skins/tac_vest_layer.png" from p
+		set {-vest_on::%p%} to false
+	else:
+		add skin layer "gecko:textures/skins/tac_vest_layer.png" to p
+		set {-vest_on::%p%} to true
+
+function SkinSetModel(p: player, mdl: text):
+	set skin model of p to mdl
+	set text of screen "lbl_model" for p to "&7Модель: &f%skin model of p%"
+
+function SkinEquipCape(p: player):
+	set cape of p to "gecko:textures/capes/scriptcraft_cape.png"
+
+function SkinResetAll(p: player):
+	reset skin of p
+	delete {-vest_on::%p%}
+	set text of screen "lbl_model" for p to "&7Модель: &fauto"
+
+function SkinApplyCustomInput(p: player):
+	if {-wardrobe_input::%p%} is set:
+		if {-wardrobe_input::%p%} is not empty:
+			set skin of p to {-wardrobe_input::%p%}`,
+          en: `namespace gecko
+
+# 1. Skin presets (resource file, direct https:// URL, or player nickname)
+define skin mtf_commander:
+	name: "MTF Commander"
+	texture: "gecko:textures/skins/commander.png"
+	model: steve
+	glow: "gecko:textures/skins/commander_glow.png"
+	cape: "gecko:textures/capes/scriptcraft_cape.png"
+
+define skin phantom_hd:
+	name: "Phantom Agent (128x128 HD + Translucent)"
+	texture: "gecko:textures/skins/phantom_agent.png"
+	model: alex
+	translucent: true
+	glow: "gecko:textures/skins/commander_glow.png"
+
+# 2. /skins command (3D wardrobe, reset, and copy targeted player's skin)
+command /skins [text]:
+	auto tab complete: true
+	if arg-1 is "reset":
+		reset skin of player
+		send "&aYour skin, outfit layers, glow, and cape were reset." to player
+		stop
+	if arg-1 is "copy":
+		if targeted player is set:
+			set skin of player to skin of targeted player
+			send "&bCopied skin from &f%targeted player%&b!" to player
+		else:
+			send "&cLook at another player first!" to player
+		stop
+	OpenSkinWardrobe(player)
+
+function OpenSkinWardrobe(p: player):
+	open screen "&b3D Skin Wardrobe" to p:
+		box at 0 0 size 320x210 anchor center color #EE0F172A border #FF38BDF8 radius 8 layer 0
+		text "&b&lCUSTOM SKIN WARDROBE" at 0 -92 anchor center shadow layer 2
+
+		# Live 3D preview of the player's active skin (with HD, alpha, layers, glow & cape!)
+		box at -92 6 size 106x154 anchor center color #AA1E293B border #FF334155 radius 6 layer 1
+		player "%p%" at -92 10 size 92x136 anchor center scale 46 look cursor id "wardrobe_preview" layer 2
+		text "&7Model: &f%skin model of p%" at -92 74 anchor center id "lbl_model" layer 2
+
+		button "&bMTF Commander (Glow+Cape)" at 48 -64 size 164x18 anchor center hover_anim lift run SkinApplyPreset(player, "gecko:mtf_commander") keep open layer 2
+		button "&3Phantom 128x128 (HD+Alpha)" at 48 -42 size 164x18 anchor center hover_anim lift run SkinApplyPreset(player, "gecko:phantom_hd") keep open layer 2
+		button "&eSkin by Nick: Notch" at 48 -20 size 164x18 anchor center hover_anim lift run SkinApplyNick(player, "Notch") keep open layer 2
+		button "&a+ Wear RP Tactical Vest Layer" at 48 4 size 164x18 anchor center hover_anim scale run SkinToggleVest(player) keep open layer 2
+
+		button "&fSteve (4px)" at 6 28 size 80x18 anchor center run SkinSetModel(player, "steve") keep open layer 2
+		button "&fAlex (3px)" at 90 28 size 80x18 anchor center run SkinSetModel(player, "alex") keep open layer 2
+		button "&6Equip Cape" at 6 50 size 80x18 anchor center run SkinEquipCape(player) keep open layer 2
+		button "&cReset All" at 90 50 size 80x18 anchor center run SkinResetAll(player) keep open layer 2
+
+		input "skin_src_input" at 24 76 size 116x18 anchor center placeholder "Nick or https://...png" layer 2
+		button "&bApply" at 108 76 size 44x18 anchor center run SkinApplyCustomInput(player) keep open layer 2
+
+on input "skin_src_input":
+	set {-wardrobe_input::%player%} to "%value%"
+
+function SkinApplyPreset(p: player, presetId: text):
+	set skin of p to presetId
+	set text of screen "lbl_model" for p to "&7Model: &f%skin model of p%"
+
+function SkinApplyNick(p: player, nick: text):
+	set skin of p to nick
+	set text of screen "lbl_model" for p to "&7Model: &f%skin model of p%"
+
+function SkinToggleVest(p: player):
+	if {-vest_on::%p%} is true:
+		remove skin layer "gecko:textures/skins/tac_vest_layer.png" from p
+		set {-vest_on::%p%} to false
+	else:
+		add skin layer "gecko:textures/skins/tac_vest_layer.png" to p
+		set {-vest_on::%p%} to true
+
+function SkinSetModel(p: player, mdl: text):
+	set skin model of p to mdl
+	set text of screen "lbl_model" for p to "&7Model: &f%skin model of p%"
+
+function SkinEquipCape(p: player):
+	set cape of p to "gecko:textures/capes/scriptcraft_cape.png"
+
+function SkinResetAll(p: player):
+	reset skin of p
+	delete {-vest_on::%p%}
+	set text of screen "lbl_model" for p to "&7Model: &fauto"
+
+function SkinApplyCustomInput(p: player):
+	if {-wardrobe_input::%p%} is set:
+		if {-wardrobe_input::%p%} is not empty:
+			set skin of p to {-wardrobe_input::%p%}`
+        }
+      }
+    ],
+    notes: {
+      ru: [
+        "Все установленные скины, модели рук, слои одежды, маски свечения и плащи сохраняются в scriptcraft/skins.json и автоматически синхронизируются всем онлайн- и новым входящим игрокам.",
+        "Слои add skin layer склеиваются поверх собственного базового скина игрока на лету (поддерживается даже наложение HD-формы 256x256 поверх обычного скина 64x64).",
+        "Готовый скрипт лежит в примерах мода (scriptcraft/scripts/-skins.sc) вместе с тестовыми HD/glow/vest/cape текстурами."
+      ],
+      en: [
+        "All custom skins, arm models, outfit layers, emissive glow masks, and capes persist in scriptcraft/skins.json and sync automatically to both online and newly joining players.",
+        "add skin layer composites transparent RP uniforms on top of each player's own base skin dynamically (even mixing a 256x256 HD outfit over a 64x64 player skin).",
+        "Included out of the box in scriptcraft/scripts/-skins.sc alongside sample HD, glow, vest, and cape PNG assets."
+      ]
+    },
+    related: ["struct-define-skin", "eff-player-skins", "expr-player-skin", "screen-entity-player"]
   }
 ];

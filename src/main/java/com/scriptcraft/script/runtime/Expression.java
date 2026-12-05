@@ -31,7 +31,8 @@ public interface Expression {
         CHUNK, LIGHT_LEVEL, BLOCK_LIGHT, SKY_LIGHT, BIOME, ARMOR, ENTITY_TYPE,
         SNEAKING, SPRINTING, SWIMMING, GLIDING, FLYING, ON_GROUND, SLEEPING,
         BLOCKING, BURNING, GLOWING, INVISIBLE, ALIVE, OP,
-        LOCATION, ONLINE, SCREEN
+        LOCATION, ONLINE, SCREEN,
+        SKIN, SKIN_MODEL, SKIN_GLOW, CAPE
     }
 
     /** Число/логическое значение как есть. */
@@ -80,12 +81,22 @@ public interface Expression {
                 e = target.first(ctx);
             }
             if (e == null) {
-                if ((prop == Prop.UUID || prop == Prop.NAME) && target instanceof Target.Named named) {
+                if ((prop == Prop.UUID || prop == Prop.NAME || prop == Prop.SKIN || prop == Prop.SKIN_MODEL
+                        || prop == Prop.SKIN_GLOW || prop == Prop.CAPE) && target instanceof Target.Named named) {
                     Object raw = named.name().evaluate(ctx);
                     if (raw != null) {
                         OfflinePlayers.Ref ref = OfflinePlayers.parseOfflinePlayer(ctx.server(), toText(raw));
                         if (ref != null) {
-                            return prop == Prop.UUID ? ref.uuid().toString() : ref.name();
+                            if (prop == Prop.UUID) return ref.uuid().toString();
+                            if (prop == Prop.NAME) return ref.name();
+                            var sd = com.scriptcraft.skin.SkinManager.get(ref.uuid());
+                            return switch (prop) {
+                                case SKIN -> sd.source().isEmpty() ? ref.name() : sd.source();
+                                case SKIN_MODEL -> sd.model();
+                                case SKIN_GLOW -> sd.glow();
+                                case CAPE -> sd.cape();
+                                default -> null;
+                            };
                         }
                     }
                 }
@@ -186,6 +197,31 @@ public interface Expression {
                         e.getX(), e.getY(), e.getZ(), e.getYRot(), e.getXRot()).encode();
                 case ONLINE -> (double) ctx.server().getPlayerCount();
                 case SCREEN -> p != null ? com.scriptcraft.screen.ScreenManager.activeScreen(p) : null;
+                case SKIN -> {
+                    if (p != null) {
+                        var sd = com.scriptcraft.skin.SkinManager.get(p.getUUID());
+                        yield sd.source().isEmpty() ? p.getGameProfile().getName() : sd.source();
+                    }
+                    if (e instanceof com.scriptcraft.entity.ScriptFakeNpcEntity npc) {
+                        yield npc.getSkinSource();
+                    }
+                    yield e.getName().getString();
+                }
+                case SKIN_MODEL -> {
+                    if (p != null) yield com.scriptcraft.skin.SkinManager.get(p.getUUID()).model();
+                    if (e instanceof com.scriptcraft.entity.ScriptFakeNpcEntity npc) yield npc.getModelStyle();
+                    yield "auto";
+                }
+                case SKIN_GLOW -> {
+                    if (p != null) yield com.scriptcraft.skin.SkinManager.get(p.getUUID()).glow();
+                    if (e instanceof com.scriptcraft.entity.ScriptFakeNpcEntity npc) yield npc.getSkinGlow();
+                    yield "";
+                }
+                case CAPE -> {
+                    if (p != null) yield com.scriptcraft.skin.SkinManager.get(p.getUUID()).cape();
+                    if (e instanceof com.scriptcraft.entity.ScriptFakeNpcEntity npc) yield npc.getSkinCape();
+                    yield "";
+                }
             };
         }
 

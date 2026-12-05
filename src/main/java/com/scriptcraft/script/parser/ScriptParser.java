@@ -91,6 +91,7 @@ public final class ScriptParser {
     private final Map<String, ItemDefinition> items = new LinkedHashMap<>();
     private final Map<String, EntityDefinition> entities = new LinkedHashMap<>();
     private final Map<String, TabDefinition> tabs = new LinkedHashMap<>();
+    private final Map<String, SkinDefinition> skins = new LinkedHashMap<>();
     private final List<PeriodHandler> periods = new ArrayList<>();
     private final Map<String, FunctionDefinition> functions = new LinkedHashMap<>();
     private final List<String> errors = new ArrayList<>();
@@ -118,7 +119,7 @@ public final class ScriptParser {
             }
         }
         return new ParseResult(events, commands, List.copyOf(blocks.values()), List.copyOf(items.values()),
-                Map.copyOf(entities), Map.copyOf(tabs), List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
+                Map.copyOf(entities), Map.copyOf(tabs), Map.copyOf(skins), List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
     }
 
     /**
@@ -420,6 +421,53 @@ public final class ScriptParser {
             }
             boolean searchBar = boolProp(props, "search") || boolProp(props, "searchable");
             tabs.put(id, new TabDefinition(id, title, icon, searchBar));
+            return;
+        }
+
+        if (lower.startsWith("define skin ")) {
+            String raw = lower.substring(12).strip();
+            String ns = currentNamespace;
+            String path = raw;
+            int colon = raw.indexOf(':');
+            if (colon >= 0) {
+                ns = raw.substring(0, colon).strip();
+                path = raw.substring(colon + 1).strip();
+                String problem = namespaceProblem(ns);
+                if (problem != null) {
+                    error(headerLine, problem);
+                    return;
+                }
+            }
+            if (!ID.matcher(path).matches()) {
+                error(headerLine, "некорректный id скина '" + path + "' (только строчные a-z, 0-9, _ . -)");
+                return;
+            }
+            String id = ns + ":" + path;
+            if (skins.containsKey(id)) {
+                error(headerLine, "скин '" + id + "' уже объявлен");
+                return;
+            }
+            Map<String, String> props = parseProperties(body);
+            try {
+                String src = props.getOrDefault("texture",
+                        props.getOrDefault("source",
+                                props.getOrDefault("url",
+                                        props.getOrDefault("nick",
+                                                props.getOrDefault("file", props.getOrDefault("skin", ""))))));
+                String model = SkinDefinition.normalizeModel(props.getOrDefault("model", props.get("style")));
+                boolean translucent = !props.containsKey("translucent") || boolProp(props, "translucent");
+                if (props.containsKey("alpha") && !props.containsKey("translucent")) {
+                    translucent = boolProp(props, "alpha");
+                }
+                String glow = props.getOrDefault("glow", props.getOrDefault("glow_texture", props.getOrDefault("emissive", "")));
+                String cape = props.getOrDefault("cape", props.getOrDefault("cloak", props.getOrDefault("elytra", "")));
+                String layersRaw = props.getOrDefault("layers", props.getOrDefault("layer", props.getOrDefault("outfits", "")));
+                List<String> layerList = com.scriptcraft.skin.PlayerSkinData.parseLayersSpec(layersRaw);
+                int fps = Math.max(0, Math.min(60, (int) floatProp(props, "fps", 0f)));
+                skins.put(id, new SkinDefinition(id, props.getOrDefault("name", ""), src, model, translucent, glow, cape, layerList, fps));
+            } catch (NumberFormatException e) {
+                error(headerLine, "неверное число в свойствах define skin: " + e.getMessage());
+            }
             return;
         }
 
@@ -2183,9 +2231,34 @@ public final class ScriptParser {
         if (head.equals("equip") && word(t, 1).equals("npc")) {
             return parseEquipNpc(t);
         }
-        if (head.equals("set") && (word(t, 1).equals("skin") || word(t, 1).equals("name"))
+        if (head.equals("set") && (word(t, 1).equals("skin") || word(t, 1).equals("name")
+                || word(t, 1).equals("cape") || word(t, 1).equals("cloak") || word(t, 1).equals("glow"))
                 && word(t, 2).equals("of") && word(t, 3).equals("npc")) {
             return parseSetNpcProp(t);
+        }
+        if ((head.equals("reset") || head.equals("clear"))
+                && (word(t, 1).equals("cape") || word(t, 1).equals("cloak") || word(t, 1).equals("glow")
+                || (word(t, 1).equals("skin") && word(t, 2).equals("layers")))
+                && (word(t, 2).equals("of") || word(t, 3).equals("of"))) {
+            int ofAt = word(t, 2).equals("of") ? 2 : 3;
+            if (word(t, ofAt + 1).equals("npc") && t.size() >= ofAt + 3) {
+                ExprParser.Parsed idExpr = ExprParser.parseAtom(t, ofAt + 2);
+                String op = word(t, 1).equals("skin") ? "clear_layers" : (word(t, 1).equals("glow") ? "glow" : "cape");
+                return new Effects.NpcAction(op, idExpr.expression(), null, null, null, null, null,
+                        new Expression.Literal(""), null, null, null, null, null, null);
+            }
+        }
+        if (head.equals("add") && word(t, 1).equals("skin") && word(t, 2).equals("layer")) {
+            int toAt = -1;
+            for (int k = 3; k < t.size(); k++) {
+                if (word(t, k).equals("to")) { toAt = k; break; }
+            }
+            if (toAt > 3 && word(t, toAt + 1).equals("npc") && t.size() >= toAt + 3) {
+                ExprParser.Parsed layerExpr = ExprParser.parse(t, 3);
+                ExprParser.Parsed idExpr = ExprParser.parseAtom(t, toAt + 2);
+                return new Effects.NpcAction("add_layer", idExpr.expression(), null, null, null, null, null,
+                        layerExpr.expression(), null, null, null, null, null, null);
+            }
         }
         if (head.equals("make") && word(t, 1).equals("npc")) {
             return parseMakeNpc(t);
@@ -2272,10 +2345,14 @@ public final class ScriptParser {
                 return itemAct;
             }
         }
-        // Сначала таблица эффектов (set gamemode of player..., heal player by 2, send title ...).
+        // Сначала таблица эффектов (set gamemode of player..., set skin of screen..., heal player by 2, send title ...).
         Action effect = EffectPatterns.tryParse(t);
         if (effect != null) {
             return effect;
+        }
+        Action skinEffect = tryParsePlayerSkinEffect(t);
+        if (skinEffect != null) {
+            return skinEffect;
         }
         if (!hasBlock) {
             Action call = tryFunctionCall(text.strip());
@@ -3872,6 +3949,7 @@ public final class ScriptParser {
             "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch",
             "on_hover", "on-hover", "hover_run", "hover-run",
             "skin", "model", "auto", "slim", "alex", "wide", "steve", "classic", "overlay", "no", "without",
+            "translucent", "glow", "cape", "cloak", "layer", "layers", "skin_layer", "skin-layer", "skin_fps", "skin-fps",
             "anim", "animation", "player_anim", "player-anim",
             "yaw", "rotate", "rotation", "pitch", "roll", "spin", "look", "clip",
             "baby", "child", "sneak", "sneaking", "crouch", "crouching", "walk", "walking", "nametag", "nbt",
@@ -3921,7 +3999,7 @@ public final class ScriptParser {
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
             Map.entry("toggle", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "value", "checked", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
-            Map.entry("entity", ENTITY_OPT_SET));
+            Map.entry("entity", unionOpts(STYLE_FONT_OPTS, ENTITY_OPT_SET)));
 
     private static Set<String> unionOpts(Set<String> a, Set<String> b) {
         java.util.HashSet<String> s = new java.util.HashSet<>(a);
@@ -4104,6 +4182,11 @@ public final class ScriptParser {
         String entSkin = "";
         com.scriptcraft.screen.EntityElement.ModelStyle entModelStyle = com.scriptcraft.screen.EntityElement.ModelStyle.AUTO;
         boolean entOverlay = true;
+        Boolean entSkinTranslucent = null;
+        String entSkinGlow = "";
+        String entSkinCape = "";
+        String entSkinLayers = "";
+        int entSkinFps = 0;
         float entPitch = 0f, entRoll = 0f, entSpinSpeed = 0f;
         com.scriptcraft.screen.EntityElement.LookMode entLookMode = com.scriptcraft.screen.EntityElement.LookMode.NONE;
         int entLookX = 0, entLookY = 0;
@@ -4245,6 +4328,9 @@ public final class ScriptParser {
                         idx += 2;
                     } else if (nw.equals("overlay") && kind.equals("entity")) {
                         entOverlay = false;
+                        idx += 2;
+                    } else if (nw.equals("translucent") && kind.equals("entity")) {
+                        entSkinTranslucent = false;
                         idx += 2;
                     } else {
                         throw new ParseException(kind.equals("entity") ? "ожидается 'no overlay'" : "ожидается 'no frame'");
@@ -4429,6 +4515,40 @@ public final class ScriptParser {
                         entOverlay = true;
                         idx++;
                     }
+                }
+                case "translucent" -> {
+                    if (idx + 1 < t.size() && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                        entSkinTranslucent = word(t, idx + 1).equals("true");
+                        idx += 2;
+                    } else {
+                        entSkinTranslucent = true;
+                        idx++;
+                    }
+                }
+                case "glow" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: glow \"<ресурс|url>\"");
+                    entSkinGlow = t.get(idx + 1).value();
+                    entPlayerMode = true;
+                    idx += 2;
+                }
+                case "cape", "cloak" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: cape \"<ресурс|url|ник>\"");
+                    entSkinCape = t.get(idx + 1).value();
+                    entPlayerMode = true;
+                    idx += 2;
+                }
+                case "layers", "skin_layer", "skin-layer" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: layers \"<ресурс|url,...>\"");
+                    String addL = t.get(idx + 1).value();
+                    entSkinLayers = entSkinLayers.isEmpty() ? addL : (entSkinLayers + "," + addL);
+                    entPlayerMode = true;
+                    idx += 2;
+                }
+                case "skin_fps", "skin-fps" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: skin_fps <1..60>");
+                    entSkinFps = Math.max(0, Math.min(60, parseInt(t.get(idx + 1).value())));
+                    entPlayerMode = true;
+                    idx += 2;
                 }
                 case "spin" -> {
                     int cur = idx + 1;
@@ -4743,6 +4863,26 @@ public final class ScriptParser {
         if (!entAnim.isEmpty()) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("pa").append(entAnim.replace(';', ' ').strip());
+        }
+        if (entSkinTranslucent != null) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("sktr=").append(entSkinTranslucent ? '1' : '0');
+        }
+        if (!entSkinGlow.isEmpty()) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("skgl=").append(entSkinGlow.strip().replace(';', '\u0003'));
+        }
+        if (!entSkinCape.isEmpty()) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("skcp=").append(entSkinCape.strip().replace(';', '\u0003'));
+        }
+        if (!entSkinLayers.isEmpty()) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("skly=").append(entSkinLayers.strip().replace(';', '\u0003'));
+        }
+        if (entSkinFps > 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("skfp=").append(entSkinFps);
         }
         if (barSmooth) {
             if (!extraTags.isEmpty()) extraTags.append(';');
@@ -6170,7 +6310,8 @@ public final class ScriptParser {
         expectWord(t, idx, "at");
         idx++;
 
-        Set<String> opts = Set.of("named", "name", "skin", "slim", "alex", "wide", "steve", "auto", "look", "vulnerable", "sneak", "sneaking", "with");
+        Set<String> opts = Set.of("named", "name", "skin", "slim", "alex", "wide", "steve", "auto", "model",
+                "look", "vulnerable", "sneak", "sneaking", "translucent", "glow", "cape", "cloak", "layer", "layers", "fps", "with");
         Target[] atTarget = new Target[1];
         Expression[] atPlace = new Expression[1];
         Expression[] xyz = new Expression[3];
@@ -6182,6 +6323,11 @@ public final class ScriptParser {
         Boolean look = true;
         Boolean vuln = false;
         Boolean sneak = false;
+        Boolean skinTrans = null;
+        Expression glowExpr = null;
+        Expression capeExpr = null;
+        Expression layerExpr = null;
+        Expression fpsExpr = null;
 
         while (idx < t.size()) {
             String w = word(t, idx);
@@ -6189,9 +6335,27 @@ public final class ScriptParser {
             switch (w) {
                 case "named", "name" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); nameExpr = p.expression(); idx = p.end(); }
                 case "skin" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); skinExpr = p.expression(); idx = p.end(); }
+                case "model" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("ожидается model auto|steve|alex");
+                    style = SkinDefinition.normalizeModel(t.get(idx + 1).value());
+                    idx += 2;
+                }
                 case "slim", "alex" -> { style = "slim"; idx++; }
                 case "wide", "steve" -> { style = "wide"; idx++; }
                 case "auto" -> { style = "auto"; idx++; }
+                case "translucent" -> {
+                    idx++;
+                    if (idx < t.size() && (word(t, idx).equals("true") || word(t, idx).equals("false"))) {
+                        skinTrans = Boolean.parseBoolean(word(t, idx));
+                        idx++;
+                    } else {
+                        skinTrans = true;
+                    }
+                }
+                case "glow" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); glowExpr = p.expression(); idx = p.end(); }
+                case "cape", "cloak" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); capeExpr = p.expression(); idx = p.end(); }
+                case "layer", "layers" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); layerExpr = p.expression(); idx = p.end(); }
+                case "fps" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); fpsExpr = p.expression(); idx = p.end(); }
                 case "look" -> {
                     idx++;
                     if (idx < t.size() && (word(t, idx).equals("true") || word(t, idx).equals("false"))) {
@@ -6223,7 +6387,7 @@ public final class ScriptParser {
             }
         }
         return new Effects.NpcAction("spawn", idExpr.expression(), atTarget[0], atPlace[0], xyz[0], xyz[1], xyz[2],
-                skinExpr, style, look, vuln, sneak, null, nameExpr);
+                skinExpr, style, look, vuln, sneak, null, nameExpr, skinTrans, glowExpr, capeExpr, layerExpr, fpsExpr);
     }
 
     private Action parseEquipNpc(List<Token> t) throws ParseException {
@@ -6248,13 +6412,261 @@ public final class ScriptParser {
     }
 
     private Action parseSetNpcProp(List<Token> t) throws ParseException {
-        String prop = word(t, 1); // skin | name
+        String rawProp = word(t, 1); // skin | name | cape | cloak | glow
+        String prop = rawProp.equals("cloak") ? "cape" : rawProp;
         ExprParser.Parsed idExpr = ExprParser.parseAtom(t, 4);
         int idx = idExpr.end();
         expectWord(t, idx, "to");
-        ExprParser.Parsed val = ExprParser.parse(t, idx + 1);
-        return new Effects.NpcAction(prop, idExpr.expression(), null, null, null, null, null,
-                val.expression(), null, null, null, null, null, null);
+        ExprParser.Parsed val = ExprParser.parseAtom(t, idx + 1);
+        int cur = val.end();
+        if (!prop.equals("skin") || cur >= t.size()) {
+            ExprParser.Parsed fullVal = ExprParser.parse(t, idx + 1);
+            return new Effects.NpcAction(prop, idExpr.expression(), null, null, null, null, null,
+                    fullVal.expression(), null, null, null, null, null, null);
+        }
+        String model = null;
+        Boolean trans = null;
+        Expression glow = null;
+        Expression cape = null;
+        Expression layers = null;
+        Expression fps = null;
+        while (cur < t.size()) {
+            String kw = word(t, cur);
+            if (kw.equals("with")) { cur++; kw = word(t, cur); }
+            switch (kw) {
+                case "model" -> {
+                    if (cur + 1 >= t.size()) throw new ParseException("ожидается model auto|steve|alex");
+                    model = SkinDefinition.normalizeModel(t.get(cur + 1).value());
+                    cur += 2;
+                }
+                case "slim", "alex" -> { model = "slim"; cur++; }
+                case "wide", "steve", "classic" -> { model = "wide"; cur++; }
+                case "auto" -> { model = "auto"; cur++; }
+                case "translucent" -> {
+                    cur++;
+                    if (cur < t.size() && (word(t, cur).equals("true") || word(t, cur).equals("false"))) {
+                        trans = Boolean.parseBoolean(word(t, cur));
+                        cur++;
+                    } else {
+                        trans = true;
+                    }
+                }
+                case "glow" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, cur + 1); glow = p.expression(); cur = p.end(); }
+                case "cape", "cloak" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, cur + 1); cape = p.expression(); cur = p.end(); }
+                case "layer", "layers" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, cur + 1); layers = p.expression(); cur = p.end(); }
+                case "fps" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, cur + 1); fps = p.expression(); cur = p.end(); }
+                default -> {
+                    ExprParser.Parsed fullVal = ExprParser.parse(t, idx + 1);
+                    return new Effects.NpcAction(prop, idExpr.expression(), null, null, null, null, null,
+                            fullVal.expression(), null, null, null, null, null, null);
+                }
+            }
+        }
+        return new Effects.NpcAction("skin", idExpr.expression(), null, null, null, null, null,
+                val.expression(), model, null, null, null, null, null, trans, glow, cape, layers, fps);
+    }
+
+    @Nullable
+    private Action tryParsePlayerSkinEffect(List<Token> t) throws ParseException {
+        String head = word(t, 0);
+
+        // apply skin <expr> to <target> [model steve|alex|auto] [translucent [true|false]] [glow ...] [cape ...] [layers ...] [fps ...]
+        if (head.equals("apply") && word(t, 1).equals("skin") && t.size() >= 5) {
+            int toAt = findKeywordOutsideExpr(t, 2, "to");
+            if (toAt > 2) {
+                ExprParser.Parsed val = ExprParser.parse(t.subList(0, toAt), 2);
+                return parsePlayerSkinTail("set", t, toAt + 1, val.expression());
+            }
+        }
+
+        // add skin layer <expr> to <target> / remove skin layer <expr> from <target>
+        if ((head.equals("add") || head.equals("remove")) && word(t, 1).equals("skin")
+                && (word(t, 2).equals("layer") || word(t, 2).equals("layers"))) {
+            String prep = head.equals("add") ? "to" : "from";
+            int prepAt = findKeywordOutsideExpr(t, 3, prep);
+            if (prepAt < 4 || prepAt + 1 >= t.size()) {
+                throw new ParseException("нужно: " + head + " skin layer \"путь_или_url\" " + prep + " <игрок>");
+            }
+            ExprParser.Parsed layerVal = ExprParser.parse(t.subList(0, prepAt), 3);
+            Target target = TargetParser.parseWhole(t, prepAt + 1, head + " skin layer \"...\" " + prep + " player");
+            return new Actions.PlayerSkinAction(head.equals("add") ? "add_layer" : "remove_layer",
+                    target, layerVal.expression(), null, null, null, null, null, null);
+        }
+
+        // clear/reset skin [layers|glow] [of <target>]  |  clear/reset cape [of <target>]
+        if (head.equals("reset") || head.equals("clear")) {
+            if (word(t, 1).equals("skin")) {
+                String sub = word(t, 2);
+                if (sub.equals("layers") || sub.equals("layer")) {
+                    Target target = t.size() <= 3 ? new Target.Self()
+                            : TargetParser.parseWhole(t, word(t, 3).equals("of") || word(t, 3).equals("for") || word(t, 3).equals("from") ? 4 : 3,
+                            "clear skin layers of player");
+                    return new Actions.PlayerSkinAction("clear_layers", target, null, null, null, null, null, null, null);
+                }
+                if (sub.equals("glow")) {
+                    Target target = t.size() <= 3 ? new Target.Self()
+                            : TargetParser.parseWhole(t, word(t, 3).equals("of") || word(t, 3).equals("for") || word(t, 3).equals("from") ? 4 : 3,
+                            "reset skin glow of player");
+                    return new Actions.PlayerSkinAction("reset_glow", target, null, null, null, null, null, null, null);
+                }
+                if (t.size() == 2) {
+                    return new Actions.PlayerSkinAction("reset", new Target.Self(), null, null, null, null, null, null, null);
+                }
+                if (sub.equals("of") || sub.equals("for") || sub.equals("from")) {
+                    String afterOf = word(t, 3);
+                    if (!afterOf.equals("screen") && !afterOf.equals("hud") && !afterOf.equals("npc")) {
+                        Target target = TargetParser.parseWhole(t, 3, "reset skin of player");
+                        return new Actions.PlayerSkinAction("reset", target, null, null, null, null, null, null, null);
+                    }
+                }
+            }
+            if (word(t, 1).equals("cape") || word(t, 1).equals("cloak")) {
+                Target target = t.size() <= 2 ? new Target.Self()
+                        : TargetParser.parseWhole(t, word(t, 2).equals("of") || word(t, 2).equals("for") || word(t, 2).equals("from") ? 3 : 2,
+                        "reset cape of player");
+                return new Actions.PlayerSkinAction("reset_cape", target, null, null, null, null, null, null, null);
+            }
+        }
+
+        // set skin [model|translucent|glow|fps] [of <target>] to <expr> ...
+        if (head.equals("set") && word(t, 1).equals("skin")) {
+            String w2 = word(t, 2);
+            if (w2.equals("model") || w2.equals("style")) {
+                return parseSkinSimpleSetter("model", t, 3);
+            }
+            if (w2.equals("translucent") || w2.equals("alpha")) {
+                return parseSkinSimpleSetter("translucent", t, 3);
+            }
+            if (w2.equals("glow")) {
+                return parseSkinSimpleSetter("glow", t, 3);
+            }
+            if (w2.equals("fps")) {
+                return parseSkinSimpleSetter("fps", t, 3);
+            }
+            if (w2.equals("to") && t.size() >= 4) {
+                return parsePlayerSkinValueAndModifiers(new Target.Self(), t, 3);
+            }
+            if ((w2.equals("of") || w2.equals("for")) && t.size() >= 5) {
+                String w3 = word(t, 3);
+                if (w3.equals("screen") || w3.equals("hud") || w3.equals("npc")) {
+                    return null;
+                }
+                int toAt = findKeywordOutsideExpr(t, 3, "to");
+                if (toAt > 3 && toAt + 1 < t.size()) {
+                    Target target = TargetParser.parseWhole(t.subList(0, toAt), 3, "set skin of player to \"Notch\"");
+                    return parsePlayerSkinValueAndModifiers(target, t, toAt + 1);
+                }
+            }
+        }
+
+        // set cape|cloak [of <target>] to <expr>
+        if (head.equals("set") && (word(t, 1).equals("cape") || word(t, 1).equals("cloak"))) {
+            return parseSkinSimpleSetter("cape", t, 2);
+        }
+
+        return null;
+    }
+
+    private Action parseSkinSimpleSetter(String op, List<Token> t, int startIdx) throws ParseException {
+        Target target = new Target.Self();
+        int valStart;
+        if (word(t, startIdx).equals("to")) {
+            valStart = startIdx + 1;
+        } else if (word(t, startIdx).equals("of") || word(t, startIdx).equals("for")) {
+            int toAt = findKeywordOutsideExpr(t, startIdx + 1, "to");
+            if (toAt <= startIdx + 1 || toAt + 1 >= t.size()) {
+                throw new ParseException("нужно: set skin " + op + " of <игрок> to <значение>");
+            }
+            target = TargetParser.parseWhole(t.subList(0, toAt), startIdx + 1, "set skin " + op + " of player to ...");
+            valStart = toAt + 1;
+        } else {
+            throw new ParseException("ожидается 'of <игрок> to <значение>' или 'to <значение>'");
+        }
+        if ("model".equals(op) && valStart + 1 == t.size() && !t.get(valStart).quoted()) {
+            String m = SkinDefinition.normalizeModel(t.get(valStart).value());
+            return new Actions.PlayerSkinAction("model", target, new Expression.Literal(m), m, null, null, null, null, null);
+        }
+        ExprParser.Parsed expr = ExprParser.parse(t, valStart);
+        if ("fps".equals(op)) {
+            return new Actions.PlayerSkinAction("fps", target, expr.expression(), null, null, null, null, null, expr.expression());
+        }
+        return new Actions.PlayerSkinAction(op, target, expr.expression(), null, null, null, null, null, null);
+    }
+
+    private Action parsePlayerSkinTail(String op, List<Token> t, int targetStart, Expression skinVal) throws ParseException {
+        Set<String> modWords = Set.of("model", "slim", "alex", "wide", "steve", "classic", "auto",
+                "translucent", "glow", "cape", "cloak", "layer", "layers", "fps", "with");
+        int modStart = t.size();
+        for (int i = targetStart + 1; i < t.size(); i++) {
+            if (!t.get(i).quoted() && modWords.contains(word(t, i))) {
+                modStart = i;
+                break;
+            }
+        }
+        Target target = TargetParser.parseWhole(t.subList(0, modStart), targetStart, "apply skin \"...\" to player");
+        return parseSkinModifiersOnly(op, target, skinVal, t, modStart);
+    }
+
+    private Action parsePlayerSkinValueAndModifiers(Target target, List<Token> t, int valStart) throws ParseException {
+        Set<String> modWords = Set.of("model", "slim", "alex", "wide", "steve", "classic", "auto",
+                "translucent", "glow", "cape", "cloak", "layer", "layers", "fps", "with");
+        int modStart = t.size();
+        for (int i = valStart + 1; i < t.size(); i++) {
+            if (!t.get(i).quoted() && modWords.contains(word(t, i))) {
+                // Проверяем, не "skin of <player>" ли это ("of" идёт перед целью, поэтому model/slim/glow идут после цели)
+                modStart = i;
+                break;
+            }
+        }
+        ExprParser.Parsed val = ExprParser.parse(t.subList(0, modStart), valStart);
+        return parseSkinModifiersOnly("set", target, val.expression(), t, modStart);
+    }
+
+    private Action parseSkinModifiersOnly(String op, Target target, Expression val, List<Token> t, int idx) throws ParseException {
+        String model = null;
+        Boolean trans = null;
+        Expression glow = null;
+        Expression cape = null;
+        Expression layers = null;
+        Expression fps = null;
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            if (kw.equals("with")) { idx++; kw = word(t, idx); }
+            switch (kw) {
+                case "model" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("ожидается model auto|steve|alex");
+                    model = SkinDefinition.normalizeModel(t.get(idx + 1).value());
+                    idx += 2;
+                }
+                case "slim", "alex" -> { model = "slim"; idx++; }
+                case "wide", "steve", "classic" -> { model = "wide"; idx++; }
+                case "auto" -> { model = "auto"; idx++; }
+                case "translucent" -> {
+                    idx++;
+                    if (idx < t.size() && (word(t, idx).equals("true") || word(t, idx).equals("false"))) {
+                        trans = Boolean.parseBoolean(word(t, idx));
+                        idx++;
+                    } else {
+                        trans = true;
+                    }
+                }
+                case "glow" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); glow = p.expression(); idx = p.end(); }
+                case "cape", "cloak" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); cape = p.expression(); idx = p.end(); }
+                case "layer", "layers" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); layers = p.expression(); idx = p.end(); }
+                case "fps" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); fps = p.expression(); idx = p.end(); }
+                default -> throw new ParseException("неизвестный модификатор скина: '" + t.get(idx).value() + "'");
+            }
+        }
+        return new Actions.PlayerSkinAction(op, target, val, model, trans, glow, cape, layers, fps);
+    }
+
+    private static int findKeywordOutsideExpr(List<Token> t, int from, String kw) {
+        for (int i = from; i < t.size(); i++) {
+            if (!t.get(i).quoted() && t.get(i).value().equalsIgnoreCase(kw)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private Action parseNpcAnimation(List<Token> t, boolean stop) throws ParseException {

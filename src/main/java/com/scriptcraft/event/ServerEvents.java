@@ -93,6 +93,8 @@ public final class ServerEvents {
             ResourceSync.onLogin(player);
             // Таблица привязок define -> слоты пула: клиент сразу знает новые блоки/предметы (без перезапуска).
             BindingSync.onLogin(player);
+            // Полная синхронизация сохранённых и активных кастомных скинов всех игроков.
+            com.scriptcraft.skin.SkinManager.onLogin(player);
             // HUD, созданный до выхода игрока, отправляется заново (клиент при отключении его стёр).
             // Если скрипт "on join" создаст тот же HUD ещё раз, повторной отправки не будет — сервер сравнит.
             HudManager.onLogin(player);
@@ -137,6 +139,7 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onServerStarting(ServerStartingEvent event) {
         VariableStore.load(event.getServer());
+        com.scriptcraft.skin.SkinManager.onServerStarting(event.getServer());
         ResourceSync.onServerStarting(event.getServer());
         com.scriptcraft.script.ScriptProfiler.onServerStarting();
         com.scriptcraft.studio.ScriptHistory.cleanup();
@@ -180,6 +183,7 @@ public final class ServerEvents {
     public static void onServerStopping(ServerStoppingEvent event) {
         ScriptLoader.onServerStopping(event.getServer());
         VariableStore.save();
+        com.scriptcraft.skin.SkinManager.onServerStopping();
     }
 
     /** Сервер остановлен: финальное сохранение и очистка памяти (важно для одиночной игры — следующий мир чистый). */
@@ -187,6 +191,7 @@ public final class ServerEvents {
     public static void onServerStopped(ServerStoppedEvent event) {
         ScriptScheduler.clear(null);
         VariableStore.shutdown();
+        com.scriptcraft.skin.SkinManager.onServerStopped();
         ResourceSync.onServerStopped();
         HudManager.onServerStopped();
         com.scriptcraft.screen.ScreenManager.clearAll();

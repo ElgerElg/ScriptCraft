@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.2.3",
+  version: "1.2.4",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -4834,25 +4834,35 @@ command /slash:
     id: "screen-entity-player", category: "screen",
     name: { ru: "3D-рендер сущностей, игроков и скинов (entity / player / skin)", en: "3D Entity, Player & Skin Render (entity / player / skin)" },
     syntax: [
-      "player [\"<nick|URL|resource>\"] [at <X> <Y>] [size <W>x<H>] [scale <S>] [model auto|slim|wide] [overlay|no overlay] [spin [left|right] [speed <deg>]] [look cursor | look at <X> <Y> | yaw <Y> [pitch <P>]] [walk] [sneaking] [baby] [weapon <id>] [helmet <id>] [chestplate <id>] [leggings <id>] [boots <id>] [clip] [id <id>] [tooltip \"...\"] [run ...]",
-      "skin \"<nick | https://... | ns:textures/skins/file.png>\" [at <X> <Y>] [size <W>x<H>] [scale <S>] [model auto|slim|wide] [no overlay] [spin left|right speed <N>] [look cursor | look at <X> <Y>]",
+      "player [\"<nick|URL|resource|preset|%player%>\"] [at <X> <Y>] [size <W>x<H>] [scale <S>] [model auto|slim|wide] [overlay|no overlay] [translucent [true|false]] [cape \"<file|URL|nick>\"] [glow \"<file|URL>\"] [layers \"<file|URL,...>\"] [skin_fps <1..60>] [spin [left|right] [speed <deg>]] [look cursor | look at <X> <Y> | yaw <Y> [pitch <P>]] [walk] [sneaking] [baby] [weapon <id>] [helmet <id>] [chestplate <id>] [leggings <id>] [boots <id>] [clip] [id <id>] [tooltip \"...\"] [run ...]",
+      "skin \"<nick | https://... | ns:textures/skins/file.png | preset_id>\" [at <X> <Y>] [size <W>x<H>] [scale <S>] [model auto|slim|wide] [translucent] [cape \"...\"] [glow \"...\"] [layers \"...\"] [skin_fps <N>] [spin left|right speed <N>] [look cursor | look at <X> <Y>]",
       "entity \"<ns:entity_id>\" [at <X> <Y>] [size <W>x<H>] [scale <S>] [spin [left|right] [speed <deg>]] [look cursor | look at <X> <Y> | yaw <Y> [pitch <P>]] [nbt \"{...}\"] [baby] [walk] [weapon <id>] [helmet <id>] [clip] [id <id>]"
     ],
     desc: {
-      ru: "Рендерит живые 3D-модели игроков, кастомных скинов и любых ванильных/модовых сущностей прямо в `open screen` и `create hud`:\n• **Игроки и 3 источника скинов**: укажите **никнейм** (`\"%player%\"`, `\"ElgerElg\"` — мгновенно берётся из таб-листа или асинхронно через Mojang API), **прямую ссылку** (`\"https://.../skin.png\"`) или **файл из ресурсов** (`\"mypack:textures/skins/knight.png\"` в `scriptcraft/resources/assets/...` — подхватывается без перезагрузки ресурспаков!). Старые скины `64×32` автоматически конвертируются в `64×64`.\n• **Автоподбор модели Алекс / Стив и второй слой (overlay)**: по умолчанию `model auto` сам определяет тонкие руки **Alex (`slim`, 3px)** или классические **Steve (`wide`, 4px)** по профилю игрока или прозрачности пикселей PNG! Можно задать вручную (`slim`/`alex` или `wide`/`steve`). Второй объёмный слой скина (шляпа, куртка, рукава, штаны) включён по умолчанию и отключается флагом `no overlay`.\n• **Размер и обрезка**: `size <W>x<H>` задаёт область и хитбокс (при отсутствии `scale` модель автоматически вписывается в `WxH`, учитывая габариты моба), `scale <S>` задаёт точный масштаб в пикселях на блок, `clip` обрезает выход за границы `WxH`.\n• **Вращение и слежение взглядом**:\n  – `spin right speed 40` / `spin left speed 60` (`spin -45`) — плавное вращение в выбранную сторону с заданной скоростью (градусов/сек);\n  – `look cursor` (`look mouse`) — персонаж или моб плавно поворачивает голову и корпус вслед за курсором мыши;\n  – `look at <X> <Y>` — сущность смотрит в конкретную точку экрана `<X> <Y>` относительно центра;\n  – `yaw <deg>`, `pitch <deg>`, `roll <deg>` — фиксированный ракурс (можно комбинировать со `spin`).\n• **Экипировка, позы и NBT**: поддерживаются `weapon`, `offhand`, `helmet`, `chestplate`, `leggings`, `boots`, `walk` (анимация шага), `sneaking`, `baby` и `nbt \"{...}\"` (например, заряженный крипер `{powered:1b}` или профессия жителя).",
-      en: "Renders live 3D players, custom skins, and any vanilla or modded entity inside `open screen` and `create hud`:\n• **3 Skin Sources**: by **nickname** (`\"%player%\"`, `\"ElgerElg\"` via tablist or async Mojang API), **HTTP/HTTPS URL** (`\"https://.../skin.png\"`), or **mod resources** (`\"mypack:textures/skins/knight.png\"`, hot-loaded without resourcepack reload). Legacy `64×32` skins auto-upgrade to `64×64`.\n• **Auto Alex / Steve Model & Skin Overlay**: `model auto` (default) automatically selects **Alex (`slim`, 3px)** or **Steve (`wide`, 4px)** from profile metadata or PNG pixel alpha! Override with `slim`/`alex` or `wide`/`steve`. 2nd skin layer (`hat`, `jacket`, `sleeves`, `pants`) is shown by default (`no overlay` hides it).\n• **Size & Clipping**: `size <W>x<H>` sets bounds & auto-fits large/small mobs unless exact `scale <S>` (px/block) is set; `clip` scissors to `WxH`.\n• **Spin & Look Modes**:\n  – `spin right speed 40` / `spin left speed 60` — smooth continuous rotation in either direction;\n  – `look cursor` — smoothly tracks the live mouse cursor with head and torso;\n  – `look at <X> <Y>` — looks toward a specific screen point `<X> <Y>`;\n  – `yaw`, `pitch`, `roll` — static angles.\n• **Gear, Poses & NBT**: `weapon`, `offhand`, `helmet`, `chestplate`, `leggings`, `boots`, `walk`, `sneaking`, `baby`, and `nbt \"{...}\"`."
+      ru: "Рендерит живые 3D-модели игроков, кастомных скинов и любых ванильных/модовых сущностей прямо в `open screen` и `create hud`:\n• **5 источников скинов**: свой скин зрителя (`\"%player%\"`), **никнейм** (`\"Notch\"`, `\"ElgerElg\"` — из таб-листа или асинхронно через Mojang API с дисковым кэшем), **прямая ссылка** (`\"https://.../skin.png\"`), **файл из ресурсов** (`\"gecko:textures/skins/commander.png\"`) или **пресет `define skin`** (`\"gecko:phantom_hd\"`). Полная поддержка **HD-скинов** (`128×128`, `256×256`, `512×512`, `1024×1024`) и авто-конвертация старых `2:1` скинов (`64×32`, `128×64`...).\n• **Модель Alex / Steve, полупрозрачность, слои, свечение и плащи**: `model auto|steve|alex`, `translucent` (полупрозрачный alpha-канал для призраков/визоров), `cape \"...\"` (плащ и элитры), `glow \"...\"` (светящийся в темноте слой), `layers \"...\"` (наложение РП-одежды поверх базового скина) и `skin_fps <1..60>` (покадровая анимация вертикального спрайтшита).\n• **В визуальном редакторе GUI/HUD и Studio**: в инспекторе `Player` доступны быстрые кнопки источника (`Self / Ник / Файл / URL / Def`), переключатель `Alpha`, поля `Cape`, `Glow`, `Layr`, `FPS`, перетаскивание PNG-скина из проводника сразу как 3D-виджета, а при открытии любого PNG скина в проводнике Studio — интерактивный просмотр **`2D PNG / 3D Steve / 3D Alex`**.\n• **Вращение, взгляд и экипировка**: `spin left|right speed <N>`, `look cursor`, `look at <X> <Y>`, `yaw`/`pitch`/`roll`, `weapon`, `offhand`, `helmet`, `chestplate`, `leggings`, `boots`, `walk`, `sneaking`, `baby`, `clip`, `nbt \"{...}\"`.",
+      en: "Renders live 3D players, custom skins, and any vanilla or modded entity inside `open screen` and `create hud`:\n• **5 Skin Sources**: viewer's own skin (`\"%player%\"`), **nickname** (`\"Notch\"`, `\"ElgerElg\"` via tablist or disk-cached Mojang API), **direct HTTP/HTTPS URL** (`\"https://.../skin.png\"`), **resource file** (`\"gecko:textures/skins/commander.png\"`), or **`define skin` preset** (`\"gecko:phantom_hd\"`). Full native support for **HD skins** (`128×128`, `256×256`, `512×512`, `1024×1024`) and proportional `2:1` legacy skin conversion (`64×32`, `128×64`...).\n• **Alex / Steve, Alpha Translucency, Layers, Glow & Capes**: `model auto|steve|alex`, `translucent` (alpha-blended visors/ghosts), `cape \"...\"` (cape & elytra), `glow \"...\"` (fullbright emissive layer), `layers \"...\"` (RP clothing composited over the base skin), and `skin_fps <1..60>` (animated vertical sprite-sheet FPS).\n• **In Visual GUI/HUD Editor & Studio**: quick source buttons (`Self / Nick / File / URL / Def`), `Alpha` toggle, `Cape`, `Glow`, `Layr`, `FPS` fields, drag-and-drop skin PNGs onto canvas as 3D `player` widgets, and interactive **`2D PNG / 3D Steve / 3D Alex`** preview when opening any skin PNG in Studio Explorer.\n• **Spin, Look & Gear**: `spin left|right speed <N>`, `look cursor`, `look at <X> <Y>`, `yaw`/`pitch`/`roll`, `weapon`, `offhand`, `helmet`, `chestplate`, `leggings`, `boots`, `walk`, `sneaking`, `baby`, `clip`, and `nbt \"{...}\"`."
     },
-    example: `command /profile:
-\topen screen "Профиль героя" to player:
-\t\tbox at 0 0 size 260x165 color #E60F172A border #FF38BDF8 radius 8 shadow layer 0
-\t\t# Свой персонаж со снаряжением следит взглядом за курсором мыши
-\t\tplayer "%player%" at -78 6 size 76x115 scale 36 look cursor weapon diamond_sword helmet diamond_helmet id hero layer 2
-\t\t# Кастомный NPC-скин из ресурсов или по ссылке, плавно крутящийся вправо
-\t\tskin "mypack:textures/skins/guard.png" at 0 6 size 70x110 model auto spin right speed 35 walk layer 2
-\t\t# Заряженный крипер, смотрящий в точку кнопки (0, 62)
-\t\tentity "minecraft:creeper" at 78 10 size 68x100 nbt "{powered:1b}" look at 0 62 id mob_preview layer 2
-\t\tbutton "&aСменить скин" at 0 62 size 110x20 run SetGuardSkin(player) keep open layer 3`,
-    since: "0.8.8", related: ["eff-open-screen", "screen-dynamic", "screen-list", "screen-gui-builder", "hud-create"]
+    example: {
+      ru: `command /profile:
+	open screen "Профиль героя" to player:
+		box at 0 0 size 280x170 color #E60F172A border #FF38BDF8 radius 8 shadow layer 0
+		# Свой персонаж с наложенным РП-жилетом и плащом следит за курсором
+		player "%player%" layers "gecko:textures/skins/tac_vest_layer.png" cape "gecko:textures/capes/scriptcraft_cape.png" at -84 6 size 80x120 scale 38 look cursor id hero layer 2
+		# HD 128x128 полупрозрачный скин со светящимся визором
+		player "gecko:textures/skins/phantom_agent.png" model alex translucent glow "gecko:textures/skins/commander_glow.png" at 0 6 size 76x115 spin right speed 35 layer 2
+		# Скин по нику игрока
+		player "Notch" model steve at 84 6 size 76x115 look cursor layer 2`,
+      en: `command /profile:
+	open screen "Hero Profile" to player:
+		box at 0 0 size 280x170 color #E60F172A border #FF38BDF8 radius 8 shadow layer 0
+		# Viewer's own character wearing an RP tactical vest layer and custom cape
+		player "%player%" layers "gecko:textures/skins/tac_vest_layer.png" cape "gecko:textures/capes/scriptcraft_cape.png" at -84 6 size 80x120 scale 38 look cursor id hero layer 2
+		# HD 128x128 translucent phantom skin with glowing visor
+		player "gecko:textures/skins/phantom_agent.png" model alex translucent glow "gecko:textures/skins/commander_glow.png" at 0 6 size 76x115 spin right speed 35 layer 2
+		# Skin by player nickname
+		player "Notch" model steve at 84 6 size 76x115 look cursor layer 2`
+    },
+    since: "0.8.8", related: ["struct-define-skin", "eff-player-skins", "expr-player-skin", "eff-open-screen", "screen-gui-builder", "hud-create"]
   },
   {
     id: "screen-gui-builder", category: "screen",
@@ -6249,6 +6259,134 @@ define entity cyber_guardian:
 	tab: spawn_eggs`
     },
     since: "1.2.0", related: ["struct-namespace", "struct-define-block", "struct-define-item", "define-entity"]
+  },
+  {
+    id: "struct-define-skin", category: "structures",
+    name: {
+      ru: "Пресеты кастомных скинов (define skin: HD, прозрачность, слои, свечение, плащи)",
+      en: "Custom Skin Presets (define skin: HD, Alpha, Layers, Glow & Capes)"
+    },
+    syntax: [
+      "define skin <id>:\n\tname: \"<display_name>\"\n\ttexture: \"<ns:textures/skins/file.png>\"   # or url: \"https://...\" | nick: \"<username>\"\n\tmodel: auto | steve | alex\n\ttranslucent: true | false\n\tglow: \"<ns:textures/skins/file_glow.png>\"\n\tcape: \"<ns:textures/capes/cape.png>\"\n\tlayers: \"<layer1.png>, <layer2.png>\"\n\tfps: <0..60>"
+    ],
+    desc: {
+      ru: "Объявляет именованный пресет скина, который синхронизируется всем клиентам и доступен в эффектах `set skin`, у Fake NPC (`spawn npc ... skin \"<id>\"`), в виджете `player` в GUI/HUD и в выпадающем списке визуального редактора Студии:\n• **Источники**: `texture:` / `file:` (PNG из `scriptcraft/resources/assets/<ns>/...`), `url:` (прямая HTTP/HTTPS ссылка на PNG с кэшированием на диске) или `nick:` (ник игрока через Mojang API с авто-кэшем).\n• **Модель рук (`model:`)**: `steve` (`wide`, 4px), `alex` (`slim`, 3px) или `auto` (автоопределение по пикселям PNG или профилю).\n• **HD и полупрозрачность (`translucent: true`)**: без потери качества рендерит скины `128×128`, `256×256`, `512×512`, `1024×1024+`, конвертирует старые `2:1` скины и сохраняет полупрозрачный alpha-канал на обоих слоях модели (и на руке от 1-го лица!).\n• **Свечение (`glow:`), плащ (`cape:`), слои (`layers:`) и `fps:`**: `glow` рисует полнояркую маску глаз/визоров в темноте; `cape` меняет текстуру плаща и элитр; `layers` накладывает PNG-слои одежды поверх основы; `fps` включает покадровую анимацию для вертикальной ленты кадров.",
+      en: "Declares a reusable skin preset synced to all clients and usable in `set skin`, Fake NPCs (`spawn npc ... skin \"<id>\"`), GUI/HUD `player` widgets, and the Studio Visual Editor picker:\n• **Sources**: `texture:` / `file:` (PNG inside `scriptcraft/resources/assets/<ns>/...`), `url:` (direct HTTP/HTTPS PNG link with SHA-256 disk caching), or `nick:` (Mojang profile lookup with local cache).\n• **Arm Model (`model:`)**: `steve` (`wide`, 4px), `alex` (`slim`, 3px), or `auto` (auto-detected from PNG alpha strip or profile metadata).\n• **HD & Alpha Translucency (`translucent: true`)**: renders `128×128`, `256×256`, `512×512`, `1024×1024+` skins natively, upgrades `2:1` legacy skins proportionally, and preserves semi-transparent alpha on both inner and outer layers (including the 1st-person hand!).\n• **Emissive `glow:`, `cape:`, `layers:` & `fps:`**: `glow` renders fullbright eyes/visors in darkness; `cape` textures both capes and elytras; `layers` composites outfit overlays; `fps` animates vertical sprite-sheet strips."
+    },
+    example: {
+      ru: `namespace gecko
+
+define skin mtf_commander:
+	name: "Командир МТФ"
+	texture: "gecko:textures/skins/commander.png"
+	model: steve
+	glow: "gecko:textures/skins/commander_glow.png"
+	cape: "gecko:textures/capes/scriptcraft_cape.png"
+
+define skin phantom_hd:
+	name: "Фантом (128x128 HD + полупрозрачный)"
+	texture: "gecko:textures/skins/phantom_agent.png"
+	model: alex
+	translucent: true`,
+      en: `namespace gecko
+
+define skin mtf_commander:
+	name: "MTF Commander"
+	texture: "gecko:textures/skins/commander.png"
+	model: steve
+	glow: "gecko:textures/skins/commander_glow.png"
+	cape: "gecko:textures/capes/scriptcraft_cape.png"
+
+define skin phantom_hd:
+	name: "Phantom Agent (128x128 HD + Translucent)"
+	texture: "gecko:textures/skins/phantom_agent.png"
+	model: alex
+	translucent: true`
+    },
+    since: "1.2.4", related: ["eff-player-skins", "expr-player-skin", "screen-entity-player"]
+  },
+  {
+    id: "eff-player-skins", category: "effects",
+    name: {
+      ru: "Скины игроков и NPC: установка по файлу/ссылке/нику, слои одежды, HD, свечение и плащи",
+      en: "Player & NPC Skins: File/URL/Nickname, Outfit Layers, HD, Glow & Capes"
+    },
+    syntax: [
+      "set skin of <players> to <preset | file | url | nick | expr> [model auto|steve|alex] [translucent [true|false]] [glow <expr>] [cape <expr>] [layers <expr>] [fps <expr>]",
+      "apply skin <expr> to <players> [steve | alex | auto]",
+      "reset skin [of <players>]",
+      "set skin model of <players> to <auto | steve | alex>",
+      "set skin translucent of <players> to <true | false>",
+      "set skin glow of <players> to <file | url>   |   reset skin glow [of <players>]",
+      "set cape of <players> to <file | url | nick>   |   reset cape [of <players>]",
+      "add skin layer <file | url> to <players>",
+      "remove skin layer <file | url> from <players>   |   clear skin layers [of <players>]",
+      "set skin of npc \"<id>\" to <expr> [steve|alex] [cape <expr>] [glow <expr>] [layers <expr>] [fps <expr>]"
+    ],
+    desc: {
+      ru: "Управляет кастомными скинами игроков (с автоматическим сохранением после перезахода и рестарта сервера в `scriptcraft/skins.json` и мгновенной синхронизацией всем онлайн- и новым входящим игрокам, включая головы в Tab-листе и руку от 1-го лица) и фейковых NPC:\n• **Любой источник**: пресет `define skin`, файл из `scriptcraft/resources/`, прямая `https://` ссылка на PNG или никнейм игрока (`\"Notch\"`, `skin of targeted player`). Работает даже на оффлайн-серверах без подписи Mojang!\n• **Многослойные РП-костюмы (`add skin layer`)**: накладывает прозрачные PNG-слои униформы, бронежилета, халата учёного или следов боя прямо поверх собственного скина игрока — у каждого игрока остаётся его уникальное лицо и причёска!\n• **HD, прозрачность, свечение и плащи**: поддерживаются HD-разрешения до `2048×2048`, полупрозрачные текстуры (`translucent`), полнояркие маски свечения в темноте (`set skin glow`) и кастомные плащи + элитры (`set cape`).",
+      en: "Controls custom skins on players (persisted across reconnects and server restarts in `scriptcraft/skins.json` and synced automatically to all online and newly joining players, including Tab-list heads and 1st-person hands) and Fake NPCs:\n• **Any Source**: `define skin` preset ID, `scriptcraft/resources/` PNG path, direct `https://` PNG URL, or player nickname (`\"Notch\"`, `skin of targeted player`). Works on both online-mode and offline-mode servers without Mojang signature limits!\n• **Layered RP Outfits (`add skin layer`)**: composites transparent uniform, tactical vest, lab coat, or battle-damage PNGs directly on top of each player's own base skin so players keep their unique face and hair!\n• **HD, Alpha, Emissive Glow & Capes**: supports HD skins up to `2048×2048`, full alpha blending (`translucent`), fullbright emissive overlays (`set skin glow`), and custom capes + elytras (`set cape`)."
+    },
+    example: {
+      ru: `# 1. Установить пресет, файл из ресурсов, ссылку или ник
+set skin of player to "gecko:mtf_commander"
+set skin of player to "https://example.com/skins/cyborg_256.png" model alex translucent glow "gecko:textures/skins/commander_glow.png"
+set skin of player to "Notch" model steve
+
+# 2. Надеть тактический жилет поверх собственного скина игрока (сохранив его лицо!)
+add skin layer "gecko:textures/skins/tac_vest_layer.png" to player
+set cape of player to "gecko:textures/capes/scriptcraft_cape.png"
+
+# 3. Скопировать скин игрока в прицеле (механика маскировки / мимика)
+if targeted player is set:
+	set skin of player to skin of targeted player
+
+# 4. Полный сброс к родному скину игрока
+reset skin of player`,
+      en: `# 1. Apply a preset, resource file, direct URL, or player nickname
+set skin of player to "gecko:mtf_commander"
+set skin of player to "https://example.com/skins/cyborg_256.png" model alex translucent glow "gecko:textures/skins/commander_glow.png"
+set skin of player to "Notch" model steve
+
+# 2. Layer an RP tactical vest over the player's own skin (keeping their face & hair!)
+add skin layer "gecko:textures/skins/tac_vest_layer.png" to player
+set cape of player to "gecko:textures/capes/scriptcraft_cape.png"
+
+# 3. Copy the skin of the targeted player (spy / mimic disguise)
+if targeted player is set:
+	set skin of player to skin of targeted player
+
+# 4. Reset back to the player's original skin
+reset skin of player`
+    },
+    since: "1.2.4", related: ["struct-define-skin", "expr-player-skin", "screen-entity-player"]
+  },
+  {
+    id: "expr-player-skin", category: "expressions",
+    name: {
+      ru: "Скин, модель рук, свечение и плащ игрока/NPC (skin / skin model / cape / skin glow)",
+      en: "Player/NPC Skin, Arm Model, Glow & Cape (skin / skin model / cape / skin glow)"
+    },
+    syntax: [
+      "skin of <player | npc>",
+      "<player>'s skin",
+      "skin model of <player | npc>",
+      "skin glow of <player | npc>",
+      "cape of <player | npc>"
+    ],
+    desc: {
+      ru: "Возвращает параметры текущего скина игрока (включая оффлайн-игроков из `skins.json`) или Fake NPC:\n• `skin of <цель>` — источник активного кастомного скина (ID пресета, путь к файлу, URL или ник), а если кастомный скин не задан — собственный никнейм игрока (удобно для `set skin of player to skin of targeted player`).\n• `skin model of <цель>` — модель рук (`\"slim\"`, `\"wide\"` или `\"auto\"`).\n• `skin glow of <цель>` и `cape of <цель>` — текущая текстура свечения или плаща (либо пустая строка).",
+      en: "Returns current skin properties of a player (including offline players stored in `skins.json`) or Fake NPC:\n• `skin of <target>` — active custom skin source (preset ID, resource path, URL, or nickname), or the player's own username when using their default skin (ideal for `set skin of player to skin of targeted player`).\n• `skin model of <target>` — arm style (`\"slim\"`, `\"wide\"`, or `\"auto\"`).\n• `skin glow of <target>` and `cape of <target>` — active emissive glow or cape source (or empty string)."
+    },
+    example: {
+      ru: `command /whois:
+	if targeted player is set:
+		send "&7Скин: &b%skin of targeted player% &8(&f%skin model of targeted player%&8)" to player`,
+      en: `command /whois:
+	if targeted player is set:
+		send "&7Skin: &b%skin of targeted player% &8(&f%skin model of targeted player%&8)" to player`
+    },
+    since: "1.2.4", related: ["eff-player-skins", "struct-define-skin", "screen-entity-player"]
   }
   ]
 };

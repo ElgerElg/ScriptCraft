@@ -29,6 +29,30 @@ public interface ScriptProgram {
         return java.util.Map.of();
     }
 
+    /** Пресеты скинов из "define skin <id>:". */
+    default java.util.Map<String, com.scriptcraft.script.parser.SkinDefinition> skins() {
+        return java.util.Map.of();
+    }
+
+    @Nullable
+    default com.scriptcraft.script.parser.SkinDefinition skin(String id) {
+        if (id == null || id.isBlank()) return null;
+        String clean = id.strip().toLowerCase(java.util.Locale.ROOT);
+        var direct = skins().get(clean);
+        if (direct != null) return direct;
+        if (!clean.contains(":")) {
+            var sc = skins().get("scriptcraft:" + clean);
+            if (sc != null) return sc;
+            String suffix = ":" + clean;
+            for (var entry : skins().entrySet()) {
+                if (entry.getKey().endsWith(suffix)) {
+                    return entry.getValue();
+                }
+            }
+        }
+        return null;
+    }
+
     @Nullable
     default com.scriptcraft.script.parser.EntityDefinition entity(String id) {
         if (id == null || id.isBlank()) return null;

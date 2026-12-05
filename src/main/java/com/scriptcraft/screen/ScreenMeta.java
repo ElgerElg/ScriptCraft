@@ -246,6 +246,33 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return Math.max(0, Math.min(2000, parseIntSafe(v, 0)));
     }
 
+    public static Boolean skinTranslucentOverride(ScreenElement e) {
+        String v = tagValue(e, "sktr=");
+        if (v == null || v.isEmpty()) return null;
+        return !"0".equals(v) && !"false".equalsIgnoreCase(v);
+    }
+
+    public static String skinGlow(ScreenElement e) {
+        String v = tagValue(e, "skgl=");
+        return v == null ? "" : v.replace('\u0003', ';');
+    }
+
+    public static String skinCape(ScreenElement e) {
+        String v = tagValue(e, "skcp=");
+        return v == null ? "" : v.replace('\u0003', ';');
+    }
+
+    public static String skinLayers(ScreenElement e) {
+        String v = tagValue(e, "skly=");
+        return v == null ? "" : v.replace('\u0003', ';');
+    }
+
+    public static int skinFps(ScreenElement e) {
+        String v = tagValue(e, "skfp=");
+        if (v == null || v.isEmpty()) return 0;
+        return Math.max(0, Math.min(60, parseIntSafe(v, 0)));
+    }
+
     public static ScreenElement withWrapWidth(ScreenElement e, int width) {
         return withExtraTag(e, "ww=", width > 0 ? Integer.toString(Math.min(2000, width)) : "");
     }

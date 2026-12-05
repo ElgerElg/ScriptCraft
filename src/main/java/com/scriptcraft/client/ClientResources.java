@@ -63,19 +63,39 @@ public final class ClientResources {
      * Нужна перезагрузка ресурсов из-за новой раскладки слотов пула. Не сбрасывается при выходе: таблица уже
      * сохранена, и если перезагрузка не успела пройти, она выполнится при следующем входе.
      */
-    private static boolean bindingsReload = false;
+    private static volatile boolean bindingsReload = false;
+    private static volatile boolean manifestReceivingParts = false;
+    private static volatile boolean awaitingInitialManifest = false;
+    private static volatile long awaitingManifestDeadlineMs = 0L;
+    private static volatile boolean deferredReloadPending = false;
+    private static volatile boolean postReloadWorldRefreshPending = false;
     private static int totalBatchFiles = 0;
     private static long totalBatchBytes = 0L;
     private static long finishedBatchBytes = 0L;
     /** Накопитель многочастного манифеста (если файлов > 3000). */
     private static final List<ResourceManifestPacket.Entry> MANIFEST_ACCUM = new ArrayList<>();
 
+    private record CachedShaStat(long size, long mtimeMillis, String sha1) {
+    }
+
+    private static final Map<String, CachedShaStat> SHA_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile boolean shaCacheLoaded = false;
+    private static volatile boolean shaCacheDirty = false;
+    private static long lastShaCacheFlushMs = 0L;
+
     private ClientResources() {
+    }
+
+    public static void markExpectingServerManifest() {
+        awaitingInitialManifest = true;
+        awaitingManifestDeadlineMs = System.currentTimeMillis() + 5000L;
     }
 
     /** Приём одной сетевой части манифеста с сервера и сборка полного списка. */
     public static void onManifestPart(int partIndex, int partTotal, List<ResourceManifestPacket.Entry> partEntries) {
+        awaitingInitialManifest = false;
         if (partTotal <= 1) {
+            manifestReceivingParts = false;
             MANIFEST_ACCUM.clear();
             onManifest(partEntries);
             return;
@@ -83,10 +103,12 @@ public final class ClientResources {
         if (partIndex <= 0) {
             MANIFEST_ACCUM.clear();
         }
+        manifestReceivingParts = (partIndex + 1 < partTotal);
         if (MANIFEST_ACCUM.size() + partEntries.size() <= ResourceManifestPacket.MAX_ENTRIES) {
             MANIFEST_ACCUM.addAll(partEntries);
         }
         if (partIndex + 1 >= partTotal) {
+            manifestReceivingParts = false;
             List<ResourceManifestPacket.Entry> full = new ArrayList<>(MANIFEST_ACCUM);
             MANIFEST_ACCUM.clear();
             onManifest(full);
@@ -174,6 +196,7 @@ public final class ClientResources {
                 Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
                 Files.write(tmp, buffer);
                 Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+                recordShaStat(p.path(), file, p.total(), expected.sha1());
                 CHANGED.add(p.path());
             } catch (IOException e) {
                 ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось записать ресурс {} в кэш: {}", p.path(), e.toString());
@@ -196,7 +219,12 @@ public final class ClientResources {
 
     /** Выход из мира: забываем недокачанное (уже записанные файлы остаются в кэше). */
     public static void reset() {
+        flushShaCacheIfNeeded(true);
         MANIFEST_ACCUM.clear();
+        manifestReceivingParts = false;
+        awaitingInitialManifest = false;
+        deferredReloadPending = false;
+        postReloadWorldRefreshPending = false;
         PENDING.clear();
         BUFFERS.clear();
         RECEIVED.clear();
@@ -263,8 +291,44 @@ public final class ClientResources {
         if (layoutChanged) {
             bindingsReload = true;
         }
-        if (bindingsReload && PENDING.isEmpty()) {
+        if (bindingsReload && PENDING.isEmpty() && !manifestReceivingParts && !awaitingInitialManifest) {
             apply();
+        }
+    }
+
+    /**
+     * Клиентский тик: безопасно выполняет отложенную перезагрузку ресурсов ПОСЛЕ закрытия ReceivingLevelScreen
+     * и завершения предыдущего LoadingOverlay, а после окончания перезагрузки принудительно обновляет чанки мира
+     * ({@code levelRenderer.allChanged()}), устраняя баг пропавших чанков и невидимых игроков!
+     */
+    public static void clientTick(Minecraft mc) {
+        if (mc == null) return;
+        flushShaCacheIfNeeded(false);
+
+        if (awaitingInitialManifest && System.currentTimeMillis() >= awaitingManifestDeadlineMs) {
+            awaitingInitialManifest = false;
+            if (bindingsReload && PENDING.isEmpty() && !manifestReceivingParts) {
+                apply();
+            }
+        }
+
+        boolean inReceivingTerrain = mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen;
+        boolean reloadOverlayActive = mc.getOverlay() instanceof net.minecraft.client.gui.screens.LoadingOverlay;
+
+        if (deferredReloadPending && !inReceivingTerrain && !reloadOverlayActive && mc.getOverlay() == null) {
+            deferredReloadPending = false;
+            postReloadWorldRefreshPending = true;
+            ClientLoadScreenRenderer.markScriptCraftReload();
+            mc.reloadResourcePacks();
+            return;
+        }
+
+        if (postReloadWorldRefreshPending && !reloadOverlayActive && mc.getOverlay() == null) {
+            postReloadWorldRefreshPending = false;
+            ClientBindings.ensureCustomTabSearchTrees();
+            if (mc.level != null && mc.levelRenderer != null) {
+                mc.levelRenderer.allChanged();
+            }
         }
     }
 
@@ -314,25 +378,37 @@ public final class ClientResources {
         com.scriptcraft.registry.GeoHitboxExtractor.invalidateCache();
         com.scriptcraft.client.geo.ScriptFakeNpcRenderer.invalidateCache();
         GuiEntityRenderer.invalidateCache();
+        ClientSkinManager.invalidateResourceCaches();
         ClientResourceCatalog.invalidate();
+        flushShaCacheIfNeeded(true);
         ScriptCraft.LOGGER.info("[ScriptCraft] Ресурсы обновлены: {} файлов, GUI-картинок без перезагрузки: {}", CHANGED.size(), gui);
         CHANGED.clear();
         if (needReload) {
-            // Атлас текстур блоков/предметов и запечённые модели собираются только при перезагрузке ресурсов.
-            ClientLoadScreenRenderer.markScriptCraftReload();
-            Minecraft.getInstance().reloadResourcePacks();
+            // Безопасная перезагрузка: если сейчас идёт «Загрузка территории» (ReceivingLevelScreen) или уже активен
+            // LoadingOverlay (когда повторный reloadResourcePacks() проглатывается ваниллой!), откладываем до clientTick,
+            // а сразу после завершения перезагрузки вызываем levelRenderer.allChanged() для перерисовки всех чанков и игроков.
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen
+                    || mc.getOverlay() != null) {
+                deferredReloadPending = true;
+            } else {
+                postReloadWorldRefreshPending = true;
+                ClientLoadScreenRenderer.markScriptCraftReload();
+                mc.reloadResourcePacks();
+            }
         }
     }
 
-    /** assets/<ns>/textures/gui|skins/... .png — картинки и скины для экранов скриптов (без перезагрузки ресурспаков). */
+    /** assets/<ns>/textures/gui|skins|capes|outfits/... .png — картинки и скины (без перезагрузки ресурспаков). */
     private static boolean isGuiTexture(String path) {
         String[] parts = path.split("/", 4);
         if (!path.endsWith(".png")) return false;
         if (parts.length == 4 && parts[2].equals("textures")
-                && (parts[3].startsWith("gui/") || parts[3].startsWith("skins/"))) {
+                && (parts[3].startsWith("gui/") || parts[3].startsWith("skins/")
+                || parts[3].startsWith("capes/") || parts[3].startsWith("outfits/"))) {
             return true;
         }
-        return parts.length == 4 && parts[2].equals("skins");
+        return parts.length == 4 && (parts[2].equals("skins") || parts[2].equals("capes"));
     }
 
     /** assets/<ns>/player_animation(s)/... .json — анимации PlayerAnimator. */
@@ -376,11 +452,79 @@ public final class ClientResources {
     }
 
     private static boolean isUpToDate(Path file, ResourceManifestPacket.Entry e) {
+        ensureShaCacheLoaded();
         try {
-            return Files.isRegularFile(file) && Files.size(file) == e.size()
-                    && ResourceIndex.sha1(Files.readAllBytes(file)).equals(e.sha1());
+            if (!Files.isRegularFile(file)) {
+                return false;
+            }
+            var attrs = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class);
+            long size = attrs.size();
+            if (size != e.size()) {
+                return false;
+            }
+            long mtime = attrs.lastModifiedTime().toMillis();
+            CachedShaStat stat = SHA_CACHE.get(e.path());
+            if (stat != null && stat.size() == size && stat.mtimeMillis() == mtime) {
+                return stat.sha1().equals(e.sha1());
+            }
+            String actualSha = ResourceIndex.sha1(Files.readAllBytes(file));
+            SHA_CACHE.put(e.path(), new CachedShaStat(size, mtime, actualSha));
+            shaCacheDirty = true;
+            return actualSha.equals(e.sha1());
         } catch (IOException ex) {
             return false;
+        }
+    }
+
+    private static void recordShaStat(String relPath, Path file, long size, String sha1) {
+        ensureShaCacheLoaded();
+        try {
+            long mtime = Files.getLastModifiedTime(file).toMillis();
+            SHA_CACHE.put(relPath, new CachedShaStat(size, mtime, sha1));
+            shaCacheDirty = true;
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static synchronized void ensureShaCacheLoaded() {
+        if (shaCacheLoaded) return;
+        shaCacheLoaded = true;
+        Path idxFile = ModPaths.cache().resolve(".sha1_cache.tsv");
+        if (!Files.isRegularFile(idxFile)) return;
+        try {
+            for (String line : Files.readAllLines(idxFile, java.nio.charset.StandardCharsets.UTF_8)) {
+                String[] p = line.split("\t", 4);
+                if (p.length == 4) {
+                    long sz = Long.parseLong(p[1]);
+                    long mt = Long.parseLong(p[2]);
+                    SHA_CACHE.put(p[0], new CachedShaStat(sz, mt, p[3]));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void flushShaCacheIfNeeded(boolean force) {
+        if (!shaCacheDirty) return;
+        long now = System.currentTimeMillis();
+        if (!force && now - lastShaCacheFlushMs < 3000L) return;
+        shaCacheDirty = false;
+        lastShaCacheFlushMs = now;
+        try {
+            Path idxFile = ModPaths.cache().resolve(".sha1_cache.tsv");
+            Files.createDirectories(idxFile.getParent());
+            StringBuilder sb = new StringBuilder(SHA_CACHE.size() * 80);
+            for (Map.Entry<String, CachedShaStat> en : SHA_CACHE.entrySet()) {
+                CachedShaStat st = en.getValue();
+                sb.append(en.getKey()).append('\t')
+                        .append(st.size()).append('\t')
+                        .append(st.mtimeMillis()).append('\t')
+                        .append(st.sha1()).append('\n');
+            }
+            Path tmp = idxFile.resolveSibling(".sha1_cache.tsv.tmp");
+            Files.writeString(tmp, sb.toString(), java.nio.charset.StandardCharsets.UTF_8);
+            Files.move(tmp, idxFile, StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception ignored) {
         }
     }
 

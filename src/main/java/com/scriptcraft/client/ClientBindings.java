@@ -46,6 +46,7 @@ public final class ClientBindings {
         ScriptRegistries.syncDynamicCreativeTabs(snapshot);
         ElementRenderer.clearItemCache(); // слоты экранов/HUD ("item example:ruby") — заново через привязки
         GuiEntityRenderer.invalidateCache(); // обновляем 3D-превью кастомных сущностей в экранах и Студии
+        ClientSkinManager.invalidateResourceCaches();
         boolean newlyShaped = registerDynamicItemModels();
         boolean layoutChanged = AssetBindings.update(snapshot);
         boolean mustBake = layoutChanged || forceModelBake || newlyShaped;

@@ -25,6 +25,7 @@ public final class ClientResourceCatalog {
     public enum Kind {
         ALL,
         TEXTURE,
+        SKIN_SOURCE,
         GEO_OR_ENTITY,
         ANIMATION,
         SOUND,
@@ -51,9 +52,28 @@ public final class ClientResourceCatalog {
         }
         Map<String, Entry> map = new LinkedHashMap<>();
 
-        // 1. Кэш ресурсов сервера/мода (scriptcraft/cache/assets/<ns>/...)
-        Path assetsRoot = ModPaths.cache().resolve("assets");
-        if (Files.isDirectory(assetsRoot)) {
+        // 1. Кэш ресурсов сервера/мода (scriptcraft/cache/assets/<ns>/...) и локальная папка scriptcraft/resources/assets
+        map.putIfAbsent("%player%", new Entry("%player%", "self", Kind.SKIN_SOURCE));
+        for (String skinPresetId : com.scriptcraft.registry.Bindings.current().skins().keySet()) {
+            map.putIfAbsent("preset:" + skinPresetId, new Entry(skinPresetId, "preset", Kind.SKIN_SOURCE));
+        }
+        for (String skinPresetId : com.scriptcraft.script.ScriptLoader.getProgram().skins().keySet()) {
+            map.putIfAbsent("preset:" + skinPresetId, new Entry(skinPresetId, "preset", Kind.SKIN_SOURCE));
+        }
+        Minecraft mcForNet = Minecraft.getInstance();
+        if (mcForNet != null && mcForNet.getConnection() != null) {
+            for (var pInfo : mcForNet.getConnection().getOnlinePlayers()) {
+                if (pInfo.getProfile() != null && pInfo.getProfile().getName() != null) {
+                    String pn = pInfo.getProfile().getName();
+                    map.putIfAbsent("nick:" + pn.toLowerCase(Locale.ROOT), new Entry(pn, "nick", Kind.SKIN_SOURCE));
+                }
+            }
+        }
+        map.putIfAbsent("url:https", new Entry("https://", "url", Kind.SKIN_SOURCE));
+
+        Path[] assetRoots = {ModPaths.cache().resolve("assets"), ModPaths.resources().resolve("assets")};
+        for (Path assetsRoot : assetRoots) {
+            if (!Files.isDirectory(assetsRoot)) continue;
             try (Stream<Path> walk = Files.walk(assetsRoot, 8)) {
                 walk.filter(Files::isRegularFile).forEach(p -> {
                     Path rel = assetsRoot.relativize(p);
@@ -68,6 +88,9 @@ public final class ClientResourceCatalog {
                     String full = ns + ":" + path;
                     if (path.endsWith(".png")) {
                         map.putIfAbsent(full, new Entry(full, "texture", Kind.TEXTURE));
+                        if (path.contains("skin") || path.contains("cape") || path.contains("outfit") || path.contains("entity/")) {
+                            map.putIfAbsent("skinfile:" + full, new Entry(full, "file", Kind.SKIN_SOURCE));
+                        }
                     } else if (path.endsWith(".geo.json")) {
                         map.putIfAbsent(full, new Entry(full, "geo", Kind.GEO_OR_ENTITY));
                         String stem = fileStem(path, ".geo.json");
@@ -143,7 +166,19 @@ public final class ClientResourceCatalog {
     public static List<Entry> suggest(String query, Kind filter, int limit) {
         if (query == null) return List.of();
         String q = query.strip().toLowerCase(Locale.ROOT);
-        if (q.isEmpty()) return List.of();
+        if (q.isEmpty()) {
+            if (filter == Kind.SKIN_SOURCE) {
+                List<Entry> quick = new ArrayList<>();
+                for (Entry e : entries()) {
+                    if (e.kind() == Kind.SKIN_SOURCE) {
+                        quick.add(e);
+                        if (quick.size() >= limit) break;
+                    }
+                }
+                return quick;
+            }
+            return List.of();
+        }
         int colon = q.indexOf(':');
         String qNs = colon >= 0 ? q.substring(0, colon) : "";
         String qPath = colon >= 0 ? q.substring(colon + 1) : q;

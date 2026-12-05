@@ -3,9 +3,10 @@ package com.scriptcraft.client.geo;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.scriptcraft.ModPaths;
 import com.scriptcraft.ScriptCraft;
-import com.scriptcraft.client.GuiEntityRenderer;
+import com.scriptcraft.client.ClientSkinManager;
 import com.scriptcraft.client.StudioAnimModel;
 import com.scriptcraft.entity.ScriptFakeNpcEntity;
+import com.scriptcraft.skin.PlayerSkinData;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidArmorModel;
 import net.minecraft.client.model.PlayerModel;
@@ -52,6 +53,8 @@ public class ScriptFakeNpcRenderer extends MobRenderer<ScriptFakeNpcEntity, Play
         this.wideModel = this.model;
         this.slimModel = new NpcPlayerModel(ctx.bakeLayer(ModelLayers.PLAYER_SLIM), true);
 
+        this.addLayer(new PlayerSkinGlowLayer<>(this));
+        this.addLayer(new NpcCapeLayer(this));
         this.addLayer(new HumanoidArmorLayer<>(this,
                 new HumanoidArmorModel<>(ctx.bakeLayer(ModelLayers.PLAYER_INNER_ARMOR)),
                 new HumanoidArmorModel<>(ctx.bakeLayer(ModelLayers.PLAYER_OUTER_ARMOR)),
@@ -67,17 +70,23 @@ public class ScriptFakeNpcRenderer extends MobRenderer<ScriptFakeNpcEntity, Play
         NPC_ANIM_CACHE.clear();
     }
 
+    private static ClientSkinManager.ResolvedSkin resolveNpcSkin(ScriptFakeNpcEntity npc) {
+        return ClientSkinManager.resolveSpec(
+                npc.getSkinSource(),
+                npc.getModelStyle(),
+                npc.isSkinTranslucent(),
+                npc.getSkinGlow(),
+                npc.getSkinCape(),
+                PlayerSkinData.parseLayersSpec(npc.getSkinLayers()),
+                npc.getSkinFps()
+        );
+    }
+
     @Override
     public void render(ScriptFakeNpcEntity npc, float entityYaw, float partialTick, PoseStack poseStack,
                        MultiBufferSource buffer, int packedLight) {
-        GuiEntityRenderer.SkinInfo skin = GuiEntityRenderer.resolveSkin(npc.getSkinSource());
-        String style = npc.getModelStyle().toLowerCase(Locale.ROOT);
-        boolean slim = switch (style) {
-            case "slim", "alex" -> true;
-            case "wide", "steve", "default" -> false;
-            default -> skin.slim();
-        };
-        this.model = slim ? slimModel : wideModel;
+        ClientSkinManager.ResolvedSkin skin = resolveNpcSkin(npc);
+        this.model = skin.slim() ? slimModel : wideModel;
         this.model.crouching = npc.isShiftKeyDown();
 
         super.render(npc, entityYaw, partialTick, poseStack, buffer, packedLight);
@@ -90,7 +99,30 @@ public class ScriptFakeNpcRenderer extends MobRenderer<ScriptFakeNpcEntity, Play
 
     @Override
     public ResourceLocation getTextureLocation(ScriptFakeNpcEntity npc) {
-        return GuiEntityRenderer.resolveSkin(npc.getSkinSource()).texture();
+        return resolveNpcSkin(npc).texture();
+    }
+
+    private static final class NpcCapeLayer extends net.minecraft.client.renderer.entity.layers.RenderLayer<ScriptFakeNpcEntity, PlayerModel<ScriptFakeNpcEntity>> {
+        NpcCapeLayer(net.minecraft.client.renderer.entity.RenderLayerParent<ScriptFakeNpcEntity, PlayerModel<ScriptFakeNpcEntity>> parent) {
+            super(parent);
+        }
+
+        @Override
+        public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, ScriptFakeNpcEntity npc,
+                           float limbSwing, float limbSwingAmount, float partialTicks, float ageInTicks, float netHeadYaw, float headPitch) {
+            if (npc.isInvisible()) return;
+            ResourceLocation cape = resolveNpcSkin(npc).capeTexture();
+            if (cape == null) return;
+            net.minecraft.world.item.ItemStack chest = npc.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST);
+            if (chest.is(net.minecraft.world.item.Items.ELYTRA)) return;
+            poseStack.pushPose();
+            poseStack.translate(0.0F, 0.0F, 0.125F);
+            poseStack.mulPose(com.mojang.math.Axis.XP.rotationDegrees(6.0F + limbSwingAmount * 32.0F));
+            poseStack.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180.0F));
+            com.mojang.blaze3d.vertex.VertexConsumer vc = buffer.getBuffer(net.minecraft.client.renderer.RenderType.entitySolid(cape));
+            this.getParentModel().renderCloak(poseStack, vc, packedLight, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY);
+            poseStack.popPose();
+        }
     }
 
     /** Модель игрока с наложением кастомных анимаций {@link StudioAnimModel.AnimDoc} поверх ванильной позы. */

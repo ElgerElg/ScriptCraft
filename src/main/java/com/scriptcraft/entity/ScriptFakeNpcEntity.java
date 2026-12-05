@@ -52,6 +52,16 @@ public class ScriptFakeNpcEntity extends PathfinderMob {
             SynchedEntityData.defineId(ScriptFakeNpcEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> DATA_SNEAKING =
             SynchedEntityData.defineId(ScriptFakeNpcEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> DATA_SKIN_TRANSLUCENT =
+            SynchedEntityData.defineId(ScriptFakeNpcEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<String> DATA_SKIN_GLOW =
+            SynchedEntityData.defineId(ScriptFakeNpcEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> DATA_SKIN_CAPE =
+            SynchedEntityData.defineId(ScriptFakeNpcEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> DATA_SKIN_LAYERS =
+            SynchedEntityData.defineId(ScriptFakeNpcEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Integer> DATA_SKIN_FPS =
+            SynchedEntityData.defineId(ScriptFakeNpcEntity.class, EntityDataSerializers.INT);
 
     public transient int clientAnimStartTick = 0;
     public transient int clientLastSeenSerial = 0;
@@ -82,6 +92,11 @@ public class ScriptFakeNpcEntity extends PathfinderMob {
         this.entityData.define(DATA_ANIM_SERIAL, 0);
         this.entityData.define(DATA_VULNERABLE, false);
         this.entityData.define(DATA_SNEAKING, false);
+        this.entityData.define(DATA_SKIN_TRANSLUCENT, true);
+        this.entityData.define(DATA_SKIN_GLOW, "");
+        this.entityData.define(DATA_SKIN_CAPE, "");
+        this.entityData.define(DATA_SKIN_LAYERS, "");
+        this.entityData.define(DATA_SKIN_FPS, 0);
     }
 
     @Override
@@ -223,6 +238,21 @@ public class ScriptFakeNpcEntity extends PathfinderMob {
     public boolean isNpcSneaking() { return this.entityData.get(DATA_SNEAKING); }
     public void setNpcSneaking(boolean s) { this.entityData.set(DATA_SNEAKING, s); }
 
+    public boolean isSkinTranslucent() { return this.entityData.get(DATA_SKIN_TRANSLUCENT); }
+    public void setSkinTranslucent(boolean t) { this.entityData.set(DATA_SKIN_TRANSLUCENT, t); }
+
+    public String getSkinGlow() { return this.entityData.get(DATA_SKIN_GLOW); }
+    public void setSkinGlow(String g) { this.entityData.set(DATA_SKIN_GLOW, g == null ? "" : g.strip()); }
+
+    public String getSkinCape() { return this.entityData.get(DATA_SKIN_CAPE); }
+    public void setSkinCape(String c) { this.entityData.set(DATA_SKIN_CAPE, c == null ? "" : c.strip()); }
+
+    public String getSkinLayers() { return this.entityData.get(DATA_SKIN_LAYERS); }
+    public void setSkinLayers(String l) { this.entityData.set(DATA_SKIN_LAYERS, l == null ? "" : l.strip()); }
+
+    public int getSkinFps() { return this.entityData.get(DATA_SKIN_FPS); }
+    public void setSkinFps(int f) { this.entityData.set(DATA_SKIN_FPS, Math.max(0, Math.min(60, f))); }
+
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
@@ -234,6 +264,11 @@ public class ScriptFakeNpcEntity extends PathfinderMob {
         tag.putFloat("ScAnimSpeed", getAnimSpeed());
         tag.putBoolean("ScVulnerable", isVulnerable());
         tag.putBoolean("ScSneaking", isNpcSneaking());
+        tag.putBoolean("ScSkinTrans", isSkinTranslucent());
+        tag.putString("ScSkinGlow", getSkinGlow());
+        tag.putString("ScSkinCape", getSkinCape());
+        tag.putString("ScSkinLayers", getSkinLayers());
+        tag.putInt("ScSkinFps", getSkinFps());
     }
 
     @Override
@@ -247,5 +282,10 @@ public class ScriptFakeNpcEntity extends PathfinderMob {
         if (tag.contains("ScAnimSpeed")) this.entityData.set(DATA_ANIM_SPEED, tag.getFloat("ScAnimSpeed"));
         if (tag.contains("ScVulnerable")) setVulnerable(tag.getBoolean("ScVulnerable"));
         if (tag.contains("ScSneaking")) setNpcSneaking(tag.getBoolean("ScSneaking"));
+        if (tag.contains("ScSkinTrans")) setSkinTranslucent(tag.getBoolean("ScSkinTrans"));
+        if (tag.contains("ScSkinGlow")) setSkinGlow(tag.getString("ScSkinGlow"));
+        if (tag.contains("ScSkinCape")) setSkinCape(tag.getString("ScSkinCape"));
+        if (tag.contains("ScSkinLayers")) setSkinLayers(tag.getString("ScSkinLayers"));
+        if (tag.contains("ScSkinFps")) setSkinFps(tag.getInt("ScSkinFps"));
     }
 }

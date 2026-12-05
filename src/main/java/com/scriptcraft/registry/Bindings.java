@@ -3,6 +3,7 @@ package com.scriptcraft.registry;
 import com.scriptcraft.script.parser.BlockDefinition;
 import com.scriptcraft.script.parser.EntityDefinition;
 import com.scriptcraft.script.parser.ItemDefinition;
+import com.scriptcraft.script.parser.SkinDefinition;
 import com.scriptcraft.script.parser.TabDefinition;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.Item;
@@ -58,29 +59,39 @@ public final class Bindings {
         private final Map<String, EntityDefinition> entities;
         /** Кастомные вкладки творческого режима (define tab / tab &lt;id&gt;). */
         private final Map<String, TabDefinition> tabs;
+        /** Кастомные пресеты скинов (define skin &lt;id&gt;:) -> синхронизируются клиентам и Студии. */
+        private final Map<String, SkinDefinition> skins;
 
         public Snapshot(Map<Integer, BlockDefinition> blockDefs, Map<Integer, ItemDefinition> itemDefs) {
-            this(blockDefs, itemDefs, Map.of(), Map.of(), Map.of(), Map.of());
+            this(blockDefs, itemDefs, Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
         }
 
         public Snapshot(Map<Integer, BlockDefinition> blockDefs, Map<Integer, ItemDefinition> itemDefs,
                         Map<String, BlockDefinition> realBlockDefs, Map<String, ItemDefinition> realItemDefs) {
-            this(blockDefs, itemDefs, realBlockDefs, realItemDefs, Map.of(), Map.of());
+            this(blockDefs, itemDefs, realBlockDefs, realItemDefs, Map.of(), Map.of(), Map.of());
         }
 
         public Snapshot(Map<Integer, BlockDefinition> blockDefs, Map<Integer, ItemDefinition> itemDefs,
                         Map<String, BlockDefinition> realBlockDefs, Map<String, ItemDefinition> realItemDefs,
                         Map<String, EntityDefinition> entityDefs) {
-            this(blockDefs, itemDefs, realBlockDefs, realItemDefs, entityDefs, Map.of());
+            this(blockDefs, itemDefs, realBlockDefs, realItemDefs, entityDefs, Map.of(), Map.of());
         }
 
         public Snapshot(Map<Integer, BlockDefinition> blockDefs, Map<Integer, ItemDefinition> itemDefs,
                         Map<String, BlockDefinition> realBlockDefs, Map<String, ItemDefinition> realItemDefs,
                         Map<String, EntityDefinition> entityDefs, Map<String, TabDefinition> tabDefs) {
+            this(blockDefs, itemDefs, realBlockDefs, realItemDefs, entityDefs, tabDefs, Map.of());
+        }
+
+        public Snapshot(Map<Integer, BlockDefinition> blockDefs, Map<Integer, ItemDefinition> itemDefs,
+                        Map<String, BlockDefinition> realBlockDefs, Map<String, ItemDefinition> realItemDefs,
+                        Map<String, EntityDefinition> entityDefs, Map<String, TabDefinition> tabDefs,
+                        Map<String, SkinDefinition> skinDefs) {
             realBlocks = Collections.unmodifiableMap(new LinkedHashMap<>(realBlockDefs));
             realItems = Collections.unmodifiableMap(new LinkedHashMap<>(realItemDefs));
             entities = Collections.unmodifiableMap(new LinkedHashMap<>(entityDefs));
             tabs = Collections.unmodifiableMap(new LinkedHashMap<>(tabDefs));
+            skins = Collections.unmodifiableMap(new LinkedHashMap<>(skinDefs));
             Map<String, Integer> b = new LinkedHashMap<>();
             new TreeMap<>(blockDefs).forEach((slot, def) -> {
                 if (slot >= 0 && slot < blocks.length) {
@@ -147,6 +158,29 @@ public final class Bindings {
 
         public Map<String, TabDefinition> tabs() {
             return tabs;
+        }
+
+        public Map<String, SkinDefinition> skins() {
+            return skins;
+        }
+
+        @Nullable
+        public SkinDefinition skinById(String rawId) {
+            if (rawId == null || rawId.isBlank()) return null;
+            String key = rawId.strip().toLowerCase(java.util.Locale.ROOT);
+            SkinDefinition direct = skins.get(key);
+            if (direct != null) return direct;
+            if (!key.contains(":")) {
+                SkinDefinition sc = skins.get("scriptcraft:" + key);
+                if (sc != null) return sc;
+                String suffix = ":" + key;
+                for (Map.Entry<String, SkinDefinition> e : skins.entrySet()) {
+                    if (e.getKey().endsWith(suffix)) {
+                        return e.getValue();
+                    }
+                }
+            }
+            return null;
         }
 
         @Nullable
@@ -343,13 +377,14 @@ public final class Bindings {
         public boolean equals(Object o) {
             return o instanceof Snapshot s && Arrays.equals(blocks, s.blocks) && Arrays.equals(items, s.items)
                     && realBlocks.equals(s.realBlocks) && realItems.equals(s.realItems)
-                    && entities.equals(s.entities) && tabs.equals(s.tabs);
+                    && entities.equals(s.entities) && tabs.equals(s.tabs) && skins.equals(s.skins);
         }
 
         @Override
         public int hashCode() {
             return 31 * (31 * Arrays.hashCode(blocks) + Arrays.hashCode(items))
-                    + realBlocks.hashCode() * 7 + realItems.hashCode() * 3 + entities.hashCode() + tabs.hashCode() * 13;
+                    + realBlocks.hashCode() * 7 + realItems.hashCode() * 3 + entities.hashCode()
+                    + tabs.hashCode() * 13 + skins.hashCode() * 17;
         }
 
         // ------------------------------------------------------------------ сеть
@@ -391,6 +426,8 @@ public final class Bindings {
             entities.values().forEach(d -> writeEntity(buf, d));
             buf.writeVarInt(tabs.size());
             tabs.values().forEach(t -> writeTab(buf, t));
+            buf.writeVarInt(skins.size());
+            skins.values().forEach(sk -> writeSkin(buf, sk));
         }
 
         public static Snapshot decode(FriendlyByteBuf outerBuf) {
@@ -447,7 +484,47 @@ public final class Bindings {
                 TabDefinition td = readTab(buf);
                 tabMap.put(td.id(), td);
             }
-            return new Snapshot(b, i, rb, ri, ents, tabMap);
+            Map<String, SkinDefinition> skinMap = new LinkedHashMap<>();
+            if (buf.isReadable()) {
+                n = checkCount(buf.readVarInt(), MAX_REAL);
+                for (int k = 0; k < n; k++) {
+                    SkinDefinition sd = readSkin(buf);
+                    skinMap.put(sd.id(), sd);
+                }
+            }
+            return new Snapshot(b, i, rb, ri, ents, tabMap, skinMap);
+        }
+
+        private static void writeSkin(FriendlyByteBuf buf, SkinDefinition s) {
+            buf.writeUtf(s.id());
+            writeName(buf, s.displayName());
+            buf.writeUtf(s.source());
+            buf.writeUtf(s.model());
+            buf.writeBoolean(s.translucent());
+            buf.writeUtf(s.glow());
+            buf.writeUtf(s.cape());
+            buf.writeVarInt(s.layers().size());
+            for (String l : s.layers()) {
+                buf.writeUtf(l);
+            }
+            buf.writeVarInt(s.fps());
+        }
+
+        private static SkinDefinition readSkin(FriendlyByteBuf buf) {
+            String id = buf.readUtf(MAX_TEXT);
+            String name = readName(buf);
+            String source = buf.readUtf(MAX_TEXT);
+            String model = buf.readUtf(32);
+            boolean translucent = buf.readBoolean();
+            String glow = buf.readUtf(MAX_TEXT);
+            String cape = buf.readUtf(MAX_TEXT);
+            int lc = checkCount(buf.readVarInt(), 16);
+            List<String> layers = new ArrayList<>(lc);
+            for (int i = 0; i < lc; i++) {
+                layers.add(buf.readUtf(MAX_TEXT));
+            }
+            int fps = buf.readVarInt();
+            return new SkinDefinition(id, name, source, model, translucent, glow, cape, layers, fps);
         }
 
         private static void writeTab(FriendlyByteBuf buf, TabDefinition t) {

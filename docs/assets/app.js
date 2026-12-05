@@ -106,7 +106,7 @@
 
   SC.lang = store("sc-lang") === "en" ? "en" : (store("sc-lang") === "ru" ? "ru" : "ru");
   SC.ver = function () {
-    return (window.SC_DOCS && window.SC_DOCS.syntax && window.SC_DOCS.syntax.version) || "1.2.3";
+    return (window.SC_DOCS && window.SC_DOCS.syntax && window.SC_DOCS.syntax.version) || "1.2.4";
   };
 
   SC.localizeSyntax = function (str) {

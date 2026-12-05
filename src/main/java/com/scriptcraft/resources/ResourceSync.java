@@ -23,10 +23,13 @@ import java.util.UUID;
  * Все методы вызываются в главном потоке сервера.
  */
 public final class ResourceSync {
-    /** Сколько байт максимум отправлять одному игроку за тик (~10 МБ/с при 20 TPS). */
-    private static final int BYTES_PER_TICK = 512 * 1024;
+    /** Сколько байт максимум отправлять одному игроку за тик (~5 МБ/с при 20 TPS, с учётом Netty backpressure). */
+    private static final int BYTES_PER_TICK = 256 * 1024;
+    /** Пауза после входа игрока (в тиках), чтобы ванильные чанки спавна и пакеты игроков ушли первыми без очереди. */
+    private static final int LOGIN_MANIFEST_DELAY_TICKS = 20;
 
     private static final Map<UUID, ArrayDeque<ResourceChunkPacket>> QUEUES = new HashMap<>();
+    private static final Map<UUID, Integer> PENDING_LOGIN_MANIFEST = new HashMap<>();
 
     private ResourceSync() {
     }
@@ -34,6 +37,7 @@ public final class ResourceSync {
     /** Старт сервера: строим индекс и при необходимости подавляем лишний запрос ванильного resource-pack. */
     public static void onServerStarting(MinecraftServer server) {
         QUEUES.clear();
+        PENDING_LOGIN_MANIFEST.clear();
         ResourceIndex.rescan();
         com.scriptcraft.registry.GeoHitboxExtractor.invalidateCache();
         if (ScriptCraftConfig.syncResourcesToClients() && ScriptCraftConfig.disableVanillaResourcePackPrompt()) {
@@ -82,17 +86,27 @@ public final class ResourceSync {
 
     public static void onServerStopped() {
         QUEUES.clear();
+        PENDING_LOGIN_MANIFEST.clear();
     }
 
-    /** Вход игрока: отправляем манифест (автоматически режется на пачки <= 3000 записей). */
+    /**
+     * Вход игрока: откладываем отправку манифеста на 20 тиков (~1 сек), чтобы пакеты чанков вокруг спавна
+     * и пакеты видимости других игроков ушли мгновенно и не ждали в очереди за мегабайтами ресурсов.
+     */
     public static void onLogin(ServerPlayer player) {
         if (ScriptCraftConfig.syncResourcesToClients()) {
-            com.scriptcraft.network.ResourceManifestPacket.sendChunkedToClient(player, ResourceIndex.manifestEntries());
+            MinecraftServer srv = player.getServer();
+            if (srv != null && !srv.isSingleplayerOwner(player.getGameProfile())) {
+                PENDING_LOGIN_MANIFEST.put(player.getUUID(), srv.getTickCount() + LOGIN_MANIFEST_DELAY_TICKS);
+            } else {
+                com.scriptcraft.network.ResourceManifestPacket.sendChunkedToClient(player, ResourceIndex.manifestEntries());
+            }
         }
     }
 
     public static void onLogout(ServerPlayer player) {
         QUEUES.remove(player.getUUID());
+        PENDING_LOGIN_MANIFEST.remove(player.getUUID());
     }
 
     /**
@@ -145,8 +159,30 @@ public final class ResourceSync {
         }
     }
 
-    /** Каждый тик сервера: отправляем следующую порцию кусков. */
+    /** Каждый тик сервера: отправляем отложенные манифесты входа и следующую порцию кусков с контролем буфера Netty. */
     public static void tick(MinecraftServer server) {
+        if (!PENDING_LOGIN_MANIFEST.isEmpty()) {
+            int nowTick = server.getTickCount();
+            Iterator<Map.Entry<UUID, Integer>> mit = PENDING_LOGIN_MANIFEST.entrySet().iterator();
+            List<com.scriptcraft.network.ResourceManifestPacket.Entry> manifest = null;
+            while (mit.hasNext()) {
+                Map.Entry<UUID, Integer> me = mit.next();
+                ServerPlayer mp = server.getPlayerList().getPlayer(me.getKey());
+                if (mp == null) {
+                    mit.remove();
+                    continue;
+                }
+                if (nowTick >= me.getValue() && isChannelWritable(mp)) {
+                    mit.remove();
+                    if (ScriptCraftConfig.syncResourcesToClients()) {
+                        if (manifest == null) {
+                            manifest = ResourceIndex.manifestEntries();
+                        }
+                        com.scriptcraft.network.ResourceManifestPacket.sendChunkedToClient(mp, manifest);
+                    }
+                }
+            }
+        }
         if (QUEUES.isEmpty()) {
             return;
         }
@@ -159,13 +195,31 @@ public final class ResourceSync {
                 it.remove();
                 continue;
             }
+            // Если сетевой буфер игрока переполнен (медленный интернет), ждём освобождения сокета,
+            // чтобы никогда не блокировать загрузку чанков мира, видимость игроков и KeepAlive!
+            if (!isChannelWritable(player)) {
+                continue;
+            }
             int sent = 0;
-            // Хотя бы один кусок за тик, даже если он больше бюджета.
             while (!queue.isEmpty() && (sent == 0 || sent + queue.peek().data().length <= BYTES_PER_TICK)) {
                 ResourceChunkPacket packet = queue.poll();
                 sent += Math.max(1, packet.data().length);
                 ModNetwork.sendTo(player, packet);
+                if (!isChannelWritable(player)) {
+                    break;
+                }
             }
         }
+    }
+
+    private static boolean isChannelWritable(ServerPlayer player) {
+        if (player == null || player.connection == null || player.connection.connection == null) {
+            return false;
+        }
+        if (!player.connection.connection.isConnected()) {
+            return false;
+        }
+        io.netty.channel.Channel ch = player.connection.connection.channel();
+        return ch == null || ch.isWritable();
     }
 }

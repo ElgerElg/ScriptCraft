@@ -22,7 +22,11 @@
     "SearchRegistryAccessor",
     "SearchRegistryMixin",
     "GameRendererMixin",
-    "PlayerAnimationRegistryMixin"
+    "PlayerAnimationRegistryMixin",
+    "AbstractClientPlayerMixin",
+    "PlayerInfoMixin",
+    "LivingEntityRendererMixin",
+    "PlayerRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

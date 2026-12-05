@@ -2764,8 +2764,29 @@ public final class Effects {
             @Nullable Boolean vulnerable,
             @Nullable Boolean sneaking,
             @Nullable EquipmentSlot slot,
-            @Nullable Expression numArg
+            @Nullable Expression numArg,
+            @Nullable Boolean skinTranslucent,
+            @Nullable Expression glowExpr,
+            @Nullable Expression capeExpr,
+            @Nullable Expression layerExpr,
+            @Nullable Expression fpsExpr
     ) implements Action {
+        public NpcAction(
+                String op,
+                @Nullable Expression npcId,
+                @Nullable Target atTarget, @Nullable Expression atPlace,
+                @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                @Nullable Expression strArg,
+                @Nullable String modelStyle,
+                @Nullable Boolean lookPlayers,
+                @Nullable Boolean vulnerable,
+                @Nullable Boolean sneaking,
+                @Nullable EquipmentSlot slot,
+                @Nullable Expression numArg
+        ) {
+            this(op, npcId, atTarget, atPlace, x, y, z, strArg, modelStyle, lookPlayers, vulnerable, sneaking, slot, numArg,
+                    null, null, null, null, null);
+        }
         @Override
         public void execute(ExecutionContext ctx) {
             if ("clear".equals(op)) {
@@ -2799,6 +2820,14 @@ public final class Effects {
                 if (lookPlayers != null) npc.setLookAtPlayers(lookPlayers);
                 if (vulnerable != null) npc.setVulnerable(vulnerable);
                 if (sneaking != null) npc.setNpcSneaking(sneaking);
+                if (skinTranslucent != null) npc.setSkinTranslucent(skinTranslucent);
+                if (glowExpr != null) npc.setSkinGlow(Expression.toText(glowExpr.evaluate(ctx)).strip());
+                if (capeExpr != null) npc.setSkinCape(Expression.toText(capeExpr.evaluate(ctx)).strip());
+                if (layerExpr != null) npc.setSkinLayers(Expression.toText(layerExpr.evaluate(ctx)).strip());
+                if (fpsExpr != null) {
+                    Double fv = Expression.toNumber(fpsExpr.evaluate(ctx));
+                    if (fv != null) npc.setSkinFps((int) Math.round(fv));
+                }
                 if (numArg != null) {
                     String display = ctx.format(Expression.toText(numArg.evaluate(ctx)));
                     npc.setCustomName(com.scriptcraft.util.TextFormat.format(display));
@@ -2815,7 +2844,28 @@ public final class Effects {
             if (npc == null) return;
 
             switch (op) {
-                case "skin" -> npc.setSkinSource(strArg == null ? "" : Expression.toText(strArg.evaluate(ctx)).strip());
+                case "skin" -> {
+                    npc.setSkinSource(strArg == null ? "" : Expression.toText(strArg.evaluate(ctx)).strip());
+                    if (modelStyle != null) npc.setModelStyle(modelStyle);
+                    if (skinTranslucent != null) npc.setSkinTranslucent(skinTranslucent);
+                    if (glowExpr != null) npc.setSkinGlow(Expression.toText(glowExpr.evaluate(ctx)).strip());
+                    if (capeExpr != null) npc.setSkinCape(Expression.toText(capeExpr.evaluate(ctx)).strip());
+                    if (layerExpr != null) npc.setSkinLayers(Expression.toText(layerExpr.evaluate(ctx)).strip());
+                    if (fpsExpr != null) {
+                        Double fv = Expression.toNumber(fpsExpr.evaluate(ctx));
+                        if (fv != null) npc.setSkinFps((int) Math.round(fv));
+                    }
+                }
+                case "cape" -> npc.setSkinCape(strArg == null ? "" : Expression.toText(strArg.evaluate(ctx)).strip());
+                case "glow" -> npc.setSkinGlow(strArg == null ? "" : Expression.toText(strArg.evaluate(ctx)).strip());
+                case "add_layer" -> {
+                    String add = strArg == null ? "" : Expression.toText(strArg.evaluate(ctx)).strip();
+                    if (!add.isEmpty()) {
+                        String cur = npc.getSkinLayers();
+                        npc.setSkinLayers(cur.isEmpty() ? add : (cur + ";" + add));
+                    }
+                }
+                case "clear_layers" -> npc.setSkinLayers("");
                 case "name" -> {
                     String nm = strArg == null ? "" : ctx.format(Expression.toText(strArg.evaluate(ctx)));
                     npc.setCustomName(nm.isEmpty() ? null : com.scriptcraft.util.TextFormat.format(nm));

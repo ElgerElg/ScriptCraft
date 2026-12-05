@@ -200,6 +200,10 @@ public class StudioScreen extends Screen {
     private int pCloseX, pCloseY;
     private TexturePreview.Image preview;
     private int previewX, previewY;
+    private int imgSkin3dMode = 0; // 0 = 2D PNG, 1 = 3D Steve, 2 = 3D Alex
+    private float imgSkinYaw = 25f;
+    private float imgSkinPitch = 8f;
+    private boolean imgSkinDragging = false;
 
     private record PanelCheck(int x, int y, int w, int h, String id) {
     }
@@ -1583,18 +1587,55 @@ public class StudioScreen extends Screen {
         } else if (doc.geoPreviewMode && !doc.isImage) {
             StudioGeoViewer.render(g, this.font, doc, editorX, editorY, editorW, editorH, mx, my);
         } else if (doc.isImage && doc.imageId != null) {
-            int maxW = Math.max(32, editorW - 32);
-            int maxH = Math.max(32, editorH - 40);
-            float scale = Math.min(4f, Math.min(maxW / (float) Math.max(1, doc.imageW), maxH / (float) Math.max(1, doc.imageH)));
-            int dw = Math.max(1, Math.round(doc.imageW * scale));
-            int dh = Math.max(1, Math.round(doc.imageH * scale));
-            int ix = editorX + (editorW - dw) / 2;
-            int iy = editorY + (editorH - dh - 14) / 2;
-            g.fill(ix - 3, iy - 3, ix + dw + 3, iy + dh + 3, 0xFF1A2232);
-            border(g, ix - 3, iy - 3, dw + 6, dh + 6, EDGE_HOT);
-            g.blit(doc.imageId, ix, iy, dw, dh, 0, 0, doc.imageW, doc.imageH, doc.imageW, doc.imageH);
-            String dim = doc.imageW + " × " + doc.imageH + " px";
-            g.drawString(this.font, dim, editorX + (editorW - this.font.width(dim)) / 2, iy + dh + 8, MUTED, false);
+            boolean canPreview3D = doc.imageW >= 64
+                    && (doc.imageW == doc.imageH || doc.imageW == doc.imageH * 2
+                        || doc.name.toLowerCase(Locale.ROOT).contains("skin"));
+            if (canPreview3D) {
+                boolean ru = !"en".equalsIgnoreCase(ClientUiSettings.language());
+                String[] modes = {ru ? "2D PNG" : "2D PNG", "3D Steve", "3D Alex"};
+                int bx = editorX + 10;
+                int by = editorY + 8;
+                for (int m = 0; m < modes.length; m++) {
+                    int bw = this.font.width(modes[m]) + 12;
+                    boolean selMode = imgSkin3dMode == m;
+                    boolean hotMode = hover(mx, my, bx, by, bw, 15);
+                    g.fill(bx, by, bx + bw, by + 15, selMode ? 0xFF1E3A5F : (hotMode ? 0xFF27344A : 0xFF151C28));
+                    border(g, bx, by, bw, 15, selMode ? ACCENT : (hotMode ? EDGE_HOT : EDGE));
+                    g.drawString(this.font, modes[m], bx + 6, by + 4, selMode ? TEXT : MUTED, false);
+                    bx += bw + 4;
+                }
+            } else {
+                imgSkin3dMode = 0;
+            }
+            if (imgSkin3dMode > 0 && canPreview3D) {
+                float cx = editorX + editorW * 0.5f;
+                float footY = editorY + editorH * 0.78f;
+                float sc = Math.max(24f, Math.min(editorW, editorH) * 0.30f);
+                String rawRel = doc.name.startsWith("@") ? doc.name.substring(1) : doc.name;
+                String spec = StudioExplorerHelper.deriveTextureSpec(rawRel);
+                net.minecraft.resources.ResourceLocation skinTex = !spec.isEmpty()
+                        ? ClientSkinManager.resolveSpec(spec, imgSkin3dMode == 2 ? "slim" : "wide", true, "", "", java.util.List.of(), 0).texture()
+                        : doc.imageId;
+                GuiEntityRenderer.renderSkinTexture3DPreview(g, skinTex, imgSkin3dMode == 2, true,
+                        imgSkinYaw, imgSkinPitch, cx, footY, sc);
+                String hint = (!"en".equalsIgnoreCase(ClientUiSettings.language())
+                        ? "ЛКМ + перетаскивание — вращение 3D скина · " : "LMB drag — rotate 3D skin · ")
+                        + doc.imageW + " × " + doc.imageH + " px";
+                g.drawString(this.font, hint, editorX + (editorW - this.font.width(hint)) / 2, editorY + editorH - 18, MUTED, false);
+            } else {
+                int maxW = Math.max(32, editorW - 32);
+                int maxH = Math.max(32, editorH - 48);
+                float scale = Math.min(4f, Math.min(maxW / (float) Math.max(1, doc.imageW), maxH / (float) Math.max(1, doc.imageH)));
+                int dw = Math.max(1, Math.round(doc.imageW * scale));
+                int dh = Math.max(1, Math.round(doc.imageH * scale));
+                int ix = editorX + (editorW - dw) / 2;
+                int iy = editorY + (editorH - dh - 14) / 2 + (canPreview3D ? 6 : 0);
+                g.fill(ix - 3, iy - 3, ix + dw + 3, iy + dh + 3, 0xFF1A2232);
+                border(g, ix - 3, iy - 3, dw + 6, dh + 6, EDGE_HOT);
+                g.blit(doc.imageId, ix, iy, dw, dh, 0, 0, doc.imageW, doc.imageH, doc.imageW, doc.imageH);
+                String dim = doc.imageW + " × " + doc.imageH + " px";
+                g.drawString(this.font, dim, editorX + (editorW - this.font.width(dim)) / 2, iy + dh + 8, MUTED, false);
+            }
         } else {
             int textW = Math.max(40, editorW - gw - 8 - BAR_W);
             horizMax = Math.max(0, cachedMaxLinePx(doc) - textW + 8);
@@ -4510,6 +4551,27 @@ public class StudioScreen extends Screen {
                 StudioAudioPlayer.mouseClicked(mx, my, button);
                 return true;
             }
+            if (doc.isImage && doc.imageId != null) {
+                boolean canPreview3D = doc.imageW >= 64
+                        && (doc.imageW == doc.imageH || doc.imageW == doc.imageH * 2
+                            || doc.name.toLowerCase(Locale.ROOT).contains("skin"));
+                if (canPreview3D && my >= editorY + 8 && my < editorY + 23) {
+                    String[] modes = {"2D PNG", "3D Steve", "3D Alex"};
+                    int bx = editorX + 10;
+                    for (int m = 0; m < modes.length; m++) {
+                        int bw = this.font.width(modes[m]) + 12;
+                        if (mx >= bx && mx < bx + bw) {
+                            imgSkin3dMode = m;
+                            return true;
+                        }
+                        bx += bw + 4;
+                    }
+                }
+                if (imgSkin3dMode > 0 && button == 0) {
+                    imgSkinDragging = true;
+                }
+                return true;
+            }
             if (doc.geoPreviewMode && !doc.isImage) {
                 StudioGeoViewer.mouseClicked(mx, my, button);
                 return true;
@@ -4581,6 +4643,11 @@ public class StudioScreen extends Screen {
         }
         if (script() != null && script().geoPreviewMode && !script().isImage && !settings) {
             if (StudioGeoViewer.mouseDragged(mx, my, button)) return true;
+        }
+        if (imgSkinDragging && script() != null && script().isImage) {
+            imgSkinYaw += (float) (dx * 1.4);
+            imgSkinPitch = net.minecraft.util.Mth.clamp(imgSkinPitch + (float) (dy * 0.9), -65f, 65f);
+            return true;
         }
         if (StudioSession.guiEditorMode && script() != null && !script().genericFile && !script().isImage && !settings) {
             if (StudioGuiEditor.mouseDragged(this.font, mx, my, button)) {
@@ -4731,6 +4798,10 @@ public class StudioScreen extends Screen {
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         int mx = (int) mouseX;
         int my = (int) mouseY;
+        if (imgSkinDragging) {
+            imgSkinDragging = false;
+            return true;
+        }
         if (drag == Drag.EXPLORER_MARQUEE) {
             drag = Drag.NONE;
             return true;

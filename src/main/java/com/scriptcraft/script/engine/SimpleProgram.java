@@ -61,6 +61,11 @@ final class SimpleProgram implements ScriptProgram {
     }
 
     @Override
+    public Map<String, com.scriptcraft.script.parser.SkinDefinition> skins() {
+        return parsed.skins();
+    }
+
+    @Override
     public Set<String> commandNames() {
         return parsed.commands().keySet();
     }

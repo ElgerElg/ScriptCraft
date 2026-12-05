@@ -143,6 +143,7 @@ public final class StudioAutocomplete {
         TOP_STRUCTURES.add(new Spec("define block $0:", "define block <ns:id>:", "DEF", COL_DEF, "кастомный / 3D блок", "define block custom geo блок мебель"));
         TOP_STRUCTURES.add(new Spec("define entity $0:", "define entity <ns:id>:", "DEF", COL_DEF, "3D моб / босс / турель / декор", "define entity mob boss turret geo моб босс турель"));
         TOP_STRUCTURES.add(new Spec("define tab $0:", "define tab <id>:", "DEF", COL_DEF, "своя вкладка креатива", "define tab creative_tab вкладка креатив"));
+        TOP_STRUCTURES.add(new Spec("define skin $0:", "define skin <id>:", "DEF", COL_DEF, "пресет скина (файл/URL/ник, HD, прозрачность, слои, свечение)", "define skin hd slim steve alex translucent glow cape скин"));
         TOP_STRUCTURES.add(new Spec("tab $0", "tab <id>", "DEF", COL_DEF, "вкладка по умолчанию для файла", "tab creative_tab вкладка креатив"));
 
         // ==================== УПРАВЛЕНИЕ ПОТОКОМ ====================
@@ -278,6 +279,16 @@ public final class StudioAutocomplete {
         eff("play item animation \"$0\" for player", "play item animation \"<клип>\" for <игрок> [offhand]", "3D-анимация оружия/предмета в руке", "play item weapon animation geckolib");
         eff("play block animation \"$0\" at targeted block", "play block animation \"<клип>\" at <блок>", "3D-анимация блока/мебели", "play block animation geckolib");
         eff("spawn npc \"$0\" at player named \"&eNPC\" skin \"Notch\"", "spawn npc \"<id>\" at <лок> named \"...\" skin \"...\"", "создать фейкового игрока-NPC со скином", "spawn npc fake player skin рп нпс");
+        eff("set skin of player to \"$0\"", "set skin of <цель> to \"<файл|URL|ник|пресет>\" [steve|alex] [translucent] [glow \"...\"] [cape \"...\"]", "установить скин игроку (сохраняется при перезаходе)", "set apply skin player url file nick hd slim steve alex translucent скин");
+        eff("set skin of player to skin of targeted player", "set skin of <цель> to skin of <другой_игрок>", "скопировать скин другого игрока (мимик/шпион)", "set skin of player to targeted copy disguise скин");
+        eff("reset skin of player", "reset skin [of <цель>]", "вернуть стандартный скин игрока", "reset clear skin player сбросить скин");
+        eff("set skin model of player to $0", "set skin model of <цель> to steve|alex|auto", "сменить модель рук скина (4px Steve / 3px Alex)", "set skin model steve alex slim wide руки");
+        eff("set skin translucent of player to true", "set skin translucent of <цель> to true|false", "включить/выключить полупрозрачность скина", "set skin translucent alpha прозрачный скин");
+        eff("set skin glow of player to \"$0\"", "set skin glow of <цель> to \"<файл|URL>\"", "светящийся в темноте слой скина (глаза/визор)", "set reset skin glow emissive свечение скина");
+        eff("set cape of player to \"$0\"", "set cape of <цель> to \"<файл|URL|ник>\"", "кастомный плащ и элитры игрока", "set reset cape cloak elytra плащ элитры");
+        eff("add skin layer \"$0\" to player", "add skin layer \"<файл|URL>\" to <цель>", "надеть РП-слой одежды/формы поверх лица игрока", "add remove clear skin layer outfit одежда форма слой скина");
+        eff("remove skin layer \"$0\" from player", "remove skin layer \"<файл|URL>\" from <цель>", "снять конкретный слой со скина", "remove skin layer outfit снять слой");
+        eff("clear skin layers of player", "clear skin layers [of <цель>]", "снять все наложенные слои со скина", "clear reset skin layers очистить слои скина");
         eff("equip npc \"$0\" with mainhand diamond_sword", "equip npc \"<id>\" with <слот> <предмет>", "экипировать NPC бронёй/оружием", "equip npc weapon armor helmet chestplate");
         eff("play npc animation \"$0\" on npc \"commander\"", "play npc animation \"<id>\" on npc \"<id>\"", "проиграть РП-анимацию на NPC", "play npc animation playeranimator");
         eff("make npc \"$0\" walk to player speed 1.0", "make npc \"<id>\" walk to <лок> [speed N]", "отправить NPC идти к точке", "make npc walk move look");
@@ -508,6 +519,11 @@ public final class StudioAutocomplete {
         gmod("on_hover $0", "функция при наведении курсора");
         gmod("look cursor", "3D-модель следит за курсором");
         gmod("spin right speed 35", "вращение 3D-модели");
+        gmod("cape \"$0\"", "плащ / элитры 3D-игрока (файл, URL или ник)");
+        gmod("glow \"$0\"", "светящийся в темноте слой 3D-скина в GUI/HUD");
+        gmod("layers \"$0\"", "слои РП-одежды поверх скина в GUI/HUD");
+        gmod("translucent", "полупрозрачный рендер скина в GUI/HUD");
+        gmod("skin_fps 8", "скорость анимации многокадрового скина в GUI/HUD");
         gmod("follow cursor", "иконка следует за курсором");
         gmod("hidden", "скрыть элемент при открытии");
         gmod("hover_anim $0", "анимация при наведении (scale|lift|glow|border_glow|shimmer|bounce|shake|tilt|pulse|underline|rubber|wobble|flash|slide_up|slide_down|slide_left|slide_right)");
@@ -581,6 +597,12 @@ public final class StudioAutocomplete {
         defp("tab: \"$0\"", "вкладка креатива (свой id / building_blocks / combat / none)");
         defp("icon: \"$0\"", "предмет-иконка для define tab");
         defp("search: true", "добавить строку поиска в define tab");
+        defp("url: \"https://$0\"", "прямая ссылка на PNG-скин в define skin");
+        defp("nick: \"$0\"", "никнейм игрока-источника в define skin");
+        defp("translucent: true", "полупрозрачность скина (alpha-канал) в define skin");
+        defp("cape: \"$0\"", "текстура или ссылка плаща/элитр в define skin");
+        defp("layers: \"$0\"", "слои одежды через запятую в define skin");
+        defp("fps: 8", "кадров в секунду для анимированного скина в define skin");
     }
 
     private static void ev(String tpl, String hint, String search) {

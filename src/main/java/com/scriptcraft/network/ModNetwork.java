@@ -34,7 +34,8 @@ public final class ModNetwork {
     // 23: синхронизация define entity в Bindings.Snapshot для клиентского 3D-превью мобов в экранах и Студии.
     // 24: профайлер технических метрик сервера + Explorer 2.0 (Presence, TreeSnapshot, блокировки и корзина).
     // 25: v1.2.0 (формы/динамические блоки/редстоун/напитки/яйца/зажатие ПКМ + чанковая раздача ResourceRequest/Manifest + GZIP Snapshot).
-    private static final String PROTOCOL_VERSION = "25";
+    // 26: v1.2.4 (кастомные скины игроков, HD/прозрачность/слои/свечение/плащи, define skin и синхронизация SkinSyncPacket).
+    private static final String PROTOCOL_VERSION = "26";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -253,6 +254,11 @@ public final class ModNetwork {
                 .encoder(HotRegistryPacket::encode)
                 .decoder(HotRegistryPacket::decode)
                 .consumerMainThread(HotRegistryPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(SkinSyncPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(SkinSyncPacket::encode)
+                .decoder(SkinSyncPacket::decode)
+                .consumerMainThread(SkinSyncPacket::handle)
                 .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром

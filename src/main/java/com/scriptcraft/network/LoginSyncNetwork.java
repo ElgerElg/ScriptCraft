@@ -37,7 +37,7 @@ import java.util.zip.GZIPOutputStream;
  * и сжатые пачки ресурсов в scriptcraft/cache/assets/, обновляя прогресс-бар и % на экране входа!
  */
 public final class LoginSyncNetwork {
-    private static final String LOGIN_PROTOCOL = "4";
+    private static final String LOGIN_PROTOCOL = "5";
     /** Целевой размер одной несжатой пачки ассетов в фазе LOGIN (~384 КБ). */
     private static final int BATCH_RAW_LIMIT = 384 * 1024;
     private static final int MAX_COMPRESSED_BYTES = 950 * 1024;
@@ -183,16 +183,23 @@ public final class LoginSyncNetwork {
         if (pkt.stepIndex == 0) {
             clientCheckedInHandshake = 0;
             com.scriptcraft.client.ClientLoadScreenRenderer.onLoginStartReset();
+            com.scriptcraft.client.ClientResources.markExpectingServerManifest();
         }
 
         if (pkt.snapshot != null) {
-            Bindings.set(pkt.snapshot);
-            com.scriptcraft.registry.ScriptRegistries.syncDynamicCreativeTabs(pkt.snapshot);
-            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> com.scriptcraft.client.ClientBindings::ensureCustomTabSearchTrees);
-            com.scriptcraft.mixin.CreativeModeTabsAccessor.scriptcraft$setCachedParameters(null);
-            boolean layoutChanged = com.scriptcraft.resources.AssetBindings.update(pkt.snapshot);
+            final Bindings.Snapshot snap = pkt.snapshot;
+            Bindings.set(snap);
+            boolean layoutChanged = com.scriptcraft.resources.AssetBindings.update(snap);
             if (layoutChanged) {
                 com.scriptcraft.client.ClientResources.markLoginBakePending();
+            }
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc != null) {
+                mc.execute(() -> {
+                    com.scriptcraft.registry.ScriptRegistries.syncDynamicCreativeTabs(snap);
+                    com.scriptcraft.client.ClientBindings.ensureCustomTabSearchTrees();
+                    com.scriptcraft.mixin.CreativeModeTabsAccessor.scriptcraft$setCachedParameters(null);
+                });
             }
         }
 

@@ -34,6 +34,13 @@ public final class ClientEvents {
     }
 
     @SubscribeEvent
+    public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
+        if (event.phase == net.minecraftforge.event.TickEvent.Phase.END) {
+            ClientResources.clientTick(Minecraft.getInstance());
+        }
+    }
+
+    @SubscribeEvent
     public static void onRenderLevelStage(net.minecraftforge.client.event.RenderLevelStageEvent event) {
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             ClientHud.captureWorldMatrices(
@@ -54,6 +61,7 @@ public final class ClientEvents {
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientLoadScreenRenderer.resetJoinState();
         ClientResources.reset();
+        ClientSkinManager.resetSession();
         ClientHud.reset();
         ClientBindings.onLoggingOut();
         ClientToasts.clear();
