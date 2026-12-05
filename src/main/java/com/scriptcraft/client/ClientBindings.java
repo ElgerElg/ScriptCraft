@@ -134,7 +134,48 @@ public final class ClientBindings {
     }
 
     /** Вкладки творческого режима: дефолтная "ScriptCraft" + все кастомные вкладки из скриптов. */
+    public static void ensureCustomTabSearchTrees() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return;
+        }
+        var searchReg = ((com.scriptcraft.mixin.MinecraftSearchAccessor) mc).scriptcraft$getSearchRegistry();
+        if (searchReg == null) {
+            return;
+        }
+        var trees = ((com.scriptcraft.mixin.SearchRegistryAccessor) searchReg).scriptcraft$getSearchTrees();
+        for (CreativeModeTab tab : ScriptRegistries.allKnownCustomTabs()) {
+            if (!tab.hasSearchBar()) {
+                continue;
+            }
+            var nameKey = net.minecraftforge.client.CreativeModeTabSearchRegistry.getNameSearchKey(tab);
+            var tagKey = net.minecraftforge.client.CreativeModeTabSearchRegistry.getTagSearchKey(tab);
+            if (nameKey != null && !trees.containsKey(nameKey)) {
+                searchReg.register(nameKey, list -> new net.minecraft.client.searchtree.FullTextSearchTree<>(
+                        stack -> stack.getTooltipLines(null, net.minecraft.world.item.TooltipFlag.Default.NORMAL.asCreative()).stream()
+                                .map(c -> net.minecraft.ChatFormatting.stripFormatting(c.getString()).trim())
+                                .filter(s -> !s.isEmpty()),
+                        stack -> java.util.stream.Stream.of(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem())),
+                        list
+                ));
+            }
+            if (tagKey != null && !trees.containsKey(tagKey)) {
+                searchReg.register(tagKey, list -> new net.minecraft.client.searchtree.IdSearchTree<>(
+                        stack -> stack.getTags().map(net.minecraft.tags.TagKey::location),
+                        list
+                ));
+            }
+            if (nameKey != null && tagKey != null) {
+                tab.setSearchTreeBuilder(list -> {
+                    mc.populateSearchTree(nameKey, list);
+                    mc.populateSearchTree(tagKey, list);
+                });
+            }
+        }
+    }
+
     private static void rebuildCreativeTab() {
+        ensureCustomTabSearchTrees();
         com.scriptcraft.mixin.CreativeModeTabsAccessor.scriptcraft$setCachedParameters(null);
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;

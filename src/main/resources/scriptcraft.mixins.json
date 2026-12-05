@@ -18,6 +18,9 @@
   ],
   "client": [
     "LoadingOverlayAccessor",
+    "MinecraftSearchAccessor",
+    "SearchRegistryAccessor",
+    "SearchRegistryMixin",
     "GameRendererMixin",
     "PlayerAnimationRegistryMixin"
   ],

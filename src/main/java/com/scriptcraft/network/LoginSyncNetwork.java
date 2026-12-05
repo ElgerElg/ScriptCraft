@@ -188,6 +188,7 @@ public final class LoginSyncNetwork {
         if (pkt.snapshot != null) {
             Bindings.set(pkt.snapshot);
             com.scriptcraft.registry.ScriptRegistries.syncDynamicCreativeTabs(pkt.snapshot);
+            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> com.scriptcraft.client.ClientBindings::ensureCustomTabSearchTrees);
             com.scriptcraft.mixin.CreativeModeTabsAccessor.scriptcraft$setCachedParameters(null);
             boolean layoutChanged = com.scriptcraft.resources.AssetBindings.update(pkt.snapshot);
             if (layoutChanged) {

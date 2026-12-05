@@ -194,6 +194,13 @@ public final class ScriptRegistries {
         return targetTabId.equals(itemTab);
     }
 
+    public static java.util.Collection<CreativeModeTab> allKnownCustomTabs() {
+        java.util.List<CreativeModeTab> all = new java.util.ArrayList<>(CUSTOM_TABS.size() + DYNAMIC_CUSTOM_TABS.size());
+        all.addAll(CUSTOM_TABS.values());
+        all.addAll(DYNAMIC_CUSTOM_TABS.values());
+        return all;
+    }
+
     public static java.util.Collection<CreativeModeTab> customTabs() {
         java.util.List<CreativeModeTab> all = new java.util.ArrayList<>();
         for (var e : CUSTOM_TABS.entrySet()) {
