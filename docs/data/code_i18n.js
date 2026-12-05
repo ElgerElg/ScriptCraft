@@ -1997,6 +1997,8 @@
   "Переменные на '-' ({-var}) хранятся только в памяти до перезапуска": "Variables starting with '-' ({-var}) are stored in memory only until restart",
   "Интервал автосохранения постоянных переменных на диск (сек) и число бэкапов": "Auto-save interval for persistent variables (sec) and number of backups",
   "Защита TPS: максимум шагов и миллисекунд на один синхронный запуск": "TPS protection: max steps and milliseconds per synchronous script run",
+  "Установка блока, состояний и NBT": "Placing blocks, blockstates, and NBT",
+  "Приоритет замены ванильных/модовых команд (\"high\" = команда скрипта важнее, \"low\" = не заменять)": "Override priority over vanilla/modded commands (\"high\" = ScriptCraft command wins, \"low\" = do not override)",
   "false = настоящие modid:item / modid:block ID с синхронизацией при входе и горячим /sc reload": "false = native modid:item / modid:block IDs synced on login with hot /sc reload",
   "Автоматическая раздача текстур, моделей и .ogg звуков в scriptcraft/cache/assets": "Automatic client sync for textures, models, and .ogg sounds into scriptcraft/cache/assets",
   "Скрывать лишнее ванильное окно запроса серверного ресурспака": "Hide the redundant vanilla server resource-pack prompt",

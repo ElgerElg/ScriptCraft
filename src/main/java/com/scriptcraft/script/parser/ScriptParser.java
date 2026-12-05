@@ -337,6 +337,14 @@ public final class ScriptParser {
                 parseKeyed(headerLine, ScriptEvent.ITEM_USE_TICK, itemUseFilter(rawRest), body);
                 return;
             }
+            if (rest.equals("left click block") || rest.equals("leftclick block")) {
+                parseKeyed(headerLine, ScriptEvent.LEFT_CLICK, "block", body);
+                return;
+            }
+            if (rest.equals("left click air") || rest.equals("leftclick air")) {
+                parseKeyed(headerLine, ScriptEvent.LEFT_CLICK, "air", body);
+                return;
+            }
             if (rest.equals("player damage") || rest.equals("player hurt")) {
                 parseKeyed(headerLine, ScriptEvent.DAMAGE, "player", body);
                 return;

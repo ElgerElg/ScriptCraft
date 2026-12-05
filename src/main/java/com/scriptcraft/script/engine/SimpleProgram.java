@@ -152,6 +152,17 @@ final class SimpleProgram implements ScriptProgram {
                 String npc = ctx.placeholder("npc");
                 yield handlerFilter.equals("*") || handlerFilter.equals("any") || handlerFilter.equalsIgnoreCase(npc);
             }
+            case LEFT_CLICK -> {
+                String blk = ctx.placeholder("block");
+                boolean isAir = blk == null || blk.isEmpty() || "minecraft:air".equalsIgnoreCase(blk);
+                if ("block".equalsIgnoreCase(handlerFilter)) {
+                    yield !isAir;
+                }
+                if ("air".equalsIgnoreCase(handlerFilter)) {
+                    yield isAir;
+                }
+                yield true;
+            }
             case ITEM_USE_START, ITEM_USE_TICK, ITEM_USE_STOP -> {
                 if (handlerFilter.equals("*") || handlerFilter.equals("any")) {
                     yield true;

@@ -404,11 +404,13 @@
             <div class="cfg-box">
               <h3><code>[general]</code> <span class="l-ru">— Ядро, лимиты и настоящие ID</span><span class="l-en">— Core, Limits &amp; Real IDs</span></h3>
               <ul class="l-ru">
+                <li><code>commandOverridePriority = "high"</code> — команды из скриптов (например <code>command /gamemode:</code>) приоритетнее ванильных и модовых команд (оригинал доступен через <code>/minecraft:&lt;имя&gt;</code>).</li>
                 <li><code>useLegacySlotPool = false</code> — регистрирует настоящие <code>modid:item</code> и <code>modid:block</code> ID (видны в F3, <code>/give</code>, JEI) с синхронизацией при входе и горячим <code>/sc reload</code>.</li>
                 <li><code>enableTemporaryVariables = true</code> — переменные <code>{-temp}</code> живут только в RAM и очищаются при рестарте.</li>
                 <li><code>maxScriptSteps</code> / <code>maxScriptMillis</code> — защита TPS сервера от бесконечных циклов.</li>
               </ul>
               <ul class="l-en">
+                <li><code>commandOverridePriority = "high"</code> — ScriptCraft commands (e.g. <code>command /gamemode:</code>) take priority over conflicting vanilla/modded commands (original remains at <code>/minecraft:&lt;name&gt;</code>).</li>
                 <li><code>useLegacySlotPool = false</code> — registers real <code>modid:item</code> &amp; <code>modid:block</code> Forge IDs (visible in F3, <code>/give</code>, JEI) with login sync and hot <code>/sc reload</code>.</li>
                 <li><code>enableTemporaryVariables = true</code> — <code>{-temp}</code> variables stay in RAM only.</li>
                 <li><code>maxScriptSteps</code> / <code>maxScriptMillis</code> — built-in 20 TPS runaway script protection.</li>
@@ -470,6 +472,8 @@
     maxScriptMillis = 50
     logScriptLoadTimes = false
     allowCommandEffects = true
+    # Приоритет замены ванильных/модовых команд ("high" = команда скрипта важнее, "low" = не заменять)
+    commandOverridePriority = "high"
     targetedPlayerRange = 50
     # false = настоящие modid:item / modid:block ID с синхронизацией при входе и горячим /sc reload
     useLegacySlotPool = false
@@ -514,6 +518,7 @@
   <script src="data/examples.js?v=1.2.4"></script>
   <script src="data/code_i18n.js?v=1.2.4"></script>
   <script src="assets/app.js?v=1.2.4"></script>
+  <script src="assets/search_ai.js?v=1.2.4"></script>
   <script>
     (function () {
       var SC = window.SC;
@@ -582,39 +587,39 @@
         }
       });
 
-      // Instant Quick-Jump Search Popover across Syntax + Examples
+      // Instant Quick-Jump Search Popover across Syntax + Examples (Smart Search v2 + AI)
       function renderQuickSearch() {
         if (!q || !pop || !window.SC_DOCS) return;
-        var term = q.value.trim().toLowerCase().replace(/ё/g, "е");
-        if (!term) {
+        var raw = q.value.trim();
+        if (!raw) {
           pop.classList.remove("open");
           pop.innerHTML = "";
           return;
         }
         var hits = [];
-        window.SC_DOCS.syntax.entries.forEach(function (e) {
-          var hay = (e.id + " " + e.name.ru + " " + e.name.en + " " + e.syntax.join(" ")).toLowerCase().replace(/ё/g, "е");
-          if (hay.indexOf(term) >= 0 && hits.length < 7) {
+        if (SC.Search) {
+          SC.Search.searchEntries(raw).slice(0, 6).forEach(function (e) {
             hits.push({
               href: "index.html#" + e.id,
               title: SC.tr(e.name),
-              sub: SC.localizeSyntax(e.syntax[0]),
+              sub: SC.localizeSyntax(e.syntax[0]).split("\n")[0],
               kind: "Syntax"
             });
-          }
-        });
-        (window.SC_DOCS.examples || []).forEach(function (ex) {
-          var hay = (ex.id + " " + ex.title.ru + " " + ex.title.en).toLowerCase().replace(/ё/g, "е");
-          if (hay.indexOf(term) >= 0 && hits.length < 9) {
+          });
+          SC.Search.searchExamples(raw, 2).forEach(function (ex) {
             hits.push({
               href: "examples.html#" + ex.id,
               title: SC.tr(ex.title),
               sub: "examples.html",
               kind: "Example"
             });
-          }
-        });
-        if (!hits.length) {
+          });
+        }
+        var aiRow = SC.AI
+          ? '<button type="button" class="search-pop-item search-pop-ai" id="start-pop-ai">' +
+            '<div><strong>✦ ' + SC.esc(SC.t("search.ask_ai", { q: raw })) + '</strong></div></button>'
+          : "";
+        if (!hits.length && !aiRow) {
           pop.classList.remove("open");
           return;
         }
@@ -622,7 +627,14 @@
           return '<a class="search-pop-item" href="' + SC.esc(h.href) + '">' +
             '<div><strong>' + SC.esc(h.title) + '</strong><code>' + SC.esc(h.sub) + '</code></div>' +
             '<span class="badge">' + SC.esc(h.kind) + '</span></a>';
-        }).join("");
+        }).join("") + aiRow;
+        var aiBtn = document.getElementById("start-pop-ai");
+        if (aiBtn) {
+          aiBtn.addEventListener("click", function () {
+            pop.classList.remove("open");
+            SC.AI.open(raw);
+          });
+        }
         pop.classList.add("open");
       }
 

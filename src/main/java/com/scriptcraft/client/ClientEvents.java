@@ -166,4 +166,40 @@ public final class ClientEvents {
         mc.player.setOnGround(true);
         ModNetwork.sendToServer(new InputPacket(InputPacket.OPEN, com.scriptcraft.script.InputSync.JUMP_TOKEN));
     }
+
+    /**
+     * Перехват ЛКМ (атаки) на клиенте для двух случаев, где ванильный Minecraft 1.20.1 НЕ шлёт пакет блока на сервер:
+     * 1) Режим Приключения (Adventure): MultiPlayerGameMode.startDestroyBlock() прерывается на blockActionRestricted().
+     * 2) Клик ЛКМ по воздуху (HitResult.Type.MISS) в любом игровом режиме.
+     */
+    @SubscribeEvent
+    public static void onInteractionKey(InputEvent.InteractionKeyMappingTriggered event) {
+        if (!event.isAttack() || event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null || mc.gameMode == null || mc.screen != null || mc.player.isSpectator()) {
+            return;
+        }
+        if (!ClientInput.watchesMenu(com.scriptcraft.script.InputSync.LEFT_CLICK_TOKEN)) {
+            return;
+        }
+        net.minecraft.world.phys.HitResult hit = mc.hitResult;
+        if (hit != null && hit.getType() == net.minecraft.world.phys.HitResult.Type.ENTITY) {
+            return;
+        }
+        if (hit instanceof net.minecraft.world.phys.BlockHitResult bhr
+                && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                && !mc.level.isEmptyBlock(bhr.getBlockPos())) {
+            net.minecraft.core.BlockPos pos = bhr.getBlockPos();
+            if (!mc.player.blockActionRestricted(mc.level, pos, mc.gameMode.getPlayerMode())) {
+                // В Выживании/Креативе ванильный клиент сам отправит START_DESTROY_BLOCK -> сработает ServerEvents.onLeftClick.
+                return;
+            }
+            ModNetwork.sendToServer(new InputPacket(InputPacket.LEFT_CLICK,
+                    pos.getX() + "," + pos.getY() + "," + pos.getZ()));
+            return;
+        }
+        ModNetwork.sendToServer(new InputPacket(InputPacket.LEFT_CLICK, "air"));
+    }
 }

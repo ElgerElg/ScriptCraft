@@ -79,6 +79,9 @@
   }
 
   function mark(text, ts) {
+    if (SC.Search && state.q && state.q.trim()) {
+      return SC.Search.highlight(text, state.q);
+    }
     var src = String(text);
     if (!ts.length) return SC.esc(src);
     var low = norm(src), hits = [];
@@ -99,6 +102,9 @@
   }
 
   function visible() {
+    if (SC.Search) {
+      return SC.Search.searchEntries(state.q, { cats: state.cats, onlyNew: state.onlyNew });
+    }
     var ts = terms();
     var anyCat = Object.keys(state.cats).some(function (k) { return state.cats[k]; });
     var list = [];
@@ -141,6 +147,7 @@
         "</div>";
     }
     var syn0 = SC.localizeSyntax(e.syntax[0]);
+    var snip = (!isOpen && ts.length && SC.Search) ? SC.Search.snippet(e, state.q) : "";
     return '<article class="ide-acc' + (isOpen ? " open" : "") + (isSel ? " on" : "") + '" id="' + e.id + '" data-entry="' + e.id + '">' +
       '<div class="ide-acc-head" data-toggle="' + e.id + '">' +
       '<span class="ide-acc-chev">▸</span>' +
@@ -150,6 +157,7 @@
       '<button class="syntax-copy ide-head-copy" type="button" data-copy-syntax="' + SC.esc(syn0) + '" title="' + SC.esc(SC.t("copy")) + '">⧉</button>' +
       "</div>" +
       '<div class="ide-acc-syn" data-toggle="' + e.id + '"><code>' + mark(syn0, ts) + "</code></div>" +
+      (snip ? '<div class="ide-acc-snip" data-toggle="' + e.id + '">' + snip + "</div>" : "") +
       body +
       "</article>";
   }
@@ -220,6 +228,21 @@
       : SC.t("status.found", { n: list.length, total: DATA.entries.length });
 
     var html = "", lastCat = null;
+    if (ts.length && SC.Search) {
+      var qClean = state.q.trim();
+      var pq = SC.Search.parseQuery(qClean);
+      var exMatches = SC.Search.searchExamples(qClean, 3);
+      if (pq.isQuestion || !list.length || qClean.length >= 12) {
+        html += '<button type="button" class="search-ai-bar" data-ask-ai="' + SC.esc(qClean) + '">' +
+          '<span class="ai-spark">✦</span><span>' + SC.esc(SC.t("search.ask_ai", { q: qClean })) + "</span></button>";
+      }
+      if (exMatches.length) {
+        html += '<div class="search-ex-strip"><span>▣ ' + SC.esc(SC.t("search.ex_matches")) + "</span>" +
+          exMatches.map(function (ex) {
+            return '<a href="examples.html#' + SC.esc(ex.id) + '">' + SC.esc(SC.tr(ex.title)) + " →</a>";
+          }).join("") + "</div>";
+      }
+    }
     list.forEach(function (e) {
       if (!ts.length && e.category !== lastCat) {
         var c = catById[e.category];
@@ -230,7 +253,15 @@
       lastCat = e.category;
       html += accCard(e, ts);
     });
-    els.list.innerHTML = html || '<div class="empty">' + SC.esc(SC.t("empty")) + "</div>";
+    if (!list.length) {
+      html += '<div class="empty">' + SC.esc(SC.t("empty")) +
+        (state.q.trim() && SC.AI
+          ? '<div style="margin-top:12px"><button type="button" class="btn primary" data-ask-ai="' + SC.esc(state.q.trim()) + '">' +
+            SC.esc(SC.t("search.ask_ai", { q: state.q.trim() })) + "</button></div>"
+          : "") +
+        "</div>";
+    }
+    els.list.innerHTML = html;
     renderSide(list, ts);
     if (state.selected) markSide(state.selected);
   }
@@ -337,6 +368,7 @@
       el.classList.add("flash");
     }
   }
+  window.SC_JUMP_ENTRY = jumpToEntry;
 
   function currentHash() {
     try { return decodeURIComponent(location.hash.slice(1)); } catch (e) { return ""; }
@@ -401,6 +433,11 @@
     });
 
     els.list.addEventListener("click", function (ev) {
+      var askBtn = ev.target.closest("button[data-ask-ai]");
+      if (askBtn && SC.AI) {
+        SC.AI.open(askBtn.getAttribute("data-ask-ai"));
+        return;
+      }
       var copy = ev.target.closest("button[data-copy-syntax]");
       if (copy) {
         ev.stopPropagation();

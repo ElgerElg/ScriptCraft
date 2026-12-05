@@ -69,6 +69,7 @@ public final class ServerEvents {
     private static final Map<UUID, Boolean> SNEAK_STATE = new HashMap<>();
     private static final Map<UUID, Boolean> SPRINT_STATE = new HashMap<>();
     private static final Map<UUID, MoveState> MOVE_STATE = new HashMap<>();
+    private static final Map<UUID, Integer> LAST_LEFT_CLICK_TICK = new HashMap<>();
 
     private record MoveState(ResourceLocation dim, double x, double y, double z, float yaw, float pitch) {
     }
@@ -76,8 +77,8 @@ public final class ServerEvents {
     private ServerEvents() {
     }
 
-    /** Регистрация команд. Forge вызывает это при старте сервера и при ванильном /reload. */
-    @SubscribeEvent
+    /** Регистрация команд (LOWEST — после ванильных и модовых команд, чтобы работал commandOverridePriority = "high"). */
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         ScriptCommands.registerAll(event.getDispatcher(), event.getBuildContext());
     }
@@ -127,6 +128,7 @@ public final class ServerEvents {
             SNEAK_STATE.remove(player.getUUID());
             SPRINT_STATE.remove(player.getUUID());
             MOVE_STATE.remove(player.getUUID());
+            LAST_LEFT_CLICK_TICK.remove(player.getUUID());
         }
     }
 
@@ -207,6 +209,7 @@ public final class ServerEvents {
         SNEAK_STATE.clear();
         SPRINT_STATE.clear();
         MOVE_STATE.clear();
+        LAST_LEFT_CLICK_TICK.clear();
     }
 
     /** Периодическое автосохранение (интервал — variablesSaveIntervalSeconds в конфиге). */
@@ -627,8 +630,46 @@ public final class ServerEvents {
         if (event.getHand() != InteractionHand.MAIN_HAND || !(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
+        if (player.getServer() != null) {
+            LAST_LEFT_CLICK_TICK.put(player.getUUID(), player.getServer().getTickCount());
+        }
         BlockState state = event.getLevel().getBlockState(event.getPos());
         run(ScriptEvent.LEFT_CLICK, player, event, blockPlaceholders(state, event.getPos()));
+    }
+
+    /** Клиентский пакет ЛКМ: срабатывает в Приключении (Adventure) по блокам и в любом режиме при клике по воздуху. */
+    public static void handleClientLeftClick(ServerPlayer player, String payload) {
+        if (player == null || player.isSpectator() || player.getServer() == null) {
+            return;
+        }
+        int tick = player.getServer().getTickCount();
+        Integer prev = LAST_LEFT_CLICK_TICK.put(player.getUUID(), tick);
+        if (prev != null && prev == tick) {
+            return;
+        }
+        if (payload != null && !"air".equals(payload)) {
+            String[] parts = payload.split(",");
+            if (parts.length == 3) {
+                try {
+                    int x = Integer.parseInt(parts[0].strip());
+                    int y = Integer.parseInt(parts[1].strip());
+                    int z = Integer.parseInt(parts[2].strip());
+                    BlockPos pos = new BlockPos(x, y, z);
+                    if (player.getEyePosition().distanceToSqr(x + 0.5D, y + 0.5D, z + 0.5D) <= 64.0D) {
+                        BlockState state = player.level().getBlockState(pos);
+                        ScriptLoader.fireEvent(ScriptEvent.LEFT_CLICK, player, blockPlaceholders(state, pos));
+                    }
+                    return;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        BlockPos airPos = player.blockPosition();
+        ScriptLoader.fireEvent(ScriptEvent.LEFT_CLICK, player, Map.of(
+                "block", "minecraft:air",
+                "x", Integer.toString(airPos.getX()),
+                "y", Integer.toString(airPos.getY()),
+                "z", Integer.toString(airPos.getZ())));
     }
 
     @SubscribeEvent

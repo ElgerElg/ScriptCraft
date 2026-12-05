@@ -273,28 +273,42 @@ on right click:
   },
   {
     id: "event-left-click", category: "events",
-    name: { ru: "ЛКМ по блоку", en: "Left click block" },
+    name: { ru: "ЛКМ (по блоку или воздуху, включая Приключение)", en: "Left click (block or air, including Adventure)" },
     syntax: [
       "on left click:",
       "on leftclick:",
-      "on left click block:"
+      "on left click block:",
+      "on left click air:"
     ],
     desc: {
-      ru: "ЛКМ по блоку основной рукой. `%block%` — id блока, `%x%` `%y%` `%z%` — координаты. `cancel event` отменяет клик. Клик по воздуху на выделенном сервере не приходит.",
-      en: "Left click on a block with the main hand. `%block%` is the block id, `%x%` `%y%` `%z%` are the coordinates. `cancel event` stops the click. Clicking air is not delivered on a dedicated server."
+      ru: "ЛКМ основной рукой по блоку или воздуху — работает во **всех игровых режимах**, включая **Приключение (`adventure`)**, Выживание и Креатив!\n• `on left click:` — срабатывает и по блоку, и по воздуху.\n• `on left click block:` — только при клике по реальному блоку.\n• `on left click air:` — только при взмахе ЛКМ в пустоту.\n• Плейсхолдеры: `%block%` — ID блока (при клике в воздух равен `\"minecraft:air\"`), `%x%`, `%y%`, `%z%` — координаты блока (или игрока при клике по воздуху). `cancel event` отменяет разрушение/взаимодействие с блоком.",
+      en: "Main-hand left click on a block or empty air — works reliably across **all game modes**, including **Adventure (`adventure`)**, Survival, and Creative!\n• `on left click:` — fires on both blocks and empty air.\n• `on left click block:` — fires only when clicking a block.\n• `on left click air:` — fires only when swinging at empty air.\n• Placeholders: `%block%` is the block ID (`\"minecraft:air\"` when clicking air), `%x%`, `%y%`, `%z%` are block coordinates (or player coordinates on air). `cancel event` cancels block interaction/breaking."
     },
-    example: `# Информация о блоке по ЛКМ с палкой
-on left click:
+    example: {
+      ru: `# Работает в Выживании, Креативе и Приключении (adventure)!
+on left click block:
 	if player is holding stick:
 		cancel event
 		send "&7Блок: &f%block% &7на &e%x% %y% %z%" to player
 
-# Защита зоны от ударов по блокам
+# Кастомная атака / способность по ЛКМ в воздух или по блоку
 on left click:
-	if %block% is "minecraft:beacon":
+	if player is holding blaze_rod:
+		play sound entity.blaze.shoot at player with volume 0.8 pitch 1.2
+		spawn particle flame at player count 12`,
+      en: `# Works in Survival, Creative, and Adventure mode!
+on left click block:
+	if player is holding stick:
 		cancel event
-		play sound block.anvil.land to player with volume 0.4`,
-    since: "0.2.0", related: ["event-right-click","event-break","eff-cancel","ph-event"]
+		send "&7Block: &f%block% &7at &e%x% %y% %z%" to player
+
+# Custom ability / swing attack on left click (air or block)
+on left click:
+	if player is holding blaze_rod:
+		play sound entity.blaze.shoot at player with volume 0.8 pitch 1.2
+		spawn particle flame at player count 12`
+    },
+    since: "0.2.0", related: ["event-right-click","event-break","event-attack","eff-cancel","ph-event"]
   },
   {
     id: "event-drop", category: "events",
@@ -587,7 +601,7 @@ command /heal <player> [integer]:
 		heal arg-1 by arg-2
 	else:
 		heal arg-1`,
-    since: "0.1.0", related: ["ph-args","cmd-reload","struct-options","struct-function"]
+    since: "0.1.0", related: ["cfg-command-override-priority","ph-args","cmd-reload","struct-options","struct-function"]
   },
   {
     id: "struct-function", category: "structures",
@@ -3424,7 +3438,7 @@ show vanilla all for player`,
     syntax: ["F3 + `"],
     desc: {
       ru: "Окно мода. Его открывают и правят оператор или игрок с правом scriptcraft.studio. В конфиге studio.requireOp = false студия открыта всем. Клавиша не видна в «Управлении»: по умолчанию F3 и ` (на русской раскладке это Ё). Пока игрок не вышел с сервера, вкладки и размер окна помнятся; выход сбрасывает их. Главная по центру показывает крупный заголовок ScriptCraft, сменяющиеся фразы и модель скина ElgerElg. Журнал делится на активные ошибки и историю (перезагрузки, старые ошибки, уведомления). Скрипт удаляется из меню «Файл» или с панели, после подтверждения. Закрытие вкладки с несохранённым текстом тоже спрашивает; закрытие всего окна ничего не спрашивает и оставляет вкладки на клиенте. Слева от имени вкладки карандаш, если текст отличается от последней сохранённой версии. Tab вставляет таб и рисуется тонкой палкой. Ctrl+Backspace стирает слово назад, Ctrl+Delete — вперёд, до пробела или отступа. Ctrl и стрелки переходят к соседнему слову. Колесо листает текст и не держит строку курсора. Alt и левая кнопка выделяют прямоугольник: набор и удаление идут в каждую строку. Уведомления растут по высоте текста и показывают серую полоску оставшегося времени. Клиент и сервер должны быть одной версии: протокол сети 12. Совместная правка studio.liveEdit по умолчанию выключена. Если её включить, в одном скрипте видны чужой курсор, выделение и набор, у курсора маленькая голова скина, а ник — при наведении на строку. Сохранение принимается только от последней копии: побеждает последнее сохранение или последняя принятая правка. По Ctrl+L или ПКМ в проводнике любой файл, папку, скрипт или ресурс можно заблокировать с гибкими тумблерами доступа: Просмотр, Копирование (Ctrl+C), Проводник (перемещение/вырезка/удаление/ПКМ) и Редактирование.",
-      en: "Mod window for an operator or a player with the scriptcraft.studio permission. studio.requireOp = false opens it for everyone. The key is not listed in Controls: default is F3 and ` (Ё on a Russian layout). Tabs and the window size stay until the player leaves the server; logout clears them. Home centers a large ScriptCraft title, rotating phrases, and ElgerElg's skin model. The journal splits into active errors and a history of reloads, old errors, and notices. A script is deleted from the File menu or the toolbar after a confirmation. Closing a tab with unsaved text also asks; closing the whole window does not ask and keeps the tabs on the client. A pencil sits left of a tab name when the text differs from the last saved copy. Tab inserts a tab drawn as a thin bar. Ctrl+Backspace deletes the word backward, Ctrl+Delete forward, up to a space or indent. Ctrl and the arrow keys jump to the next word. The wheel scrolls the text and does not pin the cursor line. Alt and the left button select a rectangle: typing and deleting apply to every line. Notices grow with the text and show a gray bar of the time left. Client and server must be the same version: the network protocol is 12. Shared editing, studio.liveEdit, is off by default. When it is on, the same script shows the other person's caret, selection and typing, a small skin head at the caret, and the name when the line is hovered. A save is accepted only from the latest copy: the last save or the last accepted edit wins. Using Ctrl+L or right-click in the Explorer, any file, folder, script, or resource can be locked with granular ON/OFF access toggles: View content, Copy (Ctrl+C), Explorer actions (move/cut/delete/RMB copy), and Editing."
+      en: "Mod window for an operator or a player with the scriptcraft.studio permission. studio.requireOp = false opens it for everyone. The key is not listed in Controls: default is F3 and ` (the grave/tilde key above Tab). Tabs and the window size stay until the player leaves the server; logout clears them. Home centers a large ScriptCraft title, rotating phrases, and ElgerElg's skin model. The journal splits into active errors and a history of reloads, old errors, and notices. A script is deleted from the File menu or the toolbar after a confirmation. Closing a tab with unsaved text also asks; closing the whole window does not ask and keeps the tabs on the client. A pencil sits left of a tab name when the text differs from the last saved copy. Tab inserts a tab drawn as a thin bar. Ctrl+Backspace deletes the word backward, Ctrl+Delete forward, up to a space or indent. Ctrl and the arrow keys jump to the next word. The wheel scrolls the text and does not pin the cursor line. Alt and the left button select a rectangle: typing and deleting apply to every line. Notices grow with the text and show a gray bar of the time left. Client and server must be the same version: the network protocol is 12. Shared editing, studio.liveEdit, is off by default. When it is on, the same script shows the other person's caret, selection and typing, a small skin head at the caret, and the name when the line is hovered. A save is accepted only from the latest copy: the last save or the last accepted edit wins. Using Ctrl+L or right-click in the Explorer, any file, folder, script, or resource can be locked with granular ON/OFF access toggles: View content, Copy (Ctrl+C), Explorer actions (move/cut/delete/RMB copy), and Editing."
     },
     example: `F3 + \``,
     since: "0.2.2", related: ["cmd-reload","cfg-studioLiveEdit","cfg-studioRequireOp"]
@@ -6387,6 +6401,59 @@ reset skin of player`
 		send "&7Skin: &b%skin of targeted player% &8(&f%skin model of targeted player%&8)" to player`
     },
     since: "1.2.4", related: ["eff-player-skins", "struct-define-skin", "screen-entity-player"]
+  },
+  {
+    id: "cfg-command-override-priority", category: "config",
+    name: {
+      ru: "Приоритет замены ванильных/модовых команд (commandOverridePriority)",
+      en: "Command Override Priority Over Vanilla/Modded Commands (commandOverridePriority)"
+    },
+    syntax: [
+      "commandOverridePriority = \"high\" | \"low\""
+    ],
+    desc: {
+      ru: "Определяет приоритет команд из скриптов (`command /имя:`) при совпадении имени с ванильной командой Minecraft или командой другого мода (например `/gamemode`, `/tp`, `/kill`, `/heal`):\n• `\"high\"` (**по умолчанию**) — команда от ScriptCraft имеет наивысший приоритет и **заменяет** ванильную/чужую команду как при старте сервера, так и на лету при `/sc reload`! Оригинальная ванильная команда при этом сохраняется в резерве под алиасом `/minecraft:<имя>` (например `/minecraft:gamemode`) и автоматически восстанавливается, если выключить скрипт через `/sc disable`.\n• `\"low\"` — приоритет остаётся у существующих ванильных и модовых команд (одноимённые команды не заменяются).",
+      en: "Controls whether ScriptCraft script commands (`command /name:`) override existing vanilla or modded commands with the same name (such as `/gamemode`, `/tp`, `/kill`, `/heal`):\n• `\"high\"` (**default**) — ScriptCraft commands take top priority and **replace** conflicting vanilla/modded commands both at server startup and live on `/sc reload`! The original vanilla command remains callable via `/minecraft:<name>` (e.g. `/minecraft:gamemode`) and automatically restores if the script is disabled via `/sc disable`.\n• `\"low\"` — existing vanilla and modded commands keep priority and are not replaced."
+    },
+    example: {
+      ru: `# В scriptcraft/config.toml (включено по умолчанию):
+# [general]
+#     commandOverridePriority = "high"
+
+# Пример своей команды /gamemode в скрипте (заменяет ванильную!):
+command /gamemode <text>:
+	permission: server.gamemode
+	if arg-1 is "1" or "c" or "creative":
+		set gamemode of player to creative
+		send "&aВаш режим изменён на &eТворческий&a!" to player
+	else if arg-1 is "0" or "s" or "survival":
+		set gamemode of player to survival
+		send "&aВаш режим изменён на &eВыживание&a!" to player
+	else if arg-1 is "2" or "a" or "adventure":
+		set gamemode of player to adventure
+		send "&aВаш режим изменён на &eПриключение&a!" to player
+	else:
+		send "&eИспользование: /gamemode <0|1|2|survival|creative|adventure>" to player`,
+      en: `# In scriptcraft/config.toml (enabled by default):
+# [general]
+#     commandOverridePriority = "high"
+
+# Example custom /gamemode script command (replaces vanilla /gamemode!):
+command /gamemode <text>:
+	permission: server.gamemode
+	if arg-1 is "1" or "c" or "creative":
+		set gamemode of player to creative
+		send "&aYour game mode is now &eCreative&a!" to player
+	else if arg-1 is "0" or "s" or "survival":
+		set gamemode of player to survival
+		send "&aYour game mode is now &eSurvival&a!" to player
+	else if arg-1 is "2" or "a" or "adventure":
+		set gamemode of player to adventure
+		send "&aYour game mode is now &eAdventure&a!" to player
+	else:
+		send "&eUsage: /gamemode <0|1|2|survival|creative|adventure>" to player`
+    },
+    since: "1.2.4", related: ["struct-command", "eff-gamemode", "cmd-reload"]
   }
   ]
 };

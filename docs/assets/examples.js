@@ -20,6 +20,7 @@
     var base = orderedExamples();
     var q = norm(state.q).trim();
     if (!q) return base;
+    if (SC.Search) return SC.Search.searchExamples(state.q);
     return base.filter(function (x) {
       var hay = norm([x.id, x.title.ru, x.title.en, x.intro.ru, x.intro.en].join(" ") + " " +
         x.blocks.map(function (b) {
@@ -55,7 +56,14 @@
     }
     renderSide(list);
     if (!list.length) {
-      els.list.innerHTML = '<div class="empty">' + SC.esc(SC.t("empty")) + "</div>";
+      els.list.innerHTML = '<div class="empty">' + SC.esc(SC.t("empty")) +
+        (state.q.trim() && SC.AI
+          ? '<div style="margin-top:12px"><button type="button" class="btn primary" id="ex-ask-ai">' +
+            SC.esc(SC.t("search.ask_ai", { q: state.q.trim() })) + "</button></div>"
+          : "") +
+        "</div>";
+      var askBtn = document.getElementById("ex-ask-ai");
+      if (askBtn) askBtn.addEventListener("click", function () { SC.AI.open(state.q.trim()); });
       return;
     }
     els.list.innerHTML = list.map(function (x) {

@@ -31,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class InputSync {
     public static final String JUMP_TOKEN = "$jump";
     public static final String ESC_TOKEN = "$esc";
+    public static final String LEFT_CLICK_TOKEN = "$left_click";
     private static Set<String> keys = Set.of();
     private static Set<String> releaseKeys = Set.of();
     private static Set<String> holdKeys = Set.of();
@@ -85,6 +86,9 @@ public final class InputSync {
             cancel.add(JUMP_TOKEN);
         }
         cancelJump = jumpBlocks;
+        if (!program.eventHandlers(ScriptEvent.LEFT_CLICK).isEmpty()) {
+            watch.add(LEFT_CLICK_TOKEN);
+        }
         for (EventHandler handler : program.eventHandlers(ScriptEvent.OPEN)) {
             if (handler.filter() == null) {
                 continue;

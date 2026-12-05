@@ -65,9 +65,16 @@ import java.util.stream.Stream;
 public final class ScriptCommands {
     /** Корневые команды мода. Первая — основная, остальные — синонимы. */
     public static final List<String> ROOTS = List.of("scriptcraft", "sc", "script");
+    /** Защищённые корни управления модом: их нельзя перекрыть из скрипта, чтобы не потерять /sc reload. */
+    private static final Set<String> PROTECTED_ROOTS = Set.of("scriptcraft", "sc");
 
     /** Имена, которые зарегистрировали мы (чтобы не путать со своими при повторной регистрации). */
     private static final Set<String> REGISTERED = new HashSet<>();
+    /** Сохранённые ванильные/модовые узлы команд, временно заменённые скриптом при commandOverridePriority = "high". */
+    private static final Map<String, com.mojang.brigadier.tree.CommandNode<CommandSourceStack>> OVERRIDDEN_EXTERNAL = new java.util.HashMap<>();
+    /** Алиасы /minecraft:<имя>, созданные для доступа к заменённым ванильным командам. */
+    private static final Set<String> ADDED_FALLBACK_ALIASES = new HashSet<>();
+    private static CommandDispatcher<CommandSourceStack> LAST_DISPATCHER;
     /** Нужен ItemArgument: без него тип item в команде скрипта не собрать. */
     private static net.minecraft.commands.CommandBuildContext BUILD;
 
@@ -119,7 +126,10 @@ public final class ScriptCommands {
     public static void registerAll(CommandDispatcher<CommandSourceStack> dispatcher,
                                    net.minecraft.commands.CommandBuildContext build) {
         BUILD = build;
+        LAST_DISPATCHER = dispatcher;
         REGISTERED.clear();
+        OVERRIDDEN_EXTERNAL.clear();
+        ADDED_FALLBACK_ALIASES.clear();
         for (String root : ROOTS) {
             if (root.equals("script") && dispatcher.getRoot().getChild(root) != null) {
                 // На случай, если другой мод уже занял /script — основная команда и /sc всё равно работают.
@@ -280,8 +290,20 @@ public final class ScriptCommands {
             return 0;
         }
         com.scriptcraft.studio.StudioRooms.onConfigChange(source.getServer());
+        syncCommands(source.getServer());
         Feedback.ok(source, "config.reloaded", ScriptCraftConfig.language());
         return 1;
+    }
+
+    /** Пересобрать команды скриптов и разослать дерево онлайн-игрокам (например после смены commandOverridePriority). */
+    public static void syncCommands(@Nullable net.minecraft.server.MinecraftServer server) {
+        if (server == null) {
+            return;
+        }
+        registerScriptCommands(server.getCommands().getDispatcher());
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            server.getCommands().sendCommands(player);
+        }
     }
 
     /** /sc reload resources: перечитать scriptcraft/resources/assets и разослать изменения игрокам онлайн. */
@@ -315,25 +337,48 @@ public final class ScriptCommands {
     /**
      * Команды текущих скриптов. Уже нашу команду снимаем и ставим снова:
      * так новый список аргументов виден после /sc reload, без перезапуска сервера.
-     * Чужую команду с тем же именем не трогаем.
+     * При commandOverridePriority = "high" (по умолчанию) команда скрипта заменяет одноимённую
+     * ванильную/модовую команду (например /gamemode), сохраняя оригинал в резерв и под /minecraft:<имя>.
      */
     public static void registerScriptCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
+        if (LAST_DISPATCHER != dispatcher) {
+            LAST_DISPATCHER = dispatcher;
+            REGISTERED.clear();
+            OVERRIDDEN_EXTERNAL.clear();
+            ADDED_FALLBACK_ALIASES.clear();
+        }
+        boolean highPriority = ScriptCraftConfig.highCommandOverridePriority();
         java.util.Set<String> activeNames = new java.util.HashSet<>(ScriptLoader.getProgram().commandNames());
         for (String stale : List.copyOf(REGISTERED)) {
-            if (!activeNames.contains(stale)) {
+            boolean mustYieldToExternal = !highPriority && OVERRIDDEN_EXTERNAL.containsKey(stale);
+            if (!activeNames.contains(stale) || mustYieldToExternal) {
                 if (dispatcher.getRoot().getChild(stale) == null || removeChild(dispatcher.getRoot(), stale)) {
                     REGISTERED.remove(stale);
+                    restoreExternalIfPresent(dispatcher, stale);
                 }
             }
         }
         for (String name : ScriptLoader.getProgram().commandNames()) {
+            if (PROTECTED_ROOTS.contains(name)) {
+                continue;
+            }
+            var existing = dispatcher.getRoot().getChild(name);
             if (REGISTERED.contains(name)) {
-                if (dispatcher.getRoot().getChild(name) != null && !removeChild(dispatcher.getRoot(), name)) {
+                if (existing != null && !removeChild(dispatcher.getRoot(), name)) {
                     continue;
                 }
                 REGISTERED.remove(name);
-            } else if (dispatcher.getRoot().getChild(name) != null) {
-                continue;
+            } else if (existing != null) {
+                if (!highPriority) {
+                    continue;
+                }
+                OVERRIDDEN_EXTERNAL.putIfAbsent(name, existing);
+                registerVanillaFallback(dispatcher, name, existing);
+                if (!removeChild(dispatcher.getRoot(), name)) {
+                    OVERRIDDEN_EXTERNAL.remove(name);
+                    removeVanillaFallback(dispatcher, name);
+                    continue;
+                }
             }
             CommandDefinition def = ScriptLoader.getProgram().command(name);
             LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal(name)
@@ -351,6 +396,46 @@ public final class ScriptCommands {
             REGISTERED.add(name);
         }
         hookExternalTabCompleteTargets(dispatcher);
+    }
+
+    private static void registerVanillaFallback(CommandDispatcher<CommandSourceStack> dispatcher,
+                                                String name,
+                                                com.mojang.brigadier.tree.CommandNode<CommandSourceStack> original) {
+        if (name.indexOf(':') >= 0) {
+            return;
+        }
+        String fallbackName = "minecraft:" + name;
+        if (dispatcher.getRoot().getChild(fallbackName) != null) {
+            return;
+        }
+        LiteralArgumentBuilder<CommandSourceStack> fb = Commands.literal(fallbackName)
+                .requires(original.getRequirement());
+        if (original.getCommand() != null) {
+            fb.executes(original.getCommand());
+        }
+        if (original.getRedirect() != null) {
+            fb.forward(original.getRedirect(), original.getRedirectModifier(), original.isFork());
+        }
+        for (var child : original.getChildren()) {
+            fb.then(child);
+        }
+        dispatcher.register(fb);
+        ADDED_FALLBACK_ALIASES.add(fallbackName);
+    }
+
+    private static void removeVanillaFallback(CommandDispatcher<CommandSourceStack> dispatcher, String name) {
+        String fallbackName = "minecraft:" + name;
+        if (ADDED_FALLBACK_ALIASES.remove(fallbackName) && dispatcher.getRoot().getChild(fallbackName) != null) {
+            removeChild(dispatcher.getRoot(), fallbackName);
+        }
+    }
+
+    private static void restoreExternalIfPresent(CommandDispatcher<CommandSourceStack> dispatcher, String name) {
+        var orig = OVERRIDDEN_EXTERNAL.remove(name);
+        removeVanillaFallback(dispatcher, name);
+        if (orig != null && dispatcher.getRoot().getChild(name) == null) {
+            dispatcher.getRoot().addChild(orig);
+        }
     }
 
     private static final java.util.Map<com.mojang.brigadier.tree.ArgumentCommandNode<?, ?>, SuggestionProvider<CommandSourceStack>> WRAPPED_EXTERNAL =

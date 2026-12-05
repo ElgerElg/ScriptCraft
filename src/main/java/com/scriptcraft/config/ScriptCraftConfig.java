@@ -33,6 +33,7 @@ public final class ScriptCraftConfig {
     private static final ForgeConfigSpec.IntValue MAX_SCRIPT_MILLIS;
     private static final ForgeConfigSpec.BooleanValue LOG_SCRIPT_LOAD_TIMES;
     private static final ForgeConfigSpec.BooleanValue ALLOW_COMMAND_EFFECTS;
+    private static final ForgeConfigSpec.ConfigValue<String> COMMAND_OVERRIDE_PRIORITY;
     private static final ForgeConfigSpec.IntValue TARGETED_PLAYER_RANGE;
     private static final ForgeConfigSpec.BooleanValue USE_LEGACY_SLOT_POOL;
     private static final ForgeConfigSpec.IntValue VARIABLE_BACKUPS;
@@ -82,6 +83,15 @@ public final class ScriptCraftConfig {
                         "Allow effects 'execute console command \"...\"' and 'make player execute command \"...\"'.",
                         "Разрешить эффекты выполнения команд от консоли и от имени игрока.")
                 .define("allowCommandEffects", true);
+
+        COMMAND_OVERRIDE_PRIORITY = b.comment(
+                        "Priority of ScriptCraft script commands ('command /name:') when a vanilla or modded command with the same name already exists (e.g. /gamemode, /tp, /kill):",
+                        "  \"high\" (default) — ScriptCraft command takes priority and replaces the vanilla/modded command (original vanilla command remains accessible via /minecraft:<name> and restores automatically if the script is disabled).",
+                        "  \"low\" — keep the existing vanilla/modded command and do not replace it.",
+                        "Приоритет замены команд из скриптов ('command /name:') при совпадении имени с ванильной или модовой командой (например /gamemode, /tp, /kill):",
+                        "  \"high\" (по умолчанию) — команда от ScriptCraft приоритетнее и заменяет ванильную/чужую команду (оригинал остаётся доступен через /minecraft:<имя> и автоматически возвращается при выключении скрипта).",
+                        "  \"low\" — приоритет у ванильных/модовых команд (существующие команды не заменяются).")
+                .defineInList("commandOverridePriority", "high", List.of("high", "low"));
 
         TARGETED_PLAYER_RANGE = b.comment(
                         "How far 'targeted player' / %targeted% looks (blocks; the ray stops at blocks).",
@@ -257,6 +267,40 @@ public final class ScriptCraftConfig {
         return safe(ALLOW_COMMAND_EFFECTS::get, true);
     }
 
+    public static String commandOverridePriority() {
+        if (SPEC.isLoaded()) {
+            return safe(COMMAND_OVERRIDE_PRIORITY::get, "high");
+        }
+        Path path = ModPaths.root().resolve("config.toml");
+        if (Files.isRegularFile(path)) {
+            try {
+                for (String line : Files.readAllLines(path, java.nio.charset.StandardCharsets.UTF_8)) {
+                    String trimmed = line.strip();
+                    if (trimmed.startsWith("#") || !trimmed.startsWith("commandOverridePriority")) {
+                        continue;
+                    }
+                    int eq = trimmed.indexOf('=');
+                    if (eq >= 0) {
+                        String val = trimmed.substring(eq + 1).strip();
+                        int hash = val.indexOf('#');
+                        if (hash >= 0) val = val.substring(0, hash).strip();
+                        val = val.replace("\"", "").replace("'", "").strip();
+                        if ("low".equalsIgnoreCase(val) || "high".equalsIgnoreCase(val)) {
+                            return val.toLowerCase(java.util.Locale.ROOT);
+                        }
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+        }
+        return "high";
+    }
+
+    /** true (по умолчанию): команды из скриптов заменяют одноимённые ванильные/модовые команды. */
+    public static boolean highCommandOverridePriority() {
+        return !"low".equalsIgnoreCase(commandOverridePriority());
+    }
+
     public static boolean enableEffectCommands() {
         return safe(ENABLE_EFFECT_COMMANDS::get, true);
     }
@@ -364,6 +408,7 @@ public final class ScriptCraftConfig {
             String err = reloadFromDisk();
             if (err == null) {
                 StudioRooms.onConfigChange(server);
+                com.scriptcraft.command.ScriptCommands.syncCommands(server);
             } else {
                 ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось автоматически перечитать config.toml: {}", err);
             }

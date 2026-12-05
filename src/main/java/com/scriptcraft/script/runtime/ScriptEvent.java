@@ -26,8 +26,8 @@ public enum ScriptEvent {
     PLACE("place", true, "block place", "place block"),
     /** ПКМ по блоку (основная рука). Можно отменить. %block%, %x%, %y%, %z%. */
     RIGHT_CLICK("right click", true, "rightclick", "right click block"),
-    /** ЛКМ по блоку (основная рука). Можно отменить. %block%, %x%, %y%, %z%. */
-    LEFT_CLICK("left click", true, "leftclick", "left click block"),
+    /** ЛКМ по блоку или воздуху (основная рука, включая режим Приключения). Можно отменить. %block%, %x%, %y%, %z%. */
+    LEFT_CLICK("left click", true, "leftclick", "left click block", "left click air"),
     /** Выбросил предмет. Можно отменить. %item%. */
     DROP("drop", true, "drop item", "item drop"),
     /** Подобрал предмет с земли. Можно отменить до того, как он попадёт в инвентарь. %item%. */
