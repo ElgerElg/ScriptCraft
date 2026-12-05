@@ -424,6 +424,14 @@ public final class ScriptLoader {
         if (server == null) {
             return null;
         }
+        return fireEvent(event, server, player, placeholders);
+    }
+
+    public static ExecutionContext fireEvent(ScriptEvent event, MinecraftServer server,
+                                             @Nullable ServerPlayer player, Map<String, String> placeholders) {
+        if (server == null) {
+            return null;
+        }
         ExecutionContext ctx = new ExecutionContext(server, player, null);
         placeholders.forEach(ctx::setPlaceholder);
         try {

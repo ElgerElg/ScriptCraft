@@ -336,6 +336,15 @@ public final class ScriptParser {
                 parseKeyed(headerLine, ScriptEvent.ITEM_USE_TICK, itemUseFilter(rawRest), body);
                 return;
             }
+            if (rest.equals("player damage") || rest.equals("player hurt")) {
+                parseKeyed(headerLine, ScriptEvent.DAMAGE, "player", body);
+                return;
+            }
+            if (rest.startsWith("damage of ") || rest.startsWith("hurt of ") || rest.startsWith("entity damage of ")
+                    || rest.equals("damage by player") || rest.equals("hurt by player")) {
+                parseKeyed(headerLine, ScriptEvent.DAMAGE, damageEventFilter(rawRest), body);
+                return;
+            }
             if (rest.equals("stop using") || rest.startsWith("stop using ")
                     || rest.equals("release using") || rest.startsWith("release using ")
                     || rest.equals("hold stop") || rest.startsWith("hold stop ")
@@ -610,9 +619,9 @@ public final class ScriptParser {
                             || (props.containsKey("geo_hitbox") && !boolProp(props, "geo_hitbox"))
                             || (props.containsKey("model_hitbox") && !boolProp(props, "model_hitbox"));
                     if ((hitbox == null || hitbox.isBlank()) && !explicitFalseAutoHitbox
-                            && (boolProp(props, "auto_hitbox") || boolProp(props, "auto_bounds")
-                                || boolProp(props, "geo_hitbox") || boolProp(props, "model_hitbox")
-                                || (isGeoSpec && BlockDefinition.SHAPE_CUBE.equals(shape)))) {
+                            && (BlockDefinition.SHAPE_CUBE.equals(shape)
+                                || boolProp(props, "auto_hitbox") || boolProp(props, "auto_bounds")
+                                || boolProp(props, "geo_hitbox") || boolProp(props, "model_hitbox"))) {
                         hitbox = "auto";
                     }
                     String baseTex = props.getOrDefault("base_texture", props.get("texture"));
@@ -2291,6 +2300,16 @@ public final class ScriptParser {
 
         switch (head) {
             case "set" -> {
+                // set [event] damage to <число> — внутри on damage
+                if ((word(t, 1).equals("damage") && word(t, 2).equals("to"))
+                        || (word(t, 1).equals("event") && word(t, 2).equals("damage") && word(t, 3).equals("to"))) {
+                    int valIdx = word(t, 1).equals("event") ? 4 : 3;
+                    ExprParser.Parsed dmgVal = ExprParser.parse(t, valIdx);
+                    if (dmgVal.end() != t.size()) {
+                        throw new ParseException("нужно: set damage to <число>");
+                    }
+                    return new Actions.SetEventDamage(dmgVal.expression());
+                }
                 // set {name} to <значение>  (значение может быть выражением: health of player)
                 String name = variableName(t, 1);
                 expectWord(t, 2, "to");
@@ -2750,6 +2769,25 @@ public final class ScriptParser {
             tail = tail.substring(1, tail.length() - 1).strip();
         }
         return tail.isEmpty() ? "*" : tail;
+    }
+
+    private String damageEventFilter(String rawRest) {
+        String low = rawRest.strip().toLowerCase(Locale.ROOT);
+        if (low.equals("damage by player") || low.equals("hurt by player")) {
+            return "by_player";
+        }
+        int ofIdx = low.indexOf(" of ");
+        if (ofIdx < 0) {
+            return "*";
+        }
+        String tail = rawRest.strip().substring(ofIdx + 4).strip();
+        if ((tail.startsWith("\"") && tail.endsWith("\"") && tail.length() >= 2)
+                || (tail.startsWith("'") && tail.endsWith("'") && tail.length() >= 2)) {
+            tail = tail.substring(1, tail.length() - 1).strip();
+        }
+        if (tail.startsWith("a ")) tail = tail.substring(2).strip();
+        else if (tail.startsWith("an ")) tail = tail.substring(3).strip();
+        return tail.isEmpty() ? "*" : tail.toLowerCase(Locale.ROOT);
     }
 
     @Nullable

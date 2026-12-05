@@ -311,6 +311,7 @@ public final class ClientResources {
             PlayerAnimBridge.invalidateCache();
         }
         com.scriptcraft.client.geo.GeoRenderer.invalidateCaches();
+        com.scriptcraft.registry.GeoHitboxExtractor.invalidateCache();
         com.scriptcraft.client.geo.ScriptFakeNpcRenderer.invalidateCache();
         GuiEntityRenderer.invalidateCache();
         ClientResourceCatalog.invalidate();

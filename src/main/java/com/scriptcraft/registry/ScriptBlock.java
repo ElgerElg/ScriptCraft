@@ -99,7 +99,10 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
                 && BlockDefinition.RENDER_SOLID.equals(def.render())) {
             return Shapes.block();
         }
-        return def != null && !def.occludes() ? Shapes.empty() : Shapes.block();
+        if (def != null && (!def.occludes() || (def.isAutoHitbox() && GeoHitboxExtractor.isCustomShaped(def)))) {
+            return Shapes.empty();
+        }
+        return Shapes.block();
     }
 
     @Override
@@ -128,7 +131,8 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @SuppressWarnings("deprecation")
     public boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
         BlockDefinition def = definition();
-        return def != null && !def.occludes() || super.propagatesSkylightDown(state, level, pos);
+        return (def != null && (!def.occludes() || (def.isAutoHitbox() && GeoHitboxExtractor.isCustomShaped(def))))
+                || super.propagatesSkylightDown(state, level, pos);
     }
 
     @Override

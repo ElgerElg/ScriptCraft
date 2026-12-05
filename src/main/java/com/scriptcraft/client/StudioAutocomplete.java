@@ -83,7 +83,10 @@ public final class StudioAutocomplete {
         ev("on command:", "cancel, %command%, %args%", "on player command cmd команда");
         ev("on tab complete of /$0:", "on tab complete of /<команда>:", "%position%, arg-1, set tab completions", "on tab complete completion command таб автодополнение команды");
         ev("on tab complete:", "глобальный tab complete", "%command%, %position%, arg-1", "on tab complete completion таб");
-        ev("on damage:", "cancel, %damage%, %attacker%, %cause%", "on player damage hurt урон");
+        ev("on damage:", "cancel, set damage, %damage%, %victim%, %attacker%, %cause%", "on entity player damage hurt урон удар");
+        ev("on player damage:", "только урон по игрокам", "cancel, set damage, %damage%, %attacker%, %cause%", "on player damage hurt урон игрока");
+        ev("on damage of $0:", "on damage of <player|mob|entity_id>:", "cancel, set damage, %damage%, %victim%, %attacker%", "on damage hurt of entity mob boss урон по мобу сущности");
+        ev("on damage by player:", "урон, нанесённый игроком по любой сущности", "cancel, set damage, %damage%, %victim%, %victim_type%", "on damage by player hit attack удар игрока по мобу");
         ev("on attack:", "cancel, %victim%, %attacker%", "on player attack hit удар атака");
         ev("on kill:", "%victim%, %attacker%, %cause%", "on player kill entity death убийство");
         ev("on move:", "cancel, %x%, %y%, %z%, %distance%", "on player move walk движение");
@@ -203,7 +206,8 @@ public final class StudioAutocomplete {
         // Игрок: характеристики, эффекты, предметы
         eff("heal player", "heal player", "полное исцеление", "heal player health лечение");
         eff("heal player by $0", "heal player by <N>", "исцелить на N HP", "heal player by health");
-        eff("damage player by $0", "damage player by <N>", "нанести урон", "damage hurt player by");
+        eff("damage player by $0", "damage <цель> by <N>", "нанести урон цели", "damage hurt player victim attacker entity by");
+        eff("set damage to $0", "set [event] damage to <N>", "изменить величину урона в on damage", "set event damage to hurt modify урон");
         eff("feed player", "feed player", "восстановить сытость", "feed hunger food player");
         eff("kill player", "kill player", "убить цель", "kill player смерть");
         eff("ignite player for $0 seconds", "ignite <цель> for <N> seconds", "поджечь цель", "ignite burn fire player");
@@ -431,8 +435,12 @@ public final class StudioAutocomplete {
         ph("%arg-2%", "2-й аргумент команды", "command");
         ph("%args%", "все аргументы команды", "command");
         ph("%message%", "текст сообщения чата", "chat");
-        ph("%victim%", "жертва / отвязанный", "kill attack projectile hit leash break");
-        ph("%attacker%", "атакующий", "death damage kill attack");
+        ph("%victim%", "жертва (игрок или id/тип сущности)", "damage kill attack projectile hit leash break");
+        ph("%victim_name%", "отображаемое имя жертвы", "damage");
+        ph("%victim_type%", "тип сущности жертвы (player / zombie / ns:id)", "damage");
+        ph("%attacker%", "атакующий (игрок или id/тип сущности)", "death damage kill attack");
+        ph("%attacker_name%", "отображаемое имя атакующего", "damage");
+        ph("%attacker_type%", "тип сущности атакующего", "damage");
         ph("%holder%", "держатель поводка / block", "leash break");
         ph("%damage%", "величина урона", "damage");
         ph("%cause%", "причина урона/смерти", "death damage kill");

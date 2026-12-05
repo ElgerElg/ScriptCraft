@@ -51,8 +51,8 @@ public enum ScriptEvent {
     GUI_CHANGE("gui change", true, "screen change", "gui input", "screen input", "input", "slider", "toggle"),
     /** Открывается ванильный экран (on open inventory:). %menu%. cancel event в теле блокирует экран на клиенте. */
     OPEN("open", true, "open menu", "menu open"),
-    /** Получил урон. Можно отменить. %damage%, %attacker%, %cause%. */
-    DAMAGE("damage", true, "player damage", "hurt"),
+    /** Любая сущность или игрок получили урон. Можно отменить или изменить через set damage to N. %damage%, %victim%, %attacker%, %cause%. */
+    DAMAGE("damage", false, "entity damage", "hurt"),
     /** Сменил мир. %world% — новый, %from% — старый. */
     WORLD_CHANGE("world change", true, "change world", "dimension change", "worldchange"),
     /** Сменил режим игры. Можно отменить. %gamemode% — новый, %from% — старый. */

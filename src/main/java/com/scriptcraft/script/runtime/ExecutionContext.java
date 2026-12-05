@@ -49,7 +49,9 @@ public final class ExecutionContext {
     /** Законные событийные/контекстные одиночные плейсхолдеры (даже если в данной ветке не заданы -> <none>). */
     private static final Set<String> KNOWN_EVENT_PLACEHOLDERS = Set.of(
             "player", "uuid", "online", "script", "args", "command", "message",
-            "attacker", "victim", "shooter", "projectile", "cause", "damage",
+            "attacker", "attacker_name", "attacker_type",
+            "victim", "victim_name", "victim_type",
+            "shooter", "projectile", "cause", "damage",
             "block", "x", "y", "z", "from_x", "from_y", "from_z",
             "yaw", "pitch", "from_yaw", "from_pitch", "distance", "moved", "turned",
             "clicked_entity", "clicked_entity_name", "clicked_player",
@@ -140,6 +142,9 @@ public final class ExecutionContext {
     private int functionDepth;
     /** cancel event — отменить отменяемое событие Forge (чат, ломание блока, урон...). */
     private boolean cancelled;
+    /** set damage to <число> внутри on damage: — изменённая величина урона. */
+    @Nullable
+    private Float modifiedDamage;
     /** Позиция аргумента (1..N) и список вариантов в "on tab complete:". */
     private int tabPosition;
     @Nullable
@@ -180,6 +185,17 @@ public final class ExecutionContext {
 
     public boolean isEffectCommand() {
         return effectCommand;
+    }
+
+    public void setModifiedDamage(float amount) {
+        float clamped = Math.max(0f, amount);
+        this.modifiedDamage = clamped;
+        this.variables.put("damage", Expression.toText((double) clamped));
+    }
+
+    @Nullable
+    public Float modifiedDamage() {
+        return modifiedDamage;
     }
 
     public ExecutionContext markEffectCommand() {

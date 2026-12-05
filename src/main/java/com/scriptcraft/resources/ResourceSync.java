@@ -35,6 +35,7 @@ public final class ResourceSync {
     public static void onServerStarting(MinecraftServer server) {
         QUEUES.clear();
         ResourceIndex.rescan();
+        com.scriptcraft.registry.GeoHitboxExtractor.invalidateCache();
         if (ScriptCraftConfig.syncResourcesToClients() && ScriptCraftConfig.disableVanillaResourcePackPrompt()) {
             suppressVanillaServerResourcePack(server);
         }
@@ -101,6 +102,7 @@ public final class ResourceSync {
      */
     public static String reloadAndPush(MinecraftServer server) {
         String error = ResourceIndex.rescan();
+        com.scriptcraft.registry.GeoHitboxExtractor.invalidateCache();
         QUEUES.clear(); // старые куски могли устареть
         if (ScriptCraftConfig.syncResourcesToClients()) {
             var all = ResourceIndex.manifestEntries();

@@ -24,12 +24,16 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Извлекает точный VoxelShape-хитбокс из обычных Minecraft JSON-моделей блоков (elements + rotation + parent).
- * Поддерживает модели, выходящие за границы одного блока (-16..32 в Blockbench), и поворот по facing блока.
+ * Извлекает точный VoxelShape-хитбокс из обычных Minecraft JSON-моделей блоков
+ * (elements + rotation + parent + blockstates/<id>.json).
+ * Поддерживает модели, выходящие за границы одного блока (-16..32 в Blockbench), и поворот по facing / roll блока.
  */
 public final class JsonModelHitboxExtractor {
-    private static final int MAX_PARENT_DEPTH = 8;
+    private static final int MAX_PARENT_DEPTH = 10;
     private static final Map<String, GeoHitboxExtractor.ModelLayout> CACHE = new ConcurrentHashMap<>();
+
+    private record ResolvedModelSpec(String modelRef, int baseRotX, int baseRotY, boolean fileFound) {
+    }
 
     private JsonModelHitboxExtractor() {
     }
@@ -46,17 +50,102 @@ public final class JsonModelHitboxExtractor {
         if (def == null || def.isGeo()) {
             return GeoHitboxExtractor.ModelLayout.FULL_BLOCK;
         }
-        String modelRef = !def.customModel().isEmpty()
-                ? def.customModel()
-                : (def.namespace() + ":block/" + def.path());
+        String explicitModel = def.customModel();
         Direction dir = def.rotatable() ? facing : Direction.NORTH;
         int r = Math.floorMod(roll, 4);
-        String key = modelRef + "|" + dir.getName() + "|" + r;
-        return CACHE.computeIfAbsent(key, k -> computeLayout(modelRef, dir, r));
+        String key = def.id() + "|" + explicitModel + "|" + dir.getName() + "|" + r;
+        GeoHitboxExtractor.ModelLayout cached = CACHE.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        ResolvedModelSpec spec = resolveModelForBlock(def, explicitModel);
+        GeoHitboxExtractor.ModelLayout computed = computeLayout(spec, dir, r);
+        // Если задана явная модель, но её файл ещё не скачался в кэш клиента — не замораживаем FULL_BLOCK навсегда
+        if (spec.fileFound() || explicitModel.isEmpty()) {
+            CACHE.put(key, computed);
+        }
+        return computed;
     }
 
-    private static GeoHitboxExtractor.ModelLayout computeLayout(String modelRef, Direction facing, int roll) {
-        JsonArray elements = resolveElements(modelRef, 0);
+    private static ResolvedModelSpec resolveModelForBlock(BlockDefinition def, String explicitModel) {
+        if (!explicitModel.isEmpty()) {
+            boolean exists = readModelJsonText(explicitModel) != null;
+            return new ResolvedModelSpec(explicitModel, 0, 0, exists);
+        }
+        String ns = def.namespace();
+        String path = def.path();
+        String directRef = ns + ":block/" + path;
+        if (readModelJsonText(directRef) != null) {
+            return new ResolvedModelSpec(directRef, 0, 0, true);
+        }
+        String bsText = readBlockstateJsonText(ns, path);
+        if (bsText != null) {
+            try {
+                JsonObject root = JsonParser.parseString(bsText).getAsJsonObject();
+                JsonObject chosen = null;
+                if (root.has("variants") && root.get("variants").isJsonObject()) {
+                    JsonObject vars = root.getAsJsonObject("variants");
+                    for (String k : new String[]{"facing=north", "", "facing=north,part=0"}) {
+                        if (vars.has(k)) {
+                            chosen = firstVariantObject(vars.get(k));
+                            if (chosen != null) break;
+                        }
+                    }
+                    if (chosen == null) {
+                        for (Map.Entry<String, JsonElement> e : vars.entrySet()) {
+                            if (e.getKey().contains("facing=north") || !e.getKey().contains("facing=")) {
+                                chosen = firstVariantObject(e.getValue());
+                                if (chosen != null) break;
+                            }
+                        }
+                    }
+                    if (chosen == null) {
+                        for (Map.Entry<String, JsonElement> e : vars.entrySet()) {
+                            chosen = firstVariantObject(e.getValue());
+                            if (chosen != null) break;
+                        }
+                    }
+                } else if (root.has("multipart") && root.get("multipart").isJsonArray()) {
+                    JsonArray mp = root.getAsJsonArray("multipart");
+                    if (!mp.isEmpty() && mp.get(0).isJsonObject()) {
+                        JsonObject part0 = mp.get(0).getAsJsonObject();
+                        if (part0.has("apply")) {
+                            chosen = firstVariantObject(part0.get("apply"));
+                        }
+                    }
+                }
+                if (chosen != null && chosen.has("model") && chosen.get("model").isJsonPrimitive()) {
+                    String m = chosen.get("model").getAsString();
+                    int rx = chosen.has("x") && chosen.get("x").isJsonPrimitive() ? chosen.get("x").getAsInt() : 0;
+                    int ry = chosen.has("y") && chosen.get("y").isJsonPrimitive() ? chosen.get("y").getAsInt() : 0;
+                    boolean exists = readModelJsonText(m) != null;
+                    return new ResolvedModelSpec(m, rx, ry, exists);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        String customRef = ns + ":custom/" + path;
+        if (readModelJsonText(customRef) != null) {
+            return new ResolvedModelSpec(customRef, 0, 0, true);
+        }
+        return new ResolvedModelSpec(directRef, 0, 0, false);
+    }
+
+    @Nullable
+    private static JsonObject firstVariantObject(JsonElement el) {
+        if (el == null) return null;
+        if (el.isJsonObject()) return el.getAsJsonObject();
+        if (el.isJsonArray()) {
+            JsonArray arr = el.getAsJsonArray();
+            if (!arr.isEmpty() && arr.get(0).isJsonObject()) {
+                return arr.get(0).getAsJsonObject();
+            }
+        }
+        return null;
+    }
+
+    private static GeoHitboxExtractor.ModelLayout computeLayout(ResolvedModelSpec spec, Direction facing, int roll) {
+        JsonArray elements = resolveElements(spec.modelRef(), 0);
         if (elements == null || elements.isEmpty()) {
             return GeoHitboxExtractor.ModelLayout.FULL_BLOCK;
         }
@@ -99,8 +188,6 @@ public final class JsonModelHitboxExtractor {
                 JsonObject rot = obj.getAsJsonObject("rotation");
                 float angle = rot.has("angle") ? rot.get("angle").getAsFloat() : 0f;
                 if (Math.abs(angle) > 1e-4f) {
-                    // Тонкие облицовочные пластины под углом (например 45° в треугольных блоках) не раздуваем в гигантский AABB,
-                    // если в модели уже есть осевые элементы основы/ступенек.
                     if (hasUnrotated && minRawDim <= 1.0f) {
                         continue;
                     }
@@ -125,6 +212,9 @@ public final class JsonModelHitboxExtractor {
             }
 
             if (box != null) {
+                if (spec.baseRotX() != 0 || spec.baseRotY() != 0) {
+                    box = applyBlockstateRot(box, spec.baseRotX(), spec.baseRotY());
+                }
                 AABB rotated = rotateFromNorth(box, facing);
                 if (rotated.getXsize() > 1e-4 && rotated.getYsize() > 1e-4 && rotated.getZsize() > 1e-4) {
                     worldBoxes.add(rotated);
@@ -149,6 +239,19 @@ public final class JsonModelHitboxExtractor {
         return GeoHitboxExtractor.sliceBoxesIntoLayout(worldBoxes);
     }
 
+    private static AABB applyBlockstateRot(AABB b, int rotXDeg, int rotYDeg) {
+        AABB cur = b;
+        int rx = Math.floorMod(rotXDeg / 90, 4);
+        for (int i = 0; i < rx; i++) {
+            cur = new AABB(cur.minX, 1.0 - cur.maxZ, cur.minY, cur.maxX, 1.0 - cur.minZ, cur.maxY);
+        }
+        int ry = Math.floorMod(rotYDeg / 90, 4);
+        for (int i = 0; i < ry; i++) {
+            cur = new AABB(1.0 - cur.maxZ, cur.minY, cur.minX, 1.0 - cur.minZ, cur.maxY, cur.maxX);
+        }
+        return cur;
+    }
+
     @Nullable
     public static JsonArray resolveElements(String modelRef, int depth) {
         if (depth >= MAX_PARENT_DEPTH || modelRef == null || modelRef.isBlank()) {
@@ -165,7 +268,7 @@ public final class JsonModelHitboxExtractor {
             }
             if (root.has("parent") && root.get("parent").isJsonPrimitive()) {
                 String parent = root.get("parent").getAsString();
-                if (!parent.startsWith("minecraft:") && !parent.startsWith("block/")) {
+                if (!parent.startsWith("minecraft:") && !parent.startsWith("block/") && !parent.startsWith("builtin/")) {
                     return resolveElements(parent, depth + 1);
                 }
             }
@@ -236,8 +339,38 @@ public final class JsonModelHitboxExtractor {
     }
 
     @Nullable
+    private static String readBlockstateJsonText(String ns, String path) {
+        String rel = "blockstates/" + path + ".json";
+        for (Path root : new Path[]{ModPaths.resources().resolve("assets"), ModPaths.cacheAssets()}) {
+            Path p = root.resolve(ns).resolve(rel);
+            if (Files.isRegularFile(p)) {
+                try {
+                    return Files.readString(p, StandardCharsets.UTF_8);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        String cp = "/scriptcraft_defaults/resources/assets/" + ns + "/" + rel;
+        try (InputStream is = ScriptCraft.class.getResourceAsStream(cp)) {
+            if (is != null) {
+                return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    @Nullable
     private static String readModelJsonText(String rawRef) {
         String key = rawRef.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
+        if (key.startsWith("resources/")) key = key.substring("resources/".length());
+        if (key.startsWith("assets/")) {
+            String rest = key.substring("assets/".length());
+            int sl = rest.indexOf('/');
+            if (sl > 0) {
+                key = rest.substring(0, sl) + ":" + rest.substring(sl + 1);
+            }
+        }
         String ns = ScriptCraft.MODID;
         String body = key;
         int colon = key.indexOf(':');

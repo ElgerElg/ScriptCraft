@@ -182,6 +182,38 @@ final class SimpleProgram implements ScriptProgram {
                 }
                 yield matched;
             }
+            case DAMAGE -> {
+                if (handlerFilter.equals("*") || handlerFilter.equals("any")) {
+                    yield true;
+                }
+                String vType = ctx.placeholder("victim_type").toLowerCase(Locale.ROOT);
+                String vId = ctx.placeholder("victim").toLowerCase(Locale.ROOT);
+                String aType = ctx.placeholder("attacker_type").toLowerCase(Locale.ROOT);
+                if ("player".equals(handlerFilter) || "players".equals(handlerFilter)) {
+                    yield "minecraft:player".equals(vType);
+                }
+                if ("mob".equals(handlerFilter) || "mobs".equals(handlerFilter) || "non_player".equals(handlerFilter)) {
+                    yield !"minecraft:player".equals(vType);
+                }
+                if ("by_player".equals(handlerFilter)) {
+                    yield "minecraft:player".equals(aType);
+                }
+                boolean matched = false;
+                for (String raw : handlerFilter.split(",")) {
+                    String want = raw.strip().toLowerCase(Locale.ROOT);
+                    if (want.isEmpty()) continue;
+                    if (("player".equals(want) || "players".equals(want)) && "minecraft:player".equals(vType)) {
+                        matched = true;
+                        break;
+                    }
+                    if (want.equals(vType) || want.equals(vId)
+                            || (!want.contains(":") && (vType.endsWith(":" + want) || vId.endsWith(":" + want)))) {
+                        matched = true;
+                        break;
+                    }
+                }
+                yield matched;
+            }
             default -> true;
         };
     }

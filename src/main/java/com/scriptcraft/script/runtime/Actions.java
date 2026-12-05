@@ -1107,4 +1107,16 @@ public final class Actions {
             }
         }
     }
+
+    /** set [event] damage to <число> — изменить итоговый урон в событии on damage. */
+    public record SetEventDamage(Expression value) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            Double num = Expression.toNumber(value.evaluate(ctx));
+            if (num != null && !num.isNaN() && !num.isInfinite()) {
+                ctx.setModifiedDamage(num.floatValue());
+            }
+        }
+    }
 }

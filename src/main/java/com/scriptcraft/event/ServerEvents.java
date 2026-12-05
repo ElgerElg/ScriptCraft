@@ -642,18 +642,52 @@ public final class ServerEvents {
 
     @SubscribeEvent
     public static void onDamage(LivingHurtEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            Entity srcEnt = event.getSource().getEntity();
-            Map<String, String> ph = new HashMap<>();
-            ph.put("damage", Expression.toText((double) event.getAmount()));
-            ph.put("victim", player.getGameProfile().getName());
-            ph.put("victim_uuid", player.getStringUUID());
-            ph.put("attacker", attackerName(srcEnt));
-            if (srcEnt != null) {
-                ph.put("attacker_uuid", srcEnt.getStringUUID());
+        Entity victim = event.getEntity();
+        if (victim == null || victim.level().isClientSide()) {
+            return;
+        }
+        var server = victim.getServer();
+        if (server == null || ScriptLoader.getProgram().eventHandlers(ScriptEvent.DAMAGE).isEmpty()) {
+            return;
+        }
+        Entity srcEnt = event.getSource().getEntity();
+        Entity directEnt = event.getSource().getDirectEntity();
+        ServerPlayer ctxPlayer = victim instanceof ServerPlayer vp
+                ? vp
+                : (srcEnt instanceof ServerPlayer ap ? ap : null);
+
+        Map<String, String> ph = new HashMap<>();
+        ph.put("damage", Expression.toText((double) event.getAmount()));
+        ph.put("victim", victim instanceof Player p ? p.getGameProfile().getName() : entityId(victim));
+        ph.put("victim_name", victim.getName().getString());
+        ph.put("victim_type", victim instanceof Player ? "minecraft:player" : entityId(victim));
+        ph.put("victim_uuid", victim.getStringUUID());
+        if (srcEnt != null) {
+            ph.put("attacker", srcEnt instanceof Player p ? p.getGameProfile().getName() : entityId(srcEnt));
+            ph.put("attacker_name", srcEnt.getName().getString());
+            ph.put("attacker_type", srcEnt instanceof Player ? "minecraft:player" : entityId(srcEnt));
+            ph.put("attacker_uuid", srcEnt.getStringUUID());
+        } else {
+            ph.put("attacker", "<none>");
+            ph.put("attacker_name", "<none>");
+            ph.put("attacker_type", "<none>");
+        }
+        if (directEnt != null && directEnt != srcEnt) {
+            ph.put("projectile", entityId(directEnt));
+        }
+        ph.put("cause", event.getSource().getMsgId());
+        ph.put("x", Integer.toString(victim.getBlockX()));
+        ph.put("y", Integer.toString(victim.getBlockY()));
+        ph.put("z", Integer.toString(victim.getBlockZ()));
+        ph.put("world", victim.level().dimension().location().toString());
+
+        ExecutionContext ctx = ScriptLoader.fireEvent(ScriptEvent.DAMAGE, server, ctxPlayer, ph);
+        if (ctx != null) {
+            if (ctx.isCancelled() && event.isCancelable()) {
+                event.setCanceled(true);
+            } else if (ctx.modifiedDamage() != null) {
+                event.setAmount(ctx.modifiedDamage());
             }
-            ph.put("cause", event.getSource().getMsgId());
-            run(ScriptEvent.DAMAGE, player, event, ph);
         }
     }
 

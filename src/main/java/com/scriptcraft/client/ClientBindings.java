@@ -42,6 +42,7 @@ public final class ClientBindings {
 
     private static void applyInternal(Bindings.Snapshot snapshot, boolean forceModelBake, boolean hotOnline) {
         Bindings.set(snapshot);
+        com.scriptcraft.registry.GeoHitboxExtractor.invalidateCache();
         ScriptRegistries.syncDynamicCreativeTabs(snapshot);
         ElementRenderer.clearItemCache(); // слоты экранов/HUD ("item example:ruby") — заново через привязки
         GuiEntityRenderer.invalidateCache(); // обновляем 3D-превью кастомных сущностей в экранах и Студии

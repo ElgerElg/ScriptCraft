@@ -51,6 +51,18 @@ public final class GeoHitboxExtractor {
         JsonModelHitboxExtractor.invalidateCache();
     }
 
+    /** Возвращает true, если у блока нестандартный (не 1x1x1 полный куб) модельный хитбокс. */
+    public static boolean isCustomShaped(@Nullable BlockDefinition def) {
+        if (def == null) {
+            return false;
+        }
+        if (def.isGeo()) {
+            return true;
+        }
+        ModelLayout layout = layoutFor(def, Direction.NORTH, 0);
+        return layout.originShape() != Shapes.block() || !layout.neighborCells().isEmpty();
+    }
+
     public static ModelLayout layoutFor(@Nullable BlockDefinition def, Direction facing) {
         return layoutFor(def, facing, 0);
     }
@@ -65,6 +77,13 @@ public final class GeoHitboxExtractor {
         }
         Direction dir = def.rotatable() ? facing : Direction.NORTH;
         String key = def.geoModel() + "|" + def.geoScale() + "|" + dir.getName() + "|" + r;
+        ModelLayout cached = CACHE.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        if (readGeoJsonText(def.geoModel()) == null) {
+            return ModelLayout.FULL_BLOCK;
+        }
         return CACHE.computeIfAbsent(key, k -> computeLayout(def.geoModel(), def.geoScale(), dir, r));
     }
 
@@ -128,7 +147,7 @@ public final class GeoHitboxExtractor {
     }
 
     private static VoxelShape sliceCell(List<AABB> boxes, int cx, int cy, int cz) {
-        VoxelShape shape = Shapes.empty();
+        List<double[]> clamped = new ArrayList<>();
         for (AABB b : boxes) {
             double x1 = Math.max(0.0, b.minX - cx);
             double y1 = Math.max(0.0, b.minY - cy);
@@ -137,10 +156,113 @@ public final class GeoHitboxExtractor {
             double y2 = Math.min(1.0, b.maxY - cy);
             double z2 = Math.min(1.0, b.maxZ - cz);
             if (x2 - x1 > 0.002 && y2 - y1 > 0.002 && z2 - z1 > 0.002) {
-                shape = Shapes.or(shape, Shapes.box(x1, y1, z1, x2, y2, z2));
+                if (x1 <= 0.004 && y1 <= 0.004 && z1 <= 0.004 && x2 >= 0.996 && y2 >= 0.996 && z2 >= 0.996) {
+                    return Shapes.block();
+                }
+                clamped.add(new double[]{x1, y1, z1, x2, y2, z2});
             }
         }
-        return shape.optimize();
+        if (clamped.isEmpty()) {
+            return Shapes.empty();
+        }
+        if (clamped.size() <= 16) {
+            List<VoxelShape> parts = new ArrayList<>(clamped.size());
+            for (double[] c : clamped) {
+                double sx1 = Math.max(0.0, Math.min(1.0, Math.round(c[0] * 32.0) / 32.0));
+                double sy1 = Math.max(0.0, Math.min(1.0, Math.round(c[1] * 32.0) / 32.0));
+                double sz1 = Math.max(0.0, Math.min(1.0, Math.round(c[2] * 32.0) / 32.0));
+                double sx2 = Math.max(0.0, Math.min(1.0, Math.round(c[3] * 32.0) / 32.0));
+                double sy2 = Math.max(0.0, Math.min(1.0, Math.round(c[4] * 32.0) / 32.0));
+                double sz2 = Math.max(0.0, Math.min(1.0, Math.round(c[5] * 32.0) / 32.0));
+                if (sx2 - sx1 < 1.0 / 32.0) {
+                    sx1 = Math.max(0.0, Math.min(31.0 / 32.0, sx1));
+                    sx2 = Math.min(1.0, sx1 + 1.0 / 32.0);
+                }
+                if (sy2 - sy1 < 1.0 / 32.0) {
+                    sy1 = Math.max(0.0, Math.min(31.0 / 32.0, sy1));
+                    sy2 = Math.min(1.0, sy1 + 1.0 / 32.0);
+                }
+                if (sz2 - sz1 < 1.0 / 32.0) {
+                    sz1 = Math.max(0.0, Math.min(31.0 / 32.0, sz1));
+                    sz2 = Math.min(1.0, sz1 + 1.0 / 32.0);
+                }
+                parts.add(Shapes.box(sx1, sy1, sz1, sx2, sy2, sz2));
+            }
+            if (parts.size() == 1) {
+                return parts.get(0);
+            }
+            return Shapes.or(parts.get(0), parts.subList(1, parts.size()).toArray(new VoxelShape[0])).optimize();
+        }
+
+        // Высокодетализированная Blockbench-модель (>16 элементов): быстрая 16x16x16 пиксельная вокселизация с 3D greedy-слиянием
+        final int res = 16;
+        boolean[][][] grid = new boolean[res][res][res];
+        int filled = 0;
+        for (double[] c : clamped) {
+            int ix0 = Math.max(0, Math.min(res - 1, (int) Math.floor(c[0] * res + 0.05)));
+            int iy0 = Math.max(0, Math.min(res - 1, (int) Math.floor(c[1] * res + 0.05)));
+            int iz0 = Math.max(0, Math.min(res - 1, (int) Math.floor(c[2] * res + 0.05)));
+            int ix1 = Math.max(ix0, Math.min(res - 1, (int) Math.ceil(c[3] * res - 0.05) - 1));
+            int iy1 = Math.max(iy0, Math.min(res - 1, (int) Math.ceil(c[4] * res - 0.05) - 1));
+            int iz1 = Math.max(iz0, Math.min(res - 1, (int) Math.ceil(c[5] * res - 0.05) - 1));
+            for (int x = ix0; x <= ix1; x++) {
+                for (int y = iy0; y <= iy1; y++) {
+                    for (int z = iz0; z <= iz1; z++) {
+                        if (!grid[x][y][z]) {
+                            grid[x][y][z] = true;
+                            filled++;
+                        }
+                    }
+                }
+            }
+        }
+        if (filled == 0) {
+            return Shapes.empty();
+        }
+        if (filled == res * res * res) {
+            return Shapes.block();
+        }
+        List<VoxelShape> merged = new ArrayList<>();
+        boolean[][][] used = new boolean[res][res][res];
+        for (int y = 0; y < res; y++) {
+            for (int z = 0; z < res; z++) {
+                for (int x = 0; x < res; x++) {
+                    if (!grid[x][y][z] || used[x][y][z]) continue;
+                    int xEnd = x + 1;
+                    while (xEnd < res && grid[xEnd][y][z] && !used[xEnd][y][z]) xEnd++;
+                    int zEnd = z + 1;
+                    outerZ:
+                    while (zEnd < res) {
+                        for (int tx = x; tx < xEnd; tx++) {
+                            if (!grid[tx][y][zEnd] || used[tx][y][zEnd]) break outerZ;
+                        }
+                        zEnd++;
+                    }
+                    int yEnd = y + 1;
+                    outerY:
+                    while (yEnd < res) {
+                        for (int tz = z; tz < zEnd; tz++) {
+                            for (int tx = x; tx < xEnd; tx++) {
+                                if (!grid[tx][yEnd][tz] || used[tx][yEnd][tz]) break outerY;
+                            }
+                        }
+                        yEnd++;
+                    }
+                    for (int ty = y; ty < yEnd; ty++) {
+                        for (int tz = z; tz < zEnd; tz++) {
+                            for (int tx = x; tx < xEnd; tx++) {
+                                used[tx][ty][tz] = true;
+                            }
+                        }
+                    }
+                    merged.add(Shapes.box(x / 16.0, y / 16.0, z / 16.0, xEnd / 16.0, yEnd / 16.0, zEnd / 16.0));
+                }
+            }
+        }
+        if (merged.size() == 1) {
+            return merged.get(0);
+        }
+        return Shapes.or(merged.get(0), merged.subList(1, merged.size()).toArray(new VoxelShape[0]));
     }
 
     // ==================== ПАРСИНГ .GEO.JSON И МАТРИЦЫ КОСТЕЙ ====================
