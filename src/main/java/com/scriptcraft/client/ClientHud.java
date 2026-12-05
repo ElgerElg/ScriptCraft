@@ -405,9 +405,10 @@ public final class ClientHud {
                 float extraRot = 0f;
                 float grpDx = 0f, grpDy = 0f;
 
-                String enterAnim = ScreenMeta.enterAnim(el);
-                String idleAnim = ScreenMeta.idleAnim(el);
-                UiAnimEngine.Transform uiTr = UiAnimEngine.compute("hud:" + entry.id(), "", enterAnim, idleAnim, false, now, nowNs);
+                UiAnimEngine.AnimConfig uiCfg = UiAnimEngine.AnimConfig.from(el);
+                String enterAnim = uiCfg.enterAnim();
+                String idleAnim = uiCfg.idleAnim();
+                UiAnimEngine.Transform uiTr = UiAnimEngine.compute("hud:" + entry.id(), uiCfg, false, false, 0L, now, nowNs);
                 alpha *= uiTr.alpha();
                 extraScale *= uiTr.scale();
                 extraRot += uiTr.rotDeg();

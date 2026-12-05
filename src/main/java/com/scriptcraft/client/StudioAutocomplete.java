@@ -502,6 +502,17 @@ public final class StudioAutocomplete {
         gmod("spin right speed 35", "вращение 3D-модели");
         gmod("follow cursor", "иконка следует за курсором");
         gmod("hidden", "скрыть элемент при открытии");
+        gmod("hover_anim $0", "анимация при наведении (scale|lift|glow|border_glow|shimmer|bounce|shake|tilt|pulse|underline|rubber|wobble|flash|slide_up|slide_down|slide_left|slide_right)");
+        gmod("enter_anim $0", "анимация появления (fade|pop|slide_up|slide_down|slide_left|slide_right|zoom_in|zoom_out|bounce_in|flip_in|rotate_in|expand_x|expand_y)");
+        gmod("exit_anim $0", "анимация вылета при закрытии (fade_out|shrink|fly_up|fly_down|fly_left|fly_right|zoom_out|rotate_out|collapse)");
+        gmod("idle_anim $0", "фоновая анимация (float|pulse|glow|shimmer|sway|breathe|spin|jitter)");
+        gmod("list_anim $0", "анимация строк списка (glide|accent_bar|wave|shimmer|pop|slide_indent|glow_row)");
+        gmod("in_ms 320", "длительность появления (мс)");
+        gmod("out_ms 260", "длительность вылета/закрытия (мс)");
+        gmod("hover_ms 130", "длительность перехода при наведении (мс)");
+        gmod("anim_delay 0", "задержка запуска анимации (мс)");
+        gmod("anim_amp 1.0", "множитель амплитуды/силы анимации (0.1..3.0)");
+        gmod("anim_ease ease_out", "кривая плавности (ease_out|spring|smooth|bounce|linear)");
 
         // ==================== СВОЙСТВА DEFINE ITEM / BLOCK / ENTITY / ARMOR ====================
         defp("name: \"$0\"", "отображаемое имя");

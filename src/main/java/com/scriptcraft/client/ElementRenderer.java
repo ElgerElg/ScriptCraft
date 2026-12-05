@@ -1476,6 +1476,19 @@ public final class ElementRenderer {
                         targetShift = (i == hoveredRowIdx) ? 4.5f : 0f;
                     } else if ("wave".equals(listAnim)) {
                         targetShift = (i == hoveredRowIdx) ? 5.5f : (hoveredRowIdx >= 0 && Math.abs(i - hoveredRowIdx) == 1 ? 2.2f : 0f);
+                    } else if ("slide_indent".equals(listAnim)) {
+                        targetShift = (i == hoveredRowIdx) ? 9.0f : 0f;
+                    }
+                    if ("glow_row".equals(listAnim) && i == hoveredRowIdx) {
+                        int gRgb = accentCol & 0x00FFFFFF;
+                        int gCol = 0x55000000 | gRgb;
+                        if (nanoList) {
+                            NanoVgEngine.nvgStrokeRoundedRect(g, rx - 1f, ry, rw + 2f, Math.max(2f, rh),
+                                    Math.min(4.5f, rh * 0.35f), 1.4f, gCol, (0xAA << 24) | gRgb);
+                        } else {
+                            g.fill(rx - 1, ry, rx + rw + 1, ry + 1, (0xAA << 24) | gRgb);
+                            g.fill(rx - 1, ry + rh - 1, rx + rw + 1, ry + rh, (0xAA << 24) | gRgb);
+                        }
                     }
                     if (targetShift != 0f || glideSt.rowOffsets.containsKey(i)) {
                         rowShiftX = Math.round(UiAnimEngine.stepRowOffset(glideSt, i, targetShift, rowDt));

@@ -3050,7 +3050,14 @@ public final class ScriptParser {
         int listFontSize = 0;
         String listAnim = "";
         String listEnterAnim = "";
+        String listExitAnim = "";
         String listIdleAnim = "";
+        int listInMs = 320;
+        int listOutMs = 260;
+        int listHoverMs = 130;
+        int listDelayMs = 0;
+        float listAmp = 1.0f;
+        String listEase = "";
         Anchor anchor = Anchor.CENTER;
         while (idx < t.size()) {
             String opt = word(t, idx);
@@ -3288,6 +3295,41 @@ public final class ScriptParser {
                     listIdleAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
                     idx += 2;
                 }
+                case "exit_anim", "exit-anim", "close_anim", "close-anim", "out_anim", "out-anim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: exit_anim fade_out|shrink|fly_up|fly_down|fly_left|fly_right|none");
+                    listExitAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
+                case "in_ms", "enter_ms", "enter-ms", "anim_in", "anim-in" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: in_ms <мс>");
+                    listInMs = Math.max(40, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "out_ms", "exit_ms", "exit-ms", "anim_out", "anim-out" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: out_ms <мс>");
+                    listOutMs = Math.max(40, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "hover_ms", "hover-ms", "anim_hover", "anim-hover" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: hover_ms <мс>");
+                    listHoverMs = Math.max(20, Math.min(3000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_delay", "anim-delay", "delay_ms", "delay-ms" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_delay <мс>");
+                    listDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_amp", "anim-amp", "anim_power", "amp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_amp <число>");
+                    listAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_ease", "anim-ease", "easing" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_ease ease_out|spring|smooth|bounce|linear");
+                    listEase = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
                 default -> throw new ParseException("у list нет параметра '" + opt + "' (from, vertical, horizontal, select, header, row_height, spacing, scale, align, valign, wrap, font, design, disabled, active, empty_text, columns, background, border, at, size, anchor, layer, color, id, hidden, tooltip, hover_sound, on_hover, no scrollbar)");
             }
         }
@@ -3325,6 +3367,34 @@ public final class ScriptParser {
         if (!listIdleAnim.isEmpty() && !"none".equals(listIdleAnim) && !"off".equals(listIdleAnim)) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
             listTagSb.append("id_a=").append(listIdleAnim);
+        }
+        if (!listExitAnim.isEmpty() && !"none".equals(listExitAnim) && !"off".equals(listExitAnim)) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("ex_a=").append(listExitAnim);
+        }
+        if (listInMs != 320) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("ai=").append(listInMs);
+        }
+        if (listOutMs != 260) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("ao=").append(listOutMs);
+        }
+        if (listHoverMs != 130) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("ah=").append(listHoverMs);
+        }
+        if (listDelayMs > 0) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("ad=").append(listDelayMs);
+        }
+        if (Math.abs(listAmp - 1.0f) >= 0.01f) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("aa=").append(String.format(Locale.ROOT, "%.2f", listAmp));
+        }
+        if (!listEase.isEmpty() && !"ease_out".equals(listEase) && !"default".equals(listEase)) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("ae=").append(listEase);
         }
         String listExtra = com.scriptcraft.screen.ScreenMeta.appendHoverTags(
                 listTagSb.toString(), hoverSound, hoverVolume, hoverPitch, hoverAction);
@@ -3777,7 +3847,14 @@ public final class ScriptParser {
             "font_size", "font-size",
             "hover_anim", "hover-anim", "hanim",
             "enter_anim", "enter-anim", "open_anim", "open-anim",
-            "idle_anim", "idle-anim", "loop_anim", "loop-anim"
+            "exit_anim", "exit-anim", "close_anim", "close-anim", "out_anim", "out-anim",
+            "idle_anim", "idle-anim", "loop_anim", "loop-anim",
+            "in_ms", "enter_ms", "enter-ms", "anim_in", "anim-in",
+            "out_ms", "exit_ms", "exit-ms", "anim_out", "anim-out",
+            "hover_ms", "hover-ms", "anim_hover", "anim-hover",
+            "anim_delay", "anim-delay", "delay_ms", "delay-ms",
+            "anim_amp", "anim-amp", "anim_power", "amp",
+            "anim_ease", "anim-ease", "easing"
     );
 
     private static final Map<String, Set<String>> ELEMENT_OPTIONS = Map.ofEntries(
@@ -3976,7 +4053,14 @@ public final class ScriptParser {
         int elFontSize = 0;
         String elHoverAnim = "";
         String elEnterAnim = "";
+        String elExitAnim = "";
         String elIdleAnim = "";
+        int elInMs = 320;
+        int elOutMs = 260;
+        int elHoverMs = 130;
+        int elDelayMs = 0;
+        float elAmp = 1.0f;
+        String elEase = "";
 
         // Параметры 3D-рендера сущности / игрока / скина
         String entSkin = "";
@@ -4529,6 +4613,41 @@ public final class ScriptParser {
                     elIdleAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
                     idx += 2;
                 }
+                case "exit_anim", "exit-anim", "close_anim", "close-anim", "out_anim", "out-anim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: exit_anim fade_out|shrink|fly_up|fly_down|fly_left|fly_right|none");
+                    elExitAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
+                case "in_ms", "enter_ms", "enter-ms", "anim_in", "anim-in" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: in_ms <мс>");
+                    elInMs = Math.max(40, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "out_ms", "exit_ms", "exit-ms", "anim_out", "anim-out" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: out_ms <мс>");
+                    elOutMs = Math.max(40, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "hover_ms", "hover-ms", "anim_hover", "anim-hover" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: hover_ms <мс>");
+                    elHoverMs = Math.max(20, Math.min(3000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_delay", "anim-delay", "delay_ms", "delay-ms" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_delay <мс>");
+                    elDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_amp", "anim-amp", "anim_power", "amp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_amp <число>");
+                    elAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_ease", "anim-ease", "easing" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_ease ease_out|spring|smooth|bounce|linear");
+                    elEase = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
                 default -> throw new ParseException("неизвестный параметр элемента: " + opt);
             }
         }
@@ -4636,6 +4755,34 @@ public final class ScriptParser {
         if (!elIdleAnim.isEmpty() && !"none".equals(elIdleAnim) && !"off".equals(elIdleAnim)) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("id_a=").append(elIdleAnim);
+        }
+        if (!elExitAnim.isEmpty() && !"none".equals(elExitAnim) && !"off".equals(elExitAnim)) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ex_a=").append(elExitAnim);
+        }
+        if (elInMs != 320) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ai=").append(elInMs);
+        }
+        if (elOutMs != 260) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ao=").append(elOutMs);
+        }
+        if (elHoverMs != 130) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ah=").append(elHoverMs);
+        }
+        if (elDelayMs > 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ad=").append(elDelayMs);
+        }
+        if (Math.abs(elAmp - 1.0f) >= 0.01f) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("aa=").append(String.format(Locale.ROOT, "%.2f", elAmp));
+        }
+        if (!elEase.isEmpty() && !"ease_out".equals(elEase) && !"default".equals(elEase)) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ae=").append(elEase);
         }
         Layout layout = new Layout(x, y, w, h, anchor, color, layer);
         boolean effectiveKeep = keepOpen || kind.equals("input") || kind.equals("slider") || kind.equals("toggle");

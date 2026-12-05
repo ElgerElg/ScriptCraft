@@ -194,7 +194,8 @@ public final class StudioExplorer {
                         UUID ownerId = UUID.fromString(obj.get("ownerId").getAsString());
                         String ownerName = obj.has("ownerName") ? obj.get("ownerName").getAsString() : "Developer";
                         long at = obj.has("lockedAt") ? obj.get("lockedAt").getAsLong() : 0L;
-                        LOCKS.put(path, new StudioExplorerPacket.LockInfo(path, ownerId, ownerName, at));
+                        int perms = obj.has("perms") ? (obj.get("perms").getAsInt() & StudioExplorerPacket.PERM_ALL) : 0;
+                        LOCKS.put(path, new StudioExplorerPacket.LockInfo(path, ownerId, ownerName, at, perms));
                     }
                 }
                 if (rangeLocksArr != null) {
@@ -240,6 +241,7 @@ public final class StudioExplorer {
                     o.addProperty("ownerId", lk.ownerId().toString());
                     o.addProperty("ownerName", lk.ownerName());
                     o.addProperty("lockedAt", lk.lockedAt());
+                    o.addProperty("perms", lk.perms());
                     arr.add(o);
                 }
                 rootObj.add("locks", arr);
@@ -494,34 +496,52 @@ public final class StudioExplorer {
      * а при {@code checkDescendants == true} — и любой вложенный файл/подпапка/поле).
      */
     public static StudioExplorerPacket.LockInfo findBlockingLock(String rawPath, UUID actorId, boolean checkDescendants) {
+        return findBlockingLock(rawPath, actorId, checkDescendants, StudioExplorerPacket.PERM_EDIT);
+    }
+
+    /**
+     * Ищет чужую блокировку, запрещающую указанное действие {@code requiredPerm} для {@code rawPath}
+     * (сам путь, ближайшая родительская папка, корень "*", а при {@code checkDescendants == true} — вложенные элементы).
+     */
+    public static StudioExplorerPacket.LockInfo findBlockingLock(String rawPath, UUID actorId, boolean checkDescendants, int requiredPerm) {
         ensureLocksLoaded();
         String norm = "*".equals(rawPath) ? "*" : normalizeRel(rawPath);
         synchronized (LOCKS) {
             if (!LOCKS.isEmpty()) {
-                StudioExplorerPacket.LockInfo rootLk = LOCKS.get("*");
-                if (rootLk != null && (actorId == null || !rootLk.ownerId().equals(actorId))) {
-                    return rootLk;
-                }
                 String cur = "*".equals(norm) ? "" : norm;
                 while (!cur.isEmpty()) {
                     StudioExplorerPacket.LockInfo lk = LOCKS.get(cur);
-                    if (lk != null && (actorId == null || !lk.ownerId().equals(actorId))) {
-                        return lk;
+                    if (lk != null) {
+                        if (actorId != null && lk.ownerId().equals(actorId)) {
+                            break;
+                        }
+                        if (!lk.hasPerm(requiredPerm)) {
+                            return lk;
+                        }
+                        break;
                     }
                     int sl = cur.lastIndexOf('/');
                     cur = sl < 0 ? "" : cur.substring(0, sl);
+                }
+                if (cur.isEmpty()) {
+                    StudioExplorerPacket.LockInfo rootLk = LOCKS.get("*");
+                    if (rootLk != null && (actorId == null || !rootLk.ownerId().equals(actorId)) && !rootLk.hasPerm(requiredPerm)) {
+                        return rootLk;
+                    }
                 }
                 if (checkDescendants) {
                     String prefix = (norm.isEmpty() || "*".equals(norm)) ? "" : norm + "/";
                     for (StudioExplorerPacket.LockInfo lk : LOCKS.values()) {
                         if ((prefix.isEmpty() || lk.path().equals(norm) || lk.path().startsWith(prefix))
-                                && (actorId == null || !lk.ownerId().equals(actorId))) {
+                                && (actorId == null || !lk.ownerId().equals(actorId))
+                                && !lk.hasPerm(requiredPerm)) {
                             return lk;
                         }
                     }
                 }
             }
-            if (checkDescendants && !RANGE_LOCKS.isEmpty()) {
+            if (checkDescendants && !RANGE_LOCKS.isEmpty()
+                    && (requiredPerm == StudioExplorerPacket.PERM_EDIT || requiredPerm == StudioExplorerPacket.PERM_EXPLORER)) {
                 String prefix = (norm.isEmpty() || "*".equals(norm)) ? "" : norm + "/";
                 for (ServerRangeLock rl : RANGE_LOCKS) {
                     boolean under = prefix.isEmpty() || rl.path.equals(norm) || rl.path.startsWith(prefix);
@@ -537,11 +557,47 @@ public final class StudioExplorer {
     /** Проверяет, разрешено ли игроку менять {@code relPath}; при отказе отправляет уведомление (с защитой от спама). */
     public static boolean checkWriteAllowed(ServerPlayer player, String relPath, boolean checkDescendants) {
         if (player == null) return false;
-        StudioExplorerPacket.LockInfo blk = findBlockingLock(relPath, player.getUUID(), checkDescendants);
+        StudioExplorerPacket.LockInfo blk = findBlockingLock(relPath, player.getUUID(), checkDescendants, StudioExplorerPacket.PERM_EDIT);
         if (blk == null) {
             return true;
         }
         warnLockThrottled(player, () -> Feedback.toPlayer(player, "studio.lock.denied", blk.ownerName()));
+        return false;
+    }
+
+    /** Проверяет, разрешён ли просмотр содержимого {@code relPath}. */
+    public static boolean checkViewAllowed(ServerPlayer player, String relPath, boolean checkDescendants) {
+        if (player == null) return false;
+        StudioExplorerPacket.LockInfo blk = findBlockingLock(relPath, player.getUUID(), checkDescendants, StudioExplorerPacket.PERM_VIEW);
+        if (blk == null) {
+            return true;
+        }
+        String label = (relPath == null || relPath.isEmpty()) ? "scriptcraft/" : relPath;
+        warnLockThrottled(player, () -> Feedback.toPlayer(player, "studio.lock.view_denied", label, blk.ownerName()));
+        return false;
+    }
+
+    /** Проверяет, разрешено ли копирование (Ctrl+C / дубликат) из {@code relPath}. */
+    public static boolean checkCopyAllowed(ServerPlayer player, String relPath, boolean checkDescendants) {
+        if (player == null) return false;
+        StudioExplorerPacket.LockInfo blk = findBlockingLock(relPath, player.getUUID(), checkDescendants, StudioExplorerPacket.PERM_COPY);
+        if (blk == null) {
+            return true;
+        }
+        String label = (relPath == null || relPath.isEmpty()) ? "scriptcraft/" : relPath;
+        warnLockThrottled(player, () -> Feedback.toPlayer(player, "studio.lock.copy_denied", label, blk.ownerName()));
+        return false;
+    }
+
+    /** Проверяет, разрешены ли операции в проводнике (перемещение, ПКМ, вырезка, удаление, создание) для {@code relPath}. */
+    public static boolean checkExplorerAllowed(ServerPlayer player, String relPath, boolean checkDescendants) {
+        if (player == null) return false;
+        StudioExplorerPacket.LockInfo blk = findBlockingLock(relPath, player.getUUID(), checkDescendants, StudioExplorerPacket.PERM_EXPLORER);
+        if (blk == null) {
+            return true;
+        }
+        String label = (relPath == null || relPath.isEmpty()) ? "scriptcraft/" : relPath;
+        warnLockThrottled(player, () -> Feedback.toPlayer(player, "studio.lock.explorer_denied", label, blk.ownerName()));
         return false;
     }
 
@@ -819,7 +875,7 @@ public final class StudioExplorer {
                     if (!newNorm.isEmpty()) {
                         String tail = lk.path().substring(oldNorm.length());
                         String mapped = newNorm + tail;
-                        LOCKS.put(mapped, new StudioExplorerPacket.LockInfo(mapped, lk.ownerId(), lk.ownerName(), lk.lockedAt()));
+                        LOCKS.put(mapped, new StudioExplorerPacket.LockInfo(mapped, lk.ownerId(), lk.ownerName(), lk.lockedAt(), lk.perms()));
                     }
                 }
             }
@@ -842,7 +898,7 @@ public final class StudioExplorer {
         }
     }
 
-    private static void handleLockToggle(MinecraftServer server, ServerPlayer player, String rawPath) {
+    private static void handleLockToggle(MinecraftServer server, ServerPlayer player, String rawPath, String extra) {
         ensureLocksLoaded();
         boolean isRoot = "*".equals(rawPath == null ? "" : rawPath.trim());
         String norm = isRoot ? "*" : normalizeRel(rawPath);
@@ -877,7 +933,10 @@ public final class StudioExplorer {
                 return;
             }
             // Если сам путь не имеет прямого замка, но заблокирована его родительская папка чужим разработчиком:
-            StudioExplorerPacket.LockInfo parentLock = findBlockingLock(norm, player.getUUID(), false);
+            StudioExplorerPacket.LockInfo parentLock = findBlockingLock(norm, player.getUUID(), false, StudioExplorerPacket.PERM_EDIT);
+            if (parentLock == null) {
+                parentLock = findBlockingLock(norm, player.getUUID(), false, StudioExplorerPacket.PERM_VIEW);
+            }
             if (parentLock != null) {
                 if (StudioAccess.hasAdminUnlock(player)) {
                     LOCKS.remove(parentLock.path());
@@ -891,7 +950,10 @@ public final class StudioExplorer {
                 }
                 return;
             }
-            StudioExplorerPacket.LockInfo childLock = findBlockingLock(norm, player.getUUID(), true);
+            StudioExplorerPacket.LockInfo childLock = findBlockingLock(norm, player.getUUID(), true, StudioExplorerPacket.PERM_EDIT);
+            if (childLock == null) {
+                childLock = findBlockingLock(norm, player.getUUID(), true, StudioExplorerPacket.PERM_VIEW);
+            }
             if (childLock != null) {
                 Feedback.toPlayer(player, "studio.lock.denied", childLock.ownerName());
                 return;
@@ -900,12 +962,88 @@ public final class StudioExplorer {
                 Feedback.toPlayer(player, "studio.bad_name", displayLabel);
                 return;
             }
+            int initPerms = 0;
+            if (extra != null && !extra.isBlank()) {
+                try {
+                    initPerms = Integer.parseInt(extra.trim()) & StudioExplorerPacket.PERM_ALL;
+                } catch (NumberFormatException ignored) {
+                }
+            }
             LOCKS.put(norm, new StudioExplorerPacket.LockInfo(
-                    norm, player.getUUID(), player.getGameProfile().getName(), System.currentTimeMillis()));
+                    norm, player.getUUID(), player.getGameProfile().getName(), System.currentTimeMillis(), initPerms));
             saveLocks();
             refreshAuthorizedDiskSnapshots();
         }
         Feedback.toPlayer(player, "studio.lock.locked_ok", displayLabel);
+        broadcastDirs(server);
+    }
+
+    private static void handleLockPerms(MinecraftServer server, ServerPlayer player, String rawPath, String extra) {
+        ensureLocksLoaded();
+        boolean isRoot = "*".equals(rawPath == null ? "" : rawPath.trim());
+        String norm = isRoot ? "*" : normalizeRel(rawPath);
+        if (norm.isEmpty()) {
+            norm = "*";
+            isRoot = true;
+        }
+        if (!isRoot && isInternalMeta(norm)) {
+            Feedback.toPlayer(player, "studio.bad_name", rawPath);
+            return;
+        }
+        Path target = isRoot ? ModPaths.root().toAbsolutePath().normalize() : resolveSafe(norm);
+        if (target == null) {
+            Feedback.toPlayer(player, "studio.bad_name", norm);
+            return;
+        }
+        String displayLabel = isRoot ? "scriptcraft/" : norm;
+        if ("unlock".equalsIgnoreCase(extra == null ? "" : extra.trim())) {
+            handleLockToggle(server, player, norm, "");
+            return;
+        }
+        int perms;
+        try {
+            perms = Integer.parseInt(extra == null ? "0" : extra.trim()) & StudioExplorerPacket.PERM_ALL;
+        } catch (NumberFormatException e) {
+            return;
+        }
+        synchronized (LOCKS) {
+            StudioExplorerPacket.LockInfo direct = LOCKS.get(norm);
+            boolean isAdmin = StudioAccess.hasAdminUnlock(player);
+            if (direct != null) {
+                if (!direct.ownerId().equals(player.getUUID()) && !isAdmin) {
+                    Feedback.toPlayer(player, "studio.lock.unlock_denied", direct.ownerName());
+                    return;
+                }
+                LOCKS.put(norm, new StudioExplorerPacket.LockInfo(
+                        norm, direct.ownerId(), direct.ownerName(), direct.lockedAt(), perms));
+            } else {
+                StudioExplorerPacket.LockInfo parentLock = findBlockingLock(norm, player.getUUID(), false, StudioExplorerPacket.PERM_EDIT);
+                if (parentLock == null) {
+                    parentLock = findBlockingLock(norm, player.getUUID(), false, StudioExplorerPacket.PERM_VIEW);
+                }
+                if (parentLock != null && !isAdmin) {
+                    Feedback.toPlayer(player, "studio.lock.unlock_denied", parentLock.ownerName());
+                    return;
+                }
+                StudioExplorerPacket.LockInfo childLock = findBlockingLock(norm, player.getUUID(), true, StudioExplorerPacket.PERM_EDIT);
+                if (childLock == null) {
+                    childLock = findBlockingLock(norm, player.getUUID(), true, StudioExplorerPacket.PERM_VIEW);
+                }
+                if (childLock != null) {
+                    Feedback.toPlayer(player, "studio.lock.denied", childLock.ownerName());
+                    return;
+                }
+                if (!Files.exists(target)) {
+                    Feedback.toPlayer(player, "studio.bad_name", displayLabel);
+                    return;
+                }
+                LOCKS.put(norm, new StudioExplorerPacket.LockInfo(
+                        norm, player.getUUID(), player.getGameProfile().getName(), System.currentTimeMillis(), perms));
+            }
+            saveLocks();
+            refreshAuthorizedDiskSnapshots();
+        }
+        Feedback.toPlayer(player, "studio.lock.perms_updated", displayLabel);
         broadcastDirs(server);
     }
 
@@ -1301,7 +1439,8 @@ public final class StudioExplorer {
                 enforceDiskLocks(server);
                 sendTreeSnapshot(player);
             }
-            case LOCK_TOGGLE -> handleLockToggle(server, player, action.path());
+            case LOCK_TOGGLE -> handleLockToggle(server, player, action.path(), action.extra());
+            case LOCK_PERMS -> handleLockPerms(server, player, action.path(), action.extra());
             case RANGE_LOCK_TOGGLE -> handleRangeLockToggle(server, player, path, action.extra());
             case TRASH_RESTORE -> handleTrashRestore(server, player, action.path() == null ? "" : action.path().trim());
             case TRASH_DELETE -> handleTrashDelete(server, player, action.path() == null ? "" : action.path().trim());
@@ -1311,7 +1450,7 @@ public final class StudioExplorer {
                     Feedback.toPlayer(player, "studio.bad_name", path);
                     return;
                 }
-                if (!checkWriteAllowed(player, path, false)) {
+                if (!checkExplorerAllowed(player, path, false)) {
                     return;
                 }
                 try {
@@ -1329,7 +1468,7 @@ public final class StudioExplorer {
                     Feedback.toPlayer(player, "studio.bad_name", path);
                     return;
                 }
-                if (!checkWriteAllowed(player, path, true)) {
+                if (!checkExplorerAllowed(player, path, true)) {
                     return;
                 }
                 try {
@@ -1366,7 +1505,7 @@ public final class StudioExplorer {
                     Feedback.toPlayer(player, "studio.bad_name", dst);
                     return;
                 }
-                if (!checkWriteAllowed(player, path, true) || !checkWriteAllowed(player, dst, false)) {
+                if (!checkExplorerAllowed(player, path, true) || !checkExplorerAllowed(player, dst, false)) {
                     return;
                 }
                 try {
@@ -1414,6 +1553,10 @@ public final class StudioExplorer {
             }
             case READ_FILE -> {
                 enforceDiskLocks(server);
+                if (!checkViewAllowed(player, path, false)) {
+                    ModNetwork.sendTo(player, new StudioExplorerPacket.FileView(path, false, new byte[0], "$read_error"));
+                    return;
+                }
                 Path target = resolveSafe(path);
                 if (target == null || isInternalMeta(path) || !Files.isRegularFile(target)) {
                     Feedback.toPlayer(player, "studio.read_failed", path);
@@ -1560,7 +1703,7 @@ public final class StudioExplorer {
             Feedback.toPlayer(player, "studio.bad_name", dstDir);
             return;
         }
-        if (!checkWriteAllowed(player, dstDir, false)) {
+        if (!checkExplorerAllowed(player, dstDir, false)) {
             return;
         }
         Path dstDirPath = resolveSafe(dstDir);
@@ -1577,8 +1720,16 @@ public final class StudioExplorer {
             for (String item : rawList.split("\n")) {
                 String srcRel = normalizeRel(item);
                 if (srcRel.isEmpty() || isInternalMeta(srcRel)) continue;
-                if (move && !checkWriteAllowed(player, srcRel, true)) {
-                    continue;
+                if (move) {
+                    if (!checkExplorerAllowed(player, srcRel, true)) {
+                        continue;
+                    }
+                } else {
+                    if (!checkExplorerAllowed(player, srcRel, true)
+                            || !checkViewAllowed(player, srcRel, true)
+                            || !checkCopyAllowed(player, srcRel, true)) {
+                        continue;
+                    }
                 }
                 Path srcPath = resolveSafe(srcRel);
                 if (srcPath == null || srcPath.equals(root) || !Files.exists(srcPath)) continue;
@@ -1635,7 +1786,7 @@ public final class StudioExplorer {
             for (String item : rawList.split("\n")) {
                 String rel = normalizeRel(item);
                 if (rel.isEmpty() || isInternalMeta(rel)) continue;
-                if (!checkWriteAllowed(player, rel, true)) {
+                if (!checkExplorerAllowed(player, rel, true)) {
                     continue;
                 }
                 Path target = resolveSafe(rel);

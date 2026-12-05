@@ -304,6 +304,84 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return withExtraTag(e, "ls_a=", clean);
     }
 
+    public static String exitAnim(ScreenElement e) {
+        String v = tagValue(e, "ex_a=");
+        return v == null ? "" : v;
+    }
+
+    public static ScreenElement withExitAnim(ScreenElement e, @Nullable String anim) {
+        String clean = anim == null ? "" : anim.strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_');
+        if ("none".equals(clean) || "off".equals(clean)) clean = "";
+        return withExtraTag(e, "ex_a=", clean);
+    }
+
+    public static int animInMs(ScreenElement e) {
+        String v = tagValue(e, "ai=");
+        if (v == null || v.isEmpty()) return 320;
+        return Math.max(40, Math.min(5000, parseIntSafe(v, 320)));
+    }
+
+    public static ScreenElement withAnimInMs(ScreenElement e, int ms) {
+        return withExtraTag(e, "ai=", ms > 0 && ms != 320 ? Integer.toString(Math.max(40, Math.min(5000, ms))) : "");
+    }
+
+    public static int animOutMs(ScreenElement e) {
+        String v = tagValue(e, "ao=");
+        if (v == null || v.isEmpty()) return 260;
+        return Math.max(40, Math.min(5000, parseIntSafe(v, 260)));
+    }
+
+    public static ScreenElement withAnimOutMs(ScreenElement e, int ms) {
+        return withExtraTag(e, "ao=", ms > 0 && ms != 260 ? Integer.toString(Math.max(40, Math.min(5000, ms))) : "");
+    }
+
+    public static int animHoverMs(ScreenElement e) {
+        String v = tagValue(e, "ah=");
+        if (v == null || v.isEmpty()) return 130;
+        return Math.max(20, Math.min(3000, parseIntSafe(v, 130)));
+    }
+
+    public static ScreenElement withAnimHoverMs(ScreenElement e, int ms) {
+        return withExtraTag(e, "ah=", ms > 0 && ms != 130 ? Integer.toString(Math.max(20, Math.min(3000, ms))) : "");
+    }
+
+    public static int animDelayMs(ScreenElement e) {
+        String v = tagValue(e, "ad=");
+        if (v == null || v.isEmpty()) return 0;
+        return Math.max(0, Math.min(5000, parseIntSafe(v, 0)));
+    }
+
+    public static ScreenElement withAnimDelayMs(ScreenElement e, int ms) {
+        return withExtraTag(e, "ad=", ms > 0 ? Integer.toString(Math.min(5000, ms)) : "");
+    }
+
+    public static float animAmp(ScreenElement e) {
+        String v = tagValue(e, "aa=");
+        if (v == null || v.isEmpty()) return 1.0f;
+        try {
+            return Math.max(0.1f, Math.min(3.0f, Float.parseFloat(v)));
+        } catch (NumberFormatException ignored) {
+            return 1.0f;
+        }
+    }
+
+    public static ScreenElement withAnimAmp(ScreenElement e, float amp) {
+        float c = Math.max(0.1f, Math.min(3.0f, amp));
+        String val = Math.abs(c - 1.0f) < 0.01f ? "" : String.format(java.util.Locale.ROOT, "%.2f", c);
+        return withExtraTag(e, "aa=", val);
+    }
+
+    public static String animEase(ScreenElement e) {
+        String v = tagValue(e, "ae=");
+        return v == null ? "" : v;
+    }
+
+    public static ScreenElement withAnimEase(ScreenElement e, @Nullable String ease) {
+        String clean = ease == null ? "" : ease.strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_');
+        if ("ease_out".equals(clean) || "default".equals(clean)) clean = "";
+        return withExtraTag(e, "ae=", clean);
+    }
+
     public static byte parseHAlign(@Nullable String raw, byte fallback) {
         if (raw == null) return fallback;
         return switch (raw.replace("\"", "").strip().toLowerCase(java.util.Locale.ROOT)) {

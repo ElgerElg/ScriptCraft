@@ -30,10 +30,16 @@ public final class StudioExplorerPacket {
         CLIENT_FILE_CHUNKS.clear();
     }
 
+    public static final int PERM_VIEW = 1;
+    public static final int PERM_COPY = 2;
+    public static final int PERM_EDIT = 4;
+    public static final int PERM_EXPLORER = 8;
+    public static final int PERM_ALL = PERM_VIEW | PERM_COPY | PERM_EDIT | PERM_EXPLORER;
+
     public enum Kind {
         LIST, MKDIR, DELETE, RENAME, TOGGLE_SCRIPT, READ_FILE, WRITE_FILE, WRITE_FILE_PART,
         MOVE_BATCH, COPY_BATCH, DELETE_BATCH,
-        LOCK_TOGGLE, RANGE_LOCK_TOGGLE, TRASH_RESTORE, TRASH_DELETE, TREE_SYNC
+        LOCK_TOGGLE, LOCK_PERMS, RANGE_LOCK_TOGGLE, TRASH_RESTORE, TRASH_DELETE, TREE_SYNC
     }
 
     /** Безопасная отправка файла любого размера (до StudioExplorer.MAX_FILE_BYTES) с клиента на сервер кусками <= 20 КБ. */
@@ -192,7 +198,30 @@ public final class StudioExplorerPacket {
     public record TreeItem(String path, boolean dir, long size, long modifiedMs) {
     }
 
-    public record LockInfo(String path, UUID ownerId, String ownerName, long lockedAt) {
+    public record LockInfo(String path, UUID ownerId, String ownerName, long lockedAt, int perms) {
+        public LockInfo(String path, UUID ownerId, String ownerName, long lockedAt) {
+            this(path, ownerId, ownerName, lockedAt, 0);
+        }
+
+        public boolean hasPerm(int perm) {
+            return (perms & perm) != 0;
+        }
+
+        public boolean canView() {
+            return hasPerm(PERM_VIEW);
+        }
+
+        public boolean canCopy() {
+            return hasPerm(PERM_COPY);
+        }
+
+        public boolean canEdit() {
+            return hasPerm(PERM_EDIT);
+        }
+
+        public boolean canExplorer() {
+            return hasPerm(PERM_EXPLORER);
+        }
     }
 
     public record RangeLockInfo(String id, String path, int startLine, int endLine, UUID ownerId, String ownerName, long lockedAt) {
@@ -222,6 +251,7 @@ public final class StudioExplorerPacket {
                 buf.writeUUID(lk.ownerId);
                 buf.writeUtf(lk.ownerName == null ? "" : lk.ownerName, 64);
                 buf.writeLong(lk.lockedAt);
+                buf.writeVarInt(lk.perms);
             }
             List<RangeLockInfo> rLocks = p.rangeLocks == null ? List.of() : p.rangeLocks;
             buf.writeVarInt(rLocks.size());
@@ -255,7 +285,7 @@ public final class StudioExplorerPacket {
             int nLocks = Math.min(500, Math.max(0, buf.readVarInt()));
             List<LockInfo> locks = new ArrayList<>(nLocks);
             for (int i = 0; i < nLocks; i++) {
-                locks.add(new LockInfo(buf.readUtf(300), buf.readUUID(), buf.readUtf(64), buf.readLong()));
+                locks.add(new LockInfo(buf.readUtf(300), buf.readUUID(), buf.readUtf(64), buf.readLong(), buf.readVarInt()));
             }
             int nRanges = Math.min(1000, Math.max(0, buf.readVarInt()));
             List<RangeLockInfo> rangeLocks = new ArrayList<>(nRanges);

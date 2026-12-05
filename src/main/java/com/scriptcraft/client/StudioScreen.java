@@ -137,6 +137,13 @@ public class StudioScreen extends Screen {
     private int sbTrashClearX = -1000, sbTrashClearY = -1000, sbTrashClearW = 0;
     private int sbActX = -1000;
     private final int[] sbActY = new int[]{-1000, -1000, -1000, -1000};
+    private String lockModalPath = null;
+    private String lockModalOwnerName = "";
+    private int lockModalPerms = 0;
+    private boolean lockModalWasLocked = false;
+    private int lockModalX, lockModalY, lockModalW, lockModalH;
+    private final int[] lockToggleY = new int[4];
+    private int lockSaveX, lockSaveY, lockSaveW, lockUnlockX, lockUnlockY, lockUnlockW, lockCancelX, lockCancelY, lockCancelW;
     private String expHoverPath = "";
     private boolean expHoverDir = false;
     private long expHoverSinceMs = 0L;
@@ -282,7 +289,7 @@ public class StudioScreen extends Screen {
     }
 
     private boolean hasSystemModal() {
-        return naming || gotoOpen || ask != null || StudioSession.historyOpen;
+        return naming || gotoOpen || ask != null || StudioSession.historyOpen || lockModalPath != null;
     }
 
     private static void beginTopLayer(GuiGraphics g, float z, boolean clearDepth) {
@@ -416,6 +423,9 @@ public class StudioScreen extends Screen {
             }
             if (ask != null) {
                 renderAsk(g, mouseX, localMy);
+            }
+            if (lockModalPath != null) {
+                renderLockModal(g, mouseX, localMy);
             }
             if (StudioSession.historyOpen) {
                 renderHistoryModal(g, mouseX, localMy);
@@ -1535,6 +1545,10 @@ public class StudioScreen extends Screen {
         renderSidebar(g, mx, my, sbOpen, sbRight);
         g.fill(editorX, editorY, editorX + editorW, editorY + editorH, 0xF50C1018);
         border(g, editorX, editorY, editorW, editorH, 0xFF212B3C);
+        UUID edSelfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        StudioExplorerPacket.LockInfo viewLock = doc.loaded
+                ? StudioSession.findDocForeignLock(doc, edSelfId, StudioExplorerPacket.PERM_VIEW)
+                : null;
         if (!doc.loaded) {
             long waitMs = System.currentTimeMillis() - doc.openedAtMs;
             if (waitMs > 3000L && !doc.retriedRead && this.minecraft != null && this.minecraft.getConnection() != null) {
@@ -1547,6 +1561,21 @@ public class StudioScreen extends Screen {
                 }
             }
             g.drawString(this.font, Messages.get("studio.loading"), editorX + 10, editorY + 10, MUTED, false);
+        } else if (viewLock != null) {
+            String msg = String.format(Locale.ROOT, Messages.get("studio.lock.locked_overlay"), viewLock.ownerName());
+            int cardW = Math.min(editorW - 24, Math.max(220, this.font.width(msg) + 32));
+            int cardH = 54;
+            int cx = editorX + (editorW - cardW) / 2;
+            int cy = editorY + (editorH - cardH) / 2;
+            g.fill(cx, cy, cx + cardW, cy + cardH, 0xFF141824);
+            border(g, cx, cy, cardW, cardH, RED);
+            g.drawString(this.font, trim(msg, cardW - 16), cx + 14, cy + 14, 0xFFFFB4B8, false);
+            String hint = viewLock.canCopy()
+                    ? ""
+                    : Messages.get("studio.lock.perm_view_desc");
+            if (!hint.isEmpty()) {
+                g.drawString(this.font, trim(hint, cardW - 20), cx + 14, cy + 30, MUTED, false);
+            }
         } else if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage && !doc.isAudio) {
             StudioGuiEditor.render(g, this.font, doc, editorX, editorY, editorW, editorH, this.width, this.height, mx, my);
         } else if (doc.isAudio) {
@@ -2032,7 +2061,53 @@ public class StudioScreen extends Screen {
                     : StudioSession.explorerDir;
         }
         if (target == null || target.isEmpty()) return;
-        ModNetwork.sendToServer(new StudioExplorerPacket.Action(StudioExplorerPacket.Kind.LOCK_TOGGLE, target, ""));
+        openLockModal(target);
+    }
+
+    private void openLockModal(String rawTarget) {
+        String target = "*".equals(rawTarget) ? "*" : com.scriptcraft.studio.StudioExplorer.normalizeRel(rawTarget);
+        if (target.isEmpty()) target = "*";
+        UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        StudioExplorerPacket.LockInfo direct = StudioSession.explorerLocks.get(target);
+        StudioExplorerPacket.LockInfo parent = StudioSession.findLock(target);
+        if (direct != null) {
+            boolean own = selfId != null && selfId.equals(direct.ownerId());
+            if (!own && !StudioSession.canAdminUnlock) {
+                ClientToasts.push(Messages.toast("studio.lock.unlock_denied", direct.ownerName()));
+                return;
+            }
+            lockModalPath = direct.path();
+            lockModalOwnerName = direct.ownerName();
+            lockModalPerms = direct.perms() & StudioExplorerPacket.PERM_ALL;
+            lockModalWasLocked = true;
+            return;
+        }
+        if (parent != null && (selfId == null || !selfId.equals(parent.ownerId()))) {
+            if (!StudioSession.canAdminUnlock) {
+                ClientToasts.push(Messages.toast("studio.lock.unlock_denied", parent.ownerName()));
+                return;
+            }
+            lockModalPath = parent.path();
+            lockModalOwnerName = parent.ownerName();
+            lockModalPerms = parent.perms() & StudioExplorerPacket.PERM_ALL;
+            lockModalWasLocked = true;
+            return;
+        }
+        StudioExplorerPacket.LockInfo childBlock = StudioSession.findForeignDescendantLock(
+                target, selfId, StudioExplorerPacket.PERM_EDIT);
+        if (childBlock == null) {
+            childBlock = StudioSession.findForeignDescendantLock(target, selfId, StudioExplorerPacket.PERM_VIEW);
+        }
+        if (childBlock != null && !StudioSession.canAdminUnlock) {
+            ClientToasts.push(Messages.toast("studio.lock.denied", childBlock.ownerName()));
+            return;
+        }
+        lockModalPath = target;
+        lockModalOwnerName = this.minecraft != null && this.minecraft.player != null
+                ? this.minecraft.player.getGameProfile().getName()
+                : "";
+        lockModalPerms = 0;
+        lockModalWasLocked = false;
     }
 
     private void toggleRangeLockInEditor(ScriptDocument doc) {
@@ -3814,6 +3889,48 @@ public class StudioScreen extends Screen {
             }
             return true;
         }
+        if (lockModalPath != null) {
+            if (!hover(mx, my, lockModalX, lockModalY, lockModalW, lockModalH)) {
+                lockModalPath = null;
+                return true;
+            }
+            int[] masks = {
+                    StudioExplorerPacket.PERM_VIEW,
+                    StudioExplorerPacket.PERM_COPY,
+                    StudioExplorerPacket.PERM_EXPLORER,
+                    StudioExplorerPacket.PERM_EDIT
+            };
+            int toggleW = 34;
+            int toggleX = lockModalX + lockModalW - 14 - toggleW;
+            for (int i = 0; i < masks.length; i++) {
+                int ty = lockToggleY[i];
+                if (hover(mx, my, lockModalX + 8, ty, lockModalW - 16, 26)) {
+                    lockModalPerms ^= masks[i];
+                    return true;
+                }
+                if (hover(mx, my, toggleX, ty + 6, toggleW, 14)) {
+                    lockModalPerms ^= masks[i];
+                    return true;
+                }
+            }
+            if (hover(mx, my, lockSaveX, lockSaveY, lockSaveW, 18)) {
+                ModNetwork.sendToServer(new StudioExplorerPacket.Action(
+                        StudioExplorerPacket.Kind.LOCK_PERMS, lockModalPath, String.valueOf(lockModalPerms)));
+                lockModalPath = null;
+                return true;
+            }
+            if (lockModalWasLocked && lockUnlockW > 0 && hover(mx, my, lockUnlockX, lockUnlockY, lockUnlockW, 18)) {
+                ModNetwork.sendToServer(new StudioExplorerPacket.Action(
+                        StudioExplorerPacket.Kind.LOCK_TOGGLE, lockModalPath, "unlock"));
+                lockModalPath = null;
+                return true;
+            }
+            if (hover(mx, my, lockCancelX, lockCancelY, lockCancelW, 18)) {
+                lockModalPath = null;
+                return true;
+            }
+            return true;
+        }
         if (StudioSession.historyOpen) {
             historyClick(mx, my);
             return true;
@@ -4179,12 +4296,18 @@ public class StudioScreen extends Screen {
                     return true;
                 }
                 if (sbNewX >= 0 && hover(mx, my, sbNewX, sbBarY + 1, 14, 13)) {
+                    if (!checkExplorerPerm(StudioSession.explorerDir == null ? "" : StudioSession.explorerDir, false, StudioExplorerPacket.PERM_EXPLORER)) {
+                        return true;
+                    }
                     naming = true;
                     namingMode = "file";
                     nameField.setValue("");
                     return true;
                 }
                 if (sbMkdirX >= 0 && hover(mx, my, sbMkdirX, sbBarY + 1, 14, 13)) {
+                    if (!checkExplorerPerm(StudioSession.explorerDir == null ? "" : StudioSession.explorerDir, false, StudioExplorerPacket.PERM_EXPLORER)) {
+                        return true;
+                    }
                     naming = true;
                     namingMode = "mkdir";
                     nameField.setValue("");
@@ -4443,7 +4566,7 @@ public class StudioScreen extends Screen {
         if (StudioExplorerHelper.isQuickOpen()) {
             return true;
         }
-        if (ask != null || StudioSession.historyOpen) {
+        if (ask != null || lockModalPath != null || StudioSession.historyOpen) {
             return true;
         }
         if (StudioSession.toolPanelOpen && panelFocus == 1 && findField.mouseDragged(this.font, mx)) return true;
@@ -4806,6 +4929,16 @@ public class StudioScreen extends Screen {
             }
             return true;
         }
+        if (lockModalPath != null) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                lockModalPath = null;
+            } else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                ModNetwork.sendToServer(new StudioExplorerPacket.Action(
+                        StudioExplorerPacket.Kind.LOCK_PERMS, lockModalPath, String.valueOf(lockModalPerms)));
+                lockModalPath = null;
+            }
+            return true;
+        }
         if (StudioSession.historyOpen) {
             if (key == GLFW.GLFW_KEY_ESCAPE) {
                 StudioSession.historyOpen = false;
@@ -4943,15 +5076,23 @@ public class StudioScreen extends Screen {
             return true;
         }
         UUID selfKeyId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        StudioExplorerPacket.LockInfo viewKeyLock = StudioSession.findDocForeignLock(doc, selfKeyId, StudioExplorerPacket.PERM_VIEW);
+        if (viewKeyLock != null) {
+            ClientToasts.push(Messages.toast("studio.lock.view_denied", StudioSession.docRelPath(doc), viewKeyLock.ownerName()));
+            return true;
+        }
         StudioExplorerPacket.LockInfo docKeyLock = StudioSession.findDocForeignLock(doc, selfKeyId);
         if (docKeyLock != null) {
-            // Разрешаем только навигацию курсором и копирование в режиме Read-Only
-            boolean navOrCopy = key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT
+            if (ctrl && key == GLFW.GLFW_KEY_C) {
+                copy(doc);
+                return true;
+            }
+            boolean navOrSel = key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT
                     || key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN
                     || key == GLFW.GLFW_KEY_HOME || key == GLFW.GLFW_KEY_END
-                    || (ctrl && (key == GLFW.GLFW_KEY_C || key == GLFW.GLFW_KEY_A))
+                    || (ctrl && key == GLFW.GLFW_KEY_A)
                     || ClientUiSettings.matches("gotoLine", key, ctrl, shift, alt);
-            if (!navOrCopy) {
+            if (!navOrSel) {
                 ClientToasts.push(Messages.toast("studio.lock.denied", docKeyLock.ownerName()));
                 return true;
             }
@@ -5188,6 +5329,9 @@ public class StudioScreen extends Screen {
             nameField.charTyped(ch);
             return true;
         }
+        if (lockModalPath != null || ask != null) {
+            return true;
+        }
         if (StudioExplorerHelper.charTypedQuickOpen(ch)) {
             return true;
         }
@@ -5211,6 +5355,11 @@ public class StudioScreen extends Screen {
         }
         ScriptDocument doc = script();
         UUID selfChId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        StudioExplorerPacket.LockInfo chViewLock = StudioSession.findDocForeignLock(doc, selfChId, StudioExplorerPacket.PERM_VIEW);
+        if (chViewLock != null) {
+            ClientToasts.push(Messages.toast("studio.lock.view_denied", StudioSession.docRelPath(doc), chViewLock.ownerName()));
+            return true;
+        }
         StudioExplorerPacket.LockInfo chLock = StudioSession.findDocForeignLock(doc, selfChId);
         if (chLock != null) {
             ClientToasts.push(Messages.toast("studio.lock.denied", chLock.ownerName()));
@@ -5355,6 +5504,9 @@ public class StudioScreen extends Screen {
     }
 
     private void openScript(String name) {
+        if (!checkExplorerPerm("scripts/" + com.scriptcraft.studio.StudioExplorer.normalizeRel(name), false, StudioExplorerPacket.PERM_VIEW)) {
+            return;
+        }
         if (StudioSession.ANIMATOR.equals(StudioSession.active)) {
             StudioAnimEditor.onLeaveTab();
         }
@@ -5374,6 +5526,9 @@ public class StudioScreen extends Screen {
             openScript(relPath.substring("scripts/".length()));
             return;
         }
+        if (!checkExplorerPerm(relPath, false, StudioExplorerPacket.PERM_VIEW)) {
+            return;
+        }
         if (StudioSession.ANIMATOR.equals(StudioSession.active)) {
             StudioAnimEditor.onLeaveTab();
         }
@@ -5390,6 +5545,9 @@ public class StudioScreen extends Screen {
 
     private void openInAnimEditor(String relPath) {
         if (relPath == null || relPath.isEmpty()) return;
+        if (!checkExplorerPerm(relPath, false, StudioExplorerPacket.PERM_VIEW)) {
+            return;
+        }
         catalog = false;
         settings = false;
         StudioSession.active = StudioSession.ANIMATOR;
@@ -5431,16 +5589,14 @@ public class StudioScreen extends Screen {
             StudioExplorerPacket.LockInfo inheritedLk = StudioSession.findLock(lockTarget);
             if (directLk != null) {
                 boolean own = selfId != null && selfId.equals(directLk.ownerId());
-                if (own) {
-                    list.add(new ExpCtxAction("lock_toggle", Messages.get(targetIsDir ? "studio.lock.unlock_folder" : "studio.lock.unlock_file")));
-                } else if (StudioSession.canAdminUnlock) {
-                    list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.admin_unlock") + " [" + directLk.ownerName() + "]"));
+                if (own || StudioSession.canAdminUnlock) {
+                    list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.config")));
                 } else {
                     list.add(new ExpCtxAction("lock_toggle", "🔒 " + directLk.ownerName()));
                 }
             } else if (inheritedLk != null && (selfId == null || !selfId.equals(inheritedLk.ownerId()))) {
                 if (StudioSession.canAdminUnlock) {
-                    list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.admin_unlock") + " [" + inheritedLk.ownerName() + "]"));
+                    list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.config") + " [" + inheritedLk.ownerName() + "]"));
                 } else {
                     list.add(new ExpCtxAction("lock_toggle", "🔒 " + inheritedLk.ownerName()));
                 }
@@ -5527,6 +5683,9 @@ public class StudioScreen extends Screen {
             case "delete" -> promptDeleteSelectedExplorer();
             case "select_all" -> StudioSession.selectAllExplorer();
             case "mkdir" -> {
+                if (!checkExplorerPerm(StudioSession.explorerDir == null ? "" : StudioSession.explorerDir, false, StudioExplorerPacket.PERM_EXPLORER)) {
+                    return;
+                }
                 naming = true;
                 namingMode = "mkdir";
                 nameField.setValue("");
@@ -5604,8 +5763,38 @@ public class StudioScreen extends Screen {
         g.drawString(this.font, label, bx + 6, by + 4, accentCol, false);
     }
 
+    private boolean checkExplorerPerm(String rawPath, boolean checkDescendants, int requiredPerm) {
+        UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        StudioExplorerPacket.LockInfo lk = checkDescendants
+                ? StudioSession.findForeignDescendantLock(rawPath, selfId, requiredPerm)
+                : StudioSession.findForeignLock(rawPath, selfId, requiredPerm);
+        if (lk == null) {
+            return true;
+        }
+        String label = (rawPath == null || rawPath.isEmpty()) ? "scriptcraft/" : rawPath;
+        String key = switch (requiredPerm) {
+            case StudioExplorerPacket.PERM_VIEW -> "studio.lock.view_denied";
+            case StudioExplorerPacket.PERM_COPY -> "studio.lock.copy_denied";
+            case StudioExplorerPacket.PERM_EXPLORER -> "studio.lock.explorer_denied";
+            default -> "studio.lock.denied";
+        };
+        ClientToasts.push(requiredPerm == StudioExplorerPacket.PERM_EDIT
+                ? Messages.toast(key, lk.ownerName())
+                : Messages.toast(key, label, lk.ownerName()));
+        return false;
+    }
+
     private void cutOrCopyExplorer(boolean cut) {
         if (StudioSession.selectedExplorerPaths.isEmpty()) return;
+        for (String p : StudioSession.selectedExplorerPaths) {
+            if (!checkExplorerPerm(p, true, StudioExplorerPacket.PERM_EXPLORER)) {
+                return;
+            }
+            if (!cut && (!checkExplorerPerm(p, true, StudioExplorerPacket.PERM_VIEW)
+                    || !checkExplorerPerm(p, true, StudioExplorerPacket.PERM_COPY))) {
+                return;
+            }
+        }
         StudioSession.explorerClipPaths.clear();
         StudioSession.explorerClipPaths.addAll(StudioSession.selectedExplorerPaths);
         StudioSession.explorerClipCut = cut;
@@ -5616,6 +5805,18 @@ public class StudioScreen extends Screen {
     private void pasteExplorerInto(String dstDir) {
         if (StudioSession.explorerClipPaths.isEmpty()) return;
         String targetDir = dstDir == null ? "" : dstDir;
+        if (!checkExplorerPerm(targetDir, false, StudioExplorerPacket.PERM_EXPLORER)) {
+            return;
+        }
+        for (String p : StudioSession.explorerClipPaths) {
+            if (!checkExplorerPerm(p, true, StudioExplorerPacket.PERM_EXPLORER)) {
+                return;
+            }
+            if (!StudioSession.explorerClipCut && (!checkExplorerPerm(p, true, StudioExplorerPacket.PERM_VIEW)
+                    || !checkExplorerPerm(p, true, StudioExplorerPacket.PERM_COPY))) {
+                return;
+            }
+        }
         String payload = String.join("\n", StudioSession.explorerClipPaths);
         int count = StudioSession.explorerClipPaths.size();
         if (StudioSession.explorerClipCut) {
@@ -5633,6 +5834,14 @@ public class StudioScreen extends Screen {
     private void moveSelectedExplorerTo(String dstDir) {
         if (StudioSession.selectedExplorerPaths.isEmpty()) return;
         String targetDir = dstDir == null ? "" : dstDir;
+        if (!checkExplorerPerm(targetDir, false, StudioExplorerPacket.PERM_EXPLORER)) {
+            return;
+        }
+        for (String p : StudioSession.selectedExplorerPaths) {
+            if (!checkExplorerPerm(p, true, StudioExplorerPacket.PERM_EXPLORER)) {
+                return;
+            }
+        }
         String payload = String.join("\n", StudioSession.selectedExplorerPaths);
         int count = StudioSession.selectedExplorerPaths.size();
         ModNetwork.sendToServer(new StudioExplorerPacket.Action(StudioExplorerPacket.Kind.MOVE_BATCH, payload, targetDir));
@@ -5642,6 +5851,11 @@ public class StudioScreen extends Screen {
 
     private void promptDeleteSelectedExplorer() {
         if (StudioSession.selectedExplorerPaths.isEmpty()) return;
+        for (String p : StudioSession.selectedExplorerPaths) {
+            if (!checkExplorerPerm(p, true, StudioExplorerPacket.PERM_EXPLORER)) {
+                return;
+            }
+        }
         if (StudioSession.selectedExplorerPaths.size() == 1) {
             ask = "delete_exp";
             askName = StudioSession.selectedExplorerPaths.iterator().next();
@@ -5742,6 +5956,9 @@ public class StudioScreen extends Screen {
     private void startRenameSelected() {
         String sel = StudioSession.selectedExplorerPath;
         if (sel == null || sel.isEmpty()) return;
+        if (!checkExplorerPerm(sel, true, StudioExplorerPacket.PERM_EXPLORER)) {
+            return;
+        }
         int slash = sel.lastIndexOf('/');
         renameTarget = sel;
         nameField.setValue(slash < 0 ? sel : sel.substring(slash + 1));
@@ -6006,6 +6223,18 @@ public class StudioScreen extends Screen {
     }
 
     private void copy(ScriptDocument doc) {
+        if (doc == null) return;
+        UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        StudioExplorerPacket.LockInfo viewLk = StudioSession.findDocForeignLock(doc, selfId, StudioExplorerPacket.PERM_VIEW);
+        if (viewLk != null) {
+            ClientToasts.push(Messages.toast("studio.lock.view_denied", StudioSession.docRelPath(doc), viewLk.ownerName()));
+            return;
+        }
+        StudioExplorerPacket.LockInfo copyLk = StudioSession.findDocForeignLock(doc, selfId, StudioExplorerPacket.PERM_COPY);
+        if (copyLk != null) {
+            ClientToasts.push(Messages.toast("studio.lock.copy_denied", StudioSession.docRelPath(doc), copyLk.ownerName()));
+            return;
+        }
         String text = doc.selectedText();
         if (!text.isEmpty() && this.minecraft != null) {
             this.minecraft.keyboardHandler.setClipboard(text);
@@ -6882,6 +7111,104 @@ public class StudioScreen extends Screen {
         if (name.equals(StudioSession.active)) {
             StudioSession.active = StudioSession.HOME;
         }
+    }
+
+    private void renderLockModal(GuiGraphics g, int mx, int my) {
+        if (lockModalPath == null) return;
+        String displayTarget = "*".equals(lockModalPath) ? "scriptcraft/" : lockModalPath;
+        int w = Math.min(pw - 24, 340);
+        int h = 196;
+        int x = px + (pw - w) / 2;
+        int y = py + (ph - h) / 2;
+        lockModalX = x;
+        lockModalY = y;
+        lockModalW = w;
+        lockModalH = h;
+        g.fill(x + 3, y + 3, x + w + 3, y + h + 3, 0x88000000);
+        g.fill(x, y, x + w, y + h, 0xFF0E131D);
+        border(g, x, y, w, h, GOLD);
+
+        g.drawString(this.font, Messages.get("studio.lock.modal_title"), x + 12, y + 10, GOLD, false);
+        String ownerSuffix = lockModalWasLocked && !lockModalOwnerName.isEmpty() ? "  •  " + lockModalOwnerName : "";
+        g.drawString(this.font, trim("🔒 " + displayTarget + ownerSuffix, w - 24), x + 12, y + 23, MUTED, false);
+        g.fill(x + 10, y + 35, x + w - 10, y + 36, EDGE);
+
+        String[] titleKeys = {
+                "studio.lock.perm_view",
+                "studio.lock.perm_copy",
+                "studio.lock.perm_explorer",
+                "studio.lock.perm_edit"
+        };
+        String[] descKeys = {
+                "studio.lock.perm_view_desc",
+                "studio.lock.perm_copy_desc",
+                "studio.lock.perm_explorer_desc",
+                "studio.lock.perm_edit_desc"
+        };
+        int[] masks = {
+                StudioExplorerPacket.PERM_VIEW,
+                StudioExplorerPacket.PERM_COPY,
+                StudioExplorerPacket.PERM_EXPLORER,
+                StudioExplorerPacket.PERM_EDIT
+        };
+        int toggleW = 34;
+        int toggleX = x + w - 14 - toggleW;
+        int rowY = y + 42;
+        for (int i = 0; i < 4; i++) {
+            lockToggleY[i] = rowY;
+            boolean on = (lockModalPerms & masks[i]) != 0;
+            boolean hot = hover(mx, my, x + 8, rowY, w - 16, 26);
+            g.fill(x + 10, rowY, x + w - 10, rowY + 25, hot ? 0xFF172030 : 0xFF121824);
+            border(g, x + 10, rowY, w - 20, 25, on ? withAlpha(GREEN, 0.45f) : (hot ? EDGE_HOT : EDGE));
+
+            String lbl = Messages.get(titleKeys[i]);
+            String desc = Messages.get(descKeys[i]);
+            g.drawString(this.font, trim(lbl, toggleX - x - 20), x + 16, rowY + 4, on ? TEXT : 0xFFCBD5E1, false);
+            g.drawString(this.font, trim(desc, toggleX - x - 20), x + 16, rowY + 14, MUTED, false);
+
+            // Тумблер ON/OFF справа
+            int swY = rowY + 6;
+            g.fill(toggleX, swY, toggleX + toggleW, swY + 13, on ? 0xFF184A32 : 0xFF2B1A20);
+            border(g, toggleX, swY, toggleW, 13, on ? GREEN : 0xFFE55050);
+            int knobX = on ? (toggleX + toggleW - 11) : (toggleX + 2);
+            g.fill(knobX, swY + 2, knobX + 9, swY + 11, on ? GREEN : 0xFFFF8E96);
+            String stTxt = on ? "ON" : "OFF";
+            int stTxX = on ? (toggleX + 3) : (toggleX + 13);
+            g.drawString(this.font, stTxt, stTxX, swY + 3, on ? 0xFFB8F5D4 : 0xFFFFC4C8, false);
+            rowY += 29;
+        }
+
+        int btnY = y + h - 26;
+        lockSaveY = btnY;
+        lockUnlockY = btnY;
+        lockCancelY = btnY;
+        String saveLbl = lockModalWasLocked ? Messages.get("studio.ok") : Messages.get("studio.lock.lock");
+        lockSaveW = Math.max(76, this.font.width(saveLbl) + 18);
+        lockSaveX = x + 12;
+        boolean saveHot = hover(mx, my, lockSaveX, lockSaveY, lockSaveW, 18);
+        g.fill(lockSaveX, lockSaveY, lockSaveX + lockSaveW, lockSaveY + 18, saveHot ? 0xFF284838 : 0xFF1C3227);
+        border(g, lockSaveX, lockSaveY, lockSaveW, 18, GREEN);
+        g.drawString(this.font, saveLbl, lockSaveX + (lockSaveW - this.font.width(saveLbl)) / 2, lockSaveY + 5, 0xFFEAFBF1, false);
+
+        if (lockModalWasLocked) {
+            String unlLbl = Messages.get("studio.lock.unlock");
+            lockUnlockW = Math.max(84, this.font.width(unlLbl) + 16);
+            lockUnlockX = lockSaveX + lockSaveW + 8;
+            boolean unlHot = hover(mx, my, lockUnlockX, lockUnlockY, lockUnlockW, 18);
+            g.fill(lockUnlockX, lockUnlockY, lockUnlockX + lockUnlockW, lockUnlockY + 18, unlHot ? 0xFF4A2528 : 0xFF331B1E);
+            border(g, lockUnlockX, lockUnlockY, lockUnlockW, 18, RED);
+            g.drawString(this.font, unlLbl, lockUnlockX + (lockUnlockW - this.font.width(unlLbl)) / 2, lockUnlockY + 5, 0xFFFFD0D4, false);
+        } else {
+            lockUnlockW = 0;
+        }
+
+        String cancelLbl = Messages.get("studio.ask.no");
+        lockCancelW = Math.max(58, this.font.width(cancelLbl) + 16);
+        lockCancelX = x + w - 12 - lockCancelW;
+        boolean canHot = hover(mx, my, lockCancelX, lockCancelY, lockCancelW, 18);
+        g.fill(lockCancelX, lockCancelY, lockCancelX + lockCancelW, lockCancelY + 18, canHot ? 0xFF252D3D : 0xFF191F2C);
+        border(g, lockCancelX, lockCancelY, lockCancelW, 18, EDGE_HOT);
+        g.drawString(this.font, cancelLbl, lockCancelX + (lockCancelW - this.font.width(cancelLbl)) / 2, lockCancelY + 5, TEXT, false);
     }
 
     private void renderAsk(GuiGraphics g, int mx, int my) {

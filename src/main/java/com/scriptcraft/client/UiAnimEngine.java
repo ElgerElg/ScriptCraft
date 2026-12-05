@@ -1,374 +1,683 @@
 package com.scriptcraft.client;
 
 import com.mojang.math.Axis;
+import com.scriptcraft.screen.ScreenElement;
+import com.scriptcraft.screen.ScreenMeta;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Единый клиентский движок плавных 60–240 FPS UI-анимаций для GUI (open screen), HUD (create hud)
- * и предпросмотра в Studio GUI Editor. Работает одинаково чисто и для Vanilla, и для NanoVG.
+ * Централизованный клиентский движок плавных анимаций для GUI-экранов и HUD-элементов (v1.2.3).
+ * Работает поверх любого рендерера (Vanilla и NanoVG): вычисляет плавный matrix-трансформ
+ * (смещение, масштаб, поворот, альфа) и рисует пост-эффекты (свечение, блик, рамку, подчёркивание, тень).
  */
-@OnlyIn(Dist.CLIENT)
 public final class UiAnimEngine {
-    public static final List<String> HOVER_ANIMS = List.of(
-            "none", "scale", "lift", "slide_right", "slide_left", "glow", "shimmer", "bounce", "shake", "tilt", "pulse", "underline"
-    );
-    public static final List<String> ENTER_ANIMS = List.of(
-            "none", "fade", "pop", "slide_up", "slide_down", "slide_left", "slide_right"
-    );
-    public static final List<String> IDLE_ANIMS = List.of(
-            "none", "float", "pulse", "glow", "shimmer", "sway"
-    );
-    public static final List<String> LIST_ANIMS = List.of(
-            "none", "glide", "accent_bar", "wave", "shimmer", "pop"
-    );
-
-    private static final class HoverState {
-        float t;
-        boolean wasHovered;
-        long enterMs;
-        long lastFrameNs;
-    }
-
-    public static final class ListGlideState {
-        public float curX;
-        public float curY;
-        public float curW;
-        public float curH;
-        public float alpha;
-        public boolean initialized;
-        public int lastHoveredIdx = -1;
-        public long rowEnterMs;
-        public long lastFrameNs;
-        public final Map<Integer, Float> rowOffsets = new HashMap<>();
-    }
-
-    public record Transform(float dx, float dy, float scale, float rotDeg, float alpha, float hoverT, float hoverElapsedSec) {
-        public static final Transform IDENTITY = new Transform(0f, 0f, 1f, 0f, 1f, 0f, 0f);
-
-        public boolean hasMatrix() {
-            return Math.abs(dx) > 0.02f || Math.abs(dy) > 0.02f
-                    || Math.abs(scale - 1f) > 0.001f || Math.abs(rotDeg) > 0.02f;
-        }
-    }
-
-    private static final Map<String, HoverState> HOVER_STATES = new HashMap<>();
-    private static final Map<String, ListGlideState> LIST_STATES = new HashMap<>();
-    private static final Map<String, Long> ENTER_TIMES = new HashMap<>();
 
     private UiAnimEngine() {
     }
 
-    public static void clearScreenStates(String prefix) {
-        HOVER_STATES.keySet().removeIf(k -> k.startsWith(prefix));
-        LIST_STATES.keySet().removeIf(k -> k.startsWith(prefix));
-        ENTER_TIMES.keySet().removeIf(k -> k.startsWith(prefix));
+    public static final int DEFAULT_IN_MS = 320;
+    public static final int DEFAULT_OUT_MS = 260;
+    public static final int DEFAULT_HOVER_MS = 130;
+
+    public static final List<String> HOVER_ANIMS = List.of(
+            "none", "scale", "lift", "slide_right", "slide_left", "slide_up", "slide_down",
+            "glow", "border_glow", "shimmer", "bounce", "shake", "tilt", "pulse",
+            "underline", "rubber", "wobble", "flash"
+    );
+    public static final List<String> ENTER_ANIMS = List.of(
+            "none", "fade", "pop", "slide_up", "slide_down", "slide_left", "slide_right",
+            "zoom_in", "zoom_out", "bounce_in", "flip_in", "rotate_in", "expand_x", "expand_y"
+    );
+    public static final List<String> EXIT_ANIMS = List.of(
+            "none", "fade_out", "shrink", "fly_up", "fly_down", "fly_left", "fly_right",
+            "zoom_out", "rotate_out", "collapse"
+    );
+    public static final List<String> IDLE_ANIMS = List.of(
+            "none", "float", "pulse", "glow", "shimmer", "sway", "breathe", "spin", "jitter"
+    );
+    public static final List<String> LIST_ANIMS = List.of(
+            "none", "glide", "accent_bar", "wave", "shimmer", "pop", "slide_indent", "glow_row"
+    );
+    public static final List<String> EASINGS = List.of(
+            "ease_out", "spring", "smooth", "bounce", "linear"
+    );
+
+    public record AnimConfig(
+            String hoverAnim,
+            String enterAnim,
+            String exitAnim,
+            String idleAnim,
+            int inMs,
+            int outMs,
+            int hoverMs,
+            int delayMs,
+            float amp,
+            String ease
+    ) {
+        public static AnimConfig from(ScreenElement el) {
+            return new AnimConfig(
+                    ScreenMeta.hoverAnim(el),
+                    ScreenMeta.enterAnim(el),
+                    ScreenMeta.exitAnim(el),
+                    ScreenMeta.idleAnim(el),
+                    ScreenMeta.animInMs(el),
+                    ScreenMeta.animOutMs(el),
+                    ScreenMeta.animHoverMs(el),
+                    ScreenMeta.animDelayMs(el),
+                    ScreenMeta.animAmp(el),
+                    ScreenMeta.animEase(el)
+            );
+        }
+
+        public boolean isEmpty() {
+            return (hoverAnim == null || hoverAnim.isEmpty())
+                    && (enterAnim == null || enterAnim.isEmpty())
+                    && (exitAnim == null || exitAnim.isEmpty())
+                    && (idleAnim == null || idleAnim.isEmpty())
+                    && delayMs <= 0;
+        }
     }
 
-    public static void resetEnterTime(String prefix) {
-        ENTER_TIMES.keySet().removeIf(k -> k.startsWith(prefix));
+    public record Transform(
+            float dx,
+            float dy,
+            float scale,
+            float scaleX,
+            float scaleY,
+            float rotDeg,
+            float alpha,
+            float hoverT,
+            float enterT,
+            float idlePhase,
+            float amp
+    ) {
+        public static final Transform IDENTITY = new Transform(0f, 0f, 1f, 1f, 1f, 0f, 1f, 0f, 1f, 0f, 1f);
+
+        public Transform(float dx, float dy, float scale, float rotDeg, float alpha,
+                         float hoverT, float enterT, float idlePhase) {
+            this(dx, dy, scale, 1f, 1f, rotDeg, alpha, hoverT, enterT, idlePhase, 1f);
+        }
+
+        public boolean hasMatrix() {
+            return Math.abs(dx) > 0.01f || Math.abs(dy) > 0.01f
+                    || Math.abs(scale - 1f) > 0.001f
+                    || Math.abs(scaleX - 1f) > 0.001f
+                    || Math.abs(scaleY - 1f) > 0.001f
+                    || Math.abs(rotDeg) > 0.01f;
+        }
+    }
+
+    private static final class ElemState {
+        float hoverT;
+        long hoverStartedMs;
+        boolean wasHovered;
+        long enterStartMs;
+        long lastSeenNs;
+    }
+
+    public static final class ListGlideState {
+        public int hoveredIdx = -1;
+        public float curX, curY, curW, curH, alpha;
+        public boolean initialized;
+        public long rowEnterMs;
+        public long lastSeenNs;
+        public final Map<Integer, Float> rowOffsets = new ConcurrentHashMap<>();
+    }
+
+    private static final Map<String, ElemState> ELEM_STATES = new ConcurrentHashMap<>();
+    private static final Map<String, ListGlideState> LIST_STATES = new ConcurrentHashMap<>();
+
+    public static void resetEnterTime(String key) {
+        ElemState st = ELEM_STATES.get(key);
+        if (st != null) {
+            st.enterStartMs = System.currentTimeMillis();
+        }
+    }
+
+    public static void clearScreenStates(String prefix) {
+        ELEM_STATES.keySet().removeIf(k -> k.startsWith(prefix));
+        LIST_STATES.keySet().removeIf(k -> k.startsWith(prefix));
     }
 
     public static String normalizeHover(String raw) {
-        if (raw == null || raw.isBlank()) return "";
+        if (raw == null) return "";
         String s = raw.strip().toLowerCase(Locale.ROOT).replace('-', '_');
-        if (s.equals("off") || s.equals("none")) return "";
+        if ("off".equals(s) || "none".equals(s)) return "";
         return HOVER_ANIMS.contains(s) ? s : "";
     }
 
     public static String normalizeEnter(String raw) {
-        if (raw == null || raw.isBlank()) return "";
+        if (raw == null) return "";
         String s = raw.strip().toLowerCase(Locale.ROOT).replace('-', '_');
-        if (s.equals("off") || s.equals("none")) return "";
+        if ("off".equals(s) || "none".equals(s)) return "";
         return ENTER_ANIMS.contains(s) ? s : "";
     }
 
-    public static String normalizeIdle(String raw) {
-        if (raw == null || raw.isBlank()) return "";
+    public static String normalizeExit(String raw) {
+        if (raw == null) return "";
         String s = raw.strip().toLowerCase(Locale.ROOT).replace('-', '_');
-        if (s.equals("off") || s.equals("none")) return "";
+        if ("off".equals(s) || "none".equals(s)) return "";
+        return EXIT_ANIMS.contains(s) ? s : "";
+    }
+
+    public static String normalizeIdle(String raw) {
+        if (raw == null) return "";
+        String s = raw.strip().toLowerCase(Locale.ROOT).replace('-', '_');
+        if ("off".equals(s) || "none".equals(s)) return "";
         return IDLE_ANIMS.contains(s) ? s : "";
     }
 
     public static String normalizeList(String raw) {
-        if (raw == null || raw.isBlank()) return "";
+        if (raw == null) return "";
         String s = raw.strip().toLowerCase(Locale.ROOT).replace('-', '_');
-        if (s.equals("off") || s.equals("none")) return "";
+        if ("off".equals(s) || "none".equals(s)) return "";
         return LIST_ANIMS.contains(s) ? s : "";
     }
 
-    public static String nextIn(List<String> list, String current) {
-        String cur = (current == null || current.isEmpty()) ? "none" : current;
-        int idx = list.indexOf(cur);
-        String next = list.get((idx + 1) % list.size());
-        return "none".equals(next) ? "" : next;
+    public static String normalizeEase(String raw) {
+        if (raw == null) return "";
+        String s = raw.strip().toLowerCase(Locale.ROOT).replace('-', '_');
+        if ("default".equals(s) || "ease_out".equals(s) || s.isEmpty()) return "";
+        return EASINGS.contains(s) ? s : "";
     }
 
     public static Transform compute(String key, String hoverAnim, String enterAnim, String idleAnim,
                                     boolean hovered, long nowMs, long nowNs) {
+        return compute(key, hoverAnim, enterAnim, "", idleAnim, hovered,
+                false, 0L, DEFAULT_IN_MS, DEFAULT_OUT_MS, DEFAULT_HOVER_MS, 0, 1.0f, "",
+                nowMs, nowNs);
+    }
+
+    public static Transform compute(String key, AnimConfig cfg, boolean hovered,
+                                    boolean exiting, long elapsedExitMs, long nowMs, long nowNs) {
+        return compute(key, cfg.hoverAnim(), cfg.enterAnim(), cfg.exitAnim(), cfg.idleAnim(),
+                hovered, exiting, elapsedExitMs,
+                cfg.inMs(), cfg.outMs(), cfg.hoverMs(), cfg.delayMs(), cfg.amp(), cfg.ease(),
+                nowMs, nowNs);
+    }
+
+    public static Transform compute(String key,
+                                    String hoverAnim, String enterAnim, String exitAnim, String idleAnim,
+                                    boolean hovered, boolean exiting, long elapsedExitMs,
+                                    int inMs, int outMs, int hoverMs, int delayMs, float rawAmp, String ease,
+                                    long nowMs, long nowNs) {
         boolean hasHover = hoverAnim != null && !hoverAnim.isEmpty();
         boolean hasEnter = enterAnim != null && !enterAnim.isEmpty();
+        boolean hasExit = exiting && exitAnim != null && !exitAnim.isEmpty();
         boolean hasIdle = idleAnim != null && !idleAnim.isEmpty();
-        if (!hasHover && !hasEnter && !hasIdle) {
+        float amp = clamp01Range(rawAmp <= 0f ? 1f : rawAmp, 0.1f, 3.0f);
+        if (!hasHover && !hasEnter && !hasExit && !hasIdle && delayMs <= 0) {
             return Transform.IDENTITY;
         }
 
-        float dx = 0f, dy = 0f, scale = 1f, rot = 0f, alpha = 1f;
-        float hoverT = 0f;
-        float hoverSec = 0f;
+        ElemState st = ELEM_STATES.computeIfAbsent(key, k -> {
+            ElemState s = new ElemState();
+            s.enterStartMs = nowMs;
+            s.lastSeenNs = nowNs;
+            return s;
+        });
 
-        if (hasHover) {
-            HoverState st = HOVER_STATES.computeIfAbsent(key, k -> new HoverState());
-            float dt = st.lastFrameNs == 0L ? 0.016f : Math.max(0.001f, Math.min(0.08f, (nowNs - st.lastFrameNs) * 1e-9f));
-            st.lastFrameNs = nowNs;
-            if (hovered && !st.wasHovered) {
-                st.enterMs = nowMs;
-            }
-            st.wasHovered = hovered;
-            float target = hovered ? 1f : 0f;
-            float factor = 1f - (float) Math.exp(-16.0 * dt);
-            st.t += (target - st.t) * factor;
-            if (Math.abs(st.t - target) < 0.002f) st.t = target;
-            hoverT = st.t;
-            hoverSec = Math.max(0f, (nowMs - st.enterMs) / 1000f);
+        float dt = st.lastSeenNs == 0L ? 0.016f
+                : Math.max(0.001f, Math.min(0.06f, (nowNs - st.lastSeenNs) / 1_000_000_000f));
+        if ((nowNs - st.lastSeenNs) > 400_000_000L && st.lastSeenNs != 0L) {
+            st.enterStartMs = nowMs;
+            st.hoverT = 0f;
+        }
+        st.lastSeenNs = nowNs;
 
+        if (hovered && !st.wasHovered) {
+            st.hoverStartedMs = nowMs;
+        }
+        st.wasHovered = hovered;
+
+        float hoverRate = 1000f / Math.max(20, hoverMs > 0 ? hoverMs : DEFAULT_HOVER_MS);
+        float hoverTarget = (hovered && hasHover && !exiting) ? 1f : 0f;
+        st.hoverT = stepExp(st.hoverT, hoverTarget, dt, hoverRate);
+        float ht = st.hoverT;
+        float easedHt = applyEase(ht, ease);
+
+        float dx = 0f, dy = 0f, scale = 1f, scaleX = 1f, scaleY = 1f, rot = 0f, alpha = 1f;
+
+        // 1. Hover transform
+        if (hasHover && ht > 0.001f) {
+            float hoverElapsed = (nowMs - st.hoverStartedMs) / 1000f;
             switch (hoverAnim) {
-                case "scale" -> scale *= 1f + 0.06f * hoverT;
-                case "lift" -> dy -= 3.2f * hoverT;
-                case "slide_right" -> dx += 4.5f * hoverT;
-                case "slide_left" -> dx -= 4.5f * hoverT;
+                case "scale" -> scale += 0.07f * amp * easedHt;
+                case "lift" -> {
+                    dy -= 2.5f * amp * easedHt;
+                    scale += 0.025f * amp * easedHt;
+                }
+                case "slide_right" -> dx += 4.5f * amp * easedHt;
+                case "slide_left" -> dx -= 4.5f * amp * easedHt;
+                case "slide_up" -> dy -= 3.5f * amp * easedHt;
+                case "slide_down" -> dy += 3.5f * amp * easedHt;
                 case "bounce" -> {
-                    if (hoverT > 0.01f) {
-                        float osc = (float) (Math.sin(hoverSec * 15.0) * Math.exp(-hoverSec * 4.8));
-                        scale *= 1f + 0.04f * hoverT + 0.09f * osc * hoverT;
-                    }
+                    float w = (float) Math.abs(Math.sin(hoverElapsed * 7.2)) * ht;
+                    dy -= 4.5f * amp * w;
+                    scale += 0.03f * amp * w;
                 }
                 case "shake" -> {
-                    if (hovered && hoverSec < 0.45f) {
-                        dx += (float) (Math.sin(hoverSec * 52.0) * 2.6 * Math.exp(-hoverSec * 7.5));
-                    }
+                    float decay = Math.max(0f, 1f - hoverElapsed * 1.9f) * ht;
+                    dx += (float) Math.sin(hoverElapsed * 44f) * 3.5f * amp * decay;
                 }
-                case "tilt" -> {
-                    rot += 2.5f * hoverT;
-                    scale *= 1f + 0.035f * hoverT;
-                }
+                case "tilt" -> rot += 3.2f * amp * easedHt;
                 case "pulse" -> {
-                    if (hoverT > 0.01f) {
-                        float p = (float) Math.sin(hoverSec * 5.2);
-                        scale *= 1f + (0.03f + 0.025f * p) * hoverT;
-                    }
+                    float p = 0.5f + 0.5f * (float) Math.sin(nowMs / 170.0);
+                    scale += (0.04f + 0.045f * p) * amp * ht;
                 }
-                default -> {
-                    // glow, shimmer, underline рисуются поверх в drawPostOverlay
+                case "rubber" -> {
+                    float t = Math.min(1f, hoverElapsed * 1.6f);
+                    float w = (float) Math.sin(t * Math.PI * 3.0) * (1f - t) * ht;
+                    scaleX += 0.14f * amp * w;
+                    scaleY -= 0.10f * amp * w;
                 }
+                case "wobble" -> {
+                    float t = Math.min(1f, hoverElapsed * 1.8f);
+                    float w = (float) Math.sin(t * Math.PI * 3.5) * (1f - t) * ht;
+                    rot += 5.0f * amp * w;
+                    dx += 3.0f * amp * w;
+                }
+                case "glow", "border_glow", "shimmer", "underline", "flash" -> scale += 0.02f * amp * easedHt;
             }
         }
 
-        if (hasEnter) {
-            long startMs = ENTER_TIMES.computeIfAbsent(key, k -> nowMs);
-            float p = Math.max(0f, Math.min(1f, (nowMs - startMs) / 300f));
-            if (p < 1f) {
-                float easeOut = 1f - (1f - p) * (1f - p) * (1f - p);
+        // 2. Entrance animation
+        float enterT = 1f;
+        long sinceStart = nowMs - st.enterStartMs;
+        if (delayMs > 0 && sinceStart < delayMs) {
+            enterT = 0f;
+            alpha = 0f;
+        } else if (hasEnter) {
+            float dur = Math.max(40f, inMs > 0 ? inMs : DEFAULT_IN_MS);
+            float raw = Math.min(1f, Math.max(0f, (sinceStart - delayMs) / dur));
+            enterT = raw;
+            if (raw < 1f) {
+                float e = applyEase(raw, ease);
+                float inv = 1f - e;
                 switch (enterAnim) {
-                    case "fade" -> alpha *= easeOut;
+                    case "fade" -> alpha *= clamp01(e);
                     case "pop" -> {
-                        float c1 = 1.70158f;
-                        float c3 = c1 + 1f;
-                        float back = 1f + c3 * (float) Math.pow(p - 1f, 3) + c1 * (float) Math.pow(p - 1f, 2);
-                        scale *= 0.78f + 0.22f * back;
-                        alpha *= Math.min(1f, p * 2.2f);
+                        float sp = easeOutBack(raw);
+                        alpha *= Math.min(1f, raw * 2.5f);
+                        scale *= (0.72f + 0.28f * sp);
                     }
                     case "slide_up" -> {
-                        dy += (1f - easeOut) * 18f;
-                        alpha *= easeOut;
+                        alpha *= clamp01(e);
+                        dy += 18f * amp * inv;
                     }
                     case "slide_down" -> {
-                        dy -= (1f - easeOut) * 18f;
-                        alpha *= easeOut;
+                        alpha *= clamp01(e);
+                        dy -= 18f * amp * inv;
                     }
                     case "slide_left" -> {
-                        dx += (1f - easeOut) * 24f;
-                        alpha *= easeOut;
+                        alpha *= clamp01(e);
+                        dx += 24f * amp * inv;
                     }
                     case "slide_right" -> {
-                        dx -= (1f - easeOut) * 24f;
-                        alpha *= easeOut;
+                        alpha *= clamp01(e);
+                        dx -= 24f * amp * inv;
+                    }
+                    case "zoom_in" -> {
+                        alpha *= clamp01(e);
+                        scale *= Math.max(0.05f, 1f - 0.65f * inv);
+                    }
+                    case "zoom_out" -> {
+                        alpha *= clamp01(e);
+                        scale *= (1f + 0.55f * amp * inv);
+                    }
+                    case "bounce_in" -> {
+                        float b = easeOutBounce(raw);
+                        alpha *= Math.min(1f, raw * 2.8f);
+                        scale *= (0.45f + 0.55f * b);
+                    }
+                    case "flip_in" -> {
+                        alpha *= Math.min(1f, raw * 2.4f);
+                        scaleX *= Math.max(0.05f, e);
+                    }
+                    case "rotate_in" -> {
+                        alpha *= clamp01(e);
+                        scale *= (0.6f + 0.4f * e);
+                        rot -= 22f * amp * inv;
+                    }
+                    case "expand_x" -> {
+                        alpha *= Math.min(1f, raw * 2.6f);
+                        scaleX *= Math.max(0.04f, e);
+                    }
+                    case "expand_y" -> {
+                        alpha *= Math.min(1f, raw * 2.6f);
+                        scaleY *= Math.max(0.04f, e);
                     }
                 }
             }
         }
 
-        if (hasIdle) {
-            double sec = nowNs * 1e-9;
-            switch (idleAnim) {
-                case "float" -> dy += (float) Math.sin(sec * 2.6) * 2.4f;
-                case "pulse" -> scale *= 1f + (float) Math.sin(sec * 3.0) * 0.028f;
-                case "sway" -> rot += (float) Math.sin(sec * 2.2) * 2.1f;
-                default -> {
-                    // glow, shimmer рисуются в drawPostOverlay
+        // 3. Exit / Fly-out animation
+        if (hasExit) {
+            float durOut = Math.max(40f, outMs > 0 ? outMs : DEFAULT_OUT_MS);
+            float rawOut = Math.min(1f, Math.max(0f, elapsedExitMs / durOut));
+            float p = applyEase(rawOut, ease);
+            switch (exitAnim) {
+                case "fade_out" -> alpha *= clamp01(1f - p);
+                case "shrink" -> {
+                    alpha *= clamp01(1f - p * 1.05f);
+                    scale *= Math.max(0.05f, 1f - 0.72f * p);
+                }
+                case "fly_up" -> {
+                    alpha *= clamp01(1f - p);
+                    dy -= 24f * amp * p;
+                }
+                case "fly_down" -> {
+                    alpha *= clamp01(1f - p);
+                    dy += 24f * amp * p;
+                }
+                case "fly_left" -> {
+                    alpha *= clamp01(1f - p);
+                    dx -= 30f * amp * p;
+                }
+                case "fly_right" -> {
+                    alpha *= clamp01(1f - p);
+                    dx += 30f * amp * p;
+                }
+                case "zoom_out" -> {
+                    alpha *= clamp01(1f - p);
+                    scale *= (1f + 0.55f * amp * p);
+                }
+                case "rotate_out" -> {
+                    alpha *= clamp01(1f - p);
+                    scale *= Math.max(0.1f, 1f - 0.5f * p);
+                    rot += 24f * amp * p;
+                }
+                case "collapse" -> {
+                    alpha *= clamp01(1f - p * 1.15f);
+                    scaleY *= Math.max(0.02f, 1f - p);
                 }
             }
         }
 
-        return new Transform(dx, dy, scale, rot, Math.max(0f, Math.min(1f, alpha)), hoverT, hoverSec);
+        // 4. Continuous idle loop
+        float idlePhase = (float) ((nowMs % 60000L) / 1000.0);
+        if (hasIdle && !exiting) {
+            switch (idleAnim) {
+                case "float" -> dy += (float) Math.sin(idlePhase * 2.4) * 2.2f * amp;
+                case "pulse" -> {
+                    float s = 0.5f + 0.5f * (float) Math.sin(idlePhase * 3.1);
+                    scale += s * 0.045f * amp;
+                }
+                case "sway" -> rot += (float) Math.sin(idlePhase * 1.9) * 2.4f * amp;
+                case "breathe" -> {
+                    float s = 0.5f + 0.5f * (float) Math.sin(idlePhase * 1.8);
+                    scale += s * 0.035f * amp;
+                    alpha *= (0.84f + 0.16f * s);
+                }
+                case "spin" -> rot += (idlePhase * 70f * amp) % 360f;
+                case "jitter" -> {
+                    dx += (float) Math.sin(idlePhase * 37.0) * 1.1f * amp;
+                    dy += (float) Math.cos(idlePhase * 43.0) * 1.1f * amp;
+                }
+                default -> {
+                }
+            }
+        }
+
+        return new Transform(dx, dy, scale, scaleX, scaleY, rot, Math.max(0f, Math.min(1f, alpha)), ht, enterT, idlePhase, amp);
+    }
+
+    /** Генерирует плавный зацикленный Transform для всплывающего окна превью в редакторе. */
+    public static Transform previewTransform(String cat, String animName, float ampRaw, String ease,
+                                             int inMs, int outMs, int hoverMs, long nowMs) {
+        if (animName == null || animName.isEmpty() || "none".equals(animName)) {
+            return Transform.IDENTITY;
+        }
+        float amp = clamp01Range(ampRaw <= 0f ? 1f : ampRaw, 0.1f, 3.0f);
+        if ("ease".equals(cat)) {
+            long period = 1200L;
+            long mod = nowMs % period;
+            float raw = Math.min(1f, mod / 850f);
+            float e = applyEase(raw, animName);
+            return new Transform(-16f + 32f * e, 0f, 1f, 1f, 1f, 0f, 1f, 1f, e, raw, amp);
+        }
+        if ("hover".equals(cat)) {
+            long dur = Math.max(200L, hoverMs > 0 ? hoverMs : 130);
+            long period = Math.max(1150L, dur * 2 + 500L);
+            long mod = nowMs % period;
+            boolean active = mod > 220L && mod < (period - 240L);
+            return compute("pv:hover:" + animName, animName, "", "", "", active,
+                    false, 0L, inMs, outMs, hoverMs, 0, amp, ease, nowMs, nowMs * 1_000_000L);
+        }
+        if ("enter".equals(cat)) {
+            int effIn = Math.max(120, Math.min(2000, inMs > 0 ? inMs : DEFAULT_IN_MS));
+            long period = effIn + 650L;
+            long mod = nowMs % period;
+            String key = "pv:enter:" + animName;
+            ElemState st = ELEM_STATES.get(key);
+            if (st == null || mod < 45L || (nowMs - st.enterStartMs) >= period) {
+                if (st == null) {
+                    compute(key, "", animName, "", "", false, false, 0L, effIn, outMs, hoverMs, 0, amp, ease, nowMs, nowMs * 1_000_000L);
+                    st = ELEM_STATES.get(key);
+                }
+                if (st != null) st.enterStartMs = nowMs - mod;
+            }
+            return compute(key, "", animName, "", "", false, false, 0L, effIn, outMs, hoverMs, 0, amp, ease, nowMs, nowMs * 1_000_000L);
+        }
+        if ("exit".equals(cat)) {
+            int effOut = Math.max(120, Math.min(2000, outMs > 0 ? outMs : DEFAULT_OUT_MS));
+            long period = effOut + 650L;
+            long mod = nowMs % period;
+            if (mod < 300L) {
+                return Transform.IDENTITY;
+            }
+            return compute("pv:exit:" + animName, "", "", animName, "", false,
+                    true, mod - 300L, inMs, effOut, hoverMs, 0, amp, ease, nowMs, nowMs * 1_000_000L);
+        }
+        if ("idle".equals(cat)) {
+            return compute("pv:idle:" + animName, "", "", "", animName, false,
+                    false, 0L, inMs, outMs, hoverMs, 0, amp, ease, nowMs, nowMs * 1_000_000L);
+        }
+        return Transform.IDENTITY;
     }
 
     public static void applyMatrix(GuiGraphics g, Transform tr, float cx, float cy) {
-        if (!tr.hasMatrix()) return;
+        if (tr == null || !tr.hasMatrix()) return;
         g.pose().translate(cx + tr.dx, cy + tr.dy, 0f);
-        if (Math.abs(tr.rotDeg) > 0.02f) {
+        if (Math.abs(tr.rotDeg) > 0.01f) {
             g.pose().mulPose(Axis.ZP.rotationDegrees(tr.rotDeg));
         }
-        if (Math.abs(tr.scale - 1f) > 0.001f) {
-            g.pose().scale(tr.scale, tr.scale, 1f);
+        float sx = tr.scale * tr.scaleX;
+        float sy = tr.scale * tr.scaleY;
+        if (Math.abs(sx - 1f) > 0.001f || Math.abs(sy - 1f) > 0.001f) {
+            g.pose().scale(sx, sy, 1f);
         }
         g.pose().translate(-cx, -cy, 0f);
     }
 
-    /** Поверхностные эффекты анимаций (glow / shimmer / underline / lift shadow) — работают для Vanilla и NanoVG. */
-    public static void drawPostOverlay(GuiGraphics g, String hoverAnim, String idleAnim, boolean nano,
-                                       int x, int y, int w, int h, int accentColor,
-                                       Transform tr, long nowNs) {
-        if (w <= 2 || h <= 2) return;
-        int accentRgb = (accentColor == 0 || (accentColor & 0x00FFFFFF) == 0x00FFFFFF || (accentColor & 0x00FFFFFF) == 0)
-                ? 0x38BDF8 : (accentColor & 0x00FFFFFF);
+    public static void drawPostOverlay(GuiGraphics g, String hoverAnim, String idleAnim, boolean nanoVg,
+                                       int x, int y, int w, int h, int color, Transform tr, long nowNs) {
+        if (tr == null || w <= 0 || h <= 0) return;
+        int rgb = (color == 0 || color == 0xFFFFFFFF) ? 0x38BDF8 : (color & 0x00FFFFFF);
 
-        // 1. Glow (при наведении или idle glow)
-        float glowAlpha = 0f;
-        if ("glow".equals(hoverAnim) || "pulse".equals(hoverAnim)) {
-            float wave = 0.72f + 0.28f * (float) Math.sin(nowNs * 4.5e-9);
-            glowAlpha = Math.max(glowAlpha, tr.hoverT * wave);
+        float glowA = 0f;
+        if ("glow".equals(hoverAnim) || "pulse".equals(hoverAnim) || "border_glow".equals(hoverAnim)) {
+            glowA = Math.max(glowA, tr.hoverT);
         }
         if ("glow".equals(idleAnim)) {
-            float wave = 0.35f + 0.45f * (0.5f + 0.5f * (float) Math.sin(nowNs * 2.8e-9));
-            glowAlpha = Math.max(glowAlpha, wave);
+            float pulse = 0.45f + 0.55f * (0.5f + 0.5f * (float) Math.sin(tr.idlePhase * 3.0));
+            glowA = Math.max(glowA, pulse);
         }
-        if (glowAlpha > 0.02f) {
-            int aOuter = Math.min(255, Math.round(glowAlpha * 95f));
-            int aInner = Math.min(255, Math.round(glowAlpha * 210f));
-            if (nano) {
-                NanoVgEngine.nvgStrokeRoundedRect(g, x - 1.5f, y - 1.5f, w + 3f, h + 3f, 6f, 2.0f,
-                        (aOuter << 24) | accentRgb, (aOuter << 24) | accentRgb);
-                NanoVgEngine.nvgStrokeRoundedRect(g, x - 0.5f, y - 0.5f, w + 1f, h + 1f, 5f, 1.1f,
-                        (aInner << 24) | accentRgb, (aInner << 24) | 0xFFFFFF);
+        if (glowA > 0.02f) {
+            boolean strongBorder = "border_glow".equals(hoverAnim);
+            int a = Math.min(255, Math.round(glowA * tr.alpha * (strongBorder ? 225f : 170f)));
+            if (nanoVg) {
+                NanoVgEngine.nvgStrokeRoundedRect(g, x - 1f, y - 1f, w + 2f, h + 2f,
+                        Math.min(6f, h * 0.35f), strongBorder ? 2.1f : 1.5f,
+                        (a << 24) | rgb, ((a / 2) << 24) | 0xFFFFFF);
             } else {
-                int colOut = (aOuter << 24) | accentRgb;
-                int colIn = (aInner << 24) | accentRgb;
-                drawRectBorder(g, x - 1, y - 1, w + 2, h + 2, colOut);
-                drawRectBorder(g, x, y, w, h, colIn);
+                int c = (a << 24) | rgb;
+                g.fill(x - 1, y - 1, x + w + 1, y, c);
+                g.fill(x - 1, y + h, x + w + 1, y + h + 1, c);
+                g.fill(x - 1, y, x, y + h, c);
+                g.fill(x + w, y, x + w + 1, y + h, c);
             }
         }
 
-        // 2. Lift shadow
+        if ("flash".equals(hoverAnim) && tr.hoverT > 0.05f) {
+            int fa = Math.min(180, Math.round(tr.hoverT * (1f - Math.abs(tr.hoverT - 0.5f)) * 120f * tr.alpha));
+            if (fa > 3) {
+                g.fill(x, y, x + w, y + h, (fa << 24) | 0xFFFFFF);
+            }
+        }
+
         if ("lift".equals(hoverAnim) && tr.hoverT > 0.05f) {
-            int sa = Math.min(140, Math.round(tr.hoverT * 110f));
-            if (nano) {
-                NanoVgEngine.nvgFillRoundedSolid(g, x + 2f, y + h + 1f, Math.max(2f, w - 4f), 3f, 1.5f, (sa << 24));
+            int sa = Math.min(140, Math.round(tr.hoverT * 95f * tr.alpha));
+            if (nanoVg) {
+                NanoVgEngine.nvgFillRoundedSolid(g, x + 2f, y + h + 1f, Math.max(2f, w - 4f), 3f, 1.5f, sa << 24);
             } else {
                 g.fill(x + 2, y + h + 1, x + w - 2, y + h + 3, sa << 24);
             }
         }
 
-        // 3. Underline (выдвигающаяся снизу акцентная линия)
         if ("underline".equals(hoverAnim) && tr.hoverT > 0.02f) {
-            int barW = Math.max(2, Math.round(w * tr.hoverT));
-            int bx = x + (w - barW) / 2;
-            int col = (Math.min(255, Math.round(tr.hoverT * 240f)) << 24) | accentRgb;
-            if (nano) {
-                NanoVgEngine.nvgFillRoundedSolid(g, bx, y + h - 2f, barW, 2f, 1f, col);
+            int lw = Math.max(2, Math.round(w * easeOutCubic(tr.hoverT)));
+            int lx = x + (w - lw) / 2;
+            int a = Math.min(255, Math.round(tr.hoverT * 235f * tr.alpha));
+            int c = (a << 24) | rgb;
+            if (nanoVg) {
+                NanoVgEngine.nvgFillRoundedSolid(g, lx, y + h - 1.5f, lw, 2f, 1f, c);
             } else {
-                g.fill(bx, y + h - 2, bx + barW, y + h, col);
+                g.fill(lx, y + h - 1, lx + lw, y + h + 1, c);
             }
         }
 
-        // 4. Shimmer (блик света, пробегающий по элементу)
-        float shimmerPos = -1f;
         if ("shimmer".equals(hoverAnim) && tr.hoverT > 0.1f) {
-            float p = tr.hoverElapsedSec / 0.55f;
-            if (p >= 0f && p <= 1.0f) {
-                shimmerPos = p;
+            float cycle = ((nowNs / 1_000_000L) % 900L) / 900f;
+            if (cycle <= 0.72f) {
+                drawShimmerSweep(g, x, y, w, h, cycle / 0.72f);
             }
         } else if ("shimmer".equals(idleAnim)) {
-            double cyc = (nowNs * 1e-9) % 2.8;
-            if (cyc < 0.65) {
-                shimmerPos = (float) (cyc / 0.65);
+            float cycle = ((nowNs / 1_000_000L) % 2100L) / 2100f;
+            if (cycle <= 0.42f) {
+                drawShimmerSweep(g, x, y, w, h, cycle / 0.42f);
             }
-        }
-        if (shimmerPos >= 0f && shimmerPos <= 1f) {
-            drawShimmerSweep(g, x, y, w, h, shimmerPos);
         }
     }
 
     public static void drawShimmerSweep(GuiGraphics g, int x, int y, int w, int h, float progress01) {
-        int bandW = Math.max(10, Math.min(36, w / 4));
-        int cx = x - bandW + Math.round((w + bandW * 2) * progress01);
-        int x1 = Math.max(x, cx);
-        int x2 = Math.min(x + w, cx + bandW);
-        if (x2 <= x1) return;
-        int mid = (x1 + x2) / 2;
-        g.fill(x1, y + 1, x2, y + h - 1, 0x22FFFFFF);
-        if (mid + 2 <= x2) {
-            g.fill(Math.max(x1, mid - 2), y + 1, Math.min(x2, mid + 2), y + h - 1, 0x38FFFFFF);
-        }
+        if (w <= 6 || h <= 4 || progress01 < 0f || progress01 > 1f) return;
+        g.enableScissor(x, y, x + w, y + h);
+        int bandW = Math.max(8, Math.min(26, w / 3));
+        int sx = x - bandW + Math.round((w + bandW * 2) * progress01);
+        int mid = sx + bandW / 2;
+        g.fill(sx, y, mid, y + h, 0x1EFFFFFF);
+        g.fill(mid, y, sx + bandW, y + h, 0x36FFFFFF);
+        g.disableScissor();
     }
 
-    private static void drawRectBorder(GuiGraphics g, int x, int y, int w, int h, int col) {
-        g.fill(x, y, x + w, y + 1, col);
-        g.fill(x, y + h - 1, x + w, y + h, col);
-        g.fill(x, y, x + 1, y + h, col);
-        g.fill(x + w - 1, y, x + w, y + h, col);
-    }
-
-    /** Обновляет плавно скользящий индикатор наведения для элемента list. */
     public static ListGlideState updateListGlide(String listKey, int hoveredIdx,
                                                  float targetX, float targetY, float targetW, float targetH,
                                                  long nowMs, long nowNs) {
-        ListGlideState st = LIST_STATES.computeIfAbsent(listKey, k -> new ListGlideState());
-        float dt = st.lastFrameNs == 0L ? 0.016f : Math.max(0.001f, Math.min(0.08f, (nowNs - st.lastFrameNs) * 1e-9f));
-        st.lastFrameNs = nowNs;
-        float k = 1f - (float) Math.exp(-18.0 * dt);
+        ListGlideState st = LIST_STATES.computeIfAbsent(listKey, k -> {
+            ListGlideState s = new ListGlideState();
+            s.lastSeenNs = nowNs;
+            return s;
+        });
+        float dt = st.lastSeenNs == 0L ? 0.016f
+                : Math.max(0.001f, Math.min(0.06f, (nowNs - st.lastSeenNs) / 1_000_000_000f));
+        st.lastSeenNs = nowNs;
 
-        if (hoveredIdx >= 0) {
-            if (!st.initialized || st.alpha < 0.04f) {
+        if (hoveredIdx >= 0 && targetW > 0f && targetH > 0f) {
+            if (!st.initialized || st.alpha < 0.02f) {
                 st.curX = targetX;
                 st.curY = targetY;
                 st.curW = targetW;
                 st.curH = targetH;
                 st.initialized = true;
             } else {
-                st.curX += (targetX - st.curX) * k;
-                st.curY += (targetY - st.curY) * k;
-                st.curW += (targetW - st.curW) * k;
-                st.curH += (targetH - st.curH) * k;
+                st.curX = stepExp(st.curX, targetX, dt, 18f);
+                st.curY = stepExp(st.curY, targetY, dt, 18f);
+                st.curW = stepExp(st.curW, targetW, dt, 18f);
+                st.curH = stepExp(st.curH, targetH, dt, 18f);
             }
-            if (hoveredIdx != st.lastHoveredIdx) {
-                st.lastHoveredIdx = hoveredIdx;
+            if (hoveredIdx != st.hoveredIdx) {
                 st.rowEnterMs = nowMs;
             }
-            st.alpha += (1f - st.alpha) * k;
+            st.alpha = stepExp(st.alpha, 1f, dt, 14f);
         } else {
-            st.lastHoveredIdx = -1;
-            st.alpha += (0f - st.alpha) * k;
-            if (st.alpha < 0.01f) st.alpha = 0f;
+            st.alpha = stepExp(st.alpha, 0f, dt, 12f);
+            if (st.alpha < 0.01f) st.initialized = false;
         }
+        st.hoveredIdx = hoveredIdx;
         return st;
     }
 
-    public static float stepRowOffset(ListGlideState st, int rowIdx, float targetPx, float dt) {
+    public static float stepRowOffset(ListGlideState st, int rowIdx, float targetOffset, float dt) {
+        if (st == null) return 0f;
         float cur = st.rowOffsets.getOrDefault(rowIdx, 0f);
-        float k = 1f - (float) Math.exp(-16.0 * dt);
-        cur += (targetPx - cur) * k;
-        if (Math.abs(cur) < 0.05f && targetPx == 0f) {
+        float next = stepExp(cur, targetOffset, dt, 14f);
+        if (Math.abs(next) < 0.04f && Math.abs(targetOffset) < 0.01f) {
             st.rowOffsets.remove(rowIdx);
             return 0f;
         }
-        st.rowOffsets.put(rowIdx, cur);
-        return cur;
+        st.rowOffsets.put(rowIdx, next);
+        return next;
+    }
+
+    private static float stepExp(float cur, float target, float dt, float rate) {
+        float k = 1f - (float) Math.exp(-rate * dt);
+        return cur + (target - cur) * k;
+    }
+
+    public static float applyEase(float t, String ease) {
+        t = clamp01(t);
+        if (ease == null || ease.isEmpty() || "ease_out".equals(ease)) {
+            return easeOutCubic(t);
+        }
+        return switch (ease) {
+            case "linear" -> t;
+            case "smooth" -> t * t * (3f - 2f * t);
+            case "spring" -> easeOutBack(t);
+            case "bounce" -> easeOutBounce(t);
+            default -> easeOutCubic(t);
+        };
+    }
+
+    private static float clamp01(float v) {
+        return Math.max(0f, Math.min(1f, v));
+    }
+
+    private static float clamp01Range(float v, float lo, float hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    private static float easeOutCubic(float t) {
+        float u = 1f - clamp01(t);
+        return 1f - u * u * u;
+    }
+
+    private static float easeOutBack(float t) {
+        float u = clamp01(t) - 1f;
+        float s = 1.70158f;
+        return 1f + (s + 1f) * u * u * u + s * u * u;
+    }
+
+    private static float easeOutBounce(float x) {
+        x = clamp01(x);
+        float n1 = 7.5625f;
+        float d1 = 2.75f;
+        if (x < 1f / d1) {
+            return n1 * x * x;
+        } else if (x < 2f / d1) {
+            x -= 1.5f / d1;
+            return n1 * x * x + 0.75f;
+        } else if (x < 2.5f / d1) {
+            x -= 2.25f / d1;
+            return n1 * x * x + 0.9375f;
+        } else {
+            x -= 2.625f / d1;
+            return n1 * x * x + 0.984375f;
+        }
     }
 }

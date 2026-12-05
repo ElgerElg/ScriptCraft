@@ -57,6 +57,9 @@ public class ScriptScreen extends Screen {
     private final Map<String, ActiveTween> tweens = new LinkedHashMap<>();
     private String lastHoverKey = "";
     private boolean serverClosed;
+    private long closingStartedMs = 0L;
+    private int closingMaxOutMs = 0;
+    private boolean closingAnimDone = false;
     private float uiScale = 1.0f;
     private int virtualW = 480;
     private int virtualH = 270;
@@ -509,6 +512,16 @@ public class ScriptScreen extends Screen {
         ElementRenderer.HoverTarget topHoverTarget = null;
         long nowMs = System.currentTimeMillis();
         long nowNs = System.nanoTime();
+        if (closingStartedMs > 0L && (nowMs - closingStartedMs) >= closingMaxOutMs) {
+            if (scaledCanvas) {
+                graphics.pose().popPose();
+            }
+            closingAnimDone = true;
+            super.onClose();
+            return;
+        }
+        boolean exiting = closingStartedMs > 0L;
+        long exitElapsed = exiting ? Math.max(0L, nowMs - closingStartedMs) : 0L;
         float z = 0f;
         int elIndex = 0;
         for (ScreenElement rawElement : ordered) {
@@ -532,12 +545,13 @@ public class ScriptScreen extends Screen {
                     }
                 }
             }
-            boolean hovered = ElementRenderer.isHovered(this.font, element, this.virtualW, this.virtualH, mouseX, mouseY);
-            String hoverAnim = ScreenMeta.hoverAnim(element);
-            String enterAnim = ScreenMeta.enterAnim(element);
-            String idleAnim = ScreenMeta.idleAnim(element);
+            boolean hovered = !exiting && ElementRenderer.isHovered(this.font, element, this.virtualW, this.virtualH, mouseX, mouseY);
+            UiAnimEngine.AnimConfig animCfg = UiAnimEngine.AnimConfig.from(element);
+            String hoverAnim = animCfg.hoverAnim();
+            String enterAnim = animCfg.enterAnim();
+            String idleAnim = animCfg.idleAnim();
             String animKey = "scr:" + description.title() + ":" + (tweenId.isEmpty() ? ("#" + curIdx) : tweenId);
-            UiAnimEngine.Transform uiTr = UiAnimEngine.compute(animKey, hoverAnim, enterAnim, idleAnim, hovered, nowMs, nowNs);
+            UiAnimEngine.Transform uiTr = UiAnimEngine.compute(animKey, animCfg, hovered, exiting, exitElapsed, nowMs, nowNs);
             if (uiTr.alpha() <= 0.005f) {
                 continue;
             }
@@ -1067,6 +1081,33 @@ public class ScriptScreen extends Screen {
         if ("close".equals(raw) || !meta.keepOpen()) {
             onClose();
         }
+    }
+
+    private int maxExitAnimMs() {
+        int max = 0;
+        for (ScreenElement el : ordered) {
+            if (ScreenMeta.isHidden(el)) continue;
+            if (!ScreenMeta.exitAnim(el).isEmpty()) {
+                max = Math.max(max, ScreenMeta.animOutMs(el));
+            }
+        }
+        return max;
+    }
+
+    @Override
+    public void onClose() {
+        if (closingAnimDone || closingStartedMs > 0L) {
+            closingAnimDone = true;
+            super.onClose();
+            return;
+        }
+        int maxOut = maxExitAnimMs();
+        if (maxOut > 0 && !serverClosed) {
+            closingStartedMs = System.currentTimeMillis();
+            closingMaxOutMs = maxOut;
+            return;
+        }
+        super.onClose();
     }
 
     @Override

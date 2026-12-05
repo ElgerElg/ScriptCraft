@@ -104,6 +104,15 @@ public final class StudioGuiEditor {
     private static int fontDropX, fontDropY, fontDropW;
     private static final List<HitBtn> fontDropHits = new ArrayList<>();
 
+    private static String animDropdownCat = null; // "hover" | "enter" | "exit" | "idle" | "list" | "ease"
+    private static int animDropX, animDropY, animDropW;
+    private static int animDropScroll = 0;
+    private static int animDropMaxScroll = 0;
+    private static final List<HitBtn> animDropHits = new ArrayList<>();
+    private static String animExitTestKey = "";
+    private static long animExitTestStartMs = 0L;
+    private static int animExitTestDurMs = 260;
+
     private static void writeActiveColorSlot(int argb) {
         if (argb == 0 || activeColorSlot < 0 || activeColorSlot >= COLOR_SLOT_COUNT) return;
         int norm = (argb >>> 24) == 0 ? (argb | 0xFF000000) : argb;
@@ -236,8 +245,15 @@ public final class StudioGuiEditor {
         // UI Animations (v1.1.9+)
         public String hoverAnim = "";
         public String enterAnim = "";
+        public String exitAnim = "";
         public String idleAnim = "";
         public String listAnim = "";
+        public int animInMs = UiAnimEngine.DEFAULT_IN_MS;
+        public int animOutMs = UiAnimEngine.DEFAULT_OUT_MS;
+        public int animHoverMs = UiAnimEngine.DEFAULT_HOVER_MS;
+        public int animDelayMs = 0;
+        public float animAmp = 1.0f;
+        public String animEase = "";
 
         // Box / Style properties
         public int styleBg = 0;
@@ -375,8 +391,15 @@ public final class StudioGuiEditor {
             c.fontSize = fontSize;
             c.hoverAnim = hoverAnim;
             c.enterAnim = enterAnim;
+            c.exitAnim = exitAnim;
             c.idleAnim = idleAnim;
             c.listAnim = listAnim;
+            c.animInMs = animInMs;
+            c.animOutMs = animOutMs;
+            c.animHoverMs = animHoverMs;
+            c.animDelayMs = animDelayMs;
+            c.animAmp = animAmp;
+            c.animEase = animEase;
             c.styleBg = styleBg;
             c.styleChanged = styleChanged;
             c.boxGrad = boxGrad;
@@ -1556,6 +1579,50 @@ public final class StudioGuiEditor {
                         }
                         idx += 2;
                     }
+                    case "exit_anim", "exit-anim", "close_anim", "close-anim", "out_anim", "out-anim" -> {
+                        if (idx + 1 < t.size()) {
+                            String v = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
+                            n.exitAnim = UiAnimEngine.normalizeExit(v);
+                        }
+                        idx += 2;
+                    }
+                    case "in_ms", "enter_ms", "enter-ms", "anim_in", "anim-in" -> {
+                        if (idx + 1 < t.size()) {
+                            n.animInMs = Math.max(40, Math.min(5000, parseIntSafe(t.get(idx + 1).value(), UiAnimEngine.DEFAULT_IN_MS)));
+                        }
+                        idx += 2;
+                    }
+                    case "out_ms", "exit_ms", "exit-ms", "anim_out", "anim-out" -> {
+                        if (idx + 1 < t.size()) {
+                            n.animOutMs = Math.max(40, Math.min(5000, parseIntSafe(t.get(idx + 1).value(), UiAnimEngine.DEFAULT_OUT_MS)));
+                        }
+                        idx += 2;
+                    }
+                    case "hover_ms", "hover-ms", "anim_hover", "anim-hover" -> {
+                        if (idx + 1 < t.size()) {
+                            n.animHoverMs = Math.max(20, Math.min(3000, parseIntSafe(t.get(idx + 1).value(), UiAnimEngine.DEFAULT_HOVER_MS)));
+                        }
+                        idx += 2;
+                    }
+                    case "anim_delay", "anim-delay", "delay_ms", "delay-ms" -> {
+                        if (idx + 1 < t.size()) {
+                            n.animDelayMs = Math.max(0, Math.min(5000, parseIntSafe(t.get(idx + 1).value(), 0)));
+                        }
+                        idx += 2;
+                    }
+                    case "anim_amp", "anim-amp", "anim_power", "amp" -> {
+                        if (idx + 1 < t.size()) {
+                            n.animAmp = (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(t.get(idx + 1).value(), 1.0)));
+                        }
+                        idx += 2;
+                    }
+                    case "anim_ease", "anim-ease", "easing" -> {
+                        if (idx + 1 < t.size()) {
+                            String v = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
+                            n.animEase = UiAnimEngine.normalizeEase(v);
+                        }
+                        idx += 2;
+                    }
                     case "design", "style" -> {
                         if (idx + 1 < t.size()) {
                             String d = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
@@ -2667,8 +2734,15 @@ public final class StudioGuiEditor {
         if (n.fontSize > 0) sb.append(" font_size ").append(n.fontSize);
         if (!n.hoverAnim.isEmpty() && !"none".equalsIgnoreCase(n.hoverAnim)) sb.append(" hover_anim ").append(n.hoverAnim);
         if (!n.enterAnim.isEmpty() && !"none".equalsIgnoreCase(n.enterAnim)) sb.append(" enter_anim ").append(n.enterAnim);
+        if (!n.exitAnim.isEmpty() && !"none".equalsIgnoreCase(n.exitAnim)) sb.append(" exit_anim ").append(n.exitAnim);
         if (!n.idleAnim.isEmpty() && !"none".equalsIgnoreCase(n.idleAnim)) sb.append(" idle_anim ").append(n.idleAnim);
         if ("list".equals(n.kind) && !n.listAnim.isEmpty() && !"none".equalsIgnoreCase(n.listAnim)) sb.append(" list_anim ").append(n.listAnim);
+        if (n.animInMs != UiAnimEngine.DEFAULT_IN_MS) sb.append(" in_ms ").append(n.animInMs);
+        if (n.animOutMs != UiAnimEngine.DEFAULT_OUT_MS) sb.append(" out_ms ").append(n.animOutMs);
+        if (n.animHoverMs != UiAnimEngine.DEFAULT_HOVER_MS) sb.append(" hover_ms ").append(n.animHoverMs);
+        if (n.animDelayMs > 0) sb.append(" anim_delay ").append(n.animDelayMs);
+        if (Math.abs(n.animAmp - 1.0f) >= 0.01f) sb.append(" anim_amp ").append(String.format(Locale.ROOT, "%.2f", n.animAmp));
+        if (!n.animEase.isEmpty() && !"ease_out".equalsIgnoreCase(n.animEase)) sb.append(" anim_ease ").append(n.animEase);
         if (n.scriptDisabled) sb.append(" disabled");
         if (n.scriptHidden) sb.append(" hidden");
         if ("list".equals(n.kind) && (!n.listRows.isEmpty() || n.listFrom.isEmpty())) {
@@ -2871,6 +2945,34 @@ public final class StudioGuiEditor {
         if ("list".equals(n.kind) && !n.listAnim.isEmpty() && !"none".equalsIgnoreCase(n.listAnim)) {
             if (!extra.isEmpty()) extra.append(';');
             extra.append("ls_a=").append(n.listAnim.strip());
+        }
+        if (!n.exitAnim.isEmpty() && !"none".equalsIgnoreCase(n.exitAnim)) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("ex_a=").append(n.exitAnim.strip());
+        }
+        if (n.animInMs != UiAnimEngine.DEFAULT_IN_MS) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("ai=").append(n.animInMs);
+        }
+        if (n.animOutMs != UiAnimEngine.DEFAULT_OUT_MS) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("ao=").append(n.animOutMs);
+        }
+        if (n.animHoverMs != UiAnimEngine.DEFAULT_HOVER_MS) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("ah=").append(n.animHoverMs);
+        }
+        if (n.animDelayMs > 0) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("ad=").append(n.animDelayMs);
+        }
+        if (Math.abs(n.animAmp - 1.0f) >= 0.01f) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("aa=").append(String.format(Locale.ROOT, "%.2f", n.animAmp));
+        }
+        if (!n.animEase.isEmpty() && !"ease_out".equalsIgnoreCase(n.animEase)) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("ae=").append(n.animEase.strip());
         }
         String packed = ScreenMeta.pack(n.id, n.keepOpen, n.hotkey, false, colorize(n.tooltip), extra.toString(), n.runAction);
         return switch (n.kind) {
@@ -3221,6 +3323,9 @@ public final class StudioGuiEditor {
         if (fontDropdownOpen && selectedNode() != null) {
             renderFontDropdown(g, font, selectedNode(), mx, my);
         }
+        if (animDropdownCat != null && selectedNode() != null) {
+            renderAnimDropdown(g, font, selectedNode(), mx, my);
+        }
         if (expandedField != null) {
             renderExpandedEditor(g, font, mx, my);
         }
@@ -3244,15 +3349,20 @@ public final class StudioGuiEditor {
                                              int sw, int sh, int vmx, int vmy) {
         int[] nb = nodeBounds(font, n, sw, sh);
         boolean elHot = vmx >= nb[0] && vmy >= nb[1] && vmx < nb[0] + nb[2] && vmy < nb[1] + nb[3];
-        boolean hasUiAnim = !n.hoverAnim.isEmpty() || !n.enterAnim.isEmpty() || !n.idleAnim.isEmpty();
+        String aKey = "stu:" + activeScreenIdx + ":" + n.id + ":" + n.kind + ":" + n.x + ":" + n.y;
+        boolean testExiting = aKey.equals(animExitTestKey) && !n.exitAnim.isEmpty()
+                && (System.currentTimeMillis() - animExitTestStartMs) < (long) animExitTestDurMs + 220L;
+        boolean hasUiAnim = !n.hoverAnim.isEmpty() || !n.enterAnim.isEmpty() || !n.idleAnim.isEmpty() || testExiting;
         long nowMs = System.currentTimeMillis();
         long nowNs = System.nanoTime();
         UiAnimEngine.Transform anim = UiAnimEngine.Transform.IDENTITY;
         boolean pushedAnim = false;
         boolean changedAlpha = false;
         if (hasUiAnim) {
-            String aKey = "stu:" + activeScreenIdx + ":" + n.id + ":" + n.kind + ":" + n.x + ":" + n.y;
-            anim = UiAnimEngine.compute(aKey, n.hoverAnim, n.enterAnim, n.idleAnim, elHot, nowMs, nowNs);
+            long exitEl = testExiting ? Math.min(animExitTestDurMs, Math.max(0L, nowMs - animExitTestStartMs)) : 0L;
+            anim = UiAnimEngine.compute(aKey, n.hoverAnim, n.enterAnim, n.exitAnim, n.idleAnim,
+                    elHot, testExiting, exitEl, n.animInMs, n.animOutMs, n.animHoverMs, n.animDelayMs, n.animAmp, n.animEase,
+                    nowMs, nowNs);
             if (anim.hasMatrix()) {
                 g.pose().pushPose();
                 UiAnimEngine.applyMatrix(g, anim, nb[0] + nb[2] * 0.5f, nb[1] + nb[3] * 0.5f);
@@ -4384,39 +4494,84 @@ public final class StudioGuiEditor {
             cy += 16;
         }
 
-        // UI Animations (v1.1.9)
+        // UI Animations & Select Menus (v1.2.3)
+        int dropW = Math.max(40, iw - 40);
         g.drawString(font, tr("Навед:", "Hover:"), ix, cy + 3, MUTED, false);
-        String hLbl = n.hoverAnim.isEmpty() ? tr("нет", "none") : n.hoverAnim;
-        drawDockBtn(g, font, mx, my, ix + 40, cy, Math.max(40, iw - 40), 13, hLbl, "anim:hover",
-                tr("Анимация при наведении (ЛКМ — след., Shift+ЛКМ — пред.)", "Hover animation (Click: next, Shift+Click: prev)"),
-                !n.hoverAnim.isEmpty(), inspectorHits);
+        String hLbl = (n.hoverAnim.isEmpty() ? tr("нет", "none") : n.hoverAnim) + " ▾";
+        drawDockBtn(g, font, mx, my, ix + 40, cy, dropW, 13, hLbl,
+                "anim_drop:hover:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(115, dropW),
+                tr("Выбрать анимацию при наведении (с превью при наведении)", "Select hover animation (with live preview)"),
+                !n.hoverAnim.isEmpty() || "hover".equals(animDropdownCat), inspectorHits);
         cy += 15;
 
         g.drawString(font, tr("Появл:", "Enter:"), ix, cy + 3, MUTED, false);
-        String eLbl = n.enterAnim.isEmpty() ? tr("нет", "none") : n.enterAnim;
+        String eLbl = (n.enterAnim.isEmpty() ? tr("нет", "none") : n.enterAnim) + " ▾";
         int repW = 15;
-        drawDockBtn(g, font, mx, my, ix + 40, cy, Math.max(24, iw - 40 - repW - 2), 13, eLbl, "anim:enter",
-                tr("Анимация появления при открытии экрана/HUD", "Entrance animation on screen/HUD open"),
-                !n.enterAnim.isEmpty(), inspectorHits);
+        int eDropW = Math.max(24, iw - 40 - repW - 2);
+        drawDockBtn(g, font, mx, my, ix + 40, cy, eDropW, 13, eLbl,
+                "anim_drop:enter:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(115, eDropW),
+                tr("Выбрать анимацию появления при открытии экрана/HUD", "Select entrance animation on open"),
+                !n.enterAnim.isEmpty() || "enter".equals(animDropdownCat), inspectorHits);
         drawDockBtn(g, font, mx, my, ix + iw - repW, cy, repW, 13, "▶", "anim:replay",
                 tr("Проиграть анимацию появления", "Replay entrance animation"), false, inspectorHits);
         cy += 15;
 
+        g.drawString(font, tr("Вылет:", "Exit:"), ix, cy + 3, MUTED, false);
+        String xLbl = (n.exitAnim.isEmpty() ? tr("нет", "none") : n.exitAnim) + " ▾";
+        drawDockBtn(g, font, mx, my, ix + 40, cy, eDropW, 13, xLbl,
+                "anim_drop:exit:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(115, eDropW),
+                tr("Выбрать анимацию вылета/исчезновения при закрытии экрана", "Select exit/fly-out animation on close"),
+                !n.exitAnim.isEmpty() || "exit".equals(animDropdownCat), inspectorHits);
+        drawDockBtn(g, font, mx, my, ix + iw - repW, cy, repW, 13, "◀", "anim:replay_exit",
+                tr("Проиграть анимацию вылета", "Replay exit animation"), false, inspectorHits);
+        cy += 15;
+
         g.drawString(font, tr("Цикл:", "Idle:"), ix, cy + 3, MUTED, false);
-        String iLbl = n.idleAnim.isEmpty() ? tr("нет", "none") : n.idleAnim;
-        drawDockBtn(g, font, mx, my, ix + 40, cy, Math.max(40, iw - 40), 13, iLbl, "anim:idle",
-                tr("Постоянная фоновая анимация элемента", "Continuous idle animation"),
-                !n.idleAnim.isEmpty(), inspectorHits);
+        String iLbl = (n.idleAnim.isEmpty() ? tr("нет", "none") : n.idleAnim) + " ▾";
+        drawDockBtn(g, font, mx, my, ix + 40, cy, dropW, 13, iLbl,
+                "anim_drop:idle:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(115, dropW),
+                tr("Выбрать постоянную фоновую анимацию", "Select continuous idle animation"),
+                !n.idleAnim.isEmpty() || "idle".equals(animDropdownCat), inspectorHits);
         cy += 15;
 
         if ("list".equals(n.kind)) {
             g.drawString(font, tr("Список:", "Rows:"), ix, cy + 3, MUTED, false);
-            String lLbl = n.listAnim.isEmpty() ? tr("нет", "none") : n.listAnim;
-            drawDockBtn(g, font, mx, my, ix + 40, cy, Math.max(40, iw - 40), 13, lLbl, "anim:list",
-                    tr("Плавная анимация перетекания между строками списка", "Smooth hover transition between list rows"),
-                    !n.listAnim.isEmpty(), inspectorHits);
+            String lLbl = (n.listAnim.isEmpty() ? tr("нет", "none") : n.listAnim) + " ▾";
+            drawDockBtn(g, font, mx, my, ix + 40, cy, dropW, 13, lLbl,
+                    "anim_drop:list:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(115, dropW),
+                    tr("Выбрать анимацию перетекания строк списка", "Select list row transition animation"),
+                    !n.listAnim.isEmpty() || "list".equals(animDropdownCat), inspectorHits);
             cy += 15;
         }
+
+        g.drawString(font, tr("Сглаж:", "Ease:"), ix, cy + 3, MUTED, false);
+        String easeShown = (n.animEase.isEmpty() ? "ease_out" : n.animEase) + " ▾";
+        drawDockBtn(g, font, mx, my, ix + 40, cy, dropW, 13, easeShown,
+                "anim_drop:ease:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(115, dropW),
+                tr("Кривая плавности анимации (easing)", "Animation easing curve"),
+                !n.animEase.isEmpty() || "ease".equals(animDropdownCat), inspectorHits);
+        cy += 16;
+
+        // Текстовые/числовые поля настройки длительности и силы анимации
+        int halfW = Math.max(40, (iw - 6) / 2);
+        int rxCol = ix + halfW + 6;
+        g.drawString(font, tr("Появл мс", "In ms"), ix, cy, MUTED, false);
+        g.drawString(font, tr("Вылет мс", "Out ms"), rxCol, cy, MUTED, false);
+        cy += 10;
+        drawField(g, font, mx, my, ix, cy, halfW, "animInMs", Integer.toString(n.animInMs), inspectorHits);
+        drawField(g, font, mx, my, rxCol, cy, halfW, "animOutMs", Integer.toString(n.animOutMs), inspectorHits);
+        cy += 16;
+
+        g.drawString(font, tr("Навед мс", "Hov ms"), ix, cy, MUTED, false);
+        g.drawString(font, tr("Задерж мс", "Delay ms"), rxCol, cy, MUTED, false);
+        cy += 10;
+        drawField(g, font, mx, my, ix, cy, halfW, "animHoverMs", Integer.toString(n.animHoverMs), inspectorHits);
+        drawField(g, font, mx, my, rxCol, cy, halfW, "animDelayMs", Integer.toString(n.animDelayMs), inspectorHits);
+        cy += 16;
+
+        g.drawString(font, tr("Сила:", "Amp:"), ix, cy + 3, MUTED, false);
+        drawField(g, font, mx, my, ix + 40, cy, Math.max(40, iw - 40), "animAmp", fmtNum(n.animAmp), inspectorHits);
+        cy += 16;
         return cy;
     }
 
@@ -4594,6 +4749,173 @@ public final class StudioGuiEditor {
             g.drawString(font, tag, dx + 5, iy + 3, tagCol, false);
             g.drawString(font, trimWidth(font, NanoVgEngine.shortFontLabel(fName), dw - 38), dx + 34, iy + 3, sel ? GOLD : TEXT, false);
             fontDropHits.add(new HitBtn(dx + 1, iy, dw - 2, 14, "pick_font:" + fName, null));
+        }
+    }
+
+    private static List<String> animOptionsForCat(String cat) {
+        if (cat == null) return List.of();
+        return switch (cat) {
+            case "hover" -> UiAnimEngine.HOVER_ANIMS;
+            case "enter" -> UiAnimEngine.ENTER_ANIMS;
+            case "exit" -> UiAnimEngine.EXIT_ANIMS;
+            case "idle" -> UiAnimEngine.IDLE_ANIMS;
+            case "list" -> UiAnimEngine.LIST_ANIMS;
+            case "ease" -> UiAnimEngine.EASINGS;
+            default -> List.of();
+        };
+    }
+
+    private static String currentNodeAnimForCat(GuiNode n, String cat) {
+        if (n == null || cat == null) return "";
+        return switch (cat) {
+            case "hover" -> n.hoverAnim;
+            case "enter" -> n.enterAnim;
+            case "exit" -> n.exitAnim;
+            case "idle" -> n.idleAnim;
+            case "list" -> n.listAnim;
+            case "ease" -> n.animEase.isEmpty() ? "ease_out" : n.animEase;
+            default -> "";
+        };
+    }
+
+    private static void renderAnimDropdown(GuiGraphics g, Font font, GuiNode n, int mx, int my) {
+        animDropHits.clear();
+        List<String> opts = animOptionsForCat(animDropdownCat);
+        if (opts.isEmpty()) return;
+        int vis = Math.min(10, opts.size());
+        animDropMaxScroll = Math.max(0, opts.size() - vis);
+        animDropScroll = Math.max(0, Math.min(animDropScroll, animDropMaxScroll));
+        int dw = Math.max(122, animDropW);
+        int dh = vis * 14 + 4;
+        int dx = Math.max(viewX + 4, Math.min(animDropX, viewX + viewW - dw - 4));
+        int dy = Math.max(viewY + TOP_BAR_H + 2, Math.min(animDropY, viewY + viewH - dh - 4));
+
+        g.fill(dx + 2, dy + 2, dx + dw + 2, dy + dh + 2, 0x66000000);
+        g.fill(dx, dy, dx + dw, dy + dh, 0xFA101622);
+        border(g, dx, dy, dw, dh, EDGE_HOT);
+
+        String cur = currentNodeAnimForCat(n, animDropdownCat);
+        String hoveredOpt = null;
+        int hoveredRowY = dy;
+        for (int i = 0; i < vis; i++) {
+            String opt = opts.get(animDropScroll + i);
+            int iy = dy + 2 + i * 14;
+            boolean sel = ("none".equals(opt) && cur.isEmpty()) || opt.equals(cur);
+            boolean hot = hover(mx, my, dx + 1, iy, dw - 2, 14);
+            if (hot) {
+                hoveredOpt = opt;
+                hoveredRowY = iy;
+            }
+            if (sel || hot) {
+                g.fill(dx + 2, iy, dx + dw - 2, iy + 14, sel ? ROW_SEL : ROW_HOT);
+            }
+            if (sel) {
+                g.drawString(font, "✓", dx + 5, iy + 3, GREEN, false);
+            }
+            String shown = "none".equals(opt) ? tr("нет (none)", "none") : opt;
+            g.drawString(font, trimWidth(font, shown, dw - 20), dx + 16, iy + 3, sel ? GOLD : (hot ? 0xFFFFFFFF : TEXT), false);
+            animDropHits.add(new HitBtn(dx + 1, iy, dw - 2, 14, "pick_anim:" + opt, null));
+        }
+
+        if (animDropMaxScroll > 0) {
+            int sbH = Math.max(10, Math.round((vis / (float) opts.size()) * (dh - 4)));
+            int sbY = dy + 2 + Math.round((animDropScroll / (float) animDropMaxScroll) * (dh - 4 - sbH));
+            g.fill(dx + dw - 3, sbY, dx + dw - 1, sbY + sbH, EDGE_HOT);
+        }
+
+        // Короткое всплывающее окно живого превью при наведении на вариант в селект-меню
+        if (hoveredOpt != null) {
+            int pvW = 114;
+            int pvH = 74;
+            int pvX = (dx - pvW - 6 >= viewX + 4) ? (dx - pvW - 6) : Math.min(viewX + viewW - pvW - 4, dx + dw + 6);
+            int pvY = Math.max(viewY + TOP_BAR_H + 2, Math.min(hoveredRowY - 12, viewY + viewH - pvH - 4));
+
+            g.fill(pvX + 2, pvY + 2, pvX + pvW + 2, pvY + pvH + 2, 0x77000000);
+            g.fill(pvX, pvY, pvX + pvW, pvY + pvH, 0xFA0B1019);
+            border(g, pvX, pvY, pvW, pvH, GOLD);
+            g.drawString(font, trimWidth(font, "▶ " + hoveredOpt, pvW - 10), pvX + 5, pvY + 5, GOLD, false);
+            String meta = ("exit".equals(animDropdownCat) ? n.animOutMs : n.animInMs)
+                    + "ms  x" + fmtNum(n.animAmp);
+            g.drawString(font, meta, pvX + 5, pvY + pvH - 12, MUTED, false);
+
+            long nowMs = System.currentTimeMillis();
+            long nowNs = System.nanoTime();
+            if ("list".equals(animDropdownCat)) {
+                int rx = pvX + 10;
+                int rw = pvW - 20;
+                int hoverRow = (int) ((nowMs / 420L) % 3L);
+                for (int r = 0; r < 3; r++) {
+                    int ry = pvY + 19 + r * 13;
+                    boolean act = r == hoverRow && !"none".equals(hoveredOpt);
+                    float shiftX = 0f;
+                    float sc = 1f;
+                    if (act) {
+                        if ("accent_bar".equals(hoveredOpt)) shiftX = 4f;
+                        else if ("wave".equals(hoveredOpt)) shiftX = 5f;
+                        else if ("slide_indent".equals(hoveredOpt)) shiftX = 8f;
+                        else if ("pop".equals(hoveredOpt)) sc = 1.04f;
+                    } else if (!"none".equals(hoveredOpt) && "wave".equals(hoveredOpt) && Math.abs(r - hoverRow) == 1) {
+                        shiftX = 2f;
+                    }
+                    int dRx = rx + Math.round(shiftX);
+                    int dRw = Math.max(10, rw - Math.round(shiftX));
+                    g.pose().pushPose();
+                    if (sc != 1f) {
+                        float cx = dRx + dRw * 0.5f, cy = ry + 5.5f;
+                        g.pose().translate(cx, cy, 0f);
+                        g.pose().scale(sc, sc, 1f);
+                        g.pose().translate(-cx, -cy, 0f);
+                    }
+                    g.fill(dRx, ry, dRx + dRw, ry + 11, act ? 0xFF1F3654 : 0xFF141B29);
+                    if (act) {
+                        border(g, dRx, ry, dRw, 11, "glow_row".equals(hoveredOpt) ? GOLD : ACCENT);
+                        if ("accent_bar".equals(hoveredOpt) || "wave".equals(hoveredOpt)) {
+                            g.fill(dRx + 1, ry + 1, dRx + 3, ry + 10, GOLD);
+                        }
+                        if ("shimmer".equals(hoveredOpt)) {
+                            UiAnimEngine.drawShimmerSweep(g, dRx, ry, dRw, 11, (nowMs % 420L) / 420f);
+                        }
+                    }
+                    g.drawString(font, "Row " + (r + 1), dRx + 6, ry + 2, act ? 0xFFFFFFFF : MUTED, false);
+                    g.pose().popPose();
+                }
+            } else if ("ease".equals(animDropdownCat)) {
+                int trX = pvX + 12;
+                int trW = pvW - 24;
+                int trY = pvY + 38;
+                g.fill(trX, trY, trX + trW, trY + 2, 0xFF283548);
+                float raw = Math.min(1f, (nowMs % 1150L) / 820f);
+                float e = UiAnimEngine.applyEase(raw, hoveredOpt);
+                int dotX = trX + Math.round((trW - 10) * e);
+                g.fill(dotX, trY - 4, dotX + 10, trY + 6, ACCENT);
+                border(g, dotX, trY - 4, 10, 10, GOLD);
+            } else {
+                UiAnimEngine.Transform pvTr = UiAnimEngine.previewTransform(
+                        animDropdownCat, hoveredOpt, n.animAmp, n.animEase,
+                        n.animInMs, n.animOutMs, n.animHoverMs, nowMs);
+                int bx = pvX + (pvW - 64) / 2;
+                int by = pvY + 27;
+                int bw = 64, bh = 20;
+                g.enableScissor(pvX + 2, pvY + 16, pvX + pvW - 2, pvY + pvH - 14);
+                g.pose().pushPose();
+                UiAnimEngine.applyMatrix(g, pvTr, bx + bw * 0.5f, by + bh * 0.5f);
+                float pa = pvTr.alpha();
+                if (pa < 0.995f) {
+                    com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, pa);
+                }
+                g.fill(bx, by, bx + bw, by + bh, 0xFF1F2B3E);
+                border(g, bx, by, bw, bh, ACCENT);
+                String btnTxt = tr("Тест", "Demo");
+                g.drawString(font, btnTxt, bx + (bw - font.width(btnTxt)) / 2, by + 6, TEXT, false);
+                String hvArg = "hover".equals(animDropdownCat) ? hoveredOpt : "";
+                String idArg = "idle".equals(animDropdownCat) ? hoveredOpt : "";
+                UiAnimEngine.drawPostOverlay(g, hvArg, idArg, false, bx, by, bw, bh, ACCENT, pvTr, nowNs);
+                if (pa < 0.995f) {
+                    com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                }
+                g.pose().popPose();
+                g.disableScissor();
+            }
         }
     }
 
@@ -4857,6 +5179,42 @@ public final class StudioGuiEditor {
                 }
             }
             fontDropdownOpen = false;
+            return true;
+        }
+        if (animDropdownCat != null) {
+            for (HitBtn hit : animDropHits) {
+                if (hover(mx, my, hit.x, hit.y, hit.w, hit.h) && hit.id.startsWith("pick_anim:")) {
+                    GuiNode sel = selectedNode();
+                    if (sel != null) {
+                        pushUndo();
+                        String picked = hit.id.substring("pick_anim:".length());
+                        String norm = "none".equals(picked) ? "" : picked;
+                        String aKey = "stu:" + activeScreenIdx + ":" + sel.id + ":" + sel.kind + ":" + sel.x + ":" + sel.y;
+                        switch (animDropdownCat) {
+                            case "hover" -> sel.hoverAnim = norm;
+                            case "enter" -> {
+                                sel.enterAnim = norm;
+                                UiAnimEngine.resetEnterTime(aKey);
+                            }
+                            case "exit" -> {
+                                sel.exitAnim = norm;
+                                if (!norm.isEmpty()) {
+                                    animExitTestKey = aKey;
+                                    animExitTestStartMs = System.currentTimeMillis();
+                                    animExitTestDurMs = sel.animOutMs;
+                                }
+                            }
+                            case "idle" -> sel.idleAnim = norm;
+                            case "list" -> sel.listAnim = norm;
+                            case "ease" -> sel.animEase = "ease_out".equals(picked) ? "" : picked;
+                        }
+                        syncLiveIfNeeded(doc);
+                    }
+                    animDropdownCat = null;
+                    return true;
+                }
+            }
+            animDropdownCat = null;
             return true;
         }
         if (colorPickerField != null && selectedNode() != null) {
@@ -5377,6 +5735,10 @@ public final class StudioGuiEditor {
 
     public static boolean mouseScrolled(int mx, int my, double delta) {
         int step = (int) Math.signum(delta) * -14;
+        if (animDropdownCat != null && animDropMaxScroll > 0) {
+            animDropScroll = Math.max(0, Math.min(animDropMaxScroll, animDropScroll + (delta < 0 ? 1 : -1)));
+            return true;
+        }
         if (!allPanelsHiddenTab) {
             if (inspectorDock.open && !inspectorDock.collapsed
                     && hover(mx, my, inspectorDock.x, inspectorDock.y, inspectorDock.w, inspectorDock.currentH())) {
@@ -5402,6 +5764,10 @@ public final class StudioGuiEditor {
     }
 
     public static boolean keyPressed(ScriptDocument doc, int key) {
+        if (key == GLFW.GLFW_KEY_ESCAPE && animDropdownCat != null) {
+            animDropdownCat = null;
+            return true;
+        }
         if (expandedField != null) {
             if (key == GLFW.GLFW_KEY_ESCAPE) {
                 closeExpandedEditor(doc, false);
@@ -5614,21 +5980,33 @@ public final class StudioGuiEditor {
             String sub = id.substring("anim:".length());
             String aKey = "stu:" + activeScreenIdx + ":" + sel.id + ":" + sel.kind + ":" + sel.x + ":" + sel.y;
             if ("replay".equals(sub)) {
+                animExitTestKey = "";
                 UiAnimEngine.resetEnterTime(aKey);
                 return;
             }
-            pushUndo();
-            boolean prev = Screen.hasShiftDown();
-            switch (sub) {
-                case "hover" -> sel.hoverAnim = cycleAnim(UiAnimEngine.HOVER_ANIMS, sel.hoverAnim, prev);
-                case "enter" -> {
-                    sel.enterAnim = cycleAnim(UiAnimEngine.ENTER_ANIMS, sel.enterAnim, prev);
-                    UiAnimEngine.resetEnterTime(aKey);
-                }
-                case "idle" -> sel.idleAnim = cycleAnim(UiAnimEngine.IDLE_ANIMS, sel.idleAnim, prev);
-                case "list" -> sel.listAnim = cycleAnim(UiAnimEngine.LIST_ANIMS, sel.listAnim, prev);
+            if ("replay_exit".equals(sub)) {
+                animExitTestKey = aKey;
+                animExitTestStartMs = System.currentTimeMillis();
+                animExitTestDurMs = Math.max(60, sel.animOutMs);
+                return;
             }
-            syncLiveIfNeeded(doc);
+            return;
+        }
+        if (id.startsWith("anim_drop:") && sel != null) {
+            String[] p = id.substring("anim_drop:".length()).split(":");
+            if (p.length == 4) {
+                String cat = p[0];
+                if (cat.equals(animDropdownCat)) {
+                    animDropdownCat = null;
+                } else {
+                    animDropdownCat = cat;
+                    animDropX = parseIntSafe(p[1], inspectorDock.x);
+                    animDropY = parseIntSafe(p[2], inspectorDock.y + 40);
+                    animDropW = parseIntSafe(p[3], 130);
+                    animDropScroll = 0;
+                    fontDropdownOpen = false;
+                }
+            }
             return;
         }
         if (id.startsWith("font_drop:") && sel != null) {
@@ -6438,6 +6816,11 @@ public final class StudioGuiEditor {
             case "hoverRun" -> n.hoverRun;
             case "tooltip" -> n.tooltip;
             case "hotkey" -> n.hotkey;
+            case "animInMs" -> Integer.toString(n.animInMs);
+            case "animOutMs" -> Integer.toString(n.animOutMs);
+            case "animHoverMs" -> Integer.toString(n.animHoverMs);
+            case "animDelayMs" -> Integer.toString(n.animDelayMs);
+            case "animAmp" -> fmtNum(n.animAmp);
             default -> "";
         };
     }
@@ -6567,6 +6950,11 @@ public final class StudioGuiEditor {
             }
             case "tooltip" -> n.tooltip = raw;
             case "hotkey" -> n.hotkey = raw.strip().toLowerCase(Locale.ROOT);
+            case "animInMs" -> n.animInMs = Math.max(40, Math.min(5000, parseIntSafe(raw, n.animInMs)));
+            case "animOutMs" -> n.animOutMs = Math.max(40, Math.min(5000, parseIntSafe(raw, n.animOutMs)));
+            case "animHoverMs" -> n.animHoverMs = Math.max(20, Math.min(3000, parseIntSafe(raw, n.animHoverMs)));
+            case "animDelayMs" -> n.animDelayMs = Math.max(0, Math.min(5000, parseIntSafe(raw, n.animDelayMs)));
+            case "animAmp" -> n.animAmp = (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(raw, n.animAmp)));
         }
     }
 

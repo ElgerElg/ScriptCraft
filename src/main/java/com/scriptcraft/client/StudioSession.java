@@ -377,11 +377,40 @@ public final class StudioSession {
                 doc.name.startsWith("@") ? doc.name.substring(1) : ("scripts/" + doc.name));
     }
 
+    public static StudioExplorerPacket.LockInfo findForeignLock(String rawPath, java.util.UUID selfId, int requiredPerm) {
+        StudioExplorerPacket.LockInfo lk = findLock(rawPath);
+        if (lk != null && (selfId == null || !lk.ownerId().equals(selfId)) && !lk.hasPerm(requiredPerm)) {
+            return lk;
+        }
+        return null;
+    }
+
+    public static StudioExplorerPacket.LockInfo findForeignDescendantLock(String folderPath, java.util.UUID selfId, int requiredPerm) {
+        StudioExplorerPacket.LockInfo direct = findForeignLock(folderPath, selfId, requiredPerm);
+        if (direct != null) {
+            return direct;
+        }
+        String norm = com.scriptcraft.studio.StudioExplorer.normalizeRel(folderPath);
+        String prefix = (norm.isEmpty() || "*".equals(norm)) ? "" : norm + "/";
+        for (StudioExplorerPacket.LockInfo lk : explorerLocks.values()) {
+            if ((prefix.isEmpty() || lk.path().equals(norm) || lk.path().startsWith(prefix))
+                    && (selfId == null || !lk.ownerId().equals(selfId))
+                    && !lk.hasPerm(requiredPerm)) {
+                return lk;
+            }
+        }
+        return null;
+    }
+
     public static StudioExplorerPacket.LockInfo findDocForeignLock(ScriptDocument doc, java.util.UUID selfId) {
+        return findDocForeignLock(doc, selfId, com.scriptcraft.network.StudioExplorerPacket.PERM_EDIT);
+    }
+
+    public static StudioExplorerPacket.LockInfo findDocForeignLock(ScriptDocument doc, java.util.UUID selfId, int requiredPerm) {
         if (doc == null || doc.name == null) return null;
         String rel = docRelPath(doc);
         StudioExplorerPacket.LockInfo lk = findLock(rel);
-        if (lk != null && (selfId == null || !lk.ownerId().equals(selfId))) {
+        if (lk != null && (selfId == null || !lk.ownerId().equals(selfId)) && !lk.hasPerm(requiredPerm)) {
             return lk;
         }
         return null;

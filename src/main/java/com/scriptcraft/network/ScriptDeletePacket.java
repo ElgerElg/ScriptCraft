@@ -27,7 +27,7 @@ public record ScriptDeletePacket(String name) {
                 return;
             }
             String rel = "scripts/" + com.scriptcraft.studio.StudioExplorer.normalizeRel(packet.name);
-            if (!com.scriptcraft.studio.StudioExplorer.checkWriteAllowed(player, rel, false)) {
+            if (!com.scriptcraft.studio.StudioExplorer.checkExplorerAllowed(player, rel, true)) {
                 return;
             }
             try {

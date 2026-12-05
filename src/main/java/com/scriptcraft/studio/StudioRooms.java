@@ -171,6 +171,11 @@ public final class StudioRooms {
             ScriptDataPacket.sendToClient(player, name == null ? "" : name, "", 0L, ScriptDataPacket.READ_ERROR);
             return;
         }
+        String relPath = "scripts/" + StudioExplorer.normalizeRel(name);
+        if (!StudioExplorer.checkViewAllowed(player, relPath, false)) {
+            ScriptDataPacket.sendToClient(player, name, "", 0L, ScriptDataPacket.READ_ERROR);
+            return;
+        }
         StudioExplorer.enforceDiskLocks(player.getServer());
         try {
             if (!Files.exists(ScriptPaths.resolve(name))) {
