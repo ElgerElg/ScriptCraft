@@ -255,13 +255,21 @@ public final class HudActions {
                 wz = numOr(zExpr, ctx, 0);
                 if (ctx.player() != null) dim = ctx.player().level().dimension().location().toString();
             } else if (atTarget != null) {
-                List<ServerPlayer> ts = atTarget.resolve(ctx);
-                if (ts.isEmpty()) return;
-                ServerPlayer tp = ts.get(0);
-                dim = tp.level().dimension().location().toString();
-                wx = tp.getX();
-                wy = tp.getEyeY() + 0.35;
-                wz = tp.getZ();
+                ScriptLocation namedLoc = Places.fromNamed(atTarget, ctx);
+                if (namedLoc != null) {
+                    dim = namedLoc.world();
+                    wx = namedLoc.x();
+                    wy = namedLoc.y();
+                    wz = namedLoc.z();
+                } else {
+                    List<ServerPlayer> ts = atTarget.resolve(ctx);
+                    if (ts.isEmpty()) return;
+                    ServerPlayer tp = ts.get(0);
+                    dim = tp.level().dimension().location().toString();
+                    wx = tp.getX();
+                    wy = tp.getEyeY() + 0.35;
+                    wz = tp.getZ();
+                }
             } else if (atPlace != null) {
                 ScriptLocation loc = ScriptLocation.decode(atPlace.evaluate(ctx));
                 if (loc == null) return;

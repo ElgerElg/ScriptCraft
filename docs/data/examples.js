@@ -7915,12 +7915,16 @@ on steer "gecko:cyber_rover":
 	else:
 		play geo animation "idle" on vehicle of player loop
 
-# 5. Команда /garage — спавнит машину, выдаёт карабин и ставит 3D-экран в мире!
+# 5. Команда /garage — спавнит машину, выдаёт карабин и ставит 3D-экран прямо перед игроком!
 command /garage:
 	give player gecko:pulse_carbine 1
-	spawn geo entity "gecko:cyber_rover" at location of player ~~ vector(2.5, 0, 2.5)
-	set {_panel_pos} to location of player ~~ vector(0, 1.8, 3.5)
-	create world screen "garage_terminal" at {_panel_pos} yaw yaw of player size 3x2 distance 10 double_sided:
+	set {_rad} to yaw of player * 0.0174533
+	set {_fx} to 0 - sin({_rad})
+	set {_fz} to cos({_rad})
+	set {_car_pos} to location of player ~~ vector({_fx} * 3.0 - {_fz} * 2.4, 0, {_fz} * 3.0 + {_fx} * 2.4)
+	spawn geo entity "gecko:cyber_rover" at {_car_pos}
+	set {_panel_pos} to location of player ~~ vector({_fx} * 3.6, 1.65, {_fz} * 3.6)
+	create world screen "garage_terminal" at {_panel_pos} yaw (yaw of player + 180) size 3x2 distance 10 double_sided:
 		box at 0 0 size 340x220 anchor center color #DD0B1120 border #AA38BDF8 radius 12 layer 0
 		text "&b&l⚡ ТЕРМИНАЛ КИБЕР-ГАРАЖА" at 0 18 anchor top align center scale 1.2 shadow layer 2
 		button "&bВызвать Cyber Rover" at -76 0 size 142x28 anchor center bg #FF0284C7 radius 6 hover_anim lift id "btn_car" layer 2
@@ -8010,12 +8014,16 @@ on steer "gecko:cyber_rover":
 	else:
 		play geo animation "idle" on vehicle of player loop
 
-# 5. /garage command — spawns the car, gives the carbine & projects a 3D World Screen!
+# 5. /garage command — spawns the car, gives the carbine & projects a 3D World Screen right ahead!
 command /garage:
 	give player gecko:pulse_carbine 1
-	spawn geo entity "gecko:cyber_rover" at location of player ~~ vector(2.5, 0, 2.5)
-	set {_panel_pos} to location of player ~~ vector(0, 1.8, 3.5)
-	create world screen "garage_terminal" at {_panel_pos} yaw yaw of player size 3x2 distance 10 double_sided:
+	set {_rad} to yaw of player * 0.0174533
+	set {_fx} to 0 - sin({_rad})
+	set {_fz} to cos({_rad})
+	set {_car_pos} to location of player ~~ vector({_fx} * 3.0 - {_fz} * 2.4, 0, {_fz} * 3.0 + {_fx} * 2.4)
+	spawn geo entity "gecko:cyber_rover" at {_car_pos}
+	set {_panel_pos} to location of player ~~ vector({_fx} * 3.6, 1.65, {_fz} * 3.6)
+	create world screen "garage_terminal" at {_panel_pos} yaw (yaw of player + 180) size 3x2 distance 10 double_sided:
 		box at 0 0 size 340x220 anchor center color #DD0B1120 border #AA38BDF8 radius 12 layer 0
 		text "&b&l⚡ CYBER GARAGE TERMINAL" at 0 18 anchor top align center scale 1.2 shadow layer 2
 		button "&bDeploy Cyber Rover" at -76 0 size 142x28 anchor center bg #FF0284C7 radius 6 hover_anim lift id "btn_car" layer 2

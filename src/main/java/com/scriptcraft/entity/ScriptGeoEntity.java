@@ -198,7 +198,7 @@ public class ScriptGeoEntity extends PathfinderMob {
         this.goalsInitialized = true;
 
         switch (mode) {
-            case EntityDefinition.AI_NONE -> {
+            case EntityDefinition.AI_NONE, EntityDefinition.AI_VEHICLE -> {
                 setAttr(Attributes.KNOCKBACK_RESISTANCE, 1.0D);
                 this.getNavigation().stop();
             }
@@ -304,11 +304,38 @@ public class ScriptGeoEntity extends PathfinderMob {
             }
         }
         super.tick();
+        if (EntityDefinition.AI_VEHICLE.equals(getAiMode()) || this.isVehicle()) {
+            this.yBodyRotO = this.yRotO;
+            this.yBodyRot = this.getYRot();
+            this.yHeadRotO = this.yRotO;
+            this.yHeadRot = this.getYRot();
+        }
         if (!this.isVehicle() && (EntityDefinition.AI_TURRET.equals(getAiMode())
                 || EntityDefinition.AI_NONE.equals(getAiMode())
                 || EntityDefinition.AI_VEHICLE.equals(getAiMode()))) {
             this.setDeltaMovement(0.0, this.isNoGravity() ? 0.0 : this.getDeltaMovement().y, 0.0);
         }
+    }
+
+    @Override
+    public void travel(net.minecraft.world.phys.Vec3 travelVector) {
+        if (!this.level().isClientSide && com.scriptcraft.script.runtime.VehicleManager.applyPendingDrive(this)) {
+            this.calculateEntityAnimation(false);
+            return;
+        }
+        if (EntityDefinition.AI_VEHICLE.equals(getAiMode())) {
+            if (!this.level().isClientSide) {
+                double vy = this.isNoGravity() ? 0.0D : Math.max(-1.2D, this.getDeltaMovement().y - 0.08D);
+                if (this.onGround() && vy < 0.0D) {
+                    vy = -0.04D;
+                }
+                this.setDeltaMovement(0.0D, vy, 0.0D);
+                this.move(net.minecraft.world.entity.MoverType.SELF, this.getDeltaMovement());
+            }
+            this.calculateEntityAnimation(false);
+            return;
+        }
+        super.travel(travelVector);
     }
 
     @Override
@@ -329,16 +356,23 @@ public class ScriptGeoEntity extends PathfinderMob {
     @Override
     @org.jetbrains.annotations.Nullable
     public LivingEntity getControllingPassenger() {
-        if (EntityDefinition.AI_VEHICLE.equals(getAiMode()) && this.getFirstPassenger() instanceof LivingEntity le) {
-            return le;
-        }
+        // Возвращаем null, чтобы физикой и поворотом транспорта авторитетно управлял сервер через on steer / drive vehicle
+        // (иначе клиент игнорирует серверные пакеты поворота и перезаписывает позицию своими пустыми ServerboundMoveVehiclePacket).
         return null;
     }
 
     public void playAnimation(String animName, int loopMode, float speed) {
-        this.entityData.set(DATA_ACTIVE_ANIM, animName == null ? "" : animName);
+        String cleanName = animName == null ? "" : animName;
+        float effSpeed = Math.max(0.05f, speed);
+        if (loopMode == 1
+                && cleanName.equals(this.entityData.get(DATA_ACTIVE_ANIM))
+                && this.entityData.get(DATA_ACTIVE_LOOP) == 1
+                && Math.abs(this.entityData.get(DATA_ACTIVE_SPEED) - effSpeed) < 0.01f) {
+            return;
+        }
+        this.entityData.set(DATA_ACTIVE_ANIM, cleanName);
         this.entityData.set(DATA_ACTIVE_LOOP, loopMode);
-        this.entityData.set(DATA_ACTIVE_SPEED, Math.max(0.05f, speed));
+        this.entityData.set(DATA_ACTIVE_SPEED, effSpeed);
         this.entityData.set(DATA_ACTIVE_SERIAL, this.entityData.get(DATA_ACTIVE_SERIAL) + 1);
     }
 
@@ -364,7 +398,10 @@ public class ScriptGeoEntity extends PathfinderMob {
 
     @Override
     public boolean isPushable() {
-        return this.entityData.get(DATA_PUSHABLE) && !EntityDefinition.AI_NONE.equals(getAiMode()) && !EntityDefinition.AI_TURRET.equals(getAiMode());
+        return this.entityData.get(DATA_PUSHABLE)
+                && !EntityDefinition.AI_NONE.equals(getAiMode())
+                && !EntityDefinition.AI_TURRET.equals(getAiMode())
+                && !EntityDefinition.AI_VEHICLE.equals(getAiMode());
     }
 
     @Override

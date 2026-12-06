@@ -33,7 +33,7 @@ public final class ClientEvents {
         }
     }
 
-    private static boolean prevSteerActive = false;
+    private static int steerCoastTicks = 0;
 
     @SubscribeEvent
     public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
@@ -41,17 +41,25 @@ public final class ClientEvents {
             Minecraft mc = Minecraft.getInstance();
             ClientResources.clientTick(mc);
             if (mc.player != null && mc.screen == null && mc.player.getVehicle() != null) {
+                net.minecraft.world.entity.Entity veh = mc.player.getVehicle();
                 float fwd = mc.player.input != null ? mc.player.input.forwardImpulse : mc.player.zza;
                 float side = mc.player.input != null ? mc.player.input.leftImpulse : mc.player.xxa;
                 boolean jump = mc.player.input != null && mc.player.input.jumping;
                 boolean active = Math.abs(fwd) > 0.01f || Math.abs(side) > 0.01f || jump;
-                boolean moving = mc.player.getVehicle().getDeltaMovement().horizontalDistanceSqr() > 1.0e-5D;
-                if (active || prevSteerActive || moving) {
+                double dx = veh.getX() - veh.xo;
+                double dz = veh.getZ() - veh.zo;
+                boolean moving = veh.getDeltaMovement().horizontalDistanceSqr() > 1.0e-5D || (dx * dx + dz * dz) > 1.0e-5D;
+                if (active || moving) {
+                    steerCoastTicks = 28;
+                }
+                if (active || moving || steerCoastTicks > 0) {
+                    if (steerCoastTicks > 0 && !active) {
+                        steerCoastTicks--;
+                    }
                     ModNetwork.sendToServer(new com.scriptcraft.network.SteerPacket(fwd, side, jump));
                 }
-                prevSteerActive = active;
             } else {
-                prevSteerActive = false;
+                steerCoastTicks = 0;
             }
         }
     }

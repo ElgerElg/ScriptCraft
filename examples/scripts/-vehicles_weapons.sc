@@ -171,11 +171,17 @@ on steer "gecko:cyber_rover":
 command /garage:
 	give player gecko:pulse_carbine 1
 	set {carbine_ammo::%player%} to 24
-	spawn geo entity "gecko:cyber_rover" at location of player ~~ vector(2.5, 0, 2.5)
 
-	# Place an interactive 3D NanoVG World Screen right in the world!
-	set {_panel_pos} to location of player ~~ vector(0, 1.8, 3.5)
-	create world screen "garage_terminal" at {_panel_pos} yaw yaw of player size 3x2 resolution 360x240 distance 10 double_sided:
+	# Calculate horizontal forward & right vectors from player's yaw so both car and 3D screen spawn right in front of you!
+	set {_rad} to yaw of player * 0.0174533
+	set {_fx} to 0 - sin({_rad})
+	set {_fz} to cos({_rad})
+	set {_car_pos} to location of player ~~ vector({_fx} * 3.0 - {_fz} * 2.4, 0, {_fz} * 3.0 + {_fx} * 2.4)
+	spawn geo entity "gecko:cyber_rover" at {_car_pos}
+
+	# Place an interactive 3D NanoVG World Screen right in front of the player at eye level!
+	set {_panel_pos} to location of player ~~ vector({_fx} * 3.6, 1.65, {_fz} * 3.6)
+	create world screen "garage_terminal" at {_panel_pos} yaw (yaw of player + 180) size 3x2 resolution 360x240 distance 10 double_sided:
 		box at 0 0 size 340x220 anchor center color #DD0B1120 border #AA38BDF8 radius 12 layer 0
 		text "&b&l⚡ CYBER GARAGE TERMINAL" at 0 16 anchor top align center scale 1.2 shadow layer 2
 		text "&7Aim with your crosshair & click directly in 3D!" at 0 36 anchor top align center scale 0.85 id "ws_status" layer 2

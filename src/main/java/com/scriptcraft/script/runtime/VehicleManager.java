@@ -33,8 +33,12 @@ public final class VehicleManager {
     public record SteerState(float forward, float sideways, boolean jumping, int updatedTick) {
     }
 
+    private record PendingDrive(double curSpeed, double maxSpeed, float sideways, double turnSpeedDeg, float stepHeight, int serverTick) {
+    }
+
     private static final Map<UUID, SteerState> STEER_INPUTS = new ConcurrentHashMap<>();
     private static final Map<UUID, Double> VEHICLE_SPEED = new ConcurrentHashMap<>();
+    private static final Map<UUID, PendingDrive> PENDING_DRIVES = new ConcurrentHashMap<>();
 
     private VehicleManager() {
     }
@@ -156,12 +160,45 @@ public final class VehicleManager {
         }
         VEHICLE_SPEED.put(vid, curSpeed);
 
-        // Поворот корпуса машины по A/D (при заднем ходе руль естественно инвертируется, как у настоящей машины!)
+        int nowTick = driver.getServer() != null ? driver.getServer().getTickCount() : 0;
+        PendingDrive pd = new PendingDrive(curSpeed, maxSpeed, st.sideways(), turnSpeedDeg, stepHeight, nowTick);
+
+        if (veh instanceof ScriptGeoEntity) {
+            // Для 3D Geo-сущностей применяем шаг движения строго внутри ScriptGeoEntity.travel() (после setOldPosAndRot),
+            // чтобы интерполяция yRotO/xo и анимация колёс работали идеально без двойного перемещения за тик.
+            PENDING_DRIVES.put(vid, pd);
+        } else {
+            executeDriveStep(veh, pd);
+        }
+    }
+
+    /** Вызывается из {@link ScriptGeoEntity#travel(Vec3)} на сервере ровно один раз за тик сущности. */
+    public static boolean applyPendingDrive(ScriptGeoEntity veh) {
+        if (veh == null) {
+            return false;
+        }
+        PendingDrive pd = PENDING_DRIVES.remove(veh.getUUID());
+        if (pd == null) {
+            return false;
+        }
+        int nowTick = veh.getServer() != null ? veh.getServer().getTickCount() : pd.serverTick();
+        if (nowTick - pd.serverTick() > 2) {
+            VEHICLE_SPEED.remove(veh.getUUID());
+            return false;
+        }
+        executeDriveStep(veh, pd);
+        return true;
+    }
+
+    private static void executeDriveStep(Entity veh, PendingDrive pd) {
+        double curSpeed = pd.curSpeed();
         float yaw = veh.getYRot();
-        if (Math.abs(st.sideways()) > 0.05f && (Math.abs(curSpeed) > 0.015D || Math.abs(st.forward()) > 0.05f)) {
-            float dirSign = curSpeed < -0.01D ? -1.0f : 1.0f;
-            float speedFactor = (float) Mth.clamp(Math.abs(curSpeed) / Math.max(0.08D, maxSpeed * 0.4D), 0.35D, 1.0D);
-            yaw -= st.sideways() * (float) turnSpeedDeg * dirSign * speedFactor;
+        if (Math.abs(pd.sideways()) > 0.05f) {
+            float dirSign = curSpeed < -0.02D ? -1.0f : 1.0f;
+            float speedFactor = Math.abs(curSpeed) > 0.02D
+                    ? (float) Mth.clamp(Math.abs(curSpeed) / Math.max(0.08D, pd.maxSpeed() * 0.35D), 0.55D, 1.0D)
+                    : 0.65f;
+            yaw -= pd.sideways() * (float) pd.turnSpeedDeg() * dirSign * speedFactor;
             yaw = Mth.wrapDegrees(yaw);
             veh.setYRot(yaw);
             veh.setYHeadRot(yaw);
@@ -170,7 +207,7 @@ public final class VehicleManager {
             }
         }
 
-        veh.setMaxUpStep(Math.max(0.6f, Math.min(3.0f, stepHeight)));
+        veh.setMaxUpStep(Math.max(0.6f, Math.min(3.0f, pd.stepHeight())));
         float rad = yaw * Mth.DEG_TO_RAD;
         double vx = -Mth.sin(rad) * curSpeed;
         double vz = Mth.cos(rad) * curSpeed;
@@ -181,6 +218,7 @@ public final class VehicleManager {
 
         veh.setDeltaMovement(vx, vy, vz);
         veh.move(MoverType.SELF, veh.getDeltaMovement());
+        veh.hasImpulse = true;
         veh.hurtMarked = true;
     }
 
@@ -231,5 +269,6 @@ public final class VehicleManager {
     public static void onServerStopped() {
         STEER_INPUTS.clear();
         VEHICLE_SPEED.clear();
+        PENDING_DRIVES.clear();
     }
 }

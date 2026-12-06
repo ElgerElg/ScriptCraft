@@ -3340,16 +3340,33 @@ public final class Effects {
             net.minecraft.world.phys.Vec3 dir = new net.minecraft.world.phys.Vec3(0, 0, 1);
 
             if (fromEntity != null) {
-                Entity e = fromEntity.first(ctx);
-                if (e == null) {
-                    return;
+                if (!eyeOrigin && fromEntity instanceof EntityTarget.Players pl) {
+                    ScriptLocation namedLoc = Places.fromNamed(pl.target(), ctx);
+                    if (namedLoc != null) {
+                        level = Places.level(ctx.server(), namedLoc);
+                        origin = new net.minecraft.world.phys.Vec3(namedLoc.x(), namedLoc.y(), namedLoc.z());
+                        dir = net.minecraft.world.phys.Vec3.directionFromRotation(namedLoc.pitch(), namedLoc.yaw());
+                        if (ctx.player() != null) shooter = ctx.player();
+                    } else {
+                        Entity e = fromEntity.first(ctx);
+                        if (e == null) return;
+                        shooter = e;
+                        if (e.level() instanceof ServerLevel sl) level = sl;
+                        origin = e.position();
+                        dir = e.getViewVector(1.0f);
+                    }
+                } else {
+                    Entity e = fromEntity.first(ctx);
+                    if (e == null) {
+                        return;
+                    }
+                    shooter = e;
+                    if (e.level() instanceof ServerLevel sl) {
+                        level = sl;
+                    }
+                    origin = eyeOrigin ? e.getEyePosition() : e.position();
+                    dir = e.getViewVector(1.0f);
                 }
-                shooter = e;
-                if (e.level() instanceof ServerLevel sl) {
-                    level = sl;
-                }
-                origin = eyeOrigin ? e.getEyePosition() : e.position();
-                dir = e.getViewVector(1.0f);
             } else if (oxExpr != null && oyExpr != null && ozExpr != null) {
                 origin = new net.minecraft.world.phys.Vec3(number(oxExpr, ctx), number(oyExpr, ctx), number(ozExpr, ctx));
                 if (ctx.player() != null) {
@@ -3643,8 +3660,13 @@ public final class Effects {
                 ServerLevel level = resolveExplicitWorld(ctx, worldExpr, lvlOut[0]);
                 BlockPos origin = null;
                 if (atTarget != null) {
-                    ServerPlayer sp = atTarget.first(ctx);
-                    if (sp != null) origin = sp.blockPosition();
+                    ScriptLocation namedOrig = Places.fromNamed(atTarget, ctx);
+                    if (namedOrig != null) {
+                        origin = BlockPos.containing(namedOrig.x(), namedOrig.y(), namedOrig.z());
+                    } else {
+                        ServerPlayer sp = atTarget.first(ctx);
+                        if (sp != null) origin = sp.blockPosition();
+                    }
                 } else if (originPlace != null || (ox != null && oy != null && oz != null)) {
                     origin = resolveCornerPos(ctx, originPlace, ox, oy, oz, new ServerLevel[]{level});
                 }
@@ -3652,10 +3674,16 @@ public final class Effects {
             } else {
                 BlockPos targetPos;
                 if (atTarget != null) {
-                    ServerPlayer sp = atTarget.first(ctx);
-                    if (sp == null) return;
-                    lvlOut[0] = sp.serverLevel();
-                    targetPos = sp.blockPosition();
+                    ScriptLocation namedLoc = Places.fromNamed(atTarget, ctx);
+                    if (namedLoc != null) {
+                        lvlOut[0] = Places.level(ctx.server(), namedLoc);
+                        targetPos = BlockPos.containing(namedLoc.x(), namedLoc.y(), namedLoc.z());
+                    } else {
+                        ServerPlayer sp = atTarget.first(ctx);
+                        if (sp == null) return;
+                        lvlOut[0] = sp.serverLevel();
+                        targetPos = sp.blockPosition();
+                    }
                 } else {
                     targetPos = resolveCornerPos(ctx, place1, x1, y1, z1, lvlOut);
                 }

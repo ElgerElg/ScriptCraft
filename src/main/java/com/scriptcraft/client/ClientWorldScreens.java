@@ -50,7 +50,7 @@ public final class ClientWorldScreens {
     private static final Map<String, WorldScreenEntry> SCREENS = new LinkedHashMap<>();
     private static final Map<String, Float> HOVER_PROGRESS = new HashMap<>();
 
-    public record Hit(WorldScreenEntry screen, float px, float py, double distance, int hoveredElementIndex, String sliderValue) {
+    public record Hit(WorldScreenEntry screen, float px, float py, double distance, int hoveredElementIndex, String sliderValue, boolean backSide) {
     }
 
     @Nullable
@@ -149,7 +149,8 @@ public final class ClientWorldScreens {
             float localX = relO.x + relD.x * t;
             float localY = relO.y + relD.y * t;
             // При взгляде с обратной стороны двустороннего экрана зеркалим X, чтобы кнопки совпадали
-            if (s.doubleSided() && relO.z < 0.0f) {
+            boolean hitBackSide = s.doubleSided() && relO.z < 0.0f;
+            if (hitBackSide) {
                 localX = -localX;
             }
             float halfW = s.worldWidth() * 0.5f;
@@ -171,7 +172,7 @@ public final class ClientWorldScreens {
                 }
                 sliderVal = String.format(Locale.ROOT, "%.3f", Mth.clamp(val, sl.min(), sl.max()));
             }
-            best = new Hit(s, px, py, t, hitIdx, sliderVal);
+            best = new Hit(s, px, py, t, hitIdx, sliderVal, hitBackSide);
         }
         return best;
     }
@@ -253,6 +254,7 @@ public final class ClientWorldScreens {
 
         GuiGraphics gg = new GuiGraphics(mc, mc.renderBuffers().bufferSource());
         RenderSystem.enableDepthTest();
+        RenderSystem.disableCull();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
 
@@ -282,7 +284,7 @@ public final class ClientWorldScreens {
         pose.mulPose(Axis.XP.rotationDegrees(backSide ? -screen.pitch() : screen.pitch()));
         // Сдвигаем начало (0, 0) в левый верхний угол 3D-полотна, ось Y направлена вниз
         pose.translate(-screen.worldWidth() * 0.5f, screen.worldHeight() * 0.5f, 0.004f);
-        pose.scale(scaleX, -scaleY, 0.001f);
+        pose.scale(scaleX, -scaleY, 0.002f);
 
         List<Integer> order = new ArrayList<>(screen.elements().size());
         for (int i = 0; i < screen.elements().size(); i++) order.add(i);
@@ -313,8 +315,8 @@ public final class ClientWorldScreens {
             pose.popPose();
         }
 
-        // Лазерный курсор на поверхности 3D-экрана, когда игрок смотрит на него в пределах дистанции клика
-        if (isHitScreen && !backSide) {
+        // Лазерный курсор на активной стороне 3D-экрана, когда игрок смотрит на него в пределах дистанции клика
+        if (isHitScreen && backSide == currentAimHit.backSide()) {
             pose.pushPose();
             pose.translate(0f, 0f, (zStep + 3) * 0.35f);
             float cx = currentAimHit.px();

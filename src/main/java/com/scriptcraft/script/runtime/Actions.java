@@ -1284,13 +1284,27 @@ public final class Actions {
                 wy = Effects.number(yExpr, ctx);
                 wz = Effects.number(zExpr, ctx);
             } else if (atTarget != null) {
-                ServerPlayer sp = atTarget.first(ctx);
-                if (sp != null) {
-                    dim = sp.level().dimension().location().toString();
-                    wx = sp.getX();
-                    wy = sp.getY() + 1.5D;
-                    wz = sp.getZ();
-                    baseYaw = sp.getYRot() + 180.0f;
+                ScriptLocation namedLoc = Places.fromNamed(atTarget, ctx);
+                if (namedLoc != null) {
+                    dim = namedLoc.world();
+                    wx = namedLoc.x();
+                    wy = namedLoc.y();
+                    wz = namedLoc.z();
+                    baseYaw = namedLoc.yaw() + 180.0f;
+                    basePitch = 0f;
+                } else {
+                    ServerPlayer sp = atTarget.first(ctx);
+                    if (sp != null) {
+                        dim = sp.level().dimension().location().toString();
+                        wx = sp.getX();
+                        wy = sp.getY() + 1.5D;
+                        wz = sp.getZ();
+                        baseYaw = sp.getYRot() + 180.0f;
+                    } else if (ctx.player() != null) {
+                        wx = ctx.player().getX();
+                        wy = ctx.player().getY() + 1.5D;
+                        wz = ctx.player().getZ();
+                    }
                 }
             } else if (atPlace != null) {
                 ScriptLocation sl = Places.require(atPlace, ctx);
@@ -1298,8 +1312,8 @@ public final class Actions {
                 wx = sl.x();
                 wy = sl.y();
                 wz = sl.z();
-                baseYaw = sl.yaw();
-                basePitch = sl.pitch();
+                baseYaw = sl.yaw() + 180.0f;
+                basePitch = 0f;
             }
 
             if (worldExpr != null) {
