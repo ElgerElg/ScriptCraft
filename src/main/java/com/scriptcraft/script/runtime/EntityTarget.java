@@ -23,7 +23,7 @@ import java.util.Set;
 public sealed interface EntityTarget permits EntityTarget.Players, EntityTarget.TargetedEntity,
         EntityTarget.InRadius, EntityTarget.Selector, EntityTarget.LastSpawned,
         EntityTarget.ContextEntity, EntityTarget.NpcById,
-        EntityTarget.RaycastHit, EntityTarget.VehicleOf {
+        EntityTarget.RaycastHit, EntityTarget.VehicleOf, EntityTarget.LoopEntity {
 
     List<Entity> select(ExecutionContext ctx);
 
@@ -130,8 +130,32 @@ public sealed interface EntityTarget permits EntityTarget.Players, EntityTarget.
         }
     }
 
-    /** [other] entities in radius N of <цель> — сущности в том же мире не дальше N блоков. */
-    record InRadius(Expression radius, Target center, boolean excludeCenter) implements EntityTarget {
+    /** loop-entity — текущая сущность внутри цикла "loop entities/mobs ...:". */
+    record LoopEntity() implements EntityTarget {
+        @Override
+        public List<Entity> select(ExecutionContext ctx) {
+            Entity e = ctx.loopEntity();
+            return e != null && e.isAlive() ? List.of(e) : List.of();
+        }
+    }
+
+    /** [other] entities|mobs|living entities|items in radius N of <любой центр> — сущности в том же мире не дальше N блоков. */
+    record InRadius(Expression radius, @Nullable Target center, @Nullable EntityTarget centerEntity,
+                    @Nullable Expression centerLoc, boolean excludeCenter, String entityFilter) implements EntityTarget {
+        public InRadius(Expression radius, Target center, boolean excludeCenter) {
+            this(radius, center, null, null, excludeCenter, "");
+        }
+
+        private boolean matchesFilter(Entity ent) {
+            if (ent.isSpectator()) return false;
+            return switch (entityFilter) {
+                case "mobs" -> ent instanceof net.minecraft.world.entity.Mob;
+                case "living" -> ent instanceof net.minecraft.world.entity.LivingEntity;
+                case "items" -> ent instanceof net.minecraft.world.entity.item.ItemEntity;
+                default -> true;
+            };
+        }
+
         @Override
         public List<Entity> select(ExecutionContext ctx) {
             Object raw = radius.evaluate(ctx);
@@ -141,17 +165,58 @@ public sealed interface EntityTarget permits EntityTarget.Players, EntityTarget.
             }
             double dist = Math.max(0.0D, r);
             double r2 = dist * dist;
-            List<ServerPlayer> centers = center.select(ctx);
             Set<Entity> result = new LinkedHashSet<>();
-            for (ServerPlayer c : centers) {
-                AABB box = c.getBoundingBox().inflate(dist);
-                for (Entity e : c.level().getEntities(excludeCenter ? c : null, box,
-                        ent -> !ent.isSpectator() && ent.distanceToSqr(c) <= r2)) {
-                    result.add(e);
+
+            if (centerLoc != null) {
+                ScriptLocation loc = Places.tryResolveLocation(centerLoc, ctx);
+                if (loc != null) {
+                    var lvl = Places.level(ctx.server(), loc);
+                    AABB box = new AABB(loc.x() - dist, loc.y() - dist, loc.z() - dist,
+                            loc.x() + dist, loc.y() + dist, loc.z() + dist);
+                    for (Entity e : lvl.getEntities((Entity) null, box,
+                            ent -> matchesFilter(ent) && ent.distanceToSqr(loc.x(), loc.y(), loc.z()) <= r2)) {
+                        result.add(e);
+                    }
                 }
+                return new ArrayList<>(result);
             }
-            if (excludeCenter) {
-                centers.forEach(result::remove);
+            if (centerEntity != null) {
+                List<Entity> centers = centerEntity.select(ctx);
+                for (Entity c : centers) {
+                    AABB box = c.getBoundingBox().inflate(dist);
+                    for (Entity e : c.level().getEntities(excludeCenter ? c : null, box,
+                            ent -> matchesFilter(ent) && ent.distanceToSqr(c) <= r2)) {
+                        result.add(e);
+                    }
+                }
+                if (excludeCenter) {
+                    centers.forEach(result::remove);
+                }
+                return new ArrayList<>(result);
+            }
+            if (center != null) {
+                ScriptLocation namedLoc = Places.fromNamed(center, ctx);
+                if (namedLoc != null) {
+                    var lvl = Places.level(ctx.server(), namedLoc);
+                    AABB box = new AABB(namedLoc.x() - dist, namedLoc.y() - dist, namedLoc.z() - dist,
+                            namedLoc.x() + dist, namedLoc.y() + dist, namedLoc.z() + dist);
+                    for (Entity e : lvl.getEntities((Entity) null, box,
+                            ent -> matchesFilter(ent) && ent.distanceToSqr(namedLoc.x(), namedLoc.y(), namedLoc.z()) <= r2)) {
+                        result.add(e);
+                    }
+                    return new ArrayList<>(result);
+                }
+                List<ServerPlayer> centers = center.select(ctx);
+                for (ServerPlayer c : centers) {
+                    AABB box = c.getBoundingBox().inflate(dist);
+                    for (Entity e : c.level().getEntities(excludeCenter ? c : null, box,
+                            ent -> matchesFilter(ent) && ent.distanceToSqr(c) <= r2)) {
+                        result.add(e);
+                    }
+                }
+                if (excludeCenter) {
+                    centers.forEach(result::remove);
+                }
             }
             return new ArrayList<>(result);
         }

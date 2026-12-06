@@ -1566,6 +1566,50 @@ public final class ScriptParser {
                         i = end;
                         continue;
                     }
+                    if (t.size() >= 4 && word(t, 0).equals("blocks")
+                            && ((word(t, 1).equals("in") && word(t, 2).equals("radius")) || word(t, 1).equals("within"))) {
+                        if (children.isEmpty()) {
+                            throw new ParseException("у 'loop blocks' нет вложенных действий");
+                        }
+                        int rIdx = word(t, 1).equals("within") ? 2 : 3;
+                        Expression rExpr = ScriptParser.expression(t.get(rIdx));
+                        int k = rIdx + 1;
+                        if (word(t, k).equals("blocks") || word(t, k).equals("block")) k++;
+                        if (!word(t, k).equals("of") && !word(t, k).equals("around")) {
+                            throw new ParseException("нужно: loop blocks in radius <R> of <центр>:");
+                        }
+                        TargetParser.RadiusCenter rc = TargetParser.parseRadiusCenter(t, k + 1, "loop blocks in radius 3 of event-block:");
+                        String shape = "sphere";
+                        int after = rc.end();
+                        if (after < t.size() && (word(t, after).equals("cube") || word(t, after).equals("sphere") || word(t, after).equals("hollow"))) {
+                            shape = word(t, after);
+                            after++;
+                        }
+                        if (after != t.size()) {
+                            throw new ParseException("лишние слова в loop blocks: '" + t.get(after).value() + "'");
+                        }
+                        actions.add(new Actions.LoopBlocksInRadius(rExpr, rc.playerTarget(), rc.entityTarget(), rc.locExpr(), shape, parseActions(children)));
+                        while (actionLines.size() < actions.size()) actionLines.add(line.number());
+                        i = end;
+                        continue;
+                    }
+                    String firstLoopW = word(t, 0);
+                    if (firstLoopW.equals("entities") || firstLoopW.equals("mobs") || firstLoopW.equals("living")
+                            || firstLoopW.equals("items") || firstLoopW.equals("dropped")
+                            || (firstLoopW.equals("other") && !word(t, 1).equals("players"))
+                            || firstLoopW.startsWith("@e")) {
+                        if (children.isEmpty()) {
+                            throw new ParseException("у 'loop' нет вложенных действий");
+                        }
+                        TargetParser.ParsedEntity pe = TargetParser.parseEntity(t, 0);
+                        if (pe == null || pe.end() != t.size()) {
+                            throw new ParseException("нужно: loop entities|mobs|items in radius <R> of <центр>:");
+                        }
+                        actions.add(new Actions.LoopEntities(pe.target(), parseActions(children)));
+                        while (actionLines.size() < actions.size()) actionLines.add(line.number());
+                        i = end;
+                        continue;
+                    }
                     Target target = TargetParser.parseWhole(t, 0, "loop all players:");
                     if (children.isEmpty()) {
                         throw new ParseException("у 'loop' нет вложенных действий");
@@ -8114,6 +8158,15 @@ public final class ScriptParser {
         String w1 = word(t, 1);
         String w2 = word(t, 2);
 
+        // 0. Универсальные радиусные операции над блоками:
+        //    set block[s] in radius <R> of <center> to <block> [replacing <filter>] [sphere|cube|hollow]
+        //    break block[s] in radius <R> of <center> [replacing|matching <filter>] [naturally|with drops] [sphere|cube]
+        if ((head.equals("set") || head.equals("break"))
+                && (w1.equals("block") || w1.equals("blocks"))
+                && ((w2.equals("in") && word(t, 3).equals("radius")) || w2.equals("within"))) {
+            return parseRadiusBlocksAction(t, head.equals("break"));
+        }
+
         // 1. Мировые 3D-экраны (удаление, очистка, мутации элементов)
         if ((head.equals("remove") || head.equals("delete"))
                 && (w1.equals("world") || w1.equals("3d")) && w2.equals("screen") && t.size() >= 4) {
@@ -8700,6 +8753,60 @@ public final class ScriptParser {
         }
         return new Effects.FillBlocksAction(p1.place, p1.x, p1.y, p1.z, p2.place, p2.x, p2.y, p2.z,
                 worldExpr, blkP.expression(), replExpr, mode);
+    }
+
+    private Action parseRadiusBlocksAction(List<Token> t, boolean breakMode) throws ParseException {
+        int rIdx = word(t, 2).equals("within") ? 3 : 4;
+        if (rIdx >= t.size()) {
+            throw new ParseException(breakMode
+                    ? "нужно: break blocks in radius <R> of <центр> [naturally] [cube|sphere]"
+                    : "нужно: set blocks in radius <R> of <центр> to <блок> [replacing <фильтр>] [cube|sphere|hollow]");
+        }
+        ExprParser.Parsed radP = ExprParser.parseAtom(t, rIdx);
+        int idx = radP.end();
+        if (word(t, idx).equals("blocks") || word(t, idx).equals("block")) idx++;
+        if (!word(t, idx).equals("of") && !word(t, idx).equals("around")) {
+            throw new ParseException("ожидается 'of <центр>' (player, block, event-block, targeted block, location of ...)");
+        }
+        TargetParser.RadiusCenter rc = TargetParser.parseRadiusCenter(t, idx + 1,
+                breakMode ? "break blocks in radius 2 of block" : "set block in radius 2 of block to air");
+        idx = rc.end();
+
+        Expression blockExpr = null;
+        if (!breakMode) {
+            expectWord(t, idx, "to");
+            ExprParser.Parsed blkP = ExprParser.parseAtom(t, idx + 1);
+            blockExpr = blkP.expression();
+            idx = blkP.end();
+        }
+        Expression filterExpr = null;
+        String shape = "sphere";
+        boolean dropItems = false;
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            switch (kw) {
+                case "replacing", "replace", "matching", "where", "only" -> {
+                    ExprParser.Parsed fp = ExprParser.parseAtom(t, idx + 1);
+                    filterExpr = fp.expression();
+                    idx = fp.end();
+                }
+                case "cube", "box" -> { shape = "cube"; idx++; }
+                case "sphere", "ball" -> { shape = "sphere"; idx++; }
+                case "hollow" -> { shape = "hollow"; idx++; }
+                case "naturally", "natural", "drop", "drops" -> { dropItems = true; idx++; }
+                case "with" -> {
+                    if (word(t, idx + 1).equals("drops") || word(t, idx + 1).equals("drop")) {
+                        dropItems = true;
+                        idx += 2;
+                    } else {
+                        throw new ParseException("неизвестный параметр: 'with " + word(t, idx + 1) + "'");
+                    }
+                }
+                default -> throw new ParseException("неизвестный параметр radius blocks: '" + t.get(idx).value() + "'");
+            }
+        }
+        return new Effects.SetBlocksInRadius(breakMode, dropItems, radP.expression(),
+                rc.playerTarget(), rc.entityTarget(), rc.locExpr(), blockExpr, filterExpr, shape);
     }
 
     private Action parseSchematicAction(List<Token> t, boolean paste) throws ParseException {

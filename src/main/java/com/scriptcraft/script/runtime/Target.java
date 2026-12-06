@@ -159,10 +159,16 @@ public sealed interface Target permits Target.Self, Target.Named, Target.LoopPla
     }
 
     /**
-     * [other] players in radius N of <цель> — игроки в том же мире не дальше N блоков от каждого игрока-центра.
+     * [other] players in radius N of <центр> — игроки в том же мире не дальше N блоков от любого центра
+     * (игрок, сущность, блок события, targeted block, локация, {переменная}).
      * Центр входит в набор, если не написано "other".
      */
-    record InRadius(Expression radius, Target center, boolean excludeCenter) implements Target {
+    record InRadius(Expression radius, @Nullable Target center, @Nullable EntityTarget centerEntity,
+                    @Nullable Expression centerLoc, boolean excludeCenter) implements Target {
+        public InRadius(Expression radius, Target center, boolean excludeCenter) {
+            this(radius, center, null, null, excludeCenter);
+        }
+
         @Override
         public List<ServerPlayer> select(ExecutionContext ctx) {
             Object raw = radius.evaluate(ctx);
@@ -170,18 +176,57 @@ public sealed interface Target permits Target.Self, Target.Named, Target.LoopPla
             if (r == null) {
                 throw new ScriptRuntimeException(Messages.get("effect.not_number", Expression.toText(raw)));
             }
-            double r2 = Math.max(0.0D, r) * Math.max(0.0D, r);
-            List<ServerPlayer> centers = center.select(ctx);
+            double dist = Math.max(0.0D, r);
+            double r2 = dist * dist;
             Set<ServerPlayer> result = new LinkedHashSet<>();
-            for (ServerPlayer c : centers) {
-                for (ServerPlayer p : ctx.server().getPlayerList().getPlayers()) {
-                    if (p.level() == c.level() && p.distanceToSqr(c) <= r2) {
-                        result.add(p);
+
+            if (centerLoc != null) {
+                ScriptLocation loc = Places.tryResolveLocation(centerLoc, ctx);
+                if (loc != null) {
+                    var lvl = Places.level(ctx.server(), loc);
+                    for (ServerPlayer p : ctx.server().getPlayerList().getPlayers()) {
+                        if (p.level() == lvl && p.distanceToSqr(loc.x(), loc.y(), loc.z()) <= r2) {
+                            result.add(p);
+                        }
                     }
                 }
+                return new ArrayList<>(result);
             }
-            if (excludeCenter) {
-                centers.forEach(result::remove);
+            if (centerEntity != null) {
+                List<Entity> ents = centerEntity.select(ctx);
+                for (Entity c : ents) {
+                    for (ServerPlayer p : ctx.server().getPlayerList().getPlayers()) {
+                        if (p.level() == c.level() && p.distanceToSqr(c) <= r2) {
+                            if (!excludeCenter || p != c) {
+                                result.add(p);
+                            }
+                        }
+                    }
+                }
+                return new ArrayList<>(result);
+            }
+            if (center != null) {
+                ScriptLocation namedLoc = Places.fromNamed(center, ctx);
+                if (namedLoc != null) {
+                    var lvl = Places.level(ctx.server(), namedLoc);
+                    for (ServerPlayer p : ctx.server().getPlayerList().getPlayers()) {
+                        if (p.level() == lvl && p.distanceToSqr(namedLoc.x(), namedLoc.y(), namedLoc.z()) <= r2) {
+                            result.add(p);
+                        }
+                    }
+                    return new ArrayList<>(result);
+                }
+                List<ServerPlayer> centers = center.select(ctx);
+                for (ServerPlayer c : centers) {
+                    for (ServerPlayer p : ctx.server().getPlayerList().getPlayers()) {
+                        if (p.level() == c.level() && p.distanceToSqr(c) <= r2) {
+                            result.add(p);
+                        }
+                    }
+                }
+                if (excludeCenter) {
+                    centers.forEach(result::remove);
+                }
             }
             return new ArrayList<>(result);
         }

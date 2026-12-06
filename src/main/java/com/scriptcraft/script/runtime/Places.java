@@ -122,6 +122,17 @@ public final class Places {
 
     public static ScriptLocation require(Expression expr, ExecutionContext ctx) {
         if (expr instanceof Expression.Look look) {
+            if ("event-block".equals(look.kind()) || "loc-event-block".equals(look.kind())) {
+                String eb = eventBlockLocation(ctx.player(), ctx);
+                if (eb != null) return require(eb);
+                if (ctx.player() != null) {
+                    String bl = blockLocation(ctx.player());
+                    if (bl != null) return require(bl);
+                }
+            } else if ("loop-block".equals(look.kind()) || "loc-loop-block".equals(look.kind())) {
+                ScriptLocation lb = ctx.loopBlockLocation();
+                if (lb != null) return lb;
+            }
             ServerPlayer viewer = ctx.player();
             if (viewer != null) {
                 String enc = switch (look.kind()) {
@@ -145,7 +156,7 @@ public final class Places {
     }
 
     @Nullable
-    public static String eventBlockLocation(ServerPlayer viewer, ExecutionContext ctx) {
+    public static String eventBlockLocation(@Nullable ServerPlayer viewer, ExecutionContext ctx) {
         String xs = ctx.expandPlaceholders("%x%");
         String ys = ctx.expandPlaceholders("%y%");
         String zs = ctx.expandPlaceholders("%z%");
@@ -153,10 +164,36 @@ public final class Places {
         Double y = Expression.toNumber(ys);
         Double z = Expression.toNumber(zs);
         if (x != null && y != null && z != null) {
-            return new ScriptLocation(viewer.level().dimension().location().toString(),
-                    x + 0.5, y, z + 0.5, viewer.getYRot(), viewer.getXRot()).encode();
+            String world = ctx.placeholder("world");
+            if (world == null || world.isBlank() || "<none>".equals(world)) {
+                world = viewer != null ? viewer.level().dimension().location().toString() : "minecraft:overworld";
+            }
+            float yaw = viewer != null ? viewer.getYRot() : 0f;
+            float pitch = viewer != null ? viewer.getXRot() : 0f;
+            return new ScriptLocation(world, x + 0.5, y, z + 0.5, yaw, pitch).encode();
         }
         return null;
+    }
+
+    /** Универсальное разрешение центра/локации из любого выражения (локация, блок события, loop-block, игрок, сущность). */
+    @Nullable
+    public static ScriptLocation tryResolveLocation(@Nullable Expression expr, ExecutionContext ctx) {
+        if (expr == null) return null;
+        if (expr instanceof Expression.Look look) {
+            if ("event-block".equals(look.kind()) || "loc-event-block".equals(look.kind())) {
+                String eb = eventBlockLocation(ctx.player(), ctx);
+                if (eb != null) return ScriptLocation.decode(eb);
+                if (ctx.player() != null) {
+                    String bl = blockLocation(ctx.player());
+                    if (bl != null) return ScriptLocation.decode(bl);
+                }
+                return null;
+            }
+            if ("loop-block".equals(look.kind()) || "loc-loop-block".equals(look.kind())) {
+                return ctx.loopBlockLocation();
+            }
+        }
+        return Expression.LocationOffset.resolveBaseLocation(expr, ctx);
     }
 
     public static ScriptLocation require(Object value) {

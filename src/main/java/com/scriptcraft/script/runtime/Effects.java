@@ -3802,4 +3802,112 @@ public final class Effects {
             }
         }
     }
+
+    /**
+     * Универсальная замена или ломание блоков в радиусе вокруг любого центра (игрок, сущность, блок события, targeted block, локация):
+     * {@code set block[s] in radius <R> of <center> to <block> [replacing <filter>] [sphere|cube|hollow]}
+     * {@code break block[s] in radius <R> of <center> [replacing|matching <filter>] [naturally|with drops] [sphere|cube]}
+     */
+    public record SetBlocksInRadius(
+            boolean breakMode,
+            boolean dropItems,
+            Expression radiusExpr,
+            @Nullable Target centerPlayer,
+            @Nullable EntityTarget centerEntity,
+            @Nullable Expression centerLoc,
+            @Nullable Expression blockExpr,
+            @Nullable Expression filterExpr,
+            String shape
+    ) implements Action {
+        private static final int MAX_RADIUS = 32;
+
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            double rVal = Math.max(0.0D, Math.min(MAX_RADIUS, number(radiusExpr, ctx)));
+            int rad = (int) Math.ceil(rVal);
+            double r2 = rVal * rVal;
+
+            ServerLevel level = null;
+            double cx = 0, cy = 0, cz = 0;
+            if (centerLoc != null) {
+                ScriptLocation loc = Places.tryResolveLocation(centerLoc, ctx);
+                if (loc == null) return;
+                level = Places.level(ctx.server(), loc);
+                cx = loc.x(); cy = loc.y(); cz = loc.z();
+            } else if (centerEntity != null) {
+                Entity e = centerEntity.first(ctx);
+                if (e == null || !(e.level() instanceof ServerLevel sl)) return;
+                level = sl;
+                cx = e.getX(); cy = e.getY(); cz = e.getZ();
+            } else if (centerPlayer != null) {
+                ScriptLocation namedLoc = Places.fromNamed(centerPlayer, ctx);
+                if (namedLoc != null) {
+                    level = Places.level(ctx.server(), namedLoc);
+                    cx = namedLoc.x(); cy = namedLoc.y(); cz = namedLoc.z();
+                } else {
+                    ServerPlayer sp = centerPlayer.first(ctx);
+                    if (sp == null) return;
+                    level = sp.serverLevel();
+                    cx = sp.getX(); cy = sp.getY(); cz = sp.getZ();
+                }
+            }
+            if (level == null) return;
+
+            BlockState targetState = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+            if (!breakMode) {
+                if (blockExpr == null) return;
+                String rawBlock = Expression.toText(blockExpr.evaluate(ctx)).strip();
+                Block blk = resolveBlock(rawBlock);
+                if (blk == null) return;
+                targetState = blk.defaultBlockState();
+            }
+
+            String filterRaw = filterExpr == null ? "" : Expression.toText(filterExpr.evaluate(ctx)).strip().toLowerCase(java.util.Locale.ROOT);
+            Block filterBlock = filterRaw.isEmpty() || filterRaw.startsWith("#") ? null : resolveBlock(filterRaw);
+            String filterTag = filterRaw.startsWith("#") ? filterRaw.substring(1) : "";
+
+            int baseX = (int) Math.floor(cx);
+            int baseY = (int) Math.floor(cy);
+            int baseZ = (int) Math.floor(cz);
+            boolean isCube = "cube".equals(shape);
+            boolean isHollow = "hollow".equals(shape);
+            double innerR2 = Math.max(0.0D, (rVal - 1.0D) * (rVal - 1.0D));
+
+            BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
+            for (int dx = -rad; dx <= rad; dx++) {
+                for (int dy = -rad; dy <= rad; dy++) {
+                    for (int dz = -rad; dz <= rad; dz++) {
+                        double d2 = dx * dx + dy * dy + dz * dz;
+                        if (!isCube && d2 > r2 + 1e-6) continue;
+                        if (isHollow) {
+                            if (isCube) {
+                                if (Math.abs(dx) < rad && Math.abs(dy) < rad && Math.abs(dz) < rad) continue;
+                            } else if (d2 < innerR2) {
+                                continue;
+                            }
+                        }
+                        mpos.set(baseX + dx, baseY + dy, baseZ + dz);
+                        if (!level.isInWorldBounds(mpos)) continue;
+                        BlockState cur = level.getBlockState(mpos);
+                        if (breakMode && filterRaw.isEmpty() && (cur.isAir() || cur.is(net.minecraft.world.level.block.Blocks.BEDROCK))) {
+                            continue;
+                        }
+                        if (!filterRaw.isEmpty()) {
+                            if (filterBlock != null && !cur.is(filterBlock)) continue;
+                            if (!filterTag.isEmpty()) {
+                                ResourceLocation tl = ResourceLocation.tryParse(filterTag.contains(":") ? filterTag : "minecraft:" + filterTag);
+                                if (tl == null || !cur.is(net.minecraft.tags.BlockTags.create(tl))) continue;
+                            }
+                        }
+                        if (breakMode && dropItems) {
+                            level.destroyBlock(mpos.immutable(), true, ctx.player());
+                        } else {
+                            level.setBlock(mpos.immutable(), targetState, 3);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

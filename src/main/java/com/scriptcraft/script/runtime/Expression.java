@@ -320,6 +320,15 @@ public interface Expression {
 
         @Override
         public Object evaluate(ExecutionContext ctx) {
+            if ("event-block".equals(kind) || "loc-event-block".equals(kind)) {
+                String eb = Places.eventBlockLocation(ctx.player(), ctx);
+                if (eb != null) return eb;
+                return ctx.player() != null ? Places.blockLocation(ctx.player()) : null;
+            }
+            if ("loop-block".equals(kind) || "loc-loop-block".equals(kind)) {
+                ScriptLocation lb = ctx.loopBlockLocation();
+                return lb == null ? null : lb.encode();
+            }
             ServerPlayer viewer = source != null ? source.first(ctx) : ctx.player();
             if (viewer == null) {
                 return null;
@@ -329,7 +338,10 @@ public interface Expression {
                 case "entity" -> Places.entityId(viewer);
                 case "player" -> Places.playerName(viewer);
                 case "location" -> Places.targetedLocation(viewer);
-                case "loc-block" -> Places.blockLocation(viewer);
+                case "loc-block" -> {
+                    String bl = Places.blockLocation(viewer);
+                    yield bl != null ? bl : Places.eventBlockLocation(viewer, ctx);
+                }
                 case "loc-entity" -> Places.entityLocation(viewer);
                 case "loc-player" -> {
                     ServerPlayer looked = Target.Targeted.lookedAt(viewer);
@@ -427,10 +439,21 @@ public interface Expression {
                         : ScriptLocation.decode(Places.ofPlayer(self));
             }
             if (base instanceof Look look) {
+                if ("event-block".equals(look.kind()) || "loc-event-block".equals(look.kind())) {
+                    String eb = Places.eventBlockLocation(ctx.player(), ctx);
+                    if (eb != null) return ScriptLocation.decode(eb);
+                    return ctx.player() != null ? ScriptLocation.decode(Places.blockLocation(ctx.player())) : null;
+                }
+                if ("loop-block".equals(look.kind()) || "loc-loop-block".equals(look.kind())) {
+                    return ctx.loopBlockLocation();
+                }
                 ServerPlayer viewer = ctx.player();
                 if (viewer == null) return null;
                 String enc = switch (look.kind()) {
-                    case "block", "loc-block" -> Places.blockLocation(viewer);
+                    case "block", "loc-block" -> {
+                        String bl = Places.blockLocation(viewer);
+                        yield bl != null ? bl : Places.eventBlockLocation(viewer, ctx);
+                    }
                     case "entity", "loc-entity" -> Places.entityLocation(viewer);
                     case "player", "loc-player" -> {
                         ServerPlayer looked = Target.Targeted.lookedAt(viewer);

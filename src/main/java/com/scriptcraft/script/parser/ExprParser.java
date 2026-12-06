@@ -1011,6 +1011,28 @@ public final class ExprParser {
                 return new Parsed(new Expression.Look("loc-" + kind), i + 4);
             }
         }
+        // location of [event-]block / location of loop-block / event-block / loop-block / loop-location
+        if (w.equals("location") && word(t, i + 1).equals("of")) {
+            String w2 = word(t, i + 2);
+            if (w2.equals("block") || w2.equals("event-block") || w2.equals("event_block")) {
+                return new Parsed(new Expression.Look("loc-event-block"), i + 3);
+            }
+            if (w2.equals("event") && word(t, i + 3).equals("block")) {
+                return new Parsed(new Expression.Look("loc-event-block"), i + 4);
+            }
+            if (w2.equals("loop-block") || w2.equals("loop_block") || w2.equals("loop-location") || w2.equals("loop_location")) {
+                return new Parsed(new Expression.Look("loc-loop-block"), i + 3);
+            }
+        }
+        if (w.equals("event-block") || w.equals("event_block")) {
+            return new Parsed(new Expression.Look("loc-event-block"), i + 1);
+        }
+        if (w.equals("event") && word(t, i + 1).equals("block")) {
+            return new Parsed(new Expression.Look("loc-event-block"), i + 2);
+        }
+        if (w.equals("loop-location") || w.equals("loop_location") || w.equals("loop-block") || w.equals("loop_block")) {
+            return new Parsed(new Expression.Look("loc-loop-block"), i + 1);
+        }
         if (w.equals("location") && word(t, i + 1).equals("(")) {
             return parseLocationCall(t, i + 1, strict);
         }
@@ -1283,6 +1305,9 @@ public final class ExprParser {
         }
         if (w.equals("clicked") && word(t, i + 1).equals("entity's")) {
             return new OwnerMatch(null, new EntityTarget.ContextEntity("clicked_entity"), i + 2, "clicked entity's");
+        }
+        if (w.equals("loop-entity's") || w.equals("loop_entity's")) {
+            return new OwnerMatch(null, new EntityTarget.LoopEntity(), i + 1, "loop-entity's");
         }
         if (w.equals("clicked") && word(t, i + 1).equals("player's")) {
             Target pt = new Target.Named(new Expression.EventValue("clicked_player"));

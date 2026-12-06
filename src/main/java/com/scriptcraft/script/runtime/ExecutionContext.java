@@ -57,7 +57,7 @@ public final class ExecutionContext {
             "clicked_entity", "clicked_entity_name", "clicked_player",
             "npc", "npc_name", "item", "amount", "from", "world", "gamemode",
             "sneaking", "sprinting", "key", "screen", "menu",
-            "loop-player", "loop-index", "loop-value", "loop-number",
+            "loop-player", "loop-entity", "loop-entity-uuid", "loop-block", "loop-location", "loop-x", "loop-y", "loop-z", "loop-index", "loop-value", "loop-number",
             "targeted", "location", "tool", "nl", "newline",
             "prefix", "suffix", "group", "groups", "element",
             "position", "tab-position", "tab_position", "root_command",
@@ -124,6 +124,14 @@ public final class ExecutionContext {
     /** Текущий игрок цикла "loop <цель>:" (loop-player), null вне цикла. */
     @Nullable
     private ServerPlayer loopPlayer;
+    /** Текущая сущность цикла "loop entities/mobs ...:" (loop-entity), null вне цикла. */
+    @Nullable
+    private net.minecraft.world.entity.Entity loopEntity;
+    /** Текущий блок цикла "loop blocks in radius ...:" (loop-block / loop-location), null вне цикла. */
+    @Nullable
+    private ScriptLocation loopBlockLoc;
+    @Nullable
+    private String loopBlockId;
     /** Файл скрипта, чей код сейчас выполняется (владелец созданного HUD); null — эффект-команда в чате. */
     @Nullable
     private String script;
@@ -317,6 +325,35 @@ public final class ExecutionContext {
         ServerPlayer previous = loopPlayer;
         loopPlayer = player;
         return previous;
+    }
+
+    @Nullable
+    public net.minecraft.world.entity.Entity loopEntity() {
+        return loopEntity != null ? loopEntity : loopPlayer;
+    }
+
+    @Nullable
+    public net.minecraft.world.entity.Entity setLoopEntity(@Nullable net.minecraft.world.entity.Entity entity) {
+        net.minecraft.world.entity.Entity previous = loopEntity;
+        loopEntity = entity;
+        return previous;
+    }
+
+    @Nullable
+    public ScriptLocation loopBlockLocation() {
+        return loopBlockLoc;
+    }
+
+    @Nullable
+    public String loopBlockId() {
+        return loopBlockId;
+    }
+
+    public ScriptLocation setLoopBlock(@Nullable ScriptLocation loc, @Nullable String blockId) {
+        ScriptLocation prev = loopBlockLoc;
+        loopBlockLoc = loc;
+        loopBlockId = blockId;
+        return prev;
     }
 
     /** Отметка от Target.resolve: действие выбрало цели, нашлось count игроков. */
@@ -852,6 +889,29 @@ public final class ExecutionContext {
             }
             case "loop-player" -> {
                 return loopPlayer == null ? "<none>" : loopPlayer.getGameProfile().getName();
+            }
+            case "loop-entity" -> {
+                net.minecraft.world.entity.Entity le = loopEntity();
+                return le == null ? "<none>" : le.getName().getString();
+            }
+            case "loop-entity-uuid" -> {
+                net.minecraft.world.entity.Entity le = loopEntity();
+                return le == null ? "<none>" : le.getStringUUID();
+            }
+            case "loop-block" -> {
+                return loopBlockId == null ? "<none>" : loopBlockId;
+            }
+            case "loop-location" -> {
+                return loopBlockLoc == null ? "<none>" : loopBlockLoc.encode();
+            }
+            case "loop-x" -> {
+                return loopBlockLoc == null ? "<none>" : Integer.toString((int) Math.floor(loopBlockLoc.x()));
+            }
+            case "loop-y" -> {
+                return loopBlockLoc == null ? "<none>" : Integer.toString((int) Math.floor(loopBlockLoc.y()));
+            }
+            case "loop-z" -> {
+                return loopBlockLoc == null ? "<none>" : Integer.toString((int) Math.floor(loopBlockLoc.z()));
             }
             case "script" -> {
                 return scriptName();

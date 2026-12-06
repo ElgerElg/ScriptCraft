@@ -2959,26 +2959,46 @@ command /freeze:
   },
   {
     id: "target-radius", category: "targets",
-    name: { ru: "Игроки в радиусе", en: "Players in radius" },
+    name: { ru: "Универсальный радиус (игроки, сущности, мобы, блоки)", en: "Universal Radius (Players, Entities, Mobs & Blocks)" },
     syntax: [
-      "players in radius <N> of <target>",
-      "players within <N> [blocks] of <target>",
-      "players in radius <N> around <target>",
-      "other players in radius <N> of <target>"
+      "[other] players in radius <N> of <player|block|event-block|targeted block|entity|location|{var}>",
+      "[other] entities|mobs|living entities|items in radius <N> of <center>",
+      "set block[s] in radius <N> of <center> to <block> [replacing <filter>] [sphere|cube|hollow]",
+      "break block[s] in radius <N> of <center> [matching <filter>] [naturally] [sphere|cube]",
+      "loop blocks in radius <N> of <center> [sphere|cube]:   |   loop mobs|entities in radius <N> of <center>:"
     ],
     desc: {
-      ru: "Игроки в том же мире не дальше N блоков от каждого игрока цели-центра. N — число или `{переменная}`. Центр входит в набор; с `other` — без самих центров.",
-      en: "Players in the same world within N blocks of each centre player. N is a number or `{variable}`. The centre is included; with `other` the centres are excluded."
+      ru: "Универсальный селектор `in radius <N> of <центр>` (и синоним `within <N> [blocks] of|around <центр>`) работает **не только с игроками**, но и с **сущностями** (`entities`, `mobs`, `living entities`, `items`) и **блоками** (`set block[s] in radius`, `break block[s] in radius`, `loop blocks in radius`). В качестве `<центра>` можно передавать **любую цель или локацию**: `player`, `block` / `event-block` (сломанный/кликнутый блок события), `targeted block`, `loop-block`, `loop-location`, `victim`, `attacker`, `targeted entity`, `location of ...`, `{_loc}` или смещённую `location of block ~~ vector(0, -1, 0)`!",
+      en: "The universal `in radius <N> of <center>` selector (and alias `within <N> [blocks] of|around <center>`) works for **players**, **entities** (`entities`, `mobs`, `living entities`, `items`), and **blocks** (`set block[s] in radius`, `break block[s] in radius`, `loop blocks in radius`). The `<center>` can be **any target or location**: `player`, `block` / `event-block` (broken/clicked event block), `targeted block`, `loop-block`, `loop-location`, `victim`, `attacker`, `targeted entity`, `location of ...`, `{_loc}`, or an offset `location of block ~~ vector(0, -1, 0)`!"
     },
-    example: `# Лечение союзников рядом (включая себя)
-command /heal_area:
-	heal players in radius 12 of player by 6
-	spawn particle heart at player count 20
+    example: {
+      ru: `# Кирка-разрушитель 3x3 вокруг сломанного блока + урон мобам рядом
+on block break:
+	if player is holding "testyp:pickaxe_deletor":
+		set block in radius 2 of block to air cube
+		damage mobs in radius 5 of event-block by 6
 
-# Отбрасывание других игроков вокруг (кроме себя)
-command /shockwave:
-	push other players in radius 8 of player upwards with force 1.1
-	send "&c%player% создал ударную волну!" to other players in radius 8 of player`,
+# Перебор блоков и мобов в радиусе
+command /scan:
+	loop blocks in radius 3 of player:
+		if "%loop-block%" is "minecraft:diamond_ore":
+			spawn particle flame at loop-location count 4
+	loop mobs in radius 10 of player:
+		ignite loop-entity for 4 seconds`,
+      en: `# 3x3 Destroyer Pickaxe around the broken event-block + AoE mob damage
+on block break:
+	if player is holding "testyp:pickaxe_deletor":
+		set block in radius 2 of block to air cube
+		damage mobs in radius 5 of event-block by 6
+
+# Loop over blocks and mobs in radius
+command /scan:
+	loop blocks in radius 3 of player:
+		if "%loop-block%" is "minecraft:diamond_ore":
+			spawn particle flame at loop-location count 4
+	loop mobs in radius 10 of player:
+		ignite loop-entity for 4 seconds`
+    },
     since: "0.1.2", related: ["target-selector","struct-loop"]
   },
   {

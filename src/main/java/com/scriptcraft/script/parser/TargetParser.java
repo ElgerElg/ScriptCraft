@@ -39,7 +39,48 @@ final class TargetParser {
     private static final Pattern SELECTOR = Pattern.compile("@[aprs](\\[.*])?", Pattern.DOTALL);
     private static final Pattern ENTITY_SELECTOR = Pattern.compile("@e(\\[.*])?", Pattern.DOTALL);
 
-    private TargetParser() {
+    /** Универсальный центр радиуса: игрок, сущность, блок события, targeted block, loop-block или любая локация. */
+    record RadiusCenter(@Nullable Target playerTarget, @Nullable EntityTarget entityTarget,
+                        @Nullable Expression locExpr, int end) {
+    }
+
+    static RadiusCenter parseRadiusCenter(List<Token> t, int idx, String example) throws ParseException {
+        if (idx >= t.size()) {
+            throw new ParseException("не указан центр радиуса (пример: " + example + ")");
+        }
+        String w = word(t, idx);
+        String w1 = word(t, idx + 1);
+        if (w.equals("block") || w.equals("event-block") || w.equals("event_block")) {
+            return new RadiusCenter(null, null, new Expression.Look("loc-event-block"), idx + 1);
+        }
+        if (w.equals("event") && w1.equals("block")) {
+            return new RadiusCenter(null, null, new Expression.Look("loc-event-block"), idx + 2);
+        }
+        if (w.equals("loop-block") || w.equals("loop_block") || w.equals("loop-location") || w.equals("loop_location")) {
+            return new RadiusCenter(null, null, new Expression.Look("loc-loop-block"), idx + 1);
+        }
+        if (w.equals("targeted") && w1.equals("block")) {
+            return new RadiusCenter(null, null, new Expression.Look("loc-block"), idx + 2);
+        }
+        if (w.equals("location") || (w.equals("raycast") && (w1.equals("hit") || w1.equals("location")))) {
+            ExprParser.Parsed ep = ExprParser.parseAtom(t, idx);
+            return new RadiusCenter(null, null, ep.expression(), ep.end());
+        }
+        if (w.equals("loop-entity") || w.equals("loop_entity")
+                || (w.equals("targeted") && w1.equals("entity"))
+                || (w.equals("clicked") && w1.equals("entity"))
+                || (w.equals("last") && w1.equals("spawned"))
+                || (w.equals("spawned") && w1.equals("entity"))
+                || (w.equals("raycast") && w1.equals("entity"))
+                || ((w.equals("vehicle") || w.equals("mount")) && w1.equals("of"))
+                || w.equals("npc")) {
+            ParsedEntity pe = parseEntity(t, idx);
+            if (pe != null) {
+                return new RadiusCenter(null, pe.target(), null, pe.end());
+            }
+        }
+        Parsed pt = required(t, idx, example);
+        return new RadiusCenter(pt.target(), null, null, pt.end());
     }
 
     /**
@@ -188,10 +229,10 @@ final class TargetParser {
                 k++;
             }
             if (!word(t, k).equals("of") && !word(t, k).equals("around")) {
-                throw new ParseException("ожидается 'of <цель>': players in radius 10 of player");
+                throw new ParseException("ожидается 'of <центр>': players in radius 10 of player|block|location");
             }
-            Parsed center = required(t, k + 1, "players in radius N of <цель>");
-            return new Parsed(new Target.InRadius(radius, center.target(), other), center.end());
+            RadiusCenter rc = parseRadiusCenter(t, k + 1, "players in radius 10 of player");
+            return new Parsed(new Target.InRadius(radius, rc.playerTarget(), rc.entityTarget(), rc.locExpr(), other), rc.end());
         }
         // Любое другое слово — имя игрока (как раньше: heal Steve, heal %args%), либо <слово> parsed as [offline] player.
         if (word(t, i + 1).equals("parsed") && word(t, i + 2).equals("as")) {
@@ -228,6 +269,9 @@ final class TargetParser {
         if (!tok.quoted()) {
             String v = tok.value();
             String w = v.toLowerCase(Locale.ROOT);
+            if (w.equals("loop-entity") || w.equals("loop_entity")) {
+                return new ParsedEntity(new EntityTarget.LoopEntity(), i + 1);
+            }
             if (w.equals("last") && word(t, i + 1).equals("spawned") && word(t, i + 2).equals("entity")) {
                 return new ParsedEntity(new EntityTarget.LastSpawned(), i + 3);
             }
@@ -264,17 +308,26 @@ final class TargetParser {
             if (v.startsWith("@e") && ENTITY_SELECTOR.matcher(v).matches()) {
                 return new ParsedEntity(new EntityTarget.Selector(v), i + 1);
             }
-            boolean other = w.equals("other") && word(t, i + 1).equals("entities");
+            boolean other = w.equals("other") && (word(t, i + 1).equals("entities")
+                    || word(t, i + 1).equals("mobs") || word(t, i + 1).equals("living"));
             int j = other ? i + 1 : i;
-            if (word(t, j).equals("entities")) {
-                int n;
-                if (word(t, j + 1).equals("in") && word(t, j + 2).equals("radius")) {
-                    n = j + 3;
-                } else if (word(t, j + 1).equals("within")) {
-                    n = j + 2;
-                } else {
-                    throw new ParseException("ожидается: entities in radius N of <цель>");
-                }
+            String kindWord = word(t, j);
+            String entFilter = null;
+            int afterKind = j + 1;
+            if (kindWord.equals("entities")) {
+                entFilter = "";
+            } else if (kindWord.equals("mobs")) {
+                entFilter = "mobs";
+            } else if (kindWord.equals("items") || (kindWord.equals("dropped") && word(t, j + 1).equals("items"))) {
+                entFilter = "items";
+                if (kindWord.equals("dropped")) afterKind = j + 2;
+            } else if (kindWord.equals("living") && word(t, j + 1).equals("entities")) {
+                entFilter = "living";
+                afterKind = j + 2;
+            }
+            if (entFilter != null && ((word(t, afterKind).equals("in") && word(t, afterKind + 1).equals("radius"))
+                    || word(t, afterKind).equals("within"))) {
+                int n = word(t, afterKind).equals("within") ? afterKind + 1 : afterKind + 2;
                 if (n >= t.size()) {
                     throw new ParseException("не указан радиус: entities in radius 10 of player");
                 }
@@ -287,10 +340,11 @@ final class TargetParser {
                     k++;
                 }
                 if (!word(t, k).equals("of") && !word(t, k).equals("around")) {
-                    throw new ParseException("ожидается 'of <цель>': entities in radius 10 of player");
+                    throw new ParseException("ожидается 'of <центр>': entities in radius 10 of player|block|location");
                 }
-                Parsed center = required(t, k + 1, "entities in radius N of <цель>");
-                return new ParsedEntity(new EntityTarget.InRadius(radius, center.target(), other), center.end());
+                RadiusCenter rc = parseRadiusCenter(t, k + 1, "entities in radius 10 of player");
+                return new ParsedEntity(new EntityTarget.InRadius(
+                        radius, rc.playerTarget(), rc.entityTarget(), rc.locExpr(), other, entFilter), rc.end());
             }
         }
         Parsed playerTarget = parse(t, i);

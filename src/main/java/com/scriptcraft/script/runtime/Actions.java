@@ -1085,6 +1085,120 @@ public final class Actions {
         }
     }
 
+    /** Цикл по сущностям: loop entities|mobs|living entities|items in radius N of <центр>: */
+    public record LoopEntities(EntityTarget target, List<Action> body) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            List<net.minecraft.world.entity.Entity> entities = target.resolve(ctx);
+            net.minecraft.world.entity.Entity prevEnt = ctx.loopEntity();
+            ServerPlayer prevPlayer = ctx.loopPlayer();
+            String prevNum = ctx.placeholder("loop-number");
+            try {
+                for (int i = 0; i < entities.size(); i++) {
+                    if (ctx.isStopped()) break;
+                    net.minecraft.world.entity.Entity ent = entities.get(i);
+                    if (ent == null || !ent.isAlive()) continue;
+                    ctx.setLoopEntity(ent);
+                    ctx.setLoopPlayer(ent instanceof ServerPlayer sp ? sp : prevPlayer);
+                    ctx.setPlaceholder("loop-number", Integer.toString(i + 1));
+                    runAll(body, ctx);
+                }
+            } finally {
+                ctx.setLoopEntity(prevEnt);
+                ctx.setLoopPlayer(prevPlayer);
+                ctx.setPlaceholder("loop-number", prevNum);
+            }
+        }
+    }
+
+    /** Цикл по блокам в радиусе: loop blocks in radius N of <центр> [sphere|cube|hollow]: */
+    public record LoopBlocksInRadius(
+            Expression radiusExpr,
+            @Nullable Target centerPlayer,
+            @Nullable EntityTarget centerEntity,
+            @Nullable Expression centerLoc,
+            String shape,
+            List<Action> body
+    ) implements Action {
+        private static final int MAX_RADIUS = 16;
+
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            double rVal = Math.max(0.0D, Math.min(MAX_RADIUS, Effects.number(radiusExpr, ctx)));
+            int rad = (int) Math.ceil(rVal);
+            double r2 = rVal * rVal;
+
+            net.minecraft.server.level.ServerLevel level = null;
+            double cx = 0, cy = 0, cz = 0;
+            if (centerLoc != null) {
+                ScriptLocation loc = Places.tryResolveLocation(centerLoc, ctx);
+                if (loc == null) return;
+                level = Places.level(ctx.server(), loc);
+                cx = loc.x(); cy = loc.y(); cz = loc.z();
+            } else if (centerEntity != null) {
+                net.minecraft.world.entity.Entity e = centerEntity.first(ctx);
+                if (e == null || !(e.level() instanceof net.minecraft.server.level.ServerLevel sl)) return;
+                level = sl;
+                cx = e.getX(); cy = e.getY(); cz = e.getZ();
+            } else if (centerPlayer != null) {
+                ScriptLocation namedLoc = Places.fromNamed(centerPlayer, ctx);
+                if (namedLoc != null) {
+                    level = Places.level(ctx.server(), namedLoc);
+                    cx = namedLoc.x(); cy = namedLoc.y(); cz = namedLoc.z();
+                } else {
+                    ServerPlayer sp = centerPlayer.first(ctx);
+                    if (sp == null) return;
+                    level = sp.serverLevel();
+                    cx = sp.getX(); cy = sp.getY(); cz = sp.getZ();
+                }
+            }
+            if (level == null) return;
+
+            String dim = level.dimension().location().toString();
+            int baseX = (int) Math.floor(cx);
+            int baseY = (int) Math.floor(cy);
+            int baseZ = (int) Math.floor(cz);
+            boolean isCube = "cube".equals(shape);
+            boolean isHollow = "hollow".equals(shape);
+            double innerR2 = Math.max(0.0D, (rVal - 1.0D) * (rVal - 1.0D));
+
+            ScriptLocation prevLoc = ctx.loopBlockLocation();
+            String prevId = ctx.loopBlockId();
+            String prevNum = ctx.placeholder("loop-number");
+            int count = 0;
+            net.minecraft.core.BlockPos.MutableBlockPos mpos = new net.minecraft.core.BlockPos.MutableBlockPos();
+            try {
+                for (int dx = -rad; dx <= rad; dx++) {
+                    for (int dy = -rad; dy <= rad; dy++) {
+                        for (int dz = -rad; dz <= rad; dz++) {
+                            if (ctx.isStopped()) return;
+                            double d2 = dx * dx + dy * dy + dz * dz;
+                            if (!isCube && d2 > r2 + 1e-6) continue;
+                            if (isHollow) {
+                                if (isCube) {
+                                    if (Math.abs(dx) < rad && Math.abs(dy) < rad && Math.abs(dz) < rad) continue;
+                                } else if (d2 < innerR2) {
+                                    continue;
+                                }
+                            }
+                            mpos.set(baseX + dx, baseY + dy, baseZ + dz);
+                            if (!level.isInWorldBounds(mpos)) continue;
+                            String blockId = com.scriptcraft.registry.Bindings.Snapshot.logicalBlockId(level.getBlockState(mpos).getBlock());
+                            ScriptLocation curLoc = new ScriptLocation(dim, mpos.getX() + 0.5D, mpos.getY(), mpos.getZ() + 0.5D, 0f, 0f);
+                            ctx.setLoopBlock(curLoc, blockId);
+                            ctx.setPlaceholder("loop-number", Integer.toString(++count));
+                            runAll(body, ctx);
+                        }
+                    }
+                }
+            } finally {
+                ctx.setLoopBlock(prevLoc, prevId);
+                ctx.setPlaceholder("loop-number", prevNum);
+            }
+        }
+    }
+
     public record Loop(Target target, List<Action> body) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
