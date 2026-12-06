@@ -48,8 +48,12 @@ public final class HudActions {
         return Expression.toText(d);
     }
 
-    /** create hud "группа" for <цель>: + элементы. */
-    public record CreateHud(Target target, String group, List<HudEntry> entries) implements Action {
+    /** create hud "группа" for <цель> [enter_anim ...]: + элементы. */
+    public record CreateHud(Target target, String group, List<HudEntry> entries, com.scriptcraft.screen.ScreenAnim anim) implements Action {
+        public CreateHud(Target target, String group, List<HudEntry> entries) {
+            this(target, group, entries, com.scriptcraft.screen.ScreenAnim.NONE);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             if (target instanceof Target.Self && ctx.player() == null) {
@@ -79,7 +83,7 @@ public final class HudActions {
                 ctx.exitUiFormat(prevUi);
             }
             for (ServerPlayer p : players) {
-                HudManager.create(p, group, formatted, bindings, ctx.script());
+                HudManager.create(p, group, formatted, bindings, ctx.script(), anim);
             }
         }
     }

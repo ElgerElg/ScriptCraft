@@ -29,11 +29,21 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity> {
         }
     }
 
-    @Inject(method = "scale", at = @At("TAIL"))
+    @Inject(
+            method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;scale(Lnet/minecraft/world/entity/LivingEntity;Lcom/mojang/blaze3d/vertex/PoseStack;F)V",
+                    shift = At.Shift.AFTER
+            )
+    )
     private void scriptcraft$applyCustomVisualScale(
             T entity,
+            float entityYaw,
+            float partialTicks,
             com.mojang.blaze3d.vertex.PoseStack poseStack,
-            float partialTickTime,
+            net.minecraft.client.renderer.MultiBufferSource buffer,
+            int packedLight,
             org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci
     ) {
         float vs = com.scriptcraft.script.runtime.EntityScaleManager.visualScaleOf(entity);

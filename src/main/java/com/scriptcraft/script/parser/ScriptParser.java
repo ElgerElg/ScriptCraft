@@ -2619,6 +2619,10 @@ public final class ScriptParser {
                 expectWord(t, 1, "screen");
                 String title = quoted(t, 2);
                 boolean dimBackground = true;
+                String sEnter = "", sIdle = "", sExit = "", sEase = "";
+                int sInMs = com.scriptcraft.screen.ScreenAnim.DEFAULT_IN_MS;
+                int sOutMs = com.scriptcraft.screen.ScreenAnim.DEFAULT_OUT_MS;
+                float sAmp = 1.0f;
                 List<Token> rest = new ArrayList<>();
                 int ti = 3;
                 while (ti < t.size()) {
@@ -2648,6 +2652,41 @@ public final class ScriptParser {
                         }
                         continue;
                     }
+                    if ((w.equals("enter_anim") || w.equals("open_anim") || w.equals("in_anim")) && ti + 1 < t.size()) {
+                        sEnter = t.get(ti + 1).value();
+                        ti += 2;
+                        continue;
+                    }
+                    if ((w.equals("idle_anim") || w.equals("loop_anim")) && ti + 1 < t.size()) {
+                        sIdle = t.get(ti + 1).value();
+                        ti += 2;
+                        continue;
+                    }
+                    if ((w.equals("exit_anim") || w.equals("close_anim") || w.equals("out_anim")) && ti + 1 < t.size()) {
+                        sExit = t.get(ti + 1).value();
+                        ti += 2;
+                        continue;
+                    }
+                    if ((w.equals("anim_in") || w.equals("in_ms")) && ti + 1 < t.size()) {
+                        sInMs = (int) Math.round(parseDouble(t.get(ti + 1).value()));
+                        ti += 2;
+                        continue;
+                    }
+                    if ((w.equals("anim_out") || w.equals("out_ms")) && ti + 1 < t.size()) {
+                        sOutMs = (int) Math.round(parseDouble(t.get(ti + 1).value()));
+                        ti += 2;
+                        continue;
+                    }
+                    if ((w.equals("anim_amp") || w.equals("amp")) && ti + 1 < t.size()) {
+                        sAmp = (float) parseDouble(t.get(ti + 1).value());
+                        ti += 2;
+                        continue;
+                    }
+                    if ((w.equals("anim_ease") || w.equals("ease")) && ti + 1 < t.size()) {
+                        sEase = t.get(ti + 1).value();
+                        ti += 2;
+                        continue;
+                    }
                     rest.add(t.get(ti));
                     ti++;
                 }
@@ -2655,7 +2694,7 @@ public final class ScriptParser {
                 if (!rest.isEmpty()) {
                     String firstRest = rest.get(0).quoted() ? "" : rest.get(0).value().toLowerCase(Locale.ROOT);
                     if (!firstRest.equals("to") && !firstRest.equals("for")) {
-                        throw new ParseException("нужно: open screen \"Меню\" [to <цель>] [no dim]:");
+                        throw new ParseException("нужно: open screen \"Меню\" [to <цель>] [no dim] [enter_anim ...] [idle_anim ...] [exit_anim ...]:");
                     }
                     target = TargetParser.parseWhole(rest, 1, "open screen \"Меню\" to players in radius 5 of player:");
                 }
@@ -2663,7 +2702,8 @@ public final class ScriptParser {
                 for (ParsedElement pe : parseScreenBody(children)) {
                     elements.add(pe.element());
                 }
-                return new Actions.OpenScreen(target, title, elements, dimBackground);
+                var scrAnim = new com.scriptcraft.screen.ScreenAnim(sEnter, sIdle, sExit, sInMs, sOutMs, sAmp, sEase);
+                return new Actions.OpenScreen(target, title, elements, dimBackground, scrAnim);
             }
             case "update" -> {
                 if ((word(t, 1).equals("world") || word(t, 1).equals("3d")) && word(t, 2).equals("screen")) {
@@ -2712,13 +2752,38 @@ public final class ScriptParser {
                 // create hud "имя" [for|to <цель>]:  + элементы (как у open screen, кроме кнопок)
                 expectWord(t, 1, "hud");
                 String group = EffectPatterns.hudName(quoted(t, 2));
+                String hEnter = "", hIdle = "", hExit = "", hEase = "";
+                int hInMs = com.scriptcraft.screen.ScreenAnim.DEFAULT_IN_MS;
+                int hOutMs = com.scriptcraft.screen.ScreenAnim.DEFAULT_OUT_MS;
+                float hAmp = 1.0f;
+                List<Token> hudRest = new ArrayList<>();
+                for (int ti = 3; ti < t.size(); ti++) {
+                    String w = word(t, ti);
+                    if ((w.equals("enter_anim") || w.equals("open_anim") || w.equals("in_anim")) && ti + 1 < t.size()) {
+                        hEnter = t.get(++ti).value();
+                    } else if ((w.equals("idle_anim") || w.equals("loop_anim")) && ti + 1 < t.size()) {
+                        hIdle = t.get(++ti).value();
+                    } else if ((w.equals("exit_anim") || w.equals("close_anim") || w.equals("out_anim")) && ti + 1 < t.size()) {
+                        hExit = t.get(++ti).value();
+                    } else if ((w.equals("anim_in") || w.equals("in_ms")) && ti + 1 < t.size()) {
+                        hInMs = (int) Math.round(parseDouble(t.get(++ti).value()));
+                    } else if ((w.equals("anim_out") || w.equals("out_ms")) && ti + 1 < t.size()) {
+                        hOutMs = (int) Math.round(parseDouble(t.get(++ti).value()));
+                    } else if ((w.equals("anim_amp") || w.equals("amp")) && ti + 1 < t.size()) {
+                        hAmp = (float) parseDouble(t.get(++ti).value());
+                    } else if ((w.equals("anim_ease") || w.equals("ease")) && ti + 1 < t.size()) {
+                        hEase = t.get(++ti).value();
+                    } else {
+                        hudRest.add(t.get(ti));
+                    }
+                }
                 Target target = new Target.Self();
-                if (t.size() > 3) {
-                    String w = word(t, 3);
+                if (!hudRest.isEmpty()) {
+                    String w = hudRest.get(0).quoted() ? "" : hudRest.get(0).value().toLowerCase(Locale.ROOT);
                     if (!w.equals("for") && !w.equals("to")) {
                         throw new ParseException("ожидается 'for <цель>', например create hud \"stats\" for player:");
                     }
-                    target = TargetParser.parseWhole(t, 4, "create hud \"stats\" for all players:");
+                    target = TargetParser.parseWhole(hudRest, 1, "create hud \"stats\" for all players:");
                 }
                 if (!hasBlock || children.isEmpty()) {
                     throw new ParseException("у 'create hud' нет элементов: допишите двоеточие и элементы с отступом");
@@ -2748,7 +2813,8 @@ public final class ScriptParser {
                     throw new ParseException("слишком много элементов в одном HUD (максимум "
                             + com.scriptcraft.hud.HudManager.MAX_ELEMENTS + ")");
                 }
-                return new HudActions.CreateHud(target, group, entries);
+                var hudAnim = new com.scriptcraft.screen.ScreenAnim(hEnter, hIdle, hExit, hInMs, hOutMs, hAmp, hEase);
+                return new HudActions.CreateHud(target, group, entries, hudAnim);
             }
             default -> throw new ParseException("неизвестное действие: " + head);
         }
@@ -7907,7 +7973,9 @@ public final class ScriptParser {
         idx++;
 
         Set<String> wsOpts = Set.of("in", "world", "facing", "yaw", "pitch", "size", "resolution", "res",
-                "distance", "range", "double_sided", "double-sided", "both_sides");
+                "distance", "range", "double_sided", "double-sided", "both_sides",
+                "enter_anim", "open_anim", "in_anim", "idle_anim", "loop_anim", "exit_anim", "close_anim", "out_anim",
+                "anim_in", "in_ms", "anim_out", "out_ms", "anim_amp", "amp", "anim_ease", "ease");
         boolean targetedBlock = false;
         Target[] atTarget = new Target[1];
         Expression[] atPlace = new Expression[1];
@@ -7924,6 +7992,10 @@ public final class ScriptParser {
         float worldW = 3.0f, worldH = 2.0f;
         int resW = 360, resH = 240;
         boolean doubleSided = false;
+        String wEnter = "", wIdle = "", wExit = "", wEase = "";
+        int wInMs = com.scriptcraft.screen.ScreenAnim.DEFAULT_IN_MS;
+        int wOutMs = com.scriptcraft.screen.ScreenAnim.DEFAULT_OUT_MS;
+        float wAmp = 1.0f;
 
         while (idx < t.size()) {
             String w = word(t, idx);
@@ -7984,6 +8056,41 @@ public final class ScriptParser {
                     doubleSided = true;
                     idx++;
                 }
+                case "enter_anim", "open_anim", "in_anim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: enter_anim <имя>");
+                    wEnter = t.get(idx + 1).value();
+                    idx += 2;
+                }
+                case "idle_anim", "loop_anim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: idle_anim <имя>");
+                    wIdle = t.get(idx + 1).value();
+                    idx += 2;
+                }
+                case "exit_anim", "close_anim", "out_anim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: exit_anim <имя>");
+                    wExit = t.get(idx + 1).value();
+                    idx += 2;
+                }
+                case "anim_in", "in_ms" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_in <мс>");
+                    wInMs = (int) Math.round(parseDouble(t.get(idx + 1).value()));
+                    idx += 2;
+                }
+                case "anim_out", "out_ms" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_out <мс>");
+                    wOutMs = (int) Math.round(parseDouble(t.get(idx + 1).value()));
+                    idx += 2;
+                }
+                case "anim_amp", "amp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_amp <число>");
+                    wAmp = (float) parseDouble(t.get(idx + 1).value());
+                    idx += 2;
+                }
+                case "anim_ease", "ease" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_ease <ease_out|spring|smooth|bounce|linear>");
+                    wEase = t.get(idx + 1).value();
+                    idx += 2;
+                }
                 default -> throw new ParseException("неизвестный параметр create world screen: '" + t.get(idx).value() + "'");
             }
         }
@@ -7994,10 +8101,11 @@ public final class ScriptParser {
         for (ParsedElement pe : parseScreenBody(children)) {
             elements.add(pe.element());
         }
+        var wsAnim = new com.scriptcraft.screen.ScreenAnim(wEnter, wIdle, wExit, wInMs, wOutMs, wAmp, wEase);
         return new Actions.CreateWorldScreen(
                 idP.expression(), atTarget[0], atPlace[0], xyz[0], xyz[1], xyz[2],
                 targetedBlock, worldExpr, yawExpr, pitchExpr, facingPreset,
-                worldW, worldH, resW, resH, distExpr, doubleSided, elements);
+                worldW, worldH, resW, resH, distExpr, doubleSided, elements, wsAnim);
     }
 
     @Nullable

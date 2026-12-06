@@ -481,9 +481,13 @@ public final class Actions {
      * Сервер подставляет плейсхолдеры и отправляет описание экрана каждому игроку цели пакетом.
      * Плейсхолдеры считаются один раз (от игрока из контекста), а не для каждого получателя.
      */
-    public record OpenScreen(Target target, String title, List<ScreenElement> elements, boolean dimBackground) implements Action {
+    public record OpenScreen(Target target, String title, List<ScreenElement> elements, boolean dimBackground, com.scriptcraft.screen.ScreenAnim anim) implements Action {
         public OpenScreen(Target target, String title, List<ScreenElement> elements) {
-            this(target, title, elements, true);
+            this(target, title, elements, true, com.scriptcraft.screen.ScreenAnim.NONE);
+        }
+
+        public OpenScreen(Target target, String title, List<ScreenElement> elements, boolean dimBackground) {
+            this(target, title, elements, dimBackground, com.scriptcraft.screen.ScreenAnim.NONE);
         }
 
         @Override
@@ -504,7 +508,7 @@ public final class Actions {
                 ctx.exitUiFormat(prevUi);
             }
             for (ServerPlayer player : players) {
-                com.scriptcraft.screen.ScreenManager.open(player, formattedTitle, formatted, dimBackground);
+                com.scriptcraft.screen.ScreenManager.open(player, formattedTitle, formatted, dimBackground, anim);
             }
         }
     }
@@ -1254,8 +1258,20 @@ public final class Actions {
             int resHeight,
             @Nullable Expression distExpr,
             boolean doubleSided,
-            List<ScreenElement> elements
+            List<ScreenElement> elements,
+            com.scriptcraft.screen.ScreenAnim anim
     ) implements Action {
+        public CreateWorldScreen(
+                Expression idExpr, @Nullable Target atTarget, @Nullable Expression atPlace,
+                @Nullable Expression xExpr, @Nullable Expression yExpr, @Nullable Expression zExpr,
+                boolean targetedBlock, @Nullable Expression worldExpr,
+                @Nullable Expression yawExpr, @Nullable Expression pitchExpr, @Nullable String facingPreset,
+                float worldWidth, float worldHeight, int resWidth, int resHeight,
+                @Nullable Expression distExpr, boolean doubleSided, List<ScreenElement> elements) {
+            this(idExpr, atTarget, atPlace, xExpr, yExpr, zExpr, targetedBlock, worldExpr,
+                    yawExpr, pitchExpr, facingPreset, worldWidth, worldHeight, resWidth, resHeight,
+                    distExpr, doubleSided, elements, com.scriptcraft.screen.ScreenAnim.NONE);
+        }
         @Override
         public void execute(ExecutionContext ctx) {
             ctx.step();
@@ -1360,7 +1376,7 @@ public final class Actions {
             var entry = new com.scriptcraft.screen.WorldScreenEntry(
                     id, dim, wx, wy, wz, yaw, pitch,
                     worldWidth, worldHeight, resWidth, resHeight,
-                    dist, doubleSided, formatted, ctx.script()
+                    dist, doubleSided, formatted, ctx.script(), anim
             );
             com.scriptcraft.screen.WorldScreenManager.put(ctx.server(), entry);
         }

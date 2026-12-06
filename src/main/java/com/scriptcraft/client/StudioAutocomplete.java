@@ -351,7 +351,7 @@ public final class StudioAutocomplete {
         eff("add group \"$0\" to player", "add group \"<группа>\" to <цель>", "LuckPerms группа", "add remove set group grant revoke permission prefix suffix luckperms");
 
         // Мировые интерактивные 3D-экраны (In-World NanoVG Surfaces — v1.2.6)
-        eff("create world screen \"$0\" at targeted block facing north size 3x2 distance 8 double_sided:", "create world screen \"<id>\" at <X Y Z | лок | targeted block> [facing ...] [size WxH]:", "создать интерактивный 3D NanoVG-экран прямо в мире", "create world 3d screen surface panel terminal мировой 3д экран панель");
+        eff("create world screen \"$0\" at targeted block facing north size 3x2 resolution 360x240 distance 8 double_sided enter_anim pop:", "create world screen \"<id>\" at <X Y Z | лок | targeted block> [facing ...] [size WxH] [enter_anim ...]:", "создать интерактивный 3D NanoVG-экран прямо в мире", "create world 3d screen surface panel terminal мировой 3д экран панель enter_anim");
         eff("update world screen \"$0\":", "update world screen \"<id>\":", "обновить элементы мирового 3D-экрана без пересоздания", "update world 3d screen обновить мировой экран");
         eff("set text of world screen \"$0\" element \"\" to \"\"", "set text of world screen \"<id>\" element \"<el>\" to <текст>", "изменить текст элемента на мировом 3D-экране", "set text of world 3d screen element");
         eff("set value of world screen \"$0\" element \"\" to ", "set value of world screen \"<id>\" element \"<el>\" to <знач>", "изменить значение toggle/slider/bar на 3D-экране", "set value of world 3d screen element");

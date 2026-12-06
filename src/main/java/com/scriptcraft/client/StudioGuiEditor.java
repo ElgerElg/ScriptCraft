@@ -112,6 +112,8 @@ public final class StudioGuiEditor {
     private static String animExitTestKey = "";
     private static long animExitTestStartMs = 0L;
     private static int animExitTestDurMs = 260;
+    private static long scrAnimExitTestStartMs = 0L;
+    private static int scrAnimExitTestDurMs = 260;
 
     private static void writeActiveColorSlot(int argb) {
         if (argb == 0 || activeColorSlot < 0 || activeColorSlot >= COLOR_SLOT_COUNT) return;
@@ -509,9 +511,27 @@ public final class StudioGuiEditor {
     /** Один найденный (или созданный) экран внутри скрипта. */
     public static final class ParsedScreenBlock {
         public boolean isHud = false;
+        public boolean isWorldScreen = false;
         public String title = "Меню";
         public String targetClause = "to player";
         public boolean dimBackground = true;
+        // Настройки 3D-экрана (create world screen)
+        public String worldPosClause = "at location of player ~~ vector(0, 1.65, 3.5)";
+        public String worldRotClause = "yaw (yaw of player + 180)";
+        public float worldWidth = 3.0f;
+        public float worldHeight = 2.0f;
+        public int worldResW = 360;
+        public int worldResH = 240;
+        public float worldDistance = 10.0f;
+        public boolean worldDoubleSided = true;
+        // Общие анимации всего экрана целиком (появление / цикл / закрытие)
+        public String enterAnim = "";
+        public String idleAnim = "";
+        public String exitAnim = "";
+        public int animInMs = 320;
+        public int animOutMs = 260;
+        public float animAmp = 1.0f;
+        public String animEase = "";
         public String contextName = ""; // например "function TdOpenMenu" или "command /menu"
         public int headerLine = -1;     // 0-based индекс строки "open screen ...:" (-1 для нового экрана)
         public int bodyStartLine = -1;  // 0-based первая строка тела
@@ -521,7 +541,7 @@ public final class StudioGuiEditor {
         public final List<GuiNode> nodes = new ArrayList<>();
 
         public String displayName(int index, int total) {
-            String kindTag = isHud ? "HUD " : "";
+            String kindTag = isWorldScreen ? "3D " : (isHud ? "HUD " : "");
             String ctx = contextName.isEmpty() ? "" : " · " + contextName;
             String ln = headerLine >= 0 ? " (:" + (headerLine + 1) + ")" : " (new)";
             return "#" + (index + 1) + "/" + total + " " + kindTag + "\"" + title + "\"" + ctx + ln;
@@ -689,7 +709,8 @@ public final class StudioGuiEditor {
             String s = line.strip();
             if (s.startsWith("#") || !s.endsWith(":")) continue;
             String lower = s.toLowerCase(Locale.ROOT);
-            if (lower.startsWith("open screen ") || lower.startsWith("create hud ")) {
+            if (lower.startsWith("open screen ") || lower.startsWith("create hud ")
+                    || lower.startsWith("create world screen ") || lower.startsWith("create 3d screen ")) {
                 count++;
             }
         }
@@ -930,54 +951,23 @@ public final class StudioGuiEditor {
 
             String expandedHeader = expandOptions(stripped);
             String lower = expandedHeader.toLowerCase(Locale.ROOT);
-            if (expandedHeader.endsWith(":") && (lower.startsWith("open screen ") || lower.startsWith("create hud "))) {
+            boolean isWorldHdr = lower.startsWith("create world screen ") || lower.startsWith("create 3d screen ");
+            if (expandedHeader.endsWith(":") && (lower.startsWith("open screen ") || lower.startsWith("create hud ") || isWorldHdr)) {
                 boolean isHud = lower.startsWith("create hud ");
                 String withoutColon = expandedHeader.substring(0, expandedHeader.length() - 1).strip();
                 try {
                     List<Token> tokens = Tokenizer.tokenize(withoutColon);
-                    if (tokens.size() >= 3 && tokens.get(2).quoted()) {
+                    int titleTokIdx = isWorldHdr ? 3 : 2;
+                    if (tokens.size() > titleTokIdx && tokens.get(titleTokIdx).quoted()) {
                         ParsedScreenBlock block = new ParsedScreenBlock();
                         block.isHud = isHud;
-                        block.title = tokens.get(2).value();
+                        block.isWorldScreen = isWorldHdr;
+                        block.title = tokens.get(titleTokIdx).value();
                         block.contextName = currentTopContext;
                         block.headerLine = lineIdx;
                         block.headerIndent = leadingWhitespace(raw);
                         block.bodyIndent = block.headerIndent + (doc.usesSpacesIndent() ? "    " : "\t");
-                        if (tokens.size() > 3) {
-                            int targetPos = withoutColon.toLowerCase(Locale.ROOT).indexOf(
-                                    " " + tokens.get(3).value().toLowerCase(Locale.ROOT) + " ",
-                                     withoutColon.indexOf('"') + block.title.length() + 1);
-                            if (targetPos > 0) {
-                                block.targetClause = withoutColon.substring(targetPos + 1).strip();
-                            } else {
-                                StringBuilder tb = new StringBuilder();
-                                for (int ti = 3; ti < tokens.size(); ti++) {
-                                    if (!tb.isEmpty()) tb.append(' ');
-                                    tb.append(tokens.get(ti).quoted() ? "\"" + tokens.get(ti).value() + "\"" : tokens.get(ti).value());
-                                }
-                                block.targetClause = tb.toString();
-                            }
-                        } else {
-                            block.targetClause = isHud ? "for player" : "to player";
-                        }
-                        if (!isHud && block.targetClause != null) {
-                            String tcLow = block.targetClause.toLowerCase(Locale.ROOT);
-                            if (tcLow.endsWith(" no dim") || tcLow.endsWith(" nodim") || tcLow.endsWith(" no background")
-                                    || tcLow.endsWith(" dim false") || tcLow.endsWith(" dim off")) {
-                                block.dimBackground = false;
-                                block.targetClause = block.targetClause.replaceAll("(?i)\\s+(no\\s+dim|nodim|no\\s+background|dim\\s+false|dim\\s+off)$", "").strip();
-                            } else if (tcLow.equals("no dim") || tcLow.equals("nodim") || tcLow.equals("no background")
-                                    || tcLow.equals("dim false") || tcLow.equals("dim off")) {
-                                block.dimBackground = false;
-                                block.targetClause = "";
-                            } else if (tcLow.startsWith("no dim ") || tcLow.startsWith("no background ")) {
-                                block.dimBackground = false;
-                                block.targetClause = block.targetClause.replaceAll("(?i)^(no\\s+dim|no\\s+background)\\s+", "").strip();
-                            } else if (tcLow.endsWith(" dim true") || tcLow.endsWith(" dim on") || tcLow.endsWith(" dim")) {
-                                block.dimBackground = true;
-                                block.targetClause = block.targetClause.replaceAll("(?i)\\s+dim(\\s+(true|on))?$", "").strip();
-                            }
-                        }
+                        parseScreenHeaderOptions(block, tokens, titleTokIdx + 1, withoutColon);
 
                         // Находим конец блока open screen по отступу
                         int bodyStart = lineIdx + 1;
@@ -1023,6 +1013,190 @@ public final class StudioGuiEditor {
             screens.add(def);
         }
         activeScreenIdx = Math.max(0, Math.min(activeScreenIdx, screens.size() - 1));
+    }
+
+    private static void parseScreenHeaderOptions(ParsedScreenBlock block, List<Token> tokens, int startIdx, String withoutColon) {
+        if (block.isWorldScreen) {
+            block.worldDoubleSided = false;
+            block.worldPosClause = "";
+            block.worldRotClause = "";
+            StringBuilder posSb = new StringBuilder();
+            StringBuilder rotSb = new StringBuilder();
+            int mode = 0; // 1 = pos, 2 = rot
+            for (int ti = startIdx; ti < tokens.size(); ti++) {
+                Token tk = tokens.get(ti);
+                String w = tk.quoted() ? "" : tk.value().toLowerCase(Locale.ROOT);
+                String rawTok = tk.quoted() ? "\"" + tk.value() + "\"" : tk.value();
+                if (w.equals("at")) {
+                    mode = 1;
+                    posSb.setLength(0);
+                    posSb.append("at");
+                } else if (w.equals("facing") || w.equals("yaw") || w.equals("pitch")) {
+                    mode = 2;
+                    if (!rotSb.isEmpty()) rotSb.append(' ');
+                    rotSb.append(tk.value());
+                } else if (w.equals("size") && ti + 1 < tokens.size() && tokens.get(ti + 1).value().toLowerCase(Locale.ROOT).contains("x")) {
+                    mode = 0;
+                    String[] sp = tokens.get(++ti).value().toLowerCase(Locale.ROOT).split("x", 2);
+                    block.worldWidth = (float) Math.max(0.25, parseDoubleSafe(sp[0], 3.0));
+                    block.worldHeight = (float) Math.max(0.25, parseDoubleSafe(sp[1], 2.0));
+                } else if ((w.equals("resolution") || w.equals("res")) && ti + 1 < tokens.size() && tokens.get(ti + 1).value().toLowerCase(Locale.ROOT).contains("x")) {
+                    mode = 0;
+                    String[] sp = tokens.get(++ti).value().toLowerCase(Locale.ROOT).split("x", 2);
+                    block.worldResW = Math.max(64, Math.min(2048, (int) Math.round(parseDoubleSafe(sp[0], 360))));
+                    block.worldResH = Math.max(64, Math.min(2048, (int) Math.round(parseDoubleSafe(sp[1], 240))));
+                } else if ((w.equals("distance") || w.equals("range")) && ti + 1 < tokens.size()) {
+                    mode = 0;
+                    block.worldDistance = (float) Math.max(1.5, Math.min(64.0, parseDoubleSafe(tokens.get(++ti).value(), 10.0)));
+                } else if (w.equals("double_sided") || w.equals("double-sided") || w.equals("both_sides")) {
+                    mode = 0;
+                    block.worldDoubleSided = true;
+                } else if ((w.equals("enter_anim") || w.equals("open_anim") || w.equals("in_anim")) && ti + 1 < tokens.size()) {
+                    mode = 0;
+                    block.enterAnim = UiAnimEngine.normalizeEnter(tokens.get(++ti).value());
+                } else if ((w.equals("idle_anim") || w.equals("loop_anim")) && ti + 1 < tokens.size()) {
+                    mode = 0;
+                    block.idleAnim = UiAnimEngine.normalizeIdle(tokens.get(++ti).value());
+                } else if ((w.equals("exit_anim") || w.equals("close_anim") || w.equals("out_anim")) && ti + 1 < tokens.size()) {
+                    mode = 0;
+                    block.exitAnim = UiAnimEngine.normalizeExit(tokens.get(++ti).value());
+                } else if ((w.equals("anim_in") || w.equals("in_ms")) && ti + 1 < tokens.size()) {
+                    mode = 0;
+                    block.animInMs = Math.max(40, Math.min(5000, parseIntSafe(tokens.get(++ti).value(), 320)));
+                } else if ((w.equals("anim_out") || w.equals("out_ms")) && ti + 1 < tokens.size()) {
+                    mode = 0;
+                    block.animOutMs = Math.max(40, Math.min(5000, parseIntSafe(tokens.get(++ti).value(), 260)));
+                } else if ((w.equals("anim_amp") || w.equals("amp")) && ti + 1 < tokens.size()) {
+                    mode = 0;
+                    block.animAmp = (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(tokens.get(++ti).value(), 1.0)));
+                } else if ((w.equals("anim_ease") || w.equals("ease")) && ti + 1 < tokens.size()) {
+                    mode = 0;
+                    block.animEase = UiAnimEngine.normalizeEase(tokens.get(++ti).value());
+                } else if (mode == 1) {
+                    posSb.append(' ').append(rawTok);
+                } else if (mode == 2) {
+                    rotSb.append(' ').append(rawTok);
+                }
+            }
+            block.worldPosClause = posSb.isEmpty() ? "at location of player ~~ vector(0, 1.65, 3.5)" : posSb.toString().strip();
+            block.worldRotClause = rotSb.toString().strip();
+            return;
+        }
+
+        StringBuilder tb = new StringBuilder();
+        for (int ti = startIdx; ti < tokens.size(); ti++) {
+            Token tk = tokens.get(ti);
+            String w = tk.quoted() ? "" : tk.value().toLowerCase(Locale.ROOT);
+            String wNext = (ti + 1 < tokens.size() && !tokens.get(ti + 1).quoted())
+                    ? tokens.get(ti + 1).value().toLowerCase(Locale.ROOT) : "";
+            if (!block.isHud && w.equals("no") && (wNext.equals("dim") || wNext.equals("dimming") || wNext.equals("background") || wNext.equals("bg"))) {
+                block.dimBackground = false;
+                ti++;
+                continue;
+            }
+            if (!block.isHud && (w.equals("nodim") || w.equals("no_dim") || w.equals("no-dim")
+                    || w.equals("no_background") || w.equals("no-background"))) {
+                block.dimBackground = false;
+                continue;
+            }
+            if (!block.isHud && (w.equals("dim") || w.equals("dimming") || w.equals("background"))) {
+                if (wNext.equals("false") || wNext.equals("off") || wNext.equals("no") || wNext.equals("0")) {
+                    block.dimBackground = false;
+                    ti++;
+                } else if (wNext.equals("true") || wNext.equals("on") || wNext.equals("yes") || wNext.equals("1")) {
+                    block.dimBackground = true;
+                    ti++;
+                } else {
+                    block.dimBackground = true;
+                }
+                continue;
+            }
+            if ((w.equals("enter_anim") || w.equals("open_anim") || w.equals("in_anim")) && ti + 1 < tokens.size()) {
+                block.enterAnim = UiAnimEngine.normalizeEnter(tokens.get(++ti).value());
+                continue;
+            }
+            if ((w.equals("idle_anim") || w.equals("loop_anim")) && ti + 1 < tokens.size()) {
+                block.idleAnim = UiAnimEngine.normalizeIdle(tokens.get(++ti).value());
+                continue;
+            }
+            if ((w.equals("exit_anim") || w.equals("close_anim") || w.equals("out_anim")) && ti + 1 < tokens.size()) {
+                block.exitAnim = UiAnimEngine.normalizeExit(tokens.get(++ti).value());
+                continue;
+            }
+            if ((w.equals("anim_in") || w.equals("in_ms")) && ti + 1 < tokens.size()) {
+                block.animInMs = Math.max(40, Math.min(5000, parseIntSafe(tokens.get(++ti).value(), 320)));
+                continue;
+            }
+            if ((w.equals("anim_out") || w.equals("out_ms")) && ti + 1 < tokens.size()) {
+                block.animOutMs = Math.max(40, Math.min(5000, parseIntSafe(tokens.get(++ti).value(), 260)));
+                continue;
+            }
+            if ((w.equals("anim_amp") || w.equals("amp")) && ti + 1 < tokens.size()) {
+                block.animAmp = (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(tokens.get(++ti).value(), 1.0)));
+                continue;
+            }
+            if ((w.equals("anim_ease") || w.equals("ease")) && ti + 1 < tokens.size()) {
+                block.animEase = UiAnimEngine.normalizeEase(tokens.get(++ti).value());
+                continue;
+            }
+            if (!tb.isEmpty()) tb.append(' ');
+            tb.append(tk.quoted() ? "\"" + tk.value() + "\"" : tk.value());
+        }
+        block.targetClause = tb.isEmpty() ? (block.isHud ? "for player" : "to player") : tb.toString().strip();
+    }
+
+    private static ParsedScreenBlock createDefaultWorldScreen(ScriptDocument doc) {
+        ParsedScreenBlock b = new ParsedScreenBlock();
+        b.isWorldScreen = true;
+        b.title = "world_panel_" + (screens.size() + 1);
+        b.worldPosClause = "at location of player ~~ vector(0, 1.65, 3.5)";
+        b.worldRotClause = "yaw (yaw of player + 180)";
+        b.worldWidth = 3.0f;
+        b.worldHeight = 2.0f;
+        b.worldResW = 360;
+        b.worldResH = 240;
+        b.worldDistance = 10.0f;
+        b.worldDoubleSided = true;
+        b.enterAnim = "pop";
+        b.contextName = tr("Новый 3D-экран", "New 3D Screen");
+        b.headerLine = -1;
+        b.headerIndent = doc != null && doc.usesSpacesIndent() ? "    " : "\t";
+        b.bodyIndent = b.headerIndent + b.headerIndent;
+
+        GuiNode bg = new GuiNode();
+        bg.kind = "box";
+        bg.id = "bg";
+        bg.x = 0; bg.y = 0; bg.w = 340; bg.h = 220;
+        bg.anchor = Anchor.CENTER;
+        bg.color = 0xDD0B1120;
+        bg.boxBorder = 0xAA38BDF8;
+        bg.boxRadius = 10;
+        bg.layer = 0;
+        b.nodes.add(bg);
+
+        GuiNode ttl = new GuiNode();
+        ttl.kind = "text";
+        ttl.id = "title";
+        ttl.text = "&b&l3D TERMINAL";
+        ttl.x = 0; ttl.y = 18; ttl.anchor = Anchor.TOP;
+        ttl.hAlign = ScreenMeta.ALIGN_CENTER;
+        ttl.scale = 1.2f;
+        ttl.shadow = true;
+        ttl.layer = 2;
+        b.nodes.add(ttl);
+
+        GuiNode btn = new GuiNode();
+        btn.kind = "button";
+        btn.id = "btn_action";
+        btn.text = "&aАктивировать";
+        btn.x = 0; btn.y = 12; btn.w = 150; btn.h = 26;
+        btn.anchor = Anchor.CENTER;
+        btn.color = 0xFF0284C7;
+        btn.boxRadius = 6;
+        btn.hoverAnim = "lift";
+        btn.layer = 2;
+        b.nodes.add(btn);
+        return b;
     }
 
     private static ParsedScreenBlock createDefaultHud(ScriptDocument doc) {
@@ -2505,11 +2679,40 @@ public final class StudioGuiEditor {
         List<String> out = new ArrayList<>();
         String hInd = block.headerIndent == null ? "\t" : block.headerIndent;
         String bInd = block.bodyIndent == null ? hInd + "\t" : block.bodyIndent;
-        String verb = block.isHud ? "create hud" : "open screen";
-        String target = block.targetClause == null || block.targetClause.isBlank()
-                ? "" : " " + block.targetClause.strip();
-        String dimSuffix = (!block.isHud && !block.dimBackground) ? " no dim" : "";
-        out.add(hInd + verb + " \"" + escapeQuotes(block.title) + "\"" + target + dimSuffix + ":");
+        StringBuilder animSb = new StringBuilder();
+        if (block.enterAnim != null && !block.enterAnim.isEmpty()) animSb.append(" enter_anim ").append(block.enterAnim);
+        if (block.idleAnim != null && !block.idleAnim.isEmpty()) animSb.append(" idle_anim ").append(block.idleAnim);
+        if (block.exitAnim != null && !block.exitAnim.isEmpty()) animSb.append(" exit_anim ").append(block.exitAnim);
+        if (!animSb.isEmpty()) {
+            if (block.animInMs != 320) animSb.append(" anim_in ").append(block.animInMs);
+            if (block.animOutMs != 260) animSb.append(" anim_out ").append(block.animOutMs);
+            if (Math.abs(block.animAmp - 1.0f) > 0.01f) animSb.append(" anim_amp ").append(fmtNum(block.animAmp));
+            if (block.animEase != null && !block.animEase.isEmpty()) animSb.append(" anim_ease ").append(block.animEase);
+        }
+
+        if (block.isWorldScreen) {
+            StringBuilder hdr = new StringBuilder();
+            hdr.append(hInd).append("create world screen \"").append(escapeQuotes(block.title)).append('"');
+            String pos = block.worldPosClause == null || block.worldPosClause.isBlank()
+                    ? "at location of player ~~ vector(0, 1.65, 3.5)" : block.worldPosClause.strip();
+            if (!pos.toLowerCase(Locale.ROOT).startsWith("at ")) pos = "at " + pos;
+            hdr.append(' ').append(pos);
+            if (block.worldRotClause != null && !block.worldRotClause.isBlank()) {
+                hdr.append(' ').append(block.worldRotClause.strip());
+            }
+            hdr.append(" size ").append(fmtNum(block.worldWidth)).append('x').append(fmtNum(block.worldHeight));
+            hdr.append(" resolution ").append(Math.max(64, block.worldResW)).append('x').append(Math.max(64, block.worldResH));
+            hdr.append(" distance ").append(fmtNum(block.worldDistance));
+            if (block.worldDoubleSided) hdr.append(" double_sided");
+            hdr.append(animSb).append(':');
+            out.add(hdr.toString());
+        } else {
+            String verb = block.isHud ? "create hud" : "open screen";
+            String target = block.targetClause == null || block.targetClause.isBlank()
+                    ? "" : " " + block.targetClause.strip();
+            String dimSuffix = (!block.isHud && !block.dimBackground) ? " no dim" : "";
+            out.add(hInd + verb + " \"" + escapeQuotes(block.title) + "\"" + target + dimSuffix + animSb + ":");
+        }
 
         for (GuiNode n : block.nodes) {
             for (String comment : n.leadingComments) {
@@ -2875,14 +3078,14 @@ public final class StudioGuiEditor {
             doc.line = doc.lines.size() - 1;
             doc.col = doc.lines.get(doc.line).length();
             if (atTop || doc.text().isBlank()) {
-                String wrapHdr = block.isHud ? "on join:" : "command /gui_menu:";
+                String wrapHdr = block.isWorldScreen ? "command /world_panel:" : (block.isHud ? "on join:" : "command /gui_menu:");
                 String cmdWrap = prefix + wrapHdr + "\n" + joined + "\n";
                 int startLine = doc.lines.size() + (prefix.isEmpty() ? 0 : 1);
                 doc.insert(cmdWrap);
                 block.headerLine = startLine;
                 block.bodyStartLine = startLine + 1;
                 block.bodyEndLine = startLine + generated.size();
-                block.contextName = block.isHud ? "on join" : "command /gui_menu";
+                block.contextName = block.isWorldScreen ? "command /world_panel" : (block.isHud ? "on join" : "command /gui_menu");
             } else {
                 int insertAt = doc.line + (prefix.isEmpty() ? 0 : 1);
                 doc.insert(prefix + joined);
@@ -3178,8 +3381,14 @@ public final class StudioGuiEditor {
         viewY = y;
         viewW = w;
         viewH = h;
-        virtualW = Math.max(320, mcScreenW);
-        virtualH = Math.max(200, mcScreenH);
+        ParsedScreenBlock curScrForDims = activeScreen();
+        if (curScrForDims != null && curScrForDims.isWorldScreen) {
+            virtualW = Math.max(64, curScrForDims.worldResW);
+            virtualH = Math.max(64, curScrForDims.worldResH);
+        } else {
+            virtualW = Math.max(320, mcScreenW);
+            virtualH = Math.max(200, mcScreenH);
+        }
         hoverTip = null;
         topHits.clear();
         dropdownHits.clear();
@@ -3246,22 +3455,59 @@ public final class StudioGuiEditor {
             g.pose().translate(stageX, stageY, 0f);
             g.pose().scale(effScale, effScale, 1f);
 
+            // Предпросмотр общей анимации всего экрана целиком (Появление / Цикл / Закрытие)
+            boolean hasScrAnim = (scr.enterAnim != null && !scr.enterAnim.isEmpty())
+                    || (scr.idleAnim != null && !scr.idleAnim.isEmpty())
+                    || (scr.exitAnim != null && !scr.exitAnim.isEmpty());
+            long scrNowMs = System.currentTimeMillis();
+            long scrNowNs = System.nanoTime();
+            boolean scrExiting = scrAnimExitTestStartMs > 0L;
+            long scrExitElapsed = scrExiting ? Math.max(0L, scrNowMs - scrAnimExitTestStartMs) : 0L;
+            if (scrExiting && scrExitElapsed >= scrAnimExitTestDurMs + 180L) {
+                scrAnimExitTestStartMs = 0L;
+                scrExiting = false;
+                scrExitElapsed = 0L;
+            }
+            UiAnimEngine.Transform scrRootTr = UiAnimEngine.Transform.IDENTITY;
+            if (hasScrAnim) {
+                String scrRootKey = "stu_scr:" + activeScreenIdx + ":" + scr.title;
+                UiAnimEngine.AnimConfig scrCfg = new UiAnimEngine.AnimConfig(
+                        "", scr.enterAnim, scr.exitAnim, scr.idleAnim,
+                        scr.animInMs, scr.animOutMs, 130, 0, scr.animAmp, scr.animEase);
+                scrRootTr = UiAnimEngine.compute(scrRootKey, scrCfg, false, scrExiting, scrExitElapsed, scrNowMs, scrNowNs);
+            }
+            if (scrRootTr.hasMatrix()) {
+                UiAnimEngine.applyMatrix(g, scrRootTr, virtualW * 0.5f, virtualH * 0.5f);
+            }
+            boolean pushedScrAlpha = scrRootTr.alpha() < 0.995f;
+            if (pushedScrAlpha) {
+                ElementRenderer.setAlphaMultiplier(scrRootTr.alpha());
+                com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+                com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, scrRootTr.alpha());
+            }
+
             List<Integer> drawOrder = getSortedDrawOrder(scr);
             float z = 0f;
-            for (int idx : drawOrder) {
-                GuiNode node = scr.nodes.get(idx);
-                if (!node.editorVisible) continue;
-                if (node.scriptHidden && !showScriptHidden && idx != selectedNodeIdx) continue;
-                if (layerFilter != null && node.layer != layerFilter && idx != selectedNodeIdx) continue;
+            if (scrRootTr.alpha() > 0.005f) {
+                for (int idx : drawOrder) {
+                    GuiNode node = scr.nodes.get(idx);
+                    if (!node.editorVisible) continue;
+                    if (node.scriptHidden && !showScriptHidden && idx != selectedNodeIdx) continue;
+                    if (layerFilter != null && node.layer != layerFilter && idx != selectedNodeIdx) continue;
 
-                ScreenElement el = toPreviewElement(node);
-                g.pose().pushPose();
-                g.pose().translate(0f, 0f, z);
-                renderPreviewElement(g, font, node, el, virtualW, virtualH, vmx, vmy);
-                g.pose().popPose();
-                if (ElementRenderer.drawsItem(el)) {
-                    z = Math.min(z + ElementRenderer.ITEM_Z_STEP, ElementRenderer.MAX_Z);
+                    ScreenElement el = toPreviewElement(node);
+                    g.pose().pushPose();
+                    g.pose().translate(0f, 0f, z);
+                    renderPreviewElement(g, font, node, el, virtualW, virtualH, vmx, vmy);
+                    g.pose().popPose();
+                    if (ElementRenderer.drawsItem(el)) {
+                        z = Math.min(z + ElementRenderer.ITEM_Z_STEP, ElementRenderer.MAX_Z);
+                    }
                 }
+            }
+            if (pushedScrAlpha) {
+                ElementRenderer.setAlphaMultiplier(1f);
+                com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
             }
 
             // Рамка выделенного элемента + 8 маркеров ресайза + линия к точке привязки Anchor
@@ -3403,7 +3649,7 @@ public final class StudioGuiEditor {
         if (fontDropdownOpen && selectedNode() != null) {
             renderFontDropdown(g, font, selectedNode(), mx, my);
         }
-        if (animDropdownCat != null && selectedNode() != null) {
+        if (animDropdownCat != null && (animDropdownCat.startsWith("scr_") ? activeScreen() != null : selectedNode() != null)) {
             renderAnimDropdown(g, font, selectedNode(), mx, my);
         }
         if (expandedField != null) {
@@ -3624,7 +3870,9 @@ public final class StudioGuiEditor {
         cx = addTopBtn(g, font, mx, my, cx, by, font.width("+ GUI") + 8, 16, "+ GUI", "scr:new",
                 tr("Создать новый интерактивный экран (open screen)", "Create new open screen block"), false) + 2;
         cx = addTopBtn(g, font, mx, my, cx, by, font.width("+ HUD") + 8, 16, "+ HUD", "scr:new_hud",
-                tr("Создать новый игровой оверлей (create hud)", "Create new HUD overlay block"), false) + 6;
+                tr("Создать новый игровой оверлей (create hud)", "Create new HUD overlay block"), false) + 2;
+        cx = addTopBtn(g, font, mx, my, cx, by, font.width("+ 3D") + 8, 16, "+ 3D", "scr:new_world",
+                tr("Создать новый мировой 3D-экран (create world screen)", "Create new 3D world screen block"), false) + 6;
 
         g.fill(cx, y + 4, cx + 1, y + TOP_BAR_H - 4, EDGE);
         cx += 6;
@@ -3736,27 +3984,53 @@ public final class StudioGuiEditor {
         int iw = w - 12;
         int cy = y + 22;
 
-        // ID экрана / HUD, тип блока (GUI / HUD) и цель
+        // ID экрана / HUD / 3D, тип блока (GUI / HUD / 3D) и цель
         if (scr != null) {
-            int mHalf = (iw - 4) / 2;
-            drawDockBtn(g, font, mx, my, ix, cy, mHalf, 13, "GUI Screen", "scr:mode_gui",
-                    tr("Режим интерактивного окна: open screen \"id\" to player:", "Interactive window mode: open screen"), !scr.isHud, paletteHits);
-            drawDockBtn(g, font, mx, my, ix + mHalf + 4, cy, mHalf, 13, "HUD Overlay", "scr:mode_hud",
-                    tr("Режим игрового оверлея: create hud \"id\" for player:", "In-game HUD overlay mode: create hud"), scr.isHud, paletteHits);
+            int mThird = (iw - 6) / 3;
+            drawDockBtn(g, font, mx, my, ix, cy, mThird, 13, "GUI", "scr:mode_gui",
+                    tr("Режим интерактивного окна: open screen \"id\" to player:", "Interactive window mode: open screen"),
+                    !scr.isHud && !scr.isWorldScreen, paletteHits);
+            drawDockBtn(g, font, mx, my, ix + mThird + 3, cy, mThird, 13, "HUD", "scr:mode_hud",
+                    tr("Режим игрового оверлея: create hud \"id\" for player:", "In-game HUD overlay mode: create hud"),
+                    scr.isHud && !scr.isWorldScreen, paletteHits);
+            drawDockBtn(g, font, mx, my, ix + (mThird + 3) * 2, cy, iw - (mThird + 3) * 2, 13, "3D", "scr:mode_world",
+                    tr("Режим мирового 3D-экрана в пространстве: create world screen \"id\" at ...:", "In-world 3D screen mode: create world screen"),
+                    scr.isWorldScreen, paletteHits);
             cy += 16;
-            g.drawString(font, scr.isHud ? "HUD ID:" : tr("ID экр.:", "Scr ID:"), ix, cy + 3, MUTED, false);
+            g.drawString(font, scr.isWorldScreen ? "3D ID:" : (scr.isHud ? "HUD ID:" : tr("ID экр.:", "Scr ID:")), ix, cy + 3, MUTED, false);
             cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "scr_title", scr.title, paletteHits) + 3;
-            g.drawString(font, tr("Цель:", "Target:"), ix, cy + 3, MUTED, false);
-            cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "scr_target", scr.targetClause, paletteHits) + 3;
-            if (!scr.isHud) {
+            if (scr.isWorldScreen) {
+                g.drawString(font, tr("Поз.:", "Pos:"), ix, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "ws_pos", scr.worldPosClause, paletteHits) + 3;
+            } else {
+                g.drawString(font, tr("Цель:", "Target:"), ix, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "scr_target", scr.targetClause, paletteHits) + 3;
+            }
+            int sHalf = (iw - 4) / 2;
+            drawDockBtn(g, font, mx, my, ix, cy, sHalf, 13,
+                    tr("🎬 Аним. экр.", "🎬 Scr Anims"), "scr:focus_props",
+                    tr("Открыть настройки и анимации всего экрана целиком в Инспекторе", "Open whole-screen properties & animations in Inspector"),
+                    selectedNode() == null, paletteHits);
+            if (!scr.isWorldScreen) {
+                drawDockBtn(g, font, mx, my, ix + sHalf + 4, cy, iw - sHalf - 4, 13,
+                        tr("⧉ Клон в 3D", "⧉ Clone 3D"), "scr:clone_to_3d",
+                        tr("Воссоздать этот экран со всеми элементами и кнопками как мировой 3D-экран", "Clone this screen with all elements & interactions as a 3D world screen"),
+                        false, paletteHits);
+            } else {
+                drawDockBtn(g, font, mx, my, ix + sHalf + 4, cy, iw - sHalf - 4, 13,
+                        scr.worldDoubleSided ? tr("2 стор.: ВКЛ", "2-Side: ON") : tr("2 стор.: ВЫКЛ", "2-Side: OFF"),
+                        "ws:toggle_double",
+                        tr("Отрисовывать 3D-экран с обеих сторон", "Render 3D world screen on both sides"),
+                        scr.worldDoubleSided, paletteHits);
+            }
+            cy += 16;
+            if (!scr.isHud && !scr.isWorldScreen) {
                 drawDockBtn(g, font, mx, my, ix, cy, iw, 13,
                         scr.dimBackground ? tr("Затемн. фона: ВКЛ", "BG Dimming: ON") : tr("Затемн. фона: ВЫКЛ", "BG Dimming: OFF"),
                         "scr:toggle_dim",
                         tr("Включить / выключить затемнение экрана позади меню (по умолчанию ВКЛ)", "Toggle screen background darkening behind GUI (default ON)"),
                         scr.dimBackground, paletteHits);
                 cy += 15;
-            } else {
-                cy += 2;
             }
         }
 
@@ -4018,8 +4292,107 @@ public final class StudioGuiEditor {
         int viewH = h - 24;
 
         if (n == null) {
-            g.drawCenteredString(font, tr("Кликните элемент", "Click an element"), x + w / 2, topY + viewH / 2 - 10, MUTED);
-            g.drawCenteredString(font, tr("на холсте или в Слоях", "on canvas or Layers"), x + w / 2, topY + viewH / 2 + 2, MUTED);
+            ParsedScreenBlock scr = activeScreen();
+            if (scr == null) {
+                g.drawCenteredString(font, tr("Кликните элемент", "Click an element"), x + w / 2, topY + viewH / 2 - 10, MUTED);
+                return;
+            }
+            g.enableScissor(x + 1, topY, x + w - 1, y + h - 2);
+            int cy = topY + 2 - inspectorDock.scroll;
+            g.drawString(font, tr("⚙ Свойства экрана", "⚙ Screen Properties"), ix, cy, GOLD, false);
+            cy += 13;
+
+            if (scr.isWorldScreen) {
+                g.drawString(font, tr("🧊 Параметры 3D-экрана", "🧊 3D World Screen"), ix, cy, ACCENT, false);
+                cy += 12;
+                g.drawString(font, tr("Поз.:", "Pos:"), ix, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, ix + 34, cy, iw - 34, "ws_pos", scr.worldPosClause, inspectorHits) + 3;
+                g.drawString(font, tr("Угол:", "Rot:"), ix, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, ix + 34, cy, iw - 34, "ws_rot", scr.worldRotClause, inspectorHits) + 3;
+
+                int half3 = (iw - 4) / 2;
+                g.drawString(font, tr("Блок:", "Size:"), ix, cy + 3, MUTED, false);
+                drawField(g, font, mx, my, ix + 30, cy, half3 - 30, "ws_size",
+                        fmtNum(scr.worldWidth) + "x" + fmtNum(scr.worldHeight), inspectorHits);
+                g.drawString(font, tr("Дист:", "Dist:"), ix + half3 + 4, cy + 3, MUTED, false);
+                drawField(g, font, mx, my, ix + half3 + 34, cy, iw - half3 - 34, "ws_dist",
+                        fmtNum(scr.worldDistance), inspectorHits);
+                cy += 17;
+
+                g.drawString(font, tr("Разр.:", "Res:"), ix, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, ix + 34, cy, iw - 34, "ws_res",
+                        scr.worldResW + "x" + scr.worldResH, inspectorHits) + 3;
+                drawDockBtn(g, font, mx, my, ix, cy, iw, 14,
+                        scr.worldDoubleSided ? tr("Двусторонний: ВКЛ", "Double-Sided: ON") : tr("Двусторонний: ВЫКЛ", "Double-Sided: OFF"),
+                        "ws:toggle_double",
+                        tr("Отрисовывать и принимать клики с обеих сторон 3D-плоскости", "Render and accept clicks on both sides of 3D plane"),
+                        scr.worldDoubleSided, inspectorHits);
+                cy += 17;
+                g.fill(ix, cy, ix + iw, cy + 1, EDGE);
+                cy += 5;
+            }
+
+            // Общие анимации всего экрана целиком (Появление / Цикл / Закрытие + настройки + предпросмотр)
+            g.drawString(font, tr("🎬 Анимации всего экрана", "🎬 Whole-Screen Animations"), ix, cy, GOLD, false);
+            cy += 13;
+
+            String[][] scrAnimRows = {
+                    {"scr_enter", tr("Появл.:", "Enter:"), scr.enterAnim.isEmpty() ? "none" : scr.enterAnim,
+                            tr("Анимация появления всего экрана (enter_anim)", "Whole-screen open animation (enter_anim)")},
+                    {"scr_idle", tr("Цикл:", "Loop:"), scr.idleAnim.isEmpty() ? "none" : scr.idleAnim,
+                            tr("Постоянная зацикленная анимация экрана (idle_anim)", "Continuous screen loop animation (idle_anim)")},
+                    {"scr_exit", tr("Закр.:", "Exit:"), scr.exitAnim.isEmpty() ? "none" : scr.exitAnim,
+                            tr("Анимация закрытия / удаления экрана (exit_anim)", "Whole-screen close animation (exit_anim)")},
+                    {"scr_ease", tr("Крив.:", "Ease:"), scr.animEase.isEmpty() ? "ease_out" : scr.animEase,
+                            tr("Кривая ускорения анимации экрана (anim_ease)", "Screen animation easing curve (anim_ease)")}
+            };
+            for (String[] row : scrAnimRows) {
+                g.drawString(font, row[1], ix, cy + 3, MUTED, false);
+                int bx = ix + 44;
+                int bw = iw - 44;
+                boolean isOpen = row[0].equals(animDropdownCat);
+                String cmd = "scr_anim:open_drop:" + row[0] + ":" + bx + ":" + (cy + 14) + ":" + bw;
+                drawDockBtn(g, font, mx, my, bx, cy, bw, 14,
+                        trimWidth(font, row[2], bw - 14) + " ▾", cmd, row[3], isOpen, inspectorHits);
+                cy += 16;
+            }
+
+            // Поля настроек анимации экрана: In (ms), Out (ms), Amp
+            int aHalf = (iw - 4) / 2;
+            g.drawString(font, "In ms:", ix, cy + 3, MUTED, false);
+            drawField(g, font, mx, my, ix + 34, cy, aHalf - 34, "scr_anim_in", Integer.toString(scr.animInMs), inspectorHits);
+            g.drawString(font, "Out:", ix + aHalf + 4, cy + 3, MUTED, false);
+            drawField(g, font, mx, my, ix + aHalf + 28, cy, iw - aHalf - 28, "scr_anim_out", Integer.toString(scr.animOutMs), inspectorHits);
+            cy += 17;
+
+            g.drawString(font, tr("Сила (Amp):", "Amp:"), ix, cy + 3, MUTED, false);
+            cy = drawField(g, font, mx, my, ix + 62, cy, iw - 62, "scr_anim_amp", fmtNum(scr.animAmp), inspectorHits) + 4;
+
+            // Кнопки живого предпросмотра на всём холсте!
+            drawDockBtn(g, font, mx, my, ix, cy, aHalf, 15,
+                    tr("▶ Появл.", "▶ Enter"), "scr_anim:test_enter",
+                    tr("Проиграть анимацию появления всего экрана прямо на холсте", "Preview whole-screen enter animation on canvas"),
+                    false, inspectorHits);
+            drawDockBtn(g, font, mx, my, ix + aHalf + 4, cy, iw - aHalf - 4, 15,
+                    tr("▶ Закр.", "▶ Exit"), "scr_anim:test_exit",
+                    tr("Проиграть анимацию закрытия всего экрана прямо на холсте", "Preview whole-screen exit animation on canvas"),
+                    scrAnimExitTestStartMs > 0L, inspectorHits);
+            cy += 19;
+
+            if (!scr.isWorldScreen) {
+                g.fill(ix, cy, ix + iw, cy + 1, EDGE);
+                cy += 5;
+                drawDockBtn(g, font, mx, my, ix, cy, iw, 15,
+                        tr("⧉ Воссоздать как 3D-экран", "⧉ Clone as 3D World Screen"), "scr:clone_to_3d",
+                        tr("Создаст копию этого экрана со всеми кнопками, списками и анимациями в виде 3D-экрана", "Creates a 3D world screen copy with all elements & animations"),
+                        false, inspectorHits);
+                cy += 18;
+            }
+
+            int contentH = (cy + inspectorDock.scroll) - topY + 8;
+            inspectorDock.maxScroll = Math.max(0, contentH - (y + h - 4 - topY));
+            inspectorDock.scroll = Math.max(0, Math.min(inspectorDock.scroll, inspectorDock.maxScroll));
+            g.disableScissor();
             return;
         }
 
@@ -4871,7 +5244,8 @@ public final class StudioGuiEditor {
 
     private static List<String> animOptionsForCat(String cat) {
         if (cat == null) return List.of();
-        return switch (cat) {
+        String base = cat.startsWith("scr_") ? cat.substring(4) : cat;
+        return switch (base) {
             case "hover" -> UiAnimEngine.HOVER_ANIMS;
             case "enter" -> UiAnimEngine.ENTER_ANIMS;
             case "exit" -> UiAnimEngine.EXIT_ANIMS;
@@ -4883,7 +5257,19 @@ public final class StudioGuiEditor {
     }
 
     private static String currentNodeAnimForCat(GuiNode n, String cat) {
-        if (n == null || cat == null) return "";
+        if (cat == null) return "";
+        if (cat.startsWith("scr_")) {
+            ParsedScreenBlock scr = activeScreen();
+            if (scr == null) return "";
+            return switch (cat.substring(4)) {
+                case "enter" -> scr.enterAnim;
+                case "exit" -> scr.exitAnim;
+                case "idle" -> scr.idleAnim;
+                case "ease" -> scr.animEase.isEmpty() ? "ease_out" : scr.animEase;
+                default -> "";
+            };
+        }
+        if (n == null) return "";
         return switch (cat) {
             case "hover" -> n.hoverAnim;
             case "enter" -> n.enterAnim;
@@ -4951,13 +5337,21 @@ public final class StudioGuiEditor {
             g.fill(pvX, pvY, pvX + pvW, pvY + pvH, 0xFA0B1019);
             border(g, pvX, pvY, pvW, pvH, GOLD);
             g.drawString(font, trimWidth(font, "▶ " + hoveredOpt, pvW - 10), pvX + 5, pvY + 5, GOLD, false);
-            String meta = ("exit".equals(animDropdownCat) ? n.animOutMs : n.animInMs)
-                    + "ms  x" + fmtNum(n.animAmp);
+            boolean isScrCat = animDropdownCat != null && animDropdownCat.startsWith("scr_");
+            String baseCat = isScrCat ? animDropdownCat.substring(4) : animDropdownCat;
+            ParsedScreenBlock pvScr = activeScreen();
+            int pvInMs = isScrCat && pvScr != null ? pvScr.animInMs : (n != null ? n.animInMs : 320);
+            int pvOutMs = isScrCat && pvScr != null ? pvScr.animOutMs : (n != null ? n.animOutMs : 260);
+            int pvHoverMs = n != null ? n.animHoverMs : 130;
+            float pvAmp = isScrCat && pvScr != null ? pvScr.animAmp : (n != null ? n.animAmp : 1.0f);
+            String pvEase = isScrCat && pvScr != null ? pvScr.animEase : (n != null ? n.animEase : "");
+            String meta = ("exit".equals(baseCat) ? pvOutMs : pvInMs)
+                    + "ms  x" + fmtNum(pvAmp);
             g.drawString(font, meta, pvX + 5, pvY + pvH - 12, MUTED, false);
 
             long nowMs = System.currentTimeMillis();
             long nowNs = System.nanoTime();
-            if ("list".equals(animDropdownCat)) {
+            if ("list".equals(baseCat)) {
                 int rx = pvX + 10;
                 int rw = pvW - 20;
                 int hoverRow = (int) ((nowMs / 420L) % 3L);
@@ -4996,7 +5390,7 @@ public final class StudioGuiEditor {
                     g.drawString(font, "Row " + (r + 1), dRx + 6, ry + 2, act ? 0xFFFFFFFF : MUTED, false);
                     g.pose().popPose();
                 }
-            } else if ("ease".equals(animDropdownCat)) {
+            } else if ("ease".equals(baseCat)) {
                 int trX = pvX + 12;
                 int trW = pvW - 24;
                 int trY = pvY + 38;
@@ -5008,8 +5402,8 @@ public final class StudioGuiEditor {
                 border(g, dotX, trY - 4, 10, 10, GOLD);
             } else {
                 UiAnimEngine.Transform pvTr = UiAnimEngine.previewTransform(
-                        animDropdownCat, hoveredOpt, n.animAmp, n.animEase,
-                        n.animInMs, n.animOutMs, n.animHoverMs, nowMs);
+                        baseCat, hoveredOpt, pvAmp, pvEase,
+                        pvInMs, pvOutMs, pvHoverMs, nowMs);
                 int bx = pvX + (pvW - 64) / 2;
                 int by = pvY + 27;
                 int bw = 64, bh = 20;
@@ -5039,7 +5433,7 @@ public final class StudioGuiEditor {
     private static boolean isExpandableField(String fieldId) {
         return switch (fieldId) {
             case "text", "tooltip", "runAction", "hoverSound", "hoverRun", "placeholder", "inputValue",
-                    "listHeader", "listFrom", "listEmptyText", "scr_title", "scr_target",
+                    "listHeader", "listFrom", "listEmptyText", "scr_title", "scr_target", "ws_pos", "ws_rot",
                     "entSkin", "entNbt", "r_text", "r_right", "r_tooltip", "r_run", "r_hsnd", "r_hrun" -> true;
             default -> false;
         };
@@ -5303,31 +5697,56 @@ public final class StudioGuiEditor {
         if (animDropdownCat != null) {
             for (HitBtn hit : animDropHits) {
                 if (hover(mx, my, hit.x, hit.y, hit.w, hit.h) && hit.id.startsWith("pick_anim:")) {
-                    GuiNode sel = selectedNode();
-                    if (sel != null) {
-                        pushUndo();
-                        String picked = hit.id.substring("pick_anim:".length());
-                        String norm = "none".equals(picked) ? "" : picked;
-                        String aKey = "stu:" + activeScreenIdx + ":" + sel.id + ":" + sel.kind + ":" + sel.x + ":" + sel.y;
-                        switch (animDropdownCat) {
-                            case "hover" -> sel.hoverAnim = norm;
-                            case "enter" -> {
-                                sel.enterAnim = norm;
-                                UiAnimEngine.resetEnterTime(aKey);
-                            }
-                            case "exit" -> {
-                                sel.exitAnim = norm;
-                                if (!norm.isEmpty()) {
-                                    animExitTestKey = aKey;
-                                    animExitTestStartMs = System.currentTimeMillis();
-                                    animExitTestDurMs = sel.animOutMs;
+                    String picked = hit.id.substring("pick_anim:".length());
+                    String norm = "none".equals(picked) ? "" : picked;
+                    if (animDropdownCat.startsWith("scr_")) {
+                        ParsedScreenBlock scr = activeScreen();
+                        if (scr != null) {
+                            String scrKey = "stu_scr:" + activeScreenIdx + ":" + scr.title;
+                            switch (animDropdownCat.substring(4)) {
+                                case "enter" -> {
+                                    scr.enterAnim = norm;
+                                    scrAnimExitTestStartMs = 0L;
+                                    UiAnimEngine.resetEnterTime(scrKey);
                                 }
+                                case "idle" -> scr.idleAnim = norm;
+                                case "exit" -> {
+                                    scr.exitAnim = norm;
+                                    if (!norm.isEmpty()) {
+                                        scrAnimExitTestStartMs = System.currentTimeMillis();
+                                        scrAnimExitTestDurMs = Math.max(60, scr.animOutMs);
+                                    }
+                                }
+                                case "ease" -> scr.animEase = "ease_out".equals(picked) ? "" : picked;
                             }
-                            case "idle" -> sel.idleAnim = norm;
-                            case "list" -> sel.listAnim = norm;
-                            case "ease" -> sel.animEase = "ease_out".equals(picked) ? "" : picked;
+                            dirtyOnCanvas = true;
+                            syncLiveIfNeeded(doc);
                         }
-                        syncLiveIfNeeded(doc);
+                    } else {
+                        GuiNode sel = selectedNode();
+                        if (sel != null) {
+                            pushUndo();
+                            String aKey = "stu:" + activeScreenIdx + ":" + sel.id + ":" + sel.kind + ":" + sel.x + ":" + sel.y;
+                            switch (animDropdownCat) {
+                                case "hover" -> sel.hoverAnim = norm;
+                                case "enter" -> {
+                                    sel.enterAnim = norm;
+                                    UiAnimEngine.resetEnterTime(aKey);
+                                }
+                                case "exit" -> {
+                                    sel.exitAnim = norm;
+                                    if (!norm.isEmpty()) {
+                                        animExitTestKey = aKey;
+                                        animExitTestStartMs = System.currentTimeMillis();
+                                        animExitTestDurMs = sel.animOutMs;
+                                    }
+                                }
+                                case "idle" -> sel.idleAnim = norm;
+                                case "list" -> sel.listAnim = norm;
+                                case "ease" -> sel.animEase = "ease_out".equals(picked) ? "" : picked;
+                            }
+                            syncLiveIfNeeded(doc);
+                        }
                     }
                     animDropdownCat = null;
                     return true;
@@ -6111,6 +6530,38 @@ public final class StudioGuiEditor {
             }
             return;
         }
+        if (id.startsWith("scr_anim:open_drop:")) {
+            String[] p = id.substring("scr_anim:open_drop:".length()).split(":");
+            if (p.length >= 4) {
+                String cat = p[0];
+                if (cat.equals(animDropdownCat)) {
+                    animDropdownCat = null;
+                } else {
+                    animDropdownCat = cat;
+                    animDropX = parseIntSafe(p[1], inspectorDock.x);
+                    animDropY = parseIntSafe(p[2], inspectorDock.y + 40);
+                    animDropW = parseIntSafe(p[3], 130);
+                    animDropScroll = 0;
+                    fontDropdownOpen = false;
+                    colorPickerField = null;
+                }
+            }
+            return;
+        }
+        if ("scr_anim:test_enter".equals(id)) {
+            if (scr != null) {
+                scrAnimExitTestStartMs = 0L;
+                UiAnimEngine.resetEnterTime("stu_scr:" + activeScreenIdx + ":" + scr.title);
+            }
+            return;
+        }
+        if ("scr_anim:test_exit".equals(id)) {
+            if (scr != null) {
+                scrAnimExitTestStartMs = System.currentTimeMillis();
+                scrAnimExitTestDurMs = Math.max(60, scr.animOutMs);
+            }
+            return;
+        }
         if (id.startsWith("anim_drop:") && sel != null) {
             String[] p = id.substring("anim_drop:".length()).split(":");
             if (p.length == 4) {
@@ -6535,10 +6986,78 @@ public final class StudioGuiEditor {
                 undoStack.clear();
                 redoStack.clear();
             }
+            case "scr:new_world" -> {
+                ParsedScreenBlock created = createDefaultWorldScreen(doc);
+                screens.add(created);
+                activeScreenIdx = screens.size() - 1;
+                selectedNodeIdx = -1;
+                selectedNodes.clear();
+                layerFilter = null;
+                undoStack.clear();
+                redoStack.clear();
+            }
+            case "scr:focus_props" -> {
+                selectedNodeIdx = -1;
+                selectedNodes.clear();
+                inspectorDock.open = true;
+                inspectorDock.collapsed = false;
+                inspectorDock.scroll = 0;
+            }
+            case "scr:clone_to_3d" -> {
+                if (scr != null) {
+                    ParsedScreenBlock copy = new ParsedScreenBlock();
+                    copy.isWorldScreen = true;
+                    copy.isHud = false;
+                    copy.title = scr.title + "_3d";
+                    copy.worldPosClause = "at location of player ~~ vector(0, 1.65, 3.5)";
+                    copy.worldRotClause = "yaw (yaw of player + 180)";
+                    copy.worldWidth = 3.0f;
+                    copy.worldHeight = 2.0f;
+                    copy.worldResW = Math.max(240, Math.min(640, virtualW));
+                    copy.worldResH = Math.max(160, Math.min(480, virtualH));
+                    copy.worldDistance = 10.0f;
+                    copy.worldDoubleSided = true;
+                    copy.enterAnim = scr.enterAnim;
+                    copy.idleAnim = scr.idleAnim;
+                    copy.exitAnim = scr.exitAnim;
+                    copy.animInMs = scr.animInMs;
+                    copy.animOutMs = scr.animOutMs;
+                    copy.animAmp = scr.animAmp;
+                    copy.animEase = scr.animEase;
+                    copy.contextName = tr("3D-копия", "3D Copy");
+                    copy.headerLine = -1;
+                    copy.headerIndent = scr.headerIndent;
+                    copy.bodyIndent = scr.bodyIndent;
+                    for (GuiNode gn : scr.nodes) {
+                        copy.nodes.add(gn.copy());
+                    }
+                    screens.add(copy);
+                    activeScreenIdx = screens.size() - 1;
+                    selectedNodeIdx = -1;
+                    selectedNodes.clear();
+                    layerFilter = null;
+                    undoStack.clear();
+                    redoStack.clear();
+                    dirtyOnCanvas = true;
+                    inspectorDock.open = true;
+                    inspectorDock.collapsed = false;
+                    inspectorDock.scroll = 0;
+                }
+            }
+            case "ws:toggle_double" -> {
+                if (scr != null && scr.isWorldScreen) {
+                    scr.worldDoubleSided = !scr.worldDoubleSided;
+                    dirtyOnCanvas = true;
+                    syncLiveIfNeeded(doc);
+                }
+            }
             case "scr:mode_gui" -> {
-                if (scr != null && scr.isHud) {
+                if (scr != null && (scr.isHud || scr.isWorldScreen)) {
                     scr.isHud = false;
-                    if (scr.targetClause.startsWith("for ")) {
+                    scr.isWorldScreen = false;
+                    if (scr.targetClause == null || scr.targetClause.isBlank()) {
+                        scr.targetClause = "to player";
+                    } else if (scr.targetClause.startsWith("for ")) {
                         scr.targetClause = "to " + scr.targetClause.substring(4);
                     }
                     dirtyOnCanvas = true;
@@ -6546,19 +7065,34 @@ public final class StudioGuiEditor {
                 }
             }
             case "scr:toggle_dim" -> {
-                if (scr != null && !scr.isHud) {
+                if (scr != null && !scr.isHud && !scr.isWorldScreen) {
                     scr.dimBackground = !scr.dimBackground;
                     dirtyOnCanvas = true;
                     syncLiveIfNeeded(doc);
                 }
             }
             case "scr:mode_hud" -> {
-                if (scr != null && !scr.isHud) {
+                if (scr != null && (!scr.isHud || scr.isWorldScreen)) {
                     scr.isHud = true;
-                    if (scr.targetClause.startsWith("to ")) {
+                    scr.isWorldScreen = false;
+                    if (scr.targetClause != null && scr.targetClause.startsWith("to ")) {
                         scr.targetClause = "for " + scr.targetClause.substring(3);
-                    } else if (scr.targetClause.isBlank()) {
+                    } else if (scr.targetClause == null || scr.targetClause.isBlank()) {
                         scr.targetClause = "for player";
+                    }
+                    dirtyOnCanvas = true;
+                    syncLiveIfNeeded(doc);
+                }
+            }
+            case "scr:mode_world" -> {
+                if (scr != null && !scr.isWorldScreen) {
+                    scr.isWorldScreen = true;
+                    scr.isHud = false;
+                    if (scr.worldPosClause == null || scr.worldPosClause.isBlank()) {
+                        scr.worldPosClause = "at location of player ~~ vector(0, 1.65, 3.5)";
+                    }
+                    if (scr.worldRotClause == null || scr.worldRotClause.isBlank()) {
+                        scr.worldRotClause = "yaw (yaw of player + 180)";
                     }
                     dirtyOnCanvas = true;
                     syncLiveIfNeeded(doc);
@@ -6910,6 +7444,14 @@ public final class StudioGuiEditor {
     private static String readFieldString(ParsedScreenBlock scr, GuiNode n, String field) {
         if ("scr_title".equals(field)) return scr == null ? "" : scr.title;
         if ("scr_target".equals(field)) return scr == null ? "" : scr.targetClause;
+        if ("ws_pos".equals(field)) return scr == null ? "" : scr.worldPosClause;
+        if ("ws_rot".equals(field)) return scr == null ? "" : scr.worldRotClause;
+        if ("ws_size".equals(field)) return scr == null ? "3x2" : (fmtNum(scr.worldWidth) + "x" + fmtNum(scr.worldHeight));
+        if ("ws_res".equals(field)) return scr == null ? "360x240" : (scr.worldResW + "x" + scr.worldResH);
+        if ("ws_dist".equals(field)) return scr == null ? "10" : fmtNum(scr.worldDistance);
+        if ("scr_anim_in".equals(field)) return scr == null ? "320" : Integer.toString(scr.animInMs);
+        if ("scr_anim_out".equals(field)) return scr == null ? "260" : Integer.toString(scr.animOutMs);
+        if ("scr_anim_amp".equals(field)) return scr == null ? "1" : fmtNum(scr.animAmp);
         if (n == null) return "";
         return switch (field) {
             case "id" -> n.id;
@@ -7022,6 +7564,46 @@ public final class StudioGuiEditor {
         }
         if ("scr_target".equals(field)) {
             if (scr != null) scr.targetClause = raw;
+            return;
+        }
+        if ("ws_pos".equals(field)) {
+            if (scr != null) scr.worldPosClause = raw;
+            return;
+        }
+        if ("ws_rot".equals(field)) {
+            if (scr != null) scr.worldRotClause = raw;
+            return;
+        }
+        if ("ws_size".equals(field)) {
+            if (scr != null && raw.toLowerCase(Locale.ROOT).contains("x")) {
+                String[] sp = raw.toLowerCase(Locale.ROOT).split("x", 2);
+                scr.worldWidth = (float) Math.max(0.25, Math.min(32.0, parseDoubleSafe(sp[0], scr.worldWidth)));
+                scr.worldHeight = (float) Math.max(0.25, Math.min(32.0, parseDoubleSafe(sp[1], scr.worldHeight)));
+            }
+            return;
+        }
+        if ("ws_res".equals(field)) {
+            if (scr != null && raw.toLowerCase(Locale.ROOT).contains("x")) {
+                String[] sp = raw.toLowerCase(Locale.ROOT).split("x", 2);
+                scr.worldResW = Math.max(64, Math.min(2048, parseIntSafe(sp[0], scr.worldResW)));
+                scr.worldResH = Math.max(64, Math.min(2048, parseIntSafe(sp[1], scr.worldResH)));
+            }
+            return;
+        }
+        if ("ws_dist".equals(field)) {
+            if (scr != null) scr.worldDistance = (float) Math.max(1.5, Math.min(64.0, parseDoubleSafe(raw, scr.worldDistance)));
+            return;
+        }
+        if ("scr_anim_in".equals(field)) {
+            if (scr != null) scr.animInMs = Math.max(40, Math.min(5000, parseIntSafe(raw, scr.animInMs)));
+            return;
+        }
+        if ("scr_anim_out".equals(field)) {
+            if (scr != null) scr.animOutMs = Math.max(40, Math.min(5000, parseIntSafe(raw, scr.animOutMs)));
+            return;
+        }
+        if ("scr_anim_amp".equals(field)) {
+            if (scr != null) scr.animAmp = (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(raw, scr.animAmp)));
             return;
         }
         GuiNode n = selectedNode();

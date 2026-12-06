@@ -189,6 +189,24 @@ public final class WorldScreenManager {
                 : (el instanceof ToggleElement tg ? tg.label()
                 : (el instanceof TextElement tx ? tx.text() : elId));
 
+        // Поддержка клика по строке внутри ListElement (newValue = "row:<idx>")
+        if (el instanceof ListElement list && newValue != null && newValue.startsWith("row:")) {
+            try {
+                int rowIdx = Integer.parseInt(newValue.substring(4));
+                if (rowIdx >= 0 && rowIdx < list.rows().size()) {
+                    ListElement.Row row = list.rows().get(rowIdx);
+                    label = row.text();
+                    String rowAct = ScreenMeta.rawAction(row.action());
+                    if (!rowAct.isEmpty()) {
+                        rawAction = rowAct;
+                    } else if (!ScreenMeta.rawAction(row.buttonAction()).isEmpty()) {
+                        rawAction = ScreenMeta.rawAction(row.buttonAction());
+                    }
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
         // Если это Toggle или Slider — синхронизируем новое состояние всем игрокам вокруг!
         if (el instanceof ToggleElement tg) {
             boolean nextVal = !tg.value();
@@ -228,8 +246,10 @@ public final class WorldScreenManager {
                 "z", Double.toString(entry.z())
         ));
 
-        // Выполняем привязанный action (fn:myFunc() или /команда)
-        if (rawAction != null && !rawAction.isBlank() && !"close".equalsIgnoreCase(rawAction)) {
+        // Выполняем привязанный action (fn:myFunc(), /команда или close -> удалить 3D-экран)
+        if ("close".equalsIgnoreCase(rawAction)) {
+            remove(player.getServer(), entry.id());
+        } else if (rawAction != null && !rawAction.isBlank()) {
             if (rawAction.startsWith("fn:")) {
                 ScriptLoader.runScreenFunction(player, rawAction.substring(3));
             } else if (rawAction.startsWith("/")) {

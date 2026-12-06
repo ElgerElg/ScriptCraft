@@ -20,7 +20,7 @@ public sealed interface HudOp {
     /** Порядок важен для сети — новые операции добавлять в конец. */
     enum Kind {
         PUT, REMOVE, REMOVE_GROUP, CLEAR, VALUE, TEXT, VISIBLE, VANILLA,
-        TWEEN, WAYPOINT, REMOVE_WAYPOINT, OVERLAY_FX
+        TWEEN, WAYPOINT, REMOVE_WAYPOINT, OVERLAY_FX, GROUP_ANIM
     }
 
     /** Добавить или заменить элементы (по id). */
@@ -189,6 +189,18 @@ public sealed interface HudOp {
         }
     }
 
+    /** Общая анимация целой группы HUD (появление, цикл, закрытие). */
+    record GroupAnim(String group, com.scriptcraft.screen.ScreenAnim anim) implements HudOp {
+        public Kind kind() {
+            return Kind.GROUP_ANIM;
+        }
+
+        public void writeData(FriendlyByteBuf buf) {
+            buf.writeUtf(group);
+            (anim == null ? com.scriptcraft.screen.ScreenAnim.NONE : anim).write(buf);
+        }
+    }
+
     static void write(HudOp op, FriendlyByteBuf buf) {
         buf.writeEnum(op.kind());
         op.writeData(buf);
@@ -224,6 +236,7 @@ public sealed interface HudOp {
             case REMOVE_WAYPOINT -> new RemoveWaypoint(buf.readUtf());
             case OVERLAY_FX -> new OverlayFx(buf.readUtf(), buf.readInt(), buf.readFloat(),
                     buf.readVarInt(), buf.readFloat(), buf.readDouble(), buf.readDouble(), buf.readUtf());
+            case GROUP_ANIM -> new GroupAnim(buf.readUtf(), com.scriptcraft.screen.ScreenAnim.read(buf));
         };
     }
 }

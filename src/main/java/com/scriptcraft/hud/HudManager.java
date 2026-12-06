@@ -198,6 +198,11 @@ public final class HudManager {
      */
     public static void create(ServerPlayer player, String group, List<HudEntry> newEntries, List<HudBinding> bindings,
                                @Nullable String script) {
+        create(player, group, newEntries, bindings, script, com.scriptcraft.screen.ScreenAnim.NONE);
+    }
+
+    public static void create(ServerPlayer player, String group, List<HudEntry> newEntries, List<HudBinding> bindings,
+                               @Nullable String script, com.scriptcraft.screen.ScreenAnim anim) {
         server = player.getServer();
         PlayerHud hud = hud(player);
         hud.groupOwners.put(group, owner(script));
@@ -207,7 +212,7 @@ public final class HudManager {
                 old.add(e);
             }
         }
-        if (old.equals(newEntries)) {
+        if (old.equals(newEntries) && (anim == null || anim.isEmpty())) {
             install(player.getUUID(), hud, bindings);
             return;
         }
@@ -234,6 +239,9 @@ public final class HudManager {
         for (HudEntry e : newEntries) {
             hud.entries.remove(e.id());
             hud.entries.put(e.id(), e);
+        }
+        if (anim != null && !anim.isEmpty()) {
+            ops.add(new HudOp.GroupAnim(group, anim));
         }
         ops.add(new HudOp.Put(List.copyOf(newEntries)));
         hud.pruneOwners();

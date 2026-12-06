@@ -93,6 +93,11 @@ public final class ClientHud {
 
     private static final Map<String, ActiveTween> ELEMENT_TWEENS = new HashMap<>();
     private static final Map<String, ActiveTween> GROUP_TWEENS = new HashMap<>();
+    private static final Map<String, com.scriptcraft.screen.ScreenAnim> GROUP_ANIMS = new HashMap<>();
+    private static final Map<String, ClosingHudGroup> CLOSING_HUD_GROUPS = new LinkedHashMap<>();
+
+    private record ClosingHudGroup(String group, List<HudEntry> entries, com.scriptcraft.screen.ScreenAnim anim, long startedMs) {
+    }
 
     // --- 3D World-to-Screen Waypoints ---
     private static final Map<String, HudOp.Waypoint> WAYPOINTS = new LinkedHashMap<>();
@@ -164,19 +169,37 @@ public final class ClientHud {
                 ENTRIES.remove(remove.id());
                 ELEMENT_TWEENS.remove(remove.id());
             } else if (op instanceof HudOp.RemoveGroup group) {
+                com.scriptcraft.screen.ScreenAnim ga = GROUP_ANIMS.get(group.group());
+                List<HudEntry> removed = new ArrayList<>();
                 ENTRIES.values().removeIf(e -> {
                     if (e.group().equals(group.group())) {
                         ELEMENT_TWEENS.remove(e.id());
+                        if (ga != null && !ga.exitAnim().isEmpty() && e.visible()) {
+                            removed.add(e);
+                        }
                         return true;
                     }
                     return false;
                 });
+                if (!removed.isEmpty() && ga != null) {
+                    CLOSING_HUD_GROUPS.put(group.group(), new ClosingHudGroup(group.group(), removed, ga, now));
+                }
                 GROUP_TWEENS.remove(group.group());
+            } else if (op instanceof HudOp.GroupAnim ga) {
+                CLOSING_HUD_GROUPS.remove(ga.group());
+                if (ga.anim() == null || ga.anim().isEmpty()) {
+                    GROUP_ANIMS.remove(ga.group());
+                } else {
+                    GROUP_ANIMS.put(ga.group(), ga.anim());
+                    UiAnimEngine.resetEnterTime("hud_grp:" + ga.group());
+                }
             } else if (op instanceof HudOp.Clear) {
                 ENTRIES.clear();
                 sorted = List.of();
                 ELEMENT_TWEENS.clear();
                 GROUP_TWEENS.clear();
+                GROUP_ANIMS.clear();
+                CLOSING_HUD_GROUPS.clear();
                 WAYPOINTS.clear();
                 DAMAGE_ARCS.clear();
                 ElementRenderer.clearBarAnims();
@@ -303,10 +326,13 @@ public final class ClientHud {
         ENTRIES.clear();
         ELEMENT_TWEENS.clear();
         GROUP_TWEENS.clear();
+        GROUP_ANIMS.clear();
+        CLOSING_HUD_GROUPS.clear();
         WAYPOINTS.clear();
         DAMAGE_ARCS.clear();
         ElementRenderer.clearBarAnims();
         UiAnimEngine.clearScreenStates("hud:");
+        UiAnimEngine.clearScreenStates("hud_grp:");
         activeVignette = null;
         activeCrosshair = null;
         flashDurMs = 0;
@@ -415,6 +441,19 @@ public final class ClientHud {
                 grpDx += uiTr.dx();
                 grpDy += uiTr.dy();
 
+                com.scriptcraft.screen.ScreenAnim grpAnim = GROUP_ANIMS.get(entry.group());
+                if (grpAnim != null && !grpAnim.isEmpty()) {
+                    UiAnimEngine.AnimConfig gaCfg = new UiAnimEngine.AnimConfig(
+                            "", grpAnim.enterAnim(), grpAnim.exitAnim(), grpAnim.idleAnim(),
+                            grpAnim.inMs(), grpAnim.outMs(), 130, 0, grpAnim.amp(), grpAnim.ease());
+                    UiAnimEngine.Transform gaTr = UiAnimEngine.compute("hud_grp:" + entry.group(), gaCfg, false, false, 0L, now, nowNs);
+                    alpha *= gaTr.alpha();
+                    extraScale *= gaTr.scale();
+                    extraRot += gaTr.rotDeg();
+                    grpDx += gaTr.dx();
+                    grpDy += gaTr.dy();
+                }
+
                 if (elTw != null) {
                     if (elTw.hasPos) {
                         el = ScreenMeta.withPosition(el, Math.round(elTw.curX(now)), Math.round(elTw.curY(now)));
@@ -486,6 +525,40 @@ public final class ClientHud {
             if (z > 0f) {
                 graphics.flush();
                 RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            }
+        }
+
+        if (!CLOSING_HUD_GROUPS.isEmpty()) {
+            long nowNs = System.nanoTime();
+            CLOSING_HUD_GROUPS.values().removeIf(cg -> (now - cg.startedMs()) >= cg.anim().outMs());
+            for (ClosingHudGroup cg : CLOSING_HUD_GROUPS.values()) {
+                long exitEl = Math.max(0L, now - cg.startedMs());
+                com.scriptcraft.screen.ScreenAnim sa = cg.anim();
+                UiAnimEngine.AnimConfig cfg = new UiAnimEngine.AnimConfig(
+                        "", sa.enterAnim(), sa.exitAnim(), sa.idleAnim(),
+                        sa.inMs(), sa.outMs(), 130, 0, sa.amp(), sa.ease());
+                UiAnimEngine.Transform tr = UiAnimEngine.compute("hud_grp_exit:" + cg.group(), cfg, false, true, exitEl, now, nowNs);
+                if (tr.alpha() <= 0.005f) continue;
+                graphics.pose().pushPose();
+                UiAnimEngine.applyMatrix(graphics, tr, width * 0.5f, height * 0.5f);
+                if (tr.alpha() < 0.995f) {
+                    ElementRenderer.setAlphaMultiplier(tr.alpha());
+                    RenderSystem.enableBlend();
+                    RenderSystem.setShaderColor(1f, 1f, 1f, tr.alpha());
+                }
+                try {
+                    for (HudEntry he : cg.entries()) {
+                        boolean neg = he.element().layout().layer() < 0;
+                        if (neg != below) continue;
+                        ElementRenderer.render(graphics, mc.font, he.element(), width, height, -1, -1);
+                    }
+                } finally {
+                    if (tr.alpha() < 0.995f) {
+                        ElementRenderer.setAlphaMultiplier(1f);
+                        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                    }
+                    graphics.pose().popPose();
+                }
             }
         }
 

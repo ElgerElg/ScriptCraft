@@ -5,13 +5,21 @@ import net.minecraft.network.FriendlyByteBuf;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Полное описание экрана: заголовок + список элементов. Именно это летит по сети. */
-public record ScreenDescription(String title, List<ScreenElement> elements, boolean dimBackground) {
+/** Полное описание экрана: заголовок + список элементов + затемнение + общие анимации экрана. */
+public record ScreenDescription(String title, List<ScreenElement> elements, boolean dimBackground, ScreenAnim anim) {
     /** Защита от слишком больших пакетов. */
     public static final int MAX_ELEMENTS = 512;
 
     public ScreenDescription(String title, List<ScreenElement> elements) {
-        this(title, elements, true);
+        this(title, elements, true, ScreenAnim.NONE);
+    }
+
+    public ScreenDescription(String title, List<ScreenElement> elements, boolean dimBackground) {
+        this(title, elements, dimBackground, ScreenAnim.NONE);
+    }
+
+    public ScreenDescription {
+        anim = anim == null ? ScreenAnim.NONE : anim;
     }
 
     public void write(FriendlyByteBuf buf) {
@@ -22,6 +30,7 @@ public record ScreenDescription(String title, List<ScreenElement> elements, bool
             ScreenElement.write(elements.get(i), buf);
         }
         buf.writeBoolean(dimBackground);
+        anim.write(buf);
     }
 
     public static ScreenDescription read(FriendlyByteBuf buf) {
@@ -35,6 +44,7 @@ public record ScreenDescription(String title, List<ScreenElement> elements, bool
             elements.add(ScreenElement.read(buf));
         }
         boolean dim = buf.readableBytes() <= 0 || buf.readBoolean();
-        return new ScreenDescription(title, elements, dim);
+        ScreenAnim anim = buf.readableBytes() > 0 ? ScreenAnim.read(buf) : ScreenAnim.NONE;
+        return new ScreenDescription(title, elements, dim, anim);
     }
 }

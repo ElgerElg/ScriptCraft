@@ -25,8 +25,22 @@ public record WorldScreenEntry(
         float interactDistance,
         boolean doubleSided,
         List<ScreenElement> elements,
-        @Nullable String ownerScript
+        @Nullable String ownerScript,
+        ScreenAnim anim
 ) {
+    public WorldScreenEntry(
+            String id, String dimension, double x, double y, double z,
+            float yaw, float pitch, float worldWidth, float worldHeight,
+            int resWidth, int resHeight, float interactDistance, boolean doubleSided,
+            List<ScreenElement> elements, @Nullable String ownerScript) {
+        this(id, dimension, x, y, z, yaw, pitch, worldWidth, worldHeight,
+                resWidth, resHeight, interactDistance, doubleSided, elements, ownerScript, ScreenAnim.NONE);
+    }
+
+    public WorldScreenEntry {
+        anim = anim == null ? ScreenAnim.NONE : anim;
+    }
+
     public void write(FriendlyByteBuf buf) {
         buf.writeUtf(id, 128);
         buf.writeUtf(dimension, 128);
@@ -46,6 +60,7 @@ public record WorldScreenEntry(
         for (int i = 0; i < count; i++) {
             ScreenElement.write(elements.get(i), buf);
         }
+        anim.write(buf);
     }
 
     public static WorldScreenEntry read(FriendlyByteBuf buf) {
@@ -67,11 +82,12 @@ public record WorldScreenEntry(
         for (int i = 0; i < count; i++) {
             list.add(ScreenElement.read(buf));
         }
-        return new WorldScreenEntry(id, dim, x, y, z, yaw, pitch, ww, wh, rw, rh, dist, ds, list, null);
+        ScreenAnim anim = buf.readableBytes() > 0 ? ScreenAnim.read(buf) : ScreenAnim.NONE;
+        return new WorldScreenEntry(id, dim, x, y, z, yaw, pitch, ww, wh, rw, rh, dist, ds, list, null, anim);
     }
 
     public WorldScreenEntry withElements(List<ScreenElement> newElements) {
         return new WorldScreenEntry(id, dimension, x, y, z, yaw, pitch,
-                worldWidth, worldHeight, resWidth, resHeight, interactDistance, doubleSided, newElements, ownerScript);
+                worldWidth, worldHeight, resWidth, resHeight, interactDistance, doubleSided, newElements, ownerScript, anim);
     }
 }

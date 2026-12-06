@@ -8,7 +8,10 @@ import com.scriptcraft.network.WorldScreenPacket;
 import com.scriptcraft.screen.BarElement;
 import com.scriptcraft.screen.ButtonElement;
 import com.scriptcraft.screen.ImageElement;
+import com.scriptcraft.screen.InputElement;
 import com.scriptcraft.screen.Layout;
+import com.scriptcraft.screen.ListElement;
+import com.scriptcraft.screen.ScreenAnim;
 import com.scriptcraft.screen.ScreenElement;
 import com.scriptcraft.screen.ScreenMeta;
 import com.scriptcraft.screen.SliderElement;
@@ -48,7 +51,11 @@ import java.util.Map;
 @OnlyIn(Dist.CLIENT)
 public final class ClientWorldScreens {
     private static final Map<String, WorldScreenEntry> SCREENS = new LinkedHashMap<>();
+    private static final Map<String, ClosingScreen> CLOSING_SCREENS = new LinkedHashMap<>();
     private static final Map<String, Float> HOVER_PROGRESS = new HashMap<>();
+
+    private record ClosingScreen(WorldScreenEntry entry, long startedMs) {
+    }
 
     public record Hit(WorldScreenEntry screen, float px, float py, double distance, int hoveredElementIndex, String sliderValue, boolean backSide) {
     }
@@ -61,7 +68,10 @@ public final class ClientWorldScreens {
 
     public static void reset() {
         SCREENS.clear();
+        CLOSING_SCREENS.clear();
         HOVER_PROGRESS.clear();
+        UiAnimEngine.clearScreenStates("ws_root:");
+        UiAnimEngine.clearScreenStates("ws_el:");
         currentAimHit = null;
     }
 
@@ -69,17 +79,33 @@ public final class ClientWorldScreens {
         switch (pkt.mode()) {
             case WorldScreenPacket.Sync.REPLACE_ALL -> {
                 SCREENS.clear();
+                CLOSING_SCREENS.clear();
                 for (WorldScreenEntry e : pkt.entries()) {
                     SCREENS.put(e.id().toLowerCase(Locale.ROOT), e);
                 }
             }
             case WorldScreenPacket.Sync.UPSERT -> {
                 for (WorldScreenEntry e : pkt.entries()) {
-                    SCREENS.put(e.id().toLowerCase(Locale.ROOT), e);
+                    String k = e.id().toLowerCase(Locale.ROOT);
+                    boolean isNew = !SCREENS.containsKey(k);
+                    CLOSING_SCREENS.remove(k);
+                    SCREENS.put(k, e);
+                    if (isNew) {
+                        UiAnimEngine.resetEnterTime("ws_root:" + k);
+                    }
                 }
             }
-            case WorldScreenPacket.Sync.REMOVE -> SCREENS.remove(pkt.targetId().toLowerCase(Locale.ROOT));
-            case WorldScreenPacket.Sync.CLEAR_ALL -> SCREENS.clear();
+            case WorldScreenPacket.Sync.REMOVE -> {
+                String k = pkt.targetId().toLowerCase(Locale.ROOT);
+                WorldScreenEntry removed = SCREENS.remove(k);
+                if (removed != null && !removed.anim().exitAnim().isEmpty()) {
+                    CLOSING_SCREENS.put(k, new ClosingScreen(removed, System.currentTimeMillis()));
+                }
+            }
+            case WorldScreenPacket.Sync.CLEAR_ALL -> {
+                SCREENS.clear();
+                CLOSING_SCREENS.clear();
+            }
             default -> {
             }
         }
@@ -163,14 +189,22 @@ public final class ClientWorldScreens {
 
             int hitIdx = findInteractiveElementAt(mc.font, s, px, py);
             String sliderVal = "";
-            if (hitIdx >= 0 && s.elements().get(hitIdx) instanceof SliderElement sl) {
-                int[] box = resolveBounds(mc.font, s.resWidth(), s.resHeight(), sl);
-                float ratio = Mth.clamp((px - box[0]) / Math.max(1f, (float) box[2]), 0f, 1f);
-                double val = sl.min() + ratio * (sl.max() - sl.min());
-                if (sl.step() > 0) {
-                    val = Math.round(val / sl.step()) * sl.step();
+            if (hitIdx >= 0) {
+                ScreenElement hitEl = s.elements().get(hitIdx);
+                if (hitEl instanceof SliderElement sl) {
+                    int[] box = resolveBounds(mc.font, s.resWidth(), s.resHeight(), sl);
+                    float ratio = Mth.clamp((px - box[0]) / Math.max(1f, (float) box[2]), 0f, 1f);
+                    double val = sl.min() + ratio * (sl.max() - sl.min());
+                    if (sl.step() > 0) {
+                        val = Math.round(val / sl.step()) * sl.step();
+                    }
+                    sliderVal = String.format(Locale.ROOT, "%.3f", Mth.clamp(val, sl.min(), sl.max()));
+                } else if (hitEl instanceof ListElement list) {
+                    int[] box = resolveBounds(mc.font, s.resWidth(), s.resHeight(), list);
+                    int rowH = Math.max(10, list.rowHeight() > 0 ? list.rowHeight() : 16);
+                    int rowIdx = Math.max(0, Math.min(list.rows().size() - 1, (int) ((py - box[1]) / (float) rowH)));
+                    sliderVal = "row:" + rowIdx;
                 }
-                sliderVal = String.format(Locale.ROOT, "%.3f", Mth.clamp(val, sl.min(), sl.max()));
             }
             best = new Hit(s, px, py, t, hitIdx, sliderVal, hitBackSide);
         }
@@ -198,7 +232,8 @@ public final class ClientWorldScreens {
     }
 
     private static boolean isInteractive(ScreenElement el) {
-        if (el instanceof ButtonElement || el instanceof ToggleElement || el instanceof SliderElement) {
+        if (el instanceof ButtonElement || el instanceof ToggleElement || el instanceof SliderElement
+                || el instanceof ListElement) {
             return true;
         }
         if (el instanceof TextElement t) return !ScreenMeta.rawAction(t.action()).isEmpty();
@@ -229,52 +264,105 @@ public final class ClientWorldScreens {
     /** Отрисовка всех мировых 3D-экранов в текущем измерении (вызывается из RenderLevelStageEvent). */
     public static void renderWorld(PoseStack levelPose, Vec3 camPos, float partialTick) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null || SCREENS.isEmpty()) {
+        if (mc.level == null || mc.player == null || (SCREENS.isEmpty() && CLOSING_SCREENS.isEmpty())) {
             return;
         }
+        long nowMs = System.currentTimeMillis();
+        long nowNs = System.nanoTime();
+        CLOSING_SCREENS.values().removeIf(cs -> (nowMs - cs.startedMs()) >= cs.entry().anim().outMs());
+
         String dim = mc.level.dimension().location().toString();
         currentAimHit = raycastScreens(mc, partialTick);
 
-        List<WorldScreenEntry> visible = new ArrayList<>();
+        record DrawItem(WorldScreenEntry entry, boolean exiting, long exitElapsedMs) {}
+        List<DrawItem> visible = new ArrayList<>();
         for (WorldScreenEntry s : SCREENS.values()) {
             if (!dim.equalsIgnoreCase(s.dimension())) continue;
             double dx = s.x() - camPos.x;
             double dy = s.y() - camPos.y;
             double dz = s.z() - camPos.z;
             if (dx * dx + dy * dy + dz * dz <= 68.0 * 68.0) {
-                visible.add(s);
+                visible.add(new DrawItem(s, false, 0L));
+            }
+        }
+        for (ClosingScreen cs : CLOSING_SCREENS.values()) {
+            WorldScreenEntry s = cs.entry();
+            if (!dim.equalsIgnoreCase(s.dimension())) continue;
+            double dx = s.x() - camPos.x;
+            double dy = s.y() - camPos.y;
+            double dz = s.z() - camPos.z;
+            if (dx * dx + dy * dy + dz * dz <= 68.0 * 68.0) {
+                visible.add(new DrawItem(s, true, Math.max(0L, nowMs - cs.startedMs())));
             }
         }
         if (visible.isEmpty()) {
             return;
         }
         // Рисуем от дальних к ближним для корректного альфа-смешивания полупрозрачных панелей
-        visible.sort(Comparator.comparingDouble((WorldScreenEntry s) ->
-                -((s.x() - camPos.x) * (s.x() - camPos.x) + (s.y() - camPos.y) * (s.y() - camPos.y) + (s.z() - camPos.z) * (s.z() - camPos.z))));
+        visible.sort(Comparator.comparingDouble((DrawItem d) -> {
+            WorldScreenEntry s = d.entry();
+            return -((s.x() - camPos.x) * (s.x() - camPos.x) + (s.y() - camPos.y) * (s.y() - camPos.y) + (s.z() - camPos.z) * (s.z() - camPos.z));
+        }));
 
         GuiGraphics gg = new GuiGraphics(mc, mc.renderBuffers().bufferSource());
         RenderSystem.enableDepthTest();
+        // Отключаем запись в буфер глубины, оставляя проверку глубины — стены/игроки перекрывают экран,
+        // но слои и текст внутри одного 3D-экрана НИКОГДА не мерцают и не Z-файтятся друг с другом!
+        RenderSystem.depthMask(false);
         RenderSystem.disableCull();
+        RenderSystem.polygonOffset(-1.5f, -1.5f);
+        RenderSystem.enablePolygonOffset();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
 
-        for (WorldScreenEntry screen : visible) {
-            renderSingleScreen(mc, gg, levelPose, camPos, screen, false);
-            if (screen.doubleSided()) {
-                renderSingleScreen(mc, gg, levelPose, camPos, screen, true);
+        try {
+            for (DrawItem item : visible) {
+                WorldScreenEntry screen = item.entry();
+                // Вычисляем, с какой стороны экрана находится камера, и рисуем ТОЛЬКО видимую сторону
+                Vector3f camRel = new Vector3f(
+                        (float) (camPos.x - screen.x()),
+                        (float) (camPos.y - screen.y()),
+                        (float) (camPos.z - screen.z()));
+                camRel.rotateY(screen.yaw() * Mth.DEG_TO_RAD);
+                camRel.rotateX(-screen.pitch() * Mth.DEG_TO_RAD);
+                boolean cameraOnBack = camRel.z < 0.0f;
+                if (cameraOnBack && !screen.doubleSided()) {
+                    continue;
+                }
+                renderSingleScreen(mc, gg, levelPose, camPos, screen, cameraOnBack, item.exiting(), item.exitElapsedMs(), nowMs, nowNs);
             }
+            gg.flush();
+        } finally {
+            ElementRenderer.setAlphaMultiplier(1.0f);
+            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            RenderSystem.polygonOffset(0f, 0f);
+            RenderSystem.disablePolygonOffset();
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
         }
-        gg.flush();
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
     }
 
     private static void renderSingleScreen(Minecraft mc, GuiGraphics gg, PoseStack levelPose,
-                                           Vec3 camPos, WorldScreenEntry screen, boolean backSide) {
+                                           Vec3 camPos, WorldScreenEntry screen, boolean backSide,
+                                           boolean exiting, long exitElapsedMs, long nowMs, long nowNs) {
         int resW = Math.max(32, screen.resWidth());
         int resH = Math.max(32, screen.resHeight());
         float scaleX = screen.worldWidth() / (float) resW;
         float scaleY = screen.worldHeight() / (float) resH;
+
+        ScreenAnim sa = screen.anim();
+        UiAnimEngine.Transform rootTr = UiAnimEngine.Transform.IDENTITY;
+        if (sa != null && !sa.isEmpty()) {
+            UiAnimEngine.AnimConfig rootCfg = new UiAnimEngine.AnimConfig(
+                    "", sa.enterAnim(), sa.exitAnim(), sa.idleAnim(),
+                    sa.inMs(), sa.outMs(), 130, 0, sa.amp(), sa.ease());
+            rootTr = UiAnimEngine.compute("ws_root:" + screen.id().toLowerCase(Locale.ROOT),
+                    rootCfg, false, exiting, exitElapsedMs, nowMs, nowNs);
+            if (rootTr.alpha() <= 0.005f) {
+                return;
+            }
+        }
 
         PoseStack pose = gg.pose();
         pose.pushPose();
@@ -283,18 +371,26 @@ public final class ClientWorldScreens {
         pose.mulPose(Axis.YP.rotationDegrees(-screen.yaw() + (backSide ? 180.0f : 0.0f)));
         pose.mulPose(Axis.XP.rotationDegrees(backSide ? -screen.pitch() : screen.pitch()));
         // Сдвигаем начало (0, 0) в левый верхний угол 3D-полотна, ось Y направлена вниз
-        pose.translate(-screen.worldWidth() * 0.5f, screen.worldHeight() * 0.5f, 0.004f);
-        pose.scale(scaleX, -scaleY, 0.002f);
+        pose.translate(-screen.worldWidth() * 0.5f, screen.worldHeight() * 0.5f, 0.006f);
+        pose.scale(scaleX, -scaleY, 0.0025f);
+
+        if (rootTr.hasMatrix()) {
+            UiAnimEngine.applyMatrix(gg, rootTr, resW * 0.5f, resH * 0.5f);
+        }
+        float rootAlpha = rootTr.alpha();
+        if (rootAlpha < 0.995f) {
+            ElementRenderer.setAlphaMultiplier(rootAlpha);
+            RenderSystem.setShaderColor(1f, 1f, 1f, rootAlpha);
+        }
 
         List<Integer> order = new ArrayList<>(screen.elements().size());
         for (int i = 0; i < screen.elements().size(); i++) order.add(i);
         order.sort(Comparator.comparingInt(i -> screen.elements().get(i).layout().layer()));
 
-        boolean isHitScreen = currentAimHit != null && currentAimHit.screen().id().equalsIgnoreCase(screen.id());
+        boolean isHitScreen = !exiting && currentAimHit != null && currentAimHit.screen().id().equalsIgnoreCase(screen.id());
 
         int mx = isHitScreen ? Math.round(currentAimHit.px()) : -9999;
         int my = isHitScreen ? Math.round(currentAimHit.py()) : -9999;
-        long nowNs = System.nanoTime();
 
         int zStep = 0;
         for (int idx : order) {
@@ -309,31 +405,40 @@ public final class ClientWorldScreens {
             HOVER_PROGRESS.put(hKey, nextHov);
 
             pose.pushPose();
-            // Микро-смещение по Z для каждого слоя исключает Z-fighting между фоном, кнопками и текстом!
-            pose.translate(0f, 0f, (++zStep) * 0.35f);
-            renderElement2D(mc, gg, resW, resH, el, nextHov, mx, my, nowNs);
+            // Чёткое разделение по Z для каждого слоя + depthMask(false) полностью убирают Z-fighting!
+            pose.translate(0f, 0f, (++zStep) * 0.8f);
+            renderElement2D(mc, gg, screen.id(), idx, resW, resH, el, nextHov, mx, my, nowMs, nowNs, rootAlpha);
+            gg.flush();
+            RenderSystem.depthMask(false);
+            RenderSystem.disableCull();
             pose.popPose();
         }
 
         // Лазерный курсор на активной стороне 3D-экрана, когда игрок смотрит на него в пределах дистанции клика
         if (isHitScreen && backSide == currentAimHit.backSide()) {
             pose.pushPose();
-            pose.translate(0f, 0f, (zStep + 3) * 0.35f);
+            pose.translate(0f, 0f, (zStep + 2) * 0.8f);
             float cx = currentAimHit.px();
             float cy = currentAimHit.py();
             boolean overInteractive = currentAimHit.hoveredElementIndex() >= 0;
             int dotCol = overInteractive ? 0xFF34D399 : 0xDD38BDF8;
             NanoVgEngine.nvgFillRoundedSolid(gg, cx - 3.0f, cy - 3.0f, 6.0f, 6.0f, 3.0f, 0x55000000);
+            pose.translate(0f, 0f, 0.25f);
             NanoVgEngine.nvgFillRoundedSolid(gg, cx - 2.2f, cy - 2.2f, 4.4f, 4.4f, 2.2f, dotCol);
             gg.flush();
+            RenderSystem.depthMask(false);
             pose.popPose();
         }
 
+        if (rootAlpha < 0.995f) {
+            ElementRenderer.setAlphaMultiplier(1.0f);
+            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        }
         pose.popPose();
     }
 
-    private static void renderElement2D(Minecraft mc, GuiGraphics gg, int resW, int resH,
-                                        ScreenElement el, float hover, int mx, int my, long nowNs) {
+    private static void renderElement2D(Minecraft mc, GuiGraphics gg, String screenId, int idx, int resW, int resH,
+                                        ScreenElement el, float hover, int mx, int my, long nowMs, long nowNs, float rootAlpha) {
         Font font = mc.font;
         int[] b = resolveBounds(font, resW, resH, el);
         float x = b[0], y = b[1], w = b[2], h = b[3];
@@ -342,20 +447,11 @@ public final class ClientWorldScreens {
         UiAnimEngine.Transform uiTr = animCfg.isEmpty()
                 ? UiAnimEngine.Transform.IDENTITY
                 : UiAnimEngine.compute(
-                        "ws_" + (int) (x * 31 + y) + "_" + ScreenMeta.elementId(el),
-                        animCfg, hover > 0.5f, false, nowNs / 1_000_000L, 0L, 0L);
+                        "ws_el:" + screenId + ":" + idx + "_" + ScreenMeta.elementId(el),
+                        animCfg, hover > 0.5f, false, 0L, nowMs, nowNs);
 
-        if (Math.abs(uiTr.dx()) > 0.01f || Math.abs(uiTr.dy()) > 0.01f
-                || Math.abs(uiTr.scaleX() - 1f) > 0.002f || Math.abs(uiTr.scaleY() - 1f) > 0.002f
-                || Math.abs(uiTr.rotDeg()) > 0.02f) {
-            float cx = x + w * 0.5f;
-            float cy = y + h * 0.5f;
-            gg.pose().translate(cx + uiTr.dx(), cy + uiTr.dy(), 0f);
-            if (Math.abs(uiTr.rotDeg()) > 0.02f) {
-                gg.pose().mulPose(Axis.ZP.rotationDegrees(uiTr.rotDeg()));
-            }
-            gg.pose().scale(uiTr.scaleX(), uiTr.scaleY(), 1f);
-            gg.pose().translate(-cx, -cy, 0f);
+        if (uiTr.hasMatrix()) {
+            UiAnimEngine.applyMatrix(gg, uiTr, x + w * 0.5f, y + h * 0.5f);
         } else if (hover > 0.01f && isInteractive(el)) {
             float scaleBoost = 1.0f + 0.035f * hover;
             float cx = x + w * 0.5f;
@@ -365,28 +461,48 @@ public final class ClientWorldScreens {
             gg.pose().translate(-cx, -cy, 0f);
         }
 
+        float effAlpha = rootAlpha * uiTr.alpha();
+        if (effAlpha <= 0.005f) return;
+        if (effAlpha < 0.995f) {
+            ElementRenderer.setAlphaMultiplier(effAlpha);
+            RenderSystem.setShaderColor(1f, 1f, 1f, effAlpha);
+        }
+
         if (el instanceof ButtonElement btn) {
+            ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(btn);
+            boolean isNvg = ScreenMeta.isNanoVg(btn);
             int baseCol = el.layout().color();
             if ((baseCol >>> 24) == 0) baseCol = 0xEE1E293B;
-            int fillCol = hover > 0.05f ? brighten(baseCol, 0.16f * hover) : baseCol;
-            int borderCol = hover > 0.05f ? 0xFF38BDF8 : 0x6694A3B8;
-            NanoVgEngine.nvgFillRoundedSolid(gg, x, y, w, h, 5f, fillCol);
-            NanoVgEngine.nvgStrokeRoundedRect(gg, x, y, w, h, 5f, 1.0f, borderCol, borderCol);
-            int tw = font.width(btn.label());
-            gg.drawString(font, btn.label(), Math.round(x + (w - tw) * 0.5f), Math.round(y + (h - 8f) * 0.5f), 0xFFFFFFFF, true);
-            gg.flush();
+            if (isNvg) {
+                NanoVgEngine.drawNanoButton(gg, Math.round(x), Math.round(y), Math.round(w), Math.round(h), baseCol, bs, hover > 0.45f, false);
+            } else if (bs != null) {
+                ElementRenderer.renderBoxStyle(gg, bs, Math.round(x), Math.round(y), Math.round(w), Math.round(h), baseCol, hover > 0.45f);
+            } else {
+                int fillCol = hover > 0.05f ? brighten(baseCol, 0.16f * hover) : baseCol;
+                int borderCol = hover > 0.05f ? 0xFF38BDF8 : 0x6694A3B8;
+                NanoVgEngine.nvgFillRoundedSolid(gg, x, y, w, h, 5f, fillCol);
+                gg.pose().translate(0f, 0f, 0.15f);
+                NanoVgEngine.nvgStrokeRoundedRect(gg, x, y, w, h, 5f, 1.0f, borderCol, borderCol);
+            }
+            gg.pose().translate(0f, 0f, 0.35f);
+            String btnFont = ScreenMeta.fontName(btn);
+            int fSize = ScreenMeta.fontSize(btn);
+            int tw = NanoVgEngine.measureWidth(font, btnFont, fSize, btn.label());
+            int lh = NanoVgEngine.lineHeight(font, btnFont, fSize);
+            NanoVgEngine.drawTextLine(gg, font, btnFont, fSize, btn.label(),
+                    Math.round(x + (w - tw) * 0.5f), Math.round(y + (h - lh) * 0.5f), 0xFFFFFFFF, true);
             return;
         }
 
         if (el instanceof ToggleElement tg) {
             int pillCol = tg.value() ? 0xFF10B981 : 0xFF334155;
             NanoVgEngine.nvgFillRoundedSolid(gg, x, y + (h - 12f) * 0.5f, 24f, 12f, 6f, pillCol);
+            gg.pose().translate(0f, 0f, 0.25f);
             float knobX = tg.value() ? (x + 13f) : (x + 2f);
             NanoVgEngine.nvgFillRoundedSolid(gg, knobX, y + (h - 8f) * 0.5f, 8f, 8f, 4f, 0xFFFFFFFF);
             if (!tg.label().isEmpty()) {
                 gg.drawString(font, tg.label(), Math.round(x + 29f), Math.round(y + (h - 8f) * 0.5f), 0xFFFFFFFF, true);
             }
-            gg.flush();
             return;
         }
 
@@ -394,14 +510,26 @@ public final class ClientWorldScreens {
             NanoVgEngine.nvgFillRoundedSolid(gg, x, y + h * 0.5f - 3f, w, 6f, 3f, 0xFF1E293B);
             float ratio = (float) Mth.clamp((sl.value() - sl.min()) / Math.max(0.0001, sl.max() - sl.min()), 0.0, 1.0);
             int fillCol = el.layout().color() != 0 ? el.layout().color() : 0xFF38BDF8;
+            gg.pose().translate(0f, 0f, 0.15f);
             if (ratio > 0.01f) {
                 NanoVgEngine.nvgFillRoundedSolid(gg, x, y + h * 0.5f - 3f, w * ratio, 6f, 3f, fillCol);
             }
+            gg.pose().translate(0f, 0f, 0.20f);
             NanoVgEngine.nvgFillRoundedSolid(gg, x + w * ratio - 4f, y + h * 0.5f - 6f, 8f, 12f, 4f, 0xFFFFFFFF);
             if (!sl.label().isEmpty()) {
                 gg.drawString(font, sl.label(), Math.round(x), Math.round(y - 9f), 0xFFE2E8F0, true);
             }
-            gg.flush();
+            return;
+        }
+
+        if (el instanceof InputElement in) {
+            NanoVgEngine.nvgFillRoundedSolid(gg, x, y, w, h, 4f, 0xDD0F172A);
+            gg.pose().translate(0f, 0f, 0.15f);
+            NanoVgEngine.nvgStrokeRoundedRect(gg, x, y, w, h, 4f, 1.0f, 0xFF475569, 0xFF475569);
+            gg.pose().translate(0f, 0f, 0.25f);
+            String shown = in.value().isEmpty() ? in.placeholder() : in.value();
+            int col = in.value().isEmpty() ? 0xFF64748B : 0xFFF1F5F9;
+            gg.drawString(font, shown, Math.round(x + 5f), Math.round(y + (h - 8f) * 0.5f), col, false);
             return;
         }
 
@@ -411,16 +539,14 @@ public final class ClientWorldScreens {
                 Item item = ForgeRegistries.ITEMS.getValue(rl);
                 if (item != null) {
                     gg.renderItem(new ItemStack(item, Math.max(1, slot.count())), Math.round(x), Math.round(y));
-                    gg.flush();
                 }
             }
             return;
         }
 
-        // Все остальные элементы (NanoVG box с градиентами/тенями/скруглением, Text со шрифтами, Bar, Image, List)
+        // Все остальные элементы (NanoVG box с градиентами/тенями/скруглением, Text со шрифтами, Bar, Image, List, Entity)
         // рисуются единым движком ElementRenderer!
         ElementRenderer.render(gg, font, el, resW, resH, mx, my);
-        gg.flush();
     }
 
     private static float parseFloatSafe(String s, float fallback) {

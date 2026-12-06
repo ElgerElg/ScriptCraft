@@ -522,6 +522,31 @@ public class ScriptScreen extends Screen {
         }
         boolean exiting = closingStartedMs > 0L;
         long exitElapsed = exiting ? Math.max(0L, nowMs - closingStartedMs) : 0L;
+
+        // Общая анимация всего экрана целиком (enter_anim / idle_anim / exit_anim)
+        com.scriptcraft.screen.ScreenAnim scrAnim = description.anim();
+        UiAnimEngine.Transform rootTr = UiAnimEngine.Transform.IDENTITY;
+        boolean pushedRootAnim = false;
+        if (scrAnim != null && !scrAnim.isEmpty()) {
+            UiAnimEngine.AnimConfig rootCfg = new UiAnimEngine.AnimConfig(
+                    "", scrAnim.enterAnim(), scrAnim.exitAnim(), scrAnim.idleAnim(),
+                    scrAnim.inMs(), scrAnim.outMs(), 130, 0, scrAnim.amp(), scrAnim.ease());
+            rootTr = UiAnimEngine.compute("scr_root:" + description.title(),
+                    rootCfg, false, exiting, exitElapsed, nowMs, nowNs);
+            if (rootTr.alpha() <= 0.005f) {
+                if (scaledCanvas) {
+                    graphics.pose().popPose();
+                }
+                return;
+            }
+            if (rootTr.hasMatrix() || rootTr.alpha() < 0.995f) {
+                graphics.pose().pushPose();
+                pushedRootAnim = true;
+                UiAnimEngine.applyMatrix(graphics, rootTr, this.virtualW * 0.5f, this.virtualH * 0.5f);
+            }
+        }
+        float rootAlpha = rootTr.alpha();
+
         float z = 0f;
         int elIndex = 0;
         for (ScreenElement rawElement : ordered) {
@@ -565,11 +590,12 @@ public class ScriptScreen extends Screen {
             graphics.pose().pushPose();
             graphics.pose().translate(0f, 0f, z);
             UiAnimEngine.applyMatrix(graphics, uiTr, elBx + elBw * 0.5f, elBy + elBh * 0.5f);
-            boolean animAlpha = uiTr.alpha() < 0.995f;
+            boolean animAlpha = (uiTr.alpha() * rootAlpha) < 0.995f;
+            float combinedAlpha = uiTr.alpha() * rootAlpha;
             if (animAlpha) {
-                ElementRenderer.setAlphaMultiplier(uiTr.alpha());
+                ElementRenderer.setAlphaMultiplier(combinedAlpha);
                 com.mojang.blaze3d.systems.RenderSystem.enableBlend();
-                com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, uiTr.alpha());
+                com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, combinedAlpha);
             }
             try {
                 Button btn = buttons.get(rawElement);
@@ -675,6 +701,9 @@ public class ScriptScreen extends Screen {
         ClientGuiFx.render(graphics, this.font, this.virtualW, this.virtualH);
         graphics.pose().popPose();
 
+        if (pushedRootAnim) {
+            graphics.pose().popPose();
+        }
         if (scaledCanvas) {
             graphics.pose().popPose();
         }
@@ -1085,6 +1114,9 @@ public class ScriptScreen extends Screen {
 
     private int maxExitAnimMs() {
         int max = 0;
+        if (description.anim() != null && !description.anim().exitAnim().isEmpty()) {
+            max = Math.max(max, description.anim().outMs());
+        }
         for (ScreenElement el : ordered) {
             if (ScreenMeta.isHidden(el)) continue;
             if (!ScreenMeta.exitAnim(el).isEmpty()) {

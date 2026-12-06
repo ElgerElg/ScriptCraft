@@ -3526,9 +3526,9 @@ public final class Effects {
                     case "scale" -> {
                         float nextBase = bs != null ? bs : prev.baseScale();
                         float nextVis = vs != null ? vs : -1f;
-                        float nextW = hw > 0f ? hw : prev.hitboxWidth();
-                        float nextH = hh > 0f ? hh : prev.hitboxHeight();
-                        float nextEye = eh != null ? eh : prev.eyeHeight();
+                        float nextW = hw > 0f ? hw : -1f;
+                        float nextH = hh > 0f ? hh : -1f;
+                        float nextEye = eh != null ? eh : -1f;
                         yield new EntityScaleData(nextBase, nextVis, nextW, nextH, nextEye);
                     }
                     case "visual" -> prev.withVisualScale(vs != null ? vs : 1.0f);
