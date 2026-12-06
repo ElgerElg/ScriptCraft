@@ -33,10 +33,26 @@ public final class ClientEvents {
         }
     }
 
+    private static boolean prevSteerActive = false;
+
     @SubscribeEvent
     public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
         if (event.phase == net.minecraftforge.event.TickEvent.Phase.END) {
-            ClientResources.clientTick(Minecraft.getInstance());
+            Minecraft mc = Minecraft.getInstance();
+            ClientResources.clientTick(mc);
+            if (mc.player != null && mc.screen == null && mc.player.getVehicle() != null) {
+                float fwd = mc.player.input != null ? mc.player.input.forwardImpulse : mc.player.zza;
+                float side = mc.player.input != null ? mc.player.input.leftImpulse : mc.player.xxa;
+                boolean jump = mc.player.input != null && mc.player.input.jumping;
+                boolean active = Math.abs(fwd) > 0.01f || Math.abs(side) > 0.01f || jump;
+                boolean moving = mc.player.getVehicle().getDeltaMovement().horizontalDistanceSqr() > 1.0e-5D;
+                if (active || prevSteerActive || moving) {
+                    ModNetwork.sendToServer(new com.scriptcraft.network.SteerPacket(fwd, side, jump));
+                }
+                prevSteerActive = active;
+            } else {
+                prevSteerActive = false;
+            }
         }
     }
 
@@ -47,6 +63,10 @@ public final class ClientEvents {
                     event.getPoseStack().last().pose(),
                     event.getProjectionMatrix(),
                     event.getCamera().getPosition());
+            ClientWorldScreens.renderWorld(
+                    event.getPoseStack(),
+                    event.getCamera().getPosition(),
+                    event.getPartialTick());
         }
     }
 
@@ -62,6 +82,8 @@ public final class ClientEvents {
         ClientLoadScreenRenderer.resetJoinState();
         ClientResources.reset();
         ClientSkinManager.resetSession();
+        ClientWorldScreens.reset();
+        com.scriptcraft.script.runtime.EntityScaleManager.resetClient();
         ClientHud.reset();
         ClientBindings.onLoggingOut();
         ClientToasts.clear();
@@ -174,11 +196,19 @@ public final class ClientEvents {
      */
     @SubscribeEvent
     public static void onInteractionKey(InputEvent.InteractionKeyMappingTriggered event) {
-        if (!event.isAttack() || event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND) {
+        if (event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.gameMode == null || mc.screen != null || mc.player.isSpectator()) {
+            return;
+        }
+        if ((event.isAttack() || event.isUseItem()) && ClientWorldScreens.handleMouseClick(mc)) {
+            event.setCanceled(true);
+            event.setSwingHand(true);
+            return;
+        }
+        if (!event.isAttack()) {
             return;
         }
         if (!ClientInput.watchesMenu(com.scriptcraft.script.InputSync.LEFT_CLICK_TOKEN)) {

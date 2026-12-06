@@ -7792,5 +7792,228 @@ function SkinApplyCustomInput(p: player):
       ]
     },
     related: ["struct-define-skin", "eff-player-skins", "expr-player-skin", "screen-entity-player"]
+  },
+  {
+    id: "vehicles-weapons-worldscreen-126",
+    title: {
+      ru: "3D Транспорт (Cyber Rover), Raycast-оружие (1-е и 3-е лицо) и Мировой 3D-экран (1.2.6)",
+      en: "3D Drivable Car (Cyber Rover), 1st/3rd-Person Raycast Weapon & 3D World Screen (1.2.6)"
+    },
+    intro: {
+      ru: "Полный шоукейс физики и 3D-интерактива версии 1.2.6 из комплекта мода (-vehicles_weapons.sc): управляемый спорткар Cyber Rover GT (ai: vehicle, 4 вращающихся колеса, фары _glowmask.png, вождение WASD + нитро на Пробел в on steer и цифровой спидометр HUD), 3D-карабин Pulse Carbine с раздельными анимациями от 1-го (GeckoLib) и 3-го лица (PlayerAnimator), пробивающим стекло 3D Raycast с 2.5x хэдшотами (%ray_bone% is \"head\"), локальными переменными {_var}, горячим крафтом define recipe и интерактивным 3D-терминалом гаража прямо в мире (create world screen)!",
+      en: "Complete v1.2.6 physics & 3D interaction showcase bundled with the mod (-vehicles_weapons.sc): drivable Cyber Rover GT sports car (ai: vehicle, 4 spinning wheel bones, _glowmask.png LEDs, WASD + Spacebar nitro driving via on steer, and digital km/h HUD), 3D Pulse Carbine with dual 1st-person (GeckoLib) & 3rd-person (PlayerAnimator) animations, glass-piercing 3D Raycast with 2.5x headshots (%ray_bone% is \"head\"), true call-local {_var} variables, hot-reloaded define recipe crafting, and an interactive In-World 3D Garage Terminal (create world screen)!"
+    },
+    blocks: [
+      {
+        lang: "sc",
+        title: {
+          ru: "scripts/vehicles_weapons.sc — 3D машина, Raycast-оружие, 3D-терминал и раздельный визуал/хитбокс",
+          en: "scripts/vehicles_weapons.sc — 3D car, Raycast weapon, 3D World Screen & separate visual/hitbox scale"
+        },
+        code: {
+          ru: `namespace gecko
+
+# 1. 3D-оружие с анимациями от 1-го и 3-го лица + горячий рецепт верстака
+define item pulse_carbine:
+	name: "&b&lИмпульсный карабин 'Вектор-9'"
+	lore: "&7ЛКМ — 3D Raycast выстрел (2.5x в голову!)\n&7Зажать ПКМ — коллиматорный прицел\n&7Клавиша [R] — перезарядка магазина"
+	stack: 1
+	damage: 6
+	model: "gecko:pulse_carbine"
+	texture: "gecko:textures/item/pulse_carbine.png"
+	animation: "gecko:pulse_carbine"
+	idle_animation: "idle"
+	hold: true
+	hold_geo_animation: "aim"
+	hold_geo_view: first_person
+	hold_player_animation: "gecko:carbine_aim"
+	hold_player_view: third_person
+
+define recipe pulse_carbine_craft:
+	type: shaped
+	result: "gecko:pulse_carbine"
+	shape: "IGI", "RDR", " S "
+	keys: I = "minecraft:iron_ingot", G = "minecraft:amethyst_shard", R = "minecraft:redstone", D = "minecraft:diamond", S = "minecraft:netherite_scrap"
+
+# 2. Управляемый 3D-спорткар Cyber Rover GT (ai: vehicle + 4 колеса)
+define entity cyber_rover:
+	name: "&b&lCyber Rover GT"
+	ai: vehicle
+	model: "gecko:cyber_rover"
+	texture: "gecko:textures/entity/cyber_rover.png"
+	animation: "gecko:cyber_rover"
+	idle_animation: "idle"
+	walk_animation: "drive"
+	health: 100
+	hitbox: 1.9x1.25
+	mount_y: 0.38
+	glow: true
+	particle_bone: "exhaust_locator=smoke"
+	spawn_egg: "#0F172A #38BDF8"
+
+# 3. Выстрел по ЛКМ: 3D Raycast + 2.5x хэдшот + локальные переменные {_dmg}
+on left click:
+	if held item of player is "gecko:pulse_carbine":
+		cancel event
+		play item animation "shoot" on player first_person speed 1.15
+		play animation "gecko:carbine_fire" on player in third person speed 1.1
+		play sound gecko:plasma_shot at player with volume 0.85 pitch 1.25
+		raycast from eye of player distance 65 pass_through "glass,tall_grass"
+		if raycast hit entity:
+			set {_dmg} to 8
+			if "%ray_bone%" is "head":
+				set {_dmg} to 20
+				hitmarker for player crit color #FF3366
+			else:
+				hitmarker for player color #38BDF8
+			damage raycast hit entity by {_dmg}
+			spawn particle electric_spark at raycast hit location count 14 speed 0.12
+
+# 4. Посадка по ПКМ и вождение WASD + Пробел (Нитро)
+on right click:
+	if "%clicked_entity%" is "gecko:cyber_rover":
+		cancel event
+		make player ride clicked entity
+
+on steer "gecko:cyber_rover":
+	set {_top_speed} to 0.78
+	set {_anim} to "drive"
+	if "%jump%" is "true":
+		if %forward% > 0.1:
+			set {_top_speed} to 1.22
+			set {_anim} to "boost"
+	drive vehicle of player speed {_top_speed} turn_speed 4.8 step_height 1.2
+	set {_kmh} to round(vehicle speed of player * 3.6)
+	if {_kmh} > 2:
+		play geo animation {_anim} on vehicle of player loop
+	else:
+		play geo animation "idle" on vehicle of player loop
+
+# 5. Команда /garage — спавнит машину, выдаёт карабин и ставит 3D-экран в мире!
+command /garage:
+	give player gecko:pulse_carbine 1
+	spawn geo entity "gecko:cyber_rover" at location of player ~~ vector(2.5, 0, 2.5)
+	set {_panel_pos} to location of player ~~ vector(0, 1.8, 3.5)
+	create world screen "garage_terminal" at {_panel_pos} yaw yaw of player size 3x2 distance 10 double_sided:
+		box at center 0, 0 size 340x220 color #DD0B1120 radius 12 outline #AA38BDF8
+		text "&b&l⚡ ТЕРМИНАЛ КИБЕР-ГАРАЖА" at top 0, 18 align center scale 1.2 shadow true
+		button "&bВызвать Cyber Rover" id "btn_car" at center -76, 0 size 142x28 color #FF0284C7 radius 6 hover_anim lift
+		toggle "Лунная гравитация" id "tgl_grav" value false at center 76, 0 size 142x28
+		button "&dВизуал Босса 2.2x (хитбокс 0.6x1.8)" id "btn_scale" at center 0, 42 size 296x26 color #FF7C3AED radius 6 hover_anim lift
+
+on world screen click "garage_terminal":
+	if "%element%" is "btn_car":
+		spawn geo entity "gecko:cyber_rover" at location of player ~~ vector(2, 0, 2)
+	if "%element%" is "btn_scale":
+		set scale of player to 1.0 visual 2.2 hitbox 0.6x1.8 eye_height 1.62`,
+          en: `namespace gecko
+
+# 1. 3D Weapon with 1st & 3rd person animations + hot-reloaded crafting recipe
+define item pulse_carbine:
+	name: "&b&lPulse Carbine 'Vector-9'"
+	lore: "&7LMB — 3D Raycast shot (2.5x Headshot!)\n&7Hold RMB — holographic sight\n&7Press [R] — magazine reload"
+	stack: 1
+	damage: 6
+	model: "gecko:pulse_carbine"
+	texture: "gecko:textures/item/pulse_carbine.png"
+	animation: "gecko:pulse_carbine"
+	idle_animation: "idle"
+	hold: true
+	hold_geo_animation: "aim"
+	hold_geo_view: first_person
+	hold_player_animation: "gecko:carbine_aim"
+	hold_player_view: third_person
+
+define recipe pulse_carbine_craft:
+	type: shaped
+	result: "gecko:pulse_carbine"
+	shape: "IGI", "RDR", " S "
+	keys: I = "minecraft:iron_ingot", G = "minecraft:amethyst_shard", R = "minecraft:redstone", D = "minecraft:diamond", S = "minecraft:netherite_scrap"
+
+# 2. Drivable 3D Sports Car Cyber Rover GT (ai: vehicle + 4 wheel bones)
+define entity cyber_rover:
+	name: "&b&lCyber Rover GT"
+	ai: vehicle
+	model: "gecko:cyber_rover"
+	texture: "gecko:textures/entity/cyber_rover.png"
+	animation: "gecko:cyber_rover"
+	idle_animation: "idle"
+	walk_animation: "drive"
+	health: 100
+	hitbox: 1.9x1.25
+	mount_y: 0.38
+	glow: true
+	particle_bone: "exhaust_locator=smoke"
+	spawn_egg: "#0F172A #38BDF8"
+
+# 3. LMB Fire: 3D Raycast + 2.5x headshot + call-local {_dmg}
+on left click:
+	if held item of player is "gecko:pulse_carbine":
+		cancel event
+		play item animation "shoot" on player first_person speed 1.15
+		play animation "gecko:carbine_fire" on player in third person speed 1.1
+		play sound gecko:plasma_shot at player with volume 0.85 pitch 1.25
+		raycast from eye of player distance 65 pass_through "glass,tall_grass"
+		if raycast hit entity:
+			set {_dmg} to 8
+			if "%ray_bone%" is "head":
+				set {_dmg} to 20
+				hitmarker for player crit color #FF3366
+			else:
+				hitmarker for player color #38BDF8
+			damage raycast hit entity by {_dmg}
+			spawn particle electric_spark at raycast hit location count 14 speed 0.12
+
+# 4. Right-click to mount & WASD + Spacebar Nitro steering
+on right click:
+	if "%clicked_entity%" is "gecko:cyber_rover":
+		cancel event
+		make player ride clicked entity
+
+on steer "gecko:cyber_rover":
+	set {_top_speed} to 0.78
+	set {_anim} to "drive"
+	if "%jump%" is "true":
+		if %forward% > 0.1:
+			set {_top_speed} to 1.22
+			set {_anim} to "boost"
+	drive vehicle of player speed {_top_speed} turn_speed 4.8 step_height 1.2
+	set {_kmh} to round(vehicle speed of player * 3.6)
+	if {_kmh} > 2:
+		play geo animation {_anim} on vehicle of player loop
+	else:
+		play geo animation "idle" on vehicle of player loop
+
+# 5. /garage command — spawns the car, gives the carbine & projects a 3D World Screen!
+command /garage:
+	give player gecko:pulse_carbine 1
+	spawn geo entity "gecko:cyber_rover" at location of player ~~ vector(2.5, 0, 2.5)
+	set {_panel_pos} to location of player ~~ vector(0, 1.8, 3.5)
+	create world screen "garage_terminal" at {_panel_pos} yaw yaw of player size 3x2 distance 10 double_sided:
+		box at center 0, 0 size 340x220 color #DD0B1120 radius 12 outline #AA38BDF8
+		text "&b&l⚡ CYBER GARAGE TERMINAL" at top 0, 18 align center scale 1.2 shadow true
+		button "&bDeploy Cyber Rover" id "btn_car" at center -76, 0 size 142x28 color #FF0284C7 radius 6 hover_anim lift
+		toggle "Moon Gravity" id "tgl_grav" value false at center 76, 0 size 142x28
+		button "&d2.2x Boss Visual (0.6x1.8 Hitbox)" id "btn_scale" at center 0, 42 size 296x26 color #FF7C3AED radius 6 hover_anim lift
+
+on world screen click "garage_terminal":
+	if "%element%" is "btn_car":
+		spawn geo entity "gecko:cyber_rover" at location of player ~~ vector(2, 0, 2)
+	if "%element%" is "btn_scale":
+		set scale of player to 1.0 visual 2.2 hitbox 0.6x1.8 eye_height 1.62`
+        }
+      }
+    ],
+    notes: {
+      ru: [
+        "Полный скрипт и все 3D-ресурсы (pulse_carbine.geo.json, cyber_rover.geo.json, _glowmask.png и 3 анимации PlayerAnimator) встроены в мод по умолчанию в scriptcraft/scripts/-vehicles_weapons.sc!",
+        "Включите его командой /sc enable vehicles_weapons и введите /garage в игре."
+      ],
+      en: [
+        "The full script and all 3D assets (pulse_carbine.geo.json, cyber_rover.geo.json, _glowmask.png, and 3 PlayerAnimator clips) ship built-in at scriptcraft/scripts/-vehicles_weapons.sc!",
+        "Enable it via /sc enable vehicles_weapons and run /garage in-game."
+      ]
+    },
+    related: ["screen-world-3d", "eff-raycast", "eff-vehicles-mount", "event-steer-mount", "eff-scale-hitbox-physics", "struct-define-recipe", "expr-local-vars"]
   }
 ];

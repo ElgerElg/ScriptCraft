@@ -96,6 +96,9 @@ public final class ServerEvents {
             BindingSync.onLogin(player);
             // Полная синхронизация сохранённых и активных кастомных скинов всех игроков.
             com.scriptcraft.skin.SkinManager.onLogin(player);
+            com.scriptcraft.screen.WorldScreenManager.onLogin(player);
+            com.scriptcraft.script.runtime.EntityScaleManager.onLogin(player);
+            com.scriptcraft.world.DynamicWorldManager.onLogin(player);
             // HUD, созданный до выхода игрока, отправляется заново (клиент при отключении его стёр).
             // Если скрипт "on join" создаст тот же HUD ещё раз, повторной отправки не будет — сервер сравнит.
             HudManager.onLogin(player);
@@ -123,6 +126,7 @@ public final class ServerEvents {
             ResourceSync.onLogout(player);
             com.scriptcraft.studio.StudioRooms.onQuit(player);
             com.scriptcraft.screen.ScreenManager.onQuit(player);
+            com.scriptcraft.script.runtime.VehicleManager.onQuit(player);
             com.scriptcraft.script.runtime.BossBarManager.onQuit(player);
             ScoreboardManager.onQuit(player);
             SNEAK_STATE.remove(player.getUUID());
@@ -141,6 +145,8 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onServerStarting(ServerStartingEvent event) {
         VariableStore.load(event.getServer());
+        com.scriptcraft.world.BlockStorageManager.load();
+        com.scriptcraft.world.DynamicWorldManager.onServerStarting(event.getServer());
         com.scriptcraft.skin.SkinManager.onServerStarting(event.getServer());
         ResourceSync.onServerStarting(event.getServer());
         com.scriptcraft.script.ScriptProfiler.onServerStarting();
@@ -177,6 +183,7 @@ public final class ServerEvents {
     /** Сервер полностью запущен: "on load:" всех включённых скриптов. */
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
+        com.scriptcraft.world.DynamicRecipeManager.apply(event.getServer(), ScriptLoader.getProgram().recipes());
         ScriptLoader.onServerStarted(event.getServer());
     }
 
@@ -185,6 +192,7 @@ public final class ServerEvents {
     public static void onServerStopping(ServerStoppingEvent event) {
         ScriptLoader.onServerStopping(event.getServer());
         VariableStore.save();
+        com.scriptcraft.world.BlockStorageManager.save();
         com.scriptcraft.skin.SkinManager.onServerStopping();
     }
 
@@ -193,6 +201,11 @@ public final class ServerEvents {
     public static void onServerStopped(ServerStoppedEvent event) {
         ScriptScheduler.clear(null);
         VariableStore.shutdown();
+        com.scriptcraft.world.BlockStorageManager.shutdown();
+        com.scriptcraft.screen.WorldScreenManager.onServerStopped();
+        com.scriptcraft.script.runtime.EntityScaleManager.onServerStopped();
+        com.scriptcraft.script.runtime.VehicleManager.onServerStopped();
+        com.scriptcraft.world.DynamicRecipeManager.onServerStopped();
         com.scriptcraft.skin.SkinManager.onServerStopped();
         ResourceSync.onServerStopped();
         HudManager.onServerStopped();
@@ -227,6 +240,8 @@ public final class ServerEvents {
             com.scriptcraft.script.ScriptProfiler.tick(event.getServer());
             com.scriptcraft.studio.ScriptHistory.tick();
             com.scriptcraft.script.runtime.LeashManager.tick(event.getServer());
+            com.scriptcraft.world.BlockStorageManager.tick();
+            com.scriptcraft.script.runtime.VehicleManager.tickCleanup(event.getServer());
         }
     }
 
@@ -280,6 +295,7 @@ public final class ServerEvents {
     public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             MOVE_STATE.remove(player.getUUID());
+            com.scriptcraft.script.runtime.EntityScaleManager.onRespawnOrClone(player);
             ScriptLoader.fireEvent(ScriptEvent.RESPAWN, player);
         }
     }
@@ -293,6 +309,41 @@ public final class ServerEvents {
     public static void onBreak(BlockEvent.BreakEvent event) {
         if (event.getPlayer() instanceof ServerPlayer player) {
             run(ScriptEvent.BREAK, player, event, blockPlaceholders(event.getState(), event.getPos()));
+        }
+        if (!event.isCanceled() && event.getLevel() instanceof ServerLevel sLevel) {
+            com.scriptcraft.world.BlockStorageManager.onBlockReplaced(sLevel, event.getPos(), true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onExplosionDetonate(net.minecraftforge.event.level.ExplosionEvent.Detonate event) {
+        if (event.getLevel() instanceof ServerLevel sLevel) {
+            for (BlockPos pos : event.getAffectedBlocks()) {
+                com.scriptcraft.world.BlockStorageManager.onBlockReplaced(sLevel, pos, true);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onEntityMount(net.minecraftforge.event.entity.EntityMountEvent event) {
+        if (event.getLevel().isClientSide()) {
+            return;
+        }
+        if (event.getEntityMounting() instanceof ServerPlayer player) {
+            Entity veh = event.getEntityBeingMounted();
+            String vehId = com.scriptcraft.script.runtime.VehicleManager.logicalVehicleId(veh);
+            Map<String, String> ph = new HashMap<>();
+            ph.put("vehicle", vehId);
+            if (veh != null) {
+                ph.put("vehicle_uuid", veh.getStringUUID());
+            }
+            ScriptEvent ev = event.isMounting() ? ScriptEvent.MOUNT : ScriptEvent.DISMOUNT;
+            run(ev, player, event, ph);
+            if (!event.isCanceled() && event.isDismounting()
+                    && veh != null && veh.getTags().contains(com.scriptcraft.script.runtime.VehicleManager.SEAT_TAG)
+                    && veh.getPassengers().size() <= 1) {
+                veh.discard();
+            }
         }
     }
 

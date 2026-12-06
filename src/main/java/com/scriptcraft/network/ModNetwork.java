@@ -35,7 +35,8 @@ public final class ModNetwork {
     // 24: профайлер технических метрик сервера + Explorer 2.0 (Presence, TreeSnapshot, блокировки и корзина).
     // 25: v1.2.0 (формы/динамические блоки/редстоун/напитки/яйца/зажатие ПКМ + чанковая раздача ResourceRequest/Manifest + GZIP Snapshot).
     // 26: v1.2.4 (кастомные скины игроков, HD/прозрачность/слои/свечение/плащи, define skin и синхронизация SkinSyncPacket).
-    private static final String PROTOCOL_VERSION = "26";
+    // 27: v1.2.6 (мировые 3D-экраны WorldScreenPacket, масштаб/хитбоксы EntityScaleSyncPacket, вождение SteerPacket, динамические измерения DimensionSyncPacket).
+    private static final String PROTOCOL_VERSION = "27";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -259,6 +260,31 @@ public final class ModNetwork {
                 .encoder(SkinSyncPacket::encode)
                 .decoder(SkinSyncPacket::decode)
                 .consumerMainThread(SkinSyncPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(WorldScreenPacket.Sync.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(WorldScreenPacket.Sync::encode)
+                .decoder(WorldScreenPacket.Sync::decode)
+                .consumerMainThread(WorldScreenPacket.Sync::handle)
+                .add();
+        CHANNEL.messageBuilder(WorldScreenPacket.Interact.class, id++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(WorldScreenPacket.Interact::encode)
+                .decoder(WorldScreenPacket.Interact::decode)
+                .consumerMainThread(WorldScreenPacket.Interact::handle)
+                .add();
+        CHANNEL.messageBuilder(EntityScaleSyncPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(EntityScaleSyncPacket::encode)
+                .decoder(EntityScaleSyncPacket::decode)
+                .consumerMainThread(EntityScaleSyncPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(SteerPacket.class, id++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(SteerPacket::encode)
+                .decoder(SteerPacket::decode)
+                .consumerMainThread(SteerPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(DimensionSyncPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(DimensionSyncPacket::encode)
+                .decoder(DimensionSyncPacket::decode)
+                .consumerMainThread(DimensionSyncPacket::handle)
                 .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром

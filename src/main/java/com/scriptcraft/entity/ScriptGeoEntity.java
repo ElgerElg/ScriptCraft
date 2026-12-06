@@ -81,6 +81,8 @@ public class ScriptGeoEntity extends PathfinderMob {
             SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> DATA_INVULNERABLE =
             SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Float> DATA_MOUNT_Y =
+            SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.FLOAT);
 
     private double configuredAttackRange = 2.5;
     private boolean goalsInitialized = false;
@@ -127,6 +129,7 @@ public class ScriptGeoEntity extends PathfinderMob {
         this.entityData.define(DATA_PARTICLE_BONES, "");
         this.entityData.define(DATA_PUSHABLE, true);
         this.entityData.define(DATA_INVULNERABLE, false);
+        this.entityData.define(DATA_MOUNT_Y, -999f);
     }
 
     @Override
@@ -149,6 +152,7 @@ public class ScriptGeoEntity extends PathfinderMob {
         this.entityData.set(DATA_GLOW, def.glow());
         this.entityData.set(DATA_PUSHABLE, def.pushable());
         this.entityData.set(DATA_INVULNERABLE, def.invulnerable());
+        this.entityData.set(DATA_MOUNT_Y, def.mountY());
         this.setNoGravity(!def.gravity());
         this.configuredAttackRange = Math.max(1.0, def.attackRange());
         this.entityData.set(DATA_PARTICLE_BONES, encodeParticleBones(def.particleBones()));
@@ -300,9 +304,35 @@ public class ScriptGeoEntity extends PathfinderMob {
             }
         }
         super.tick();
-        if (EntityDefinition.AI_TURRET.equals(getAiMode()) || EntityDefinition.AI_NONE.equals(getAiMode())) {
+        if (!this.isVehicle() && (EntityDefinition.AI_TURRET.equals(getAiMode())
+                || EntityDefinition.AI_NONE.equals(getAiMode())
+                || EntityDefinition.AI_VEHICLE.equals(getAiMode()))) {
             this.setDeltaMovement(0.0, this.isNoGravity() ? 0.0 : this.getDeltaMovement().y, 0.0);
         }
+    }
+
+    @Override
+    public double getPassengersRidingOffset() {
+        float my = this.entityData.get(DATA_MOUNT_Y);
+        if (my > -900f) {
+            return my;
+        }
+        return EntityDefinition.AI_VEHICLE.equals(getAiMode())
+                ? Math.max(0.2D, this.getBbHeight() * 0.35D)
+                : super.getPassengersRidingOffset();
+    }
+
+    public void setMountOffsetY(float offset) {
+        this.entityData.set(DATA_MOUNT_Y, offset);
+    }
+
+    @Override
+    @org.jetbrains.annotations.Nullable
+    public LivingEntity getControllingPassenger() {
+        if (EntityDefinition.AI_VEHICLE.equals(getAiMode()) && this.getFirstPassenger() instanceof LivingEntity le) {
+            return le;
+        }
+        return null;
     }
 
     public void playAnimation(String animName, int loopMode, float speed) {

@@ -145,6 +145,21 @@ public final class VariableStore {
         }
     }
 
+    /** Прямые индексы локального списка {_prefix::*} из кадра вызова ExecutionContext. */
+    public static List<Map.Entry<String, Object>> childrenFromMap(Map<String, Object> map, String prefix) {
+        String head = prefix.endsWith("::") ? prefix : prefix + "::";
+        List<Map.Entry<String, Object>> out = new ArrayList<>();
+        collectChildren(map, head, out);
+        out.sort((a, b) -> compareKeys(a.getKey(), b.getKey()));
+        return out;
+    }
+
+    /** Удаляет прямые индексы локального списка {_prefix::*} в кадре вызова ExecutionContext. */
+    public static void deleteChildrenFromMap(Map<String, Object> map, String prefix) {
+        String head = prefix.endsWith("::") ? prefix : prefix + "::";
+        map.keySet().removeIf(k -> isChild(k, head));
+    }
+
     private static void collectChildren(Map<String, Object> map, String head, List<Map.Entry<String, Object>> out) {
         for (Map.Entry<String, Object> entry : map.entrySet()) {
             if (isChild(entry.getKey(), head)) {

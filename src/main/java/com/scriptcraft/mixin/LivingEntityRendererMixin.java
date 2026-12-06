@@ -28,4 +28,17 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity> {
             cir.setReturnValue(RenderType.entityTranslucent(tex));
         }
     }
+
+    @Inject(method = "scale", at = @At("TAIL"))
+    private void scriptcraft$applyCustomVisualScale(
+            T entity,
+            com.mojang.blaze3d.vertex.PoseStack poseStack,
+            float partialTickTime,
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci
+    ) {
+        float vs = com.scriptcraft.script.runtime.EntityScaleManager.visualScaleOf(entity);
+        if (Math.abs(vs - 1.0f) > 0.001f) {
+            poseStack.scale(vs, vs, vs);
+        }
+    }
 }

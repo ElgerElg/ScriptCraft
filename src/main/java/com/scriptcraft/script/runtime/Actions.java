@@ -84,9 +84,9 @@ public final class Actions {
             if (name.endsWith("::*")) {
                 String prefix = name.substring(0, name.length() - 3);
                 if (subtract) {
-                    removeOne(prefix, value);
+                    removeOne(ctx, prefix, value);
                 } else {
-                    append(prefix, value);
+                    append(ctx, prefix, value);
                 }
                 return;
             }
@@ -121,23 +121,23 @@ public final class Actions {
             ctx.setVariable(name, text);
         }
 
-        private static void append(String prefix, Object value) {
+        private static void append(ExecutionContext ctx, String prefix, Object value) {
             int next = 1;
-            for (java.util.Map.Entry<String, Object> entry : VariableStore.children(prefix)) {
+            for (java.util.Map.Entry<String, Object> entry : ctx.variableChildren(prefix)) {
                 try {
                     next = Math.max(next, Integer.parseInt(entry.getKey()) + 1);
                 } catch (NumberFormatException ignored) {
                     // Ключ вроде minecraft:diamond — это не номер элемента.
                 }
             }
-            VariableStore.set(prefix + "::" + next, value);
+            ctx.setVariable(prefix + "::" + next, value);
         }
 
-        private static void removeOne(String prefix, Object value) {
+        private static void removeOne(ExecutionContext ctx, String prefix, Object value) {
             String want = Expression.toText(value);
-            for (java.util.Map.Entry<String, Object> entry : VariableStore.children(prefix)) {
+            for (java.util.Map.Entry<String, Object> entry : ctx.variableChildren(prefix)) {
                 if (want.equals(Expression.toText(entry.getValue()))) {
-                    VariableStore.delete(prefix + "::" + entry.getKey());
+                    ctx.deleteVariable(prefix + "::" + entry.getKey());
                     return;
                 }
             }
@@ -314,7 +314,7 @@ public final class Actions {
         public void execute(ExecutionContext ctx) {
             String name = ctx.variableName(rawName);
             if (name.endsWith("::*")) {
-                com.scriptcraft.script.variables.VariableStore.deleteChildren(name.substring(0, name.length() - 3));
+                ctx.deleteVariableChildren(name.substring(0, name.length() - 3));
                 return;
             }
             ctx.deleteVariable(name);
@@ -947,7 +947,7 @@ public final class Actions {
         public void execute(ExecutionContext ctx) {
             String name = ctx.variableName(rawPattern);
             String prefix = name.endsWith("::*") ? name.substring(0, name.length() - 3) : name;
-            List<java.util.Map.Entry<String, Object>> entries = new ArrayList<>(VariableStore.children(prefix));
+            List<java.util.Map.Entry<String, Object>> entries = new ArrayList<>(ctx.variableChildren(prefix));
             if (entries.isEmpty()) {
                 return;
             }
@@ -955,10 +955,10 @@ public final class Actions {
                 int cmp = compareValues(a.getValue(), b.getValue());
                 return descending ? -cmp : cmp;
             });
-            VariableStore.deleteChildren(prefix);
+            ctx.deleteVariableChildren(prefix);
             int idx = 1;
             for (java.util.Map.Entry<String, Object> e : entries) {
-                VariableStore.set(prefix + "::" + (idx++), e.getValue());
+                ctx.setVariable(prefix + "::" + (idx++), e.getValue());
             }
         }
 
@@ -978,15 +978,15 @@ public final class Actions {
         public void execute(ExecutionContext ctx) {
             String name = ctx.variableName(rawPattern);
             String prefix = name.endsWith("::*") ? name.substring(0, name.length() - 3) : name;
-            List<java.util.Map.Entry<String, Object>> entries = new ArrayList<>(VariableStore.children(prefix));
+            List<java.util.Map.Entry<String, Object>> entries = new ArrayList<>(ctx.variableChildren(prefix));
             if (entries.size() <= 1) {
                 return;
             }
             java.util.Collections.reverse(entries);
-            VariableStore.deleteChildren(prefix);
+            ctx.deleteVariableChildren(prefix);
             int idx = 1;
             for (java.util.Map.Entry<String, Object> e : entries) {
-                VariableStore.set(prefix + "::" + (idx++), e.getValue());
+                ctx.setVariable(prefix + "::" + (idx++), e.getValue());
             }
         }
     }
@@ -998,7 +998,7 @@ public final class Actions {
             String name = ctx.variableName(rawPattern);
             String prefix = name.endsWith("::*") ? name.substring(0, name.length() - 3) : name;
             String k = Expression.toText(key.evaluate(ctx));
-            VariableStore.delete(prefix + "::" + k);
+            ctx.deleteVariable(prefix + "::" + k);
         }
     }
 
@@ -1027,7 +1027,7 @@ public final class Actions {
             String previousIndex = ctx.placeholderOrNull("loop-index");
             String previousValue = ctx.placeholderOrNull("loop-value");
             List<java.util.Map.Entry<String, Object>> entries = new ArrayList<>(
-                    com.scriptcraft.script.variables.VariableStore.children(name.substring(0, name.length() - 3)));
+                    ctx.variableChildren(name.substring(0, name.length() - 3)));
             if (sortMode != 0) {
                 entries.sort((a, b) -> {
                     int cmp = SortList.compareValues(a.getValue(), b.getValue());
@@ -1166,7 +1166,7 @@ public final class Actions {
             public void collect(ExecutionContext ctx, List<String> out) {
                 String name = ctx.variableName(rawPrefix);
                 String prefix = name.endsWith("::*") ? name.substring(0, name.length() - 3) : name;
-                for (var entry : VariableStore.children(prefix)) {
+                for (var entry : ctx.variableChildren(prefix)) {
                     Object val = entry.getValue();
                     if (val != null) {
                         String s = Expression.toText(val);
@@ -1230,6 +1230,182 @@ public final class Actions {
             Double num = Expression.toNumber(value.evaluate(ctx));
             if (num != null && !num.isNaN() && !num.isInfinite()) {
                 ctx.setModifiedDamage(num.floatValue());
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Мировые 3D-экраны (v1.2.6)
+
+    public record CreateWorldScreen(
+            Expression idExpr,
+            @Nullable Target atTarget,
+            @Nullable Expression atPlace,
+            @Nullable Expression xExpr,
+            @Nullable Expression yExpr,
+            @Nullable Expression zExpr,
+            boolean targetedBlock,
+            @Nullable Expression worldExpr,
+            @Nullable Expression yawExpr,
+            @Nullable Expression pitchExpr,
+            @Nullable String facingPreset,
+            float worldWidth,
+            float worldHeight,
+            int resWidth,
+            int resHeight,
+            @Nullable Expression distExpr,
+            boolean doubleSided,
+            List<ScreenElement> elements
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            String id = Expression.toText(idExpr.evaluate(ctx)).strip();
+            if (id.isEmpty() || "<none>".equals(id)) {
+                return;
+            }
+            String dim = ctx.player() != null
+                    ? ctx.player().level().dimension().location().toString()
+                    : ctx.server().overworld().dimension().location().toString();
+            double wx = 0, wy = 64, wz = 0;
+            float baseYaw = ctx.player() != null ? ctx.player().getYRot() + 180.0f : 0f;
+            float basePitch = 0f;
+
+            if (targetedBlock && ctx.player() != null) {
+                String enc = Places.blockLocation(ctx.player());
+                if (enc != null) {
+                    ScriptLocation sl = Places.require(enc);
+                    dim = sl.world();
+                    wx = Math.floor(sl.x()) + 0.5D;
+                    wy = Math.floor(sl.y()) + 0.5D;
+                    wz = Math.floor(sl.z()) + 0.5D;
+                }
+            } else if (xExpr != null && yExpr != null && zExpr != null) {
+                wx = Effects.number(xExpr, ctx);
+                wy = Effects.number(yExpr, ctx);
+                wz = Effects.number(zExpr, ctx);
+            } else if (atTarget != null) {
+                ServerPlayer sp = atTarget.first(ctx);
+                if (sp != null) {
+                    dim = sp.level().dimension().location().toString();
+                    wx = sp.getX();
+                    wy = sp.getY() + 1.5D;
+                    wz = sp.getZ();
+                    baseYaw = sp.getYRot() + 180.0f;
+                }
+            } else if (atPlace != null) {
+                ScriptLocation sl = Places.require(atPlace, ctx);
+                dim = sl.world();
+                wx = sl.x();
+                wy = sl.y();
+                wz = sl.z();
+                baseYaw = sl.yaw();
+                basePitch = sl.pitch();
+            }
+
+            if (worldExpr != null) {
+                String wRaw = Expression.toText(worldExpr.evaluate(ctx)).strip();
+                if (!wRaw.isEmpty() && !"<none>".equals(wRaw)) {
+                    dim = wRaw.contains(":") ? wRaw.toLowerCase(java.util.Locale.ROOT)
+                            : com.scriptcraft.world.DynamicWorldManager.normalizeWorldId(wRaw).toString();
+                    for (var lvl : ctx.server().getAllLevels()) {
+                        if (lvl.dimension().location().toString().equalsIgnoreCase(wRaw)
+                                || lvl.dimension().location().getPath().equalsIgnoreCase(wRaw)) {
+                            dim = lvl.dimension().location().toString();
+                            break;
+                        }
+                    }
+                }
+            }
+
+            float yaw = baseYaw;
+            float pitch = basePitch;
+            if (facingPreset != null) {
+                switch (facingPreset) {
+                    case "south" -> { yaw = 0f; pitch = 0f; }
+                    case "west" -> { yaw = 90f; pitch = 0f; }
+                    case "north" -> { yaw = 180f; pitch = 0f; }
+                    case "east" -> { yaw = -90f; pitch = 0f; }
+                    case "up" -> { pitch = -90f; }
+                    case "down" -> { pitch = 90f; }
+                }
+            }
+            if (yawExpr != null) yaw = (float) Effects.number(yawExpr, ctx);
+            if (pitchExpr != null) pitch = (float) Effects.number(pitchExpr, ctx);
+            float dist = distExpr == null ? 8.0f : (float) Math.max(1.5, Math.min(64.0, Effects.number(distExpr, ctx)));
+
+            List<ScreenElement> formatted = new ArrayList<>(elements.size());
+            boolean prevUi = ctx.enterUiFormat();
+            try {
+                for (ScreenElement element : elements) {
+                    formatted.add(VariableLists.expand(element, ctx).format(ctx::format));
+                }
+            } finally {
+                ctx.exitUiFormat(prevUi);
+            }
+
+            var entry = new com.scriptcraft.screen.WorldScreenEntry(
+                    id, dim, wx, wy, wz, yaw, pitch,
+                    worldWidth, worldHeight, resWidth, resHeight,
+                    dist, doubleSided, formatted, ctx.script()
+            );
+            com.scriptcraft.screen.WorldScreenManager.put(ctx.server(), entry);
+        }
+    }
+
+    public record UpdateWorldScreen(Expression idExpr, List<ScreenElement> elements) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            String id = Expression.toText(idExpr.evaluate(ctx)).strip();
+            if (id.isEmpty() || "<none>".equals(id)) return;
+            List<ScreenElement> formatted = new ArrayList<>(elements.size());
+            boolean prevUi = ctx.enterUiFormat();
+            try {
+                for (ScreenElement element : elements) {
+                    formatted.add(VariableLists.expand(element, ctx).format(ctx::format));
+                }
+            } finally {
+                ctx.exitUiFormat(prevUi);
+            }
+            com.scriptcraft.screen.WorldScreenManager.updateElements(ctx.server(), id, formatted);
+        }
+    }
+
+    public record MutateWorldScreen(String op, Expression screenIdExpr, @Nullable Expression elemIdExpr,
+                                    @Nullable Expression valExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            if ("clear_all".equals(op)) {
+                com.scriptcraft.screen.WorldScreenManager.clearAll(ctx.server());
+                return;
+            }
+            String sid = Expression.toText(screenIdExpr.evaluate(ctx)).strip();
+            if ("remove".equals(op)) {
+                com.scriptcraft.screen.WorldScreenManager.remove(ctx.server(), sid);
+                return;
+            }
+            if (elemIdExpr == null || valExpr == null) return;
+            String eid = Expression.toText(elemIdExpr.evaluate(ctx)).strip();
+            if ("text".equals(op)) {
+                boolean prevUi = ctx.enterUiFormat();
+                String txt;
+                try {
+                    txt = Expression.toText(valExpr.evaluate(ctx));
+                } finally {
+                    ctx.exitUiFormat(prevUi);
+                }
+                com.scriptcraft.screen.WorldScreenManager.mutateElement(ctx.server(), sid, eid,
+                        el -> com.scriptcraft.screen.ScreenMeta.withText(el, txt));
+            } else if ("value".equals(op)) {
+                Object raw = valExpr.evaluate(ctx);
+                com.scriptcraft.screen.WorldScreenManager.mutateElement(ctx.server(), sid, eid,
+                        el -> com.scriptcraft.screen.ScreenMeta.withControlValue(el, raw));
+            } else if ("visible".equals(op)) {
+                String v = Expression.toText(valExpr.evaluate(ctx)).strip();
+                boolean vis = "true".equalsIgnoreCase(v) || "1".equals(v) || "yes".equalsIgnoreCase(v);
+                com.scriptcraft.screen.WorldScreenManager.mutateElement(ctx.server(), sid, eid,
+                        el -> com.scriptcraft.screen.ScreenMeta.withHidden(el, !vis));
             }
         }
     }

@@ -234,6 +234,16 @@ final class TargetParser {
             if (w.equals("spawned") && word(t, i + 1).equals("entity")) {
                 return new ParsedEntity(new EntityTarget.LastSpawned(), i + 2);
             }
+            if (w.equals("raycast") && word(t, i + 1).equals("hit") && word(t, i + 2).equals("entity")) {
+                return new ParsedEntity(new EntityTarget.RaycastHit(), i + 3);
+            }
+            if (w.equals("raycast") && word(t, i + 1).equals("entity")) {
+                return new ParsedEntity(new EntityTarget.RaycastHit(), i + 2);
+            }
+            if ((w.equals("vehicle") || w.equals("mount")) && word(t, i + 1).equals("of")) {
+                Parsed base = required(t, i + 2, w + " of <цель>");
+                return new ParsedEntity(new EntityTarget.VehicleOf(base.target()), base.end());
+            }
             if (w.equals("victim") || w.equals("attacker") || w.equals("shooter")) {
                 return new ParsedEntity(new EntityTarget.ContextEntity(w), i + 1);
             }

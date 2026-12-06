@@ -274,7 +274,7 @@ public interface Condition {
             Double wantNum = Expression.toNumber(want);
             String wantStr = Expression.toText(want);
             boolean found = false;
-            for (java.util.Map.Entry<String, Object> e : com.scriptcraft.script.variables.VariableStore.children(prefix)) {
+            for (java.util.Map.Entry<String, Object> e : ctx.variableChildren(prefix)) {
                 Object v = e.getValue();
                 Double vNum = Expression.toNumber(v);
                 if (wantNum != null && vNum != null) {
@@ -298,7 +298,7 @@ public interface Condition {
             String name = ctx.variableName(rawPattern);
             String prefix = name.endsWith("::*") ? name.substring(0, name.length() - 3) : name;
             String k = Expression.toText(key.evaluate(ctx));
-            boolean exists = com.scriptcraft.script.variables.VariableStore.get(prefix + "::" + k) != null;
+            boolean exists = ctx.getVariable(prefix + "::" + k) != null;
             return exists != negate;
         }
     }
@@ -309,7 +309,7 @@ public interface Condition {
         public boolean test(ExecutionContext ctx) {
             String name = ctx.variableName(rawPattern);
             String prefix = name.endsWith("::*") ? name.substring(0, name.length() - 3) : name;
-            boolean empty = com.scriptcraft.script.variables.VariableStore.children(prefix).isEmpty();
+            boolean empty = ctx.variableChildren(prefix).isEmpty();
             return empty != negate;
         }
     }
@@ -369,6 +369,68 @@ public interface Condition {
             }
             boolean has = BlockStateHelper.hasProperty(lp.level(), lp.pos(), Expression.toText(propExpr.evaluate(ctx)));
             return has != negate;
+        }
+    }
+
+    /** block at <loc> has [no] data [<key>] */
+    record BlockHasData(Expression locExpr, @Nullable Expression keyExpr, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            BlockStateHelper.LevelPos lp = BlockStateHelper.resolveBlockLocation(locExpr, ctx);
+            if (lp == null) {
+                return negate;
+            }
+            String key = keyExpr == null ? null : Expression.toText(keyExpr.evaluate(ctx));
+            boolean has = com.scriptcraft.world.BlockStorageManager.hasData(lp.level(), lp.pos(), key);
+            return has != negate;
+        }
+    }
+
+    /** <entity/player> is [not] riding|mounted */
+    record Riding(EntityTarget target, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            List<net.minecraft.world.entity.Entity> list = target.select(ctx);
+            if (list.isEmpty()) return false;
+            for (net.minecraft.world.entity.Entity e : list) {
+                if (e.isPassenger() == negate) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    /** raycast hit [entity|block] / raycast missed */
+    record RaycastHit(@Nullable String wantKind, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            String hit = ctx.placeholder("ray_hit");
+            boolean matched;
+            if (wantKind == null || wantKind.isEmpty() || "any".equals(wantKind)) {
+                matched = "block".equalsIgnoreCase(hit) || "entity".equalsIgnoreCase(hit);
+            } else {
+                matched = wantKind.equalsIgnoreCase(hit);
+            }
+            return matched != negate;
+        }
+    }
+
+    /** world <name> exists / schematic <name> exists / world screen <id> exists */
+    record ResourceExists(String kind, Expression nameExpr, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            String raw = Expression.toText(nameExpr.evaluate(ctx)).strip();
+            if (raw.isEmpty() || "<none>".equals(raw)) {
+                return negate;
+            }
+            boolean exists = switch (kind) {
+                case "world" -> com.scriptcraft.world.DynamicWorldManager.worldExists(ctx.server(), raw);
+                case "schematic" -> com.scriptcraft.world.SchematicWorldEngine.schematicExists(raw);
+                case "world_screen" -> com.scriptcraft.screen.WorldScreenManager.exists(raw);
+                default -> false;
+            };
+            return exists != negate;
         }
     }
 

@@ -169,6 +169,7 @@ public final class ScriptLoader {
         ScriptScheduler.clear(null);
         fireScriptEvent(ScriptEvent.UNLOAD, f -> true, server);
         HudManager.unloadAll(server);
+        com.scriptcraft.screen.WorldScreenManager.clearAll(server);
         loadAllFromDisk();
         afterChange(source);
         fireScriptEvent(ScriptEvent.LOAD, f -> true, server);
@@ -205,6 +206,7 @@ public final class ScriptLoader {
         ScriptScheduler.clear(name);
         fireScriptEvent(ScriptEvent.UNLOAD, name::equals, source.getServer());
         HudManager.unloadScript(name, source.getServer());
+        com.scriptcraft.screen.WorldScreenManager.unloadScript(name, source.getServer());
         SOURCES.put(name, fresh);
         recompile();
         afterChange(source);
@@ -257,6 +259,7 @@ public final class ScriptLoader {
         ScriptScheduler.clear(name);
         fireScriptEvent(ScriptEvent.UNLOAD, name::equals, source.getServer());
         HudManager.unloadScript(name, source.getServer());
+        com.scriptcraft.screen.WorldScreenManager.unloadScript(name, source.getServer());
         SOURCES.remove(name);
         recompile();
         afterChange(source);
@@ -279,6 +282,7 @@ public final class ScriptLoader {
             ScriptScheduler.clear(enabled);
             fireScriptEvent(ScriptEvent.UNLOAD, enabled::equals, source.getServer());
             HudManager.unloadScript(enabled, source.getServer());
+            com.scriptcraft.screen.WorldScreenManager.unloadScript(enabled, source.getServer());
             SOURCES.remove(enabled);
             recompile();
             afterChange(source);
@@ -384,6 +388,7 @@ public final class ScriptLoader {
             server.getCommands().sendCommands(player);
         }
         BindingSync.apply(server, program, source);
+        com.scriptcraft.world.DynamicRecipeManager.apply(server, program.recipes());
         LuckPermsLink.publishNodes(commandNodes());
     }
 

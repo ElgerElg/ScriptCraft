@@ -26,7 +26,7 @@ public final class VariableLists {
         String previousValue = ctx.placeholderOrNull("loop-value");
         List<ListElement.Row> rows = new ArrayList<>();
         try {
-            for (Map.Entry<String, Object> entry : VariableStore.children(name.substring(0, name.length() - 3))) {
+            for (Map.Entry<String, Object> entry : ctx.variableChildren(name.substring(0, name.length() - 3))) {
                 ctx.setPlaceholder("loop-index", entry.getKey());
                 ctx.setPlaceholder("loop-value", Expression.toText(entry.getValue()));
                 ListElement.Row formatted = list.templateRow().format(ctx::format);

@@ -129,6 +129,14 @@ public final class StudioAutocomplete {
         ev("on input \"$0\":", "on input \"<id>\":", "%value%", "on gui screen input текстовое поле");
         ev("on slider \"$0\":", "on slider \"<id>\":", "%value%", "on gui screen slider ползунок");
         ev("on toggle \"$0\":", "on toggle \"<id>\":", "%value%", "on gui screen toggle переключатель");
+        ev("on world screen click:", "%screen%, %element%, %button%", "on world 3d screen click interact мировой 3д экран клик");
+        ev("on world screen click \"$0\":", "on world screen click \"<id>\":", "%screen%, %element%, %button%", "on world 3d screen click мировой экран");
+        ev("on steer:", "%forward%, %sideways%, %jump%, %vehicle%", "on steer vehicle drive player вождение машина транспорт руль wasd");
+        ev("on steer \"$0\":", "on steer \"<vehicle_id>\":", "%forward%, %sideways%, %jump%, %vehicle%", "on steer vehicle drive транспорт машина");
+        ev("on mount:", "cancel, %vehicle%, %vehicle_uuid%", "on mount ride enter vehicle сел посадка транспорт");
+        ev("on mount \"$0\":", "on mount \"<vehicle_id>\":", "cancel, %vehicle%, %vehicle_uuid%", "on mount ride vehicle сел в машину");
+        ev("on dismount:", "cancel, %vehicle%, %vehicle_uuid%", "on dismount exit leave vehicle слез высадка транспорт");
+        ev("on dismount \"$0\":", "on dismount \"<vehicle_id>\":", "cancel, %vehicle%, %vehicle_uuid%", "on dismount leave vehicle выход из машины");
         ev("on load:", "старт скрипта", "on script load загрузка");
         ev("on unload:", "выгрузка скрипта", "on script unload выгрузка");
 
@@ -144,6 +152,7 @@ public final class StudioAutocomplete {
         TOP_STRUCTURES.add(new Spec("define entity $0:", "define entity <ns:id>:", "DEF", COL_DEF, "3D моб / босс / турель / декор", "define entity mob boss turret geo моб босс турель"));
         TOP_STRUCTURES.add(new Spec("define tab $0:", "define tab <id>:", "DEF", COL_DEF, "своя вкладка креатива", "define tab creative_tab вкладка креатив"));
         TOP_STRUCTURES.add(new Spec("define skin $0:", "define skin <id>:", "DEF", COL_DEF, "пресет скина (файл/URL/ник, HD, прозрачность, слои, свечение)", "define skin hd slim steve alex translucent glow cape скин"));
+        TOP_STRUCTURES.add(new Spec("define recipe $0:", "define recipe <id>:", "DEF", COL_DEF, "кастомный рецепт верстака/печи/камнереза (горячий /sc reload!)", "define recipe craft shaped shapeless smelting stonecutting рецепт крафт"));
         TOP_STRUCTURES.add(new Spec("tab $0", "tab <id>", "DEF", COL_DEF, "вкладка по умолчанию для файла", "tab creative_tab вкладка креатив"));
 
         // ==================== УПРАВЛЕНИЕ ПОТОКОМ ====================
@@ -163,8 +172,10 @@ public final class StudioAutocomplete {
         flow("cancel event", "cancel event", "отменить событие", "cancel the event отмена");
 
         // ==================== ЭФФЕКТЫ (ВСЕ КАТЕГОРИИ МОДА + ПОВОДОК LEASH) ====================
-        // Переменные и списки
-        eff("set {$0} to ", "set {имя} to <значение>", "задать переменную", "set var variable переменная");
+        // Переменные и списки (включая истинные локальные переменные вызова {_var})
+        eff("set {$0} to ", "set {имя} to <значение>", "задать глобальную переменную", "set var variable переменная");
+        eff("set {_$0} to ", "set {_имя} to <значение>", "истинная локальная переменная вызова (изолирована в функции/событии)", "set local var _ переменная локальная");
+        eff("add $0 to {_list::*}", "add <знач> to {_список::*}", "добавить в локальный список вызова", "add local list _ список локальный");
         eff("add $0 to {}", "add <знач> to {имя}", "прибавить / в список", "add variable list добавить");
         eff("remove $0 from {}", "remove <знач> from {имя}", "вычесть / из списка", "remove subtract variable list");
         eff("remove index $0 from {::*}", "remove index <ключ> from {список::*}", "удалить ключ списка", "remove index key from list");
@@ -253,7 +264,36 @@ public final class StudioAutocomplete {
         eff("reset redstone power of targeted block", "reset redstone power of <targeted block | block at ...>", "вернуть дефолтный редстоун блока", "reset clear redstone power signal block");
         eff("set collision of targeted block to $0", "set collision of <targeted block | block at ...> to <true|false>", "включить или выключить коллизию блока", "set collision solid block geo hitbox коллизия твердость");
         eff("reset collision of targeted block", "reset collision of <targeted block | block at ...>", "сбросить коллизию блока к define block", "reset clear collision solid block");
-        eff("fill from $0 to  with stone", "fill from <x1 y1 z1> to <x2 y2 z2> with <блок>", "заполнить область", "fill blocks region");
+        eff("fill from $0 to  with stone", "fill from <x1 y1 z1 | лок1> to <x2 y2 z2 | лок2> with <блок> [replacing <фильтр>] [hollow|outline]", "массовая заливка или замена блоков", "fill blocks region replacing hollow outline заливка замена блоков");
+        eff("save schematic \"$0\" from 0 64 0 to 10 74 10 origin player", "save schematic \"<имя>\" from <pos1> to <pos2> [origin <pos|player>]", "сохранить постройку в .nbt схематику", "save schematic structure nbt сохранить схематику постройку");
+        eff("paste schematic \"$0\" at player rotate 0 ignore_air", "paste schematic \"<имя>\" at <pos|player> [rotate 0|90|180|270] [mirror x|z] [ignore_air]", "вставить .nbt схематику в мир", "paste load schematic rotate mirror вставить схематику постройку");
+        eff("create world \"$0\" type void", "create world \"<имя>\" [type void|flat|normal|nether|end] [seed <N>]", "создать новое измерение на лету без рестарта", "create world dimension void flat normal создать мир измерение");
+        eff("unload world \"$0\"", "unload world \"<имя>\"", "выгрузить динамическое измерение", "unload world dimension выгрузить мир");
+        eff("delete world \"$0\"", "delete world \"<имя>\"", "выгрузить и полностью удалить файлы измерения", "delete world dimension удалить мир");
+        eff("set block data \"$0\" at targeted block to ", "set block data \"<ключ>\" at <targeted block | X Y Z> to <знач>", "привязать постоянные данные к координатам блока", "set block data storage ключ данные блока");
+        eff("delete block data \"$0\" at targeted block", "delete block data [\"<ключ>\"] at <targeted block | X Y Z>", "удалить данные блока", "delete clear block data данные блока");
+        eff("open block inventory at targeted block to player rows 3 named \"&eХранилище\"", "open block inventory at <targeted block | X Y Z> [to <игрок>] [rows 1..6] [named \"...\"]", "открыть постоянный сундук-инвентарь у любого блока", "open block inventory chest rows инвентарь сундук блока");
+        eff("set slot $0 of targeted block to 1 diamond", "set slot <0..53> of <targeted block | block at X Y Z> to [кол-во] <предмет>", "положить предмет в слот блока", "set slot of targeted block inventory слот блока");
+        eff("clear block inventory at targeted block", "clear block inventory at <targeted block | X Y Z>", "очистить инвентарь блока", "clear block inventory chest очистить инвентарь блока");
+
+        // Физика v1.2.6: Raycast, Транспорт (ride/steer/drive) и Масштаб (scale / visual / hitbox / reach / gravity)
+        eff("raycast from eye of player distance $0 pass_through \"glass,tall_grass\"", "raycast from <eye of player | лок> distance <N> [ignore blocks|entities] [pass_through \"...\"]", "универсальный 3D-луч (заполняет %ray_hit%, %ray_bone%, raycast hit entity)", "raycast hitscan trace head headshot луч выстрел рейкаст");
+        eff("make player ride $0", "make <игрок/сущность> ride <сущность | targeted block | block at X Y Z> [offset <Y>]", "посадить верхом на транспорт, моба или блок-стул", "make player ride mount sit vehicle block сесть верхом стул машина");
+        eff("dismount player", "dismount <игрок/сущность>", "высадить с транспорта или стула", "dismount player entity слезть высадить");
+        eff("eject passengers of $0", "eject passengers of <сущность>", "высадить всех пассажиров сущности", "eject passengers vehicle выкинуть пассажиров");
+        eff("drive vehicle of player speed $0 turn_speed 4.8 step_height 1.2", "drive vehicle [of <игрок>] speed <N> [turn_speed <град>] [step_height <N>]", "аркадно-физическое вождение машины в on steer", "drive vehicle steer car speed turn_speed вождение машина физика");
+        eff("set scale of player to $0", "set scale of <цель> to <N> [visual <V>] [hitbox <W>x<H>] [eye_height <E>]", "изменить размер (с опциональным раздельным визуалом и хитбоксом!)", "set scale size player entity visual hitbox eye_height размер масштаб рост хитбокс");
+        eff("set scale of player to 1.0 visual $0 hitbox 0.6x1.8", "set scale of <цель> to <база> visual <визуал> hitbox <Ш>x<В>", "раздельный визуальный масштаб модели и физический хитбокс", "set scale visual hitbox separate визуал хитбокс");
+        eff("set visual scale of player to $0", "set visual scale of <цель> to <V>", "изменить только визуальный размер 3D-модели без смены хитбокса", "set visual scale model размер модели визуал");
+        eff("set hitbox of player to $0x1.8 eye_height 1.62", "set hitbox of <цель> to <Ш>x<В> [eye_height <E>]", "задать точный физический хитбокс и высоту камеры", "set hitbox bounds eye_height хитбокс коллизия");
+        eff("reset scale of player", "reset scale [of <цель>]", "сбросить масштаб, визуал и хитбокс к норме", "reset scale hitbox player entity сбросить размер");
+        eff("reset hitbox of player", "reset hitbox [of <цель>]", "сбросить кастомный хитбокс", "reset hitbox сбросить хитбокс");
+        eff("set reach of player to $0", "set reach of <цель> to <блоки>", "изменить дальность удара и ломания/установки блоков", "set reach distance block entity дальность руки");
+        eff("reset reach of player", "reset reach [of <цель>]", "вернуть стандартную дальность рук", "reset reach дальность");
+        eff("set gravity of player to $0", "set gravity of <цель> to <N> (0.08 норма, 0 невесомость)", "изменить гравитацию игрока или моба", "set gravity moon zero невесомость гравитация");
+        eff("reset gravity of player", "reset gravity [of <цель>]", "вернуть стандартную гравитацию", "reset gravity гравитация");
+        eff("set step height of player to $0", "set step height of <цель> to <блоки>", "высота авто-шага на блоки без прыжка", "set step height auto jump высота шага");
+        eff("reset step height of player", "reset step height [of <цель>]", "вернуть стандартную высоту шага (0.6)", "reset step height шаг");
         eff("drop 1 $0 at player", "drop [кол-во] <предмет> at <локация>", "выбросить предмет в мир", "drop item location");
         eff("strike lightning at $0", "strike [fake] lightning at <цель|локация>", "удар молнии", "strike fake lightning");
         eff("create safe explosion at $0 with power 2", "create [safe] explosion at <локация> with power <N>", "взрыв (safe — без поломки блоков)", "create safe explosion explode");
@@ -310,6 +350,14 @@ public final class StudioAutocomplete {
         eff("clear tab completions", "clear tab completions [for position N]", "очистить подсказки Tab", "clear delete tab completions таб");
         eff("add group \"$0\" to player", "add group \"<группа>\" to <цель>", "LuckPerms группа", "add remove set group grant revoke permission prefix suffix luckperms");
 
+        // Мировые интерактивные 3D-экраны (In-World NanoVG Surfaces — v1.2.6)
+        eff("create world screen \"$0\" at targeted block facing north size 3x2 distance 8 double_sided:", "create world screen \"<id>\" at <X Y Z | лок | targeted block> [facing ...] [size WxH]:", "создать интерактивный 3D NanoVG-экран прямо в мире", "create world 3d screen surface panel terminal мировой 3д экран панель");
+        eff("update world screen \"$0\":", "update world screen \"<id>\":", "обновить элементы мирового 3D-экрана без пересоздания", "update world 3d screen обновить мировой экран");
+        eff("set text of world screen \"$0\" element \"\" to \"\"", "set text of world screen \"<id>\" element \"<el>\" to <текст>", "изменить текст элемента на мировом 3D-экране", "set text of world 3d screen element");
+        eff("set value of world screen \"$0\" element \"\" to ", "set value of world screen \"<id>\" element \"<el>\" to <знач>", "изменить значение toggle/slider/bar на 3D-экране", "set value of world 3d screen element");
+        eff("remove world screen \"$0\"", "remove world screen \"<id>\"", "удалить мировой 3D-экран по ID", "remove delete world 3d screen удалить мировой экран");
+        eff("clear all world screens", "clear all world screens", "удалить все мировые 3D-экраны", "clear all world 3d screens");
+
         // Кастомные GUI-экраны и HUD
         eff("open screen \"$0\" to player:", "open screen \"<Заголовок>\" to <цель>:", "открыть GUI-экран", "open screen gui menu");
         eff("update screen \"$0\" for player:", "update screen [\"...\"] for <цель>:", "обновить элементы GUI", "update screen gui");
@@ -357,6 +405,14 @@ public final class StudioAutocomplete {
         cond("player has screen \"$0\" open", "player has screen [\"...\"] open", "открыт ли GUI-экран", "player has screen open in gui");
         cond("player is in world $0", "player is in world overworld|the_nether|...", "проверка измерения", "player is in world creative survival group");
         cond("targeted entity is set", "targeted entity is set", "есть ли сущность в прицеле", "targeted clicked entity player block is set");
+        cond("raycast hit", "raycast hit [entity|block]", "попал ли последний 3D raycast во что-либо", "raycast hit missed блок сущность луч");
+        cond("raycast hit entity", "raycast hit entity", "попал ли 3D raycast в сущность/игрока", "raycast hit entity попадание в моба игрока");
+        cond("raycast hit block", "raycast hit block", "попал ли 3D raycast в блок", "raycast hit block попадание в блок");
+        cond("player is riding", "<игрок/сущность> is [not] riding", "сидит ли игрок верхом на транспорте/блоке", "player entity is riding mounted верхом в машине");
+        cond("world \"$0\" exists", "world \"<имя>\" exists", "существует и загружено ли измерение", "world dimension exists мир существует");
+        cond("schematic \"$0\" exists", "schematic \"<имя>\" exists", "есть ли файл .nbt схематики на диске", "schematic exists схематика существует");
+        cond("world screen \"$0\" exists", "world screen \"<id>\" exists", "активен ли мировой 3D-экран с таким ID", "world screen exists 3d экран");
+        cond("targeted block has data \"$0\"", "targeted block | block at <лок> has data [\"<ключ>\"]", "привязаны ли кастомные данные к блоку", "targeted block at has data данные блока");
 
         // ==================== ВЫРАЖЕНИЯ (Expressions) ====================
         expr("player's world", "измерение игрока (minecraft:overworld)", "player's world dimension мир");
@@ -409,6 +465,20 @@ public final class StudioAutocomplete {
         expr("targeted player", "игрок в прицеле", "targeted player");
         expr("last spawned entity", "последняя созданная сущность", "last spawned entity");
         expr("clicked entity", "кликнутая сущность", "clicked entity player block");
+        expr("raycast hit entity", "сущность, в которую попал 3D raycast (цель или id)", "raycast hit entity цель попадания");
+        expr("raycast hit location", "точная 3D-точка попадания луча raycast", "raycast hit location point точка попадания");
+        expr("raycast hit bone", "зона попадания raycast (head / body / left_arm / right_arm / legs)", "raycast hit bone head headshot зона кость голова");
+        expr("raycast hit block", "блок, в который попал raycast", "raycast hit block face distance");
+        expr("vehicle of player", "транспорт/сущность, на которой сидит игрок", "vehicle mount of player машина транспорт");
+        expr("vehicle speed of player", "текущая скорость транспорта игрока (блоков/сек)", "vehicle speed of player скорость машины");
+        expr("scale of player", "базовый масштаб сущности/игрока", "scale visual scale of player entity масштаб размер");
+        expr("visual scale of player", "визуальный масштаб модели сущности/игрока", "visual scale of player entity визуальный размер");
+        expr("reach of player", "дальность рук игрока в блоках", "reach of player дальность");
+        expr("gravity of player", "текущая гравитация игрока/сущности", "gravity step height of player гравитация");
+        expr("step height of player", "высота авто-шага игрока/сущности", "step height of player шаг");
+        expr("block data \"$0\" at targeted block", "block data \"<ключ>\" at <targeted block | лок>", "прочитать данные, привязанные к блоку", "block data at targeted block данные блока");
+        expr("slot $0 of targeted block", "slot <0..53> of <targeted block | block at лок>", "предмет в слоте инвентаря блока", "slot of targeted block inventory слот блока");
+        expr("value of world screen \"$0\" element \"\"", "value of world screen \"<id>\" element \"<el>\"", "значение контрола/текста на мировом 3D-экране", "value of world 3d screen element");
         expr("leash length of player", "макс. длина поводка (число)", "leash length max_length of player entity поводок");
         expr("leash distance of player", "текущее натяжение поводка (блоки)", "leash distance stretch of player entity поводок");
         expr("leash holder of player", "кто держит поводок (ник/тип/block)", "leash holder owner of player entity поводок");
@@ -483,6 +553,22 @@ public final class StudioAutocomplete {
         ph("%targeted block%", "блок в прицеле", "");
         ph("%targeted player%", "игрок в прицеле", "");
         ph("%nl%", "перенос строки в тултипе/тексте", "screen gui");
+        ph("%ray_hit%", "итог raycast: entity / block / none", "raycast");
+        ph("%ray_bone%", "зона попадания raycast: head / body / left_arm / right_arm / legs", "raycast head headshot");
+        ph("%ray_entity%", "имя/id сущности из raycast", "raycast");
+        ph("%ray_entity_uuid%", "UUID сущности из raycast", "raycast");
+        ph("%ray_block%", "id блока из raycast", "raycast");
+        ph("%ray_face%", "грань блока из raycast (up/down/north/south/east/west)", "raycast");
+        ph("%ray_distance%", "дистанция до точки попадания raycast", "raycast");
+        ph("%ray_x%", "координата X попадания raycast", "raycast");
+        ph("%ray_y%", "координата Y попадания raycast", "raycast");
+        ph("%ray_z%", "координата Z попадания raycast", "raycast");
+        ph("%forward%", "нажатие W/S в транспорте (-1..1)", "steer drive");
+        ph("%sideways%", "нажатие A/D в транспорте (-1..1)", "steer drive");
+        ph("%jump%", "зажат ли Пробел в транспорте (true/false)", "steer drive");
+        ph("%vehicle%", "id транспорта или сиденья", "steer mount dismount");
+        ph("%vehicle_uuid%", "UUID сущности транспорта", "steer mount dismount");
+        ph("%button%", "текст нажатой кнопки на 3D-экране", "world screen click");
 
         // ==================== ЭЛЕМЕНТЫ И МОДИФИКАТОРЫ GUI ====================
         gui("box at 0 0 size 200x120 anchor center color #EE0F172A border #FF38BDF8 radius 6 layer 0", "box at X Y size WxH ...", "прямоугольник / панель", "box rect panel background");
@@ -547,7 +633,8 @@ public final class StudioAutocomplete {
         defp("walk_animation: \"walk\"", "анимация ходьбы 3D-моба");
         defp("attack_animation: \"attack\"", "анимация атаки 3D-моба/турели");
         defp("death_animation: \"death\"", "анимация смерти 3D-моба");
-        defp("ai: hostile", "ИИ моба (hostile / passive / turret / none)");
+        defp("ai: hostile", "ИИ моба (hostile / passive / turret / vehicle / none)");
+        defp("mount_y: 0.38", "высота посадки водителя/всадника для 3D-машины или моба");
         defp("health: 100", "здоровье 3D-моба или босса");
         defp("speed: 0.28", "скорость передвижения 3D-моба");
         defp("attack_range: 12.0", "радиус атаки моба или турели");
@@ -603,6 +690,15 @@ public final class StudioAutocomplete {
         defp("cape: \"$0\"", "текстура или ссылка плаща/элитр в define skin");
         defp("layers: \"$0\"", "слои одежды через запятую в define skin");
         defp("fps: 8", "кадров в секунду для анимированного скина в define skin");
+        defp("inventory: 3", "встроенный инвентарь сундука у define block (1..6 рядов)");
+        defp("inventory_title: \"&eСейф\"", "заголовок инвентаря у define block");
+        defp("result: \"$0\"", "результат крафта в define recipe (например \"4 minecraft:diamond\")");
+        defp("count: 1", "количество результата в define recipe");
+        defp("shape: \"ABA\", \" B \", \" B \"", "сетка 3x3 форменного крафта в define recipe");
+        defp("keys: A = \"minecraft:iron_ingot\", B = \"minecraft:stick\"", "расшифровка букв сетки в define recipe (поддерживает #теги)");
+        defp("ingredients: \"$0\"", "ингредиенты для shapeless / smelting / stonecutting в define recipe");
+        defp("xp: 0.7", "опыт за переплавку в define recipe");
+        defp("time: 200", "время переплавки в тиках в define recipe");
     }
 
     private static void ev(String tpl, String hint, String search) {
@@ -997,9 +1093,12 @@ public final class StudioAutocomplete {
         List<Item> items = new ArrayList<>();
         for (String v : vars) {
             if (v.toLowerCase(Locale.ROOT).startsWith(typed)) {
-                boolean isLocal = v.startsWith("{-");
+                boolean isCallLocal = v.startsWith("{_");
+                boolean isTemp = v.startsWith("{-");
                 boolean isList = v.endsWith("::*}");
-                String hint = isList ? "список скрипта" : (isLocal ? "локальная переменная" : "глобальная переменная");
+                String hint = isList
+                        ? (isCallLocal ? "локальный список вызова" : "список скрипта")
+                        : (isCallLocal ? "локальная переменная вызова" : (isTemp ? "временная переменная" : "глобальная переменная"));
                 items.add(new Item(v, v, v.length(), "VAR", COL_VAR, hint));
                 if (items.size() >= 18) {
                     break;
@@ -1007,8 +1106,9 @@ public final class StudioAutocomplete {
             }
         }
         if (items.isEmpty() && typed.equals("{") && manual) {
-            items.add(new Item("{-local}", "{-$0}", 2, "VAR", COL_VAR, "временная переменная"));
-            items.add(new Item("{global::%player%}", "{$0::%player%}", 1, "VAR", COL_VAR, "переменная игрока"));
+            items.add(new Item("{_local}", "{_$0}", 2, "VAR", COL_VAR, "локальная переменная вызова (функция/ивент)"));
+            items.add(new Item("{-temp}", "{-$0}", 2, "VAR", COL_VAR, "временная переменная в RAM"));
+            items.add(new Item("{global::%player%}", "{$0::%player%}", 1, "VAR", COL_VAR, "постоянная переменная игрока"));
         }
         return items.isEmpty() ? null : new Match(bracePos, items);
     }
@@ -1074,13 +1174,17 @@ public final class StudioAutocomplete {
                     curIndent = ind;
                     continue;
                 }
-                if ((low.startsWith("open screen ") || low.startsWith("update screen")) && low.endsWith(":")) {
+                if ((low.startsWith("open screen ") || low.startsWith("update screen")
+                        || low.startsWith("create world screen ") || low.startsWith("update world screen ")
+                        || low.startsWith("create 3d screen ") || low.startsWith("update 3d screen ")) && low.endsWith(":")) {
                     return sawListParent ? BlockKind.LIST : BlockKind.SCREEN;
                 }
                 if (low.startsWith("create hud ") && low.endsWith(":")) {
                     return BlockKind.HUD;
                 }
-                if (low.startsWith("define item ") || low.startsWith("define armor ")) {
+                if ((low.startsWith("define item ") || low.startsWith("define armor ")
+                        || low.startsWith("define recipe ") || low.startsWith("define skin ")
+                        || low.startsWith("define tab ")) && low.endsWith(":")) {
                     return BlockKind.DEFINE_ITEM;
                 }
                 if (low.startsWith("define block ") && low.endsWith(":")) {

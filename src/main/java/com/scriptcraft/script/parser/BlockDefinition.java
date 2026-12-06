@@ -18,7 +18,23 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
                               @Nullable String lore, boolean glow,
                               String shape, int redstonePower, boolean dynamic, String dynamicClick,
                               @Nullable String hitbox, @Nullable String baseTexture,
-                              @Nullable String creativeTab, boolean roll) {
+                              @Nullable String creativeTab, boolean roll,
+                              int inventoryRows, @Nullable String inventoryTitle) {
+    public BlockDefinition(String id, @Nullable String displayName, float hardness, float resistance,
+                           String sound, int lightLevel, boolean requiresTool, String facing,
+                           String render, @Nullable Boolean full, float friction, float speed, float jump,
+                           boolean gravity, boolean collision, int burn, int spread,
+                           String geoModel, String geoTexture, String geoAnimation,
+                           String idleAnimation, float geoScale,
+                           @Nullable String lore, boolean glow,
+                           String shape, int redstonePower, boolean dynamic, String dynamicClick,
+                           @Nullable String hitbox, @Nullable String baseTexture,
+                           @Nullable String creativeTab, boolean roll) {
+        this(id, displayName, hardness, resistance, sound, lightLevel, requiresTool, facing, render, full,
+                friction, speed, jump, gravity, collision, burn, spread,
+                geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, lore, glow,
+                shape, redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll, 0, null);
+    }
     public static final String FACING_NONE = "none";
     public static final String FACING_HORIZONTAL = "horizontal";
     public static final String FACING_ALL = "all";

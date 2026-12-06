@@ -880,6 +880,7 @@ public final class Effects {
                 throw new ScriptRuntimeException(Messages.get("effect.no_block"));
             }
             BlockPos pos = posHolder[0];
+            com.scriptcraft.world.BlockStorageManager.onBlockReplaced(level, pos, false);
             level.setBlock(pos, state, 3);
             String nbtToApply = extraNbt != null && !extraNbt.isBlank() ? extraNbt : spec.nbtSpec();
             if (nbtToApply != null && !nbtToApply.isBlank()) {
@@ -2151,7 +2152,7 @@ public final class Effects {
         @Override
         public void execute(ExecutionContext ctx) {
             String key = ctx.format(varName);
-            Object raw = com.scriptcraft.script.variables.VariableStore.get(key);
+            Object raw = ctx.getVariable(key);
             if (raw == null) {
                 return;
             }
@@ -2159,7 +2160,7 @@ public final class Effects {
             String f = Expression.toText(find.evaluate(ctx));
             String r = Expression.toText(repl.evaluate(ctx));
             if (!f.isEmpty()) {
-                com.scriptcraft.script.variables.VariableStore.set(key, src.replace(f, r));
+                ctx.setVariable(key, src.replace(f, r));
             }
         }
     }
@@ -2169,7 +2170,7 @@ public final class Effects {
         @Override
         public void execute(ExecutionContext ctx) {
             String prefix = ctx.format(listPrefix);
-            com.scriptcraft.script.variables.VariableStore.deleteChildren(prefix);
+            ctx.deleteVariableChildren(prefix);
             String src = Expression.toText(text.evaluate(ctx));
             String delimiter = Expression.toText(sep.evaluate(ctx));
             String[] parts = delimiter.isEmpty()
@@ -2177,7 +2178,7 @@ public final class Effects {
                     : src.split(java.util.regex.Pattern.quote(delimiter), -1);
             int idx = 1;
             for (String part : parts) {
-                com.scriptcraft.script.variables.VariableStore.set(prefix + idx, part);
+                ctx.setVariable(prefix + idx, part);
                 idx++;
             }
         }
@@ -3301,6 +3302,476 @@ public final class Effects {
                 return;
             }
             BlockStateHelper.applyNbt(level, posHolder[0], Expression.toText(nbtExpr.evaluate(ctx)), merge);
+        }
+    }
+
+    // =========================================================================
+    // ФИЗИКА, RAYCAST, ТРАНСПОРТ, МАСШТАБ/ХИТБОКСЫ, МИРЫ, СХЕМАТИКИ И БЛОЧНЫЕ ДАННЫЕ (v1.2.6)
+    // =========================================================================
+
+    private static final java.util.UUID MOD_BLOCK_REACH_UUID = java.util.UUID.fromString("a1b2c3d4-1260-4001-8000-000000000001");
+    private static final java.util.UUID MOD_ENTITY_REACH_UUID = java.util.UUID.fromString("a1b2c3d4-1260-4001-8000-000000000002");
+    private static final java.util.UUID MOD_GRAVITY_UUID = java.util.UUID.fromString("a1b2c3d4-1260-4001-8000-000000000003");
+    private static final java.util.UUID MOD_STEP_HEIGHT_UUID = java.util.UUID.fromString("a1b2c3d4-1260-4001-8000-000000000004");
+
+    /** Универсальный 3D Raycast: raycast from ... [direction ...] distance <N> [ignore blocks|entities] [include fluids] [pass_through "..."] */
+    public record RaycastAction(
+            @Nullable EntityTarget fromEntity,
+            boolean eyeOrigin,
+            @Nullable Expression fromPlace,
+            @Nullable Expression oxExpr,
+            @Nullable Expression oyExpr,
+            @Nullable Expression ozExpr,
+            @Nullable Expression dirVecExpr,
+            @Nullable Expression yawExpr,
+            @Nullable Expression pitchExpr,
+            Expression distanceExpr,
+            boolean ignoreBlocks,
+            boolean ignoreEntities,
+            boolean includeFluids,
+            @Nullable Expression passThroughExpr
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            ServerLevel level = levelOf(ctx);
+            Entity shooter = null;
+            net.minecraft.world.phys.Vec3 origin;
+            net.minecraft.world.phys.Vec3 dir = new net.minecraft.world.phys.Vec3(0, 0, 1);
+
+            if (fromEntity != null) {
+                Entity e = fromEntity.first(ctx);
+                if (e == null) {
+                    return;
+                }
+                shooter = e;
+                if (e.level() instanceof ServerLevel sl) {
+                    level = sl;
+                }
+                origin = eyeOrigin ? e.getEyePosition() : e.position();
+                dir = e.getViewVector(1.0f);
+            } else if (oxExpr != null && oyExpr != null && ozExpr != null) {
+                origin = new net.minecraft.world.phys.Vec3(number(oxExpr, ctx), number(oyExpr, ctx), number(ozExpr, ctx));
+                if (ctx.player() != null) {
+                    shooter = ctx.player();
+                    dir = ctx.player().getViewVector(1.0f);
+                }
+            } else if (fromPlace != null) {
+                ScriptLocation sl = Places.require(fromPlace, ctx);
+                level = Places.level(ctx.server(), sl);
+                origin = new net.minecraft.world.phys.Vec3(sl.x(), sl.y(), sl.z());
+                dir = net.minecraft.world.phys.Vec3.directionFromRotation(sl.pitch(), sl.yaw());
+                if (ctx.player() != null) {
+                    shooter = ctx.player();
+                }
+            } else {
+                ServerPlayer sp = ctx.requirePlayer();
+                shooter = sp;
+                level = sp.serverLevel();
+                origin = sp.getEyePosition();
+                dir = sp.getViewVector(1.0f);
+            }
+
+            if (yawExpr != null && pitchExpr != null) {
+                float yw = (float) number(yawExpr, ctx);
+                float pt = (float) number(pitchExpr, ctx);
+                dir = net.minecraft.world.phys.Vec3.directionFromRotation(pt, yw);
+            } else if (dirVecExpr != null) {
+                Object rawVec = dirVecExpr.evaluate(ctx);
+                double[] dv = ScriptLocation.decodeVec(rawVec);
+                if (dv != null) {
+                    dir = new net.minecraft.world.phys.Vec3(dv[0], dv[1], dv[2]);
+                } else {
+                    String txt = Expression.toText(rawVec).strip();
+                    String[] sp = txt.split("[\\s,;]+");
+                    if (sp.length >= 3) {
+                        try {
+                            dir = new net.minecraft.world.phys.Vec3(
+                                    Double.parseDouble(sp[0]), Double.parseDouble(sp[1]), Double.parseDouble(sp[2]));
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
+                }
+            }
+
+            java.util.Set<String> passSet = new java.util.HashSet<>();
+            if (passThroughExpr != null) {
+                String rawPass = Expression.toText(passThroughExpr.evaluate(ctx));
+                for (String item : rawPass.split("[,;\\s]+")) {
+                    String clean = item.strip().toLowerCase(java.util.Locale.ROOT);
+                    if (!clean.isEmpty() && !"<none>".equals(clean)) {
+                        passSet.add(clean);
+                    }
+                }
+            }
+
+            double maxDist = number(distanceExpr, ctx);
+            RaycastEngine.Result res = RaycastEngine.perform(
+                    level, origin, dir, maxDist, shooter,
+                    ignoreBlocks, ignoreEntities, includeFluids, passSet);
+            RaycastEngine.applyToContext(ctx, res);
+        }
+    }
+
+    /** Посадка / высадка: make <rider> ride <vehicle | block at X Y Z | targeted block> [offset <Y>] / dismount / eject passengers */
+    public record MountAction(
+            String mode,
+            EntityTarget riders,
+            @Nullable EntityTarget vehicleTarget,
+            boolean seatOnBlock,
+            @Nullable SetBlock.Mode blockMode,
+            @Nullable Expression bx,
+            @Nullable Expression by,
+            @Nullable Expression bz,
+            @Nullable Expression bPlace,
+            @Nullable Expression offsetYExpr
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            if ("dismount".equals(mode)) {
+                for (Entity r : riders.resolve(ctx)) {
+                    VehicleManager.dismount(r);
+                }
+                return;
+            }
+            if ("eject".equals(mode)) {
+                for (Entity v : riders.resolve(ctx)) {
+                    VehicleManager.ejectPassengers(v);
+                }
+                return;
+            }
+            Float customOff = offsetYExpr == null ? null : (float) number(offsetYExpr, ctx);
+            if (seatOnBlock && blockMode != null) {
+                BlockPos[] posHolder = new BlockPos[1];
+                ServerLevel level = resolveTargetBlockAndPos(ctx, blockMode, bx, by, bz, bPlace, posHolder);
+                if (level == null || posHolder[0] == null) return;
+                double offY = customOff != null ? customOff : 0.55D;
+                for (Entity r : riders.resolve(ctx)) {
+                    VehicleManager.sitOnBlock(level, r, posHolder[0], offY);
+                }
+                return;
+            }
+            if (vehicleTarget != null) {
+                Entity veh = vehicleTarget.first(ctx);
+                if (veh == null) return;
+                for (Entity r : riders.resolve(ctx)) {
+                    VehicleManager.mountEntity(r, veh, customOff);
+                }
+            }
+        }
+    }
+
+    /** Плавное физическое вождение транспорта в on steer: drive vehicle [of <player>] speed <N> [turn_speed <deg>] [step_height <N>] */
+    public record DriveVehicleAction(Target driverTarget, Expression speedExpr,
+                                     @Nullable Expression turnSpeedExpr, @Nullable Expression stepHeightExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            double maxSpd = number(speedExpr, ctx);
+            double turnDeg = turnSpeedExpr == null ? 4.5D : number(turnSpeedExpr, ctx);
+            float stepH = stepHeightExpr == null ? 1.1f : (float) number(stepHeightExpr, ctx);
+            for (ServerPlayer sp : driverTarget.resolve(ctx)) {
+                VehicleManager.driveVehicle(sp, maxSpd, turnDeg, stepH);
+            }
+        }
+    }
+
+    /** Масштаб + опциональный независимый визуал и независимый хитбокс (set scale / set visual scale / set hitbox / reset scale / reset hitbox). */
+    public record ScaleHitboxAction(
+            String mode,
+            EntityTarget targets,
+            @Nullable Expression baseScaleExpr,
+            @Nullable Expression visualScaleExpr,
+            float hitboxWidth,
+            float hitboxHeight,
+            @Nullable Expression hbWExpr,
+            @Nullable Expression hbHExpr,
+            @Nullable Expression eyeHeightExpr
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            if ("reset_all".equals(mode)) {
+                for (Entity e : targets.resolve(ctx)) {
+                    EntityScaleManager.reset(ctx.server(), e);
+                }
+                return;
+            }
+            Float bs = baseScaleExpr == null ? null : (float) number(baseScaleExpr, ctx);
+            Float vs = visualScaleExpr == null ? null : (float) number(visualScaleExpr, ctx);
+            float hw = hbWExpr != null ? (float) number(hbWExpr, ctx) : hitboxWidth;
+            float hh = hbHExpr != null ? (float) number(hbHExpr, ctx) : hitboxHeight;
+            Float eh = eyeHeightExpr == null ? null : (float) number(eyeHeightExpr, ctx);
+
+            for (Entity e : targets.resolve(ctx)) {
+                EntityScaleManager.update(ctx.server(), e, prev -> switch (mode) {
+                    case "scale" -> {
+                        float nextBase = bs != null ? bs : prev.baseScale();
+                        float nextVis = vs != null ? vs : -1f;
+                        float nextW = hw > 0f ? hw : prev.hitboxWidth();
+                        float nextH = hh > 0f ? hh : prev.hitboxHeight();
+                        float nextEye = eh != null ? eh : prev.eyeHeight();
+                        yield new EntityScaleData(nextBase, nextVis, nextW, nextH, nextEye);
+                    }
+                    case "visual" -> prev.withVisualScale(vs != null ? vs : 1.0f);
+                    case "hitbox" -> prev.withHitbox(hw, hh, eh != null ? eh : -1f);
+                    case "reset_hitbox" -> prev.withHitbox(-1f, -1f, -1f);
+                    default -> prev;
+                });
+            }
+        }
+    }
+
+    /** Физические атрибуты дальности рук (reach), гравитации (gravity) и высоты шага (step height). */
+    public record PhysicsAttrAction(String attr, boolean reset, EntityTarget targets, @Nullable Expression valueExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            double val = (reset || valueExpr == null) ? 0.0D : number(valueExpr, ctx);
+            for (Entity e : targets.resolve(ctx)) {
+                switch (attr) {
+                    case "reach" -> {
+                        if (e instanceof LivingEntity le) {
+                            applyAttr(le, net.minecraftforge.common.ForgeMod.BLOCK_REACH.get(), MOD_BLOCK_REACH_UUID, "sc_block_reach", reset, val);
+                            applyAttr(le, net.minecraftforge.common.ForgeMod.ENTITY_REACH.get(), MOD_ENTITY_REACH_UUID, "sc_entity_reach", reset, Math.max(0.5D, val - 1.5D));
+                        }
+                    }
+                    case "gravity" -> {
+                        if (reset) {
+                            e.setNoGravity(false);
+                            if (e instanceof LivingEntity le) {
+                                applyAttr(le, net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get(), MOD_GRAVITY_UUID, "sc_gravity", true, 0);
+                            }
+                        } else {
+                            if (Math.abs(val) < 1.0e-5D) {
+                                e.setNoGravity(true);
+                                if (e instanceof LivingEntity le) {
+                                    applyAttr(le, net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get(), MOD_GRAVITY_UUID, "sc_gravity", false, 0.0D);
+                                }
+                            } else {
+                                e.setNoGravity(false);
+                                if (e instanceof LivingEntity le) {
+                                    applyAttr(le, net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get(), MOD_GRAVITY_UUID, "sc_gravity", false, val);
+                                }
+                            }
+                        }
+                    }
+                    case "step_height" -> {
+                        if (reset) {
+                            e.setMaxUpStep(0.6f);
+                            if (e instanceof LivingEntity le) {
+                                var inst = le.getAttribute(net.minecraftforge.common.ForgeMod.STEP_HEIGHT_ADDITION.get());
+                                if (inst != null) inst.removeModifier(MOD_STEP_HEIGHT_UUID);
+                            }
+                        } else {
+                            float clamped = (float) Math.max(0.0D, Math.min(10.0D, val));
+                            e.setMaxUpStep(clamped);
+                            if (e instanceof LivingEntity le) {
+                                var inst = le.getAttribute(net.minecraftforge.common.ForgeMod.STEP_HEIGHT_ADDITION.get());
+                                if (inst != null) {
+                                    inst.removeModifier(MOD_STEP_HEIGHT_UUID);
+                                    inst.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(
+                                            MOD_STEP_HEIGHT_UUID, "sc_step_height", clamped - 0.6D,
+                                            net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADDITION));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void applyAttr(LivingEntity le, net.minecraft.world.entity.ai.attributes.Attribute attr,
+                                      java.util.UUID uuid, String name, boolean reset, double desiredTotal) {
+            var inst = le.getAttribute(attr);
+            if (inst == null) return;
+            inst.removeModifier(uuid);
+            if (!reset) {
+                double diff = desiredTotal - inst.getBaseValue();
+                inst.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(
+                        uuid, name, diff, net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADDITION));
+            }
+        }
+    }
+
+    /** Массовая заливка и замена блоков: fill from <pos1> to <pos2> [in world <w>] with <block> [replacing <filter>] [hollow|outline] */
+    public record FillBlocksAction(
+            @Nullable Expression place1, @Nullable Expression x1, @Nullable Expression y1, @Nullable Expression z1,
+            @Nullable Expression place2, @Nullable Expression x2, @Nullable Expression y2, @Nullable Expression z2,
+            @Nullable Expression worldExpr,
+            Expression fillBlockExpr,
+            @Nullable Expression replacingExpr,
+            String mode
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            ServerLevel[] lvlOut = new ServerLevel[]{levelOf(ctx)};
+            BlockPos p1 = resolveCornerPos(ctx, place1, x1, y1, z1, lvlOut);
+            BlockPos p2 = resolveCornerPos(ctx, place2, x2, y2, z2, lvlOut);
+            ServerLevel level = resolveExplicitWorld(ctx, worldExpr, lvlOut[0]);
+            String rawFill = Expression.toText(fillBlockExpr.evaluate(ctx));
+            BlockState fillState = com.scriptcraft.world.SchematicWorldEngine.parseBlockState(level, rawFill);
+            String repl = replacingExpr == null ? null : Expression.toText(replacingExpr.evaluate(ctx));
+            com.scriptcraft.world.SchematicWorldEngine.fillBlocks(level, p1, p2, fillState, repl, mode);
+        }
+    }
+
+    /** Сохранение и вставка схематик: save schematic / paste schematic */
+    public record SchematicAction(
+            boolean paste,
+            Expression nameExpr,
+            @Nullable Expression place1, @Nullable Expression x1, @Nullable Expression y1, @Nullable Expression z1,
+            @Nullable Expression place2, @Nullable Expression x2, @Nullable Expression y2, @Nullable Expression z2,
+            @Nullable Target atTarget,
+            @Nullable Expression originPlace, @Nullable Expression ox, @Nullable Expression oy, @Nullable Expression oz,
+            @Nullable Expression worldExpr,
+            @Nullable Expression rotateExpr,
+            String mirrorMode,
+            boolean ignoreAir
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            String name = Expression.toText(nameExpr.evaluate(ctx)).strip();
+            if (name.isEmpty() || "<none>".equals(name)) return;
+            ServerLevel[] lvlOut = new ServerLevel[]{levelOf(ctx)};
+            if (!paste) {
+                BlockPos p1 = resolveCornerPos(ctx, place1, x1, y1, z1, lvlOut);
+                BlockPos p2 = resolveCornerPos(ctx, place2, x2, y2, z2, lvlOut);
+                ServerLevel level = resolveExplicitWorld(ctx, worldExpr, lvlOut[0]);
+                BlockPos origin = null;
+                if (atTarget != null) {
+                    ServerPlayer sp = atTarget.first(ctx);
+                    if (sp != null) origin = sp.blockPosition();
+                } else if (originPlace != null || (ox != null && oy != null && oz != null)) {
+                    origin = resolveCornerPos(ctx, originPlace, ox, oy, oz, new ServerLevel[]{level});
+                }
+                com.scriptcraft.world.SchematicWorldEngine.saveSchematic(level, name, p1, p2, origin);
+            } else {
+                BlockPos targetPos;
+                if (atTarget != null) {
+                    ServerPlayer sp = atTarget.first(ctx);
+                    if (sp == null) return;
+                    lvlOut[0] = sp.serverLevel();
+                    targetPos = sp.blockPosition();
+                } else {
+                    targetPos = resolveCornerPos(ctx, place1, x1, y1, z1, lvlOut);
+                }
+                ServerLevel level = resolveExplicitWorld(ctx, worldExpr, lvlOut[0]);
+                int rot = rotateExpr == null ? 0 : (int) Math.round(number(rotateExpr, ctx));
+                com.scriptcraft.world.SchematicWorldEngine.pasteSchematic(level, name, targetPos, rot, mirrorMode, ignoreAir);
+            }
+        }
+    }
+
+    private static BlockPos resolveCornerPos(ExecutionContext ctx, @Nullable Expression place,
+                                             @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                                             ServerLevel[] lvlOut) {
+        if (x != null && y != null && z != null) {
+            return BlockPos.containing(number(x, ctx), number(y, ctx), number(z, ctx));
+        }
+        if (place != null) {
+            ScriptLocation sl = Places.require(place, ctx);
+            lvlOut[0] = Places.level(ctx.server(), sl);
+            return BlockPos.containing(sl.x(), sl.y(), sl.z());
+        }
+        return ctx.requirePlayer().blockPosition();
+    }
+
+    private static ServerLevel resolveExplicitWorld(ExecutionContext ctx, @Nullable Expression worldExpr, ServerLevel fallback) {
+        if (worldExpr == null) return fallback;
+        String raw = Expression.toText(worldExpr.evaluate(ctx)).strip();
+        if (raw.isEmpty() || "<none>".equals(raw)) return fallback;
+        for (ServerLevel sl : ctx.server().getAllLevels()) {
+            if (sl.dimension().location().toString().equalsIgnoreCase(raw)
+                    || sl.dimension().location().getPath().equalsIgnoreCase(raw)) {
+                return sl;
+            }
+        }
+        ResourceLocation norm = com.scriptcraft.world.DynamicWorldManager.normalizeWorldId(raw);
+        ServerLevel custom = ctx.server().getLevel(net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.DIMENSION, norm));
+        return custom != null ? custom : fallback;
+    }
+
+    /** Динамические измерения: create world / unload world / delete world */
+    public record DynamicWorldAction(String op, Expression nameExpr, String worldType, @Nullable Expression seedExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            String name = Expression.toText(nameExpr.evaluate(ctx)).strip();
+            if (name.isEmpty() || "<none>".equals(name)) return;
+            switch (op) {
+                case "create" -> {
+                    Long seed = seedExpr == null ? null : Math.round(number(seedExpr, ctx));
+                    com.scriptcraft.world.DynamicWorldManager.createOrGet(ctx.server(), name, worldType, seed, true);
+                }
+                case "unload" -> com.scriptcraft.world.DynamicWorldManager.unloadWorld(ctx.server(), name, false);
+                case "delete" -> com.scriptcraft.world.DynamicWorldManager.unloadWorld(ctx.server(), name, true);
+            }
+        }
+    }
+
+    /** Постоянные данные и инвентари блоков: set/delete block data, open block inventory, set slot of block, clear block inventory */
+    public record BlockStorageAction(
+            String op,
+            SetBlock.Mode blockMode,
+            @Nullable Expression bx, @Nullable Expression by, @Nullable Expression bz,
+            @Nullable Expression bPlace,
+            @Nullable Expression keyOrSlotExpr,
+            @Nullable Expression valOrItemExpr,
+            @Nullable Expression countOrRowsExpr,
+            @Nullable Expression titleExpr,
+            @Nullable Target viewerTarget
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            BlockPos[] posHolder = new BlockPos[1];
+            ServerLevel level = resolveTargetBlockAndPos(ctx, blockMode, bx, by, bz, bPlace, posHolder);
+            if (level == null || posHolder[0] == null) return;
+            BlockPos pos = posHolder[0];
+
+            switch (op) {
+                case "set_data" -> {
+                    if (keyOrSlotExpr == null || valOrItemExpr == null) return;
+                    String key = Expression.toText(keyOrSlotExpr.evaluate(ctx));
+                    Object val = valOrItemExpr.evaluate(ctx);
+                    com.scriptcraft.world.BlockStorageManager.setData(level, pos, key, val);
+                }
+                case "delete_data" -> {
+                    String key = keyOrSlotExpr == null ? "*" : Expression.toText(keyOrSlotExpr.evaluate(ctx));
+                    com.scriptcraft.world.BlockStorageManager.deleteData(level, pos, key);
+                }
+                case "open_inv" -> {
+                    int rows = countOrRowsExpr == null ? 3 : (int) Math.round(number(countOrRowsExpr, ctx));
+                    String title = titleExpr == null ? null : ctx.format(Expression.toText(titleExpr.evaluate(ctx)));
+                    Target tgt = viewerTarget != null ? viewerTarget : new Target.Self();
+                    for (ServerPlayer sp : tgt.resolve(ctx)) {
+                        com.scriptcraft.world.BlockStorageManager.openInventory(sp, level, pos, rows, title);
+                    }
+                }
+                case "set_slot" -> {
+                    if (keyOrSlotExpr == null) return;
+                    int slot = (int) Math.round(number(keyOrSlotExpr, ctx));
+                    if (valOrItemExpr == null) {
+                        com.scriptcraft.world.BlockStorageManager.setSlot(level, pos, slot, ItemStack.EMPTY);
+                        return;
+                    }
+                    String itemRaw = Expression.toText(valOrItemExpr.evaluate(ctx)).strip();
+                    if (itemRaw.isEmpty() || "air".equalsIgnoreCase(itemRaw) || "minecraft:air".equalsIgnoreCase(itemRaw)) {
+                        com.scriptcraft.world.BlockStorageManager.setSlot(level, pos, slot, ItemStack.EMPTY);
+                        return;
+                    }
+                    net.minecraft.world.item.Item resolvedItem = ItemResolver.resolve(itemRaw).orElse(null);
+                    if (resolvedItem == null) return;
+                    int count = countOrRowsExpr == null ? 1 : Math.max(1, Math.min(64, (int) Math.round(number(countOrRowsExpr, ctx))));
+                    com.scriptcraft.world.BlockStorageManager.setSlot(level, pos, slot, new ItemStack(resolvedItem, count));
+                }
+                case "clear_inv" -> com.scriptcraft.world.BlockStorageManager.clearInventory(level, pos);
+            }
         }
     }
 }

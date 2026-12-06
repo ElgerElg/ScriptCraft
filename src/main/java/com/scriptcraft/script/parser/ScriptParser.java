@@ -92,6 +92,7 @@ public final class ScriptParser {
     private final Map<String, EntityDefinition> entities = new LinkedHashMap<>();
     private final Map<String, TabDefinition> tabs = new LinkedHashMap<>();
     private final Map<String, SkinDefinition> skins = new LinkedHashMap<>();
+    private final Map<String, RecipeDefinition> recipes = new LinkedHashMap<>();
     private final List<PeriodHandler> periods = new ArrayList<>();
     private final Map<String, FunctionDefinition> functions = new LinkedHashMap<>();
     private final List<String> errors = new ArrayList<>();
@@ -119,7 +120,8 @@ public final class ScriptParser {
             }
         }
         return new ParseResult(events, commands, List.copyOf(blocks.values()), List.copyOf(items.values()),
-                Map.copyOf(entities), Map.copyOf(tabs), Map.copyOf(skins), List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
+                Map.copyOf(entities), Map.copyOf(tabs), Map.copyOf(skins), List.copyOf(recipes.values()),
+                List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
     }
 
     /**
@@ -354,6 +356,34 @@ public final class ScriptParser {
                 parseKeyed(headerLine, ScriptEvent.DAMAGE, damageEventFilter(rawRest), body);
                 return;
             }
+            if (rest.equals("world screen click") || rest.startsWith("world screen click ")
+                    || rest.equals("click world screen") || rest.startsWith("click world screen ")
+                    || rest.equals("world screen interact") || rest.startsWith("world screen interact ")
+                    || rest.equals("3d screen click") || rest.startsWith("3d screen click ")) {
+                parseKeyed(headerLine, ScriptEvent.WORLD_SCREEN_CLICK, worldScreenEventFilter(rawRest), body);
+                return;
+            }
+            if (rest.equals("steer") || rest.startsWith("steer ")
+                    || rest.equals("vehicle steer") || rest.startsWith("vehicle steer ")
+                    || rest.equals("player steer") || rest.startsWith("player steer ")
+                    || rest.equals("drive") || rest.startsWith("drive ")) {
+                parseKeyed(headerLine, ScriptEvent.STEER, vehicleEventFilter(rawRest), body);
+                return;
+            }
+            if (rest.equals("mount") || rest.startsWith("mount ")
+                    || rest.equals("player mount") || rest.startsWith("player mount ")
+                    || rest.equals("enter vehicle") || rest.startsWith("enter vehicle ")
+                    || rest.equals("ride") || rest.startsWith("ride ")) {
+                parseKeyed(headerLine, ScriptEvent.MOUNT, vehicleEventFilter(rawRest), body);
+                return;
+            }
+            if (rest.equals("dismount") || rest.startsWith("dismount ")
+                    || rest.equals("player dismount") || rest.startsWith("player dismount ")
+                    || rest.equals("exit vehicle") || rest.startsWith("exit vehicle ")
+                    || rest.equals("leave vehicle") || rest.startsWith("leave vehicle ")) {
+                parseKeyed(headerLine, ScriptEvent.DISMOUNT, vehicleEventFilter(rawRest), body);
+                return;
+            }
             if (rest.equals("stop using") || rest.startsWith("stop using ")
                     || rest.equals("release using") || rest.startsWith("release using ")
                     || rest.equals("hold stop") || rest.startsWith("hold stop ")
@@ -479,6 +509,11 @@ public final class ScriptParser {
             return;
         }
 
+        if (lower.startsWith("define recipe ")) {
+            parseDefineRecipe(headerLine, lower.substring(14).strip(), body);
+            return;
+        }
+
         if (lower.startsWith("define entity ") || lower.startsWith("define mob ") || lower.startsWith("define boss ")) {
             int pfx = lower.startsWith("define entity ") ? 14 : 12;
             String raw = lower.substring(pfx).strip();
@@ -507,7 +542,7 @@ public final class ScriptParser {
             try {
                 String ai = EntityDefinition.parseAi(props.get("ai"));
                 if (ai == null) {
-                    error(headerLine, "ai: ожидается hostile, passive, turret или none");
+                    error(headerLine, "ai: ожидается hostile, passive, turret, vehicle или none");
                     return;
                 }
                 float w = floatProp(props, "width", 0.8f);
@@ -532,8 +567,9 @@ public final class ScriptParser {
                 boolean glow = !props.containsKey("glow") || boolProp(props, "glow");
                 boolean nametag = props.containsKey("nametag") ? boolProp(props, "nametag") : props.containsKey("name");
                 boolean pushable = props.containsKey("pushable") ? boolProp(props, "pushable")
-                        : (!EntityDefinition.AI_TURRET.equals(ai) && !EntityDefinition.AI_NONE.equals(ai));
+                        : (!EntityDefinition.AI_TURRET.equals(ai) && !EntityDefinition.AI_NONE.equals(ai) && !EntityDefinition.AI_VEHICLE.equals(ai));
                 boolean gravity = !props.containsKey("gravity") || boolProp(props, "gravity");
+                float mountY = floatProp(props, "mount_y", floatProp(props, "seat_y", floatProp(props, "rider_y", Float.NaN)));
                 entities.put(id, new EntityDefinition(
                         id, props.get("name"), ai,
                         props.get("model"), props.get("texture"),
@@ -549,7 +585,7 @@ public final class ScriptParser {
                         floatProp(props, "attack_range", floatProp(props, "range", defRange)),
                         floatProp(props, "follow_range", 24.0f),
                         w, h, floatProp(props, "scale", 1.0f),
-                        glow, nametag, pushable, boolProp(props, "invulnerable"), gravity, pBones));
+                        glow, nametag, pushable, boolProp(props, "invulnerable"), gravity, pBones, mountY));
 
                 // Авто-создание яйца призыва для define entity (spawn_egg: true | "#RRGGBB #RRGGBB")
                 String eggSpec = props.getOrDefault("spawn_egg", props.get("egg"));
@@ -695,12 +731,16 @@ public final class ScriptParser {
                     String blockTab = tabRaw != null ? resolveAndEnsureTab(ns, tabRaw) : currentTab;
                     boolean roll = boolProp(props, "roll") || boolProp(props, "creative_rotate")
                             || boolProp(props, "axis_rotate") || boolProp(props, "turnable") || boolProp(props, "allow_roll");
+                    int invRows = Math.max(0, Math.min(6, (int) floatProp(props, "inventory",
+                            floatProp(props, "rows", floatProp(props, "chest_rows", 0f)))));
+                    String invTitle = props.getOrDefault("inventory_title", props.get("chest_title"));
 
                     BlockDefinition mainBlock = new BlockDefinition(id, props.get("name"),
                             hardness, resistance, sound, light, reqTool, facing, render, full,
                             friction, speed, jump, boolProp(props, "gravity"), collision, Math.max(0, burn), Math.max(0, spread),
                             geoModel, props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
-                            shape, redstonePower, dynamic, dynamicClick, hitbox, baseTex, blockTab, roll);
+                            shape, redstonePower, dynamic, dynamicClick, hitbox, baseTex, blockTab, roll,
+                            invRows, invTitle);
                     blocks.put(id, mainBlock);
 
                     // Единое объявление нескольких форм одного блока: forms: slab, stairs, vertical_slab, pane, slope
@@ -1680,6 +1720,55 @@ public final class ScriptParser {
             }
         }
         if (i < t.size() && !t.get(i).quoted()) {
+            String w0 = word(t, i);
+            if (w0.equals("raycast")) {
+                if (word(t, i + 1).equals("missed") && (i + 2 == t.size() || isJoin(word(t, i + 2)))) {
+                    return new ParsedCond(new Condition.RaycastHit("any", true), i + 2);
+                }
+                if (word(t, i + 1).equals("did") && word(t, i + 2).equals("not") && word(t, i + 3).equals("hit")) {
+                    int nx = i + 4;
+                    String knd = "any";
+                    if (word(t, nx).equals("entity") || word(t, nx).equals("block")) {
+                        knd = word(t, nx);
+                        nx++;
+                    }
+                    if (nx == t.size() || isJoin(word(t, nx))) {
+                        return new ParsedCond(new Condition.RaycastHit(knd, true), nx);
+                    }
+                }
+                if (word(t, i + 1).equals("hit")) {
+                    if (i + 2 == t.size() || isJoin(word(t, i + 2))) {
+                        return new ParsedCond(new Condition.RaycastHit("any", false), i + 2);
+                    }
+                    String sub = word(t, i + 2);
+                    if ((sub.equals("entity") || sub.equals("block"))
+                            && (i + 3 == t.size() || isJoin(word(t, i + 3)))) {
+                        return new ParsedCond(new Condition.RaycastHit(sub, false), i + 3);
+                    }
+                }
+            }
+            if (w0.equals("world") || w0.equals("schematic")) {
+                boolean isWScr = w0.equals("world") && word(t, i + 1).equals("screen");
+                int argIdx = isWScr ? i + 2 : i + 1;
+                if (argIdx < t.size()) {
+                    ExprParser.Parsed nm = null;
+                    try {
+                        nm = ExprParser.parseAtom(t, argIdx);
+                    } catch (ParseException ignored) {
+                    }
+                    if (nm != null) {
+                        int nx = nm.end();
+                        String rKind = isWScr ? "world_screen" : w0;
+                        if (word(t, nx).equals("exists") && (nx + 1 == t.size() || isJoin(word(t, nx + 1)))) {
+                            return new ParsedCond(new Condition.ResourceExists(rKind, nm.expression(), false), nx + 1);
+                        }
+                        if (word(t, nx).equals("does") && word(t, nx + 1).equals("not") && word(t, nx + 2).equals("exist")
+                                && (nx + 3 == t.size() || isJoin(word(t, nx + 3)))) {
+                            return new ParsedCond(new Condition.ResourceExists(rKind, nm.expression(), true), nx + 3);
+                        }
+                    }
+                }
+            }
             TargetParser.ParsedEntity entCond = TargetParser.parseEntity(t, i);
             if (entCond != null && word(t, entCond.end()).equals("is")) {
                 int k = entCond.end();
@@ -1688,6 +1777,9 @@ public final class ScriptParser {
                 String st = word(t, n);
                 if (st.equals("leashed") || st.equals("tethered")) {
                     return new ParsedCond(new Condition.Leashed(entCond.target(), neg), finish(t, n + 1));
+                }
+                if (st.equals("riding") || st.equals("mounted")) {
+                    return new ParsedCond(new Condition.Riding(entCond.target(), neg), finish(t, n + 1));
                 }
             }
             TargetParser.Parsed target = TargetParser.parse(t, i);
@@ -1735,6 +1827,13 @@ public final class ScriptParser {
                 if (word(t, at).equals("property") || word(t, at).equals("state")) {
                     ExprParser.Parsed prop = ExprParser.parse(t, at + 1);
                     return new ParsedCond(new Condition.BlockHasProperty(ba.locExpr(), prop.expression(), negate), prop.end());
+                }
+                if (word(t, at).equals("data")) {
+                    if (at + 1 >= t.size() || isJoin(word(t, at + 1))) {
+                        return new ParsedCond(new Condition.BlockHasData(ba.locExpr(), null, negate), at + 1);
+                    }
+                    ExprParser.Parsed keyP = ExprParser.parse(t, at + 1);
+                    return new ParsedCond(new Condition.BlockHasData(ba.locExpr(), keyP.expression(), negate), keyP.end());
                 }
             }
         }
@@ -2363,6 +2462,10 @@ public final class ScriptParser {
             return skinEffect;
         }
         if (!hasBlock) {
+            Action v126 = tryParseV126Action(t);
+            if (v126 != null) {
+                return v126;
+            }
             Action call = tryFunctionCall(text.strip());
             if (call != null) {
                 return call;
@@ -2563,6 +2666,20 @@ public final class ScriptParser {
                 return new Actions.OpenScreen(target, title, elements, dimBackground);
             }
             case "update" -> {
+                if ((word(t, 1).equals("world") || word(t, 1).equals("3d")) && word(t, 2).equals("screen")) {
+                    if (t.size() < 4) {
+                        throw new ParseException("нужно: update world screen \"<id>\":");
+                    }
+                    ExprParser.Parsed idP = ExprParser.parseAtom(t, 3);
+                    if (!hasBlock || children.isEmpty()) {
+                        throw new ParseException("у 'update world screen' нет элементов: допишите двоеточие и элементы с отступом");
+                    }
+                    List<ScreenElement> elements = new ArrayList<>();
+                    for (ParsedElement pe : parseScreenBody(children)) {
+                        elements.add(pe.element());
+                    }
+                    return new Actions.UpdateWorldScreen(idP.expression(), elements);
+                }
                 // update screen ["Заголовок"] [for|to <цель>]:
                 expectWord(t, 1, "screen");
                 int idx = 2;
@@ -2589,6 +2706,9 @@ public final class ScriptParser {
                 return new Actions.UpdateScreen(target, title, elements);
             }
             case "create" -> {
+                if ((word(t, 1).equals("world") || word(t, 1).equals("3d")) && word(t, 2).equals("screen")) {
+                    return parseCreateWorldScreen(t, hasBlock, children);
+                }
                 // create hud "имя" [for|to <цель>]:  + элементы (как у open screen, кроме кнопок)
                 expectWord(t, 1, "hud");
                 String group = EffectPatterns.hudName(quoted(t, 2));
@@ -7563,5 +7683,982 @@ public final class ScriptParser {
 
     private void error(Line line, String message) {
         errors.add(currentFile + ":" + line.number() + ": " + com.scriptcraft.lang.Phrase.localize(message));
+    }
+
+    // ------------------------------------------------------------------ v1.2.6: Рецепты, 3D-экраны, Raycast, Транспорт, Scale/Hitbox, Миры/Схематики, Блочные данные
+
+    private void parseDefineRecipe(Line headerLine, String raw, List<Line> body) {
+        String ns = currentNamespace;
+        String path = raw;
+        int colon = raw.indexOf(':');
+        if (colon >= 0) {
+            ns = raw.substring(0, colon).strip();
+            path = raw.substring(colon + 1).strip();
+            String problem = namespaceProblem(ns);
+            if (problem != null) {
+                error(headerLine, problem);
+                return;
+            }
+        }
+        if (!ID.matcher(path).matches()) {
+            error(headerLine, "некорректный id рецепта '" + path + "' (только строчные a-z, 0-9, _ . -)");
+            return;
+        }
+        String id = ns + ":" + path;
+        if (recipes.containsKey(id)) {
+            error(headerLine, "рецепт '" + id + "' уже объявлен");
+            return;
+        }
+        Map<String, String> rawProps = new LinkedHashMap<>();
+        for (Line line : body) {
+            int cIdx = line.text().indexOf(':');
+            if (cIdx <= 0) {
+                error(line, "ожидается 'ключ: значение'");
+                continue;
+            }
+            String k = line.text().substring(0, cIdx).strip();
+            String v = line.text().substring(cIdx + 1).strip();
+            if (v.length() >= 2 && v.startsWith("\"") && v.endsWith("\"") && !v.substring(1, v.length() - 1).contains("\"")) {
+                v = v.substring(1, v.length() - 1);
+            }
+            rawProps.put(k, v);
+        }
+        Map<String, String> props = new LinkedHashMap<>();
+        rawProps.forEach((k, v) -> props.put(k.toLowerCase(Locale.ROOT), v));
+
+        try {
+            String resultRaw = props.getOrDefault("result", props.getOrDefault("output", props.getOrDefault("item", "")));
+            int resultCount = Math.max(1, (int) floatProp(props, "count", floatProp(props, "amount", 1f)));
+            String resultItem = resultRaw.strip();
+            if (resultItem.matches("\\d+\\s+.+")) {
+                String[] sp = resultItem.split("\\s+", 2);
+                resultCount = Integer.parseInt(sp[0]);
+                resultItem = sp[1].strip();
+            } else if (resultItem.toLowerCase(Locale.ROOT).contains(" count ")) {
+                int ci = resultItem.toLowerCase(Locale.ROOT).lastIndexOf(" count ");
+                resultCount = Integer.parseInt(resultItem.substring(ci + 7).strip());
+                resultItem = resultItem.substring(0, ci).strip();
+            }
+            resultItem = resultItem.replace("\"", "").strip();
+            if (resultItem.isEmpty()) {
+                error(headerLine, "укажите результат рецепта: result: \"item_id\"");
+                return;
+            }
+            if (!resultItem.contains(":") && !currentNamespace.equals(ScriptCraft.MODID)) {
+                String cand = ns + ":" + resultItem.toLowerCase(Locale.ROOT);
+                if (items.containsKey(cand) || blocks.containsKey(cand)) {
+                    resultItem = cand;
+                }
+            }
+
+            List<String> shape = new ArrayList<>();
+            String shapeRaw = props.getOrDefault("shape", props.get("pattern"));
+            if (shapeRaw != null && !shapeRaw.isBlank()) {
+                for (String part : splitArgs(shapeRaw)) {
+                    String row = part.strip();
+                    if (row.length() >= 2 && row.startsWith("\"") && row.endsWith("\"")) {
+                        row = row.substring(1, row.length() - 1);
+                    }
+                    if (!row.isEmpty()) shape.add(row.toUpperCase(Locale.ROOT));
+                }
+            } else {
+                for (String rk : List.of("row1", "row2", "row3")) {
+                    if (props.containsKey(rk)) {
+                        shape.add(props.get(rk).toUpperCase(Locale.ROOT));
+                    }
+                }
+            }
+
+            Map<Character, String> keyMap = new LinkedHashMap<>();
+            String keysRaw = props.get("keys");
+            if (keysRaw != null && !keysRaw.isBlank()) {
+                for (String pair : splitArgs(keysRaw)) {
+                    int eq = pair.indexOf('=');
+                    if (eq < 0) eq = pair.indexOf(':');
+                    if (eq > 0) {
+                        String ks = pair.substring(0, eq).replace("\"", "").strip().toUpperCase(Locale.ROOT);
+                        String vs = pair.substring(eq + 1).replace("\"", "").strip();
+                        if (!ks.isEmpty() && !vs.isEmpty()) {
+                            keyMap.put(ks.charAt(0), qualifyRecipeIngredient(ns, vs));
+                        }
+                    }
+                }
+            }
+            for (var entry : rawProps.entrySet()) {
+                String rk = entry.getKey().strip();
+                if (rk.length() == 1 && Character.isLetterOrDigit(rk.charAt(0))) {
+                    keyMap.put(Character.toUpperCase(rk.charAt(0)), qualifyRecipeIngredient(ns, entry.getValue().replace("\"", "").strip()));
+                } else if (rk.toLowerCase(Locale.ROOT).startsWith("key_") && rk.length() == 5) {
+                    keyMap.put(Character.toUpperCase(rk.charAt(4)), qualifyRecipeIngredient(ns, entry.getValue().replace("\"", "").strip()));
+                }
+            }
+
+            List<String> ingredients = new ArrayList<>();
+            String ingRaw = props.getOrDefault("ingredients", props.getOrDefault("input", props.get("ingredient")));
+            if (ingRaw != null && !ingRaw.isBlank()) {
+                for (String part : splitArgs(ingRaw)) {
+                    String item = part.replace("\"", "").strip();
+                    if (!item.isEmpty()) {
+                        ingredients.add(qualifyRecipeIngredient(ns, item));
+                    }
+                }
+            }
+
+            String defaultType = !shape.isEmpty() ? RecipeDefinition.SHAPED
+                    : ((props.containsKey("xp") || props.containsKey("experience") || props.containsKey("time") || props.containsKey("cooking_time"))
+                    ? RecipeDefinition.SMELTING : RecipeDefinition.SHAPELESS);
+            String type = props.getOrDefault("type", defaultType).strip().toLowerCase(Locale.ROOT);
+            float xp = floatProp(props, "xp", floatProp(props, "experience", 0.35f));
+            int cookTime = (int) floatProp(props, "time", floatProp(props, "cooking_time",
+                    (RecipeDefinition.BLASTING.equals(type) || RecipeDefinition.SMOKING.equals(type)) ? 100f : 200f));
+
+            recipes.put(id, new RecipeDefinition(id, type, resultItem, resultCount,
+                    List.copyOf(shape), Map.copyOf(keyMap), List.copyOf(ingredients), xp, cookTime));
+        } catch (NumberFormatException e) {
+            error(headerLine, "неверное число в define recipe: " + e.getMessage());
+        }
+    }
+
+    private String qualifyRecipeIngredient(String ns, String raw) {
+        if (raw.startsWith("#") || raw.contains(":")) return raw;
+        String cand = ns + ":" + raw.toLowerCase(Locale.ROOT);
+        if (items.containsKey(cand) || blocks.containsKey(cand)) {
+            return cand;
+        }
+        return raw;
+    }
+
+    private String worldScreenEventFilter(String rawRest) {
+        String s = rawRest.strip();
+        String low = s.toLowerCase(Locale.ROOT);
+        String[] prefixes = {"world screen interact", "world screen click", "click world screen", "3d screen click"};
+        int pLen = 0;
+        for (String p : prefixes) {
+            if (low.equals(p) || low.startsWith(p + " ")) {
+                pLen = p.length();
+                break;
+            }
+        }
+        String tail = s.substring(pLen).strip();
+        if (tail.toLowerCase(Locale.ROOT).startsWith("of ") || tail.toLowerCase(Locale.ROOT).startsWith("on ")) {
+            tail = tail.substring(3).strip();
+        }
+        if ((tail.startsWith("\"") && tail.endsWith("\"") && tail.length() >= 2)
+                || (tail.startsWith("'") && tail.endsWith("'") && tail.length() >= 2)) {
+            tail = tail.substring(1, tail.length() - 1).strip();
+        }
+        return tail.isEmpty() ? "*" : tail;
+    }
+
+    private String vehicleEventFilter(String rawRest) {
+        String s = rawRest.strip();
+        String low = s.toLowerCase(Locale.ROOT);
+        String[] prefixes = {
+                "player dismount", "leave vehicle", "enter vehicle", "exit vehicle",
+                "vehicle steer", "player steer", "player mount", "dismount", "steer", "mount", "drive", "ride"
+        };
+        int pLen = 0;
+        for (String p : prefixes) {
+            if (low.equals(p) || low.startsWith(p + " ")) {
+                pLen = p.length();
+                break;
+            }
+        }
+        String tail = s.substring(pLen).strip();
+        if (tail.toLowerCase(Locale.ROOT).startsWith("of ") || tail.toLowerCase(Locale.ROOT).startsWith("on ")) {
+            tail = tail.substring(3).strip();
+        }
+        if ((tail.startsWith("\"") && tail.endsWith("\"") && tail.length() >= 2)
+                || (tail.startsWith("'") && tail.endsWith("'") && tail.length() >= 2)) {
+            tail = tail.substring(1, tail.length() - 1).strip();
+        }
+        return tail.isEmpty() ? "*" : tail;
+    }
+
+    private Action parseCreateWorldScreen(List<Token> t, boolean hasBlock, List<Line> children) throws ParseException {
+        if (t.size() < 6) {
+            throw new ParseException("нужно: create world screen \"<id>\" at <X Y Z | targeted block | локация> [facing north|south|east|west] [size WxH]:");
+        }
+        ExprParser.Parsed idP = ExprParser.parseAtom(t, 3);
+        int idx = idP.end();
+        expectWord(t, idx, "at");
+        idx++;
+
+        Set<String> wsOpts = Set.of("in", "world", "facing", "yaw", "pitch", "size", "resolution", "res",
+                "distance", "range", "double_sided", "double-sided", "both_sides");
+        boolean targetedBlock = false;
+        Target[] atTarget = new Target[1];
+        Expression[] atPlace = new Expression[1];
+        Expression[] xyz = new Expression[3];
+        if (word(t, idx).equals("targeted") && word(t, idx + 1).equals("block")) {
+            targetedBlock = true;
+            idx += 2;
+        } else {
+            idx = parsePositionClause(t, idx, atTarget, atPlace, xyz, wsOpts);
+        }
+
+        Expression worldExpr = null, yawExpr = null, pitchExpr = null, distExpr = null;
+        String facingPreset = null;
+        float worldW = 3.0f, worldH = 2.0f;
+        int resW = 360, resH = 240;
+        boolean doubleSided = false;
+
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            switch (w) {
+                case "in" -> {
+                    idx++;
+                    if (word(t, idx).equals("world")) idx++;
+                    ExprParser.Parsed wp = ExprParser.parseAtom(t, idx);
+                    worldExpr = wp.expression();
+                    idx = wp.end();
+                }
+                case "world" -> {
+                    ExprParser.Parsed wp = ExprParser.parseAtom(t, idx + 1);
+                    worldExpr = wp.expression();
+                    idx = wp.end();
+                }
+                case "facing" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: facing north|south|east|west|up|down");
+                    facingPreset = word(t, idx + 1);
+                    idx += 2;
+                }
+                case "yaw" -> {
+                    ExprParser.Parsed yp = ExprParser.parseAtom(t, idx + 1);
+                    yawExpr = yp.expression();
+                    idx = yp.end();
+                }
+                case "pitch" -> {
+                    ExprParser.Parsed pp = ExprParser.parseAtom(t, idx + 1);
+                    pitchExpr = pp.expression();
+                    idx = pp.end();
+                }
+                case "size" -> {
+                    if (idx + 1 >= t.size() || !t.get(idx + 1).value().toLowerCase(Locale.ROOT).contains("x")) {
+                        throw new ParseException("нужно: size ШИРИНАxВЫСОТА в блоках, например size 3x2");
+                    }
+                    String[] sp = t.get(idx + 1).value().toLowerCase(Locale.ROOT).split("x", 2);
+                    worldW = (float) parseDouble(sp[0]);
+                    worldH = (float) parseDouble(sp[1]);
+                    resW = Math.max(120, Math.round(worldW * 120f));
+                    resH = Math.max(80, Math.round(worldH * 120f));
+                    idx += 2;
+                }
+                case "resolution", "res" -> {
+                    if (idx + 1 >= t.size() || !t.get(idx + 1).value().toLowerCase(Locale.ROOT).contains("x")) {
+                        throw new ParseException("нужно: resolution ШИРИНАxВЫСОТА в пикселях, например resolution 480x320");
+                    }
+                    String[] sp = t.get(idx + 1).value().toLowerCase(Locale.ROOT).split("x", 2);
+                    resW = Math.max(64, Math.min(2048, (int) Math.round(parseDouble(sp[0]))));
+                    resH = Math.max(64, Math.min(2048, (int) Math.round(parseDouble(sp[1]))));
+                    idx += 2;
+                }
+                case "distance", "range" -> {
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    distExpr = dp.expression();
+                    idx = dp.end();
+                }
+                case "double_sided", "double-sided", "both_sides" -> {
+                    doubleSided = true;
+                    idx++;
+                }
+                default -> throw new ParseException("неизвестный параметр create world screen: '" + t.get(idx).value() + "'");
+            }
+        }
+        if (!hasBlock || children.isEmpty()) {
+            throw new ParseException("у 'create world screen' нет элементов: допишите двоеточие и элементы с отступом");
+        }
+        List<ScreenElement> elements = new ArrayList<>();
+        for (ParsedElement pe : parseScreenBody(children)) {
+            elements.add(pe.element());
+        }
+        return new Actions.CreateWorldScreen(
+                idP.expression(), atTarget[0], atPlace[0], xyz[0], xyz[1], xyz[2],
+                targetedBlock, worldExpr, yawExpr, pitchExpr, facingPreset,
+                worldW, worldH, resW, resH, distExpr, doubleSided, elements);
+    }
+
+    @Nullable
+    private Action tryParseV126Action(List<Token> t) throws ParseException {
+        String head = word(t, 0);
+        String w1 = word(t, 1);
+        String w2 = word(t, 2);
+
+        // 1. Мировые 3D-экраны (удаление, очистка, мутации элементов)
+        if ((head.equals("remove") || head.equals("delete"))
+                && (w1.equals("world") || w1.equals("3d")) && w2.equals("screen") && t.size() >= 4) {
+            ExprParser.Parsed idP = ExprParser.parse(t, 3);
+            return new Actions.MutateWorldScreen("remove", idP.expression(), null, null);
+        }
+        if (head.equals("clear")
+                && (((w1.equals("world") || w1.equals("3d")) && (w2.equals("screens") || w2.equals("screen")))
+                || (w1.equals("all") && (w2.equals("world") || w2.equals("3d")) && (word(t, 3).equals("screens") || word(t, 3).equals("screen"))))) {
+            return new Actions.MutateWorldScreen("clear_all", new Expression.Literal(""), null, null);
+        }
+        if (head.equals("set") && (w1.equals("text") || w1.equals("value"))
+                && w2.equals("of") && (word(t, 3).equals("world") || word(t, 3).equals("3d")) && word(t, 4).equals("screen")) {
+            ExprParser.Parsed scrP = ExprParser.parseAtom(t, 5);
+            int cur = scrP.end();
+            if (word(t, cur).equals("element")) cur++;
+            ExprParser.Parsed elP = ExprParser.parseAtom(t, cur);
+            cur = elP.end();
+            expectWord(t, cur, "to");
+            ExprParser.Parsed valP = ExprParser.parse(t, cur + 1);
+            return new Actions.MutateWorldScreen(w1, scrP.expression(), elP.expression(), valP.expression());
+        }
+        if ((head.equals("show") || head.equals("hide"))
+                && (w1.equals("world") || w1.equals("3d")) && w2.equals("screen") && t.size() >= 5) {
+            ExprParser.Parsed scrP = ExprParser.parseAtom(t, 3);
+            int cur = scrP.end();
+            if (word(t, cur).equals("element")) cur++;
+            ExprParser.Parsed elP = ExprParser.parseAtom(t, cur);
+            return new Actions.MutateWorldScreen("visible", scrP.expression(), elP.expression(),
+                    new Expression.Literal(Boolean.toString(head.equals("show"))));
+        }
+
+        // 2. Универсальный 3D Raycast
+        if (head.equals("raycast")) {
+            return parseRaycastAction(t);
+        }
+
+        // 3. Посадка (ride/mount/sit), высадка (dismount/eject) и вождение (drive vehicle)
+        if (head.equals("dismount") && t.size() >= 2) {
+            TargetParser.ParsedEntity ent = TargetParser.parseEntity(t, 1);
+            if (ent == null || ent.end() != t.size()) {
+                throw new ParseException("нужно: dismount <игрок/сущность>");
+            }
+            return new Effects.MountAction("dismount", ent.target(), null, false, null, null, null, null, null, null);
+        }
+        if (head.equals("eject") && (w1.equals("passengers") || w1.equals("passenger"))) {
+            int at = 2;
+            if (word(t, at).equals("of") || word(t, at).equals("from")) at++;
+            TargetParser.ParsedEntity ent = TargetParser.parseEntity(t, at);
+            if (ent == null || ent.end() != t.size()) {
+                throw new ParseException("нужно: eject passengers of <сущность>");
+            }
+            return new Effects.MountAction("eject", ent.target(), null, false, null, null, null, null, null, null);
+        }
+        if (head.equals("make") && !w1.equals("npc")) {
+            TargetParser.ParsedEntity rider = TargetParser.parseEntity(t, 1);
+            if (rider != null && (word(t, rider.end()).equals("ride") || word(t, rider.end()).equals("sit") || word(t, rider.end()).equals("mount"))) {
+                int at = rider.end() + 1;
+                if (word(t, at).equals("on")) at++;
+                return parseMountTarget(rider.target(), t, at);
+            }
+        }
+        if ((head.equals("mount") || head.equals("sit")) && t.size() >= 4) {
+            TargetParser.ParsedEntity rider = TargetParser.parseEntity(t, 1);
+            if (rider != null && (word(t, rider.end()).equals("on") || word(t, rider.end()).equals("at"))) {
+                return parseMountTarget(rider.target(), t, rider.end() + 1);
+            }
+        }
+        if (head.equals("drive") && w1.equals("vehicle")) {
+            int idx = 2;
+            Target driver = new Target.Self();
+            if (word(t, idx).equals("of") || word(t, idx).equals("for")) {
+                Set<String> dOpts = Set.of("with", "speed", "turn_speed", "turn-speed", "turn", "step_height", "step-height", "step");
+                int stopAt = t.size();
+                for (int k = idx + 1; k < t.size(); k++) {
+                    if (!t.get(k).quoted() && dOpts.contains(word(t, k))) {
+                        stopAt = k;
+                        break;
+                    }
+                }
+                driver = TargetParser.parseWhole(t.subList(0, stopAt), idx + 1, "drive vehicle of player speed 0.8");
+                idx = stopAt;
+            }
+            Expression spd = new Expression.Literal(0.75D);
+            Expression turn = null;
+            Expression step = null;
+            while (idx < t.size()) {
+                String kw = word(t, idx);
+                if (kw.equals("with")) { idx++; continue; }
+                switch (kw) {
+                    case "speed" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); spd = p.expression(); idx = p.end(); }
+                    case "turn_speed", "turn-speed", "turn" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); turn = p.expression(); idx = p.end(); }
+                    case "step_height", "step-height", "step" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); step = p.expression(); idx = p.end(); }
+                    default -> throw new ParseException("неизвестный параметр drive vehicle: '" + t.get(idx).value() + "'");
+                }
+            }
+            return new Effects.DriveVehicleAction(driver, spd, turn, step);
+        }
+
+        // 4. Масштаб (scale + visual + hitbox), reach, gravity, step height
+        if (head.equals("set") && w1.equals("scale") && w2.equals("of")
+                && !word(t, 3).equals("screen") && !word(t, 3).equals("hud")) {
+            return parseSetScaleOrHitbox("scale", t, 3);
+        }
+        if (head.equals("set") && w1.equals("visual") && w2.equals("scale") && word(t, 3).equals("of")) {
+            return parseSetScaleOrHitbox("visual", t, 4);
+        }
+        if (head.equals("set") && w1.equals("hitbox") && w2.equals("of")) {
+            return parseSetScaleOrHitbox("hitbox", t, 3);
+        }
+        if (head.equals("reset") && (w1.equals("scale") || w1.equals("hitbox"))) {
+            EntityTarget tgt = new EntityTarget.Players(new Target.Self());
+            if (t.size() > 2) {
+                int at = (w2.equals("of") || w2.equals("for")) ? 3 : 2;
+                TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, at);
+                if (ep == null || ep.end() != t.size()) {
+                    throw new ParseException("нужно: reset " + w1 + " of <игрок/сущность>");
+                }
+                tgt = ep.target();
+            }
+            return new Effects.ScaleHitboxAction(w1.equals("scale") ? "reset_all" : "reset_hitbox",
+                    tgt, null, null, -1f, -1f, null, null, null);
+        }
+        if ((head.equals("set") || head.equals("reset"))
+                && (w1.equals("reach") || w1.equals("gravity") || (w1.equals("step") && w2.equals("height")) || w1.equals("step_height"))) {
+            String attr = w1.equals("step") ? "step_height" : w1;
+            int idx = w1.equals("step") ? 3 : 2;
+            boolean reset = head.equals("reset");
+            if (reset) {
+                EntityTarget tgt = new EntityTarget.Players(new Target.Self());
+                if (idx < t.size()) {
+                    if (word(t, idx).equals("of") || word(t, idx).equals("for")) idx++;
+                    TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
+                    if (ep == null || ep.end() != t.size()) throw new ParseException("нужно: reset " + attr + " of <цель>");
+                    tgt = ep.target();
+                }
+                return new Effects.PhysicsAttrAction(attr, true, tgt, null);
+            }
+            EntityTarget tgt = new EntityTarget.Players(new Target.Self());
+            if (word(t, idx).equals("of") || word(t, idx).equals("for")) {
+                int toAt = findKeywordOutsideExpr(t, idx + 1, "to");
+                if (toAt < 0) throw new ParseException("нужно: set " + attr + " of <цель> to <число>");
+                TargetParser.ParsedEntity ep = TargetParser.parseEntity(t.subList(0, toAt), idx + 1);
+                if (ep == null || ep.end() != toAt - (idx + 1) + (idx + 1)) {
+                    // fallback
+                }
+                if (ep == null) throw new ParseException("ожидается цель после 'of'");
+                tgt = ep.target();
+                idx = toAt;
+            }
+            expectWord(t, idx, "to");
+            ExprParser.Parsed val = ExprParser.parse(t, idx + 1);
+            return new Effects.PhysicsAttrAction(attr, false, tgt, val.expression());
+        }
+
+        // 5. Миры, fill и схематики
+        if (head.equals("fill") && w1.equals("from")) {
+            return parseFillBlocks(t);
+        }
+        if (head.equals("save") && w1.equals("schematic")) {
+            return parseSchematicAction(t, false);
+        }
+        if ((head.equals("paste") || head.equals("load")) && w1.equals("schematic")) {
+            return parseSchematicAction(t, true);
+        }
+        if (head.equals("create") && (w1.equals("world") || w1.equals("dimension"))) {
+            if (t.size() < 3) throw new ParseException("нужно: create world \"arena\" [type void|flat|normal|nether|end] [seed N]");
+            ExprParser.Parsed nm = ExprParser.parseAtom(t, 2);
+            int idx = nm.end();
+            String wType = "void";
+            Expression seedExpr = null;
+            while (idx < t.size()) {
+                String kw = word(t, idx);
+                if (kw.equals("type") || kw.equals("generator")) {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: type void|flat|normal|nether|end");
+                    wType = word(t, idx + 1);
+                    idx += 2;
+                } else if (kw.equals("void") || kw.equals("flat") || kw.equals("normal") || kw.equals("nether") || kw.equals("end")) {
+                    wType = kw;
+                    idx++;
+                } else if (kw.equals("seed") || kw.equals("with") && word(t, idx + 1).equals("seed")) {
+                    if (kw.equals("with")) idx++;
+                    ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
+                    seedExpr = sp.expression();
+                    idx = sp.end();
+                } else {
+                    throw new ParseException("неизвестный параметр create world: '" + t.get(idx).value() + "'");
+                }
+            }
+            return new Effects.DynamicWorldAction("create", nm.expression(), wType, seedExpr);
+        }
+        if ((head.equals("unload") || head.equals("delete")) && (w1.equals("world") || w1.equals("dimension")) && t.size() >= 3) {
+            ExprParser.Parsed nm = ExprParser.parse(t, 2);
+            return new Effects.DynamicWorldAction(head, nm.expression(), "void", null);
+        }
+
+        // 6. Постоянные данные блоков (block data) и инвентари блоков (block inventory)
+        if (head.equals("set") && w1.equals("block") && w2.equals("data") && t.size() >= 7) {
+            ExprParser.Parsed keyP = ExprParser.parseAtom(t, 3);
+            int idx = keyP.end();
+            if (!word(t, idx).equals("at") && !word(t, idx).equals("of")) {
+                throw new ParseException("нужно: set block data \"ключ\" at <targeted block | X Y Z | локация> to <значение>");
+            }
+            idx++;
+            if (word(t, idx).equals("block") && word(t, idx + 1).equals("at")) idx += 2;
+            BlockLocSpec bSpec = parseBlockLocUntil(t, idx, Set.of("to"));
+            expectWord(t, bSpec.end, "to");
+            ExprParser.Parsed valP = ExprParser.parse(t, bSpec.end + 1);
+            return new Effects.BlockStorageAction("set_data", bSpec.mode, bSpec.x, bSpec.y, bSpec.z, bSpec.place,
+                    keyP.expression(), valP.expression(), null, null, null);
+        }
+        if ((head.equals("delete") || head.equals("clear") || head.equals("remove")) && w1.equals("block") && w2.equals("data")) {
+            int idx = 3;
+            Expression keyExpr = null;
+            if (!word(t, idx).equals("at") && !word(t, idx).equals("of")) {
+                ExprParser.Parsed keyP = ExprParser.parseAtom(t, idx);
+                keyExpr = keyP.expression();
+                idx = keyP.end();
+            }
+            if (!word(t, idx).equals("at") && !word(t, idx).equals("of")) {
+                throw new ParseException("нужно: delete block data [\"ключ\"] at <targeted block | X Y Z | локация>");
+            }
+            idx++;
+            if (word(t, idx).equals("block") && word(t, idx + 1).equals("at")) idx += 2;
+            BlockLocSpec bSpec = parseBlockLocUntil(t, idx, Set.of());
+            return new Effects.BlockStorageAction("delete_data", bSpec.mode, bSpec.x, bSpec.y, bSpec.z, bSpec.place,
+                    keyExpr, null, null, null, null);
+        }
+        if (head.equals("open") && w1.equals("block") && (w2.equals("inventory") || w2.equals("chest"))) {
+            int idx = 3;
+            expectWord(t, idx, "at");
+            idx++;
+            Set<String> obOpts = Set.of("to", "for", "rows", "named", "name", "title");
+            BlockLocSpec bSpec = parseBlockLocUntil(t, idx, obOpts);
+            idx = bSpec.end;
+            Target viewer = new Target.Self();
+            Expression rowsExpr = null;
+            Expression titleExpr = null;
+            while (idx < t.size()) {
+                String kw = word(t, idx);
+                switch (kw) {
+                    case "to", "for" -> {
+                        int nextOpt = t.size();
+                        for (int k = idx + 1; k < t.size(); k++) {
+                            String ck = word(t, k);
+                            if (!t.get(k).quoted() && (ck.equals("rows") || ck.equals("named") || ck.equals("name") || ck.equals("title"))) {
+                                nextOpt = k;
+                                break;
+                            }
+                        }
+                        viewer = TargetParser.parseWhole(t.subList(0, nextOpt), idx + 1, "open block inventory at targeted block to player");
+                        idx = nextOpt;
+                    }
+                    case "rows" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); rowsExpr = p.expression(); idx = p.end(); }
+                    case "named", "name", "title" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); titleExpr = p.expression(); idx = p.end(); }
+                    default -> throw new ParseException("неизвестный параметр open block inventory: '" + t.get(idx).value() + "'");
+                }
+            }
+            return new Effects.BlockStorageAction("open_inv", bSpec.mode, bSpec.x, bSpec.y, bSpec.z, bSpec.place,
+                    null, null, rowsExpr, titleExpr, viewer);
+        }
+        if (head.equals("clear") && w1.equals("block") && (w2.equals("inventory") || w2.equals("chest"))) {
+            expectWord(t, 3, "at");
+            BlockLocSpec bSpec = parseBlockLocUntil(t, 4, Set.of());
+            return new Effects.BlockStorageAction("clear_inv", bSpec.mode, bSpec.x, bSpec.y, bSpec.z, bSpec.place,
+                    null, null, null, null, null);
+        }
+        if ((head.equals("set") || head.equals("clear") || head.equals("delete")) && w1.equals("slot")) {
+            ExprParser.Parsed slotP = ExprParser.parseKeyBeforeOf(t, 2);
+            if (word(t, slotP.end()).equals("of")) {
+                int at = slotP.end() + 1;
+                boolean isBlk = (word(t, at).equals("targeted") && word(t, at + 1).equals("block"))
+                        || (word(t, at).equals("block") && word(t, at + 1).equals("at"));
+                if (isBlk) {
+                    if (word(t, at).equals("block")) at += 2;
+                    BlockLocSpec bSpec = parseBlockLocUntil(t, at, Set.of("to"));
+                    if (!head.equals("set")) {
+                        return new Effects.BlockStorageAction("set_slot", bSpec.mode, bSpec.x, bSpec.y, bSpec.z, bSpec.place,
+                                slotP.expression(), null, null, null, null);
+                    }
+                    expectWord(t, bSpec.end, "to");
+                    int valIdx = bSpec.end + 1;
+                    ExprParser.Parsed first = ExprParser.parseAtom(t, valIdx);
+                    Expression countExpr = null;
+                    Expression itemExpr;
+                    if (first.end() == t.size()) {
+                        itemExpr = first.expression();
+                    } else {
+                        countExpr = first.expression();
+                        ExprParser.Parsed second = ExprParser.parse(t, first.end());
+                        itemExpr = second.expression();
+                    }
+                    return new Effects.BlockStorageAction("set_slot", bSpec.mode, bSpec.x, bSpec.y, bSpec.z, bSpec.place,
+                            slotP.expression(), itemExpr, countExpr, null, null);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private record BlockLocSpec(Effects.SetBlock.Mode mode,
+                                @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                                @Nullable Expression place, int end) {
+    }
+
+    private BlockLocSpec parseBlockLocUntil(List<Token> t, int idx, Set<String> stopWords) throws ParseException {
+        if (word(t, idx).equals("targeted") && word(t, idx + 1).equals("block")) {
+            return new BlockLocSpec(Effects.SetBlock.Mode.LOOK, null, null, null, null, idx + 2);
+        }
+        if (idx + 2 < t.size() && looksNumericOrVar(t.get(idx)) && looksNumericOrVar(t.get(idx + 1)) && looksNumericOrVar(t.get(idx + 2))) {
+            int after3 = idx + 3;
+            if (after3 == t.size() || stopWords.contains(word(t, after3))) {
+                return new BlockLocSpec(Effects.SetBlock.Mode.XYZ,
+                        expression(t.get(idx)), expression(t.get(idx + 1)), expression(t.get(idx + 2)), null, after3);
+            }
+        }
+        ExprParser.Parsed p = ExprParser.parseAtom(t, idx);
+        return new BlockLocSpec(Effects.SetBlock.Mode.PLACE, null, null, null, p.expression(), p.end());
+    }
+
+    private Action parseRaycastAction(List<Token> t) throws ParseException {
+        int idx = 1;
+        EntityTarget fromEnt = null;
+        boolean eyeOrigin = true;
+        Expression fromPlace = null, ox = null, oy = null, oz = null;
+        Expression dirVec = null, yawExpr = null, pitchExpr = null;
+        Expression distExpr = new Expression.Literal(32.0D);
+        boolean ignoreBlocks = false, ignoreEntities = false, includeFluids = false;
+        Expression passExpr = null;
+
+        Set<String> rcOpts = Set.of("direction", "dir", "vector", "yaw", "pitch", "distance", "range",
+                "ignore", "include", "fluids", "pass_through", "pass-through", "through");
+
+        if (idx < t.size() && word(t, idx).equals("from")) {
+            idx++;
+            if (word(t, idx).equals("eye") || word(t, idx).equals("eyes") || word(t, idx).equals("head")) {
+                eyeOrigin = true;
+                idx++;
+                if (word(t, idx).equals("of")) idx++;
+                TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
+                if (ep == null) throw new ParseException("ожидается сущность/игрок после 'eye of'");
+                fromEnt = ep.target();
+                idx = ep.end();
+            } else if (idx + 2 < t.size() && looksNumericOrVar(t.get(idx)) && looksNumericOrVar(t.get(idx + 1)) && looksNumericOrVar(t.get(idx + 2))) {
+                ox = expression(t.get(idx));
+                oy = expression(t.get(idx + 1));
+                oz = expression(t.get(idx + 2));
+                idx += 3;
+            } else {
+                TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
+                if (ep != null && (ep.end() == t.size() || rcOpts.contains(word(t, ep.end())))) {
+                    fromEnt = ep.target();
+                    idx = ep.end();
+                } else {
+                    ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+                    fromPlace = lp.expression();
+                    idx = lp.end();
+                }
+            }
+        }
+
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            switch (kw) {
+                case "direction", "dir", "vector" -> {
+                    if (word(t, idx + 1).equals("yaw")) {
+                        idx++;
+                        continue;
+                    }
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    dirVec = dp.expression();
+                    idx = dp.end();
+                }
+                case "yaw" -> {
+                    ExprParser.Parsed yp = ExprParser.parseAtom(t, idx + 1);
+                    yawExpr = yp.expression();
+                    idx = yp.end();
+                }
+                case "pitch" -> {
+                    ExprParser.Parsed pp = ExprParser.parseAtom(t, idx + 1);
+                    pitchExpr = pp.expression();
+                    idx = pp.end();
+                }
+                case "distance", "range" -> {
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    distExpr = dp.expression();
+                    idx = dp.end();
+                }
+                case "ignore" -> {
+                    String what = word(t, idx + 1);
+                    if (what.equals("blocks") || what.equals("block")) {
+                        ignoreBlocks = true;
+                        idx += 2;
+                    } else if (what.equals("entities") || what.equals("entity")) {
+                        ignoreEntities = true;
+                        idx += 2;
+                    } else {
+                        throw new ParseException("нужно: ignore blocks или ignore entities");
+                    }
+                }
+                case "include" -> {
+                    expectWord(t, idx + 1, "fluids");
+                    includeFluids = true;
+                    idx += 2;
+                }
+                case "fluids" -> {
+                    includeFluids = true;
+                    idx++;
+                }
+                case "pass_through", "pass-through", "through" -> {
+                    ExprParser.Parsed pp = ExprParser.parseAtom(t, idx + 1);
+                    passExpr = pp.expression();
+                    idx = pp.end();
+                }
+                default -> throw new ParseException("неизвестный параметр raycast: '" + t.get(idx).value() + "'");
+            }
+        }
+
+        return new Effects.RaycastAction(fromEnt, eyeOrigin, fromPlace, ox, oy, oz,
+                dirVec, yawExpr, pitchExpr, distExpr, ignoreBlocks, ignoreEntities, includeFluids, passExpr);
+    }
+
+    private Action parseMountTarget(EntityTarget rider, List<Token> t, int idx) throws ParseException {
+        Set<String> mOpts = Set.of("offset", "y_offset", "seat_y", "with");
+        boolean onBlock = false;
+        BlockLocSpec bSpec = null;
+        EntityTarget veh = null;
+        if (word(t, idx).equals("targeted") && word(t, idx + 1).equals("block")) {
+            onBlock = true;
+            bSpec = new BlockLocSpec(Effects.SetBlock.Mode.LOOK, null, null, null, null, idx + 2);
+            idx += 2;
+        } else if (word(t, idx).equals("block") && word(t, idx + 1).equals("at")) {
+            onBlock = true;
+            bSpec = parseBlockLocUntil(t, idx + 2, mOpts);
+            idx = bSpec.end;
+        } else {
+            TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
+            if (ep == null) {
+                throw new ParseException("ожидается сущность или 'block at X Y Z' / 'targeted block' для посадки");
+            }
+            veh = ep.target();
+            idx = ep.end();
+        }
+        Expression offY = null;
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            if (kw.equals("with")) { idx++; continue; }
+            if (kw.equals("offset") || kw.equals("y_offset") || kw.equals("seat_y")) {
+                ExprParser.Parsed op = ExprParser.parseAtom(t, idx + 1);
+                offY = op.expression();
+                idx = op.end();
+            } else {
+                throw new ParseException("неизвестный параметр посадки: '" + t.get(idx).value() + "'");
+            }
+        }
+        if (onBlock && bSpec != null) {
+            return new Effects.MountAction("mount", rider, null, true, bSpec.mode, bSpec.x, bSpec.y, bSpec.z, bSpec.place, offY);
+        }
+        return new Effects.MountAction("mount", rider, veh, false, null, null, null, null, null, offY);
+    }
+
+    private Action parseSetScaleOrHitbox(String mode, List<Token> t, int targetStart) throws ParseException {
+        int toAt = findKeywordOutsideExpr(t, targetStart, "to");
+        if (toAt <= targetStart || toAt + 1 >= t.size()) {
+            throw new ParseException("нужно: set " + mode + " of <цель> to <значение>");
+        }
+        TargetParser.ParsedEntity ep = TargetParser.parseEntity(t.subList(0, toAt), targetStart);
+        if (ep == null) {
+            throw new ParseException("ожидается игрок или сущность после 'of'");
+        }
+        int idx = toAt + 1;
+        if ("visual".equals(mode)) {
+            ExprParser.Parsed vp = ExprParser.parse(t, idx);
+            return new Effects.ScaleHitboxAction("visual", ep.target(), null, vp.expression(), -1f, -1f, null, null, null);
+        }
+        if ("hitbox".equals(mode)) {
+            float hw = -1f, hh = -1f;
+            Expression hwE = null, hhE = null;
+            if (!t.get(idx).quoted() && t.get(idx).value().toLowerCase(Locale.ROOT).contains("x") && !t.get(idx).value().startsWith("{")) {
+                String[] sp = t.get(idx).value().toLowerCase(Locale.ROOT).split("x", 2);
+                hw = (float) parseDouble(sp[0]);
+                hh = (float) parseDouble(sp[1]);
+                idx++;
+            } else {
+                ExprParser.Parsed p1 = ExprParser.parseAtom(t, idx);
+                ExprParser.Parsed p2 = ExprParser.parseAtom(t, p1.end());
+                hwE = p1.expression();
+                hhE = p2.expression();
+                idx = p2.end();
+            }
+            Expression eyeExpr = null;
+            while (idx < t.size()) {
+                String kw = word(t, idx);
+                if (kw.equals("with")) { idx++; continue; }
+                if (kw.equals("eye_height") || kw.equals("eye-height") || kw.equals("eye")) {
+                    ExprParser.Parsed ey = ExprParser.parseAtom(t, idx + 1);
+                    eyeExpr = ey.expression();
+                    idx = ey.end();
+                } else {
+                    throw new ParseException("неизвестный параметр set hitbox: '" + t.get(idx).value() + "'");
+                }
+            }
+            return new Effects.ScaleHitboxAction("hitbox", ep.target(), null, null, hw, hh, hwE, hhE, eyeExpr);
+        }
+
+        // mode == "scale": set scale of <ent> to <N> [visual <V>] [hitbox <W>x<H>] [eye_height <E>]
+        ExprParser.Parsed baseP = ExprParser.parseAtom(t, idx);
+        idx = baseP.end();
+        Expression visExpr = null, hwE = null, hhE = null, eyeExpr = null;
+        float hw = -1f, hh = -1f;
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            if (kw.equals("with")) { idx++; continue; }
+            switch (kw) {
+                case "visual", "visual_scale", "model_scale" -> {
+                    ExprParser.Parsed vp = ExprParser.parseAtom(t, idx + 1);
+                    visExpr = vp.expression();
+                    idx = vp.end();
+                }
+                case "hitbox", "bounds" -> {
+                    idx++;
+                    if (idx < t.size() && !t.get(idx).quoted() && t.get(idx).value().toLowerCase(Locale.ROOT).contains("x") && !t.get(idx).value().startsWith("{")) {
+                        String[] sp = t.get(idx).value().toLowerCase(Locale.ROOT).split("x", 2);
+                        hw = (float) parseDouble(sp[0]);
+                        hh = (float) parseDouble(sp[1]);
+                        idx++;
+                    } else {
+                        ExprParser.Parsed p1 = ExprParser.parseAtom(t, idx);
+                        ExprParser.Parsed p2 = ExprParser.parseAtom(t, p1.end());
+                        hwE = p1.expression();
+                        hhE = p2.expression();
+                        idx = p2.end();
+                    }
+                }
+                case "eye_height", "eye-height", "eye" -> {
+                    ExprParser.Parsed ey = ExprParser.parseAtom(t, idx + 1);
+                    eyeExpr = ey.expression();
+                    idx = ey.end();
+                }
+                default -> throw new ParseException("неизвестный параметр set scale: '" + t.get(idx).value() + "'");
+            }
+        }
+        return new Effects.ScaleHitboxAction("scale", ep.target(), baseP.expression(), visExpr, hw, hh, hwE, hhE, eyeExpr);
+    }
+
+    private Action parseFillBlocks(List<Token> t) throws ParseException {
+        BlockLocSpec p1 = parseBlockLocUntil(t, 2, Set.of("to"));
+        expectWord(t, p1.end, "to");
+        BlockLocSpec p2 = parseBlockLocUntil(t, p1.end + 1, Set.of("in", "world", "with", "to"));
+        int idx = p2.end;
+        Expression worldExpr = null;
+        if (word(t, idx).equals("in")) {
+            idx++;
+            if (word(t, idx).equals("world")) idx++;
+            ExprParser.Parsed wp = ExprParser.parseAtom(t, idx);
+            worldExpr = wp.expression();
+            idx = wp.end();
+        } else if (word(t, idx).equals("world")) {
+            ExprParser.Parsed wp = ExprParser.parseAtom(t, idx + 1);
+            worldExpr = wp.expression();
+            idx = wp.end();
+        }
+        if (!word(t, idx).equals("with") && !word(t, idx).equals("to")) {
+            throw new ParseException("нужно: fill from <X1 Y1 Z1> to <X2 Y2 Z2> with <блок> [replacing <фильтр>] [hollow|outline]");
+        }
+        ExprParser.Parsed blkP = ExprParser.parseAtom(t, idx + 1);
+        idx = blkP.end();
+        Expression replExpr = null;
+        String mode = "solid";
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            switch (kw) {
+                case "replacing", "replace", "where" -> {
+                    ExprParser.Parsed rp = ExprParser.parseAtom(t, idx + 1);
+                    replExpr = rp.expression();
+                    idx = rp.end();
+                }
+                case "hollow" -> { mode = "hollow"; idx++; }
+                case "outline", "frame" -> { mode = "outline"; idx++; }
+                case "solid" -> { mode = "solid"; idx++; }
+                default -> throw new ParseException("неизвестный параметр fill: '" + t.get(idx).value() + "'");
+            }
+        }
+        return new Effects.FillBlocksAction(p1.place, p1.x, p1.y, p1.z, p2.place, p2.x, p2.y, p2.z,
+                worldExpr, blkP.expression(), replExpr, mode);
+    }
+
+    private Action parseSchematicAction(List<Token> t, boolean paste) throws ParseException {
+        if (t.size() < 5) {
+            throw new ParseException(paste
+                    ? "нужно: paste schematic \"<имя>\" at <X Y Z | player | локация> [rotate 0|90|180|270] [mirror x|z] [ignore_air]"
+                    : "нужно: save schematic \"<имя>\" from <X1 Y1 Z1> to <X2 Y2 Z2> [origin <X Y Z | player>]");
+        }
+        ExprParser.Parsed nameP = ExprParser.parseAtom(t, 2);
+        int idx = nameP.end();
+        if (!paste) {
+            expectWord(t, idx, "from");
+            BlockLocSpec p1 = parseBlockLocUntil(t, idx + 1, Set.of("to"));
+            expectWord(t, p1.end, "to");
+            Set<String> svOpts = Set.of("in", "world", "origin", "anchor");
+            BlockLocSpec p2 = parseBlockLocUntil(t, p1.end + 1, svOpts);
+            idx = p2.end;
+            Expression worldExpr = null;
+            Target[] origTarget = new Target[1];
+            Expression[] origPlace = new Expression[1];
+            Expression[] oxyz = new Expression[3];
+            while (idx < t.size()) {
+                String kw = word(t, idx);
+                if (kw.equals("in")) {
+                    idx++;
+                    if (word(t, idx).equals("world")) idx++;
+                    ExprParser.Parsed wp = ExprParser.parseAtom(t, idx);
+                    worldExpr = wp.expression();
+                    idx = wp.end();
+                } else if (kw.equals("world")) {
+                    ExprParser.Parsed wp = ExprParser.parseAtom(t, idx + 1);
+                    worldExpr = wp.expression();
+                    idx = wp.end();
+                } else if (kw.equals("origin") || kw.equals("anchor")) {
+                    idx = parsePositionClause(t, idx + 1, origTarget, origPlace, oxyz, svOpts);
+                } else {
+                    throw new ParseException("неизвестный параметр save schematic: '" + t.get(idx).value() + "'");
+                }
+            }
+            return new Effects.SchematicAction(false, nameP.expression(),
+                    p1.place, p1.x, p1.y, p1.z, p2.place, p2.x, p2.y, p2.z,
+                    origTarget[0], origPlace[0], oxyz[0], oxyz[1], oxyz[2], worldExpr, null, "none", false);
+        } else {
+            expectWord(t, idx, "at");
+            idx++;
+            Set<String> psOpts = Set.of("in", "world", "rotate", "rotation", "mirror", "ignore_air", "ignore-air", "no_air", "no-air");
+            Target[] atTarget = new Target[1];
+            Expression[] atPlace = new Expression[1];
+            Expression[] xyz = new Expression[3];
+            idx = parsePositionClause(t, idx, atTarget, atPlace, xyz, psOpts);
+            Expression worldExpr = null;
+            Expression rotExpr = null;
+            String mirror = "none";
+            boolean ignoreAir = false;
+            while (idx < t.size()) {
+                String kw = word(t, idx);
+                switch (kw) {
+                    case "in" -> {
+                        idx++;
+                        if (word(t, idx).equals("world")) idx++;
+                        ExprParser.Parsed wp = ExprParser.parseAtom(t, idx);
+                        worldExpr = wp.expression();
+                        idx = wp.end();
+                    }
+                    case "world" -> {
+                        ExprParser.Parsed wp = ExprParser.parseAtom(t, idx + 1);
+                        worldExpr = wp.expression();
+                        idx = wp.end();
+                    }
+                    case "rotate", "rotation" -> {
+                        ExprParser.Parsed rp = ExprParser.parseAtom(t, idx + 1);
+                        rotExpr = rp.expression();
+                        idx = rp.end();
+                    }
+                    case "mirror" -> {
+                        if (idx + 1 >= t.size()) throw new ParseException("нужно: mirror none|x|z");
+                        mirror = word(t, idx + 1);
+                        idx += 2;
+                    }
+                    case "ignore_air", "ignore-air", "no_air", "no-air" -> {
+                        ignoreAir = true;
+                        idx++;
+                    }
+                    default -> throw new ParseException("неизвестный параметр paste schematic: '" + t.get(idx).value() + "'");
+                }
+            }
+            return new Effects.SchematicAction(true, nameP.expression(),
+                    atPlace[0], xyz[0], xyz[1], xyz[2], null, null, null, null,
+                    atTarget[0], null, null, null, null, worldExpr, rotExpr, mirror, ignoreAir);
+        }
     }
 }

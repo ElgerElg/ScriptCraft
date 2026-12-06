@@ -274,7 +274,7 @@ public sealed interface Target permits Target.Self, Target.Named, Target.LoopPla
         @Override
         public List<ServerPlayer> select(ExecutionContext ctx) {
             String prefix = ctx.variableName(rawPrefix);
-            var children = com.scriptcraft.script.variables.VariableStore.children(prefix);
+            var children = ctx.variableChildren(prefix);
             if (children.isEmpty()) {
                 return List.of();
             }

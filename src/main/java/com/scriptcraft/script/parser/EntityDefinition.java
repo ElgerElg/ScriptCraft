@@ -33,11 +33,46 @@ public record EntityDefinition(
         boolean pushable,
         boolean invulnerable,
         boolean gravity,
-        Map<String, String> particleBones
+        Map<String, String> particleBones,
+        float mountY
 ) {
+    public EntityDefinition(
+            String id,
+            @Nullable String displayName,
+            String ai,
+            @Nullable String model,
+            @Nullable String texture,
+            @Nullable String animation,
+            String idleAnimation,
+            String walkAnimation,
+            String attackAnimation,
+            String deathAnimation,
+            @Nullable String spawnAnimation,
+            float health,
+            float speed,
+            float damage,
+            float attackRange,
+            float followRange,
+            float width,
+            float height,
+            float scale,
+            boolean glow,
+            boolean nametag,
+            boolean pushable,
+            boolean invulnerable,
+            boolean gravity,
+            Map<String, String> particleBones
+    ) {
+        this(id, displayName, ai, model, texture, animation, idleAnimation, walkAnimation,
+                attackAnimation, deathAnimation, spawnAnimation, health, speed, damage,
+                attackRange, followRange, width, height, scale, glow, nametag, pushable,
+                invulnerable, gravity, particleBones, -999f);
+    }
+
     public static final String AI_HOSTILE = "hostile";
     public static final String AI_PASSIVE = "passive";
     public static final String AI_TURRET = "turret";
+    public static final String AI_VEHICLE = "vehicle";
     public static final String AI_NONE = "none";
 
     public String namespace() {
@@ -71,6 +106,7 @@ public record EntityDefinition(
             case "hostile", "monster", "boss", "aggressive", "enemy" -> AI_HOSTILE;
             case "passive", "mob", "wander", "animal", "friendly" -> AI_PASSIVE;
             case "turret", "tower", "sentry", "guard" -> AI_TURRET;
+            case "vehicle", "car", "mount", "drive", "ride" -> AI_VEHICLE;
             case "none", "prop", "static", "decor", "statue", "dummy", "false" -> AI_NONE;
             default -> null;
         };

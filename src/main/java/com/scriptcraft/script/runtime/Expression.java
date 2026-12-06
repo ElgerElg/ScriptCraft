@@ -32,7 +32,8 @@ public interface Expression {
         SNEAKING, SPRINTING, SWIMMING, GLIDING, FLYING, ON_GROUND, SLEEPING,
         BLOCKING, BURNING, GLOWING, INVISIBLE, ALIVE, OP,
         LOCATION, ONLINE, SCREEN,
-        SKIN, SKIN_MODEL, SKIN_GLOW, CAPE
+        SKIN, SKIN_MODEL, SKIN_GLOW, CAPE,
+        SCALE, VISUAL_SCALE, VEHICLE, VEHICLE_SPEED, REACH, STEP_HEIGHT, GRAVITY
     }
 
     /** Число/логическое значение как есть. */
@@ -222,6 +223,18 @@ public interface Expression {
                     if (e instanceof com.scriptcraft.entity.ScriptFakeNpcEntity npc) yield npc.getSkinCape();
                     yield "";
                 }
+                case SCALE -> {
+                    EntityScaleData d = EntityScaleManager.get(e);
+                    yield (double) (d == null ? 1.0f : d.baseScale());
+                }
+                case VISUAL_SCALE -> (double) EntityScaleManager.visualScaleOf(e);
+                case VEHICLE -> e.getVehicle() != null ? VehicleManager.logicalVehicleId(e.getVehicle()) : null;
+                case VEHICLE_SPEED -> e.getVehicle() != null ? VehicleManager.currentVehicleSpeed(e.getVehicle()) * 20.0D : 0.0D;
+                case REACH -> p != null ? p.getAttributeValue(net.minecraftforge.common.ForgeMod.BLOCK_REACH.get()) : null;
+                case STEP_HEIGHT -> (double) e.getStepHeight();
+                case GRAVITY -> le != null
+                        ? le.getAttributeValue(net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get())
+                        : (e.isNoGravity() ? 0.0D : 0.08D);
             };
         }
 
@@ -708,8 +721,7 @@ public interface Expression {
                 return null;
             }
             String prefix = resolved.substring(0, resolved.length() - 3);
-            java.util.List<java.util.Map.Entry<String, Object>> entries =
-                    com.scriptcraft.script.variables.VariableStore.children(prefix);
+            java.util.List<java.util.Map.Entry<String, Object>> entries = ctx.variableChildren(prefix);
             if (entries.isEmpty()) {
                 return null;
             }
@@ -724,7 +736,7 @@ public interface Expression {
         public Object evaluate(ExecutionContext ctx) {
             String resolved = ctx.variableName(rawList);
             String prefix = resolved.endsWith("::*") ? resolved.substring(0, resolved.length() - 3) : resolved;
-            return (double) com.scriptcraft.script.variables.VariableStore.children(prefix).size();
+            return (double) ctx.variableChildren(prefix).size();
         }
     }
 
@@ -734,8 +746,7 @@ public interface Expression {
         public Object evaluate(ExecutionContext ctx) {
             String resolved = ctx.variableName(rawList);
             String prefix = resolved.endsWith("::*") ? resolved.substring(0, resolved.length() - 3) : resolved;
-            java.util.List<java.util.Map.Entry<String, Object>> entries =
-                    com.scriptcraft.script.variables.VariableStore.children(prefix);
+            java.util.List<java.util.Map.Entry<String, Object>> entries = ctx.variableChildren(prefix);
             if (entries.isEmpty()) {
                 return null;
             }
@@ -752,7 +763,7 @@ public interface Expression {
             Object want = needle.evaluate(ctx);
             Double wantNum = toNumber(want);
             String wantStr = toText(want);
-            for (java.util.Map.Entry<String, Object> e : com.scriptcraft.script.variables.VariableStore.children(prefix)) {
+            for (java.util.Map.Entry<String, Object> e : ctx.variableChildren(prefix)) {
                 Double vNum = toNumber(e.getValue());
                 if (wantNum != null && vNum != null) {
                     if (Double.compare(wantNum, vNum) == 0) return e.getKey();
@@ -772,7 +783,7 @@ public interface Expression {
             String prefix = resolved.endsWith("::*") ? resolved.substring(0, resolved.length() - 3) : resolved;
             String delim = toText(sep.evaluate(ctx));
             StringBuilder sb = new StringBuilder();
-            for (java.util.Map.Entry<String, Object> e : com.scriptcraft.script.variables.VariableStore.children(prefix)) {
+            for (java.util.Map.Entry<String, Object> e : ctx.variableChildren(prefix)) {
                 if (!sb.isEmpty()) sb.append(delim);
                 sb.append(toText(e.getValue()));
             }
@@ -1311,5 +1322,60 @@ public interface Expression {
             return Double.toString(d);
         }
         return String.valueOf(value);
+    }
+
+    /** Точка попадания последнего 3D raycast (raycast hit location). */
+    record RaycastHitLocation() implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            String hit = ctx.placeholder("ray_hit");
+            if (!"block".equals(hit) && !"entity".equals(hit)) {
+                return null;
+            }
+            try {
+                double x = Double.parseDouble(ctx.placeholder("ray_x"));
+                double y = Double.parseDouble(ctx.placeholder("ray_y"));
+                double z = Double.parseDouble(ctx.placeholder("ray_z"));
+                String dim = ctx.player() != null
+                        ? ctx.player().level().dimension().location().toString()
+                        : ctx.server().overworld().dimension().location().toString();
+                return new ScriptLocation(dim, x, y, z, 0f, 0f).encode();
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+    }
+
+    /** Чтение данных блока: block data <key> at <loc>. */
+    record BlockDataAt(Expression locExpr, Expression keyExpr) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            BlockStateHelper.LevelPos lp = BlockStateHelper.resolveBlockLocation(locExpr, ctx);
+            if (lp == null) return null;
+            String key = toText(keyExpr.evaluate(ctx));
+            return com.scriptcraft.world.BlockStorageManager.getData(lp.level(), lp.pos(), key);
+        }
+    }
+
+    /** Чтение слота инвентаря блока: slot <N> of block at <loc> / targeted block. */
+    record BlockSlotAt(Expression locExpr, Expression slotExpr) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            BlockStateHelper.LevelPos lp = BlockStateHelper.resolveBlockLocation(locExpr, ctx);
+            if (lp == null) return "minecraft:air";
+            Double n = toNumber(slotExpr.evaluate(ctx));
+            if (n == null) return "minecraft:air";
+            return com.scriptcraft.world.BlockStorageManager.getSlotItemId(lp.level(), lp.pos(), (int) Math.round(n));
+        }
+    }
+
+    /** Значение элемента на мировом 3D-экране: value of world screen <id> element <el>. */
+    record WorldScreenValue(Expression screenIdExpr, Expression elemIdExpr) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            String sid = toText(screenIdExpr.evaluate(ctx));
+            String eid = toText(elemIdExpr.evaluate(ctx));
+            return com.scriptcraft.screen.WorldScreenManager.getElementValue(sid, eid);
+        }
     }
 }

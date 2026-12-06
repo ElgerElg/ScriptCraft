@@ -1,5 +1,5 @@
 /*
- * ScriptCraft Docs v1.2.4 — полный двуязычный словарь примеров кода и синтаксиса (RU ↔ EN).
+ * ScriptCraft Docs v1.2.6 — полный двуязычный словарь примеров кода и синтаксиса (RU ↔ EN).
  * 100% литературный английский перевод всех комментариев и строк без транслитерации.
  */
 (function () {
@@ -9,6 +9,13 @@
   var SYNTAX_RU_WORDS = {
   "offline player": "оффлайн-игрок",
   "targeted block": "блок под прицелом",
+  "raycast hit entity": "сущность из raycast",
+  "raycast hit location": "точка попадания raycast",
+  "world_name": "имя_мира",
+  "schematic_name": "имя_схематики",
+  "screen_id": "id_экрана",
+  "vehicle_id": "id_транспорта",
+  "filter_block": "фильтр_блока",
   "target-entity": "целевая-сущность",
   "scrolling text": "бегущий текст",
   "section title": "заголовок раздела",

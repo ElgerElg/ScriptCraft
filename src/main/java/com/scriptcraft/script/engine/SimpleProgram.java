@@ -66,6 +66,11 @@ final class SimpleProgram implements ScriptProgram {
     }
 
     @Override
+    public List<com.scriptcraft.script.parser.RecipeDefinition> recipes() {
+        return parsed.recipes();
+    }
+
+    @Override
     public Set<String> commandNames() {
         return parsed.commands().keySet();
     }
@@ -151,6 +156,38 @@ final class SimpleProgram implements ScriptProgram {
             case NPC_CLICK, NPC_ATTACK -> {
                 String npc = ctx.placeholder("npc");
                 yield handlerFilter.equals("*") || handlerFilter.equals("any") || handlerFilter.equalsIgnoreCase(npc);
+            }
+            case WORLD_SCREEN_CLICK -> {
+                String scr = ctx.placeholder("screen");
+                String el = ctx.placeholder("element");
+                if (handlerFilter.equals("*") || handlerFilter.equals("any")) {
+                    yield true;
+                }
+                int colon = handlerFilter.indexOf('@');
+                if (colon >= 0) {
+                    String wantScr = handlerFilter.substring(0, colon).strip();
+                    String wantEl = handlerFilter.substring(colon + 1).strip();
+                    boolean scrOk = wantScr.isEmpty() || wantScr.equals("*") || wantScr.equalsIgnoreCase(scr);
+                    boolean elOk = wantEl.isEmpty() || wantEl.equals("*") || wantEl.equalsIgnoreCase(el);
+                    yield scrOk && elOk;
+                }
+                yield handlerFilter.equalsIgnoreCase(scr) || handlerFilter.equalsIgnoreCase(el);
+            }
+            case STEER, MOUNT, DISMOUNT -> {
+                if (handlerFilter.equals("*") || handlerFilter.equals("any")) {
+                    yield true;
+                }
+                String veh = ctx.placeholder("vehicle").toLowerCase(Locale.ROOT);
+                boolean matched = false;
+                for (String raw : handlerFilter.split(",")) {
+                    String want = raw.strip().toLowerCase(Locale.ROOT);
+                    if (want.isEmpty()) continue;
+                    if (want.equals(veh) || (!want.contains(":") && veh.endsWith(":" + want))) {
+                        matched = true;
+                        break;
+                    }
+                }
+                yield matched;
             }
             case LEFT_CLICK -> {
                 String blk = ctx.placeholder("block");

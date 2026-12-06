@@ -22,7 +22,8 @@ import java.util.Set;
  */
 public sealed interface EntityTarget permits EntityTarget.Players, EntityTarget.TargetedEntity,
         EntityTarget.InRadius, EntityTarget.Selector, EntityTarget.LastSpawned,
-        EntityTarget.ContextEntity, EntityTarget.NpcById {
+        EntityTarget.ContextEntity, EntityTarget.NpcById,
+        EntityTarget.RaycastHit, EntityTarget.VehicleOf {
 
     List<Entity> select(ExecutionContext ctx);
 
@@ -185,6 +186,39 @@ public sealed interface EntityTarget permits EntityTarget.Players, EntityTarget.
             } catch (CommandSyntaxException e) {
                 throw new ScriptRuntimeException(Messages.get("target.bad_selector", raw, e.getMessage()));
             }
+        }
+    }
+
+    /** Сущность, в которую попал последний 3D raycast (raycast hit entity). */
+    record RaycastHit() implements EntityTarget {
+        @Override
+        public List<Entity> select(ExecutionContext ctx) {
+            String uuidStr = ctx.placeholder("ray_entity_uuid");
+            if (uuidStr == null || uuidStr.isEmpty() || "<none>".equals(uuidStr)) {
+                return List.of();
+            }
+            try {
+                java.util.UUID id = java.util.UUID.fromString(uuidStr);
+                Entity e = EntityScaleManager.findEntityByUuid(ctx.server(), id);
+                return e != null && e.isAlive() ? List.of(e) : List.of();
+            } catch (IllegalArgumentException ignored) {
+                return List.of();
+            }
+        }
+    }
+
+    /** Транспорт или сущность, на которой сидит игрок (vehicle of player). */
+    record VehicleOf(Target target) implements EntityTarget {
+        @Override
+        public List<Entity> select(ExecutionContext ctx) {
+            List<Entity> out = new ArrayList<>();
+            for (ServerPlayer sp : target.select(ctx)) {
+                Entity veh = sp.getVehicle();
+                if (veh != null && veh.isAlive()) {
+                    out.add(veh);
+                }
+            }
+            return out;
         }
     }
 }

@@ -23,7 +23,8 @@ public final class ScriptScheduler {
 
     private record Task(int runAt, @Nullable String script, @Nullable UUID player, @Nullable UUID loopPlayer,
                         @Nullable CommandSourceStack source, List<ArgType> argTypes, List<Object> args,
-                        Map<String, String> placeholders, List<Map<String, Object>> frames, List<Action> actions) {
+                        Map<String, String> placeholders, List<Map<String, Object>> frames,
+                        List<Map<String, Object>> localVars, List<Action> actions) {
     }
 
     private ScriptScheduler() {
@@ -38,7 +39,7 @@ public final class ScriptScheduler {
         UUID loopId = ctx.loopPlayer() == null ? null : ctx.loopPlayer().getUUID();
         TASKS.add(new Task(ctx.server().getTickCount() + delay, ctx.script(), id, loopId,
                 ctx.source(), ctx.snapshotCommandArgTypes(), ctx.snapshotCommandArgs(),
-                ctx.snapshotPlaceholders(), ctx.snapshotFrames(), actions));
+                ctx.snapshotPlaceholders(), ctx.snapshotFrames(), ctx.snapshotLocalVarFrames(), actions));
     }
 
     /** script == null — снять все задачи (полная перезагрузка и остановка сервера). */
@@ -76,6 +77,7 @@ public final class ScriptScheduler {
             ctx.restoreCommandArguments(task.argTypes(), task.args());
             ctx.restorePlaceholders(task.placeholders());
             ctx.restoreFrames(task.frames(), server);
+            ctx.restoreLocalVarFrames(task.localVars());
             long prof = com.scriptcraft.script.ScriptProfiler.start();
             try {
                 Actions.runAll(task.actions(), ctx);

@@ -352,6 +352,16 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
             }
         }
 
+        if (def != null && def.inventoryRows() > 0 && !player.isShiftKeyDown()) {
+            if (!level.isClientSide && player instanceof net.minecraft.server.level.ServerPlayer sp) {
+                String invTitle = def.inventoryTitle() != null && !def.inventoryTitle().isBlank()
+                        ? def.inventoryTitle()
+                        : (def.displayName() != null ? def.displayName() : "Хранилище");
+                com.scriptcraft.world.BlockStorageManager.openInventory(sp, level, pos, def.inventoryRows(), invTitle);
+            }
+            return InteractionResult.sidedSuccess(level.isClientSide);
+        }
+
         if (def == null || !def.dynamic()) {
             return super.use(state, level, pos, player, hand, hit);
         }

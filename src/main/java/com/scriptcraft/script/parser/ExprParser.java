@@ -30,6 +30,9 @@ public final class ExprParser {
             {words("skin", "model"), Expression.Prop.SKIN_MODEL},
             {words("skin", "style"), Expression.Prop.SKIN_MODEL},
             {words("skin", "glow"), Expression.Prop.SKIN_GLOW},
+            {words("visual", "scale"), Expression.Prop.VISUAL_SCALE},
+            {words("vehicle", "speed"), Expression.Prop.VEHICLE_SPEED},
+            {words("step", "height"), Expression.Prop.STEP_HEIGHT},
             {words("active", "screen"), Expression.Prop.SCREEN},
             {words("current", "screen"), Expression.Prop.SCREEN},
             {words("open", "screen"), Expression.Prop.SCREEN},
@@ -138,6 +141,10 @@ public final class ExprParser {
             {words("skin"), Expression.Prop.SKIN},
             {words("cape"), Expression.Prop.CAPE},
             {words("cloak"), Expression.Prop.CAPE},
+            {words("scale"), Expression.Prop.SCALE},
+            {words("vehicle"), Expression.Prop.VEHICLE},
+            {words("reach"), Expression.Prop.REACH},
+            {words("gravity"), Expression.Prop.GRAVITY},
             {words("ip"), Expression.Prop.IP},
             {words("op"), Expression.Prop.OP},
             {words("x"), Expression.Prop.X},
@@ -672,6 +679,68 @@ public final class ExprParser {
             }
             Parsed b = parseAtom(t, a.end() + 1, strict);
             return new Parsed(new Expression.DistanceBetween(a.expression(), b.expression()), b.end());
+        }
+        // block data <key> at (targeted block | <loc>)
+        if (w.equals("block") && word(t, i + 1).equals("data") && i + 4 < t.size()) {
+            Parsed keyP = parsePrimaryAtom(t, i + 2, false);
+            if (word(t, keyP.end()).equals("at") || word(t, keyP.end()).equals("of")) {
+                int at = keyP.end() + 1;
+                if (word(t, at).equals("targeted") && word(t, at + 1).equals("block")) {
+                    return new Parsed(new Expression.BlockDataAt(new Expression.Look("loc-block"), keyP.expression()), at + 2);
+                }
+                if (word(t, at).equals("block") && word(t, at + 1).equals("at")) {
+                    Parsed loc = parseAtom(t, at + 2, strict);
+                    return new Parsed(new Expression.BlockDataAt(loc.expression(), keyP.expression()), loc.end());
+                }
+                Parsed loc = parseAtom(t, at, strict);
+                return new Parsed(new Expression.BlockDataAt(loc.expression(), keyP.expression()), loc.end());
+            }
+        }
+        // slot <N> of (targeted block | block at <loc>)
+        if (w.equals("slot") && i + 3 < t.size()) {
+            Parsed slotP = parseKeyBeforeOf(t, i + 1);
+            if (word(t, slotP.end()).equals("of")) {
+                int at = slotP.end() + 1;
+                if (word(t, at).equals("targeted") && word(t, at + 1).equals("block")) {
+                    return new Parsed(new Expression.BlockSlotAt(new Expression.Look("loc-block"), slotP.expression()), at + 2);
+                }
+                if (word(t, at).equals("block") && word(t, at + 1).equals("at")) {
+                    Parsed loc = parseAtom(t, at + 2, strict);
+                    return new Parsed(new Expression.BlockSlotAt(loc.expression(), slotP.expression()), loc.end());
+                }
+            }
+        }
+        // raycast hit location | entity | block | bone | distance
+        if (w.equals("raycast")) {
+            int nx = i + 1;
+            if (word(t, nx).equals("hit")) nx++;
+            String sub = word(t, nx);
+            if (sub.equals("location") || sub.equals("pos") || sub.equals("point")) {
+                return new Parsed(new Expression.RaycastHitLocation(), nx + 1);
+            }
+            if (sub.equals("entity")) {
+                return new Parsed(new Expression.EventValue("ray_entity"), nx + 1);
+            }
+            if (sub.equals("block")) {
+                return new Parsed(new Expression.EventValue("ray_block"), nx + 1);
+            }
+            if (sub.equals("bone") || sub.equals("zone") || sub.equals("part")) {
+                return new Parsed(new Expression.EventValue("ray_bone"), nx + 1);
+            }
+            if (sub.equals("face") || sub.equals("normal")) {
+                return new Parsed(new Expression.EventValue("ray_face"), nx + 1);
+            }
+            if (sub.equals("distance")) {
+                return new Parsed(new Expression.EventValue("ray_distance"), nx + 1);
+            }
+        }
+        // value of world screen <id> element <el>
+        if (w.equals("value") && word(t, i + 1).equals("of") && word(t, i + 2).equals("world") && word(t, i + 3).equals("screen")) {
+            Parsed scrP = parseAtom(t, i + 4, strict);
+            int cur = scrP.end();
+            if (word(t, cur).equals("element")) cur++;
+            Parsed elP = parseAtom(t, cur, strict);
+            return new Parsed(new Expression.WorldScreenValue(scrP.expression(), elP.expression()), elP.end());
         }
         // block at <loc> / targeted block / highest y at <loc> / highest block at <loc>
         if (w.equals("block") && word(t, i + 1).equals("at")) {
@@ -1224,6 +1293,9 @@ public final class ExprParser {
         }
         if (w.equals("last") && word(t, i + 1).equals("spawned") && word(t, i + 2).equals("entity's")) {
             return new OwnerMatch(null, new EntityTarget.LastSpawned(), i + 3, "last spawned entity's");
+        }
+        if (w.equals("raycast") && word(t, i + 1).equals("hit") && word(t, i + 2).equals("entity's")) {
+            return new OwnerMatch(null, new EntityTarget.RaycastHit(), i + 3, "raycast hit entity's");
         }
         return null;
     }

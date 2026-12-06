@@ -101,6 +101,14 @@ public enum ScriptEvent {
     NPC_ATTACK("npc attack", true, "attack npc", "hit npc", "left click npc"),
     /** Автодополнение команды по Tab (on tab complete [of /cmd]:). %command%, %args%, %position%, arg-1..N. */
     TAB_COMPLETE("tab complete", true, "tab completion", "command tab complete"),
+    /** Клик по интерактивному элементу мирового 3D-экрана (on world screen click ["id"]:). %screen%, %element%, %value%, %button%. */
+    WORLD_SCREEN_CLICK("world screen click", true, "click world screen", "world screen interact", "3d screen click"),
+    /** Управление транспортом WASD + Space сидя верхом (on steer ["vehicle_id"]:). %forward%, %sideways%, %jump%, %vehicle%, %vehicle_uuid%. */
+    STEER("steer", true, "vehicle steer", "player steer", "drive"),
+    /** Посадка верхом на сущность или блок (on mount ["vehicle_id"]:). Можно отменить. %vehicle%, %vehicle_uuid%. */
+    MOUNT("mount", true, "player mount", "enter vehicle", "ride"),
+    /** Высадка с транспорта или сиденья (on dismount ["vehicle_id"]:). Можно отменить. %vehicle%, %vehicle_uuid%. */
+    DISMOUNT("dismount", true, "player dismount", "exit vehicle", "leave vehicle"),
     /**
      * Скрипт загружен: старт сервера, /sc reload, /sc reload &lt;скрипт&gt;, /sc enable &lt;скрипт&gt;.
      * Срабатывает только у ЭТОГО скрипта (перезагрузка другого файла его не вызывает). Игрока в контексте нет.

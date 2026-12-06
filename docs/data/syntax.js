@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.2.4",
+  version: "1.2.6",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -6454,6 +6454,495 @@ command /gamemode <text>:
 		send "&eUsage: /gamemode <0|1|2|survival|creative|adventure>" to player`
     },
     since: "1.2.4", related: ["struct-command", "eff-gamemode", "cmd-reload"]
+  },
+  {
+    id: "screen-world-3d", category: "screen",
+    name: {
+      ru: "Мировые интерактивные 3D-экраны (In-World NanoVG Surfaces)",
+      en: "In-World Interactive 3D Screens (In-World NanoVG Surfaces)"
+    },
+    syntax: [
+      "create world screen \"<screen_id>\" at <X Y Z | targeted block | location | player> [in world <world_name>] [facing north|south|east|west|up|down] [yaw <deg>] [pitch <deg>] [size <W>x<H>] [resolution <RW>x<RH>] [distance <blocks>] [double_sided]:\n\t<box / text / button / toggle / slider / bar / image / slot ...>",
+      "update world screen \"<screen_id>\":\n\t<elements ...>",
+      "set text of world screen \"<screen_id>\" element \"<id>\" to <expr>",
+      "set value of world screen \"<screen_id>\" element \"<id>\" to <expr>",
+      "show|hide world screen \"<screen_id>\" element \"<id>\"",
+      "value of world screen \"<screen_id>\" element \"<id>\"",
+      "remove world screen \"<screen_id>\"   |   clear all world screens"
+    ],
+    desc: {
+      ru: "Отрисовывает полноценные сглаженные NanoVG/GUI панели (`box`, `text`, `button`, `toggle`, `slider`, `bar`, `image`, `slot` с поддержкой `hover_anim` и `idle_anim`) прямо на 3D-плоскостях в игровом мире без блокировки мыши! Все игроки поблизости видят один и тот же терминал в реальном времени, наводят прицел (с лазерным курсором на экране) и кликают ЛКМ/ПКМ без открытия меню:\n• **Точная проекция луча**: движок пересекает вектор взгляда игрока с повёрнутой 3D-плоскостью (`yaw`/`pitch` или `facing`), вычисляет пиксельные координаты на холсте `resolution <RW>x<RH>` и подсвечивает кнопки с плавной анимацией наведения.\n• **Мгновенная синхронизация контролов**: переключение `toggle` и перетаскивание/клик по `slider` автоматически рассылают новое состояние всем игрокам вокруг и вызывают `on world screen click` + `on gui change`.",
+      en: "Renders crisp NanoVG/GUI panels (`box`, `text`, `button`, `toggle`, `slider`, `bar`, `image`, `slot` with `hover_anim` and `idle_anim` support) directly onto 3D planes in the world without locking player movement or opening a modal GUI! Every nearby player sees the same live surface, aims with their crosshair (projecting a laser cursor dot onto the surface), and interacts with LMB/RMB:\n• **3D Ray-Plane Projection**: intersects the player's view ray with the rotated 3D quad (`yaw`/`pitch` or `facing`), maps the hit point to canvas pixels (`resolution <RW>x<RH>`), and drives smooth hover animations.\n• **Real-Time Multi-Player Sync**: clicking a `toggle` or `slider` updates its state across all nearby clients and fires `on world screen click` + `on gui change`."
+    },
+    example: {
+      ru: `# Интерактивный 3D-терминал шлюза прямо на стене в мире
+command /spawn_terminal:
+	set {_pos} to location of player ~~ vector(0, 1.8, 3)
+	create world screen "airlock_panel" at {_pos} yaw yaw of player size 3x2 resolution 360x240 distance 8 double_sided:
+		box at center 0, 0 size 340x220 color #DD0B1120 radius 12 outline #AA38BDF8
+		text "&b&lТЕРМИНАЛ ШЛЮЗА #04" at top 0, 16 align center scale 1.2 shadow true
+		text "lbl_state" "&7Статус: &aШлюз герметичен" at top 0, 38 align center
+		button "&aОткрыть гермоворота" id "btn_open" at center -76, 6 size 140x28 color #FF0284C7 hover_color #FF38BDF8 radius 6 hover_anim lift
+		toggle "Аварийная тревога" id "tgl_alarm" value false at center 76, 6 size 140x28
+		button "&cУдалить экран" id "btn_del" at bottom 0, -16 size 140x24 color #FF991B1B radius 6
+
+on world screen click "airlock_panel":
+	if "%element%" is "btn_open":
+		set text of world screen "airlock_panel" element "lbl_state" to "&eОткрыто игроком %player%!"
+	if "%element%" is "btn_del":
+		remove world screen "airlock_panel"`,
+      en: `# Interactive 3D airlock terminal projected directly in world space
+command /spawn_terminal:
+	set {_pos} to location of player ~~ vector(0, 1.8, 3)
+	create world screen "airlock_panel" at {_pos} yaw yaw of player size 3x2 resolution 360x240 distance 8 double_sided:
+		box at center 0, 0 size 340x220 color #DD0B1120 radius 12 outline #AA38BDF8
+		text "&b&lAIRLOCK TERMINAL #04" at top 0, 16 align center scale 1.2 shadow true
+		text "lbl_state" "&7Status: &aSealed" at top 0, 38 align center
+		button "&aOpen Blast Doors" id "btn_open" at center -76, 6 size 140x28 color #FF0284C7 hover_color #FF38BDF8 radius 6 hover_anim lift
+		toggle "Red Alert" id "tgl_alarm" value false at center 76, 6 size 140x28
+		button "&cRemove Screen" id "btn_del" at bottom 0, -16 size 140x24 color #FF991B1B radius 6
+
+on world screen click "airlock_panel":
+	if "%element%" is "btn_open":
+		set text of world screen "airlock_panel" element "lbl_state" to "&eOpened by %player%!"
+	if "%element%" is "btn_del":
+		remove world screen "airlock_panel"`
+    },
+    since: "1.2.6", related: ["event-world-screen-click", "eff-open-screen", "cond-v126-checks"]
+  },
+  {
+    id: "event-world-screen-click", category: "events",
+    name: {
+      ru: "Клик по мировому 3D-экрану (on world screen click)",
+      en: "In-World 3D Screen Click (on world screen click)"
+    },
+    syntax: [
+      "on world screen click:",
+      "on world screen click \"<screen_id>\":",
+      "on world screen click \"<screen_id>@<element_id>\":"
+    ],
+    desc: {
+      ru: "Срабатывает, когда игрок наводит прицел на интерактивный элемент мирового 3D-экрана (`button`, `toggle`, `slider`, либо элемент с `run`) и нажимает ЛКМ или ПКМ в пределах `distance`.\n• Доступные плейсхолдеры: `%screen%` — ID мирового экрана, `%element%` — ID элемента, `%button%` — текст на кнопке/переключателе, `%x%`, `%y%`, `%z%` — мировые координаты экрана.",
+      en: "Fires when a player aims at an interactive element on an in-world 3D screen (`button`, `toggle`, `slider`, or any element with `run`) and clicks LMB or RMB within `distance`.\n• Placeholders: `%screen%` — world screen ID, `%element%` — clicked element ID, `%button%` — label text, `%x%`, `%y%`, `%z%` — screen world coordinates."
+    },
+    example: {
+      ru: `on world screen click "shop_board":
+	if "%element%" is "buy_ammo":
+		give player arrow 16
+		send actionbar "&aКуплено 16 стрел на 3D-стенде!" to player`,
+      en: `on world screen click "shop_board":
+	if "%element%" is "buy_ammo":
+		give player arrow 16
+		send actionbar "&aPurchased 16 arrows from the 3D board!" to player`
+    },
+    since: "1.2.6", related: ["screen-world-3d", "event-gui-change"]
+  },
+  {
+    id: "expr-local-vars", category: "expressions",
+    name: {
+      ru: "Истинные локальные переменные и списки вызова ({_var} и {_list::*})",
+      en: "True Call-Scoped Local Variables & Lists ({_var} & {_list::*})"
+    },
+    syntax: [
+      "set {_<name>} to <expression>",
+      "add <value> to {_<list>::*}",
+      "loop {_<list>::*}:",
+      "size of {_<list>::*}   |   delete {_<name>}"
+    ],
+    desc: {
+      ru: "Любая переменная или список, имя которых начинается с нижнего подчёркивания (`{_dmg}`, `{_pos}`, `{_targets::*}`), являются **истинно локальными для текущего вызова**:\n• **Полная изоляция**: живут строго внутри текущего запуска события, команды или кадра функции (`function`). Даже если 20 игроков одновременно стреляют с `wait 5 ticks` или функция вызывает саму себя рекурсивно, у каждого вызова свой независимый кадр `{_...}`!\n• **Нулевая нагрузка на диск**: никогда не попадают в глобальный `variables.json`, автоматически сохраняются при приостановке на `wait` и мгновенно освобождаются по завершении блока.",
+      en: "Any variable or list whose name starts with an underscore (`{_dmg}`, `{_pos}`, `{_targets::*}`) is **strictly call-scoped**:\n• **Complete Isolation**: lives exclusively inside the current event execution, command run, or `function` stack frame. Even if 20 players trigger an event containing `wait 5 ticks` simultaneously or a function calls itself recursively, every invocation owns an independent `{_...}` frame!\n• **Zero Disk Overhead**: never touches `variables.json`, automatically survives `wait` continuations, and is garbage-collected as soon as the call finishes."
+    },
+    example: {
+      ru: `function DelayedCombo(p: player, baseDmg: number):
+	# {_total} изолирован внутри конкретного вызова функции даже через wait!
+	set {_total} to baseDmg * 1.5
+	send "&eПодготовка удара на %{_total}% ед..." to p
+	wait 10 ticks
+	send "&aУдар нанёс %{_total}% ед. урона!" to p`,
+      en: `function DelayedCombo(p: player, baseDmg: number):
+	# {_total} stays isolated to this exact call frame even across wait!
+	set {_total} to baseDmg * 1.5
+	send "&eCharging strike for %{_total}% dmg..." to p
+	wait 10 ticks
+	send "&aStrike dealt %{_total}% damage!" to p`
+    },
+    since: "1.2.6", related: ["eff-set-var", "struct-function", "struct-wait"]
+  },
+  {
+    id: "eff-raycast", category: "effects",
+    name: {
+      ru: "Универсальный 3D Raycast и анатомический хитскан по костям (raycast)",
+      en: "Universal 3D Raycast & Anatomical Hitbox Zone Detection (raycast)"
+    },
+    syntax: [
+      "raycast [from <eye of <entity> | <entity> | <X Y Z> | <location>>] [direction <vector | yaw <Y> pitch <P>>] [distance <N>] [ignore blocks] [ignore entities] [include fluids] [pass_through \"glass,tall_grass\"]",
+      "raycast hit entity   |   raycast hit location   |   raycast hit bone"
+    ],
+    desc: {
+      ru: "Мгновенно выпускает точный 3D-луч для огнестрельного оружия, лазеров, крюков-кошек, магии и проверок прямой видимости:\n• **Плейсхолдеры результата**: `%ray_hit%` (`\"entity\"`, `\"block\"` или `\"none\"`), `%ray_x%`, `%ray_y%`, `%ray_z%`, `%ray_distance%`, `%ray_block%`, `%ray_face%` (грань рикошета: `up`, `down`, `north`...), `%ray_entity%`, `%ray_entity_uuid%`.\n• **Зоны тела (`%ray_bone%`)**: автоматически вычисляет анатомическую зону попадания по сущности или игроку — `\"head\"` (хэдшот!), `\"body\"`, `\"left_arm\"`, `\"right_arm\"` или `\"legs\"`.\n• **Цель `raycast hit entity` и точка `raycast hit location`**: сразу передавайте поражённую цель в любые эффекты (`damage raycast hit entity by {_dmg}`, `push raycast hit entity...`, `spawn particle ... at raycast hit location`).",
+      en: "Fires an instant 3D raycast for hitscan firearms, lasers, grappling hooks, spells, and line-of-sight checks:\n• **Result Placeholders**: `%ray_hit%` (`\"entity\"`, `\"block\"`, or `\"none\"`), `%ray_x%`, `%ray_y%`, `%ray_z%`, `%ray_distance%`, `%ray_block%`, `%ray_face%` (hit surface normal: `up`, `down`, `north`...), `%ray_entity%`, `%ray_entity_uuid%`.\n• **Anatomical Hit Zones (`%ray_bone%`)**: automatically classifies where the ray struck the entity's bounding box — `\"head\"` (headshot!), `\"body\"`, `\"left_arm\"`, `\"right_arm\"`, or `\"legs\"`.\n• **Direct Target & Location**: use `raycast hit entity` and `raycast hit location` directly in any effect (`damage raycast hit entity by {_dmg}`, `spawn particle ... at raycast hit location`)."
+    },
+    example: {
+      ru: `on left click:
+	if held item of player is "gecko:pulse_carbine":
+		cancel event
+		raycast from eye of player distance 65 pass_through "glass,tall_grass"
+		if raycast hit entity:
+			set {_dmg} to 8
+			if "%ray_bone%" is "head":
+				set {_dmg} to 20
+				hitmarker for player crit color #FF3366
+			damage raycast hit entity by {_dmg}
+			spawn particle electric_spark at raycast hit location count 12 speed 0.1`,
+      en: `on left click:
+	if held item of player is "gecko:pulse_carbine":
+		cancel event
+		raycast from eye of player distance 65 pass_through "glass,tall_grass"
+		if raycast hit entity:
+			set {_dmg} to 8
+			if "%ray_bone%" is "head":
+				set {_dmg} to 20
+				hitmarker for player crit color #FF3366
+			damage raycast hit entity by {_dmg}
+			spawn particle electric_spark at raycast hit location count 12 speed 0.1`
+    },
+    since: "1.2.6", related: ["cond-v126-checks", "expr-local-vars", "hud-overlays-combat"]
+  },
+  {
+    id: "eff-vehicles-mount", category: "effects",
+    name: {
+      ru: "Посадка на блоки/сущности и физика вождения 3D-транспорта (make ride / drive vehicle)",
+      en: "Entity/Block Mounting & 3D Vehicle Driving Physics (make ride / drive vehicle)"
+    },
+    syntax: [
+      "make <player/entity> ride <entity | targeted block | block at X Y Z> [offset <Y>]",
+      "dismount <player/entity>   |   eject passengers of <entity>",
+      "drive vehicle [of <player>] speed <maxSpeed> [turn_speed <deg>] [step_height <blocks>]",
+      "vehicle of <player>   |   vehicle speed of <player>"
+    ],
+    desc: {
+      ru: "Позволяет сажать игроков и мобов на любые сущности, 3D-машины (`define entity` с `ai: vehicle` и высотой кресла `mount_y: 0.38`) или прямо на любые блоки (стулья, диваны, кресла пилота — невидимый носитель создаётся и удаляется автоматически!), а также управлять транспортом:\n• **`drive vehicle`**: встроенная аркадно-физическая модель автомобиля для события `on steer:` — плавный разгон и инерция, задний ход с естественной инверсией руля, торможение Пробелом, гравитация и заезд на ступени/плиты (`step_height`).\n• **`vehicle of player` и `vehicle speed of player`**: возвращают сущность транспорта (для запуска анимаций колёс `play geo animation \"drive\" on vehicle of player loop`) и текущую скорость в блоках/сек.",
+      en: "Mounts players or entities onto any entity, custom 3D vehicle (`define entity` with `ai: vehicle` and seat height `mount_y: 0.38`), or directly onto any block (chairs, sofas, cockpit seats — an invisible marker seat is spawned and cleaned up automatically!), and provides smooth vehicle physics:\n• **`drive vehicle`**: built-in arcade car physics designed for `on steer:` — smooth acceleration & coasting inertia, reverse gear with natural steering inversion, Spacebar handbrake, gravity, and curb/slab climbing (`step_height`).\n• **`vehicle of player` & `vehicle speed of player`**: access the ridden vehicle entity (e.g. `play geo animation \"drive\" on vehicle of player loop`) and its speed in blocks/sec."
+    },
+    example: {
+      ru: `# 1. Сесть на ступени как на стул по ПКМ пустой рукой
+on right click:
+	if "%block%" contains "stairs":
+		if held item of player is "minecraft:air":
+			make player ride targeted block offset 0.52
+
+# 2. Вождение 3D-машины Cyber Rover с нитро на Пробел
+on steer "gecko:cyber_rover":
+	set {_spd} to 0.8
+	if "%jump%" is "true":
+		set {_spd} to 1.25
+	drive vehicle of player speed {_spd} turn_speed 4.8 step_height 1.2`,
+      en: `# 1. Sit on any stairs block with an empty hand
+on right click:
+	if "%block%" contains "stairs":
+		if held item of player is "minecraft:air":
+			make player ride targeted block offset 0.52
+
+# 2. Drive the 3D Cyber Rover car with Spacebar nitro boost
+on steer "gecko:cyber_rover":
+	set {_spd} to 0.8
+	if "%jump%" is "true":
+		set {_spd} to 1.25
+	drive vehicle of player speed {_spd} turn_speed 4.8 step_height 1.2`
+    },
+    since: "1.2.6", related: ["event-steer-mount", "define-entity", "cond-v126-checks"]
+  },
+  {
+    id: "event-steer-mount", category: "events",
+    name: {
+      ru: "Вождение транспорта WASD + Пробел и посадка/высадка (on steer / on mount / on dismount)",
+      en: "Vehicle WASD + Space Steering & Mount/Dismount (on steer / on mount / on dismount)"
+    },
+    syntax: [
+      "on steer [\"<vehicle_id>\"]:",
+      "on mount [\"<vehicle_id>\"]:",
+      "on dismount [\"<vehicle_id>\"]:"
+    ],
+    desc: {
+      ru: "События полного контроля над транспортом, мехами, турелями и сиденьями:\n• **`on steer:`** — вызывается при нажатии клавиш движения сидя верхом: `%forward%` (`1.0` W, `-1.0` S), `%sideways%` (`1.0` A, `-1.0` D), `%jump%` (`true` при зажатом Пробеле), `%vehicle%` (ID транспорта), `%vehicle_uuid%`.\n• **`on mount:` и `on dismount:`** — посадка и высадка игрока (`cancel event` отменяет действие, например запрещая выходить из болида на ходу).",
+      en: "Events for controlling cars, mechs, turrets, and seats:\n• **`on steer:`** — fires while riding with live input axes: `%forward%` (`1.0` W, `-1.0` S), `%sideways%` (`1.0` A, `-1.0` D), `%jump%` (`true` while holding Space), `%vehicle%` (vehicle ID), `%vehicle_uuid%`.\n• **`on mount:` & `on dismount:`** — triggered when mounting or dismounting (`cancel event` prevents entering or exiting)."
+    },
+    example: {
+      ru: `on mount "gecko:cyber_rover":
+	send actionbar "&bДвигатель запущен! [WASD] — управление, [SPACE] — нитро" to player
+
+on dismount "gecko:cyber_rover":
+	if vehicle speed of player > 8:
+		cancel event
+		send actionbar "&cСбавьте скорость перед выходом из машины!" to player`,
+      en: `on mount "gecko:cyber_rover":
+	send actionbar "&bEngine online! [WASD] Drive, [SPACE] Nitro" to player
+
+on dismount "gecko:cyber_rover":
+	if vehicle speed of player > 8:
+		cancel event
+		send actionbar "&cSlow down before exiting the vehicle!" to player`
+    },
+    since: "1.2.6", related: ["eff-vehicles-mount", "define-entity"]
+  },
+  {
+    id: "eff-scale-hitbox-physics", category: "effects",
+    name: {
+      ru: "Масштаб (scale), раздельный визуал и хитбокс, дальность рук, гравитация и шаг",
+      en: "Scale, Separate Visual Size & Hitbox, Reach, Gravity & Step Height"
+    },
+    syntax: [
+      "set scale of <entity/players> to <N> [visual <V>] [hitbox <W>x<H>] [eye_height <E>]",
+      "set visual scale of <entity/players> to <V>",
+      "set hitbox of <entity/players> to <W>x<H> [eye_height <E>]",
+      "reset scale of <entity/players>   |   reset hitbox of <entity/players>",
+      "set reach of <players> to <blocks>   |   reset reach of <players>",
+      "set gravity of <entity/players> to <N>   |   reset gravity of <entity/players>",
+      "set step height of <entity/players> to <blocks>   |   reset step height of <entity/players>",
+      "scale of <entity>   |   visual scale of <entity>   |   reach of <player>   |   gravity of <entity>"
+    ],
+    desc: {
+      ru: "Управляет физическими габаритами и атрибутами игроков и любых сущностей с мгновенной синхронизацией на все клиенты:\n• **Общий или раздельный масштаб**: `set scale of player to 0.5` пропорционально уменьшает и 3D-модель, и хитбокс, и высоту глаз камеры (позволяя проходить в 1 блок!). А опции `visual <V>` и `hitbox <W>x<H>` позволяют задать **огромную визуальную модель босса (`visual 2.2`) при компактном хитбоксе (`hitbox 0.6x1.8`)**, чтобы игрок свободно проходил в двери!\n• **Физические атрибуты**: `set reach` меняет дальность ломания блоков и атаки, `set gravity` задаёт лунную гравитацию (`0.02`) или полную невесомость (`0`), а `set step height` позволяет зашагивать на целые блоки без прыжка.",
+      en: "Controls physical dimensions and movement attributes of players and any entities, synced live to all clients:\n• **Unified or Independent Visual & Hitbox**: `set scale of player to 0.5` scales the 3D model, physical bounding box, and camera eye height together (walking through 1-block gaps!). Optional `visual <V>` and `hitbox <W>x<H>` decouple model rendering from collision — e.g. a **2.2x giant visual avatar (`visual 2.2`) with a normal `0.6x1.8` hitbox** that still fits through standard doors!\n• **Physics Attributes**: `set reach` modifies block & attack range, `set gravity` enables moon gravity (`0.02`) or zero-G (`0`), and `set step height` lets players walk straight up full blocks."
+    },
+    example: {
+      ru: `# 1. Мини-лилипут 0.45x (проходит в щели высотой 1 блок!)
+set scale of player to 0.45
+
+# 2. Крупный визуал 2.2x, но стандартный хитбокс 0.6x1.8 для прохода в двери
+set scale of player to 1.0 visual 2.2 hitbox 0.6x1.8 eye_height 1.62
+
+# 3. Титан с дальностью рук 9 блоков и лунной гравитацией
+set reach of player to 9
+set gravity of player to 0.025
+set step height of player to 1.5
+
+# 4. Сброс всех модификаторов к норме
+reset scale of player
+reset reach of player
+reset gravity of player
+reset step height of player`,
+      en: `# 1. Tiny 0.45x player (walks through 1-block tunnels!)
+set scale of player to 0.45
+
+# 2. Giant 2.2x visual model with standard 0.6x1.8 hitbox so doors still work
+set scale of player to 1.0 visual 2.2 hitbox 0.6x1.8 eye_height 1.62
+
+# 3. Titan reach (9 blocks), moon gravity, and 1.5-block auto-step
+set reach of player to 9
+set gravity of player to 0.025
+set step height of player to 1.5
+
+# 4. Restore defaults
+reset scale of player
+reset reach of player
+reset gravity of player
+reset step height of player`
+    },
+    since: "1.2.6", related: ["eff-vehicles-mount", "eff-raycast"]
+  },
+  {
+    id: "eff-fill-schematics", category: "effects",
+    name: {
+      ru: "Массовая заливка/замена блоков (fill) и .nbt схематики (save / paste schematic)",
+      en: "Bulk Block Fill/Replace (fill) & .nbt Schematics (save / paste schematic)"
+    },
+    syntax: [
+      "fill from <X1 Y1 Z1 | loc1> to <X2 Y2 Z2 | loc2> [in world <world_name>] with <block> [replacing <filter_block>] [hollow | outline]",
+      "save schematic \"<schematic_name>\" from <pos1> to <pos2> [in world <world_name>] [origin <pos | player>]",
+      "paste schematic \"<schematic_name>\" at <pos | player> [in world <world_name>] [rotate 0|90|180|270] [mirror none|x|z] [ignore_air]"
+    ],
+    desc: {
+      ru: "Высокопроизводительный движок регенерации арен, разрушаемости и процедурной генерации данжей из покомнатных заготовок:\n• **`fill`** — мгновенно заполняет до 2 000 000 блоков без пересчёта редстоун-соседей: поддерживает фильтр точечной замены `replacing <блок>` (например заменить только `lava` на `obsidian`), полые коробки `hollow` и каркасы `outline`.\n• **`save schematic` и `paste schematic`** — сохраняет постройки (включая кастомные блоки `define block` и NBT блок-сущностей!) в сжатые файлы `scriptcraft/schematics/<имя>.nbt` и вставляет их в любую точку с поворотом на `0`/`90`/`180`/`270` градусов, зеркалированием `mirror x|z` и флагом `ignore_air`.",
+      en: "High-speed world editing and structure engine for arena resets, destructible stages, and procedural dungeon generation:\n• **`fill`** — updates up to 2,000,000 blocks cleanly using fast chunk flags: supports selective block replacement via `replacing <filter_block>` (e.g. turn all `lava` into `obsidian`), `hollow` shells, and `outline` wireframes.\n• **`save schematic` & `paste schematic`** — saves regions (including custom `define block` states and BlockEntity NBT!) into compressed `scriptcraft/schematics/<name>.nbt` files and pastes them anywhere with `0`/`90`/`180`/`270` rotation, `mirror x|z`, and `ignore_air`."
+    },
+    example: {
+      ru: `# 1. Массовая замена всей лавы вокруг на обсидиан + полый купол
+fill from -20 60 -20 to 20 80 20 with obsidian replacing lava
+fill from 0 64 0 to 12 72 12 with glass hollow
+
+# 2. Сохранение и мгновенная вставка арены с поворотом на 90°
+save schematic "duel_arena_1" from 100 64 100 to 140 85 140 origin 120 64 120
+paste schematic "duel_arena_1" at player rotate 90 ignore_air`,
+      en: `# 1. Bulk-replace all lava with obsidian + build a hollow glass box
+fill from -20 60 -20 to 20 80 20 with obsidian replacing lava
+fill from 0 64 0 to 12 72 12 with glass hollow
+
+# 2. Save and paste a duel arena rotated by 90 degrees
+save schematic "duel_arena_1" from 100 64 100 to 140 85 140 origin 120 64 120
+paste schematic "duel_arena_1" at player rotate 90 ignore_air`
+    },
+    since: "1.2.6", related: ["eff-dynamic-worlds", "cond-v126-checks", "eff-set-block"]
+  },
+  {
+    id: "eff-dynamic-worlds", category: "effects",
+    name: {
+      ru: "Динамические измерения на лету без перезапуска (create / unload / delete world)",
+      en: "Live Dynamic Dimensions Without Restart (create / unload / delete world)"
+    },
+    syntax: [
+      "create world \"<world_name>\" [type void|flat|normal|nether|end] [seed <number>]",
+      "unload world \"<world_name>\"",
+      "delete world \"<world_name>\""
+    ],
+    desc: {
+      ru: "Создаёт, монтирует, выгружает и удаляет полноценные миры (`ServerLevel`) прямо во время работы сервера без рестарта — идеально для инстанс-данжей на группу, личных островов и временных арен мини-игр:\n• Типы генераторов: `void` (чистая пустота со стартовой платформой на `0, 64, 0` и мгновенной загрузкой), `flat` (суперплоский), `normal` (обычный мир), `nether`, `end`.\n• Созданные измерения автоматически сохраняются в `scriptcraft/worlds.json`, синхронизируются клиентам и готовы к `teleport player to location(0, 65, 0, \"scriptcraft:arena_1\")` в ту же миллисекунду! `delete world` безопасно эвакуирует игроков в обычный мир и стирает папку измерения с диска.",
+      en: "Creates, mounts, unloads, and deletes full Minecraft dimensions (`ServerLevel`) at runtime with zero server restart — built for party dungeons, personal skyblock islands, and temporary minigame instances:\n• Generator types: `void` (instant empty void with a starter stone block at `0, 64, 0`), `flat`, `normal`, `nether`, `end`.\n• Worlds persist in `scriptcraft/worlds.json`, sync live to connected clients, and accept `teleport player to location(0, 65, 0, \"scriptcraft:arena_1\")` immediately! `delete world` safely evacuates players to Overworld spawn and removes the dimension folder from disk."
+    },
+    example: {
+      ru: `command /duel_instance:
+	set {_w} to "duel_%player%"
+	create world {_w} type void
+	paste schematic "duel_arena_1" at 0 64 0 in world {_w} ignore_air
+	teleport player to location(0.5, 66, 0.5, {_w})
+	send "&aИнстанс-арена &e%{_w}%&a создана!" to player`,
+      en: `command /duel_instance:
+	set {_w} to "duel_%player%"
+	create world {_w} type void
+	paste schematic "duel_arena_1" at 0 64 0 in world {_w} ignore_air
+	teleport player to location(0.5, 66, 0.5, {_w})
+	send "&aInstance dimension &e%{_w}%&a ready!" to player`
+    },
+    since: "1.2.6", related: ["eff-fill-schematics", "cond-v126-checks", "eff-teleport"]
+  },
+  {
+    id: "struct-define-recipe", category: "structures",
+    name: {
+      ru: "Кастомные рецепты крафта, печей и камнереза с горячим /sc reload (define recipe)",
+      en: "Custom Crafting, Smelting & Stonecutting Recipes with Hot /sc reload (define recipe)"
+    },
+    syntax: [
+      "define recipe <id>:\n\ttype: shaped | shapeless | smelting | blasting | smoking | campfire | stonecutting\n\tresult: \"[<count>] <item_id>\"\n\tshape: \"ABA\", \" B \", \" B \"\n\tkeys: A = \"minecraft:diamond\", B = \"#minecraft:planks\"\n\tingredients: \"<item_or_#tag>\", ...\n\txp: <number>\n\ttime: <ticks>"
+    ],
+    desc: {
+      ru: "Объявляет нативные рецепты Minecraft прямо в `.sc` скрипте (как для ванильных предметов и `#тегов`, так и для кастомных `define item` / `define block`) с **мгновенной горячей перезагрузкой по `/sc reload`**! Сервер пересобирает `RecipeManager` на лету и отправляет `ClientboundUpdateRecipesPacket` всем онлайн-игрокам — книга рецептов и JEI/REI обновляются без перезапуска мира.",
+      en: "Declares native Minecraft recipes directly inside `.sc` scripts (supporting vanilla items, `#tags`, and custom `define item` / `define block` IDs) with **instant hot-reload on `/sc reload`**! ScriptCraft updates `RecipeManager` in memory and broadcasts `ClientboundUpdateRecipesPacket` to all online players so the Recipe Book and JEI/REI refresh live without restarting."
+    },
+    example: {
+      ru: `namespace gecko
+
+# 1. Форменный крафт на верстаке 3x3
+define recipe pulse_carbine_craft:
+	type: shaped
+	result: "gecko:pulse_carbine"
+	shape: "IGI", "RDR", " S "
+	keys: I = "minecraft:iron_ingot", G = "minecraft:amethyst_shard", R = "minecraft:redstone", D = "minecraft:diamond", S = "minecraft:netherite_scrap"
+
+# 2. Выплавка в плавильной печи (100 тиков = 5 сек)
+define recipe scrap_from_chainmail:
+	type: blasting
+	input: "minecraft:chainmail_chestplate"
+	result: "2 minecraft:iron_ingot"
+	xp: 0.8
+	time: 100`,
+      en: `namespace gecko
+
+# 1. Shaped 3x3 crafting table recipe
+define recipe pulse_carbine_craft:
+	type: shaped
+	result: "gecko:pulse_carbine"
+	shape: "IGI", "RDR", " S "
+	keys: I = "minecraft:iron_ingot", G = "minecraft:amethyst_shard", R = "minecraft:redstone", D = "minecraft:diamond", S = "minecraft:netherite_scrap"
+
+# 2. Blast furnace recipe (100 ticks = 5 seconds)
+define recipe scrap_from_chainmail:
+	type: blasting
+	input: "minecraft:chainmail_chestplate"
+	result: "2 minecraft:iron_ingot"
+	xp: 0.8
+	time: 100`
+    },
+    since: "1.2.6", related: ["struct-define-item", "struct-define-block", "event-craft"]
+  },
+  {
+    id: "eff-block-data-inventory", category: "effects",
+    name: {
+      ru: "Постоянные данные и встроенные инвентари любых блоков (block data / open block inventory)",
+      en: "Persistent Block Data & Built-in Block Inventories (block data / open block inventory)"
+    },
+    syntax: [
+      "set block data \"<key>\" at <targeted block | X Y Z | location> to <expr>",
+      "block data \"<key>\" at <targeted block | X Y Z | location>",
+      "delete block data [\"<key>\"] at <targeted block | X Y Z | location>",
+      "open block inventory at <targeted block | X Y Z | location> [to <players>] [rows <1..6>] [named \"<title>\"]",
+      "set slot <0..53> of <targeted block | block at X Y Z> to [<count>] <item>",
+      "slot <0..53> of <targeted block | block at X Y Z>   |   clear block inventory at <pos>",
+      "define block <id>:\n\tinventory: <1..6>\n\tinventory_title: \"<title>\""
+    ],
+    desc: {
+      ru: "Превращает **абсолютно любой блок в мире** (как кастомный `define block` с опцией `inventory: 3`, так и любой ванильный блок по координатам!) в умное хранилище с постоянными данными и контейнером на `1..6` рядов:\n• **Сохранение на диск**: все ключи `block data` (владелец, PIN-код, заряд энергии, уровень генератора) и предметы в слотах автоматически сохраняются в `scriptcraft/variables/block_storage.json`.\n• **Авто-дроп при разрушении**: если блок сломан игроком или взорван крипером/ТНТ, все предметы из его инвентаря автоматически выпадают на землю, а `block data` очищается без утечек памяти!",
+      en: "Turns **any block in the world** (both custom `define block` definitions with `inventory: 3` and any vanilla block coordinates!) into a persistent smart machine with key-value data and a `1..6` row container:\n• **Disk Persistence**: all `block data` keys (owner, PIN code, stored energy, machine tier) and container items automatically save to `scriptcraft/variables/block_storage.json`.\n• **Automatic Drop & Cleanup**: when a block is mined or destroyed by an explosion, its stored items drop naturally into the world and its `block data` is wiped automatically!"
+    },
+    example: {
+      ru: `# 1. Кастомный блок-сейф со встроенным инвентарём на 3 ряда
+define block cyber_safe:
+	name: "&bКодовый сейф"
+	hardness: 4.0
+	inventory: 3
+	inventory_title: "&b&lСейф корпорации"
+
+# 2. Привязка владельца к любому поставленному сейфу и проверка доступа
+on place:
+	if "%block%" is "scriptcraft:cyber_safe":
+		set block data "owner" at location(%x%, %y%, %z%, "%world%") to "%uuid%"
+
+on right click:
+	if "%block%" is "scriptcraft:cyber_safe":
+		if block data "owner" at targeted block is not "%uuid%":
+			cancel event
+			send actionbar "&c🔒 Доступ запрещён! Это чужой сейф." to player`,
+      en: `# 1. Custom safe block with a built-in 3-row container
+define block cyber_safe:
+	name: "&bKeypad Safe"
+	hardness: 4.0
+	inventory: 3
+	inventory_title: "&b&lCorporate Vault"
+
+# 2. Bind owner UUID on placement and guard access on right-click
+on place:
+	if "%block%" is "scriptcraft:cyber_safe":
+		set block data "owner" at location(%x%, %y%, %z%, "%world%") to "%uuid%"
+
+on right click:
+	if "%block%" is "scriptcraft:cyber_safe":
+		if block data "owner" at targeted block is not "%uuid%":
+			cancel event
+			send actionbar "&c🔒 Access denied! Vault belongs to another player." to player`
+    },
+    since: "1.2.6", related: ["struct-define-block", "cond-v126-checks", "event-right-click"]
+  },
+  {
+    id: "cond-v126-checks", category: "conditions",
+    name: {
+      ru: "Проверки v1.2.6: raycast hit, is riding, world/schematic exists и block has data",
+      en: "v1.2.6 Conditions: raycast hit, is riding, world/schematic exists & block has data"
+    },
+    syntax: [
+      "if raycast hit [entity | block]:   |   if raycast missed:",
+      "if <player/entity> is [not] riding:",
+      "if world \"<world_name>\" exists:   |   if world \"<world_name>\" does not exist:",
+      "if schematic \"<schematic_name>\" exists:",
+      "if world screen \"<screen_id>\" exists:",
+      "if targeted block has data [\"<key>\"]:   |   if block at <loc> has no data \"<key>\":"
+    ],
+    desc: {
+      ru: "Набор условий для новых систем версии `1.2.6`: проверка попадания последнего 3D-луча (`raycast hit`, `raycast hit entity`, `raycast hit block`), нахождения игрока в транспорте или на сиденье (`player is riding`), существования динамического измерения, файла `.nbt` схематики или мирового 3D-экрана, а также наличия привязанных данных у блока (`has data`).",
+      en: "Conditions for `1.2.6` engine systems: check whether the last 3D raycast struck a target (`raycast hit`, `raycast hit entity`, `raycast hit block`), whether an entity/player is mounted (`player is riding`), whether a dynamic world, `.nbt` schematic, or 3D world screen exists, and whether a block holds custom data (`has data`)."
+    },
+    example: {
+      ru: `if player is riding:
+	send "&aВы за рулём: %vehicle of player%" to player
+if schematic "boss_room" exists:
+	if world "dungeon_1" does not exist:
+		create world "dungeon_1" type void`,
+      en: `if player is riding:
+	send "&aCurrently driving: %vehicle of player%" to player
+if schematic "boss_room" exists:
+	if world "dungeon_1" does not exist:
+		create world "dungeon_1" type void`
+    },
+    since: "1.2.6", related: ["eff-raycast", "eff-vehicles-mount", "eff-dynamic-worlds", "eff-block-data-inventory"]
   }
   ]
 };

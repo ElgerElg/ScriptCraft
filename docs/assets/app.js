@@ -1,5 +1,5 @@
 /*
- * ScriptCraft Docs v1.1.0 — общий код для всех страниц:
+ * ScriptCraft Docs v1.2.6 — общий код для всех страниц:
  * RU/EN строки, тема, скользящий индикатор вкладок (DesignBookmark Motion),
  * живой поиск с быстрым переходом, подсветка синтаксиса .sc/.toml и кнопки копирования.
  */
@@ -20,7 +20,7 @@
       "docs.eyebrow": "Справочник языка · v{v}",
       "docs.title": "Синтаксис ScriptCraft",
       "docs.sub": "Найдите нужную конструкцию, сравните варианты и скопируйте готовый пример.",
-      "search.ph": "Умный поиск или вопрос (лкм, гуи, скин, /gamemode…)",
+      "search.ph": "Умный поиск или вопрос (3d экран, raycast, машина, scale, {_var}…)",
       "search.ask_ai": "✦ Спросить ИИ-помощника: «{q}» →",
       "search.ex_matches": "Готовые шоукейсы по запросу:",
       "chips.all": "Сбросить",
@@ -65,7 +65,7 @@
       "docs.eyebrow": "Language reference · v{v}",
       "docs.title": "ScriptCraft syntax",
       "docs.sub": "Find any construct, compare syntax variants, and copy a ready-to-run snippet.",
-      "search.ph": "Smart search or ask (left click, gui, skin, /gamemode…)",
+      "search.ph": "Smart search or ask (world screen, raycast, vehicle, scale, {_var}…)",
       "search.ask_ai": "✦ Ask AI Assistant: “{q}” →",
       "search.ex_matches": "Matching showcase scripts:",
       "chips.all": "Reset",
@@ -110,7 +110,7 @@
 
   SC.lang = store("sc-lang") === "en" ? "en" : (store("sc-lang") === "ru" ? "ru" : "ru");
   SC.ver = function () {
-    return (window.SC_DOCS && window.SC_DOCS.syntax && window.SC_DOCS.syntax.version) || "1.2.4";
+    return (window.SC_DOCS && window.SC_DOCS.syntax && window.SC_DOCS.syntax.version) || "1.2.6";
   };
 
   SC.localizeSyntax = function (str) {

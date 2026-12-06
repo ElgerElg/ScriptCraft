@@ -1,0 +1,71 @@
+{
+  "format_version": 3,
+  "emote": {
+    "beginTick": 4,
+    "endTick": 40,
+    "stopTick": 44,
+    "isLoop": true,
+    "returnToTick": 4,
+    "nsfw": false,
+    "degrees": true,
+    "moves": [
+      {
+        "tick": 0,
+        "easing": "EASEOUTSINE",
+        "rightArm": {
+          "pitch": 0,
+          "yaw": 0,
+          "roll": 0
+        },
+        "leftArm": {
+          "pitch": 0,
+          "yaw": 0,
+          "roll": 0
+        },
+        "torso": {
+          "yaw": 0
+        }
+      },
+      {
+        "tick": 4,
+        "easing": "EASEOUTSINE",
+        "rightArm": {
+          "pitch": -88,
+          "yaw": -16,
+          "roll": 4
+        },
+        "leftArm": {
+          "pitch": -84,
+          "yaw": 34,
+          "roll": -6
+        },
+        "torso": {
+          "yaw": 14
+        },
+        "head": {
+          "yaw": -14
+        }
+      },
+      {
+        "tick": 40,
+        "easing": "LINEAR",
+        "rightArm": {
+          "pitch": -88,
+          "yaw": -16,
+          "roll": 4
+        },
+        "leftArm": {
+          "pitch": -84,
+          "yaw": 34,
+          "roll": -6
+        },
+        "torso": {
+          "yaw": 14
+        },
+        "head": {
+          "yaw": -14
+        }
+      }
+    ]
+  }
+}

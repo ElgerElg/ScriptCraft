@@ -60,7 +60,10 @@ public final class ExecutionContext {
             "loop-player", "loop-index", "loop-value", "loop-number",
             "targeted", "location", "tool", "nl", "newline",
             "prefix", "suffix", "group", "groups", "element",
-            "position", "tab-position", "tab_position", "root_command"
+            "position", "tab-position", "tab_position", "root_command",
+            "ray_hit", "ray_x", "ray_y", "ray_z", "ray_distance", "ray_block", "ray_face",
+            "ray_entity", "ray_entity_uuid", "ray_bone",
+            "forward", "sideways", "jump", "vehicle", "vehicle_uuid", "button"
     );
 
     private static final int MAX_EXPR_CACHE = 2048;
@@ -138,6 +141,8 @@ public final class ExecutionContext {
     private final List<Action> continuation = new java.util.ArrayList<>();
     /** Кадры параметров функций. Верхний кадр — текущий вызов. */
     private final ArrayDeque<Map<String, Object>> frames = new ArrayDeque<>();
+    /** Кадры истинных локальных переменных {_var} (нижний — корень события/команды, верхние — вызовы function). */
+    private final ArrayDeque<Map<String, Object>> localVarFrames = new ArrayDeque<>();
     private final ArrayDeque<Boolean> stopMarks = new ArrayDeque<>();
     private int functionDepth;
     /** cancel event — отменить отменяемое событие Forge (чат, ломание блока, урон...). */
@@ -154,6 +159,7 @@ public final class ExecutionContext {
         this.server = server;
         this.player = player;
         this.source = source;
+        this.localVarFrames.push(new LinkedHashMap<>());
         if (player != null) {
             variables.put("player", player.getGameProfile().getName());
             variables.put("uuid", player.getStringUUID());
@@ -373,11 +379,15 @@ public final class ExecutionContext {
 
     public void pushFrame(Map<String, Object> frame) {
         frames.push(frame);
+        localVarFrames.push(new LinkedHashMap<>());
     }
 
     public void popFrame() {
         if (!frames.isEmpty()) {
             frames.pop();
+        }
+        if (localVarFrames.size() > 1) {
+            localVarFrames.pop();
         }
     }
 
@@ -458,6 +468,38 @@ public final class ExecutionContext {
             stopMarks.push(false);
             functionDepth++;
         }
+    }
+
+    /** Копия всех кадров локальных переменных {_var} (включая корневой кадр события) для сохранения через wait. */
+    public List<Map<String, Object>> snapshotLocalVarFrames() {
+        List<Map<String, Object>> out = new java.util.ArrayList<>(localVarFrames.size());
+        var it = localVarFrames.descendingIterator();
+        while (it.hasNext()) {
+            out.add(new LinkedHashMap<>(it.next()));
+        }
+        return out;
+    }
+
+    public void restoreLocalVarFrames(@Nullable List<Map<String, Object>> saved) {
+        localVarFrames.clear();
+        if (saved == null || saved.isEmpty()) {
+            localVarFrames.push(new LinkedHashMap<>());
+            return;
+        }
+        for (Map<String, Object> frame : saved) {
+            localVarFrames.push(new LinkedHashMap<>(frame));
+        }
+    }
+
+    private Map<String, Object> activeLocalVars() {
+        if (localVarFrames.isEmpty()) {
+            localVarFrames.push(new LinkedHashMap<>());
+        }
+        return localVarFrames.peek();
+    }
+
+    public static boolean isCallLocal(String name) {
+        return name != null && name.startsWith("_");
     }
 
     public void requestWait(int ticks) {
@@ -549,11 +591,32 @@ public final class ExecutionContext {
     }
 
     public Object getVariable(String name) {
+        if (isCallLocal(name)) {
+            if (name.endsWith("::*")) {
+                return (double) VariableStore.childrenFromMap(activeLocalVars(), name.substring(0, name.length() - 3)).size();
+            }
+            return activeLocalVars().get(name);
+        }
         // {list::*} — сколько прямых индексов, а не одно значение.
         if (name.endsWith("::*")) {
             return (double) VariableStore.children(name.substring(0, name.length() - 3)).size();
         }
         return VariableStore.get(name);
+    }
+
+    public List<Map.Entry<String, Object>> variableChildren(String prefix) {
+        if (isCallLocal(prefix)) {
+            return VariableStore.childrenFromMap(activeLocalVars(), prefix);
+        }
+        return VariableStore.children(prefix);
+    }
+
+    public void deleteVariableChildren(String prefix) {
+        if (isCallLocal(prefix)) {
+            VariableStore.deleteChildrenFromMap(activeLocalVars(), prefix);
+            return;
+        }
+        VariableStore.deleteChildren(prefix);
     }
 
     /** Плейсхолдер, если он задан в этом запуске, иначе null. */
@@ -567,10 +630,22 @@ public final class ExecutionContext {
     }
 
     public void setVariable(String name, Object value) {
+        if (isCallLocal(name)) {
+            if (value == null) {
+                activeLocalVars().remove(name);
+            } else {
+                activeLocalVars().put(name, value);
+            }
+            return;
+        }
         VariableStore.set(name, value);
     }
 
     public void deleteVariable(String name) {
+        if (isCallLocal(name)) {
+            activeLocalVars().remove(name);
+            return;
+        }
         VariableStore.delete(name);
     }
 
