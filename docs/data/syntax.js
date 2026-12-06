@@ -6479,12 +6479,12 @@ command /gamemode <text>:
 command /spawn_terminal:
 	set {_pos} to location of player ~~ vector(0, 1.8, 3)
 	create world screen "airlock_panel" at {_pos} yaw yaw of player size 3x2 resolution 360x240 distance 8 double_sided:
-		box at center 0, 0 size 340x220 color #DD0B1120 radius 12 outline #AA38BDF8
-		text "&b&lТЕРМИНАЛ ШЛЮЗА #04" at top 0, 16 align center scale 1.2 shadow true
-		text "lbl_state" "&7Статус: &aШлюз герметичен" at top 0, 38 align center
-		button "&aОткрыть гермоворота" id "btn_open" at center -76, 6 size 140x28 color #FF0284C7 hover_color #FF38BDF8 radius 6 hover_anim lift
-		toggle "Аварийная тревога" id "tgl_alarm" value false at center 76, 6 size 140x28
-		button "&cУдалить экран" id "btn_del" at bottom 0, -16 size 140x24 color #FF991B1B radius 6
+		box at 0 0 size 340x220 anchor center color #DD0B1120 border #AA38BDF8 radius 12 layer 0
+		text "&b&lТЕРМИНАЛ ШЛЮЗА #04" at 0 16 anchor top align center scale 1.2 shadow layer 2
+		text "&7Статус: &aШлюз герметичен" at 0 38 anchor top align center id "lbl_state" layer 2
+		button "&aОткрыть гермоворота" at -76 6 size 140x28 anchor center bg #FF0284C7 radius 6 hover_anim lift id "btn_open" layer 2
+		toggle "Аварийная тревога" value false at 76 6 size 140x28 anchor center id "tgl_alarm" layer 2
+		button "&cУдалить экран" at 0 -16 size 140x24 anchor bottom bg #FF991B1B radius 6 id "btn_del" layer 2
 
 on world screen click "airlock_panel":
 	if "%element%" is "btn_open":
@@ -6495,12 +6495,12 @@ on world screen click "airlock_panel":
 command /spawn_terminal:
 	set {_pos} to location of player ~~ vector(0, 1.8, 3)
 	create world screen "airlock_panel" at {_pos} yaw yaw of player size 3x2 resolution 360x240 distance 8 double_sided:
-		box at center 0, 0 size 340x220 color #DD0B1120 radius 12 outline #AA38BDF8
-		text "&b&lAIRLOCK TERMINAL #04" at top 0, 16 align center scale 1.2 shadow true
-		text "lbl_state" "&7Status: &aSealed" at top 0, 38 align center
-		button "&aOpen Blast Doors" id "btn_open" at center -76, 6 size 140x28 color #FF0284C7 hover_color #FF38BDF8 radius 6 hover_anim lift
-		toggle "Red Alert" id "tgl_alarm" value false at center 76, 6 size 140x28
-		button "&cRemove Screen" id "btn_del" at bottom 0, -16 size 140x24 color #FF991B1B radius 6
+		box at 0 0 size 340x220 anchor center color #DD0B1120 border #AA38BDF8 radius 12 layer 0
+		text "&b&lAIRLOCK TERMINAL #04" at 0 16 anchor top align center scale 1.2 shadow layer 2
+		text "&7Status: &aSealed" at 0 38 anchor top align center id "lbl_state" layer 2
+		button "&aOpen Blast Doors" at -76 6 size 140x28 anchor center bg #FF0284C7 radius 6 hover_anim lift id "btn_open" layer 2
+		toggle "Red Alert" value false at 76 6 size 140x28 anchor center id "tgl_alarm" layer 2
+		button "&cRemove Screen" at 0 -16 size 140x24 anchor bottom bg #FF991B1B radius 6 id "btn_del" layer 2
 
 on world screen click "airlock_panel":
 	if "%element%" is "btn_open":

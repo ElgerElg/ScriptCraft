@@ -4105,12 +4105,12 @@ public final class ScriptParser {
             Map.entry("text", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "shadow", "marquee", "scroll_speed", "scroll-speed", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
-            Map.entry("button", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "layer", "id", "tooltip", "hover",
+            Map.entry("button", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "outline", "border_width", "border-width", "radius", "round", "shadow", "blur", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "layer", "id", "tooltip", "hover", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
             Map.entry("image", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "texture", "anchor", "color", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "frames", "fps", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
-            Map.entry("box", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "gradient", "to", "horizontal", "vertical", "border", "border_width", "border-width",
+            Map.entry("box", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "gradient", "to", "horizontal", "vertical", "border", "outline", "border_width", "border-width",
                     "radius", "shadow", "blur", "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run",
                     "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover"))),
@@ -4159,6 +4159,11 @@ public final class ScriptParser {
             case "text", "button", "image" -> {
                 main = quoted(t, 1);
                 idx = 2;
+                if (kind.equals("text") && t.size() > 2 && t.get(2).quoted()) {
+                    id = EffectPatterns.hudName(main);
+                    main = t.get(2).value();
+                    idx = 3;
+                }
             }
             case "entity", "player", "skin" -> {
                 entPlayerMode = !kind.equals("entity");
@@ -4331,10 +4336,21 @@ public final class ScriptParser {
             switch (opt) {
                 case "at" -> {
                     if (idx + 2 >= t.size()) throw new ParseException("нужно: at X Y");
-                    x = parseInt(t.get(idx + 1).value());
-                    y = parseInt(t.get(idx + 2).value());
-                    atSet = true;
-                    idx += 3;
+                    Anchor inlineAnchor = !t.get(idx + 1).quoted() ? Anchor.byName(t.get(idx + 1).value()) : null;
+                    if (inlineAnchor != null) {
+                        if (idx + 3 >= t.size()) throw new ParseException("нужно: at <anchor> X Y");
+                        anchor = inlineAnchor;
+                        anchorSet = true;
+                        x = parseInt(t.get(idx + 2).value());
+                        y = parseInt(t.get(idx + 3).value());
+                        atSet = true;
+                        idx += 4;
+                    } else {
+                        x = parseInt(t.get(idx + 1).value());
+                        y = parseInt(t.get(idx + 2).value());
+                        atSet = true;
+                        idx += 3;
+                    }
                 }
                 case "size", "texture" -> {
                     Matcher m = SIZE.matcher(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
@@ -4361,8 +4377,14 @@ public final class ScriptParser {
                     idx += 2;
                 }
                 case "shadow" -> {
-                    shadow = true;
-                    idx++;
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                        shadow = word(t, idx + 1).equals("true");
+                        idx += 2;
+                    } else {
+                        shadow = true;
+                        idx++;
+                    }
                 }
                 case "run", "function" -> {
                     ParsedScreenRun parsedRun = parseScreenRun(line, t, idx, opt.equals("function"));
@@ -4547,7 +4569,7 @@ public final class ScriptParser {
                     boxHoriz = false;
                     idx++;
                 }
-                case "border" -> {
+                case "border", "outline" -> {
                     boxBorder = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
                     styleChanged = true;
                     idx += 2;

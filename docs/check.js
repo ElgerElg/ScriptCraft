@@ -60,6 +60,10 @@ for (const x of docs.examples) {
   for (const b of x.blocks || []) {
     if (!isCode(b.code) || !isI18n(b.title) || !isText(b.lang)) err(x.id + ": плохой блок кода");
   }
+  for (const d of x.downloads || []) {
+    if (!isText(d.href) || !fs.existsSync(path.join(__dirname, d.href))) err(x.id + ": отсутствует файл скачивания " + d.href);
+    if (!isI18n(d.label)) err(x.id + ": нет label ru+en у скачивания");
+  }
   for (const r of x.related || []) if (!ids.has(r)) err(x.id + ": related " + r + " не найден");
 }
 

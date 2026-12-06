@@ -138,9 +138,9 @@ on right click:
 
 on mount "gecko:cyber_rover":
 	create hud "rover_dash" for player:
-		box at bottom 0, -48 size 190x34 color #CC0F172A radius 8 outline #8838BDF8
-		text "rover_spd" "&b⚡ SPEED: &f0 km/h" at bottom 0, -58 align center shadow true
-		text "rover_hint" "&7[W/A/S/D] Drive  •  &e[SPACE] Nitro" at bottom 0, -43 align center scale 0.8
+		box at 0 -48 size 190x34 anchor bottom color #CC0F172A border #8838BDF8 radius 8 layer 0
+		text "&b⚡ SPEED: &f0 km/h" at 0 -58 anchor bottom align center shadow id "rover_spd" layer 2
+		text "&7[W/A/S/D] Drive  •  &e[SPACE] Nitro" at 0 -43 anchor bottom align center scale 0.8 id "rover_hint" layer 2
 
 on dismount "gecko:cyber_rover":
 	remove hud "rover_dash" from player
@@ -176,14 +176,14 @@ command /garage:
 	# Place an interactive 3D NanoVG World Screen right in the world!
 	set {_panel_pos} to location of player ~~ vector(0, 1.8, 3.5)
 	create world screen "garage_terminal" at {_panel_pos} yaw yaw of player size 3x2 resolution 360x240 distance 10 double_sided:
-		box at center 0, 0 size 340x220 color #DD0B1120 radius 12 outline #AA38BDF8
-		text "&b&l⚡ CYBER GARAGE TERMINAL" at top 0, 16 align center scale 1.2 shadow true
-		text "ws_status" "&7Aim with your crosshair & click directly in 3D!" at top 0, 36 align center scale 0.85
-		button "&bSpawn Cyber Rover" id "btn_car" at center -78, -10 size 144x28 color #FF0284C7 hover_color #FF38BDF8 radius 6 hover_anim lift
-		button "&eGive Pulse Carbine" id "btn_gun" at center 78, -10 size 144x28 color #FFD97706 hover_color #FFFBBF24 radius 6 hover_anim lift
-		button "&dSpawn Target Dummy" id "btn_dummy" at center -78, 30 size 144x28 color #FF7C3AED hover_color #FFA78BFA radius 6 hover_anim lift
-		toggle "Low Gravity Arena" id "tgl_grav" value false at center 78, 30 size 144x28
-		button "&cClose 3D Terminal" id "btn_close" at bottom 0, -14 size 150x24 color #FF991B1B hover_color #FFEF4444 radius 6
+		box at 0 0 size 340x220 anchor center color #DD0B1120 border #AA38BDF8 radius 12 layer 0
+		text "&b&l⚡ CYBER GARAGE TERMINAL" at 0 16 anchor top align center scale 1.2 shadow layer 2
+		text "&7Aim with your crosshair & click directly in 3D!" at 0 36 anchor top align center scale 0.85 id "ws_status" layer 2
+		button "&bSpawn Cyber Rover" at -78 -10 size 144x28 anchor center bg #FF0284C7 radius 6 hover_anim lift id "btn_car" layer 2
+		button "&eGive Pulse Carbine" at 78 -10 size 144x28 anchor center bg #FFD97706 radius 6 hover_anim lift id "btn_gun" layer 2
+		button "&dSpawn Target Dummy" at -78 30 size 144x28 anchor center bg #FF7C3AED radius 6 hover_anim lift id "btn_dummy" layer 2
+		toggle "Low Gravity Arena" value false at 78 30 size 144x28 anchor center id "tgl_grav" layer 2
+		button "&cClose 3D Terminal" at 0 -14 size 150x24 anchor bottom bg #FF991B1B radius 6 id "btn_close" layer 2
 
 	send "&b[ScriptCraft 1.2.6] &fSpawned &bCyber Rover GT&f, issued &bPulse Carbine&f, and projected a &e3D World Screen&f!" to player
 

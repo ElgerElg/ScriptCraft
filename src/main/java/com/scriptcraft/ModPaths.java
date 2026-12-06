@@ -153,13 +153,21 @@ public final class ModPaths {
             if (!Files.exists(scripts()) && Files.isDirectory(oldScripts)) {
                 migrateOldScripts(oldScripts);
             }
-            if (!Files.exists(scripts())) {
+            Path stamp = root().resolve(".bundled_version");
+            String curVer = "1.2.6";
+            String prevVer = Files.isRegularFile(stamp) ? Files.readString(stamp, StandardCharsets.UTF_8).strip() : "";
+            boolean upgraded = !curVer.equals(prevVer);
+
+            if (!Files.exists(scripts()) || upgraded) {
                 Files.createDirectories(scripts());
                 copyDefaults("scripts/");
             }
-            if (!Files.exists(resources())) {
+            if (!Files.exists(resources()) || upgraded) {
                 Files.createDirectories(resources());
                 copyDefaults("resources/");
+            }
+            if (upgraded) {
+                Files.writeString(stamp, curVer, StandardCharsets.UTF_8);
             }
             ScriptPaths.migrateLegacyExtension();
         } catch (IOException e) {

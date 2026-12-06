@@ -7586,6 +7586,19 @@ command /bonus <text> <text>:
       ru: "Полноценная система кастомных скинов версии 1.2.4 без лимитов подписи Mojang: пресеты define skin, установка скинов по файлу из ресурсов, по прямой HTTPS-ссылке или по нику игрока, автосохранение в skins.json после перезахода и синхронизация для новых игроков, выбор модели Steve (4px) / Alex (3px), HD 128x128 полупрозрачные скины, наложение тактического РП-жилета поверх собственного лица игрока, свечение в темноте и интерактивное 3D-меню /skins.",
       en: "Complete v1.2.4 custom skin showcase without Mojang signature limits: define skin presets, setting skins by resource file, direct HTTPS URL, or player nickname, automatic persistence in skins.json across reconnects with full sync for newly joining players, Steve (4px) / Alex (3px) arm selection, 128x128 HD translucent skins, compositing an RP tactical vest layer over the player's own face, fullbright glow masks, custom capes, and an interactive /skins 3D wardrobe GUI."
     },
+    downloads: [
+      {
+        href: "assets/skins-resources.zip",
+        label: {
+          ru: "Скачать текстуры скинов и плащей (skins-resources.zip)",
+          en: "Download Skin & Cape Textures (skins-resources.zip)"
+        },
+        desc: {
+          ru: "HD 128×128 полупрозрачный скин, командир + маска свечения, слой РП-жилета и плащ — распакуйте в scriptcraft/resources/",
+          en: "HD 128×128 translucent skin, commander + glow mask, RP vest layer & cape — extract into scriptcraft/resources/"
+        }
+      }
+    ],
     blocks: [
       {
         lang: "sc",
@@ -7803,6 +7816,19 @@ function SkinApplyCustomInput(p: player):
       ru: "Полный шоукейс физики и 3D-интерактива версии 1.2.6 из комплекта мода (-vehicles_weapons.sc): управляемый спорткар Cyber Rover GT (ai: vehicle, 4 вращающихся колеса, фары _glowmask.png, вождение WASD + нитро на Пробел в on steer и цифровой спидометр HUD), 3D-карабин Pulse Carbine с раздельными анимациями от 1-го (GeckoLib) и 3-го лица (PlayerAnimator), пробивающим стекло 3D Raycast с 2.5x хэдшотами (%ray_bone% is \"head\"), локальными переменными {_var}, горячим крафтом define recipe и интерактивным 3D-терминалом гаража прямо в мире (create world screen)!",
       en: "Complete v1.2.6 physics & 3D interaction showcase bundled with the mod (-vehicles_weapons.sc): drivable Cyber Rover GT sports car (ai: vehicle, 4 spinning wheel bones, _glowmask.png LEDs, WASD + Spacebar nitro driving via on steer, and digital km/h HUD), 3D Pulse Carbine with dual 1st-person (GeckoLib) & 3rd-person (PlayerAnimator) animations, glass-piercing 3D Raycast with 2.5x headshots (%ray_bone% is \"head\"), true call-local {_var} variables, hot-reloaded define recipe crafting, and an interactive In-World 3D Garage Terminal (create world screen)!"
     },
+    downloads: [
+      {
+        href: "assets/vehicles-weapons-resources.zip",
+        label: {
+          ru: "Скачать 3D-ресурсы оружия и машины (vehicles-weapons-resources.zip)",
+          en: "Download 3D Weapon & Car Resources (vehicles-weapons-resources.zip)"
+        },
+        desc: {
+          ru: "2 модели .geo.json (Pulse Carbine + Cyber Rover), 2 файла .animation.json, 4 текстуры + _glowmask.png, 3 анимации от 3-го лица (PlayerAnimator) и звук выстрела .ogg — распакуйте в scriptcraft/resources/",
+          en: "2 .geo.json models (Pulse Carbine + Cyber Rover), 2 .animation.json files, 4 textures + _glowmask.png, 3 third-person PlayerAnimator clips & .ogg shot sound — extract into scriptcraft/resources/"
+        }
+      }
+    ],
     blocks: [
       {
         lang: "sc",
@@ -7895,11 +7921,11 @@ command /garage:
 	spawn geo entity "gecko:cyber_rover" at location of player ~~ vector(2.5, 0, 2.5)
 	set {_panel_pos} to location of player ~~ vector(0, 1.8, 3.5)
 	create world screen "garage_terminal" at {_panel_pos} yaw yaw of player size 3x2 distance 10 double_sided:
-		box at center 0, 0 size 340x220 color #DD0B1120 radius 12 outline #AA38BDF8
-		text "&b&l⚡ ТЕРМИНАЛ КИБЕР-ГАРАЖА" at top 0, 18 align center scale 1.2 shadow true
-		button "&bВызвать Cyber Rover" id "btn_car" at center -76, 0 size 142x28 color #FF0284C7 radius 6 hover_anim lift
-		toggle "Лунная гравитация" id "tgl_grav" value false at center 76, 0 size 142x28
-		button "&dВизуал Босса 2.2x (хитбокс 0.6x1.8)" id "btn_scale" at center 0, 42 size 296x26 color #FF7C3AED radius 6 hover_anim lift
+		box at 0 0 size 340x220 anchor center color #DD0B1120 border #AA38BDF8 radius 12 layer 0
+		text "&b&l⚡ ТЕРМИНАЛ КИБЕР-ГАРАЖА" at 0 18 anchor top align center scale 1.2 shadow layer 2
+		button "&bВызвать Cyber Rover" at -76 0 size 142x28 anchor center bg #FF0284C7 radius 6 hover_anim lift id "btn_car" layer 2
+		toggle "Лунная гравитация" value false at 76 0 size 142x28 anchor center id "tgl_grav" layer 2
+		button "&dВизуал Босса 2.2x (хитбокс 0.6x1.8)" at 0 42 size 296x26 anchor center bg #FF7C3AED radius 6 hover_anim lift id "btn_scale" layer 2
 
 on world screen click "garage_terminal":
 	if "%element%" is "btn_car":
@@ -7990,11 +8016,11 @@ command /garage:
 	spawn geo entity "gecko:cyber_rover" at location of player ~~ vector(2.5, 0, 2.5)
 	set {_panel_pos} to location of player ~~ vector(0, 1.8, 3.5)
 	create world screen "garage_terminal" at {_panel_pos} yaw yaw of player size 3x2 distance 10 double_sided:
-		box at center 0, 0 size 340x220 color #DD0B1120 radius 12 outline #AA38BDF8
-		text "&b&l⚡ CYBER GARAGE TERMINAL" at top 0, 18 align center scale 1.2 shadow true
-		button "&bDeploy Cyber Rover" id "btn_car" at center -76, 0 size 142x28 color #FF0284C7 radius 6 hover_anim lift
-		toggle "Moon Gravity" id "tgl_grav" value false at center 76, 0 size 142x28
-		button "&d2.2x Boss Visual (0.6x1.8 Hitbox)" id "btn_scale" at center 0, 42 size 296x26 color #FF7C3AED radius 6 hover_anim lift
+		box at 0 0 size 340x220 anchor center color #DD0B1120 border #AA38BDF8 radius 12 layer 0
+		text "&b&l⚡ CYBER GARAGE TERMINAL" at 0 18 anchor top align center scale 1.2 shadow layer 2
+		button "&bDeploy Cyber Rover" at -76 0 size 142x28 anchor center bg #FF0284C7 radius 6 hover_anim lift id "btn_car" layer 2
+		toggle "Moon Gravity" value false at 76 0 size 142x28 anchor center id "tgl_grav" layer 2
+		button "&d2.2x Boss Visual (0.6x1.8 Hitbox)" at 0 42 size 296x26 anchor center bg #FF7C3AED radius 6 hover_anim lift id "btn_scale" layer 2
 
 on world screen click "garage_terminal":
 	if "%element%" is "btn_car":
@@ -8006,12 +8032,12 @@ on world screen click "garage_terminal":
     ],
     notes: {
       ru: [
-        "Полный скрипт и все 3D-ресурсы (pulse_carbine.geo.json, cyber_rover.geo.json, _glowmask.png и 3 анимации PlayerAnimator) встроены в мод по умолчанию в scriptcraft/scripts/-vehicles_weapons.sc!",
-        "Включите его командой /sc enable vehicles_weapons и введите /garage в игре."
+        "Нажмите кнопку «Скачать 3D-ресурсы оружия и машины» выше и распакуйте архив vehicles-weapons-resources.zip в папку scriptcraft/resources/ (или просто обновите jar мода до 1.2.6 — новые примеры и ресурсы распаковываются автоматически!).",
+        "После распаковки выполните /sc reload resources, включите скрипт (/sc enable vehicles_weapons) и введите /garage в игре."
       ],
       en: [
-        "The full script and all 3D assets (pulse_carbine.geo.json, cyber_rover.geo.json, _glowmask.png, and 3 PlayerAnimator clips) ship built-in at scriptcraft/scripts/-vehicles_weapons.sc!",
-        "Enable it via /sc enable vehicles_weapons and run /garage in-game."
+        "Click 'Download 3D Weapon & Car Resources' above and extract vehicles-weapons-resources.zip into scriptcraft/resources/ (or simply update the mod jar to 1.2.6 — missing default examples and assets extract automatically!).",
+        "Run /sc reload resources, enable the script (/sc enable vehicles_weapons), and type /garage in-game."
       ]
     },
     related: ["screen-world-3d", "eff-raycast", "eff-vehicles-mount", "event-steer-mount", "eff-scale-hitbox-physics", "struct-define-recipe", "expr-local-vars"]
