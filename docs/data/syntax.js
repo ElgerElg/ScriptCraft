@@ -568,14 +568,17 @@ on gamemode change:
       "command /<name> <word> <type>:",
       "command /<name> <type> [type]:",
       "permission: <0-4 | LuckPerms node>",
+      "permission message: \"<text>\"",
+      "cooldown: <N seconds|minutes|hours|ticks|ms>",
+      "cooldown message: \"<text with %remaining time%>\"",
       "aliases: <name>, <name>",
       "arguments: <type>, [type]",
       "executable by: players | console | players and console",
       "auto tab complete: true | false"
     ],
     desc: {
-      ru: "Объявляет команду сервера. Слово без скобок — подкоманда (`command /bag take <text>:` → `/bag take <текст>`, `%arg-1%` — текст). `<тип>` — аргумент (можно не передавать, тогда `if arg-1 is not set:` сработает внутри команды!), `[тип]` — необязательный. Все типы аргументов и синонимы: `text` (`string`, `strings`), `player` (`online player`), `offline player` (`offlineplayer` — строго оффлайн-игроки из кэша сервера, которых сейчас нет в сети!), `integer` (`int`), `number` (`double`, `float`), `boolean` (`bool`), `date` (`time` — `today`, `tomorrow`, `yesterday`, `ГГГГ-ММ-ДД`), `world` (`dimension`), `item`. Без списка аргументов хвост строки — `%args%` (и одновременно слова доступны в `arg-1`, `arg-2`, ...). Заголовки в теле: `permission: <0-4>` или `permission: <узел>` (LuckPerms), `aliases: a, b`, `executable by: players | console | players and console`, `auto tab complete: true | false` (при `true` движок сам анализирует `if arg-N is ...`, списки `{list::*}` и права игрока в теле команды и предлагает варианты по Tab; при `false` все автоподсказки отключены). `/sc reload` пересобирает команды без перезапуска сервера.",
-      en: "Declares a server command. A bare word is a subcommand (`command /bag take <text>:` → `/bag take <text>`, `%arg-1%` is the text). `<type>` is a typed argument (if omitted by the player, `if arg-1 is not set:` runs cleanly inside the command), `[type]` is optional. All argument types & aliases: `text` (`string`, `strings`), `player` (`online player`), `offline player` (`offlineplayer` — strictly offline players from the server cache who are NOT currently online!), `integer` (`int`), `number` (`double`, `float`), `boolean` (`bool`), `date` (`time` — `today`, `tomorrow`, `yesterday`, `YYYY-MM-DD`), `world` (`dimension`), `item`. Without typed args, the rest of the line is `%args%` (and individual tokens are also populated into `arg-1`, `arg-2`, ...). Header options: `permission: <0-4>` or `permission: <node>` (LuckPerms), `aliases: a, b`, `executable by: players | console | players and console`, `auto tab complete: true | false` (when `true`, automatically infers Tab suggestions from `if arg-N` checks, `{list::*}` variables, and player permissions in the command body; when `false`, disables automatic suggestions). `/sc reload` rebuilds commands without restarting."
+      ru: "Объявляет команду сервера. Слово без скобок — подкоманда (`command /bag take <text>:` → `/bag take <текст>`, `%arg-1%` — текст). `<тип>` — аргумент (можно не передавать, тогда `if arg-1 is not set:` сработает внутри команды!), `[тип]` — необязательный. Внутри команды можно обращаться к отправителю через `player` **или алиас `sender`** (работает и для игрока, и для консоли в `send \"...\" to sender`!). Заголовки в теле: `permission: <0-4 | узел>`, `permission message: \"&cНет прав!\"` (отправляется при нехватке прав вместо скрытия команды), `cooldown: 20 seconds` (или `minutes`/`hours`/`ticks`/`ms`), `cooldown message: \"&cЖдите %remaining time%!\"` (доступны `%remaining time%` / `%remaining_seconds%`), `aliases: a, b`, `executable by: players | console | players and console`, `auto tab complete: true | false`. `/sc reload` пересобирает команды без перезапуска сервера.",
+      en: "Declares a server command. A bare word is a subcommand (`command /bag take <text>:` → `/bag take <text>`, `%arg-1%` is the text). `<type>` is a typed argument (if omitted, `if arg-1 is not set:` runs cleanly), `[type]` is optional. Inside a command, you can target the caller with `player` **or the `sender` alias** (works for both players and the server console in `send \"...\" to sender`!). Header options: `permission: <0-4 | node>`, `permission message: \"&cNo permission!\"` (sent to the caller instead of hiding the command), `cooldown: 20 seconds` (or `minutes`/`hours`/`ticks`/`ms`), `cooldown message: \"&cWait %remaining time%!\"` (`%remaining time%` / `%remaining_seconds%` available), `aliases: a, b`, `executable by: players | console | players and console`, `auto tab complete: true | false`. `/sc reload` rebuilds commands without restarting."
     },
     example: `# Простая команда со свободным хвостом %args%
 command /hello:
@@ -771,12 +774,16 @@ on kill:
     id: "struct-loop", category: "structures",
     name: { ru: "Цикл", en: "Loop" },
     syntax: [
-      "loop <target>:",
-      "loop {<name>::*}:"
+      "loop all players [in [world] <world>]:",
+      "loop all entities|mobs|living entities|items [in [world] <world>]:",
+      "loop entities|mobs|items in radius <N> of <center>:",
+      "loop blocks in radius <N> of <center> [sphere|cube|hollow]:",
+      "loop blocks from <loc1> to <loc2> [in [world] <world>]:",
+      "loop all worlds:   |   loop {<name>::*}:   |   loop <N> times:"
     ],
     desc: {
-      ru: "`loop <цель>:` — для каждого игрока. Внутри `loop-player` и `%loop-player%`. `loop {имя::*}:` — по прямым индексам списка: `%loop-index%` — ключ, `%loop-value%` — значение. `player` остаётся тем, кто вызвал скрипт. Каждый проход тратит шаги `maxScriptSteps`.",
-      en: "`loop <target>:` runs for every player. Inside: `loop-player` and `%loop-player%`. `loop {name::*}:` walks the direct indexes of a list: `%loop-index%` is the key, `%loop-value%` is the value. `player` stays whoever ran the script. Every pass costs `maxScriptSteps` steps."
+      ru: "Универсальный цикл по игрокам (`loop-player`), сущностям/мобам/дропам (`loop-entity`), блокам в радиусе или области (`loop-block`, `loop-location`, `%loop-x/y/z%`), всем загруженным мирам (`%loop-world%`), спискам `{имя::*}` (`%loop-index%`, `%loop-value%`) или числу повторений (`N times`). У `all players` и `all entities|mobs|items` можно указать `in [world] <мир>` (например `loop all players in minecraft:overworld:`); без мира перебираются все миры.",
+      en: "Universal loop over players (`loop-player`), entities/mobs/items (`loop-entity`), blocks in a radius or box region (`loop-block`, `loop-location`, `%loop-x/y/z%`), all loaded worlds (`%loop-world%`), `{list::*}` variables (`%loop-index%`, `%loop-value%`), or a count (`N times`). Both `all players` and `all entities|mobs|items` accept an optional `in [world] <world>` filter (e.g. `loop all players in minecraft:overworld:`); omitting it loops across all worlds."
     },
     example: `# Цикл по всем игрокам онлайн
 command /gather:
@@ -1566,7 +1573,11 @@ set player's level to 0`,
   {
     id: "eff-console-command", category: "effects",
     name: { ru: "Команда от консоли", en: "Console command" },
-    syntax: ["execute console command \"<command>\""],
+    syntax: [
+      "execute console command \"<command>\"",
+      "console command \"<command>\"",
+      "run console command \"<command>\""
+    ],
     desc: {
       ru: "Выполняет команду с правами **консоли** (`/` в начале не обязателен). Выключается `allowCommandEffects = false`. Не подставляйте сюда `%args%` в командах для обычных игроков. Из эффект-команд в чате — только операторам.",
       en: "Runs a command with **console** permissions (leading `/` optional). Disabled by `allowCommandEffects = false`. Never put `%args%` here in commands available to regular players. From chat effect commands — operators only."
@@ -1581,7 +1592,11 @@ command /day:
   {
     id: "eff-player-command", category: "effects",
     name: { ru: "Команда от игрока", en: "Make player run command" },
-    syntax: ["make <target> execute command \"<command>\""],
+    syntax: [
+      "make <target> execute command \"<command>\"",
+      "make <target> command \"<command>\"",
+      "make <target> run command \"<command>\""
+    ],
     desc: {
       ru: "Каждый игрок цели выполняет команду со своими правами. Выключается `allowCommandEffects = false`.",
       en: "Each target player runs the command with their own permissions. Disabled by `allowCommandEffects = false`."
@@ -6963,6 +6978,48 @@ if schematic "boss_room" exists:
 		create world "dungeon_1" type void`
     },
     since: "1.2.6", related: ["eff-raycast", "eff-vehicles-mount", "eff-dynamic-worlds", "eff-block-data-inventory"]
+  },
+  {
+    id: "expr-real-time", category: "expressions",
+    name: {
+      ru: "Реальное время и дата (сервер и клиент)",
+      en: "Real-World Date & Time (Server & Client)"
+    },
+    syntax: [
+      "formatted date [\"<pattern>\"]   |   formatted time [\"<pattern>\"]   |   formatted datetime [\"<pattern>\"]",
+      "real date | real time | real datetime | now formatted as \"<pattern>\"",
+      "real year | real month | real day | real hour | real minute | real second",
+      "%client_time% | %client_time_sec% | %client_date% | %client_datetime%"
+    ],
+    desc: {
+      ru: "Отформатированная реальная дата и время по часовому поясу **сервера** (выражения `formatted date`, `formatted time`, `formatted datetime`, `now formatted as \"dd.MM.yyyy HH:mm\"`, а также числа `real year/month/day/hour/minute/second`) и по локальному времени **клиента игрока** без сетевых пакетов в HUD, GUI и 3D-экранах (`%client_time%` → `21:50`, `%client_time_sec%` → `21:50:15`, `%client_date%` → `06.12.2026`, `%client_datetime%`).",
+      en: "Formatted real-world date & time in the **server's** timezone (`formatted date`, `formatted time`, `formatted datetime`, `now formatted as \"dd.MM.yyyy HH:mm\"`, plus numeric `real year/month/day/hour/minute/second`) and zero-packet **client local time** placeholders in HUD, GUI & 3D World Screens (`%client_time%` → `21:50`, `%client_time_sec%` → `21:50:15`, `%client_date%` → `06.12.2026`, `%client_datetime%`)."
+    },
+    example: {
+      ru: `# Серверное реальное время в чате и логах
+command /clock:
+	cooldown: 10 seconds
+	cooldown message: "&cПодождите ещё %remaining time%!"
+	send "&bСервер: &f%formatted datetime%" to sender
+	send "&7Свой формат: &e%now formatted as \"dd.MM HH:mm\"%" to sender
+
+# Локальное время клиента прямо в HUD (обновляется каждый кадр!)
+on join:
+	create hud "real_clock" for player:
+		text "&b🕒 %client_time_sec%  &7(%client_date%)" at 8 8 anchor top_right shadow`,
+      en: `# Server real-world time in chat & logs
+command /clock:
+	cooldown: 10 seconds
+	cooldown message: "&cWait %remaining time%!"
+	send "&bServer: &f%formatted datetime%" to sender
+	send "&7Custom format: &e%now formatted as \"dd.MM HH:mm\"%" to sender
+
+# Client local real-world clock in HUD (zero packets, live every frame!)
+on join:
+	create hud "real_clock" for player:
+		text "&b🕒 %client_time_sec%  &7(%client_date%)" at 8 8 anchor top_right shadow`
+    },
+    since: "1.2.9", related: ["struct-command", "hud-create"]
   }
   ]
 };

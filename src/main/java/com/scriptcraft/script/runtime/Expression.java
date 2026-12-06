@@ -976,6 +976,26 @@ public interface Expression {
                 }
                 case "motd" -> server.getMotd();
                 case "now" -> (double) (System.currentTimeMillis() / 1000L);
+                case "real_date", "real_time", "real_datetime", "real_fmt" -> {
+                    String defPat = switch (kind) {
+                        case "real_date" -> "dd.MM.yyyy";
+                        case "real_time" -> "HH:mm:ss";
+                        default -> "dd.MM.yyyy HH:mm:ss";
+                    };
+                    String pat = worldExpr != null ? toText(worldExpr.evaluate(ctx)).strip() : defPat;
+                    if (pat.isEmpty() || "<none>".equals(pat)) pat = defPat;
+                    try {
+                        yield java.time.ZonedDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern(pat));
+                    } catch (IllegalArgumentException e) {
+                        yield java.time.ZonedDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern(defPat));
+                    }
+                }
+                case "real_year" -> (double) java.time.LocalDate.now().getYear();
+                case "real_month" -> (double) java.time.LocalDate.now().getMonthValue();
+                case "real_day" -> (double) java.time.LocalDate.now().getDayOfMonth();
+                case "real_hour" -> (double) java.time.LocalTime.now().getHour();
+                case "real_minute" -> (double) java.time.LocalTime.now().getMinute();
+                case "real_second" -> (double) java.time.LocalTime.now().getSecond();
                 case "millis" -> (double) System.currentTimeMillis();
                 case "time", "time_hhmm", "day", "weather", "difficulty", "seed" -> {
                     net.minecraft.server.level.ServerLevel lvl = resolveWorld(ctx, worldExpr);

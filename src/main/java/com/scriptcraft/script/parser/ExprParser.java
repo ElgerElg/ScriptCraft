@@ -623,8 +623,34 @@ public final class ExprParser {
         if (w.equals("motd") || (w.equals("server") && word(t, i + 1).equals("motd"))) {
             return new Parsed(new Expression.ServerStat("motd", null), w.equals("server") ? i + 2 : i + 1);
         }
+        if (w.equals("now") && word(t, i + 1).equals("formatted") && word(t, i + 2).equals("as") && i + 3 < t.size()) {
+            Parsed pat = parseAtom(t, i + 3, strict);
+            return new Parsed(new Expression.ServerStat("real_fmt", pat.expression()), pat.end());
+        }
         if (w.equals("now") || w.equals("timestamp")) {
             return new Parsed(new Expression.ServerStat("now", null), i + 1);
+        }
+        if ((w.equals("formatted") || w.equals("real") || w.equals("server"))
+                && (word(t, i + 1).equals("date") || word(t, i + 1).equals("time") || word(t, i + 1).equals("datetime"))) {
+            String sub = word(t, i + 1);
+            int next = i + 2;
+            Expression pat = null;
+            if (next < t.size() && t.get(next).quoted()) {
+                pat = ScriptParser.expression(t.get(next));
+                next++;
+            } else if (word(t, next).equals("as") && next + 1 < t.size()) {
+                Parsed p = parseAtom(t, next + 1, strict);
+                pat = p.expression();
+                next = p.end();
+            }
+            return new Parsed(new Expression.ServerStat("real_" + sub, pat), next);
+        }
+        if (w.equals("real") && (word(t, i + 1).equals("year") || word(t, i + 1).equals("month") || word(t, i + 1).equals("day")
+                || word(t, i + 1).equals("hour") || word(t, i + 1).equals("minute") || word(t, i + 1).equals("second"))) {
+            return new Parsed(new Expression.ServerStat("real_" + word(t, i + 1), null), i + 2);
+        }
+        if (w.equals("remaining") && word(t, i + 1).equals("time")) {
+            return new Parsed(new Expression.EventValue("remaining_time"), i + 2);
         }
         if (w.equals("unix") && word(t, i + 1).equals("time")) {
             return new Parsed(new Expression.ServerStat("now", null), i + 2);

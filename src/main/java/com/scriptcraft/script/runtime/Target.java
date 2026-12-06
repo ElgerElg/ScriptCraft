@@ -30,7 +30,7 @@ import java.util.Set;
  * Синтаксис целей разбирает {@code TargetParser}; здесь только выполнение.
  */
 public sealed interface Target permits Target.Self, Target.Named, Target.LoopPlayer, Target.All,
-        Target.Targeted, Target.InRadius, Target.Selector, Target.Local, Target.VarList {
+        Target.InWorld, Target.Targeted, Target.InRadius, Target.Selector, Target.Local, Target.VarList {
 
     /** Сам выбор игроков (без учёта статистики). */
     List<ServerPlayer> select(ExecutionContext ctx);
@@ -114,6 +114,25 @@ public sealed interface Target permits Target.Self, Target.Named, Target.LoopPla
         @Override
         public List<ServerPlayer> select(ExecutionContext ctx) {
             return new ArrayList<>(ctx.server().getPlayerList().getPlayers());
+        }
+    }
+
+    /** all players in [world] <мир> — все онлайн-игроки в конкретном мире. */
+    record InWorld(Expression worldExpr) implements Target {
+        @Override
+        public List<ServerPlayer> select(ExecutionContext ctx) {
+            String raw = Expression.toText(worldExpr.evaluate(ctx)).strip();
+            if (raw.isEmpty() || "<none>".equals(raw)) {
+                return List.of();
+            }
+            List<ServerPlayer> out = new ArrayList<>();
+            for (ServerPlayer p : ctx.server().getPlayerList().getPlayers()) {
+                var rl = p.level().dimension().location();
+                if (rl.toString().equalsIgnoreCase(raw) || rl.getPath().equalsIgnoreCase(raw)) {
+                    out.add(p);
+                }
+            }
+            return out;
         }
     }
 

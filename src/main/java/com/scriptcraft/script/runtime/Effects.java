@@ -506,6 +506,10 @@ public final class Effects {
         @Override
         public void execute(ExecutionContext ctx) {
             Component message = Component.literal(Expression.toText(textExpr.evaluate(ctx)));
+            if (target instanceof Target.Self && ctx.player() == null && ctx.source() != null) {
+                ctx.source().sendSuccess(() -> message, false);
+                return;
+            }
             for (ServerPlayer p : target.resolve(ctx)) {
                 p.sendSystemMessage(message);
             }

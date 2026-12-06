@@ -43,6 +43,7 @@ public final class ExecutionContext {
             "speed", "bps", "compass_yaw", "yaw", "pitch", "cooldown",
             "durability", "max_durability", "client_x", "client_y", "client_z",
             "biome", "time_hhmm", "compass_dir", "held_item",
+            "client_time", "client_time_sec", "client_date", "client_datetime",
             "value", "max", "percent", "distance"
     );
 
@@ -57,7 +58,8 @@ public final class ExecutionContext {
             "clicked_entity", "clicked_entity_name", "clicked_player",
             "npc", "npc_name", "item", "amount", "from", "world", "gamemode",
             "sneaking", "sprinting", "key", "screen", "menu",
-            "loop-player", "loop-entity", "loop-entity-uuid", "loop-block", "loop-location", "loop-x", "loop-y", "loop-z", "loop-index", "loop-value", "loop-number",
+            "loop-player", "loop-entity", "loop-entity-uuid", "loop-block", "loop-location", "loop-x", "loop-y", "loop-z", "loop-world", "loop-index", "loop-value", "loop-number",
+            "remaining_time", "remaining_seconds",
             "targeted", "location", "tool", "nl", "newline",
             "prefix", "suffix", "group", "groups", "element",
             "position", "tab-position", "tab_position", "root_command",

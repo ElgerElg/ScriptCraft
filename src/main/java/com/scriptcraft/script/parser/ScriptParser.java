@@ -1219,13 +1219,25 @@ public final class ScriptParser {
         boolean players = true;
         boolean console = true;
         Boolean autoTabComplete = null;
+        long cooldownMs = 0L;
+        String cooldownMessage = null;
+        String permissionMessage = null;
         List<Line> actions = new ArrayList<>();
         int base = body.isEmpty() ? 0 : body.stream().mapToInt(Line::indent).min().orElse(0);
         for (Line line : body) {
             if (line.indent() == base && commandProperty(line.text())) {
                 applyCommandProperty(line, name, aliases, arguments);
                 String lowProp = line.text().toLowerCase(Locale.ROOT);
-                if (lowProp.startsWith("permission")) {
+                if (isPermissionMessageKey(lowProp)) {
+                    permissionMessage = unquotePropValue(line.text());
+                } else if (isCooldownMessageKey(lowProp)) {
+                    cooldownMessage = unquotePropValue(line.text());
+                } else if (lowProp.startsWith("cooldown:") || lowProp.startsWith("cooldown ")) {
+                    Long parsedCd = parseCooldownMs(line.text());
+                    if (parsedCd != null) {
+                        cooldownMs = parsedCd;
+                    }
+                } else if (lowProp.startsWith("permission")) {
                     Integer level = permissionValue(line);
                     if (level != null) {
                         permission = level;
@@ -1255,7 +1267,8 @@ public final class ScriptParser {
             }
         }
         CommandDefinition def = new CommandDefinition(name, permission, List.copyOf(aliases), List.copyOf(arguments),
-                players, console, parseActions(actions), currentFile, permissionNode, autoTabComplete);
+                players, console, parseActions(actions), currentFile, permissionNode, autoTabComplete,
+                cooldownMs, cooldownMessage, permissionMessage);
         commands.put(name, def);
         for (String alias : aliases) {
             commands.put(alias, def);
@@ -1281,9 +1294,59 @@ public final class ScriptParser {
         };
     }
 
+    private static boolean isPermissionMessageKey(String lower) {
+        return lower.startsWith("permission message:") || lower.startsWith("permission-message:")
+                || lower.startsWith("permission_message:");
+    }
+
+    private static boolean isCooldownMessageKey(String lower) {
+        return lower.startsWith("cooldown message:") || lower.startsWith("cooldown-message:")
+                || lower.startsWith("cooldown_message:");
+    }
+
+    private static String unquotePropValue(String lineText) {
+        int colon = lineText.indexOf(':');
+        String v = colon >= 0 ? lineText.substring(colon + 1).strip() : "";
+        if (v.length() >= 2 && v.startsWith("\"") && v.endsWith("\"")) {
+            v = v.substring(1, v.length() - 1);
+        }
+        return v;
+    }
+
+    @Nullable
+    private static Long parseCooldownMs(String lineText) {
+        int colon = lineText.indexOf(':');
+        String raw = (colon >= 0 ? lineText.substring(colon + 1) : lineText.substring("cooldown".length())).strip().toLowerCase(Locale.ROOT);
+        if (raw.isEmpty()) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^([0-9]+(?:\\.[0-9]+)?)\\s*([a-z]*)$").matcher(raw);
+        if (!m.matches()) return null;
+        double n;
+        try {
+            n = Double.parseDouble(m.group(1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (n < 0) return null;
+        String unit = m.group(2);
+        double mult = switch (unit) {
+            case "", "s", "sec", "secs", "second", "seconds" -> 1000.0;
+            case "ms", "millis", "millisecond", "milliseconds" -> 1.0;
+            case "t", "tick", "ticks" -> 50.0;
+            case "m", "min", "mins", "minute", "minutes" -> 60_000.0;
+            case "h", "hr", "hrs", "hour", "hours" -> 3_600_000.0;
+            case "d", "day", "days" -> 86_400_000.0;
+            default -> -1.0;
+        };
+        if (mult < 0) return null;
+        return Math.round(n * mult);
+    }
+
     private static boolean commandProperty(String text) {
         String l = text.toLowerCase(Locale.ROOT);
         return l.startsWith("permission:") || l.startsWith("permission ")
+                || isPermissionMessageKey(l)
+                || l.startsWith("cooldown:") || l.startsWith("cooldown ")
+                || isCooldownMessageKey(l)
                 || l.startsWith("aliases:") || l.startsWith("alias:")
                 || l.startsWith("arguments:") || l.startsWith("argument:")
                 || l.startsWith("executable by:") || l.startsWith("executable:")
@@ -1295,6 +1358,16 @@ public final class ScriptParser {
         String lower = text.toLowerCase(Locale.ROOT);
         int colon = text.indexOf(':');
         String value = colon >= 0 ? text.substring(colon + 1).strip() : "";
+        if (isPermissionMessageKey(lower) || isCooldownMessageKey(lower)) {
+            return;
+        }
+        if (lower.startsWith("cooldown")) {
+            if (parseCooldownMs(text) == null) {
+                error(line, "cooldown: e.g. 20 seconds, 5 minutes, 40 ticks",
+                        "cooldown: укажите длительность, например 20 seconds, 5 minutes, 40 ticks");
+            }
+            return;
+        }
         if (isAutoTabCompleteKey(lower)) {
             if (autoTabCompleteValue(line) == null) {
                 error(line, "auto tab complete: true or false",
@@ -1566,6 +1639,38 @@ public final class ScriptParser {
                         i = end;
                         continue;
                     }
+                    if (t.size() == 2 && word(t, 0).equals("all") && word(t, 1).equals("worlds")) {
+                        if (children.isEmpty()) {
+                            throw new ParseException("у 'loop all worlds' нет вложенных действий");
+                        }
+                        actions.add(new Actions.LoopWorlds(parseActions(children)));
+                        while (actionLines.size() < actions.size()) actionLines.add(line.number());
+                        i = end;
+                        continue;
+                    }
+                    if (t.size() >= 4 && word(t, 0).equals("blocks") && word(t, 1).equals("from")) {
+                        if (children.isEmpty()) {
+                            throw new ParseException("у 'loop blocks' нет вложенных действий");
+                        }
+                        ExprParser.Parsed p1 = ExprParser.parseAtom(t, 2);
+                        expectWord(t, p1.end(), "to");
+                        ExprParser.Parsed p2 = ExprParser.parseAtom(t, p1.end() + 1);
+                        int cur = p2.end();
+                        Expression wExpr = null;
+                        if (word(t, cur).equals("in") && cur + 1 < t.size()) {
+                            int wIdx = word(t, cur + 1).equals("world") ? cur + 2 : cur + 1;
+                            ExprParser.Parsed wp = ExprParser.parseAtom(t, wIdx);
+                            wExpr = wp.expression();
+                            cur = wp.end();
+                        }
+                        if (cur != t.size()) {
+                            throw new ParseException("лишние слова в loop blocks from ... to ...: '" + t.get(cur).value() + "'");
+                        }
+                        actions.add(new Actions.LoopBlocksRegion(p1.expression(), p2.expression(), wExpr, parseActions(children)));
+                        while (actionLines.size() < actions.size()) actionLines.add(line.number());
+                        i = end;
+                        continue;
+                    }
                     if (t.size() >= 4 && word(t, 0).equals("blocks")
                             && ((word(t, 1).equals("in") && word(t, 2).equals("radius")) || word(t, 1).equals("within"))) {
                         if (children.isEmpty()) {
@@ -1594,7 +1699,10 @@ public final class ScriptParser {
                         continue;
                     }
                     String firstLoopW = word(t, 0);
-                    if (firstLoopW.equals("entities") || firstLoopW.equals("mobs") || firstLoopW.equals("living")
+                    boolean isAllEntitiesLoop = firstLoopW.equals("all") && t.size() >= 2
+                            && (word(t, 1).equals("entities") || word(t, 1).equals("mobs")
+                            || word(t, 1).equals("living") || word(t, 1).equals("items") || word(t, 1).equals("dropped"));
+                    if (isAllEntitiesLoop || firstLoopW.equals("entities") || firstLoopW.equals("mobs") || firstLoopW.equals("living")
                             || firstLoopW.equals("items") || firstLoopW.equals("dropped")
                             || (firstLoopW.equals("other") && !word(t, 1).equals("players"))
                             || firstLoopW.startsWith("@e")) {

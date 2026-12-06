@@ -161,7 +161,7 @@ final class TargetParser {
             return null;
         }
         switch (w) {
-            case "player", "%player%" -> {
+            case "player", "%player%", "sender", "%sender%", "command-sender", "executor" -> {
                 return new Parsed(new Target.Self(), i + 1);
             }
             case "loop-player" -> {
@@ -188,6 +188,13 @@ final class TargetParser {
             return new Parsed(new Target.Selector(v), i + 1);
         }
         if (w.equals("all") && word(t, i + 1).equals("players")) {
+            if (word(t, i + 2).equals("in") && i + 3 < t.size()) {
+                int wIdx = word(t, i + 3).equals("world") ? i + 4 : i + 3;
+                if (wIdx < t.size()) {
+                    ExprParser.Parsed wp = ExprParser.parseAtom(t, wIdx);
+                    return new Parsed(new Target.InWorld(wp.expression()), wp.end());
+                }
+            }
             return new Parsed(new Target.All(), i + 2);
         }
         if (w.equals("targeted") && (word(t, i + 1).equals("entity") || word(t, i + 1).equals("block"))) {
@@ -271,6 +278,34 @@ final class TargetParser {
             String w = v.toLowerCase(Locale.ROOT);
             if (w.equals("loop-entity") || w.equals("loop_entity")) {
                 return new ParsedEntity(new EntityTarget.LoopEntity(), i + 1);
+            }
+            if (w.equals("all") && i + 1 < t.size()) {
+                String k1 = word(t, i + 1);
+                String allFilter = null;
+                int afterAll = i + 2;
+                if (k1.equals("entities")) {
+                    allFilter = "";
+                } else if (k1.equals("mobs")) {
+                    allFilter = "mobs";
+                } else if (k1.equals("items") || (k1.equals("dropped") && word(t, i + 2).equals("items"))) {
+                    allFilter = "items";
+                    if (k1.equals("dropped")) afterAll = i + 3;
+                } else if (k1.equals("living") && word(t, i + 2).equals("entities")) {
+                    allFilter = "living";
+                    afterAll = i + 3;
+                }
+                if (allFilter != null) {
+                    Expression wExpr = null;
+                    if (word(t, afterAll).equals("in") && afterAll + 1 < t.size()) {
+                        int wIdx = word(t, afterAll + 1).equals("world") ? afterAll + 2 : afterAll + 1;
+                        if (wIdx < t.size()) {
+                            ExprParser.Parsed wp = ExprParser.parseAtom(t, wIdx);
+                            wExpr = wp.expression();
+                            afterAll = wp.end();
+                        }
+                    }
+                    return new ParsedEntity(new EntityTarget.AllInWorld(wExpr, allFilter), afterAll);
+                }
             }
             if (w.equals("last") && word(t, i + 1).equals("spawned") && word(t, i + 2).equals("entity")) {
                 return new ParsedEntity(new EntityTarget.LastSpawned(), i + 3);

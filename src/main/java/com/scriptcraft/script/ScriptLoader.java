@@ -485,6 +485,38 @@ public final class ScriptLoader {
         fireScriptEvent(ScriptEvent.UNLOAD, f -> true, server);
     }
 
+    private static final java.util.Map<String, Long> COMMAND_COOLDOWNS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static void clearCommandCooldowns() {
+        COMMAND_COOLDOWNS.clear();
+    }
+
+    private static boolean hasCommandPermission(CommandDefinition def, CommandSourceStack source) {
+        if (def.permissionNode() != null && source.getEntity() instanceof ServerPlayer online
+                && !com.scriptcraft.script.runtime.Permissions.hasNode(online, def.permissionNode())) {
+            return false;
+        }
+        return def.permissionLevel() <= 0 || source.hasPermission(def.permissionLevel());
+    }
+
+    private static String formatRemainingMs(long ms) {
+        if (ms <= 0L) return "0s";
+        if (ms < 60_000L) {
+            double sec = ms / 1000.0;
+            return sec >= 10.0
+                    ? String.format(java.util.Locale.ROOT, "%.0fs", Math.ceil(sec))
+                    : String.format(java.util.Locale.ROOT, "%.1fs", sec);
+        }
+        long totalSec = (ms + 999L) / 1000L;
+        long h = totalSec / 3600L;
+        long m = (totalSec % 3600L) / 60L;
+        long s = totalSec % 60L;
+        if (h > 0) {
+            return m > 0 ? (h + "h " + m + "m " + s + "s") : (h + "h " + s + "s");
+        }
+        return s > 0 ? (m + "m " + s + "s") : (m + "m");
+    }
+
     /**
      * Можно ли этому источнику видеть команду. Команды, которой уже нет в скриптах,
      * остаются доступными: обработчик ответит «выключена».
@@ -501,16 +533,17 @@ public final class ScriptLoader {
         if (!player && !def.console()) {
             return false;
         }
-        if (def.permissionNode() != null && source.getEntity() instanceof ServerPlayer online
-                && !com.scriptcraft.script.runtime.Permissions.hasNode(online, def.permissionNode())) {
-            return false;
+        // Если у команды задан кастомный permission message — пропускаем в обработчик, чтобы отправить сообщение вместо vanilla "Unknown command"
+        if (def.permissionMessage() != null && !def.permissionMessage().isEmpty()) {
+            return true;
         }
-        return def.permissionLevel() <= 0 || source.hasPermission(def.permissionLevel());
+        return hasCommandPermission(def, source);
     }
 
     /** Запуск команды из скрипта. Возвращает результат для Brigadier (1 — успех). */
     public static int runCommand(String name, CommandSourceStack source, @Nullable String rawArgs,
                                  List<ArgType> types, List<Object> values) {
+        CommandDefinition def = program.command(name);
         ExecutionContext ctx = new ExecutionContext(source.getServer(), source.getPlayer(), source);
         if (types.isEmpty()) {
             ctx.setPlaceholder("args", rawArgs == null ? "" : rawArgs);
@@ -523,6 +556,41 @@ public final class ScriptLoader {
         } else {
             ctx.setCommandArguments(types, values);
         }
+        if (def != null) {
+            if (!hasCommandPermission(def, source)) {
+                String pMsg = def.permissionMessage();
+                if (pMsg != null && !pMsg.isEmpty()) {
+                    String formatted = ctx.format(pMsg);
+                    if (source.getPlayer() != null) {
+                        source.getPlayer().sendSystemMessage(net.minecraft.network.chat.Component.literal(formatted));
+                    } else {
+                        source.sendFailure(net.minecraft.network.chat.Component.literal(formatted));
+                    }
+                } else {
+                    Feedback.fail(source, "command.disabled", name);
+                }
+                return 0;
+            }
+            if (def.cooldownMs() > 0L && source.getEntity() instanceof ServerPlayer sp) {
+                long now = System.currentTimeMillis();
+                String cdKey = def.name() + ":" + sp.getUUID();
+                Long until = COMMAND_COOLDOWNS.get(cdKey);
+                if (until != null && until > now) {
+                    long remMs = until - now;
+                    String remStr = formatRemainingMs(remMs);
+                    String remSec = String.format(java.util.Locale.ROOT, "%.1f", remMs / 1000.0);
+                    ctx.setPlaceholder("remaining_time", remStr);
+                    ctx.setPlaceholder("remaining time", remStr);
+                    ctx.setPlaceholder("remaining_seconds", remSec);
+                    String rawCdMsg = (def.cooldownMessage() != null && !def.cooldownMessage().isEmpty())
+                            ? def.cooldownMessage()
+                            : "&cПодождите ещё %remaining time%!";
+                    sp.sendSystemMessage(net.minecraft.network.chat.Component.literal(ctx.format(rawCdMsg)));
+                    return 0;
+                }
+                COMMAND_COOLDOWNS.put(cdKey, now + def.cooldownMs());
+            }
+        }
         try {
             if (!program.runCommand(name, ctx)) {
                 // Скрипт выключен или команда удалена, но узел Brigadier остаётся до перезапуска.
@@ -532,7 +600,6 @@ public final class ScriptLoader {
             return 1;
         } catch (RuntimeException e) {
             String message = e.getMessage() == null ? e.toString() : e.getMessage();
-            CommandDefinition def = program.command(name);
             String errFile = ctx.script() != null && !ctx.script().isEmpty() ? ctx.script() : (def == null ? "" : def.file());
             noteRuntime(errFile, ctx.line(), message, source.getPlayer(), source.getServer());
             Feedback.fail(source, "command.error", name, message);

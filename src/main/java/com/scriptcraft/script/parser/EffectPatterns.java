@@ -944,7 +944,11 @@ final class EffectPatterns {
 
         // --- команды (выключаются allowCommandEffects = false)
         rule("execute console command %text%", c -> new Effects.ConsoleCommand(c.text(0)));
+        rule("run console command %text%", c -> new Effects.ConsoleCommand(c.text(0)));
+        rule("console command %text%", c -> new Effects.ConsoleCommand(c.text(0)));
         rule("make %target% execute command %text%", c -> new Effects.PlayerCommand(c.target(0), c.text(1)));
+        rule("make %target% run command %text%", c -> new Effects.PlayerCommand(c.target(0), c.text(1)));
+        rule("make %target% command %text%", c -> new Effects.PlayerCommand(c.target(0), c.text(1)));
     }
 
     private EffectPatterns() {

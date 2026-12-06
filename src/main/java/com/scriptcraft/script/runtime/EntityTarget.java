@@ -23,7 +23,7 @@ import java.util.Set;
 public sealed interface EntityTarget permits EntityTarget.Players, EntityTarget.TargetedEntity,
         EntityTarget.InRadius, EntityTarget.Selector, EntityTarget.LastSpawned,
         EntityTarget.ContextEntity, EntityTarget.NpcById,
-        EntityTarget.RaycastHit, EntityTarget.VehicleOf, EntityTarget.LoopEntity {
+        EntityTarget.RaycastHit, EntityTarget.VehicleOf, EntityTarget.LoopEntity, EntityTarget.AllInWorld {
 
     List<Entity> select(ExecutionContext ctx);
 
@@ -127,6 +127,40 @@ public sealed interface EntityTarget permits EntityTarget.Players, EntityTarget.
                 }
             }
             return new ArrayList<>(result);
+        }
+    }
+
+    /** all entities|mobs|living entities|items [in [world] <мир>] — все сущности в указанном мире или во всех мирах. */
+    record AllInWorld(@Nullable Expression worldExpr, String entityFilter) implements EntityTarget {
+        private boolean matches(Entity ent) {
+            if (ent == null || !ent.isAlive() || ent.isSpectator()) return false;
+            return switch (entityFilter) {
+                case "mobs" -> ent instanceof net.minecraft.world.entity.Mob;
+                case "living" -> ent instanceof net.minecraft.world.entity.LivingEntity;
+                case "items" -> ent instanceof net.minecraft.world.entity.item.ItemEntity;
+                default -> true;
+            };
+        }
+
+        @Override
+        public List<Entity> select(ExecutionContext ctx) {
+            if (ctx.server() == null) return List.of();
+            String filterWorld = worldExpr == null ? "" : Expression.toText(worldExpr.evaluate(ctx)).strip();
+            List<Entity> out = new ArrayList<>();
+            for (net.minecraft.server.level.ServerLevel lvl : ctx.server().getAllLevels()) {
+                if (!filterWorld.isEmpty() && !"<none>".equals(filterWorld)) {
+                    var rl = lvl.dimension().location();
+                    if (!rl.toString().equalsIgnoreCase(filterWorld) && !rl.getPath().equalsIgnoreCase(filterWorld)) {
+                        continue;
+                    }
+                }
+                for (Entity e : lvl.getAllEntities()) {
+                    if (matches(e)) {
+                        out.add(e);
+                    }
+                }
+            }
+            return out;
         }
     }
 

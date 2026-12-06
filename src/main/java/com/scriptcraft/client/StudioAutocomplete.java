@@ -351,6 +351,8 @@ public final class StudioAutocomplete {
         eff("add group \"$0\" to player", "add group \"<группа>\" to <цель>", "LuckPerms группа", "add remove set group grant revoke permission prefix suffix luckperms");
 
         // Мировые интерактивные 3D-экраны (In-World NanoVG Surfaces — v1.2.6)
+        eff("console command \"$0\"", "console command \"<команда>\"", "выполнить команду от консоли (сокр. от execute console command)", "console command execute run консоль команда");
+        eff("make player command \"$0\"", "make <цель> command \"<команда>\"", "выполнить команду от имени игрока (сокр. от make ... execute command)", "make player command execute run");
         eff("set block in radius $0 of block to air", "set block[s] in radius <R> of <центр> to <блок> [replacing ...] [cube|sphere|hollow]", "массово заменить блоки в радиусе от блока/игрока/локации", "set block blocks in radius of event-block sphere cube hollow");
         eff("break blocks in radius $0 of block naturally", "break block[s] in radius <R> of <центр> [naturally] [cube|sphere]", "сломать блоки в радиусе (как кирка 3x3)", "break block blocks in radius of event-block naturally");
         eff("create world screen \"$0\" at targeted block facing north size 3x2 resolution 360x240 distance 8 double_sided enter_anim pop:", "create world screen \"<id>\" at <X Y Z | лок | targeted block> [facing ...] [size WxH] [enter_anim ...]:", "создать интерактивный 3D NanoVG-экран прямо в мире", "create world 3d screen surface panel terminal мировой 3д экран панель enter_anim");
@@ -485,6 +487,9 @@ public final class StudioAutocomplete {
         expr("leash distance of player", "текущее натяжение поводка (блоки)", "leash distance stretch of player entity поводок");
         expr("leash holder of player", "кто держит поводок (ник/тип/block)", "leash holder owner of player entity поводок");
         expr("leash anchor of player", "локация крепления поводка", "leash anchor location of player entity поводок");
+        expr("formatted datetime", "реальная дата и время сервера (dd.MM.yyyy HH:mm:ss)", "formatted real date time datetime server clock");
+        expr("formatted date \"$0\"", "formatted date \"<формат>\"", "реальная дата сервера в нужном формате", "formatted real date now as");
+        expr("formatted time", "реальное время сервера (HH:mm:ss)", "formatted real time clock");
         expr("screen of player", "заголовок открытого экрана", "active open screen of player");
         expr("value of screen \"$0\" of player", "value of screen \"<id>\" of player", "значение input/slider/toggle", "value of screen element input");
         expr("number of all players", "онлайн сервера (число)", "number of all online players");
@@ -541,6 +546,11 @@ public final class StudioAutocomplete {
         ph("%gamemode%", "режим игры", "gamemode change");
         ph("%command%", "выполненная команда", "command");
         ph("%key%", "нажатая клавиша", "key key release key hold");
+        ph("%client_time%", "локальное реальное время клиента (HH:mm)", "client real time clock hud");
+        ph("%client_time_sec%", "локальное реальное время клиента с секундами (HH:mm:ss)", "client real time sec clock hud");
+        ph("%client_date%", "локальная реальная дата клиента (dd.MM.yyyy)", "client real date hud");
+        ph("%client_datetime%", "локальные дата и время клиента", "client real datetime hud");
+        ph("%remaining time%", "оставшееся время кулдауна команды", "remaining time cooldown command");
         ph("%screen%", "открытый GUI-экран", "screen open screen close key gui change");
         ph("%element%", "id изменённого контрола", "gui change");
         ph("%value%", "новое значение контрола", "gui change input slider toggle");

@@ -1085,6 +1085,94 @@ public final class Actions {
         }
     }
 
+    /** Цикл по всем загруженным мирам: loop all worlds: */
+    public record LoopWorlds(List<Action> body) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            if (ctx.server() == null) return;
+            String prevW = ctx.placeholder("loop-world");
+            String prevV = ctx.placeholder("loop-value");
+            String prevN = ctx.placeholder("loop-number");
+            int idx = 0;
+            try {
+                for (net.minecraft.server.level.ServerLevel lvl : ctx.server().getAllLevels()) {
+                    if (ctx.isStopped()) break;
+                    String id = lvl.dimension().location().toString();
+                    ctx.setPlaceholder("loop-world", id);
+                    ctx.setPlaceholder("loop-value", id);
+                    ctx.setPlaceholder("loop-number", Integer.toString(++idx));
+                    runAll(body, ctx);
+                }
+            } finally {
+                ctx.setPlaceholder("loop-world", prevW);
+                ctx.setPlaceholder("loop-value", prevV);
+                ctx.setPlaceholder("loop-number", prevN);
+            }
+        }
+    }
+
+    /** Цикл по прямоугольной области блоков: loop blocks from <p1> to <p2> [in [world] <мир>]: */
+    public record LoopBlocksRegion(
+            Expression p1Expr,
+            Expression p2Expr,
+            @Nullable Expression worldExpr,
+            List<Action> body
+    ) implements Action {
+        private static final int MAX_BLOCKS = 32768;
+
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            ScriptLocation l1 = Places.tryResolveLocation(p1Expr, ctx);
+            ScriptLocation l2 = Places.tryResolveLocation(p2Expr, ctx);
+            if (l1 == null || l2 == null) return;
+            net.minecraft.server.level.ServerLevel level = Places.level(ctx.server(), l1);
+            if (worldExpr != null) {
+                String wRaw = Expression.toText(worldExpr.evaluate(ctx)).strip();
+                for (net.minecraft.server.level.ServerLevel lvl : ctx.server().getAllLevels()) {
+                    var rl = lvl.dimension().location();
+                    if (rl.toString().equalsIgnoreCase(wRaw) || rl.getPath().equalsIgnoreCase(wRaw)) {
+                        level = lvl;
+                        break;
+                    }
+                }
+            }
+            if (level == null) return;
+            String dim = level.dimension().location().toString();
+            int minX = Math.min((int) Math.floor(l1.x()), (int) Math.floor(l2.x()));
+            int maxX = Math.max((int) Math.floor(l1.x()), (int) Math.floor(l2.x()));
+            int minY = Math.min((int) Math.floor(l1.y()), (int) Math.floor(l2.y()));
+            int maxY = Math.max((int) Math.floor(l1.y()), (int) Math.floor(l2.y()));
+            int minZ = Math.min((int) Math.floor(l1.z()), (int) Math.floor(l2.z()));
+            int maxZ = Math.max((int) Math.floor(l1.z()), (int) Math.floor(l2.z()));
+
+            ScriptLocation prevLoc = ctx.loopBlockLocation();
+            String prevId = ctx.loopBlockId();
+            String prevNum = ctx.placeholder("loop-number");
+            int count = 0;
+            net.minecraft.core.BlockPos.MutableBlockPos mpos = new net.minecraft.core.BlockPos.MutableBlockPos();
+            try {
+                for (int x = minX; x <= maxX; x++) {
+                    for (int y = minY; y <= maxY; y++) {
+                        for (int z = minZ; z <= maxZ; z++) {
+                            if (ctx.isStopped() || count >= MAX_BLOCKS) return;
+                            mpos.set(x, y, z);
+                            if (!level.isInWorldBounds(mpos)) continue;
+                            String blockId = com.scriptcraft.registry.Bindings.Snapshot.logicalBlockId(level.getBlockState(mpos).getBlock());
+                            ScriptLocation curLoc = new ScriptLocation(dim, x + 0.5D, y, z + 0.5D, 0f, 0f);
+                            ctx.setLoopBlock(curLoc, blockId);
+                            ctx.setPlaceholder("loop-number", Integer.toString(++count));
+                            runAll(body, ctx);
+                        }
+                    }
+                }
+            } finally {
+                ctx.setLoopBlock(prevLoc, prevId);
+                ctx.setPlaceholder("loop-number", prevNum);
+            }
+        }
+    }
+
     /** Цикл по сущностям: loop entities|mobs|living entities|items in radius N of <центр>: */
     public record LoopEntities(EntityTarget target, List<Action> body) implements Action {
         @Override

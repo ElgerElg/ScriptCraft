@@ -1071,6 +1071,10 @@ public final class ElementRenderer {
                 ItemStack st = p.getMainHandItem();
                 yield st.isEmpty() ? "" : st.getHoverName().getString();
             }
+            case "client_time" -> java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+            case "client_time_sec" -> java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"));
+            case "client_date" -> java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"));
+            case "client_datetime" -> java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss"));
             default -> null;
         };
     }
