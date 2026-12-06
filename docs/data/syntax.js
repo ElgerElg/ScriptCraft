@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.2.9",
+  version: "1.3.0",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -1210,6 +1210,66 @@ on quit:
 \t# Пустая строка полностью отключает сообщение выхода
 \tset quit message to ""`,
     since: "1.2.9", related: ["event-join", "event-quit", "eff-broadcast"]
+  },
+  {
+    id: "eff-colored-light", category: "effects",
+    name: { ru: "Цветное RGB-освещение (встроенное)", en: "Colored RGB lighting (built-in)" },
+    syntax: [
+      "spawn|create [colored] light <id> at <x y z|location|target> [with] color <#HEX> [radius <1..20>] [intensity <0.1..2.0>]",
+      "spawn|create [colored] light <id> following|from|attached to <player|entity> [with] color <#HEX> [radius <1..20>] [intensity <0.1..2.0>]",
+      "set [colored] light <id> color|radius|intensity [to] <value>",
+      "move [colored] light <id> to <x y z|location|target>",
+      "remove|delete|clear [colored] light <id>",
+      "clear|remove all [colored] lights",
+      "define block <id>: ... light_color: #RRGGBB, light_radius: <1..20>, light_intensity: <0.1..2.0>",
+      "define item <id>: ... light_color: #RRGGBB, light_radius: <1..20>, light_intensity: <0.1..2.0>"
+    ],
+    desc: {
+      ru: "Встроенный воксельный движок **цветного RGB-освещения** (работает из коробки без сторонних модов и шейдеров). Использует 3D BFS-распространение света: цветной свет **не проходит сквозь глухие стены**, огибает углы и дверные проёмы, плавно смешивается с другими цветами (красный + синий = фиолетовый) и интерполируется по вершинам граней.\n• **Скриптовые источники**: статичные (`at <локация>`) и динамические (`following <игрок|энтити>`).\n• **`define block` (обычные и 3D Geo-блоки)**: свойства `light_color: #HEX`, `light_radius: 1..20`, `light_intensity: 0.1..2.0` — установленный в мире блок автоматически излучает цветной свет!\n• **`define item` (обычные и 3D Geo-предметы)**: те же свойства — предмет в руке, броне или брошенный на землю динамически освещает окружение при ходьбе.",
+      en: "Built-in voxel-occluded **RGB colored lighting** engine (works out of the box with zero external mods or shaders). Uses 3D BFS light propagation: colored light **never bleeds through solid walls**, bends around corners and doorways, mixes additively with other colors (red + blue = magenta), and renders with smooth per-vertex bilinear gradients.\n• **Scripted lights**: static (`at <location>`) and dynamic entity-tracking (`following <player|entity>`).\n• **`define block` (regular & 3D Geo blocks)**: add `light_color: #HEX`, `light_radius: 1..20`, `light_intensity: 0.1..2.0` — placed blocks automatically emit colored light!\n• **`define item` (regular & 3D Geo items)**: same properties — held, worn, or dropped items dynamically illuminate surroundings as you move."
+    },
+    example: `# 1. Статичный красный аварийный свет в комнате (не проходит сквозь стены)
+spawn colored light alarm_1 at location of targeted block color #FF2233 radius 12 intensity 1.2
+
+# 2. Динамический неоновый свет, следующий за игроком или мобом
+spawn colored light aura_%player% following player color #00E5FF radius 10 intensity 1.0
+wait 5 seconds
+set colored light aura_%player% color to #BB44FF
+wait 3 seconds
+remove colored light aura_%player%
+
+# 3. Обычный кастомный блок с цветным светом
+define block mypack:neon_lamp:
+\tname: "&bНеоновая лампа"
+\tlight: 12
+\tlight_color: #00E5FF
+\tlight_radius: 14
+\tlight_intensity: 1.1
+
+# 4. 3D Geo-блок (светильник/сирена) с цветным светом
+define block mypack:siren_lamp:
+\tname: "&cСирена"
+\tmodel: geo/siren.geo.json
+\ttexture: textures/siren.png
+\tlight_color: #FF1E38
+\tlight_radius: 12
+\tlight_intensity: 1.3
+
+# 5. Обычный и 3D Geo-предмет с динамическим цветным светом в руке и на земле
+define item mypack:plasma_torch:
+\tname: "&dПлазменный факел"
+\tlight_color: #D946EF
+\tlight_radius: 11
+\tlight_intensity: 1.0
+
+define item mypack:laser_saber:
+\tname: "&aСветовой меч"
+\tmodel: geo/saber.geo.json
+\ttexture: textures/saber.png
+\tlight_color: #22FF66
+\tlight_radius: 9
+\tlight_intensity: 1.15`,
+    since: "1.3.0", related: ["struct-define-block", "struct-define-item", "eff-particle-advanced"]
   },
   {
     id: "eff-give-item", category: "effects",

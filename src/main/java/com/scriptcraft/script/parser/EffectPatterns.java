@@ -966,6 +966,10 @@ final class EffectPatterns {
                 && "sound".equalsIgnoreCase(tokens.get(1).value())) {
             return parsePlaySound(tokens);
         }
+        Action lightAction = tryParseColoredLight(tokens);
+        if (lightAction != null) {
+            return lightAction;
+        }
         ParseException targetError = null;
         for (Rule rule : RULES) {
             List<Object> captures = new ArrayList<>();
@@ -1245,6 +1249,242 @@ final class EffectPatterns {
                 }
             }
         }
+    }
+
+    /**
+     * Гибкий разбор цветного освещения:
+     * - spawn|create [colored] light <id> at <x y z|loc|target> [with] color <#HEX> [radius R] [intensity I]
+     * - spawn|create [colored] light <id> following|from|attached to <player|entity> [with] color <#HEX> [radius R] [intensity I]
+     * - set [colored] light <id> color|radius|intensity [to] <val>
+     * - move [colored] light <id> to <x y z|loc|target>
+     * - remove|delete|clear [colored] light <id>
+     * - clear|remove all [colored] lights
+     */
+    private static Action tryParseColoredLight(List<Token> tokens) throws ParseException {
+        if (tokens.size() < 3 || tokens.get(0).quoted()) return null;
+        String head = tokens.get(0).value().toLowerCase(Locale.ROOT);
+
+        // clear|remove|delete all [colored] lights
+        if ((head.equals("clear") || head.equals("remove") || head.equals("delete"))
+                && tokens.size() >= 3 && !tokens.get(1).quoted()
+                && tokens.get(1).value().equalsIgnoreCase("all")) {
+            int idx = 2;
+            if (idx < tokens.size() && !tokens.get(idx).quoted()
+                    && (tokens.get(idx).value().equalsIgnoreCase("colored") || tokens.get(idx).value().equalsIgnoreCase("rgb"))) {
+                idx++;
+            }
+            if (idx == tokens.size() - 1 && !tokens.get(idx).quoted()
+                    && (tokens.get(idx).value().equalsIgnoreCase("lights") || tokens.get(idx).value().equalsIgnoreCase("light"))) {
+                return new Effects.ClearColoredLights();
+            }
+        }
+
+        // Проверка префикса: <head> [colored|rgb] light ...
+        int li = 1;
+        boolean hasColoredWord = false;
+        if (li < tokens.size() && !tokens.get(li).quoted()
+                && (tokens.get(li).value().equalsIgnoreCase("colored") || tokens.get(li).value().equalsIgnoreCase("rgb"))) {
+            hasColoredWord = true;
+            li++;
+        }
+        if (li >= tokens.size() || tokens.get(li).quoted() || !tokens.get(li).value().equalsIgnoreCase("light")) {
+            return null;
+        }
+        int idIdx = li + 1;
+        if (idIdx >= tokens.size()) {
+            return null;
+        }
+
+        // remove|delete|clear [colored] light <id>
+        if (head.equals("remove") || head.equals("delete") || head.equals("clear")) {
+            if (idIdx == tokens.size() - 1) {
+                return new Effects.RemoveColoredLight(tokens.get(idIdx).value());
+            }
+            return null;
+        }
+
+        // set [colored] light <id> color|radius|intensity [to] <val>
+        if (head.equals("set")) {
+            if (idIdx + 2 >= tokens.size()) return null;
+            String lightId = tokens.get(idIdx).value();
+            String prop = tokens.get(idIdx + 1).quoted() ? "" : tokens.get(idIdx + 1).value().toLowerCase(Locale.ROOT);
+            if (!prop.equals("color") && !prop.equals("radius") && !prop.equals("range")
+                    && !prop.equals("intensity") && !prop.equals("strength")) {
+                return null;
+            }
+            String normProp = prop.equals("range") ? "radius" : (prop.equals("strength") ? "intensity" : prop);
+            int valIdx = idIdx + 2;
+            if (valIdx < tokens.size() && !tokens.get(valIdx).quoted() && tokens.get(valIdx).value().equalsIgnoreCase("to")) {
+                valIdx++;
+            }
+            if (valIdx != tokens.size() - 1) {
+                throw new ParseException("ожидается значение после set colored light " + lightId + " " + normProp);
+            }
+            Expression val = normProp.equals("color") ? specTokenExpr(tokens.get(valIdx)) : num(tokens.get(valIdx));
+            return new Effects.UpdateColoredLight(lightId, normProp, val);
+        }
+
+        // move [colored] light <id> to <x y z|loc|target>
+        if (head.equals("move")) {
+            if (idIdx + 2 >= tokens.size() || tokens.get(idIdx + 1).quoted()
+                    || !tokens.get(idIdx + 1).value().equalsIgnoreCase("to")) {
+                return null;
+            }
+            String lightId = tokens.get(idIdx).value();
+            int srcStart = idIdx + 2;
+            int srcEnd = tokens.size();
+            if (srcEnd - srcStart == 3) {
+                try {
+                    return new Effects.MoveColoredLight(lightId, null, null,
+                            num(tokens.get(srcStart)), num(tokens.get(srcStart + 1)), num(tokens.get(srcStart + 2)));
+                } catch (ParseException ignored) {
+                }
+            }
+            try {
+                TargetParser.Parsed pt = TargetParser.parse(tokens, srcStart);
+                if (pt.end() == srcEnd) {
+                    return new Effects.MoveColoredLight(lightId, pt.target(), null, null, null, null);
+                }
+            } catch (ParseException ignored) {
+            }
+            List<Token> locSlice = tokens.subList(srcStart, srcEnd);
+            ExprParser.Parsed parsedLoc = ExprParser.parse(locSlice, 0);
+            if (parsedLoc.end() != locSlice.size()) {
+                throw new ParseException("не удалось разобрать локацию в move colored light");
+            }
+            return new Effects.MoveColoredLight(lightId, null, parsedLoc.expression(), null, null, null);
+        }
+
+        // spawn|create [colored] light <id> at|following|from|attached to ... color <#HEX> [radius R] [intensity I]
+        if (!head.equals("spawn") && !head.equals("create")) {
+            return null;
+        }
+        if (idIdx + 2 >= tokens.size()) {
+            if (hasColoredWord) {
+                throw new ParseException("синтаксис: spawn colored light <id> at <локация> color #FF3366 [radius 10] [intensity 1.0]");
+            }
+            return null;
+        }
+        String lightId = tokens.get(idIdx).value();
+        int modeIdx = idIdx + 1;
+        String mode = tokens.get(modeIdx).quoted() ? "" : tokens.get(modeIdx).value().toLowerCase(Locale.ROOT);
+        boolean follow = false;
+        int srcStart;
+        if (mode.equals("at")) {
+            srcStart = modeIdx + 1;
+        } else if (mode.equals("following") || mode.equals("from")) {
+            follow = true;
+            srcStart = modeIdx + 1;
+        } else if (mode.equals("attached") && modeIdx + 1 < tokens.size() && !tokens.get(modeIdx + 1).quoted()
+                && tokens.get(modeIdx + 1).value().equalsIgnoreCase("to")) {
+            follow = true;
+            srcStart = modeIdx + 2;
+        } else {
+            return null;
+        }
+
+        int modStart = tokens.size();
+        for (int i = srcStart; i < tokens.size(); i++) {
+            if (tokens.get(i).quoted()) continue;
+            String w = tokens.get(i).value().toLowerCase(Locale.ROOT);
+            if (w.equals("with") || w.equals("color") || w.equals("radius") || w.equals("range")
+                    || w.equals("intensity") || w.equals("strength")) {
+                modStart = i;
+                break;
+            }
+        }
+        Expression colorExpr = new Expression.Text("#FFFFFF");
+        Expression radiusExpr = null;
+        Expression intensityExpr = null;
+        int mi = modStart;
+        while (mi < tokens.size()) {
+            String w = tokens.get(mi).quoted() ? "" : tokens.get(mi).value().toLowerCase(Locale.ROOT);
+            if (w.equals("with") || w.equals("and")) {
+                mi++;
+                continue;
+            }
+            if (w.equals("color") && mi + 1 < tokens.size()) {
+                colorExpr = specTokenExpr(tokens.get(mi + 1));
+                mi += 2;
+                continue;
+            }
+            if ((w.equals("radius") || w.equals("range")) && mi + 1 < tokens.size()) {
+                radiusExpr = num(tokens.get(mi + 1));
+                mi += 2;
+                continue;
+            }
+            if ((w.equals("intensity") || w.equals("strength")) && mi + 1 < tokens.size()) {
+                intensityExpr = num(tokens.get(mi + 1));
+                mi += 2;
+                continue;
+            }
+            throw new ParseException("неизвестный параметр colored light: '" + tokens.get(mi).value()
+                    + "' (ожидается color, radius или intensity)");
+        }
+
+        int srcEnd = modStart;
+        if (!follow && srcEnd > srcStart + 1 && !tokens.get(srcEnd - 1).quoted()) {
+            String tail = tokens.get(srcEnd - 1).value().toLowerCase(Locale.ROOT);
+            if (tail.equals("following") || tail.equals("attached")) {
+                follow = true;
+                srcEnd--;
+            }
+        }
+        if (srcStart >= srcEnd) {
+            throw new ParseException("укажите позицию или цель для spawn colored light");
+        }
+
+        if (follow) {
+            try {
+                TargetParser.ParsedEntity pe = TargetParser.parseEntity(tokens, srcStart);
+                if (pe.end() == srcEnd) {
+                    return new Effects.SpawnColoredLight(lightId, null, pe.target(), null, null, null, null,
+                            true, colorExpr, radiusExpr, intensityExpr);
+                }
+            } catch (ParseException ignored) {
+            }
+            TargetParser.Parsed pt = TargetParser.parse(tokens, srcStart);
+            if (pt.end() != srcEnd) {
+                throw new ParseException("не удалось разобрать цель/энтити для spawn colored light");
+            }
+            return new Effects.SpawnColoredLight(lightId, pt.target(), null, null, null, null, null,
+                    true, colorExpr, radiusExpr, intensityExpr);
+        }
+
+        if (srcEnd - srcStart == 3) {
+            try {
+                return new Effects.SpawnColoredLight(lightId, null, null, null,
+                        num(tokens.get(srcStart)), num(tokens.get(srcStart + 1)), num(tokens.get(srcStart + 2)),
+                        false, colorExpr, radiusExpr, intensityExpr);
+            } catch (ParseException ignored) {
+            }
+        }
+
+        try {
+            TargetParser.Parsed pt = TargetParser.parse(tokens, srcStart);
+            if (pt.end() == srcEnd) {
+                return new Effects.SpawnColoredLight(lightId, pt.target(), null, null, null, null, null,
+                        false, colorExpr, radiusExpr, intensityExpr);
+            }
+        } catch (ParseException ignored) {
+        }
+
+        try {
+            TargetParser.ParsedEntity pe = TargetParser.parseEntity(tokens, srcStart);
+            if (pe.end() == srcEnd) {
+                return new Effects.SpawnColoredLight(lightId, null, pe.target(), null, null, null, null,
+                        false, colorExpr, radiusExpr, intensityExpr);
+            }
+        } catch (ParseException ignored) {
+        }
+
+        List<Token> locSlice = tokens.subList(srcStart, srcEnd);
+        ExprParser.Parsed parsedLoc = ExprParser.parse(locSlice, 0);
+        if (parsedLoc.end() != locSlice.size()) {
+            throw new ParseException("не удалось разобрать локацию в spawn colored light");
+        }
+        return new Effects.SpawnColoredLight(lightId, null, null, parsedLoc.expression(), null, null, null,
+                false, colorExpr, radiusExpr, intensityExpr);
     }
 
     private static Action parsePlaySound(List<Token> tokens) throws ParseException {

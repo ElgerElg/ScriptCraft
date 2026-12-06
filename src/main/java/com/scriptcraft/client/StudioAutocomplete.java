@@ -304,6 +304,10 @@ public final class StudioAutocomplete {
         eff("play sound $0 following player with volume 2.0 pitch 1.0 min volume 0.0", "play sound <id> following <игрок|энтити> [for <слушатели>] [with volume V pitch P min volume M]", "звук с привязкой к движущемуся игроку/энтити", "play sound following attached from entity player music");
         eff("set join message to \"$0\"", "set join message to \"<текст>\" | \"\" | none", "заменить или скрыть ванильное сообщение входа", "set join message login enter");
         eff("set quit message to \"$0\"", "set quit message to \"<текст>\" | \"\" | none", "заменить или скрыть ванильное сообщение выхода", "set quit leave message logout exit");
+        eff("spawn colored light $0 at player color #FF3366 radius 10 intensity 1.0", "spawn colored light <id> at <лок|цель> color <#HEX> [radius R] [intensity I]", "цветной RGB-свет (не проходит сквозь стены)", "spawn create colored rgb light lamp glow");
+        eff("spawn colored light $0 following player color #00E5FF radius 10 intensity 1.0", "spawn colored light <id> following <игрок|энтити> color <#HEX> [radius R] [intensity I]", "динамический цветной RGB-свет за игроком/энтити", "spawn colored rgb light following attached player entity");
+        eff("set colored light $0 color to #00FF88", "set colored light <id> color|radius|intensity to <значение>", "изменить цвет/радиус/яркость цветного света", "set colored light color radius intensity");
+        eff("remove colored light $0", "remove colored light <id>", "удалить цветной источник света", "remove delete clear colored light");
         eff("play animation \"scriptcraft:$0\" on player for all players", "play animation \"<id>\" on <цель> [first person]", "3D-анимация игрока", "play player animation first person");
         eff("stop animation of player", "stop animation of <цель>", "остановить анимацию", "stop player animation");
         eff("spawn particle $0 at player count 20 speed 0.05", "spawn particle <id> at <цель> count <N> speed <S>", "частицы в мире", "spawn particle ring color offset");

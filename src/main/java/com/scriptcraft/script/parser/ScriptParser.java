@@ -734,13 +734,19 @@ public final class ScriptParser {
                     int invRows = Math.max(0, Math.min(6, (int) floatProp(props, "inventory",
                             floatProp(props, "rows", floatProp(props, "chest_rows", 0f)))));
                     String invTitle = props.getOrDefault("inventory_title", props.get("chest_title"));
+                    String lightColorRaw = props.getOrDefault("light_color",
+                            props.getOrDefault("rgb_light", props.get("glow_color")));
+                    int lightColor = (lightColorRaw != null && !lightColorRaw.isBlank())
+                            ? (parseSingleHexColor(lightColorRaw, 0) & 0x00FFFFFF) : 0;
+                    float lightRadius = floatProp(props, "light_radius", floatProp(props, "light_range", 0f));
+                    float lightIntensity = floatProp(props, "light_intensity", floatProp(props, "light_strength", 1.0f));
 
                     BlockDefinition mainBlock = new BlockDefinition(id, props.get("name"),
                             hardness, resistance, sound, light, reqTool, facing, render, full,
                             friction, speed, jump, boolProp(props, "gravity"), collision, Math.max(0, burn), Math.max(0, spread),
                             geoModel, props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
                             shape, redstonePower, dynamic, dynamicClick, hitbox, baseTex, blockTab, roll,
-                            invRows, invTitle);
+                            invRows, invTitle, lightColor, lightRadius, lightIntensity);
                     blocks.put(id, mainBlock);
 
                     // Единое объявление нескольких форм одного блока: forms: slab, stairs, vertical_slab, pane, slope
@@ -785,7 +791,8 @@ public final class ScriptParser {
                                     hardness, resistance, sound, light, reqTool, varFacing, varRender, Boolean.FALSE,
                                     friction, speed, jump, false, collision, Math.max(0, burn), Math.max(0, spread),
                                     mainBlock.isGeo() ? geoModel : "", props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
-                                    parsedForm, redstonePower, dynamic, dynamicClick, null, inheritedBaseTex, blockTab, roll));
+                                    parsedForm, redstonePower, dynamic, dynamicClick, null, inheritedBaseTex, blockTab, roll,
+                                    0, null, lightColor, lightRadius, lightIntensity));
                         }
                     }
                 } else {
@@ -877,6 +884,12 @@ public final class ScriptParser {
 
                     String itemTabRaw = props.getOrDefault("tab", props.get("creative_tab"));
                     String itemTab = itemTabRaw != null ? resolveAndEnsureTab(ns, itemTabRaw) : currentTab;
+                    String itemLightColorRaw = props.getOrDefault("light_color",
+                            props.getOrDefault("rgb_light", props.get("glow_color")));
+                    int itemLightColor = (itemLightColorRaw != null && !itemLightColorRaw.isBlank())
+                            ? (parseSingleHexColor(itemLightColorRaw, 0) & 0x00FFFFFF) : 0;
+                    float itemLightRadius = floatProp(props, "light_radius", floatProp(props, "light_range", 0f));
+                    float itemLightIntensity = floatProp(props, "light_intensity", floatProp(props, "light_strength", 1.0f));
 
                     items.put(id, new ItemDefinition(id, props.get("name"), stack, boolProp(props, "fire_resistant"),
                             props.getOrDefault("rarity", "common").toLowerCase(Locale.ROOT),
@@ -891,7 +904,8 @@ public final class ScriptParser {
                             props.get("lore"), boolProp(props, "glow"), customDamage,
                             useDuration, returnItem, cooldownTicks, healAmount, consumeEffects,
                             useAnim, hold, holdGeoAnim, holdGeoView, holdPlayerAnim, holdPlayerView,
-                            releaseGeoAnim, releasePlayerAnim, spawnEntity, eggCols[0], eggCols[1], itemTab));
+                            releaseGeoAnim, releasePlayerAnim, spawnEntity, eggCols[0], eggCols[1], itemTab,
+                            itemLightColor, itemLightRadius, itemLightIntensity));
                 }
             } catch (NumberFormatException e) {
                 error(headerLine, "неверное число в свойствах: " + e.getMessage());

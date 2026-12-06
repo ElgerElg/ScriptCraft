@@ -29,7 +29,36 @@ public record ItemDefinition(String id, @Nullable String displayName, int stackS
                              @Nullable String holdPlayerAnim, String holdPlayerView,
                              @Nullable String releaseGeoAnim, @Nullable String releasePlayerAnim,
                              @Nullable String spawnEntity, int eggPrimaryColor, int eggSecondaryColor,
-                             @Nullable String creativeTab) {
+                             @Nullable String creativeTab,
+                             int lightColor, float lightRadius, float lightIntensity) {
+    public ItemDefinition(String id, @Nullable String displayName, int stackSize, boolean fireResistant, String rarity,
+                          String type, int nutrition, float saturation, boolean alwaysEat, String tier, int durability,
+                          int defense, float toughness,
+                          String geoModel, String geoTexture, String geoAnimation,
+                          String idleAnimation, float geoScale,
+                          @Nullable String lore, boolean glow, float customDamage,
+                          int useDuration, @Nullable String returnItem, int cooldownTicks,
+                          float healAmount, @Nullable String consumeEffects,
+                          String useAnim, boolean hold,
+                          @Nullable String holdGeoAnim, String holdGeoView,
+                          @Nullable String holdPlayerAnim, String holdPlayerView,
+                          @Nullable String releaseGeoAnim, @Nullable String releasePlayerAnim,
+                          @Nullable String spawnEntity, int eggPrimaryColor, int eggSecondaryColor,
+                          @Nullable String creativeTab) {
+        this(id, displayName, stackSize, fireResistant, rarity, type, nutrition, saturation, alwaysEat, tier, durability,
+                defense, toughness, geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, lore, glow, customDamage,
+                useDuration, returnItem, cooldownTicks, healAmount, consumeEffects, useAnim, hold,
+                holdGeoAnim, holdGeoView, holdPlayerAnim, holdPlayerView, releaseGeoAnim, releasePlayerAnim,
+                spawnEntity, eggPrimaryColor, eggSecondaryColor, creativeTab, 0, 0f, 1.0f);
+    }
+
+    public float effectiveLightRadius() {
+        return lightRadius > 0.1f ? Math.max(1f, Math.min(20f, lightRadius)) : 10f;
+    }
+
+    public float effectiveLightIntensity() {
+        return lightIntensity <= 0.01f ? 1.0f : Math.max(0.1f, Math.min(2.0f, lightIntensity));
+    }
     public static final Set<String> TYPES = Set.of(
             "item", "food", "drink", "spawn_egg",
             "sword", "pickaxe", "axe", "shovel", "hoe", "fishing_rod", "shears",

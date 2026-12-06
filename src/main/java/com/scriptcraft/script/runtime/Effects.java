@@ -1049,6 +1049,169 @@ public final class Effects {
         }
     }
 
+    /** spawn|create [colored] light <id> at <loc|x y z|target> / following <target|entity> color #HEX [radius R] [intensity I] */
+    public record SpawnColoredLight(
+            String lightId,
+            @Nullable Target atTarget,
+            @Nullable EntityTarget atEntity,
+            @Nullable Expression atPlace,
+            @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+            boolean followEntity,
+            Expression colorExpr,
+            @Nullable Expression radiusExpr,
+            @Nullable Expression intensityExpr
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String id = ctx.format(lightId);
+            int rgb = parseHexRgb(Expression.toText(colorExpr.evaluate(ctx)));
+            float radius = radiusExpr == null ? 10f : (float) number(radiusExpr, ctx);
+            float intensity = intensityExpr == null ? 1.0f : (float) number(intensityExpr, ctx);
+
+            if (followEntity) {
+                List<? extends net.minecraft.world.entity.Entity> srcs = atEntity != null
+                        ? atEntity.resolve(ctx)
+                        : (atTarget != null ? atTarget.resolve(ctx) : List.of());
+                if (!srcs.isEmpty()) {
+                    net.minecraft.world.entity.Entity e = srcs.get(0);
+                    if (e.level() instanceof ServerLevel sl) {
+                        ColoredLightManager.spawn(ctx.server(), id, sl,
+                                e.getX(), e.getY() + e.getBbHeight() * 0.65, e.getZ(),
+                                e.getId(), rgb, radius, intensity);
+                    }
+                }
+                return;
+            }
+            if (x != null && y != null && z != null) {
+                ColoredLightManager.spawn(ctx.server(), id, levelOf(ctx),
+                        number(x, ctx), number(y, ctx), number(z, ctx), -1, rgb, radius, intensity);
+                return;
+            }
+            if (atPlace != null) {
+                ScriptLocation loc = Places.require(atPlace, ctx);
+                ColoredLightManager.spawn(ctx.server(), id, Places.level(ctx.server(), loc),
+                        loc.x(), loc.y(), loc.z(), -1, rgb, radius, intensity);
+                return;
+            }
+            if (atEntity != null) {
+                List<? extends net.minecraft.world.entity.Entity> srcs = atEntity.resolve(ctx);
+                if (!srcs.isEmpty() && srcs.get(0).level() instanceof ServerLevel sl) {
+                    net.minecraft.world.entity.Entity e = srcs.get(0);
+                    ColoredLightManager.spawn(ctx.server(), id, sl,
+                            e.getX(), e.getY() + e.getBbHeight() * 0.65, e.getZ(), -1, rgb, radius, intensity);
+                }
+                return;
+            }
+            if (atTarget != null) {
+                ScriptLocation loc = Places.fromNamed(atTarget, ctx);
+                if (loc != null) {
+                    ColoredLightManager.spawn(ctx.server(), id, Places.level(ctx.server(), loc),
+                            loc.x(), loc.y(), loc.z(), -1, rgb, radius, intensity);
+                    return;
+                }
+                List<ServerPlayer> ps = atTarget.resolve(ctx);
+                if (!ps.isEmpty()) {
+                    ServerPlayer p = ps.get(0);
+                    ColoredLightManager.spawn(ctx.server(), id, p.serverLevel(),
+                            p.getX(), p.getY() + p.getEyeHeight() * 0.8, p.getZ(), -1, rgb, radius, intensity);
+                }
+            }
+        }
+    }
+
+    /** set [colored] light <id> color|radius|intensity to <val> */
+    public record UpdateColoredLight(String lightId, String prop, Expression valueExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String id = ctx.format(lightId);
+            switch (prop) {
+                case "color" -> ColoredLightManager.updateColor(ctx.server(), id, parseHexRgb(Expression.toText(valueExpr.evaluate(ctx))));
+                case "radius" -> ColoredLightManager.updateRadius(ctx.server(), id, (float) number(valueExpr, ctx));
+                case "intensity" -> ColoredLightManager.updateIntensity(ctx.server(), id, (float) number(valueExpr, ctx));
+            }
+        }
+    }
+
+    /** move [colored] light <id> to <loc|x y z|target> */
+    public record MoveColoredLight(String lightId, @Nullable Target atTarget, @Nullable Expression atPlace,
+                                   @Nullable Expression x, @Nullable Expression y, @Nullable Expression z) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String id = ctx.format(lightId);
+            if (x != null && y != null && z != null) {
+                ColoredLightManager.move(ctx.server(), id, levelOf(ctx), number(x, ctx), number(y, ctx), number(z, ctx));
+                return;
+            }
+            if (atPlace != null) {
+                ScriptLocation loc = Places.require(atPlace, ctx);
+                ColoredLightManager.move(ctx.server(), id, Places.level(ctx.server(), loc), loc.x(), loc.y(), loc.z());
+                return;
+            }
+            if (atTarget != null) {
+                ScriptLocation loc = Places.fromNamed(atTarget, ctx);
+                if (loc != null) {
+                    ColoredLightManager.move(ctx.server(), id, Places.level(ctx.server(), loc), loc.x(), loc.y(), loc.z());
+                    return;
+                }
+                List<ServerPlayer> ps = atTarget.resolve(ctx);
+                if (!ps.isEmpty()) {
+                    ServerPlayer p = ps.get(0);
+                    ColoredLightManager.move(ctx.server(), id, p.serverLevel(), p.getX(), p.getY() + 1.0, p.getZ());
+                }
+            }
+        }
+    }
+
+    /** remove|delete|clear [colored] light <id> */
+    public record RemoveColoredLight(String lightId) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ColoredLightManager.remove(ctx.server(), ctx.format(lightId));
+        }
+    }
+
+    /** clear|remove all [colored] lights */
+    public record ClearColoredLights() implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ColoredLightManager.clearAll(ctx.server());
+        }
+    }
+
+    private static int parseHexRgb(String raw) {
+        if (raw == null) return 0xFFFFFF;
+        String s = raw.strip();
+        if (s.startsWith("#")) s = s.substring(1);
+        else if (s.startsWith("0x") || s.startsWith("0X")) s = s.substring(2);
+        try {
+            if (s.length() == 8) {
+                return (int) (Long.parseLong(s, 16) & 0x00FFFFFFL);
+            }
+            if (s.length() == 6) {
+                return Integer.parseInt(s, 16) & 0x00FFFFFF;
+            }
+            if (s.length() == 3) {
+                int r = Integer.parseInt(s.substring(0, 1), 16) * 17;
+                int g = Integer.parseInt(s.substring(1, 2), 16) * 17;
+                int b = Integer.parseInt(s.substring(2, 3), 16) * 17;
+                return (r << 16) | (g << 8) | b;
+            }
+        } catch (NumberFormatException ignored) {
+        }
+        return switch (s.toLowerCase(java.util.Locale.ROOT)) {
+            case "red" -> 0xFF3333;
+            case "green" -> 0x33FF55;
+            case "blue" -> 0x3388FF;
+            case "cyan", "aqua" -> 0x22EEFF;
+            case "yellow", "gold" -> 0xFFDD33;
+            case "orange" -> 0xFF8822;
+            case "purple", "violet" -> 0xBB44FF;
+            case "pink", "magenta" -> 0xFF44BB;
+            case "white" -> 0xFFFFFF;
+            default -> 0xFFFFFF;
+        };
+    }
+
     /** set join|quit message to "..." / "" — подмена или скрытие ванильного сообщения входа/выхода. */
     public record SetJoinQuitMessage(boolean join, @Nullable Expression textExpr) implements Action {
         @Override

@@ -571,6 +571,9 @@ public final class Bindings {
             writeName(buf, d.baseTexture());
             writeName(buf, d.creativeTab());
             buf.writeBoolean(d.roll());
+            buf.writeInt(d.lightColor());
+            buf.writeFloat(d.lightRadius());
+            buf.writeFloat(d.lightIntensity());
         }
 
         private static BlockDefinition readBlock(FriendlyByteBuf buf) {
@@ -607,6 +610,9 @@ public final class Bindings {
             String baseTexture = readName(buf);
             String creativeTab = readName(buf);
             boolean roll = buf.readBoolean();
+            int lightColor = buf.readInt();
+            float lightRadius = buf.readFloat();
+            float lightIntensity = buf.readFloat();
             return new BlockDefinition(id, name, hardness, resistance, sound, light, requiresTool,
                     facing == null ? BlockDefinition.FACING_NONE : facing,
                     render == null ? BlockDefinition.RENDER_SOLID : render, full,
@@ -614,7 +620,8 @@ public final class Bindings {
                     geoModel, geoTex, geoAnim, idleAnim, geoScale,
                     lore, glow,
                     shape == null ? BlockDefinition.SHAPE_CUBE : shape,
-                    redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll);
+                    redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll,
+                    0, null, lightColor, lightRadius, lightIntensity);
         }
 
         private static void writeItem(FriendlyByteBuf buf, ItemDefinition d) {
@@ -656,6 +663,9 @@ public final class Bindings {
             buf.writeInt(d.eggPrimaryColor());
             buf.writeInt(d.eggSecondaryColor());
             writeName(buf, d.creativeTab());
+            buf.writeInt(d.lightColor());
+            buf.writeFloat(d.lightRadius());
+            buf.writeFloat(d.lightIntensity());
         }
 
         private static ItemDefinition readItem(FriendlyByteBuf buf) {
@@ -676,7 +686,7 @@ public final class Bindings {
                     readName(buf), buf.readUtf(MAX_TEXT),
                     readName(buf), readName(buf),
                     readName(buf), buf.readInt(), buf.readInt(),
-                    readName(buf));
+                    readName(buf), buf.readInt(), buf.readFloat(), buf.readFloat());
         }
 
         private static void writeEntity(FriendlyByteBuf buf, EntityDefinition d) {

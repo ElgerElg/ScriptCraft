@@ -37,7 +37,8 @@ public final class ModNetwork {
     // 26: v1.2.4 (кастомные скины игроков, HD/прозрачность/слои/свечение/плащи, define skin и синхронизация SkinSyncPacket).
     // 27: v1.2.6 (мировые 3D-экраны WorldScreenPacket, масштаб/хитбоксы EntityScaleSyncPacket, вождение SteerPacket, динамические измерения DimensionSyncPacket).
     // 28: v1.2.9 (продвинутые звуки ScriptSoundPacket с плавным затуханием, minVolume и привязкой к сущности).
-    private static final String PROTOCOL_VERSION = "28";
+    // 29: v1.3.0 (встроенное цветное RGB-освещение ColoredLightPacket + light_color в define block/item).
+    private static final String PROTOCOL_VERSION = "29";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -291,6 +292,11 @@ public final class ModNetwork {
                 .encoder(ScriptSoundPacket::encode)
                 .decoder(ScriptSoundPacket::decode)
                 .consumerMainThread(ScriptSoundPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(ColoredLightPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(ColoredLightPacket::encode)
+                .decoder(ColoredLightPacket::decode)
+                .consumerMainThread(ColoredLightPacket::handle)
                 .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром

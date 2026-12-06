@@ -40,6 +40,7 @@ public final class ClientEvents {
         if (event.phase == net.minecraftforge.event.TickEvent.Phase.END) {
             Minecraft mc = Minecraft.getInstance();
             ClientResources.clientTick(mc);
+            ClientColoredLights.clientTick(mc);
             if (mc.player != null && mc.screen == null && mc.player.getVehicle() != null) {
                 net.minecraft.world.entity.Entity veh = mc.player.getVehicle();
                 float fwd = mc.player.input != null ? mc.player.input.forwardImpulse : mc.player.zza;
@@ -66,6 +67,9 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public static void onRenderLevelStage(net.minecraftforge.client.event.RenderLevelStageEvent event) {
+        if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+            ClientColoredLights.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
+        }
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             ClientHud.captureWorldMatrices(
                     event.getPoseStack().last().pose(),
@@ -91,6 +95,7 @@ public final class ClientEvents {
         ClientResources.reset();
         ClientSkinManager.resetSession();
         ClientWorldScreens.reset();
+        ClientColoredLights.reset();
         com.scriptcraft.script.runtime.EntityScaleManager.resetClient();
         ClientHud.reset();
         ClientBindings.onLoggingOut();

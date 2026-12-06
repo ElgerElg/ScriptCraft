@@ -2027,7 +2027,16 @@
   "Музыка, привязанная к движущемуся игроку (следует за ним при ходьбе)": "Music attached to a moving player (follows them as they walk)",
   "Звук, привязанный к мобу/энтити только для выбранных слушателей": "Sound attached to a mob/entity for specific listeners only",
   "&a[+] &f%player% &7зашёл на сервер": "&a[+] &f%player% &7joined the server",
-  "Пустая строка полностью отключает сообщение выхода": "Empty string completely suppresses the quit message"
+  "Пустая строка полностью отключает сообщение выхода": "Empty string completely suppresses the quit message",
+  "1. Статичный красный аварийный свет в комнате (не проходит сквозь стены)": "1. Static red emergency light in a room (blocked by solid walls)",
+  "2. Динамический неоновый свет, следующий за игроком или мобом": "2. Dynamic neon light following a player or mob",
+  "3. Обычный кастомный блок с цветным светом": "3. Regular custom block with colored RGB light",
+  "&bНеоновая лампа": "&bNeon Lamp",
+  "4. 3D Geo-блок (светильник/сирена) с цветным светом": "4. 3D Geo block (lamp/siren) with colored RGB light",
+  "&cСирена": "&cSiren",
+  "5. Обычный и 3D Geo-предмет с динамическим цветным светом в руке и на земле": "5. Regular and 3D Geo items with dynamic colored light in hand or on ground",
+  "&dПлазменный факел": "&dPlasma Torch",
+  "&aСветовой меч": "&aLightsaber"
 };
 
   function lookupEn(s) {

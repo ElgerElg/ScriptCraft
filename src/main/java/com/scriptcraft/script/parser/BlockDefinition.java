@@ -19,7 +19,26 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
                               String shape, int redstonePower, boolean dynamic, String dynamicClick,
                               @Nullable String hitbox, @Nullable String baseTexture,
                               @Nullable String creativeTab, boolean roll,
-                              int inventoryRows, @Nullable String inventoryTitle) {
+                              int inventoryRows, @Nullable String inventoryTitle,
+                              int lightColor, float lightRadius, float lightIntensity) {
+    public BlockDefinition(String id, @Nullable String displayName, float hardness, float resistance,
+                           String sound, int lightLevel, boolean requiresTool, String facing,
+                           String render, @Nullable Boolean full, float friction, float speed, float jump,
+                           boolean gravity, boolean collision, int burn, int spread,
+                           String geoModel, String geoTexture, String geoAnimation,
+                           String idleAnimation, float geoScale,
+                           @Nullable String lore, boolean glow,
+                           String shape, int redstonePower, boolean dynamic, String dynamicClick,
+                           @Nullable String hitbox, @Nullable String baseTexture,
+                           @Nullable String creativeTab, boolean roll,
+                           int inventoryRows, @Nullable String inventoryTitle) {
+        this(id, displayName, hardness, resistance, sound, lightLevel, requiresTool, facing, render, full,
+                friction, speed, jump, gravity, collision, burn, spread,
+                geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, lore, glow,
+                shape, redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll,
+                inventoryRows, inventoryTitle, 0, 0f, 1.0f);
+    }
+
     public BlockDefinition(String id, @Nullable String displayName, float hardness, float resistance,
                            String sound, int lightLevel, boolean requiresTool, String facing,
                            String render, @Nullable Boolean full, float friction, float speed, float jump,
@@ -33,7 +52,17 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
         this(id, displayName, hardness, resistance, sound, lightLevel, requiresTool, facing, render, full,
                 friction, speed, jump, gravity, collision, burn, spread,
                 geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, lore, glow,
-                shape, redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll, 0, null);
+                shape, redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll,
+                0, null, 0, 0f, 1.0f);
+    }
+
+    public float effectiveLightRadius() {
+        if (lightRadius > 0.1f) return Math.max(1f, Math.min(20f, lightRadius));
+        return lightLevel > 0 ? Math.max(4f, Math.min(20f, lightLevel)) : 10f;
+    }
+
+    public float effectiveLightIntensity() {
+        return lightIntensity <= 0.01f ? 1.0f : Math.max(0.1f, Math.min(2.0f, lightIntensity));
     }
     public static final String FACING_NONE = "none";
     public static final String FACING_HORIZONTAL = "horizontal";

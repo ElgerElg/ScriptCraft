@@ -97,6 +97,7 @@ public final class ServerEvents {
             // Полная синхронизация сохранённых и активных кастомных скинов всех игроков.
             com.scriptcraft.skin.SkinManager.onLogin(player);
             com.scriptcraft.screen.WorldScreenManager.onLogin(player);
+            com.scriptcraft.script.runtime.ColoredLightManager.onLogin(player);
             com.scriptcraft.script.runtime.EntityScaleManager.onLogin(player);
             com.scriptcraft.world.DynamicWorldManager.onLogin(player);
             // HUD, созданный до выхода игрока, отправляется заново (клиент при отключении его стёр).
@@ -147,6 +148,7 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onServerStarting(ServerStartingEvent event) {
         VariableStore.load(event.getServer());
+        com.scriptcraft.script.runtime.ColoredLightManager.reset();
         com.scriptcraft.world.BlockStorageManager.load();
         com.scriptcraft.world.DynamicWorldManager.onServerStarting(event.getServer());
         com.scriptcraft.skin.SkinManager.onServerStarting(event.getServer());

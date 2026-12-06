@@ -239,30 +239,115 @@ public class StudioScreen extends Screen {
         super.onClose();
     }
 
-    /** Перетаскивание файлов с рабочего стола прямо в окно Майнкрафта -> загрузка на сервер в текущую папку проводника. */
+    /** Перетаскивание файлов и целых папок (с подпапками) с рабочего стола прямо в окно Майнкрафта -> загрузка на сервер в текущую папку проводника. */
     @Override
     public void onFilesDrop(List<Path> paths) {
         if (paths == null || paths.isEmpty() || this.minecraft == null || this.minecraft.getConnection() == null) {
             return;
         }
-        String dir = StudioSession.explorerDir == null ? "" : StudioSession.explorerDir;
+        String baseDir = StudioSession.explorerDir == null ? "" : StudioSession.explorerDir.replace('\\', '/');
+        while (baseDir.endsWith("/")) baseDir = baseDir.substring(0, baseDir.length() - 1);
+
+        final int maxFilesPerDrop = 500;
+        int uploadedFiles = 0;
+        int createdDirs = 0;
+        int skippedLarge = 0;
+        boolean hitLimit = false;
+        String lastFolderName = null;
+
         for (Path p : paths) {
             try {
-                if (!Files.isRegularFile(p)) continue;
-                byte[] bytes = Files.readAllBytes(p);
-                if (bytes.length > com.scriptcraft.studio.StudioExplorer.MAX_FILE_BYTES) {
-                    ClientToasts.push(Messages.toast("studio.too_large", p.getFileName().toString(),
-                            com.scriptcraft.studio.StudioExplorer.MAX_FILE_BYTES / (1024 * 1024)));
-                    continue;
+                if (Files.isDirectory(p)) {
+                    String rootFolderName = p.getFileName() == null ? "folder" : p.getFileName().toString();
+                    lastFolderName = rootFolderName;
+                    String rootRel = baseDir.isEmpty() ? rootFolderName : baseDir + "/" + rootFolderName;
+                    ModNetwork.sendToServer(new StudioExplorerPacket.Action(
+                            StudioExplorerPacket.Kind.MKDIR, rootRel, "", new byte[0]));
+                    createdDirs++;
+
+                    try (var stream = Files.walk(p)) {
+                        List<Path> entries = stream.toList();
+                        for (Path entry : entries) {
+                            if (entry.equals(p)) continue;
+                            Path relPath = p.relativize(entry);
+                            if (isIgnoredDropPath(relPath)) continue;
+                            String relUnix = relPath.toString().replace('\\', '/');
+                            String serverRel = rootRel + "/" + relUnix;
+
+                            if (Files.isDirectory(entry)) {
+                                ModNetwork.sendToServer(new StudioExplorerPacket.Action(
+                                        StudioExplorerPacket.Kind.MKDIR, serverRel, "", new byte[0]));
+                                createdDirs++;
+                            } else if (Files.isRegularFile(entry)) {
+                                if (uploadedFiles >= maxFilesPerDrop) {
+                                    hitLimit = true;
+                                    break;
+                                }
+                                long sz = Files.size(entry);
+                                if (sz > com.scriptcraft.studio.StudioExplorer.MAX_FILE_BYTES) {
+                                    skippedLarge++;
+                                    continue;
+                                }
+                                byte[] bytes = Files.readAllBytes(entry);
+                                StudioExplorerPacket.sendWriteFileToServer(serverRel, "", bytes);
+                                uploadedFiles++;
+                            }
+                        }
+                    }
+                    if (hitLimit) break;
+                } else if (Files.isRegularFile(p)) {
+                    if (uploadedFiles >= maxFilesPerDrop) {
+                        hitLimit = true;
+                        break;
+                    }
+                    byte[] bytes = Files.readAllBytes(p);
+                    if (bytes.length > com.scriptcraft.studio.StudioExplorer.MAX_FILE_BYTES) {
+                        ClientToasts.push(Messages.toast("studio.too_large", p.getFileName().toString(),
+                                com.scriptcraft.studio.StudioExplorer.MAX_FILE_BYTES / (1024 * 1024)));
+                        continue;
+                    }
+                    String fileName = p.getFileName().toString();
+                    String rel = baseDir.isEmpty() ? fileName : baseDir + "/" + fileName;
+                    StudioExplorerPacket.sendWriteFileToServer(rel, "", bytes);
+                    uploadedFiles++;
+                    if (paths.size() == 1 && lastFolderName == null) {
+                        ClientToasts.push(Messages.toast("studio.exp.uploaded", fileName));
+                    }
                 }
-                String fileName = p.getFileName().toString();
-                String rel = dir.isEmpty() ? fileName : dir + "/" + fileName;
-                StudioExplorerPacket.sendWriteFileToServer(rel, "", bytes);
-                ClientToasts.push(Messages.toast("studio.exp.uploaded", fileName));
             } catch (Exception e) {
                 ClientToasts.push("Upload error: " + e.getMessage());
             }
         }
+
+        if (lastFolderName != null || uploadedFiles > 1) {
+            boolean ru = !"en".equalsIgnoreCase(ClientUiSettings.language());
+            String msg = lastFolderName != null
+                    ? (ru
+                        ? "Папка «" + lastFolderName + "»: загружено файлов " + uploadedFiles + " (папок: " + createdDirs + ")"
+                        : "Folder \"" + lastFolderName + "\": uploaded " + uploadedFiles + " files (" + createdDirs + " folders)")
+                    : (ru
+                        ? "Загружено файлов: " + uploadedFiles
+                        : "Uploaded files: " + uploadedFiles);
+            if (skippedLarge > 0) {
+                msg += ru ? " | пропущено > лимита: " + skippedLarge : " | skipped oversized: " + skippedLarge;
+            }
+            if (hitLimit) {
+                msg += ru ? " | лимит " + maxFilesPerDrop + " файлов" : " | limit " + maxFilesPerDrop + " files";
+            }
+            ClientToasts.push(msg);
+        }
+    }
+
+    private static boolean isIgnoredDropPath(Path relPath) {
+        for (Path part : relPath) {
+            String name = part.toString();
+            if (name.equals(".git") || name.equals(".svn") || name.equals("__MACOSX")
+                    || name.equals(".DS_Store") || name.equalsIgnoreCase("Thumbs.db")
+                    || name.equalsIgnoreCase("desktop.ini")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private float easeOutCubic(float t) {
