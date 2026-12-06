@@ -43,14 +43,40 @@ public final class VehicleManager {
     private VehicleManager() {
     }
 
+    private static void syncPassengers(@Nullable Entity vehicle, @Nullable Entity extraNotify) {
+        if (vehicle == null || !(vehicle.level() instanceof ServerLevel sl)) {
+            return;
+        }
+        var pkt = new net.minecraft.network.protocol.game.ClientboundSetPassengersPacket(vehicle);
+        sl.getChunkSource().broadcast(vehicle, pkt);
+        if (vehicle instanceof ServerPlayer vehPlayer) {
+            vehPlayer.connection.send(pkt);
+        }
+        if (extraNotify instanceof ServerPlayer extraPlayer && extraPlayer != vehicle) {
+            extraPlayer.connection.send(pkt);
+        }
+        for (Entity p : vehicle.getPassengers()) {
+            if (p instanceof ServerPlayer sp && sp != vehicle && sp != extraNotify) {
+                sp.connection.send(pkt);
+            }
+        }
+    }
+
     public static void mountEntity(Entity rider, Entity vehicle, @Nullable Float customOffsetY) {
         if (rider == null || vehicle == null || rider == vehicle) {
             return;
         }
+        if (rider.isPassenger()) {
+            Entity prev = rider.getVehicle();
+            rider.stopRiding();
+            syncPassengers(prev, rider);
+        }
         if (vehicle instanceof ScriptGeoEntity geo && customOffsetY != null) {
             geo.setMountOffsetY(customOffsetY);
         }
-        rider.startRiding(vehicle, true);
+        if (rider.startRiding(vehicle, true)) {
+            syncPassengers(vehicle, rider);
+        }
     }
 
     public static void sitOnBlock(ServerLevel level, Entity rider, BlockPos pos, double yOffset) {
@@ -58,7 +84,9 @@ public final class VehicleManager {
             return;
         }
         if (rider.isPassenger()) {
+            Entity prev = rider.getVehicle();
             rider.stopRiding();
+            syncPassengers(prev, rider);
         }
         ArmorStand seat = new ArmorStand(EntityType.ARMOR_STAND, level);
         seat.setPos(pos.getX() + 0.5D, pos.getY() + yOffset, pos.getZ() + 0.5D);
@@ -73,7 +101,9 @@ public final class VehicleManager {
         seat.readAdditionalSaveData(markerTag);
         seat.addTag(SEAT_TAG);
         level.addFreshEntity(seat);
-        rider.startRiding(seat, true);
+        if (rider.startRiding(seat, true)) {
+            syncPassengers(seat, rider);
+        }
     }
 
     public static void dismount(Entity rider) {
@@ -82,6 +112,7 @@ public final class VehicleManager {
         }
         Entity veh = rider.getVehicle();
         rider.stopRiding();
+        syncPassengers(veh, rider);
         if (veh != null && veh.getTags().contains(SEAT_TAG) && veh.getPassengers().isEmpty()) {
             veh.discard();
         }
@@ -91,7 +122,14 @@ public final class VehicleManager {
         if (vehicle == null) {
             return;
         }
+        List<Entity> prevPassengers = new ArrayList<>(vehicle.getPassengers());
         vehicle.ejectPassengers();
+        syncPassengers(vehicle, null);
+        for (Entity p : prevPassengers) {
+            if (p instanceof ServerPlayer sp && sp != vehicle) {
+                sp.connection.send(new net.minecraft.network.protocol.game.ClientboundSetPassengersPacket(vehicle));
+            }
+        }
         if (vehicle.getTags().contains(SEAT_TAG)) {
             vehicle.discard();
         }

@@ -529,7 +529,12 @@ public final class ClientWorldScreens {
             gg.pose().translate(0f, 0f, 0.25f);
             String shown = in.value().isEmpty() ? in.placeholder() : in.value();
             int col = in.value().isEmpty() ? 0xFF64748B : 0xFFF1F5F9;
-            gg.drawString(font, shown, Math.round(x + 5f), Math.round(y + (h - 8f) * 0.5f), col, false);
+            String inFont = ScreenMeta.fontName(in);
+            int effSize = ScreenMeta.fontSize(in);
+            byte ha = ScreenMeta.hAlign(in) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : ScreenMeta.hAlign(in);
+            byte va = ScreenMeta.vAlign(in) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(in);
+            NanoVgEngine.drawAlignedText(gg, font, inFont, effSize, shown, Math.round(x + 5f), Math.round(y),
+                    Math.max(4, Math.round(w - 10f)), Math.round(h), ha, va, ScreenMeta.wrapWidth(in), col, false);
             return;
         }
 

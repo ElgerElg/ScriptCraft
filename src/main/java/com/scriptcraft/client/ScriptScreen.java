@@ -618,13 +618,71 @@ public class ScriptScreen extends Screen {
                         box.setY(l.anchor().resolveY(this.virtualH, bh, l.y()));
                     }
                     ScreenMeta.BoxStyle inStyle = ScreenMeta.boxStyle(element);
-                    if (ScreenMeta.isNanoVg(element)) {
+                    boolean inNano = ScreenMeta.isNanoVg(element);
+                    String inFont = ScreenMeta.fontName(element);
+                    int effFontSize = ScreenMeta.fontSize(element);
+                    byte inHa = ScreenMeta.hAlign(element);
+                    byte inVa = ScreenMeta.vAlign(element);
+                    boolean customInputRender = !inFont.isEmpty() || (effFontSize > 0 && effFontSize != 10)
+                            || inHa != ScreenMeta.ALIGN_AUTO || inVa != ScreenMeta.VALIGN_AUTO;
+
+                    if (inNano) {
                         NanoVgEngine.drawNanoInput(graphics, box.getX() - 2, box.getY() - 3, box.getWidth() + 4, box.getHeight() + 4,
                                 element.layout().color(), inStyle, box.isFocused());
                     } else if (inStyle != null) {
                         ElementRenderer.renderBoxStyle(graphics, inStyle, box.getX() - 2, box.getY() - 4, box.getWidth() + 4, box.getHeight() + 4, 0xCC111827, box.isFocused());
+                    } else if (customInputRender) {
+                        graphics.fill(box.getX() - 1, box.getY() - 1, box.getX() + box.getWidth() + 1, box.getY() + box.getHeight() + 1,
+                                box.isFocused() ? 0xFFFFFFFF : 0xFFA0A0A0);
+                        graphics.fill(box.getX(), box.getY(), box.getX() + box.getWidth(), box.getY() + box.getHeight(), 0xFF000000);
                     }
-                    box.render(graphics, mouseX, mouseY, partialTick);
+
+                    if (customInputRender) {
+                        String val = box.getValue();
+                        String placeholder = element instanceof InputElement inEl ? inEl.placeholder() : "";
+                        boolean isPlaceholder = val.isEmpty();
+                        String shown = isPlaceholder ? placeholder : val;
+                        int baseCol = element.layout().color();
+                        int txtCol = isPlaceholder
+                                ? 0xFF707070
+                                : ((baseCol == 0xFFFFFFFF || baseCol == 0) ? 0xFFE0E0E0 : (0xFF000000 | (baseCol & 0x00FFFFFF)));
+                        byte ha = inHa == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : inHa;
+                        byte va = inVa == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : inVa;
+                        int padX = box.getX() + 4;
+                        int padW = Math.max(4, box.getWidth() - 8);
+                        int lh = NanoVgEngine.lineHeight(this.font, inFont, effFontSize);
+                        int textY = switch (va) {
+                            case ScreenMeta.VALIGN_TOP -> box.getY() + 2;
+                            case ScreenMeta.VALIGN_BOTTOM -> box.getY() + Math.max(0, box.getHeight() - lh - 2);
+                            default -> box.getY() + (box.getHeight() - lh) / 2;
+                        };
+                        int cursorPos = Math.max(0, Math.min(val.length(), box.getCursorPosition()));
+                        int beforeCursorW = NanoVgEngine.measureWidth(this.font, inFont, effFontSize, val.substring(0, cursorPos));
+                        int scrollPx = beforeCursorW > padW - 4 ? (beforeCursorW - (padW - 4)) : 0;
+
+                        graphics.enableScissor(box.getX() + 1, box.getY() + 1, box.getX() + box.getWidth() - 1, box.getY() + box.getHeight() - 1);
+                        if (!shown.isEmpty()) {
+                            if (scrollPx > 0 && !isPlaceholder) {
+                                NanoVgEngine.drawTextLine(graphics, this.font, inFont, effFontSize, shown, padX - scrollPx, textY, txtCol, false);
+                            } else {
+                                NanoVgEngine.drawAlignedText(graphics, this.font, inFont, effFontSize, shown, padX, box.getY(), padW, box.getHeight(),
+                                        ha, va, ScreenMeta.wrapWidth(element), txtCol, false);
+                            }
+                        }
+                        if (box.isFocused() && ((nowMs / 450L) % 2L == 0L)) {
+                            int fullW = isPlaceholder ? 0 : NanoVgEngine.measureWidth(this.font, inFont, effFontSize, val);
+                            int baseX = scrollPx > 0 ? (padX - scrollPx) : switch (ha) {
+                                case ScreenMeta.ALIGN_RIGHT -> padX + Math.max(0, padW - fullW);
+                                case ScreenMeta.ALIGN_CENTER -> padX + (padW - fullW) / 2;
+                                default -> padX;
+                            };
+                            int cx = baseX + beforeCursorW;
+                            graphics.fill(cx, textY - 1, cx + 1, textY + lh + 1, 0xFFE0E0E0);
+                        }
+                        graphics.disableScissor();
+                    } else {
+                        box.render(graphics, mouseX, mouseY, partialTick);
+                    }
                 } else if (element instanceof SliderElement sl) {
                     renderSlider(graphics, sl, mouseX, mouseY);
                 } else if (element instanceof ToggleElement tg) {

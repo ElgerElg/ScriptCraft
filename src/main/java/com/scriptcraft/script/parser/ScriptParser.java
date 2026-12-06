@@ -5286,6 +5286,9 @@ public final class ScriptParser {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("ww=").append(elWrap);
         }
+        if ("input".equals(kind) && elFontSize <= 0 && Math.abs(elScale - 1.0) > 0.01) {
+            elFontSize = Math.max(6, Math.min(72, (int) Math.round(10.0 * elScale)));
+        }
         if (elFontSize > 0) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("fsz=").append(elFontSize);
