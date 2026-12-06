@@ -68,6 +68,16 @@ public final class ScriptRegistries {
     public static final DeferredRegister<EntityType<?>> ENTITIES =
             DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, ScriptCraft.MODID);
     public static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ScriptCraft.MODID);
+    public static final DeferredRegister<net.minecraft.commands.synchronization.ArgumentTypeInfo<?, ?>> ARGUMENT_TYPES =
+            DeferredRegister.create(Registries.COMMAND_ARGUMENT_TYPE, ScriptCraft.MODID);
+
+    static {
+        ARGUMENT_TYPES.register("unicode_text", () ->
+                net.minecraft.commands.synchronization.ArgumentTypeInfos.registerByClass(
+                        com.scriptcraft.command.UnicodeTextArgument.class,
+                        net.minecraft.commands.synchronization.SingletonArgumentInfo.contextFree(
+                                com.scriptcraft.command.UnicodeTextArgument::unicodeText)));
+    }
 
     private static final List<RegistryObject<Block>> POOL_BLOCKS = new ArrayList<>();
     private static final List<RegistryObject<Item>> POOL_BLOCK_ITEMS = new ArrayList<>();
@@ -654,6 +664,7 @@ public final class ScriptRegistries {
         BLOCK_ENTITIES.register(modBus);
         ENTITIES.register(modBus);
         TABS.register(modBus);
+        ARGUMENT_TYPES.register(modBus);
         modBus.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST, ScriptRegistries::onRegisterEvent);
         modBus.addListener(ScriptRegistries::onBuildCreativeTabContents);
         modBus.addListener(ScriptRegistries::onEntityAttributes);

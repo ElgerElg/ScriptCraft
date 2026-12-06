@@ -534,14 +534,8 @@ public final class ScriptCommands {
         // Всегда разрешаем выполнить команду без оставшихся аргументов (тогда они равны <none> / is not set),
         // чтобы в скрипте работала проверка "if arg-1 is not set:" даже для <text>, <player>, <integer> и т.д.
         parent.executes(ctx -> invoke(name, ctx, specs));
-        boolean lastTyped = true;
-        for (int i = index + 1; i < specs.size(); i++) {
-            if (!specs.get(i).isLiteral()) {
-                lastTyped = false;
-                break;
-            }
-        }
-        var next = Commands.argument("a" + index, argumentType(spec.type(), lastTyped))
+        boolean isLast = (index == specs.size() - 1);
+        var next = Commands.argument("a" + index, argumentType(spec.type(), isLast))
                 .suggests((ctx, builder) -> CommandTabCompleter.suggest(name, ctx, builder));
         attachArguments(next, name, specs, index + 1);
         parent.then(next);
@@ -583,8 +577,8 @@ public final class ScriptCommands {
 
     private static com.mojang.brigadier.arguments.ArgumentType<?> argumentType(ArgType type, boolean last) {
         return switch (type) {
-            case TEXT -> last ? StringArgumentType.greedyString() : StringArgumentType.string();
-            case DATE -> StringArgumentType.string();
+            case TEXT -> last ? StringArgumentType.greedyString() : UnicodeTextArgument.unicodeText();
+            case DATE -> UnicodeTextArgument.unicodeText();
             case PLAYER -> EntityArgument.player();
             case OFFLINE -> StringArgumentType.word();
             case INTEGER -> IntegerArgumentType.integer();
@@ -612,8 +606,8 @@ public final class ScriptCommands {
     private static Object readPresent(CommandContext<CommandSourceStack> ctx, ArgType type, String id)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         return switch (type) {
-            case TEXT -> StringArgumentType.getString(ctx, id);
-            case DATE -> dateText(StringArgumentType.getString(ctx, id));
+            case TEXT -> ctx.getArgument(id, String.class);
+            case DATE -> dateText(ctx.getArgument(id, String.class));
             case PLAYER -> EntityArgument.getPlayer(ctx, id).getGameProfile().getName();
             case OFFLINE -> StringArgumentType.getString(ctx, id);
             case INTEGER -> (double) IntegerArgumentType.getInteger(ctx, id);
