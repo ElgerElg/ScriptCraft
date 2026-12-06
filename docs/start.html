@@ -587,60 +587,16 @@
         }
       });
 
-      // Instant Quick-Jump Search Popover across Syntax + Examples (Smart Search v2 + AI)
-      function renderQuickSearch() {
-        if (!q || !pop || !window.SC_DOCS) return;
-        var raw = q.value.trim();
-        if (!raw) {
-          pop.classList.remove("open");
-          pop.innerHTML = "";
-          return;
-        }
-        var hits = [];
-        if (SC.Search) {
-          SC.Search.searchEntries(raw).slice(0, 6).forEach(function (e) {
-            hits.push({
-              href: "index.html#" + e.id,
-              title: SC.tr(e.name),
-              sub: SC.localizeSyntax(e.syntax[0]).split("\n")[0],
-              kind: "Syntax"
-            });
-          });
-          SC.Search.searchExamples(raw, 2).forEach(function (ex) {
-            hits.push({
-              href: "examples.html#" + ex.id,
-              title: SC.tr(ex.title),
-              sub: "examples.html",
-              kind: "Example"
-            });
-          });
-        }
-        var aiRow = SC.AI
-          ? '<button type="button" class="search-pop-item search-pop-ai" id="start-pop-ai">' +
-            '<div><strong>✦ ' + SC.esc(SC.t("search.ask_ai", { q: raw })) + '</strong></div></button>'
-          : "";
-        if (!hits.length && !aiRow) {
-          pop.classList.remove("open");
-          return;
-        }
-        pop.innerHTML = hits.map(function (h) {
-          return '<a class="search-pop-item" href="' + SC.esc(h.href) + '">' +
-            '<div><strong>' + SC.esc(h.title) + '</strong><code>' + SC.esc(h.sub) + '</code></div>' +
-            '<span class="badge">' + SC.esc(h.kind) + '</span></a>';
-        }).join("") + aiRow;
-        var aiBtn = document.getElementById("start-pop-ai");
-        if (aiBtn) {
-          aiBtn.addEventListener("click", function () {
-            pop.classList.remove("open");
-            SC.AI.open(raw);
-          });
-        }
-        pop.classList.add("open");
-      }
-
-      if (q) {
-        q.addEventListener("input", renderQuickSearch);
-        q.addEventListener("focus", renderQuickSearch);
+      // Выпадающие подсказки строчек синтаксиса + ИИ обрабатываются глобально в search_ai.js
+      var startForm = document.getElementById("start-search-form");
+      if (startForm) {
+        startForm.addEventListener("submit", function (ev) {
+          if (q && q.value.trim().length >= 2 && SC.AI) {
+            ev.preventDefault();
+            if (pop) pop.classList.remove("open");
+            SC.AI.open(q.value.trim());
+          }
+        });
       }
 
       document.addEventListener("keydown", function (ev) {

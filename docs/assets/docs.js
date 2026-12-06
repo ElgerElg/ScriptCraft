@@ -146,8 +146,20 @@
           : "") +
         "</div>";
     }
-    var syn0 = SC.localizeSyntax(e.syntax[0]);
+    var matchedSyns = (!isOpen && ts.length && SC.Search && SC.Search.matchedSyntaxLines)
+      ? SC.Search.matchedSyntaxLines(e, state.q, 2)
+      : [SC.localizeSyntax(e.syntax[0])];
+    var syn0 = matchedSyns[0] || SC.localizeSyntax(e.syntax[0]);
+    var matchedExLine = (!isOpen && ts.length && SC.Search && SC.Search.matchedCodeLine)
+      ? SC.Search.matchedCodeLine(e, state.q)
+      : "";
     var snip = (!isOpen && ts.length && SC.Search) ? SC.Search.snippet(e, state.q) : "";
+    var synRowsHtml = matchedSyns.map(function (sLine) {
+      return '<div class="ide-acc-syn" data-toggle="' + e.id + '"><code>' + mark(sLine, ts) + "</code></div>";
+    }).join("");
+    var exLineHtml = (matchedExLine && matchedSyns.every(function (s) { return norm(s).indexOf(norm(matchedExLine)) < 0; }))
+      ? '<div class="ide-acc-codeline" data-toggle="' + e.id + '"><span>↳</span><code>' + mark(matchedExLine, ts) + "</code></div>"
+      : "";
     return '<article class="ide-acc' + (isOpen ? " open" : "") + (isSel ? " on" : "") + '" id="' + e.id + '" data-entry="' + e.id + '">' +
       '<div class="ide-acc-head" data-toggle="' + e.id + '">' +
       '<span class="ide-acc-chev">▸</span>' +
@@ -156,7 +168,8 @@
       '<span class="since' + (e.since === DATA.version ? " is-new" : "") + '">' + SC.esc(SC.t("card.since", { v: e.since })) + "</span>" +
       '<button class="syntax-copy ide-head-copy" type="button" data-copy-syntax="' + SC.esc(syn0) + '" title="' + SC.esc(SC.t("copy")) + '">⧉</button>' +
       "</div>" +
-      '<div class="ide-acc-syn" data-toggle="' + e.id + '"><code>' + mark(syn0, ts) + "</code></div>" +
+      synRowsHtml +
+      exLineHtml +
       (snip ? '<div class="ide-acc-snip" data-toggle="' + e.id + '">' + snip + "</div>" : "") +
       body +
       "</article>";
@@ -232,7 +245,7 @@
       var qClean = state.q.trim();
       var pq = SC.Search.parseQuery(qClean);
       var exMatches = SC.Search.searchExamples(qClean, 3);
-      if (pq.isQuestion || !list.length || qClean.length >= 12) {
+      if (pq.isQuestion || !list.length) {
         html += '<button type="button" class="search-ai-bar" data-ask-ai="' + SC.esc(qClean) + '">' +
           '<span class="ai-spark">✦</span><span>' + SC.esc(SC.t("search.ask_ai", { q: qClean })) + "</span></button>";
       }

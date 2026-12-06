@@ -2005,6 +2005,37 @@ html[data-theme="light"] .code-gutter {
 /* ==========================================================================
  * SMART SEARCH v2 SNIPPETS, SHOWCASE STRIP & BUILT-IN AI ASSISTANT (v1.2.4)
  * ========================================================================== */
+.ide-acc-codeline {
+  padding: 0 18px 8px 42px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.2px;
+  cursor: pointer;
+}
+.ide-acc-codeline > span {
+  color: var(--accent);
+  font-weight: 700;
+}
+.ide-acc-codeline code {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+  border: 1px dashed color-mix(in srgb, var(--accent) 32%, var(--border));
+  border-radius: 6px;
+  padding: 2px 8px;
+  color: var(--text);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ide-acc-codeline mark,
+.sp-line-wrap mark {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--text);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
 .ide-acc-snip {
   padding: 0 18px 12px 42px;
   font-size: 12.8px;
@@ -2076,26 +2107,66 @@ html[data-theme="light"] .code-gutter {
 
 .search-pop-ai {
   width: 100%;
-  border: 0;
-  border-top: 1px solid var(--border);
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(56, 189, 248, 0.08));
-  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  margin-bottom: 5px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(56, 189, 248, 0.1));
+  color: var(--text);
   font: inherit;
   cursor: pointer;
   text-align: left;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.search-pop-ai:hover {
+  border-color: var(--accent);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(56, 189, 248, 0.16));
+}
+.sp-ai-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.sp-ai-left strong {
+  display: block;
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-ai-left small {
+  display: block;
+  font-size: 11.4px;
+  color: var(--muted);
+}
+.sp-ai-kbd {
+  flex: none;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--bg-elev);
+  color: var(--accent);
+}
+.sp-line-wrap {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sp-line-wrap code {
+  display: block;
+  font-size: 11.8px;
+  color: var(--text-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-line-wrap code.sp-ex-line {
+  color: var(--accent);
+  font-size: 11.3px;
 }
 
-.ai-top-btn {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(56, 189, 248, 0.15)) !important;
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--border)) !important;
-  color: var(--text) !important;
-  font-weight: 800 !important;
-  gap: 5px !important;
-}
-.ai-top-btn:hover {
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 16px rgba(16, 185, 129, 0.25);
-}
 .ai-spark {
   color: var(--accent);
   font-size: 14px;
