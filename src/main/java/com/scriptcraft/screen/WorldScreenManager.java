@@ -9,11 +9,16 @@ import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Серверный менеджер мировых интерактивных 3D-экранов (create world screen).
@@ -21,6 +26,11 @@ import java.util.function.UnaryOperator;
  */
 public final class WorldScreenManager {
     private static final Map<String, WorldScreenEntry> SCREENS = new LinkedHashMap<>();
+    private static final Map<String, List<ScreenElement>> TEMPLATES = new LinkedHashMap<>();
+    private static final Map<String, Set<String>> BY_VAR = new ConcurrentHashMap<>();
+    private static final Map<String, Set<String>> BY_LIST_PREFIX = new ConcurrentHashMap<>();
+    private static final Set<String> DIRTY_SCREENS = ConcurrentHashMap.newKeySet();
+    private static final Pattern VAR_PAT = Pattern.compile("%\\{([^{}]+)}%|\\{([^{}]+)}");
 
     private WorldScreenManager() {
     }
@@ -30,10 +40,24 @@ public final class WorldScreenManager {
     }
 
     public static void put(MinecraftServer server, WorldScreenEntry entry) {
+        put(server, entry, List.of());
+    }
+
+    public static void put(MinecraftServer server, WorldScreenEntry entry, List<ScreenElement> templates) {
         if (server == null || entry == null || entry.id().isBlank()) {
             return;
         }
-        SCREENS.put(normId(entry.id()), entry);
+        String key = normId(entry.id());
+        SCREENS.put(key, entry);
+        unregisterWatches(key);
+        if (templates != null && !templates.isEmpty()) {
+            List<ScreenElement> copy = new ArrayList<>(templates);
+            TEMPLATES.put(key, copy);
+            registerWatches(key, copy);
+        } else {
+            TEMPLATES.remove(key);
+        }
+        DIRTY_SCREENS.remove(key);
         broadcast(server, new WorldScreenPacket.Sync(WorldScreenPacket.Sync.UPSERT, List.of(entry), ""));
     }
 
@@ -42,6 +66,9 @@ public final class WorldScreenManager {
             return;
         }
         String key = normId(id);
+        unregisterWatches(key);
+        TEMPLATES.remove(key);
+        DIRTY_SCREENS.remove(key);
         if (SCREENS.remove(key) != null) {
             broadcast(server, new WorldScreenPacket.Sync(WorldScreenPacket.Sync.REMOVE, List.of(), key));
         }
@@ -52,6 +79,10 @@ public final class WorldScreenManager {
             return;
         }
         SCREENS.clear();
+        TEMPLATES.clear();
+        BY_VAR.clear();
+        BY_LIST_PREFIX.clear();
+        DIRTY_SCREENS.clear();
         if (server != null) {
             broadcast(server, new WorldScreenPacket.Sync(WorldScreenPacket.Sync.CLEAR_ALL, List.of(), ""));
         }
@@ -69,6 +100,9 @@ public final class WorldScreenManager {
         }
         for (String key : toRemove) {
             SCREENS.remove(key);
+            TEMPLATES.remove(key);
+            unregisterWatches(key);
+            DIRTY_SCREENS.remove(key);
             if (server != null) {
                 broadcast(server, new WorldScreenPacket.Sync(WorldScreenPacket.Sync.REMOVE, List.of(), key));
             }
@@ -77,6 +111,162 @@ public final class WorldScreenManager {
 
     public static void onServerStopped() {
         SCREENS.clear();
+        TEMPLATES.clear();
+        BY_VAR.clear();
+        BY_LIST_PREFIX.clear();
+        DIRTY_SCREENS.clear();
+    }
+
+    /** Вызывается из VariableStore при изменении/удалении любой переменной — помечает зависимые 3D-экраны. */
+    public static void onVariable(String name) {
+        if (name == null || name.isEmpty() || (BY_VAR.isEmpty() && BY_LIST_PREFIX.isEmpty())) {
+            return;
+        }
+        Set<String> direct = BY_VAR.get(name);
+        if (direct != null) {
+            DIRTY_SCREENS.addAll(direct);
+        }
+        if (!BY_LIST_PREFIX.isEmpty()) {
+            for (Map.Entry<String, Set<String>> e : BY_LIST_PREFIX.entrySet()) {
+                if (name.startsWith(e.getKey())) {
+                    DIRTY_SCREENS.addAll(e.getValue());
+                }
+            }
+        }
+    }
+
+    /** Батчевое обновление всех изменившихся 3D-экранов в конце серверного тика (1 пакет на экран за тик). */
+    public static void flushDirty(MinecraftServer server) {
+        if (server == null || DIRTY_SCREENS.isEmpty()) {
+            return;
+        }
+        List<String> keys = new ArrayList<>(DIRTY_SCREENS);
+        DIRTY_SCREENS.clear();
+        var ctx = new com.scriptcraft.script.runtime.ExecutionContext(server, null, null);
+        boolean prevUi = ctx.enterUiFormat();
+        try {
+            for (String key : keys) {
+                WorldScreenEntry cur = SCREENS.get(key);
+                List<ScreenElement> tpls = TEMPLATES.get(key);
+                if (cur == null || tpls == null || tpls.isEmpty()) {
+                    continue;
+                }
+                List<ScreenElement> next = new ArrayList<>(tpls.size());
+                for (int i = 0; i < tpls.size(); i++) {
+                    ScreenElement tpl = tpls.get(i);
+                    ScreenElement formatted = com.scriptcraft.script.runtime.VariableLists.expand(tpl, ctx).format(ctx::format);
+                    // Сохраняем живые клиентские состояния Toggle/Slider и скрытость, если они менялись в рантайме
+                    if (i < cur.elements().size()) {
+                        ScreenElement prevEl = cur.elements().get(i);
+                        if (prevEl instanceof ToggleElement ptg && formatted instanceof ToggleElement) {
+                            formatted = ScreenMeta.withControlValue(formatted, ptg.value());
+                        } else if (prevEl instanceof SliderElement psl && formatted instanceof SliderElement) {
+                            formatted = ScreenMeta.withControlValue(formatted, psl.value());
+                        }
+                        if (ScreenMeta.isHidden(prevEl) != ScreenMeta.isHidden(formatted)) {
+                            formatted = ScreenMeta.withHidden(formatted, ScreenMeta.isHidden(prevEl));
+                        }
+                    }
+                    next.add(formatted);
+                }
+                if (!next.equals(cur.elements())) {
+                    WorldScreenEntry updated = cur.withElements(next);
+                    SCREENS.put(key, updated);
+                    broadcast(server, new WorldScreenPacket.Sync(WorldScreenPacket.Sync.UPSERT, List.of(updated), ""));
+                }
+            }
+        } finally {
+            ctx.exitUiFormat(prevUi);
+        }
+    }
+
+    private static void unregisterWatches(String key) {
+        BY_VAR.values().removeIf(set -> {
+            set.remove(key);
+            return set.isEmpty();
+        });
+        BY_LIST_PREFIX.values().removeIf(set -> {
+            set.remove(key);
+            return set.isEmpty();
+        });
+    }
+
+    private static void registerWatches(String key, List<ScreenElement> templates) {
+        Set<String> vars = new HashSet<>();
+        Set<String> prefixes = new HashSet<>();
+        for (ScreenElement el : templates) {
+            collectElementVars(el, vars, prefixes);
+        }
+        for (String v : vars) {
+            BY_VAR.computeIfAbsent(v, k -> ConcurrentHashMap.newKeySet()).add(key);
+        }
+        for (String p : prefixes) {
+            BY_LIST_PREFIX.computeIfAbsent(p, k -> ConcurrentHashMap.newKeySet()).add(key);
+        }
+    }
+
+    private static void collectElementVars(ScreenElement el, Set<String> vars, Set<String> prefixes) {
+        if (el instanceof TextElement t) {
+            collectVarsIn(t.text(), vars, prefixes);
+        } else if (el instanceof ButtonElement b) {
+            collectVarsIn(b.label(), vars, prefixes);
+        } else if (el instanceof BarElement b) {
+            collectVarsIn(b.text(), vars, prefixes);
+            collectVarsIn(b.value(), vars, prefixes);
+            collectVarsIn(b.max(), vars, prefixes);
+        } else if (el instanceof ToggleElement tg) {
+            collectVarsIn(tg.label(), vars, prefixes);
+        } else if (el instanceof SliderElement sl) {
+            collectVarsIn(sl.label(), vars, prefixes);
+        } else if (el instanceof InputElement in) {
+            collectVarsIn(in.value(), vars, prefixes);
+            collectVarsIn(in.placeholder(), vars, prefixes);
+        } else if (el instanceof SlotElement s) {
+            collectVarsIn(s.value(), vars, prefixes);
+        } else if (el instanceof ListElement l) {
+            collectVarsIn(l.header(), vars, prefixes);
+            collectVarsIn(l.emptyText(), vars, prefixes);
+            for (ListElement.Row r : l.rows()) {
+                collectVarsIn(r.text(), vars, prefixes);
+                collectVarsIn(r.rightText(), vars, prefixes);
+                collectVarsIn(r.badge(), vars, prefixes);
+            }
+        } else if (el instanceof VariableListElement vl) {
+            collectVarsIn(vl.header(), vars, prefixes);
+            collectVarsIn(vl.emptyText(), vars, prefixes);
+            if (vl.templateRow() != null) {
+                collectVarsIn(vl.templateRow().text(), vars, prefixes);
+                collectVarsIn(vl.templateRow().rightText(), vars, prefixes);
+                collectVarsIn(vl.templateRow().badge(), vars, prefixes);
+            }
+            String pat = vl.pattern();
+            if (pat != null && !pat.isBlank()) {
+                String clean = pat.strip();
+                if (clean.startsWith("{") && clean.endsWith("}")) {
+                    clean = clean.substring(1, clean.length() - 1).strip();
+                }
+                if (clean.endsWith("::*")) {
+                    prefixes.add(clean.substring(0, clean.length() - 1));
+                } else if (!clean.isEmpty()) {
+                    prefixes.add(clean.endsWith("::") ? clean : (clean + "::"));
+                }
+            }
+        }
+    }
+
+    private static void collectVarsIn(@Nullable String s, Set<String> vars, Set<String> prefixes) {
+        if (s == null || !s.contains("{")) {
+            return;
+        }
+        Matcher m = VAR_PAT.matcher(s);
+        while (m.find()) {
+            String raw = (m.group(1) != null ? m.group(1) : m.group(2)).strip();
+            if (raw.endsWith("::*")) {
+                prefixes.add(raw.substring(0, raw.length() - 1));
+            } else if (!raw.isEmpty()) {
+                vars.add(raw);
+            }
+        }
     }
 
     public static boolean exists(String screenId) {
@@ -109,19 +299,29 @@ public final class WorldScreenManager {
     }
 
     public static void updateElements(MinecraftServer server, String screenId, List<ScreenElement> patch) {
+        updateElements(server, screenId, patch, List.of());
+    }
+
+    public static void updateElements(MinecraftServer server, String screenId, List<ScreenElement> patch, List<ScreenElement> patchTemplates) {
         String key = normId(screenId);
         WorldScreenEntry cur = SCREENS.get(key);
         if (cur == null || patch.isEmpty()) {
             return;
         }
         List<ScreenElement> next = new ArrayList<>(cur.elements());
-        for (ScreenElement el : patch) {
+        List<ScreenElement> tpls = TEMPLATES.containsKey(key)
+                ? new ArrayList<>(TEMPLATES.get(key))
+                : new ArrayList<>(cur.elements());
+        for (int pIdx = 0; pIdx < patch.size(); pIdx++) {
+            ScreenElement el = patch.get(pIdx);
+            ScreenElement tpl = (patchTemplates != null && pIdx < patchTemplates.size()) ? patchTemplates.get(pIdx) : el;
             String elId = ScreenMeta.elementId(el);
             boolean replaced = false;
             if (!elId.isEmpty()) {
                 for (int i = 0; i < next.size(); i++) {
                     if (elId.equalsIgnoreCase(ScreenMeta.elementId(next.get(i)))) {
                         next.set(i, el);
+                        if (i < tpls.size()) tpls.set(i, tpl);
                         replaced = true;
                         break;
                     }
@@ -129,10 +329,14 @@ public final class WorldScreenManager {
             }
             if (!replaced) {
                 next.add(el);
+                tpls.add(tpl);
             }
         }
         WorldScreenEntry updated = cur.withElements(next);
         SCREENS.put(key, updated);
+        TEMPLATES.put(key, tpls);
+        unregisterWatches(key);
+        registerWatches(key, tpls);
         broadcast(server, new WorldScreenPacket.Sync(WorldScreenPacket.Sync.UPSERT, List.of(updated), ""));
     }
 
@@ -144,12 +348,16 @@ public final class WorldScreenManager {
             return;
         }
         List<ScreenElement> next = new ArrayList<>(cur.elements());
+        List<ScreenElement> tpls = TEMPLATES.get(key);
         boolean changed = false;
         for (int i = 0; i < next.size(); i++) {
             if (elementId.equalsIgnoreCase(ScreenMeta.elementId(next.get(i)))) {
                 ScreenElement m = mutator.apply(next.get(i));
                 if (!m.equals(next.get(i))) {
                     next.set(i, m);
+                    if (tpls != null && i < tpls.size()) {
+                        tpls.set(i, mutator.apply(tpls.get(i)));
+                    }
                     changed = true;
                 }
             }

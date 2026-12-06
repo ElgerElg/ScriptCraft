@@ -1364,9 +1364,11 @@ public final class Actions {
             float dist = distExpr == null ? 8.0f : (float) Math.max(1.5, Math.min(64.0, Effects.number(distExpr, ctx)));
 
             List<ScreenElement> formatted = new ArrayList<>(elements.size());
+            List<ScreenElement> templates = new ArrayList<>(elements.size());
             boolean prevUi = ctx.enterUiFormat();
             try {
                 for (ScreenElement element : elements) {
+                    templates.add(element.format(ctx::expandPlaceholders));
                     formatted.add(VariableLists.expand(element, ctx).format(ctx::format));
                 }
             } finally {
@@ -1378,7 +1380,7 @@ public final class Actions {
                     worldWidth, worldHeight, resWidth, resHeight,
                     dist, doubleSided, formatted, ctx.script(), anim
             );
-            com.scriptcraft.screen.WorldScreenManager.put(ctx.server(), entry);
+            com.scriptcraft.screen.WorldScreenManager.put(ctx.server(), entry, templates);
         }
     }
 
@@ -1389,15 +1391,17 @@ public final class Actions {
             String id = Expression.toText(idExpr.evaluate(ctx)).strip();
             if (id.isEmpty() || "<none>".equals(id)) return;
             List<ScreenElement> formatted = new ArrayList<>(elements.size());
+            List<ScreenElement> templates = new ArrayList<>(elements.size());
             boolean prevUi = ctx.enterUiFormat();
             try {
                 for (ScreenElement element : elements) {
+                    templates.add(element.format(ctx::expandPlaceholders));
                     formatted.add(VariableLists.expand(element, ctx).format(ctx::format));
                 }
             } finally {
                 ctx.exitUiFormat(prevUi);
             }
-            com.scriptcraft.screen.WorldScreenManager.updateElements(ctx.server(), id, formatted);
+            com.scriptcraft.screen.WorldScreenManager.updateElements(ctx.server(), id, formatted, templates);
         }
     }
 

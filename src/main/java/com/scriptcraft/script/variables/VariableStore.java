@@ -83,8 +83,9 @@ public final class VariableStore {
         if (!temporary) {
             dirty = true;
         }
-        // HUD с {этой переменной} обновляется здесь же. Нет подписчиков — один поиск в таблице и выход.
+        // HUD и мировые 3D-экраны с {этой переменной} обновляются здесь же. Нет подписчиков — один поиск в таблице и выход.
         HudManager.onVariable(name);
+        com.scriptcraft.screen.WorldScreenManager.onVariable(name);
     }
 
     /**
@@ -186,6 +187,7 @@ public final class VariableStore {
             dirty = true;
         }
         HudManager.onVariable(name);
+        com.scriptcraft.screen.WorldScreenManager.onVariable(name);
     }
 
     public static int size() {
