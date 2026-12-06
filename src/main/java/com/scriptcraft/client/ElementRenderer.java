@@ -1310,9 +1310,10 @@ public final class ElementRenderer {
         if (list.rows().isEmpty()) {
             if (!list.emptyText().isEmpty()) {
                 String emp = codes(list.emptyText());
-                int ex = box.x + (box.w - font.width(emp)) / 2;
-                int ey = viewY + (viewH - font.lineHeight) / 2;
-                g.drawString(font, emp, ex, ey, 0xFF8A96AA, false);
+                int listFs = ScreenMeta.fontSize(list);
+                int ex = box.x + (box.w - NanoVgEngine.measureWidth(font, listFont, listFs, emp)) / 2;
+                int ey = viewY + (viewH - NanoVgEngine.lineHeight(font, listFont, listFs)) / 2;
+                NanoVgEngine.drawTextLine(g, font, listFont, listFs, emp, ex, ey, 0xFF8A96AA, false);
             }
         } else {
             int[] colWidths = parseColWidths(list.columnWidths());
@@ -1575,21 +1576,26 @@ public final class ElementRenderer {
             return;
         }
         String lbl = codes(row.text());
-        int lw = font.width(lbl);
-        int ty = ry + (rh - font.lineHeight) / 2;
+        String sepFont = ScreenMeta.fontNameOfPacked(row.action());
+        if (sepFont.isEmpty()) sepFont = ScreenMeta.fontName(list);
+        int sepFontSize = ScreenMeta.fontSizeOfPacked(row.action());
+        if (sepFontSize <= 0) sepFontSize = ScreenMeta.fontSize(list);
+        int lw = NanoVgEngine.measureWidth(font, sepFont, sepFontSize, lbl);
+        int lh = NanoVgEngine.lineHeight(font, sepFont, sepFontSize);
+        int ty = ry + (rh - lh) / 2;
         if (align == ListElement.ALIGN_LEFT) {
-            g.drawString(font, lbl, rx + 5, ty, 0xFF94A3B8, false);
+            NanoVgEngine.drawTextLine(g, font, sepFont, sepFontSize, lbl, rx + 5, ty, 0xFF94A3B8, false);
             int lx = rx + 9 + lw;
             if (lx < rx + rw - 4) g.fill(lx, midY, rx + rw - 4, midY + 1, lineCol);
         } else if (align == ListElement.ALIGN_RIGHT) {
             int tx = rx + rw - lw - 5;
             if (rx + 4 < tx - 4) g.fill(rx + 4, midY, tx - 4, midY + 1, lineCol);
-            g.drawString(font, lbl, tx, ty, 0xFF94A3B8, false);
+            NanoVgEngine.drawTextLine(g, font, sepFont, sepFontSize, lbl, tx, ty, 0xFF94A3B8, false);
         } else {
             int tx = rx + (rw - lw) / 2;
             if (rx + 4 < tx - 4) g.fill(rx + 4, midY, tx - 4, midY + 1, lineCol);
             if (tx + lw + 4 < rx + rw - 4) g.fill(tx + lw + 4, midY, rx + rw - 4, midY + 1, lineCol);
-            g.drawString(font, lbl, tx, ty, 0xFF94A3B8, false);
+            NanoVgEngine.drawTextLine(g, font, sepFont, sepFontSize, lbl, tx, ty, 0xFF94A3B8, false);
         }
     }
 
@@ -1598,8 +1604,10 @@ public final class ElementRenderer {
                                                   int[] colWidths, int mouseX, int mouseY) {
         ItemStack hoveredStack = ItemStack.EMPTY;
         boolean nano = ScreenMeta.isNanoVg(list);
-        String listFont = ScreenMeta.fontName(list);
-        int listFontSize = ScreenMeta.fontSize(list);
+        String rowFont = ScreenMeta.fontNameOfPacked(row.action());
+        String listFont = rowFont.isEmpty() ? ScreenMeta.fontName(list) : rowFont;
+        int rowFontSize = ScreenMeta.fontSizeOfPacked(row.action());
+        int listFontSize = rowFontSize > 0 ? rowFontSize : ScreenMeta.fontSize(list);
         int leftX = rx + (nano ? 6 : 4);
         int rightX = rx + rw - (nano ? 6 : 4);
         float sc = Math.max(0.5f, Math.min(3.0f, list.rowScale()));

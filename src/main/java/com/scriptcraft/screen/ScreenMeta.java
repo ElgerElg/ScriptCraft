@@ -733,6 +733,17 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return v == null ? "" : v;
     }
 
+    public static String fontNameOfPacked(@Nullable String packed) {
+        String v = tagValueInExtra(extraTagsOfPacked(packed), "fnt=");
+        return v == null ? "" : v;
+    }
+
+    public static int fontSizeOfPacked(@Nullable String packed) {
+        String v = tagValueInExtra(extraTagsOfPacked(packed), "fsz=");
+        if (v == null || v.isEmpty()) return 0;
+        return Math.max(0, Math.min(72, parseIntSafe(v, 0)));
+    }
+
     public static String hoverSound(ScreenElement e) {
         String v = tagValue(e, "hsnd=");
         if (v == null || v.isEmpty()) return "";

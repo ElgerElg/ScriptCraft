@@ -1167,24 +1167,49 @@ send actionbar "&c❤ %health%/%max_health%  &7|  &e⚡ %food%/20" to all player
   },
   {
     id: "eff-sound", category: "effects",
-    name: { ru: "Звук", en: "Play sound" },
+    name: { ru: "Звук (play sound)", en: "Play sound" },
     syntax: [
-      "play sound <sound_id> to <target>",
-      "play sound <id> to <target> with volume <volume>",
-      "play sound <id> to <target> with volume <volume> pitch <pitch>"
+      "play sound <sound_id> to <target> [with volume <V> [pitch <P>] [min volume <M>]]",
+      "play sound <sound_id> at <x y z|location|target> [for <listeners>] [with volume <V> [pitch <P>] [min volume <M>]]",
+      "play sound <sound_id> following|from|attached to <player|entity> [for <listeners>] [with volume <V> [pitch <P>] [min volume <M>]]"
     ],
     desc: {
-      ru: "Проигрывает звук лично указанным игрокам (другие не слышат). Поддерживаются все ванильные звуки (`entity.player.levelup`, `entity.experience_orb.pickup`, `ui.button.click`, `block.anvil.land`, `entity.ender_dragon.growl`, `block.note_block.pling`), звуки модов (`mod:sound`) и кастомные `.ogg` из `scriptcraft/resources/assets/<ns>/sounds.json`. Параметры: `volume` — громкость `0`–`10` (по умолчанию `1`), `pitch` — высота `0.5`–`2` (по умолчанию `1`).",
-      en: "Plays a sound privately to the target players. Supports all vanilla sounds (`entity.player.levelup`, `entity.experience_orb.pickup`, `ui.button.click`, `block.anvil.land`, `entity.ender_dragon.growl`, `block.note_block.pling`), modded sounds (`mod:sound`), and custom `.ogg` sounds from `scriptcraft/resources/assets/<ns>/sounds.json`. `volume`: `0`–`10` (default `1`), `pitch`: `0.5`–`2` (default `1`)."
+      ru: "Проигрывает ванильные (`entity.player.levelup`, `ui.button.click`), модовые и кастомные `.ogg` звуки из `scriptcraft/resources/assets/<ns>/sounds.json`.\n• `to <target>` — лично указанным игрокам (непозиционный).\n• `at <точка|x y z|игрок|энтити>` — позиционный звук в точке с **плавным затуханием по дистанции** (работает одинаково плавно для mono и stereo `.ogg`). Радиус слышимости = `max(16, volume * 16)` блоков.\n• `following` / `from` / `attached to <игрок|энтити>` (или `at <цель> following`) — **динамическая привязка к движущемуся игроку или энтити**: звук перемещается вместе с ним при ходьбе.\n• `min volume <0..1>` (алиас `minimal volume`) — минимальная громкость на дистанции (звук плавно затухает до этого порога и слышен даже за пределами радиуса).\n• `volume` (`0`–`16`, по умолчанию `1`), `pitch` (`0.5`–`2`, по умолчанию `1`).",
+      en: "Plays vanilla (`entity.player.levelup`, `ui.button.click`), modded, and custom `.ogg` sounds from `scriptcraft/resources/assets/<ns>/sounds.json`.\n• `to <target>` — private non-positional sound to target players.\n• `at <location|x y z|target|entity>` — positional sound with **smooth distance attenuation** (works smoothly for both mono and stereo `.ogg`). Audible radius = `max(16, volume * 16)` blocks.\n• `following` / `from` / `attached to <player|entity>` (or `at <target> following`) — **dynamic entity tracking**: the sound source follows the player or entity as they move.\n• `min volume <0..1>` (alias `minimal volume`) — minimum volume floor at distance (fades smoothly down to this floor and remains audible past the radius).\n• `volume` (`0`–`16`, default `1`), `pitch` (`0.5`–`2`, default `1`)."
     },
-    example: `# Ванильные звуки с громкостью и высотой
-play sound entity.player.levelup to player
-play sound entity.experience_orb.pickup to player with volume 0.5 pitch 1.3
-play sound block.note_block.pling to all players with volume 1 pitch 1.5
+    example: `# Личный звук игроку
+play sound entity.player.levelup to player with volume 0.8 pitch 1.2
 
-# Кастомный звук из ресурсов скрипта
-play sound mypack:victory_fanfare to player with volume 0.9 pitch 1.0`,
-    since: "0.1.2", related: ["eff-title"]
+# Звук в точке с плавным затуханием (радиус 32 блока) и минимальной громкостью 0.1
+play sound entity.generic.explode at location of targeted block with volume 2.0 pitch 0.9 min volume 0.1
+
+# Музыка, привязанная к движущемуся игроку (следует за ним при ходьбе)
+play sound mypack:boombox_track following player with volume 2.5 pitch 1.0
+
+# Звук, привязанный к мобу/энтити только для выбранных слушателей
+play sound mypack:boss_theme following event-entity for all players with volume 3.0 min volume 0.05`,
+    since: "0.1.2", related: ["eff-stop-sound", "eff-title"]
+  },
+  {
+    id: "eff-join-quit-message", category: "effects",
+    name: { ru: "Сообщение входа и выхода", en: "Join & quit message" },
+    syntax: [
+      "set join message to \"<text>\"",
+      "set join message to \"\" | none",
+      "set quit|leave message to \"<text>\"",
+      "set quit|leave message to \"\" | none"
+    ],
+    desc: {
+      ru: "Заменяет стандартное ванильное сообщение о входе (`on join:` / `on first join:`) или выходе (`on quit:`) игрока. Поддерживает цветовые коды `&` / `#HEX` и плейсхолдеры (`%player%`). Если передать пустую строку `\"\"` или `none`, ванильное сообщение полностью скрывается и в чат ничего не отправляется.",
+      en: "Replaces the vanilla player join (`on join:` / `on first join:`) or quit (`on quit:`) broadcast message. Supports `&` / `#HEX` color codes and placeholders (`%player%`). Passing an empty string `\"\"` or `none` completely suppresses the vanilla message so nothing is sent."
+    },
+    example: `on join:
+\tset join message to "&a[+] &f%player% &7зашёл на сервер"
+
+on quit:
+\t# Пустая строка полностью отключает сообщение выхода
+\tset quit message to ""`,
+    since: "1.2.9", related: ["event-join", "event-quit", "eff-broadcast"]
   },
   {
     id: "eff-give-item", category: "effects",
@@ -4158,7 +4183,7 @@ command /fill_list:
 spawn particle flame at player count 25 speed 0.08
 spawn particle heart at location of targeted block count 10
 spawn particle totem_of_undying at player ~~vector(0, 1, 0) count 40 speed 0.25`,
-    since: "0.5.3", related: ["eff-playsound-at"]
+    since: "0.5.3", related: ["eff-sound"]
   },
   {
     id: "eff-scoreboard", category: "effects",
@@ -4253,24 +4278,6 @@ strike visual lightning at location of targeted block`,
 create safe explosion at location of targeted block with power 2.5
 create explosion at player with power 3`,
     since: "0.5.3", related: []
-  },
-  {
-    id: "eff-playsound-at", category: "effects",
-    name: { ru: "Звук в точке / от игрока", en: "Play sound at location / player" },
-    syntax: ["play sound <id> at <x y z|target|location> [for <listeners>] [with volume <V> [pitch <P>]]"],
-    desc: {
-      ru: "Проигрывает звук в координатах, от игрока или от `targeted block`/`targeted entity`. Без `for` слышно всем рядом; с `for <цель>` — только выбранным игрокам. Поддерживаются как ванильные звуки, так и кастомные `.ogg` из `scriptcraft/resources/assets/<ns>/sounds.json`.",
-      en: "Plays a sound at coordinates, a player, or a location expression. Without `for`, everyone nearby hears it; with `for <target>`, only chosen players hear it. Supports both vanilla and custom `.ogg` sounds from `scriptcraft/resources/assets/<ns>/sounds.json`."
-    },
-    example: `# Звук в точке слышен всем вокруг
-play sound entity.generic.explode at location of targeted block with volume 1.2 pitch 0.8
-
-# Звук от игрока только выбранным слушателям
-play sound entity.experience_orb.pickup at player for all players with volume 1 pitch 1.2
-
-# Кастомный .ogg звук из ресурсов
-play sound mypack:boss_roar at player with volume 1.5 pitch 0.9`,
-    since: "0.5.3", related: ["eff-stop-sound"]
   },
   {
     id: "screen-input", category: "screen",
@@ -4533,7 +4540,7 @@ command /stopmusic:
 
 command /muteall:
 	stop all sounds for player`,
-    since: "0.6.8", related: ["eff-playsound-at"]
+    since: "0.6.8", related: ["eff-sound"]
   },
   {
     id: "eff-particle-advanced", category: "effects",
@@ -4588,7 +4595,7 @@ command /cinematic_tp:
 # Мгновенный сброс всех эффектов камеры
 command /camreset:
 	reset camera of player`,
-    since: "0.6.8", related: ["eff-particle-advanced","eff-playsound-at"]
+    since: "0.6.8", related: ["eff-particle-advanced","eff-sound"]
   },
   {
     id: "cfg-studio-history-profiler", category: "config",

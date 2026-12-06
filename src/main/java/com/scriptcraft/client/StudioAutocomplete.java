@@ -300,7 +300,10 @@ public final class StudioAutocomplete {
         eff("set time to $0", "set time to day|night|noon|<тики>", "время мира", "set time day night weather clear rain thunder");
 
         // Звуки, Частицы, Анимации и Камера
-        eff("play sound $0 to player with volume 1.0 pitch 1.0", "play sound <id> to <цель> [with volume V pitch P]", "проиграть звук", "play sound audio volume pitch");
+        eff("play sound $0 to player with volume 1.0 pitch 1.0", "play sound <id> to|at|following <цель|лок> [with volume V pitch P min volume M]", "проиграть звук (плавное затухание, min volume, привязка к энтити)", "play sound audio volume pitch min volume following attached from");
+        eff("play sound $0 following player with volume 2.0 pitch 1.0 min volume 0.0", "play sound <id> following <игрок|энтити> [for <слушатели>] [with volume V pitch P min volume M]", "звук с привязкой к движущемуся игроку/энтити", "play sound following attached from entity player music");
+        eff("set join message to \"$0\"", "set join message to \"<текст>\" | \"\" | none", "заменить или скрыть ванильное сообщение входа", "set join message login enter");
+        eff("set quit message to \"$0\"", "set quit message to \"<текст>\" | \"\" | none", "заменить или скрыть ванильное сообщение выхода", "set quit leave message logout exit");
         eff("play animation \"scriptcraft:$0\" on player for all players", "play animation \"<id>\" on <цель> [first person]", "3D-анимация игрока", "play player animation first person");
         eff("stop animation of player", "stop animation of <цель>", "остановить анимацию", "stop player animation");
         eff("spawn particle $0 at player count 20 speed 0.05", "spawn particle <id> at <цель> count <N> speed <S>", "частицы в мире", "spawn particle ring color offset");

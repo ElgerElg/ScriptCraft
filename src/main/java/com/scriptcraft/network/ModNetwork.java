@@ -36,7 +36,8 @@ public final class ModNetwork {
     // 25: v1.2.0 (формы/динамические блоки/редстоун/напитки/яйца/зажатие ПКМ + чанковая раздача ResourceRequest/Manifest + GZIP Snapshot).
     // 26: v1.2.4 (кастомные скины игроков, HD/прозрачность/слои/свечение/плащи, define skin и синхронизация SkinSyncPacket).
     // 27: v1.2.6 (мировые 3D-экраны WorldScreenPacket, масштаб/хитбоксы EntityScaleSyncPacket, вождение SteerPacket, динамические измерения DimensionSyncPacket).
-    private static final String PROTOCOL_VERSION = "27";
+    // 28: v1.2.9 (продвинутые звуки ScriptSoundPacket с плавным затуханием, minVolume и привязкой к сущности).
+    private static final String PROTOCOL_VERSION = "28";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -285,6 +286,11 @@ public final class ModNetwork {
                 .encoder(DimensionSyncPacket::encode)
                 .decoder(DimensionSyncPacket::decode)
                 .consumerMainThread(DimensionSyncPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(ScriptSoundPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(ScriptSoundPacket::encode)
+                .decoder(ScriptSoundPacket::decode)
+                .consumerMainThread(ScriptSoundPacket::handle)
                 .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром

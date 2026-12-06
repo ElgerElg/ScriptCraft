@@ -113,6 +113,7 @@ public final class ServerEvents {
                 ScriptLoader.fireEvent(ScriptEvent.FIRST_JOIN, player);
             }
             ScriptLoader.fireEvent(ScriptEvent.JOIN, player);
+            com.scriptcraft.script.runtime.JoinQuitMessages.flushJoin(player);
         }
     }
 
@@ -122,6 +123,7 @@ public final class ServerEvents {
         if (event.getEntity() instanceof ServerPlayer player) {
             com.scriptcraft.script.runtime.OfflinePlayers.remember(player);
             ScriptLoader.fireEvent(ScriptEvent.QUIT, player);
+            com.scriptcraft.script.runtime.JoinQuitMessages.flushQuit(player);
             InventoryWatch.forget(player);
             ResourceSync.onLogout(player);
             com.scriptcraft.studio.StudioRooms.onQuit(player);

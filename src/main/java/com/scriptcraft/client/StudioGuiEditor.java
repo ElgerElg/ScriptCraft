@@ -101,6 +101,7 @@ public final class StudioGuiEditor {
     private static int cpDragZone = 0; // 1 = SV square, 2 = Hue bar, 3 = Alpha bar
 
     private static boolean fontDropdownOpen = false;
+    private static boolean fontDropdownForRow = false;
     private static int fontDropX, fontDropY, fontDropW;
     private static final List<HitBtn> fontDropHits = new ArrayList<>();
 
@@ -150,6 +151,8 @@ public final class StudioGuiEditor {
         public String hoverRun = "";
         public boolean hoverIsFn = false;
         public boolean keepOpen = false;
+        public String font = "";
+        public int fontSize = 0;
 
         public ListRowNode copy() {
             ListRowNode c = new ListRowNode();
@@ -179,6 +182,8 @@ public final class StudioGuiEditor {
             c.hoverRun = hoverRun;
             c.hoverIsFn = hoverIsFn;
             c.keepOpen = keepOpen;
+            c.font = font;
+            c.fontSize = fontSize;
             return c;
         }
 
@@ -193,7 +198,14 @@ public final class StudioGuiEditor {
             float prog = barSpec.isBlank() ? -1f : VariableLists.parseBarSpec(
                     sampleVal != null ? barSpec.replace("%loop-value%", sampleVal).replace("%loop-index%", sampleIdx) : barSpec);
             if (!barSpec.isBlank() && prog < 0f) prog = 0.65f;
-            String packedAct = ScreenMeta.pack("", keepOpen, "", false, runAction);
+            String rowExtra = "";
+            if (!font.isEmpty() && !"default".equalsIgnoreCase(font)) {
+                rowExtra = "fnt=" + font.strip().replace(';', '_');
+            }
+            if (fontSize > 0) {
+                rowExtra = rowExtra.isEmpty() ? ("fsz=" + fontSize) : (rowExtra + ";fsz=" + fontSize);
+            }
+            String packedAct = ScreenMeta.pack("", keepOpen, "", false, "", rowExtra, runAction);
             String packedBtn = buttonRun.isEmpty() ? "" : ScreenMeta.pack("", keepOpen, "", false, buttonRun);
             return new ListElement.Row(
                     kind,
@@ -2334,6 +2346,14 @@ public final class StudioGuiEditor {
                             r.align = ListElement.parseAlign(opt.equals("centered") ? "center" : opt, ListElement.ALIGN_CENTER);
                             idx++;
                         }
+                        case "font" -> {
+                            if (idx + 1 < t.size()) r.font = t.get(idx + 1).value().strip();
+                            idx += 2;
+                        }
+                        case "font_size", "fontsize" -> {
+                            if (idx + 1 < t.size()) r.fontSize = Math.max(0, Math.min(72, parseIntSafe(t.get(idx + 1).value(), 0)));
+                            idx += 2;
+                        }
                         default -> idx++;
                     }
                 }
@@ -2455,6 +2475,14 @@ public final class StudioGuiEditor {
                     }
                     case "button_run", "button-run" -> {
                         if (idx + 1 < t.size()) r.buttonRun = t.get(idx + 1).value();
+                        idx += 2;
+                    }
+                    case "font" -> {
+                        if (idx + 1 < t.size()) r.font = t.get(idx + 1).value().strip();
+                        idx += 2;
+                    }
+                    case "font_size", "fontsize" -> {
+                        if (idx + 1 < t.size()) r.fontSize = Math.max(0, Math.min(72, parseIntSafe(t.get(idx + 1).value(), 0)));
                         idx += 2;
                     }
                     case "hover_sound", "hover-sound", "hsound" -> {
@@ -2600,9 +2628,13 @@ public final class StudioGuiEditor {
             sb.append("separator");
             if (!r.text.isEmpty()) sb.append(" \"").append(escapeQuotes(r.text)).append("\"");
             if (r.rowColor != 0) sb.append(" color ").append(formatHexColor(r.rowColor, true));
+        if (!r.font.isEmpty() && !"default".equalsIgnoreCase(r.font)) sb.append(" font \"").append(escapeQuotes(r.font)).append("\"");
+        if (r.fontSize > 0) sb.append(" font_size ").append(r.fontSize);
             if (r.customHeight > 0) sb.append(" height ").append(r.customHeight);
             if (r.customWidth > 0) sb.append(" width ").append(r.customWidth);
             if (r.align != ListElement.ALIGN_INHERIT) sb.append(" align ").append(ListElement.alignName(r.align));
+            if (!r.font.isEmpty() && !"default".equalsIgnoreCase(r.font)) sb.append(" font \"").append(escapeQuotes(r.font)).append("\"");
+            if (r.fontSize > 0) sb.append(" font_size ").append(r.fontSize);
             return sb.toString();
         }
         if (r.kind == ListElement.RowKind.EMPTY) {
@@ -2644,6 +2676,8 @@ public final class StudioGuiEditor {
         if (r.state == ListElement.STATE_ACTIVE) sb.append(" active");
         else if (r.state == ListElement.STATE_DISABLED) sb.append(" disabled");
         if (r.rowColor != 0) sb.append(" color ").append(formatHexColor(r.rowColor, true));
+        if (!r.font.isEmpty() && !"default".equalsIgnoreCase(r.font)) sb.append(" font \"").append(escapeQuotes(r.font)).append("\"");
+        if (r.fontSize > 0) sb.append(" font_size ").append(r.fontSize);
         if (!r.runAction.isEmpty()) {
             if ("close".equalsIgnoreCase(r.runAction)) {
                 sb.append(" close");
@@ -4784,6 +4818,26 @@ public final class StudioGuiEditor {
                     if (sr.kind != ListElement.RowKind.EMPTY) {
                         g.drawString(font, "Txt:", ix, cy + 3, MUTED, false);
                         cy = drawField(g, font, mx, my, ix + 24, cy, iw - 24, "r_text", sr.text, inspectorHits) + 3;
+
+                        g.drawString(font, "Fnt:", ix, cy + 3, MUTED, false);
+                        String rfLbl = (sr.font.isEmpty() ? tr("Как у списка", "Inherit") : NanoVgEngine.shortFontLabel(sr.font)) + " ▾";
+                        int rfx = ix + 24;
+                        int rfw = Math.max(40, iw - 24);
+                        drawDockBtn(g, font, mx, my, rfx, cy, rfw, 14, rfLbl, "r_font_drop:" + rfx + ":" + (cy + 15) + ":" + rfw,
+                                tr("Шрифт этой строки / разделителя", "Font for this row / separator"),
+                                fontDropdownOpen && fontDropdownForRow, inspectorHits);
+                        cy += 17;
+
+                        g.drawString(font, "FSz:", ix, cy + 3, MUTED, false);
+                        int rfsX = ix + 24;
+                        int rfsW = Math.max(44, iw - 24);
+                        drawDockBtn(g, font, mx, my, rfsX, cy, 14, 14, "-", "step:r_fontSize:-1",
+                                tr("Уменьшить шрифт строки/разделителя", "Decrease row/separator font size"), false, inspectorHits);
+                        drawField(g, font, mx, my, rfsX + 15, cy, Math.max(18, rfsW - 30), "r_fontSize",
+                                sr.fontSize > 0 ? Integer.toString(sr.fontSize) : "auto", inspectorHits);
+                        drawDockBtn(g, font, mx, my, rfsX + rfsW - 14, cy, 14, 14, "+", "step:r_fontSize:1",
+                                tr("Увеличить шрифт строки/разделителя", "Increase row/separator font size"), false, inspectorHits);
+                        cy += 17;
                     }
                     if (sr.kind == ListElement.RowKind.NORMAL) {
                         g.drawString(font, "Rgt:", ix, cy + 3, MUTED, false);
@@ -5229,7 +5283,11 @@ public final class StudioGuiEditor {
         for (int i = 0; i < vis; i++) {
             String fName = fonts.get(i);
             int iy = dy + 2 + i * 14;
-            boolean sel = ("default".equals(fName) && n.font.isEmpty()) || fName.equalsIgnoreCase(n.font);
+            String activeFont = n.font;
+            if (fontDropdownForRow && !n.listRows.isEmpty() && selectedListRowIdx >= 0 && selectedListRowIdx < n.listRows.size()) {
+                activeFont = n.listRows.get(selectedListRowIdx).font;
+            }
+            boolean sel = ("default".equals(fName) && activeFont.isEmpty()) || fName.equalsIgnoreCase(activeFont);
             boolean hot = hover(mx, my, dx + 1, iy, dw - 2, 14);
             if (sel || hot) {
                 g.fill(dx + 2, iy, dx + dw - 2, iy + 14, sel ? ROW_SEL : ROW_HOT);
@@ -5684,10 +5742,15 @@ public final class StudioGuiEditor {
                     if (sel != null) {
                         pushUndo();
                         String picked = hit.id.substring("pick_font:".length());
-                        sel.font = "default".equals(picked) ? "" : picked;
+                        if (fontDropdownForRow && !sel.listRows.isEmpty() && selectedListRowIdx >= 0 && selectedListRowIdx < sel.listRows.size()) {
+                            sel.listRows.get(selectedListRowIdx).font = "default".equals(picked) ? "" : picked;
+                        } else {
+                            sel.font = "default".equals(picked) ? "" : picked;
+                        }
                         syncLiveIfNeeded(doc);
                     }
                     fontDropdownOpen = false;
+                    fontDropdownForRow = false;
                     return true;
                 }
             }
@@ -6579,13 +6642,16 @@ public final class StudioGuiEditor {
             }
             return;
         }
-        if (id.startsWith("font_drop:") && sel != null) {
-            String[] p = id.substring("font_drop:".length()).split(":");
+        if ((id.startsWith("font_drop:") || id.startsWith("r_font_drop:")) && sel != null) {
+            boolean forRow = id.startsWith("r_font_drop:");
+            String[] p = id.substring(forRow ? "r_font_drop:".length() : "font_drop:".length()).split(":");
             if (p.length == 3) {
                 fontDropX = parseIntSafe(p[0], inspectorDock.x);
                 fontDropY = parseIntSafe(p[1], inspectorDock.y + 40);
                 fontDropW = parseIntSafe(p[2], 130);
-                fontDropdownOpen = !fontDropdownOpen;
+                boolean same = fontDropdownOpen && fontDropdownForRow == forRow;
+                fontDropdownOpen = !same;
+                fontDropdownForRow = forRow;
                 if (fontDropdownOpen) {
                     NanoVgEngine.invalidateFontList();
                 }
@@ -6854,6 +6920,13 @@ public final class StudioGuiEditor {
                     case "fontSize" -> {
                         int cur = sel.fontSize > 0 ? sel.fontSize : 10;
                         sel.fontSize = Math.max(6, Math.min(72, cur + delta));
+                    }
+                    case "r_fontSize" -> {
+                        if (!sel.listRows.isEmpty() && selectedListRowIdx >= 0 && selectedListRowIdx < sel.listRows.size()) {
+                            ListRowNode sr = sel.listRows.get(selectedListRowIdx);
+                            int cur = sr.fontSize > 0 ? sr.fontSize : (sel.fontSize > 0 ? sel.fontSize : 10);
+                            sr.fontSize = Math.max(6, Math.min(72, cur + delta));
+                        }
                     }
                     case "texW" -> sel.texW = Math.max(0, sel.texW + delta);
                     case "texH" -> sel.texH = Math.max(0, sel.texH + delta);
@@ -7512,7 +7585,7 @@ public final class StudioGuiEditor {
             case "entLookY" -> Integer.toString(n.entLookY);
             case "entWeapon" -> n.entWeapon;
             case "entHelmet" -> n.entHelmet;
-            case "r_text", "r_right", "r_icon", "r_head", "r_badge", "r_bar", "r_btn", "r_run", "r_hsnd", "r_hrun", "r_tooltip", "r_width", "r_height" -> {
+            case "r_text", "r_right", "r_icon", "r_head", "r_badge", "r_bar", "r_btn", "r_run", "r_hsnd", "r_hrun", "r_tooltip", "r_width", "r_height", "r_fontSize" -> {
                 if (n.listRows.isEmpty() || selectedListRowIdx < 0 || selectedListRowIdx >= n.listRows.size()) yield "";
                 ListRowNode sr = n.listRows.get(selectedListRowIdx);
                 yield switch (field) {
@@ -7529,6 +7602,7 @@ public final class StudioGuiEditor {
                     case "r_tooltip" -> sr.tooltip;
                     case "r_width" -> Integer.toString(sr.customWidth);
                     case "r_height" -> Integer.toString(sr.customHeight);
+                    case "r_fontSize" -> sr.fontSize > 0 ? Integer.toString(sr.fontSize) : "";
                     default -> "";
                 };
             }
@@ -7678,7 +7752,7 @@ public final class StudioGuiEditor {
             case "entLookY" -> n.entLookY = parseIntSafe(raw, n.entLookY);
             case "entWeapon" -> n.entWeapon = raw.strip();
             case "entHelmet" -> n.entHelmet = raw.strip();
-            case "r_text", "r_right", "r_icon", "r_head", "r_badge", "r_bar", "r_btn", "r_run", "r_hsnd", "r_hrun", "r_tooltip", "r_width", "r_height" -> {
+            case "r_text", "r_right", "r_icon", "r_head", "r_badge", "r_bar", "r_btn", "r_run", "r_hsnd", "r_hrun", "r_tooltip", "r_width", "r_height", "r_fontSize" -> {
                 if (!n.listRows.isEmpty() && selectedListRowIdx >= 0 && selectedListRowIdx < n.listRows.size()) {
                     ListRowNode sr = n.listRows.get(selectedListRowIdx);
                     switch (field) {
@@ -7701,6 +7775,10 @@ public final class StudioGuiEditor {
                         case "r_tooltip" -> sr.tooltip = raw;
                         case "r_width" -> sr.customWidth = Math.max(0, Math.min(1000, parseIntSafe(raw, sr.customWidth)));
                         case "r_height" -> sr.customHeight = Math.max(0, Math.min(160, parseIntSafe(raw, sr.customHeight)));
+                        case "r_fontSize" -> {
+                            int v = parseIntSafe(raw, 0);
+                            sr.fontSize = v <= 0 ? 0 : Math.max(6, Math.min(72, v));
+                        }
                     }
                 }
             }

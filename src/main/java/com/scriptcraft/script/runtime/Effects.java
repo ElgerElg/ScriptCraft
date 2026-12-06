@@ -304,71 +304,108 @@ public final class Effects {
 
     // ------------------------------------------------------------------ звук, титры, опыт, полёт
 
-    /** play sound entity.player.levelup to player [with volume N] [pitch N] (слышит только этот игрок) */
-    public record PlaySound(Target target, String soundId, @Nullable Expression volume, @Nullable Expression pitch) implements Action {
+    /** play sound entity.player.levelup to player [with volume N] [pitch N] [min volume N] (слышит только этот игрок) */
+    public record PlaySound(Target target, String soundId, @Nullable Expression volume,
+                            @Nullable Expression pitch, @Nullable Expression minVolume) implements Action {
+        public PlaySound(Target target, String soundId, @Nullable Expression volume, @Nullable Expression pitch) {
+            this(target, soundId, volume, pitch, null);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             SoundEvent sound = soundEvent(ctx.format(soundId));
-            float vol = volume == null ? 1f : (float) Math.max(0, Math.min(10, number(volume, ctx)));
+            float vol = volume == null ? 1f : (float) Math.max(0, Math.min(16, number(volume, ctx)));
             float pit = pitch == null ? 1f : (float) Math.max(0.5, Math.min(2, number(pitch, ctx)));
-            boolean registered = ForgeRegistries.SOUND_EVENTS.containsKey(sound.getLocation());
-            Holder<SoundEvent> directHolder = registered ? null : Holder.direct(sound);
+            float minVol = minVolume == null ? 0f : (float) Math.max(0, Math.min(1, number(minVolume, ctx)));
+            com.scriptcraft.network.ScriptSoundPacket pkt = new com.scriptcraft.network.ScriptSoundPacket(
+                    sound.getLocation(), 0, 0, 0, -1, vol, pit, minVol, false);
             for (ServerPlayer p : target.resolve(ctx)) {
-                if (registered) {
-                    p.playNotifySound(sound, SoundSource.MASTER, vol, pit);
-                } else {
-                    long seed = p.serverLevel().getRandom().nextLong();
-                    p.connection.send(new ClientboundSoundPacket(directHolder, SoundSource.MASTER,
-                            p.getX(), p.getY(), p.getZ(), vol, pit, seed));
-                }
+                com.scriptcraft.network.ModNetwork.sendTo(p, pkt);
             }
         }
     }
 
     /**
-     * play sound <id> at <x y z | target | expr> [for <listeners>] [with volume N] [pitch N].
-     * Если listeners == null, звук слышен всем рядом в мире; иначе только указанным игрокам от этой точки.
+     * play sound <id> at <x y z | target | entity | location> [following] [for <listeners>] [with volume N] [pitch N] [min volume N]
+     * или play sound <id> from|following|attached to <target | entity> [for <listeners>] [with volume N] [pitch N] [min volume N].
+     * Плавное затухание по дистанции (mono и stereo .ogg), поддержка minVolume и динамической привязки к движущемуся игроку/энтити.
      */
-    public record PlaySoundAt(String soundId, @Nullable Target atTarget, @Nullable Expression atPlace,
-                              @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
-                              @Nullable Target listeners, @Nullable Expression volume, @Nullable Expression pitch) implements Action {
+    public record PlaySoundAt(String soundId, @Nullable Target atTarget, @Nullable EntityTarget atEntity,
+                              @Nullable Expression atPlace, @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                              boolean followEntity, @Nullable Target listeners,
+                              @Nullable Expression volume, @Nullable Expression pitch, @Nullable Expression minVolume) implements Action {
+        public PlaySoundAt(String soundId, @Nullable Target atTarget, @Nullable Expression atPlace,
+                           @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                           @Nullable Target listeners, @Nullable Expression volume, @Nullable Expression pitch) {
+            this(soundId, atTarget, null, atPlace, x, y, z, false, listeners, volume, pitch, null);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             SoundEvent sound = soundEvent(ctx.format(soundId));
-            float vol = volume == null ? 1f : (float) Math.max(0, Math.min(10, number(volume, ctx)));
+            float vol = volume == null ? 1f : (float) Math.max(0, Math.min(16, number(volume, ctx)));
             float pit = pitch == null ? 1f : (float) Math.max(0.5, Math.min(2, number(pitch, ctx)));
+            float minVol = minVolume == null ? 0f : (float) Math.max(0, Math.min(1, number(minVolume, ctx)));
+            if (followEntity) {
+                List<? extends net.minecraft.world.entity.Entity> srcs = atEntity != null
+                        ? atEntity.resolve(ctx)
+                        : (atTarget != null ? atTarget.resolve(ctx) : List.of());
+                for (net.minecraft.world.entity.Entity src : srcs) {
+                    if (src.level() instanceof ServerLevel sl) {
+                        emitSound(ctx, sl, src.getX(), src.getY() + src.getBbHeight() * 0.5, src.getZ(),
+                                src.getId(), sound, vol, pit, minVol, listeners);
+                    }
+                }
+                return;
+            }
             if (x != null && y != null && z != null) {
-                emitSound(ctx, levelOf(ctx), number(x, ctx), number(y, ctx), number(z, ctx), sound, vol, pit, listeners);
+                emitSound(ctx, levelOf(ctx), number(x, ctx), number(y, ctx), number(z, ctx), -1, sound, vol, pit, minVol, listeners);
                 return;
             }
             if (atPlace != null) {
                 ScriptLocation loc = Places.require(atPlace, ctx);
-                emitSound(ctx, Places.level(ctx.server(), loc), loc.x(), loc.y(), loc.z(), sound, vol, pit, listeners);
+                emitSound(ctx, Places.level(ctx.server(), loc), loc.x(), loc.y(), loc.z(), -1, sound, vol, pit, minVol, listeners);
+                return;
+            }
+            if (atEntity != null) {
+                for (net.minecraft.world.entity.Entity src : atEntity.resolve(ctx)) {
+                    if (src.level() instanceof ServerLevel sl) {
+                        emitSound(ctx, sl, src.getX(), src.getY() + src.getBbHeight() * 0.5, src.getZ(),
+                                -1, sound, vol, pit, minVol, listeners);
+                    }
+                }
                 return;
             }
             if (atTarget != null) {
                 ScriptLocation loc = Places.fromNamed(atTarget, ctx);
                 if (loc != null) {
-                    emitSound(ctx, Places.level(ctx.server(), loc), loc.x(), loc.y(), loc.z(), sound, vol, pit, listeners);
+                    emitSound(ctx, Places.level(ctx.server(), loc), loc.x(), loc.y(), loc.z(), -1, sound, vol, pit, minVol, listeners);
                     return;
                 }
                 for (ServerPlayer src : atTarget.resolve(ctx)) {
-                    emitSound(ctx, src.serverLevel(), src.getX(), src.getY(), src.getZ(), sound, vol, pit, listeners);
+                    emitSound(ctx, src.serverLevel(), src.getX(), src.getY() + src.getBbHeight() * 0.5, src.getZ(),
+                            -1, sound, vol, pit, minVol, listeners);
                 }
             }
         }
 
         private static void emitSound(ExecutionContext ctx, ServerLevel level, double sx, double sy, double sz,
-                                      SoundEvent sound, float vol, float pit, @Nullable Target listeners) {
-            if (listeners == null) {
-                level.playSound(null, sx, sy, sz, sound, SoundSource.MASTER, vol, pit);
+                                      int entityId, SoundEvent sound, float vol, float pit, float minVol,
+                                      @Nullable Target listeners) {
+            com.scriptcraft.network.ScriptSoundPacket packet = new com.scriptcraft.network.ScriptSoundPacket(
+                    sound.getLocation(), sx, sy, sz, entityId, vol, pit, minVol, true);
+            if (listeners != null) {
+                for (ServerPlayer p : listeners.resolve(ctx)) {
+                    com.scriptcraft.network.ModNetwork.sendTo(p, packet);
+                }
                 return;
             }
-            Holder<SoundEvent> holder = Holder.direct(sound);
-            long seed = level.getRandom().nextLong();
-            ClientboundSoundPacket packet = new ClientboundSoundPacket(holder, SoundSource.MASTER, sx, sy, sz, vol, pit, seed);
-            for (ServerPlayer p : listeners.resolve(ctx)) {
-                p.connection.send(packet);
+            double sendRadius = minVol > 0f ? Double.POSITIVE_INFINITY : Math.max(16.0, vol * 16.0) + 48.0;
+            double sendSq = Double.isInfinite(sendRadius) ? Double.POSITIVE_INFINITY : sendRadius * sendRadius;
+            for (ServerPlayer p : level.players()) {
+                if (Double.isInfinite(sendSq) || p.distanceToSqr(sx, sy, sz) <= sendSq) {
+                    com.scriptcraft.network.ModNetwork.sendTo(p, packet);
+                }
             }
         }
     }
@@ -1008,6 +1045,21 @@ public final class Effects {
                 } else {
                     list.deop(p.getGameProfile());
                 }
+            }
+        }
+    }
+
+    /** set join|quit message to "..." / "" — подмена или скрытие ванильного сообщения входа/выхода. */
+    public record SetJoinQuitMessage(boolean join, @Nullable Expression textExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ServerPlayer p = ctx.player();
+            if (p == null) return;
+            String text = textExpr == null ? "" : Expression.toText(textExpr.evaluate(ctx));
+            if (join) {
+                JoinQuitMessages.setJoinMessage(p, text);
+            } else {
+                JoinQuitMessages.setQuitMessage(p, text);
             }
         }
     }

@@ -18,7 +18,9 @@
     "PlayerScaleMixin",
     "EntityScaleMixin",
     "MinecraftServerAccessor",
-    "RecipeManagerAccessor"
+    "RecipeManagerAccessor",
+    "PlayerListMixin",
+    "ServerGamePacketListenerMixin"
   ],
   "client": [
     "LoadingOverlayAccessor",

@@ -3911,6 +3911,8 @@ public final class ScriptParser {
             int customH = 0;
             int customW = 0;
             byte align = ListElement.ALIGN_INHERIT;
+            String sepFont = "";
+            int sepFontSize = 0;
             while (idx < t.size()) {
                 String opt = word(t, idx);
                 switch (opt) {
@@ -3937,12 +3939,30 @@ public final class ScriptParser {
                         align = ListElement.parseAlign(opt.equals("centered") ? "center" : opt, ListElement.ALIGN_CENTER);
                         idx++;
                     }
-                    default -> throw new ParseException("у separator нет параметра '" + opt + "' (color, height, width, align)");
+                    case "font" -> {
+                        if (idx + 1 >= t.size()) throw new ParseException("нужно: font <имя>");
+                        sepFont = t.get(idx + 1).value().strip();
+                        idx += 2;
+                    }
+                    case "font_size", "fontsize" -> {
+                        if (idx + 1 >= t.size()) throw new ParseException("нужно: font_size <число>");
+                        sepFontSize = Math.max(6, Math.min(72, parseInt(t.get(idx + 1).value())));
+                        idx += 2;
+                    }
+                    default -> throw new ParseException("у separator нет параметра '" + opt + "' (color, height, width, align, font, font_size)");
                 }
             }
+            String sepExtra = "";
+            if (!sepFont.isEmpty() && !"default".equalsIgnoreCase(sepFont)) {
+                sepExtra = "fnt=" + sepFont.replace(';', '_');
+            }
+            if (sepFontSize > 0) {
+                sepExtra = sepExtra.isEmpty() ? ("fsz=" + sepFontSize) : (sepExtra + ";fsz=" + sepFontSize);
+            }
+            String packedSep = sepExtra.isEmpty() ? "" : com.scriptcraft.screen.ScreenMeta.pack("", false, "", false, "", sepExtra, "");
             ListElement.Row sep = new ListElement.Row(
                     ListElement.RowKind.SEPARATOR, label, "", "", 1, "", "", 0,
-                    -1f, 0, "", "", customW, customH, align, ListElement.STATE_NORMAL, sepColor, "", "");
+                    -1f, 0, "", "", customW, customH, align, ListElement.STATE_NORMAL, sepColor, "", packedSep);
             return new ParsedRowResult(sep, "");
         }
         if (head.equals("empty") || head.equals("spacer") || head.equals("blank")) {
@@ -4002,6 +4022,8 @@ public final class ScriptParser {
         float rowHoverVol = 0.45f;
         float rowHoverPitch = 1.0f;
         String rowHoverAct = "";
+        String rowFont = "";
+        int rowFontSize = 0;
         boolean keepOpen = false;
 
         while (idx < t.size()) {
@@ -4155,11 +4177,27 @@ public final class ScriptParser {
                     rowHoverAct = parsedHover.action();
                     idx = parsedHover.nextIdx();
                 }
-                default -> throw new ParseException("у row нет параметра '" + opt + "' (run, on_hover, hover_sound, keep open, close, width, height, align, active, disabled, tooltip, icon, item, head, right, badge, bar, button, color)");
+                case "font" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: font <имя>");
+                    rowFont = t.get(idx + 1).value().strip();
+                    idx += 2;
+                }
+                case "font_size", "fontsize" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: font_size <число>");
+                    rowFontSize = Math.max(6, Math.min(72, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                default -> throw new ParseException("у row нет параметра '" + opt + "' (run, on_hover, hover_sound, keep open, close, width, height, align, active, disabled, tooltip, icon, item, head, right, badge, bar, button, color, font, font_size)");
             }
         }
         String rowExtra = com.scriptcraft.screen.ScreenMeta.appendHoverTags("", rowHoverSound, rowHoverVol, rowHoverPitch, rowHoverAct);
         rowExtra = com.scriptcraft.screen.ScreenMeta.appendDynamicBarTag(rowExtra, rawBarExpr);
+        if (!rowFont.isEmpty() && !"default".equalsIgnoreCase(rowFont)) {
+            rowExtra = rowExtra.isEmpty() ? ("fnt=" + rowFont.replace(';', '_')) : (rowExtra + ";fnt=" + rowFont.replace(';', '_'));
+        }
+        if (rowFontSize > 0) {
+            rowExtra = rowExtra.isEmpty() ? ("fsz=" + rowFontSize) : (rowExtra + ";fsz=" + rowFontSize);
+        }
         String packedAct = com.scriptcraft.screen.ScreenMeta.pack("", keepOpen, "", false, "", rowExtra, action);
         String packedBtn = buttonRawAction.isEmpty() ? "" : com.scriptcraft.screen.ScreenMeta.pack("", keepOpen, "", false, buttonRawAction);
         ListElement.Row row = new ListElement.Row(

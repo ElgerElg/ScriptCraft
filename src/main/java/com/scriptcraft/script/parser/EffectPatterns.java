@@ -396,45 +396,7 @@ final class EffectPatterns {
         rule("disable dim|dimming|background of screen",
                 c -> new Actions.ScreenSetDim(new Target.Self(), new Expression.Literal(false)));
 
-        // --- звук, титры, опыт
-        rule("play sound %id% at %num% %num% %num% for|to %target% with volume %num% pitch %expr%",
-                c -> new Effects.PlaySoundAt(c.id(0), null, null, c.num(1), c.num(2), c.num(3), c.target(4), c.num(5), c.expr(6)));
-        rule("play sound %id% at %num% %num% %num% for|to %target% with volume %expr%",
-                c -> new Effects.PlaySoundAt(c.id(0), null, null, c.num(1), c.num(2), c.num(3), c.target(4), c.expr(5), null));
-        rule("play sound %id% at %num% %num% %num% for|to %target%",
-                c -> new Effects.PlaySoundAt(c.id(0), null, null, c.num(1), c.num(2), c.num(3), c.target(4), null, null));
-        rule("play sound %id% at %num% %num% %num% with volume %num% pitch %expr%",
-                c -> new Effects.PlaySoundAt(c.id(0), null, null, c.num(1), c.num(2), c.num(3), null, c.num(4), c.expr(5)));
-        rule("play sound %id% at %num% %num% %num% with volume %expr%",
-                c -> new Effects.PlaySoundAt(c.id(0), null, null, c.num(1), c.num(2), c.num(3), null, c.expr(4), null));
-        rule("play sound %id% at %num% %num% %num%",
-                c -> new Effects.PlaySoundAt(c.id(0), null, null, c.num(1), c.num(2), c.num(3), null, null, null));
-        rule("play sound %id% at %target% for|to %target% with volume %num% pitch %expr%",
-                c -> new Effects.PlaySoundAt(c.id(0), c.target(1), null, null, null, null, c.target(2), c.num(3), c.expr(4)));
-        rule("play sound %id% at %target% for|to %target% with volume %expr%",
-                c -> new Effects.PlaySoundAt(c.id(0), c.target(1), null, null, null, null, c.target(2), c.expr(3), null));
-        rule("play sound %id% at %target% for|to %target%",
-                c -> new Effects.PlaySoundAt(c.id(0), c.target(1), null, null, null, null, c.target(2), null, null));
-        rule("play sound %id% at %target% with volume %num% pitch %expr%",
-                c -> new Effects.PlaySoundAt(c.id(0), c.target(1), null, null, null, null, null, c.num(2), c.expr(3)));
-        rule("play sound %id% at %target% with volume %expr%",
-                c -> new Effects.PlaySoundAt(c.id(0), c.target(1), null, null, null, null, null, c.expr(2), null));
-        rule("play sound %id% at %target%",
-                c -> new Effects.PlaySoundAt(c.id(0), c.target(1), null, null, null, null, null, null, null));
-        rule("play sound %id% at %piece% for|to %target% with volume %num% pitch %expr%",
-                c -> new Effects.PlaySoundAt(c.id(0), null, c.exprValue(1), null, null, null, c.target(2), c.num(3), c.expr(4)));
-        rule("play sound %id% at %piece% for|to %target%",
-                c -> new Effects.PlaySoundAt(c.id(0), null, c.exprValue(1), null, null, null, c.target(2), null, null));
-        rule("play sound %id% at %piece% with volume %num% pitch %expr%",
-                c -> new Effects.PlaySoundAt(c.id(0), null, c.exprValue(1), null, null, null, null, c.num(2), c.expr(3)));
-        rule("play sound %id% at %expr%",
-                c -> new Effects.PlaySoundAt(c.id(0), null, c.expr(1), null, null, null, null, null, null));
-        rule("play sound %id% to %target% with volume %num% pitch %expr%",
-                c -> new Effects.PlaySound(c.target(1), c.id(0), c.num(2), c.expr(3)));
-        rule("play sound %id% to %target% with volume %expr%",
-                c -> new Effects.PlaySound(c.target(1), c.id(0), c.expr(2), null));
-        rule("play sound %id% to %target%", c -> new Effects.PlaySound(c.target(1), c.id(0), null, null));
-        rule("play sound %id%", c -> new Effects.PlaySound(new Target.Self(), c.id(0), null, null));
+        // --- звук, титры, опыт (play sound разбирается гибким парсером parsePlaySound в tryParse)
         rule("stop sound %id% for|to %target%", c -> new Effects.StopSound(c.target(1), c.id(0)));
         rule("stop sound for|to %target%", c -> new Effects.StopSound(c.target(0), null));
         rule("stop all sounds for|to %target%", c -> new Effects.StopSound(c.target(0), null));
@@ -781,6 +743,16 @@ final class EffectPatterns {
         rule("stop", c -> new Actions.Stop());
         rule("cancel event", c -> new Actions.CancelEvent());
         rule("cancel the event", c -> new Actions.CancelEvent());
+        rule("set join message to none|empty", c -> new Effects.SetJoinQuitMessage(true, null));
+        rule("set the join message to none|empty", c -> new Effects.SetJoinQuitMessage(true, null));
+        rule("set join message to %text%", c -> new Effects.SetJoinQuitMessage(true, new Expression.Text(c.text(0))));
+        rule("set the join message to %text%", c -> new Effects.SetJoinQuitMessage(true, new Expression.Text(c.text(0))));
+        rule("set join message %text%", c -> new Effects.SetJoinQuitMessage(true, new Expression.Text(c.text(0))));
+        rule("set quit|leave message to none|empty", c -> new Effects.SetJoinQuitMessage(false, null));
+        rule("set the quit|leave message to none|empty", c -> new Effects.SetJoinQuitMessage(false, null));
+        rule("set quit|leave message to %text%", c -> new Effects.SetJoinQuitMessage(false, new Expression.Text(c.text(0))));
+        rule("set the quit|leave message to %text%", c -> new Effects.SetJoinQuitMessage(false, new Expression.Text(c.text(0))));
+        rule("set quit|leave message %text%", c -> new Effects.SetJoinQuitMessage(false, new Expression.Text(c.text(0))));
 
         // --- строковые операции
         rule("replace %piece% with %piece% in %var%", c -> {
@@ -989,6 +961,11 @@ final class EffectPatterns {
      *                        или ни один не подошёл, а цель была записана с ошибкой ("players 5 of player")
      */
     static Action tryParse(List<Token> tokens) throws ParseException {
+        if (tokens.size() >= 3 && !tokens.get(0).quoted() && !tokens.get(1).quoted()
+                && "play".equalsIgnoreCase(tokens.get(0).value())
+                && "sound".equalsIgnoreCase(tokens.get(1).value())) {
+            return parsePlaySound(tokens);
+        }
         ParseException targetError = null;
         for (Rule rule : RULES) {
             List<Object> captures = new ArrayList<>();
@@ -1268,6 +1245,188 @@ final class EffectPatterns {
                 }
             }
         }
+    }
+
+    private static Action parsePlaySound(List<Token> tokens) throws ParseException {
+        String soundId = parseSoundIdToken(tokens.get(2));
+        if (tokens.size() == 3) {
+            return new Effects.PlaySound(new Target.Self(), soundId, null, null, null);
+        }
+        int modStart = tokens.size();
+        for (int i = 3; i < tokens.size(); i++) {
+            if (tokens.get(i).quoted()) continue;
+            String w = tokens.get(i).value().toLowerCase(Locale.ROOT);
+            if (w.equals("with") || w.equals("volume") || w.equals("vol") || w.equals("pitch")
+                    || w.equals("min") || w.equals("minimal") || w.equals("min_volume") || w.equals("minimal_volume")) {
+                modStart = i;
+                break;
+            }
+        }
+        Expression volExpr = null;
+        Expression pitchExpr = null;
+        Expression minVolExpr = null;
+        int mi = modStart;
+        while (mi < tokens.size()) {
+            String w = tokens.get(mi).quoted() ? "" : tokens.get(mi).value().toLowerCase(Locale.ROOT);
+            if (w.equals("with") || w.equals("and")) {
+                mi++;
+                continue;
+            }
+            if ((w.equals("volume") || w.equals("vol")) && mi + 1 < tokens.size()) {
+                volExpr = num(tokens.get(mi + 1));
+                mi += 2;
+                continue;
+            }
+            if (w.equals("pitch") && mi + 1 < tokens.size()) {
+                pitchExpr = num(tokens.get(mi + 1));
+                mi += 2;
+                continue;
+            }
+            if ((w.equals("min") || w.equals("minimal")) && mi + 2 < tokens.size()
+                    && !tokens.get(mi + 1).quoted()
+                    && (tokens.get(mi + 1).value().equalsIgnoreCase("volume")
+                        || tokens.get(mi + 1).value().equalsIgnoreCase("vol"))) {
+                minVolExpr = num(tokens.get(mi + 2));
+                mi += 3;
+                continue;
+            }
+            if ((w.equals("min_volume") || w.equals("minimal_volume") || w.equals("minvol")) && mi + 1 < tokens.size()) {
+                minVolExpr = num(tokens.get(mi + 1));
+                mi += 2;
+                continue;
+            }
+            throw new ParseException("неизвестный параметр play sound: '" + tokens.get(mi).value()
+                    + "' (ожидается volume, pitch или min volume)");
+        }
+
+        if (modStart == 3) {
+            return new Effects.PlaySound(new Target.Self(), soundId, volExpr, pitchExpr, minVolExpr);
+        }
+
+        String mode = tokens.get(3).quoted() ? "" : tokens.get(3).value().toLowerCase(Locale.ROOT);
+        if (mode.equals("to")) {
+            TargetParser.Parsed p = TargetParser.parse(tokens, 4);
+            if (p.end() != modStart) {
+                throw new ParseException("лишние слова после цели в play sound ... to <цель>");
+            }
+            return new Effects.PlaySound(p.target(), soundId, volExpr, pitchExpr, minVolExpr);
+        }
+
+        boolean follow = false;
+        int srcStart;
+        if (mode.equals("from") || mode.equals("following")) {
+            follow = true;
+            srcStart = 4;
+        } else if (mode.equals("attached") && modStart > 4 && !tokens.get(4).quoted()
+                && tokens.get(4).value().equalsIgnoreCase("to")) {
+            follow = true;
+            srcStart = 5;
+        } else if (mode.equals("at")) {
+            srcStart = 4;
+        } else {
+            throw new ParseException("после play sound <id> ожидается to / at / from / following / attached to");
+        }
+        if (srcStart >= modStart) {
+            throw new ParseException("укажите источник звука после '" + mode + "'");
+        }
+
+        // Разделяем необязательную часть "for|to <слушатели>"
+        int srcEnd = modStart;
+        Target listeners = null;
+        for (int k = srcStart + 1; k < modStart; k++) {
+            if (tokens.get(k).quoted()) continue;
+            String kw = tokens.get(k).value().toLowerCase(Locale.ROOT);
+            if (kw.equals("for") || kw.equals("to")) {
+                TargetParser.Parsed lp = TargetParser.parse(tokens, k + 1);
+                if (lp.end() == modStart) {
+                    listeners = lp.target();
+                    srcEnd = k;
+                    break;
+                }
+            }
+        }
+
+        // Опциональный суффикс "following" / "attached" после "at <цель>"
+        if (!follow && srcEnd > srcStart + 1 && !tokens.get(srcEnd - 1).quoted()) {
+            String tail = tokens.get(srcEnd - 1).value().toLowerCase(Locale.ROOT);
+            if (tail.equals("following") || tail.equals("attached")) {
+                follow = true;
+                srcEnd--;
+            }
+        }
+
+        // 1) Привязка к движущемуся игроку или энтити
+        if (follow) {
+            try {
+                TargetParser.ParsedEntity pe = TargetParser.parseEntity(tokens, srcStart);
+                if (pe.end() == srcEnd) {
+                    return new Effects.PlaySoundAt(soundId, null, pe.target(), null, null, null, null,
+                            true, listeners, volExpr, pitchExpr, minVolExpr);
+                }
+            } catch (ParseException ignored) {
+            }
+            TargetParser.Parsed pt = TargetParser.parse(tokens, srcStart);
+            if (pt.end() != srcEnd) {
+                throw new ParseException("не удалось разобрать цель/энтити для привязки звука");
+            }
+            return new Effects.PlaySoundAt(soundId, pt.target(), null, null, null, null, null,
+                    true, listeners, volExpr, pitchExpr, minVolExpr);
+        }
+
+        // 2) Координаты x y z (ровно 3 токена)
+        if (srcEnd - srcStart == 3) {
+            try {
+                Expression ex = num(tokens.get(srcStart));
+                Expression ey = num(tokens.get(srcStart + 1));
+                Expression ez = num(tokens.get(srcStart + 2));
+                return new Effects.PlaySoundAt(soundId, null, null, null, ex, ey, ez,
+                        false, listeners, volExpr, pitchExpr, minVolExpr);
+            } catch (ParseException ignored) {
+            }
+        }
+
+        // 3) Цель-игрок (at player / at all players / at arg-1)
+        try {
+            TargetParser.Parsed pt = TargetParser.parse(tokens, srcStart);
+            if (pt.end() == srcEnd) {
+                return new Effects.PlaySoundAt(soundId, pt.target(), null, null, null, null, null,
+                        false, listeners, volExpr, pitchExpr, minVolExpr);
+            }
+        } catch (ParseException ignored) {
+        }
+
+        // 4) Цель-энтити (at event-entity / at victim / at targeted entity)
+        try {
+            TargetParser.ParsedEntity pe = TargetParser.parseEntity(tokens, srcStart);
+            if (pe.end() == srcEnd) {
+                return new Effects.PlaySoundAt(soundId, null, pe.target(), null, null, null, null,
+                        false, listeners, volExpr, pitchExpr, minVolExpr);
+            }
+        } catch (ParseException ignored) {
+        }
+
+        // 5) Произвольное выражение локации (at location of targeted block / at {-loc} / at location(x, y, z))
+        List<Token> locSlice = tokens.subList(srcStart, srcEnd);
+        ExprParser.Parsed parsedLoc = ExprParser.parse(locSlice, 0);
+        if (parsedLoc.end() != locSlice.size()) {
+            throw new ParseException("не удалось разобрать локацию в play sound");
+        }
+        return new Effects.PlaySoundAt(soundId, null, null, parsedLoc.expression(), null, null, null,
+                false, listeners, volExpr, pitchExpr, minVolExpr);
+    }
+
+    private static String parseSoundIdToken(Token t) throws ParseException {
+        String raw = t.value();
+        if (raw.length() > 2 && raw.startsWith("{") && raw.endsWith("}")) {
+            return raw;
+        }
+        int brace = raw.indexOf('{');
+        String id = brace <= 0 ? raw : raw.substring(0, brace);
+        String v = id.toLowerCase(Locale.ROOT);
+        if (!ID.matcher(v).matches()) {
+            throw new ParseException("некорректный id звука: '" + v + "'");
+        }
+        return brace <= 0 ? v : v + raw.substring(brace);
     }
 
     private static Expression specTokenExpr(Token t) throws ParseException {

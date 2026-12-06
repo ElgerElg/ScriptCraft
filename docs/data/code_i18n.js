@@ -2021,7 +2021,13 @@
   "\"\"&bБосс\"\"": "\"\"&bBoss\"\"",
   "2. АНИМИРОВАННОЕ 3D-ОРУЖИЕ (DEFINE ITEM + ЗАЖАТИЕ ПКМ 1P GECKOLIB + 3P PLAYERANIMATOR)": "2. ANIMATED 3D WEAPON (DEFINE ITEM + RMB HOLD: 1P GECKOLIB + 3P PLAYERANIMATOR)",
   "&7Зажми ПКМ — прицеливание и заряд ядра\\n&7Отпусти ПКМ — плазменный выстрел с отдачей": "&7Hold RMB — aim & charge core\\n&7Release RMB — plasma blast with recoil",
-  "&b⚡ Плазменное ядро заряжено — отпустите ПКМ для залпа!": "&b⚡ Plasma core charged — release RMB to fire!"
+  "&b⚡ Плазменное ядро заряжено — отпустите ПКМ для залпа!": "&b⚡ Plasma core charged — release RMB to fire!",
+  "Личный звук игроку": "Private sound to player",
+  "Звук в точке с плавным затуханием (радиус 32 блока) и минимальной громкостью 0.1": "Positional sound with smooth attenuation (32-block radius) and 0.1 min volume",
+  "Музыка, привязанная к движущемуся игроку (следует за ним при ходьбе)": "Music attached to a moving player (follows them as they walk)",
+  "Звук, привязанный к мобу/энтити только для выбранных слушателей": "Sound attached to a mob/entity for specific listeners only",
+  "&a[+] &f%player% &7зашёл на сервер": "&a[+] &f%player% &7joined the server",
+  "Пустая строка полностью отключает сообщение выхода": "Empty string completely suppresses the quit message"
 };
 
   function lookupEn(s) {

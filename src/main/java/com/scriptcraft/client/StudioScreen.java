@@ -68,7 +68,7 @@ public class StudioScreen extends Screen {
     private static final int MENU_H = 17;
     private static final int TOOL_H = 22;
 
-    private enum Drag { NONE, MOVE, N, S, E, W, NE, NW, SE, SW, TEXT, JOURNAL, VSCROLL, HSCROLL,
+    private enum Drag { NONE, MOVE, N, S, E, W, NE, NW, SE, SW, TEXT, GUTTER, JOURNAL, VSCROLL, HSCROLL,
         SIDEBAR_RESIZE, EXPLORER_MOVE, EXPLORER_MARQUEE,
         PANEL_MOVE, PANEL_N, PANEL_S, PANEL_E, PANEL_W, PANEL_NE, PANEL_NW, PANEL_SE, PANEL_SW }
 
@@ -112,6 +112,11 @@ public class StudioScreen extends Screen {
     private boolean expPressDir;
     private long lastExpClickMs;
     private String lastExpClickPath = "";
+    private long lastTextClickMs;
+    private int lastTextClickX, lastTextClickY;
+    private int textClickStreak;
+    private int prevSelLine = -1, prevSelStart = -1, prevSelEnd = -1;
+    private int gutterAnchorRow;
     private boolean expCtxOpen;
     private int expCtxX, expCtxY;
     private long expCtxOpenedAt;
@@ -4603,8 +4608,66 @@ public class StudioScreen extends Screen {
             pressX = mx;
             pressY = my;
             textDrag = false;
-            placeCursor(doc, mx, my, false);
-            drag = Drag.TEXT;
+            if (mx < editorX + gutterW()) {
+                int row = rowAtY(doc, my);
+                if (hasShiftDown()) {
+                    int base = doc.anchorLine >= 0 ? doc.anchorLine : doc.line;
+                    gutterAnchorRow = base;
+                    selectLineRange(doc, base, row);
+                } else {
+                    gutterAnchorRow = row;
+                    selectLineRange(doc, row, row);
+                }
+                textClickStreak = 0;
+                drag = Drag.GUTTER;
+                return true;
+            }
+            long now = System.currentTimeMillis();
+            boolean fast = (now - lastTextClickMs) <= 420
+                    && Math.abs(mx - lastTextClickX) + Math.abs(my - lastTextClickY) <= 6;
+            textClickStreak = fast ? (textClickStreak + 1) : 1;
+            lastTextClickMs = now;
+            lastTextClickX = mx;
+            lastTextClickY = my;
+
+            if (textClickStreak == 1) {
+                if (doc.anchorLine >= 0 && !doc.box && doc.anchorLine == doc.line && doc.anchorCol != doc.col) {
+                    prevSelLine = doc.line;
+                    prevSelStart = Math.min(doc.anchorCol, doc.col);
+                    prevSelEnd = Math.max(doc.anchorCol, doc.col);
+                } else {
+                    prevSelLine = -1;
+                    prevSelStart = -1;
+                    prevSelEnd = -1;
+                }
+                placeCursor(doc, mx, my, hasShiftDown());
+                drag = Drag.TEXT;
+            } else if (textClickStreak == 2) {
+                int[] pos = cursorPosAt(doc, mx, my);
+                int row = pos[0];
+                int col = pos[1];
+                String lineStr = doc.lines.get(row);
+                int[] word = wordBoundsAt(lineStr, col);
+                boolean wasWordSelected = prevSelLine == row && prevSelStart == word[0] && prevSelEnd == word[1]
+                        && (word[0] > 0 || word[1] < lineStr.length());
+                if (wasWordSelected) {
+                    selectLineRange(doc, row, row);
+                    textClickStreak = 3;
+                } else {
+                    doc.box = false;
+                    doc.anchorLine = row;
+                    doc.anchorCol = word[0];
+                    doc.line = row;
+                    doc.col = word[1];
+                    doc.followCaret = true;
+                }
+                drag = Drag.TEXT;
+            } else {
+                int row = rowAtY(doc, my);
+                selectLineRange(doc, row, row);
+                textClickStreak = 0;
+                drag = Drag.TEXT;
+            }
             return true;
         }
         return true;
@@ -4670,6 +4733,13 @@ public class StudioScreen extends Screen {
         }
         if (drag == Drag.JOURNAL) {
             placeJournalCaret((int) mouseX, (int) mouseY, true);
+            return true;
+        }
+        if (drag == Drag.GUTTER) {
+            ScriptDocument doc = script();
+            if (doc != null) {
+                selectLineRange(doc, gutterAnchorRow, rowAtY(doc, my));
+            }
             return true;
         }
         if (drag == Drag.TEXT) {
@@ -6408,10 +6478,14 @@ public class StudioScreen extends Screen {
         }
     }
 
-    private void placeCursor(ScriptDocument doc, int mx, int my, boolean keep) {
+    private int rowAtY(ScriptDocument doc, int my) {
         int rel = my - editorY - 2;
         int row = doc.scroll + (rel <= 0 ? 0 : rel / LINE_H);
-        row = Math.max(0, Math.min(doc.lines.size() - 1, row));
+        return Math.max(0, Math.min(doc.lines.size() - 1, row));
+    }
+
+    private int[] cursorPosAt(ScriptDocument doc, int mx, int my) {
+        int row = rowAtY(doc, my);
         String line = doc.lines.get(row);
         int local = mx - editorX - gutterW() + doc.horiz;
         int col = 0;
@@ -6424,6 +6498,54 @@ public class StudioScreen extends Screen {
             best = dist;
             col = i;
         }
+        return new int[]{row, col};
+    }
+
+    private static int charClass(char c) {
+        if (Character.isLetterOrDigit(c) || c == '_') return 1;
+        if (Character.isWhitespace(c)) return 2;
+        return 3;
+    }
+
+    private static int[] wordBoundsAt(String line, int col) {
+        int len = line.length();
+        if (len == 0) return new int[]{0, 0};
+        int idx = Math.min(col, len - 1);
+        if (col == len && col > 0) idx = col - 1;
+        else if (col > 0 && charClass(line.charAt(idx)) != 1 && charClass(line.charAt(col - 1)) == 1) {
+            idx = col - 1;
+        }
+        int cls = charClass(line.charAt(idx));
+        int start = idx;
+        while (start > 0 && charClass(line.charAt(start - 1)) == cls) start--;
+        int end = idx + 1;
+        while (end < len && charClass(line.charAt(end)) == cls) end++;
+        return new int[]{start, end};
+    }
+
+    private static void selectLineRange(ScriptDocument doc, int r1, int r2) {
+        int max = Math.max(0, doc.lines.size() - 1);
+        r1 = Math.max(0, Math.min(max, r1));
+        r2 = Math.max(0, Math.min(max, r2));
+        doc.box = false;
+        doc.followCaret = true;
+        if (r1 <= r2) {
+            doc.anchorLine = r1;
+            doc.anchorCol = 0;
+            doc.line = r2;
+            doc.col = doc.lines.get(r2).length();
+        } else {
+            doc.anchorLine = r1;
+            doc.anchorCol = doc.lines.get(r1).length();
+            doc.line = r2;
+            doc.col = 0;
+        }
+    }
+
+    private void placeCursor(ScriptDocument doc, int mx, int my, boolean keep) {
+        int[] pos = cursorPosAt(doc, mx, my);
+        int row = pos[0];
+        int col = pos[1];
         if (keep && (hasAltDown() || doc.box)) {
             doc.moveBox(row, col);
         } else {
