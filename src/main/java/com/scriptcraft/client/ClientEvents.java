@@ -34,6 +34,7 @@ public final class ClientEvents {
     }
 
     private static int steerCoastTicks = 0;
+    private static boolean tabListDown = false;
 
     @SubscribeEvent
     public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
@@ -41,6 +42,22 @@ public final class ClientEvents {
             Minecraft mc = Minecraft.getInstance();
             ClientResources.clientTick(mc);
             ClientColoredLights.clientTick(mc);
+            if (mc.player != null) {
+                boolean nowTab = mc.screen == null && mc.options.keyPlayerList.isDown();
+                if (nowTab && !tabListDown) {
+                    tabListDown = true;
+                    if (ClientInput.watchesMenu("tab")) {
+                        ModNetwork.sendToServer(new InputPacket(InputPacket.OPEN, "tab"));
+                    }
+                } else if (!nowTab && tabListDown) {
+                    tabListDown = false;
+                    if (ClientInput.watchesMenu(com.scriptcraft.script.InputSync.TAB_CLOSE_TOKEN)) {
+                        ModNetwork.sendToServer(new InputPacket(InputPacket.CLOSE, "tab"));
+                    }
+                }
+            } else {
+                tabListDown = false;
+            }
             if (mc.player != null && mc.screen == null && mc.player.getVehicle() != null) {
                 net.minecraft.world.entity.Entity veh = mc.player.getVehicle();
                 float fwd = mc.player.input != null ? mc.player.input.forwardImpulse : mc.player.zza;
@@ -103,6 +120,8 @@ public final class ClientEvents {
         ClientToasts.clear();
         StudioSession.reset();
         ClientInput.reset();
+        ClientMenus.reset();
+        tabListDown = false;
         ClientLeash.reset();
         com.scriptcraft.client.geo.PlayerPropLayer.clearAll();
         com.scriptcraft.client.geo.ScriptGeoItemRenderer.clearAnims();
@@ -123,6 +142,9 @@ public final class ClientEvents {
         }
         String menu = ClientMenus.name(screen);
         if (menu == null) {
+            return;
+        }
+        if (ClientMenus.consumeBypass(menu)) {
             return;
         }
         if (ClientInput.cancels(menu)) {

@@ -33,7 +33,7 @@ public interface Expression {
         BLOCKING, BURNING, GLOWING, INVISIBLE, ALIVE, OP,
         LOCATION, ONLINE, SCREEN,
         SKIN, SKIN_MODEL, SKIN_GLOW, CAPE,
-        SCALE, VISUAL_SCALE, VEHICLE, VEHICLE_SPEED, REACH, STEP_HEIGHT, GRAVITY
+        SCALE, VISUAL_SCALE, VEHICLE, VEHICLE_SPEED, REACH, STEP_HEIGHT, GRAVITY, ANIMATION
     }
 
     /** Число/логическое значение как есть. */
@@ -74,6 +74,9 @@ public interface Expression {
         public Object evaluate(ExecutionContext ctx) {
             if (prop == Prop.ONLINE) {
                 return (double) ctx.server().getPlayerCount();
+            }
+            if (prop == Prop.NAME && target instanceof Target.Self && ctx.player() == null && ctx.source() != null) {
+                return ctx.source().getTextName();
             }
             net.minecraft.world.entity.Entity e = null;
             if (entityTarget != null) {
@@ -235,6 +238,9 @@ public interface Expression {
                 case GRAVITY -> le != null
                         ? le.getAttributeValue(net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get())
                         : (e.isNoGravity() ? 0.0D : 0.08D);
+                case ANIMATION -> p != null
+                        ? AnimationStateTracker.currentPlayerAnim(p.getUUID())
+                        : AnimationStateTracker.currentGeoEntityAnim(e);
             };
         }
 
@@ -659,9 +665,64 @@ public interface Expression {
         return new int[] {lo, hi};
     }
 
+    /** Представление списка {list::*}: текст — элементы через запятую, число — размер списка. */
+    record VarListValue(String prefix, java.util.List<java.util.Map.Entry<String, Object>> entries) {
+        public String formatDisplay() {
+            if (entries == null || entries.isEmpty()) {
+                return "<none>";
+            }
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < entries.size(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(Expression.toText(entries.get(i).getValue()));
+            }
+            return sb.toString();
+        }
+    }
+
+    /** element <N> of {list::*} — элемент по 1-базному номеру или по ключу. */
+    record ListElementAt(String rawPattern, Expression indexExpr) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            String name = ctx.variableName(rawPattern);
+            String prefix = name.endsWith("::*") ? name.substring(0, name.length() - 3) : name;
+            Object idxVal = indexExpr.evaluate(ctx);
+            if (idxVal == null) return null;
+            java.util.List<java.util.Map.Entry<String, Object>> list = ctx.variableChildren(prefix);
+            Double num = toNumber(idxVal);
+            if (num != null) {
+                int oneBased = (int) Math.round(num);
+                if (oneBased >= 1 && oneBased <= list.size()) {
+                    return list.get(oneBased - 1).getValue();
+                }
+            }
+            String key = toText(idxVal);
+            return ctx.getVariable(prefix + "::" + key);
+        }
+    }
+
+    /** keys/indexes of {list::*} — список всех ключей/индексов. */
+    record ListKeys(String rawPattern) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            String name = ctx.variableName(rawPattern);
+            String prefix = name.endsWith("::*") ? name.substring(0, name.length() - 3) : name;
+            java.util.List<java.util.Map.Entry<String, Object>> entries = ctx.variableChildren(prefix);
+            java.util.List<java.util.Map.Entry<String, Object>> keyEntries = new java.util.ArrayList<>(entries.size());
+            int idx = 1;
+            for (java.util.Map.Entry<String, Object> e : entries) {
+                keyEntries.add(java.util.Map.entry(Integer.toString(idx++), e.getKey()));
+            }
+            return new VarListValue(prefix, keyEntries);
+        }
+    }
+
     /** Пытается превратить значение в число (Double или текст "12.5"). null — если это не число. */
     @Nullable
     static Double toNumber(@Nullable Object value) {
+        if (value instanceof VarListValue vlv) {
+            return (double) vlv.entries().size();
+        }
         if (value instanceof Number n) {
             return n.doubleValue();
         }
@@ -1422,6 +1483,9 @@ public interface Expression {
         if (value == null) {
             return "<none>";
         }
+        if (value instanceof VarListValue vlv) {
+            return vlv.formatDisplay();
+        }
         if (value instanceof ServerPlayer sp) {
             return sp.getGameProfile().getName();
         }
@@ -1499,6 +1563,36 @@ public interface Expression {
             Double n = toNumber(slotExpr.evaluate(ctx));
             if (n == null) return "minecraft:air";
             return com.scriptcraft.world.BlockStorageManager.getSlotItemId(lp.level(), lp.pos(), (int) Math.round(n));
+        }
+    }
+
+    /** Текущая анимация блока или предмета в руке: current animation of block at <loc> / of player's tool. */
+    record CurrentAnimation(String kind, @Nullable Target target, @Nullable EntityTarget entityTarget,
+                            @Nullable Expression locExpr, boolean offhand) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            return switch (kind) {
+                case "player" -> {
+                    ServerPlayer p = target == null ? ctx.player() : target.first(ctx);
+                    yield p == null ? "none" : AnimationStateTracker.currentPlayerAnim(p.getUUID());
+                }
+                case "entity" -> {
+                    net.minecraft.world.entity.Entity e = entityTarget == null ? null : entityTarget.first(ctx);
+                    if (e instanceof ServerPlayer sp) {
+                        yield AnimationStateTracker.currentPlayerAnim(sp.getUUID());
+                    }
+                    yield e == null ? "none" : AnimationStateTracker.currentGeoEntityAnim(e);
+                }
+                case "block" -> {
+                    BlockStateHelper.LevelPos lp = locExpr == null ? null : BlockStateHelper.resolveBlockLocation(locExpr, ctx);
+                    yield lp == null ? "none" : AnimationStateTracker.currentGeoBlockAnim(lp.level(), lp.pos());
+                }
+                case "item" -> {
+                    ServerPlayer p = target == null ? ctx.player() : target.first(ctx);
+                    yield p == null ? "none" : AnimationStateTracker.currentGeoItemAnim(p, offhand);
+                }
+                default -> "none";
+            };
         }
     }
 

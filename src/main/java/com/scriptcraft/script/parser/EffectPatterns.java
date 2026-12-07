@@ -127,6 +127,11 @@ final class EffectPatterns {
         rule("hide vanilla %part%", c -> new HudActions.Vanilla(new Target.Self(), vanillaPart(c.raw(0)), true));
         rule("show vanilla %part% for|to %target%", c -> new HudActions.Vanilla(c.target(1), vanillaPart(c.raw(0)), false));
         rule("show vanilla %part%", c -> new HudActions.Vanilla(new Target.Self(), vanillaPart(c.raw(0)), false));
+        // Открыть ванильный экран напрямую (с обходом перехвата on open): open vanilla options for player
+        rule("open vanilla %piece% menu|screen for|to %target%", c -> new Effects.OpenVanillaMenu(c.target(1), c.exprValue(0)));
+        rule("open vanilla %piece% for|to %target%", c -> new Effects.OpenVanillaMenu(c.target(1), c.exprValue(0)));
+        rule("open vanilla %piece% menu|screen", c -> new Effects.OpenVanillaMenu(new Target.Self(), c.exprValue(0)));
+        rule("open vanilla %piece%", c -> new Effects.OpenVanillaMenu(new Target.Self(), c.exprValue(0)));
 
         // --- Динамическое обновление открытого экрана (open screen) без его пересоздания
         rule("set text of screen element %text% for|of %target% to %expr%",
@@ -630,6 +635,7 @@ final class EffectPatterns {
         rule("op %target%", c -> new Effects.ChangeOp(c.target(0), true));
         rule("deop %target%", c -> new Effects.ChangeOp(c.target(0), false));
         rule("make %target% say|chat %text%", c -> new Effects.Say(c.target(0), c.text(1)));
+        rule("make %target% say|chat %expr%", c -> new Effects.Say(c.target(0), c.expr(1)));
         rule("log %text%", c -> new Effects.Log(c.text(0)));
         rule("close inventory of %target%", c -> new Effects.CloseInventory(c.target(0)));
         rule("wake up %target%", c -> new Effects.Wake(c.target(0)));
@@ -1137,6 +1143,12 @@ final class EffectPatterns {
     private static boolean matchesAny(String word, String[] alts) {
         for (String a : alts) {
             if (a.equals(word)) {
+                return true;
+            }
+            if (a.equals("player's") && (word.equals("sender's") || word.equals("executor's") || word.equals("command-sender's"))) {
+                return true;
+            }
+            if (a.equals("player") && (word.equals("sender") || word.equals("executor") || word.equals("command-sender"))) {
                 return true;
             }
         }

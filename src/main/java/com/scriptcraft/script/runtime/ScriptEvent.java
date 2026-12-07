@@ -49,8 +49,10 @@ public enum ScriptEvent {
     SCREEN_CLOSE("screen close", true, "close screen", "gui close", "close gui"),
     /** Изменилось значение input / slider / toggle на кастомном экране. %element%, %value%, %screen%. */
     GUI_CHANGE("gui change", true, "screen change", "gui input", "screen input", "input", "slider", "toggle"),
-    /** Открывается ванильный экран (on open inventory:). %menu%. cancel event в теле блокирует экран на клиенте. */
+    /** Открывается ванильный экран или TAB-лист (on open inventory: / on open pause: / on open chat: / on open tab:). %menu%. */
     OPEN("open", true, "open menu", "menu open"),
+    /** Закрылся перехваченный ванильный оверлей (on close tab: / on tab close:). %menu%. */
+    CLOSE("close", true, "close menu", "menu close"),
     /** Любая сущность или игрок получили урон. Можно отменить или изменить через set damage to N. %damage%, %victim%, %attacker%, %cause%. */
     DAMAGE("damage", false, "entity damage", "hurt"),
     /** Сменил мир. %world% — новый, %from% — старый. */
@@ -115,7 +117,11 @@ public enum ScriptEvent {
      */
     LOAD("load", false),
     /** Скрипт выгружается: /sc disable, перед /sc reload, остановка сервера. Игрока в контексте нет. */
-    UNLOAD("unload", false);
+    UNLOAD("unload", false),
+    /** Сервер полностью загружен и готов к работе (один раз при запуске сервера, не срабатывает на /sc reload). */
+    SERVER_START("server start", false, "server load", "server started", "server ready"),
+    /** Сервер останавливается (один раз при выключении сервера, до сохранения переменных и on unload). */
+    SERVER_STOP("server stop", false, "server stopping", "server shutdown");
 
     private final String scriptName;
     private final boolean playerEvent;

@@ -131,6 +131,7 @@ public final class ServerEvents {
             com.scriptcraft.screen.ScreenManager.onQuit(player);
             com.scriptcraft.script.runtime.VehicleManager.onQuit(player);
             com.scriptcraft.script.runtime.BossBarManager.onQuit(player);
+            com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerQuit(player.getUUID());
             ScoreboardManager.onQuit(player);
             SNEAK_STATE.remove(player.getUUID());
             SPRINT_STATE.remove(player.getUUID());
@@ -223,6 +224,7 @@ public final class ServerEvents {
         com.scriptcraft.script.runtime.LeashManager.onServerStopped();
         com.scriptcraft.script.runtime.NpcManager.onServerStopped();
         com.scriptcraft.script.runtime.PropManager.onServerStopped();
+        com.scriptcraft.script.runtime.AnimationStateTracker.onServerStopped();
         SNEAK_STATE.clear();
         SPRINT_STATE.clear();
         MOVE_STATE.clear();

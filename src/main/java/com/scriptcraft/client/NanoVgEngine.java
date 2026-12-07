@@ -154,15 +154,25 @@ public final class NanoVgEngine {
         return VANILLA_FONTS.contains(low);
     }
 
-    private static Component styledVanilla(@Nullable String fontId, String text) {
+    private static Style vanillaFontStyle(@Nullable String fontId) {
         if (fontId == null || fontId.isBlank() || "default".equalsIgnoreCase(fontId)) {
-            return Component.literal(text);
+            return Style.EMPTY;
         }
         String clean = fontId.strip().toLowerCase(Locale.ROOT);
         if (clean.startsWith("minecraft:")) clean = clean.substring("minecraft:".length());
         ResourceLocation rl = ResourceLocation.tryBuild("minecraft", clean);
-        if (rl == null) return Component.literal(text);
-        return Component.literal(text).withStyle(Style.EMPTY.withFont(rl));
+        return rl == null ? Style.EMPTY : Style.EMPTY.withFont(rl);
+    }
+
+    private static Component styledVanilla(@Nullable String fontId, String text) {
+        Style base = vanillaFontStyle(fontId);
+        if (com.scriptcraft.util.TextFormat.hasRichColors(text)) {
+            return com.scriptcraft.util.TextFormat.format(text, base);
+        }
+        if (base == Style.EMPTY) {
+            return Component.literal(text);
+        }
+        return Component.literal(text).withStyle(base);
     }
 
     // ------------------------------------------------------------------ загрузка .ttf / .otf через STBTruetype
@@ -314,7 +324,8 @@ public final class NanoVgEngine {
         if (text == null || text.isEmpty()) return 0;
         BakedFont bf = getOrBakeFont(fontId, fontSize > 0 ? fontSize : 11f);
         if (bf == null) {
-            int baseW = (fontId == null || fontId.isBlank() || "default".equalsIgnoreCase(fontId))
+            boolean rich = com.scriptcraft.util.TextFormat.hasRichColors(text);
+            int baseW = (!rich && (fontId == null || fontId.isBlank() || "default".equalsIgnoreCase(fontId)))
                     ? mcFont.width(text)
                     : mcFont.width(styledVanilla(fontId, text));
             if (fontSize > 0 && fontSize != 10) {
@@ -468,11 +479,12 @@ public final class NanoVgEngine {
                     } else {
                         int wi = 0;
                         while (wi < word.length()) {
-                            if (word.charAt(wi) == '§' && wi + 1 < word.length()) {
-                                String code = word.substring(wi, wi + 2);
+                            com.scriptcraft.util.TextFormat.TagMatch tm = com.scriptcraft.util.TextFormat.matchTag(word, wi);
+                            if (tm != null) {
+                                String code = word.substring(wi, wi + tm.length());
                                 line.append(code);
-                                curFmt = updateFormatState(curFmt, word.charAt(wi + 1));
-                                wi += 2;
+                                curFmt = updateFormatState(curFmt, code, tm);
+                                wi += tm.length();
                                 continue;
                             }
                             char ch = word.charAt(wi);
@@ -498,11 +510,13 @@ public final class NanoVgEngine {
 
     private static int countVisibleChars(String s) {
         int count = 0;
-        for (int i = 0; i < s.length(); i++) {
-            if (s.charAt(i) == '§' && i + 1 < s.length()) {
-                i++;
+        for (int i = 0; i < s.length(); ) {
+            com.scriptcraft.util.TextFormat.TagMatch tm = com.scriptcraft.util.TextFormat.matchTag(s, i);
+            if (tm != null) {
+                i += tm.length();
             } else {
                 count++;
+                i++;
             }
         }
         return count;
@@ -510,26 +524,31 @@ public final class NanoVgEngine {
 
     private static String extractTrailingFormat(String text, String prevFmt) {
         String fmt = prevFmt == null ? "" : prevFmt;
-        for (int i = 0; i + 1 < text.length(); i++) {
-            if (text.charAt(i) == '§') {
-                fmt = updateFormatState(fmt, text.charAt(i + 1));
+        for (int i = 0; i < text.length(); ) {
+            com.scriptcraft.util.TextFormat.TagMatch tm = com.scriptcraft.util.TextFormat.matchTag(text, i);
+            if (tm != null) {
+                String tok = text.substring(i, i + tm.length());
+                fmt = updateFormatState(fmt, tok, tm);
+                i += tm.length();
+            } else {
                 i++;
             }
         }
         return fmt;
     }
 
-    private static String updateFormatState(String curFmt, char codeChar) {
-        char c = Character.toLowerCase(codeChar);
-        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-            return "§" + c;
-        }
-        if (c == 'r') {
+    private static String updateFormatState(String curFmt, String rawToken, com.scriptcraft.util.TextFormat.TagMatch tm) {
+        if (tm.reset()) {
             return "";
         }
-        if (c >= 'k' && c <= 'o') {
-            String tok = "§" + c;
-            return curFmt.contains(tok) ? curFmt : (curFmt + tok);
+        if (tm.hasRgb()) {
+            return rawToken;
+        }
+        if (tm.format() != null) {
+            if (tm.format().isColor()) {
+                return rawToken;
+            }
+            return curFmt.contains(rawToken) ? curFmt : (curFmt + rawToken);
         }
         return curFmt;
     }
@@ -544,19 +563,21 @@ public final class NanoVgEngine {
         if (text == null || text.isEmpty()) return;
         BakedFont bf = getOrBakeFont(fontId, fontSize > 0 ? fontSize : 11f);
         if (bf == null) {
+            boolean rich = com.scriptcraft.util.TextFormat.hasRichColors(text);
+            boolean useDefaultPlain = !rich && (fontId == null || fontId.isBlank() || "default".equalsIgnoreCase(fontId));
             boolean scaleVanilla = fontSize > 0 && fontSize != 10;
             if (scaleVanilla) {
                 float sc = fontSize / 10.0f;
                 g.pose().pushPose();
                 g.pose().translate(x, y, 0f);
                 g.pose().scale(sc, sc, 1f);
-                if (fontId == null || fontId.isBlank() || "default".equalsIgnoreCase(fontId)) {
+                if (useDefaultPlain) {
                     g.drawString(mcFont, text, 0, 0, argb, shadow);
                 } else {
                     g.drawString(mcFont, styledVanilla(fontId, text), 0, 0, argb, shadow);
                 }
                 g.pose().popPose();
-            } else if (fontId == null || fontId.isBlank() || "default".equalsIgnoreCase(fontId)) {
+            } else if (useDefaultPlain) {
                 g.drawString(mcFont, text, x, y, argb, shadow);
             } else {
                 g.drawString(mcFont, styledVanilla(fontId, text), x, y, argb, shadow);
@@ -564,22 +585,22 @@ public final class NanoVgEngine {
             return;
         }
         g.flush();
-        String clean = stripFormatting(text);
         int a = (argb >>> 24) & 0xFF;
         if (a == 0) a = 255;
         float fa = a / 255f;
-        float fr = ((argb >> 16) & 0xFF) / 255f;
-        float fg = ((argb >> 8) & 0xFF) / 255f;
-        float fb = (argb & 0xFF) / 255f;
+        List<com.scriptcraft.util.TextFormat.ColorSegment> segments =
+                com.scriptcraft.util.TextFormat.parseSegments(text, argb & 0x00FFFFFF);
+        if (segments.isEmpty()) return;
 
         if (shadow) {
-            drawBakedRun(g, mcFont, bf, clean, x + 0.8f, y + 0.8f, 0.08f, 0.08f, 0.1f, fa * 0.6f);
+            drawBakedSegments(g, mcFont, bf, segments, x + 0.8f, y + 0.8f, fa * 0.6f, true);
         }
-        drawBakedRun(g, mcFont, bf, clean, x, y, fr, fg, fb, fa);
+        drawBakedSegments(g, mcFont, bf, segments, x, y, fa, false);
     }
 
-    private static void drawBakedRun(GuiGraphics g, Font mcFont, BakedFont bf, String clean,
-                                     float startX, float startY, float r, float gr, float b, float a) {
+    private static void drawBakedSegments(GuiGraphics g, Font mcFont, BakedFont bf,
+                                          List<com.scriptcraft.util.TextFormat.ColorSegment> segments,
+                                          float startX, float startY, float alpha, boolean shadowPass) {
         float invSup = 1.0f / bf.supersample;
         float baselineY = (startY + bf.ascent - 1.0f) * bf.supersample;
         RenderSystem.enableBlend();
@@ -593,44 +614,82 @@ public final class NanoVgEngine {
         BufferBuilder buf = tess.getBuilder();
         buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
 
-        int ir = Math.round(r * 255f);
-        int ig = Math.round(gr * 255f);
-        int ib = Math.round(b * 255f);
-        int ia = Math.round(a * 255f);
+        int ia = Math.max(0, Math.min(255, Math.round(alpha * 255f)));
+        List<int[]> fallbackChars = null;
+        List<float[]> decoLines = null;
 
-        List<float[]> fallbackChars = null;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FloatBuffer xb = stack.floats(startX * bf.supersample);
             FloatBuffer yb = stack.floats(baselineY);
             STBTTAlignedQuad q = STBTTAlignedQuad.malloc(stack);
-            for (int i = 0; i < clean.length(); i++) {
-                char c = clean.charAt(i);
-                float vOff = 0f;
-                if (c >= 32 && c < 128) {
-                    STBTruetype.stbtt_GetBakedQuad(bf.asciiChars, bf.texW, bf.texH, c - 32, xb, yb, q, true);
-                } else if (c >= 0x0400 && c <= 0x04FF) {
-                    STBTruetype.stbtt_GetBakedQuad(bf.cyrChars, bf.texW, bf.texH, c - 0x0400, xb, yb, q, true);
-                    vOff = 0.5f;
-                } else {
-                    float curX = xb.get(0);
-                    if (fallbackChars == null) fallbackChars = new ArrayList<>();
-                    fallbackChars.add(new float[]{c, curX * invSup, startY});
-                    xb.put(0, curX + mcFont.width(String.valueOf(c)) * bf.supersample);
-                    continue;
+
+            for (com.scriptcraft.util.TextFormat.ColorSegment seg : segments) {
+                int ir = shadowPass ? 20 : ((seg.rgb() >> 16) & 0xFF);
+                int ig = shadowPass ? 20 : ((seg.rgb() >> 8) & 0xFF);
+                int ib = shadowPass ? 26 : (seg.rgb() & 0xFF);
+                int segCol = (ia << 24) | (ir << 16) | (ig << 8) | ib;
+                float segStartX = xb.get(0) * invSup;
+                String s = seg.text();
+
+                for (int i = 0; i < s.length(); i++) {
+                    char c = s.charAt(i);
+                    float vOff = 0f;
+                    if (c >= 32 && c < 128) {
+                        STBTruetype.stbtt_GetBakedQuad(bf.asciiChars, bf.texW, bf.texH, c - 32, xb, yb, q, true);
+                    } else if (c >= 0x0400 && c <= 0x04FF) {
+                        STBTruetype.stbtt_GetBakedQuad(bf.cyrChars, bf.texW, bf.texH, c - 0x0400, xb, yb, q, true);
+                        vOff = 0.5f;
+                    } else {
+                        float curX = xb.get(0);
+                        if (fallbackChars == null) fallbackChars = new ArrayList<>();
+                        fallbackChars.add(new int[]{c, Math.round(curX * invSup), Math.round(startY), segCol});
+                        xb.put(0, curX + mcFont.width(String.valueOf(c)) * bf.supersample);
+                        continue;
+                    }
+                    float x0 = q.x0() * invSup, y0 = q.y0() * invSup;
+                    float x1 = q.x1() * invSup, y1 = q.y1() * invSup;
+                    float skew = seg.italic() ? 1.4f : 0f;
+                    buf.vertex(mat, x0 + skew, y0, 0.03f).uv(q.s0(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
+                    buf.vertex(mat, x0,        y1, 0.03f).uv(q.s0(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
+                    buf.vertex(mat, x1,        y1, 0.03f).uv(q.s1(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
+                    buf.vertex(mat, x1 + skew, y0, 0.03f).uv(q.s1(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
+                    if (seg.bold()) {
+                        float bx = 0.55f;
+                        buf.vertex(mat, x0 + bx + skew, y0, 0.03f).uv(q.s0(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
+                        buf.vertex(mat, x0 + bx,        y1, 0.03f).uv(q.s0(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
+                        buf.vertex(mat, x1 + bx,        y1, 0.03f).uv(q.s1(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
+                        buf.vertex(mat, x1 + bx + skew, y0, 0.03f).uv(q.s1(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
+                    }
                 }
-                buf.vertex(mat, q.x0() * invSup, q.y0() * invSup, 0.03f).uv(q.s0(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
-                buf.vertex(mat, q.x0() * invSup, q.y1() * invSup, 0.03f).uv(q.s0(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
-                buf.vertex(mat, q.x1() * invSup, q.y1() * invSup, 0.03f).uv(q.s1(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
-                buf.vertex(mat, q.x1() * invSup, q.y0() * invSup, 0.03f).uv(q.s1(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
+                float segEndX = xb.get(0) * invSup;
+                if (!shadowPass && segEndX > segStartX) {
+                    if (seg.underline()) {
+                        if (decoLines == null) decoLines = new ArrayList<>();
+                        decoLines.add(new float[]{segStartX, startY + bf.ascent + 0.5f, segEndX, Float.intBitsToFloat(segCol)});
+                    }
+                    if (seg.strikethrough()) {
+                        if (decoLines == null) decoLines = new ArrayList<>();
+                        decoLines.add(new float[]{segStartX, startY + bf.ascent * 0.58f, segEndX, Float.intBitsToFloat(segCol)});
+                    }
+                }
             }
         }
         tess.end();
         RenderSystem.disableBlend();
 
+        if (decoLines != null) {
+            for (float[] dl : decoLines) {
+                int lx0 = Math.round(dl[0]);
+                int ly = Math.round(dl[1]);
+                int lx1 = Math.round(dl[2]);
+                int col = Float.floatToRawIntBits(dl[3]);
+                g.fill(lx0, ly, Math.max(lx0 + 1, lx1), ly + 1, col);
+            }
+        }
+
         if (fallbackChars != null) {
-            int col = (ia << 24) | (ir << 16) | (ig << 8) | ib;
-            for (float[] fc : fallbackChars) {
-                g.drawString(mcFont, String.valueOf((char) fc[0]), Math.round(fc[1]), Math.round(fc[2]), col, false);
+            for (int[] fc : fallbackChars) {
+                g.drawString(mcFont, String.valueOf((char) fc[0]), fc[1], fc[2], fc[3], false);
             }
         }
     }
@@ -675,17 +734,7 @@ public final class NanoVgEngine {
     }
 
     private static String stripFormatting(String s) {
-        if (s.indexOf('§') < 0) return s;
-        StringBuilder sb = new StringBuilder(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '§' && i + 1 < s.length()) {
-                i++;
-                continue;
-            }
-            sb.append(c);
-        }
-        return sb.toString();
+        return com.scriptcraft.util.TextFormat.stripAllFormatting(s);
     }
 
     // ------------------------------------------------------------------ Сглаженная векторная геометрия (Sub-pixel AA)

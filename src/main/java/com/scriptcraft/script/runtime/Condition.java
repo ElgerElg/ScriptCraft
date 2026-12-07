@@ -17,11 +17,13 @@ import java.util.function.Predicate;
 public interface Condition {
     boolean test(ExecutionContext ctx);
 
-    /** {var} is set / is not set */
+    /** {var} is set / is not set (для {list::*} проверяет, не пуст ли список) */
     record IsSet(Expression value, boolean negate) implements Condition {
         @Override
         public boolean test(ExecutionContext ctx) {
-            return (value.evaluate(ctx) != null) != negate;
+            Object v = value.evaluate(ctx);
+            boolean set = v instanceof Expression.VarListValue vlv ? !vlv.entries().isEmpty() : (v != null);
+            return set != negate;
         }
     }
 
@@ -95,6 +97,9 @@ public interface Condition {
     record State(Target target, Check check, boolean negate) implements Condition {
         @Override
         public boolean test(ExecutionContext ctx) {
+            if (check == Check.OP && target instanceof Target.Self && ctx.player() == null && ctx.source() != null) {
+                return ctx.source().hasPermission(2) != negate;
+            }
             return every(target, ctx, p -> matches(p, check), negate);
         }
 
@@ -187,6 +192,10 @@ public interface Condition {
     record Permission(Target target, int level, @Nullable String node, boolean negate) implements Condition {
         @Override
         public boolean test(ExecutionContext ctx) {
+            if (target instanceof Target.Self && ctx.player() == null && ctx.source() != null) {
+                boolean has = node != null ? ctx.source().hasPermission(4) : ctx.source().hasPermission(level);
+                return has != negate;
+            }
             return every(target, ctx, p -> node != null ? Permissions.hasNode(p, node) : p.hasPermissions(level), negate);
         }
     }
@@ -334,12 +343,17 @@ public interface Condition {
         }
     }
 
-    /** <текст/переменная> is [not] empty */
+    /** <текст/переменная/список> is [not] empty */
     record TextEmpty(Expression text, boolean negate) implements Condition {
         @Override
         public boolean test(ExecutionContext ctx) {
             Object a = text.evaluate(ctx);
-            boolean empty = a == null || Expression.toText(a).isEmpty() || "<none>".equals(Expression.toText(a));
+            boolean empty;
+            if (a instanceof Expression.VarListValue vlv) {
+                empty = vlv.entries().isEmpty();
+            } else {
+                empty = a == null || Expression.toText(a).isEmpty() || "<none>".equals(Expression.toText(a));
+            }
             return empty != negate;
         }
     }
@@ -431,6 +445,114 @@ public interface Condition {
                 default -> false;
             };
             return exists != negate;
+        }
+    }
+
+    /** Режим проверки анимации (PlayerAnimator / GeckoLib). */
+    enum AnimState {
+        PLAYING, STARTED, FINISHED, EXISTS
+    }
+
+    /** [player] animation "<id>" exists / does not exist. */
+    record PlayerAnimExists(Expression animId, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            String id = Expression.toText(animId.evaluate(ctx)).strip();
+            boolean ok = !id.isEmpty() && !"<none>".equals(id) && AnimationStateTracker.playerAnimExists(id);
+            return ok != negate;
+        }
+    }
+
+    /**
+     * <player> is [not] playing [player] animation ["<id>"] /
+     * <player> has [player] animation "<id>" /
+     * [player] animation ["<id>"] of <player> is playing | has started | has finished.
+     */
+    record PlayerAnimCheck(Target target, @Nullable Expression animId, AnimState state, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            String want = animId == null ? null : Expression.toText(animId.evaluate(ctx)).strip();
+            if ("<none>".equals(want)) want = null;
+            final String fWant = want;
+            return every(target, ctx, p -> switch (state) {
+                case PLAYING -> AnimationStateTracker.isPlayerPlaying(p.getUUID(), fWant);
+                case STARTED -> AnimationStateTracker.hasPlayerStarted(p.getUUID(), fWant);
+                case FINISHED -> AnimationStateTracker.hasPlayerFinished(p.getUUID(), fWant);
+                case EXISTS -> fWant != null && AnimationStateTracker.playerAnimExists(fWant);
+            }, negate);
+        }
+    }
+
+    /**
+     * <entity> is [not] playing [geo] animation ["<name>"] /
+     * <entity> has [geo] animation "<name>" /
+     * [geo] animation ["<name>"] of <entity> is playing | has started | has finished.
+     */
+    record GeoEntityAnimCheck(EntityTarget target, @Nullable Expression animName, AnimState state, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            List<net.minecraft.world.entity.Entity> list = target.select(ctx);
+            if (list.isEmpty()) return false;
+            String want = animName == null ? null : Expression.toText(animName.evaluate(ctx)).strip();
+            if ("<none>".equals(want)) want = null;
+            for (net.minecraft.world.entity.Entity e : list) {
+                boolean matched = switch (state) {
+                    case PLAYING -> (e instanceof ServerPlayer sp)
+                            ? AnimationStateTracker.isPlayerPlaying(sp.getUUID(), want)
+                            : AnimationStateTracker.isGeoEntityPlaying(e, want);
+                    case STARTED -> (e instanceof ServerPlayer sp)
+                            ? AnimationStateTracker.hasPlayerStarted(sp.getUUID(), want)
+                            : AnimationStateTracker.hasGeoEntityStarted(e, want);
+                    case FINISHED -> (e instanceof ServerPlayer sp)
+                            ? AnimationStateTracker.hasPlayerFinished(sp.getUUID(), want)
+                            : AnimationStateTracker.hasGeoEntityFinished(e, want);
+                    case EXISTS -> (e instanceof ServerPlayer)
+                            ? (want != null && AnimationStateTracker.playerAnimExists(want))
+                            : (want != null && AnimationStateTracker.geoEntityHasAnimation(e, want));
+                };
+                if (matched == negate) return false;
+            }
+            return true;
+        }
+    }
+
+    /**
+     * block at <loc> / targeted block is [not] playing [geo] animation ["<name>"] /
+     * has [geo] animation "<name>" / animation ["<name>"] of block at <loc> has started|finished.
+     */
+    record GeoBlockAnimCheck(Expression locExpr, @Nullable Expression animName, AnimState state, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            BlockStateHelper.LevelPos lp = BlockStateHelper.resolveBlockLocation(locExpr, ctx);
+            if (lp == null) return negate;
+            String want = animName == null ? null : Expression.toText(animName.evaluate(ctx)).strip();
+            if ("<none>".equals(want)) want = null;
+            boolean matched = switch (state) {
+                case PLAYING -> AnimationStateTracker.isGeoBlockPlaying(lp.level(), lp.pos(), want);
+                case STARTED -> AnimationStateTracker.hasGeoBlockStarted(lp.level(), lp.pos(), want);
+                case FINISHED -> AnimationStateTracker.hasGeoBlockFinished(lp.level(), lp.pos(), want);
+                case EXISTS -> want != null && AnimationStateTracker.geoBlockHasAnimation(lp.level(), lp.pos(), want);
+            };
+            return matched != negate;
+        }
+    }
+
+    /**
+     * <player>'s tool|offhand is [not] playing [geo] animation ["<name>"] /
+     * has [geo] animation "<name>" / item animation ["<name>"] of <player> has started|finished.
+     */
+    record GeoItemAnimCheck(Target target, boolean offhand, @Nullable Expression animName, AnimState state, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            String want = animName == null ? null : Expression.toText(animName.evaluate(ctx)).strip();
+            if ("<none>".equals(want)) want = null;
+            final String fWant = want;
+            return every(target, ctx, p -> switch (state) {
+                case PLAYING -> AnimationStateTracker.isGeoItemPlaying(p, offhand, fWant);
+                case STARTED -> AnimationStateTracker.hasGeoItemStarted(p, offhand, fWant);
+                case FINISHED -> AnimationStateTracker.hasGeoItemFinished(p, offhand, fWant);
+                case EXISTS -> fWant != null && AnimationStateTracker.geoItemHasAnimation(p, offhand, fWant);
+            }, negate);
         }
     }
 

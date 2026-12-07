@@ -32,6 +32,7 @@ public final class InputSync {
     public static final String JUMP_TOKEN = "$jump";
     public static final String ESC_TOKEN = "$esc";
     public static final String LEFT_CLICK_TOKEN = "$left_click";
+    public static final String TAB_CLOSE_TOKEN = "$tab_close";
     private static Set<String> keys = Set.of();
     private static Set<String> releaseKeys = Set.of();
     private static Set<String> holdKeys = Set.of();
@@ -95,20 +96,27 @@ public final class InputSync {
             }
             boolean blocks = containsCancel(handler.actions());
             if (handler.filter().equals("any")) {
-                for (String name : MenuNames.NAMES) {
-                    if (name.equals("any")) {
-                        continue;
-                    }
+                for (String name : MenuNames.CONTAINER_NAMES) {
                     watch.add(name);
                     if (blocks) {
                         cancel.add(name);
                     }
                 }
             } else {
-                watch.add(handler.filter());
+                String norm = MenuNames.normalize(handler.filter());
+                watch.add(norm);
                 if (blocks) {
-                    cancel.add(handler.filter());
+                    cancel.add(norm);
                 }
+            }
+        }
+        for (EventHandler handler : program.eventHandlers(ScriptEvent.CLOSE)) {
+            if (handler.filter() == null) {
+                continue;
+            }
+            String norm = MenuNames.normalize(handler.filter());
+            if ("tab".equals(norm)) {
+                watch.add(TAB_CLOSE_TOKEN);
             }
         }
         keys = Set.copyOf(pressSet);

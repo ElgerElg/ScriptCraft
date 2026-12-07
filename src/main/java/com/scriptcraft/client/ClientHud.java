@@ -143,6 +143,8 @@ public final class ClientHud {
         VANILLA.put(VanillaGuiOverlay.ITEM_NAME.id(), VanillaHudPart.ITEM_NAME);
         VANILLA.put(VanillaGuiOverlay.SCOREBOARD.id(), VanillaHudPart.SCOREBOARD);
         VANILLA.put(VanillaGuiOverlay.BOSS_EVENT_PROGRESS.id(), VanillaHudPart.BOSSBAR);
+        VANILLA.put(VanillaGuiOverlay.PLAYER_LIST.id(), VanillaHudPart.PLAYER_LIST);
+        VANILLA.put(VanillaGuiOverlay.CHAT_PANEL.id(), VanillaHudPart.CHAT);
     }
 
     private ClientHud() {
@@ -346,6 +348,9 @@ public final class ClientHud {
 
     public static boolean isHidden(ResourceLocation overlayId) {
         if (activeCrosshair != null && VanillaGuiOverlay.CROSSHAIR.id().equals(overlayId)) {
+            return true;
+        }
+        if (VanillaGuiOverlay.PLAYER_LIST.id().equals(overlayId) && ClientInput.cancels("tab")) {
             return true;
         }
         if (hiddenMask == 0) {

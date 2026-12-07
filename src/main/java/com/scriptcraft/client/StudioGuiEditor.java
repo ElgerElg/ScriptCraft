@@ -546,6 +546,7 @@ public final class StudioGuiEditor {
         public int animOutMs = 260;
         public float animAmp = 1.0f;
         public String animEase = "";
+        public String vanillaReplace = ""; // "", "pause", "chat", "inventory", "tab"
         public String contextName = ""; // например "function TdOpenMenu" или "command /menu"
         public int headerLine = -1;     // 0-based индекс строки "open screen ...:" (-1 для нового экрана)
         public int bodyStartLine = -1;  // 0-based первая строка тела
@@ -978,6 +979,15 @@ public final class StudioGuiEditor {
                         block.isWorldScreen = isWorldHdr;
                         block.title = tokens.get(titleTokIdx).value();
                         block.contextName = currentTopContext;
+                        String ctxLow = currentTopContext == null ? "" : currentTopContext.toLowerCase(Locale.ROOT).strip();
+                        if (ctxLow.startsWith("on open ")) {
+                            String mNorm = com.scriptcraft.script.runtime.MenuNames.normalize(ctxLow.substring(8));
+                            if (mNorm.equals("pause") || mNorm.equals("chat") || mNorm.equals("inventory") || mNorm.equals("tab")) {
+                                block.vanillaReplace = mNorm;
+                            }
+                        } else if (ctxLow.equals("on tab open") || ctxLow.equals("on tab list open")) {
+                            block.vanillaReplace = "tab";
+                        }
                         block.headerLine = lineIdx;
                         block.headerIndent = leadingWhitespace(raw);
                         block.bodyIndent = block.headerIndent + (doc.usesSpacesIndent() ? "    " : "\t");
@@ -1392,6 +1402,161 @@ public final class StudioGuiEditor {
         b.nodes.add(btn);
 
         return b;
+    }
+
+    /** Создаёт готовый шаблон замены ванильного экрана или TAB-листа и переключается на него. */
+    private static void createVanillaReplacementPreset(ScriptDocument doc, String kind) {
+        ParsedScreenBlock b = new ParsedScreenBlock();
+        b.vanillaReplace = kind;
+        b.headerLine = -1;
+        b.headerIndent = doc != null && doc.usesSpacesIndent() ? "    " : "\t";
+        b.bodyIndent = b.headerIndent + b.headerIndent;
+        b.enterAnim = "fade";
+
+        if ("tab".equals(kind)) {
+            b.isHud = true;
+            b.title = "custom_tab";
+            b.targetClause = "for player";
+            b.contextName = "on open tab";
+
+            GuiNode bg = new GuiNode();
+            bg.kind = "box"; bg.id = "tab_bg";
+            bg.x = 0; bg.y = 14; bg.w = 240; bg.h = 150;
+            bg.anchor = Anchor.TOP;
+            bg.color = 0xD80B1220; bg.colorSet = true; bg.boxGrad = 0xD8152035;
+            bg.boxBorder = 0xFF38BDF8; bg.boxBorderW = 1; bg.boxRadius = 8; bg.shadow = true; bg.layer = 0;
+            b.nodes.add(bg);
+
+            GuiNode hdr = new GuiNode();
+            hdr.kind = "text"; hdr.id = "tab_title";
+            hdr.text = "&#38BDF8&l✦ SERVER ONLINE &7(%online%/%max_players%)";
+            hdr.x = 0; hdr.y = 24; hdr.anchor = Anchor.TOP;
+            hdr.color = 0xFFFFFFFF; hdr.shadow = true; hdr.layer = 2;
+            b.nodes.add(hdr);
+
+            GuiNode list = new GuiNode();
+            list.kind = "text"; list.id = "tab_players";
+            list.text = "&f%online_players%";
+            list.x = 0; list.y = 46; list.anchor = Anchor.TOP;
+            list.color = 0xFFE2E8F0; list.shadow = true; list.layer = 2;
+            b.nodes.add(list);
+        } else if ("chat".equals(kind)) {
+            b.isHud = false;
+            b.dimBackground = false;
+            b.title = "custom_chat";
+            b.targetClause = "to player";
+            b.contextName = "on open chat";
+
+            GuiNode bg = new GuiNode();
+            bg.kind = "box"; bg.id = "chat_bg";
+            bg.x = 12; bg.y = -14; bg.w = 290; bg.h = 34;
+            bg.anchor = Anchor.BOTTOM_LEFT;
+            bg.color = 0xE60B1220; bg.colorSet = true;
+            bg.boxBorder = 0xFF38BDF8; bg.boxBorderW = 1; bg.boxRadius = 6; bg.shadow = true; bg.layer = 0;
+            b.nodes.add(bg);
+
+            GuiNode inp = new GuiNode();
+            inp.kind = "input"; inp.id = "chat_msg";
+            inp.x = 18; inp.y = -21; inp.w = 216; inp.h = 20;
+            inp.anchor = Anchor.BOTTOM_LEFT;
+            inp.placeholder = tr("Введите сообщение...", "Type a message...");
+            inp.layer = 2;
+            b.nodes.add(inp);
+
+            GuiNode sendBtn = new GuiNode();
+            sendBtn.kind = "button"; sendBtn.id = "chat_send";
+            sendBtn.text = tr("Отправить", "Send");
+            sendBtn.x = 240; sendBtn.y = -21; sendBtn.w = 56; sendBtn.h = 20;
+            sendBtn.anchor = Anchor.BOTTOM_LEFT;
+            sendBtn.runAction = "close";
+            sendBtn.layer = 2;
+            b.nodes.add(sendBtn);
+        } else if ("inventory".equals(kind)) {
+            b.isHud = false;
+            b.title = "custom_inventory";
+            b.targetClause = "to player";
+            b.contextName = "on open inventory";
+
+            GuiNode bg = new GuiNode();
+            bg.kind = "box"; bg.id = "inv_bg";
+            bg.x = 0; bg.y = 0; bg.w = 260; bg.h = 166;
+            bg.anchor = Anchor.CENTER;
+            bg.color = 0xEB0E1525; bg.colorSet = true; bg.boxGrad = 0xEB172238;
+            bg.boxBorder = 0xFF38BDF8; bg.boxBorderW = 1; bg.boxRadius = 8; bg.shadow = true; bg.layer = 0;
+            b.nodes.add(bg);
+
+            GuiNode hdr = new GuiNode();
+            hdr.kind = "text"; hdr.id = "inv_title";
+            hdr.text = "&#38BDF8&l" + tr("ИНВЕНТАРЬ", "INVENTORY") + " &7· %player%";
+            hdr.x = 0; hdr.y = -66; hdr.anchor = Anchor.CENTER;
+            hdr.color = 0xFFFFFFFF; hdr.shadow = true; hdr.layer = 2;
+            b.nodes.add(hdr);
+
+            GuiNode closeBtn = new GuiNode();
+            closeBtn.kind = "button"; closeBtn.id = "inv_close";
+            closeBtn.text = tr("Закрыть", "Close");
+            closeBtn.x = 0; closeBtn.y = 60; closeBtn.w = 92; closeBtn.h = 18;
+            closeBtn.anchor = Anchor.CENTER;
+            closeBtn.runAction = "close";
+            closeBtn.layer = 2;
+            b.nodes.add(closeBtn);
+        } else {
+            // pause (ESC)
+            b.isHud = false;
+            b.title = "custom_pause";
+            b.targetClause = "to player";
+            b.contextName = "on open pause";
+
+            GuiNode bg = new GuiNode();
+            bg.kind = "box"; bg.id = "esc_bg";
+            bg.x = 0; bg.y = 0; bg.w = 210; bg.h = 166;
+            bg.anchor = Anchor.CENTER;
+            bg.color = 0xE80B1220; bg.colorSet = true; bg.boxGrad = 0xE8162034;
+            bg.boxBorder = 0xFF38BDF8; bg.boxBorderW = 1; bg.boxRadius = 8; bg.shadow = true; bg.boxBlur = true; bg.layer = 0;
+            b.nodes.add(bg);
+
+            GuiNode hdr = new GuiNode();
+            hdr.kind = "text"; hdr.id = "esc_title";
+            hdr.text = "&#38BDF8&l✦ " + tr("ПАУЗА", "GAME MENU") + " ✦";
+            hdr.x = 0; hdr.y = -62; hdr.anchor = Anchor.CENTER;
+            hdr.color = 0xFFFFFFFF; hdr.shadow = true; hdr.layer = 2;
+            b.nodes.add(hdr);
+
+            GuiNode bResume = new GuiNode();
+            bResume.kind = "button"; bResume.id = "esc_resume";
+            bResume.text = tr("Продолжить", "Back to Game");
+            bResume.x = 0; bResume.y = -28; bResume.w = 156; bResume.h = 20;
+            bResume.anchor = Anchor.CENTER; bResume.runAction = "close"; bResume.layer = 2;
+            b.nodes.add(bResume);
+
+            GuiNode bOpts = new GuiNode();
+            bOpts.kind = "button"; bOpts.id = "esc_options";
+            bOpts.text = tr("Настройки...", "Options...");
+            bOpts.x = 0; bOpts.y = -2; bOpts.w = 156; bOpts.h = 20;
+            bOpts.anchor = Anchor.CENTER; bOpts.runAction = "vanilla:options"; bOpts.layer = 2;
+            b.nodes.add(bOpts);
+
+            GuiNode bCtrl = new GuiNode();
+            bCtrl.kind = "button"; bCtrl.id = "esc_controls";
+            bCtrl.text = tr("Управление...", "Controls...");
+            bCtrl.x = 0; bCtrl.y = 24; bCtrl.w = 156; bCtrl.h = 20;
+            bCtrl.anchor = Anchor.CENTER; bCtrl.runAction = "vanilla:controls"; bCtrl.layer = 2;
+            b.nodes.add(bCtrl);
+
+            GuiNode bQuit = new GuiNode();
+            bQuit.kind = "button"; bQuit.id = "esc_disconnect";
+            bQuit.text = "&c" + tr("Выйти", "Disconnect");
+            bQuit.x = 0; bQuit.y = 52; bQuit.w = 156; bQuit.h = 20;
+            bQuit.anchor = Anchor.CENTER; bQuit.runAction = "vanilla:disconnect"; bQuit.layer = 2;
+            b.nodes.add(bQuit);
+        }
+
+        screens.add(b);
+        activeScreenIdx = screens.size() - 1;
+        selectedNodeIdx = -1;
+        dirtyOnCanvas = true;
+        ClientToasts.push(tr("&aСоздан шаблон замены &e" + kind + "&a! Нажмите «Применить» для вставки в скрипт",
+                "&aCreated &e" + kind + "&a replacement preset! Click Apply to insert into script"));
     }
 
     private static void parseScreenBlockLines(List<String> lines, int start, int end, ParsedScreenBlock block) {
@@ -3218,15 +3383,31 @@ public final class StudioGuiEditor {
             doc.anchorLine = -1;
             doc.line = doc.lines.size() - 1;
             doc.col = doc.lines.get(doc.line).length();
-            if (atTop || doc.text().isBlank()) {
-                String wrapHdr = block.isWorldScreen ? "command /world_panel:" : (block.isHud ? "on join:" : "command /gui_menu:");
-                String cmdWrap = prefix + wrapHdr + "\n" + joined + "\n";
-                int startLine = doc.lines.size() + (prefix.isEmpty() ? 0 : 1);
-                doc.insert(cmdWrap);
-                block.headerLine = startLine;
-                block.bodyStartLine = startLine + 1;
-                block.bodyEndLine = startLine + generated.size();
-                block.contextName = block.isWorldScreen ? "command /world_panel" : (block.isHud ? "on join" : "command /gui_menu");
+            if (atTop || doc.text().isBlank() || !block.vanillaReplace.isEmpty()) {
+                String ind = block.headerIndent == null || block.headerIndent.isEmpty() ? "\t" : block.headerIndent;
+                if (!block.vanillaReplace.isEmpty()) {
+                    String vr = block.vanillaReplace;
+                    String wrapHdr = "on open " + vr + ":";
+                    String extraClose = "tab".equals(vr)
+                            ? "\n\non close tab:\n" + ind + "remove hud \"" + block.title + "\" for player"
+                            : "";
+                    String cmdWrap = prefix + wrapHdr + "\n" + ind + "cancel event\n" + joined + extraClose + "\n";
+                    int startLine = doc.lines.size() + (prefix.isEmpty() ? 0 : 1) + 1;
+                    doc.insert(cmdWrap);
+                    block.headerLine = startLine;
+                    block.bodyStartLine = startLine + 1;
+                    block.bodyEndLine = startLine + generated.size();
+                    block.contextName = "on open " + vr;
+                } else {
+                    String wrapHdr = block.isWorldScreen ? "command /world_panel:" : (block.isHud ? "on join:" : "command /gui_menu:");
+                    String cmdWrap = prefix + wrapHdr + "\n" + joined + "\n";
+                    int startLine = doc.lines.size() + (prefix.isEmpty() ? 0 : 1);
+                    doc.insert(cmdWrap);
+                    block.headerLine = startLine;
+                    block.bodyStartLine = startLine + 1;
+                    block.bodyEndLine = startLine + generated.size();
+                    block.contextName = block.isWorldScreen ? "command /world_panel" : (block.isHud ? "on join" : "command /gui_menu");
+                }
             } else {
                 int insertAt = doc.line + (prefix.isEmpty() ? 0 : 1);
                 doc.insert(prefix + joined);
@@ -4176,6 +4357,25 @@ public final class StudioGuiEditor {
                         scr.dimBackground, paletteHits);
                 cy += 15;
             }
+            if (!scr.isWorldScreen) {
+                int vLeft = (iw * 62) / 100;
+                String vLbl = switch (scr.vanillaReplace) {
+                    case "pause" -> "ESC";
+                    case "chat" -> "Chat";
+                    case "inventory" -> "Inv";
+                    case "tab" -> "TAB";
+                    default -> tr("Нет", "None");
+                };
+                drawDockBtn(g, font, mx, my, ix, cy, vLeft, 13,
+                        tr("Замена: ", "Replace: ") + vLbl, "scr:vanilla_cycle",
+                        tr("Привязать этот экран/HUD к замене ванильного UI: ESC, Chat, Inventory или TAB", "Bind this screen/HUD to replace a vanilla UI: ESC, Chat, Inventory, or TAB"),
+                        !scr.vanillaReplace.isEmpty(), paletteHits);
+                drawDockBtn(g, font, mx, my, ix + vLeft + 3, cy, iw - vLeft - 3, 13,
+                        tr("+ Шаблон", "+ Preset"), "scr:vanilla_preset",
+                        tr("Создать готовый шаблон замены ванильного экрана/TAB (ESC/Chat/TAB/Inv)", "Create a ready-made vanilla replacement preset (ESC/Chat/TAB/Inv)"),
+                        false, paletteHits);
+                cy += 15;
+            }
         }
 
         g.fill(ix, cy, ix + iw, cy + 1, EDGE);
@@ -4578,7 +4778,7 @@ public final class StudioGuiEditor {
         cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "W", "w", n.w, "H", "h", n.h) + 3;
 
         // 3. Якорь привязки (Anchor 3×3 сетка + название)
-        g.drawString(font, "Anchor:", ix, cy + 3, MUTED, false);
+        g.drawString(font, tr("Якорь:", "Anchor:"), ix, cy + 3, MUTED, false);
         g.drawString(font, n.anchor.name().toLowerCase(Locale.ROOT), ix + 44, cy + 3, GOLD, false);
         int gridX = ix + iw - 42;
         Anchor[] anchors = {
@@ -4618,10 +4818,10 @@ public final class StudioGuiEditor {
 
                 // Флаги Box: Shadow, Blur, Horiz
                 int third = (iw - 4) / 3;
-                drawDockBtn(g, font, mx, my, ix, cy, third, 14, "Shadow", "tog:shadow", null, n.shadow, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + third + 2, cy, third, 14, "Blur", "tog:blur", null, n.boxBlur, inspectorHits);
+                drawDockBtn(g, font, mx, my, ix, cy, third, 14, tr("Тень", "Shadow"), "tog:shadow", null, n.shadow, inspectorHits);
+                drawDockBtn(g, font, mx, my, ix + third + 2, cy, third, 14, tr("Блюр", "Blur"), "tog:blur", null, n.boxBlur, inspectorHits);
                 drawDockBtn(g, font, mx, my, ix + (third + 2) * 2, cy, iw - (third + 2) * 2, 14,
-                        n.boxHoriz ? "Horiz" : "Vert", "tog:boxHoriz", null, n.boxHoriz, inspectorHits);
+                        n.boxHoriz ? tr("Гориз.", "Horiz") : tr("Верт.", "Vert"), "tog:boxHoriz", null, n.boxHoriz, inspectorHits);
                 cy += 17;
             }
             case "text" -> {
@@ -4629,8 +4829,8 @@ public final class StudioGuiEditor {
                 cy = drawField(g, font, mx, my, ix + 36, cy, iw - 36, "text", n.text, inspectorHits) + 3;
                 cy = drawColorSection(g, font, mx, my, ix, cy, iw, "color", n.color) + 3;
                 int thirdT = (iw - 4) / 3;
-                drawDockBtn(g, font, mx, my, ix, cy, thirdT, 14, "Shadow", "tog:shadow", null, n.shadow, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + thirdT + 2, cy, thirdT, 14, "Marquee", "tog:marquee",
+                drawDockBtn(g, font, mx, my, ix, cy, thirdT, 14, tr("Тень", "Shadow"), "tog:shadow", null, n.shadow, inspectorHits);
+                drawDockBtn(g, font, mx, my, ix + thirdT + 2, cy, thirdT, 14, tr("Бегущ.", "Marquee"), "tog:marquee",
                         tr("Бегущая строка (используйте W/H для области обрезки)", "Scrolling marquee ticker"), n.marqueeSpeed > 0, inspectorHits);
                 g.drawString(font, "Sc:", ix + (thirdT + 2) * 2 + 2, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + (thirdT + 2) * 2 + 18, cy, iw - (thirdT + 2) * 2 - 18, "scale", fmtNum(n.scale), inspectorHits) + 3;
@@ -4663,13 +4863,13 @@ public final class StudioGuiEditor {
                 g.drawString(font, tr("Текст:", "Text:"), ix, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + 36, cy, iw - 36, "text", n.text, inspectorHits) + 3;
 
-                drawDockBtn(g, font, mx, my, ix, cy, iw - 50, 14, "Dir: " + n.barDir.name().toLowerCase(Locale.ROOT),
+                drawDockBtn(g, font, mx, my, ix, cy, iw - 50, 14, tr("Напр.: ", "Dir: ") + n.barDir.name().toLowerCase(Locale.ROOT),
                         "cycle:barDir", tr("Направление полосы (включая radial и ring!)", "Bar direction (including radial & ring!)"), false, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + iw - 48, cy, 48, 14, "Shadow", "tog:shadow", null, n.shadow, inspectorHits);
+                drawDockBtn(g, font, mx, my, ix + iw - 48, cy, 48, 14, tr("Тень", "Shadow"), "tog:shadow", null, n.shadow, inspectorHits);
                 cy += 17;
-                drawDockBtn(g, font, mx, my, ix, cy, half, 13, "Smooth", "tog:barSmooth",
+                drawDockBtn(g, font, mx, my, ix, cy, half, 13, tr("Плавн.", "Smooth"), "tog:barSmooth",
                         tr("Плавная клиентская интерполяция полосы", "Smooth client-side bar interpolation"), n.barSmooth, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 13, "Damage Trail", "tog:barTrail",
+                drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 13, tr("Шлейф урона", "Damage Trail"), "tog:barTrail",
                         tr("Шлейф отнятого здоровья/энергии (как в RPG)", "Damage/energy lag trail"), n.barTrail, inspectorHits);
                 cy += 16;
 
@@ -4681,37 +4881,37 @@ public final class StudioGuiEditor {
                         colorTarget == 0 ? n.color : n.barBgColor) + 3;
             }
             case "slot" -> {
-                drawDockBtn(g, font, mx, my, ix, cy, half, 14, "Kind: " + n.slotContent.name(), "cycle:slotContent", null, false, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 14, "Frame", "tog:slotFrame", null, n.slotFrame, inspectorHits);
+                drawDockBtn(g, font, mx, my, ix, cy, half, 14, tr("Тип: ", "Kind: ") + n.slotContent.name(), "cycle:slotContent", null, false, inspectorHits);
+                drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 14, tr("Рамка", "Frame"), "tog:slotFrame", null, n.slotFrame, inspectorHits);
                 cy += 17;
-                g.drawString(font, "Item:", ix, cy + 3, MUTED, false);
+                g.drawString(font, tr("Предм:", "Item:"), ix, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + 30, cy, iw - 30, "text", n.text, inspectorHits) + 3;
                 cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "Cnt", "slotCount", n.slotCount, "L", "layer", n.layer) + 3;
             }
             case "input" -> {
-                g.drawString(font, "Val:", ix, cy + 3, MUTED, false);
+                g.drawString(font, tr("Знач:", "Val:"), ix, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "inputValue", n.inputValue, inspectorHits) + 3;
-                g.drawString(font, "Hint:", ix, cy + 3, MUTED, false);
+                g.drawString(font, tr("Подск:", "Hint:"), ix, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "placeholder", n.placeholder, inspectorHits) + 3;
                 cy = drawBoxStyleSection(g, font, mx, my, ix, cy, iw, n, false);
             }
             case "slider" -> {
-                g.drawString(font, "Lbl:", ix, cy + 3, MUTED, false);
+                g.drawString(font, tr("Подп:", "Lbl:"), ix, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "text", n.text, inspectorHits) + 3;
                 g.drawString(font, "Min:", ix, cy + 3, MUTED, false);
                 drawField(g, font, mx, my, ix + 24, cy, half - 24, "sliderMin", fmtNum(n.sliderMin), inspectorHits);
                 g.drawString(font, "Max:", ix + half + 4, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + half + 28, cy, half - 24, "sliderMax", fmtNum(n.sliderMax), inspectorHits) + 3;
-                g.drawString(font, "Val:", ix, cy + 3, MUTED, false);
+                g.drawString(font, tr("Знач:", "Val:"), ix, cy + 3, MUTED, false);
                 drawField(g, font, mx, my, ix + 24, cy, half - 24, "sliderVal", fmtNum(n.sliderVal), inspectorHits);
-                g.drawString(font, "Stp:", ix + half + 4, cy + 3, MUTED, false);
+                g.drawString(font, tr("Шаг:", "Stp:"), ix + half + 4, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + half + 28, cy, half - 24, "sliderStep", fmtNum(n.sliderStep), inspectorHits) + 3;
                 cy = drawBoxStyleSection(g, font, mx, my, ix, cy, iw, n, false);
             }
             case "toggle" -> {
-                g.drawString(font, "Lbl:", ix, cy + 3, MUTED, false);
+                g.drawString(font, tr("Подп:", "Lbl:"), ix, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "text", n.text, inspectorHits) + 3;
-                drawDockBtn(g, font, mx, my, ix, cy, iw, 14, "Checked: " + n.toggleChecked, "tog:toggleChecked", null, n.toggleChecked, inspectorHits);
+                drawDockBtn(g, font, mx, my, ix, cy, iw, 14, tr("Включён: ", "Checked: ") + n.toggleChecked, "tog:toggleChecked", null, n.toggleChecked, inspectorHits);
                 cy += 17;
                 cy = drawBoxStyleSection(g, font, mx, my, ix, cy, iw, n, false);
             }
@@ -4914,8 +5114,8 @@ public final class StudioGuiEditor {
                     for (int ri = startIdx; ri < startIdx + maxShow; ri++) {
                         ListRowNode rn = n.listRows.get(ri);
                         String tag = rn.kind == ListElement.RowKind.SEPARATOR ? "─── " + rn.text
-                                : (rn.kind == ListElement.RowKind.EMPTY ? "[пусто / spacer]" : rn.text);
-                        String rowChip = "#" + (ri + 1) + " " + (tag.isEmpty() ? "(без текста)" : tag);
+                                : (rn.kind == ListElement.RowKind.EMPTY ? tr("[пусто / spacer]", "[empty / spacer]") : rn.text);
+                        String rowChip = "#" + (ri + 1) + " " + (tag.isEmpty() ? tr("(без текста)", "(no text)") : tag);
                         drawDockBtn(g, font, mx, my, ix, cy, iw, 13, rowChip, "lrow:sel:" + ri, null,
                                 ri == selectedListRowIdx, inspectorHits);
                         cy += 14;
@@ -5154,7 +5354,7 @@ public final class StudioGuiEditor {
             g.drawString(font, tr("Перенос:", "Wrap:"), ix, cy + 3, MUTED, false);
             int togW = 30;
             boolean wrapOn = n.wrapWidth > 0;
-            drawDockBtn(g, font, mx, my, ix + 44, cy, togW, 14, wrapOn ? "Вкл" : "Выкл", "tog:wrapWidth",
+            drawDockBtn(g, font, mx, my, ix + 44, cy, togW, 14, wrapOn ? tr("Вкл", "On") : tr("Выкл", "Off"), "tog:wrapWidth",
                     tr("Включить / выключить перенос строк по ширине в пикселях", "Toggle word-wrap boundary in pixels"),
                     wrapOn, inspectorHits);
             int stpX = ix + 46 + togW;
@@ -5301,7 +5501,7 @@ public final class StudioGuiEditor {
 
     private static void renderColorPickerPopup(GuiGraphics g, Font font, GuiNode n, int mx, int my) {
         int pw = 172;
-        int ph = 204;
+        int ph = 240;
         cpX = Math.max(viewX + 4, Math.min(inspectorDock.x - pw - 6, viewX + viewW - pw - 4));
         cpY = Math.max(viewY + TOP_BAR_H + 4, Math.min(inspectorDock.y + 32, viewY + viewH - ph - 4));
 
@@ -5388,8 +5588,39 @@ public final class StudioGuiEditor {
             g.drawString(font, VANILLA_CODES[i], vx + 2, vy + 4, lum > 130 ? 0xFF0A0E15 : 0xFFE8EDF5, false);
         }
 
+        // 5. Текущий код HEX / RGB + кнопки копирования и вставки в текст
+        int codeY = gridY + 36;
+        int curR = (pureRgb >> 16) & 0xFF;
+        int curG = (pureRgb >> 8) & 0xFF;
+        int curB = pureRgb & 0xFF;
+        String hexTag = String.format(Locale.ROOT, "&#%06X", pureRgb);
+        String rgbShort = curR + "," + curG + "," + curB;
+        g.fill(cpX + 8, codeY, cpX + 20, codeY + 11, 0xFF000000 | pureRgb);
+        border(g, cpX + 8, codeY, 12, 11, EDGE_HOT);
+        g.drawString(font, hexTag + "  " + rgbShort, cpX + 24, codeY + 2, TEXT, false);
+
+        int btnY = codeY + 14;
+        int bW1 = 48, bW2 = 48, bW3 = pw - 16 - bW1 - bW2 - 6;
+        int bX1 = cpX + 8;
+        int bX2 = bX1 + bW1 + 3;
+        int bX3 = bX2 + bW2 + 3;
+        boolean hHex = hover(mx, my, bX1, btnY, bW1, 14);
+        boolean hRgb = hover(mx, my, bX2, btnY, bW2, 14);
+        boolean hIns = hover(mx, my, bX3, btnY, bW3, 14);
+        g.fill(bX1, btnY, bX1 + bW1, btnY + 14, hHex ? ROW_SEL : ROW_BG);
+        border(g, bX1, btnY, bW1, 14, hHex ? ACCENT : EDGE);
+        g.drawCenteredString(font, "HEX", bX1 + bW1 / 2, btnY + 3, hHex ? GOLD : TEXT);
+
+        g.fill(bX2, btnY, bX2 + bW2, btnY + 14, hRgb ? ROW_SEL : ROW_BG);
+        border(g, bX2, btnY, bW2, 14, hRgb ? ACCENT : EDGE);
+        g.drawCenteredString(font, "RGB", bX2 + bW2 / 2, btnY + 3, hRgb ? GOLD : TEXT);
+
+        g.fill(bX3, btnY, bX3 + bW3, btnY + 14, hIns ? ROW_SEL : ROW_BG);
+        border(g, bX3, btnY, bW3, 14, hIns ? GREEN : EDGE);
+        g.drawCenteredString(font, tr("+Текст", "+Text"), bX3 + bW3 / 2, btnY + 3, hIns ? GREEN : TEXT);
+
         // Кнопка прозрачного сброса (0x00000000)
-        int clrY = gridY + 36;
+        int clrY = btnY + 18;
         boolean clrHot = hover(mx, my, cpX + 8, clrY, pw - 16, 13);
         g.fill(cpX + 8, clrY, cpX + pw - 8, clrY + 13, clrHot ? ROW_HOT : ROW_BG);
         border(g, cpX + 8, clrY, pw - 16, 13, clrHot ? RED : EDGE);
@@ -5947,7 +6178,7 @@ public final class StudioGuiEditor {
             return true;
         }
         if (colorPickerField != null && selectedNode() != null) {
-            int pw = 172, ph = 204;
+            int pw = 172, ph = 240;
             if (hover(mx, my, cpX, cpY, pw, ph)) {
                 if (hover(mx, my, cpX + pw - 16, cpY + 4, 12, 12)) {
                     colorPickerField = null;
@@ -6015,7 +6246,40 @@ public final class StudioGuiEditor {
                         return true;
                     }
                 }
-                int clrY = gridY + 36;
+                int codeY = gridY + 36;
+                int btnY = codeY + 14;
+                int bW1 = 48, bW2 = 48, bW3 = pw - 16 - bW1 - bW2 - 6;
+                int bX1 = cpX + 8;
+                int bX2 = bX1 + bW1 + 3;
+                int bX3 = bX2 + bW2 + 3;
+                int pureRgb = java.awt.Color.HSBtoRGB(cpHue, cpSat, cpBri) & 0x00FFFFFF;
+                String hexTag = String.format(Locale.ROOT, "&#%06X", pureRgb);
+                String rgbTag = "<rgb(" + ((pureRgb >> 16) & 0xFF) + "," + ((pureRgb >> 8) & 0xFF) + "," + (pureRgb & 0xFF) + ")>";
+                if (hover(mx, my, bX1, btnY, bW1, 14)) {
+                    Minecraft.getInstance().keyboardHandler.setClipboard(hexTag);
+                    ClientToasts.push(tr("&aСкопирован HEX-тег: &f" + hexTag + " &7(вставьте в текст)",
+                            "&aCopied HEX tag: &f" + hexTag + " &7(paste into text)"));
+                    return true;
+                }
+                if (hover(mx, my, bX2, btnY, bW2, 14)) {
+                    Minecraft.getInstance().keyboardHandler.setClipboard(rgbTag);
+                    ClientToasts.push(tr("&aСкопирован RGB-тег: &f" + rgbTag + " &7(вставьте в текст)",
+                            "&aCopied RGB tag: &f" + rgbTag + " &7(paste into text)"));
+                    return true;
+                }
+                if (hover(mx, my, bX3, btnY, bW3, 14)) {
+                    Minecraft.getInstance().keyboardHandler.setClipboard(hexTag);
+                    GuiNode sn = selectedNode();
+                    if (sn != null) {
+                        pushUndo();
+                        sn.text = (sn.text == null ? "" : sn.text) + hexTag;
+                        syncLiveIfNeeded(doc);
+                        ClientToasts.push(tr("&aДобавлен тег &f" + hexTag + " &aв текст элемента (и в буфер)",
+                                "&aInserted &f" + hexTag + " &ainto element text (and clipboard)"));
+                    }
+                    return true;
+                }
+                int clrY = btnY + 18;
                 if (hover(mx, my, cpX + 8, clrY, pw - 16, 13)) {
                     pushUndo();
                     setNodeColorOnly(selectedNode(), colorPickerField, 0);
@@ -7321,6 +7585,33 @@ public final class StudioGuiEditor {
                     syncLiveIfNeeded(doc);
                 }
             }
+            case "scr:vanilla_cycle" -> {
+                if (scr != null && !scr.isWorldScreen) {
+                    scr.vanillaReplace = switch (scr.vanillaReplace) {
+                        case "" -> "pause";
+                        case "pause" -> "chat";
+                        case "chat" -> "inventory";
+                        case "inventory" -> "tab";
+                        default -> "";
+                    };
+                    if ("tab".equals(scr.vanillaReplace)) {
+                        scr.isHud = true;
+                        scr.targetClause = "for player";
+                    } else if (!scr.vanillaReplace.isEmpty()) {
+                        scr.isHud = false;
+                        scr.targetClause = "to player";
+                    }
+                    dirtyOnCanvas = true;
+                    ClientToasts.push(scr.vanillaReplace.isEmpty()
+                            ? tr("&7Привязка к ванильному UI снята", "&7Vanilla UI binding cleared")
+                            : tr("&aПривязка к ванильному UI: &e" + scr.vanillaReplace + " &7(примените в скрипт)",
+                                    "&aVanilla UI binding: &e" + scr.vanillaReplace + " &7(apply to script)"));
+                }
+            }
+            case "scr:vanilla_preset" -> {
+                String targetKind = (scr != null && !scr.vanillaReplace.isEmpty()) ? scr.vanillaReplace : "pause";
+                createVanillaReplacementPreset(doc, targetKind);
+            }
             case "opt:grid" -> gridSize = switch (gridSize) {
                 case 0 -> 2;
                 case 2 -> 4;
@@ -7427,13 +7718,13 @@ public final class StudioGuiEditor {
                 n.boxBlur = true;
             }
             case "text" -> {
-                n.text = "&eНовый текст";
+                n.text = tr("&eНовый текст", "&eNew Text");
                 n.w = 0;
                 n.h = 0;
                 n.shadow = true;
             }
             case "button" -> {
-                n.text = "Кнопка";
+                n.text = tr("Кнопка", "Button");
                 n.w = 90;
                 n.h = 20;
                 n.runAction = "close";
@@ -7465,15 +7756,15 @@ public final class StudioGuiEditor {
             case "input" -> {
                 n.w = 130;
                 n.h = 20;
-                n.placeholder = "Введите текст...";
+                n.placeholder = tr("Введите текст...", "Enter text...");
             }
             case "slider" -> {
-                n.text = "Громкость";
+                n.text = tr("Громкость", "Volume");
                 n.w = 140;
                 n.h = 20;
             }
             case "toggle" -> {
-                n.text = "Включить";
+                n.text = tr("Включить", "Enable");
                 n.w = 120;
                 n.h = 20;
                 n.toggleChecked = true;
@@ -7495,21 +7786,21 @@ public final class StudioGuiEditor {
             case "list" -> {
                 n.w = 150;
                 n.h = 120;
-                n.listHeader = "&6Список";
+                n.listHeader = tr("&6Список", "&6List");
                 n.listRowHeight = 18;
                 n.listSpacing = 2;
                 n.listSelect = true;
-                n.listEmptyText = "&7Список пуст";
+                n.listEmptyText = tr("&7Список пуст", "&7List is empty");
                 ListRowNode r1 = new ListRowNode();
-                r1.text = "&fАлмазный меч";
+                r1.text = tr("&fАлмазный меч", "&fDiamond Sword");
                 r1.icon = "diamond_sword";
                 r1.rightText = "&e250 ⛁";
-                r1.tooltip = "&bНажмите для покупки";
+                r1.tooltip = tr("&bНажмите для покупки", "&bClick to buy");
                 ListRowNode sep = new ListRowNode();
                 sep.kind = ListElement.RowKind.SEPARATOR;
-                sep.text = "&7Разное";
+                sep.text = tr("&7Разное", "&7Misc");
                 ListRowNode r2 = new ListRowNode();
-                r2.text = "&fЗолотое яблоко";
+                r2.text = tr("&fЗолотое яблоко", "&fGolden Apple");
                 r2.icon = "golden_apple";
                 r2.badge = "NEW";
                 r2.rightText = "&a50 ⛁";

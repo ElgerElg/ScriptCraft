@@ -134,9 +134,15 @@ public final class Actions {
         }
 
         private static void removeOne(ExecutionContext ctx, String prefix, Object value) {
+            Double wantNum = Expression.toNumber(value);
             String want = Expression.toText(value);
             for (java.util.Map.Entry<String, Object> entry : ctx.variableChildren(prefix)) {
-                if (want.equals(Expression.toText(entry.getValue()))) {
+                Object v = entry.getValue();
+                Double vNum = Expression.toNumber(v);
+                boolean match = (wantNum != null && vNum != null)
+                        ? Double.compare(wantNum, vNum) == 0
+                        : want.equalsIgnoreCase(Expression.toText(v));
+                if (match) {
                     ctx.deleteVariable(prefix + "::" + entry.getKey());
                     return;
                 }
@@ -460,7 +466,7 @@ public final class Actions {
         @Override
         public void execute(ExecutionContext ctx) {
             ctx.server().getPlayerList().broadcastSystemMessage(
-                    Component.literal(Expression.toText(textExpr.evaluate(ctx))), false);
+                    com.scriptcraft.util.TextFormat.format(Expression.toText(textExpr.evaluate(ctx))), false);
         }
     }
 
@@ -987,6 +993,48 @@ public final class Actions {
                 return;
             }
             java.util.Collections.reverse(entries);
+            ctx.deleteVariableChildren(prefix);
+            int idx = 1;
+            for (java.util.Map.Entry<String, Object> e : entries) {
+                ctx.setVariable(prefix + "::" + (idx++), e.getValue());
+            }
+        }
+    }
+
+    /** remove all <val> from {list::*} — удаляет все вхождения значения из списка. */
+    public record RemoveAllFromList(String rawPattern, Expression value) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String name = ctx.variableName(rawPattern);
+            String prefix = name.endsWith("::*") ? name.substring(0, name.length() - 3) : name;
+            Object want = value.evaluate(ctx);
+            if (want == null) return;
+            Double wantNum = Expression.toNumber(want);
+            String wantStr = Expression.toText(want);
+            for (java.util.Map.Entry<String, Object> entry : new ArrayList<>(ctx.variableChildren(prefix))) {
+                Object v = entry.getValue();
+                Double vNum = Expression.toNumber(v);
+                boolean match = (wantNum != null && vNum != null)
+                        ? Double.compare(wantNum, vNum) == 0
+                        : wantStr.equalsIgnoreCase(Expression.toText(v));
+                if (match) {
+                    ctx.deleteVariable(prefix + "::" + entry.getKey());
+                }
+            }
+        }
+    }
+
+    /** shuffle {list::*} — перемешивает элементы списка и переиндексирует 1..N. */
+    public record ShuffleList(String rawPattern) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String name = ctx.variableName(rawPattern);
+            String prefix = name.endsWith("::*") ? name.substring(0, name.length() - 3) : name;
+            List<java.util.Map.Entry<String, Object>> entries = new ArrayList<>(ctx.variableChildren(prefix));
+            if (entries.size() <= 1) {
+                return;
+            }
+            java.util.Collections.shuffle(entries);
             ctx.deleteVariableChildren(prefix);
             int idx = 1;
             for (java.util.Map.Entry<String, Object> e : entries) {

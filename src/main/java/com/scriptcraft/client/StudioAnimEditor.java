@@ -235,6 +235,10 @@ public final class StudioAnimEditor {
         }
     }
 
+    private static String tr(String ru, String en) {
+        return "ru".equals(Messages.language()) ? ru : en;
+    }
+
     private StudioAnimEditor() {
     }
 
@@ -765,9 +769,9 @@ public final class StudioAnimEditor {
                 Messages.get("studio.anim.tool.scale"), "tool:scale", "[S]", toolMode == ToolMode.SCALE, GREEN) + 4;
 
         // Фиксация осей X / Y / Z
-        bx = drawBtn(g, font, mx, my, bx, by, 14, 16, "X", "axis:0", "Axis X", axisLock == 0, 0xFFEF4444) + 1;
-        bx = drawBtn(g, font, mx, my, bx, by, 14, 16, "Y", "axis:1", "Axis Y", axisLock == 1, 0xFF22C55E) + 1;
-        bx = drawBtn(g, font, mx, my, bx, by, 14, 16, "Z", "axis:2", "Axis Z", axisLock == 2, 0xFF3B82F6) + 4;
+        bx = drawBtn(g, font, mx, my, bx, by, 14, 16, "X", "axis:0", tr("Ось X", "Axis X"), axisLock == 0, 0xFFEF4444) + 1;
+        bx = drawBtn(g, font, mx, my, bx, by, 14, 16, "Y", "axis:1", tr("Ось Y", "Axis Y"), axisLock == 1, 0xFF22C55E) + 1;
+        bx = drawBtn(g, font, mx, my, bx, by, 14, 16, "Z", "axis:2", tr("Ось Z", "Axis Z"), axisLock == 2, 0xFF3B82F6) + 4;
 
         g.fill(bx, y + 4, bx + 1, y + h - 4, EDGE);
         bx += 4;
@@ -983,8 +987,10 @@ public final class StudioAnimEditor {
             g.drawString(font, trim(font, warn, w - 16), x + 8, y + h - 15, GOLD, false);
         } else {
             String hint = bendyLoaded
-                    ? "PlayerAnimator + Bendy-lib ●  |  XYZ: Сустав  |  B/D: Изгиб  |  LMB: Орбита  MMB: Сдвиг"
-                    : "PlayerAnimator ●  |  XYZ: Сустав  |  B/D: Изгиб  |  LMB: Орбита  MMB: Сдвиг";
+                    ? tr("PlayerAnimator + Bendy-lib ●  |  XYZ: Сустав  |  B/D: Изгиб  |  ЛКМ: Орбита  СКМ: Сдвиг",
+                            "PlayerAnimator + Bendy-lib ●  |  XYZ: Joint  |  B/D: Bend  |  LMB: Orbit  MMB: Pan")
+                    : tr("PlayerAnimator ●  |  XYZ: Сустав  |  B/D: Изгиб  |  ЛКМ: Орбита  СКМ: Сдвиг",
+                            "PlayerAnimator ●  |  XYZ: Joint  |  B/D: Bend  |  LMB: Orbit  MMB: Pan");
             g.drawString(font, trim(font, hint, w - 12), x + 6, y + h - 13, 0xAA8A96AA, false);
         }
         g.pose().popPose();
@@ -1786,7 +1792,7 @@ public final class StudioAnimEditor {
 
         if (selectedBone.bendable) {
             boolean bendy = ModList.get().isLoaded("bendylib");
-            g.drawString(font, "Bendy-lib (°)", x + 5, cy, bendy ? PINK : MUTED, false);
+            g.drawString(font, tr("Изгиб Bendy (°)", "Bendy-lib (°)"), x + 5, cy, bendy ? PINK : MUTED, false);
             cy += 10;
             cy = renderChannelRow(g, font, effMx, effMy, x + 5, cy, innerW, 6, Channel.BEND_DIR, "D", bodyTop, bodyBottom);
             cy = renderChannelRow(g, font, effMx, effMy, x + 5, cy, innerW, 7, Channel.BEND_ANG, "B", bodyTop, bodyBottom);
@@ -1797,9 +1803,10 @@ public final class StudioAnimEditor {
         cy += 4;
 
         EaseCurve shownEase = currentInspectedEase();
+        String easeWord = tr("Сглаж.", "Easing");
         String easeHdr = !selectedKeys.isEmpty()
-                ? ("Easing [" + selectedKeys.size() + "◆]:")
-                : (DOC.boneHasKeyAt(selectedBone, curTick) ? ("Easing (T:" + curTick + "):") : "Easing:");
+                ? (easeWord + " [" + selectedKeys.size() + "◆]:")
+                : (DOC.boneHasKeyAt(selectedBone, curTick) ? (easeWord + " (T:" + curTick + "):") : (easeWord + ":"));
         int graphW = 46;
         int graphH = 30;
         int graphX = x + 5 + innerW - graphW;
@@ -1832,7 +1839,7 @@ public final class StudioAnimEditor {
         cy += 18;
 
         int halfW = (innerW - 4) / 2;
-        g.drawString(font, "End:", x + 5, cy + 3, MUTED, false);
+        g.drawString(font, tr("Кон:", "End:"), x + 5, cy + 3, MUTED, false);
         int efX = x + 28;
         int efW = Math.max(24, halfW - 23);
         endTickField.render(g, font, efX, cy, efW, 13, activeFieldIdx == FLD_END, "40", 0xFF0C1119,
@@ -1843,7 +1850,7 @@ public final class StudioAnimEditor {
 
         int fx = x + 7 + halfW;
         if (DOC.loopMode == LoopMode.LOOP) {
-            g.drawString(font, "Ret:", fx, cy + 3, MUTED, false);
+            g.drawString(font, tr("Воз:", "Ret:"), fx, cy + 3, MUTED, false);
             int rfX = fx + 23;
             int rfW = Math.max(22, x + 5 + innerW - rfX);
             returnTickField.render(g, font, rfX, cy, rfW, 13, activeFieldIdx == FLD_RET, "0", 0xFF0C1119,
@@ -1852,7 +1859,7 @@ public final class StudioAnimEditor {
                 fieldBoxes.add(new FieldBox(FLD_RET, rfX, cy, rfW, 13, returnTickField, null, currentLayerTag));
             }
         } else if (DOC.loopMode == LoopMode.ONCE) {
-            g.drawString(font, "Fade:", fx, cy + 3, MUTED, false);
+            g.drawString(font, tr("Плав:", "Fade:"), fx, cy + 3, MUTED, false);
             int ffX = fx + 27;
             int ffW = Math.max(20, x + 5 + innerW - ffX);
             fadeField.render(g, font, ffX, cy, ffW, 13, activeFieldIdx == FLD_FADE, "2", 0xFF0C1119,
@@ -1879,7 +1886,7 @@ public final class StudioAnimEditor {
                 nextAnimDropdown || DOC.hasNextAnimation(), DOC.hasNextAnimation() ? GREEN : ACCENT, bodyTop, bodyBottom);
         cy += 18;
 
-        g.drawString(font, "Blend:", x + 5, cy + 3, MUTED, false);
+        g.drawString(font, tr("Смеш.:", "Blend:"), x + 5, cy + 3, MUTED, false);
         int tfX = x + 38;
         int tfW = Math.max(26, Math.min(48, innerW - 72));
         transitionTicksField.render(g, font, tfX, cy, tfW, 13, activeFieldIdx == FLD_TRANS, "6", 0xFF0C1119,
@@ -1983,7 +1990,7 @@ public final class StudioAnimEditor {
         bx = drawBtn(g, font, mx, my, bx, by, 14, bh, "<", "tl:prev", "[←]", false, TEXT) + 2;
         bx = drawBtn(g, font, mx, my, bx, by, 20, bh, playing ? "||" : "▶", "tl:play",
                 "[Space]", playing, GREEN) + 2;
-        bx = drawBtn(g, font, mx, my, bx, by, 15, bh, "■", "tl:stop", "Stop", false, RED) + 2;
+        bx = drawBtn(g, font, mx, my, bx, by, 15, bh, "■", "tl:stop", tr("Стоп", "Stop"), false, RED) + 2;
         bx = drawBtn(g, font, mx, my, bx, by, 14, bh, ">", "tl:next", "[→]", false, TEXT) + 2;
         bx = drawBtn(g, font, mx, my, bx, by, 16, bh, ">|", "tl:end", "[End]", false, TEXT) + 6;
 
@@ -2016,9 +2023,9 @@ public final class StudioAnimEditor {
         }
 
         rx -= 17;
-        if (rx > bx) drawBtn(g, font, mx, my, rx, by, 15, bh, "+", "tl:zoom_in", "Zoom +", false, TEXT);
+        if (rx > bx) drawBtn(g, font, mx, my, rx, by, 15, bh, "+", "tl:zoom_in", tr("Зум +", "Zoom +"), false, TEXT);
         rx -= 17;
-        if (rx > bx) drawBtn(g, font, mx, my, rx, by, 15, bh, "-", "tl:zoom_out", "Zoom -", false, TEXT);
+        if (rx > bx) drawBtn(g, font, mx, my, rx, by, 15, bh, "-", "tl:zoom_out", tr("Зум -", "Zoom -"), false, TEXT);
         if (!selectedKeys.isEmpty() && rx - 34 > bx) {
             String delLbl = "× " + selectedKeys.size();
             int dw = font.width(delLbl) + 8;
@@ -2230,7 +2237,7 @@ public final class StudioAnimEditor {
         g.drawString(font, Messages.get("studio.anim.new_title"), mx0 + 8, my0 + 6, GREEN, false);
         drawBtn(g, font, mx, my, mx0 + mw - 19, my0 + 3, 16, 14, "x", "modal:close", null, false, RED);
 
-        g.drawString(font, "Namespace:", mx0 + 10, my0 + 28, MUTED, false);
+        g.drawString(font, tr("Простр.:", "Namespace:"), mx0 + 10, my0 + 28, MUTED, false);
         newNsField.render(g, font, mx0 + 78, my0 + 25, mw - 88, 15, activeFieldIdx == FLD_NEW_NS, "scriptcraft",
                 0xFF0C1119, activeFieldIdx == FLD_NEW_NS ? GOLD : EDGE, TEXT, MUTED);
         fieldBoxes.add(new FieldBox(FLD_NEW_NS, mx0 + 78, my0 + 25, mw - 88, 15, newNsField, null, currentLayerTag));

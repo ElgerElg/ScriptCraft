@@ -22,7 +22,9 @@ public enum VanillaHudPart {
     EFFECTS("effects"),
     ITEM_NAME("item_name"),
     SCOREBOARD("scoreboard"),
-    BOSSBAR("bossbar");
+    BOSSBAR("bossbar"),
+    PLAYER_LIST("player_list"),
+    CHAT("chat");
 
     /** Маска "всё сразу" (hide vanilla hud). */
     public static final int ALL = (1 << values().length) - 1;
@@ -62,6 +64,12 @@ public enum VanillaHudPart {
             }
             case "boss_bar", "bossbars" -> {
                 return BOSSBAR.bit();
+            }
+            case "tab", "tab_list", "tablist", "players_list" -> {
+                return PLAYER_LIST.bit();
+            }
+            case "chat_panel", "chat_box", "vanilla_chat" -> {
+                return CHAT.bit();
             }
             default -> {
             }

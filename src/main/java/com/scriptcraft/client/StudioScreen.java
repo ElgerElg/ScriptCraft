@@ -315,7 +315,7 @@ public class StudioScreen extends Screen {
                     }
                 }
             } catch (Exception e) {
-                ClientToasts.push("Upload error: " + e.getMessage());
+                ClientToasts.push(("ru".equals(Messages.language()) ? "Ошибка загрузки: " : "Upload error: ") + e.getMessage());
             }
         }
 
@@ -3373,9 +3373,14 @@ public class StudioScreen extends Screen {
         int fy = acY + 3 + vis * 14;
         g.fill(acX + 1, fy, acX + acW - 1, acY + acH - 1, 0xEE0B101A);
         g.fill(acX + 1, fy, acX + acW - 1, fy + 1, 0x3338BDF8);
+        boolean ruFoot = "ru".equals(Messages.language());
         String foot = acTouched
-                ? "Tab / Enter — вставить   ↑↓ — выбор   Esc — скрыть   (" + (acSel + 1) + "/" + items.size() + ")"
-                : "Tab — вставить   ↑↓ — выбрать   Enter — новая строка";
+                ? (ruFoot
+                        ? "Tab / Enter — вставить   ↑↓ — выбор   Esc — скрыть   (" + (acSel + 1) + "/" + items.size() + ")"
+                        : "Tab / Enter — insert   ↑↓ — select   Esc — hide   (" + (acSel + 1) + "/" + items.size() + ")")
+                : (ruFoot
+                        ? "Tab — вставить   ↑↓ — выбрать   Enter — новая строка"
+                        : "Tab — insert   ↑↓ — select   Enter — new line");
         g.pose().pushPose();
         g.pose().translate(acX + 6, fy + 3, 0);
         g.pose().scale(0.75f, 0.75f, 1.0f);

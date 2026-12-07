@@ -1151,7 +1151,9 @@ public class ScriptScreen extends Screen {
         if (raw == null || raw.isEmpty()) {
             return;
         }
-        if (raw.startsWith("/") && this.minecraft != null && this.minecraft.player != null) {
+        if (raw.startsWith("vanilla:")) {
+            ClientMenus.openVanilla(raw.substring(8));
+        } else if (raw.startsWith("/") && this.minecraft != null && this.minecraft.player != null) {
             this.minecraft.player.connection.sendCommand(raw.substring(1));
         } else if (raw.startsWith("fn:")) {
             ModNetwork.sendToServer(new InputPacket(InputPacket.FUNC, raw.substring(3)));
@@ -1161,6 +1163,10 @@ public class ScriptScreen extends Screen {
     private void activate(String packedAction) {
         ScreenMeta meta = ScreenMeta.unpack(packedAction);
         String raw = meta.rawAction();
+        if (raw.startsWith("vanilla:")) {
+            ClientMenus.openVanilla(raw.substring(8));
+            return;
+        }
         if (raw.startsWith("/") && this.minecraft != null && this.minecraft.player != null) {
             this.minecraft.player.connection.sendCommand(raw.substring(1));
         } else if (raw.startsWith("fn:")) {

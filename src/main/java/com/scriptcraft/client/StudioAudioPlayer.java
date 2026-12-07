@@ -55,6 +55,10 @@ public final class StudioAudioPlayer {
     private StudioAudioPlayer() {
     }
 
+    private static String tr(String ru, String en) {
+        return "ru".equals(Messages.language()) ? ru : en;
+    }
+
     public static boolean isInlinePlaying(String relPath) {
         if (relPath == null || relPath.isEmpty() || !relPath.equals(inlinePath) || inlineSource == 0) {
             return false;
@@ -288,12 +292,14 @@ public final class StudioAudioPlayer {
         g.drawString(font, idBadge, idX + 6, cy + 12, 0xFF58A6FF, false);
 
         if (loadError != null) {
-            g.drawString(font, "Ogg Error: " + loadError, cx + 14, cy + 40, 0xFFE56B6F, false);
+            g.drawString(font, tr("Ошибка Ogg: ", "Ogg Error: ") + loadError, cx + 14, cy + 40, 0xFFE56B6F, false);
             return;
         }
 
-        String chName = channels == 1 ? "Mono" : (channels + "ch");
-        String meta = String.format(Locale.ROOT, "%d Hz · %s · %.2fs · Auto-registered (no sounds.json needed)",
+        String chName = channels == 1 ? tr("Моно", "Mono") : (channels + tr(" кан.", "ch"));
+        String meta = String.format(Locale.ROOT,
+                tr("%d Гц · %s · %.2fс · Авто-регистрация (sounds.json не нужен)",
+                        "%d Hz · %s · %.2fs · Auto-registered (no sounds.json needed)"),
                 sampleRate, chName, durationSec);
         g.drawString(font, meta, cx + 14, cy + 28, 0xFF8A96AA, false);
 
@@ -365,7 +371,7 @@ public final class StudioAudioPlayer {
         pitchX = waveX + halfW + 16;
         pitchY = slY + 11;
         pitchW = halfW;
-        g.drawString(font, String.format(Locale.ROOT, "Pitch: %.2fx", pitch), pitchX, slY, 0xFF8A96AA, false);
+        g.drawString(font, String.format(Locale.ROOT, tr("Тон: %.2fx", "Pitch: %.2fx"), pitch), pitchX, slY, 0xFF8A96AA, false);
         drawSlider(g, pitchX, pitchY, pitchW, (pitch - 0.5f) / 1.5f, 0xFF58A6FF);
     }
 

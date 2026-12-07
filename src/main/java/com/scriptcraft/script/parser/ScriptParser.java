@@ -307,6 +307,19 @@ public final class ScriptParser {
                 parseKeyed(headerLine, ScriptEvent.OPEN, menuFilter(headerLine, rest.substring(5).strip()), body);
                 return;
             }
+            if (rest.equals("tab open") || rest.equals("tab list open") || rest.equals("player list open")) {
+                parseKeyed(headerLine, ScriptEvent.OPEN, "tab", body);
+                return;
+            }
+            if (rest.equals("close tab") || rest.equals("tab close") || rest.equals("tab list close")
+                    || rest.equals("close tab list") || rest.equals("close player list") || rest.equals("player list close")) {
+                parseKeyed(headerLine, ScriptEvent.CLOSE, "tab", body);
+                return;
+            }
+            if (rest.startsWith("close ")) {
+                parseKeyed(headerLine, ScriptEvent.CLOSE, menuFilter(headerLine, rest.substring(6).strip()), body);
+                return;
+            }
             if (rest.equals("npc click") || rest.startsWith("npc click ")
                     || rest.equals("click npc") || rest.startsWith("click npc ")
                     || rest.equals("right click npc") || rest.startsWith("right click npc ")) {
@@ -1813,7 +1826,7 @@ public final class ScriptParser {
      * и связки and / or (and связывается теснее).
      */
     private Condition parseCondition(String text) throws ParseException {
-        List<Token> t = Tokenizer.tokenize(text);
+        List<Token> t = expandConditionContractions(Tokenizer.tokenize(text));
         if (t.size() < 2) {
             throw new ParseException("неполное условие, пример: if {coins::%player%} >= 10:");
         }
@@ -1822,6 +1835,59 @@ public final class ScriptParser {
             throw new ParseException("лишний текст в условии: '" + t.get(parsed.end()).value() + "'");
         }
         return parsed.condition();
+    }
+
+    /**
+     * Раскрывает разговорные английские сокращения в условиях (не трогая строки в кавычках):
+     * doesn't/don't/do not -> does not, isn't/aren't/wasn't/weren't -> is not,
+     * hasn't/haven't -> has not, didn't -> did not, can't/cannot -> can not, are -> is.
+     * Полные и сокращённые формы работают одинаково.
+     */
+    private static List<Token> expandConditionContractions(List<Token> raw) {
+        List<Token> out = new ArrayList<>(raw.size() + 4);
+        for (int i = 0; i < raw.size(); i++) {
+            Token tok = raw.get(i);
+            if (tok.quoted()) {
+                out.add(tok);
+                continue;
+            }
+            String w = tok.value().toLowerCase(Locale.ROOT);
+            switch (w) {
+                case "doesn't", "doesnt", "don't", "dont" -> {
+                    out.add(new Token("does", false));
+                    out.add(new Token("not", false));
+                }
+                case "do" -> {
+                    if (i + 1 < raw.size() && !raw.get(i + 1).quoted()
+                            && raw.get(i + 1).value().equalsIgnoreCase("not")) {
+                        out.add(new Token("does", false));
+                        out.add(new Token("not", false));
+                        i++;
+                    } else {
+                        out.add(tok);
+                    }
+                }
+                case "isn't", "isnt", "aren't", "arent", "wasn't", "wasnt", "weren't", "werent" -> {
+                    out.add(new Token("is", false));
+                    out.add(new Token("not", false));
+                }
+                case "hasn't", "hasnt", "haven't", "havent" -> {
+                    out.add(new Token("has", false));
+                    out.add(new Token("not", false));
+                }
+                case "didn't", "didnt" -> {
+                    out.add(new Token("did", false));
+                    out.add(new Token("not", false));
+                }
+                case "can't", "cant", "cannot" -> {
+                    out.add(new Token("can", false));
+                    out.add(new Token("not", false));
+                }
+                case "are" -> out.add(new Token("is", false));
+                default -> out.add(tok);
+            }
+        }
+        return out;
     }
 
     private record ParsedCond(Condition condition, int end) {
@@ -1857,6 +1923,10 @@ public final class ScriptParser {
             }
             if (w1.equals("has") && (word(t, i + 2).equals("key") || word(t, i + 2).equals("index"))) {
                 return parseMultiExprCond(t, i + 3, false, r -> new Condition.ListHasKey(rawList, r, false));
+            }
+            if (w1.equals("has") && word(t, i + 2).equals("not")
+                    && (word(t, i + 3).equals("key") || word(t, i + 3).equals("index"))) {
+                return parseMultiExprCond(t, i + 4, true, r -> new Condition.ListHasKey(rawList, r, true));
             }
             if (w1.equals("does") && word(t, i + 2).equals("not") && word(t, i + 3).equals("have")
                     && (word(t, i + 4).equals("key") || word(t, i + 4).equals("index"))) {
@@ -1935,17 +2005,44 @@ public final class ScriptParser {
                     }
                 }
             }
+            ParsedCond animCond = tryParseAnimationCondition(t, i);
+            if (animCond != null) {
+                return animCond;
+            }
             TargetParser.ParsedEntity entCond = TargetParser.parseEntity(t, i);
-            if (entCond != null && word(t, entCond.end()).equals("is")) {
+            if (entCond != null) {
                 int k = entCond.end();
-                boolean neg = word(t, k + 1).equals("not");
-                int n = neg ? k + 2 : k + 1;
-                String st = word(t, n);
-                if (st.equals("leashed") || st.equals("tethered")) {
-                    return new ParsedCond(new Condition.Leashed(entCond.target(), neg), finish(t, n + 1));
+                String ek = word(t, k);
+                if (ek.equals("is")) {
+                    boolean neg = word(t, k + 1).equals("not");
+                    int n = neg ? k + 2 : k + 1;
+                    String st = word(t, n);
+                    if (st.equals("leashed") || st.equals("tethered")) {
+                        return new ParsedCond(new Condition.Leashed(entCond.target(), neg), finish(t, n + 1));
+                    }
+                    if (st.equals("riding") || st.equals("mounted")) {
+                        return new ParsedCond(new Condition.Riding(entCond.target(), neg), finish(t, n + 1));
+                    }
+                    if (st.equals("playing")) {
+                        ParsedAnimArg aa = parseOptionalAnimTag(t, n + 1, false);
+                        if (aa != null) {
+                            return new ParsedCond(new Condition.GeoEntityAnimCheck(entCond.target(), aa.nameExpr(), Condition.AnimState.PLAYING, neg),
+                                    finish(t, aa.end()));
+                        }
+                    }
                 }
-                if (st.equals("riding") || st.equals("mounted")) {
-                    return new ParsedCond(new Condition.Riding(entCond.target(), neg), finish(t, n + 1));
+                if (ek.equals("has") || (ek.equals("does") && word(t, k + 1).equals("not") && word(t, k + 2).equals("have"))) {
+                    boolean neg = ek.equals("does");
+                    int at = neg ? k + 3 : k + 1;
+                    if (!neg && (word(t, at).equals("not") || word(t, at).equals("no"))) {
+                        neg = true;
+                        at++;
+                    }
+                    ParsedAnimArg aa = parseOptionalAnimTag(t, at, true);
+                    if (aa != null) {
+                        return new ParsedCond(new Condition.GeoEntityAnimCheck(entCond.target(), aa.nameExpr(), Condition.AnimState.EXISTS, neg),
+                                finish(t, aa.end()));
+                    }
                 }
             }
             TargetParser.Parsed target = TargetParser.parse(t, i);
@@ -1956,88 +2053,258 @@ public final class ScriptParser {
                 }
             }
         }
-        ExprParser.Parsed left = ExprParser.parse(t, i);
-        int opAt = left.end();
+        ExprParser.Parsed firstLeft = ExprParser.parse(t, i);
+        int opAt = firstLeft.end();
+        if (!isCondOpStart(t, opAt) && opAt < t.size()) {
+            // Группировка левой части: "if {a} and {b} is not set:", "if {a}, {b} and {c} are > 0:", "if {a} or {b} is \"x\":"
+            List<Expression> lefts = new ArrayList<>();
+            List<String> conjs = new ArrayList<>();
+            lefts.add(firstLeft.expression());
+            int cur = opAt;
+            while (cur < t.size() && !isCondOpStart(t, cur)) {
+                String cw = word(t, cur);
+                if (cw.equals("and") || cw.equals("or")) {
+                    conjs.add(cw);
+                    cur++;
+                } else {
+                    conjs.add("");
+                }
+                if (cur >= t.size() || isCondOpStart(t, cur)) {
+                    break;
+                }
+                ExprParser.Parsed nextExpr = ExprParser.parse(t, cur);
+                lefts.add(nextExpr.expression());
+                cur = nextExpr.end();
+            }
+            if (lefts.size() > 1 && cur < t.size() && isCondOpStart(t, cur)) {
+                ParsedPredicate pred = parseExprPredicate(t, cur, null);
+                String fallbackConj = "and";
+                for (String c : conjs) {
+                    if (c.equals("or") || c.equals("and")) {
+                        fallbackConj = c;
+                    }
+                }
+                Condition acc = pred.factory().apply(lefts.get(0));
+                for (int li = 1; li < lefts.size(); li++) {
+                    String cj = li - 1 < conjs.size() && !conjs.get(li - 1).isEmpty() ? conjs.get(li - 1) : fallbackConj;
+                    Condition nextC = pred.factory().apply(lefts.get(li));
+                    acc = cj.equals("or") ? new Condition.Or(acc, nextC) : new Condition.And(acc, nextC);
+                }
+                return new ParsedCond(acc, pred.end());
+            }
+        }
+        ParsedPredicate pred = parseExprPredicate(t, opAt, firstLeft.expression());
+        return new ParsedCond(pred.factory().apply(firstLeft.expression()), pred.end());
+    }
+
+    private record ParsedPredicate(java.util.function.Function<Expression, Condition> factory, int end) {
+    }
+
+    private static boolean isCondOpStart(List<Token> t, int pos) {
+        String op = word(t, pos);
+        if (op.equals("is") || op.equals("contains") || op.equals("contain")
+                || op.equals(">") || op.equals("<") || op.equals(">=") || op.equals("<=")
+                || op.equals("=") || op.equals("==") || op.equals("!=")) {
+            return true;
+        }
+        if ((op.equals("starts") || op.equals("start") || op.equals("ends") || op.equals("end"))
+                && word(t, pos + 1).equals("with")) {
+            return true;
+        }
+        if (op.equals("does") && word(t, pos + 1).equals("not")) {
+            return true;
+        }
+        return op.equals("has");
+    }
+
+    private static boolean isListToken(List<Token> t, int pos) {
+        return pos >= 0 && pos < t.size() && !t.get(pos).quoted()
+                && t.get(pos).value().startsWith("{") && t.get(pos).value().endsWith("::*}");
+    }
+
+    private ParsedPredicate parseExprPredicate(List<Token> t, int opAt, @Nullable Expression singleLeft) throws ParseException {
         String op = word(t, opAt);
         if (op.equals("is")) {
             boolean negate = word(t, opAt + 1).equals("not");
             int next = negate ? opAt + 2 : opAt + 1;
-            if (left.expression() instanceof Expression.BlockAt ba && !ba.highestY()
+            if (singleLeft instanceof Expression.BlockAt ba && !ba.highestY()
                     && next < t.size() && !t.get(next).quoted()) {
                 String flag = word(t, next);
+                if (flag.equals("playing")) {
+                    ParsedAnimArg aa = parseOptionalAnimTag(t, next + 1, false);
+                    if (aa != null) {
+                        return new ParsedPredicate(e -> new Condition.GeoBlockAnimCheck(ba.locExpr(), aa.nameExpr(), Condition.AnimState.PLAYING, negate), aa.end());
+                    }
+                }
                 if (("powered".equals(flag) || "lit".equals(flag) || "open".equals(flag)
                         || "waterlogged".equals(flag) || "solid".equals(flag))
                         && (next + 1 == t.size() || isJoin(word(t, next + 1)))) {
-                    return new ParsedCond(new Condition.BlockPropertyFlag(ba.locExpr(), flag, negate), next + 1);
+                    return new ParsedPredicate(e -> new Condition.BlockPropertyFlag(ba.locExpr(), flag, negate), next + 1);
+                }
+            }
+            if (singleLeft instanceof Expression.Property prop && prop.target() != null
+                    && (prop.prop() == Expression.Prop.HELD || prop.prop() == Expression.Prop.OFFHAND)
+                    && word(t, next).equals("playing")) {
+                ParsedAnimArg aa = parseOptionalAnimTag(t, next + 1, false);
+                if (aa != null) {
+                    boolean off = prop.prop() == Expression.Prop.OFFHAND;
+                    return new ParsedPredicate(e -> new Condition.GeoItemAnimCheck(prop.target(), off, aa.nameExpr(), Condition.AnimState.PLAYING, negate), aa.end());
                 }
             }
             if (word(t, next).equals("set") && (next + 1 == t.size() || isJoin(word(t, next + 1)))) {
-                return new ParsedCond(new Condition.IsSet(left.expression(), negate), next + 1);
+                return new ParsedPredicate(e -> new Condition.IsSet(e, negate), next + 1);
             }
             if (word(t, next).equals("empty") && (next + 1 == t.size() || isJoin(word(t, next + 1)))) {
-                return new ParsedCond(new Condition.TextEmpty(left.expression(), negate), next + 1);
+                return new ParsedPredicate(e -> new Condition.TextEmpty(e, negate), next + 1);
             }
-            return parseMultiExprCond(t, next, negate,
-                    r -> new Condition.Compare(left.expression(), negate ? "is not" : "is", r));
+            if (word(t, next).equals("in") && isListToken(t, next + 1)) {
+                String rawList = t.get(next + 1).value().substring(1, t.get(next + 1).value().length() - 1);
+                return new ParsedPredicate(e -> new Condition.ListContains(rawList, e, negate), next + 2);
+            }
+            List<Expression> rights = new ArrayList<>();
+            List<Boolean> useAnds = new ArrayList<>();
+            int end = collectMultiRight(t, next, negate, rights, useAnds);
+            String cmpOp = negate ? "is not" : "is";
+            return new ParsedPredicate(e -> combineRight(rights, useAnds, r -> new Condition.Compare(e, cmpOp, r)), end);
         }
-        if (left.expression() instanceof Expression.BlockAt ba && !ba.highestY()) {
+        if (singleLeft instanceof Expression.BlockAt ba && !ba.highestY()) {
             boolean hasOp = op.equals("has");
             boolean doesNotHaveOp = op.equals("does") && word(t, opAt + 1).equals("not") && word(t, opAt + 2).equals("have");
             if (hasOp || doesNotHaveOp) {
                 boolean negate = doesNotHaveOp;
                 int at = hasOp ? opAt + 1 : opAt + 3;
+                if (hasOp && word(t, at).equals("not")) {
+                    negate = true;
+                    at++;
+                }
                 if (!negate && word(t, at).equals("no")) {
                     negate = true;
                     at++;
                 }
+                final boolean fNeg = negate;
                 if (word(t, at).equals("property") || word(t, at).equals("state")) {
                     ExprParser.Parsed prop = ExprParser.parse(t, at + 1);
-                    return new ParsedCond(new Condition.BlockHasProperty(ba.locExpr(), prop.expression(), negate), prop.end());
+                    return new ParsedPredicate(e -> new Condition.BlockHasProperty(ba.locExpr(), prop.expression(), fNeg), prop.end());
                 }
                 if (word(t, at).equals("data")) {
                     if (at + 1 >= t.size() || isJoin(word(t, at + 1))) {
-                        return new ParsedCond(new Condition.BlockHasData(ba.locExpr(), null, negate), at + 1);
+                        return new ParsedPredicate(e -> new Condition.BlockHasData(ba.locExpr(), null, fNeg), at + 1);
                     }
                     ExprParser.Parsed keyP = ExprParser.parse(t, at + 1);
-                    return new ParsedCond(new Condition.BlockHasData(ba.locExpr(), keyP.expression(), negate), keyP.end());
+                    return new ParsedPredicate(e -> new Condition.BlockHasData(ba.locExpr(), keyP.expression(), fNeg), keyP.end());
+                }
+                ParsedAnimArg aa = parseOptionalAnimTag(t, at, true);
+                if (aa != null) {
+                    return new ParsedPredicate(e -> new Condition.GeoBlockAnimCheck(ba.locExpr(), aa.nameExpr(), Condition.AnimState.EXISTS, fNeg), aa.end());
                 }
             }
         }
-        if (op.equals("contains")) {
-            return parseMultiExprCond(t, opAt + 1, false,
-                    r -> new Condition.TextMatch(left.expression(), r, "contains", false));
+        if (singleLeft instanceof Expression.Property prop && prop.target() != null
+                && (prop.prop() == Expression.Prop.HELD || prop.prop() == Expression.Prop.OFFHAND)) {
+            boolean hasOp = op.equals("has");
+            boolean doesNotHaveOp = op.equals("does") && word(t, opAt + 1).equals("not") && word(t, opAt + 2).equals("have");
+            if (hasOp || doesNotHaveOp) {
+                boolean negate = doesNotHaveOp;
+                int at = hasOp ? opAt + 1 : opAt + 3;
+                if (hasOp && (word(t, at).equals("not") || word(t, at).equals("no"))) {
+                    negate = true;
+                    at++;
+                }
+                ParsedAnimArg aa = parseOptionalAnimTag(t, at, true);
+                if (aa != null) {
+                    boolean off = prop.prop() == Expression.Prop.OFFHAND;
+                    final boolean fNeg = negate;
+                    return new ParsedPredicate(e -> new Condition.GeoItemAnimCheck(prop.target(), off, aa.nameExpr(), Condition.AnimState.EXISTS, fNeg), aa.end());
+                }
+            }
         }
-        if (op.equals("starts") && word(t, opAt + 1).equals("with")) {
-            return parseMultiExprCond(t, opAt + 2, false,
-                    r -> new Condition.TextMatch(left.expression(), r, "starts", false));
+        if (op.equals("contains") || op.equals("contain")) {
+            List<Expression> rights = new ArrayList<>();
+            List<Boolean> useAnds = new ArrayList<>();
+            int end = collectMultiRight(t, opAt + 1, false, rights, useAnds);
+            return new ParsedPredicate(e -> combineRight(rights, useAnds, r -> makeContainsCond(e, r, false)), end);
         }
-        if (op.equals("ends") && word(t, opAt + 1).equals("with")) {
-            return parseMultiExprCond(t, opAt + 2, false,
-                    r -> new Condition.TextMatch(left.expression(), r, "ends", false));
+        if ((op.equals("starts") || op.equals("start")) && word(t, opAt + 1).equals("with")) {
+            List<Expression> rights = new ArrayList<>();
+            List<Boolean> useAnds = new ArrayList<>();
+            int end = collectMultiRight(t, opAt + 2, false, rights, useAnds);
+            return new ParsedPredicate(e -> combineRight(rights, useAnds, r -> new Condition.TextMatch(e, r, "starts", false)), end);
+        }
+        if ((op.equals("ends") || op.equals("end")) && word(t, opAt + 1).equals("with")) {
+            List<Expression> rights = new ArrayList<>();
+            List<Boolean> useAnds = new ArrayList<>();
+            int end = collectMultiRight(t, opAt + 2, false, rights, useAnds);
+            return new ParsedPredicate(e -> combineRight(rights, useAnds, r -> new Condition.TextMatch(e, r, "ends", false)), end);
         }
         if (op.equals("does") && word(t, opAt + 1).equals("not")) {
             String verb = word(t, opAt + 2);
             if (verb.equals("contain")) {
-                return parseMultiExprCond(t, opAt + 3, true,
-                        r -> new Condition.TextMatch(left.expression(), r, "contains", true));
+                List<Expression> rights = new ArrayList<>();
+                List<Boolean> useAnds = new ArrayList<>();
+                int end = collectMultiRight(t, opAt + 3, true, rights, useAnds);
+                return new ParsedPredicate(e -> combineRight(rights, useAnds, r -> makeContainsCond(e, r, true)), end);
             }
             if (verb.equals("start") && word(t, opAt + 3).equals("with")) {
-                return parseMultiExprCond(t, opAt + 4, true,
-                        r -> new Condition.TextMatch(left.expression(), r, "starts", true));
+                List<Expression> rights = new ArrayList<>();
+                List<Boolean> useAnds = new ArrayList<>();
+                int end = collectMultiRight(t, opAt + 4, true, rights, useAnds);
+                return new ParsedPredicate(e -> combineRight(rights, useAnds, r -> new Condition.TextMatch(e, r, "starts", true)), end);
             }
             if (verb.equals("end") && word(t, opAt + 3).equals("with")) {
-                return parseMultiExprCond(t, opAt + 4, true,
-                        r -> new Condition.TextMatch(left.expression(), r, "ends", true));
+                List<Expression> rights = new ArrayList<>();
+                List<Boolean> useAnds = new ArrayList<>();
+                int end = collectMultiRight(t, opAt + 4, true, rights, useAnds);
+                return new ParsedPredicate(e -> combineRight(rights, useAnds, r -> new Condition.TextMatch(e, r, "ends", true)), end);
             }
         }
         if (op.equals(">") || op.equals("<") || op.equals(">=") || op.equals("<=") || op.equals("=") || op.equals("==") || op.equals("!=")) {
             String cmp = op.equals("!=") ? "is not" : (op.equals("=") || op.equals("==") ? "is" : op);
             boolean neg = cmp.equals("is not");
-            return parseMultiExprCond(t, opAt + 1, neg,
-                    r -> new Condition.Compare(left.expression(), cmp, r));
+            List<Expression> rights = new ArrayList<>();
+            List<Boolean> useAnds = new ArrayList<>();
+            int end = collectMultiRight(t, opAt + 1, neg, rights, useAnds);
+            return new ParsedPredicate(e -> combineRight(rights, useAnds, r -> new Condition.Compare(e, cmp, r)), end);
         }
         throw new ParseException("неизвестный оператор условия: " + (op.isEmpty() ? t.get(Math.min(opAt, t.size() - 1)).value() : op)
-                + " (is, is not, >, <, >=, <=, is set, contains, starts with, ends with, and, or)");
+                + " (is, is not, >, <, >=, <=, is set, is in, contains, starts with, ends with, and, or)");
+    }
+
+    private static Condition makeContainsCond(Expression left, Expression right, boolean negate) {
+        if (left instanceof Expression.Variable v && v.rawName().endsWith("::*")) {
+            return new Condition.ListContains(v.rawName(), right, negate);
+        }
+        return new Condition.TextMatch(left, right, "contains", negate);
+    }
+
+    private int collectMultiRight(List<Token> t, int start, boolean negate,
+                                  List<Expression> rights, List<Boolean> useAnds) throws ParseException {
+        ExprParser.Parsed first = ExprParser.parse(t, start);
+        rights.add(first.expression());
+        int cur = first.end();
+        while (cur < t.size()) {
+            String conj = word(t, cur);
+            if (!conj.equals("or") && !conj.equals("and")) {
+                break;
+            }
+            if (cur + 1 >= t.size() || isStandaloneCondition(t, cur + 1)) {
+                break;
+            }
+            ExprParser.Parsed next = ExprParser.parse(t, cur + 1);
+            rights.add(next.expression());
+            useAnds.add(negate || conj.equals("and"));
+            cur = next.end();
+        }
+        return cur;
+    }
+
+    private static Condition combineRight(List<Expression> rights, List<Boolean> useAnds,
+                                          java.util.function.Function<Expression, Condition> factory) {
+        Condition acc = factory.apply(rights.get(0));
+        for (int idx = 1; idx < rights.size(); idx++) {
+            Condition c = factory.apply(rights.get(idx));
+            acc = useAnds.get(idx - 1) ? new Condition.And(acc, c) : new Condition.Or(acc, c);
+        }
+        return acc;
     }
 
     /**
@@ -2117,6 +2384,10 @@ public final class ScriptParser {
         if (head.equals("has") || (head.equals("does") && word(t, k + 1).equals("not") && word(t, k + 2).equals("have"))) {
             boolean negate = head.equals("does");
             int at = negate ? k + 3 : k + 1;
+            if (!negate && word(t, at).equals("not")) {
+                negate = true;
+                at++;
+            }
             if (!negate && word(t, at).equals("no")) {
                 negate = true;
                 at++;
@@ -2162,8 +2433,31 @@ public final class ScriptParser {
                 }
                 return new ParsedCond(new Condition.Permission(target.target(), 0, node, negate), finish(t, at + 2));
             }
+            ParsedAnimArg hasAnim = parseOptionalAnimTag(t, at, true);
+            if (hasAnim != null) {
+                if ("item".equals(hasAnim.kindHint())) {
+                    return new ParsedCond(new Condition.GeoItemAnimCheck(target.target(), hasAnim.offhand(), hasAnim.nameExpr(), Condition.AnimState.EXISTS, negate),
+                            finish(t, hasAnim.end()));
+                }
+                return new ParsedCond(new Condition.PlayerAnimCheck(target.target(), hasAnim.nameExpr(), Condition.AnimState.EXISTS, negate),
+                        finish(t, hasAnim.end()));
+            }
             if (at >= t.size()) {
                 throw new ParseException("нужно: player has <предмет>");
+            }
+            return new ParsedCond(new Condition.HasItem(target.target(), t.get(at).value(), negate), finish(t, at + 1));
+        }
+        // player contains <item> / player does not contain <item> / player doesn't contain <item>
+        if (!(target.target() instanceof Target.Named)
+                && (head.equals("contains") || head.equals("contain")
+                || (head.equals("does") && word(t, k + 1).equals("not") && word(t, k + 2).equals("contain")))) {
+            boolean negate = head.equals("does");
+            int at = negate ? k + 3 : k + 1;
+            if (word(t, at).equals("a") || word(t, at).equals("an") || word(t, at).equals("any")) {
+                at++;
+            }
+            if (at >= t.size()) {
+                throw new ParseException("нужно: player contains <предмет> / player does not contain <предмет>");
             }
             return new ParsedCond(new Condition.HasItem(target.target(), t.get(at).value(), negate), finish(t, at + 1));
         }
@@ -2196,7 +2490,21 @@ public final class ScriptParser {
             }
             return new ParsedCond(new Condition.Holding(target.target(), t.get(n + 1).value(), negate), finish(t, n + 2));
         }
+        if (s.equals("playing")) {
+            ParsedAnimArg playAnim = parseOptionalAnimTag(t, n + 1, false);
+            if (playAnim != null) {
+                if ("item".equals(playAnim.kindHint())) {
+                    return new ParsedCond(new Condition.GeoItemAnimCheck(target.target(), playAnim.offhand(), playAnim.nameExpr(), Condition.AnimState.PLAYING, negate),
+                            finish(t, playAnim.end()));
+                }
+                return new ParsedCond(new Condition.PlayerAnimCheck(target.target(), playAnim.nameExpr(), Condition.AnimState.PLAYING, negate),
+                        finish(t, playAnim.end()));
+            }
+        }
         if (s.equals("in")) {
+            if (isListToken(t, n + 1)) {
+                return null; // player is [not] in {list::*} — разбирается как ListContains
+            }
             String next = word(t, n + 1);
             if (next.equals("screen") || next.equals("gui")) {
                 int after = n + 2;
@@ -2252,6 +2560,212 @@ public final class ScriptParser {
             return null;
         }
         return new ParsedCond(new Condition.State(target.target(), check, negate), finish(t, n + 1));
+    }
+
+    private record ParsedAnimArg(@Nullable Expression nameExpr, String kindHint, boolean offhand, int end) {
+    }
+
+    /**
+     * Разбирает "[any] [player|geo|entity|block|item] animation|anim [<имя>] [in offhand|mainhand]".
+     * Если {@code requireName == true}, имя анимации обязательно (для "has animation <id>").
+     */
+    @Nullable
+    private ParsedAnimArg parseOptionalAnimTag(List<Token> t, int at, boolean requireName) throws ParseException {
+        int cur = at;
+        if (word(t, cur).equals("a") || word(t, cur).equals("an") || word(t, cur).equals("any")) {
+            cur++;
+        }
+        String hint = "";
+        String cw = word(t, cur);
+        if (cw.equals("player") || cw.equals("geo") || cw.equals("entity") || cw.equals("block") || cw.equals("item")) {
+            hint = cw;
+            cur++;
+        }
+        if (!word(t, cur).equals("animation") && !word(t, cur).equals("anim")) {
+            return null;
+        }
+        cur++;
+        Expression nameExpr = null;
+        if (cur < t.size() && !isJoin(word(t, cur)) && !word(t, cur).equals("in")
+                && !word(t, cur).equals("offhand") && !word(t, cur).equals("mainhand")) {
+            ExprParser.Parsed np = ExprParser.parseAtom(t, cur);
+            nameExpr = np.expression();
+            cur = np.end();
+        }
+        if (requireName && nameExpr == null) {
+            return null;
+        }
+        boolean off = false;
+        if (word(t, cur).equals("in") && (word(t, cur + 1).equals("offhand") || word(t, cur + 1).equals("off-hand"))) {
+            off = true;
+            cur += 2;
+        } else if (word(t, cur).equals("offhand") || word(t, cur).equals("off-hand")) {
+            off = true;
+            cur++;
+        } else if (word(t, cur).equals("in") && (word(t, cur + 1).equals("mainhand") || word(t, cur + 1).equals("hand"))) {
+            cur += 2;
+        } else if (word(t, cur).equals("mainhand")) {
+            cur++;
+        }
+        return new ParsedAnimArg(nameExpr, hint, off, cur);
+    }
+
+    /**
+     * Разбирает анимационные условия, начинающиеся с "[player|geo|entity|block|item] animation ...":
+     * - [player] animation "<id>" exists / does not exist
+     * - [player|geo|entity|block|item] animation ["<id>"] of <субъект> is [not] playing | has [not] started | has [not] finished|ended
+     */
+    @Nullable
+    private ParsedCond tryParseAnimationCondition(List<Token> t, int i) throws ParseException {
+        int cur = i;
+        String hint = "";
+        String w0 = word(t, cur);
+        if (w0.equals("player") || w0.equals("geo") || w0.equals("entity") || w0.equals("block") || w0.equals("item")) {
+            if (word(t, cur + 1).equals("animation") || word(t, cur + 1).equals("anim")) {
+                hint = w0;
+                cur++;
+            } else {
+                return null;
+            }
+        }
+        if (!word(t, cur).equals("animation") && !word(t, cur).equals("anim")) {
+            return null;
+        }
+        cur++;
+        // Опциональное имя анимации перед "exists" или "of"
+        Expression nameExpr = null;
+        if (cur < t.size() && !word(t, cur).equals("of")) {
+            ExprParser.Parsed np = ExprParser.parseAtom(t, cur);
+            nameExpr = np.expression();
+            cur = np.end();
+        }
+        // 1) [player] animation "<id>" exists / does not exist
+        if (nameExpr != null) {
+            if (word(t, cur).equals("exists") && (cur + 1 == t.size() || isJoin(word(t, cur + 1)))) {
+                return new ParsedCond(new Condition.PlayerAnimExists(nameExpr, false), cur + 1);
+            }
+            if (word(t, cur).equals("does") && word(t, cur + 1).equals("not") && word(t, cur + 2).equals("exist")
+                    && (cur + 3 == t.size() || isJoin(word(t, cur + 3)))) {
+                return new ParsedCond(new Condition.PlayerAnimExists(nameExpr, true), cur + 3);
+            }
+        }
+        // 2) animation ["<id>"] of <субъект> <состояние>
+        if (!word(t, cur).equals("of")) {
+            return null;
+        }
+        int subjIdx = cur + 1;
+        // Определяем субъект: блок, предмет в руке, сущность или игрок
+        String subjKind = "";
+        Expression blockLoc = null;
+        Target playerTgt = null;
+        EntityTarget entityTgt = null;
+        boolean offhand = false;
+        int stateIdx = -1;
+
+        if (word(t, subjIdx).equals("targeted") && word(t, subjIdx + 1).equals("block")) {
+            subjKind = "block";
+            blockLoc = new Expression.Look("loc-block");
+            stateIdx = subjIdx + 2;
+        } else if (word(t, subjIdx).equals("block") && word(t, subjIdx + 1).equals("at")) {
+            ExprParser.Parsed lp = ExprParser.parseAtom(t, subjIdx + 2);
+            subjKind = "block";
+            blockLoc = lp.expression();
+            stateIdx = lp.end();
+        } else {
+            // Проверка "<player>'s tool|offhand" или "held item of <player>"
+            if ((word(t, subjIdx).equals("held") && word(t, subjIdx + 1).equals("item") && word(t, subjIdx + 2).equals("of"))
+                    || ((word(t, subjIdx).equals("tool") || word(t, subjIdx).equals("offhand") || word(t, subjIdx).equals("mainhand"))
+                    && word(t, subjIdx + 1).equals("of"))) {
+                offhand = word(t, subjIdx).equals("offhand");
+                int pStart = word(t, subjIdx).equals("held") ? subjIdx + 3 : subjIdx + 2;
+                TargetParser.Parsed tp = TargetParser.parse(t, pStart);
+                if (tp != null) {
+                    subjKind = "item";
+                    playerTgt = tp.target();
+                    stateIdx = tp.end();
+                }
+            }
+            if (subjKind.isEmpty() && subjIdx + 1 < t.size() && word(t, subjIdx).endsWith("'s")) {
+                String subProp = word(t, subjIdx + 1);
+                if (subProp.equals("tool") || subProp.equals("mainhand") || subProp.equals("offhand") || subProp.equals("off-hand")) {
+                    String base = word(t, subjIdx);
+                    base = base.substring(0, base.length() - 2);
+                    TargetParser.Parsed tp = TargetParser.parse(List.of(new Token(base, false)), 0);
+                    if (tp != null) {
+                        subjKind = "item";
+                        playerTgt = tp.target();
+                        offhand = subProp.startsWith("off");
+                        stateIdx = subjIdx + 2;
+                    }
+                }
+            }
+            if (subjKind.isEmpty() && "item".equals(hint)) {
+                TargetParser.Parsed tp = TargetParser.parse(t, subjIdx);
+                if (tp != null) {
+                    subjKind = "item";
+                    playerTgt = tp.target();
+                    stateIdx = tp.end();
+                    if (word(t, stateIdx).equals("offhand") || word(t, stateIdx).equals("off-hand")) {
+                        offhand = true;
+                        stateIdx++;
+                    } else if (word(t, stateIdx).equals("mainhand") || word(t, stateIdx).equals("tool")) {
+                        stateIdx++;
+                    }
+                }
+            }
+            if (subjKind.isEmpty()) {
+                TargetParser.ParsedEntity pe = TargetParser.parseEntity(t, subjIdx);
+                if (pe != null && (!(pe.target() instanceof EntityTarget.Players) || "geo".equals(hint) || "entity".equals(hint))) {
+                    subjKind = "entity";
+                    entityTgt = pe.target();
+                    stateIdx = pe.end();
+                } else {
+                    TargetParser.Parsed tp = TargetParser.parse(t, subjIdx);
+                    if (tp != null) {
+                        subjKind = "player";
+                        playerTgt = tp.target();
+                        stateIdx = tp.end();
+                    }
+                }
+            }
+        }
+        if (subjKind.isEmpty() || stateIdx < 0 || stateIdx >= t.size()) {
+            return null;
+        }
+        // Разбор хвоста состояния:
+        // is [not] playing | is [not] started | has [not] started | is [not] finished|ended | has [not] finished|ended
+        String stHead = word(t, stateIdx);
+        boolean neg = false;
+        int kwIdx = -1;
+        if (stHead.equals("is")) {
+            neg = word(t, stateIdx + 1).equals("not");
+            kwIdx = neg ? stateIdx + 2 : stateIdx + 1;
+        } else if (stHead.equals("has")) {
+            neg = word(t, stateIdx + 1).equals("not");
+            kwIdx = neg ? stateIdx + 2 : stateIdx + 1;
+        } else if (stHead.equals("did") && word(t, stateIdx + 1).equals("not")) {
+            neg = true;
+            kwIdx = stateIdx + 2;
+        } else {
+            return null;
+        }
+        String kw = word(t, kwIdx);
+        Condition.AnimState animState = switch (kw) {
+            case "playing", "running", "active" -> Condition.AnimState.PLAYING;
+            case "started", "start", "began", "begun" -> Condition.AnimState.STARTED;
+            case "finished", "finish", "ended", "end", "stopped", "done", "completed" -> Condition.AnimState.FINISHED;
+            default -> null;
+        };
+        if (animState == null) {
+            return null;
+        }
+        Condition cond = switch (subjKind) {
+            case "block" -> new Condition.GeoBlockAnimCheck(blockLoc, nameExpr, animState, neg);
+            case "item" -> new Condition.GeoItemAnimCheck(playerTgt, offhand, nameExpr, animState, neg);
+            case "entity" -> new Condition.GeoEntityAnimCheck(entityTgt, nameExpr, animState, neg);
+            default -> new Condition.PlayerAnimCheck(playerTgt, nameExpr, animState, neg);
+        };
+        return new ParsedCond(cond, finish(t, kwIdx + 1));
     }
 
     /** Конец условия игрока: дальше только and/or или конец строки. */
@@ -2692,6 +3206,24 @@ public final class ScriptParser {
                     }
                     return new Actions.RemoveIndex(keyExpr.expression(), variableName(t, fromIdx + 1));
                 }
+                // remove all <значение> from {list::*}
+                if (head.equals("remove") && word(t, 1).equals("all")) {
+                    int fromIdx = -1;
+                    for (int k = 2; k < t.size(); k++) {
+                        if (word(t, k).equals("from")) {
+                            fromIdx = k;
+                            break;
+                        }
+                    }
+                    if (fromIdx < 3 || fromIdx + 2 != t.size()) {
+                        throw new ParseException("нужно: remove all <значение> from {список::*}");
+                    }
+                    ExprParser.Parsed valExpr = ExprParser.parse(t, 2);
+                    if (valExpr.end() != fromIdx) {
+                        throw new ParseException("нужно: remove all <значение> from {список::*}");
+                    }
+                    return new Actions.RemoveAllFromList(variableName(t, fromIdx + 1), valExpr.expression());
+                }
                 // add <значение> to {имя} / remove <значение> from {имя}
                 // Слово to/from можно не писать, если последнее — переменная: add targeted block {list::*}
                 boolean remove = head.equals("remove");
@@ -2740,6 +3272,9 @@ public final class ScriptParser {
             }
             case "reverse" -> {
                 return new Actions.ReverseList(variableName(t, 1));
+            }
+            case "shuffle" -> {
+                return new Actions.ShuffleList(variableName(t, 1));
             }
             case "send", "message", "print" -> {
                 return parseSendLike(t);
@@ -3148,15 +3683,19 @@ public final class ScriptParser {
 
     @Nullable
     private String menuFilter(Line header, String rest) {
-        String name = rest.toLowerCase(Locale.ROOT);
+        String name = rest.toLowerCase(Locale.ROOT).strip();
         if (name.startsWith("menu ")) {
             name = name.substring(5).strip();
         }
-        if (!MenuNames.known(name)) {
-            error(header, "неизвестное меню '" + name + "' (inventory, chest, barrel, crafting, furnace, anvil, enchanting, villager, any)");
+        if (name.length() >= 2 && name.startsWith("\"") && name.endsWith("\"")) {
+            name = name.substring(1, name.length() - 1).strip();
+        }
+        String norm = MenuNames.normalize(name);
+        if (!MenuNames.known(norm)) {
+            error(header, "неизвестное меню '" + name + "' (inventory, chest, barrel, crafting, furnace, anvil, enchanting, villager, chat, pause/esc, tab/player_list, advancements, options, book, sign, any)");
             return null;
         }
-        return name;
+        return norm;
     }
 
     @Nullable
@@ -4241,6 +4780,11 @@ public final class ScriptParser {
         }
         if (t.get(i).quoted()) {
             String raw = t.get(i).value().strip();
+            String rawLow = raw.toLowerCase(Locale.ROOT);
+            if (!forceFunction && (rawLow.startsWith("vanilla:") || rawLow.startsWith("open vanilla "))) {
+                String menu = rawLow.startsWith("vanilla:") ? raw.substring(8).strip() : raw.substring(13).strip();
+                return new ParsedScreenRun("vanilla:" + menu, i + 1);
+            }
             if (forceFunction || (!raw.startsWith("/") && raw.matches("[A-Za-z_][A-Za-z0-9_]*\\s*\\(.*\\)"))) {
                 String call = raw.contains("(") ? raw : raw + "()";
                 validateScreenFunctionCall(call);

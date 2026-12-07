@@ -121,7 +121,11 @@ public final class StudioAutocomplete {
         ev("on key $0 in screen \"\":", "on key <клавиша> in screen \"...\":", "горячая клавиша GUI", "on player key in screen gui");
         ev("on key release $0:", "on key release <клавиша>:", "%key%", "on player key release отпустил");
         ev("on key hold $0:", "on key hold <клавиша>:", "%key%", "on player key hold удержание");
-        ev("on open $0:", "on open <inventory|chest|...>:", "cancel, %menu%", "on player open menu inventory");
+        ev("on open $0:", "on open <inventory|chest|chat|pause|tab|...>:", "cancel, %menu%", "on player open menu inventory chat pause esc tab");
+        ev("on open pause:", "on open pause: (замена ESC меню)", "cancel, %menu%", "on open pause esc menu escape пауза");
+        ev("on open chat:", "on open chat: (замена ванильного чата)", "cancel, %menu%", "on open chat menu чат");
+        ev("on open tab:", "on open tab: (замена TAB-листа)", "cancel, %menu%", "on open tab player_list таб список игроков");
+        ev("on close tab:", "on close tab: (отпустил TAB)", "%menu%", "on close tab player_list таб");
         ev("on screen open:", "%screen%", "on player screen gui open открытие экрана");
         ev("on screen close:", "%screen%", "on player screen gui close закрытие экрана");
         ev("on screen close \"$0\":", "on screen close \"...\":", "%screen%", "on player screen gui close");
@@ -139,6 +143,8 @@ public final class StudioAutocomplete {
         ev("on dismount \"$0\":", "on dismount \"<vehicle_id>\":", "cancel, %vehicle%, %vehicle_uuid%", "on dismount leave vehicle выход из машины");
         ev("on load:", "старт скрипта", "on script load загрузка");
         ev("on unload:", "выгрузка скрипта", "on script unload выгрузка");
+        ev("on server start:", "сервер полностью запущен (1 раз)", "on server start load ready старт сервера");
+        ev("on server stop:", "остановка сервера (до сохранения)", "on server stop shutdown stopping остановка сервера");
 
         // ==================== СТРУКТУРЫ ВЕРХНЕГО УРОВНЯ ====================
         TOP_STRUCTURES.add(new Spec("command /$0 [text]:", "command /<имя> [аргументы]:", "CMD", COL_FLOW, "команда чата", "command cmd команда"));
@@ -183,6 +189,9 @@ public final class StudioAutocomplete {
         eff("clear {$0::*}", "clear {список::*}", "очистить список", "clear delete list");
         eff("sort {$0::*} descending", "sort {список::*} descending", "сортировать список", "sort list ascending descending");
         eff("reverse {$0::*}", "reverse {список::*}", "развернуть список", "reverse list");
+        eff("shuffle {$0::*}", "shuffle {список::*}", "перемешать список", "shuffle list random");
+        eff("remove all $0 from {::*}", "remove all <значение> from {список::*}", "удалить все вхождения", "remove all from list");
+        eff("open vanilla $0 for player", "open vanilla <options|controls|video|sound|pause|chat|inventory|disconnect> for player", "открыть ванильный экран", "open vanilla menu screen options pause esc chat");
         eff("replace \"$0\" with \"\" in {}", "replace \"...\" with \"...\" in {var}", "замена в переменной", "replace string text variable");
         eff("split $0 by \",\" into {::*}", "split <текст> by \",\" into {список::*}", "разбить строку в список", "split string into list");
 

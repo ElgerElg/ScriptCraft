@@ -622,9 +622,21 @@ public final class ExecutionContext {
      * Плейсхолдеры вроде %health% не трогает — их считает клиент.
      */
     public static String fillVariables(String template) {
-        String text = replaceTextVariables(template, name -> Expression.toText(VariableStore.get(name)));
+        String text = replaceTextVariables(template, name -> {
+            if (name.endsWith("::*")) {
+                String prefix = name.substring(0, name.length() - 3);
+                return Expression.toText(new Expression.VarListValue(prefix, VariableStore.children(prefix)));
+            }
+            return Expression.toText(VariableStore.get(name));
+        });
         if (text.matches("\\{[^{}]+}")) {
-            text = Expression.toText(VariableStore.get(text.substring(1, text.length() - 1).strip()));
+            String inner = text.substring(1, text.length() - 1).strip();
+            if (inner.endsWith("::*")) {
+                String prefix = inner.substring(0, inner.length() - 3);
+                text = Expression.toText(new Expression.VarListValue(prefix, VariableStore.children(prefix)));
+            } else {
+                text = Expression.toText(VariableStore.get(inner));
+            }
         }
         return COLOR.matcher(text).replaceAll("\u00a7$1");
     }
@@ -632,13 +644,15 @@ public final class ExecutionContext {
     public Object getVariable(String name) {
         if (isCallLocal(name)) {
             if (name.endsWith("::*")) {
-                return (double) VariableStore.childrenFromMap(activeLocalVars(), name.substring(0, name.length() - 3)).size();
+                String prefix = name.substring(0, name.length() - 3);
+                return new Expression.VarListValue(prefix, VariableStore.childrenFromMap(activeLocalVars(), prefix));
             }
             return activeLocalVars().get(name);
         }
-        // {list::*} — сколько прямых индексов, а не одно значение.
+        // {list::*} — список элементов (текстом — перечень через запятую, числом — размер).
         if (name.endsWith("::*")) {
-            return (double) VariableStore.children(name.substring(0, name.length() - 3)).size();
+            String prefix = name.substring(0, name.length() - 3);
+            return new Expression.VarListValue(prefix, VariableStore.children(prefix));
         }
         return VariableStore.get(name);
     }
@@ -877,6 +891,10 @@ public final class ExecutionContext {
     @Nullable
     private String resolveBuiltinPlaceholder(String key, boolean uiMode) {
         switch (key) {
+            case "sender", "command-sender", "executor" -> {
+                return player != null ? player.getGameProfile().getName()
+                        : (source != null ? source.getTextName() : "Console");
+            }
             case "nl", "newline" -> {
                 return "\n";
             }

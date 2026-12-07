@@ -724,7 +724,7 @@ public final class StudioSession {
                 doc.loaded = true;
                 doc.saved = "";
             } catch (Exception e) {
-                ClientToasts.push("Image error: " + e.getMessage());
+                ClientToasts.push(("ru".equals(com.scriptcraft.lang.Messages.language()) ? "Ошибка картинки: " : "Image error: ") + e.getMessage());
             }
             return;
         }

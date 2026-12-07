@@ -39,7 +39,8 @@ public final class ModNetwork {
     // 28: v1.2.9 (продвинутые звуки ScriptSoundPacket с плавным затуханием, minVolume и привязкой к сущности).
     // 29: v1.3.0 (встроенное цветное RGB-освещение ColoredLightPacket + light_color в define block/item).
     // 30: v1.3.2 (режим голограммы и вращения 3D-экранов WorldScreenEntry hologramMode + spinSpeed).
-    private static final String PROTOCOL_VERSION = "30";
+    // 31: v1.3.3 (OpenVanillaMenuPacket для открытия ванильных меню из кастомных GUI + события замены ванильных меню/TAB).
+    private static final String PROTOCOL_VERSION = "31";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -298,6 +299,11 @@ public final class ModNetwork {
                 .encoder(ColoredLightPacket::encode)
                 .decoder(ColoredLightPacket::decode)
                 .consumerMainThread(ColoredLightPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(OpenVanillaMenuPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(OpenVanillaMenuPacket::encode)
+                .decoder(OpenVanillaMenuPacket::decode)
+                .consumerMainThread(OpenVanillaMenuPacket::handle)
                 .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром

@@ -73,6 +73,10 @@ public final class StudioGeoViewer {
     private static float[] activeBounds = null; // [minX, minY, minZ, maxX, maxY, maxZ]
     private static String lastHitboxSpec = "";
 
+    private static String tr(String ru, String en) {
+        return "ru".equals(Messages.language()) ? ru : en;
+    }
+
     // Геометрия зон последнего кадра
     private static int vpX, vpY, vpW, vpH;
     private static int tlX, tlY, tlW;
@@ -203,7 +207,7 @@ public final class StudioGeoViewer {
         lastHitboxSpec = "";
 
         if (parseError != null) {
-            g.drawString(font, "Geo JSON Error: " + parseError, vpX + 10, vpY + 12, 0xFFE56B6F, false);
+            g.drawString(font, tr("Ошибка Geo JSON: ", "Geo JSON Error: ") + parseError, vpX + 10, vpY + 12, 0xFFE56B6F, false);
         } else if (currentModel == null) {
             g.drawString(font, Messages.get("studio.geo.no_model"), vpX + 10, vpY + 12, 0xFF8A96AA, false);
         } else {
@@ -227,7 +231,8 @@ public final class StudioGeoViewer {
             resetBtnX = boxBtnX + 58;
             drawPill(g, font, resetBtnX, by, 46, "⟲ Cam", false, mx, my, 0xFF58A6FF);
 
-            String hint = "LMB: Orbit · Click: Select Cube · RMB: Pan · Scroll: Zoom";
+            String hint = tr("ЛКМ: Орбита · Клик: Выбор куба · ПКМ: Сдвиг · Колесо: Зум",
+                    "LMB: Orbit · Click: Select Cube · RMB: Pan · Scroll: Zoom");
             g.drawString(font, hint, vpX + 8, vpY + vpH - 12, 0x888A96AA, false);
         }
 
@@ -261,7 +266,7 @@ public final class StudioGeoViewer {
         int chipX = vpX + 6;
         int chipY = botY + 23;
         if (clipNames.isEmpty()) {
-            g.drawString(font, "No .animation.json clips", chipX, chipY + 2, 0xFF637085, false);
+            g.drawString(font, tr("Нет клипов .animation.json", "No .animation.json clips"), chipX, chipY + 2, 0xFF637085, false);
         } else {
             for (String cn : clipNames) {
                 String shortLbl = cn.contains(".") ? cn.substring(cn.lastIndexOf('.') + 1) : cn;
@@ -280,7 +285,7 @@ public final class StudioGeoViewer {
         int rh = h - 8;
         g.fill(rx, ry, rx + sideW, ry + rh, 0xF5131B28);
         border(g, rx, ry, sideW, rh, 0xFF28354B);
-        g.drawString(font, "◈ 3D Geo Inspector", rx + 8, ry + 6, 0xFFF0B85B, false);
+        g.drawString(font, tr("◈ 3D Geo Инспектор", "◈ 3D Geo Inspector"), rx + 8, ry + 6, 0xFFF0B85B, false);
         g.fill(rx + 1, ry + 18, rx + sideW - 1, ry + 19, 0xFF28354B);
 
         int iy = ry + 23;
@@ -288,7 +293,7 @@ public final class StudioGeoViewer {
         iy += 11;
         if (currentModel != null) {
             int cubeCnt = currentModel.bonesByName.values().stream().mapToInt(b -> b.cubes.size()).sum();
-            String st = currentModel.bonesByName.size() + " bones · " + cubeCnt + " cubes · "
+            String st = currentModel.bonesByName.size() + tr(" кост. · ", " bones · ") + cubeCnt + tr(" куб. · ", " cubes · ")
                     + currentModel.texWidth + "×" + currentModel.texHeight;
             g.drawString(font, trim(font, st, sideW - 14), rx + 8, iy, 0xFF8A96AA, false);
             iy += 13;
@@ -296,15 +301,15 @@ public final class StudioGeoViewer {
             // Блок границ XYZ (в пикселях Blockbench для define block hitbox)
             g.fill(rx + 4, iy, rx + sideW - 4, iy + 56, 0xFF0E1522);
             border(g, rx + 4, iy, sideW - 8, 56, 0xFF293952);
-            String selTitle = selectedBone == null ? "Bounds: All Model"
-                    : (selectedCubeIdx >= 0 ? ("Cube: " + selectedBone + " #" + selectedCubeIdx)
-                    : ("Bone: " + selectedBone));
+            String selTitle = selectedBone == null ? tr("Границы: Вся модель", "Bounds: All Model")
+                    : (selectedCubeIdx >= 0 ? (tr("Куб: ", "Cube: ") + selectedBone + " #" + selectedCubeIdx)
+                    : (tr("Кость: ", "Bone: ") + selectedBone));
             g.drawString(font, trim(font, selTitle, sideW - 56), rx + 8, iy + 4, 0xFFF0B85B, false);
 
             resetSelW = 36;
             resetSelX = rx + sideW - resetSelW - 8;
             resetSelY = iy + 2;
-            drawPill(g, font, resetSelX, resetSelY, resetSelW, "All", selectedBone == null, mx, my, 0xFF58A6FF);
+            drawPill(g, font, resetSelX, resetSelY, resetSelW, tr("Все", "All"), selectedBone == null, mx, my, 0xFF58A6FF);
 
             if (activeBounds != null) {
                 float px1 = activeBounds[0] * 16f + 8f;
@@ -313,22 +318,24 @@ public final class StudioGeoViewer {
                 float px2 = activeBounds[3] * 16f + 8f;
                 float py2 = activeBounds[4] * 16f;
                 float pz2 = activeBounds[5] * 16f + 8f;
-                String sFrom = String.format(Locale.ROOT, "From: %s %s %s", fmtNum(px1), fmtNum(py1), fmtNum(pz1));
-                String sTo   = String.format(Locale.ROOT, "To:   %s %s %s", fmtNum(px2), fmtNum(py2), fmtNum(pz2));
+                String sFrom = String.format(Locale.ROOT, tr("От:  %s %s %s", "From: %s %s %s"), fmtNum(px1), fmtNum(py1), fmtNum(pz1));
+                String sTo   = String.format(Locale.ROOT, tr("До:  %s %s %s", "To:   %s %s %s"), fmtNum(px2), fmtNum(py2), fmtNum(pz2));
                 g.drawString(font, trim(font, sFrom, sideW - 16), rx + 8, iy + 17, 0xFF6EE7B7, false);
                 g.drawString(font, trim(font, sTo, sideW - 16), rx + 8, iy + 27, 0xFFFDBA74, false);
                 lastHitboxSpec = fmtNum(px1) + " " + fmtNum(py1) + " " + fmtNum(pz1) + " "
                         + fmtNum(px2) + " " + fmtNum(py2) + " " + fmtNum(pz2);
             } else {
-                g.drawString(font, "From: —", rx + 8, iy + 17, 0xFF637085, false);
-                g.drawString(font, "To:   —", rx + 8, iy + 27, 0xFF637085, false);
+                g.drawString(font, tr("От:  —", "From: —"), rx + 8, iy + 17, 0xFF637085, false);
+                g.drawString(font, tr("До:  —", "To:   —"), rx + 8, iy + 27, 0xFF637085, false);
             }
 
             copyHbX = rx + 8;
             copyHbY = iy + 39;
             copyHbW = sideW - 16;
             boolean justCopied = System.currentTimeMillis() < copiedUntilMs;
-            String copyLbl = justCopied ? "✓ Copied hitbox!" : "Copy hitbox: \"" + lastHitboxSpec + "\"";
+            String copyLbl = justCopied
+                    ? tr("✓ Hitbox скопирован!", "✓ Copied hitbox!")
+                    : tr("Копир. hitbox: \"", "Copy hitbox: \"") + lastHitboxSpec + "\"";
             drawPill(g, font, copyHbX, copyHbY, copyHbW, copyLbl, justCopied, mx, my, 0xFF4CC38A);
             iy += 60;
 
@@ -349,7 +356,7 @@ public final class StudioGeoViewer {
 
             g.fill(rx + 4, iy, rx + sideW - 4, iy + 1, 0xFF28354B);
             iy += 5;
-            g.drawString(font, "Bones & Cubes (click to select):", rx + 8, iy, 0xFFF0B85B, false);
+            g.drawString(font, tr("Кости и кубы (клик — выбрать):", "Bones & Cubes (click to select):"), rx + 8, iy, 0xFFF0B85B, false);
             iy += 12;
 
             listHits.clear();

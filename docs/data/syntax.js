@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.3.2",
+  version: "1.3.3",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -111,7 +111,52 @@ on unload:
 # Уборка временных состояний и при выходе игрока, и при перезагрузке
 on quit or unload:
 	delete {-duel::%player%}`,
-    since: "0.1.5", related: ["event-load","event-quit","cmd-disable"]
+    since: "0.1.5", related: ["event-load","event-quit","cmd-disable","event-server-lifecycle"]
+  },
+  {
+    id: "event-server-lifecycle", category: "events",
+    name: { ru: "Старт и остановка сервера", en: "Server start & stop" },
+    syntax: [
+      "on server start:",
+      "on server load:   |   on server started:   |   on server ready:",
+      "on server stop:",
+      "on server stopping:   |   on server shutdown:"
+    ],
+    desc: {
+      ru: "Жизненный цикл самого сервера (в отличие от `on load:` / `on unload:`, эти события **не срабатывают** при `/sc reload`!).\n• `on server start:` срабатывает один раз, когда сервер, миры, переменные и скрипты полностью прогрузились и готовы к входу игроков.\n• `on server stop:` срабатывает один раз при остановке сервера **до** сохранения переменных `variables.json` и выгрузки скриптов — удобно сбрасывать активные сессии, сохранять итоги и оповещать игроков.",
+      en: "Lifecycle events of the server itself (unlike `on load:` / `on unload:`, these **do not re-fire** on `/sc reload`!).\n• `on server start:` fires once when the server, worlds, variables, and scripts have fully finished loading and are ready for players.\n• `on server stop:` fires once during server shutdown **before** `variables.json` is saved and scripts unload — ideal for resetting active matches, persisting stats, and announcing shutdown."
+    },
+    example: {
+      ru: `# Инициализация мира и лог один раз при запуске сервера (не повторяется при /sc reload)
+on server start:
+	set {server_boots} to ({server_boots} + 1)
+	if {spawn_loc} is not set:
+		set {spawn_loc} to location(0, 64, 0, "minecraft:overworld")
+	clear {-active_match::*}
+	log "[Server] Сервер запущен (запуск #%{server_boots}%), все миры готовы!"
+
+# Безопасное завершение активных игр и оповещение при выключении сервера
+on server stop:
+	broadcast "&c[Сервер] Идёт плановая остановка сервера — данные сохранены!"
+	clear {-active_match::*}
+	set {last_shutdown} to formatted datetime
+	log "[Server] Остановка сервера в %{last_shutdown}%"`,
+      en: `# One-time world setup & boot counter on server startup (does not re-run on /sc reload)
+on server start:
+	set {server_boots} to ({server_boots} + 1)
+	if {spawn_loc} is not set:
+		set {spawn_loc} to location(0, 64, 0, "minecraft:overworld")
+	clear {-active_match::*}
+	log "[Server] Server booted (boot #%{server_boots}%), all worlds ready!"
+
+# Clean match shutdown & announcement before variables are saved
+on server stop:
+	broadcast "&c[Server] Scheduled shutdown in progress — data saved!"
+	clear {-active_match::*}
+	set {last_shutdown} to formatted datetime
+	log "[Server] Shutting down at %{last_shutdown}%"`
+    },
+    since: "1.3.3", related: ["event-load","event-unload","expr-real-time"]
   },
   {
     id: "event-death", category: "events",
@@ -434,27 +479,61 @@ on screen close "Змейка":
   },
   {
     id: "event-open", category: "events",
-    name: { ru: "Открытие меню", en: "Menu open" },
+    name: { ru: "Открытие и замена ванильных меню / TAB", en: "Menu open & vanilla UI / TAB replacement" },
     syntax: [
       "on open <menu>:",
       "on open menu <menu>:",
+      "on open pause:   |   on open chat:   |   on open tab:",
+      "on close tab:   |   on tab close:",
       "on open any:"
     ],
     desc: {
-      ru: "Открывается ванильный экран. `%menu%` — его имя. Имена: `inventory` (и выживание, и креатив, то есть E), `chest` (в том числе эндер-сундук и большой сундук), `shulker`, `barrel`, `crafting`, `furnace` (печь, плавильня, коптильня), `anvil`, `enchanting`, `brewing`, `villager`, `hopper`, `horse`, `beacon`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`, `any`. `cancel event` где угодно в теле, даже внутри `if`, блокирует экран всегда: клиент закрывает его сразу и не ждёт сервер. Без `cancel event` меню открывается, а скрипт только узнаёт об этом. Экран самого скрипта (`open screen`) под `any` не попадает.",
-      en: "A vanilla screen is opening. `%menu%` is its name. Names: `inventory` (survival and creative, so E), `chest` (including the ender chest and a large chest), `shulker`, `barrel`, `crafting`, `furnace` (furnace, blast furnace, smoker), `anvil`, `enchanting`, `brewing`, `villager`, `hopper`, `horse`, `beacon`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`, `any`. A `cancel event` anywhere in the body, even inside `if`, always blocks the screen: the client closes it immediately and does not wait for the server. Without `cancel event` the menu still opens and the script only observes it. The script's own screen (`open screen`) is not matched by `any`."
+      ru: "Перехватывает открытие любого ванильного экрана или оверлея TAB (`%menu%`).\n• **Контейнеры (`any`):** `inventory` (E), `chest`, `shulker`, `barrel`, `crafting`, `furnace`, `anvil`, `enchanting`, `brewing`, `villager`, `hopper`, `horse`, `beacon`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`.\n• **Системные UI (v1.3.3 — указываются явно):** `pause` / `esc` (меню паузы по ESC), `chat` (чат по T / `/`), `tab` / `player_list` (список игроков по TAB + событие `on close tab:`), `advancements`, `options`, `book`, `sign`.\n• `cancel event` в теле блокирует ванильный экран/TAB на клиенте мгновенно, позволяя открыть взамен свой `open screen` или `create hud`. В **Studio GUI/HUD Editor** доступны переключатель **Замена: ESC / Chat / Inv / TAB** и кнопка **+ Шаблон**.",
+      en: "Intercepts any vanilla screen or the TAB player list overlay (`%menu%`).\n• **Containers (`any`):** `inventory` (E), `chest`, `shulker`, `barrel`, `crafting`, `furnace`, `anvil`, `enchanting`, `brewing`, `villager`, `hopper`, `horse`, `beacon`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`.\n• **System UIs (v1.3.3 — explicit name required):** `pause` / `esc` (ESC pause menu), `chat` (T / `/` chat screen), `tab` / `player_list` (TAB player list + `on close tab:`), `advancements`, `options`, `book`, `sign`.\n• `cancel event` blocks the vanilla screen/TAB immediately on the client so you can open your own `open screen` or `create hud`. **Studio GUI/HUD Editor** includes a **Replace: ESC / Chat / Inv / TAB** selector and **+ Preset** generator."
     },
-    example: `# Подмена ванильного инвентаря своим экраном
-on open inventory:
+    example: {
+      ru: `# Замена ESC меню на кастомное с рабочими кнопками ванильных настроек
+on open pause:
 	cancel event
-	open screen "Сумка" to player:
-		text "&eВаш кастомный инвентарь" at 0, -20
-		button "Закрыть" at 0, 20 size 100x20 close
+	open screen "Меню паузы" to player:
+		box at 0 0 size 200x150 anchor center color #E60B1220 border #38BDF8 radius 8 blur
+		text "&#38BDF8&l✦ ПАУЗА ✦" at 0 -54 anchor center shadow
+		button "Продолжить" at 0 -22 size 150x20 anchor center close
+		button "Настройки..." at 0 4 size 150x20 anchor center run "vanilla:options"
+		button "&cВыйти" at 0 36 size 150x20 anchor center run "vanilla:disconnect"
 
-# Логирование открытия сундуков и шалкеров
-on open chest:
-	log "%player% открыл %menu%"`,
-    since: "0.3.7", related: ["event-key","eff-cancel","eff-open-screen","screen-list"]
+# Свой список игроков на удержании TAB (HUD)
+on open tab:
+	cancel event
+	create hud "custom_tab" for player:
+		box at 0 14 size 240x120 anchor top color #D80B1220 border #38BDF8 radius 8
+		text "&#38BDF8&lОНЛАЙН &7(%online%/%max_players%)" at 0 24 anchor top shadow
+		text "&f%online_players%" at 0 46 anchor top shadow
+
+on close tab:
+	remove hud "custom_tab" for player`,
+      en: `# Custom ESC pause menu with working vanilla Settings & Disconnect buttons
+on open pause:
+	cancel event
+	open screen "Pause Menu" to player:
+		box at 0 0 size 200x150 anchor center color #E60B1220 border #38BDF8 radius 8 blur
+		text "&#38BDF8&l✦ GAME MENU ✦" at 0 -54 anchor center shadow
+		button "Back to Game" at 0 -22 size 150x20 anchor center close
+		button "Options..." at 0 4 size 150x20 anchor center run "vanilla:options"
+		button "&cDisconnect" at 0 36 size 150x20 anchor center run "vanilla:disconnect"
+
+# Custom TAB player list HUD while holding TAB
+on open tab:
+	cancel event
+	create hud "custom_tab" for player:
+		box at 0 14 size 240x120 anchor top color #D80B1220 border #38BDF8 radius 8
+		text "&#38BDF8&lONLINE &7(%online%/%max_players%)" at 0 24 anchor top shadow
+		text "&f%online_players%" at 0 46 anchor top shadow
+
+on close tab:
+	remove hud "custom_tab" for player`
+    },
+    since: "0.3.7", related: ["vanilla-ui-replace","event-key","eff-cancel","eff-open-screen","hud-vanilla"]
   },
   {
     id: "event-damage", category: "events",
@@ -2614,18 +2693,31 @@ loop {bag::%player%::*}:
       "\"%{<name>}%\""
     ],
     desc: {
-      ru: "Постоянные переменные в `scriptcraft/variables/variables.json`. В условиях и эффектах пишется `{coins::%player%}`. В тексте в кавычках фигурные скобки остаются как есть: значение подставляется только из `%{coins::%player%}%`. `{list::*}` — сколько прямых индексов. `set {list::*}` нельзя. `add ... to {list::*}` добавляет элемент, `remove ... from {list::*}` убирает одно равное значение.",
-      en: "Persistent variables in `scriptcraft/variables/variables.json`. Conditions and effects use `{coins::%player%}`. Inside quoted text the braces stay as written: the value is inserted only from `%{coins::%player%}%.` `{list::*}` is how many direct indexes there are. `set {list::*}` is not allowed. `add ... to {list::*}` appends an element, `remove ... from {list::*}` deletes one equal value."
+      ru: "Постоянные переменные в `scriptcraft/variables/variables.json`. В условиях и эффектах пишется `{coins::%player%}`. В тексте в кавычках фигурные скобки остаются как есть: значение подставляется только из `%{coins::%player%}%`. Начиная с **v1.3.3**, вывод `{list::*}` (`send {list::*}` или `\"%{list::*}%\"`) печатает **перечень всех элементов через запятую** (для количества используйте `size of {list::*}`; в числовой арифметике `{list::*}` по-прежнему совместим с размером). `set {list::*}` нельзя. `add ... to {list::*}` добавляет элемент, `remove [all] ... from {list::*}` удаляет значение.",
+      en: "Persistent variables in `scriptcraft/variables/variables.json`. Conditions and effects use `{coins::%player%}`. Inside quoted text the braces stay as written: the value is inserted only from `%{coins::%player%}%`. Since **v1.3.3**, printing `{list::*}` (`send {list::*}` or `\"%{list::*}%\"`) outputs **all elements separated by commas** (use `size of {list::*}` for the count; numeric math still treats `{list::*}` as its size for compatibility). `set {list::*}` is not allowed. `add ... to {list::*}` appends an element, `remove [all] ... from {list::*}` deletes values."
     },
-    example: `# Обычные переменные и списки (сохраняются на диск)
+    example: {
+      ru: `# Обычные переменные и списки (сохраняются на диск)
 set {coins::%player%} to 50
 add 10 to {coins::%player%}
 send "&eБаланс: %{coins::%player%}%" to player
 
-# Списки и подсчёт элементов
-add "меч" to {kit::*}
-set {-total} to {kit::*}
-send "&7Предметов в наборе: %{-total}%" to player`,
+# Списки: send {kit::*} печатает элементы, а size of — их количество
+clear {kit::*}
+add "Меч" to {kit::*}
+add "Щит" to {kit::*}
+send "&aСостав: &f%{kit::*}% &7(всего %size of {kit::*}%)" to player`,
+      en: `# Persistent variables & lists (saved to disk)
+set {coins::%player%} to 50
+add 10 to {coins::%player%}
+send "&eBalance: %{coins::%player%}%" to player
+
+# Lists: send {kit::*} prints elements, while size of returns the count
+clear {kit::*}
+add "Sword" to {kit::*}
+add "Shield" to {kit::*}
+send "&aItems: &f%{kit::*}% &7(total: %size of {kit::*}%)" to player`
+    },
     since: "0.1.0", related: ["expr-temp-variable","eff-set-var","cfg-variablesSaveIntervalSeconds"]
   },
   {
@@ -3538,11 +3630,11 @@ clear hud for player`,
     syntax: [
       "hide vanilla <part> [for <target>]",
       "show vanilla <part> [for <target>]",
-      "<part>: hotbar, health, food, armor, air, experience, mount_health, jump_bar, crosshair, effects, item_name, scoreboard, bossbar, hud (all)"
+      "<part>: hotbar, health, food, armor, air, experience, mount_health, jump_bar, crosshair, effects, item_name, scoreboard, bossbar, player_list (tab), chat, hud (all)"
     ],
     desc: {
-      ru: "Прячет или возвращает стандартные элементы интерфейса Minecraft. Все доступные части и синонимы:\n• `hotbar` — панель быстрого доступа\n• `health` (`hearts`, `health_bar`) — сердца здоровья\n• `food` (`hunger`, `food_level`) — голод\n• `armor` — иконки брони\n• `air` — пузырьки воздуха\n• `experience` (`xp`, `experience_bar`, `exp`) — шкала опыта\n• `mount_health` — здоровье транспорта/лошади\n• `jump_bar` — полоса прыжка лошади\n• `crosshair` — прицел по центру\n• `effects` (`potion_effects`, `potions`) — иконки зелий\n• `item_name` — всплывающее название предмета\n• `scoreboard` — правый скорборд\n• `bossbar` (`boss_bar`, `bossbars`) — полосы боссов\n• `hud` (`all`, `everything`) — весь ванильный HUD сразу.\nСостояние восстанавливается при перезаходе и автоматически сбрасывается при `/sc disable` скрипта.",
-      en: "Hides or restores vanilla Minecraft HUD overlays. All parts & aliases:\n• `hotbar`\n• `health` (`hearts`, `health_bar`)\n• `food` (`hunger`, `food_level`)\n• `armor`\n• `air`\n• `experience` (`xp`, `experience_bar`, `exp`)\n• `mount_health`\n• `jump_bar`\n• `crosshair`\n• `effects` (`potion_effects`, `potions`)\n• `item_name`\n• `scoreboard`\n• `bossbar` (`boss_bar`, `bossbars`)\n• `hud` (`all`, `everything`) — all vanilla HUD.\nPersists across reconnects and resets automatically on `/sc disable`."
+      ru: "Прячет или возвращает стандартные элементы интерфейса Minecraft. Все доступные части и синонимы:\n• `hotbar` — панель быстрого доступа\n• `health` (`hearts`, `health_bar`) — сердца здоровья\n• `food` (`hunger`, `food_level`) — голод\n• `armor` — иконки брони\n• `air` — пузырьки воздуха\n• `experience` (`xp`, `experience_bar`, `exp`) — шкала опыта\n• `mount_health` — здоровье транспорта/лошади\n• `jump_bar` — полоса прыжка лошади\n• `crosshair` — прицел по центру\n• `effects` (`potion_effects`, `potions`) — иконки зелий\n• `item_name` — всплывающее название предмета\n• `scoreboard` — правый скорборд\n• `bossbar` (`boss_bar`, `bossbars`) — полосы боссов\n• `player_list` (`tab`, `tab_list`) — ванильный список игроков по TAB (v1.3.3)\n• `chat` (`chat_panel`) — ванильная лента чата (v1.3.3)\n• `hud` (`all`, `everything`) — весь ванильный HUD сразу.\nСостояние восстанавливается при перезаходе и автоматически сбрасывается при `/sc disable` скрипта.",
+      en: "Hides or restores vanilla Minecraft HUD overlays. All parts & aliases:\n• `hotbar`\n• `health` (`hearts`, `health_bar`)\n• `food` (`hunger`, `food_level`)\n• `armor`\n• `air`\n• `experience` (`xp`, `experience_bar`, `exp`)\n• `mount_health`\n• `jump_bar`\n• `crosshair`\n• `effects` (`potion_effects`, `potions`)\n• `item_name`\n• `scoreboard`\n• `bossbar` (`boss_bar`, `bossbars`)\n• `player_list` (`tab`, `tab_list`) — vanilla TAB player list (v1.3.3)\n• `chat` (`chat_panel`) — vanilla chat overlay (v1.3.3)\n• `hud` (`all`, `everything`) — all vanilla HUD.\nPersists across reconnects and resets automatically on `/sc disable`."
     },
     example: `# Скрыть отдельные части ванильного HUD
 hide vanilla hotbar for player
@@ -4473,67 +4565,99 @@ on toggle "music":
   },
   {
     id: "list-operations", category: "effects",
-    name: { ru: "Списки и массивы (sort, reverse, size, join)", en: "Lists & arrays (sort, reverse, size, join)" },
+    name: { ru: "Списки и массивы (send, sort, shuffle, element, join)", en: "Lists & arrays (send, sort, shuffle, element, join)" },
     syntax: [
+      "send {list::*} to player   (печатает элементы через запятую)",
       "add <value> to {list::*}",
-      "remove <value> from {list::*}",
+      "remove [all] <value> from {list::*}",
       "remove index <key> from {list::*}",
-      "sort {list::*} [ascending|descending]",
-      "reverse {list::*}",
+      "sort {list::*} [ascending|descending]   |   reverse {list::*}   |   shuffle {list::*}",
       "clear {list::*}",
-      "size|count|amount|length of {list::*}",
-      "first|last element of {list::*}",
-      "index of <value> in {list::*}",
-      "join {list::*} with \", \""
+      "element <N> of {list::*}   |   first|last|random element of {list::*}",
+      "size|count|amount|length of {list::*}   |   keys|indexes of {list::*}",
+      "index of <value> in {list::*}   |   join {list::*} with \", \""
     ],
     desc: {
-      ru: "Полный набор операций со списками и словарями `{list::*}`: добавление, удаление по значению или ключу, сортировка чисел/строк (`sort`), переворот (`reverse`), очистка (`clear`), размер (`size of`), первый/последний элемент, поиск индекса и склейка в строку (`join ... with`).",
-      en: "Full list & map operations on `{list::*}`: append, remove by value or key, numeric/string sorting (`sort`), `reverse`, `clear`, `size of`, `first`/`last element of`, `index of`, and `join ... with`."
+      ru: "Полный набор операций со списками и словарями `{list::*}` (обновлено в **v1.3.3**): `send {list::*}` выводит перечень элементов через запятую (а не число!), `remove all <знач> from {list::*}` удаляет все совпадения, `shuffle {list::*}` перемешивает, `element <N> of {list::*}` берёт N-й элемент (с 1) или значение по ключу, `keys of {list::*}` возвращает список ключей, плюс `sort`, `reverse`, `clear`, `size of`, `first`/`last`/`random element`, `index of` и `join ... with`.",
+      en: "Complete list & map operations on `{list::*}` (upgraded in **v1.3.3**): `send {list::*}` prints comma-separated elements (not a count!), `remove all <val> from {list::*}` deletes every match, `shuffle {list::*}` randomizes order, `element <N> of {list::*}` gets the 1-based Nth item (or key), `keys of {list::*}` returns all keys, plus `sort`, `reverse`, `clear`, `size of`, `first`/`last`/`random element`, `index of`, and `join ... with`."
     },
-    example: `# Сортировка, переворот, размер, поиск и склейка списка
-command /listdemo:
-	clear {nums::*}
-	add 42 to {nums::*}
-	add 7 to {nums::*}
-	add 19 to {nums::*}
-	sort {nums::*} descending
-	set {-cnt} to size of {nums::*}
-	set {-first} to first element of {nums::*}
-	set {-last} to last element of {nums::*}
-	set {-joined} to join {nums::*} with ", "
-	send "&aВсего %{-cnt}%: &f%{-joined}% &7(макс: %{-first}%, мин: %{-last}%)" to player
-
-# Удаление элемента по ключу и поиск индекса
-set {-idx} to index of "Steve" in {queue::*}
-remove index {-idx} from {queue::*}`,
-    since: "0.6.8", related: ["list-conditions","loop-sorted"]
+    example: {
+      ru: `# Перечень элементов, перемешивание, доступ по номеру и удаление всех совпадений
+command /teamlist:
+	clear {team::*}
+	add "Steve" to {team::*}
+	add "Alex" to {team::*}
+	add "Notch" to {team::*}
+	send "&aКоманда (%size of {team::*}%): &f%{team::*}%" to sender
+	shuffle {team::*}
+	send "&eКапитан: &f%element 1 of {team::*}%" to sender
+	remove all "Notch" from {team::*}
+	send "&7После удаления: &f%{team::*}%" to sender`,
+      en: `# Print elements, shuffle, index access, and remove all occurrences
+command /teamlist:
+	clear {team::*}
+	add "Steve" to {team::*}
+	add "Alex" to {team::*}
+	add "Notch" to {team::*}
+	send "&aTeam (%size of {team::*}%): &f%{team::*}%" to sender
+	shuffle {team::*}
+	send "&eCaptain: &f%element 1 of {team::*}%" to sender
+	remove all "Notch" from {team::*}
+	send "&7After removal: &f%{team::*}%" to sender`
+    },
+    since: "0.6.8", related: ["list-conditions","loop-sorted","expr-variable"]
   },
   {
     id: "list-conditions", category: "conditions",
-    name: { ru: "Проверки списков (contains, has key, is empty)", en: "List conditions (contains, has key, is empty)" },
+    name: { ru: "Проверки списков (contains, is in, has key, is empty)", en: "List conditions (contains, is in, has key, is empty)" },
     syntax: [
       "{list::*} contains <value>",
-      "{list::*} does not contain <value>",
-      "{list::*} has key <key>",
-      "{list::*} does not have key <key>",
-      "{list::*} is [not] empty"
+      "{list::*} does not contain <value>   |   {list::*} doesn't contain <value>",
+      "<value> is [not] in {list::*}   |   <value> isn't in {list::*}",
+      "{list::*} has [not] key <key>   |   {list::*} doesn't have key <key>",
+      "{list::*} is [not] empty   |   {list::*} is [not] set"
     ],
     desc: {
-      ru: "Условия для списков и ассоциативных массивов `{list::*}`: проверка наличия значения, наличия ключа/индекса и пустоты списка.",
-      en: "Conditions for lists and maps `{list::*}`: check if a value exists, if a key exists, or whether the list is empty."
+      ru: "Условия для списков `{list::*}` (расширено в **v1.3.3**): проверка наличия любого значения или аргумента команды (`if {whitelist::*} contains arg-1:` / `if {whitelist::*} doesn't contain arg-1:`), обратная форма (`if arg-1 is in {whitelist::*}:` / `if player is not in {banned::*}:`), проверка ключа (`has key` / `doesn't have key`) и пустоты (`is empty` / `is not set`). Поддерживаются и полные, и сокращённые формы!",
+      en: "Conditions for `{list::*}` lists (expanded in **v1.3.3**): check membership with any value or command argument (`if {whitelist::*} contains arg-1:` / `if {whitelist::*} doesn't contain arg-1:`), reverse membership (`if arg-1 is in {whitelist::*}:` / `if player is not in {banned::*}:`), key checks (`has key` / `doesn't have key`), and emptiness (`is empty` / `is not set`). Both full and contracted forms work!"
     },
-    example: `# Проверка значения, ключа и пустоты списка
-if {vip::*} contains %player%:
-	send "&6Вы в списке VIP!" to player
-
-if {scores::*} does not have key %player%:
-	set {scores::%player%} to 0
-
-if {queue::*} is empty:
-	send "&7Очередь на арену пуста" to player
-else:
-	send "&aВ очереди есть игроки!" to player`,
-    since: "0.6.8", related: ["list-operations","loop-sorted","cond-text-match"]
+    example: {
+      ru: `# Вайтлист с проверкой arg-1 через contains, doesn't contain и is in
+command /wl <text> [text]:
+	executable by: players and console
+	if arg-1 is "add":
+		if arg-2 is not set:
+			send "&cУкажите ник: /wl add <ник>" to sender
+			stop
+		if {wl::*} contains arg-2:
+			send "&e%arg-2% уже в списке: &f%{wl::*}%" to sender
+		else:
+			add arg-2 to {wl::*}
+			send "&aДобавлен %arg-2%! Список: &f%{wl::*}%" to sender
+	if arg-1 is "check":
+		if arg-2 is in {wl::*}:
+			send "&a%arg-2% есть в вайтлисте!" to sender
+		else:
+			send "&c%arg-2% нет в вайтлисте!" to sender`,
+      en: `# Whitelist command using contains, doesn't contain, is in, and sender
+command /wl <text> [text]:
+	executable by: players and console
+	if arg-1 is "add":
+		if arg-2 is not set:
+			send "&cUsage: /wl add <name>" to sender
+			stop
+		if {wl::*} contains arg-2:
+			send "&e%arg-2% is already listed: &f%{wl::*}%" to sender
+		else:
+			add arg-2 to {wl::*}
+			send "&aAdded %arg-2%! List: &f%{wl::*}%" to sender
+	if arg-1 is "check":
+		if arg-2 is in {wl::*}:
+			send "&a%arg-2% is whitelisted!" to sender
+		else:
+			send "&c%arg-2% is not whitelisted!" to sender`
+    },
+    since: "0.6.8", related: ["list-operations","loop-sorted","cond-shorthands"]
   },
   {
     id: "cond-text-match", category: "conditions",
@@ -7123,6 +7247,222 @@ on join:
 		text "&b🕒 %client_time_sec%  &7(%client_date%)" at 8 8 anchor top_right shadow`
     },
     since: "1.2.9", related: ["struct-command", "hud-create"]
+  },
+  {
+    id: "cond-shorthands", category: "conditions",
+    name: { ru: "Сокращения условий, группировка и sender", en: "Condition shorthands, grouping & sender" },
+    syntax: [
+      "if {a} and {b} is not set:   |   if {a}, {b} and {c} are not set:",
+      "if {a} or {b} is set:   |   if {a} and {b} > 0:   |   if {a} and {b} is \"ok\":",
+      "doesn't have / does not have   |   doesn't contain / does not contain",
+      "isn't / is not   |   aren't / are not   |   hasn't / has not   |   didn't / did not   |   can't / cannot",
+      "if player contains <item>:   |   if player doesn't contain <item>:",
+      "sender / %sender% / sender's <prop>   (игроки и консоль в командах)"
+    ],
+    desc: {
+      ru: "Удобные сокращения и естественный синтаксис **v1.3.3**:\n• **Группировка левой части:** вместо `if {var} is not set and {var2} is not set:` пишите коротко `if {var} and {var2} is not set:` или `if {a}, {b} and {c} are not set:` (работает с `is [not] set`, `is [not] empty`, `is [not] in {list::*}`, `contains`, `>`, `<`, `>=`, `<=`, `is`).\n• **Английские сокращения (работают ОБА варианта — полный и короткий):** `doesn't have` / `does not have`, `doesn't contain` / `does not contain`, `don't have`, `don't contain`, `isn't` / `is not`, `aren't` / `are not`, `hasn't` / `has not`, `didn't` / `did not`, `can't` / `cannot`.\n• **Инвентарь через `contains`:** `if player doesn't contain diamond:` и `if player does not contain diamond:` работают как синоним `has` / `doesn't have`.\n• **Исправленный `sender`:** работает везде в командах как полный аналог `player` — в `send`, `if sender has permission`, `if sender is op`, `sender's world`, `%sender%`, включая выполнение из консоли сервера без ошибок.",
+      en: "Natural shorthands and grouped conditions introduced in **v1.3.3**:\n• **Grouped left-hand checks:** instead of `if {var} is not set and {var2} is not set:`, write `if {var} and {var2} is not set:` or `if {a}, {b} and {c} are not set:` (works with `is [not] set`, `is [not] empty`, `is [not] in {list::*}`, `contains`, `>`, `<`, `>=`, `<=`, `is`).\n• **English contractions (BOTH full and contracted forms work):** `doesn't have` / `does not have`, `doesn't contain` / `does not contain`, `don't have`, `don't contain`, `isn't` / `is not`, `aren't` / `are not`, `hasn't` / `has not`, `didn't` / `did not`, `can't` / `cannot`.\n• **Inventory `contains` alias:** `if player doesn't contain diamond:` and `if player does not contain diamond:` act as inventory checks alongside `has` / `doesn't have`.\n• **Fixed `sender`:** works everywhere in commands as a drop-in alias for `player` — in `send`, `if sender has permission`, `if sender is op`, `sender's world`, `%sender%`, including console execution without errors."
+    },
+    example: {
+      ru: `# Группировка нескольких переменных + сокращения + sender из консоли и от игрока
+command /reward [text] [number]:
+	executable by: players and console
+	if sender isn't op and sender doesn't have permission "server.reward":
+		send "&cНет прав, %sender%!" to sender
+		stop
+	if arg-1 and arg-2 is not set:
+		send "&eИспользование: /reward <игрок> <монеты>" to sender
+		stop
+	if {bonus::%arg-1%} and {vip::%arg-1%} are not set:
+		send "&7Выдаётся базовая награда для %arg-1%" to sender
+	add arg-2 to {coins::%arg-1%}
+	send "&a%sender% выдал %arg-2% монет игроку %arg-1%!" to sender
+
+# Проверка инвентаря через doesn't contain / does not have (оба варианта работают!)
+command /craftkey:
+	if player doesn't contain diamond:
+		send "&cНужен хотя бы 1 алмаз в инвентаре!" to player
+		stop
+	if player doesn't have gold_ingot:
+		send "&cНужен золотой слиток!" to player
+		stop
+	send "&aКлюч успешно создан!" to player`,
+      en: `# Grouped variable checks + contractions + console-safe sender
+command /reward [text] [number]:
+	executable by: players and console
+	if sender isn't op and sender doesn't have permission "server.reward":
+		send "&cNo permission, %sender%!" to sender
+		stop
+	if arg-1 and arg-2 is not set:
+		send "&eUsage: /reward <player> <coins>" to sender
+		stop
+	if {bonus::%arg-1%} and {vip::%arg-1%} are not set:
+		send "&7Granting base reward to %arg-1%" to sender
+	add arg-2 to {coins::%arg-1%}
+	send "&a%sender% gave %arg-2% coins to %arg-1%!" to sender
+
+# Inventory check using doesn't contain / doesn't have (both full and short work!)
+command /craftkey:
+	if player doesn't contain diamond:
+		send "&cYou need at least 1 diamond in your inventory!" to player
+		stop
+	if player doesn't have gold_ingot:
+		send "&cYou also need a gold ingot!" to player
+		stop
+	send "&aKey crafted!" to player`
+    },
+    since: "1.3.3", related: ["cond-var-set","cond-and","list-conditions","struct-command"]
+  },
+  {
+    id: "vanilla-ui-replace", category: "screen",
+    name: { ru: "Замена ванильных меню (ESC, Чат, TAB) и open vanilla", en: "Vanilla UI Replacement (ESC, Chat, TAB) & open vanilla" },
+    syntax: [
+      "on open pause:   |   on open chat:   |   on open inventory:   |   on open tab:",
+      "on close tab:   |   on tab close:",
+      "open vanilla <pause|options|controls|video|sound|chat|inventory|advancements|disconnect> [for <target>]",
+      "button \"Options\" ... run \"vanilla:options\"   |   run \"vanilla:disconnect\"",
+      "hide vanilla tab|player_list|chat [for <target>]"
+    ],
+    desc: {
+      ru: "Полная замена ванильных интерфейсов Minecraft на собственные экраны и HUD (**v1.3.3**):\n• **ESC (пауза):** `on open pause:` + `cancel event` открывает ваше меню паузы. Кнопки `run \"vanilla:options\"`, `run \"vanilla:controls\"`, `run \"vanilla:video\"`, `run \"vanilla:sound\"`, `run \"vanilla:disconnect\"` (или серверный эффект `open vanilla options for player`) открывают нужные ванильные подменю напрямую, обходя перехват.\n• **Чат (T / `/`):** `on open chat:` + `cancel event` открывает кастомный чат с `input` и отправкой через `make player say <expr>` (поддерживает и `/команды`), а `hide vanilla chat` скрывает ванильную ленту чата.\n• **TAB (список игроков):** `on open tab:` + `cancel event` скрывает ванильный TAB и показывает ваш HUD; `on close tab:` убирает его при отпускании клавиши.\n• **Studio GUI/HUD Editor:** в панели палитры есть переключатель **Замена: Нет / ESC / Chat / Inv / TAB** и кнопка **+ Шаблон**, создающая готовый макет с нужной обёрткой `on open ...: cancel event`.",
+      en: "Replace Minecraft's built-in screens and overlays with your own custom GUIs and HUDs (**v1.3.3**):\n• **ESC Pause Menu:** `on open pause:` + `cancel event` opens your custom pause screen. Buttons using `run \"vanilla:options\"`, `run \"vanilla:controls\"`, `run \"vanilla:video\"`, `run \"vanilla:sound\"`, `run \"vanilla:disconnect\"` (or the effect `open vanilla options for player`) open vanilla sub-screens cleanly while bypassing interception.\n• **Chat (T / `/`):** `on open chat:` + `cancel event` opens a custom chat screen with an `input` box and `make player say <expr>` (also executes `/commands`), while `hide vanilla chat` hides the default chat overlay.\n• **TAB Player List:** `on open tab:` + `cancel event` suppresses the vanilla TAB list and creates your custom HUD; `on close tab:` removes it on key release.\n• **Studio GUI/HUD Editor:** the Palette panel includes a **Replace: None / ESC / Chat / Inv / TAB** toggle and a **+ Preset** button that generates a ready-to-edit replacement template."
+    },
+    example: {
+      ru: `# 1. Кастомный чат на клавишу T с отправкой сообщений и команд
+function SendCustomChat(p: player):
+	set {-msg} to value of screen element "chat_in" of p
+	if {-msg} is set and {-msg} is not empty:
+		make p say {-msg}
+	close screen for p
+
+on open chat:
+	cancel event
+	open screen "Кастомный чат" to player dim false:
+		box at 12 -14 size 280x34 anchor bottom_left color #E60B1220 border #38BDF8 radius 6
+		input "" id "chat_in" at 18 -21 size 204x20 anchor bottom_left placeholder "Напишите сообщение..."
+		button "Отпр." at 228 -21 size 56x20 anchor bottom_left run function SendCustomChat(player)
+
+# 2. Открыть ванильные настройки видео командой
+command /video:
+	open vanilla video for player`,
+      en: `# 1. Custom chat screen on T key with message & /command dispatch
+function SendCustomChat(p: player):
+	set {-msg} to value of screen element "chat_in" of p
+	if {-msg} is set and {-msg} is not empty:
+		make p say {-msg}
+	close screen for p
+
+on open chat:
+	cancel event
+	open screen "Custom Chat" to player dim false:
+		box at 12 -14 size 280x34 anchor bottom_left color #E60B1220 border #38BDF8 radius 6
+		input "" id "chat_in" at 18 -21 size 204x20 anchor bottom_left placeholder "Type a message..."
+		button "Send" at 228 -21 size 56x20 anchor bottom_left run function SendCustomChat(player)
+
+# 2. Open vanilla video settings directly via command
+command /video:
+	open vanilla video for player`
+    },
+    since: "1.3.3", related: ["event-open","eff-open-screen","hud-vanilla"]
+  },
+  {
+    id: "gui-rich-colors", category: "screen",
+    name: { ru: "Цвета HEX, RGB и & в кастомных шрифтах (.ttf/.otf)", en: "HEX, RGB & & colors in custom fonts (.ttf/.otf)" },
+    syntax: [
+      "&#RRGGBBТекст   |   <#RRGGBB>Текст   |   &x&R&R&G&G&B&BТекст",
+      "<rgb(255,120,40)>Текст   |   &rgb(255,120,40)Текст",
+      "&0..&f  &l (жирный)  &o (курсив)  &n (подчёрк.)  &m (зачёрк.)  &r (сброс)"
+    ],
+    desc: {
+      ru: "Полноценная поддержка встроенных цветовых тегов и стилей в **кастомных `.ttf`/`.otf` шрифтах**, ванильных шрифтах, HUD, 3D-экранах и чате (**v1.3.3**):\n• **HEX-цвета:** `&#38BDF8`, `<#FF55AA>` или `&x&3&8&B&D&F&8`.\n• **RGB-цвета:** `<rgb(56,189,248)>` или `&rgb(255, 200, 0)`.\n• **Коды `&` и стили:** `&0..&f`, `&l` (жирный), `&o` (курсив), `&n` (подчёркивание), `&m` (зачёркивание), `&r` (сброс к базовому цвету элемента).\n• Сам тег при рендере **невидим** и меняет цвет всего текста после него — можно красить отдельные слова разными HEX/RGB оттенками в одной строке!\n• **В палитре Studio GUI/HUD Editor** появились кнопки **HEX** (копирует `&#RRGGBB`), **RGB** (копирует `<rgb(R,G,B)>`) и **+Текст** (вставляет тег прямо в текст выбранного элемента).",
+      en: "Full inline color & style tag support inside **custom `.ttf`/`.otf` fonts**, vanilla fonts, HUDs, 3D World Screens, and chat (**v1.3.3**):\n• **HEX colors:** `&#38BDF8`, `<#FF55AA>`, or `&x&3&8&B&D&F&8`.\n• **RGB colors:** `<rgb(56,189,248)>` or `&rgb(255, 200, 0)`.\n• **Classic `&` codes & styles:** `&0..&f`, `&l` (bold), `&o` (italic), `&n` (underline), `&m` (strikethrough), `&r` (reset to base color).\n• Tags are **invisible** when rendered and color all following text — mix multiple HEX & RGB shades inside a single custom-font line!\n• **Studio GUI/HUD Color Picker** now includes **HEX** (copies `&#RRGGBB`), **RGB** (copies `<rgb(R,G,B)>`), and **+Text** (inserts the tag straight into the selected node's text)."
+    },
+    example: {
+      ru: `# Несколько HEX, RGB и &-цветов в одном элементе с кастомным TTF-шрифтом
+command /banner:
+	open screen "Профиль" to player:
+		box at 0 0 size 240x90 anchor center color #E60E1525 border #38BDF8 radius 8
+		text "&#38BDF8&lИГРОК: <rgb(255,215,90)>%player% &r· <#4ADE80>ОНЛАЙН" at 0 -16 anchor center font "fonts/montserrat.ttf" font_size 14 shadow
+		text "<rgb(148,163,184)>Баланс: &#FACC15%{coins::%player%}% ⛁ &r| &c❤ %health%" at 0 12 anchor center font "fonts/montserrat.ttf" font_size 11 shadow
+
+# Те же HEX и RGB теги работают и в чате
+command /colortest:
+	send "&#FF6B6BПривет, <rgb(56,189,248)>%player%&r! <#4ADE80>HEX и RGB работают везде!" to player`,
+      en: `# Multiple HEX, RGB & &-colors inside one custom TTF font element
+command /banner:
+	open screen "Profile" to player:
+		box at 0 0 size 240x90 anchor center color #E60E1525 border #38BDF8 radius 8
+		text "&#38BDF8&lPLAYER: <rgb(255,215,90)>%player% &r· <#4ADE80>ONLINE" at 0 -16 anchor center font "fonts/montserrat.ttf" font_size 14 shadow
+		text "<rgb(148,163,184)>Coins: &#FACC15%{coins::%player%}% &r| &c❤ %health%" at 0 12 anchor center font "fonts/montserrat.ttf" font_size 11 shadow
+
+# The exact same HEX and RGB tags also work in chat
+command /colortest:
+	send "&#FF6B6BHello, <rgb(56,189,248)>%player%&r! <#4ADE80>HEX & RGB work everywhere!" to player`
+    },
+    since: "1.3.3", related: ["eff-open-screen","hud-create","eff-send"]
+  },
+  {
+    id: "cond-animations", category: "conditions",
+    name: { ru: "Проверки анимаций (PlayerAnimator и GeckoLib)", en: "Animation Conditions (PlayerAnimator & GeckoLib)" },
+    syntax: [
+      "if [player] animation \"<id>\" exists:   |   does not exist / doesn't exist",
+      "if <player> is [not] playing [player] animation [\"<id>\"]:   |   has [not] [player] animation \"<id>\"",
+      "if [player] animation [\"<id>\"] of <player> is playing | has started | has finished | has ended:",
+      "if <entity> is [not] playing [geo] animation [\"<name>\"]:   |   has [geo] animation \"<name>\"",
+      "if [geo] animation [\"<name>\"] of <entity> is playing | has started | has finished:",
+      "if block at <loc> | targeted block is [not] playing [geo] animation [\"<name>\"]:   |   has [geo] animation \"<name>\"",
+      "if <player>'s tool|offhand is [not] playing [geo] animation [\"<name>\"]:   |   has [geo] animation \"<name>\"",
+      "current animation of <player | entity | block at loc | player's tool>   |   player's animation"
+    ],
+    desc: {
+      ru: "Полный набор условий и выражений для контроля состояния анимаций (**v1.3.3**):\n• **Игрок (PlayerAnimator):** проверка существования файла анимации (`animation \"wave\" exists`), играет ли сейчас любая или конкретная анимация (`player is playing animation \"wave\"`), была ли начата (`animation \"wave\" of player has started`) и завершилась ли (`animation \"wave\" of player has finished` / `has ended`, с учётом скорости `speed` и автоперехода `nextAnimation`).\n• **Сущности GeckoLib:** `targeted entity is playing geo animation \"attack\"`, `has geo animation \"roar\"`, `animation \"roar\" of last spawned entity has finished`.\n• **Блоки GeckoLib:** `targeted block is playing animation \"open\"`, `block at {door} has geo animation \"close\"`, `animation \"open\" of block at {door} has finished`.\n• **Предметы GeckoLib:** `player's tool is playing animation \"reload\"`, `player's tool has geo animation \"shoot\"`, `item animation \"reload\" of player has finished`.\n• **Выражение текущей анимации:** `current animation of player` (или `player's animation`, `current animation of targeted entity`, `current animation of targeted block`, `current animation of player's tool`) возвращает ID активной анимации или `\"none\"`.",
+      en: "Complete condition & expression suite for checking animation states (**v1.3.3**):\n• **Player (PlayerAnimator):** check if an animation file exists (`animation \"wave\" exists`), whether any or a specific animation is playing (`player is playing animation \"wave\"`), has started (`animation \"wave\" of player has started`), or has finished (`animation \"wave\" of player has finished` / `has ended`, accounting for `speed` and `nextAnimation`).\n• **GeckoLib Entities:** `targeted entity is playing geo animation \"attack\"`, `has geo animation \"roar\"`, `animation \"roar\" of last spawned entity has finished`.\n• **GeckoLib Blocks:** `targeted block is playing animation \"open\"`, `block at {door} has geo animation \"close\"`, `animation \"open\" of block at {door} has finished`.\n• **GeckoLib Items:** `player's tool is playing animation \"reload\"`, `player's tool has geo animation \"shoot\"`, `item animation \"reload\" of player has finished`.\n• **Current animation expression:** `current animation of player` (or `player's animation`, `current animation of targeted entity`, `current animation of targeted block`, `current animation of player's tool`) returns the active animation ID or `\"none\"`."
+    },
+    example: {
+      ru: `# 1. Игрок (PlayerAnimator): проверка существования, проигрывания и окончания
+command /emote <text>:
+	if player animation arg-1 doesn't exist:
+		send "&cАнимация '%arg-1%' не найдена в resources!" to player
+		stop
+	if player is playing animation:
+		send "&eУже играет: %player's animation%" to player
+		stop
+	play player animation arg-1 on player
+	wait 2 seconds
+	if animation arg-1 of player has finished:
+		send "&aАнимация %arg-1% завершена!" to player
+
+# 2. GeckoLib сущность, блок и предмет в руке
+command /checkgeo:
+	if targeted entity has geo animation "roar" and targeted entity isn't playing geo animation "roar":
+		play entity animation "roar" on targeted entity once
+	if targeted block has geo animation "open" and animation "open" of targeted block has finished:
+		send "&aДверь полностью открыта!" to player
+	if player's tool is playing animation "reload":
+		send "&7Перезарядка ещё идёт..." to player`,
+      en: `# 1. Player (PlayerAnimator): check existence, active playback & completion
+command /emote <text>:
+	if player animation arg-1 doesn't exist:
+		send "&cAnimation '%arg-1%' was not found in resources!" to player
+		stop
+	if player is playing animation:
+		send "&eAlready playing: %player's animation%" to player
+		stop
+	play player animation arg-1 on player
+	wait 2 seconds
+	if animation arg-1 of player has finished:
+		send "&aAnimation %arg-1% finished!" to player
+
+# 2. GeckoLib entity, block & held item checks
+command /checkgeo:
+	if targeted entity has geo animation "roar" and targeted entity isn't playing geo animation "roar":
+		play entity animation "roar" on targeted entity once
+	if targeted block has geo animation "open" and animation "open" of targeted block has finished:
+		send "&aDoor is fully open!" to player
+	if player's tool is playing animation "reload":
+		send "&7Reload still in progress..." to player`
+    },
+    since: "1.3.3", related: ["eff-player-animation","eff-geo-entity","eff-geo-item-block","studio-anim-editor"]
   }
   ]
 };

@@ -471,17 +471,19 @@ public final class ScriptLoader {
         }
     }
 
-    /** Сервер запущен (мир загружен, переменные прочитаны): "on load:" всех включённых скриптов. */
+    /** Сервер запущен (мир загружен, переменные прочитаны): "on load:" и "on server start:" всех включённых скриптов. */
     public static void onServerStarted(MinecraftServer server) {
         LuckPermsLink.logPresence();
         LuckPermsLink.publishNodes(commandNodes());
         com.scriptcraft.command.EffectCommands.hookChat();
         fireScriptEvent(ScriptEvent.LOAD, f -> true, server);
+        fireScriptEvent(ScriptEvent.SERVER_START, f -> true, server);
         InputSync.sync(server);
     }
 
-    /** Сервер останавливается (игроки ещё на месте, переменные ещё не сохранены): "on unload:" всех скриптов. */
+    /** Сервер останавливается (игроки ещё на месте, переменные ещё не сохранены): "on server stop:" и "on unload:". */
     public static void onServerStopping(MinecraftServer server) {
+        fireScriptEvent(ScriptEvent.SERVER_STOP, f -> true, server);
         fireScriptEvent(ScriptEvent.UNLOAD, f -> true, server);
     }
 

@@ -542,7 +542,7 @@ public final class Effects {
 
         @Override
         public void execute(ExecutionContext ctx) {
-            Component message = Component.literal(Expression.toText(textExpr.evaluate(ctx)));
+            Component message = com.scriptcraft.util.TextFormat.format(Expression.toText(textExpr.evaluate(ctx)));
             if (target instanceof Target.Self && ctx.player() == null && ctx.source() != null) {
                 ctx.source().sendSuccess(() -> message, false);
                 return;
@@ -1421,14 +1421,23 @@ public final class Effects {
         }
     }
 
-    /** make player say "текст" — сообщение в чат от имени игрока. */
-    public record Say(Target target, String text) implements Action {
+    /** make player say "текст"/<выражение> — сообщение в чат от имени игрока (или команда, если начинается с /). */
+    public record Say(Target target, Expression textExpr) implements Action {
+        public Say(Target target, String text) {
+            this(target, new Expression.Text(text));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            String body = ctx.format(text);
+            String body = Expression.toText(textExpr.evaluate(ctx));
+            if (body == null || body.isBlank() || "<none>".equals(body)) return;
             for (ServerPlayer p : target.resolve(ctx)) {
-                Component line = Component.translatable("chat.type.text", p.getDisplayName(), Component.literal(body));
-                ctx.server().getPlayerList().broadcastSystemMessage(line, false);
+                if (body.startsWith("/") && body.length() > 1) {
+                    ctx.server().getCommands().performPrefixedCommand(p.createCommandSourceStack(), body.substring(1));
+                } else {
+                    Component line = Component.translatable("chat.type.text", p.getDisplayName(), com.scriptcraft.util.TextFormat.format(body));
+                    ctx.server().getPlayerList().broadcastSystemMessage(line, false);
+                }
             }
         }
     }
@@ -2868,6 +2877,7 @@ public final class Effects {
             }
             List<ServerPlayer> audience = viewers == null ? null : viewers.resolve(ctx);
             for (ServerPlayer subject : animated) {
+                AnimationStateTracker.onPlayerPlay(subject.getUUID(), animId, spd);
                 com.scriptcraft.network.PlayerAnimPacket pkt = com.scriptcraft.network.PlayerAnimPacket.playWithMode(
                         subject.getUUID(), animId, vm, spd, fade);
                 if (audience != null) {
@@ -2899,6 +2909,7 @@ public final class Effects {
             }
             List<ServerPlayer> audience = viewers == null ? null : viewers.resolve(ctx);
             for (ServerPlayer subject : animated) {
+                AnimationStateTracker.onPlayerStop(subject.getUUID());
                 com.scriptcraft.network.PlayerAnimPacket pkt = com.scriptcraft.network.PlayerAnimPacket.stop(
                         subject.getUUID(), fade);
                 if (audience != null) {
@@ -3144,8 +3155,14 @@ public final class Effects {
             for (Entity e : target.resolve(ctx)) {
                 if (e instanceof com.scriptcraft.entity.ScriptGeoEntity geo) {
                     switch (op) {
-                        case "play" -> geo.playAnimation(txt, loopMode, spd);
-                        case "stop" -> geo.stopAnimation();
+                        case "play" -> {
+                            geo.playAnimation(txt, loopMode, spd);
+                            AnimationStateTracker.onGeoEntityPlay(geo.getUUID(), geo.getAnimFilePath(), txt, loopMode, spd);
+                        }
+                        case "stop" -> {
+                            geo.stopAnimation();
+                            AnimationStateTracker.onGeoEntityStop(geo.getUUID());
+                        }
                         case "texture" -> geo.setTexturePath(txt);
                         case "scale" -> geo.setGeoScale((float) number(value, ctx));
                         default -> {
@@ -3173,6 +3190,7 @@ public final class Effects {
                     ? (ctx.player() == null ? List.of() : List.of(ctx.player()))
                     : target.resolve(ctx);
             for (ServerPlayer p : players) {
+                AnimationStateTracker.onGeoItemPlay(p, offhand, anim, loopMode, spd);
                 var pkt = com.scriptcraft.network.GeoSyncPacket.itemAnim(p.getUUID(), offhand, anim, loopMode, spd, viewMode);
                 if (viewMode == com.scriptcraft.network.GeoSyncPacket.VIEW_FIRST_PERSON) {
                     com.scriptcraft.network.ModNetwork.sendTo(p, pkt);
@@ -3221,6 +3239,7 @@ public final class Effects {
             if (level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe) {
                 sbe.triggerAnimation(anim, loopMode, spd);
             }
+            AnimationStateTracker.onGeoBlockPlay(level, pos, anim, loopMode, spd);
             var pkt = com.scriptcraft.network.GeoSyncPacket.blockAnim(pos, anim, loopMode, spd);
             for (ServerPlayer viewer : level.players()) {
                 if (viewer.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 96.0 * 96.0) {
@@ -4409,6 +4428,18 @@ public final class Effects {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /** open vanilla pause|options|controls|video|sound|chat|inventory|advancements|disconnect [for <цель>]. */
+    public record OpenVanillaMenu(Target target, Expression menuExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String menu = Expression.toText(menuExpr.evaluate(ctx)).strip();
+            if (menu.isEmpty() || "<none>".equals(menu)) return;
+            for (ServerPlayer p : target.resolve(ctx)) {
+                com.scriptcraft.network.ModNetwork.sendTo(p, new com.scriptcraft.network.OpenVanillaMenuPacket(menu));
             }
         }
     }
