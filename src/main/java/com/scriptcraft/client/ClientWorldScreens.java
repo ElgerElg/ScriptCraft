@@ -468,90 +468,15 @@ public final class ClientWorldScreens {
             RenderSystem.setShaderColor(1f, 1f, 1f, effAlpha);
         }
 
-        if (el instanceof ButtonElement btn) {
-            ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(btn);
-            boolean isNvg = ScreenMeta.isNanoVg(btn);
-            int baseCol = el.layout().color();
-            if ((baseCol >>> 24) == 0) baseCol = 0xEE1E293B;
-            if (isNvg) {
-                NanoVgEngine.drawNanoButton(gg, Math.round(x), Math.round(y), Math.round(w), Math.round(h), baseCol, bs, hover > 0.45f, false);
-            } else if (bs != null) {
-                ElementRenderer.renderBoxStyle(gg, bs, Math.round(x), Math.round(y), Math.round(w), Math.round(h), baseCol, hover > 0.45f);
-            } else {
-                int fillCol = hover > 0.05f ? brighten(baseCol, 0.16f * hover) : baseCol;
-                int borderCol = hover > 0.05f ? 0xFF38BDF8 : 0x6694A3B8;
-                NanoVgEngine.nvgFillRoundedSolid(gg, x, y, w, h, 5f, fillCol);
-                gg.pose().translate(0f, 0f, 0.15f);
-                NanoVgEngine.nvgStrokeRoundedRect(gg, x, y, w, h, 5f, 1.0f, borderCol, borderCol);
-            }
-            gg.pose().translate(0f, 0f, 0.35f);
-            String btnFont = ScreenMeta.fontName(btn);
-            int fSize = ScreenMeta.fontSize(btn);
-            int tw = NanoVgEngine.measureWidth(font, btnFont, fSize, btn.label());
-            int lh = NanoVgEngine.lineHeight(font, btnFont, fSize);
-            NanoVgEngine.drawTextLine(gg, font, btnFont, fSize, btn.label(),
-                    Math.round(x + (w - tw) * 0.5f), Math.round(y + (h - lh) * 0.5f), 0xFFFFFFFF, true);
-            return;
-        }
-
-        if (el instanceof ToggleElement tg) {
-            int pillCol = tg.value() ? 0xFF10B981 : 0xFF334155;
-            NanoVgEngine.nvgFillRoundedSolid(gg, x, y + (h - 12f) * 0.5f, 24f, 12f, 6f, pillCol);
-            gg.pose().translate(0f, 0f, 0.25f);
-            float knobX = tg.value() ? (x + 13f) : (x + 2f);
-            NanoVgEngine.nvgFillRoundedSolid(gg, knobX, y + (h - 8f) * 0.5f, 8f, 8f, 4f, 0xFFFFFFFF);
-            if (!tg.label().isEmpty()) {
-                gg.drawString(font, tg.label(), Math.round(x + 29f), Math.round(y + (h - 8f) * 0.5f), 0xFFFFFFFF, true);
-            }
-            return;
-        }
-
-        if (el instanceof SliderElement sl) {
-            NanoVgEngine.nvgFillRoundedSolid(gg, x, y + h * 0.5f - 3f, w, 6f, 3f, 0xFF1E293B);
-            float ratio = (float) Mth.clamp((sl.value() - sl.min()) / Math.max(0.0001, sl.max() - sl.min()), 0.0, 1.0);
-            int fillCol = el.layout().color() != 0 ? el.layout().color() : 0xFF38BDF8;
-            gg.pose().translate(0f, 0f, 0.15f);
-            if (ratio > 0.01f) {
-                NanoVgEngine.nvgFillRoundedSolid(gg, x, y + h * 0.5f - 3f, w * ratio, 6f, 3f, fillCol);
-            }
-            gg.pose().translate(0f, 0f, 0.20f);
-            NanoVgEngine.nvgFillRoundedSolid(gg, x + w * ratio - 4f, y + h * 0.5f - 6f, 8f, 12f, 4f, 0xFFFFFFFF);
-            if (!sl.label().isEmpty()) {
-                gg.drawString(font, sl.label(), Math.round(x), Math.round(y - 9f), 0xFFE2E8F0, true);
-            }
-            return;
-        }
-
-        if (el instanceof InputElement in) {
-            NanoVgEngine.nvgFillRoundedSolid(gg, x, y, w, h, 4f, 0xDD0F172A);
-            gg.pose().translate(0f, 0f, 0.15f);
-            NanoVgEngine.nvgStrokeRoundedRect(gg, x, y, w, h, 4f, 1.0f, 0xFF475569, 0xFF475569);
-            gg.pose().translate(0f, 0f, 0.25f);
-            String shown = in.value().isEmpty() ? in.placeholder() : in.value();
-            int col = in.value().isEmpty() ? 0xFF64748B : 0xFFF1F5F9;
-            String inFont = ScreenMeta.fontName(in);
-            int effSize = ScreenMeta.fontSize(in);
-            byte ha = ScreenMeta.hAlign(in) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : ScreenMeta.hAlign(in);
-            byte va = ScreenMeta.vAlign(in) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(in);
-            NanoVgEngine.drawAlignedText(gg, font, inFont, effSize, shown, Math.round(x + 5f), Math.round(y),
-                    Math.max(4, Math.round(w - 10f)), Math.round(h), ha, va, ScreenMeta.wrapWidth(in), col, false);
-            return;
-        }
-
-        if (el instanceof SlotElement slot) {
-            ResourceLocation rl = ResourceLocation.tryParse(slot.value());
-            if (rl != null) {
-                Item item = ForgeRegistries.ITEMS.getValue(rl);
-                if (item != null) {
-                    gg.renderItem(new ItemStack(item, Math.max(1, slot.count())), Math.round(x), Math.round(y));
-                }
-            }
-            return;
-        }
-
-        // Все остальные элементы (NanoVG box с градиентами/тенями/скруглением, Text со шрифтами, Bar, Image, List, Entity)
-        // рисуются единым движком ElementRenderer!
+        // Все элементы 3D-экрана (Button, Toggle, Slider, Input, Slot, Box, Text, Bar, Image, List, Entity)
+        // рисуются единым движком ElementRenderer — строго соблюдая выбранный дизайн (Ванила по умолчанию или NanoVG)!
         ElementRenderer.render(gg, font, el, resW, resH, mx, my);
+        String hoverAnim = ScreenMeta.hoverAnim(el);
+        String idleAnim = ScreenMeta.idleAnim(el);
+        if (!hoverAnim.isEmpty() || !idleAnim.isEmpty()) {
+            UiAnimEngine.drawPostOverlay(gg, hoverAnim, idleAnim, ScreenMeta.isNanoVg(el),
+                    Math.round(x), Math.round(y), Math.round(w), Math.round(h), el.layout().color(), uiTr, nowNs);
+        }
     }
 
     private static float parseFloatSafe(String s, float fallback) {

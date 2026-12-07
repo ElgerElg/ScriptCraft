@@ -590,10 +590,10 @@ public final class NanoVgEngine {
                     xb.put(0, curX + mcFont.width(String.valueOf(c)) * bf.supersample);
                     continue;
                 }
-                buf.vertex(mat, q.x0() * invSup, q.y0() * invSup, 0f).uv(q.s0(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
-                buf.vertex(mat, q.x0() * invSup, q.y1() * invSup, 0f).uv(q.s0(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
-                buf.vertex(mat, q.x1() * invSup, q.y1() * invSup, 0f).uv(q.s1(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
-                buf.vertex(mat, q.x1() * invSup, q.y0() * invSup, 0f).uv(q.s1(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
+                buf.vertex(mat, q.x0() * invSup, q.y0() * invSup, 0.03f).uv(q.s0(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
+                buf.vertex(mat, q.x0() * invSup, q.y1() * invSup, 0.03f).uv(q.s0(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
+                buf.vertex(mat, q.x1() * invSup, q.y1() * invSup, 0.03f).uv(q.s1(), q.t1() + vOff).color(ir, ig, ib, ia).endVertex();
+                buf.vertex(mat, q.x1() * invSup, q.y0() * invSup, 0.03f).uv(q.s1(), q.t0() + vOff).color(ir, ig, ib, ia).endVertex();
             }
         }
         tess.end();
@@ -940,27 +940,31 @@ public final class NanoVgEngine {
                                    int borderW, int radius, boolean shadow, boolean blur) {
         float r = radius > 0 ? Math.min(radius, Math.min(w, h) * 0.5f)
                 : Math.min(9f, Math.max(4f, Math.min(w, h) * 0.16f));
-        if (shadow) {
-            nvgDropShadow(g, x, y, w, h, r, 6.5f, 2.5f, 0x68000000);
-        } else {
-            nvgDropShadow(g, x, y, w, h, r, 3.5f, 1.5f, 0x34000000);
-        }
-        if (blur) {
-            nvgFillRoundedSolid(g, x - 1f, y - 1f, w + 2f, h + 2f, r + 1f, 0x360F172A);
-        }
-        int c1 = ensureAlpha(color1, 0xE60F172A);
-        int c2 = color2 != 0 ? ensureAlpha(color2, c1) : darken(c1, 18);
-        nvgFillRoundedGradient(g, x, y, w, h, r, c1, c2, horiz);
+        boolean hasFill = (color1 >>> 24) > 0 || (color2 >>> 24) > 0;
+        if (hasFill) {
+            if (shadow) {
+                nvgDropShadow(g, x, y, w, h, r, 6.5f, 2.5f, 0x68000000);
+            } else if ((color1 >>> 24) >= 48) {
+                nvgDropShadow(g, x, y, w, h, r, 3.5f, 1.5f, 0x34000000);
+            }
+            if (blur) {
+                nvgFillRoundedSolid(g, x - 1f, y - 1f, w + 2f, h + 2f, r + 1f, 0x360F172A);
+            }
+            int c1 = (color1 >>> 24) > 0 ? color1 : color2;
+            int c2 = (color2 >>> 24) > 0 ? color2 : darken(c1, 18);
+            nvgFillRoundedGradient(g, x, y, w, h, r, c1, c2, horiz);
 
-        // Верхний стеклянный блик NanoVG
-        if (w > 12 && h > 8) {
-            float inset = Math.max(2f, r * 0.55f);
-            nvgFillRoundedGradient(g, x + inset, y + 1.0f, Math.max(2f, w - inset * 2f), 1.4f, 0.7f,
-                    blur ? 0x48FFFFFF : 0x2CFFFFFF, blur ? 0x48FFFFFF : 0x2CFFFFFF, true);
+            // Верхний стеклянный блик NanoVG (только если фон не прозрачный)
+            if ((c1 >>> 24) >= 48 && w > 12 && h > 8) {
+                float inset = Math.max(2f, r * 0.55f);
+                nvgFillRoundedGradient(g, x + inset, y + 1.0f, Math.max(2f, w - inset * 2f), 1.4f, 0.7f,
+                        blur ? 0x48FFFFFF : 0x2CFFFFFF, blur ? 0x48FFFFFF : 0x2CFFFFFF, true);
+            }
         }
-        int brd = borderCol != 0 ? ensureAlpha(borderCol, 0xFF38BDF8) : 0x4494A3B8;
-        float bw = borderCol != 0 ? Math.max(1f, borderW) : 1.0f;
-        nvgStrokeRoundedRect(g, x, y, w, h, r, bw, brighten(brd, 20), darken(brd, 16));
+        if ((borderCol >>> 24) > 0 && borderW > 0) {
+            float bw = Math.max(1f, borderW);
+            nvgStrokeRoundedRect(g, x, y, w, h, r, bw, brighten(borderCol, 20), darken(borderCol, 16));
+        }
     }
 
     /** Векторная кнопка NanoVG с учётом опционального кастомного BoxStyle. */
@@ -999,20 +1003,23 @@ public final class NanoVgEngine {
             nvgFillRoundedSolid(g, x + in, y + 1.1f, w - in * 2f, 1.2f, 0.6f, hovered ? 0x58FFFFFF : 0x36FFFFFF);
         }
 
-        int brdTop;
-        int brdBot;
-        float brdW = (bs != null && bs.border() != 0) ? Math.max(1f, bs.borderW()) : 1.1f;
-        if (disabled) {
-            brdTop = brdBot = 0xFF334155;
-        } else if (bs != null && bs.border() != 0) {
-            int bc = ensureAlpha(bs.border(), 0xFF60A5FA);
-            brdTop = hovered ? brighten(bc, 30) : bc;
-            brdBot = darken(brdTop, 20);
-        } else {
-            brdTop = hovered ? 0xCCFFFFFF : 0x66FFFFFF;
-            brdBot = hovered ? 0x66FFFFFF : 0x26FFFFFF;
+        boolean hideBorder = bs != null && (bs.borderW() == 0 || (bs.border() != 0 && (bs.border() >>> 24) == 0));
+        if (!hideBorder) {
+            int brdTop;
+            int brdBot;
+            float brdW = (bs != null && (bs.border() >>> 24) > 0) ? Math.max(1f, bs.borderW()) : 1.1f;
+            if (disabled) {
+                brdTop = brdBot = 0xFF334155;
+            } else if (bs != null && (bs.border() >>> 24) > 0) {
+                int bc = bs.border();
+                brdTop = hovered ? brighten(bc, 30) : bc;
+                brdBot = darken(brdTop, 20);
+            } else {
+                brdTop = hovered ? 0xCCFFFFFF : 0x66FFFFFF;
+                brdBot = hovered ? 0x66FFFFFF : 0x26FFFFFF;
+            }
+            nvgStrokeRoundedRect(g, x, y, w, h, r, brdW, brdTop, brdBot);
         }
-        nvgStrokeRoundedRect(g, x, y, w, h, r, brdW, brdTop, brdBot);
     }
 
     /** Векторное поле ввода NanoVG с мягким свечением фокуса. */
@@ -1023,19 +1030,24 @@ public final class NanoVgEngine {
                 : Math.min(6.5f, Math.max(3.5f, h * 0.32f));
         int accent = (accentColor & 0x00FFFFFF) == 0xFFFFFF || accentColor == 0 ? 0xFF38BDF8 : ensureAlpha(accentColor, 0xFF38BDF8);
 
-        if (focused) {
-            nvgDropShadow(g, x, y, w, h, r, 4.8f, 0.5f, (accent & 0x00FFFFFF) | 0x55000000);
-        } else {
-            nvgDropShadow(g, x, y, w, h, r, 3.0f, 1.2f, 0x40000000);
+        boolean transparentBg = bs != null && bs.bg() != 0 && (bs.bg() >>> 24) == 0;
+        if (!transparentBg) {
+            if (focused) {
+                nvgDropShadow(g, x, y, w, h, r, 4.8f, 0.5f, (accent & 0x00FFFFFF) | 0x55000000);
+            } else {
+                nvgDropShadow(g, x, y, w, h, r, 3.0f, 1.2f, 0x40000000);
+            }
+            int bg1 = (bs != null && (bs.bg() >>> 24) > 0) ? bs.bg() : 0xEE0B1120;
+            int bg2 = (bs != null && (bs.grad() >>> 24) > 0) ? bs.grad() : ((bs != null && (bs.bg() >>> 24) > 0) ? bg1 : 0xEE111A2E);
+            nvgFillRoundedGradient(g, x, y, w, h, r, bg1, bg2, bs != null && bs.horiz());
         }
 
-        int bg1 = (bs != null && bs.bg() != 0) ? bs.bg() : 0xEE0B1120;
-        int bg2 = (bs != null && bs.grad() != 0) ? bs.grad() : 0xEE111A2E;
-        nvgFillRoundedGradient(g, x, y, w, h, r, bg1, bg2, bs != null && bs.horiz());
-
-        int brd = focused ? accent : ((bs != null && bs.border() != 0) ? bs.border() : 0xFF3B4B66);
-        float bw = focused ? 1.4f : ((bs != null && bs.border() != 0) ? Math.max(1f, bs.borderW()) : 1.0f);
-        nvgStrokeRoundedRect(g, x, y, w, h, r, bw, brd, focused ? darken(brd, 12) : brd);
+        boolean hideBorder = bs != null && (bs.borderW() == 0 || (bs.border() != 0 && (bs.border() >>> 24) == 0));
+        if (!hideBorder) {
+            int brd = focused ? accent : ((bs != null && (bs.border() >>> 24) > 0) ? bs.border() : 0xFF3B4B66);
+            float bw = focused ? 1.4f : ((bs != null && (bs.border() >>> 24) > 0) ? Math.max(1f, bs.borderW()) : 1.0f);
+            nvgStrokeRoundedRect(g, x, y, w, h, r, bw, brd, focused ? darken(brd, 12) : brd);
+        }
     }
 
     /** Векторный слайдер NanoVG: скруглённая капсула трека, градиент заполнения и гладкий круглый ползунок с тенью. */
@@ -1046,12 +1058,18 @@ public final class NanoVgEngine {
         float cardR = (bs != null && bs.radius() > 0) ? bs.radius() : Math.min(7f, h * 0.35f);
 
         // Полупрозрачная векторная капсула подложки слайдера
-        int cardBg1 = (bs != null && bs.bg() != 0) ? bs.bg() : 0xCC0F172A;
-        int cardBg2 = (bs != null && bs.grad() != 0) ? bs.grad() : 0xCC172238;
-        nvgDropShadow(g, x, y, w, h, cardR, 3.2f, 1.2f, 0x3C000000);
-        nvgFillRoundedGradient(g, x, y, w, h, cardR, cardBg1, cardBg2, bs != null && bs.horiz());
-        int cardBrd = (bs != null && bs.border() != 0) ? bs.border() : (hovered ? (accent & 0x00FFFFFF) | 0xAA000000 : 0x663B4B66);
-        nvgStrokeRoundedRect(g, x, y, w, h, cardR, 1.0f, cardBrd, darken(cardBrd, 15));
+        boolean transparentBg = bs != null && bs.bg() != 0 && (bs.bg() >>> 24) == 0;
+        if (!transparentBg) {
+            int cardBg1 = (bs != null && (bs.bg() >>> 24) > 0) ? bs.bg() : 0xCC0F172A;
+            int cardBg2 = (bs != null && (bs.grad() >>> 24) > 0) ? bs.grad() : ((bs != null && (bs.bg() >>> 24) > 0) ? cardBg1 : 0xCC172238);
+            nvgDropShadow(g, x, y, w, h, cardR, 3.2f, 1.2f, 0x3C000000);
+            nvgFillRoundedGradient(g, x, y, w, h, cardR, cardBg1, cardBg2, bs != null && bs.horiz());
+        }
+        boolean hideBorder = bs != null && (bs.borderW() == 0 || (bs.border() != 0 && (bs.border() >>> 24) == 0));
+        if (!hideBorder) {
+            int cardBrd = (bs != null && (bs.border() >>> 24) > 0) ? bs.border() : (hovered ? (accent & 0x00FFFFFF) | 0xAA000000 : 0x663B4B66);
+            nvgStrokeRoundedRect(g, x, y, w, h, cardR, 1.0f, cardBrd, darken(cardBrd, 15));
+        }
 
         // Внутренняя полоса прогресса (pill track)
         float padX = 6f;
@@ -1083,13 +1101,19 @@ public final class NanoVgEngine {
                                           boolean checked, int accentColor, @Nullable ScreenMeta.BoxStyle bs, boolean hovered) {
         float r = (bs != null && bs.radius() > 0) ? bs.radius() : Math.min(7f, h * 0.35f);
         int accent = (accentColor & 0x00FFFFFF) == 0xFFFFFF || accentColor == 0 ? 0xFF10B981 : ensureAlpha(accentColor, 0xFF10B981);
-        int bg1 = (bs != null && bs.bg() != 0) ? bs.bg() : (hovered ? 0xD8162238 : 0xCC0F172A);
-        int bg2 = (bs != null && bs.grad() != 0) ? bs.grad() : (hovered ? 0xD80F172A : 0xCC0B1120);
-        nvgDropShadow(g, x, y, w, h, r, 3.2f, 1.2f, 0x3C000000);
-        nvgFillRoundedGradient(g, x, y, w, h, r, bg1, bg2, bs != null && bs.horiz());
-        int brd = (bs != null && bs.border() != 0) ? bs.border()
-                : (checked ? ((accent & 0x00FFFFFF) | 0x88000000) : (hovered ? 0xFF475569 : 0xFF334155));
-        nvgStrokeRoundedRect(g, x, y, w, h, r, 1.0f, brd, darken(brd, 16));
+        boolean transparentBg = bs != null && bs.bg() != 0 && (bs.bg() >>> 24) == 0;
+        if (!transparentBg) {
+            int bg1 = (bs != null && (bs.bg() >>> 24) > 0) ? bs.bg() : (hovered ? 0xD8162238 : 0xCC0F172A);
+            int bg2 = (bs != null && (bs.grad() >>> 24) > 0) ? bs.grad() : ((bs != null && (bs.bg() >>> 24) > 0) ? bg1 : (hovered ? 0xD80F172A : 0xCC0B1120));
+            nvgDropShadow(g, x, y, w, h, r, 3.2f, 1.2f, 0x3C000000);
+            nvgFillRoundedGradient(g, x, y, w, h, r, bg1, bg2, bs != null && bs.horiz());
+        }
+        boolean hideBorder = bs != null && (bs.borderW() == 0 || (bs.border() != 0 && (bs.border() >>> 24) == 0));
+        if (!hideBorder) {
+            int brd = (bs != null && (bs.border() >>> 24) > 0) ? bs.border()
+                    : (checked ? ((accent & 0x00FFFFFF) | 0x88000000) : (hovered ? 0xFF475569 : 0xFF334155));
+            nvgStrokeRoundedRect(g, x, y, w, h, r, 1.0f, brd, darken(brd, 16));
+        }
     }
 
     public static void drawNanoToggle(GuiGraphics g, int x, int y, int h,
@@ -1127,9 +1151,10 @@ public final class NanoVgEngine {
                                    int bgCol, int fillCol, double progress, double trailProgress,
                                    boolean horizontal, boolean reverse) {
         float r = Math.min(6f, Math.min(w, h) * 0.5f);
-        int effBg = (bgCol >>> 24) == 0 ? 0xCC0B1120 : bgCol;
-        nvgDropShadow(g, x, y, w, h, r, 3.0f, 1.2f, 0x38000000);
-        nvgFillRoundedGradient(g, x, y, w, h, r, effBg, darken(effBg, 16), false);
+        if ((bgCol >>> 24) > 0) {
+            nvgDropShadow(g, x, y, w, h, r, 3.0f, 1.2f, 0x38000000);
+            nvgFillRoundedGradient(g, x, y, w, h, r, bgCol, darken(bgCol, 16), false);
+        }
 
         if (trailProgress > progress + 0.003) {
             float tx = x, ty = y, tw = w, th = h;
@@ -1162,7 +1187,9 @@ public final class NanoVgEngine {
                 nvgFillRoundedSolid(g, fx + in, fy + 0.9f, Math.max(1f, fw - in * 2f), Math.max(1f, fh * 0.28f), 0.8f, 0x38FFFFFF);
             }
         }
-        nvgStrokeRoundedRect(g, x, y, w, h, r, 1.0f, 0x55FFFFFF, 0x22FFFFFF);
+        if ((bgCol >>> 24) > 0) {
+            nvgStrokeRoundedRect(g, x, y, w, h, r, 1.0f, 0x55FFFFFF, 0x22FFFFFF);
+        }
     }
 
     /** Сглаженное векторное кольцо / круговой индикатор NanoVG. */

@@ -1395,6 +1395,20 @@ public final class StudioGuiEditor {
                     n.h = 0;
                     idx = 2;
                 }
+                case "scrolling" -> {
+                    if (word(t, 1).equals("text")) {
+                        n.kind = "text";
+                        n.text = t.size() > 2 ? t.get(2).value() : "Бегущая строка";
+                        n.w = 120;
+                        n.h = 14;
+                        n.marqueeSpeed = 45;
+                        idx = 3;
+                    } else {
+                        n.kind = "raw";
+                        n.rawUnparsedLine = lineText;
+                        return n;
+                    }
+                }
                 case "button" -> {
                     n.kind = "button";
                     n.text = t.size() > 1 ? t.get(1).value() : "Кнопка";
@@ -1569,12 +1583,16 @@ public final class StudioGuiEditor {
                         }
                         idx += 2;
                     }
-                    case "border" -> {
+                    case "border", "outline" -> {
                         if (idx + 1 < t.size()) {
+                            String bRaw = word(t, idx + 1);
                             if ("list".equals(n.kind)) {
-                                n.listBorderColor = word(t, idx + 1).equals("none") ? 0 : parseColorSafe(t.get(idx + 1).value(), ListElement.DEFAULT_BORDER);
+                                n.listBorderColor = bRaw.equals("none") ? 0 : parseColorSafe(t.get(idx + 1).value(), ListElement.DEFAULT_BORDER);
+                            } else if ("box".equals(n.kind)) {
+                                n.boxBorder = bRaw.equals("none") ? 0 : parseColorSafe(t.get(idx + 1).value(), 0);
                             } else {
-                                n.boxBorder = parseColorSafe(t.get(idx + 1).value(), 0);
+                                int parsed = bRaw.equals("none") ? 0 : parseColorSafe(t.get(idx + 1).value(), 0);
+                                n.boxBorder = (parsed >>> 24) == 0 ? 0x00000001 : parsed;
                                 n.styleChanged = true;
                             }
                         }
@@ -2974,9 +2992,9 @@ public final class StudioGuiEditor {
                 if (Math.abs(n.listScale - 1.0) > 0.01) sb.append(" scale ").append(fmtNum(n.listScale));
                 if (n.listAlign != ListElement.ALIGN_LEFT) sb.append(" align ").append(ListElement.alignName(n.listAlign));
                 if (n.colorSet && n.color != 0xFFFFFFFF) sb.append(" color ").append(formatHexColor(n.color, false));
-                if (n.listBgColor == 0) sb.append(" background none");
+                if ((n.listBgColor >>> 24) == 0) sb.append(" background none");
                 else if (n.listBgColor != ListElement.DEFAULT_BG) sb.append(" background ").append(formatHexColor(n.listBgColor, true));
-                if (n.listBorderColor == 0) sb.append(" border none");
+                if ((n.listBorderColor >>> 24) == 0) sb.append(" border none");
                 else if (n.listBorderColor != ListElement.DEFAULT_BORDER) sb.append(" border ").append(formatHexColor(n.listBorderColor, true));
                 sb.append(" at ").append(n.x).append(' ').append(n.y);
                 sb.append(" size ").append(Math.max(1, n.w)).append('x').append(Math.max(1, n.h));
@@ -3053,14 +3071,23 @@ public final class StudioGuiEditor {
     }
 
     private static void appendStyleOptions(StringBuilder sb, GuiNode n) {
-        if (n.styleBg != 0) sb.append(" bg ").append(formatHexColor(n.styleBg, true));
-        if (n.boxGrad != 0) {
+        if (n.styleBg != 0) {
+            if ((n.styleBg >>> 24) == 0) sb.append(" bg none");
+            else sb.append(" bg ").append(formatHexColor(n.styleBg, true));
+        }
+        if ((n.boxGrad >>> 24) > 0) {
             sb.append(" gradient ").append(formatHexColor(n.boxGrad, true));
             if (n.boxHoriz) sb.append(" horizontal");
         }
         if (n.boxBorder != 0) {
-            sb.append(" border ").append(formatHexColor(n.boxBorder, true));
-            if (n.boxBorderW != 1) sb.append(" border_width ").append(n.boxBorderW);
+            if ((n.boxBorder >>> 24) == 0) {
+                sb.append(" border none");
+            } else {
+                sb.append(" border ").append(formatHexColor(n.boxBorder, true));
+                if (n.boxBorderW != 1) sb.append(" border_width ").append(n.boxBorderW);
+            }
+        } else if (n.styleChanged && n.boxBorderW == 0) {
+            sb.append(" border_width 0");
         }
         if (n.boxRadius > 0) sb.append(" radius ").append(n.boxRadius);
         if (n.shadow) sb.append(" shadow");
@@ -3533,10 +3560,10 @@ public final class StudioGuiEditor {
                     g.pose().pushPose();
                     g.pose().translate(0f, 0f, z);
                     renderPreviewElement(g, font, node, el, virtualW, virtualH, vmx, vmy);
+                    g.flush();
                     g.pose().popPose();
-                    if (ElementRenderer.drawsItem(el)) {
-                        z = Math.min(z + ElementRenderer.ITEM_Z_STEP, ElementRenderer.MAX_Z);
-                    }
+                    float zStep = ElementRenderer.drawsItem(el) ? ElementRenderer.ITEM_Z_STEP : ElementRenderer.LAYER_Z_STEP;
+                    z = Math.min(z + zStep, ElementRenderer.MAX_Z);
                 }
             }
             if (pushedScrAlpha) {
@@ -6151,30 +6178,37 @@ public final class StudioGuiEditor {
         if (idx < 0 || idx >= scr.nodes.size()) return;
         pushUndo();
         GuiNode node = scr.nodes.get(idx);
+        List<Integer> order = getSortedDrawOrder(scr);
+        int pos = order.indexOf(idx);
         if (upVisual) {
-            // Ищем следующий элемент с тем же или большим layer
-            if (idx + 1 < scr.nodes.size()) {
-                GuiNode next = scr.nodes.get(idx + 1);
-                if (next.layer > node.layer) node.layer = next.layer;
-                scr.nodes.set(idx, next);
-                scr.nodes.set(idx + 1, node);
-                selectedNodeIdx = idx + 1;
+            if (pos >= 0 && pos + 1 < order.size()) {
+                int targetIdx = order.get(pos + 1);
+                GuiNode above = scr.nodes.get(targetIdx);
+                node.layer = Math.max(node.layer, above.layer);
+                scr.nodes.remove(idx);
+                int insertAt = scr.nodes.indexOf(above) + 1;
+                scr.nodes.add(insertAt, node);
+                selectedNodeIdx = insertAt;
             } else {
                 node.layer++;
                 selectedNodeIdx = idx;
             }
         } else {
-            if (idx - 1 >= 0) {
-                GuiNode prev = scr.nodes.get(idx - 1);
-                if (prev.layer < node.layer) node.layer = prev.layer;
-                scr.nodes.set(idx, prev);
-                scr.nodes.set(idx - 1, node);
-                selectedNodeIdx = idx - 1;
+            if (pos > 0) {
+                int targetIdx = order.get(pos - 1);
+                GuiNode below = scr.nodes.get(targetIdx);
+                node.layer = Math.min(node.layer, below.layer);
+                scr.nodes.remove(idx);
+                int insertAt = scr.nodes.indexOf(below);
+                scr.nodes.add(insertAt, node);
+                selectedNodeIdx = insertAt;
             } else {
                 node.layer--;
                 selectedNodeIdx = idx;
             }
         }
+        selectedNodes.clear();
+        selectedNodes.add(selectedNodeIdx);
         syncLiveIfNeeded(doc);
     }
 
@@ -7854,7 +7888,7 @@ public final class StudioGuiEditor {
                 n.colorSet = true;
             }
             case "styleBg" -> {
-                n.styleBg = col;
+                n.styleBg = !"box".equals(n.kind) && (col >>> 24) == 0 ? 0x00000001 : col;
                 n.styleChanged = true;
             }
             case "boxGrad" -> {
@@ -7862,7 +7896,7 @@ public final class StudioGuiEditor {
                 n.styleChanged = true;
             }
             case "boxBorder" -> {
-                n.boxBorder = col;
+                n.boxBorder = !"box".equals(n.kind) && (col >>> 24) == 0 ? 0x00000001 : col;
                 n.styleChanged = true;
             }
             case "barBgColor" -> n.barBgColor = col;

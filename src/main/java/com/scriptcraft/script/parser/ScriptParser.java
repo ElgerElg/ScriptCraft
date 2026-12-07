@@ -4802,11 +4802,12 @@ public final class ScriptParser {
                     } else if (word(t, idx + 1).equals("none")) {
                         backgroundColor = 0;
                         backgroundTexture = "";
-                        styleBg = 0;
+                        styleBg = kind.equals("box") || kind.equals("bar") ? 0 : 0x00000001;
+                        styleChanged = true;
                     } else {
                         int c = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
                         backgroundColor = c;
-                        styleBg = c;
+                        styleBg = (!kind.equals("box") && !kind.equals("bar") && (c >>> 24) == 0) ? 0x00000001 : c;
                         styleChanged = true;
                     }
                     idx += 2;
@@ -4840,7 +4841,12 @@ public final class ScriptParser {
                     idx++;
                 }
                 case "border", "outline" -> {
-                    boxBorder = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    if (word(t, idx + 1).equals("none")) {
+                        boxBorder = kind.equals("box") ? 0 : 0x00000001;
+                    } else {
+                        int parsed = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                        boxBorder = (!kind.equals("box") && (parsed >>> 24) == 0) ? 0x00000001 : parsed;
+                    }
                     styleChanged = true;
                     idx += 2;
                 }

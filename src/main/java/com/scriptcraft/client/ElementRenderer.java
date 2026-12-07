@@ -72,6 +72,8 @@ public final class ElementRenderer {
         int na = Math.max(0, Math.min(255, Math.round(a * alphaMultiplier)));
         return na < 4 ? 0 : ((na << 24) | (argb & 0x00FFFFFF));
     }
+    /** Обычный шаг по Z между соседними 2D-элементами (перекрывает +0.03f от ванильного Font.drawInBatch). */
+    public static final float LAYER_Z_STEP = 2.0f;
     public static final float ITEM_Z_STEP = 250f;
     /** Предел подъёма по z (видимая глубина GUI намного больше, но оставляем запас для подсказок и чата). */
     public static final float MAX_Z = 8000f;
@@ -129,7 +131,10 @@ public final class ElementRenderer {
         } else if (e instanceof ListElement list) {
             return renderList(g, font, list, screenW, screenH, mouseX, mouseY, listScroll);
         } else if (e instanceof EntityElement entity) {
+            g.pose().pushPose();
+            g.pose().translate(0f, 0f, 90f);
             GuiEntityRenderer.render(g, entity, screenW, screenH, mouseX, mouseY);
+            g.pose().popPose();
         } else if (e instanceof com.scriptcraft.screen.ButtonElement btn) {
             renderStaticButton(g, font, btn, screenW, screenH, mouseX, mouseY);
         } else if (e instanceof com.scriptcraft.screen.InputElement in) {
@@ -292,20 +297,26 @@ public final class ElementRenderer {
             return;
         }
         int mqSpeed = ScreenMeta.textMarqueeSpeed(text);
-        if (lines.size() <= 1 && mqSpeed > 0 && l.width() > 0) {
+        int mqWidth = l.width() > 0 ? l.width() : (mqSpeed > 0 ? Math.max(80, contentW) : 0);
+        if (lines.size() <= 1 && mqSpeed > 0 && mqWidth > 0) {
             org.joml.Matrix4f mat = g.pose().last().pose();
-            int sx1 = Math.round(mat.m00() * x + mat.m30());
-            int sy1 = Math.round(mat.m11() * (y - 1) + mat.m31());
-            int sx2 = Math.round(mat.m00() * (x + w) + mat.m30());
-            int sy2 = Math.round(mat.m11() * (y + h + 2) + mat.m31());
-            g.enableScissor(Math.min(sx1, sx2), Math.min(sy1, sy2), Math.max(sx1, sx2), Math.max(sy1, sy2));
+            boolean can2dScissor = mat.m11() > 0f && Math.abs(mat.m20()) < 1e-4f && Math.abs(mat.m21()) < 1e-4f;
+            if (can2dScissor) {
+                int sx1 = Math.round(mat.m00() * x + mat.m30());
+                int sy1 = Math.round(mat.m11() * (y - 1) + mat.m31());
+                int sx2 = Math.round(mat.m00() * (x + mqWidth) + mat.m30());
+                int sy2 = Math.round(mat.m11() * (y + h + 2) + mat.m31());
+                g.enableScissor(Math.min(sx1, sx2), Math.min(sy1, sy2), Math.max(sx1, sx2), Math.max(sy1, sy2));
+            }
             int txtW = NanoVgEngine.measureWidth(font, fontId, fontSize, s);
-            int cycle = Math.max(1, txtW + w + 24);
+            int cycle = Math.max(1, txtW + mqWidth + 24);
             int offset = (int) (((System.currentTimeMillis() * (long) mqSpeed) / 1000L) % cycle);
             int ty = va == ScreenMeta.VALIGN_BOTTOM ? y + Math.max(0, h - lh)
                     : (va == ScreenMeta.VALIGN_MIDDLE ? y + (h - lh) / 2 : y);
-            NanoVgEngine.drawTextLine(g, font, fontId, fontSize, s, x + w - offset, ty, textColor, text.shadow());
-            g.disableScissor();
+            NanoVgEngine.drawTextLine(g, font, fontId, fontSize, s, x + mqWidth - offset, ty, textColor, text.shadow());
+            if (can2dScissor) {
+                g.disableScissor();
+            }
         } else {
             NanoVgEngine.drawAlignedText(g, font, fontId, fontSize, s, x, y, w, h, ha, va, wrapW, textColor, text.shadow());
         }
@@ -1241,19 +1252,37 @@ public final class ElementRenderer {
         boolean nanoList = ScreenMeta.isNanoVg(list);
         ScreenMeta.BoxStyle customStyle = ScreenMeta.boxStyle(list);
         if (nanoList) {
-            int bg = (customStyle != null && customStyle.bg() != 0) ? customStyle.bg()
-                    : ((list.bgColor() >>> 24) != 0 ? list.bgColor() : 0xD80D1526);
-            int grad = customStyle != null ? customStyle.grad() : 0xD8090E1A;
-            int brd = listDisabled ? 0xFF2B2D35
-                    : ((customStyle != null && customStyle.border() != 0) ? customStyle.border()
-                    : ((list.borderColor() >>> 24) != 0 && list.borderColor() != ListElement.DEFAULT_BORDER
-                    ? list.borderColor() : 0x8838BDF8));
+            boolean transparentBg = customStyle != null
+                    ? (customStyle.bg() != 0 && (customStyle.bg() >>> 24) == 0)
+                    : ((list.bgColor() >>> 24) == 0);
+            int bg = transparentBg ? 0
+                    : ((customStyle != null && (customStyle.bg() >>> 24) != 0) ? customStyle.bg()
+                    : (list.bgColor() != ListElement.DEFAULT_BG ? list.bgColor() : 0xD80D1526));
+            int grad = transparentBg ? 0
+                    : (customStyle != null ? customStyle.grad()
+                    : (list.bgColor() != ListElement.DEFAULT_BG ? 0 : 0xD8090E1A));
+            boolean transparentBorder;
+            int brd;
+            if (customStyle != null && (customStyle.borderW() == 0 || customStyle.border() != 0)) {
+                transparentBorder = customStyle.borderW() == 0 || (customStyle.border() >>> 24) == 0;
+                brd = transparentBorder ? 0 : (listDisabled ? 0xFF2B2D35 : customStyle.border());
+            } else if ((list.borderColor() >>> 24) == 0) {
+                transparentBorder = true;
+                brd = 0;
+            } else if (list.borderColor() == ListElement.DEFAULT_BORDER) {
+                transparentBorder = false;
+                brd = listDisabled ? 0xFF2B2D35 : 0x8838BDF8;
+            } else {
+                transparentBorder = false;
+                brd = listDisabled ? 0xFF2B2D35 : list.borderColor();
+            }
+            int bw = transparentBorder ? 0 : (customStyle != null ? customStyle.borderW() : 1);
             int rad = (customStyle != null && customStyle.radius() > 0) ? customStyle.radius() : 7;
+            boolean drawShadow = !transparentBg && (customStyle == null || customStyle.shadow());
             NanoVgEngine.drawNanoBox(g, box.x, box.y, box.w, box.h,
                     mulAlpha(bg), mulAlpha(grad), mulAlpha(brd),
                     customStyle != null && customStyle.horiz(),
-                    customStyle != null ? customStyle.borderW() : 1,
-                    rad, customStyle == null || customStyle.shadow(), customStyle != null && customStyle.blur());
+                    bw, rad, drawShadow, !transparentBg && customStyle != null && customStyle.blur());
         } else if (customStyle != null) {
             renderBoxStyle(g, customStyle, box.x, box.y, box.w, box.h, list.bgColor(), false);
         } else {
@@ -1300,11 +1329,14 @@ public final class ElementRenderer {
         int innerW = hasScrollbar ? Math.max(12, box.w - 6) : box.w;
 
         org.joml.Matrix4f mat = g.pose().last().pose();
-        int sx1 = Math.round(mat.m00() * (box.x + 1) + mat.m30());
-        int sy1 = Math.round(mat.m11() * viewY + mat.m31());
-        int sx2 = Math.round(mat.m00() * (box.x + box.w - 1) + mat.m30());
-        int sy2 = Math.round(mat.m11() * (box.y + box.h - 1) + mat.m31());
-        g.enableScissor(Math.min(sx1, sx2), Math.min(sy1, sy2), Math.max(sx1, sx2), Math.max(sy1, sy2));
+        boolean can2dListScissor = mat.m11() > 0f && Math.abs(mat.m20()) < 1e-4f && Math.abs(mat.m21()) < 1e-4f;
+        if (can2dListScissor) {
+            int sx1 = Math.round(mat.m00() * (box.x + 1) + mat.m30());
+            int sy1 = Math.round(mat.m11() * viewY + mat.m31());
+            int sx2 = Math.round(mat.m00() * (box.x + box.w - 1) + mat.m30());
+            int sy2 = Math.round(mat.m11() * (box.y + box.h - 1) + mat.m31());
+            g.enableScissor(Math.min(sx1, sx2), Math.min(sy1, sy2), Math.max(sx1, sx2), Math.max(sy1, sy2));
+        }
 
         // 3. Пустой список — надпись emptyText
         if (list.rows().isEmpty()) {
@@ -1519,7 +1551,9 @@ public final class ElementRenderer {
                 }
             }
         }
-        g.disableScissor();
+        if (can2dListScissor) {
+            g.disableScissor();
+        }
 
         // Полупрозрачная вуаль неактивного списка
         if (listDisabled) {

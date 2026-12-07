@@ -506,15 +506,15 @@ public final class ClientHud {
                                 ex, ey, ew, eh, l.color(), uiTr, nowNs);
                     }
                 } finally {
+                    graphics.flush();
                     if (alpha < 0.995f) {
                         ElementRenderer.setAlphaMultiplier(1f);
                         RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
                     }
                 }
                 graphics.pose().popPose();
-                if (ElementRenderer.drawsItem(el)) {
-                    z = Math.min(z + ElementRenderer.ITEM_Z_STEP, ElementRenderer.MAX_Z);
-                }
+                float zStep = ElementRenderer.drawsItem(el) ? ElementRenderer.ITEM_Z_STEP : ElementRenderer.LAYER_Z_STEP;
+                z = Math.min(z + zStep, ElementRenderer.MAX_Z);
             }
             if (pushedHudScale) {
                 graphics.pose().popPose();
@@ -547,10 +547,16 @@ public final class ClientHud {
                     RenderSystem.setShaderColor(1f, 1f, 1f, tr.alpha());
                 }
                 try {
+                    float cz = 0f;
                     for (HudEntry he : cg.entries()) {
                         boolean neg = he.element().layout().layer() < 0;
                         if (neg != below) continue;
+                        graphics.pose().pushPose();
+                        graphics.pose().translate(0f, 0f, cz);
                         ElementRenderer.render(graphics, mc.font, he.element(), width, height, -1, -1);
+                        graphics.flush();
+                        graphics.pose().popPose();
+                        cz = Math.min(cz + (ElementRenderer.drawsItem(he.element()) ? ElementRenderer.ITEM_Z_STEP : ElementRenderer.LAYER_Z_STEP), ElementRenderer.MAX_Z);
                     }
                 } finally {
                     if (tr.alpha() < 0.995f) {

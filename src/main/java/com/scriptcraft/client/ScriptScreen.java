@@ -699,15 +699,15 @@ public class ScriptScreen extends Screen {
                             elBx, elBy, elBw, elBh, elLayout.color(), uiTr, nowNs);
                 }
             } finally {
+                graphics.flush();
                 if (animAlpha) {
                     ElementRenderer.setAlphaMultiplier(1f);
                     com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
                 }
                 graphics.pose().popPose();
             }
-            if (ElementRenderer.drawsItem(element)) {
-                z = Math.min(z + ElementRenderer.ITEM_Z_STEP, ElementRenderer.MAX_Z);
-            }
+            float zStep = ElementRenderer.drawsItem(element) ? ElementRenderer.ITEM_Z_STEP : ElementRenderer.LAYER_Z_STEP;
+            z = Math.min(z + zStep, ElementRenderer.MAX_Z);
             int elScroll = rawElement instanceof ListElement list ? scroll.getOrDefault(list, 0) : 0;
             if (hovered) {
                 String tip = ElementRenderer.hoveredTooltip(this.font, element, this.virtualW, this.virtualH, mouseX, mouseY, elScroll);
