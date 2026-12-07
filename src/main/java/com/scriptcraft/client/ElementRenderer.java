@@ -44,9 +44,40 @@ import java.util.regex.Pattern;
 public final class ElementRenderer {
     public static final int SLOT_SIZE = SlotElement.SIZE;
     private static float alphaMultiplier = 1.0f;
+    private static boolean inWorld3D = false;
+    private static float world3dScaleX = 1.0f;
+    private static float world3dScaleY = 1.0f;
+    private static float world3dScaleZ = 0.0025f;
 
     public static void setAlphaMultiplier(float alpha) {
         alphaMultiplier = Math.max(0f, Math.min(1f, alpha));
+    }
+
+    public static void beginWorld3D(float scaleX, float scaleY, float scaleZ) {
+        inWorld3D = true;
+        world3dScaleX = Math.max(1.0e-5f, Math.abs(scaleX));
+        world3dScaleY = Math.max(1.0e-5f, Math.abs(scaleY));
+        world3dScaleZ = Math.max(1.0e-5f, Math.abs(scaleZ));
+    }
+
+    public static void endWorld3D() {
+        inWorld3D = false;
+    }
+
+    public static boolean isInWorld3D() {
+        return inWorld3D;
+    }
+
+    public static float world3dScaleX() {
+        return world3dScaleX;
+    }
+
+    public static float world3dScaleY() {
+        return world3dScaleY;
+    }
+
+    public static float world3dScaleZ() {
+        return world3dScaleZ;
     }
 
     private static int mulAlpha(int argb) {
@@ -82,6 +113,23 @@ public final class ElementRenderer {
     /** Кэши, чтобы не разбирать строки каждый кадр. */
     private static final Map<String, Optional<ResourceLocation>> TEXTURES = new HashMap<>();
     private static final Map<String, Optional<Item>> ITEMS = new HashMap<>();
+    private static final Map<String, ItemStack> SLOT_STACK_CACHE = new java.util.LinkedHashMap<>(128, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, ItemStack> eldest) {
+            return size() > 256;
+        }
+    };
+
+    private static ItemStack cachedItemStack(String spec, int count) {
+        if (spec == null || spec.isEmpty()) return ItemStack.EMPTY;
+        int cnt = Math.max(1, count);
+        String key = spec + "#" + cnt;
+        ItemStack cached = SLOT_STACK_CACHE.get(key);
+        if (cached != null) return cached;
+        ItemStack created = ItemStacks.tryCreate(spec, cnt);
+        SLOT_STACK_CACHE.put(key, created);
+        return created;
+    }
 
     private ElementRenderer() {
     }
@@ -131,10 +179,14 @@ public final class ElementRenderer {
         } else if (e instanceof ListElement list) {
             return renderList(g, font, list, screenW, screenH, mouseX, mouseY, listScroll);
         } else if (e instanceof EntityElement entity) {
-            g.pose().pushPose();
-            g.pose().translate(0f, 0f, 90f);
-            GuiEntityRenderer.render(g, entity, screenW, screenH, mouseX, mouseY);
-            g.pose().popPose();
+            if (inWorld3D) {
+                GuiEntityRenderer.render(g, entity, screenW, screenH, mouseX, mouseY);
+            } else {
+                g.pose().pushPose();
+                g.pose().translate(0f, 0f, 90f);
+                GuiEntityRenderer.render(g, entity, screenW, screenH, mouseX, mouseY);
+                g.pose().popPose();
+            }
         } else if (e instanceof com.scriptcraft.screen.ButtonElement btn) {
             renderStaticButton(g, font, btn, screenW, screenH, mouseX, mouseY);
         } else if (e instanceof com.scriptcraft.screen.InputElement in) {
@@ -952,7 +1004,7 @@ public final class ElementRenderer {
         ItemStack stack = ItemStack.EMPTY;
         boolean selected = false;
         switch (slot.content()) {
-            case ITEM -> stack = ItemStacks.tryCreate(slot.value(), Math.max(1, slot.count()));
+            case ITEM -> stack = cachedItemStack(slot.value(), Math.max(1, slot.count()));
             case HOTBAR -> {
                 LocalPlayer p = Minecraft.getInstance().player;
                 int index = slot.count() - 1;
@@ -979,13 +1031,17 @@ public final class ElementRenderer {
         }
 
         if (!stack.isEmpty()) {
-            float scale = w / (float) SLOT_SIZE;
-            g.pose().pushPose();
-            g.pose().translate((float) x, (float) y, 0f);
-            g.pose().scale(scale, scale, 1f);
-            g.renderItem(stack, 1, 1);
-            g.renderItemDecorations(font, stack, 1, 1);
-            g.pose().popPose();
+            if (inWorld3D) {
+                renderItemInWorld3D(g, font, stack, x + 1f, y + 1f, Math.max(4f, w - 2f), Math.max(4f, h - 2f), true);
+            } else {
+                float scale = w / (float) SLOT_SIZE;
+                g.pose().pushPose();
+                g.pose().translate((float) x, (float) y, 0f);
+                g.pose().scale(scale, scale, 1f);
+                g.renderItem(stack, 1, 1);
+                g.renderItemDecorations(font, stack, 1, 1);
+                g.pose().popPose();
+            }
         }
         if (selected) {
             int c = (l.color() >>> 24) == 0 ? (l.color() | 0xFF000000) : l.color();
@@ -997,6 +1053,90 @@ public final class ElementRenderer {
 
         boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
         return hover ? stack : ItemStack.EMPTY;
+    }
+
+    /**
+     * Корректный 3D-рендер предмета (ItemStack) внутри мирового 3D-экрана:
+     * без вылета на +150 по Z, с положительным детерминантом матрицы (правильные нормали и culling),
+     * с включённым depthMask(true) для 3D-блоков/орудий и аккуратным счётчиком прямо поверх слота.
+     */
+    private static void renderItemInWorld3D(GuiGraphics g, Font font, ItemStack stack,
+                                            float x, float y, float w, float h, boolean showDecorations) {
+        Minecraft mc = Minecraft.getInstance();
+        g.flush();
+        var model = mc.getItemRenderer().getModel(stack, mc.level, mc.player, 0);
+        boolean flat = !model.usesBlockLight();
+
+        float itemPx = Math.min(w, h) * 0.94f;
+        float worldItemSize = itemPx * Math.min(world3dScaleX, world3dScaleY);
+        // Аккуратная 3D-глубина предмета (барельеф 0.015..0.06 блока): 3D-блоки объёмны, но не вылетают далеко от плоскости!
+        float depthMeters = Math.max(0.014f, Math.min(0.075f, worldItemSize * 0.48f));
+        float zFrontLocal = (depthMeters * 0.56f) / world3dScaleZ;
+
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthMask(true);
+        RenderSystem.enableCull();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        if (flat) {
+            com.mojang.blaze3d.platform.Lighting.setupForFlatItems();
+        } else {
+            com.mojang.blaze3d.platform.Lighting.setupFor3DItems();
+        }
+
+        var pose = g.pose();
+        pose.pushPose();
+        pose.translate(x + w * 0.5f, y + h * 0.5f, zFrontLocal);
+        // Компенсируем родительский scale(world3dScaleX, -world3dScaleY, world3dScaleZ) -> правая система (+X, +Y вверх, +Z к зрителю)
+        pose.scale(worldItemSize / world3dScaleX, -worldItemSize / world3dScaleY, depthMeters / world3dScaleZ);
+        mc.getItemRenderer().render(
+                stack,
+                net.minecraft.world.item.ItemDisplayContext.GUI,
+                false,
+                pose,
+                g.bufferSource(),
+                net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,
+                net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+                model);
+        pose.popPose();
+        g.flush();
+
+        // Возвращаем состояние 2D-слоёв 3D-экрана
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthMask(false);
+        RenderSystem.disableCull();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.setShaderColor(1f, 1f, 1f, alphaMultiplier);
+
+        if (showDecorations && (stack.getCount() > 1 || stack.isBarVisible())) {
+            float decoZ = (depthMeters + 0.008f) / world3dScaleZ;
+            pose.pushPose();
+            pose.translate(0f, 0f, decoZ);
+            if (stack.isBarVisible()) {
+                int barW = stack.getBarWidth();
+                int barCol = stack.getBarColor();
+                float sx = x + w * (2f / 16f);
+                float sy = y + h * (13f / 16f);
+                float bw = w * (13f / 16f);
+                float bh = Math.max(1f, h * (2f / 16f));
+                g.fill(Math.round(sx), Math.round(sy), Math.round(sx + bw), Math.round(sy + bh), 0xFF000000);
+                g.fill(Math.round(sx), Math.round(sy), Math.round(sx + w * (barW / 16f)), Math.round(sy + bh * 0.5f), barCol | 0xFF000000);
+            }
+            if (stack.getCount() > 1) {
+                String cntStr = Integer.toString(stack.getCount());
+                float txtScale = Math.max(0.55f, Math.min(1.5f, Math.min(w, h) / 16f));
+                pose.pushPose();
+                float tx = x + w - font.width(cntStr) * txtScale;
+                float ty = y + h - 8f * txtScale;
+                pose.translate(tx, ty, 0.2f);
+                pose.scale(txtScale, txtScale, 1f);
+                g.drawString(font, cntStr, 0, 0, mulTextAlpha(0xFFFFFFFF), true);
+                pose.popPose();
+            }
+            pose.popPose();
+        }
     }
 
     // ------------------------------------------------------------------ значения и плейсхолдеры
@@ -1727,17 +1867,21 @@ public final class ElementRenderer {
                     resetTint();
                 }
             } else {
-                ItemStack stack = ItemStacks.tryCreate(row.icon(), Math.max(1, row.iconCount()));
+                ItemStack stack = cachedItemStack(row.icon(), Math.max(1, row.iconCount()));
                 if (!stack.isEmpty()) {
-                    float itemSc = isz / 16f;
-                    g.pose().pushPose();
-                    g.pose().translate(leftX, iy, 0f);
-                    g.pose().scale(itemSc, itemSc, 1f);
-                    g.renderItem(stack, 0, 0);
-                    if (row.iconCount() > 1) {
-                        g.renderItemDecorations(font, stack, 0, 0);
+                    if (inWorld3D) {
+                        renderItemInWorld3D(g, font, stack, leftX, iy, isz, isz, row.iconCount() > 1);
+                    } else {
+                        float itemSc = isz / 16f;
+                        g.pose().pushPose();
+                        g.pose().translate(leftX, iy, 0f);
+                        g.pose().scale(itemSc, itemSc, 1f);
+                        g.renderItem(stack, 0, 0);
+                        if (row.iconCount() > 1) {
+                            g.renderItemDecorations(font, stack, 0, 0);
+                        }
+                        g.pose().popPose();
                     }
-                    g.pose().popPose();
                     if (mouseX >= leftX && mouseX < leftX + isz && mouseY >= iy && mouseY < iy + isz) {
                         hoveredStack = stack;
                     }

@@ -49,8 +49,36 @@ import java.util.stream.Stream;
 @OnlyIn(Dist.CLIENT)
 public final class NanoVgEngine {
     public static final List<String> VANILLA_FONTS = List.of("default", "alt", "illageralt", "uniform");
-    private static final int CORNER_SEGS = 8;
+    private static final int CORNER_SEGS = 6;
+    private static final int CONTOUR_LEN = 4 * (CORNER_SEGS + 1);
     private static final float AA_FRINGE = 0.85f;
+    private static final float[] CORNER_COS = new float[CONTOUR_LEN];
+    private static final float[] CORNER_SIN = new float[CONTOUR_LEN];
+    private static final float[] TMP_PX = new float[CONTOUR_LEN];
+    private static final float[] TMP_PY = new float[CONTOUR_LEN];
+    private static final float[] TMP_NX = new float[CONTOUR_LEN];
+    private static final float[] TMP_NY = new float[CONTOUR_LEN];
+    private static final int CIRCLE_SEGS = 24;
+    private static final float[] CIRCLE_COS = new float[CIRCLE_SEGS + 1];
+    private static final float[] CIRCLE_SIN = new float[CIRCLE_SEGS + 1];
+
+    static {
+        double[] baseAng = {-Math.PI * 0.5, 0.0, Math.PI * 0.5, Math.PI};
+        int idx = 0;
+        for (int c = 0; c < 4; c++) {
+            for (int s = 0; s <= CORNER_SEGS; s++) {
+                double ang = baseAng[c] + (Math.PI * 0.5 * s) / CORNER_SEGS;
+                CORNER_COS[idx] = (float) Math.cos(ang);
+                CORNER_SIN[idx] = (float) Math.sin(ang);
+                idx++;
+            }
+        }
+        for (int i = 0; i <= CIRCLE_SEGS; i++) {
+            double a = (Math.PI * 2.0 * i) / CIRCLE_SEGS;
+            CIRCLE_COS[i] = (float) Math.cos(a);
+            CIRCLE_SIN[i] = (float) Math.sin(a);
+        }
+    }
 
     private static final Map<String, BakedFont> FONT_CACHE = new LinkedHashMap<>();
     private static List<String> cachedFontList = List.of();
@@ -665,22 +693,21 @@ public final class NanoVgEngine {
     private static void buildRoundedContour(float x, float y, float w, float h, float radius,
                                             float[] outX, float[] outY, float[] normX, float[] normY) {
         float r = Math.max(0f, Math.min(radius, Math.min(w, h) * 0.5f));
-        float[] cx = {x + w - r, x + w - r, x + r, x + r};
-        float[] cy = {y + r, y + h - r, y + h - r, y + r};
-        double[] baseAng = {-Math.PI * 0.5, 0.0, Math.PI * 0.5, Math.PI};
-
-        int idx = 0;
-        for (int c = 0; c < 4; c++) {
-            for (int s = 0; s <= CORNER_SEGS; s++) {
-                double ang = baseAng[c] + (Math.PI * 0.5 * s) / CORNER_SEGS;
-                float nx = (float) Math.cos(ang);
-                float ny = (float) Math.sin(ang);
-                outX[idx] = cx[c] + nx * r;
-                outY[idx] = cy[c] + ny * r;
-                normX[idx] = nx;
-                normY[idx] = ny;
-                idx++;
-            }
+        float cx0 = x + w - r, cy0 = y + r;
+        float cx1 = x + w - r, cy1 = y + h - r;
+        float cx2 = x + r,     cy2 = y + h - r;
+        float cx3 = x + r,     cy3 = y + r;
+        int stride = CORNER_SEGS + 1;
+        for (int idx = 0; idx < CONTOUR_LEN; idx++) {
+            int c = idx / stride;
+            float cx = (c == 0 || c == 1) ? cx0 : cx2;
+            float cy = (c == 0 || c == 3) ? cy0 : cy1;
+            float nx = CORNER_COS[idx];
+            float ny = CORNER_SIN[idx];
+            outX[idx] = cx + nx * r;
+            outY[idx] = cy + ny * r;
+            normX[idx] = nx;
+            normY[idx] = ny;
         }
     }
 
@@ -711,6 +738,13 @@ public final class NanoVgEngine {
         buf.vertex(mat, vx, vy, 0f).color(r, gr, b, Math.max(0, Math.min(255, a))).endVertex();
     }
 
+    private static void restoreNvgGlState() {
+        if (!ElementRenderer.isInWorld3D()) {
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
+        }
+    }
+
     /** Сглаженный прямоугольник со скруглением и 4-угловым градиентом (NanoVG nvgRoundedRect + nvgLinearGradient). */
     public static void nvgFillRoundedRect(GuiGraphics g, float x, float y, float w, float h, float radius,
                                           int cTL, int cTR, int cBR, int cBL) {
@@ -718,11 +752,11 @@ public final class NanoVgEngine {
         if (((cTL >>> 24) | (cTR >>> 24) | (cBR >>> 24) | (cBL >>> 24)) == 0) return;
         g.flush();
 
-        int n = 4 * (CORNER_SEGS + 1);
-        float[] px = new float[n];
-        float[] py = new float[n];
-        float[] nx = new float[n];
-        float[] ny = new float[n];
+        int n = CONTOUR_LEN;
+        float[] px = TMP_PX;
+        float[] py = TMP_PY;
+        float[] nx = TMP_NX;
+        float[] ny = TMP_NY;
         buildRoundedContour(x, y, w, h, radius, px, py, nx, ny);
 
         float aa = Math.min(AA_FRINGE, Math.min(w, h) * 0.25f);
@@ -763,8 +797,7 @@ public final class NanoVgEngine {
         }
         tess.end();
 
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+        restoreNvgGlState();
     }
 
     public static void nvgFillRoundedSolid(GuiGraphics g, float x, float y, float w, float h, float radius, int argb) {
@@ -789,11 +822,11 @@ public final class NanoVgEngine {
         if (baseA <= 0 || spread <= 0.2f || w <= 0f || h <= 0f) return;
         g.flush();
 
-        int n = 4 * (CORNER_SEGS + 1);
-        float[] px = new float[n];
-        float[] py = new float[n];
-        float[] nx = new float[n];
-        float[] ny = new float[n];
+        int n = CONTOUR_LEN;
+        float[] px = TMP_PX;
+        float[] py = TMP_PY;
+        float[] nx = TMP_NX;
+        float[] ny = TMP_NY;
         buildRoundedContour(x, y + offsetY, w, h, radius, px, py, nx, ny);
 
         Matrix4f mat = g.pose().last().pose();
@@ -825,8 +858,7 @@ public final class NanoVgEngine {
         }
         tess.end();
 
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+        restoreNvgGlState();
     }
 
     /** Сглаженная векторная обводка со скруглением (NanoVG nvgStroke). */
@@ -838,11 +870,11 @@ public final class NanoVgEngine {
 
         float half = strokeW * 0.5f;
         float inset = Math.max(0.5f, half);
-        int n = 4 * (CORNER_SEGS + 1);
-        float[] px = new float[n];
-        float[] py = new float[n];
-        float[] nx = new float[n];
-        float[] ny = new float[n];
+        int n = CONTOUR_LEN;
+        float[] px = TMP_PX;
+        float[] py = TMP_PY;
+        float[] nx = TMP_NX;
+        float[] ny = TMP_NY;
         buildRoundedContour(x + inset, y + inset, Math.max(1f, w - inset * 2f), Math.max(1f, h - inset * 2f),
                 Math.max(0f, radius - inset), px, py, nx, ny);
 
@@ -888,15 +920,14 @@ public final class NanoVgEngine {
         }
         tess.end();
 
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+        restoreNvgGlState();
     }
 
     /** Идеально гладкий векторный круг с AA-сглаживанием. */
     public static void nvgFillCircle(GuiGraphics g, float cx, float cy, float radius, int innerCol, int outerCol) {
         if (radius <= 0.3f) return;
         g.flush();
-        int segs = 28;
+        int segs = CIRCLE_SEGS;
         float aa = Math.min(0.8f, radius * 0.35f);
         float rIn = Math.max(0.1f, radius - aa * 0.5f);
         float rOut = radius + aa * 0.5f;
@@ -913,23 +944,20 @@ public final class NanoVgEngine {
         buf.begin(VertexFormat.Mode.TRIANGLE_FAN, DefaultVertexFormat.POSITION_COLOR);
         putVertex(buf, mat, cx, cy, innerCol, 1f);
         for (int i = 0; i <= segs; i++) {
-            double a = (Math.PI * 2.0 * i) / segs;
-            putVertex(buf, mat, cx + (float) Math.cos(a) * rIn, cy + (float) Math.sin(a) * rIn, outerCol, 1f);
+            putVertex(buf, mat, cx + CIRCLE_COS[i] * rIn, cy + CIRCLE_SIN[i] * rIn, outerCol, 1f);
         }
         tess.end();
 
         buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
         for (int i = 0; i <= segs; i++) {
-            double a = (Math.PI * 2.0 * i) / segs;
-            float cos = (float) Math.cos(a);
-            float sin = (float) Math.sin(a);
+            float cos = CIRCLE_COS[i];
+            float sin = CIRCLE_SIN[i];
             putVertex(buf, mat, cx + cos * rIn, cy + sin * rIn, outerCol, 1f);
             putVertex(buf, mat, cx + cos * rOut, cy + sin * rOut, outerCol, 0f);
         }
         tess.end();
 
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+        restoreNvgGlState();
     }
 
     // ------------------------------------------------------------------ NanoVG векторные стили всех элементов GUI/HUD

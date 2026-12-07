@@ -245,7 +245,8 @@ public final class GuiEntityRenderer {
         boolean hovered = mouseX >= bx && mouseY >= by && mouseX < bx + bw && mouseY < by + bh;
         float zoomMul = (hovered && hScale != 1f) ? hScale : 1f;
 
-        if (ent.clip()) {
+        boolean doClip = ent.clip() && !ElementRenderer.isInWorld3D();
+        if (doClip) {
             org.joml.Matrix4f mat = g.pose().last().pose();
             int sx1 = Math.round(mat.m00() * bx + mat.m30());
             int sy1 = Math.round(mat.m11() * by + mat.m31());
@@ -269,7 +270,7 @@ public final class GuiEntityRenderer {
         } catch (Throwable t) {
             // Защита от падения кадра при некорректном модовом рендерере сущности
         } finally {
-            if (ent.clip()) {
+            if (doClip) {
                 g.disableScissor();
             }
         }
@@ -440,20 +441,47 @@ public final class GuiEntityRenderer {
         entity.xRotO = ang.headPitch;
         entity.yHeadRot = entity.yHeadRotO = ang.headYaw;
 
+        boolean world3D = ElementRenderer.isInWorld3D();
+        if (world3D) {
+            g.flush();
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
+        }
+
         PoseStack pose = g.pose();
         pose.pushPose();
-        pose.translate(cx, footY, 130.0);
-        pose.mulPoseMatrix(new Matrix4f().scaling(scale, scale, -scale));
-        Quaternionf zRot = Axis.ZP.rotationDegrees(180.0f + roll);
         Quaternionf xRot = Axis.XP.rotationDegrees(ang.camTiltX);
-        zRot.mul(xRot);
-        pose.mulPose(zRot);
+        if (world3D) {
+            float wsX = ElementRenderer.world3dScaleX();
+            float wsY = ElementRenderer.world3dScaleY();
+            float wsZ = ElementRenderer.world3dScaleZ();
+            float worldEntScale = scale * Math.min(wsX, wsY);
+            float zCenterMeters = Math.max(0.035f, worldEntScale * Math.max(0.48f, entity.getBbWidth() * 0.65f));
+            pose.translate(cx, footY, zCenterMeters / wsZ);
+            // Компенсируем матрицу 3D-экрана -> чистая правая система (+X вправо, +Y вверх, +Z к зрителю), масштаб 1:1:1
+            pose.scale(worldEntScale / wsX, -worldEntScale / wsY, worldEntScale / wsZ);
+            pose.mulPose(Axis.ZP.rotationDegrees(roll));
+            pose.mulPose(Axis.XP.rotationDegrees(-ang.camTiltX));
+            pose.mulPose(Axis.YP.rotationDegrees(180.0f));
+        } else {
+            pose.translate(cx, footY, 130.0);
+            pose.mulPoseMatrix(new Matrix4f().scaling(scale, scale, -scale));
+            Quaternionf zRot = Axis.ZP.rotationDegrees(180.0f + roll);
+            zRot.mul(xRot);
+            pose.mulPose(zRot);
+        }
 
         applyTint(tint);
         Lighting.setupForEntityInInventory();
         EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
-        xRot.conjugate();
-        dispatcher.overrideCameraOrientation(xRot);
+        Quaternionf prevCam = new Quaternionf(dispatcher.cameraOrientation());
+        if (world3D) {
+            dispatcher.overrideCameraOrientation(new Quaternionf());
+        } else {
+            xRot.conjugate();
+            dispatcher.overrideCameraOrientation(xRot);
+        }
         dispatcher.setRenderShadow(false);
         boolean oldHideGui = mc.options.hideGui;
         suppressNametag = !showNametag;
@@ -467,6 +495,7 @@ public final class GuiEntityRenderer {
         } finally {
             mc.options.hideGui = oldHideGui;
             suppressNametag = false;
+            dispatcher.overrideCameraOrientation(prevCam);
             dispatcher.setRenderShadow(true);
             pose.popPose();
         }
@@ -486,20 +515,46 @@ public final class GuiEntityRenderer {
     private static void renderGenericEntityViaDispatcher(GuiGraphics g, Minecraft mc, Entity entity,
                                                          float cx, float footY, float scale,
                                                          Angles ang, float roll, boolean showNametag) {
+        boolean world3D = ElementRenderer.isInWorld3D();
+        if (world3D) {
+            g.flush();
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
+        }
+
         PoseStack pose = g.pose();
         pose.pushPose();
-        pose.translate(cx, footY, 130.0);
-        pose.mulPoseMatrix(new Matrix4f().scaling(scale, scale, -scale));
-        Quaternionf zRot = Axis.ZP.rotationDegrees(180.0f + roll);
         Quaternionf xRot = Axis.XP.rotationDegrees(ang.camTiltX);
-        zRot.mul(xRot);
-        pose.mulPose(zRot);
-        pose.mulPose(Axis.YP.rotationDegrees(180.0f - ang.bodyYaw));
+        if (world3D) {
+            float wsX = ElementRenderer.world3dScaleX();
+            float wsY = ElementRenderer.world3dScaleY();
+            float wsZ = ElementRenderer.world3dScaleZ();
+            float worldEntScale = scale * Math.min(wsX, wsY);
+            float zCenterMeters = Math.max(0.035f, worldEntScale * Math.max(0.48f, entity.getBbWidth() * 0.65f));
+            pose.translate(cx, footY, zCenterMeters / wsZ);
+            pose.scale(worldEntScale / wsX, -worldEntScale / wsY, worldEntScale / wsZ);
+            pose.mulPose(Axis.ZP.rotationDegrees(roll));
+            pose.mulPose(Axis.XP.rotationDegrees(-ang.camTiltX));
+            pose.mulPose(Axis.YP.rotationDegrees(-ang.bodyYaw));
+        } else {
+            pose.translate(cx, footY, 130.0);
+            pose.mulPoseMatrix(new Matrix4f().scaling(scale, scale, -scale));
+            Quaternionf zRot = Axis.ZP.rotationDegrees(180.0f + roll);
+            zRot.mul(xRot);
+            pose.mulPose(zRot);
+            pose.mulPose(Axis.YP.rotationDegrees(180.0f - ang.bodyYaw));
+        }
 
         Lighting.setupForEntityInInventory();
         EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
-        xRot.conjugate();
-        dispatcher.overrideCameraOrientation(xRot);
+        Quaternionf prevCam = new Quaternionf(dispatcher.cameraOrientation());
+        if (world3D) {
+            dispatcher.overrideCameraOrientation(new Quaternionf());
+        } else {
+            xRot.conjugate();
+            dispatcher.overrideCameraOrientation(xRot);
+        }
         dispatcher.setRenderShadow(false);
         boolean oldHideGui = mc.options.hideGui;
         suppressNametag = !showNametag;
@@ -513,6 +568,7 @@ public final class GuiEntityRenderer {
         } finally {
             mc.options.hideGui = oldHideGui;
             suppressNametag = false;
+            dispatcher.overrideCameraOrientation(prevCam);
             dispatcher.setRenderShadow(true);
             pose.popPose();
         }
@@ -556,13 +612,34 @@ public final class GuiEntityRenderer {
             b = (tint & 0xFF) / 255f;
         }
 
+        boolean world3D = ElementRenderer.isInWorld3D();
+        if (world3D) {
+            g.flush();
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
+        }
+
         PoseStack pose = g.pose();
         pose.pushPose();
-        pose.translate(cx, footY, 130.0);
-        pose.mulPoseMatrix(new Matrix4f().scaling(scale, scale, -scale));
-        pose.mulPose(Axis.ZP.rotationDegrees(180.0f + roll));
-        pose.mulPose(Axis.XP.rotationDegrees(ang.camTiltX));
-        pose.mulPose(Axis.YP.rotationDegrees(180.0f - ang.bodyYaw));
+        if (world3D) {
+            float wsX = ElementRenderer.world3dScaleX();
+            float wsY = ElementRenderer.world3dScaleY();
+            float wsZ = ElementRenderer.world3dScaleZ();
+            float worldEntScale = scale * Math.min(wsX, wsY);
+            float zCenterMeters = Math.max(0.035f, worldEntScale * 0.52f);
+            pose.translate(cx, footY, zCenterMeters / wsZ);
+            pose.scale(worldEntScale / wsX, -worldEntScale / wsY, worldEntScale / wsZ);
+            pose.mulPose(Axis.ZP.rotationDegrees(roll));
+            pose.mulPose(Axis.XP.rotationDegrees(-ang.camTiltX));
+            pose.mulPose(Axis.YP.rotationDegrees(-ang.bodyYaw));
+        } else {
+            pose.translate(cx, footY, 130.0);
+            pose.mulPoseMatrix(new Matrix4f().scaling(scale, scale, -scale));
+            pose.mulPose(Axis.ZP.rotationDegrees(180.0f + roll));
+            pose.mulPose(Axis.XP.rotationDegrees(ang.camTiltX));
+            pose.mulPose(Axis.YP.rotationDegrees(180.0f - ang.bodyYaw));
+        }
         pose.scale(-0.9375f, -0.9375f, 0.9375f);
         pose.translate(0f, -1.501f, 0f);
 
@@ -605,7 +682,13 @@ public final class GuiEntityRenderer {
 
     private static void restoreGlAfter3D() {
         Lighting.setupForFlatItems();
-        RenderSystem.disableDepthTest();
+        if (ElementRenderer.isInWorld3D()) {
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthMask(false);
+            RenderSystem.disableCull();
+        } else {
+            RenderSystem.disableDepthTest();
+        }
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
