@@ -285,6 +285,14 @@ public final class LuckPermsLink {
             return null;
         }
         Object user = subject(ctx, target);
+        if (user == null) {
+            String stored = Effects.storedName(target, ctx);
+            if (stored != null && !stored.isBlank() && !"<none>".equals(stored)
+                    && ("prefix".equals(kind) || "suffix".equals(kind) || "meta".equals(kind))) {
+                return groupValue(stored, kind, key);
+            }
+            return null;
+        }
         return switch (kind) {
             case "prefix" -> text(meta(user), "getPrefix");
             case "suffix" -> text(meta(user), "getSuffix");
@@ -293,6 +301,28 @@ public final class LuckPermsLink {
             case "meta" -> metaValue(user, key);
             default -> null;
         };
+    }
+
+    /** Префикс, суффикс или мета группы LuckPerms по её имени. */
+    @Nullable
+    public static String groupValue(String rawGroup, String kind, @Nullable String key) {
+        if (!available() || rawGroup == null || rawGroup.isBlank()) {
+            return null;
+        }
+        try {
+            Object api = api();
+            if (api == null) return null;
+            Object grp = call(call(api, "getGroupManager"), "getGroup", group(rawGroup));
+            if (grp == null) return null;
+            return switch (kind) {
+                case "prefix" -> text(meta(grp), "getPrefix");
+                case "suffix" -> text(meta(grp), "getSuffix");
+                case "meta" -> metaValue(grp, key);
+                default -> null;
+            };
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** Каждый онлайн-игрок цели в группе. Пустая цель с именем проверяется по загруженному профилю. */

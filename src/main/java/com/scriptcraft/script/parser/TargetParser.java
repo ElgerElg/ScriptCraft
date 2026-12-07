@@ -164,7 +164,7 @@ final class TargetParser {
             case "player", "%player%", "sender", "%sender%", "command-sender", "executor" -> {
                 return new Parsed(new Target.Self(), i + 1);
             }
-            case "loop-player" -> {
+            case "loop-player", "%loop-player%" -> {
                 return new Parsed(new Target.LoopPlayer(), i + 1);
             }
             case "victim", "attacker", "shooter" -> {
@@ -177,6 +177,10 @@ final class TargetParser {
             }
             default -> {
             }
+        }
+        String cleanLoop = (w.length() > 2 && w.startsWith("%") && w.endsWith("%")) ? w.substring(1, w.length() - 1) : w;
+        if (cleanLoop.matches("loop-(?:value|index|player|number)(?:-[1-9]\\d*)?")) {
+            return new Parsed(new Target.Named(new Expression.EventValue(cleanLoop)), i + 1);
         }
         if (v.startsWith("@")) {
             if (!SELECTOR.matcher(v).matches()) {

@@ -2397,9 +2397,9 @@ public final class ScriptParser {
             }
             if (word(t, at).equals("screen") || word(t, at).equals("gui")) {
                 int next = at + 1;
-                String title = null;
-                if (next < t.size() && t.get(next).quoted()) {
-                    title = t.get(next).value();
+                Expression title = null;
+                if (next < t.size() && (t.get(next).quoted() || t.get(next).value().startsWith("{"))) {
+                    title = expression(t.get(next));
                     next++;
                 }
                 if (word(t, next).equals("open") || word(t, next).equals("opened")) {
@@ -2409,9 +2409,9 @@ public final class ScriptParser {
             }
             if (word(t, at).equals("open") && (word(t, at + 1).equals("screen") || word(t, at + 1).equals("gui"))) {
                 int next = at + 2;
-                String title = null;
-                if (next < t.size() && t.get(next).quoted()) {
-                    title = t.get(next).value();
+                Expression title = null;
+                if (next < t.size() && (t.get(next).quoted() || t.get(next).value().startsWith("{"))) {
+                    title = expression(t.get(next));
                     next++;
                 }
                 return new ParsedCond(new Condition.ScreenOpen(target.target(), title, negate), finish(t, next));
@@ -2423,15 +2423,18 @@ public final class ScriptParser {
                 }
                 Token perm = t.get(at + 1);
                 if (!perm.quoted() && perm.value().matches("[0-4]")) {
-                    return new ParsedCond(new Condition.Permission(target.target(), Integer.parseInt(perm.value()), null, negate),
+                    return new ParsedCond(new Condition.Permission(target.target(), Integer.parseInt(perm.value()), (Expression) null, negate),
                             finish(t, at + 2));
+                }
+                if (perm.quoted() || perm.value().startsWith("{") || perm.value().contains("%")) {
+                    return new ParsedCond(new Condition.Permission(target.target(), 0, expression(perm), negate), finish(t, at + 2));
                 }
                 String node = perm.value();
                 if (!node.matches("[A-Za-z0-9_.*-]+")) {
                     throw new ParseException("the permission level is 0-4, or a LuckPerms node",
                             "уровень прав — число от 0 до 4, либо узел LuckPerms");
                 }
-                return new ParsedCond(new Condition.Permission(target.target(), 0, node, negate), finish(t, at + 2));
+                return new ParsedCond(new Condition.Permission(target.target(), 0, expression(perm), negate), finish(t, at + 2));
             }
             ParsedAnimArg hasAnim = parseOptionalAnimTag(t, at, true);
             if (hasAnim != null) {
@@ -2445,7 +2448,7 @@ public final class ScriptParser {
             if (at >= t.size()) {
                 throw new ParseException("нужно: player has <предмет>");
             }
-            return new ParsedCond(new Condition.HasItem(target.target(), t.get(at).value(), negate), finish(t, at + 1));
+            return new ParsedCond(new Condition.HasItem(target.target(), expression(t.get(at)), negate), finish(t, at + 1));
         }
         // player contains <item> / player does not contain <item> / player doesn't contain <item>
         if (!(target.target() instanceof Target.Named)
@@ -2459,7 +2462,7 @@ public final class ScriptParser {
             if (at >= t.size()) {
                 throw new ParseException("нужно: player contains <предмет> / player does not contain <предмет>");
             }
-            return new ParsedCond(new Condition.HasItem(target.target(), t.get(at).value(), negate), finish(t, at + 1));
+            return new ParsedCond(new Condition.HasItem(target.target(), expression(t.get(at)), negate), finish(t, at + 1));
         }
         if (!head.equals("is")) {
             return null;
@@ -2488,7 +2491,7 @@ public final class ScriptParser {
             if (n + 1 >= t.size()) {
                 throw new ParseException("нужно: player is holding <предмет>");
             }
-            return new ParsedCond(new Condition.Holding(target.target(), t.get(n + 1).value(), negate), finish(t, n + 2));
+            return new ParsedCond(new Condition.Holding(target.target(), expression(t.get(n + 1)), negate), finish(t, n + 2));
         }
         if (s.equals("playing")) {
             ParsedAnimArg playAnim = parseOptionalAnimTag(t, n + 1, false);
@@ -2508,9 +2511,9 @@ public final class ScriptParser {
             String next = word(t, n + 1);
             if (next.equals("screen") || next.equals("gui")) {
                 int after = n + 2;
-                String title = null;
-                if (after < t.size() && t.get(after).quoted()) {
-                    title = t.get(after).value();
+                Expression title = null;
+                if (after < t.size() && (t.get(after).quoted() || t.get(after).value().startsWith("{"))) {
+                    title = expression(t.get(after));
                     after++;
                 }
                 return new ParsedCond(new Condition.ScreenOpen(target.target(), title, negate), finish(t, after));
@@ -2524,7 +2527,7 @@ public final class ScriptParser {
                 if (n + 2 >= t.size()) {
                     throw new ParseException("нужно: player is in world overworld");
                 }
-                return new ParsedCond(new Condition.InWorld(target.target(), t.get(n + 2).value(), negate), finish(t, n + 3));
+                return new ParsedCond(new Condition.InWorld(target.target(), expression(t.get(n + 2)), negate), finish(t, n + 3));
             }
             int modeAt = n + 1;
             if (next.equals("gamemode") || (next.equals("game") && word(t, n + 2).equals("mode"))) {
@@ -2903,6 +2906,10 @@ public final class ScriptParser {
         }
         if (w.equals("script")) {
             return new Expression.Script();
+        }
+        String cleanLoop = (w.length() > 2 && w.startsWith("%") && w.endsWith("%")) ? w.substring(1, w.length() - 1) : w;
+        if (cleanLoop.matches("loop-(?:value|index|number|player|world|block|location|entity)(?:-[1-9]\\d*)?")) {
+            return new Expression.EventValue(cleanLoop);
         }
         java.util.regex.Matcher index = java.util.regex.Pattern.compile("arg(?:ument)?-(\\d+)").matcher(w);
         if (index.matches()) {

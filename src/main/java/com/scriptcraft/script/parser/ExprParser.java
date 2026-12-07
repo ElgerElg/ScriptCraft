@@ -949,7 +949,7 @@ public final class ExprParser {
                 || w.equals("command-sender") || w.equals("executor")) {
             return new Parsed(new Expression.Property(Expression.Prop.NAME, new Target.Self()), i + 1);
         }
-        if (w.equals("loop-player")) {
+        if (w.equals("loop-player") || w.equals("%loop-player%")) {
             return new Parsed(new Expression.Property(Expression.Prop.NAME, new Target.LoopPlayer()), i + 1);
         }
         if (w.equals("victim") || w.equals("attacker") || w.equals("shooter")) {
@@ -965,8 +965,9 @@ public final class ExprParser {
             Parsed npcId = parsePrimaryAtom(t, i + 1, strict);
             return new Parsed(new Expression.NpcLocation(npcId.expression()), npcId.end());
         }
-        if (w.equals("loop-index") || w.equals("loop-value") || w.equals("loop-number")) {
-            return new Parsed(new Expression.EventValue(w), i + 1);
+        String cleanLoop = (w.length() > 2 && w.startsWith("%") && w.endsWith("%")) ? w.substring(1, w.length() - 1) : w;
+        if (cleanLoop.matches("loop-(?:index|value|number|world|block|location|player|entity)(?:-[1-9]\\d*)?")) {
+            return new Parsed(new Expression.EventValue(cleanLoop), i + 1);
         }
         if (w.equals("message") || w.equals("%message%")) {
             return new Parsed(new Expression.EventValue("message"), i + 1);
@@ -1224,6 +1225,10 @@ public final class ExprParser {
             if (!word(t, i + 1).equals("of")) {
                 return null;
             }
+            if ((w.equals("prefix") || w.equals("suffix")) && word(t, i + 2).equals("group") && i + 3 < t.size()) {
+                Parsed g = parseAtom(t, i + 3, false);
+                return new Parsed(new Expression.LpGroupValue(w, g.expression(), null), g.end());
+            }
             TargetParser.Parsed target = TargetParser.parse(t, i + 2);
             if (target == null) {
                 throw new ParseException("need: " + w + " of <target>", "нужно: " + w + " of <цель>");
@@ -1239,6 +1244,10 @@ public final class ExprParser {
         Parsed key = parseKeyBeforeOf(t, i + 1);
         if (!word(t, key.end()).equals("of")) {
             return null;
+        }
+        if (word(t, key.end() + 1).equals("group") && key.end() + 2 < t.size()) {
+            Parsed g = parseAtom(t, key.end() + 2, false);
+            return new Parsed(new Expression.LpGroupValue("meta", g.expression(), key.expression()), g.end());
         }
         TargetParser.Parsed target = TargetParser.parse(t, key.end() + 1);
         if (target == null) {
@@ -1394,6 +1403,11 @@ public final class ExprParser {
             Target pt = new Target.LoopPlayer();
             return new OwnerMatch(pt, new EntityTarget.Players(pt), i + 1, "loop-player's");
         }
+        if (w.matches("loop-(?:value|index|player)(?:-[1-9]\\d*)?'s")) {
+            String base = w.substring(0, w.length() - 2);
+            Target pt = new Target.Named(new Expression.EventValue(base));
+            return new OwnerMatch(pt, new EntityTarget.Players(pt), i + 1, w);
+        }
         if (w.equals("victim's")) {
             return new OwnerMatch(new Target.Named(new Expression.EventValue("victim")),
                     new EntityTarget.ContextEntity("victim"), i + 1, "victim's");
@@ -1475,6 +1489,10 @@ public final class ExprParser {
         int from = om.nextIdx;
         if (word(t, from).equals("inventory")) {
             return null;
+        }
+        String lpWord = word(t, from);
+        if (om.playerTarget != null && (lpWord.equals("prefix") || lpWord.equals("suffix") || lpWord.equals("group") || lpWord.equals("groups"))) {
+            return new Parsed(new Expression.LpValue(lpWord, om.playerTarget, null), from + 1);
         }
         if (om.playerTarget != null && (word(t, from).equals("tool's") || word(t, from).equals("offhand's"))) {
             boolean off = word(t, from).startsWith("off");

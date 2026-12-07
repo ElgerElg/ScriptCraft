@@ -61,6 +61,14 @@ public final class ClientMenus {
     @Nullable
     public static String name(Screen screen) {
         if (screen == null) return null;
+        if (screen instanceof PauseScreen) return "pause";
+        if (screen instanceof ChatScreen) return "chat";
+        if (screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen) return "inventory";
+        if (screen instanceof AdvancementsScreen) return "advancements";
+        if (screen instanceof OptionsScreen) return "options";
+        if (screen instanceof net.minecraft.client.gui.screens.inventory.BookViewScreen
+                || screen instanceof net.minecraft.client.gui.screens.inventory.BookEditScreen) return "book";
+        if (screen instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen) return "sign";
         return switch (screen.getClass().getSimpleName()) {
             case "InventoryScreen", "CreativeModeInventoryScreen" -> "inventory";
             case "ContainerScreen" -> "chest";

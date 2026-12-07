@@ -6549,11 +6549,17 @@ public final class StudioGuiEditor {
             if (pos >= 0 && pos + 1 < order.size()) {
                 int targetIdx = order.get(pos + 1);
                 GuiNode above = scr.nodes.get(targetIdx);
-                node.layer = Math.max(node.layer, above.layer);
-                scr.nodes.remove(idx);
-                int insertAt = scr.nodes.indexOf(above) + 1;
-                scr.nodes.add(insertAt, node);
-                selectedNodeIdx = insertAt;
+                if (above.layer > node.layer + 1) {
+                    // Не перепрыгиваем через промежуточные слои (например 0 -> 1, а не сразу 0 -> 2)
+                    node.layer++;
+                    selectedNodeIdx = idx;
+                } else {
+                    node.layer = Math.max(node.layer, above.layer);
+                    scr.nodes.remove(idx);
+                    int insertAt = scr.nodes.indexOf(above) + 1;
+                    scr.nodes.add(insertAt, node);
+                    selectedNodeIdx = insertAt;
+                }
             } else {
                 node.layer++;
                 selectedNodeIdx = idx;
@@ -6562,11 +6568,17 @@ public final class StudioGuiEditor {
             if (pos > 0) {
                 int targetIdx = order.get(pos - 1);
                 GuiNode below = scr.nodes.get(targetIdx);
-                node.layer = Math.min(node.layer, below.layer);
-                scr.nodes.remove(idx);
-                int insertAt = scr.nodes.indexOf(below);
-                scr.nodes.add(insertAt, node);
-                selectedNodeIdx = insertAt;
+                if (below.layer < node.layer - 1) {
+                    // Не перепрыгиваем через промежуточные слои (например 2 -> 1, а не сразу 2 -> 0)
+                    node.layer--;
+                    selectedNodeIdx = idx;
+                } else {
+                    node.layer = Math.min(node.layer, below.layer);
+                    scr.nodes.remove(idx);
+                    int insertAt = scr.nodes.indexOf(below);
+                    scr.nodes.add(insertAt, node);
+                    selectedNodeIdx = insertAt;
+                }
             } else {
                 node.layer--;
                 selectedNodeIdx = idx;

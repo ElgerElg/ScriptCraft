@@ -218,7 +218,8 @@ public final class InputSync {
      * заставляет клиент не открывать это меню всегда: круг до сервера уже не успеет.
      */
     public static boolean containsCancel(List<com.scriptcraft.script.runtime.Action> actions) {
-        for (com.scriptcraft.script.runtime.Action action : actions) {
+        for (com.scriptcraft.script.runtime.Action wrapped : actions) {
+            com.scriptcraft.script.runtime.Action action = com.scriptcraft.script.runtime.Action.unwrap(wrapped);
             if (action instanceof Actions.CancelEvent) {
                 return true;
             }
@@ -236,6 +237,12 @@ public final class InputSync {
                 return true;
             }
             if (action instanceof Actions.LoopIndices loop && containsCancel(loop.body())) {
+                return true;
+            }
+            if (action instanceof Actions.LoopEntities loop && containsCancel(loop.body())) {
+                return true;
+            }
+            if (action instanceof Actions.LoopWorlds loop && containsCancel(loop.body())) {
                 return true;
             }
             if (action instanceof Actions.While loop && containsCancel(loop.body())) {

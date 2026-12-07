@@ -398,16 +398,23 @@ public final class Actions {
 
     // ------------------------------------------------------------------ игрок и чат
 
-    /** loop <N> times: — повторяет блок N раз, задавая %loop-number% от 1 до N. Поддерживает wait внутри цикла. */
+    /** loop <N> times: — повторяет блок N раз, задавая %loop-number% / %loop-value% от 1 до N. Поддерживает wait внутри цикла. */
     public record LoopTimes(Expression count, List<Action> body) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
             int n = (int) Math.max(0, Math.min(10000, Math.round(Effects.number(count, ctx))));
-            String prev = ctx.placeholderOrNull("loop-number");
-            runLoopTimes(1, n, body, prev, ctx);
+            int depth = ctx.enterLoop();
+            String prevNum = ctx.placeholderOrNull("loop-number");
+            String prevVal = ctx.placeholderOrNull("loop-value");
+            String prevNumD = ctx.placeholderOrNull("loop-number-" + depth);
+            String prevValD = ctx.placeholderOrNull("loop-value-" + depth);
+            runLoopTimes(1, n, depth, body, prevNum, prevVal, prevNumD, prevValD, ctx);
         }
 
-        static void runLoopTimes(int start, int n, List<Action> body, @Nullable String prev, ExecutionContext ctx) {
+        static void runLoopTimes(int start, int n, int depth, List<Action> body,
+                                 @Nullable String prevNum, @Nullable String prevVal,
+                                 @Nullable String prevNumD, @Nullable String prevValD,
+                                 ExecutionContext ctx) {
             boolean suspended = false;
             try {
                 for (int i = start; i <= n; i++) {
@@ -415,30 +422,44 @@ public final class Actions {
                         return;
                     }
                     ctx.step();
-                    ctx.setPlaceholder("loop-number", Integer.toString(i));
+                    String s = Integer.toString(i);
+                    ctx.setPlaceholder("loop-number", s);
+                    ctx.setPlaceholder("loop-value", s);
+                    ctx.setPlaceholder("loop-number-" + depth, s);
+                    ctx.setPlaceholder("loop-value-" + depth, s);
                     runAll(body, ctx);
                     if (ctx.isWaiting()) {
                         suspended = true;
-                        ctx.appendContinuation(new ResumeLoopTimes(i + 1, n, body, prev));
+                        ctx.appendContinuation(new ResumeLoopTimes(i + 1, n, depth, body, prevNum, prevVal, prevNumD, prevValD));
                         return;
                     }
                 }
             } finally {
                 if (!suspended) {
-                    if (prev == null) {
-                        ctx.clearPlaceholder("loop-number");
-                    } else {
-                        ctx.setPlaceholder("loop-number", prev);
-                    }
+                    restoreLoopKey(ctx, "loop-number", prevNum);
+                    restoreLoopKey(ctx, "loop-value", prevVal);
+                    restoreLoopKey(ctx, "loop-number-" + depth, prevNumD);
+                    restoreLoopKey(ctx, "loop-value-" + depth, prevValD);
+                    ctx.exitLoop();
                 }
             }
         }
     }
 
-    private record ResumeLoopTimes(int nextIndex, int total, List<Action> body, @Nullable String prev) implements Action {
+    private static void restoreLoopKey(ExecutionContext ctx, String key, @Nullable String previous) {
+        if (previous == null) {
+            ctx.clearPlaceholder(key);
+        } else {
+            ctx.setPlaceholder(key, previous);
+        }
+    }
+
+    private record ResumeLoopTimes(int nextIndex, int total, int depth, List<Action> body,
+                                   @Nullable String prevNum, @Nullable String prevVal,
+                                   @Nullable String prevNumD, @Nullable String prevValD) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            LoopTimes.runLoopTimes(nextIndex, total, body, prev, ctx);
+            LoopTimes.runLoopTimes(nextIndex, total, depth, body, prevNum, prevVal, prevNumD, prevValD, ctx);
         }
     }
 
@@ -1076,8 +1097,11 @@ public final class Actions {
             if (!name.endsWith("::*")) {
                 throw new ScriptRuntimeException("нужно loop {имя::*}");
             }
+            int depth = ctx.enterLoop();
             String previousIndex = ctx.placeholderOrNull("loop-index");
             String previousValue = ctx.placeholderOrNull("loop-value");
+            String prevIndexD = ctx.placeholderOrNull("loop-index-" + depth);
+            String prevValueD = ctx.placeholderOrNull("loop-value-" + depth);
             List<java.util.Map.Entry<String, Object>> entries = new ArrayList<>(
                     ctx.variableChildren(name.substring(0, name.length() - 3)));
             if (sortMode != 0) {
@@ -1086,11 +1110,12 @@ public final class Actions {
                     return sortMode < 0 ? -cmp : cmp;
                 });
             }
-            runLoopIndices(entries, 0, body, previousIndex, previousValue, ctx);
+            runLoopIndices(entries, 0, depth, body, previousIndex, previousValue, prevIndexD, prevValueD, ctx);
         }
 
-        static void runLoopIndices(List<java.util.Map.Entry<String, Object>> entries, int start,
+        static void runLoopIndices(List<java.util.Map.Entry<String, Object>> entries, int start, int depth,
                                    List<Action> body, @Nullable String previousIndex, @Nullable String previousValue,
+                                   @Nullable String prevIndexD, @Nullable String prevValueD,
                                    ExecutionContext ctx) {
             boolean suspended = false;
             try {
@@ -1099,37 +1124,38 @@ public final class Actions {
                         break;
                     }
                     java.util.Map.Entry<String, Object> entry = entries.get(idx);
-                    ctx.setPlaceholder("loop-index", entry.getKey());
-                    ctx.setPlaceholder("loop-value", Expression.toText(entry.getValue()));
+                    String k = entry.getKey();
+                    String v = Expression.toText(entry.getValue());
+                    ctx.setPlaceholder("loop-index", k);
+                    ctx.setPlaceholder("loop-value", v);
+                    ctx.setPlaceholder("loop-index-" + depth, k);
+                    ctx.setPlaceholder("loop-value-" + depth, v);
                     runAll(body, ctx);
                     if (ctx.isWaiting()) {
                         suspended = true;
-                        ctx.appendContinuation(new ResumeLoopIndices(entries, idx + 1, body, previousIndex, previousValue));
+                        ctx.appendContinuation(new ResumeLoopIndices(entries, idx + 1, depth, body,
+                                previousIndex, previousValue, prevIndexD, prevValueD));
                         return;
                     }
                 }
             } finally {
                 if (!suspended) {
-                    restorePlaceholder(ctx, "loop-index", previousIndex);
-                    restorePlaceholder(ctx, "loop-value", previousValue);
+                    restoreLoopKey(ctx, "loop-index", previousIndex);
+                    restoreLoopKey(ctx, "loop-value", previousValue);
+                    restoreLoopKey(ctx, "loop-index-" + depth, prevIndexD);
+                    restoreLoopKey(ctx, "loop-value-" + depth, prevValueD);
+                    ctx.exitLoop();
                 }
-            }
-        }
-
-        private static void restorePlaceholder(ExecutionContext ctx, String key, @Nullable String previous) {
-            if (previous == null) {
-                ctx.clearPlaceholder(key);
-            } else {
-                ctx.setPlaceholder(key, previous);
             }
         }
     }
 
-    private record ResumeLoopIndices(List<java.util.Map.Entry<String, Object>> entries, int nextIdx,
-                                     List<Action> body, @Nullable String prevIndex, @Nullable String prevValue) implements Action {
+    private record ResumeLoopIndices(List<java.util.Map.Entry<String, Object>> entries, int nextIdx, int depth,
+                                     List<Action> body, @Nullable String prevIndex, @Nullable String prevValue,
+                                     @Nullable String prevIndexD, @Nullable String prevValueD) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            LoopIndices.runLoopIndices(entries, nextIdx, body, prevIndex, prevValue, ctx);
+            LoopIndices.runLoopIndices(entries, nextIdx, depth, body, prevIndex, prevValue, prevIndexD, prevValueD, ctx);
         }
     }
 
@@ -1343,12 +1369,22 @@ public final class Actions {
             for (ServerPlayer p : players) {
                 ids.add(p.getUUID());
             }
+            int depth = ctx.enterLoop();
             ServerPlayer previous = ctx.loopPlayer();
-            runLoopPlayers(ids, 0, body, previous == null ? null : previous.getUUID(), ctx);
+            String prevVal = ctx.placeholderOrNull("loop-value");
+            String prevValD = ctx.placeholderOrNull("loop-value-" + depth);
+            String prevPlD = ctx.placeholderOrNull("loop-player-" + depth);
+            String prevNum = ctx.placeholderOrNull("loop-number");
+            String prevNumD = ctx.placeholderOrNull("loop-number-" + depth);
+            runLoopPlayers(ids, 0, depth, body, previous == null ? null : previous.getUUID(),
+                    prevVal, prevValD, prevPlD, prevNum, prevNumD, ctx);
         }
 
-        static void runLoopPlayers(List<java.util.UUID> ids, int start, List<Action> body,
-                                   @Nullable java.util.UUID previousId, ExecutionContext ctx) {
+        static void runLoopPlayers(List<java.util.UUID> ids, int start, int depth, List<Action> body,
+                                   @Nullable java.util.UUID previousId,
+                                   @Nullable String prevVal, @Nullable String prevValD,
+                                   @Nullable String prevPlD, @Nullable String prevNum, @Nullable String prevNumD,
+                                   ExecutionContext ctx) {
             boolean suspended = false;
             try {
                 for (int idx = start; idx < ids.size(); idx++) {
@@ -1359,11 +1395,19 @@ public final class Actions {
                     if (p == null) {
                         continue;
                     }
+                    String pName = p.getGameProfile().getName();
+                    String num = Integer.toString(idx + 1);
                     ctx.setLoopPlayer(p);
+                    ctx.setPlaceholder("loop-value", pName);
+                    ctx.setPlaceholder("loop-value-" + depth, pName);
+                    ctx.setPlaceholder("loop-player-" + depth, pName);
+                    ctx.setPlaceholder("loop-number", num);
+                    ctx.setPlaceholder("loop-number-" + depth, num);
                     runAll(body, ctx);
                     if (ctx.isWaiting()) {
                         suspended = true;
-                        ctx.appendContinuation(new ResumeLoopPlayers(ids, idx + 1, body, previousId));
+                        ctx.appendContinuation(new ResumeLoopPlayers(ids, idx + 1, depth, body, previousId,
+                                prevVal, prevValD, prevPlD, prevNum, prevNumD));
                         return;
                     }
                 }
@@ -1371,16 +1415,24 @@ public final class Actions {
                 if (!suspended) {
                     ServerPlayer prev = previousId == null ? null : ctx.server().getPlayerList().getPlayer(previousId);
                     ctx.setLoopPlayer(prev);
+                    restoreLoopKey(ctx, "loop-value", prevVal);
+                    restoreLoopKey(ctx, "loop-value-" + depth, prevValD);
+                    restoreLoopKey(ctx, "loop-player-" + depth, prevPlD);
+                    restoreLoopKey(ctx, "loop-number", prevNum);
+                    restoreLoopKey(ctx, "loop-number-" + depth, prevNumD);
+                    ctx.exitLoop();
                 }
             }
         }
     }
 
-    private record ResumeLoopPlayers(List<java.util.UUID> ids, int nextIdx, List<Action> body,
-                                     @Nullable java.util.UUID previousId) implements Action {
+    private record ResumeLoopPlayers(List<java.util.UUID> ids, int nextIdx, int depth, List<Action> body,
+                                     @Nullable java.util.UUID previousId,
+                                     @Nullable String prevVal, @Nullable String prevValD,
+                                     @Nullable String prevPlD, @Nullable String prevNum, @Nullable String prevNumD) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            Loop.runLoopPlayers(ids, nextIdx, body, previousId, ctx);
+            Loop.runLoopPlayers(ids, nextIdx, depth, body, previousId, prevVal, prevValD, prevPlD, prevNum, prevNumD, ctx);
         }
     }
 

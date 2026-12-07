@@ -141,7 +141,7 @@ final class SimpleProgram implements ScriptProgram {
                 }
                 yield hasScreen && wantScreen.equalsIgnoreCase(screen);
             }
-            case OPEN -> {
+            case OPEN, CLOSE -> {
                 String menu = ctx.placeholder("menu");
                 yield handlerFilter.equals("any") || handlerFilter.equalsIgnoreCase(menu);
             }

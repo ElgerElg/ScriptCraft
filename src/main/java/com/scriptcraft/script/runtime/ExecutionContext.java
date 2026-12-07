@@ -134,6 +134,8 @@ public final class ExecutionContext {
     private ScriptLocation loopBlockLoc;
     @Nullable
     private String loopBlockId;
+    /** Текущая глубина вложенности циклов (1, 2, 3...) для loop-value-1, loop-value-2 и т.д. */
+    private int loopDepth = 0;
     /** Файл скрипта, чей код сейчас выполняется (владелец созданного HUD); null — эффект-команда в чате. */
     @Nullable
     private String script;
@@ -356,6 +358,20 @@ public final class ExecutionContext {
         loopBlockLoc = loc;
         loopBlockId = blockId;
         return prev;
+    }
+
+    public int enterLoop() {
+        return ++loopDepth;
+    }
+
+    public void exitLoop() {
+        if (loopDepth > 0) {
+            loopDepth--;
+        }
+    }
+
+    public int loopDepth() {
+        return loopDepth;
     }
 
     /** Отметка от Target.resolve: действие выбрало цели, нашлось count игроков. */
@@ -940,6 +956,10 @@ public final class ExecutionContext {
                 return lpText(key, null);
             }
             default -> {
+                if (key.matches("loop-(?:value|index|number|player|entity|world|block|location)(?:-[1-9]\\d*)?")) {
+                    String v = variables.get(key);
+                    return v == null ? "<none>" : v;
+                }
             }
         }
         if (!uiMode && player != null) {

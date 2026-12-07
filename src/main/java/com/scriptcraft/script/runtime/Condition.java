@@ -145,10 +145,17 @@ public interface Condition {
     }
 
     /** player has screen ["Title"] open / player is [not] in screen ["Title"]. */
-    record ScreenOpen(Target target, @Nullable String expectedTitle, boolean negate) implements Condition {
+    record ScreenOpen(Target target, @Nullable Expression expectedTitleExpr, boolean negate) implements Condition {
+        public ScreenOpen(Target target, @Nullable String expectedTitle, boolean negate) {
+            this(target, expectedTitle == null ? null : new Expression.Text(expectedTitle), negate);
+        }
+
         @Override
         public boolean test(ExecutionContext ctx) {
-            return every(target, ctx, p -> com.scriptcraft.screen.ScreenManager.hasScreenOpen(p, expectedTitle), negate);
+            String title = expectedTitleExpr == null ? null : Expression.toText(expectedTitleExpr.evaluate(ctx));
+            if ("<none>".equals(title)) title = null;
+            final String fTitle = title;
+            return every(target, ctx, p -> com.scriptcraft.screen.ScreenManager.hasScreenOpen(p, fTitle), negate);
         }
     }
 
@@ -160,18 +167,28 @@ public interface Condition {
         }
     }
 
-    /** player is [not] holding &lt;предмет&gt; — предмет в основной руке. Nbt в id тоже сравнивается. */
-    record Holding(Target target, String itemId, boolean negate) implements Condition {
+    /** player is [not] holding &lt;предмет&gt; — предмет в основной руке. Поддерживает плейсхолдеры и переменные. */
+    record Holding(Target target, Expression itemExpr, boolean negate) implements Condition {
+        public Holding(Target target, String itemId, boolean negate) {
+            this(target, new Expression.Text(itemId), negate);
+        }
+
         @Override
         public boolean test(ExecutionContext ctx) {
+            String itemId = Expression.toText(itemExpr.evaluate(ctx)).strip();
             return every(target, ctx, p -> ItemStacks.matches(p.getMainHandItem(), itemId), negate);
         }
     }
 
-    /** player has &lt;предмет&gt; / player does not have &lt;предмет&gt; — есть в инвентаре. */
-    record HasItem(Target target, String itemId, boolean negate) implements Condition {
+    /** player has &lt;предмет&gt; / player does not have &lt;предмет&gt; — есть в инвентаре. Поддерживает плейсхолдеры и переменные. */
+    record HasItem(Target target, Expression itemExpr, boolean negate) implements Condition {
+        public HasItem(Target target, String itemId, boolean negate) {
+            this(target, new Expression.Text(itemId), negate);
+        }
+
         @Override
         public boolean test(ExecutionContext ctx) {
+            String itemId = Expression.toText(itemExpr.evaluate(ctx)).strip();
             return every(target, ctx, p -> {
                 for (ItemStack stack : p.getInventory().items) {
                     if (ItemStacks.matches(stack, itemId)) {
@@ -188,15 +205,33 @@ public interface Condition {
         }
     }
 
-    /** player has permission &lt;0-4&gt; или узел LuckPerms. node == null — числовой уровень. */
-    record Permission(Target target, int level, @Nullable String node, boolean negate) implements Condition {
+    /** player has permission &lt;0-4&gt; или узел LuckPerms (поддерживает плейсхолдеры %...% и {переменные}). */
+    record Permission(Target target, int level, @Nullable Expression nodeExpr, boolean negate) implements Condition {
+        public Permission(Target target, int level, @Nullable String node, boolean negate) {
+            this(target, level, node == null ? null : new Expression.Text(node), negate);
+        }
+
         @Override
         public boolean test(ExecutionContext ctx) {
+            String resolvedNode = null;
+            int resolvedLevel = level;
+            if (nodeExpr != null) {
+                String raw = Expression.toText(nodeExpr.evaluate(ctx)).strip();
+                if (!raw.isEmpty() && !"<none>".equals(raw)) {
+                    if (raw.matches("[0-4]")) {
+                        resolvedLevel = Integer.parseInt(raw);
+                    } else {
+                        resolvedNode = raw;
+                    }
+                }
+            }
+            final String fNode = resolvedNode;
+            final int fLevel = resolvedLevel;
             if (target instanceof Target.Self && ctx.player() == null && ctx.source() != null) {
-                boolean has = node != null ? ctx.source().hasPermission(4) : ctx.source().hasPermission(level);
+                boolean has = fNode != null ? ctx.source().hasPermission(4) : ctx.source().hasPermission(fLevel);
                 return has != negate;
             }
-            return every(target, ctx, p -> node != null ? Permissions.hasNode(p, node) : p.hasPermissions(level), negate);
+            return every(target, ctx, p -> fNode != null ? Permissions.hasNode(p, fNode) : p.hasPermissions(fLevel), negate);
         }
     }
 
@@ -210,11 +245,15 @@ public interface Condition {
         }
     }
 
-    /** player is [not] in world overworld|nether|the_end|namespace:path. */
-    record InWorld(Target target, String worldId, boolean negate) implements Condition {
+    /** player is [not] in world overworld|nether|the_end|namespace:path (поддерживает плейсхолдеры и переменные). */
+    record InWorld(Target target, Expression worldExpr, boolean negate) implements Condition {
+        public InWorld(Target target, String worldId, boolean negate) {
+            this(target, new Expression.Text(worldId), negate);
+        }
+
         @Override
         public boolean test(ExecutionContext ctx) {
-            String want = Expression.worldId(worldId);
+            String want = Expression.worldId(Expression.toText(worldExpr.evaluate(ctx)));
             return every(target, ctx, p -> p.level().dimension().location().toString().equals(want), negate);
         }
     }

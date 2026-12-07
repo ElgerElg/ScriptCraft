@@ -760,6 +760,16 @@ public interface Expression {
         }
     }
 
+    /** prefix/suffix/meta of group <группа>. Нет LuckPerms — null. */
+    record LpGroupValue(String kind, Expression groupExpr, @Nullable Expression key) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            String g = toText(groupExpr.evaluate(ctx)).strip();
+            String extra = key == null ? null : toText(key.evaluate(ctx));
+            return LuckPermsLink.groupValue(g, kind, extra);
+        }
+    }
+
     /** SNBT непустых слотов. Пустой инвентарь — []. */
     record InventoryNbt(Target target) implements Expression {
         @Override

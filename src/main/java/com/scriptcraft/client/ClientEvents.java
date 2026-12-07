@@ -134,7 +134,7 @@ public final class ClientEvents {
      * Свой экран скрипта не трогаем: его открывают как раз после отмены инвентаря.
      * InputEvent.Key отменять нельзя — клавиша E сама по себе инвентарь не открывает, это делает экран.
      */
-    @SubscribeEvent
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
     public static void onScreenOpening(ScreenEvent.Opening event) {
         Screen screen = event.getNewScreen();
         if (screen instanceof ScriptScreen) {
@@ -190,8 +190,8 @@ public final class ClientEvents {
         }
     }
 
-    /** Скрытие частей ванильного HUD по команде скрипта (hide vanilla hotbar for player). */
-    @SubscribeEvent
+    /** Скрытие частей ванильного HUD по команде скрипта (hide vanilla hotbar / tab / chat) и отмена TAB при on open tab: cancel event. */
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
     public static void onRenderOverlay(RenderGuiOverlayEvent.Pre event) {
         if (ClientHud.isHidden(event.getOverlay().id())) {
             event.setCanceled(true);
