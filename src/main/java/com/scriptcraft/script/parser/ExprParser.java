@@ -211,10 +211,28 @@ public final class ExprParser {
         return parsed.expression();
     }
 
+    private static boolean isLocalVectorPrefix(String w) {
+        return w.equals("^^^vector") || w.equals("^^vector") || w.equals("^vector");
+    }
+
+    private static boolean isLocalVectorCarat(String w) {
+        return w.equals("^^^") || w.equals("^^") || w.equals("^") || w.equals("local");
+    }
+
     private static Parsed parseAdd(List<Token> t, int i, boolean strict) throws ParseException {
         Parsed left = parseMul(t, i, strict);
         while (left.end() < t.size()) {
             String op = word(t, left.end());
+            if (isLocalVectorPrefix(op)) {
+                Parsed vec = parseVectorCall(t, left.end() + 1, strict);
+                left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression(), false, true), vec.end());
+                continue;
+            }
+            if (isLocalVectorCarat(op) && word(t, left.end() + 1).equals("vector")) {
+                Parsed vec = parseVectorCall(t, left.end() + 2, strict);
+                left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression(), false, true), vec.end());
+                continue;
+            }
             if (op.equals("~~vector") || op.equals("~vector")) {
                 Parsed vec = parseVectorCall(t, left.end() + 1, strict);
                 left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression()), vec.end());
@@ -328,7 +346,7 @@ public final class ExprParser {
 
     private static Parsed parsePow(List<Token> t, int i, boolean strict) throws ParseException {
         Parsed left = parseAtom(t, i, strict);
-        if (left.end() < t.size() && word(t, left.end()).equals("^")) {
+        if (left.end() < t.size() && word(t, left.end()).equals("^") && !word(t, left.end() + 1).equals("vector")) {
             Parsed right = parsePow(t, left.end() + 1, strict);
             return new Parsed(new Expression.MathBinary(left.expression(), "^", right.expression()), right.end());
         }
@@ -343,6 +361,16 @@ public final class ExprParser {
         Parsed left = parsePrimaryAtom(t, i, strict);
         while (left.end() < t.size()) {
             String op = word(t, left.end());
+            if (isLocalVectorPrefix(op)) {
+                Parsed vec = parseVectorCall(t, left.end() + 1, strict);
+                left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression(), false, true), vec.end());
+                continue;
+            }
+            if (isLocalVectorCarat(op) && word(t, left.end() + 1).equals("vector")) {
+                Parsed vec = parseVectorCall(t, left.end() + 2, strict);
+                left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression(), false, true), vec.end());
+                continue;
+            }
             if (op.equals("~~vector") || op.equals("~vector")) {
                 Parsed vec = parseVectorCall(t, left.end() + 1, strict);
                 left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression()), vec.end());
@@ -1065,6 +1093,14 @@ public final class ExprParser {
         if (w.equals("vector") && word(t, i + 1).equals("(")) {
             return parseVectorCall(t, i + 1, strict);
         }
+        if (isLocalVectorPrefix(w)) {
+            Parsed vec = parseVectorCall(t, i + 1, strict);
+            return new Parsed(new Expression.LocationOffset(null, vec.expression(), false, true), vec.end());
+        }
+        if (isLocalVectorCarat(w) && word(t, i + 1).equals("vector")) {
+            Parsed vec = parseVectorCall(t, i + 2, strict);
+            return new Parsed(new Expression.LocationOffset(null, vec.expression(), false, true), vec.end());
+        }
         if (w.equals("~~vector") || w.equals("~vector")) {
             Parsed vec = parseVectorCall(t, i + 1, strict);
             return new Parsed(new Expression.LocationOffset(null, vec.expression()), vec.end());
@@ -1072,6 +1108,14 @@ public final class ExprParser {
         if ((w.equals("~~") || w.equals("~")) && word(t, i + 1).equals("vector")) {
             Parsed vec = parseVectorCall(t, i + 2, strict);
             return new Parsed(new Expression.LocationOffset(null, vec.expression()), vec.end());
+        }
+        // [location|eye location] in front of <цель|сущность|локация> [distance|by N]
+        // [location|eye location] behind <цель|сущность|локация> [distance|by N]
+        {
+            Parsed relFront = tryParseRelativeFront(t, i, strict);
+            if (relFront != null) {
+                return relFront;
+            }
         }
         if (w.equals("location") && word(t, i + 1).equals("at")) {
             Parsed x = parseMul(t, i + 2, strict);
@@ -1426,6 +1470,74 @@ public final class ExprParser {
             return new Parsed(new Expression.Property(prop, entityTarget.target()), entityTarget.end());
         }
         return null;
+    }
+
+    /**
+     * Разбирает пресеты относительной локации по взгляду:
+     * {@code [location | eye location] in front of <цель|сущность|локация> [distance|by <N> [blocks]]}
+     * {@code [location | eye location] behind <цель|сущность|локация> [distance|by <N> [blocks]]}.
+     */
+    private static Parsed tryParseRelativeFront(List<Token> t, int i, boolean strict) throws ParseException {
+        int cur = i;
+        boolean eyeLevel = false;
+        String w0 = word(t, cur);
+        if ((w0.equals("eye") || w0.equals("head")) && word(t, cur + 1).equals("location")) {
+            eyeLevel = true;
+            cur += 2;
+        } else if (w0.equals("location")) {
+            cur += 1;
+        }
+        boolean behind;
+        if (word(t, cur).equals("in") && word(t, cur + 1).equals("front") && word(t, cur + 2).equals("of")) {
+            behind = false;
+            cur += 3;
+        } else if (word(t, cur).equals("behind")) {
+            behind = true;
+            cur += 1;
+        } else {
+            return null;
+        }
+        if (cur >= t.size()) {
+            throw new ParseException("expected a target or location after '" + (behind ? "behind" : "in front of") + "'",
+                    "ожидается цель или локация после '" + (behind ? "behind" : "in front of") + "'");
+        }
+        EntityTarget entTarget = null;
+        Expression baseLoc = null;
+        String cw = word(t, cur);
+        boolean explicitLoc = cw.equals("location") || cw.equals("eye") || cw.equals("head")
+                || cw.equals("event-location") || cw.equals("event-block") || cw.equals("loop-block")
+                || cw.equals("loop-location") || (cw.equals("targeted") && (word(t, cur + 1).equals("block") || word(t, cur + 1).equals("location")));
+        if (!explicitLoc) {
+            TargetParser.ParsedEntity pe = TargetParser.parseEntity(t, cur);
+            if (pe != null) {
+                entTarget = pe.target();
+                cur = pe.end();
+                if (!eyeLevel && (word(t, cur).equals("eyes") || word(t, cur).equals("eye") || word(t, cur).equals("head"))) {
+                    eyeLevel = true;
+                    cur++;
+                }
+            }
+        }
+        if (entTarget == null) {
+            Parsed baseP = parsePrimaryAtom(t, cur, strict);
+            baseLoc = baseP.expression();
+            cur = baseP.end();
+        }
+        Expression distExpr = null;
+        String dw = word(t, cur);
+        if (dw.equals("distance") || dw.equals("dist") || dw.equals("by")) {
+            if (cur + 1 >= t.size()) {
+                throw new ParseException("expected distance number after '" + dw + "'",
+                        "ожидается дистанция (число) после '" + dw + "'");
+            }
+            Parsed dp = parsePrimaryAtom(t, cur + 1, strict);
+            distExpr = dp.expression();
+            cur = dp.end();
+            if (word(t, cur).equals("blocks") || word(t, cur).equals("block")) {
+                cur++;
+            }
+        }
+        return new Parsed(new Expression.RelativeFrontLocation(entTarget, baseLoc, distExpr, behind, eyeLevel), cur);
     }
 
     private static boolean matches(List<Token> t, int i, String[] name) {

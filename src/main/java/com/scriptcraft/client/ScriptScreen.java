@@ -582,10 +582,11 @@ public class ScriptScreen extends Screen {
             }
 
             Layout elLayout = element.layout();
-            int elBw = elLayout.width() > 0 ? elLayout.width() : (element instanceof ButtonElement ? 100 : (element instanceof InputElement ? 120 : 60));
-            int elBh = elLayout.height() > 0 ? elLayout.height() : (element instanceof ButtonElement ? 20 : (element instanceof InputElement ? 18 : 16));
-            int elBx = elLayout.anchor().resolveX(this.virtualW, elBw, elLayout.x());
-            int elBy = elLayout.anchor().resolveY(this.virtualH, elBh, elLayout.y());
+            int[] eb = ElementRenderer.elementBounds(this.font, element, this.virtualW, this.virtualH);
+            int elBx = eb[0];
+            int elBy = eb[1];
+            int elBw = eb[2];
+            int elBh = eb[3];
 
             graphics.pose().pushPose();
             graphics.pose().translate(0f, 0f, z);
@@ -696,7 +697,7 @@ public class ScriptScreen extends Screen {
                 }
                 if (!hoverAnim.isEmpty() || !idleAnim.isEmpty()) {
                     UiAnimEngine.drawPostOverlay(graphics, hoverAnim, idleAnim, ScreenMeta.isNanoVg(element),
-                            elBx, elBy, elBw, elBh, elLayout.color(), uiTr, nowNs);
+                            elBx, elBy, elBw, elBh, elLayout.color(), uiTr, nowNs, ElementRenderer.drawsItem(element));
                 }
             } finally {
                 graphics.flush();

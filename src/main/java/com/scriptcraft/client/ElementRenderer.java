@@ -197,11 +197,8 @@ public final class ElementRenderer {
         return ScreenMeta.elementTooltip(e);
     }
 
-    /** Хитбокс элемента для тултипа (без требования action). */
-    public static boolean isHovered(Font font, ScreenElement e, int screenW, int screenH, double mouseX, double mouseY) {
-        if (ScreenMeta.isHidden(e)) {
-            return false;
-        }
+    /** Точные визуальные границы элемента {@code [x, y, w, h]} для анимаций (shimmer/glow/матрица) и наведения. */
+    public static int[] elementBounds(Font font, ScreenElement e, int screenW, int screenH) {
         Layout l = e.layout();
         Box b;
         if (e instanceof TextElement text) {
@@ -212,7 +209,8 @@ public final class ElementRenderer {
             int w = l.width() > 0 ? l.width() : SLOT_SIZE;
             b = box(l, screenW, screenH, w, l.height() > 0 ? l.height() : w);
         } else if (e instanceof BarElement) {
-            b = box(l, screenW, screenH, l.width() > 0 ? l.width() : BarElement.DEFAULT_WIDTH, l.height() > 0 ? l.height() : BarElement.DEFAULT_HEIGHT);
+            b = box(l, screenW, screenH, l.width() > 0 ? l.width() : BarElement.DEFAULT_WIDTH,
+                    l.height() > 0 ? l.height() : BarElement.DEFAULT_HEIGHT);
         } else if (e instanceof ListElement list) {
             b = listBox(list, screenW, screenH);
         } else if (e instanceof EntityElement) {
@@ -230,9 +228,18 @@ public final class ElementRenderer {
             b = box(l, screenW, screenH, l.width() > 0 ? l.width() : com.scriptcraft.screen.ToggleElement.DEFAULT_WIDTH,
                     l.height() > 0 ? l.height() : com.scriptcraft.screen.ToggleElement.DEFAULT_HEIGHT);
         } else {
+            b = box(l, screenW, screenH, Math.max(1, l.width()), Math.max(1, l.height()));
+        }
+        return new int[]{b.x, b.y, Math.max(1, b.w), Math.max(1, b.h)};
+    }
+
+    /** Хитбокс элемента для тултипа (без требования action). */
+    public static boolean isHovered(Font font, ScreenElement e, int screenW, int screenH, double mouseX, double mouseY) {
+        if (ScreenMeta.isHidden(e)) {
             return false;
         }
-        return mouseX >= b.x && mouseY >= b.y && mouseX < b.x + b.w && mouseY < b.y + b.h;
+        int[] b = elementBounds(font, e, screenW, screenH);
+        return mouseX >= b[0] && mouseY >= b[1] && mouseX < b[0] + b[2] && mouseY < b[1] + b[3];
     }
 
     /** На сколько пикселей список вообще можно сдвинуть. */

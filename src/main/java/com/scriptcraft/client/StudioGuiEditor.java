@@ -536,6 +536,8 @@ public final class StudioGuiEditor {
         public int worldResH = 240;
         public float worldDistance = 10.0f;
         public boolean worldDoubleSided = true;
+        public byte worldHologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE;
+        public float worldSpinSpeed = 45.0f;
         // Общие анимации всего экрана целиком (появление / цикл / закрытие)
         public String enterAnim = "";
         public String idleAnim = "";
@@ -1030,6 +1032,8 @@ public final class StudioGuiEditor {
     private static void parseScreenHeaderOptions(ParsedScreenBlock block, List<Token> tokens, int startIdx, String withoutColon) {
         if (block.isWorldScreen) {
             block.worldDoubleSided = false;
+            block.worldHologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE;
+            block.worldSpinSpeed = 45.0f;
             block.worldPosClause = "";
             block.worldRotClause = "";
             StringBuilder posSb = new StringBuilder();
@@ -1043,6 +1047,11 @@ public final class StudioGuiEditor {
                     mode = 1;
                     posSb.setLength(0);
                     posSb.append("at");
+                } else if (posSb.isEmpty() && ((w.equals("in") && ti + 2 < tokens.size()
+                        && tokens.get(ti + 1).value().equalsIgnoreCase("front")
+                        && tokens.get(ti + 2).value().equalsIgnoreCase("of")) || w.equals("behind"))) {
+                    mode = 1;
+                    posSb.append(tk.value());
                 } else if (w.equals("facing") || w.equals("yaw") || w.equals("pitch")) {
                     mode = 2;
                     if (!rotSb.isEmpty()) rotSb.append(' ');
@@ -1058,11 +1067,68 @@ public final class StudioGuiEditor {
                     block.worldResW = Math.max(64, Math.min(2048, (int) Math.round(parseDoubleSafe(sp[0], 360))));
                     block.worldResH = Math.max(64, Math.min(2048, (int) Math.round(parseDoubleSafe(sp[1], 240))));
                 } else if ((w.equals("distance") || w.equals("range")) && ti + 1 < tokens.size()) {
-                    mode = 0;
-                    block.worldDistance = (float) Math.max(1.5, Math.min(64.0, parseDoubleSafe(tokens.get(++ti).value(), 10.0)));
+                    if (mode == 1 && (posSb.toString().toLowerCase(Locale.ROOT).startsWith("in front of")
+                            || posSb.toString().toLowerCase(Locale.ROOT).startsWith("behind")
+                            || posSb.toString().toLowerCase(Locale.ROOT).startsWith("at in front of")
+                            || posSb.toString().toLowerCase(Locale.ROOT).startsWith("at behind"))
+                            && !posSb.toString().toLowerCase(Locale.ROOT).contains(" distance ")
+                            && !posSb.toString().toLowerCase(Locale.ROOT).contains(" by ")) {
+                        posSb.append(" distance ").append(tokens.get(++ti).value());
+                        mode = 0;
+                    } else {
+                        mode = 0;
+                        block.worldDistance = (float) Math.max(1.5, Math.min(64.0, parseDoubleSafe(tokens.get(++ti).value(), 10.0)));
+                    }
                 } else if (w.equals("double_sided") || w.equals("double-sided") || w.equals("both_sides")) {
                     mode = 0;
                     block.worldDoubleSided = true;
+                } else if (w.equals("hologram") || w.equals("billboard")) {
+                    mode = 0;
+                    block.worldDoubleSided = true;
+                    String nx = (ti + 1 < tokens.size() && !tokens.get(ti + 1).quoted())
+                            ? tokens.get(ti + 1).value().toLowerCase(Locale.ROOT) : "";
+                    if (nx.equals("off") || nx.equals("none") || nx.equals("false")) {
+                        block.worldHologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE;
+                        ti++;
+                    } else if (nx.equals("vertical") || nx.equals("yaw")) {
+                        block.worldHologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_VERTICAL;
+                        ti++;
+                    } else if (nx.equals("billboard") || nx.equals("camera") || nx.equals("look") || nx.equals("true") || nx.equals("on")) {
+                        block.worldHologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_BILLBOARD;
+                        ti++;
+                    } else if (nx.equals("spin") || nx.equals("rotate") || nx.equals("rotating")) {
+                        block.worldHologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN;
+                        ti++;
+                        if (ti + 1 < tokens.size() && !tokens.get(ti + 1).quoted()) {
+                            double sp = parseDoubleSafe(tokens.get(ti + 1).value(), Double.NaN);
+                            if (!Double.isNaN(sp)) {
+                                block.worldSpinSpeed = (float) sp;
+                                ti++;
+                            }
+                        }
+                    } else {
+                        double sp = (!nx.isEmpty()) ? parseDoubleSafe(tokens.get(ti + 1).value(), Double.NaN) : Double.NaN;
+                        if (!Double.isNaN(sp)) {
+                            block.worldHologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN;
+                            block.worldSpinSpeed = (float) sp;
+                            ti++;
+                        } else {
+                            block.worldHologramMode = w.equals("billboard")
+                                    ? com.scriptcraft.screen.WorldScreenEntry.HOLO_BILLBOARD
+                                    : com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN;
+                        }
+                    }
+                } else if (w.equals("spin") || w.equals("auto_rotate") || w.equals("auto-rotate") || w.equals("rotating")) {
+                    mode = 0;
+                    block.worldDoubleSided = true;
+                    block.worldHologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN;
+                    if (ti + 1 < tokens.size() && !tokens.get(ti + 1).quoted()) {
+                        double sp = parseDoubleSafe(tokens.get(ti + 1).value(), Double.NaN);
+                        if (!Double.isNaN(sp)) {
+                            block.worldSpinSpeed = (float) sp;
+                            ti++;
+                        }
+                    }
                 } else if ((w.equals("enter_anim") || w.equals("open_anim") || w.equals("in_anim")) && ti + 1 < tokens.size()) {
                     mode = 0;
                     block.enterAnim = UiAnimEngine.normalizeEnter(tokens.get(++ti).value());
@@ -2746,8 +2812,11 @@ public final class StudioGuiEditor {
             StringBuilder hdr = new StringBuilder();
             hdr.append(hInd).append("create world screen \"").append(escapeQuotes(block.title)).append('"');
             String pos = block.worldPosClause == null || block.worldPosClause.isBlank()
-                    ? "at location of player ~~ vector(0, 1.65, 3.5)" : block.worldPosClause.strip();
-            if (!pos.toLowerCase(Locale.ROOT).startsWith("at ")) pos = "at " + pos;
+                    ? "in front of player distance 2.5" : block.worldPosClause.strip();
+            String lowPos = pos.toLowerCase(Locale.ROOT);
+            if (!lowPos.startsWith("at ") && !lowPos.startsWith("in front of ") && !lowPos.startsWith("behind ")) {
+                pos = "at " + pos;
+            }
             hdr.append(' ').append(pos);
             if (block.worldRotClause != null && !block.worldRotClause.isBlank()) {
                 hdr.append(' ').append(block.worldRotClause.strip());
@@ -2756,6 +2825,17 @@ public final class StudioGuiEditor {
             hdr.append(" resolution ").append(Math.max(64, block.worldResW)).append('x').append(Math.max(64, block.worldResH));
             hdr.append(" distance ").append(fmtNum(block.worldDistance));
             if (block.worldDoubleSided) hdr.append(" double_sided");
+            switch (block.worldHologramMode) {
+                case com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN -> {
+                    hdr.append(" hologram spin");
+                    if (Math.abs(block.worldSpinSpeed - 45.0f) > 0.05f) {
+                        hdr.append(' ').append(fmtNum(block.worldSpinSpeed));
+                    }
+                }
+                case com.scriptcraft.screen.WorldScreenEntry.HOLO_BILLBOARD -> hdr.append(" billboard");
+                case com.scriptcraft.screen.WorldScreenEntry.HOLO_VERTICAL -> hdr.append(" hologram vertical");
+                default -> {}
+            }
             hdr.append(animSb).append(':');
             out.add(hdr.toString());
         } else {
@@ -3756,6 +3836,8 @@ public final class StudioGuiEditor {
                 pushedAnim = true;
             }
             if (anim.alpha() < 0.995f) {
+                ElementRenderer.setAlphaMultiplier(anim.alpha());
+                com.mojang.blaze3d.systems.RenderSystem.enableBlend();
                 com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, anim.alpha());
                 changedAlpha = true;
             }
@@ -3877,8 +3959,9 @@ public final class StudioGuiEditor {
         }
         if (hasUiAnim) {
             UiAnimEngine.drawPostOverlay(g, n.hoverAnim, n.idleAnim, ScreenMeta.isNanoVg(el),
-                    nb[0], nb[1], nb[2], nb[3], n.color, anim, nowNs);
+                    nb[0], nb[1], nb[2], nb[3], n.color, anim, nowNs, ElementRenderer.drawsItem(el));
             if (changedAlpha) {
+                ElementRenderer.setAlphaMultiplier(1f);
                 com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
             }
             if (pushedAnim) {
@@ -4388,6 +4471,24 @@ public final class StudioGuiEditor {
                         "ws:toggle_double",
                         tr("Отрисовывать и принимать клики с обеих сторон 3D-плоскости", "Render and accept clicks on both sides of 3D plane"),
                         scr.worldDoubleSided, inspectorHits);
+                cy += 16;
+
+                String holoLabel = switch (scr.worldHologramMode) {
+                    case com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN -> tr("Голограмма: Вращение", "Hologram: Spin");
+                    case com.scriptcraft.screen.WorldScreenEntry.HOLO_BILLBOARD -> tr("Голограмма: К камере", "Hologram: Billboard");
+                    case com.scriptcraft.screen.WorldScreenEntry.HOLO_VERTICAL -> tr("Голограмма: Гориз.", "Hologram: Vertical");
+                    default -> tr("Голограмма: ВЫКЛ", "Hologram: OFF");
+                };
+                boolean isSpin = scr.worldHologramMode == com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN;
+                int holoBtnW = isSpin ? Math.max(70, iw - 44) : iw;
+                drawDockBtn(g, font, mx, my, ix, cy, holoBtnW, 14, holoLabel, "ws:cycle_hologram",
+                        tr("Режим голограммы: ВЫКЛ / Вращение на месте / Поворот к камере / Горизонтальный биллборд",
+                                "Hologram mode: OFF / Self-Spin / Camera Billboard / Vertical Billboard"),
+                        scr.worldHologramMode != com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE, inspectorHits);
+                if (isSpin) {
+                    drawField(g, font, mx, my, ix + holoBtnW + 3, cy, iw - holoBtnW - 3, "ws_spin",
+                            fmtNum(scr.worldSpinSpeed), inspectorHits);
+                }
                 cy += 17;
                 g.fill(ix, cy, ix + iw, cy + 1, EDGE);
                 cy += 5;
@@ -7158,6 +7259,21 @@ public final class StudioGuiEditor {
                     syncLiveIfNeeded(doc);
                 }
             }
+            case "ws:cycle_hologram" -> {
+                if (scr != null && scr.isWorldScreen) {
+                    scr.worldHologramMode = switch (scr.worldHologramMode) {
+                        case com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE -> com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN;
+                        case com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN -> com.scriptcraft.screen.WorldScreenEntry.HOLO_BILLBOARD;
+                        case com.scriptcraft.screen.WorldScreenEntry.HOLO_BILLBOARD -> com.scriptcraft.screen.WorldScreenEntry.HOLO_VERTICAL;
+                        default -> com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE;
+                    };
+                    if (scr.worldHologramMode != com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE) {
+                        scr.worldDoubleSided = true;
+                    }
+                    dirtyOnCanvas = true;
+                    syncLiveIfNeeded(doc);
+                }
+            }
             case "scr:mode_gui" -> {
                 if (scr != null && (scr.isHud || scr.isWorldScreen)) {
                     scr.isHud = false;
@@ -7556,6 +7672,7 @@ public final class StudioGuiEditor {
         if ("ws_size".equals(field)) return scr == null ? "3x2" : (fmtNum(scr.worldWidth) + "x" + fmtNum(scr.worldHeight));
         if ("ws_res".equals(field)) return scr == null ? "360x240" : (scr.worldResW + "x" + scr.worldResH);
         if ("ws_dist".equals(field)) return scr == null ? "10" : fmtNum(scr.worldDistance);
+        if ("ws_spin".equals(field)) return scr == null ? "45" : fmtNum(scr.worldSpinSpeed);
         if ("scr_anim_in".equals(field)) return scr == null ? "320" : Integer.toString(scr.animInMs);
         if ("scr_anim_out".equals(field)) return scr == null ? "260" : Integer.toString(scr.animOutMs);
         if ("scr_anim_amp".equals(field)) return scr == null ? "1" : fmtNum(scr.animAmp);
@@ -7700,6 +7817,10 @@ public final class StudioGuiEditor {
         }
         if ("ws_dist".equals(field)) {
             if (scr != null) scr.worldDistance = (float) Math.max(1.5, Math.min(64.0, parseDoubleSafe(raw, scr.worldDistance)));
+            return;
+        }
+        if ("ws_spin".equals(field)) {
+            if (scr != null) scr.worldSpinSpeed = (float) Math.max(-720.0, Math.min(720.0, parseDoubleSafe(raw, scr.worldSpinSpeed)));
             return;
         }
         if ("scr_anim_in".equals(field)) {

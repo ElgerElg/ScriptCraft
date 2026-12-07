@@ -6009,10 +6009,19 @@ public final class ScriptParser {
         String w1 = word(t, idx + 1);
         if (w0.equals("location") || w0.equals("spawn") || w0.equals("bed")
                 || w0.equals("event-location") || w0.equals("event-block")
-                || w0.equals("~~vector") || w0.equals("~vector")) {
+                || w0.equals("~~vector") || w0.equals("~vector")
+                || w0.equals("^^^vector") || w0.equals("^^vector") || w0.equals("^vector")
+                || w0.equals("behind")) {
             return true;
         }
-        if ((w0.equals("~~") || w0.equals("~")) && w1.equals("vector")) {
+        if ((w0.equals("eye") || w0.equals("head")) && w1.equals("location")) {
+            return true;
+        }
+        if (w0.equals("in") && w1.equals("front") && word(t, idx + 2).equals("of")) {
+            return true;
+        }
+        if ((w0.equals("~~") || w0.equals("~") || w0.equals("^^^") || w0.equals("^^") || w0.equals("^") || w0.equals("local"))
+                && w1.equals("vector")) {
             return true;
         }
         if (w0.equals("world") && w1.equals("spawn")) {
@@ -6106,8 +6115,14 @@ public final class ScriptParser {
         Expression px = null, py = null, pz = null;
         Expression offsetVec = null;
 
-        if (idx < t.size() && word(t, idx).equals("at")) {
-            idx++;
+        boolean hasAt = idx < t.size() && word(t, idx).equals("at");
+        boolean hasDirectFront = !hasAt && idx < t.size()
+                && ((word(t, idx).equals("in") && word(t, idx + 1).equals("front") && word(t, idx + 2).equals("of"))
+                || word(t, idx).equals("behind"));
+        if (hasAt || hasDirectFront) {
+            if (hasAt) {
+                idx++;
+            }
             if (idx >= t.size()) {
                 throw new ParseException("ожидается цель, локация или координаты после 'at'");
             }
@@ -6121,27 +6136,37 @@ public final class ScriptParser {
                 pz = c3[0];
                 idx = n3;
             } else if (isExplicitLocationStart(t, idx)) {
-                ExprParser.Parsed lp = ExprParser.parse(t, idx);
+                ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
                 place = lp.expression();
                 idx = lp.end();
             } else {
                 TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
                 String afterEnt = ep == null ? "" : word(t, ep.end());
                 boolean vecAfterEnt = afterEnt.equals("~~vector") || afterEnt.equals("~vector")
-                        || ((afterEnt.equals("~~") || afterEnt.equals("~")) && word(t, ep.end() + 1).equals("vector"));
+                        || afterEnt.equals("^^^vector") || afterEnt.equals("^^vector") || afterEnt.equals("^vector")
+                        || ((afterEnt.equals("~~") || afterEnt.equals("~") || afterEnt.equals("^^^") || afterEnt.equals("^^") || afterEnt.equals("^") || afterEnt.equals("local"))
+                        && word(t, ep.end() + 1).equals("vector"));
                 if (ep != null && (ep.end() == t.size() || PARTICLE_OPT_KEYWORDS.contains(afterEnt) || vecAfterEnt)) {
                     entTarget = ep.target();
                     idx = ep.end();
                 } else {
-                    ExprParser.Parsed lp = ExprParser.parse(t, idx);
+                    ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
                     place = lp.expression();
                     idx = lp.end();
                 }
             }
 
-            // Постфикс ~~vector(dx, dy, dz) после x y z или после сущности (например at victim ~~vector(0, 1, 0))
+            // Постфикс ~~vector(dx, dy, dz) или ^^^vector(side, up, fwd)
             String vw = word(t, idx);
-            if (vw.equals("~~vector") || vw.equals("~vector")
+            boolean isLocalPost = vw.equals("^^^vector") || vw.equals("^^vector") || vw.equals("^vector")
+                    || ((vw.equals("^^^") || vw.equals("^^") || vw.equals("^") || vw.equals("local")) && word(t, idx + 1).equals("vector"));
+            if (isLocalPost && entTarget != null && place == null) {
+                ExprParser.Parsed vp = ExprParser.parseAtom(t, idx);
+                Expression vecOnly = vp.expression() instanceof Expression.LocationOffset lo ? lo.vector() : vp.expression();
+                place = new Expression.LocationOffset(new Expression.Property(Expression.Prop.LOCATION, entTarget), vecOnly, false, true);
+                entTarget = null;
+                idx = vp.end();
+            } else if (vw.equals("~~vector") || vw.equals("~vector")
                     || ((vw.equals("~~") || vw.equals("~")) && word(t, idx + 1).equals("vector"))) {
                 ExprParser.Parsed vp = ExprParser.parseAtom(t, idx);
                 if (vp.expression() instanceof Expression.LocationOffset lo) {
@@ -6233,18 +6258,48 @@ public final class ScriptParser {
                 count, speed, dx, dy, dz, hexColor, scale, listeners);
     }
 
+    private int parseFacingClause(List<Token> t, int idx, Set<String> stopWords,
+                                  String[] outCardinal, EntityTarget[] outEnt, Expression[] outPlace) throws ParseException {
+        if (idx >= t.size()) {
+            throw new ParseException("ожидается цель, локация или сторона света после 'facing'");
+        }
+        String fw = word(t, idx);
+        if (fw.equals("north") || fw.equals("south") || fw.equals("east") || fw.equals("west")
+                || fw.equals("up") || fw.equals("down") || fw.equals("outward") || fw.equals("forward") || fw.equals("away")) {
+            outCardinal[0] = fw;
+            return idx + 1;
+        }
+        TargetParser.ParsedEntity pe = TargetParser.parseEntity(t, idx);
+        if (pe != null && (pe.end() == t.size() || stopWords.contains(word(t, pe.end())))) {
+            outEnt[0] = pe.target();
+            return pe.end();
+        }
+        ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+        outPlace[0] = lp.expression();
+        return lp.end();
+    }
+
     private Action parseSpawnEntity(List<Token> t) throws ParseException {
         if (t.size() < 5) {
-            throw new ParseException("нужно: spawn entity \"minecraft:zombie\" at <локация> [named \"...\"] [with health N] [with nbt \"{...}\"]");
+            throw new ParseException("нужно: spawn entity \"minecraft:zombie\" at|in front of <локация|цель> [facing <цель>] [named \"...\"]");
         }
         String entityId = t.get(2).value();
-        expectWord(t, 3, "at");
-        int idx = 4;
+        int idx;
+        if (word(t, 3).equals("at")) {
+            idx = 4;
+        } else if ((word(t, 3).equals("in") && word(t, 4).equals("front") && word(t, 5).equals("of"))
+                || word(t, 3).equals("behind")) {
+            idx = 3;
+        } else {
+            expectWord(t, 3, "at");
+            idx = 4;
+        }
         Target target = null;
         Expression place = null;
         Expression x = null, y = null, z = null;
+        Set<String> spEntOpts = Set.of("named", "name", "with", "facing", "health", "hp", "nbt",
+                "weapon", "mainhand", "hand", "offhand", "helmet", "head", "chestplate", "chest", "leggings", "legs", "boots", "feet");
 
-        // Вариант 1: три числа (x y z)
         if (idx + 2 < t.size() && looksNumericOrVar(t.get(idx)) && looksNumericOrVar(t.get(idx + 1)) && looksNumericOrVar(t.get(idx + 2))) {
             x = expression(t.get(idx));
             y = expression(t.get(idx + 1));
@@ -6253,12 +6308,11 @@ public final class ScriptParser {
         } else {
             TargetParser.Parsed tp = TargetParser.parse(t, idx);
             String afterTarget = tp == null ? "" : word(t, tp.end());
-            if (tp != null && (tp.end() == t.size() || afterTarget.equals("named")
-                    || afterTarget.equals("name") || afterTarget.equals("with"))) {
+            if (tp != null && (tp.end() == t.size() || spEntOpts.contains(afterTarget))) {
                 target = tp.target();
                 idx = tp.end();
             } else {
-                ExprParser.Parsed ep = ExprParser.parse(t, idx);
+                ExprParser.Parsed ep = ExprParser.parseAtom(t, idx);
                 place = ep.expression();
                 idx = ep.end();
             }
@@ -6268,13 +6322,16 @@ public final class ScriptParser {
         Expression health = null;
         String snbt = null;
         java.util.Map<net.minecraft.world.entity.EquipmentSlot, String> equip = new java.util.EnumMap<>(net.minecraft.world.entity.EquipmentSlot.class);
+        String[] facingCard = new String[1];
+        EntityTarget[] facingEnt = new EntityTarget[1];
+        Expression[] facingPlc = new Expression[1];
 
-        int boxGrad = 0;
-        int boxBorder = 0;
-        int boxBorderW = 1;
-        boolean boxHoriz = false;
         while (idx < t.size()) {
             String w = word(t, idx);
+            if (w.equals("facing")) {
+                idx = parseFacingClause(t, idx + 1, spEntOpts, facingCard, facingEnt, facingPlc);
+                continue;
+            }
             if (w.equals("named") || w.equals("name")) {
                 customName = quoted(t, idx + 1);
                 idx += 2;
@@ -6336,7 +6393,8 @@ public final class ScriptParser {
             }
         }
         return new com.scriptcraft.script.runtime.Effects.SpawnEntity(
-                entityId, target, place, x, y, z, customName, health, snbt, equip.isEmpty() ? null : equip);
+                entityId, target, place, x, y, z, customName, health, snbt, equip.isEmpty() ? null : equip,
+                facingCard[0], facingEnt[0], facingPlc[0]);
     }
 
     private static boolean looksNumericOrVar(Token tok) {
@@ -6549,10 +6607,16 @@ public final class ScriptParser {
         }
         ExprParser.Parsed idExpr = ExprParser.parseAtom(t, idx);
         idx = idExpr.end();
-        expectWord(t, idx, "at");
-        idx++;
+        if (word(t, idx).equals("at")) {
+            idx++;
+        } else if (!((word(t, idx).equals("in") && word(t, idx + 1).equals("front") && word(t, idx + 2).equals("of"))
+                || word(t, idx).equals("behind"))) {
+            expectWord(t, idx, "at");
+            idx++;
+        }
 
-        Set<String> opts = Set.of("model", "texture", "animation", "named", "name", "with", "health", "hp", "damage", "scale", "hitbox", "ai");
+        Set<String> opts = Set.of("model", "texture", "animation", "named", "name", "with", "health", "hp",
+                "damage", "scale", "hitbox", "ai", "facing");
         Target[] atTarget = new Target[1];
         Expression[] atPlace = new Expression[1];
         Expression[] xyz = new Expression[3];
@@ -6562,11 +6626,15 @@ public final class ScriptParser {
         String name = null;
         String ai = sub.equals("turret") ? "turret" : (sub.equals("prop") ? "none" : null);
         float hbw = 0f, hbh = 0f;
+        String[] facingCard = new String[1];
+        EntityTarget[] facingEnt = new EntityTarget[1];
+        Expression[] facingPlc = new Expression[1];
 
         while (idx < t.size()) {
             String w = word(t, idx);
             if (w.equals("with")) { idx++; w = word(t, idx); }
             switch (w) {
+                case "facing" -> idx = parseFacingClause(t, idx + 1, opts, facingCard, facingEnt, facingPlc);
                 case "model" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); modelOv = p.expression(); idx = p.end(); }
                 case "texture" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); texOv = p.expression(); idx = p.end(); }
                 case "animation" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); animOv = p.expression(); idx = p.end(); }
@@ -6592,7 +6660,8 @@ public final class ScriptParser {
             }
         }
         return new Effects.SpawnGeoEntity(idExpr.expression(), atTarget[0], atPlace[0], xyz[0], xyz[1], xyz[2],
-                modelOv, texOv, animOv, name, hp, dmg, scl, hbw, hbh, ai);
+                modelOv, texOv, animOv, name, hp, dmg, scl, hbw, hbh, ai,
+                facingCard[0], facingEnt[0], facingPlc[0]);
     }
 
     private Action parseGeoEntityAnimation(List<Token> t, boolean stop) throws ParseException {
@@ -6736,11 +6805,16 @@ public final class ScriptParser {
         }
         ExprParser.Parsed idExpr = ExprParser.parseAtom(t, 2);
         int idx = idExpr.end();
-        expectWord(t, idx, "at");
-        idx++;
+        if (word(t, idx).equals("at")) {
+            idx++;
+        } else if (!((word(t, idx).equals("in") && word(t, idx + 1).equals("front") && word(t, idx + 2).equals("of"))
+                || word(t, idx).equals("behind"))) {
+            expectWord(t, idx, "at");
+            idx++;
+        }
 
         Set<String> opts = Set.of("named", "name", "skin", "slim", "alex", "wide", "steve", "auto", "model",
-                "look", "vulnerable", "sneak", "sneaking", "translucent", "glow", "cape", "cloak", "layer", "layers", "fps", "with");
+                "look", "vulnerable", "sneak", "sneaking", "translucent", "glow", "cape", "cloak", "layer", "layers", "fps", "with", "facing");
         Target[] atTarget = new Target[1];
         Expression[] atPlace = new Expression[1];
         Expression[] xyz = new Expression[3];
@@ -6757,11 +6831,18 @@ public final class ScriptParser {
         Expression capeExpr = null;
         Expression layerExpr = null;
         Expression fpsExpr = null;
+        String[] facingCard = new String[1];
+        EntityTarget[] facingEnt = new EntityTarget[1];
+        Expression[] facingPlc = new Expression[1];
 
         while (idx < t.size()) {
             String w = word(t, idx);
             if (w.equals("with")) { idx++; w = word(t, idx); }
             switch (w) {
+                case "facing" -> {
+                    idx = parseFacingClause(t, idx + 1, opts, facingCard, facingEnt, facingPlc);
+                    look = false;
+                }
                 case "named", "name" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); nameExpr = p.expression(); idx = p.end(); }
                 case "skin" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); skinExpr = p.expression(); idx = p.end(); }
                 case "model" -> {
@@ -6816,7 +6897,8 @@ public final class ScriptParser {
             }
         }
         return new Effects.NpcAction("spawn", idExpr.expression(), atTarget[0], atPlace[0], xyz[0], xyz[1], xyz[2],
-                skinExpr, style, look, vuln, sneak, null, nameExpr, skinTrans, glowExpr, capeExpr, layerExpr, fpsExpr);
+                skinExpr, style, look, vuln, sneak, null, nameExpr, skinTrans, glowExpr, capeExpr, layerExpr, fpsExpr,
+                facingCard[0], facingEnt[0], facingPlc[0]);
     }
 
     private Action parseEquipNpc(List<Token> t) throws ParseException {
@@ -8177,34 +8259,104 @@ public final class ScriptParser {
     }
 
     private Action parseCreateWorldScreen(List<Token> t, boolean hasBlock, List<Line> children) throws ParseException {
-        if (t.size() < 6) {
-            throw new ParseException("нужно: create world screen \"<id>\" at <X Y Z | targeted block | локация> [facing north|south|east|west] [size WxH]:");
+        if (t.size() < 5) {
+            throw new ParseException("нужно: create world screen \"<id>\" at|in front of <локация|цель> [facing <цель|north|south|east|west>] [hologram [spin [скорость]]] [size WxH]:");
         }
         ExprParser.Parsed idP = ExprParser.parseAtom(t, 3);
         int idx = idP.end();
-        expectWord(t, idx, "at");
-        idx++;
 
         Set<String> wsOpts = Set.of("in", "world", "facing", "yaw", "pitch", "size", "resolution", "res",
                 "distance", "range", "double_sided", "double-sided", "both_sides",
+                "hologram", "billboard", "spin", "auto_rotate", "auto-rotate", "rotating",
                 "enter_anim", "open_anim", "in_anim", "idle_anim", "loop_anim", "exit_anim", "close_anim", "out_anim",
                 "anim_in", "in_ms", "anim_out", "out_ms", "anim_amp", "amp", "anim_ease", "ease");
         boolean targetedBlock = false;
         Target[] atTarget = new Target[1];
         Expression[] atPlace = new Expression[1];
         Expression[] xyz = new Expression[3];
-        if (word(t, idx).equals("targeted") && word(t, idx + 1).equals("block")) {
-            targetedBlock = true;
-            idx += 2;
+
+        boolean directInFront = (word(t, idx).equals("in") && word(t, idx + 1).equals("front") && word(t, idx + 2).equals("of"))
+                || word(t, idx).equals("behind");
+        if (directInFront) {
+            boolean behind = word(t, idx).equals("behind");
+            int cur = behind ? idx + 1 : idx + 3;
+            if (cur >= t.size()) {
+                throw new ParseException("ожидается цель или локация после '" + (behind ? "behind" : "in front of") + "'");
+            }
+            EntityTarget entTgt = null;
+            Expression baseLoc = null;
+            TargetParser.ParsedEntity pe = TargetParser.parseEntity(t, cur);
+            if (pe != null) {
+                entTgt = pe.target();
+                cur = pe.end();
+                if (word(t, cur).equals("eyes") || word(t, cur).equals("eye") || word(t, cur).equals("head")) {
+                    cur++;
+                }
+            } else {
+                ExprParser.Parsed bp = ExprParser.parseAtom(t, cur);
+                baseLoc = bp.expression();
+                cur = bp.end();
+            }
+            Expression relDist = new Expression.Literal(2.2D);
+            String dw = word(t, cur);
+            if (dw.equals("distance") || dw.equals("dist") || dw.equals("by")) {
+                ExprParser.Parsed dp = ExprParser.parseAtom(t, cur + 1);
+                relDist = dp.expression();
+                cur = dp.end();
+                if (word(t, cur).equals("blocks") || word(t, cur).equals("block")) {
+                    cur++;
+                }
+            }
+            // В create world screen прямой пресет "in front of player [distance N]" ставит экран прямо на уровне глаз!
+            atPlace[0] = new Expression.RelativeFrontLocation(entTgt, baseLoc, relDist, behind, true);
+            idx = cur;
         } else {
-            idx = parsePositionClause(t, idx, atTarget, atPlace, xyz, wsOpts);
+            expectWord(t, idx, "at");
+            idx++;
+            if (word(t, idx).equals("targeted") && word(t, idx + 1).equals("block")) {
+                targetedBlock = true;
+                idx += 2;
+            } else if ((word(t, idx).equals("in") && word(t, idx + 1).equals("front") && word(t, idx + 2).equals("of"))
+                    || word(t, idx).equals("behind")) {
+                // at in front of player [distance N] — если после distance идут опции экрана, обрабатываем дистанцию позиционирования аккуратно
+                boolean behind = word(t, idx).equals("behind");
+                int cur = behind ? idx + 1 : idx + 3;
+                EntityTarget entTgt = null;
+                Expression baseLoc = null;
+                TargetParser.ParsedEntity pe = TargetParser.parseEntity(t, cur);
+                if (pe != null) {
+                    entTgt = pe.target();
+                    cur = pe.end();
+                    if (word(t, cur).equals("eyes") || word(t, cur).equals("eye") || word(t, cur).equals("head")) cur++;
+                } else {
+                    ExprParser.Parsed bp = ExprParser.parseAtom(t, cur);
+                    baseLoc = bp.expression();
+                    cur = bp.end();
+                }
+                Expression relDist = new Expression.Literal(2.2D);
+                String dw = word(t, cur);
+                if (dw.equals("distance") || dw.equals("dist") || dw.equals("by")) {
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, cur + 1);
+                    relDist = dp.expression();
+                    cur = dp.end();
+                    if (word(t, cur).equals("blocks") || word(t, cur).equals("block")) cur++;
+                }
+                atPlace[0] = new Expression.RelativeFrontLocation(entTgt, baseLoc, relDist, behind, true);
+                idx = cur;
+            } else {
+                idx = parsePositionClause(t, idx, atTarget, atPlace, xyz, wsOpts);
+            }
         }
 
         Expression worldExpr = null, yawExpr = null, pitchExpr = null, distExpr = null;
-        String facingPreset = null;
+        String[] facingCard = new String[1];
+        EntityTarget[] facingEnt = new EntityTarget[1];
+        Expression[] facingPlc = new Expression[1];
         float worldW = 3.0f, worldH = 2.0f;
         int resW = 360, resH = 240;
         boolean doubleSided = false;
+        byte hologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE;
+        Expression spinSpeedExpr = null;
         String wEnter = "", wIdle = "", wExit = "", wEase = "";
         int wInMs = com.scriptcraft.screen.ScreenAnim.DEFAULT_IN_MS;
         int wOutMs = com.scriptcraft.screen.ScreenAnim.DEFAULT_OUT_MS;
@@ -8226,9 +8378,7 @@ public final class ScriptParser {
                     idx = wp.end();
                 }
                 case "facing" -> {
-                    if (idx + 1 >= t.size()) throw new ParseException("нужно: facing north|south|east|west|up|down");
-                    facingPreset = word(t, idx + 1);
-                    idx += 2;
+                    idx = parseFacingClause(t, idx + 1, wsOpts, facingCard, facingEnt, facingPlc);
                 }
                 case "yaw" -> {
                     ExprParser.Parsed yp = ExprParser.parseAtom(t, idx + 1);
@@ -8268,6 +8418,51 @@ public final class ScriptParser {
                 case "double_sided", "double-sided", "both_sides" -> {
                     doubleSided = true;
                     idx++;
+                }
+                case "hologram", "billboard" -> {
+                    idx++;
+                    String sub = word(t, idx);
+                    if (sub.equals("off") || sub.equals("false") || sub.equals("none")) {
+                        hologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE;
+                        idx++;
+                    } else if (sub.equals("vertical") || sub.equals("yaw")) {
+                        hologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_VERTICAL;
+                        doubleSided = true;
+                        idx++;
+                    } else if (sub.equals("billboard") || sub.equals("camera") || sub.equals("look") || sub.equals("true") || sub.equals("on")) {
+                        hologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_BILLBOARD;
+                        doubleSided = true;
+                        idx++;
+                    } else if (sub.equals("spin") || sub.equals("rotate") || sub.equals("rotating")) {
+                        hologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN;
+                        doubleSided = true;
+                        idx++;
+                        if (idx < t.size() && !wsOpts.contains(word(t, idx)) && looksNumericOrVar(t.get(idx))) {
+                            spinSpeedExpr = expression(t.get(idx));
+                            idx++;
+                        }
+                    } else if (idx < t.size() && !wsOpts.contains(sub) && looksNumericOrVar(t.get(idx))) {
+                        hologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN;
+                        doubleSided = true;
+                        spinSpeedExpr = expression(t.get(idx));
+                        idx++;
+                    } else {
+                        // По умолчанию "hologram" у 3D-экрана включает авто-поворот на месте вокруг оси Y (голограмма),
+                        // а "billboard" — слежение лицом за камерой игрока!
+                        hologramMode = w.equals("billboard")
+                                ? com.scriptcraft.screen.WorldScreenEntry.HOLO_BILLBOARD
+                                : com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN;
+                        doubleSided = true;
+                    }
+                }
+                case "spin", "auto_rotate", "auto-rotate", "rotating" -> {
+                    hologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN;
+                    doubleSided = true;
+                    idx++;
+                    if (idx < t.size() && !wsOpts.contains(word(t, idx)) && looksNumericOrVar(t.get(idx))) {
+                        spinSpeedExpr = expression(t.get(idx));
+                        idx++;
+                    }
                 }
                 case "enter_anim", "open_anim", "in_anim" -> {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: enter_anim <имя>");
@@ -8317,8 +8512,9 @@ public final class ScriptParser {
         var wsAnim = new com.scriptcraft.screen.ScreenAnim(wEnter, wIdle, wExit, wInMs, wOutMs, wAmp, wEase);
         return new Actions.CreateWorldScreen(
                 idP.expression(), atTarget[0], atPlace[0], xyz[0], xyz[1], xyz[2],
-                targetedBlock, worldExpr, yawExpr, pitchExpr, facingPreset,
-                worldW, worldH, resW, resH, distExpr, doubleSided, elements, wsAnim);
+                targetedBlock, worldExpr, yawExpr, pitchExpr, facingCard[0], facingEnt[0], facingPlc[0],
+                worldW, worldH, resW, resH, distExpr, doubleSided, elements, wsAnim,
+                hologramMode, spinSpeedExpr);
     }
 
     @Nullable
@@ -8634,7 +8830,125 @@ public final class ScriptParser {
             }
         }
 
+        // 7. Поворот игрока или сущности лицом к цели/локации и расширенный teleport ... facing ...
+        if (head.equals("make") && !w1.equals("npc")) {
+            TargetParser.ParsedEntity subj = TargetParser.parseEntity(t, 1);
+            if (subj != null) {
+                int vIdx = subj.end();
+                String vw = word(t, vIdx);
+                boolean isFace = vw.equals("face");
+                boolean isLookAt = vw.equals("look") && word(t, vIdx + 1).equals("at");
+                if (isFace || isLookAt) {
+                    int tgtIdx = isLookAt ? vIdx + 2 : vIdx + 1;
+                    if (tgtIdx >= t.size()) {
+                        throw new ParseException("нужно: make <игрок/сущность> face|look at <цель/локация/x y z>");
+                    }
+                    return parseMakeFaceTail(subj.target(), t, tgtIdx);
+                }
+            }
+        }
+        if ((head.equals("rotate") || head.equals("turn")) && !w1.equals("targeted") && !w1.equals("block")) {
+            TargetParser.ParsedEntity subj = TargetParser.parseEntity(t, 1);
+            if (subj != null) {
+                int vIdx = subj.end();
+                String vw = word(t, vIdx);
+                if (vw.equals("towards") || vw.equals("toward") || vw.equals("facing") || vw.equals("to")) {
+                    int tgtIdx = vIdx + 1;
+                    if (vw.equals("to") && word(t, tgtIdx).equals("face")) tgtIdx++;
+                    if (tgtIdx >= t.size()) {
+                        throw new ParseException("нужно: rotate <игрок/сущность> towards|facing <цель/локация/x y z>");
+                    }
+                    return parseMakeFaceTail(subj.target(), t, tgtIdx);
+                }
+            }
+        }
+        if ((head.equals("teleport") || head.equals("tp")) && t.size() >= 5) {
+            int facingAt = findKeywordOutsideExpr(t, 2, "facing");
+            if (facingAt > 2 && facingAt + 1 < t.size()) {
+                return parseTeleportWithFacing(t, facingAt);
+            }
+        }
+
         return null;
+    }
+
+    private Action parseMakeFaceTail(EntityTarget subject, List<Token> t, int idx) throws ParseException {
+        if (idx + 2 == t.size() - 1 && looksNumericOrVar(t.get(idx)) && looksNumericOrVar(t.get(idx + 1)) && looksNumericOrVar(t.get(idx + 2))) {
+            return new Effects.MakeFaceAction(subject, null, null,
+                    expression(t.get(idx)), expression(t.get(idx + 1)), expression(t.get(idx + 2)));
+        }
+        TargetParser.ParsedEntity pe = TargetParser.parseEntity(t, idx);
+        if (pe != null && pe.end() == t.size()) {
+            return new Effects.MakeFaceAction(subject, pe.target(), null, null, null, null);
+        }
+        ExprParser.Parsed lp = ExprParser.parse(t, idx);
+        if (lp.end() != t.size()) {
+            throw new ParseException("не удалось разобрать цель взгляда после face / look at");
+        }
+        return new Effects.MakeFaceAction(subject, null, lp.expression(), null, null, null);
+    }
+
+    private Action parseTeleportWithFacing(List<Token> t, int facingAt) throws ParseException {
+        TargetParser.ParsedEntity subj = TargetParser.parseEntity(t, 1);
+        if (subj == null) {
+            throw new ParseException("нужно: teleport <игрок/сущность> to <локация/цель> facing <цель/локация/north|south|east|west>");
+        }
+        int idx = subj.end();
+        boolean directFront = (word(t, idx).equals("in") && word(t, idx + 1).equals("front") && word(t, idx + 2).equals("of"))
+                || word(t, idx).equals("behind");
+        if (!directFront) {
+            expectWord(t, idx, "to");
+            idx++;
+        }
+        List<Token> destTokens = t.subList(0, facingAt);
+        EntityTarget destEnt = null;
+        Expression destPlace = null;
+        Expression dx = null, dy = null, dz = null;
+        if (facingAt - idx == 3 && looksNumericOrVar(t.get(idx)) && looksNumericOrVar(t.get(idx + 1)) && looksNumericOrVar(t.get(idx + 2))) {
+            dx = expression(t.get(idx));
+            dy = expression(t.get(idx + 1));
+            dz = expression(t.get(idx + 2));
+        } else if (!directFront) {
+            TargetParser.ParsedEntity pe = TargetParser.parseEntity(destTokens, idx);
+            if (pe != null && pe.end() == facingAt) {
+                destEnt = pe.target();
+            }
+        }
+        if (destEnt == null && dx == null) {
+            ExprParser.Parsed lp = ExprParser.parse(destTokens, idx);
+            if (lp.end() != facingAt) {
+                throw new ParseException("не удалось разобрать точку назначения в teleport ... facing ...");
+            }
+            destPlace = lp.expression();
+        }
+
+        int fIdx = facingAt + 1;
+        String fCard = null;
+        EntityTarget fEnt = null;
+        Expression fPlace = null;
+        Expression fx = null, fy = null, fz = null;
+        String fw = word(t, fIdx);
+        if (fIdx + 1 == t.size() && (fw.equals("north") || fw.equals("south") || fw.equals("east") || fw.equals("west")
+                || fw.equals("up") || fw.equals("down"))) {
+            fCard = fw;
+        } else if (t.size() - fIdx == 3 && looksNumericOrVar(t.get(fIdx)) && looksNumericOrVar(t.get(fIdx + 1)) && looksNumericOrVar(t.get(fIdx + 2))) {
+            fx = expression(t.get(fIdx));
+            fy = expression(t.get(fIdx + 1));
+            fz = expression(t.get(fIdx + 2));
+        } else {
+            TargetParser.ParsedEntity pe = TargetParser.parseEntity(t, fIdx);
+            if (pe != null && pe.end() == t.size()) {
+                fEnt = pe.target();
+            } else {
+                ExprParser.Parsed lp = ExprParser.parse(t, fIdx);
+                if (lp.end() != t.size()) {
+                    throw new ParseException("не удалось разобрать цель после 'facing' в teleport");
+                }
+                fPlace = lp.expression();
+            }
+        }
+        return new Effects.TeleportWithFacingAction(subj.target(), destEnt, destPlace, dx, dy, dz,
+                fCard, fEnt, fPlace, fx, fy, fz);
     }
 
     private record BlockLocSpec(Effects.SetBlock.Mode mode,

@@ -80,7 +80,10 @@ public final class StudioAnimModel {
         POS_Y("y", "Pos Y", false, 0xFF22C55E, 0.5f),
         POS_Z("z", "Pos Z", false, 0xFF3B82F6, 0.5f),
         BEND_DIR("axis", "Bend Dir", true, 0xFFA855F7, 5f),
-        BEND_ANG("bend", "Bend °", true, 0xFFEC4899, 5f);
+        BEND_ANG("bend", "Bend °", true, 0xFFEC4899, 5f),
+        SCALE_X("scaleX", "Scale X", false, 0xFFEF4444, 0.05f),
+        SCALE_Y("scaleY", "Scale Y", false, 0xFF22C55E, 0.05f),
+        SCALE_Z("scaleZ", "Scale Z", false, 0xFF3B82F6, 0.05f);
 
         public final String jsonKey;
         public final String shortLabel;
@@ -100,6 +103,14 @@ public final class StudioAnimModel {
             return this == BEND_DIR || this == BEND_ANG;
         }
 
+        public boolean isScale() {
+            return this == SCALE_X || this == SCALE_Y || this == SCALE_Z;
+        }
+
+        public float defaultValue() {
+            return isScale() ? 1.0f : 0.0f;
+        }
+
         public static Channel byAnyKey(String raw) {
             if (raw == null) return null;
             String k = raw.trim().toLowerCase(Locale.ROOT);
@@ -112,13 +123,16 @@ public final class StudioAnimModel {
                 case "z", "pos_z", "posz", "pz" -> POS_Z;
                 case "axis", "bend_dir", "benddir", "bend_direction", "bend_axis" -> BEND_DIR;
                 case "bend", "bend_ang", "bendang", "bend_angle" -> BEND_ANG;
+                case "scalex", "scale_x", "sx" -> SCALE_X;
+                case "scaley", "scale_y", "sy" -> SCALE_Y;
+                case "scalez", "scale_z", "sz" -> SCALE_Z;
                 default -> null;
             };
         }
     }
 
     public enum EaseCurve {
-        LINEAR, CONSTANT,
+        SMOOTH, LINEAR, CONSTANT,
         INOUTSINE, INSINE, OUTSINE,
         INQUAD, OUTQUAD, INOUTQUAD,
         INCUBIC, OUTCUBIC, INOUTCUBIC,
@@ -134,6 +148,9 @@ public final class StudioAnimModel {
             if (raw == null || raw.isBlank()) return LINEAR;
             String clean = raw.trim().toUpperCase(Locale.ROOT).replace("_", "").replace("-", "");
             if (clean.startsWith("EASE")) clean = clean.substring(4);
+            if (clean.equals("CATMULLROM") || clean.equals("SPLINE") || clean.equals("SMOOTHSTEP")) {
+                return SMOOTH;
+            }
             for (EaseCurve e : values()) {
                 if (e.name().equals(clean)) return e;
             }
@@ -148,6 +165,7 @@ public final class StudioAnimModel {
             final float c4 = (float) ((2.0 * Math.PI) / 3.0);
             final float c5 = (float) ((2.0 * Math.PI) / 4.5);
             return switch (this) {
+                case SMOOTH -> x * x * x * (x * (x * 6f - 15f) + 10f); // Smootherstep C2 для превью и крайних сегментов
                 case LINEAR -> x;
                 case CONSTANT -> x >= 1f ? 1f : 0f;
                 case INSINE -> 1f - (float) Math.cos((x * Math.PI) / 2.0);
@@ -265,6 +283,10 @@ public final class StudioAnimModel {
         public boolean looped = false;
         public int returnTick = 0;
         public boolean easingBefore = true;
+        /** Имя следующей анимации для плавного автоперехода по окончании (например "scriptcraft:idle"). Пусто = без перехода. */
+        public String nextAnimation = "";
+        /** Длительность кроссфейд-перехода в тиках к {@link #nextAnimation}. */
+        public int transitionTicks = 6;
         public UUID uuid = UUID.randomUUID();
 
         private final EnumMap<BoneId, EnumMap<Channel, TreeMap<Integer, KeyPoint>>> tracks = new EnumMap<>(BoneId.class);
@@ -366,6 +388,8 @@ public final class StudioAnimModel {
             float rounded = Math.round(value * 100f) / 100f;
             if (ch == Channel.BEND_ANG) {
                 rounded = Math.max(-180f, Math.min(180f, rounded));
+            } else if (ch.isScale()) {
+                rounded = Math.max(0.05f, Math.min(8.0f, rounded));
             }
             TreeMap<Integer, KeyPoint> map = tracks.get(bone).get(ch);
             KeyPoint prev = map.get(clampedTick);
@@ -385,7 +409,7 @@ public final class StudioAnimModel {
         /**
          * Вставляет или обновляет ключевой кадр при интерактивном редактировании:
          * 1) Если дорожка была совершенно пустой, а таймлайн уже сдвинут (tick > 0), автоматически
-         *    создаёт начальный нейтральный кадр на тике 0 (значение 0), чтобы движение шло плавно от 0;
+         *    создаёт начальный нейтральный кадр на тике 0 (0 для поворота/сдвига, 1.0 для масштаба);
          * 2) Если на этом тике уже есть кадр и explicitEase == null, сохраняет его собственный Easing!
          */
         public void putKeyInteractive(BoneId bone, Channel ch, int tick, float value, EaseCurve explicitEase) {
@@ -393,7 +417,7 @@ public final class StudioAnimModel {
             int clampedTick = Math.max(0, tick);
             TreeMap<Integer, KeyPoint> map = tracks.get(bone).get(ch);
             if (clampedTick > 0 && map.isEmpty()) {
-                putKey(bone, ch, 0, 0f, EaseCurve.LINEAR);
+                putKey(bone, ch, 0, ch.defaultValue(), EaseCurve.LINEAR);
             }
             putKey(bone, ch, clampedTick, value, explicitEase);
         }
@@ -424,10 +448,11 @@ public final class StudioAnimModel {
         }
 
         public float eval(BoneId bone, Channel ch, float tick) {
-            if (!isBoneVisible(bone)) return 0f;
-            if (!bone.bendable && ch.isBend()) return 0f;
+            float defVal = ch.defaultValue();
+            if (!isBoneVisible(bone)) return defVal;
+            if (!bone.bendable && ch.isBend()) return defVal;
             TreeMap<Integer, KeyPoint> map = tracks.get(bone).get(ch);
-            if (map.isEmpty()) return 0f;
+            if (map.isEmpty()) return defVal;
 
             float t = Math.max(0f, tick);
             if (loopMode == LoopMode.HOLD_LAST && t >= endTick) {
@@ -446,7 +471,7 @@ public final class StudioAnimModel {
                 if (first.tick == 0) return first.value;
                 float frac = Math.max(0f, Math.min(1f, t / Math.max(1f, first.tick)));
                 EaseCurve ease = easingBefore ? first.ease : EaseCurve.INOUTSINE;
-                return lerp(0f, first.value, ease.eval(frac));
+                return lerp(defVal, first.value, ease.eval(frac));
             }
             if (beforeEntry != null && afterEntry == null) {
                 KeyPoint last = beforeEntry.getValue();
@@ -469,9 +494,9 @@ public final class StudioAnimModel {
                     return last.value;
                 }
                 int fadeSpan = Math.max(1, stopTick - endTick);
-                if (t >= stopTick) return 0f;
+                if (t >= stopTick) return defVal;
                 float frac = Math.max(0f, Math.min(1f, (t - endTick) / fadeSpan));
-                return lerp(last.value, 0f, EaseCurve.INOUTSINE.eval(frac));
+                return lerp(last.value, defVal, EaseCurve.INOUTSINE.eval(frac));
             }
             if (beforeEntry != null) {
                 KeyPoint k0 = beforeEntry.getValue();
@@ -479,9 +504,53 @@ public final class StudioAnimModel {
                 if (k1.tick <= k0.tick) return k0.value;
                 float frac = Math.max(0f, Math.min(1f, (t - k0.tick) / (k1.tick - k0.tick)));
                 EaseCurve ease = easingBefore ? k1.ease : k0.ease;
+                if (ease == EaseCurve.SMOOTH) {
+                    // Catmull-Rom сплайн по 4 соседним ключевым кадрам (как Smooth в Blockbench/GeckoLib!)
+                    Map.Entry<Integer, KeyPoint> prevEntry = map.lowerEntry(k0.tick);
+                    Map.Entry<Integer, KeyPoint> nextEntry = map.higherEntry(k1.tick);
+                    float p0 = prevEntry != null ? prevEntry.getValue().value : k0.value;
+                    float p1 = k0.value;
+                    float p2 = k1.value;
+                    float p3 = nextEntry != null ? nextEntry.getValue().value : k1.value;
+                    float val = catmullRom(p0, p1, p2, p3, frac);
+                    return ch.isScale() ? Math.max(0.05f, val) : val;
+                }
                 return lerp(k0.value, k1.value, ease.eval(frac));
             }
-            return 0f;
+            return defVal;
+        }
+
+        private static float catmullRom(float p0, float p1, float p2, float p3, float t) {
+            float t2 = t * t;
+            float t3 = t2 * t;
+            return 0.5f * ((2f * p1)
+                    + (-p0 + p2) * t
+                    + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2
+                    + (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
+        }
+
+        public boolean hasAnyScaleKeys() {
+            for (BoneId b : BoneId.values()) {
+                if (hasKeys(b, Channel.SCALE_X) || hasKeys(b, Channel.SCALE_Y) || hasKeys(b, Channel.SCALE_Z)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public boolean hasAnySmoothEasing() {
+            for (BoneId b : BoneId.values()) {
+                for (Channel ch : Channel.values()) {
+                    for (KeyPoint kp : tracks.get(b).get(ch).values()) {
+                        if (kp.ease() == EaseCurve.SMOOTH) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public boolean hasNextAnimation() {
+            return nextAnimation != null && !nextAnimation.isBlank();
         }
 
         private static float lerp(float a, float b, float t) {
@@ -680,9 +749,12 @@ public final class StudioAnimModel {
     // --- Сериализация / десериализация (PlayerAnimator + формат channels/tablurseat + автономный резерв) ---
 
     public static String serialize(AnimDoc doc) {
+        // Всегда сохраняем в расширенном Emotecraft v3 JSON:
+        // — 100% совместим с PlayerAnimator (name, emote.moves, pitch/yaw/roll/x/y/z/axis/bend);
+        // — сохраняет SCALE_X/Y/Z, кривую SMOOTH и переход nextAnimation + transitionTicks без потерь!
         if (ModList.get().isLoaded("playeranimator")) {
             try {
-                return PlayerAnimBridge.serializeDoc(doc);
+                PlayerAnimBridge.cacheDoc(doc);
             } catch (Throwable ignored) {
             }
         }
@@ -691,11 +763,15 @@ public final class StudioAnimModel {
 
     public static boolean deserialize(String json, AnimDoc out) {
         if (json == null || json.isBlank()) return false;
-        // 1) Сначала проверяем канальный формат (типа tablurseat.json: formatVersion / bones.*.channels.*)
+        // 1) Канальный формат (formatVersion / bones.*.channels.*)
         if (fromChannelsJsonString(json, out)) {
             return true;
         }
-        // 2) Штатный десериализатор PlayerAnimator (Emotecraft v1..v3 + Blockbench/GeckoLib animations)
+        // 2) Наш расширенный парсер Emotecraft JSON (читает scaleX/Y/Z, SMOOTH, nextAnimation, transitionTicks)
+        if (fromStandaloneJson(json, out)) {
+            return true;
+        }
+        // 3) Запасной штатный десериализатор PlayerAnimator (Blockbench/GeckoLib animations и старые версии Emotecraft)
         if (ModList.get().isLoaded("playeranimator")) {
             try {
                 if (PlayerAnimBridge.deserializeInto(json, out)) {
@@ -704,8 +780,7 @@ public final class StudioAnimModel {
             } catch (Throwable ignored) {
             }
         }
-        // 3) Автономный парсер Emotecraft JSON и Blockbench/GeckoLib JSON
-        return fromStandaloneJson(json, out);
+        return false;
     }
 
     public static String toStandaloneJson(AnimDoc doc) {
@@ -734,6 +809,10 @@ public final class StudioAnimModel {
         emote.addProperty("returnTick", effRet);
         emote.addProperty("isEasingBefore", doc.easingBefore);
         emote.addProperty("loopMode", doc.loopMode.name());
+        if (doc.nextAnimation != null && !doc.nextAnimation.isBlank()) {
+            emote.addProperty("nextAnimation", doc.nextAnimation.strip());
+            emote.addProperty("transitionTicks", Math.max(0, Math.min(100, doc.transitionTicks)));
+        }
         emote.addProperty("nsfw", false);
         emote.addProperty("degrees", true);
 
@@ -747,8 +826,13 @@ public final class StudioAnimModel {
                     m.addProperty("easing", kp.ease.name());
                     m.addProperty("turn", 0);
                     JsonObject partObj = new JsonObject();
-                    float def = ch == Channel.POS_X ? bone.defX : (ch == Channel.POS_Y ? bone.defY : bone.defZ);
-                    float rawVal = ch.angle ? kp.value : uiPosToEngine(bone, ch, kp.value, def);
+                    float rawVal;
+                    if (ch.angle || ch.isScale()) {
+                        rawVal = kp.value;
+                    } else {
+                        float def = ch == Channel.POS_X ? bone.defX : (ch == Channel.POS_Y ? bone.defY : bone.defZ);
+                        rawVal = uiPosToEngine(bone, ch, kp.value, def);
+                    }
                     partObj.addProperty(ch.jsonKey, rawVal);
                     m.add(bone.partKey, partObj);
                     moves.add(m);
@@ -854,6 +938,8 @@ public final class StudioAnimModel {
                     float uiVal;
                     if (ch.angle) {
                         uiVal = degrees ? rawVal : (float) Math.toDegrees(rawVal);
+                    } else if (ch.isScale()) {
+                        uiVal = rawVal;
                     } else {
                         float def = ch == Channel.POS_X ? bone.defX : (ch == Channel.POS_Y ? bone.defY : bone.defZ);
                         uiVal = enginePosToUi(bone, ch, rawVal, def);
@@ -900,6 +986,10 @@ public final class StudioAnimModel {
             out.loopMode = LoopMode.parse(rawLoopMode, out.looped, out.returnTick, out.endTick);
             out.looped = out.loopMode != LoopMode.ONCE;
             out.easingBefore = emote.has("isEasingBefore") && emote.get("isEasingBefore").getAsBoolean();
+            out.nextAnimation = emote.has("nextAnimation") && emote.get("nextAnimation").isJsonPrimitive()
+                    ? emote.get("nextAnimation").getAsString().strip() : "";
+            out.transitionTicks = emote.has("transitionTicks") && emote.get("transitionTicks").isJsonPrimitive()
+                    ? Math.max(0, Math.min(100, emote.get("transitionTicks").getAsInt())) : 6;
 
             if (emote.has("moves") && emote.get("moves").isJsonArray()) {
                 for (JsonElement el : emote.getAsJsonArray("moves")) {
@@ -915,7 +1005,7 @@ public final class StudioAnimModel {
                             float v = p.get(ch.jsonKey).getAsFloat();
                             if (ch.angle) {
                                 if (!degrees) v = (float) Math.toDegrees(v);
-                            } else {
+                            } else if (!ch.isScale()) {
                                 float def = ch == Channel.POS_X ? bone.defX : (ch == Channel.POS_Y ? bone.defY : bone.defZ);
                                 v = enginePosToUi(bone, ch, v, def);
                             }

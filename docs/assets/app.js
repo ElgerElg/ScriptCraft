@@ -1,5 +1,5 @@
 /*
- * ScriptCraft Docs v1.3.1 — общий код для всех страниц:
+ * ScriptCraft Docs v1.3.2 — общий код для всех страниц:
  * RU/EN строки, тема, скользящий индикатор вкладок (DesignBookmark Motion),
  * живой поиск с быстрым переходом, подсветка синтаксиса .sc/.toml и кнопки копирования.
  */
@@ -110,7 +110,7 @@
 
   SC.lang = store("sc-lang") === "en" ? "en" : (store("sc-lang") === "ru" ? "ru" : "ru");
   SC.ver = function () {
-    return (window.SC_DOCS && window.SC_DOCS.syntax && window.SC_DOCS.syntax.version) || "1.3.1";
+    return (window.SC_DOCS && window.SC_DOCS.syntax && window.SC_DOCS.syntax.version) || "1.3.2";
   };
 
   SC.localizeSyntax = function (str) {

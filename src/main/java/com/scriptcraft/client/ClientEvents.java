@@ -96,6 +96,7 @@ public final class ClientEvents {
         ClientSkinManager.resetSession();
         ClientWorldScreens.reset();
         ClientColoredLights.reset();
+        PlayerBoneScaleTracker.clearAll();
         com.scriptcraft.script.runtime.EntityScaleManager.resetClient();
         ClientHud.reset();
         ClientBindings.onLoggingOut();

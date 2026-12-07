@@ -1454,6 +1454,8 @@ public final class Actions {
             @Nullable Expression yawExpr,
             @Nullable Expression pitchExpr,
             @Nullable String facingPreset,
+            @Nullable com.scriptcraft.script.runtime.EntityTarget facingEntity,
+            @Nullable Expression facingPlace,
             float worldWidth,
             float worldHeight,
             int resWidth,
@@ -1461,7 +1463,9 @@ public final class Actions {
             @Nullable Expression distExpr,
             boolean doubleSided,
             List<ScreenElement> elements,
-            com.scriptcraft.screen.ScreenAnim anim
+            com.scriptcraft.screen.ScreenAnim anim,
+            byte hologramMode,
+            @Nullable Expression spinSpeedExpr
     ) implements Action {
         public CreateWorldScreen(
                 Expression idExpr, @Nullable Target atTarget, @Nullable Expression atPlace,
@@ -1471,9 +1475,25 @@ public final class Actions {
                 float worldWidth, float worldHeight, int resWidth, int resHeight,
                 @Nullable Expression distExpr, boolean doubleSided, List<ScreenElement> elements) {
             this(idExpr, atTarget, atPlace, xExpr, yExpr, zExpr, targetedBlock, worldExpr,
-                    yawExpr, pitchExpr, facingPreset, worldWidth, worldHeight, resWidth, resHeight,
-                    distExpr, doubleSided, elements, com.scriptcraft.screen.ScreenAnim.NONE);
+                    yawExpr, pitchExpr, facingPreset, null, null, worldWidth, worldHeight, resWidth, resHeight,
+                    distExpr, doubleSided, elements, com.scriptcraft.screen.ScreenAnim.NONE,
+                    com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE, null);
         }
+
+        public CreateWorldScreen(
+                Expression idExpr, @Nullable Target atTarget, @Nullable Expression atPlace,
+                @Nullable Expression xExpr, @Nullable Expression yExpr, @Nullable Expression zExpr,
+                boolean targetedBlock, @Nullable Expression worldExpr,
+                @Nullable Expression yawExpr, @Nullable Expression pitchExpr, @Nullable String facingPreset,
+                float worldWidth, float worldHeight, int resWidth, int resHeight,
+                @Nullable Expression distExpr, boolean doubleSided, List<ScreenElement> elements,
+                com.scriptcraft.screen.ScreenAnim anim) {
+            this(idExpr, atTarget, atPlace, xExpr, yExpr, zExpr, targetedBlock, worldExpr,
+                    yawExpr, pitchExpr, facingPreset, null, null, worldWidth, worldHeight, resWidth, resHeight,
+                    distExpr, doubleSided, elements, anim,
+                    com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE, null);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             ctx.step();
@@ -1509,7 +1529,7 @@ public final class Actions {
                     wy = namedLoc.y();
                     wz = namedLoc.z();
                     baseYaw = namedLoc.yaw() + 180.0f;
-                    basePitch = 0f;
+                    basePitch = -namedLoc.pitch();
                 } else {
                     ServerPlayer sp = atTarget.first(ctx);
                     if (sp != null) {
@@ -1531,7 +1551,7 @@ public final class Actions {
                 wy = sl.y();
                 wz = sl.z();
                 baseYaw = sl.yaw() + 180.0f;
-                basePitch = 0f;
+                basePitch = -sl.pitch();
             }
 
             if (worldExpr != null) {
@@ -1551,7 +1571,31 @@ public final class Actions {
 
             float yaw = baseYaw;
             float pitch = basePitch;
-            if (facingPreset != null) {
+            if (facingEntity != null) {
+                net.minecraft.world.entity.Entity fe = facingEntity.first(ctx);
+                if (fe != null) {
+                    double dx = fe.getX() - wx;
+                    double dy = fe.getEyeY() - wy;
+                    double dz = fe.getZ() - wz;
+                    double horiz = Math.sqrt(dx * dx + dz * dz);
+                    if (horiz > 1.0E-5D || Math.abs(dy) > 1.0E-5D) {
+                        yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+                        pitch = (float) Math.toDegrees(-Math.atan2(dy, Math.max(1.0E-5D, horiz)));
+                    }
+                }
+            } else if (facingPlace != null) {
+                ScriptLocation fl = Places.tryResolveLocation(facingPlace, ctx);
+                if (fl != null) {
+                    double dx = fl.x() - wx;
+                    double dy = fl.y() - wy;
+                    double dz = fl.z() - wz;
+                    double horiz = Math.sqrt(dx * dx + dz * dz);
+                    if (horiz > 1.0E-5D || Math.abs(dy) > 1.0E-5D) {
+                        yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+                        pitch = (float) Math.toDegrees(-Math.atan2(dy, Math.max(1.0E-5D, horiz)));
+                    }
+                }
+            } else if (facingPreset != null) {
                 switch (facingPreset) {
                     case "south" -> { yaw = 0f; pitch = 0f; }
                     case "west" -> { yaw = 90f; pitch = 0f; }
@@ -1559,11 +1603,16 @@ public final class Actions {
                     case "east" -> { yaw = -90f; pitch = 0f; }
                     case "up" -> { pitch = -90f; }
                     case "down" -> { pitch = 90f; }
+                    case "outward", "forward", "away" -> {
+                        yaw = baseYaw - 180.0f;
+                        pitch = -basePitch;
+                    }
                 }
             }
             if (yawExpr != null) yaw = (float) Effects.number(yawExpr, ctx);
             if (pitchExpr != null) pitch = (float) Effects.number(pitchExpr, ctx);
             float dist = distExpr == null ? 8.0f : (float) Math.max(1.5, Math.min(64.0, Effects.number(distExpr, ctx)));
+            float spinSpd = spinSpeedExpr == null ? 45.0f : (float) Effects.number(spinSpeedExpr, ctx);
 
             List<ScreenElement> formatted = new ArrayList<>(elements.size());
             List<ScreenElement> templates = new ArrayList<>(elements.size());
@@ -1580,7 +1629,8 @@ public final class Actions {
             var entry = new com.scriptcraft.screen.WorldScreenEntry(
                     id, dim, wx, wy, wz, yaw, pitch,
                     worldWidth, worldHeight, resWidth, resHeight,
-                    dist, doubleSided, formatted, ctx.script(), anim
+                    dist, doubleSided, formatted, ctx.script(), anim,
+                    hologramMode, spinSpd
             );
             com.scriptcraft.screen.WorldScreenManager.put(ctx.server(), entry, templates);
         }

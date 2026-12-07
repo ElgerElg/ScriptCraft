@@ -32,7 +32,10 @@
     "AbstractClientPlayerMixin",
     "PlayerInfoMixin",
     "LivingEntityRendererMixin",
-    "PlayerRendererMixin"
+    "PlayerRendererMixin",
+    "PlayerModelMixin",
+    "EntityRenderDispatcherMixin",
+    "BlockEntityRenderDispatcherMixin"
   ],
   "injectors": {
     "defaultRequire": 1

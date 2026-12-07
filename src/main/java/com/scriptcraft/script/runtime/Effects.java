@@ -856,6 +856,200 @@ public final class Effects {
         }
     }
 
+    /**
+     * make <сущность|игрок> face|look at <сущность|игрок|локация|x y z>
+     * rotate <сущность|игрок> towards|facing <сущность|игрок|локация|x y z>
+     */
+    public record MakeFaceAction(
+            EntityTarget subject,
+            @Nullable EntityTarget lookEntity,
+            @Nullable Expression lookPlace,
+            @Nullable Expression xExpr,
+            @Nullable Expression yExpr,
+            @Nullable Expression zExpr
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            double tx = 0, ty = 0, tz = 0;
+            boolean found = false;
+            if (xExpr != null && yExpr != null && zExpr != null) {
+                tx = number(xExpr, ctx);
+                ty = number(yExpr, ctx);
+                tz = number(zExpr, ctx);
+                found = true;
+            } else if (lookEntity != null) {
+                if (lookEntity instanceof EntityTarget.Players pl && pl.target() instanceof Target.Named named) {
+                    ScriptLocation loc = ScriptLocation.decode(named.name().evaluate(ctx));
+                    if (loc != null) {
+                        tx = loc.x(); ty = loc.y(); tz = loc.z();
+                        found = true;
+                    }
+                }
+                if (!found) {
+                    Entity le = lookEntity.first(ctx);
+                    if (le != null) {
+                        tx = le.getX();
+                        ty = le.getEyeY();
+                        tz = le.getZ();
+                        found = true;
+                    }
+                }
+            }
+            if (!found && lookPlace != null) {
+                ScriptLocation loc = Places.tryResolveLocation(lookPlace, ctx);
+                if (loc != null) {
+                    tx = loc.x();
+                    ty = loc.y();
+                    tz = loc.z();
+                    found = true;
+                }
+            }
+            if (!found) {
+                return;
+            }
+            for (Entity e : subject.resolve(ctx)) {
+                orientEntityTowards(e, tx, ty, tz);
+            }
+        }
+    }
+
+    public static void orientEntityTowards(Entity e, double tx, double ty, double tz) {
+        double dx = tx - e.getX();
+        double dy = ty - e.getEyeY();
+        double dz = tz - e.getZ();
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        if (horiz < 1.0E-5D && Math.abs(dy) < 1.0E-5D) {
+            return;
+        }
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float pitch = (float) Math.toDegrees(-Math.atan2(dy, Math.max(1.0E-5D, horiz)));
+        if (e instanceof ServerPlayer sp) {
+            sp.teleportTo(sp.serverLevel(), sp.getX(), sp.getY(), sp.getZ(), yaw, pitch);
+        } else {
+            e.setYRot(yaw);
+            e.setXRot(pitch);
+            e.setYHeadRot(yaw);
+            e.setYBodyRot(yaw);
+        }
+    }
+
+    /**
+     * teleport <сущность|игрок> to|in front of|behind <цель|локация|x y z> [facing <цель|локация|north|south|east|west>]
+     */
+    public record TeleportWithFacingAction(
+            EntityTarget subject,
+            @Nullable EntityTarget destEntity,
+            @Nullable Expression destPlace,
+            @Nullable Expression xExpr,
+            @Nullable Expression yExpr,
+            @Nullable Expression zExpr,
+            @Nullable String facingCardinal,
+            @Nullable EntityTarget facingEntity,
+            @Nullable Expression facingPlace,
+            @Nullable Expression fxExpr,
+            @Nullable Expression fyExpr,
+            @Nullable Expression fzExpr
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ServerLevel destLvl = levelOf(ctx);
+            double tx = 0, ty = 64, tz = 0;
+            float baseYaw = 0f, basePitch = 0f;
+            boolean hasBaseRot = false;
+
+            if (xExpr != null && yExpr != null && zExpr != null) {
+                tx = number(xExpr, ctx);
+                ty = number(yExpr, ctx);
+                tz = number(zExpr, ctx);
+            } else if (destEntity != null) {
+                boolean resolvedNamed = false;
+                if (destEntity instanceof EntityTarget.Players pl && pl.target() instanceof Target.Named named) {
+                    ScriptLocation loc = ScriptLocation.decode(named.name().evaluate(ctx));
+                    if (loc != null) {
+                        ServerLevel sl = Places.level(ctx.server(), loc);
+                        if (sl != null) destLvl = sl;
+                        tx = loc.x(); ty = loc.y(); tz = loc.z();
+                        baseYaw = loc.yaw(); basePitch = loc.pitch();
+                        hasBaseRot = true;
+                        resolvedNamed = true;
+                    }
+                }
+                if (!resolvedNamed) {
+                    Entity de = destEntity.first(ctx);
+                    if (de == null) return;
+                    if (de.level() instanceof ServerLevel sl) destLvl = sl;
+                    tx = de.getX(); ty = de.getY(); tz = de.getZ();
+                    baseYaw = de.getYRot(); basePitch = de.getXRot();
+                    hasBaseRot = true;
+                }
+            } else if (destPlace != null) {
+                ScriptLocation loc = Places.require(destPlace, ctx);
+                ServerLevel sl = Places.level(ctx.server(), loc);
+                if (sl != null) destLvl = sl;
+                tx = loc.x(); ty = loc.y(); tz = loc.z();
+                baseYaw = loc.yaw(); basePitch = loc.pitch();
+                hasBaseRot = true;
+            } else {
+                return;
+            }
+
+            Double lookX = null, lookY = null, lookZ = null;
+            Float fixedYaw = null, fixedPitch = null;
+            if (facingCardinal != null) {
+                switch (facingCardinal) {
+                    case "south" -> { fixedYaw = 0f; fixedPitch = 0f; }
+                    case "west" -> { fixedYaw = 90f; fixedPitch = 0f; }
+                    case "north" -> { fixedYaw = 180f; fixedPitch = 0f; }
+                    case "east" -> { fixedYaw = -90f; fixedPitch = 0f; }
+                    case "up" -> { fixedPitch = -90f; }
+                    case "down" -> { fixedPitch = 90f; }
+                }
+            } else if (fxExpr != null && fyExpr != null && fzExpr != null) {
+                lookX = number(fxExpr, ctx);
+                lookY = number(fyExpr, ctx);
+                lookZ = number(fzExpr, ctx);
+            } else if (facingEntity != null) {
+                Entity fe = facingEntity.first(ctx);
+                if (fe != null) {
+                    lookX = fe.getX();
+                    lookY = fe.getEyeY();
+                    lookZ = fe.getZ();
+                }
+            } else if (facingPlace != null) {
+                ScriptLocation fl = Places.tryResolveLocation(facingPlace, ctx);
+                if (fl != null) {
+                    lookX = fl.x();
+                    lookY = fl.y();
+                    lookZ = fl.z();
+                }
+            }
+
+            for (Entity e : subject.resolve(ctx)) {
+                float yaw = hasBaseRot ? baseYaw : e.getYRot();
+                float pitch = hasBaseRot ? basePitch : e.getXRot();
+                if (fixedYaw != null) yaw = fixedYaw;
+                if (fixedPitch != null) pitch = fixedPitch;
+                if (lookX != null && lookY != null && lookZ != null) {
+                    double dx = lookX - tx;
+                    double dy = lookY - (ty + e.getEyeHeight());
+                    double dz = lookZ - tz;
+                    double horiz = Math.sqrt(dx * dx + dz * dz);
+                    if (horiz > 1.0E-5D || Math.abs(dy) > 1.0E-5D) {
+                        yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+                        pitch = (float) Math.toDegrees(-Math.atan2(dy, Math.max(1.0E-5D, horiz)));
+                    }
+                }
+                if (e instanceof ServerPlayer sp) {
+                    sp.teleportTo(destLvl, tx, ty, tz, yaw, pitch);
+                } else {
+                    e.teleportTo(destLvl, tx, ty, tz, java.util.Set.of(), yaw, pitch);
+                    e.setYHeadRot(yaw);
+                    e.setYBodyRot(yaw);
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ команды (allowCommandEffects)
 
     private static String command(String raw, ExecutionContext ctx) {
@@ -2101,11 +2295,20 @@ public final class Effects {
         }
     }
 
-    /** spawn entity <id> at <loc|target|xyz> [named "..."] [with health N] [with nbt "..."] [with weapon/helmet/...] */
+    /** spawn entity <id> at|in front of|behind <loc|target|xyz> [facing <цель|локация|north|south|east|west>] [...] */
     public record SpawnEntity(String entityId, @Nullable Target target, @Nullable Expression place,
                               @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
                               @Nullable String customName, @Nullable Expression health, @Nullable String snbt,
-                              @Nullable java.util.Map<EquipmentSlot, String> equipment) implements Action {
+                              @Nullable java.util.Map<EquipmentSlot, String> equipment,
+                              @Nullable String facingCardinal,
+                              @Nullable EntityTarget facingEntity,
+                              @Nullable Expression facingPlace) implements Action {
+        public SpawnEntity(String entityId, @Nullable Target target, @Nullable Expression place,
+                           @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                           @Nullable String customName, @Nullable Expression health, @Nullable String snbt,
+                           @Nullable java.util.Map<EquipmentSlot, String> equipment) {
+            this(entityId, target, place, x, y, z, customName, health, snbt, equipment, null, null, null);
+        }
         @Override
         public void execute(ExecutionContext ctx) {
             String formattedId = ctx.format(entityId).strip();
@@ -2195,6 +2398,7 @@ public final class Effects {
                     }
                 }
             }
+            applyOptionalSpawnFacing(entity, ctx, facingCardinal, facingEntity, facingPlace);
             level.addFreshEntity(entity);
             LAST_SPAWNED_UUID = entity.getUUID();
             ctx.setPlaceholder("last_spawned_uuid", entity.getStringUUID());
@@ -2782,7 +2986,41 @@ public final class Effects {
         return ctx.server().overworld();
     }
 
-    /** spawn geo [entity|mob|boss|turret|prop] <idExpr> at <pos> [...] */
+    private static void applyOptionalSpawnFacing(Entity entity, ExecutionContext ctx,
+                                                 @Nullable String facingCardinal,
+                                                 @Nullable EntityTarget facingEntity,
+                                                 @Nullable Expression facingPlace) {
+        if (facingCardinal != null) {
+            Float yaw = switch (facingCardinal) {
+                case "south" -> 0f;
+                case "west" -> 90f;
+                case "north" -> 180f;
+                case "east" -> -90f;
+                default -> null;
+            };
+            if (yaw != null) {
+                entity.setYRot(yaw);
+                entity.setYHeadRot(yaw);
+                entity.setYBodyRot(yaw);
+            }
+            return;
+        }
+        if (facingEntity != null) {
+            Entity fe = facingEntity.first(ctx);
+            if (fe != null) {
+                orientEntityTowards(entity, fe.getX(), fe.getEyeY(), fe.getZ());
+            }
+            return;
+        }
+        if (facingPlace != null) {
+            ScriptLocation fl = Places.tryResolveLocation(facingPlace, ctx);
+            if (fl != null) {
+                orientEntityTowards(entity, fl.x(), fl.y(), fl.z());
+            }
+        }
+    }
+
+    /** spawn geo [entity|mob|boss|turret|prop] <idExpr> at|in front of|behind <pos> [facing ...] [...] */
     public record SpawnGeoEntity(
             Expression idOrModel,
             @Nullable Target atTarget, @Nullable Expression atPlace,
@@ -2795,8 +3033,27 @@ public final class Effects {
             @Nullable Expression damage,
             @Nullable Expression scale,
             float hitboxW, float hitboxH,
-            @Nullable String aiOverride
+            @Nullable String aiOverride,
+            @Nullable String facingCardinal,
+            @Nullable EntityTarget facingEntity,
+            @Nullable Expression facingPlace
     ) implements Action {
+        public SpawnGeoEntity(
+                Expression idOrModel,
+                @Nullable Target atTarget, @Nullable Expression atPlace,
+                @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                @Nullable Expression modelOverride,
+                @Nullable Expression texOverride,
+                @Nullable Expression animOverride,
+                @Nullable String customName,
+                @Nullable Expression health,
+                @Nullable Expression damage,
+                @Nullable Expression scale,
+                float hitboxW, float hitboxH,
+                @Nullable String aiOverride) {
+            this(idOrModel, atTarget, atPlace, x, y, z, modelOverride, texOverride, animOverride,
+                    customName, health, damage, scale, hitboxW, hitboxH, aiOverride, null, null, null);
+        }
         @Override
         public void execute(ExecutionContext ctx) {
             double[] xyz = new double[3];
@@ -2853,6 +3110,7 @@ public final class Effects {
             if (aiOverride != null) {
                 geo.setAiMode(aiOverride);
             }
+            applyOptionalSpawnFacing(geo, ctx, facingCardinal, facingEntity, facingPlace);
 
             level.addFreshEntity(geo);
             LAST_SPAWNED_UUID = geo.getUUID();
@@ -2989,8 +3247,32 @@ public final class Effects {
             @Nullable Expression glowExpr,
             @Nullable Expression capeExpr,
             @Nullable Expression layerExpr,
-            @Nullable Expression fpsExpr
+            @Nullable Expression fpsExpr,
+            @Nullable String facingCardinal,
+            @Nullable EntityTarget facingEntity,
+            @Nullable Expression facingPlace
     ) implements Action {
+        public NpcAction(
+                String op,
+                @Nullable Expression npcId,
+                @Nullable Target atTarget, @Nullable Expression atPlace,
+                @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                @Nullable Expression strArg,
+                @Nullable String modelStyle,
+                @Nullable Boolean lookPlayers,
+                @Nullable Boolean vulnerable,
+                @Nullable Boolean sneaking,
+                @Nullable EquipmentSlot slot,
+                @Nullable Expression numArg,
+                @Nullable Boolean skinTranslucent,
+                @Nullable Expression glowExpr,
+                @Nullable Expression capeExpr,
+                @Nullable Expression layerExpr,
+                @Nullable Expression fpsExpr
+        ) {
+            this(op, npcId, atTarget, atPlace, x, y, z, strArg, modelStyle, lookPlayers, vulnerable, sneaking, slot, numArg,
+                    skinTranslucent, glowExpr, capeExpr, layerExpr, fpsExpr, null, null, null);
+        }
         public NpcAction(
                 String op,
                 @Nullable Expression npcId,
@@ -3005,7 +3287,7 @@ public final class Effects {
                 @Nullable Expression numArg
         ) {
             this(op, npcId, atTarget, atPlace, x, y, z, strArg, modelStyle, lookPlayers, vulnerable, sneaking, slot, numArg,
-                    null, null, null, null, null);
+                    null, null, null, null, null, null, null, null);
         }
         @Override
         public void execute(ExecutionContext ctx) {
@@ -3054,6 +3336,7 @@ public final class Effects {
                     npc.setCustomNameVisible(true);
                 }
                 level.addFreshEntity(npc);
+                applyOptionalSpawnFacing(npc, ctx, facingCardinal, facingEntity, facingPlace);
                 NpcManager.register(npc);
                 LAST_SPAWNED_UUID = npc.getUUID();
                 ctx.setPlaceholder("last_spawned_uuid", npc.getStringUUID());

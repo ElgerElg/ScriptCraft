@@ -40,6 +40,9 @@ import java.util.WeakHashMap;
 /**
  * Изолированный мост к PlayerAnimator (+ Bendy-lib).
  * Класс загружается ТОЛЬКО если установлен мод {@code playeranimator}.
+ * Поддерживает как стандартные {@link KeyframeAnimation}, так и расширенные {@link StudioAnimModel.AnimDoc}
+ * с Catmull-Rom сглаживанием ({@code SMOOTH}), масштабом костей ({@code Scale X/Y/Z}) и плавными
+ * кроссфейд-переходами между анимациями ({@code nextAnimation} + {@code transitionTicks}).
  */
 @OnlyIn(Dist.CLIENT)
 public final class PlayerAnimBridge {
@@ -48,6 +51,7 @@ public final class PlayerAnimBridge {
     @SuppressWarnings("removal")
     private static final ResourceLocation STUDIO_LAYER_ID = new ResourceLocation(ScriptCraft.MODID, "studio_preview");
     private static final Map<ResourceLocation, KeyframeAnimation> CACHE = new HashMap<>();
+    private static final Map<ResourceLocation, StudioAnimModel.AnimDoc> DOC_CACHE = new HashMap<>();
     private static final Map<ModifierLayer<?>, SpeedModifier> SPEED_MODIFIERS = new WeakHashMap<>();
     private static final StudioLivePreview STUDIO_PREVIEW = new StudioLivePreview();
     private static boolean registered = false;
@@ -77,6 +81,17 @@ public final class PlayerAnimBridge {
 
     public static void invalidateCache() {
         CACHE.clear();
+        DOC_CACHE.clear();
+    }
+
+    /** Кэширует документ анимации из редактора Студии для мгновенного воспроизведения и переходов. */
+    public static void cacheDoc(@Nullable StudioAnimModel.AnimDoc doc) {
+        if (doc == null) return;
+        ResourceLocation id = ResourceLocation.tryBuild(doc.namespace, doc.fileName);
+        if (id != null) {
+            DOC_CACHE.put(id, doc);
+            CACHE.remove(id);
+        }
     }
 
     // --- Быстрый живой предпросмотр 3D-редактора в Студии (без пересоздания слоёв на каждом кадре) ---
@@ -88,16 +103,51 @@ public final class PlayerAnimBridge {
         if (layer == null) return;
         STUDIO_PREVIEW.doc = doc;
         STUDIO_PREVIEW.tick = tick;
+        STUDIO_PREVIEW.blendDoc = null;
+        STUDIO_PREVIEW.blendTick = 0f;
+        STUDIO_PREVIEW.blendWeight = 0f;
         STUDIO_PREVIEW.firstPerson = firstPerson;
         STUDIO_PREVIEW.active = true;
+        PlayerBoneScaleTracker.setPreviewSample(doc, tick);
+        if (layer.getAnimation() != STUDIO_PREVIEW) {
+            layer.setAnimation(STUDIO_PREVIEW);
+        }
+    }
+
+    /** Живой предпросмотр плавного перехода (кроссфейда) между двумя анимациями в 3D-окне Студии. */
+    public static void beginBlendedViewportPreview(StudioAnimModel.AnimDoc fromDoc, float fromTick,
+                                                   StudioAnimModel.AnimDoc toDoc, float toTick,
+                                                   float blend01, boolean firstPerson) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || fromDoc == null) return;
+        if (toDoc == null || blend01 <= 0.001f) {
+            beginViewportPreview(fromDoc, fromTick, firstPerson);
+            return;
+        }
+        if (blend01 >= 0.999f) {
+            beginViewportPreview(toDoc, toTick, firstPerson);
+            return;
+        }
+        ModifierLayer<IAnimation> layer = getLayerById(mc.player, STUDIO_LAYER_ID);
+        if (layer == null) return;
+        STUDIO_PREVIEW.doc = fromDoc;
+        STUDIO_PREVIEW.tick = fromTick;
+        STUDIO_PREVIEW.blendDoc = toDoc;
+        STUDIO_PREVIEW.blendTick = toTick;
+        STUDIO_PREVIEW.blendWeight = smootherstep(Math.max(0f, Math.min(1f, blend01)));
+        STUDIO_PREVIEW.firstPerson = firstPerson;
+        STUDIO_PREVIEW.active = true;
+        PlayerBoneScaleTracker.setPreviewSampleBlended(fromDoc, fromTick, toDoc, toTick, STUDIO_PREVIEW.blendWeight);
         if (layer.getAnimation() != STUDIO_PREVIEW) {
             layer.setAnimation(STUDIO_PREVIEW);
         }
     }
 
     public static void endViewportPreview() {
-        // Не сбрасываем setAnimation(null) каждый кадр (это вызывало лишние пересчёты!), просто выключаем флаг
         STUDIO_PREVIEW.active = false;
+        STUDIO_PREVIEW.blendDoc = null;
+        STUDIO_PREVIEW.blendWeight = 0f;
+        PlayerBoneScaleTracker.clearPreviewSample();
         FirstPersonMode.setFirstPersonPass(false);
     }
 
@@ -108,6 +158,9 @@ public final class PlayerAnimBridge {
     public static void clearStudioPreview() {
         STUDIO_PREVIEW.active = false;
         STUDIO_PREVIEW.doc = null;
+        STUDIO_PREVIEW.blendDoc = null;
+        STUDIO_PREVIEW.blendWeight = 0f;
+        PlayerBoneScaleTracker.clearPreviewSample();
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null) {
             ModifierLayer<IAnimation> layer = getLayerById(mc.player, STUDIO_LAYER_ID);
@@ -117,26 +170,20 @@ public final class PlayerAnimBridge {
         }
     }
 
-    /** Проиграть текущую редактируемую в Студии анимацию прямо на локальном игроке в мире. */
+    /** Проиграть текущую редактируемую в Студии анимацию прямо на локальном игроке в мире (включая Scale, SMOOTH и автопереход). */
     public static void playInMemoryOnLocalPlayer(StudioAnimModel.AnimDoc doc, boolean firstPerson, float speed) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || doc == null) return;
         clearStudioPreview();
-        KeyframeAnimation anim = buildKeyframeAnimation(doc);
-        ResourceLocation id = ResourceLocation.tryBuild(doc.namespace, doc.fileName);
-        if (id != null) {
-            CACHE.put(id, anim);
-        }
+        cacheDoc(doc);
         ModifierLayer<IAnimation> layer = getLayerById(mc.player, LAYER_ID);
         if (layer == null) return;
         SpeedModifier speedMod = SPEED_MODIFIERS.get(layer);
         if (speedMod != null) {
             speedMod.speed = Math.max(0.05f, Math.min(10.0f, speed));
         }
-        KeyframeAnimationPlayer playerAnim = new KeyframeAnimationPlayer(anim);
-        playerAnim.setFirstPersonMode(firstPerson ? FirstPersonMode.THIRD_PERSON_MODEL : FirstPersonMode.DISABLED);
-        playerAnim.setFirstPersonConfiguration(new FirstPersonConfiguration(true, true, true, true));
-        layer.setAnimation(playerAnim);
+        ScriptDocAnimation docAnim = new ScriptDocAnimation(mc.player.getUUID(), doc, firstPerson, false);
+        layer.setAnimation(docAnim);
     }
 
     /** Остановить тестовую (и любую активную) анимацию на локальном игроке вне меню. */
@@ -165,6 +212,10 @@ public final class PlayerAnimBridge {
         builder.endTick = Math.max(1, doc.endTick);
         builder.stopTick = Math.max(builder.endTick + 1, doc.stopTick);
         builder.extraData.put("loopMode", doc.loopMode.name());
+        if (doc.hasNextAnimation()) {
+            builder.extraData.put("nextAnimation", doc.nextAnimation.trim());
+            builder.extraData.put("transitionTicks", Math.max(0, doc.transitionTicks));
+        }
         switch (doc.loopMode) {
             case ONCE -> {
                 builder.isLooped = false;
@@ -220,6 +271,7 @@ public final class PlayerAnimBridge {
     }
 
     public static String serializeDoc(StudioAnimModel.AnimDoc doc) {
+        cacheDoc(doc);
         KeyframeAnimation anim = buildKeyframeAnimation(doc);
         ResourceLocation id = ResourceLocation.tryBuild(doc.namespace, doc.fileName);
         if (id != null) {
@@ -245,6 +297,8 @@ public final class PlayerAnimBridge {
         out.looped = out.loopMode != StudioAnimModel.LoopMode.ONCE;
         out.easingBefore = anim.isEasingBefore;
         out.uuid = anim.getUuid();
+        out.nextAnimation = "";
+        out.transitionTicks = 6;
         if (anim.extraData != null) {
             Object t = anim.extraData.get("title");
             Object n = anim.extraData.get("name");
@@ -254,6 +308,10 @@ public final class PlayerAnimBridge {
             if (a instanceof String s && !s.isBlank()) out.author = s;
             Object d = anim.extraData.get("description");
             if (d instanceof String s) out.description = s;
+            Object next = anim.extraData.get("nextAnimation");
+            if (next instanceof String s) out.nextAnimation = s.trim();
+            Object tt = anim.extraData.get("transitionTicks");
+            if (tt instanceof Number num) out.transitionTicks = Math.max(0, Math.min(200, num.intValue()));
         }
         for (StudioAnimModel.BoneId bone : StudioAnimModel.BoneId.values()) {
             KeyframeAnimation.StateCollection sc = anim.getPart(bone.partKey);
@@ -294,6 +352,7 @@ public final class PlayerAnimBridge {
 
     private static Ease toKosmxEase(StudioAnimModel.EaseCurve curve) {
         if (curve == null) return Ease.LINEAR;
+        if (curve == StudioAnimModel.EaseCurve.SMOOTH) return Ease.INOUTSINE;
         try {
             return Ease.valueOf(curve.name());
         } catch (IllegalArgumentException e) {
@@ -301,10 +360,264 @@ public final class PlayerAnimBridge {
         }
     }
 
+    private static float smootherstep(float x) {
+        float t = Math.max(0f, Math.min(1f, x));
+        return t * t * t * (t * (t * 6f - 15f) + 10f);
+    }
+
+    private static Vec3f evalDocTransform(StudioAnimModel.AnimDoc d, StudioAnimModel.BoneId bone,
+                                          TransformType type, float t, Vec3f value0) {
+        if (d == null || bone == null || !d.isBoneVisible(bone)) return value0;
+        return switch (type) {
+            case POSITION -> {
+                boolean hx = d.hasKeys(bone, StudioAnimModel.Channel.POS_X);
+                boolean hy = d.hasKeys(bone, StudioAnimModel.Channel.POS_Y);
+                boolean hz = d.hasKeys(bone, StudioAnimModel.Channel.POS_Z);
+                if (!hx && !hy && !hz) yield value0;
+                float x = hx ? StudioAnimModel.uiPosToEngine(bone, StudioAnimModel.Channel.POS_X,
+                        d.eval(bone, StudioAnimModel.Channel.POS_X, t), bone.defX) : value0.getX();
+                float y = hy ? StudioAnimModel.uiPosToEngine(bone, StudioAnimModel.Channel.POS_Y,
+                        d.eval(bone, StudioAnimModel.Channel.POS_Y, t), bone.defY) : value0.getY();
+                float z = hz ? StudioAnimModel.uiPosToEngine(bone, StudioAnimModel.Channel.POS_Z,
+                        d.eval(bone, StudioAnimModel.Channel.POS_Z, t), bone.defZ) : value0.getZ();
+                yield new Vec3f(x, y, z);
+            }
+            case ROTATION -> {
+                boolean hx = d.hasKeys(bone, StudioAnimModel.Channel.ROT_X);
+                boolean hy = d.hasKeys(bone, StudioAnimModel.Channel.ROT_Y);
+                boolean hz = d.hasKeys(bone, StudioAnimModel.Channel.ROT_Z);
+                if (!hx && !hy && !hz) yield value0;
+                float rx = hx ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_X, t)) : value0.getX();
+                float ry = hy ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_Y, t)) : value0.getY();
+                float rz = hz ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_Z, t)) : value0.getZ();
+                yield new Vec3f(rx, ry, rz);
+            }
+            case BEND -> {
+                if (!bone.bendable) yield value0;
+                boolean hd = d.hasKeys(bone, StudioAnimModel.Channel.BEND_DIR);
+                boolean ha = d.hasKeys(bone, StudioAnimModel.Channel.BEND_ANG);
+                if (!hd && !ha) yield value0;
+                float dir = hd ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.BEND_DIR, t)) : value0.getX();
+                float ang = ha ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.BEND_ANG, t)) : value0.getY();
+                yield new Vec3f(dir, ang, 0f);
+            }
+        };
+    }
+
+    private static Vec3f lerpVec3f(Vec3f a, Vec3f b, float w) {
+        if (w <= 0.0001f) return a;
+        if (w >= 0.9999f) return b;
+        return new Vec3f(
+                a.getX() + (b.getX() - a.getX()) * w,
+                a.getY() + (b.getY() - a.getY()) * w,
+                a.getZ() + (b.getZ() - a.getZ()) * w);
+    }
+
+    /**
+     * Игровой проигрыватель {@link StudioAnimModel.AnimDoc} с полной поддержкой:
+     * 1) Catmull-Rom сглаживания {@code SMOOTH};
+     * 2) Масштабирования костей {@code Scale X/Y/Z} через {@link PlayerBoneScaleTracker};
+     * 3) Автоматического плавного кроссфейд-перехода к {@code nextAnimation} по завершении {@code ONCE}-анимации;
+     * 4) Мягкого возврата в ванильную позу между {@code endTick} и {@code stopTick}.
+     */
+    private static final class ScriptDocAnimation implements IAnimation {
+        private static final FirstPersonConfiguration FP_CFG = new FirstPersonConfiguration(true, true, true, true);
+        private static final int MAX_CHAIN_DEPTH = 16;
+
+        @Nullable
+        private final UUID playerUuid;
+        private final boolean showFirstPerson;
+        private final boolean firstPersonOnly;
+
+        private StudioAnimModel.AnimDoc currentDoc;
+        private float tick = 0f;
+        private boolean active = true;
+
+        // Состояние плавного перехода (кроссфейда) к nextAnimation
+        @Nullable
+        private StudioAnimModel.AnimDoc nextDoc = null;
+        private float fromHoldTick = 0f;
+        private float nextTick = 0f;
+        private float transitionElapsed = 0f;
+        private int transitionDuration = 0;
+        private int chainDepth = 0;
+
+        ScriptDocAnimation(@Nullable UUID playerUuid, StudioAnimModel.AnimDoc doc,
+                           boolean showFirstPerson, boolean firstPersonOnly) {
+            this.playerUuid = playerUuid;
+            this.currentDoc = doc;
+            this.showFirstPerson = showFirstPerson;
+            this.firstPersonOnly = firstPersonOnly;
+            this.tick = Math.max(0, doc.beginTick);
+            if (playerUuid != null) {
+                PlayerBoneScaleTracker.updateEntity(playerUuid, doc, this.tick);
+            }
+        }
+
+        private static float wrapOrClampTick(StudioAnimModel.AnimDoc d, float rawTick) {
+            int end = Math.max(1, d.endTick);
+            return switch (d.loopMode) {
+                case LOOP -> {
+                    int ret = Math.max(0, Math.min(end - 1, d.returnTick));
+                    if (rawTick <= end) yield rawTick;
+                    int span = Math.max(1, end - ret);
+                    yield ret + ((rawTick - ret) % span);
+                }
+                case HOLD_LAST -> Math.min(rawTick, end);
+                case ONCE -> Math.min(rawTick, end);
+            };
+        }
+
+        @Override
+        public void tick() {
+            if (!active) return;
+
+            if (nextDoc != null) {
+                transitionElapsed += 1f;
+                nextTick = advanceTickForDoc(nextDoc, nextTick + 1f);
+                if (transitionElapsed >= Math.max(1, transitionDuration)) {
+                    currentDoc = nextDoc;
+                    tick = nextTick;
+                    nextDoc = null;
+                    transitionElapsed = 0f;
+                    transitionDuration = 0;
+                }
+                return;
+            }
+
+            tick += 1f;
+            int end = Math.max(1, currentDoc.endTick);
+            int stop = Math.max(end + 1, currentDoc.stopTick);
+
+            switch (currentDoc.loopMode) {
+                case LOOP -> {
+                    int ret = Math.max(0, Math.min(end - 1, currentDoc.returnTick));
+                    if (tick > end) {
+                        int span = Math.max(1, end - ret);
+                        tick = ret + ((tick - ret) % span);
+                    }
+                }
+                case HOLD_LAST -> {
+                    if (tick > end) {
+                        tick = end;
+                    }
+                }
+                case ONCE -> {
+                    if (tick >= end && currentDoc.hasNextAnimation() && chainDepth < MAX_CHAIN_DEPTH) {
+                        StudioAnimModel.AnimDoc target = resolveDoc(currentDoc.nextAnimation);
+                        if (target != null) {
+                            chainDepth++;
+                            int dur = Math.max(0, currentDoc.transitionTicks);
+                            if (dur <= 0) {
+                                currentDoc = target;
+                                tick = Math.max(0, target.beginTick);
+                            } else {
+                                nextDoc = target;
+                                fromHoldTick = end;
+                                nextTick = Math.max(0, target.beginTick);
+                                transitionElapsed = 0f;
+                                transitionDuration = dur;
+                            }
+                            return;
+                        }
+                    }
+                    if (tick >= stop) {
+                        active = false;
+                        if (playerUuid != null) {
+                            PlayerBoneScaleTracker.clearEntity(playerUuid);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static float advanceTickForDoc(StudioAnimModel.AnimDoc d, float candidate) {
+            int end = Math.max(1, d.endTick);
+            return switch (d.loopMode) {
+                case LOOP -> {
+                    int ret = Math.max(0, Math.min(end - 1, d.returnTick));
+                    if (candidate <= end) yield candidate;
+                    int span = Math.max(1, end - ret);
+                    yield ret + ((candidate - ret) % span);
+                }
+                case HOLD_LAST -> Math.min(candidate, end);
+                case ONCE -> candidate;
+            };
+        }
+
+        @Override
+        public boolean isActive() {
+            return active && currentDoc != null;
+        }
+
+        @Override
+        public void setupAnim(float tickDelta) {
+            if (!active || playerUuid == null) return;
+            if (nextDoc != null) {
+                float rawW = Math.min(1f, (transitionElapsed + tickDelta) / Math.max(1f, transitionDuration));
+                float w = smootherstep(rawW);
+                float nextEval = wrapOrClampTick(nextDoc, nextTick + tickDelta);
+                PlayerBoneScaleTracker.updateEntityBlended(playerUuid, currentDoc, fromHoldTick, nextDoc, nextEval, w);
+                return;
+            }
+            float t = tick + tickDelta;
+            int end = Math.max(1, currentDoc.endTick);
+            int stop = Math.max(end + 1, currentDoc.stopTick);
+            if (currentDoc.loopMode == StudioAnimModel.LoopMode.ONCE && !currentDoc.hasNextAnimation() && t > end) {
+                float fade = smootherstep((t - end) / Math.max(1f, stop - end));
+                PlayerBoneScaleTracker.updateEntityFadeOut(playerUuid, currentDoc, end, fade);
+            } else {
+                PlayerBoneScaleTracker.updateEntity(playerUuid, currentDoc, wrapOrClampTick(currentDoc, t));
+            }
+        }
+
+        @Override
+        public FirstPersonMode getFirstPersonMode(float tickDelta) {
+            return showFirstPerson ? FirstPersonMode.THIRD_PERSON_MODEL : FirstPersonMode.DISABLED;
+        }
+
+        @Override
+        public FirstPersonConfiguration getFirstPersonConfiguration(float tickDelta) {
+            return FP_CFG;
+        }
+
+        @Override
+        public Vec3f get3DTransform(String modelName, TransformType type, float tickDelta, Vec3f value0) {
+            if (!active || currentDoc == null) return value0;
+            if (firstPersonOnly && !FirstPersonMode.isFirstPersonPass()) {
+                return value0;
+            }
+            StudioAnimModel.BoneId bone = StudioAnimModel.BoneId.byPartKey(modelName);
+            if (bone == null) return value0;
+
+            if (nextDoc != null) {
+                float rawW = Math.min(1f, (transitionElapsed + tickDelta) / Math.max(1f, transitionDuration));
+                float w = smootherstep(rawW);
+                Vec3f vFrom = evalDocTransform(currentDoc, bone, type, fromHoldTick, value0);
+                float nextEval = wrapOrClampTick(nextDoc, nextTick + tickDelta);
+                Vec3f vTo = evalDocTransform(nextDoc, bone, type, nextEval, value0);
+                return lerpVec3f(vFrom, vTo, w);
+            }
+
+            float t = tick + tickDelta;
+            int end = Math.max(1, currentDoc.endTick);
+            int stop = Math.max(end + 1, currentDoc.stopTick);
+            if (currentDoc.loopMode == StudioAnimModel.LoopMode.ONCE && !currentDoc.hasNextAnimation() && t > end) {
+                float fade = smootherstep((t - end) / Math.max(1f, stop - end));
+                Vec3f vHold = evalDocTransform(currentDoc, bone, type, end, value0);
+                return lerpVec3f(vHold, value0, fade);
+            }
+            return evalDocTransform(currentDoc, bone, type, wrapOrClampTick(currentDoc, t), value0);
+        }
+    }
+
     private static final class StudioLivePreview implements IAnimation {
         private static final FirstPersonConfiguration FP_CFG = new FirstPersonConfiguration(true, true, true, true);
         StudioAnimModel.AnimDoc doc;
         float tick;
+        @Nullable StudioAnimModel.AnimDoc blendDoc;
+        float blendTick;
+        float blendWeight;
         boolean active;
         boolean firstPerson = true;
 
@@ -332,42 +645,14 @@ public final class PlayerAnimBridge {
             StudioAnimModel.AnimDoc d = this.doc;
             if (!active || d == null) return value0;
             StudioAnimModel.BoneId bone = StudioAnimModel.BoneId.byPartKey(modelName);
-            if (bone == null || !d.isBoneVisible(bone)) return value0;
-            float t = this.tick;
-            return switch (type) {
-                case POSITION -> {
-                    boolean hx = d.hasKeys(bone, StudioAnimModel.Channel.POS_X);
-                    boolean hy = d.hasKeys(bone, StudioAnimModel.Channel.POS_Y);
-                    boolean hz = d.hasKeys(bone, StudioAnimModel.Channel.POS_Z);
-                    if (!hx && !hy && !hz) yield value0;
-                    float x = hx ? StudioAnimModel.uiPosToEngine(bone, StudioAnimModel.Channel.POS_X,
-                            d.eval(bone, StudioAnimModel.Channel.POS_X, t), bone.defX) : value0.getX();
-                    float y = hy ? StudioAnimModel.uiPosToEngine(bone, StudioAnimModel.Channel.POS_Y,
-                            d.eval(bone, StudioAnimModel.Channel.POS_Y, t), bone.defY) : value0.getY();
-                    float z = hz ? StudioAnimModel.uiPosToEngine(bone, StudioAnimModel.Channel.POS_Z,
-                            d.eval(bone, StudioAnimModel.Channel.POS_Z, t), bone.defZ) : value0.getZ();
-                    yield new Vec3f(x, y, z);
-                }
-                case ROTATION -> {
-                    boolean hx = d.hasKeys(bone, StudioAnimModel.Channel.ROT_X);
-                    boolean hy = d.hasKeys(bone, StudioAnimModel.Channel.ROT_Y);
-                    boolean hz = d.hasKeys(bone, StudioAnimModel.Channel.ROT_Z);
-                    if (!hx && !hy && !hz) yield value0;
-                    float rx = hx ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_X, t)) : value0.getX();
-                    float ry = hy ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_Y, t)) : value0.getY();
-                    float rz = hz ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_Z, t)) : value0.getZ();
-                    yield new Vec3f(rx, ry, rz);
-                }
-                case BEND -> {
-                    if (!bone.bendable) yield value0;
-                    boolean hd = d.hasKeys(bone, StudioAnimModel.Channel.BEND_DIR);
-                    boolean ha = d.hasKeys(bone, StudioAnimModel.Channel.BEND_ANG);
-                    if (!hd && !ha) yield value0;
-                    float dir = hd ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.BEND_DIR, t)) : value0.getX();
-                    float ang = ha ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.BEND_ANG, t)) : value0.getY();
-                    yield new Vec3f(dir, ang, 0f);
-                }
-            };
+            if (bone == null) return value0;
+            Vec3f vFrom = evalDocTransform(d, bone, type, this.tick, value0);
+            StudioAnimModel.AnimDoc b = this.blendDoc;
+            if (b != null && this.blendWeight > 0.001f) {
+                Vec3f vTo = evalDocTransform(b, bone, type, this.blendTick, value0);
+                return lerpVec3f(vFrom, vTo, this.blendWeight);
+            }
+            return vFrom;
         }
     }
 
@@ -390,22 +675,17 @@ public final class PlayerAnimBridge {
             if (!st.animId.isEmpty() || layer.getAnimation() != null) {
                 st.animId = "";
                 layer.setAnimation(null);
+                PlayerBoneScaleTracker.clearEntity(player.getUUID());
             }
             return;
         }
         long nowMs = System.currentTimeMillis();
         if (!spec.equals(st.animId) || layer.getAnimation() == null) {
             ResourceLocation id = normalizeId(spec);
-            KeyframeAnimation anim = id == null ? null : resolveAnimation(id);
             st.animId = spec;
             st.lastTickMs = nowMs;
-            if (anim != null) {
-                KeyframeAnimationPlayer playerAnim = new KeyframeAnimationPlayer(anim);
-                playerAnim.setFirstPersonMode(FirstPersonMode.DISABLED);
-                layer.setAnimation(playerAnim);
-            } else {
-                layer.setAnimation(null);
-            }
+            IAnimation anim = createPreviewAnimForId(player.getUUID(), id);
+            layer.setAnimation(anim);
             return;
         }
         if (st.lastTickMs <= 0L) {
@@ -420,16 +700,27 @@ public final class PlayerAnimBridge {
                 layer.tick();
             }
             if (layer.getAnimation() == null || !layer.isActive()) {
-                // Зацикливаем превью-анимацию в GUI, если она закончилась
                 ResourceLocation id = normalizeId(spec);
-                KeyframeAnimation anim = id == null ? null : resolveAnimation(id);
-                if (anim != null) {
-                    KeyframeAnimationPlayer playerAnim = new KeyframeAnimationPlayer(anim);
-                    playerAnim.setFirstPersonMode(FirstPersonMode.DISABLED);
-                    layer.setAnimation(playerAnim);
-                }
+                IAnimation anim = createPreviewAnimForId(player.getUUID(), id);
+                layer.setAnimation(anim);
             }
         }
+    }
+
+    @Nullable
+    private static IAnimation createPreviewAnimForId(UUID uuid, @Nullable ResourceLocation id) {
+        if (id == null) return null;
+        StudioAnimModel.AnimDoc doc = resolveDoc(id);
+        if (doc != null) {
+            return new ScriptDocAnimation(uuid, doc, false, false);
+        }
+        KeyframeAnimation anim = resolveAnimation(id);
+        if (anim != null) {
+            KeyframeAnimationPlayer playerAnim = new KeyframeAnimationPlayer(anim);
+            playerAnim.setFirstPersonMode(FirstPersonMode.DISABLED);
+            return playerAnim;
+        }
+        return null;
     }
 
     // --- Штатное воспроизведение анимаций из скриптов ---
@@ -448,11 +739,6 @@ public final class PlayerAnimBridge {
         if (id == null) {
             return;
         }
-        KeyframeAnimation anim = resolveAnimation(id);
-        if (anim == null) {
-            ScriptCraft.LOGGER.warn("[ScriptCraft] Анимация '{}' не найдена в ресурсах или реестре PlayerAnimator", id);
-            return;
-        }
         AbstractClientPlayer target = findPlayer(targetUuid);
         if (target == null) {
             return;
@@ -461,17 +747,31 @@ public final class PlayerAnimBridge {
         if (layer == null) {
             return;
         }
+
+        boolean showFp = viewMode != 0;
+        boolean fpOnly = viewMode == 2;
+
+        IAnimation finalAnim = null;
+        StudioAnimModel.AnimDoc doc = resolveDoc(id);
+        if (doc != null) {
+            finalAnim = new ScriptDocAnimation(targetUuid, doc, showFp, fpOnly);
+        } else {
+            KeyframeAnimation anim = resolveAnimation(id);
+            if (anim == null) {
+                ScriptCraft.LOGGER.warn("[ScriptCraft] Анимация '{}' не найдена в ресурсах или реестре PlayerAnimator", id);
+                return;
+            }
+            PlayerBoneScaleTracker.clearEntity(targetUuid);
+            KeyframeAnimationPlayer playerAnim = new KeyframeAnimationPlayer(anim);
+            playerAnim.setFirstPersonMode(showFp ? FirstPersonMode.THIRD_PERSON_MODEL : FirstPersonMode.DISABLED);
+            playerAnim.setFirstPersonConfiguration(new FirstPersonConfiguration(true, true, true, true));
+            finalAnim = fpOnly ? new FirstPersonOnlyAnimation(playerAnim) : playerAnim;
+        }
+
         SpeedModifier speedMod = SPEED_MODIFIERS.get(layer);
         if (speedMod != null) {
             speedMod.speed = Math.max(0.05f, Math.min(10.0f, speed));
         }
-
-        KeyframeAnimationPlayer playerAnim = new KeyframeAnimationPlayer(anim);
-        boolean showFp = viewMode != 0;
-        playerAnim.setFirstPersonMode(showFp ? FirstPersonMode.THIRD_PERSON_MODEL : FirstPersonMode.DISABLED);
-        playerAnim.setFirstPersonConfiguration(new FirstPersonConfiguration(true, true, true, true));
-
-        IAnimation finalAnim = viewMode == 2 ? new FirstPersonOnlyAnimation(playerAnim) : playerAnim;
 
         if (fadeTicks > 0) {
             layer.replaceAnimationWithFade(AbstractFadeModifier.standardFadeIn(fadeTicks, Ease.INOUTSINE), finalAnim);
@@ -523,6 +823,7 @@ public final class PlayerAnimBridge {
     }
 
     public static void stop(UUID targetUuid, int fadeTicks) {
+        PlayerBoneScaleTracker.clearEntity(targetUuid);
         AbstractClientPlayer target = findPlayer(targetUuid);
         if (target == null) {
             return;
@@ -565,7 +866,7 @@ public final class PlayerAnimBridge {
     }
 
     @Nullable
-    private static ResourceLocation normalizeId(String raw) {
+    public static ResourceLocation normalizeId(String raw) {
         if (raw == null) {
             return null;
         }
@@ -587,6 +888,42 @@ public final class PlayerAnimBridge {
         return ResourceLocation.tryBuild(ns, path);
     }
 
+    /** Загружает {@link StudioAnimModel.AnimDoc} по строковому id (из кэша или JSON-файла в кэше ресурсов). */
+    @Nullable
+    public static StudioAnimModel.AnimDoc resolveDoc(@Nullable String rawId) {
+        ResourceLocation id = normalizeId(rawId);
+        return id == null ? null : resolveDoc(id);
+    }
+
+    /** Загружает {@link StudioAnimModel.AnimDoc} по {@link ResourceLocation} (из кэша или JSON-файла в кэше ресурсов). */
+    @Nullable
+    public static StudioAnimModel.AnimDoc resolveDoc(@Nullable ResourceLocation id) {
+        if (id == null) return null;
+        StudioAnimModel.AnimDoc cached = DOC_CACHE.get(id);
+        if (cached != null) {
+            return cached;
+        }
+        Path cacheRoot = ModPaths.cache().resolve("assets").resolve(id.getNamespace());
+        for (String folder : List.of("player_animation", "player_animations")) {
+            Path file = cacheRoot.resolve(folder).resolve(id.getPath() + ".json");
+            if (Files.isRegularFile(file)) {
+                try {
+                    String rawJson = Files.readString(file, StandardCharsets.UTF_8);
+                    StudioAnimModel.AnimDoc doc = new StudioAnimModel.AnimDoc();
+                    doc.namespace = id.getNamespace();
+                    doc.fileName = id.getPath();
+                    if (StudioAnimModel.deserialize(rawJson, doc)) {
+                        DOC_CACHE.put(id, doc);
+                        return doc;
+                    }
+                } catch (Exception e) {
+                    ScriptCraft.LOGGER.warn("[ScriptCraft] Ошибка чтения анимации {}: {}", file, e.toString());
+                }
+            }
+        }
+        return null;
+    }
+
     @Nullable
     private static KeyframeAnimation resolveAnimation(ResourceLocation id) {
         KeyframeAnimation cached = CACHE.get(id);
@@ -598,20 +935,18 @@ public final class PlayerAnimBridge {
             CACHE.put(id, reg);
             return reg;
         }
+        StudioAnimModel.AnimDoc doc = resolveDoc(id);
+        if (doc != null) {
+            KeyframeAnimation built = buildKeyframeAnimation(doc);
+            CACHE.put(id, built);
+            return built;
+        }
         Path cacheRoot = ModPaths.cache().resolve("assets").resolve(id.getNamespace());
         for (String folder : List.of("player_animation", "player_animations")) {
             Path file = cacheRoot.resolve(folder).resolve(id.getPath() + ".json");
             if (Files.isRegularFile(file)) {
                 try {
                     String rawJson = Files.readString(file, StandardCharsets.UTF_8);
-                    StudioAnimModel.AnimDoc customDoc = new StudioAnimModel.AnimDoc();
-                    customDoc.namespace = id.getNamespace();
-                    customDoc.fileName = id.getPath();
-                    if (StudioAnimModel.fromChannelsJsonString(rawJson, customDoc)) {
-                        KeyframeAnimation built = buildKeyframeAnimation(customDoc);
-                        CACHE.put(id, built);
-                        return built;
-                    }
                     try (Reader reader = new StringReader(rawJson)) {
                         List<KeyframeAnimation> list = AnimationSerializing.deserializeAnimation(reader);
                         if (list != null && !list.isEmpty()) {

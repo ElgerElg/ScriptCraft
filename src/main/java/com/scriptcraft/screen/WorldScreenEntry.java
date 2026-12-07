@@ -26,19 +26,45 @@ public record WorldScreenEntry(
         boolean doubleSided,
         List<ScreenElement> elements,
         @Nullable String ownerScript,
-        ScreenAnim anim
+        ScreenAnim anim,
+        byte hologramMode,
+        float spinSpeed
 ) {
+    /** Фиксированная ориентация по yaw/pitch. */
+    public static final byte HOLO_NONE = 0;
+    /** Полная голограмма-биллборд: всегда поворачивается на месте лицом к камере игрока (Yaw + Pitch). */
+    public static final byte HOLO_BILLBOARD = 1;
+    /** Голограмма-вращение: сама непрерывно крутится на месте вокруг вертикальной оси Y. */
+    public static final byte HOLO_SPIN = 2;
+    /** Вертикальная голограмма: поворачивается на месте к игроку только по горизонтали (Yaw), сохраняя Pitch. */
+    public static final byte HOLO_VERTICAL = 3;
+
     public WorldScreenEntry(
             String id, String dimension, double x, double y, double z,
             float yaw, float pitch, float worldWidth, float worldHeight,
             int resWidth, int resHeight, float interactDistance, boolean doubleSided,
             List<ScreenElement> elements, @Nullable String ownerScript) {
         this(id, dimension, x, y, z, yaw, pitch, worldWidth, worldHeight,
-                resWidth, resHeight, interactDistance, doubleSided, elements, ownerScript, ScreenAnim.NONE);
+                resWidth, resHeight, interactDistance, doubleSided, elements, ownerScript,
+                ScreenAnim.NONE, HOLO_NONE, 0f);
+    }
+
+    public WorldScreenEntry(
+            String id, String dimension, double x, double y, double z,
+            float yaw, float pitch, float worldWidth, float worldHeight,
+            int resWidth, int resHeight, float interactDistance, boolean doubleSided,
+            List<ScreenElement> elements, @Nullable String ownerScript, ScreenAnim anim) {
+        this(id, dimension, x, y, z, yaw, pitch, worldWidth, worldHeight,
+                resWidth, resHeight, interactDistance, doubleSided, elements, ownerScript,
+                anim, HOLO_NONE, 0f);
     }
 
     public WorldScreenEntry {
         anim = anim == null ? ScreenAnim.NONE : anim;
+    }
+
+    public boolean effectiveDoubleSided() {
+        return doubleSided || hologramMode != HOLO_NONE;
     }
 
     public void write(FriendlyByteBuf buf) {
@@ -61,6 +87,8 @@ public record WorldScreenEntry(
             ScreenElement.write(elements.get(i), buf);
         }
         anim.write(buf);
+        buf.writeByte(hologramMode);
+        buf.writeFloat(spinSpeed);
     }
 
     public static WorldScreenEntry read(FriendlyByteBuf buf) {
@@ -83,11 +111,14 @@ public record WorldScreenEntry(
             list.add(ScreenElement.read(buf));
         }
         ScreenAnim anim = buf.readableBytes() > 0 ? ScreenAnim.read(buf) : ScreenAnim.NONE;
-        return new WorldScreenEntry(id, dim, x, y, z, yaw, pitch, ww, wh, rw, rh, dist, ds, list, null, anim);
+        byte holoMode = buf.readableBytes() > 0 ? buf.readByte() : HOLO_NONE;
+        float spinSpd = buf.readableBytes() >= 4 ? buf.readFloat() : 0f;
+        return new WorldScreenEntry(id, dim, x, y, z, yaw, pitch, ww, wh, rw, rh, dist, ds, list, null, anim, holoMode, spinSpd);
     }
 
     public WorldScreenEntry withElements(List<ScreenElement> newElements) {
         return new WorldScreenEntry(id, dimension, x, y, z, yaw, pitch,
-                worldWidth, worldHeight, resWidth, resHeight, interactDistance, doubleSided, newElements, ownerScript, anim);
+                worldWidth, worldHeight, resWidth, resHeight, interactDistance, doubleSided,
+                newElements, ownerScript, anim, hologramMode, spinSpeed);
     }
 }

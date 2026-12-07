@@ -126,6 +126,36 @@ public final class ClientWorldScreens {
         return true;
     }
 
+    private static final long HOLO_EPOCH_NS = System.nanoTime();
+
+    /**
+     * Вычисляет эффективные углы [yaw, pitch] 3D-экрана с учётом режима голограммы:
+     * HOLO_SPIN — непрерывный поворот на месте вокруг оси Y;
+     * HOLO_BILLBOARD — всегда поворачивается лицом к камере (Yaw + Pitch);
+     * HOLO_VERTICAL — поворачивается к камере только по горизонтали (Yaw).
+     */
+    private static float[] effectiveAngles(WorldScreenEntry s, Vec3 viewerPos, long nowNs) {
+        byte mode = s.hologramMode();
+        if (mode == WorldScreenEntry.HOLO_SPIN) {
+            float spd = Math.abs(s.spinSpeed()) < 0.001f ? 45.0f : s.spinSpeed();
+            double sec = (nowNs - HOLO_EPOCH_NS) * 1.0E-9D;
+            float yaw = (float) ((s.yaw() + sec * spd) % 360.0D);
+            return new float[]{yaw, s.pitch()};
+        }
+        if (mode == WorldScreenEntry.HOLO_BILLBOARD || mode == WorldScreenEntry.HOLO_VERTICAL) {
+            double dx = viewerPos.x - s.x();
+            double dy = viewerPos.y - s.y();
+            double dz = viewerPos.z - s.z();
+            double horiz = Math.sqrt(dx * dx + dz * dz);
+            float yaw = horiz > 1.0E-5D ? (float) Math.toDegrees(Math.atan2(-dx, dz)) : s.yaw();
+            float pitch = mode == WorldScreenEntry.HOLO_BILLBOARD
+                    ? (float) Math.toDegrees(-Math.atan2(dy, Math.max(1.0E-5D, horiz)))
+                    : s.pitch();
+            return new float[]{yaw, pitch};
+        }
+        return new float[]{s.yaw(), s.pitch()};
+    }
+
     /** Точное пересечение луча взгляда игрока со всеми 3D-экранами в текущем измерении. */
     @Nullable
     public static Hit raycastScreens(Minecraft mc, float partialTick) {
@@ -135,6 +165,7 @@ public final class ClientWorldScreens {
         String dim = mc.level.dimension().location().toString();
         Vec3 eye = mc.player.getEyePosition(partialTick);
         Vec3 look = mc.player.getViewVector(partialTick);
+        long nowNs = System.nanoTime();
 
         Hit best = null;
         for (WorldScreenEntry s : SCREENS.values()) {
@@ -148,9 +179,11 @@ public final class ClientWorldScreens {
             if (dx * dx + dy * dy + dz * dz > (maxDist + s.worldWidth() + s.worldHeight()) * (maxDist + s.worldWidth() + s.worldHeight())) {
                 continue;
             }
+            float[] ang = effectiveAngles(s, eye, nowNs);
+            boolean dbl = s.effectiveDoubleSided();
             // Переводим луч в локальные координаты плоскости экрана: rotateX(-pitch) * rotateY(+yaw)
-            float yawRad = s.yaw() * Mth.DEG_TO_RAD;
-            float pitchRad = s.pitch() * Mth.DEG_TO_RAD;
+            float yawRad = ang[0] * Mth.DEG_TO_RAD;
+            float pitchRad = ang[1] * Mth.DEG_TO_RAD;
             Vector3f relO = new Vector3f((float) dx, (float) dy, (float) dz);
             relO.rotateY(yawRad);
             relO.rotateX(-pitchRad);
@@ -162,7 +195,7 @@ public final class ClientWorldScreens {
             if (Math.abs(relD.z) < 1.0E-5f) {
                 continue;
             }
-            if (!s.doubleSided() && relO.z <= 0.0f) {
+            if (!dbl && relO.z <= 0.0f) {
                 continue;
             }
             float t = -relO.z / relD.z;
@@ -175,7 +208,7 @@ public final class ClientWorldScreens {
             float localX = relO.x + relD.x * t;
             float localY = relO.y + relD.y * t;
             // При взгляде с обратной стороны двустороннего экрана зеркалим X, чтобы кнопки совпадали
-            boolean hitBackSide = s.doubleSided() && relO.z < 0.0f;
+            boolean hitBackSide = dbl && relO.z < 0.0f;
             if (hitBackSide) {
                 localX = -localX;
             }
@@ -318,18 +351,19 @@ public final class ClientWorldScreens {
         try {
             for (DrawItem item : visible) {
                 WorldScreenEntry screen = item.entry();
+                float[] ang = effectiveAngles(screen, camPos, nowNs);
                 // Вычисляем, с какой стороны экрана находится камера, и рисуем ТОЛЬКО видимую сторону
                 Vector3f camRel = new Vector3f(
                         (float) (camPos.x - screen.x()),
                         (float) (camPos.y - screen.y()),
                         (float) (camPos.z - screen.z()));
-                camRel.rotateY(screen.yaw() * Mth.DEG_TO_RAD);
-                camRel.rotateX(-screen.pitch() * Mth.DEG_TO_RAD);
+                camRel.rotateY(ang[0] * Mth.DEG_TO_RAD);
+                camRel.rotateX(-ang[1] * Mth.DEG_TO_RAD);
                 boolean cameraOnBack = camRel.z < 0.0f;
-                if (cameraOnBack && !screen.doubleSided()) {
+                if (cameraOnBack && !screen.effectiveDoubleSided()) {
                     continue;
                 }
-                renderSingleScreen(mc, gg, levelPose, camPos, screen, cameraOnBack, item.exiting(), item.exitElapsedMs(), nowMs, nowNs);
+                renderSingleScreen(mc, gg, levelPose, camPos, screen, ang[0], ang[1], cameraOnBack, item.exiting(), item.exitElapsedMs(), nowMs, nowNs);
             }
             gg.flush();
         } finally {
@@ -344,8 +378,8 @@ public final class ClientWorldScreens {
     }
 
     private static void renderSingleScreen(Minecraft mc, GuiGraphics gg, PoseStack levelPose,
-                                           Vec3 camPos, WorldScreenEntry screen, boolean backSide,
-                                           boolean exiting, long exitElapsedMs, long nowMs, long nowNs) {
+                                           Vec3 camPos, WorldScreenEntry screen, float effYaw, float effPitch,
+                                           boolean backSide, boolean exiting, long exitElapsedMs, long nowMs, long nowNs) {
         int resW = Math.max(32, screen.resWidth());
         int resH = Math.max(32, screen.resHeight());
         float scaleX = screen.worldWidth() / (float) resW;
@@ -368,8 +402,8 @@ public final class ClientWorldScreens {
         pose.pushPose();
         pose.last().pose().set(levelPose.last().pose());
         pose.translate(screen.x() - camPos.x, screen.y() - camPos.y, screen.z() - camPos.z);
-        pose.mulPose(Axis.YP.rotationDegrees(-screen.yaw() + (backSide ? 180.0f : 0.0f)));
-        pose.mulPose(Axis.XP.rotationDegrees(backSide ? -screen.pitch() : screen.pitch()));
+        pose.mulPose(Axis.YP.rotationDegrees(-effYaw + (backSide ? 180.0f : 0.0f)));
+        pose.mulPose(Axis.XP.rotationDegrees(backSide ? -effPitch : effPitch));
         // Сдвигаем начало (0, 0) в левый верхний угол 3D-полотна, ось Y направлена вниз
         pose.translate(-screen.worldWidth() * 0.5f, screen.worldHeight() * 0.5f, 0.006f);
         pose.scale(scaleX, -scaleY, 0.0025f);
@@ -475,7 +509,7 @@ public final class ClientWorldScreens {
         String idleAnim = ScreenMeta.idleAnim(el);
         if (!hoverAnim.isEmpty() || !idleAnim.isEmpty()) {
             UiAnimEngine.drawPostOverlay(gg, hoverAnim, idleAnim, ScreenMeta.isNanoVg(el),
-                    Math.round(x), Math.round(y), Math.round(w), Math.round(h), el.layout().color(), uiTr, nowNs);
+                    Math.round(x), Math.round(y), Math.round(w), Math.round(h), el.layout().color(), uiTr, nowNs, false);
         }
     }
 

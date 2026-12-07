@@ -73,7 +73,7 @@ public final class StudioAnimEditor {
     private static final int ROW = 0xFF1D2636;
     private static final int ROW_HOT = 0xFF27344A;
 
-    public enum ToolMode { ROTATE, MOVE }
+    public enum ToolMode { ROTATE, MOVE, SCALE }
 
     public enum PanelId {
         LEFT("left"), RIGHT("right"), TIMELINE("tl");
@@ -153,23 +153,39 @@ public final class StudioAnimEditor {
     private static final List<CopiedKey> dragMovingSnapshot = new ArrayList<>();
 
     // Поля ввода инспектора и диалогов
-    private static final StudioTextField[] channelFields = new StudioTextField[8];
+    private static final int FLD_END = 11;
+    private static final int FLD_FADE = 12;
+    private static final int FLD_RET = 13;
+    private static final int FLD_TRANS = 14;
+    private static final int FLD_NEW_NS = 15;
+    private static final int FLD_NEW_NAME = 16;
+
+    private static final StudioTextField[] channelFields = new StudioTextField[Channel.values().length];
     private static int activeFieldIdx = -1;
     private static final StudioTextField endTickField = new StudioTextField().digitsOnly(5);
     private static final StudioTextField fadeField = new StudioTextField().digitsOnly(3);
     private static final StudioTextField returnTickField = new StudioTextField().digitsOnly(5);
+    private static final StudioTextField transitionTicksField = new StudioTextField().digitsOnly(3);
     private static long lastInspectorSyncVer = -1L;
     private static float lastInspectorSyncTick = -999f;
     private static BoneId lastInspectorSyncBone = null;
+
+    // Состояние живого предпросмотра перехода на nextAnimation в 3D-окне Студии
+    private static AnimDoc previewNextDoc = null;
+    private static float previewNextTick = 0f;
+    private static float previewTransElapsed = 0f;
+    private static boolean previewInTransition = false;
 
     // Модальные окна
     private static boolean openModal = false;
     private static boolean newModal = false;
     private static boolean easeDropdown = false;
     private static boolean modeDropdown = false;
+    private static boolean nextAnimDropdown = false;
     private static boolean helpPopup = false;
     private static int openModalScroll = 0;
     private static int easeModalScroll = 0;
+    private static int nextModalScroll = 0;
     private static final StudioTextField newNsField = new StudioTextField().filenameFilter(32);
     private static final StudioTextField newNameField = new StudioTextField().filenameFilter(48);
     private static List<StudioExplorerPacket.Entry> serverAnimFiles = List.of();
@@ -182,6 +198,7 @@ public final class StudioAnimEditor {
     private static int tlTrackX, tlTrackY, tlTrackW, tlTrackH, tlRulerY;
     private static int easeBtnX, easeBtnY, easeBtnW;
     private static int modeBtnX, modeBtnY, modeBtnW;
+    private static int nextBtnX, nextBtnY, nextBtnW;
 
     /** ownerLayer: 0 = топ-бар / привязанная панель, 1..3 = плавающая панель, 10 = модальное окно. */
     private static int currentLayerTag = 0;
@@ -231,10 +248,12 @@ public final class StudioAnimEditor {
 
     public static void reset() {
         playing = false;
+        clearTransitionPreview();
         openModal = false;
         newModal = false;
         easeDropdown = false;
         modeDropdown = false;
+        nextAnimDropdown = false;
         helpPopup = false;
         pendingEase = null;
         pendingEaseTick = -1;
@@ -248,10 +267,18 @@ public final class StudioAnimEditor {
 
     public static void onLeaveTab() {
         playing = false;
+        clearTransitionPreview();
         dragKind = DragKind.NONE;
         if (ModList.get().isLoaded("playeranimator")) {
             PlayerAnimBridge.clearStudioPreview();
         }
+    }
+
+    private static void clearTransitionPreview() {
+        previewNextDoc = null;
+        previewNextTick = 0f;
+        previewTransElapsed = 0f;
+        previewInTransition = false;
     }
 
     public static void requestServerFiles() {
@@ -288,6 +315,8 @@ public final class StudioAnimEditor {
         DOC.looped = temp.looped;
         DOC.returnTick = temp.returnTick;
         DOC.easingBefore = temp.easingBefore;
+        DOC.nextAnimation = temp.nextAnimation == null ? "" : temp.nextAnimation;
+        DOC.transitionTicks = temp.transitionTicks;
         DOC.uuid = temp.uuid;
         for (BoneId b : BoneId.values()) {
             for (Channel ch : Channel.values()) {
@@ -299,6 +328,7 @@ public final class StudioAnimEditor {
         DOC.markSaved();
         playhead = 0f;
         playing = false;
+        clearTransitionPreview();
         selectedKeys.clear();
         openModal = false;
         syncInspectorFromDoc(true);
@@ -481,7 +511,7 @@ public final class StudioAnimEditor {
 
         computeLayout(x, y, w, h);
 
-        boolean popupActive = openModal || newModal || easeDropdown || modeDropdown || helpPopup;
+        boolean popupActive = openModal || newModal || easeDropdown || modeDropdown || nextAnimDropdown || helpPopup;
         PanelId hoveredFloat = popupActive ? null : topmostFloatingAt(mx, my);
 
         // 1) Верхняя панель
@@ -533,6 +563,8 @@ public final class StudioAnimEditor {
             renderEaseDropdown(g, font, mx, my);
         } else if (modeDropdown) {
             renderModeDropdown(g, font, mx, my);
+        } else if (nextAnimDropdown) {
+            renderNextAnimDropdown(g, font, mx, my);
         } else if (helpPopup) {
             renderHelpPopup(g, font, mx, my);
         }
@@ -595,7 +627,44 @@ public final class StudioAnimEditor {
         lastPlayNano = now;
         if (!playing) return;
 
-        playhead += dtSec * 20f * playbackSpeed;
+        float dtTicks = dtSec * 20f * playbackSpeed;
+
+        // Если уже идёт живой предпросмотр автоперехода на nextAnimation
+        if (previewNextDoc != null) {
+            previewNextTick += dtTicks;
+            if (previewInTransition) {
+                previewTransElapsed += dtTicks;
+                if (previewTransElapsed >= Math.max(1, DOC.transitionTicks)) {
+                    previewInTransition = false;
+                }
+            }
+            int nextEnd = Math.max(1, previewNextDoc.endTick);
+            switch (previewNextDoc.loopMode) {
+                case LOOP -> {
+                    if (previewNextTick > nextEnd) {
+                        int ret = Math.max(0, Math.min(nextEnd - 1, previewNextDoc.returnTick));
+                        int span = Math.max(1, nextEnd - ret);
+                        previewNextTick = ret + ((previewNextTick - ret) % span);
+                    }
+                }
+                case HOLD_LAST -> {
+                    if (previewNextTick >= nextEnd) {
+                        previewNextTick = nextEnd;
+                    }
+                }
+                case ONCE -> {
+                    int nextMax = Math.max(previewNextDoc.endTick, previewNextDoc.stopTick);
+                    if (previewNextTick > nextMax) {
+                        clearTransitionPreview();
+                        playhead = 0f;
+                        playing = false;
+                    }
+                }
+            }
+            return;
+        }
+
+        playhead += dtTicks;
         switch (DOC.loopMode) {
             case LOOP -> {
                 int maxTick = Math.max(1, DOC.endTick);
@@ -612,6 +681,17 @@ public final class StudioAnimEditor {
                 }
             }
             case ONCE -> {
+                if (playhead >= DOC.endTick && DOC.hasNextAnimation()) {
+                    AnimDoc target = resolveNextDocForPreview(DOC.nextAnimation);
+                    if (target != null) {
+                        playhead = DOC.endTick;
+                        previewNextDoc = target;
+                        previewNextTick = Math.max(0, target.beginTick);
+                        previewTransElapsed = 0f;
+                        previewInTransition = DOC.transitionTicks > 0;
+                        return;
+                    }
+                }
                 int maxTick = Math.max(DOC.endTick, DOC.stopTick);
                 if (playhead > maxTick) {
                     playhead = 0f;
@@ -622,6 +702,34 @@ public final class StudioAnimEditor {
         if (activeFieldIdx < 0) {
             syncInspectorFromDoc(false);
         }
+    }
+
+    private static AnimDoc resolveNextDocForPreview(String rawId) {
+        if (rawId == null || rawId.isBlank()) return null;
+        if (ModList.get().isLoaded("playeranimator")) {
+            return PlayerAnimBridge.resolveDoc(rawId);
+        }
+        // Автономная загрузка JSON из локального кэша ресурсов, если PlayerAnimator не установлен
+        String s = rawId.strip().toLowerCase(Locale.ROOT);
+        int colon = s.indexOf(':');
+        String ns = colon >= 0 ? s.substring(0, colon) : "scriptcraft";
+        String path = colon >= 0 ? s.substring(colon + 1) : s;
+        if (path.endsWith(".json")) path = path.substring(0, path.length() - 5);
+        java.nio.file.Path cacheRoot = com.scriptcraft.ModPaths.cache().resolve("assets").resolve(ns);
+        for (String folder : List.of("player_animation", "player_animations")) {
+            java.nio.file.Path f = cacheRoot.resolve(folder).resolve(path + ".json");
+            if (java.nio.file.Files.isRegularFile(f)) {
+                try {
+                    String raw = java.nio.file.Files.readString(f, StandardCharsets.UTF_8);
+                    AnimDoc d = new AnimDoc();
+                    d.namespace = ns;
+                    d.fileName = path;
+                    if (StudioAnimModel.deserialize(raw, d)) return d;
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return null;
     }
 
     // -------------------------------------------------------------------------
@@ -648,11 +756,13 @@ public final class StudioAnimEditor {
         g.fill(bx, y + 4, bx + 1, y + h - 4, EDGE);
         bx += 5;
 
-        // Режимы суставного Гизмо: Поворот [R] и Сдвиг [G] (стрелки Изгиба B/D всегда доступны прямо на кости!)
+        // Режимы суставного Гизмо: Поворот [R], Сдвиг [G] и Размер [S] (стрелки Изгиба B/D всегда доступны прямо на кости!)
         bx = drawBtn(g, font, mx, my, bx, by, font.width(Messages.get("studio.anim.tool.rot")) + 10, 16,
                 Messages.get("studio.anim.tool.rot"), "tool:rot", "[R]", toolMode == ToolMode.ROTATE, GOLD) + 2;
         bx = drawBtn(g, font, mx, my, bx, by, font.width(Messages.get("studio.anim.tool.pos")) + 10, 16,
-                Messages.get("studio.anim.tool.pos"), "tool:pos", "[G]", toolMode == ToolMode.MOVE, ACCENT) + 4;
+                Messages.get("studio.anim.tool.pos"), "tool:pos", "[G]", toolMode == ToolMode.MOVE, ACCENT) + 2;
+        bx = drawBtn(g, font, mx, my, bx, by, font.width(Messages.get("studio.anim.tool.scale")) + 10, 16,
+                Messages.get("studio.anim.tool.scale"), "tool:scale", "[S]", toolMode == ToolMode.SCALE, GREEN) + 4;
 
         // Фиксация осей X / Y / Z
         bx = drawBtn(g, font, mx, my, bx, by, 14, 16, "X", "axis:0", "Axis X", axisLock == 0, 0xFFEF4444) + 1;
@@ -862,6 +972,10 @@ public final class StudioAnimEditor {
         g.pose().translate(0f, 0f, 330f);
         String topBadge = String.format(Locale.ROOT, "Yaw %.0f°  Pitch %.0f°  Zoom %.0f%%", camYaw, camPitch, camZoom * 100f);
         g.drawString(font, topBadge, x + 6, y + 6, MUTED, false);
+        if (previewNextDoc != null) {
+            String nextBadge = "↦ " + previewNextDoc.fullId() + (previewInTransition ? " (fade)" : "");
+            g.drawString(font, nextBadge, x + 6, y + 17, GREEN, true);
+        }
 
         if (!paLoaded) {
             String warn = Messages.get("studio.anim.no_pa_banner");
@@ -935,7 +1049,7 @@ public final class StudioAnimEditor {
             Lighting.setupForEntityInInventory();
             if (paLoaded && mc.player != null) {
                 AbstractClientPlayer player = mc.player;
-                PlayerAnimBridge.beginViewportPreview(DOC, playhead, true);
+                beginActiveViewportPreview(true);
                 PlayerAnimBridge.setFirstPersonPass(true);
 
                 float oldBodyRot = player.yBodyRot, oldBodyRotO = player.yBodyRotO;
@@ -1041,10 +1155,37 @@ public final class StudioAnimEditor {
         g.flush();
     }
 
+    private static void beginActiveViewportPreview(boolean firstPerson) {
+        if (previewNextDoc != null) {
+            if (previewInTransition) {
+                float w = Math.max(0f, Math.min(1f, previewTransElapsed / Math.max(1f, DOC.transitionTicks)));
+                PlayerAnimBridge.beginBlendedViewportPreview(DOC, DOC.endTick, previewNextDoc, previewNextTick, w, firstPerson);
+            } else {
+                PlayerAnimBridge.beginViewportPreview(previewNextDoc, previewNextTick, firstPerson);
+            }
+        } else {
+            PlayerAnimBridge.beginViewportPreview(DOC, playhead, firstPerson);
+        }
+    }
+
+    private static float evalActivePreview(BoneId bone, Channel ch) {
+        if (previewNextDoc != null) {
+            if (previewInTransition) {
+                float t = Math.max(0f, Math.min(1f, previewTransElapsed / Math.max(1f, DOC.transitionTicks)));
+                float w = t * t * t * (t * (t * 6f - 15f) + 10f);
+                float a = DOC.eval(bone, ch, DOC.endTick);
+                float b = previewNextDoc.eval(bone, ch, previewNextTick);
+                return a + (b - a) * w;
+            }
+            return previewNextDoc.eval(bone, ch, previewNextTick);
+        }
+        return DOC.eval(bone, ch, playhead);
+    }
+
     private static void renderLivePlayerWithMods(GuiGraphics g, AbstractClientPlayer player,
                                                  float cx, float cy, float pxPerBlock,
                                                  float effPitch, float effYaw, float pivotY) {
-        PlayerAnimBridge.beginViewportPreview(DOC, playhead, false);
+        beginActiveViewportPreview(false);
 
         float oldBodyRot = player.yBodyRot, oldBodyRotO = player.yBodyRotO;
         float oldYRot = player.getYRot(), oldYRotO = player.yRotO;
@@ -1128,12 +1269,15 @@ public final class StudioAnimEditor {
         applyStandaloneBone(model.rightLeg, BoneId.RIGHT_LEG);
         applyStandaloneBone(model.leftLeg, BoneId.LEFT_LEG);
 
-        float bx = StudioAnimModel.uiPosToEngine(BoneId.BODY, Channel.POS_X, DOC.eval(BoneId.BODY, Channel.POS_X, playhead), 0f);
-        float by = StudioAnimModel.uiPosToEngine(BoneId.BODY, Channel.POS_Y, DOC.eval(BoneId.BODY, Channel.POS_Y, playhead), 0f);
-        float bz = StudioAnimModel.uiPosToEngine(BoneId.BODY, Channel.POS_Z, DOC.eval(BoneId.BODY, Channel.POS_Z, playhead), 0f);
-        float brx = DOC.eval(BoneId.BODY, Channel.ROT_X, playhead);
-        float bry = DOC.eval(BoneId.BODY, Channel.ROT_Y, playhead);
-        float brz = DOC.eval(BoneId.BODY, Channel.ROT_Z, playhead);
+        float bx = StudioAnimModel.uiPosToEngine(BoneId.BODY, Channel.POS_X, evalActivePreview(BoneId.BODY, Channel.POS_X), 0f);
+        float by = StudioAnimModel.uiPosToEngine(BoneId.BODY, Channel.POS_Y, evalActivePreview(BoneId.BODY, Channel.POS_Y), 0f);
+        float bz = StudioAnimModel.uiPosToEngine(BoneId.BODY, Channel.POS_Z, evalActivePreview(BoneId.BODY, Channel.POS_Z), 0f);
+        float brx = evalActivePreview(BoneId.BODY, Channel.ROT_X);
+        float bry = evalActivePreview(BoneId.BODY, Channel.ROT_Y);
+        float brz = evalActivePreview(BoneId.BODY, Channel.ROT_Z);
+        float bsx = Math.max(0.05f, Math.min(8f, evalActivePreview(BoneId.BODY, Channel.SCALE_X)));
+        float bsy = Math.max(0.05f, Math.min(8f, evalActivePreview(BoneId.BODY, Channel.SCALE_Y)));
+        float bsz = Math.max(0.05f, Math.min(8f, evalActivePreview(BoneId.BODY, Channel.SCALE_Z)));
 
         PoseStack pose = g.pose();
         pose.pushPose();
@@ -1148,7 +1292,7 @@ public final class StudioAnimEditor {
         pose.mulPose(Axis.YP.rotationDegrees(bry));
         pose.mulPose(Axis.XP.rotationDegrees(brx));
         pose.translate(0f, -0.7f, 0f);
-        pose.scale(-0.9375f, -0.9375f, 0.9375f);
+        pose.scale(-0.9375f * bsx, -0.9375f * bsy, 0.9375f * bsz);
         pose.translate(0f, -1.501f, 0f);
 
         Lighting.setupForEntityInInventory();
@@ -1177,12 +1321,15 @@ public final class StudioAnimEditor {
 
     private static void applyStandaloneBone(ModelPart part, BoneId bone) {
         part.visible = DOC.isBoneVisible(bone);
-        part.x = StudioAnimModel.uiPosToEngine(bone, Channel.POS_X, DOC.eval(bone, Channel.POS_X, playhead), bone.defX);
-        part.y = StudioAnimModel.uiPosToEngine(bone, Channel.POS_Y, DOC.eval(bone, Channel.POS_Y, playhead), bone.defY);
-        part.z = StudioAnimModel.uiPosToEngine(bone, Channel.POS_Z, DOC.eval(bone, Channel.POS_Z, playhead), bone.defZ);
-        part.xRot = (float) Math.toRadians(DOC.eval(bone, Channel.ROT_X, playhead));
-        part.yRot = (float) Math.toRadians(DOC.eval(bone, Channel.ROT_Y, playhead));
-        part.zRot = (float) Math.toRadians(DOC.eval(bone, Channel.ROT_Z, playhead));
+        part.x = StudioAnimModel.uiPosToEngine(bone, Channel.POS_X, evalActivePreview(bone, Channel.POS_X), bone.defX);
+        part.y = StudioAnimModel.uiPosToEngine(bone, Channel.POS_Y, evalActivePreview(bone, Channel.POS_Y), bone.defY);
+        part.z = StudioAnimModel.uiPosToEngine(bone, Channel.POS_Z, evalActivePreview(bone, Channel.POS_Z), bone.defZ);
+        part.xRot = (float) Math.toRadians(evalActivePreview(bone, Channel.ROT_X));
+        part.yRot = (float) Math.toRadians(evalActivePreview(bone, Channel.ROT_Y));
+        part.zRot = (float) Math.toRadians(evalActivePreview(bone, Channel.ROT_Z));
+        part.xScale = Math.max(0.05f, Math.min(8f, evalActivePreview(bone, Channel.SCALE_X)));
+        part.yScale = Math.max(0.05f, Math.min(8f, evalActivePreview(bone, Channel.SCALE_Y)));
+        part.zScale = Math.max(0.05f, Math.min(8f, evalActivePreview(bone, Channel.SCALE_Z)));
     }
 
     private static PlayerModel<?> getFallbackModel(Minecraft mc, boolean slim) {
@@ -1507,7 +1654,7 @@ public final class StudioAnimEditor {
                     || hoveredGizmoHandle == a || axisLock == a;
             int col = active ? 0xFFFFE066 : axisColors[a];
             drawArrowHandle(g, gizmoOriginX, gizmoOriginY, gizmoTipX[a], gizmoTipY[a],
-                    active ? 2.2f : 1.5f, col, toolMode == ToolMode.ROTATE);
+                    active ? 2.2f : 1.5f, col, toolMode == ToolMode.ROTATE ? 1 : (toolMode == ToolMode.SCALE ? 2 : 0));
             if (active || a == 1) {
                 g.drawString(font, axisNames[a], Math.round(gizmoTipX[a]) + 4, Math.round(gizmoTipY[a]) - 4, col, true);
             }
@@ -1527,7 +1674,7 @@ public final class StudioAnimEditor {
                         || hoveredGizmoHandle == hIdx;
                 int col = active ? 0xFFFFE066 : bendCols[b];
                 drawArrowHandle(g, bendOriginX, bendOriginY, bendTipX[b], bendTipY[b],
-                        active ? 2.2f : 1.5f, col, false);
+                        active ? 2.2f : 1.5f, col, 0);
                 g.drawString(font, active ? bendNames[b] : (b == 0 ? "B" : "D"),
                         Math.round(bendTipX[b]) + 4, Math.round(bendTipY[b]) - 4, col, true);
             }
@@ -1540,19 +1687,23 @@ public final class StudioAnimEditor {
         g.pose().popPose();
     }
 
-    /** Рисует стрелку Гизмо с острым наконечником (Move / Bend) или кольцом вращения (Rotate). */
+    /** Рисует стрелку Гизмо: tipStyle 0 = острый наконечник (Move/Bend), 1 = кольцо (Rotate), 2 = кубик (Scale). */
     private static void drawArrowHandle(GuiGraphics g, float x0, float y0, float x1, float y1,
-                                        float width, int col, boolean ringTip) {
+                                        float width, int col, int tipStyle) {
         drawSmoothLine(g, x0, y0, x1, y1, width, col);
         float dx = x1 - x0, dy = y1 - y0;
         float len = (float) Math.hypot(dx, dy);
         if (len > 4f) {
             float ux = dx / len, uy = dy / len;
             float px = -uy, py = ux;
-            if (ringTip) {
+            if (tipStyle == 1) {
                 int tx = Math.round(x1), ty = Math.round(y1);
                 g.fill(tx - 3, ty - 3, tx + 3, ty + 3, col);
                 g.fill(tx - 1, ty - 1, tx + 1, ty + 1, 0xFF0E1420);
+            } else if (tipStyle == 2) {
+                int tx = Math.round(x1), ty = Math.round(y1);
+                g.fill(tx - 3, ty - 3, tx + 3, ty + 3, col);
+                border(g, tx - 3, ty - 3, 6, 6, 0xFF0E1420);
             } else {
                 drawSmoothLine(g, x1, y1, x1 - ux * 5.5f + px * 3.2f, y1 - uy * 5.5f + py * 3.2f, width, col);
                 drawSmoothLine(g, x1, y1, x1 - ux * 5.5f - px * 3.2f, y1 - uy * 5.5f - py * 3.2f, width, col);
@@ -1601,7 +1752,7 @@ public final class StudioAnimEditor {
         int bodyTop = y + 18;
         int bodyBottom = y + h - 1;
         int bodyH = Math.max(20, bodyBottom - bodyTop);
-        int neededH = (selectedBone.bendable ? 228 : 188);
+        int neededH = (selectedBone.bendable ? 338 : 298);
         inspectorMaxScroll = Math.max(0, neededH - bodyH);
         inspectorScroll = Math.max(0, Math.min(inspectorScroll, inspectorMaxScroll));
 
@@ -1624,6 +1775,13 @@ public final class StudioAnimEditor {
         cy = renderChannelRow(g, font, effMx, effMy, x + 5, cy, innerW, 3, Channel.POS_X, "X", bodyTop, bodyBottom);
         cy = renderChannelRow(g, font, effMx, effMy, x + 5, cy, innerW, 4, Channel.POS_Y, "Y", bodyTop, bodyBottom);
         cy = renderChannelRow(g, font, effMx, effMy, x + 5, cy, innerW, 5, Channel.POS_Z, "Z", bodyTop, bodyBottom);
+        cy += 2;
+
+        g.drawString(font, Messages.get("studio.anim.sec.scale"), x + 5, cy, GREEN, false);
+        cy += 10;
+        cy = renderChannelRow(g, font, effMx, effMy, x + 5, cy, innerW, 8, Channel.SCALE_X, "X", bodyTop, bodyBottom);
+        cy = renderChannelRow(g, font, effMx, effMy, x + 5, cy, innerW, 9, Channel.SCALE_Y, "Y", bodyTop, bodyBottom);
+        cy = renderChannelRow(g, font, effMx, effMy, x + 5, cy, innerW, 10, Channel.SCALE_Z, "Z", bodyTop, bodyBottom);
         cy += 2;
 
         if (selectedBone.bendable) {
@@ -1677,10 +1835,10 @@ public final class StudioAnimEditor {
         g.drawString(font, "End:", x + 5, cy + 3, MUTED, false);
         int efX = x + 28;
         int efW = Math.max(24, halfW - 23);
-        endTickField.render(g, font, efX, cy, efW, 13, activeFieldIdx == 8, "40", 0xFF0C1119,
-                activeFieldIdx == 8 ? GOLD : EDGE, TEXT, MUTED);
+        endTickField.render(g, font, efX, cy, efW, 13, activeFieldIdx == FLD_END, "40", 0xFF0C1119,
+                activeFieldIdx == FLD_END ? GOLD : EDGE, TEXT, MUTED);
         if (cy + 13 > bodyTop && cy < bodyBottom) {
-            fieldBoxes.add(new FieldBox(8, efX, cy, efW, 13, endTickField, null, currentLayerTag));
+            fieldBoxes.add(new FieldBox(FLD_END, efX, cy, efW, 13, endTickField, null, currentLayerTag));
         }
 
         int fx = x + 7 + halfW;
@@ -1688,23 +1846,48 @@ public final class StudioAnimEditor {
             g.drawString(font, "Ret:", fx, cy + 3, MUTED, false);
             int rfX = fx + 23;
             int rfW = Math.max(22, x + 5 + innerW - rfX);
-            returnTickField.render(g, font, rfX, cy, rfW, 13, activeFieldIdx == 10, "0", 0xFF0C1119,
-                    activeFieldIdx == 10 ? GOLD : EDGE, TEXT, MUTED);
+            returnTickField.render(g, font, rfX, cy, rfW, 13, activeFieldIdx == FLD_RET, "0", 0xFF0C1119,
+                    activeFieldIdx == FLD_RET ? GOLD : EDGE, TEXT, MUTED);
             if (cy + 13 > bodyTop && cy < bodyBottom) {
-                fieldBoxes.add(new FieldBox(10, rfX, cy, rfW, 13, returnTickField, null, currentLayerTag));
+                fieldBoxes.add(new FieldBox(FLD_RET, rfX, cy, rfW, 13, returnTickField, null, currentLayerTag));
             }
         } else if (DOC.loopMode == LoopMode.ONCE) {
             g.drawString(font, "Fade:", fx, cy + 3, MUTED, false);
             int ffX = fx + 27;
             int ffW = Math.max(20, x + 5 + innerW - ffX);
-            fadeField.render(g, font, ffX, cy, ffW, 13, activeFieldIdx == 9, "2", 0xFF0C1119,
-                    activeFieldIdx == 9 ? GOLD : EDGE, TEXT, MUTED);
+            fadeField.render(g, font, ffX, cy, ffW, 13, activeFieldIdx == FLD_FADE, "2", 0xFF0C1119,
+                    activeFieldIdx == FLD_FADE ? GOLD : EDGE, TEXT, MUTED);
             if (cy + 13 > bodyTop && cy < bodyBottom) {
-                fieldBoxes.add(new FieldBox(9, ffX, cy, ffW, 13, fadeField, null, currentLayerTag));
+                fieldBoxes.add(new FieldBox(FLD_FADE, ffX, cy, ffW, 13, fadeField, null, currentLayerTag));
             }
         } else {
             g.drawString(font, "⇥ T:" + DOC.endTick, fx + 2, cy + 3, GOLD, false);
         }
+        cy += 17;
+
+        // Автопереход на другую анимацию (например intro -> idle)
+        g.fill(x + 5, cy, x + 5 + innerW, cy + 1, EDGE);
+        cy += 4;
+        g.drawString(font, Messages.get("studio.anim.next.label"), x + 5, cy + 1, DOC.hasNextAnimation() ? GREEN : MUTED, false);
+        cy += 11;
+        nextBtnX = x + 5;
+        nextBtnY = cy;
+        nextBtnW = innerW;
+        String nextDisp = DOC.hasNextAnimation() ? DOC.nextAnimation : Messages.get("studio.anim.next.none");
+        drawClippedBtn(g, font, effMx, effMy, nextBtnX, nextBtnY, nextBtnW, 15,
+                nextDisp + " ▾", "next:open", Messages.get("studio.anim.tip.next"),
+                nextAnimDropdown || DOC.hasNextAnimation(), DOC.hasNextAnimation() ? GREEN : ACCENT, bodyTop, bodyBottom);
+        cy += 18;
+
+        g.drawString(font, "Blend:", x + 5, cy + 3, MUTED, false);
+        int tfX = x + 38;
+        int tfW = Math.max(26, Math.min(48, innerW - 72));
+        transitionTicksField.render(g, font, tfX, cy, tfW, 13, activeFieldIdx == FLD_TRANS, "6", 0xFF0C1119,
+                activeFieldIdx == FLD_TRANS ? GOLD : EDGE, TEXT, MUTED);
+        if (cy + 13 > bodyTop && cy < bodyBottom) {
+            fieldBoxes.add(new FieldBox(FLD_TRANS, tfX, cy, tfW, 13, transitionTicksField, null, currentLayerTag));
+        }
+        g.drawString(font, "t", tfX + tfW + 4, cy + 3, MUTED, false);
 
         g.disableScissor();
         drawMiniScrollbar(g, x + w - 3, bodyTop, bodyH, inspectorScroll, inspectorMaxScroll);
@@ -1884,7 +2067,8 @@ public final class StudioAnimEditor {
         g.disableScissor();
 
         int rowH = 13;
-        int rowCount = expandChannels ? (selectedBone.bendable ? 8 : 6) : BoneId.values().length;
+        List<Channel> visChannels = expandChannels ? visibleChannelsFor(selectedBone) : List.of();
+        int rowCount = expandChannels ? visChannels.size() : BoneId.values().length;
         int maxScrollY = Math.max(0, rowCount * rowH - tlTrackH);
         timelineScrollY = Math.max(0, Math.min(timelineScrollY, maxScrollY));
 
@@ -1899,7 +2083,7 @@ public final class StudioAnimEditor {
             g.fill(tlTrackX, ry, x + w - 1, ry + rowH, rowSel ? 0xFF192538 : (even ? 0xFF0E131D : 0xFF0B1018));
 
             if (expandChannels) {
-                Channel ch = Channel.values()[i];
+                Channel ch = visChannels.get(i);
                 g.fill(x + 3, ry + 3, x + 6, ry + rowH - 3, ch.axisColor);
                 g.drawString(font, ch.shortLabel, x + 9, ry + 3, TEXT, false);
                 renderChannelDiamonds(g, selectedBone, ch, ry + rowH / 2, x + w - 1);
@@ -2047,14 +2231,14 @@ public final class StudioAnimEditor {
         drawBtn(g, font, mx, my, mx0 + mw - 19, my0 + 3, 16, 14, "x", "modal:close", null, false, RED);
 
         g.drawString(font, "Namespace:", mx0 + 10, my0 + 28, MUTED, false);
-        newNsField.render(g, font, mx0 + 78, my0 + 25, mw - 88, 15, activeFieldIdx == 12, "scriptcraft",
-                0xFF0C1119, activeFieldIdx == 12 ? GOLD : EDGE, TEXT, MUTED);
-        fieldBoxes.add(new FieldBox(12, mx0 + 78, my0 + 25, mw - 88, 15, newNsField, null, currentLayerTag));
+        newNsField.render(g, font, mx0 + 78, my0 + 25, mw - 88, 15, activeFieldIdx == FLD_NEW_NS, "scriptcraft",
+                0xFF0C1119, activeFieldIdx == FLD_NEW_NS ? GOLD : EDGE, TEXT, MUTED);
+        fieldBoxes.add(new FieldBox(FLD_NEW_NS, mx0 + 78, my0 + 25, mw - 88, 15, newNsField, null, currentLayerTag));
 
         g.drawString(font, Messages.get("studio.anim.name") + ":", mx0 + 10, my0 + 48, MUTED, false);
-        newNameField.render(g, font, mx0 + 78, my0 + 45, mw - 88, 15, activeFieldIdx == 13, "my_emote",
-                0xFF0C1119, activeFieldIdx == 13 ? GOLD : EDGE, TEXT, MUTED);
-        fieldBoxes.add(new FieldBox(13, mx0 + 78, my0 + 45, mw - 88, 15, newNameField, null, currentLayerTag));
+        newNameField.render(g, font, mx0 + 78, my0 + 45, mw - 88, 15, activeFieldIdx == FLD_NEW_NAME, "my_emote",
+                0xFF0C1119, activeFieldIdx == FLD_NEW_NAME ? GOLD : EDGE, TEXT, MUTED);
+        fieldBoxes.add(new FieldBox(FLD_NEW_NAME, mx0 + 78, my0 + 45, mw - 88, 15, newNameField, null, currentLayerTag));
 
         String createLbl = Messages.get("studio.anim.create_btn");
         drawBtn(g, font, mx, my, mx0 + mw - 86, my0 + mh - 22, 76, 16, createLbl, "modal:create_confirm", null, true, GREEN);
@@ -2132,11 +2316,100 @@ public final class StudioAnimEditor {
         g.pose().popPose();
     }
 
+    private static void renderNextAnimDropdown(GuiGraphics g, Font font, int mx, int my) {
+        List<String> items = new ArrayList<>();
+        items.add(""); // None
+        Set<String> seen = new LinkedHashSet<>();
+        for (StudioExplorerPacket.Entry e : serverAnimFiles) {
+            String animId = relPathToAnimId(e.name());
+            if (!animId.isEmpty() && seen.add(animId)) {
+                items.add(animId);
+            }
+        }
+        if (DOC.hasNextAnimation() && seen.add(DOC.nextAnimation.trim())) {
+            items.add(DOC.nextAnimation.trim());
+        }
+
+        int dw = Math.max(146, nextBtnW);
+        int dh = Math.min(156, Math.max(36, items.size() * 14 + 6));
+        int dx = Math.max(rootX + 4, Math.min(nextBtnX, rootX + rootW - dw - 6));
+        int dy = (nextBtnY - dh - 2 >= rootY + 24)
+                ? (nextBtnY - dh - 2)
+                : Math.min(rootY + rootH - dh - 4, nextBtnY + 16);
+
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 420);
+        g.fill(dx - 2, dy - 2, dx + dw + 2, dy + dh + 2, 0x77000000);
+        g.fill(dx, dy, dx + dw, dy + dh, 0xF8111722);
+        border(g, dx, dy, dw, dh, GREEN);
+
+        int listTop = dy + 3;
+        int listBot = dy + dh - 3;
+        int listH = Math.max(14, listBot - listTop);
+        int maxSc = Math.max(0, items.size() * 14 - listH);
+        nextModalScroll = Math.max(0, Math.min(nextModalScroll, maxSc));
+
+        g.enableScissor(dx + 1, listTop, dx + dw - 1, listBot);
+        int ry = listTop - nextModalScroll;
+        String cur = DOC.nextAnimation == null ? "" : DOC.nextAnimation.trim();
+        for (String animId : items) {
+            if (ry + 14 > listTop && ry < listBot) {
+                int visTop = Math.max(listTop, ry);
+                int visBot = Math.min(listBot, ry + 14);
+                boolean on = animId.equalsIgnoreCase(cur);
+                boolean hot = visBot > visTop && hover(mx, my, dx + 2, visTop, dw - 7, visBot - visTop);
+                if (on || hot) {
+                    g.fill(dx + 2, ry, dx + dw - 5, ry + 14, on ? 0xFF1E3A2F : ROW_HOT);
+                    if (on) g.fill(dx + 2, ry + 2, dx + 4, ry + 12, GREEN);
+                }
+                String lbl = animId.isEmpty() ? Messages.get("studio.anim.next.none") : animId;
+                g.drawString(font, trim(font, lbl, dw - 14), dx + 7, ry + 3,
+                        on ? GREEN : (animId.isEmpty() ? MUTED : TEXT), false);
+                if (visBot > visTop) {
+                    btns.add(new BtnHit(dx + 2, visTop, dw - 7, visBot - visTop, "setnext:" + animId, null, currentLayerTag));
+                }
+            }
+            ry += 14;
+        }
+        g.disableScissor();
+        drawMiniScrollbar(g, dx + dw - 4, listTop, listH, nextModalScroll, maxSc);
+        g.pose().popPose();
+    }
+
+    private static String relPathToAnimId(String relPath) {
+        if (relPath == null || relPath.isBlank()) return "";
+        String norm = relPath.replace('\\', '/');
+        String[] parts = norm.split("/");
+        if (parts.length >= 5 && "resources".equals(parts[0]) && "assets".equals(parts[1])) {
+            String ns = parts[2];
+            StringBuilder rest = new StringBuilder();
+            for (int i = 4; i < parts.length; i++) {
+                if (!rest.isEmpty()) rest.append('/');
+                rest.append(parts[i]);
+            }
+            String fn = rest.toString();
+            if (fn.toLowerCase(Locale.ROOT).endsWith(".json")) {
+                fn = fn.substring(0, fn.length() - 5);
+            }
+            return fn.isEmpty() ? "" : (ns + ":" + fn);
+        }
+        return "";
+    }
+
+    private static List<Channel> visibleChannelsFor(BoneId bone) {
+        List<Channel> list = new ArrayList<>(11);
+        for (Channel ch : Channel.values()) {
+            if (!bone.bendable && ch.isBend()) continue;
+            list.add(ch);
+        }
+        return list;
+    }
+
     private static void renderHelpPopup(GuiGraphics g, Font font, int mx, int my) {
         String[] lines = {
                 Messages.get("studio.anim.hk.title"),
                 "Space — Play / Pause   |   ← / → — ±1 tick   |   Home / End",
-                "R / G — Rotate / Move   |   X / Y / Z — Axis lock   |   B / D — Bend arrows",
+                "R / G / S — Rotate / Move / Scale   |   X / Y / Z — Axis lock   |   B / D — Bend",
                 "1..9 — Select bone   |   F — Reset camera   |   I / K — Keyframe",
                 "LMB (3D) — Pick bone / Drag XYZ or Bend / Orbit   |   MMB — Pan",
                 "Panels [▾] Collapse   |   [⧉ / ▣] Detach / Dock & Resize edges",
@@ -2169,7 +2442,7 @@ public final class StudioAnimEditor {
         commitActiveField();
         activeFieldIdx = -1;
 
-        boolean popupActive = openModal || newModal || easeDropdown || modeDropdown || helpPopup;
+        boolean popupActive = openModal || newModal || easeDropdown || modeDropdown || nextAnimDropdown || helpPopup;
         if (popupActive) {
             for (int i = fieldBoxes.size() - 1; i >= 0; i--) {
                 FieldBox fb = fieldBoxes.get(i);
@@ -2186,7 +2459,7 @@ public final class StudioAnimEditor {
                     return true;
                 }
             }
-            openModal = newModal = easeDropdown = modeDropdown = helpPopup = false;
+            openModal = newModal = easeDropdown = modeDropdown = nextAnimDropdown = helpPopup = false;
             return true;
         }
 
@@ -2341,6 +2614,7 @@ public final class StudioAnimEditor {
         if (tlTrackW <= 0 || tlTrackH <= 0) return false;
         if (hover(mx, my, tlTrackX, tlRulerY, tlTrackW, 14)) {
             playing = false;
+            clearTransitionPreview();
             playhead = Math.max(0f, (mx - tlTrackX + timelineScrollX) / pxPerTick);
             syncInspectorFromDoc(false);
             dragKind = DragKind.SCRUB_PLAYHEAD;
@@ -2349,6 +2623,7 @@ public final class StudioAnimEditor {
         if (hover(mx, my, tlTrackX, tlTrackY, tlTrackW, tlTrackH)) {
             if (button == 1) {
                 playing = false;
+                clearTransitionPreview();
                 playhead = Math.max(0f, (mx - tlTrackX + timelineScrollX) / pxPerTick);
                 syncInspectorFromDoc(false);
                 dragKind = DragKind.SCRUB_PLAYHEAD;
@@ -2397,7 +2672,8 @@ public final class StudioAnimEditor {
 
             // Двойной клик по пустой строке дорожки таймлайна — создаёт пустой кадр на этом тике!
             int rowH = 13;
-            int rowCount = expandChannels ? (selectedBone.bendable ? 8 : 6) : BoneId.values().length;
+            List<Channel> visChannels = expandChannels ? visibleChannelsFor(selectedBone) : List.of();
+            int rowCount = expandChannels ? visChannels.size() : BoneId.values().length;
             int rowIdx = (my - tlTrackY + timelineScrollY) / rowH;
             int clickTick = xToTick(mx);
             if (button == 0 && rowIdx >= 0 && rowIdx < rowCount) {
@@ -2411,9 +2687,10 @@ public final class StudioAnimEditor {
                 }
                 if (dbl) {
                     playing = false;
+                    clearTransitionPreview();
                     playhead = clickTick;
                     if (expandChannels) {
-                        Channel ch = Channel.values()[rowIdx];
+                        Channel ch = visChannels.get(rowIdx);
                         DOC.pushUndo();
                         float curVal = DOC.eval(selectedBone, ch, clickTick);
                         DOC.putKeyInteractive(selectedBone, ch, clickTick, curVal,
@@ -2566,7 +2843,7 @@ public final class StudioAnimEditor {
             }
             case VALUE_SCRUB -> {
                 if (scrubChannel != null) {
-                    float factor = scrubChannel.angle ? 0.5f : 0.08f;
+                    float factor = scrubChannel.isScale() ? 0.015f : (scrubChannel.angle ? 0.5f : 0.08f);
                     if (Screen.hasShiftDown()) factor *= 0.2f;
                     float next = scrubInitVal + (mx - dragStartX) * factor;
                     int t = Math.round(playhead);
@@ -2577,6 +2854,7 @@ public final class StudioAnimEditor {
                 return true;
             }
             case SCRUB_PLAYHEAD -> {
+                clearTransitionPreview();
                 playhead = Math.max(0f, (mx - tlTrackX + timelineScrollX) / pxPerTick);
                 syncInspectorFromDoc(false);
                 return true;
@@ -2631,6 +2909,10 @@ public final class StudioAnimEditor {
         }
         if (easeDropdown) {
             easeModalScroll = Math.max(0, easeModalScroll - step * 16);
+            return true;
+        }
+        if (nextAnimDropdown) {
+            nextModalScroll = Math.max(0, nextModalScroll - step * 16);
             return true;
         }
 
@@ -2705,8 +2987,8 @@ public final class StudioAnimEditor {
         }
 
         if (key == GLFW.GLFW_KEY_ESCAPE) {
-            if (openModal || newModal || easeDropdown || modeDropdown || helpPopup) {
-                openModal = newModal = easeDropdown = modeDropdown = helpPopup = false;
+            if (openModal || newModal || easeDropdown || modeDropdown || nextAnimDropdown || helpPopup) {
+                openModal = newModal = easeDropdown = modeDropdown = nextAnimDropdown = helpPopup = false;
                 return true;
             }
             if (axisLock >= 0) {
@@ -2754,24 +3036,28 @@ public final class StudioAnimEditor {
         }
         if (key == GLFW.GLFW_KEY_LEFT) {
             playing = false;
+            clearTransitionPreview();
             playhead = Math.max(0f, Math.round(playhead) - (shift ? 5 : 1));
             syncInspectorFromDoc(false);
             return true;
         }
         if (key == GLFW.GLFW_KEY_RIGHT) {
             playing = false;
+            clearTransitionPreview();
             playhead = Math.max(0f, Math.round(playhead) + (shift ? 5 : 1));
             syncInspectorFromDoc(false);
             return true;
         }
         if (key == GLFW.GLFW_KEY_HOME) {
             playing = false;
+            clearTransitionPreview();
             playhead = 0f;
             syncInspectorFromDoc(false);
             return true;
         }
         if (key == GLFW.GLFW_KEY_END) {
             playing = false;
+            clearTransitionPreview();
             playhead = DOC.endTick;
             syncInspectorFromDoc(false);
             return true;
@@ -2790,6 +3076,10 @@ public final class StudioAnimEditor {
         }
         if (!ctrl && key == GLFW.GLFW_KEY_G) {
             toolMode = ToolMode.MOVE;
+            return true;
+        }
+        if (!ctrl && key == GLFW.GLFW_KEY_S) {
+            toolMode = ToolMode.SCALE;
             return true;
         }
         if (!ctrl && key == GLFW.GLFW_KEY_X) {
@@ -2933,6 +3223,20 @@ public final class StudioAnimEditor {
             DOC.pushUndo();
             DOC.setLoopMode(pickedMode);
             modeDropdown = false;
+            clearTransitionPreview();
+            syncInspectorFromDoc(true);
+            return;
+        }
+        if (id.startsWith("setnext:")) {
+            String pickedNext = id.substring("setnext:".length()).trim();
+            DOC.pushUndo();
+            DOC.nextAnimation = pickedNext;
+            if (!pickedNext.isEmpty() && DOC.loopMode != LoopMode.ONCE) {
+                DOC.setLoopMode(LoopMode.ONCE);
+            }
+            DOC.touch();
+            nextAnimDropdown = false;
+            clearTransitionPreview();
             syncInspectorFromDoc(true);
             return;
         }
@@ -2955,23 +3259,24 @@ public final class StudioAnimEditor {
         switch (id) {
             case "file:open" -> {
                 openModal = !openModal;
-                newModal = easeDropdown = modeDropdown = helpPopup = false;
+                newModal = easeDropdown = modeDropdown = nextAnimDropdown = helpPopup = false;
                 if (openModal) requestServerFiles();
             }
             case "file:new" -> {
                 newModal = !newModal;
-                openModal = easeDropdown = modeDropdown = helpPopup = false;
+                openModal = easeDropdown = modeDropdown = nextAnimDropdown = helpPopup = false;
                 newNsField.setValue(DOC.namespace);
                 newNameField.setValue("new_anim");
-                activeFieldIdx = 13;
+                activeFieldIdx = FLD_NEW_NAME;
                 newNameField.selectAll();
             }
             case "file:save" -> saveCurrentToServer();
-            case "modal:close" -> openModal = newModal = easeDropdown = modeDropdown = helpPopup = false;
+            case "modal:close" -> openModal = newModal = easeDropdown = modeDropdown = nextAnimDropdown = helpPopup = false;
             case "modal:refresh" -> requestServerFiles();
             case "modal:create_confirm" -> confirmCreateNew();
             case "tool:rot" -> toolMode = ToolMode.ROTATE;
             case "tool:pos" -> toolMode = ToolMode.MOVE;
+            case "tool:scale" -> toolMode = ToolMode.SCALE;
             case "pose:mirror" -> {
                 DOC.pushUndo();
                 DOC.mirrorPoseAt(Math.round(playhead), EaseCurve.INOUTSINE);
@@ -2982,15 +3287,20 @@ public final class StudioAnimEditor {
             case "vp:reset_cam" -> resetCamera();
             case "ui:help" -> {
                 helpPopup = !helpPopup;
-                openModal = newModal = easeDropdown = modeDropdown = false;
+                openModal = newModal = easeDropdown = modeDropdown = nextAnimDropdown = false;
             }
             case "ease:open" -> {
                 easeDropdown = !easeDropdown;
-                openModal = newModal = modeDropdown = helpPopup = false;
+                openModal = newModal = modeDropdown = nextAnimDropdown = helpPopup = false;
             }
             case "mode:open" -> {
                 modeDropdown = !modeDropdown;
-                openModal = newModal = easeDropdown = helpPopup = false;
+                openModal = newModal = easeDropdown = nextAnimDropdown = helpPopup = false;
+            }
+            case "next:open" -> {
+                nextAnimDropdown = !nextAnimDropdown;
+                openModal = newModal = easeDropdown = modeDropdown = helpPopup = false;
+                if (nextAnimDropdown) requestServerFiles();
             }
             case "anim:loop" -> {
                 DOC.pushUndo();
@@ -3000,26 +3310,31 @@ public final class StudioAnimEditor {
             case "tl:play" -> togglePlay();
             case "tl:stop" -> {
                 playing = false;
+                clearTransitionPreview();
                 playhead = 0f;
                 syncInspectorFromDoc(false);
             }
             case "tl:start" -> {
                 playing = false;
+                clearTransitionPreview();
                 playhead = 0f;
                 syncInspectorFromDoc(false);
             }
             case "tl:end" -> {
                 playing = false;
+                clearTransitionPreview();
                 playhead = DOC.endTick;
                 syncInspectorFromDoc(false);
             }
             case "tl:prev" -> {
                 playing = false;
+                clearTransitionPreview();
                 playhead = Math.max(0f, Math.round(playhead) - 1);
                 syncInspectorFromDoc(false);
             }
             case "tl:next" -> {
                 playing = false;
+                clearTransitionPreview();
                 playhead = Math.round(playhead) + 1;
                 syncInspectorFromDoc(false);
             }
@@ -3082,10 +3397,13 @@ public final class StudioAnimEditor {
         DOC.looped = false;
         DOC.returnTick = 0;
         DOC.easingBefore = true;
+        DOC.nextAnimation = "";
+        DOC.transitionTicks = 6;
         DOC.uuid = java.util.UUID.randomUUID();
         DOC.markSaved();
         playhead = 0f;
         playing = false;
+        clearTransitionPreview();
         selectedKeys.clear();
         newModal = false;
         activeFieldIdx = -1;
@@ -3109,9 +3427,11 @@ public final class StudioAnimEditor {
     }
 
     private static Channel[] activeJointChannels() {
-        return toolMode == ToolMode.ROTATE
-                ? new Channel[]{Channel.ROT_X, Channel.ROT_Y, Channel.ROT_Z}
-                : new Channel[]{Channel.POS_X, Channel.POS_Y, Channel.POS_Z};
+        return switch (toolMode) {
+            case ROTATE -> new Channel[]{Channel.ROT_X, Channel.ROT_Y, Channel.ROT_Z};
+            case MOVE -> new Channel[]{Channel.POS_X, Channel.POS_Y, Channel.POS_Z};
+            case SCALE -> new Channel[]{Channel.SCALE_X, Channel.SCALE_Y, Channel.SCALE_Z};
+        };
     }
 
     private static void startGizmoDrag(int mx, int my, int handleIdx) {
@@ -3121,7 +3441,7 @@ public final class StudioAnimEditor {
         dragStartY = my;
         dragGizmoHandle = handleIdx;
 
-        // Ручки 3 (B = BEND_ANG) и 4 (D = BEND_DIR) работают напрямую независимо от режима Rotate/Move!
+        // Ручки 3 (B = BEND_ANG) и 4 (D = BEND_DIR) работают напрямую независимо от режима Rotate/Move/Scale!
         if (handleIdx == 3 || handleIdx == 4) {
             dragInitA = DOC.eval(selectedBone, Channel.BEND_ANG, playhead);
             dragInitB = DOC.eval(selectedBone, Channel.BEND_DIR, playhead);
@@ -3139,6 +3459,17 @@ public final class StudioAnimEditor {
         dragInitA = DOC.eval(selectedBone, chs[0], playhead);
         dragInitB = DOC.eval(selectedBone, chs[1], playhead);
         dragInitC = DOC.eval(selectedBone, chs[2], playhead);
+
+        if (toolMode == ToolMode.SCALE) {
+            for (int i = 0; i < 3; i++) {
+                float vx = gizmoTipX[i] - gizmoOriginX;
+                float vy = gizmoTipY[i] - gizmoOriginY;
+                float len = Math.max(1f, (float) Math.hypot(vx, vy));
+                dragJacX[i] = vx / len;
+                dragJacY[i] = vy / len;
+            }
+            return;
+        }
 
         boolean useTip = toolMode == ToolMode.ROTATE;
         for (int i = 0; i < 3; i++) {
@@ -3174,6 +3505,24 @@ public final class StudioAnimEditor {
 
         Channel[] chs = activeJointChannels();
         float[] inits = {dragInitA, dragInitB, dragInitC};
+
+        if (toolMode == ToolMode.SCALE) {
+            if (dragGizmoHandle >= 0 && dragGizmoHandle < 3) {
+                int a = dragGizmoHandle;
+                float along = dx * dragJacX[a] + dy * dragJacY[a];
+                DOC.putKeyInteractive(selectedBone, chs[a], tick, inits[a] + along * 0.015f,
+                        explicitEaseForInteractiveEdit(selectedBone, chs[a], tick));
+            } else {
+                // Свободное перетаскивание в режиме Scale — равномерное масштабирование всех 3 осей!
+                float delta = (dx - dy) * 0.012f;
+                for (int a = 0; a < 3; a++) {
+                    DOC.putKeyInteractive(selectedBone, chs[a], tick, inits[a] + delta,
+                            explicitEaseForInteractiveEdit(selectedBone, chs[a], tick));
+                }
+            }
+            syncInspectorFromDoc(true);
+            return;
+        }
 
         if (dragGizmoHandle >= 0 && dragGizmoHandle < 3) {
             int a = dragGizmoHandle;
@@ -3233,7 +3582,7 @@ public final class StudioAnimEditor {
 
     private static void commitActiveField() {
         if (activeFieldIdx < 0) return;
-        if (activeFieldIdx < 8) {
+        if (activeFieldIdx < channelFields.length) {
             Channel ch = Channel.values()[activeFieldIdx];
             if (!selectedBone.bendable && ch.isBend()) return;
             Float val = parseFloatSafe(channelFields[activeFieldIdx].value());
@@ -3246,7 +3595,7 @@ public final class StudioAnimEditor {
                             explicitEaseForInteractiveEdit(selectedBone, ch, t));
                 }
             }
-        } else if (activeFieldIdx == 8) {
+        } else if (activeFieldIdx == FLD_END) {
             Integer v = parseIntSafe(endTickField.value());
             if (v != null && v >= 1) {
                 DOC.pushUndo();
@@ -3258,7 +3607,7 @@ public final class StudioAnimEditor {
                 }
                 DOC.touch();
             }
-        } else if (activeFieldIdx == 9) {
+        } else if (activeFieldIdx == FLD_FADE) {
             Integer v = parseIntSafe(fadeField.value());
             if (v != null && v >= 0) {
                 DOC.pushUndo();
@@ -3266,11 +3615,18 @@ public final class StudioAnimEditor {
                 DOC.stopTick = DOC.endTick + Math.max(1, DOC.beginTick);
                 DOC.touch();
             }
-        } else if (activeFieldIdx == 10) {
+        } else if (activeFieldIdx == FLD_RET) {
             Integer v = parseIntSafe(returnTickField.value());
             if (v != null && v >= 0) {
                 DOC.pushUndo();
                 DOC.returnTick = Math.min(DOC.endTick, v);
+                DOC.touch();
+            }
+        } else if (activeFieldIdx == FLD_TRANS) {
+            Integer v = parseIntSafe(transitionTicksField.value());
+            if (v != null && v >= 0) {
+                DOC.pushUndo();
+                DOC.transitionTicks = Math.min(200, v);
                 DOC.touch();
             }
         }
@@ -3287,18 +3643,20 @@ public final class StudioAnimEditor {
         lastInspectorSyncTick = playhead;
         lastInspectorSyncBone = selectedBone;
 
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < channelFields.length; i++) {
             if (activeFieldIdx == i) continue;
             Channel ch = Channel.values()[i];
-            channelFields[i].setValue(formatNum(DOC.eval(selectedBone, ch, playhead)));
+            channelFields[i].setValue(formatChannelNum(ch, DOC.eval(selectedBone, ch, playhead)));
         }
-        if (activeFieldIdx != 8) endTickField.setValue(Integer.toString(DOC.endTick));
-        if (activeFieldIdx != 9) fadeField.setValue(Integer.toString(DOC.beginTick));
-        if (activeFieldIdx != 10) returnTickField.setValue(Integer.toString(DOC.returnTick));
+        if (activeFieldIdx != FLD_END) endTickField.setValue(Integer.toString(DOC.endTick));
+        if (activeFieldIdx != FLD_FADE) fadeField.setValue(Integer.toString(DOC.beginTick));
+        if (activeFieldIdx != FLD_RET) returnTickField.setValue(Integer.toString(DOC.returnTick));
+        if (activeFieldIdx != FLD_TRANS) transitionTicksField.setValue(Integer.toString(DOC.transitionTicks));
     }
 
     private static void togglePlay() {
         playing = !playing;
+        clearTransitionPreview();
         lastPlayNano = System.nanoTime();
         if (playing && playhead >= DOC.endTick) {
             playhead = 0f;
@@ -3350,9 +3708,7 @@ public final class StudioAnimEditor {
         DOC.pushUndo();
         int t = Math.max(0, tick);
         selectedKeys.clear();
-        Channel[] base = toolMode == ToolMode.MOVE
-                ? new Channel[]{Channel.POS_X, Channel.POS_Y, Channel.POS_Z}
-                : new Channel[]{Channel.ROT_X, Channel.ROT_Y, Channel.ROT_Z};
+        Channel[] base = activeJointChannels();
         for (Channel ch : base) {
             float curVal = DOC.eval(bone, ch, t);
             DOC.putKeyInteractive(bone, ch, t, curVal, explicitEaseForInteractiveEdit(bone, ch, t));
@@ -3378,7 +3734,7 @@ public final class StudioAnimEditor {
         int t = Math.round(playhead);
         for (Channel ch : Channel.values()) {
             if (DOC.hasKeys(bone, ch)) {
-                DOC.putKeyInteractive(bone, ch, t, 0f, explicitEaseForInteractiveEdit(bone, ch, t));
+                DOC.putKeyInteractive(bone, ch, t, ch.defaultValue(), explicitEaseForInteractiveEdit(bone, ch, t));
             }
         }
         syncInspectorFromDoc(true);
@@ -3590,6 +3946,21 @@ public final class StudioAnimEditor {
 
     private static float clampFloat(float val, float min, float max) {
         return Math.max(min, Math.min(max, val));
+    }
+
+    private static String formatChannelNum(Channel ch, float v) {
+        if (ch != null && ch.isScale()) {
+            int hundredths = Math.round(v * 100f);
+            if (hundredths % 100 == 0) return Integer.toString(hundredths / 100);
+            if (hundredths % 10 == 0) {
+                int abs = Math.abs(hundredths / 10);
+                return (hundredths < 0 ? "-" : "") + (abs / 10) + "." + (abs % 10);
+            }
+            int abs = Math.abs(hundredths);
+            int frac = abs % 100;
+            return (hundredths < 0 ? "-" : "") + (abs / 100) + "." + (frac < 10 ? "0" : "") + frac;
+        }
+        return formatNum(v);
     }
 
     private static String formatNum(float v) {

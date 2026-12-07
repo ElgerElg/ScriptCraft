@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.3.1",
+  version: "1.3.2",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -1216,6 +1216,7 @@ on quit:
     name: { ru: "Цветное RGB-освещение (встроенное)", en: "Colored RGB lighting (built-in)" },
     syntax: [
       "spawn|create [colored] light <id> at <x y z|location|target> [with] color <#HEX> [radius <1..20>] [intensity <0.1..2.0>]",
+      "spawn|create [colored] light <id> in front of|behind <target> [distance <N>] [with] color <#HEX> [radius <1..20>] [intensity <0.1..2.0>]",
       "spawn|create [colored] light <id> following|from|attached to <player|entity> [with] color <#HEX> [radius <1..20>] [intensity <0.1..2.0>]",
       "set [colored] light <id> color|radius|intensity [to] <value>",
       "move [colored] light <id> to <x y z|location|target>",
@@ -1225,8 +1226,8 @@ on quit:
       "define item <id>: ... light_color: #RRGGBB, light_radius: <1..20>, light_intensity: <0.1..2.0>"
     ],
     desc: {
-      ru: "Встроенный воксельный движок **цветного RGB-освещения** (работает из коробки без сторонних модов и шейдеров). Использует 3D BFS-распространение света: цветной свет **не проходит сквозь глухие стены**, огибает углы и дверные проёмы, плавно смешивается с другими цветами (красный + синий = фиолетовый) и интерполируется по вершинам граней.\n• **Скриптовые источники**: статичные (`at <локация>`) и динамические (`following <игрок|энтити>`).\n• **`define block` (обычные и 3D Geo-блоки)**: свойства `light_color: #HEX`, `light_radius: 1..20`, `light_intensity: 0.1..2.0` — установленный в мире блок автоматически излучает цветной свет!\n• **`define item` (обычные и 3D Geo-предметы)**: те же свойства — предмет в руке, броне или брошенный на землю динамически освещает окружение при ходьбе.",
-      en: "Built-in voxel-occluded **RGB colored lighting** engine (works out of the box with zero external mods or shaders). Uses 3D BFS light propagation: colored light **never bleeds through solid walls**, bends around corners and doorways, mixes additively with other colors (red + blue = magenta), and renders with smooth per-vertex bilinear gradients.\n• **Scripted lights**: static (`at <location>`) and dynamic entity-tracking (`following <player|entity>`).\n• **`define block` (regular & 3D Geo blocks)**: add `light_color: #HEX`, `light_radius: 1..20`, `light_intensity: 0.1..2.0` — placed blocks automatically emit colored light!\n• **`define item` (regular & 3D Geo items)**: same properties — held, worn, or dropped items dynamically illuminate surroundings as you move."
+      ru: "Встроенный воксельный движок **цветного RGB-освещения** (работает из коробки без сторонних модов и шейдеров). В **v1.3.2** усилена геометрия теней и добавлено освещение 3D-моделей:\n• **Строгая окклюзия без просветов сквозь стены (v1.3.2)**: 3D BFS + воксельный DDA-трассировщик прямой видимости + проверка нормалей граней (обратные стороны стен не засвечиваются, а угловые вершины не протекают через глухие блоки).\n• **Освещение 3D-моделей (v1.3.2)**: цветной свет теперь мягко подсвечивает игроков, скины, руку от 1-го лица, мобов, 3D Geo-сущности, предметы в руках и на земле, а также 3D Geo-блоки и BlockEntity!\n• **Скриптовые источники**: статичные (`at <локация>`, `in front of <цель> [distance N]`) и динамические (`following <игрок|энтити>`).\n• **`define block` / `define item` (обычные и 3D Geo)**: свойства `light_color: #HEX`, `light_radius: 1..20`, `light_intensity: 0.1..2.0`.",
+      en: "Built-in voxel-occluded **RGB colored lighting** engine (works out of the box with zero external mods or shaders). Upgraded in **v1.3.2** with strict wall occlusion and 3D model illumination:\n• **Zero Wall Bleed (v1.3.2)**: combines 3D BFS propagation with voxel DDA line-of-sight and face-normal incidence checks so solid walls never bleed light onto backfaces or adjacent corners.\n• **3D Model Illumination (v1.3.2)**: colored light smoothly tints and illuminates players, skins, first-person hands, mobs, 3D Geo entities, held and dropped items, as well as 3D Geo blocks and BlockEntities!\n• **Scripted lights**: static (`at <location>`, `in front of <target> [distance N]`) and entity-tracking (`following <player|entity>`).\n• **`define block` / `define item` (regular & 3D Geo)**: add `light_color: #HEX`, `light_radius: 1..20`, `light_intensity: 0.1..2.0`."
     },
     example: `# 1. Статичный красный аварийный свет в комнате (не проходит сквозь стены)
 spawn colored light alarm_1 at location of targeted block color #FF2233 radius 12 intensity 1.2
@@ -1318,30 +1319,39 @@ clear slot hotbar 9 of {test::%player%}'s inventory`,
   },
   {
     id: "eff-teleport", category: "effects",
-    name: { ru: "Телепорт", en: "Teleport" },
+    name: { ru: "Телепорт и поворот взгляда", en: "Teleport & Facing" },
     syntax: [
-      "teleport <target> to <x> <y> <z>",
-      "teleport <target> to <target>",
-      "teleport <target> to <location>",
-      "teleport <target> to spawn",
-      "teleport <target> to world spawn",
-      "tp <target> to ..."
+      "teleport <target> to <x> <y> <z> [facing <target|location|north|south|east|west>]",
+      "teleport <target> to <target> [facing <target|location>]",
+      "teleport <target> to <location> [facing <target|location>]",
+      "teleport <target> in front of|behind <target> [distance <N>] [facing <target|location>]",
+      "teleport <target> to spawn | world spawn",
+      "make <target|entity> face|look at <target|location>",
+      "rotate <target|entity> towards|facing <target|location>"
     ],
     desc: {
-      ru: "Телепорт по координатам (в текущем мире игрока; запятые между числами можно писать), к первому игроку второй цели (в его мир, с его поворотом) или в локацию: `player's location`, `location of targeted block`, `{дом}`. `to spawn` — точка возрождения, `to world spawn` — общий спавн обычного мира. Пустая вторая цель — ничего.",
-      en: "Teleports to coordinates (in the player's current world; commas between numbers are allowed), to the first player of the second target (into their world, with their rotation), or to a location: `player's location`, `location of targeted block`, `{home}`. `to spawn` is the respawn point, `to world spawn` is the shared overworld spawn. An empty second target does nothing."
+      ru: "Телепорт по координатам, к другой цели, в локацию, **перед/позади цели (`in front of` / `behind <цель> [distance N]`)** или с мгновенным разворотом камеры (**`facing <цель|локация>`**). Также в **v1.3.2** добавлены отдельные команды поворота взгляда `make <сущность> face|look at <цель|локация>` и `rotate <сущность> towards|facing <цель|локация>`. Пресет `facing <цель|локация>` также поддерживается в `create world screen`, `spawn entity`, `spawn geo entity` и `spawn npc`!",
+      en: "Teleports to coordinates, another target, a location, **in front of / behind a target (`in front of` / `behind <target> [distance N]`)**, or with instant camera orientation (**`facing <target|location>`**). **v1.3.2** also adds standalone rotation effects `make <entity> face|look at <target|location>` and `rotate <entity> towards|facing <target|location>`. The `facing <target|location>` preset also works in `create world screen`, `spawn entity`, `spawn geo entity`, and `spawn npc`!"
     },
-    example: `# По координатам (в текущем мире)
+    example: {
+      ru: `# По координатам и локациям
 teleport player to 0, 100, 0
-
-# По локации с миром и поворотом камеры (yaw, pitch)
 teleport player to location(8.5, 64, -12.5, world "lobby", 180, 0)
 
-# К другому игроку, на спавн или в сохранённую переменную
-teleport other players in radius 50 of player to player
-teleport player to {home::%player%}
-tp player to world spawn`,
-    since: "0.1.0", related: ["target-radius"]
+# v1.3.2: телепорт перед игроком лицом к нему + поворот взгляда
+teleport {_npc} in front of player distance 2.5 facing player
+make {_npc} look at player
+rotate player towards location of targeted block`,
+      en: `# By coordinates and locations
+teleport player to 0, 100, 0
+teleport player to location(8.5, 64, -12.5, world "lobby", 180, 0)
+
+# v1.3.2: teleport in front of a player facing them + rotate gaze
+teleport {_npc} in front of player distance 2.5 facing player
+make {_npc} look at player
+rotate player towards location of targeted block`
+    },
+    since: "0.1.0", related: ["target-radius","expr-location","screen-world-3d"]
   },
   {
     id: "eff-open-screen", category: "effects",
@@ -2771,35 +2781,46 @@ send "&7Прочность слота 0: %nbt Damage of slot 0 of player%" to pl
   },
   {
     id: "expr-location", category: "expressions",
-    name: { ru: "Локация и вектор смещения", en: "Location & vector offset" },
+    name: { ru: "Локация, локальный вектор ^^^ и in front of", en: "Location, Local ^^^ Vector & in front of" },
     syntax: [
-      "location(<x>, <y>, <z>)",
-      "location(<x>, <y>, <z>, world \"<world>\")",
-      "location(<x>, <y>, <z>, world \"<world>\", <yaw>, <pitch>)",
-      "location(<x>, <y>, <z>, <yaw>, <pitch>)",
-      "location at <x> <y> <z> [in world \"<world>\"]",
-      "player's location",
-      "location of <target>",
-      "<location> ~~vector(<dx>, <dy>, <dz>)",
-      "<location> ~vector(<dx>, <dy>, <dz>)",
-      "~~vector(<dx>, <dy>, <dz>)",
+      "location(<x>, <y>, <z>[, world \"<world>\"][, <yaw>, <pitch>])",
+      "player's location  |  location of <target>",
+      "<location> ~~vector(<dx>, <dy>, <dz>)  |  ~~vector(<dx>, <dy>, <dz>)",
+      "<location> ^^^vector(<side>, <up>, <forward>)  |  ^^^vector(<side>, <up>, <forward>)",
+      "[eye] location in front of|behind <target|location> [distance|by <N> [blocks]]",
+      "in front of|behind <target|location> [distance <N>]",
       "vector(<x>, <y>, <z>)",
-      "spawn of <target>",
-      "world spawn",
-      "%location%"
+      "spawn of <target>  |  world spawn  |  %location%"
     ],
     desc: {
-      ru: "Мир, координаты и углы поворота (`yaw`, `pitch`). Функция `location(x, y, z, [world \"мир\"], [yaw, pitch])` создаёт точку в любом мире с нужным поворотом камеры. Ко всем локациям (и целям) можно добавить смещение `~~vector(dx, dy, dz)` (или `~vector(...)`, `+ vector(...)`), а запись `~~vector(dx, dy, dz)` без базы смещает текущую точку игрока. Поддерживается везде: в `teleport`, `set block`, `spawn particle`, `spawn entity`, `play sound`, `set spawn`, `drop`, `strike lightning`, `explode` и в `set velocity`.",
-      en: "A world, coordinates and rotation (`yaw`, `pitch`). `location(x, y, z, [world \"name\"], [yaw, pitch])` creates a point in any world with optional camera angles. Any location expression can be offset with `~~vector(dx, dy, dz)` (or `~vector(...)`, `+ vector(...)`), and a standalone `~~vector(dx, dy, dz)` offsets the context player's position. Works everywhere: `teleport`, `set block`, `spawn particle`, `spawn entity`, `play sound`, `set spawn`, `drop`, `strike lightning`, `explode` and `set velocity`."
+      ru: "Мир, координаты и углы поворота (`yaw`, `pitch`).\n• **Мировое смещение `~~vector(dx, dy, dz)`** (или `~vector(...)`, `+ vector(...)`): смещает точку по мировым осям X/Y/Z.\n• **Локальный вектор взгляда `^^^vector(вбок, вверх, вперёд)` (v1.3.2)**: полный аналог ванильных `^ ^ ^` в Minecraft! Первая координата — влево/вправо (`+` влево, `-` вправо), вторая — перпендикулярно вверх/вниз, третья — вперёд по направлению взгляда (`yaw`/`pitch`). Работает корректно во всех направлениях (`north`, `south`, `east`, `west`, вверх и вниз) везде, где принимается локация.\n• **Пресет `in front of <цель> [distance N]` / `behind <цель> [distance N]` (v1.3.2)**: мгновенно вычисляет точку перед взглядом (по умолчанию `1.5` блока, уровень глаз) или позади игрока/сущности. Работает и как выражение (`set {_p} to in front of player distance 2`), и напрямую в `create world screen`, `teleport`, `spawn entity`, `spawn geo entity`, `spawn npc`, `spawn particle`, `spawn colored light`, `create hologram`, `set block`, `play sound`!",
+      en: "A world, coordinates, and rotation (`yaw`, `pitch`).\n• **World-space offset `~~vector(dx, dy, dz)`** (or `~vector(...)`, `+ vector(...)`): shifts a location along global X/Y/Z axes.\n• **Local look-relative vector `^^^vector(side, up, forward)` (v1.3.2)**: exact analogue of vanilla Minecraft `^ ^ ^` coordinates! First axis is left/right (`+` left, `-` right), second is local up/down, third is forward along the entity's look direction (`yaw`/`pitch`). Works identically in all cardinal directions and pitches everywhere a location is accepted.\n• **Universal preset `in front of <target> [distance N]` / `behind <target> [distance N]` (v1.3.2)**: computes a point in front of the target's gaze (default `1.5` blocks at eye height) or behind them. Works both as an expression (`set {_p} to in front of player distance 2`) and directly inside `create world screen`, `teleport`, `spawn entity`, `spawn geo entity`, `spawn npc`, `spawn particle`, `spawn colored light`, `create hologram`, `set block`, and `play sound`!"
     },
-    example: `# Точка в другом мире с поворотом камеры (yaw, pitch)
-teleport player to location(8.5, 64, 51.5, world "lobby", -180, 0)
+    example: {
+      ru: `# 1. Локальный вектор взгляда ^^^vector(вбок, вверх, вперёд) — работает в любую сторону!
+set {_menu} to eye location of player ^^^vector(0, 0, 1.5)
+spawn particle flame at player ^^^vector(-0.5, 1.2, 2.0) count 15 speed 0.01
 
-# Смещение относительно позиции игрока или блока в прицеле
-teleport player to player's location ~~vector(0.0, 5.0, 0.0)
-spawn particle flame at location of targeted block ~~vector(0.0, 1.0, 0.0) count 25 speed 0.02
-set block at ~~vector(0, -1, 0) to gold_block`,
-    since: "0.3.10", related: ["eff-teleport","eff-spawn","eff-set-block","eff-velocity","expr-targeted-block","expr-tool"]
+# 2. Пресет in front of / behind + facing (v1.3.2)
+create world screen "hud_3d" in front of player distance 1.8 facing player size 2x1.2:
+	text "&bПанель перед глазами!" at 0 0 anchor center shadow
+
+spawn entity zombie in front of player distance 4 facing player
+spawn colored light torch_1 in front of player distance 2 color #FFAA33 radius 10
+teleport player behind targeted entity distance 1.5 facing targeted entity`,
+      en: `# 1. Local look-relative vector ^^^vector(side, up, forward) — works in every direction!
+set {_menu} to eye location of player ^^^vector(0, 0, 1.5)
+spawn particle flame at player ^^^vector(-0.5, 1.2, 2.0) count 15 speed 0.01
+
+# 2. Universal in front of / behind + facing presets (v1.3.2)
+create world screen "hud_3d" in front of player distance 1.8 facing player size 2x1.2:
+	text "&bPanel right in front of you!" at 0 0 anchor center shadow
+
+spawn entity zombie in front of player distance 4 facing player
+spawn colored light torch_1 in front of player distance 2 color #FFAA33 radius 10
+teleport player behind targeted entity distance 1.5 facing targeted entity`
+    },
+    since: "0.3.10", related: ["eff-teleport","screen-world-3d","eff-colored-light","eff-spawn-entity","eff-particle"]
   },
   {
     id: "expr-tool", category: "expressions",
@@ -4937,13 +4958,25 @@ command /stopanim:
       "Studio (F3 + ~) -> Player Animation"
     ],
     desc: {
-      ru: "Полноценный встроенный 3D-редактор анимаций модели игрока уровня Blockbench прямо внутри Студии ScriptCraft:\n• **Живой 3D-вьюпорт с Bendy-lib и видом от 1-го лица (`1P`)**: рендерит вашего персонажа со скином, вторым слоем, бронёй и предметами в руках; при установленных `PlayerAnimator` + `Bendy-lib` показывает плавный изгиб конечностей в реальном времени, а кнопка **`1P`** включает настоящую перспективную камеру от первого лица из глаз игрока.\n• **Ортогональный 3D-Гизмо + 2 стрелки изгиба прямо на кости**: кликайте ЛКМ по частям тела на 3D-модели — в суставе отображаются строгие ортогональные оси **`X` (вправо), `Y` (строго вверх), `Z` (вперёд)** для **Поворота (`R`)** и **Сдвига (`G`)**, а посередине каждой сгибаемой кости одновременно доступны **2 отдельные стрелки изгиба Bendy-lib** (`B` — угол изгиба, `D` — направление изгиба) без переключения режима!\n• **Отсоединяемые и настраиваемые панели**: левая панель («Скелет»), правая («Инспектор») и нижняя («Таймлайн») по умолчанию закреплены у краёв экрана, но каждую можно **свернуть/развернуть (`▾`/`▸`)**, **растянуть за края** или **отсоединить (`⧉`)** в плавающее окно любого размера и привязать обратно (`▣`). Все пропорции и позиции автоматически сохраняются у клиента.\n• **Многодорожечный таймлайн и 31 кривая Easing**: перемотка ползунка, выделение нескольких ключей рамкой мыши (**box-select**), сдвиг групп ключей по времени, переключение вида «Все кости / 8 каналов выбранной кости», живой график кривой (`INOUTSINE`, `OUTBACK`, `OUTELASTIC`, `OUTBOUNCE` и др.), цикл (`Loop` + `returnTick`).\n• **Тест в мире и мгновенная синхронизация**: кнопки **`▶ В игре`** и **`■ Стоп`** проверяют и останавливают анимацию на вашем персонаже вне меню; `Ctrl+S` сохраняет `.json` в `scriptcraft/resources/assets/<ns>/player_animation/<name>.json` и сразу рассылает ресурс всем игрокам.",
-      en: "Full-featured Blockbench-class 3D player animation editor built right into ScriptCraft Studio:\n• **Live 3D Viewport with Bendy-lib & True 1st-Person (`1P`)**: renders your character with skin layers, armor, and held items with real-time curved limb deformation, plus a true perspective first-person eye camera (`1P`).\n• **Orthogonal 3D Gizmo + 2 Direct Bend Arrows per Bone**: selecting any bone shows orthogonal **`X` (right), `Y` (up), `Z` (forward)** handles at the joint for **Rotate (`R`)** and **Move (`G`)**, plus **2 separate Bendy-lib arrows** (`B` bend angle, `D` bend direction) right at the mid-limb with no mode switching.\n• **Detachable, Resizable, Collapsible Docks**: Left (Skeleton), Right (Inspector), and Bottom (Timeline) panels are docked by default and can be resized, collapsed/expanded (`▾`/`▸`), or detached (`⧉`) into freely movable/resizable floating windows and re-docked (`▣`), with all proportions persisted client-side.\n• **Multi-Track Timeline & 31 Easing Curves**: playhead scrubbing, **marquee box-selection**, multi-keyframe retiming, Bones/Channels view toggle, live 2D easing curve graph, and loop (`returnTick`).\n• **In-World Test & Instant Sync**: **`▶ In-game`** and **`■ Stop`** test and stop the animation on your player outside the menu; `Ctrl+S` saves and hot-syncs `.json` to all online clients immediately."
+      ru: "Полноценный встроенный 3D-редактор анимаций модели игрока уровня Blockbench прямо внутри Студии ScriptCraft:\n• **Живой 3D-вьюпорт с Bendy-lib и видом от 1-го лица (`1P`)**: рендерит вашего персонажа со скином, вторым слоем, бронёй и предметами в руках; кнопка **`1P`** включает настоящую перспективную камеру от первого лица.\n• **Гизмо Поворота (`R`), Сдвига (`G`), Размера (`S`) + 2 стрелки изгиба (v1.3.2)**: кликайте по частям тела на 3D-модели — в суставе отображаются ортогональные оси `X`, `Y`, `Z`, плюс на каждой сгибаемой кости 2 отдельные стрелки `B`/`D`. В **v1.3.2** добавлен инструмент **Размер (`S`)** и каналы **`Scale X / Y / Z`** (`0.05..8.0`) для масштабирования любой части тела (голова, руки, торс, ноги или всё тело) с работой прямо в игре и от 1-го лица!\n• **Сглаживание `SMOOTH` (Catmull-Rom сплайн, v1.3.2)**: новая плавная кривая в списке Easing, строящая непрерывный кубический сплайн через соседние ключевые кадры без резких остановок (плюс 31 классическая кривая Easing).\n• **Автопереход на другую анимацию (`Transition to` + `Blend`, v1.3.2)**: в инспекторе можно выбрать следующую анимацию (например `intro` → `scriptcraft:idle`) и длительность плавного кроссфейда в тиках (`Blend: 6t`). После окончания `ONCE`-анимации персонаж автоматически и бесшовно перетекает в следующую — работает и в 3D-превью редактора, и в игре!\n• **Отсоединяемые панели, таймлайн и тест в мире**: сворачивание/отсоединение панелей, box-select ключей, кнопки **`▶ В игре`** / **`■ Стоп`** и `Ctrl+S` с мгновенной синхронизацией.",
+      en: "Full-featured Blockbench-class 3D player animation editor built right into ScriptCraft Studio:\n• **Live 3D Viewport with Bendy-lib & True 1st-Person (`1P`)**: renders your character with skin layers, armor, and held items, plus a true perspective first-person eye camera (`1P`).\n• **Rotate (`R`), Move (`G`), Scale (`S`) Gizmo + 2 Bend Arrows (v1.3.2)**: selecting any bone shows orthogonal `X`, `Y`, `Z` handles plus 2 separate Bendy-lib arrows (`B`/`D`). **v1.3.2** adds the **Scale (`S`)** tool and per-bone **`Scale X / Y / Z`** channels (`0.05..8.0`) to resize any body part (head, arms, torso, legs, or whole body) live in preview, in-world, and in 1st-person!\n• **`SMOOTH` Catmull-Rom Cubic Spline Easing (v1.3.2)**: new smooth spline easing curve in the Easing picker that flows seamlessly through neighboring keyframes with zero abrupt stops (alongside 31 classic Easing curves).\n• **Auto-Transition to Next Animation (`Transition to` + `Blend`, v1.3.2)**: pick a follow-up animation in the Inspector (e.g. `draw_sword` → `scriptcraft:combat_idle`) and crossfade duration in ticks (`Blend: 6t`). When a `ONCE` animation finishes, the player smoothly crossfades into the next animation — works in both Studio 3D preview and live gameplay!\n• **Detachable Docks, Timeline & In-World Test**: collapsible/floating panels, marquee box-selection, **`▶ In-game`** / **`■ Stop`** buttons, and `Ctrl+S` hot-sync."
     },
-    example: `# После сохранения анимации (Ctrl+S) во вкладке «Анимация игрока»
-# нажмите «→ В скрипт» — команда готова к запуску сразу в игре:
-command /slash:
-\tplay animation "scriptcraft:slash" on player for all players first person`,
+    example: {
+      ru: `# 1. В 3D-аниматоре выберите Easing "SMOOTH" для плавных движений
+#    и инструмент [S] Scale для изменения размера частей тела.
+# 2. В инспекторе укажите "Переход на анимацию: scriptcraft:combat_idle" и Blend: 8t.
+# 3. Сохраните (Ctrl+S) и запустите из скрипта — после конца draw_sword
+#    персонаж автоматически плавно перейдёт в combat_idle:
+command /ready:
+	play animation "scriptcraft:draw_sword" on player for all players first person`,
+      en: `# 1. In the 3D Animator, pick "SMOOTH" easing for spline motion
+#    and use [S] Scale to resize individual body parts.
+# 2. In the Inspector, set "Transition to: scriptcraft:combat_idle" with Blend: 8t.
+# 3. Save (Ctrl+S) and play from a script — once draw_sword ends,
+#    the player automatically crossfades into combat_idle:
+command /ready:
+	play animation "scriptcraft:draw_sword" on player for all players first person`
+    },
     since: "0.8.8", related: ["eff-player-animation", "studio-libs-and-colors", "screen-gui-builder"]
   },
   {
@@ -5616,8 +5649,8 @@ command /offnote <offline player> <text>:
       "<element> ... in_ms <ms> out_ms <ms> hover_ms <ms> anim_delay <ms> anim_amp <0.1..3.0> anim_ease ease_out|spring|smooth|bounce|linear"
     ],
     desc: {
-      ru: "Встроенный 60–240 FPS движок плавных UI-анимаций для любых элементов GUI (`open screen`), HUD (`create hud`) и живого предпросмотра в Studio GUI Editor (выпадающие селект-меню с мини-окном превью при наведении и поля таймингов). Работает и в **Vanilla**, и в **NanoVG**:\n• **`hover_anim`** — реакция на курсор (`scale`, `lift`, `slide_right`, `slide_left`, `slide_up`, `slide_down`, `glow`, `border_glow`, `shimmer`, `bounce`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — анимация появления (`fade`, `pop`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `zoom_in`, `zoom_out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x`, `expand_y`).\n• **`exit_anim`** — анимация вылета/исчезновения при закрытии экрана (`fade_out`, `shrink`, `fly_up`, `fly_down`, `fly_left`, `fly_right`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — фоновая анимация (`float`, `pulse`, `glow`, `shimmer`, `sway`, `breathe`, `spin`, `jitter`).\n• **`list_anim`** — перетекание и отклик строк `list` (`glide`, `accent_bar`, `wave`, `shimmer`, `pop`, `slide_indent`, `glow_row`).\n• **Тайминги и сглаживание (v1.2.3):** `in_ms` (появление, мс), `out_ms` (вылет, мс), `hover_ms` (переход наведения, мс), `anim_delay` (задержка старта, мс), `anim_amp` (сила/амплитуда `0.1..3.0`), `anim_ease` (`ease_out`, `spring`, `smooth`, `bounce`, `linear`).",
-      en: "Built-in 60–240 FPS UI animation engine for any GUI (`open screen`), HUD (`create hud`) element, and live preview in Studio GUI Editor (select dropdowns with a hover live-preview popup and editable timing fields). Works in both **Vanilla** and **NanoVG**:\n• **`hover_anim`** — cursor hover effects (`scale`, `lift`, `slide_right`, `slide_left`, `slide_up`, `slide_down`, `glow`, `border_glow`, `shimmer`, `bounce`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — open/enter animations (`fade`, `pop`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `zoom_in`, `zoom_out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x`, `expand_y`).\n• **`exit_anim`** — close/fly-out transitions (`fade_out`, `shrink`, `fly_up`, `fly_down`, `fly_left`, `fly_right`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — continuous loop effects (`float`, `pulse`, `glow`, `shimmer`, `sway`, `breathe`, `spin`, `jitter`).\n• **`list_anim`** — smooth `list` row transitions (`glide`, `accent_bar`, `wave`, `shimmer`, `pop`, `slide_indent`, `glow_row`).\n• **Timing & Easing (v1.2.3):** `in_ms` (enter duration), `out_ms` (exit duration), `hover_ms` (hover transition), `anim_delay` (start delay ms), `anim_amp` (strength multiplier `0.1..3.0`), `anim_ease` (`ease_out`, `spring`, `smooth`, `bounce`, `linear`)."
+      ru: "Встроенный 60–240 FPS движок плавных UI-анимаций для любых элементов GUI (`open screen`), HUD (`create hud`), 3D-экранов (`create world screen`) и живого предпросмотра в Studio GUI Editor. Работает и в **Vanilla**, и в **NanoVG** (в **v1.3.2** исправлены `shimmer`, `glow`, `flash`, `border_glow`, `underline`, `fade` и масштаб на всех типах элементов включая `text`, `item`, `slot`, `image`, `box` и 3D-модели):\n• **`hover_anim`** — реакция на курсор (`scale`, `lift`, `slide_right`, `slide_left`, `slide_up`, `slide_down`, `glow`, `border_glow`, `shimmer`, `bounce`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — анимация появления (`fade`, `pop`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `zoom_in`, `zoom_out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x`, `expand_y`).\n• **`exit_anim`** — анимация вылета/исчезновения при закрытии экрана (`fade_out`, `shrink`, `fly_up`, `fly_down`, `fly_left`, `fly_right`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — фоновая анимация (`float`, `pulse`, `glow`, `shimmer`, `sway`, `breathe`, `spin`, `jitter`).\n• **`list_anim`** — перетекание и отклик строк `list` (`glide`, `accent_bar`, `wave`, `shimmer`, `pop`, `slide_indent`, `glow_row`).\n• **Тайминги и сглаживание:** `in_ms`, `out_ms`, `hover_ms`, `anim_delay`, `anim_amp` (`0.1..3.0`), `anim_ease` (`ease_out`, `spring`, `smooth`, `bounce`, `linear`).",
+      en: "Built-in 60–240 FPS UI animation engine for any GUI (`open screen`), HUD (`create hud`), 3D World Screen (`create world screen`), and live preview in Studio GUI Editor. Works in both **Vanilla** and **NanoVG** (**v1.3.2** fixed `shimmer`, `glow`, `flash`, `border_glow`, `underline`, `fade`, and scaling across every element type including `text`, `item`, `slot`, `image`, `box`, and 3D models):\n• **`hover_anim`** — cursor hover effects (`scale`, `lift`, `slide_right`, `slide_left`, `slide_up`, `slide_down`, `glow`, `border_glow`, `shimmer`, `bounce`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — open/enter animations (`fade`, `pop`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `zoom_in`, `zoom_out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x`, `expand_y`).\n• **`exit_anim`** — close/fly-out transitions (`fade_out`, `shrink`, `fly_up`, `fly_down`, `fly_left`, `fly_right`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — continuous loop effects (`float`, `pulse`, `glow`, `shimmer`, `sway`, `breathe`, `spin`, `jitter`).\n• **`list_anim`** — smooth `list` row transitions (`glide`, `accent_bar`, `wave`, `shimmer`, `pop`, `slide_indent`, `glow_row`).\n• **Timing & Easing:** `in_ms`, `out_ms`, `hover_ms`, `anim_delay`, `anim_amp` (`0.1..3.0`), `anim_ease` (`ease_out`, `spring`, `smooth`, `bounce`, `linear`)."
     },
     example: `command /animdemo:
 	open screen "Анимации" to player:
@@ -6560,11 +6593,12 @@ command /gamemode <text>:
   {
     id: "screen-world-3d", category: "screen",
     name: {
-      ru: "Мировые интерактивные 3D-экраны (In-World NanoVG Surfaces)",
-      en: "In-World Interactive 3D Screens (In-World NanoVG Surfaces)"
+      ru: "Мировые интерактивные 3D-экраны и Голограммы",
+      en: "In-World Interactive 3D Screens & Holograms"
     },
     syntax: [
-      "create world screen \"<screen_id>\" at <X Y Z | targeted block | location | player> [in world <world_name>] [facing north|south|east|west|up|down] [yaw <deg>] [pitch <deg>] [size <W>x<H>] [resolution <RW>x<RH>] [distance <blocks>] [double_sided] [enter_anim <anim>] [idle_anim <anim>] [exit_anim <anim>]:\n\t<box / text / button / toggle / slider / list / bar / image / slot ...>",
+      "create world screen \"<screen_id>\" at <X Y Z | location | player> [facing <target|location|outward|north|south|east|west|up|down>] [yaw <deg>] [pitch <deg>] [size <W>x<H>] [resolution <RW>x<RH>] [distance <blocks>] [double_sided] [hologram [spin [speed]|billboard|vertical|off]] [billboard] [spin [speed]] [enter_anim <anim>] [idle_anim <anim>] [exit_anim <anim>]:\n\t<box / text / button / toggle / slider / list / bar / image / slot ...>",
+      "create world screen \"<screen_id>\" in front of|behind <target> [distance <N>] [facing <target|outward>] [size <W>x<H>] [hologram [spin [speed]|billboard|vertical]]:\n\t<elements ...>",
       "update world screen \"<screen_id>\":\n\t<elements ...>",
       "set text of world screen \"<screen_id>\" element \"<id>\" to <expr>",
       "set value of world screen \"<screen_id>\" element \"<id>\" to <expr>",
@@ -6573,44 +6607,46 @@ command /gamemode <text>:
       "remove world screen \"<screen_id>\"   |   clear all world screens"
     ],
     desc: {
-      ru: "Отрисовывает полноценные сглаженные NanoVG/GUI панели (`box`, `text`, `button`, `toggle`, `slider`, `list`, `bar`, `image`, `slot`, `input`, `entity` с поддержкой `hover_anim`, `idle_anim` и общих анимаций всего экрана `enter_anim`/`idle_anim`/`exit_anim`) прямо на 3D-плоскостях в игровом мире без блокировки мыши! Полностью поддерживаются в визуальном **GUI/HUD-редакторе Studio** (кнопка `+ 3D`, переключение `GUI | HUD | 3D` и клонирование любого экрана кнопкой `⧉ Клон в 3D` с сохранением всех элементов и кликов):\n• **Точная проекция луча без мерцания**: движок пересекает вектор взгляда игрока с повёрнутой 3D-плоскостью (`yaw`/`pitch` или `facing`), отображает лазерный курсор и рисует все слои без Z-fighting.\n• **Полная интерактивность**: клики по `button`, `toggle`, `slider`, строкам `list` и кликабельным `text`/`image`/`slot` выполняют `run \"/cmd\"` / `run fn()`, синхронизируют контролы всем игрокам вокруг и вызывают `on world screen click` + `on gui click` + `on gui change`.",
-      en: "Renders crisp NanoVG/GUI panels (`box`, `text`, `button`, `toggle`, `slider`, `list`, `bar`, `image`, `slot`, `input`, `entity` with `hover_anim`, `idle_anim`, and whole-screen `enter_anim`/`idle_anim`/`exit_anim`) directly onto 3D planes in the world without locking player movement! Fully supported inside the **Studio GUI/HUD Editor** (`+ 3D` button, `GUI | HUD | 3D` mode switcher, and 1-click `⧉ Clone 3D` to project any GUI screen into 3D with all elements and interactions):\n• **Flicker-Free 3D Ray-Plane Projection**: intersects the player's view ray with the rotated 3D quad (`yaw`/`pitch` or `facing`), projects a laser cursor dot, and renders all layers with zero Z-fighting.\n• **Full Interactivity & Sync**: clicking `button`, `toggle`, `slider`, `list` rows, or clickable `text`/`image`/`slot` executes `run \"/cmd\"` / `run fn()`, syncs state to all nearby clients, and fires `on world screen click` + `on gui click` + `on gui change`."
+      ru: "Отрисовывает полноценные интерактивные GUI/NanoVG панели прямо в 3D-мире без блокировки мыши! Полностью поддерживаются в **Studio GUI/HUD Editor** (`+ 3D`, `GUI | HUD | 3D`, `⧉ Клон в 3D` и настройки режима голограммы).\n• **Спавн перед игроком в 1 строку (v1.3.2)**: `in front of <цель> [distance N] facing <цель>` (или `^^^vector(...)`) автоматически размещает экран прямо перед лицом игрока и разворачивает лицевой стороной к нему в любом направлении мира!\n• **Режим голограммы (v1.3.2)**:\n  — `hologram` или `hologram spin [скорость]` / `spin [скорость]` — 3D-экран плавно вращается сам на месте (по умолчанию `45°/сек`, автоматически двусторонний);\n  — `billboard` или `hologram billboard` — всегда поворачивается лицом к камере игрока (yaw + pitch);\n  — `hologram vertical` — поворачивается к игроку только по горизонтали (yaw), оставаясь вертикальным.\n• **Точная проекция луча и полная интерактивность**: клики и наведение работают даже на вращающемся экране-голограмме, выполняют `run` и вызывают `on world screen click`.",
+      en: "Renders interactive GUI/NanoVG panels directly onto 3D planes in world space without locking player movement! Fully editable in the **Studio GUI/HUD Editor** (`+ 3D`, `GUI | HUD | 3D`, `⧉ Clone 3D`, and Hologram mode controls).\n• **1-Line Spawn In Front of Player (v1.3.2)**: `in front of <target> [distance N] facing <target>` (or `^^^vector(...)`) spawns the screen right in front of the player's eyes facing them in every compass direction!\n• **Hologram Mode (v1.3.2)**:\n  — `hologram` or `hologram spin [speed]` / `spin [speed]` — spins continuously in place (default `45°/s`, automatically double-sided);\n  — `billboard` or `hologram billboard` — always faces the viewer's camera (full yaw + pitch);\n  — `hologram vertical` — faces the viewer horizontally (yaw only) while staying upright.\n• **Accurate Ray-Plane Interaction**: laser cursor, hover animations, and clicks work seamlessly even while spinning or billboarding, firing `run` actions and `on world screen click`."
     },
     example: {
-      ru: `# Интерактивный 3D-терминал шлюза прямо на стене в мире
-command /spawn_terminal:
-	set {_pos} to location of player ~~ vector(0, 1.8, 3)
-	create world screen "airlock_panel" at {_pos} yaw yaw of player size 3x2 resolution 360x240 distance 8 double_sided:
-		box at 0 0 size 340x220 anchor center color #DD0B1120 border #AA38BDF8 radius 12 layer 0
-		text "&b&lТЕРМИНАЛ ШЛЮЗА #04" at 0 16 anchor top align center scale 1.2 shadow layer 2
-		text "&7Статус: &aШлюз герметичен" at 0 38 anchor top align center id "lbl_state" layer 2
-		button "&aОткрыть гермоворота" at -76 6 size 140x28 anchor center bg #FF0284C7 radius 6 hover_anim lift id "btn_open" layer 2
-		toggle "Аварийная тревога" value false at 76 6 size 140x28 anchor center id "tgl_alarm" layer 2
-		button "&cУдалить экран" at 0 -16 size 140x24 anchor bottom bg #FF991B1B radius 6 id "btn_del" layer 2
+      ru: `# 1. 3D-меню прямо перед лицом игрока (работает во все стороны света!)
+command /quick_panel:
+	create world screen "panel_%player%" in front of player distance 1.6 facing player size 2.2x1.4 resolution 320x200 distance 6:
+		box at 0 0 size 300x180 anchor center color #DD0B1120 border #AA38BDF8 radius 12 design nanovg
+		text "&b&lБЫСТРАЯ ПАНЕЛЬ" at 0 18 anchor top align center shadow
+		button "&aОткрыть ворота" at 0 6 size 160x28 anchor center color #FF0284C7 design nanovg hover_anim shimmer id "btn_open"
+		button "&cЗакрыть" at 0 -16 size 110x22 anchor bottom color #FF991B1B design nanovg id "btn_del"
 
-on world screen click "airlock_panel":
-	if "%element%" is "btn_open":
-		set text of world screen "airlock_panel" element "lbl_state" to "&eОткрыто игроком %player%!"
-	if "%element%" is "btn_del":
-		remove world screen "airlock_panel"`,
-      en: `# Interactive 3D airlock terminal projected directly in world space
-command /spawn_terminal:
-	set {_pos} to location of player ~~ vector(0, 1.8, 3)
-	create world screen "airlock_panel" at {_pos} yaw yaw of player size 3x2 resolution 360x240 distance 8 double_sided:
-		box at 0 0 size 340x220 anchor center color #DD0B1120 border #AA38BDF8 radius 12 layer 0
-		text "&b&lAIRLOCK TERMINAL #04" at 0 16 anchor top align center scale 1.2 shadow layer 2
-		text "&7Status: &aSealed" at 0 38 anchor top align center id "lbl_state" layer 2
-		button "&aOpen Blast Doors" at -76 6 size 140x28 anchor center bg #FF0284C7 radius 6 hover_anim lift id "btn_open" layer 2
-		toggle "Red Alert" value false at 76 6 size 140x28 anchor center id "tgl_alarm" layer 2
-		button "&cRemove Screen" at 0 -16 size 140x24 anchor bottom bg #FF991B1B radius 6 id "btn_del" layer 2
+# 2. Вращающаяся 3D-голограмма в центре зала (самостоятельно крутится на месте)
+command /spawn_holo:
+	create world screen "lobby_holo" in front of player distance 3.0 size 2.4x1.4 hologram spin 40:
+		box at 0 0 size 280x160 anchor center color #BB0F172A border #FF38BDF8 radius 12 design nanovg
+		text "&e&l★ ДОБРО ПОЖАЛОВАТЬ ★" at 0 0 anchor center scale 1.3 shadow idle_anim float
 
-on world screen click "airlock_panel":
-	if "%element%" is "btn_open":
-		set text of world screen "airlock_panel" element "lbl_state" to "&eOpened by %player%!"
+on world screen click:
 	if "%element%" is "btn_del":
-		remove world screen "airlock_panel"`
+		remove world screen "%screen%"`,
+      en: `# 1. 3D menu right in front of the player's face (works in every direction!)
+command /quick_panel:
+	create world screen "panel_%player%" in front of player distance 1.6 facing player size 2.2x1.4 resolution 320x200 distance 6:
+		box at 0 0 size 300x180 anchor center color #DD0B1120 border #AA38BDF8 radius 12 design nanovg
+		text "&b&lQUICK PANEL" at 0 18 anchor top align center shadow
+		button "&aOpen Gate" at 0 6 size 160x28 anchor center color #FF0284C7 design nanovg hover_anim shimmer id "btn_open"
+		button "&cClose" at 0 -16 size 110x22 anchor bottom color #FF991B1B design nanovg id "btn_del"
+
+# 2. Self-spinning 3D hologram screen in the center of a hall
+command /spawn_holo:
+	create world screen "lobby_holo" in front of player distance 3.0 size 2.4x1.4 hologram spin 40:
+		box at 0 0 size 280x160 anchor center color #BB0F172A border #FF38BDF8 radius 12 design nanovg
+		text "&e&l★ WELCOME ★" at 0 0 anchor center scale 1.3 shadow idle_anim float
+
+on world screen click:
+	if "%element%" is "btn_del":
+		remove world screen "%screen%"`
     },
-    since: "1.2.6", related: ["event-world-screen-click", "eff-open-screen", "cond-v126-checks"]
+    since: "1.2.6", related: ["event-world-screen-click", "eff-open-screen", "expr-location", "cond-v126-checks"]
   },
   {
     id: "event-world-screen-click", category: "events",

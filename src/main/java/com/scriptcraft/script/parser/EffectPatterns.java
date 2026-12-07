@@ -423,6 +423,18 @@ final class EffectPatterns {
         rule("give %target% %piece%", c -> new Effects.GiveExpr(c.target(0), c.exprValue(1), null));
         rule("teleport|tp %target% to world spawn", c -> new Effects.TeleportSpawn(c.target(0), true));
         rule("teleport|tp %target% to spawn", c -> new Effects.TeleportSpawn(c.target(0), false));
+        rule("teleport|tp %entity% in front of %entity% distance|by %expr%",
+                c -> new Effects.TeleportToLocation(c.entity(0),
+                        new Expression.RelativeFrontLocation(c.entity(1), null, c.expr(2), false, false)));
+        rule("teleport|tp %entity% in front of %entity%",
+                c -> new Effects.TeleportToLocation(c.entity(0),
+                        new Expression.RelativeFrontLocation(c.entity(1), null, null, false, false)));
+        rule("teleport|tp %entity% behind %entity% distance|by %expr%",
+                c -> new Effects.TeleportToLocation(c.entity(0),
+                        new Expression.RelativeFrontLocation(c.entity(1), null, c.expr(2), true, false)));
+        rule("teleport|tp %entity% behind %entity%",
+                c -> new Effects.TeleportToLocation(c.entity(0),
+                        new Expression.RelativeFrontLocation(c.entity(1), null, null, true, false)));
         rule("teleport|tp %entity% to %num% %num% %num%",
                 c -> new Effects.TeleportToPos(c.entity(0), c.num(1), c.num(2), c.num(3)));
         rule("teleport|tp %entity% to %entity%", c -> new Effects.TeleportToPlayer(c.entity(0), c.entity(1)));
@@ -454,6 +466,26 @@ final class EffectPatterns {
         rule("set block at %num% %num% %num% to %expr%",
                 c -> new Effects.SetBlock(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(3)));
 
+        rule("set block in front of %target% distance|by %piece% to %piece% with properties|state %piece% and nbt %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null,
+                        new Expression.RelativeFrontLocation(new EntityTarget.Players(c.target(0)), null, c.exprValue(1), false, true),
+                        c.exprValue(2), c.exprValue(3), c.exprValue(4)));
+        rule("set block in front of %target% distance|by %piece% to %expr%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null,
+                        new Expression.RelativeFrontLocation(new EntityTarget.Players(c.target(0)), null, c.exprValue(1), false, true),
+                        c.expr(2)));
+        rule("set block in front of %target% to %expr%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null,
+                        new Expression.RelativeFrontLocation(new EntityTarget.Players(c.target(0)), null, null, false, true),
+                        c.expr(1)));
+        rule("set block behind %target% distance|by %piece% to %expr%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null,
+                        new Expression.RelativeFrontLocation(new EntityTarget.Players(c.target(0)), null, c.exprValue(1), true, true),
+                        c.expr(2)));
+        rule("set block behind %target% to %expr%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null,
+                        new Expression.RelativeFrontLocation(new EntityTarget.Players(c.target(0)), null, null, true, true),
+                        c.expr(1)));
         rule("set block at %piece% to %piece% with properties|state %piece% and nbt %piece%",
                 c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1), c.exprValue(2), c.exprValue(3)));
         rule("set block at %piece% to %piece% with properties|state %piece%",
@@ -833,7 +865,7 @@ final class EffectPatterns {
         rule("enchant slot %piece% of %target% with %expr%",
                 c -> new Effects.EnchantItem(c.target(1), c.exprValue(0), false, false, c.expr(2), null));
 
-        // --- 3D-голограммы (TextDisplay 1.20.1)
+        // --- 3D-голограммы (TextDisplay 1.20.1) — с поддержкой at | in front of | behind
         rule("create hologram %piece% text %piece% at %num% %num% %num% scale %piece% billboard %word%",
                 c -> new Effects.HologramAction("create", c.exprValue(0), c.exprValue(1), null, null,
                         c.num(2), c.num(3), c.num(4), c.exprValue(5), c.raw(6).value()));
@@ -843,6 +875,30 @@ final class EffectPatterns {
         rule("create hologram %piece% text %piece% at %num% %num% %num%",
                 c -> new Effects.HologramAction("create", c.exprValue(0), c.exprValue(1), null, null,
                         c.num(2), c.num(3), c.num(4), null, "center"));
+        rule("create hologram %piece% text %piece% in front of %target% distance|by %piece% scale %piece% billboard %word%",
+                c -> new Effects.HologramAction("create", c.exprValue(0), c.exprValue(1),
+                        new Expression.RelativeFrontLocation(new EntityTarget.Players(c.target(2)), null, c.exprValue(3), false, true), null,
+                        null, null, null, c.exprValue(4), c.raw(5).value()));
+        rule("create hologram %piece% text %piece% in front of %target% distance|by %piece% scale %expr%",
+                c -> new Effects.HologramAction("create", c.exprValue(0), c.exprValue(1),
+                        new Expression.RelativeFrontLocation(new EntityTarget.Players(c.target(2)), null, c.exprValue(3), false, true), null,
+                        null, null, null, c.expr(4), "center"));
+        rule("create hologram %piece% text %piece% in front of %target% distance|by %expr%",
+                c -> new Effects.HologramAction("create", c.exprValue(0), c.exprValue(1),
+                        new Expression.RelativeFrontLocation(new EntityTarget.Players(c.target(2)), null, c.expr(3), false, true), null,
+                        null, null, null, null, "center"));
+        rule("create hologram %piece% text %piece% in front of %target% scale %piece% billboard %word%",
+                c -> new Effects.HologramAction("create", c.exprValue(0), c.exprValue(1),
+                        new Expression.RelativeFrontLocation(new EntityTarget.Players(c.target(2)), null, null, false, true), null,
+                        null, null, null, c.exprValue(3), c.raw(4).value()));
+        rule("create hologram %piece% text %piece% in front of %target% scale %expr%",
+                c -> new Effects.HologramAction("create", c.exprValue(0), c.exprValue(1),
+                        new Expression.RelativeFrontLocation(new EntityTarget.Players(c.target(2)), null, null, false, true), null,
+                        null, null, null, c.expr(3), "center"));
+        rule("create hologram %piece% text %piece% in front of %target%",
+                c -> new Effects.HologramAction("create", c.exprValue(0), c.exprValue(1),
+                        new Expression.RelativeFrontLocation(new EntityTarget.Players(c.target(2)), null, null, false, true), null,
+                        null, null, null, null, "center"));
         rule("create hologram %piece% text %piece% at %target% scale %piece% billboard %word%",
                 c -> new Effects.HologramAction("create", c.exprValue(0), c.exprValue(1), null, c.target(2),
                         null, null, null, c.exprValue(3), c.raw(4).value()));
@@ -1372,6 +1428,13 @@ final class EffectPatterns {
         int srcStart;
         if (mode.equals("at")) {
             srcStart = modeIdx + 1;
+        } else if (mode.equals("in") && modeIdx + 2 < tokens.size()
+                && !tokens.get(modeIdx + 1).quoted() && tokens.get(modeIdx + 1).value().equalsIgnoreCase("front")
+                && !tokens.get(modeIdx + 2).quoted() && tokens.get(modeIdx + 2).value().equalsIgnoreCase("of")) {
+            // spawn colored light "lamp" in front of player [distance 1.5] color #FF3366
+            srcStart = modeIdx;
+        } else if (mode.equals("behind")) {
+            srcStart = modeIdx;
         } else if (mode.equals("following") || mode.equals("from")) {
             follow = true;
             srcStart = modeIdx + 1;
@@ -1563,8 +1626,13 @@ final class EffectPatterns {
             srcStart = 5;
         } else if (mode.equals("at")) {
             srcStart = 4;
+        } else if ((mode.equals("in") && modStart > 5
+                && !tokens.get(4).quoted() && tokens.get(4).value().equalsIgnoreCase("front")
+                && !tokens.get(5).quoted() && tokens.get(5).value().equalsIgnoreCase("of"))
+                || mode.equals("behind")) {
+            srcStart = 3;
         } else {
-            throw new ParseException("после play sound <id> ожидается to / at / from / following / attached to");
+            throw new ParseException("после play sound <id> ожидается to / at / in front of / behind / from / following / attached to");
         }
         if (srcStart >= modStart) {
             throw new ParseException("укажите источник звука после '" + mode + "'");

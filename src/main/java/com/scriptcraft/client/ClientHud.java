@@ -478,19 +478,22 @@ public final class ClientHud {
                 graphics.pose().pushPose();
                 graphics.pose().translate(grpDx, grpDy, z);
                 Layout l = el.layout();
-                int ew = Math.max(1, l.width());
-                int eh = Math.max(1, l.height());
-                int ex = l.anchor().resolveX(hudVw, ew, l.x());
-                int ey = l.anchor().resolveY(hudVh, eh, l.y());
-                if (Math.abs(extraScale - 1f) > 0.001f || Math.abs(extraRot) > 0.01f) {
+                int[] eb = ElementRenderer.elementBounds(mc.font, el, hudVw, hudVh);
+                int ex = eb[0];
+                int ey = eb[1];
+                int ew = eb[2];
+                int eh = eb[3];
+                float sx = extraScale * uiTr.scaleX();
+                float sy = extraScale * uiTr.scaleY();
+                if (Math.abs(sx - 1f) > 0.001f || Math.abs(sy - 1f) > 0.001f || Math.abs(extraRot) > 0.01f) {
                     float cx = ex + ew * 0.5f;
                     float cy = ey + eh * 0.5f;
                     graphics.pose().translate(cx, cy, 0f);
                     if (Math.abs(extraRot) > 0.01f) {
                         graphics.pose().mulPose(Axis.ZP.rotationDegrees(extraRot));
                     }
-                    if (Math.abs(extraScale - 1f) > 0.001f) {
-                        graphics.pose().scale(extraScale, extraScale, 1f);
+                    if (Math.abs(sx - 1f) > 0.001f || Math.abs(sy - 1f) > 0.001f) {
+                        graphics.pose().scale(sx, sy, 1f);
                     }
                     graphics.pose().translate(-cx, -cy, 0f);
                 }
@@ -503,7 +506,7 @@ public final class ClientHud {
                     ElementRenderer.render(graphics, mc.font, el, hudVw, hudVh, -1, -1);
                     if (!idleAnim.isEmpty()) {
                         UiAnimEngine.drawPostOverlay(graphics, "", idleAnim, ScreenMeta.isNanoVg(el),
-                                ex, ey, ew, eh, l.color(), uiTr, nowNs);
+                                ex, ey, ew, eh, l.color(), uiTr, nowNs, ElementRenderer.drawsItem(el));
                     }
                 } finally {
                     graphics.flush();

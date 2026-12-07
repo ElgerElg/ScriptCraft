@@ -497,83 +497,128 @@ public final class UiAnimEngine {
 
     public static void drawPostOverlay(GuiGraphics g, String hoverAnim, String idleAnim, boolean nanoVg,
                                        int x, int y, int w, int h, int color, Transform tr, long nowNs) {
+        drawPostOverlay(g, hoverAnim, idleAnim, nanoVg, x, y, w, h, color, tr, nowNs, false);
+    }
+
+    public static void drawPostOverlay(GuiGraphics g, String hoverAnim, String idleAnim, boolean nanoVg,
+                                       int x, int y, int w, int h, int color, Transform tr, long nowNs,
+                                       boolean draws3DOrItem) {
         if (tr == null || w <= 0 || h <= 0) return;
         int rgb = (color == 0 || color == 0xFFFFFFFF) ? 0x38BDF8 : (color & 0x00FFFFFF);
 
-        float glowA = 0f;
-        if ("glow".equals(hoverAnim) || "pulse".equals(hoverAnim) || "border_glow".equals(hoverAnim)) {
-            glowA = Math.max(glowA, tr.hoverT);
-        }
-        if ("glow".equals(idleAnim)) {
-            float pulse = 0.45f + 0.55f * (0.5f + 0.5f * (float) Math.sin(tr.idlePhase * 3.0));
-            glowA = Math.max(glowA, pulse);
-        }
-        if (glowA > 0.02f) {
-            boolean strongBorder = "border_glow".equals(hoverAnim);
-            int a = Math.min(255, Math.round(glowA * tr.alpha * (strongBorder ? 225f : 170f)));
-            if (nanoVg) {
-                NanoVgEngine.nvgStrokeRoundedRect(g, x - 1f, y - 1f, w + 2f, h + 2f,
-                        Math.min(6f, h * 0.35f), strongBorder ? 2.1f : 1.5f,
-                        (a << 24) | rgb, ((a / 2) << 24) | 0xFFFFFF);
-            } else {
+        // Поднимаем пост-оверлей чуть выше по Z (над текстом +0.03f и над 3D-предметами/сущностями +210f),
+        // чтобы shimmer / flash / glow / underline ВСЕГДА были видны поверх любых элементов!
+        g.pose().pushPose();
+        g.pose().translate(0f, 0f, draws3DOrItem ? 215.0f : 0.4f);
+        try {
+            float glowA = 0f;
+            if ("glow".equals(hoverAnim) || "pulse".equals(hoverAnim) || "border_glow".equals(hoverAnim)) {
+                glowA = Math.max(glowA, tr.hoverT);
+            }
+            if ("glow".equals(idleAnim)) {
+                float pulse = 0.45f + 0.55f * (0.5f + 0.5f * (float) Math.sin(tr.idlePhase * 3.0));
+                glowA = Math.max(glowA, pulse);
+            }
+            if (glowA > 0.02f) {
+                boolean strongBorder = "border_glow".equals(hoverAnim);
+                int a = Math.min(255, Math.round(glowA * tr.alpha * (strongBorder ? 225f : 170f)));
+                if (nanoVg) {
+                    NanoVgEngine.nvgStrokeRoundedRect(g, x - 1f, y - 1f, w + 2f, h + 2f,
+                            Math.min(6f, h * 0.35f), strongBorder ? 2.1f : 1.5f,
+                            (a << 24) | rgb, ((a / 2) << 24) | 0xFFFFFF);
+                } else {
+                    int c = (a << 24) | rgb;
+                    g.fill(x - 1, y - 1, x + w + 1, y, c);
+                    g.fill(x - 1, y + h, x + w + 1, y + h + 1, c);
+                    g.fill(x - 1, y, x, y + h, c);
+                    g.fill(x + w, y, x + w + 1, y + h, c);
+                }
+            }
+
+            if ("flash".equals(hoverAnim) && tr.hoverT > 0.05f) {
+                int fa = Math.min(180, Math.round(tr.hoverT * (1f - Math.abs(tr.hoverT - 0.5f)) * 120f * tr.alpha));
+                if (fa > 3) {
+                    g.fill(x, y, x + w, y + h, (fa << 24) | 0xFFFFFF);
+                }
+            }
+
+            if ("lift".equals(hoverAnim) && tr.hoverT > 0.05f) {
+                int sa = Math.min(140, Math.round(tr.hoverT * 95f * tr.alpha));
+                if (nanoVg) {
+                    NanoVgEngine.nvgFillRoundedSolid(g, x + 2f, y + h + 1f, Math.max(2f, w - 4f), 3f, 1.5f, sa << 24);
+                } else {
+                    g.fill(x + 2, y + h + 1, x + w - 2, y + h + 3, sa << 24);
+                }
+            }
+
+            if ("underline".equals(hoverAnim) && tr.hoverT > 0.02f) {
+                int lw = Math.max(2, Math.round(w * easeOutCubic(tr.hoverT)));
+                int lx = x + (w - lw) / 2;
+                int a = Math.min(255, Math.round(tr.hoverT * 235f * tr.alpha));
                 int c = (a << 24) | rgb;
-                g.fill(x - 1, y - 1, x + w + 1, y, c);
-                g.fill(x - 1, y + h, x + w + 1, y + h + 1, c);
-                g.fill(x - 1, y, x, y + h, c);
-                g.fill(x + w, y, x + w + 1, y + h, c);
+                if (nanoVg) {
+                    NanoVgEngine.nvgFillRoundedSolid(g, lx, y + h - 1.5f, lw, 2f, 1f, c);
+                } else {
+                    g.fill(lx, y + h - 1, lx + lw, y + h + 1, c);
+                }
             }
-        }
 
-        if ("flash".equals(hoverAnim) && tr.hoverT > 0.05f) {
-            int fa = Math.min(180, Math.round(tr.hoverT * (1f - Math.abs(tr.hoverT - 0.5f)) * 120f * tr.alpha));
-            if (fa > 3) {
-                g.fill(x, y, x + w, y + h, (fa << 24) | 0xFFFFFF);
+            if ("shimmer".equals(hoverAnim) && tr.hoverT > 0.1f) {
+                float cycle = ((nowNs / 1_000_000L) % 900L) / 900f;
+                if (cycle <= 0.72f) {
+                    drawShimmerSweep(g, x, y, w, h, cycle / 0.72f, tr.alpha * Math.min(1f, tr.hoverT * 1.4f));
+                }
+            } else if ("shimmer".equals(idleAnim)) {
+                float cycle = ((nowNs / 1_000_000L) % 2100L) / 2100f;
+                if (cycle <= 0.45f) {
+                    drawShimmerSweep(g, x, y, w, h, cycle / 0.45f, tr.alpha);
+                }
             }
-        }
-
-        if ("lift".equals(hoverAnim) && tr.hoverT > 0.05f) {
-            int sa = Math.min(140, Math.round(tr.hoverT * 95f * tr.alpha));
-            if (nanoVg) {
-                NanoVgEngine.nvgFillRoundedSolid(g, x + 2f, y + h + 1f, Math.max(2f, w - 4f), 3f, 1.5f, sa << 24);
-            } else {
-                g.fill(x + 2, y + h + 1, x + w - 2, y + h + 3, sa << 24);
-            }
-        }
-
-        if ("underline".equals(hoverAnim) && tr.hoverT > 0.02f) {
-            int lw = Math.max(2, Math.round(w * easeOutCubic(tr.hoverT)));
-            int lx = x + (w - lw) / 2;
-            int a = Math.min(255, Math.round(tr.hoverT * 235f * tr.alpha));
-            int c = (a << 24) | rgb;
-            if (nanoVg) {
-                NanoVgEngine.nvgFillRoundedSolid(g, lx, y + h - 1.5f, lw, 2f, 1f, c);
-            } else {
-                g.fill(lx, y + h - 1, lx + lw, y + h + 1, c);
-            }
-        }
-
-        if ("shimmer".equals(hoverAnim) && tr.hoverT > 0.1f) {
-            float cycle = ((nowNs / 1_000_000L) % 900L) / 900f;
-            if (cycle <= 0.72f) {
-                drawShimmerSweep(g, x, y, w, h, cycle / 0.72f);
-            }
-        } else if ("shimmer".equals(idleAnim)) {
-            float cycle = ((nowNs / 1_000_000L) % 2100L) / 2100f;
-            if (cycle <= 0.42f) {
-                drawShimmerSweep(g, x, y, w, h, cycle / 0.42f);
-            }
+        } finally {
+            g.pose().popPose();
         }
     }
 
     public static void drawShimmerSweep(GuiGraphics g, int x, int y, int w, int h, float progress01) {
-        if (w <= 6 || h <= 4 || progress01 < 0f || progress01 > 1f) return;
-        g.enableScissor(x, y, x + w, y + h);
-        int bandW = Math.max(8, Math.min(26, w / 3));
+        drawShimmerSweep(g, x, y, w, h, progress01, 1.0f);
+    }
+
+    /**
+     * Рисует плавный световой блик {@code shimmer} без {@code enableScissor} —
+     * отсекая полосы математически в локальных координатах {@code [x, x + w]}.
+     * Благодаря этому shimmer безупречно работает на масштабированном холсте GUI-редактора,
+     * в HUD, в авто-масштабируемых экранах, при повороте элемента и на 3D World Screens!
+     */
+    public static void drawShimmerSweep(GuiGraphics g, int x, int y, int w, int h, float progress01, float alphaMul) {
+        if (w <= 3 || h <= 3 || progress01 < 0f || progress01 > 1f || alphaMul <= 0.02f) return;
+        int minX = x;
+        int maxX = x + w;
+        int bandW = Math.max(8, Math.min(34, w / 2));
         int sx = x - bandW + Math.round((w + bandW * 2) * progress01);
-        int mid = sx + bandW / 2;
-        g.fill(sx, y, mid, y + h, 0x1EFFFFFF);
-        g.fill(mid, y, sx + bandW, y + h, 0x36FFFFFF);
-        g.disableScissor();
+
+        // 3 мягкие полосы (край -> яркий центр -> край) — создают плавный световой градиент
+        int s1 = sx;
+        int s2 = sx + Math.max(2, bandW / 4);
+        int s3 = sx + Math.max(4, (bandW * 3) / 4);
+        int s4 = sx + bandW;
+
+        int edgeA = Math.min(255, Math.round(0x28 * alphaMul));
+        int coreA = Math.min(255, Math.round(0x5A * alphaMul));
+        if (edgeA > 2) {
+            fillClippedX(g, s1, y, s2, y + h, minX, maxX, (edgeA << 24) | 0xFFFFFF);
+            fillClippedX(g, s3, y, s4, y + h, minX, maxX, (edgeA << 24) | 0xFFFFFF);
+        }
+        if (coreA > 2) {
+            fillClippedX(g, s2, y, s3, y + h, minX, maxX, (coreA << 24) | 0xFFFFFF);
+        }
+    }
+
+    private static void fillClippedX(GuiGraphics g, int x1, int y1, int x2, int y2, int minX, int maxX, int color) {
+        int cx1 = Math.max(minX, x1);
+        int cx2 = Math.min(maxX, x2);
+        if (cx2 > cx1 && y2 > y1) {
+            g.fill(cx1, y1, cx2, y2, color);
+        }
     }
 
     public static ListGlideState updateListGlide(String listKey, int hoveredIdx,

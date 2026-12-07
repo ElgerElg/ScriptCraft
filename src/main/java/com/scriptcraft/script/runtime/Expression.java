@@ -406,12 +406,17 @@ public interface Expression {
     }
 
     /**
-     * Смещение локации на вектор: {@code <локация> ~~vector(dx, dy, dz)}, {@code <локация> ~vector(dx, dy, dz)}
-     * или {@code ~~vector(dx, dy, dz)} (без базовой локации берётся локация игрока из контекста).
+     * Смещение локации на мировой ({@code ~~vector(dx, dy, dz)}) или локальный по взгляду
+     * ({@code ^^^vector(вбок, вверх, вперёд)}) вектор.
+     * Без базовой локации берётся локация игрока из контекста.
      */
-    record LocationOffset(@Nullable Expression base, Expression vector, boolean subtract) implements Expression {
+    record LocationOffset(@Nullable Expression base, Expression vector, boolean subtract, boolean local) implements Expression {
         public LocationOffset(@Nullable Expression base, Expression vector) {
-            this(base, vector, false);
+            this(base, vector, false, false);
+        }
+
+        public LocationOffset(@Nullable Expression base, Expression vector, boolean subtract) {
+            this(base, vector, subtract, false);
         }
 
         @Override
@@ -427,7 +432,37 @@ public interface Expression {
             if (loc == null) {
                 return null;
             }
+            if (local) {
+                double[] worldDelta = localToWorldDelta(dx, dy, dz, loc.yaw(), loc.pitch());
+                return loc.offset(worldDelta[0], worldDelta[1], worldDelta[2]).encode();
+            }
             return loc.offset(dx, dy, dz).encode();
+        }
+
+        /**
+         * Аналог ванильных локальных координат {@code ^side ^up ^forward} в Minecraft:
+         * +X — влево от взгляда, +Y — локально вверх от взгляда, +Z — вперёд по лучу взгляда.
+         */
+        public static double[] localToWorldDelta(double side, double up, double forward, float yawDeg, float pitchDeg) {
+            double yawRad = Math.toRadians(yawDeg);
+            double pitchRad = Math.toRadians(pitchDeg);
+            double sinY = Math.sin(yawRad);
+            double cosY = Math.cos(yawRad);
+            double sinP = Math.sin(pitchRad);
+            double cosP = Math.cos(pitchRad);
+            double fx = -sinY * cosP;
+            double fy = -sinP;
+            double fz = cosY * cosP;
+            double ux = -sinY * sinP;
+            double uy = cosP;
+            double uz = cosY * sinP;
+            double lx = cosY;
+            double lz = sinY;
+            return new double[]{
+                    lx * side + ux * up + fx * forward,
+                    uy * up + fy * forward,
+                    lz * side + uz * up + fz * forward
+            };
         }
 
         @Nullable
@@ -503,6 +538,61 @@ public interface Expression {
             if (npc == null) return "";
             return new ScriptLocation(npc.level().dimension().location().toString(),
                     npc.getX(), npc.getY(), npc.getZ(), npc.getYRot(), npc.getXRot()).encode();
+        }
+    }
+
+    /**
+     * Локация перед или позади цели/сущности/локации:
+     * {@code in front of <цель> [distance|by N]} / {@code behind <цель> [distance|by N]}.
+     * Сохраняет yaw/pitch базовой цели, чтобы последующие действия и 3D-экраны сразу знали направление взгляда!
+     */
+    record RelativeFrontLocation(@Nullable EntityTarget entityTarget,
+                                 @Nullable Expression baseLocation,
+                                 @Nullable Expression distanceExpr,
+                                 boolean behind,
+                                 boolean eyeLevel) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            double dist = 1.5D;
+            if (distanceExpr != null) {
+                Double d = toNumber(distanceExpr.evaluate(ctx));
+                if (d != null) {
+                    dist = d;
+                }
+            }
+            double signedForward = behind ? -dist : dist;
+            if (entityTarget != null) {
+                java.util.List<net.minecraft.world.entity.Entity> list = entityTarget.resolve(ctx);
+                if (!list.isEmpty()) {
+                    net.minecraft.world.entity.Entity e = list.get(0);
+                    double baseY = eyeLevel ? e.getEyeY() : e.getY();
+                    float yaw = e.getYRot();
+                    float pitch = eyeLevel ? e.getXRot() : 0.0f;
+                    double[] delta = LocationOffset.localToWorldDelta(0.0D, 0.0D, signedForward, yaw, pitch);
+                    return new ScriptLocation(
+                            e.level().dimension().location().toString(),
+                            e.getX() + delta[0],
+                            baseY + delta[1],
+                            e.getZ() + delta[2],
+                            yaw,
+                            pitch
+                    ).encode();
+                }
+            }
+            ScriptLocation base = LocationOffset.resolveBaseLocation(baseLocation, ctx);
+            if (base == null) {
+                return null;
+            }
+            float pitch = eyeLevel ? base.pitch() : 0.0f;
+            double[] delta = LocationOffset.localToWorldDelta(0.0D, 0.0D, signedForward, base.yaw(), pitch);
+            return new ScriptLocation(
+                    base.world(),
+                    base.x() + delta[0],
+                    base.y() + delta[1],
+                    base.z() + delta[2],
+                    base.yaw(),
+                    base.pitch()
+            ).encode();
         }
     }
 

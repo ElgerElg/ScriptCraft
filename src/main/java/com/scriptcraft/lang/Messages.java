@@ -379,6 +379,7 @@ public final class Messages {
         add("studio.anim.save", "Save", "Сохр.");
         add("studio.anim.tool.rot", "↻ Rotate", "↻ Поворот");
         add("studio.anim.tool.pos", "✥ Move", "✥ Сдвиг");
+        add("studio.anim.tool.scale", "⤢ Scale", "⤢ Размер");
         add("studio.anim.tool.bend", "⌒ Bend", "⌒ Изгиб");
         add("studio.anim.to_script", "→ .sc", "→ В скрипт");
         add("studio.anim.test_world", "▶ In-game", "▶ В игре");
@@ -395,6 +396,11 @@ public final class Messages {
         add("studio.anim.bone.litem", "Left Item", "Лев. предмет");
         add("studio.anim.sec.rot", "Rotation (°)", "Поворот (°)");
         add("studio.anim.sec.pos", "Position (px)", "Позиция (px)");
+        add("studio.anim.sec.scale", "Scale (×)", "Размер (×)");
+        add("studio.anim.next.label", "Transition to:", "Переход на анимацию:");
+        add("studio.anim.next.none", "— None —", "— Нет —");
+        add("studio.anim.tip.next", "Auto-transition into another animation (e.g. idle) when ONCE playback finishes", "Автопереход на другую анимацию (например idle) после окончания ONCE");
+        add("studio.anim.tip.next_fade", "Crossfade duration in ticks into the next animation", "Длительность плавного перехода (кроссфейда) в тиках");
         add("studio.anim.loop", "Loop", "Цикл");
         add("studio.anim.tl.bones", "Bones", "Кости");
         add("studio.anim.tl.channels", "Channels", "Каналы");
@@ -419,12 +425,12 @@ public final class Messages {
         add("studio.anim.tip.vis", "Show / hide bone in preview", "Показать / скрыть часть тела в превью");
         add("studio.anim.tip.insert_key", "Keyframe selected bone at playhead", "Поставить ключевой кадр выбранной кости");
         add("studio.anim.tip.reset_bone", "Reset bone to neutral (0) at playhead", "Сбросить кость в 0 на текущем кадре");
-        add("studio.anim.tip.ease", "Select interpolation curve (31 Easing functions)", "Выбрать кривую сглаживания (31 функция Ease)");
+        add("studio.anim.tip.ease", "Select interpolation curve (SMOOTH spline + 31 Easing curves)", "Выбрать кривую сглаживания (SMOOTH сплайн + 31 кривая Ease)");
         add("studio.anim.tip.loop", "Loop animation from endTick back to returnTick", "Зациклить анимацию с возвратом на кадр Ret");
         add("studio.anim.tip.scrub", "Drag left/right with mouse to scrub value smoothly", "Тяните мышкой влево/вправо для плавного изменения");
         add("studio.anim.tip.kftog", "Add or remove keyframe on this axis", "Добавить / удалить ключ на этой оси");
         add("studio.anim.tip.speed", "Cycle playback speed", "Скорость воспроизведения");
-        add("studio.anim.tip.tl_mode", "Switch between all bones view and 8 channels of selected bone", "Переключить вид: все кости / 8 каналов выбранной кости");
+        add("studio.anim.tip.tl_mode", "Switch between all bones view and channels of selected bone", "Переключить вид: все кости / каналы выбранной кости");
         add("studio.anim.saved", "&aSaved & synced animation &f%s", "&aАнимация &f%s &aсохранена и синхронизирована!");
         add("studio.anim.loaded", "&aOpened animation &f%s", "&aОткрыта анимация &f%s");
         add("studio.anim.load_err", "&cFailed to parse animation: %s", "&cНе удалось разобрать JSON анимации: %s");
