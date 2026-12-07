@@ -33,7 +33,6 @@ public final class ModPaths {
 
     /** Запасной список, если index.txt ещё не сгенерирован в IDE. */
     private static final List<String> FALLBACK_DEFAULTS = List.of(
-            "scripts/-welcome.sc",
             "scripts/-menu.sc",
             "scripts/-hud.sc",
             "scripts/-features.sc",
@@ -89,21 +88,11 @@ public final class ModPaths {
             "resources/assets/gecko/player_animation/carbine_reload.json",
             "resources/assets/gecko/sounds/plasma_shot.ogg",
             "resources/assets/gecko/sounds/terminal_boot.ogg",
-            "resources/assets/example/blockstates/ruby_block.json",
-            "resources/assets/example/models/block/ruby_block.json",
-            "resources/assets/example/models/item/ruby_block.json",
-            "resources/assets/example/models/item/ruby.json",
-            "resources/assets/example/textures/block/ruby_block.png",
-            "resources/assets/example/textures/item/ruby.png",
             "resources/assets/example/textures/gui/menu_banner.png",
             "resources/assets/example/textures/gui/bar_frame.png",
             "resources/assets/example/textures/gui/bar_fill_hp.png",
             "resources/assets/example/textures/gui/bar_fill_food.png",
-            "resources/assets/example/textures/gui/coin.png",
-            "resources/assets/example/lang/en_us.json",
-            "resources/assets/example/lang/ru_ru.json",
-            "resources/data/example/loot_tables/blocks/ruby_block.json",
-            "resources/data/minecraft/tags/blocks/mineable/pickaxe.json");
+            "resources/assets/example/textures/gui/coin.png");
 
     private ModPaths() {
     }

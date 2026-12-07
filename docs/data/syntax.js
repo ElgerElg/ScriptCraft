@@ -201,8 +201,8 @@ on chat:
       "on break block:"
     ],
     desc: {
-      ru: "Срабатывает, когда игрок ломает блок. Плейсхолдеры: `%block%` — id блока (`minecraft:diamond_ore`, `example:ruby_block`), `%x%`, `%y%`, `%z%` — целочисленные координаты блока. `cancel event` запрещает ломание.",
-      en: "Fires when a player breaks a block. Placeholders: `%block%` — block id (`minecraft:diamond_ore`, `example:ruby_block`), `%x%`, `%y%`, `%z%` — integer block coordinates. `cancel event` prevents breaking."
+      ru: "Срабатывает, когда игрок ломает блок. Плейсхолдеры: `%block%` — id блока (`minecraft:diamond_ore`, `mypack:crystal_block`), `%x%`, `%y%`, `%z%` — целочисленные координаты блока. `cancel event` запрещает ломание.",
+      en: "Fires when a player breaks a block. Placeholders: `%block%` — block id (`minecraft:diamond_ore`, `mypack:crystal_block`), `%x%`, `%y%`, `%z%` — integer block coordinates. `cancel event` prevents breaking."
     },
     example: `# Награда за добычу руды
 on break:
@@ -232,7 +232,7 @@ on break:
     },
     example: `# Эффект при установке кастомного блока
 on place:
-	if %block% is "example:ruby_block":
+	if %block% is "mypack:crystal_block":
 		play sound block.amethyst_block.place at %x% %y% %z%
 		spawn particle happy_villager at %x% %y% %z% count 12
 
@@ -811,12 +811,12 @@ command /mybag:
       "define block <namespace>:<id>:"
     ],
     desc: {
-      ru: "Регистрирует кастомный блок (и его предмет-блок) во вкладке ScriptCraft. Все свойства (необязательные):\n• `name:` — отображаемое имя (в кавычках).\n• `hardness:` — твёрдость/время ломания (по умолчанию `1.5`, камень `1.5`, обсидиан `50`).\n• `resistance:` — взрывоустойчивость (по умолчанию `6`).\n• `sound:` — звук шагов/ломания: `stone` (по умолчанию), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — уровень свечения `0`–`15` (по умолчанию `0`).\n• `requires_tool:` — `true` / `false` (нужен ли подходящий инструмент для дропа).\n• `facing:` — поворот при установке: `none` (`false`, `no` — без поворота), `horizontal` (`true`, `yes` — 4 стороны света, как печь), `all` (все 6 сторон, как раздатчик). Модель для поворота должна смотреть на север.\n• `render:` — режим отрисовки: `solid` (`opaque`, `cube` — обычный куб), `cutout` (`transparent`, `cutout_mipped` — прозрачные вырезы, как листва), `translucent` (`glass` — полупрозрачное стекло).\n• `model:` — путь к обычной JSON-модели блока (например `\"minecraft:block/oak_log\"` или `\"mymod:block/pillar\"`) либо к 3D `.geo.json` модели (GeckoLib).\n• `full:` — `true` / `false` (`false` не прячет грани соседних блоков под 3D-моделью).\n• **Формы, мульти-генерация, авто-хитбоксы, вращение, редстоун и хамелеоны (v1.2.0–1.2.2)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (авто-создание полублоков/ступенек/плит/панелей/клиньев из одного `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` и `auto_hitbox: true` (авто-хитбокс и многоблочная коллизия из `.geo.json` или обычной JSON-модели), `roll: true` (поворот по оси на 90° ПКМ в креативе), `redstone_power: 0..15` (отдача сигнала редстоуна), `dynamic: true` + `dynamic_click:` (динамические блоки-хамелеоны, перенимающие текстуры любого блока по ПКМ или из скрипта).\n• Физика: `friction:` скольжение `0`–`1` (камень `0.6`, лёд `0.98`), `speed:` множитель скорости ходьбы `0`–`8` (песок душ `0.4`), `jump:` множитель прыжка `0`–`2` (мёд `0.5`), `gravity:` `true`/`false` (падает как песок), `collision:` `true`/`false` (`false` — можно проходить насквозь), `flammable:` `true`/`false` или `burn:` и `spread:` (горючесть и распространение огня; доски: `burn: 5`, `spread: 20`; шерсть: `burn: 30`, `spread: 60`).\nДопустимые символы id: `a-z 0-9 _ . -`. Блок, объявленный до старта сервера, получает настоящий id (`example:ruby_block`); новый после `/sc reload` живёт во временном слоте `scriptcraft:dyn_block_N` до перезапуска.",
+      ru: "Регистрирует кастомный блок (и его предмет-блок) во вкладке ScriptCraft. Все свойства (необязательные):\n• `name:` — отображаемое имя (в кавычках).\n• `hardness:` — твёрдость/время ломания (по умолчанию `1.5`, камень `1.5`, обсидиан `50`).\n• `resistance:` — взрывоустойчивость (по умолчанию `6`).\n• `sound:` — звук шагов/ломания: `stone` (по умолчанию), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — уровень свечения `0`–`15` (по умолчанию `0`).\n• `requires_tool:` — `true` / `false` (нужен ли подходящий инструмент для дропа).\n• `facing:` — поворот при установке: `none` (`false`, `no` — без поворота), `horizontal` (`true`, `yes` — 4 стороны света, как печь), `all` (все 6 сторон, как раздатчик). Модель для поворота должна смотреть на север.\n• `render:` — режим отрисовки: `solid` (`opaque`, `cube` — обычный куб), `cutout` (`transparent`, `cutout_mipped` — прозрачные вырезы, как листва), `translucent` (`glass` — полупрозрачное стекло).\n• `model:` — путь к обычной JSON-модели блока (например `\"minecraft:block/oak_log\"` или `\"mymod:block/pillar\"`) либо к 3D `.geo.json` модели (GeckoLib).\n• `full:` — `true` / `false` (`false` не прячет грани соседних блоков под 3D-моделью).\n• **Формы, мульти-генерация, авто-хитбоксы, вращение, редстоун и хамелеоны (v1.2.0–1.2.2)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (авто-создание полублоков/ступенек/плит/панелей/клиньев из одного `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` и `auto_hitbox: true` (авто-хитбокс и многоблочная коллизия из `.geo.json` или обычной JSON-модели), `roll: true` (поворот по оси на 90° ПКМ в креативе), `redstone_power: 0..15` (отдача сигнала редстоуна), `dynamic: true` + `dynamic_click:` (динамические блоки-хамелеоны, перенимающие текстуры любого блока по ПКМ или из скрипта).\n• Физика: `friction:` скольжение `0`–`1` (камень `0.6`, лёд `0.98`), `speed:` множитель скорости ходьбы `0`–`8` (песок душ `0.4`), `jump:` множитель прыжка `0`–`2` (мёд `0.5`), `gravity:` `true`/`false` (падает как песок), `collision:` `true`/`false` (`false` — можно проходить насквозь), `flammable:` `true`/`false` или `burn:` и `spread:` (горючесть и распространение огня; доски: `burn: 5`, `spread: 20`; шерсть: `burn: 30`, `spread: 60`).\nДопустимые символы id: `a-z 0-9 _ . -`. Блок, объявленный до старта сервера, получает настоящий id (`mypack:crystal_block`); новый после `/sc reload` живёт во временном слоте `scriptcraft:dyn_block_N` до перезапуска.",
       en: "Registers a custom block (and its block item) in the ScriptCraft creative tab. All properties (optional):\n• `name:` — display name.\n• `hardness:` — break hardness (default `1.5`, obsidian `50`).\n• `resistance:` — blast resistance (default `6`).\n• `sound:` — sound group: `stone` (default), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — light emission `0`–`15` (default `0`).\n• `requires_tool:` — `true` / `false`.\n• `facing:` — placement rotation: `none` (`false`, `no`), `horizontal` (`true`, `yes` — 4 directions), `all` (6 directions). Rotating models must face north.\n• `render:` — render layer: `solid` (`opaque`, `cube`), `cutout` (`transparent`, `cutout_mipped`), `translucent` (`glass`).\n• `model:` — path to a standard JSON block model (e.g. `\"minecraft:block/oak_log\"` or `\"mymod:block/pillar\"`) or a 3D `.geo.json` model (GeckoLib).\n• `full:` — `true` / `false` (`false` avoids culling adjacent faces under 3D models).\n• **Shapes, Multi-Forms, Auto-Hitboxes, Axis Roll, Redstone & Dynamic Chameleons (v1.2.0–1.2.2)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (auto-generates slabs/stairs/vertical slabs/panes/slopes from one single `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` and `auto_hitbox: true` (automatic hitbox & multi-block collision from `.geo.json` or JSON block models), `roll: true` (90° creative axis rotation on RMB), `redstone_power: 0..15` (redstone signal output), `dynamic: true` + `dynamic_click:` (chameleon blocks that copy any block's textures on RMB or via script).\n• Physics: `friction:` `0`–`1` (stone `0.6`, ice `0.98`), `speed:` `0`–`8` (soul sand `0.4`), `jump:` `0`–`2` (honey `0.5`), `gravity:` `true`/`false`, `collision:` `true`/`false` (`false` = walk-through), `flammable:` `true`/`false` or `burn:` & `spread:` (planks `5`/`20`, wool `30`/`60`).\nValid id chars: `a-z 0-9 _ . -`. Startup blocks get real ids; blocks added on `/sc reload` use temporary slots `scriptcraft:dyn_block_N` until restart."
     },
     example: `# Твёрдый светящийся блок с поворотом по 4 сторонам
-define block ruby_block:
-	name: "Рубиновый блок"
+define block crystal_block:
+	name: "Кристальный блок"
 	hardness: 5
 	resistance: 6
 	sound: metal
@@ -827,8 +827,8 @@ define block ruby_block:
 	full: true
 
 # Прозрачный 3D-фонарь с поворотом во все 6 сторон
-define block ruby_lantern:
-	name: "Рубиновый фонарь"
+define block neon_lantern:
+	name: "Неоновый фонарь"
 	sound: glass
 	light: 15
 	facing: all
@@ -870,8 +870,8 @@ define block magic_wool:
       en: "Registers a custom item in the ScriptCraft creative tab. All properties:\n• `name:` — display name.\n• `type:` — item behaviour (with aliases):\n  — `item` (`normal`, `basic`) — plain item (default).\n  — `food` (`eat`, `edible`) — edible food.\n  — `drink` (`beverage`, `potion` — v1.2.0) — drinkable item with drinking animation & sound (`always_eat: true` by default).\n  — `spawn_egg` (`egg` — v1.2.0) — two-tone mob spawn egg (`spawn_entity:`, `egg_colors:`).\n  — `sword` — sword.\n  — `pickaxe` (`pick`) — pickaxe.\n  — `axe` — axe.\n  — `shovel` (`spade`) — shovel.\n  — `hoe` — hoe.\n  — `fishing_rod` (`fishing`, `rod`) — fishing rod.\n  — `shears` (`shear`, `scissors`) — shears.\n• `rarity:` — `common` (white, default), `uncommon` (yellow), `rare` (aqua), `epic` (light purple).\n• `stack_size:` — `1`–`64` (default `64`, `1` for tools).\n• `model:` — attach a standard JSON item model (e.g. `\"minecraft:item/diamond_sword\"` or `\"mymod:item/staff\"`) or a 3D `.geo.json` model.\n• `fire_resistant:` — `true` / `false` (survives lava/fire).\n• Food & Drink options (`food`, `drink`): `nutrition:` `0`–`20`, `saturation:` `0`–`2`, `always_eat:` `true`/`false`, plus (v1.2.0) `use_duration:` ticks, `return_item:` empty container item, `cooldown:` ticks, `heal:` instant HP heal, and `effects:` potion buffs (`\"speed 20 1, regeneration 5 0\"`).\n• RMB Hold (`hold: true`, v1.2.0): vanilla poses (`use_animation: bow|spyglass|spear|block|drink`) plus simultaneous **GeckoLib** (`hold_geo_animation` + `hold_geo_view: first_person|third_person|all`) and **PlayerAnimator** (`hold_player_animation` + `hold_player_view: third_person|first_person|all`) animations.\n• Tool options (`sword`, `pickaxe`, `axe`, `shovel`, `hoe`, `fishing_rod`, `shears`): `tier:` `wood` (`wooden`), `stone`, `iron` (default), `gold` (`golden`), `diamond`, `netherite`; `durability:` (`0` = unbreakable; defaults: wood `59`, stone `131`, iron `250`, gold `32`, diamond `1561`, netherite `2031`, fishing_rod `64`, shears `238`)."
     },
     example: `# Обычный предмет (валюта/артефакт)
-define item ruby:
-	name: "Рубин"
+define item energy_core:
+	name: "Энергетическое ядро"
 	type: item
 	stack_size: 64
 	rarity: rare
@@ -887,8 +887,8 @@ define item energy_bar:
 	rarity: uncommon
 
 # Инструмент (меч / кирка / топор / лопата / мотыга)
-define item ruby_pickaxe:
-	name: "Рубиновая кирка"
+define item plasma_pickaxe:
+	name: "Плазменная кирка"
 	type: pickaxe
 	tier: netherite
 	durability: 2500
@@ -3605,7 +3605,7 @@ show vanilla all for player`,
 /sc reload resources
 
 # Перезагрузить один конкретный скрипт
-/sc reload welcome`,
+/sc reload menu`,
     since: "0.1.0", related: ["cmd-list","cmd-disable"]
   },
   {
@@ -3619,11 +3619,11 @@ show vanilla all for player`,
       ru: "`disable` выгружает скрипт и переименовывает файл в `-имя.sc`; `enable` возвращает имя и загружает (срабатывает `on load:`). При `disable` срабатывает `on unload:`, а HUD-группы и спрятанные ванильные части этого скрипта убираются у всех игроков. Команды выключенного скрипта остаются в списке до перезапуска и отвечают «выключена».",
       en: "`disable` unloads the script and renames the file to `-name.sc`; `enable` renames it back and loads it (fires `on load:`). `disable` fires `on unload:` and removes this script's HUD groups and hidden vanilla parts for all players. Commands of a disabled script stay registered until restart and reply “disabled”."
     },
-    example: `# Выключить скрипт (переименует welcome.sc -> -welcome.sc и вызовет on unload)
-/sc disable welcome
+    example: `# Выключить скрипт (переименует menu.sc -> -menu.sc и вызовет on unload)
+/sc disable menu
 
 # Включить обратно (вызовет on load)
-/sc enable welcome`,
+/sc enable menu`,
     since: "0.1.0", related: ["cmd-reload","event-load","event-unload"]
   },
   {
@@ -3643,8 +3643,8 @@ show vanilla all for player`,
     name: { ru: "/sc ids", en: "/sc ids" },
     syntax: ["/sc ids"],
     desc: {
-      ru: "Показать id каждого `define`: «настоящий id» (зарегистрирован при запуске) или временный слот до перезапуска: `example:ruby_block -> scriptcraft:dyn_block_0`. Id слота виден в F3, нужен в датапаках из папки мира; в командах можно писать id скрипта — сервер подставит слот.",
-      en: "Show each `define`'s id: «real id» (registered at startup) or a temporary slot until a restart: `example:ruby_block -> scriptcraft:dyn_block_0`. A slot id shows in F3 and is needed in world datapacks; commands accept the script id — the server substitutes the slot."
+      ru: "Показать id каждого `define`: «настоящий id» (зарегистрирован при запуске) или временный слот до перезапуска: `mypack:crystal_block -> scriptcraft:dyn_block_0`. Id слота виден в F3, нужен в датапаках из папки мира; в командах можно писать id скрипта — сервер подставит слот.",
+      en: "Show each `define`'s id: «real id» (registered at startup) or a temporary slot until a restart: `mypack:crystal_block -> scriptcraft:dyn_block_0`. A slot id shows in F3 and is needed in world datapacks; commands accept the script id — the server substitutes the slot."
     },
     example: `# Показать реальные и динамические id всех define block / define item
 /sc ids`,
@@ -3655,12 +3655,12 @@ show vanilla all for player`,
     name: { ru: "/sc give", en: "/sc give" },
     syntax: ["/sc give <players> <id> [amount]"],
     desc: {
-      ru: "Выдать блок или предмет по id скрипта (`example:ruby_block`, короткий `ruby`) или любой обычный предмет. В отличие от ванильной `/give` (она с 0.1.8 тоже принимает `example:ruby_block`), понимает короткий id и подсказывает id скриптов при наборе. Полный инвентарь — предмет падает рядом.",
-      en: "Give a block or item by its script id (`example:ruby_block`, short `ruby`) or any regular item. Unlike vanilla `/give` (which also accepts `example:ruby_block` since 0.1.8), it understands short ids and suggests script ids while typing. Full inventory — the item drops nearby."
+      ru: "Выдать блок или предмет по id скрипта (`mypack:crystal_block`, короткий `energy_core`) или любой обычный предмет. В отличие от ванильной `/give` (она с 0.1.8 тоже принимает `mypack:crystal_block`), понимает короткий id и подсказывает id скриптов при наборе. Полный инвентарь — предмет падает рядом.",
+      en: "Give a block or item by its script id (`mypack:crystal_block`, short `energy_core`) or any regular item. Unlike vanilla `/give` (which also accepts `mypack:crystal_block` since 0.1.8), it understands short ids and suggests script ids while typing. Full inventory — the item drops nearby."
     },
     example: `# Выдать свой блок или предмет по полному или короткому id
-/sc give @s example:ruby_block 4
-/sc give @a ruby_pickaxe 1`,
+/sc give @s mypack:crystal_block 4
+/sc give @a plasma_pickaxe 1`,
     since: "0.1.7", related: ["cmd-ids","struct-define-block"]
   },
   {

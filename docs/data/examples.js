@@ -1,217 +1,15 @@
 /*
  * ScriptCraft — большие примеры для вкладки «Примеры».
  * Каждый пример: id, title {ru,en}, intro {ru,en}, blocks[] (lang: sc | json | toml | text), notes {ru[], en[]}, related[] (id из syntax.js).
- * Скрипты взяты из examples/scripts (welcome.sc, menu.sc, hud.sc, bag.sc, gecko.sc) — держите их в согласии.
+ * Скрипты взяты из examples/scripts (menu.sc, hud.sc, bag.sc, gecko.sc) — держите их в согласии.
  * Отступ в скриптах — Tab.
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.examples = [
   {
-    id: "welcome",
-    title: { ru: "Вход, эффекты и команды с аргументами", en: "Join, effects and commands with arguments" },
-    intro: { ru: "Вход, переменные, шанс и команда с аргументами. Копируется выключенным: /sc enable welcome.", en: "Join, variables, chance and a command with arguments. Copied disabled: /sc enable welcome." },
-    blocks: [
-      { lang: "sc", title: { ru: "scriptcraft/scripts/-welcome.sc", en: "scriptcraft/scripts/-welcome.sc" }, code: `# ==========================================================
-#  welcome.sc — вход, эффекты, переменные и команды с аргументами
-#  Копируется выключенным (-welcome.sc). Включить: /sc enable welcome
-#  Перезагрузка: /sc reload welcome. Выключить: /sc disable welcome
-#  Отступ — Tab. Один Tab равен четырём пробелам, пробелы тоже понимаются.
-# ==========================================================
-
-on join:
-	add 1 to {joins::%player%}
-	if {joins::%player%} is 1:
-		send "&aПривет, &e%player%&a! Ты здесь впервые." to player
-		set {coins::%player%} to 20
-		send "&7Стартовые &e20 монет&7. Магазин: &f/menu" to player
-	else:
-		send "&aС возвращением, &e%player%&a! Вход номер %{joins::%player%}%." to player
-	set {-online_since::%player%} to "сегодня"
-	broadcast "&7%player% зашёл (онлайн: %online%)"
-
-on quit:
-	broadcast "&7%player% вышел"
-
-# Хвост строки без списка аргументов попадает в %args%.
-command /bc:
-	permission: 2
-	aliases: broadcast
-	if "%args%" is "":
-		send "&cИспользование: /bc <текст объявления>" to player
-		stop
-	broadcast "&6[Объявление] &f%args%"
-
-# permission, aliases и executable by пишутся ПОД командой, не в заголовке.
-command /kit:
-	permission: 2
-	aliases: starter
-	give player diamond 3
-	give player bread 16
-	heal player
-	feed player
-	send "&6Стартовый набор выдан." to player
-
-command /buff:
-	permission: 2
-	aliases: boost
-	heal player
-	feed player
-	extinguish player
-	give player effect speed for 60 seconds level 2
-	give player effect night_vision for 120 seconds
-	play sound entity.player.levelup to player
-	send title "&6Бафф" with subtitle "&eСкорость и ночное зрение" to player
-	send action bar "&aЗдоровье и голод восстановлены" to player
-
-# Переключатель полёта для себя или указанного игрока.
-command /fly [player]:
-	permission: 2
-	if arg-1 is not set:
-		if player is flying:
-			set flying of player to false
-			send action bar "&7Полёт выключен" to player
-		else:
-			set flying of player to true
-			send action bar "&bПолёт включён" to player
-	else:
-		if arg-1 is flying:
-			set flying of arg-1 to false
-			send action bar "&7Полёт выключен" to arg-1
-			reply "&7Полёт выключен для &f%arg-1%"
-		else:
-			set flying of arg-1 to true
-			send action bar "&bПолёт включён" to arg-1
-			reply "&bПолёт включён для &f%arg-1%"
-
-# Смена режима игры: /gm <0|1|2|3> [игрок] (или s/c/a/sp).
-function SetPlayerGm(target: player, mode: text):
-	if mode is "0" or "s" or "survival":
-		set gamemode of target to survival
-		send action bar "&aРежим выживания" to target
-	else if mode is "1" or "c" or "creative":
-		set gamemode of target to creative
-		send action bar "&bТворческий режим" to target
-	else if mode is "2" or "a" or "adventure":
-		set gamemode of target to adventure
-		send action bar "&eРежим приключения" to target
-	else if mode is "3" or "sp" or "spectator":
-		set gamemode of target to spectator
-		send action bar "&7Режим наблюдателя" to target
-
-command /gm <text> [player]:
-	permission: 2
-	aliases: gamemode
-	if arg-1 is not "0" and arg-1 is not "1" and arg-1 is not "2" and arg-1 is not "3" and arg-1 is not "s" and arg-1 is not "c" and arg-1 is not "a" and arg-1 is not "sp" and arg-1 is not "survival" and arg-1 is not "creative" and arg-1 is not "adventure" and arg-1 is not "spectator":
-		send "&cИспользование: /gm <0|1|2|3> [игрок]" to player
-		stop
-	if arg-2 is not set:
-		SetPlayerGm(player, arg-1)
-	else:
-		SetPlayerGm(arg-2, arg-1)
-		reply "&aРежим игры для &f%arg-2% &aизменён."
-
-# Оба аргумента необязательны: /heal, /heal Steve, /heal Steve 10.
-command /heal [player] [integer]:
-	permission: 2
-	aliases: h
-	executable by: players and console
-	if arg-1 is not set:
-		heal player
-		feed player
-		send action bar "&aЗдоровье восстановлено" to player
-	else if arg-2 is not set:
-		heal arg-1
-		send action bar "&aТебя вылечил %player%" to arg-1
-		reply "&aВылечен %arg-1%"
-	else:
-		heal arg-1 by arg-2
-		send action bar "&aТебя лечит %player% (+%arg-2%)" to arg-1
-		reply "&aВылечен %arg-1% на %arg-2%"
-
-# Точка спавна и личный дом хранятся как полноценная локация (мир + координаты + поворот).
-command /setspawn:
-	permission: 2
-	set {spawn} to location of player
-	send "&aТочка спавна сохранена." to player
-
-command /spawn:
-	aliases: hub
-	if {spawn} is not set:
-		send "&cТочка спавна ещё не задана (/setspawn)." to player
-	else:
-		teleport player to {spawn}
-		send action bar "&aТелепортация на спавн" to player
-
-command /sethome:
-	aliases: sh
-	set {home::%player%} to location of player
-	send "&aДом сохранён!" to player
-
-command /home:
-	aliases: base
-	if {home::%player%} is not set:
-		send "&cСначала установите дом: /sethome" to player
-	else:
-		teleport player to {home::%player%}
-		send "&aТы дома." to player
-
-command /look:
-	if targeted player is set:
-		send "&eТы смотришь на &6%targeted%" to player
-		send action bar "&c%player% смотрит на тебя" to targeted player
-	else:
-		send "&7Перед тобой никого нет" to player
-
-command /gather:
-	permission: 2
-	teleport other players in radius 80 of player to player
-	loop all players:
-		send "&e%loop-player%, сбор у %player%" to loop-player
-	play sound entity.player.levelup to @a
-
-command /nearbuff:
-	permission: 2
-	give @a[distance=..10] effect regeneration for 10 seconds
-	send title "&aРегенерация" to @a[distance=..10]
-
-command /coins:
-	aliases: bal, balance
-	if {coins::%player%} is not set:
-		set {coins::%player%} to 0
-	send "&eМонет: &6%{coins::%player%}%" to player
-
-# chance of — случайная ветка. {-worked} живёт до перезапуска сервера.
-command /work:
-	aliases: job
-	if {-worked::%player%} is set:
-		send "&cТы уже работал. Отдых до перезапуска сервера." to player
-	else:
-		add 5 to {coins::%player%}
-		set {-worked::%player%} to true
-		chance of 25%:
-			add 5 to {coins::%player%}
-			send "&dПремия! Ещё +5." to player
-		send "&a+5 монет. Сейчас: &6%{coins::%player%}%" to player
-
-command /pay <player> <integer>:
-	aliases: transfer
-	if {coins::%player%} < arg-2:
-		send "&cНе хватает монет. Баланс: %{coins::%player%}%" to player
-	else if arg-2 < 1:
-		send "&cСумма должна быть больше нуля." to player
-	else:
-		remove arg-2 from {coins::%player%}
-		add arg-2 to {coins::%arg-1%}
-		send "&aПереведено &6%arg-2% &aмонет игроку &f%arg-1%" to player
-		send "&a%player% перевёл тебе &6%arg-2% &aмонет" to arg-1` }
-    ],
-    notes: { ru: ["Отступ — Tab. Один Tab равен четырём пробелам, пробелы по-прежнему понимаются.","Под командой: permission: 0–4, aliases: короткие имена через запятую, executable by: players / console / players and console.","Аргументы: <тип> обязательный, [тип] можно не писать. Типы: text, player, offline player, integer, number, boolean, date, world, item.","arg-1 — первый аргумент, %arg-1% — он же в тексте. Нет необязательного аргумента — arg-2 is not set.","Без списка аргументов хвост строки остаётся в %args%. %script% — имя файла без .sc.","{-имя} живёт до перезапуска сервера, {имя} пишется в scriptcraft/variables/variables.json."], en: ["Indent with Tab. One Tab equals four spaces; spaces still work.","Under the command: permission: 0–4, aliases: short names separated by commas, executable by: players / console / players and console.","Arguments: <type> is required, [type] may be omitted. Types: text, player, offline player, integer, number, boolean, date, world, item.","arg-1 is the first argument, %arg-1% is the same value in text. A missing optional argument is arg-2 is not set.","Without an argument list the rest of the line stays in %args%. %script% is the file name without .sc.","{-name} lives until the server restarts, {name} is saved in scriptcraft/variables/variables.json."] },
-    related: ["struct-command", "struct-comment", "event-join", "expr-argument", "expr-script", "expr-variable", "expr-temp-variable", "struct-chance", "eff-teleport"]
-  },
-  {
     id: "menu",
     title: { ru: "Лавка: экран, слои, слоты и кнопки", en: "Shop: a screen, layers, slots and buttons" },
-    intro: { ru: "Лавка /menu. Кнопки тратят монеты из welcome.sc.", en: "A shop on /menu. Buttons spend coins from welcome.sc." },
+    intro: { ru: "Лавка /menu: слои, слоты, прогресс-бар и кнопки покупки за монеты {coins::%player%}.", en: "A shop on /menu: layers, slots, a progress bar, and purchase buttons spending {coins::%player%}." },
     blocks: [
       { lang: "sc", title: { ru: "scriptcraft/scripts/-menu.sc", en: "scriptcraft/scripts/-menu.sc" }, code: `# ==========================================================
 #  menu.sc — экран-лавка. Копируется выключенным (-menu.sc): /sc enable menu
@@ -226,7 +24,7 @@ command /pay <player> <integer>:
 #  anchor: top_left, top, top_right, left, center, right, bottom_left, bottom, bottom_right
 #  layer: больше = выше. at X Y считается от anchor, минус — влево или вверх.
 #  Картинки из scriptcraft/resources/assets/<ns>/textures/gui/ сервер шлёт сам.
-#  Монеты — переменная {coins::%player%} из welcome.sc.
+#  Монеты хранятся в переменной {coins::%player%}.
 # ==========================================================
 
 command /menu:
@@ -238,15 +36,15 @@ command /menu:
 		text "&e%player%" at 0, -68 color #FFD700 shadow layer 2
 		text "Монеты: %{coins::%player%}%" at 0, -54 color #FFFFFF shadow layer 2 id coins_label
 		bar "purse" value {coins::%player%} max 100 at 0, -40 size 120x6 color #FFD700 background #40000000 layer 1
-		slot example:ruby 1 at -60, -12 layer 1
+		slot emerald 1 at -60, -12 layer 1
 		text "8" at -60, 6 color #FFD700 layer 2
 		slot diamond 1 at -20, -12 layer 1
 		text "15" at -20, 6 color #55FFFF layer 2
 		slot bread 8 at 20, -12 layer 1
 		text "3" at 20, 6 color #FFAA00 layer 2
-		slot example:ruby_block 1 at 60, -12 layer 1
-		text "20" at 60, 6 color #FF5555 layer 2
-		button "Рубин" at -60, 28 size 52x20 run "/order ruby" layer 3
+		slot emerald_block 1 at 60, -12 layer 1
+		text "20" at 60, 6 color #55FF55 layer 2
+		button "Изумруд" at -60, 28 size 52x20 run "/order emerald" layer 3
 		button "Алмаз" at -20, 28 size 52x20 run "/order diamond" layer 3
 		button "Хлеб" at 20, 28 size 52x20 run "/order bread" layer 3
 		button "Блок" at 60, 28 size 52x20 run "/order block" layer 3
@@ -254,18 +52,18 @@ command /menu:
 		button "Закрыть" at 0, 78 size 100x20 close layer 3
 		text "%script%" at -4, -4 anchor bottom_right color #808080 layer 4
 
-# arg-1 — одно слово: ruby, diamond, bread, block, heal.
+# arg-1 — одно слово: emerald, diamond, bread, block, heal.
 command /order <text>:
 	aliases: buy
 	if {coins::%player%} is not set:
 		set {coins::%player%} to 0
-	if arg-1 is "ruby":
+	if arg-1 is "emerald":
 		if {coins::%player%} < 8:
 			send "&cНужно 8 монет, у тебя %{coins::%player%}%" to player
 		else:
 			remove 8 from {coins::%player%}
-			give player example:ruby 1
-			send "&aКуплен рубин. Осталось: %{coins::%player%}%" to player
+			give player emerald 1
+			send "&aКуплен изумруд. Осталось: %{coins::%player%}%" to player
 	else if arg-1 is "diamond":
 		if {coins::%player%} < 15:
 			send "&cНужно 15 монет." to player
@@ -285,8 +83,8 @@ command /order <text>:
 			send "&cНужно 20 монет." to player
 		else:
 			remove 20 from {coins::%player%}
-			give player example:ruby_block 1
-			send "&cБлок выдан. Осталось: %{coins::%player%}%" to player
+			give player emerald_block 1
+			send "&aБлок выдан. Осталось: %{coins::%player%}%" to player
 	else if arg-1 is "heal":
 		if {coins::%player%} < 10:
 			send "&cЛечение стоит 10 монет." to player
@@ -406,73 +204,6 @@ command /boss <integer>:
     ],
     notes: { ru: ["create hud \"группа\" for <цель>: — элементы с отступом. id имя нужно, чтобы потом менять элемент. layer < 0 рисуется под ванильным HUD.","Источники полосы: health, max_health, food, saturation, armor, air, max_air, xp, level, а также число, {переменная} и %плейсхолдер%.","direction: left_to_right, right_to_left, bottom_to_top, top_to_bottom. fill \"картинка\" или цвет, background цвет|\"картинка\"|none, text \"%value% %percent%%\".","Прячется ваниль: hotbar, health, food, armor, air, experience, mount_health, jump_bar, crosshair, effects, item_name, scoreboard, bossbar, hud, all.","Дальше по игре: set value|progress of bar \"имя\", set max of bar, set text of hud \"имя\", show hud, hide hud, remove hud, clear hud.","{переменная} в тексте, value или max обновляет HUD сама в момент записи. Пакет уходит только если строка изменилась. Источники health/food считает клиент, без пакетов.","/sc disable hud убирает группы этого скрипта и возвращает ванильные части, которые прятал только он."], en: ["create hud \"group\" for <target>: — elements indented below. id name is what you change later. layer < 0 draws under the vanilla HUD.","Bar sources: health, max_health, food, saturation, armor, air, max_air, xp, level, plus a number, a {variable} and a %placeholder%.","direction: left_to_right, right_to_left, bottom_to_top, top_to_bottom. fill is a picture or a color, background is a color, a picture or none, text can be \"%value% %percent%%\".","Vanilla parts you can hide: hotbar, health, food, armor, air, experience, mount_health, jump_bar, crosshair, effects, item_name, scoreboard, bossbar, hud, all.","Later in the game: set value|progress of bar \"name\", set max of bar, set text of hud \"name\", show hud, hide hud, remove hud, clear hud.","A {variable} in text, value or max updates the HUD when it is written. A packet is sent only if the text changed. health/food are read by the client, with no packets.","/sc disable hud removes this script's groups and restores vanilla parts that only it had hidden."] },
     related: ["hud-create", "hud-bar", "hud-bar-sources", "hud-hotbar", "hud-slot", "hud-layer", "hud-set-bar", "hud-set-text", "hud-show-hide", "hud-vanilla"]
-  },
-  {
-    id: "economy",
-    title: { ru: "Экономика: переменные, шанс и перевод", en: "Economy: variables, chance and a transfer" },
-    intro: { ru: "Баланс {coins::%player%} и перевод /pay.", en: "A {coins::%player%} balance and /pay." },
-    blocks: [
-      { lang: "sc", title: { ru: "фрагмент -welcome.sc", en: "excerpt of -welcome.sc" }, code: `# Эти команды уже есть в welcome.sc. Здесь — только баланс и перевод.
-command /coins:
-	aliases: bal, balance
-	if {coins::%player%} is not set:
-		set {coins::%player%} to 0
-	send "&eМонет: &6%{coins::%player%}%" to player
-
-command /work:
-	aliases: job
-	if {-worked::%player%} is set:
-		send "&cТы уже работал. Отдых до перезапуска сервера." to player
-	else:
-		add 5 to {coins::%player%}
-		set {-worked::%player%} to true
-		chance of 25%:
-			add 5 to {coins::%player%}
-			send "&dПремия! Ещё +5." to player
-		send "&a+5 монет. Сейчас: &6%{coins::%player%}%" to player
-
-command /pay <player> <integer>:
-	aliases: transfer
-	if {coins::%player%} < arg-2:
-		send "&cНе хватает монет. Баланс: %{coins::%player%}%" to player
-	else if arg-2 < 1:
-		send "&cСумма должна быть больше нуля." to player
-	else:
-		remove arg-2 from {coins::%player%}
-		add arg-2 to {coins::%arg-1%}
-		send "&aПереведено &6%arg-2% &aмонет игроку &f%arg-1%" to player
-		send "&a%player% перевёл тебе &6%arg-2% &aмонет" to arg-1` }
-    ],
-    notes: { ru: ["add и remove считают незаданную переменную нулём. Текст в числовой переменной — ошибка выполнения.","else if, and и or есть: and связывается теснее. Вложенный if тоже годится.","chance of 25%: — случайная ветка. В имени переменной %arg-1% подставляется, поэтому {coins::%arg-1%} — баланс получателя."], en: ["add and remove treat an unset variable as 0. Text in a numeric variable is a runtime error.","else if, and and or exist: and binds tighter. A nested if is fine too.","chance of 25%: is a random branch. %arg-1% is expanded inside a variable name, so {coins::%arg-1%} is the recipient's balance."] },
-    related: ["expr-variable", "expr-temp-variable", "eff-set-var", "eff-add-var", "struct-if", "struct-chance", "expr-argument", "cond-number"]
-  },
-  {
-    id: "heal-radius",
-    title: { ru: "Цели, взгляд и цикл", en: "Targets, looking and a loop" },
-    intro: { ru: "Цель — набор игроков. Пустой набор ничего не делает.", en: "A target is a set of players. An empty set does nothing." },
-    blocks: [
-      { lang: "sc", title: { ru: "фрагмент -welcome.sc", en: "excerpt of -welcome.sc" }, code: `# Эти команды уже есть в welcome.sc.
-command /look:
-	if targeted player is set:
-		send "&eТы смотришь на &6%targeted%" to player
-		send action bar "&c%player% смотрит на тебя" to targeted player
-	else:
-		send "&7Перед тобой никого нет" to player
-
-command /gather:
-	permission: 2
-	teleport other players in radius 80 of player to player
-	loop all players:
-		send "&e%loop-player%, сбор у %player%" to loop-player
-	play sound entity.player.levelup to @a
-
-command /nearbuff:
-	permission: 2
-	give @a[distance=..10] effect regeneration for 10 seconds
-	send title "&aРегенерация" to @a[distance=..10]` }
-    ],
-    notes: { ru: ["players in radius N of player включает самого игрока, other players — нет.","Плейсхолдеры считаются от вызвавшего. Имя получателя — loop и %loop-player%.","Селектор @a[...] работает, только если написан прямо в скрипте. Текст из аргумента всегда имя."], en: ["players in radius N of player includes that player, other players does not.","Placeholders are evaluated for the caller. The recipient's name is loop and %loop-player%.","A selector @a[...] only works when it is written in the script. Text from an argument is always a name."] },
-    related: ["target-radius", "target-targeted", "target-selector", "struct-loop", "cond-target-set", "ph-targeted"]
   },
   {
     id: "effect-commands",

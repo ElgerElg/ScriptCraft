@@ -82,12 +82,12 @@ scriptcraft/
 | `/sc reload` | перечитать конфиг, ресурсы и **все** скрипты |
 | `/sc reload config` | только `config.toml`. Это не скрипт |
 | `/sc reload resources` | только `scriptcraft/resources`. `data/` по-прежнему перечитывает ванильная `/reload` |
-| `/sc reload welcome` | перезагрузить только `welcome.sc` (подпапки так: `/sc reload sub/name`) |
-| `/sc disable welcome` | выключить скрипт: выгружает его события и команды и переименовывает файл в `-welcome.sc` |
-| `/sc enable welcome` | включить: переименовывает `-welcome.sc` обратно в `welcome.sc` и загружает его |
+| `/sc reload menu` | перезагрузить только `menu.sc` (подпапки так: `/sc reload sub/name`) |
+| `/sc disable menu` | выключить скрипт: выгружает его события и команды и переименовывает файл в `-menu.sc` |
+| `/sc enable menu` | включить: переименовывает `-menu.sc` обратно в `menu.sc` и загружает его |
 | `/sc list` | загруженные и выключенные скрипты, команды, число переменных и ошибок |
 | `/sc ids` | какие технические id (`scriptcraft:dyn_block_N` / `dyn_item_N`) получили блоки и предметы из скриптов |
-| `/sc give <игроки> <id> [кол-во]` | выдать блок/предмет по id скрипта (`/sc give @s example:ruby_block 4`); ванильная `/give` id скриптов не знает |
+| `/sc give <игроки> <id> [кол-во]` | выдать блок/предмет по id скрипта (`/sc give @s mypack:crystal_block 4`); ванильная `/give` id скриптов не знает |
 
 **Выключенные скрипты** (как в Skript): любой файл, имя которого начинается с `-`, не загружается ни при старте,
 ни при `reload`, ни при предварительном чтении блоков. Выключить скрипт можно и вручную: просто переименуй файл.
@@ -148,16 +148,16 @@ Forge сверяет реестры клиента и сервера. Мод р�
   Если раскладка слотов поменялась, клиент делает **одну** перезагрузку ресурсов (после докачки файлов с сервера).
   Таблица сохраняется в `scriptcraft/cache/bindings.json`, поэтому повторный вход на тот же сервер ничего не перезагружает.
 - Данные: в JSON из `scriptcraft/resources/data` (теги, лут, рецепты) id скриптов в кавычках при чтении
-  заменяются на id слотов, поэтому `mineable/pickaxe`, дроп и крафт пишутся с обычными id (`"example:ruby_block"`).
+  заменяются на id слотов, поэтому `mineable/pickaxe`, дроп и крафт пишутся с обычными id (`"mypack:crystal_block"`).
   Если после привязки id в данных поменялись, сервер сам перезагружает data-паки (как `/reload`).
 - Сохранение мира: привязки хранятся в данных мира (`<мир>/data/scriptcraft_bindings.dat`) и **не меняются**:
   поставленные блоки не превращаются в другие. Подсказки слотов для всей папки — `scriptcraft/bindings.json`
-  (нужны до загрузки мира). Старые миры (до 0.1.7, где блоки хранились как `example:ruby_block`) переназначаются на
+  (нужны до загрузки мира). Старые миры (до 0.1.7, где блоки хранились как `mypack:crystal_block`) переназначаются на
   слоты автоматически, если `define` с этим id есть в скриптах при запуске.
 - Клиентам больше **не нужны** скрипты с `define` — только сам мод той же версии.
 - Какие id видят игроки: в F3, автодополнении ванильных команд и чужих датапаках — технические
-  `scriptcraft:dyn_block_N` (посмотреть — `/sc ids`). В скриптах (`give player example:ruby 8`,
-  `slot ... item example:ruby`), в `/sc give` и в ванильных командах работают обычные id скриптов.
+  `scriptcraft:dyn_block_N` (посмотреть — `/sc ids`). В скриптах (`give player mypack:energy_core 8`,
+  `slot ... item mypack:energy_core`), в `/sc give` и в ванильных командах работают обычные id скриптов.
 - Слоты — обычные блоки/предметы мода: регистрируются через `DeferredRegister` при запуске на обеих сторонах в
   одном порядке, предмет-блок привязан к своему блоку, NBT для «личности» не используется. Поэтому
   `/give @s scriptcraft:dyn_block_0`, установка из творческого режима, pick-block (средняя кнопка) и дроп
@@ -165,28 +165,28 @@ Forge сверяет реестры клиента и сервера. Мод р�
 
 #### Ванильные команды с id скриптов (0.1.8)
 
-Почему `/give @s example:ruby_block` раньше не работала: аргументы предметов/блоков (`ItemArgument`,
-`BlockStateArgument`) ищут id в реестре, а там только `scriptcraft:dyn_*` — `example:ruby_block` существует лишь
+Почему `/give @s mypack:crystal_block` раньше не работала: аргументы предметов/блоков (`ItemArgument`,
+`BlockStateArgument`) ищут id в реестре, а там только `scriptcraft:dyn_*` — `mypack:crystal_block` существует лишь
 как привязка. Клиент 1.20.1 при этом команду **не блокирует**: красная подсветка в чате — только подсказка,
 `ClientPacketListener.sendCommand` разбирает строку для подписей аргументов и отправляет её в любом случае.
 
 Поэтому подмена сделана на сервере: обработчик Forge `CommandEvent` (срабатывает для чата игрока, консоли,
 командных блоков и `execute console command` из скриптов) заменяет в строке команды **целые** id с namespace из
 таблицы привязок на id слотов и разбирает команду заново (`dispatcher.parse`). Работает для `/give`, `/setblock`,
-`/fill`, `/clear`, `/item`, `/execute if block`, `/summon item ~ ~ ~ {Item:{id:"example:ruby",Count:1b}}` и т.д.
-- `example:ruby_block[light=3]`, `example:ruby{...}` — заменяется (после id может идти `[` или `{`);
-- `example:ruby_block_2`, `#example:ruby_block` (тег), `example:blocks/ruby_block` (лут-таблица), id без namespace
+`/fill`, `/clear`, `/item`, `/execute if block`, `/summon item ~ ~ ~ {Item:{id:"mypack:energy_core",Count:1b}}` и т.д.
+- `mypack:crystal_block[light=3]`, `mypack:energy_core{...}` — заменяется (после id может идти `[` или `{`);
+- `mypack:crystal_block_2`, `#mypack:crystal_block` (тег), `mypack:blocks/crystal_block` (лут-таблица), id без namespace
   и другой регистр — не трогаются;
 - в командах с текстом (`say`, `me`, `msg`, `tell`, `w`, `tellraw`, `teammsg`, `tm`) id не заменяются;
 - функции `.mcfunction` из `scriptcraft/resources/data` переписываются при загрузке так же (построчно, `#` — комментарий).
 - Свет: блок, поставленный командой (`/setblock`, `/fill`) или структурой, получает `light` из `define`
   в `onPlace`.
-- F3+H (подробные подсказки) показывает у предмета-слота строку «id в скрипте: example:ruby_block».
+- F3+H (подробные подсказки) показывает у предмета-слота строку «id в скрипте: mypack:crystal_block».
 
 #### Гибрид: настоящие id + временные слоты (0.1.9)
 
 **Что видит игрок.** `define`, которые сторона знает при запуске, регистрируются **настоящими** блоками/предметами
-со своими id (`example:ruby_block`): ванильные `/give` и `/setblock example:ruby_block[facing=east]`, F3, автодополнение,
+со своими id (`mypack:crystal_block`): ванильные `/give` и `/setblock mypack:crystal_block[facing=east]`, F3, автодополнение,
 свойства состояния. `define`, добавленные после запуска (`/sc reload`), как и раньше появляются сразу — во временном
 слоте `scriptcraft:dyn_block_N`; игроки с таким слотом получают в чат «Новые блоки/предметы пока во временных слотах: …
 Перезапустите клиент, чтобы получить настоящие id (нужен и перезапуск сервера)». После перезапуска сервера и клиента
@@ -326,7 +326,7 @@ command /heal <player> [integer]:
 | сообщение игрокам | `send "Привет, %player%!" to player` / `send "Внимание" to all players` / `message "..." to @a` |
 | сообщение всем | `broadcast "Сервер перезапустится"` |
 | ответ вызвавшему (работает и из консоли) | `reply "Готово"` |
-| выдать предмет | `give player diamond 3` / `give all players example:ruby` / `give @a ruby {n}` |
+| выдать предмет | `give player diamond 3` / `give all players mypack:energy_core` / `give @a energy_core {n}` |
 | вылечить | `heal player` / `heal players in radius 10 of player` (и другие эффекты — см. ниже) |
 | телепорт | `teleport player to 0, 100, 0` / `teleport @a to player` / `tp targeted player to "Steve"` |
 | открыть экран | `open screen "Заголовок" to player:` / `open screen "Меню" to players in radius 5 of player:` + элементы |
@@ -339,7 +339,7 @@ command /heal <player> [integer]:
 Плейсхолдеры: `%player%`, `%uuid%`, `%online%`, `%script%`, `%args%`, `%arg-1%`, `%targeted%` (имя игрока, на которого смотрит `player`,
 или `<none>`), `%loop-player%` (текущий игрок цикла). Цвета: `&a`, `&e`, `&l` и т.д. (как в Bukkit).
 Если у предмета не указан мод (`diamond`), мод сначала ищет `minecraft:diamond`, потом `scriptcraft:diamond`,
-потом тот же путь в других namespace из скриптов (`example:diamond`). Надёжнее писать полный id: `give player example:ruby 1`.
+потом тот же путь в других namespace из скриптов (`mypack:diamond`). Надёжнее писать полный id: `give player mypack:energy_core 1`.
 
 ### Цели: кому применять действие
 
@@ -510,10 +510,10 @@ command /rich:
 ### Блок через скрипт (пример)
 
 ```
-namespace example
+namespace mypack
 
-define block ruby_block:
-	name: "Рубиновый блок"
+define block crystal_block:
+	name: "Кристальный блок"
 	hardness: 5            # прочность (камень 1.5)
 	resistance: 6          # взрывоустойчивость
 	sound: metal           # stone, wood, metal, glass, grass, sand, wool, gravel
@@ -524,28 +524,28 @@ define block ruby_block:
 	full: true             # false — 3D-модель, пол под блоком остаётся видимым
 
 # Фонарь: дырявая текстура и модель не на весь куб. Модель смотрит на север.
-define block ruby_lantern:
-	name: "Рубиновый фонарь"
+define block neon_lantern:
+	name: "Неоновый фонарь"
 	sound: glass
 	light: 12
 	facing: all
 	render: cutout
 	full: false
 
-define item ruby:
-	name: "Рубин"
+define item energy_core:
+	name: "Энергетическое ядро"
 	stack_size: 64
 	rarity: rare           # common, uncommon, rare, epic
 	fire_resistant: false
 ```
 
-Получится `example:ruby_block` (блок вместе с предметом) и `example:ruby`. Оба попадут во вкладку творческого режима **ScriptCraft**
+Получится `mypack:crystal_block` (блок вместе с предметом) и `mypack:energy_core`. Оба попадут во вкладку творческого режима **ScriptCraft**
 (вкладка появляется, только если скрипты объявили хотя бы один блок или предмет).
 Без строки `namespace` id получат namespace `scriptcraft`, но лучше давать своему контенту свой namespace:
 в самом моде нет ни блоков, ни предметов, ни текстур — только движок.
 Свойство `name:` задаёт отображаемое название (можно по-русски) и не требует lang-файлов.
 
-### Свой namespace (`mymod:ruby_block`)
+### Свой namespace (`mymod:crystal_block`)
 
 По умолчанию всё регистрируется в namespace `scriptcraft`. Свой namespace задаётся строкой в начале файла
 (действует на все `define` ниже в этом файле; в следующем файле снова `scriptcraft`) или прямо в id:
@@ -553,8 +553,8 @@ define item ruby:
 ```
 namespace mymod                 # или "namespace mymod:" / "modid mymod:"
 
-define block ruby_block:        # -> mymod:ruby_block
-	name: "Рубиновый блок"
+define block crystal_block:     # -> mymod:crystal_block
+	name: "Кристальный блок"
 
 define item othermod:gem:       # полный id в обход строки namespace
 	name: "Самоцвет"

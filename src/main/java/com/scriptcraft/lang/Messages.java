@@ -32,7 +32,7 @@ public final class Messages {
         add("help.list", "&e/%1$s list &7- show loaded scripts, commands and errors", "&e/%1$s list &7- загруженные скрипты, команды и ошибки");
         add("help.help", "&e/%1$s help &7- this help", "&e/%1$s help &7- эта справка");
         add("help.ids", "&e/%1$s ids &7- show which registry id each script block/item got", "&e/%1$s ids &7- какой id в реестре получил каждый блок/предмет скриптов");
-        add("help.give", "&e/%1$s give <players> <id> [count] &7- give a script item (example:ruby_block)", "&e/%1$s give <игроки> <id> [кол-во] &7- выдать предмет скрипта (example:ruby_block)");
+        add("help.give", "&e/%1$s give <players> <id> [count] &7- give a script item (mypack:crystal_block)", "&e/%1$s give <игроки> <id> [кол-во] &7- выдать предмет скрипта (mypack:crystal_block)");
         add("help.aliases", "&7Aliases: /scriptcraft, /sc, /script", "&7Синонимы: /scriptcraft, /sc, /script");
 
         // --- перезагрузка
@@ -152,7 +152,7 @@ public final class Messages {
         add("log.place.tl", "Top left", "Сверху слева");
         add("log.place.tr", "Top right", "Сверху справа");
         add("log.place.br", "Bottom right", "Снизу справа");
-        add("log.sample", "&7reloaded welcome.sc", "&7скрипт welcome.sc перезагружен");
+        add("log.sample", "&7reloaded menu.sc", "&7скрипт menu.sc перезагружен");
         add("log.errors_toast", "&e%d script error(s). Open the journal.", "&eОшибок в скриптах: %d. Откройте журнал.");
         add("log.runtime_toast", "&cError in %s: %s", "&cОшибка в %s: %s");
 

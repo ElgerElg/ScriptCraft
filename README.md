@@ -38,7 +38,7 @@ The same jar is required on the **server and on every client**. Screens, custom 
 | Screens | Custom GUI | text, buttons, images, item slots, progress bars, layers, anchors, a **vertical or horizontal list**, and **click hitboxes** on text, images and slots |
 | HUD | On the game view | hotbar, health and hunger bars, images and text, layers, hide parts of the vanilla HUD. The HUD comes back when the player rejoins |
 | Blocks and items | Declared in the script | hardness, sound, light, rarity, facing, transparent and 3D models |
-| Namespaces | Your own ids | `example:ruby` instead of a generic mod id |
+| Namespaces | Your own ids | `mypack:crystal_block` instead of a generic mod id |
 | Resources | No manual resource pack | the server sends textures, models and translations to players |
 | Chat effects | One line in chat | a `?` token runs a script effect, gated by permission |
 | Reload | No restart | `/sc reload` rereads scripts and reports the file and line of an error |
@@ -53,7 +53,7 @@ The full syntax, with an example on every entry, is on the [documentation site](
 
 1. Install **Minecraft 1.20.1** and **Forge 47.x**.
 2. Put the same `scriptcraft-<version>.jar` in `mods/` on the server **and** on every client.
-3. Start the game. The mod creates `scriptcraft/` and copies example scripts disabled (`-welcome.sc`, `-ruby.sc`, `-menu.sc`, `-hud.sc`, `-bag.sc`). A file that is already there is left as it is. Enable one with `/sc enable welcome`. `hud.sc` changes the vanilla HUD, and `bag.sc` replaces the E inventory.
+3. Start the game. The mod creates `scriptcraft/` and copies example scripts disabled (`-menu.sc`, `-hud.sc`, `-bag.sc`, `-gecko.sc`, etc.). A file that is already there is left as it is. Enable one with `/sc enable menu`. `hud.sc` changes the vanilla HUD, and `bag.sc` replaces the E inventory.
 
 **Build from source (Windows)**
 
@@ -112,7 +112,7 @@ scriptcraft/
 | `/sc ids` | which blocks and items have a real id, and which are still in a temporary slot |
 | `/sc give <players> <id> [count]` | give a script block or item by its id |
 
-Custom blocks and items that exist at startup are registered under their real id (`example:ruby_block`: vanilla `/give`, F3, and `facing`). A block added with `/sc reload` shows up immediately in a temporary slot (`scriptcraft:dyn_block_N` / `dyn_item_N`) and moves to its real id, together with already placed copies, after the next server and client restart. Clients do not need the script files.
+Custom blocks and items that exist at startup are registered under their real id (`mypack:crystal_block`: vanilla `/give`, F3, and `facing`). A block added with `/sc reload` shows up immediately in a temporary slot (`scriptcraft:dyn_block_N` / `dyn_item_N`) and moves to its real id, together with already placed copies, after the next server and client restart. Clients do not need the script files.
 
 ## Documentation
 

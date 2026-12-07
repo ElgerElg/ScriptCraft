@@ -11,7 +11,7 @@
 #  anchor: top_left, top, top_right, left, center, right, bottom_left, bottom, bottom_right
 #  layer: higher = on top. at X Y is relative to anchor; negative is left or up.
 #  Images from scriptcraft/resources/assets/<ns>/textures/gui/ are sent automatically by the server.
-#  Coins — the {coins::%player%} variable from welcome.sc.
+#  Coins are stored in {coins::%player%}.
 # ==========================================================
 
 command /menu:
@@ -23,15 +23,15 @@ command /menu:
 		text "&e%player%" at 0, -68 color #FFD700 shadow layer 2
 		text "Coins: %{coins::%player%}%" at 0, -54 color #FFFFFF shadow layer 2 id coins_label
 		bar "purse" value {coins::%player%} max 100 at 0, -40 size 120x6 color #FFD700 background #40000000 layer 1
-		slot example:ruby 1 at -60, -12 layer 1
+		slot emerald 1 at -60, -12 layer 1
 		text "8" at -60, 6 color #FFD700 layer 2
 		slot diamond 1 at -20, -12 layer 1
 		text "15" at -20, 6 color #55FFFF layer 2
 		slot bread 8 at 20, -12 layer 1
 		text "3" at 20, 6 color #FFAA00 layer 2
-		slot example:ruby_block 1 at 60, -12 layer 1
-		text "20" at 60, 6 color #FF5555 layer 2
-		button "Ruby" at -60, 28 size 52x20 run "/order ruby" layer 3
+		slot emerald_block 1 at 60, -12 layer 1
+		text "20" at 60, 6 color #55FF55 layer 2
+		button "Emerald" at -60, 28 size 52x20 run "/order emerald" layer 3
 		button "Diamond" at -20, 28 size 52x20 run "/order diamond" layer 3
 		button "Bread" at 20, 28 size 52x20 run "/order bread" layer 3
 		button "Block" at 60, 28 size 52x20 run "/order block" layer 3
@@ -39,18 +39,18 @@ command /menu:
 		button "Close" at 0, 78 size 100x20 close layer 3
 		text "%script%" at -4, -4 anchor bottom_right color #808080 layer 4
 
-# arg-1 — single word: ruby, diamond, bread, block, heal.
+# arg-1 — single word: emerald, diamond, bread, block, heal.
 command /order <text>:
 	aliases: buy
 	if {coins::%player%} is not set:
 		set {coins::%player%} to 0
-	if arg-1 is "ruby":
+	if arg-1 is "emerald":
 		if {coins::%player%} < 8:
 			send "&cYou need 8 coins, you have %{coins::%player%}%" to player
 		else:
 			remove 8 from {coins::%player%}
-			give player example:ruby 1
-			send "&aPurchased a ruby. Remaining: %{coins::%player%}%" to player
+			give player emerald 1
+			send "&aPurchased an emerald. Remaining: %{coins::%player%}%" to player
 	else if arg-1 is "diamond":
 		if {coins::%player%} < 15:
 			send "&cYou need 15 coins." to player
@@ -70,8 +70,8 @@ command /order <text>:
 			send "&cYou need 20 coins." to player
 		else:
 			remove 20 from {coins::%player%}
-			give player example:ruby_block 1
-			send "&cBlock given. Remaining: %{coins::%player%}%" to player
+			give player emerald_block 1
+			send "&aBlock given. Remaining: %{coins::%player%}%" to player
 	else if arg-1 is "heal":
 		if {coins::%player%} < 10:
 			send "&cHealing costs 10 coins." to player
