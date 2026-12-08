@@ -1446,18 +1446,30 @@ clear slot hotbar 9 of {test::%player%}'s inventory`,
 teleport player to 0, 100, 0
 teleport player to location(8.5, 64, -12.5, world "lobby", 180, 0)
 
-# v1.3.2: телепорт перед игроком лицом к нему + поворот взгляда
-teleport {_npc} in front of player distance 2.5 facing player
-make {_npc} look at player
-rotate player towards location of targeted block`,
+# Телепорт сущности перед игроком лицом к нему (в одну строку)
+teleport targeted entity in front of player distance 2 facing player
+
+# В две строки: телепорт + отдельный поворот взгляда
+teleport last spawned entity in front of player distance 2
+make last spawned entity look at player
+rotate player towards location of targeted block
+
+# Точное смещение (вбок, вверх, вперёд) по взгляду игрока с разворотом к нему
+teleport last spawned entity to location of player ^^^vector(0, 0, 2.5) facing player`,
       en: `# By coordinates and locations
 teleport player to 0, 100, 0
 teleport player to location(8.5, 64, -12.5, world "lobby", 180, 0)
 
-# v1.3.2: teleport in front of a player facing them + rotate gaze
-teleport {_npc} in front of player distance 2.5 facing player
-make {_npc} look at player
-rotate player towards location of targeted block`
+# Teleport an entity in front of a player facing them (one-liner)
+teleport targeted entity in front of player distance 2 facing player
+
+# Two-step: teleport + standalone gaze rotation
+teleport last spawned entity in front of player distance 2
+make last spawned entity look at player
+rotate player towards location of targeted block
+
+# Exact view-relative offset (side, up, forward) facing the player
+teleport last spawned entity to location of player ^^^vector(0, 0, 2.5) facing player`
     },
     since: "0.1.0", related: ["target-radius","expr-location","screen-world-3d"]
   },
