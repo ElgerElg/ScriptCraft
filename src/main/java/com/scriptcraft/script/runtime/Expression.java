@@ -85,22 +85,28 @@ public interface Expression {
                 e = target.first(ctx);
             }
             if (e == null) {
-                if ((prop == Prop.UUID || prop == Prop.NAME || prop == Prop.SKIN || prop == Prop.SKIN_MODEL
-                        || prop == Prop.SKIN_GLOW || prop == Prop.CAPE) && target instanceof Target.Named named) {
+                if (target instanceof Target.Named named) {
                     Object raw = named.name().evaluate(ctx);
                     if (raw != null) {
-                        OfflinePlayers.Ref ref = OfflinePlayers.parseOfflinePlayer(ctx.server(), toText(raw));
-                        if (ref != null) {
-                            if (prop == Prop.UUID) return ref.uuid().toString();
-                            if (prop == Prop.NAME) return ref.name();
-                            var sd = com.scriptcraft.skin.SkinManager.get(ref.uuid());
-                            return switch (prop) {
-                                case SKIN -> sd.source().isEmpty() ? ref.name() : sd.source();
-                                case SKIN_MODEL -> sd.model();
-                                case SKIN_GLOW -> sd.glow();
-                                case CAPE -> sd.cape();
-                                default -> null;
-                            };
+                        ScriptLocation decodedLoc = ScriptLocation.decode(raw);
+                        if (decodedLoc != null && isLocationProp(prop)) {
+                            return evalLocationProp(prop, decodedLoc, ctx);
+                        }
+                        if (prop == Prop.UUID || prop == Prop.NAME || prop == Prop.SKIN || prop == Prop.SKIN_MODEL
+                                || prop == Prop.SKIN_GLOW || prop == Prop.CAPE) {
+                            OfflinePlayers.Ref ref = OfflinePlayers.parseOfflinePlayer(ctx.server(), toText(raw));
+                            if (ref != null) {
+                                if (prop == Prop.UUID) return ref.uuid().toString();
+                                if (prop == Prop.NAME) return ref.name();
+                                var sd = com.scriptcraft.skin.SkinManager.get(ref.uuid());
+                                return switch (prop) {
+                                    case SKIN -> sd.source().isEmpty() ? ref.name() : sd.source();
+                                    case SKIN_MODEL -> sd.model();
+                                    case SKIN_GLOW -> sd.glow();
+                                    case CAPE -> sd.cape();
+                                    default -> null;
+                                };
+                            }
                         }
                     }
                 }
@@ -244,11 +250,67 @@ public interface Expression {
             };
         }
 
+        static boolean isLocationProp(Prop prop) {
+            return switch (prop) {
+                case X, Y, Z, YAW, PITCH, WORLD, WORLD_NAME, BIOME, CHUNK, LIGHT_LEVEL, BLOCK_LIGHT, SKY_LIGHT, LOCATION -> true;
+                default -> false;
+            };
+        }
+
+        @Nullable
+        static Object evalLocationProp(Prop prop, ScriptLocation loc, ExecutionContext ctx) {
+            return switch (prop) {
+                case X -> loc.x();
+                case Y -> loc.y();
+                case Z -> loc.z();
+                case YAW -> (double) loc.yaw();
+                case PITCH -> (double) loc.pitch();
+                case LOCATION -> loc.encode();
+                case WORLD -> loc.world();
+                case WORLD_NAME -> {
+                    int colon = loc.world().indexOf(':');
+                    yield colon >= 0 ? loc.world().substring(colon + 1) : loc.world();
+                }
+                case CHUNK -> (((int) Math.floor(loc.x())) >> 4) + ", " + (((int) Math.floor(loc.z())) >> 4);
+                case BIOME, LIGHT_LEVEL, BLOCK_LIGHT, SKY_LIGHT -> {
+                    if (ctx.server() == null) yield null;
+                    net.minecraft.server.level.ServerLevel lvl;
+                    try {
+                        lvl = Places.level(ctx.server(), loc);
+                    } catch (RuntimeException ex) {
+                        yield null;
+                    }
+                    net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.containing(loc.x(), loc.y(), loc.z());
+                    yield switch (prop) {
+                        case BIOME -> lvl.getBiome(pos).unwrapKey()
+                                .map(k -> k.location().toString()).orElse("minecraft:plains");
+                        case LIGHT_LEVEL -> (double) lvl.getMaxLocalRawBrightness(pos);
+                        case BLOCK_LIGHT -> (double) lvl.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, pos);
+                        case SKY_LIGHT -> (double) lvl.getBrightness(net.minecraft.world.level.LightLayer.SKY, pos);
+                        default -> null;
+                    };
+                }
+                default -> null;
+            };
+        }
+
         static String itemId(ItemStack stack) {
             if (stack.isEmpty()) {
                 return "minecraft:air";
             }
             return com.scriptcraft.registry.Bindings.Snapshot.logicalItemId(stack.getItem());
+        }
+    }
+
+    /** Свойство локации или блока: x/y/z/world/yaw/pitch/biome/chunk/light of loop-block | loop-location | event-block | {loc}. */
+    record LocationProp(Prop prop, Expression locExpr) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            ScriptLocation loc = LocationOffset.resolveBaseLocation(locExpr, ctx);
+            if (loc == null) {
+                return null;
+            }
+            return Property.evalLocationProp(prop, loc, ctx);
         }
     }
 
@@ -326,14 +388,26 @@ public interface Expression {
 
         @Override
         public Object evaluate(ExecutionContext ctx) {
-            if ("event-block".equals(kind) || "loc-event-block".equals(kind)) {
+            if ("event-block".equals(kind)) {
+                String b = ctx.placeholder("block");
+                if (!b.isEmpty()) return b;
+                return ctx.player() != null ? Places.blockId(ctx.player()) : null;
+            }
+            if ("loc-event-block".equals(kind)) {
                 String eb = Places.eventBlockLocation(ctx.player(), ctx);
                 if (eb != null) return eb;
                 return ctx.player() != null ? Places.blockLocation(ctx.player()) : null;
             }
-            if ("loop-block".equals(kind) || "loc-loop-block".equals(kind)) {
+            if ("loop-block".equals(kind)) {
+                return ctx.loopBlockId();
+            }
+            if ("loc-loop-block".equals(kind)) {
                 ScriptLocation lb = ctx.loopBlockLocation();
                 return lb == null ? null : lb.encode();
+            }
+            if ("loop-entity".equals(kind)) {
+                net.minecraft.world.entity.Entity le = ctx.loopEntity();
+                return le == null ? null : le.getName().getString();
             }
             ServerPlayer viewer = source != null ? source.first(ctx) : ctx.player();
             if (viewer == null) {
@@ -488,7 +562,12 @@ public interface Expression {
                 if ("loop-block".equals(look.kind()) || "loc-loop-block".equals(look.kind())) {
                     return ctx.loopBlockLocation();
                 }
-                ServerPlayer viewer = ctx.player();
+                if ("loop-entity".equals(look.kind())) {
+                    net.minecraft.world.entity.Entity le = ctx.loopEntity();
+                    return le == null ? null : new ScriptLocation(le.level().dimension().location().toString(),
+                            le.getX(), le.getY(), le.getZ(), le.getYRot(), le.getXRot());
+                }
+                ServerPlayer viewer = look.source() != null ? look.source().first(ctx) : ctx.player();
                 if (viewer == null) return null;
                 String enc = switch (look.kind()) {
                     case "block", "loc-block" -> {
@@ -503,6 +582,37 @@ public interface Expression {
                     default -> Places.targetedLocation(viewer);
                 };
                 return ScriptLocation.decode(enc);
+            }
+            if (base instanceof EventValue ev) {
+                String k = ExecutionContext.normalizeLoopKey(ev.key());
+                if (k.equals("loop-block") || k.equals("loop-location")) {
+                    return ctx.loopBlockLocation();
+                }
+                if (k.startsWith("loop-block-")) {
+                    String locEnc = ctx.placeholder("loop-location-" + k.substring("loop-block-".length()));
+                    ScriptLocation dec = ScriptLocation.decode(locEnc);
+                    if (dec != null) return dec;
+                }
+                if (k.equals("loop-entity")) {
+                    net.minecraft.world.entity.Entity le = ctx.loopEntity();
+                    if (le != null) {
+                        return new ScriptLocation(le.level().dimension().location().toString(),
+                                le.getX(), le.getY(), le.getZ(), le.getYRot(), le.getXRot());
+                    }
+                }
+                if (k.startsWith("loop-entity-") && !k.startsWith("loop-entity-uuid") && ctx.server() != null) {
+                    String uidStr = ctx.placeholder("loop-entity-uuid-" + k.substring("loop-entity-".length()));
+                    if (!uidStr.isEmpty()) {
+                        try {
+                            net.minecraft.world.entity.Entity ent = LeashManager.findEntity(ctx.server(), java.util.UUID.fromString(uidStr), null);
+                            if (ent != null) {
+                                return new ScriptLocation(ent.level().dimension().location().toString(),
+                                        ent.getX(), ent.getY(), ent.getZ(), ent.getYRot(), ent.getXRot());
+                            }
+                        } catch (IllegalArgumentException ignored) {
+                        }
+                    }
+                }
             }
             Object evaluated = base.evaluate(ctx);
             ScriptLocation decoded = ScriptLocation.decode(evaluated);
@@ -1370,8 +1480,13 @@ public interface Expression {
         }
     }
 
-    /** NBT у targeted entity/block/player или у предмета в руке (player's tool/offhand). */
-    record TargetNbt(String kind, @Nullable Expression path, @Nullable Target toolOwner, boolean offhand) implements Expression {
+    /** NBT у targeted entity/block/player, блока по локации (loop-block/event-block/block at), сущности (loop-entity/victim/...) или предмета. */
+    record TargetNbt(String kind, @Nullable Expression path, @Nullable Target toolOwner, boolean offhand,
+                     @Nullable Expression blockLoc, @Nullable EntityTarget entityTarget) implements Expression {
+        public TargetNbt(String kind, @Nullable Expression path, @Nullable Target toolOwner, boolean offhand) {
+            this(kind, path, toolOwner, offhand, null, null);
+        }
+
         @Override
         public Object evaluate(ExecutionContext ctx) {
             String pStr = path == null ? "" : toText(path.evaluate(ctx)).strip();
@@ -1380,6 +1495,24 @@ public interface Expression {
                 ItemStack st = ctx.loopItem();
                 if (st == null || st.isEmpty()) return "<none>";
                 return NbtAccess.format(st.getTag() == null ? new net.minecraft.nbt.CompoundTag() : st.getTag(), pStr);
+            }
+            if (blockLoc != null) {
+                BlockStateHelper.LevelPos lp = BlockStateHelper.resolveBlockLocation(blockLoc, ctx);
+                if (lp == null) return "<none>";
+                try {
+                    return NbtAccess.readBlock(lp.level(), lp.pos(), pStr);
+                } catch (RuntimeException e) {
+                    return "<none>";
+                }
+            }
+            if (entityTarget != null) {
+                net.minecraft.world.entity.Entity e = entityTarget.first(ctx);
+                if (e == null) return "<none>";
+                try {
+                    return NbtAccess.readEntity(e, pStr);
+                } catch (RuntimeException ex) {
+                    return "<none>";
+                }
             }
             if ("tool".equals(kind)) {
                 ServerPlayer p = toolOwner == null ? ctx.player() : toolOwner.first(ctx);

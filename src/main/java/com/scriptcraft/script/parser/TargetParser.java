@@ -50,14 +50,19 @@ final class TargetParser {
         }
         String w = word(t, idx);
         String w1 = word(t, idx + 1);
-        if (w.equals("block") || w.equals("event-block") || w.equals("event_block")) {
+        String normLoop = normalizeLoopToken(w);
+        if (w.equals("block") || w.equals("event-block") || w.equals("event_block") || w.equals("clicked-block")) {
             return new RadiusCenter(null, null, new Expression.Look("loc-event-block"), idx + 1);
         }
-        if (w.equals("event") && w1.equals("block")) {
+        if ((w.equals("event") || w.equals("clicked")) && w1.equals("block")) {
             return new RadiusCenter(null, null, new Expression.Look("loc-event-block"), idx + 2);
         }
-        if (w.equals("loop-block") || w.equals("loop_block") || w.equals("loop-location") || w.equals("loop_location")) {
+        if (normLoop.equals("loop-block") || normLoop.equals("loop-location")) {
             return new RadiusCenter(null, null, new Expression.Look("loc-loop-block"), idx + 1);
+        }
+        if (normLoop.matches("loop-(?:block|location)-[1-9]\\d*")) {
+            String depth = normLoop.substring(normLoop.lastIndexOf('-') + 1);
+            return new RadiusCenter(null, null, new Expression.EventValue("loop-location-" + depth), idx + 1);
         }
         if (w.equals("targeted") && w1.equals("block")) {
             return new RadiusCenter(null, null, new Expression.Look("loc-block"), idx + 2);
@@ -66,7 +71,7 @@ final class TargetParser {
             ExprParser.Parsed ep = ExprParser.parseAtom(t, idx);
             return new RadiusCenter(null, null, ep.expression(), ep.end());
         }
-        if (w.equals("loop-entity") || w.equals("loop_entity")
+        if (normLoop.equals("loop-entity") || normLoop.matches("loop-entity-[1-9]\\d*")
                 || (w.equals("targeted") && w1.equals("entity"))
                 || (w.equals("clicked") && w1.equals("entity"))
                 || (w.equals("last") && w1.equals("spawned"))
@@ -164,7 +169,7 @@ final class TargetParser {
             case "player", "%player%", "sender", "%sender%", "command-sender", "executor" -> {
                 return new Parsed(new Target.Self(), i + 1);
             }
-            case "loop-player", "%loop-player%" -> {
+            case "loop-player", "%loop-player%", "loop_player", "%loop_player%" -> {
                 return new Parsed(new Target.LoopPlayer(), i + 1);
             }
             case "victim", "attacker", "shooter" -> {
@@ -174,13 +179,47 @@ final class TargetParser {
                 if (word(t, i + 1).equals("player")) {
                     return new Parsed(new Target.Named(new Expression.EventValue("clicked_player")), i + 2);
                 }
+                if (word(t, i + 1).equals("block") || word(t, i + 1).equals("entity")) {
+                    return null;
+                }
             }
             default -> {
             }
         }
-        String cleanLoop = (w.length() > 2 && w.startsWith("%") && w.endsWith("%")) ? w.substring(1, w.length() - 1) : w;
+        String cleanLoop = normalizeLoopToken(w);
+        if (cleanLoop.equals("loop-player")) {
+            return new Parsed(new Target.LoopPlayer(), i + 1);
+        }
         if (cleanLoop.matches("loop-(?:value|index|player|number)(?:-[1-9]\\d*)?")) {
             return new Parsed(new Target.Named(new Expression.EventValue(cleanLoop)), i + 1);
+        }
+        // Не-игроковые loop/event/локационные выражения не должны перехватываться как Target.Named (имя игрока)!
+        if (cleanLoop.matches("loop-(?:block|location|x|y|z|item|slot|world|entity|entity-uuid)(?:-[1-9]\\d*)?")) {
+            return null;
+        }
+        if (w.equals("event-block") || w.equals("event_block") || w.equals("clicked-block")
+                || w.equals("event-item") || w.equals("event_item")
+                || w.equals("event-world") || w.equals("event_world")
+                || w.equals("event-location") || w.equals("event_location")
+                || w.equals("raycast") || w.equals("behind")
+                || w.startsWith("~~") || w.startsWith("~vector")
+                || w.startsWith("^^^") || w.startsWith("^^vector") || w.startsWith("^vector")) {
+            return null;
+        }
+        if (w.equals("event") && word(t, i + 1).equals("block")) {
+            return null;
+        }
+        if (w.equals("targeted") && word(t, i + 1).equals("location")) {
+            return null;
+        }
+        if (w.equals("location") && (word(t, i + 1).equals("of") || word(t, i + 1).equals("at") || word(t, i + 1).equals("("))) {
+            return null;
+        }
+        if (w.equals("block") && (word(t, i + 1).equals("at") || word(t, i + 1).equals("data"))) {
+            return null;
+        }
+        if (w.equals("in") && word(t, i + 1).equals("front") && word(t, i + 2).equals("of")) {
+            return null;
         }
         if (v.startsWith("@")) {
             if (!SELECTOR.matcher(v).matches()) {
@@ -280,8 +319,13 @@ final class TargetParser {
         if (!tok.quoted()) {
             String v = tok.value();
             String w = v.toLowerCase(Locale.ROOT);
-            if (w.equals("loop-entity") || w.equals("loop_entity")) {
+            String normLoop = normalizeLoopToken(w);
+            if (normLoop.equals("loop-entity")) {
                 return new ParsedEntity(new EntityTarget.LoopEntity(), i + 1);
+            }
+            if (normLoop.matches("loop-entity-[1-9]\\d*")) {
+                String depth = normLoop.substring("loop-entity-".length());
+                return new ParsedEntity(new EntityTarget.Players(new Target.Named(new Expression.EventValue("loop-entity-uuid-" + depth))), i + 1);
             }
             if (w.equals("all") && i + 1 < t.size()) {
                 String k1 = word(t, i + 1);
@@ -444,6 +488,14 @@ final class TargetParser {
             return new Parsed(base.target(), base.end() + 1);
         }
         return null;
+    }
+
+    private static String normalizeLoopToken(String w) {
+        String s = (w.length() > 2 && w.startsWith("%") && w.endsWith("%")) ? w.substring(1, w.length() - 1) : w;
+        if (s.startsWith("loop_") || (s.startsWith("loop-") && s.indexOf('_') >= 0)) {
+            return s.replace('_', '-');
+        }
+        return s;
     }
 
     private static Parsed required(List<Token> t, int i, String example) throws ParseException {

@@ -54,8 +54,10 @@ public interface Condition {
                     } else if (a == null || b == null) {
                         equal = Objects.equals(a, b);
                     } else {
-                        // Текст сравнивается без учёта регистра, как в Skript.
-                        equal = Expression.toText(a).equalsIgnoreCase(Expression.toText(b));
+                        // Текст сравнивается без учёта регистра, как в Skript; "minecraft:stone" == "stone".
+                        String sa = Expression.toText(a);
+                        String sb = Expression.toText(b);
+                        equal = sa.equalsIgnoreCase(sb) || matchesMinecraftId(sa, sb);
                     }
                     return op.equals("is") == equal;
                 }
@@ -72,6 +74,18 @@ public interface Condition {
                     };
                 }
             }
+        }
+
+        private static boolean matchesMinecraftId(String a, String b) {
+            String la = a.strip().toLowerCase(java.util.Locale.ROOT);
+            String lb = b.strip().toLowerCase(java.util.Locale.ROOT);
+            if (la.startsWith("minecraft:") && !lb.contains(":") && !lb.contains(" ")) {
+                return la.substring("minecraft:".length()).equals(lb);
+            }
+            if (lb.startsWith("minecraft:") && !la.contains(":") && !la.contains(" ")) {
+                return lb.substring("minecraft:".length()).equals(la);
+            }
+            return false;
         }
     }
 
@@ -474,6 +488,65 @@ public interface Condition {
             if (list.isEmpty()) return false;
             for (net.minecraft.world.entity.Entity e : list) {
                 if (e.isPassenger() == negate) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    /** Универсальная проверка состояния сущности (loop-entity, victim, attacker, targeted entity, last spawned entity...). */
+    record EntityState(EntityTarget target, String kind, @Nullable Expression argExpr, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            List<net.minecraft.world.entity.Entity> list = target.select(ctx);
+            if ("set".equals(kind)) {
+                return !list.isEmpty() != negate;
+            }
+            if (list.isEmpty()) {
+                return false;
+            }
+            String want = argExpr == null ? null : Expression.toText(argExpr.evaluate(ctx)).strip();
+            for (net.minecraft.world.entity.Entity e : list) {
+                boolean matched = switch (kind) {
+                    case "alive" -> e.isAlive();
+                    case "burning", "on_fire" -> e.isOnFire();
+                    case "sneaking" -> e.isShiftKeyDown();
+                    case "sprinting" -> e.isSprinting();
+                    case "swimming" -> e.isSwimming();
+                    case "sleeping" -> e instanceof net.minecraft.world.entity.LivingEntity le && le.isSleeping();
+                    case "glowing" -> e.isCurrentlyGlowing();
+                    case "invisible" -> e.isInvisible();
+                    case "on_ground" -> e.onGround();
+                    case "in_world" -> {
+                        if (want == null || want.isEmpty()) yield false;
+                        String wantWorld = Expression.worldId(want);
+                        yield e.level().dimension().location().toString().equalsIgnoreCase(wantWorld);
+                    }
+                    case "is_player" -> e instanceof ServerPlayer;
+                    case "is_living" -> e instanceof net.minecraft.world.entity.LivingEntity;
+                    case "is_mob" -> e instanceof net.minecraft.world.entity.Mob;
+                    case "type_is" -> {
+                        if (want == null || want.isEmpty()) yield false;
+                        String lowWant = want.toLowerCase(java.util.Locale.ROOT);
+                        if (lowWant.equals("player")) yield e instanceof ServerPlayer;
+                        if (lowWant.equals("mob")) yield e instanceof net.minecraft.world.entity.Mob;
+                        if (lowWant.equals("living") || lowWant.equals("living entity")) yield e instanceof net.minecraft.world.entity.LivingEntity;
+                        String typeId;
+                        if (e instanceof com.scriptcraft.entity.ScriptGeoEntity geo && !geo.getDefId().isEmpty()) {
+                            typeId = geo.getDefId();
+                        } else if (e instanceof com.scriptcraft.entity.ScriptFakeNpcEntity npc && !npc.getNpcId().isEmpty()) {
+                            typeId = npc.getNpcId();
+                        } else {
+                            var rl = net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getKey(e.getType());
+                            typeId = rl != null ? rl.toString() : e.getType().toShortString();
+                        }
+                        yield typeId.equalsIgnoreCase(lowWant)
+                                || (typeId.startsWith("minecraft:") && typeId.substring("minecraft:".length()).equalsIgnoreCase(lowWant));
+                    }
+                    default -> false;
+                };
+                if (matched == negate) {
                     return false;
                 }
             }

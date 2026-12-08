@@ -22,6 +22,8 @@ public final class ScriptScheduler {
     private static final List<Task> TASKS = new ArrayList<>();
 
     private record Task(int runAt, @Nullable String script, @Nullable UUID player, @Nullable UUID loopPlayer,
+                        @Nullable UUID loopEntity, @Nullable ScriptLocation loopBlockLoc, @Nullable String loopBlockId,
+                        @Nullable net.minecraft.world.item.ItemStack loopItem, int loopSlot, int loopDepth,
                         @Nullable CommandSourceStack source, List<ArgType> argTypes, List<Object> args,
                         Map<String, String> placeholders, List<Map<String, Object>> frames,
                         List<Map<String, Object>> localVars, List<Action> actions) {
@@ -37,7 +39,11 @@ public final class ScriptScheduler {
         int delay = Math.max(1, Math.min(MAX_DELAY, ticks));
         UUID id = ctx.player() == null ? null : ctx.player().getUUID();
         UUID loopId = ctx.loopPlayer() == null ? null : ctx.loopPlayer().getUUID();
+        net.minecraft.world.entity.Entity le = ctx.loopEntity();
+        UUID loopEntId = (le != null && le != ctx.loopPlayer()) ? le.getUUID() : null;
+        net.minecraft.world.item.ItemStack loopItemCopy = ctx.loopItem() == null ? null : ctx.loopItem().copy();
         TASKS.add(new Task(ctx.server().getTickCount() + delay, ctx.script(), id, loopId,
+                loopEntId, ctx.loopBlockLocation(), ctx.loopBlockId(), loopItemCopy, ctx.loopSlot(), ctx.loopDepth(),
                 ctx.source(), ctx.snapshotCommandArgTypes(), ctx.snapshotCommandArgs(),
                 ctx.snapshotPlaceholders(), ctx.snapshotFrames(), ctx.snapshotLocalVarFrames(), actions));
     }
@@ -70,10 +76,16 @@ public final class ScriptScheduler {
                 continue; // игрок вышел, пока скрипт ждал
             }
             ServerPlayer loopPlayer = task.loopPlayer() == null ? null : server.getPlayerList().getPlayer(task.loopPlayer());
+            net.minecraft.world.entity.Entity loopEntity = task.loopEntity() == null ? null : LeashManager.findEntity(server, task.loopEntity(), null);
             CommandSourceStack src = player != null ? player.createCommandSourceStack() : task.source();
             ExecutionContext ctx = new ExecutionContext(server, player, src);
             ctx.setScript(task.script());
             ctx.setLoopPlayer(loopPlayer);
+            ctx.setLoopEntity(loopEntity);
+            ctx.setLoopBlock(task.loopBlockLoc(), task.loopBlockId());
+            ctx.setLoopItem(task.loopItem());
+            ctx.setLoopSlot(task.loopSlot());
+            ctx.setLoopDepth(task.loopDepth());
             ctx.restoreCommandArguments(task.argTypes(), task.args());
             ctx.restorePlaceholders(task.placeholders());
             ctx.restoreFrames(task.frames(), server);

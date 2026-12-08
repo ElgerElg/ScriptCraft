@@ -167,6 +167,11 @@ public final class StudioAutocomplete {
         flow("else:", "else:", "иначе", "else иначе");
         flow("while $0:", "while <условие>:", "цикл по условию", "while цикл");
         flow("loop all players:", "loop all players:", "%loop-player%", "loop all players цикл игроки");
+        flow("loop blocks in radius $0 of player:", "loop blocks in radius <R> of <центр>:", "%loop-block%, %loop-location%, loop-block", "loop blocks radius блоки цикл");
+        flow("loop blocks from {$0} to {$1}:", "loop blocks from <p1> to <p2>:", "%loop-block%, %loop-location%, loop-block", "loop blocks region блоки цикл");
+        flow("loop entities in radius $0 of player:", "loop entities in radius <R> of <центр>:", "%loop-entity%, loop-entity", "loop entities mobs сущности цикл");
+        flow("loop player's inventory:", "loop player's inventory:", "%loop-item%, %loop-slot%, loop-item", "loop inventory предметы слоты цикл");
+        flow("loop all worlds:", "loop all worlds:", "%loop-world%", "loop worlds миры цикл");
         flow("loop $0 times:", "loop <N> times:", "%loop-number%", "loop times цикл раз");
         flow("loop {$0::*}:", "loop {список::*}:", "%loop-index%, %loop-value%", "loop list список");
         flow("loop {$0::*} sorted descending:", "loop {список::*} sorted descending:", "топ по убыванию", "loop list sorted descending топ");
@@ -572,6 +577,16 @@ public final class StudioAutocomplete {
         ph("%value%", "новое значение контрола", "gui change input slider toggle");
         ph("%loop-number%", "номер итерации 1..N", "loop");
         ph("%loop-player%", "игрок текущей итерации", "loop");
+        ph("%loop-entity%", "сущность текущей итерации", "loop entity");
+        ph("%loop-entity-uuid%", "UUID сущности текущей итерации", "loop entity uuid");
+        ph("%loop-block%", "ID блока текущей итерации", "loop block");
+        ph("%loop-location%", "локация блока текущей итерации", "loop block location");
+        ph("%loop-x%", "X координата блока цикла", "loop block x");
+        ph("%loop-y%", "Y координата блока цикла", "loop block y");
+        ph("%loop-z%", "Z координата блока цикла", "loop block z");
+        ph("%loop-item%", "ID предмета текущей итерации инвентаря", "loop item inventory");
+        ph("%loop-slot%", "номер слота текущей итерации инвентаря", "loop slot inventory");
+        ph("%loop-world%", "мир текущей итерации loop all worlds", "loop world");
         ph("%loop-index%", "ключ элемента списка", "loop");
         ph("%loop-value%", "значение элемента списка", "loop");
         ph("%sneaking%", "крадётся ли (true/false)", "sneak");

@@ -180,7 +180,7 @@ public final class ExecutionContext {
             variables.put("player", player.getGameProfile().getName());
             variables.put("uuid", player.getStringUUID());
         }
-        variables.put("online", Integer.toString(server.getPlayerCount()));
+        variables.put("online", Integer.toString(server == null ? 0 : server.getPlayerCount()));
     }
 
     public MinecraftServer server() {
@@ -400,6 +400,45 @@ public final class ExecutionContext {
         return loopDepth;
     }
 
+    public void setLoopDepth(int depth) {
+        this.loopDepth = Math.max(0, depth);
+    }
+
+    /** Нормализует loop_block / loop_location / loop_entity_1 -> loop-block / loop-location / loop-entity-1. */
+    public static String normalizeLoopKey(String key) {
+        if (key == null || key.length() < 6) {
+            return key == null ? "" : key;
+        }
+        String low = key.toLowerCase(Locale.ROOT);
+        if (low.startsWith("loop_") || (low.startsWith("loop-") && low.indexOf('_') >= 0)) {
+            return low.replace('_', '-');
+        }
+        return low;
+    }
+
+    @Nullable
+    private String liveLoopPlaceholder(String key) {
+        return switch (key) {
+            case "loop-player" -> loopPlayer == null ? null : loopPlayer.getGameProfile().getName();
+            case "loop-entity" -> {
+                net.minecraft.world.entity.Entity le = loopEntity();
+                yield le == null ? null : le.getName().getString();
+            }
+            case "loop-entity-uuid" -> {
+                net.minecraft.world.entity.Entity le = loopEntity();
+                yield le == null ? null : le.getStringUUID();
+            }
+            case "loop-block" -> loopBlockId;
+            case "loop-location" -> loopBlockLoc == null ? null : loopBlockLoc.encode();
+            case "loop-x" -> loopBlockLoc == null ? null : Integer.toString((int) Math.floor(loopBlockLoc.x()));
+            case "loop-y" -> loopBlockLoc == null ? null : Integer.toString((int) Math.floor(loopBlockLoc.y()));
+            case "loop-z" -> loopBlockLoc == null ? null : Integer.toString((int) Math.floor(loopBlockLoc.z()));
+            case "loop-item" -> loopItem == null ? null : Expression.Property.itemId(loopItem);
+            case "loop-slot" -> loopSlot < 0 ? null : Integer.toString(loopSlot);
+            default -> null;
+        };
+    }
+
     /** Отметка от Target.resolve: действие выбрало цели, нашлось count игроков. */
     public void noteTargets(int count) {
         targetQueries++;
@@ -413,8 +452,20 @@ public final class ExecutionContext {
 
     /** Плейсхолдер события (%key%, %menu%, %item%) или пустая строка. */
     public String placeholder(String name) {
-        String value = variables.get(name.toLowerCase(Locale.ROOT));
-        return value == null ? "" : value;
+        String key = name.toLowerCase(Locale.ROOT);
+        String value = variables.get(key);
+        if (value != null) {
+            return value;
+        }
+        String norm = normalizeLoopKey(key);
+        if (!norm.equals(key)) {
+            value = variables.get(norm);
+            if (value != null) {
+                return value;
+            }
+        }
+        String live = liveLoopPlaceholder(norm);
+        return live == null ? "" : live;
     }
 
     /** Задаёт плейсхолдер %name% (например, %args% для команд, %message% в on chat). */
@@ -430,7 +481,7 @@ public final class ExecutionContext {
     /** Возвращает плейсхолдеры события после паузы и обновляет %online% и имя игрока. */
     public void restorePlaceholders(Map<String, String> saved) {
         variables.putAll(saved);
-        variables.put("online", Integer.toString(server.getPlayerCount()));
+        variables.put("online", Integer.toString(server == null ? 0 : server.getPlayerCount()));
         if (player != null) {
             variables.put("player", player.getGameProfile().getName());
             variables.put("uuid", player.getStringUUID());
@@ -898,8 +949,15 @@ public final class ExecutionContext {
 
         // 2. Плейсхолдер текущего события / команды
         String fromVars = variables.get(key);
+        if (fromVars == null && key.startsWith("loop")) {
+            String norm = normalizeLoopKey(key);
+            if (!norm.equals(key)) {
+                fromVars = variables.get(norm);
+            }
+        }
         if (fromVars != null) {
-            return fromVars;
+            ScriptLocation decLoc = ScriptLocation.decode(fromVars);
+            return decLoc != null ? decLoc.display() : fromVars;
         }
 
         // 3. Встроенные одиночные плейсхолдеры и свойства игрока/сервера
@@ -964,7 +1022,7 @@ public final class ExecutionContext {
                 return loopBlockId == null ? "<none>" : loopBlockId;
             }
             case "loop-location" -> {
-                return loopBlockLoc == null ? "<none>" : loopBlockLoc.encode();
+                return loopBlockLoc == null ? "<none>" : loopBlockLoc.display();
             }
             case "loop-x" -> {
                 return loopBlockLoc == null ? "<none>" : Integer.toString((int) Math.floor(loopBlockLoc.x()));
@@ -975,6 +1033,12 @@ public final class ExecutionContext {
             case "loop-z" -> {
                 return loopBlockLoc == null ? "<none>" : Integer.toString((int) Math.floor(loopBlockLoc.z()));
             }
+            case "loop-item" -> {
+                return loopItem == null ? "<none>" : Expression.Property.itemId(loopItem);
+            }
+            case "loop-slot" -> {
+                return loopSlot < 0 ? "<none>" : Integer.toString(loopSlot);
+            }
             case "script" -> {
                 return scriptName();
             }
@@ -982,9 +1046,19 @@ public final class ExecutionContext {
                 return lpText(key, null);
             }
             default -> {
-                if (key.matches("loop-(?:value|index|number|player|entity|world|block|location|item|slot)(?:-[1-9]\\d*)?")) {
-                    String v = variables.get(key);
-                    return v == null ? "<none>" : v;
+                String norm = normalizeLoopKey(key);
+                if (norm.matches("loop-(?:value|index|number|player|entity|entity-uuid|world|block|location|x|y|z|item|slot)(?:-[1-9]\\d*)?")) {
+                    String v = variables.get(norm);
+                    if (v != null) {
+                        ScriptLocation decLoc = ScriptLocation.decode(v);
+                        return decLoc != null ? decLoc.display() : v;
+                    }
+                    String live = liveLoopPlaceholder(norm);
+                    if (live != null) {
+                        ScriptLocation decLoc = ScriptLocation.decode(live);
+                        return decLoc != null ? decLoc.display() : live;
+                    }
+                    return "<none>";
                 }
             }
         }

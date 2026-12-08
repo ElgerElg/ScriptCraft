@@ -351,19 +351,32 @@ public final class Actions {
         }
     }
 
-    /** set nbt "путь" of targeted entity|block|player to <значение> */
-    /** set nbt "путь" of <сущность|игрок|targeted block> to <значение> */
+    /** set nbt "путь" of <сущность|игрок|targeted block|loop-block|event-block|block at ...> to <значение> */
     public record SetNbt(String path, String kind, Expression value,
                          @org.jetbrains.annotations.Nullable EntityTarget entityTarget,
-                         @org.jetbrains.annotations.Nullable Target blockViewer) implements Action {
+                         @org.jetbrains.annotations.Nullable Target blockViewer,
+                         @org.jetbrains.annotations.Nullable Expression blockLoc) implements Action {
         public SetNbt(String path, String kind, Expression value) {
-            this(path, kind, value, null, null);
+            this(path, kind, value, null, null, null);
+        }
+
+        public SetNbt(String path, String kind, Expression value,
+                      @org.jetbrains.annotations.Nullable EntityTarget entityTarget,
+                      @org.jetbrains.annotations.Nullable Target blockViewer) {
+            this(path, kind, value, entityTarget, blockViewer, null);
         }
 
         @Override
         public void execute(ExecutionContext ctx) {
             String p = ctx.format(path);
             Object v = value.evaluate(ctx);
+            if (blockLoc != null) {
+                BlockStateHelper.LevelPos lp = BlockStateHelper.resolveBlockLocation(blockLoc, ctx);
+                if (lp != null) {
+                    NbtAccess.writeBlock(lp.level(), lp.pos(), p, v);
+                }
+                return;
+            }
             if (entityTarget != null) {
                 for (net.minecraft.world.entity.Entity e : entityTarget.resolve(ctx)) {
                     NbtAccess.writeEntity(e, p, v);
@@ -377,17 +390,31 @@ public final class Actions {
         }
     }
 
-    /** remove nbt "путь" of <сущность|игрок|targeted block> */
+    /** remove nbt "путь" of <сущность|игрок|targeted block|loop-block|event-block|block at ...> */
     public record RemoveNbt(String path, String kind,
                             @org.jetbrains.annotations.Nullable EntityTarget entityTarget,
-                            @org.jetbrains.annotations.Nullable Target blockViewer) implements Action {
+                            @org.jetbrains.annotations.Nullable Target blockViewer,
+                            @org.jetbrains.annotations.Nullable Expression blockLoc) implements Action {
         public RemoveNbt(String path, String kind) {
-            this(path, kind, null, null);
+            this(path, kind, null, null, null);
+        }
+
+        public RemoveNbt(String path, String kind,
+                         @org.jetbrains.annotations.Nullable EntityTarget entityTarget,
+                         @org.jetbrains.annotations.Nullable Target blockViewer) {
+            this(path, kind, entityTarget, blockViewer, null);
         }
 
         @Override
         public void execute(ExecutionContext ctx) {
             String p = ctx.format(path);
+            if (blockLoc != null) {
+                BlockStateHelper.LevelPos lp = BlockStateHelper.resolveBlockLocation(blockLoc, ctx);
+                if (lp != null) {
+                    NbtAccess.removeBlock(lp.level(), lp.pos(), p);
+                }
+                return;
+            }
             if (entityTarget != null) {
                 for (net.minecraft.world.entity.Entity e : entityTarget.resolve(ctx)) {
                     NbtAccess.removeEntity(e, p);
@@ -1300,8 +1327,9 @@ public final class Actions {
             String prevSlotD = ctx.placeholderOrNull("loop-slot-" + depth);
             String prevValD = ctx.placeholderOrNull("loop-value-" + depth);
             String prevIdxD = ctx.placeholderOrNull("loop-index-" + depth);
+            String prevNumD = ctx.placeholderOrNull("loop-number-" + depth);
             runLoopInventory(entries, 0, depth, body, prevItemObj, prevSlotInt,
-                    prevItem, prevSlot, prevVal, prevIdx, prevNum, prevItemD, prevSlotD, prevValD, prevIdxD, ctx);
+                    prevItem, prevSlot, prevVal, prevIdx, prevNum, prevItemD, prevSlotD, prevValD, prevIdxD, prevNumD, ctx);
         }
 
         static void runLoopInventory(List<SlotEntry> entries, int start, int depth, List<Action> body,
@@ -1309,7 +1337,7 @@ public final class Actions {
                                      @Nullable String prevItem, @Nullable String prevSlot, @Nullable String prevVal,
                                      @Nullable String prevIdx, @Nullable String prevNum,
                                      @Nullable String prevItemD, @Nullable String prevSlotD,
-                                     @Nullable String prevValD, @Nullable String prevIdxD,
+                                     @Nullable String prevValD, @Nullable String prevIdxD, @Nullable String prevNumD,
                                      ExecutionContext ctx) {
             boolean suspended = false;
             try {
@@ -1333,12 +1361,13 @@ public final class Actions {
                     ctx.setPlaceholder("loop-slot-" + depth, slotStr);
                     ctx.setPlaceholder("loop-value-" + depth, itemId);
                     ctx.setPlaceholder("loop-index-" + depth, slotStr);
+                    ctx.setPlaceholder("loop-number-" + depth, numStr);
                     runAll(body, ctx);
                     if (ctx.isWaiting()) {
                         suspended = true;
                         ctx.appendContinuation(new ResumeLoopInventory(entries, i + 1, depth, body,
                                 prevItemObj, prevSlotInt, prevItem, prevSlot, prevVal, prevIdx, prevNum,
-                                prevItemD, prevSlotD, prevValD, prevIdxD));
+                                prevItemD, prevSlotD, prevValD, prevIdxD, prevNumD));
                         return;
                     }
                 }
@@ -1355,6 +1384,7 @@ public final class Actions {
                     restoreLoopKey(ctx, "loop-slot-" + depth, prevSlotD);
                     restoreLoopKey(ctx, "loop-value-" + depth, prevValD);
                     restoreLoopKey(ctx, "loop-index-" + depth, prevIdxD);
+                    restoreLoopKey(ctx, "loop-number-" + depth, prevNumD);
                     ctx.exitLoop();
                 }
             }
@@ -1365,42 +1395,147 @@ public final class Actions {
                                            @Nullable String prevItem, @Nullable String prevSlot, @Nullable String prevVal,
                                            @Nullable String prevIdx, @Nullable String prevNum,
                                            @Nullable String prevItemD, @Nullable String prevSlotD,
-                                           @Nullable String prevValD, @Nullable String prevIdxD) implements Action {
+                                           @Nullable String prevValD, @Nullable String prevIdxD,
+                                           @Nullable String prevNumD) implements Action {
             @Override
             public void execute(ExecutionContext ctx) {
                 LoopInventory.runLoopInventory(entries, nextIdx, depth, body, prevItemObj, prevSlotInt,
-                        prevItem, prevSlot, prevVal, prevIdx, prevNum, prevItemD, prevSlotD, prevValD, prevIdxD, ctx);
+                        prevItem, prevSlot, prevVal, prevIdx, prevNum, prevItemD, prevSlotD, prevValD, prevIdxD, prevNumD, ctx);
             }
         }
     }
 
-    /** Цикл по всем загруженным мирам: loop all worlds: */
+    /** Цикл по всем загруженным мирам: loop [all] worlds: (с поддержкой вложенности и wait). */
     public record LoopWorlds(List<Action> body) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
             if (ctx.server() == null) return;
-            String prevW = ctx.placeholder("loop-world");
-            String prevV = ctx.placeholder("loop-value");
-            String prevN = ctx.placeholder("loop-number");
-            int idx = 0;
+            List<String> worldIds = new ArrayList<>();
+            for (net.minecraft.server.level.ServerLevel lvl : ctx.server().getAllLevels()) {
+                worldIds.add(lvl.dimension().location().toString());
+            }
+            if (worldIds.isEmpty()) return;
+            int depth = ctx.enterLoop();
+            String prevW = ctx.placeholderOrNull("loop-world");
+            String prevV = ctx.placeholderOrNull("loop-value");
+            String prevN = ctx.placeholderOrNull("loop-number");
+            String prevWD = ctx.placeholderOrNull("loop-world-" + depth);
+            String prevVD = ctx.placeholderOrNull("loop-value-" + depth);
+            String prevND = ctx.placeholderOrNull("loop-number-" + depth);
+            runLoopWorlds(worldIds, 0, depth, body, prevW, prevV, prevN, prevWD, prevVD, prevND, ctx);
+        }
+
+        static void runLoopWorlds(List<String> worldIds, int start, int depth, List<Action> body,
+                                  @Nullable String prevW, @Nullable String prevV, @Nullable String prevN,
+                                  @Nullable String prevWD, @Nullable String prevVD, @Nullable String prevND,
+                                  ExecutionContext ctx) {
+            boolean suspended = false;
             try {
-                for (net.minecraft.server.level.ServerLevel lvl : ctx.server().getAllLevels()) {
+                for (int idx = start; idx < worldIds.size(); idx++) {
                     if (ctx.isStopped()) break;
-                    String id = lvl.dimension().location().toString();
+                    ctx.step();
+                    String id = worldIds.get(idx);
+                    String num = Integer.toString(idx + 1);
                     ctx.setPlaceholder("loop-world", id);
                     ctx.setPlaceholder("loop-value", id);
-                    ctx.setPlaceholder("loop-number", Integer.toString(++idx));
+                    ctx.setPlaceholder("loop-number", num);
+                    ctx.setPlaceholder("loop-world-" + depth, id);
+                    ctx.setPlaceholder("loop-value-" + depth, id);
+                    ctx.setPlaceholder("loop-number-" + depth, num);
                     runAll(body, ctx);
+                    if (ctx.isWaiting()) {
+                        suspended = true;
+                        ctx.appendContinuation(new ResumeLoopWorlds(worldIds, idx + 1, depth, body,
+                                prevW, prevV, prevN, prevWD, prevVD, prevND));
+                        return;
+                    }
                 }
             } finally {
-                ctx.setPlaceholder("loop-world", prevW);
-                ctx.setPlaceholder("loop-value", prevV);
-                ctx.setPlaceholder("loop-number", prevN);
+                if (!suspended) {
+                    restoreLoopKey(ctx, "loop-world", prevW);
+                    restoreLoopKey(ctx, "loop-value", prevV);
+                    restoreLoopKey(ctx, "loop-number", prevN);
+                    restoreLoopKey(ctx, "loop-world-" + depth, prevWD);
+                    restoreLoopKey(ctx, "loop-value-" + depth, prevVD);
+                    restoreLoopKey(ctx, "loop-number-" + depth, prevND);
+                    ctx.exitLoop();
+                }
+            }
+        }
+
+        private record ResumeLoopWorlds(List<String> worldIds, int nextIdx, int depth, List<Action> body,
+                                        @Nullable String prevW, @Nullable String prevV, @Nullable String prevN,
+                                        @Nullable String prevWD, @Nullable String prevVD, @Nullable String prevND) implements Action {
+            @Override
+            public void execute(ExecutionContext ctx) {
+                LoopWorlds.runLoopWorlds(worldIds, nextIdx, depth, body, prevW, prevV, prevN, prevWD, prevVD, prevND, ctx);
             }
         }
     }
 
-    /** Цикл по прямоугольной области блоков: loop blocks from <p1> to <p2> [in [world] <мир>]: */
+    /** Сохранённые плейсхолдеры блока для корректного восстановления при выходе из loop blocks (в том числе после wait). */
+    private record SavedBlockLoopState(
+            @Nullable ScriptLocation prevLoc, @Nullable String prevId,
+            @Nullable String pBlock, @Nullable String pLoc, @Nullable String pX, @Nullable String pY, @Nullable String pZ,
+            @Nullable String pVal, @Nullable String pNum,
+            @Nullable String pBlockD, @Nullable String pLocD, @Nullable String pXD, @Nullable String pYD, @Nullable String pZD,
+            @Nullable String pValD, @Nullable String pNumD
+    ) {
+        static SavedBlockLoopState capture(ExecutionContext ctx, int depth) {
+            return new SavedBlockLoopState(
+                    ctx.loopBlockLocation(), ctx.loopBlockId(),
+                    ctx.placeholderOrNull("loop-block"), ctx.placeholderOrNull("loop-location"),
+                    ctx.placeholderOrNull("loop-x"), ctx.placeholderOrNull("loop-y"), ctx.placeholderOrNull("loop-z"),
+                    ctx.placeholderOrNull("loop-value"), ctx.placeholderOrNull("loop-number"),
+                    ctx.placeholderOrNull("loop-block-" + depth), ctx.placeholderOrNull("loop-location-" + depth),
+                    ctx.placeholderOrNull("loop-x-" + depth), ctx.placeholderOrNull("loop-y-" + depth), ctx.placeholderOrNull("loop-z-" + depth),
+                    ctx.placeholderOrNull("loop-value-" + depth), ctx.placeholderOrNull("loop-number-" + depth)
+            );
+        }
+
+        void applyStep(ExecutionContext ctx, int depth, ScriptLocation curLoc, String blockId, int bx, int by, int bz, int count) {
+            String encLoc = curLoc.encode();
+            String sx = Integer.toString(bx);
+            String sy = Integer.toString(by);
+            String sz = Integer.toString(bz);
+            String sNum = Integer.toString(count);
+            ctx.setLoopBlock(curLoc, blockId);
+            ctx.setPlaceholder("loop-block", blockId);
+            ctx.setPlaceholder("loop-location", encLoc);
+            ctx.setPlaceholder("loop-x", sx);
+            ctx.setPlaceholder("loop-y", sy);
+            ctx.setPlaceholder("loop-z", sz);
+            ctx.setPlaceholder("loop-value", blockId);
+            ctx.setPlaceholder("loop-number", sNum);
+            ctx.setPlaceholder("loop-block-" + depth, blockId);
+            ctx.setPlaceholder("loop-location-" + depth, encLoc);
+            ctx.setPlaceholder("loop-x-" + depth, sx);
+            ctx.setPlaceholder("loop-y-" + depth, sy);
+            ctx.setPlaceholder("loop-z-" + depth, sz);
+            ctx.setPlaceholder("loop-value-" + depth, blockId);
+            ctx.setPlaceholder("loop-number-" + depth, sNum);
+        }
+
+        void restore(ExecutionContext ctx, int depth) {
+            ctx.setLoopBlock(prevLoc, prevId);
+            restoreLoopKey(ctx, "loop-block", pBlock);
+            restoreLoopKey(ctx, "loop-location", pLoc);
+            restoreLoopKey(ctx, "loop-x", pX);
+            restoreLoopKey(ctx, "loop-y", pY);
+            restoreLoopKey(ctx, "loop-z", pZ);
+            restoreLoopKey(ctx, "loop-value", pVal);
+            restoreLoopKey(ctx, "loop-number", pNum);
+            restoreLoopKey(ctx, "loop-block-" + depth, pBlockD);
+            restoreLoopKey(ctx, "loop-location-" + depth, pLocD);
+            restoreLoopKey(ctx, "loop-x-" + depth, pXD);
+            restoreLoopKey(ctx, "loop-y-" + depth, pYD);
+            restoreLoopKey(ctx, "loop-z-" + depth, pZD);
+            restoreLoopKey(ctx, "loop-value-" + depth, pValD);
+            restoreLoopKey(ctx, "loop-number-" + depth, pNumD);
+        }
+    }
+
+    /** Цикл по прямоугольной области блоков: loop [all] blocks from <p1> to <p2> [in [world] <мир>]: */
     public record LoopBlocksRegion(
             Expression p1Expr,
             Expression p2Expr,
@@ -1435,60 +1570,183 @@ public final class Actions {
             int minZ = Math.min((int) Math.floor(l1.z()), (int) Math.floor(l2.z()));
             int maxZ = Math.max((int) Math.floor(l1.z()), (int) Math.floor(l2.z()));
 
-            ScriptLocation prevLoc = ctx.loopBlockLocation();
-            String prevId = ctx.loopBlockId();
-            String prevNum = ctx.placeholder("loop-number");
-            int count = 0;
+            int depth = ctx.enterLoop();
+            SavedBlockLoopState saved = SavedBlockLoopState.capture(ctx, depth);
+            runRegion(dim, minX, maxX, minY, maxY, minZ, maxZ, minX, minY, minZ, 0, depth, saved, body, ctx);
+        }
+
+        static void runRegion(String dim, int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
+                              int startX, int startY, int startZ, int startCount, int depth,
+                              SavedBlockLoopState saved, List<Action> body, ExecutionContext ctx) {
+            net.minecraft.server.level.ServerLevel level = null;
+            if (ctx.server() != null) {
+                for (net.minecraft.server.level.ServerLevel lvl : ctx.server().getAllLevels()) {
+                    if (lvl.dimension().location().toString().equals(dim)) {
+                        level = lvl;
+                        break;
+                    }
+                }
+            }
+            boolean suspended = false;
+            int count = startCount;
             net.minecraft.core.BlockPos.MutableBlockPos mpos = new net.minecraft.core.BlockPos.MutableBlockPos();
             try {
-                for (int x = minX; x <= maxX; x++) {
-                    for (int y = minY; y <= maxY; y++) {
-                        for (int z = minZ; z <= maxZ; z++) {
+                if (level == null) return;
+                for (int x = startX; x <= maxX; x++) {
+                    int yFrom = (x == startX) ? startY : minY;
+                    for (int y = yFrom; y <= maxY; y++) {
+                        int zFrom = (x == startX && y == startY) ? startZ : minZ;
+                        for (int z = zFrom; z <= maxZ; z++) {
                             if (ctx.isStopped() || count >= MAX_BLOCKS) return;
                             mpos.set(x, y, z);
                             if (!level.isInWorldBounds(mpos)) continue;
                             String blockId = com.scriptcraft.registry.Bindings.Snapshot.logicalBlockId(level.getBlockState(mpos).getBlock());
                             ScriptLocation curLoc = new ScriptLocation(dim, x + 0.5D, y, z + 0.5D, 0f, 0f);
-                            ctx.setLoopBlock(curLoc, blockId);
-                            ctx.setPlaceholder("loop-number", Integer.toString(++count));
+                            saved.applyStep(ctx, depth, curLoc, blockId, x, y, z, ++count);
                             runAll(body, ctx);
+                            if (ctx.isWaiting()) {
+                                suspended = true;
+                                int nx = x, ny = y, nz = z + 1;
+                                if (nz > maxZ) { nz = minZ; ny++; }
+                                if (ny > maxY) { ny = minY; nx++; }
+                                ctx.appendContinuation(new ResumeLoopBlocksRegion(dim, minX, maxX, minY, maxY, minZ, maxZ,
+                                        nx, ny, nz, count, depth, saved, body));
+                                return;
+                            }
                         }
                     }
                 }
             } finally {
-                ctx.setLoopBlock(prevLoc, prevId);
-                ctx.setPlaceholder("loop-number", prevNum);
+                if (!suspended) {
+                    saved.restore(ctx, depth);
+                    ctx.exitLoop();
+                }
+            }
+        }
+
+        private record ResumeLoopBlocksRegion(String dim, int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
+                                              int nextX, int nextY, int nextZ, int count, int depth,
+                                              SavedBlockLoopState saved, List<Action> body) implements Action {
+            @Override
+            public void execute(ExecutionContext ctx) {
+                LoopBlocksRegion.runRegion(dim, minX, maxX, minY, maxY, minZ, maxZ,
+                        nextX, nextY, nextZ, count, depth, saved, body, ctx);
             }
         }
     }
 
-    /** Цикл по сущностям: loop entities|mobs|living entities|items in radius N of <центр>: */
+    /** Цикл по сущностям: loop [all] entities|mobs|living entities|items in radius N of <центр>: (с поддержкой вложенности и wait). */
     public record LoopEntities(EntityTarget target, List<Action> body) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
             List<net.minecraft.world.entity.Entity> entities = target.resolve(ctx);
+            if (entities.isEmpty()) return;
+            List<java.util.UUID> ids = new ArrayList<>(entities.size());
+            for (net.minecraft.world.entity.Entity e : entities) {
+                if (e != null && e.isAlive()) {
+                    ids.add(e.getUUID());
+                }
+            }
+            if (ids.isEmpty()) return;
+            int depth = ctx.enterLoop();
             net.minecraft.world.entity.Entity prevEnt = ctx.loopEntity();
             ServerPlayer prevPlayer = ctx.loopPlayer();
-            String prevNum = ctx.placeholder("loop-number");
+            java.util.UUID prevEntId = (prevEnt != null && prevEnt != prevPlayer) ? prevEnt.getUUID() : null;
+            java.util.UUID prevPlId = prevPlayer == null ? null : prevPlayer.getUUID();
+            String prevE = ctx.placeholderOrNull("loop-entity");
+            String prevEUuid = ctx.placeholderOrNull("loop-entity-uuid");
+            String prevPl = ctx.placeholderOrNull("loop-player");
+            String prevVal = ctx.placeholderOrNull("loop-value");
+            String prevNum = ctx.placeholderOrNull("loop-number");
+            String prevED = ctx.placeholderOrNull("loop-entity-" + depth);
+            String prevEUuidD = ctx.placeholderOrNull("loop-entity-uuid-" + depth);
+            String prevPlD = ctx.placeholderOrNull("loop-player-" + depth);
+            String prevValD = ctx.placeholderOrNull("loop-value-" + depth);
+            String prevNumD = ctx.placeholderOrNull("loop-number-" + depth);
+            runLoopEntities(ids, 0, depth, body, prevEntId, prevPlId,
+                    prevE, prevEUuid, prevPl, prevVal, prevNum, prevED, prevEUuidD, prevPlD, prevValD, prevNumD, ctx);
+        }
+
+        static void runLoopEntities(List<java.util.UUID> ids, int start, int depth, List<Action> body,
+                                    @Nullable java.util.UUID prevEntId, @Nullable java.util.UUID prevPlId,
+                                    @Nullable String prevE, @Nullable String prevEUuid, @Nullable String prevPl,
+                                    @Nullable String prevVal, @Nullable String prevNum,
+                                    @Nullable String prevED, @Nullable String prevEUuidD, @Nullable String prevPlD,
+                                    @Nullable String prevValD, @Nullable String prevNumD,
+                                    ExecutionContext ctx) {
+            boolean suspended = false;
+            ServerPlayer prevPlayerObj = prevPlId == null || ctx.server() == null
+                    ? null : ctx.server().getPlayerList().getPlayer(prevPlId);
             try {
-                for (int i = 0; i < entities.size(); i++) {
+                for (int i = start; i < ids.size(); i++) {
                     if (ctx.isStopped()) break;
-                    net.minecraft.world.entity.Entity ent = entities.get(i);
+                    net.minecraft.world.entity.Entity ent = ctx.server() == null
+                            ? null : LeashManager.findEntity(ctx.server(), ids.get(i), null);
                     if (ent == null || !ent.isAlive()) continue;
+                    ctx.step();
+                    String eName = ent instanceof ServerPlayer sp ? sp.getGameProfile().getName() : ent.getName().getString();
+                    String eUuid = ent.getStringUUID();
+                    String numStr = Integer.toString(i + 1);
                     ctx.setLoopEntity(ent);
-                    ctx.setLoopPlayer(ent instanceof ServerPlayer sp ? sp : prevPlayer);
-                    ctx.setPlaceholder("loop-number", Integer.toString(i + 1));
+                    ctx.setLoopPlayer(ent instanceof ServerPlayer sp ? sp : prevPlayerObj);
+                    ctx.setPlaceholder("loop-entity", eName);
+                    ctx.setPlaceholder("loop-entity-uuid", eUuid);
+                    ctx.setPlaceholder("loop-value", eName);
+                    ctx.setPlaceholder("loop-number", numStr);
+                    ctx.setPlaceholder("loop-entity-" + depth, eName);
+                    ctx.setPlaceholder("loop-entity-uuid-" + depth, eUuid);
+                    ctx.setPlaceholder("loop-value-" + depth, eName);
+                    ctx.setPlaceholder("loop-number-" + depth, numStr);
+                    if (ent instanceof ServerPlayer sp) {
+                        ctx.setPlaceholder("loop-player", sp.getGameProfile().getName());
+                        ctx.setPlaceholder("loop-player-" + depth, sp.getGameProfile().getName());
+                    }
                     runAll(body, ctx);
+                    if (ctx.isWaiting()) {
+                        suspended = true;
+                        ctx.appendContinuation(new ResumeLoopEntities(ids, i + 1, depth, body, prevEntId, prevPlId,
+                                prevE, prevEUuid, prevPl, prevVal, prevNum, prevED, prevEUuidD, prevPlD, prevValD, prevNumD));
+                        return;
+                    }
                 }
             } finally {
-                ctx.setLoopEntity(prevEnt);
-                ctx.setLoopPlayer(prevPlayer);
-                ctx.setPlaceholder("loop-number", prevNum);
+                if (!suspended) {
+                    net.minecraft.world.entity.Entity pe = prevEntId == null || ctx.server() == null
+                            ? null : LeashManager.findEntity(ctx.server(), prevEntId, null);
+                    ServerPlayer pp = prevPlId == null || ctx.server() == null
+                            ? null : ctx.server().getPlayerList().getPlayer(prevPlId);
+                    ctx.setLoopEntity(pe);
+                    ctx.setLoopPlayer(pp);
+                    restoreLoopKey(ctx, "loop-entity", prevE);
+                    restoreLoopKey(ctx, "loop-entity-uuid", prevEUuid);
+                    restoreLoopKey(ctx, "loop-player", prevPl);
+                    restoreLoopKey(ctx, "loop-value", prevVal);
+                    restoreLoopKey(ctx, "loop-number", prevNum);
+                    restoreLoopKey(ctx, "loop-entity-" + depth, prevED);
+                    restoreLoopKey(ctx, "loop-entity-uuid-" + depth, prevEUuidD);
+                    restoreLoopKey(ctx, "loop-player-" + depth, prevPlD);
+                    restoreLoopKey(ctx, "loop-value-" + depth, prevValD);
+                    restoreLoopKey(ctx, "loop-number-" + depth, prevNumD);
+                    ctx.exitLoop();
+                }
+            }
+        }
+
+        private record ResumeLoopEntities(List<java.util.UUID> ids, int nextIdx, int depth, List<Action> body,
+                                          @Nullable java.util.UUID prevEntId, @Nullable java.util.UUID prevPlId,
+                                          @Nullable String prevE, @Nullable String prevEUuid, @Nullable String prevPl,
+                                          @Nullable String prevVal, @Nullable String prevNum,
+                                          @Nullable String prevED, @Nullable String prevEUuidD, @Nullable String prevPlD,
+                                          @Nullable String prevValD, @Nullable String prevNumD) implements Action {
+            @Override
+            public void execute(ExecutionContext ctx) {
+                LoopEntities.runLoopEntities(ids, nextIdx, depth, body, prevEntId, prevPlId,
+                        prevE, prevEUuid, prevPl, prevVal, prevNum, prevED, prevEUuidD, prevPlD, prevValD, prevNumD, ctx);
             }
         }
     }
 
-    /** Цикл по блокам в радиусе: loop blocks in radius N of <центр> [sphere|cube|hollow]: */
+    /** Цикл по блокам в радиусе: loop [all] blocks in radius N of <центр> [sphere|cube|hollow]: */
     public record LoopBlocksInRadius(
             Expression radiusExpr,
             @Nullable Target centerPlayer,
@@ -1504,7 +1762,6 @@ public final class Actions {
             ctx.step();
             double rVal = Math.max(0.0D, Math.min(MAX_RADIUS, Effects.number(radiusExpr, ctx)));
             int rad = (int) Math.ceil(rVal);
-            double r2 = rVal * rVal;
 
             net.minecraft.server.level.ServerLevel level = null;
             double cx = 0, cy = 0, cz = 0;
@@ -1536,19 +1793,38 @@ public final class Actions {
             int baseX = (int) Math.floor(cx);
             int baseY = (int) Math.floor(cy);
             int baseZ = (int) Math.floor(cz);
+
+            int depth = ctx.enterLoop();
+            SavedBlockLoopState saved = SavedBlockLoopState.capture(ctx, depth);
+            runRadius(dim, baseX, baseY, baseZ, rVal, rad, shape, -rad, -rad, -rad, 0, depth, saved, body, ctx);
+        }
+
+        static void runRadius(String dim, int baseX, int baseY, int baseZ, double rVal, int rad, String shape,
+                              int startDx, int startDy, int startDz, int startCount, int depth,
+                              SavedBlockLoopState saved, List<Action> body, ExecutionContext ctx) {
+            net.minecraft.server.level.ServerLevel level = null;
+            if (ctx.server() != null) {
+                for (net.minecraft.server.level.ServerLevel lvl : ctx.server().getAllLevels()) {
+                    if (lvl.dimension().location().toString().equals(dim)) {
+                        level = lvl;
+                        break;
+                    }
+                }
+            }
+            double r2 = rVal * rVal;
             boolean isCube = "cube".equals(shape);
             boolean isHollow = "hollow".equals(shape);
             double innerR2 = Math.max(0.0D, (rVal - 1.0D) * (rVal - 1.0D));
-
-            ScriptLocation prevLoc = ctx.loopBlockLocation();
-            String prevId = ctx.loopBlockId();
-            String prevNum = ctx.placeholder("loop-number");
-            int count = 0;
+            boolean suspended = false;
+            int count = startCount;
             net.minecraft.core.BlockPos.MutableBlockPos mpos = new net.minecraft.core.BlockPos.MutableBlockPos();
             try {
-                for (int dx = -rad; dx <= rad; dx++) {
-                    for (int dy = -rad; dy <= rad; dy++) {
-                        for (int dz = -rad; dz <= rad; dz++) {
+                if (level == null) return;
+                for (int dx = startDx; dx <= rad; dx++) {
+                    int dyFrom = (dx == startDx) ? startDy : -rad;
+                    for (int dy = dyFrom; dy <= rad; dy++) {
+                        int dzFrom = (dx == startDx && dy == startDy) ? startDz : -rad;
+                        for (int dz = dzFrom; dz <= rad; dz++) {
                             if (ctx.isStopped()) return;
                             double d2 = dx * dx + dy * dy + dz * dz;
                             if (!isCube && d2 > r2 + 1e-6) continue;
@@ -1563,15 +1839,35 @@ public final class Actions {
                             if (!level.isInWorldBounds(mpos)) continue;
                             String blockId = com.scriptcraft.registry.Bindings.Snapshot.logicalBlockId(level.getBlockState(mpos).getBlock());
                             ScriptLocation curLoc = new ScriptLocation(dim, mpos.getX() + 0.5D, mpos.getY(), mpos.getZ() + 0.5D, 0f, 0f);
-                            ctx.setLoopBlock(curLoc, blockId);
-                            ctx.setPlaceholder("loop-number", Integer.toString(++count));
+                            saved.applyStep(ctx, depth, curLoc, blockId, mpos.getX(), mpos.getY(), mpos.getZ(), ++count);
                             runAll(body, ctx);
+                            if (ctx.isWaiting()) {
+                                suspended = true;
+                                int ndx = dx, ndy = dy, ndz = dz + 1;
+                                if (ndz > rad) { ndz = -rad; ndy++; }
+                                if (ndy > rad) { ndy = -rad; ndx++; }
+                                ctx.appendContinuation(new ResumeLoopBlocksInRadius(dim, baseX, baseY, baseZ, rVal, rad, shape,
+                                        ndx, ndy, ndz, count, depth, saved, body));
+                                return;
+                            }
                         }
                     }
                 }
             } finally {
-                ctx.setLoopBlock(prevLoc, prevId);
-                ctx.setPlaceholder("loop-number", prevNum);
+                if (!suspended) {
+                    saved.restore(ctx, depth);
+                    ctx.exitLoop();
+                }
+            }
+        }
+
+        private record ResumeLoopBlocksInRadius(String dim, int baseX, int baseY, int baseZ, double rVal, int rad, String shape,
+                                                int nextDx, int nextDy, int nextDz, int count, int depth,
+                                                SavedBlockLoopState saved, List<Action> body) implements Action {
+            @Override
+            public void execute(ExecutionContext ctx) {
+                LoopBlocksInRadius.runRadius(dim, baseX, baseY, baseZ, rVal, rad, shape,
+                        nextDx, nextDy, nextDz, count, depth, saved, body, ctx);
             }
         }
     }
@@ -1586,18 +1882,19 @@ public final class Actions {
             }
             int depth = ctx.enterLoop();
             ServerPlayer previous = ctx.loopPlayer();
+            String prevPl = ctx.placeholderOrNull("loop-player");
             String prevVal = ctx.placeholderOrNull("loop-value");
             String prevValD = ctx.placeholderOrNull("loop-value-" + depth);
             String prevPlD = ctx.placeholderOrNull("loop-player-" + depth);
             String prevNum = ctx.placeholderOrNull("loop-number");
             String prevNumD = ctx.placeholderOrNull("loop-number-" + depth);
             runLoopPlayers(ids, 0, depth, body, previous == null ? null : previous.getUUID(),
-                    prevVal, prevValD, prevPlD, prevNum, prevNumD, ctx);
+                    prevPl, prevVal, prevValD, prevPlD, prevNum, prevNumD, ctx);
         }
 
         static void runLoopPlayers(List<java.util.UUID> ids, int start, int depth, List<Action> body,
                                    @Nullable java.util.UUID previousId,
-                                   @Nullable String prevVal, @Nullable String prevValD,
+                                   @Nullable String prevPl, @Nullable String prevVal, @Nullable String prevValD,
                                    @Nullable String prevPlD, @Nullable String prevNum, @Nullable String prevNumD,
                                    ExecutionContext ctx) {
             boolean suspended = false;
@@ -1613,6 +1910,7 @@ public final class Actions {
                     String pName = p.getGameProfile().getName();
                     String num = Integer.toString(idx + 1);
                     ctx.setLoopPlayer(p);
+                    ctx.setPlaceholder("loop-player", pName);
                     ctx.setPlaceholder("loop-value", pName);
                     ctx.setPlaceholder("loop-value-" + depth, pName);
                     ctx.setPlaceholder("loop-player-" + depth, pName);
@@ -1622,7 +1920,7 @@ public final class Actions {
                     if (ctx.isWaiting()) {
                         suspended = true;
                         ctx.appendContinuation(new ResumeLoopPlayers(ids, idx + 1, depth, body, previousId,
-                                prevVal, prevValD, prevPlD, prevNum, prevNumD));
+                                prevPl, prevVal, prevValD, prevPlD, prevNum, prevNumD));
                         return;
                     }
                 }
@@ -1630,6 +1928,7 @@ public final class Actions {
                 if (!suspended) {
                     ServerPlayer prev = previousId == null ? null : ctx.server().getPlayerList().getPlayer(previousId);
                     ctx.setLoopPlayer(prev);
+                    restoreLoopKey(ctx, "loop-player", prevPl);
                     restoreLoopKey(ctx, "loop-value", prevVal);
                     restoreLoopKey(ctx, "loop-value-" + depth, prevValD);
                     restoreLoopKey(ctx, "loop-player-" + depth, prevPlD);
@@ -1643,11 +1942,11 @@ public final class Actions {
 
     private record ResumeLoopPlayers(List<java.util.UUID> ids, int nextIdx, int depth, List<Action> body,
                                      @Nullable java.util.UUID previousId,
-                                     @Nullable String prevVal, @Nullable String prevValD,
+                                     @Nullable String prevPl, @Nullable String prevVal, @Nullable String prevValD,
                                      @Nullable String prevPlD, @Nullable String prevNum, @Nullable String prevNumD) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            Loop.runLoopPlayers(ids, nextIdx, depth, body, previousId, prevVal, prevValD, prevPlD, prevNum, prevNumD, ctx);
+            Loop.runLoopPlayers(ids, nextIdx, depth, body, previousId, prevPl, prevVal, prevValD, prevPlD, prevNum, prevNumD, ctx);
         }
     }
 

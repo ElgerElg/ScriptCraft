@@ -502,6 +502,34 @@ final class EffectPatterns {
         rule("set block at targeted block to %expr%",
                 c -> new Effects.SetBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0)));
 
+        // Прямой Skript-синтаксис: set loop-block to stone / set event-block to air / set targeted block to glass
+        rule("set targeted block to %piece% with properties|state %piece% and nbt %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0), c.exprValue(1), c.exprValue(2)));
+        rule("set targeted block to %piece% with properties|state %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0), c.exprValue(1), null));
+        rule("set targeted block to %piece% with nbt %piece%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0), null, c.exprValue(1)));
+        rule("set targeted block to %expr%",
+                c -> new Effects.SetBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0)));
+
+        for (String[] directBlk : new String[][]{
+                {"loop-block|loop_block|%loop-block%", "loc-loop-block"},
+                {"event-block|event_block|clicked-block", "loc-event-block"},
+                {"clicked block", "loc-event-block"},
+                {"event block", "loc-event-block"}
+        }) {
+            String pat = directBlk[0];
+            String kind = directBlk[1];
+            rule("set " + pat + " to %piece% with properties|state %piece% and nbt %piece%",
+                    c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look(kind), c.exprValue(0), c.exprValue(1), c.exprValue(2)));
+            rule("set " + pat + " to %piece% with properties|state %piece%",
+                    c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look(kind), c.exprValue(0), c.exprValue(1), null));
+            rule("set " + pat + " to %piece% with nbt %piece%",
+                    c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look(kind), c.exprValue(0), null, c.exprValue(1)));
+            rule("set " + pat + " to %expr%",
+                    c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look(kind), c.expr(0)));
+        }
+
         rule("set block at %num% %num% %num% to %piece% with properties|state %piece% and nbt %piece%",
                 c -> new Effects.SetBlock(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.exprValue(3), c.exprValue(4), c.exprValue(5)));
         rule("set block at %num% %num% %num% to %piece% with properties|state %piece%",
@@ -541,6 +569,7 @@ final class EffectPatterns {
                 c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1)));
 
         // Динамические блоки-хамелеоны (камуфляж) и управление редстоун-сигналом блока (v1.2.0)
+        // Поддержка targeted block, loop-block, event-block, clicked block, block at X Y Z, block at <loc> и <loc>
         rule("set camouflage|mimic|disguise of targeted block to %expr% face %num%",
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0), c.num(1)));
         rule("set camouflage|mimic|disguise of targeted block to %expr%",
@@ -552,6 +581,10 @@ final class EffectPatterns {
         rule("set camouflage|mimic|disguise of block at %piece% to %expr% face %num%",
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), c.num(2)));
         rule("set camouflage|mimic|disguise of block at %piece% to %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), null));
+        rule("set camouflage|mimic|disguise of %piece% to %piece% face %num%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1), c.num(2)));
+        rule("set camouflage|mimic|disguise of %piece% to %expr%",
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), null));
         rule("disguise targeted block as %expr% face %num%",
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0), c.num(1)));
@@ -565,12 +598,18 @@ final class EffectPatterns {
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), c.num(2)));
         rule("disguise block at %piece% as %expr%",
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), null));
+        rule("disguise %piece% as %piece% face %num%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1), c.num(2)));
+        rule("disguise %piece% as %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), null));
         rule("reset|clear camouflage|mimic|disguise of targeted block",
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, null, null));
         rule("reset|clear camouflage|mimic|disguise of block at %num% %num% %num%",
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, null, null));
         rule("reset|clear camouflage|mimic|disguise of block at %piece%",
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null, null));
+        rule("reset|clear camouflage|mimic|disguise of %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.expr(0), null, null));
 
         rule("set redstone power|signal of targeted block to %num%",
                 c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.num(0)));
@@ -584,6 +623,10 @@ final class EffectPatterns {
                 c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.num(1)));
         rule("set redstone of block at %piece% to %num%",
                 c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.num(1)));
+        rule("set redstone power|signal of %piece% to %num%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.num(1)));
+        rule("set redstone of %piece% to %num%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.num(1)));
         rule("reset|clear redstone power|signal of targeted block",
                 c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.LOOK, null, null, null, null, null));
         rule("reset|clear redstone of targeted block",
@@ -596,49 +639,80 @@ final class EffectPatterns {
                 c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null));
         rule("reset|clear redstone of block at %piece%",
                 c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null));
-        rule("set collision of targeted block to %piece%",
-                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0)));
-        rule("set collision of block at %num% %num% %num% to %piece%",
-                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.exprValue(3)));
-        rule("set collision of block at %piece% to %piece%",
-                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1)));
+        rule("reset|clear redstone power|signal of %expr%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.expr(0), null));
+        rule("reset|clear redstone of %expr%",
+                c -> new Effects.BlockRedstone(Effects.SetBlock.Mode.PLACE, null, null, null, c.expr(0), null));
+        rule("set collision of targeted block to %expr%",
+                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0)));
+        rule("set collision of block at %num% %num% %num% to %expr%",
+                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(3)));
+        rule("set collision of block at %piece% to %expr%",
+                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1)));
+        rule("set collision of %piece% to %expr%",
+                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1)));
         rule("reset|clear collision of targeted block",
                 c -> new Effects.BlockCollision(Effects.SetBlock.Mode.LOOK, null, null, null, null, null));
         rule("reset|clear collision of block at %num% %num% %num%",
                 c -> new Effects.BlockCollision(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, null));
         rule("reset|clear collision of block at %piece%",
                 c -> new Effects.BlockCollision(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null));
+        rule("reset|clear collision of %expr%",
+                c -> new Effects.BlockCollision(Effects.SetBlock.Mode.PLACE, null, null, null, c.expr(0), null));
 
         // Свойства и NBT любых блоков (facing, powered, lit, open, waterlogged, half, face, axis, part, roll, nbt)
+        // Поддерживаются targeted block, block at X Y Z, block at <loc>, loop-block, event-block, clicked block, location of loop-block, {loc}, и притяжательная форма loop-block's facing!
         for (String prop : new String[]{"facing", "powered", "lit", "open", "waterlogged", "half", "face", "axis", "part", "roll"}) {
             String key = prop;
-            rule("set " + prop + " of targeted block to %piece%",
-                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.LOOK, null, null, null, null, key, null, c.exprValue(0)));
-            rule("set " + prop + " of block at %num% %num% %num% to %piece%",
-                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, key, null, c.exprValue(3)));
-            rule("set " + prop + " of block at %piece% to %piece%",
-                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), key, null, c.exprValue(1)));
+            rule("set " + prop + " of targeted block to %expr%",
+                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.LOOK, null, null, null, null, key, null, c.expr(0)));
+            rule("set " + prop + " of block at %num% %num% %num% to %expr%",
+                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, key, null, c.expr(3)));
+            rule("set " + prop + " of block at %piece% to %expr%",
+                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), key, null, c.expr(1)));
+            rule("set " + prop + " of %piece% to %expr%",
+                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), key, null, c.expr(1)));
+            rule("set loop-block's|loop_block's " + prop + " to %expr%",
+                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-loop-block"), key, null, c.expr(0)));
+            rule("set event-block's|event_block's|clicked-block's " + prop + " to %expr%",
+                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-event-block"), key, null, c.expr(0)));
+            rule("set clicked|event block's " + prop + " to %expr%",
+                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-event-block"), key, null, c.expr(0)));
+            rule("set targeted block's " + prop + " to %expr%",
+                    c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.LOOK, null, null, null, null, key, null, c.expr(0)));
         }
-        rule("set direction of targeted block to %piece%",
-                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.LOOK, null, null, null, null, "facing", null, c.exprValue(0)));
-        rule("set direction of block at %num% %num% %num% to %piece%",
-                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, "facing", null, c.exprValue(3)));
-        rule("set direction of block at %piece% to %piece%",
-                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), "facing", null, c.exprValue(1)));
+        rule("set direction of targeted block to %expr%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.LOOK, null, null, null, null, "facing", null, c.expr(0)));
+        rule("set direction of block at %num% %num% %num% to %expr%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, "facing", null, c.expr(3)));
+        rule("set direction of block at %piece% to %expr%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), "facing", null, c.expr(1)));
+        rule("set direction of %piece% to %expr%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), "facing", null, c.expr(1)));
+        rule("set loop-block's|loop_block's direction to %expr%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-loop-block"), "facing", null, c.expr(0)));
+        rule("set event-block's|event_block's|clicked-block's direction to %expr%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-event-block"), "facing", null, c.expr(0)));
+        rule("set targeted block's direction to %expr%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.LOOK, null, null, null, null, "facing", null, c.expr(0)));
 
-        rule("set property|state %piece% of targeted block to %piece%",
-                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.LOOK, null, null, null, null, null, c.exprValue(0), c.exprValue(1)));
-        rule("set property|state %piece% of block at %num% %num% %num% to %piece%",
-                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.XYZ, c.num(1), c.num(2), c.num(3), null, null, c.exprValue(0), c.exprValue(4)));
-        rule("set property|state %piece% of block at %piece% to %piece%",
-                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(1), null, c.exprValue(0), c.exprValue(2)));
+        rule("set property|state %piece% of targeted block to %expr%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.LOOK, null, null, null, null, null, c.exprValue(0), c.expr(1)));
+        rule("set property|state %piece% of block at %num% %num% %num% to %expr%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.XYZ, c.num(1), c.num(2), c.num(3), null, null, c.exprValue(0), c.expr(4)));
+        rule("set property|state %piece% of block at %piece% to %expr%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(1), null, c.exprValue(0), c.expr(2)));
+        rule("set property|state %piece% of %piece% to %expr%",
+                c -> new Effects.SetBlockProperty(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(1), null, c.exprValue(0), c.expr(2)));
 
-        rule("set properties|state of targeted block to %piece%",
-                c -> new Effects.SetBlockProperties(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0)));
-        rule("set properties|state of block at %num% %num% %num% to %piece%",
-                c -> new Effects.SetBlockProperties(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.exprValue(3)));
-        rule("set properties|state of block at %piece% to %piece%",
-                c -> new Effects.SetBlockProperties(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1)));
+        rule("set properties|state of targeted block to %expr%",
+                c -> new Effects.SetBlockProperties(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0)));
+        rule("set properties|state of block at %num% %num% %num% to %expr%",
+                c -> new Effects.SetBlockProperties(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(3)));
+        rule("set properties|state of block at %piece% to %expr%",
+                c -> new Effects.SetBlockProperties(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1)));
+        rule("set properties|state of %piece% to %expr%",
+                c -> new Effects.SetBlockProperties(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1)));
 
         rule("toggle property|state %piece% of targeted block",
                 c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0)));
@@ -646,12 +720,20 @@ final class EffectPatterns {
                 c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.XYZ, c.num(1), c.num(2), c.num(3), null, c.exprValue(0)));
         rule("toggle property|state %piece% of block at %piece%",
                 c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(1), c.exprValue(0)));
+        rule("toggle property|state %piece% of %expr%",
+                c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.expr(1), c.exprValue(0)));
         rule("toggle targeted block",
                 c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null, null));
         rule("toggle block at %num% %num% %num%",
                 c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, null));
         rule("toggle block at %piece%",
                 c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null));
+        rule("toggle loop-block|loop_block|%loop-block%",
+                c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-loop-block"), null));
+        rule("toggle event-block|event_block|clicked-block",
+                c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-event-block"), null));
+        rule("toggle clicked|event block",
+                c -> new Effects.ToggleBlock(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-event-block"), null));
 
         rule("rotate targeted block",
                 c -> new Effects.RotateBlock(Effects.SetBlock.Mode.LOOK, null, null, null, null));
@@ -659,19 +741,29 @@ final class EffectPatterns {
                 c -> new Effects.RotateBlock(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null));
         rule("rotate block at %piece%",
                 c -> new Effects.RotateBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0)));
+        rule("rotate loop-block|loop_block|%loop-block%",
+                c -> new Effects.RotateBlock(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-loop-block")));
+        rule("rotate event-block|event_block|clicked-block",
+                c -> new Effects.RotateBlock(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-event-block")));
+        rule("rotate clicked|event block",
+                c -> new Effects.RotateBlock(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-event-block")));
 
-        rule("set block nbt of targeted block to %piece%",
-                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0), false));
-        rule("set block nbt of block at %num% %num% %num% to %piece%",
-                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.exprValue(3), false));
-        rule("set block nbt of block at %piece% to %piece%",
-                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1), false));
-        rule("merge block nbt of targeted block to %piece%",
-                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.exprValue(0), true));
-        rule("merge block nbt of block at %num% %num% %num% to %piece%",
-                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.exprValue(3), true));
-        rule("merge block nbt of block at %piece% to %piece%",
-                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1), true));
+        rule("set block nbt of targeted block to %expr%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0), false));
+        rule("set block nbt of block at %num% %num% %num% to %expr%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(3), false));
+        rule("set block nbt of block at %piece% to %expr%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), false));
+        rule("set block nbt of %piece% to %expr%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), false));
+        rule("merge block nbt of targeted block to %expr%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(0), true));
+        rule("merge block nbt of block at %num% %num% %num% to %expr%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(3), true));
+        rule("merge block nbt of block at %piece% to %expr%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), true));
+        rule("merge block nbt of %piece% to %expr%",
+                c -> new Effects.SetBlockNbt(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), true));
         rule("op %target%", c -> new Effects.ChangeOp(c.target(0), true));
         rule("deop %target%", c -> new Effects.ChangeOp(c.target(0), false));
         rule("make %target% say|chat %text%", c -> new Effects.Say(c.target(0), c.text(1)));
@@ -1240,6 +1332,13 @@ final class EffectPatterns {
             if (alts[0].equals("%text%") && !tok.quoted()) {
                 return false;
             }
+            // %num% не должен захватывать обычные слова вроде "location of loop-block" в шаблонах "%num% %num% %num%"!
+            if (alts[0].equals("%num%") && !tok.quoted()) {
+                Expression candidate = ScriptParser.expression(tok);
+                if (candidate instanceof Expression.Text || candidate instanceof Expression.Look) {
+                    return false;
+                }
+            }
             captures.add(tok);
             if (match(parts, pi + 1, tokens, ti + 1, captures)) {
                 return true;
@@ -1521,7 +1620,7 @@ final class EffectPatterns {
             }
             try {
                 TargetParser.Parsed pt = TargetParser.parse(tokens, srcStart);
-                if (pt.end() == srcEnd) {
+                if (pt != null && pt.end() == srcEnd) {
                     return new Effects.MoveColoredLight(lightId, pt.target(), null, null, null, null);
                 }
             } catch (ParseException ignored) {
@@ -1623,14 +1722,14 @@ final class EffectPatterns {
         if (follow) {
             try {
                 TargetParser.ParsedEntity pe = TargetParser.parseEntity(tokens, srcStart);
-                if (pe.end() == srcEnd) {
+                if (pe != null && pe.end() == srcEnd) {
                     return new Effects.SpawnColoredLight(lightId, null, pe.target(), null, null, null, null,
                             true, colorExpr, radiusExpr, intensityExpr);
                 }
             } catch (ParseException ignored) {
             }
             TargetParser.Parsed pt = TargetParser.parse(tokens, srcStart);
-            if (pt.end() != srcEnd) {
+            if (pt == null || pt.end() != srcEnd) {
                 throw new ParseException("не удалось разобрать цель/энтити для spawn colored light");
             }
             return new Effects.SpawnColoredLight(lightId, pt.target(), null, null, null, null, null,
@@ -1648,7 +1747,7 @@ final class EffectPatterns {
 
         try {
             TargetParser.Parsed pt = TargetParser.parse(tokens, srcStart);
-            if (pt.end() == srcEnd) {
+            if (pt != null && pt.end() == srcEnd) {
                 return new Effects.SpawnColoredLight(lightId, pt.target(), null, null, null, null, null,
                         false, colorExpr, radiusExpr, intensityExpr);
             }
@@ -1657,7 +1756,7 @@ final class EffectPatterns {
 
         try {
             TargetParser.ParsedEntity pe = TargetParser.parseEntity(tokens, srcStart);
-            if (pe.end() == srcEnd) {
+            if (pe != null && pe.end() == srcEnd) {
                 return new Effects.SpawnColoredLight(lightId, null, pe.target(), null, null, null, null,
                         false, colorExpr, radiusExpr, intensityExpr);
             }
@@ -1732,7 +1831,7 @@ final class EffectPatterns {
         String mode = tokens.get(3).quoted() ? "" : tokens.get(3).value().toLowerCase(Locale.ROOT);
         if (mode.equals("to")) {
             TargetParser.Parsed p = TargetParser.parse(tokens, 4);
-            if (p.end() != modStart) {
+            if (p == null || p.end() != modStart) {
                 throw new ParseException("лишние слова после цели в play sound ... to <цель>");
             }
             return new Effects.PlaySound(p.target(), soundId, volExpr, pitchExpr, minVolExpr);
@@ -1769,7 +1868,7 @@ final class EffectPatterns {
             String kw = tokens.get(k).value().toLowerCase(Locale.ROOT);
             if (kw.equals("for") || kw.equals("to")) {
                 TargetParser.Parsed lp = TargetParser.parse(tokens, k + 1);
-                if (lp.end() == modStart) {
+                if (lp != null && lp.end() == modStart) {
                     listeners = lp.target();
                     srcEnd = k;
                     break;
@@ -1790,14 +1889,14 @@ final class EffectPatterns {
         if (follow) {
             try {
                 TargetParser.ParsedEntity pe = TargetParser.parseEntity(tokens, srcStart);
-                if (pe.end() == srcEnd) {
+                if (pe != null && pe.end() == srcEnd) {
                     return new Effects.PlaySoundAt(soundId, null, pe.target(), null, null, null, null,
                             true, listeners, volExpr, pitchExpr, minVolExpr);
                 }
             } catch (ParseException ignored) {
             }
             TargetParser.Parsed pt = TargetParser.parse(tokens, srcStart);
-            if (pt.end() != srcEnd) {
+            if (pt == null || pt.end() != srcEnd) {
                 throw new ParseException("не удалось разобрать цель/энтити для привязки звука");
             }
             return new Effects.PlaySoundAt(soundId, pt.target(), null, null, null, null, null,
@@ -1819,17 +1918,17 @@ final class EffectPatterns {
         // 3) Цель-игрок (at player / at all players / at arg-1)
         try {
             TargetParser.Parsed pt = TargetParser.parse(tokens, srcStart);
-            if (pt.end() == srcEnd) {
+            if (pt != null && pt.end() == srcEnd) {
                 return new Effects.PlaySoundAt(soundId, pt.target(), null, null, null, null, null,
                         false, listeners, volExpr, pitchExpr, minVolExpr);
             }
         } catch (ParseException ignored) {
         }
 
-        // 4) Цель-энтити (at event-entity / at victim / at targeted entity)
+        // 4) Цель-энтити (at event-entity / at victim / at targeted entity / at loop-entity)
         try {
             TargetParser.ParsedEntity pe = TargetParser.parseEntity(tokens, srcStart);
-            if (pe.end() == srcEnd) {
+            if (pe != null && pe.end() == srcEnd) {
                 return new Effects.PlaySoundAt(soundId, null, pe.target(), null, null, null, null,
                         false, listeners, volExpr, pitchExpr, minVolExpr);
             }

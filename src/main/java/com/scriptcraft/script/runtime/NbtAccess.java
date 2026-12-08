@@ -38,6 +38,54 @@ public final class NbtAccess {
         return format(holder(viewer, kind).read(), path);
     }
 
+    public static String readEntity(Entity entity, String path) {
+        return format(new EntityHolder(entity).read(), path);
+    }
+
+    public static String readBlock(net.minecraft.server.level.ServerLevel level, BlockPos pos, String path) {
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be == null) {
+            return "<none>";
+        }
+        return format(new BlockHolder(be).read(), path);
+    }
+
+    public static void writeBlock(net.minecraft.server.level.ServerLevel level, BlockPos pos, String path, Object value) {
+        if (path == null || path.isBlank()) {
+            throw new ScriptRuntimeException(fail("nbt.need_path", ""));
+        }
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be == null) {
+            throw new ScriptRuntimeException(fail("nbt.no_data", pos.toShortString()));
+        }
+        Holder holder = new BlockHolder(be);
+        CompoundTag tag = holder.read();
+        try {
+            path(path).set(tag, toTag(value));
+        } catch (Exception e) {
+            throw new ScriptRuntimeException(fail("nbt.bad_path", path));
+        }
+        holder.write(tag);
+    }
+
+    public static void removeBlock(net.minecraft.server.level.ServerLevel level, BlockPos pos, String path) {
+        if (path == null || path.isBlank()) {
+            throw new ScriptRuntimeException(fail("nbt.need_path", ""));
+        }
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be == null) {
+            throw new ScriptRuntimeException(fail("nbt.no_data", pos.toShortString()));
+        }
+        Holder holder = new BlockHolder(be);
+        CompoundTag tag = holder.read();
+        try {
+            path(path).remove(tag);
+        } catch (Exception e) {
+            throw new ScriptRuntimeException(fail("nbt.bad_path", path));
+        }
+        holder.write(tag);
+    }
+
     /** Весь тег или один путь. Пустой тег без пути — {@code {}}. */
     public static String format(@org.jetbrains.annotations.Nullable CompoundTag tag, String path) {
         if (tag == null) {

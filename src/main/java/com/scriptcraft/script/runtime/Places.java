@@ -132,8 +132,14 @@ public final class Places {
             } else if ("loop-block".equals(look.kind()) || "loc-loop-block".equals(look.kind())) {
                 ScriptLocation lb = ctx.loopBlockLocation();
                 if (lb != null) return lb;
+            } else if ("loop-entity".equals(look.kind())) {
+                Entity le = ctx.loopEntity();
+                if (le != null) {
+                    return new ScriptLocation(le.level().dimension().location().toString(),
+                            le.getX(), le.getY(), le.getZ(), le.getYRot(), le.getXRot());
+                }
             }
-            ServerPlayer viewer = ctx.player();
+            ServerPlayer viewer = look.source() != null ? look.source().first(ctx) : ctx.player();
             if (viewer != null) {
                 String enc = switch (look.kind()) {
                     case "block", "loc-block" -> {
@@ -151,6 +157,10 @@ public final class Places {
                     return require(enc);
                 }
             }
+        }
+        if (expr instanceof Expression.EventValue ev) {
+            ScriptLocation resolved = Expression.LocationOffset.resolveBaseLocation(ev, ctx);
+            if (resolved != null) return resolved;
         }
         return require(expr.evaluate(ctx));
     }
@@ -191,6 +201,14 @@ public final class Places {
             }
             if ("loop-block".equals(look.kind()) || "loc-loop-block".equals(look.kind())) {
                 return ctx.loopBlockLocation();
+            }
+            if ("loop-entity".equals(look.kind())) {
+                Entity le = ctx.loopEntity();
+                if (le != null) {
+                    return new ScriptLocation(le.level().dimension().location().toString(),
+                            le.getX(), le.getY(), le.getZ(), le.getYRot(), le.getXRot());
+                }
+                return null;
             }
         }
         return Expression.LocationOffset.resolveBaseLocation(expr, ctx);

@@ -859,30 +859,56 @@ on kill:
       "loop all players [in [world] <world>]:",
       "loop all entities|mobs|living entities|items [in [world] <world>]:",
       "loop entities|mobs|items in radius <N> of <center>:",
-      "loop blocks in radius <N> of <center> [sphere|cube|hollow]:",
-      "loop blocks from <loc1> to <loc2> [in [world] <world>]:",
-      "loop all worlds:   |   loop {<name>::*}:   |   loop <N> times:"
+      "loop [all] blocks in radius <N> of <center> [sphere|cube|hollow]:",
+      "loop [all] blocks from <loc1> to <loc2> [in [world] <world>]:",
+      "loop <target>'s inventory:   |   loop [all] worlds:   |   loop {<name>::*}:   |   loop <N> times:"
     ],
     desc: {
-      ru: "Универсальный цикл по игрокам (`loop-player`), сущностям/мобам/дропам (`loop-entity`), блокам в радиусе или области (`loop-block`, `loop-location`, `%loop-x/y/z%`), всем загруженным мирам (`%loop-world%`), спискам `{имя::*}` (`%loop-index%`, `%loop-value%`) или числу повторений (`N times`). У `all players` и `all entities|mobs|items` можно указать `in [world] <мир>` (например `loop all players in minecraft:overworld:`); без мира перебираются все миры. Во **вложенных циклах** работают нумерованные переменные `loop-value-1`, `loop-value-2`, `loop-index-1`, `loop-index-2`, `loop-player-1`, `loop-number-1` (и как цели в `if loop-value-1 has permission ...`, `prefix of loop-value`, `loop-value's prefix`).",
-      en: "Universal loop over players (`loop-player`), entities/mobs/items (`loop-entity`), blocks in a radius or box region (`loop-block`, `loop-location`, `%loop-x/y/z%`), all loaded worlds (`%loop-world%`), `{list::*}` variables (`%loop-index%`, `%loop-value%`), or a count (`N times`). Both `all players` and `all entities|mobs|items` accept an optional `in [world] <world>` filter (e.g. `loop all players in minecraft:overworld:`); omitting it loops across all worlds. **Nested loops** support numbered references `loop-value-1`, `loop-value-2`, `loop-index-1`, `loop-index-2`, `loop-player-1`, `loop-number-1` (including as targets in `if loop-value-1 has permission ...`, `prefix of loop-value`, and `loop-value's prefix`)."
+      ru: "Универсальный цикл по игрокам (`loop-player`), сущностям/мобам/дропам (`loop-entity`, `loop-entity-uuid`), блокам в радиусе или области (`loop-block`, `location of loop-block`, `loop-location`, `loop-x/y/z`), инвентарю (`loop-item`, `loop-slot`), всем загруженным мирам (`loop-world`), спискам `{имя::*}` (`loop-index`, `loop-value`) или числу повторений (`N times`). Все циклы поддерживают `wait` внутри тела и вложенность с нумерацией (`loop-value-1`, `loop-index-1`, `loop-player-1`, `loop-entity-1`, `loop-block-1`, `loop-location-1`, `loop-item-1`, `loop-slot-1`, `loop-world-1`, `loop-number-1`), а также варианты через подчёркивание (`loop_block`, `loop_entity` и т.д.). `loop-block` работает везде: в `set block at location of loop-block to ...`, `set loop-block to ...`, `facing of loop-block`, `set facing of loop-block to ...`, `loop-block's facing/location/x/y/z/world/nbt`, условиях (`if loop-block is stone:`, `if loop-block is powered:`), телепорте, частицах, звуках и свете. `loop-entity` работает в эффектах (`damage`, `heal`, `teleport`, `play sound`, `set nbt`), выражениях (`health/type/facing/nbt of loop-entity`) и условиях (`if loop-entity is alive|burning|a zombie|in world ...:`).",
+      en: "Universal loop over players (`loop-player`), entities/mobs/items (`loop-entity`, `loop-entity-uuid`), blocks in a radius or box region (`loop-block`, `location of loop-block`, `loop-location`, `loop-x/y/z`), player inventories (`loop-item`, `loop-slot`), all loaded worlds (`loop-world`), `{list::*}` variables (`loop-index`, `loop-value`), or a count (`N times`). Every loop supports `wait` inside its body, underscore aliases (`loop_block`, `loop_entity`, etc.), and depth-numbered nested references (`loop-value-1`, `loop-index-1`, `loop-player-1`, `loop-entity-1`, `loop-block-1`, `loop-location-1`, `loop-item-1`, `loop-slot-1`, `loop-world-1`, `loop-number-1`). `loop-block` works everywhere: `set block at location of loop-block to ...`, `set loop-block to ...`, `facing of loop-block`, `set facing of loop-block to ...`, `loop-block's facing/location/x/y/z/world/nbt`, conditions (`if loop-block is stone:`, `if loop-block is powered:`), teleports, particles, sounds, and lights. `loop-entity` works in effects (`damage`, `heal`, `teleport`, `play sound`, `set nbt`), expressions (`health/type/facing/nbt of loop-entity`), and conditions (`if loop-entity is alive|burning|a zombie|in world ...:`)."
     },
-    example: `# Цикл по всем игрокам онлайн
+    example: {
+      ru: `# Цикл по всем игрокам онлайн
 command /gather:
 	permission: 2
 	loop all players:
 		teleport loop-player to player
 		send "&e%loop-player%, вас призвал %player%!" to loop-player
 
-# Цикл по игрокам в радиусе
-command /buff:
-	loop players in radius 15 of player:
-		give loop-player effect strength for 20 seconds
+# Цикл по блокам в радиусе: проверка, поворот и замена
+command /flipstairs:
+	loop blocks in radius 5 of player:
+		if loop-block is oak_stairs:
+			set {-dir} to facing of loop-block
+			set block at location of loop-block to spruce_stairs
+			set facing of loop-block to {-dir}
 
-# Цикл по списку/словарю
-command /mybag:
-	loop {bag::%player%::*}:
-		send "&f%loop-index% &7x%loop-value%" to player`,
+# Цикл по сущностям в радиусе
+command /burnmobs:
+	loop entities in radius 10 of player:
+		if loop-entity is a zombie:
+			ignite loop-entity for 5 seconds`,
+      en: `# Loop over all online players
+command /gather:
+	permission: 2
+	loop all players:
+		teleport loop-player to player
+		send "&e%loop-player%, you were summoned by %player%!" to loop-player
+
+# Loop over blocks in radius: check, facing, and replace
+command /flipstairs:
+	loop blocks in radius 5 of player:
+		if loop-block is oak_stairs:
+			set {-dir} to facing of loop-block
+			set block at location of loop-block to spruce_stairs
+			set facing of loop-block to {-dir}
+
+# Loop over entities in radius
+command /burnmobs:
+	loop entities in radius 10 of player:
+		if loop-entity is a zombie:
+			ignite loop-entity for 5 seconds`
+    },
     since: "0.1.2", related: ["target-loop-player","ph-loop-player","ph-loop-index","expr-variable","target-all"]
   },
   {
@@ -2102,20 +2128,29 @@ strike lightning at 0 64 0`,
     name: { ru: "Поставить блок", en: "Set block" },
     syntax: [
       "set block at <x> <y> <z> to <block>",
-      "set block at <location> to <block>",
-      "set block at targeted block to <block>",
+      "set block at <location | location of loop-block | loop-block | loop-location> to <block>",
+      "set loop-block | event-block | targeted block to <block>",
       "set block at <x> <y> <z | location | targeted block> to <block> with properties <\"k=v,...\"> [and nbt <\"{...}\">]",
       "set block at <x> <y> <z | location | targeted block> to <block> with nbt <\"{...}\">"
     ],
     desc: {
-      ru: "Ставит блок в мире (обычный, ванильный, с 3D-моделью или Geo). Поддерживает указание свойств состояния и NBT как прямо в строке блока (`\"minecraft:chest[facing=south]{CustomName:'\\\"Safe\\\"'}\"`), так и отдельными фразами `with properties \"...\"` / `with nbt \"...\"`. `air` убирает блок. `targeted block` — блок, на который смотрит игрок.",
-      en: "Places a block in the world (vanilla, custom JSON model, or 3D Geo). Supports blockstate properties and BlockEntity NBT either inline (`\"minecraft:chest[facing=south]{CustomName:'\\\"Safe\\\"'}\"`), or via `with properties \"...\"` / `with nbt \"...\"`. `air` removes the block. `targeted block` is the block the player is looking at."
+      ru: "Ставит блок в мире (обычный, ванильный, с 3D-моделью или Geo). Поддерживает прямую запись (`set loop-block to stone`, `set event-block to air`), любые выражения локации (`set block at location of loop-block to ...`, `set block at loop-location to ...`, `set block at loop-block ~~vector(0, 1, 0) to ...`), а также указание свойств состояния и NBT как прямо в строке блока (`\"minecraft:chest[facing=south]{CustomName:'\\\"Safe\\\"'}\"`), так и отдельными фразами `with properties \"...\"` / `with nbt \"...\"`. `air` убирает блок. `targeted block` — блок, на который смотрит игрок.",
+      en: "Places a block in the world (vanilla, custom JSON model, or 3D Geo). Supports direct targets (`set loop-block to stone`, `set event-block to air`), any location expression (`set block at location of loop-block to ...`, `set block at loop-location to ...`, `set block at loop-block ~~vector(0, 1, 0) to ...`), and blockstate properties / BlockEntity NBT either inline (`\"minecraft:chest[facing=south]{CustomName:'\\\"Safe\\\"'}\"`), or via `with properties \"...\"` / `with nbt \"...\"`. `air` removes the block. `targeted block` is the block the player is looking at."
     },
-    example: `# Установка блока, состояний и NBT
+    example: {
+      ru: `# Установка блока, состояний и NBT
 set block at 10 64 10 to stone
+set block at location of loop-block to oak_stairs with properties "facing=north"
+set loop-block to air
 set block at targeted block to "minecraft:lever[face=wall,facing=north,powered=true]"
-set block at player's location to oak_stairs with properties "facing=east,half=top"
 set block at ~~vector(0, 1, 0) to chest with properties "facing=south" and nbt "{CustomName:'\"Supply Crate\"'}"`,
+      en: `# Placing blocks, blockstates, and NBT
+set block at 10 64 10 to stone
+set block at location of loop-block to oak_stairs with properties "facing=north"
+set loop-block to air
+set block at targeted block to "minecraft:lever[face=wall,facing=north,powered=true]"
+set block at ~~vector(0, 1, 0) to chest with properties "facing=south" and nbt "{CustomName:'\"Supply Crate\"'}"`
+    },
     since: "0.4.4", related: ["expr-location","expr-targeted-block","struct-function"]
   },
   {
@@ -6114,27 +6149,32 @@ command /lockdown <text>:
       en: "Block Properties & NBT Effects (facing, powered, open, roll, toggle, rotate)"
     },
     syntax: [
-      "set facing|direction of <targeted block | block at X Y Z | block at location> to <north|south|east|west|up|down>",
-      "set powered|lit|open|waterlogged|half|face|axis|part|roll of <targeted block | block at ...> to <value>",
-      "set property|state <\"name\"> of <targeted block | block at ...> to <value>",
-      "set properties|state of <targeted block | block at ...> to <\"k=v,...\">",
-      "toggle [property <\"name\"> of] <targeted block | block at ...>",
-      "rotate <targeted block | block at ...>",
-      "set|merge block nbt of <targeted block | block at ...> to <\"{...}\">"
+      "set facing|direction of <targeted block | loop-block | event-block | block at X Y Z | location> to <north|south|east|west|up|down>",
+      "set loop-block's|event-block's|targeted block's facing|powered|lit|open|... to <value>",
+      "set powered|lit|open|waterlogged|half|face|axis|part|roll of <block | location> to <value>",
+      "set property|state <\"name\"> of <block | location> to <value>",
+      "set properties|state of <block | location> to <\"k=v,...\">",
+      "toggle [property <\"name\"> of] <targeted block | loop-block | event-block | block at ...>",
+      "rotate <targeted block | loop-block | event-block | block at ...>",
+      "set|merge block nbt of <targeted block | loop-block | event-block | block at ...> to <\"{...}\">"
     ],
     desc: {
-      ru: "Изменяет любые свойства состояний и BlockEntity NBT у **любых** блоков (ванильных рычагов, дверей, печей, ламп, модовых блоков, JSON-моделей и 3D Geo-блоков, включая авто-перестановку многоблочных коллайдеров):\n• **`set facing of ... to south`** — поворачивает блок в нужную сторону (поддерживаются `north`, `south`, `east`, `west`, `up`, `down`).\n• **`set powered|lit|open|waterlogged|half|face|axis|part|roll of ... to ...`** и **`set property \"...\" of ... to ...`** — меняет любое свойство состояния блока (или `roll` 0..3 для поворота по оси).\n• **`toggle ...`** — автоматически переключает дверь/люк (`open`), рычаг/кнопку (`powered`), лампу/печь (`lit`) или конкретное свойство `toggle property \"...\"`.\n• **`rotate ...`** — поворачивает блок на 90° по часовой стрелке (`facing` или `roll`).\n• **`set|merge block nbt of ... to \"{...}\"`** — записывает или дополняет NBT у BlockEntity (таблички, сундуки, командные блоки, ScriptBlockEntity).",
-      en: "Reads or modifies blockstate properties and BlockEntity NBT on **any** block (vanilla levers, doors, furnaces, lamps, modded blocks, JSON models, and 3D Geo blocks, automatically updating multi-block colliders):\n• **`set facing of ... to south`** — sets the block's direction (`north`, `south`, `east`, `west`, `up`, `down`).\n• **`set powered|lit|open|waterlogged|half|face|axis|part|roll of ... to ...`** and **`set property \"...\" of ... to ...`** — modifies any blockstate property (or `roll` 0..3 axis rotation).\n• **`toggle ...`** — toggles doors/trapdoors (`open`), levers/buttons (`powered`), lamps/furnaces (`lit`), or a specific `toggle property \"...\"`.\n• **`rotate ...`** — rotates the block 90° clockwise (`facing` or `roll`).\n• **`set|merge block nbt of ... to \"{...}\"`** — sets or merges BlockEntity NBT (signs, chests, command blocks, ScriptBlockEntity)."
+      ru: "Изменяет любые свойства состояний и BlockEntity NBT у **любых** блоков (ванильных рычагов, дверей, печей, ламп, модовых блоков, JSON-моделей и 3D Geo-блоков, включая авто-перестановку многоблочных коллайдеров). Работает с `targeted block`, `loop-block`, `event-block`, `clicked block`, `location of loop-block`, `block at <loc>` и притяжательной записью (`set loop-block's facing to north`):\n• **`set facing of ... to south`** — поворачивает блок в нужную сторону (`north`, `south`, `east`, `west`, `up`, `down`, либо выражение вроде `facing of player`).\n• **`set powered|lit|open|waterlogged|half|face|axis|part|roll of ... to ...`** и **`set property \"...\" of ... to ...`** — меняет любое свойство состояния блока (или `roll` 0..3 для поворота по оси).\n• **`toggle ...`** — автоматически переключает дверь/люк (`open`), рычаг/кнопку (`powered`), лампу/печь (`lit`) или конкретное свойство `toggle property \"...\"`.\n• **`rotate ...`** — поворачивает блок на 90° по часовой стрелке (`facing` или `roll`).\n• **`set|merge block nbt of ... to \"{...}\"`** — записывает или дополняет NBT у BlockEntity (таблички, сундуки, командные блоки, ScriptBlockEntity).",
+      en: "Reads or modifies blockstate properties and BlockEntity NBT on **any** block (vanilla levers, doors, furnaces, lamps, modded blocks, JSON models, and 3D Geo blocks, automatically updating multi-block colliders). Supports `targeted block`, `loop-block`, `event-block`, `clicked block`, `location of loop-block`, `block at <loc>`, and possessive syntax (`set loop-block's facing to north`):\n• **`set facing of ... to south`** — sets the block's direction (`north`, `south`, `east`, `west`, `up`, `down`, or an expression like `facing of player`).\n• **`set powered|lit|open|waterlogged|half|face|axis|part|roll of ... to ...`** and **`set property \"...\" of ... to ...`** — modifies any blockstate property (or `roll` 0..3 axis rotation).\n• **`toggle ...`** — toggles doors/trapdoors (`open`), levers/buttons (`powered`), lamps/furnaces (`lit`), or a specific `toggle property \"...\"`.\n• **`rotate ...`** — rotates the block 90° clockwise (`facing` or `roll`).\n• **`set|merge block nbt of ... to \"{...}\"`** — sets or merges BlockEntity NBT (signs, chests, command blocks, ScriptBlockEntity)."
     },
     example: {
       ru: `command /doorctrl:
 	set facing of targeted block to south
 	toggle targeted block
+	loop blocks in radius 3 of player:
+		set facing of loop-block to facing of player
 	set powered of block at 10 65 10 to true
 	merge block nbt of targeted block to "{Lock:\"key_3\"}"`,
       en: `command /doorctrl:
 	set facing of targeted block to south
 	toggle targeted block
+	loop blocks in radius 3 of player:
+		set facing of loop-block to facing of player
 	set powered of block at 10 65 10 to true
 	merge block nbt of targeted block to "{Lock:\"key_3\"}"`
     },
@@ -6147,26 +6187,32 @@ command /lockdown <text>:
       en: "Block Property Conditions (is powered, open, facing, has property)"
     },
     syntax: [
-      "<targeted block | block at location> is [not] powered|lit|open|waterlogged|solid",
-      "<targeted block | block at location> has [no] property|state <\"name\">",
-      "facing of <targeted block | block at location> is [not] <\"north\"|\"south\"|...>",
-      "property|state <\"name\"> of <targeted block | block at location> is [not] <value>"
+      "<targeted block | loop-block | event-block | block at location> is [not] powered|lit|open|waterlogged|solid",
+      "<targeted block | loop-block | event-block | block at location> has [no] property|state <\"name\">",
+      "facing of <targeted block | loop-block | event-block | block at location> is [not] <\"north\"|\"south\"|...>",
+      "property|state <\"name\"> of <targeted block | loop-block | event-block | block at location> is [not] <value>"
     ],
     desc: {
-      ru: "Проверяет состояние любого блока (ванильного, Geo или с обычной моделью): включён ли рычаг/кнопка (`is powered`), горит ли лампа/печь (`is lit`), открыта ли дверь (`is open`), затоплен ли блок (`is waterlogged`), твёрдая ли коллизия (`is solid`), куда смотрит блок (`facing of ...`) и наличие/значение любого свойства (`has property`, `property \"...\" of ...`).",
-      en: "Checks blockstate properties on any vanilla, Geo, or custom model block: whether a lever/button `is powered`, a furnace/lamp `is lit`, a door `is open`, `is waterlogged`, `is solid`, its `facing`, and whether a property exists or matches a value (`has property`, `property \"...\" of ...`)."
+      ru: "Проверяет состояние любого блока (`targeted block`, `loop-block`, `event-block`, `clicked block`, `block at <loc>`): включён ли рычаг/кнопка (`is powered`), горит ли лампа/печь (`is lit`), открыта ли дверь (`is open`), затоплен ли блок (`is waterlogged`), твёрдая ли коллизия (`is solid`), куда смотрит блок (`facing of ...`, `loop-block's facing`) и наличие/значение любого свойства (`has property`, `property \"...\" of ...`).",
+      en: "Checks blockstate properties on any block (`targeted block`, `loop-block`, `event-block`, `clicked block`, `block at <loc>`): whether a lever/button `is powered`, a furnace/lamp `is lit`, a door `is open`, `is waterlogged`, `is solid`, its `facing` (`facing of ...`, `loop-block's facing`), and whether a property exists or matches a value (`has property`, `property \"...\" of ...`)."
     },
     example: {
       ru: `on right click:
 	if targeted block is powered:
 		send "&aРычаг включён!" to player
 	if facing of targeted block is "north":
-		set facing of targeted block to east`,
+		set facing of targeted block to east
+	loop blocks in radius 3 of player:
+		if loop-block is open:
+			toggle loop-block`,
       en: `on right click:
 	if targeted block is powered:
 		send "&aThe lever is ON!" to player
 	if facing of targeted block is "north":
-		set facing of targeted block to east`
+		set facing of targeted block to east
+	loop blocks in radius 3 of player:
+		if loop-block is open:
+			toggle loop-block`
     },
     since: "1.2.2", related: ["eff-block-properties", "expr-block-properties"]
   },
@@ -6177,24 +6223,31 @@ command /lockdown <text>:
       en: "Block Property Expressions (facing / roll / property / properties of block)"
     },
     syntax: [
-      "facing|direction of <targeted block | block at location>",
-      "roll of <targeted block | block at location>",
-      "property|state <\"name\"> of <targeted block | block at location>",
-      "properties|state of <targeted block | block at location>"
+      "facing|direction of <targeted block | loop-block | event-block | location of loop-block | block at location>",
+      "loop-block's|event-block's|targeted block's facing|direction|roll|properties|state|location|x|y|z|world|nbt",
+      "roll of <targeted block | loop-block | event-block | block at location>",
+      "property|state <\"name\"> of <targeted block | loop-block | event-block | block at location>",
+      "properties|state of <targeted block | loop-block | event-block | block at location>"
     ],
     desc: {
-      ru: "Возвращает текущее значение свойства блока: направление (`facing of ...` → `north`/`south`...), поворот по оси (`roll of ...` → `0`..`3`), конкретное свойство (`property \"powered\" of ...`) или все свойства строкой (`properties of ...` → `facing=north,powered=true`).",
-      en: "Returns blockstate property values: facing direction (`facing of ...` → `north`/`south`...), axis roll (`roll of ...` → `0`..`3`), a named property (`property \"powered\" of ...`), or all properties (`properties of ...` → `facing=north,powered=true`)."
+      ru: "Возвращает текущее значение свойства блока (поддерживаются `targeted block`, `loop-block`, `location of loop-block`, `event-block`, `clicked block`, `block at <loc>` и притяжательная форма `loop-block's facing`): направление (`facing of ...` → `north`/`south`...), поворот по оси (`roll of ...` → `0`..`3`), конкретное свойство (`property \"powered\" of ...`) или все свойства строкой (`properties of ...` → `facing=north,powered=true`). Также доступны `x/y/z/world/biome/light/nbt of loop-block`.",
+      en: "Returns blockstate property values (supports `targeted block`, `loop-block`, `location of loop-block`, `event-block`, `clicked block`, `block at <loc>`, and possessive `loop-block's facing`): facing direction (`facing of ...` → `north`/`south`...), axis roll (`roll of ...` → `0`..`3`), a named property (`property \"powered\" of ...`), or all properties (`properties of ...` → `facing=north,powered=true`). Also supports `x/y/z/world/biome/light/nbt of loop-block`."
     },
     example: {
       ru: `command /binfo:
 	set {-f} to facing of targeted block
 	set {-all} to properties of targeted block
-	send "&7Facing: &e%{-f}% &8| &7Props: &f%{-all}%" to player`,
+	send "&7Facing: &e%{-f}% &8| &7Props: &f%{-all}%" to player
+	loop blocks in radius 2 of player:
+		if facing of loop-block is north:
+			send "&e%loop-block% (%loop-x%, %loop-y%, %loop-z%) смотрит на север" to player`,
       en: `command /binfo:
 	set {-f} to facing of targeted block
 	set {-all} to properties of targeted block
-	send "&7Facing: &e%{-f}% &8| &7Props: &f%{-all}%" to player`
+	send "&7Facing: &e%{-f}% &8| &7Props: &f%{-all}%" to player
+	loop blocks in radius 2 of player:
+		if facing of loop-block is north:
+			send "&e%loop-block% (%loop-x%, %loop-y%, %loop-z%) faces north" to player`
     },
     since: "1.2.2", related: ["eff-block-properties", "cond-block-properties"]
   },

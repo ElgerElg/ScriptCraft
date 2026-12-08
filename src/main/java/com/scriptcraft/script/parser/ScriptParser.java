@@ -1706,7 +1706,8 @@ public final class ScriptParser {
                         i = end;
                         continue;
                     }
-                    if (t.size() == 2 && word(t, 0).equals("all") && word(t, 1).equals("worlds")) {
+                    if ((t.size() == 2 && word(t, 0).equals("all") && word(t, 1).equals("worlds"))
+                            || (t.size() == 1 && word(t, 0).equals("worlds"))) {
                         if (children.isEmpty()) {
                             throw new ParseException("у 'loop all worlds' нет вложенных действий");
                         }
@@ -1715,11 +1716,12 @@ public final class ScriptParser {
                         i = end;
                         continue;
                     }
-                    if (t.size() >= 4 && word(t, 0).equals("blocks") && word(t, 1).equals("from")) {
+                    int blkStart = (word(t, 0).equals("all") && word(t, 1).equals("blocks")) ? 1 : 0;
+                    if (t.size() >= blkStart + 4 && word(t, blkStart).equals("blocks") && word(t, blkStart + 1).equals("from")) {
                         if (children.isEmpty()) {
                             throw new ParseException("у 'loop blocks' нет вложенных действий");
                         }
-                        ExprParser.Parsed p1 = ExprParser.parseAtom(t, 2);
+                        ExprParser.Parsed p1 = ExprParser.parseAtom(t, blkStart + 2);
                         expectWord(t, p1.end(), "to");
                         ExprParser.Parsed p2 = ExprParser.parseAtom(t, p1.end() + 1);
                         int cur = p2.end();
@@ -1738,14 +1740,15 @@ public final class ScriptParser {
                         i = end;
                         continue;
                     }
-                    if (t.size() >= 4 && word(t, 0).equals("blocks")
-                            && ((word(t, 1).equals("in") && word(t, 2).equals("radius")) || word(t, 1).equals("within"))) {
+                    if (t.size() >= blkStart + 4 && word(t, blkStart).equals("blocks")
+                            && ((word(t, blkStart + 1).equals("in") && word(t, blkStart + 2).equals("radius")) || word(t, blkStart + 1).equals("within"))) {
                         if (children.isEmpty()) {
                             throw new ParseException("у 'loop blocks' нет вложенных действий");
                         }
-                        int rIdx = word(t, 1).equals("within") ? 2 : 3;
-                        Expression rExpr = ScriptParser.expression(t.get(rIdx));
-                        int k = rIdx + 1;
+                        int rIdx = word(t, blkStart + 1).equals("within") ? blkStart + 2 : blkStart + 3;
+                        ExprParser.Parsed radP = ExprParser.parseAtom(t, rIdx);
+                        Expression rExpr = radP.expression();
+                        int k = radP.end();
                         if (word(t, k).equals("blocks") || word(t, k).equals("block")) k++;
                         if (!word(t, k).equals("of") && !word(t, k).equals("around")) {
                             throw new ParseException("нужно: loop blocks in radius <R> of <центр>:");
@@ -2173,6 +2176,34 @@ public final class ScriptParser {
                                     finish(t, aa.end()));
                         }
                     }
+                    // Состояния не-игроковых сущностей (loop-entity, victim, attacker, targeted entity, last spawned entity...)
+                    if (!(entCond.target() instanceof EntityTarget.Players)) {
+                        if (st.equals("set") && (n + 1 == t.size() || isJoin(word(t, n + 1)))) {
+                            return new ParsedCond(new Condition.EntityState(entCond.target(), "set", null, neg), n + 1);
+                        }
+                        if (st.equals("on") && (word(t, n + 1).equals("fire") || word(t, n + 1).equals("ground"))) {
+                            String kind = word(t, n + 1).equals("fire") ? "on_fire" : "on_ground";
+                            return new ParsedCond(new Condition.EntityState(entCond.target(), kind, null, neg), finish(t, n + 2));
+                        }
+                        if (st.equals("in") && word(t, n + 1).equals("world") && n + 2 < t.size()) {
+                            final boolean fNeg = neg;
+                            ParsedCond multi = parseMultiExprCond(t, n + 2, fNeg,
+                                    r -> new Condition.EntityState(entCond.target(), "in_world", r, fNeg));
+                            return new ParsedCond(multi.condition(), finish(t, multi.end()));
+                        }
+                        if ((st.equals("a") || st.equals("an")) && n + 1 < t.size()) {
+                            final boolean fNeg = neg;
+                            ParsedCond multi = parseMultiExprCond(t, n + 1, fNeg,
+                                    r -> new Condition.EntityState(entCond.target(), "type_is", r, fNeg));
+                            return new ParsedCond(multi.condition(), finish(t, multi.end()));
+                        }
+                        if (st.equals("alive") || st.equals("burning") || st.equals("sneaking") || st.equals("crouching")
+                                || st.equals("sprinting") || st.equals("swimming") || st.equals("sleeping")
+                                || st.equals("glowing") || st.equals("invisible")) {
+                            String kind = st.equals("crouching") ? "sneaking" : st;
+                            return new ParsedCond(new Condition.EntityState(entCond.target(), kind, null, neg), finish(t, n + 1));
+                        }
+                    }
                 }
                 if (ek.equals("has") || (ek.equals("does") && word(t, k + 1).equals("not") && word(t, k + 2).equals("have"))) {
                     boolean neg = ek.equals("does");
@@ -2426,19 +2457,20 @@ public final class ScriptParser {
         if (op.equals("is")) {
             boolean negate = word(t, opAt + 1).equals("not");
             int next = negate ? opAt + 2 : opAt + 1;
-            if (singleLeft instanceof Expression.BlockAt ba && !ba.highestY()
+            Expression blockLocLeft = extractBlockLocExpr(singleLeft);
+            if (blockLocLeft != null
                     && next < t.size() && !t.get(next).quoted()) {
                 String flag = word(t, next);
                 if (flag.equals("playing")) {
                     ParsedAnimArg aa = parseOptionalAnimTag(t, next + 1, false);
                     if (aa != null) {
-                        return new ParsedPredicate(e -> new Condition.GeoBlockAnimCheck(ba.locExpr(), aa.nameExpr(), Condition.AnimState.PLAYING, negate), aa.end());
+                        return new ParsedPredicate(e -> new Condition.GeoBlockAnimCheck(blockLocLeft, aa.nameExpr(), Condition.AnimState.PLAYING, negate), aa.end());
                     }
                 }
                 if (("powered".equals(flag) || "lit".equals(flag) || "open".equals(flag)
                         || "waterlogged".equals(flag) || "solid".equals(flag))
                         && (next + 1 == t.size() || isJoin(word(t, next + 1)))) {
-                    return new ParsedPredicate(e -> new Condition.BlockPropertyFlag(ba.locExpr(), flag, negate), next + 1);
+                    return new ParsedPredicate(e -> new Condition.BlockPropertyFlag(blockLocLeft, flag, negate), next + 1);
                 }
             }
             if (singleLeft instanceof Expression.Property prop && prop.target() != null
@@ -2476,7 +2508,8 @@ public final class ScriptParser {
             String cmpOp = negate ? "is not" : "is";
             return new ParsedPredicate(e -> combineRight(rights, useAnds, r -> new Condition.Compare(e, cmpOp, r)), end);
         }
-        if (singleLeft instanceof Expression.BlockAt ba && !ba.highestY()) {
+        Expression blockLocLeftHas = extractBlockLocExpr(singleLeft);
+        if (blockLocLeftHas != null) {
             boolean hasOp = op.equals("has");
             boolean doesNotHaveOp = op.equals("does") && word(t, opAt + 1).equals("not") && word(t, opAt + 2).equals("have");
             if (hasOp || doesNotHaveOp) {
@@ -2493,18 +2526,18 @@ public final class ScriptParser {
                 final boolean fNeg = negate;
                 if (word(t, at).equals("property") || word(t, at).equals("state")) {
                     ExprParser.Parsed prop = ExprParser.parse(t, at + 1);
-                    return new ParsedPredicate(e -> new Condition.BlockHasProperty(ba.locExpr(), prop.expression(), fNeg), prop.end());
+                    return new ParsedPredicate(e -> new Condition.BlockHasProperty(blockLocLeftHas, prop.expression(), fNeg), prop.end());
                 }
                 if (word(t, at).equals("data")) {
                     if (at + 1 >= t.size() || isJoin(word(t, at + 1))) {
-                        return new ParsedPredicate(e -> new Condition.BlockHasData(ba.locExpr(), null, fNeg), at + 1);
+                        return new ParsedPredicate(e -> new Condition.BlockHasData(blockLocLeftHas, null, fNeg), at + 1);
                     }
                     ExprParser.Parsed keyP = ExprParser.parse(t, at + 1);
-                    return new ParsedPredicate(e -> new Condition.BlockHasData(ba.locExpr(), keyP.expression(), fNeg), keyP.end());
+                    return new ParsedPredicate(e -> new Condition.BlockHasData(blockLocLeftHas, keyP.expression(), fNeg), keyP.end());
                 }
                 ParsedAnimArg aa = parseOptionalAnimTag(t, at, true);
                 if (aa != null) {
-                    return new ParsedPredicate(e -> new Condition.GeoBlockAnimCheck(ba.locExpr(), aa.nameExpr(), Condition.AnimState.EXISTS, fNeg), aa.end());
+                    return new ParsedPredicate(e -> new Condition.GeoBlockAnimCheck(blockLocLeftHas, aa.nameExpr(), Condition.AnimState.EXISTS, fNeg), aa.end());
                 }
             }
         }
@@ -2579,6 +2612,31 @@ public final class ScriptParser {
         }
         throw new ParseException("неизвестный оператор условия: " + (op.isEmpty() ? t.get(Math.min(opAt, t.size() - 1)).value() : op)
                 + " (is, is not, >, <, >=, <=, is set, is in, contains, starts with, ends with, and, or)");
+    }
+
+    @Nullable
+    private static Expression extractBlockLocExpr(@Nullable Expression expr) {
+        if (expr instanceof Expression.BlockAt ba && !ba.highestY()) {
+            return ba.locExpr();
+        }
+        if (expr instanceof Expression.Look look) {
+            String k = look.kind();
+            if ("block".equals(k) || "loc-block".equals(k)
+                    || "loop-block".equals(k) || "loc-loop-block".equals(k)
+                    || "event-block".equals(k) || "loc-event-block".equals(k)) {
+                return look;
+            }
+        }
+        if (expr instanceof Expression.EventValue ev) {
+            String k = com.scriptcraft.script.runtime.ExecutionContext.normalizeLoopKey(ev.key());
+            if (k.startsWith("loop-block-")) {
+                return new Expression.EventValue("loop-location-" + k.substring("loop-block-".length()));
+            }
+            if (k.equals("loop-block") || k.equals("loop-location")) {
+                return new Expression.Look("loc-loop-block");
+            }
+        }
+        return null;
     }
 
     private static Condition makeContainsCond(Expression left, Expression right, boolean negate) {
@@ -3059,6 +3117,18 @@ public final class ScriptParser {
             subjKind = "block";
             blockLoc = new Expression.Look("loc-block");
             stateIdx = subjIdx + 2;
+        } else if (word(t, subjIdx).equals("loop-block") || word(t, subjIdx).equals("loop_block") || word(t, subjIdx).equals("%loop-block%")) {
+            subjKind = "block";
+            blockLoc = new Expression.Look("loc-loop-block");
+            stateIdx = subjIdx + 1;
+        } else if (word(t, subjIdx).equals("event-block") || word(t, subjIdx).equals("event_block") || word(t, subjIdx).equals("clicked-block")) {
+            subjKind = "block";
+            blockLoc = new Expression.Look("loc-event-block");
+            stateIdx = subjIdx + 1;
+        } else if ((word(t, subjIdx).equals("clicked") || word(t, subjIdx).equals("event")) && word(t, subjIdx + 1).equals("block")) {
+            subjKind = "block";
+            blockLoc = new Expression.Look("loc-event-block");
+            stateIdx = subjIdx + 2;
         } else if (word(t, subjIdx).equals("block") && word(t, subjIdx + 1).equals("at")) {
             ExprParser.Parsed lp = ExprParser.parseAtom(t, subjIdx + 2);
             subjKind = "block";
@@ -3323,7 +3393,19 @@ public final class ScriptParser {
             return new Expression.Script();
         }
         String cleanLoop = (w.length() > 2 && w.startsWith("%") && w.endsWith("%")) ? w.substring(1, w.length() - 1) : w;
-        if (cleanLoop.matches("loop-(?:value|index|number|player|world|block|location|entity|item|slot)(?:-[1-9]\\d*)?")) {
+        if (cleanLoop.startsWith("loop_") || (cleanLoop.startsWith("loop-") && cleanLoop.indexOf('_') >= 0)) {
+            cleanLoop = cleanLoop.replace('_', '-');
+        }
+        if (cleanLoop.equals("loop-block")) {
+            return new Expression.Look("loop-block");
+        }
+        if (cleanLoop.equals("loop-location")) {
+            return new Expression.Look("loc-loop-block");
+        }
+        if (cleanLoop.equals("loop-entity")) {
+            return new Expression.Look("loop-entity");
+        }
+        if (cleanLoop.matches("loop-(?:value|index|number|player|world|block|location|x|y|z|entity|entity-uuid|item|slot)(?:-[1-9]\\d*)?")) {
             return new Expression.EventValue(cleanLoop);
         }
         java.util.regex.Matcher index = java.util.regex.Pattern.compile("arg(?:ument)?-(\\d+)").matcher(w);
@@ -7079,11 +7161,18 @@ public final class ScriptParser {
     private static boolean isExplicitLocationStart(List<Token> t, int idx) {
         String w0 = word(t, idx);
         String w1 = word(t, idx + 1);
+        String norm0 = com.scriptcraft.script.runtime.ExecutionContext.normalizeLoopKey(
+                (w0.length() > 2 && w0.startsWith("%") && w0.endsWith("%")) ? w0.substring(1, w0.length() - 1) : w0);
         if (w0.equals("location") || w0.equals("spawn") || w0.equals("bed")
-                || w0.equals("event-location") || w0.equals("event-block")
+                || w0.equals("event-location") || w0.equals("event_location")
+                || w0.equals("event-block") || w0.equals("event_block") || w0.equals("clicked-block")
+                || norm0.matches("loop-(?:block|location)(?:-[1-9]\\d*)?")
                 || w0.equals("~~vector") || w0.equals("~vector")
                 || w0.equals("^^^vector") || w0.equals("^^vector") || w0.equals("^vector")
                 || w0.equals("behind")) {
+            return true;
+        }
+        if ((w0.equals("event") || w0.equals("clicked")) && w1.equals("block")) {
             return true;
         }
         if ((w0.equals("eye") || w0.equals("head")) && w1.equals("location")) {
@@ -7377,6 +7466,10 @@ public final class ScriptParser {
             y = expression(t.get(idx + 1));
             z = expression(t.get(idx + 2));
             idx += 3;
+        } else if (isExplicitLocationStart(t, idx)) {
+            ExprParser.Parsed ep = ExprParser.parseAtom(t, idx);
+            place = ep.expression();
+            idx = ep.end();
         } else {
             TargetParser.Parsed tp = TargetParser.parse(t, idx);
             String afterTarget = tp == null ? "" : word(t, tp.end());
@@ -7473,6 +7566,9 @@ public final class ScriptParser {
         if (tok.quoted()) return false;
         String v = tok.value();
         if (v.startsWith("{") && v.endsWith("}")) return true;
+        String low = com.scriptcraft.script.runtime.ExecutionContext.normalizeLoopKey(
+                (v.length() > 2 && v.startsWith("%") && v.endsWith("%")) ? v.substring(1, v.length() - 1) : v);
+        if (low.matches("loop-(?:x|y|z|number|slot)(?:-[1-9]\\d*)?")) return true;
         try {
             Double.parseDouble(v);
             return true;
@@ -7481,7 +7577,7 @@ public final class ScriptParser {
         }
     }
 
-    /** set/remove nbt "путь" of <сущность|игрок|targeted block [of цель]> */
+    /** set/remove nbt "путь" of <сущность|игрок|targeted block [of цель]|loop-block|event-block|block at ...> */
     private Action parseNbt(List<Token> t, boolean set) throws ParseException {
         int idx = 2;
         if (idx >= t.size()) {
@@ -7497,7 +7593,11 @@ public final class ScriptParser {
         String kind = "entity";
         EntityTarget entityTarget = null;
         Target blockViewer = null;
-        if (word(t, idx).equals("targeted") && word(t, idx + 1).equals("block")) {
+        Expression blockLoc = null;
+        String tw = word(t, idx);
+        String tNorm = com.scriptcraft.script.runtime.ExecutionContext.normalizeLoopKey(
+                (tw.length() > 2 && tw.startsWith("%") && tw.endsWith("%")) ? tw.substring(1, tw.length() - 1) : tw);
+        if (tw.equals("targeted") && word(t, idx + 1).equals("block")) {
             kind = "block";
             idx += 2;
             if (word(t, idx).equals("of")) {
@@ -7508,11 +7608,32 @@ public final class ScriptParser {
                 blockViewer = bv.target();
                 idx = bv.end();
             }
+        } else if (tNorm.equals("loop-block") || tNorm.equals("loop-location")) {
+            kind = "block";
+            blockLoc = new Expression.Look("loc-loop-block");
+            idx++;
+        } else if (tNorm.matches("loop-(?:block|location)-[1-9]\\d*")) {
+            kind = "block";
+            blockLoc = new Expression.EventValue("loop-location-" + tNorm.substring(tNorm.lastIndexOf('-') + 1));
+            idx++;
+        } else if (tw.equals("event-block") || tw.equals("event_block") || tw.equals("clicked-block")) {
+            kind = "block";
+            blockLoc = new Expression.Look("loc-event-block");
+            idx++;
+        } else if ((tw.equals("event") || tw.equals("clicked")) && word(t, idx + 1).equals("block")) {
+            kind = "block";
+            blockLoc = new Expression.Look("loc-event-block");
+            idx += 2;
+        } else if (tw.equals("block") && word(t, idx + 1).equals("at")) {
+            kind = "block";
+            ExprParser.Parsed lp = ExprParser.parseAtom(t, idx + 2);
+            blockLoc = lp.expression();
+            idx = lp.end();
         } else {
             TargetParser.ParsedEntity ent = TargetParser.parseEntity(t, idx);
             if (ent == null) {
-                throw new ParseException("nbt target: targeted entity, targeted block, targeted player, player or {var}",
-                        "цель nbt: targeted entity, targeted block, targeted player, player или {переменная}");
+                throw new ParseException("nbt target: targeted entity, targeted block, loop-block, loop-entity, targeted player, player or {var}",
+                        "цель nbt: targeted entity, targeted block, loop-block, loop-entity, targeted player, player или {переменная}");
             }
             entityTarget = ent.target();
             idx = ent.end();
@@ -7522,7 +7643,7 @@ public final class ScriptParser {
             if (idx != t.size()) {
                 throw new ParseException("extra text after remove nbt", "лишний текст после remove nbt");
             }
-            return new Actions.RemoveNbt(path, kind, entityTarget, blockViewer);
+            return new Actions.RemoveNbt(path, kind, entityTarget, blockViewer, blockLoc);
         }
         if (!word(t, idx).equals("to")) {
             throw new ParseException("need: set nbt \"path\" of <target> to <value>",
@@ -7532,7 +7653,7 @@ public final class ScriptParser {
         if (value.end() != t.size()) {
             throw new ParseException("extra text after the nbt value", "лишний текст после значения nbt");
         }
-        return new Actions.SetNbt(path, kind, value.expression(), entityTarget, blockViewer);
+        return new Actions.SetNbt(path, kind, value.expression(), entityTarget, blockViewer, blockLoc);
     }
 
     private static boolean hasItemModifiers(List<Token> t) {
@@ -7863,6 +7984,11 @@ public final class ScriptParser {
             outXyz[2] = expression(t.get(idx + 2));
             return idx + 3;
         }
+        if (isExplicitLocationStart(t, idx)) {
+            ExprParser.Parsed ep = ExprParser.parseAtom(t, idx);
+            outPlace[0] = ep.expression();
+            return ep.end();
+        }
         TargetParser.Parsed tp = TargetParser.parse(t, idx);
         String nextW = tp == null ? "" : word(t, tp.end());
         if (tp != null && (tp.end() == t.size() || optionKeywords.contains(nextW))) {
@@ -8047,8 +8173,13 @@ public final class ScriptParser {
             anim = ap.expression();
             idx = ap.end();
         }
-        expectWord(t, idx, "at");
+        if (!word(t, idx).equals("at") && !word(t, idx).equals("of") && !word(t, idx).equals("on")) {
+            expectWord(t, idx, "at");
+        }
         idx++;
+        if (word(t, idx).equals("block") && word(t, idx + 1).equals("at")) {
+            idx += 2;
+        }
         boolean targetedBlock = false;
         Expression place = null, x = null, y = null, z = null;
         if (word(t, idx).equals("targeted") && word(t, idx + 1).equals("block")) {
@@ -10087,8 +10218,11 @@ public final class ScriptParser {
         }
         if (head.equals("open") && w1.equals("block") && (w2.equals("inventory") || w2.equals("chest"))) {
             int idx = 3;
-            expectWord(t, idx, "at");
+            if (!word(t, idx).equals("at") && !word(t, idx).equals("of")) {
+                expectWord(t, idx, "at");
+            }
             idx++;
+            if (word(t, idx).equals("block") && word(t, idx + 1).equals("at")) idx += 2;
             Set<String> obOpts = Set.of("to", "for", "rows", "named", "name", "title");
             BlockLocSpec bSpec = parseBlockLocUntil(t, idx, obOpts);
             idx = bSpec.end;
@@ -10119,8 +10253,13 @@ public final class ScriptParser {
                     null, null, rowsExpr, titleExpr, viewer);
         }
         if (head.equals("clear") && w1.equals("block") && (w2.equals("inventory") || w2.equals("chest"))) {
-            expectWord(t, 3, "at");
-            BlockLocSpec bSpec = parseBlockLocUntil(t, 4, Set.of());
+            int idx = 3;
+            if (!word(t, idx).equals("at") && !word(t, idx).equals("of")) {
+                expectWord(t, idx, "at");
+            }
+            idx++;
+            if (word(t, idx).equals("block") && word(t, idx + 1).equals("at")) idx += 2;
+            BlockLocSpec bSpec = parseBlockLocUntil(t, idx, Set.of());
             return new Effects.BlockStorageAction("clear_inv", bSpec.mode, bSpec.x, bSpec.y, bSpec.z, bSpec.place,
                     null, null, null, null, null);
         }
@@ -10128,10 +10267,16 @@ public final class ScriptParser {
             ExprParser.Parsed slotP = ExprParser.parseKeyBeforeOf(t, 2);
             if (word(t, slotP.end()).equals("of")) {
                 int at = slotP.end() + 1;
-                boolean isBlk = (word(t, at).equals("targeted") && word(t, at + 1).equals("block"))
-                        || (word(t, at).equals("block") && word(t, at + 1).equals("at"));
+                String aw = word(t, at);
+                String aNorm = com.scriptcraft.script.runtime.ExecutionContext.normalizeLoopKey(
+                        (aw.length() > 2 && aw.startsWith("%") && aw.endsWith("%")) ? aw.substring(1, aw.length() - 1) : aw);
+                boolean isBlk = (aw.equals("targeted") && word(t, at + 1).equals("block"))
+                        || (aw.equals("block") && word(t, at + 1).equals("at"))
+                        || aNorm.matches("loop-(?:block|location)(?:-[1-9]\\d*)?")
+                        || aw.equals("event-block") || aw.equals("event_block") || aw.equals("clicked-block")
+                        || ((aw.equals("event") || aw.equals("clicked")) && word(t, at + 1).equals("block"));
                 if (isBlk) {
-                    if (word(t, at).equals("block")) at += 2;
+                    if (aw.equals("block")) at += 2;
                     BlockLocSpec bSpec = parseBlockLocUntil(t, at, Set.of("to"));
                     if (!head.equals("set")) {
                         return new Effects.BlockStorageAction("set_slot", bSpec.mode, bSpec.x, bSpec.y, bSpec.z, bSpec.place,
@@ -10282,8 +10427,24 @@ public final class ScriptParser {
     }
 
     private BlockLocSpec parseBlockLocUntil(List<Token> t, int idx, Set<String> stopWords) throws ParseException {
-        if (word(t, idx).equals("targeted") && word(t, idx + 1).equals("block")) {
+        String w0 = word(t, idx);
+        if (w0.equals("targeted") && word(t, idx + 1).equals("block")) {
             return new BlockLocSpec(Effects.SetBlock.Mode.LOOK, null, null, null, null, idx + 2);
+        }
+        String norm0 = com.scriptcraft.script.runtime.ExecutionContext.normalizeLoopKey(
+                (w0.length() > 2 && w0.startsWith("%") && w0.endsWith("%")) ? w0.substring(1, w0.length() - 1) : w0);
+        if (norm0.equals("loop-block") || norm0.equals("loop-location")) {
+            return new BlockLocSpec(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-loop-block"), idx + 1);
+        }
+        if (norm0.matches("loop-(?:block|location)-[1-9]\\d*")) {
+            return new BlockLocSpec(Effects.SetBlock.Mode.PLACE, null, null, null,
+                    new Expression.EventValue("loop-location-" + norm0.substring(norm0.lastIndexOf('-') + 1)), idx + 1);
+        }
+        if (w0.equals("event-block") || w0.equals("event_block") || w0.equals("clicked-block")) {
+            return new BlockLocSpec(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-event-block"), idx + 1);
+        }
+        if ((w0.equals("event") || w0.equals("clicked")) && word(t, idx + 1).equals("block")) {
+            return new BlockLocSpec(Effects.SetBlock.Mode.PLACE, null, null, null, new Expression.Look("loc-event-block"), idx + 2);
         }
         if (idx + 2 < t.size() && looksNumericOrVar(t.get(idx)) && looksNumericOrVar(t.get(idx + 1)) && looksNumericOrVar(t.get(idx + 2))) {
             int after3 = idx + 3;
