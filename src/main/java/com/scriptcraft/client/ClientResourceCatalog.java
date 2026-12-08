@@ -71,7 +71,9 @@ public final class ClientResourceCatalog {
         }
         map.putIfAbsent("url:https", new Entry("https://", "url", Kind.SKIN_SOURCE));
 
-        Path[] assetRoots = {ModPaths.cache().resolve("assets"), ModPaths.resources().resolve("assets")};
+        Path[] assetRoots = ClientResources.isRemoteMultiplayer()
+                ? new Path[]{ModPaths.cache().resolve("assets")}
+                : new Path[]{ModPaths.cache().resolve("assets"), ModPaths.resources().resolve("assets")};
         for (Path assetsRoot : assetRoots) {
             if (!Files.isDirectory(assetsRoot)) continue;
             try (Stream<Path> walk = Files.walk(assetsRoot, 8)) {

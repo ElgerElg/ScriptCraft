@@ -374,6 +374,12 @@ final class TargetParser {
             if (w.equals("victim") || w.equals("attacker") || w.equals("shooter")) {
                 return new ParsedEntity(new EntityTarget.ContextEntity(w), i + 1);
             }
+            if (w.equals("event-entity") || w.equals("event_entity")) {
+                return new ParsedEntity(new EntityTarget.ContextEntity("event_entity"), i + 1);
+            }
+            if (w.equals("event") && word(t, i + 1).equals("entity")) {
+                return new ParsedEntity(new EntityTarget.ContextEntity("event_entity"), i + 2);
+            }
             if (w.equals("clicked") && word(t, i + 1).equals("entity")) {
                 return new ParsedEntity(new EntityTarget.ContextEntity("clicked_entity"), i + 2);
             }

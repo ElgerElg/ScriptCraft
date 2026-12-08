@@ -374,11 +374,21 @@ public class ScriptGeoEntity extends PathfinderMob {
         this.entityData.set(DATA_ACTIVE_LOOP, loopMode);
         this.entityData.set(DATA_ACTIVE_SPEED, effSpeed);
         this.entityData.set(DATA_ACTIVE_SERIAL, this.entityData.get(DATA_ACTIVE_SERIAL) + 1);
+        if (!this.level().isClientSide) {
+            if (cleanName.isEmpty()) {
+                com.scriptcraft.script.runtime.AnimationStateTracker.onGeoEntityStop(this.getUUID());
+            } else {
+                com.scriptcraft.script.runtime.AnimationStateTracker.onGeoEntityPlay(this, cleanName, loopMode, effSpeed);
+            }
+        }
     }
 
     public void stopAnimation() {
         this.entityData.set(DATA_ACTIVE_ANIM, "");
         this.entityData.set(DATA_ACTIVE_SERIAL, this.entityData.get(DATA_ACTIVE_SERIAL) + 1);
+        if (!this.level().isClientSide) {
+            com.scriptcraft.script.runtime.AnimationStateTracker.onGeoEntityStop(this.getUUID());
+        }
     }
 
     @Override

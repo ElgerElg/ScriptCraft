@@ -110,8 +110,8 @@ public final class GeoParticleHelper {
                     ? (sk.timeSec() > prevT || sk.timeSec() <= effectiveTimeSec)
                     : (sk.timeSec() > prevT && sk.timeSec() <= effectiveTimeSec);
             if (hit) {
-                ResourceLocation rl = ResourceLocation.tryParse(sk.effect().contains(":")
-                        ? sk.effect() : "minecraft:" + sk.effect());
+                String snd = sk.effect().strip().toLowerCase(Locale.ROOT);
+                ResourceLocation rl = ResourceLocation.tryParse(snd.contains(":") ? snd : "minecraft:" + snd);
                 if (rl != null) {
                     SoundEvent se = ForgeRegistries.SOUND_EVENTS.getValue(rl);
                     if (se == null) {

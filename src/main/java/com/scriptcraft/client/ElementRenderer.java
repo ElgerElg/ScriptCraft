@@ -2163,14 +2163,32 @@ public final class ElementRenderer {
 
     @Nullable
     private static ResourceLocation texture(String raw) {
-        if (raw.isEmpty()) {
+        if (raw == null || raw.isBlank()) {
             return null;
         }
-        ResourceLocation id = TEXTURES.computeIfAbsent(raw, r -> Optional.ofNullable(ResourceLocation.tryParse(r))).orElse(null);
+        ResourceLocation id = TEXTURES.computeIfAbsent(raw, r -> {
+            String clean = r.replace('\\', '/').strip();
+            if (clean.startsWith("resources/")) {
+                clean = clean.substring("resources/".length());
+            }
+            if (clean.startsWith("assets/")) {
+                clean = clean.substring("assets/".length());
+                int sl = clean.indexOf('/');
+                if (sl > 0) {
+                    clean = clean.substring(0, sl) + ":" + clean.substring(sl + 1);
+                }
+            }
+            clean = clean.toLowerCase(java.util.Locale.ROOT);
+            return Optional.ofNullable(ResourceLocation.tryParse(clean));
+        }).orElse(null);
         if (id != null) {
             ClientResources.ensureGuiTexture(id);
         }
         return id;
+    }
+
+    public static void clearTextureCache() {
+        TEXTURES.clear();
     }
 
     public static void clearItemCache() {

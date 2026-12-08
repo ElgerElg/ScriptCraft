@@ -33,7 +33,7 @@ public interface Expression {
         BLOCKING, BURNING, GLOWING, INVISIBLE, ALIVE, OP,
         LOCATION, ONLINE, SCREEN,
         SKIN, SKIN_MODEL, SKIN_GLOW, CAPE,
-        SCALE, VISUAL_SCALE, VEHICLE, VEHICLE_SPEED, REACH, STEP_HEIGHT, GRAVITY, ANIMATION
+        SCALE, VISUAL_SCALE, VEHICLE, VEHICLE_SPEED, REACH, STEP_HEIGHT, GRAVITY, PLAYER_ANIMATION, GEO_ANIMATION
     }
 
     /** Число/логическое значение как есть. */
@@ -244,9 +244,10 @@ public interface Expression {
                 case GRAVITY -> le != null
                         ? le.getAttributeValue(net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get())
                         : (e.isNoGravity() ? 0.0D : 0.08D);
-                case ANIMATION -> p != null
+                case PLAYER_ANIMATION -> p != null
                         ? AnimationStateTracker.currentPlayerAnim(p.getUUID())
-                        : AnimationStateTracker.currentGeoEntityAnim(e);
+                        : "none";
+                case GEO_ANIMATION -> AnimationStateTracker.currentGeoEntityAnim(e);
             };
         }
 
@@ -1778,7 +1779,13 @@ public interface Expression {
         }
     }
 
-    /** Текущая анимация блока или предмета в руке: current animation of block at <loc> / of player's tool. */
+    /**
+     * Текущая анимация:
+     * - kind="player": строго PlayerAnimatorAPI (current player animation of <player>)
+     * - kind="geo_entity": строго GeckoLib-моб/сущность (current geo [entity] animation of <entity>)
+     * - kind="geo_block": строго GeckoLib-блок (current geo [block] animation of <block>)
+     * - kind="geo_item": строго GeckoLib-предмет (current geo item animation of <player> [offhand])
+     */
     record CurrentAnimation(String kind, @Nullable Target target, @Nullable EntityTarget entityTarget,
                             @Nullable Expression locExpr, boolean offhand) implements Expression {
         @Override
@@ -1788,18 +1795,15 @@ public interface Expression {
                     ServerPlayer p = target == null ? ctx.player() : target.first(ctx);
                     yield p == null ? "none" : AnimationStateTracker.currentPlayerAnim(p.getUUID());
                 }
-                case "entity" -> {
+                case "geo_entity", "entity" -> {
                     net.minecraft.world.entity.Entity e = entityTarget == null ? null : entityTarget.first(ctx);
-                    if (e instanceof ServerPlayer sp) {
-                        yield AnimationStateTracker.currentPlayerAnim(sp.getUUID());
-                    }
                     yield e == null ? "none" : AnimationStateTracker.currentGeoEntityAnim(e);
                 }
-                case "block" -> {
+                case "geo_block", "block" -> {
                     BlockStateHelper.LevelPos lp = locExpr == null ? null : BlockStateHelper.resolveBlockLocation(locExpr, ctx);
                     yield lp == null ? "none" : AnimationStateTracker.currentGeoBlockAnim(lp.level(), lp.pos());
                 }
-                case "item" -> {
+                case "geo_item", "item" -> {
                     ServerPlayer p = target == null ? ctx.player() : target.first(ctx);
                     yield p == null ? "none" : AnimationStateTracker.currentGeoItemAnim(p, offhand);
                 }

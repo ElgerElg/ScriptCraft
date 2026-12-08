@@ -27,6 +27,11 @@ public final class TexturePreview {
     private TexturePreview() {
     }
 
+    public static void clearCache() {
+        FOUND.clear();
+        MISSING.clear();
+    }
+
     public static Image lookup(String token) {
         if (token == null || FOUND.containsKey(token)) {
             return FOUND.get(token);
@@ -108,18 +113,21 @@ public final class TexturePreview {
         } else {
             return null;
         }
-        if (!path.endsWith(".png") || ns.isEmpty() || !ns.matches("[A-Za-z0-9_.-]+")
+        if (!path.toLowerCase(java.util.Locale.ROOT).endsWith(".png") || ns.isEmpty() || !ns.matches("[A-Za-z0-9_.-]+")
                 || path.contains(":") || path.contains("%") || path.contains("{") || path.contains("}")
                 || path.contains("*") || path.contains("?") || path.contains("<") || path.contains(">") || path.contains("|")) {
             return null;
         }
+        String relAssets = ns.toLowerCase(java.util.Locale.ROOT) + "/" + path.toLowerCase(java.util.Locale.ROOT);
         try {
-            Path local = ModPaths.resources().resolve("assets").resolve(ns).resolve(path);
-            if (Files.isRegularFile(local)) {
+            if (ClientResources.isRemoteMultiplayer()) {
+                return com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(ModPaths.cacheAssets(), relAssets);
+            }
+            Path local = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(ModPaths.resources().resolve("assets"), relAssets);
+            if (local != null) {
                 return local;
             }
-            Path cached = ModPaths.cache().resolve("assets").resolve(ns).resolve(path);
-            return Files.isRegularFile(cached) ? cached : local;
+            return com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(ModPaths.cacheAssets(), relAssets);
         } catch (Exception ignored) {
             return null;
         }

@@ -18,7 +18,11 @@ public final class ItemResolver {
     private ItemResolver() {
     }
 
-    public static Optional<Item> resolve(String id) {
+    public static Optional<Item> resolve(String rawId) {
+        if (rawId == null || rawId.isBlank()) {
+            return Optional.empty();
+        }
+        String id = rawId.strip().toLowerCase(java.util.Locale.ROOT);
         Bindings.Snapshot bindings = Bindings.current();
         if (id.contains(":")) {
             Item bound = bindings.resolveItem(id);

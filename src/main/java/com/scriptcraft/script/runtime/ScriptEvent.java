@@ -121,7 +121,23 @@ public enum ScriptEvent {
     /** Сервер полностью загружен и готов к работе (один раз при запуске сервера, не срабатывает на /sc reload). */
     SERVER_START("server start", false, "server load", "server started", "server ready"),
     /** Сервер останавливается (один раз при выключении сервера, до сохранения переменных и on unload). */
-    SERVER_STOP("server stop", false, "server stopping", "server shutdown");
+    SERVER_STOP("server stop", false, "server stopping", "server shutdown"),
+    /** Началась PlayerAnimator-анимация игрока (on player animation start [of "<id>"]:). %animation%, %duration%, %speed%, %loop%. */
+    PLAYER_ANIM_START("player animation start", true, "player anim start"),
+    /** Завершилась PlayerAnimator-анимация игрока (on player animation finish [of "<id>"]:). %animation%, %duration%, %speed%, %next_animation%. */
+    PLAYER_ANIM_FINISH("player animation finish", true, "player animation end", "player anim finish", "player anim end"),
+    /** Началась GeckoLib-анимация 3D-сущности/моба (on geo entity animation start [of "<name>"]:). event-entity, %animation%, %entity%, %entity_uuid%. */
+    GEO_ENTITY_ANIM_START("geo entity animation start", false, "geo mob animation start", "geo entity anim start", "geo mob anim start"),
+    /** Завершилась GeckoLib-анимация 3D-сущности/моба (on geo entity animation finish [of "<name>"]:). event-entity, %animation%, %entity%, %entity_uuid%. */
+    GEO_ENTITY_ANIM_FINISH("geo entity animation finish", false, "geo entity animation end", "geo mob animation finish", "geo mob animation end", "geo entity anim finish", "geo entity anim end", "geo mob anim finish", "geo mob anim end"),
+    /** Началась GeckoLib-анимация 3D-блока (on geo block animation start [of "<name>"]:). event-block, %animation%, %block%, %world%, %x%, %y%, %z%. */
+    GEO_BLOCK_ANIM_START("geo block animation start", false, "geo block anim start"),
+    /** Завершилась GeckoLib-анимация 3D-блока (on geo block animation finish [of "<name>"]:). event-block, %animation%, %block%, %world%, %x%, %y%, %z%. */
+    GEO_BLOCK_ANIM_FINISH("geo block animation finish", false, "geo block animation end", "geo block anim finish", "geo block anim end"),
+    /** Началась GeckoLib-анимация 3D-предмета в руке игрока (on geo item animation start [of "<name>"]:). player, %animation%, %item%, %hand%. */
+    GEO_ITEM_ANIM_START("geo item animation start", true, "geo item anim start"),
+    /** Завершилась GeckoLib-анимация 3D-предмета в руке игрока (on geo item animation finish [of "<name>"]:). player, %animation%, %item%, %hand%. */
+    GEO_ITEM_ANIM_FINISH("geo item animation finish", true, "geo item animation end", "geo item anim finish", "geo item anim end");
 
     private final String scriptName;
     private final boolean playerEvent;

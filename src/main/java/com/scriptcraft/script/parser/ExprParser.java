@@ -144,10 +144,12 @@ public final class ExprParser {
             {words("scale"), Expression.Prop.SCALE},
             {words("vehicle"), Expression.Prop.VEHICLE},
             {words("reach"), Expression.Prop.REACH},
-            {words("current", "animation"), Expression.Prop.ANIMATION},
-            {words("player", "animation"), Expression.Prop.ANIMATION},
-            {words("geo", "animation"), Expression.Prop.ANIMATION},
-            {words("animation"), Expression.Prop.ANIMATION},
+            {words("current", "player", "animation"), Expression.Prop.PLAYER_ANIMATION},
+            {words("player", "animation"), Expression.Prop.PLAYER_ANIMATION},
+            {words("current", "geo", "animation"), Expression.Prop.GEO_ANIMATION},
+            {words("geo", "animation"), Expression.Prop.GEO_ANIMATION},
+            {words("current", "animation"), Expression.Prop.PLAYER_ANIMATION},
+            {words("animation"), Expression.Prop.PLAYER_ANIMATION},
             {words("gravity"), Expression.Prop.GRAVITY},
             {words("ip"), Expression.Prop.IP},
             {words("op"), Expression.Prop.OP},
@@ -878,48 +880,72 @@ public final class ExprParser {
             Parsed elP = parseAtom(t, cur, strict);
             return new Parsed(new Expression.WorldScreenValue(scrP.expression(), elP.expression()), elP.end());
         }
-        // [current] [player|geo|entity|block|item] animation of (block at <loc> | targeted block | <player>'s tool|offhand | <entity> | <player>)
+        // 1) Отдельный синтаксис GeckoLib: [current] geo [entity|mob|block|item] animation of <субъект>
         {
             int cur = i;
             if (word(t, cur).equals("current")) cur++;
-            String kindHint = "";
-            String cw = word(t, cur);
-            if (cw.equals("player") || cw.equals("geo") || cw.equals("entity") || cw.equals("block") || cw.equals("item")) {
-                kindHint = cw;
+            if (word(t, cur).equals("geo")) {
                 cur++;
+                String subHint = "";
+                String cw = word(t, cur);
+                if (cw.equals("entity") || cw.equals("mob")) {
+                    subHint = "entity";
+                    cur++;
+                } else if (cw.equals("block") || cw.equals("item")) {
+                    subHint = cw;
+                    cur++;
+                }
+                if ((word(t, cur).equals("animation") || word(t, cur).equals("anim")) && word(t, cur + 1).equals("of")) {
+                    int subj = cur + 2;
+                    if (subHint.isEmpty() || "block".equals(subHint)) {
+                        Parsed blkSubj = tryParseBlockLocSubject(t, subj, strict);
+                        if (blkSubj != null) {
+                            return new Parsed(new Expression.CurrentAnimation("geo_block", null, null, blkSubj.expression(), false), blkSubj.end());
+                        }
+                    }
+                    if (subHint.isEmpty() || "item".equals(subHint)) {
+                        OwnerMatch om = matchPossessiveOwner(t, subj);
+                        if (om != null && om.playerTarget != null
+                                && (word(t, om.nextIdx).equals("tool") || word(t, om.nextIdx).equals("mainhand")
+                                || word(t, om.nextIdx).equals("offhand") || word(t, om.nextIdx).equals("off-hand"))) {
+                            boolean off = word(t, om.nextIdx).startsWith("off");
+                            return new Parsed(new Expression.CurrentAnimation("geo_item", om.playerTarget, null, null, off), om.nextIdx + 1);
+                        }
+                        if ("item".equals(subHint)) {
+                            TargetParser.Parsed tp = TargetParser.parse(t, subj);
+                            if (tp != null) {
+                                int end = tp.end();
+                                boolean off = false;
+                                if (word(t, end).equals("offhand") || word(t, end).equals("off-hand")) {
+                                    off = true;
+                                    end++;
+                                } else if (word(t, end).equals("mainhand") || word(t, end).equals("tool")) {
+                                    end++;
+                                }
+                                return new Parsed(new Expression.CurrentAnimation("geo_item", tp.target(), null, null, off), end);
+                            }
+                        }
+                    }
+                    if (subHint.isEmpty() || "entity".equals(subHint)) {
+                        int entStart = (word(t, subj).equals("entity") || word(t, subj).equals("mob")) ? subj + 1 : subj;
+                        TargetParser.ParsedEntity ent = TargetParser.parseEntity(t, entStart);
+                        if (ent != null) {
+                            return new Parsed(new Expression.CurrentAnimation("geo_entity", null, ent.target(), null, false), ent.end());
+                        }
+                    }
+                }
             }
+        }
+        // 2) Отдельный синтаксис PlayerAnimatorAPI: [current] [player] animation of <player>
+        {
+            int cur = i;
+            if (word(t, cur).equals("current")) cur++;
+            if (word(t, cur).equals("player")) cur++;
             if ((word(t, cur).equals("animation") || word(t, cur).equals("anim")) && word(t, cur + 1).equals("of")) {
                 int subj = cur + 2;
-                Parsed blkSubj = tryParseBlockLocSubject(t, subj, strict);
-                if (blkSubj != null) {
-                    return new Parsed(new Expression.CurrentAnimation("block", null, null, blkSubj.expression(), false), blkSubj.end());
-                }
-                OwnerMatch om = matchPossessiveOwner(t, subj);
-                if (om != null && om.playerTarget != null
-                        && (word(t, om.nextIdx).equals("tool") || word(t, om.nextIdx).equals("mainhand")
-                        || word(t, om.nextIdx).equals("offhand") || word(t, om.nextIdx).equals("off-hand"))) {
-                    boolean off = word(t, om.nextIdx).startsWith("off");
-                    return new Parsed(new Expression.CurrentAnimation("item", om.playerTarget, null, null, off), om.nextIdx + 1);
-                }
-                if ("item".equals(kindHint)) {
-                    TargetParser.Parsed tp = TargetParser.parse(t, subj);
-                    if (tp != null) {
-                        int end = tp.end();
-                        boolean off = false;
-                        if (word(t, end).equals("offhand") || word(t, end).equals("off-hand")) {
-                            off = true;
-                            end++;
-                        } else if (word(t, end).equals("mainhand") || word(t, end).equals("tool")) {
-                            end++;
-                        }
-                        return new Parsed(new Expression.CurrentAnimation("item", tp.target(), null, null, off), end);
-                    }
-                }
-                if ("entity".equals(kindHint) || "geo".equals(kindHint)) {
-                    TargetParser.ParsedEntity ent = TargetParser.parseEntity(t, subj);
-                    if (ent != null) {
-                        return new Parsed(new Expression.CurrentAnimation("entity", null, ent.target(), null, false), ent.end());
-                    }
+                TargetParser.Parsed tp = TargetParser.parse(t, subj);
+                if (tp != null) {
+                    return new Parsed(new Expression.CurrentAnimation("player", tp.target(), null, null, false), tp.end());
                 }
             }
         }
@@ -1525,6 +1551,12 @@ public final class ExprParser {
             return new OwnerMatch(new Target.Named(new Expression.EventValue("shooter")),
                     new EntityTarget.ContextEntity("shooter"), i + 1, "shooter's");
         }
+        if (w.equals("event-entity's") || w.equals("event_entity's")) {
+            return new OwnerMatch(null, new EntityTarget.ContextEntity("event_entity"), i + 1, w);
+        }
+        if (w.equals("event") && word(t, i + 1).equals("entity's")) {
+            return new OwnerMatch(null, new EntityTarget.ContextEntity("event_entity"), i + 2, "event entity's");
+        }
         if (w.equals("player-argument's")) {
             Target pt = new Target.Named(new Expression.Arg(0, ArgType.PLAYER));
             return new OwnerMatch(pt, new EntityTarget.Players(pt), i + 1, "player-argument's");
@@ -1662,8 +1694,8 @@ public final class ExprParser {
             if (p.equals("nbt")) {
                 return new Parsed(new Expression.TargetNbt("block-loc", null, null, false, blockPossLoc, null), blockPossNext + 1);
             }
-            if (p.equals("animation") || p.equals("anim")) {
-                return new Parsed(new Expression.CurrentAnimation("block", null, null, blockPossLoc, false), blockPossNext + 1);
+            if (p.equals("geo") && (word(t, blockPossNext + 1).equals("animation") || word(t, blockPossNext + 1).equals("anim"))) {
+                return new Parsed(new Expression.CurrentAnimation("geo_block", null, null, blockPossLoc, false), blockPossNext + 2);
             }
             for (Object[] row : PROPS) {
                 String[] name = (String[]) row[0];

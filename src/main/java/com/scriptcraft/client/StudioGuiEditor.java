@@ -103,6 +103,8 @@ public final class StudioGuiEditor {
     private static boolean fontDropdownOpen = false;
     private static boolean fontDropdownForRow = false;
     private static int fontDropX, fontDropY, fontDropW;
+    private static int fontDropScroll = 0;
+    private static int fontDropMaxScroll = 0;
     private static final List<HitBtn> fontDropHits = new ArrayList<>();
 
     private static String animDropdownCat = null; // "hover" | "enter" | "exit" | "idle" | "list" | "ease"
@@ -5631,6 +5633,8 @@ public final class StudioGuiEditor {
         fontDropHits.clear();
         List<String> fonts = NanoVgEngine.availableFonts();
         int vis = Math.min(10, fonts.size());
+        fontDropMaxScroll = Math.max(0, fonts.size() - vis);
+        fontDropScroll = Math.max(0, Math.min(fontDropScroll, fontDropMaxScroll));
         int dw = Math.max(120, fontDropW);
         int dh = vis * 14 + 4;
         int dx = Math.max(viewX + 4, Math.min(fontDropX, viewX + viewW - dw - 4));
@@ -5640,7 +5644,7 @@ public final class StudioGuiEditor {
         g.fill(dx, dy, dx + dw, dy + dh, 0xFA101622);
         border(g, dx, dy, dw, dh, EDGE_HOT);
         for (int i = 0; i < vis; i++) {
-            String fName = fonts.get(i);
+            String fName = fonts.get(fontDropScroll + i);
             int iy = dy + 2 + i * 14;
             String activeFont = n.font;
             if (fontDropdownForRow && !n.listRows.isEmpty() && selectedListRowIdx >= 0 && selectedListRowIdx < n.listRows.size()) {
@@ -5656,6 +5660,12 @@ public final class StudioGuiEditor {
             g.drawString(font, tag, dx + 5, iy + 3, tagCol, false);
             g.drawString(font, trimWidth(font, NanoVgEngine.shortFontLabel(fName), dw - 38), dx + 34, iy + 3, sel ? GOLD : TEXT, false);
             fontDropHits.add(new HitBtn(dx + 1, iy, dw - 2, 14, "pick_font:" + fName, null));
+        }
+        if (fontDropMaxScroll > 0) {
+            int trackH = Math.max(12, dh - 6);
+            int thumbH = Math.max(10, trackH * vis / Math.max(1, fonts.size()));
+            int thumbY = dy + 3 + (trackH - thumbH) * fontDropScroll / Math.max(1, fontDropMaxScroll);
+            g.fill(dx + dw - 3, thumbY, dx + dw - 1, thumbY + thumbH, ACCENT);
         }
     }
 
@@ -6747,6 +6757,10 @@ public final class StudioGuiEditor {
 
     public static boolean mouseScrolled(int mx, int my, double delta) {
         int step = (int) Math.signum(delta) * -14;
+        if (fontDropdownOpen && fontDropMaxScroll > 0) {
+            fontDropScroll = Math.max(0, Math.min(fontDropMaxScroll, fontDropScroll + (delta < 0 ? 1 : -1)));
+            return true;
+        }
         if (animDropdownCat != null && animDropMaxScroll > 0) {
             animDropScroll = Math.max(0, Math.min(animDropMaxScroll, animDropScroll + (delta < 0 ? 1 : -1)));
             return true;
@@ -7064,6 +7078,7 @@ public final class StudioGuiEditor {
                 fontDropdownOpen = !same;
                 fontDropdownForRow = forRow;
                 if (fontDropdownOpen) {
+                    fontDropScroll = 0;
                     NanoVgEngine.invalidateFontList();
                 }
             }

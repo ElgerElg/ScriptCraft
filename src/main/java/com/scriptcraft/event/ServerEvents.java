@@ -250,6 +250,7 @@ public final class ServerEvents {
             com.scriptcraft.script.runtime.LeashManager.tick(event.getServer());
             com.scriptcraft.world.BlockStorageManager.tick();
             com.scriptcraft.script.runtime.VehicleManager.tickCleanup(event.getServer());
+            com.scriptcraft.script.runtime.AnimationStateTracker.tick(event.getServer());
         }
     }
 

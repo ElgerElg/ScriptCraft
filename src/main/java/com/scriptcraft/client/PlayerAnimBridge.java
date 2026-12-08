@@ -895,6 +895,23 @@ public final class PlayerAnimBridge {
         return id == null ? null : resolveDoc(id);
     }
 
+    @Nullable
+    private static Path findAnimJsonFile(ResourceLocation id) {
+        Path[] bases = ClientResources.isRemoteMultiplayer()
+                ? new Path[]{ModPaths.cacheAssets()}
+                : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")};
+        for (Path base : bases) {
+            for (String folder : List.of("player_animation", "player_animations")) {
+                Path file = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(
+                        base, id.getNamespace() + "/" + folder + "/" + id.getPath() + ".json");
+                if (file != null && Files.isRegularFile(file)) {
+                    return file;
+                }
+            }
+        }
+        return null;
+    }
+
     /** Загружает {@link StudioAnimModel.AnimDoc} по {@link ResourceLocation} (из кэша или JSON-файла в кэше ресурсов). */
     @Nullable
     public static StudioAnimModel.AnimDoc resolveDoc(@Nullable ResourceLocation id) {
@@ -903,22 +920,19 @@ public final class PlayerAnimBridge {
         if (cached != null) {
             return cached;
         }
-        Path cacheRoot = ModPaths.cache().resolve("assets").resolve(id.getNamespace());
-        for (String folder : List.of("player_animation", "player_animations")) {
-            Path file = cacheRoot.resolve(folder).resolve(id.getPath() + ".json");
-            if (Files.isRegularFile(file)) {
-                try {
-                    String rawJson = Files.readString(file, StandardCharsets.UTF_8);
-                    StudioAnimModel.AnimDoc doc = new StudioAnimModel.AnimDoc();
-                    doc.namespace = id.getNamespace();
-                    doc.fileName = id.getPath();
-                    if (StudioAnimModel.deserialize(rawJson, doc)) {
-                        DOC_CACHE.put(id, doc);
-                        return doc;
-                    }
-                } catch (Exception e) {
-                    ScriptCraft.LOGGER.warn("[ScriptCraft] Ошибка чтения анимации {}: {}", file, e.toString());
+        Path file = findAnimJsonFile(id);
+        if (file != null) {
+            try {
+                String rawJson = Files.readString(file, StandardCharsets.UTF_8);
+                StudioAnimModel.AnimDoc doc = new StudioAnimModel.AnimDoc();
+                doc.namespace = id.getNamespace();
+                doc.fileName = id.getPath();
+                if (StudioAnimModel.deserialize(rawJson, doc)) {
+                    DOC_CACHE.put(id, doc);
+                    return doc;
                 }
+            } catch (Exception e) {
+                ScriptCraft.LOGGER.warn("[ScriptCraft] Ошибка чтения анимации {}: {}", file, e.toString());
             }
         }
         return null;
@@ -941,23 +955,20 @@ public final class PlayerAnimBridge {
             CACHE.put(id, built);
             return built;
         }
-        Path cacheRoot = ModPaths.cache().resolve("assets").resolve(id.getNamespace());
-        for (String folder : List.of("player_animation", "player_animations")) {
-            Path file = cacheRoot.resolve(folder).resolve(id.getPath() + ".json");
-            if (Files.isRegularFile(file)) {
-                try {
-                    String rawJson = Files.readString(file, StandardCharsets.UTF_8);
-                    try (Reader reader = new StringReader(rawJson)) {
-                        List<KeyframeAnimation> list = AnimationSerializing.deserializeAnimation(reader);
-                        if (list != null && !list.isEmpty()) {
-                            KeyframeAnimation loaded = list.get(0);
-                            CACHE.put(id, loaded);
-                            return loaded;
-                        }
+        Path file = findAnimJsonFile(id);
+        if (file != null) {
+            try {
+                String rawJson = Files.readString(file, StandardCharsets.UTF_8);
+                try (Reader reader = new StringReader(rawJson)) {
+                    List<KeyframeAnimation> list = AnimationSerializing.deserializeAnimation(reader);
+                    if (list != null && !list.isEmpty()) {
+                        KeyframeAnimation loaded = list.get(0);
+                        CACHE.put(id, loaded);
+                        return loaded;
                     }
-                } catch (Exception e) {
-                    ScriptCraft.LOGGER.warn("[ScriptCraft] Ошибка чтения анимации {}: {}", file, e.toString());
                 }
+            } catch (Exception e) {
+                ScriptCraft.LOGGER.warn("[ScriptCraft] Ошибка чтения анимации {}: {}", file, e.toString());
             }
         }
         return null;

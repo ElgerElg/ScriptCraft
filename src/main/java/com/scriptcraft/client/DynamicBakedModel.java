@@ -149,7 +149,7 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         if (mimicId == null || mimicId.isEmpty()) {
             return null;
         }
-        ResourceLocation rl = ResourceLocation.tryParse(mimicId);
+        ResourceLocation rl = ResourceLocation.tryParse(mimicId.strip().toLowerCase(java.util.Locale.ROOT));
         if (rl == null) {
             return null;
         }

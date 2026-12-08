@@ -1946,8 +1946,11 @@ final class EffectPatterns {
     }
 
     private static String parseSoundIdToken(Token t) throws ParseException {
-        String raw = t.value();
+        String raw = t.value().strip();
         if (raw.length() > 2 && raw.startsWith("{") && raw.endsWith("}")) {
+            return raw;
+        }
+        if (raw.contains("%{") || raw.contains("%")) {
             return raw;
         }
         int brace = raw.indexOf('{');
@@ -2007,8 +2010,11 @@ final class EffectPatterns {
         }
 
         String id(int i) throws ParseException {
-            String raw = raw(i).value();
+            String raw = raw(i).value().strip();
             if (raw.length() > 2 && raw.startsWith("{") && raw.endsWith("}")) {
+                return raw;
+            }
+            if (raw.contains("%{")) {
                 return raw;
             }
             int brace = raw.indexOf('{');

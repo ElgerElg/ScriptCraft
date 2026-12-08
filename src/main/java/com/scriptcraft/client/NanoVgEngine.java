@@ -104,7 +104,11 @@ public final class NanoVgEngine {
         FONT_CACHE.clear();
     }
 
-    /** Возвращает список доступных шрифтов: ванильные + все .ttf/.otf из ресурсов и кэша. */
+    /**
+     * Возвращает список доступных шрифтов:
+     * - на удалённом сервере — ТОЛЬКО ванильные + шрифты из актуального манифеста текущего сервера (без локального resources/ и без чужого кэша!);
+     * - в одиночной игре — ванильные + локальный resources/ (и синхронизированный кэш, без дубликатов).
+     */
     public static List<String> availableFonts() {
         long now = System.currentTimeMillis();
         if (!cachedFontList.isEmpty() && (now - lastFontScanMs) < 3000L) {
@@ -112,14 +116,37 @@ public final class NanoVgEngine {
         }
         lastFontScanMs = now;
         List<String> out = new ArrayList<>(VANILLA_FONTS);
-        scanFontsIn(ModPaths.resources(), out);
-        scanFontsIn(ModPaths.cache(), out);
+        java.util.Set<String> seenLower = new java.util.HashSet<>();
+        for (String v : VANILLA_FONTS) {
+            seenLower.add(v.toLowerCase(Locale.ROOT));
+        }
+        if (ClientResources.isRemoteMultiplayer()) {
+            if (ClientResources.hasServerManifest()) {
+                List<String> serverFonts = new ArrayList<>();
+                for (String mPath : ClientResources.activeManifestPaths()) {
+                    String low = mPath.toLowerCase(Locale.ROOT);
+                    if (!low.endsWith(".ttf") && !low.endsWith(".otf")) continue;
+                    String display = mPath.startsWith("assets/") ? mPath.substring("assets/".length()) : mPath;
+                    if (seenLower.add(display.toLowerCase(Locale.ROOT))) {
+                        serverFonts.add(display);
+                    }
+                }
+                serverFonts.sort(String.CASE_INSENSITIVE_ORDER);
+                out.addAll(serverFonts);
+            } else {
+                scanFontsIn(ModPaths.cache(), out, seenLower);
+            }
+        } else {
+            scanFontsIn(ModPaths.resources(), out, seenLower);
+            scanFontsIn(ModPaths.cache(), out, seenLower);
+        }
         cachedFontList = List.copyOf(out);
         return cachedFontList;
     }
 
-    private static void scanFontsIn(Path root, List<String> out) {
+    private static void scanFontsIn(Path root, List<String> out, java.util.Set<String> seenLower) {
         if (root == null || !Files.isDirectory(root)) return;
+        List<String> found = new ArrayList<>();
         try (Stream<Path> walk = Files.walk(root, 6)) {
             walk.filter(Files::isRegularFile).forEach(p -> {
                 String name = p.getFileName().toString();
@@ -129,13 +156,15 @@ public final class NanoVgEngine {
                     if (rel.startsWith("assets/")) {
                         rel = rel.substring("assets/".length());
                     }
-                    if (!out.contains(rel)) {
-                        out.add(rel);
+                    if (seenLower.add(rel.toLowerCase(Locale.ROOT))) {
+                        found.add(rel);
                     }
                 }
             });
         } catch (IOException ignored) {
         }
+        found.sort(String.CASE_INSENSITIVE_ORDER);
+        out.addAll(found);
     }
 
     public static String shortFontLabel(@Nullable String fontId) {
@@ -209,17 +238,24 @@ public final class NanoVgEngine {
     private static Path resolveFontFile(String fontId) {
         String clean = fontId.replace('\\', '/').trim();
         while (clean.startsWith("/")) clean = clean.substring(1);
-        for (Path base : new Path[]{ModPaths.resources(), ModPaths.cache(),
-                ModPaths.resources().resolve("assets"), ModPaths.cacheAssets(),
-                ModPaths.resources().resolve("fonts"), ModPaths.cache().resolve("fonts")}) {
+        boolean remote = ClientResources.isRemoteMultiplayer();
+        Path[] directBases = remote
+                ? new Path[]{ModPaths.cache(), ModPaths.cacheAssets(), ModPaths.cache().resolve("fonts")}
+                : new Path[]{ModPaths.resources(), ModPaths.cache(),
+                        ModPaths.resources().resolve("assets"), ModPaths.cacheAssets(),
+                        ModPaths.resources().resolve("fonts"), ModPaths.cache().resolve("fonts")};
+        for (Path base : directBases) {
             if (base == null || !Files.isDirectory(base)) continue;
-            Path direct = base.resolve(clean).normalize();
-            if (direct.startsWith(base) && Files.isRegularFile(direct)) {
+            Path direct = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(base, clean);
+            if (direct != null && Files.isRegularFile(direct)) {
                 return direct;
             }
         }
         String fileName = clean.contains("/") ? clean.substring(clean.lastIndexOf('/') + 1) : clean;
-        for (Path base : new Path[]{ModPaths.resources(), ModPaths.cache()}) {
+        Path[] walkBases = remote
+                ? new Path[]{ModPaths.cache()}
+                : new Path[]{ModPaths.resources(), ModPaths.cache()};
+        for (Path base : walkBases) {
             if (base == null || !Files.isDirectory(base)) continue;
             try (Stream<Path> walk = Files.walk(base, 6)) {
                 Path found = walk.filter(Files::isRegularFile)

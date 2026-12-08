@@ -275,8 +275,9 @@ public final class Bindings {
 
         /** Блок по полному или короткому id из скрипта (настоящий, из слота пула или ванильный/модовый). */
         @Nullable
-        public net.minecraft.world.level.block.Block resolveBlock(String rawId) {
-            if (rawId == null || rawId.isEmpty()) return null;
+        public net.minecraft.world.level.block.Block resolveBlock(String inputId) {
+            if (inputId == null || inputId.isEmpty()) return null;
+            String rawId = inputId.strip().toLowerCase(java.util.Locale.ROOT);
             if (rawId.contains(":")) {
                 if (realBlocks.containsKey(rawId)) {
                     var real = ScriptRegistries.realBlock(rawId);

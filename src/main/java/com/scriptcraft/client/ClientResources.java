@@ -39,12 +39,11 @@ import java.util.Set;
  * Поэтому если кэш уже актуален, при входе на сервер ничего не скачивается и ничего не перезагружается.
  *
  * Применение изменений:
- * - assets/<ns>/textures/gui/**.png — регистрируются сразу через DynamicTexture (без перезагрузки);
- * - всё остальное (модели, blockstates, текстуры блоков/предметов, lang) попадает в атлас/модели только
- *   при перезагрузке ресурсов, поэтому делается ОДНА Minecraft.reloadResourcePacks() — и только если
- *   такие файлы действительно изменились.
- * Устаревшие файлы из кэша не удаляются (чтобы при переходе между серверами не перекачивать и не
- * перезагружать лишний раз); кэш можно очистить вручную, удалив папку scriptcraft/cache.
+ * - assets/<ns>/textures/gui|ui|hud|icons|skins|capes|outfits/**.png — регистрируются сразу через DynamicTexture;
+ * - всё остальное (модели, blockstates, текстуры блоков/предметов, звуки, lang) попадает в атлас/модели
+ *   при перезагрузке ресурсов (ОДНА Minecraft.reloadResourcePacks(), только если такие файлы изменились или удалены).
+ * При входе на сервер устаревшие файлы в scriptcraft/cache/assets и scriptcraft/cache/fonts, которых нет
+ * в манифесте текущего сервера, автоматически удаляются вместе с пустыми папками и кэшами в памяти.
  */
 @OnlyIn(Dist.CLIENT)
 public final class ClientResources {
@@ -59,6 +58,10 @@ public final class ClientResources {
     private static final Set<ResourceLocation> READY = new HashSet<>();
     /** Когда снова проверить картинку, которой пока нет ни в ресурсах, ни в кэше (мс). */
     private static final Map<ResourceLocation, Long> RETRY_AT = new HashMap<>();
+    /** Актуальные пути из последнего манифеста текущего сервера. */
+    private static volatile Set<String> ACTIVE_MANIFEST_PATHS = Set.of();
+    private static volatile boolean manifestReceived = false;
+    private static volatile boolean stalePrunedReload = false;
     /**
      * Нужна перезагрузка ресурсов из-за новой раскладки слотов пула. Не сбрасывается при выходе: таблица уже
      * сохранена, и если перезагрузка не успела пройти, она выполнится при следующем входе.
@@ -84,6 +87,22 @@ public final class ClientResources {
     private static long lastShaCacheFlushMs = 0L;
 
     private ClientResources() {
+    }
+
+    /** True, если клиент подключён к удалённому (выделенному) серверу, а не к одиночной игре. */
+    public static boolean isRemoteMultiplayer() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc != null && mc.getSingleplayerServer() == null && mc.getConnection() != null;
+    }
+
+    /** Получен ли уже манифест ресурсов текущего сервера в этой сессии. */
+    public static boolean hasServerManifest() {
+        return manifestReceived;
+    }
+
+    /** Множество путей из последнего манифеста текущего сервера. */
+    public static Set<String> activeManifestPaths() {
+        return ACTIVE_MANIFEST_PATHS;
     }
 
     public static void markExpectingServerManifest() {
@@ -135,6 +154,7 @@ public final class ClientResources {
             return;
         }
         Path cache = ModPaths.cache();
+        Set<String> expectedPaths = new HashSet<>(entries.size() * 2);
         List<String> request = new ArrayList<>();
         for (ResourceManifestPacket.Entry e : entries) {
             if (!ResourceIndex.isSafePath(e.path()) || e.size() < 0) {
@@ -145,6 +165,22 @@ public final class ClientResources {
             if (!file.normalize().startsWith(cache.normalize())) {
                 continue; // защита от выхода за пределы кэша
             }
+            expectedPaths.add(e.path());
+        }
+        ACTIVE_MANIFEST_PATHS = Set.copyOf(expectedPaths);
+        manifestReceived = true;
+
+        // Удаляем устаревший кэш с других серверов (шрифты, модели, блоки, звуки, текстуры, анимации),
+        // которых нет в манифесте текущего сервера!
+        pruneStaleCache(cache, expectedPaths);
+        NanoVgEngine.invalidateFontList();
+        ClientResourceCatalog.invalidate();
+
+        for (ResourceManifestPacket.Entry e : entries) {
+            if (!expectedPaths.contains(e.path())) {
+                continue;
+            }
+            Path file = cache.resolve(e.path());
             if (!isUpToDate(file, e)) {
                 PENDING.put(e.path(), e);
                 request.add(e.path());
@@ -152,7 +188,7 @@ public final class ClientResources {
         }
         if (request.isEmpty()) {
             ScriptCraft.LOGGER.info("[ScriptCraft] Кэш ресурсов актуален ({} файлов), скачивать нечего", entries.size());
-            apply(); // вдруг остались применённые не до конца файлы от прерванной передачи
+            apply(); // вдруг остались применённые не до конца файлы или удалённый устаревший кэш
             ClientLoadScreenRenderer.onManifestUpToDate();
             return;
         }
@@ -163,6 +199,99 @@ public final class ClientResources {
         ClientLoadScreenRenderer.onPlayDownloadProgress(0, totalBatchFiles, 0.0f, request.get(0));
         ScriptCraft.LOGGER.info("[ScriptCraft] Запрашиваю у сервера {} файлов ресурсов", request.size());
         ResourceRequestPacket.sendChunkedToServer(request);
+    }
+
+    /**
+     * Удаляет из scriptcraft/cache/assets и scriptcraft/cache/fonts все файлы, которых нет
+     * в манифесте текущего сервера, чистит пустые папки и сбрасывает затронутые кэши в памяти.
+     */
+    private static void pruneStaleCache(Path cache, Set<String> expectedPaths) {
+        ensureShaCacheLoaded();
+        int deleted = 0;
+        boolean prunedFont = false;
+        boolean prunedAnim = false;
+        boolean prunedBaked = false;
+        Path normCache = cache.toAbsolutePath().normalize();
+
+        for (String subDir : new String[]{"assets", "fonts"}) {
+            Path root = normCache.resolve(subDir);
+            if (!Files.isDirectory(root)) continue;
+            List<Path> files;
+            try (var walk = Files.walk(root)) {
+                files = walk.filter(Files::isRegularFile).toList();
+            } catch (IOException e) {
+                continue;
+            }
+            for (Path file : files) {
+                String rel = normCache.relativize(file).toString().replace('\\', '/');
+                if (expectedPaths.contains(rel)) {
+                    continue;
+                }
+                try {
+                    if (Files.deleteIfExists(file)) {
+                        deleted++;
+                        SHA_CACHE.remove(rel);
+                        CHANGED.remove(rel);
+                        shaCacheDirty = true;
+                        String low = rel.toLowerCase(java.util.Locale.ROOT);
+                        if (low.endsWith(".ttf") || low.endsWith(".otf")) {
+                            prunedFont = true;
+                        } else if (isPlayerAnimation(rel)) {
+                            prunedAnim = true;
+                        } else if (!isGuiTexture(rel) && !isDynamicGeoAsset(rel)) {
+                            prunedBaked = true;
+                        }
+                    }
+                } catch (IOException ex) {
+                    ScriptCraft.LOGGER.debug("[ScriptCraft] Не удалось удалить устаревший файл кэша {}: {}", rel, ex.toString());
+                }
+            }
+            // Удаляем опустевшие подпапки (снизу вверх), сохраняя сами корни assets/ и fonts/
+            try (var walk = Files.walk(root)) {
+                List<Path> dirs = walk.filter(Files::isDirectory)
+                        .filter(d -> !d.equals(root))
+                        .sorted((a, b) -> Integer.compare(b.getNameCount(), a.getNameCount()))
+                        .toList();
+                for (Path d : dirs) {
+                    try (var s = Files.list(d)) {
+                        if (s.findAny().isEmpty()) {
+                            Files.deleteIfExists(d);
+                        }
+                    } catch (IOException ignored) {
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+        }
+
+        // Чистим индекс SHA-1 от записей удалённых/чужих файлов
+        if (SHA_CACHE.keySet().removeIf(k -> !expectedPaths.contains(k))) {
+            shaCacheDirty = true;
+        }
+
+        if (deleted > 0) {
+            ScriptCraft.LOGGER.info("[ScriptCraft] Очистка кэша с других серверов: удалено {} устаревших файлов", deleted);
+            READY.clear();
+            RETRY_AT.clear();
+            ElementRenderer.clearTextureCache();
+            TexturePreview.clearCache();
+            if (prunedFont) {
+                NanoVgEngine.clearFontCache();
+            }
+            if (prunedAnim && net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
+                PlayerAnimBridge.invalidateCache();
+            }
+            com.scriptcraft.client.geo.GeoRenderer.invalidateCaches();
+            com.scriptcraft.registry.GeoHitboxExtractor.invalidateCache();
+            com.scriptcraft.client.geo.ScriptFakeNpcRenderer.invalidateCache();
+            GuiEntityRenderer.invalidateCache();
+            ClientSkinManager.invalidateResourceCaches();
+            ClientResourceCatalog.invalidate();
+            if (prunedBaked) {
+                stalePrunedReload = true;
+            }
+            flushShaCacheIfNeeded(true);
+        }
     }
 
     /** Кусок файла: собираем, проверяем SHA-1, пишем в кэш. */
@@ -217,10 +346,13 @@ public final class ClientResources {
         }
     }
 
-    /** Выход из мира: забываем недокачанное (уже записанные файлы остаются в кэше). */
+    /** Выход из мира: забываем недокачанное и сбрасываем сессионные кэши шрифтов/ресурсов в памяти. */
     public static void reset() {
         flushShaCacheIfNeeded(true);
         MANIFEST_ACCUM.clear();
+        ACTIVE_MANIFEST_PATHS = Set.of();
+        manifestReceived = false;
+        stalePrunedReload = false;
         manifestReceivingParts = false;
         awaitingInitialManifest = false;
         deferredReloadPending = false;
@@ -234,6 +366,15 @@ public final class ClientResources {
         CHANGED.clear();
         READY.clear();
         RETRY_AT.clear();
+        NanoVgEngine.clearFontCache();
+        ElementRenderer.clearTextureCache();
+        TexturePreview.clearCache();
+        ClientResourceCatalog.invalidate();
+        com.scriptcraft.client.geo.GeoRenderer.invalidateCaches();
+        ClientSkinManager.invalidateResourceCaches();
+        if (net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
+            PlayerAnimBridge.invalidateCache();
+        }
     }
 
     /**
@@ -248,8 +389,8 @@ public final class ClientResources {
             return;
         }
         String path = "assets/" + id.getNamespace() + "/" + id.getPath();
-        if (!isGuiTexture(path)) {
-            READY.add(id); // не наша забота: атлас блоков/предметов и ванильные картинки
+        if (!path.toLowerCase(java.util.Locale.ROOT).endsWith(".png")) {
+            READY.add(id);
             return;
         }
         long now = System.currentTimeMillis();
@@ -264,9 +405,15 @@ public final class ClientResources {
             READY.add(id);
             return;
         }
-        if (Files.isRegularFile(ModPaths.cache().resolve(path)) && registerDynamic(path)) {
+        Path found = ResourceIndex.resolveCaseInsensitive(ModPaths.cache(), path);
+        if (found == null && !isRemoteMultiplayer()) {
+            found = ResourceIndex.resolveCaseInsensitive(ModPaths.resources(), path);
+        }
+        if (found != null && registerDynamicFromFile(id, found)) {
             READY.add(id);
             RETRY_AT.remove(id);
+        } else if (!isGuiTexture(path)) {
+            READY.add(id); // ванильная/модовая текстура из ResourceManager
         } else {
             // Пусть пока рисуется как есть (ресурспак или "missing"); проверим ещё раз позже.
             RETRY_AT.put(id, now + 1000L);
@@ -333,11 +480,12 @@ public final class ClientResources {
     }
 
     private static void apply() {
-        if (CHANGED.isEmpty() && !bindingsReload) {
+        if (CHANGED.isEmpty() && !bindingsReload && !stalePrunedReload) {
             return;
         }
-        boolean needReload = bindingsReload;
+        boolean needReload = bindingsReload || stalePrunedReload;
         bindingsReload = false;
+        stalePrunedReload = false;
         int gui = 0;
         boolean hasAnim = false;
         boolean hasFont = false;
@@ -370,10 +518,14 @@ public final class ClientResources {
         }
         if (hasFont) {
             NanoVgEngine.clearFontCache();
+        } else {
+            NanoVgEngine.invalidateFontList();
         }
         if (hasAnim && net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
             PlayerAnimBridge.invalidateCache();
         }
+        ElementRenderer.clearTextureCache();
+        TexturePreview.clearCache();
         com.scriptcraft.client.geo.GeoRenderer.invalidateCaches();
         com.scriptcraft.registry.GeoHitboxExtractor.invalidateCache();
         com.scriptcraft.client.geo.ScriptFakeNpcRenderer.invalidateCache();
@@ -399,13 +551,16 @@ public final class ClientResources {
         }
     }
 
-    /** assets/<ns>/textures/gui|skins|capes|outfits/... .png — картинки и скины (без перезагрузки ресурспаков). */
+    /** assets/<ns>/textures/gui|ui|hud|icons|skins|capes|outfits/... .png — картинки и скины (без перезагрузки ресурспаков). */
     private static boolean isGuiTexture(String path) {
-        String[] parts = path.split("/", 4);
-        if (!path.endsWith(".png")) return false;
+        String low = path.toLowerCase(java.util.Locale.ROOT);
+        if (!low.endsWith(".png")) return false;
+        String[] parts = low.split("/", 4);
         if (parts.length == 4 && parts[2].equals("textures")
-                && (parts[3].startsWith("gui/") || parts[3].startsWith("skins/")
-                || parts[3].startsWith("capes/") || parts[3].startsWith("outfits/"))) {
+                && (parts[3].startsWith("gui/") || parts[3].startsWith("ui/")
+                || parts[3].startsWith("hud/") || parts[3].startsWith("icons/")
+                || parts[3].startsWith("skins/") || parts[3].startsWith("capes/")
+                || parts[3].startsWith("outfits/"))) {
             return true;
         }
         return parts.length == 4 && (parts[2].equals("skins") || parts[2].equals("capes"));
@@ -413,9 +568,10 @@ public final class ClientResources {
 
     /** assets/<ns>/player_animation(s)/... .json — анимации PlayerAnimator. */
     private static boolean isPlayerAnimation(String path) {
-        String[] parts = path.split("/", 4);
+        String low = path.toLowerCase(java.util.Locale.ROOT);
+        String[] parts = low.split("/", 4);
         return parts.length == 4 && (parts[2].equals("player_animation") || parts[2].equals("player_animations"))
-                && path.endsWith(".json");
+                && low.endsWith(".json");
     }
 
     /**
@@ -423,11 +579,12 @@ public final class ClientResources {
      * из scriptcraft/cache/ классом GeoRenderer через DynamicTexture — полная перезагрузка ресурспаков не нужна!
      */
     private static boolean isDynamicGeoAsset(String path) {
-        if (path.endsWith(".geo.json") || path.endsWith(".animation.json") || path.endsWith("_glowmask.png")) {
+        String low = path.toLowerCase(java.util.Locale.ROOT);
+        if (low.endsWith(".geo.json") || low.endsWith(".animation.json") || low.endsWith("_glowmask.png")) {
             return true;
         }
-        String[] parts = path.split("/", 4);
-        if (parts.length == 4 && parts[2].equals("textures") && path.endsWith(".png")) {
+        String[] parts = low.split("/", 4);
+        if (parts.length == 4 && parts[2].equals("textures") && low.endsWith(".png")) {
             return parts[3].startsWith("entity/") || parts[3].startsWith("armor/");
         }
         return false;
@@ -435,18 +592,24 @@ public final class ClientResources {
 
     /** Регистрирует картинку как DynamicTexture под её обычным id (ns:textures/gui/...png). */
     private static boolean registerDynamic(String path) {
-        String[] parts = path.split("/", 3); // assets, ns, остальное
+        String[] parts = path.toLowerCase(java.util.Locale.ROOT).split("/", 3); // assets, ns, остальное
+        if (parts.length < 3) return false;
         ResourceLocation id = ResourceLocation.tryBuild(parts[1], parts[2]);
         if (id == null) {
             return false;
         }
-        try (java.io.InputStream in = Files.newInputStream(ModPaths.cache().resolve(path))) {
+        Path file = ResourceIndex.resolveCaseInsensitive(ModPaths.cache(), path);
+        return file != null && registerDynamicFromFile(id, file);
+    }
+
+    private static boolean registerDynamicFromFile(ResourceLocation id, Path file) {
+        try (java.io.InputStream in = Files.newInputStream(file)) {
             // NativeImage.read(InputStream) читает через off-heap буфер и не переполняет 64 КБ LWJGL MemoryStack на больших PNG!
             NativeImage image = NativeImage.read(in);
             Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
             return true;
         } catch (Throwable e) {
-            ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось загрузить картинку {}: {}", path, e.toString());
+            ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось загрузить картинку {}: {}", file, e.toString());
             return false;
         }
     }

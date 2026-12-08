@@ -522,11 +522,13 @@ public abstract class ScriptItem extends Item {
     private static void startHoldAnimations(ServerPlayer sp, boolean offhand, ItemDefinition def) {
         if (def.holdGeoAnim() != null && !def.holdGeoAnim().isBlank()) {
             int geoVm = ItemDefinition.viewModeCode(def.holdGeoView());
+            com.scriptcraft.script.runtime.AnimationStateTracker.onGeoItemPlay(sp, offhand, def.holdGeoAnim(), 1, 1.0f);
             ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sp),
                     GeoSyncPacket.itemAnim(sp.getUUID(), offhand, def.holdGeoAnim(), 1, 1.0f, geoVm));
         }
         if (def.holdPlayerAnim() != null && !def.holdPlayerAnim().isBlank()) {
             int paVm = ItemDefinition.viewModeCode(def.holdPlayerView());
+            com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerPlay(sp, def.holdPlayerAnim(), 1.0f);
             PlayerAnimPacket pkt = PlayerAnimPacket.playWithMode(sp.getUUID(), def.holdPlayerAnim(), paVm, 1.0f, 2);
             if (paVm == PlayerAnimPacket.VIEW_FIRST_PERSON) {
                 ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sp), pkt);
@@ -543,14 +545,16 @@ public abstract class ScriptItem extends Item {
         boolean offhand = sp.getUsedItemHand() == InteractionHand.OFF_HAND;
         if (def.holdGeoAnim() != null && !def.holdGeoAnim().isBlank()) {
             String relGeo = playRelease && def.releaseGeoAnim() != null ? def.releaseGeoAnim() : "";
-            int loop = relGeo.isEmpty() ? 0 : 0;
+            int loop = 0;
             int geoVm = ItemDefinition.viewModeCode(def.holdGeoView());
+            com.scriptcraft.script.runtime.AnimationStateTracker.onGeoItemPlay(sp, offhand, relGeo, loop, 1.0f);
             ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sp),
                     GeoSyncPacket.itemAnim(sp.getUUID(), offhand, relGeo, loop, 1.0f, geoVm));
         }
         if (def.holdPlayerAnim() != null && !def.holdPlayerAnim().isBlank()) {
             if (playRelease && def.releasePlayerAnim() != null && !def.releasePlayerAnim().isBlank()) {
                 int paVm = ItemDefinition.viewModeCode(def.holdPlayerView());
+                com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerPlay(sp, def.releasePlayerAnim(), 1.0f);
                 PlayerAnimPacket pkt = PlayerAnimPacket.playWithMode(sp.getUUID(), def.releasePlayerAnim(), paVm, 1.0f, 2);
                 if (paVm == PlayerAnimPacket.VIEW_FIRST_PERSON) {
                     ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sp), pkt);
@@ -558,6 +562,7 @@ public abstract class ScriptItem extends Item {
                     ModNetwork.CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> sp), pkt);
                 }
             } else {
+                com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerStop(sp.getUUID());
                 ModNetwork.CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> sp),
                         PlayerAnimPacket.stop(sp.getUUID(), 3));
             }

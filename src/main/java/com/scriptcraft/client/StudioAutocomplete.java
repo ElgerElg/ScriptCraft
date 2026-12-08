@@ -145,6 +145,22 @@ public final class StudioAutocomplete {
         ev("on unload:", "выгрузка скрипта", "on script unload выгрузка");
         ev("on server start:", "сервер полностью запущен (1 раз)", "on server start load ready старт сервера");
         ev("on server stop:", "остановка сервера (до сохранения)", "on server stop shutdown stopping остановка сервера");
+        ev("on player animation start:", "%animation%, %duration%, %speed%, %loop%", "on player animation anim start playeranimator старт анимации игрока");
+        ev("on player animation start of \"$0\":", "on player animation start of \"<id>\":", "%animation%, %duration%, %speed%", "on player animation start of фильтр");
+        ev("on player animation finish:", "%animation%, %duration%, %next_animation%", "on player animation anim finish end playeranimator конец анимации игрока");
+        ev("on player animation finish of \"$0\":", "on player animation finish of \"<id>\":", "%animation%, %next_animation%", "on player animation finish end of фильтр");
+        ev("on geo entity animation start:", "event-entity, %animation%, %entity%, %entity_uuid%", "on geo entity mob animation anim start geckolib старт анимации моба");
+        ev("on geo entity animation start of \"$0\":", "on geo entity animation start of \"<name>\":", "event-entity, %animation%", "on geo entity mob animation start of");
+        ev("on geo entity animation finish:", "event-entity, %animation%, %entity%, %entity_uuid%", "on geo entity mob animation anim finish end geckolib конец анимации моба");
+        ev("on geo entity animation finish of \"$0\":", "on geo entity animation finish of \"<name>\":", "event-entity, %animation%", "on geo entity mob animation finish end of");
+        ev("on geo block animation start:", "event-block, %animation%, %block%, %x%, %y%, %z%", "on geo block animation anim start geckolib старт анимации блока");
+        ev("on geo block animation start of \"$0\":", "on geo block animation start of \"<name>\":", "event-block, %animation%", "on geo block animation start of");
+        ev("on geo block animation finish:", "event-block, %animation%, %block%, %x%, %y%, %z%", "on geo block animation anim finish end geckolib конец анимации блока");
+        ev("on geo block animation finish of \"$0\":", "on geo block animation finish of \"<name>\":", "event-block, %animation%", "on geo block animation finish end of");
+        ev("on geo item animation start:", "player, %animation%, %item%, %hand%", "on geo item animation anim start geckolib старт анимации предмета");
+        ev("on geo item animation start of \"$0\":", "on geo item animation start of \"<name>\":", "player, %animation%, %item%, %hand%", "on geo item animation start of");
+        ev("on geo item animation finish:", "player, %animation%, %item%, %hand%", "on geo item animation anim finish end geckolib конец анимации предмета");
+        ev("on geo item animation finish of \"$0\":", "on geo item animation finish of \"<name>\":", "player, %animation%, %item%, %hand%", "on geo item animation finish end of");
 
         // ==================== СТРУКТУРЫ ВЕРХНЕГО УРОВНЯ ====================
         TOP_STRUCTURES.add(new Spec("command /$0 [text]:", "command /<имя> [аргументы]:", "CMD", COL_FLOW, "команда чата", "command cmd команда"));
@@ -438,6 +454,15 @@ public final class StudioAutocomplete {
         cond("schematic \"$0\" exists", "schematic \"<имя>\" exists", "есть ли файл .nbt схематики на диске", "schematic exists схематика существует");
         cond("world screen \"$0\" exists", "world screen \"<id>\" exists", "активен ли мировой 3D-экран с таким ID", "world screen exists 3d экран");
         cond("targeted block has data \"$0\"", "targeted block | block at <лок> has data [\"<ключ>\"]", "привязаны ли кастомные данные к блоку", "targeted block at has data данные блока");
+        // PlayerAnimatorAPI условия
+        cond("player animation \"$0\" exists", "player animation \"<id>\" exists", "существует ли PlayerAnimator-анимация в ресурсах", "player animation exists playeranimator анимация игрока");
+        cond("player is playing player animation \"$0\"", "<игрок> is [not] playing [player] animation [\"<id>\"]", "проигрывается ли анимация PlayerAnimator на игроке", "player is playing animation playeranimator анимация игрока");
+        cond("player animation \"$0\" of player has finished", "player animation [\"<id>\"] of <игрок> is playing | has started | has finished", "состояние PlayerAnimator-анимации игрока", "player animation of has started finished ended playeranimator");
+        // GeckoLib (geo) условия — отдельный синтаксис
+        cond("targeted entity is playing geo animation \"$0\"", "<сущность> is [not] playing geo animation [\"<name>\"]", "проигрывается ли GeckoLib-анимация у 3D-моба", "entity is playing geo animation geckolib моб");
+        cond("geo entity animation \"$0\" of event-entity has finished", "geo entity animation [\"<name>\"] of <сущность> is playing | has started | has finished", "состояние GeckoLib-анимации 3D-сущности", "geo entity mob animation of has started finished geckolib");
+        cond("geo block animation \"$0\" of targeted block is playing", "geo block animation [\"<name>\"] of <блок> is playing | has started | has finished", "состояние GeckoLib-анимации 3D-блока", "geo block animation of playing started finished geckolib");
+        cond("geo item animation \"$0\" of player is playing", "geo item animation [\"<name>\"] of <игрок> [offhand] is playing | has started | has finished", "состояние GeckoLib-анимации 3D-предмета в руке", "geo item animation of playing started finished geckolib");
 
         // ==================== ВЫРАЖЕНИЯ (Expressions) ====================
         expr("player's world", "измерение игрока (minecraft:overworld)", "player's world dimension мир");
@@ -535,6 +560,10 @@ public final class StudioAutocomplete {
         expr("arg-1 parsed as player", "<выражение> parsed as player", "привести текст к онлайн-игроку", "parsed as player online ник игрок");
         expr("arg-1 parsed as offline player", "<выражение> parsed as offline player", "привести текст к оффлайн-профилю", "parsed as offline player оффлайн игрок");
         expr("arg-1 parsed as integer", "<выражение> parsed as integer|number|boolean|item|world", "привести текст к типу", "parsed as integer number boolean item block world число предмет");
+        expr("current player animation of player", "текущая PlayerAnimator-анимация игрока (или none)", "current player animation of playeranimator анимация");
+        expr("current geo entity animation of event-entity", "текущая GeckoLib-анимация 3D-сущности (или none)", "current geo entity mob animation of geckolib");
+        expr("current geo block animation of targeted block", "текущая GeckoLib-анимация 3D-блока (или none)", "current geo block animation of geckolib");
+        expr("current geo item animation of player", "текущая GeckoLib-анимация 3D-предмета в руке (или none)", "current geo item animation of offhand geckolib");
 
         // ==================== ПЛЕЙСХОЛДЕРЫ (%...%) ====================
         ph("%player%", "имя игрока", "join quit chat death move");
@@ -612,6 +641,14 @@ public final class StudioAutocomplete {
         ph("%vehicle%", "id транспорта или сиденья", "steer mount dismount");
         ph("%vehicle_uuid%", "UUID сущности транспорта", "steer mount dismount");
         ph("%button%", "текст нажатой кнопки на 3D-экране", "world screen click");
+        ph("%animation%", "имя/id текущей анимации в событии start/finish", "player geo entity block item animation start finish");
+        ph("%duration%", "длительность анимации в секундах (с учётом speed)", "animation start finish");
+        ph("%speed%", "скорость воспроизведения анимации", "animation start finish");
+        ph("%loop%", "циклична ли анимация (true/false)", "animation start finish");
+        ph("%next_animation%", "следующая анимация перехода PlayerAnimator (или none)", "player animation start finish");
+        ph("%hand%", "рука предмета (mainhand / offhand)", "geo item animation start finish");
+        ph("%entity%", "id/тип сущности в событии geo entity animation", "geo entity animation start finish");
+        ph("%entity_uuid%", "UUID сущности в событии geo entity animation", "geo entity animation start finish");
 
         // ==================== ЭЛЕМЕНТЫ И МОДИФИКАТОРЫ GUI ====================
         gui("box at 0 0 size 200x120 anchor center color #EE0F172A border #FF38BDF8 radius 6 layer 0", "box at X Y size WxH ...", "прямоугольник / панель", "box rect panel background");

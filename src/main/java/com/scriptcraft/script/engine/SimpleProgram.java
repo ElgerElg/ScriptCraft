@@ -267,6 +267,26 @@ final class SimpleProgram implements ScriptProgram {
                 }
                 yield matched;
             }
+            case PLAYER_ANIM_START, PLAYER_ANIM_FINISH,
+                    GEO_ENTITY_ANIM_START, GEO_ENTITY_ANIM_FINISH,
+                    GEO_BLOCK_ANIM_START, GEO_BLOCK_ANIM_FINISH,
+                    GEO_ITEM_ANIM_START, GEO_ITEM_ANIM_FINISH -> {
+                if (handlerFilter.equals("*") || handlerFilter.equals("any")) {
+                    yield true;
+                }
+                String actual = ctx.placeholder("animation").toLowerCase(Locale.ROOT);
+                String actualShort = actual.contains(":") ? actual.substring(actual.indexOf(':') + 1) : actual;
+                boolean matched = false;
+                for (String raw : handlerFilter.split(",")) {
+                    String want = raw.strip().toLowerCase(Locale.ROOT);
+                    if (want.isEmpty()) continue;
+                    if (want.equals(actual) || (!want.contains(":") && want.equals(actualShort))) {
+                        matched = true;
+                        break;
+                    }
+                }
+                yield matched;
+            }
             default -> true;
         };
     }

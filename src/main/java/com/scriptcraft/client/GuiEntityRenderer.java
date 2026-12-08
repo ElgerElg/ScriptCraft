@@ -878,22 +878,26 @@ public final class GuiEntityRenderer {
                 : new String[]{path, "textures/" + path, "textures/skins/" + path, "textures/gui/" + path, "textures/entity/" + path};
 
         // Сначала проверяем синхронизированный кэш ресурсов ScriptCraft (работает без перезагрузки ресурспаков!)
-        Path cacheRoot = ModPaths.cache();
-        for (String cand : candidates) {
-            try {
-                Path file = cacheRoot.resolve("assets/" + ns + "/" + cand);
-                if (Files.isRegularFile(file)) {
-                    try (InputStream in = Files.newInputStream(file)) {
-                        NativeImage rawImg = NativeImage.read(in);
-                        NativeImage normalized = normalizeSkinImage(rawImg);
-                        boolean slim = detectSlimFromImage(normalized);
-                        ResourceLocation dynId = registerDynamicSkin(mc, "res_" + sha1Short(ns + ":" + cand), normalized);
-                        CachedSkin ok = new CachedSkin(dynId, slim);
-                        ok.ready = true;
-                        return ok;
+        Path[] skinRoots = ClientResources.isRemoteMultiplayer()
+                ? new Path[]{ModPaths.cache()}
+                : new Path[]{ModPaths.cache(), ModPaths.resources()};
+        for (Path root : skinRoots) {
+            for (String cand : candidates) {
+                try {
+                    Path file = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(root, "assets/" + ns + "/" + cand);
+                    if (file != null && Files.isRegularFile(file)) {
+                        try (InputStream in = Files.newInputStream(file)) {
+                            NativeImage rawImg = NativeImage.read(in);
+                            NativeImage normalized = normalizeSkinImage(rawImg);
+                            boolean slim = detectSlimFromImage(normalized);
+                            ResourceLocation dynId = registerDynamicSkin(mc, "res_" + sha1Short(ns + ":" + cand), normalized);
+                            CachedSkin ok = new CachedSkin(dynId, slim);
+                            ok.ready = true;
+                            return ok;
+                        }
                     }
+                } catch (Exception ignored) {
                 }
-            } catch (Exception ignored) {
             }
         }
 

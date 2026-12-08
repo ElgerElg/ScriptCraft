@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.3.4",
+  version: "1.3.5",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -4604,7 +4604,7 @@ on toggle "music":
     id: "list-operations", category: "effects",
     name: { ru: "Списки и массивы (send, sort, shuffle, element, join)", en: "Lists & arrays (send, sort, shuffle, element, join)" },
     syntax: [
-      "send {list::*} to player   (печатает элементы через запятую)",
+      "send {list::*} to player   (prints elements separated by commas)",
       "add <value> to {list::*}",
       "remove [all] <value> from {list::*}",
       "remove index <key> from {list::*}",
@@ -5355,8 +5355,8 @@ define item plasma_rifle:
     name: { ru: "Призыв и анимации 3D-мобов (spawn geo entity / play geo animation)", en: "Spawn & Animate 3D Geo Entities" },
     syntax: [
       "spawn geo entity|boss|turret|prop \"<ns:id>\" at <location|player|X Y Z> [named \"<name>\"] [health <N>] [damage <N>] [scale <N>] [hitbox <W>x<H>] [ai <mode>]",
-      "play geo animation \"<clip>\" on <entity> [once|loop|hold] [speed <N>]",
-      "stop geo animation on <entity>",
+      "play geo [entity|mob] animation \"<clip>\" on <entity> [once|loop|hold] [speed <N>]",
+      "stop geo [entity|mob] animation on <entity>",
       "set geo texture of <entity> to \"<ns:path.png>\"",
       "set geo scale of <entity> to <N>",
       "clear all geo entities",
@@ -5369,16 +5369,16 @@ define item plasma_rifle:
     example: `command /boss:
 	spawn geo entity "gecko:cyber_guardian" at player
 	play geo animation "roar" on last spawned entity once speed 1.0`,
-    since: "0.9.10", related: ["define-entity", "expr-leash", "eff-geo-item-block"]
+    since: "0.9.10", related: ["define-entity", "expr-leash", "eff-geo-item-block", "cond-geo-animation", "event-geo-anim"]
   },
   {
     id: "eff-geo-item-block", category: "effects",
     name: { ru: "Анимации 3D-предметов и 3D-блоков (play item / block animation)", en: "Trigger 3D Item & 3D Block Animations" },
     syntax: [
-      "play item animation \"<clip>\" [for <player>] [mainhand|offhand] [first person|third person] [once|loop] [speed <N>]",
-      "stop item animation [for <player>] [mainhand|offhand]",
-      "play block animation \"<clip>\" at <targeted block | X Y Z | location> [once|loop|hold] [speed <N>]",
-      "stop block animation at <targeted block | X Y Z | location>"
+      "play [geo] item animation \"<clip>\" [for <player>] [mainhand|offhand] [first person|third person] [once|loop] [speed <N>]",
+      "stop [geo] item animation [for <player>] [mainhand|offhand]",
+      "play [geo] block animation \"<clip>\" at <targeted block | event-block | loop-block | X Y Z | location> [once|loop|hold] [speed <N>]",
+      "stop [geo] block animation at <targeted block | event-block | loop-block | X Y Z | location>"
     ],
     desc: {
       ru: "Запускает 3D-анимацию (`.animation.json` с поддержкой математических выражений Molang `math.sin(query.anim_time * ...)`) на кастомном 3D-предмете в руке игрока (отдача выстрела, перезарядка, осмотр оружия) или на установленном в мире 3D-блоке (открытие сейфа, активация голограммы).",
@@ -5389,7 +5389,7 @@ define item plasma_rifle:
 		play item animation "shoot" for player once speed 1.25
 	if "%block%" is "gecko:holo_terminal":
 		play block animation "activate" at targeted block once`,
-    since: "0.9.10", related: ["define-armor", "eff-geo-entity", "res-auto-ogg-studio"]
+    since: "0.9.10", related: ["define-armor", "eff-geo-entity", "res-auto-ogg-studio", "cond-geo-animation", "event-geo-anim"]
   },
   {
     id: "eff-npc", category: "effects",
@@ -7313,7 +7313,7 @@ on join:
       "doesn't have / does not have   |   doesn't contain / does not contain",
       "isn't / is not   |   aren't / are not   |   hasn't / has not   |   didn't / did not   |   can't / cannot",
       "if player contains <item>:   |   if player doesn't contain <item>:",
-      "sender / %sender% / sender's <prop>   (игроки и консоль в командах)"
+      "sender / %sender% / sender's <prop>   (players & console in commands)"
     ],
     desc: {
       ru: "Удобные сокращения и естественный синтаксис **v1.3.3**:\n• **Группировка левой части:** вместо `if {var} is not set and {var2} is not set:` пишите коротко `if {var} and {var2} is not set:` или `if {a}, {b} and {c} are not set:` (работает с `is [not] set`, `is [not] empty`, `is [not] in {list::*}`, `contains`, `>`, `<`, `>=`, `<=`, `is`).\n• **Английские сокращения (работают ОБА варианта — полный и короткий):** `doesn't have` / `does not have`, `doesn't contain` / `does not contain`, `don't have`, `don't contain`, `isn't` / `is not`, `aren't` / `are not`, `hasn't` / `has not`, `didn't` / `did not`, `can't` / `cannot`.\n• **Инвентарь через `contains`:** `if player doesn't contain diamond:` и `if player does not contain diamond:` работают как синоним `has` / `doesn't have`.\n• **Исправленный `sender`:** работает везде в командах как полный аналог `player` — в `send`, `if sender has permission`, `if sender is op`, `sender's world`, `%sender%`, включая выполнение из консоли сервера без ошибок.",
@@ -7425,9 +7425,9 @@ command /video:
     id: "gui-rich-colors", category: "screen",
     name: { ru: "Цвета HEX, RGB и & в кастомных шрифтах (.ttf/.otf)", en: "HEX, RGB & & colors in custom fonts (.ttf/.otf)" },
     syntax: [
-      "&#RRGGBBТекст   |   <#RRGGBB>Текст   |   &x&R&R&G&G&B&BТекст",
-      "<rgb(255,120,40)>Текст   |   &rgb(255,120,40)Текст",
-      "&0..&f  &l (жирный)  &o (курсив)  &n (подчёрк.)  &m (зачёрк.)  &r (сброс)"
+      "&#RRGGBB<text>   |   <#RRGGBB><text>   |   &x&R&R&G&G&B&B<text>",
+      "<rgb(255,120,40)><text>   |   &rgb(255,120,40)<text>",
+      "&0..&f  &l (bold)  &o (italic)  &n (underline)  &m (strikethrough)  &r (reset)"
     ],
     desc: {
       ru: "Полноценная поддержка встроенных цветовых тегов и стилей в **кастомных `.ttf`/`.otf` шрифтах**, ванильных шрифтах, HUD, 3D-экранах и чате (**v1.3.3**):\n• **HEX-цвета:** `&#38BDF8`, `<#FF55AA>` или `&x&3&8&B&D&F&8`.\n• **RGB-цвета:** `<rgb(56,189,248)>` или `&rgb(255, 200, 0)`.\n• **Коды `&` и стили:** `&0..&f`, `&l` (жирный), `&o` (курсив), `&n` (подчёркивание), `&m` (зачёркивание), `&r` (сброс к базовому цвету элемента).\n• Сам тег при рендере **невидим** и меняет цвет всего текста после него — можно красить отдельные слова разными HEX/RGB оттенками в одной строке!\n• **В палитре Studio GUI/HUD Editor** появились кнопки **HEX** (копирует `&#RRGGBB`), **RGB** (копирует `<rgb(R,G,B)>`) и **+Текст** (вставляет тег прямо в текст выбранного элемента).",
@@ -7458,67 +7458,87 @@ command /colortest:
     since: "1.3.3", related: ["eff-open-screen","hud-create","eff-send"]
   },
   {
-    id: "cond-animations", category: "conditions",
-    name: { ru: "Проверки анимаций (PlayerAnimator и GeckoLib)", en: "Animation Conditions (PlayerAnimator & GeckoLib)" },
+    id: "cond-player-animation", category: "conditions",
+    name: { ru: "Условия анимаций игрока (PlayerAnimatorAPI)", en: "Player Animation Conditions (PlayerAnimatorAPI)" },
     syntax: [
       "if [player] animation \"<id>\" exists:   |   does not exist / doesn't exist",
-      "if <player> is [not] playing [player] animation [\"<id>\"]:   |   has [not] [player] animation \"<id>\"",
+      "if <player> is [not] playing [player] animation [\"<id>\"]:",
+      "if <player> has [not|no] [player] animation \"<id>\":   |   doesn't have [player] animation \"<id>\"",
       "if [player] animation [\"<id>\"] of <player> is playing | has started | has finished | has ended:",
-      "if <entity> is [not] playing [geo] animation [\"<name>\"]:   |   has [geo] animation \"<name>\"",
-      "if [geo] animation [\"<name>\"] of <entity> is playing | has started | has finished:",
-      "if block at <loc> | targeted block is [not] playing [geo] animation [\"<name>\"]:   |   has [geo] animation \"<name>\"",
-      "if <player>'s tool|offhand is [not] playing [geo] animation [\"<name>\"]:   |   has [geo] animation \"<name>\"",
-      "current animation of <player | entity | block at loc | player's tool>   |   player's animation"
+      "current [player] animation of <player>   |   <player>'s animation"
     ],
     desc: {
-      ru: "Полный набор условий и выражений для контроля состояния анимаций (**v1.3.3**):\n• **Игрок (PlayerAnimator):** проверка существования файла анимации (`animation \"wave\" exists`), играет ли сейчас любая или конкретная анимация (`player is playing animation \"wave\"`), была ли начата (`animation \"wave\" of player has started`) и завершилась ли (`animation \"wave\" of player has finished` / `has ended`, с учётом скорости `speed` и автоперехода `nextAnimation`).\n• **Сущности GeckoLib:** `targeted entity is playing geo animation \"attack\"`, `has geo animation \"roar\"`, `animation \"roar\" of last spawned entity has finished`.\n• **Блоки GeckoLib:** `targeted block is playing animation \"open\"`, `block at {door} has geo animation \"close\"`, `animation \"open\" of block at {door} has finished`.\n• **Предметы GeckoLib:** `player's tool is playing animation \"reload\"`, `player's tool has geo animation \"shoot\"`, `item animation \"reload\" of player has finished`.\n• **Выражение текущей анимации:** `current animation of player` (или `player's animation`, `current animation of targeted entity`, `current animation of targeted block`, `current animation of player's tool`) возвращает ID активной анимации или `\"none\"`.",
-      en: "Complete condition & expression suite for checking animation states (**v1.3.3**):\n• **Player (PlayerAnimator):** check if an animation file exists (`animation \"wave\" exists`), whether any or a specific animation is playing (`player is playing animation \"wave\"`), has started (`animation \"wave\" of player has started`), or has finished (`animation \"wave\" of player has finished` / `has ended`, accounting for `speed` and `nextAnimation`).\n• **GeckoLib Entities:** `targeted entity is playing geo animation \"attack\"`, `has geo animation \"roar\"`, `animation \"roar\" of last spawned entity has finished`.\n• **GeckoLib Blocks:** `targeted block is playing animation \"open\"`, `block at {door} has geo animation \"close\"`, `animation \"open\" of block at {door} has finished`.\n• **GeckoLib Items:** `player's tool is playing animation \"reload\"`, `player's tool has geo animation \"shoot\"`, `item animation \"reload\" of player has finished`.\n• **Current animation expression:** `current animation of player` (or `player's animation`, `current animation of targeted entity`, `current animation of targeted block`, `current animation of player's tool`) returns the active animation ID or `\"none\"`."
+      ru: "Отдельный набор условий и выражений строго для **PlayerAnimatorAPI** (анимации игроков из `assets/<ns>/player_animation[s]/`, без смешивания с GeckoLib) (**v1.3.5**):\n• **Существование файла:** `player animation \"gecko:wave\" exists` / `doesn't exist` (поиск по регистронезависимому пути в `resources/`).\n• **Активное проигрывание:** `player is playing [player] animation [\"gecko:wave\"]` (без имени проверяет любую запущенную анимацию игрока).\n• **Старт и завершение:** `player animation \"gecko:wave\" of player has started`, `player animation \"gecko:wave\" of player has finished` / `has ended` (точно учитывает `speed`, режим `ONCE` / `HOLD_LAST` / `LOOP` и цепочки автоперехода `nextAnimation`).\n• **Текущая анимация:** `current player animation of player` или `player's animation` возвращает ID активной анимации игрока либо `\"none\"`.\n• Для 3D-сущностей, блоков и предметов GeckoLib используется отдельный синтаксис `geo` (`cond-geo-animation`).",
+      en: "Dedicated condition and expression suite strictly for **PlayerAnimatorAPI** (player animations from `assets/<ns>/player_animation[s]/`, kept completely separate from GeckoLib) (**v1.3.5**):\n• **File existence:** `player animation \"gecko:wave\" exists` / `doesn't exist` (case-insensitive lookup inside `resources/`).\n• **Active playback:** `player is playing [player] animation [\"gecko:wave\"]` (omitting the name checks whether any player animation is active).\n• **Started & finished state:** `player animation \"gecko:wave\" of player has started`, `player animation \"gecko:wave\" of player has finished` / `has ended` (accurately tracks `speed`, `ONCE` / `HOLD_LAST` / `LOOP`, and chained `nextAnimation` transitions).\n• **Current animation expression:** `current player animation of player` or `player's animation` returns the active animation ID or `\"none\"`.\n• For GeckoLib 3D entities, blocks, and items, use the separate `geo` syntax (`cond-geo-animation`)."
     },
     example: {
-      ru: `# 1. Игрок (PlayerAnimator): проверка существования, проигрывания и окончания
+      ru: `# Проверка существования, проигрывания и завершения анимации игрока (PlayerAnimatorAPI)
 command /emote <text>:
-	if player animation arg-1 doesn't exist:
-		send "&cАнимация '%arg-1%' не найдена в resources!" to player
-		stop
-	if player is playing animation:
-		send "&eУже играет: %player's animation%" to player
-		stop
-	play player animation arg-1 on player
-	wait 2 seconds
-	if animation arg-1 of player has finished:
-		send "&aАнимация %arg-1% завершена!" to player
-
-# 2. GeckoLib сущность, блок и предмет в руке
-command /checkgeo:
-	if targeted entity has geo animation "roar" and targeted entity isn't playing geo animation "roar":
-		play entity animation "roar" on targeted entity once
-	if targeted block has geo animation "open" and animation "open" of targeted block has finished:
-		send "&aДверь полностью открыта!" to player
-	if player's tool is playing animation "reload":
-		send "&7Перезарядка ещё идёт..." to player`,
-      en: `# 1. Player (PlayerAnimator): check existence, active playback & completion
+	trigger:
+		if player animation arg-1 doesn't exist:
+			send "&cАнимация игрока '%arg-1%' не найдена в resources!" to player
+			stop
+		if player is playing player animation:
+			send "&eСейчас уже играет: %current player animation of player%" to player
+			stop
+		play player animation arg-1 on player
+		wait 2 seconds
+		if player animation arg-1 of player has finished:
+			send "&aАнимация %arg-1% завершена!" to player`,
+      en: `# Check existence, active playback & completion for PlayerAnimatorAPI
 command /emote <text>:
-	if player animation arg-1 doesn't exist:
-		send "&cAnimation '%arg-1%' was not found in resources!" to player
-		stop
-	if player is playing animation:
-		send "&eAlready playing: %player's animation%" to player
-		stop
-	play player animation arg-1 on player
-	wait 2 seconds
-	if animation arg-1 of player has finished:
-		send "&aAnimation %arg-1% finished!" to player
-
-# 2. GeckoLib entity, block & held item checks
-command /checkgeo:
-	if targeted entity has geo animation "roar" and targeted entity isn't playing geo animation "roar":
-		play entity animation "roar" on targeted entity once
-	if targeted block has geo animation "open" and animation "open" of targeted block has finished:
-		send "&aDoor is fully open!" to player
-	if player's tool is playing animation "reload":
-		send "&7Reload still in progress..." to player`
+	trigger:
+		if player animation arg-1 doesn't exist:
+			send "&cPlayer animation '%arg-1%' was not found in resources!" to player
+			stop
+		if player is playing player animation:
+			send "&eAlready playing: %current player animation of player%" to player
+			stop
+		play player animation arg-1 on player
+		wait 2 seconds
+		if player animation arg-1 of player has finished:
+			send "&aAnimation %arg-1% finished!" to player`
     },
-    since: "1.3.3", related: ["eff-player-animation","eff-geo-entity","eff-geo-item-block","studio-anim-editor"]
+    since: "1.3.5", related: ["event-player-anim","eff-player-animation","cond-geo-animation","studio-anim-editor"]
+  },
+  {
+    id: "cond-geo-animation", category: "conditions",
+    name: { ru: "Условия анимаций GeckoLib (мобы, блоки, предметы)", en: "GeckoLib Animation Conditions (Entities, Blocks, Items)" },
+    syntax: [
+      "if <entity> is [not] playing geo animation [\"<name>\"]:   |   <entity> has [not] geo animation \"<name>\"",
+      "if geo [entity|mob] animation [\"<name>\"] of <entity> is playing | has started | has finished | exists:",
+      "if <targeted block | event-block | loop-block | block at loc> is [not] playing geo animation [\"<name>\"]:",
+      "if <targeted block | event-block | loop-block | block at loc> has [not] geo animation \"<name>\":",
+      "if geo block animation [\"<name>\"] of <block> is playing | has started | has finished | exists:",
+      "if <player>'s tool|offhand is [not] playing geo animation [\"<name>\"]:   |   has [not] geo animation \"<name>\"",
+      "if geo item animation [\"<name>\"] of <player> [in offhand] is playing | has started | has finished | exists:",
+      "current geo [entity|mob] animation of <entity>   |   current geo block animation of <block>   |   current geo item animation of <player> [offhand]"
+    ],
+    desc: {
+      ru: "Отдельный синтаксис условий и выражений строго для **GeckoLib** (3D-сущности/мобы, 3D-блоки и 3D-предметы, всегда с явным ключевым словом `geo`, без пересечения с PlayerAnimatorAPI) (**v1.3.5**):\n• **Сущности и мобы:** `targeted entity is playing geo animation \"attack\"`, `targeted entity has geo animation \"roar\"`, `geo mob animation \"roar\" of last spawned entity has finished`, `current geo entity animation of targeted entity`.\n• **3D-блоки:** `targeted block is playing geo animation \"open\"`, `loop-block has geo animation \"open\"`, `geo block animation \"open\" of event-block has finished`, `current geo block animation of targeted block`.\n• **3D-предметы:** `player's tool is playing geo animation \"reload\"`, `player's offhand has geo animation \"fire\"`, `geo item animation \"reload\" of player has finished`, `current geo item animation of player [offhand]`.\n• Поддерживаются отрицания (`isn't playing`, `doesn't have`, `has not started`, `has not finished`, `does not exist`).",
+      en: "Dedicated condition and expression syntax strictly for **GeckoLib** (3D entities/mobs, 3D blocks, and 3D items — always using the explicit `geo` keyword, never mixed with PlayerAnimatorAPI) (**v1.3.5**):\n• **Entities & mobs:** `targeted entity is playing geo animation \"attack\"`, `targeted entity has geo animation \"roar\"`, `geo mob animation \"roar\" of last spawned entity has finished`, `current geo entity animation of targeted entity`.\n• **3D blocks:** `targeted block is playing geo animation \"open\"`, `loop-block has geo animation \"open\"`, `geo block animation \"open\" of event-block has finished`, `current geo block animation of targeted block`.\n• **3D items:** `player's tool is playing geo animation \"reload\"`, `player's offhand has geo animation \"fire\"`, `geo item animation \"reload\" of player has finished`, `current geo item animation of player [offhand]`.\n• Full negation support (`isn't playing`, `doesn't have`, `has not started`, `has not finished`, `does not exist`)."
+    },
+    example: {
+      ru: `# Проверки GeckoLib-анимаций для мобов, блоков и предметов в руке
+command /checkgeo:
+	trigger:
+		if targeted entity has geo animation "roar" and targeted entity isn't playing geo animation "roar":
+			play geo mob animation "roar" on targeted entity once
+		if targeted block has geo animation "open" and geo block animation "open" of targeted block has finished:
+			send "&aДверь полностью открыта! (%current geo block animation of targeted block%)" to player
+		if player's tool is playing geo animation "reload":
+			send "&7Идёт перезарядка: %current geo item animation of player%" to player`,
+      en: `# GeckoLib animation checks for mobs, blocks & held items
+command /checkgeo:
+	trigger:
+		if targeted entity has geo animation "roar" and targeted entity isn't playing geo animation "roar":
+			play geo mob animation "roar" on targeted entity once
+		if targeted block has geo animation "open" and geo block animation "open" of targeted block has finished:
+			send "&aDoor is fully open! (%current geo block animation of targeted block%)" to player
+		if player's tool is playing geo animation "reload":
+			send "&7Reloading: %current geo item animation of player%" to player`
+    },
+    since: "1.3.5", related: ["event-geo-anim","eff-geo-entity","eff-geo-item-block","cond-player-animation"]
   },
   {
     id: "expr-timespan", category: "expressions",
@@ -7706,6 +7726,133 @@ every 1 second:
 		set {kills::%{_p}%} and {deaths::%{_p}%} to 0`
     },
     since: "1.3.4", related: ["eff-give-item","eff-clear-inventory","eff-lp-prefix","eff-lp-group","struct-loop-inventory"]
+  },
+  {
+    id: "event-player-anim", category: "events",
+    name: {
+      ru: "Старт и окончание анимации игрока (PlayerAnimatorAPI)",
+      en: "Player Animation Start & Finish (PlayerAnimatorAPI)"
+    },
+    syntax: [
+      "on player animation start [of \"<id>\" [, \"<id2>\"]]:",
+      "on player animation finish|end [of \"<id>\" [, \"<id2>\"]]:",
+      "%animation%  %duration%  %speed%  %loop%  %next_animation%  %player%"
+    ],
+    desc: {
+      ru: "Серверные события начала и точного окончания анимаций **PlayerAnimatorAPI** (**v1.3.5**):\n• **Фильтрация:** можно слушать все анимации (`on player animation start:`) или конкретные (`on player animation finish of \"gecko:wave\":` либо список `of \"gecko:wave\", \"gecko:salute\"`; короткое имя `\"wave\"` также совпадёт с `\"gecko:wave\"`).\n• **Точное серверное отслеживание:** каждый серверный тик проверяет реальную длительность из JSON (с учётом `speed`, режимов `ONCE` / `HOLD_LAST` / `LOOP`), а при наличии перехода `nextAnimation` автоматически вызывает `finish` для старой и `start` для следующей анимации.\n• **Плейсхолдеры:** `%animation%` (ID анимации), `%duration%` (длительность в секундах), `%speed%` (скорость), `%loop%` (`true`/`false`), `%next_animation%` (ID следующей анимации в цепочке), `player` / `%player%`.\n• Встроена защита от бесконечной рекурсии (до 8 вложенных запусков за один тик).",
+      en: "Server-side start and accurate finish events for **PlayerAnimatorAPI** animations (**v1.3.5**):\n• **Filtering:** listen globally (`on player animation start:`) or filter by one or more animation IDs (`on player animation finish of \"gecko:wave\":` or `of \"gecko:wave\", \"gecko:salute\"`; short names like `\"wave\"` also match `\"gecko:wave\"`).\n• **Tick-accurate completion:** tracked every server tick using real JSON duration (accounting for `speed` and `ONCE` / `HOLD_LAST` / `LOOP` modes), and automatically fires `finish` for the previous clip + `start` for the chained `nextAnimation`.\n• **Placeholders:** `%animation%` (animation ID), `%duration%` (seconds), `%speed%` (playback speed), `%loop%` (`true`/`false`), `%next_animation%` (chained transition ID), `player` / `%player%`.\n• Includes built-in recursion guard (up to 8 nested triggers per tick)."
+    },
+    example: {
+      ru: `# Реакция на старт и окончание анимаций игрока
+on player animation start of "gecko:salute":
+	play sound "minecraft:entity.experience_orb.pickup" to player
+	send "&7[Анимация] Начата %animation% (%duration% сек.)" to player
+
+on player animation finish of "gecko:salute", "gecko:wave":
+	send "&aАнимация %animation% завершена!" to player
+	if "%next_animation%" is not "":
+		send "&7Автопереход к: %next_animation%" to player`,
+      en: `# React to PlayerAnimatorAPI start & finish events
+on player animation start of "gecko:salute":
+	play sound "minecraft:entity.experience_orb.pickup" to player
+	send "&7[Anim] Started %animation% (%duration%s)" to player
+
+on player animation finish of "gecko:salute", "gecko:wave":
+	send "&aAnimation %animation% finished!" to player
+	if "%next_animation%" is not "":
+		send "&7Transitioning to: %next_animation%" to player`
+    },
+    since: "1.3.5", related: ["cond-player-animation","eff-player-animation","studio-anim-editor","event-geo-anim"]
+  },
+  {
+    id: "event-geo-anim", category: "events",
+    name: {
+      ru: "Старт и окончание GeckoLib-анимаций (мобы, блоки, предметы)",
+      en: "GeckoLib Animation Start & Finish (Entities, Blocks, Items)"
+    },
+    syntax: [
+      "on geo entity|mob animation start [of \"<name>\" [, \"<name2>\"]]:",
+      "on geo entity|mob animation finish|end [of \"<name>\" [, \"<name2>\"]]:",
+      "on geo block animation start|finish|end [of \"<name>\" [, \"<name2>\"]]:",
+      "on geo item animation start|finish|end [of \"<name>\" [, \"<name2>\"]]:",
+      "event-entity  |  event-block  |  %animation%  %duration%  %speed%  %loop%  %entity%  %block%  %item%  %hand%"
+    ],
+    desc: {
+      ru: "Отдельные серверные события старта и окончания всех трёх типов **GeckoLib**-анимаций (**v1.3.5**):\n• **3D-сущности и мобы (`on geo entity|mob animation start|finish`):** срабатывают при `play geo animation` и завершении клипа по длительности `animation_length` из `.animation.json`. Внутри доступны `event-entity` (можно делать `play geo animation ... on event-entity`, `location of event-entity`, `damage event-entity`, `event-entity's health`), `%entity%`, `%entity_uuid%`, `%animation%`, `%duration%`, `%speed%`, `%loop%`.\n• **3D-блоки (`on geo block animation start|finish`):** срабатывают при `play [geo] block animation` и его завершении. Внутри доступны `event-block` (`location of event-block`, `set block at location of event-block to ...`, `play geo block animation ... at event-block`), `%block%`, `%x%`, `%y%`, `%z%`, `%world%`, `%animation%`.\n• **3D-предметы (`on geo item animation start|finish`):** срабатывают при `play [geo] item animation` и при hold/release анимациях предмета. Внутри доступны `player`, `%item%`, `%hand%` (`mainhand`/`offhand`), `%animation%`, `%duration%`.\n• Все события поддерживают необязательный фильтр `of \"name\"` или список `of \"a\", \"b\"`.",
+      en: "Dedicated server-side start and finish events for all three **GeckoLib** animation targets (**v1.3.5**):\n• **3D Entities & Mobs (`on geo entity|mob animation start|finish`):** triggered by `play geo animation` and on exact clip completion using `animation_length` from `.animation.json`. Exposes `event-entity` (usable in `play geo animation ... on event-entity`, `location of event-entity`, `damage event-entity`, `event-entity's health`), `%entity%`, `%entity_uuid%`, `%animation%`, `%duration%`, `%speed%`, `%loop%`.\n• **3D Blocks (`on geo block animation start|finish`):** triggered by `play [geo] block animation` and on clip completion. Exposes `event-block` (`location of event-block`, `set block at location of event-block to ...`, `play geo block animation ... at event-block`), `%block%`, `%x%`, `%y%`, `%z%`, `%world%`, `%animation%`.\n• **3D Items (`on geo item animation start|finish`):** triggered by `play [geo] item animation` and item hold/release animations. Exposes `player`, `%item%`, `%hand%` (`mainhand`/`offhand`), `%animation%`, `%duration%`.\n• All events accept optional filters `of \"name\"` or multi-filters `of \"a\", \"b\"`."
+    },
+    example: {
+      ru: `# 1. Моб GeckoLib: звук на старте атаки и возврат в idle после завершения
+on geo mob animation start of "attack":
+	play sound "gecko:plasma_shot" at event-entity
+
+on geo mob animation finish of "attack":
+	play geo mob animation "idle" on event-entity loop
+
+# 2. 3D-блок: переход двери в открытое состояние после анимации "open"
+on geo block animation start of "open":
+	play sound "minecraft:block.iron_door.open" at location of event-block
+
+on geo block animation finish of "open":
+	play geo block animation "open_idle" at event-block loop
+
+# 3. 3D-предмет в руке: перезарядка оружия
+on geo item animation finish of "reload":
+	set {ammo::%player%} to 30
+	send "&aОружие %item% (%hand%) перезаряжено!" to player`,
+      en: `# 1. GeckoLib mob: play sound on attack start and return to idle on finish
+on geo mob animation start of "attack":
+	play sound "gecko:plasma_shot" at event-entity
+
+on geo mob animation finish of "attack":
+	play geo mob animation "idle" on event-entity loop
+
+# 2. 3D block: switch door into open_idle once "open" finishes
+on geo block animation start of "open":
+	play sound "minecraft:block.iron_door.open" at location of event-block
+
+on geo block animation finish of "open":
+	play geo block animation "open_idle" at event-block loop
+
+# 3. 3D held item: finish weapon reload
+on geo item animation finish of "reload":
+	set {ammo::%player%} to 30
+	send "&aWeapon %item% (%hand%) reloaded!" to player`
+    },
+    since: "1.3.5", related: ["cond-geo-animation","eff-geo-entity","eff-geo-item-block","event-player-anim"]
+  },
+  {
+    id: "cfg-resources-cache", category: "config",
+    name: {
+      ru: "Регистр ресурсов, очистка кэша серверов и шрифты GUI/HUD (v1.3.5)",
+      en: "Resource Casing, Client Cache Cleanup & GUI/HUD Fonts (v1.3.5)"
+    },
+    syntax: [
+      "scriptcraft/resources/assets/<ns>/...   (case-insensitive auto-normalization)",
+      "scriptcraft/cache/assets/  &  scriptcraft/cache/fonts/   (auto-pruned on server join)",
+      "play sound \"<ns>:<sound>\"  |  \"<ns>:sfx_%{var}%\"   (case-insensitive)"
+    ],
+    desc: {
+      ru: "Исправления и улучшения подсистемы ресурсов, клиентского кэша и шрифтов (**v1.3.5**):\n• **Любой регистр имён файлов и ID:** файлы в `scriptcraft/resources/assets/**` теперь корректно индексируются, синхронизируются и находятся независимо от того, написаны они строчными или заглавными буквами (текстуры GUI/HUD, `.ogg`-звуки, модели `.geo.json`, анимации, скины, кастомные блоки и предметы). Также исправлен парсинг `play sound` для ID со строчными/смешанными буквами и плейсхолдерами `%{var}%`.\n• **Автоматическая очистка кэша чужих серверов при входе:** при подключении к серверу клиент сверяет `scriptcraft/cache/assets/` и `scriptcraft/cache/fonts/` с манифестом текущего сервера, удаляет все устаревшие файлы и пустые папки с других серверов, чистит `.sha1_cache.tsv`, `bindings.json` и сбрасывает текстурные/шрифтовые/3D-кэши в памяти (с перезагрузкой ресурспака, если были удалены блоки/модели/звуки).\n• **Изоляция шрифтов в редакторе GUI/HUD:** на мультиплеерном сервере выпадающий список шрифтов в Studio GUI/HUD Editor показывает **только ванильный шрифт и шрифты текущего сервера** (без утечки чужого кэша или локальной одиночной игры), а сам список получил прокрутку колесом мыши.",
+      en: "Resource pipeline, client cache hygiene, and font picker fixes (**v1.3.5**):\n• **Case-insensitive resource filenames & IDs:** files under `scriptcraft/resources/assets/**` are now canonicalized, synced, and resolved regardless of lowercase or mixed-case naming across GUI/HUD textures, `.ogg` sounds, `.geo.json` models, animations, skins, and custom blocks/items. Also fixes `play sound` parsing for custom sound IDs and `%{var}%` placeholders.\n• **Automatic stale cache cleanup on server join:** when connecting to a server, the client reconciles `scriptcraft/cache/assets/` and `scriptcraft/cache/fonts/` against the current server's manifest, deleting all leftover files and empty folders from other servers, pruning `.sha1_cache.tsv` and `bindings.json`, invalidating in-memory texture/font/geo caches, and reloading resource packs if baked assets were pruned.\n• **Server-scoped GUI/HUD font picker:** on multiplayer servers, Studio GUI/HUD Editor strictly lists only the Vanilla font plus `.ttf`/`.otf` fonts synced by the current server (never leaking stale cached or local singleplayer fonts), with mouse-wheel scrolling and a scrollbar."
+    },
+    example: {
+      ru: `# Ресурсы работают при любом регистре и с динамическими %{var}% плейсхолдерами
+command /testfx <text>:
+	trigger:
+		play sound "umc:sfx_%arg-1%" to player
+		open screen "Меню" to player:
+			image "umc:textures/gui/banner.png" at 0 -20 size 180x48 anchor center
+			text "&bЗаголовок" at 0 24 anchor center font "fonts/Montserrat-Bold.ttf" font_size 14 shadow`,
+      en: `# Resources work regardless of filename casing and with dynamic %{var}% placeholders
+command /testfx <text>:
+	trigger:
+		play sound "umc:sfx_%arg-1%" to player
+		open screen "Menu" to player:
+			image "umc:textures/gui/banner.png" at 0 -20 size 180x48 anchor center
+			text "&bHeader" at 0 24 anchor center font "fonts/Montserrat-Bold.ttf" font_size 14 shadow`
+    },
+    since: "1.3.5", related: ["cfg-syncResourcesToClients","res-auto-ogg-studio","gui-rich-colors","eff-sound","cmd-reload"]
   }
   ]
 };

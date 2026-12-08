@@ -189,7 +189,6 @@ public final class AssetBindings {
                 f.put(id, def.facing());
             }
         });
-        // Виды поворота других серверов (настоящие id из кэша) не забываем — дописываем.
         Map<String, String> r = new HashMap<>();
         snapshot.realBlocks().forEach((id, def) -> r.put(id, def.render()));
         snapshot.blockSlots().keySet().forEach(id -> {
@@ -198,15 +197,14 @@ public final class AssetBindings {
                 r.put(id, def.render());
             }
         });
-        Map<String, String> mergedFacings = new HashMap<>(facings);
-        mergedFacings.putAll(f);
-        Map<String, String> mergedRenders = new HashMap<>(renders);
-        mergedRenders.putAll(r);
+        // Таблица строится строго из актуального снапшота текущего сервера (без устаревших записей с других серверов).
+        Map<String, String> mergedFacings = f;
+        Map<String, String> mergedRenders = r;
 
         Set<String> gb = new HashSet<>();
         Map<String, String> cbm = new HashMap<>();
-        Map<String, String> sh = new HashMap<>(shapes);
-        Map<String, String> btex = new HashMap<>(baseTextures);
+        Map<String, String> sh = new HashMap<>();
+        Map<String, String> btex = new HashMap<>();
         snapshot.realBlocks().forEach((id, def) -> {
             if (def.isGeo()) gb.add(id);
             else if (!def.customModel().isEmpty()) cbm.put(id, def.customModel());
@@ -224,7 +222,7 @@ public final class AssetBindings {
         });
         Set<String> gi = new HashSet<>();
         Set<String> eggs = new HashSet<>();
-        Map<String, String> cit = new HashMap<>(customItemTextures);
+        Map<String, String> cit = new HashMap<>();
         Map<String, String> cim = new HashMap<>();
         snapshot.realItems().forEach((id, def) -> {
             if (def.spawnEgg()) eggs.add(id);
@@ -520,15 +518,28 @@ public final class AssetBindings {
         return out;
     }
 
+    private static Path[] soundAssetBases() {
+        boolean remote = false;
+        if (net.minecraftforge.fml.loading.FMLEnvironment.dist == net.minecraftforge.api.distmarker.Dist.CLIENT) {
+            try {
+                remote = com.scriptcraft.client.ClientResources.isRemoteMultiplayer();
+            } catch (Throwable ignored) {
+            }
+        }
+        return remote
+                ? new Path[]{ModPaths.cacheAssets()}
+                : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")};
+    }
+
     /** Все namespace, у которых в кэше ресурсов есть папка sounds/ с кастомными .ogg звуками. */
     static Set<String> soundNamespaces() {
         Set<String> out = new HashSet<>();
-        for (Path base : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")}) {
+        for (Path base : soundAssetBases()) {
             if (!Files.isDirectory(base)) continue;
             try (var stream = Files.list(base)) {
                 stream.filter(Files::isDirectory).forEach(nsDir -> {
                     if (Files.isDirectory(nsDir.resolve("sounds"))) {
-                        out.add(nsDir.getFileName().toString());
+                        out.add(nsDir.getFileName().toString().toLowerCase(java.util.Locale.ROOT));
                     }
                 });
             } catch (IOException ignored) {
@@ -540,11 +551,12 @@ public final class AssetBindings {
     /**
      * Авто-регистрация кастомных звуков .ogg без ручного sounds.json:
      * сканирует assets/<namespace>/sounds/**.ogg и дополняет (или создаёт с нуля) sounds.json!
+     * Также нормализует ключи и ссылки на звуки в нижний регистр, если в ручном sounds.json были заглавные буквы.
      */
     @Nullable
     static byte[] generateOrMergeSoundsJson(String namespace, @Nullable byte[] existingAuthorBytes) {
         List<String> oggRelPaths = new ArrayList<>();
-        for (Path base : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")}) {
+        for (Path base : soundAssetBases()) {
             Path soundsDir = base.resolve(namespace).resolve("sounds");
             if (!Files.isDirectory(soundsDir)) continue;
             try (var walk = Files.walk(soundsDir, 6)) {
@@ -560,18 +572,29 @@ public final class AssetBindings {
             } catch (IOException ignored) {
             }
         }
-        if (oggRelPaths.isEmpty()) {
+        if (oggRelPaths.isEmpty() && (existingAuthorBytes == null || existingAuthorBytes.length == 0)) {
             return existingAuthorBytes;
         }
         JsonObject root = new JsonObject();
+        boolean authorChanged = false;
         if (existingAuthorBytes != null && existingAuthorBytes.length > 0) {
             try {
                 JsonElement parsed = JsonParser.parseString(new String(existingAuthorBytes, StandardCharsets.UTF_8));
                 if (parsed.isJsonObject()) {
-                    root = parsed.getAsJsonObject();
+                    JsonObject rawObj = parsed.getAsJsonObject();
+                    for (Map.Entry<String, JsonElement> e : rawObj.entrySet()) {
+                        String key = e.getKey().toLowerCase(java.util.Locale.ROOT);
+                        if (!key.equals(e.getKey())) authorChanged = true;
+                        JsonElement val = normalizeSoundEntry(e.getValue());
+                        if (val != e.getValue()) authorChanged = true;
+                        root.add(key, val);
+                    }
                 }
             } catch (RuntimeException ignored) {
             }
+        }
+        if (oggRelPaths.isEmpty()) {
+            return authorChanged ? root.toString().getBytes(StandardCharsets.UTF_8) : existingAuthorBytes;
         }
         for (String rel : oggRelPaths) {
             String streamRef = namespace + ":" + rel;
@@ -581,6 +604,44 @@ public final class AssetBindings {
             }
         }
         return root.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static JsonElement normalizeSoundEntry(JsonElement el) {
+        if (el == null || !el.isJsonObject()) return el;
+        JsonObject obj = el.getAsJsonObject();
+        JsonElement soundsEl = obj.get("sounds");
+        if (soundsEl == null || !soundsEl.isJsonArray()) return el;
+        boolean changed = false;
+        com.google.gson.JsonArray arr = soundsEl.getAsJsonArray();
+        com.google.gson.JsonArray fixed = new com.google.gson.JsonArray();
+        for (JsonElement item : arr) {
+            if (item.isJsonPrimitive() && item.getAsJsonPrimitive().isString()) {
+                String s = item.getAsString();
+                String low = s.toLowerCase(java.util.Locale.ROOT);
+                if (!low.equals(s)) changed = true;
+                fixed.add(low);
+            } else if (item.isJsonObject()) {
+                JsonObject so = item.getAsJsonObject();
+                if (so.has("name") && so.get("name").isJsonPrimitive() && so.get("name").getAsJsonPrimitive().isString()) {
+                    String s = so.get("name").getAsString();
+                    String low = s.toLowerCase(java.util.Locale.ROOT);
+                    if (!low.equals(s)) {
+                        JsonObject copy = so.deepCopy();
+                        copy.addProperty("name", low);
+                        fixed.add(copy);
+                        changed = true;
+                        continue;
+                    }
+                }
+                fixed.add(item);
+            } else {
+                fixed.add(item);
+            }
+        }
+        if (!changed) return el;
+        JsonObject copy = obj.deepCopy();
+        copy.add("sounds", fixed);
+        return copy;
     }
 
     private static void addSoundEntryIfAbsent(JsonObject root, String eventKey, String streamRef) {
@@ -960,20 +1021,28 @@ public final class AssetBindings {
             if (!parsed.isJsonObject()) {
                 return data;
             }
-            JsonObject textures = parsed.getAsJsonObject().getAsJsonObject("textures");
-            if (textures == null) {
-                return data;
-            }
+            JsonObject root = parsed.getAsJsonObject();
             boolean changed = false;
-            for (String key : new ArrayList<>(textures.keySet())) {
-                JsonElement value = textures.get(key);
-                if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
-                    continue;
-                }
-                String fixed = textureRef(namespace, value.getAsString());
-                if (!fixed.equals(value.getAsString())) {
-                    textures.addProperty(key, fixed);
+            if (root.has("parent") && root.get("parent").isJsonPrimitive() && root.get("parent").getAsJsonPrimitive().isString()) {
+                String p = root.get("parent").getAsString();
+                String lowP = p.toLowerCase(java.util.Locale.ROOT);
+                if (!lowP.equals(p)) {
+                    root.addProperty("parent", lowP);
                     changed = true;
+                }
+            }
+            JsonObject textures = root.getAsJsonObject("textures");
+            if (textures != null) {
+                for (String key : new ArrayList<>(textures.keySet())) {
+                    JsonElement value = textures.get(key);
+                    if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+                        continue;
+                    }
+                    String fixed = textureRef(namespace, value.getAsString());
+                    if (!fixed.equals(value.getAsString())) {
+                        textures.addProperty(key, fixed);
+                        changed = true;
+                    }
                 }
             }
             return changed ? parsed.toString().getBytes(StandardCharsets.UTF_8) : data;
@@ -986,13 +1055,15 @@ public final class AssetBindings {
         if (value.startsWith("#")) {
             return value;
         }
-        String ns = namespace;
-        String body = value;
-        int colon = value.indexOf(':');
+        String clean = value.replace('\\', '/').strip();
+        String ns = namespace.toLowerCase(java.util.Locale.ROOT);
+        String body = clean;
+        int colon = clean.indexOf(':');
         if (colon >= 0) {
-            ns = value.substring(0, colon);
-            body = value.substring(colon + 1);
+            ns = clean.substring(0, colon).strip().toLowerCase(java.util.Locale.ROOT);
+            body = clean.substring(colon + 1).strip();
         }
+        body = body.toLowerCase(java.util.Locale.ROOT);
         if (body.startsWith("textures/")) {
             body = body.substring("textures/".length());
         }
@@ -1000,7 +1071,7 @@ public final class AssetBindings {
             body = body.substring(0, body.length() - 4);
         }
         if (ns.isEmpty()) {
-            ns = namespace;
+            ns = namespace.toLowerCase(java.util.Locale.ROOT);
         }
         return ns + ":" + body;
     }

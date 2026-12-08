@@ -342,8 +342,8 @@ public final class JsonModelHitboxExtractor {
     private static String readBlockstateJsonText(String ns, String path) {
         String rel = "blockstates/" + path + ".json";
         for (Path root : new Path[]{ModPaths.resources().resolve("assets"), ModPaths.cacheAssets()}) {
-            Path p = root.resolve(ns).resolve(rel);
-            if (Files.isRegularFile(p)) {
+            Path p = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(root, ns + "/" + rel);
+            if (p != null && Files.isRegularFile(p)) {
                 try {
                     return Files.readString(p, StandardCharsets.UTF_8);
                 } catch (Exception ignored) {
@@ -387,8 +387,8 @@ public final class JsonModelHitboxExtractor {
 
         String rel = "models/" + body + ".json";
         for (Path root : new Path[]{ModPaths.resources().resolve("assets"), ModPaths.cacheAssets()}) {
-            Path p = root.resolve(ns).resolve(rel);
-            if (Files.isRegularFile(p)) {
+            Path p = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(root, ns + "/" + rel);
+            if (p != null && Files.isRegularFile(p)) {
                 try {
                     return Files.readString(p, StandardCharsets.UTF_8);
                 } catch (Exception ignored) {

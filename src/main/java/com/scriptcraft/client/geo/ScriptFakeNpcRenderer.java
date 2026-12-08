@@ -231,12 +231,15 @@ public class ScriptFakeNpcRenderer extends MobRenderer<ScriptFakeNpcEntity, Play
 
         String json = null;
         if (ns != null && ns.matches("[a-z0-9_.-]+")) {
-            for (Path base : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")}) {
+            Path[] roots = com.scriptcraft.client.ClientResources.isRemoteMultiplayer()
+                    ? new Path[]{ModPaths.cacheAssets()}
+                    : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")};
+            for (Path base : roots) {
                 if (!Files.isDirectory(base)) continue;
                 for (String c : candidates) {
                     try {
-                        Path f = base.resolve(ns).resolve(c);
-                        if (Files.isRegularFile(f)) {
+                        Path f = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(base, ns + "/" + c);
+                        if (f != null && Files.isRegularFile(f)) {
                             json = Files.readString(f, StandardCharsets.UTF_8);
                             break;
                         }

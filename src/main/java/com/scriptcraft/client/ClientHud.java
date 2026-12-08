@@ -666,9 +666,11 @@ public final class ClientHud {
             // Иконка предмета, текстура или стильный ромб-маркер
             boolean drewIcon = false;
             if (!wp.icon().isEmpty()) {
-                ResourceLocation rl = ResourceLocation.tryParse(wp.icon().contains(":") ? wp.icon() : "minecraft:" + wp.icon());
+                String cleanIcon = wp.icon().strip().toLowerCase(java.util.Locale.ROOT);
+                ResourceLocation rl = ResourceLocation.tryParse(cleanIcon.contains(":") ? cleanIcon : "minecraft:" + cleanIcon);
                 if (rl != null) {
-                    if (wp.icon().endsWith(".png")) {
+                    if (cleanIcon.endsWith(".png")) {
+                        ClientResources.ensureGuiTexture(rl);
                         g.blit(rl, px - 6, py - 6, 12, 12, 0f, 0f, 1, 1, 1, 1);
                         drewIcon = true;
                     } else if (ForgeRegistries.ITEMS.containsKey(rl)) {

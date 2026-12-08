@@ -462,8 +462,8 @@ public final class GeoHitboxExtractor {
 
         for (String rel : candidates) {
             for (Path root : new Path[]{ModPaths.resources().resolve("assets"), ModPaths.cacheAssets()}) {
-                Path p = root.resolve(ns).resolve(rel);
-                if (Files.isRegularFile(p)) {
+                Path p = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(root, ns + "/" + rel);
+                if (p != null && Files.isRegularFile(p)) {
                     try {
                         return Files.readString(p, StandardCharsets.UTF_8);
                     } catch (Exception ignored) {

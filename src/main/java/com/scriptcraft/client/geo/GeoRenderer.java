@@ -192,17 +192,23 @@ public final class GeoRenderer {
         return glow;
     }
 
+    private static Path[] geoAssetRoots() {
+        return com.scriptcraft.client.ClientResources.isRemoteMultiplayer()
+                ? new Path[]{ModPaths.cacheAssets()}
+                : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")};
+    }
+
     @Nullable
     @SuppressWarnings("removal")
     private static ResourceLocation findOrLoadTexture(String ns, String[] candidates) {
         Minecraft mc = Minecraft.getInstance();
         if (ns != null && ns.matches("[a-z0-9_.-]+")) {
-            for (Path base : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")}) {
+            for (Path base : geoAssetRoots()) {
                 if (!Files.isDirectory(base)) continue;
                 for (String cand : candidates) {
                     try {
-                        Path file = base.resolve(ns).resolve(cand);
-                        if (Files.isRegularFile(file)) {
+                        Path file = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(base, ns + "/" + cand);
+                        if (file != null && Files.isRegularFile(file)) {
                             try (InputStream in = Files.newInputStream(file)) {
                                 NativeImage img = NativeImage.read(in);
                                 ResourceLocation dynId = new ResourceLocation(ScriptCraft.MODID, "geo_tex/" + (++dynTexSeq));
@@ -229,12 +235,12 @@ public final class GeoRenderer {
     @Nullable
     private static String readAssetText(String ns, String[] candidates) {
         if (ns != null && ns.matches("[a-z0-9_.-]+")) {
-            for (Path base : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")}) {
+            for (Path base : geoAssetRoots()) {
                 if (!Files.isDirectory(base)) continue;
                 for (String cand : candidates) {
                     try {
-                        Path f = base.resolve(ns).resolve(cand);
-                        if (Files.isRegularFile(f)) {
+                        Path f = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(base, ns + "/" + cand);
+                        if (f != null && Files.isRegularFile(f)) {
                             return Files.readString(f, StandardCharsets.UTF_8);
                         }
                     } catch (Exception ignored) {

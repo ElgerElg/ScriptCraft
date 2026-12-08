@@ -7,10 +7,13 @@ import com.scriptcraft.ModPaths;
 import com.scriptcraft.entity.ScriptGeoEntity;
 import com.scriptcraft.registry.Bindings;
 import com.scriptcraft.registry.ScriptBlockEntity;
+import com.scriptcraft.resources.ResourceIndex;
 import com.scriptcraft.script.ScriptLoader;
 import com.scriptcraft.script.parser.BlockDefinition;
 import com.scriptcraft.script.parser.ItemDefinition;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -28,31 +31,93 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 /**
- * Серверный трекер состояния анимаций (PlayerAnimator + GeckoLib сущности, блоки и предметы).
- * Позволяет проверять в условиях: существует ли анимация, играет ли сейчас, была ли начата, закончилась ли.
+ * Серверный трекер состояния и жизненного цикла анимаций:
+ * - PlayerAnimatorAPI (игроки, включая переходы {@code nextAnimation})
+ * - GeckoLib (3D-сущности/мобы, 3D-блоки и 3D-предметы в руках)
+ *
+ * Отслеживает запуск, длительность, окончание и генерирует события:
+ * {@code on player animation start/finish}, {@code on geo entity animation start/finish},
+ * {@code on geo block animation start/finish}, {@code on geo item animation start/finish}.
  */
 public final class AnimationStateTracker {
 
-    private record AnimMeta(long durationMs, boolean loop, String nextAnim) {
+    private static final int MAX_EVENT_DEPTH = 8;
+    private static final ThreadLocal<Integer> EVENT_DEPTH = ThreadLocal.withInitial(() -> 0);
+
+    private record AnimMeta(long durationMs, boolean loop, boolean holdLast, String nextAnim) {
     }
 
-    private record ActiveRecord(String animId, long startMs, long durationMs, boolean loop,
-                                float speed, String nextAnim, boolean explicitlyStopped) {
+    private static final class ActiveRecord {
+        final String animId;
+        final long startMs;
+        final long durationMs;
+        /** Бесконечный цикл (никогда не завершается сам). */
+        final boolean loop;
+        /** Проигрывается один раз и замирает на последнем кадре (завершается по таймлайну и шлёт finish 1 раз). */
+        final boolean holdLast;
+        final float speed;
+        final String nextAnim;
+        final boolean explicitlyStopped;
+        volatile boolean finishFired;
+
+        // Контекст цели для генерации finish-события в tick()
+        @Nullable final UUID ownerUuid;
+        @Nullable final String worldId;
+        final int bx, by, bz;
+        @Nullable final String targetId;
+        final boolean offhand;
+
+        ActiveRecord(String animId, long startMs, long durationMs, boolean loop, boolean holdLast,
+                     float speed, String nextAnim, boolean explicitlyStopped, boolean finishFired,
+                     @Nullable UUID ownerUuid, @Nullable String worldId, int bx, int by, int bz,
+                     @Nullable String targetId, boolean offhand) {
+            this.animId = animId;
+            this.startMs = startMs;
+            this.durationMs = durationMs;
+            this.loop = loop;
+            this.holdLast = holdLast;
+            this.speed = Math.max(0.05f, speed);
+            this.nextAnim = nextAnim == null ? "" : nextAnim;
+            this.explicitlyStopped = explicitlyStopped;
+            this.finishFired = finishFired;
+            this.ownerUuid = ownerUuid;
+            this.worldId = worldId;
+            this.bx = bx;
+            this.by = by;
+            this.bz = bz;
+            this.targetId = targetId;
+            this.offhand = offhand;
+        }
+
+        long scaledDurationMs() {
+            if (durationMs <= 0L) return 0L;
+            return Math.max(50L, (long) Math.round(durationMs / (double) Math.max(0.05f, speed)));
+        }
+
         boolean isStillPlaying(long nowMs) {
             if (explicitlyStopped || animId.isEmpty()) return false;
             if (loop) return true;
-            if (durationMs <= 0L) return true;
-            long scaled = Math.max(50L, (long) (durationMs / Math.max(0.05f, speed)));
+            long scaled = scaledDurationMs();
+            if (scaled <= 0L) return true;
             return (nowMs - startMs) < scaled;
+        }
+
+        boolean isTimelineFinished(long nowMs) {
+            if (explicitlyStopped || animId.isEmpty() || loop) return false;
+            long scaled = scaledDurationMs();
+            return scaled > 0L && (nowMs - startMs) >= scaled;
         }
 
         boolean isFinished(long nowMs) {
             if (animId.isEmpty()) return false;
             if (explicitlyStopped) return true;
             if (loop) return false;
-            if (durationMs <= 0L) return false;
-            long scaled = Math.max(50L, (long) (durationMs / Math.max(0.05f, speed)));
-            return (nowMs - startMs) >= scaled;
+            return isTimelineFinished(nowMs);
+        }
+
+        ActiveRecord stoppedCopy() {
+            return new ActiveRecord(animId, startMs, durationMs, false, false, speed, "", true, true,
+                    ownerUuid, worldId, bx, by, bz, targetId, offhand);
         }
     }
 
@@ -70,10 +135,13 @@ public final class AnimationStateTracker {
     private static final Map<String, CachedGeoFile> GEO_FILE_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, CachedPlayerAnim> PLAYER_FILE_CACHE = new ConcurrentHashMap<>();
 
+    private static int tickCounter = 0;
+
     private AnimationStateTracker() {
     }
 
     public static void onPlayerQuit(UUID uuid) {
+        if (uuid == null) return;
         PLAYER_ANIMS.remove(uuid);
         ITEM_ANIMS.remove(uuid + ":main");
         ITEM_ANIMS.remove(uuid + ":off");
@@ -86,27 +154,138 @@ public final class AnimationStateTracker {
         ITEM_ANIMS.clear();
         GEO_FILE_CACHE.clear();
         PLAYER_FILE_CACHE.clear();
+        tickCounter = 0;
     }
 
     // =========================================================================
-    // 1. PlayerAnimator (игроки)
+    // Серверный тик: точное определение завершения анимаций и запуск событий finish
     // =========================================================================
+
+    public static void tick(MinecraftServer server) {
+        if (server == null) return;
+        long now = System.currentTimeMillis();
+        tickCounter++;
+
+        // 1. PlayerAnimator (включая автопереход nextAnimation -> FINISH старой + START новой)
+        if (!PLAYER_ANIMS.isEmpty()) {
+            for (Map.Entry<UUID, ActiveRecord> entry : PLAYER_ANIMS.entrySet()) {
+                UUID uuid = entry.getKey();
+                ActiveRecord rec = entry.getValue();
+                if (rec == null || rec.finishFired || !rec.isTimelineFinished(now)) continue;
+                rec.finishFired = true;
+                ServerPlayer player = server.getPlayerList().getPlayer(uuid);
+                if (player != null) {
+                    firePlayerAnimEvent(ScriptEvent.PLAYER_ANIM_FINISH, player, rec);
+                }
+                // Если обработчик finish не запустил новую анимацию и задан nextAnimation — запускаем цепочку!
+                if (!rec.nextAnim.isEmpty() && PLAYER_ANIMS.get(uuid) == rec) {
+                    AnimMeta nextMeta = readPlayerAnimMeta(rec.nextAnim);
+                    long ndur = nextMeta != null ? nextMeta.durationMs : 2000L;
+                    boolean nloop = nextMeta != null && nextMeta.loop;
+                    boolean nhold = nextMeta != null && nextMeta.holdLast;
+                    String nnext = nextMeta != null ? nextMeta.nextAnim : "";
+                    ActiveRecord nextRec = new ActiveRecord(
+                            rec.nextAnim, now, ndur, nloop, nhold, rec.speed, nnext, false, false,
+                            uuid, null, 0, 0, 0, null, false);
+                    PLAYER_ANIMS.put(uuid, nextRec);
+                    if (player != null) {
+                        firePlayerAnimEvent(ScriptEvent.PLAYER_ANIM_START, player, nextRec);
+                    }
+                }
+            }
+        }
+
+        // 2. GeckoLib Entities / Mobs
+        if (!ENTITY_ANIMS.isEmpty()) {
+            boolean pruneDead = (tickCounter % 100 == 0);
+            for (Map.Entry<UUID, ActiveRecord> entry : ENTITY_ANIMS.entrySet()) {
+                UUID uuid = entry.getKey();
+                ActiveRecord rec = entry.getValue();
+                if (rec == null) continue;
+                if (!rec.finishFired && rec.isTimelineFinished(now)) {
+                    rec.finishFired = true;
+                    Entity ent = findEntity(server, uuid, rec.worldId);
+                    if (ent != null && ent.isAlive()) {
+                        fireGeoEntityAnimEvent(ScriptEvent.GEO_ENTITY_ANIM_FINISH, server, ent, rec);
+                    } else {
+                        ENTITY_ANIMS.remove(uuid, rec);
+                    }
+                } else if (pruneDead && rec.finishFired) {
+                    Entity ent = findEntity(server, uuid, rec.worldId);
+                    if (ent == null || !ent.isAlive()) {
+                        ENTITY_ANIMS.remove(uuid, rec);
+                    }
+                }
+            }
+        }
+
+        // 3. GeckoLib Blocks
+        if (!BLOCK_ANIMS.isEmpty()) {
+            for (Map.Entry<String, ActiveRecord> entry : BLOCK_ANIMS.entrySet()) {
+                ActiveRecord rec = entry.getValue();
+                if (rec == null || rec.finishFired || !rec.isTimelineFinished(now)) continue;
+                rec.finishFired = true;
+                ServerLevel level = findLevel(server, rec.worldId);
+                BlockPos pos = new BlockPos(rec.bx, rec.by, rec.bz);
+                String blockId = rec.targetId != null ? rec.targetId : "minecraft:air";
+                if (level != null && level.isLoaded(pos)) {
+                    blockId = Bindings.Snapshot.logicalBlockId(level.getBlockState(pos).getBlock());
+                }
+                fireGeoBlockAnimEvent(ScriptEvent.GEO_BLOCK_ANIM_FINISH, server, rec.worldId, pos, blockId, rec);
+            }
+        }
+
+        // 4. GeckoLib Items
+        if (!ITEM_ANIMS.isEmpty()) {
+            for (Map.Entry<String, ActiveRecord> entry : ITEM_ANIMS.entrySet()) {
+                ActiveRecord rec = entry.getValue();
+                if (rec == null || rec.finishFired || !rec.isTimelineFinished(now)) continue;
+                rec.finishFired = true;
+                ServerPlayer player = rec.ownerUuid != null ? server.getPlayerList().getPlayer(rec.ownerUuid) : null;
+                if (player != null) {
+                    fireGeoItemAnimEvent(ScriptEvent.GEO_ITEM_ANIM_FINISH, player, rec);
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // 1. PlayerAnimatorAPI (игроки)
+    // =========================================================================
+
+    public static void onPlayerPlay(ServerPlayer player, String animId, float speed) {
+        if (player == null || animId == null || animId.isBlank()) return;
+        ActiveRecord rec = putPlayerRecord(player.getUUID(), animId, speed);
+        if (rec != null) {
+            firePlayerAnimEvent(ScriptEvent.PLAYER_ANIM_START, player, rec);
+        }
+    }
 
     public static void onPlayerPlay(UUID uuid, String animId, float speed) {
         if (uuid == null || animId == null || animId.isBlank()) return;
+        putPlayerRecord(uuid, animId, speed);
+    }
+
+    @Nullable
+    private static ActiveRecord putPlayerRecord(UUID uuid, String animId, float speed) {
         String clean = animId.strip();
+        if (clean.isEmpty()) return null;
         AnimMeta meta = readPlayerAnimMeta(clean);
         long dur = meta != null ? meta.durationMs : 2000L;
         boolean loop = meta != null && meta.loop;
+        boolean hold = meta != null && meta.holdLast;
         String next = meta != null ? meta.nextAnim : "";
-        PLAYER_ANIMS.put(uuid, new ActiveRecord(clean, System.currentTimeMillis(), dur, loop, Math.max(0.05f, speed), next, false));
+        ActiveRecord rec = new ActiveRecord(clean, System.currentTimeMillis(), dur, loop, hold,
+                Math.max(0.05f, speed), next, false, false, uuid, null, 0, 0, 0, null, false);
+        PLAYER_ANIMS.put(uuid, rec);
+        return rec;
     }
 
     public static void onPlayerStop(UUID uuid) {
         if (uuid == null) return;
         ActiveRecord prev = PLAYER_ANIMS.get(uuid);
         if (prev != null) {
-            PLAYER_ANIMS.put(uuid, new ActiveRecord(prev.animId, prev.startMs, prev.durationMs, false, prev.speed, "", true));
+            PLAYER_ANIMS.put(uuid, prev.stoppedCopy());
         }
     }
 
@@ -115,15 +294,17 @@ public final class AnimationStateTracker {
         ActiveRecord rec = PLAYER_ANIMS.get(uuid);
         if (rec == null) return null;
         long now = System.currentTimeMillis();
-        // Если есть переход nextAnimation и текущая закончилась — автоматически переводим трекер на следующую
-        if (!rec.explicitlyStopped && !rec.loop && rec.durationMs > 0L && !rec.nextAnim.isEmpty()) {
-            long scaled = Math.max(50L, (long) (rec.durationMs / Math.max(0.05f, rec.speed)));
+        // Если есть переход nextAnimation и текущая уже закончилась до очередного тика
+        if (!rec.explicitlyStopped && !rec.loop && rec.durationMs > 0L && !rec.nextAnim.isEmpty() && rec.finishFired) {
+            long scaled = rec.scaledDurationMs();
             if ((now - rec.startMs) >= scaled) {
                 AnimMeta nextMeta = readPlayerAnimMeta(rec.nextAnim);
                 long ndur = nextMeta != null ? nextMeta.durationMs : 2000L;
                 boolean nloop = nextMeta != null && nextMeta.loop;
+                boolean nhold = nextMeta != null && nextMeta.holdLast;
                 String nnext = nextMeta != null ? nextMeta.nextAnim : "";
-                ActiveRecord nextRec = new ActiveRecord(rec.nextAnim, rec.startMs + scaled, ndur, nloop, rec.speed, nnext, false);
+                ActiveRecord nextRec = new ActiveRecord(rec.nextAnim, rec.startMs + scaled, ndur, nloop, nhold,
+                        rec.speed, nnext, false, false, uuid, null, 0, 0, 0, null, false);
                 PLAYER_ANIMS.put(uuid, nextRec);
                 return nextRec;
             }
@@ -163,58 +344,76 @@ public final class AnimationStateTracker {
     }
 
     // =========================================================================
-    // 2. GeckoLib Entity
+    // 2. GeckoLib Entity / Mob
     // =========================================================================
+
+    public static void onGeoEntityPlay(ScriptGeoEntity geo, String animName, int loopMode, float speed) {
+        if (geo == null || animName == null || animName.isBlank()) return;
+        String clean = animName.strip();
+        AnimMeta meta = readGeoAnimMeta(geo.getAnimFilePath(), clean);
+        boolean loop = (loopMode == 1) || (loopMode < 0 && meta != null && meta.loop);
+        boolean hold = (loopMode == 2) || (loopMode < 0 && meta != null && meta.holdLast);
+        long dur = meta != null ? meta.durationMs : 1500L;
+        String worldId = geo.level().dimension().location().toString();
+        String defId = geo.getDefId().isEmpty() ? "scriptcraft:geo_entity" : geo.getDefId();
+        ActiveRecord rec = new ActiveRecord(clean, System.currentTimeMillis(), dur, loop, hold,
+                Math.max(0.05f, speed), "", false, false,
+                geo.getUUID(), worldId, geo.getBlockX(), geo.getBlockY(), geo.getBlockZ(), defId, false);
+        ENTITY_ANIMS.put(geo.getUUID(), rec);
+        MinecraftServer srv = geo.getServer();
+        if (srv != null) {
+            fireGeoEntityAnimEvent(ScriptEvent.GEO_ENTITY_ANIM_START, srv, geo, rec);
+        }
+    }
 
     public static void onGeoEntityPlay(UUID uuid, String animFile, String animName, int loopMode, float speed) {
         if (uuid == null || animName == null || animName.isBlank()) return;
-        AnimMeta meta = readGeoAnimMeta(animFile, animName);
-        boolean loop = (loopMode == 1) || (loopMode == 2) || (loopMode < 0 && meta != null && meta.loop);
+        String clean = animName.strip();
+        AnimMeta meta = readGeoAnimMeta(animFile, clean);
+        boolean loop = (loopMode == 1) || (loopMode < 0 && meta != null && meta.loop);
+        boolean hold = (loopMode == 2) || (loopMode < 0 && meta != null && meta.holdLast);
         long dur = meta != null ? meta.durationMs : 1500L;
-        ENTITY_ANIMS.put(uuid, new ActiveRecord(animName.strip(), System.currentTimeMillis(), dur, loop, Math.max(0.05f, speed), "", false));
+        ENTITY_ANIMS.put(uuid, new ActiveRecord(clean, System.currentTimeMillis(), dur, loop, hold,
+                Math.max(0.05f, speed), "", false, false, uuid, null, 0, 0, 0, null, false));
     }
 
     public static void onGeoEntityStop(UUID uuid) {
         if (uuid == null) return;
         ActiveRecord prev = ENTITY_ANIMS.get(uuid);
         if (prev != null) {
-            ENTITY_ANIMS.put(uuid, new ActiveRecord(prev.animId, prev.startMs, prev.durationMs, false, prev.speed, "", true));
+            ENTITY_ANIMS.put(uuid, prev.stoppedCopy());
         }
     }
 
     public static boolean isGeoEntityPlaying(Entity e, @Nullable String wantName) {
-        if (e == null) return false;
-        ActiveRecord rec = ENTITY_ANIMS.get(e.getUUID());
+        if (!(e instanceof ScriptGeoEntity geo)) return false;
+        ActiveRecord rec = ENTITY_ANIMS.get(geo.getUUID());
         if (rec != null) {
             return rec.isStillPlaying(System.currentTimeMillis()) && matchesAnimId(rec.animId, wantName);
         }
-        if (e instanceof ScriptGeoEntity geo) {
-            String act = geo.getActiveAnim();
-            if (act != null && !act.isEmpty()) {
-                return matchesAnimId(act, wantName);
-            }
+        String act = geo.getActiveAnim();
+        if (act != null && !act.isEmpty()) {
+            return matchesAnimId(act, wantName);
         }
         return false;
     }
 
     public static boolean hasGeoEntityStarted(Entity e, @Nullable String wantName) {
-        if (e == null) return false;
-        ActiveRecord rec = ENTITY_ANIMS.get(e.getUUID());
+        if (!(e instanceof ScriptGeoEntity geo)) return false;
+        ActiveRecord rec = ENTITY_ANIMS.get(geo.getUUID());
         if (rec != null && !rec.animId.isEmpty()) {
             return matchesAnimId(rec.animId, wantName);
         }
-        if (e instanceof ScriptGeoEntity geo) {
-            String act = geo.getActiveAnim();
-            if (act != null && !act.isEmpty()) {
-                return matchesAnimId(act, wantName);
-            }
+        String act = geo.getActiveAnim();
+        if (act != null && !act.isEmpty()) {
+            return matchesAnimId(act, wantName);
         }
         return false;
     }
 
     public static boolean hasGeoEntityFinished(Entity e, @Nullable String wantName) {
-        if (e == null) return false;
-        ActiveRecord rec = ENTITY_ANIMS.get(e.getUUID());
+        if (!(e instanceof ScriptGeoEntity geo)) return false;
+        ActiveRecord rec = ENTITY_ANIMS.get(geo.getUUID());
         if (rec == null || rec.animId.isEmpty()) return false;
         return rec.isFinished(System.currentTimeMillis()) && matchesAnimId(rec.animId, wantName);
     }
@@ -230,12 +429,12 @@ public final class AnimationStateTracker {
     }
 
     public static String currentGeoEntityAnim(Entity e) {
-        if (e == null) return "none";
-        ActiveRecord rec = ENTITY_ANIMS.get(e.getUUID());
+        if (!(e instanceof ScriptGeoEntity geo)) return "none";
+        ActiveRecord rec = ENTITY_ANIMS.get(geo.getUUID());
         if (rec != null && rec.isStillPlaying(System.currentTimeMillis())) {
             return rec.animId;
         }
-        if (e instanceof ScriptGeoEntity geo && geo.getActiveAnim() != null && !geo.getActiveAnim().isEmpty()) {
+        if (geo.getActiveAnim() != null && !geo.getActiveAnim().isEmpty()) {
             return geo.getActiveAnim();
         }
         return "none";
@@ -266,16 +465,24 @@ public final class AnimationStateTracker {
         if (animName == null || animName.isBlank()) {
             ActiveRecord prev = BLOCK_ANIMS.get(key);
             if (prev != null) {
-                BLOCK_ANIMS.put(key, new ActiveRecord(prev.animId, prev.startMs, prev.durationMs, false, prev.speed, "", true));
+                BLOCK_ANIMS.put(key, prev.stoppedCopy());
             }
             return;
         }
+        String clean = animName.strip();
+        String blockId = Bindings.Snapshot.logicalBlockId(level.getBlockState(pos).getBlock());
         BlockDefinition def = findBlockDef(level, pos);
         String animFile = def != null ? def.geoAnimation() : "";
-        AnimMeta meta = readGeoAnimMeta(animFile, animName);
-        boolean loop = (loopMode == 1) || (loopMode == 2) || (loopMode < 0 && meta != null && meta.loop);
+        AnimMeta meta = readGeoAnimMeta(animFile, clean);
+        boolean loop = (loopMode == 1) || (loopMode < 0 && meta != null && meta.loop);
+        boolean hold = (loopMode == 2) || (loopMode < 0 && meta != null && meta.holdLast);
         long dur = meta != null ? meta.durationMs : 1500L;
-        BLOCK_ANIMS.put(key, new ActiveRecord(animName.strip(), System.currentTimeMillis(), dur, loop, Math.max(0.05f, speed), "", false));
+        String worldId = level.dimension().location().toString();
+        ActiveRecord rec = new ActiveRecord(clean, System.currentTimeMillis(), dur, loop, hold,
+                Math.max(0.05f, speed), "", false, false,
+                null, worldId, pos.getX(), pos.getY(), pos.getZ(), blockId, false);
+        BLOCK_ANIMS.put(key, rec);
+        fireGeoBlockAnimEvent(ScriptEvent.GEO_BLOCK_ANIM_START, level.getServer(), worldId, pos, blockId, rec);
     }
 
     public static boolean isGeoBlockPlaying(ServerLevel level, BlockPos pos, @Nullable String wantName) {
@@ -355,17 +562,24 @@ public final class AnimationStateTracker {
         if (animName == null || animName.isBlank()) {
             ActiveRecord prev = ITEM_ANIMS.get(key);
             if (prev != null) {
-                ITEM_ANIMS.put(key, new ActiveRecord(prev.animId, prev.startMs, prev.durationMs, false, prev.speed, "", true));
+                ITEM_ANIMS.put(key, prev.stoppedCopy());
             }
             return;
         }
+        String clean = animName.strip();
         ItemStack stack = offhand ? player.getOffhandItem() : player.getMainHandItem();
+        String itemId = stack.isEmpty() ? "minecraft:air" : Bindings.Snapshot.logicalItemId(stack.getItem());
         ItemDefinition def = findItemDef(stack);
         String animFile = def != null ? def.geoAnimation() : "";
-        AnimMeta meta = readGeoAnimMeta(animFile, animName);
-        boolean loop = (loopMode == 1) || (loopMode == 2) || (loopMode < 0 && meta != null && meta.loop);
+        AnimMeta meta = readGeoAnimMeta(animFile, clean);
+        boolean loop = (loopMode == 1) || (loopMode < 0 && meta != null && meta.loop);
+        boolean hold = (loopMode == 2) || (loopMode < 0 && meta != null && meta.holdLast);
         long dur = meta != null ? meta.durationMs : 1200L;
-        ITEM_ANIMS.put(key, new ActiveRecord(animName.strip(), System.currentTimeMillis(), dur, loop, Math.max(0.05f, speed), "", false));
+        ActiveRecord rec = new ActiveRecord(clean, System.currentTimeMillis(), dur, loop, hold,
+                Math.max(0.05f, speed), "", false, false,
+                player.getUUID(), null, 0, 0, 0, itemId, offhand);
+        ITEM_ANIMS.put(key, rec);
+        fireGeoItemAnimEvent(ScriptEvent.GEO_ITEM_ANIM_START, player, rec);
     }
 
     public static boolean isGeoItemPlaying(ServerPlayer player, boolean offhand, @Nullable String wantName) {
@@ -409,7 +623,126 @@ public final class AnimationStateTracker {
     }
 
     // =========================================================================
-    // Вспомогательный разбор JSON файлов анимаций (кэшируемый по mtime)
+    // Отправка событий скриптов (с защитой от бесконечной рекурсии)
+    // =========================================================================
+
+    private static void fireGuarded(ScriptEvent event, @Nullable MinecraftServer server,
+                                    @Nullable ServerPlayer player, Map<String, String> ph) {
+        if (server == null) return;
+        if (ScriptLoader.getProgram().eventHandlers(event).isEmpty()) return;
+        int depth = EVENT_DEPTH.get();
+        if (depth >= MAX_EVENT_DEPTH) return;
+        EVENT_DEPTH.set(depth + 1);
+        try {
+            ScriptLoader.fireEvent(event, server, player, ph);
+        } finally {
+            EVENT_DEPTH.set(depth);
+        }
+    }
+
+    private static void firePlayerAnimEvent(ScriptEvent event, ServerPlayer player, ActiveRecord rec) {
+        long scaledMs = rec.scaledDurationMs();
+        Map<String, String> ph = new HashMap<>();
+        ph.put("animation", rec.animId);
+        ph.put("anim", rec.animId);
+        ph.put("duration", Expression.toText(scaledMs / 1000.0));
+        ph.put("duration_ms", Long.toString(scaledMs));
+        ph.put("speed", Expression.toText((double) rec.speed));
+        ph.put("loop", Boolean.toString(rec.loop));
+        ph.put("next_animation", rec.nextAnim.isEmpty() ? "none" : rec.nextAnim);
+        fireGuarded(event, player.getServer(), player, ph);
+    }
+
+    private static void fireGeoEntityAnimEvent(ScriptEvent event, MinecraftServer server, Entity entity, ActiveRecord rec) {
+        long scaledMs = rec.scaledDurationMs();
+        String entType = (entity instanceof ScriptGeoEntity geo && !geo.getDefId().isEmpty())
+                ? geo.getDefId()
+                : (rec.targetId != null ? rec.targetId : "scriptcraft:geo_entity");
+        String uuidStr = entity.getStringUUID();
+        Map<String, String> ph = new HashMap<>();
+        ph.put("animation", rec.animId);
+        ph.put("anim", rec.animId);
+        ph.put("event_entity", entType);
+        ph.put("event_entity_uuid", uuidStr);
+        ph.put("entity", entType);
+        ph.put("entity_uuid", uuidStr);
+        ph.put("entity_type", entType);
+        ph.put("world", entity.level().dimension().location().toString());
+        ph.put("x", Expression.toText(entity.getX()));
+        ph.put("y", Expression.toText(entity.getY()));
+        ph.put("z", Expression.toText(entity.getZ()));
+        ph.put("duration", Expression.toText(scaledMs / 1000.0));
+        ph.put("duration_ms", Long.toString(scaledMs));
+        ph.put("speed", Expression.toText((double) rec.speed));
+        ph.put("loop", Boolean.toString(rec.loop));
+        fireGuarded(event, server, null, ph);
+    }
+
+    private static void fireGeoBlockAnimEvent(ScriptEvent event, MinecraftServer server,
+                                              @Nullable String worldId, BlockPos pos, String blockId, ActiveRecord rec) {
+        long scaledMs = rec.scaledDurationMs();
+        Map<String, String> ph = new HashMap<>();
+        ph.put("animation", rec.animId);
+        ph.put("anim", rec.animId);
+        ph.put("block", blockId == null ? "minecraft:air" : blockId);
+        ph.put("world", worldId == null ? "minecraft:overworld" : worldId);
+        ph.put("x", Integer.toString(pos.getX()));
+        ph.put("y", Integer.toString(pos.getY()));
+        ph.put("z", Integer.toString(pos.getZ()));
+        ph.put("duration", Expression.toText(scaledMs / 1000.0));
+        ph.put("duration_ms", Long.toString(scaledMs));
+        ph.put("speed", Expression.toText((double) rec.speed));
+        ph.put("loop", Boolean.toString(rec.loop));
+        fireGuarded(event, server, null, ph);
+    }
+
+    private static void fireGeoItemAnimEvent(ScriptEvent event, ServerPlayer player, ActiveRecord rec) {
+        long scaledMs = rec.scaledDurationMs();
+        String itemId = rec.targetId != null ? rec.targetId : "minecraft:air";
+        Map<String, String> ph = new HashMap<>();
+        ph.put("animation", rec.animId);
+        ph.put("anim", rec.animId);
+        ph.put("item", itemId);
+        ph.put("hand", rec.offhand ? "offhand" : "mainhand");
+        ph.put("duration", Expression.toText(scaledMs / 1000.0));
+        ph.put("duration_ms", Long.toString(scaledMs));
+        ph.put("speed", Expression.toText((double) rec.speed));
+        ph.put("loop", Boolean.toString(rec.loop));
+        fireGuarded(event, player.getServer(), player, ph);
+    }
+
+    @Nullable
+    private static ServerLevel findLevel(MinecraftServer server, @Nullable String worldId) {
+        if (worldId == null || worldId.isEmpty()) return server.overworld();
+        ResourceLocation rl = ResourceLocation.tryParse(worldId);
+        if (rl != null) {
+            for (ServerLevel lvl : server.getAllLevels()) {
+                if (lvl.dimension().location().equals(rl)) {
+                    return lvl;
+                }
+            }
+        }
+        return server.overworld();
+    }
+
+    @Nullable
+    private static Entity findEntity(MinecraftServer server, UUID uuid, @Nullable String preferredWorld) {
+        if (preferredWorld != null) {
+            ServerLevel pref = findLevel(server, preferredWorld);
+            if (pref != null) {
+                Entity e = pref.getEntity(uuid);
+                if (e != null) return e;
+            }
+        }
+        for (ServerLevel lvl : server.getAllLevels()) {
+            Entity e = lvl.getEntity(uuid);
+            if (e != null) return e;
+        }
+        return null;
+    }
+
+    // =========================================================================
+    // Вспомогательный разбор JSON файлов анимаций (кэшируемый по mtime, регистронезависимый)
     // =========================================================================
 
     private static boolean matchesAnimId(String actual, @Nullable String want) {
@@ -427,7 +760,7 @@ public final class AnimationStateTracker {
     private static Path findPlayerAnimFile(String animId) {
         Path resRoot = ModPaths.resources();
         if (resRoot == null || !Files.isDirectory(resRoot)) return null;
-        String clean = animId.strip().toLowerCase(Locale.ROOT);
+        String clean = animId.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
         if (clean.endsWith(".json")) clean = clean.substring(0, clean.length() - 5);
         String ns = "scriptcraft";
         String path = clean;
@@ -436,10 +769,13 @@ public final class AnimationStateTracker {
             ns = clean.substring(0, colon);
             path = clean.substring(colon + 1);
         }
+        if (path.startsWith("player_animation/")) path = path.substring("player_animation/".length());
+        else if (path.startsWith("player_animations/")) path = path.substring("player_animations/".length());
+
         String[] folders = {"player_animation", "player_animations"};
         for (String folder : folders) {
-            Path p = resRoot.resolve("assets").resolve(ns).resolve(folder).resolve(path + ".json");
-            if (Files.isRegularFile(p)) return p;
+            Path p = ResourceIndex.resolveCaseInsensitive(resRoot, "assets/" + ns + "/" + folder + "/" + path + ".json");
+            if (p != null) return p;
         }
         // Если namespace не был указан явно — поищем по всем assets/*/player_animation[s]
         if (colon < 0) {
@@ -449,8 +785,8 @@ public final class AnimationStateTracker {
                     for (Path nsDir : dirs.toList()) {
                         if (!Files.isDirectory(nsDir)) continue;
                         for (String folder : folders) {
-                            Path p = nsDir.resolve(folder).resolve(path + ".json");
-                            if (Files.isRegularFile(p)) return p;
+                            Path p = ResourceIndex.resolveCaseInsensitive(nsDir, folder + "/" + path + ".json");
+                            if (p != null) return p;
                         }
                     }
                 } catch (Exception ignored) {
@@ -475,21 +811,35 @@ public final class AnimationStateTracker {
             JsonObject root = JsonParser.parseString(txt).getAsJsonObject();
             long durMs = 2000L;
             boolean loop = false;
+            boolean holdLast = false;
             String nextAnim = "";
             if (root.has("emote") && root.get("emote").isJsonObject()) {
                 JsonObject em = root.getAsJsonObject("emote");
-                int endTick = em.has("endTick") ? em.get("endTick").getAsInt()
-                        : (em.has("stopTick") ? em.get("stopTick").getAsInt() : 40);
-                durMs = Math.max(50L, endTick * 50L);
-                if (em.has("isLoop") && em.get("isLoop").isJsonPrimitive()) {
-                    String lv = em.get("isLoop").getAsString().toLowerCase(Locale.ROOT);
-                    loop = "true".equals(lv);
-                }
-                if (!loop && em.has("returnTick") && em.get("returnTick").getAsInt() >= 0) {
-                    loop = true;
-                }
+                int beginTick = em.has("beginTick") ? Math.max(0, em.get("beginTick").getAsInt()) : 0;
+                int endTick = em.has("endTick") ? Math.max(1, em.get("endTick").getAsInt())
+                        : (em.has("stopTick") ? Math.max(1, em.get("stopTick").getAsInt()) : 40);
+                int stopTick = em.has("stopTick") ? Math.max(endTick, em.get("stopTick").getAsInt()) : endTick;
+                int returnTick = em.has("returnTick") ? em.get("returnTick").getAsInt() : 0;
                 if (em.has("nextAnimation") && em.get("nextAnimation").isJsonPrimitive()) {
                     nextAnim = em.get("nextAnimation").getAsString().strip();
+                }
+                int targetEnd = nextAnim.isEmpty() ? stopTick : endTick;
+                durMs = Math.max(50L, (long) Math.max(1, targetEnd - beginTick) * 50L);
+
+                if (em.has("loopMode") && em.get("loopMode").isJsonPrimitive()) {
+                    String lm = em.get("loopMode").getAsString().trim().toUpperCase(Locale.ROOT);
+                    if ("LOOP".equals(lm) || "TRUE".equals(lm) || "REPEAT".equals(lm)) {
+                        loop = true;
+                    } else if ("HOLD_LAST".equals(lm) || "HOLD_ON_LAST_FRAME".equals(lm) || "HOLD".equals(lm)) {
+                        holdLast = true;
+                    }
+                } else if (em.has("isLoop") && em.get("isLoop").isJsonPrimitive()
+                        && "true".equalsIgnoreCase(em.get("isLoop").getAsString())) {
+                    if (returnTick >= endTick) {
+                        holdLast = true;
+                    } else {
+                        loop = true;
+                    }
                 }
             } else if (root.has("animations") && root.get("animations").isJsonObject()) {
                 JsonObject anims = root.getAsJsonObject("animations");
@@ -497,16 +847,27 @@ public final class AnimationStateTracker {
                     if (e.getValue().isJsonObject()) {
                         JsonObject ao = e.getValue().getAsJsonObject();
                         if (ao.has("animation_length")) {
-                            durMs = Math.max(50L, (long) (ao.get("animation_length").getAsDouble() * 1000.0));
+                            durMs = Math.max(50L, (long) Math.round(ao.get("animation_length").getAsDouble() * 1000.0));
                         }
                         if (ao.has("loop") && ao.get("loop").isJsonPrimitive()) {
-                            loop = "true".equalsIgnoreCase(ao.get("loop").getAsString());
+                            String lv = ao.get("loop").getAsString().toLowerCase(Locale.ROOT);
+                            if ("true".equals(lv)) loop = true;
+                            else if ("hold_on_last_frame".equals(lv)) holdLast = true;
                         }
                         break;
                     }
                 }
+            } else if (root.has("bones") && root.get("bones").isJsonObject()) {
+                int beginTick = root.has("beginTick") ? Math.max(0, root.get("beginTick").getAsInt()) : 0;
+                int lenTicks = root.has("lengthTicks") ? Math.max(1, root.get("lengthTicks").getAsInt()) : 40;
+                durMs = Math.max(50L, (long) Math.max(1, lenTicks - beginTick) * 50L);
+                if (root.has("loop") && root.get("loop").isJsonPrimitive()) {
+                    String lv = root.get("loop").getAsString().trim().toLowerCase(Locale.ROOT);
+                    if ("true".equals(lv) || "loop".equals(lv) || "repeat".equals(lv)) loop = true;
+                    else if ("hold_last".equals(lv) || "hold_on_last_frame".equals(lv) || "hold".equals(lv)) holdLast = true;
+                }
             }
-            AnimMeta meta = new AnimMeta(durMs, loop, nextAnim);
+            AnimMeta meta = new AnimMeta(durMs, loop, holdLast, nextAnim);
             PLAYER_FILE_CACHE.put(key, new CachedPlayerAnim(mt, meta));
             return meta;
         } catch (Exception ignored) {
@@ -519,7 +880,7 @@ public final class AnimationStateTracker {
         if (animFileSpec == null || animFileSpec.isBlank()) return null;
         Path resRoot = ModPaths.resources();
         if (resRoot == null || !Files.isDirectory(resRoot)) return null;
-        String clean = animFileSpec.strip().replace('\\', '/');
+        String clean = animFileSpec.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
         String ns = "scriptcraft";
         String rel = clean;
         int colon = clean.indexOf(':');
@@ -528,14 +889,25 @@ public final class AnimationStateTracker {
             rel = clean.substring(colon + 1);
         }
         while (rel.startsWith("/")) rel = rel.substring(1);
-        Path[] candidates = new Path[]{
-                resRoot.resolve("assets").resolve(ns).resolve(rel),
-                resRoot.resolve("assets").resolve(ns).resolve("animations").resolve(rel),
-                resRoot.resolve("assets").resolve(ns).resolve("animations").resolve(rel + ".animation.json"),
-                resRoot.resolve(rel)
+        String stem = rel;
+        if (stem.startsWith("animations/")) stem = stem.substring("animations/".length());
+        if (stem.endsWith(".animation.json")) stem = stem.substring(0, stem.length() - ".animation.json".length());
+        else if (stem.endsWith(".json")) stem = stem.substring(0, stem.length() - ".json".length());
+
+        String[] candidates = {
+                "assets/" + ns + "/" + rel,
+                "assets/" + ns + "/animations/" + stem + ".animation.json",
+                "assets/" + ns + "/animations/entity/" + stem + ".animation.json",
+                "assets/" + ns + "/animations/item/" + stem + ".animation.json",
+                "assets/" + ns + "/animations/block/" + stem + ".animation.json",
+                "assets/" + ns + "/animations/armor/" + stem + ".animation.json",
+                "assets/" + ns + "/animations/" + stem + ".json",
+                "assets/" + ns + "/" + stem + ".animation.json",
+                rel
         };
-        for (Path p : candidates) {
-            if (Files.isRegularFile(p)) return p;
+        for (String cand : candidates) {
+            Path p = ResourceIndex.resolveCaseInsensitive(resRoot, cand);
+            if (p != null) return p;
         }
         return null;
     }
@@ -559,14 +931,16 @@ public final class AnimationStateTracker {
                         JsonObject ao = e.getValue().getAsJsonObject();
                         long durMs = 1000L;
                         if (ao.has("animation_length")) {
-                            durMs = Math.max(50L, (long) (ao.get("animation_length").getAsDouble() * 1000.0));
+                            durMs = Math.max(50L, (long) Math.round(ao.get("animation_length").getAsDouble() * 1000.0));
                         }
                         boolean loop = false;
+                        boolean holdLast = false;
                         if (ao.has("loop") && ao.get("loop").isJsonPrimitive()) {
                             String lv = ao.get("loop").getAsString().toLowerCase(Locale.ROOT);
-                            loop = "true".equals(lv) || "hold_on_last_frame".equals(lv);
+                            if ("true".equals(lv)) loop = true;
+                            else if ("hold_on_last_frame".equals(lv)) holdLast = true;
                         }
-                        map.put(e.getKey().toLowerCase(Locale.ROOT), new AnimMeta(durMs, loop, ""));
+                        map.put(e.getKey().toLowerCase(Locale.ROOT), new AnimMeta(durMs, loop, holdLast, ""));
                     }
                 }
                 cached = new CachedGeoFile(mt, map);

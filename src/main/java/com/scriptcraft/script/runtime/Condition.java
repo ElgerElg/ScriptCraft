@@ -623,9 +623,10 @@ public interface Condition {
     }
 
     /**
-     * <entity> is [not] playing [geo] animation ["<name>"] /
-     * <entity> has [geo] animation "<name>" /
-     * [geo] animation ["<name>"] of <entity> is playing | has started | has finished.
+     * Строго GeckoLib-сущность (не PlayerAnimator!):
+     * <entity> is [not] playing geo animation ["<name>"] /
+     * <entity> has geo animation "<name>" /
+     * geo [entity|mob] animation ["<name>"] of <entity> is playing | has started | has finished | exists.
      */
     record GeoEntityAnimCheck(EntityTarget target, @Nullable Expression animName, AnimState state, boolean negate) implements Condition {
         @Override
@@ -636,18 +637,10 @@ public interface Condition {
             if ("<none>".equals(want)) want = null;
             for (net.minecraft.world.entity.Entity e : list) {
                 boolean matched = switch (state) {
-                    case PLAYING -> (e instanceof ServerPlayer sp)
-                            ? AnimationStateTracker.isPlayerPlaying(sp.getUUID(), want)
-                            : AnimationStateTracker.isGeoEntityPlaying(e, want);
-                    case STARTED -> (e instanceof ServerPlayer sp)
-                            ? AnimationStateTracker.hasPlayerStarted(sp.getUUID(), want)
-                            : AnimationStateTracker.hasGeoEntityStarted(e, want);
-                    case FINISHED -> (e instanceof ServerPlayer sp)
-                            ? AnimationStateTracker.hasPlayerFinished(sp.getUUID(), want)
-                            : AnimationStateTracker.hasGeoEntityFinished(e, want);
-                    case EXISTS -> (e instanceof ServerPlayer)
-                            ? (want != null && AnimationStateTracker.playerAnimExists(want))
-                            : (want != null && AnimationStateTracker.geoEntityHasAnimation(e, want));
+                    case PLAYING -> AnimationStateTracker.isGeoEntityPlaying(e, want);
+                    case STARTED -> AnimationStateTracker.hasGeoEntityStarted(e, want);
+                    case FINISHED -> AnimationStateTracker.hasGeoEntityFinished(e, want);
+                    case EXISTS -> want != null && AnimationStateTracker.geoEntityHasAnimation(e, want);
                 };
                 if (matched == negate) return false;
             }

@@ -94,13 +94,18 @@ public final class StudioAudioPlayer {
         }
         stopInline();
         inlinePath = relPath;
-        // Пробуем сначала мгновенно взять из локального кэша ресурсов клиента или папки scriptcraft/
+        // Пробуем сначала мгновенно взять из кэша ресурсов клиента (на удалённом сервере — только кэш!)
         try {
-            java.nio.file.Path local = com.scriptcraft.ModPaths.root().resolve(relPath);
-            if (!java.nio.file.Files.isRegularFile(local) && relPath.startsWith("resources/assets/")) {
-                local = com.scriptcraft.ModPaths.cache().resolve(relPath.substring("resources/".length()));
+            boolean remote = ClientResources.isRemoteMultiplayer();
+            java.nio.file.Path local = null;
+            if (!remote) {
+                local = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(com.scriptcraft.ModPaths.root(), relPath);
             }
-            if (java.nio.file.Files.isRegularFile(local)) {
+            if (local == null && relPath.toLowerCase(Locale.ROOT).startsWith("resources/assets/")) {
+                String sub = relPath.substring("resources/".length()).toLowerCase(Locale.ROOT);
+                local = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(com.scriptcraft.ModPaths.cache(), sub);
+            }
+            if (local != null && java.nio.file.Files.isRegularFile(local)) {
                 acceptInlineBytes(relPath, java.nio.file.Files.readAllBytes(local));
                 return;
             }
@@ -233,8 +238,9 @@ public final class StudioAudioPlayer {
     public static String deriveSoundId(String rawName) {
         String rel = rawName.startsWith("@") ? rawName.substring(1) : rawName;
         rel = rel.replace('\\', '/');
-        if (rel.startsWith("resources/assets/")) {
-            String rest = rel.substring("resources/assets/".length());
+        String lowRel = rel.toLowerCase(Locale.ROOT);
+        if (lowRel.startsWith("resources/assets/")) {
+            String rest = lowRel.substring("resources/assets/".length());
             int slash = rest.indexOf('/');
             if (slash > 0) {
                 String ns = rest.substring(0, slash);
@@ -242,15 +248,15 @@ public final class StudioAudioPlayer {
                 if (after.startsWith("sounds/")) {
                     after = after.substring("sounds/".length());
                 }
-                if (after.toLowerCase(Locale.ROOT).endsWith(".ogg")) {
+                if (after.endsWith(".ogg")) {
                     after = after.substring(0, after.length() - 4);
                 }
                 return ns + ":" + after;
             }
         }
-        int sl = rel.lastIndexOf('/');
-        String base = sl >= 0 ? rel.substring(sl + 1) : rel;
-        if (base.toLowerCase(Locale.ROOT).endsWith(".ogg")) {
+        int sl = lowRel.lastIndexOf('/');
+        String base = sl >= 0 ? lowRel.substring(sl + 1) : lowRel;
+        if (base.endsWith(".ogg")) {
             base = base.substring(0, base.length() - 4);
         }
         return "scriptcraft:" + base;

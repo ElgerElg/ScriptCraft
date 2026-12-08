@@ -807,12 +807,14 @@ public final class ClientSkinManager {
                         "textures/entity/" + path
                 };
 
-        Path[] roots = {ModPaths.cache(), ModPaths.resources()};
+        Path[] roots = ClientResources.isRemoteMultiplayer()
+                ? new Path[]{ModPaths.cache()}
+                : new Path[]{ModPaths.cache(), ModPaths.resources()};
         for (Path root : roots) {
             for (String cand : candidates) {
                 try {
-                    Path file = root.resolve("assets/" + ns + "/" + cand);
-                    if (Files.isRegularFile(file)) {
+                    Path file = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(root, "assets/" + ns + "/" + cand);
+                    if (file != null && Files.isRegularFile(file)) {
                         return Files.readAllBytes(file);
                     }
                 } catch (Exception ignored) {

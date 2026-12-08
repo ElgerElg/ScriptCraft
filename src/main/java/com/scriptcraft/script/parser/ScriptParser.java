@@ -405,6 +405,9 @@ public final class ScriptParser {
                 parseKeyed(headerLine, ScriptEvent.ITEM_USE_STOP, itemUseFilter(rawRest), body);
                 return;
             }
+            if (tryParseAnimationEventHeader(headerLine, rawRest, rest, body)) {
+                return;
+            }
             // "on join:", "on load:", несколько событий — "on join or load:" (одно тело на все).
             // Сначала проверяем целое имя события (например, "move or turning around"), чтобы не разбить его по "or".
             List<ScriptEvent> list = new ArrayList<>();
@@ -2151,11 +2154,17 @@ public final class ScriptParser {
                     }
                 }
             }
-            ParsedCond animCond = tryParseAnimationCondition(t, i);
-            if (animCond != null) {
-                return animCond;
+            ParsedCond playerAnimCond = tryParsePlayerAnimationCondition(t, i);
+            if (playerAnimCond != null) {
+                return playerAnimCond;
             }
-            TargetParser.ParsedEntity entCond = TargetParser.parseEntity(t, i);
+            ParsedCond geoAnimCond = tryParseGeoAnimationCondition(t, i);
+            if (geoAnimCond != null) {
+                return geoAnimCond;
+            }
+            boolean isTargetedBlock = w0.equals("targeted") && word(t, i + 1).equals("block");
+            boolean isTargetedEntity = w0.equals("targeted") && word(t, i + 1).equals("entity");
+            TargetParser.ParsedEntity entCond = isTargetedBlock ? null : TargetParser.parseEntity(t, i);
             if (entCond != null) {
                 int k = entCond.end();
                 String ek = word(t, k);
@@ -2170,7 +2179,8 @@ public final class ScriptParser {
                         return new ParsedCond(new Condition.Riding(entCond.target(), neg), finish(t, n + 1));
                     }
                     if (st.equals("playing")) {
-                        ParsedAnimArg aa = parseOptionalAnimTag(t, n + 1, false);
+                        // Строго GeckoLib-анимации сущностей: требует ключевое слово 'geo'
+                        ParsedAnimArg aa = parseGeoAnimTag(t, n + 1, false, "entity");
                         if (aa != null) {
                             return new ParsedCond(new Condition.GeoEntityAnimCheck(entCond.target(), aa.nameExpr(), Condition.AnimState.PLAYING, neg),
                                     finish(t, aa.end()));
@@ -2212,14 +2222,15 @@ public final class ScriptParser {
                         neg = true;
                         at++;
                     }
-                    ParsedAnimArg aa = parseOptionalAnimTag(t, at, true);
+                    // Строго GeckoLib-анимации сущностей: требует ключевое слово 'geo'
+                    ParsedAnimArg aa = parseGeoAnimTag(t, at, true, "entity");
                     if (aa != null) {
                         return new ParsedCond(new Condition.GeoEntityAnimCheck(entCond.target(), aa.nameExpr(), Condition.AnimState.EXISTS, neg),
                                 finish(t, aa.end()));
                     }
                 }
             }
-            TargetParser.Parsed target = TargetParser.parse(t, i);
+            TargetParser.Parsed target = (isTargetedBlock || isTargetedEntity) ? null : TargetParser.parse(t, i);
             if (target != null) {
                 ParsedCond state = tryTargetCondition(t, target);
                 if (state != null) {
@@ -2462,7 +2473,7 @@ public final class ScriptParser {
                     && next < t.size() && !t.get(next).quoted()) {
                 String flag = word(t, next);
                 if (flag.equals("playing")) {
-                    ParsedAnimArg aa = parseOptionalAnimTag(t, next + 1, false);
+                    ParsedAnimArg aa = parseGeoAnimTag(t, next + 1, false, "block");
                     if (aa != null) {
                         return new ParsedPredicate(e -> new Condition.GeoBlockAnimCheck(blockLocLeft, aa.nameExpr(), Condition.AnimState.PLAYING, negate), aa.end());
                     }
@@ -2476,7 +2487,7 @@ public final class ScriptParser {
             if (singleLeft instanceof Expression.Property prop && prop.target() != null
                     && (prop.prop() == Expression.Prop.HELD || prop.prop() == Expression.Prop.OFFHAND)
                     && word(t, next).equals("playing")) {
-                ParsedAnimArg aa = parseOptionalAnimTag(t, next + 1, false);
+                ParsedAnimArg aa = parseGeoAnimTag(t, next + 1, false, "item");
                 if (aa != null) {
                     boolean off = prop.prop() == Expression.Prop.OFFHAND;
                     return new ParsedPredicate(e -> new Condition.GeoItemAnimCheck(prop.target(), off, aa.nameExpr(), Condition.AnimState.PLAYING, negate), aa.end());
@@ -2535,7 +2546,7 @@ public final class ScriptParser {
                     ExprParser.Parsed keyP = ExprParser.parse(t, at + 1);
                     return new ParsedPredicate(e -> new Condition.BlockHasData(blockLocLeftHas, keyP.expression(), fNeg), keyP.end());
                 }
-                ParsedAnimArg aa = parseOptionalAnimTag(t, at, true);
+                ParsedAnimArg aa = parseGeoAnimTag(t, at, true, "block");
                 if (aa != null) {
                     return new ParsedPredicate(e -> new Condition.GeoBlockAnimCheck(blockLocLeftHas, aa.nameExpr(), Condition.AnimState.EXISTS, fNeg), aa.end());
                 }
@@ -2552,7 +2563,7 @@ public final class ScriptParser {
                     negate = true;
                     at++;
                 }
-                ParsedAnimArg aa = parseOptionalAnimTag(t, at, true);
+                ParsedAnimArg aa = parseGeoAnimTag(t, at, true, "item");
                 if (aa != null) {
                     boolean off = prop.prop() == Expression.Prop.OFFHAND;
                     final boolean fNeg = negate;
@@ -2845,14 +2856,16 @@ public final class ScriptParser {
                 ParsedCond multi = parseMultiPermission(t, at + 1, target.target(), negate);
                 return new ParsedCond(multi.condition(), finish(t, multi.end()));
             }
-            ParsedAnimArg hasAnim = parseOptionalAnimTag(t, at, true);
-            if (hasAnim != null) {
-                if ("item".equals(hasAnim.kindHint())) {
-                    return new ParsedCond(new Condition.GeoItemAnimCheck(target.target(), hasAnim.offhand(), hasAnim.nameExpr(), Condition.AnimState.EXISTS, negate),
-                            finish(t, hasAnim.end()));
-                }
-                return new ParsedCond(new Condition.PlayerAnimCheck(target.target(), hasAnim.nameExpr(), Condition.AnimState.EXISTS, negate),
-                        finish(t, hasAnim.end()));
+            // Строго PlayerAnimatorAPI (для geo-предметов используется отдельный синтаксис 'geo item animation' / "player's tool has geo animation")
+            ParsedAnimArg hasPlayerAnim = parsePlayerAnimTag(t, at, true);
+            if (hasPlayerAnim != null) {
+                return new ParsedCond(new Condition.PlayerAnimCheck(target.target(), hasPlayerAnim.nameExpr(), Condition.AnimState.EXISTS, negate),
+                        finish(t, hasPlayerAnim.end()));
+            }
+            ParsedAnimArg hasGeoItemAnim = parseGeoAnimTag(t, at, true, "item");
+            if (hasGeoItemAnim != null && "item".equals(hasGeoItemAnim.kindHint())) {
+                return new ParsedCond(new Condition.GeoItemAnimCheck(target.target(), hasGeoItemAnim.offhand(), hasGeoItemAnim.nameExpr(), Condition.AnimState.EXISTS, negate),
+                        finish(t, hasGeoItemAnim.end()));
             }
             if (at >= t.size()) {
                 throw new ParseException("нужно: player has <предмет>");
@@ -2909,14 +2922,17 @@ public final class ScriptParser {
             return new ParsedCond(multi.condition(), finish(t, multi.end()));
         }
         if (s.equals("playing")) {
-            ParsedAnimArg playAnim = parseOptionalAnimTag(t, n + 1, false);
+            // Строго PlayerAnimatorAPI
+            ParsedAnimArg playAnim = parsePlayerAnimTag(t, n + 1, false);
             if (playAnim != null) {
-                if ("item".equals(playAnim.kindHint())) {
-                    return new ParsedCond(new Condition.GeoItemAnimCheck(target.target(), playAnim.offhand(), playAnim.nameExpr(), Condition.AnimState.PLAYING, negate),
-                            finish(t, playAnim.end()));
-                }
                 return new ParsedCond(new Condition.PlayerAnimCheck(target.target(), playAnim.nameExpr(), Condition.AnimState.PLAYING, negate),
                         finish(t, playAnim.end()));
+            }
+            // Явный GeckoLib item-синтаксис: player is playing geo item animation ["<name>"] [in offhand|mainhand]
+            ParsedAnimArg playGeoItem = parseGeoAnimTag(t, n + 1, false, "item");
+            if (playGeoItem != null && "item".equals(playGeoItem.kindHint())) {
+                return new ParsedCond(new Condition.GeoItemAnimCheck(target.target(), playGeoItem.offhand(), playGeoItem.nameExpr(), Condition.AnimState.PLAYING, negate),
+                        finish(t, playGeoItem.end()));
             }
         }
         if (s.equals("in")) {
@@ -3017,20 +3033,68 @@ public final class ScriptParser {
     }
 
     /**
-     * Разбирает "[any] [player|geo|entity|block|item] animation|anim [<имя>] [in offhand|mainhand]".
-     * Если {@code requireName == true}, имя анимации обязательно (для "has animation <id>").
+     * Разбирает тег анимации строго для PlayerAnimatorAPI:
+     * {@code [a|an|any] [player] animation|anim [<id>]}.
+     * Никогда не принимает {@code geo}, {@code entity}, {@code mob}, {@code block}, {@code item}.
      */
     @Nullable
-    private ParsedAnimArg parseOptionalAnimTag(List<Token> t, int at, boolean requireName) throws ParseException {
+    private ParsedAnimArg parsePlayerAnimTag(List<Token> t, int at, boolean requireName) throws ParseException {
         int cur = at;
         if (word(t, cur).equals("a") || word(t, cur).equals("an") || word(t, cur).equals("any")) {
             cur++;
         }
-        String hint = "";
         String cw = word(t, cur);
-        if (cw.equals("player") || cw.equals("geo") || cw.equals("entity") || cw.equals("block") || cw.equals("item")) {
-            hint = cw;
+        if (cw.equals("player")) {
             cur++;
+        } else if (cw.equals("geo") || cw.equals("entity") || cw.equals("mob") || cw.equals("block") || cw.equals("item")) {
+            return null;
+        }
+        if (!word(t, cur).equals("animation") && !word(t, cur).equals("anim")) {
+            return null;
+        }
+        cur++;
+        Expression nameExpr = null;
+        if (cur < t.size() && !isJoin(word(t, cur))) {
+            ExprParser.Parsed np = ExprParser.parseAtom(t, cur);
+            nameExpr = np.expression();
+            cur = np.end();
+        }
+        if (requireName && nameExpr == null) {
+            return null;
+        }
+        return new ParsedAnimArg(nameExpr, "player", false, cur);
+    }
+
+    /**
+     * Разбирает тег анимации строго для GeckoLib (всегда требует ключевое слово {@code geo}!):
+     * {@code [a|an|any] geo [entity|mob|block|item] animation|anim [<name>] [in offhand|mainhand]}.
+     */
+    @Nullable
+    private ParsedAnimArg parseGeoAnimTag(List<Token> t, int at, boolean requireName, String expectedSubKind) throws ParseException {
+        int cur = at;
+        if (word(t, cur).equals("a") || word(t, cur).equals("an") || word(t, cur).equals("any")) {
+            cur++;
+        }
+        if (!word(t, cur).equals("geo")) {
+            return null;
+        }
+        cur++;
+        String subHint = "";
+        String cw = word(t, cur);
+        if (cw.equals("entity") || cw.equals("mob")) {
+            if (!"entity".equals(expectedSubKind) && !expectedSubKind.isEmpty()) return null;
+            subHint = "entity";
+            cur++;
+        } else if (cw.equals("block")) {
+            if (!"block".equals(expectedSubKind) && !expectedSubKind.isEmpty()) return null;
+            subHint = "block";
+            cur++;
+        } else if (cw.equals("item")) {
+            if (!"item".equals(expectedSubKind) && !expectedSubKind.isEmpty()) return null;
+            subHint = "item";
+            cur++;
+        } else if (cw.equals("player")) {
+            return null;
         }
         if (!word(t, cur).equals("animation") && !word(t, cur).equals("anim")) {
             return null;
@@ -3038,7 +3102,8 @@ public final class ScriptParser {
         cur++;
         Expression nameExpr = null;
         if (cur < t.size() && !isJoin(word(t, cur)) && !word(t, cur).equals("in")
-                && !word(t, cur).equals("offhand") && !word(t, cur).equals("mainhand")) {
+                && !word(t, cur).equals("offhand") && !word(t, cur).equals("off-hand")
+                && !word(t, cur).equals("mainhand")) {
             ExprParser.Parsed np = ExprParser.parseAtom(t, cur);
             nameExpr = np.expression();
             cur = np.end();
@@ -3047,33 +3112,69 @@ public final class ScriptParser {
             return null;
         }
         boolean off = false;
-        if (word(t, cur).equals("in") && (word(t, cur + 1).equals("offhand") || word(t, cur + 1).equals("off-hand"))) {
-            off = true;
-            cur += 2;
-        } else if (word(t, cur).equals("offhand") || word(t, cur).equals("off-hand")) {
-            off = true;
-            cur++;
-        } else if (word(t, cur).equals("in") && (word(t, cur + 1).equals("mainhand") || word(t, cur + 1).equals("hand"))) {
-            cur += 2;
-        } else if (word(t, cur).equals("mainhand")) {
-            cur++;
+        if ("item".equals(expectedSubKind) || "item".equals(subHint)) {
+            if (word(t, cur).equals("in") && (word(t, cur + 1).equals("offhand") || word(t, cur + 1).equals("off-hand"))) {
+                off = true;
+                cur += 2;
+            } else if (word(t, cur).equals("offhand") || word(t, cur).equals("off-hand")) {
+                off = true;
+                cur++;
+            } else if (word(t, cur).equals("in") && (word(t, cur + 1).equals("mainhand") || word(t, cur + 1).equals("hand"))) {
+                cur += 2;
+            } else if (word(t, cur).equals("mainhand")) {
+                cur++;
+            }
         }
-        return new ParsedAnimArg(nameExpr, hint, off, cur);
+        return new ParsedAnimArg(nameExpr, subHint.isEmpty() ? "geo" : subHint, off, cur);
+    }
+
+    /** Разбирает хвост состояния анимации: is/has [not] playing|started|finished|ended | exists | does not exist. */
+    @Nullable
+    private static int[] parseAnimStateTail(List<Token> t, int stateIdx, boolean allowExists) {
+        if (stateIdx < 0 || stateIdx >= t.size()) return null;
+        String stHead = word(t, stateIdx);
+        if (allowExists) {
+            if (stHead.equals("exists") && (stateIdx + 1 == t.size() || isJoin(word(t, stateIdx + 1)))) {
+                return new int[]{Condition.AnimState.EXISTS.ordinal(), 0, stateIdx + 1};
+            }
+            if (stHead.equals("does") && word(t, stateIdx + 1).equals("not") && word(t, stateIdx + 2).equals("exist")
+                    && (stateIdx + 3 == t.size() || isJoin(word(t, stateIdx + 3)))) {
+                return new int[]{Condition.AnimState.EXISTS.ordinal(), 1, stateIdx + 3};
+            }
+        }
+        boolean neg = false;
+        int kwIdx = -1;
+        if (stHead.equals("is") || stHead.equals("has")) {
+            neg = word(t, stateIdx + 1).equals("not");
+            kwIdx = neg ? stateIdx + 2 : stateIdx + 1;
+        } else if (stHead.equals("did") && word(t, stateIdx + 1).equals("not")) {
+            neg = true;
+            kwIdx = stateIdx + 2;
+        } else {
+            return null;
+        }
+        String kw = word(t, kwIdx);
+        Condition.AnimState animState = switch (kw) {
+            case "playing", "running", "active" -> Condition.AnimState.PLAYING;
+            case "started", "start", "began", "begun" -> Condition.AnimState.STARTED;
+            case "finished", "finish", "ended", "end", "stopped", "done", "completed" -> Condition.AnimState.FINISHED;
+            default -> null;
+        };
+        if (animState == null) return null;
+        return new int[]{animState.ordinal(), neg ? 1 : 0, kwIdx + 1};
     }
 
     /**
-     * Разбирает анимационные условия, начинающиеся с "[player|geo|entity|block|item] animation ...":
+     * Отдельный синтаксис условий СТРОГО для PlayerAnimatorAPI (без смешивания с GeckoLib):
      * - [player] animation "<id>" exists / does not exist
-     * - [player|geo|entity|block|item] animation ["<id>"] of <субъект> is [not] playing | has [not] started | has [not] finished|ended
+     * - [player] animation ["<id>"] of <player> is [not] playing | has [not] started | has [not] finished|ended
      */
     @Nullable
-    private ParsedCond tryParseAnimationCondition(List<Token> t, int i) throws ParseException {
+    private ParsedCond tryParsePlayerAnimationCondition(List<Token> t, int i) throws ParseException {
         int cur = i;
-        String hint = "";
         String w0 = word(t, cur);
-        if (w0.equals("player") || w0.equals("geo") || w0.equals("entity") || w0.equals("block") || w0.equals("item")) {
+        if (w0.equals("player")) {
             if (word(t, cur + 1).equals("animation") || word(t, cur + 1).equals("anim")) {
-                hint = w0;
                 cur++;
             } else {
                 return null;
@@ -3083,7 +3184,6 @@ public final class ScriptParser {
             return null;
         }
         cur++;
-        // Опциональное имя анимации перед "exists" или "of"
         Expression nameExpr = null;
         if (cur < t.size() && !word(t, cur).equals("of")) {
             ExprParser.Parsed np = ExprParser.parseAtom(t, cur);
@@ -3100,12 +3200,66 @@ public final class ScriptParser {
                 return new ParsedCond(new Condition.PlayerAnimExists(nameExpr, true), cur + 3);
             }
         }
-        // 2) animation ["<id>"] of <субъект> <состояние>
+        // 2) [player] animation ["<id>"] of <player> <state>
         if (!word(t, cur).equals("of")) {
             return null;
         }
         int subjIdx = cur + 1;
-        // Определяем субъект: блок, предмет в руке, сущность или игрок
+        // Отсекаем блоки/сущности — это не PlayerAnimator!
+        if ((word(t, subjIdx).equals("targeted") && (word(t, subjIdx + 1).equals("block") || word(t, subjIdx + 1).equals("entity")))
+                || word(t, subjIdx).equals("block") || word(t, subjIdx).equals("loop-block")
+                || word(t, subjIdx).equals("event-block") || word(t, subjIdx).equals("loop-entity")
+                || word(t, subjIdx).equals("event-entity")) {
+            return null;
+        }
+        TargetParser.Parsed tp = TargetParser.parse(t, subjIdx);
+        if (tp == null) {
+            return null;
+        }
+        int[] tail = parseAnimStateTail(t, tp.end(), false);
+        if (tail == null) {
+            return null;
+        }
+        Condition.AnimState animState = Condition.AnimState.values()[tail[0]];
+        boolean neg = tail[1] != 0;
+        return new ParsedCond(new Condition.PlayerAnimCheck(tp.target(), nameExpr, animState, neg), finish(t, tail[2]));
+    }
+
+    /**
+     * Отдельный синтаксис условий СТРОГО для GeckoLib (мобы/сущности, блоки, предметы):
+     * - geo [entity|mob] animation ["<name>"] of <entity> is [not] playing | has [not] started | has [not] finished|ended | exists
+     * - geo [block] animation ["<name>"] of <targeted block | loop-block | event-block | block at <loc>> is [not] playing | has [not] started | has [not] finished|ended | exists
+     * - geo [item] animation ["<name>"] of <player>'s tool|offhand | of <player> [mainhand|offhand] is [not] playing | has [not] started | has [not] finished|ended | exists
+     */
+    @Nullable
+    private ParsedCond tryParseGeoAnimationCondition(List<Token> t, int i) throws ParseException {
+        if (!word(t, i).equals("geo")) {
+            return null;
+        }
+        int cur = i + 1;
+        String subHint = "";
+        String w1 = word(t, cur);
+        if (w1.equals("entity") || w1.equals("mob")) {
+            subHint = "entity";
+            cur++;
+        } else if (w1.equals("block") || w1.equals("item")) {
+            subHint = w1;
+            cur++;
+        }
+        if (!word(t, cur).equals("animation") && !word(t, cur).equals("anim")) {
+            return null;
+        }
+        cur++;
+        Expression nameExpr = null;
+        if (cur < t.size() && !word(t, cur).equals("of")) {
+            ExprParser.Parsed np = ExprParser.parseAtom(t, cur);
+            nameExpr = np.expression();
+            cur = np.end();
+        }
+        if (!word(t, cur).equals("of")) {
+            return null;
+        }
+        int subjIdx = cur + 1;
         String subjKind = "";
         Expression blockLoc = null;
         Target playerTgt = null;
@@ -3113,29 +3267,38 @@ public final class ScriptParser {
         boolean offhand = false;
         int stateIdx = -1;
 
-        if (word(t, subjIdx).equals("targeted") && word(t, subjIdx + 1).equals("block")) {
-            subjKind = "block";
-            blockLoc = new Expression.Look("loc-block");
-            stateIdx = subjIdx + 2;
-        } else if (word(t, subjIdx).equals("loop-block") || word(t, subjIdx).equals("loop_block") || word(t, subjIdx).equals("%loop-block%")) {
-            subjKind = "block";
-            blockLoc = new Expression.Look("loc-loop-block");
-            stateIdx = subjIdx + 1;
-        } else if (word(t, subjIdx).equals("event-block") || word(t, subjIdx).equals("event_block") || word(t, subjIdx).equals("clicked-block")) {
-            subjKind = "block";
-            blockLoc = new Expression.Look("loc-event-block");
-            stateIdx = subjIdx + 1;
-        } else if ((word(t, subjIdx).equals("clicked") || word(t, subjIdx).equals("event")) && word(t, subjIdx + 1).equals("block")) {
-            subjKind = "block";
-            blockLoc = new Expression.Look("loc-event-block");
-            stateIdx = subjIdx + 2;
-        } else if (word(t, subjIdx).equals("block") && word(t, subjIdx + 1).equals("at")) {
-            ExprParser.Parsed lp = ExprParser.parseAtom(t, subjIdx + 2);
-            subjKind = "block";
-            blockLoc = lp.expression();
-            stateIdx = lp.end();
-        } else {
-            // Проверка "<player>'s tool|offhand" или "held item of <player>"
+        // 1) Блок (если subHint пуст или "block")
+        if (subHint.isEmpty() || "block".equals(subHint)) {
+            if (word(t, subjIdx).equals("targeted") && word(t, subjIdx + 1).equals("block")) {
+                subjKind = "block";
+                blockLoc = new Expression.Look("loc-block");
+                stateIdx = subjIdx + 2;
+            } else if (word(t, subjIdx).equals("loop-block") || word(t, subjIdx).equals("loop_block") || word(t, subjIdx).equals("%loop-block%")) {
+                subjKind = "block";
+                blockLoc = new Expression.Look("loc-loop-block");
+                stateIdx = subjIdx + 1;
+            } else if (word(t, subjIdx).equals("event-block") || word(t, subjIdx).equals("event_block") || word(t, subjIdx).equals("clicked-block")) {
+                subjKind = "block";
+                blockLoc = new Expression.Look("loc-event-block");
+                stateIdx = subjIdx + 1;
+            } else if ((word(t, subjIdx).equals("clicked") || word(t, subjIdx).equals("event")) && word(t, subjIdx + 1).equals("block")) {
+                subjKind = "block";
+                blockLoc = new Expression.Look("loc-event-block");
+                stateIdx = subjIdx + 2;
+            } else if (word(t, subjIdx).equals("block") && word(t, subjIdx + 1).equals("at")) {
+                ExprParser.Parsed lp = ExprParser.parseAtom(t, subjIdx + 2);
+                subjKind = "block";
+                blockLoc = lp.expression();
+                stateIdx = lp.end();
+            } else if ("block".equals(subHint)) {
+                ExprParser.Parsed lp = ExprParser.parseAtom(t, subjIdx);
+                subjKind = "block";
+                blockLoc = lp.expression();
+                stateIdx = lp.end();
+            }
+        }
+        // 2) Предмет в руке (если subHint пуст или "item")
+        if (subjKind.isEmpty() && (subHint.isEmpty() || "item".equals(subHint))) {
             if ((word(t, subjIdx).equals("held") && word(t, subjIdx + 1).equals("item") && word(t, subjIdx + 2).equals("of"))
                     || ((word(t, subjIdx).equals("tool") || word(t, subjIdx).equals("offhand") || word(t, subjIdx).equals("mainhand"))
                     && word(t, subjIdx + 1).equals("of"))) {
@@ -3162,73 +3325,54 @@ public final class ScriptParser {
                     }
                 }
             }
-            if (subjKind.isEmpty() && "item".equals(hint)) {
+            if (subjKind.isEmpty() && "item".equals(subHint)) {
                 TargetParser.Parsed tp = TargetParser.parse(t, subjIdx);
                 if (tp != null) {
                     subjKind = "item";
                     playerTgt = tp.target();
                     stateIdx = tp.end();
-                    if (word(t, stateIdx).equals("offhand") || word(t, stateIdx).equals("off-hand")) {
+                    if (word(t, stateIdx).equals("in") && (word(t, stateIdx + 1).equals("offhand") || word(t, stateIdx + 1).equals("off-hand"))) {
+                        offhand = true;
+                        stateIdx += 2;
+                    } else if (word(t, stateIdx).equals("offhand") || word(t, stateIdx).equals("off-hand")) {
                         offhand = true;
                         stateIdx++;
+                    } else if (word(t, stateIdx).equals("in") && (word(t, stateIdx + 1).equals("mainhand") || word(t, stateIdx + 1).equals("hand"))) {
+                        stateIdx += 2;
                     } else if (word(t, stateIdx).equals("mainhand") || word(t, stateIdx).equals("tool")) {
                         stateIdx++;
                     }
                 }
             }
-            if (subjKind.isEmpty()) {
-                TargetParser.ParsedEntity pe = TargetParser.parseEntity(t, subjIdx);
-                if (pe != null && (!(pe.target() instanceof EntityTarget.Players) || "geo".equals(hint) || "entity".equals(hint))) {
-                    subjKind = "entity";
-                    entityTgt = pe.target();
-                    stateIdx = pe.end();
-                } else {
-                    TargetParser.Parsed tp = TargetParser.parse(t, subjIdx);
-                    if (tp != null) {
-                        subjKind = "player";
-                        playerTgt = tp.target();
-                        stateIdx = tp.end();
-                    }
-                }
+        }
+        // 3) Geo-сущность / моб (если subHint пуст или "entity")
+        if (subjKind.isEmpty() && (subHint.isEmpty() || "entity".equals(subHint))) {
+            int entStart = subjIdx;
+            if (word(t, entStart).equals("entity") || word(t, entStart).equals("mob")) {
+                entStart++;
+            }
+            TargetParser.ParsedEntity pe = TargetParser.parseEntity(t, entStart);
+            if (pe != null) {
+                subjKind = "entity";
+                entityTgt = pe.target();
+                stateIdx = pe.end();
             }
         }
         if (subjKind.isEmpty() || stateIdx < 0 || stateIdx >= t.size()) {
             return null;
         }
-        // Разбор хвоста состояния:
-        // is [not] playing | is [not] started | has [not] started | is [not] finished|ended | has [not] finished|ended
-        String stHead = word(t, stateIdx);
-        boolean neg = false;
-        int kwIdx = -1;
-        if (stHead.equals("is")) {
-            neg = word(t, stateIdx + 1).equals("not");
-            kwIdx = neg ? stateIdx + 2 : stateIdx + 1;
-        } else if (stHead.equals("has")) {
-            neg = word(t, stateIdx + 1).equals("not");
-            kwIdx = neg ? stateIdx + 2 : stateIdx + 1;
-        } else if (stHead.equals("did") && word(t, stateIdx + 1).equals("not")) {
-            neg = true;
-            kwIdx = stateIdx + 2;
-        } else {
+        int[] tail = parseAnimStateTail(t, stateIdx, nameExpr != null);
+        if (tail == null) {
             return null;
         }
-        String kw = word(t, kwIdx);
-        Condition.AnimState animState = switch (kw) {
-            case "playing", "running", "active" -> Condition.AnimState.PLAYING;
-            case "started", "start", "began", "begun" -> Condition.AnimState.STARTED;
-            case "finished", "finish", "ended", "end", "stopped", "done", "completed" -> Condition.AnimState.FINISHED;
-            default -> null;
-        };
-        if (animState == null) {
-            return null;
-        }
+        Condition.AnimState animState = Condition.AnimState.values()[tail[0]];
+        boolean neg = tail[1] != 0;
         Condition cond = switch (subjKind) {
             case "block" -> new Condition.GeoBlockAnimCheck(blockLoc, nameExpr, animState, neg);
             case "item" -> new Condition.GeoItemAnimCheck(playerTgt, offhand, nameExpr, animState, neg);
-            case "entity" -> new Condition.GeoEntityAnimCheck(entityTgt, nameExpr, animState, neg);
-            default -> new Condition.PlayerAnimCheck(playerTgt, nameExpr, animState, neg);
+            default -> new Condition.GeoEntityAnimCheck(entityTgt, nameExpr, animState, neg);
         };
-        return new ParsedCond(cond, finish(t, kwIdx + 1));
+        return new ParsedCond(cond, finish(t, tail[2]));
     }
 
     /** Конец условия игрока: дальше только and/or или конец строки. */
@@ -3557,17 +3701,32 @@ public final class ScriptParser {
         if ((head.equals("play") || head.equals("stop")) && word(t, 1).equals("npc") && word(t, 2).equals("animation")) {
             return parseNpcAnimation(t, head.equals("stop"));
         }
-        if ((head.equals("play") || head.equals("stop")) && word(t, 1).equals("geo") && word(t, 2).equals("animation")) {
-            return parseGeoEntityAnimation(t, head.equals("stop"));
+        if (head.equals("play") || head.equals("stop")) {
+            String w1 = word(t, 1);
+            String w2 = word(t, 2);
+            String w3 = word(t, 3);
+            boolean isStop = head.equals("stop");
+            if (w1.equals("geo") && (w2.equals("animation") || w2.equals("anim"))) {
+                return parseGeoEntityAnimation(t, isStop, 3);
+            }
+            if (w1.equals("geo") && (w2.equals("entity") || w2.equals("mob")) && (w3.equals("animation") || w3.equals("anim"))) {
+                return parseGeoEntityAnimation(t, isStop, 4);
+            }
+            if (w1.equals("geo") && w2.equals("item") && (w3.equals("animation") || w3.equals("anim"))) {
+                return parseGeoItemAnimation(t, isStop, 4);
+            }
+            if (w1.equals("geo") && w2.equals("block") && (w3.equals("animation") || w3.equals("anim"))) {
+                return parseGeoBlockAnimation(t, isStop, 4);
+            }
+            if (w1.equals("item") && (w2.equals("animation") || w2.equals("anim"))) {
+                return parseGeoItemAnimation(t, isStop, 3);
+            }
+            if (w1.equals("block") && (w2.equals("animation") || w2.equals("anim"))) {
+                return parseGeoBlockAnimation(t, isStop, 3);
+            }
         }
         if (head.equals("set") && word(t, 1).equals("geo") && (word(t, 2).equals("texture") || word(t, 2).equals("scale"))) {
             return parseSetGeoProp(t);
-        }
-        if ((head.equals("play") || head.equals("stop")) && word(t, 1).equals("item") && word(t, 2).equals("animation")) {
-            return parseGeoItemAnimation(t, head.equals("stop"));
-        }
-        if ((head.equals("play") || head.equals("stop")) && word(t, 1).equals("block") && word(t, 2).equals("animation")) {
-            return parseGeoBlockAnimation(t, head.equals("stop"));
         }
         if (head.equals("attach") && word(t, 1).equals("prop")) {
             return parseAttachProp(t);
@@ -8070,8 +8229,8 @@ public final class ScriptParser {
                 facingCard[0], facingEnt[0], facingPlc[0]);
     }
 
-    private Action parseGeoEntityAnimation(List<Token> t, boolean stop) throws ParseException {
-        int idx = 3;
+    private Action parseGeoEntityAnimation(List<Token> t, boolean stop, int startIdx) throws ParseException {
+        int idx = startIdx;
         Expression anim = null;
         if (!stop) {
             ExprParser.Parsed ap = ExprParser.parseAtom(t, idx);
@@ -8110,8 +8269,8 @@ public final class ScriptParser {
         return new Effects.GeoEntityControl(prop, ent.target(), val.expression(), 0, null);
     }
 
-    private Action parseGeoItemAnimation(List<Token> t, boolean stop) throws ParseException {
-        int idx = 3;
+    private Action parseGeoItemAnimation(List<Token> t, boolean stop, int startIdx) throws ParseException {
+        int idx = startIdx;
         Expression anim = null;
         if (!stop) {
             ExprParser.Parsed ap = ExprParser.parseAtom(t, idx);
@@ -8165,8 +8324,8 @@ public final class ScriptParser {
         return new Effects.GeoItemAnim(anim, target, offhand, loop, viewMode, speed);
     }
 
-    private Action parseGeoBlockAnimation(List<Token> t, boolean stop) throws ParseException {
-        int idx = 3;
+    private Action parseGeoBlockAnimation(List<Token> t, boolean stop, int startIdx) throws ParseException {
+        int idx = startIdx;
         Expression anim = null;
         if (!stop) {
             ExprParser.Parsed ap = ExprParser.parseAtom(t, idx);
@@ -8185,6 +8344,15 @@ public final class ScriptParser {
         if (word(t, idx).equals("targeted") && word(t, idx + 1).equals("block")) {
             targetedBlock = true;
             idx += 2;
+        } else if (word(t, idx).equals("event-block") || word(t, idx).equals("event_block") || word(t, idx).equals("clicked-block")) {
+            place = new Expression.Look("loc-event-block");
+            idx++;
+        } else if ((word(t, idx).equals("event") || word(t, idx).equals("clicked")) && word(t, idx + 1).equals("block")) {
+            place = new Expression.Look("loc-event-block");
+            idx += 2;
+        } else if (word(t, idx).equals("loop-block") || word(t, idx).equals("loop_block")) {
+            place = new Expression.Look("loc-loop-block");
+            idx++;
         } else if (idx + 2 < t.size() && looksNumericOrVar(t.get(idx)) && looksNumericOrVar(t.get(idx + 1)) && looksNumericOrVar(t.get(idx + 2))) {
             x = expression(t.get(idx));
             y = expression(t.get(idx + 1));
@@ -9658,6 +9826,86 @@ public final class ScriptParser {
             tail = tail.substring(1, tail.length() - 1).strip();
         }
         return tail.isEmpty() ? "*" : tail;
+    }
+
+    /**
+     * Разбирает заголовки событий анимаций (строго раздельно для PlayerAnimatorAPI и GeckoLib):
+     * - on player animation|anim start|finish|end [of "<id>"]:
+     * - on geo entity|mob animation|anim start|finish|end [of "<name>"]:
+     * - on geo block animation|anim start|finish|end [of "<name>"]:
+     * - on geo item animation|anim start|finish|end [of "<name>"]:
+     */
+    private boolean tryParseAnimationEventHeader(Line headerLine, String rawRest, String rest, List<Line> body) {
+        record AnimEventPrefix(String prefix, ScriptEvent event) {}
+        AnimEventPrefix[] table = {
+                new AnimEventPrefix("player animation start", ScriptEvent.PLAYER_ANIM_START),
+                new AnimEventPrefix("player anim start", ScriptEvent.PLAYER_ANIM_START),
+                new AnimEventPrefix("player animation finish", ScriptEvent.PLAYER_ANIM_FINISH),
+                new AnimEventPrefix("player animation end", ScriptEvent.PLAYER_ANIM_FINISH),
+                new AnimEventPrefix("player anim finish", ScriptEvent.PLAYER_ANIM_FINISH),
+                new AnimEventPrefix("player anim end", ScriptEvent.PLAYER_ANIM_FINISH),
+
+                new AnimEventPrefix("geo entity animation start", ScriptEvent.GEO_ENTITY_ANIM_START),
+                new AnimEventPrefix("geo entity anim start", ScriptEvent.GEO_ENTITY_ANIM_START),
+                new AnimEventPrefix("geo mob animation start", ScriptEvent.GEO_ENTITY_ANIM_START),
+                new AnimEventPrefix("geo mob anim start", ScriptEvent.GEO_ENTITY_ANIM_START),
+                new AnimEventPrefix("geo entity animation finish", ScriptEvent.GEO_ENTITY_ANIM_FINISH),
+                new AnimEventPrefix("geo entity animation end", ScriptEvent.GEO_ENTITY_ANIM_FINISH),
+                new AnimEventPrefix("geo entity anim finish", ScriptEvent.GEO_ENTITY_ANIM_FINISH),
+                new AnimEventPrefix("geo entity anim end", ScriptEvent.GEO_ENTITY_ANIM_FINISH),
+                new AnimEventPrefix("geo mob animation finish", ScriptEvent.GEO_ENTITY_ANIM_FINISH),
+                new AnimEventPrefix("geo mob animation end", ScriptEvent.GEO_ENTITY_ANIM_FINISH),
+                new AnimEventPrefix("geo mob anim finish", ScriptEvent.GEO_ENTITY_ANIM_FINISH),
+                new AnimEventPrefix("geo mob anim end", ScriptEvent.GEO_ENTITY_ANIM_FINISH),
+
+                new AnimEventPrefix("geo block animation start", ScriptEvent.GEO_BLOCK_ANIM_START),
+                new AnimEventPrefix("geo block anim start", ScriptEvent.GEO_BLOCK_ANIM_START),
+                new AnimEventPrefix("geo block animation finish", ScriptEvent.GEO_BLOCK_ANIM_FINISH),
+                new AnimEventPrefix("geo block animation end", ScriptEvent.GEO_BLOCK_ANIM_FINISH),
+                new AnimEventPrefix("geo block anim finish", ScriptEvent.GEO_BLOCK_ANIM_FINISH),
+                new AnimEventPrefix("geo block anim end", ScriptEvent.GEO_BLOCK_ANIM_FINISH),
+
+                new AnimEventPrefix("geo item animation start", ScriptEvent.GEO_ITEM_ANIM_START),
+                new AnimEventPrefix("geo item anim start", ScriptEvent.GEO_ITEM_ANIM_START),
+                new AnimEventPrefix("geo item animation finish", ScriptEvent.GEO_ITEM_ANIM_FINISH),
+                new AnimEventPrefix("geo item animation end", ScriptEvent.GEO_ITEM_ANIM_FINISH),
+                new AnimEventPrefix("geo item anim finish", ScriptEvent.GEO_ITEM_ANIM_FINISH),
+                new AnimEventPrefix("geo item anim end", ScriptEvent.GEO_ITEM_ANIM_FINISH)
+        };
+        for (AnimEventPrefix row : table) {
+            if (rest.equals(row.prefix) || rest.startsWith(row.prefix + " ")) {
+                String tail = rawRest.substring(row.prefix.length()).strip();
+                parseKeyed(headerLine, row.event, animEventFilter(tail), body);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String animEventFilter(String rawTail) {
+        String tail = rawTail.strip();
+        String low = tail.toLowerCase(Locale.ROOT);
+        if (low.startsWith("of ")) {
+            tail = tail.substring(3).strip();
+        }
+        if (tail.isEmpty() || tail.equals("*") || tail.equalsIgnoreCase("any")) {
+            return "*";
+        }
+        // Поддержка одного или нескольких имён через запятую / or: "wave", "salute"
+        String[] parts = tail.split("\\s*(?:,|\\bor\\b)\\s*");
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            String clean = p.strip();
+            if ((clean.startsWith("\"") && clean.endsWith("\"") && clean.length() >= 2)
+                    || (clean.startsWith("'") && clean.endsWith("'") && clean.length() >= 2)) {
+                clean = clean.substring(1, clean.length() - 1).strip();
+            }
+            if (!clean.isEmpty()) {
+                if (!sb.isEmpty()) sb.append(',');
+                sb.append(clean);
+            }
+        }
+        return sb.isEmpty() ? "*" : sb.toString();
     }
 
     private String vehicleEventFilter(String rawRest) {

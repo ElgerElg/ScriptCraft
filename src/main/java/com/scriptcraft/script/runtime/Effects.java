@@ -74,9 +74,10 @@ public final class Effects {
         return s.equals("true") || s.equals("yes") || s.equals("on") || s.equals("1");
     }
 
-    /** "speed" -> minecraft:speed, "mymod:x" -> как есть. */
+    /** "speed" -> minecraft:speed, "MyMod:X" -> mymod:x. */
     static ResourceLocation id(String raw) {
-        ResourceLocation rl = ResourceLocation.tryParse(raw.contains(":") ? raw : "minecraft:" + raw);
+        String clean = raw == null ? "" : raw.strip().toLowerCase(java.util.Locale.ROOT);
+        ResourceLocation rl = ResourceLocation.tryParse(clean.contains(":") ? clean : "minecraft:" + clean);
         if (rl == null) {
             throw new ScriptRuntimeException(Messages.get("effect.bad_id", raw));
         }
@@ -411,10 +412,42 @@ public final class Effects {
     }
 
     private static SoundEvent soundEvent(String raw) {
-        ResourceLocation rl = id(raw);
+        String clean = raw == null ? "" : raw.replace('\\', '/').strip().toLowerCase(java.util.Locale.ROOT);
+        if (clean.startsWith("resources/")) {
+            clean = clean.substring("resources/".length());
+        }
+        if (clean.startsWith("assets/")) {
+            clean = clean.substring("assets/".length());
+            int sl = clean.indexOf('/');
+            if (sl > 0) {
+                clean = clean.substring(0, sl) + ":" + clean.substring(sl + 1);
+            }
+        }
+        int colon = clean.indexOf(':');
+        if (colon >= 0) {
+            String ns = clean.substring(0, colon).strip();
+            String p = clean.substring(colon + 1).strip();
+            if (p.startsWith("sounds/")) p = p.substring("sounds/".length());
+            if (p.endsWith(".ogg")) p = p.substring(0, p.length() - 4);
+            clean = ns + ":" + p;
+        } else {
+            if (clean.startsWith("sounds/")) clean = clean.substring("sounds/".length());
+            if (clean.endsWith(".ogg")) clean = clean.substring(0, clean.length() - 4);
+        }
+        ResourceLocation rl = id(clean);
         SoundEvent sound = ForgeRegistries.SOUND_EVENTS.getValue(rl);
         if (sound != null && ForgeRegistries.SOUND_EVENTS.containsKey(rl)) {
             return sound;
+        }
+        // Если namespace не указан (clean без ':'), ищем кастомный .ogg в ресурсах (scriptcraft: или любой namespace)
+        if (!clean.contains(":")) {
+            String foundNs = com.scriptcraft.resources.ResourceIndex.findSoundNamespace(clean);
+            if (foundNs != null) {
+                ResourceLocation customRl = ResourceLocation.tryBuild(foundNs, clean);
+                if (customRl != null) {
+                    return SoundEvent.createVariableRangeEvent(customRl);
+                }
+            }
         }
         // Кастомные звуки из scriptcraft/resources/assets/<ns>/sounds.json + .ogg (любой не-minecraft namespace или любой кастомный путь)
         if (!"minecraft".equals(rl.getNamespace()) || hasCustomSoundResource(rl)) {
@@ -426,13 +459,13 @@ public final class Effects {
     private static boolean hasCustomSoundResource(ResourceLocation rl) {
         String ns = rl.getNamespace();
         String soundsJson = "assets/" + ns + "/sounds.json";
-        if (com.scriptcraft.resources.ResourceIndex.entries().containsKey(soundsJson)) {
+        if (com.scriptcraft.resources.ResourceIndex.containsPathIgnoreCase(soundsJson)) {
             return true;
         }
         String oggDirect = "assets/" + ns + "/sounds/" + rl.getPath() + ".ogg";
         String oggSlash = "assets/" + ns + "/sounds/" + rl.getPath().replace('.', '/') + ".ogg";
-        return com.scriptcraft.resources.ResourceIndex.entries().containsKey(oggDirect)
-                || com.scriptcraft.resources.ResourceIndex.entries().containsKey(oggSlash);
+        return com.scriptcraft.resources.ResourceIndex.containsPathIgnoreCase(oggDirect)
+                || com.scriptcraft.resources.ResourceIndex.containsPathIgnoreCase(oggSlash);
     }
 
     /** stop sound [<id>] for|to <target> */
@@ -2927,7 +2960,7 @@ public final class Effects {
             if (!rawId.contains(":")) {
                 rawId = "minecraft:" + rawId;
             }
-            ResourceLocation rl = ResourceLocation.tryParse(rawId);
+            ResourceLocation rl = ResourceLocation.tryParse(rawId.strip().toLowerCase(java.util.Locale.ROOT));
             if (rl == null) {
                 throw new ScriptRuntimeException("неизвестное зачарование: " + rawId);
             }
@@ -3125,7 +3158,7 @@ public final class Effects {
             }
             List<ServerPlayer> audience = viewers == null ? null : viewers.resolve(ctx);
             for (ServerPlayer subject : animated) {
-                AnimationStateTracker.onPlayerPlay(subject.getUUID(), animId, spd);
+                AnimationStateTracker.onPlayerPlay(subject, animId, spd);
                 com.scriptcraft.network.PlayerAnimPacket pkt = com.scriptcraft.network.PlayerAnimPacket.playWithMode(
                         subject.getUUID(), animId, vm, spd, fade);
                 if (audience != null) {
@@ -3403,14 +3436,8 @@ public final class Effects {
             for (Entity e : target.resolve(ctx)) {
                 if (e instanceof com.scriptcraft.entity.ScriptGeoEntity geo) {
                     switch (op) {
-                        case "play" -> {
-                            geo.playAnimation(txt, loopMode, spd);
-                            AnimationStateTracker.onGeoEntityPlay(geo.getUUID(), geo.getAnimFilePath(), txt, loopMode, spd);
-                        }
-                        case "stop" -> {
-                            geo.stopAnimation();
-                            AnimationStateTracker.onGeoEntityStop(geo.getUUID());
-                        }
+                        case "play" -> geo.playAnimation(txt, loopMode, spd);
+                        case "stop" -> geo.stopAnimation();
                         case "texture" -> geo.setTexturePath(txt);
                         case "scale" -> geo.setGeoScale((float) number(value, ctx));
                         default -> {
@@ -4665,7 +4692,7 @@ public final class Effects {
                         if (!filterRaw.isEmpty()) {
                             if (filterBlock != null && !cur.is(filterBlock)) continue;
                             if (!filterTag.isEmpty()) {
-                                ResourceLocation tl = ResourceLocation.tryParse(filterTag.contains(":") ? filterTag : "minecraft:" + filterTag);
+                                ResourceLocation tl = ResourceLocation.tryParse((filterTag.contains(":") ? filterTag : "minecraft:" + filterTag).toLowerCase(java.util.Locale.ROOT));
                                 if (tl == null || !cur.is(net.minecraft.tags.BlockTags.create(tl))) continue;
                             }
                         }
