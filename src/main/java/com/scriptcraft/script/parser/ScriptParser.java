@@ -1251,8 +1251,13 @@ public final class ScriptParser {
         String permissionMessage = null;
         List<Line> actions = new ArrayList<>();
         int base = body.isEmpty() ? 0 : body.stream().mapToInt(Line::indent).min().orElse(0);
+        boolean inTrigger = false;
         for (Line line : body) {
-            if (line.indent() == base && commandProperty(line.text())) {
+            if (!inTrigger && line.indent() == base && line.text().equalsIgnoreCase("trigger:")) {
+                inTrigger = true;
+                continue;
+            }
+            if (!inTrigger && line.indent() == base && commandProperty(line.text())) {
                 applyCommandProperty(line, name, aliases, arguments);
                 String lowProp = line.text().toLowerCase(Locale.ROOT);
                 if (isPermissionMessageKey(lowProp)) {
@@ -1374,9 +1379,12 @@ public final class ScriptParser {
                 || isPermissionMessageKey(l)
                 || l.startsWith("cooldown:") || l.startsWith("cooldown ")
                 || isCooldownMessageKey(l)
+                || l.startsWith("cooldown bypass:") || l.startsWith("cooldown-bypass:")
+                || l.startsWith("cooldown storage:") || l.startsWith("cooldown-storage:")
                 || l.startsWith("aliases:") || l.startsWith("alias:")
                 || l.startsWith("arguments:") || l.startsWith("argument:")
                 || l.startsWith("executable by:") || l.startsWith("executable:")
+                || l.startsWith("usage:") || l.startsWith("description:") || l.startsWith("prefix:")
                 || isAutoTabCompleteKey(l);
     }
 
@@ -1385,7 +1393,10 @@ public final class ScriptParser {
         String lower = text.toLowerCase(Locale.ROOT);
         int colon = text.indexOf(':');
         String value = colon >= 0 ? text.substring(colon + 1).strip() : "";
-        if (isPermissionMessageKey(lower) || isCooldownMessageKey(lower)) {
+        if (isPermissionMessageKey(lower) || isCooldownMessageKey(lower)
+                || lower.startsWith("usage:") || lower.startsWith("description:") || lower.startsWith("prefix:")
+                || lower.startsWith("cooldown bypass:") || lower.startsWith("cooldown-bypass:")
+                || lower.startsWith("cooldown storage:") || lower.startsWith("cooldown-storage:")) {
             return;
         }
         if (lower.startsWith("cooldown")) {
@@ -1553,12 +1564,38 @@ public final class ScriptParser {
         String text = line.text();
         int colon = text.indexOf(':');
         String value = (colon >= 0 ? text.substring(colon + 1) : "").strip().toLowerCase(Locale.ROOT);
-        return switch (value) {
-            case "players", "player" -> new boolean[]{true, false};
-            case "console" -> new boolean[]{false, true};
-            case "players and console", "console and players", "everyone", "all" -> new boolean[]{true, true};
-            default -> null;
-        };
+        if (value.isEmpty()) {
+            return null;
+        }
+        String norm = value.replaceAll("\\s*(,|\\band\\b|\\bor\\b|&|/)\\s*", ",").strip();
+        boolean allowPlayers = false;
+        boolean allowConsole = false;
+        int matched = 0;
+        for (String part : norm.split(",")) {
+            String p = part.strip();
+            if (p.isEmpty()) {
+                continue;
+            }
+            switch (p) {
+                case "players", "player" -> {
+                    allowPlayers = true;
+                    matched++;
+                }
+                case "console", "server" -> {
+                    allowConsole = true;
+                    matched++;
+                }
+                case "everyone", "all", "both" -> {
+                    allowPlayers = true;
+                    allowConsole = true;
+                    matched++;
+                }
+                default -> {
+                    return null;
+                }
+            }
+        }
+        return matched > 0 ? new boolean[]{allowPlayers, allowConsole} : null;
     }
 
     private List<Action> parseActions(List<Line> body) {
@@ -1580,6 +1617,9 @@ public final class ScriptParser {
             if (line.indent() != baseIndent) {
                 error(line, "неверный отступ");
                 openIf = -1;
+            } else if (lower.equals("trigger:")) {
+                openIf = -1;
+                actions.addAll(parseActions(children));
             } else if (lower.startsWith("if ") && lower.endsWith(":")) {
                 // if <условие>:  + вложенные действия
                 try {
@@ -1725,6 +1765,13 @@ public final class ScriptParser {
                         i = end;
                         continue;
                     }
+                    Actions.LoopInventory invLoop = tryParseInventoryLoop(t, children);
+                    if (invLoop != null) {
+                        actions.add(invLoop);
+                        while (actionLines.size() < actions.size()) actionLines.add(line.number());
+                        i = end;
+                        continue;
+                    }
                     String firstLoopW = word(t, 0);
                     boolean isAllEntitiesLoop = firstLoopW.equals("all") && t.size() >= 2
                             && (word(t, 1).equals("entities") || word(t, 1).equals("mobs")
@@ -1758,7 +1805,8 @@ public final class ScriptParser {
                     error(line, "'else if' без 'if' прямо над ним");
                 } else {
                     try {
-                        int prefix = lower.startsWith("elseif ") ? "elseif ".length() : "else if ".length();
+                        int prefix = lower.startsWith("elif ") ? "elif ".length()
+                                : (lower.startsWith("elseif ") ? "elseif ".length() : "else if ".length());
                         String condText = line.text().substring(prefix, line.text().length() - 1).strip();
                         Actions.If root = (Actions.If) actions.get(openIf);
                         if (!canAttachElse(root)) {
@@ -1821,13 +1869,74 @@ public final class ScriptParser {
     }
 
     /**
+     * Разбирает циклы по инвентарю игрока:
+     * {@code loop player's inventory:}, {@code loop all items in player's inventory:},
+     * {@code loop items in inventory of player:}, {@code loop all slots of player's inventory:}.
+     */
+    @Nullable
+    private Actions.LoopInventory tryParseInventoryLoop(List<Token> t, List<Line> children) throws ParseException {
+        if (t.isEmpty()) {
+            return null;
+        }
+        int cur = 0;
+        boolean includeEmpty = false;
+        boolean sawItemsOrSlots = false;
+        if (word(t, cur).equals("all")) {
+            if (word(t, cur + 1).equals("items") || word(t, cur + 1).equals("slots")) {
+                includeEmpty = word(t, cur + 1).equals("slots");
+                sawItemsOrSlots = true;
+                cur += 2;
+            }
+        } else if (word(t, cur).equals("items") || word(t, cur).equals("slots")) {
+            includeEmpty = word(t, cur).equals("slots");
+            sawItemsOrSlots = true;
+            cur += 1;
+        }
+        if (sawItemsOrSlots) {
+            String prep = word(t, cur);
+            if (!prep.equals("in") && !prep.equals("of") && !prep.equals("from")) {
+                return null;
+            }
+            cur++;
+            // Не перехватываем "loop all items in radius 5 of player" или "loop all items in world overworld"
+            if (word(t, cur).equals("radius") || word(t, cur).equals("world")) {
+                return null;
+            }
+        }
+        if (word(t, cur).equals("the")) {
+            cur++;
+        }
+        Target owner = null;
+        if (word(t, cur).equals("inventory") && word(t, cur + 1).equals("of")) {
+            owner = TargetParser.parseWhole(t, cur + 2, "loop inventory of player:");
+        } else {
+            TargetParser.Parsed poss = TargetParser.parsePossessive(t, cur);
+            if (poss != null && word(t, poss.end()).equals("inventory") && poss.end() + 1 == t.size()) {
+                owner = poss.target();
+            } else if (t.size() >= cur + 2 && word(t, t.size() - 1).equals("inventory")) {
+                TargetParser.Parsed direct = TargetParser.parse(t.subList(0, t.size() - 1), cur);
+                if (direct != null && direct.end() == t.size() - 1) {
+                    owner = direct.target();
+                }
+            }
+        }
+        if (owner == null) {
+            return null;
+        }
+        if (children.isEmpty()) {
+            throw new ParseException("у 'loop' нет вложенных действий");
+        }
+        return new Actions.LoopInventory(owner, includeEmpty, parseActions(children));
+    }
+
+    /**
      * Условие между "if" и двоеточием.
      * Сравнения, is set, проверки игрока (is sneaking, is holding, has, gamemode, world)
      * и связки and / or (and связывается теснее).
      */
     private Condition parseCondition(String text) throws ParseException {
         List<Token> t = expandConditionContractions(Tokenizer.tokenize(text));
-        if (t.size() < 2) {
+        if (t.isEmpty()) {
             throw new ParseException("неполное условие, пример: if {coins::%player%} >= 10:");
         }
         ParsedCond parsed = parseOr(t, 0);
@@ -1840,7 +1949,8 @@ public final class ScriptParser {
     /**
      * Раскрывает разговорные английские сокращения в условиях (не трогая строки в кавычках):
      * doesn't/don't/do not -> does not, isn't/aren't/wasn't/weren't -> is not,
-     * hasn't/haven't -> has not, didn't -> did not, can't/cannot -> can not, are -> is.
+     * hasn't/haven't -> has not, didn't -> did not, can't/cannot -> can not,
+     * are/was/were -> is, have -> has (если не после not).
      * Полные и сокращённые формы работают одинаково.
      */
     private static List<Token> expandConditionContractions(List<Token> raw) {
@@ -1883,7 +1993,12 @@ public final class ScriptParser {
                     out.add(new Token("can", false));
                     out.add(new Token("not", false));
                 }
-                case "are" -> out.add(new Token("is", false));
+                case "are", "was", "were" -> out.add(new Token("is", false));
+                case "have" -> {
+                    boolean afterNot = !out.isEmpty() && !out.get(out.size() - 1).quoted()
+                            && out.get(out.size() - 1).value().equalsIgnoreCase("not");
+                    out.add(afterNot ? tok : new Token("has", false));
+                }
                 default -> out.add(tok);
             }
         }
@@ -1912,6 +2027,32 @@ public final class ScriptParser {
     }
 
     private ParsedCond parsePrimary(List<Token> t, int i) throws ParseException {
+        if (i < t.size() && !t.get(i).quoted() && word(t, i).equals("not") && i + 1 < t.size()) {
+            ParsedCond inner = parsePrimary(t, i + 1);
+            return new ParsedCond(new Condition.Not(inner.condition()), inner.end());
+        }
+        if (i < t.size() && !t.get(i).quoted() && word(t, i).equals("(")) {
+            int close = findMatchingParen(t, i);
+            if (close > i + 1) {
+                String after = word(t, close + 1);
+                boolean afterLooksExpr = isCondOpStart(t, close + 1)
+                        || after.equals("+") || after.equals("-") || after.equals("*")
+                        || after.equals("/") || after.equals("%") || after.equals("^")
+                        || after.equals("parsed") || after.equals("'s")
+                        || after.equals("has") || after.equals("does") || after.equals("is");
+                if (!afterLooksExpr) {
+                    try {
+                        List<Token> inside = t.subList(i + 1, close);
+                        ParsedCond sub = parseOr(inside, 0);
+                        if (sub.end() == inside.size()) {
+                            return new ParsedCond(sub.condition(), close + 1);
+                        }
+                    } catch (ParseException ignored) {
+                        // Выражение в скобках, например (arg-1 parsed as player) is online
+                    }
+                }
+            }
+        }
         if (i < t.size() && !t.get(i).quoted() && t.get(i).value().startsWith("{") && t.get(i).value().endsWith("::*}")) {
             String rawList = t.get(i).value().substring(1, t.get(i).value().length() - 1);
             String w1 = word(t, i + 1);
@@ -1944,15 +2085,17 @@ public final class ScriptParser {
             ExprParser.Parsed g = ExprParser.parse(List.of(t.get(i + 1)), 0);
             int k = i + 2;
             String h = word(t, k);
-            if ((h.equals("has") && word(t, k + 1).equals("permission"))
-                    || (h.equals("does") && word(t, k + 1).equals("not") && word(t, k + 2).equals("have") && word(t, k + 3).equals("permission"))) {
+            if ((h.equals("has") && (word(t, k + 1).equals("permission") || word(t, k + 1).equals("permissions")))
+                    || (h.equals("does") && word(t, k + 1).equals("not") && word(t, k + 2).equals("have")
+                    && (word(t, k + 3).equals("permission") || word(t, k + 3).equals("permissions")))) {
                 boolean neg = h.equals("does");
                 int pAt = neg ? k + 4 : k + 2;
                 if (pAt >= t.size()) {
                     throw new ParseException("нужно: group \"имя\" has permission \"узел\"");
                 }
-                ExprParser.Parsed nodeExpr = ExprParser.parse(List.of(t.get(pAt)), 0);
-                return new ParsedCond(new Condition.GroupPermission(g.expression(), nodeExpr.expression(), neg), finish(t, pAt + 1));
+                ParsedCond multi = parseMultiExprCond(t, pAt, neg,
+                        nodeExpr -> new Condition.GroupPermission(g.expression(), nodeExpr, neg));
+                return new ParsedCond(multi.condition(), finish(t, multi.end()));
             }
         }
         if (i < t.size() && !t.get(i).quoted()) {
@@ -2052,6 +2195,14 @@ public final class ScriptParser {
                     return state;
                 }
             }
+        } else if (i < t.size() && t.get(i).quoted()) {
+            TargetParser.Parsed target = TargetParser.parse(t, i);
+            if (target != null) {
+                ParsedCond state = tryTargetCondition(t, target);
+                if (state != null) {
+                    return state;
+                }
+            }
         }
         ExprParser.Parsed firstLeft = ExprParser.parse(t, i);
         int opAt = firstLeft.end();
@@ -2093,18 +2244,153 @@ public final class ScriptParser {
                 return new ParsedCond(acc, pred.end());
             }
         }
+        if ((opAt == t.size() || isJoin(word(t, opAt))) && isTruthyCandidate(firstLeft.expression())) {
+            return new ParsedCond(new Condition.Truthy(firstLeft.expression()), opAt);
+        }
         ParsedPredicate pred = parseExprPredicate(t, opAt, firstLeft.expression());
         return new ParsedCond(pred.factory().apply(firstLeft.expression()), pred.end());
+    }
+
+    private static boolean isTruthyCandidate(Expression expr) {
+        return expr instanceof Expression.Variable
+                || expr instanceof Expression.Local
+                || expr instanceof Expression.Arg
+                || expr instanceof Expression.Property
+                || (expr instanceof Expression.Literal lit && lit.value() instanceof Boolean);
+    }
+
+    private static int findMatchingParen(List<Token> t, int openIdx) {
+        int depth = 0;
+        for (int k = openIdx; k < t.size(); k++) {
+            String w = word(t, k);
+            if (w.equals("(")) depth++;
+            else if (w.equals(")")) {
+                depth--;
+                if (depth == 0) return k;
+            }
+        }
+        return -1;
     }
 
     private record ParsedPredicate(java.util.function.Function<Expression, Condition> factory, int end) {
     }
 
+    private record MatchedCompare(String op, int next) {
+    }
+
+    /**
+     * Глобальные Skript-алиасы и словесные операторы сравнения:
+     * {@code <=}, {@code =<}, {@code >=}, {@code =>}, {@code !=}, {@code <>}, {@code ==}, {@code =},
+     * {@code [is] [not] smaller|less than or equal [to]}, {@code [is] [not] greater|larger|more than or equal [to]},
+     * {@code [is] [not] smaller|less than}, {@code [is] [not] greater|larger|more than},
+     * {@code [is] [not] at least}, {@code [is] [not] at most}, {@code [is] [not] above|over|below|under},
+     * {@code [is] [not] equal to}, {@code equals}, {@code does not equal}, {@code is [not] >=|<=|>|<|=>|=<}.
+     */
+    @Nullable
+    private static MatchedCompare matchCompareOp(List<Token> t, int pos) {
+        String w0 = word(t, pos);
+        if (w0.isEmpty()) {
+            return null;
+        }
+        // Символьные операторы без 'is'
+        switch (w0) {
+            case ">" -> { return new MatchedCompare(">", pos + 1); }
+            case "<" -> { return new MatchedCompare("<", pos + 1); }
+            case ">=", "=>" -> { return new MatchedCompare(">=", pos + 1); }
+            case "<=", "=<" -> { return new MatchedCompare("<=", pos + 1); }
+            case "=", "==" -> { return new MatchedCompare("is", pos + 1); }
+            case "!=", "<>" -> { return new MatchedCompare("is not", pos + 1); }
+            case "equals" -> { return new MatchedCompare("is", pos + 1); }
+            default -> { }
+        }
+        if (w0.equals("does") && word(t, pos + 1).equals("not")
+                && (word(t, pos + 2).equals("equal") || word(t, pos + 2).equals("equals"))) {
+            int next = word(t, pos + 3).equals("to") ? pos + 4 : pos + 3;
+            return new MatchedCompare("is not", next);
+        }
+        boolean hasIs = w0.equals("is");
+        boolean neg = false;
+        int cur = pos;
+        if (hasIs) {
+            cur = pos + 1;
+            if (word(t, cur).equals("not")) {
+                neg = true;
+                cur++;
+            }
+        } else if (w0.equals("not") && word(t, pos + 1).equals("equal")) {
+            neg = true;
+            cur = pos + 1;
+        }
+        String c0 = word(t, cur);
+        String c1 = word(t, cur + 1);
+        String c2 = word(t, cur + 2);
+        String c3 = word(t, cur + 3);
+        // is [not] >= / => / <= / =< / > / <
+        if (hasIs) {
+            switch (c0) {
+                case ">" -> { return new MatchedCompare(neg ? "<=" : ">", cur + 1); }
+                case "<" -> { return new MatchedCompare(neg ? ">=" : "<", cur + 1); }
+                case ">=", "=>" -> { return new MatchedCompare(neg ? "<" : ">=", cur + 1); }
+                case "<=", "=<" -> { return new MatchedCompare(neg ? ">" : "<=", cur + 1); }
+                case "=", "==" -> { return new MatchedCompare(neg ? "is not" : "is", cur + 1); }
+                case "!=", "<>" -> { return new MatchedCompare(neg ? "is" : "is not", cur + 1); }
+                default -> { }
+            }
+        }
+        // [is] [not] smaller|less than [or equal [to]]
+        if ((c0.equals("smaller") || c0.equals("less")) && c1.equals("than")) {
+            if (c2.equals("or") && (c3.equals("equal") || c3.equals("equals"))) {
+                int end = word(t, cur + 4).equals("to") ? cur + 5 : cur + 4;
+                return new MatchedCompare(neg ? ">" : "<=", end);
+            }
+            return new MatchedCompare(neg ? ">=" : "<", cur + 2);
+        }
+        // [is] [not] greater|larger|more|bigger|higher than [or equal [to]]
+        if ((c0.equals("greater") || c0.equals("larger") || c0.equals("more") || c0.equals("bigger") || c0.equals("higher"))
+                && c1.equals("than")) {
+            if (c2.equals("or") && (c3.equals("equal") || c3.equals("equals"))) {
+                int end = word(t, cur + 4).equals("to") ? cur + 5 : cur + 4;
+                return new MatchedCompare(neg ? "<" : ">=", end);
+            }
+            return new MatchedCompare(neg ? "<=" : ">", cur + 2);
+        }
+        // [is] [not] lower than [or equal [to]]
+        if (c0.equals("lower") && c1.equals("than")) {
+            if (c2.equals("or") && (c3.equals("equal") || c3.equals("equals"))) {
+                int end = word(t, cur + 4).equals("to") ? cur + 5 : cur + 4;
+                return new MatchedCompare(neg ? ">" : "<=", end);
+            }
+            return new MatchedCompare(neg ? ">=" : "<", cur + 2);
+        }
+        // [is] [not] at least / at most
+        if (c0.equals("at") && c1.equals("least")) {
+            return new MatchedCompare(neg ? "<" : ">=", cur + 2);
+        }
+        if (c0.equals("at") && c1.equals("most")) {
+            return new MatchedCompare(neg ? ">" : "<=", cur + 2);
+        }
+        // [is] [not] equal to
+        if ((c0.equals("equal") || c0.equals("equals")) && c1.equals("to")) {
+            return new MatchedCompare(neg ? "is not" : "is", cur + 2);
+        }
+        // is [not] below|under|above|over
+        if (hasIs) {
+            if (c0.equals("below") || c0.equals("under")) {
+                return new MatchedCompare(neg ? ">=" : "<", cur + 1);
+            }
+            if (c0.equals("above") || c0.equals("over")) {
+                return new MatchedCompare(neg ? "<=" : ">", cur + 1);
+            }
+        }
+        return null;
+    }
+
     private static boolean isCondOpStart(List<Token> t, int pos) {
+        if (matchCompareOp(t, pos) != null) {
+            return true;
+        }
         String op = word(t, pos);
-        if (op.equals("is") || op.equals("contains") || op.equals("contain")
-                || op.equals(">") || op.equals("<") || op.equals(">=") || op.equals("<=")
-                || op.equals("=") || op.equals("==") || op.equals("!=")) {
+        if (op.equals("is") || op.equals("contains") || op.equals("contain") || op.equals("exists")) {
             return true;
         }
         if ((op.equals("starts") || op.equals("start") || op.equals("ends") || op.equals("end"))
@@ -2124,6 +2410,19 @@ public final class ScriptParser {
 
     private ParsedPredicate parseExprPredicate(List<Token> t, int opAt, @Nullable Expression singleLeft) throws ParseException {
         String op = word(t, opAt);
+        // Сначала проверяем словесные и символьные операторы сравнения (is smaller than or equal to, >=, =>, <=, =<, is equal to, ...)
+        MatchedCompare matchedCmp = matchCompareOp(t, opAt);
+        if (matchedCmp != null) {
+            String cmp = matchedCmp.op();
+            boolean neg = cmp.equals("is not");
+            List<Expression> rights = new ArrayList<>();
+            List<Boolean> useAnds = new ArrayList<>();
+            int end = collectMultiRight(t, matchedCmp.next(), neg, rights, useAnds);
+            return new ParsedPredicate(e -> combineRight(rights, useAnds, r -> new Condition.Compare(e, cmp, r)), end);
+        }
+        if (op.equals("exists") && (opAt + 1 == t.size() || isJoin(word(t, opAt + 1)))) {
+            return new ParsedPredicate(e -> new Condition.IsSet(e, false), opAt + 1);
+        }
         if (op.equals("is")) {
             boolean negate = word(t, opAt + 1).equals("not");
             int next = negate ? opAt + 2 : opAt + 1;
@@ -2150,6 +2449,16 @@ public final class ScriptParser {
                     boolean off = prop.prop() == Expression.Prop.OFFHAND;
                     return new ParsedPredicate(e -> new Condition.GeoItemAnimCheck(prop.target(), off, aa.nameExpr(), Condition.AnimState.PLAYING, negate), aa.end());
                 }
+            }
+            if (word(t, next).equals("between")) {
+                ExprParser.Parsed lo = ExprParser.parse(t, next + 1);
+                expectWord(t, lo.end(), "and");
+                ExprParser.Parsed hi = ExprParser.parse(t, lo.end() + 1);
+                Expression loE = lo.expression();
+                Expression hiE = hi.expression();
+                return new ParsedPredicate(e -> negate
+                        ? new Condition.Or(new Condition.Compare(e, "<", loE), new Condition.Compare(e, ">", hiE))
+                        : new Condition.And(new Condition.Compare(e, ">=", loE), new Condition.Compare(e, "<=", hiE)), hi.end());
             }
             if (word(t, next).equals("set") && (next + 1 == t.size() || isJoin(word(t, next + 1)))) {
                 return new ParsedPredicate(e -> new Condition.IsSet(e, negate), next + 1);
@@ -2238,6 +2547,9 @@ public final class ScriptParser {
         }
         if (op.equals("does") && word(t, opAt + 1).equals("not")) {
             String verb = word(t, opAt + 2);
+            if (verb.equals("exist") && (opAt + 3 == t.size() || isJoin(word(t, opAt + 3)))) {
+                return new ParsedPredicate(e -> new Condition.IsSet(e, true), opAt + 3);
+            }
             if (verb.equals("contain")) {
                 List<Expression> rights = new ArrayList<>();
                 List<Boolean> useAnds = new ArrayList<>();
@@ -2342,13 +2654,30 @@ public final class ScriptParser {
         if (pos >= t.size()) {
             return false;
         }
+        String w0 = word(t, pos);
+        if (w0.equals("not") && pos + 1 < t.size()) {
+            return true;
+        }
+        if (w0.equals("(")) {
+            int close = findMatchingParen(t, pos);
+            if (close > pos + 1) {
+                try {
+                    List<Token> inside = t.subList(pos + 1, close);
+                    ParsedCond sub = parseOr(inside, 0);
+                    if (sub.end() == inside.size()) {
+                        return true;
+                    }
+                } catch (ParseException ignored) {
+                }
+            }
+        }
         if (!t.get(pos).quoted() && t.get(pos).value().startsWith("{") && t.get(pos).value().endsWith("::*}")) {
             String w1 = word(t, pos + 1);
             if (w1.equals("contains") || w1.equals("does") || w1.equals("has") || w1.equals("is")) {
                 return true;
             }
         }
-        if (!t.get(pos).quoted() && word(t, pos).equals("group") && !word(t, pos + 1).equals("of") && pos + 2 < t.size()) {
+        if (!t.get(pos).quoted() && w0.equals("group") && !word(t, pos + 1).equals("of") && pos + 2 < t.size()) {
             String h = word(t, pos + 2);
             if (h.equals("has") || h.equals("does")) {
                 return true;
@@ -2368,13 +2697,51 @@ public final class ScriptParser {
         }
         try {
             ExprParser.Parsed exp = ExprParser.parse(t, pos);
-            String op = word(t, exp.end());
-            return op.equals("is") || op.equals("contains") || op.equals("starts") || op.equals("ends")
-                    || op.equals("does") || op.equals(">") || op.equals("<") || op.equals(">=")
-                    || op.equals("<=") || op.equals("=") || op.equals("==") || op.equals("!=");
+            if (isCondOpStart(t, exp.end())) {
+                return true;
+            }
+            return false;
         } catch (ParseException e) {
             return false;
         }
+    }
+
+    private static Condition singlePermissionCond(Target target, Token perm, boolean negate) throws ParseException {
+        if (!perm.quoted() && perm.value().matches("[0-4]")) {
+            return new Condition.Permission(target, Integer.parseInt(perm.value()), (Expression) null, negate);
+        }
+        if (perm.quoted() || perm.value().startsWith("{") || perm.value().contains("%")) {
+            return new Condition.Permission(target, 0, expression(perm), negate);
+        }
+        String node = perm.value();
+        if (!node.matches("[A-Za-z0-9_.*-]+")) {
+            throw new ParseException("the permission level is 0-4, or a LuckPerms node",
+                    "уровень прав — число от 0 до 4, либо узел LuckPerms");
+        }
+        return new Condition.Permission(target, 0, expression(perm), negate);
+    }
+
+    private ParsedCond parseMultiPermission(List<Token> t, int start, Target target, boolean negate) throws ParseException {
+        if (start >= t.size()) {
+            throw new ParseException("need: player has permission <0-4 or \"node\">",
+                    "нужно: player has permission <0-4 или \"узел\">");
+        }
+        Condition acc = singlePermissionCond(target, t.get(start), negate);
+        int cur = start + 1;
+        while (cur < t.size()) {
+            String conj = word(t, cur);
+            if (!conj.equals("or") && !conj.equals("and")) {
+                break;
+            }
+            if (cur + 1 >= t.size() || isStandaloneCondition(t, cur + 1)) {
+                break;
+            }
+            Condition next = singlePermissionCond(target, t.get(cur + 1), negate);
+            boolean useAnd = negate || conj.equals("and");
+            acc = useAnd ? new Condition.And(acc, next) : new Condition.Or(acc, next);
+            cur += 2;
+        }
+        return new ParsedCond(acc, cur);
     }
 
     /** player is sneaking / is holding / has item / is in creative / is in world ... или null, если это обычное сравнение. */
@@ -2392,7 +2759,7 @@ public final class ScriptParser {
                 negate = true;
                 at++;
             }
-            if (word(t, at).equals("a") || word(t, at).equals("an") || word(t, at).equals("any")) {
+            if (word(t, at).equals("a") || word(t, at).equals("an") || word(t, at).equals("any") || word(t, at).equals("the")) {
                 at++;
             }
             if (word(t, at).equals("screen") || word(t, at).equals("gui")) {
@@ -2416,25 +2783,9 @@ public final class ScriptParser {
                 }
                 return new ParsedCond(new Condition.ScreenOpen(target.target(), title, negate), finish(t, next));
             }
-            if (word(t, at).equals("permission")) {
-                if (at + 1 >= t.size()) {
-                    throw new ParseException("need: player has permission <0-4 or \"node\">",
-                            "нужно: player has permission <0-4 или \"узел\">");
-                }
-                Token perm = t.get(at + 1);
-                if (!perm.quoted() && perm.value().matches("[0-4]")) {
-                    return new ParsedCond(new Condition.Permission(target.target(), Integer.parseInt(perm.value()), (Expression) null, negate),
-                            finish(t, at + 2));
-                }
-                if (perm.quoted() || perm.value().startsWith("{") || perm.value().contains("%")) {
-                    return new ParsedCond(new Condition.Permission(target.target(), 0, expression(perm), negate), finish(t, at + 2));
-                }
-                String node = perm.value();
-                if (!node.matches("[A-Za-z0-9_.*-]+")) {
-                    throw new ParseException("the permission level is 0-4, or a LuckPerms node",
-                            "уровень прав — число от 0 до 4, либо узел LuckPerms");
-                }
-                return new ParsedCond(new Condition.Permission(target.target(), 0, expression(perm), negate), finish(t, at + 2));
+            if (word(t, at).equals("permission") || word(t, at).equals("permissions")) {
+                ParsedCond multi = parseMultiPermission(t, at + 1, target.target(), negate);
+                return new ParsedCond(multi.condition(), finish(t, multi.end()));
             }
             ParsedAnimArg hasAnim = parseOptionalAnimTag(t, at, true);
             if (hasAnim != null) {
@@ -2448,7 +2799,9 @@ public final class ScriptParser {
             if (at >= t.size()) {
                 throw new ParseException("нужно: player has <предмет>");
             }
-            return new ParsedCond(new Condition.HasItem(target.target(), expression(t.get(at)), negate), finish(t, at + 1));
+            final boolean fNeg = negate;
+            ParsedCond multi = parseMultiExprCond(t, at, fNeg, r -> new Condition.HasItem(target.target(), r, fNeg));
+            return new ParsedCond(multi.condition(), finish(t, multi.end()));
         }
         // player contains <item> / player does not contain <item> / player doesn't contain <item>
         if (!(target.target() instanceof Target.Named)
@@ -2456,13 +2809,15 @@ public final class ScriptParser {
                 || (head.equals("does") && word(t, k + 1).equals("not") && word(t, k + 2).equals("contain")))) {
             boolean negate = head.equals("does");
             int at = negate ? k + 3 : k + 1;
-            if (word(t, at).equals("a") || word(t, at).equals("an") || word(t, at).equals("any")) {
+            if (word(t, at).equals("a") || word(t, at).equals("an") || word(t, at).equals("any") || word(t, at).equals("the")) {
                 at++;
             }
             if (at >= t.size()) {
                 throw new ParseException("нужно: player contains <предмет> / player does not contain <предмет>");
             }
-            return new ParsedCond(new Condition.HasItem(target.target(), expression(t.get(at)), negate), finish(t, at + 1));
+            final boolean fNeg = negate;
+            ParsedCond multi = parseMultiExprCond(t, at, fNeg, r -> new Condition.HasItem(target.target(), r, fNeg));
+            return new ParsedCond(multi.condition(), finish(t, multi.end()));
         }
         if (!head.equals("is")) {
             return null;
@@ -2491,7 +2846,9 @@ public final class ScriptParser {
             if (n + 1 >= t.size()) {
                 throw new ParseException("нужно: player is holding <предмет>");
             }
-            return new ParsedCond(new Condition.Holding(target.target(), expression(t.get(n + 1)), negate), finish(t, n + 2));
+            final boolean fNeg = negate;
+            ParsedCond multi = parseMultiExprCond(t, n + 1, fNeg, r -> new Condition.Holding(target.target(), r, fNeg));
+            return new ParsedCond(multi.condition(), finish(t, multi.end()));
         }
         if (s.equals("playing")) {
             ParsedAnimArg playAnim = parseOptionalAnimTag(t, n + 1, false);
@@ -2527,7 +2884,9 @@ public final class ScriptParser {
                 if (n + 2 >= t.size()) {
                     throw new ParseException("нужно: player is in world overworld");
                 }
-                return new ParsedCond(new Condition.InWorld(target.target(), expression(t.get(n + 2)), negate), finish(t, n + 3));
+                final boolean fNeg = negate;
+                ParsedCond multi = parseMultiExprCond(t, n + 2, fNeg, r -> new Condition.InWorld(target.target(), r, fNeg));
+                return new ParsedCond(multi.condition(), finish(t, multi.end()));
             }
             int modeAt = n + 1;
             if (next.equals("gamemode") || (next.equals("game") && word(t, n + 2).equals("mode"))) {
@@ -2541,12 +2900,47 @@ public final class ScriptParser {
             if (word(t, end).equals("mode")) {
                 end++;
             }
-            return new ParsedCond(new Condition.GameModeIs(target.target(), mode, negate), finish(t, end));
+            Condition acc = new Condition.GameModeIs(target.target(), mode, negate);
+            while (end < t.size() && (word(t, end).equals("or") || word(t, end).equals("and"))) {
+                String conj = word(t, end);
+                GameType nextMode = modeOf(word(t, end + 1));
+                if (nextMode == null) {
+                    break;
+                }
+                end += 2;
+                if (word(t, end).equals("mode")) {
+                    end++;
+                }
+                Condition nextC = new Condition.GameModeIs(target.target(), nextMode, negate);
+                acc = (negate || conj.equals("and")) ? new Condition.And(acc, nextC) : new Condition.Or(acc, nextC);
+            }
+            return new ParsedCond(acc, finish(t, end));
         }
         if (s.equals("on") && word(t, n + 1).equals("fire")) {
             return new ParsedCond(new Condition.State(target.target(), Condition.Check.ON_FIRE, negate), finish(t, n + 2));
         }
-        Condition.Check check = switch (s) {
+        Condition.Check check = checkOf(s);
+        if (check == null) {
+            return null;
+        }
+        Condition acc = new Condition.State(target.target(), check, negate);
+        int cur = n + 1;
+        while (cur < t.size() && (word(t, cur).equals("or") || word(t, cur).equals("and"))) {
+            String conj = word(t, cur);
+            Condition.Check nextChk = checkOf(word(t, cur + 1));
+            if (nextChk == null || isStandaloneCondition(t, cur + 1)) {
+                break;
+            }
+            Condition nextC = new Condition.State(target.target(), nextChk, negate);
+            acc = (negate || conj.equals("and")) ? new Condition.And(acc, nextC) : new Condition.Or(acc, nextC);
+            cur += 2;
+        }
+        return new ParsedCond(acc, finish(t, cur));
+    }
+
+    @Nullable
+    private static Condition.Check checkOf(String s) {
+        return switch (s) {
             case "sneaking", "crouching" -> Condition.Check.SNEAKING;
             case "sprinting" -> Condition.Check.SPRINTING;
             case "flying" -> Condition.Check.FLYING;
@@ -2559,10 +2953,6 @@ public final class ScriptParser {
             case "swimming" -> Condition.Check.SWIMMING;
             default -> null;
         };
-        if (check == null) {
-            return null;
-        }
-        return new ParsedCond(new Condition.State(target.target(), check, negate), finish(t, n + 1));
     }
 
     private record ParsedAnimArg(@Nullable Expression nameExpr, String kindHint, boolean offhand, int end) {
@@ -2793,7 +3183,7 @@ public final class ScriptParser {
         };
     }
 
-    /** every 5 seconds / every minute / every tick / every 10 ticks → тики. */
+    /** every 5 seconds / every minute / every tick / every 10 ticks / every 1 hour → тики. */
     private static int parsePeriod(String rest) throws ParseException {
         List<Token> t = Tokenizer.tokenize(rest);
         if (t.size() == 1) {
@@ -2801,13 +3191,25 @@ public final class ScriptParser {
                 case "tick", "ticks" -> 1;
                 case "second", "seconds", "sec", "secs" -> 20;
                 case "minute", "minutes", "min", "mins" -> 1200;
-                default -> throw new ParseException("нужно: every <число> seconds|minutes|ticks  или  every second|minute|tick");
+                case "hour", "hours", "hr", "hrs" -> 72000;
+                default -> throw new ParseException("нужно: every <число> seconds|minutes|ticks|hours  или  every second|minute|tick|hour");
             };
+        }
+        Long tsMs = com.scriptcraft.script.runtime.ScriptTimespan.parseText(rest);
+        if (tsMs != null) {
+            int ticks = (int) Math.round(tsMs / 50.0);
+            if (ticks < 1) {
+                throw new ParseException("период должен быть хотя бы 1 тик");
+            }
+            if (ticks > 20 * 3600) {
+                throw new ParseException("период 'every' не длиннее часа");
+            }
+            return ticks;
         }
         if (t.size() != 2) {
             throw new ParseException("нужно: every 5 seconds");
         }
-        ExprParser.Parsed amount = ExprParser.parse(t, 0);
+        ExprParser.Parsed amount = ExprParser.parseNoTimespan(t, 0);
         if (amount.end() != 1) {
             throw new ParseException("нужно: every <число> seconds|minutes|ticks");
         }
@@ -2818,7 +3220,8 @@ public final class ScriptParser {
             case "tick", "ticks" -> 1;
             case "second", "seconds", "sec", "secs" -> 20;
             case "minute", "minutes", "min", "mins" -> 1200;
-            default -> throw new ParseException("единица времени: ticks, seconds или minutes");
+            case "hour", "hours", "hr", "hrs" -> 72000;
+            default -> throw new ParseException("единица времени: ticks, seconds, minutes или hours");
         };
         int ticks = (int) Math.round(((Double) lit.value()) * per);
         if (ticks < 1) {
@@ -2830,11 +3233,23 @@ public final class ScriptParser {
         return ticks;
     }
 
-    /** wait 2 seconds / wait 10 ticks / wait 1 minute — приостанавливает выполнение блока. */
+    /** wait 2 seconds / wait 10 ticks / wait 1 minute / wait {timespan} — приостанавливает выполнение блока. */
     private Action parseWait(Line line) throws ParseException {
         List<Token> t = Tokenizer.tokenize(line.text());
         if (t.size() < 2) {
-            throw new ParseException("нужно: wait <число> seconds|ticks|minutes");
+            throw new ParseException("нужно: wait <число> seconds|ticks|minutes  или  wait <timespan>");
+        }
+        // Сначала пробуем полное выражение-timespan (wait 10 seconds, wait 1 minute 30 seconds, wait {_delay})
+        ExprParser.Parsed full = ExprParser.parse(t, 1);
+        if (full.end() == t.size()) {
+            if (full.expression() instanceof Expression.TimespanExpr
+                    || full.expression() instanceof Expression.MathBinary
+                    || full.expression() instanceof Expression.Variable
+                    || full.expression() instanceof Expression.Local
+                    || full.expression() instanceof Expression.Arg
+                    || full.expression() instanceof Expression.ParsedAs) {
+                return new Actions.Wait(full.expression(), 0);
+            }
         }
         String unit = word(t, t.size() - 1);
         int per = switch (unit) {
@@ -2843,7 +3258,7 @@ public final class ScriptParser {
             case "m", "minute", "minutes", "min", "mins" -> 1200;
             default -> throw new ParseException("единица времени: ticks, seconds или minutes");
         };
-        ExprParser.Parsed amount = ExprParser.parse(t, 1);
+        ExprParser.Parsed amount = ExprParser.parseNoTimespan(t, 1);
         if (amount.end() != t.size() - 1) {
             throw new ParseException("нужно: wait <число> seconds|ticks|minutes");
         }
@@ -2908,7 +3323,7 @@ public final class ScriptParser {
             return new Expression.Script();
         }
         String cleanLoop = (w.length() > 2 && w.startsWith("%") && w.endsWith("%")) ? w.substring(1, w.length() - 1) : w;
-        if (cleanLoop.matches("loop-(?:value|index|number|player|world|block|location|entity)(?:-[1-9]\\d*)?")) {
+        if (cleanLoop.matches("loop-(?:value|index|number|player|world|block|location|entity|item|slot)(?:-[1-9]\\d*)?")) {
             return new Expression.EventValue(cleanLoop);
         }
         java.util.regex.Matcher index = java.util.regex.Pattern.compile("arg(?:ument)?-(\\d+)").matcher(w);
@@ -3164,6 +3579,13 @@ public final class ScriptParser {
         if ((head.equals("set") || head.equals("clear") || head.equals("delete")) && word(t, 1).equals("slot")) {
             return head.equals("set") ? SlotSyntax.parseSet(t) : SlotSyntax.parseClear(t);
         }
+        if ((head.equals("set") || head.equals("clear") || head.equals("delete"))
+                && word(t, 1).equals("the") && word(t, 2).equals("slot")) {
+            List<Token> stripped = new ArrayList<>(t.size() - 1);
+            stripped.add(t.get(0));
+            stripped.addAll(t.subList(2, t.size()));
+            return head.equals("set") ? SlotSyntax.parseSet(stripped) : SlotSyntax.parseClear(stripped);
+        }
         Action luck = LuckPermsSyntax.parse(t);
         if (luck != null) {
             return luck;
@@ -3185,14 +3607,60 @@ public final class ScriptParser {
                     }
                     return new Actions.SetEventDamage(dmgVal.expression());
                 }
-                // set {name} to <значение>  (значение может быть выражением: health of player)
+                // set <target>'s helmet|chestplate|leggings|boots|tool|offhand to [N] <item> [named ...] [with lore ...] [with nbt ...]
+                Action equipMod = tryParseSetEquipWithModifiers(t);
+                if (equipMod != null) {
+                    return equipMod;
+                }
+                // set name|lore of {itemVar} to <expr>  /  set {itemVar}'s name|lore to <expr>
+                Action itemVarMut = tryParseMutateItemVar(t);
+                if (itemVarMut != null) {
+                    return itemVarMut;
+                }
+                // set {a} and {b} [and {c}...] to <значение>  (или set {a}, {b} to <значение>)
+                if (t.size() >= 5 && isVariableToken(t.get(1))
+                        && (word(t, 2).equals("and") || isVariableToken(t.get(2)))) {
+                    List<String> varNames = new ArrayList<>();
+                    varNames.add(variableName(t, 1));
+                    int cur = 2;
+                    while (cur < t.size()) {
+                        if (word(t, cur).equals("to") || word(t, cur).equals("=")) {
+                            break;
+                        }
+                        if (word(t, cur).equals("and")) {
+                            cur++;
+                            continue;
+                        }
+                        if (isVariableToken(t.get(cur))) {
+                            varNames.add(variableName(t, cur));
+                            cur++;
+                            continue;
+                        }
+                        break;
+                    }
+                    if (varNames.size() > 1 && (word(t, cur).equals("to") || word(t, cur).equals("="))) {
+                        Expression rhs = parseSetRhsExpression(t, cur + 1);
+                        return new Actions.SetMultiVariables(List.copyOf(varNames), rhs);
+                    }
+                }
+                // set {name} to|= <значение>
                 String name = variableName(t, 1);
-                expectWord(t, 2, "to");
-                ExprParser.Parsed value = ExprParser.parse(t, 3);
-                if (value.end() != t.size()) {
+                if (!word(t, 2).equals("to") && !word(t, 2).equals("=")) {
+                    expectWord(t, 2, "to");
+                }
+                if (t.size() <= 3) {
                     throw new ParseException("нужно: set {имя} to <значение> (текст с пробелами — в кавычках)");
                 }
-                return new Actions.SetVariable(name, value.expression());
+                // set {list::*} to val1, val2, val3  /  set {list::*} to val1 and val2
+                if (name.endsWith("::*")) {
+                    List<Expression> items = parseListRhsValues(t, 3);
+                    if (items.size() == 1) {
+                        return new Actions.SetVariable(name, items.get(0));
+                    }
+                    return new Actions.SetListVariable(name, items);
+                }
+                Expression rhs = parseSetRhsExpression(t, 3);
+                return new Actions.SetVariable(name, rhs);
             }
             case "add", "remove" -> {
                 // remove index <key> from {list::*}
@@ -3213,7 +3681,7 @@ public final class ScriptParser {
                     }
                     return new Actions.RemoveIndex(keyExpr.expression(), variableName(t, fromIdx + 1));
                 }
-                // remove all <значение> from {list::*}
+                // remove all <значение> from {list::*}  или  remove all <предмет> from <цель>
                 if (head.equals("remove") && word(t, 1).equals("all")) {
                     int fromIdx = -1;
                     for (int k = 2; k < t.size(); k++) {
@@ -3222,7 +3690,17 @@ public final class ScriptParser {
                             break;
                         }
                     }
-                    if (fromIdx < 3 || fromIdx + 2 != t.size()) {
+                    if (fromIdx < 3 || fromIdx + 1 >= t.size()) {
+                        throw new ParseException("нужно: remove all <значение> from {список::*}");
+                    }
+                    if (!isVariableToken(t.get(fromIdx + 1))) {
+                        Target tgt = TargetParser.parseWhole(t, fromIdx + 1, "remove all diamond from player");
+                        ExprParser.Parsed itemExpr = ExprParser.parse(t.subList(0, fromIdx), 2);
+                        if (itemExpr.end() == fromIdx) {
+                            return new Effects.RemoveItem(tgt, itemExpr.expression(), null, true);
+                        }
+                    }
+                    if (fromIdx + 2 != t.size()) {
                         throw new ParseException("нужно: remove all <значение> from {список::*}");
                     }
                     ExprParser.Parsed valExpr = ExprParser.parse(t, 2);
@@ -3232,7 +3710,7 @@ public final class ScriptParser {
                     return new Actions.RemoveAllFromList(variableName(t, fromIdx + 1), valExpr.expression());
                 }
                 // add <значение> to {имя} / remove <значение> from {имя}
-                // Слово to/from можно не писать, если последнее — переменная: add targeted block {list::*}
+                // Также remove [N] <предмет> from <цель> (если после from — игрок, а не {переменная})
                 boolean remove = head.equals("remove");
                 String sep = remove ? "from" : "to";
                 int at = -1;
@@ -3240,6 +3718,21 @@ public final class ScriptParser {
                     if (word(t, i).equals(sep)) {
                         at = i;
                         break;
+                    }
+                }
+                if (remove && at >= 2 && at + 1 < t.size() && !isVariableToken(t.get(at + 1))) {
+                    Target tgt = tryParseNonVarPlayerTarget(t, at + 1);
+                    if (tgt != null) {
+                        Expression cnt = null;
+                        int itemIdx = 1;
+                        if (at >= 3 && looksNumericOrVar(t.get(1))) {
+                            cnt = expression(t.get(1));
+                            itemIdx = 2;
+                        }
+                        ExprParser.Parsed itemP = ExprParser.parse(t.subList(0, at), itemIdx);
+                        if (itemP.end() == at) {
+                            return new Effects.RemoveItem(tgt, itemP.expression(), cnt, false);
+                        }
                     }
                 }
                 boolean bare = false;
@@ -3260,6 +3753,17 @@ public final class ScriptParser {
             case "delete", "clear" -> {
                 if (word(t, 0).equals("clear") && t.size() >= 2 && (word(t, 1).equals("hud") || word(t, 1).equals("huds"))) {
                     throw new ParseException("нужно: clear hud [of|for|from <цель>]");
+                }
+                // delete/clear {a} and {b}
+                if (t.size() >= 3 && isVariableToken(t.get(1))
+                        && (word(t, 2).equals("and") || isVariableToken(t.get(2)))) {
+                    List<String> vars = new ArrayList<>();
+                    vars.add(variableName(t, 1));
+                    for (int vi = 2; vi < t.size(); vi++) {
+                        if (word(t, vi).equals("and")) continue;
+                        vars.add(variableName(t, vi));
+                    }
+                    return new Actions.DeleteMultiVariables(List.copyOf(vars));
                 }
                 // delete {name} / clear {list::*}
                 return new Actions.DeleteVariable(variableName(t, 1));
@@ -6117,12 +6621,29 @@ public final class ScriptParser {
     }
 
     private void addTypedArgument(Line line, List<ArgSpec> arguments, boolean optional, String typeName) {
-        com.scriptcraft.script.runtime.ArgType type = com.scriptcraft.script.runtime.ArgType.parse(typeName);
+        String clean = typeName.strip();
+        if (clean.startsWith("<") && clean.endsWith(">") && clean.length() > 2) {
+            clean = clean.substring(1, clean.length() - 1).strip();
+        }
+        // Skript-формат с именем или значением по умолчанию: [mode: text], <text="default">
+        int eqIdx = clean.indexOf('=');
+        if (eqIdx > 0) {
+            clean = clean.substring(0, eqIdx).strip();
+            optional = true;
+        }
+        int colonIdx = clean.indexOf(':');
+        if (colonIdx > 0 && colonIdx + 1 < clean.length()) {
+            String afterColon = clean.substring(colonIdx + 1).strip();
+            if (com.scriptcraft.script.runtime.ArgType.parse(afterColon) != null) {
+                clean = afterColon;
+            }
+        }
+        com.scriptcraft.script.runtime.ArgType type = com.scriptcraft.script.runtime.ArgType.parse(clean);
         if (type == null) {
             error(line, "unknown argument type '" + typeName.strip()
-                            + "' (text, player, offline player, integer, number, boolean, date, world, item)",
+                            + "' (text, player, offline player, integer, number, boolean, date, timespan, world, item)",
                     "неизвестный тип аргумента '" + typeName.strip()
-                            + "' (text, player, offline player, integer, number, boolean, date, world, item)");
+                            + "' (text, player, offline player, integer, number, boolean, date, timespan, world, item)");
         } else if (!arguments.isEmpty() && !arguments.get(arguments.size() - 1).isLiteral()
                 && arguments.get(arguments.size() - 1).optional() && !optional) {
             error(line, "a required argument cannot follow an optional one",
@@ -7023,9 +7544,40 @@ public final class ScriptParser {
         return false;
     }
 
-    /** give <цель> [кол-во] <предмет> [кол-во] [named/with name ...] [with lore ...] [with nbt ...] */
+    /**
+     * give <цель> [кол-во] <предмет> [кол-во] [named/with name ...] [with lore ...] [with nbt ...]
+     * ИЛИ Skript-порядок: give [кол-во] <предмет> [named/with name ...] [with lore ...] [with nbt ...] to <цель>.
+     */
     @Nullable
     private Action parseGiveWithModifiers(List<Token> t) throws ParseException {
+        // Сначала пробуем Skript-порядок "... to <цель>" (берём последнее "to" вне кавычек)
+        int toIdx = -1;
+        for (int k = t.size() - 2; k >= 2; k--) {
+            if (word(t, k).equals("to")) {
+                toIdx = k;
+                break;
+            }
+        }
+        if (toIdx >= 2 && hasItemModifiers(t.subList(0, toIdx))) {
+            TargetParser.Parsed tgt = TargetParser.parse(t, toIdx + 1);
+            if (tgt != null && tgt.end() == t.size()) {
+                int idx = 1;
+                Expression count = null;
+                if (looksNumericOrVar(t.get(idx)) && idx + 1 < toIdx && !SlotSyntax.isModifierStart(t, idx + 1)) {
+                    count = expression(t.get(idx));
+                    idx++;
+                }
+                ExprParser.Parsed itemP = parseItemAtom(t.subList(0, toIdx), idx);
+                Expression itemExpr = itemP.expression();
+                SlotSyntax.ItemModifiers mods = SlotSyntax.parseModifiers(t.subList(0, toIdx), itemP.end());
+                if (mods.end() == toIdx) {
+                    if (itemExpr instanceof Expression.Text txt) {
+                        return new Effects.GiveItem(tgt.target(), txt.raw(), count, mods.name(), mods.lore(), mods.nbt());
+                    }
+                    return new Effects.GiveExpr(tgt.target(), itemExpr, count, mods.name(), mods.lore(), mods.nbt());
+                }
+            }
+        }
         TargetParser.Parsed tp = TargetParser.parse(t, 1);
         if (tp == null) {
             return null;
@@ -7059,6 +7611,183 @@ public final class ScriptParser {
             return new Effects.GiveItem(tp.target(), txt.raw(), count, mods.name(), mods.lore(), mods.nbt());
         }
         return new Effects.GiveExpr(tp.target(), itemExpr, count, mods.name(), mods.lore(), mods.nbt());
+    }
+
+    /** set [the] (<target>'s <слот> | <слот> of <target>) to [N] <предмет> named ... [with lore ...] [with nbt ...] */
+    @Nullable
+    private Action tryParseSetEquipWithModifiers(List<Token> t) throws ParseException {
+        if (!hasItemModifiers(t)) {
+            return null;
+        }
+        int start = word(t, 1).equals("the") ? 2 : 1;
+        String slotKey = null;
+        Target owner = null;
+        int toIdx = -1;
+        // Вариант 1: set <target>'s helmet|chestplate|leggings|boots|tool|offhand to ...
+        TargetParser.Parsed poss = TargetParser.parsePossessive(t, start);
+        if (poss != null) {
+            int p = poss.end();
+            String s1 = word(t, p);
+            String s2 = word(t, p + 1);
+            int afterSlot = -1;
+            if (s1.equals("held") && s2.equals("item")) { slotKey = "hand"; afterSlot = p + 2; }
+            else if (s1.equals("main") && s2.equals("hand")) { slotKey = "hand"; afterSlot = p + 2; }
+            else if (s1.equals("off") && s2.equals("hand")) { slotKey = "offhand"; afterSlot = p + 2; }
+            else if (s1.equals("offhand") && s2.equals("item")) { slotKey = "offhand"; afterSlot = p + 2; }
+            else if (s1.equals("head") && s2.equals("slot")) { slotKey = "helmet"; afterSlot = p + 2; }
+            else if (s1.equals("chest") && s2.equals("slot")) { slotKey = "chestplate"; afterSlot = p + 2; }
+            else if (s1.equals("leg") && s2.equals("slot")) { slotKey = "leggings"; afterSlot = p + 2; }
+            else if (s1.equals("feet") && s2.equals("slot")) { slotKey = "boots"; afterSlot = p + 2; }
+            else if (s1.equals("helmet") || s1.equals("chestplate") || s1.equals("leggings")
+                    || s1.equals("boots") || s1.equals("tool") || s1.equals("mainhand")
+                    || s1.equals("offhand") || s1.equals("off-hand")) {
+                slotKey = s1.equals("tool") || s1.equals("mainhand") ? "hand"
+                        : (s1.equals("off-hand") ? "offhand" : s1);
+                afterSlot = p + 1;
+            }
+            if (slotKey != null && word(t, afterSlot).equals("to")) {
+                owner = poss.target();
+                toIdx = afterSlot;
+            }
+        }
+        // Вариант 2: set helmet|chestplate|leggings|boots|tool|offhand of <target> to ...
+        if (owner == null) {
+            String s1 = word(t, start);
+            String s2 = word(t, start + 1);
+            int ofIdx = -1;
+            if (s1.equals("held") && s2.equals("item")) { slotKey = "hand"; ofIdx = start + 2; }
+            else if (s1.equals("main") && s2.equals("hand")) { slotKey = "hand"; ofIdx = start + 2; }
+            else if (s1.equals("off") && s2.equals("hand")) { slotKey = "offhand"; ofIdx = start + 2; }
+            else if (s1.equals("helmet") || s1.equals("chestplate") || s1.equals("leggings")
+                    || s1.equals("boots") || s1.equals("tool") || s1.equals("mainhand")
+                    || s1.equals("offhand") || s1.equals("off-hand")) {
+                slotKey = s1.equals("tool") || s1.equals("mainhand") ? "hand"
+                        : (s1.equals("off-hand") ? "offhand" : s1);
+                ofIdx = start + 1;
+            }
+            if (slotKey != null && word(t, ofIdx).equals("of")) {
+                TargetParser.Parsed tp = TargetParser.parse(t, ofIdx + 1);
+                if (tp != null && word(t, tp.end()).equals("to")) {
+                    owner = tp.target();
+                    toIdx = tp.end();
+                }
+            }
+        }
+        if (owner == null || toIdx < 0 || toIdx + 1 >= t.size()) {
+            return null;
+        }
+        int idx = toIdx + 1;
+        Expression count = null;
+        if (looksNumericOrVar(t.get(idx)) && idx + 1 < t.size() && !SlotSyntax.isModifierStart(t, idx + 1)) {
+            count = expression(t.get(idx));
+            idx++;
+        }
+        ExprParser.Parsed itemP = parseItemAtom(t, idx);
+        SlotSyntax.ItemModifiers mods = SlotSyntax.parseModifiers(t, itemP.end());
+        if (mods.end() != t.size()) {
+            return null;
+        }
+        return new Effects.SetSlot(new Expression.Literal(slotKey), false, owner, count,
+                itemP.expression(), mods.name(), mods.lore(), mods.nbt());
+    }
+
+    /** set {itemVar}'s name|lore to <expr>  /  set [the] name|lore of {itemVar} to <expr> */
+    @Nullable
+    private Action tryParseMutateItemVar(List<Token> t) throws ParseException {
+        int start = word(t, 1).equals("the") ? 2 : 1;
+        // set {var}'s name|lore to <expr>
+        if (start + 3 < t.size() && isVariableToken(t.get(start)) && word(t, start + 1).equals("'s")) {
+            String field = word(t, start + 2);
+            if ((field.equals("name") || field.equals("lore")) && word(t, start + 3).equals("to")) {
+                ExprParser.Parsed val = ExprParser.parse(t, start + 4);
+                if (val.end() == t.size()) {
+                    return new Effects.MutateItemVar(variableName(t, start), field, val.expression());
+                }
+            }
+        }
+        // set name|lore of {var} to <expr>
+        if (start + 4 < t.size() && (word(t, start).equals("name") || word(t, start).equals("lore"))
+                && word(t, start + 1).equals("of") && isVariableToken(t.get(start + 2))
+                && word(t, start + 3).equals("to")) {
+            ExprParser.Parsed val = ExprParser.parse(t, start + 4);
+            if (val.end() == t.size()) {
+                return new Effects.MutateItemVar(variableName(t, start + 2), word(t, start), val.expression());
+            }
+        }
+        return null;
+    }
+
+    /** Разбирает правую часть {@code set {var} to <значение>}, включая предмет с модификаторами named / with lore / with nbt. */
+    private Expression parseSetRhsExpression(List<Token> t, int start) throws ParseException {
+        if (start >= t.size()) {
+            throw new ParseException("нужно: set {имя} to <значение> (текст с пробелами — в кавычках)");
+        }
+        List<Token> rhs = t.subList(start, t.size());
+        if (hasItemModifiers(rhs)) {
+            int idx = 0;
+            if (looksNumericOrVar(rhs.get(idx)) && idx + 1 < rhs.size() && !SlotSyntax.isModifierStart(rhs, idx + 1)) {
+                idx++;
+            }
+            ExprParser.Parsed itemP = parseItemAtom(rhs, idx);
+            SlotSyntax.ItemModifiers mods = SlotSyntax.parseModifiers(rhs, itemP.end());
+            if (mods.end() == rhs.size()) {
+                return new Expression.DecoratedItem(itemP.expression(), mods.name(), mods.lore(), mods.nbt());
+            }
+        }
+        ExprParser.Parsed value = ExprParser.parse(t, start);
+        if (value.end() != t.size()) {
+            throw new ParseException("нужно: set {имя} to <значение> (текст с пробелами — в кавычках)");
+        }
+        return value.expression();
+    }
+
+    /** Разбирает правую часть {@code set {list::*} to val1, val2 and val3}. */
+    private List<Expression> parseListRhsValues(List<Token> t, int start) throws ParseException {
+        List<Expression> items = new ArrayList<>();
+        int cur = start;
+        while (cur < t.size()) {
+            if (word(t, cur).equals("and") && !items.isEmpty()) {
+                cur++;
+                continue;
+            }
+            ExprParser.Parsed p = ExprParser.parse(t, cur);
+            items.add(p.expression());
+            cur = p.end();
+        }
+        if (items.isEmpty()) {
+            throw new ParseException("нужно: set {список::*} to <значения>");
+        }
+        return List.copyOf(items);
+    }
+
+    /** Цель-игрок после 'from' в {@code remove <item> from <target>}, если это явно игрок (не переменная). */
+    @Nullable
+    private Target tryParseNonVarPlayerTarget(List<Token> t, int start) {
+        if (start >= t.size() || isVariableToken(t.get(start))) {
+            return null;
+        }
+        try {
+            TargetParser.Parsed poss = TargetParser.parsePossessive(t, start);
+            if (poss != null && word(t, poss.end()).equals("inventory") && poss.end() + 1 == t.size()) {
+                return poss.target();
+            }
+            if (word(t, start).equals("inventory") && word(t, start + 1).equals("of")) {
+                return TargetParser.parseWhole(t, start + 2, "remove diamond from inventory of player");
+            }
+            TargetParser.Parsed tp = TargetParser.parse(t, start);
+            if (tp != null && tp.end() == t.size() && !(tp.target() instanceof Target.Named && !looksKnownPlayerRef(t, start))) {
+                return tp.target();
+            }
+        } catch (ParseException ignored) {
+        }
+        return null;
+    }
+
+    private static boolean looksKnownPlayerRef(List<Token> t, int i) {
+        String w = word(t, i);
+        return w.equals("arg-1") || w.equals("arg-2") || w.equals("arg-3") || w.startsWith("arg-") || w.startsWith("argument-")
+                || w.startsWith("loop-") || w.equals("victim") || w.equals("attacker") || w.equals("shooter")
+                || w.equals("clicked") || w.equals("arg") || w.equals("argument") || ScriptParser.localType(w) != null;
     }
 
     /** drop [кол-во] <предмет> [named/with name ...] [with lore ...] [with nbt ...] at <цель|локация> */
@@ -7624,6 +8353,22 @@ public final class ScriptParser {
         // set cape|cloak [of <target>] to <expr>
         if (head.equals("set") && (word(t, 1).equals("cape") || word(t, 1).equals("cloak"))) {
             return parseSkinSimpleSetter("cape", t, 2);
+        }
+
+        // Притяжательные формы: set <target>'s skin|cape|cloak to <expr>
+        if (head.equals("set")) {
+            TargetParser.Parsed poss = TargetParser.parsePossessive(t, 1);
+            if (poss != null) {
+                int p = poss.end();
+                String prop = word(t, p);
+                if (prop.equals("skin") && word(t, p + 1).equals("to") && p + 2 < t.size()) {
+                    return parsePlayerSkinValueAndModifiers(poss.target(), t, p + 2);
+                }
+                if ((prop.equals("cape") || prop.equals("cloak")) && word(t, p + 1).equals("to") && p + 2 < t.size()) {
+                    ExprParser.Parsed val = ExprParser.parse(t, p + 2);
+                    return new Actions.PlayerSkinAction("cape", poss.target(), val.expression(), null, null, null, null, null, null);
+                }
+            }
         }
 
         return null;
@@ -9183,6 +9928,35 @@ public final class ScriptParser {
         }
 
         // 4. Масштаб (scale + visual + hitbox), reach, gravity, step height
+        if (head.equals("set")) {
+            TargetParser.Parsed poss = TargetParser.parsePossessive(t, 1);
+            if (poss != null) {
+                int p = poss.end();
+                String prop = word(t, p);
+                if (prop.equals("scale") && word(t, p + 1).equals("to") && p + 2 < t.size()) {
+                    ExprParser.Parsed val = ExprParser.parse(t, p + 2);
+                    return new Effects.ScaleHitboxAction("scale", new EntityTarget.Players(poss.target()),
+                            val.expression(), null, -1f, -1f, null, null, null);
+                }
+                if (prop.equals("visual") && word(t, p + 1).equals("scale") && word(t, p + 2).equals("to") && p + 3 < t.size()) {
+                    ExprParser.Parsed val = ExprParser.parse(t, p + 3);
+                    return new Effects.ScaleHitboxAction("visual", new EntityTarget.Players(poss.target()),
+                            null, val.expression(), -1f, -1f, null, null, null);
+                }
+                if ((prop.equals("reach") || prop.equals("gravity")) && word(t, p + 1).equals("to") && p + 2 < t.size()) {
+                    ExprParser.Parsed val = ExprParser.parse(t, p + 2);
+                    return new Effects.PhysicsAttrAction(prop, false, new EntityTarget.Players(poss.target()), val.expression());
+                }
+                if (((prop.equals("step") && word(t, p + 1).equals("height") && word(t, p + 2).equals("to"))
+                        || (prop.equals("step_height") && word(t, p + 1).equals("to")))) {
+                    int valStart = prop.equals("step") ? p + 3 : p + 2;
+                    if (valStart < t.size()) {
+                        ExprParser.Parsed val = ExprParser.parse(t, valStart);
+                        return new Effects.PhysicsAttrAction("step_height", false, new EntityTarget.Players(poss.target()), val.expression());
+                    }
+                }
+            }
+        }
         if (head.equals("set") && w1.equals("scale") && w2.equals("of")
                 && !word(t, 3).equals("screen") && !word(t, 3).equals("hud")) {
             return parseSetScaleOrHitbox("scale", t, 3);

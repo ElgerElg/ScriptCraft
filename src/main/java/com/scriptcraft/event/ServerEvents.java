@@ -225,6 +225,7 @@ public final class ServerEvents {
         com.scriptcraft.script.runtime.NpcManager.onServerStopped();
         com.scriptcraft.script.runtime.PropManager.onServerStopped();
         com.scriptcraft.script.runtime.AnimationStateTracker.onServerStopped();
+        com.scriptcraft.script.runtime.Effects.clearCustomNames();
         SNEAK_STATE.clear();
         SPRINT_STATE.clear();
         MOVE_STATE.clear();
@@ -811,6 +812,22 @@ public final class ServerEvents {
             run(ScriptEvent.GAMEMODE_CHANGE, player, event, Map.of(
                     "from", event.getCurrentGameMode().getName(),
                     "gamemode", event.getNewGameMode().getName()));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onNameFormat(PlayerEvent.NameFormat event) {
+        var custom = com.scriptcraft.script.runtime.Effects.customDisplayName(event.getEntity().getUUID());
+        if (custom != null) {
+            event.setDisplayname(custom);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onTabListNameFormat(PlayerEvent.TabListNameFormat event) {
+        var custom = com.scriptcraft.script.runtime.Effects.customTabListName(event.getEntity().getUUID());
+        if (custom != null) {
+            event.setDisplayName(custom);
         }
     }
 

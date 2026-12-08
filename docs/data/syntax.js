@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.3.3",
+  version: "1.3.4",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -645,19 +645,22 @@ on gamemode change:
     syntax: [
       "command /<name>:",
       "command /<name> <word> <type>:",
-      "command /<name> <type> [type]:",
+      "command /<name> <type> [type] [<type>]:",
       "permission: <0-4 | LuckPerms node>",
       "permission message: \"<text>\"",
       "cooldown: <N seconds|minutes|hours|ticks|ms>",
       "cooldown message: \"<text with %remaining time%>\"",
       "aliases: <name>, <name>",
       "arguments: <type>, [type]",
-      "executable by: players | console | players and console",
-      "auto tab complete: true | false"
+      "executable by: players | console | players, console | players and console | both",
+      "usage: /<name> <args>",
+      "description: <text>",
+      "auto tab complete: true | false",
+      "trigger:"
     ],
     desc: {
-      ru: "Объявляет команду сервера. Слово без скобок — подкоманда (`command /bag take <text>:` → `/bag take <текст>`, `%arg-1%` — текст). `<тип>` — аргумент (можно не передавать, тогда `if arg-1 is not set:` сработает внутри команды!), `[тип]` — необязательный. Внутри команды можно обращаться к отправителю через `player` **или алиас `sender`** (работает и для игрока, и для консоли в `send \"...\" to sender`!). Заголовки в теле: `permission: <0-4 | узел>`, `permission message: \"&cНет прав!\"` (отправляется при нехватке прав вместо скрытия команды), `cooldown: 20 seconds` (или `minutes`/`hours`/`ticks`/`ms`), `cooldown message: \"&cЖдите %remaining time%!\"` (доступны `%remaining time%` / `%remaining_seconds%`), `aliases: a, b`, `executable by: players | console | players and console`, `auto tab complete: true | false`. `/sc reload` пересобирает команды без перезапуска сервера.",
-      en: "Declares a server command. A bare word is a subcommand (`command /bag take <text>:` → `/bag take <text>`, `%arg-1%` is the text). `<type>` is a typed argument (if omitted, `if arg-1 is not set:` runs cleanly), `[type]` is optional. Inside a command, you can target the caller with `player` **or the `sender` alias** (works for both players and the server console in `send \"...\" to sender`!). Header options: `permission: <0-4 | node>`, `permission message: \"&cNo permission!\"` (sent to the caller instead of hiding the command), `cooldown: 20 seconds` (or `minutes`/`hours`/`ticks`/`ms`), `cooldown message: \"&cWait %remaining time%!\"` (`%remaining time%` / `%remaining_seconds%` available), `aliases: a, b`, `executable by: players | console | players and console`, `auto tab complete: true | false`. `/sc reload` rebuilds commands without restarting."
+      ru: "Объявляет команду сервера. Слово без скобок — подкоманда (`command /bag take <text>:` → `/bag take <текст>`, `%arg-1%` — текст). `<тип>` — аргумент (можно не передавать, тогда `if arg-1 is not set:` сработает внутри команды!), `[тип]`, `[<тип>]` и `[имя: тип]` — необязательные (включая тип `<timespan>`). Поддерживается как прямой блок действий, так и классический Skript-блок `trigger:` с отступом. Внутри команды можно обращаться к отправителю через `player` **или алиас `sender`** (работает и для игрока, и для консоли в `send \"...\" to sender`!). Заголовки в теле: `permission: <0-4 | узел>`, `permission message: \"&cНет прав!\"`, `cooldown: 20 seconds` (или `minutes`/`hours`/`ticks`/`ms`), `cooldown message: \"&cЖдите %remaining time%!\"`, `aliases: a, b`, `executable by: players | console | players, console | players and console | both`, `usage:`, `description:`, `auto tab complete: true | false`. `/sc reload` пересобирает команды без перезапуска сервера.",
+      en: "Declares a server command. A bare word is a subcommand (`command /bag take <text>:` → `/bag take <text>`, `%arg-1%` is the text). `<type>` is a typed argument (if omitted, `if arg-1 is not set:` runs cleanly), while `[type]`, `[<type>]`, and `[name: type]` are optional (including the `<timespan>` type). Both direct action bodies and classic indented Skript `trigger:` blocks are supported. Inside a command, you can target the caller with `player` **or the `sender` alias** (works for both players and the server console in `send \"...\" to sender`!). Header options: `permission: <0-4 | node>`, `permission message: \"&cNo permission!\"`, `cooldown: 20 seconds` (or `minutes`/`hours`/`ticks`/`ms`), `cooldown message: \"&cWait %remaining time%!\"`, `aliases: a, b`, `executable by: players | console | players, console | players and console | both`, `usage:`, `description:`, `auto tab complete: true | false`. `/sc reload` rebuilds commands without restarting."
     },
     example: `# Простая команда со свободным хвостом %args%
 command /hello:
@@ -2519,15 +2522,14 @@ if "Steve" is not in group "vip":
     name: { ru: "Есть право (у игрока или группы)", en: "Has permission (player or group)" },
     syntax: [
       "<target> has permission <0-4>",
-      "<target> has permission \"<node>\"",
-      "<target> does not have permission <0-4>",
-      "<target> does not have permission \"<node>\"",
-      "group \"<name>\" has permission \"<node>\"",
+      "<target> has [the] permission|permissions \"<node>\" [or|and \"<node2>\" ...]",
+      "<target> does not have permission \"<node>\" [or|and \"<node2>\" ...]",
+      "group \"<name>\" has permission \"<node>\" [or|and \"<node2>\"]",
       "group \"<name>\" does not have permission \"<node>\""
     ],
     desc: {
-      ru: "Число 0–4 — ванильный уровень (2 — оператор). Строка — узел прав, например `scriptcraft.shop`. Внутри кавычек работают любые плейсхолдеры и переменные (например `if loop-value-1 has permission \"alreadyhasrole.%loop-value-2%\":`). Проверяется через LuckPerms (мод или плагин) как для игроков, так и для групп (`group \"vip\" has permission \"...\"`). Поддерживаются также сокращения `doesn't have permission` и `hasn't permission`.",
-      en: "A number 0–4 is the vanilla level (2 is operator). A string is a permission node, e.g. `scriptcraft.shop`. Quoted nodes support any placeholders and variables (e.g. `if loop-value-1 has permission \"alreadyhasrole.%loop-value-2%\":`). Checked via LuckPerms (mod or plugin) for both players and groups (`group \"vip\" has permission \"...\"`). Contractions `doesn't have permission` and `hasn't permission` also work."
+      ru: "Число 0–4 — ванильный уровень (2 — оператор). Строка — узел прав, например `scriptcraft.shop`. Внутри кавычек работают любые плейсхолдеры и переменные (`if loop-value-1 has permission \"alreadyhasrole.%loop-value-2%\":`), а также перечисление нескольких прав через `or` / `and` (`if player has permission \"role.rp\" or \"role.nonrp\":`, `if player doesn't have permission \"a\" or \"b\":`). Проверяется через LuckPerms (мод или плагин) как для игроков, так и для групп (`group \"vip\" has permission \"...\"`). Поддерживаются также сокращения `doesn't have permission`, `hasn't permission` и артикль `has the permission`.",
+      en: "A number 0–4 is the vanilla level (2 is operator). A string is a permission node, e.g. `scriptcraft.shop`. Quoted nodes support any placeholders and variables (`if loop-value-1 has permission \"alreadyhasrole.%loop-value-2%\":`) as well as chained `or` / `and` lists (`if player has permission \"role.rp\" or \"role.nonrp\":`, `if player doesn't have permission \"a\" or \"b\":`). Checked via LuckPerms (mod or plugin) for both players and groups (`group \"vip\" has permission \"...\"`). Contractions `doesn't have permission`, `hasn't permission`, and the optional article `has the permission` also work."
     },
     example: `# Проверка права игрока (LuckPerms или уровень OP 0-4)
 if player has permission "scriptcraft.shop":
@@ -5732,11 +5734,12 @@ command /offnote <offline player> <text>:
     syntax: [
       "<expression> parsed as player",
       "<expression> parsed as offline player",
+      "<expression> parsed as timespan | duration | time span",
       "<expression> parsed as integer | number | boolean | text | item | block | world"
     ],
     desc: {
-      ru: "Преобразует текстовое выражение (например, `arg-1` типа `<text>` или переменную `{input}`) в нужный игровой тип. Если преобразование невозможно — возвращает `<none>` (`is not set`), поэтому результат легко проверять через `if ... is set:`!\n• **`parsed as player`** (`online player`): ищет игрока **в сети** по нику или UUID. Если игрок онлайн — его сразу можно использовать как цель в любых эффектах и условиях (`heal arg-1 parsed as player`, `send \"Привет!\" to (arg-1 parsed as player)`, `if arg-1 parsed as player has permission \"vip\":`). Если игрока нет на сервере — вернёт `<none>`.\n• **`parsed as offline player`**: распознаёт профиль оффлайн-игрока (из `usercache.json` или валидный ник Minecraft), позволяя узнавать `uuid of (arg-1 parsed as offline player)`, проверять бан (`is banned`) или выдавать группы/права LuckPerms оффлайн.\n• **`parsed as integer` / `number` / `boolean` / `item` / `block` / `world`**: безопасно проверяет и приводит строку к целому/дробному числу, логическому значению, существующему предмету, блоку или загруженному миру сервера.",
-      en: "Parses a text value (such as a `<text>` command argument `arg-1` or `{input}` variable) into a target type, returning `<none>` (`is not set`) if invalid.\n• **`parsed as player`** (`online player`): resolves an **online** player by name or UUID. Works directly as a target in effects and conditions (`heal arg-1 parsed as player`, `if arg-1 parsed as player has permission \"vip\":`). Returns `<none>` if the player is offline.\n• **`parsed as offline player`**: resolves an offline/known player profile (`usercache.json` or valid MC username), supporting `uuid of (arg-1 parsed as offline player)`, `is banned`, and offline LuckPerms actions.\n• **`parsed as integer` / `number` / `boolean` / `item` / `block` / `world`**: safely validates and converts strings into numbers, booleans, registered items/blocks, or loaded dimensions."
+      ru: "Преобразует текстовое выражение (например, `arg-1` типа `<text>` или переменную `{input}`) в нужный игровой тип. Если преобразование невозможно — возвращает `<none>` (`is not set`), поэтому результат легко проверять через `if ... is set:`!\n• **`parsed as player`** (`online player`): ищет игрока **в сети** по нику или UUID. Если игрок онлайн — его сразу можно использовать как цель в любых эффектах и условиях (`heal arg-1 parsed as player`, `send \"Привет!\" to (arg-1 parsed as player)`, `if arg-1 parsed as player has permission \"vip\":`). Если игрока нет на сервере — вернёт `<none>`.\n• **`parsed as offline player`**: распознаёт профиль оффлайн-игрока (из `usercache.json` или валидный ник Minecraft), позволяя узнавать `uuid of (arg-1 parsed as offline player)`, проверять бан (`is banned`) или выдавать группы/права LuckPerms оффлайн.\n• **`parsed as timespan`** (`duration`, `time span`, **v1.3.4**): разбирает длительность вроде `\"10m\"`, `\"1d 2h 30m\"`, `\"30 seconds\"`, `\"40 ticks\"`, `\"1 minute and 30 seconds\"` в объект интервала времени (поддерживает `add`/`remove`, сравнения `<= 0 seconds`, `wait {_t}` и читаемый вывод в чат!).\n• **`parsed as integer` / `number` / `boolean` / `item` / `block` / `world`**: безопасно проверяет и приводит строку к целому/дробному числу, логическому значению, существующему предмету, блоку или загруженному миру сервера.",
+      en: "Parses a text value (such as a `<text>` command argument `arg-1` or `{input}` variable) into a target type, returning `<none>` (`is not set`) if invalid.\n• **`parsed as player`** (`online player`): resolves an **online** player by name or UUID. Works directly as a target in effects and conditions (`heal arg-1 parsed as player`, `if arg-1 parsed as player has permission \"vip\":`). Returns `<none>` if the player is offline.\n• **`parsed as offline player`**: resolves an offline/known player profile (`usercache.json` or valid MC username), supporting `uuid of (arg-1 parsed as offline player)`, `is banned`, and offline LuckPerms actions.\n• **`parsed as timespan`** (`duration`, `time span`, **v1.3.4**): parses durations like `\"10m\"`, `\"1d 2h 30m\"`, `\"30 seconds\"`, `\"40 ticks\"`, or `\"1 minute and 30 seconds\"` into a timespan value supporting `add`/`remove`, comparisons like `<= 0 seconds`, `wait {_t}`, and human-readable chat output.\n• **`parsed as integer` / `number` / `boolean` / `item` / `block` / `world`**: safely validates and converts strings into numbers, booleans, registered items/blocks, or loaded dimensions."
     },
     example: `command /manage <text> [text]:
 	permission: 2
@@ -7463,6 +7466,193 @@ command /checkgeo:
 		send "&7Reload still in progress..." to player`
     },
     since: "1.3.3", related: ["eff-player-animation","eff-geo-entity","eff-geo-item-block","studio-anim-editor"]
+  },
+  {
+    id: "expr-timespan", category: "expressions",
+    name: {
+      ru: "Интервалы времени (timespan), парсинг и таймеры",
+      en: "Timespans (timespan), Parsing & Duration Math"
+    },
+    syntax: [
+      "<expression> parsed as timespan | duration | time span",
+      "<number> ticks|seconds|minutes|hours|days|weeks|months|years",
+      "1 day 2 hours 30 minutes   |   a second | a minute | an hour | a day",
+      "<timespan> from now   |   <timespan> ago   |   difference between <A> and <B>",
+      "add <timespan> to {var}   |   remove <timespan> from {var}",
+      "wait <timespan>   |   every 1 hour:   |   command /cmd <timespan>:"
+    ],
+    desc: {
+      ru: "Полноценная поддержка типа `timespan` в стиле Skript (**v1.3.4**):\n• **Парсинг из текста (`parsed as timespan` / `duration` / `time span`):** понимает `\"10s\"`, `\"5m\"`, `\"2h\"`, `\"7d\"`, `\"40 ticks\"`, `\"1d 2h 30m 15s\"`, `\"1 minute and 30 seconds\"`, `\"5 мин\"` и др. Если строка неверная — вернёт `<none>` (`is not set`).\n• **Литералы длительности прямо в коде:** `set {timer::%player%} to 10 minutes`, `set {_t} to 1 day 2 hours`, `remove 1 second from {timer::%loop-index%}`, `if {timer::%loop-index%} is smaller than or equal to 0 seconds:`.\n• **Относительное время и разница:** `5 minutes from now`, `30 seconds ago`, `difference between {last} and now`.\n• **Красивый вывод и хранение:** сохраняется в `variables.json` между перезапусками, в чате выводится читаемо (`\"9 minutes 59 seconds\"`), а в числах и сравнениях автоматически работает в секундах (`{t} <= 0 seconds`, `{t} <= 0`, `wait {_t}`, `add group \"vip\" to player for {_t}`).",
+      en: "Full Skript-compatible `timespan` type support (**v1.3.4**):\n• **Text parsing (`parsed as timespan` / `duration` / `time span`):** understands `\"10s\"`, `\"5m\"`, `\"2h\"`, `\"7d\"`, `\"40 ticks\"`, `\"1d 2h 30m 15s\"`, `\"1 minute and 30 seconds\"`, etc. Returns `<none>` (`is not set`) for invalid inputs.\n• **Inline duration literals:** `set {timer::%player%} to 10 minutes`, `set {_t} to 1 day 2 hours`, `remove 1 second from {timer::%loop-index%}`, `if {timer::%loop-index%} is smaller than or equal to 0 seconds:`.\n• **Relative timestamps & differences:** `5 minutes from now`, `30 seconds ago`, `difference between {last} and now`.\n• **Human-readable display & persistence:** persists cleanly in `variables.json`, formats nicely in chat (`\"9 minutes 59 seconds\"`), and evaluates numerically in seconds for math, comparisons (`{t} <= 0 seconds`), `wait {_t}`, and LuckPerms durations (`for {_t}`)."
+    },
+    example: {
+      ru: `# Временная роль с обратным отсчётом в timespan
+command /temprole <player> <text> <text>:
+	executable by: players, console
+	permission: roles.admin
+	trigger:
+		set {_dur} to arg-3 parsed as timespan
+		if {_dur} is not set:
+			send "&cНеверная длительность! Пример: 10m, 2h, 1d 30m" to sender
+			stop
+		set {role::timer::%arg-1%} to {_dur}
+		set {role::name::%arg-1%} to arg-2
+		send "&aРоль %arg-2% выдана %arg-1% на %{_dur}%" to sender
+
+every 1 second:
+	loop {role::timer::*}:
+		remove 1 second from {role::timer::%loop-index%}
+		if {role::timer::%loop-index%} is smaller than or equal to 0 seconds:
+			delete {role::timer::%loop-index%}
+			delete {role::name::%loop-index%}`,
+      en: `# Temporary role with a countdown timespan
+command /temprole <player> <text> <text>:
+	executable by: players, console
+	permission: roles.admin
+	trigger:
+		set {_dur} to arg-3 parsed as timespan
+		if {_dur} is not set:
+			send "&cInvalid duration! Example: 10m, 2h, 1d 30m" to sender
+			stop
+		set {role::timer::%arg-1%} to {_dur}
+		set {role::name::%arg-1%} to arg-2
+		send "&aGranted role %arg-2% to %arg-1% for %{_dur}%" to sender
+
+every 1 second:
+	loop {role::timer::*}:
+		remove 1 second from {role::timer::%loop-index%}
+		if {role::timer::%loop-index%} is smaller than or equal to 0 seconds:
+			delete {role::timer::%loop-index%}
+			delete {role::name::%loop-index%}`
+    },
+    since: "1.3.4", related: ["expr-parsed-as","struct-every","struct-wait","cond-natural-aliases"]
+  },
+  {
+    id: "cond-natural-aliases", category: "conditions",
+    name: {
+      ru: "Глобальные алиасы сравнений, скобки, not и мульти-проверки",
+      en: "Global Comparison Aliases, Parentheses, not & Multi-Checks"
+    },
+    syntax: [
+      "<A> [is] [not] smaller|less|lower than [or equal [to]] <B>   (< , <=)",
+      "<A> [is] [not] greater|larger|more|bigger|higher than [or equal [to]] <B>   (> , >=)",
+      "<A> [is] [not] at least | at most | above | over | below | under <B>",
+      "<A> => <B>   |   <A> =< <B>   |   <A> <> <B>   |   <A> [is] [not] equal to <B>   |   <A> equals <B>",
+      "<A> is [not] between <min> and <max>   |   {var} exists   |   {var} does not exist",
+      "if not <condition>:   |   if (<cond1> or <cond2>) and <cond3>:   |   if {flag}:",
+      "if player has permission \"a\" or \"b\":   |   if player is in creative or spectator:"
+    ],
+    desc: {
+      ru: "Глобальные Skript-алиасы и естественные сравнения во всех условиях (**v1.3.4**):\n• **Словесные сравнения и символы:** `smaller/less than or equal [to]` (`<=`, `=<`, `at most`), `greater/larger/more than or equal [to]` (`>=`, `=>`, `at least`), `smaller/less than` (`<`, `below`, `under`), `greater/larger/more than` (`>`, `above`, `over`), `is [not] equal to` / `equals` / `does not equal` / `<>` (`is` / `is not`). Поддерживаются и отрицания вроде `is not smaller than` (`>=`).\n• **Диапазон и существование:** `if {lvl} is between 1 and 10:`, `if {lvl} is not between 5 and 15:`, `if {var} exists:`, `if {var} does not exist:`.\n• **Скобки, отрицание `not` и булевые флаги:** `if ({a} is 1 or {b} is 2) and {c} => 10:`, `if not player is op:`, `if {enabled}:`.\n• **Перечисления через `or` / `and` в проверках цели:** `player has permission \"a\" or \"b\" or \"c\"`, `player doesn't have permission \"a\" or \"b\"`, `group \"vip\" has permission \"a\" or \"b\"`, `player has diamond or emerald`, `player is holding diamond_sword or iron_sword`, `player is in world \"overworld\" or \"lobby\"`, `player is in creative or spectator`, `player is sneaking or sprinting`.\n• Также исправлен алиас `elif <условие>:` в цепочках `if / else if / elif / else`.",
+      en: "Global Skript-style natural comparison aliases and enhanced conditions (**v1.3.4**):\n• **Natural & symbolic comparisons:** `smaller/less than or equal [to]` (`<=`, `=<`, `at most`), `greater/larger/more than or equal [to]` (`>=`, `=>`, `at least`), `smaller/less than` (`<`, `below`, `under`), `greater/larger/more than` (`>`, `above`, `over`), `is [not] equal to` / `equals` / `does not equal` / `<>` (`is` / `is not`), including negated forms like `is not smaller than` (`>=`).\n• **Ranges & existence:** `if {lvl} is between 1 and 10:`, `if {lvl} is not between 5 and 15:`, `if {var} exists:`, `if {var} does not exist:`.\n• **Parentheses, `not` prefix & boolean flags:** `if ({a} is 1 or {b} is 2) and {c} => 10:`, `if not player is op:`, `if {enabled}:`.\n• **Chained `or` / `and` target checks:** `player has permission \"a\" or \"b\" or \"c\"`, `player doesn't have permission \"a\" or \"b\"`, `group \"vip\" has permission \"a\" or \"b\"`, `player has diamond or emerald`, `player is holding diamond_sword or iron_sword`, `player is in world \"overworld\" or \"lobby\"`, `player is in creative or spectator`, `player is sneaking or sprinting`.\n• Also fixes `elif <condition>:` in `if / else if / elif / else` chains."
+    },
+    example: {
+      ru: `command /checkrole:
+	trigger:
+		if player has permission "alreadyhasrole.rp" or "alreadyhasrole.nonrp":
+			send "&eУ вас уже есть активная роль!" to player
+			stop
+		if ({level::%player%} is greater than or equal to 5 or player is op) and {ban::%player%} does not exist:
+			if {score::%player%} is between 10 and 100:
+				send "&aДопуск одобрен!" to player
+		elif {coins::%player%} => 500:
+			send "&6Можно открыть за монеты!" to player`,
+      en: `command /checkrole:
+	trigger:
+		if player has permission "alreadyhasrole.rp" or "alreadyhasrole.nonrp":
+			send "&eYou already have an active role!" to player
+			stop
+		if ({level::%player%} is greater than or equal to 5 or player is op) and {ban::%player%} does not exist:
+			if {score::%player%} is between 10 and 100:
+				send "&aAccess granted!" to player
+		elif {coins::%player%} => 500:
+			send "&6Can be unlocked with coins!" to player`
+    },
+    since: "1.3.4", related: ["cond-compare","cond-shorthands","cond-permission","expr-timespan"]
+  },
+  {
+    id: "struct-loop-inventory", category: "structures",
+    name: {
+      ru: "Цикл по инвентарю игрока (loop inventory, loop-item, loop-slot)",
+      en: "Inventory Loop (loop inventory, loop-item, loop-slot)"
+    },
+    syntax: [
+      "loop <target>'s inventory:",
+      "loop [the] inventory of <target>:",
+      "loop [all] items in|of <target>'s inventory:",
+      "loop [all] slots in|of <target>'s inventory:",
+      "loop-item | %loop-item% | loop-slot | %loop-slot%",
+      "name|lore|amount|durability|type|nbt of loop-item   |   loop-item's name|lore"
+    ],
+    desc: {
+      ru: "Перебирает предметы или все слоты в инвентаре игрока (основной инвентарь 0–35, броня 36–39, левая рука 40) (**v1.3.4**).\n• `loop player's inventory:` и `loop all items in player's inventory:` перебирают **все непустые** предметы.\n• `loop all slots of player's inventory:` перебирает **все 41 слот**, включая пустые (`minecraft:air`).\n• Внутри цикла доступны `loop-item` / `%loop-item%` (ID предмета), `loop-slot` / `%loop-slot%` (номер слота), `loop-value`, `loop-index`, `loop-number`, а при вложенных циклах — `loop-item-1`, `loop-slot-2` и т.д.\n• С `loop-item` работают свойства `name of loop-item`, `lore of loop-item`, `amount of loop-item`, `loop-item's name`, `nbt of loop-item`, а также удаление `remove loop-item from player's inventory` и паузы `wait`.",
+      en: "Iterates over items or all slots in a player's inventory (main 0–35, armor 36–39, offhand 40) (**v1.3.4**).\n• `loop player's inventory:` and `loop all items in player's inventory:` iterate over **all non-empty** items.\n• `loop all slots of player's inventory:` iterates over **all 41 slots**, including empty ones (`minecraft:air`).\n• Inside the loop you can access `loop-item` / `%loop-item%` (item ID), `loop-slot` / `%loop-slot%` (slot index), `loop-value`, `loop-index`, `loop-number`, plus nested suffixes like `loop-item-1`, `loop-slot-2`.\n• Supports item expressions (`name of loop-item`, `lore of loop-item`, `amount of loop-item`, `loop-item's name`, `nbt of loop-item`), removal via `remove loop-item from player's inventory`, and `wait` inside the loop."
+    },
+    example: {
+      ru: `command /clearcontraband <player>:
+	trigger:
+		loop arg-1's inventory:
+			if loop-item is tnt or flint_and_steel:
+				send "&cИзъят предмет %name of loop-item% (слот %loop-slot%)" to sender
+				remove loop-item from arg-1's inventory`,
+      en: `command /clearcontraband <player>:
+	trigger:
+		loop arg-1's inventory:
+			if loop-item is tnt or flint_and_steel:
+				send "&cConfiscated %name of loop-item% (slot %loop-slot%)" to sender
+				remove loop-item from arg-1's inventory`
+    },
+    since: "1.3.4", related: ["struct-loop","eff-clear-inventory","eff-skript-setters"]
+  },
+  {
+    id: "eff-skript-setters", category: "effects",
+    name: {
+      ru: "Skript-сеттеры, экипировка, имена в чате/TAB и списки (v1.3.4)",
+      en: "Skript Setters, Equipment, Display/Tab Names & List Ops (v1.3.4)"
+    },
+    syntax: [
+      "set <target>'s display name | tablist name to <text>   |   reset <target>'s display name | tablist name",
+      "set <target>'s helmet|chestplate|leggings|boots|tool|offhand to <item> [named ...] [with lore ...]",
+      "set <target>'s prefix|suffix|group|primary group to <text> [for <timespan>]",
+      "set <target>'s gamemode|health|max health|food|flight mode|xp|scale|skin to <value>",
+      "set {list::*} to \"a\", \"b\", \"c\"   |   set {a} and {b} to <value>   |   set {var} = <value>",
+      "set {_item} to [N] <item> named \"...\" [with lore \"...\"]   |   set {_item}'s name|lore to \"...\"",
+      "remove [all|N] <item> from <target>'s inventory   |   take [all|N] <item> from <target>",
+      "add [N] <item> to <target>'s inventory   |   give [N] <item> [named ...] to <target>"
+    ],
+    desc: {
+      ru: "Универсальная поддержка притяжательных форм `<target>'s ...` (для `player's`, `loop-player's`, `arg-1's`, `{_p}'s`, `sender's`, `targeted player's`) и классических Skript-эффектов (**v1.3.4**):\n• **Отображаемое имя и имя в TAB:** `set {_p}'s display name to \"&c[VIP] %{_p}%\"`, `set {_p}'s tablist name to \"&b[Role] %{_p}%\"`, сброс через `reset {_p}'s display name` / `reset tablist name of {_p}`.\n• **Броня и руки:** `set {_p}'s helmet|chestplate|leggings|boots|tool|offhand to ...` (поддерживаются `named`, `with lore`, `with nbt`), а также `set name of player's tool to \"...\"`.\n• **LuckPerms, масштаб, скины и характеристики:** `set {_p}'s prefix|suffix|group|primary group to ...`, `set {_p}'s food|flight mode|xp|scale|skin to ...`, `clear {_p}'s inventory`, `close {_p}'s inventory`, необязательный артикль `the` (`set the gamemode of ...`, `set the slot 0 of ...`).\n• **Переменные, списки и конструктор предметов:** `set {list::*} to \"a\", \"b\", \"c\"`, `set {a} and {b} to 0`, `delete {a} and {b}`, `set {x} = 10`, `set {_sword} to 1 diamond_sword named \"&cМеч\" with lore \"&7Легенда\"`, `set {_sword}'s name to \"&bНовый меч\"`.\n• **Инвентарь:** `remove [all|N] <item> from <target>'s inventory`, `take <item> from <target>`, `add <item> to <target>'s inventory`, `give [N] <item> [named ...] to <target>`.",
+      en: "Universal possessive `<target>'s ...` support (works for `player's`, `loop-player's`, `arg-1's`, `{_p}'s`, `sender's`, `targeted player's`) and classic Skript effects (**v1.3.4**):\n• **Display & Tablist names:** `set {_p}'s display name to \"&c[VIP] %{_p}%\"`, `set {_p}'s tablist name to \"&b[Role] %{_p}%\"`, reset via `reset {_p}'s display name` / `reset tablist name of {_p}`.\n• **Armor & hand slots:** `set {_p}'s helmet|chestplate|leggings|boots|tool|offhand to ...` (supports `named`, `with lore`, `with nbt`), plus `set name of player's tool to \"...\"`.\n• **LuckPerms, scale, skins & stats:** `set {_p}'s prefix|suffix|group|primary group to ...`, `set {_p}'s food|flight mode|xp|scale|skin to ...`, `clear {_p}'s inventory`, `close {_p}'s inventory`, and optional `the` article (`set the gamemode of ...`, `set the slot 0 of ...`).\n• **Variables, lists & item builders:** `set {list::*} to \"a\", \"b\", \"c\"`, `set {a} and {b} to 0`, `delete {a} and {b}`, `set {x} = 10`, `set {_sword} to 1 diamond_sword named \"&cBlade\" with lore \"&7Legend\"`, `set {_sword}'s name to \"&bNew Blade\"`.\n• **Inventory helpers:** `remove [all|N] <item> from <target>'s inventory`, `take <item> from <target>`, `add <item> to <target>'s inventory`, `give [N] <item> [named ...] to <target>`."
+    },
+    example: {
+      ru: `command /kitrole <player>:
+	executable by: players, console
+	trigger:
+		set {_p} to arg-1
+		clear {_p}'s inventory
+		set {_p}'s display name to "&c[Офицер] %{_p}%"
+		set {_p}'s tablist name to "&c[Офицер] %{_p}%"
+		set {_p}'s prefix to "&c[Офицер] "
+		set {_p}'s helmet to iron_helmet named "&bШлем офицера"
+		set {_sword} to 1 iron_sword named "&eТабельный клинок" with lore "&7Выдан штабом"
+		give {_sword} to {_p}
+		set {roles::list::*} to "guard", "medic", "officer"
+		set {kills::%{_p}%} and {deaths::%{_p}%} to 0`,
+      en: `command /kitrole <player>:
+	executable by: players, console
+	trigger:
+		set {_p} to arg-1
+		clear {_p}'s inventory
+		set {_p}'s display name to "&c[Officer] %{_p}%"
+		set {_p}'s tablist name to "&c[Officer] %{_p}%"
+		set {_p}'s prefix to "&c[Officer] "
+		set {_p}'s helmet to iron_helmet named "&bOfficer Helmet"
+		set {_sword} to 1 iron_sword named "&eService Blade" with lore "&7Issued by HQ"
+		give {_sword} to {_p}
+		set {roles::list::*} to "guard", "medic", "officer"
+		set {kills::%{_p}%} and {deaths::%{_p}%} to 0`
+    },
+    since: "1.3.4", related: ["eff-give-item","eff-clear-inventory","eff-lp-prefix","eff-lp-group","struct-loop-inventory"]
   }
   ]
 };

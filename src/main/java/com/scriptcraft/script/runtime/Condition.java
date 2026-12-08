@@ -89,6 +89,33 @@ public interface Condition {
         }
     }
 
+    /** Логическое отрицание условия: if not <условие>: */
+    record Not(Condition inner) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            return !inner.test(ctx);
+        }
+    }
+
+    /** Проверка истинности булевого выражения: if {flag}: */
+    record Truthy(Expression value) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            Object v = value.evaluate(ctx);
+            if (v == null) {
+                return false;
+            }
+            if (v instanceof Boolean b) {
+                return b;
+            }
+            if (v instanceof Number n) {
+                return n.doubleValue() != 0.0;
+            }
+            String s = Expression.toText(v).strip().toLowerCase(java.util.Locale.ROOT);
+            return s.equals("true") || s.equals("yes") || s.equals("on") || s.equals("1");
+        }
+    }
+
     /** player is [not] sneaking / sprinting / flying / sleeping / burning / op / alive / blocking / gliding / swimming. */
     enum Check {
         SNEAKING, SPRINTING, FLYING, SLEEPING, ON_FIRE, OP, ALIVE, BLOCKING, GLIDING, SWIMMING

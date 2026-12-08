@@ -145,14 +145,13 @@ final class SlotSyntax {
     }
 
     private static Held readTarget(List<Token> t, int i) throws ParseException {
-        if (word(t, i).equals("player's") && word(t, i + 1).equals("inventory")) {
-            return new Held(new Target.Self(), i + 2);
-        }
-        if (word(t, i).equals("loop-player's") && word(t, i + 1).equals("inventory")) {
-            return new Held(new Target.LoopPlayer(), i + 2);
-        }
-        if (word(t, i).equals("targeted") && word(t, i + 1).equals("player's") && word(t, i + 2).equals("inventory")) {
-            return new Held(new Target.Targeted(new Target.Self()), i + 3);
+        TargetParser.Parsed poss = TargetParser.parsePossessive(t, i);
+        if (poss != null) {
+            int end = poss.end();
+            if (word(t, end).equals("inventory")) {
+                end++;
+            }
+            return new Held(poss.target(), end);
         }
         TargetParser.Parsed parsed = TargetParser.parse(t, i);
         if (parsed == null) {

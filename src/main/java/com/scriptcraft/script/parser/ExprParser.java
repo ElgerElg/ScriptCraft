@@ -20,7 +20,7 @@ public final class ExprParser {
     }
 
     private static final Set<String> STOP = Set.of(
-            "is", "and", "or", ">", "<", ">=", "<=", "=", "==", "!=",
+            "is", "and", "or", ">", "<", ">=", "<=", "=>", "=<", "=", "==", "!=", "<>",
             "contains", "starts", "ends", "does");
 
     /** Имена свойств от длинных к коротким, чтобы "food level" не разобралось как "food". */
@@ -176,7 +176,12 @@ public final class ExprParser {
     }
 
     static Parsed parse(List<Token> t, int i) throws ParseException {
-        return parseAdd(t, i, false);
+        return parseAdd(t, i, false, true);
+    }
+
+    /** Разбор выражения без склейки последующей единицы времени (для шаблонов вида {@code in %piece% seconds}). */
+    static Parsed parseNoTimespan(List<Token> t, int i) throws ParseException {
+        return parseAdd(t, i, false, false);
     }
 
     /**
@@ -189,12 +194,12 @@ public final class ExprParser {
                 && !word(t, i).equals("(") && word(t, i + 1).equals("of")) {
             return new Parsed(ScriptParser.expression(t.get(i)), i + 1);
         }
-        return parseAdd(t, i, false);
+        return parseAdd(t, i, false, false);
     }
 
     /** Строгий разбор выражения: неизвестные слова без кавычек вызывают ParseException (для %...% и ?send <expr>). */
     public static Parsed parseStrict(List<Token> t, int i) throws ParseException {
-        return parseAdd(t, i, true);
+        return parseAdd(t, i, true, true);
     }
 
     /** Разбирает всю строку целиком как строгое выражение. */
@@ -224,7 +229,11 @@ public final class ExprParser {
     }
 
     private static Parsed parseAdd(List<Token> t, int i, boolean strict) throws ParseException {
-        Parsed left = parseMul(t, i, strict);
+        return parseAdd(t, i, strict, false);
+    }
+
+    private static Parsed parseAdd(List<Token> t, int i, boolean strict, boolean allowTimespan) throws ParseException {
+        Parsed left = parseMul(t, i, strict, allowTimespan);
         while (left.end() < t.size()) {
             String op = word(t, left.end());
             if (isLocalVectorPrefix(op)) {
@@ -249,7 +258,7 @@ public final class ExprParser {
                     left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression()), vec.end());
                     continue;
                 }
-                Parsed right = parseMul(t, next, strict);
+                Parsed right = parseMul(t, next, strict, allowTimespan);
                 left = new Parsed(new Expression.LocationOffset(left.expression(), right.expression()), right.end());
                 continue;
             }
@@ -260,7 +269,7 @@ public final class ExprParser {
             if (!op.equals("+") && !op.equals("-")) {
                 break;
             }
-            Parsed right = parseMul(t, left.end() + 1, strict);
+            Parsed right = parseMul(t, left.end() + 1, strict, allowTimespan);
             left = new Parsed(new Expression.MathBinary(left.expression(), op, right.expression()), right.end());
         }
         return left;
@@ -336,35 +345,79 @@ public final class ExprParser {
     }
 
     private static Parsed parseMul(List<Token> t, int i, boolean strict) throws ParseException {
-        Parsed left = parsePow(t, i, strict);
+        return parseMul(t, i, strict, false);
+    }
+
+    private static Parsed parseMul(List<Token> t, int i, boolean strict, boolean allowTimespan) throws ParseException {
+        Parsed left = parsePow(t, i, strict, allowTimespan);
         while (left.end() < t.size()) {
             String op = word(t, left.end());
             if (!op.equals("*") && !op.equals("/") && !op.equals("%")) {
                 break;
             }
-            Parsed right = parsePow(t, left.end() + 1, strict);
+            Parsed right = parsePow(t, left.end() + 1, strict, allowTimespan);
             left = new Parsed(new Expression.MathBinary(left.expression(), op, right.expression()), right.end());
         }
         return left;
     }
 
-    private static Parsed parsePow(List<Token> t, int i, boolean strict) throws ParseException {
-        Parsed left = parseAtom(t, i, strict);
+    private static Parsed parsePow(List<Token> t, int i, boolean strict, boolean allowTimespan) throws ParseException {
+        Parsed left = parseAtom(t, i, strict, allowTimespan);
         if (left.end() < t.size() && word(t, left.end()).equals("^") && !word(t, left.end() + 1).equals("vector")) {
-            Parsed right = parsePow(t, left.end() + 1, strict);
+            Parsed right = parsePow(t, left.end() + 1, strict, allowTimespan);
             return new Parsed(new Expression.MathBinary(left.expression(), "^", right.expression()), right.end());
         }
         return left;
     }
 
     static Parsed parseAtom(List<Token> t, int i) throws ParseException {
-        return parseAtom(t, i, false);
+        return parseAtom(t, i, false, false);
     }
 
     static Parsed parseAtom(List<Token> t, int i, boolean strict) throws ParseException {
-        Parsed left = parsePrimaryAtom(t, i, strict);
+        return parseAtom(t, i, strict, false);
+    }
+
+    static Parsed parseAtom(List<Token> t, int i, boolean strict, boolean allowTimespan) throws ParseException {
+        Parsed left = parsePrimaryAtom(t, i, strict, allowTimespan);
         while (left.end() < t.size()) {
             String op = word(t, left.end());
+            if (allowTimespan) {
+                double unitMs = com.scriptcraft.script.runtime.ScriptTimespan.literalUnitMillis(op);
+                if (unitMs > 0 && !(left.expression() instanceof Expression.Text)) {
+                    Expression ts = new Expression.TimespanExpr(left.expression(), unitMs);
+                    int cur = left.end() + 1;
+                    while (cur + 1 < t.size() && !t.get(cur).quoted()
+                            && com.scriptcraft.script.runtime.ScriptTimespan.literalUnitMillis(word(t, cur + 1)) > 0) {
+                        Expression amt = ScriptParser.expression(t.get(cur));
+                        if (amt instanceof Expression.Text) {
+                            break;
+                        }
+                        double nextMs = com.scriptcraft.script.runtime.ScriptTimespan.literalUnitMillis(word(t, cur + 1));
+                        ts = new Expression.MathBinary(ts, "+", new Expression.TimespanExpr(amt, nextMs));
+                        cur += 2;
+                    }
+                    if (word(t, cur).equals("from") && word(t, cur + 1).equals("now")) {
+                        ts = new Expression.TimespanFromNow(ts, false);
+                        cur += 2;
+                    } else if (word(t, cur).equals("ago")) {
+                        ts = new Expression.TimespanFromNow(ts, true);
+                        cur += 1;
+                    }
+                    left = new Parsed(ts, cur);
+                    continue;
+                }
+                if (left.expression() instanceof Expression.TimespanExpr) {
+                    if (op.equals("from") && word(t, left.end() + 1).equals("now")) {
+                        left = new Parsed(new Expression.TimespanFromNow(left.expression(), false), left.end() + 2);
+                        continue;
+                    }
+                    if (op.equals("ago")) {
+                        left = new Parsed(new Expression.TimespanFromNow(left.expression(), true), left.end() + 1);
+                        continue;
+                    }
+                }
+            }
             if (isLocalVectorPrefix(op)) {
                 Parsed vec = parseVectorCall(t, left.end() + 1, strict);
                 left = new Parsed(new Expression.LocationOffset(left.expression(), vec.expression(), false, true), vec.end());
@@ -403,8 +456,8 @@ public final class ExprParser {
     static Parsed parseParsedAsTail(Expression inner, List<Token> t, int at) throws ParseException {
         int typeIdx = at + 2;
         if (typeIdx >= t.size()) {
-            throw new ParseException("need a type after 'parsed as' (player, offline player, integer, number, boolean, text, item, block, world)",
-                    "укажите тип после 'parsed as' (player, offline player, integer, number, boolean, text, item, block, world)");
+            throw new ParseException("need a type after 'parsed as' (player, offline player, integer, number, boolean, text, item, block, world, timespan)",
+                    "укажите тип после 'parsed as' (player, offline player, integer, number, boolean, text, item, block, world, timespan)");
         }
         String w1 = word(t, typeIdx);
         String w2 = word(t, typeIdx + 1);
@@ -419,6 +472,9 @@ public final class ExprParser {
         if (w1.equals("offline") && w2.equals("player")) {
             return new Parsed(new Expression.ParsedAs(inner, "offline_player"), typeIdx + 2);
         }
+        if (w1.equals("time") && w2.equals("span")) {
+            return new Parsed(new Expression.ParsedAs(inner, "timespan"), typeIdx + 2);
+        }
         return switch (w1) {
             case "player" -> new Parsed(new Expression.ParsedAs(inner, "player"), typeIdx + 1);
             case "offlineplayer", "offline_player" -> new Parsed(new Expression.ParsedAs(inner, "offline_player"), typeIdx + 1);
@@ -429,13 +485,18 @@ public final class ExprParser {
             case "item" -> new Parsed(new Expression.ParsedAs(inner, "item"), typeIdx + 1);
             case "block" -> new Parsed(new Expression.ParsedAs(inner, "block"), typeIdx + 1);
             case "world", "dimension" -> new Parsed(new Expression.ParsedAs(inner, "world"), typeIdx + 1);
+            case "timespan", "timespans", "duration" -> new Parsed(new Expression.ParsedAs(inner, "timespan"), typeIdx + 1);
             default -> throw new ParseException(
-                    "unknown type '" + t.get(typeIdx).value() + "' after 'parsed as' (player, offline player, integer, number, boolean, text, item, block, world)",
-                    "неизвестный тип '" + t.get(typeIdx).value() + "' после 'parsed as' (доступные: player, offline player, integer, number, boolean, text, item, block, world)");
+                    "unknown type '" + t.get(typeIdx).value() + "' after 'parsed as' (player, offline player, integer, number, boolean, text, item, block, world, timespan)",
+                    "неизвестный тип '" + t.get(typeIdx).value() + "' после 'parsed as' (доступные: player, offline player, integer, number, boolean, text, item, block, world, timespan)");
         };
     }
 
     private static Parsed parsePrimaryAtom(List<Token> t, int i, boolean strict) throws ParseException {
+        return parsePrimaryAtom(t, i, strict, false);
+    }
+
+    private static Parsed parsePrimaryAtom(List<Token> t, int i, boolean strict, boolean allowTimespan) throws ParseException {
         if (i >= t.size()) {
             throw new ParseException("ожидается значение");
         }
@@ -443,12 +504,25 @@ public final class ExprParser {
             return new Parsed(ScriptParser.expression(t.get(i)), i + 1);
         }
         String w = word(t, i);
+        if (allowTimespan && (w.equals("a") || w.equals("an")) && i + 1 < t.size()) {
+            double unitMs = com.scriptcraft.script.runtime.ScriptTimespan.literalUnitMillis(word(t, i + 1));
+            if (unitMs > 0) {
+                return new Parsed(new Expression.TimespanExpr(new Expression.Literal(1.0), unitMs), i + 2);
+            }
+        }
+        if (w.equals("the") && i + 1 < t.size() && !STOP.contains(word(t, i + 1))) {
+            try {
+                return parsePrimaryAtom(t, i + 1, true, allowTimespan);
+            } catch (ParseException ignored) {
+                // "the" как обычное слово-текст
+            }
+        }
         if (w.equals("-")) {
-            Parsed neg = parseAtom(t, i + 1, strict);
+            Parsed neg = parseAtom(t, i + 1, strict, allowTimespan);
             return new Parsed(new Expression.MathUnary("neg", neg.expression()), neg.end());
         }
         if (w.equals("(")) {
-            Parsed inner = parseAdd(t, i + 1, strict);
+            Parsed inner = parseAdd(t, i + 1, strict, allowTimespan);
             if (!word(t, inner.end()).equals(")")) {
                 throw new ParseException("ожидается закрывающая скобка ')'");
             }
@@ -466,7 +540,9 @@ public final class ExprParser {
             Parsed arg = parseAtom(t, i + 1, strict);
             return new Parsed(new Expression.MathUnary(w, arg.expression()), arg.end());
         }
-        if (w.equals("min") || w.equals("max") || w.equals("pow")) {
+        if ((w.equals("min") || w.equals("max") || w.equals("pow"))
+                && !(w.equals("max") && (word(t, i + 1).equals("health") || word(t, i + 1).equals("air")
+                || word(t, i + 1).equals("players") || word(t, i + 1).equals("durability")))) {
             if (word(t, i + 1).equals("(")) {
                 Parsed a = parseAdd(t, i + 2, strict);
                 int next = word(t, a.end()).equals("and") ? a.end() + 1 : a.end();
@@ -729,7 +805,7 @@ public final class ExprParser {
             }
             return new Parsed(new Expression.ServerStat(w, wExpr), at);
         }
-        // distance between <A> and <B>
+        // distance between <A> and <B> / difference between <A> and <B>
         if (w.equals("distance") && word(t, i + 1).equals("between")) {
             Parsed a = parseAtom(t, i + 2, strict);
             if (!word(t, a.end()).equals("and")) {
@@ -737,6 +813,14 @@ public final class ExprParser {
             }
             Parsed b = parseAtom(t, a.end() + 1, strict);
             return new Parsed(new Expression.DistanceBetween(a.expression(), b.expression()), b.end());
+        }
+        if (w.equals("difference") && word(t, i + 1).equals("between")) {
+            Parsed a = parseAtom(t, i + 2, strict, true);
+            if (!word(t, a.end()).equals("and")) {
+                throw new ParseException("нужно: difference between <время/число> and <время/число>");
+            }
+            Parsed b = parseAtom(t, a.end() + 1, strict, true);
+            return new Parsed(new Expression.DifferenceBetween(a.expression(), b.expression()), b.end());
         }
         // block data <key> at (targeted block | <loc>)
         if (w.equals("block") && word(t, i + 1).equals("data") && i + 4 < t.size()) {
@@ -966,7 +1050,7 @@ public final class ExprParser {
             return new Parsed(new Expression.NpcLocation(npcId.expression()), npcId.end());
         }
         String cleanLoop = (w.length() > 2 && w.startsWith("%") && w.endsWith("%")) ? w.substring(1, w.length() - 1) : w;
-        if (cleanLoop.matches("loop-(?:index|value|number|world|block|location|player|entity)(?:-[1-9]\\d*)?")) {
+        if (cleanLoop.matches("loop-(?:index|value|number|world|block|location|player|entity|item|slot)(?:-[1-9]\\d*)?")) {
             return new Parsed(new Expression.EventValue(cleanLoop), i + 1);
         }
         if (w.equals("message") || w.equals("%message%")) {
@@ -1288,6 +1372,9 @@ public final class ExprParser {
                 return new Parsed(new Expression.TargetNbt(kind, path, null, false), i + 3);
             }
         }
+        if (word(t, i).equals("of") && word(t, i + 1).equals("loop-item")) {
+            return new Parsed(new Expression.TargetNbt("loop-item", path, null, false), i + 2);
+        }
         if (word(t, i).equals("of") && word(t, i + 1).equals("slot")) {
             return slotNbt(t, i + 2, path);
         }
@@ -1354,6 +1441,9 @@ public final class ExprParser {
             }
             String kind = (String) row[1];
             int at = i + name.length + 1;
+            if (word(t, at).equals("loop-item") || word(t, at).equals("%loop-item%")) {
+                return new Parsed(new Expression.ItemProperty(kind, null, null, false, false, true), at + 1);
+            }
             if (word(t, at).equals("slot")) {
                 int sIdx = at + 1;
                 boolean hotbar = word(t, sIdx).equals("hotbar");
@@ -1480,8 +1570,17 @@ public final class ExprParser {
         return new Target.Self();
     }
 
-    /** player's world, victim's health, targeted entity's type, player's tool's lore... */
+    /** player's world, victim's health, targeted entity's type, player's tool's lore, loop-item's name... */
     private static Parsed tryPossessive(List<Token> t, int i) throws ParseException {
+        if (word(t, i).equals("loop-item's")) {
+            int ipAt = i + 1;
+            for (Object[] row : ITEM_PROPS) {
+                String[] name = (String[]) row[0];
+                if (matches(t, ipAt, name)) {
+                    return new Parsed(new Expression.ItemProperty((String) row[1], null, null, false, false, true), ipAt + name.length);
+                }
+            }
+        }
         OwnerMatch om = matchPossessiveOwner(t, i);
         if (om == null) {
             return null;

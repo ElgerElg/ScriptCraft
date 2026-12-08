@@ -578,7 +578,7 @@ public final class ScriptCommands {
     private static com.mojang.brigadier.arguments.ArgumentType<?> argumentType(ArgType type, boolean last) {
         return switch (type) {
             case TEXT -> last ? StringArgumentType.greedyString() : UnicodeTextArgument.unicodeText();
-            case DATE -> UnicodeTextArgument.unicodeText();
+            case DATE, TIMESPAN -> UnicodeTextArgument.unicodeText();
             case PLAYER -> EntityArgument.player();
             case OFFLINE -> StringArgumentType.word();
             case INTEGER -> IntegerArgumentType.integer();
@@ -608,6 +608,11 @@ public final class ScriptCommands {
         return switch (type) {
             case TEXT -> ctx.getArgument(id, String.class);
             case DATE -> dateText(ctx.getArgument(id, String.class));
+            case TIMESPAN -> {
+                String raw = ctx.getArgument(id, String.class);
+                Long ms = com.scriptcraft.script.runtime.ScriptTimespan.parseText(raw);
+                yield ms != null ? com.scriptcraft.script.runtime.ScriptTimespan.encode(ms) : raw;
+            }
             case PLAYER -> EntityArgument.getPlayer(ctx, id).getGameProfile().getName();
             case OFFLINE -> StringArgumentType.getString(ctx, id);
             case INTEGER -> (double) IntegerArgumentType.getInteger(ctx, id);

@@ -58,12 +58,88 @@ public final class Actions {
             Object v = value.evaluate(ctx);
             String name = ctx.variableName(rawName);
             if (name.endsWith("::*")) {
-                throw new ScriptRuntimeException("нельзя записать {" + name + "}: укажите индекс, например {list::ключ}");
+                String prefix = name.substring(0, name.length() - 3);
+                ctx.deleteVariableChildren(prefix);
+                if (v instanceof Expression.VarListValue vlv) {
+                    int idx = 1;
+                    for (java.util.Map.Entry<String, Object> e : vlv.entries()) {
+                        ctx.setVariable(prefix + "::" + (idx++), e.getValue());
+                    }
+                } else if (v != null) {
+                    ctx.setVariable(prefix + "::1", v);
+                }
+                return;
             }
             if (v == null) {
                 ctx.deleteVariable(name); // set {a} to {не_заданная} == delete {a}
             } else {
                 ctx.setVariable(name, v);
+            }
+        }
+    }
+
+    /** set {list::*} to val1, val2, ... / set {list::*} to val1 and val2 */
+    public record SetListVariable(String rawName, List<Expression> values) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String name = ctx.variableName(rawName);
+            String prefix = name.endsWith("::*") ? name.substring(0, name.length() - 3) : name;
+            ctx.deleteVariableChildren(prefix);
+            int idx = 1;
+            for (Expression expr : values) {
+                Object v = expr.evaluate(ctx);
+                if (v == null) {
+                    continue;
+                }
+                if (v instanceof Expression.VarListValue vlv) {
+                    for (java.util.Map.Entry<String, Object> e : vlv.entries()) {
+                        ctx.setVariable(prefix + "::" + (idx++), e.getValue());
+                    }
+                } else {
+                    ctx.setVariable(prefix + "::" + (idx++), v);
+                }
+            }
+        }
+    }
+
+    /** set {a} and {b} to <значение> */
+    public record SetMultiVariables(List<String> rawNames, Expression value) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            Object v = value.evaluate(ctx);
+            for (String rawName : rawNames) {
+                String name = ctx.variableName(rawName);
+                if (name.endsWith("::*")) {
+                    String prefix = name.substring(0, name.length() - 3);
+                    ctx.deleteVariableChildren(prefix);
+                    if (v instanceof Expression.VarListValue vlv) {
+                        int idx = 1;
+                        for (java.util.Map.Entry<String, Object> e : vlv.entries()) {
+                            ctx.setVariable(prefix + "::" + (idx++), e.getValue());
+                        }
+                    } else if (v != null) {
+                        ctx.setVariable(prefix + "::1", v);
+                    }
+                } else if (v == null) {
+                    ctx.deleteVariable(name);
+                } else {
+                    ctx.setVariable(name, v);
+                }
+            }
+        }
+    }
+
+    /** delete/clear {a} and {b} */
+    public record DeleteMultiVariables(List<String> rawNames) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            for (String rawName : rawNames) {
+                String name = ctx.variableName(rawName);
+                if (name.endsWith("::*")) {
+                    ctx.deleteVariableChildren(name.substring(0, name.length() - 3));
+                } else {
+                    ctx.deleteVariable(name);
+                }
             }
         }
     }
@@ -91,6 +167,17 @@ public final class Actions {
                 return;
             }
             Object current = ctx.getVariable(name);
+            Long curTs = ScriptTimespan.decodeMillis(current);
+            Long valTs = ScriptTimespan.decodeMillis(value);
+            if (curTs != null || (valTs != null && current == null)) {
+                Double deltaSec = Expression.toNumber(value);
+                if (deltaSec != null) {
+                    long baseMs = curTs != null ? curTs : 0L;
+                    long deltaMs = valTs != null ? valTs : Math.round(deltaSec * 1000.0);
+                    ctx.setVariable(name, ScriptTimespan.encode(subtract ? baseMs - deltaMs : baseMs + deltaMs));
+                    return;
+                }
+            }
             Double delta = Expression.toNumber(value);
             boolean currentIsNumber = current == null || current instanceof Number
                     || (current instanceof String text && Expression.toNumber(text) != null);
@@ -342,7 +429,19 @@ public final class Actions {
     public record Wait(Expression amount, int ticksPerUnit) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            int ticks = (int) Math.round(Effects.number(amount, ctx) * ticksPerUnit);
+            Object raw = amount.evaluate(ctx);
+            int ticks;
+            if (ticksPerUnit == 0) {
+                Long ms = ScriptTimespan.decodeMillis(raw);
+                if (ms != null) {
+                    ticks = (int) Math.round(ms / 50.0);
+                } else {
+                    Double sec = Expression.toNumber(raw);
+                    ticks = sec == null ? 1 : (int) Math.round(sec * 20.0);
+                }
+            } else {
+                ticks = (int) Math.round(Effects.number(amount, ctx) * ticksPerUnit);
+            }
             ctx.requestWait(ticks);
         }
     }
@@ -1156,6 +1255,122 @@ public final class Actions {
         @Override
         public void execute(ExecutionContext ctx) {
             LoopIndices.runLoopIndices(entries, nextIdx, depth, body, prevIndex, prevValue, prevIndexD, prevValueD, ctx);
+        }
+    }
+
+    /**
+     * Цикл по предметам или слотам инвентаря игрока:
+     * {@code loop player's inventory:} / {@code loop all items in player's inventory:} / {@code loop all slots of player's inventory:}.
+     * Задаёт {@code loop-item}, {@code loop-slot}, {@code loop-value}, {@code loop-index}, {@code loop-number} (и с суффиксом глубины).
+     */
+    public record LoopInventory(Target target, boolean includeEmpty, List<Action> body) implements Action {
+        private record SlotEntry(int slot, net.minecraft.world.item.ItemStack stack) {
+        }
+
+        @Override
+        public void execute(ExecutionContext ctx) {
+            List<ServerPlayer> players = target.resolve(ctx);
+            if (players.isEmpty()) {
+                return;
+            }
+            List<SlotEntry> entries = new ArrayList<>();
+            for (ServerPlayer p : players) {
+                var inv = p.getInventory();
+                int size = inv.getContainerSize();
+                for (int slot = 0; slot < size; slot++) {
+                    net.minecraft.world.item.ItemStack stack = inv.getItem(slot);
+                    if (!includeEmpty && stack.isEmpty()) {
+                        continue;
+                    }
+                    entries.add(new SlotEntry(slot, stack.copy()));
+                }
+            }
+            if (entries.isEmpty()) {
+                return;
+            }
+            int depth = ctx.enterLoop();
+            net.minecraft.world.item.ItemStack prevItemObj = ctx.loopItem();
+            int prevSlotInt = ctx.loopSlot();
+            String prevItem = ctx.placeholderOrNull("loop-item");
+            String prevSlot = ctx.placeholderOrNull("loop-slot");
+            String prevVal = ctx.placeholderOrNull("loop-value");
+            String prevIdx = ctx.placeholderOrNull("loop-index");
+            String prevNum = ctx.placeholderOrNull("loop-number");
+            String prevItemD = ctx.placeholderOrNull("loop-item-" + depth);
+            String prevSlotD = ctx.placeholderOrNull("loop-slot-" + depth);
+            String prevValD = ctx.placeholderOrNull("loop-value-" + depth);
+            String prevIdxD = ctx.placeholderOrNull("loop-index-" + depth);
+            runLoopInventory(entries, 0, depth, body, prevItemObj, prevSlotInt,
+                    prevItem, prevSlot, prevVal, prevIdx, prevNum, prevItemD, prevSlotD, prevValD, prevIdxD, ctx);
+        }
+
+        static void runLoopInventory(List<SlotEntry> entries, int start, int depth, List<Action> body,
+                                     @Nullable net.minecraft.world.item.ItemStack prevItemObj, int prevSlotInt,
+                                     @Nullable String prevItem, @Nullable String prevSlot, @Nullable String prevVal,
+                                     @Nullable String prevIdx, @Nullable String prevNum,
+                                     @Nullable String prevItemD, @Nullable String prevSlotD,
+                                     @Nullable String prevValD, @Nullable String prevIdxD,
+                                     ExecutionContext ctx) {
+            boolean suspended = false;
+            try {
+                for (int i = start; i < entries.size(); i++) {
+                    if (ctx.isStopped()) {
+                        break;
+                    }
+                    ctx.step();
+                    SlotEntry se = entries.get(i);
+                    String itemId = Expression.Property.itemId(se.stack());
+                    String slotStr = Integer.toString(se.slot());
+                    String numStr = Integer.toString(i + 1);
+                    ctx.setLoopItem(se.stack());
+                    ctx.setLoopSlot(se.slot());
+                    ctx.setPlaceholder("loop-item", itemId);
+                    ctx.setPlaceholder("loop-slot", slotStr);
+                    ctx.setPlaceholder("loop-value", itemId);
+                    ctx.setPlaceholder("loop-index", slotStr);
+                    ctx.setPlaceholder("loop-number", numStr);
+                    ctx.setPlaceholder("loop-item-" + depth, itemId);
+                    ctx.setPlaceholder("loop-slot-" + depth, slotStr);
+                    ctx.setPlaceholder("loop-value-" + depth, itemId);
+                    ctx.setPlaceholder("loop-index-" + depth, slotStr);
+                    runAll(body, ctx);
+                    if (ctx.isWaiting()) {
+                        suspended = true;
+                        ctx.appendContinuation(new ResumeLoopInventory(entries, i + 1, depth, body,
+                                prevItemObj, prevSlotInt, prevItem, prevSlot, prevVal, prevIdx, prevNum,
+                                prevItemD, prevSlotD, prevValD, prevIdxD));
+                        return;
+                    }
+                }
+            } finally {
+                if (!suspended) {
+                    ctx.setLoopItem(prevItemObj);
+                    ctx.setLoopSlot(prevSlotInt);
+                    restoreLoopKey(ctx, "loop-item", prevItem);
+                    restoreLoopKey(ctx, "loop-slot", prevSlot);
+                    restoreLoopKey(ctx, "loop-value", prevVal);
+                    restoreLoopKey(ctx, "loop-index", prevIdx);
+                    restoreLoopKey(ctx, "loop-number", prevNum);
+                    restoreLoopKey(ctx, "loop-item-" + depth, prevItemD);
+                    restoreLoopKey(ctx, "loop-slot-" + depth, prevSlotD);
+                    restoreLoopKey(ctx, "loop-value-" + depth, prevValD);
+                    restoreLoopKey(ctx, "loop-index-" + depth, prevIdxD);
+                    ctx.exitLoop();
+                }
+            }
+        }
+
+        private record ResumeLoopInventory(List<SlotEntry> entries, int nextIdx, int depth, List<Action> body,
+                                           @Nullable net.minecraft.world.item.ItemStack prevItemObj, int prevSlotInt,
+                                           @Nullable String prevItem, @Nullable String prevSlot, @Nullable String prevVal,
+                                           @Nullable String prevIdx, @Nullable String prevNum,
+                                           @Nullable String prevItemD, @Nullable String prevSlotD,
+                                           @Nullable String prevValD, @Nullable String prevIdxD) implements Action {
+            @Override
+            public void execute(ExecutionContext ctx) {
+                LoopInventory.runLoopInventory(entries, nextIdx, depth, body, prevItemObj, prevSlotInt,
+                        prevItem, prevSlot, prevVal, prevIdx, prevNum, prevItemD, prevSlotD, prevValD, prevIdxD, ctx);
+            }
         }
     }
 

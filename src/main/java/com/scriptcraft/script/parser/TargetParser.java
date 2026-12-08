@@ -399,6 +399,53 @@ final class TargetParser {
         return p.target();
     }
 
+    /**
+     * Разбирает притяжательную цель в стиле Skript:
+     * {@code player's}, {@code sender's}, {@code loop-player's}, {@code arg-1's}, {@code {_p}'s},
+     * {@code targeted player's}, {@code clicked player's}, {@code Steve's}.
+     * Возвращает цель и индекс первого токена ПОСЛЕ {@code 's}, либо {@code null}.
+     */
+    @Nullable
+    static Parsed parsePossessive(List<Token> t, int i) throws ParseException {
+        if (i >= t.size()) {
+            return null;
+        }
+        Token tok = t.get(i);
+        if (!tok.quoted()) {
+            String raw = tok.value();
+            String low = raw.toLowerCase(Locale.ROOT);
+            // Двухсловные притяжательные: targeted player's, clicked player's, arg 1's, offline player-argument's
+            if (low.equals("targeted") && word(t, i + 1).equals("player's")) {
+                return new Parsed(new Target.Targeted(new Target.Self()), i + 2);
+            }
+            if (low.equals("clicked") && word(t, i + 1).equals("player's")) {
+                return new Parsed(new Target.Named(new Expression.EventValue("clicked_player")), i + 2);
+            }
+            if ((low.equals("arg") || low.equals("argument")) && word(t, i + 1).matches("[1-9]\\d*'s")) {
+                String numPart = word(t, i + 1);
+                int idx = Integer.parseInt(numPart.substring(0, numPart.length() - 2));
+                return new Parsed(new Target.Named(new Expression.Arg(idx, null)), i + 2);
+            }
+            if (low.equals("offline") && word(t, i + 1).equals("player-argument's")) {
+                return new Parsed(new Target.Named(new Expression.Arg(0, com.scriptcraft.script.runtime.ArgType.OFFLINE)), i + 2);
+            }
+            // Однословное <цель>'s (player's, loop-player's, arg-1's, p's, Steve's...)
+            if (low.endsWith("'s") && raw.length() > 2) {
+                Token stripped = new Token(raw.substring(0, raw.length() - 2), false);
+                Parsed inner = parse(List.of(stripped), 0);
+                if (inner != null && inner.end() == 1) {
+                    return new Parsed(inner.target(), i + 1);
+                }
+            }
+        }
+        // Двухтокеновое <цель> 's (например {_p} 's, (arg-1 parsed as player) 's, "Steve" 's)
+        Parsed base = parse(t, i);
+        if (base != null && word(t, base.end()).equals("'s")) {
+            return new Parsed(base.target(), base.end() + 1);
+        }
+        return null;
+    }
+
     private static Parsed required(List<Token> t, int i, String example) throws ParseException {
         Parsed p = parse(t, i);
         if (p == null) {

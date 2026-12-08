@@ -58,7 +58,7 @@ public final class ExecutionContext {
             "clicked_entity", "clicked_entity_name", "clicked_player",
             "npc", "npc_name", "item", "amount", "from", "world", "gamemode",
             "sneaking", "sprinting", "key", "screen", "menu",
-            "loop-player", "loop-entity", "loop-entity-uuid", "loop-block", "loop-location", "loop-x", "loop-y", "loop-z", "loop-world", "loop-index", "loop-value", "loop-number",
+            "loop-player", "loop-entity", "loop-entity-uuid", "loop-block", "loop-location", "loop-x", "loop-y", "loop-z", "loop-world", "loop-index", "loop-value", "loop-number", "loop-item", "loop-slot",
             "remaining_time", "remaining_seconds",
             "targeted", "location", "tool", "nl", "newline",
             "prefix", "suffix", "group", "groups", "element",
@@ -134,6 +134,10 @@ public final class ExecutionContext {
     private ScriptLocation loopBlockLoc;
     @Nullable
     private String loopBlockId;
+    /** Текущий предмет и слот цикла "loop <цель>'s inventory:" (loop-item / loop-slot). */
+    @Nullable
+    private ItemStack loopItem;
+    private int loopSlot = -1;
     /** Текущая глубина вложенности циклов (1, 2, 3...) для loop-value-1, loop-value-2 и т.д. */
     private int loopDepth = 0;
     /** Файл скрипта, чей код сейчас выполняется (владелец созданного HUD); null — эффект-команда в чате. */
@@ -357,6 +361,28 @@ public final class ExecutionContext {
         ScriptLocation prev = loopBlockLoc;
         loopBlockLoc = loc;
         loopBlockId = blockId;
+        return prev;
+    }
+
+    @Nullable
+    public ItemStack loopItem() {
+        return loopItem;
+    }
+
+    public int loopSlot() {
+        return loopSlot;
+    }
+
+    @Nullable
+    public ItemStack setLoopItem(@Nullable ItemStack stack) {
+        ItemStack prev = loopItem;
+        loopItem = stack;
+        return prev;
+    }
+
+    public int setLoopSlot(int slot) {
+        int prev = loopSlot;
+        loopSlot = slot;
         return prev;
     }
 
@@ -956,7 +982,7 @@ public final class ExecutionContext {
                 return lpText(key, null);
             }
             default -> {
-                if (key.matches("loop-(?:value|index|number|player|entity|world|block|location)(?:-[1-9]\\d*)?")) {
+                if (key.matches("loop-(?:value|index|number|player|entity|world|block|location|item|slot)(?:-[1-9]\\d*)?")) {
                     String v = variables.get(key);
                     return v == null ? "<none>" : v;
                 }

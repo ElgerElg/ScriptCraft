@@ -13,6 +13,7 @@ public enum ArgType {
     NUMBER,
     BOOLEAN,
     DATE,
+    TIMESPAN,
     WORLD,
     ITEM;
 
@@ -28,6 +29,7 @@ public enum ArgType {
             case "number", "double", "float" -> NUMBER;
             case "boolean", "bool" -> BOOLEAN;
             case "date", "time" -> DATE;
+            case "timespan", "timespans", "time span", "duration" -> TIMESPAN;
             case "world", "dimension" -> WORLD;
             case "item" -> ITEM;
             default -> null;

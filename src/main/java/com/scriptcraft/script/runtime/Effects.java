@@ -2633,6 +2633,254 @@ public final class Effects {
         }
     }
 
+    private static final java.util.Map<java.util.UUID, String> CUSTOM_DISPLAY_NAMES = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<java.util.UUID, String> CUSTOM_TABLIST_NAMES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Nullable
+    public static Component customDisplayName(java.util.UUID uuid) {
+        String raw = CUSTOM_DISPLAY_NAMES.get(uuid);
+        return raw == null ? null : colored(raw);
+    }
+
+    @Nullable
+    public static Component customTabListName(java.util.UUID uuid) {
+        String raw = CUSTOM_TABLIST_NAMES.get(uuid);
+        return raw == null ? null : colored(raw);
+    }
+
+    public static void clearCustomNames() {
+        CUSTOM_DISPLAY_NAMES.clear();
+        CUSTOM_TABLIST_NAMES.clear();
+    }
+
+    /** set display name / tablist name of <цель> to <текст> (или reset при value == null). */
+    public record SetDisplayName(Target target, @Nullable Expression value, boolean tabList) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String text = null;
+            if (value != null) {
+                Object raw = value.evaluate(ctx);
+                if (raw != null) {
+                    String s = Expression.toText(raw);
+                    if (!"<none>".equals(s) && !s.isEmpty()) {
+                        text = s;
+                    }
+                }
+            }
+            for (ServerPlayer p : target.resolve(ctx)) {
+                java.util.UUID uid = p.getUUID();
+                if (tabList) {
+                    if (text == null) {
+                        CUSTOM_TABLIST_NAMES.remove(uid);
+                    } else {
+                        CUSTOM_TABLIST_NAMES.put(uid, text);
+                    }
+                    p.refreshTabListName();
+                    if (p.getServer() != null) {
+                        p.getServer().getPlayerList().broadcastAll(
+                                new net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket(
+                                        net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME, p));
+                    }
+                } else {
+                    if (text == null) {
+                        CUSTOM_DISPLAY_NAMES.remove(uid);
+                    } else {
+                        CUSTOM_DISPLAY_NAMES.put(uid, text);
+                    }
+                    p.refreshDisplayName();
+                }
+            }
+        }
+    }
+
+    /** set xp/experience of <цель> to <число>. */
+    public record SetXp(Target target, Expression value) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            int xp = Math.max(0, (int) Math.round(number(value, ctx)));
+            for (ServerPlayer p : target.resolve(ctx)) {
+                p.setExperienceLevels(0);
+                p.setExperiencePoints(0);
+                p.totalExperience = 0;
+                p.giveExperiencePoints(xp);
+            }
+        }
+    }
+
+    /** remove [all|<N>] <предмет> from <цель>'s inventory / take <предмет> from <цель>. */
+    public record RemoveItem(Target target, Expression item, @Nullable Expression count, boolean removeAll) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String spec = itemText(item, ctx);
+            if (spec.isEmpty() || "<none>".equals(spec)) {
+                return;
+            }
+            int limit = removeAll ? Integer.MAX_VALUE : (count == null ? 1 : Math.max(0, (int) Math.round(number(count, ctx))));
+            if (limit <= 0) {
+                return;
+            }
+            for (ServerPlayer p : target.resolve(ctx)) {
+                int left = limit;
+                var inv = p.getInventory();
+                int size = inv.getContainerSize();
+                for (int slot = 0; slot < size && left > 0; slot++) {
+                    ItemStack st = inv.getItem(slot);
+                    if (st.isEmpty() || !ItemStacks.matches(st, spec)) {
+                        continue;
+                    }
+                    if (removeAll || st.getCount() <= left) {
+                        if (!removeAll) {
+                            left -= st.getCount();
+                        }
+                        inv.setItem(slot, ItemStack.EMPTY);
+                    } else {
+                        st.shrink(left);
+                        left = 0;
+                    }
+                }
+                inv.setChanged();
+                p.inventoryMenu.broadcastChanges();
+            }
+        }
+    }
+
+    /** set name of player's tool / slot <N> of <цель> to <текст>. */
+    public record ItemRename(Target target, @Nullable Expression slot, boolean hotbar, boolean heldTool,
+                             @Nullable Expression nameExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String text = nameExpr == null ? null : Expression.toText(nameExpr.evaluate(ctx));
+            if ("<none>".equals(text)) {
+                text = null;
+            }
+            for (ServerPlayer p : target.resolve(ctx)) {
+                ItemStack stack = resolveTargetStack(p, slot, hotbar, heldTool, ctx);
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                if (text == null || text.isEmpty()) {
+                    stack.resetHoverName();
+                } else {
+                    stack.setHoverName(colored(text).copy().withStyle(s -> s.withItalic(false)));
+                }
+                p.getInventory().setChanged();
+                p.inventoryMenu.broadcastChanges();
+            }
+        }
+    }
+
+    /**
+     * Изменение имени или лора предмета в переменной ({@code set {_item}'s name to "..."} / {@code set {_item}'s lore to "..."}).
+     * Если {@code field} == {@code "name"} и в переменной лежит имя онлайн-игрока (не предмет), меняет его display name.
+     */
+    public record MutateItemVar(String rawVarName, String field, @Nullable Expression value) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String varName = ctx.variableName(rawVarName);
+            Object current = ctx.getVariable(varName);
+            if (current == null) {
+                return;
+            }
+            String rawCur = Expression.toText(current).strip();
+            String valText = value == null ? null : Expression.toText(value.evaluate(ctx));
+            if ("<none>".equals(valText)) {
+                valText = null;
+            }
+            if ("name".equals(field) && ctx.server() != null) {
+                ServerPlayer online = ctx.server().getPlayerList().getPlayerByName(rawCur);
+                if (online != null) {
+                    if (valText == null || valText.isEmpty()) {
+                        CUSTOM_DISPLAY_NAMES.remove(online.getUUID());
+                    } else {
+                        CUSTOM_DISPLAY_NAMES.put(online.getUUID(), valText);
+                    }
+                    online.refreshDisplayName();
+                    return;
+                }
+            }
+            ItemStacks.Spec spec = ItemStacks.parse(rawCur);
+            if (spec.id().isEmpty()) {
+                return;
+            }
+            CompoundTag root = spec.tag() != null ? spec.tag().copy() : new CompoundTag();
+            CompoundTag display = root.contains("display", 10) ? root.getCompound("display") : new CompoundTag();
+            if ("name".equals(field)) {
+                if (valText == null || valText.isEmpty()) {
+                    display.remove("Name");
+                } else {
+                    Component comp = colored(valText).copy().withStyle(s -> s.withItalic(false));
+                    display.putString("Name", Component.Serializer.toJson(comp));
+                }
+            } else if ("lore".equals(field)) {
+                if (valText == null) {
+                    display.remove("Lore");
+                } else {
+                    net.minecraft.nbt.ListTag loreTag = new net.minecraft.nbt.ListTag();
+                    for (String line : valText.replace("\\n", "\n").split("\n")) {
+                        Component comp = colored(line).copy().withStyle(s -> s.withItalic(false));
+                        loreTag.add(net.minecraft.nbt.StringTag.valueOf(Component.Serializer.toJson(comp)));
+                    }
+                    display.put("Lore", loreTag);
+                }
+            }
+            if (!display.isEmpty()) {
+                root.put("display", display);
+            } else {
+                root.remove("display");
+            }
+            String encoded = root.isEmpty() ? spec.id() : spec.id() + root.toString();
+            ctx.setVariable(varName, encoded);
+        }
+    }
+
+    /** Собрать строковую спецификацию предмета {@code id{SNBT}} с опциональными именем, лором и NBT. */
+    public static String encodeDecoratedItem(String rawItem, @Nullable Expression name,
+                                             @Nullable List<Expression> lore, @Nullable Expression nbt,
+                                             ExecutionContext ctx) {
+        ItemStacks.Spec spec = ItemStacks.parse(rawItem);
+        if (spec.id().isEmpty()) {
+            return rawItem;
+        }
+        CompoundTag root = spec.tag() != null ? spec.tag().copy() : new CompoundTag();
+        if (nbt != null) {
+            Object rawNbt = nbt.evaluate(ctx);
+            if (rawNbt != null) {
+                String snbt = Expression.toText(rawNbt).strip();
+                if (!snbt.isEmpty() && !"<none>".equals(snbt)) {
+                    root.merge(ItemStacks.parseCompound(snbt));
+                }
+            }
+        }
+        if (name != null) {
+            Object rawName = name.evaluate(ctx);
+            if (rawName != null) {
+                String nText = Expression.toText(rawName);
+                if (!"<none>".equals(nText)) {
+                    CompoundTag display = root.contains("display", 10) ? root.getCompound("display") : new CompoundTag();
+                    Component comp = colored(nText).copy().withStyle(s -> s.withItalic(false));
+                    display.putString("Name", Component.Serializer.toJson(comp));
+                    root.put("display", display);
+                }
+            }
+        }
+        if (lore != null && !lore.isEmpty()) {
+            CompoundTag display = root.contains("display", 10) ? root.getCompound("display") : new CompoundTag();
+            net.minecraft.nbt.ListTag loreTag = new net.minecraft.nbt.ListTag();
+            for (Expression le : lore) {
+                Object rawLine = le.evaluate(ctx);
+                if (rawLine == null) continue;
+                String s = Expression.toText(rawLine).replace("\\n", "\n");
+                for (String piece : s.split("\n")) {
+                    Component comp = colored(piece).copy().withStyle(s2 -> s2.withItalic(false));
+                    loreTag.add(net.minecraft.nbt.StringTag.valueOf(Component.Serializer.toJson(comp)));
+                }
+            }
+            display.put("Lore", loreTag);
+            root.put("display", display);
+        }
+        return root.isEmpty() ? spec.id() : spec.id() + root.toString();
+    }
+
     /** set / add / clear lore of slot / player's tool */
     public record ItemLore(Target target, @Nullable Expression slot, boolean hotbar, boolean heldTool,
                            String mode, List<Expression> lines) implements Action {

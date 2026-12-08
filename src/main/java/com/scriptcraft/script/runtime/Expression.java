@@ -717,7 +717,7 @@ public interface Expression {
         }
     }
 
-    /** Пытается превратить значение в число (Double или текст "12.5"). null — если это не число. */
+    /** Пытается превратить значение в число (Double, ScriptTimespan -> секунды, или текст "12.5"). null — если это не число. */
     @Nullable
     static Double toNumber(@Nullable Object value) {
         if (value instanceof VarListValue vlv) {
@@ -725,6 +725,10 @@ public interface Expression {
         }
         if (value instanceof Number n) {
             return n.doubleValue();
+        }
+        Long tsMs = ScriptTimespan.decodeMillis(value);
+        if (tsMs != null) {
+            return tsMs / 1000.0;
         }
         if (value instanceof String s) {
             try {
@@ -816,6 +820,23 @@ public interface Expression {
             Object lv = left.evaluate(ctx);
             Object rv = right.evaluate(ctx);
             if ("+".equals(op) || "-".equals(op)) {
+                Long lTs = ScriptTimespan.decodeMillis(lv);
+                Long rTs = ScriptTimespan.decodeMillis(rv);
+                if (lTs != null || rTs != null) {
+                    if (lTs != null && rTs != null) {
+                        return ScriptTimespan.encode("+".equals(op) ? lTs + rTs : lTs - rTs);
+                    }
+                    Double num = toNumber(lTs == null ? lv : rv);
+                    if (num != null) {
+                        if (lTs != null) {
+                            long delta = Math.round(num * 1000.0);
+                            return ScriptTimespan.encode("+".equals(op) ? lTs + delta : lTs - delta);
+                        }
+                        // Число (например, now) +/- timespan -> число в секундах
+                        double sec = rTs / 1000.0;
+                        return "+".equals(op) ? cleanAdd(num, sec) : cleanSub(num, sec);
+                    }
+                }
                 double[] rVec = ScriptLocation.decodeVec(rv);
                 if (rVec != null) {
                     ScriptLocation loc = ScriptLocation.decode(lv);
@@ -831,10 +852,33 @@ public interface Expression {
                 }
             }
             if ("*".equals(op)) {
+                Long lTs = ScriptTimespan.decodeMillis(lv);
+                Long rTs = ScriptTimespan.decodeMillis(rv);
+                if (lTs != null && rTs == null) {
+                    Double factor = toNumber(rv);
+                    if (factor != null) {
+                        return ScriptTimespan.encode(Math.round(lTs * factor));
+                    }
+                } else if (rTs != null && lTs == null) {
+                    Double factor = toNumber(lv);
+                    if (factor != null) {
+                        return ScriptTimespan.encode(Math.round(rTs * factor));
+                    }
+                }
                 double[] lVec = ScriptLocation.decodeVec(lv);
                 Double scale = toNumber(rv);
                 if (lVec != null && scale != null) {
                     return ScriptLocation.encodeVec(lVec[0] * scale, lVec[1] * scale, lVec[2] * scale);
+                }
+            }
+            if ("/".equals(op)) {
+                Long lTs = ScriptTimespan.decodeMillis(lv);
+                Long rTs = ScriptTimespan.decodeMillis(rv);
+                if (lTs != null && rTs == null) {
+                    Double div = toNumber(rv);
+                    if (div != null && div != 0.0) {
+                        return ScriptTimespan.encode(Math.round(lTs / div));
+                    }
                 }
             }
             Double a = toNumber(lv);
@@ -1031,22 +1075,30 @@ public interface Expression {
         }
     }
 
-    /** Свойства предмета в руке/оффхенде/слоте: name/lore/amount/durability/max_durability/custom_model_data of player's tool. */
-    record ItemProperty(String kind, Target target, @Nullable Expression slot, boolean hotbar, boolean offhand) implements Expression {
+    /** Свойства предмета в руке/оффхенде/слоте/loop-item: name/lore/amount/durability/max_durability/custom_model_data. */
+    record ItemProperty(String kind, @Nullable Target target, @Nullable Expression slot, boolean hotbar, boolean offhand, boolean fromLoopItem) implements Expression {
+        public ItemProperty(String kind, Target target, @Nullable Expression slot, boolean hotbar, boolean offhand) {
+            this(kind, target, slot, hotbar, offhand, false);
+        }
+
         @Override
         public Object evaluate(ExecutionContext ctx) {
-            ServerPlayer p = target == null ? ctx.player() : target.first(ctx);
-            if (p == null) {
-                return null;
-            }
             ItemStack stack;
-            if (slot != null) {
-                int idx = Effects.inventorySlot(p, slot, hotbar, ctx);
-                stack = idx >= 0 && idx < p.getInventory().getContainerSize() ? p.getInventory().getItem(idx) : ItemStack.EMPTY;
-            } else if (offhand) {
-                stack = p.getOffhandItem();
+            if (fromLoopItem) {
+                stack = ctx.loopItem() != null ? ctx.loopItem() : ItemStack.EMPTY;
             } else {
-                stack = p.getMainHandItem();
+                ServerPlayer p = target == null ? ctx.player() : target.first(ctx);
+                if (p == null) {
+                    return null;
+                }
+                if (slot != null) {
+                    int idx = Effects.inventorySlot(p, slot, hotbar, ctx);
+                    stack = idx >= 0 && idx < p.getInventory().getContainerSize() ? p.getInventory().getItem(idx) : ItemStack.EMPTY;
+                } else if (offhand) {
+                    stack = p.getOffhandItem();
+                } else {
+                    stack = p.getMainHandItem();
+                }
             }
             return switch (kind) {
                 case "name" -> stack.isEmpty() ? "<none>" : stack.getHoverName().getString();
@@ -1324,6 +1376,11 @@ public interface Expression {
         public Object evaluate(ExecutionContext ctx) {
             String pStr = path == null ? "" : toText(path.evaluate(ctx)).strip();
             if (pStr.equals("<none>")) pStr = "";
+            if ("loop-item".equals(kind)) {
+                ItemStack st = ctx.loopItem();
+                if (st == null || st.isEmpty()) return "<none>";
+                return NbtAccess.format(st.getTag() == null ? new net.minecraft.nbt.CompoundTag() : st.getTag(), pStr);
+            }
             if ("tool".equals(kind)) {
                 ServerPlayer p = toolOwner == null ? ctx.player() : toolOwner.first(ctx);
                 if (p == null) return "<none>";
@@ -1468,6 +1525,14 @@ public interface Expression {
                     }
                     yield null;
                 }
+                case "timespan" -> {
+                    Long already = ScriptTimespan.decodeMillis(raw);
+                    if (already != null) {
+                        yield ScriptTimespan.encode(already);
+                    }
+                    Long parsedMs = ScriptTimespan.parseText(toText(raw));
+                    yield parsedMs != null ? ScriptTimespan.encode(parsedMs) : null;
+                }
                 default -> null;
             };
         }
@@ -1501,6 +1566,10 @@ public interface Expression {
         }
         if (value instanceof OfflinePlayers.Ref ref) {
             return ref.name();
+        }
+        Long tsMs = ScriptTimespan.decodeMillis(value);
+        if (tsMs != null) {
+            return ScriptTimespan.format(tsMs);
         }
         ScriptLocation location = ScriptLocation.decode(value);
         if (location != null) {
@@ -1603,6 +1672,71 @@ public interface Expression {
                 }
                 default -> "none";
             };
+        }
+    }
+
+    /** Литерал интервала времени: {@code 10 seconds}, {@code 5 minutes}, {@code 1 day}. */
+    record TimespanExpr(Expression amount, double unitMillis) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            Double n = toNumber(amount.evaluate(ctx));
+            if (n == null || !Double.isFinite(n)) {
+                return null;
+            }
+            return ScriptTimespan.encode(Math.round(n * unitMillis));
+        }
+    }
+
+    /** {@code 5 minutes from now} / {@code 5 minutes ago} — Unix-время в секундах. */
+    record TimespanFromNow(Expression span, boolean ago) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            Double sec = toNumber(span.evaluate(ctx));
+            if (sec == null || !Double.isFinite(sec)) {
+                return null;
+            }
+            double nowSec = System.currentTimeMillis() / 1000.0;
+            return ago ? cleanSub(nowSec, sec) : cleanAdd(nowSec, sec);
+        }
+    }
+
+    /** {@code difference between <A> and <B>} — модуль разницы (для timespan и unix-времени возвращает timespan). */
+    record DifferenceBetween(Expression a, Expression b) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            Object va = a.evaluate(ctx);
+            Object vb = b.evaluate(ctx);
+            Long ta = ScriptTimespan.decodeMillis(va);
+            Long tb = ScriptTimespan.decodeMillis(vb);
+            if (ta != null || tb != null) {
+                Double na = toNumber(va);
+                Double nb = toNumber(vb);
+                if (na == null || nb == null) return null;
+                long ma = ta != null ? ta : Math.round(na * 1000.0);
+                long mb = tb != null ? tb : Math.round(nb * 1000.0);
+                return ScriptTimespan.encode(Math.abs(ma - mb));
+            }
+            Double na = toNumber(va);
+            Double nb = toNumber(vb);
+            if (na == null || nb == null) return null;
+            boolean looksTimestamp = (a instanceof ServerStat sa && "now".equals(sa.kind()))
+                    || (b instanceof ServerStat sb && "now".equals(sb.kind()))
+                    || (na > 1_000_000_000.0 && nb > 1_000_000_000.0);
+            double diff = Math.abs(cleanSub(na, nb));
+            return looksTimestamp ? ScriptTimespan.encode(Math.round(diff * 1000.0)) : diff;
+        }
+    }
+
+    /** Предмет с модификаторами ({@code diamond named "..." with lore "..." with nbt {...}}) в виде {@code id{SNBT}}. */
+    record DecoratedItem(Expression item, @Nullable Expression name,
+                         java.util.List<Expression> lore, @Nullable Expression nbt) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            Object raw = item.evaluate(ctx);
+            if (raw == null) {
+                return null;
+            }
+            return Effects.encodeDecoratedItem(toText(raw), name, lore, nbt, ctx);
         }
     }
 

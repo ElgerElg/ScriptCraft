@@ -54,18 +54,40 @@ final class EffectPatterns {
         setterExpr("health", Effects.SetHealth::new);
         setterExpr("max health", Effects.SetMaxHealth::new);
         setterExpr("food level", Effects.SetFood::new);
+        setterExpr("food", Effects.SetFood::new);
         setterExpr("hunger", Effects.SetFood::new);
         setterExpr("saturation", Effects.SetSaturation::new);
         setterExpr("xp level", Effects.SetXpLevel::new);
         setterExpr("level", Effects.SetXpLevel::new);
+        setterExpr("xp", Effects.SetXp::new);
+        setterExpr("experience", Effects.SetXp::new);
         setterExpr("flying", Effects.SetFlying::new);
         setterExpr("flight", Effects.SetFlying::new);
+        setterExpr("flight mode", Effects.SetFlying::new);
+        setterExpr("fly mode", Effects.SetFlying::new);
+        setterExpr("allow flight", Effects.SetFlying::new);
         setterExpr("walk speed", (t, v) -> new Effects.SetSpeed(t, false, v));
         setterExpr("fly speed", (t, v) -> new Effects.SetSpeed(t, true, v));
         setterExpr("flying speed", (t, v) -> new Effects.SetSpeed(t, true, v));
         setterExpr("air", Effects.SetAir::new);
         setterExpr("oxygen", Effects.SetAir::new);
         setterExpr("absorption", Effects.SetAbsorption::new);
+        setterExpr("display name", (t, v) -> new Effects.SetDisplayName(t, v, false));
+        setterExpr("displayname", (t, v) -> new Effects.SetDisplayName(t, v, false));
+        setterExpr("custom name", (t, v) -> new Effects.SetDisplayName(t, v, false));
+        setterExpr("tablist name", (t, v) -> new Effects.SetDisplayName(t, v, true));
+        setterExpr("tab list name", (t, v) -> new Effects.SetDisplayName(t, v, true));
+        setterExpr("player list name", (t, v) -> new Effects.SetDisplayName(t, v, true));
+        rule("reset|clear display name of %target%", c -> new Effects.SetDisplayName(c.target(0), null, false));
+        rule("reset|clear displayname of %target%", c -> new Effects.SetDisplayName(c.target(0), null, false));
+        rule("reset|clear %target% 's display name", c -> new Effects.SetDisplayName(c.target(0), null, false));
+        rule("reset|clear %target% 's displayname", c -> new Effects.SetDisplayName(c.target(0), null, false));
+        rule("reset|clear tablist name of %target%", c -> new Effects.SetDisplayName(c.target(0), null, true));
+        rule("reset|clear tab list name of %target%", c -> new Effects.SetDisplayName(c.target(0), null, true));
+        rule("reset|clear player list name of %target%", c -> new Effects.SetDisplayName(c.target(0), null, true));
+        rule("reset|clear %target% 's tablist name", c -> new Effects.SetDisplayName(c.target(0), null, true));
+        rule("reset|clear %target% 's tab list name", c -> new Effects.SetDisplayName(c.target(0), null, true));
+        rule("reset|clear %target% 's player list name", c -> new Effects.SetDisplayName(c.target(0), null, true));
 
         // --- здоровье и голод (без цели — по умолчанию сам игрок, удобно в ?heal, ?feed и скриптах)
         rule("heal", c -> new Effects.Heal(new Target.Self(), null));
@@ -421,11 +443,29 @@ final class EffectPatterns {
         rule("send %text% to %target%", c -> new Effects.SendMessage(c.target(1), c.text(0)));
         rule("message %text%", c -> new Effects.SendMessage(new Target.Self(), c.text(0)));
         rule("message %text% to %target%", c -> new Effects.SendMessage(c.target(1), c.text(0)));
-        // give <цель> <предмет> [кол-во] — после "give ... effect ..." и "give N xp ...", чтобы не перехватить их
+        // give <цель> <предмет> [кол-во] И Skript-порядок give [кол-во] <предмет> to <цель> / add <предмет> to <цель>'s inventory
+        rule("add %num% %piece% to %target% 's inventory", c -> new Effects.GiveExpr(c.target(2), c.exprValue(1), c.num(0)));
+        rule("add %piece% to %target% 's inventory", c -> new Effects.GiveExpr(c.target(1), c.exprValue(0), null));
+        rule("add %num% %piece% to inventory of %target%", c -> new Effects.GiveExpr(c.target(2), c.exprValue(1), c.num(0)));
+        rule("add %piece% to inventory of %target%", c -> new Effects.GiveExpr(c.target(1), c.exprValue(0), null));
+        rule("give %num% %id% to %target%", c -> new Effects.GiveItem(c.target(2), c.id(1), c.num(0)));
+        rule("give %id% to %target%", c -> new Effects.GiveItem(c.target(1), c.id(0), null));
+        rule("give %num% %piece% to %target%", c -> new Effects.GiveExpr(c.target(2), c.exprValue(1), c.num(0)));
+        rule("give %piece% to %target%", c -> new Effects.GiveExpr(c.target(1), c.exprValue(0), null));
         rule("give %target% %id% %num%", c -> new Effects.GiveItem(c.target(0), c.id(1), c.num(2)));
         rule("give %target% %id%", c -> new Effects.GiveItem(c.target(0), c.id(1), null));
         rule("give %target% %piece% %num%", c -> new Effects.GiveExpr(c.target(0), c.exprValue(1), c.num(2)));
         rule("give %target% %piece%", c -> new Effects.GiveExpr(c.target(0), c.exprValue(1), null));
+        // remove / take <предмет> from <цель>'s inventory
+        rule("remove|take all %piece% from %target% 's inventory", c -> new Effects.RemoveItem(c.target(1), c.exprValue(0), null, true));
+        rule("remove|take all %piece% from inventory of %target%", c -> new Effects.RemoveItem(c.target(1), c.exprValue(0), null, true));
+        rule("remove|take %num% %piece% from %target% 's inventory", c -> new Effects.RemoveItem(c.target(2), c.exprValue(1), c.num(0), false));
+        rule("remove|take %num% %piece% from inventory of %target%", c -> new Effects.RemoveItem(c.target(2), c.exprValue(1), c.num(0), false));
+        rule("remove|take %piece% from %target% 's inventory", c -> new Effects.RemoveItem(c.target(1), c.exprValue(0), null, false));
+        rule("remove|take %piece% from inventory of %target%", c -> new Effects.RemoveItem(c.target(1), c.exprValue(0), null, false));
+        rule("take all %piece% from %target%", c -> new Effects.RemoveItem(c.target(1), c.exprValue(0), null, true));
+        rule("take %num% %piece% from %target%", c -> new Effects.RemoveItem(c.target(2), c.exprValue(1), c.num(0), false));
+        rule("take %piece% from %target%", c -> new Effects.RemoveItem(c.target(1), c.exprValue(0), null, false));
         rule("teleport|tp %target% to world spawn", c -> new Effects.TeleportSpawn(c.target(0), true));
         rule("teleport|tp %target% to spawn", c -> new Effects.TeleportSpawn(c.target(0), false));
         rule("teleport|tp %entity% in front of %entity% distance|by %expr%",
@@ -638,6 +678,8 @@ final class EffectPatterns {
         rule("make %target% say|chat %expr%", c -> new Effects.Say(c.target(0), c.expr(1)));
         rule("log %text%", c -> new Effects.Log(c.text(0)));
         rule("close inventory of %target%", c -> new Effects.CloseInventory(c.target(0)));
+        rule("close %target% 's inventory", c -> new Effects.CloseInventory(c.target(0)));
+        rule("close player's inventory", c -> new Effects.CloseInventory(new Target.Self()));
         rule("wake up %target%", c -> new Effects.Wake(c.target(0)));
         rule("wake %target% up", c -> new Effects.Wake(c.target(0)));
         rule("strike fake|effect|visual lightning at %num% %num% %num%", c -> new Effects.Lightning((EntityTarget) null, c.num(0), c.num(1), c.num(2), true));
@@ -651,8 +693,8 @@ final class EffectPatterns {
         rule("strike lightning at %expr%", c -> new Effects.LightningAt(c.expr(0), false));
         rule("set time to %expr%", c -> new Effects.SetTime(c.expr(0)));
         rule("set weather to clear|sun", c -> new Effects.SetWeather("clear", null));
-        rule("set weather to thunder|storm for %expr% " + SECONDS, c -> new Effects.SetWeather("thunder", c.expr(0)));
-        rule("set weather to rain for %expr% " + SECONDS, c -> new Effects.SetWeather("rain", c.expr(0)));
+        rule("set weather to thunder|storm for %piece% " + SECONDS, c -> new Effects.SetWeather("thunder", c.exprValue(0)));
+        rule("set weather to rain for %piece% " + SECONDS, c -> new Effects.SetWeather("rain", c.exprValue(0)));
         rule("set weather to thunder|storm", c -> new Effects.SetWeather("thunder", null));
         rule("set weather to rain", c -> new Effects.SetWeather("rain", null));
         rule("drop %num% %id% at %target%", c -> new Effects.DropItem(c.target(2), c.id(1), c.num(0)));
@@ -675,6 +717,10 @@ final class EffectPatterns {
                 c -> new Effects.SetVelocity(new Target.Self(), c.num(0), c.num(1), c.num(2)));
         rule("set player's velocity to %expr%",
                 c -> new Effects.SetVelocityVec(new Target.Self(), c.expr(0)));
+        rule("set %target% 's velocity to %num% %num% %num%",
+                c -> new Effects.SetVelocity(c.target(0), c.num(1), c.num(2), c.num(3)));
+        rule("set %target% 's velocity to %expr%",
+                c -> new Effects.SetVelocityVec(c.target(0), c.expr(1)));
         rule("launch %entity% forwards|forward by|with speed|force %expr%", c -> new Effects.Launch(c.entity(0), true, c.expr(1)));
         rule("launch %entity% forwards|forward by|with %expr%", c -> new Effects.Launch(c.entity(0), true, c.expr(1)));
         rule("launch %entity% upwards|up by|with speed|force %expr%", c -> new Effects.Launch(c.entity(0), false, c.expr(1)));
@@ -838,21 +884,53 @@ final class EffectPatterns {
         rule("animate|tween screen %piece% to %piece% %piece%",
                 c -> new Effects.AnimateScreenElement(c.exprValue(0), null, c.exprValue(1), c.exprValue(2), null));
 
-        // --- лор и зачарования предметов
+        // --- экипировка игрока (броня и руки), имя, лор и зачарования предметов
+        setterExpr("helmet", (t, v) -> new Effects.SetSlot(new Expression.Literal("helmet"), false, t, null, v, null, null, null));
+        setterExpr("head slot", (t, v) -> new Effects.SetSlot(new Expression.Literal("helmet"), false, t, null, v, null, null, null));
+        setterExpr("chestplate", (t, v) -> new Effects.SetSlot(new Expression.Literal("chestplate"), false, t, null, v, null, null, null));
+        setterExpr("chest slot", (t, v) -> new Effects.SetSlot(new Expression.Literal("chestplate"), false, t, null, v, null, null, null));
+        setterExpr("leggings", (t, v) -> new Effects.SetSlot(new Expression.Literal("leggings"), false, t, null, v, null, null, null));
+        setterExpr("leg slot", (t, v) -> new Effects.SetSlot(new Expression.Literal("leggings"), false, t, null, v, null, null, null));
+        setterExpr("boots", (t, v) -> new Effects.SetSlot(new Expression.Literal("boots"), false, t, null, v, null, null, null));
+        setterExpr("feet slot", (t, v) -> new Effects.SetSlot(new Expression.Literal("boots"), false, t, null, v, null, null, null));
+        setterExpr("tool", (t, v) -> new Effects.SetSlot(new Expression.Literal("hand"), false, t, null, v, null, null, null));
+        setterExpr("held item", (t, v) -> new Effects.SetSlot(new Expression.Literal("hand"), false, t, null, v, null, null, null));
+        setterExpr("main hand", (t, v) -> new Effects.SetSlot(new Expression.Literal("hand"), false, t, null, v, null, null, null));
+        setterExpr("mainhand", (t, v) -> new Effects.SetSlot(new Expression.Literal("hand"), false, t, null, v, null, null, null));
+        setterExpr("offhand", (t, v) -> new Effects.SetSlot(new Expression.Literal("offhand"), false, t, null, v, null, null, null));
+        setterExpr("off-hand", (t, v) -> new Effects.SetSlot(new Expression.Literal("offhand"), false, t, null, v, null, null, null));
+        setterExpr("off hand", (t, v) -> new Effects.SetSlot(new Expression.Literal("offhand"), false, t, null, v, null, null, null));
+        setterExpr("offhand item", (t, v) -> new Effects.SetSlot(new Expression.Literal("offhand"), false, t, null, v, null, null, null));
+
+        rule("set name of player's tool|mainhand to %expr%",
+                c -> new Effects.ItemRename(new Target.Self(), null, false, true, c.expr(0)));
+        rule("set name of %target% 's tool|mainhand to %expr%",
+                c -> new Effects.ItemRename(c.target(0), null, false, true, c.expr(1)));
+        rule("set name of slot hotbar %piece% of %target% to %expr%",
+                c -> new Effects.ItemRename(c.target(1), c.exprValue(0), true, false, c.expr(2)));
+        rule("set name of slot %piece% of %target% to %expr%",
+                c -> new Effects.ItemRename(c.target(1), c.exprValue(0), false, false, c.expr(2)));
+
         rule("set lore of player's tool to %expr%",
                 c -> new Effects.ItemLore(new Target.Self(), null, false, true, "set", List.of(c.expr(0))));
+        rule("set lore of %target% 's tool to %expr%",
+                c -> new Effects.ItemLore(c.target(0), null, false, true, "set", List.of(c.expr(1))));
         rule("set lore of slot hotbar %piece% of %target% to %expr%",
                 c -> new Effects.ItemLore(c.target(1), c.exprValue(0), true, false, "set", List.of(c.expr(2))));
         rule("set lore of slot %piece% of %target% to %expr%",
                 c -> new Effects.ItemLore(c.target(1), c.exprValue(0), false, false, "set", List.of(c.expr(2))));
         rule("add lore %piece% to player's tool",
                 c -> new Effects.ItemLore(new Target.Self(), null, false, true, "add", List.of(c.exprValue(0))));
+        rule("add lore %piece% to %target% 's tool",
+                c -> new Effects.ItemLore(c.target(1), null, false, true, "add", List.of(c.exprValue(0))));
         rule("add lore %piece% to slot hotbar %piece% of %target%",
                 c -> new Effects.ItemLore(c.target(2), c.exprValue(1), true, false, "add", List.of(c.exprValue(0))));
         rule("add lore %piece% to slot %piece% of %target%",
                 c -> new Effects.ItemLore(c.target(2), c.exprValue(1), false, false, "add", List.of(c.exprValue(0))));
         rule("clear lore of player's tool",
                 c -> new Effects.ItemLore(new Target.Self(), null, false, true, "clear", List.of()));
+        rule("clear lore of %target% 's tool",
+                c -> new Effects.ItemLore(c.target(0), null, false, true, "clear", List.of()));
         rule("clear lore of slot hotbar %piece% of %target%",
                 c -> new Effects.ItemLore(c.target(1), c.exprValue(0), true, false, "clear", List.of()));
         rule("clear lore of slot %piece% of %target%",
@@ -1032,6 +1110,25 @@ final class EffectPatterns {
         if (lightAction != null) {
             return lightAction;
         }
+        Action direct = tryParseRules(tokens);
+        if (direct != null) {
+            return direct;
+        }
+        // Необязательный артикль "the" в Skript: "set the gamemode of ...", "clear the player's inventory", "close the inventory of ..."
+        if (tokens.size() >= 3 && !tokens.get(0).quoted() && !tokens.get(1).quoted()
+                && "the".equalsIgnoreCase(tokens.get(1).value())) {
+            String h = tokens.get(0).value().toLowerCase(Locale.ROOT);
+            if (h.equals("set") || h.equals("clear") || h.equals("delete") || h.equals("reset") || h.equals("close")) {
+                List<Token> stripped = new ArrayList<>(tokens.size() - 1);
+                stripped.add(tokens.get(0));
+                stripped.addAll(tokens.subList(2, tokens.size()));
+                return tryParseRules(stripped);
+            }
+        }
+        return null;
+    }
+
+    private static Action tryParseRules(List<Token> tokens) throws ParseException {
         ParseException targetError = null;
         for (Rule rule : RULES) {
             List<Object> captures = new ArrayList<>();
@@ -1071,6 +1168,17 @@ final class EffectPatterns {
         }
         String[] alts = parts[pi];
         if (alts[0].equals("%target%")) {
+            if (pi + 1 < parts.length && parts[pi + 1].length == 1 && parts[pi + 1][0].equals("'s")) {
+                TargetParser.Parsed poss = TargetParser.parsePossessive(tokens, ti);
+                if (poss != null) {
+                    captures.add(poss.target());
+                    if (match(parts, pi + 2, tokens, poss.end(), captures)) {
+                        return true;
+                    }
+                    captures.remove(captures.size() - 1);
+                }
+                return false;
+            }
             TargetParser.Parsed parsed = TargetParser.parse(tokens, ti);
             if (parsed == null) {
                 return false;
@@ -1114,10 +1222,13 @@ final class EffectPatterns {
             // Одно выражение не в конце строки (drop player's tool at player).
             // Если следующий токен шаблона — "of" (например slot %piece% of %target%), используем parseKeyBeforeOf,
             // чтобы именованный слот helmet/chestplate/tool не поглотил "of <target>" как свойство.
+            // Если следующий токен шаблона — единица времени (seconds/ticks), не склеиваем её в TimespanExpr.
             boolean nextIsOf = pi + 1 < parts.length && matchesAny("of", parts[pi + 1]);
+            boolean nextIsTimeUnit = pi + 1 < parts.length
+                    && (matchesAny("seconds", parts[pi + 1]) || matchesAny("ticks", parts[pi + 1]));
             ExprParser.Parsed parsed = nextIsOf
                     ? ExprParser.parseKeyBeforeOf(tokens, ti)
-                    : ExprParser.parse(tokens, ti);
+                    : (nextIsTimeUnit ? ExprParser.parseNoTimespan(tokens, ti) : ExprParser.parse(tokens, ti));
             captures.add(parsed.expression());
             if (match(parts, pi + 1, tokens, parsed.end(), captures)) {
                 return true;

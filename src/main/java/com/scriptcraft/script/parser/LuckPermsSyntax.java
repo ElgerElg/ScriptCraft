@@ -17,11 +17,66 @@ final class LuckPermsSyntax {
 
     @Nullable
     static Action parse(List<Token> tokens) throws ParseException {
+        if (tokens.size() >= 3 && word(tokens, 1).equals("the")) {
+            String v0 = word(tokens, 0);
+            if (v0.equals("set") || v0.equals("clear") || v0.equals("reset")) {
+                List<Token> stripped = new java.util.ArrayList<>(tokens.size() - 1);
+                stripped.add(tokens.get(0));
+                stripped.addAll(tokens.subList(2, tokens.size()));
+                Action res = parseCore(stripped);
+                if (res != null) {
+                    return res;
+                }
+            }
+        }
+        return parseCore(tokens);
+    }
+
+    @Nullable
+    private static Action parseCore(List<Token> tokens) throws ParseException {
         String verb = word(tokens, 0);
         String what = word(tokens, 1);
         if (!verb.equals("set") && !verb.equals("add") && !verb.equals("give") && !verb.equals("remove")
                 && !verb.equals("unset") && !verb.equals("clear") && !verb.equals("reset")) {
             return null;
+        }
+        // Притяжательные формы Skript: set {_p}'s prefix|suffix|group|primary group to <val>, clear {_p}'s prefix|groups|permissions
+        if (verb.equals("set") || verb.equals("clear") || verb.equals("reset")) {
+            TargetParser.Parsed poss = TargetParser.parsePossessive(tokens, 1);
+            if (poss != null) {
+                int pIdx = poss.end();
+                String prop = word(tokens, pIdx);
+                boolean isPrimaryGroup = prop.equals("primary") && word(tokens, pIdx + 1).equals("group");
+                if (isPrimaryGroup) {
+                    pIdx++;
+                    prop = "group";
+                }
+                Subject subj = new Subject(poss.target(), null, pIdx);
+                if (verb.equals("set")) {
+                    if (prop.equals("group") && word(tokens, pIdx + 1).equals("to")) {
+                        ExprParser.Parsed name = ExprParser.parse(tokens, pIdx + 2);
+                        return change(LuckPermsActions.Kind.SET_GROUP, subj, name.expression(), null, tail(tokens, name.end()));
+                    }
+                    if ((prop.equals("prefix") || prop.equals("suffix")) && word(tokens, pIdx + 1).equals("to")) {
+                        ExprParser.Parsed text = ExprParser.parse(tokens, pIdx + 2);
+                        LuckPermsActions.Kind kind = prop.equals("prefix")
+                                ? LuckPermsActions.Kind.SET_PREFIX : LuckPermsActions.Kind.SET_SUFFIX;
+                        return change(kind, subj, text.expression(), null, tail(tokens, text.end()));
+                    }
+                } else {
+                    LuckPermsActions.Kind clearKind = switch (prop) {
+                        case "permission", "permissions" -> LuckPermsActions.Kind.CLEAR_PERMS;
+                        case "group", "groups" -> LuckPermsActions.Kind.CLEAR_GROUPS;
+                        case "prefix", "prefixes" -> LuckPermsActions.Kind.CLEAR_PREFIX;
+                        case "suffix", "suffixes" -> LuckPermsActions.Kind.CLEAR_SUFFIX;
+                        case "meta" -> LuckPermsActions.Kind.CLEAR_META;
+                        default -> null;
+                    };
+                    if (clearKind != null && pIdx + 1 == tokens.size()) {
+                        return change(clearKind, subj, null, null, Tail.NONE);
+                    }
+                }
+            }
         }
         if (verb.equals("set") && what.equals("primary") && word(tokens, 2).equals("group")) {
             return setGroup(tokens, 3);
@@ -206,9 +261,17 @@ final class LuckPermsSyntax {
         while (i < t.size()) {
             if (word(t, i).equals("for")) {
                 ExprParser.Parsed amount = ExprParser.parse(t, i + 1);
-                unit = unitOf(word(t, amount.end()));
-                time = amount.expression();
-                i = amount.end() + 1;
+                if (amount.expression() instanceof Expression.TimespanExpr
+                        || amount.end() == t.size()
+                        || word(t, amount.end()).equals("with")) {
+                    unit = 1;
+                    time = amount.expression();
+                    i = amount.end();
+                } else {
+                    unit = unitOf(word(t, amount.end()));
+                    time = amount.expression();
+                    i = amount.end() + 1;
+                }
                 continue;
             }
             if (word(t, i).equals("with") && word(t, i + 1).equals("priority")) {

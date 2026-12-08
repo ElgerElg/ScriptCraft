@@ -297,6 +297,12 @@ public final class CommandTabCompleter {
                 out.add("yesterday");
                 out.add(LocalDate.now().toString());
             }
+            case TIMESPAN -> {
+                out.add("30s");
+                out.add("5m");
+                out.add("1h");
+                out.add("1d");
+            }
             case WORLD -> {
                 out.add("overworld");
                 out.add("the_nether");
