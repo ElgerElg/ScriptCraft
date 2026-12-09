@@ -383,12 +383,14 @@ public class ScriptScreen extends Screen {
                 byte btnHa = ScreenMeta.hAlign(button);
                 byte btnVa = ScreenMeta.vAlign(button);
                 int btnWrap = ScreenMeta.wrapWidth(button);
+                String btnTextAnim = ScreenMeta.textAnim(button);
                 boolean customBtnText = !btnFont.isEmpty() || btnHa != ScreenMeta.ALIGN_AUTO
-                        || btnVa != ScreenMeta.VALIGN_AUTO || btnWrap > 0;
+                        || btnVa != ScreenMeta.VALIGN_AUTO || btnWrap > 0 || !btnTextAnim.isEmpty();
                 Button widget;
                 if (btnStyle != null || btnNano || customBtnText) {
                     int txtCol = (l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFFFFFFFF : (0xFF000000 | (l.color() & 0x00FFFFFF));
-                    widget = new Button(x, y, w, h, Component.literal(button.label()), b -> onButton(button), s -> s.get()) {
+                    Component vanillaComp = !btnTextAnim.isEmpty() ? Component.empty() : Component.literal(button.label());
+                    widget = new Button(x, y, w, h, vanillaComp, b -> onButton(button), s -> s.get()) {
                         @Override
                         protected void renderWidget(GuiGraphics g, int mx, int my, float pt) {
                             if (btnNano) {
@@ -397,14 +399,24 @@ public class ScriptScreen extends Screen {
                                 ElementRenderer.renderBoxStyle(g, btnStyle, getX(), getY(), getWidth(), getHeight(), 0xFF3B4252, isHoveredOrFocused());
                             } else {
                                 super.renderWidget(g, mx, my, pt);
-                                return;
+                                if (btnTextAnim.isEmpty()) {
+                                    return;
+                                }
                             }
                             int col = active ? ((btnNano && l.color() != 0 && l.color() != 0xFFFFFFFF && btnStyle == null) ? 0xFFFFFFFF : txtCol) : 0xFFA0A0A0;
                             byte ha = btnHa == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : btnHa;
                             byte va = btnVa == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : btnVa;
-                            NanoVgEngine.drawAlignedText(g, ScriptScreen.this.font, btnFont, ScreenMeta.fontSize(button), button.label(),
-                                    getX() + 4, getY(), Math.max(4, getWidth() - 8), getHeight(),
-                                    ha, va, btnWrap, col, true);
+                            if (!btnTextAnim.isEmpty()) {
+                                String tKey = "sbtn:" + ScreenMeta.elementId(button) + ":" + l.x() + ":" + l.y();
+                                UiAnimEngine.drawAnimatedAlignedText(g, ScriptScreen.this.font, btnFont, ScreenMeta.fontSize(button), button.label(),
+                                        getX() + 4, getY(), Math.max(4, getWidth() - 8), getHeight(),
+                                        ha, va, btnWrap, col, true,
+                                        tKey, btnTextAnim, ScreenMeta.textAnimSpeed(button), ScreenMeta.textAnimLoop(button), ScreenMeta.animAmp(button));
+                            } else {
+                                NanoVgEngine.drawAlignedText(g, ScriptScreen.this.font, btnFont, ScreenMeta.fontSize(button), button.label(),
+                                        getX() + 4, getY(), Math.max(4, getWidth() - 8), getHeight(),
+                                        ha, va, btnWrap, col, true);
+                            }
                         }
                     };
                 } else {
@@ -828,8 +840,16 @@ public class ScriptScreen extends Screen {
         byte ha = ScreenMeta.hAlign(sl) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : ScreenMeta.hAlign(sl);
         byte va = ScreenMeta.vAlign(sl) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(sl);
         int textH = nanoSl && h > 14 ? Math.max(8, h - 6) : h;
-        NanoVgEngine.drawAlignedText(g, this.font, ScreenMeta.fontName(sl), ScreenMeta.fontSize(sl), txt, x + 4, y, Math.max(4, w - 8), textH,
-                ha, va, ScreenMeta.wrapWidth(sl), 0xFFFFFFFF, true);
+        String slTAnim = ScreenMeta.textAnim(sl);
+        if (!slTAnim.isEmpty()) {
+            UiAnimEngine.drawAnimatedAlignedText(g, this.font, ScreenMeta.fontName(sl), ScreenMeta.fontSize(sl), txt,
+                    x + 4, y, Math.max(4, w - 8), textH, ha, va, ScreenMeta.wrapWidth(sl), 0xFFFFFFFF, true,
+                    "sl:" + ScreenMeta.elementId(sl) + ":" + l.x() + ":" + l.y(), slTAnim,
+                    ScreenMeta.textAnimSpeed(sl), ScreenMeta.textAnimLoop(sl), ScreenMeta.animAmp(sl));
+        } else {
+            NanoVgEngine.drawAlignedText(g, this.font, ScreenMeta.fontName(sl), ScreenMeta.fontSize(sl), txt, x + 4, y, Math.max(4, w - 8), textH,
+                    ha, va, ScreenMeta.wrapWidth(sl), 0xFFFFFFFF, true);
+        }
     }
 
     private void renderToggle(GuiGraphics g, ToggleElement tg, int mouseX, int mouseY) {
@@ -874,8 +894,16 @@ public class ScriptScreen extends Screen {
         byte ha = ScreenMeta.hAlign(tg) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : ScreenMeta.hAlign(tg);
         byte va = ScreenMeta.vAlign(tg) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(tg);
         int tx = swX + swW + 6;
-        NanoVgEngine.drawAlignedText(g, this.font, ScreenMeta.fontName(tg), ScreenMeta.fontSize(tg), label, tx, y, Math.max(8, x + w - tx - 4), h,
-                ha, va, ScreenMeta.wrapWidth(tg), on ? 0xFFFFFFFF : 0xFFB4B4C2, true);
+        String tgTAnim = ScreenMeta.textAnim(tg);
+        if (!tgTAnim.isEmpty()) {
+            UiAnimEngine.drawAnimatedAlignedText(g, this.font, ScreenMeta.fontName(tg), ScreenMeta.fontSize(tg), label,
+                    tx, y, Math.max(8, x + w - tx - 4), h, ha, va, ScreenMeta.wrapWidth(tg), on ? 0xFFFFFFFF : 0xFFB4B4C2, true,
+                    "tg:" + ScreenMeta.elementId(tg) + ":" + l.x() + ":" + l.y(), tgTAnim,
+                    ScreenMeta.textAnimSpeed(tg), ScreenMeta.textAnimLoop(tg), ScreenMeta.animAmp(tg));
+        } else {
+            NanoVgEngine.drawAlignedText(g, this.font, ScreenMeta.fontName(tg), ScreenMeta.fontSize(tg), label, tx, y, Math.max(8, x + w - tx - 4), h,
+                    ha, va, ScreenMeta.wrapWidth(tg), on ? 0xFFFFFFFF : 0xFFB4B4C2, true);
+        }
     }
 
     private static String formatSliderNum(double v) {

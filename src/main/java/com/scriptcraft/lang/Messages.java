@@ -236,6 +236,7 @@ public final class Messages {
         add("studio.exp.paste", "Paste here (Ctrl+V)", "Вставить сюда (Ctrl+V)");
         add("studio.exp.move_up", "Move to parent folder (..)", "Переместить на уровень выше (..)");
         add("studio.exp.open_anim", "Open in 3D Animator", "Открыть в 3D-аниматоре");
+        add("studio.exp.open_model", "Preview 3D Model", "Просмотр 3D-модели");
         add("studio.exp.cut_toast", "&eCut %d item(s) — open target folder and press Ctrl+V", "&eВырезано элементов: %d — откройте папку и нажмите Ctrl+V");
         add("studio.exp.copy_toast", "&aCopied %d item(s) — press Ctrl+V to paste", "&aСкопировано элементов: %d — нажмите Ctrl+V для вставки");
         add("studio.exp.moved_toast", "&aMoved %d item(s)", "&aПеремещено элементов: %d");
@@ -448,10 +449,10 @@ public final class Messages {
         add("studio.audio.title", "Studio OGG Audio Player", "Аудиоплеер OGG в Студии");
         add("studio.audio.vol", "Volume", "Громкость");
         add("studio.audio.insert", "To script", "В скрипт");
-        add("studio.geo.open_btn", "◈ 3D Geo", "◈ 3D Geo");
+        add("studio.geo.open_btn", "◈ 3D Model", "◈ 3D Модель");
         add("studio.geo.code_btn", "✎ JSON", "✎ JSON");
-        add("studio.geo.open_tip", "Interactive 3D Blockbench / GeckoLib preview", "Интерактивный 3D-просмотр модели Blockbench / GeckoLib");
-        add("studio.geo.no_model", "No valid Bedrock .geo.json geometry found in this file", "В файле не найдена 3D-геометрия .geo.json");
+        add("studio.geo.open_tip", "Interactive 3D model preview (GeckoLib .geo & Minecraft JSON models)", "Интерактивный просмотр 3D-модели (GeckoLib .geo и обычные JSON-модели)");
+        add("studio.geo.no_model", "No valid 3D geometry (.geo.json or Minecraft model JSON) found in this file", "В файле не найдена 3D-модель (.geo.json или Minecraft JSON-модель)");
         add("studio.exp.play_ogg", "Open in OGG Audio Player", "Открыть в OGG-аудиоплеере");
         add("studio.lock.lock", "🔒 Lock (Ctrl+L)", "🔒 Заблокировать (Ctrl+L)");
         add("studio.lock.unlock", "🔓 Unlock (Ctrl+L)", "🔓 Разблокировать (Ctrl+L)");

@@ -4818,6 +4818,9 @@ public final class ScriptParser {
         String listEnterAnim = "";
         String listExitAnim = "";
         String listIdleAnim = "";
+        String listTextAnim = "";
+        float listTextSpeed = 1.0f;
+        boolean listTextLoop = false;
         int listInMs = 320;
         int listOutMs = 260;
         int listHoverMs = 130;
@@ -5096,7 +5099,27 @@ public final class ScriptParser {
                     listEase = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
                     idx += 2;
                 }
-                default -> throw new ParseException("у list нет параметра '" + opt + "' (from, vertical, horizontal, select, header, row_height, spacing, scale, align, valign, wrap, font, design, disabled, active, empty_text, columns, background, border, at, size, anchor, layer, color, id, hidden, tooltip, hover_sound, on_hover, no scrollbar)");
+                case "text_anim", "text-anim", "tanim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: text_anim typewriter|typewriter_cursor|decode|wave|rainbow|glitch|flicker|fade_chars|none");
+                    listTextAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
+                case "text_speed", "text-speed", "tspeed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: text_speed <число>");
+                    listTextSpeed = (float) Math.max(0.1, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "text_loop", "text-loop", "tloop" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                        listTextLoop = word(t, idx + 1).equals("true");
+                        idx += 2;
+                    } else {
+                        listTextLoop = true;
+                        idx++;
+                    }
+                }
+                default -> throw new ParseException("у list нет параметра '" + opt + "' (from, vertical, horizontal, select, header, row_height, spacing, scale, align, valign, wrap, font, design, disabled, active, empty_text, columns, background, border, at, size, anchor, layer, color, id, hidden, tooltip, hover_sound, on_hover, list_anim, text_anim, no scrollbar)");
             }
         }
         Layout layout = new Layout(x, y, w, h, anchor, color, layer);
@@ -5161,6 +5184,18 @@ public final class ScriptParser {
         if (!listEase.isEmpty() && !"ease_out".equals(listEase) && !"default".equals(listEase)) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
             listTagSb.append("ae=").append(listEase);
+        }
+        if (!listTextAnim.isEmpty() && !"none".equals(listTextAnim) && !"off".equals(listTextAnim)) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("tx_a=").append(listTextAnim);
+        }
+        if (Math.abs(listTextSpeed - 1.0f) >= 0.01f) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("tx_sp=").append(String.format(Locale.ROOT, "%.2f", listTextSpeed));
+        }
+        if (listTextLoop) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("tx_lp=1");
         }
         String listExtra = com.scriptcraft.screen.ScreenMeta.appendHoverTags(
                 listTagSb.toString(), hoverSound, hoverVolume, hoverPitch, hoverAction);
@@ -5331,6 +5366,18 @@ public final class ScriptParser {
         int rowFontSize = 0;
         boolean keepOpen = false;
 
+        // Индивидуальный визуал строки, средняя колонка (mid) и боксы 3 колонок (left / mid / right)
+        String midText = "";
+        int rowGrad = 0, rowBorder = 0, rowRadius = -1, rowAccent = 0, rowHoverCol = 0;
+        String rowTextAnim = "";
+        float rowTextSpeed = 0f;
+        boolean rowTextLoop = false;
+        boolean lBox = false, mBox = false, rBox = false;
+        int lBg = 0, lBrd = 0, lRad = 3, lPad = 4, lCol = 0;
+        int mBg = 0, mBrd = 0, mRad = 3, mPad = 4, mCol = 0;
+        int rBg = 0, rBrd = 0, rRad = 3, rPad = 4, rCol = 0;
+        String lAnim = "", mAnim = "", rAnim = "";
+
         while (idx < t.size()) {
             String opt = word(t, idx);
             switch (opt) {
@@ -5387,10 +5434,112 @@ public final class ScriptParser {
                     state = ListElement.STATE_DISABLED;
                     idx++;
                 }
-                case "color", "background", "bg" -> {
+                case "color", "background", "bg", "row_bg", "row-bg" -> {
                     rowColor = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
                     idx += 2;
                 }
+                case "mid", "middle", "center_text", "center-text", "mid_text", "mid-text" -> {
+                    midText = quoted(t, idx + 1);
+                    idx += 2;
+                }
+                case "row_grad", "row-grad", "grad", "gradient" -> {
+                    rowGrad = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "row_border", "row-border", "border" -> {
+                    rowBorder = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "row_radius", "row-radius", "radius" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: row_radius <0..16>");
+                    rowRadius = Math.max(0, Math.min(16, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "row_accent", "row-accent", "accent" -> {
+                    rowAccent = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "row_hover", "row-hover", "hover_bg", "hover-bg" -> {
+                    rowHoverCol = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "text_anim", "text-anim", "tanim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: text_anim typewriter|typewriter_cursor|decode|wave|rainbow|glitch|flicker|fade_chars|none");
+                    rowTextAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
+                case "text_speed", "text-speed", "tspeed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: text_speed <число>");
+                    rowTextSpeed = (float) Math.max(0.1, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "text_loop", "text-loop", "tloop" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                        rowTextLoop = word(t, idx + 1).equals("true");
+                        idx += 2;
+                    } else {
+                        rowTextLoop = true;
+                        idx++;
+                    }
+                }
+                case "left_box", "left-box" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted() && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                        lBox = word(t, idx + 1).equals("true");
+                        idx += 2;
+                    } else if (idx + 1 < t.size() && t.get(idx + 1).value().startsWith("#")) {
+                        lBox = true;
+                        lBg = parseColor(t.get(idx + 1).value());
+                        idx += 2;
+                    } else {
+                        lBox = true;
+                        idx++;
+                    }
+                }
+                case "left_bg", "left-bg" -> { lBox = true; lBg = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : ""); idx += 2; }
+                case "left_border", "left-border" -> { lBox = true; lBrd = word(t, idx + 1).equals("none") ? -1 : parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : ""); idx += 2; }
+                case "left_radius", "left-radius" -> { lRad = Math.max(0, Math.min(16, parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "3"))); idx += 2; }
+                case "left_pad", "left-pad" -> { lPad = Math.max(1, Math.min(16, parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "4"))); idx += 2; }
+                case "left_color", "left-color" -> { lCol = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : ""); idx += 2; }
+                case "left_anim", "left-anim" -> { if (idx + 1 >= t.size()) throw new ParseException("нужно: left_anim <анимация>"); lAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_'); idx += 2; }
+                case "mid_box", "mid-box", "center_box", "center-box" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted() && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                        mBox = word(t, idx + 1).equals("true");
+                        idx += 2;
+                    } else if (idx + 1 < t.size() && t.get(idx + 1).value().startsWith("#")) {
+                        mBox = true;
+                        mBg = parseColor(t.get(idx + 1).value());
+                        idx += 2;
+                    } else {
+                        mBox = true;
+                        idx++;
+                    }
+                }
+                case "mid_bg", "mid-bg", "center_bg", "center-bg" -> { mBox = true; mBg = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : ""); idx += 2; }
+                case "mid_border", "mid-border", "center_border", "center-border" -> { mBox = true; mBrd = word(t, idx + 1).equals("none") ? -1 : parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : ""); idx += 2; }
+                case "mid_radius", "mid-radius", "center_radius", "center-radius" -> { mRad = Math.max(0, Math.min(16, parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "3"))); idx += 2; }
+                case "mid_pad", "mid-pad", "center_pad", "center-pad" -> { mPad = Math.max(1, Math.min(16, parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "4"))); idx += 2; }
+                case "mid_color", "mid-color", "center_color", "center-color" -> { mCol = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : ""); idx += 2; }
+                case "mid_anim", "mid-anim", "center_anim", "center-anim" -> { if (idx + 1 >= t.size()) throw new ParseException("нужно: mid_anim <анимация>"); mAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_'); idx += 2; }
+                case "right_box", "right-box" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted() && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                        rBox = word(t, idx + 1).equals("true");
+                        idx += 2;
+                    } else if (idx + 1 < t.size() && t.get(idx + 1).value().startsWith("#")) {
+                        rBox = true;
+                        rBg = parseColor(t.get(idx + 1).value());
+                        idx += 2;
+                    } else {
+                        rBox = true;
+                        idx++;
+                    }
+                }
+                case "right_bg", "right-bg" -> { rBox = true; rBg = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : ""); idx += 2; }
+                case "right_border", "right-border" -> { rBox = true; rBrd = word(t, idx + 1).equals("none") ? -1 : parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : ""); idx += 2; }
+                case "right_radius", "right-radius" -> { rRad = Math.max(0, Math.min(16, parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "3"))); idx += 2; }
+                case "right_pad", "right-pad" -> { rPad = Math.max(1, Math.min(16, parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "4"))); idx += 2; }
+                case "right_color", "right-color" -> { rCol = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : ""); idx += 2; }
+                case "right_anim", "right-anim" -> { if (idx + 1 >= t.size()) throw new ParseException("нужно: right_anim <анимация>"); rAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_'); idx += 2; }
                 case "tooltip", "hover" -> {
                     tooltip = quoted(t, idx + 1);
                     idx += 2;
@@ -5495,15 +5644,26 @@ public final class ScriptParser {
                 default -> throw new ParseException("у row нет параметра '" + opt + "' (run, on_hover, hover_sound, keep open, close, width, height, align, active, disabled, tooltip, icon, item, head, right, badge, bar, button, color, font, font_size)");
             }
         }
-        String rowExtra = com.scriptcraft.screen.ScreenMeta.appendHoverTags("", rowHoverSound, rowHoverVol, rowHoverPitch, rowHoverAct);
-        rowExtra = com.scriptcraft.screen.ScreenMeta.appendDynamicBarTag(rowExtra, rawBarExpr);
+        StringBuilder rowExtraSb = new StringBuilder(com.scriptcraft.screen.ScreenMeta.appendHoverTags("", rowHoverSound, rowHoverVol, rowHoverPitch, rowHoverAct));
+        String withDyn = com.scriptcraft.screen.ScreenMeta.appendDynamicBarTag(rowExtraSb.toString(), rawBarExpr);
+        rowExtraSb.setLength(0);
+        rowExtraSb.append(withDyn);
         if (!rowFont.isEmpty() && !"default".equalsIgnoreCase(rowFont)) {
-            rowExtra = rowExtra.isEmpty() ? ("fnt=" + rowFont.replace(';', '_')) : (rowExtra + ";fnt=" + rowFont.replace(';', '_'));
+            if (!rowExtraSb.isEmpty()) rowExtraSb.append(';');
+            rowExtraSb.append("fnt=").append(rowFont.replace(';', '_'));
         }
         if (rowFontSize > 0) {
-            rowExtra = rowExtra.isEmpty() ? ("fsz=" + rowFontSize) : (rowExtra + ";fsz=" + rowFontSize);
+            if (!rowExtraSb.isEmpty()) rowExtraSb.append(';');
+            rowExtraSb.append("fsz=").append(rowFontSize);
         }
-        String packedAct = com.scriptcraft.screen.ScreenMeta.pack("", keepOpen, "", false, "", rowExtra, action);
+        var rowStyle = new com.scriptcraft.screen.ListRowStyle(
+                midText, rowGrad, rowBorder, rowRadius, rowAccent, rowHoverCol,
+                rowTextAnim, rowTextSpeed, rowTextLoop,
+                new com.scriptcraft.screen.ListRowStyle.CellBox(lBox, lBg, lBrd, lRad, lPad, lCol, lAnim),
+                new com.scriptcraft.screen.ListRowStyle.CellBox(mBox, mBg, mBrd, mRad, mPad, mCol, mAnim),
+                new com.scriptcraft.screen.ListRowStyle.CellBox(rBox, rBg, rBrd, rRad, rPad, rCol, rAnim));
+        rowStyle.appendTags(rowExtraSb);
+        String packedAct = com.scriptcraft.screen.ScreenMeta.pack("", keepOpen, "", false, "", rowExtraSb.toString(), action);
         String packedBtn = buttonRawAction.isEmpty() ? "" : com.scriptcraft.screen.ScreenMeta.pack("", keepOpen, "", false, buttonRawAction);
         ListElement.Row row = new ListElement.Row(
                 ListElement.RowKind.NORMAL, label, rightText, icon, iconCount, headSkin,
@@ -5664,7 +5824,10 @@ public final class ScriptParser {
             "hover_ms", "hover-ms", "anim_hover", "anim-hover",
             "anim_delay", "anim-delay", "delay_ms", "delay-ms",
             "anim_amp", "anim-amp", "anim_power", "amp",
-            "anim_ease", "anim-ease", "easing"
+            "anim_ease", "anim-ease", "easing",
+            "text_anim", "text-anim", "tanim",
+            "text_speed", "text-speed", "tspeed",
+            "text_loop", "text-loop", "tloop"
     );
 
     private static final Map<String, Set<String>> ELEMENT_OPTIONS = Map.ofEntries(
@@ -5870,6 +6033,9 @@ public final class ScriptParser {
         String elEnterAnim = "";
         String elExitAnim = "";
         String elIdleAnim = "";
+        String elTextAnim = "";
+        float elTextSpeed = 1.0f;
+        boolean elTextLoop = false;
         int elInMs = 320;
         int elOutMs = 260;
         int elHoverMs = 130;
@@ -6528,6 +6694,26 @@ public final class ScriptParser {
                     elEase = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
                     idx += 2;
                 }
+                case "text_anim", "text-anim", "tanim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: text_anim typewriter|typewriter_cursor|decode|wave|rainbow|glitch|flicker|fade_chars|none");
+                    elTextAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
+                case "text_speed", "text-speed", "tspeed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: text_speed <число>");
+                    elTextSpeed = (float) Math.max(0.1, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "text_loop", "text-loop", "tloop" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                        elTextLoop = word(t, idx + 1).equals("true");
+                        idx += 2;
+                    } else {
+                        elTextLoop = true;
+                        idx++;
+                    }
+                }
                 default -> throw new ParseException("неизвестный параметр элемента: " + opt);
             }
         }
@@ -6686,6 +6872,18 @@ public final class ScriptParser {
         if (!elEase.isEmpty() && !"ease_out".equals(elEase) && !"default".equals(elEase)) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("ae=").append(elEase);
+        }
+        if (!elTextAnim.isEmpty() && !"none".equals(elTextAnim) && !"off".equals(elTextAnim)) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("tx_a=").append(elTextAnim);
+        }
+        if (Math.abs(elTextSpeed - 1.0f) >= 0.01f) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("tx_sp=").append(String.format(Locale.ROOT, "%.2f", elTextSpeed));
+        }
+        if (elTextLoop) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("tx_lp=1");
         }
         Layout layout = new Layout(x, y, w, h, anchor, color, layer);
         boolean effectiveKeep = keepOpen || kind.equals("input") || kind.equals("slider") || kind.equals("toggle");

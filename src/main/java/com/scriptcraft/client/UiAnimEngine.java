@@ -25,12 +25,13 @@ public final class UiAnimEngine {
     public static final int DEFAULT_HOVER_MS = 130;
 
     public static final List<String> HOVER_ANIMS = List.of(
-            "none", "scale", "lift", "slide_right", "slide_left", "slide_up", "slide_down",
-            "glow", "border_glow", "shimmer", "bounce", "shake", "tilt", "pulse",
-            "underline", "rubber", "wobble", "flash"
+            "none", "scale", "lift", "press", "slide_right", "slide_left", "slide_up", "slide_down",
+            "glow", "border_glow", "neon_border", "shimmer", "scanline", "bounce", "heartbeat",
+            "shake", "tilt", "pulse", "underline", "rubber", "wobble", "flash"
     );
     public static final List<String> ENTER_ANIMS = List.of(
             "none", "fade", "pop", "slide_up", "slide_down", "slide_left", "slide_right",
+            "drop_in", "rise_in", "swing_in", "glitch_in",
             "zoom_in", "zoom_out", "bounce_in", "flip_in", "rotate_in", "expand_x", "expand_y"
     );
     public static final List<String> EXIT_ANIMS = List.of(
@@ -38,10 +39,16 @@ public final class UiAnimEngine {
             "zoom_out", "rotate_out", "collapse"
     );
     public static final List<String> IDLE_ANIMS = List.of(
-            "none", "float", "pulse", "glow", "shimmer", "sway", "breathe", "spin", "jitter"
+            "none", "float", "bob", "pulse", "heartbeat", "glow", "neon_border", "shimmer",
+            "scanline", "stripes", "sway", "tilt_wave", "breathe", "blink", "spin", "jitter"
     );
     public static final List<String> LIST_ANIMS = List.of(
-            "none", "glide", "accent_bar", "wave", "shimmer", "pop", "slide_indent", "glow_row"
+            "none", "glide", "accent_bar", "wave", "shimmer", "scanline", "pop",
+            "slide_indent", "glow_row", "cascade", "stagger_pop"
+    );
+    public static final List<String> TEXT_ANIMS = List.of(
+            "none", "typewriter", "typewriter_cursor", "decode", "wave",
+            "rainbow", "glitch", "flicker", "fade_chars"
     );
     public static final List<String> EASINGS = List.of(
             "ease_out", "spring", "smooth", "bounce", "linear"
@@ -125,23 +132,41 @@ public final class UiAnimEngine {
         public float curX, curY, curW, curH, alpha;
         public boolean initialized;
         public long rowEnterMs;
+        public long listOpenMs;
         public long lastSeenNs;
         public final Map<Integer, Float> rowOffsets = new ConcurrentHashMap<>();
     }
 
+    private static final class TextAnimState {
+        String lastText = "";
+        long startMs;
+        long lastSeenNs;
+    }
+
     private static final Map<String, ElemState> ELEM_STATES = new ConcurrentHashMap<>();
     private static final Map<String, ListGlideState> LIST_STATES = new ConcurrentHashMap<>();
+    private static final Map<String, TextAnimState> TEXT_STATES = new ConcurrentHashMap<>();
 
     public static void resetEnterTime(String key) {
         ElemState st = ELEM_STATES.get(key);
         if (st != null) {
             st.enterStartMs = System.currentTimeMillis();
         }
+        TEXT_STATES.keySet().removeIf(k -> k.startsWith(key));
+        LIST_STATES.keySet().removeIf(k -> k.startsWith("lst:") && k.contains(key));
+    }
+
+    public static void resetAllTextAnims() {
+        TEXT_STATES.clear();
+        for (ListGlideState st : LIST_STATES.values()) {
+            st.listOpenMs = System.currentTimeMillis();
+        }
     }
 
     public static void clearScreenStates(String prefix) {
         ELEM_STATES.keySet().removeIf(k -> k.startsWith(prefix));
         LIST_STATES.keySet().removeIf(k -> k.startsWith(prefix));
+        TEXT_STATES.keySet().removeIf(k -> k.startsWith(prefix));
     }
 
     public static String normalizeHover(String raw) {
@@ -177,6 +202,21 @@ public final class UiAnimEngine {
         String s = raw.strip().toLowerCase(Locale.ROOT).replace('-', '_');
         if ("off".equals(s) || "none".equals(s)) return "";
         return LIST_ANIMS.contains(s) ? s : "";
+    }
+
+    public static String normalizeTextAnim(String raw) {
+        if (raw == null) return "";
+        String s = raw.strip().toLowerCase(Locale.ROOT).replace('-', '_');
+        if ("off".equals(s) || "none".equals(s) || s.isEmpty()) return "";
+        s = switch (s) {
+            case "typing", "type", "print" -> "typewriter";
+            case "cursor", "terminal", "typing_cursor" -> "typewriter_cursor";
+            case "matrix", "decrypt", "scramble", "cipher" -> "decode";
+            case "neon", "neon_flicker" -> "flicker";
+            case "drop_chars", "char_fade", "chars" -> "fade_chars";
+            default -> s;
+        };
+        return TEXT_ANIMS.contains(s) ? s : "";
     }
 
     public static String normalizeEase(String raw) {
@@ -252,6 +292,16 @@ public final class UiAnimEngine {
                     dy -= 2.5f * amp * easedHt;
                     scale += 0.025f * amp * easedHt;
                 }
+                case "press" -> {
+                    dy += 1.6f * amp * easedHt;
+                    scale -= 0.045f * amp * easedHt;
+                }
+                case "heartbeat" -> {
+                    float ph = (hoverElapsed * 1.4f) % 1.0f;
+                    float beat = ph < 0.18f ? (float) Math.sin((ph / 0.18f) * Math.PI)
+                            : (ph >= 0.24f && ph < 0.42f ? (float) Math.sin(((ph - 0.24f) / 0.18f) * Math.PI) * 0.72f : 0f);
+                    scale += 0.085f * amp * beat * ht;
+                }
                 case "slide_right" -> dx += 4.5f * amp * easedHt;
                 case "slide_left" -> dx -= 4.5f * amp * easedHt;
                 case "slide_up" -> dy -= 3.5f * amp * easedHt;
@@ -282,7 +332,7 @@ public final class UiAnimEngine {
                     rot += 5.0f * amp * w;
                     dx += 3.0f * amp * w;
                 }
-                case "glow", "border_glow", "shimmer", "underline", "flash" -> scale += 0.02f * amp * easedHt;
+                case "glow", "border_glow", "neon_border", "shimmer", "scanline", "underline", "flash" -> scale += 0.02f * amp * easedHt;
             }
         }
 
@@ -352,6 +402,28 @@ public final class UiAnimEngine {
                         alpha *= Math.min(1f, raw * 2.6f);
                         scaleY *= Math.max(0.04f, e);
                     }
+                    case "drop_in" -> {
+                        float b = easeOutBounce(raw);
+                        alpha *= Math.min(1f, raw * 2.8f);
+                        dy -= 26f * amp * (1f - b);
+                    }
+                    case "rise_in" -> {
+                        float sp = easeOutBack(raw);
+                        alpha *= Math.min(1f, raw * 2.4f);
+                        dy += 20f * amp * (1f - sp);
+                        scale *= (0.85f + 0.15f * clamp01(e));
+                    }
+                    case "swing_in" -> {
+                        alpha *= clamp01(e);
+                        dx -= 22f * amp * inv;
+                        rot -= 16f * amp * inv;
+                    }
+                    case "glitch_in" -> {
+                        alpha *= raw < 0.18f ? 0.35f : clamp01(raw * 1.4f);
+                        float gWave = (float) Math.sin(raw * 48.0) * (1f - raw);
+                        dx += gWave * 6.5f * amp;
+                        scaleX *= (1f + gWave * 0.18f * amp);
+                    }
                 }
             }
         }
@@ -404,15 +476,30 @@ public final class UiAnimEngine {
         if (hasIdle && !exiting) {
             switch (idleAnim) {
                 case "float" -> dy += (float) Math.sin(idlePhase * 2.4) * 2.2f * amp;
+                case "bob" -> dy -= (float) Math.abs(Math.sin(idlePhase * 3.2)) * 3.4f * amp;
                 case "pulse" -> {
                     float s = 0.5f + 0.5f * (float) Math.sin(idlePhase * 3.1);
                     scale += s * 0.045f * amp;
                 }
+                case "heartbeat" -> {
+                    float ph = (idlePhase * 0.95f) % 1.0f;
+                    float beat = ph < 0.14f ? (float) Math.sin((ph / 0.14f) * Math.PI)
+                            : (ph >= 0.20f && ph < 0.34f ? (float) Math.sin(((ph - 0.20f) / 0.14f) * Math.PI) * 0.68f : 0f);
+                    scale += beat * 0.075f * amp;
+                }
                 case "sway" -> rot += (float) Math.sin(idlePhase * 1.9) * 2.4f * amp;
+                case "tilt_wave" -> {
+                    rot += (float) Math.sin(idlePhase * 2.3) * 3.4f * amp;
+                    scale += (float) Math.cos(idlePhase * 2.3) * 0.025f * amp;
+                }
                 case "breathe" -> {
                     float s = 0.5f + 0.5f * (float) Math.sin(idlePhase * 1.8);
                     scale += s * 0.035f * amp;
                     alpha *= (0.84f + 0.16f * s);
+                }
+                case "blink" -> {
+                    float s = 0.5f + 0.5f * (float) Math.sin(idlePhase * 5.0);
+                    alpha *= (0.35f + 0.65f * s);
                 }
                 case "spin" -> rot += (idlePhase * 70f * amp) % 360f;
                 case "jitter" -> {
@@ -574,6 +661,37 @@ public final class UiAnimEngine {
                     drawShimmerSweep(g, x, y, w, h, cycle / 0.45f, tr.alpha);
                 }
             }
+
+            if (("scanline".equals(hoverAnim) && tr.hoverT > 0.08f) || "scanline".equals(idleAnim)) {
+                float mul = "scanline".equals(hoverAnim) ? Math.min(1f, tr.hoverT * 1.2f) : 1.0f;
+                float prog = ((nowNs / 1_000_000L) % 1600L) / 1600f;
+                drawScanline(g, x, y, w, h, prog, rgb, tr.alpha * mul);
+            }
+
+            if (("neon_border".equals(hoverAnim) && tr.hoverT > 0.05f) || "neon_border".equals(idleAnim)) {
+                float mul = "neon_border".equals(hoverAnim) ? tr.hoverT : 1.0f;
+                float hue = ((nowNs / 1_000_000L) % 3200L) / 3200f;
+                int neonRgb = java.awt.Color.HSBtoRGB(hue, 0.85f, 1.0f) & 0x00FFFFFF;
+                int neonRgb2 = java.awt.Color.HSBtoRGB((hue + 0.28f) % 1.0f, 0.85f, 1.0f) & 0x00FFFFFF;
+                int na = Math.min(255, Math.round(215f * tr.alpha * mul));
+                if (na > 4) {
+                    if (nanoVg) {
+                        NanoVgEngine.nvgStrokeRoundedRect(g, x - 1f, y - 1f, w + 2f, h + 2f,
+                                Math.min(6f, h * 0.35f), 1.8f, (na << 24) | neonRgb, (na << 24) | neonRgb2);
+                    } else {
+                        int c1 = (na << 24) | neonRgb;
+                        int c2 = (na << 24) | neonRgb2;
+                        g.fill(x - 1, y - 1, x + w + 1, y, c1);
+                        g.fill(x - 1, y + h, x + w + 1, y + h + 1, c2);
+                        g.fill(x - 1, y, x, y + h, c1);
+                        g.fill(x + w, y, x + w + 1, y + h, c2);
+                    }
+                }
+            }
+
+            if ("stripes".equals(idleAnim)) {
+                drawAnimatedStripes(g, x, y, w, h, nowNs / 1_000_000L, tr.alpha * 0.24f);
+            }
         } finally {
             g.pose().popPose();
         }
@@ -621,14 +739,309 @@ public final class UiAnimEngine {
         }
     }
 
+    /** Бегущий горизонтальный сканирующий луч (scanline) без scissor — работает в 2D, HUD и 3D World Screens. */
+    public static void drawScanline(GuiGraphics g, int x, int y, int w, int h, float prog01, int rgb, float alphaMul) {
+        if (w <= 2 || h <= 2 || alphaMul <= 0.02f) return;
+        int sy = y + Math.round(clamp01(prog01) * Math.max(1, h - 1));
+        int coreA = Math.min(255, Math.round(160f * alphaMul));
+        int glowA = Math.min(255, Math.round(52f * alphaMul));
+        if (glowA > 2) {
+            if (sy - 2 >= y) g.fill(x, sy - 2, x + w, sy, (glowA << 24) | (rgb & 0x00FFFFFF));
+            if (sy + 1 < y + h) g.fill(x, sy + 1, x + w, Math.min(y + h, sy + 3), (glowA << 24) | (rgb & 0x00FFFFFF));
+        }
+        if (coreA > 2 && sy >= y && sy < y + h) {
+            g.fill(x, sy, x + w, sy + 1, (coreA << 24) | 0xFFFFFF);
+        }
+    }
+
+    /** Мягкие бегущие вертикальные/диагональные световые полосы (идеально для прогресс-баров и панелей). */
+    public static void drawAnimatedStripes(GuiGraphics g, int x, int y, int w, int h, long nowMs, float alphaMul) {
+        if (w <= 4 || h <= 2 || alphaMul <= 0.02f) return;
+        int a = Math.min(255, Math.round(255f * alphaMul));
+        if (a <= 2) return;
+        int col = (a << 24) | 0xFFFFFF;
+        int pitch = 14;
+        int stripeW = 5;
+        int shift = (int) ((nowMs / 45L) % pitch);
+        for (int sx = x - pitch + shift; sx < x + w; sx += pitch) {
+            fillClippedX(g, sx, y, sx + stripeW, y + h, x, x + w, col);
+        }
+    }
+
+    // =========================================================================
+    // Текстовые анимации (typewriter, typewriter_cursor, decode, wave, rainbow, glitch, flicker, fade_chars)
+    // Полностью поддерживают цвета &, &#HEX, <rgb(...)> и кастомные .ttf/.otf шрифты!
+    // =========================================================================
+
+    private static final char[] DECODE_GLYPHS = "#%&@$01/\\<>[]*+=~?".toCharArray();
+
+    private static long textElapsedMs(String key, String text, boolean resetOnChange, long nowMs, long nowNs) {
+        TextAnimState st = TEXT_STATES.computeIfAbsent(key, k -> {
+            TextAnimState s = new TextAnimState();
+            s.lastText = text;
+            s.startMs = nowMs;
+            s.lastSeenNs = nowNs;
+            return s;
+        });
+        if ((st.lastSeenNs != 0L && (nowNs - st.lastSeenNs) > 450_000_000L)
+                || (resetOnChange && !text.equals(st.lastText))) {
+            st.lastText = text;
+            st.startMs = nowMs;
+        }
+        st.lastSeenNs = nowNs;
+        return Math.max(0L, nowMs - st.startMs);
+    }
+
+    /** Рисует выровненный многострочный текст с текстовой анимацией. */
+    public static void drawAnimatedAlignedText(GuiGraphics g, net.minecraft.client.gui.Font mcFont,
+                                               @org.jetbrains.annotations.Nullable String fontId, int fontSize,
+                                               String text, int x, int y, int boxW, int boxH,
+                                               byte hAlign, byte vAlign, int wrapW, int argb, boolean shadow,
+                                               String animKey, String rawTextAnim, float speed, boolean loop, float amp) {
+        if (text == null || text.isEmpty()) return;
+        String anim = normalizeTextAnim(rawTextAnim);
+        if (anim.isEmpty()) {
+            NanoVgEngine.drawAlignedText(g, mcFont, fontId, fontSize, text, x, y, boxW, boxH, hAlign, vAlign, wrapW, argb, shadow);
+            return;
+        }
+        List<String> lines = NanoVgEngine.wrapLines(mcFont, fontId, fontSize, text, wrapW > 0 ? wrapW : 0);
+        int lh = NanoVgEngine.lineHeight(mcFont, fontId, fontSize);
+        int step = lh + 2;
+        int totalH = Math.max(lh, lines.size() * step - 2);
+        int startY = switch (vAlign) {
+            case ScreenMeta.VALIGN_BOTTOM -> y + Math.max(0, boxH - totalH);
+            case ScreenMeta.VALIGN_MIDDLE -> y + (boxH - totalH) / 2;
+            default -> y;
+        };
+        // Для посимвольных вступительных анимаций (typewriter/decode/fade_chars) считаем единый прогресс на все строки
+        int totalChars = 0;
+        int[] lineCharCounts = new int[lines.size()];
+        for (int i = 0; i < lines.size(); i++) {
+            int cnt = com.scriptcraft.util.TextFormat.stripAllFormatting(lines.get(i)).length();
+            lineCharCounts[i] = cnt;
+            totalChars += cnt;
+        }
+        int charOffset = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            String ln = lines.get(i);
+            int lw = NanoVgEngine.measureWidth(mcFont, fontId, fontSize, ln);
+            int lx = switch (hAlign) {
+                case ScreenMeta.ALIGN_RIGHT -> x + Math.max(0, boxW - lw);
+                case ScreenMeta.ALIGN_CENTER -> x + (boxW - lw) / 2;
+                default -> x;
+            };
+            drawAnimatedTextLineInternal(g, mcFont, fontId, fontSize, ln, lx, startY + i * step, argb, shadow,
+                    animKey, text, anim, speed, loop, amp, charOffset, Math.max(1, totalChars));
+            charOffset += lineCharCounts[i];
+        }
+    }
+
+    /** Рисует одну строку текста с текстовой анимацией (используется для text, button, bar, list row и превью). */
+    public static void drawAnimatedTextLine(GuiGraphics g, net.minecraft.client.gui.Font mcFont,
+                                            @org.jetbrains.annotations.Nullable String fontId, int fontSize,
+                                            String text, int x, int y, int argb, boolean shadow,
+                                            String animKey, String rawTextAnim, float speed, boolean loop, float amp) {
+        if (text == null || text.isEmpty()) return;
+        String anim = normalizeTextAnim(rawTextAnim);
+        if (anim.isEmpty()) {
+            NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, text, x, y, argb, shadow);
+            return;
+        }
+        int totalChars = Math.max(1, com.scriptcraft.util.TextFormat.stripAllFormatting(text).length());
+        drawAnimatedTextLineInternal(g, mcFont, fontId, fontSize, text, x, y, argb, shadow,
+                animKey, text, anim, speed, loop, amp, 0, totalChars);
+    }
+
+    private static void drawAnimatedTextLineInternal(GuiGraphics g, net.minecraft.client.gui.Font mcFont,
+                                                     @org.jetbrains.annotations.Nullable String fontId, int fontSize,
+                                                     String line, int x, int y, int argb, boolean shadow,
+                                                     String animKey, String wholeText, String anim,
+                                                     float rawSpeed, boolean loop, float rawAmp,
+                                                     int globalCharOffset, int totalGlobalChars) {
+        float spd = clamp01Range(rawSpeed <= 0f ? 1.0f : rawSpeed, 0.1f, 5.0f);
+        float amp = clamp01Range(rawAmp <= 0f ? 1.0f : rawAmp, 0.1f, 3.0f);
+        long nowMs = System.currentTimeMillis();
+        long nowNs = System.nanoTime();
+        int baseA = (argb >>> 24) & 0xFF;
+        if (baseA == 0) baseA = 255;
+        int baseRgb = argb & 0x00FFFFFF;
+
+        if ("flicker".equals(anim)) {
+            float t = (nowMs / 1000f) * spd;
+            float wave = (float) (Math.sin(t * 17.3) * Math.sin(t * 7.1) + Math.sin(t * 31.7) * 0.4);
+            float mul = wave < -0.55f ? (0.28f + 0.25f * (wave + 1.4f)) : (0.88f + 0.12f * Math.max(0f, wave));
+            int a = Math.max(18, Math.min(255, Math.round(baseA * clamp01(mul))));
+            NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, line, x, y, (a << 24) | baseRgb, shadow);
+            return;
+        }
+
+        List<com.scriptcraft.util.TextFormat.ColorSegment> segs =
+                com.scriptcraft.util.TextFormat.parseSegments(line, baseRgb);
+        if (segs.isEmpty()) return;
+
+        boolean isReveal = "typewriter".equals(anim) || "typewriter_cursor".equals(anim)
+                || "decode".equals(anim) || "fade_chars".equals(anim);
+        long elapsed = isReveal ? textElapsedMs(animKey, wholeText, true, nowMs, nowNs) : 0L;
+
+        if ("typewriter".equals(anim) || "typewriter_cursor".equals(anim)) {
+            float charsPerSec = 22f * spd;
+            float revealDurMs = (totalGlobalChars / charsPerSec) * 1000f;
+            float effMs = elapsed;
+            if (loop) {
+                float cycle = Math.max(600f, revealDurMs + 1350f);
+                effMs = elapsed % cycle;
+            }
+            int shownGlobal = Math.min(totalGlobalChars, (int) Math.floor((effMs / 1000f) * charsPerSec));
+            int curIdx = globalCharOffset;
+            int curX = x;
+            boolean drewCursor = false;
+            for (var seg : segs) {
+                String st = seg.text();
+                int remain = shownGlobal - curIdx;
+                if (remain <= 0) break;
+                String part = remain >= st.length() ? st : st.substring(0, remain);
+                String styled = applySegCodes(part, seg);
+                NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, styled, curX, y, (baseA << 24) | seg.rgb(), shadow);
+                curX += NanoVgEngine.measureWidth(mcFont, fontId, fontSize, styled);
+                curIdx += part.length();
+                if (remain < st.length()) break;
+            }
+            if ("typewriter_cursor".equals(anim)) {
+                boolean lineOwnsCursor = shownGlobal >= globalCharOffset
+                        && (shownGlobal < globalCharOffset + com.scriptcraft.util.TextFormat.stripAllFormatting(line).length()
+                        || (shownGlobal >= totalGlobalChars && globalCharOffset + com.scriptcraft.util.TextFormat.stripAllFormatting(line).length() >= totalGlobalChars));
+                if (lineOwnsCursor && ((nowMs / 380L) % 2L == 0L)) {
+                    drewCursor = true;
+                    NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, "▌", curX + 1, y, (baseA << 24) | baseRgb, shadow);
+                }
+            }
+            return;
+        }
+
+        if ("decode".equals(anim)) {
+            float charsPerSec = 20f * spd;
+            float revealDurMs = (totalGlobalChars / charsPerSec) * 1000f;
+            float effMs = elapsed;
+            if (loop) {
+                float cycle = Math.max(800f, revealDurMs + 1500f);
+                effMs = elapsed % cycle;
+            }
+            int locked = Math.min(totalGlobalChars, (int) Math.floor((effMs / 1000f) * charsPerSec));
+            int scrambleTail = 5;
+            long seedStep = nowMs / 55L;
+            int curIdx = globalCharOffset;
+            int curX = x;
+            for (var seg : segs) {
+                String st = seg.text();
+                for (int i = 0; i < st.length(); i++) {
+                    char c = st.charAt(i);
+                    int gIdx = curIdx++;
+                    if (gIdx > locked + scrambleTail) break;
+                    boolean resolved = gIdx < locked || Character.isWhitespace(c);
+                    char outCh = resolved ? c
+                            : DECODE_GLYPHS[Math.floorMod((int) (seedStep * 31 + gIdx * 17 + c), DECODE_GLYPHS.length)];
+                    int colRgb = resolved ? seg.rgb() : 0x38BDF8;
+                    String chStr = applySegCodes(String.valueOf(outCh), seg);
+                    NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, chStr, curX, y, (baseA << 24) | colRgb, shadow);
+                    curX += NanoVgEngine.measureWidth(mcFont, fontId, fontSize, chStr);
+                }
+            }
+            return;
+        }
+
+        if ("fade_chars".equals(anim)) {
+            float staggerMs = Math.max(15f, 45f / spd);
+            float charDurMs = Math.max(80f, 240f / spd);
+            float totalDur = totalGlobalChars * staggerMs + charDurMs;
+            float effMs = loop ? (elapsed % Math.max(700f, totalDur + 1200f)) : elapsed;
+            int curIdx = globalCharOffset;
+            int curX = x;
+            for (var seg : segs) {
+                String st = seg.text();
+                for (int i = 0; i < st.length(); i++) {
+                    char c = st.charAt(i);
+                    int gIdx = curIdx++;
+                    float p = clamp01((effMs - gIdx * staggerMs) / charDurMs);
+                    String chStr = applySegCodes(String.valueOf(c), seg);
+                    int cw = NanoVgEngine.measureWidth(mcFont, fontId, fontSize, chStr);
+                    if (p > 0.03f) {
+                        float e = easeOutCubic(p);
+                        int dy = Math.round(-(1f - e) * 4.5f * amp);
+                        int a = Math.max(12, Math.min(255, Math.round(baseA * e)));
+                        NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, chStr, curX, y + dy, (a << 24) | seg.rgb(), shadow);
+                    }
+                    curX += cw;
+                }
+            }
+            return;
+        }
+
+        // Непрерывные посимвольные анимации: wave, rainbow, glitch
+        float tSec = (nowMs % 60000L) / 1000f;
+        boolean glitchBurst = "glitch".equals(anim) && ((nowMs % Math.max(600L, Math.round(1800L / spd))) < 180L);
+        long gSeed = nowMs / 40L;
+        int curIdx = globalCharOffset;
+        int curX = x;
+        for (var seg : segs) {
+            String st = seg.text();
+            for (int i = 0; i < st.length(); i++) {
+                char c = st.charAt(i);
+                int gIdx = curIdx++;
+                String rawChar = String.valueOf(c);
+                int drawRgb = seg.rgb();
+                int dx = 0;
+                int dy = 0;
+
+                if ("wave".equals(anim)) {
+                    dy = Math.round((float) Math.sin(tSec * 5.2f * spd + gIdx * 0.58f) * 2.2f * amp);
+                } else if ("rainbow".equals(anim)) {
+                    float hue = (tSec * 0.42f * spd + gIdx * 0.065f) % 1.0f;
+                    drawRgb = java.awt.Color.HSBtoRGB(hue, 0.82f, 1.0f) & 0x00FFFFFF;
+                } else if ("glitch".equals(anim) && glitchBurst && !Character.isWhitespace(c)) {
+                    int h = Math.floorMod((int) (gSeed * 37 + gIdx * 13), 11);
+                    if (h < 3) {
+                        rawChar = String.valueOf(DECODE_GLYPHS[Math.floorMod((int) (gSeed + gIdx * 7), DECODE_GLYPHS.length)]);
+                        dx = (h == 0 ? 1 : -1) * Math.max(1, Math.round(amp));
+                        drawRgb = (h == 1) ? 0xFF3864 : 0x38BDF8;
+                    }
+                }
+                String chStr = applySegCodes(rawChar, seg);
+                int cw = NanoVgEngine.measureWidth(mcFont, fontId, fontSize, chStr);
+                if ("glitch".equals(anim) && glitchBurst && dx != 0) {
+                    int ga = Math.max(24, Math.round(baseA * 0.45f));
+                    NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, chStr, curX - dx, y, (ga << 24) | 0xFF3864, false);
+                }
+                NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, chStr, curX + dx, y + dy, (baseA << 24) | drawRgb, shadow);
+                curX += cw;
+            }
+        }
+    }
+
+    private static String applySegCodes(String plain, com.scriptcraft.util.TextFormat.ColorSegment seg) {
+        if (!seg.bold() && !seg.italic() && !seg.underline() && !seg.strikethrough()) {
+            return plain;
+        }
+        StringBuilder sb = new StringBuilder(plain.length() + 8);
+        if (seg.bold()) sb.append("§l");
+        if (seg.italic()) sb.append("§o");
+        if (seg.underline()) sb.append("§n");
+        if (seg.strikethrough()) sb.append("§m");
+        sb.append(plain);
+        return sb.toString();
+    }
+
     public static ListGlideState updateListGlide(String listKey, int hoveredIdx,
                                                  float targetX, float targetY, float targetW, float targetH,
                                                  long nowMs, long nowNs) {
         ListGlideState st = LIST_STATES.computeIfAbsent(listKey, k -> {
             ListGlideState s = new ListGlideState();
+            s.listOpenMs = nowMs;
             s.lastSeenNs = nowNs;
             return s;
         });
+        if (st.lastSeenNs != 0L && (nowNs - st.lastSeenNs) > 450_000_000L) {
+            st.listOpenMs = nowMs;
+        }
         float dt = st.lastSeenNs == 0L ? 0.016f
                 : Math.max(0.001f, Math.min(0.06f, (nowNs - st.lastSeenNs) / 1_000_000_000f));
         st.lastSeenNs = nowNs;

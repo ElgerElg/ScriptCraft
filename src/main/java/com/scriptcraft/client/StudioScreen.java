@@ -846,9 +846,17 @@ public class StudioScreen extends Screen {
         ScriptDocument curDoc = script();
         if (curDoc != null && curDoc.genericFile && !curDoc.isImage && !curDoc.isAudio
                 && curDoc.name.toLowerCase(Locale.ROOT).endsWith(".json")) {
-            g.fill(x + 2, y + 4, x + 3, y + TOOL_H - 4, EDGE);
-            x += 8;
-            if (StudioGeoViewer.isGeoOrAnimFile(curDoc.name)) {
+            var jsonKind = com.scriptcraft.client.geo.JsonModel3d.classifyDocument(curDoc.name, curDoc.editStamp, curDoc.text());
+            boolean showModelBtn = com.scriptcraft.client.geo.JsonModel3d.is3dModelKind(jsonKind);
+            boolean showAnimBtn = com.scriptcraft.client.geo.JsonModel3d.isPlayerAnimKind(jsonKind);
+            if (!showModelBtn && curDoc.geoPreviewMode) {
+                curDoc.geoPreviewMode = false;
+            }
+            if (showModelBtn || showAnimBtn) {
+                g.fill(x + 2, y + 4, x + 3, y + TOOL_H - 4, EDGE);
+                x += 8;
+            }
+            if (showModelBtn) {
                 String geoLbl = curDoc.geoPreviewMode
                         ? Messages.get("studio.geo.code_btn")
                         : Messages.get("studio.geo.open_btn");
@@ -868,20 +876,22 @@ public class StudioScreen extends Screen {
                 }
                 x += geoBtnW + 4;
             }
-            String animLbl = Messages.get("studio.anim.open_btn");
-            animBtnW = this.font.width(animLbl) + 12;
-            animBtnX = x;
-            animBtnY = y + 3;
-            boolean aHot = hover(mx, my, animBtnX, animBtnY, animBtnW, 16);
-            g.fill(animBtnX, animBtnY, animBtnX + animBtnW, animBtnY + 16, aHot ? ROW_HOT : ROW);
-            border(g, animBtnX, animBtnY, animBtnW, 16, aHot ? GOLD : ACCENT);
-            g.drawString(this.font, animLbl, animBtnX + 6, animBtnY + 4, aHot ? GOLD : ACCENT, false);
-            if (aHot) {
-                tip = Messages.get("studio.anim.open_btn_tip");
-                tipX = mx + 6;
-                tipY = my + 14;
+            if (showAnimBtn) {
+                String animLbl = Messages.get("studio.anim.open_btn");
+                animBtnW = this.font.width(animLbl) + 12;
+                animBtnX = x;
+                animBtnY = y + 3;
+                boolean aHot = hover(mx, my, animBtnX, animBtnY, animBtnW, 16);
+                g.fill(animBtnX, animBtnY, animBtnX + animBtnW, animBtnY + 16, aHot ? ROW_HOT : ROW);
+                border(g, animBtnX, animBtnY, animBtnW, 16, aHot ? GOLD : ACCENT);
+                g.drawString(this.font, animLbl, animBtnX + 6, animBtnY + 4, aHot ? GOLD : ACCENT, false);
+                if (aHot) {
+                    tip = Messages.get("studio.anim.open_btn_tip");
+                    tipX = mx + 6;
+                    tipY = my + 14;
+                }
+                x += animBtnW + 4;
             }
-            x += animBtnW + 4;
         }
         if (curDoc != null && !curDoc.genericFile && !curDoc.isImage) {
             g.fill(x + 2, y + 4, x + 3, y + TOOL_H - 4, EDGE);
@@ -2966,9 +2976,12 @@ public class StudioScreen extends Screen {
                 String baseName = shortExpLabel(full);
                 boolean isScript = !row.dir() && full.startsWith("scripts/") && baseName.endsWith(".sc");
                 boolean isJson = !row.dir() && baseName.toLowerCase(Locale.ROOT).endsWith(".json");
-                boolean isGeoJson = isJson && StudioGeoViewer.isGeoOrAnimFile(full);
                 boolean isOgg = !row.dir() && com.scriptcraft.studio.StudioExplorer.isAudioName(baseName);
-                boolean isAnimFolderJson = isJson && (full.contains("/player_animation/") || full.contains("/player_animations/"));
+                var expJsonKind = isJson
+                        ? com.scriptcraft.client.geo.JsonModel3d.classifyExplorerPath(full, StudioSession.docs.get("@" + full))
+                        : com.scriptcraft.client.geo.JsonModel3d.JsonKind.NONE;
+                boolean isModelJson = com.scriptcraft.client.geo.JsonModel3d.is3dModelKind(expJsonKind);
+                boolean isPlayerAnimJson = com.scriptcraft.client.geo.JsonModel3d.isPlayerAnimKind(expJsonKind);
 
                 if (isScript) {
                     boolean disabled = baseName.startsWith("-");
@@ -2993,19 +3006,19 @@ public class StudioScreen extends Screen {
                     g.drawString(this.font, playingNow ? "■" : "▶", animX + 3, ry + 3,
                             playingNow ? GOLD : (oHot ? GOLD : GREEN), false);
                     rightLim = animX - 2;
-                } else if (isGeoJson) {
+                } else if (isModelJson) {
                     animX = rightLim - 12;
                     boolean gHot = hover(mx, my, animX, ry + 1, 12, 12) && my < listBottom;
                     if (gHot) {
                         g.fill(animX, ry + 1, animX + 12, ry + 13, ROW_HOT);
                         border(g, animX, ry + 1, 12, 12, GOLD);
-                        tip = Messages.get("studio.geo.open_tip");
+                        tip = Messages.get("studio.exp.open_model");
                         tipX = mx + 8;
                         tipY = my + 12;
                     }
                     g.drawString(this.font, "◈", animX + 2, ry + 3, gHot ? GOLD : 0xFF38BDF8, false);
                     rightLim = animX - 2;
-                } else if (isJson && (isAnimFolderJson || hot || selected)) {
+                } else if (isPlayerAnimJson) {
                     animX = rightLim - 12;
                     boolean aHot = hover(mx, my, animX, ry + 1, 12, 12) && my < listBottom;
                     if (aHot) {
@@ -4552,7 +4565,7 @@ public class StudioScreen extends Screen {
                             StudioSession.selectSingleExplorer(hit.fullPath);
                             if (com.scriptcraft.studio.StudioExplorer.isAudioName(hit.fullPath)) {
                                 StudioAudioPlayer.toggleInlinePlay(hit.fullPath);
-                            } else if (StudioGeoViewer.isGeoOrAnimFile(hit.fullPath)) {
+                            } else if (StudioGeoViewer.is3dModelExplorerPath(hit.fullPath, StudioSession.docs.get("@" + hit.fullPath))) {
                                 openExplorerFile(hit.fullPath);
                                 ScriptDocument gd = StudioSession.docs.get("@" + hit.fullPath);
                                 if (gd != null) gd.geoPreviewMode = true;
@@ -5801,7 +5814,13 @@ public class StudioScreen extends Screen {
         if (only != null) {
             list.add(new ExpCtxAction("open", Messages.get("studio.m.open") + " (Enter)"));
             if (!expCtxTargetDir && only.toLowerCase(Locale.ROOT).endsWith(".json")) {
-                list.add(new ExpCtxAction("open_anim", "✦ " + Messages.get("studio.exp.open_anim")));
+                var ctxKind = com.scriptcraft.client.geo.JsonModel3d.classifyExplorerPath(only, StudioSession.docs.get("@" + only));
+                if (com.scriptcraft.client.geo.JsonModel3d.is3dModelKind(ctxKind)) {
+                    list.add(new ExpCtxAction("open_model", "◈ " + Messages.get("studio.exp.open_model")));
+                }
+                if (com.scriptcraft.client.geo.JsonModel3d.isPlayerAnimKind(ctxKind)) {
+                    list.add(new ExpCtxAction("open_anim", "✦ " + Messages.get("studio.exp.open_anim")));
+                }
             }
         }
         if (hasSel) {
@@ -5868,6 +5887,13 @@ public class StudioScreen extends Screen {
                     } else {
                         openExplorerFile(StudioSession.selectedExplorerPath);
                     }
+                }
+            }
+            case "open_model" -> {
+                if (StudioSession.selectedExplorerPath != null) {
+                    openExplorerFile(StudioSession.selectedExplorerPath);
+                    ScriptDocument gd = StudioSession.docs.get("@" + StudioSession.selectedExplorerPath);
+                    if (gd != null) gd.geoPreviewMode = true;
                 }
             }
             case "open_anim" -> {
@@ -5952,7 +5978,8 @@ public class StudioScreen extends Screen {
             int col = "delete".equals(id) ? (hot ? 0xFFFF9A9E : RED)
                     : ("bookmark_toggle".equals(id) ? (hot ? 0xFFFFE58F : GOLD)
                     : ("lock_toggle".equals(id) ? (hot ? GOLD : ACCENT)
-                    : ("open_anim".equals(id) ? (hot ? GOLD : ACCENT) : (hot ? 0xFFFFFFFF : TEXT))));
+                    : ("open_model".equals(id) ? (hot ? GOLD : GREEN)
+                    : ("open_anim".equals(id) ? (hot ? GOLD : ACCENT) : (hot ? 0xFFFFFFFF : TEXT)))));
             g.drawString(this.font, trim(lbl, w - 14), x + 8, iy + 4, col, false);
         }
         g.disableScissor();

@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import com.scriptcraft.client.geo.GeoModelData;
 import com.scriptcraft.client.geo.GeoRenderer;
+import com.scriptcraft.client.geo.JsonModel3d;
 import com.scriptcraft.lang.Messages;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -41,6 +42,7 @@ public final class StudioGeoViewer {
     private static String parsedKey = "";
     private static GeoModelData.GeoModel currentModel = null;
     private static GeoModelData.AnimationFile currentAnims = null;
+    private static JsonModel3d.ParsedMcModel currentMcModel = null;
     private static List<String> clipNames = List.of();
     private static String selectedClip = "";
     private static String resolvedModelId = "";
@@ -108,6 +110,17 @@ public final class StudioGeoViewer {
                 || low.contains("/geo/") || low.contains("/animations/");
     }
 
+    /** Возвращает true, если открытый JSON-документ содержит 3D-модель (GeckoLib .geo/.animation ИЛИ обычную Minecraft JSON-модель). */
+    public static boolean is3dModelDoc(@Nullable ScriptDocument doc) {
+        if (doc == null || doc.isImage || doc.isAudio || !doc.loaded) return false;
+        return JsonModel3d.is3dModelKind(JsonModel3d.classifyDocument(doc.name, doc.editStamp, doc.text()));
+    }
+
+    /** Возвращает true, если файл в проводнике является 3D-моделью (проверяет содержимое из памяти/диска или папку). */
+    public static boolean is3dModelExplorerPath(@Nullable String relPath, @Nullable ScriptDocument openDoc) {
+        return JsonModel3d.is3dModelKind(JsonModel3d.classifyExplorerPath(relPath, openDoc));
+    }
+
     private static void ensureParsed(ScriptDocument doc) {
         String key = doc.name + "#" + doc.editStamp;
         if (key.equals(parsedKey)) {
@@ -124,15 +137,23 @@ public final class StudioGeoViewer {
         parseError = null;
         currentModel = null;
         currentAnims = null;
+        currentMcModel = null;
         clipNames = List.of();
 
         String rel = doc.name.startsWith("@") ? doc.name.substring(1) : doc.name;
         resolvedModelId = deriveSpec(rel);
         String text = doc.text();
-        boolean isAnimDoc = rel.toLowerCase(Locale.ROOT).endsWith(".animation.json") || rel.contains("/animations/");
+        JsonModel3d.JsonKind kind = JsonModel3d.classifyDocument(doc.name, doc.editStamp, text);
 
         try {
-            if (isAnimDoc) {
+            if (kind == JsonModel3d.JsonKind.MC_MODEL) {
+                currentMcModel = JsonModel3d.parseMcModel(rel, text);
+                if (currentMcModel != null) {
+                    resolvedModelId = currentMcModel.modelSpec();
+                }
+                selectedClip = "";
+            } else if (kind == JsonModel3d.JsonKind.GEO_ANIM
+                    || rel.toLowerCase(Locale.ROOT).endsWith(".animation.json") || rel.contains("/animations/")) {
                 currentAnims = GeoModelData.parseAnimationJson(text);
                 currentModel = GeoRenderer.resolveModel(resolvedModelId);
             } else {
@@ -206,16 +227,20 @@ public final class StudioGeoViewer {
         activeBounds = null;
         lastHitboxSpec = "";
 
+        boolean isMcMode = currentMcModel != null && currentModel == null;
         if (parseError != null) {
-            g.drawString(font, tr("Ошибка Geo JSON: ", "Geo JSON Error: ") + parseError, vpX + 10, vpY + 12, 0xFFE56B6F, false);
-        } else if (currentModel == null) {
+            g.drawString(font, tr("Ошибка 3D JSON: ", "3D JSON Error: ") + parseError, vpX + 10, vpY + 12, 0xFFE56B6F, false);
+        } else if (currentModel == null && currentMcModel == null) {
             g.drawString(font, Messages.get("studio.geo.no_model"), vpX + 10, vpY + 12, 0xFF8A96AA, false);
         } else {
-            ResourceLocation tex = GeoRenderer.resolveTexture(resolvedModelId, resolvedModelId, "entity");
-            ResourceLocation glow = showGlow ? GeoRenderer.resolveGlowTexture(resolvedModelId, resolvedModelId, "entity") : null;
-
             g.enableScissor(vpX + 1, vpY + 1, vpX + vpW - 1, vpY + vpH - 1);
-            renderModelInViewport(g, currentModel, clip, scrubSec, tex, glow);
+            if (isMcMode) {
+                renderMcModelInViewport(g, currentMcModel);
+            } else {
+                ResourceLocation tex = GeoRenderer.resolveTexture(resolvedModelId, resolvedModelId, "entity");
+                ResourceLocation glow = showGlow ? GeoRenderer.resolveGlowTexture(resolvedModelId, resolvedModelId, "entity") : null;
+                renderModelInViewport(g, currentModel, clip, scrubSec, tex, glow);
+            }
             g.disableScissor();
 
             // Верхние мини-кнопки вьюпорта
@@ -223,10 +248,15 @@ public final class StudioGeoViewer {
             int by = vpY + 6;
             spinBtnX = bx;
             drawPill(g, font, spinBtnX, by, 44, "↻ Spin", autoSpin, mx, my, 0xFFF0B85B);
-            glowBtnX = spinBtnX + 48;
-            boolean hasGlowFile = GeoRenderer.resolveGlowTexture(resolvedModelId, resolvedModelId, "entity") != null;
-            drawPill(g, font, glowBtnX, by, 64, hasGlowFile ? "✦ Glow" : "✦ Glow", showGlow && hasGlowFile, mx, my, 0xFF4CC38A);
-            boxBtnX = glowBtnX + 68;
+            if (!isMcMode) {
+                glowBtnX = spinBtnX + 48;
+                boolean hasGlowFile = GeoRenderer.resolveGlowTexture(resolvedModelId, resolvedModelId, "entity") != null;
+                drawPill(g, font, glowBtnX, by, 64, "✦ Glow", showGlow && hasGlowFile, mx, my, 0xFF4CC38A);
+                boxBtnX = glowBtnX + 68;
+            } else {
+                glowBtnX = -1000;
+                boxBtnX = spinBtnX + 48;
+            }
             drawPill(g, font, boxBtnX, by, 54, "▢ Box1x1", showBlockBox, mx, my, 0xFF7FD4FF);
             resetBtnX = boxBtnX + 58;
             drawPill(g, font, resetBtnX, by, 46, "⟲ Cam", false, mx, my, 0xFF58A6FF);
@@ -236,74 +266,114 @@ public final class StudioGeoViewer {
             g.drawString(font, hint, vpX + 8, vpY + vpH - 12, 0x888A96AA, false);
         }
 
-        // Нижняя панель таймлайна и клипов
+        // Нижняя панель таймлайна (для Geo) или текстур/родителя (для Minecraft JSON-модели)
         int botY = vpY + vpH + 4;
         g.fill(vpX, botY, vpX + vpW, y + h - 4, 0xF5121926);
         border(g, vpX, botY, vpW, y + h - 4 - botY, 0xFF28354B);
 
-        playBtnX = vpX + 6;
-        playBtnY = botY + 5;
-        drawPill(g, font, playBtnX, playBtnY, 22, playing ? "⏸" : "▶", playing, mx, my, 0xFF4CC38A);
-
-        speedBtnX = playBtnX + 26;
-        String spdTxt = String.format(Locale.ROOT, "%.1fx", animSpeed);
-        drawPill(g, font, speedBtnX, playBtnY, 32, spdTxt, animSpeed != 1.0f, mx, my, 0xFFF0B85B);
-
-        tlX = speedBtnX + 38;
-        tlY = botY + 8;
-        int timeTxtW = 68;
-        tlW = Math.max(40, vpW - (tlX - vpX) - timeTxtW - 8);
-        g.fill(tlX, tlY, tlX + tlW, tlY + 6, 0xFF233044);
-        float prog = clipLen > 0.001f ? Mth.clamp(scrubSec / clipLen, 0f, 1f) : 0f;
-        g.fill(tlX, tlY, tlX + Math.round(prog * tlW), tlY + 6, 0xFF58A6FF);
-        int kx = tlX + Math.min(tlW - 4, Math.max(0, Math.round(prog * tlW) - 2));
-        g.fill(kx, tlY - 2, kx + 5, tlY + 8, 0xFFF0B85B);
-        g.drawString(font, String.format(Locale.ROOT, "%.2f/%.2fs", scrubSec, clipLen),
-                tlX + tlW + 6, botY + 7, 0xFF8A96AA, false);
-
-        // Чипы выбора анимаций
         clipHits.clear();
-        int chipX = vpX + 6;
-        int chipY = botY + 23;
-        if (clipNames.isEmpty()) {
-            g.drawString(font, tr("Нет клипов .animation.json", "No .animation.json clips"), chipX, chipY + 2, 0xFF637085, false);
+        if (isMcMode) {
+            playBtnX = -1000;
+            speedBtnX = -1000;
+            tlX = -1000;
+            tlW = 0;
+            String parTxt = currentMcModel.parentSpec().isEmpty()
+                    ? tr("Формат: Minecraft JSON Model (Blockbench)", "Format: Minecraft JSON Model (Blockbench)")
+                    : ("parent: " + currentMcModel.parentSpec());
+            g.drawString(font, trim(font, parTxt, vpW - 14), vpX + 8, botY + 7, 0xFF7FD4FF, false);
+            int txX = vpX + 8;
+            int txY = botY + 23;
+            if (currentMcModel.textures().isEmpty()) {
+                g.drawString(font, tr("Текстуры не заданы (серый предпросмотр)", "No textures defined (fallback preview)"),
+                        txX, txY + 2, 0xFF637085, false);
+            } else {
+                StringBuilder tsb = new StringBuilder(tr("Текстуры: ", "Textures: "));
+                int shown = 0;
+                for (var te : currentMcModel.textures().entrySet()) {
+                    if (shown > 0) tsb.append(" · ");
+                    tsb.append('#').append(te.getKey()).append('=').append(te.getValue());
+                    if (++shown >= 4) break;
+                }
+                if (currentMcModel.textures().size() > 4) {
+                    tsb.append(" (+").append(currentMcModel.textures().size() - 4).append(')');
+                }
+                g.drawString(font, trim(font, tsb.toString(), vpW - 16), txX, txY + 2, 0xFF8A96AA, false);
+            }
         } else {
-            for (String cn : clipNames) {
-                String shortLbl = cn.contains(".") ? cn.substring(cn.lastIndexOf('.') + 1) : cn;
-                int cw = font.width(shortLbl) + 10;
-                if (chipX + cw > vpX + vpW - 4) break;
-                boolean sel = cn.equals(selectedClip);
-                drawPill(g, font, chipX, chipY, cw, shortLbl, sel, mx, my, 0xFFF0B85B);
-                clipHits.add(new ClipHit(chipX, chipY, cw, 14, cn));
-                chipX += cw + 4;
+            playBtnX = vpX + 6;
+            playBtnY = botY + 5;
+            drawPill(g, font, playBtnX, playBtnY, 22, playing ? "⏸" : "▶", playing, mx, my, 0xFF4CC38A);
+
+            speedBtnX = playBtnX + 26;
+            String spdTxt = String.format(Locale.ROOT, "%.1fx", animSpeed);
+            drawPill(g, font, speedBtnX, playBtnY, 32, spdTxt, animSpeed != 1.0f, mx, my, 0xFFF0B85B);
+
+            tlX = speedBtnX + 38;
+            tlY = botY + 8;
+            int timeTxtW = 68;
+            tlW = Math.max(40, vpW - (tlX - vpX) - timeTxtW - 8);
+            g.fill(tlX, tlY, tlX + tlW, tlY + 6, 0xFF233044);
+            float prog = clipLen > 0.001f ? Mth.clamp(scrubSec / clipLen, 0f, 1f) : 0f;
+            g.fill(tlX, tlY, tlX + Math.round(prog * tlW), tlY + 6, 0xFF58A6FF);
+            int kx = tlX + Math.min(tlW - 4, Math.max(0, Math.round(prog * tlW) - 2));
+            g.fill(kx, tlY - 2, kx + 5, tlY + 8, 0xFFF0B85B);
+            g.drawString(font, String.format(Locale.ROOT, "%.2f/%.2fs", scrubSec, clipLen),
+                    tlX + tlW + 6, botY + 7, 0xFF8A96AA, false);
+
+            // Чипы выбора анимаций
+            int chipX = vpX + 6;
+            int chipY = botY + 23;
+            if (clipNames.isEmpty()) {
+                g.drawString(font, tr("Нет клипов .animation.json", "No .animation.json clips"), chipX, chipY + 2, 0xFF637085, false);
+            } else {
+                for (String cn : clipNames) {
+                    String shortLbl = cn.contains(".") ? cn.substring(cn.lastIndexOf('.') + 1) : cn;
+                    int cw = font.width(shortLbl) + 10;
+                    if (chipX + cw > vpX + vpW - 4) break;
+                    boolean sel = cn.equals(selectedClip);
+                    drawPill(g, font, chipX, chipY, cw, shortLbl, sel, mx, my, 0xFFF0B85B);
+                    clipHits.add(new ClipHit(chipX, chipY, cw, 14, cn));
+                    chipX += cw + 4;
+                }
             }
         }
 
-        // Правая панель инспектора костей, XYZ-границ и генератора кода
+        // Правая панель инспектора костей/элементов, XYZ-границ и генератора кода
         int rx = vpX + vpW + 4;
         int ry = y + 4;
         int rh = h - 8;
         g.fill(rx, ry, rx + sideW, ry + rh, 0xF5131B28);
         border(g, rx, ry, sideW, rh, 0xFF28354B);
-        g.drawString(font, tr("◈ 3D Geo Инспектор", "◈ 3D Geo Inspector"), rx + 8, ry + 6, 0xFFF0B85B, false);
+        String inspTitle = isMcMode
+                ? tr("◈ 3D JSON Инспектор", "◈ 3D JSON Inspector")
+                : tr("◈ 3D Geo Инспектор", "◈ 3D Geo Inspector");
+        g.drawString(font, inspTitle, rx + 8, ry + 6, 0xFFF0B85B, false);
         g.fill(rx + 1, ry + 18, rx + sideW - 1, ry + 19, 0xFF28354B);
 
         int iy = ry + 23;
         g.drawString(font, trim(font, resolvedModelId, sideW - 14), rx + 8, iy, 0xFF58A6FF, false);
         iy += 11;
-        if (currentModel != null) {
-            int cubeCnt = currentModel.bonesByName.values().stream().mapToInt(b -> b.cubes.size()).sum();
-            String st = currentModel.bonesByName.size() + tr(" кост. · ", " bones · ") + cubeCnt + tr(" куб. · ", " cubes · ")
-                    + currentModel.texWidth + "×" + currentModel.texHeight;
-            g.drawString(font, trim(font, st, sideW - 14), rx + 8, iy, 0xFF8A96AA, false);
+        if (currentModel != null || currentMcModel != null) {
+            if (isMcMode) {
+                String st = currentMcModel.elements().size() + tr(" куб. · ", " cubes · ")
+                        + currentMcModel.textures().size() + tr(" текст. · ", " tex · ")
+                        + currentMcModel.texWidth() + "×" + currentMcModel.texHeight();
+                g.drawString(font, trim(font, st, sideW - 14), rx + 8, iy, 0xFF8A96AA, false);
+            } else {
+                int cubeCnt = currentModel.bonesByName.values().stream().mapToInt(b -> b.cubes.size()).sum();
+                String st = currentModel.bonesByName.size() + tr(" кост. · ", " bones · ") + cubeCnt + tr(" куб. · ", " cubes · ")
+                        + currentModel.texWidth + "×" + currentModel.texHeight;
+                g.drawString(font, trim(font, st, sideW - 14), rx + 8, iy, 0xFF8A96AA, false);
+            }
             iy += 13;
 
             // Блок границ XYZ (в пикселях Blockbench для define block hitbox)
             g.fill(rx + 4, iy, rx + sideW - 4, iy + 56, 0xFF0E1522);
             border(g, rx + 4, iy, sideW - 8, 56, 0xFF293952);
             String selTitle = selectedBone == null ? tr("Границы: Вся модель", "Bounds: All Model")
+                    : (isMcMode ? (tr("Куб: #", "Cube: #") + selectedCubeIdx + " " + selectedBone)
                     : (selectedCubeIdx >= 0 ? (tr("Куб: ", "Cube: ") + selectedBone + " #" + selectedCubeIdx)
-                    : (tr("Кость: ", "Bone: ") + selectedBone));
+                    : (tr("Кость: ", "Bone: ") + selectedBone)));
             g.drawString(font, trim(font, selTitle, sideW - 56), rx + 8, iy + 4, 0xFFF0B85B, false);
 
             resetSelW = 36;
@@ -339,24 +409,36 @@ public final class StudioGeoViewer {
             drawPill(g, font, copyHbX, copyHbY, copyHbW, copyLbl, justCopied, mx, my, 0xFF4CC38A);
             iy += 60;
 
-            // Кнопки генерации сниппета в скрипт (Entity / Item / Armor / Block)
+            // Кнопки генерации сниппета в скрипт
             g.drawString(font, "→ " + Messages.get("studio.audio.insert") + ":", rx + 8, iy, 0xFFE8EDF5, false);
             iy += 11;
             insY = iy;
             insBtnW = (sideW - 20) / 2;
-            insEntX = rx + 6;
-            insItemX = insEntX + insBtnW + 6;
-            drawPill(g, font, insEntX, insY, insBtnW, "+ Entity", false, mx, my, 0xFF4CC38A);
-            drawPill(g, font, insItemX, insY, insBtnW, "+ Item", false, mx, my, 0xFF58A6FF);
-            drawPill(g, font, insEntX, insY + 16, insBtnW, "+ Armor", false, mx, my, 0xFFF0B85B);
-            drawPill(g, font, insItemX, insY + 16, insBtnW, "+ Block", false, mx, my, 0xFFC678DD);
-            insArmorX = insEntX;
-            insBlockX = insItemX;
-            iy += 35;
+            if (isMcMode) {
+                insEntX = -1000;
+                insArmorX = -1000;
+                insBlockX = rx + 6;
+                insItemX = insBlockX + insBtnW + 6;
+                drawPill(g, font, insBlockX, insY, insBtnW, "+ Block", false, mx, my, 0xFFC678DD);
+                drawPill(g, font, insItemX, insY, insBtnW, "+ Item", false, mx, my, 0xFF58A6FF);
+                iy += 19;
+            } else {
+                insEntX = rx + 6;
+                insItemX = insEntX + insBtnW + 6;
+                drawPill(g, font, insEntX, insY, insBtnW, "+ Entity", false, mx, my, 0xFF4CC38A);
+                drawPill(g, font, insItemX, insY, insBtnW, "+ Item", false, mx, my, 0xFF58A6FF);
+                drawPill(g, font, insEntX, insY + 16, insBtnW, "+ Armor", false, mx, my, 0xFFF0B85B);
+                drawPill(g, font, insItemX, insY + 16, insBtnW, "+ Block", false, mx, my, 0xFFC678DD);
+                insArmorX = insEntX;
+                insBlockX = insItemX;
+                iy += 35;
+            }
 
             g.fill(rx + 4, iy, rx + sideW - 4, iy + 1, 0xFF28354B);
             iy += 5;
-            g.drawString(font, tr("Кости и кубы (клик — выбрать):", "Bones & Cubes (click to select):"), rx + 8, iy, 0xFFF0B85B, false);
+            g.drawString(font, isMcMode
+                    ? tr("Элементы модели (клик — выбрать):", "Model cubes (click to select):")
+                    : tr("Кости и кубы (клик — выбрать):", "Bones & Cubes (click to select):"), rx + 8, iy, 0xFFF0B85B, false);
             iy += 12;
 
             listHits.clear();
@@ -366,50 +448,132 @@ public final class StudioGeoViewer {
             listBottomY = ry + rh - 4;
             g.enableScissor(listLeftX, listTopY, rx + sideW - 2, listBottomY);
             int rowY = iy - boneScroll;
-            for (GeoModelData.Bone bone : currentModel.bonesByName.values()) {
-                boolean isBoneSel = bone.name.equals(selectedBone) && selectedCubeIdx < 0;
-                boolean isExpanded = expandedBones.contains(bone.name);
-                if (rowY + 12 >= listTopY && rowY <= listBottomY) {
-                    if (isBoneSel) {
-                        g.fill(rx + 4, rowY - 1, rx + sideW - 4, rowY + 10, 0xFF1F3248);
-                    }
-                    String arrow = bone.cubes.isEmpty() ? "· " : (isExpanded ? "▾ " : "▸ ");
-                    String bTxt = arrow + bone.name + " (" + bone.cubes.size() + ")";
-                    int col = isBoneSel ? 0xFFF0B85B : 0xFFE8EDF5;
-                    g.drawString(font, trim(font, bTxt, sideW - 14), rx + 8, rowY, col, false);
-                    listHits.add(new ListHit(rx + 4, rowY - 1, sideW - 8, 12, bone.name, -1, !bone.cubes.isEmpty()));
-                }
-                rowY += 12;
-
-                if (isExpanded) {
-                    for (int ci = 0; ci < bone.cubes.size(); ci++) {
-                        boolean isCubeSel = bone.name.equals(selectedBone) && selectedCubeIdx == ci;
-                        if (rowY + 11 >= listTopY && rowY <= listBottomY) {
-                            if (isCubeSel) {
-                                g.fill(rx + 10, rowY - 1, rx + sideW - 4, rowY + 10, 0xFF243B55);
-                            }
-                            GeoModelData.Cube c = bone.cubes.get(ci);
-                            float cx1 = 8f - c.origin()[0] - c.size()[0];
-                            float cy1 = c.origin()[1];
-                            float cz1 = 8f + c.origin()[2];
-                            String cTxt = String.format(Locale.ROOT, "  ▫ #%d (%s,%s,%s)",
-                                    ci, fmtNum(cx1), fmtNum(cy1), fmtNum(cz1));
-                            g.drawString(font, trim(font, cTxt, sideW - 18), rx + 10, rowY,
-                                    isCubeSel ? 0xFF7FD4FF : 0xFFAAB8CC, false);
-                            listHits.add(new ListHit(rx + 10, rowY - 1, sideW - 14, 11, bone.name, ci, false));
-                        }
-                        rowY += 11;
-                    }
-                }
-                for (String loc : bone.locators.keySet()) {
+            if (isMcMode) {
+                for (int ci = 0; ci < currentMcModel.elements().size(); ci++) {
+                    JsonModel3d.ElementCube c = currentMcModel.elements().get(ci);
+                    boolean isSel = selectedBone != null && selectedCubeIdx == ci;
                     if (rowY + 12 >= listTopY && rowY <= listBottomY) {
-                        g.drawString(font, trim(font, "  ✦ " + loc, sideW - 14), rx + 8, rowY, 0xFF4CC38A, false);
+                        if (isSel) {
+                            g.fill(rx + 4, rowY - 1, rx + sideW - 4, rowY + 10, 0xFF243B55);
+                        }
+                        String lbl = String.format(Locale.ROOT, "▫ #%d %s (%s,%s,%s)",
+                                ci, c.name(), fmtNum(c.from()[0]), fmtNum(c.from()[1]), fmtNum(c.from()[2]));
+                        g.drawString(font, trim(font, lbl, sideW - 14), rx + 8, rowY,
+                                isSel ? 0xFF7FD4FF : 0xFFE8EDF5, false);
+                        listHits.add(new ListHit(rx + 4, rowY - 1, sideW - 8, 12, c.name(), ci, false));
                     }
                     rowY += 12;
+                }
+            } else {
+                for (GeoModelData.Bone bone : currentModel.bonesByName.values()) {
+                    boolean isBoneSel = bone.name.equals(selectedBone) && selectedCubeIdx < 0;
+                    boolean isExpanded = expandedBones.contains(bone.name);
+                    if (rowY + 12 >= listTopY && rowY <= listBottomY) {
+                        if (isBoneSel) {
+                            g.fill(rx + 4, rowY - 1, rx + sideW - 4, rowY + 10, 0xFF1F3248);
+                        }
+                        String arrow = bone.cubes.isEmpty() ? "· " : (isExpanded ? "▾ " : "▸ ");
+                        String bTxt = arrow + bone.name + " (" + bone.cubes.size() + ")";
+                        int col = isBoneSel ? 0xFFF0B85B : 0xFFE8EDF5;
+                        g.drawString(font, trim(font, bTxt, sideW - 14), rx + 8, rowY, col, false);
+                        listHits.add(new ListHit(rx + 4, rowY - 1, sideW - 8, 12, bone.name, -1, !bone.cubes.isEmpty()));
+                    }
+                    rowY += 12;
+
+                    if (isExpanded) {
+                        for (int ci = 0; ci < bone.cubes.size(); ci++) {
+                            boolean isCubeSel = bone.name.equals(selectedBone) && selectedCubeIdx == ci;
+                            if (rowY + 11 >= listTopY && rowY <= listBottomY) {
+                                if (isCubeSel) {
+                                    g.fill(rx + 10, rowY - 1, rx + sideW - 4, rowY + 10, 0xFF243B55);
+                                }
+                                GeoModelData.Cube c = bone.cubes.get(ci);
+                                float cx1 = 8f - c.origin()[0] - c.size()[0];
+                                float cy1 = c.origin()[1];
+                                float cz1 = 8f + c.origin()[2];
+                                String cTxt = String.format(Locale.ROOT, "  ▫ #%d (%s,%s,%s)",
+                                        ci, fmtNum(cx1), fmtNum(cy1), fmtNum(cz1));
+                                g.drawString(font, trim(font, cTxt, sideW - 18), rx + 10, rowY,
+                                        isCubeSel ? 0xFF7FD4FF : 0xFFAAB8CC, false);
+                                listHits.add(new ListHit(rx + 10, rowY - 1, sideW - 14, 11, bone.name, ci, false));
+                            }
+                            rowY += 11;
+                        }
+                    }
+                    for (String loc : bone.locators.keySet()) {
+                        if (rowY + 12 >= listTopY && rowY <= listBottomY) {
+                            g.drawString(font, trim(font, "  ✦ " + loc, sideW - 14), rx + 8, rowY, 0xFF4CC38A, false);
+                        }
+                        rowY += 12;
+                    }
                 }
             }
             g.disableScissor();
         }
+    }
+
+    private static void renderMcModelInViewport(GuiGraphics g, JsonModel3d.ParsedMcModel model) {
+        float h = Math.max(1.0f, model.visibleBoundsHeight());
+        float baseScale = Math.min(vpW * 0.44f, (vpH * 0.62f) / Math.max(1.0f, h * 0.72f)) * camZoom;
+        float cx = vpX + vpW * 0.5f;
+        float footY = vpY + vpH * 0.78f + camPanY;
+
+        PoseStack pose = g.pose();
+        pose.pushPose();
+        pose.translate(cx, footY, 220.0f);
+        pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
+        pose.mulPose(Axis.XP.rotationDegrees(camPitch));
+        pose.mulPose(Axis.YP.rotationDegrees(camYaw));
+
+        Lighting.setupForEntityInInventory();
+        RenderSystem.enableDepthTest();
+
+        List<JsonModel3d.CubeBoundsHit> mcHits = new ArrayList<>();
+        JsonModel3d.renderMcModel(model, pose, g.bufferSource(),
+                LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, mcHits);
+
+        for (JsonModel3d.CubeBoundsHit mh : mcHits) {
+            cubeScreenHits.add(new CubeScreenHit(mh.name(), mh.index(),
+                    mh.sx1(), mh.sy1(), mh.sx2(), mh.sy2(), mh.depthZ(),
+                    mh.bx1(), mh.by1(), mh.bz1(), mh.bx2(), mh.by2(), mh.bz2()));
+        }
+
+        float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+        for (CubeScreenHit hit : cubeScreenHits) {
+            boolean matches = selectedBone == null || selectedCubeIdx == hit.cubeIdx;
+            if (!matches) continue;
+            if (hit.bx1 < minX) minX = hit.bx1;
+            if (hit.by1 < minY) minY = hit.by1;
+            if (hit.bz1 < minZ) minZ = hit.bz1;
+            if (hit.bx2 > maxX) maxX = hit.bx2;
+            if (hit.by2 > maxY) maxY = hit.by2;
+            if (hit.bz2 > maxZ) maxZ = hit.bz2;
+        }
+        if (minX <= maxX && minY <= maxY && minZ <= maxZ) {
+            activeBounds = new float[]{minX, minY, minZ, maxX, maxY, maxZ};
+        }
+
+        VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
+        if (showBlockBox) {
+            LevelRenderer.renderLineBox(pose, lines, -0.5, 0.0, -0.5, 0.5, 1.0, 0.5, 0.55f, 0.65f, 0.80f, 0.45f);
+        }
+        if (activeBounds != null) {
+            float x1 = activeBounds[0], y1 = activeBounds[1], z1 = activeBounds[2];
+            float x2 = activeBounds[3], y2 = activeBounds[4], z2 = activeBounds[5];
+            LevelRenderer.renderLineBox(pose, lines, x1, y1, z1, x2, y2, z2, 1.0f, 0.78f, 0.22f, 1.0f);
+            float d = 0.035f;
+            LevelRenderer.renderLineBox(pose, lines, x1 - d, y1 - d, z1 - d, x1 + d, y1 + d, z1 + d, 0.35f, 0.95f, 0.65f, 1.0f);
+            LevelRenderer.renderLineBox(pose, lines, x2 - d, y2 - d, z2 - d, x2 + d, y2 + d, z2 + d, 1.0f, 0.50f, 0.25f, 1.0f);
+        }
+
+        g.flush();
+        pose.popPose();
+
+        Lighting.setupForFlatItems();
+        RenderSystem.disableDepthTest();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
     }
 
     private static void renderModelInViewport(GuiGraphics g, GeoModelData.GeoModel model,
@@ -648,10 +812,16 @@ public final class StudioGeoViewer {
             }
         }
         if (insBtnW > 0) {
-            if (hover(mx, my, insEntX, insY, insBtnW, 14)) { insertDefineSnippet("entity"); return true; }
-            if (hover(mx, my, insItemX, insY, insBtnW, 14)) { insertDefineSnippet("item"); return true; }
-            if (hover(mx, my, insArmorX, insY + 16, insBtnW, 14)) { insertDefineSnippet("armor"); return true; }
-            if (hover(mx, my, insBlockX, insY + 16, insBtnW, 14)) { insertDefineSnippet("block"); return true; }
+            boolean isMcMode = currentMcModel != null && currentModel == null;
+            if (isMcMode) {
+                if (hover(mx, my, insBlockX, insY, insBtnW, 14)) { insertDefineSnippet("mc_block"); return true; }
+                if (hover(mx, my, insItemX, insY, insBtnW, 14)) { insertDefineSnippet("mc_item"); return true; }
+            } else {
+                if (hover(mx, my, insEntX, insY, insBtnW, 14)) { insertDefineSnippet("entity"); return true; }
+                if (hover(mx, my, insItemX, insY, insBtnW, 14)) { insertDefineSnippet("item"); return true; }
+                if (hover(mx, my, insArmorX, insY + 16, insBtnW, 14)) { insertDefineSnippet("armor"); return true; }
+                if (hover(mx, my, insBlockX, insY + 16, insBtnW, 14)) { insertDefineSnippet("block"); return true; }
+            }
         }
         if (hover(mx, my, vpX, vpY, vpW, vpH)) {
             dragMode = button == 1 ? 2 : 1;
@@ -731,6 +901,14 @@ public final class StudioGeoViewer {
         String spec = resolvedModelId;
         String hbLine = !lastHitboxSpec.isEmpty() ? "\thitbox: \"" + lastHitboxSpec + "\"\n" : "";
         String snippet = switch (kind) {
+            case "mc_block" -> "define block " + spec.replace(":block/", ":") + ":\n"
+                    + "\tname: \"&eCustom Block\"\n"
+                    + "\tfacing: horizontal\n"
+                    + "\tmodel: \"" + spec + "\"\n"
+                    + hbLine;
+            case "mc_item" -> "define item " + spec.replace(":item/", ":") + ":\n"
+                    + "\tname: \"&bCustom Item\"\n"
+                    + "\tmodel: \"" + spec + "\"\n";
             case "item" -> "define item " + spec + ":\n"
                     + "\tname: \"&b3D Item\"\n"
                     + "\tmodel: \"" + spec + "\"\n"

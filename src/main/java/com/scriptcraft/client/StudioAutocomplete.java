@@ -664,7 +664,7 @@ public final class StudioAutocomplete {
         gui("entity \"minecraft:$0\" at 0 0 size 64x96 anchor center spin right speed 35", "entity \"<id>\" at X Y ...", "3D-модель любой сущности", "entity mob 3d model");
         gui("list vertical at 0 0 size 180x140 anchor center row_height 22 scrollbar id $0:", "list vertical at X Y size WxH ...:", "прокручиваемый список", "list from vertical horizontal");
 
-        GUI_LIST_ROWS.add(new Spec("row \"$0\" right \"\" hover_sound ui.button.click keep open", "row \"<текст>\" [icon/head/badge/right/run]", "GUI", COL_GUI, "строка списка", "row item icon head badge bar button right on_hover hover_sound"));
+        GUI_LIST_ROWS.add(new Spec("row \"$0\" mid \"\" right \"\" hover_sound ui.button.click keep open", "row \"<текст>\" [mid/right/left_box/mid_box/right_box/row_bg/text_anim]", "GUI", COL_GUI, "строка списка (3 колонки, боксы, визуал)", "row item icon head badge bar button mid right left_box mid_box right_box row_bg row_grad row_border row_accent text_anim on_hover hover_sound"));
         GUI_LIST_ROWS.add(new Spec("separator \"$0\"", "separator [\"заголовок\"]", "GUI", COL_GUI, "разделитель секций", "separator divider"));
         GUI_LIST_ROWS.add(new Spec("empty 6", "empty [высота]", "GUI", COL_GUI, "пустой отступ", "empty spacer"));
 
@@ -692,11 +692,33 @@ public final class StudioAutocomplete {
         gmod("skin_fps 8", "скорость анимации многокадрового скина в GUI/HUD");
         gmod("follow cursor", "иконка следует за курсором");
         gmod("hidden", "скрыть элемент при открытии");
-        gmod("hover_anim $0", "анимация при наведении (scale|lift|glow|border_glow|shimmer|bounce|shake|tilt|pulse|underline|rubber|wobble|flash|slide_up|slide_down|slide_left|slide_right)");
-        gmod("enter_anim $0", "анимация появления (fade|pop|slide_up|slide_down|slide_left|slide_right|zoom_in|zoom_out|bounce_in|flip_in|rotate_in|expand_x|expand_y)");
+        gmod("hover_anim $0", "анимация при наведении (scale|lift|press|glow|border_glow|neon_border|shimmer|scanline|bounce|heartbeat|shake|tilt|pulse|underline|rubber|wobble|flash|slide_up|slide_down|slide_left|slide_right)");
+        gmod("enter_anim $0", "анимация появления (fade|pop|slide_up|slide_down|slide_left|slide_right|drop_in|rise_in|swing_in|glitch_in|zoom_in|zoom_out|bounce_in|flip_in|rotate_in|expand_x|expand_y)");
         gmod("exit_anim $0", "анимация вылета при закрытии (fade_out|shrink|fly_up|fly_down|fly_left|fly_right|zoom_out|rotate_out|collapse)");
-        gmod("idle_anim $0", "фоновая анимация (float|pulse|glow|shimmer|sway|breathe|spin|jitter)");
-        gmod("list_anim $0", "анимация строк списка (glide|accent_bar|wave|shimmer|pop|slide_indent|glow_row)");
+        gmod("idle_anim $0", "фоновая анимация (float|bob|pulse|heartbeat|glow|neon_border|shimmer|scanline|stripes|sway|tilt_wave|breathe|blink|spin|jitter)");
+        gmod("list_anim $0", "анимация строк списка (glide|accent_bar|wave|shimmer|scanline|pop|slide_indent|glow_row|cascade|stagger_pop)");
+        gmod("text_anim $0", "анимация текста (typewriter|typewriter_cursor|decode|wave|rainbow|glitch|flicker|fade_chars)");
+        gmod("text_speed 1.0", "скорость анимации текста (0.1..5.0)");
+        gmod("text_loop", "зациклить анимацию текста (typewriter/decode/fade_chars)");
+        gmod("mid \"$0\"", "текст центральной колонки строки списка");
+        gmod("row_bg #CC1E293B", "фон отдельной строки списка");
+        gmod("row_grad #CC0F172A", "градиент фона строки списка");
+        gmod("row_border #FF38BDF8", "рамка отдельной строки списка");
+        gmod("row_radius 4", "скругление углов строки списка");
+        gmod("row_accent #FF38BDF8", "цветная акцент-полоса слева от строки");
+        gmod("row_hover #CC263B59", "цвет подсветки строки при наведении");
+        gmod("left_box #CC1E293B", "визуальный бокс вокруг левой колонки строки");
+        gmod("mid_box #CC1E293B", "визуальный бокс вокруг центральной колонки строки");
+        gmod("right_box #CC1E293B", "визуальный бокс вокруг правой колонки строки");
+        gmod("left_border #FF38BDF8", "рамка бокса левой колонки");
+        gmod("mid_border #FF38BDF8", "рамка бокса центральной колонки");
+        gmod("right_border #FF38BDF8", "рамка бокса правой колонки");
+        gmod("left_color #FFFFFFFF", "цвет текста левой колонки");
+        gmod("mid_color #FFFFFFFF", "цвет текста центральной колонки");
+        gmod("right_color #FFFFFFFF", "цвет текста правой колонки");
+        gmod("left_anim typewriter", "анимация текста левой колонки");
+        gmod("mid_anim wave", "анимация текста центральной колонки");
+        gmod("right_anim rainbow", "анимация текста правой колонки");
         gmod("in_ms 320", "длительность появления (мс)");
         gmod("out_ms 260", "длительность вылета/закрытия (мс)");
         gmod("hover_ms 130", "длительность перехода при наведении (мс)");

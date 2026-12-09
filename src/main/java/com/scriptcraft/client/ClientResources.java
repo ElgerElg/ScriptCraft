@@ -282,6 +282,7 @@ public final class ClientResources {
                 PlayerAnimBridge.invalidateCache();
             }
             com.scriptcraft.client.geo.GeoRenderer.invalidateCaches();
+            com.scriptcraft.client.geo.JsonModel3d.invalidateCache();
             com.scriptcraft.registry.GeoHitboxExtractor.invalidateCache();
             com.scriptcraft.client.geo.ScriptFakeNpcRenderer.invalidateCache();
             GuiEntityRenderer.invalidateCache();
@@ -371,6 +372,7 @@ public final class ClientResources {
         TexturePreview.clearCache();
         ClientResourceCatalog.invalidate();
         com.scriptcraft.client.geo.GeoRenderer.invalidateCaches();
+        com.scriptcraft.client.geo.JsonModel3d.invalidateCache();
         ClientSkinManager.invalidateResourceCaches();
         if (net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
             PlayerAnimBridge.invalidateCache();
@@ -384,6 +386,32 @@ public final class ClientResources {
      * Если файл есть в scriptcraft/cache, он регистрируется как DynamicTexture — без перезахода и перезагрузки.
      * Нет файла — повторная проверка не чаще раза в секунду (он может ещё докачиваться).
      */
+    /** Регистрирует динамическую текстуру для произвольного пути {@code assets/<ns>/textures/...png}, если файл есть в кэше/ресурсах. */
+    @org.jetbrains.annotations.Nullable
+    public static ResourceLocation ensureDynamicTextureFromPath(String relAssetPath, @org.jetbrains.annotations.Nullable Path explicitFile) {
+        if (relAssetPath == null || !relAssetPath.toLowerCase(java.util.Locale.ROOT).endsWith(".png")) {
+            return null;
+        }
+        String norm = relAssetPath.replace('\\', '/').toLowerCase(java.util.Locale.ROOT);
+        if (!norm.startsWith("assets/")) return null;
+        String rest = norm.substring("assets/".length());
+        int sl = rest.indexOf('/');
+        if (sl <= 0 || sl >= rest.length() - 1) return null;
+        ResourceLocation id = ResourceLocation.tryParse(rest.substring(0, sl) + ":" + rest.substring(sl + 1));
+        if (id == null) return null;
+        if (READY.contains(id)) return id;
+        Path file = explicitFile != null ? explicitFile : ResourceIndex.resolveCaseInsensitive(ModPaths.cache(), norm);
+        if (file == null && !isRemoteMultiplayer()) {
+            file = ResourceIndex.resolveCaseInsensitive(ModPaths.resources(), norm);
+        }
+        if (file != null && registerDynamicFromFile(id, file)) {
+            READY.add(id);
+            RETRY_AT.remove(id);
+            return id;
+        }
+        return null;
+    }
+
     public static void ensureGuiTexture(ResourceLocation id) {
         if (READY.contains(id)) {
             return;

@@ -193,7 +193,7 @@ public record ListElement(
                     state,
                     rowColor,
                     f.apply(tooltip),
-                    f.apply(action)
+                    ListRowStyle.formatPacked(f.apply(action), f)
             );
         }
 

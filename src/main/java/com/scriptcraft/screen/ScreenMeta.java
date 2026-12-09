@@ -342,6 +342,69 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return withExtraTag(e, "ex_a=", clean);
     }
 
+    public static String textAnim(ScreenElement e) {
+        String v = tagValue(e, "tx_a=");
+        return v == null ? "" : v;
+    }
+
+    public static ScreenElement withTextAnim(ScreenElement e, @Nullable String anim) {
+        String clean = anim == null ? "" : anim.strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_');
+        if ("none".equals(clean) || "off".equals(clean)) clean = "";
+        return withExtraTag(e, "tx_a=", clean);
+    }
+
+    public static float textAnimSpeed(ScreenElement e) {
+        String v = tagValue(e, "tx_sp=");
+        if (v == null || v.isEmpty()) return 1.0f;
+        try {
+            return Math.max(0.1f, Math.min(5.0f, Float.parseFloat(v)));
+        } catch (NumberFormatException ignored) {
+            return 1.0f;
+        }
+    }
+
+    public static ScreenElement withTextAnimSpeed(ScreenElement e, float speed) {
+        float clamped = Math.max(0.1f, Math.min(5.0f, speed <= 0f ? 1.0f : speed));
+        return withExtraTag(e, "tx_sp=", Math.abs(clamped - 1.0f) >= 0.01f
+                ? String.format(java.util.Locale.ROOT, "%.2f", clamped) : "");
+    }
+
+    public static boolean textAnimLoop(ScreenElement e) {
+        return "1".equals(tagValue(e, "tx_lp="));
+    }
+
+    public static ScreenElement withTextAnimLoop(ScreenElement e, boolean loop) {
+        return withExtraTag(e, "tx_lp=", loop ? "1" : "");
+    }
+
+    public static String packedExtraTags(@Nullable String packed) {
+        if (packed == null || packed.isEmpty() || packed.charAt(0) != MARK) {
+            return "";
+        }
+        int end = packed.indexOf(MARK, 1);
+        if (end < 0) return "";
+        String[] parts = packed.substring(1, end).split(String.valueOf(SEP), -1);
+        return parts.length > 5 ? parts[5] : "";
+    }
+
+    @Nullable
+    public static String tagValueOfPacked(@Nullable String packed, String prefix) {
+        String extra = packedExtraTags(packed);
+        if (extra.isEmpty()) return null;
+        for (String tok : extra.split(";")) {
+            if (tok.startsWith(prefix)) {
+                return tok.substring(prefix.length());
+            }
+        }
+        return null;
+    }
+
+    public static String upsertPackedTag(@Nullable String packed, String prefix, String newVal) {
+        ScreenMeta m = unpack(packed);
+        String nextExtra = upsertTag(packedExtraTags(packed), prefix, newVal);
+        return pack(m.id(), m.keepOpen(), m.hotkey(), m.hidden(), m.tooltip(), nextExtra, m.rawAction());
+    }
+
     public static int animInMs(ScreenElement e) {
         String v = tagValue(e, "ai=");
         if (v == null || v.isEmpty()) return 320;
