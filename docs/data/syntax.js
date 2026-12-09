@@ -3945,13 +3945,17 @@ show vanilla all for player`,
   {
     id: "cfg-maxResourceSizeMb", category: "config",
     name: { ru: "resources.maxResourceSizeMb", en: "resources.maxResourceSizeMb" },
-    syntax: ["maxResourceSizeMb = 32"],
+    syntax: ["maxResourceSizeMb = 256"],
     desc: {
-      ru: "Максимальный общий размер ресурсов, 1–512 МБ. Проверяют и сервер, и клиент.",
-      en: "Max total resource size, 1–512 MB. Checked by both server and client."
+      ru: "Максимальный общий размер синхронизируемых ресурсов, 1–2048 МБ. Задаётся в серверном `config.toml` и автоматически передаётся клиентам в манифесте — игрокам не нужно менять свой локальный конфиг.",
+      en: "Max total synced resource size, 1–2048 MB. Configured in the server's `config.toml` and sent automatically to clients in the manifest — players do not need to edit their local config."
     },
-    example: `[resources]
-	maxResourceSizeMb = 32   # лимит в МБ (1..512)`,
+    example: {
+      ru: `[resources]
+	maxResourceSizeMb = 256   # лимит в МБ (1..2048, берётся с сервера)`,
+      en: `[resources]
+	maxResourceSizeMb = 256   # limit in MB (1..2048, synced from server)`
+    },
     since: "0.1.2", related: ["cfg-syncResourcesToClients"]
   },
   {

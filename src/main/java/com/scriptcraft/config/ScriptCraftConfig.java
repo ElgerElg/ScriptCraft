@@ -124,8 +124,8 @@ public final class ScriptCraftConfig {
                         "Когда true (по умолчанию), отключает лишнее ванильное окно 'Установить серверный ресурспак: Да/Нет' от server.properties, так как ресурсы идут через кэш мода.")
                 .define("disableVanillaResourcePackPrompt", true);
 
-        RESOURCE_MAX_MB = b.comment("Max total size of synced assets in MB (server and client both check it)",
-                        "Максимальный общий размер синхронизируемых ресурсов в МБ (проверяют и сервер, и клиент)")
+        RESOURCE_MAX_MB = b.comment("Max total size of synced assets in MB (configured on the server and sent automatically to clients)",
+                        "Максимальный общий размер синхронизируемых ресурсов в МБ (задаётся на сервере и автоматически передаётся клиентам)")
                 .defineInRange("maxResourceSizeMb", 256, 1, 2048);
 
         RESOURCE_CHUNK_KB = b.comment("Size of one network chunk in KB (packet limit is 1 MB)",

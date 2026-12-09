@@ -422,12 +422,12 @@
               <ul class="l-ru">
                 <li><code>syncResourcesToClients = true</code> — передаёт клиентам только новые или изменённые текстуры, модели, шрифты и <code>.ogg</code> звуки через канал мода; при входе автоматически очищает устаревший кэш с других серверов и нормализует регистр файлов.</li>
                 <li><code>disableVanillaResourcePackPrompt = true</code> — убирает лишнее ванильное окно «Установить ресурспак сервера?».</li>
-                <li><code>maxResourceSizeMb = 256</code> — лимит общего объёма синхронизируемых ассетов.</li>
+                <li><code>maxResourceSizeMb = 256</code> — лимит общего объёма синхронизируемых ассетов (1–2048 МБ; берётся с серверного <code>config.toml</code>, клиентам менять конфиг не нужно).</li>
               </ul>
               <ul class="l-en">
                 <li><code>syncResourcesToClients = true</code> — delta-syncs textures, 3D models, fonts, and <code>.ogg</code> audio into <code>scriptcraft/cache/</code>; automatically prunes stale cache from other servers on join and resolves resource filenames case-insensitively.</li>
                 <li><code>disableVanillaResourcePackPrompt = true</code> — suppresses redundant vanilla server resource-pack prompts.</li>
-                <li><code>maxResourceSizeMb = 256</code> — max total synced asset size cap.</li>
+                <li><code>maxResourceSizeMb = 256</code> — max total synced asset size cap (1–2048 MB; synced from the server's <code>config.toml</code> so clients never have to change it locally).</li>
               </ul>
             </div>
 

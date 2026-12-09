@@ -61,6 +61,7 @@ public final class ClientResources {
     /** Актуальные пути из последнего манифеста текущего сервера. */
     private static volatile Set<String> ACTIVE_MANIFEST_PATHS = Set.of();
     private static volatile boolean manifestReceived = false;
+    private static volatile int serverMaxResourceSizeMb = 0;
     private static volatile boolean stalePrunedReload = false;
     /**
      * Нужна перезагрузка ресурсов из-за новой раскладки слотов пула. Не сбрасывается при выходе: таблица уже
@@ -112,7 +113,15 @@ public final class ClientResources {
 
     /** Приём одной сетевой части манифеста с сервера и сборка полного списка. */
     public static void onManifestPart(int partIndex, int partTotal, List<ResourceManifestPacket.Entry> partEntries) {
+        onManifestPart(partIndex, partTotal, partEntries, 0);
+    }
+
+    /** Приём одной сетевой части манифеста с сервера (включая серверный лимит maxResourceSizeMb). */
+    public static void onManifestPart(int partIndex, int partTotal, List<ResourceManifestPacket.Entry> partEntries, int serverMaxMb) {
         awaitingInitialManifest = false;
+        if (serverMaxMb > 0) {
+            serverMaxResourceSizeMb = Math.min(2048, serverMaxMb);
+        }
         if (partTotal <= 1) {
             manifestReceivingParts = false;
             MANIFEST_ACCUM.clear();
@@ -147,10 +156,14 @@ public final class ClientResources {
         for (ResourceManifestPacket.Entry e : entries) {
             total += Math.max(0, e.size());
         }
-        long limit = ScriptCraftConfig.maxResourceSizeMb() * 1024L * 1024L;
+        int effectiveMaxMb = serverMaxResourceSizeMb > 0
+                ? serverMaxResourceSizeMb
+                : ScriptCraftConfig.maxResourceSizeMb();
+        long limit = effectiveMaxMb * 1024L * 1024L;
         if (total > limit) {
-            ScriptCraft.LOGGER.warn("[ScriptCraft] Ресурсы сервера ({} КБ) больше лимита maxResourceSizeMb, не скачиваю", total / 1024);
-            ClientToasts.push(Messages.toast("resources.too_big", total / 1024 / 1024, ScriptCraftConfig.maxResourceSizeMb()));
+            ScriptCraft.LOGGER.warn("[ScriptCraft] Ресурсы сервера ({} КБ) больше лимита сервера maxResourceSizeMb ({} МБ), не скачиваю",
+                    total / 1024, effectiveMaxMb);
+            ClientToasts.push(Messages.toast("resources.too_big", total / 1024 / 1024, effectiveMaxMb));
             return;
         }
         Path cache = ModPaths.cache();
@@ -353,6 +366,7 @@ public final class ClientResources {
         MANIFEST_ACCUM.clear();
         ACTIVE_MANIFEST_PATHS = Set.of();
         manifestReceived = false;
+        serverMaxResourceSizeMb = 0;
         stalePrunedReload = false;
         manifestReceivingParts = false;
         awaitingInitialManifest = false;

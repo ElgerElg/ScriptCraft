@@ -133,8 +133,8 @@ public final class Messages {
                 "&7Лут/теги/рецепты из scriptcraft/resources/data перечитывает ванильная /reload");
         add("resources.reloading", "&eApplying server textures/models (one resource reload)...",
                 "&eПрименяю текстуры/модели сервера (одна перезагрузка ресурсов)...");
-        add("resources.too_big", "&cServer resources (%d MB) exceed your maxResourceSizeMb (%d MB) - not downloaded",
-                "&cРесурсы сервера (%d МБ) больше вашего maxResourceSizeMb (%d МБ) — не скачаны");
+        add("resources.too_big", "&cServer resources (%d MB) exceed server maxResourceSizeMb (%d MB) - not downloaded",
+                "&cРесурсы сервера (%d МБ) больше лимита сервера maxResourceSizeMb (%d МБ) — не скачаны");
 
         add("log.title", "Journal", "Журнал");
         add("log.empty", "No script errors", "Ошибок в скриптах нет");
