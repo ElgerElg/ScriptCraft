@@ -286,7 +286,7 @@ public final class CommandTabCompleter {
                     out.add(sp.getGameProfile().getName());
                 }
             }
-            case OFFLINE -> out.addAll(OfflinePlayers.offlineNames(server));
+            case OFFLINE -> out.addAll(OfflinePlayers.allKnownNames(server));
             case BOOLEAN -> {
                 out.add("true");
                 out.add("false");

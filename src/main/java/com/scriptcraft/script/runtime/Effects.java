@@ -1246,11 +1246,22 @@ public final class Effects {
 
     @Nullable
     static GameProfile profileByName(ExecutionContext ctx, String name) {
-        var cache = ctx.server().getProfileCache();
-        if (cache == null) {
+        if (ctx.server() == null || name == null || name.isBlank()) {
             return null;
         }
-        return cache.get(name).orElse(null);
+        ServerPlayer live = ctx.server().getPlayerList().getPlayerByName(name.strip());
+        if (live != null) {
+            return live.getGameProfile();
+        }
+        var cache = ctx.server().getProfileCache();
+        if (cache != null) {
+            GameProfile cached = cache.get(name.strip()).orElse(null);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        OfflinePlayers.Ref ref = OfflinePlayers.parseOfflinePlayer(ctx.server(), name);
+        return ref != null ? new GameProfile(ref.uuid(), ref.name()) : null;
     }
 
     static boolean isBanned(ExecutionContext ctx, @Nullable GameProfile profile) {

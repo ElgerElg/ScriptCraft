@@ -161,9 +161,14 @@ public final class Messages {
         add("studio.patches", "Patches and versions", "Патчи и версии");
         add("studio.p1", "0.4.7 — shared studio — studio permission — command arguments", "0.4.7 — совместная студия — право студии — аргументы команд");
         add("studio.copy", "Copy", "Копия");
+        add("studio.copy_sel", "Copy sel.", "Коп. выдел.");
         add("studio.copy_all", "All", "Все");
-        add("studio.copy_hint", "Copy this error", "Копировать эту ошибку");
+        add("studio.copy_hint", "Copy selected text (Ctrl+C) or this entry", "Копировать выделенный текст (Ctrl+C) или запись");
         add("studio.copy_all_hint", "Copy every journal error", "Копировать все ошибки журнала");
+        add("studio.copy_line", "Copy line", "Копировать строку");
+        add("studio.copy_entry", "Copy entry", "Копировать всю запись");
+        add("studio.copy_reason", "Copy reason", "Копировать причину");
+        add("studio.select_all", "Select all (Ctrl+A)", "Выделить всё (Ctrl+A)");
         add("studio.copied", "Copied", "Скопировано");
         add("fn.unknown", "unknown function %s", "неизвестная функция %s");
         add("fn.arity", "%s needs %d arguments, got %d", "%s ждёт аргументов: %d, а передано %d");
@@ -371,6 +376,10 @@ public final class Messages {
         add("studio.history.empty", "No saved versions yet", "Пока нет сохранённых версий");
         add("studio.history.restore", "Restore", "Восстановить");
         add("studio.history.delete", "Delete", "Удалить");
+        add("studio.history.copy", "Copy", "Копировать");
+        add("studio.history.copy_all", "Copy all", "Копировать всё");
+        add("studio.history.copy_hint", "Copy selected text (Ctrl+C) or snapshot", "Копировать выделенное (Ctrl+C) или весь снимок");
+        add("studio.history.copy_all_hint", "Copy full snapshot code", "Копировать весь код этого снимка");
         add("studio.history.restored", "&aRestored version of %s", "&aВосстановлена версия %s");
         add("studio.history.lines", "%d lines", "%d строк");
         add("studio.m.gui_editor", "Screen Builder (GUI)", "Редактор экранов (GUI)");

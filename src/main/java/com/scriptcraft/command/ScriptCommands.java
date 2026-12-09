@@ -552,19 +552,12 @@ public final class ScriptCommands {
             Object val = readArgument(ctx, argType, "a" + i);
             if (argType == ArgType.OFFLINE && val instanceof String s && !s.isBlank()) {
                 var srv = ctx.getSource().getServer();
-                if (com.scriptcraft.script.runtime.OfflinePlayers.isOnline(srv, s)) {
-                    boolean ru = "ru".equalsIgnoreCase(ScriptCraftConfig.language());
-                    Feedback.failText(ctx.getSource(), ru
-                            ? "Игрок '" + s + "' сейчас в сети (аргумент <offline player> принимает только оффлайн-игроков)!"
-                            : "Player '" + s + "' is currently online (<offline player> only accepts offline players)!");
-                    return 0;
-                }
-                var resolved = com.scriptcraft.script.runtime.OfflinePlayers.resolveStrictlyOffline(srv, s);
+                var resolved = com.scriptcraft.script.runtime.OfflinePlayers.parseOfflinePlayer(srv, s);
                 if (resolved == null) {
                     boolean ru = "ru".equalsIgnoreCase(ScriptCraftConfig.language());
                     Feedback.failText(ctx.getSource(), ru
-                            ? "Некорректный оффлайн-ник '" + s + "'"
-                            : "Invalid offline player name '" + s + "'");
+                            ? "Некорректный ник игрока '" + s + "'"
+                            : "Invalid player name '" + s + "'");
                     return 0;
                 }
                 val = resolved.name();

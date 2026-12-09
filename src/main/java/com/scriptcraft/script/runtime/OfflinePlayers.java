@@ -124,6 +124,32 @@ public final class OfflinePlayers {
         return out;
     }
 
+    /**
+     * Возвращает список всех известных ников (сначала онлайн-игроки, затем оффлайн из кэша/usercache/банов)
+     * для Tab-подсказок аргумента {@code <offline player>}.
+     */
+    public static List<String> allKnownNames(@Nullable MinecraftServer server) {
+        if (server == null) {
+            return List.of();
+        }
+        refresh(server);
+        List<String> online = new ArrayList<>();
+        List<String> offline = new ArrayList<>();
+        for (Ref ref : KNOWN.values()) {
+            if (server.getPlayerList().getPlayerByName(ref.name()) != null) {
+                online.add(ref.name());
+            } else {
+                offline.add(ref.name());
+            }
+        }
+        online.sort(String.CASE_INSENSITIVE_ORDER);
+        offline.sort(String.CASE_INSENSITIVE_ORDER);
+        List<String> out = new ArrayList<>(online.size() + offline.size());
+        out.addAll(online);
+        out.addAll(offline);
+        return out;
+    }
+
     /** Проверяет, находится ли игрок с таким ником сейчас онлайн. */
     public static boolean isOnline(@Nullable MinecraftServer server, @Nullable String rawName) {
         if (server == null || rawName == null || rawName.isBlank()) {

@@ -68,7 +68,7 @@ public class StudioScreen extends Screen {
     private static final int MENU_H = 17;
     private static final int TOOL_H = 22;
 
-    private enum Drag { NONE, MOVE, N, S, E, W, NE, NW, SE, SW, TEXT, GUTTER, JOURNAL, VSCROLL, HSCROLL,
+    private enum Drag { NONE, MOVE, N, S, E, W, NE, NW, SE, SW, TEXT, GUTTER, JOURNAL, HISTORY_SEL, VSCROLL, HSCROLL,
         SIDEBAR_RESIZE, EXPLORER_MOVE, EXPLORER_MARQUEE,
         PANEL_MOVE, PANEL_N, PANEL_S, PANEL_E, PANEL_W, PANEL_NE, PANEL_NW, PANEL_SE, PANEL_SW }
 
@@ -524,6 +524,11 @@ public class StudioScreen extends Screen {
             if (StudioSession.historyOpen) {
                 renderHistoryModal(g, mouseX, localMy);
             }
+            endTopLayer(g);
+        }
+        if (selCtxOpen) {
+            beginTopLayer(g, 760f, true);
+            renderSelCtxMenu(g, mouseX, localMy);
             endTopLayer(g);
         }
         g.pose().popPose();
@@ -1391,18 +1396,47 @@ public class StudioScreen extends Screen {
         if (journalStamp != stamp) {
             journalStamp = stamp;
             clearJournalSelection();
+            journalScrollX = 0;
         }
         journalLines.clear();
+        journalNumbers = numbers;
+        journalCurReason = reason == null ? "" : reason;
         int codeX = areaX + 8 + listW;
         int codeW = Math.max(40, areaW - listW - 12);
         journalTextX = codeX;
         journalTextW = codeW;
         drawCopyButtons(g, mx, my, codeX, y, codeW, file, highlight);
         journalViewTop = y + 18;
-        journalViewBottom = Math.max(journalViewTop + LINE_H, y + h - 22);
+
+        // Перенос текста причины на 1..3 строки без обрезки, чтобы можно было выделить любое слово/строку ошибки
+        List<String> reasonLines = new ArrayList<>();
+        if (reason != null && !reason.isBlank()) {
+            String fullReason = Messages.get("log.reason") + ": " + reason;
+            int maxW = Math.max(48, codeW - 10);
+            for (var seq : this.font.split(Component.literal(fullReason), maxW)) {
+                StringBuilder sb = new StringBuilder();
+                seq.accept((idx, style, cp) -> {
+                    sb.appendCodePoint(cp);
+                    return true;
+                });
+                reasonLines.add(sb.toString());
+                if (reasonLines.size() >= 3) break;
+            }
+        }
+        int footerH = reasonLines.isEmpty() ? 4 : (reasonLines.size() * LINE_H + 8);
+        journalViewBottom = Math.max(journalViewTop + LINE_H, y + h - footerH);
         int viewH = journalViewBottom - journalViewTop;
         codeMax = Math.max(0, rows.size() * LINE_H - viewH);
         codeScroll = Math.max(0, Math.min(codeScroll, codeMax));
+
+        int maxLinePx = 0;
+        for (String lineStr : rows) {
+            maxLinePx = Math.max(maxLinePx, journalWidth(lineStr, lineStr.length(), !numbers));
+        }
+        int contentAreaW = Math.max(20, codeW - (numbers ? 44 : 12));
+        journalMaxScrollX = Math.max(0, maxLinePx - contentAreaW + 16);
+        journalScrollX = Math.max(0, Math.min(journalScrollX, journalMaxScrollX));
+
         List<StudioLivePacket.Peer> filePeers = (file == null || file.isEmpty()) ? List.of() : StudioSession.peers(file);
         UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
         g.enableScissor(codeX, journalViewTop, codeX + codeW, journalViewBottom);
@@ -1418,7 +1452,7 @@ public class StudioScreen extends Screen {
                 if (visible && numbers && number == highlight) {
                     g.fill(codeX, ly - 1, codeX + codeW, ly + LINE_H - 1, 0x66D25A5A);
                 }
-                int textX = codeX + (numbers ? 38 : 6);
+                int textX = codeX + (numbers ? 38 : 6) - journalScrollX;
                 // Живое выделение других редакторов в этой строке
                 if (visible && numbers && !filePeers.isEmpty()) {
                     for (StudioLivePacket.Peer peer : filePeers) {
@@ -1431,7 +1465,20 @@ public class StudioScreen extends Screen {
                         }
                     }
                 }
+                journalLine(g, ly, textX, lineStr, TEXT, !numbers, visible, false);
+                // Живые курсоры редакторов в строке
+                if (visible && numbers && !filePeers.isEmpty()) {
+                    for (StudioLivePacket.Peer peer : filePeers) {
+                        if (peer.line() != zeroLine) continue;
+                        int pc = peerColor(peer);
+                        int cx = textX + journalWidth(lineStr, Math.min(Math.max(0, peer.col()), lineStr.length()), false);
+                        g.fill(cx, ly - 1, cx + 2, ly + LINE_H - 1, pc);
+                        g.fill(cx - 1, ly - 2, cx + 3, ly, pc);
+                    }
+                }
                 if (visible && numbers) {
+                    // Перекрываем gutter поверх горизонтально прокрученного текста
+                    g.fill(codeX, ly - 1, codeX + 35, ly + LINE_H - 1, number == highlight ? 0xFF43242B : 0xF0181E28);
                     String num = Integer.toString(number);
                     g.drawString(this.font, num, codeX + 32 - this.font.width(num), ly, number == highlight ? RED : MUTED, false);
                     for (StudioLivePacket.Peer peer : filePeers) {
@@ -1447,35 +1494,33 @@ public class StudioScreen extends Screen {
                         break;
                     }
                 }
-                journalLine(g, ly, textX, lineStr, TEXT, !numbers, visible, false);
-                // Живые курсоры редакторов в строке
-                if (visible && numbers && !filePeers.isEmpty()) {
-                    for (StudioLivePacket.Peer peer : filePeers) {
-                        if (peer.line() != zeroLine) continue;
-                        int pc = peerColor(peer);
-                        int cx = textX + journalWidth(lineStr, Math.min(Math.max(0, peer.col()), lineStr.length()), false);
-                        g.fill(cx, ly - 1, cx + 2, ly + LINE_H - 1, pc);
-                        g.fill(cx - 1, ly - 2, cx + 3, ly, pc);
-                    }
-                }
                 ly += LINE_H;
             }
         }
         g.disableScissor();
-        if (reason != null && !reason.isBlank()) {
-            String line = trim(Messages.get("log.reason") + ": " + reason, codeW);
-            journalLine(g, y + h - 14, codeX, line, 0xFFF0C2C2, true, true, true);
+        if (!reasonLines.isEmpty()) {
+            int fy = journalViewBottom + 2;
+            g.fill(codeX, fy - 2, codeX + codeW, y + h, 0xCC1E151B);
+            g.fill(codeX, fy - 2, codeX + codeW, fy - 1, 0x88D25A5A);
+            for (String rl : reasonLines) {
+                journalLine(g, fy + 2, codeX + 4, rl, 0xFFF0C2C2, true, true, true);
+                fy += LINE_H;
+            }
         }
     }
 
     private void drawCopyButtons(GuiGraphics g, int mx, int my, int x, int y, int width, String file, int highlightLine) {
-        String copy = Messages.get("studio.copy");
+        boolean hasSel = hasJournalSelection();
+        String copy = hasSel ? Messages.get("studio.copy_sel") : Messages.get("studio.copy");
         String all = Messages.get("studio.copy_all");
         copyBtnW = this.font.width(copy) + 10;
         copyAllW = this.font.width(all) + 10;
         copyBtnX = x;
         copyBtnY = y + 3;
         paintJournalButton(g, mx, my, copyBtnX, copyBtnY, copyBtnW, copy, Messages.get("studio.copy_hint"));
+        if (hasSel) {
+            border(g, copyBtnX, copyBtnY, copyBtnW, 12, GOLD);
+        }
         int next = copyBtnX + copyBtnW + 4;
         if (next + copyAllW <= x + width) {
             copyAllX = next;
@@ -1603,6 +1648,21 @@ public class StudioScreen extends Screen {
     private int journalTextW;
     private int journalViewTop;
     private int journalViewBottom;
+    private int journalScrollX, journalMaxScrollX;
+    private boolean journalNumbers;
+    private String journalCurReason = "";
+    private int journalClickCount;
+    private int journalLastClickLine = -1;
+    private long journalLastClickAt;
+
+    // Контекстное меню копирования/выделения для Журнала и Истории
+    private boolean selCtxOpen;
+    private int selCtxX, selCtxY;
+    private int selCtxMode; // 0 = journal detail, 1 = journal list, 2 = history modal
+    private int selCtxLineIdx = -1;
+
+    private record SelCtxAction(String id, String label) {
+    }
 
     private record JLine(int y, int x, String text, boolean plain, boolean footer) {
     }
@@ -4080,8 +4140,25 @@ public class StudioScreen extends Screen {
             }
             return true;
         }
+        if (selCtxOpen) {
+            List<SelCtxAction> items = selCtxActions();
+            int cw = 168;
+            int ch = items.size() * 15 + 6;
+            int cx = Math.max(px + 4, Math.min(selCtxX, px + pw - cw - 4));
+            int cy = Math.max(py + 4, Math.min(selCtxY, py + ph - ch - 4));
+            if (mx >= cx && mx < cx + cw && my >= cy && my < cy + ch) {
+                int idx = (my - (cy + 3)) / 15;
+                selCtxOpen = false;
+                if (idx >= 0 && idx < items.size()) {
+                    runSelCtx(items.get(idx).id());
+                }
+                return true;
+            }
+            selCtxOpen = false;
+            return true;
+        }
         if (StudioSession.historyOpen) {
-            historyClick(mx, my);
+            historyClick(mx, my, button);
             return true;
         }
         if (naming) {
@@ -4357,6 +4434,8 @@ public class StudioScreen extends Screen {
                     StudioSession.historyOpen = true;
                     StudioSession.historyScript = d.name;
                     StudioSession.historySelectedId = "";
+                    clearHistorySelection();
+                    histScrollX = 0;
                     StudioSession.historyPreviewText = "";
                     histListScroll = 0;
                     histPreviewScroll = 0;
@@ -4651,7 +4730,7 @@ public class StudioScreen extends Screen {
             explorerFocused = false;
         }
         if (StudioSession.JOURNAL.equals(StudioSession.active)) {
-            journalClick(mx, my);
+            journalClick(mx, my, button);
             return true;
         }
         if (doc != null && doc.loaded && hover(mx, my, editorX, editorY, editorW, editorH)) {
@@ -4794,7 +4873,13 @@ public class StudioScreen extends Screen {
         if (StudioExplorerHelper.isQuickOpen()) {
             return true;
         }
-        if (ask != null || lockModalPath != null || StudioSession.historyOpen) {
+        if (StudioSession.historyOpen) {
+            if (drag == Drag.HISTORY_SEL) {
+                placeHistoryCaret(mx, my, true);
+            }
+            return true;
+        }
+        if (ask != null || lockModalPath != null) {
             return true;
         }
         if (StudioSession.toolPanelOpen && panelFocus == 1 && findField.mouseDragged(this.font, mx)) return true;
@@ -5034,6 +5119,8 @@ public class StudioScreen extends Screen {
         if (StudioSession.historyOpen) {
             if (mouseX < histSplitX) {
                 histListScroll = Math.max(0, Math.min(histListMax, histListScroll + step * 12));
+            } else if (hasShiftDown()) {
+                histScrollX = Math.max(0, Math.min(histMaxScrollX, histScrollX + step * 14));
             } else {
                 histPreviewScroll = Math.max(0, Math.min(histPreviewMax, histPreviewScroll + step * 3));
             }
@@ -5099,6 +5186,8 @@ public class StudioScreen extends Screen {
         } else if (StudioSession.JOURNAL.equals(StudioSession.active)) {
             if (mouseX < journalListX + journalListW) {
                 listScroll = Math.max(0, Math.min(listMax, listScroll + step * 8));
+            } else if (hasShiftDown()) {
+                journalScrollX = Math.max(0, Math.min(journalMaxScrollX, journalScrollX + step * 14));
             } else {
                 codeScroll = Math.max(0, Math.min(codeMax, codeScroll + step * LINE_H));
             }
@@ -5183,9 +5272,26 @@ public class StudioScreen extends Screen {
             }
             return true;
         }
+        if (selCtxOpen && key == GLFW.GLFW_KEY_ESCAPE) {
+            selCtxOpen = false;
+            return true;
+        }
         if (StudioSession.historyOpen) {
+            boolean hCtrl = hasControlDown();
+            if (hCtrl && key == GLFW.GLFW_KEY_A) {
+                selectAllHistory();
+                return true;
+            }
+            if (hCtrl && key == GLFW.GLFW_KEY_C) {
+                copyHistoryKey();
+                return true;
+            }
             if (key == GLFW.GLFW_KEY_ESCAPE) {
-                StudioSession.historyOpen = false;
+                if (hasHistorySelection()) {
+                    clearHistorySelection();
+                } else {
+                    StudioSession.historyOpen = false;
+                }
             }
             return true;
         }
@@ -5308,6 +5414,10 @@ public class StudioScreen extends Screen {
             }
             if (ctrl && key == GLFW.GLFW_KEY_C) {
                 copyJournalKey();
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ESCAPE && hasJournalSelection()) {
+                clearJournalSelection();
                 return true;
             }
         }
@@ -6395,6 +6505,41 @@ public class StudioScreen extends Screen {
         return sb.toString();
     }
 
+    private boolean hasJournalSelection() {
+        return selA >= 0 && selB >= 0 && (selA != selB || colA != colB) && !journalLines.isEmpty();
+    }
+
+    private static boolean isSelectWordChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == ':' || c == '.';
+    }
+
+    private static int[] selectWordBounds(String text, int col) {
+        if (text == null || text.isEmpty()) {
+            return new int[]{0, 0};
+        }
+        int n = text.length();
+        int pos = Math.max(0, Math.min(col, n - 1));
+        if (col > 0 && col < n && !isSelectWordChar(text.charAt(col)) && isSelectWordChar(text.charAt(col - 1))) {
+            pos = col - 1;
+        }
+        char ch = text.charAt(pos);
+        if (isSelectWordChar(ch)) {
+            int s = pos;
+            int e = pos + 1;
+            while (s > 0 && isSelectWordChar(text.charAt(s - 1))) s--;
+            while (e < n && isSelectWordChar(text.charAt(e))) e++;
+            return new int[]{s, e};
+        }
+        if (Character.isWhitespace(ch)) {
+            int s = pos;
+            int e = pos + 1;
+            while (s > 0 && Character.isWhitespace(text.charAt(s - 1))) s--;
+            while (e < n && Character.isWhitespace(text.charAt(e))) e++;
+            return new int[]{s, e};
+        }
+        return new int[]{pos, Math.min(n, pos + 1)};
+    }
+
     private void clearJournalSelection() {
         selA = -1;
         selB = -1;
@@ -7110,16 +7255,16 @@ public class StudioScreen extends Screen {
     private long lastJournalCodeClickAt;
     private int lastJournalCodeClickRow = -1;
 
-    private void journalClick(int mx, int my) {
-        if (copyBtnY >= 0 && hover(mx, my, copyBtnX, copyBtnY, copyBtnW, 12)) {
-            copyJournalText(currentDetailText());
+    private void journalClick(int mx, int my, int button) {
+        if (button == 0 && copyBtnY >= 0 && hover(mx, my, copyBtnX, copyBtnY, copyBtnW, 12)) {
+            copyJournalKey();
             return;
         }
-        if (copyAllX >= 0 && hover(mx, my, copyAllX, copyAllW > 0 ? copyBtnY : -1, copyAllW, 12)) {
+        if (button == 0 && copyAllX >= 0 && hover(mx, my, copyAllX, copyAllW > 0 ? copyBtnY : -1, copyAllW, 12)) {
             copyJournalText(allIssuesText());
             return;
         }
-        if (openEdX >= 0 && openEdFile != null && !openEdFile.isEmpty()
+        if (button == 0 && openEdX >= 0 && openEdFile != null && !openEdFile.isEmpty()
                 && hover(mx, my, openEdX, copyBtnY, openEdW, 12)) {
             openScriptAtLine(openEdFile, openEdLine);
             return;
@@ -7127,23 +7272,52 @@ public class StudioScreen extends Screen {
         long now = System.currentTimeMillis();
         if (journalTextX >= 0 && mx >= journalTextX && mx < journalTextX + journalTextW
                 && my >= journalViewTop - 2 && my < journalY + journalH) {
-            int clickedRow = (my - journalViewTop + codeScroll) / LINE_H;
-            if (openEdFile != null && !openEdFile.isEmpty() && my < journalViewBottom && clickedRow >= 0) {
-                boolean dblCode = lastJournalCodeClickRow == clickedRow && (now - lastJournalCodeClickAt) < 500L;
-                lastJournalCodeClickRow = clickedRow;
-                lastJournalCodeClickAt = now;
-                if (dblCode) {
-                    int baseFirst = 1;
-                    if (historySel >= 0 && historySel < StudioSession.history.size()) {
-                        baseFirst = Math.max(1, StudioSession.history.get(historySel).firstLine);
-                    } else if (!StudioSession.issues.isEmpty()) {
-                        ScriptLog.Issue cur = StudioSession.issues.get(Math.max(0, Math.min(journal, StudioSession.issues.size() - 1)));
-                        List<String> live = cur.file().isEmpty() ? null : StudioSession.liveLines(cur.file());
-                        ScriptLog.Slice sl = slice(cur.file());
-                        baseFirst = (live != null && !live.isEmpty()) ? 1 : (sl == null ? 1 : Math.max(1, sl.firstLine()));
-                    }
-                    int targetLine = baseFirst + clickedRow;
-                    openScriptAtLine(openEdFile, openEdLine > 0 && Math.abs(targetLine - openEdLine) <= 1 ? openEdLine : targetLine);
+            int hitIdx = journalHitLine(my);
+            if (button == 1) {
+                selCtxMode = 0;
+                selCtxLineIdx = hitIdx;
+                selCtxX = mx;
+                selCtxY = my;
+                selCtxOpen = true;
+                return;
+            }
+            if (hitIdx >= 0 && hitIdx < journalLines.size()) {
+                JLine jRow = journalLines.get(hitIdx);
+                // Клик по номеру строки (gutter) выделяет всю строку целиком
+                if (journalNumbers && !jRow.footer && mx < journalTextX + 35) {
+                    selA = hitIdx;
+                    selB = hitIdx;
+                    colA = 0;
+                    colB = jRow.text.length();
+                    drag = Drag.JOURNAL;
+                    return;
+                }
+                if (hasShiftDown() && selA >= 0) {
+                    placeJournalCaret(mx, my, true);
+                    drag = Drag.JOURNAL;
+                    return;
+                }
+                if (hitIdx == journalLastClickLine && (now - journalLastClickAt) < 420L) {
+                    journalClickCount = (journalClickCount % 3) + 1;
+                } else {
+                    journalClickCount = 1;
+                }
+                journalLastClickLine = hitIdx;
+                journalLastClickAt = now;
+                if (journalClickCount == 2) {
+                    int c = journalColumn(jRow, mx);
+                    int[] wb = selectWordBounds(jRow.text, c);
+                    selA = hitIdx;
+                    selB = hitIdx;
+                    colA = wb[0];
+                    colB = wb[1];
+                    return;
+                }
+                if (journalClickCount == 3) {
+                    selA = hitIdx;
+                    selB = hitIdx;
+                    colA = 0;
+                    colB = jRow.text.length();
                     return;
                 }
             }
@@ -7160,12 +7334,20 @@ public class StudioScreen extends Screen {
                 continue;
             }
             if (hit.kind == 0) {
-                boolean dbl = lastJournalClickIdx == hit.index && (now - lastJournalClickAt) < 500L;
+                boolean dbl = button == 0 && lastJournalClickIdx == hit.index && (now - lastJournalClickAt) < 500L;
                 lastJournalClickIdx = hit.index;
                 lastJournalClickAt = now;
                 historySel = -1;
                 journal = hit.index;
                 ScriptLog.Issue issue = StudioSession.issues.get(hit.index);
+                if (button == 1) {
+                    selCtxMode = 1;
+                    selCtxLineIdx = -1;
+                    selCtxX = mx;
+                    selCtxY = my;
+                    selCtxOpen = true;
+                    return;
+                }
                 if (dbl && !issue.file().isEmpty()) {
                     openScriptAtLine(issue.file(), issue.line());
                     return;
@@ -7177,11 +7359,19 @@ public class StudioScreen extends Screen {
                 }
             } else {
                 int histKey = -1000 - hit.index;
-                boolean dbl = lastJournalClickIdx == histKey && (now - lastJournalClickAt) < 500L;
+                boolean dbl = button == 0 && lastJournalClickIdx == histKey && (now - lastJournalClickAt) < 500L;
                 lastJournalClickIdx = histKey;
                 lastJournalClickAt = now;
                 historySel = hit.index;
                 StudioSession.Note note = StudioSession.history.get(hit.index);
+                if (button == 1) {
+                    selCtxMode = 1;
+                    selCtxLineIdx = -1;
+                    selCtxX = mx;
+                    selCtxY = my;
+                    selCtxOpen = true;
+                    return;
+                }
                 if (dbl && note.file != null && !note.file.isEmpty()) {
                     openScriptAtLine(note.file, note.line);
                     return;
@@ -7608,7 +7798,17 @@ public class StudioScreen extends Screen {
     private int histCloseX, histCloseY;
     private int histRestoreX, histRestoreY, histRestoreW;
     private int histDeleteX, histDeleteY, histDeleteW;
+    private int histCopyX = -1000, histCopyY, histCopyW;
+    private int histCopyAllX = -1000, histCopyAllW;
+    private int histCodeX, histCodeY, histCodeW, histCodeH, histTextStartX;
     private int histListScroll, histListMax, histPreviewScroll, histPreviewMax;
+    private int histScrollX, histMaxScrollX;
+    private int histSelA = -1, histSelB = -1, histColA, histColB;
+    private String[] histPreviewLines = new String[0];
+    private String histLastPreviewRef = "";
+    private int histClickCount;
+    private int histLastClickLine = -1;
+    private long histLastClickAt;
     private final List<HistEntryHit> histHits = new ArrayList<>();
 
     private record HistEntryHit(int x, int y, int w, int h, String id) {
@@ -8036,25 +8236,85 @@ public class StudioScreen extends Screen {
             g.disableScissor();
         }
 
-        // Правая колонка: превью кода
+        // Правая колонка: превью кода с подсветкой синтаксиса, выделением слов/строк и горизонтальной прокруткой
         int rightX = histSplitX + 2;
         int rightW = histModalX + histModalW - rightX - 6;
+        histCodeX = rightX;
+        histCodeY = contentY;
+        histCodeW = rightW;
+        histCodeH = contentH;
+        histTextStartX = rightX + 32;
         g.fill(rightX, contentY, rightX + rightW, contentY + contentH, 0xFF0B0F17);
         border(g, rightX, contentY, rightW, contentH, EDGE);
-        String[] lines = StudioSession.historyPreviewText.isEmpty() ? new String[0] : StudioSession.historyPreviewText.split("\n", -1);
+
+        String pvText = StudioSession.historyPreviewText == null ? "" : StudioSession.historyPreviewText;
+        if (!pvText.equals(histLastPreviewRef)) {
+            histLastPreviewRef = pvText;
+            histPreviewLines = pvText.isEmpty() ? new String[0] : pvText.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
+            clearHistorySelection();
+            histScrollX = 0;
+        }
         int visibleLines = Math.max(1, (contentH - 8) / LINE_H);
-        histPreviewMax = Math.max(0, lines.length - visibleLines);
+        histPreviewMax = Math.max(0, histPreviewLines.length - visibleLines);
         histPreviewScroll = Math.max(0, Math.min(histPreviewScroll, histPreviewMax));
+
+        int maxPx = 0;
+        for (String ln : histPreviewLines) {
+            maxPx = Math.max(maxPx, ScriptColors.width(this.font, ln, ln.length()));
+        }
+        histMaxScrollX = Math.max(0, maxPx - Math.max(20, rightW - 38) + 16);
+        histScrollX = Math.max(0, Math.min(histScrollX, histMaxScrollX));
+
         g.enableScissor(rightX + 2, contentY + 2, rightX + rightW - 2, contentY + contentH - 2);
-        for (int i = histPreviewScroll; i < Math.min(lines.length, histPreviewScroll + visibleLines + 1); i++) {
+        int textDrawX = histTextStartX - histScrollX;
+        for (int i = histPreviewScroll; i < Math.min(histPreviewLines.length, histPreviewScroll + visibleLines + 1); i++) {
             int ly = contentY + 4 + (i - histPreviewScroll) * LINE_H;
-            g.drawString(this.font, String.valueOf(i + 1), rightX + 6, ly, 0xFF566275, false);
-            g.drawString(this.font, trim(lines[i].replace("\t", "    "), rightW - 34), rightX + 28, ly, TEXT, false);
+            String rawLine = histPreviewLines[i];
+            paintHistorySelection(g, i, ly, textDrawX, rawLine);
+            ScriptColors.draw(g, this.font, rawLine, textDrawX, ly, TEXT, 8000);
+            // Перекрываем gutter с номерами строк поверх горизонтально прокрученного текста
+            g.fill(rightX + 1, ly - 1, rightX + 29, ly + LINE_H - 1, 0xFF0E131D);
+            String num = String.valueOf(i + 1);
+            g.drawString(this.font, num, rightX + 26 - this.font.width(num), ly, 0xFF566275, false);
         }
         g.disableScissor();
 
-        // Нижние кнопки: Восстановить / Удалить
+        // Нижние кнопки: слева — Копировать / Копировать всё; справа — Удалить / Восстановить
         int footY = histModalY + histModalH - 23;
+        boolean hasCode = histPreviewLines.length > 0;
+        if (hasCode) {
+            boolean hHasSel = hasHistorySelection();
+            String cLbl = hHasSel ? Messages.get("studio.copy_sel") : Messages.get("studio.history.copy");
+            histCopyW = this.font.width(cLbl) + 14;
+            histCopyX = histModalX + 8;
+            histCopyY = footY;
+            boolean cHot = hover(mx, my, histCopyX, histCopyY, histCopyW, 17);
+            g.fill(histCopyX, histCopyY, histCopyX + histCopyW, histCopyY + 17, hHasSel ? (cHot ? 0xFF2B4666 : 0xFF1F3550) : (cHot ? ROW_HOT : ROW));
+            border(g, histCopyX, histCopyY, histCopyW, 17, hHasSel ? GOLD : (cHot ? ACCENT : EDGE));
+            g.drawString(this.font, cLbl, histCopyX + 7, histCopyY + 5, hHasSel ? GOLD : TEXT, false);
+            if (cHot) {
+                tip = Messages.get("studio.history.copy_hint");
+                tipX = mx + 8;
+                tipY = my - 14;
+            }
+
+            String caLbl = Messages.get("studio.history.copy_all");
+            histCopyAllW = this.font.width(caLbl) + 14;
+            histCopyAllX = histCopyX + histCopyW + 6;
+            boolean caHot = hover(mx, my, histCopyAllX, histCopyY, histCopyAllW, 17);
+            g.fill(histCopyAllX, histCopyY, histCopyAllX + histCopyAllW, histCopyY + 17, caHot ? ROW_HOT : ROW);
+            border(g, histCopyAllX, histCopyY, histCopyAllW, 17, caHot ? ACCENT : EDGE);
+            g.drawString(this.font, caLbl, histCopyAllX + 7, histCopyY + 5, caHot ? GOLD : TEXT, false);
+            if (caHot) {
+                tip = Messages.get("studio.history.copy_all_hint");
+                tipX = mx + 8;
+                tipY = my - 14;
+            }
+        } else {
+            histCopyX = -1000;
+            histCopyAllX = -1000;
+        }
+
         String resLbl = Messages.get("studio.history.restore");
         histRestoreW = this.font.width(resLbl) + 16;
         histRestoreX = histModalX + histModalW - histRestoreW - 8;
@@ -8080,13 +8340,133 @@ public class StudioScreen extends Screen {
         }
     }
 
-    private void historyClick(int mx, int my) {
+    private void paintHistorySelection(GuiGraphics g, int index, int y, int x, String text) {
+        if (histSelA < 0 || histSelB < 0) {
+            return;
+        }
+        int a = histSelA, b = histSelB, ca = histColA, cb = histColB;
+        if (a > b || (a == b && ca > cb)) {
+            int t = a; a = b; b = t;
+            t = ca; ca = cb; cb = t;
+        }
+        if (index < a || index > b) {
+            return;
+        }
+        int from = index == a ? ca : 0;
+        int to = index == b ? cb : text.length();
+        from = Math.max(0, Math.min(from, text.length()));
+        to = Math.max(from, Math.min(to, text.length()));
+        if (from == to) {
+            return;
+        }
+        int x0 = x + ScriptColors.width(this.font, text, from);
+        int x1 = x + ScriptColors.width(this.font, text, to);
+        g.fill(x0, y, Math.max(x0 + 1, x1), y + LINE_H - 1, 0x883A6EA8);
+    }
+
+    private boolean hasHistorySelection() {
+        return histSelA >= 0 && histSelB >= 0 && (histSelA != histSelB || histColA != histColB) && histPreviewLines.length > 0;
+    }
+
+    private void clearHistorySelection() {
+        histSelA = -1;
+        histSelB = -1;
+        histColA = 0;
+        histColB = 0;
+    }
+
+    private void selectAllHistory() {
+        if (histPreviewLines.length == 0) {
+            return;
+        }
+        histSelA = 0;
+        histColA = 0;
+        histSelB = histPreviewLines.length - 1;
+        histColB = histPreviewLines[histSelB].length();
+    }
+
+    private String historySelection() {
+        if (!hasHistorySelection()) {
+            return "";
+        }
+        int a = histSelA, b = histSelB, ca = histColA, cb = histColB;
+        if (a > b || (a == b && ca > cb)) {
+            int t = a; a = b; b = t;
+            t = ca; ca = cb; cb = t;
+        }
+        a = Math.max(0, Math.min(a, histPreviewLines.length - 1));
+        b = Math.max(0, Math.min(b, histPreviewLines.length - 1));
+        StringBuilder sb = new StringBuilder();
+        for (int i = a; i <= b; i++) {
+            String ln = histPreviewLines[i];
+            int from = i == a ? Math.min(Math.max(ca, 0), ln.length()) : 0;
+            int to = i == b ? Math.min(Math.max(cb, from), ln.length()) : ln.length();
+            if (i > a) sb.append('\n');
+            sb.append(ln, from, to);
+        }
+        return sb.toString();
+    }
+
+    private void copyHistoryKey() {
+        String sel = historySelection();
+        if (!sel.isEmpty()) {
+            copyJournalText(sel);
+        } else if (StudioSession.historyPreviewText != null && !StudioSession.historyPreviewText.isEmpty()) {
+            copyJournalText(StudioSession.historyPreviewText);
+        }
+    }
+
+    private int historyHitLine(int my) {
+        if (histPreviewLines.length == 0) return -1;
+        int rel = (my - (histCodeY + 4)) / LINE_H;
+        int idx = histPreviewScroll + rel;
+        return Math.max(0, Math.min(histPreviewLines.length - 1, idx));
+    }
+
+    private int historyColumn(String line, int mx) {
+        int baseX = histTextStartX - histScrollX;
+        int best = 0;
+        int bestDist = Integer.MAX_VALUE;
+        for (int i = 0; i <= line.length(); i++) {
+            int dist = Math.abs(baseX + ScriptColors.width(this.font, line, i) - mx);
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private void placeHistoryCaret(int mx, int my, boolean extend) {
+        int line = historyHitLine(my);
+        if (line < 0) return;
+        int col = historyColumn(histPreviewLines[line], mx);
+        if (!extend || histSelA < 0) {
+            histSelA = line;
+            histSelB = line;
+            histColA = col;
+            histColB = col;
+        } else {
+            histSelB = line;
+            histColB = col;
+        }
+    }
+
+    private void historyClick(int mx, int my, int button) {
         if (!hover(mx, my, histModalX, histModalY, histModalW, histModalH)
-                || hover(mx, my, histCloseX, histCloseY, 14, 14)) {
+                || (button == 0 && hover(mx, my, histCloseX, histCloseY, 14, 14))) {
             StudioSession.historyOpen = false;
             return;
         }
-        if (histRestoreX >= 0 && hover(mx, my, histRestoreX, histRestoreY, histRestoreW, 17)
+        if (button == 0 && histCopyX >= 0 && hover(mx, my, histCopyX, histCopyY, histCopyW, 17)) {
+            copyHistoryKey();
+            return;
+        }
+        if (button == 0 && histCopyAllX >= 0 && hover(mx, my, histCopyAllX, histCopyY, histCopyAllW, 17)) {
+            copyJournalText(StudioSession.historyPreviewText);
+            return;
+        }
+        if (button == 0 && histRestoreX >= 0 && hover(mx, my, histRestoreX, histRestoreY, histRestoreW, 17)
                 && !StudioSession.historySelectedId.isEmpty()) {
             ModNetwork.sendToServer(new com.scriptcraft.network.ScriptHistoryPacket.Request(
                     com.scriptcraft.network.ScriptHistoryPacket.RESTORE,
@@ -8094,11 +8474,66 @@ public class StudioScreen extends Screen {
             StudioSession.historyOpen = false;
             return;
         }
-        if (histDeleteX >= 0 && hover(mx, my, histDeleteX, histDeleteY, histDeleteW, 17)
+        if (button == 0 && histDeleteX >= 0 && hover(mx, my, histDeleteX, histDeleteY, histDeleteW, 17)
                 && !StudioSession.historySelectedId.isEmpty()) {
             ModNetwork.sendToServer(new com.scriptcraft.network.ScriptHistoryPacket.Request(
                     com.scriptcraft.network.ScriptHistoryPacket.DELETE,
                     StudioSession.historyScript, StudioSession.historySelectedId));
+            return;
+        }
+        // Клик в правой области превью кода: выделение символов, слов (2x), строк (3x или gutter) и ПКМ-меню
+        if (histPreviewLines.length > 0 && hover(mx, my, histCodeX, histCodeY, histCodeW, histCodeH)) {
+            int hitIdx = historyHitLine(my);
+            if (button == 1) {
+                selCtxMode = 2;
+                selCtxLineIdx = hitIdx;
+                selCtxX = mx;
+                selCtxY = my;
+                selCtxOpen = true;
+                return;
+            }
+            if (hitIdx >= 0 && hitIdx < histPreviewLines.length) {
+                String ln = histPreviewLines[hitIdx];
+                if (mx < histCodeX + 29) {
+                    histSelA = hitIdx;
+                    histSelB = hitIdx;
+                    histColA = 0;
+                    histColB = ln.length();
+                    drag = Drag.HISTORY_SEL;
+                    return;
+                }
+                if (hasShiftDown() && histSelA >= 0) {
+                    placeHistoryCaret(mx, my, true);
+                    drag = Drag.HISTORY_SEL;
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                if (hitIdx == histLastClickLine && (now - histLastClickAt) < 420L) {
+                    histClickCount = (histClickCount % 3) + 1;
+                } else {
+                    histClickCount = 1;
+                }
+                histLastClickLine = hitIdx;
+                histLastClickAt = now;
+                if (histClickCount == 2) {
+                    int c = historyColumn(ln, mx);
+                    int[] wb = selectWordBounds(ln, c);
+                    histSelA = hitIdx;
+                    histSelB = hitIdx;
+                    histColA = wb[0];
+                    histColB = wb[1];
+                    return;
+                }
+                if (histClickCount == 3) {
+                    histSelA = hitIdx;
+                    histSelB = hitIdx;
+                    histColA = 0;
+                    histColB = ln.length();
+                    return;
+                }
+            }
+            placeHistoryCaret(mx, my, false);
+            drag = Drag.HISTORY_SEL;
             return;
         }
         for (HistEntryHit hit : histHits) {
@@ -8106,11 +8541,91 @@ public class StudioScreen extends Screen {
                 StudioSession.historySelectedId = hit.id;
                 StudioSession.historyPreviewText = "";
                 histPreviewScroll = 0;
+                histScrollX = 0;
+                clearHistorySelection();
                 ModNetwork.sendToServer(new com.scriptcraft.network.ScriptHistoryPacket.Request(
                         com.scriptcraft.network.ScriptHistoryPacket.PREVIEW,
                         StudioSession.historyScript, hit.id));
                 return;
             }
+        }
+    }
+
+    private List<SelCtxAction> selCtxActions() {
+        List<SelCtxAction> list = new ArrayList<>();
+        if (selCtxMode == 2) {
+            if (hasHistorySelection()) {
+                list.add(new SelCtxAction("h_copy_sel", Messages.get("studio.copy_sel") + " (Ctrl+C)"));
+            }
+            if (selCtxLineIdx >= 0 && selCtxLineIdx < histPreviewLines.length) {
+                list.add(new SelCtxAction("h_copy_line", Messages.get("studio.copy_line")));
+            }
+            list.add(new SelCtxAction("h_select_all", Messages.get("studio.select_all")));
+            list.add(new SelCtxAction("h_copy_all", Messages.get("studio.history.copy_all")));
+            return list;
+        }
+        if (selCtxMode == 0) {
+            if (hasJournalSelection()) {
+                list.add(new SelCtxAction("j_copy_sel", Messages.get("studio.copy_sel") + " (Ctrl+C)"));
+            }
+            if (selCtxLineIdx >= 0 && selCtxLineIdx < journalLines.size()) {
+                list.add(new SelCtxAction("j_copy_line", Messages.get("studio.copy_line")));
+            }
+            list.add(new SelCtxAction("j_select_all", Messages.get("studio.select_all")));
+        }
+        list.add(new SelCtxAction("j_copy_entry", Messages.get("studio.copy_entry")));
+        if (journalCurReason != null && !journalCurReason.isBlank()) {
+            list.add(new SelCtxAction("j_copy_reason", Messages.get("studio.copy_reason")));
+        }
+        if (openEdFile != null && !openEdFile.isEmpty()) {
+            list.add(new SelCtxAction("j_open_ed", "✎ " + Messages.get("studio.open_in_editor")));
+        }
+        return list;
+    }
+
+    private void renderSelCtxMenu(GuiGraphics g, int mx, int my) {
+        List<SelCtxAction> items = selCtxActions();
+        if (items.isEmpty()) {
+            selCtxOpen = false;
+            return;
+        }
+        int cw = 168;
+        int ch = items.size() * 15 + 6;
+        int cx = Math.max(px + 4, Math.min(selCtxX, px + pw - cw - 4));
+        int cy = Math.max(py + 4, Math.min(selCtxY, py + ph - ch - 4));
+        g.fill(cx + 2, cy + 2, cx + cw + 2, cy + ch + 2, 0x66000000);
+        g.fill(cx, cy, cx + cw, cy + ch, 0xFA141B27);
+        border(g, cx, cy, cw, ch, ACCENT);
+        for (int i = 0; i < items.size(); i++) {
+            int iy = cy + 3 + i * 15;
+            boolean hot = mx >= cx + 2 && mx < cx + cw - 2 && my >= iy && my < iy + 15;
+            if (hot) {
+                g.fill(cx + 2, iy, cx + cw - 2, iy + 15, ROW_HOT);
+            }
+            g.drawString(this.font, trim(items.get(i).label(), cw - 12), cx + 7, iy + 4, hot ? GOLD : TEXT, false);
+        }
+    }
+
+    private void runSelCtx(String id) {
+        switch (id) {
+            case "h_copy_sel" -> copyHistoryKey();
+            case "h_copy_line" -> {
+                if (selCtxLineIdx >= 0 && selCtxLineIdx < histPreviewLines.length) {
+                    copyJournalText(histPreviewLines[selCtxLineIdx]);
+                }
+            }
+            case "h_select_all" -> selectAllHistory();
+            case "h_copy_all" -> copyJournalText(StudioSession.historyPreviewText);
+            case "j_copy_sel" -> copyJournalKey();
+            case "j_copy_line" -> {
+                if (selCtxLineIdx >= 0 && selCtxLineIdx < journalLines.size()) {
+                    copyJournalText(journalLines.get(selCtxLineIdx).text);
+                }
+            }
+            case "j_select_all" -> selectAllJournal();
+            case "j_copy_entry" -> copyJournalText(currentDetailText());
+            case "j_copy_reason" -> copyJournalText(journalCurReason);
+            case "j_open_ed" -> openScriptAtLine(openEdFile, openEdLine);
         }
     }
 }

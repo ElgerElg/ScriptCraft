@@ -272,7 +272,28 @@ public interface Condition {
                 boolean has = fNode != null ? ctx.source().hasPermission(4) : ctx.source().hasPermission(fLevel);
                 return has != negate;
             }
-            return every(target, ctx, p -> fNode != null ? Permissions.hasNode(p, fNode) : p.hasPermissions(fLevel), negate);
+            List<ServerPlayer> online = target.select(ctx);
+            if (!online.isEmpty()) {
+                return every(target, ctx, p -> fNode != null ? Permissions.hasNode(p, fNode) : p.hasPermissions(fLevel), negate);
+            }
+            // Поддержка проверки прав у оффлайн-игроков (<offline player> / имя / переменная)
+            String offlineName = Effects.storedName(target, ctx);
+            if (offlineName != null) {
+                if (fNode != null) {
+                    Boolean lp = LuckPermsLink.checkOffline(ctx, target, fNode);
+                    boolean has = Boolean.TRUE.equals(lp);
+                    return has != negate;
+                }
+                var profile = Effects.profileByName(ctx, offlineName);
+                boolean hasOp = false;
+                if (profile != null && ctx.server() != null) {
+                    var opEntry = ctx.server().getPlayerList().getOps().get(profile);
+                    int lvl = opEntry != null ? opEntry.getLevel() : 0;
+                    hasOp = lvl >= fLevel;
+                }
+                return hasOp != negate;
+            }
+            return false;
         }
     }
 

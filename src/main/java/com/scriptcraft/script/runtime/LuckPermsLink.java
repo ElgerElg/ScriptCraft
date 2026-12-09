@@ -89,6 +89,28 @@ public final class LuckPermsLink {
         }
     }
 
+    /** Проверка права LuckPerms по оффлайн/онлайн цели (используется Condition.Permission для оффлайн-игроков). */
+    @Nullable
+    public static Boolean checkOffline(ExecutionContext ctx, Target target, String node) {
+        if (ctx == null || target == null || node == null || node.isBlank() || !available()) {
+            return null;
+        }
+        Object user = subject(ctx, target);
+        if (user == null) {
+            return null;
+        }
+        try {
+            Object cached = call(user, "getCachedData");
+            Object data = permissionData(cached);
+            Object tri = call(data, "checkPermission", node.strip());
+            Object value = call(tri, "asBoolean");
+            return value instanceof Boolean flag ? flag : null;
+        } catch (RuntimeException e) {
+            warn(e);
+            return null;
+        }
+    }
+
     /** Проверка права у группы LuckPerms (group "vip" has permission "node"). */
     public static boolean checkGroup(String rawGroup, String node) {
         if (rawGroup == null || rawGroup.isBlank() || node == null || node.isBlank() || !available()) {
@@ -433,8 +455,18 @@ public final class LuckPermsLink {
             if (api == null) {
                 return null;
             }
-            return call(call(api, "getUserManager"), "getUser", id);
-        } catch (RuntimeException e) {
+            Object um = call(api, "getUserManager");
+            Object user = call(um, "getUser", id);
+            if (user != null) {
+                return user;
+            }
+            // Подгружаем оффлайн-профиль из хранилища LuckPerms (с безопасным таймаутом)
+            Object fut = call(um, "loadUser", id);
+            if (fut instanceof java.util.concurrent.CompletableFuture<?> cf) {
+                return cf.get(1500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+            return null;
+        } catch (Exception e) {
             return null;
         }
     }
@@ -442,7 +474,16 @@ public final class LuckPermsLink {
     @Nullable
     public static UUID profileId(ExecutionContext ctx, String name) {
         var profile = Effects.profileByName(ctx, name);
-        return profile == null ? null : profile.getId();
+        if (profile != null && profile.getId() != null) {
+            return profile.getId();
+        }
+        if (ctx != null && ctx.server() != null) {
+            OfflinePlayers.Ref ref = OfflinePlayers.parseOfflinePlayer(ctx.server(), name);
+            if (ref != null) {
+                return ref.uuid();
+            }
+        }
+        return null;
     }
 
     private static void addTyped(Object user, String className, String text, int priority, long seconds) {
