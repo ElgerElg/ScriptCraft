@@ -64,8 +64,17 @@ public final class UiAnimEngine {
             int hoverMs,
             int delayMs,
             float amp,
-            String ease
+            String ease,
+            float hoverAmp,
+            float enterAmp,
+            float exitAmp,
+            float idleAmp
     ) {
+        public AnimConfig(String hoverAnim, String enterAnim, String exitAnim, String idleAnim,
+                          int inMs, int outMs, int hoverMs, int delayMs, float amp, String ease) {
+            this(hoverAnim, enterAnim, exitAnim, idleAnim, inMs, outMs, hoverMs, delayMs, amp, ease, 0f, 0f, 0f, 0f);
+        }
+
         public static AnimConfig from(ScreenElement el) {
             return new AnimConfig(
                     ScreenMeta.hoverAnim(el),
@@ -77,7 +86,11 @@ public final class UiAnimEngine {
                     ScreenMeta.animHoverMs(el),
                     ScreenMeta.animDelayMs(el),
                     ScreenMeta.animAmp(el),
-                    ScreenMeta.animEase(el)
+                    ScreenMeta.animEase(el),
+                    ScreenMeta.hoverAnimAmp(el),
+                    ScreenMeta.enterAnimAmp(el),
+                    ScreenMeta.exitAnimAmp(el),
+                    ScreenMeta.idleAnimAmp(el)
             );
         }
 
@@ -238,6 +251,7 @@ public final class UiAnimEngine {
         return compute(key, cfg.hoverAnim(), cfg.enterAnim(), cfg.exitAnim(), cfg.idleAnim(),
                 hovered, exiting, elapsedExitMs,
                 cfg.inMs(), cfg.outMs(), cfg.hoverMs(), cfg.delayMs(), cfg.amp(), cfg.ease(),
+                cfg.hoverAmp(), cfg.enterAmp(), cfg.exitAmp(), cfg.idleAmp(),
                 nowMs, nowNs);
     }
 
@@ -246,11 +260,26 @@ public final class UiAnimEngine {
                                     boolean hovered, boolean exiting, long elapsedExitMs,
                                     int inMs, int outMs, int hoverMs, int delayMs, float rawAmp, String ease,
                                     long nowMs, long nowNs) {
+        return compute(key, hoverAnim, enterAnim, exitAnim, idleAnim,
+                hovered, exiting, elapsedExitMs, inMs, outMs, hoverMs, delayMs, rawAmp, ease,
+                0f, 0f, 0f, 0f, nowMs, nowNs);
+    }
+
+    public static Transform compute(String key,
+                                    String hoverAnim, String enterAnim, String exitAnim, String idleAnim,
+                                    boolean hovered, boolean exiting, long elapsedExitMs,
+                                    int inMs, int outMs, int hoverMs, int delayMs, float rawAmp, String ease,
+                                    float hoverAmpRaw, float enterAmpRaw, float exitAmpRaw, float idleAmpRaw,
+                                    long nowMs, long nowNs) {
         boolean hasHover = hoverAnim != null && !hoverAnim.isEmpty();
         boolean hasEnter = enterAnim != null && !enterAnim.isEmpty();
         boolean hasExit = exiting && exitAnim != null && !exitAnim.isEmpty();
         boolean hasIdle = idleAnim != null && !idleAnim.isEmpty();
         float amp = clamp01Range(rawAmp <= 0f ? 1f : rawAmp, 0.1f, 3.0f);
+        float hAmp = hoverAmpRaw > 0.01f ? clamp01Range(hoverAmpRaw, 0.1f, 3.0f) : amp;
+        float enAmp = enterAmpRaw > 0.01f ? clamp01Range(enterAmpRaw, 0.1f, 3.0f) : amp;
+        float exAmp = exitAmpRaw > 0.01f ? clamp01Range(exitAmpRaw, 0.1f, 3.0f) : amp;
+        float idAmp = idleAmpRaw > 0.01f ? clamp01Range(idleAmpRaw, 0.1f, 3.0f) : amp;
         if (!hasHover && !hasEnter && !hasExit && !hasIdle && delayMs <= 0) {
             return Transform.IDENTITY;
         }
@@ -287,52 +316,52 @@ public final class UiAnimEngine {
         if (hasHover && ht > 0.001f) {
             float hoverElapsed = (nowMs - st.hoverStartedMs) / 1000f;
             switch (hoverAnim) {
-                case "scale" -> scale += 0.07f * amp * easedHt;
+                case "scale" -> scale += 0.07f * hAmp * easedHt;
                 case "lift" -> {
-                    dy -= 2.5f * amp * easedHt;
-                    scale += 0.025f * amp * easedHt;
+                    dy -= 2.5f * hAmp * easedHt;
+                    scale += 0.025f * hAmp * easedHt;
                 }
                 case "press" -> {
-                    dy += 1.6f * amp * easedHt;
-                    scale -= 0.045f * amp * easedHt;
+                    dy += 1.6f * hAmp * easedHt;
+                    scale -= 0.045f * hAmp * easedHt;
                 }
                 case "heartbeat" -> {
                     float ph = (hoverElapsed * 1.4f) % 1.0f;
                     float beat = ph < 0.18f ? (float) Math.sin((ph / 0.18f) * Math.PI)
                             : (ph >= 0.24f && ph < 0.42f ? (float) Math.sin(((ph - 0.24f) / 0.18f) * Math.PI) * 0.72f : 0f);
-                    scale += 0.085f * amp * beat * ht;
+                    scale += 0.085f * hAmp * beat * ht;
                 }
-                case "slide_right" -> dx += 4.5f * amp * easedHt;
-                case "slide_left" -> dx -= 4.5f * amp * easedHt;
-                case "slide_up" -> dy -= 3.5f * amp * easedHt;
-                case "slide_down" -> dy += 3.5f * amp * easedHt;
+                case "slide_right" -> dx += 4.5f * hAmp * easedHt;
+                case "slide_left" -> dx -= 4.5f * hAmp * easedHt;
+                case "slide_up" -> dy -= 3.5f * hAmp * easedHt;
+                case "slide_down" -> dy += 3.5f * hAmp * easedHt;
                 case "bounce" -> {
                     float w = (float) Math.abs(Math.sin(hoverElapsed * 7.2)) * ht;
-                    dy -= 4.5f * amp * w;
-                    scale += 0.03f * amp * w;
+                    dy -= 4.5f * hAmp * w;
+                    scale += 0.03f * hAmp * w;
                 }
                 case "shake" -> {
                     float decay = Math.max(0f, 1f - hoverElapsed * 1.9f) * ht;
-                    dx += (float) Math.sin(hoverElapsed * 44f) * 3.5f * amp * decay;
+                    dx += (float) Math.sin(hoverElapsed * 44f) * 3.5f * hAmp * decay;
                 }
-                case "tilt" -> rot += 3.2f * amp * easedHt;
+                case "tilt" -> rot += 3.2f * hAmp * easedHt;
                 case "pulse" -> {
                     float p = 0.5f + 0.5f * (float) Math.sin(nowMs / 170.0);
-                    scale += (0.04f + 0.045f * p) * amp * ht;
+                    scale += (0.04f + 0.045f * p) * hAmp * ht;
                 }
                 case "rubber" -> {
                     float t = Math.min(1f, hoverElapsed * 1.6f);
                     float w = (float) Math.sin(t * Math.PI * 3.0) * (1f - t) * ht;
-                    scaleX += 0.14f * amp * w;
-                    scaleY -= 0.10f * amp * w;
+                    scaleX += 0.14f * hAmp * w;
+                    scaleY -= 0.10f * hAmp * w;
                 }
                 case "wobble" -> {
                     float t = Math.min(1f, hoverElapsed * 1.8f);
                     float w = (float) Math.sin(t * Math.PI * 3.5) * (1f - t) * ht;
-                    rot += 5.0f * amp * w;
-                    dx += 3.0f * amp * w;
+                    rot += 5.0f * hAmp * w;
+                    dx += 3.0f * hAmp * w;
                 }
-                case "glow", "border_glow", "neon_border", "shimmer", "scanline", "underline", "flash" -> scale += 0.02f * amp * easedHt;
+                case "glow", "border_glow", "neon_border", "shimmer", "scanline", "underline", "flash" -> scale += 0.02f * hAmp * easedHt;
             }
         }
 
@@ -354,31 +383,31 @@ public final class UiAnimEngine {
                     case "pop" -> {
                         float sp = easeOutBack(raw);
                         alpha *= Math.min(1f, raw * 2.5f);
-                        scale *= (0.72f + 0.28f * sp);
+                        scale *= (1f - 0.28f * enAmp + 0.28f * enAmp * sp);
                     }
                     case "slide_up" -> {
                         alpha *= clamp01(e);
-                        dy += 18f * amp * inv;
+                        dy += 18f * enAmp * inv;
                     }
                     case "slide_down" -> {
                         alpha *= clamp01(e);
-                        dy -= 18f * amp * inv;
+                        dy -= 18f * enAmp * inv;
                     }
                     case "slide_left" -> {
                         alpha *= clamp01(e);
-                        dx += 24f * amp * inv;
+                        dx += 24f * enAmp * inv;
                     }
                     case "slide_right" -> {
                         alpha *= clamp01(e);
-                        dx -= 24f * amp * inv;
+                        dx -= 24f * enAmp * inv;
                     }
                     case "zoom_in" -> {
                         alpha *= clamp01(e);
-                        scale *= Math.max(0.05f, 1f - 0.65f * inv);
+                        scale *= Math.max(0.05f, 1f - 0.65f * Math.min(1.45f, enAmp) * inv);
                     }
                     case "zoom_out" -> {
                         alpha *= clamp01(e);
-                        scale *= (1f + 0.55f * amp * inv);
+                        scale *= (1f + 0.55f * enAmp * inv);
                     }
                     case "bounce_in" -> {
                         float b = easeOutBounce(raw);
@@ -392,7 +421,7 @@ public final class UiAnimEngine {
                     case "rotate_in" -> {
                         alpha *= clamp01(e);
                         scale *= (0.6f + 0.4f * e);
-                        rot -= 22f * amp * inv;
+                        rot -= 22f * enAmp * inv;
                     }
                     case "expand_x" -> {
                         alpha *= Math.min(1f, raw * 2.6f);
@@ -405,24 +434,24 @@ public final class UiAnimEngine {
                     case "drop_in" -> {
                         float b = easeOutBounce(raw);
                         alpha *= Math.min(1f, raw * 2.8f);
-                        dy -= 26f * amp * (1f - b);
+                        dy -= 26f * enAmp * (1f - b);
                     }
                     case "rise_in" -> {
                         float sp = easeOutBack(raw);
                         alpha *= Math.min(1f, raw * 2.4f);
-                        dy += 20f * amp * (1f - sp);
+                        dy += 20f * enAmp * (1f - sp);
                         scale *= (0.85f + 0.15f * clamp01(e));
                     }
                     case "swing_in" -> {
                         alpha *= clamp01(e);
-                        dx -= 22f * amp * inv;
-                        rot -= 16f * amp * inv;
+                        dx -= 22f * enAmp * inv;
+                        rot -= 16f * enAmp * inv;
                     }
                     case "glitch_in" -> {
                         alpha *= raw < 0.18f ? 0.35f : clamp01(raw * 1.4f);
                         float gWave = (float) Math.sin(raw * 48.0) * (1f - raw);
-                        dx += gWave * 6.5f * amp;
-                        scaleX *= (1f + gWave * 0.18f * amp);
+                        dx += gWave * 6.5f * enAmp;
+                        scaleX *= (1f + gWave * 0.18f * enAmp);
                     }
                 }
             }
@@ -437,32 +466,32 @@ public final class UiAnimEngine {
                 case "fade_out" -> alpha *= clamp01(1f - p);
                 case "shrink" -> {
                     alpha *= clamp01(1f - p * 1.05f);
-                    scale *= Math.max(0.05f, 1f - 0.72f * p);
+                    scale *= Math.max(0.05f, 1f - 0.72f * Math.min(1.3f, exAmp) * p);
                 }
                 case "fly_up" -> {
                     alpha *= clamp01(1f - p);
-                    dy -= 24f * amp * p;
+                    dy -= 24f * exAmp * p;
                 }
                 case "fly_down" -> {
                     alpha *= clamp01(1f - p);
-                    dy += 24f * amp * p;
+                    dy += 24f * exAmp * p;
                 }
                 case "fly_left" -> {
                     alpha *= clamp01(1f - p);
-                    dx -= 30f * amp * p;
+                    dx -= 30f * exAmp * p;
                 }
                 case "fly_right" -> {
                     alpha *= clamp01(1f - p);
-                    dx += 30f * amp * p;
+                    dx += 30f * exAmp * p;
                 }
                 case "zoom_out" -> {
                     alpha *= clamp01(1f - p);
-                    scale *= (1f + 0.55f * amp * p);
+                    scale *= (1f + 0.55f * exAmp * p);
                 }
                 case "rotate_out" -> {
                     alpha *= clamp01(1f - p);
                     scale *= Math.max(0.1f, 1f - 0.5f * p);
-                    rot += 24f * amp * p;
+                    rot += 24f * exAmp * p;
                 }
                 case "collapse" -> {
                     alpha *= clamp01(1f - p * 1.15f);
@@ -475,36 +504,36 @@ public final class UiAnimEngine {
         float idlePhase = (float) ((nowMs % 60000L) / 1000.0);
         if (hasIdle && !exiting) {
             switch (idleAnim) {
-                case "float" -> dy += (float) Math.sin(idlePhase * 2.4) * 2.2f * amp;
-                case "bob" -> dy -= (float) Math.abs(Math.sin(idlePhase * 3.2)) * 3.4f * amp;
+                case "float" -> dy += (float) Math.sin(idlePhase * 2.4) * 2.2f * idAmp;
+                case "bob" -> dy -= (float) Math.abs(Math.sin(idlePhase * 3.2)) * 3.4f * idAmp;
                 case "pulse" -> {
                     float s = 0.5f + 0.5f * (float) Math.sin(idlePhase * 3.1);
-                    scale += s * 0.045f * amp;
+                    scale += s * 0.045f * idAmp;
                 }
                 case "heartbeat" -> {
                     float ph = (idlePhase * 0.95f) % 1.0f;
                     float beat = ph < 0.14f ? (float) Math.sin((ph / 0.14f) * Math.PI)
                             : (ph >= 0.20f && ph < 0.34f ? (float) Math.sin(((ph - 0.20f) / 0.14f) * Math.PI) * 0.68f : 0f);
-                    scale += beat * 0.075f * amp;
+                    scale += beat * 0.075f * idAmp;
                 }
-                case "sway" -> rot += (float) Math.sin(idlePhase * 1.9) * 2.4f * amp;
+                case "sway" -> rot += (float) Math.sin(idlePhase * 1.9) * 2.4f * idAmp;
                 case "tilt_wave" -> {
-                    rot += (float) Math.sin(idlePhase * 2.3) * 3.4f * amp;
-                    scale += (float) Math.cos(idlePhase * 2.3) * 0.025f * amp;
+                    rot += (float) Math.sin(idlePhase * 2.3) * 3.4f * idAmp;
+                    scale += (float) Math.cos(idlePhase * 2.3) * 0.025f * idAmp;
                 }
                 case "breathe" -> {
                     float s = 0.5f + 0.5f * (float) Math.sin(idlePhase * 1.8);
-                    scale += s * 0.035f * amp;
+                    scale += s * 0.035f * idAmp;
                     alpha *= (0.84f + 0.16f * s);
                 }
                 case "blink" -> {
                     float s = 0.5f + 0.5f * (float) Math.sin(idlePhase * 5.0);
                     alpha *= (0.35f + 0.65f * s);
                 }
-                case "spin" -> rot += (idlePhase * 70f * amp) % 360f;
+                case "spin" -> rot += (idlePhase * 70f * idAmp) % 360f;
                 case "jitter" -> {
-                    dx += (float) Math.sin(idlePhase * 37.0) * 1.1f * amp;
-                    dy += (float) Math.cos(idlePhase * 43.0) * 1.1f * amp;
+                    dx += (float) Math.sin(idlePhase * 37.0) * 1.1f * idAmp;
+                    dy += (float) Math.cos(idlePhase * 43.0) * 1.1f * idAmp;
                 }
                 default -> {
                 }

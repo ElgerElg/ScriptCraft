@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.3.6",
+  version: "1.3.7",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -5848,11 +5848,12 @@ command /checkrole <offline player>:
       "<element> ... idle_anim float|bob|pulse|heartbeat|glow|neon_border|shimmer|scanline|stripes|sway|tilt_wave|breathe|blink|spin|jitter",
       "list ... list_anim glide|accent_bar|wave|shimmer|scanline|pop|slide_indent|glow_row|cascade|stagger_pop",
       "<element|row> ... text_anim typewriter|typewriter_cursor|decode|wave|rainbow|glitch|flicker|fade_chars [text_speed <0.1..5.0>] [text_loop]",
-      "<element> ... in_ms <ms> out_ms <ms> hover_ms <ms> anim_delay <ms> anim_amp <0.1..3.0> anim_ease ease_out|spring|smooth|bounce|linear"
+      "<element> ... in_ms <ms> out_ms <ms> hover_ms <ms> anim_delay <ms> anim_amp <0.1..3.0> anim_ease ease_out|spring|smooth|bounce|linear",
+      "<element> ... [hover_amp <0.1..3.0>] [enter_amp <0.1..3.0>] [exit_amp <0.1..3.0>] [idle_amp <0.1..3.0>]"
     ],
     desc: {
-      ru: "Встроенный 60–240 FPS движок плавных UI-анимаций для любых элементов GUI (`open screen`), HUD (`create hud`), 3D-экранов (`create world screen`) и живого предпросмотра в Studio GUI Editor. Работает в **Vanilla**, **NanoVG** и с кастомными `.ttf`/`.otf` шрифтами:\n• **`hover_anim`** — реакция на курсор (`scale`, `lift`, `press`, `slide_*`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `bounce`, `heartbeat`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — анимация появления (`fade`, `pop`, `slide_*`, `drop_in`, `rise_in`, `swing_in`, `glitch_in`, `zoom_in/out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x/y`).\n• **`exit_anim`** — анимация вылета/исчезновения при закрытии экрана (`fade_out`, `shrink`, `fly_*`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — фоновая анимация (`float`, `bob`, `pulse`, `heartbeat`, `glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `sway`, `tilt_wave`, `breathe`, `blink`, `spin`, `jitter`).\n• **`list_anim`** — перетекание и появление строк `list` (`glide`, `accent_bar`, `wave`, `shimmer`, `scanline`, `pop`, `slide_indent`, `glow_row`, `cascade`, `stagger_pop`).\n• **`text_anim` (v1.3.6)** — посимвольные анимации текста (`typewriter`, `typewriter_cursor`, `decode`, `wave`, `rainbow`, `glitch`, `flicker`, `fade_chars`) на `text`, `button`, `bar`, `slider`, `toggle` и в строках/колонках `list` (+ `text_speed`, `text_loop`).\n• **Тайминги и сглаживание:** `in_ms`, `out_ms`, `hover_ms`, `anim_delay`, `anim_amp` (`0.1..3.0`), `anim_ease` (`ease_out`, `spring`, `smooth`, `bounce`, `linear`).",
-      en: "Built-in 60–240 FPS UI animation engine for any GUI (`open screen`), HUD (`create hud`), 3D World Screen (`create world screen`), and live preview in Studio GUI Editor. Works in **Vanilla**, **NanoVG**, and custom `.ttf`/`.otf` fonts:\n• **`hover_anim`** — cursor hover effects (`scale`, `lift`, `press`, `slide_*`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `bounce`, `heartbeat`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — open/enter animations (`fade`, `pop`, `slide_*`, `drop_in`, `rise_in`, `swing_in`, `glitch_in`, `zoom_in/out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x/y`).\n• **`exit_anim`** — close/fly-out transitions (`fade_out`, `shrink`, `fly_*`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — continuous loop effects (`float`, `bob`, `pulse`, `heartbeat`, `glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `sway`, `tilt_wave`, `breathe`, `blink`, `spin`, `jitter`).\n• **`list_anim`** — `list` row hover and entrance transitions (`glide`, `accent_bar`, `wave`, `shimmer`, `scanline`, `pop`, `slide_indent`, `glow_row`, `cascade`, `stagger_pop`).\n• **`text_anim` (v1.3.6)** — per-character text animations (`typewriter`, `typewriter_cursor`, `decode`, `wave`, `rainbow`, `glitch`, `flicker`, `fade_chars`) on `text`, `button`, `bar`, `slider`, `toggle`, and `list` rows/columns (+ `text_speed`, `text_loop`).\n• **Timing & Easing:** `in_ms`, `out_ms`, `hover_ms`, `anim_delay`, `anim_amp` (`0.1..3.0`), `anim_ease` (`ease_out`, `spring`, `smooth`, `bounce`, `linear`)."
+      ru: "Встроенный 60–240 FPS движок плавных UI-анимаций для любых элементов GUI (`open screen`), HUD (`create hud`), 3D-экранов (`create world screen`) и живого предпросмотра в Studio GUI Editor. Работает в **Vanilla**, **NanoVG** и с кастомными `.ttf`/`.otf` шрифтами:\n• **`hover_anim`** — реакция на курсор (`scale`, `lift`, `press`, `slide_*`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `bounce`, `heartbeat`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — анимация появления (`fade`, `pop`, `slide_*`, `drop_in`, `rise_in`, `swing_in`, `glitch_in`, `zoom_in/out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x/y`).\n• **`exit_anim`** — анимация вылета/исчезновения при закрытии экрана (`fade_out`, `shrink`, `fly_*`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — фоновая анимация (`float`, `bob`, `pulse`, `heartbeat`, `glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `sway`, `tilt_wave`, `breathe`, `blink`, `spin`, `jitter`).\n• **`list_anim`** — перетекание и появление строк `list` (`glide`, `accent_bar`, `wave`, `shimmer`, `scanline`, `pop`, `slide_indent`, `glow_row`, `cascade`, `stagger_pop`).\n• **`text_anim` (v1.3.6)** — посимвольные анимации текста (`typewriter`, `typewriter_cursor`, `decode`, `wave`, `rainbow`, `glitch`, `flicker`, `fade_chars`) на `text`, `button`, `bar`, `slider`, `toggle` и в строках/колонках `list` (+ `text_speed`, `text_loop`).\n• **Тайминги, сглаживание и отдельная сила (v1.3.7):** `in_ms`, `out_ms`, `hover_ms`, `anim_delay`, общая сила `anim_amp` (`0.1..3.0`), `anim_ease` (`ease_out`, `spring`, `smooth`, `bounce`, `linear`), а также опциональная раздельная сила для каждой категории: `hover_amp`, `enter_amp`, `exit_amp`, `idle_amp` (если не заданы — наследуют `anim_amp`).",
+      en: "Built-in 60–240 FPS UI animation engine for any GUI (`open screen`), HUD (`create hud`), 3D World Screen (`create world screen`), and live preview in Studio GUI Editor. Works in **Vanilla**, **NanoVG**, and custom `.ttf`/`.otf` fonts:\n• **`hover_anim`** — cursor hover effects (`scale`, `lift`, `press`, `slide_*`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `bounce`, `heartbeat`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — open/enter animations (`fade`, `pop`, `slide_*`, `drop_in`, `rise_in`, `swing_in`, `glitch_in`, `zoom_in/out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x/y`).\n• **`exit_anim`** — close/fly-out transitions (`fade_out`, `shrink`, `fly_*`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — continuous loop effects (`float`, `bob`, `pulse`, `heartbeat`, `glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `sway`, `tilt_wave`, `breathe`, `blink`, `spin`, `jitter`).\n• **`list_anim`** — `list` row hover and entrance transitions (`glide`, `accent_bar`, `wave`, `shimmer`, `scanline`, `pop`, `slide_indent`, `glow_row`, `cascade`, `stagger_pop`).\n• **`text_anim` (v1.3.6)** — per-character text animations (`typewriter`, `typewriter_cursor`, `decode`, `wave`, `rainbow`, `glitch`, `flicker`, `fade_chars`) on `text`, `button`, `bar`, `slider`, `toggle`, and `list` rows/columns (+ `text_speed`, `text_loop`).\n• **Timing, Easing & Per-Animation Strength (v1.3.7):** `in_ms`, `out_ms`, `hover_ms`, `anim_delay`, shared `anim_amp` (`0.1..3.0`), `anim_ease` (`ease_out`, `spring`, `smooth`, `bounce`, `linear`), plus optional per-category strength overrides: `hover_amp`, `enter_amp`, `exit_amp`, `idle_amp` (inherits `anim_amp` when omitted)."
     },
     example: {
       ru: `command /animdemo:
@@ -5863,7 +5864,7 @@ command /checkrole <offline player>:
 			row "&fВыживание" run "/say Выживание"
 			row "&eАрена PvP" run "/say Арена"
 			row "&bТворческий" run "/say Творческий"
-		button "&aИграть" at 0 66 size 140x24 color #22C55E design nanovg hover_anim neon_border idle_anim scanline enter_anim rise_in run "/say Старт!"`,
+		button "&aИграть" at 0 66 size 140x24 color #22C55E design nanovg hover_anim lift hover_amp 1.8 idle_anim float idle_amp 0.6 enter_anim rise_in enter_amp 1.4 run "/say Старт!"`,
       en: `command /animdemo:
 	open screen "Animations" to player:
 		box at 0 0 size 240x190 color #D9111827 border #38BDF8 radius 10 design nanovg enter_anim pop
@@ -5872,7 +5873,7 @@ command /checkrole <offline player>:
 			row "&fSurvival" run "/say Survival"
 			row "&ePvP Arena" run "/say Arena"
 			row "&bCreative" run "/say Creative"
-		button "&aPlay" at 0 66 size 140x24 color #22C55E design nanovg hover_anim neon_border idle_anim scanline enter_anim rise_in run "/say Start!"`
+		button "&aPlay" at 0 66 size 140x24 color #22C55E design nanovg hover_anim lift hover_amp 1.8 idle_anim float idle_amp 0.6 enter_anim rise_in enter_amp 1.4 run "/say Start!"`
     },
     since: "1.1.9", related: ["screen-text-animations","screen-list-row-boxes","screen-button","screen-text","eff-open-screen","screen-dim-responsive"]
   },
@@ -7947,36 +7948,53 @@ command /terminal:
   {
     id: "screen-list-row-boxes", category: "screen",
     name: {
-      ru: "Индивидуальный визуал строк списка, 3 колонки и боксы (Лево / Центр / Право)",
-      en: "Per-Row List Styling, 3 Columns & Visual Boxes (Left / Mid / Right)"
+      ru: "Конструктор строк списка: 3 колонки, боксы и кастомные 3D/UI суб-виджеты (v1.3.7)",
+      en: "List Row Designer: 3 Columns, Boxes & Custom 3D/UI Sub-Widgets (v1.3.7)"
     },
     syntax: [
-      "row \"<left>\" [mid \"<center>\"] [right \"<right>\"] [row_bg #hex] [row_grad #hex] [row_border #hex] [row_radius <N>] [row_accent #hex] [row_hover #hex] [text_anim <anim> [text_speed <S>] [text_loop]]",
+      "row \"<left>\" [mid \"<center>\"] [right \"<right>\"] [row_bg #hex] [row_grad #hex] [row_border #hex] [row_radius <N>] [row_accent #hex] [row_hover #hex] [text_anim <anim> [text_speed <S>] [text_loop]] [:]",
       "row ... [left_box [#hex]] [left_bg #hex] [left_border #hex] [left_radius <N>] [left_pad <N>] [left_color #hex] [left_anim <anim>]",
       "row ... [mid_box [#hex]] [mid_bg #hex] [mid_border #hex] [mid_radius <N>] [mid_pad <N>] [mid_color #hex] [mid_anim <anim>]",
-      "row ... [right_box [#hex]] [right_bg #hex] [right_border #hex] [right_radius <N>] [right_pad <N>] [right_color #hex] [right_anim <anim>]"
+      "row ... [right_box [#hex]] [right_bg #hex] [right_border #hex] [right_radius <N>] [right_pad <N>] [right_color #hex] [right_anim <anim>]",
+      "    box at <X> <Y> size <W>x<H> [color #hex] [border #hex] [radius <N>]",
+      "    text \"<text>\" at <X> <Y> [color #hex] [scale <S>] [text_anim <anim>]",
+      "    image \"<ns:path.png>\" at <X> <Y> size <W>x<H> [color #hex]",
+      "    item <item_id> at <X> <Y> [scale <S>]",
+      "    player [\"<name|%player%|%loop-value%>\"] at <X> <Y> size <W>x<H> [scale <S>] [spin <deg/s>] [look_cursor]",
+      "    entity \"<entity_id>\" at <X> <Y> size <W>x<H> [scale <S>] [spin <deg/s>] [look_cursor]",
+      "    bar \"<cur>/<max>\" at <X> <Y> size <W>x<H> [color #hex] [bg #hex] [radius <N>]"
     ],
     desc: {
-      ru: "Гибкая индивидуальная стилизация каждой строки `list` и независимые визуальные контейнеры-боксы для 3 колонок (**v1.3.6**):\n• **3 независимые колонки:** левый основной текст (`row \"...\"`), новая центральная колонка (`mid \"...\"` / `center_text`, с поддержкой плейсхолдеров `%player%`, `%loop-value%`, `%{var}%`) и правая колонка (`right \"...\"`).\n• **Индивидуальный визуал самой строки:** `row_bg` (фон), `row_grad` (вертикальный градиент), `row_border` (рамка), `row_radius` (скругление углов `0..24`), `row_accent` (цветная полоса-акцент слева) и `row_hover` (кастомный цвет подсветки при наведении), плюс индивидуальные `text_anim` / `text_speed` / `text_loop`.\n• **Независимые боксы колонок (`left_*`, `mid_*`, `right_*`):** для любой из 3 колонок можно включить визуальный бейдж-бокс (`left_box`, `mid_box`, `right_box` — с цветом `#AARRGGBB` или без него), настроить его фон (`*_bg`), рамку (`*_border`), радиус углов (`*_radius`), внутренний отступ (`*_pad`), цвет текста (`*_color`) и отдельную анимацию текста (`*_anim`).\n• **Окно «✦ Визуал строки и боксы» в Studio GUI/HUD Editor:** чтобы не перегружать узкий инспектор, в редакторе добавлено отдельное плавающее модальное окно с **живым 1-в-1 превью строки**, переключателем строк `◀ #N/M ▶`, 4 вкладками (`Строка` / `Лево` / `Центр` / `Право`), интеграцией палитры NanoVG и кнопкой **«✦ Применить стиль ко всем строкам»** (копирует визуал и боксы, сохраняя тексты каждой строки).",
-      en: "Per-row visual customization for `list` entries and independent column box containers across 3 columns (**v1.3.6**):\n• **3 Independent Columns:** primary left text (`row \"...\"`), new centered column (`mid \"...\"` / `center_text`, supporting `%player%`, `%loop-value%`, `%{var}%` placeholders), and right text (`right \"...\"`).\n• **Per-Row Visual Styling:** `row_bg` (background), `row_grad` (vertical gradient), `row_border` (border), `row_radius` (`0..24` rounded corners), `row_accent` (left color accent bar), `row_hover` (custom hover highlight color), and per-row `text_anim` / `text_speed` / `text_loop`.\n• **Independent Column Boxes (`left_*`, `mid_*`, `right_*`):** toggle a visual pill/box around any column (`left_box`, `mid_box`, `right_box` with optional `#AARRGGBB` fill), customize background (`*_bg`), border (`*_border`), corner radius (`*_radius`), horizontal padding (`*_pad`), text color (`*_color`), and column-only text animation (`*_anim`).\n• **Dedicated «✦ Row Visual & Boxes» Modal in Studio GUI/HUD Editor:** keeps the narrow inspector clean by opening a centered modal with a **live 1:1 row preview**, row switcher `◀ #N/M ▶`, 4 tabs (`Row` / `Left` / `Mid` / `Right`), NanoVG color picker integration, and **«✦ Apply style to all rows»** (clones styling and boxes across all rows while preserving each row's text)."
+      ru: "Гибкая индивидуальная стилизация каждой строки `list`, независимые боксы 3 колонок (**v1.3.6**) и произвольные вложенные суб-виджеты прямо внутри строки (**v1.3.7**):\n• **3 независимые колонки:** левый основной текст (`row \"...\"`), центральная колонка (`mid \"...\"` / `center_text`, с плейсхолдерами `%player%`, `%loop-value%`, `%{var}%`) и правая колонка (`right \"...\"`).\n• **Индивидуальный визуал самой строки:** `row_bg` (фон), `row_grad` (градиент), `row_border` (рамка), `row_radius` (`0..24`), `row_accent` (полоса слева), `row_hover` (подсветка при наведении) и `text_anim` / `text_speed` / `text_loop`.\n• **Боксы колонок (`left_*`, `mid_*`, `right_*`):** `left_box` / `mid_box` / `right_box`, `*_bg`, `*_border`, `*_radius`, `*_pad`, `*_color`, `*_anim`.\n• **Произвольные суб-виджеты внутри строки (v1.3.7):** поставьте `:` в конце строки `row ...:` и добавьте с отступом любые элементы с координатами относительно самой строки — `box` (декоративные плашки/карточки), `text` (тексты с масштабом и `text_anim`), `image` (текстуры), `item` (иконки предметов), живые 3D-модели `player` и `entity` с плавным автовращением (`spin <град/сек>`) или слежением за курсором (`look_cursor`), а также мини-шкалы `bar \"75/100\"`. Все строковые поля поддерживают плейсхолдеры (`%player%`, `%loop-value%`, `%{var}%`) даже внутри `list from {var::*}:`!\n• **5-вкладочный «Конструктор строк списка» в Studio GUI/HUD Editor (v1.3.7):** плавающее окно с живым превью строки (виджеты можно **перетаскивать мышью** прямо по превью!), 5 вкладок (`Строка` / `Лево` / `Центр` / `Право` / `Видж.`), быстрые кнопки `+Box`, `+Txt`, `+Img`, `+Item`, `+3D Plr`, `+3D Ent`, `+Bar`, интеграция палитры NanoVG и «✦ Применить стиль ко всем строкам».",
+      en: "Per-row visual customization for `list` entries, independent column boxes across 3 columns (**v1.3.6**), and arbitrary child sub-widgets placed directly inside any row (**v1.3.7**):\n• **3 Independent Columns:** primary left text (`row \"...\"`), centered column (`mid \"...\"` / `center_text`, supporting `%player%`, `%loop-value%`, `%{var}%`), and right text (`right \"...\"`).\n• **Per-Row Visual Styling:** `row_bg` (background), `row_grad` (gradient), `row_border` (border), `row_radius` (`0..24`), `row_accent` (left accent bar), `row_hover` (custom hover color), plus per-row `text_anim` / `text_speed` / `text_loop`.\n• **Column Boxes (`left_*`, `mid_*`, `right_*`):** `left_box` / `mid_box` / `right_box`, `*_bg`, `*_border`, `*_radius`, `*_pad`, `*_color`, `*_anim`.\n• **Custom Child Sub-Widgets Inside Rows (v1.3.7):** end a row with `:` (`row ...:`) and indent arbitrary row-relative widgets — `box` (custom decorative panels/badges), `text` (styled/scaled text with `text_anim`), `image` (textures), `item` (item icons), live 3D `player` and `entity` models with continuous rotation (`spin <deg/s>`) or mouse tracking (`look_cursor`), and mini progress bars (`bar \"75/100\"`). Every widget value supports placeholders (`%player%`, `%loop-value%`, `%{var}%`) including inside dynamic `list from {var::*}:` lists!\n• **5-Tab List Row Designer in Studio GUI/HUD Editor (v1.3.7):** interactive modal with a live row preview where you can **drag widgets directly with the mouse**, 5 tabs (`Row` / `Left` / `Mid` / `Right` / `Widgets`), quick add buttons (`+Box`, `+Txt`, `+Img`, `+Item`, `+3D Plr`, `+3D Ent`, `+Bar`), NanoVG color picker integration, and «✦ Apply style to all rows»."
     },
     example: {
-      ru: `# Таблица ролей с индивидуальными цветами строк и боксами по центру и справа
-command /roles_ui:
+      ru: `# Карточки ролей с вращающейся 3D-моделью, кастомным боксом и HP-баром внутри строки списка
+command /roles_cards:
 	trigger:
-		open screen "Список ролей" to player:
-			list vertical at 0 0 size 280x140 anchor center row_height 24 spacing 4 list_anim glide:
-				row "&fОхранник" mid "&bКомплекс" right "&a120 ⛁" row_bg #CC141E30 row_grad #CC0B111C row_border #FF38BDF8 row_radius 5 row_accent #FF38BDF8 mid_box #CC1E293B mid_border #FF38BDF8 right_box #CC123524 right_border #FF4CC38A right_anim wave keep open
-				row "&fУчёный" mid "&eЛаборатория" right "&6250 ⛁" row_bg #CC1F1A12 row_border #FFF0B85B row_radius 5 row_accent #FFF0B85B mid_box #CC2D2412 mid_border #FFF0B85B right_box #CC3B2B10 right_border #FFF0B85B keep open`,
-      en: `# Role roster with individual row styling and visual boxes on mid and right columns
-command /roles_ui:
+		open screen "Выбор персонажа" to player:
+			list vertical at 0 0 size 300x156 anchor center row_height 38 spacing 5 list_anim glide:
+				row "       &f&lОхранник" mid "&bКомплекс" right "&a120 ⛁" row_bg #CC141E30 row_grad #CC0B111C row_border #FF38BDF8 row_radius 6 row_accent #FF38BDF8 mid_box #CC1E293B mid_border #FF38BDF8 right_box #CC123524 right_border #FF4CC38A keep open:
+					box at 6 4 size 28x30 color #990B1120 border #FF38BDF8 radius 5
+					player "%player%" at 7 4 size 26x30 scale 1.0 spin 55
+					bar "85/100" at 42 26 size 90x5 color #FF22C55E bg #CC0B1120 radius 3
+				row "       &e&lМутант" mid "&cСектор D" right "&6Босс" row_bg #CC1F1418 row_border #FFEF4444 row_radius 6 row_accent #FFEF4444 keep open:
+					entity "minecraft:zombie" at 7 4 size 26x30 scale 0.95 look_cursor
+					text "&cОПАСНО" at 42 24 color #FFF87171 scale 0.8 text_anim glitch`,
+      en: `# Character cards with spinning 3D model, custom box, and HP bar directly inside list rows
+command /roles_cards:
 	trigger:
-		open screen "Role Roster" to player:
-			list vertical at 0 0 size 280x140 anchor center row_height 24 spacing 4 list_anim glide:
-				row "&fSecurity Guard" mid "&bFacility" right "&a120 ⛁" row_bg #CC141E30 row_grad #CC0B111C row_border #FF38BDF8 row_radius 5 row_accent #FF38BDF8 mid_box #CC1E293B mid_border #FF38BDF8 right_box #CC123524 right_border #FF4CC38A right_anim wave keep open
-				row "&fScientist" mid "&eResearch Lab" right "&6250 ⛁" row_bg #CC1F1A12 row_border #FFF0B85B row_radius 5 row_accent #FFF0B85B mid_box #CC2D2412 mid_border #FFF0B85B right_box #CC3B2B10 right_border #FFF0B85B keep open`
+		open screen "Select Character" to player:
+			list vertical at 0 0 size 300x156 anchor center row_height 38 spacing 5 list_anim glide:
+				row "       &f&lSecurity Guard" mid "&bFacility" right "&a120 ⛁" row_bg #CC141E30 row_grad #CC0B111C row_border #FF38BDF8 row_radius 6 row_accent #FF38BDF8 mid_box #CC1E293B mid_border #FF38BDF8 right_box #CC123524 right_border #FF4CC38A keep open:
+					box at 6 4 size 28x30 color #990B1120 border #FF38BDF8 radius 5
+					player "%player%" at 7 4 size 26x30 scale 1.0 spin 55
+					bar "85/100" at 42 26 size 90x5 color #FF22C55E bg #CC0B1120 radius 3
+				row "       &e&lMutant" mid "&cSector D" right "&6Boss" row_bg #CC1F1418 row_border #FFEF4444 row_radius 6 row_accent #FFEF4444 keep open:
+					entity "minecraft:zombie" at 7 4 size 26x30 scale 0.95 look_cursor
+					text "&cDANGER" at 42 24 color #FFF87171 scale 0.8 text_anim glitch`
     },
-    since: "1.3.6", related: ["screen-list","screen-text-animations","screen-gui-builder","screen-ui-animations"]
+    since: "1.3.7", related: ["screen-list","screen-text-animations","screen-gui-builder","screen-ui-animations"]
   },
   {
     id: "studio-3d-json-models", category: "commands",
@@ -8007,6 +8025,35 @@ command /roles_ui:
 # 5) assets/mymod/sounds.json / en_us.json    -> opens cleanly as JSON with no false 3D buttons`
     },
     since: "1.3.6", related: ["studio-anim-editor","struct-define-block","struct-define-item","eff-geo-entity"]
+  },
+  {
+    id: "studio-v137-nanovg-ux", category: "commands",
+    name: {
+      ru: "NanoVG-дизайн Studio, браузерные вкладки, проводник и поиск по вкладкам (v1.3.7)",
+      en: "NanoVG Studio Redesign, Browser Tabs, Explorer & Cross-Tab Search (v1.3.7)"
+    },
+    syntax: [
+      "Studio (F3 + `) -> Reload -> This script  (or ↻ toolbar button)",
+      "Studio (F3 + `) -> Settings -> Auto-reload on save  (ON / OFF)",
+      "Studio (F3 + `) -> Ctrl+F / Ctrl+H -> [File | All tabs]"
+    ],
+    desc: {
+      ru: "Масштабное визуальное и UX-обновление всей **ScriptCraft Studio** и редактора GUI/HUD (**v1.3.7**):\n• **NanoVG-дизайн и плавные анимации всей Studio:** скруглённые градиентные панели, мягкие тени, тумблеры и слайдеры NanoVG в редакторе кода, настройках, GUI/HUD-доках, 3D-аниматоре, 3D-просмотрщике моделей и аудиоплеере; обновлённый логотип **ScriptCraft** в левом верхнем углу с иконкой.\n• **Браузерные вкладки сверху:** автоматическое плавное сужение при большом числе открытых файлов, перетаскивание вкладок мышью между собой, закрытие вкладки средней кнопкой мыши (СКМ), плавная прокрутка колесом мыши и горизонтальный слайдер.\n• **Новые названия и быстрая перезагрузка:** вкладка «Анимация игрока» переименована в **Анимация** (`Animation`), панель «Палитра» в GUI/HUD-редакторе — в **Элементы** (`Elements`). В меню `Перезагрузить` добавлен пункт **Этот скрипт** (`This script`) + кнопка `↻` в тулбаре для моментального релоада текущей открытой вкладки.\n• **Тумблер авто-перезагрузки при сохранении:** в Настройках Studio появился переключатель **Авто-перезагрузка** (`Auto-reload`, включён по умолчанию) — при отключении `Ctrl+S` сохраняет файл на сервер без мгновенного перезапуска скрипта.\n• **Улучшенный проводник:** добавлен вертикальный слайдер прокрутки, исправлен **Режим сетки** (больше не сбрасывается в дерево при открытии папок, добавлена плитка возврата `← ..`), а при перетаскивании файлов появляется верхняя панель родительских папок (`[📁 Корень] [resources] [assets] ...`), позволяющая легко вытаскивать файлы из вложенных папок вроде `textures/item` в корень.\n• **Поиск и замена по всем открытым вкладкам:** в панели `Ctrl+F` / `Ctrl+H` появился переключатель области `Файл` / `Все вкладки` (`File` / `All tabs`) со сквозной навигацией и заменой во всех открытых вкладках.\n• **Исправления GUI/HUD Editor:** `bg none` у поля ввода `input` больше не откатывается к цветному фону при переоткрытии редактора; строки списка (`list` / `list from`) больше не пропадают при сохранении и переключении вкладок.",
+      en: "Major visual and workflow overhaul across **ScriptCraft Studio** and the GUI/HUD Editor (**v1.3.7**):\n• **Studio-Wide NanoVG Design & Animations:** rounded gradient panels, drop shadows, animated NanoVG pill toggles and sliders across the code editor, settings, GUI/HUD docks, 3D animator, 3D model viewer, and audio player; styled top-left **ScriptCraft** title badge keeping its icon.\n• **Browser-Style Tab Bar:** tabs smoothly shrink when many files are open, support drag-to-reorder, middle-click (MMB) close, smooth mouse-wheel scrolling, and a draggable horizontal scrollbar slider.\n• **Cleaner Naming & Single-Script Reload:** renamed `Player Animation` tab to **Animation** and GUI/HUD `Palette` panel to **Elements**. Added **This script** under `Reload` plus a quick `↻` toolbar button to reload only the currently active script tab.\n• **Auto-Reload on Save Toggle:** added an **Auto-reload** switch in Studio Settings (enabled by default); disabling it lets `Ctrl+S` save edits without triggering an immediate server reload.\n• **Explorer Upgrades:** added a draggable vertical scrollbar slider, fixed **Grid Mode** so opening folders stays in grid view (with a `← ..` back tile), and added a glowing ancestor/root drop bar (`[📁 Root] [resources] [assets] ...`) during drag-and-drop so moving files out of single-child folders like `textures/item` to parent/root is effortless.\n• **Cross-Tab Find & Replace:** `Ctrl+F` / `Ctrl+H` now features a `File` / `All tabs` scope toggle with cross-tab match counts, next/prev jumping across tabs, and replace/replace-all across every open tab.\n• **GUI/HUD Editor Fixes:** `input` elements with `bg none` keep their transparent background after saving and reopening the editor; list rows (`list` and `list from`) are preserved reliably across saves and tab switches."
+    },
+    example: {
+      ru: `# Быстрые действия в ScriptCraft Studio v1.3.7 (F3 + ~):
+# 1) Наведите курсор на вкладки -> крутите колёсико мыши или тяните вкладку для смены порядка, СКМ — закрыть
+# 2) Ctrl+F / Ctrl+H -> нажмите [Все вкладки] для поиска и замены сразу по всем открытым скриптам
+# 3) Настройки (⚙) -> [Авто-перезагрузка: ВКЛ/ВЫКЛ] — сохранение по Ctrl+S с релоадом или без
+# 4) Проводник -> [▦ Сетка] сохраняется при входе в папки; при перетаскивании бросайте файл на верхнюю полосу папок`,
+      en: `# Quick workflow tips in ScriptCraft Studio v1.3.7 (F3 + ~):
+# 1) Hover the tab bar -> scroll smoothly with mouse wheel, drag tabs to reorder, middle-click to close
+# 2) Ctrl+F / Ctrl+H -> toggle [All tabs] to search and replace across every open script tab
+# 3) Settings (⚙) -> toggle [Auto-reload: ON/OFF] to control whether Ctrl+S reloads immediately
+# 4) Explorer -> [▦ Grid] persists when entering folders; drag files onto the top ancestor/root bar to move up`
+    },
+    since: "1.3.7", related: ["screen-list-row-boxes","screen-ui-animations","studio-3d-json-models","screen-gui-builder"]
   }
   ]
 };

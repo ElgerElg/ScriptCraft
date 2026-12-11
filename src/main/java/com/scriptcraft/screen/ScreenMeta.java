@@ -461,6 +461,54 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return withExtraTag(e, "aa=", val);
     }
 
+    private static float parseOptionalAmp(ScreenElement e, String tag) {
+        String v = tagValue(e, tag);
+        if (v == null || v.isEmpty()) return 0f;
+        try {
+            float f = Float.parseFloat(v);
+            return f <= 0.01f ? 0f : Math.max(0.1f, Math.min(3.0f, f));
+        } catch (NumberFormatException ignored) {
+            return 0f;
+        }
+    }
+
+    private static ScreenElement withOptionalAmp(ScreenElement e, String tag, float amp) {
+        String val = amp <= 0.01f ? "" : String.format(java.util.Locale.ROOT, "%.2f", Math.max(0.1f, Math.min(3.0f, amp)));
+        return withExtraTag(e, tag, val);
+    }
+
+    public static float hoverAnimAmp(ScreenElement e) {
+        return parseOptionalAmp(e, "haa=");
+    }
+
+    public static ScreenElement withHoverAnimAmp(ScreenElement e, float amp) {
+        return withOptionalAmp(e, "haa=", amp);
+    }
+
+    public static float enterAnimAmp(ScreenElement e) {
+        return parseOptionalAmp(e, "ena=");
+    }
+
+    public static ScreenElement withEnterAnimAmp(ScreenElement e, float amp) {
+        return withOptionalAmp(e, "ena=", amp);
+    }
+
+    public static float exitAnimAmp(ScreenElement e) {
+        return parseOptionalAmp(e, "exa=");
+    }
+
+    public static ScreenElement withExitAnimAmp(ScreenElement e, float amp) {
+        return withOptionalAmp(e, "exa=", amp);
+    }
+
+    public static float idleAnimAmp(ScreenElement e) {
+        return parseOptionalAmp(e, "ida=");
+    }
+
+    public static ScreenElement withIdleAnimAmp(ScreenElement e, float amp) {
+        return withOptionalAmp(e, "ida=", amp);
+    }
+
     public static String animEase(ScreenElement e) {
         String v = tagValue(e, "ae=");
         return v == null ? "" : v;

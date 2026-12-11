@@ -566,10 +566,10 @@ public final class StudioExplorerHelper {
         cx = Math.max(winX + 4, Math.min(cx, winX + winW - cardW - 4));
         int cy = Math.max(winY + 26, Math.min(anchorY, winY + winH - cardH - 6));
 
-        g.fill(cx + 2, cy + 2, cx + cardW + 2, cy + cardH + 2, 0x77000000);
-        g.fill(cx, cy, cx + cardW, cy + cardH, 0xF7111723);
-        border(g, cx, cy, cardW, cardH, lock != null ? RED : EDGE_HOT);
-        g.fill(cx + 1, cy + 1, cx + cardW - 1, cy + 15, 0xFF172030);
+        NanoVgEngine.nvgDropShadow(g, cx, cy, cardW, cardH, 6f, 7f, 2.5f, 0x80000000);
+        NanoVgEngine.nvgFillRoundedGradient(g, cx, cy, cardW, cardH, 6f, 0xFA141C2C, 0xFA0E1420, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, cx, cy, cardW, cardH, 6f, 1.0f, lock != null ? RED : EDGE_HOT, EDGE);
+        NanoVgEngine.nvgFillRoundedSolid(g, cx + 1, cy + 1, cardW - 2, 14, 5f, 0xFF182234);
         g.drawString(font, trim(font, title, cardW - 10), cx + 5, cy + 4, isDir ? GOLD : 0xFFFFFFFF, false);
 
         int ry = cy + 18;
@@ -712,9 +712,9 @@ public final class StudioExplorerHelper {
         qoListY = qoBoxY + 28;
 
         g.fill(px + 1, py + 24, px + pw - 1, py + ph - 1, 0x66060A12);
-        g.fill(qoBoxX + 3, qoBoxY + 3, qoBoxX + qoBoxW + 3, qoBoxY + qoBoxH + 3, 0x88000000);
-        g.fill(qoBoxX, qoBoxY, qoBoxX + qoBoxW, qoBoxY + qoBoxH, 0xFA111723);
-        border(g, qoBoxX, qoBoxY, qoBoxW, qoBoxH, ACCENT);
+        NanoVgEngine.nvgDropShadow(g, qoBoxX, qoBoxY, qoBoxW, qoBoxH, 7f, 9f, 3f, 0x88000000);
+        NanoVgEngine.nvgFillRoundedGradient(g, qoBoxX, qoBoxY, qoBoxW, qoBoxH, 7f, 0xFA141C2B, 0xFA0E1420, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, qoBoxX, qoBoxY, qoBoxW, qoBoxH, 7f, 1.1f, ACCENT, EDGE_HOT);
 
         boolean symMode = quickField.value().startsWith("@");
         String symLbl = "@";

@@ -69,7 +69,7 @@ public class StudioScreen extends Screen {
     private static final int TOOL_H = 22;
 
     private enum Drag { NONE, MOVE, N, S, E, W, NE, NW, SE, SW, TEXT, GUTTER, JOURNAL, HISTORY_SEL, VSCROLL, HSCROLL,
-        SIDEBAR_RESIZE, EXPLORER_MOVE, EXPLORER_MARQUEE,
+        SIDEBAR_RESIZE, SIDEBAR_VSCROLL, TAB_HSCROLL, TAB_MOVE, EXPLORER_MOVE, EXPLORER_MARQUEE,
         PANEL_MOVE, PANEL_N, PANEL_S, PANEL_E, PANEL_W, PANEL_NE, PANEL_NW, PANEL_SE, PANEL_SW }
 
     private static final net.minecraft.resources.ResourceLocation STUDIO_ICON =
@@ -99,6 +99,30 @@ public class StudioScreen extends Screen {
     private int sidebarScroll;
     private int sidebarMaxScroll;
     private int sbX, sbY, sbW, sbH;
+    private int sbScrollTrackX = -1000, sbScrollTrackY, sbScrollTrackH, sbScrollThumbY, sbScrollThumbH, sbScrollGrab;
+    private int expPaneX, expPaneW, expListTopY, expListBottomY;
+    private final List<ExpDropChip> expDropChips = new ArrayList<>();
+
+    private record ExpDropChip(int x, int y, int w, int h, String targetDir, String label) {
+    }
+
+    // --- Browser-style Tab Bar (shrink, smooth wheel scroll, h-slider, drag reorder, MMB close) ---
+    private record DocTabHit(int x, int w, String id, int index) {
+    }
+    private final List<DocTabHit> docTabHits = new ArrayList<>();
+    private int tabStripX, tabStripW;
+    private float tabScrollTarget = 0f;
+    private float tabScrollSmooth = 0f;
+    private float tabScrollMax = 0f;
+    private int tabHBarX = -1000, tabHBarY, tabHBarW, tabHThumbX, tabHThumbW, tabHGrab;
+    private boolean tabDragPending;
+    private int tabPressX;
+    private String draggingTabId;
+    private int draggingTabIdx = -1;
+    private int tabDropInsertIdx = -1;
+    private int reloadOneBtnX = -1000, reloadOneBtnY, reloadOneBtnW;
+    private int setAutoReloadX, setAutoReloadY;
+    private int pScopeX, pScopeY, pScopeW;
     private int sbToggleX, sbToggleY, sbBackX, sbFwdX, sbNewX, sbMkdirX, sbCutX, sbPasteX, sbRenX, sbDelX, sbBarY;
     /** Режим диалога ввода имени: "file", "mkdir", "rename". */
     private String namingMode = "file";
@@ -232,6 +256,7 @@ public class StudioScreen extends Screen {
 
     @Override
     public void onClose() {
+        StudioGuiEditor.flushIfDirty(script());
         syncExplorerPresence(0, 0, true);
         StudioAnimEditor.onLeaveTab();
         StudioAudioPlayer.stopAndRelease();
@@ -430,14 +455,21 @@ public class StudioScreen extends Screen {
         g.pose().pushPose();
         g.pose().translate(0, slideY, 0);
 
-        // Тень окна в оконном режиме
+        // Тень и NanoVG-корпус окна студии
+        float winRad = StudioSession.maximized ? 0f : 7.0f;
         if (!StudioSession.maximized && !StudioSession.minimized) {
-            g.fill(px - 3, py - 2, px + pw + 3, py + ph + 4, withAlpha(0x55000000, openT));
+            NanoVgEngine.nvgDropShadow(g, px, py, pw, ph, winRad, 11f, 3.5f, withAlpha(0x88000000, openT));
         }
-        g.fill(px, py, px + pw, py + ph, BG);
-        // Тонкая акцентная линия сверху окна
-        g.fillGradient(px, py, px + pw, py + 1, withAlpha(GOLD, 0.75f), withAlpha(ACCENT, 0.55f));
-        border(g, px, py, pw, ph, EDGE);
+        if (winRad > 0f) {
+            NanoVgEngine.nvgFillRoundedGradient(g, px, py, pw, ph, winRad, 0xFA101622, 0xFA0B1019, false);
+            NanoVgEngine.nvgStrokeRoundedRect(g, px, py, pw, ph, winRad, 1.1f, EDGE_HOT, EDGE);
+        } else {
+            g.fillGradient(px, py, px + pw, py + ph, 0xFA101622, 0xFA0B1019);
+            border(g, px, py, pw, ph, EDGE);
+        }
+        // Световая градиентная полоса сверху окна
+        NanoVgEngine.nvgFillRoundedGradient(g, px + (winRad > 0f ? 6 : 0), py, Math.max(10, pw - (winRad > 0f ? 12 : 0)), 1.6f, 0.8f,
+                withAlpha(GOLD, 0.90f), withAlpha(ACCENT, 0.78f), true);
         renderTitle(g, modalOpen ? -10000 : mouseX, modalOpen ? -10000 : localMy);
         if (StudioSession.minimized) {
             g.pose().popPose();
@@ -594,6 +626,11 @@ public class StudioScreen extends Screen {
 
     private String hoveredDropFolder(int mx, int my) {
         if (!hover(mx, my, sbX, sbY, sbW, sbH)) return "";
+        for (ExpDropChip chip : expDropChips) {
+            if (hover(mx, my, chip.x, chip.y, chip.w, chip.h)) {
+                return chip.targetDir.isEmpty() ? "/" : chip.targetDir;
+            }
+        }
         for (SidebarHit hit : sidebarHits) {
             if (mx >= hit.x && mx < hit.x + hit.w && my >= hit.y && my < hit.y + hit.h) {
                 if (hit.parent) {
@@ -603,6 +640,18 @@ public class StudioScreen extends Screen {
                     return hit.fullPath;
                 }
             }
+        }
+        if (expListBottomY > expListTopY && hover(mx, my, expPaneX, expListTopY, expPaneW, expListBottomY - expListTopY)) {
+            String fallbackRoot = defaultDropRootForSelection();
+            return fallbackRoot.isEmpty() ? "/" : fallbackRoot;
+        }
+        return "";
+    }
+
+    private String defaultDropRootForSelection() {
+        for (String p : StudioSession.selectedExplorerPaths) {
+            if (p.startsWith("scripts/")) return "scripts";
+            if (p.startsWith("resources/")) return "resources";
         }
         return "";
     }
@@ -669,43 +718,134 @@ public class StudioScreen extends Screen {
         ModNetwork.sendToServer(next);
     }
 
-    private static final String TITLE_BRAND = "✦ ScriptCraft ✦";
-
     private int titleTabsStartX() {
-        return px + 24 + this.font.width(TITLE_BRAND) + 12;
+        return px + 26 + this.font.width("Script") + this.font.width("Craft") + 16;
     }
 
     private void renderTitle(GuiGraphics g, int mx, int my) {
-        g.fill(px, py + 1, px + pw, py + TITLE, BAR);
-        g.fill(px, py + TITLE - 1, px + pw, py + TITLE, EDGE);
+        NanoVgEngine.nvgFillRoundedGradient(g, px + 1, py + 1, pw - 2, TITLE - 1,
+                StudioSession.maximized ? 0f : 6f, 0xFF172033, 0xFF101724, false);
+        g.fill(px + 1, py + TITLE - 1, px + pw - 1, py + TITLE, EDGE);
+
+        // Красивый брендовый бейдж ScriptCraft в левом верхнем углу (с иконкой)
+        int brandW = 20 + this.font.width("Script") + this.font.width("Craft") + 10;
+        NanoVgEngine.nvgFillRoundedGradient(g, px + 4, py + 3, brandW, TITLE - 6, 5.0f, 0xFF1D2940, 0xFF131C2E, true);
+        NanoVgEngine.nvgStrokeRoundedRect(g, px + 4, py + 3, brandW, TITLE - 6, 5.0f, 1.0f, 0x99F0B85B, 0x7738BDF8);
         RenderSystem.enableBlend();
-        g.blit(STUDIO_ICON, px + 7, py + 5, 13, 13, 0f, 0f, 1, 1, 1, 1);
+        g.blit(STUDIO_ICON, px + 8, py + 5, 13, 13, 0f, 0f, 1, 1, 1, 1);
         RenderSystem.disableBlend();
-        g.drawString(this.font, TITLE_BRAND, px + 24, py + 8, GOLD, false);
+        int bxBrand = px + 24;
+        g.drawString(this.font, "Script", bxBrand, py + 8, GOLD, true);
+        g.drawString(this.font, "Craft", bxBrand + this.font.width("Script"), py + 8, 0xFF58C7FF, true);
+
         int x = titleTabsStartX();
         int limit = px + pw - 82;
-        x = tab(g, mx, my, x, Messages.get("studio.home"), StudioSession.HOME, false);
+        x = tab(g, mx, my, x, Messages.get("studio.home"), StudioSession.HOME, false, -1);
         String journalLabel = Messages.get("studio.journal");
         if (!StudioSession.issues.isEmpty()) {
             journalLabel = journalLabel + " " + StudioSession.issues.size();
         }
-        x = tab(g, mx, my, x, journalLabel, StudioSession.JOURNAL, false);
-        x = tab(g, mx, my, x, Messages.get("studio.animator"), StudioSession.ANIMATOR, false);
+        x = tab(g, mx, my, x, journalLabel, StudioSession.JOURNAL, false, -1);
+        x = tab(g, mx, my, x, Messages.get("studio.animator"), StudioSession.ANIMATOR, false, -1);
         if (ClientUiSettings.showProfiler()) {
-            x = tab(g, mx, my, x, Messages.get("studio.profiler"), StudioSession.PROFILER, false);
+            x = tab(g, mx, my, x, Messages.get("studio.profiler"), StudioSession.PROFILER, false, -1);
         }
         if (!catalogRequested && this.minecraft != null && this.minecraft.getConnection() != null) {
             catalogRequested = true;
             ModNetwork.sendToServer(new ScriptListPacket.Request());
             ModNetwork.sendToServer(new StudioExplorerPacket.Action(StudioExplorerPacket.Kind.LIST, StudioSession.explorerDir, ""));
         }
+
+        // Полоса открытых вкладок браузерного типа (сужаются, плавный скролл колёсиком + слайдер + drag-reorder + СКМ)
+        docTabHits.clear();
+        tabStripX = x + 3;
+        tabStripW = Math.max(0, limit - tabStripX);
+        tabHBarX = -1000;
+        tabHBarW = 0;
         List<String> names = new ArrayList<>(StudioSession.docs.keySet());
-        for (String name : names) {
-            if (x > limit - 70) {
-                break;
+        if (!names.isEmpty() && tabStripW >= 32) {
+            int n = names.size();
+            int gap = 3;
+            int[] idealW = new int[n];
+            int totalIdeal = 0;
+            for (int i = 0; i < n; i++) {
+                idealW[i] = tabInner(shortName(names.get(i)), true, dirty(names.get(i)));
+                totalIdeal += idealW[i] + (i > 0 ? gap : 0);
             }
-            x = tab(g, mx, my, x, shortName(name), name, true);
+            int[] actualW = new int[n];
+            int totalW = 0;
+            if (totalIdeal <= tabStripW) {
+                for (int i = 0; i < n; i++) {
+                    actualW[i] = idealW[i];
+                    totalW += actualW[i] + (i > 0 ? gap : 0);
+                }
+            } else {
+                // Сужаем вкладки пропорционально до минимума 64px (как в браузере)
+                float shrink = (tabStripW - (n - 1) * gap) / (float) Math.max(1, totalIdeal - (n - 1) * gap);
+                for (int i = 0; i < n; i++) {
+                    actualW[i] = Math.max(64, Math.min(idealW[i], Math.round(idealW[i] * shrink)));
+                    totalW += actualW[i] + (i > 0 ? gap : 0);
+                }
+            }
+            tabScrollMax = Math.max(0f, totalW - tabStripW);
+            tabScrollTarget = Math.max(0f, Math.min(tabScrollTarget, tabScrollMax));
+            float lerpK = Math.min(1f, dt * 16f);
+            tabScrollSmooth += (tabScrollTarget - tabScrollSmooth) * lerpK;
+            if (Math.abs(tabScrollTarget - tabScrollSmooth) < 0.25f) tabScrollSmooth = tabScrollTarget;
+
+            // Вертикальный разделитель между системными и открытыми вкладками
+            g.fill(tabStripX - 2, py + 5, tabStripX - 1, py + TITLE - 5, EDGE_HOT);
+
+            boolean hasBar = tabScrollMax > 1f;
+            g.enableScissor(tabStripX, py + 1, tabStripX + tabStripW, py + TITLE);
+            int tx = tabStripX - Math.round(tabScrollSmooth);
+            tabDropInsertIdx = -1;
+            for (int i = 0; i < n; i++) {
+                String name = names.get(i);
+                int tw = actualW[i];
+                if (drag == Drag.TAB_MOVE && mx >= tx - 2 && mx < tx + tw + gap) {
+                    tabDropInsertIdx = mx < tx + tw / 2 ? i : Math.min(n - 1, i + 1);
+                }
+                if (tx + tw >= tabStripX && tx <= tabStripX + tabStripW) {
+                    boolean beingDragged = drag == Drag.TAB_MOVE && name.equals(draggingTabId);
+                    int drawMx = (mx >= tabStripX && mx < tabStripX + tabStripW) ? mx : -10000;
+                    drawBrowserTab(g, drawMx, my, tx, tw, shortName(name), name, true, hasBar, beingDragged);
+                    int visL = Math.max(tabStripX, tx);
+                    int visR = Math.min(tabStripX + tabStripW, tx + tw);
+                    if (visR > visL) {
+                        docTabHits.add(new DocTabHit(tx, tw, name, i));
+                    }
+                }
+                tx += tw + gap;
+            }
+            // Линия вставки при перетаскивании вкладки
+            if (drag == Drag.TAB_MOVE && draggingTabId != null) {
+                int insIdx = tabDropInsertIdx < 0 ? (mx < tabStripX ? 0 : n) : tabDropInsertIdx;
+                int ix = tabStripX - Math.round(tabScrollSmooth);
+                for (int i = 0; i < Math.min(insIdx, n); i++) ix += actualW[i] + gap;
+                NanoVgEngine.nvgFillRoundedSolid(g, ix - 2, py + 3, 2.5f, TITLE - 6, 1.2f, GOLD);
+            }
+            g.disableScissor();
+
+            // Горизонтальный слайдер прокрутки открытых вкладок
+            if (hasBar) {
+                tabHBarX = tabStripX;
+                tabHBarW = tabStripW;
+                tabHBarY = py + TITLE - 3;
+                boolean barHot = drag == Drag.TAB_HSCROLL || hover(mx, my, tabHBarX, tabHBarY - 2, tabHBarW, 6);
+                NanoVgEngine.nvgFillRoundedSolid(g, tabHBarX, tabHBarY, tabHBarW, 2.5f, 1.2f, 0x661B2435);
+                tabHThumbW = Math.max(20, Math.round(tabHBarW * (tabStripW / (float) Math.max(1, totalW))));
+                int travel = Math.max(1, tabHBarW - tabHThumbW);
+                tabHThumbX = tabHBarX + Math.round((tabScrollSmooth / Math.max(1f, tabScrollMax)) * travel);
+                NanoVgEngine.nvgFillRoundedSolid(g, tabHThumbX, tabHBarY - (barHot ? 0.5f : 0f), tabHThumbW,
+                        barHot ? 3.2f : 2.2f, 1.5f, barHot ? GOLD : 0xCC58A6FF);
+            }
+        } else {
+            tabScrollTarget = 0f;
+            tabScrollSmooth = 0f;
+            tabScrollMax = 0f;
         }
+
         plusX = -1000;
         int by = py + 5;
         windowButton(g, mx, my, px + pw - 70, by, "gear");
@@ -716,22 +856,35 @@ public class StudioScreen extends Screen {
 
     private int plusX;
 
-    private int tab(GuiGraphics g, int mx, int my, int x, String label, String id, boolean closable) {
+    private int tab(GuiGraphics g, int mx, int my, int x, String label, String id, boolean closable, int forcedW) {
         boolean dirty = dirty(id);
-        int tw = tabInner(label, closable, dirty);
+        int tw = forcedW > 0 ? forcedW : tabInner(label, closable, dirty);
+        drawBrowserTab(g, mx, my, x, tw, label, id, closable, false, false);
+        return x + tw + 3;
+    }
+
+    private void drawBrowserTab(GuiGraphics g, int mx, int my, int x, int tw, String label, String id,
+                                boolean closable, boolean reserveSlider, boolean dimmedDrag) {
+        boolean dirty = dirty(id);
         boolean on = id.equals(StudioSession.active) && !settings;
-        boolean hot = hover(mx, my, x, py + 3, tw, TITLE - 4);
+        int th = TITLE - (reserveSlider ? 6 : 4);
+        boolean hot = hover(mx, my, x, py + 3, tw, th);
         float h = animHover("tab:" + id, hot);
-        int bg = on ? 0xFF232E40 : lerpColor(0xFF161D29, 0xFF202A3B, h);
-        g.fill(x, py + 3, x + tw, py + TITLE - 1, bg);
+        int bgTop = on ? 0xFF26354D : lerpColor(0xFF151D2C, 0xFF202B40, h);
+        int bgBot = on ? 0xFF1B2639 : lerpColor(0xFF101622, 0xFF182234, h);
+        if (dimmedDrag) {
+            bgTop = withAlpha(bgTop, 0.5f);
+            bgBot = withAlpha(bgBot, 0.5f);
+        }
+        NanoVgEngine.nvgFillRoundedGradient(g, x, py + 3, tw, th, 4.5f, bgTop, bgBot, false);
         if (on) {
+            NanoVgEngine.nvgStrokeRoundedRect(g, x, py + 3, tw, th, 4.5f, 1.0f, 0x88F0B85B, 0x5538BDF8);
             float tabT = easeOutCubic((System.currentTimeMillis() - viewChangedAt) / 180f);
-            int barW = Math.max(4, Math.round(tw * tabT));
+            int barW = Math.max(6, Math.round((tw - 8) * tabT));
             int bx = x + (tw - barW) / 2;
-            g.fill(bx, py + TITLE - 2, bx + barW, py + TITLE, GOLD);
-            g.fill(x, py + 3, x + tw, py + 4, withAlpha(GOLD, 0.25f));
+            NanoVgEngine.nvgFillRoundedSolid(g, bx, py + 3 + th - 2, barW, 2.0f, 1.0f, GOLD);
         } else if (h > 0.02f) {
-            g.fill(x, py + TITLE - 2, x + tw, py + TITLE - 1, withAlpha(ACCENT, h * 0.65f));
+            NanoVgEngine.nvgStrokeRoundedRect(g, x, py + 3, tw, th, 4.5f, 0.9f, withAlpha(ACCENT, h * 0.65f), withAlpha(EDGE_HOT, h * 0.5f));
         }
         int textX = x + 6;
         if (dirty) {
@@ -739,12 +892,15 @@ public class StudioScreen extends Screen {
             textX += 10;
         }
         int textColor = on ? TEXT : lerpColor(MUTED, TEXT, h);
-        g.drawString(this.font, trim(label, tw - (closable ? 20 : 10) - (dirty ? 10 : 0)), textX, py + 8, textColor, false);
+        int textBudget = Math.max(10, tw - (closable ? 19 : 10) - (dirty ? 10 : 0));
+        g.drawString(this.font, trim(label, textBudget), textX, py + 7, textColor, false);
         if (closable) {
-            boolean closeHot = hover(mx, my, x + tw - 12, py + 4, 11, TITLE - 6);
-            g.drawString(this.font, "x", x + tw - 10, py + 8, closeHot ? RED : (hot ? GOLD : MUTED), false);
+            boolean closeHot = hover(mx, my, x + tw - 12, py + 4, 11, th - 2);
+            if (closeHot) {
+                NanoVgEngine.nvgFillRoundedSolid(g, x + tw - 12, py + 6, 10, 10, 3f, 0x55E56B6F);
+            }
+            g.drawString(this.font, "×", x + tw - 10, py + 7, closeHot ? RED : (hot ? GOLD : MUTED), false);
         }
-        return x + tw + 3;
     }
 
     private static boolean dirty(String id) {
@@ -760,8 +916,8 @@ public class StudioScreen extends Screen {
         boolean hot = hover(mx, my, x, y, 14, 14);
         float h = animHover("win:" + kind, hot || ("gear".equals(kind) && settings));
         if (h > 0.02f) {
-            int hoverBg = "close".equals(kind) ? withAlpha(RED, h * 0.28f) : withAlpha(0xFF33435E, h * 0.8f);
-            g.fill(x, y, x + 14, y + 14, hoverBg);
+            int hoverBg = "close".equals(kind) ? withAlpha(RED, h * 0.30f) : withAlpha(0xFF33435E, h * 0.85f);
+            NanoVgEngine.nvgFillRoundedSolid(g, x, y, 14, 14, 3.5f, hoverBg);
         }
         int color = "close".equals(kind) ? lerpColor(MUTED, RED, h) : lerpColor(MUTED, GOLD, h);
         if ("gear".equals(kind)) {
@@ -815,7 +971,7 @@ public class StudioScreen extends Screen {
             return x + w;
         }
         if (h > 0.02f) {
-            g.fill(x, y + 1, x + w, y + MENU_H - 1, withAlpha(ROW_HOT, h));
+            NanoVgEngine.nvgFillRoundedSolid(g, x + 1, y + 1, w - 2, MENU_H - 2, 3.5f, withAlpha(ROW_HOT, h));
         }
         g.drawString(this.font, label, x + 6, y + 4, lerpColor(MUTED, TEXT, h), false);
         return x + w;
@@ -848,6 +1004,7 @@ public class StudioScreen extends Screen {
         guiBtnX = -1000;
         animBtnX = -1000;
         geoBtnX = -1000;
+        reloadOneBtnX = -1000;
         ScriptDocument curDoc = script();
         if (curDoc != null && curDoc.genericFile && !curDoc.isImage && !curDoc.isAudio
                 && curDoc.name.toLowerCase(Locale.ROOT).endsWith(".json")) {
@@ -901,6 +1058,25 @@ public class StudioScreen extends Screen {
         if (curDoc != null && !curDoc.genericFile && !curDoc.isImage) {
             g.fill(x + 2, y + 4, x + 3, y + TOOL_H - 4, EDGE);
             x += 8;
+            String relLbl = "↻";
+            reloadOneBtnW = 18;
+            reloadOneBtnX = x;
+            reloadOneBtnY = y + 3;
+            boolean rHot = hover(mx, my, reloadOneBtnX, reloadOneBtnY, reloadOneBtnW, 16);
+            float rh = animHover("tool:reload_one", rHot);
+            NanoVgEngine.nvgFillRoundedGradient(g, reloadOneBtnX, reloadOneBtnY, reloadOneBtnW, 16, 4.0f,
+                    lerpColor(0xFF172235, 0xFF213752, rh), lerpColor(0xFF111927, 0xFF17283D, rh), false);
+            NanoVgEngine.nvgStrokeRoundedRect(g, reloadOneBtnX, reloadOneBtnY, reloadOneBtnW, 16, 4.0f, 1.0f,
+                    lerpColor(EDGE, GREEN, rh), lerpColor(EDGE, GREEN, rh));
+            g.drawCenteredString(this.font, relLbl, reloadOneBtnX + reloadOneBtnW / 2, reloadOneBtnY + 4,
+                    lerpColor(GREEN, GOLD, rh));
+            if (rHot) {
+                tip = Messages.get("studio.m.reload_current");
+                tipX = mx + 6;
+                tipY = my + 16;
+            }
+            x += reloadOneBtnW + 4;
+
             String histLbl = Messages.get("studio.history");
             histBtnW = this.font.width(histLbl) + 12;
             histBtnX = x;
@@ -916,12 +1092,14 @@ public class StudioScreen extends Screen {
             guiBtnX = x;
             guiBtnY = y + 3;
             boolean gHot = hover(mx, my, guiBtnX, guiBtnY, guiBtnW, 16);
-            int gBg = StudioSession.guiEditorMode ? 0xFF233856 : (gHot ? ROW_HOT : ROW);
-            int gBrd = StudioSession.guiEditorMode ? GOLD : (gHot ? ACCENT : EDGE);
-            g.fill(guiBtnX, guiBtnY, guiBtnX + guiBtnW, guiBtnY + 16, gBg);
-            border(g, guiBtnX, guiBtnY, guiBtnW, 16, gBrd);
+            float gh = animHover("tool:gui_btn", gHot);
+            int gBg1 = StudioSession.guiEditorMode ? 0xFF274064 : lerpColor(0xFF172033, 0xFF22304A, gh);
+            int gBg2 = StudioSession.guiEditorMode ? 0xFF1C2E4A : lerpColor(0xFF111826, 0xFF192439, gh);
+            int gBrd = StudioSession.guiEditorMode ? GOLD : lerpColor(EDGE, ACCENT, gh);
+            NanoVgEngine.nvgFillRoundedGradient(g, guiBtnX, guiBtnY, guiBtnW, 16, 4.0f, gBg1, gBg2, false);
+            NanoVgEngine.nvgStrokeRoundedRect(g, guiBtnX, guiBtnY, guiBtnW, 16, 4.0f, 1.0f, gBrd, gBrd);
             g.drawString(this.font, guiLbl, guiBtnX + 6, guiBtnY + 4,
-                    StudioSession.guiEditorMode ? GOLD : (gHot ? GOLD : ACCENT), false);
+                    StudioSession.guiEditorMode ? GOLD : lerpColor(ACCENT, GOLD, gh), false);
             x += guiBtnW + 4;
         }
 
@@ -959,8 +1137,8 @@ public class StudioScreen extends Screen {
         boolean hot = hover(mx, my, x, y + 2, 18, 18);
         float h = animHover("tool:" + id, hot);
         if (h > 0.02f) {
-            g.fill(x, y + 2, x + 18, y + 20, withAlpha(ROW_HOT, h));
-            border(g, x, y + 2, 18, 18, withAlpha(EDGE_HOT, h));
+            NanoVgEngine.nvgFillRoundedSolid(g, x, y + 2, 18, 18, 4.0f, withAlpha(ROW_HOT, h));
+            NanoVgEngine.nvgStrokeRoundedRect(g, x, y + 2, 18, 18, 4.0f, 1.0f, withAlpha(EDGE_HOT, h), withAlpha(ACCENT, h * 0.6f));
         }
         if (hot) {
             tip = label;
@@ -2674,6 +2852,53 @@ public class StudioScreen extends Screen {
         }
 
         int listTop = cursorY;
+        expDropChips.clear();
+        sbScrollTrackX = -1000;
+        expPaneX = paneX;
+        expPaneW = paneW;
+
+        // Полоса быстрых целей сброса (Корень + родительские папки цепочки) при перетаскивании файла/папки
+        if (curTab == 0 && drag == Drag.EXPLORER_MOVE && !StudioSession.selectedExplorerPaths.isEmpty()) {
+            boolean isRu = "ru".equals(ClientUiSettings.language());
+            List<String[]> targets = new ArrayList<>();
+            targets.add(new String[]{"", isRu ? "📁 Корень" : "📁 Root"});
+            String sample = StudioSession.selectedExplorerPaths.iterator().next();
+            String[] segs = sample.split("/");
+            StringBuilder acc = new StringBuilder();
+            for (int si = 0; si < segs.length - 1; si++) {
+                if (!acc.isEmpty()) acc.append('/');
+                acc.append(segs[si]);
+                String dirPath = acc.toString();
+                if (!StudioSession.isExplorerSelected(dirPath)) {
+                    targets.add(new String[]{dirPath, segs[si]});
+                }
+            }
+            int chipX = paneX + 3;
+            int chipY = listTop + 2;
+            int rowHChip = 14;
+            int maxChipX = paneX + paneW - 3;
+            int barStartY = listTop;
+            for (String[] tg : targets) {
+                String lbl = tg[1];
+                int cw = Math.min(paneW - 8, this.font.width(lbl) + 8);
+                if (chipX + cw > maxChipX && chipX > paneX + 3) {
+                    chipX = paneX + 3;
+                    chipY += rowHChip + 2;
+                }
+                expDropChips.add(new ExpDropChip(chipX, chipY, cw, rowHChip, tg[0], lbl));
+                chipX += cw + 3;
+            }
+            int barH = (chipY - barStartY) + rowHChip + 4;
+            NanoVgEngine.nvgFillRoundedGradient(g, paneX + 1, barStartY, paneW - 2, barH, 4f, 0xFF152538, 0xFF101B29, false);
+            NanoVgEngine.nvgStrokeRoundedRect(g, paneX + 1, barStartY, paneW - 2, barH, 4f, 1.0f, 0x9938BDF8, 0x664CC38A);
+            for (ExpDropChip ch : expDropChips) {
+                boolean chHot = hover(mx, my, ch.x, ch.y, ch.w, ch.h);
+                NanoVgEngine.nvgFillRoundedSolid(g, ch.x, ch.y, ch.w, ch.h, 3.5f, chHot ? 0xFF1E4B38 : 0xFF1B2B40);
+                NanoVgEngine.nvgStrokeRoundedRect(g, ch.x, ch.y, ch.w, ch.h, 3.5f, 1.0f, chHot ? GREEN : 0x8858A6FF, EDGE);
+                g.drawString(this.font, trim(ch.label, ch.w - 6), ch.x + 4, ch.y + 3, chHot ? GREEN : TEXT, false);
+            }
+            listTop += barH + 2;
+        }
 
         // 6. Нижний док клиентских закладок (★ Закладки) — во вкладке Файлы
         List<ClientUiSettings.Bookmark> bookmarks = ClientUiSettings.bookmarks();
@@ -2693,43 +2918,64 @@ public class StudioScreen extends Screen {
 
         int listBottom = curTab == 0 ? Math.max(listTop + 16, bmDockY) : (sbY + sbH - 1);
         int listH = Math.max(10, listBottom - listTop);
+        expListTopY = listTop;
+        expListBottomY = listBottom;
         String newHoverPath = "";
         boolean newHoverDir = false;
         int newHoverY = my;
 
-        // 7. Отрисовка основного содержимого активной вкладки сайдбара
+        // 7. Отрисовка основного содержимого активной вкладки сайдбара (оставляем 6px под вертикальный слайдер)
         String filterText = expFilterField.value();
+        int contentW = Math.max(30, paneW - 6);
         if (curTab == 1) {
-            renderSidebarOutline(g, mx, my, paneX, paneW, listTop, listBottom, listH, filterText);
+            renderSidebarOutline(g, mx, my, paneX, contentW, listTop, listBottom, listH, filterText);
         } else if (curTab == 3) {
-            renderSidebarTrash(g, mx, my, paneX, paneW, listTop, listBottom, listH);
+            renderSidebarTrash(g, mx, my, paneX, contentW, listTop, listBottom, listH);
         } else {
             List<StudioExplorerHelper.TreeRow> rows;
             if (curTab == 2) {
                 rows = buildAssetSidebarRows(filterText);
+            } else if (gridMode) {
+                rows = buildGridRowsForCurrentDir(filterText);
             } else {
                 rows = StudioExplorerHelper.buildTreeRows(StudioSession.projectTree, StudioSession.expandedDirs, filterText);
             }
             for (StudioExplorerHelper.TreeRow r : rows) {
-                if (!r.fullPath().startsWith("$grp:")) {
+                if (!r.fullPath().startsWith("$grp:") && !"$up$".equals(r.toggleDirPath())) {
                     StudioSession.visibleExplorerOrder.add(r.fullPath());
                 }
             }
             if (gridMode) {
-                String[] hov = renderSidebarGrid(g, mx, my, paneX, paneW, listTop, listBottom, listH, rows, otherPeers, selfId);
+                String[] hov = renderSidebarGrid(g, mx, my, paneX, contentW, listTop, listBottom, listH, rows, otherPeers, selfId);
                 if (hov != null) {
                     newHoverPath = hov[0];
                     newHoverDir = "1".equals(hov[1]);
                     newHoverY = Integer.parseInt(hov[2]);
                 }
             } else {
-                String[] hov = renderSidebarTreeList(g, mx, my, paneX, paneW, listTop, listBottom, listH, rows, otherPeers, selfId, curTab == 2);
+                String[] hov = renderSidebarTreeList(g, mx, my, paneX, contentW, listTop, listBottom, listH, rows, otherPeers, selfId, curTab == 2);
                 if (hov != null) {
                     newHoverPath = hov[0];
                     newHoverDir = "1".equals(hov[1]);
                     newHoverY = Integer.parseInt(hov[2]);
                 }
             }
+        }
+
+        // Вертикальный слайдер прокрутки проводника (перетаскиваемый мышкой)
+        if (sidebarMaxScroll > 0 && listH >= 20) {
+            sbScrollTrackX = paneX + paneW - 6;
+            sbScrollTrackY = listTop + 2;
+            sbScrollTrackH = Math.max(14, listH - 4);
+            NanoVgEngine.nvgFillRoundedSolid(g, sbScrollTrackX + 1, sbScrollTrackY, 4, sbScrollTrackH, 2.0f, 0x66162032);
+            int contentTotal = listH + sidebarMaxScroll;
+            sbScrollThumbH = Math.max(16, Math.round(sbScrollTrackH * (listH / (float) Math.max(1, contentTotal))));
+            int travel = Math.max(1, sbScrollTrackH - sbScrollThumbH);
+            sbScrollThumbY = sbScrollTrackY + Math.round((sidebarScroll / (float) Math.max(1, sidebarMaxScroll)) * travel);
+            boolean sbHot = drag == Drag.SIDEBAR_VSCROLL
+                    || hover(mx, my, sbScrollTrackX - 1, sbScrollTrackY, 7, sbScrollTrackH);
+            NanoVgEngine.nvgFillRoundedSolid(g, sbScrollTrackX + 1, sbScrollThumbY, 4, sbScrollThumbH, 2.0f,
+                    drag == Drag.SIDEBAR_VSCROLL ? GOLD : (sbHot ? ACCENT : 0xAA475569));
         }
 
         if (!newHoverPath.isEmpty()) {
@@ -3225,6 +3471,35 @@ public class StudioScreen extends Screen {
         return hoveredOut;
     }
 
+    /** Прямые элементы текущей папки {@link StudioSession#explorerGridDir} для режима Сетки (с плиткой «← ..» наверх). */
+    private List<StudioExplorerHelper.TreeRow> buildGridRowsForCurrentDir(String filterText) {
+        if (filterText != null && !filterText.isBlank()) {
+            return StudioExplorerHelper.buildTreeRows(StudioSession.projectTree, StudioSession.expandedDirs, filterText);
+        }
+        String cur = StudioSession.explorerGridDir == null ? "" : StudioSession.explorerGridDir;
+        List<StudioExplorerHelper.TreeRow> out = new ArrayList<>();
+        if (!cur.isEmpty()) {
+            out.add(new StudioExplorerHelper.TreeRow(parentOf(cur), "$up$", "← ..", "", true, false, 0, 0L, 0L, new int[0]));
+        }
+        List<StudioExplorerPacket.TreeItem> dirs = new ArrayList<>();
+        List<StudioExplorerPacket.TreeItem> files = new ArrayList<>();
+        for (StudioExplorerPacket.TreeItem it : StudioSession.projectTree) {
+            if (parentOf(it.path()).equals(cur)) {
+                if (it.dir()) dirs.add(it);
+                else files.add(it);
+            }
+        }
+        dirs.sort((a, b) -> a.path().compareToIgnoreCase(b.path()));
+        files.sort((a, b) -> a.path().compareToIgnoreCase(b.path()));
+        for (StudioExplorerPacket.TreeItem it : dirs) {
+            out.add(new StudioExplorerHelper.TreeRow(it.path(), it.path(), shortExpLabel(it.path()), cur, true, false, 0, 0L, it.modifiedMs(), new int[0]));
+        }
+        for (StudioExplorerPacket.TreeItem it : files) {
+            out.add(new StudioExplorerHelper.TreeRow(it.path(), it.path(), shortExpLabel(it.path()), cur, false, false, 0, it.size(), it.modifiedMs(), new int[0]));
+        }
+        return out;
+    }
+
     private String[] renderSidebarGrid(GuiGraphics g, int mx, int my, int paneX, int paneW,
                                        int listTop, int listBottom, int listH,
                                        List<StudioExplorerHelper.TreeRow> rawRows,
@@ -3254,27 +3529,30 @@ public class StudioScreen extends Screen {
             int ty = listTop + gap + r * (tileH + gap) - sidebarScroll;
             if (ty + tileH < listTop || ty > listBottom) continue;
 
+            boolean isUpTile = "$up$".equals(row.toggleDirPath());
             String full = row.fullPath();
-            String baseName = shortExpLabel(full);
+            String baseName = isUpTile ? "← .." : shortExpLabel(full);
             String tabKey = full.startsWith("scripts/") && full.endsWith(".sc")
                     ? full.substring("scripts/".length()) : "@" + full;
-            boolean active = tabKey.equals(StudioSession.active);
-            boolean selected = StudioSession.isExplorerSelected(full);
+            boolean active = !isUpTile && tabKey.equals(StudioSession.active);
+            boolean selected = !isUpTile && StudioSession.isExplorerSelected(full);
             boolean hot = hover(mx, my, tx, ty, tileW, tileH) && my >= listTop && my < listBottom;
-            boolean dropTarget = row.dir() && hot && drag == Drag.EXPLORER_MOVE && !selected;
+            boolean dropTarget = (isUpTile || row.dir()) && hot && drag == Drag.EXPLORER_MOVE && !selected;
 
             int bg = dropTarget ? 0xFF1D352B : (selected || active ? 0xFF21334E : (hot ? ROW_HOT : 0xFF141B27));
             int brd = dropTarget ? GREEN : (active ? GOLD : (selected ? ACCENT : (hot ? EDGE_HOT : EDGE)));
-            g.fill(tx, ty, tx + tileW, ty + tileH, bg);
-            border(g, tx, ty, tileW, tileH, brd);
+            NanoVgEngine.nvgFillRoundedSolid(g, tx, ty, tileW, tileH, 4.5f, bg);
+            NanoVgEngine.nvgStrokeRoundedRect(g, tx, ty, tileW, tileH, 4.5f, 1.0f, brd, EDGE);
 
             int animX = -1;
             int previewBoxH = tileH - 13;
-            if (row.dir()) {
+            if (isUpTile) {
+                g.drawCenteredString(this.font, "↰ ..", tx + tileW / 2, ty + 11, dropTarget ? GREEN : ACCENT);
+            } else if (row.dir()) {
                 int fx = tx + (tileW - 14) / 2;
                 int fy = ty + 9;
-                g.fill(fx, fy + 2, fx + 14, fy + 12, GOLD);
-                g.fill(fx, fy, fx + 6, fy + 2, GOLD);
+                g.fill(fx, fy + 2, fx + 14, fy + 12, dropTarget ? GREEN : GOLD);
+                g.fill(fx, fy, fx + 6, fy + 2, dropTarget ? GREEN : GOLD);
             } else if (com.scriptcraft.studio.StudioExplorer.isImageName(baseName)) {
                 TexturePreview.Image img = TexturePreview.lookupExplorer(full);
                 if (img != null && img.width() > 0 && img.height() > 0) {
@@ -3299,28 +3577,34 @@ public class StudioScreen extends Screen {
                 g.fill(animX, ay, animX + 16, ay + 15, playingNow ? 0xFF1A3628 : (oHot ? ROW_HOT : 0xFF0E1420));
                 border(g, animX, ay, 16, 15, playingNow ? GREEN : (oHot ? GOLD : 0xFFF59E0B));
                 g.drawString(this.font, playingNow ? "■" : "▶", animX + 5, ay + 4, playingNow ? GOLD : GREEN, false);
-            } else if (StudioGeoViewer.isGeoOrAnimFile(full)) {
+            } else if (StudioGeoViewer.is3dModelExplorerPath(full, StudioSession.docs.get("@" + full))) {
                 animX = tx + (tileW - 22) / 2;
                 g.drawCenteredString(this.font, "◈ 3D", tx + tileW / 2, ty + 11, 0xFF38BDF8);
+            } else if (com.scriptcraft.client.geo.JsonModel3d.isPlayerAnimKind(
+                    com.scriptcraft.client.geo.JsonModel3d.classifyExplorerPath(full, StudioSession.docs.get("@" + full)))) {
+                animX = tx + (tileW - 22) / 2;
+                g.drawCenteredString(this.font, "✦ Anim", tx + tileW / 2, ty + 11, ACCENT);
             } else {
                 String ic = StudioExplorerHelper.fileBadgeIcon(full);
                 g.drawCenteredString(this.font, ic, tx + tileW / 2, ty + 11, StudioExplorerHelper.fileBadgeColor(full));
             }
 
-            StudioExplorerPacket.LockInfo lk = StudioSession.findLock(full);
-            if (lk != null) {
-                boolean mine = selfId != null && selfId.equals(lk.ownerId());
-                g.drawString(this.font, "🔒", tx + tileW - 10, ty + 2, mine ? GOLD : RED, false);
+            if (!isUpTile) {
+                StudioExplorerPacket.LockInfo lk = StudioSession.findLock(full);
+                if (lk != null) {
+                    boolean mine = selfId != null && selfId.equals(lk.ownerId());
+                    g.drawString(this.font, "🔒", tx + tileW - 10, ty + 2, mine ? GOLD : RED, false);
+                }
             }
 
             g.fill(tx + 1, ty + tileH - 12, tx + tileW - 1, ty + tileH - 1, 0xAA0C111A);
             g.drawString(this.font, trim(baseName, tileW - 4), tx + 2, ty + tileH - 10,
-                    row.dir() ? GOLD : (selected || hot ? 0xFFFFFFFF : TEXT), false);
+                    isUpTile ? ACCENT : (row.dir() ? GOLD : (selected || hot ? 0xFFFFFFFF : TEXT)), false);
 
-            if (hot) {
+            if (hot && !isUpTile) {
                 hoveredOut = new String[]{full, row.dir() ? "1" : "0", Integer.toString(ty)};
             }
-            sidebarHits.add(new SidebarHit(tx, ty, tileW, tileH, full, row.toggleDirPath(), row.dir(), false, -1, animX));
+            sidebarHits.add(new SidebarHit(tx, ty, tileW, tileH, full, row.toggleDirPath(), row.dir(), isUpTile, -1, animX));
         }
         g.disableScissor();
         return hoveredOut;
@@ -3557,7 +3841,11 @@ public class StudioScreen extends Screen {
         setAutoX = x;
         setAutoY = y;
         drawSettingsCheck(g, mx, my, x, y, midX - x - 18, "set:auto", Messages.get("studio.set.autoclose"), ClientUiSettings.autoClose());
-        y += 20;
+        y += 17;
+        setAutoReloadX = x;
+        setAutoReloadY = y;
+        drawSettingsCheck(g, mx, my, x, y, midX - x - 18, "set:autoreload", Messages.get("studio.set.auto_reload"), ClientUiSettings.autoReloadOnSave());
+        y += 19;
         g.drawString(this.font, Messages.get("studio.sidebar.side"), x, y + 3, MUTED, false);
         setSbY = y;
         setSbLeftX = x + 104;
@@ -3605,8 +3893,8 @@ public class StudioScreen extends Screen {
         int rw = Math.max(160, px + pw - rx - 14);
         int libsH = 90;
         int rh = Math.max(96, availH - libsH - 8);
-        g.fill(rx, y0 - 2, rx + rw, y0 + rh, SURFACE);
-        border(g, rx, y0 - 2, rw, rh + 2, EDGE);
+        NanoVgEngine.nvgFillRoundedGradient(g, rx, y0 - 2, rw, rh + 2, 6f, 0xFF141C2B, 0xFF0E1420, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, rx, y0 - 2, rw, rh + 2, 6f, 1.0f, EDGE_HOT, EDGE);
         g.drawString(this.font, Messages.get("studio.set.hotkeys"), rx + 10, y0 + 5, GOLD, false);
 
         String resetLbl = Messages.get("studio.set.reset_keys");
@@ -3646,8 +3934,8 @@ public class StudioScreen extends Screen {
 
         // Панель статуса библиотек (PlayerAnimator, Bendy-lib, LuckPerms)
         int ly = y0 + rh + 6;
-        g.fill(rx, ly, rx + rw, ly + libsH, SURFACE);
-        border(g, rx, ly, rw, libsH, EDGE);
+        NanoVgEngine.nvgFillRoundedGradient(g, rx, ly, rw, libsH, 6f, 0xFF141C2B, 0xFF0E1420, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, rx, ly, rw, libsH, 6f, 1.0f, EDGE_HOT, EDGE);
         g.drawString(this.font, Messages.get("studio.set.libs"), rx + 10, ly + 5, GOLD, false);
         g.fill(rx + 1, ly + 17, rx + rw - 1, ly + 18, EDGE);
         drawLibStatusRow(g, rx, ly + 22, rw, "PlayerAnimator", modStatusText("playeranimator"),
@@ -3688,67 +3976,81 @@ public class StudioScreen extends Screen {
     private void drawSettingsCheck(GuiGraphics g, int mx, int my, int x, int y, int w, String key, String label, boolean on) {
         boolean hot = hover(mx, my, x, y, w, 14);
         float t = animHover(key, hot);
-        g.fill(x, y + 1, x + 12, y + 13, on ? 0xFF1F382E : lerpColor(0xFF0E131D, ROW, t));
-        border(g, x, y + 1, 12, 12, on ? GREEN : lerpColor(EDGE, ACCENT, t));
-        if (on) {
-            g.fill(x + 2, y + 6, x + 4, y + 8, GREEN);
-            g.fill(x + 4, y + 7, x + 6, y + 9, GREEN);
-            g.fill(x + 5, y + 5, x + 7, y + 7, GREEN);
-            g.fill(x + 7, y + 3, x + 9, y + 5, GREEN);
-        }
-        g.drawString(this.font, trim(label, Math.max(20, w - 18)), x + 17, y + 3, on ? TEXT : lerpColor(MUTED, TEXT, t), false);
+        // Современный NanoVG тумблер-переключатель (pill switch)
+        int swW = 22, swH = 11;
+        int swY = y + 2;
+        int trackCol = on ? lerpColor(0xFF1D4E3B, 0xFF25684D, t) : lerpColor(0xFF131B2A, 0xFF1D283E, t);
+        NanoVgEngine.nvgFillRoundedSolid(g, x, swY, swW, swH, swH * 0.5f, trackCol);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, swY, swW, swH, swH * 0.5f, 1.0f,
+                on ? GREEN : lerpColor(EDGE, ACCENT, t), on ? GREEN : EDGE);
+        float knobX = on ? (x + swW - swH + 1.5f) : (x + 1.5f);
+        NanoVgEngine.nvgFillRoundedSolid(g, knobX, swY + 1.5f, swH - 3f, swH - 3f, (swH - 3f) * 0.5f,
+                on ? 0xFFE8FFF4 : lerpColor(MUTED, TEXT, t));
+        g.drawString(this.font, trim(label, Math.max(20, w - 28)), x + 27, y + 3, on ? TEXT : lerpColor(MUTED, TEXT, t), false);
     }
 
     private void drawSideBtn(GuiGraphics g, int mx, int my, int x, int y, int w, String label, boolean on) {
         boolean hot = hover(mx, my, x, y, w, 15);
-        g.fill(x, y, x + w, y + 15, on || hot ? ROW_HOT : ROW);
-        border(g, x, y, w, 15, on ? GOLD : (hot ? ACCENT : EDGE));
+        float h = animHover("side:" + label + ":" + x, hot);
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, 15, 4f,
+                on ? 0xFF233654 : lerpColor(0xFF151E2E, 0xFF1E2B42, h),
+                on ? 0xFF192840 : lerpColor(0xFF101622, 0xFF162033, h), false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, 15, 4f, 1.0f, on ? GOLD : lerpColor(EDGE, ACCENT, h), EDGE);
         g.drawString(this.font, label, x + (w - this.font.width(label)) / 2, y + 4, on ? GOLD : TEXT, false);
     }
 
     private int keyBoxX, keyBoxY, slider1Y, slider2Y, sliderX;
 
     private void drawSlider(GuiGraphics g, int x, int y, float t) {
-        g.fill(x, y, x + 180, y + 4, EDGE);
-        int knob = x + Math.round(Math.max(0, Math.min(1, t)) * 172);
-        g.fill(knob, y - 3, knob + 8, y + 7, GOLD);
+        float c = Math.max(0f, Math.min(1f, t));
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y, 180, 4, 2f, 0xFF1E293B);
+        int fw = Math.max(4, Math.round(c * 180));
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, fw, 4, 2f, 0xFF38BDF8, GOLD, true);
+        int knob = x + Math.round(c * 170);
+        NanoVgEngine.nvgDropShadow(g, knob, y - 3, 10, 10, 5f, 3f, 1f, 0x66000000);
+        NanoVgEngine.nvgFillRoundedSolid(g, knob, y - 3, 10, 10, 5f, GOLD);
     }
 
     private void place(GuiGraphics g, int mx, int my, int x, int y, ClientUiSettings.Place place, String label) {
         boolean on = ClientUiSettings.place() == place;
-        g.fill(x, y, x + 110, y + 16, on || hover(mx, my, x, y, 110, 16) ? 0xFF2E3A4E : ROW);
-        g.drawString(this.font, label, x + 4, y + 4, on ? GOLD : TEXT, false);
+        boolean hot = hover(mx, my, x, y, 110, 16);
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, 110, 16, 4f,
+                on ? 0xFF253A59 : (hot ? 0xFF1D2B42 : 0xFF141C2B),
+                on ? 0xFF1B2B44 : (hot ? 0xFF162033 : 0xFF0F1521), false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, 110, 16, 4f, 1.0f, on ? GOLD : (hot ? ACCENT : EDGE), EDGE);
+        g.drawString(this.font, label, x + 5, y + 4, on ? GOLD : TEXT, false);
     }
 
     private void renderMenu(GuiGraphics g, int mx, int my) {
         List<String> items = menuItems();
         int x = menuX();
         int y = py + TITLE + MENU_H;
-        int w = 156;
+        int w = 158;
         int fullH = items.size() * 15 + 6;
         float t = easeOutCubic((System.currentTimeMillis() - menuOpenedAt) / 120f);
         int h = Math.max(8, Math.round(fullH * t));
-        g.fill(x + 2, y + 2, x + w + 2, y + h + 2, 0x44000000);
-        g.fill(x, y, x + w, y + h, 0xF7121824);
-        border(g, x, y, w, h, EDGE_HOT);
+        NanoVgEngine.nvgDropShadow(g, x, y, w, h, 5.5f, 7f, 2.5f, 0x77000000);
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, 5.5f, 0xFA141C2C, 0xFA0E1420, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 5.5f, 1.0f, EDGE_HOT, EDGE);
         g.enableScissor(x, y, x + w, y + h);
+        String resLbl = Messages.get("studio.m.reload_resources");
         for (int i = 0; i < items.size(); i++) {
             int iy = y + 3 + i * 15;
             boolean hot = hover(mx, my, x + 1, iy, w - 2, 15);
             float ht = animHover("drop:" + menu + ":" + i, hot);
-            boolean resItemBlink = "reload".equals(menu) && i == 1 && StudioSession.resourcesDirty;
+            boolean resItemBlink = "reload".equals(menu) && resLbl.equals(items.get(i)) && StudioSession.resourcesDirty;
             if (resItemBlink) {
                 float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 220.0);
-                g.fill(x + 2, iy, x + w - 2, iy + 15, withAlpha(GREEN, 0.20f + 0.30f * pulse));
-                g.fill(x + 2, iy + 2, x + 4, iy + 13, withAlpha(0xFF7EE787, 0.55f + 0.45f * pulse));
-                g.drawString(this.font, items.get(i), x + 8, iy + 4, lerpColor(0xFF56D364, 0xFFC2FFD0, Math.max(ht, pulse)), false);
+                NanoVgEngine.nvgFillRoundedSolid(g, x + 3, iy, w - 6, 15, 3.5f, withAlpha(GREEN, 0.22f + 0.28f * pulse));
+                NanoVgEngine.nvgFillRoundedSolid(g, x + 3, iy + 2, 2.2f, 11, 1.1f, withAlpha(0xFF7EE787, 0.55f + 0.45f * pulse));
+                g.drawString(this.font, items.get(i), x + 9, iy + 4, lerpColor(0xFF56D364, 0xFFC2FFD0, Math.max(ht, pulse)), false);
                 continue;
             }
             if (ht > 0.02f) {
-                g.fill(x + 2, iy, x + w - 2, iy + 15, withAlpha(ROW_HOT, ht));
-                g.fill(x + 2, iy + 2, x + 4, iy + 13, withAlpha(GOLD, ht));
+                NanoVgEngine.nvgFillRoundedSolid(g, x + 3, iy, w - 6, 15, 3.5f, withAlpha(ROW_HOT, ht));
+                NanoVgEngine.nvgFillRoundedSolid(g, x + 3, iy + 2, 2.2f, 11, 1.1f, withAlpha(GOLD, ht));
             }
-            g.drawString(this.font, items.get(i), x + 8, iy + 4, lerpColor(TEXT, 0xFFFFFFFF, ht), false);
+            g.drawString(this.font, items.get(i), x + 9, iy + 4, lerpColor(TEXT, 0xFFFFFFFF, ht), false);
         }
         g.disableScissor();
     }
@@ -3864,36 +4166,68 @@ public class StudioScreen extends Screen {
         int dy = Math.round((1f - t) * 6f);
         y += dy;
 
-        g.fill(x + 3, y + 3, x + w + 3, y + h + 3, withAlpha(0x66000000, t));
-        g.fill(x, y, x + w, y + h, 0xF7131A26);
-        g.fillGradient(x + 1, y + 1, x + w - 1, y + 2, withAlpha(GOLD, 0.8f), withAlpha(ACCENT, 0.7f));
-        border(g, x, y, w, h, EDGE_HOT);
+        NanoVgEngine.nvgDropShadow(g, x, y, w, h, 6.5f, 8f, 3f, withAlpha(0x88000000, t));
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, 6.5f, 0xFA141C2B, 0xFA0E1420, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 6.5f, 1.0f, EDGE_HOT, EDGE);
+        NanoVgEngine.nvgFillRoundedGradient(g, x + 6, y + 1, Math.max(8, w - 12), 1.6f, 0.8f, withAlpha(GOLD, 0.85f), withAlpha(ACCENT, 0.75f), true);
 
-        // Заголовок панели (перетаскиваемый)
-        int hdrH = 18;
-        g.fill(x + 1, y + 2, x + w - 1, y + hdrH, BAR);
+        // Заголовок панели (перетаскиваемый) + переключатель области поиска [Файл / Все вкладки]
+        int hdrH = 19;
+        NanoVgEngine.nvgFillRoundedSolid(g, x + 1, y + 2, w - 2, hdrH - 2, 5f, BAR);
         g.fill(x + 1, y + hdrH, x + w - 1, y + hdrH + 1, EDGE);
         g.drawString(this.font, Messages.get("studio.panel.title"), x + 8, y + 6, GOLD, false);
         pCloseX = x + w - 16;
         pCloseY = y + 3;
         boolean closeHot = hover(mx, my, pCloseX, pCloseY, 13, 13);
         if (closeHot) {
-            g.fill(pCloseX, pCloseY, pCloseX + 13, pCloseY + 13, withAlpha(RED, 0.3f));
+            NanoVgEngine.nvgFillRoundedSolid(g, pCloseX, pCloseY, 13, 13, 3f, withAlpha(RED, 0.35f));
         }
-        g.drawString(this.font, "x", pCloseX + 4, pCloseY + 2, closeHot ? RED : MUTED, false);
+        g.drawString(this.font, "×", pCloseX + 4, pCloseY + 2, closeHot ? RED : MUTED, false);
+
+        // Кнопка переключения области поиска: только текущий файл vs все открытые вкладки
+        boolean isRu = "ru".equals(ClientUiSettings.language());
+        String scopeLbl = StudioSession.optFindAllTabs
+                ? (isRu ? "Все вкладки" : "All tabs")
+                : (isRu ? "Файл" : "File");
+        pScopeW = this.font.width(scopeLbl) + 10;
+        pScopeX = pCloseX - pScopeW - 4;
+        pScopeY = y + 3;
+        boolean scHot = hover(mx, my, pScopeX, pScopeY, pScopeW, 13);
+        NanoVgEngine.nvgFillRoundedSolid(g, pScopeX, pScopeY, pScopeW, 13, 3.5f,
+                StudioSession.optFindAllTabs ? (scHot ? 0xFF28436A : 0xFF1F3554) : (scHot ? ROW_HOT : 0xFF121926));
+        NanoVgEngine.nvgStrokeRoundedRect(g, pScopeX, pScopeY, pScopeW, 13, 3.5f, 0.9f,
+                StudioSession.optFindAllTabs ? GOLD : (scHot ? ACCENT : EDGE), EDGE);
+        g.drawString(this.font, scopeLbl, pScopeX + 5, pScopeY + 2, StudioSession.optFindAllTabs ? GOLD : MUTED, false);
 
         g.enableScissor(x + 1, y + hdrH + 1, x + w - 1, y + h - 1);
         int innerX = x + 8;
         int innerW = w - 16;
         int cy = y + hdrH + 7;
 
-        // Поле "Найти" + счётчик совпадений + кнопки ↑ ↓
+        // Поле "Найти" + счётчик совпадений (в текущем файле или по всем вкладкам!) + кнопки ↑ ↓
         ScriptDocument doc = script();
         String findVal = findField.value();
-        List<int[]> matches = doc != null && !findVal.isEmpty()
-                ? doc.findAllMatches(findVal, StudioSession.optMatchCase, StudioSession.optWholeWord)
-                : List.of();
-        String countText = findVal.isEmpty() ? "" : (matches.isEmpty() ? "0" : Integer.toString(matches.size()));
+        int totalMatches = 0;
+        int matchingTabs = 0;
+        if (!findVal.isEmpty()) {
+            if (StudioSession.optFindAllTabs) {
+                for (ScriptDocument d : StudioSession.docs.values()) {
+                    if (d != null && d.loaded && !d.isImage && !d.isAudio) {
+                        int c = d.findAllMatches(findVal, StudioSession.optMatchCase, StudioSession.optWholeWord).size();
+                        if (c > 0) {
+                            totalMatches += c;
+                            matchingTabs++;
+                        }
+                    }
+                }
+            } else if (doc != null) {
+                totalMatches = doc.findAllMatches(findVal, StudioSession.optMatchCase, StudioSession.optWholeWord).size();
+            }
+        }
+        String countText = findVal.isEmpty() ? ""
+                : (StudioSession.optFindAllTabs
+                ? (totalMatches == 0 ? "0" : totalMatches + "/" + matchingTabs + (isRu ? "в" : "t"))
+                : Integer.toString(totalMatches));
         int navW = 36;
         pFindX = innerX;
         pFindY = cy;
@@ -3904,7 +4238,7 @@ public class StudioScreen extends Screen {
         if (!countText.isEmpty()) {
             g.fill(pFindX + pFindW - cntW, pFindY, pFindX + pFindW, pFindY + 15, 0xFF0D121B);
             border(g, pFindX + pFindW - cntW, pFindY, cntW, 15, panelFocus == 1 ? ACCENT : EDGE);
-            g.drawString(this.font, countText, pFindX + pFindW - cntW + 3, pFindY + 4, matches.isEmpty() ? RED : GOLD, false);
+            g.drawString(this.font, countText, pFindX + pFindW - cntW + 3, pFindY + 4, totalMatches == 0 ? RED : GOLD, false);
         }
         pPrevX = pFindX + pFindW + 4;
         pNextX = pPrevX + 18;
@@ -3968,8 +4302,9 @@ public class StudioScreen extends Screen {
     private void paintMiniBtn(GuiGraphics g, int mx, int my, int x, int y, int w, int h, String label, String key) {
         boolean hot = hover(mx, my, x, y, w, h);
         float t = animHover(key, hot);
-        g.fill(x, y, x + w, y + h, lerpColor(ROW, ROW_HOT, t));
-        border(g, x, y, w, h, lerpColor(EDGE, GOLD, t * 0.8f));
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, 3.8f,
+                lerpColor(0xFF172033, 0xFF23324D, t), lerpColor(0xFF111826, 0xFF19253B, t), false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 3.8f, 1.0f, lerpColor(EDGE, GOLD, t * 0.85f), EDGE);
         String shown = trim(label, w - 4);
         g.drawString(this.font, shown, x + (w - this.font.width(shown)) / 2, y + 4, lerpColor(TEXT, GOLD, t), false);
     }
@@ -3977,8 +4312,8 @@ public class StudioScreen extends Screen {
     private void drawCheck(GuiGraphics g, int mx, int my, int x, int y, int w, String id, String label, boolean on) {
         boolean hot = hover(mx, my, x, y, w, 13);
         float t = animHover("chk:" + id, hot);
-        g.fill(x, y + 1, x + 11, y + 12, on ? 0xFF1F382E : lerpColor(0xFF0E131D, ROW, t));
-        border(g, x, y + 1, 11, 11, on ? GREEN : lerpColor(EDGE, ACCENT, t));
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y + 1, 11, 11, 3.0f, on ? 0xFF1E3E30 : lerpColor(0xFF0E1420, ROW, t));
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y + 1, 11, 11, 3.0f, 1.0f, on ? GREEN : lerpColor(EDGE, ACCENT, t), EDGE);
         if (on) {
             g.fill(x + 2, y + 6, x + 4, y + 8, GREEN);
             g.fill(x + 4, y + 7, x + 6, y + 9, GREEN);
@@ -4034,19 +4369,19 @@ public class StudioScreen extends Screen {
         ctxY = y;
         float t = easeOutCubic((System.currentTimeMillis() - ctxOpenedAt) / 110f);
         int h = Math.max(8, Math.round(fullH * t));
-        g.fill(x + 2, y + 2, x + w + 2, y + h + 2, 0x55000000);
-        g.fill(x, y, x + w, y + h, 0xF7121824);
-        border(g, x, y, w, h, EDGE_HOT);
+        NanoVgEngine.nvgDropShadow(g, x, y, w, h, 5.5f, 7f, 2.5f, 0x77000000);
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, 5.5f, 0xFA141C2C, 0xFA0E1420, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 5.5f, 1.0f, EDGE_HOT, EDGE);
         g.enableScissor(x, y, x + w, y + h);
         for (int i = 0; i < items.size(); i++) {
             int iy = y + 3 + i * 15;
             boolean hot = hover(mx, my, x + 1, iy, w - 2, 15);
             float ht = animHover("ctx:" + i, hot);
             if (ht > 0.02f) {
-                g.fill(x + 2, iy, x + w - 2, iy + 15, withAlpha(ROW_HOT, ht));
-                g.fill(x + 2, iy + 2, x + 4, iy + 13, withAlpha(GOLD, ht));
+                NanoVgEngine.nvgFillRoundedSolid(g, x + 3, iy, w - 6, 15, 3.5f, withAlpha(ROW_HOT, ht));
+                NanoVgEngine.nvgFillRoundedSolid(g, x + 3, iy + 2, 2.2f, 11, 1.1f, withAlpha(GOLD, ht));
             }
-            g.drawString(this.font, items.get(i), x + 8, iy + 4, lerpColor(TEXT, 0xFFFFFFFF, ht), false);
+            g.drawString(this.font, items.get(i), x + 9, iy + 4, lerpColor(TEXT, 0xFFFFFFFF, ht), false);
         }
         g.disableScissor();
     }
@@ -4080,8 +4415,9 @@ public class StudioScreen extends Screen {
         int w = this.font.width(tip) + 10;
         int tx = Math.max(4, Math.min(tipX, this.width - w - 4));
         int ty = Math.max(16, Math.min(tipY, this.height - 6));
-        g.fill(tx, ty - 14, tx + w, ty, 0xF5111722);
-        border(g, tx, ty - 14, w, 14, EDGE_HOT);
+        NanoVgEngine.nvgDropShadow(g, tx, ty - 14, w, 14, 4f, 4f, 1.5f, 0x66000000);
+        NanoVgEngine.nvgFillRoundedGradient(g, tx, ty - 14, w, 14, 4f, 0xFA172235, 0xFA101724, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, tx, ty - 14, w, 14, 4f, 0.9f, EDGE_HOT, EDGE);
         g.drawString(this.font, tip, tx + 5, ty - 11, TEXT, false);
     }
 
@@ -4302,6 +4638,10 @@ public class StudioScreen extends Screen {
                     panelFocus = 0;
                     return true;
                 }
+                if (hover(mx, my, pScopeX, pScopeY, pScopeW, 13)) {
+                    StudioSession.optFindAllTabs = !StudioSession.optFindAllTabs;
+                    return true;
+                }
                 if (my < StudioSession.toolPanelY + 19) {
                     drag = Drag.PANEL_MOVE;
                     grabX = mx - StudioSession.toolPanelX;
@@ -4367,23 +4707,39 @@ public class StudioScreen extends Screen {
                 ModNetwork.sendToServer(new ScriptListPacket.Request());
                 return true;
             }
+            // Горизонтальный слайдер прокрутки открытых вкладок
+            if (tabHBarX >= 0 && tabScrollMax > 1f && hover(mx, my, tabHBarX, tabHBarY - 2, tabHBarW, 7)) {
+                drag = Drag.TAB_HSCROLL;
+                tabHGrab = (mx >= tabHThumbX && mx <= tabHThumbX + tabHThumbW) ? (mx - tabHThumbX) : (tabHThumbW / 2);
+                applyTabHScrollFromMouse(mx);
+                return true;
+            }
             String tab = tabAt(mx);
             if (tab != null) {
+                // СКМ по открытой вкладке файла — сразу закрываем вкладку как в браузере
+                if (button == 2) {
+                    String closeTarget = tab.startsWith("x:") ? tab.substring(2) : tab;
+                    if (StudioSession.docs.containsKey(closeTarget)) {
+                        requestClose(closeTarget);
+                    }
+                    return true;
+                }
                 if (tab.startsWith("x:")) {
                     requestClose(tab.substring(2));
                 } else {
-                    if (StudioSession.ANIMATOR.equals(StudioSession.active) && !StudioSession.ANIMATOR.equals(tab)) {
-                        StudioAnimEditor.onLeaveTab();
+                    switchToTab(tab);
+                    // Подготовка перетаскивания открытой вкладки документа для перестановки
+                    if (button == 0 && StudioSession.docs.containsKey(tab)) {
+                        for (DocTabHit dh : docTabHits) {
+                            if (dh.id.equals(tab)) {
+                                tabDragPending = true;
+                                tabPressX = mx;
+                                draggingTabId = tab;
+                                draggingTabIdx = dh.index;
+                                break;
+                            }
+                        }
                     }
-                    StudioSession.active = tab;
-                    if (StudioSession.PROFILER.equals(tab)) {
-                        lastProfFetchMs = 0L;
-                    } else if (StudioSession.ANIMATOR.equals(tab)) {
-                        StudioAnimEditor.requestServerFiles();
-                    } else if (!StudioSession.HOME.equals(tab) && !StudioSession.JOURNAL.equals(tab)) {
-                        StudioSession.lastScriptTab = tab;
-                    }
-                    settings = false;
                 }
                 return true;
             }
@@ -4428,6 +4784,13 @@ public class StudioScreen extends Screen {
                     return true;
                 }
             }
+            if (reloadOneBtnX >= 0 && hover(mx, my, reloadOneBtnX, reloadOneBtnY, reloadOneBtnW, 16)) {
+                ScriptDocument d = script();
+                if (d != null && !d.genericFile && !d.isImage) {
+                    reload(d);
+                }
+                return true;
+            }
             if (histBtnX >= 0 && hover(mx, my, histBtnX, histBtnY, histBtnW, 16)) {
                 ScriptDocument d = script();
                 if (d != null && !d.genericFile && !d.isImage) {
@@ -4447,6 +4810,9 @@ public class StudioScreen extends Screen {
             if (guiBtnX >= 0 && hover(mx, my, guiBtnX, guiBtnY, guiBtnW, 16)) {
                 ScriptDocument d = script();
                 if (d != null && !d.genericFile && !d.isImage) {
+                    if (StudioSession.guiEditorMode) {
+                        StudioGuiEditor.flushIfDirty(d);
+                    }
                     StudioSession.guiEditorMode = !StudioSession.guiEditorMode;
                     if (StudioSession.guiEditorMode) {
                         StudioGuiEditor.reloadFromDocument(d);
@@ -4505,8 +4871,20 @@ public class StudioScreen extends Screen {
                     return true;
                 }
                 if (sbGridBtnX >= 0 && hover(mx, my, sbGridBtnX, sbToggleY, 13, 13)) {
-                    ClientUiSettings.setExplorerGrid(!ClientUiSettings.explorerGrid());
+                    boolean nextGrid = !ClientUiSettings.explorerGrid();
+                    ClientUiSettings.setExplorerGrid(nextGrid);
+                    if (nextGrid) {
+                        StudioSession.explorerGridDir = StudioSession.explorerDir == null ? "" : StudioSession.explorerDir;
+                    }
                     sidebarScroll = 0;
+                    return true;
+                }
+                if (sbScrollTrackX >= 0 && sidebarMaxScroll > 0
+                        && hover(mx, my, sbScrollTrackX - 1, sbScrollTrackY, 8, sbScrollTrackH)) {
+                    drag = Drag.SIDEBAR_VSCROLL;
+                    sbScrollGrab = (my >= sbScrollThumbY && my <= sbScrollThumbY + sbScrollThumbH)
+                            ? (my - sbScrollThumbY) : (sbScrollThumbH / 2);
+                    applySidebarScrollFromMouse(my);
                     return true;
                 }
                 if (sbFilterClearX >= 0 && hover(mx, my, sbFilterClearX, sbFilterY, 12, 13)) {
@@ -4667,6 +5045,13 @@ public class StudioScreen extends Screen {
                         boolean dblClick = (now - lastExpClickMs) < 380L && hit.fullPath.equals(lastExpClickPath);
                         lastExpClickMs = now;
                         lastExpClickPath = hit.fullPath;
+                        if (hit.parent) {
+                            StudioSession.explorerGridDir = hit.fullPath;
+                            StudioSession.explorerDir = hit.fullPath;
+                            sidebarScroll = 0;
+                            StudioSession.clearExplorerSelection();
+                            return true;
+                        }
                         if (hit.dir) {
                             StudioSession.explorerDir = hit.fullPath;
                             if (!StudioSession.isExplorerSelected(hit.fullPath)) {
@@ -4674,9 +5059,12 @@ public class StudioScreen extends Screen {
                             }
                             if (ClientUiSettings.explorerGrid()) {
                                 if (dblClick) {
-                                    StudioSession.expandedDirs.add(hit.toggleDirPath);
-                                    StudioSession.expandedDirs.add(hit.fullPath);
-                                    ClientUiSettings.setExplorerGrid(false);
+                                    // Остаёмся в режиме Сетки и заходим внутрь папки!
+                                    StudioSession.explorerGridDir = hit.fullPath;
+                                    StudioSession.explorerDir = hit.fullPath;
+                                    sidebarScroll = 0;
+                                    StudioSession.clearExplorerSelection();
+                                    return true;
                                 }
                             } else {
                                 toggleTreeFolder(hit.toggleDirPath, hit.fullPath);
@@ -4905,6 +5293,28 @@ public class StudioScreen extends Screen {
                 return true;
             }
         }
+        if (tabDragPending && drag == Drag.NONE) {
+            if (Math.abs(mx - tabPressX) >= 6) {
+                tabDragPending = false;
+                drag = Drag.TAB_MOVE;
+            }
+            return true;
+        }
+        if (drag == Drag.TAB_MOVE) {
+            if (tabScrollMax > 1f) {
+                if (mx < tabStripX + 18) tabScrollTarget = Math.max(0f, tabScrollTarget - 14f);
+                else if (mx > tabStripX + tabStripW - 18) tabScrollTarget = Math.min(tabScrollMax, tabScrollTarget + 14f);
+            }
+            return true;
+        }
+        if (drag == Drag.TAB_HSCROLL) {
+            applyTabHScrollFromMouse(mx);
+            return true;
+        }
+        if (drag == Drag.SIDEBAR_VSCROLL) {
+            applySidebarScrollFromMouse(my);
+            return true;
+        }
         if (drag == Drag.VSCROLL) {
             ScriptDocument doc = script();
             if (doc != null) {
@@ -5064,22 +5474,58 @@ public class StudioScreen extends Screen {
             drag = Drag.NONE;
             return true;
         }
+        if (drag == Drag.TAB_MOVE) {
+            if (draggingTabId != null && tabDropInsertIdx >= 0) {
+                StudioSession.reorderDocTab(draggingTabId, tabDropInsertIdx);
+            }
+            draggingTabId = null;
+            draggingTabIdx = -1;
+            tabDropInsertIdx = -1;
+            tabDragPending = false;
+            drag = Drag.NONE;
+            return true;
+        }
+        tabDragPending = false;
+        draggingTabId = null;
+        if (drag == Drag.TAB_HSCROLL || drag == Drag.SIDEBAR_VSCROLL) {
+            drag = Drag.NONE;
+            return true;
+        }
         if (drag == Drag.EXPLORER_MOVE) {
             if (!StudioSession.selectedExplorerPaths.isEmpty()) {
                 if (hover(mx, my, sbX, sbY, sbW, sbH)) {
-                    if (bmDockY > 0 && hover(mx, my, sbX + 1, bmDockY, sbW - 2, bmDockH)) {
+                    boolean handledDrop = false;
+                    // 1. Сначала проверяем полосу «Корень / родительские папки»
+                    for (ExpDropChip ch : expDropChips) {
+                        if (hover(mx, my, ch.x, ch.y, ch.w, ch.h)) {
+                            moveSelectedExplorerTo(ch.targetDir);
+                            handledDrop = true;
+                            break;
+                        }
+                    }
+                    // 2. Закладки
+                    if (!handledDrop && bmDockY > 0 && hover(mx, my, sbX + 1, bmDockY, sbW - 2, bmDockH)) {
                         for (String p : StudioSession.selectedExplorerPaths) {
                             ClientUiSettings.addBookmark(p, isExplorerPathDir(p));
                         }
                         ClientUiSettings.setBookmarksOpen(true);
-                    } else {
+                        handledDrop = true;
+                    }
+                    // 3. Папка или плитка «← ..» под курсором
+                    if (!handledDrop) {
                         for (SidebarHit hit : sidebarHits) {
                             if (mx >= hit.x && mx < hit.x + hit.w && my >= hit.y && my < hit.y + hit.h
                                     && (hit.parent || (hit.dir && !StudioSession.isExplorerSelected(hit.fullPath)))) {
                                 moveSelectedExplorerTo(hit.fullPath);
+                                handledDrop = true;
                                 break;
                             }
                         }
+                    }
+                    // 4. Сброс на пустое место списка файлов -> перенос в корень раздела (scripts/ или resources/)
+                    if (!handledDrop && expListBottomY > expListTopY
+                            && hover(mx, my, expPaneX, expListTopY, expPaneW, expListBottomY - expListTopY)) {
+                        moveSelectedExplorerTo(defaultDropRootForSelection());
                     }
                 } else if (script() != null && !settings && hover(mx, my, editorX, editorY, editorW, editorH)) {
                     handleSmartDropIntoEditor(script(), mx, my);
@@ -5133,6 +5579,11 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (expCtxOpen || ctxOpen || menu != null || catalog) {
+            return true;
+        }
+        // Плавная горизонтальная прокрутка открытых вкладок колёсиком мыши
+        if (mouseY >= py && mouseY < py + TITLE && tabScrollMax > 1f) {
+            tabScrollTarget = Math.max(0f, Math.min(tabScrollMax, tabScrollTarget + (float) (-delta * 56.0)));
             return true;
         }
         if (StudioSession.ANIMATOR.equals(StudioSession.active) && !settings) {
@@ -6072,16 +6523,16 @@ public class StudioScreen extends Screen {
         expCtxY = y;
         float t = easeOutCubic((System.currentTimeMillis() - expCtxOpenedAt) / 110f);
         int h = Math.max(8, Math.round(fullH * t));
-        g.fill(x + 2, y + 2, x + w + 2, y + h + 2, 0x66000000);
-        g.fill(x, y, x + w, y + h, 0xF7121824);
-        border(g, x, y, w, h, EDGE_HOT);
+        NanoVgEngine.nvgDropShadow(g, x, y, w, h, 5.5f, 7f, 2.5f, 0x77000000);
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, 5.5f, 0xFA141C2C, 0xFA0E1420, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 5.5f, 1.0f, EDGE_HOT, EDGE);
         g.enableScissor(x, y, x + w, y + h);
         for (int i = 0; i < items.size(); i++) {
             int iy = y + 3 + i * 15;
             boolean hot = hover(mx, my, x + 1, iy, w - 2, 15);
             if (hot) {
-                g.fill(x + 2, iy, x + w - 2, iy + 15, ROW_HOT);
-                g.fill(x + 2, iy + 2, x + 4, iy + 13, GOLD);
+                NanoVgEngine.nvgFillRoundedSolid(g, x + 3, iy, w - 6, 15, 3.5f, ROW_HOT);
+                NanoVgEngine.nvgFillRoundedSolid(g, x + 3, iy + 2, 2.2f, 11, 1.1f, GOLD);
             }
             String lbl = items.get(i).label();
             String id = items.get(i).id();
@@ -6362,7 +6813,7 @@ public class StudioScreen extends Screen {
                 return;
             }
             StudioSync.flushText(doc);
-            ScriptDataPacket.Save.sendToServerChunked(doc.name, fullText, doc.revision);
+            ScriptDataPacket.Save.sendToServerChunked(doc.name, fullText, doc.revision, ClientUiSettings.autoReloadOnSave());
         } catch (Exception e) {
             ClientToasts.push(Messages.toast("studio.save_failed",
                     e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
@@ -6652,9 +7103,90 @@ public class StudioScreen extends Screen {
         return text == null ? "" : text;
     }
 
+    private List<ScriptDocument> openEditableDocs() {
+        List<ScriptDocument> list = new ArrayList<>();
+        for (ScriptDocument d : StudioSession.docs.values()) {
+            if (d != null && d.loaded && !d.isImage && !d.isAudio) {
+                list.add(d);
+            }
+        }
+        return list;
+    }
+
+    private void switchToTab(String tab) {
+        if (tab == null) return;
+        ScriptDocument prevDoc = script();
+        if (prevDoc != null && !tab.equals(StudioSession.active)) {
+            StudioGuiEditor.flushIfDirty(prevDoc);
+        }
+        if (StudioSession.ANIMATOR.equals(StudioSession.active) && !StudioSession.ANIMATOR.equals(tab)) {
+            StudioAnimEditor.onLeaveTab();
+        }
+        StudioSession.active = tab;
+        if (StudioSession.PROFILER.equals(tab)) {
+            lastProfFetchMs = 0L;
+        } else if (StudioSession.ANIMATOR.equals(tab)) {
+            StudioAnimEditor.requestServerFiles();
+        } else if (!StudioSession.HOME.equals(tab) && !StudioSession.JOURNAL.equals(tab)) {
+            StudioSession.lastScriptTab = tab;
+        }
+        settings = false;
+    }
+
+    private void applyTabHScrollFromMouse(int mx) {
+        if (tabScrollMax <= 0f || tabHBarW <= 0) return;
+        int travel = Math.max(1, tabHBarW - tabHThumbW);
+        float frac = Math.max(0f, Math.min(1f, (mx - tabHGrab - tabHBarX) / (float) travel));
+        tabScrollTarget = frac * tabScrollMax;
+        tabScrollSmooth = tabScrollTarget;
+    }
+
+    private void applySidebarScrollFromMouse(int my) {
+        if (sidebarMaxScroll <= 0 || sbScrollTrackH <= 0) return;
+        int travel = Math.max(1, sbScrollTrackH - sbScrollThumbH);
+        float frac = Math.max(0f, Math.min(1f, (my - sbScrollGrab - sbScrollTrackY) / (float) travel));
+        sidebarScroll = Math.round(frac * sidebarMaxScroll);
+    }
+
     private void findNext(ScriptDocument doc) {
         String find = findField.value();
-        if (doc == null || find.isEmpty()) {
+        if (find.isEmpty()) {
+            return;
+        }
+        if (StudioSession.optFindAllTabs) {
+            List<ScriptDocument> all = openEditableDocs();
+            if (all.isEmpty()) {
+                ClientToasts.push(Messages.toast("studio.none"));
+                return;
+            }
+            int curIdx = doc == null ? 0 : Math.max(0, all.indexOf(doc));
+            // 1. Сначала ищем дальше в текущем файле
+            if (doc != null) {
+                List<int[]> curMatches = doc.findAllMatches(find, StudioSession.optMatchCase, StudioSession.optWholeWord);
+                for (int[] m : curMatches) {
+                    if (m[0] > doc.line || (m[0] == doc.line && m[1] >= doc.col)) {
+                        doc.move(m[0], m[1], false);
+                        doc.move(m[0], m[2], true);
+                        return;
+                    }
+                }
+            }
+            // 2. Переходим по остальным открытым вкладкам по кругу (включая начало текущего файла в конце)
+            for (int step = 1; step <= all.size(); step++) {
+                ScriptDocument cand = all.get((curIdx + step) % all.size());
+                List<int[]> cm = cand.findAllMatches(find, StudioSession.optMatchCase, StudioSession.optWholeWord);
+                if (!cm.isEmpty()) {
+                    if (cand != doc) switchToTab(cand.name);
+                    int[] m = cm.get(0);
+                    cand.move(m[0], m[1], false);
+                    cand.move(m[0], m[2], true);
+                    return;
+                }
+            }
+            ClientToasts.push(Messages.toast("studio.none"));
+            return;
+        }
+        if (doc == null) {
             return;
         }
         List<int[]> matches = doc.findAllMatches(find, StudioSession.optMatchCase, StudioSession.optWholeWord);
@@ -6675,7 +7207,44 @@ public class StudioScreen extends Screen {
 
     private void findPrev(ScriptDocument doc) {
         String find = findField.value();
-        if (doc == null || find.isEmpty()) {
+        if (find.isEmpty()) {
+            return;
+        }
+        if (StudioSession.optFindAllTabs) {
+            List<ScriptDocument> all = openEditableDocs();
+            if (all.isEmpty()) {
+                ClientToasts.push(Messages.toast("studio.none"));
+                return;
+            }
+            int curIdx = doc == null ? 0 : Math.max(0, all.indexOf(doc));
+            if (doc != null) {
+                List<int[]> curMatches = doc.findAllMatches(find, StudioSession.optMatchCase, StudioSession.optWholeWord);
+                int curLine = doc.anchorLine >= 0 ? Math.min(doc.anchorLine, doc.line) : doc.line;
+                int curCol = doc.anchorLine >= 0 && doc.anchorLine == doc.line ? Math.min(doc.anchorCol, doc.col) : doc.col;
+                for (int i = curMatches.size() - 1; i >= 0; i--) {
+                    int[] m = curMatches.get(i);
+                    if (m[0] < curLine || (m[0] == curLine && m[1] < curCol)) {
+                        doc.move(m[0], m[1], false);
+                        doc.move(m[0], m[2], true);
+                        return;
+                    }
+                }
+            }
+            for (int step = 1; step <= all.size(); step++) {
+                ScriptDocument cand = all.get((curIdx - step + all.size()) % all.size());
+                List<int[]> cm = cand.findAllMatches(find, StudioSession.optMatchCase, StudioSession.optWholeWord);
+                if (!cm.isEmpty()) {
+                    if (cand != doc) switchToTab(cand.name);
+                    int[] m = cm.get(cm.size() - 1);
+                    cand.move(m[0], m[1], false);
+                    cand.move(m[0], m[2], true);
+                    return;
+                }
+            }
+            ClientToasts.push(Messages.toast("studio.none"));
+            return;
+        }
+        if (doc == null) {
             return;
         }
         List<int[]> matches = doc.findAllMatches(find, StudioSession.optMatchCase, StudioSession.optWholeWord);
@@ -6700,9 +7269,14 @@ public class StudioScreen extends Screen {
     private void replaceOne(ScriptDocument doc) {
         String find = findField.value();
         String replace = replaceField.value();
-        if (doc == null || find.isEmpty()) {
+        if (find.isEmpty()) {
             return;
         }
+        if (doc == null && StudioSession.optFindAllTabs) {
+            findNext(null);
+            doc = script();
+        }
+        if (doc == null) return;
         if (doc.anchorLine >= 0 && !canModifyDocSpanLocally(doc, affectedFromLine(doc, 0), affectedToLine(doc, 0))) {
             return;
         }
@@ -6711,7 +7285,8 @@ public class StudioScreen extends Screen {
             return;
         }
         findNext(doc);
-        if (!canModifyDocSpanLocally(doc, affectedFromLine(doc, 0), affectedToLine(doc, 0))) {
+        doc = script();
+        if (doc == null || !canModifyDocSpanLocally(doc, affectedFromLine(doc, 0), affectedToLine(doc, 0))) {
             return;
         }
         doc.replaceCurrent(find, replace, StudioSession.optMatchCase, StudioSession.optWholeWord);
@@ -6720,11 +7295,53 @@ public class StudioScreen extends Screen {
     private void replaceAll(ScriptDocument doc) {
         String find = findField.value();
         String replace = replaceField.value();
-        if (doc == null || find.isEmpty()) {
+        if (find.isEmpty()) {
+            return;
+        }
+        UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
+        if (StudioSession.optFindAllTabs) {
+            int totalReplaced = 0;
+            int touchedTabs = 0;
+            int skippedLocked = 0;
+            for (ScriptDocument d : openEditableDocs()) {
+                if (StudioSession.findDocForeignLock(d, selfId, StudioExplorerPacket.PERM_EDIT) != null) {
+                    skippedLocked++;
+                    continue;
+                }
+                List<int[]> matches = d.findAllMatches(find, StudioSession.optMatchCase, StudioSession.optWholeWord);
+                if (matches.isEmpty()) continue;
+                boolean rangeBlocked = false;
+                for (int[] m : matches) {
+                    if (StudioSession.findForeignRangeLockInSpan(d, selfId, m[0], m[0]) != null) {
+                        rangeBlocked = true;
+                        break;
+                    }
+                }
+                if (rangeBlocked) {
+                    skippedLocked++;
+                    continue;
+                }
+                int c = d.replaceAll(find, replace, StudioSession.optMatchCase, StudioSession.optWholeWord);
+                if (c > 0) {
+                    totalReplaced += c;
+                    touchedTabs++;
+                }
+            }
+            if (totalReplaced == 0) {
+                ClientToasts.push(Messages.toast("studio.none"));
+            } else {
+                boolean isRu = "ru".equals(ClientUiSettings.language());
+                String extra = skippedLocked > 0 ? (isRu ? " (пропущено заблок.: " + skippedLocked + ")" : " (skipped locked: " + skippedLocked + ")") : "";
+                ClientToasts.push(isRu
+                        ? "&aЗаменено " + totalReplaced + " совп. в " + touchedTabs + " вкл." + extra
+                        : "&aReplaced " + totalReplaced + " matches across " + touchedTabs + " tabs" + extra);
+            }
+            return;
+        }
+        if (doc == null) {
             return;
         }
         List<int[]> matches = doc.findAllMatches(find, StudioSession.optMatchCase, StudioSession.optWholeWord);
-        UUID selfId = this.minecraft != null && this.minecraft.player != null ? this.minecraft.player.getUUID() : null;
         for (int[] m : matches) {
             StudioExplorerPacket.RangeLockInfo fk = StudioSession.findForeignRangeLockInSpan(doc, selfId, m[0], m[0]);
             if (fk != null) {
@@ -7073,10 +7690,20 @@ public class StudioScreen extends Screen {
             case "view" -> List.of(StudioSession.maximized ? Messages.get("studio.m.window") : Messages.get("studio.m.full"),
                     Messages.get("studio.journal"), Messages.get("studio.animator"),
                     Messages.get("studio.m.tools"), Messages.get("studio.m.gui_editor"));
-            case "reload" -> List.of(
-                    Messages.get("studio.m.reload_scripts"),
-                    Messages.get("studio.m.reload_resources"),
-                    Messages.get("studio.m.reload_config"));
+            case "reload" -> {
+                ScriptDocument cur = script();
+                if (cur != null && !cur.genericFile && !cur.isImage) {
+                    yield List.of(
+                            Messages.get("studio.m.reload_current"),
+                            Messages.get("studio.m.reload_scripts"),
+                            Messages.get("studio.m.reload_resources"),
+                            Messages.get("studio.m.reload_config"));
+                }
+                yield List.of(
+                        Messages.get("studio.m.reload_scripts"),
+                        Messages.get("studio.m.reload_resources"),
+                        Messages.get("studio.m.reload_config"));
+            }
             default -> List.of();
         };
     }
@@ -7148,6 +7775,9 @@ public class StudioScreen extends Screen {
                         openToolPanel(0);
                     }
                 } else if (index == 4 && script() != null && !script().genericFile && !script().isImage) {
+                    if (StudioSession.guiEditorMode) {
+                        StudioGuiEditor.flushIfDirty(script());
+                    }
                     StudioSession.guiEditorMode = !StudioSession.guiEditorMode;
                     if (StudioSession.guiEditorMode) {
                         StudioGuiEditor.reloadFromDocument(script());
@@ -7155,12 +7785,17 @@ public class StudioScreen extends Screen {
                 }
             }
             case "reload" -> {
-                if (index == 0) {
+                ScriptDocument cur = script();
+                boolean hasCur = cur != null && !cur.genericFile && !cur.isImage;
+                int eff = hasCur ? index : index + 1;
+                if (eff == 0 && cur != null) {
+                    reload(cur);
+                } else if (eff == 1) {
                     ModNetwork.sendToServer(new ScriptReloadPacket("$scripts"));
-                } else if (index == 1) {
+                } else if (eff == 2) {
                     StudioSession.resourcesDirty = false;
                     ModNetwork.sendToServer(new ScriptReloadPacket("$resources"));
-                } else if (index == 2) {
+                } else if (eff == 3) {
                     ModNetwork.sendToServer(new ScriptReloadPacket("$config"));
                 }
             }
@@ -7227,18 +7862,15 @@ public class StudioScreen extends Screen {
             }
             x += tabWidth(profLabel, false, false);
         }
-        for (String name : new ArrayList<>(StudioSession.docs.keySet())) {
-            if (x > limit - 70) {
-                break;
+        if (mx >= tabStripX && mx < tabStripX + tabStripW) {
+            for (DocTabHit dh : docTabHits) {
+                if (mx >= dh.x && mx < dh.x + dh.w) {
+                    if (mx >= dh.x + dh.w - 12 && mx < dh.x + dh.w) {
+                        return "x:" + dh.id;
+                    }
+                    return dh.id;
+                }
             }
-            int w = tabWidth(shortName(name), true, dirty(name));
-            if (mx >= x + w - 12 && mx < x + w) {
-                return "x:" + name;
-            }
-            if (mx >= x && mx < x + w) {
-                return name;
-            }
-            x += w;
         }
         return null;
     }
@@ -7436,6 +8068,10 @@ public class StudioScreen extends Screen {
         }
         if (hover(mx, my, setAutoX, setAutoY, 220, 14)) {
             ClientUiSettings.setAutoClose(!ClientUiSettings.autoClose());
+            return;
+        }
+        if (hover(mx, my, setAutoReloadX, setAutoReloadY, 220, 14)) {
+            ClientUiSettings.setAutoReloadOnSave(!ClientUiSettings.autoReloadOnSave());
             return;
         }
         if (hover(mx, my, setSbLeftX, setSbY, 58, 15)) {
@@ -8182,11 +8818,12 @@ public class StudioScreen extends Screen {
         histModalH = Math.min(ph - 32, Math.max(220, ph - 70));
         histModalX = px + (pw - histModalW) / 2;
         histModalY = py + (ph - histModalH) / 2;
-        g.fill(histModalX, histModalY, histModalX + histModalW, histModalY + histModalH, 0xFA131924);
-        border(g, histModalX, histModalY, histModalW, histModalH, ACCENT);
+        NanoVgEngine.nvgDropShadow(g, histModalX, histModalY, histModalW, histModalH, 7f, 9f, 3f, 0x88000000);
+        NanoVgEngine.nvgFillRoundedGradient(g, histModalX, histModalY, histModalW, histModalH, 7f, 0xFA141C2B, 0xFA0E1420, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, histModalX, histModalY, histModalW, histModalH, 7f, 1.1f, ACCENT, EDGE_HOT);
 
         // Шапка модалки
-        g.fill(histModalX + 1, histModalY + 1, histModalX + histModalW - 1, histModalY + 22, BAR);
+        NanoVgEngine.nvgFillRoundedSolid(g, histModalX + 1, histModalY + 1, histModalW - 2, 21, 6f, BAR);
         String title = StudioSession.historyRetentionDays > 0
                 ? Messages.get("studio.history.title", StudioSession.historyScript, StudioSession.historyRetentionDays)
                 : Messages.get("studio.history.title_forever", StudioSession.historyScript);
@@ -8194,8 +8831,8 @@ public class StudioScreen extends Screen {
         histCloseX = histModalX + histModalW - 18;
         histCloseY = histModalY + 4;
         boolean closeHot = hover(mx, my, histCloseX, histCloseY, 14, 14);
-        g.fill(histCloseX, histCloseY, histCloseX + 14, histCloseY + 14, closeHot ? 0xFF7F1D1D : ROW);
-        g.drawCenteredString(this.font, "x", histCloseX + 7, histCloseY + 3, TEXT);
+        NanoVgEngine.nvgFillRoundedSolid(g, histCloseX, histCloseY, 14, 14, 3.5f, closeHot ? 0xFF7F1D1D : ROW);
+        g.drawCenteredString(this.font, "×", histCloseX + 7, histCloseY + 3, TEXT);
 
         int contentY = histModalY + 25;
         int contentH = histModalH - 54;

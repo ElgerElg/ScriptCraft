@@ -4826,6 +4826,7 @@ public final class ScriptParser {
         int listHoverMs = 130;
         int listDelayMs = 0;
         float listAmp = 1.0f;
+        float listHoverAmp = 0f, listEnterAmp = 0f, listExitAmp = 0f, listIdleAmp = 0f;
         String listEase = "";
         Anchor anchor = Anchor.CENTER;
         while (idx < t.size()) {
@@ -5094,6 +5095,26 @@ public final class ScriptParser {
                     listAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
                     idx += 2;
                 }
+                case "hover_amp", "hover-amp", "hamp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: hover_amp <число>");
+                    listHoverAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "enter_amp", "enter-amp", "enamp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: enter_amp <число>");
+                    listEnterAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "exit_amp", "exit-amp", "examp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: exit_amp <число>");
+                    listExitAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "idle_amp", "idle-amp", "iamp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: idle_amp <число>");
+                    listIdleAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
                 case "anim_ease", "anim-ease", "easing" -> {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_ease ease_out|spring|smooth|bounce|linear");
                     listEase = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
@@ -5181,6 +5202,22 @@ public final class ScriptParser {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
             listTagSb.append("aa=").append(String.format(Locale.ROOT, "%.2f", listAmp));
         }
+        if (listHoverAmp > 0.01f) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("haa=").append(String.format(Locale.ROOT, "%.2f", listHoverAmp));
+        }
+        if (listEnterAmp > 0.01f) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("ena=").append(String.format(Locale.ROOT, "%.2f", listEnterAmp));
+        }
+        if (listExitAmp > 0.01f) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("exa=").append(String.format(Locale.ROOT, "%.2f", listExitAmp));
+        }
+        if (listIdleAmp > 0.01f) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("ida=").append(String.format(Locale.ROOT, "%.2f", listIdleAmp));
+        }
         if (!listEase.isEmpty() && !"ease_out".equals(listEase) && !"default".equals(listEase)) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
             listTagSb.append("ae=").append(listEase);
@@ -5202,12 +5239,14 @@ public final class ScriptParser {
         String packedHeader = com.scriptcraft.screen.ScreenMeta.pack(id, false, noScrollbar ? "noslider" : "", hidden, tooltip,
                 listExtra, header);
         if (!from.isEmpty()) {
-            if (nested.size() > 1) {
-                throw new ParseException("у list from одна строка-шаблон: row \"%loop-index%\"");
+            ParsedRowResult template;
+            if (nested.isEmpty()) {
+                template = new ParsedRowResult(new ListElement.Row("%loop-index% x%loop-value%", ""), "");
+            } else {
+                int firstEnd = blockEnd(nested, 0);
+                List<Line> tmplChildren = firstEnd > 1 ? nested.subList(1, firstEnd) : List.of();
+                template = parseRow(nested.get(0), tmplChildren);
             }
-            ParsedRowResult template = nested.isEmpty()
-                    ? new ParsedRowResult(new ListElement.Row("%loop-index% x%loop-value%", ""), "")
-                    : parseRow(nested.get(0));
             return new ParsedElement(id, new VariableListElement(
                     layout, packedHeader, horizontal, select, disabled, rowHeight, spacing, rowScale,
                     align, bgColor, borderColor, emptyText, columnWidths,
@@ -5222,10 +5261,9 @@ public final class ScriptParser {
                 int rowEnd = blockEnd(nested, i);
                 if (rowLine.indent() != base) {
                     error(rowLine, "неверный отступ");
-                } else if (rowEnd > i + 1) {
-                    error(nested.get(i + 1), "у строки списка нет вложенных строк");
                 } else {
-                    rows.add(parseRow(rowLine).row());
+                    List<Line> rowChildren = rowEnd > i + 1 ? nested.subList(i + 1, rowEnd) : List.of();
+                    rows.add(parseRow(rowLine, rowChildren).row());
                 }
                 i = rowEnd;
             }
@@ -5237,8 +5275,12 @@ public final class ScriptParser {
     private record ParsedRowResult(ListElement.Row row, String rawBarExpr) {
     }
 
-    private ParsedRowResult parseRow(Line line) throws ParseException {
-        List<Token> t = Tokenizer.tokenize(line.text());
+    private ParsedRowResult parseRow(Line line, List<Line> children) throws ParseException {
+        String rawRowText = line.text().strip();
+        if (rawRowText.endsWith(":")) {
+            rawRowText = rawRowText.substring(0, rawRowText.length() - 1).strip();
+        }
+        List<Token> t = Tokenizer.tokenize(rawRowText);
         String head = word(t, 0);
         if (head.equals("separator") || head.equals("divider")) {
             int idx = 1;
@@ -5656,12 +5698,19 @@ public final class ScriptParser {
             if (!rowExtraSb.isEmpty()) rowExtraSb.append(';');
             rowExtraSb.append("fsz=").append(rowFontSize);
         }
+        List<com.scriptcraft.screen.ListRowStyle.RowWidget> rowWidgets = new ArrayList<>();
+        if (children != null && !children.isEmpty()) {
+            for (Line child : children) {
+                rowWidgets.add(parseRowWidget(child));
+            }
+        }
         var rowStyle = new com.scriptcraft.screen.ListRowStyle(
                 midText, rowGrad, rowBorder, rowRadius, rowAccent, rowHoverCol,
                 rowTextAnim, rowTextSpeed, rowTextLoop,
                 new com.scriptcraft.screen.ListRowStyle.CellBox(lBox, lBg, lBrd, lRad, lPad, lCol, lAnim),
                 new com.scriptcraft.screen.ListRowStyle.CellBox(mBox, mBg, mBrd, mRad, mPad, mCol, mAnim),
-                new com.scriptcraft.screen.ListRowStyle.CellBox(rBox, rBg, rBrd, rRad, rPad, rCol, rAnim));
+                new com.scriptcraft.screen.ListRowStyle.CellBox(rBox, rBg, rBrd, rRad, rPad, rCol, rAnim),
+                rowWidgets);
         rowStyle.appendTags(rowExtraSb);
         String packedAct = com.scriptcraft.screen.ScreenMeta.pack("", keepOpen, "", false, "", rowExtraSb.toString(), action);
         String packedBtn = buttonRawAction.isEmpty() ? "" : com.scriptcraft.screen.ScreenMeta.pack("", keepOpen, "", false, buttonRawAction);
@@ -5670,6 +5719,139 @@ public final class ScriptParser {
                 badge, badgeColor, barProgress, barColor, buttonLabel, packedBtn,
                 customW, customH, align, state, rowColor, tooltip, packedAct);
         return new ParsedRowResult(row, rawBarExpr);
+    }
+
+    private com.scriptcraft.screen.ListRowStyle.RowWidget parseRowWidget(Line line) throws ParseException {
+        List<Token> t = Tokenizer.tokenize(line.text());
+        if (t.isEmpty()) {
+            throw new ParseException("пустой суб-элемент внутри row");
+        }
+        String rawKind = word(t, 0);
+        String kind = switch (rawKind) {
+            case "box", "rect", "panel" -> "box";
+            case "text", "label" -> "text";
+            case "image", "img", "icon", "texture" -> "image";
+            case "item", "slot" -> "item";
+            case "player", "skin" -> "player";
+            case "entity", "mob", "model" -> "entity";
+            case "bar", "progress" -> "bar";
+            default -> throw new ParseException("внутри row допустимы: box, text, image, item, player, entity, bar (получено '" + rawKind + "')");
+        };
+        int idx = 1;
+        String value = "";
+        int x = 4, y = 2;
+        int w = switch (kind) {
+            case "box" -> 48;
+            case "text" -> 80;
+            case "image", "item" -> 16;
+            case "player", "entity" -> 28;
+            case "bar" -> 50;
+            default -> 24;
+        };
+        int h = switch (kind) {
+            case "box" -> 14;
+            case "text" -> 12;
+            case "image", "item" -> 16;
+            case "player", "entity" -> 32;
+            case "bar" -> 6;
+            default -> 14;
+        };
+        int color = switch (kind) {
+            case "box" -> 0x661E293B;
+            case "bar" -> 0xFF38BDF8;
+            default -> 0xFFFFFFFF;
+        };
+        int border = switch (kind) {
+            case "box" -> 0x9938BDF8;
+            case "bar" -> 0xCC0B1120;
+            default -> 0;
+        };
+        int radius = kind.equals("box") ? 3 : (kind.equals("bar") ? 3 : 0);
+        float scale = 1.0f;
+        float spinSpeed = 0f;
+        boolean lookCursor = false;
+        String textAnim = "";
+
+        if (!kind.equals("box") && idx < t.size()) {
+            String nextW = word(t, idx);
+            if (t.get(idx).quoted() || (!nextW.equals("at") && !nextW.equals("size") && !nextW.equals("color")
+                    && !nextW.equals("bg") && !nextW.equals("background") && !nextW.equals("border")
+                    && !nextW.equals("radius") && !nextW.equals("scale") && !nextW.equals("spin")
+                    && !nextW.equals("look") && !nextW.equals("text_anim") && !nextW.equals("text-anim"))) {
+                value = t.get(idx).value();
+                idx++;
+            }
+        }
+        if (kind.equals("player") && value.isEmpty()) value = "%player%";
+        if (kind.equals("entity") && value.isEmpty()) value = "minecraft:zombie";
+        if (kind.equals("bar") && value.isEmpty()) value = "50/100";
+
+        while (idx < t.size()) {
+            String opt = word(t, idx);
+            switch (opt) {
+                case "at" -> {
+                    if (idx + 2 >= t.size()) throw new ParseException("нужно: at X Y");
+                    x = parseInt(t.get(idx + 1).value());
+                    y = parseInt(t.get(idx + 2).value());
+                    idx += 3;
+                }
+                case "size" -> {
+                    Matcher m = SIZE.matcher(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    if (!m.matches()) throw new ParseException("нужно: size WxH, например 32x32");
+                    w = Math.max(2, Math.min(1000, Integer.parseInt(m.group(1))));
+                    h = Math.max(2, Math.min(400, Integer.parseInt(m.group(2))));
+                    idx += 2;
+                }
+                case "color", "fill" -> {
+                    color = word(t, idx + 1).equals("none") ? 0 : parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "bg", "background" -> {
+                    int parsed = word(t, idx + 1).equals("none") ? 0 : parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    if (kind.equals("bar")) border = parsed;
+                    else color = parsed;
+                    idx += 2;
+                }
+                case "border", "outline" -> {
+                    border = word(t, idx + 1).equals("none") ? 0 : parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "radius", "round" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: radius <0..24>");
+                    radius = Math.max(0, Math.min(24, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "scale" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: scale <число>");
+                    scale = (float) Math.max(0.2, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "spin", "rotate_speed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: spin <град/сек>");
+                    spinSpeed = (float) Math.max(-720.0, Math.min(720.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "look" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: look cursor|none");
+                    String lm = word(t, idx + 1);
+                    lookCursor = lm.equals("cursor") || lm.equals("mouse") || lm.equals("true");
+                    idx += 2;
+                }
+                case "text_anim", "text-anim", "tanim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: text_anim <анимация>");
+                    textAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    idx += 2;
+                }
+                case "value", "text", "skin" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно значение после " + opt);
+                    value = t.get(idx + 1).value();
+                    idx += 2;
+                }
+                default -> throw new ParseException("у суб-элемента '" + kind + "' нет параметра '" + opt + "' (at, size, color, bg, border, radius, scale, spin, look, text_anim)");
+            }
+        }
+        return new com.scriptcraft.screen.ListRowStyle.RowWidget(
+                kind, x, y, w, h, value, color, border, radius, scale, spinSpeed, lookCursor, textAnim);
     }
 
     private record ParsedScreenRun(String action, int nextIdx) {
@@ -5824,6 +6006,10 @@ public final class ScriptParser {
             "hover_ms", "hover-ms", "anim_hover", "anim-hover",
             "anim_delay", "anim-delay", "delay_ms", "delay-ms",
             "anim_amp", "anim-amp", "anim_power", "amp",
+            "hover_amp", "hover-amp", "hamp",
+            "enter_amp", "enter-amp", "enamp",
+            "exit_amp", "exit-amp", "examp",
+            "idle_amp", "idle-amp", "iamp",
             "anim_ease", "anim-ease", "easing",
             "text_anim", "text-anim", "tanim",
             "text_speed", "text-speed", "tspeed",
@@ -6041,6 +6227,7 @@ public final class ScriptParser {
         int elHoverMs = 130;
         int elDelayMs = 0;
         float elAmp = 1.0f;
+        float elHoverAmp = 0f, elEnterAmp = 0f, elExitAmp = 0f, elIdleAmp = 0f;
         String elEase = "";
 
         // Параметры 3D-рендера сущности / игрока / скина
@@ -6689,6 +6876,26 @@ public final class ScriptParser {
                     elAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
                     idx += 2;
                 }
+                case "hover_amp", "hover-amp", "hamp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: hover_amp <число>");
+                    elHoverAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "enter_amp", "enter-amp", "enamp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: enter_amp <число>");
+                    elEnterAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "exit_amp", "exit-amp", "examp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: exit_amp <число>");
+                    elExitAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "idle_amp", "idle-amp", "iamp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: idle_amp <число>");
+                    elIdleAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
                 case "anim_ease", "anim-ease", "easing" -> {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_ease ease_out|spring|smooth|bounce|linear");
                     elEase = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
@@ -6868,6 +7075,22 @@ public final class ScriptParser {
         if (Math.abs(elAmp - 1.0f) >= 0.01f) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("aa=").append(String.format(Locale.ROOT, "%.2f", elAmp));
+        }
+        if (elHoverAmp > 0.01f) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("haa=").append(String.format(Locale.ROOT, "%.2f", elHoverAmp));
+        }
+        if (elEnterAmp > 0.01f) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ena=").append(String.format(Locale.ROOT, "%.2f", elEnterAmp));
+        }
+        if (elExitAmp > 0.01f) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("exa=").append(String.format(Locale.ROOT, "%.2f", elExitAmp));
+        }
+        if (elIdleAmp > 0.01f) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ida=").append(String.format(Locale.ROOT, "%.2f", elIdleAmp));
         }
         if (!elEase.isEmpty() && !"ease_out".equals(elEase) && !"default".equals(elEase)) {
             if (!extraTags.isEmpty()) extraTags.append(';');

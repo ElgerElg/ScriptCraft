@@ -49,6 +49,8 @@ public final class StudioSession {
     public static boolean optTexturePreview = true;
     public static boolean optMatchCase = false;
     public static boolean optWholeWord = false;
+    /** Поиск и замена сразу по всем открытым вкладкам студии. */
+    public static boolean optFindAllTabs = false;
     /** Плавающая панель «Найти и заменить / Синтаксис»: позиция и размер. */
     public static boolean toolPanelOpen = false;
     public static boolean toolPanelPlaced = false;
@@ -92,6 +94,8 @@ public final class StudioSession {
     public static String lastScriptTab;
     /** Состояние проводника scriptcraft/. */
     public static String explorerDir = "scripts";
+    /** Текущая папка в режиме сетки проводника (пусто = корень scripts + resources). */
+    public static String explorerGridDir = "";
     public static List<StudioExplorerPacket.Entry> explorerEntries = List.of();
     public static List<StudioExplorerPacket.ActiveEditor> activeEditors = List.of();
     public static List<StudioExplorerPacket.PeerPresence> explorerPeers = List.of();
@@ -143,6 +147,7 @@ public final class StudioSession {
         resourcesDirty = false;
         lastScriptTab = null;
         explorerDir = "scripts";
+        explorerGridDir = "";
         explorerEntries = List.of();
         activeEditors = List.of();
         explorerPeers = List.of();
@@ -208,6 +213,28 @@ public final class StudioSession {
         if (!opened) {
             opened = true;
             active = issues.isEmpty() ? HOME : JOURNAL;
+        }
+    }
+
+    /** Перемещает открытую вкладку документа на новую позицию {@code targetIndex} в {@link #docs}. */
+    public static void reorderDocTab(String tabId, int targetIndex) {
+        if (tabId == null || !docs.containsKey(tabId) || docs.size() <= 1) return;
+        List<Map.Entry<String, ScriptDocument>> entries = new ArrayList<>(docs.entrySet());
+        int curIdx = -1;
+        for (int i = 0; i < entries.size(); i++) {
+            if (entries.get(i).getKey().equals(tabId)) {
+                curIdx = i;
+                break;
+            }
+        }
+        if (curIdx < 0) return;
+        int dst = Math.max(0, Math.min(entries.size() - 1, targetIndex));
+        if (curIdx == dst) return;
+        Map.Entry<String, ScriptDocument> moved = entries.remove(curIdx);
+        entries.add(dst, moved);
+        docs.clear();
+        for (Map.Entry<String, ScriptDocument> e : entries) {
+            docs.put(e.getKey(), e.getValue());
         }
     }
 

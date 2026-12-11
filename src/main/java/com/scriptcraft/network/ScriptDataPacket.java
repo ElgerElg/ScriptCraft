@@ -124,17 +124,25 @@ public record ScriptDataPacket(String name, String text, long revision, int flag
         }
     }
 
-    public record Save(String name, String text, long revision, int partIndex, int partTotal) {
+    public record Save(String name, String text, long revision, int partIndex, int partTotal, boolean autoReload) {
         public Save(String name, String text, long revision) {
-            this(name, text, revision, 0, 1);
+            this(name, text, revision, 0, 1, true);
+        }
+
+        public Save(String name, String text, long revision, int partIndex, int partTotal) {
+            this(name, text, revision, partIndex, partTotal, true);
         }
 
         /** Безопасная отправка сохранения любого размера с клиента на сервер (режет на C2S-куски <= 20 КБ). */
         public static void sendToServerChunked(String name, String text, long revision) {
+            sendToServerChunked(name, text, revision, true);
+        }
+
+        public static void sendToServerChunked(String name, String text, long revision, boolean autoReload) {
             List<String> parts = ScriptPayload.splitUtf8(text, ScriptPayload.MAX_C2S_SLICE_BYTES);
             int total = parts.size();
             for (int i = 0; i < total; i++) {
-                ModNetwork.sendToServer(new Save(name, parts.get(i), revision, i, total));
+                ModNetwork.sendToServer(new Save(name, parts.get(i), revision, i, total, autoReload));
             }
         }
 
@@ -144,11 +152,17 @@ public record ScriptDataPacket(String name, String text, long revision, int flag
             buf.writeLong(packet.revision);
             buf.writeVarInt(packet.partIndex);
             buf.writeVarInt(packet.partTotal);
+            buf.writeBoolean(packet.autoReload);
         }
 
         public static Save decode(FriendlyByteBuf buf) {
-            return new Save(buf.readUtf(200), ScriptPayload.read(buf), buf.readLong(),
-                    buf.readVarInt(), buf.readVarInt());
+            String name = buf.readUtf(200);
+            String text = ScriptPayload.read(buf);
+            long rev = buf.readLong();
+            int idx = buf.readVarInt();
+            int total = buf.readVarInt();
+            boolean reload = !buf.isReadable() || buf.readBoolean();
+            return new Save(name, text, rev, idx, total, reload);
         }
 
         public static void handle(Save packet, Supplier<NetworkEvent.Context> ctx) {
@@ -190,6 +204,8 @@ public record ScriptDataPacket(String name, String text, long revision, int flag
                 }
                 if (ScriptPaths.isDisabled(packet.name)) {
                     Feedback.toPlayer(player, "studio.saved_disabled", packet.name);
+                } else if (!packet.autoReload) {
+                    Feedback.toPlayer(player, "studio.saved_no_reload", packet.name);
                 } else {
                     ScriptLoader.reloadOne(player.createCommandSourceStack(), packet.name);
                 }

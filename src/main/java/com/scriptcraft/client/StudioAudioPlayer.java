@@ -481,17 +481,23 @@ public final class StudioAudioPlayer {
     private static void drawBtn(GuiGraphics g, Font font, int x, int y, int w, int h, String label,
                                 boolean active, int mx, int my, int accent) {
         boolean hot = hover(mx, my, x, y, w, h);
-        g.fill(x, y, x + w, y + h, active ? 0xFF1F3248 : (hot ? 0xFF27344A : 0xFF1D2636));
-        border(g, x, y, w, h, active || hot ? accent : 0xFF2B364A);
+        float r = Math.min(4.5f, h * 0.35f);
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, r,
+                active ? 0xFF243A56 : (hot ? 0xFF22314A : 0xFF161F30),
+                active ? 0xFF1A2B42 : (hot ? 0xFF182438 : 0xFF101724), false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, r, 1.0f, active || hot ? accent : 0xFF2B364A, 0xFF2B364A);
         g.drawString(font, label, x + (w - font.width(label)) / 2, y + 5, active || hot ? accent : 0xFFE8EDF5, false);
     }
 
     private static void drawSlider(GuiGraphics g, int x, int y, int w, float norm, int color) {
-        g.fill(x, y + 2, x + w, y + 6, 0xFF253247);
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y + 2, w, 4, 2.0f, 0xFF253247);
         int fillW = Math.round(Math.max(0f, Math.min(1f, norm)) * w);
-        g.fill(x, y + 2, x + fillW, y + 6, color);
-        int kx = x + Math.min(w - 6, Math.max(0, fillW - 3));
-        g.fill(kx, y - 1, kx + 6, y + 9, 0xFFE8EDF5);
+        if (fillW > 1) {
+            NanoVgEngine.nvgFillRoundedSolid(g, x, y + 2, fillW, 4, 2.0f, color);
+        }
+        int kx = x + Math.min(w - 8, Math.max(0, fillW - 4));
+        NanoVgEngine.nvgDropShadow(g, kx, y, 8, 8, 4f, 3f, 1f, 0x66000000);
+        NanoVgEngine.nvgFillRoundedSolid(g, kx, y, 8, 8, 4f, 0xFFE8EDF5);
     }
 
     private static void border(GuiGraphics g, int x, int y, int w, int h, int c) {

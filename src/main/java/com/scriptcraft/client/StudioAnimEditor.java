@@ -3920,10 +3920,12 @@ public final class StudioAnimEditor {
     private static int drawBtn(GuiGraphics g, Font font, int mx, int my, int x, int y, int w, int h,
                                String label, String id, String tipText, boolean active, int accentCol) {
         boolean hot = hover(mx, my, x, y, w, h);
-        int bg = active ? 0xFF23344E : (hot ? ROW_HOT : ROW);
+        float r = Math.min(4.0f, h * 0.35f);
+        int bg1 = active ? 0xFF263B5A : (hot ? 0xFF213048 : 0xFF151E2E);
+        int bg2 = active ? 0xFF1B2B44 : (hot ? 0xFF172235 : 0xFF0F1622);
         int brd = active ? accentCol : (hot ? EDGE_HOT : EDGE);
-        g.fill(x, y, x + w, y + h, bg);
-        border(g, x, y, w, h, brd);
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, r, bg1, bg2, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, r, 1.0f, brd, EDGE);
         String s = trim(font, label, Math.max(6, w - 4));
         g.drawString(font, s, x + (w - font.width(s)) / 2, y + (h - 8) / 2,
                 active ? accentCol : (hot ? 0xFFFFFFFF : TEXT), false);

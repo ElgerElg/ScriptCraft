@@ -665,22 +665,24 @@ public final class ElementRenderer {
             fillRoundedSolid(g, x - 1, y - 1, w + 2, h + 2, radius + 1, mulAlpha(0x280B1220));
             fillRoundedSolid(g, x, y, w, h, radius, mulAlpha(0x440F172A));
         }
-        if (radius <= 0) {
-            if (color2 == 0) {
-                g.fill(x, y, x + w, y + h, color1);
-            } else if (!horiz) {
-                g.fillGradient(x, y, x + w, y + h, color1, color2);
+        if ((color1 >>> 24) > 0 || (color2 >>> 24) > 0) {
+            if (radius <= 0) {
+                if (color2 == 0) {
+                    g.fill(x, y, x + w, y + h, color1);
+                } else if (!horiz) {
+                    g.fillGradient(x, y, x + w, y + h, color1, color2);
+                } else {
+                    fillHorizontalGradient(g, x, y, w, h, color1, color2);
+                }
             } else {
-                fillHorizontalGradient(g, x, y, w, h, color1, color2);
+                fillRounded(g, x, y, w, h, radius, color1, color2, horiz);
             }
-        } else {
-            fillRounded(g, x, y, w, h, radius, color1, color2, horiz);
         }
         if (blur && w > 6 && h > 4) {
             int inset = Math.max(1, radius / 2);
             g.fill(x + inset, y + 1, x + w - inset, y + 2, mulAlpha(0x26FFFFFF));
         }
-        if (border != 0 && bw > 0) {
+        if ((border >>> 24) > 0 && bw > 0) {
             if (radius <= 0) {
                 g.fill(x, y, x + w, y + bw, border);
                 g.fill(x, y + h - bw, x + w, y + h, border);
@@ -2119,7 +2121,151 @@ public final class ElementRenderer {
             drawScaledRowString(g, font, listFont, listFontSize, midClipped, midBoxX + midPad, ry, rh, sc, mCol,
                     rowAnimKey + ":M", mAnim, baseRowTSpd, baseRowTLoop, listAmp);
         }
+
+        // 8. Произвольные вложенные суб-виджеты строки (box, text, image, item, player, entity, bar)
+        if (!rowStyle.widgets().isEmpty()) {
+            ItemStack wStack = renderRowWidgets(g, font, rowStyle.widgets(), listFont, listFontSize,
+                    rowAnimKey, baseRowTSpd, baseRowTLoop, listAmp, nano, disabled, rx, ry, rw, rh, mouseX, mouseY);
+            if (!wStack.isEmpty()) hoveredStack = wStack;
+        }
         return hoveredStack;
+    }
+
+    public static ItemStack renderRowWidgets(GuiGraphics g, Font font,
+                                             List<com.scriptcraft.screen.ListRowStyle.RowWidget> widgets,
+                                             String fontId, int fontSize, String rowAnimKey,
+                                             float textSpeed, boolean textLoop, float listAmp,
+                                             boolean nano, boolean disabled,
+                                             int rx, int ry, int rw, int rh, int mouseX, int mouseY) {
+        ItemStack hoveredStack = ItemStack.EMPTY;
+        int wIdx = 0;
+        for (var w : widgets) {
+            int wx = rx + w.x();
+            int wy = ry + w.y();
+            int ww = Math.max(2, w.w());
+            int wh = Math.max(2, w.h());
+            int col = w.color();
+            if (col != 0 && (col >>> 24) == 0) col |= 0xFF000000;
+            int brd = w.border();
+            if (brd != 0 && (brd >>> 24) == 0) brd |= 0xFF000000;
+            switch (w.kind()) {
+                case "box" -> {
+                    int bg = disabled ? 0x441F2430 : col;
+                    int b = disabled ? 0x66475569 : brd;
+                    float rad = Math.min(w.radius(), Math.min(ww, wh) * 0.5f);
+                    if (nano || rad > 0f) {
+                        if ((bg >>> 24) > 0) NanoVgEngine.nvgFillRoundedSolid(g, wx, wy, ww, wh, rad, bg);
+                        if ((b >>> 24) > 0) NanoVgEngine.nvgStrokeRoundedRect(g, wx, wy, ww, wh, rad, 1.0f, b, b);
+                    } else {
+                        if ((bg >>> 24) > 0) g.fill(wx, wy, wx + ww, wy + wh, bg);
+                        if ((b >>> 24) > 0) {
+                            g.fill(wx, wy, wx + ww, wy + 1, b);
+                            g.fill(wx, wy + wh - 1, wx + ww, wy + wh, b);
+                            g.fill(wx, wy, wx + 1, wy + wh, b);
+                            g.fill(wx + ww - 1, wy, wx + ww, wy + wh, b);
+                        }
+                    }
+                }
+                case "text" -> {
+                    String txt = codes(w.value());
+                    if (!txt.isEmpty()) {
+                        int tc = disabled ? 0xFF7A8191 : (col != 0 ? col : 0xFFFFFFFF);
+                        float sc = Math.max(0.25f, Math.min(4.0f, w.scale() <= 0f ? 1f : w.scale()));
+                        drawScaledRowString(g, font, fontId, fontSize, txt, wx, wy, wh, sc, tc,
+                                rowAnimKey + ":W" + wIdx, w.textAnim(), textSpeed, textLoop, listAmp);
+                    }
+                }
+                case "image" -> {
+                    if (!w.value().isEmpty()) {
+                        ResourceLocation tex = texture(w.value());
+                        if (tex != null) {
+                            setTint(disabled ? 0x88FFFFFF : (col != 0 ? col : 0xFFFFFFFF));
+                            g.blit(tex, wx, wy, ww, wh, 0f, 0f, ww, wh, ww, wh);
+                            resetTint();
+                        }
+                    }
+                }
+                case "item" -> {
+                    if (!w.value().isEmpty()) {
+                        ItemStack stack = cachedItemStack(w.value(), 1);
+                        if (!stack.isEmpty()) {
+                            int isz = Math.max(6, Math.min(ww, wh));
+                            int ix = wx + (ww - isz) / 2;
+                            int iy = wy + (wh - isz) / 2;
+                            if (inWorld3D) {
+                                renderItemInWorld3D(g, font, stack, ix, iy, isz, isz, false);
+                            } else {
+                                float itemSc = (isz / 16f) * Math.max(0.4f, Math.min(3f, w.scale() <= 0f ? 1f : w.scale()));
+                                g.pose().pushPose();
+                                g.pose().translate(ix, iy, 0f);
+                                g.pose().scale(itemSc, itemSc, 1f);
+                                g.renderItem(stack, 0, 0);
+                                g.pose().popPose();
+                            }
+                            if (mouseX >= wx && mouseX < wx + ww && mouseY >= wy && mouseY < wy + wh) {
+                                hoveredStack = stack;
+                            }
+                        }
+                    }
+                }
+                case "player", "entity" -> {
+                    boolean playerMode = "player".equals(w.kind());
+                    String target = w.value().isEmpty() ? (playerMode ? "%player%" : "minecraft:zombie") : w.value();
+                    boolean looksLikeSkin = playerMode && (target.contains("/") || target.contains(":") || target.startsWith("http"));
+                    float sc = w.scale() <= 0.01f ? 1.0f : w.scale();
+                    var entLayout = new Layout(wx, wy, ww, wh, com.scriptcraft.screen.Anchor.TOP_LEFT, 0xFFFFFFFF, 0);
+                    var ent = new com.scriptcraft.screen.EntityElement(
+                            entLayout, playerMode, looksLikeSkin ? "" : target, looksLikeSkin ? target : "",
+                            com.scriptcraft.screen.EntityElement.ModelStyle.AUTO, true,
+                            sc, 0f, 0f, 0f, w.spinSpeed(),
+                            w.lookCursor() ? com.scriptcraft.screen.EntityElement.LookMode.CURSOR : com.scriptcraft.screen.EntityElement.LookMode.NONE,
+                            0, 0, false, false, false, false, false, "", "", "");
+                    if (inWorld3D) {
+                        GuiEntityRenderer.render(g, ent, wx + ww + 64, wy + wh + 64, mouseX, mouseY);
+                    } else {
+                        g.pose().pushPose();
+                        g.pose().translate(0f, 0f, 65f);
+                        GuiEntityRenderer.render(g, ent, wx + ww + 64, wy + wh + 64, mouseX, mouseY);
+                        g.pose().popPose();
+                    }
+                }
+                case "bar" -> {
+                    float frac = parseWidgetBar(w.value());
+                    int bg = disabled ? 0x88141822 : (brd != 0 ? brd : 0xCC0B1120);
+                    int fc = disabled ? 0xFF525B6E : (col != 0 ? col : 0xFF38BDF8);
+                    float rad = Math.min(w.radius(), Math.min(ww, wh) * 0.5f);
+                    if (nano || rad > 0f) {
+                        NanoVgEngine.nvgFillRoundedSolid(g, wx, wy, ww, wh, rad, bg);
+                        int fw = Math.round(ww * frac);
+                        if (fw > 0) NanoVgEngine.nvgFillRoundedSolid(g, wx, wy, fw, wh, rad, fc);
+                    } else {
+                        g.fill(wx, wy, wx + ww, wy + wh, bg);
+                        int fw = Math.round(ww * frac);
+                        if (fw > 0) g.fill(wx, wy, wx + fw, wy + wh, fc);
+                    }
+                }
+            }
+            wIdx++;
+        }
+        return hoveredStack;
+    }
+
+    private static float parseWidgetBar(String raw) {
+        if (raw == null || raw.isBlank()) return 0.5f;
+        String s = raw.strip().replace("%", "");
+        try {
+            int slash = s.indexOf('/');
+            if (slash > 0) {
+                double v = Double.parseDouble(s.substring(0, slash).strip());
+                double m = Double.parseDouble(s.substring(slash + 1).strip());
+                return m > 0 ? (float) Math.max(0.0, Math.min(1.0, v / m)) : 0f;
+            }
+            double v = Double.parseDouble(s);
+            if (v > 1.0001) v /= 100.0;
+            return (float) Math.max(0.0, Math.min(1.0, v));
+        } catch (NumberFormatException ignored) {
+            return 0.5f;
+        }
     }
 
     private static void drawRowCellBox(GuiGraphics g, boolean nano, com.scriptcraft.screen.ListRowStyle.CellBox box,

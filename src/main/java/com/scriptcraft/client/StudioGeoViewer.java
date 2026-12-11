@@ -953,8 +953,10 @@ public final class StudioGeoViewer {
     private static void drawPill(GuiGraphics g, Font font, int x, int y, int w, String label,
                                  boolean active, int mx, int my, int accent) {
         boolean hot = hover(mx, my, x, y, w, 14);
-        g.fill(x, y, x + w, y + 14, active ? 0xFF1F3248 : (hot ? 0xFF27344A : 0xFF1A2232));
-        border(g, x, y, w, 14, active || hot ? accent : 0xFF2B364A);
+        int bg1 = active ? 0xFF243A56 : (hot ? 0xFF22314A : 0xFF161F30);
+        int bg2 = active ? 0xFF1A2B42 : (hot ? 0xFF182438 : 0xFF101724);
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, 14, 4.0f, bg1, bg2, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, 14, 4.0f, 1.0f, active || hot ? accent : 0xFF2B364A, 0xFF2B364A);
         String shown = trim(font, label, w - 4);
         g.drawString(font, shown, x + (w - font.width(shown)) / 2, y + 3, active || hot ? accent : 0xFFE8EDF5, false);
     }

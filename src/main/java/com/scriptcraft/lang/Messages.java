@@ -287,6 +287,7 @@ public final class Messages {
         add("studio.too_large", "&cFile %s is too large (max %d MB)", "&cФайл %s слишком большой (макс. %d МБ)");
         add("studio.save_failed", "&cSave failed: %s", "&cНе удалось сохранить: %s");
         add("studio.saved_disabled", "&eSaved %s (the script is disabled, so it was not reloaded)", "&eСохранено %s (скрипт выключен, поэтому не перезагружался)");
+        add("studio.saved_no_reload", "&aSaved %s &7(auto-reload is off)", "&aСохранено %s &7(авто-перезагрузка выкл.)");
         add("studio.reload_disabled", "&eScript %s is disabled", "&eСкрипт %s выключен");
         add("studio.denied", "&cThe studio needs operator level or the scriptcraft.studio permission", "&cСтудия доступна оператору или с правом scriptcraft.studio");
         add("studio.stale", "&eA newer copy of the script was kept", "&eОставлена более свежая копия скрипта");
@@ -296,6 +297,7 @@ public final class Messages {
         add("studio.m.search", "Search", "Поиск");
         add("studio.m.view", "View", "Вид");
         add("studio.m.reload", "Reload", "Перезагрузка");
+        add("studio.m.reload_current", "This script", "Этот скрипт");
         add("studio.m.reload_scripts", "All scripts", "Все скрипты");
         add("studio.m.reload_resources", "Resources", "Ресурсы");
         add("studio.m.reload_config", "Config", "Конфиг");
@@ -366,6 +368,7 @@ public final class Messages {
         add("studio.exp.peer_rename", "✎ %s renaming %s", "✎ %s переименовывает %s");
         add("studio.exp.peer_new", "+ %s creating in %s", "+ %s создаёт в %s");
         add("studio.set.profiler", "Show Profiler in Studio", "Показывать профайлер в студии");
+        add("studio.set.auto_reload", "Auto-reload on save", "Авто-перезагрузка");
         add("studio.set.editor_color", "Editor color", "Цвет редактора");
         add("studio.set.libs", "Libraries & Integrations", "Библиотеки и интеграции");
         add("studio.lib.loaded", "Loaded", "Загружена");
@@ -385,7 +388,7 @@ public final class Messages {
         add("studio.m.gui_editor", "Screen Builder (GUI)", "Редактор экранов (GUI)");
         add("studio.gui.btn", "❖ GUI", "❖ GUI");
         add("studio.gui.code_btn", "</> Code", "</> Код");
-        add("studio.animator", "Player Animation", "Анимация игрока");
+        add("studio.animator", "Animation", "Анимация");
         add("studio.anim.save", "Save", "Сохр.");
         add("studio.anim.tool.rot", "↻ Rotate", "↻ Поворот");
         add("studio.anim.tool.pos", "✥ Move", "✥ Сдвиг");
