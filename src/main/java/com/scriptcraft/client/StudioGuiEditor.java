@@ -784,7 +784,7 @@ public final class StudioGuiEditor {
         }
 
         int currentH() {
-            return collapsed ? 18 : h;
+            return collapsed ? 20 : h;
         }
     }
 
@@ -806,18 +806,19 @@ public final class StudioGuiEditor {
     private static final class LayerRowHit {
         final int x, y, w, h;
         final int nodeIndex;
-        final int eyeX, lockX, upX, downX;
+        final int dragX, badgeX, badgeW, eyeX, lockX;
 
-        LayerRowHit(int x, int y, int w, int h, int nodeIndex, int eyeX, int lockX, int upX, int downX) {
+        LayerRowHit(int x, int y, int w, int h, int nodeIndex, int dragX, int badgeX, int badgeW, int eyeX, int lockX) {
             this.x = x;
             this.y = y;
             this.w = w;
             this.h = h;
             this.nodeIndex = nodeIndex;
+            this.dragX = dragX;
+            this.badgeX = badgeX;
+            this.badgeW = badgeW;
             this.eyeX = eyeX;
             this.lockX = lockX;
-            this.upX = upX;
-            this.downX = downX;
         }
     }
 
@@ -826,6 +827,7 @@ public final class StudioGuiEditor {
         DOCK_MOVE,
         DOCK_RESIZE,
         LAYERS_HSCROLL,
+        LAYER_REORDER,
         CANVAS_PAN,
         MARQUEE,
         ROW_WIDGET_MOVE,
@@ -863,10 +865,22 @@ public final class StudioGuiEditor {
     private static int colorTarget = 0; // 0 = color, 1 = gradient/barBg/listBg, 2 = border/hoverColor/listBorder
     private static int selectedListRowIdx = 0;
 
+    // Состояние обновлённых 3 панелей (Elements / Layers / Properties)
+    private static String elementsSearch = "";
+    private static int elementsCatFilter = 0; // 0=All, 1=Basic, 2=Widgets, 3=Rich
+    private static boolean elementsScreenExpanded = false;
+    private static int inspectorTab = 0; // 0=Layout, 1=Style, 2=Anim, 3=Action
+    private static int animAccExpanded = 0; // bitmask: 0=hover, 1=enter, 2=exit, 3=idle, 4=text, 5=list
+    private static int layerDragNodeIdx = -1;
+    private static int layerDragInsertSlot = -1;
+    private static int layersListTopY = 0;
+    private static final int LAYERS_ROW_PITCH = 21;
+    private static final List<Integer> lastLayersPsOrder = new ArrayList<>();
+
     // Три плавающие панели
-    private static final FloatingDock paletteDock = new FloatingDock("palette", 150, 242);
-    private static final FloatingDock layersDock = new FloatingDock("layers", 184, 186);
-    private static final FloatingDock inspectorDock = new FloatingDock("inspector", 204, 344);
+    private static final FloatingDock paletteDock = new FloatingDock("palette", 168, 258);
+    private static final FloatingDock layersDock = new FloatingDock("layers", 186, 206);
+    private static final FloatingDock inspectorDock = new FloatingDock("inspector", 224, 352);
 
     // Ввод текста в инспекторе (полноценное поле с курсором, мышкой и выделением)
     private static String focusedField = null;
@@ -4899,9 +4913,9 @@ public final class StudioGuiEditor {
                 tr("Слои", "Layers"), "dock:layers",
                 tr("Показать / скрыть панель слоёв", "Toggle Layers panel"),
                 layersDock.open && !allPanelsHiddenTab) + 3;
-        cx = addTopBtn(g, font, mx, my, cx, by, font.width(tr("Инспектор", "Inspector")) + 10, 16,
-                tr("Инспектор", "Inspector"), "dock:inspector",
-                tr("Показать / скрыть инспектор свойств", "Toggle Property Inspector panel"),
+        cx = addTopBtn(g, font, mx, my, cx, by, font.width(tr("Свойства", "Properties")) + 10, 16,
+                tr("Свойства", "Properties"), "dock:inspector",
+                tr("Показать / скрыть панель свойств", "Toggle Properties panel"),
                 inspectorDock.open && !allPanelsHiddenTab) + 4;
 
         // Кнопки справа: [</> К коду] [⎘ Копия] [✔ В скрипт]
@@ -4965,175 +4979,345 @@ public final class StudioGuiEditor {
     }
 
     // =========================================================================
-    // 6. ПАНЕЛЬ 1: ПАЛИТРА ЭЛЕМЕНТОВ (+ Box, + Text, + Button, + Image, ...)
+    // 6. ПАНЕЛЬ 1: ELEMENTS (Поиск, категории BASIC / WIDGETS / RICH, настройки экрана)
     // =========================================================================
+
+    private static void drawDockCard(GuiGraphics g, int x, int y, int w, int h) {
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, 5.0f, 0xCC141C2B, 0xCC101724, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 5.0f, 1.0f, 0xFF233046, 0xFF233046);
+    }
+
+    private static void drawDockScrollbar(GuiGraphics g, int x, int y, int h, int scroll, int maxScroll, int viewH) {
+        if (maxScroll <= 0 || h <= 10) return;
+        int total = Math.max(1, viewH + maxScroll);
+        int thumbH = Math.max(14, (h * viewH) / total);
+        int thumbY = y + ((h - thumbH) * scroll) / maxScroll;
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y, 3, h, 1.5f, 0x44090D16);
+        NanoVgEngine.nvgFillRoundedSolid(g, x, thumbY, 3, thumbH, 1.5f, 0xAA38BDF8);
+    }
+
+    private static int layerBadgeColor(int layer) {
+        if (layer <= 0) return 0xFF334155;
+        return switch (layer) {
+            case 1 -> 0xFF1D9BF0;
+            case 2 -> 0xFF8B5CF6;
+            case 3 -> 0xFF22C55E;
+            case 4 -> 0xFFF59E0B;
+            default -> switch ((layer - 5) % 3) {
+                case 0 -> 0xFFEC4899;
+                case 1 -> 0xFF06B6D4;
+                default -> 0xFFEF4444;
+            };
+        };
+    }
+
+    /** Компактная векторная мини-иконка 10×10 для каждого типа UI-элемента. */
+    private static void drawNodeTypeIcon(GuiGraphics g, Font font, String kind, int x, int y, int col) {
+        switch (kind) {
+            case "box" -> {
+                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 2, 8, 6, 1.8f, 1.0f, col, col);
+            }
+            case "text" -> {
+                g.drawString(font, "T", x + 2, y + 1, col, false);
+            }
+            case "button" -> {
+                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 2, 8, 6, 3.0f, 1.0f, col, col);
+                g.fill(x + 3, y + 5, x + 7, y + 6, col);
+            }
+            case "image" -> {
+                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 1, 8, 8, 1.5f, 1.0f, col, col);
+                g.fill(x + 3, y + 3, x + 4, y + 4, col);
+                g.fill(x + 2, y + 7, x + 8, y + 8, col);
+                g.fill(x + 4, y + 5, x + 7, y + 7, col);
+            }
+            case "input" -> {
+                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 2, 8, 6, 1.5f, 1.0f, col, col);
+                g.fill(x + 4, y + 3, x + 5, y + 7, col);
+            }
+            case "slider" -> {
+                g.fill(x + 1, y + 3, x + 9, y + 4, col);
+                g.fill(x + 3, y + 2, x + 5, y + 5, col);
+                g.fill(x + 1, y + 7, x + 9, y + 8, col);
+                g.fill(x + 6, y + 6, x + 8, y + 9, col);
+            }
+            case "toggle" -> {
+                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 2, 8, 6, 3.0f, 1.0f, col, col);
+                NanoVgEngine.nvgFillCircle(g, x + 6.5f, y + 5.0f, 1.8f, col, col);
+            }
+            case "bar" -> {
+                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 3, 8, 5, 2.0f, 1.0f, col, col);
+                g.fill(x + 2, y + 4, x + 6, y + 7, col);
+            }
+            case "slot" -> {
+                g.fill(x + 1, y + 1, x + 4, y + 2, col);
+                g.fill(x + 6, y + 1, x + 9, y + 2, col);
+                g.fill(x + 1, y + 8, x + 4, y + 9, col);
+                g.fill(x + 6, y + 8, x + 9, y + 9, col);
+                g.fill(x + 1, y + 2, x + 2, y + 4, col);
+                g.fill(x + 1, y + 6, x + 2, y + 8, col);
+                g.fill(x + 8, y + 2, x + 9, y + 4, col);
+                g.fill(x + 8, y + 6, x + 9, y + 8, col);
+            }
+            case "list" -> {
+                for (int r = 0; r < 3; r++) {
+                    int ly = y + 2 + r * 3;
+                    g.fill(x + 1, ly, x + 2, ly + 1, col);
+                    g.fill(x + 4, ly, x + 9, ly + 1, col);
+                }
+            }
+            case "player" -> {
+                NanoVgEngine.nvgStrokeRoundedRect(g, x + 2, y + 1, 6, 4, 1.0f, 1.0f, col, col);
+                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 6, 8, 3, 1.0f, 1.0f, col, col);
+            }
+            case "entity" -> {
+                g.drawString(font, "◈", x + 2, y + 1, col, false);
+            }
+            default -> g.drawString(font, "•", x + 3, y + 1, col, false);
+        }
+    }
 
     private static void renderPaletteDock(GuiGraphics g, Font font, int mx, int my) {
         int x = paletteDock.x, y = paletteDock.y, w = paletteDock.w, h = paletteDock.currentH();
-        drawDockFrame(g, font, paletteDock, tr("❖ Элементы", "❖ Elements"), mx, my, paletteHits);
+        ParsedScreenBlock scr = activeScreen();
+        String modeTag = scr == null ? null : (scr.isWorldScreen ? "3D" : (scr.isHud ? "HUD" : "GUI"));
+        drawDockFrame(g, font, paletteDock, tr("❖ ЭЛЕМЕНТЫ", "❖ ELEMENTS"), modeTag, ACCENT, mx, my, paletteHits);
         if (paletteDock.collapsed) return;
 
-        ParsedScreenBlock scr = activeScreen();
-        int ix = x + 6;
-        int iw = w - 12;
-        int cy = y + 22;
+        int ix = x + 7;
+        int iw = w - 14;
+        int topY = y + 23;
+        int viewH = Math.max(24, y + h - topY - 4);
 
-        // ID экрана / HUD / 3D, тип блока (GUI / HUD / 3D) и цель
-        if (scr != null) {
-            int mThird = (iw - 6) / 3;
-            drawDockBtn(g, font, mx, my, ix, cy, mThird, 13, "GUI", "scr:mode_gui",
-                    tr("Режим интерактивного окна: open screen \"id\" to player:", "Interactive window mode: open screen"),
-                    !scr.isHud && !scr.isWorldScreen, paletteHits);
-            drawDockBtn(g, font, mx, my, ix + mThird + 3, cy, mThird, 13, "HUD", "scr:mode_hud",
-                    tr("Режим игрового оверлея: create hud \"id\" for player:", "In-game HUD overlay mode: create hud"),
-                    scr.isHud && !scr.isWorldScreen, paletteHits);
-            drawDockBtn(g, font, mx, my, ix + (mThird + 3) * 2, cy, iw - (mThird + 3) * 2, 13, "3D", "scr:mode_world",
-                    tr("Режим мирового 3D-экрана в пространстве: create world screen \"id\" at ...:", "In-world 3D screen mode: create world screen"),
-                    scr.isWorldScreen, paletteHits);
-            cy += 16;
-            g.drawString(font, scr.isWorldScreen ? "3D ID:" : (scr.isHud ? "HUD ID:" : tr("ID экр.:", "Scr ID:")), ix, cy + 3, MUTED, false);
-            cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "scr_title", scr.title, paletteHits) + 3;
-            if (scr.isWorldScreen) {
-                g.drawString(font, tr("Поз.:", "Pos:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "ws_pos", scr.worldPosClause, paletteHits) + 3;
-            } else {
-                g.drawString(font, tr("Цель:", "Target:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 40, cy, iw - 40, "scr_target", scr.targetClause, paletteHits) + 3;
-            }
-            int sHalf = (iw - 4) / 2;
-            drawDockBtn(g, font, mx, my, ix, cy, sHalf, 13,
-                    tr("🎬 Аним. экр.", "🎬 Scr Anims"), "scr:focus_props",
-                    tr("Открыть настройки и анимации всего экрана целиком в Инспекторе", "Open whole-screen properties & animations in Inspector"),
-                    selectedNode() == null, paletteHits);
-            if (!scr.isWorldScreen) {
-                drawDockBtn(g, font, mx, my, ix + sHalf + 4, cy, iw - sHalf - 4, 13,
-                        tr("⧉ Клон в 3D", "⧉ Clone 3D"), "scr:clone_to_3d",
-                        tr("Воссоздать этот экран со всеми элементами и кнопками как мировой 3D-экран", "Clone this screen with all elements & interactions as a 3D world screen"),
-                        false, paletteHits);
-            } else {
-                drawDockBtn(g, font, mx, my, ix + sHalf + 4, cy, iw - sHalf - 4, 13,
-                        scr.worldDoubleSided ? tr("2 стор.: ВКЛ", "2-Side: ON") : tr("2 стор.: ВЫКЛ", "2-Side: OFF"),
-                        "ws:toggle_double",
-                        tr("Отрисовывать 3D-экран с обеих сторон", "Render 3D world screen on both sides"),
-                        scr.worldDoubleSided, paletteHits);
-            }
-            cy += 16;
-            if (!scr.isHud && !scr.isWorldScreen) {
-                drawDockBtn(g, font, mx, my, ix, cy, iw, 13,
-                        scr.dimBackground ? tr("Затемн. фона: ВКЛ", "BG Dimming: ON") : tr("Затемн. фона: ВЫКЛ", "BG Dimming: OFF"),
-                        "scr:toggle_dim",
-                        tr("Включить / выключить затемнение экрана позади меню (по умолчанию ВКЛ)", "Toggle screen background darkening behind GUI (default ON)"),
-                        scr.dimBackground, paletteHits);
-                cy += 15;
-            }
-            if (!scr.isWorldScreen) {
-                int vLeft = (iw * 62) / 100;
-                String vLbl = switch (scr.vanillaReplace) {
-                    case "pause" -> "ESC";
-                    case "chat" -> "Chat";
-                    case "inventory" -> "Inv";
-                    case "tab" -> "TAB";
-                    default -> tr("Нет", "None");
-                };
-                drawDockBtn(g, font, mx, my, ix, cy, vLeft, 13,
-                        tr("Замена: ", "Replace: ") + vLbl, "scr:vanilla_cycle",
-                        tr("Привязать этот экран/HUD к замене ванильного UI: ESC, Chat, Inventory или TAB", "Bind this screen/HUD to replace a vanilla UI: ESC, Chat, Inventory, or TAB"),
-                        !scr.vanillaReplace.isEmpty(), paletteHits);
-                drawDockBtn(g, font, mx, my, ix + vLeft + 3, cy, iw - vLeft - 3, 13,
-                        tr("+ Шаблон", "+ Preset"), "scr:vanilla_preset",
-                        tr("Создать готовый шаблон замены ванильного экрана/TAB (ESC/Chat/TAB/Inv)", "Create a ready-made vanilla replacement preset (ESC/Chat/TAB/Inv)"),
-                        false, paletteHits);
-                cy += 15;
-            }
-        }
+        // 1. Строка поиска + кнопка фильтра категории (прямо под шапкой, как на концепте)
+        int filterBtnW = 16;
+        int searchW = iw - filterBtnW - 3;
+        drawSearchField(g, font, mx, my, ix, topY, searchW, "el_search", elementsSearch,
+                tr("Поиск...", "Search..."), paletteHits);
 
-        g.fill(ix, cy, ix + iw, cy + 1, EDGE);
-        cy += 4;
-        g.drawString(font, tr("Добавить элемент:", "Add element:"), ix, cy, GOLD, false);
-        cy += 11;
-
-        String[][] types = {
-                {"box", "+ Box", tr("Прямоугольная панель / карточка (градиент, рамка, скругление, blur)", "Box / card panel")},
-                {"text", "+ Text", tr("Текстовая надпись", "Text label")},
-                {"button", "+ Button", tr("Интерактивная кнопка", "Interactive button")},
-                {"image", "+ Image", tr("Картинка / спрайт из текстур", "Texture image / sprite")},
-                {"player", "+ Player", tr("3D-игрок со скином (по нику, ссылке или из ресурсов), оверлеем и автоподбором Алекс/Стив", "3D Player / custom skin render")},
-                {"entity", "+ Entity", tr("3D-рендер любой сущности / моба с размером, вращением и слежением взгляда", "3D Entity / Mob render")},
-                {"list", "+ List", tr("Продвинутый список (высота строк, разделители, тултипы, иконки, выравнивание)", "Rich scrollable list")},
-                {"slot", "+ Slot", tr("Слот с предметом / иконкой", "Item or icon slot")},
-                {"bar", "+ Bar", tr("Полоса прогресса / здоровья", "Progress bar")},
-                {"input", "+ Input", tr("Поле ввода текста", "Text input field")},
-                {"slider", "+ Slider", tr("Ползунок выбора числа", "Numeric slider")},
-                {"toggle", "+ Toggle", tr("Чекбокс / переключатель", "Toggle switch")}
+        String filtLbl = switch (elementsCatFilter) {
+            case 1 -> "B";
+            case 2 -> "W";
+            case 3 -> "R";
+            default -> (!elementsSearch.isEmpty() ? "×" : "⛛");
         };
-        int colW = (iw - 4) / 2;
-        for (int i = 0; i < types.length; i++) {
-            int bx = (i % 2 == 0) ? ix : ix + colW + 4;
-            int by = cy + (i / 2) * 17;
-            drawDockBtn(g, font, mx, my, bx, by, colW, 15, types[i][1], "add:" + types[i][0], types[i][2], false, paletteHits);
-        }
-        cy += (types.length / 2) * 17 + 4;
+        String filtTip = !elementsSearch.isEmpty()
+                ? tr("Очистить поиск", "Clear search")
+                : tr("Фильтр категории: Все / Базовые / Виджеты / Сложные", "Filter category: All / Basic / Widgets / Rich");
+        drawDockBtn(g, font, mx, my, ix + searchW + 3, topY, filterBtnW, 15, filtLbl,
+                !elementsSearch.isEmpty() ? "el:clear_search" : "el:cycle_cat", filtTip,
+                elementsCatFilter != 0 || !elementsSearch.isEmpty(), paletteHits);
 
-        g.fill(ix, cy, ix + iw, cy + 1, EDGE);
-        cy += 4;
-        int half = (iw - 4) / 2;
-        drawDockBtn(g, font, mx, my, ix, cy, half, 15, tr("⧉ Дубл.", "⧉ Dupl"), "node:dup",
-                tr("Дублировать выбранный элемент (Ctrl+D)", "Duplicate selected element (Ctrl+D)"), false, paletteHits);
-        drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 15, tr("🗑 Удал.", "🗑 Del"), "node:del",
-                tr("Удалить выбранный элемент (Delete)", "Delete selected element (Delete)"), false, paletteHits);
-        cy += 17;
-        drawDockBtn(g, font, mx, my, ix, cy, half, 15, tr("⎘ Копир.", "⎘ Copy"), "node:copy",
-                tr("Копировать выделенные элементы (Ctrl+C)", "Copy selected elements (Ctrl+C)"), false, paletteHits);
-        drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 15, tr("📋 Встав.", "📋 Paste"), "node:paste",
-                tr("Вставить скопированные элементы (Ctrl+V, работает между скриптами)", "Paste copied elements (Ctrl+V, works across scripts)"), false, paletteHits);
-        cy += 17;
-        drawDockBtn(g, font, mx, my, ix, cy, half, 15, "↶ Undo", "edit:undo",
-                tr("Отменить действие на холсте (Ctrl+Z)", "Undo canvas edit (Ctrl+Z)"), false, paletteHits);
-        drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 15, "↷ Redo", "edit:redo",
-                tr("Вернуть действие на холсте (Ctrl+Y)", "Redo canvas edit (Ctrl+Y)"), false, paletteHits);
+        int scrollAreaTop = topY + 19;
+        int scrollAreaH = Math.max(20, y + h - scrollAreaTop - 4);
+        g.enableScissor(x + 2, scrollAreaTop, x + w - 2, y + h - 3);
+        int cy = scrollAreaTop + 1 - paletteDock.scroll;
+
+        // 2. Категоризированные 2-колоночные икон-тайлы (BASIC / WIDGETS / RICH)
+        String q = elementsSearch == null ? "" : elementsSearch.strip().toLowerCase(Locale.ROOT);
+        String[][][] groups = {
+                { // BASIC (cat 1)
+                        {"box", "Box", tr("Прямоугольная панель / карточка (градиент, рамка, скругление, blur)", "Box / card panel"), "panel rect card панель блок рамка"},
+                        {"text", "Text", tr("Текстовая надпись", "Text label"), "label string надпись текст"},
+                        {"button", "Button", tr("Интерактивная кнопка", "Interactive button"), "btn click кнопка"},
+                        {"image", "Image", tr("Картинка / спрайт из текстур", "Texture image / sprite"), "img png sprite картинка текстура"}
+                },
+                { // WIDGETS (cat 2)
+                        {"input", "Input", tr("Поле ввода текста", "Text input field"), "field textbox ввод поле"},
+                        {"slider", "Slider", tr("Ползунок выбора числа", "Numeric slider"), "range ползунок слайдер"},
+                        {"toggle", "Toggle", tr("Чекбокс / переключатель", "Toggle switch"), "checkbox switch тумблер чекбокс"},
+                        {"bar", "Bar", tr("Полоса прогресса / здоровья", "Progress bar"), "progress hp health полоса бар"},
+                        {"slot", "Slot", tr("Слот с предметом / иконкой", "Item or icon slot"), "item inventory слот предмет"}
+                },
+                { // RICH (cat 3)
+                        {"list", "List", tr("Продвинутый список со строками, боксами и 3D-виджетами", "Rich scrollable list"), "rows scroll список таблица"},
+                        {"player", "3D Player", tr("3D-игрок со скином (по нику, URL или из ресурсов)", "3D Player / skin render"), "skin avatar игрок скин 3d"},
+                        {"entity", "3D Entity", tr("3D-рендер сущности / моба с вращением и взглядом", "3D Entity / Mob render"), "mob model моб сущность 3d"}
+                }
+        };
+        String[] catHeaders = {
+                tr("БАЗОВЫЕ", "BASIC"),
+                tr("ВИДЖЕТЫ", "WIDGETS"),
+                tr("СЛОЖНЫЕ", "RICH")
+        };
+
+        int colW = (iw - 5) / 2;
+        int matchedTotal = 0;
+        for (int gi = 0; gi < groups.length; gi++) {
+            if (elementsCatFilter != 0 && elementsCatFilter != gi + 1) continue;
+            List<String[]> visible = new ArrayList<>();
+            for (String[] item : groups[gi]) {
+                if (q.isEmpty() || item[0].contains(q) || item[1].toLowerCase(Locale.ROOT).contains(q) || item[3].contains(q)) {
+                    visible.add(item);
+                }
+            }
+            if (visible.isEmpty()) continue;
+            matchedTotal += visible.size();
+
+            g.drawString(font, catHeaders[gi], ix + 1, cy, 0xFF6B7B94, false);
+            cy += 11;
+
+            for (int i = 0; i < visible.size(); i++) {
+                String[] it = visible.get(i);
+                int col = i % 2;
+                int tx = col == 0 ? ix : ix + colW + 5;
+                int ty = cy + (i / 2) * 20;
+                boolean hot = hover(mx, my, tx, ty, colW, 17);
+                int bg1 = hot ? 0xFF1A2C47 : 0xFF141C2B;
+                int bg2 = hot ? 0xFF132238 : 0xFF0F1623;
+                int brd = hot ? ACCENT : 0xFF233046;
+                NanoVgEngine.nvgFillRoundedGradient(g, tx, ty, colW, 17, 4.5f, bg1, bg2, false);
+                NanoVgEngine.nvgStrokeRoundedRect(g, tx, ty, colW, 17, 4.5f, hot ? 1.15f : 1.0f, brd, brd);
+                drawNodeTypeIcon(g, font, it[0], tx + 4, ty + 3, hot ? ACCENT : 0xFF9FB0C8);
+                String lbl = trimWidth(font, it[1], Math.max(16, colW - 18));
+                g.drawString(font, lbl, tx + 16, ty + 5, hot ? 0xFFF2F6FC : TEXT, false);
+                if (hot) {
+                    hoverTip = it[2];
+                    hoverTipX = mx + 8;
+                    hoverTipY = my + 16;
+                }
+                paletteHits.add(new HitBtn(tx, ty, colW, 17, "add:" + it[0], it[2]));
+            }
+            int rows = (visible.size() + 1) / 2;
+            cy += rows * 20 + 4;
+        }
+        if (matchedTotal == 0) {
+            g.drawCenteredString(font, tr("Ничего не найдено", "No elements found"), ix + iw / 2, cy + 6, MUTED);
+            cy += 22;
+        }
+
+        // 3. Компактный блок: Экран (GUI/HUD/3D + раскрытие настроек) и буфер (Copy/Paste/Undo/Redo)
+        g.fill(ix, cy, ix + iw, cy + 1, 0x88233046);
+        cy += 5;
+
+        if (scr != null) {
+            int setBtnW = 18;
+            int modeAreaW = iw - setBtnW - 3;
+            int mThird = (modeAreaW - 4) / 3;
+            drawDockBtn(g, font, mx, my, ix, cy, mThird, 14, "GUI", "scr:mode_gui",
+                    tr("Режим окна: open screen", "Interactive window: open screen"), !scr.isHud && !scr.isWorldScreen, paletteHits);
+            drawDockBtn(g, font, mx, my, ix + mThird + 2, cy, mThird, 14, "HUD", "scr:mode_hud",
+                    tr("Режим HUD-оверлея: create hud", "HUD overlay: create hud"), scr.isHud && !scr.isWorldScreen, paletteHits);
+            drawDockBtn(g, font, mx, my, ix + (mThird + 2) * 2, cy, modeAreaW - (mThird + 2) * 2, 14, "3D", "scr:mode_world",
+                    tr("Режим мирового 3D-экрана", "3D world screen"), scr.isWorldScreen, paletteHits);
+            drawDockBtn(g, font, mx, my, ix + iw - setBtnW, cy, setBtnW, 14, elementsScreenExpanded ? "▾" : "⚙", "el:toggle_scr",
+                    tr("Показать / скрыть настройки экрана (ID, цель, затемнение, замена UI)", "Expand / collapse screen settings"),
+                    elementsScreenExpanded, paletteHits);
+            cy += 17;
+
+            if (elementsScreenExpanded) {
+                int cardTop = cy;
+                int cardH = (!scr.isWorldScreen ? (scr.isHud ? 78 : 94) : 64);
+                drawDockCard(g, ix, cardTop, iw, cardH);
+                int cx = ix + 5;
+                int cw = iw - 10;
+                cy += 5;
+                g.drawString(font, scr.isWorldScreen ? "3D:" : (scr.isHud ? "HUD:" : "ID:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 28, cy, cw - 28, "scr_title", scr.title, paletteHits) + 3;
+                if (scr.isWorldScreen) {
+                    g.drawString(font, tr("Поз:", "Pos:"), cx, cy + 3, MUTED, false);
+                    cy = drawField(g, font, mx, my, cx + 28, cy, cw - 28, "ws_pos", scr.worldPosClause, paletteHits) + 3;
+                } else {
+                    g.drawString(font, tr("Цель:", "Trg:"), cx, cy + 3, MUTED, false);
+                    cy = drawField(g, font, mx, my, cx + 28, cy, cw - 28, "scr_target", scr.targetClause, paletteHits) + 3;
+                }
+                int sHalf = (cw - 3) / 2;
+                drawDockBtn(g, font, mx, my, cx, cy, sHalf, 13, tr("🎬 Аним.", "🎬 Anims"), "scr:focus_props",
+                        tr("Свойства и анимации всего экрана в Свойствах", "Open whole-screen animations in Properties"),
+                        selectedNode() == null, paletteHits);
+                if (!scr.isWorldScreen) {
+                    drawDockBtn(g, font, mx, my, cx + sHalf + 3, cy, cw - sHalf - 3, 13, tr("⧉ В 3D", "⧉ To 3D"), "scr:clone_to_3d",
+                            tr("Воссоздать этот экран как 3D-экран", "Clone as 3D world screen"), false, paletteHits);
+                } else {
+                    drawDockBtn(g, font, mx, my, cx + sHalf + 3, cy, cw - sHalf - 3, 13,
+                            scr.worldDoubleSided ? tr("2 стор: ВКЛ", "2-Side: ON") : tr("2 стор: ВЫКЛ", "2-Side: OFF"),
+                            "ws:toggle_double", tr("Двусторонний рендер 3D-экрана", "Render 3D screen on both sides"),
+                            scr.worldDoubleSided, paletteHits);
+                }
+                cy += 16;
+                if (!scr.isHud && !scr.isWorldScreen) {
+                    drawDockBtn(g, font, mx, my, cx, cy, cw, 13,
+                            scr.dimBackground ? tr("Затемнение: ВКЛ", "BG Dim: ON") : tr("Затемнение: ВЫКЛ", "BG Dim: OFF"),
+                            "scr:toggle_dim", tr("Затемнение позади меню", "Toggle background dim"), scr.dimBackground, paletteHits);
+                    cy += 15;
+                }
+                if (!scr.isWorldScreen) {
+                    int vLeft = (cw * 60) / 100;
+                    String vLbl = switch (scr.vanillaReplace) {
+                        case "pause" -> "ESC";
+                        case "chat" -> "Chat";
+                        case "inventory" -> "Inv";
+                        case "tab" -> "TAB";
+                        default -> tr("Нет", "None");
+                    };
+                    drawDockBtn(g, font, mx, my, cx, cy, vLeft, 13, tr("Зам.: ", "Repl: ") + vLbl, "scr:vanilla_cycle",
+                            tr("Замена ванильного UI (ESC / Chat / Inv / TAB)", "Bind vanilla UI replacement"),
+                            !scr.vanillaReplace.isEmpty(), paletteHits);
+                    drawDockBtn(g, font, mx, my, cx + vLeft + 3, cy, cw - vLeft - 3, 13, tr("+Шаб", "+Pre"), "scr:vanilla_preset",
+                            tr("Создать шаблон замены ванильного UI", "Create vanilla UI preset"), false, paletteHits);
+                    cy += 16;
+                }
+                cy = Math.max(cy, cardTop + cardH) + 4;
+            }
+        }
+
+        // Компактная строка буфера и Undo/Redo (4 ровные кнопки)
+        int qbW = (iw - 9) / 4;
+        drawDockBtn(g, font, mx, my, ix, cy, qbW, 14, "⎘", "node:copy", tr("Копировать (Ctrl+C)", "Copy (Ctrl+C)"), false, paletteHits);
+        drawDockBtn(g, font, mx, my, ix + (qbW + 3), cy, qbW, 14, "📋", "node:paste", tr("Вставить (Ctrl+V)", "Paste (Ctrl+V)"), false, paletteHits);
+        drawDockBtn(g, font, mx, my, ix + (qbW + 3) * 2, cy, qbW, 14, "↶", "edit:undo", tr("Отменить (Ctrl+Z)", "Undo (Ctrl+Z)"), false, paletteHits);
+        drawDockBtn(g, font, mx, my, ix + (qbW + 3) * 3, cy, iw - (qbW + 3) * 3, 14, "↷", "edit:redo", tr("Повторить (Ctrl+Y)", "Redo (Ctrl+Y)"), false, paletteHits);
+        cy += 18;
+
+        int contentH = (cy + paletteDock.scroll) - scrollAreaTop + 4;
+        paletteDock.maxScroll = Math.max(0, contentH - scrollAreaH);
+        paletteDock.scroll = Math.max(0, Math.min(paletteDock.scroll, paletteDock.maxScroll));
+        g.disableScissor();
+        drawDockScrollbar(g, x + w - 5, scrollAreaTop, scrollAreaH, paletteDock.scroll, paletteDock.maxScroll, scrollAreaH);
     }
 
     // =========================================================================
-    // 7. ПАНЕЛЬ 2: СЛОИ В СТИЛЕ PHOTOSHOP (👁 Видимость, 🔒 Блокировка, Фильтр L:N)
+    // 7. ПАНЕЛЬ 2: LAYERS (Z-пилюли, карточки с ⋮⋮ drag-reorder, цветные L0/L1/L2, нижний бар)
     // =========================================================================
 
     private static void renderLayersDock(GuiGraphics g, Font font, ScriptDocument doc, int mx, int my) {
         ParsedScreenBlock scr = activeScreen();
-        String title = tr("◫ Слои", "◫ Layers") + (scr == null ? "" : " [" + scr.nodes.size() + "]");
-        drawDockFrame(g, font, layersDock, title, mx, my, layerBtnHits);
+        String countTag = scr == null ? "(0)" : "(" + scr.nodes.size() + ")";
+        drawDockFrame(g, font, layersDock, tr("◫ СЛОИ", "◫ LAYERS"), countTag, MUTED, mx, my, layerBtnHits);
         if (layersDock.collapsed || scr == null) return;
 
         int x = layersDock.x, y = layersDock.y, w = layersDock.w, h = layersDock.currentH();
-        int ix = x + 5;
-        int iw = w - 10;
-        int cy = y + 20;
+        int ix = x + 7;
+        int iw = w - 14;
+        int cy = y + 24;
 
-        // Верхняя полоса фильтрации по реальным номерам слоёв (layer N), как группы слоёв в Photoshop
+        // 1. Компактные Z-пилюли фильтрации (All, 0, 1, 2...)
         Set<Integer> distinctLayers = new LinkedHashSet<>();
         List<Integer> sortedNums = new ArrayList<>();
         for (GuiNode n : scr.nodes) {
             if (distinctLayers.add(n.layer)) sortedNums.add(n.layer);
         }
-        sortedNums.sort(Comparator.reverseOrder());
+        sortedNums.sort(Comparator.naturalOrder());
 
         int fx = ix;
         String allChip = tr("Все", "All");
-        int allW = font.width(allChip) + 8;
-        drawDockBtn(g, font, mx, my, fx, cy, allW, 13, allChip, "lfilt:all",
+        int allW = Math.max(24, font.width(allChip) + 12);
+        drawFilterPill(g, font, mx, my, fx, cy, allW, 14, allChip, "lfilt:all",
                 tr("Показать все слои", "Show all layers"), layerFilter == null, layerBtnHits);
-        fx += allW + 2;
+        fx += allW + 4;
         for (int ln : sortedNums) {
-            String chip = "L:" + ln;
-            int cw = font.width(chip) + 6;
+            String chip = Integer.toString(ln);
+            int cw = Math.max(18, font.width(chip) + 10);
             if (fx + cw > ix + iw) break;
-            drawDockBtn(g, font, mx, my, fx, cy, cw, 13, chip, "lfilt:" + ln,
-                    tr("Изолировать слой layer " + ln, "Isolate layer " + ln),
+            drawFilterPill(g, font, mx, my, fx, cy, cw, 14, chip, "lfilt:" + ln,
+                    tr("Изолировать слой L" + ln, "Isolate layer L" + ln),
                     layerFilter != null && layerFilter == ln, layerBtnHits);
-            fx += cw + 2;
+            fx += cw + 4;
         }
-        cy += 16;
+        cy += 18;
+        g.fill(ix, cy, ix + iw, cy + 1, 0x88233046);
+        cy += 5;
 
-        // Список слоёв сверху вниз (верхние по z-order идут первыми, как в Photoshop)
+        // 2. Список слоёв (верхние по z-order идут первыми, как в Photoshop)
         List<Integer> drawOrder = getSortedDrawOrder(scr);
         List<Integer> psOrder = new ArrayList<>(drawOrder.size());
         for (int i = drawOrder.size() - 1; i >= 0; i--) {
@@ -5141,133 +5325,179 @@ public final class StudioGuiEditor {
             if (layerFilter != null && scr.nodes.get(idx).layer != layerFilter) continue;
             psOrder.add(idx);
         }
+        lastLayersPsOrder.clear();
+        lastLayersPsOrder.addAll(psOrder);
 
         int listTop = cy;
-        int footH = 19;
-        int listH = Math.max(24, y + h - listTop - footH - 2);
-        int rowH = 15;
-        int totalH = psOrder.size() * rowH + 4;
+        layersListTopY = listTop;
+        int footH = 24;
+        int listH = Math.max(24, y + h - listTop - footH - 4);
+        int rowH = 19;
+        int pitch = LAYERS_ROW_PITCH;
+        int totalH = psOrder.size() * pitch + 4;
         layersDock.maxScroll = Math.max(0, totalH - listH);
         layersDock.scroll = Math.max(0, Math.min(layersDock.scroll, layersDock.maxScroll));
+        layersHBarW = 0;
 
-        int maxContentW = 0;
-        for (int nodeIdx : psOrder) {
+        int listW = layersDock.maxScroll > 0 ? iw - 5 : iw;
+        g.enableScissor(x + 2, listTop, x + w - 2, listTop + listH);
+        int ry = listTop + 1 - layersDock.scroll;
+        for (int rowIdx = 0; rowIdx < psOrder.size(); rowIdx++) {
+            int nodeIdx = psOrder.get(rowIdx);
             GuiNode n = scr.nodes.get(nodeIdx);
-            String lBadge = "L" + n.layer;
-            String label = "[" + shortKind(n.kind) + "] " + (!n.id.isEmpty() ? "#" + n.id : n.text);
-            if (n.scriptHidden) label = "(hid) " + label;
-            int rowNeedW = 25 + font.width(lBadge) + 4 + font.width(label) + 34;
-            if (rowNeedW > maxContentW) maxContentW = rowNeedW;
-        }
-        layersDock.maxHorizScroll = Math.max(0, maxContentW - iw);
-        layersDock.horizScroll = Math.max(0, Math.min(layersDock.horizScroll, layersDock.maxHorizScroll));
-        int hxOff = layersDock.horizScroll;
-        int hBarSpace = layersDock.maxHorizScroll > 0 ? 7 : 0;
-        int availRowsH = Math.max(12, listH - hBarSpace);
-        layersDock.maxScroll = Math.max(0, totalH - availRowsH);
-        layersDock.scroll = Math.max(0, Math.min(layersDock.scroll, layersDock.maxScroll));
-
-        g.fill(ix, listTop, ix + iw, listTop + listH, 0xFF0D121B);
-        border(g, ix, listTop, iw, listH, EDGE);
-
-        g.enableScissor(ix + 1, listTop + 1, ix + iw - 1, listTop + listH - 1 - hBarSpace);
-        int ry = listTop + 2 - layersDock.scroll;
-        for (int nodeIdx : psOrder) {
-            GuiNode n = scr.nodes.get(nodeIdx);
-            if (ry + rowH >= listTop && ry <= listTop + listH - hBarSpace) {
+            if (ry + rowH >= listTop && ry <= listTop + listH) {
                 boolean sel = nodeIdx == selectedNodeIdx || selectedNodes.contains(nodeIdx);
-                boolean hot = hover(mx, my, ix + 1, ry, iw - 2, rowH - 1);
-                g.fill(ix + 1, ry, ix + iw - 1, ry + rowH - 1, sel ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
-                if (sel) {
-                    g.fill(ix + 1, ry, ix + 3, ry + rowH - 1, GOLD);
+                boolean draggingThis = dragMode == DragMode.LAYER_REORDER && layerDragNodeIdx == nodeIdx;
+                boolean hot = !draggingThis && hover(mx, my, ix, ry, listW, rowH);
+
+                int bg1 = draggingThis ? 0xAA1D3252 : (sel ? 0xFF162A44 : (hot ? 0xFF182234 : 0xFF131B2A));
+                int bg2 = draggingThis ? 0xAA14243D : (sel ? 0xFF112136 : (hot ? 0xFF131B2B : 0xFF0E1522));
+                int brd = sel ? ACCENT : (hot ? 0xFF33496B : 0xFF222E44);
+                NanoVgEngine.nvgFillRoundedGradient(g, ix, ry, listW, rowH, 4.5f, bg1, bg2, false);
+                NanoVgEngine.nvgStrokeRoundedRect(g, ix, ry, listW, rowH, 4.5f, sel ? 1.2f : 1.0f, brd, brd);
+
+                // 1) 6-точечная ручка перетаскивания (⋮⋮)
+                int dragX = ix + 4;
+                boolean dragHot = draggingThis || hover(mx, my, dragX - 1, ry, 9, rowH);
+                int dotCol = dragHot ? GOLD : 0xFF53637C;
+                for (int dy = 0; dy < 3; dy++) {
+                    int py = ry + 5 + dy * 4;
+                    g.fill(dragX, py, dragX + 1, py + 1, dotCol);
+                    g.fill(dragX + 3, py, dragX + 4, py + 1, dotCol);
                 }
 
-                // 1) Иконка глаза (видимость слоя 👁)
-                int eyeX = ix + 4 - hxOff;
+                // 2) Иконка типа элемента
+                int icoX = ix + 12;
                 boolean vis = n.editorVisible && (!n.scriptHidden || showScriptHidden);
-                g.drawString(font, n.editorVisible ? "◉" : "○", eyeX, ry + 3,
-                        vis ? GREEN : 0xFF525E72, false);
+                drawNodeTypeIcon(g, font, n.kind, icoX, ry + 4, sel ? ACCENT : (vis ? 0xFF9FB0C8 : 0xFF4F5D73));
 
-                // 2) Иконка замка (блокировка слоя 🔒)
-                int lockX = ix + 15 - hxOff;
-                g.drawString(font, n.editorLocked ? "🔒" : "·", lockX, ry + 3,
-                        n.editorLocked ? RED : 0xFF525E72, false);
-
-                // 3) Номер слоя L:N
+                // Правая группа: [L0] [◉] [🔒]
+                int lockX = ix + listW - 13;
+                int eyeX = lockX - 13;
                 String lBadge = "L" + n.layer;
-                int lbX = ix + 25 - hxOff;
-                g.drawString(font, lBadge, lbX, ry + 3, ACCENT, false);
+                int badgeW = Math.max(17, font.width(lBadge) + 6);
+                int badgeX = eyeX - badgeW - 4;
 
-                // 4) Тип и имя/ID элемента (со скроллом влево/вправо!)
-                int nameX = lbX + font.width(lBadge) + 4;
-                int upX = ix + iw - 24;
-                int downX = ix + iw - 13;
-                String label = "[" + shortKind(n.kind) + "] " + (!n.id.isEmpty() ? "#" + n.id : n.text);
-                if (n.scriptHidden) label = "(hid) " + label;
-                g.drawString(font, label, nameX, ry + 3, sel ? GOLD : (vis ? TEXT : MUTED), false);
-
-                // Заглушка справа, чтобы кнопки ▲/▼ всегда читались поверх прокручиваемого текста
-                g.fill(upX - 3, ry, ix + iw - 1, ry + rowH - 1, sel ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
+                // 3) Имя / ID элемента
+                int nameX = icoX + 13;
+                int nameMaxW = Math.max(18, badgeX - nameX - 4);
                 if (doc != null && doc.live && n.sourceLine >= 0) {
                     java.util.UUID selfId = Minecraft.getInstance().player != null ? Minecraft.getInstance().player.getUUID() : null;
-                    int pxOff = upX - 13;
+                    int pxOff = badgeX - 12;
                     for (StudioLivePacket.Peer p : StudioSession.peers(doc.name)) {
                         if (selfId != null && selfId.equals(p.id())) continue;
-                        if (p.line() == n.sourceLine) {
+                        if (p.line() == n.sourceLine && pxOff > nameX + 12) {
                             int pc = StudioScreen.peerColor(p);
-                            g.fill(pxOff - 1, ry + 2, pxOff + 9, ry + 12, pc);
-                            blitPeerHead(g, p.id(), pxOff, ry + 3, 8);
-                            if (hover(mx, my, pxOff - 1, ry + 2, 10, 10)) {
+                            g.fill(pxOff - 1, ry + 4, pxOff + 9, ry + 14, pc);
+                            blitPeerHead(g, p.id(), pxOff, ry + 5, 8);
+                            if (hover(mx, my, pxOff - 1, ry + 4, 10, 10)) {
                                 hoverTip = p.name();
                                 hoverTipX = mx + 8;
                                 hoverTipY = my + 14;
                             }
+                            nameMaxW = Math.max(12, pxOff - nameX - 4);
                             pxOff -= 12;
                         }
                     }
                 }
+                String rawName = !n.id.isEmpty() ? n.id : (n.text != null && !n.text.isBlank() ? n.text.replaceAll("&[0-9a-fk-or]", "") : shortKind(n.kind));
+                if (n.scriptHidden) rawName = "(hid) " + rawName;
+                g.drawString(font, trimWidth(font, rawName, nameMaxW), nameX, ry + 6,
+                        sel ? 0xFFF4F8FF : (vis ? TEXT : MUTED), false);
 
-                // 5) Кнопки перемещения слоя вверх/вниз (▲ / ▼)
-                g.drawString(font, "▲", upX, ry + 3, hover(mx, my, upX, ry, 10, rowH) ? GOLD : MUTED, false);
-                g.drawString(font, "▼", downX, ry + 3, hover(mx, my, downX, ry, 10, rowH) ? GOLD : MUTED, false);
+                // 4) Цветной бейдж глубины L0 / L1 / L2 (ЛКМ +1, ПКМ -1)
+                int bCol = layerBadgeColor(n.layer);
+                boolean badgeHot = hover(mx, my, badgeX, ry + 3, badgeW, 13);
+                NanoVgEngine.nvgFillRoundedSolid(g, badgeX, ry + 3, badgeW, 13, 3.5f, bCol);
+                if (badgeHot) {
+                    NanoVgEngine.nvgStrokeRoundedRect(g, badgeX, ry + 3, badgeW, 13, 3.5f, 1.0f, 0xEEFFFFFF, 0xEEFFFFFF);
+                    hoverTip = tr("Слой L" + n.layer + " (ЛКМ: +1, ПКМ: -1)", "Layer L" + n.layer + " (LMB: +1, RMB: -1)");
+                    hoverTipX = mx + 8;
+                    hoverTipY = my + 16;
+                }
+                g.drawString(font, lBadge, badgeX + (badgeW - font.width(lBadge)) / 2, ry + 6, 0xFFFFFFFF, false);
 
-                layerRowHits.add(new LayerRowHit(ix + 1, ry, iw - 2, rowH - 1, nodeIdx, eyeX, lockX, upX, downX));
+                // 5) Иконка видимости (👁)
+                boolean eyeHot = hover(mx, my, eyeX - 1, ry + 2, 11, 15);
+                g.drawString(font, n.editorVisible ? "◉" : "○", eyeX + 1, ry + 6,
+                        eyeHot ? GOLD : (vis ? 0xFF93C5FD : 0xFF475569), false);
+
+                // 6) Иконка замка (🔒)
+                boolean lockHot = hover(mx, my, lockX - 1, ry + 2, 11, 15);
+                g.drawString(font, n.editorLocked ? "🔒" : "·", lockX + 1, ry + 6,
+                        lockHot ? GOLD : (n.editorLocked ? RED : 0xFF53637C), false);
+
+                layerRowHits.add(new LayerRowHit(ix, ry, listW, rowH, nodeIdx, dragX, badgeX, badgeW, eyeX, lockX));
             }
-            ry += rowH;
+            ry += pitch;
+        }
+        // Линия-индикатор вставки при drag-and-drop перестановке слоёв
+        if (dragMode == DragMode.LAYER_REORDER && layerDragInsertSlot >= 0) {
+            int lineY = listTop + 1 - layersDock.scroll + layerDragInsertSlot * pitch - 1;
+            if (lineY >= listTop - 2 && lineY <= listTop + listH + 2) {
+                NanoVgEngine.nvgFillRoundedSolid(g, ix + 2, lineY, listW - 4, 2, 1.0f, ACCENT);
+                NanoVgEngine.nvgFillCircle(g, ix + 3, lineY + 1, 2.5f, ACCENT, ACCENT);
+                NanoVgEngine.nvgFillCircle(g, ix + listW - 3, lineY + 1, 2.5f, ACCENT, ACCENT);
+            }
         }
         g.disableScissor();
-        if (layersDock.maxHorizScroll > 0) {
-            layersHBarX = ix + 2;
-            layersHBarY = listTop + listH - 7;
-            layersHBarW = Math.max(20, iw - 4);
-            layersHThumbW = Math.max(16, layersHBarW * iw / (iw + layersDock.maxHorizScroll));
-            layersHThumbX = layersHBarX + ((layersHBarW - layersHThumbW) * hxOff) / layersDock.maxHorizScroll;
-            boolean barHot = dragMode == DragMode.LAYERS_HSCROLL || hover(mx, my, layersHBarX, layersHBarY, layersHBarW, 6);
-            g.fill(layersHBarX, layersHBarY, layersHBarX + layersHBarW, layersHBarY + 6, 0x88070A10);
-            g.fill(layersHThumbX, layersHBarY + 1, layersHThumbX + layersHThumbW, layersHBarY + 5, barHot ? GOLD : ACCENT);
-        } else {
-            layersHBarW = 0;
-        }
+        drawDockScrollbar(g, x + w - 5, listTop, listH, layersDock.scroll, layersDock.maxScroll, listH);
 
-        // Нижняя панель управления слоями: [◀] [▶] [+L] [-L] [👁] [🔒]
-        int fy = listTop + listH + 3;
-        int navW = 14;
-        drawDockBtn(g, font, mx, my, ix, fy, navW, 14, "◀", "layer:hleft",
-                tr("Прокрутить слои влево (Shift+Колесо)", "Scroll layers left (Shift+Wheel)"), false, layerBtnHits);
-        drawDockBtn(g, font, mx, my, ix + navW + 2, fy, navW, 14, "▶", "layer:hright",
-                tr("Прокрутить слои вправо (Shift+Колесо)", "Scroll layers right (Shift+Wheel)"), false, layerBtnHits);
-        int remX = ix + (navW + 2) * 2;
-        int remW = iw - (navW + 2) * 2;
-        int bw = (remW - 6) / 4;
-        drawDockBtn(g, font, mx, my, remX, fy, bw, 14, "+L", "layer:inc",
-                tr("Поднять выбранный элемент на слой выше (+1 к layer)", "Increase layer (+1)"), false, layerBtnHits);
-        drawDockBtn(g, font, mx, my, remX + bw + 2, fy, bw, 14, "-L", "layer:dec",
-                tr("Опустить выбранный элемент на слой ниже (-1 к layer)", "Decrease layer (-1)"), false, layerBtnHits);
-        drawDockBtn(g, font, mx, my, remX + (bw + 2) * 2, fy, bw, 14, "👁", "layer:vis_all",
-                tr("Показать / скрыть все слои", "Show / hide all layers"), false, layerBtnHits);
-        drawDockBtn(g, font, mx, my, remX + (bw + 2) * 3, fy, remW - (bw + 2) * 3, 14, "🔒", "layer:lock_sel",
-                tr("Заблокировать / разблокировать выбранный слой", "Lock / unlock selected layer"),
-                selectedNode() != null && selectedNode().editorLocked, layerBtnHits);
+        // 3. Нижняя прикреплённая панель действий (+ Dup | Delete | ↑ Up | ↓ Down)
+        int footTop = y + h - footH - 2;
+        g.fill(ix, footTop, ix + iw, footTop + 1, 0xAA233046);
+        int fy = footTop + 4;
+        int bw = (iw - 9) / 4;
+        drawDockBtn(g, font, mx, my, ix, fy, bw, 16, tr("+Дуб", "+ Dup"), "node:dup",
+                tr("Дублировать выбранный элемент (Ctrl+D)", "Duplicate selected element (Ctrl+D)"), false, layerBtnHits);
+        drawDockBtn(g, font, mx, my, ix + (bw + 3), fy, bw, 16, tr("🗑Уд", "Delete"), "node:del",
+                tr("Удалить выбранный элемент (Delete)", "Delete selected element (Delete)"), false, layerBtnHits);
+        drawDockBtn(g, font, mx, my, ix + (bw + 3) * 2, fy, bw, 16, tr("↑Выш", "↑ Up"), "layer:move_up",
+                tr("Поднять выбранный слой выше", "Move selected layer up"), false, layerBtnHits);
+        drawDockBtn(g, font, mx, my, ix + (bw + 3) * 3, fy, iw - (bw + 3) * 3, 16, tr("↓Ниж", "↓ Down"), "layer:move_down",
+                tr("Опустить выбранный слой ниже", "Move selected layer down"), false, layerBtnHits);
+    }
+
+    private static void drawFilterPill(GuiGraphics g, Font font, int mx, int my,
+                                       int x, int y, int w, int h, String label, String id, String tip,
+                                       boolean active, List<HitBtn> hits) {
+        boolean hot = hover(mx, my, x, y, w, h);
+        float r = h * 0.5f;
+        if (active) {
+            NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, r, 0xFFF5C26B, 0xFFE5A43C, false);
+        } else {
+            NanoVgEngine.nvgFillRoundedSolid(g, x, y, w, h, r, hot ? 0xFF1B273D : 0xFF131B2A);
+            NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, r, 1.0f, hot ? ACCENT : 0xFF233046, hot ? ACCENT : 0xFF233046);
+        }
+        g.drawString(font, label, x + (w - font.width(label)) / 2, y + (h - 8) / 2,
+                active ? 0xFF0E131D : (hot ? TEXT : MUTED), false);
+        if (hot && tip != null) {
+            hoverTip = tip;
+            hoverTipX = mx + 8;
+            hoverTipY = my + 16;
+        }
+        hits.add(new HitBtn(x, y, w, h, id, tip));
+    }
+
+    private static void drawSearchField(GuiGraphics g, Font font, int mx, int my,
+                                        int x, int y, int w, String fieldId, String value, String placeholder,
+                                        List<HitBtn> hits) {
+        boolean focused = fieldId.equals(focusedField);
+        boolean hot = hover(mx, my, x, y, w, 15);
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y, w, 15, 4.0f, 0xFF0B1018);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, 15, 4.0f, 1.0f,
+                focused ? GOLD : (hot ? ACCENT : 0xFF233046), focused ? GOLD : (hot ? ACCENT : 0xFF233046));
+        g.drawString(font, "⌕", x + 4, y + 4, focused ? GOLD : MUTED, false);
+        int tx = x + 13;
+        int tw = Math.max(16, w - 16);
+        if (focused) {
+            activeField.render(g, font, tx, y + 1, tw, 13, true, placeholder, 0x00000000, 0x00000000, GOLD, MUTED);
+        } else if (value == null || value.isEmpty()) {
+            g.drawString(font, trimWidth(font, placeholder, tw), tx + 1, y + 4, 0xFF5F6E85, false);
+        } else {
+            g.drawString(font, trimWidth(font, value, tw), tx + 1, y + 4, TEXT, false);
+        }
+        hits.add(new HitBtn(x, y, w, 15, "field:" + fieldId, null));
     }
 
     private static String shortKind(String kind) {
@@ -5289,53 +5519,64 @@ public final class StudioGuiEditor {
     }
 
     // =========================================================================
-    // 8. ПАНЕЛЬ 3: ИНСПЕКТОР СВОЙСТВ СПРАВА
+    // 8. ПАНЕЛЬ 3: PROPERTIES (4 вкладки: Layout / Style / Anim / Action + NanoVG карточки)
     // =========================================================================
 
     private static void renderInspectorDock(GuiGraphics g, Font font, int mx, int my) {
         GuiNode n = selectedNode();
-        String hdr = tr("⚙ Свойства", "⚙ Inspector") + (n == null ? "" : " [" + shortKind(n.kind) + "]");
-        drawDockFrame(g, font, inspectorDock, hdr, mx, my, inspectorHits);
+        ParsedScreenBlock scr = activeScreen();
+        String rightTag = null;
+        if (n != null) {
+            rightTag = !n.id.isEmpty() ? n.id : shortKind(n.kind);
+        } else if (scr != null && scr.title != null && !scr.title.isEmpty()) {
+            rightTag = scr.title;
+        }
+        drawDockFrame(g, font, inspectorDock, tr("⚙ СВОЙСТВА", "⚙ PROPERTIES"), rightTag, ACCENT, mx, my, inspectorHits);
         if (inspectorDock.collapsed) return;
 
         int x = inspectorDock.x, y = inspectorDock.y, w = inspectorDock.w, h = inspectorDock.currentH();
-        int ix = x + 6;
-        int iw = w - 12;
-        int topY = y + 20;
-        int viewH = h - 24;
+        int ix = x + 7;
+        int iw = w - 14;
 
         if (n == null) {
-            ParsedScreenBlock scr = activeScreen();
+            int topY = y + 23;
+            int viewH = Math.max(24, h - 27);
             if (scr == null) {
                 g.drawCenteredString(font, tr("Кликните элемент", "Click an element"), x + w / 2, topY + viewH / 2 - 10, MUTED);
                 return;
             }
-            g.enableScissor(x + 1, topY, x + w - 1, y + h - 2);
+            g.enableScissor(x + 2, topY, x + w - 2, y + h - 3);
             int cy = topY + 2 - inspectorDock.scroll;
+            int contentW = inspectorDock.maxScroll > 0 ? iw - 5 : iw;
+
             g.drawString(font, tr("⚙ Свойства экрана", "⚙ Screen Properties"), ix, cy, GOLD, false);
             cy += 13;
 
             if (scr.isWorldScreen) {
-                g.drawString(font, tr("🧊 Параметры 3D-экрана", "🧊 3D World Screen"), ix, cy, ACCENT, false);
+                int cardStart = cy;
+                drawDockCard(g, ix, cardStart, contentW, 134);
+                int cx = ix + 6, cw = contentW - 12;
+                cy += 5;
+                g.drawString(font, tr("🧊 3D-экран", "🧊 3D World Screen"), cx, cy, ACCENT, false);
                 cy += 12;
-                g.drawString(font, tr("Поз.:", "Pos:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 34, cy, iw - 34, "ws_pos", scr.worldPosClause, inspectorHits) + 3;
-                g.drawString(font, tr("Угол:", "Rot:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 34, cy, iw - 34, "ws_rot", scr.worldRotClause, inspectorHits) + 3;
+                g.drawString(font, tr("Поз.:", "Pos:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 32, cy, cw - 32, "ws_pos", scr.worldPosClause, inspectorHits) + 3;
+                g.drawString(font, tr("Угол:", "Rot:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 32, cy, cw - 32, "ws_rot", scr.worldRotClause, inspectorHits) + 3;
 
-                int half3 = (iw - 4) / 2;
-                g.drawString(font, tr("Блок:", "Size:"), ix, cy + 3, MUTED, false);
-                drawField(g, font, mx, my, ix + 30, cy, half3 - 30, "ws_size",
+                int half3 = (cw - 4) / 2;
+                g.drawString(font, tr("Разм:", "Size:"), cx, cy + 3, MUTED, false);
+                drawField(g, font, mx, my, cx + 28, cy, half3 - 28, "ws_size",
                         fmtNum(scr.worldWidth) + "x" + fmtNum(scr.worldHeight), inspectorHits);
-                g.drawString(font, tr("Дист:", "Dist:"), ix + half3 + 4, cy + 3, MUTED, false);
-                drawField(g, font, mx, my, ix + half3 + 34, cy, iw - half3 - 34, "ws_dist",
+                g.drawString(font, tr("Дист:", "Dist:"), cx + half3 + 4, cy + 3, MUTED, false);
+                drawField(g, font, mx, my, cx + half3 + 32, cy, cw - half3 - 32, "ws_dist",
                         fmtNum(scr.worldDistance), inspectorHits);
                 cy += 17;
 
-                g.drawString(font, tr("Разр.:", "Res:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 34, cy, iw - 34, "ws_res",
+                g.drawString(font, tr("Разр:", "Res:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 32, cy, cw - 32, "ws_res",
                         scr.worldResW + "x" + scr.worldResH, inspectorHits) + 3;
-                drawDockBtn(g, font, mx, my, ix, cy, iw, 14,
+                drawDockBtn(g, font, mx, my, cx, cy, cw, 14,
                         scr.worldDoubleSided ? tr("Двусторонний: ВКЛ", "Double-Sided: ON") : tr("Двусторонний: ВЫКЛ", "Double-Sided: OFF"),
                         "ws:toggle_double",
                         tr("Отрисовывать и принимать клики с обеих сторон 3D-плоскости", "Render and accept clicks on both sides of 3D plane"),
@@ -5349,22 +5590,23 @@ public final class StudioGuiEditor {
                     default -> tr("Голограмма: ВЫКЛ", "Hologram: OFF");
                 };
                 boolean isSpin = scr.worldHologramMode == com.scriptcraft.screen.WorldScreenEntry.HOLO_SPIN;
-                int holoBtnW = isSpin ? Math.max(70, iw - 44) : iw;
-                drawDockBtn(g, font, mx, my, ix, cy, holoBtnW, 14, holoLabel, "ws:cycle_hologram",
-                        tr("Режим голограммы: ВЫКЛ / Вращение на месте / Поворот к камере / Горизонтальный биллборд",
-                                "Hologram mode: OFF / Self-Spin / Camera Billboard / Vertical Billboard"),
+                int holoBtnW = isSpin ? Math.max(70, cw - 44) : cw;
+                drawDockBtn(g, font, mx, my, cx, cy, holoBtnW, 14, holoLabel, "ws:cycle_hologram",
+                        tr("Режим голограммы: ВЫКЛ / Вращение / К камере / Горизонтальный", "Hologram mode"),
                         scr.worldHologramMode != com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE, inspectorHits);
                 if (isSpin) {
-                    drawField(g, font, mx, my, ix + holoBtnW + 3, cy, iw - holoBtnW - 3, "ws_spin",
+                    drawField(g, font, mx, my, cx + holoBtnW + 3, cy, cw - holoBtnW - 3, "ws_spin",
                             fmtNum(scr.worldSpinSpeed), inspectorHits);
                 }
-                cy += 17;
-                g.fill(ix, cy, ix + iw, cy + 1, EDGE);
-                cy += 5;
+                cy = Math.max(cy + 18, cardStart + 134) + 6;
             }
 
-            // Общие анимации всего экрана целиком (Появление / Цикл / Закрытие + настройки + предпросмотр)
-            g.drawString(font, tr("🎬 Анимации всего экрана", "🎬 Whole-Screen Animations"), ix, cy, GOLD, false);
+            // Карточка анимаций всего экрана
+            int animCardStart = cy;
+            drawDockCard(g, ix, animCardStart, contentW, 140);
+            int acx = ix + 6, acw = contentW - 12;
+            cy += 5;
+            g.drawString(font, tr("🎬 Анимации экрана", "🎬 Screen Animations"), acx, cy, 0xFFE8EEF8, false);
             cy += 13;
 
             String[][] scrAnimRows = {
@@ -5378,9 +5620,9 @@ public final class StudioGuiEditor {
                             tr("Кривая ускорения анимации экрана (anim_ease)", "Screen animation easing curve (anim_ease)")}
             };
             for (String[] row : scrAnimRows) {
-                g.drawString(font, row[1], ix, cy + 3, MUTED, false);
-                int bx = ix + 44;
-                int bw = iw - 44;
+                g.drawString(font, row[1], acx, cy + 3, MUTED, false);
+                int bx = acx + 42;
+                int bw = acw - 42;
                 boolean isOpen = row[0].equals(animDropdownCat);
                 String cmd = "scr_anim:open_drop:" + row[0] + ":" + bx + ":" + (cy + 14) + ":" + bw;
                 drawDockBtn(g, font, mx, my, bx, cy, bw, 14,
@@ -5388,212 +5630,821 @@ public final class StudioGuiEditor {
                 cy += 16;
             }
 
-            // Поля настроек анимации экрана: In (ms), Out (ms), Amp
-            int aHalf = (iw - 4) / 2;
-            g.drawString(font, "In ms:", ix, cy + 3, MUTED, false);
-            drawField(g, font, mx, my, ix + 34, cy, aHalf - 34, "scr_anim_in", Integer.toString(scr.animInMs), inspectorHits);
-            g.drawString(font, "Out:", ix + aHalf + 4, cy + 3, MUTED, false);
-            drawField(g, font, mx, my, ix + aHalf + 28, cy, iw - aHalf - 28, "scr_anim_out", Integer.toString(scr.animOutMs), inspectorHits);
+            int aHalf = (acw - 4) / 2;
+            g.drawString(font, "In ms:", acx, cy + 3, MUTED, false);
+            drawField(g, font, mx, my, acx + 32, cy, aHalf - 32, "scr_anim_in", Integer.toString(scr.animInMs), inspectorHits);
+            g.drawString(font, "Out:", acx + aHalf + 4, cy + 3, MUTED, false);
+            drawField(g, font, mx, my, acx + aHalf + 26, cy, acw - aHalf - 26, "scr_anim_out", Integer.toString(scr.animOutMs), inspectorHits);
             cy += 17;
 
-            g.drawString(font, tr("Сила (Amp):", "Amp:"), ix, cy + 3, MUTED, false);
-            cy = drawField(g, font, mx, my, ix + 62, cy, iw - 62, "scr_anim_amp", fmtNum(scr.animAmp), inspectorHits) + 4;
+            g.drawString(font, tr("Сила:", "Amp:"), acx, cy + 3, MUTED, false);
+            cy = drawField(g, font, mx, my, acx + 42, cy, acw - 42, "scr_anim_amp", fmtNum(scr.animAmp), inspectorHits) + 4;
 
-            // Кнопки живого предпросмотра на всём холсте!
-            drawDockBtn(g, font, mx, my, ix, cy, aHalf, 15,
+            drawDockBtn(g, font, mx, my, acx, cy, aHalf, 15,
                     tr("▶ Появл.", "▶ Enter"), "scr_anim:test_enter",
-                    tr("Проиграть анимацию появления всего экрана прямо на холсте", "Preview whole-screen enter animation on canvas"),
-                    false, inspectorHits);
-            drawDockBtn(g, font, mx, my, ix + aHalf + 4, cy, iw - aHalf - 4, 15,
+                    tr("Проиграть анимацию появления всего экрана", "Preview whole-screen enter animation"), false, inspectorHits);
+            drawDockBtn(g, font, mx, my, acx + aHalf + 4, cy, acw - aHalf - 4, 15,
                     tr("▶ Закр.", "▶ Exit"), "scr_anim:test_exit",
-                    tr("Проиграть анимацию закрытия всего экрана прямо на холсте", "Preview whole-screen exit animation on canvas"),
+                    tr("Проиграть анимацию закрытия всего экрана", "Preview whole-screen exit animation"),
                     scrAnimExitTestStartMs > 0L, inspectorHits);
-            cy += 19;
+            cy = Math.max(cy + 19, animCardStart + 140) + 6;
 
             if (!scr.isWorldScreen) {
-                g.fill(ix, cy, ix + iw, cy + 1, EDGE);
-                cy += 5;
-                drawDockBtn(g, font, mx, my, ix, cy, iw, 15,
+                drawDockBtn(g, font, mx, my, ix, cy, contentW, 15,
                         tr("⧉ Воссоздать как 3D-экран", "⧉ Clone as 3D World Screen"), "scr:clone_to_3d",
-                        tr("Создаст копию этого экрана со всеми кнопками, списками и анимациями в виде 3D-экрана", "Creates a 3D world screen copy with all elements & animations"),
+                        tr("Создаст копию этого экрана со всеми кнопками, списками и анимациями в виде 3D-экрана", "Creates a 3D world screen copy"),
                         false, inspectorHits);
-                cy += 18;
+                cy += 19;
             }
 
             int contentH = (cy + inspectorDock.scroll) - topY + 8;
-            inspectorDock.maxScroll = Math.max(0, contentH - (y + h - 4 - topY));
+            inspectorDock.maxScroll = Math.max(0, contentH - viewH);
             inspectorDock.scroll = Math.max(0, Math.min(inspectorDock.scroll, inspectorDock.maxScroll));
             g.disableScissor();
+            drawDockScrollbar(g, x + w - 5, topY, viewH, inspectorDock.scroll, inspectorDock.maxScroll, viewH);
             return;
         }
 
-        g.enableScissor(x + 1, topY, x + w - 1, y + h - 2);
+        // 1. Четыре сфокусированные вкладки Properties: Layout | Style | Anim | Action (1-в-1 как на концепте!)
+        int tabBarY = y + 21;
+        int tabBarH = 27;
+        String[] tabIcons = {"⊞", "◔", "〰", "⚡"};
+        String[] tabLabels = {
+                tr("Макет", "Layout"),
+                tr("Стиль", "Style"),
+                tr("Аним", "Anim"),
+                tr("Действ", "Action")
+        };
+        String[] tabTips = {
+                tr("Трансформ, якорь 3×3, ID, слой и содержимое элемента", "Transform, 3x3 anchor, ID, layer & content"),
+                tr("Заливка, градиент, рамка, скругление, блюр, дизайн и шрифт", "Fill, gradient, border, radius, blur, design & font"),
+                tr("Анимации наведения, появления, вылета, цикла и текста + сила", "Hover, enter, exit, idle & text animations + strength"),
+                tr("Команды клика, звуки наведения, тултип, клавиша и флаги состояния", "Click actions, hover sound, tooltip, hotkey & state")
+        };
+        int tabW = (w - 8) / 4;
+        for (int ti = 0; ti < 4; ti++) {
+            int tx = x + 4 + ti * tabW;
+            int tw = (ti == 3) ? (x + w - 4 - tx) : tabW;
+            boolean active = inspectorTab == ti;
+            boolean hot = hover(mx, my, tx, tabBarY, tw, tabBarH);
+            if (hot && !active) {
+                NanoVgEngine.nvgFillRoundedSolid(g, tx + 1, tabBarY + 1, tw - 2, tabBarH - 3, 4.0f, 0x4422304A);
+            }
+            int col = active ? GOLD : (hot ? TEXT : MUTED);
+            g.drawString(font, tabIcons[ti], tx + (tw - font.width(tabIcons[ti])) / 2, tabBarY + 3, col, false);
+            String tl = trimWidth(font, tabLabels[ti], tw - 2);
+            g.drawString(font, tl, tx + (tw - font.width(tl)) / 2, tabBarY + 14, col, false);
+            if (active) {
+                NanoVgEngine.nvgFillRoundedSolid(g, tx + 4, tabBarY + tabBarH - 2, tw - 8, 2, 1.0f, GOLD);
+            }
+            if (hot) {
+                hoverTip = tabTips[ti];
+                hoverTipX = mx - 40;
+                hoverTipY = my + 16;
+            }
+            inspectorHits.add(new HitBtn(tx, tabBarY, tw, tabBarH, "itab:" + ti, tabTips[ti]));
+        }
+        g.fill(x + 2, tabBarY + tabBarH, x + w - 2, tabBarY + tabBarH + 1, 0xAA233046);
+
+        int topY = tabBarY + tabBarH + 3;
+        int viewH = Math.max(24, y + h - topY - 4);
+        int contentW = inspectorDock.maxScroll > 0 ? iw - 5 : iw;
+
+        g.enableScissor(x + 2, topY, x + w - 2, y + h - 3);
         int cy = topY + 2 - inspectorDock.scroll;
 
-        // 1. ID и Слой (Layer)
-        int half = (iw - 4) / 2;
-        g.drawString(font, "ID:", ix, cy + 3, MUTED, false);
-        drawField(g, font, mx, my, ix + 18, cy, half - 18, "id", n.id, inspectorHits);
+        switch (inspectorTab) {
+            case 0 -> cy = renderInspectorLayoutTab(g, font, mx, my, ix, cy, contentW, n);
+            case 1 -> cy = renderInspectorStyleTab(g, font, mx, my, ix, cy, contentW, n);
+            case 2 -> cy = renderInspectorAnimTab(g, font, mx, my, ix, cy, contentW, n);
+            default -> cy = renderInspectorActionTab(g, font, mx, my, ix, cy, contentW, n);
+        }
 
-        int lx = ix + half + 4;
-        g.drawString(font, "L:", lx, cy + 3, MUTED, false);
-        drawDockBtn(g, font, mx, my, lx + 12, cy, 13, 14, "-", "step:layer:-1", null, false, inspectorHits);
-        drawField(g, font, mx, my, lx + 26, cy, half - 40, "layer", Integer.toString(n.layer), inspectorHits);
-        drawDockBtn(g, font, mx, my, lx + half - 13, cy, 13, 14, "+", "step:layer:1", null, false, inspectorHits);
-        cy += 17;
+        int contentH = (cy + inspectorDock.scroll) - topY + 6;
+        inspectorDock.maxScroll = Math.max(0, contentH - viewH);
+        inspectorDock.scroll = Math.max(0, Math.min(inspectorDock.scroll, inspectorDock.maxScroll));
+        g.disableScissor();
+        drawDockScrollbar(g, x + w - 5, topY, viewH, inspectorDock.scroll, inspectorDock.maxScroll, viewH);
+    }
 
-        // 2. Координаты X, Y и размеры W, H (для text 0 = авто-размер)
-        cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "X", "x", n.x, "Y", "y", n.y) + 3;
-        cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "W", "w", n.w, "H", "h", n.h) + 3;
+    /** Вкладка 0 — Layout: карточка Transform (3×3 визуальный якорь + X/Y/W/H + ID/Layer) и карточка Content. */
+    private static int renderInspectorLayoutTab(GuiGraphics g, Font font, int mx, int my,
+                                                int ix, int cy, int iw, GuiNode n) {
+        // 1. Карточка Transform (1-в-1 как на концепте: слева 3×3 сетка якоря, справа 2×2 X/Y/W/H, ниже ID & Layer)
+        int cardH = 74;
+        drawDockCard(g, ix, cy, iw, cardH);
+        int cx = ix + 6;
+        int cw = iw - 12;
+        g.drawString(font, tr("Трансформ", "Transform"), cx, cy + 5, 0xFFE8EEF8, false);
+        String ancLbl = n.anchor.name().toLowerCase(Locale.ROOT);
+        g.drawString(font, ancLbl, cx + cw - font.width(ancLbl), cy + 5, 0xFF64748B, false);
 
-        // 3. Якорь привязки (Anchor 3×3 сетка + название)
-        g.drawString(font, tr("Якорь:", "Anchor:"), ix, cy + 3, MUTED, false);
-        g.drawString(font, n.anchor.name().toLowerCase(Locale.ROOT), ix + 44, cy + 3, GOLD, false);
-        int gridX = ix + iw - 42;
+        // Визуальный 3×3 Anchor Picker слева (36×34 px с линиями сетки и светящейся голубой точкой!)
+        int agX = cx;
+        int agY = cy + 17;
+        int agW = 36;
+        int agH = 34;
+        NanoVgEngine.nvgFillRoundedSolid(g, agX, agY, agW, agH, 4.0f, 0xFF0C121D);
+        NanoVgEngine.nvgStrokeRoundedRect(g, agX, agY, agW, agH, 4.0f, 1.0f, 0xFF222E44, 0xFF222E44);
+        int gx0 = agX + 6, gx1 = agX + 18, gx2 = agX + 30;
+        int gy0 = agY + 6, gy1 = agY + 17, gy2 = agY + 28;
+        int gridCol = 0xFF23324B;
+        g.fill(gx0, gy0, gx2 + 1, gy0 + 1, gridCol);
+        g.fill(gx0, gy1, gx2 + 1, gy1 + 1, gridCol);
+        g.fill(gx0, gy2, gx2 + 1, gy2 + 1, gridCol);
+        g.fill(gx0, gy0, gx0 + 1, gy2 + 1, gridCol);
+        g.fill(gx1, gy0, gx1 + 1, gy2 + 1, gridCol);
+        g.fill(gx2, gy0, gx2 + 1, gy2 + 1, gridCol);
+
         Anchor[] anchors = {
                 Anchor.TOP_LEFT, Anchor.TOP, Anchor.TOP_RIGHT,
                 Anchor.LEFT, Anchor.CENTER, Anchor.RIGHT,
                 Anchor.BOTTOM_LEFT, Anchor.BOTTOM, Anchor.BOTTOM_RIGHT
         };
+        int[] xs = {gx0, gx1, gx2};
+        int[] ys = {gy0, gy1, gy2};
         for (int ai = 0; ai < 9; ai++) {
-            int ax = gridX + (ai % 3) * 14;
-            int ay = cy + (ai / 3) * 9;
+            int px = xs[ai % 3];
+            int py = ys[ai / 3];
             boolean on = n.anchor == anchors[ai];
-            drawDockBtn(g, font, mx, my, ax, ay, 13, 8, "•", "anchor:" + anchors[ai].name(),
-                    "Anchor: " + anchors[ai].name().toLowerCase(Locale.ROOT) + tr(" (пересчитывает X/Y на месте)", " (keeps visual pos)"),
-                    on, inspectorHits);
-        }
-        cy += 29;
-
-        g.fill(ix, cy, ix + iw, cy + 1, EDGE);
-        cy += 4;
-
-        // 4. Специфичные свойства по типу элемента
-        switch (n.kind) {
-            case "box" -> {
-                // Вкладки выбора цели для палитры цветов: Заливка / Градиент / Рамка
-                int tabW = (iw - 4) / 3;
-                drawDockBtn(g, font, mx, my, ix, cy, tabW, 13, tr("Цвет", "Fill"), "ctarg:0", null, colorTarget == 0, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + tabW + 2, cy, tabW, 13, tr("Град.", "Grad"), "ctarg:1", null, colorTarget == 1, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + (tabW + 2) * 2, cy, iw - (tabW + 2) * 2, 13, tr("Рамка", "Bord"), "ctarg:2", null, colorTarget == 2, inspectorHits);
-                cy += 15;
-
-                String cField = colorTarget == 0 ? "color" : (colorTarget == 1 ? "boxGrad" : "boxBorder");
-                int cVal = colorTarget == 0 ? n.color : (colorTarget == 1 ? n.boxGrad : n.boxBorder);
-                cy = drawColorSection(g, font, mx, my, ix, cy, iw, cField, cVal) + 3;
-
-                // Скругление (Radius) и Толщина рамки (Border W)
-                cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "Rad", "boxRadius", n.boxRadius, "Brd", "boxBorderW", n.boxBorderW) + 3;
-
-                // Флаги Box: Shadow, Blur, Horiz
-                int third = (iw - 4) / 3;
-                drawDockBtn(g, font, mx, my, ix, cy, third, 14, tr("Тень", "Shadow"), "tog:shadow", null, n.shadow, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + third + 2, cy, third, 14, tr("Блюр", "Blur"), "tog:blur", null, n.boxBlur, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + (third + 2) * 2, cy, iw - (third + 2) * 2, 14,
-                        n.boxHoriz ? tr("Гориз.", "Horiz") : tr("Верт.", "Vert"), "tog:boxHoriz", null, n.boxHoriz, inspectorHits);
-                cy += 17;
+            boolean hot = hover(mx, my, px - 5, py - 5, 11, 11);
+            if (on) {
+                NanoVgEngine.nvgFillCircle(g, px + 0.5f, py + 0.5f, 5.5f, 0x6638BDF8, 0x0038BDF8);
+                NanoVgEngine.nvgFillCircle(g, px + 0.5f, py + 0.5f, 2.8f, 0xFF38BDF8, 0xFF0EA5E9);
+            } else {
+                NanoVgEngine.nvgFillCircle(g, px + 0.5f, py + 0.5f, hot ? 2.5f : 1.9f,
+                        hot ? 0xFFA5D8FF : 0xFF566882, hot ? 0xFF38BDF8 : 0xFF42526B);
             }
+            String tip = "Anchor: " + anchors[ai].name().toLowerCase(Locale.ROOT)
+                    + tr(" (Shift+клик: X=0, Y=0)", " (Shift+click: reset X/Y to 0)");
+            if (hot) {
+                hoverTip = tip;
+                hoverTipX = mx + 8;
+                hoverTipY = my + 16;
+            }
+            inspectorHits.add(new HitBtn(px - 5, py - 5, 11, 11, "anchor:" + anchors[ai].name(), tip));
+        }
+
+        // 2×2 поля X / Y / W / H справа от 3×3 сетки
+        int fx0 = agX + agW + 7;
+        int fwArea = Math.max(60, cw - agW - 7);
+        int cellW = (fwArea - 5) / 2;
+        drawLabeledCompactField(g, font, mx, my, fx0, agY, cellW, "X", "x", Integer.toString(n.x), inspectorHits);
+        drawLabeledCompactField(g, font, mx, my, fx0 + cellW + 5, agY, fwArea - cellW - 5, "Y", "y", Integer.toString(n.y), inspectorHits);
+        drawLabeledCompactField(g, font, mx, my, fx0, agY + 19, cellW, "W", "w", Integer.toString(n.w), inspectorHits);
+        drawLabeledCompactField(g, font, mx, my, fx0 + cellW + 5, agY + 19, fwArea - cellW - 5, "H", "h", Integer.toString(n.h), inspectorHits);
+
+        // Нижняя строка карточки Transform: ID и Layer [-][N][+]
+        int idY = cy + 55;
+        int half = (cw - 6) / 2;
+        drawLabeledCompactField(g, font, mx, my, cx, idY, half + 10, "ID", "id", n.id, inspectorHits);
+        int lx = cx + half + 14;
+        int lw = cw - half - 14;
+        g.drawString(font, "L:", lx, idY + 3, MUTED, false);
+        drawDockBtn(g, font, mx, my, lx + 11, idY, 12, 14, "-", "step:layer:-1", null, false, inspectorHits);
+        drawField(g, font, mx, my, lx + 24, idY, Math.max(16, lw - 37), "layer", Integer.toString(n.layer), inspectorHits);
+        drawDockBtn(g, font, mx, my, lx + lw - 12, idY, 12, 14, "+", "step:layer:1", null, false, inspectorHits);
+
+        cy += cardH + 6;
+
+        // 2. Секция контента (специфичная для типа элемента)
+        cy = renderElementContentSection(g, font, mx, my, ix, cy, iw, n);
+        return cy;
+    }
+
+    /** Вкладка 1 — Style: карточка Style (живые свотчи Fill/Grad/Border + Radius/Blur + HEX/слоты) и Дизайн/Шрифт. */
+    private static int renderInspectorStyleTab(GuiGraphics g, Font font, int mx, int my,
+                                               int ix, int cy, int iw, GuiNode n) {
+        boolean isBoxLike = "box".equals(n.kind) || "button".equals(n.kind) || "input".equals(n.kind)
+                || "slider".equals(n.kind) || "toggle".equals(n.kind);
+        boolean isBar = "bar".equals(n.kind);
+        boolean isList = "list".equals(n.kind);
+        boolean isSingleCol = "text".equals(n.kind) || "image".equals(n.kind);
+
+        // 1. Карточка Style (живые свотчи Fill / Grad / Border рядом с Radius и Blur — 1-в-1 как на концепте!)
+        if (isBoxLike || isBar || isList || isSingleCol) {
+            boolean isBox = "box".equals(n.kind);
+            int cardH = isBoxLike ? 124 : (isSingleCol ? 88 : 96);
+            drawDockCard(g, ix, cy, iw, cardH);
+            int cx = ix + 6, cw = iw - 12;
+            int innerY = cy + 5;
+            g.drawString(font, tr("Оформление", "Style"), cx, innerY, 0xFFE8EEF8, false);
+            innerY += 12;
+
+            if (isBoxLike) {
+                int fillCol = isBox ? n.color : n.styleBg;
+                int swW = 24, swH = 22, swGap = 5;
+                drawStyleSwatch(g, font, mx, my, cx, innerY, swW, swH, isBox ? tr("Цвет", "Fill") : tr("Фон", "Bg"),
+                        fillCol, 0, colorTarget == 0, "ctarg:0", isBox ? "color" : "styleBg");
+                drawStyleSwatch(g, font, mx, my, cx + (swW + swGap), innerY, swW, swH, tr("Град", "Grad"),
+                        fillCol, n.boxGrad, colorTarget == 1, "ctarg:1", "boxGrad");
+                drawStyleSwatch(g, font, mx, my, cx + (swW + swGap) * 2, innerY, swW, swH, tr("Рамк", "Bord"),
+                        n.boxBorder, 0, colorTarget == 2, "ctarg:2", "boxBorder");
+
+                // Справа от свотчей — компактные боксы Radius и Blur (точно как на макете!)
+                int rx0 = cx + (swW + swGap) * 3 + 4;
+                int remW = Math.max(54, cw - (swW + swGap) * 3 - 4);
+                int rBoxW = (remW - 4) / 2;
+                g.drawString(font, "Radius", rx0 + (rBoxW - font.width("Radius")) / 2, innerY, MUTED, false);
+                drawField(g, font, mx, my, rx0, innerY + 10, rBoxW, "boxRadius", Integer.toString(n.boxRadius), inspectorHits);
+
+                int bx0 = rx0 + rBoxW + 4;
+                int bBoxW = remW - rBoxW - 4;
+                g.drawString(font, "Blur", bx0 + (bBoxW - font.width("Blur")) / 2, innerY, MUTED, false);
+                drawDockBtn(g, font, mx, my, bx0, innerY + 10, bBoxW, 14,
+                        n.boxBlur ? tr("ВКЛ", "ON") : tr("ВЫК", "OFF"), "tog:blur",
+                        tr("Размытие фона позади элемента (Blur)", "Background blur behind element"), n.boxBlur, inspectorHits);
+                innerY += 35;
+
+                String cField = colorTarget == 0 ? (isBox ? "color" : "styleBg") : (colorTarget == 1 ? "boxGrad" : "boxBorder");
+                int cVal = colorTarget == 0 ? fillCol : (colorTarget == 1 ? n.boxGrad : n.boxBorder);
+                innerY = drawColorSection(g, font, mx, my, cx, innerY, cw, cField, cVal) + 4;
+
+                // Толщина рамки + флаги Shadow / Horiz
+                int halfS = (cw - 4) / 2;
+                drawSingleStepper(g, font, mx, my, cx, innerY, halfS, "Brd", "boxBorderW", n.boxBorderW);
+                int flW = (cw - halfS - 6) / 2;
+                drawDockBtn(g, font, mx, my, cx + halfS + 4, innerY, flW, 14, tr("Тень", "Shdw"), "tog:shadow",
+                        tr("Тень элемента", "Drop shadow"), n.shadow, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + halfS + 6 + flW, innerY, cw - halfS - 6 - flW, 14,
+                        n.boxHoriz ? tr("Гор", "Hor") : tr("Врт", "Vrt"), "tog:boxHoriz",
+                        tr("Направление градиента: Горизонтальный / Вертикальный", "Gradient direction: Horizontal / Vertical"),
+                        n.boxHoriz, inspectorHits);
+            } else if (isBar) {
+                drawStyleSwatch(g, font, mx, my, cx, innerY, 28, 22, tr("Полоса", "Fill"), n.color, 0, colorTarget == 0, "ctarg:0", "color");
+                drawStyleSwatch(g, font, mx, my, cx + 34, innerY, 28, 22, tr("Фон", "Bg"), n.barBgColor, 0, colorTarget != 0, "ctarg:1", "barBgColor");
+                drawDockBtn(g, font, mx, my, cx + 70, innerY + 6, Math.max(40, cw - 70), 15,
+                        tr("Тень текста", "Text Shadow"), "tog:shadow", null, n.shadow, inspectorHits);
+                innerY += 35;
+                drawColorSection(g, font, mx, my, cx, innerY, cw, colorTarget == 0 ? "color" : "barBgColor",
+                        colorTarget == 0 ? n.color : n.barBgColor);
+            } else if (isList) {
+                drawStyleSwatch(g, font, mx, my, cx, innerY, 28, 22, tr("Текст", "Text"), n.color, 0, colorTarget == 0, "ctarg:0", "color");
+                drawStyleSwatch(g, font, mx, my, cx + 34, innerY, 28, 22, tr("Фон", "Bg"), n.listBgColor, 0, colorTarget == 1, "ctarg:1", "listBgColor");
+                drawStyleSwatch(g, font, mx, my, cx + 68, innerY, 28, 22, tr("Рамк", "Bord"), n.listBorderColor, 0, colorTarget == 2, "ctarg:2", "listBorderColor");
+                innerY += 35;
+                String lcField = colorTarget == 0 ? "color" : (colorTarget == 1 ? "listBgColor" : "listBorderColor");
+                int lcVal = colorTarget == 0 ? n.color : (colorTarget == 1 ? n.listBgColor : n.listBorderColor);
+                drawColorSection(g, font, mx, my, cx, innerY, cw, lcField, lcVal);
+            } else {
+                drawStyleSwatch(g, font, mx, my, cx, innerY, 28, 22, tr("Цвет", "Color"), n.color, 0, true, "cpick:color", "color");
+                if ("text".equals(n.kind)) {
+                    drawDockBtn(g, font, mx, my, cx + 36, innerY + 6, Math.max(44, cw - 36), 15,
+                            tr("Тень текста", "Text Shadow"), "tog:shadow", null, n.shadow, inspectorHits);
+                }
+                innerY += 34;
+                drawColorSection(g, font, mx, my, cx, innerY, cw, "color", n.color);
+            }
+            cy += cardH + 6;
+        }
+
+        // 2. Карточка Design & Typography (Vanilla / NanoVG, Font, Size, H/V Align, Word Wrap)
+        cy = drawDesignAndTypographyCard(g, font, mx, my, ix, cy, iw, n);
+        return cy;
+    }
+
+    /** Вкладка 2 — Anim: карточка-аккордеон Animations (точки статуса + инлайн-сила x1.2) + Easing & Timing. */
+    private static int renderInspectorAnimTab(GuiGraphics g, Font font, int mx, int my,
+                                              int ix, int cy, int iw, GuiNode n) {
+        if ("raw".equals(n.kind)) {
+            g.drawCenteredString(font, tr("Недоступно для raw", "Unavailable for raw"), ix + iw / 2, cy + 12, MUTED);
+            return cy + 28;
+        }
+        boolean hasText = "text".equals(n.kind) || "button".equals(n.kind) || "bar".equals(n.kind)
+                || "input".equals(n.kind) || "slider".equals(n.kind) || "toggle".equals(n.kind)
+                || "list".equals(n.kind) || ("slot".equals(n.kind) && n.slotContent == SlotElement.Content.TEXT);
+        boolean isList = "list".equals(n.kind);
+
+        // Расчёт точной высоты карточки-аккордеона Animations
+        int accRowsH = 18; // header
+        accRowsH += 21 + (((animAccExpanded & (1 << 0)) != 0) ? 35 : 0); // hover
+        accRowsH += 21 + (((animAccExpanded & (1 << 1)) != 0) ? 35 : 0); // enter
+        accRowsH += 21 + (((animAccExpanded & (1 << 2)) != 0) ? 35 : 0); // exit
+        accRowsH += 21 + (((animAccExpanded & (1 << 3)) != 0) ? 19 : 0); // idle
+        if (hasText) accRowsH += 21 + (((animAccExpanded & (1 << 4)) != 0) ? 35 : 0); // text
+        if (isList) accRowsH += 21 + (((animAccExpanded & (1 << 5)) != 0) ? 19 : 0); // list
+        accRowsH += 4;
+
+        drawDockCard(g, ix, cy, iw, accRowsH);
+        int cx = ix + 6, cw = iw - 12;
+        int ay = cy + 5;
+        g.drawString(font, tr("Анимации", "Animations"), cx, ay, 0xFFE8EEF8, false);
+        ay += 13;
+
+        // 1) Hover
+        float hovDispAmp = n.hoverAmp > 0.01f ? n.hoverAmp : n.animAmp;
+        ay = drawAnimAccordionRow(g, font, mx, my, cx, ay, cw, 0, tr("Навед.", "Hover"), n.hoverAnim,
+                "hoverAmp", "x" + fmtNum(hovDispAmp), !n.hoverAnim.isEmpty());
+        if ((animAccExpanded & (1 << 0)) != 0) {
+            int dropW = cw;
+            String hLbl = (n.hoverAnim.isEmpty() ? tr("нет", "none") : n.hoverAnim) + " ▾";
+            drawDockBtn(g, font, mx, my, cx, ay, dropW, 14, hLbl,
+                    "anim_drop:hover:" + cx + ":" + (ay + 15) + ":" + Math.max(120, dropW),
+                    tr("Выбрать анимацию при наведении", "Select hover animation"),
+                    !n.hoverAnim.isEmpty() || "hover".equals(animDropdownCat), inspectorHits);
+            ay += 17;
+            drawLabeledCompactField(g, font, mx, my, cx, ay, (cw - 4) / 2, "ms", "animHoverMs", Integer.toString(n.animHoverMs), inspectorHits);
+            drawLabeledCompactField(g, font, mx, my, cx + (cw - 4) / 2 + 4, ay, cw - (cw - 4) / 2 - 4, "Amp", "hoverAmp",
+                    n.hoverAmp > 0.01f ? fmtNum(n.hoverAmp) : "", inspectorHits);
+            ay += 18;
+        }
+
+        // 2) Enter
+        float entDispAmp = n.enterAmp > 0.01f ? n.enterAmp : n.animAmp;
+        ay = drawAnimAccordionRow(g, font, mx, my, cx, ay, cw, 1, tr("Появл.", "Enter"), n.enterAnim,
+                "enterAmp", "x" + fmtNum(entDispAmp), !n.enterAnim.isEmpty());
+        if ((animAccExpanded & (1 << 1)) != 0) {
+            int repW = 16;
+            int eDropW = cw - repW - 3;
+            String eLbl = (n.enterAnim.isEmpty() ? tr("нет", "none") : n.enterAnim) + " ▾";
+            drawDockBtn(g, font, mx, my, cx, ay, eDropW, 14, eLbl,
+                    "anim_drop:enter:" + cx + ":" + (ay + 15) + ":" + Math.max(120, eDropW),
+                    tr("Выбрать анимацию появления", "Select entrance animation"),
+                    !n.enterAnim.isEmpty() || "enter".equals(animDropdownCat), inspectorHits);
+            drawDockBtn(g, font, mx, my, cx + cw - repW, ay, repW, 14, "▶", "anim:replay",
+                    tr("Проиграть появление", "Replay enter"), false, inspectorHits);
+            ay += 17;
+            drawLabeledCompactField(g, font, mx, my, cx, ay, (cw - 4) / 2, "In", "animInMs", Integer.toString(n.animInMs), inspectorHits);
+            drawLabeledCompactField(g, font, mx, my, cx + (cw - 4) / 2 + 4, ay, cw - (cw - 4) / 2 - 4, "Dly", "animDelayMs", Integer.toString(n.animDelayMs), inspectorHits);
+            ay += 18;
+        }
+
+        // 3) Exit
+        float exDispAmp = n.exitAmp > 0.01f ? n.exitAmp : n.animAmp;
+        ay = drawAnimAccordionRow(g, font, mx, my, cx, ay, cw, 2, tr("Вылет", "Exit"), n.exitAnim,
+                "exitAmp", "x" + fmtNum(exDispAmp), !n.exitAnim.isEmpty());
+        if ((animAccExpanded & (1 << 2)) != 0) {
+            int repW = 16;
+            int xDropW = cw - repW - 3;
+            String xLbl = (n.exitAnim.isEmpty() ? tr("нет", "none") : n.exitAnim) + " ▾";
+            drawDockBtn(g, font, mx, my, cx, ay, xDropW, 14, xLbl,
+                    "anim_drop:exit:" + cx + ":" + (ay + 15) + ":" + Math.max(120, xDropW),
+                    tr("Выбрать анимацию вылета при закрытии", "Select exit animation"),
+                    !n.exitAnim.isEmpty() || "exit".equals(animDropdownCat), inspectorHits);
+            drawDockBtn(g, font, mx, my, cx + cw - repW, ay, repW, 14, "◀", "anim:replay_exit",
+                    tr("Проиграть вылет", "Replay exit"), false, inspectorHits);
+            ay += 17;
+            drawLabeledCompactField(g, font, mx, my, cx, ay, (cw - 4) / 2, "Out", "animOutMs", Integer.toString(n.animOutMs), inspectorHits);
+            drawLabeledCompactField(g, font, mx, my, cx + (cw - 4) / 2 + 4, ay, cw - (cw - 4) / 2 - 4, "Amp", "exitAmp",
+                    n.exitAmp > 0.01f ? fmtNum(n.exitAmp) : "", inspectorHits);
+            ay += 18;
+        }
+
+        // 4) Idle
+        float idlDispAmp = n.idleAmp > 0.01f ? n.idleAmp : n.animAmp;
+        ay = drawAnimAccordionRow(g, font, mx, my, cx, ay, cw, 3, tr("Цикл", "Idle"), n.idleAnim,
+                "idleAmp", "x" + fmtNum(idlDispAmp), !n.idleAnim.isEmpty());
+        if ((animAccExpanded & (1 << 3)) != 0) {
+            String iLbl = (n.idleAnim.isEmpty() ? tr("нет", "none") : n.idleAnim) + " ▾";
+            drawDockBtn(g, font, mx, my, cx, ay, cw, 14, iLbl,
+                    "anim_drop:idle:" + cx + ":" + (ay + 15) + ":" + Math.max(120, cw),
+                    tr("Выбрать фоновую анимацию", "Select idle animation"),
+                    !n.idleAnim.isEmpty() || "idle".equals(animDropdownCat), inspectorHits);
+            ay += 19;
+        }
+
+        // 5) Text (если элемент содержит текст)
+        if (hasText) {
+            ay = drawAnimAccordionRow(g, font, mx, my, cx, ay, cw, 4, tr("Текст", "Text"), n.textAnim,
+                    "textSpeed", "x" + fmtNum(n.textSpeed), !n.textAnim.isEmpty());
+            if ((animAccExpanded & (1 << 4)) != 0) {
+                int repW = 16;
+                int tDropW = cw - repW - 3;
+                String tLbl = (n.textAnim.isEmpty() ? tr("нет", "none") : n.textAnim) + " ▾";
+                drawDockBtn(g, font, mx, my, cx, ay, tDropW, 14, tLbl,
+                        "anim_drop:text:" + cx + ":" + (ay + 15) + ":" + Math.max(122, tDropW),
+                        tr("Посимвольная анимация текста", "Per-character text animation"),
+                        !n.textAnim.isEmpty() || "text".equals(animDropdownCat), inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + cw - repW, ay, repW, 14, "▶", "anim:replay_text",
+                        tr("Перезапустить анимацию текста", "Replay text animation"), false, inspectorHits);
+                ay += 17;
+                drawLabeledCompactField(g, font, mx, my, cx, ay, cw - 48, "Spd", "textSpeed", fmtNum(n.textSpeed), inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + cw - 44, ay, 44, 14, tr("Цикл", "Loop"), "tog:textLoop",
+                        tr("Зациклить печатание/декодирование", "Loop text animation"), n.textLoop, inspectorHits);
+                ay += 18;
+            }
+        }
+
+        // 6) Rows (для list)
+        if (isList) {
+            ay = drawAnimAccordionRow(g, font, mx, my, cx, ay, cw, 5, tr("Строки", "Rows"), n.listAnim,
+                    null, null, !n.listAnim.isEmpty());
+            if ((animAccExpanded & (1 << 5)) != 0) {
+                String lLbl = (n.listAnim.isEmpty() ? tr("нет", "none") : n.listAnim) + " ▾";
+                drawDockBtn(g, font, mx, my, cx, ay, cw, 14, lLbl,
+                        "anim_drop:list:" + cx + ":" + (ay + 15) + ":" + Math.max(120, cw),
+                        tr("Анимация перетекания строк списка", "List row transition animation"),
+                        !n.listAnim.isEmpty() || "list".equals(animDropdownCat), inspectorHits);
+                ay += 19;
+            }
+        }
+
+        cy += accRowsH + 6;
+
+        // Карточка общих параметров: Кривая (Ease), Общая сила (Base Amp), кнопки предпросмотра
+        int baseCardH = 74;
+        drawDockCard(g, ix, cy, iw, baseCardH);
+        int bx = ix + 6, bw = iw - 12;
+        int by = cy + 5;
+        g.drawString(font, tr("Кривая и общие", "Easing & Base"), bx, by, 0xFFE8EEF8, false);
+        by += 13;
+
+        g.drawString(font, tr("Крив:", "Ease:"), bx, by + 3, MUTED, false);
+        String easeShown = (n.animEase.isEmpty() ? "ease_out" : n.animEase) + " ▾";
+        drawDockBtn(g, font, mx, my, bx + 34, by, bw - 34, 14, easeShown,
+                "anim_drop:ease:" + (bx + 34) + ":" + (by + 15) + ":" + Math.max(115, bw - 34),
+                tr("Кривая плавности анимации (easing)", "Animation easing curve"),
+                !n.animEase.isEmpty() || "ease".equals(animDropdownCat), inspectorHits);
+        by += 17;
+
+        int half = (bw - 4) / 2;
+        drawLabeledCompactField(g, font, mx, my, bx, by, half, tr("Сила", "Amp"), "animAmp", fmtNum(n.animAmp), inspectorHits);
+        drawLabeledCompactField(g, font, mx, my, bx + half + 4, by, bw - half - 4, "Dly", "animDelayMs", Integer.toString(n.animDelayMs), inspectorHits);
+        by += 18;
+
+        int pBtns = hasText ? 3 : 2;
+        int pbW = (bw - (pBtns - 1) * 3) / pBtns;
+        drawDockBtn(g, font, mx, my, bx, by, pbW, 14, tr("▶ Появ", "▶ Enter"), "anim:replay",
+                tr("Проиграть появление", "Replay enter"), false, inspectorHits);
+        drawDockBtn(g, font, mx, my, bx + pbW + 3, by, pbW, 14, tr("◀ Выл", "◀ Exit"), "anim:replay_exit",
+                tr("Проиграть вылет", "Replay exit"), false, inspectorHits);
+        if (hasText) {
+            drawDockBtn(g, font, mx, my, bx + (pbW + 3) * 2, by, bw - (pbW + 3) * 2, 14, tr("▶ Текс", "▶ Text"), "anim:replay_text",
+                    tr("Перезапустить анимацию текста", "Replay text anim"), false, inspectorHits);
+        }
+        return cy + baseCardH + 6;
+    }
+
+    /** Вкладка 3 — Action: события клика/наведения, тултип, хоткей, Keep Open, Hidden/Disabled/Lock. */
+    private static int renderInspectorActionTab(GuiGraphics g, Font font, int mx, int my,
+                                                int ix, int cy, int iw, GuiNode n) {
+        int evCardH = 114;
+        drawDockCard(g, ix, cy, iw, evCardH);
+        int cx = ix + 6, cw = iw - 12;
+        int y0 = cy + 5;
+        g.drawString(font, tr("События и клик", "Interaction"), cx, y0, 0xFFE8EEF8, false);
+        y0 += 13;
+
+        g.drawString(font, "Run:", cx, y0 + 3, MUTED, false);
+        y0 = drawField(g, font, mx, my, cx + 28, y0, cw - 28, "runAction", n.runAction, inspectorHits) + 3;
+
+        g.drawString(font, "HSnd:", cx, y0 + 3, MUTED, false);
+        y0 = drawField(g, font, mx, my, cx + 28, y0, cw - 28, "hoverSound", n.hoverSound, inspectorHits) + 3;
+
+        g.drawString(font, "OnHv:", cx, y0 + 3, MUTED, false);
+        y0 = drawField(g, font, mx, my, cx + 28, y0, cw - 28, "hoverRun", n.hoverRun, inspectorHits) + 3;
+
+        g.drawString(font, "Tip:", cx, y0 + 3, MUTED, false);
+        y0 = drawField(g, font, mx, my, cx + 28, y0, cw - 28, "tooltip", n.tooltip, inspectorHits) + 3;
+
+        int half = (cw - 4) / 2;
+        drawLabeledCompactField(g, font, mx, my, cx, y0, half, "Key", "hotkey", n.hotkey, inspectorHits);
+        drawDockBtn(g, font, mx, my, cx + half + 4, y0, cw - half - 4, 14, "Keep Open", "tog:keepOpen",
+                tr("Не закрывать меню при клике", "Keep menu open on click"), n.keepOpen, inspectorHits);
+        cy += evCardH + 6;
+
+        // Карточка состояния
+        int stCardH = 40;
+        drawDockCard(g, ix, cy, iw, stCardH);
+        int sy = cy + 5;
+        g.drawString(font, tr("Состояние", "State"), cx, sy, 0xFFE8EEF8, false);
+        sy += 13;
+        int fThird = (cw - 6) / 3;
+        drawDockBtn(g, font, mx, my, cx, sy, fThird, 15, "Hidden", "tog:scriptHidden",
+                tr("Скрыть элемент при старте экрана (флаг hidden)", "Start element hidden"), n.scriptHidden, inspectorHits);
+        drawDockBtn(g, font, mx, my, cx + fThird + 3, sy, fThird, 15, "Disab", "tog:scriptDisabled",
+                tr("Неактивный элемент при старте (флаг disabled)", "Start element disabled"), n.scriptDisabled, inspectorHits);
+        drawDockBtn(g, font, mx, my, cx + (fThird + 3) * 2, sy, cw - (fThird + 3) * 2, 15, tr("🔒 Блок", "🔒 Lock"), "layer:lock_sel",
+                tr("Заблокировать перемещение на холсте", "Lock dragging on canvas"), n.editorLocked, inspectorHits);
+        return cy + stCardH + 6;
+    }
+
+    private static void drawLabeledCompactField(GuiGraphics g, Font font, int mx, int my,
+                                                int x, int y, int w, String lbl, String fieldId, String value,
+                                                List<HitBtn> hits) {
+        boolean focused = fieldId.equals(focusedField);
+        boolean hot = hover(mx, my, x, y, w, 14);
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y, w, 14, 3.5f, 0xFF0C111B);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, 14, 3.5f, 1.0f,
+                focused ? GOLD : (hot ? ACCENT : 0xFF233046), focused ? GOLD : (hot ? ACCENT : 0xFF233046));
+        int lw = font.width(lbl) + 5;
+        g.drawString(font, lbl, x + 3, y + 3, 0xFF6B7B94, false);
+        int vx = x + lw;
+        int vw = Math.max(12, w - lw - 2);
+        if (focused) {
+            activeField.render(g, font, vx, y, vw, 14, true, "", 0x00000000, 0x00000000, GOLD, MUTED);
+            acX = x;
+            acY = y + 15;
+            acW = Math.max(120, w);
+        } else {
+            String shown = trimWidth(font, value == null ? "" : value, vw);
+            g.drawString(font, shown, vx, y + 3, TEXT, false);
+        }
+        hits.add(new HitBtn(x, y, w, 14, "field:" + fieldId, null));
+    }
+
+    private static void drawStyleSwatch(GuiGraphics g, Font font, int mx, int my,
+                                        int x, int y, int w, int h, String label,
+                                        int colTop, int colBot, boolean active, String actionId, String pickField) {
+        boolean hot = hover(mx, my, x, y, w, h + 11);
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y, w, h, 4.5f, 0xFF0B1018);
+        // Шашечка прозрачности если нет альфы
+        int a1 = (colTop >>> 24) & 0xFF;
+        int a2 = (colBot >>> 24) & 0xFF;
+        if (a1 < 220 && a2 < 220) {
+            for (int cy0 = 2; cy0 < h - 2; cy0 += 4) {
+                for (int cx0 = 2; cx0 < w - 2; cx0 += 4) {
+                    if (((cx0 + cy0) / 4) % 2 == 0) {
+                        g.fill(x + cx0, y + cy0, Math.min(x + w - 2, x + cx0 + 4), Math.min(y + h - 2, y + cy0 + 4), 0xFF1A2233);
+                    }
+                }
+            }
+        }
+        if (colBot != 0 && a2 > 0) {
+            int topC = a1 > 0 ? colTop : colBot;
+            NanoVgEngine.nvgFillRoundedGradient(g, x + 1, y + 1, w - 2, h - 2, 3.8f, topC, colBot, false);
+        } else if (a1 > 0) {
+            NanoVgEngine.nvgFillRoundedSolid(g, x + 1, y + 1, w - 2, h - 2, 3.8f, colTop);
+        }
+        int brd = active ? ACCENT : (hot ? GOLD : 0xFF283750);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 4.5f, active ? 1.3f : 1.0f, brd, brd);
+        g.drawString(font, label, x + (w - font.width(label)) / 2, y + h + 3, active ? TEXT : MUTED, false);
+        String tip = tr("ЛКМ: выбрать цвет / открыть палитру NanoVG (ПКМ: палитра)", "LMB: select / open NanoVG palette (RMB: palette)");
+        if (hot) {
+            hoverTip = tip;
+            hoverTipX = mx + 8;
+            hoverTipY = my + 16;
+        }
+        inspectorHits.add(new HitBtn(x, y, w, h + 11, "swatch:" + actionId + ":" + pickField, tip));
+    }
+
+    private static int drawAnimAccordionRow(GuiGraphics g, Font font, int mx, int my,
+                                            int x, int y, int w, int bit, String title, String activeAnim,
+                                            String ampField, String ampPillText, boolean isActive) {
+        boolean open = (animAccExpanded & (1 << bit)) != 0;
+        int pillW = (ampField != null) ? 32 : 0;
+        int pillX = x + w - pillW;
+        int dotX = (ampField != null ? pillX - 10 : x + w - 8);
+        boolean rowHot = hover(mx, my, x, y, Math.max(20, dotX - x + 8), 18);
+
+        g.fill(x, y, x + w, y + 1, 0x55233046);
+        if (rowHot) {
+            NanoVgEngine.nvgFillRoundedSolid(g, x, y + 1, w, 18, 3.5f, 0x441F2E49);
+        }
+        g.drawString(font, open ? "▾" : "▸", x + 2, y + 6, open ? GOLD : MUTED, false);
+        g.drawString(font, title, x + 11, y + 6, open ? 0xFFF2F6FC : TEXT, false);
+
+        if (activeAnim != null && !activeAnim.isEmpty()) {
+            int tagX = x + 11 + font.width(title) + 5;
+            int maxTagW = Math.max(0, dotX - tagX - 6);
+            if (maxTagW >= 18) {
+                g.drawString(font, trimWidth(font, activeAnim, maxTagW), tagX, y + 6, 0xFF64748B, false);
+            }
+        }
+
+        // Живая точка статуса анимации (зелёная если включена, серая если выкл)
+        int dotCol = isActive ? 0xFF34D399 : 0xFF39465E;
+        if (isActive) {
+            NanoVgEngine.nvgFillCircle(g, dotX + 2.5f, y + 10.0f, 4.5f, 0x4434D399, 0x0034D399);
+        }
+        NanoVgEngine.nvgFillCircle(g, dotX + 2.5f, y + 10.0f, 2.3f, dotCol, dotCol);
+
+        inspectorHits.add(new HitBtn(x, y + 1, Math.max(20, (ampField != null ? pillX : x + w) - x - 2), 18,
+                "anim_acc:" + bit, tr("Раскрыть / свернуть параметры анимации", "Expand / collapse animation settings")));
+
+        // Инлайн-пилюля силы (x1.2) прямо на строке аккордеона!
+        if (ampField != null) {
+            boolean focused = ampField.equals(focusedField);
+            boolean pillHot = hover(mx, my, pillX, y + 3, pillW, 14);
+            NanoVgEngine.nvgFillRoundedSolid(g, pillX, y + 3, pillW, 14, 7.0f, focused ? 0xFF142136 : 0xFF0E1522);
+            NanoVgEngine.nvgStrokeRoundedRect(g, pillX, y + 3, pillW, 14, 7.0f, 1.0f,
+                    focused ? GOLD : (pillHot ? ACCENT : 0xFF233046), focused ? GOLD : (pillHot ? ACCENT : 0xFF233046));
+            if (focused) {
+                activeField.render(g, font, pillX + 3, y + 3, pillW - 6, 14, true, "", 0x00000000, 0x00000000, GOLD, MUTED);
+            } else {
+                String txt = trimWidth(font, ampPillText == null ? "x1" : ampPillText, pillW - 6);
+                g.drawString(font, txt, pillX + (pillW - font.width(txt)) / 2, y + 6, isActive ? TEXT : MUTED, false);
+            }
+            if (pillHot) {
+                hoverTip = tr("Индивидуальная сила / скорость (нажмите для ввода)", "Per-animation strength / speed (click to edit)");
+                hoverTipX = mx - 60;
+                hoverTipY = my + 16;
+            }
+            inspectorHits.add(new HitBtn(pillX, y + 3, pillW, 14, "field:" + ampField, null));
+        }
+        return y + 21;
+    }
+
+    /** Карточка дизайна и типографики (Vanilla / NanoVG, Font, Size, H/V Align, Word Wrap) во вкладке Style. */
+    private static int drawDesignAndTypographyCard(GuiGraphics g, Font font, int mx, int my,
+                                                   int ix, int cy, int iw, GuiNode n) {
+        if ("raw".equals(n.kind)) return cy;
+        boolean supportsDesign = !"text".equals(n.kind) && !"image".equals(n.kind)
+                && !"entity".equals(n.kind) && !"player".equals(n.kind);
+        boolean hasText = "text".equals(n.kind) || "button".equals(n.kind) || "bar".equals(n.kind)
+                || "input".equals(n.kind) || "slider".equals(n.kind) || "toggle".equals(n.kind)
+                || "list".equals(n.kind) || ("slot".equals(n.kind) && n.slotContent == SlotElement.Content.TEXT);
+        if (!supportsDesign && !hasText) return cy;
+
+        int estH = 22 + (supportsDesign ? 18 : 0) + (hasText ? ("list".equals(n.kind) ? 52 : 68) : 0);
+        drawDockCard(g, ix, cy, iw, estH);
+        int cx = ix + 6, cw = iw - 12;
+        int y0 = cy + 5;
+        g.drawString(font, hasText ? tr("Дизайн и шрифт", "Design & Font") : tr("Дизайн", "Design"), cx, y0, 0xFFE8EEF8, false);
+        y0 += 13;
+
+        if (supportsDesign) {
+            g.drawString(font, tr("Стиль:", "Style:"), cx, y0 + 3, MUTED, false);
+            int bw = (cw - 38) / 2;
+            boolean isNvg = "nanovg".equals(n.design);
+            drawDockBtn(g, font, mx, my, cx + 36, y0, bw, 14, tr("Ванила", "Vanilla"), "design:vanilla",
+                    tr("Классический стиль Minecraft", "Classic Minecraft style"), !isNvg, inspectorHits);
+            drawDockBtn(g, font, mx, my, cx + 38 + bw, y0, cw - 38 - bw, 14, "NanoVG", "design:nanovg",
+                    tr("Современный векторный стиль NanoVG", "Modern vector NanoVG style"), isNvg, inspectorHits);
+            y0 += 17;
+        }
+        if (hasText) {
+            g.drawString(font, tr("Шрифт:", "Font:"), cx, y0 + 3, MUTED, false);
+            String fLbl = NanoVgEngine.shortFontLabel(n.font) + " ▾";
+            int fx = cx + 38;
+            int fw = Math.max(40, cw - 38);
+            drawDockBtn(g, font, mx, my, fx, y0, fw, 14, fLbl, "font_drop:" + fx + ":" + (y0 + 15) + ":" + fw,
+                    tr("Выбрать ванильный или загруженный .ttf/.otf шрифт", "Select vanilla or custom .ttf/.otf font"),
+                    fontDropdownOpen, inspectorHits);
+            y0 += 17;
+
+            g.drawString(font, tr("Разм:", "Size:"), cx, y0 + 3, MUTED, false);
+            int fsX = cx + 38;
+            int fsW = Math.max(44, cw - 38);
+            drawDockBtn(g, font, mx, my, fsX, y0, 14, 14, "-", "step:fontSize:-1",
+                    tr("Уменьшить размер шрифта", "Decrease font size"), false, inspectorHits);
+            drawField(g, font, mx, my, fsX + 15, y0, Math.max(18, fsW - 30), "fontSize",
+                    Integer.toString(n.fontSize > 0 ? n.fontSize : 10), inspectorHits);
+            drawDockBtn(g, font, mx, my, fsX + fsW - 14, y0, 14, 14, "+", "step:fontSize:1",
+                    tr("Увеличить размер шрифта", "Increase font size"), false, inspectorHits);
+            y0 += 17;
+
+            if (!"list".equals(n.kind)) {
+                g.drawString(font, "H:", cx, y0 + 3, MUTED, false);
+                int hbW = 16;
+                int hx = cx + 13;
+                drawDockBtn(g, font, mx, my, hx, y0, hbW, 13, "◀", "ha:0", tr("Выравнивание влево", "Align Left"), n.hAlign == ScreenMeta.ALIGN_LEFT, inspectorHits);
+                drawDockBtn(g, font, mx, my, hx + hbW + 1, y0, hbW, 13, "▬", "ha:1", tr("По центру", "Align Center"), n.hAlign == ScreenMeta.ALIGN_CENTER, inspectorHits);
+                drawDockBtn(g, font, mx, my, hx + (hbW + 1) * 2, y0, hbW, 13, "▶", "ha:2", tr("Вправо", "Align Right"), n.hAlign == ScreenMeta.ALIGN_RIGHT, inspectorHits);
+
+                int vx0 = hx + (hbW + 1) * 3 + 6;
+                g.drawString(font, "V:", vx0, y0 + 3, MUTED, false);
+                int vx = vx0 + 13;
+                drawDockBtn(g, font, mx, my, vx, y0, hbW, 13, "▲", "va:0", tr("Вверх", "Align Top"), n.vAlign == ScreenMeta.VALIGN_TOP, inspectorHits);
+                drawDockBtn(g, font, mx, my, vx + hbW + 1, y0, hbW, 13, "═", "va:1", tr("По центру", "Align Middle"), n.vAlign == ScreenMeta.VALIGN_MIDDLE, inspectorHits);
+                drawDockBtn(g, font, mx, my, vx + (hbW + 1) * 2, y0, hbW, 13, "▼", "va:2", tr("Вниз", "Align Bottom"), n.vAlign == ScreenMeta.VALIGN_BOTTOM, inspectorHits);
+                y0 += 16;
+            }
+
+            g.drawString(font, tr("Перен:", "Wrap:"), cx, y0 + 3, MUTED, false);
+            int togW = 30;
+            boolean wrapOn = n.wrapWidth > 0;
+            drawDockBtn(g, font, mx, my, cx + 38, y0, togW, 14, wrapOn ? tr("Вкл", "On") : tr("Вык", "Off"), "tog:wrapWidth",
+                    tr("Перенос строк по ширине в пикселях", "Word-wrap boundary in pixels"), wrapOn, inspectorHits);
+            int stpX = cx + 40 + togW;
+            int stpW = Math.max(44, cw - 40 - togW);
+            drawDockBtn(g, font, mx, my, stpX, y0, 12, 14, "-", "step:wrapWidth:-1", null, false, inspectorHits);
+            drawField(g, font, mx, my, stpX + 13, y0, Math.max(18, stpW - 26), "wrapWidth",
+                    wrapOn ? Integer.toString(n.wrapWidth) : "0", inspectorHits);
+            drawDockBtn(g, font, mx, my, stpX + stpW - 12, y0, 12, 14, "+", "step:wrapWidth:1", null, false, inspectorHits);
+        }
+        return cy + estH + 6;
+    }
+
+    /** Содержимое и специфичные свойства конкретного типа элемента во вкладке Layout. */
+    private static int renderElementContentSection(GuiGraphics g, Font font, int mx, int my,
+                                                   int ix, int cy, int iw, GuiNode n) {
+        if ("box".equals(n.kind) || "raw".equals(n.kind)) {
+            if ("box".equals(n.kind)) {
+                // Быстрый переход к цветам/скруглению во вкладку Style + компактная сводка стиля
+                drawDockCard(g, ix, cy, iw, 38);
+                int cx = ix + 6, cw = iw - 12;
+                g.drawString(font, tr("Быстрый стиль", "Quick Style"), cx, cy + 5, 0xFFE8EEF8, false);
+                drawDockBtn(g, font, mx, my, cx, cy + 17, cw, 15,
+                        tr("◔ Открыть вкладку Стиль (Цвет / Град / Рамка / Блюр)", "◔ Open Style Tab (Fill / Grad / Border / Blur)"),
+                        "itab:1", null, false, inspectorHits);
+                return cy + 44;
+            }
+            return cy;
+        }
+
+        int half = (iw - 16) / 2;
+        int cx = ix + 6;
+        int cw = iw - 12;
+        int cardStart = cy;
+        // Для компактных типов рисуем аккуратную карточку; для list/player/entity — динамическую секцию с заголовком
+        if (!"list".equals(n.kind) && !"player".equals(n.kind) && !"entity".equals(n.kind)) {
+            int estH = switch (n.kind) {
+                case "text" -> n.marqueeSpeed > 0 ? 74 : 56;
+                case "button" -> 40;
+                case "image" -> 108;
+                case "bar" -> 92;
+                case "slot" -> 74;
+                case "input" -> 56;
+                case "slider" -> 74;
+                case "toggle" -> 56;
+                default -> 44;
+            };
+            drawDockCard(g, ix, cardStart, iw, estH);
+            cy += 5;
+            g.drawString(font, tr("Содержимое", "Content") + " · " + shortKind(n.kind), cx, cy, 0xFFE8EEF8, false);
+            cy += 13;
+        } else {
+            g.drawString(font, tr("Содержимое", "Content") + " · " + shortKind(n.kind), ix + 2, cy, GOLD, false);
+            cy += 12;
+            cx = ix;
+            cw = iw;
+            half = (cw - 4) / 2;
+        }
+
+        switch (n.kind) {
             case "text" -> {
-                g.drawString(font, tr("Текст:", "Text:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 36, cy, iw - 36, "text", n.text, inspectorHits) + 3;
-                cy = drawColorSection(g, font, mx, my, ix, cy, iw, "color", n.color) + 3;
-                int thirdT = (iw - 4) / 3;
-                drawDockBtn(g, font, mx, my, ix, cy, thirdT, 14, tr("Тень", "Shadow"), "tog:shadow", null, n.shadow, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + thirdT + 2, cy, thirdT, 14, tr("Бегущ.", "Marquee"), "tog:marquee",
+                g.drawString(font, tr("Текст:", "Text:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 34, cy, cw - 34, "text", n.text, inspectorHits) + 4;
+                int thirdT = (cw - 4) / 3;
+                drawDockBtn(g, font, mx, my, cx, cy, thirdT, 14, tr("Тень", "Shadow"), "tog:shadow", null, n.shadow, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + thirdT + 2, cy, thirdT, 14, tr("Бегущ.", "Marquee"), "tog:marquee",
                         tr("Бегущая строка (используйте W/H для области обрезки)", "Scrolling marquee ticker"), n.marqueeSpeed > 0, inspectorHits);
-                g.drawString(font, "Sc:", ix + (thirdT + 2) * 2 + 2, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + (thirdT + 2) * 2 + 18, cy, iw - (thirdT + 2) * 2 - 18, "scale", fmtNum(n.scale), inspectorHits) + 3;
+                drawLabeledCompactField(g, font, mx, my, cx + (thirdT + 2) * 2, cy, cw - (thirdT + 2) * 2, "Sc", "scale", fmtNum(n.scale), inspectorHits);
+                cy += 17;
                 if (n.marqueeSpeed > 0) {
-                    cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "W", "w", Math.max(40, n.w), "Spd", "marqueeSpeed", n.marqueeSpeed) + 3;
+                    cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "W", "w", Math.max(40, n.w), "Spd", "marqueeSpeed", n.marqueeSpeed) + 3;
                 }
             }
             case "button" -> {
-                g.drawString(font, tr("Текст:", "Label:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 36, cy, iw - 36, "text", n.text, inspectorHits) + 3;
-                cy = drawBoxStyleSection(g, font, mx, my, ix, cy, iw, n, false);
+                g.drawString(font, tr("Текст:", "Label:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 34, cy, cw - 34, "text", n.text, inspectorHits) + 4;
             }
             case "image" -> {
-                g.drawString(font, "Tex:", ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "text", n.text, inspectorHits) + 3;
-                cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "TW", "texW", n.texW, "TH", "texH", n.texH) + 3;
-                cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "Frm", "frames", n.frames, "FPS", "fps", n.fps) + 3;
-                cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "Cir", "hoverCircle", n.hoverCircle, "Rot", "rotation", (int) Math.round(n.rotation)) + 3;
-                drawDockBtn(g, font, mx, my, ix, cy, iw, 14, tr("Следовать за курсором (follow cursor)", "Follow cursor"),
+                g.drawString(font, "Tex:", cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 26, cy, cw - 26, "text", n.text, inspectorHits) + 3;
+                cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "TW", "texW", n.texW, "TH", "texH", n.texH) + 3;
+                cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "Frm", "frames", n.frames, "FPS", "fps", n.fps) + 3;
+                cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "Cir", "hoverCircle", n.hoverCircle, "Rot", "rotation", (int) Math.round(n.rotation)) + 3;
+                drawDockBtn(g, font, mx, my, cx, cy, cw, 14, tr("Следовать за курсором", "Follow cursor"),
                         "tog:followCursor", null, n.followCursor, inspectorHits);
                 cy += 17;
-                cy = drawColorSection(g, font, mx, my, ix, cy, iw, "color", n.color) + 3;
             }
             case "bar" -> {
-                g.drawString(font, "Val:", ix, cy + 3, MUTED, false);
-                drawField(g, font, mx, my, ix + 22, cy, half - 22, "barValue", n.barValue, inspectorHits);
-                g.drawString(font, "Max:", ix + half + 4, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + half + 28, cy, half - 24, "barMax", n.barMax, inspectorHits) + 3;
-
-                g.drawString(font, tr("Текст:", "Text:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 36, cy, iw - 36, "text", n.text, inspectorHits) + 3;
-
-                drawDockBtn(g, font, mx, my, ix, cy, iw - 50, 14, tr("Напр.: ", "Dir: ") + n.barDir.name().toLowerCase(Locale.ROOT),
-                        "cycle:barDir", tr("Направление полосы (включая radial и ring!)", "Bar direction (including radial & ring!)"), false, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + iw - 48, cy, 48, 14, tr("Тень", "Shadow"), "tog:shadow", null, n.shadow, inspectorHits);
+                drawLabeledCompactField(g, font, mx, my, cx, cy, half, "Val", "barValue", n.barValue, inspectorHits);
+                drawLabeledCompactField(g, font, mx, my, cx + half + 4, cy, cw - half - 4, "Max", "barMax", n.barMax, inspectorHits);
                 cy += 17;
-                drawDockBtn(g, font, mx, my, ix, cy, half, 13, tr("Плавн.", "Smooth"), "tog:barSmooth",
+                g.drawString(font, tr("Текст:", "Text:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 34, cy, cw - 34, "text", n.text, inspectorHits) + 3;
+                drawDockBtn(g, font, mx, my, cx, cy, cw - 50, 14, tr("Напр.: ", "Dir: ") + n.barDir.name().toLowerCase(Locale.ROOT),
+                        "cycle:barDir", tr("Направление полосы (включая radial и ring!)", "Bar direction (including radial & ring!)"), false, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + cw - 48, cy, 48, 14, tr("Тень", "Shadow"), "tog:shadow", null, n.shadow, inspectorHits);
+                cy += 17;
+                drawDockBtn(g, font, mx, my, cx, cy, half, 14, tr("Плавн.", "Smooth"), "tog:barSmooth",
                         tr("Плавная клиентская интерполяция полосы", "Smooth client-side bar interpolation"), n.barSmooth, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 13, tr("Шлейф урона", "Damage Trail"), "tog:barTrail",
+                drawDockBtn(g, font, mx, my, cx + half + 4, cy, cw - half - 4, 14, tr("Шлейф урона", "Damage Trail"), "tog:barTrail",
                         tr("Шлейф отнятого здоровья/энергии (как в RPG)", "Damage/energy lag trail"), n.barTrail, inspectorHits);
-                cy += 16;
-
-                int tabW = (iw - 2) / 2;
-                drawDockBtn(g, font, mx, my, ix, cy, tabW, 13, tr("Полоса", "Fill Col"), "ctarg:0", null, colorTarget == 0, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + tabW + 2, cy, iw - tabW - 2, 13, tr("Фон", "Bg Col"), "ctarg:1", null, colorTarget != 0, inspectorHits);
-                cy += 15;
-                cy = drawColorSection(g, font, mx, my, ix, cy, iw, colorTarget == 0 ? "color" : "barBgColor",
-                        colorTarget == 0 ? n.color : n.barBgColor) + 3;
+                cy += 17;
             }
             case "slot" -> {
-                drawDockBtn(g, font, mx, my, ix, cy, half, 14, tr("Тип: ", "Kind: ") + n.slotContent.name(), "cycle:slotContent", null, false, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 14, tr("Рамка", "Frame"), "tog:slotFrame", null, n.slotFrame, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx, cy, half, 14, tr("Тип: ", "Kind: ") + n.slotContent.name(), "cycle:slotContent", null, false, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + half + 4, cy, cw - half - 4, 14, tr("Рамка", "Frame"), "tog:slotFrame", null, n.slotFrame, inspectorHits);
                 cy += 17;
-                g.drawString(font, tr("Предм:", "Item:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 30, cy, iw - 30, "text", n.text, inspectorHits) + 3;
-                cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "Cnt", "slotCount", n.slotCount, "L", "layer", n.layer) + 3;
+                g.drawString(font, tr("Предм:", "Item:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 32, cy, cw - 32, "text", n.text, inspectorHits) + 3;
+                cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "Cnt", "slotCount", n.slotCount, "L", "layer", n.layer) + 3;
             }
             case "input" -> {
-                g.drawString(font, tr("Знач:", "Val:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "inputValue", n.inputValue, inspectorHits) + 3;
-                g.drawString(font, tr("Подск:", "Hint:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "placeholder", n.placeholder, inspectorHits) + 3;
-                cy = drawBoxStyleSection(g, font, mx, my, ix, cy, iw, n, false);
+                g.drawString(font, tr("Знач:", "Val:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 28, cy, cw - 28, "inputValue", n.inputValue, inspectorHits) + 3;
+                g.drawString(font, tr("Подск:", "Hint:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 28, cy, cw - 28, "placeholder", n.placeholder, inspectorHits) + 3;
             }
             case "slider" -> {
-                g.drawString(font, tr("Подп:", "Lbl:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "text", n.text, inspectorHits) + 3;
-                g.drawString(font, "Min:", ix, cy + 3, MUTED, false);
-                drawField(g, font, mx, my, ix + 24, cy, half - 24, "sliderMin", fmtNum(n.sliderMin), inspectorHits);
-                g.drawString(font, "Max:", ix + half + 4, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + half + 28, cy, half - 24, "sliderMax", fmtNum(n.sliderMax), inspectorHits) + 3;
-                g.drawString(font, tr("Знач:", "Val:"), ix, cy + 3, MUTED, false);
-                drawField(g, font, mx, my, ix + 24, cy, half - 24, "sliderVal", fmtNum(n.sliderVal), inspectorHits);
-                g.drawString(font, tr("Шаг:", "Stp:"), ix + half + 4, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + half + 28, cy, half - 24, "sliderStep", fmtNum(n.sliderStep), inspectorHits) + 3;
-                cy = drawBoxStyleSection(g, font, mx, my, ix, cy, iw, n, false);
+                g.drawString(font, tr("Подп:", "Lbl:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 28, cy, cw - 28, "text", n.text, inspectorHits) + 3;
+                drawLabeledCompactField(g, font, mx, my, cx, cy, half, "Min", "sliderMin", fmtNum(n.sliderMin), inspectorHits);
+                drawLabeledCompactField(g, font, mx, my, cx + half + 4, cy, cw - half - 4, "Max", "sliderMax", fmtNum(n.sliderMax), inspectorHits);
+                cy += 17;
+                drawLabeledCompactField(g, font, mx, my, cx, cy, half, "Val", "sliderVal", fmtNum(n.sliderVal), inspectorHits);
+                drawLabeledCompactField(g, font, mx, my, cx + half + 4, cy, cw - half - 4, "Stp", "sliderStep", fmtNum(n.sliderStep), inspectorHits);
+                cy += 17;
             }
             case "toggle" -> {
-                g.drawString(font, tr("Подп:", "Lbl:"), ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "text", n.text, inspectorHits) + 3;
-                drawDockBtn(g, font, mx, my, ix, cy, iw, 14, tr("Включён: ", "Checked: ") + n.toggleChecked, "tog:toggleChecked", null, n.toggleChecked, inspectorHits);
+                g.drawString(font, tr("Подп:", "Lbl:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 28, cy, cw - 28, "text", n.text, inspectorHits) + 3;
+                drawDockBtn(g, font, mx, my, cx, cy, cw, 14, tr("Включён: ", "Checked: ") + n.toggleChecked, "tog:toggleChecked", null, n.toggleChecked, inspectorHits);
                 cy += 17;
-                cy = drawBoxStyleSection(g, font, mx, my, ix, cy, iw, n, false);
             }
             case "entity", "player" -> {
                 boolean isPl = "player".equals(n.kind);
-                drawDockBtn(g, font, mx, my, ix, cy, half, 13, tr("Игрок / Скин", "Player / Skin"),
-                        "ent_kind:player", tr("Рендер игрока со скином по нику, URL или из ресурсов", "Render player with skin"), isPl, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 13, tr("Моб / Энтити", "Mob / Entity"),
-                        "ent_kind:entity", tr("Рендер любой сущности Minecraft по ID", "Render any entity by ID"), !isPl, inspectorHits);
-                cy += 16;
+                drawDockBtn(g, font, mx, my, cx, cy, half, 14, tr("Игрок / Скин", "Player / Skin"),
+                        "ent_kind:player", tr("Рендер игрока со скином", "Render player with skin"), isPl, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + half + 4, cy, cw - half - 4, 14, tr("Моб / Энтити", "Mob / Entity"),
+                        "ent_kind:entity", tr("Рендер любой сущности по ID", "Render any entity by ID"), !isPl, inspectorHits);
+                cy += 17;
 
                 if (isPl) {
-                    // Быстрый выбор типа источника скина (Свой %player% / По нику / Из файла ресурсов / По URL / Пресет)
                     String curSrc = n.text == null ? "" : n.text.strip();
                     boolean isSelfSrc = curSrc.isEmpty() || "%player%".equalsIgnoreCase(curSrc) || "self".equalsIgnoreCase(curSrc);
                     boolean isUrlSrc = curSrc.startsWith("http://") || curSrc.startsWith("https://");
@@ -5602,178 +6453,121 @@ public final class StudioGuiEditor {
                             && (curSrc.contains(":") || curSrc.contains("/") || curSrc.endsWith(".png"));
                     boolean isNickSrc = !isSelfSrc && !isUrlSrc && !isPresetSrc && !isFileSrc;
 
-                    int swBtn = (iw - 8) / 5;
-                    drawDockBtn(g, font, mx, my, ix, cy, swBtn, 12, "Self", "ent_src:self",
-                            tr("Скин зрителя (%player%)", "Viewer's own skin (%player%)"), isSelfSrc, inspectorHits);
-                    drawDockBtn(g, font, mx, my, ix + (swBtn + 2), cy, swBtn, 12, tr("Ник", "Nick"), "ent_src:nick",
-                            tr("Скин по нику игрока (онлайн или Mojang API + кэш)", "Skin by player nickname"), isNickSrc, inspectorHits);
-                    drawDockBtn(g, font, mx, my, ix + (swBtn + 2) * 2, cy, swBtn, 12, tr("Файл", "File"), "ent_src:file",
-                            tr("PNG из папки resources/assets/<ns>/textures/skins/ (включая HD и прозрачные)", "PNG from scriptcraft/resources (supports HD & alpha)"), isFileSrc, inspectorHits);
-                    drawDockBtn(g, font, mx, my, ix + (swBtn + 2) * 3, cy, swBtn, 12, "URL", "ent_src:url",
-                            tr("Прямая ссылка https://... на PNG-скин (скачивается в кэш)", "Direct https:// PNG skin URL"), isUrlSrc, inspectorHits);
-                    drawDockBtn(g, font, mx, my, ix + (swBtn + 2) * 4, cy, iw - (swBtn + 2) * 4, 12, "Def", "ent_src:preset",
-                            tr("Пресет из define skin <id>:", "Preset from define skin <id>:"), isPresetSrc, inspectorHits);
-                    cy += 14;
+                    int swBtn = (cw - 8) / 5;
+                    drawDockBtn(g, font, mx, my, cx, cy, swBtn, 13, "Self", "ent_src:self", tr("Скин зрителя (%player%)", "Viewer skin"), isSelfSrc, inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + (swBtn + 2), cy, swBtn, 13, tr("Ник", "Nick"), "ent_src:nick", tr("По нику игрока", "By nickname"), isNickSrc, inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + (swBtn + 2) * 2, cy, swBtn, 13, tr("Файл", "File"), "ent_src:file", tr("PNG из resources", "PNG file"), isFileSrc, inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + (swBtn + 2) * 3, cy, swBtn, 13, "URL", "ent_src:url", tr("Ссылка https://", "HTTPS URL"), isUrlSrc, inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + (swBtn + 2) * 4, cy, cw - (swBtn + 2) * 4, 13, "Def", "ent_src:preset", tr("define skin", "Skin preset"), isPresetSrc, inspectorHits);
+                    cy += 15;
 
-                    g.drawString(font, tr("Скин:", "Skin:"), ix, cy + 3, MUTED, false);
-                    cy = drawField(g, font, mx, my, ix + 30, cy, iw - 30, "text", n.text, inspectorHits) + 3;
-                    int mw = (iw - 8) / 5;
-                    drawDockBtn(g, font, mx, my, ix, cy, mw, 13, "Auto", "ent_mdl:AUTO",
-                            tr("Автоподбор модели Стив/Алекс по профилю или PNG", "Auto-detect Alex/Steve"),
-                            n.entModelStyle == EntityElement.ModelStyle.AUTO, inspectorHits);
-                    drawDockBtn(g, font, mx, my, ix + mw + 2, cy, mw, 13, "Steve", "ent_mdl:WIDE",
-                            tr("Широкие руки 4px (Стив)", "Wide 4px arms (Steve)"),
-                            n.entModelStyle == EntityElement.ModelStyle.WIDE, inspectorHits);
-                    drawDockBtn(g, font, mx, my, ix + (mw + 2) * 2, cy, mw, 13, "Alex", "ent_mdl:SLIM",
-                            tr("Тонкие руки 3px (Алекс)", "Slim 3px arms (Alex)"),
-                            n.entModelStyle == EntityElement.ModelStyle.SLIM, inspectorHits);
-                    drawDockBtn(g, font, mx, my, ix + (mw + 2) * 3, cy, mw, 13, "Ovrl", "tog:entOverlay",
-                            tr("Второй слой скина (шляпа, куртка, рукава, штаны)", "2nd skin overlay layer"),
-                            n.entOverlay, inspectorHits);
-                    drawDockBtn(g, font, mx, my, ix + (mw + 2) * 4, cy, iw - (mw + 2) * 4, 13, "Alpha", "tog:entTranslucent",
-                            tr("Полупрозрачность скина (alpha-канал визоров/призраков)", "Translucent alpha skin rendering"),
-                            n.entTranslucent, inspectorHits);
+                    g.drawString(font, tr("Скин:", "Skin:"), cx, cy + 3, MUTED, false);
+                    cy = drawField(g, font, mx, my, cx + 30, cy, cw - 30, "text", n.text, inspectorHits) + 3;
+                    int mw = (cw - 8) / 5;
+                    drawDockBtn(g, font, mx, my, cx, cy, mw, 13, "Auto", "ent_mdl:AUTO", tr("Авто Стив/Алекс", "Auto Alex/Steve"), n.entModelStyle == EntityElement.ModelStyle.AUTO, inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + mw + 2, cy, mw, 13, "Steve", "ent_mdl:WIDE", tr("Широкие 4px", "Wide 4px"), n.entModelStyle == EntityElement.ModelStyle.WIDE, inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + (mw + 2) * 2, cy, mw, 13, "Alex", "ent_mdl:SLIM", tr("Тонкие 3px", "Slim 3px"), n.entModelStyle == EntityElement.ModelStyle.SLIM, inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + (mw + 2) * 3, cy, mw, 13, "Ovrl", "tog:entOverlay", tr("2-й слой скина", "Skin overlay"), n.entOverlay, inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + (mw + 2) * 4, cy, cw - (mw + 2) * 4, 13, "Alpha", "tog:entTranslucent", tr("Полупрозрачность", "Alpha translucency"), n.entTranslucent, inspectorHits);
                     cy += 16;
 
-                    g.drawString(font, "Cape:", ix, cy + 3, MUTED, false);
-                    drawField(g, font, mx, my, ix + 28, cy, half - 28, "entCape", n.entCape, inspectorHits);
-                    g.drawString(font, "Glow:", ix + half + 4, cy + 3, MUTED, false);
-                    cy = drawField(g, font, mx, my, ix + half + 32, cy, half - 28, "entGlow", n.entGlow, inspectorHits) + 3;
+                    drawLabeledCompactField(g, font, mx, my, cx, cy, half, "Cape", "entCape", n.entCape, inspectorHits);
+                    drawLabeledCompactField(g, font, mx, my, cx + half + 4, cy, cw - half - 4, "Glow", "entGlow", n.entGlow, inspectorHits);
+                    cy += 17;
 
-                    g.drawString(font, "Layr:", ix, cy + 3, MUTED, false);
-                    drawField(g, font, mx, my, ix + 28, cy, iw - 74, "entLayers", n.entLayers, inspectorHits);
-                    g.drawString(font, "FPS:", ix + iw - 43, cy + 3, MUTED, false);
-                    cy = drawField(g, font, mx, my, ix + iw - 22, cy, 22, "entSkinFps",
-                            n.entSkinFps > 0 ? Integer.toString(n.entSkinFps) : "0", inspectorHits) + 3;
+                    drawLabeledCompactField(g, font, mx, my, cx, cy, cw - 48, "Layr", "entLayers", n.entLayers, inspectorHits);
+                    drawLabeledCompactField(g, font, mx, my, cx + cw - 44, cy, 44, "FPS", "entSkinFps",
+                            n.entSkinFps > 0 ? Integer.toString(n.entSkinFps) : "0", inspectorHits);
+                    cy += 17;
 
-                    g.drawString(font, "Anim:", ix, cy + 3, MUTED, false);
-                    cy = drawField(g, font, mx, my, ix + 30, cy, iw - 30, "entAnim", n.entAnim, inspectorHits) + 3;
+                    g.drawString(font, "Anim:", cx, cy + 3, MUTED, false);
+                    cy = drawField(g, font, mx, my, cx + 30, cy, cw - 30, "entAnim", n.entAnim, inspectorHits) + 3;
                 } else {
-                    g.drawString(font, "Entity:", ix, cy + 3, MUTED, false);
-                    cy = drawField(g, font, mx, my, ix + 34, cy, iw - 34, "text", n.text, inspectorHits) + 3;
-                    g.drawString(font, "NBT:", ix, cy + 3, MUTED, false);
-                    cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "entNbt", n.entNbt, inspectorHits) + 3;
+                    g.drawString(font, "Entity:", cx, cy + 3, MUTED, false);
+                    cy = drawField(g, font, mx, my, cx + 34, cy, cw - 34, "text", n.text, inspectorHits) + 3;
+                    g.drawString(font, "NBT:", cx, cy + 3, MUTED, false);
+                    cy = drawField(g, font, mx, my, cx + 26, cy, cw - 26, "entNbt", n.entNbt, inspectorHits) + 3;
                 }
 
-                // Размер (Scale: 0 = авто по рамке WxH) и углы поворота
-                cy = drawStepperRow(g, font, mx, my, ix, cy, iw,
-                        "Scl", "entScale", (int) Math.round(n.entScale),
-                        "Yaw", "entYaw", (int) Math.round(n.entYaw)) + 3;
-                cy = drawStepperRow(g, font, mx, my, ix, cy, iw,
-                        "Pit", "entPitch", (int) Math.round(n.entPitch),
-                        "Rol", "entRoll", (int) Math.round(n.entRoll)) + 4;
+                cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "Scl", "entScale", (int) Math.round(n.entScale), "Yaw", "entYaw", (int) Math.round(n.entYaw)) + 3;
+                cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "Pit", "entPitch", (int) Math.round(n.entPitch), "Rol", "entRoll", (int) Math.round(n.entRoll)) + 4;
 
-                // Вращение (Spin: Выкл / Влево / Вправо + Скорость град/сек)
-                g.drawString(font, tr("Вращ.:", "Spin:"), ix, cy + 3, MUTED, false);
-                int spX = ix + 34;
+                g.drawString(font, tr("Вращ:", "Spin:"), cx, cy + 3, MUTED, false);
+                int spX = cx + 32;
                 int spBtnW = 22;
-                drawDockBtn(g, font, mx, my, spX, cy, spBtnW, 14, "Off", "ent_spin:0",
-                        tr("Без постоянного вращения", "No continuous spin"), Math.abs(n.entSpinSpeed) < 0.01, inspectorHits);
-                drawDockBtn(g, font, mx, my, spX + spBtnW + 2, cy, spBtnW, 14, "↺L", "ent_spin:-1",
-                        tr("Крутиться влево", "Spin left"), n.entSpinSpeed < -0.01, inspectorHits);
-                drawDockBtn(g, font, mx, my, spX + (spBtnW + 2) * 2, cy, spBtnW, 14, "↻R", "ent_spin:1",
-                        tr("Крутиться вправо", "Spin right"), n.entSpinSpeed > 0.01, inspectorHits);
+                drawDockBtn(g, font, mx, my, spX, cy, spBtnW, 14, "Off", "ent_spin:0", tr("Без вращения", "No spin"), Math.abs(n.entSpinSpeed) < 0.01, inspectorHits);
+                drawDockBtn(g, font, mx, my, spX + spBtnW + 2, cy, spBtnW, 14, "↺L", "ent_spin:-1", tr("Влево", "Spin left"), n.entSpinSpeed < -0.01, inspectorHits);
+                drawDockBtn(g, font, mx, my, spX + (spBtnW + 2) * 2, cy, spBtnW, 14, "↻R", "ent_spin:1", tr("Вправо", "Spin right"), n.entSpinSpeed > 0.01, inspectorHits);
                 int spdX = spX + (spBtnW + 2) * 3 + 2;
-                drawField(g, font, mx, my, spdX, cy, Math.max(24, ix + iw - spdX), "entSpinAbs",
-                        fmtNum(Math.abs(n.entSpinSpeed)), inspectorHits);
+                drawField(g, font, mx, my, spdX, cy, Math.max(24, cx + cw - spdX), "entSpinAbs", fmtNum(Math.abs(n.entSpinSpeed)), inspectorHits);
                 cy += 17;
 
-                // Режим взгляда (Look: Фикс / За курсором / В точку X,Y)
-                int lkw = (iw - 4) / 3;
-                drawDockBtn(g, font, mx, my, ix, cy, lkw, 13, tr("Фикс", "Fixed"), "ent_look:NONE",
-                        tr("Фиксированный угол Yaw/Pitch", "Fixed Yaw/Pitch"), n.entLookMode == EntityElement.LookMode.NONE, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + lkw + 2, cy, lkw, 13, tr("Курсор", "Cursor"), "ent_look:CURSOR",
-                        tr("Следить взглядом за курсором мыши", "Look at mouse cursor"), n.entLookMode == EntityElement.LookMode.CURSOR, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + (lkw + 2) * 2, cy, iw - (lkw + 2) * 2, 13, tr("Точка", "Point"), "ent_look:POINT",
-                        tr("Смотреть в конкретную точку экрана (LX, LY)", "Look at target point (LX, LY)"), n.entLookMode == EntityElement.LookMode.POINT, inspectorHits);
+                int lkw = (cw - 4) / 3;
+                drawDockBtn(g, font, mx, my, cx, cy, lkw, 13, tr("Фикс", "Fixed"), "ent_look:NONE", null, n.entLookMode == EntityElement.LookMode.NONE, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + lkw + 2, cy, lkw, 13, tr("Курсор", "Cursor"), "ent_look:CURSOR", null, n.entLookMode == EntityElement.LookMode.CURSOR, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + (lkw + 2) * 2, cy, cw - (lkw + 2) * 2, 13, tr("Точка", "Point"), "ent_look:POINT", null, n.entLookMode == EntityElement.LookMode.POINT, inspectorHits);
                 cy += 15;
                 if (n.entLookMode == EntityElement.LookMode.POINT) {
-                    cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "LX", "entLookX", n.entLookX, "LY", "entLookY", n.entLookY) + 3;
+                    cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "LX", "entLookX", n.entLookX, "LY", "entLookY", n.entLookY) + 3;
                 }
 
-                // Поза и экипировка
-                int qw = (iw - 6) / 4;
-                drawDockBtn(g, font, mx, my, ix, cy, qw, 13, "Walk", "tog:entWalk",
-                        tr("Анимация ходьбы", "Walking animation"), n.entWalk, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + qw + 2, cy, qw, 13, "Sneak", "tog:entSneaking",
-                        tr("Приседание (Shift)", "Sneaking pose"), n.entSneaking, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + (qw + 2) * 2, cy, qw, 13, "Baby", "tog:entBaby",
-                        tr("Детская модель", "Baby model"), n.entBaby, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + (qw + 2) * 3, cy, iw - (qw + 2) * 3, 13, "Clip", "tog:entClip",
-                        tr("Обрезать рендер по рамке W×H", "Clip to WxH bounds"), n.entClip, inspectorHits);
+                int qw = (cw - 6) / 4;
+                drawDockBtn(g, font, mx, my, cx, cy, qw, 13, "Walk", "tog:entWalk", null, n.entWalk, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + qw + 2, cy, qw, 13, "Sneak", "tog:entSneaking", null, n.entSneaking, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + (qw + 2) * 2, cy, qw, 13, "Baby", "tog:entBaby", null, n.entBaby, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + (qw + 2) * 3, cy, cw - (qw + 2) * 3, 13, "Clip", "tog:entClip", null, n.entClip, inspectorHits);
                 cy += 16;
 
-                g.drawString(font, "Hand:", ix, cy + 3, MUTED, false);
-                drawField(g, font, mx, my, ix + 28, cy, half - 28, "entWeapon", n.entWeapon, inspectorHits);
-                g.drawString(font, "Helm:", ix + half + 4, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + half + 32, cy, half - 28, "entHelmet", n.entHelmet, inspectorHits) + 3;
+                drawLabeledCompactField(g, font, mx, my, cx, cy, half, "Hand", "entWeapon", n.entWeapon, inspectorHits);
+                drawLabeledCompactField(g, font, mx, my, cx + half + 4, cy, cw - half - 4, "Helm", "entHelmet", n.entHelmet, inspectorHits);
+                cy += 17;
             }
             case "list" -> {
-                g.drawString(font, "Hdr:", ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "listHeader", n.listHeader, inspectorHits) + 3;
-                g.drawString(font, "From:", ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 30, cy, iw - 30, "listFrom", n.listFrom, inspectorHits) + 3;
-                g.drawString(font, "Emp:", ix, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "listEmptyText", n.listEmptyText, inspectorHits) + 3;
+                g.drawString(font, "Hdr:", cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 26, cy, cw - 26, "listHeader", n.listHeader, inspectorHits) + 3;
+                g.drawString(font, "From:", cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 30, cy, cw - 30, "listFrom", n.listFrom, inspectorHits) + 3;
+                g.drawString(font, "Emp:", cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 26, cy, cw - 26, "listEmptyText", n.listEmptyText, inspectorHits) + 3;
 
-                // Высота строк (RowH) и отступ (Gap)
-                cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "RowH", "listRowHeight", n.listRowHeight, "Gap", "listSpacing", n.listSpacing) + 3;
+                cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "RowH", "listRowHeight", n.listRowHeight, "Gap", "listSpacing", n.listSpacing) + 3;
 
-                // Масштаб текста и Выравнивание (Left / Center / Right)
-                g.drawString(font, "Scl:", ix, cy + 3, MUTED, false);
-                drawField(g, font, mx, my, ix + 22, cy, 34, "listScale", fmtNum(n.listScale), inspectorHits);
-                int alX = ix + 60;
-                int alW = (iw - 60 - 4) / 3;
-                drawDockBtn(g, font, mx, my, alX, cy, alW, 14, "L", "list_align:0",
-                        tr("Выравнивание влево", "Align left"), n.listAlign == ListElement.ALIGN_LEFT, inspectorHits);
-                drawDockBtn(g, font, mx, my, alX + alW + 2, cy, alW, 14, "C", "list_align:1",
-                        tr("Выравнивание по центру", "Align center"), n.listAlign == ListElement.ALIGN_CENTER, inspectorHits);
-                drawDockBtn(g, font, mx, my, alX + (alW + 2) * 2, cy, iw - 60 - (alW + 2) * 2, 14, "R", "list_align:2",
-                        tr("Выравнивание вправо", "Align right"), n.listAlign == ListElement.ALIGN_RIGHT, inspectorHits);
+                drawLabeledCompactField(g, font, mx, my, cx, cy, 52, "Scl", "listScale", fmtNum(n.listScale), inspectorHits);
+                int alX = cx + 56;
+                int alW = (cw - 56 - 4) / 3;
+                drawDockBtn(g, font, mx, my, alX, cy, alW, 14, "L", "list_align:0", tr("Влево", "Align left"), n.listAlign == ListElement.ALIGN_LEFT, inspectorHits);
+                drawDockBtn(g, font, mx, my, alX + alW + 2, cy, alW, 14, "C", "list_align:1", tr("По центру", "Align center"), n.listAlign == ListElement.ALIGN_CENTER, inspectorHits);
+                drawDockBtn(g, font, mx, my, alX + (alW + 2) * 2, cy, cw - 56 - (alW + 2) * 2, 14, "R", "list_align:2", tr("Вправо", "Align right"), n.listAlign == ListElement.ALIGN_RIGHT, inspectorHits);
                 cy += 17;
 
-                int third = (iw - 4) / 3;
-                drawDockBtn(g, font, mx, my, ix, cy, third, 14, n.listHoriz ? "Horiz" : "Vert", "tog:listHoriz", null, n.listHoriz, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + third + 2, cy, third, 14, "Select", "tog:listSelect", null, n.listSelect, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + (third + 2) * 2, cy, iw - (third + 2) * 2, 14, "Scroll", "tog:listScroll", null, !n.listNoScrollbar, inspectorHits);
+                int third = (cw - 4) / 3;
+                drawDockBtn(g, font, mx, my, cx, cy, third, 14, n.listHoriz ? "Horiz" : "Vert", "tog:listHoriz", null, n.listHoriz, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + third + 2, cy, third, 14, "Select", "tog:listSelect", null, n.listSelect, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + (third + 2) * 2, cy, cw - (third + 2) * 2, 14, "Scroll", "tog:listScroll", null, !n.listNoScrollbar, inspectorHits);
                 cy += 16;
 
-                drawDockBtn(g, font, mx, my, ix, cy, half, 13,
-                        n.scriptDisabled ? tr("⊘ Неактивен", "⊘ Inactive") : tr("✓ Активен", "✓ Active"),
-                        "tog:scriptDisabled", tr("Активный или неактивный (disabled) список", "Toggle active / disabled list"),
-                        !n.scriptDisabled, inspectorHits);
-                g.drawString(font, "Cols:", ix + half + 4, cy + 3, MUTED, false);
-                cy = drawField(g, font, mx, my, ix + half + 30, cy, half - 26, "listColumns", n.listColumns, inspectorHits) + 4;
+                drawDockBtn(g, font, mx, my, cx, cy, half, 14,
+                        n.scriptDisabled ? tr("⊘ Неактив.", "⊘ Inactive") : tr("✓ Активен", "✓ Active"),
+                        "tog:scriptDisabled", null, !n.scriptDisabled, inspectorHits);
+                drawLabeledCompactField(g, font, mx, my, cx + half + 4, cy, cw - half - 4, "Cols", "listColumns", n.listColumns, inspectorHits);
+                cy += 18;
 
-                // Цвета списка: Текст / Фон / Рамка
-                int cTabW = (iw - 4) / 3;
-                drawDockBtn(g, font, mx, my, ix, cy, cTabW, 13, tr("Текст", "Text"), "ctarg:0", null, colorTarget == 0, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + cTabW + 2, cy, cTabW, 13, tr("Фон", "Bg"), "ctarg:1", null, colorTarget == 1, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + (cTabW + 2) * 2, cy, iw - (cTabW + 2) * 2, 13, tr("Рамка", "Bord"), "ctarg:2", null, colorTarget == 2, inspectorHits);
-                cy += 15;
-                String lcField = colorTarget == 0 ? "color" : (colorTarget == 1 ? "listBgColor" : "listBorderColor");
-                int lcVal = colorTarget == 0 ? n.color : (colorTarget == 1 ? n.listBgColor : n.listBorderColor);
-                cy = drawColorSection(g, font, mx, my, ix, cy, iw, lcField, lcVal) + 4;
-
-                // Редактор строк списка (row / separator / empty + вложенные элементы строки)
-                g.fill(ix, cy, ix + iw, cy + 1, EDGE);
+                // Редактор строк списка
+                g.fill(cx, cy, cx + cw, cy + 1, 0x88233046);
                 cy += 4;
                 g.drawString(font, !n.listFrom.isEmpty()
                         ? tr("Шаблон строки (from):", "Row template:")
-                        : tr("Строки списка [", "Rows [") + n.listRows.size() + "]:", ix, cy, GOLD, false);
+                        : tr("Строки списка [", "Rows [") + n.listRows.size() + "]:", cx, cy, GOLD, false);
                 cy += 11;
 
-                int b3 = (iw - 10) / 6;
-                drawDockBtn(g, font, mx, my, ix, cy, b3 + 8, 13, "+Row", "lrow:add_row",
-                        tr("Добавить обычную строку (row)", "Add row"), false, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + b3 + 10, cy, b3 + 6, 13, "+Sep", "lrow:add_sep",
-                        tr("Добавить разделитель (separator)", "Add separator"), false, inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + (b3 + 8) * 2, cy, b3 + 6, 13, "+Emp", "lrow:add_emp",
-                        tr("Добавить пустой отступ (empty)", "Add empty spacer"), false, inspectorHits);
-                int rActX = ix + iw - 42;
-                drawDockBtn(g, font, mx, my, rActX, cy, 13, 13, "▲", "lrow:up", tr("Строку вверх", "Move row up"), false, inspectorHits);
-                drawDockBtn(g, font, mx, my, rActX + 14, cy, 13, 13, "▼", "lrow:down", tr("Строку вниз", "Move row down"), false, inspectorHits);
-                drawDockBtn(g, font, mx, my, rActX + 28, cy, 14, 13, "×", "lrow:del", tr("Удалить строку", "Delete row"), false, inspectorHits);
+                int b3 = (cw - 10) / 6;
+                drawDockBtn(g, font, mx, my, cx, cy, b3 + 8, 13, "+Row", "lrow:add_row", tr("Добавить строку", "Add row"), false, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + b3 + 10, cy, b3 + 6, 13, "+Sep", "lrow:add_sep", tr("Добавить разделитель", "Add separator"), false, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + (b3 + 8) * 2, cy, b3 + 6, 13, "+Emp", "lrow:add_emp", tr("Добавить пустой отступ", "Add empty spacer"), false, inspectorHits);
+                int rActX = cx + cw - 42;
+                drawDockBtn(g, font, mx, my, rActX, cy, 13, 13, "▲", "lrow:up", tr("Вверх", "Up"), false, inspectorHits);
+                drawDockBtn(g, font, mx, my, rActX + 14, cy, 13, 13, "▼", "lrow:down", tr("Вниз", "Down"), false, inspectorHits);
+                drawDockBtn(g, font, mx, my, rActX + 28, cy, 14, 13, "×", "lrow:del", tr("Удалить", "Delete"), false, inspectorHits);
                 cy += 15;
 
                 if (!n.listRows.isEmpty()) {
@@ -5785,55 +6579,46 @@ public final class StudioGuiEditor {
                         String tag = rn.kind == ListElement.RowKind.SEPARATOR ? "─── " + rn.text
                                 : (rn.kind == ListElement.RowKind.EMPTY ? tr("[пусто / spacer]", "[empty / spacer]") : rn.text);
                         String rowChip = "#" + (ri + 1) + " " + (tag.isEmpty() ? tr("(без текста)", "(no text)") : tag);
-                        drawDockBtn(g, font, mx, my, ix, cy, iw, 13, rowChip, "lrow:sel:" + ri, null,
+                        drawDockBtn(g, font, mx, my, cx, cy, cw, 13, rowChip, "lrow:sel:" + ri, null,
                                 ri == selectedListRowIdx, inspectorHits);
                         cy += 14;
                     }
                     cy += 2;
 
                     ListRowNode sr = n.listRows.get(selectedListRowIdx);
-                    int rThird = (iw - 4) / 3;
+                    int rThird = (cw - 4) / 3;
                     String kindLbl = sr.kind == ListElement.RowKind.SEPARATOR ? "Sep"
                             : (sr.kind == ListElement.RowKind.EMPTY ? "Empty" : "Row");
                     String stateLbl = sr.state == ListElement.STATE_ACTIVE ? "Active★"
                             : (sr.state == ListElement.STATE_DISABLED ? "Disab⊘" : "Normal");
                     String alLbl = sr.align == ListElement.ALIGN_INHERIT ? "Al:Auto"
                             : ("Al:" + ListElement.alignName(sr.align).substring(0, 1).toUpperCase(Locale.ROOT));
-                    drawDockBtn(g, font, mx, my, ix, cy, rThird, 13, kindLbl, "lrow:kind",
-                            tr("Тип позиции: Row / Separator / Empty", "Cycle Row / Separator / Empty"), false, inspectorHits);
-                    drawDockBtn(g, font, mx, my, ix + rThird + 2, cy, rThird, 13, stateLbl, "lrow:state",
-                            tr("Состояние строки: Обычная / Активная / Неактивная", "Cycle Normal / Active / Disabled"),
-                            sr.state != ListElement.STATE_NORMAL, inspectorHits);
-                    drawDockBtn(g, font, mx, my, ix + (rThird + 2) * 2, cy, iw - (rThird + 2) * 2, 13, alLbl, "lrow:align",
-                            tr("Выравнивание этой строки: Auto / Left / Center / Right", "Cycle row alignment"),
-                            sr.align != ListElement.ALIGN_INHERIT, inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx, cy, rThird, 13, kindLbl, "lrow:kind", null, false, inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + rThird + 2, cy, rThird, 13, stateLbl, "lrow:state", null, sr.state != ListElement.STATE_NORMAL, inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + (rThird + 2) * 2, cy, cw - (rThird + 2) * 2, 13, alLbl, "lrow:align", null, sr.align != ListElement.ALIGN_INHERIT, inspectorHits);
                     cy += 15;
 
-                    // Индивидуальная ширина и высота конкретной позиции списка
-                    cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "RW", "r_width", sr.customWidth, "RH", "r_height", sr.customHeight) + 3;
+                    cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "RW", "r_width", sr.customWidth, "RH", "r_height", sr.customHeight) + 3;
 
                     if (sr.kind != ListElement.RowKind.EMPTY) {
-                        g.drawString(font, "Txt:", ix, cy + 3, MUTED, false);
-                        cy = drawField(g, font, mx, my, ix + 24, cy, iw - 24, "r_text", sr.text, inspectorHits) + 3;
+                        g.drawString(font, "Txt:", cx, cy + 3, MUTED, false);
+                        cy = drawField(g, font, mx, my, cx + 24, cy, cw - 24, "r_text", sr.text, inspectorHits) + 3;
 
-                        g.drawString(font, "Fnt:", ix, cy + 3, MUTED, false);
+                        g.drawString(font, "Fnt:", cx, cy + 3, MUTED, false);
                         String rfLbl = (sr.font.isEmpty() ? tr("Как у списка", "Inherit") : NanoVgEngine.shortFontLabel(sr.font)) + " ▾";
-                        int rfx = ix + 24;
-                        int rfw = Math.max(40, iw - 24);
+                        int rfx = cx + 24;
+                        int rfw = Math.max(40, cw - 24);
                         drawDockBtn(g, font, mx, my, rfx, cy, rfw, 14, rfLbl, "r_font_drop:" + rfx + ":" + (cy + 15) + ":" + rfw,
-                                tr("Шрифт этой строки / разделителя", "Font for this row / separator"),
-                                fontDropdownOpen && fontDropdownForRow, inspectorHits);
+                                tr("Шрифт этой строки", "Font for this row"), fontDropdownOpen && fontDropdownForRow, inspectorHits);
                         cy += 17;
 
-                        g.drawString(font, "FSz:", ix, cy + 3, MUTED, false);
-                        int rfsX = ix + 24;
-                        int rfsW = Math.max(44, iw - 24);
-                        drawDockBtn(g, font, mx, my, rfsX, cy, 14, 14, "-", "step:r_fontSize:-1",
-                                tr("Уменьшить шрифт строки/разделителя", "Decrease row/separator font size"), false, inspectorHits);
+                        g.drawString(font, "FSz:", cx, cy + 3, MUTED, false);
+                        int rfsX = cx + 24;
+                        int rfsW = Math.max(44, cw - 24);
+                        drawDockBtn(g, font, mx, my, rfsX, cy, 14, 14, "-", "step:r_fontSize:-1", null, false, inspectorHits);
                         drawField(g, font, mx, my, rfsX + 15, cy, Math.max(18, rfsW - 30), "r_fontSize",
                                 sr.fontSize > 0 ? Integer.toString(sr.fontSize) : "auto", inspectorHits);
-                        drawDockBtn(g, font, mx, my, rfsX + rfsW - 14, cy, 14, 14, "+", "step:r_fontSize:1",
-                                tr("Увеличить шрифт строки/разделителя", "Increase row/separator font size"), false, inspectorHits);
+                        drawDockBtn(g, font, mx, my, rfsX + rfsW - 14, cy, 14, 14, "+", "step:r_fontSize:1", null, false, inspectorHits);
                         cy += 17;
                     }
                     if (sr.kind == ListElement.RowKind.NORMAL) {
@@ -5841,119 +6626,53 @@ public final class StudioGuiEditor {
                         if (sr.leftBox.enabled) boxBadge.append("L");
                         if (sr.midBox.enabled) boxBadge.append(boxBadge.isEmpty() ? "M" : "·M");
                         if (sr.rightBox.enabled) boxBadge.append(boxBadge.isEmpty() ? "R" : "·R");
-                        String modLbl = tr("✦ Визуал строки и боксы", "✦ Row Visual & Boxes")
+                        if (!sr.widgets.isEmpty()) boxBadge.append(boxBadge.isEmpty() ? "W:" + sr.widgets.size() : "·W" + sr.widgets.size());
+                        String modLbl = tr("✦ Конструктор строки", "✦ Row Designer")
                                 + (boxBadge.isEmpty() ? "" : " [" + boxBadge + "]");
-                        drawDockBtn(g, font, mx, my, ix, cy, iw, 15, modLbl, "lrow:open_modal",
-                                tr("Открыть отдельное окно: фон/градиент/рамка/акцент строки, 3 колонки и боксы Лево/Центр/Право",
-                                        "Open dedicated popup: row bg/grad/border/accent, 3 columns and Left/Mid/Right boxes"),
+                        drawDockBtn(g, font, mx, my, cx, cy, cw, 16, modLbl, "lrow:open_modal",
+                                tr("Открыть 5-вкладочный конструктор строки: боксы, 3 колонки и 3D-виджеты",
+                                        "Open 5-tab row designer: boxes, 3 columns & 3D widgets"),
                                 rowModalOpen || sr.hasCustomVisual(), inspectorHits);
-                        cy += 18;
+                        cy += 19;
 
-                        g.drawString(font, "Mid:", ix, cy + 3, MUTED, false);
-                        cy = drawField(g, font, mx, my, ix + 24, cy, iw - 24, "r_mid", sr.midText, inspectorHits) + 3;
+                        g.drawString(font, "Mid:", cx, cy + 3, MUTED, false);
+                        cy = drawField(g, font, mx, my, cx + 24, cy, cw - 24, "r_mid", sr.midText, inspectorHits) + 3;
 
-                        g.drawString(font, "Rgt:", ix, cy + 3, MUTED, false);
-                        cy = drawField(g, font, mx, my, ix + 24, cy, iw - 24, "r_right", sr.rightText, inspectorHits) + 3;
+                        g.drawString(font, "Rgt:", cx, cy + 3, MUTED, false);
+                        cy = drawField(g, font, mx, my, cx + 24, cy, cw - 24, "r_right", sr.rightText, inspectorHits) + 3;
 
-                        g.drawString(font, "Ico:", ix, cy + 3, MUTED, false);
-                        drawField(g, font, mx, my, ix + 22, cy, half - 22, "r_icon", sr.icon, inspectorHits);
-                        g.drawString(font, "Hd:", ix + half + 4, cy + 3, MUTED, false);
-                        cy = drawField(g, font, mx, my, ix + half + 22, cy, half - 18, "r_head", sr.head, inspectorHits) + 3;
+                        drawLabeledCompactField(g, font, mx, my, cx, cy, half, "Ico", "r_icon", sr.icon, inspectorHits);
+                        drawLabeledCompactField(g, font, mx, my, cx + half + 4, cy, cw - half - 4, "Hd", "r_head", sr.head, inspectorHits);
+                        cy += 17;
 
-                        g.drawString(font, "Bdg:", ix, cy + 3, MUTED, false);
-                        drawField(g, font, mx, my, ix + 24, cy, half - 24, "r_badge", sr.badge, inspectorHits);
-                        g.drawString(font, "Bar:", ix + half + 4, cy + 3, MUTED, false);
-                        cy = drawField(g, font, mx, my, ix + half + 26, cy, half - 22, "r_bar", sr.barSpec, inspectorHits) + 3;
+                        drawLabeledCompactField(g, font, mx, my, cx, cy, half, "Bdg", "r_badge", sr.badge, inspectorHits);
+                        drawLabeledCompactField(g, font, mx, my, cx + half + 4, cy, cw - half - 4, "Bar", "r_bar", sr.barSpec, inspectorHits);
+                        cy += 17;
 
-                        g.drawString(font, "Btn:", ix, cy + 3, MUTED, false);
-                        cy = drawField(g, font, mx, my, ix + 24, cy, iw - 24, "r_btn", sr.buttonLabel, inspectorHits) + 3;
+                        g.drawString(font, "Btn:", cx, cy + 3, MUTED, false);
+                        cy = drawField(g, font, mx, my, cx + 24, cy, cw - 24, "r_btn", sr.buttonLabel, inspectorHits) + 3;
 
-                        g.drawString(font, "Run:", ix, cy + 3, MUTED, false);
-                        cy = drawField(g, font, mx, my, ix + 24, cy, iw - 24, "r_run", sr.runAction, inspectorHits) + 3;
+                        g.drawString(font, "Run:", cx, cy + 3, MUTED, false);
+                        cy = drawField(g, font, mx, my, cx + 24, cy, cw - 24, "r_run", sr.runAction, inspectorHits) + 3;
 
-                        g.drawString(font, "HSnd:", ix, cy + 3, MUTED, false);
-                        cy = drawField(g, font, mx, my, ix + 28, cy, iw - 28, "r_hsnd", sr.hoverSound, inspectorHits) + 3;
+                        g.drawString(font, "HSnd:", cx, cy + 3, MUTED, false);
+                        cy = drawField(g, font, mx, my, cx + 28, cy, cw - 28, "r_hsnd", sr.hoverSound, inspectorHits) + 3;
 
-                        g.drawString(font, "OnHv:", ix, cy + 3, MUTED, false);
-                        cy = drawField(g, font, mx, my, ix + 28, cy, iw - 28, "r_hrun", sr.hoverRun, inspectorHits) + 3;
+                        g.drawString(font, "OnHv:", cx, cy + 3, MUTED, false);
+                        cy = drawField(g, font, mx, my, cx + 28, cy, cw - 28, "r_hrun", sr.hoverRun, inspectorHits) + 3;
 
-                        g.drawString(font, "Tip:", ix, cy + 3, MUTED, false);
-                        cy = drawField(g, font, mx, my, ix + 24, cy, iw - 24, "r_tooltip", sr.tooltip, inspectorHits) + 3;
+                        g.drawString(font, "Tip:", cx, cy + 3, MUTED, false);
+                        cy = drawField(g, font, mx, my, cx + 24, cy, cw - 24, "r_tooltip", sr.tooltip, inspectorHits) + 3;
 
-                        drawDockBtn(g, font, mx, my, ix, cy, iw, 13, "Row Keep Open", "lrow:keep",
+                        drawDockBtn(g, font, mx, my, cx, cy, cw, 13, "Row Keep Open", "lrow:keep",
                                 tr("Не закрывать экран при клике по этой строке", "Keep screen open on row click"),
                                 sr.keepOpen, inspectorHits);
-                        cy += 15;
+                        cy += 16;
                     }
                 }
             }
         }
-
-        g.fill(ix, cy, ix + iw, cy + 1, EDGE);
-        cy += 4;
-
-        // 4.5. Дизайн (Ванила / NanoVG), Шрифт, Выравнивание (H/V) и Перенос текста
-        cy = drawStyleFontAlignSection(g, font, mx, my, ix, cy, iw, n);
-
-        g.fill(ix, cy, ix + iw, cy + 1, EDGE);
-        cy += 4;
-
-        // 5. Действие клика (Run / Function / Close), Звук/действие наведения, Тултип, Клавиша, Keep Open, Hidden
-        g.drawString(font, "Run:", ix, cy + 3, MUTED, false);
-        cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "runAction", n.runAction, inspectorHits) + 3;
-
-        g.drawString(font, "HSnd:", ix, cy + 3, MUTED, false);
-        cy = drawField(g, font, mx, my, ix + 28, cy, iw - 28, "hoverSound", n.hoverSound, inspectorHits) + 3;
-
-        g.drawString(font, "OnHv:", ix, cy + 3, MUTED, false);
-        cy = drawField(g, font, mx, my, ix + 28, cy, iw - 28, "hoverRun", n.hoverRun, inspectorHits) + 3;
-
-        g.drawString(font, "Tip:", ix, cy + 3, MUTED, false);
-        cy = drawField(g, font, mx, my, ix + 26, cy, iw - 26, "tooltip", n.tooltip, inspectorHits) + 3;
-
-        g.drawString(font, "Key:", ix, cy + 3, MUTED, false);
-        drawField(g, font, mx, my, ix + 26, cy, half - 26, "hotkey", n.hotkey, inspectorHits);
-        drawDockBtn(g, font, mx, my, ix + half + 4, cy, half, 14, "Keep Open", "tog:keepOpen", null, n.keepOpen, inspectorHits);
-        cy += 17;
-
-        int fThird = (iw - 4) / 3;
-        drawDockBtn(g, font, mx, my, ix, cy, fThird, 14, "Hidden", "tog:scriptHidden",
-                tr("Скрыть элемент при старте экрана (флаг hidden в скрипте)", "Start element hidden in script"),
-                n.scriptHidden, inspectorHits);
-        drawDockBtn(g, font, mx, my, ix + fThird + 2, cy, fThird, 14, "Disab", "tog:scriptDisabled",
-                tr("Неактивный элемент при старте (флаг disabled в скрипте)", "Start element disabled in script"),
-                n.scriptDisabled, inspectorHits);
-        drawDockBtn(g, font, mx, my, ix + (fThird + 2) * 2, cy, iw - (fThird + 2) * 2, 14, tr("🔒 Блок.", "🔒 Lock"), "layer:lock_sel",
-                tr("Заблокировать перемещение мышкой на холсте", "Lock dragging on canvas"),
-                n.editorLocked, inspectorHits);
-        cy += 18;
-
-        int contentH = (cy + inspectorDock.scroll) - (topY + 2);
-        inspectorDock.maxScroll = Math.max(0, contentH - viewH + 6);
-        inspectorDock.scroll = Math.max(0, Math.min(inspectorDock.scroll, inspectorDock.maxScroll));
-        g.disableScissor();
-    }
-
-    private static int drawBoxStyleSection(GuiGraphics g, Font font, int mx, int my,
-                                           int ix, int cy, int iw, GuiNode n, boolean isBox) {
-        int tabW = (iw - 4) / 3;
-        drawDockBtn(g, font, mx, my, ix, cy, tabW, 13, isBox ? tr("Цвет", "Fill") : tr("Фон", "Bg"), "ctarg:0", null, colorTarget == 0, inspectorHits);
-        drawDockBtn(g, font, mx, my, ix + tabW + 2, cy, tabW, 13, tr("Град.", "Grad"), "ctarg:1", null, colorTarget == 1, inspectorHits);
-        drawDockBtn(g, font, mx, my, ix + (tabW + 2) * 2, cy, iw - (tabW + 2) * 2, 13, tr("Рамка", "Bord"), "ctarg:2", null, colorTarget == 2, inspectorHits);
-        cy += 15;
-
-        String cField = colorTarget == 0 ? (isBox ? "color" : "styleBg") : (colorTarget == 1 ? "boxGrad" : "boxBorder");
-        int cVal = colorTarget == 0 ? (isBox ? n.color : n.styleBg) : (colorTarget == 1 ? n.boxGrad : n.boxBorder);
-        cy = drawColorSection(g, font, mx, my, ix, cy, iw, cField, cVal) + 3;
-
-        cy = drawStepperRow(g, font, mx, my, ix, cy, iw, "Rad", "boxRadius", n.boxRadius, "Brd", "boxBorderW", n.boxBorderW) + 3;
-
-        int third = (iw - 4) / 3;
-        drawDockBtn(g, font, mx, my, ix, cy, third, 14, "Shadow", "tog:shadow", null, n.shadow, inspectorHits);
-        drawDockBtn(g, font, mx, my, ix + third + 2, cy, third, 14, "Blur", "tog:blur", null, n.boxBlur, inspectorHits);
-        drawDockBtn(g, font, mx, my, ix + (third + 2) * 2, cy, iw - (third + 2) * 2, 14,
-                n.boxHoriz ? "Horiz" : "Vert", "tog:boxHoriz", null, n.boxHoriz, inspectorHits);
-        return cy + 17;
+        return cy + 4;
     }
 
     private static int drawStepperRow(GuiGraphics g, Font font, int mx, int my,
@@ -5974,197 +6693,6 @@ public final class StudioGuiEditor {
         int fw = Math.max(20, w - lw - 26);
         drawField(g, font, mx, my, x + lw + 13, y, fw, field, Integer.toString(val), inspectorHits);
         drawDockBtn(g, font, mx, my, x + w - 12, y, 12, 14, "+", "step:" + field + ":1", null, false, inspectorHits);
-    }
-
-    private static int drawStyleFontAlignSection(GuiGraphics g, Font font, int mx, int my,
-                                                   int ix, int cy, int iw, GuiNode n) {
-        boolean supportsDesign = !"text".equals(n.kind) && !"image".equals(n.kind)
-                && !"entity".equals(n.kind) && !"player".equals(n.kind) && !"raw".equals(n.kind);
-        boolean hasText = "text".equals(n.kind) || "button".equals(n.kind) || "bar".equals(n.kind)
-                || "input".equals(n.kind) || "slider".equals(n.kind) || "toggle".equals(n.kind)
-                || "list".equals(n.kind) || ("slot".equals(n.kind) && n.slotContent == SlotElement.Content.TEXT);
-
-        if ("raw".equals(n.kind)) {
-            return cy;
-        }
-        if (supportsDesign) {
-            g.drawString(font, tr("Дизайн:", "Design:"), ix, cy + 3, MUTED, false);
-            int bw = (iw - 44) / 2;
-            boolean isNvg = "nanovg".equals(n.design);
-            drawDockBtn(g, font, mx, my, ix + 42, cy, bw, 13, tr("Ванила", "Vanilla"), "design:vanilla",
-                    tr("Классический стиль Minecraft", "Classic Minecraft style"), !isNvg, inspectorHits);
-            drawDockBtn(g, font, mx, my, ix + 44 + bw, cy, iw - 44 - bw, 13, "NanoVG", "design:nanovg",
-                    tr("Современный векторный стиль NanoVG", "Modern vector NanoVG style"), isNvg, inspectorHits);
-            cy += 16;
-        }
-        if (hasText) {
-            g.drawString(font, tr("Шрифт:", "Font:"), ix, cy + 3, MUTED, false);
-            String fLbl = NanoVgEngine.shortFontLabel(n.font) + " ▾";
-            int fx = ix + 40;
-            int fw = Math.max(40, iw - 40);
-            drawDockBtn(g, font, mx, my, fx, cy, fw, 14, fLbl, "font_drop:" + fx + ":" + (cy + 15) + ":" + fw,
-                    tr("Выбрать ванильный или загруженный .ttf/.otf шрифт", "Select vanilla or custom .ttf/.otf font"),
-                    fontDropdownOpen, inspectorHits);
-            cy += 17;
-
-            g.drawString(font, tr("Разм:", "Size:"), ix, cy + 3, MUTED, false);
-            int fsX = ix + 40;
-            int fsW = Math.max(44, iw - 40);
-            drawDockBtn(g, font, mx, my, fsX, cy, 14, 14, "-", "step:fontSize:-1",
-                    tr("Уменьшить размер шрифта", "Decrease font size"), false, inspectorHits);
-            drawField(g, font, mx, my, fsX + 15, cy, Math.max(18, fsW - 30), "fontSize",
-                    Integer.toString(n.fontSize > 0 ? n.fontSize : 10), inspectorHits);
-            drawDockBtn(g, font, mx, my, fsX + fsW - 14, cy, 14, 14, "+", "step:fontSize:1",
-                    tr("Увеличить размер шрифта", "Increase font size"), false, inspectorHits);
-            cy += 16;
-
-            if (!"list".equals(n.kind)) {
-                g.drawString(font, "H:", ix, cy + 3, MUTED, false);
-                int hbW = 15;
-                int hx = ix + 13;
-                drawDockBtn(g, font, mx, my, hx, cy, hbW, 13, "◀", "ha:0", tr("Выравнивание влево", "Align Left"), n.hAlign == ScreenMeta.ALIGN_LEFT, inspectorHits);
-                drawDockBtn(g, font, mx, my, hx + hbW + 1, cy, hbW, 13, "▬", "ha:1", tr("Выравнивание по центру", "Align Center"), n.hAlign == ScreenMeta.ALIGN_CENTER, inspectorHits);
-                drawDockBtn(g, font, mx, my, hx + (hbW + 1) * 2, cy, hbW, 13, "▶", "ha:2", tr("Выравнивание вправо", "Align Right"), n.hAlign == ScreenMeta.ALIGN_RIGHT, inspectorHits);
-
-                int vx0 = hx + (hbW + 1) * 3 + 5;
-                g.drawString(font, "V:", vx0, cy + 3, MUTED, false);
-                int vx = vx0 + 13;
-                drawDockBtn(g, font, mx, my, vx, cy, hbW, 13, "▲", "va:0", tr("Выравнивание вверх", "Align Top"), n.vAlign == ScreenMeta.VALIGN_TOP, inspectorHits);
-                drawDockBtn(g, font, mx, my, vx + hbW + 1, cy, hbW, 13, "═", "va:1", tr("Выравнивание по центру", "Align Middle"), n.vAlign == ScreenMeta.VALIGN_MIDDLE, inspectorHits);
-                drawDockBtn(g, font, mx, my, vx + (hbW + 1) * 2, cy, hbW, 13, "▼", "va:2", tr("Выравнивание вниз", "Align Bottom"), n.vAlign == ScreenMeta.VALIGN_BOTTOM, inspectorHits);
-                cy += 16;
-            }
-
-            g.drawString(font, tr("Перенос:", "Wrap:"), ix, cy + 3, MUTED, false);
-            int togW = 30;
-            boolean wrapOn = n.wrapWidth > 0;
-            drawDockBtn(g, font, mx, my, ix + 44, cy, togW, 14, wrapOn ? tr("Вкл", "On") : tr("Выкл", "Off"), "tog:wrapWidth",
-                    tr("Включить / выключить перенос строк по ширине в пикселях", "Toggle word-wrap boundary in pixels"),
-                    wrapOn, inspectorHits);
-            int stpX = ix + 46 + togW;
-            int stpW = Math.max(44, iw - 46 - togW);
-            drawDockBtn(g, font, mx, my, stpX, cy, 12, 14, "-", "step:wrapWidth:-1", null, false, inspectorHits);
-            drawField(g, font, mx, my, stpX + 13, cy, Math.max(18, stpW - 26), "wrapWidth",
-                    wrapOn ? Integer.toString(n.wrapWidth) : "0", inspectorHits);
-            drawDockBtn(g, font, mx, my, stpX + stpW - 12, cy, 12, 14, "+", "step:wrapWidth:1", null, false, inspectorHits);
-            cy += 16;
-        }
-
-        // UI Animations & Select Menus (v1.2.3)
-        int dropW = Math.max(40, iw - 40);
-        g.drawString(font, tr("Навед:", "Hover:"), ix, cy + 3, MUTED, false);
-        String hLbl = (n.hoverAnim.isEmpty() ? tr("нет", "none") : n.hoverAnim) + " ▾";
-        drawDockBtn(g, font, mx, my, ix + 40, cy, dropW, 13, hLbl,
-                "anim_drop:hover:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(115, dropW),
-                tr("Выбрать анимацию при наведении (с превью при наведении)", "Select hover animation (with live preview)"),
-                !n.hoverAnim.isEmpty() || "hover".equals(animDropdownCat), inspectorHits);
-        cy += 15;
-
-        g.drawString(font, tr("Появл:", "Enter:"), ix, cy + 3, MUTED, false);
-        String eLbl = (n.enterAnim.isEmpty() ? tr("нет", "none") : n.enterAnim) + " ▾";
-        int repW = 15;
-        int eDropW = Math.max(24, iw - 40 - repW - 2);
-        drawDockBtn(g, font, mx, my, ix + 40, cy, eDropW, 13, eLbl,
-                "anim_drop:enter:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(115, eDropW),
-                tr("Выбрать анимацию появления при открытии экрана/HUD", "Select entrance animation on open"),
-                !n.enterAnim.isEmpty() || "enter".equals(animDropdownCat), inspectorHits);
-        drawDockBtn(g, font, mx, my, ix + iw - repW, cy, repW, 13, "▶", "anim:replay",
-                tr("Проиграть анимацию появления", "Replay entrance animation"), false, inspectorHits);
-        cy += 15;
-
-        g.drawString(font, tr("Вылет:", "Exit:"), ix, cy + 3, MUTED, false);
-        String xLbl = (n.exitAnim.isEmpty() ? tr("нет", "none") : n.exitAnim) + " ▾";
-        drawDockBtn(g, font, mx, my, ix + 40, cy, eDropW, 13, xLbl,
-                "anim_drop:exit:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(115, eDropW),
-                tr("Выбрать анимацию вылета/исчезновения при закрытии экрана", "Select exit/fly-out animation on close"),
-                !n.exitAnim.isEmpty() || "exit".equals(animDropdownCat), inspectorHits);
-        drawDockBtn(g, font, mx, my, ix + iw - repW, cy, repW, 13, "◀", "anim:replay_exit",
-                tr("Проиграть анимацию вылета", "Replay exit animation"), false, inspectorHits);
-        cy += 15;
-
-        g.drawString(font, tr("Цикл:", "Idle:"), ix, cy + 3, MUTED, false);
-        String iLbl = (n.idleAnim.isEmpty() ? tr("нет", "none") : n.idleAnim) + " ▾";
-        drawDockBtn(g, font, mx, my, ix + 40, cy, dropW, 13, iLbl,
-                "anim_drop:idle:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(115, dropW),
-                tr("Выбрать постоянную фоновую анимацию", "Select continuous idle animation"),
-                !n.idleAnim.isEmpty() || "idle".equals(animDropdownCat), inspectorHits);
-        cy += 15;
-
-        if ("list".equals(n.kind)) {
-            g.drawString(font, tr("Список:", "Rows:"), ix, cy + 3, MUTED, false);
-            String lLbl = (n.listAnim.isEmpty() ? tr("нет", "none") : n.listAnim) + " ▾";
-            drawDockBtn(g, font, mx, my, ix + 40, cy, dropW, 13, lLbl,
-                    "anim_drop:list:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(115, dropW),
-                    tr("Выбрать анимацию перетекания строк списка", "Select list row transition animation"),
-                    !n.listAnim.isEmpty() || "list".equals(animDropdownCat), inspectorHits);
-            cy += 15;
-        }
-
-        if (hasText) {
-            g.drawString(font, tr("Текст:", "Text:"), ix, cy + 3, MUTED, false);
-            String tLbl = (n.textAnim.isEmpty() ? tr("нет", "none") : n.textAnim) + " ▾";
-            drawDockBtn(g, font, mx, my, ix + 40, cy, eDropW, 13, tLbl,
-                    "anim_drop:text:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(122, eDropW),
-                    tr("Анимация самого текста (печатание, волна, глитч, радуга и др.)", "Text animation (typewriter, wave, glitch, rainbow, etc.)"),
-                    !n.textAnim.isEmpty() || "text".equals(animDropdownCat), inspectorHits);
-            drawDockBtn(g, font, mx, my, ix + iw - repW, cy, repW, 13, "▶", "anim:replay_text",
-                    tr("Перезапустить анимацию текста", "Replay text animation"), false, inspectorHits);
-            cy += 15;
-            if (!n.textAnim.isEmpty()) {
-                g.drawString(font, tr("Скор:", "Spd:"), ix, cy + 3, MUTED, false);
-                int spW = Math.max(30, (iw - 40 - 44));
-                drawField(g, font, mx, my, ix + 40, cy, spW, "textSpeed", fmtNum(n.textSpeed), inspectorHits);
-                drawDockBtn(g, font, mx, my, ix + 42 + spW, cy, iw - 42 - spW, 14, tr("Цикл", "Loop"), "tog:textLoop",
-                        tr("Зациклить печатание / декодирование текста", "Loop typewriter / decode text animation"),
-                        n.textLoop, inspectorHits);
-                cy += 16;
-            }
-        }
-
-        g.drawString(font, tr("Сглаж:", "Ease:"), ix, cy + 3, MUTED, false);
-        String easeShown = (n.animEase.isEmpty() ? "ease_out" : n.animEase) + " ▾";
-        drawDockBtn(g, font, mx, my, ix + 40, cy, dropW, 13, easeShown,
-                "anim_drop:ease:" + (ix + 40) + ":" + (cy + 14) + ":" + Math.max(115, dropW),
-                tr("Кривая плавности анимации (easing)", "Animation easing curve"),
-                !n.animEase.isEmpty() || "ease".equals(animDropdownCat), inspectorHits);
-        cy += 16;
-
-        // Текстовые/числовые поля настройки длительности и силы анимации
-        int halfW = Math.max(40, (iw - 6) / 2);
-        int rxCol = ix + halfW + 6;
-        g.drawString(font, tr("Появл мс", "In ms"), ix, cy, MUTED, false);
-        g.drawString(font, tr("Вылет мс", "Out ms"), rxCol, cy, MUTED, false);
-        cy += 10;
-        drawField(g, font, mx, my, ix, cy, halfW, "animInMs", Integer.toString(n.animInMs), inspectorHits);
-        drawField(g, font, mx, my, rxCol, cy, halfW, "animOutMs", Integer.toString(n.animOutMs), inspectorHits);
-        cy += 16;
-
-        g.drawString(font, tr("Навед мс", "Hov ms"), ix, cy, MUTED, false);
-        g.drawString(font, tr("Задерж мс", "Delay ms"), rxCol, cy, MUTED, false);
-        cy += 10;
-        drawField(g, font, mx, my, ix, cy, halfW, "animHoverMs", Integer.toString(n.animHoverMs), inspectorHits);
-        drawField(g, font, mx, my, rxCol, cy, halfW, "animDelayMs", Integer.toString(n.animDelayMs), inspectorHits);
-        cy += 16;
-
-        g.drawString(font, tr("Сила:", "Amp:"), ix, cy + 3, MUTED, false);
-        drawField(g, font, mx, my, ix + 40, cy, Math.max(40, iw - 40), "animAmp", fmtNum(n.animAmp), inspectorHits);
-        cy += 16;
-
-        // Опциональная индивидуальная сила для каждой анимации (пусто = общая Сила)
-        g.drawString(font, tr("Сила отд. (опц.):", "Per-anim amp (opt):"), ix, cy, MUTED, false);
-        cy += 10;
-        int qw = Math.max(24, (iw - 9) / 4);
-        g.drawString(font, tr("Нав", "Hov"), ix, cy, MUTED, false);
-        g.drawString(font, tr("Появ", "In"), ix + (qw + 3), cy, MUTED, false);
-        g.drawString(font, tr("Выл", "Out"), ix + (qw + 3) * 2, cy, MUTED, false);
-        g.drawString(font, tr("Цикл", "Idl"), ix + (qw + 3) * 3, cy, MUTED, false);
-        cy += 9;
-        drawField(g, font, mx, my, ix, cy, qw, "hoverAmp", n.hoverAmp > 0.01f ? fmtNum(n.hoverAmp) : "", inspectorHits);
-        drawField(g, font, mx, my, ix + (qw + 3), cy, qw, "enterAmp", n.enterAmp > 0.01f ? fmtNum(n.enterAmp) : "", inspectorHits);
-        drawField(g, font, mx, my, ix + (qw + 3) * 2, cy, qw, "exitAmp", n.exitAmp > 0.01f ? fmtNum(n.exitAmp) : "", inspectorHits);
-        drawField(g, font, mx, my, ix + (qw + 3) * 3, cy, iw - (qw + 3) * 3, "idleAmp", n.idleAmp > 0.01f ? fmtNum(n.idleAmp) : "", inspectorHits);
-        cy += 16;
-        return cy;
     }
 
     private static int drawColorSection(GuiGraphics g, Font font, int mx, int my,
@@ -6654,14 +7182,15 @@ public final class StudioGuiEditor {
         int fw = expandable ? w - 15 : w;
         boolean focused = fieldId.equals(focusedField);
         boolean hot = hover(mx, my, x, y, fw, 14);
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y, fw, 14, 3.5f, 0xFF0C111B);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, fw, 14, 3.5f, 1.0f,
+                focused ? GOLD : (hot ? ACCENT : 0xFF233046), focused ? GOLD : (hot ? ACCENT : 0xFF233046));
         if (focused) {
-            activeField.render(g, font, x, y, fw, 14, true, "", 0xFF0B1018, GOLD, GOLD, MUTED);
+            activeField.render(g, font, x + 1, y, fw - 2, 14, true, "", 0x00000000, 0x00000000, GOLD, MUTED);
             acX = x;
             acY = y + 15;
             acW = Math.max(150, fw + (expandable ? 15 : 0));
         } else {
-            g.fill(x, y, x + fw, y + 14, 0xFF0B1018);
-            border(g, x, y, fw, 14, hot ? ACCENT : EDGE);
             String shown = trimWidth(font, value == null ? "" : value, fw - 6);
             g.drawString(font, shown, x + 3, y + 3, TEXT, false);
         }
@@ -7553,7 +8082,7 @@ public final class StudioGuiEditor {
                 return clickDock(inspectorDock, inspectorHits, doc, mx, my, button);
             }
             if (layersDock.open && hover(mx, my, layersDock.x, layersDock.y, layersDock.w, layersDock.currentH())) {
-                return clickLayersDock(doc, mx, my);
+                return clickLayersDock(doc, mx, my, button);
             }
             if (paletteDock.open && hover(mx, my, paletteDock.x, paletteDock.y, paletteDock.w, paletteDock.currentH())) {
                 return clickDock(paletteDock, paletteHits, doc, mx, my, button);
@@ -7669,7 +8198,7 @@ public final class StudioGuiEditor {
 
     private static boolean tryStartDockResize(FloatingDock dock, int mx, int my) {
         int ch = dock.currentH();
-        boolean belowHdr = my >= dock.y + 18;
+        boolean belowHdr = my >= dock.y + 20;
         boolean left = (belowHdr || mx < dock.x + 4) && mx <= dock.x + 4;
         boolean right = belowHdr && mx >= dock.x + dock.w - 4;
         boolean bottom = !dock.collapsed && my >= dock.y + ch - 5;
@@ -7709,7 +8238,7 @@ public final class StudioGuiEditor {
             }
         }
         // Перетаскивание за шапку панели
-        if (my < dock.y + 18) {
+        if (my < dock.y + 20) {
             dragMode = DragMode.DOCK_MOVE;
             draggedDock = dock;
             dragStartMouseX = mx - dock.x;
@@ -7719,51 +8248,49 @@ public final class StudioGuiEditor {
         return true;
     }
 
-    private static boolean clickLayersDock(ScriptDocument doc, int mx, int my) {
+    private static boolean clickLayersDock(ScriptDocument doc, int mx, int my, int button) {
         if (tryStartDockResize(layersDock, mx, my)) {
             return true;
         }
         for (HitBtn hit : layerBtnHits) {
             if (hover(mx, my, hit.x, hit.y, hit.w, hit.h)) {
-                handleActionId(doc, hit.id);
+                handleActionId(doc, hit.id, mx, my, button);
                 return true;
             }
         }
         ParsedScreenBlock scr = activeScreen();
         if (scr != null && !layersDock.collapsed) {
-            if (layersDock.maxHorizScroll > 0 && layersHBarW > 0
-                    && hover(mx, my, layersHBarX, layersHBarY - 1, layersHBarW, 8)) {
-                dragMode = DragMode.LAYERS_HSCROLL;
-                layersHGrab = (mx >= layersHThumbX && mx <= layersHThumbX + layersHThumbW)
-                        ? (mx - layersHThumbX) : (layersHThumbW / 2);
-                applyLayersHScrollFromMouse(mx);
-                return true;
-            }
             for (LayerRowHit row : layerRowHits) {
                 if (hover(mx, my, row.x, row.y, row.w, row.h)) {
                     GuiNode n = scr.nodes.get(row.nodeIndex);
-                    if (mx >= row.eyeX - 1 && mx < row.eyeX + 10) {
+                    if (mx >= row.eyeX - 1 && mx < row.eyeX + 11) {
                         n.editorVisible = !n.editorVisible;
                         return true;
                     }
-                    if (mx >= row.lockX - 1 && mx < row.lockX + 10) {
+                    if (mx >= row.lockX - 1 && mx < row.lockX + 11) {
                         n.editorLocked = !n.editorLocked;
                         return true;
                     }
-                    if (mx >= row.upX - 1 && mx < row.upX + 10) {
-                        moveNodeInStack(doc, scr, row.nodeIndex, true);
-                        return true;
-                    }
-                    if (mx >= row.downX - 1 && mx < row.downX + 10) {
-                        moveNodeInStack(doc, scr, row.nodeIndex, false);
+                    if (mx >= row.badgeX && mx < row.badgeX + row.badgeW) {
+                        pushUndo();
+                        n.layer += (button == 1 ? -1 : 1);
+                        selectNode(doc, row.nodeIndex);
+                        syncLiveIfNeeded(doc);
                         return true;
                     }
                     selectNode(doc, row.nodeIndex);
+                    if (button == 0) {
+                        dragMode = DragMode.LAYER_REORDER;
+                        layerDragNodeIdx = row.nodeIndex;
+                        layerDragInsertSlot = -1;
+                        dragStartMouseX = mx;
+                        dragStartMouseY = my;
+                    }
                     return true;
                 }
             }
         }
-        return clickDock(layersDock, List.of(), doc, mx, my, 0);
+        return clickDock(layersDock, List.of(), doc, mx, my, button);
     }
 
     private static void moveNodeInStack(ScriptDocument doc, ParsedScreenBlock scr, int idx, boolean upVisual) {
@@ -7816,6 +8343,58 @@ public final class StudioGuiEditor {
         syncLiveIfNeeded(doc);
     }
 
+    /** Переставляет элемент в стеке слоёв после drag-and-drop в панели Layers. */
+    private static void reorderLayerByDrop(ScriptDocument doc, ParsedScreenBlock scr, int draggedNodeIdx, int targetPsSlot) {
+        if (scr == null || draggedNodeIdx < 0 || draggedNodeIdx >= scr.nodes.size() || lastLayersPsOrder.isEmpty()) {
+            return;
+        }
+        int fromSlot = lastLayersPsOrder.indexOf(draggedNodeIdx);
+        if (fromSlot < 0 || targetPsSlot == fromSlot || targetPsSlot == fromSlot + 1) {
+            return;
+        }
+        pushUndo();
+        GuiNode moving = scr.nodes.get(draggedNodeIdx);
+        if (targetPsSlot <= 0) {
+            GuiNode topRef = scr.nodes.get(lastLayersPsOrder.get(0));
+            if (layerFilter == null) {
+                moving.layer = Math.max(moving.layer, topRef.layer);
+            }
+            scr.nodes.remove(moving);
+            int idx = scr.nodes.indexOf(topRef);
+            scr.nodes.add(idx >= 0 ? idx + 1 : scr.nodes.size(), moving);
+        } else if (targetPsSlot >= lastLayersPsOrder.size()) {
+            GuiNode botRef = scr.nodes.get(lastLayersPsOrder.get(lastLayersPsOrder.size() - 1));
+            if (layerFilter == null) {
+                moving.layer = Math.min(moving.layer, botRef.layer);
+            }
+            scr.nodes.remove(moving);
+            int idx = scr.nodes.indexOf(botRef);
+            scr.nodes.add(Math.max(0, idx), moving);
+        } else {
+            GuiNode above = scr.nodes.get(lastLayersPsOrder.get(targetPsSlot - 1));
+            GuiNode below = scr.nodes.get(lastLayersPsOrder.get(targetPsSlot));
+            scr.nodes.remove(moving);
+            if (above.layer == below.layer) {
+                moving.layer = below.layer;
+                int bIdx = scr.nodes.indexOf(below);
+                scr.nodes.add(bIdx >= 0 ? bIdx + 1 : scr.nodes.size(), moving);
+            } else if (targetPsSlot > fromSlot) {
+                if (layerFilter == null) moving.layer = below.layer;
+                int bIdx = scr.nodes.indexOf(below);
+                scr.nodes.add(bIdx >= 0 ? bIdx + 1 : scr.nodes.size(), moving);
+            } else {
+                if (layerFilter == null) moving.layer = above.layer;
+                int aIdx = scr.nodes.indexOf(above);
+                scr.nodes.add(Math.max(0, aIdx), moving);
+            }
+        }
+        selectedNodeIdx = scr.nodes.indexOf(moving);
+        selectedNodes.clear();
+        if (selectedNodeIdx >= 0) selectedNodes.add(selectedNodeIdx);
+        dirtyOnCanvas = true;
+        syncLiveIfNeeded(doc);
+    }
+
     public static boolean mouseDragged(Font font, int mx, int my, int button) {
         if (cpDragZone != 0 && colorPickerField != null && selectedNode() != null) {
             applyPickerMouse(null, selectedNode(), mx, my);
@@ -7832,6 +8411,14 @@ public final class StudioGuiEditor {
         }
         if (dragMode == DragMode.LAYERS_HSCROLL) {
             applyLayersHScrollFromMouse(mx);
+            return true;
+        }
+        if (dragMode == DragMode.LAYER_REORDER) {
+            if (Math.abs(my - dragStartMouseY) >= 4 && !lastLayersPsOrder.isEmpty()) {
+                int relY = my - (layersListTopY + 1 - layersDock.scroll);
+                int slot = Math.round((float) relY / (float) LAYERS_ROW_PITCH);
+                layerDragInsertSlot = Math.max(0, Math.min(lastLayersPsOrder.size(), slot));
+            }
             return true;
         }
         if (dragMode == DragMode.ROW_WIDGET_MOVE) {
@@ -7966,6 +8553,17 @@ public final class StudioGuiEditor {
         activeField.mouseReleased();
         expandedInput.mouseReleased();
         if (dragMode != DragMode.NONE) {
+            if (dragMode == DragMode.LAYER_REORDER) {
+                int dragged = layerDragNodeIdx;
+                int slot = layerDragInsertSlot;
+                dragMode = DragMode.NONE;
+                layerDragNodeIdx = -1;
+                layerDragInsertSlot = -1;
+                if (dragged >= 0 && slot >= 0) {
+                    reorderLayerByDrop(doc, activeScreen(), dragged, slot);
+                }
+                return true;
+            }
             boolean wasNodeEdit = dragMode != DragMode.DOCK_MOVE
                     && dragMode != DragMode.DOCK_RESIZE
                     && dragMode != DragMode.LAYERS_HSCROLL
@@ -8002,11 +8600,12 @@ public final class StudioGuiEditor {
             }
             if (layersDock.open && !layersDock.collapsed
                     && hover(mx, my, layersDock.x, layersDock.y, layersDock.w, layersDock.currentH())) {
-                if (Screen.hasShiftDown()) {
-                    layersDock.horizScroll = Math.max(0, Math.min(layersDock.maxHorizScroll, layersDock.horizScroll + step));
-                } else {
-                    layersDock.scroll = Math.max(0, Math.min(layersDock.maxScroll, layersDock.scroll + step));
-                }
+                layersDock.scroll = Math.max(0, Math.min(layersDock.maxScroll, layersDock.scroll + step));
+                return true;
+            }
+            if (paletteDock.open && !paletteDock.collapsed
+                    && hover(mx, my, paletteDock.x, paletteDock.y, paletteDock.w, paletteDock.currentH())) {
+                paletteDock.scroll = Math.max(0, Math.min(paletteDock.maxScroll, paletteDock.scroll + step));
                 return true;
             }
         }
@@ -8068,7 +8667,7 @@ public final class StudioGuiEditor {
                 return true;
             }
             if (activeField.keyPressed(key)) {
-                if (!fieldUndoPushed) {
+                if (!fieldUndoPushed && !"el_search".equals(focusedField)) {
                     pushUndo();
                     fieldUndoPushed = true;
                 }
@@ -8154,7 +8753,7 @@ public final class StudioGuiEditor {
         }
         if (focusedField != null) {
             if (activeField.charTyped(ch)) {
-                if (!fieldUndoPushed) {
+                if (!fieldUndoPushed && !"el_search".equals(focusedField)) {
                     pushUndo();
                     fieldUndoPushed = true;
                 }
@@ -8216,6 +8815,46 @@ public final class StudioGuiEditor {
         if (id.startsWith("lfilt:")) {
             String v = id.substring("lfilt:".length());
             layerFilter = "all".equals(v) ? null : parseIntSafe(v, 0);
+            return;
+        }
+        if (id.startsWith("itab:")) {
+            inspectorTab = Math.max(0, Math.min(3, parseIntSafe(id.substring("itab:".length()), 0)));
+            inspectorDock.scroll = 0;
+            animDropdownCat = null;
+            fontDropdownOpen = false;
+            return;
+        }
+        if (id.startsWith("anim_acc:")) {
+            int bit = parseIntSafe(id.substring("anim_acc:".length()), 0);
+            if (bit >= 0 && bit < 16) {
+                animAccExpanded ^= (1 << bit);
+            }
+            return;
+        }
+        if (id.startsWith("swatch:") && sel != null) {
+            String rest = id.substring("swatch:".length());
+            int lastColon = rest.lastIndexOf(':');
+            if (lastColon > 0) {
+                String actionPart = rest.substring(0, lastColon);
+                String pickField = rest.substring(lastColon + 1);
+                if (actionPart.startsWith("ctarg:")) {
+                    int tgt = parseIntSafe(actionPart.substring("ctarg:".length()), 0);
+                    boolean wasSame = (colorTarget == tgt);
+                    colorTarget = tgt;
+                    if (mouseBtn == 1 || wasSame || colorPickerField != null) {
+                        if (pickField.equals(colorPickerField) && activeColorSlot < 0 && mouseBtn == 0 && wasSame) {
+                            colorPickerField = null;
+                        } else {
+                            colorPickerField = pickField;
+                            activeColorSlot = -1;
+                            syncHsbFromArgb(readColorFieldVal(sel, pickField));
+                            cpDragZone = 0;
+                        }
+                    }
+                } else {
+                    handleActionId(doc, actionPart, clickX, clickY, mouseBtn);
+                }
+            }
             return;
         }
         if (id.startsWith("ctarg:")) {
@@ -8839,6 +9478,28 @@ public final class StudioGuiEditor {
         }
 
         switch (id) {
+            case "el:clear_search" -> {
+                elementsSearch = "";
+                if ("el_search".equals(focusedField)) {
+                    activeField.setValue("");
+                }
+                paletteDock.scroll = 0;
+            }
+            case "el:cycle_cat" -> {
+                elementsCatFilter = (elementsCatFilter + 1) % 4;
+                paletteDock.scroll = 0;
+            }
+            case "el:toggle_scr" -> elementsScreenExpanded = !elementsScreenExpanded;
+            case "layer:move_up" -> {
+                if (scr != null && selectedNodeIdx >= 0 && selectedNodeIdx < scr.nodes.size()) {
+                    moveNodeInStack(doc, scr, selectedNodeIdx, true);
+                }
+            }
+            case "layer:move_down" -> {
+                if (scr != null && selectedNodeIdx >= 0 && selectedNodeIdx < scr.nodes.size()) {
+                    moveNodeInStack(doc, scr, selectedNodeIdx, false);
+                }
+            }
             case "node:copy" -> copySelectedNodes();
             case "node:paste" -> pasteNodes(doc);
             case "layer:hleft" -> layersDock.horizScroll = Math.max(0, layersDock.horizScroll - 24);
@@ -9383,6 +10044,7 @@ public final class StudioGuiEditor {
     }
 
     private static String readFieldString(ParsedScreenBlock scr, GuiNode n, String field) {
+        if ("el_search".equals(field)) return elementsSearch == null ? "" : elementsSearch;
         if ("scr_title".equals(field)) return scr == null ? "" : scr.title;
         if ("scr_target".equals(field)) return scr == null ? "" : scr.targetClause;
         if ("ws_pos".equals(field)) return scr == null ? "" : scr.worldPosClause;
@@ -9537,6 +10199,11 @@ public final class StudioGuiEditor {
     }
 
     private static void applyFieldLive(String field, String raw) {
+        if ("el_search".equals(field)) {
+            elementsSearch = raw == null ? "" : raw;
+            paletteDock.scroll = 0;
+            return;
+        }
         dirtyOnCanvas = true;
         ParsedScreenBlock scr = activeScreen();
         if ("scr_title".equals(field)) {
@@ -9723,12 +10390,24 @@ public final class StudioGuiEditor {
             case "animOutMs" -> n.animOutMs = Math.max(40, Math.min(5000, parseIntSafe(raw, n.animOutMs)));
             case "animHoverMs" -> n.animHoverMs = Math.max(20, Math.min(3000, parseIntSafe(raw, n.animHoverMs)));
             case "animDelayMs" -> n.animDelayMs = Math.max(0, Math.min(5000, parseIntSafe(raw, n.animDelayMs)));
-            case "animAmp" -> n.animAmp = (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(raw, n.animAmp)));
-            case "hoverAmp" -> n.hoverAmp = raw.isBlank() ? 0f : (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(raw, 1.0)));
-            case "enterAmp" -> n.enterAmp = raw.isBlank() ? 0f : (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(raw, 1.0)));
-            case "exitAmp" -> n.exitAmp = raw.isBlank() ? 0f : (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(raw, 1.0)));
-            case "idleAmp" -> n.idleAmp = raw.isBlank() ? 0f : (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(raw, 1.0)));
-            case "textSpeed" -> n.textSpeed = (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(raw, n.textSpeed)));
+            case "animAmp" -> n.animAmp = (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(raw.replace("x", "").replace("X", ""), n.animAmp)));
+            case "hoverAmp" -> {
+                String c = raw.replace("x", "").replace("X", "").strip();
+                n.hoverAmp = c.isEmpty() ? 0f : (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(c, 1.0)));
+            }
+            case "enterAmp" -> {
+                String c = raw.replace("x", "").replace("X", "").strip();
+                n.enterAmp = c.isEmpty() ? 0f : (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(c, 1.0)));
+            }
+            case "exitAmp" -> {
+                String c = raw.replace("x", "").replace("X", "").strip();
+                n.exitAmp = c.isEmpty() ? 0f : (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(c, 1.0)));
+            }
+            case "idleAmp" -> {
+                String c = raw.replace("x", "").replace("X", "").strip();
+                n.idleAmp = c.isEmpty() ? 0f : (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(c, 1.0)));
+            }
+            case "textSpeed" -> n.textSpeed = (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(raw.replace("x", "").replace("X", ""), n.textSpeed)));
             case "rw_val", "rw_x", "rw_y", "rw_w", "rw_h", "rw_rad", "rw_scale", "rw_spin" -> {
                 RowWidgetNode rw = selectedRowWidget(n);
                 if (rw != null) {
@@ -9883,16 +10562,21 @@ public final class StudioGuiEditor {
         if (!paletteDock.placed) {
             paletteDock.x = areaX + 6;
             paletteDock.y = areaY + 6;
+            int availLeft = Math.max(180, areaH - 18);
+            paletteDock.h = Math.min(258, Math.max(140, (availLeft * 56) / 100));
             paletteDock.placed = true;
         }
         if (!layersDock.placed) {
             layersDock.x = areaX + 6;
             layersDock.y = areaY + paletteDock.h + 12;
+            int remH = Math.max(110, areaH - paletteDock.h - 18);
+            layersDock.h = Math.min(216, remH);
             layersDock.placed = true;
         }
         if (!inspectorDock.placed) {
             inspectorDock.x = areaX + areaW - inspectorDock.w - 6;
             inspectorDock.y = areaY + 6;
+            inspectorDock.h = Math.min(360, Math.max(180, areaH - 12));
             inspectorDock.placed = true;
         }
         clampDock(paletteDock, areaX, areaY, areaW, areaH);
@@ -9910,21 +10594,25 @@ public final class StudioGuiEditor {
 
     private static void drawDockFrame(GuiGraphics g, Font font, FloatingDock dock, String title,
                                       int mx, int my, List<HitBtn> hits) {
+        drawDockFrame(g, font, dock, title, null, MUTED, mx, my, hits);
+    }
+
+    private static void drawDockFrame(GuiGraphics g, Font font, FloatingDock dock, String title,
+                                      String rightTag, int rightTagCol, int mx, int my, List<HitBtn> hits) {
         int x = dock.x, y = dock.y, w = dock.w, h = dock.currentH();
-        float r = 6.0f;
-        NanoVgEngine.nvgDropShadow(g, x, y, w, h, r, 7.0f, 2.5f, 0x7A000000);
-        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, r, 0xF4121824, 0xF40B1018, false);
-        NanoVgEngine.nvgFillRoundedGradient(g, x + 1, y + 1, w - 2, 17, 5.0f, 0xFF1A2438, 0xFF131B2A, false);
-        NanoVgEngine.nvgFillRoundedGradient(g, x + 5, y + 1, Math.max(8, w - 10), 1.5f, 0.75f, 0xDDF0B85B, 0xBB38BDF8, true);
-        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, r, 1.0f, EDGE_HOT, 0xAA1F2B40);
+        float r = 7.0f;
+        NanoVgEngine.nvgDropShadow(g, x, y, w, h, r, 8.0f, 3.0f, 0x88000000);
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, r, 0xF5111723, 0xF50B1019, false);
+        NanoVgEngine.nvgFillRoundedGradient(g, x + 1, y + 1, w - 2, 19, 6.0f, 0xFF172031, 0xFF121928, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, r, 1.0f, 0xFF24324A, 0xFF1C273B);
         // Подсветка активных границ ресайза (слева, справа, снизу) + уголок ◢
         boolean overDock = hover(mx, my, x, y, w, h);
         boolean activeResize = dragMode == DragMode.DOCK_RESIZE && draggedDock == dock;
-        if ((activeResize && dockResizeLeft) || (overDock && my >= y + 18 && mx <= x + 4)) {
-            g.fill(x, y + 18, x + 2, y + h - 4, GOLD);
+        if ((activeResize && dockResizeLeft) || (overDock && my >= y + 20 && mx <= x + 4)) {
+            g.fill(x, y + 20, x + 2, y + h - 4, GOLD);
         }
-        if ((activeResize && dockResizeRight) || (overDock && my >= y + 18 && mx >= x + w - 4)) {
-            g.fill(x + w - 2, y + 18, x + w, y + h - 4, GOLD);
+        if ((activeResize && dockResizeRight) || (overDock && my >= y + 20 && mx >= x + w - 4)) {
+            g.fill(x + w - 2, y + 20, x + w, y + h - 4, GOLD);
         }
         if (!dock.collapsed) {
             if ((activeResize && dockResizeBottom) || (overDock && my >= y + h - 5)) {
@@ -9932,23 +10620,34 @@ public final class StudioGuiEditor {
             }
             g.fill(x + w - 5, y + h - 3, x + w - 2, y + h - 2, MUTED);
             g.fill(x + w - 3, y + h - 5, x + w - 2, y + h - 2, MUTED);
-            g.fill(x + 2, y + 18, x + w - 2, y + 19, 0x9926344C);
+            g.fill(x + 2, y + 20, x + w - 2, y + 21, 0xAA233046);
         }
-        g.drawString(font, trimWidth(font, title, w - 36), x + 6, y + 5, GOLD, false);
 
-        // Кнопка сворачивания [– / +] и закрытия [×]
+        // Кнопки сворачивания [– / +] и закрытия [×]
         int colX = x + w - 28;
         int clsX = x + w - 14;
-        boolean colHot = hover(mx, my, colX, y + 2, 12, 14);
-        boolean clsHot = hover(mx, my, clsX, y + 2, 12, 14);
-        if (colHot) NanoVgEngine.nvgFillRoundedSolid(g, colX, y + 3, 12, 12, 3f, ROW_HOT);
-        if (clsHot) NanoVgEngine.nvgFillRoundedSolid(g, clsX, y + 3, 12, 12, 3f, 0x66E56B6F);
-        g.drawString(font, dock.collapsed ? "+" : "–", colX + 3, y + 5, colHot ? GOLD : MUTED, false);
-        g.drawString(font, "×", clsX + 3, y + 5, clsHot ? RED : MUTED, false);
-        hits.add(new HitBtn(colX, y + 2, 12, 14, "dock_col:" + dock.id,
+        boolean colHot = hover(mx, my, colX, y + 3, 12, 14);
+        boolean clsHot = hover(mx, my, clsX, y + 3, 12, 14);
+        if (colHot) NanoVgEngine.nvgFillRoundedSolid(g, colX, y + 4, 12, 12, 3f, ROW_HOT);
+        if (clsHot) NanoVgEngine.nvgFillRoundedSolid(g, clsX, y + 4, 12, 12, 3f, 0x66E56B6F);
+        g.drawString(font, dock.collapsed ? "+" : "–", colX + 3, y + 6, colHot ? GOLD : MUTED, false);
+        g.drawString(font, "×", clsX + 3, y + 6, clsHot ? RED : MUTED, false);
+        hits.add(new HitBtn(colX, y + 3, 12, 14, "dock_col:" + dock.id,
                 tr("Свернуть / развернуть панель", "Collapse / expand panel")));
-        hits.add(new HitBtn(clsX, y + 2, 12, 14, "dock_close:" + dock.id,
+        hits.add(new HitBtn(clsX, y + 3, 12, 14, "dock_close:" + dock.id,
                 tr("Скрыть панель (включается обратно сверху)", "Hide panel")));
+
+        // Опциональный правый мета-тег (например "(6)" или голубой "HP_Bar")
+        int titleRightLim = colX - 4;
+        if (rightTag != null && !rightTag.isEmpty()) {
+            int maxTagW = Math.min(72, Math.max(20, w / 3));
+            String trimmedTag = trimWidth(font, rightTag, maxTagW);
+            int tw = font.width(trimmedTag);
+            int tagX = colX - tw - 5;
+            g.drawString(font, trimmedTag, tagX, y + 6, rightTagCol, false);
+            titleRightLim = tagX - 4;
+        }
+        g.drawString(font, trimWidth(font, title, Math.max(30, titleRightLim - (x + 7))), x + 7, y + 6, 0xFFF1F5F9, false);
     }
 
     private static int addTopBtn(GuiGraphics g, Font font, int mx, int my,
