@@ -252,7 +252,9 @@ public final class HudActions {
                               @Nullable Expression minDistExpr, @Nullable Expression fadeDistExpr, boolean distScale,
                               String anim, boolean beam, boolean persistent,
                               int beamColor, @Nullable Expression nearFadeExpr,
-                              @Nullable Expression distFormatExpr) implements Action {
+                              @Nullable Expression distFormatExpr,
+                              String textAnim, float animSpeed, float animStrength,
+                              boolean textAnimLoop) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
             List<ServerPlayer> players = (target instanceof Target.Self && ctx.player() == null)
@@ -327,7 +329,8 @@ public final class HudActions {
                     textOffsetX, textOffsetY,
                     minD, fadeD, distScale,
                     anim, beam, persistent,
-                    beamColor, nearFadeD, distFmt);
+                    beamColor, nearFadeD, distFmt,
+                    textAnim == null ? "" : textAnim, animSpeed, animStrength, textAnimLoop);
             for (ServerPlayer p : players) {
                 HudManager.setWaypoint(p, op, ctx.script());
             }

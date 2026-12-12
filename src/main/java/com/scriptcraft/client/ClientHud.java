@@ -1074,20 +1074,44 @@ public final class ClientHud {
                                            float sx, float sy, int sw, int sh,
                                            double dist, float alpha, boolean offscreen, float edgeAngleDeg, double nowSec) {
         {
-            // Анимация маркера (bob / float / bounce / pulse) + масштаб по дистанции
+            // Расширенная анимация маркера (bob / float / bounce / pulse / heartbeat / spin / shake / glow / neon_border / shimmer / scanline)
+            float spd = Mth.clamp(wp.animSpeed() <= 0f ? 1.0f : wp.animSpeed(), 0.1f, 5.0f);
+            float str = Mth.clamp(wp.animStrength() <= 0f ? 1.0f : wp.animStrength(), 0.1f, 3.0f);
+            double tAnim = nowSec * spd;
+            double phase = (wp.id().hashCode() & 0xFF) * 0.13;
+            float bobX = 0f;
             float bobY = 0f;
             float animScale = 1.0f;
+            float iconRotDeg = 0f;
             String animKind = wp.anim() == null ? "" : wp.anim().toLowerCase(Locale.ROOT);
             switch (animKind) {
-                case "bob", "float" -> bobY = Mth.sin((float) (nowSec * 3.0 + wp.id().hashCode() * 0.37)) * 3.0f;
-                case "bounce" -> bobY = -Math.abs(Mth.sin((float) (nowSec * 4.0 + wp.id().hashCode() * 0.37))) * 4.5f;
-                case "pulse" -> animScale = 1.0f + Mth.sin((float) (nowSec * 4.5)) * 0.12f;
+                case "bob" -> bobY = Mth.sin((float) (tAnim * 3.0 + phase)) * 3.2f * str;
+                case "float" -> {
+                    bobX = Mth.sin((float) (tAnim * 1.9 + phase)) * 2.6f * str;
+                    bobY = Mth.sin((float) (tAnim * 3.8 + phase)) * 2.2f * str;
+                }
+                case "bounce" -> bobY = -Math.abs(Mth.sin((float) (tAnim * 4.0 + phase))) * 5.0f * str;
+                case "pulse" -> animScale = 1.0f + Mth.sin((float) (tAnim * 4.5 + phase)) * 0.14f * str;
+                case "heartbeat" -> {
+                    float cyc = (float) ((tAnim * 1.25 + phase) % 1.0);
+                    float beat = cyc < 0.14f
+                            ? Mth.sin((cyc / 0.14f) * (float) Math.PI)
+                            : (cyc >= 0.22f && cyc < 0.36f
+                            ? 0.72f * Mth.sin(((cyc - 0.22f) / 0.14f) * (float) Math.PI)
+                            : 0f);
+                    animScale = 1.0f + beat * 0.20f * str;
+                }
+                case "spin" -> iconRotDeg = (float) ((tAnim * 115.0) % 360.0);
+                case "shake", "alert", "jitter" -> {
+                    bobX = Mth.sin((float) (tAnim * 31.0 + phase)) * 1.6f * str;
+                    bobY = Mth.cos((float) (tAnim * 27.0 + phase)) * 1.2f * str;
+                }
             }
             float dScale = wp.distScale() ? (float) Mth.clamp(1.18 - dist / 65.0, 0.62, 1.15) : 1.0f;
-            float totalIconScale = animScale * dScale;
+            float totalIconScale = Math.max(0.25f, animScale * dScale);
             float totalTextScale = Mth.clamp(wp.textScale() * dScale, 0.25f, 4.0f);
 
-            int px = Math.round(sx);
+            int px = Math.round(sx + bobX);
             int py = Math.round(sy + bobY);
             int baseCol = (wp.color() >>> 24) == 0 ? (0xFF000000 | wp.color()) : wp.color();
             int col = applyWaypointAlpha(baseCol, alpha);
@@ -1101,6 +1125,21 @@ public final class ClientHud {
             // 1. Отрисовка иконки: none / PNG с произвольным разрешением / предмет / векторный маркер
             String cleanIcon = wp.icon() == null ? "" : wp.icon().strip().toLowerCase(Locale.ROOT);
             boolean hideIcon = "none".equals(cleanIcon) || "off".equals(cleanIcon);
+            if (!hideIcon && "glow".equals(animKind)) {
+                float glowPulse = 0.55f + 0.45f * Mth.sin((float) (tAnim * 3.6 + phase));
+                float auraR = Math.max(drawW, drawH) * (0.68f + 0.16f * glowPulse * str);
+                int auraA = Mth.clamp(Math.round(95f * glowPulse * alpha * Math.min(1.5f, str)), 0, 190);
+                if (auraA > 3) {
+                    int auraCol = (auraA << 24) | (icoCol & 0x00FFFFFF);
+                    NanoVgEngine.nvgFillCircle(g, px, py, auraR, auraCol, icoCol & 0x00FFFFFF);
+                }
+            }
+            if (!hideIcon && Math.abs(iconRotDeg) > 0.01f) {
+                g.pose().pushPose();
+                g.pose().translate(px, py, 0f);
+                g.pose().mulPose(Axis.ZP.rotationDegrees(iconRotDeg));
+                g.pose().translate(-px, -py, 0f);
+            }
             boolean drewIcon = hideIcon;
             if (!hideIcon && !cleanIcon.isEmpty()) {
                 if ("pin".equals(cleanIcon)) {
@@ -1165,6 +1204,9 @@ public final class ClientHud {
                 g.fill(-hi, -hi, hi, hi, applyWaypointAlpha(0xCC0B101B, alpha));
                 g.fill(-hiIn, -hiIn, hiIn, hiIn, icoCol);
                 g.fill(-hiCore, -hiCore, hiCore, hiCore, applyWaypointAlpha(0xFFFFFFFF, alpha));
+                g.pose().popPose();
+            }
+            if (!hideIcon && Math.abs(iconRotDeg) > 0.01f) {
                 g.pose().popPose();
             }
 
@@ -1247,21 +1289,52 @@ public final class ClientHud {
                 int brdCol = applyWaypointAlpha(wp.borderColor(), alpha);
                 NanoVgEngine.nvgStrokeRoundedRect(g, boxX, boxY, boxW, boxH, rad, 1.0f, brdCol, brdCol);
             }
+            // NanoVG пост-эффекты плашки вейпоинта (glow / neon_border / shimmer / scanline)
+            if ("glow".equals(animKind)) {
+                float gp = 0.55f + 0.45f * Mth.sin((float) (tAnim * 3.6 + phase));
+                int ga = Mth.clamp(Math.round(145f * gp * alpha * Math.min(1.4f, str)), 0, 230);
+                if (ga > 4) {
+                    int gCol = (ga << 24) | (baseCol & 0x00FFFFFF);
+                    NanoVgEngine.nvgStrokeRoundedRect(g, boxX - 1f, boxY - 1f, boxW + 2f, boxH + 2f, rad + 1f, 1.8f, gCol, gCol);
+                }
+            } else if ("neon_border".equals(animKind) || "neon".equals(animKind)) {
+                float hue = (float) ((tAnim * 0.32) % 1.0);
+                int c1 = java.awt.Color.HSBtoRGB(hue, 0.88f, 1.0f) & 0x00FFFFFF;
+                int c2 = java.awt.Color.HSBtoRGB((hue + 0.30f) % 1.0f, 0.88f, 1.0f) & 0x00FFFFFF;
+                int na = Mth.clamp(Math.round(220f * alpha * Math.min(1.3f, str)), 0, 255);
+                if (na > 4) {
+                    NanoVgEngine.nvgStrokeRoundedRect(g, boxX - 1f, boxY - 1f, boxW + 2f, boxH + 2f, rad + 1f, 1.7f, (na << 24) | c1, (na << 24) | c2);
+                }
+            } else if ("shimmer".equals(animKind)) {
+                float prog = (float) ((tAnim * 0.55) % 1.35);
+                if (prog <= 1.0f) {
+                    UiAnimEngine.drawShimmerSweep(g, boxX, boxY, boxW, boxH, prog, alpha * Math.min(1.3f, str));
+                }
+            } else if ("scanline".equals(animKind)) {
+                float prog = (float) ((tAnim * 0.65) % 1.0);
+                UiAnimEngine.drawScanline(g, boxX, boxY, boxW, boxH, prog, baseCol, alpha * Math.min(1.25f, str));
+            }
 
             g.pose().pushPose();
             g.pose().translate(boxX + pad, boxY + pad, 0f);
             if (Math.abs(totalTextScale - 1.0f) > 0.01f) {
                 g.pose().scale(totalTextScale, totalTextScale, 1f);
             }
-            int ly = 0;
-            for (int i = 0; i < lines.size(); i++) {
-                int lx = switch (wp.align()) {
-                    case 0 -> 0;
-                    case 2 -> maxLineW - lineWidths[i];
-                    default -> (maxLineW - lineWidths[i]) / 2;
-                };
-                NanoVgEngine.drawTextLine(g, font, fnt, fntSz, lines.get(i), lx, ly, col, wp.shadow());
-                ly += lineH + lineGap;
+            String tAnimMode = wp.textAnim() == null ? "" : wp.textAnim().strip();
+            if (!tAnimMode.isEmpty()) {
+                UiAnimEngine.drawAnimatedLines(g, font, fnt, fntSz, lines, lineWidths, maxLineW, lineH, lineGap,
+                        wp.align(), col, wp.shadow(), "wp:" + wp.id(), tAnimMode, spd, wp.textAnimLoop(), str);
+            } else {
+                int ly = 0;
+                for (int i = 0; i < lines.size(); i++) {
+                    int lx = switch (wp.align()) {
+                        case 0 -> 0;
+                        case 2 -> maxLineW - lineWidths[i];
+                        default -> (maxLineW - lineWidths[i]) / 2;
+                    };
+                    NanoVgEngine.drawTextLine(g, font, fnt, fntSz, lines.get(i), lx, ly, col, wp.shadow());
+                    ly += lineH + lineGap;
+                }
             }
             g.pose().popPose();
         }

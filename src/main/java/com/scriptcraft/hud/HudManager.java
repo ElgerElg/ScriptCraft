@@ -836,6 +836,10 @@ public final class HudManager {
         o.addProperty("beamColor", wp.beamColor());
         o.addProperty("nearFadeDist", wp.nearFadeDist());
         o.addProperty("distanceFormat", wp.distanceFormat() == null ? "" : wp.distanceFormat());
+        o.addProperty("textAnim", wp.textAnim() == null ? "" : wp.textAnim());
+        o.addProperty("animSpeed", wp.animSpeed());
+        o.addProperty("animStrength", wp.animStrength());
+        o.addProperty("textAnimLoop", wp.textAnimLoop());
         return o;
     }
 
@@ -877,7 +881,11 @@ public final class HudManager {
                     true,
                     o.has("beamColor") ? o.get("beamColor").getAsInt() : 0,
                     o.has("nearFadeDist") ? o.get("nearFadeDist").getAsDouble() : 0.0,
-                    o.has("distanceFormat") ? o.get("distanceFormat").getAsString() : ""
+                    o.has("distanceFormat") ? o.get("distanceFormat").getAsString() : "",
+                    o.has("textAnim") ? o.get("textAnim").getAsString() : "",
+                    o.has("animSpeed") ? o.get("animSpeed").getAsFloat() : 1.0f,
+                    o.has("animStrength") ? o.get("animStrength").getAsFloat() : 1.0f,
+                    !o.has("textAnimLoop") || o.get("textAnimLoop").getAsBoolean()
             );
         } catch (Exception e) {
             return null;

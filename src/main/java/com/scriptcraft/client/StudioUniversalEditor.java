@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -259,6 +260,50 @@ public final class StudioUniversalEditor {
     private static int selectMaxScroll = 0;
     private static final List<HitRect> selectHits = new ArrayList<>();
 
+    // Выпадающая палитра NanoVG (HSV + Alpha + 10 слотов + &0-&f + HEX/RGB/+Текст) для всех не-UI редакторов
+    private static boolean colorPickerOpen = false;
+    private static String colorPickerPropKey = null;       // ключ PropType.COLOR или null в режиме текста
+    private static String colorPickerTextTargetKey = null; // ключ текстового поля для кнопки «+Текст»
+    private static boolean colorPickerHasAlpha = false;
+    private static float cpHue = 0.58f;
+    private static float cpSat = 0.78f;
+    private static float cpBri = 0.96f;
+    private static float cpAlpha = 1.0f;
+    private static int cpX, cpY;
+    private static int cpDragMode = 0; // 0=none, 1=SV, 2=Hue, 3=Alpha
+    private static boolean cpUndoPushed = false;
+    private static final int CP_W = 176;
+    private static final int CP_H = 244;
+    private static final int[] CP_SLOTS = new int[]{
+            0xFFFFD166, 0xFF38BDF8, 0xFF4CC38A, 0xFFE56B6F, 0xFFA78BFA,
+            0xFFFB923C, 0xFFF472B6, 0xFFFFFFFF, 0xCC0B1120, 0x00000000
+    };
+    private static final boolean[] CP_SLOT_USED = new boolean[]{
+            true, true, true, true, true, true, true, true, true, false
+    };
+    private static int cpActiveSlot = -1;
+    private static final int[] VANILLA_COLORS = new int[]{
+            0xFF000000, 0xFF0000AA, 0xFF00AA00, 0xFF00AAAA,
+            0xFFAA0000, 0xFFAA00AA, 0xFFFFAA00, 0xFFAAAAAA,
+            0xFF555555, 0xFF5555FF, 0xFF55FF55, 0xFF55FFFF,
+            0xFFFF5555, 0xFFFF55FF, 0xFFFFFF55, 0xFFFFFFFF
+    };
+    private static final String[] VANILLA_CODES = new String[]{
+            "&0", "&1", "&2", "&3", "&4", "&5", "&6", "&7",
+            "&8", "&9", "&a", "&b", "&c", "&d", "&e", "&f"
+    };
+
+    // Плавные NanoVG UI-анимации (окна, попапы, прокрутка, hover-переходы)
+    private static float browserAnim = 0f;
+    private static float selectPopupAnim = 0f;
+    private static float acPopupAnim = 0f;
+    private static float colorPopupAnim = 0f;
+    private static float featureSwitchAnim = 1f;
+    private static float propScrollVis = 0f;
+    private static float browserScrollVis = 0f;
+    private static float lastDt = 0.016f;
+    private static final Map<String, Float> hoverAnimMap = new HashMap<>();
+
     // Автодополнение ресурсов и значений для текстовых полей (Tab / Enter / клик)
     private static List<ClientResourceCatalog.Entry> acItems = List.of();
     private static int acSelectedIdx = 0;
@@ -314,13 +359,21 @@ public final class StudioUniversalEditor {
             PropSpec.text("radius", "Скругление", "Corner Radius", "3", "Иконка и стиль", "Icon & Style", "0..16"),
             PropSpec.text("pad", "Отступ (pad)", "Padding", "3", "Иконка и стиль", "Icon & Style", "0..16"),
             PropSpec.text("offset", "Сдвиг X Y", "Offset X Y", "0 0", "Иконка и стиль", "Icon & Style", "0 -6"),
+            PropSpec.select("anim", "Анимация метки", "Marker Animation",
+                    new String[]{"none", "bob", "float", "pulse", "bounce", "heartbeat", "spin", "shake", "glow", "neon_border", "shimmer", "scanline"},
+                    "none", "Анимации", "Animations"),
+            PropSpec.select("text_anim", "Анимация текста", "Text Animation",
+                    new String[]{"none", "typewriter", "typewriter_cursor", "decode", "wave", "rainbow", "glitch", "flicker", "fade_chars"},
+                    "none", "Анимации", "Animations"),
+            PropSpec.text("anim_speed", "Скорость аним.", "Anim Speed", "1.0", "Анимации", "Animations", "0.1..5.0"),
+            PropSpec.text("anim_strength", "Сила аним.", "Anim Strength", "1.0", "Анимации", "Animations", "0.1..3.0"),
+            PropSpec.bool("text_anim_loop", "Цикл аним. текста", "Loop Text Anim", "true", "Анимации", "Animations"),
             PropSpec.bool("beam", "Столбик (луч)", "Color Beam Pillar", "false", "Луч и затухание", "Beam & Fade"),
             PropSpec.color("beam_color", "Цвет столбика", "Beam Color", "", "Луч и затухание", "Beam & Fade", "#38BDF8 (авто = цвет)"),
             PropSpec.text("near_fade", "Затемнение при подходе", "Approach Fade Radius", "0", "Луч и затухание", "Beam & Fade", "радиус в блоках (напр. 5)"),
             PropSpec.text("fade_distance", "Затухание у границ", "Edge Fade Distance", "", "Луч и затухание", "Beam & Fade", "12"),
             PropSpec.text("min_distance", "Мин. дистанция", "Min Distance", "", "Луч и затухание", "Beam & Fade", "2"),
             PropSpec.text("max_distance", "Макс. дистанция", "Max Distance", "", "Луч и затухание", "Beam & Fade", "64"),
-            PropSpec.select("anim", "Анимация", "Animation", new String[]{"none", "bob", "float", "pulse", "bounce"}, "none", "Поведение", "Behavior"),
             PropSpec.bool("clamp_edge", "У края экрана", "Clamp to Edge", "true", "Поведение", "Behavior"),
             PropSpec.bool("distance_scale", "Масштаб от дист.", "Distance Scale", "false", "Поведение", "Behavior"),
             PropSpec.bool("persistent", "Сохранять перезаход", "Persistent", "false", "Поведение", "Behavior")
@@ -487,6 +540,9 @@ public final class StudioUniversalEditor {
         nonUiDirty = false;
         focusedPropKey = null;
         selectPopupKey = null;
+        colorPickerOpen = false;
+        colorPickerPropKey = null;
+        cpDragMode = 0;
         acItems = List.of();
         propUndoPushed = false;
         expandedInitialized = false;
@@ -583,7 +639,10 @@ public final class StudioUniversalEditor {
         if (browserOpen) {
             browserSearchFocused = false;
             browserScroll = 0;
+            browserScrollVis = 0f;
             selectPopupKey = null;
+            colorPickerOpen = false;
+            cpDragMode = 0;
             acItems = List.of();
         }
     }
@@ -965,7 +1024,11 @@ public final class StudioUniversalEditor {
                 "max_distance", "max-distance", "distance", "min_distance", "min-distance",
                 "fade_distance", "fade-distance", "fade", "near_fade", "near-fade", "approach_fade", "approach-fade",
                 "distance_scale", "distance-scale",
-                "anim", "animation", "beam", "beacon", "no_beam", "no-beam", "beam_color", "beam-color",
+                "anim", "animation", "text_anim", "text-anim",
+                "anim_speed", "anim-speed", "text_anim_speed", "text-anim-speed",
+                "anim_strength", "anim-strength", "anim_amp", "anim-amp", "anim_power",
+                "text_anim_loop", "text-anim-loop", "no_text_anim_loop", "no-text-anim-loop",
+                "beam", "beacon", "no_beam", "no-beam", "beam_color", "beam-color",
                 "clamp_edge", "clamp-edge", "no_clamp", "no-clamp",
                 "persistent", "save", "keep", "permanent", "keep_on_rejoin", "keep-on-rejoin", "with"
         );
@@ -1030,7 +1093,22 @@ public final class StudioUniversalEditor {
                 case "fade_distance", "fade-distance", "fade" -> { if (idx + 1 < t.size()) fe.props.put("fade_distance", t.get(idx + 1).value()); idx += 2; }
                 case "near_fade", "near-fade", "approach_fade", "approach-fade" -> { if (idx + 1 < t.size()) fe.props.put("near_fade", t.get(idx + 1).value()); idx += 2; }
                 case "distance_scale", "distance-scale" -> { fe.props.put("distance_scale", "true"); idx++; }
-                case "anim", "animation" -> { if (idx + 1 < t.size()) fe.props.put("anim", t.get(idx + 1).value().toLowerCase(Locale.ROOT)); idx += 2; }
+                case "anim", "animation" -> {
+                    if (idx + 1 < t.size()) {
+                        String av = t.get(idx + 1).value().toLowerCase(Locale.ROOT);
+                        if ("neon".equals(av)) av = "neon_border";
+                        else if ("alert".equals(av) || "jitter".equals(av)) av = "shake";
+                        else if ("shine".equals(av) || "glint".equals(av)) av = "shimmer";
+                        else if ("holo".equals(av) || "scan".equals(av)) av = "scanline";
+                        fe.props.put("anim", av);
+                    }
+                    idx += 2;
+                }
+                case "text_anim", "text-anim" -> { if (idx + 1 < t.size()) fe.props.put("text_anim", t.get(idx + 1).value().toLowerCase(Locale.ROOT)); idx += 2; }
+                case "anim_speed", "anim-speed", "text_anim_speed", "text-anim-speed" -> { if (idx + 1 < t.size()) fe.props.put("anim_speed", t.get(idx + 1).value()); idx += 2; }
+                case "anim_strength", "anim-strength", "anim_amp", "anim-amp", "anim_power" -> { if (idx + 1 < t.size()) fe.props.put("anim_strength", t.get(idx + 1).value()); idx += 2; }
+                case "text_anim_loop", "text-anim-loop" -> { fe.props.put("text_anim_loop", "true"); idx++; }
+                case "no_text_anim_loop", "no-text-anim-loop" -> { fe.props.put("text_anim_loop", "false"); idx++; }
                 case "beam", "beacon" -> {
                     if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
                             && ("true".equalsIgnoreCase(t.get(idx + 1).value()) || "false".equalsIgnoreCase(t.get(idx + 1).value()))) {
@@ -1293,6 +1371,15 @@ public final class StudioUniversalEditor {
         }
         String anim = trimOrEmpty(fe.props.get("anim")).toLowerCase(Locale.ROOT);
         if (!anim.isEmpty() && !"none".equals(anim)) sb.append(" anim ").append(anim);
+        String textAnim = trimOrEmpty(fe.props.get("text_anim")).toLowerCase(Locale.ROOT);
+        if (!textAnim.isEmpty() && !"none".equals(textAnim)) sb.append(" text_anim ").append(textAnim);
+        String animSpd = trimOrEmpty(fe.props.get("anim_speed"));
+        if (!animSpd.isEmpty() && !"1".equals(animSpd) && !"1.0".equals(animSpd)) sb.append(" anim_speed ").append(animSpd);
+        String animStr = trimOrEmpty(fe.props.get("anim_strength"));
+        if (!animStr.isEmpty() && !"1".equals(animStr) && !"1.0".equals(animStr)) sb.append(" anim_strength ").append(animStr);
+        if (!textAnim.isEmpty() && !"none".equals(textAnim) && "false".equalsIgnoreCase(fe.props.get("text_anim_loop"))) {
+            sb.append(" no_text_anim_loop");
+        }
         if ("true".equalsIgnoreCase(fe.props.get("distance_scale"))) sb.append(" distance_scale");
 
         boolean beamOn = "true".equalsIgnoreCase(fe.props.get("beam"));
@@ -1602,6 +1689,9 @@ public final class StudioUniversalEditor {
         propScroll = 0;
         focusedPropKey = null;
         selectPopupKey = null;
+        colorPickerOpen = false;
+        colorPickerPropKey = null;
+        cpDragMode = 0;
         acItems = List.of();
         pvActiveClip = "";
         nonUiDirty = true;
@@ -1676,9 +1766,14 @@ public final class StudioUniversalEditor {
         FeatureEntry sel = features.get(activeFeatureIdx);
         focusedPropKey = null;
         selectPopupKey = null;
+        colorPickerOpen = false;
+        colorPickerPropKey = null;
+        cpDragMode = 0;
         acItems = List.of();
         propUndoPushed = false;
         propScroll = 0;
+        propScrollVis = 0f;
+        featureSwitchAnim = 0f;
         pvActiveClip = "";
         pvAnimTimeSec = 0f;
         nonUiUndo.clear();
@@ -1706,12 +1801,29 @@ public final class StudioUniversalEditor {
         ensureSynced(doc, false);
 
         long nowNs = System.nanoTime();
-        float dt = Math.min(0.1f, Math.max(0f, (nowNs - pvLastNs) * 1e-9f));
+        float dt = Math.min(0.08f, Math.max(0.001f, (nowNs - pvLastNs) * 1e-9f));
         pvLastNs = nowNs;
+        lastDt = dt;
         if (pvAnimPlaying) pvAnimTimeSec += dt;
         if (pvAutoSpin && !pvDraggingOrbit) pvYaw = (pvYaw + dt * 36f) % 360f;
 
-        boolean popupBlocks = browserOpen || selectPopupKey != null || (focusedPropKey != null && !acItems.isEmpty());
+        // Плавные NanoVG UI-анимации окон, попапов и прокрутки
+        float uiRate = Math.min(1f, dt * 13f);
+        float scrRate = Math.min(1f, dt * 18f);
+        browserAnim += ((browserOpen ? 1f : 0f) - browserAnim) * uiRate;
+        if (!browserOpen && browserAnim < 0.005f) browserAnim = 0f;
+        if (browserOpen && browserAnim > 0.995f) browserAnim = 1f;
+        selectPopupAnim += ((selectPopupKey != null ? 1f : 0f) - selectPopupAnim) * Math.min(1f, dt * 16f);
+        acPopupAnim += (((focusedPropKey != null && !acItems.isEmpty()) ? 1f : 0f) - acPopupAnim) * Math.min(1f, dt * 16f);
+        colorPopupAnim += ((colorPickerOpen ? 1f : 0f) - colorPopupAnim) * Math.min(1f, dt * 15f);
+        if (!colorPickerOpen && colorPopupAnim < 0.005f) colorPopupAnim = 0f;
+        featureSwitchAnim = Math.min(1f, featureSwitchAnim + dt * 6.5f);
+        propScrollVis += (propScroll - propScrollVis) * scrRate;
+        if (Math.abs(propScroll - propScrollVis) < 0.35f) propScrollVis = propScroll;
+        browserScrollVis += (browserScroll - browserScrollVis) * scrRate;
+        if (Math.abs(browserScroll - browserScrollVis) < 0.35f) browserScrollVis = browserScroll;
+
+        boolean popupBlocks = browserOpen || colorPickerOpen || selectPopupKey != null || (focusedPropKey != null && !acItems.isEmpty());
         int effMx = browserOpen ? -9999 : mx;
         int effMy = browserOpen ? -9999 : my;
 
@@ -1722,9 +1834,16 @@ public final class StudioUniversalEditor {
             renderNonUiEditor(g, font, doc, cur, x, y, w, h, effMx, effMy, popupBlocks);
         }
 
-        // Попап выпадающего Select-меню и автодополнение ресурсов поверх инспектора и 3D-превью
+        // Попапы (NanoVG палитра, выпадающее Select-меню, автодополнение ресурсов) поверх инспектора и 3D-превью
         if (!browserOpen && cur != null && !cur.kind.uiBacked) {
-            if (selectPopupKey != null) {
+            if (colorPickerOpen || colorPopupAnim > 0.03f) {
+                g.flush();
+                RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+                g.pose().pushPose();
+                g.pose().translate(0f, 0f, 590f);
+                renderColorPickerPopup(g, font, cur, mx, my);
+                g.pose().popPose();
+            } else if (selectPopupKey != null) {
                 g.flush();
                 g.pose().pushPose();
                 g.pose().translate(0f, 0f, 560f);
@@ -1739,13 +1858,13 @@ public final class StudioUniversalEditor {
             }
         }
 
-        // Однопанельное окно выбора фич с раскрываемыми категориями поверх всего
-        if (browserOpen) {
+        // Однопанельное окно выбора фич с раскрываемыми категориями и плавной NanoVG-анимацией открытия/закрытия
+        if (browserOpen || browserAnim > 0.02f) {
             g.flush();
             RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
             g.pose().pushPose();
             g.pose().translate(0f, 0f, 650f);
-            renderFeatureBrowser(g, font, x, y, w, h, mx, my);
+            renderFeatureBrowser(g, font, x, y, w, h, browserOpen ? mx : -9999, browserOpen ? my : -9999);
             g.pose().popPose();
         }
 
@@ -1870,6 +1989,14 @@ public final class StudioUniversalEditor {
                 curRx -= jumpW + 3;
                 addBtn(g, font, nonUiHits, mx, my, curRx, by, jumpW, 16, "</>", "act:jump",
                         tr("Перейти к строке этой фичи в коде", "Jump to this feature in code editor"), false, 0);
+            }
+            String palLbl = w < 580 ? "◈" : tr("◈ Палитра", "◈ Palette");
+            int palW = font.width(palLbl) + 10;
+            if (curRx - palW - 3 >= cx + 4) {
+                curRx -= palW + 3;
+                addBtn(g, font, nonUiHits, mx, my, curRx, by, palW, 16, palLbl, "act:palette",
+                        tr("Открыть палитру NanoVG (HEX / RGB / +Текст)", "Open NanoVG Palette (HEX / RGB / +Text)"),
+                        colorPickerOpen, GOLD);
             }
         }
     }
@@ -2085,7 +2212,11 @@ public final class StudioUniversalEditor {
                 "true".equalsIgnoreCase(fe.props.get("persistent")),
                 beamCol,
                 parseFloatSafe(fe.props.get("near_fade"), 0f),
-                trimOrEmpty(fe.props.get("distance_text"))
+                trimOrEmpty(fe.props.get("distance_text")),
+                trimOrEmpty(fe.props.get("text_anim")),
+                parseFloatSafe(fe.props.get("anim_speed"), 1.0f),
+                parseFloatSafe(fe.props.get("anim_strength"), 1.0f),
+                !"false".equalsIgnoreCase(fe.props.get("text_anim_loop"))
         );
     }
 
@@ -2577,7 +2708,8 @@ public final class StudioUniversalEditor {
         List<PropSpec> specs = propSpecsFor(fe.kind);
         g.enableScissor(viewX, viewY, viewX + viewW, viewY + viewH);
 
-        int cy = viewY - propScroll;
+        int scrollPx = Math.round(propScrollVis);
+        int cy = viewY - scrollPx;
         String lastSec = "";
         int labelW = Math.min(118, Math.max(78, viewW / 3 + 12));
         int ctrlX = viewX + labelW + 4;
@@ -2607,22 +2739,25 @@ public final class StudioUniversalEditor {
                     case BOOL -> {
                         boolean on = "true".equalsIgnoreCase(val);
                         boolean hot = inViewY && mx >= ctrlX && mx < ctrlX + 56 && my >= cy + 1 && my < cy + 17;
-                        NanoVgEngine.nvgFillRoundedSolid(g, ctrlX, cy + 1, 56, 16, 4.0f,
-                                on ? (hot ? 0xFF2B6E52 : 0xFF1F543E) : (hot ? ROW_HOT : ROW_BG));
-                        NanoVgEngine.nvgStrokeRoundedRect(g, ctrlX, cy + 1, 56, 16, 4.0f, 1.0f, on ? GREEN : EDGE, on ? GREEN : EDGE);
+                        float ht = animHover("prop_bool:" + sp.key, hot);
+                        int bg = on ? lerpColor(0xFF1F543E, 0xFF2E7858, ht) : lerpColor(ROW_BG, ROW_HOT, ht);
+                        int brd = on ? GREEN : lerpColor(EDGE, EDGE_HOT, ht);
+                        NanoVgEngine.nvgFillRoundedSolid(g, ctrlX, cy + 1, 56, 16, 4.0f, bg);
+                        NanoVgEngine.nvgStrokeRoundedRect(g, ctrlX, cy + 1, 56, 16, 4.0f, 1.0f, brd, brd);
                         String txt = on ? tr("ВКЛ", "ON") : tr("ВЫКЛ", "OFF");
-                        g.drawString(font, txt, ctrlX + (56 - font.width(txt)) / 2, cy + 5, on ? GREEN : MUTED, false);
+                        g.drawString(font, txt, ctrlX + (56 - font.width(txt)) / 2, cy + 5, on ? GREEN : lerpColor(MUTED, TEXT, ht), false);
                         if (hitH > 0) nonUiHits.add(new HitRect(ctrlX, hitY1, 56, hitH, "prop_bool:" + sp.key, null));
                     }
                     case SELECT -> {
                         boolean open = sp.key.equals(selectPopupKey);
                         boolean hot = inViewY && mx >= ctrlX && mx < ctrlX + ctrlW && my >= cy + 1 && my < cy + 17;
-                        NanoVgEngine.nvgFillRoundedSolid(g, ctrlX, cy + 1, ctrlW, 16, 4.0f,
-                                open ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
-                        NanoVgEngine.nvgStrokeRoundedRect(g, ctrlX, cy + 1, ctrlW, 16, 4.0f, 1.0f,
-                                open ? GOLD : (hot ? ACCENT : EDGE), open ? GOLD : (hot ? ACCENT : EDGE));
+                        float ht = animHover("prop_sel:" + sp.key, hot);
+                        int bg = open ? ROW_SEL : lerpColor(ROW_BG, ROW_HOT, ht);
+                        int brd = open ? GOLD : lerpColor(EDGE, ACCENT, ht);
+                        NanoVgEngine.nvgFillRoundedSolid(g, ctrlX, cy + 1, ctrlW, 16, 4.0f, bg);
+                        NanoVgEngine.nvgStrokeRoundedRect(g, ctrlX, cy + 1, ctrlW, 16, 4.0f, 1.0f, brd, brd);
                         g.drawString(font, trimWidth(font, val, ctrlW - 18), ctrlX + 5, cy + 5, open ? GOLD : TEXT, false);
-                        g.drawString(font, open ? "▴" : "▾", ctrlX + ctrlW - 10, cy + 5, open ? GOLD : MUTED, false);
+                        g.drawString(font, open ? "▴" : "▾", ctrlX + ctrlW - 10, cy + 5, open ? GOLD : lerpColor(MUTED, ACCENT, ht), false);
                         if (hitH > 0) nonUiHits.add(new HitRect(ctrlX, hitY1, ctrlW, hitH,
                                 "prop_select:" + sp.key + ":" + ctrlX + ":" + (cy + 18) + ":" + ctrlW,
                                 tr("Открыть список вариантов", "Open select menu")));
@@ -2631,9 +2766,47 @@ public final class StudioUniversalEditor {
                         int fx = ctrlX, fw = ctrlW;
                         if (sp.type == PropType.COLOR) {
                             int swCol = parseHexArgb(val, 0);
-                            NanoVgEngine.nvgFillRoundedSolid(g, ctrlX, cy + 2, 14, 14, 3.0f, swCol != 0 ? swCol : 0xFF1E293B);
-                            NanoVgEngine.nvgStrokeRoundedRect(g, ctrlX, cy + 2, 14, 14, 3.0f, 1.0f, EDGE_HOT, EDGE_HOT);
+                            boolean swActive = colorPickerOpen && sp.key.equals(colorPickerPropKey);
+                            boolean swHot = inViewY && mx >= ctrlX && mx < ctrlX + 15 && my >= cy + 1 && my < cy + 17;
+                            float sht = animHover("prop_sw:" + sp.key, swHot);
+                            // Шахматка под полупрозрачным цветом + кликабельный NanoVG свотч палитры
+                            NanoVgEngine.nvgFillRoundedSolid(g, ctrlX, cy + 2, 14, 14, 3.0f, 0xFF1A2233);
+                            g.fill(ctrlX + 2, cy + 4, ctrlX + 7, cy + 9, 0xFF2B3548);
+                            g.fill(ctrlX + 7, cy + 9, ctrlX + 12, cy + 14, 0xFF2B3548);
+                            if (swCol != 0) {
+                                NanoVgEngine.nvgFillRoundedSolid(g, ctrlX, cy + 2, 14, 14, 3.0f, swCol);
+                            }
+                            int swBrd = swActive ? GOLD : lerpColor(EDGE_HOT, GOLD, sht);
+                            NanoVgEngine.nvgStrokeRoundedRect(g, ctrlX, cy + 2, 14, 14, 3.0f, swActive ? 1.4f : 1.0f, swBrd, swBrd);
+                            if (hitH > 0) {
+                                nonUiHits.add(new HitRect(ctrlX, hitY1, 15, hitH, "prop_color:" + sp.key,
+                                        tr("Открыть палитру NanoVG", "Open NanoVG Palette")));
+                                if (swHot) {
+                                    hoverTip = tr("Открыть палитру NanoVG", "Open NanoVG Palette");
+                                    hoverTipX = mx + 8; hoverTipY = my - 4;
+                                }
+                            }
                             fx += 17; fw = Math.max(40, fw - 17);
+                        } else if (isFormattedTextKey(sp.key) && fw >= 54) {
+                            // Кнопка «◈» палитры NanoVG для вставки &#RRGGBB / RGB прямо в текст!
+                            int pbx = fx + fw - 15;
+                            boolean pbActive = colorPickerOpen && colorPickerPropKey == null && sp.key.equals(colorPickerTextTargetKey);
+                            boolean pbHot = inViewY && mx >= pbx && mx < pbx + 15 && my >= cy + 1 && my < cy + 17;
+                            float pht = animHover("prop_tc:" + sp.key, pbHot);
+                            int pBg = pbActive ? ROW_SEL : lerpColor(ROW_BG, ROW_HOT, pht);
+                            int pBrd = pbActive ? GOLD : lerpColor(EDGE, GOLD, pht);
+                            NanoVgEngine.nvgFillRoundedSolid(g, pbx, cy + 1, 15, 16, 3.0f, pBg);
+                            NanoVgEngine.nvgStrokeRoundedRect(g, pbx, cy + 1, 15, 16, 3.0f, 1.0f, pBrd, pBrd);
+                            g.drawString(font, "◈", pbx + 4, cy + 5, pbActive ? GOLD : lerpColor(ACCENT, GOLD, pht), false);
+                            if (hitH > 0) {
+                                nonUiHits.add(new HitRect(pbx, hitY1, 15, hitH, "prop_text_color:" + sp.key,
+                                        tr("Палитра NanoVG: выбрать и вставить HEX/RGB цвет в текст", "NanoVG Palette: pick & insert HEX/RGB color into text")));
+                                if (pbHot) {
+                                    hoverTip = tr("Палитра NanoVG (+HEX/RGB в текст)", "NanoVG Palette (+HEX/RGB to text)");
+                                    hoverTipX = mx + 8; hoverTipY = my - 4;
+                                }
+                            }
+                            fw -= 17;
                         }
                         // Кнопки - / + прямо для near_fade (радиус затемнения при подходе)
                         if ("near_fade".equals(sp.key) && fw >= 64) {
@@ -2653,8 +2826,9 @@ public final class StudioUniversalEditor {
                             acW = Math.max(150, fw);
                         } else {
                             boolean hot = inViewY && mx >= fx && mx < fx + fw && my >= cy + 1 && my < cy + 17;
-                            g.fill(fx, cy + 1, fx + fw, cy + 17, hot ? 0xFF162033 : 0xFF101826);
-                            borderRect(g, fx, cy + 1, fw, 16, hot ? EDGE_HOT : EDGE);
+                            float fht = animHover("prop_txt:" + sp.key, hot);
+                            NanoVgEngine.nvgFillRoundedSolid(g, fx, cy + 1, fw, 16, 3.0f, lerpColor(0xFF101826, 0xFF172236, fht));
+                            NanoVgEngine.nvgStrokeRoundedRect(g, fx, cy + 1, fw, 16, 3.0f, 1.0f, lerpColor(EDGE, EDGE_HOT, fht), lerpColor(EDGE, EDGE_HOT, fht));
                             String show = val.isEmpty() ? sp.placeholder : val;
                             g.drawString(font, trimWidth(font, show, fw - 8), fx + 4, cy + 5,
                                     val.isEmpty() ? MUTED : TEXT, false);
@@ -2667,10 +2841,10 @@ public final class StudioUniversalEditor {
         }
         g.disableScissor();
 
-        int totalContentH = (cy + propScroll) - viewY + 8;
+        int totalContentH = (cy + scrollPx) - viewY + 8;
         propMaxScroll = Math.max(0, totalContentH - viewH);
         propScroll = Math.max(0, Math.min(propScroll, propMaxScroll));
-        drawScrollbar(g, x + w - 7, viewY, viewH, propScroll, propMaxScroll, viewH);
+        drawScrollbar(g, x + w - 7, viewY, viewH, Math.round(propScrollVis), propMaxScroll, viewH);
     }
 
     private static void renderSelectPopup(GuiGraphics g, Font font, FeatureEntry fe, int mx, int my) {
@@ -2680,6 +2854,8 @@ public final class StudioUniversalEditor {
             selectPopupKey = null;
             return;
         }
+        float ease = easeOutCubic(selectPopupAnim);
+        int slideY = Math.round((1f - ease) * -6f);
         String curVal = fe.props.getOrDefault(sp.key, sp.defaultVal == null ? "" : sp.defaultVal);
         int vis = Math.min(9, sp.options.length);
         selectMaxScroll = Math.max(0, sp.options.length - vis);
@@ -2688,22 +2864,24 @@ public final class StudioUniversalEditor {
         int dw = Math.max(120, selectW);
         int dh = vis * 15 + 6;
         int dx = Math.max(lastAreaX + 4, Math.min(selectX, lastAreaX + lastAreaW - dw - 4));
-        int dy = Math.max(lastAreaY + TOP_BAR_H + 2, Math.min(selectY, lastAreaY + lastAreaH - dh - 4));
+        int dy = Math.max(lastAreaY + TOP_BAR_H + 2, Math.min(selectY, lastAreaY + lastAreaH - dh - 4)) + slideY;
 
-        NanoVgEngine.nvgFillRoundedSolid(g, dx + 2, dy + 2, dw, dh, 5.0f, 0x88000000);
-        NanoVgEngine.nvgFillRoundedSolid(g, dx, dy, dw, dh, 5.0f, 0xFA101725);
-        NanoVgEngine.nvgStrokeRoundedRect(g, dx, dy, dw, dh, 5.0f, 1.0f, GOLD, GOLD);
+        NanoVgEngine.nvgDropShadow(g, dx, dy, dw, dh, 5.0f, 5.0f, 2.0f, scaleAlpha(0x88000000, ease));
+        NanoVgEngine.nvgFillRoundedGradient(g, dx, dy, dw, dh, 5.0f, scaleAlpha(0xFA131C2D, ease), scaleAlpha(0xFA0D1320, ease), false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, dx, dy, dw, dh, 5.0f, 1.0f, scaleAlpha(GOLD, ease), scaleAlpha(GOLD, ease));
 
         for (int i = 0; i < vis; i++) {
             String opt = sp.options[selectScroll + i];
             int iy = dy + 3 + i * 15;
             boolean sel = opt.equalsIgnoreCase(curVal);
             boolean hot = mx >= dx + 2 && mx < dx + dw - 2 && my >= iy && my < iy + 15;
-            if (sel || hot) {
-                NanoVgEngine.nvgFillRoundedSolid(g, dx + 2, iy, dw - 4, 15, 3.0f, sel ? ROW_SEL : ROW_HOT);
+            float ht = animHover("sel_opt:" + i, hot);
+            if (sel || ht > 0.02f) {
+                int rBg = sel ? ROW_SEL : scaleAlpha(ROW_HOT, ht);
+                NanoVgEngine.nvgFillRoundedSolid(g, dx + 2, iy, dw - 4, 15, 3.0f, rBg);
             }
             if (sel) g.drawString(font, "✓", dx + 6, iy + 3, GREEN, false);
-            g.drawString(font, trimWidth(font, opt, dw - 22), dx + 17, iy + 3, sel ? GOLD : (hot ? 0xFFFFFFFF : TEXT), false);
+            g.drawString(font, trimWidth(font, opt, dw - 22), dx + 17, iy + 3, sel ? GOLD : lerpColor(TEXT, 0xFFFFFFFF, ht), false);
             selectHits.add(new HitRect(dx + 2, iy, dw - 4, 15, "pick_sel:" + opt, null));
         }
         if (selectMaxScroll > 0) {
@@ -2714,29 +2892,369 @@ public final class StudioUniversalEditor {
     private static void renderAutocompletePopup(GuiGraphics g, Font font, int mx, int my) {
         acHits.clear();
         if (acItems.isEmpty()) return;
+        float ease = easeOutCubic(acPopupAnim);
+        int slideY = Math.round((1f - ease) * -5f);
         int vis = Math.min(8, acItems.size());
         int dw = Math.max(175, Math.min(290, acW + 40));
         int dh = vis * 15 + 6;
         int dx = Math.max(lastAreaX + 4, Math.min(acX, lastAreaX + lastAreaW - dw - 4));
         int dy = acY;
         if (dy + dh > lastAreaY + lastAreaH - 4) dy = Math.max(lastAreaY + TOP_BAR_H + 2, acY - dh - 19);
+        dy += slideY;
 
-        NanoVgEngine.nvgFillRoundedSolid(g, dx + 2, dy + 2, dw, dh, 5.0f, 0x88000000);
-        NanoVgEngine.nvgFillRoundedSolid(g, dx, dy, dw, dh, 5.0f, 0xFA0E1523);
-        NanoVgEngine.nvgStrokeRoundedRect(g, dx, dy, dw, dh, 5.0f, 1.0f, ACCENT, ACCENT);
+        NanoVgEngine.nvgDropShadow(g, dx, dy, dw, dh, 5.0f, 5.0f, 2.0f, scaleAlpha(0x88000000, ease));
+        NanoVgEngine.nvgFillRoundedGradient(g, dx, dy, dw, dh, 5.0f, scaleAlpha(0xFA111A2B, ease), scaleAlpha(0xFA0C121E, ease), false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, dx, dy, dw, dh, 5.0f, 1.0f, scaleAlpha(ACCENT, ease), scaleAlpha(ACCENT, ease));
 
         for (int i = 0; i < vis; i++) {
             ClientResourceCatalog.Entry e = acItems.get(i);
             int iy = dy + 3 + i * 15;
             boolean sel = i == acSelectedIdx;
             boolean hot = mx >= dx + 2 && mx < dx + dw - 2 && my >= iy && my < iy + 15;
-            if (sel || hot) {
-                NanoVgEngine.nvgFillRoundedSolid(g, dx + 2, iy, dw - 4, 15, 3.0f, sel ? ROW_SEL : ROW_HOT);
+            float ht = animHover("ac_opt:" + i, hot);
+            if (sel || ht > 0.02f) {
+                NanoVgEngine.nvgFillRoundedSolid(g, dx + 2, iy, dw - 4, 15, 3.0f, sel ? ROW_SEL : scaleAlpha(ROW_HOT, ht));
             }
             int tagW = font.width(e.tag()) + 8;
             g.drawString(font, e.tag(), dx + dw - tagW - 2, iy + 3, MUTED, false);
-            g.drawString(font, trimWidth(font, e.id(), dw - tagW - 12), dx + 6, iy + 3, sel ? GOLD : TEXT, false);
+            g.drawString(font, trimWidth(font, e.id(), dw - tagW - 12), dx + 6, iy + 3, sel ? GOLD : lerpColor(TEXT, 0xFFFFFFFF, ht), false);
             acHits.add(new HitRect(dx + 2, iy, dw - 4, 15, "pick_ac:" + i, null));
+        }
+    }
+
+    // =========================================================================
+    // 8.5. ПАЛИТРА NanoVG (HSV + ALPHA + 10 СЛОТОВ + &0-&f + HEX/RGB/+ТЕКСТ)
+    // =========================================================================
+
+    private static boolean isFormattedTextKey(String key) {
+        return "text".equals(key) || "lines".equals(key) || "distance_text".equals(key)
+                || "named".equals(key) || "name".equals(key) || "lore".equals(key);
+    }
+
+    private static String defaultTextKeyFor(FeatureKind kind) {
+        return switch (kind) {
+            case WAYPOINT -> "text";
+            case NPC -> "named";
+            case ENTITY, BLOCK, ITEM -> "name";
+            default -> "text";
+        };
+    }
+
+    private static void loadHsbFromArgb(int argb) {
+        int a = (argb >>> 24) & 0xFF;
+        int r = (argb >> 16) & 0xFF;
+        int gr = (argb >> 8) & 0xFF;
+        int b = argb & 0xFF;
+        float[] hsb = java.awt.Color.RGBtoHSB(r, gr, b, null);
+        cpHue = hsb[0];
+        cpSat = hsb[1];
+        cpBri = hsb[2];
+        cpAlpha = (argb == 0) ? 1.0f : (a / 255f);
+    }
+
+    private static int currentPickerArgb() {
+        int rgb = java.awt.Color.HSBtoRGB(cpHue, cpSat, cpBri) & 0x00FFFFFF;
+        int a = colorPickerHasAlpha ? Mth.clamp(Math.round(cpAlpha * 255f), 0, 255) : 255;
+        return (a << 24) | rgb;
+    }
+
+    private static String formatPickerHex(int argb, boolean withAlpha) {
+        if (withAlpha && ((argb >>> 24) & 0xFF) < 255) {
+            return String.format(Locale.ROOT, "#%08X", argb);
+        }
+        return String.format(Locale.ROOT, "#%06X", argb & 0x00FFFFFF);
+    }
+
+    private static void openColorPickerForProp(FeatureEntry fe, String key) {
+        if (fe == null || key == null) return;
+        commitFocusedProp();
+        selectPopupKey = null;
+        colorPickerOpen = true;
+        colorPickerPropKey = key;
+        colorPickerTextTargetKey = defaultTextKeyFor(fe.kind);
+        colorPickerHasAlpha = "bg".equals(key) || "border".equals(key);
+        cpUndoPushed = false;
+        cpDragMode = 0;
+        colorPopupAnim = 0f;
+        int curCol = parseHexArgb(fe.props.get(key), "bg".equals(key) ? HudOp.Waypoint.DEFAULT_BG : 0xFFFFD166);
+        loadHsbFromArgb(curCol != 0 ? curCol : 0xFF38BDF8);
+    }
+
+    private static void openColorPickerForText(FeatureEntry fe, @Nullable String textKey) {
+        if (fe == null) return;
+        commitFocusedProp();
+        selectPopupKey = null;
+        colorPickerOpen = true;
+        colorPickerPropKey = null;
+        colorPickerTextTargetKey = (textKey != null && !textKey.isBlank()) ? textKey : defaultTextKeyFor(fe.kind);
+        colorPickerHasAlpha = false;
+        cpUndoPushed = false;
+        cpDragMode = 0;
+        colorPopupAnim = 0f;
+    }
+
+    private static void applyColorPickerToProp(@Nullable FeatureEntry cur) {
+        if (cur == null) return;
+        int argb = currentPickerArgb();
+        if (cpActiveSlot >= 0 && cpActiveSlot < CP_SLOTS.length) {
+            CP_SLOTS[cpActiveSlot] = argb;
+            CP_SLOT_USED[cpActiveSlot] = true;
+        }
+        if (colorPickerPropKey == null) return;
+        if (!cpUndoPushed) {
+            pushNonUiUndo(cur);
+            cpUndoPushed = true;
+        }
+        cur.props.put(colorPickerPropKey, formatPickerHex(argb, colorPickerHasAlpha));
+        if ("beam_color".equals(colorPickerPropKey)) {
+            cur.props.put("beam", "true");
+        }
+        nonUiDirty = true;
+    }
+
+    private static void renderColorPickerPopup(GuiGraphics g, Font font, FeatureEntry fe, int mx, int my) {
+        float ease = easeOutCubic(colorPopupAnim);
+        int slideY = Math.round((1f - ease) * -8f);
+        int pw = CP_W;
+        int ph = CP_H;
+        cpX = Math.max(lastAreaX + 6, Math.min(propPanelX - pw - 8, lastAreaX + lastAreaW - pw - 6));
+        cpY = Math.max(lastAreaY + TOP_BAR_H + 6, Math.min(propPanelY + 26, lastAreaY + lastAreaH - ph - 6)) + slideY;
+
+        NanoVgEngine.nvgDropShadow(g, cpX, cpY, pw, ph, 7.0f, 7.0f, 2.5f, scaleAlpha(0x88000000, ease));
+        NanoVgEngine.nvgFillRoundedGradient(g, cpX, cpY, pw, ph, 7.0f, scaleAlpha(0xFC141C2D, ease), scaleAlpha(0xFC0D1320, ease), false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, cpX, cpY, pw, ph, 7.0f, 1.1f, scaleAlpha(GOLD, ease), scaleAlpha(EDGE_HOT, ease));
+
+        PropSpec sp = colorPickerPropKey != null ? findPropSpec(fe.kind, colorPickerPropKey) : null;
+        String hdr = sp != null
+                ? tr("Палитра · ", "Palette · ") + (isRu() ? sp.ru : sp.en)
+                : tr("Палитра NanoVG (текст)", "NanoVG Palette (text)");
+        g.drawString(font, trimWidth(font, hdr, pw - 26), cpX + 8, cpY + 6, GOLD, false);
+        boolean closeHot = mx >= cpX + pw - 17 && mx < cpX + pw - 4 && my >= cpY + 4 && my < cpY + 16;
+        g.drawString(font, "×", cpX + pw - 13, cpY + 5, closeHot ? RED : MUTED, false);
+
+        // 1. SV-квадрат (Saturation x Brightness)
+        int svX = cpX + 8;
+        int svY = cpY + 20;
+        int svW = 122;
+        int svH = 84;
+        int step = 3;
+        for (int py = 0; py < svH; py += step) {
+            float b = 1.0f - (float) py / Math.max(1, svH - 1);
+            for (int px = 0; px < svW; px += step) {
+                float s = (float) px / Math.max(1, svW - 1);
+                int rgb = java.awt.Color.HSBtoRGB(cpHue, s, b) | 0xFF000000;
+                g.fill(svX + px, svY + py, Math.min(svX + svW, svX + px + step), Math.min(svY + svH, svY + py + step), rgb);
+            }
+        }
+        borderRect(g, svX, svY, svW, svH, EDGE_HOT);
+        int curSvX = svX + Math.round(cpSat * (svW - 1));
+        int curSvY = svY + Math.round((1f - cpBri) * (svH - 1));
+        borderRect(g, curSvX - 2, curSvY - 2, 5, 5, 0xFFFFFFFF);
+
+        // 2. Полоса оттенка (Hue)
+        int hueX = svX + svW + 6;
+        int hueW = 14;
+        for (int py = 0; py < svH; py += 2) {
+            float hh = (float) py / Math.max(1, svH - 1);
+            int rgb = java.awt.Color.HSBtoRGB(hh, 1f, 1f) | 0xFF000000;
+            g.fill(hueX, svY + py, hueX + hueW, Math.min(svY + svH, svY + py + 2), rgb);
+        }
+        borderRect(g, hueX, svY, hueW, svH, EDGE_HOT);
+        int curHY = svY + Math.round(cpHue * (svH - 1));
+        g.fill(hueX - 1, curHY - 1, hueX + hueW + 1, curHY + 1, 0xFFFFFFFF);
+
+        // 3. Полоса прозрачности (Alpha) с шахматным фоном
+        int alpX = hueX + hueW + 5;
+        int alpW = 13;
+        int pureRgb = java.awt.Color.HSBtoRGB(cpHue, cpSat, cpBri) & 0x00FFFFFF;
+        for (int py = 0; py < svH; py += 4) {
+            g.fill(alpX, svY + py, alpX + alpW, Math.min(svY + svH, svY + py + 4), ((py / 4) % 2 == 0) ? 0xFF1F2A3C : 0xFF121826);
+        }
+        for (int py = 0; py < svH; py += 2) {
+            float a = 1.0f - (float) py / Math.max(1, svH - 1);
+            int col = (Math.round(a * 255f) << 24) | pureRgb;
+            g.fill(alpX, svY + py, alpX + alpW, Math.min(svY + svH, svY + py + 2), col);
+        }
+        borderRect(g, alpX, svY, alpW, svH, EDGE_HOT);
+        int curAY = svY + Math.round((1f - cpAlpha) * (svH - 1));
+        g.fill(alpX - 1, curAY - 1, alpX + alpW + 1, curAY + 1, 0xFFFFFFFF);
+
+        // 4. 10 быстрых слотов палитры NanoVG
+        int slY = svY + svH + 6;
+        int slW = 14;
+        for (int i = 0; i < CP_SLOTS.length; i++) {
+            int sx = cpX + 8 + i * (slW + 2);
+            boolean has = CP_SLOT_USED[i];
+            boolean act = i == cpActiveSlot;
+            boolean hot = mx >= sx && mx < sx + slW && my >= slY && my < slY + 11;
+            NanoVgEngine.nvgFillRoundedSolid(g, sx, slY, slW, 11, 2.0f, has ? CP_SLOTS[i] : 0xFF0B101A);
+            NanoVgEngine.nvgStrokeRoundedRect(g, sx, slY, slW, 11, 2.0f, 1.0f,
+                    act ? GOLD : (hot ? ACCENT : EDGE), act ? GOLD : (hot ? ACCENT : EDGE));
+        }
+
+        // 5. Ванильные цвета Minecraft (&0–&f)
+        int vanY = slY + 15;
+        g.drawString(font, tr("Ванильные (&0–&f):", "Vanilla (&0–&f):"), cpX + 8, vanY, MUTED, false);
+        int gridY = vanY + 11;
+        int cw = 18, ch = 15;
+        for (int i = 0; i < VANILLA_COLORS.length; i++) {
+            int vx = cpX + 8 + (i % 8) * (cw + 2);
+            int vy = gridY + (i / 8) * (ch + 2);
+            int vc = VANILLA_COLORS[i];
+            boolean vHot = mx >= vx && mx < vx + cw && my >= vy && my < vy + ch;
+            NanoVgEngine.nvgFillRoundedSolid(g, vx, vy, cw, ch, 2.5f, vc);
+            NanoVgEngine.nvgStrokeRoundedRect(g, vx, vy, cw, ch, 2.5f, 1.0f, vHot ? GOLD : 0xFF2B364A, vHot ? GOLD : 0xFF2B364A);
+            int lum = (((vc >> 16) & 0xFF) * 299 + ((vc >> 8) & 0xFF) * 587 + (vc & 0xFF) * 114) / 1000;
+            g.drawString(font, VANILLA_CODES[i], vx + 2, vy + 4, lum > 130 ? 0xFF0A0E15 : 0xFFE8EDF5, false);
+        }
+
+        // 6. Текущий код HEX / RGB + кнопки копирования и вставки в текст
+        int codeY = gridY + 36;
+        int curR = (pureRgb >> 16) & 0xFF;
+        int curG = (pureRgb >> 8) & 0xFF;
+        int curB = pureRgb & 0xFF;
+        String hexTag = String.format(Locale.ROOT, "&#%06X", pureRgb);
+        String rgbShort = curR + "," + curG + "," + curB;
+        NanoVgEngine.nvgFillRoundedSolid(g, cpX + 8, codeY, 13, 11, 2.0f, currentPickerArgb());
+        NanoVgEngine.nvgStrokeRoundedRect(g, cpX + 8, codeY, 13, 11, 2.0f, 1.0f, EDGE_HOT, EDGE_HOT);
+        g.drawString(font, hexTag + "  " + rgbShort, cpX + 25, codeY + 2, TEXT, false);
+
+        int btnY = codeY + 14;
+        int bW1 = 48, bW2 = 48, bW3 = pw - 16 - bW1 - bW2 - 6;
+        int bX1 = cpX + 8, bX2 = bX1 + bW1 + 3, bX3 = bX2 + bW2 + 3;
+        drawMiniCpBtn(g, font, bX1, btnY, bW1, 15, "HEX", mx, my, ACCENT, GOLD);
+        drawMiniCpBtn(g, font, bX2, btnY, bW2, 15, "RGB", mx, my, ACCENT, GOLD);
+        drawMiniCpBtn(g, font, bX3, btnY, bW3, 15, tr("+Текст", "+Text"), mx, my, GREEN, GREEN);
+
+        // 7. Кнопка сброса / прозрачный (none)
+        int clrY = btnY + 19;
+        drawMiniCpBtn(g, font, cpX + 8, clrY, pw - 16, 14,
+                colorPickerPropKey != null ? tr("Сбросить / Прозрачный (none)", "Clear / Transparent (none)") : tr("Закрыть палитру", "Close Palette"),
+                mx, my, RED, RED);
+    }
+
+    private static void drawMiniCpBtn(GuiGraphics g, Font font, int x, int y, int w, int h,
+                                      String label, int mx, int my, int hotBrd, int hotTxt) {
+        boolean hot = mx >= x && mx < x + w && my >= y && my < y + h;
+        float t = animHover("cp_btn:" + label, hot);
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y, w, h, 3.5f, lerpColor(ROW_BG, ROW_SEL, t));
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 3.5f, 1.0f, lerpColor(EDGE, hotBrd, t), lerpColor(EDGE, hotBrd, t));
+        g.drawString(font, label, x + (w - font.width(label)) / 2, y + (h - 8) / 2, lerpColor(TEXT, hotTxt, t), false);
+    }
+
+    private static boolean handleColorPickerClick(FeatureEntry cur, int mx, int my) {
+        int pw = CP_W, ph = CP_H;
+        if (mx < cpX || mx >= cpX + pw || my < cpY || my >= cpY + ph) {
+            colorPickerOpen = false;
+            cpDragMode = 0;
+            return true;
+        }
+        if (mx >= cpX + pw - 18 && mx < cpX + pw - 3 && my >= cpY + 3 && my < cpY + 17) {
+            colorPickerOpen = false;
+            cpDragMode = 0;
+            return true;
+        }
+        int svX = cpX + 8, svY = cpY + 20, svW = 122, svH = 84;
+        if (mx >= svX && mx < svX + svW && my >= svY && my < svY + svH) {
+            cpDragMode = 1;
+            updateColorPickerDrag(cur, mx, my);
+            return true;
+        }
+        int hueX = svX + svW + 6, hueW = 14;
+        if (mx >= hueX && mx < hueX + hueW && my >= svY && my < svY + svH) {
+            cpDragMode = 2;
+            updateColorPickerDrag(cur, mx, my);
+            return true;
+        }
+        int alpX = hueX + hueW + 5, alpW = 13;
+        if (mx >= alpX && mx < alpX + alpW && my >= svY && my < svY + svH) {
+            cpDragMode = 3;
+            updateColorPickerDrag(cur, mx, my);
+            return true;
+        }
+        // 10 слотов палитры
+        int slY = svY + svH + 6, slW = 14;
+        for (int i = 0; i < CP_SLOTS.length; i++) {
+            int sx = cpX + 8 + i * (slW + 2);
+            if (mx >= sx && mx < sx + slW && my >= slY && my < slY + 11) {
+                cpActiveSlot = i;
+                if (CP_SLOT_USED[i]) {
+                    loadHsbFromArgb(CP_SLOTS[i]);
+                    applyColorPickerToProp(cur);
+                } else {
+                    CP_SLOTS[i] = currentPickerArgb();
+                    CP_SLOT_USED[i] = true;
+                }
+                return true;
+            }
+        }
+        // 16 ванильных цветов &0-&f
+        int gridY = slY + 26, cw = 18, ch = 15;
+        for (int i = 0; i < VANILLA_COLORS.length; i++) {
+            int vx = cpX + 8 + (i % 8) * (cw + 2);
+            int vy = gridY + (i / 8) * (ch + 2);
+            if (mx >= vx && mx < vx + cw && my >= vy && my < vy + ch) {
+                loadHsbFromArgb(VANILLA_COLORS[i]);
+                applyColorPickerToProp(cur);
+                return true;
+            }
+        }
+        // Кнопки HEX / RGB / +Текст
+        int pureRgb = java.awt.Color.HSBtoRGB(cpHue, cpSat, cpBri) & 0x00FFFFFF;
+        int curR = (pureRgb >> 16) & 0xFF, curG = (pureRgb >> 8) & 0xFF, curB = pureRgb & 0xFF;
+        String hexTag = String.format(Locale.ROOT, "&#%06X", pureRgb);
+        String rgbTag = String.format(Locale.ROOT, "<rgb(%d,%d,%d)>", curR, curG, curB);
+        int btnY = gridY + 50;
+        int bW1 = 48, bW2 = 48, bW3 = pw - 16 - bW1 - bW2 - 6;
+        int bX1 = cpX + 8, bX2 = bX1 + bW1 + 3, bX3 = bX2 + bW2 + 3;
+        if (mx >= bX1 && mx < bX1 + bW1 && my >= btnY && my < btnY + 15) {
+            Minecraft.getInstance().keyboardHandler.setClipboard(hexTag);
+            ClientToasts.push(tr("&aСкопировано: &e" + hexTag, "&aCopied: &e" + hexTag));
+            return true;
+        }
+        if (mx >= bX2 && mx < bX2 + bW2 && my >= btnY && my < btnY + 15) {
+            Minecraft.getInstance().keyboardHandler.setClipboard(rgbTag);
+            ClientToasts.push(tr("&aСкопировано: &e" + rgbTag, "&aCopied: &e" + rgbTag));
+            return true;
+        }
+        if (mx >= bX3 && mx < bX3 + bW3 && my >= btnY && my < btnY + 15 && cur != null) {
+            String targetKey = (colorPickerTextTargetKey != null && !colorPickerTextTargetKey.isBlank())
+                    ? colorPickerTextTargetKey : defaultTextKeyFor(cur.kind);
+            pushNonUiUndo(cur);
+            String existing = cur.props.getOrDefault(targetKey, "");
+            cur.props.put(targetKey, existing + hexTag);
+            nonUiDirty = true;
+            ClientToasts.push(tr("&aВставлено в " + targetKey + ": &e" + hexTag, "&aInserted into " + targetKey + ": &e" + hexTag));
+            return true;
+        }
+        // Сбросить / Прозрачный (none)
+        int clrY = btnY + 19;
+        if (mx >= cpX + 8 && mx < cpX + pw - 8 && my >= clrY && my < clrY + 14) {
+            if (colorPickerPropKey != null && cur != null) {
+                pushNonUiUndo(cur);
+                String cleared = ("bg".equals(colorPickerPropKey) || "border".equals(colorPickerPropKey)) ? "none" : "";
+                cur.props.put(colorPickerPropKey, cleared);
+                nonUiDirty = true;
+            }
+            colorPickerOpen = false;
+            cpDragMode = 0;
+            return true;
+        }
+        return true;
+    }
+
+    private static void updateColorPickerDrag(@Nullable FeatureEntry cur, int mx, int my) {
+        int svX = cpX + 8, svY = cpY + 20, svW = 122, svH = 84;
+        if (cpDragMode == 1) {
+            cpSat = Mth.clamp((mx - svX) / (float) Math.max(1, svW - 1), 0f, 1f);
+            cpBri = Mth.clamp(1f - (my - svY) / (float) Math.max(1, svH - 1), 0f, 1f);
+            applyColorPickerToProp(cur);
+        } else if (cpDragMode == 2) {
+            cpHue = Mth.clamp((my - svY) / (float) Math.max(1, svH - 1), 0f, 0.9999f);
+            applyColorPickerToProp(cur);
+        } else if (cpDragMode == 3) {
+            cpAlpha = Mth.clamp(1f - (my - svY) / (float) Math.max(1, svH - 1), 0f, 1f);
+            applyColorPickerToProp(cur);
         }
     }
 
@@ -2824,22 +3342,25 @@ public final class StudioUniversalEditor {
 
     private static void renderFeatureBrowser(GuiGraphics g, Font font, int x, int y, int w, int h, int mx, int my) {
         browserHits.clear();
-        g.fill(x, y, x + w, y + h, 0x99060910);
+        float ease = easeOutCubic(browserAnim);
+        int bgA = Math.max(0, Math.min(165, Math.round(153f * ease)));
+        if (bgA > 2) g.fill(x, y, x + w, y + h, (bgA << 24) | 0x060910);
 
+        int slideY = Math.round((1f - ease) * 14f);
         brW = Math.max(300, Math.min(w - 24, 430));
         brH = Math.max(240, Math.min(h - 24, 420));
         brX = x + (w - brW) / 2;
-        brY = y + (h - brH) / 2;
+        brY = y + (h - brH) / 2 + slideY;
 
-        NanoVgEngine.nvgFillRoundedSolid(g, brX + 4, brY + 5, brW, brH, 9.0f, 0x88000000);
-        NanoVgEngine.nvgFillRoundedGradient(g, brX, brY, brW, brH, 8.0f, 0xFC141C2B, 0xFC0F1522, false);
-        NanoVgEngine.nvgStrokeRoundedRect(g, brX, brY, brW, brH, 8.0f, 1.2f, EDGE_HOT, EDGE_HOT);
+        NanoVgEngine.nvgDropShadow(g, brX, brY, brW, brH, 9.0f, 9.0f, 3.0f, scaleAlpha(0x88000000, ease));
+        NanoVgEngine.nvgFillRoundedGradient(g, brX, brY, brW, brH, 8.0f, scaleAlpha(0xFC141C2B, ease), scaleAlpha(0xFC0F1522, ease), false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, brX, brY, brW, brH, 8.0f, 1.2f, scaleAlpha(EDGE_HOT, ease), scaleAlpha(EDGE_HOT, ease));
 
         boolean ru = isRu();
-        NanoVgEngine.nvgFillRoundedSolid(g, brX + 1, brY + 1, brW - 2, 26, 7.0f, PANEL_HDR);
-        g.fill(brX + 1, brY + 26, brX + brW - 1, brY + 27, EDGE);
+        NanoVgEngine.nvgFillRoundedSolid(g, brX + 1, brY + 1, brW - 2, 26, 7.0f, scaleAlpha(PANEL_HDR, ease));
+        g.fill(brX + 1, brY + 26, brX + brW - 1, brY + 27, scaleAlpha(EDGE, ease));
         g.drawString(font, tr("❖ Фичи скрипта (" + features.size() + ")", "❖ Script Features (" + features.size() + ")"),
-                brX + 10, brY + 9, GOLD, false);
+                brX + 10, brY + 9, scaleAlpha(GOLD, ease), false);
         addBtn(g, font, browserHits, mx, my, brX + brW - 24, brY + 5, 18, 16, "✕", "br:close",
                 tr("Закрыть окно (Esc)", "Close window (Esc)"), false, RED);
 
@@ -2860,15 +3381,16 @@ public final class StudioUniversalEditor {
         brListW = brW - 20;
         brListH = Math.max(80, brY + brH - brListY - 10);
 
-        NanoVgEngine.nvgFillRoundedSolid(g, brListX, brListY, brListW, brListH, 6.0f, 0xEE0D1420);
-        NanoVgEngine.nvgStrokeRoundedRect(g, brListX, brListY, brListW, brListH, 6.0f, 1.0f, EDGE, EDGE);
+        NanoVgEngine.nvgFillRoundedSolid(g, brListX, brListY, brListW, brListH, 6.0f, scaleAlpha(0xEE0D1420, ease));
+        NanoVgEngine.nvgStrokeRoundedRect(g, brListX, brListY, brListW, brListH, 6.0f, 1.0f, scaleAlpha(EDGE, ease), scaleAlpha(EDGE, ease));
 
         int vx = brListX + 5, vy = brListY + 5, vw = brListW - 14, vh = brListH - 10;
         List<BrowserRow> rows = buildBrowserRows(features, ClientUiSettings.editorFavorites(),
                 expandedKinds, browserSearchField.value());
 
+        int brScrollPx = Math.round(browserScrollVis);
         g.enableScissor(vx, vy, vx + vw, vy + vh);
-        int cy = vy - browserScroll;
+        int cy = vy - brScrollPx;
 
         if (rows.isEmpty()) {
             g.drawString(font, tr("Ничего не найдено.", "Nothing found."), vx + 8, cy + 10, MUTED, false);
@@ -2892,19 +3414,22 @@ public final class StudioUniversalEditor {
                             int hy2 = Math.min(vy + vh, cy + rh);
                             int hh = Math.max(0, hy2 - hy1);
                             boolean hot = inVy && mx >= vx && mx < vx + vw && my >= cy && my < cy + rh;
-                            NanoVgEngine.nvgFillRoundedSolid(g, vx, cy, vw, rh, 4.0f, hot ? 0xFF1F2B40 : 0xFF162031);
-                            NanoVgEngine.nvgStrokeRoundedRect(g, vx, cy, vw, rh, 4.0f, 0.9f,
-                                    row.expanded() ? (k.color & 0x00FFFFFF) | 0x77000000 : EDGE,
-                                    row.expanded() ? (k.color & 0x00FFFFFF) | 0x77000000 : EDGE);
+                            float ht = animHover("br_cat:" + k.key, hot);
+                            NanoVgEngine.nvgFillRoundedSolid(g, vx, cy, vw, rh, 4.0f, lerpColor(0xFF162031, 0xFF213048, ht));
+                            int cBrd = row.expanded()
+                                    ? lerpColor((k.color & 0x00FFFFFF) | 0x77000000, k.color, ht)
+                                    : lerpColor(EDGE, EDGE_HOT, ht);
+                            NanoVgEngine.nvgStrokeRoundedRect(g, vx, cy, vw, rh, 4.0f, 0.9f, cBrd, cBrd);
 
                             // Стрелка раскрытия категории ▾ / ▸
-                            g.drawString(font, row.expanded() ? "▾" : "▸", vx + 6, cy + 7, row.expanded() ? GOLD : MUTED, false);
+                            g.drawString(font, row.expanded() ? "▾" : "▸", vx + 6, cy + 7, row.expanded() ? GOLD : lerpColor(MUTED, TEXT, ht), false);
                             drawKindBadge(g, font, k, vx + 18, cy + 4);
 
                             // Кнопка [+] создания новой фичи этого типа справа
                             int plusX = vx + vw - 20;
                             boolean plusHot = inVy && mx >= plusX && mx < plusX + 18 && my >= cy + 2 && my < cy + rh - 2;
-                            NanoVgEngine.nvgFillRoundedSolid(g, plusX, cy + 2, 18, rh - 4, 3.0f, plusHot ? 0xFF23523D : 0xFF121C2A);
+                            float pht = animHover("br_plus:" + k.key, plusHot);
+                            NanoVgEngine.nvgFillRoundedSolid(g, plusX, cy + 2, 18, rh - 4, 3.0f, lerpColor(0xFF121C2A, 0xFF235840, pht));
                             g.drawString(font, "+", plusX + 6, cy + 7, GREEN, false);
                             if (hh > 0) browserHits.add(new HitRect(plusX, hy1, 18, hh, "br:create:" + k.key,
                                     tr("Создать: ", "Create: ") + k.label(ru)));
@@ -2931,12 +3456,15 @@ public final class StudioUniversalEditor {
                             int ix = isFavRow ? vx : (vx + 12);
                             int iw = isFavRow ? vw : (vw - 12);
                             boolean hot = inVy && mx >= ix && mx < ix + iw && my >= cy && my < cy + rh;
+                            float ht = animHover("br_row:" + row.rowType() + ":" + realIdx, hot);
 
-                            NanoVgEngine.nvgFillRoundedSolid(g, ix, cy, iw, rh, 4.0f, active ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
+                            NanoVgEngine.nvgFillRoundedSolid(g, ix, cy, iw, rh, 4.0f,
+                                    active ? ROW_SEL : lerpColor(ROW_BG, ROW_HOT, ht));
                             if (active) {
                                 NanoVgEngine.nvgStrokeRoundedRect(g, ix, cy, iw, rh, 4.0f, 1.0f, GOLD, GOLD);
-                            } else if (hot) {
-                                NanoVgEngine.nvgStrokeRoundedRect(g, ix, cy, iw, rh, 4.0f, 1.0f, fe.kind.color, fe.kind.color);
+                            } else if (ht > 0.02f) {
+                                int hCol = scaleAlpha(fe.kind.color, ht);
+                                NanoVgEngine.nvgStrokeRoundedRect(g, ix, cy, iw, rh, 4.0f, 1.0f, hCol, hCol);
                             }
 
                             // Звезда ★ для самой фичи (не категории!)
@@ -2954,7 +3482,7 @@ public final class StudioUniversalEditor {
                             }
                             int maxW = Math.max(40, ix + iw - textX - 6);
                             g.drawString(font, trimWidth(font, fe.displayName(), maxW), textX, cy + 4,
-                                    active ? GOLD : (row.favorite() ? 0xFFFDE68A : TEXT), false);
+                                    active ? GOLD : (row.favorite() ? 0xFFFDE68A : lerpColor(TEXT, 0xFFFFFFFF, ht)), false);
                             g.drawString(font, trimWidth(font, fe.subtitle(), maxW), textX, cy + 14, MUTED, false);
                             if (hh > 0) browserHits.add(new HitRect(ix + 19, hy1, Math.max(10, iw - 19), hh, "br:pick:" + realIdx, null));
                         }
@@ -2965,10 +3493,10 @@ public final class StudioUniversalEditor {
         }
         g.disableScissor();
 
-        int totalH = (cy + browserScroll) - vy + 6;
+        int totalH = (cy + brScrollPx) - vy + 6;
         browserMaxScroll = Math.max(0, totalH - vh);
         browserScroll = Math.max(0, Math.min(browserScroll, browserMaxScroll));
-        drawScrollbar(g, brListX + brListW - 6, vy, vh, browserScroll, browserMaxScroll, vh);
+        drawScrollbar(g, brListX + brListW - 6, vy, vh, Math.round(browserScrollVis), browserMaxScroll, vh);
     }
 
     // =========================================================================
@@ -3032,6 +3560,11 @@ public final class StudioUniversalEditor {
         FeatureEntry cur = activeFeature();
         if (cur != null && cur.kind.uiBacked) {
             return StudioGuiEditor.mouseClicked(font, doc, mx, my, button);
+        }
+
+        // 0. Клик в открытую палитру NanoVG
+        if (colorPickerOpen) {
+            return handleColorPickerClick(cur, mx, my);
         }
 
         // 1. Клик в открытое выпадающее Select-меню
@@ -3112,6 +3645,17 @@ public final class StudioUniversalEditor {
                     }
                     return true;
                 }
+                case "act:palette" -> {
+                    if (cur != null) {
+                        if (colorPickerOpen) {
+                            colorPickerOpen = false;
+                            cpDragMode = 0;
+                        } else {
+                            openColorPickerForText(cur, defaultTextKeyFor(cur.kind));
+                        }
+                    }
+                    return true;
+                }
                 case "pv:play" -> { pvAnimPlaying = !pvAnimPlaying; return true; }
                 case "pv:spin" -> { pvAutoSpin = !pvAutoSpin; return true; }
                 case "pv:hitbox" -> { pvShowHitbox = !pvShowHitbox; return true; }
@@ -3136,6 +3680,24 @@ public final class StudioUniversalEditor {
                         nonUiDirty = true;
                         return true;
                     }
+                    if (id.startsWith("prop_color:") && cur != null) {
+                        String key = id.substring("prop_color:".length());
+                        if (colorPickerOpen && key.equals(colorPickerPropKey)) {
+                            colorPickerOpen = false;
+                        } else {
+                            openColorPickerForProp(cur, key);
+                        }
+                        return true;
+                    }
+                    if (id.startsWith("prop_text_color:") && cur != null) {
+                        String key = id.substring("prop_text_color:".length());
+                        if (colorPickerOpen && colorPickerPropKey == null && key.equals(colorPickerTextTargetKey)) {
+                            colorPickerOpen = false;
+                        } else {
+                            openColorPickerForText(cur, key);
+                        }
+                        return true;
+                    }
                     if (id.startsWith("prop_select:") && cur != null) {
                         String[] p = id.substring("prop_select:".length()).split(":");
                         if (p.length == 4) {
@@ -3147,6 +3709,7 @@ public final class StudioUniversalEditor {
                                 selectY = parseIntSafe(p[2], my);
                                 selectW = parseIntSafe(p[3], 120);
                                 selectScroll = 0;
+                                selectPopupAnim = 0f;
                             }
                         }
                         return true;
@@ -3192,6 +3755,10 @@ public final class StudioUniversalEditor {
         if (cur != null && cur.kind.uiBacked) {
             return StudioGuiEditor.mouseDragged(font, mx, my, button);
         }
+        if (colorPickerOpen && cpDragMode != 0) {
+            updateColorPickerDrag(cur, mx, my);
+            return true;
+        }
         if (wpDraggingDist && cur != null) {
             updateWaypointSimDist(cur, mx);
             return true;
@@ -3222,6 +3789,7 @@ public final class StudioUniversalEditor {
         }
         pvDraggingOrbit = false;
         wpDraggingDist = false;
+        cpDragMode = 0;
         propField.mouseReleased();
         return false;
     }
@@ -3270,6 +3838,13 @@ public final class StudioUniversalEditor {
         FeatureEntry cur = activeFeature();
         if (cur != null && cur.kind.uiBacked) {
             return StudioGuiEditor.keyPressed(doc, key);
+        }
+        if (colorPickerOpen) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                colorPickerOpen = false;
+                cpDragMode = 0;
+            }
+            return true;
         }
         if (selectPopupKey != null) {
             if (key == GLFW.GLFW_KEY_ESCAPE) selectPopupKey = null;
@@ -3396,14 +3971,19 @@ public final class StudioUniversalEditor {
                               int x, int y, int w, int h, String label, String id, String tip,
                               boolean active, int accent) {
         boolean hot = mx >= x && mx < x + w && my >= y && my < y + h;
+        float ht = animHover("btn:" + id + ":" + x, hot);
         int effAccent = accent != 0 ? accent : ACCENT;
-        int bg = active ? ((effAccent & 0x00FFFFFF) | 0x44000000) : (hot ? ROW_HOT : ROW_BG);
-        int brd = active ? effAccent : (hot ? EDGE_HOT : EDGE);
+        int baseBg = active ? ((effAccent & 0x00FFFFFF) | 0x44000000) : ROW_BG;
+        int hotBg = active ? ((effAccent & 0x00FFFFFF) | 0x62000000) : ROW_HOT;
+        int bg = lerpColor(baseBg, hotBg, ht);
+        int brd = active ? effAccent : lerpColor(EDGE, accent != 0 ? effAccent : EDGE_HOT, ht);
         NanoVgEngine.nvgFillRoundedSolid(g, x, y, w, h, 4.0f, bg);
         NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 4.0f, 1.0f, brd, brd);
-        int textCol = active ? (accent == GREEN ? GREEN : (accent == GOLD ? GOLD : TEXT)) : (hot ? TEXT : 0xFFD4DDF0);
-        if (accent == RED && !active) textCol = hot ? 0xFFFF8A8E : RED;
-        g.drawString(font, label, x + (w - font.width(label)) / 2, y + (h - 8) / 2, textCol, false);
+        int baseTxt = active ? (accent == GREEN ? GREEN : (accent == GOLD ? GOLD : TEXT))
+                : (accent == RED ? RED : 0xFFD4DDF0);
+        int hotTxt = active ? (accent == GREEN ? GREEN : (accent == GOLD ? GOLD : 0xFFFFFFFF))
+                : (accent == RED ? 0xFFFF8A8E : 0xFFFFFFFF);
+        g.drawString(font, label, x + (w - font.width(label)) / 2, y + (h - 8) / 2, lerpColor(baseTxt, hotTxt, ht), false);
         hits.add(new HitRect(x, y, w, h, id, tip));
         if (hot && tip != null && !tip.isEmpty()) {
             hoverTip = tip;
@@ -3411,6 +3991,37 @@ public final class StudioUniversalEditor {
             hoverTipY = my - 4;
         }
         return x + w;
+    }
+
+    private static float animHover(String key, boolean hot) {
+        float cur = hoverAnimMap.getOrDefault(key, 0f);
+        float target = hot ? 1f : 0f;
+        float next = cur + (target - cur) * Math.min(1f, lastDt * 14f);
+        if (Math.abs(next - target) < 0.005f) next = target;
+        if (next == 0f) hoverAnimMap.remove(key);
+        else hoverAnimMap.put(key, next);
+        return next;
+    }
+
+    private static float easeOutCubic(float t) {
+        float c = Mth.clamp(t, 0f, 1f);
+        float inv = 1f - c;
+        return 1f - inv * inv * inv;
+    }
+
+    private static int lerpColor(int a, int b, float t) {
+        float c = Mth.clamp(t, 0f, 1f);
+        int aA = (a >>> 24) & 0xFF, aR = (a >> 16) & 0xFF, aG = (a >> 8) & 0xFF, aB = a & 0xFF;
+        int bA = (b >>> 24) & 0xFF, bR = (b >> 16) & 0xFF, bG = (b >> 8) & 0xFF, bB = b & 0xFF;
+        return (Math.round(aA + (bA - aA) * c) << 24)
+                | (Math.round(aR + (bR - aR) * c) << 16)
+                | (Math.round(aG + (bG - aG) * c) << 8)
+                | Math.round(aB + (bB - aB) * c);
+    }
+
+    private static int scaleAlpha(int argb, float mul) {
+        int a = Math.max(0, Math.min(255, Math.round(((argb >>> 24) & 0xFF) * Mth.clamp(mul, 0f, 1f))));
+        return (a << 24) | (argb & 0x00FFFFFF);
     }
 
     private static void drawKindBadge(GuiGraphics g, Font font, FeatureKind k, int x, int y) {

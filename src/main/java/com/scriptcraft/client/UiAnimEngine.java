@@ -865,6 +865,49 @@ public final class UiAnimEngine {
         }
     }
 
+    /** Рисует заранее разбитые строки с произвольным межстрочным интервалом и единым прогрессом текстовой анимации. */
+    public static void drawAnimatedLines(GuiGraphics g, net.minecraft.client.gui.Font mcFont,
+                                         @org.jetbrains.annotations.Nullable String fontId, int fontSize,
+                                         List<String> lines, int[] lineWidths, int maxLineW, int lineH, int lineGap,
+                                         byte align, int argb, boolean shadow,
+                                         String animKey, String rawTextAnim, float speed, boolean loop, float amp) {
+        if (lines == null || lines.isEmpty()) return;
+        String anim = normalizeTextAnim(rawTextAnim);
+        int ly = 0;
+        if (anim.isEmpty()) {
+            for (int i = 0; i < lines.size(); i++) {
+                int lx = switch (align) {
+                    case 0 -> 0;
+                    case 2 -> maxLineW - lineWidths[i];
+                    default -> (maxLineW - lineWidths[i]) / 2;
+                };
+                NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, lines.get(i), lx, ly, argb, shadow);
+                ly += lineH + lineGap;
+            }
+            return;
+        }
+        String wholeText = String.join("\n", lines);
+        int totalChars = 0;
+        int[] counts = new int[lines.size()];
+        for (int i = 0; i < lines.size(); i++) {
+            int cnt = com.scriptcraft.util.TextFormat.stripAllFormatting(lines.get(i)).length();
+            counts[i] = cnt;
+            totalChars += cnt;
+        }
+        int charOffset = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            int lx = switch (align) {
+                case 0 -> 0;
+                case 2 -> maxLineW - lineWidths[i];
+                default -> (maxLineW - lineWidths[i]) / 2;
+            };
+            drawAnimatedTextLineInternal(g, mcFont, fontId, fontSize, lines.get(i), lx, ly, argb, shadow,
+                    animKey, wholeText, anim, speed, loop, amp, charOffset, Math.max(1, totalChars));
+            charOffset += counts[i];
+            ly += lineH + lineGap;
+        }
+    }
+
     /** Рисует одну строку текста с текстовой анимацией (используется для text, button, bar, list row и превью). */
     public static void drawAnimatedTextLine(GuiGraphics g, net.minecraft.client.gui.Font mcFont,
                                             @org.jetbrains.annotations.Nullable String fontId, int fontSize,

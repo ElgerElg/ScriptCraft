@@ -149,7 +149,8 @@ public sealed interface HudOp {
             int textOffsetX, int textOffsetY,
             double minDist, double fadeDist, boolean distScale,
             String anim, boolean beam, boolean persistent,
-            int beamColor, double nearFadeDist, String distanceFormat
+            int beamColor, double nearFadeDist, String distanceFormat,
+            String textAnim, float animSpeed, float animStrength, boolean textAnimLoop
     ) implements HudOp {
         public static final int DEFAULT_BG = 0xAA0A0E17;
 
@@ -159,7 +160,7 @@ public sealed interface HudOp {
                     14, 14, 0, "", 0, 1.0f, 2, (byte) 1,
                     true, false, DEFAULT_BG, 0, 3, 3,
                     0, 0, 0.0, 0.0, false, "", false, false,
-                    0, 0.0, "");
+                    0, 0.0, "", "", 1.0f, 1.0f, true);
         }
 
         public Waypoint(String id, String dimension, double x, double y, double z,
@@ -175,7 +176,25 @@ public sealed interface HudOp {
                     iconW, iconH, iconColor, font, fontSize, textScale, lineSpacing, align,
                     shadow, showDistance, bgColor, borderColor, radius, pad,
                     textOffsetX, textOffsetY, minDist, fadeDist, distScale,
-                    anim, beam, persistent, 0, 0.0, "");
+                    anim, beam, persistent, 0, 0.0, "", "", 1.0f, 1.0f, true);
+        }
+
+        public Waypoint(String id, String dimension, double x, double y, double z,
+                        String label, String icon, int color, boolean clampEdge, double maxDist,
+                        int iconW, int iconH, int iconColor,
+                        String font, int fontSize, float textScale, int lineSpacing, byte align,
+                        boolean shadow, boolean showDistance,
+                        int bgColor, int borderColor, int radius, int pad,
+                        int textOffsetX, int textOffsetY,
+                        double minDist, double fadeDist, boolean distScale,
+                        String anim, boolean beam, boolean persistent,
+                        int beamColor, double nearFadeDist, String distanceFormat) {
+            this(id, dimension, x, y, z, label, icon, color, clampEdge, maxDist,
+                    iconW, iconH, iconColor, font, fontSize, textScale, lineSpacing, align,
+                    shadow, showDistance, bgColor, borderColor, radius, pad,
+                    textOffsetX, textOffsetY, minDist, fadeDist, distScale,
+                    anim, beam, persistent, beamColor, nearFadeDist, distanceFormat,
+                    "", 1.0f, 1.0f, true);
         }
 
         public Kind kind() {
@@ -218,6 +237,10 @@ public sealed interface HudOp {
             buf.writeInt(beamColor);
             buf.writeDouble(nearFadeDist);
             buf.writeUtf(distanceFormat == null ? "" : distanceFormat);
+            buf.writeUtf(textAnim == null ? "" : textAnim);
+            buf.writeFloat(animSpeed);
+            buf.writeFloat(animStrength);
+            buf.writeBoolean(textAnimLoop);
         }
     }
 
@@ -302,7 +325,8 @@ public sealed interface HudOp {
                     buf.readVarInt(), buf.readVarInt(),
                     buf.readDouble(), buf.readDouble(), buf.readBoolean(),
                     buf.readUtf(), buf.readBoolean(), buf.readBoolean(),
-                    buf.readInt(), buf.readDouble(), buf.readUtf());
+                    buf.readInt(), buf.readDouble(), buf.readUtf(),
+                    buf.readUtf(), buf.readFloat(), buf.readFloat(), buf.readBoolean());
             case REMOVE_WAYPOINT -> new RemoveWaypoint(buf.readUtf());
             case OVERLAY_FX -> new OverlayFx(buf.readUtf(), buf.readInt(), buf.readFloat(),
                     buf.readVarInt(), buf.readFloat(), buf.readDouble(), buf.readDouble(), buf.readUtf());

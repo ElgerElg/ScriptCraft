@@ -9978,6 +9978,10 @@ public final class ScriptParser {
         boolean clampEdge = true;
         boolean distScale = false;
         String anim = "";
+        String textAnim = "";
+        float animSpeed = 1.0f;
+        float animStrength = 1.0f;
+        boolean textAnimLoop = true;
         boolean beam = false;
         boolean persistent = false;
 
@@ -9993,7 +9997,11 @@ public final class ScriptParser {
                 "fade_distance", "fade-distance", "fade", "near_fade", "near-fade", "approach_fade", "approach-fade",
                 "distance_text", "distance-text", "distance_format", "distance-format",
                 "distance_scale", "distance-scale",
-                "anim", "animation", "beam", "beacon", "no_beam", "no-beam", "beam_color", "beam-color",
+                "anim", "animation", "text_anim", "text-anim",
+                "anim_speed", "anim-speed", "text_anim_speed", "text-anim-speed",
+                "anim_strength", "anim-strength", "anim_amp", "anim-amp", "anim_power",
+                "text_anim_loop", "text-anim-loop", "no_text_anim_loop", "no-text-anim-loop",
+                "beam", "beacon", "no_beam", "no-beam", "beam_color", "beam-color",
                 "clamp_edge", "clamp-edge", "no_clamp", "no-clamp",
                 "persistent", "save", "keep", "permanent", "keep_on_rejoin", "keep-on-rejoin", "with"
         );
@@ -10162,10 +10170,41 @@ public final class ScriptParser {
                     idx++;
                 }
                 case "anim", "animation" -> {
-                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim bob|float|pulse|bounce|none");
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim bob|float|pulse|bounce|spin|shake|heartbeat|glow|neon_border|shimmer|scanline|none");
                     String av = word(t, idx + 1);
-                    anim = av.equals("none") ? "" : av;
+                    anim = switch (av) {
+                        case "none", "off" -> "";
+                        case "neon", "rainbow_border" -> "neon_border";
+                        case "alert", "jitter" -> "shake";
+                        case "shine", "glint" -> "shimmer";
+                        case "holo", "scan" -> "scanline";
+                        default -> av;
+                    };
                     idx += 2;
+                }
+                case "text_anim", "text-anim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: text_anim typewriter|typewriter_cursor|decode|wave|rainbow|glitch|flicker|fade_chars|none");
+                    String tav = word(t, idx + 1);
+                    textAnim = (tav.equals("none") || tav.equals("off")) ? "" : tav;
+                    idx += 2;
+                }
+                case "anim_speed", "anim-speed", "text_anim_speed", "text-anim-speed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_speed <0.1..5.0>");
+                    animSpeed = (float) Math.max(0.1, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_strength", "anim-strength", "anim_amp", "anim-amp", "anim_power" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_strength <0.1..3.0>");
+                    animStrength = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "text_anim_loop", "text-anim-loop" -> {
+                    textAnimLoop = true;
+                    idx++;
+                }
+                case "no_text_anim_loop", "no-text-anim-loop" -> {
+                    textAnimLoop = false;
+                    idx++;
                 }
                 case "beam", "beacon" -> {
                     if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
@@ -10217,7 +10256,8 @@ public final class ScriptParser {
                 textOffsetX, textOffsetY,
                 minDistExpr, fadeDistExpr, distScale,
                 anim, beam, persistent,
-                beamColor, nearFadeExpr, distFormatExpr);
+                beamColor, nearFadeExpr, distFormatExpr,
+                textAnim, animSpeed, animStrength, textAnimLoop);
     }
 
     private Action parseRemoveWaypoint(List<Token> t, boolean clearAll) throws ParseException {
