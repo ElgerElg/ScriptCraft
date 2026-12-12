@@ -4100,6 +4100,25 @@ public final class ScriptParser {
             case "heal" -> throw new ParseException("нужно: heal <цель> [by N], например heal all players");
             case "teleport", "tp" -> throw new ParseException("нужно: teleport <цель> to x, y, z  или  teleport <цель> to <цель>");
             case "open" -> {
+                if (word(t, 1).equals("vanilla")) {
+                    // open vanilla <меню> [for|to <цель>]
+                    if (t.size() < 3) {
+                        throw new ParseException("нужно: open vanilla <options|controls|video|sound|language|resource_packs|pause|chat|inventory|advancements|stats|social|respawn|disconnect> [for <цель>]");
+                    }
+                    String menuName = t.get(2).value().strip().toLowerCase(Locale.ROOT);
+                    Target vTarget = new Target.Self();
+                    if (t.size() > 3) {
+                        int ti = (word(t, 3).equals("for") || word(t, 3).equals("to")) ? 4 : 3;
+                        vTarget = TargetParser.parseWhole(t, ti, "open vanilla " + menuName + " for player");
+                    }
+                    final Target fTarget = vTarget;
+                    final String fMenu = menuName;
+                    return ctx -> {
+                        for (net.minecraft.server.level.ServerPlayer sp : fTarget.select(ctx)) {
+                            com.scriptcraft.network.ModNetwork.sendTo(sp, new com.scriptcraft.network.OpenVanillaMenuPacket(fMenu));
+                        }
+                    };
+                }
                 // open screen "Заголовок" [to <цель>] [dim [true|false] | no dim | no background]:
                 expectWord(t, 1, "screen");
                 String title = quoted(t, 2);

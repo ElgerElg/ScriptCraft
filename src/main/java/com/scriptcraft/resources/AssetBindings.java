@@ -928,7 +928,20 @@ public final class AssetBindings {
                 }
             }
         }
-        if (!isId(id) || (!facings.containsKey(id) && !renders.containsKey(id))) {
+        String renderFromCustomModel = null;
+        if (model && !renders.containsKey(id)) {
+            String modelRef = namespace + ":block/" + name;
+            for (Map.Entry<String, String> cm : customBlockModels.entrySet()) {
+                if (modelRef.equalsIgnoreCase(cm.getValue())) {
+                    String r = renderOf(cm.getKey());
+                    if (r != null) {
+                        renderFromCustomModel = r;
+                        break;
+                    }
+                }
+            }
+        }
+        if ((!isId(id) || (!facings.containsKey(id) && !renders.containsKey(id))) && renderFromCustomModel == null) {
             return null;
         }
         Path file = ModPaths.cacheAssets().resolve(namespace).resolve(path);
@@ -938,7 +951,7 @@ public final class AssetBindings {
         try {
             String text = Files.readString(file, StandardCharsets.UTF_8);
             String facing = facings.getOrDefault(id, BlockDefinition.FACING_NONE);
-            String render = renderOf(id);
+            String render = renderFromCustomModel != null ? renderFromCustomModel : renderOf(id);
             boolean rewriteFacing = blockstate && !BlockDefinition.FACING_NONE.equals(facing) && !text.contains("facing=");
             boolean rewriteRender = model && render != null && !text.contains("\"render_type\"");
             if (!rewriteFacing && !rewriteRender) {

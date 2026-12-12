@@ -44,6 +44,7 @@ public final class ModPaths {
             "scripts/-gecko.sc",
             "scripts/-skins.sc",
             "scripts/-vehicles_weapons.sc",
+            "scripts/-loading_screens.sc",
             "resources/assets/gecko/geo/cyber_guardian.geo.json",
             "resources/assets/gecko/geo/plasma_turret.geo.json",
             "resources/assets/gecko/geo/plasma_rifle.geo.json",
@@ -197,7 +198,7 @@ public final class ModPaths {
                 migrateOldScripts(oldScripts);
             }
             Path stamp = root().resolve(".bundled_version");
-            String curVer = "1.2.6";
+            String curVer = "1.4.0";
             String prevVer = Files.isRegularFile(stamp) ? Files.readString(stamp, StandardCharsets.UTF_8).strip() : "";
             boolean upgraded = !curVer.equals(prevVer);
 

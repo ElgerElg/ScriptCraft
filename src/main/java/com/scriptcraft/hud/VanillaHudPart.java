@@ -24,10 +24,18 @@ public enum VanillaHudPart {
     SCOREBOARD("scoreboard"),
     BOSSBAR("bossbar"),
     PLAYER_LIST("player_list"),
-    CHAT("chat");
+    CHAT("chat"),
+    DEBUG("debug"),
+    SLEEP_FADE("sleep_fade"),
+    PORTAL("portal"),
+    VIGNETTE("vignette"),
+    SPYGLASS("spyglass"),
+    HELMET("helmet"),
+    FROSTBITE("frostbite"),
+    RESOURCE_OVERLAY("resource_overlay");
 
-    /** Маска "всё сразу" (hide vanilla hud). */
-    public static final int ALL = (1 << values().length) - 1;
+    /** Маска "всё сразу" (hide vanilla hud): все игровые HUD-элементы без системной плашки загрузки ресурсов. */
+    public static final int ALL = ((1 << values().length) - 1) & ~RESOURCE_OVERLAY.bit();
 
     private final String scriptName;
 
@@ -50,6 +58,9 @@ public enum VanillaHudPart {
             case "hud", "all", "everything" -> {
                 return ALL;
             }
+            case "vitals", "status", "bars", "status_bars" -> {
+                return HEALTH.bit() | FOOD.bit() | ARMOR.bit() | AIR.bit() | EXPERIENCE.bit();
+            }
             case "xp", "experience_bar", "exp" -> {
                 return EXPERIENCE.bit();
             }
@@ -70,6 +81,27 @@ public enum VanillaHudPart {
             }
             case "chat_panel", "chat_box", "vanilla_chat" -> {
                 return CHAT.bit();
+            }
+            case "f3", "debug_text", "debug_screen", "debug_overlay" -> {
+                return DEBUG.bit();
+            }
+            case "sleep", "bed_fade" -> {
+                return SLEEP_FADE.bit();
+            }
+            case "nether_portal", "portal_overlay" -> {
+                return PORTAL.bit();
+            }
+            case "vanilla_vignette" -> {
+                return VIGNETTE.bit();
+            }
+            case "pumpkin", "helmet_overlay" -> {
+                return HELMET.bit();
+            }
+            case "freeze", "powder_snow" -> {
+                return FROSTBITE.bit();
+            }
+            case "loading_overlay", "download_overlay", "resource_toast", "resources_overlay" -> {
+                return RESOURCE_OVERLAY.bit();
             }
             default -> {
             }

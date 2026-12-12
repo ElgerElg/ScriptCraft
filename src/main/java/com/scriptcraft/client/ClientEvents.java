@@ -221,11 +221,14 @@ public final class ClientEvents {
         if (ClientMenus.consumeBypass(menu)) {
             return;
         }
-        if (ClientInput.cancels(menu)) {
+        String parent = com.scriptcraft.script.runtime.MenuNames.parentCategory(menu);
+        if (ClientInput.cancels(menu) || (parent != null && ClientInput.cancels(parent))) {
             event.setCanceled(true);
         }
         if (ClientInput.watchesMenu(menu)) {
             ModNetwork.sendToServer(new InputPacket(InputPacket.OPEN, menu));
+        } else if (parent != null && ClientInput.watchesMenu(parent)) {
+            ModNetwork.sendToServer(new InputPacket(InputPacket.OPEN, parent));
         }
     }
 

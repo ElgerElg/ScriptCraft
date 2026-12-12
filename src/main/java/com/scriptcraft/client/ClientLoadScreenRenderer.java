@@ -221,7 +221,7 @@ public final class ClientLoadScreenRenderer {
             }
         }
 
-        if (!downloadingActive && !(hasReloadOverlay && scriptcraftReloadActive)) {
+        if (ClientHud.isResourceOverlayHidden() || (!downloadingActive && !(hasReloadOverlay && scriptcraftReloadActive))) {
             lastRenderedScaledHeightPx = 0;
             return;
         }

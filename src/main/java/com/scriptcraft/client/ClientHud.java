@@ -148,6 +148,13 @@ public final class ClientHud {
         VANILLA.put(VanillaGuiOverlay.BOSS_EVENT_PROGRESS.id(), VanillaHudPart.BOSSBAR);
         VANILLA.put(VanillaGuiOverlay.PLAYER_LIST.id(), VanillaHudPart.PLAYER_LIST);
         VANILLA.put(VanillaGuiOverlay.CHAT_PANEL.id(), VanillaHudPart.CHAT);
+        VANILLA.put(VanillaGuiOverlay.DEBUG_TEXT.id(), VanillaHudPart.DEBUG);
+        VANILLA.put(VanillaGuiOverlay.SLEEP_FADE.id(), VanillaHudPart.SLEEP_FADE);
+        VANILLA.put(VanillaGuiOverlay.PORTAL.id(), VanillaHudPart.PORTAL);
+        VANILLA.put(VanillaGuiOverlay.VIGNETTE.id(), VanillaHudPart.VIGNETTE);
+        VANILLA.put(VanillaGuiOverlay.SPYGLASS.id(), VanillaHudPart.SPYGLASS);
+        VANILLA.put(VanillaGuiOverlay.HELMET.id(), VanillaHudPart.HELMET);
+        VANILLA.put(VanillaGuiOverlay.FROSTBITE.id(), VanillaHudPart.FROSTBITE);
     }
 
     private ClientHud() {
@@ -347,6 +354,10 @@ public final class ClientHud {
         sorted = List.of();
         dirty = false;
         hiddenMask = 0;
+    }
+
+    public static boolean isResourceOverlayHidden() {
+        return (hiddenMask & VanillaHudPart.RESOURCE_OVERLAY.bit()) != 0;
     }
 
     public static boolean isHidden(ResourceLocation overlayId) {

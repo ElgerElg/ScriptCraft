@@ -61,7 +61,7 @@ public final class ClientBindings {
         }
         ClientResources.onBindings(mustBake);
         rebuildCreativeTab();
-        if (hotOnline && mustBake && Minecraft.getInstance().levelRenderer != null) {
+        if (Minecraft.getInstance().levelRenderer != null && (mustBake || !snapshot.realBlocks().isEmpty() || !snapshot.blockSlots().isEmpty())) {
             Minecraft.getInstance().levelRenderer.allChanged();
         }
         rememberIds(snapshot);

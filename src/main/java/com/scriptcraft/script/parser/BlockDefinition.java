@@ -273,6 +273,9 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
         if (full != null) {
             return full;
         }
+        if (!customModel().isEmpty()) {
+            return false;
+        }
         return RENDER_SOLID.equals(render);
     }
 

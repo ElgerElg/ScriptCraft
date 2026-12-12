@@ -62,7 +62,14 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     public static final IntegerProperty PART = IntegerProperty.create("part", 0, 9);
 
     protected ScriptBlock() {
-        super(Properties.of().strength(1.5f, 6f).lightLevel(state -> state.getValue(LIGHT)).dynamicShape());
+        super(Properties.of()
+                .strength(1.5f, 6f)
+                .lightLevel(state -> state.getValue(LIGHT))
+                .noOcclusion()
+                .dynamicShape()
+                .isViewBlocking((state, level, pos) -> state.getBlock() instanceof ScriptBlock sb && sb.isOpaqueCube(state))
+                .isSuffocating((state, level, pos) -> state.getBlock() instanceof ScriptBlock sb && sb.isOpaqueCube(state)
+                        && (sb.definition() == null || sb.definition().collision())));
         registerDefaultState(stateDefinition.any()
                 .setValue(LIGHT, 0)
                 .setValue(FACING, Direction.NORTH)
@@ -90,19 +97,55 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @Nullable
     protected abstract ResourceLocation fallbackLootTable();
 
+    /**
+     * Является ли блок полным непрозрачным кубом (для света, теней и удушья).
+     * Если {@code def == null} (до синхронизации привязок), возвращает {@code false},
+     * чтобы никогда не «отравлять» кэш окклюзии соседних блоков.
+     */
+    protected boolean isOpaqueCube(BlockState state) {
+        BlockDefinition def = definition();
+        if (def == null) {
+            return false;
+        }
+        if ((BlockDefinition.SHAPE_SLAB.equals(def.shape()) || BlockDefinition.SHAPE_VERTICAL_SLAB.equals(def.shape()))
+                && state.getValue(PART) == ScriptBlockShapes.PART_DOUBLE && !def.isGeo() && !def.dynamic()
+                && BlockDefinition.RENDER_SOLID.equals(def.render())) {
+            return true;
+        }
+        if (!def.occludes()) {
+            return false;
+        }
+        return !(def.isAutoHitbox() && GeoHitboxExtractor.isCustomShaped(def));
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     public VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) {
-        BlockDefinition def = definition();
-        if (def != null && (BlockDefinition.SHAPE_SLAB.equals(def.shape()) || BlockDefinition.SHAPE_VERTICAL_SLAB.equals(def.shape()))
-                && state.getValue(PART) == ScriptBlockShapes.PART_DOUBLE && !def.isGeo() && !def.dynamic()
-                && BlockDefinition.RENDER_SOLID.equals(def.render())) {
-            return Shapes.block();
-        }
-        if (def != null && (!def.occludes() || (def.isAutoHitbox() && GeoHitboxExtractor.isCustomShaped(def)))) {
-            return Shapes.empty();
-        }
-        return Shapes.block();
+        return isOpaqueCube(state) ? Shapes.block() : Shapes.empty();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public VoxelShape getVisualShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return isOpaqueCube(state) ? Shapes.block() : Shapes.empty();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public boolean useShapeForLightOcclusion(BlockState state) {
+        return !isOpaqueCube(state);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public int getLightBlock(BlockState state, BlockGetter level, BlockPos pos) {
+        return isOpaqueCube(state) ? level.getMaxLightLevel() : 0;
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
+        return isOpaqueCube(state) ? 0.2f : 1.0f;
     }
 
     @Override
@@ -130,9 +173,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @Override
     @SuppressWarnings("deprecation")
     public boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
-        BlockDefinition def = definition();
-        return (def != null && (!def.occludes() || (def.isAutoHitbox() && GeoHitboxExtractor.isCustomShaped(def))))
-                || super.propagatesSkylightDown(state, level, pos);
+        return !isOpaqueCube(state) || super.propagatesSkylightDown(state, level, pos);
     }
 
     @Override

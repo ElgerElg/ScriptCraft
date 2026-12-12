@@ -121,9 +121,14 @@ public final class StudioAutocomplete {
         ev("on key $0 in screen \"\":", "on key <клавиша> in screen \"...\":", "горячая клавиша GUI", "on player key in screen gui");
         ev("on key release $0:", "on key release <клавиша>:", "%key%", "on player key release отпустил");
         ev("on key hold $0:", "on key hold <клавиша>:", "%key%", "on player key hold удержание");
-        ev("on open $0:", "on open <inventory|chest|chat|pause|tab|...>:", "cancel, %menu%", "on player open menu inventory chat pause esc tab");
+        ev("on open $0:", "on open <pause|chat|inventory|death|tab|chest|stats|...>:", "cancel, %menu%", "on player open menu inventory chat pause esc tab death stats social sleep");
         ev("on open pause:", "on open pause: (замена ESC меню)", "cancel, %menu%", "on open pause esc menu escape пауза");
         ev("on open chat:", "on open chat: (замена ванильного чата)", "cancel, %menu%", "on open chat menu чат");
+        ev("on open inventory:", "on open inventory: (замена инвентаря E)", "cancel, %menu%", "on open inventory creative_inventory инвентарь");
+        ev("on open death:", "on open death: (замена экрана смерти)", "cancel, %menu%", "on open death died respawn экран смерти");
+        ev("on open stats:", "on open stats: (замена статистики)", "cancel, %menu%", "on open stats statistics статистика");
+        ev("on open social:", "on open social: (замена экрана игроков P)", "cancel, %menu%", "on open social interactions игроки");
+        ev("on open sleep:", "on open sleep: (замена экрана сна)", "cancel, %menu%", "on open sleep bed кровать сон");
         ev("on open tab:", "on open tab: (замена TAB-листа)", "cancel, %menu%", "on open tab player_list таб список игроков");
         ev("on close tab:", "on close tab: (отпустил TAB)", "%menu%", "on close tab player_list таб");
         ev("on screen open:", "%screen%", "on player screen gui open открытие экрана");
@@ -218,7 +223,7 @@ public final class StudioAutocomplete {
         eff("reverse {$0::*}", "reverse {список::*}", "развернуть список", "reverse list");
         eff("shuffle {$0::*}", "shuffle {список::*}", "перемешать список", "shuffle list random");
         eff("remove all $0 from {::*}", "remove all <значение> from {список::*}", "удалить все вхождения", "remove all from list");
-        eff("open vanilla $0 for player", "open vanilla <options|controls|video|sound|pause|chat|inventory|disconnect> for player", "открыть ванильный экран", "open vanilla menu screen options pause esc chat");
+        eff("open vanilla $0 for player", "open vanilla <options|controls|video|sound|language|resource_packs|skin_customization|chat_settings|stats|social|advancements|pause|chat|inventory|respawn|disconnect> for player", "открыть ванильный экран или возродиться", "open vanilla menu screen options pause esc chat death respawn stats language resource_packs");
         eff("replace \"$0\" with \"\" in {}", "replace \"...\" with \"...\" in {var}", "замена в переменной", "replace string text variable");
         eff("split $0 by \",\" into {::*}", "split <текст> by \",\" into {список::*}", "разбить строку в список", "split string into list");
 
@@ -422,6 +427,8 @@ public final class StudioAutocomplete {
         eff("gui float \"$0\" at 0 0 color #FACC15 for 20 ticks to player", "gui float \"...\" at <X> <Y> color <#HEX>", "всплывающий текст в GUI", "gui float particle fx");
         eff("gui particle \"spark\" count 10 at 0 0 color #38BDF8 spread 20 to player", "gui particle \"<тип>\" count <N> at <X> <Y>", "частицы поверх GUI", "gui particle spark magic gold fire ice");
         eff("create hud \"$0\" for player:", "create hud \"<группа>\" for <цель>:", "постоянный HUD на экране", "create show hide remove clear hud hide vanilla");
+        eff("hide vanilla $0 for player", "hide vanilla <hotbar|vitals|health|food|armor|air|experience|crosshair|bossbar|scoreboard|debug|resource_overlay|portal|vignette|sleep_fade|spyglass|helmet|frostbite|hud|all> for <цель>", "скрыть часть ванильного HUD или оверлей загрузки", "hide show vanilla hud hotbar vitals debug f3 resource_overlay loading_overlay portal vignette");
+        eff("show vanilla $0 for player", "show vanilla <hotbar|vitals|debug|resource_overlay|hud|all> for <цель>", "вернуть скрытую часть ванильного HUD", "show restore vanilla hud hotbar vitals debug resource_overlay");
         eff("animate hud \"$0\" for player to 0 0 alpha 1.0 scale 1.0 in 8 ticks ease_out", "animate hud [group] \"<id>\" [for <цель>] [to <X> <Y>] [alpha <A>] [scale <S>] [in <N> ticks]", "плавная 60+ FPS анимация HUD (tween)", "animate tween hud group alpha scale rotate bounce ease_out");
         eff("set waypoint \"$0\" for player at 0 70 0 text \"&eТочка\" line \"&7%distance%м\" icon \"pin\" icon_size 18x18 font_size 10 color #FACC15 bg #AA0A0E17 border #38BDF8 radius 4 anim bob clamp_edge persistent", "set waypoint \"<id>\" [for <цель>] at <лок> [text/line] [icon/icon_size] [font/font_size/scale] [bg/border/radius] [anim] [beam] [persistent]", "3D-маркер мира со шрифтом, строками, иконкой и сохранением", "set create remove clear waypoint waypoints навигатор метка persistent font icon_size beam");
         eff("remove waypoint \"$0\" for player", "remove waypoint \"<id>\" [for <цель>]", "удалить 3D-маркер", "remove clear waypoints");

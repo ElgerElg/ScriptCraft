@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.3.9",
+  version: "1.4.0",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -483,13 +483,13 @@ on screen close "Змейка":
     syntax: [
       "on open <menu>:",
       "on open menu <menu>:",
-      "on open pause:   |   on open chat:   |   on open tab:",
+      "on open pause:   |   on open chat:   |   on open death:   |   on open tab:",
       "on close tab:   |   on tab close:",
       "on open any:"
     ],
     desc: {
-      ru: "Перехватывает открытие любого ванильного экрана или оверлея TAB (`%menu%`).\n• **Контейнеры (`any`):** `inventory` (E), `chest`, `shulker`, `barrel`, `crafting`, `furnace`, `anvil`, `enchanting`, `brewing`, `villager`, `hopper`, `horse`, `beacon`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`.\n• **Системные UI (v1.3.3 — указываются явно):** `pause` / `esc` (меню паузы по ESC), `chat` (чат по T / `/`), `tab` / `player_list` (список игроков по TAB + событие `on close tab:`), `advancements`, `options`, `book`, `sign`.\n• `cancel event` в теле блокирует ванильный экран/TAB на клиенте мгновенно, позволяя открыть взамен свой `open screen` или `create hud`. В **Studio GUI/HUD Editor** доступны переключатель **Замена: ESC / Chat / Inv / TAB** и кнопка **+ Шаблон**.",
-      en: "Intercepts any vanilla screen or the TAB player list overlay (`%menu%`).\n• **Containers (`any`):** `inventory` (E), `chest`, `shulker`, `barrel`, `crafting`, `furnace`, `anvil`, `enchanting`, `brewing`, `villager`, `hopper`, `horse`, `beacon`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`.\n• **System UIs (v1.3.3 — explicit name required):** `pause` / `esc` (ESC pause menu), `chat` (T / `/` chat screen), `tab` / `player_list` (TAB player list + `on close tab:`), `advancements`, `options`, `book`, `sign`.\n• `cancel event` blocks the vanilla screen/TAB immediately on the client so you can open your own `open screen` or `create hud`. **Studio GUI/HUD Editor** includes a **Replace: ESC / Chat / Inv / TAB** selector and **+ Preset** generator."
+      ru: "Перехватывает открытие любого ванильного экрана или оверлея TAB (`%menu%`).\n• **Контейнеры (`any`):** `inventory` (E — также ловит `creative_inventory`), `creative_inventory`, `chest` (также `ender_chest`), `ender_chest`, `shulker`, `barrel`, `crafting`, `furnace` (также `blast_furnace`, `smoker`), `blast_furnace`, `smoker`, `dispenser` (также `dropper`), `dropper`, `anvil`, `enchanting`, `brewing`, `villager`, `hopper`, `horse`, `beacon`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`, `lectern`.\n• **Системные UI (v1.3.3–v1.4.0 — указываются явно):** `pause` / `esc` (меню паузы), `chat` (чат по T / `/`), `death` / `died` (экран смерти + кнопка `run \"vanilla:respawn\"`), `tab` / `player_list` (список игроков по TAB + `on close tab:`), `advancements`, `stats`, `social` (P), `sleep` (кровать), `options`, `controls`, `video`, `sound`, `language`, `resource_packs`, `skin_customization`, `chat_settings`, `command_block`, `book`, `sign`.\n• `cancel event` мгновенно блокирует ванильный экран/TAB на клиенте, позволяя открыть взамен свой `open screen` или `create hud`. В **Studio GUI/HUD Editor** открывается 2-колоночный выбор **Замена: Ванильные меню (14) и Ванильный HUD (8)** с мгновенной генерацией готовых шаблонов.",
+      en: "Intercepts any vanilla screen or the TAB player list overlay (`%menu%`).\n• **Containers (`any`):** `inventory` (E — also matches `creative_inventory`), `creative_inventory`, `chest` (also `ender_chest`), `ender_chest`, `shulker`, `barrel`, `crafting`, `furnace` (also `blast_furnace`, `smoker`), `blast_furnace`, `smoker`, `dispenser` (also `dropper`), `dropper`, `anvil`, `enchanting`, `brewing`, `villager`, `hopper`, `horse`, `beacon`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`, `lectern`.\n• **System UIs (v1.3.3–v1.4.0 — explicit name required):** `pause` / `esc` (ESC pause menu), `chat` (T / `/` chat screen), `death` / `died` (death screen + `run \"vanilla:respawn\"`), `tab` / `player_list` (TAB player list + `on close tab:`), `advancements`, `stats`, `social` (P), `sleep` (bed screen), `options`, `controls`, `video`, `sound`, `language`, `resource_packs`, `skin_customization`, `chat_settings`, `command_block`, `book`, `sign`.\n• `cancel event` blocks the vanilla screen/TAB immediately on the client so you can open your own `open screen` or `create hud`. **Studio GUI/HUD Editor** includes a 2-column **Replace: Vanilla Menus (14) & Vanilla HUD (8)** picker with 1-click preset generation."
     },
     example: {
       ru: `# Замена ESC меню на кастомное с рабочими кнопками ванильных настроек
@@ -919,8 +919,8 @@ command /burnmobs:
       "define block <namespace>:<id>:"
     ],
     desc: {
-      ru: "Регистрирует кастомный блок (и его предмет-блок) во вкладке ScriptCraft. Все свойства (необязательные):\n• `name:` — отображаемое имя (в кавычках).\n• `hardness:` — твёрдость/время ломания (по умолчанию `1.5`, камень `1.5`, обсидиан `50`).\n• `resistance:` — взрывоустойчивость (по умолчанию `6`).\n• `sound:` — звук шагов/ломания: `stone` (по умолчанию), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — уровень свечения `0`–`15` (по умолчанию `0`).\n• `requires_tool:` — `true` / `false` (нужен ли подходящий инструмент для дропа).\n• `facing:` — поворот при установке: `none` (`false`, `no` — без поворота), `horizontal` (`true`, `yes` — 4 стороны света, как печь), `all` (все 6 сторон, как раздатчик). Модель для поворота должна смотреть на север.\n• `render:` — режим отрисовки: `solid` (`opaque`, `cube` — обычный куб), `cutout` (`transparent`, `cutout_mipped` — прозрачные вырезы, как листва), `translucent` (`glass` — полупрозрачное стекло).\n• `model:` — путь к обычной JSON-модели блока (например `\"minecraft:block/oak_log\"` или `\"mymod:block/pillar\"`) либо к 3D `.geo.json` модели (GeckoLib).\n• `full:` — `true` / `false` (`false` не прячет грани соседних блоков под 3D-моделью).\n• **Формы, мульти-генерация, авто-хитбоксы, вращение, редстоун и хамелеоны (v1.2.0–1.2.2)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (авто-создание полублоков/ступенек/плит/панелей/клиньев из одного `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` и `auto_hitbox: true` (авто-хитбокс и многоблочная коллизия из `.geo.json` или обычной JSON-модели), `roll: true` (поворот по оси на 90° ПКМ в креативе), `redstone_power: 0..15` (отдача сигнала редстоуна), `dynamic: true` + `dynamic_click:` (динамические блоки-хамелеоны, перенимающие текстуры любого блока по ПКМ или из скрипта).\n• Физика: `friction:` скольжение `0`–`1` (камень `0.6`, лёд `0.98`), `speed:` множитель скорости ходьбы `0`–`8` (песок душ `0.4`), `jump:` множитель прыжка `0`–`2` (мёд `0.5`), `gravity:` `true`/`false` (падает как песок), `collision:` `true`/`false` (`false` — можно проходить насквозь), `flammable:` `true`/`false` или `burn:` и `spread:` (горючесть и распространение огня; доски: `burn: 5`, `spread: 20`; шерсть: `burn: 30`, `spread: 60`).\nДопустимые символы id: `a-z 0-9 _ . -`. Блок, объявленный до старта сервера, получает настоящий id (`mypack:crystal_block`); новый после `/sc reload` живёт во временном слоте `scriptcraft:dyn_block_N` до перезапуска.",
-      en: "Registers a custom block (and its block item) in the ScriptCraft creative tab. All properties (optional):\n• `name:` — display name.\n• `hardness:` — break hardness (default `1.5`, obsidian `50`).\n• `resistance:` — blast resistance (default `6`).\n• `sound:` — sound group: `stone` (default), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — light emission `0`–`15` (default `0`).\n• `requires_tool:` — `true` / `false`.\n• `facing:` — placement rotation: `none` (`false`, `no`), `horizontal` (`true`, `yes` — 4 directions), `all` (6 directions). Rotating models must face north.\n• `render:` — render layer: `solid` (`opaque`, `cube`), `cutout` (`transparent`, `cutout_mipped`), `translucent` (`glass`).\n• `model:` — path to a standard JSON block model (e.g. `\"minecraft:block/oak_log\"` or `\"mymod:block/pillar\"`) or a 3D `.geo.json` model (GeckoLib).\n• `full:` — `true` / `false` (`false` avoids culling adjacent faces under 3D models).\n• **Shapes, Multi-Forms, Auto-Hitboxes, Axis Roll, Redstone & Dynamic Chameleons (v1.2.0–1.2.2)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (auto-generates slabs/stairs/vertical slabs/panes/slopes from one single `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` and `auto_hitbox: true` (automatic hitbox & multi-block collision from `.geo.json` or JSON block models), `roll: true` (90° creative axis rotation on RMB), `redstone_power: 0..15` (redstone signal output), `dynamic: true` + `dynamic_click:` (chameleon blocks that copy any block's textures on RMB or via script).\n• Physics: `friction:` `0`–`1` (stone `0.6`, ice `0.98`), `speed:` `0`–`8` (soul sand `0.4`), `jump:` `0`–`2` (honey `0.5`), `gravity:` `true`/`false`, `collision:` `true`/`false` (`false` = walk-through), `flammable:` `true`/`false` or `burn:` & `spread:` (planks `5`/`20`, wool `30`/`60`).\nValid id chars: `a-z 0-9 _ . -`. Startup blocks get real ids; blocks added on `/sc reload` use temporary slots `scriptcraft:dyn_block_N` until restart."
+      ru: "Регистрирует кастомный блок (и его предмет-блок) во вкладке ScriptCraft. Все свойства (необязательные):\n• `name:` — отображаемое имя (в кавычках).\n• `hardness:` — твёрдость/время ломания (по умолчанию `1.5`, камень `1.5`, обсидиан `50`).\n• `resistance:` — взрывоустойчивость (по умолчанию `6`).\n• `sound:` — звук шагов/ломания: `stone` (по умолчанию), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — уровень свечения `0`–`15` (по умолчанию `0`).\n• `requires_tool:` — `true` / `false` (нужен ли подходящий инструмент для дропа).\n• `facing:` — поворот при установке: `none` (`false`, `no` — без поворота), `horizontal` (`true`, `yes` — 4 стороны света, как печь), `all` (все 6 сторон, как раздатчик). Модель для поворота должна смотреть на север.\n• `render:` — режим отрисовки: `solid` (`opaque`, `cube` — обычный куб), `cutout` (`transparent`, `cutout_mipped` — прозрачные вырезы, как листва), `translucent` (`glass` — полупрозрачное стекло).\n• `model:` — путь к обычной JSON-модели блока (например `\"minecraft:block/oak_log\"` или `\"mymod:block/pillar\"`) либо к 3D `.geo.json` модели (GeckoLib).\n• `full:` — `true` / `false` (`false` не прячет грани соседних блоков и пола под 3D-моделью; с **v1.4.0** блоки с `full: false`, `render: cutout/translucent` или кастомной JSON-моделью автоматически не перекрывают соседние блоки — даже с Sodium/Embeddium/Rubidium).\n• **Формы, мульти-генерация, авто-хитбоксы, вращение, редстоун и хамелеоны (v1.2.0–1.2.2)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (авто-создание полублоков/ступенек/плит/панелей/клиньев из одного `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` и `auto_hitbox: true` (авто-хитбокс и многоблочная коллизия из `.geo.json` или обычной JSON-модели), `roll: true` (поворот по оси на 90° ПКМ в креативе), `redstone_power: 0..15` (отдача сигнала редстоуна), `dynamic: true` + `dynamic_click:` (динамические блоки-хамелеоны, перенимающие текстуры любого блока по ПКМ или из скрипта).\n• Физика: `friction:` скольжение `0`–`1` (камень `0.6`, лёд `0.98`), `speed:` множитель скорости ходьбы `0`–`8` (песок душ `0.4`), `jump:` множитель прыжка `0`–`2` (мёд `0.5`), `gravity:` `true`/`false` (падает как песок), `collision:` `true`/`false` (`false` — можно проходить насквозь), `flammable:` `true`/`false` или `burn:` и `spread:` (горючесть и распространение огня; доски: `burn: 5`, `spread: 20`; шерсть: `burn: 30`, `spread: 60`).\nДопустимые символы id: `a-z 0-9 _ . -`. Блок, объявленный до старта сервера, получает настоящий id (`mypack:crystal_block`); новый после `/sc reload` живёт во временном слоте `scriptcraft:dyn_block_N` до перезапуска.",
+      en: "Registers a custom block (and its block item) in the ScriptCraft creative tab. All properties (optional):\n• `name:` — display name.\n• `hardness:` — break hardness (default `1.5`, obsidian `50`).\n• `resistance:` — blast resistance (default `6`).\n• `sound:` — sound group: `stone` (default), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — light emission `0`–`15` (default `0`).\n• `requires_tool:` — `true` / `false`.\n• `facing:` — placement rotation: `none` (`false`, `no`), `horizontal` (`true`, `yes` — 4 directions), `all` (6 directions). Rotating models must face north.\n• `render:` — render layer: `solid` (`opaque`, `cube`), `cutout` (`transparent`, `cutout_mipped`), `translucent` (`glass`).\n• `model:` — path to a standard JSON block model (e.g. `\"minecraft:block/oak_log\"` or `\"mymod:block/pillar\"`) or a 3D `.geo.json` model (GeckoLib).\n• `full:` — `true` / `false` (`false` avoids culling adjacent floor/wall faces under 3D models; since **v1.4.0**, blocks with `full: false`, `render: cutout/translucent`, or a custom JSON model automatically never occlude neighbor faces — including under Sodium/Embeddium/Rubidium).\n• **Shapes, Multi-Forms, Auto-Hitboxes, Axis Roll, Redstone & Dynamic Chameleons (v1.2.0–1.2.2)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (auto-generates slabs/stairs/vertical slabs/panes/slopes from one single `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` and `auto_hitbox: true` (automatic hitbox & multi-block collision from `.geo.json` or JSON block models), `roll: true` (90° creative axis rotation on RMB), `redstone_power: 0..15` (redstone signal output), `dynamic: true` + `dynamic_click:` (chameleon blocks that copy any block's textures on RMB or via script).\n• Physics: `friction:` `0`–`1` (stone `0.6`, ice `0.98`), `speed:` `0`–`8` (soul sand `0.4`), `jump:` `0`–`2` (honey `0.5`), `gravity:` `true`/`false`, `collision:` `true`/`false` (`false` = walk-through), `flammable:` `true`/`false` or `burn:` & `spread:` (planks `5`/`20`, wool `30`/`60`).\nValid id chars: `a-z 0-9 _ . -`. Startup blocks get real ids; blocks added on `/sc reload` use temporary slots `scriptcraft:dyn_block_N` until restart."
     },
     example: `# Твёрдый светящийся блок с поворотом по 4 сторонам
 define block crystal_block:
@@ -3679,11 +3679,11 @@ clear hud for player`,
     syntax: [
       "hide vanilla <part> [for <target>]",
       "show vanilla <part> [for <target>]",
-      "<part>: hotbar, health, food, armor, air, experience, mount_health, jump_bar, crosshair, effects, item_name, scoreboard, bossbar, player_list (tab), chat, hud (all)"
+      "<part>: hotbar, vitals, health, food, armor, air, experience, mount_health, jump_bar, crosshair, effects, item_name, scoreboard, bossbar, player_list (tab), chat, debug (f3), sleep_fade, portal, vignette, spyglass, helmet, frostbite, resource_overlay, hud (all)"
     ],
     desc: {
-      ru: "Прячет или возвращает стандартные элементы интерфейса Minecraft. Все доступные части и синонимы:\n• `hotbar` — панель быстрого доступа\n• `health` (`hearts`, `health_bar`) — сердца здоровья\n• `food` (`hunger`, `food_level`) — голод\n• `armor` — иконки брони\n• `air` — пузырьки воздуха\n• `experience` (`xp`, `experience_bar`, `exp`) — шкала опыта\n• `mount_health` — здоровье транспорта/лошади\n• `jump_bar` — полоса прыжка лошади\n• `crosshair` — прицел по центру\n• `effects` (`potion_effects`, `potions`) — иконки зелий\n• `item_name` — всплывающее название предмета\n• `scoreboard` — правый скорборд\n• `bossbar` (`boss_bar`, `bossbars`) — полосы боссов\n• `player_list` (`tab`, `tab_list`) — ванильный список игроков по TAB (v1.3.3)\n• `chat` (`chat_panel`) — ванильная лента чата (v1.3.3)\n• `hud` (`all`, `everything`) — весь ванильный HUD сразу.\nСостояние восстанавливается при перезаходе и автоматически сбрасывается при `/sc disable` скрипта.",
-      en: "Hides or restores vanilla Minecraft HUD overlays. All parts & aliases:\n• `hotbar`\n• `health` (`hearts`, `health_bar`)\n• `food` (`hunger`, `food_level`)\n• `armor`\n• `air`\n• `experience` (`xp`, `experience_bar`, `exp`)\n• `mount_health`\n• `jump_bar`\n• `crosshair`\n• `effects` (`potion_effects`, `potions`)\n• `item_name`\n• `scoreboard`\n• `bossbar` (`boss_bar`, `bossbars`)\n• `player_list` (`tab`, `tab_list`) — vanilla TAB player list (v1.3.3)\n• `chat` (`chat_panel`) — vanilla chat overlay (v1.3.3)\n• `hud` (`all`, `everything`) — all vanilla HUD.\nPersists across reconnects and resets automatically on `/sc disable`."
+      ru: "Прячет или возвращает стандартные элементы интерфейса Minecraft. Все доступные части и синонимы:\n• `hotbar` — панель быстрого доступа\n• `vitals` (`bars`, `status_bars` — **v1.4.0**) — сразу все статусные шкалы (`health`, `food`, `armor`, `air`, `experience`)\n• `health` (`hearts`, `health_bar`) — сердца здоровья\n• `food` (`hunger`, `food_level`) — голод\n• `armor` — иконки брони\n• `air` — пузырьки воздуха\n• `experience` (`xp`, `experience_bar`, `exp`) — шкала опыта\n• `mount_health` — здоровье транспорта/лошади\n• `jump_bar` — полоса прыжка лошади\n• `crosshair` — прицел по центру\n• `effects` (`potion_effects`, `potions`) — иконки зелий\n• `item_name` — всплывающее название предмета\n• `scoreboard` — правый скорборд\n• `bossbar` (`boss_bar`, `bossbars`) — полосы боссов\n• `player_list` (`tab`, `tab_list`) — ванильный список игроков по TAB (v1.3.3)\n• `chat` (`chat_panel`) — ванильная лента чата (v1.3.3)\n• `debug` (`f3`, `debug_text`, `debug_screen` — **v1.4.0**) — оверлей отладки F3\n• `sleep_fade` (`sleep`, `bed_fade` — **v1.4.0**) — затемнение сна\n• `portal` (`nether_portal` — **v1.4.0**) — фиолетовый оверлей портала\n• `vignette` (`vanilla_vignette` — **v1.4.0**) — ванильная виньетка\n• `spyglass` — рамка подзорной трубы; `helmet` (`pumpkin`) — тыква на голове; `frostbite` (`powder_snow`) — иней рыхлого снега (**v1.4.0**)\n• `resource_overlay` (`loading_overlay`, `download_overlay`, `resource_toast` — **v1.4.0**) — встроенная верхняя мини-карточка прогресса загрузки ресурсов ScriptCraft (удобно при показе своего полноэкранного экрана загрузки; НЕ затрагивается при `hide vanilla all`)\n• `hud` (`all`, `everything`) — весь ванильный HUD сразу (кроме `resource_overlay`).\nСостояние восстанавливается при перезаходе и автоматически сбрасывается при `/sc disable` скрипта.",
+      en: "Hides or restores vanilla Minecraft HUD overlays. All parts & aliases:\n• `hotbar` — hotbar slots\n• `vitals` (`bars`, `status_bars` — **v1.4.0**) — shorthand for `health`, `food`, `armor`, `air`, and `experience` together\n• `health` (`hearts`, `health_bar`)\n• `food` (`hunger`, `food_level`)\n• `armor`\n• `air`\n• `experience` (`xp`, `experience_bar`, `exp`)\n• `mount_health`\n• `jump_bar`\n• `crosshair`\n• `effects` (`potion_effects`, `potions`)\n• `item_name`\n• `scoreboard`\n• `bossbar` (`boss_bar`, `bossbars`)\n• `player_list` (`tab`, `tab_list`) — vanilla TAB player list (v1.3.3)\n• `chat` (`chat_panel`) — vanilla chat overlay (v1.3.3)\n• `debug` (`f3`, `debug_text`, `debug_screen` — **v1.4.0**) — F3 debug overlay\n• `sleep_fade` (`sleep`, `bed_fade` — **v1.4.0**) — bed sleep fade overlay\n• `portal` (`nether_portal` — **v1.4.0**) — Nether portal overlay\n• `vignette` (`vanilla_vignette` — **v1.4.0**) — vanilla dark vignette\n• `spyglass` — spyglass scope; `helmet` (`pumpkin`) — carved pumpkin overlay; `frostbite` (`powder_snow`) — freezing frost overlay (**v1.4.0**)\n• `resource_overlay` (`loading_overlay`, `download_overlay`, `resource_toast` — **v1.4.0**) — ScriptCraft's built-in top-left resource download card (ideal when using a custom fullscreen loading screen; NOT hidden by `hide vanilla all`)\n• `hud` (`all`, `everything`) — all vanilla HUD at once (excluding `resource_overlay`).\nPersists across reconnects and resets automatically on `/sc disable`."
     },
     example: `# Скрыть отдельные части ванильного HUD
 hide vanilla hotbar for player
@@ -6394,57 +6394,6 @@ define item bowl_stew:
       "define item <egg_id>:\n\ttype: spawn_egg\n\tspawn_entity: \"<ns:entity_id>\"\n\tegg_colors: \"<#PRIMARY #SPOTS>\""
     ],
     desc: {
-      ru: "Два удобных способа создания двухцветных яиц призыва (с автоматической моделью `template_spawn_egg` и динамической 2-слойной покраской `ItemColor` без единого текстурного файла!):\n• **Авто-создание прямо внутри `define entity`** — просто добавьте строку `spawn_egg: \"#0F172A #38BDF8\"` (или `spawn_egg: true`), и мод сам зарегистрирует предмет `<id>_spawn_egg` во вкладке ScriptCraft! Отдельный `define item` больше не нужен.\n• **Отдельный `type: spawn_egg` в `define item`** — подходит для создания яиц призыва любых ванильных или сторонних мобов Forge (`spawn_entity: \"minecraft:iron_golem\"` или `\"unionmc_scprp:scp_173\"`), включая установку моба в ванильный спавнер по ПКМ.",
-      en: "Two clean ways to register custom two-tone mob spawn eggs (automatically using `template_spawn_egg` and live 2-layer `ItemColor` tinting with zero texture files needed):\n• **Auto-generation inside `define entity`** — simply add `spawn_egg: \"#0F172A #38BDF8\"` (or `spawn_egg: true`) to any 3D GeckoLib mob and `<id>_spawn_egg` is created automatically without writing a separate `define item`!\n• **Standalone `type: spawn_egg` in `define item`** — creates spawn eggs for any custom, vanilla, or modded Forge entity (`spawn_entity:`), including right-clicking Monster Spawners."
-    },
-    example: {
-      ru: `namespace gecko
-
-# 1. Авто-создание gecko:cyber_guardian_spawn_egg прямо из define entity!
-define entity cyber_guardian:
-	name: "&b&lКибер-Страж"
-	ai: hostile
-	model: "gecko:cyber_guardian"
-	texture: "gecko:textures/entity/cyber_guardian.png"
-	health: 120
-	spawn_egg: "#0F172A #38BDF8"
-
-# 2. Отдельное яйцо призыва для любого моба из модов или ванили
-define item scp_173_spawn_egg:
-	name: "SCP-173 (Яйцо призыва)"
-	type: spawn_egg
-	spawn_entity: "unionmc_scprp:scp_173"
-	egg_colors: "#FFFF00 #996600"`,
-      en: `namespace gecko
-
-# 1. Auto-generates gecko:cyber_guardian_spawn_egg right from define entity!
-define entity cyber_guardian:
-	name: "&b&lCyber Guardian"
-	ai: hostile
-	model: "gecko:cyber_guardian"
-	texture: "gecko:textures/entity/cyber_guardian.png"
-	health: 120
-	spawn_egg: "#0F172A #38BDF8"
-
-# 2. Standalone spawn egg for any modded or vanilla entity
-define item scp_173_spawn_egg:
-	name: "SCP-173 Spawn Egg"
-	type: spawn_egg
-	spawn_entity: "unionmc_scprp:scp_173"
-	egg_colors: "#FFFF00 #996600"`
-    },
-    since: "1.2.0", related: ["define-entity", "struct-define-item", "eff-geo-entity"]
-  },
-  {
-    id: "struct-item-hold", category: "structures",
-    name: {
-      ru: "Зажатие ПКМ предметом: Ваниль + GeckoLib + PlayerAnimator и флаги вида",
-      en: "RMB Item Hold: Vanilla + GeckoLib + PlayerAnimator & Perspective Flags"
-    },
-    syntax: [
-      "define item <id>:\n\thold: true\n\tuse_animation: none | bow | crossbow | spyglass | spear | block | toot_horn | brush | eat | drink\n\tuse_duration: <ticks>\n\thold_geo_animation: \"<clip>\"\n\thold_geo_view: first_person | third_person | all\n\thold_player_animation: \"<ns:emote>\"\n\thold_player_view: third_person | first_person | all\n\trelease_geo_animation: \"<clip>\"\n\trelease_player_animation: \"<ns:emote>\""
-    ],
-    desc: {
       ru: "Позволяет любому обычному или 3D-предмету переходить в режим удержания при зажатии ПКМ (`hold: true`) и **одновременно комбинировать сразу несколько систем анимации с раздельными флагами перспективы**:\n• **Ванильная поза (`use_animation:`)** — `bow` (натяжение двумя руками), `spyglass` (поднесение к глазу — рация/бинокль/планшет), `block` (щит), `spear` (замах), `crossbow`, `toot_horn`, `brush`, `none` (без ванильного наклона руки, чтобы не мешать кастомной 3D-анимации!).\n• **Двойной режим 1-го и 3-го лица (GeckoLib + PlayerAnimator одновременно!)**: например, сам игрок видит плавную 3D-анимацию оружия/планшета от первого лица (`hold_geo_animation: \"aim\"` + `hold_geo_view: first_person`), а все остальные игроки со стороны видят красивую стойку рук и корпуса через **PlayerAnimator** (`hold_player_animation: \"gecko:rifle_aim\"` + `hold_player_view: third_person`) — или наоборот (`hold_player_view: first_person` / `all`)!\n• **Авто-отпускание (`release_*`)**: при отпускании ПКМ цикл удержания автоматически останавливается и (если задано) проигрывается клип выстрела/уборки (`release_geo_animation:` / `release_player_animation:`).",
       en: "Enables continuous right-click hold (`hold: true`) on any 2D or 3D item and lets you **combine Vanilla poses, GeckoLib item animations, and PlayerAnimator body animations simultaneously with independent perspective flags**:\n• **Vanilla Pose (`use_animation:`)** — `bow`, `spyglass` (radio/binoculars/tablet), `block` (riot shield), `spear`, `crossbow`, `toot_horn`, `brush`, or `none` (clean hand transform for custom 3D animations).\n• **Simultaneous Split-Perspective (GeckoLib + PlayerAnimator)**: e.g. the holder sees a crisp 1st-person GeckoLib weapon/tablet animation (`hold_geo_animation: \"aim\"` + `hold_geo_view: first_person`) while nearby players see a full-body **PlayerAnimator** stance in 3rd-person (`hold_player_animation: \"gecko:rifle_aim\"` + `hold_player_view: third_person`), or `first_person` / `all`!\n• **Release Clips (`release_*`)**: releasing RMB automatically stops hold loops and optionally plays `release_geo_animation:` / `release_player_animation:`."
     },
@@ -7431,17 +7380,17 @@ command /craftkey:
   },
   {
     id: "vanilla-ui-replace", category: "screen",
-    name: { ru: "Замена ванильных меню (ESC, Чат, TAB) и open vanilla", en: "Vanilla UI Replacement (ESC, Chat, TAB) & open vanilla" },
+    name: { ru: "Замена ванильных меню, HUD и open vanilla (v1.4.0)", en: "Vanilla Menu & HUD Replacement + open vanilla (v1.4.0)" },
     syntax: [
-      "on open pause:   |   on open chat:   |   on open inventory:   |   on open tab:",
+      "on open <pause|chat|inventory|death|stats|social|sleep|advancements|options|controls|video|sound|language|resource_packs|chest|crafting|furnace|anvil|villager|tab>:",
       "on close tab:   |   on tab close:",
-      "open vanilla <pause|options|controls|video|sound|chat|inventory|advancements|disconnect> [for <target>]",
-      "button \"Options\" ... run \"vanilla:options\"   |   run \"vanilla:disconnect\"",
-      "hide vanilla tab|player_list|chat [for <target>]"
+      "open vanilla <pause|options|controls|video|sound|language|resource_packs|skin_customization|chat_settings|accessibility|stats|social|advancements|chat|inventory|lan|respawn|disconnect> [for <target>]",
+      "button \"Respawn\" ... run \"vanilla:respawn\"   |   run \"vanilla:options\"   |   run \"vanilla:disconnect\"",
+      "hide vanilla <hotbar|vitals|bossbar|scoreboard|crosshair|debug|tab|chat|resource_overlay|portal|vignette|sleep_fade|spyglass|helmet|frostbite|all> [for <target>]"
     ],
     desc: {
-      ru: "Полная замена ванильных интерфейсов Minecraft на собственные экраны и HUD (**v1.3.3**):\n• **ESC (пауза):** `on open pause:` + `cancel event` открывает ваше меню паузы. Кнопки `run \"vanilla:options\"`, `run \"vanilla:controls\"`, `run \"vanilla:video\"`, `run \"vanilla:sound\"`, `run \"vanilla:disconnect\"` (или серверный эффект `open vanilla options for player`) открывают нужные ванильные подменю напрямую, обходя перехват.\n• **Чат (T / `/`):** `on open chat:` + `cancel event` открывает кастомный чат с `input` и отправкой через `make player say <expr>` (поддерживает и `/команды`), а `hide vanilla chat` скрывает ванильную ленту чата.\n• **TAB (список игроков):** `on open tab:` + `cancel event` скрывает ванильный TAB и показывает ваш HUD; `on close tab:` убирает его при отпускании клавиши.\n• **Studio GUI/HUD Editor:** в панели палитры есть переключатель **Замена: Нет / ESC / Chat / Inv / TAB** и кнопка **+ Шаблон**, создающая готовый макет с нужной обёрткой `on open ...: cancel event`.",
-      en: "Replace Minecraft's built-in screens and overlays with your own custom GUIs and HUDs (**v1.3.3**):\n• **ESC Pause Menu:** `on open pause:` + `cancel event` opens your custom pause screen. Buttons using `run \"vanilla:options\"`, `run \"vanilla:controls\"`, `run \"vanilla:video\"`, `run \"vanilla:sound\"`, `run \"vanilla:disconnect\"` (or the effect `open vanilla options for player`) open vanilla sub-screens cleanly while bypassing interception.\n• **Chat (T / `/`):** `on open chat:` + `cancel event` opens a custom chat screen with an `input` box and `make player say <expr>` (also executes `/commands`), while `hide vanilla chat` hides the default chat overlay.\n• **TAB Player List:** `on open tab:` + `cancel event` suppresses the vanilla TAB list and creates your custom HUD; `on close tab:` removes it on key release.\n• **Studio GUI/HUD Editor:** the Palette panel includes a **Replace: None / ESC / Chat / Inv / TAB** toggle and a **+ Preset** button that generates a ready-to-edit replacement template."
+      ru: "Глобальная система полной замены ванильных меню **и HUD-оверлеев** Minecraft на собственные экраны и интерфейсы (**v1.3.3**, значительно расширено в **v1.4.0**):\n• **Системные меню и экраны (`on open <menu>:` + `cancel event`):** `pause` (ESC), `chat` (T / `/`), `inventory` (E — включая `creative_inventory`), `death` (экран смерти с кнопкой `run \"vanilla:respawn\"` и эффектом `open vanilla respawn for player`), `advancements` (L), `stats`, `social` (P), `sleep` (кровать), `options`, `controls`, `video`, `sound`, `language`, `resource_packs`, `skin_customization`, `chat_settings`, `command_block`, `book`, `sign`.\n• **Контейнеры:** `chest` (включая `ender_chest`), `crafting`, `furnace` (включая `blast_furnace`, `smoker`), `anvil`, `enchanting`, `brewing`, `villager`, `barrel`, `shulker`, `hopper`, `dispenser`, `dropper`, `lectern`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`, `horse`, `beacon`.\n• **Ванильные HUD-оверлеи (`hide vanilla <part>` + `create hud`):** `tab` (`on open tab:` / `on close tab:`), `hotbar`, `vitals` (HP+Еда+Броня+Воздух+Опыт одной командой), `bossbar`, `scoreboard`, `crosshair`, `debug` (F3), `chat`, `resource_overlay` (встроенная карточка загрузки ресурсов), `portal`, `vignette`, `sleep_fade`, `spyglass`, `helmet`, `frostbite`.\n• **Studio GUI/HUD Editor (v1.4.0):** в верхнем тулбаре доступна кнопка-выбор **Замена ванильного UI** с 2-колоночным окном: **14 ванильных меню (GUI)** слева и **8 ванильных HUD (включая Экран загрузки и F3)** справа — клик привязывает текущий экран/HUD, а кнопка **`[+]`** мгновенно генерирует готовый шаблон с правильной обёрткой (`on open ...: cancel event`, `hide vanilla ...`, `on resource download/reload`).",
+      en: "Global system for replacing Minecraft's built-in **GUI menus AND HUD overlays** with your own custom screens and HUDs (**v1.3.3**, massively expanded in **v1.4.0**):\n• **System Menus & Screens (`on open <menu>:` + `cancel event`):** `pause` (ESC), `chat` (T / `/`), `inventory` (E — also matches `creative_inventory`), `death` (custom death screen with `run \"vanilla:respawn\"` & `open vanilla respawn for player`), `advancements` (L), `stats`, `social` (P), `sleep` (bed screen), `options`, `controls`, `video`, `sound`, `language`, `resource_packs`, `skin_customization`, `chat_settings`, `command_block`, `book`, `sign`.\n• **Containers:** `chest` (also `ender_chest`), `crafting`, `furnace` (also `blast_furnace`, `smoker`), `anvil`, `enchanting`, `brewing`, `villager`, `barrel`, `shulker`, `hopper`, `dispenser`, `dropper`, `lectern`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`, `horse`, `beacon`.\n• **Vanilla HUD Overlays (`hide vanilla <part>` + `create hud`):** `tab` (`on open tab:` / `on close tab:`), `hotbar`, `vitals` (HP+Food+Armor+Air+XP shorthand), `bossbar`, `scoreboard`, `crosshair`, `debug` (F3), `chat`, `resource_overlay` (built-in resource download card), `portal`, `vignette`, `sleep_fade`, `spyglass`, `helmet`, `frostbite`.\n• **Studio GUI/HUD Editor (v1.4.0):** the toolbar includes a 2-column **Vanilla UI & HUD Replacement Picker** with **14 Vanilla GUI Menus** on the left and **8 Vanilla HUD Overlays (including Loading Screen & F3 Debug)** on the right — click any row to bind the current screen/HUD, or click **`[+]`** to generate a complete preset with proper `on open`, `hide vanilla`, or `on resource download/reload` wrappers."
     },
     example: {
       ru: `# 1. Кастомный чат на клавишу T с отправкой сообщений и команд
@@ -8206,6 +8155,56 @@ command /intro:
 		send "&aStarting intro!" to player`
     },
     since: "1.3.9", related: ["event-resource-download-reload", "expr-resource-download-reload"]
+  },
+  {
+    id: "vanilla-ui-hud-v140", category: "hud",
+    name: {
+      ru: "Замена экрана смерти, F3, Vitals, Loading Overlay и 22 цели в Studio",
+      en: "Death Screen, F3, Vitals, Loading Overlay & 22 Studio Replacement Targets"
+    },
+    syntax: [
+      "on open death:  |  on open stats:  |  on open social:  |  on open sleep:",
+      "open vanilla <respawn|language|resource_packs|skin_customization|chat_settings|stats|social|lan> [for <target>]",
+      "hide vanilla <vitals|debug|resource_overlay|portal|vignette|sleep_fade|spyglass|helmet|frostbite> [for <target>]",
+      "box fullscreen color #FF050811 gradient #FF0C1628 layer 100 design nanovg"
+    ],
+    desc: {
+      ru: "Расширение глобальной системы замены ванильного UI в **v1.4.0** для **GUI-меню и HUD-оверлеев** + встроенный пример `-loading_screens.sc`:\n• **Новые перехватываемые экраны:** `death` (кастомный экран смерти с кнопкой `run \"vanilla:respawn\"` или эффектом `open vanilla respawn for player`), `stats`, `social`, `sleep`, `controls`, `video`, `sound`, `language`, `resource_packs`, `skin_customization`, `chat_settings`, `command_block`, `lectern`, `dispenser`, `dropper`, `ender_chest`, `blast_furnace`, `smoker`, `creative_inventory`.\n• **Новые скрываемые HUD-оверлеи:** `vitals` (HP + Еда + Броня + Воздух + Опыт разом), `debug` (F3), `resource_overlay` (встроенная карточка прогресса загрузки ScriptCraft), `portal`, `vignette`, `sleep_fade`, `spyglass`, `helmet`, `frostbite`.\n• **Studio GUI/HUD Editor:** 2-колоночный выбор замены (**14 ванильных меню** + **8 ванильных HUD**) с генерацией готовых шаблонов `[+]` и поддержкой `box fullscreen` прямо на холсте.\n• **По умолчанию в моде:** добавлен выключенный скрипт `scripts/-loading_screens.sc` (`/sc enable loading_screens`) — готовые полноэкранные экраны загрузки и перезагрузки ресурсов поверх красного экрана Mojang (`layer 100..104`).",
+      en: "Expanded global vanilla UI replacement in **v1.4.0** covering both **GUI menus and HUD overlays**, plus the bundled `-loading_screens.sc` example:\n• **New interceptable screens:** `death` (custom death screen with `run \"vanilla:respawn\"` or `open vanilla respawn for player`), `stats`, `social`, `sleep`, `controls`, `video`, `sound`, `language`, `resource_packs`, `skin_customization`, `chat_settings`, `command_block`, `lectern`, `dispenser`, `dropper`, `ender_chest`, `blast_furnace`, `smoker`, `creative_inventory`.\n• **New hideable HUD overlays:** `vitals` (HP + Food + Armor + Air + XP shorthand), `debug` (F3), `resource_overlay` (ScriptCraft's built-in resource download card), `portal`, `vignette`, `sleep_fade`, `spyglass`, `helmet`, `frostbite`.\n• **Studio GUI/HUD Editor:** 2-column Vanilla UI & HUD Replacement picker (**14 GUI menus** + **8 HUD overlays**) with 1-click `[+]` preset templates and native `box fullscreen` support.\n• **Bundled example:** disabled-by-default `scripts/-loading_screens.sc` (`/sc enable loading_screens`) providing custom resource download and Minecraft reload screens drawn above Mojang's LoadingOverlay (`layer 100..104`)."
+    },
+    example: {
+      ru: `# 1. Кастомный экран смерти с мгновенным возрождением
+on open death:
+	cancel event
+	open screen "Вы погибли" to player:
+		box fullscreen color #BB1A050A layer 0 design nanovg
+		box at 0 0 size 240x132 anchor center color #EB11090E border #EF4444 radius 10 shadow layer 1 design nanovg
+		text "&#F87171&lВЫ ПОГИБЛИ" at 0 -36 anchor center shadow scale 1.4 layer 2
+		button "Возродиться" at 0 4 size 164x22 anchor center bg #DC2626 radius 5 run "vanilla:respawn" layer 2
+		button "Выйти в меню" at 0 32 size 164x22 anchor center run "vanilla:disconnect" layer 2
+
+# 2. Свой минималистичный HUD вместо F3 и стандартных полосок
+on join:
+	hide vanilla vitals for player
+	hide vanilla debug for player
+	hide vanilla resource_overlay for player`,
+      en: `# 1. Custom Death Screen with instant respawn button
+on open death:
+	cancel event
+	open screen "You Died" to player:
+		box fullscreen color #BB1A050A layer 0 design nanovg
+		box at 0 0 size 240x132 anchor center color #EB11090E border #EF4444 radius 10 shadow layer 1 design nanovg
+		text "&#F87171&lYOU DIED" at 0 -36 anchor center shadow scale 1.4 layer 2
+		button "Respawn" at 0 4 size 164x22 anchor center bg #DC2626 radius 5 run "vanilla:respawn" layer 2
+		button "Title Screen" at 0 32 size 164x22 anchor center run "vanilla:disconnect" layer 2
+
+# 2. Minimal custom HUD replacing vitals, F3 debug, and default download card
+on join:
+	hide vanilla vitals for player
+	hide vanilla debug for player
+	hide vanilla resource_overlay for player`
+    },
+    since: "1.4.0", related: ["vanilla-ui-replace", "hud-vanilla", "event-open", "event-resource-download-reload"]
   }
   ]
 };

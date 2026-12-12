@@ -127,6 +127,68 @@ public final class StudioGuiEditor {
     private static int rmPvRowX, rmPvRowY, rmPvRowW, rmPvRowH;
     private static final List<HitBtn> rowModalHits = new ArrayList<>();
 
+    // Плавающий выборщик замены ванильных меню (GUI) и HUD-ов (v1.4.0)
+    private static boolean vanillaPickerOpen = false;
+    private static int vpX, vpY, vpW, vpH;
+    private static final List<HitBtn> vanillaPickerHits = new ArrayList<>();
+
+    private record VanillaTargetSpec(String id, String ru, String en, boolean isHud, String hidePart) {
+    }
+
+    private static final VanillaTargetSpec[] VANILLA_MENU_TARGETS = {
+            new VanillaTargetSpec("pause", "ESC / Пауза", "ESC / Pause", false, ""),
+            new VanillaTargetSpec("chat", "Чат (T)", "Chat (T)", false, ""),
+            new VanillaTargetSpec("inventory", "Инвентарь (E)", "Inventory (E)", false, ""),
+            new VanillaTargetSpec("death", "Экран смерти", "Death Screen", false, ""),
+            new VanillaTargetSpec("advancements", "Достижения (L)", "Advancements", false, ""),
+            new VanillaTargetSpec("stats", "Статистика", "Statistics", false, ""),
+            new VanillaTargetSpec("options", "Настройки", "Options", false, ""),
+            new VanillaTargetSpec("social", "Соц. меню (P)", "Social (P)", false, ""),
+            new VanillaTargetSpec("chest", "Сундук", "Chest", false, ""),
+            new VanillaTargetSpec("crafting", "Верстак", "Crafting", false, ""),
+            new VanillaTargetSpec("villager", "Торговец", "Villager", false, ""),
+            new VanillaTargetSpec("book", "Книга", "Book", false, ""),
+            new VanillaTargetSpec("sign", "Табличка", "Sign", false, ""),
+            new VanillaTargetSpec("sleep", "Кровать", "Bed / Sleep", false, "")
+    };
+
+    private static final VanillaTargetSpec[] VANILLA_HUD_TARGETS = {
+            new VanillaTargetSpec("tab", "TAB список", "TAB List", true, ""),
+            new VanillaTargetSpec("hud_hotbar", "Хотбар", "Hotbar", true, "hotbar"),
+            new VanillaTargetSpec("hud_vitals", "HP / Голод / XP", "Vitals HUD", true, "vitals"),
+            new VanillaTargetSpec("hud_bossbar", "Боссбар", "Bossbar", true, "bossbar"),
+            new VanillaTargetSpec("hud_scoreboard", "Скорборд", "Scoreboard", true, "scoreboard"),
+            new VanillaTargetSpec("hud_crosshair", "Прицел", "Crosshair", true, "crosshair"),
+            new VanillaTargetSpec("hud_debug", "F3 Отладка", "F3 Debug", true, "debug"),
+            new VanillaTargetSpec("hud_loading", "Загрузка рес.", "Loading Screen", true, "resource_overlay")
+    };
+
+    private static boolean isVanillaHudTarget(String id) {
+        if (id == null || id.isEmpty()) return false;
+        for (VanillaTargetSpec s : VANILLA_HUD_TARGETS) {
+            if (s.id.equals(id)) return true;
+        }
+        return false;
+    }
+
+    private static String vanillaHidePartFor(String id) {
+        for (VanillaTargetSpec s : VANILLA_HUD_TARGETS) {
+            if (s.id.equals(id)) return s.hidePart;
+        }
+        return "";
+    }
+
+    private static String vanillaShortLabel(String id) {
+        if (id == null || id.isEmpty()) return tr("Нет", "None");
+        for (VanillaTargetSpec s : VANILLA_MENU_TARGETS) {
+            if (s.id.equals(id)) return tr(s.ru, s.en);
+        }
+        for (VanillaTargetSpec s : VANILLA_HUD_TARGETS) {
+            if (s.id.equals(id)) return tr(s.ru, s.en);
+        }
+        return id;
+    }
+
     private static void writeActiveColorSlot(int argb) {
         if (argb == 0 || activeColorSlot < 0 || activeColorSlot >= COLOR_SLOT_COUNT) return;
         int norm = (argb >>> 24) == 0 ? (argb | 0xFF000000) : argb;
@@ -473,6 +535,7 @@ public final class StudioGuiEditor {
         public int boxRadius = 0;
         public boolean boxHoriz = false;
         public boolean boxBlur = false;
+        public boolean boxFullscreen = false;
 
         // Image / Sprite properties
         public int texW = 0;
@@ -629,6 +692,7 @@ public final class StudioGuiEditor {
             c.boxRadius = boxRadius;
             c.boxHoriz = boxHoriz;
             c.boxBlur = boxBlur;
+            c.boxFullscreen = boxFullscreen;
             c.texW = texW;
             c.texH = texH;
             c.frames = frames;
@@ -1026,6 +1090,7 @@ public final class StudioGuiEditor {
     public static void reloadFromDocument(ScriptDocument doc) {
         parsedDocSnapshot = "";
         dirtyOnCanvas = false;
+        vanillaPickerOpen = false;
         ensureSynced(doc);
     }
 
@@ -1213,11 +1278,32 @@ public final class StudioGuiEditor {
                         String ctxLow = currentTopContext == null ? "" : currentTopContext.toLowerCase(Locale.ROOT).strip();
                         if (ctxLow.startsWith("on open ")) {
                             String mNorm = com.scriptcraft.script.runtime.MenuNames.normalize(ctxLow.substring(8));
-                            if (mNorm.equals("pause") || mNorm.equals("chat") || mNorm.equals("inventory") || mNorm.equals("tab")) {
+                            if (com.scriptcraft.script.runtime.MenuNames.known(mNorm) && !"any".equals(mNorm)) {
                                 block.vanillaReplace = mNorm;
                             }
                         } else if (ctxLow.equals("on tab open") || ctxLow.equals("on tab list open")) {
                             block.vanillaReplace = "tab";
+                        } else if (ctxLow.startsWith("on resource download") || ctxLow.startsWith("on resource reload")) {
+                            block.vanillaReplace = "hud_loading";
+                        } else if (isHud) {
+                            for (int back = Math.max(0, lineIdx - 4); back < lineIdx; back++) {
+                                String bLow = lines.get(back).strip().toLowerCase(Locale.ROOT);
+                                if (bLow.startsWith("hide vanilla ")) {
+                                    String rest = bLow.substring(13).strip();
+                                    String part = rest.contains(" ") ? rest.substring(0, rest.indexOf(' ')) : rest;
+                                    block.vanillaReplace = switch (part) {
+                                        case "hotbar" -> "hud_hotbar";
+                                        case "vitals", "health", "food", "armor", "experience" -> "hud_vitals";
+                                        case "bossbar", "boss_bar" -> "hud_bossbar";
+                                        case "scoreboard" -> "hud_scoreboard";
+                                        case "crosshair" -> "hud_crosshair";
+                                        case "debug", "f3" -> "hud_debug";
+                                        case "resource_overlay", "loading_overlay", "download_overlay" -> "hud_loading";
+                                        default -> block.vanillaReplace;
+                                    };
+                                    break;
+                                }
+                            }
                         }
                         block.headerLine = lineIdx;
                         block.headerIndent = leadingWhitespace(raw);
@@ -1731,7 +1817,7 @@ public final class StudioGuiEditor {
             closeBtn.runAction = "close";
             closeBtn.layer = 2;
             b.nodes.add(closeBtn);
-        } else {
+        } else if ("pause".equals(kind)) {
             // pause (ESC)
             b.isHud = false;
             b.title = "custom_pause";
@@ -1780,6 +1866,262 @@ public final class StudioGuiEditor {
             bQuit.x = 0; bQuit.y = 52; bQuit.w = 156; bQuit.h = 20;
             bQuit.anchor = Anchor.CENTER; bQuit.runAction = "vanilla:disconnect"; bQuit.layer = 2;
             b.nodes.add(bQuit);
+        } else if ("death".equals(kind)) {
+            b.isHud = false;
+            b.title = "custom_death";
+            b.targetClause = "to player";
+            b.contextName = "on open death";
+
+            GuiNode bg = new GuiNode();
+            bg.kind = "box"; bg.id = "death_bg";
+            bg.x = 0; bg.y = 0; bg.w = 246; bg.h = 148; bg.anchor = Anchor.CENTER;
+            bg.color = 0xEE180B10; bg.colorSet = true; bg.boxGrad = 0xEE2B1018;
+            bg.boxBorder = 0xFFEF4444; bg.boxBorderW = 1; bg.boxRadius = 10; bg.shadow = true; bg.boxBlur = true; bg.layer = 0;
+            b.nodes.add(bg);
+
+            GuiNode hdr = new GuiNode();
+            hdr.kind = "text"; hdr.id = "death_title";
+            hdr.text = "&#F87171&l" + tr("ВЫ ПОГИБЛИ", "YOU DIED");
+            hdr.x = 0; hdr.y = -46; hdr.anchor = Anchor.CENTER; hdr.scale = 1.4; hdr.shadow = true; hdr.layer = 2;
+            b.nodes.add(hdr);
+
+            GuiNode sub = new GuiNode();
+            sub.kind = "text"; sub.id = "death_sub";
+            sub.text = "&7" + tr("Игрок %player% выведен из строя", "Player %player% was eliminated");
+            sub.x = 0; sub.y = -20; sub.anchor = Anchor.CENTER; sub.shadow = true; sub.layer = 2;
+            b.nodes.add(sub);
+
+            GuiNode bResp = new GuiNode();
+            bResp.kind = "button"; bResp.id = "death_respawn";
+            bResp.text = "&a&l" + tr("Возродиться", "Respawn");
+            bResp.x = 0; bResp.y = 14; bResp.w = 166; bResp.h = 22;
+            bResp.anchor = Anchor.CENTER; bResp.runAction = "vanilla:respawn"; bResp.layer = 2;
+            b.nodes.add(bResp);
+
+            GuiNode bLeave = new GuiNode();
+            bLeave.kind = "button"; bLeave.id = "death_quit";
+            bLeave.text = "&c" + tr("Выйти в меню", "Title Screen");
+            bLeave.x = 0; bLeave.y = 44; bLeave.w = 166; bLeave.h = 20;
+            bLeave.anchor = Anchor.CENTER; bLeave.runAction = "vanilla:disconnect"; bLeave.layer = 2;
+            b.nodes.add(bLeave);
+        } else if ("hud_hotbar".equals(kind)) {
+            b.isHud = true;
+            b.title = "custom_hotbar";
+            b.targetClause = "for player";
+            b.contextName = "on join or load";
+
+            GuiNode bg = new GuiNode();
+            bg.kind = "box"; bg.id = "hb_bg";
+            bg.x = 0; bg.y = -8; bg.w = 212; bg.h = 34; bg.anchor = Anchor.BOTTOM;
+            bg.color = 0xDD0B1220; bg.colorSet = true; bg.boxBorder = 0xFF38BDF8; bg.boxBorderW = 1; bg.boxRadius = 8; bg.shadow = true; bg.layer = 0;
+            b.nodes.add(bg);
+
+            GuiNode hb = new GuiNode();
+            hb.kind = "hotbar"; hb.id = "hb_slots";
+            hb.x = 0; hb.y = -13; hb.anchor = Anchor.BOTTOM; hb.color = 0xFF38BDF8; hb.layer = 2;
+            b.nodes.add(hb);
+        } else if ("hud_vitals".equals(kind)) {
+            b.isHud = true;
+            b.title = "custom_vitals";
+            b.targetClause = "for player";
+            b.contextName = "on join or load";
+
+            GuiNode bg = new GuiNode();
+            bg.kind = "box"; bg.id = "vit_bg";
+            bg.x = 12; bg.y = -12; bg.w = 158; bg.h = 56; bg.anchor = Anchor.BOTTOM_LEFT;
+            bg.color = 0xDD0B1220; bg.colorSet = true; bg.boxBorder = 0xFF334155; bg.boxBorderW = 1; bg.boxRadius = 7; bg.shadow = true; bg.layer = 0;
+            b.nodes.add(bg);
+
+            GuiNode hp = new GuiNode();
+            hp.kind = "bar"; hp.id = "vit_hp"; hp.barValue = "health"; hp.barMax = "max_health";
+            hp.x = 20; hp.y = -50; hp.w = 142; hp.h = 10; hp.anchor = Anchor.BOTTOM_LEFT;
+            hp.color = 0xFFEF4444; hp.barBgColor = 0xCC1E1015; hp.barSmooth = true; hp.barTrail = true; hp.text = "HP %value%/%max%"; hp.shadow = true; hp.layer = 2;
+            b.nodes.add(hp);
+
+            GuiNode food = new GuiNode();
+            food.kind = "bar"; food.id = "vit_food"; food.barValue = "food"; food.barMax = "20";
+            food.x = 20; food.y = -34; food.w = 142; food.h = 8; food.anchor = Anchor.BOTTOM_LEFT;
+            food.color = 0xFFF59E0B; food.barBgColor = 0xCC1E180E; food.barSmooth = true; food.layer = 2;
+            b.nodes.add(food);
+
+            GuiNode xp = new GuiNode();
+            xp.kind = "bar"; xp.id = "vit_xp"; xp.barValue = "xp"; xp.barMax = "1";
+            xp.x = 20; xp.y = -20; xp.w = 142; xp.h = 6; xp.anchor = Anchor.BOTTOM_LEFT;
+            xp.color = 0xFF22C55E; xp.barBgColor = 0xCC0C1D13; xp.barSmooth = true; xp.layer = 2;
+            b.nodes.add(xp);
+        } else if ("hud_bossbar".equals(kind)) {
+            b.isHud = true;
+            b.title = "custom_bossbar";
+            b.targetClause = "for player";
+            b.contextName = "on join or load";
+
+            GuiNode bg = new GuiNode();
+            bg.kind = "box"; bg.id = "bb_bg";
+            bg.x = 0; bg.y = 8; bg.w = 240; bg.h = 30; bg.anchor = Anchor.TOP;
+            bg.color = 0xDD140B1C; bg.colorSet = true; bg.boxBorder = 0xFFA855F7; bg.boxBorderW = 1; bg.boxRadius = 7; bg.shadow = true; bg.layer = 0;
+            b.nodes.add(bg);
+
+            GuiNode t = new GuiNode();
+            t.kind = "text"; t.id = "bb_title"; t.text = "&#E879F9&l" + tr("БОСС СЕКТОРА", "SECTOR BOSS");
+            t.x = 0; t.y = 12; t.anchor = Anchor.TOP; t.shadow = true; t.layer = 2;
+            b.nodes.add(t);
+
+            GuiNode bar = new GuiNode();
+            bar.kind = "bar"; bar.id = "bb_bar"; bar.barValue = "75"; bar.barMax = "100";
+            bar.x = 0; bar.y = 25; bar.w = 216; bar.h = 8; bar.anchor = Anchor.TOP;
+            bar.color = 0xFFC084FC; bar.barBgColor = 0xCC1E1028; bar.barSmooth = true; bar.barTrail = true; bar.layer = 2;
+            b.nodes.add(bar);
+        } else if ("hud_scoreboard".equals(kind)) {
+            b.isHud = true;
+            b.title = "custom_scoreboard";
+            b.targetClause = "for player";
+            b.contextName = "on join or load";
+
+            GuiNode bg = new GuiNode();
+            bg.kind = "box"; bg.id = "sb_bg";
+            bg.x = -10; bg.y = 0; bg.w = 138; bg.h = 98; bg.anchor = Anchor.RIGHT;
+            bg.color = 0xD80B1220; bg.colorSet = true; bg.boxBorder = 0xFF38BDF8; bg.boxBorderW = 1; bg.boxRadius = 7; bg.shadow = true; bg.layer = 0;
+            b.nodes.add(bg);
+
+            GuiNode hdr = new GuiNode();
+            hdr.kind = "text"; hdr.id = "sb_hdr"; hdr.text = "&#38BDF8&lSERVER INFO";
+            hdr.x = -79; hdr.y = -38; hdr.anchor = Anchor.RIGHT; hdr.shadow = true; hdr.layer = 2;
+            b.nodes.add(hdr);
+
+            GuiNode l1 = new GuiNode();
+            l1.kind = "text"; l1.id = "sb_l1"; l1.text = "&7" + tr("Игрок: ", "Player: ") + "&f%player%";
+            l1.x = -140; l1.y = -18; l1.anchor = Anchor.RIGHT; l1.shadow = true; l1.layer = 2;
+            b.nodes.add(l1);
+
+            GuiNode l2 = new GuiNode();
+            l2.kind = "text"; l2.id = "sb_l2"; l2.text = "&7" + tr("Онлайн: ", "Online: ") + "&a%online%";
+            l2.x = -140; l2.y = -2; l2.anchor = Anchor.RIGHT; l2.shadow = true; l2.layer = 2;
+            b.nodes.add(l2);
+
+            GuiNode l3 = new GuiNode();
+            l3.kind = "text"; l3.id = "sb_l3"; l3.text = "&7FPS / Ping: &e%fps% &7/ &b%ping%ms";
+            l3.x = -140; l3.y = 16; l3.anchor = Anchor.RIGHT; l3.shadow = true; l3.layer = 2;
+            b.nodes.add(l3);
+        } else if ("hud_crosshair".equals(kind)) {
+            b.isHud = true;
+            b.title = "custom_crosshair";
+            b.targetClause = "for player";
+            b.contextName = "on join or load";
+
+            GuiNode dot = new GuiNode();
+            dot.kind = "box"; dot.id = "xh_dot";
+            dot.x = 0; dot.y = 0; dot.w = 3; dot.h = 3; dot.anchor = Anchor.CENTER;
+            dot.color = 0xFF38BDF8; dot.colorSet = true; dot.boxRadius = 1; dot.layer = 2;
+            b.nodes.add(dot);
+
+            GuiNode lBar = new GuiNode();
+            lBar.kind = "box"; lBar.id = "xh_l"; lBar.x = -7; lBar.y = 0; lBar.w = 5; lBar.h = 1; lBar.anchor = Anchor.CENTER;
+            lBar.color = 0xDDFFFFFF; lBar.colorSet = true; lBar.layer = 2; b.nodes.add(lBar);
+
+            GuiNode rBar = new GuiNode();
+            rBar.kind = "box"; rBar.id = "xh_r"; rBar.x = 7; rBar.y = 0; rBar.w = 5; rBar.h = 1; rBar.anchor = Anchor.CENTER;
+            rBar.color = 0xDDFFFFFF; rBar.colorSet = true; rBar.layer = 2; b.nodes.add(rBar);
+        } else if ("hud_debug".equals(kind)) {
+            b.isHud = true;
+            b.title = "custom_debug";
+            b.targetClause = "for player";
+            b.contextName = "on join or load";
+
+            GuiNode bg = new GuiNode();
+            bg.kind = "box"; bg.id = "dbg_bg";
+            bg.x = 8; bg.y = 8; bg.w = 186; bg.h = 44; bg.anchor = Anchor.TOP_LEFT;
+            bg.color = 0xCC0B1220; bg.colorSet = true; bg.boxBorder = 0xFF38BDF8; bg.boxBorderW = 1; bg.boxRadius = 6; bg.layer = 0;
+            b.nodes.add(bg);
+
+            GuiNode l1 = new GuiNode();
+            l1.kind = "text"; l1.id = "dbg_l1"; l1.text = "&#38BDF8&lFPS: &f%fps%  &#64748B|  &#4ADE80Ping: &f%ping%ms";
+            l1.x = 16; l1.y = 14; l1.anchor = Anchor.TOP_LEFT; l1.shadow = true; l1.layer = 2;
+            b.nodes.add(l1);
+
+            GuiNode l2 = new GuiNode();
+            l2.kind = "text"; l2.id = "dbg_l2"; l2.text = "&7XYZ: &f%client_x%, %client_y%, %client_z%  &7(%compass_dir%)";
+            l2.x = 16; l2.y = 28; l2.anchor = Anchor.TOP_LEFT; l2.shadow = true; l2.layer = 2;
+            b.nodes.add(l2);
+
+            GuiNode l3 = new GuiNode();
+            l3.kind = "text"; l3.id = "dbg_l3"; l3.text = "&7Biome: &e%biome%  &7Time: &f%time_hhmm%";
+            l3.x = 16; l3.y = 40; l3.anchor = Anchor.TOP_LEFT; l3.shadow = true; l3.layer = 2;
+            b.nodes.add(l3);
+        } else if ("hud_loading".equals(kind)) {
+            b.isHud = true;
+            b.title = "custom_loading";
+            b.targetClause = "for player";
+            b.contextName = "on resource download start";
+            b.exitAnim = "fade_out";
+
+            GuiNode fs = new GuiNode();
+            fs.kind = "box"; fs.id = "load_bg"; fs.boxFullscreen = true;
+            fs.x = 0; fs.y = 0; fs.w = 420; fs.h = 240; fs.anchor = Anchor.CENTER;
+            fs.color = 0xFF060A13; fs.colorSet = true; fs.boxGrad = 0xFF0E1729; fs.layer = 100;
+            b.nodes.add(fs);
+
+            GuiNode card = new GuiNode();
+            card.kind = "box"; card.id = "load_card";
+            card.x = 0; card.y = 0; card.w = 290; card.h = 116; card.anchor = Anchor.CENTER;
+            card.color = 0xEC0B1220; card.colorSet = true; card.boxGrad = 0xEC142038;
+            card.boxBorder = 0xFF38BDF8; card.boxBorderW = 1; card.boxRadius = 10; card.shadow = true; card.layer = 101;
+            b.nodes.add(card);
+
+            GuiNode title = new GuiNode();
+            title.kind = "text"; title.id = "load_title";
+            title.text = "&#38BDF8&l" + tr("ЗАГРУЗКА РЕСУРСОВ", "LOADING RESOURCES");
+            title.x = 0; title.y = -34; title.anchor = Anchor.CENTER; title.shadow = true; title.layer = 102;
+            b.nodes.add(title);
+
+            GuiNode pct = new GuiNode();
+            pct.kind = "text"; pct.id = "load_pct";
+            pct.text = "&f&l%client_loading_percent%%";
+            pct.x = 0; pct.y = -12; pct.anchor = Anchor.CENTER; pct.shadow = true; pct.layer = 102;
+            b.nodes.add(pct);
+
+            GuiNode bar = new GuiNode();
+            bar.kind = "bar"; bar.id = "load_bar"; bar.barValue = "client_loading_percent"; bar.barMax = "100";
+            bar.x = 0; bar.y = 12; bar.w = 240; bar.h = 10; bar.anchor = Anchor.CENTER;
+            bar.color = 0xFF38BDF8; bar.barBgColor = 0xCC070C17; bar.barSmooth = true; bar.layer = 102;
+            b.nodes.add(bar);
+
+            GuiNode sub = new GuiNode();
+            sub.kind = "text"; sub.id = "load_sub";
+            sub.text = "&7%client_download_file_name%";
+            sub.x = 0; sub.y = 34; sub.anchor = Anchor.CENTER; sub.shadow = true; sub.layer = 102;
+            b.nodes.add(sub);
+        } else {
+            // Универсальный шаблон для любого другого ванильного меню (advancements, stats, options, social, chest, crafting, villager, book, sign, sleep...)
+            b.isHud = false;
+            b.title = "custom_" + kind;
+            b.targetClause = "to player";
+            b.contextName = "on open " + kind;
+
+            GuiNode bg = new GuiNode();
+            bg.kind = "box"; bg.id = kind + "_bg";
+            bg.x = 0; bg.y = 0; bg.w = 250; bg.h = 156; bg.anchor = Anchor.CENTER;
+            bg.color = 0xEB0B1220; bg.colorSet = true; bg.boxGrad = 0xEB142038;
+            bg.boxBorder = 0xFF38BDF8; bg.boxBorderW = 1; bg.boxRadius = 8; bg.shadow = true; bg.boxBlur = true; bg.layer = 0;
+            b.nodes.add(bg);
+
+            GuiNode hdr = new GuiNode();
+            hdr.kind = "text"; hdr.id = kind + "_title";
+            hdr.text = "&#38BDF8&l✦ " + vanillaShortLabel(kind).toUpperCase(Locale.ROOT) + " ✦";
+            hdr.x = 0; hdr.y = -58; hdr.anchor = Anchor.CENTER; hdr.shadow = true; hdr.layer = 2;
+            b.nodes.add(hdr);
+
+            GuiNode info = new GuiNode();
+            info.kind = "text"; info.id = kind + "_info";
+            info.text = "&7" + tr("Кастомная замена ванильного меню: ", "Custom replacement for vanilla menu: ") + "&e" + kind;
+            info.x = 0; info.y = -12; info.anchor = Anchor.CENTER; info.shadow = true; info.layer = 2;
+            b.nodes.add(info);
+
+            GuiNode closeBtn = new GuiNode();
+            closeBtn.kind = "button"; closeBtn.id = kind + "_close";
+            closeBtn.text = tr("Закрыть", "Close");
+            closeBtn.x = 0; closeBtn.y = 50; closeBtn.w = 110; closeBtn.h = 20;
+            closeBtn.anchor = Anchor.CENTER; closeBtn.runAction = "close"; closeBtn.layer = 2;
+            b.nodes.add(closeBtn);
         }
 
         screens.add(b);
@@ -1974,6 +2316,14 @@ public final class StudioGuiEditor {
                         }
                     }
                 }
+                case "hotbar" -> {
+                    n.kind = "hotbar";
+                    n.w = 180;
+                    n.h = 20;
+                    n.anchor = Anchor.BOTTOM;
+                    n.color = 0xFF38BDF8;
+                    idx = 1;
+                }
                 case "bar", "progress" -> {
                     n.kind = "bar";
                     n.w = 80;
@@ -2139,6 +2489,10 @@ public final class StudioGuiEditor {
                     case "blur" -> {
                         n.boxBlur = true;
                         n.styleChanged = true;
+                        idx++;
+                    }
+                    case "fullscreen", "fill_screen", "fill-screen" -> {
+                        n.boxFullscreen = true;
                         idx++;
                     }
                     case "smooth" -> {
@@ -3667,9 +4021,13 @@ public final class StudioGuiEditor {
         StringBuilder sb = new StringBuilder();
         switch (n.kind) {
             case "box" -> {
-                sb.append("box at ").append(n.x).append(' ').append(n.y);
-                sb.append(" size ").append(Math.max(1, n.w)).append('x').append(Math.max(1, n.h));
-                sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
+                if (n.boxFullscreen) {
+                    sb.append("box fullscreen");
+                } else {
+                    sb.append("box at ").append(n.x).append(' ').append(n.y);
+                    sb.append(" size ").append(Math.max(1, n.w)).append('x').append(Math.max(1, n.h));
+                    sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
+                }
                 sb.append(" color ").append(formatHexColor(n.color, true));
                 if (n.boxGrad != 0) {
                     sb.append(" gradient ").append(formatHexColor(n.boxGrad, true));
@@ -3757,6 +4115,15 @@ public final class StudioGuiEditor {
                     sb.append(" size ").append(n.w).append('x').append(n.h);
                 }
                 sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
+                if (!n.slotFrame) sb.append(" no frame");
+            }
+            case "hotbar" -> {
+                sb.append("hotbar");
+                sb.append(" at ").append(n.x).append(' ').append(n.y);
+                sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
+                if (n.colorSet || (n.color & 0x00FFFFFF) != 0x00FFFFFF) {
+                    sb.append(" color ").append(formatHexColor(n.color, false));
+                }
                 if (!n.slotFrame) sb.append(" no frame");
             }
             case "input" -> {
@@ -3877,7 +4244,7 @@ public final class StudioGuiEditor {
             }
         }
 
-        if (!"entity".equals(n.kind) && !"player".equals(n.kind) && !"list".equals(n.kind)) {
+        if (!"entity".equals(n.kind) && !"player".equals(n.kind) && !"list".equals(n.kind) && !"hotbar".equals(n.kind)) {
             if (Math.abs(n.scale - 1.0) > 0.001) sb.append(" scale ").append(fmtNum(n.scale));
             if (Math.abs(n.rotation) > 0.01) sb.append(" rotate ").append(fmtNum(n.rotation));
         }
@@ -4031,17 +4398,36 @@ public final class StudioGuiEditor {
                 String ind = block.headerIndent == null || block.headerIndent.isEmpty() ? "\t" : block.headerIndent;
                 if (!block.vanillaReplace.isEmpty()) {
                     String vr = block.vanillaReplace;
-                    String wrapHdr = "on open " + vr + ":";
-                    String extraClose = "tab".equals(vr)
-                            ? "\n\non close tab:\n" + ind + "remove hud \"" + block.title + "\" for player"
-                            : "";
-                    String cmdWrap = prefix + wrapHdr + "\n" + ind + "cancel event\n" + joined + extraClose + "\n";
-                    int startLine = doc.lines.size() + (prefix.isEmpty() ? 0 : 1) + 1;
+                    String cmdWrap;
+                    int startLine;
+                    if ("hud_loading".equals(vr)) {
+                        String hdr = "on resource download start:";
+                        String body = ind + "hide vanilla resource_overlay for player\n" + joined
+                                + "\n\non resource reload start:\n" + ind + "hide vanilla resource_overlay for player\n" + joined
+                                + "\n\non resource reload finish:\n" + ind + "remove hud \"" + block.title + "\" for player";
+                        cmdWrap = prefix + hdr + "\n" + body + "\n";
+                        startLine = doc.lines.size() + (prefix.isEmpty() ? 0 : 1) + 1;
+                        block.contextName = "on resource download start";
+                    } else if (vr.startsWith("hud_")) {
+                        String hidePart = vanillaHidePartFor(vr);
+                        String hdr = "on join or load:";
+                        String hideLine = hidePart.isEmpty() ? "" : (ind + "hide vanilla " + hidePart + " for player\n");
+                        cmdWrap = prefix + hdr + "\n" + hideLine + joined + "\n";
+                        startLine = doc.lines.size() + (prefix.isEmpty() ? 0 : 1) + (hideLine.isEmpty() ? 0 : 1);
+                        block.contextName = "on join or load";
+                    } else {
+                        String wrapHdr = "on open " + vr + ":";
+                        String extraClose = "tab".equals(vr)
+                                ? "\n\non close tab:\n" + ind + "remove hud \"" + block.title + "\" for player"
+                                : "";
+                        cmdWrap = prefix + wrapHdr + "\n" + ind + "cancel event\n" + joined + extraClose + "\n";
+                        startLine = doc.lines.size() + (prefix.isEmpty() ? 0 : 1) + 1;
+                        block.contextName = "on open " + vr;
+                    }
                     doc.insert(cmdWrap);
                     block.headerLine = startLine;
                     block.bodyStartLine = startLine + 1;
                     block.bodyEndLine = startLine + generated.size();
-                    block.contextName = "on open " + vr;
                 } else {
                     String wrapHdr = block.isWorldScreen ? "command /world_panel:" : (block.isHud ? "on join:" : "command /gui_menu:");
                     String cmdWrap = prefix + wrapHdr + "\n" + joined + "\n";
@@ -4099,6 +4485,10 @@ public final class StudioGuiEditor {
         StringBuilder extra = new StringBuilder();
         if (n.scriptDisabled) {
             extra.append("dis1");
+        }
+        if (n.boxFullscreen) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("fs=1");
         }
         if (!"entity".equals(n.kind) && !"player".equals(n.kind) && !"list".equals(n.kind) && Math.abs(n.scale - 1.0) > 0.001) {
             if (!extra.isEmpty()) extra.append(';');
@@ -4272,6 +4662,12 @@ public final class StudioGuiEditor {
             case "slot" -> new SlotElement(layout, n.slotContent,
                     n.slotContent == SlotElement.Content.TEXT ? colorize(n.text) : n.text,
                     n.slotCount, n.slotFrame, packed);
+            case "hotbar" -> {
+                String spec = "__box__:" + Integer.toUnsignedString(0x88111827, 16)
+                        + ":0:" + Integer.toUnsignedString(n.color | 0xFF000000, 16)
+                        + ":v:1:4:0:0";
+                yield new ImageElement(layout, spec, 0, 0, packed);
+            }
             case "input" -> new InputElement(layout, colorize(n.inputValue), colorize(n.placeholder), n.maxLength, packed);
             case "slider" -> new SliderElement(layout, colorize(n.text), n.sliderMin, n.sliderMax, n.sliderVal, n.sliderStep, packed);
             case "toggle" -> new ToggleElement(layout, colorize(n.text), n.toggleChecked, packed);
@@ -4646,6 +5042,9 @@ public final class StudioGuiEditor {
         }
         if (rowModalOpen && modalSel != null) {
             renderRowStyleModal(g, font, modalSel, mx, my);
+        }
+        if (vanillaPickerOpen && scr != null && !scr.isWorldScreen) {
+            renderVanillaPickerPopup(g, font, scr, mx, my);
         }
         if (colorPickerField != null && selectedNode() != null) {
             renderColorPickerPopup(g, font, selectedNode(), mx, my);
@@ -5048,7 +5447,7 @@ public final class StudioGuiEditor {
                 NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 3, 8, 5, 2.0f, 1.0f, col, col);
                 g.fill(x + 2, y + 4, x + 6, y + 7, col);
             }
-            case "slot" -> {
+            case "slot", "hotbar" -> {
                 g.fill(x + 1, y + 1, x + 4, y + 2, col);
                 g.fill(x + 6, y + 1, x + 9, y + 2, col);
                 g.fill(x + 1, y + 8, x + 4, y + 9, col);
@@ -5242,18 +5641,13 @@ public final class StudioGuiEditor {
                 }
                 if (!scr.isWorldScreen) {
                     int vLeft = (cw * 60) / 100;
-                    String vLbl = switch (scr.vanillaReplace) {
-                        case "pause" -> "ESC";
-                        case "chat" -> "Chat";
-                        case "inventory" -> "Inv";
-                        case "tab" -> "TAB";
-                        default -> tr("Нет", "None");
-                    };
+                    String vLbl = vanillaShortLabel(scr.vanillaReplace);
                     drawDockBtn(g, font, mx, my, cx, cy, vLeft, 13, tr("Зам.: ", "Repl: ") + vLbl, "scr:vanilla_cycle",
-                            tr("Замена ванильного UI (ESC / Chat / Inv / TAB)", "Bind vanilla UI replacement"),
-                            !scr.vanillaReplace.isEmpty(), paletteHits);
+                            tr("Выбрать заменяемое ванильное меню или HUD (ESC, Chat, Death, Inv, TAB, Hotbar, Vitals, F3, Loading...)",
+                                    "Pick vanilla menu or HUD to replace (ESC, Chat, Death, Inv, TAB, Hotbar, Vitals, F3, Loading...)"),
+                            !scr.vanillaReplace.isEmpty() || vanillaPickerOpen, paletteHits);
                     drawDockBtn(g, font, mx, my, cx + vLeft + 3, cy, cw - vLeft - 3, 13, tr("+Шаб", "+Pre"), "scr:vanilla_preset",
-                            tr("Создать шаблон замены ванильного UI", "Create vanilla UI preset"), false, paletteHits);
+                            tr("Создать готовый шаблон замены выбранного ванильного UI/HUD", "Create ready preset for selected vanilla UI/HUD"), false, paletteHits);
                     cy += 16;
                 }
                 cy = Math.max(cy, cardTop + cardH) + 4;
@@ -6988,6 +7382,76 @@ public final class StudioGuiEditor {
         return sr.widgets.get(idx);
     }
 
+    /** Плавающий 2-колоночный выборщик замены ванильных меню (GUI) и HUD-ов (v1.4.0). */
+    private static void renderVanillaPickerPopup(GuiGraphics g, Font font, ParsedScreenBlock scr, int mx, int my) {
+        vanillaPickerHits.clear();
+        int rows = Math.max(VANILLA_MENU_TARGETS.length, VANILLA_HUD_TARGETS.length);
+        int rowH = 15;
+        vpW = 296;
+        vpH = 32 + rows * rowH + 24;
+        int prefX = paletteDock.x + paletteDock.w + 6;
+        if (prefX + vpW > viewX + viewW - 4) {
+            prefX = Math.max(viewX + 4, viewX + (viewW - vpW) / 2);
+        }
+        vpX = prefX;
+        vpY = Math.max(viewY + TOP_BAR_H + 4, Math.min(paletteDock.y + 40, viewY + viewH - vpH - 4));
+
+        NanoVgEngine.nvgFillRoundedSolid(g, vpX + 3, vpY + 4, vpW, vpH, 8.0f, 0x70000000);
+        NanoVgEngine.nvgFillRoundedGradient(g, vpX, vpY, vpW, vpH, 8.0f, 0xFA111826, 0xFA0B101A, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, vpX, vpY, vpW, vpH, 8.0f, 1.0f, EDGE_HOT, EDGE_HOT);
+
+        g.drawString(font, tr("Замена ванильного UI / HUD", "Replace Vanilla UI / HUD"), vpX + 10, vpY + 6, GOLD, false);
+        g.drawString(font, tr("Клик = привязать · [+] = шаблон", "Click = bind · [+] = preset"),
+                vpX + vpW - 8 - font.width(tr("Клик = привязать · [+] = шаблон", "Click = bind · [+] = preset")),
+                vpY + 6, MUTED, false);
+
+        int colW = (vpW - 22) / 2;
+        int lx = vpX + 8;
+        int rx = lx + colW + 6;
+        int headY = vpY + 20;
+        g.drawString(font, tr("GUI Меню (on open)", "GUI Menus (on open)"), lx, headY, 0xFF7DD3FC, false);
+        g.drawString(font, tr("HUD / Оверлеи", "HUD / Overlays"), rx, headY, 0xFFFDE68A, false);
+
+        int y0 = headY + 12;
+        for (int i = 0; i < VANILLA_MENU_TARGETS.length; i++) {
+            VanillaTargetSpec sp = VANILLA_MENU_TARGETS[i];
+            drawVanillaPickerRow(g, font, mx, my, lx, y0 + i * rowH, colW, rowH - 2, sp, sp.id.equals(scr.vanillaReplace));
+        }
+        for (int i = 0; i < VANILLA_HUD_TARGETS.length; i++) {
+            VanillaTargetSpec sp = VANILLA_HUD_TARGETS[i];
+            drawVanillaPickerRow(g, font, mx, my, rx, y0 + i * rowH, colW, rowH - 2, sp, sp.id.equals(scr.vanillaReplace));
+        }
+
+        int footY = vpY + vpH - 20;
+        drawDockBtn(g, font, mx, my, vpX + 8, footY, vpW - 16, 14,
+                tr("✕ Снять привязку к ванильному UI", "✕ Clear Vanilla UI Binding"),
+                "vp:clear", tr("Отключить замену ванильного UI для этого экрана", "Detach vanilla UI binding"),
+                scr.vanillaReplace.isEmpty(), vanillaPickerHits);
+    }
+
+    private static void drawVanillaPickerRow(GuiGraphics g, Font font, int mx, int my,
+                                             int x, int y, int w, int h, VanillaTargetSpec sp, boolean selected) {
+        int plusW = 16;
+        int mainW = w - plusW - 2;
+        boolean hotMain = hover(mx, my, x, y, mainW, h);
+        boolean hotPlus = hover(mx, my, x + mainW + 2, y, plusW, h);
+        int bg = selected ? 0xFF1A2D46 : (hotMain ? 0xFF182234 : 0xFF0E1522);
+        int bd = selected ? GOLD : (hotMain ? ACCENT : 0xFF222E42);
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y, mainW, h, 4.0f, bg);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, mainW, h, 4.0f, 1.0f, bd, bd);
+        String lbl = trimWidth(font, tr(sp.ru, sp.en), mainW - 8);
+        g.drawString(font, lbl, x + 5, y + (h - 7) / 2, selected ? 0xFFFDE68A : TEXT, false);
+        vanillaPickerHits.add(new HitBtn(x, y, mainW, h, "vp:bind:" + sp.id,
+                tr("Привязать текущий экран/HUD к: " + sp.ru, "Bind current screen/HUD to: " + sp.en)));
+
+        int px = x + mainW + 2;
+        NanoVgEngine.nvgFillRoundedSolid(g, px, y, plusW, h, 4.0f, hotPlus ? 0xFF1E3A5F : 0xFF121A2A);
+        NanoVgEngine.nvgStrokeRoundedRect(g, px, y, plusW, h, 4.0f, 1.0f, hotPlus ? ACCENT : 0xFF233046, hotPlus ? ACCENT : 0xFF233046);
+        g.drawString(font, "+", px + (plusW - font.width("+")) / 2, y + (h - 7) / 2, hotPlus ? 0xFF7DD3FC : MUTED, false);
+        vanillaPickerHits.add(new HitBtn(px, y, plusW, h, "vp:preset:" + sp.id,
+                tr("Создать готовый шаблон замены: " + sp.ru, "Create ready replacement preset: " + sp.en)));
+    }
+
     private static void renderAnimDropdown(GuiGraphics g, Font font, GuiNode n, int mx, int my) {
         animDropHits.clear();
         List<String> opts = animOptionsForCat(animDropdownCat);
@@ -8010,6 +8474,46 @@ public final class StudioGuiEditor {
             cpDragZone = 0;
         }
 
+        // 0.45. Плавающий выборщик замены ванильных меню и HUD-ов (v1.4.0)
+        if (vanillaPickerOpen) {
+            if (!hover(mx, my, vpX, vpY, vpW, vpH)) {
+                vanillaPickerOpen = false;
+                return true;
+            }
+            for (int i = vanillaPickerHits.size() - 1; i >= 0; i--) {
+                HitBtn hb = vanillaPickerHits.get(i);
+                if (hover(mx, my, hb.x, hb.y, hb.w, hb.h)) {
+                    ParsedScreenBlock scr = activeScreen();
+                    if ("vp:clear".equals(hb.id)) {
+                        if (scr != null) {
+                            scr.vanillaReplace = "";
+                            dirtyOnCanvas = true;
+                        }
+                        vanillaPickerOpen = false;
+                        ClientToasts.push(tr("&7Привязка к ванильному UI снята", "&7Vanilla UI binding cleared"));
+                    } else if (hb.id.startsWith("vp:bind:")) {
+                        String id = hb.id.substring(8);
+                        if (scr != null) {
+                            scr.vanillaReplace = id;
+                            boolean hudMode = isVanillaHudTarget(id);
+                            scr.isHud = hudMode;
+                            scr.targetClause = hudMode ? "for player" : "to player";
+                            dirtyOnCanvas = true;
+                            ClientToasts.push(tr("&aПривязка к ванильному UI: &e" + vanillaShortLabel(id) + " &7(примените в скрипт)",
+                                    "&aVanilla UI binding: &e" + vanillaShortLabel(id) + " &7(apply to script)"));
+                        }
+                        vanillaPickerOpen = false;
+                    } else if (hb.id.startsWith("vp:preset:")) {
+                        String id = hb.id.substring(10);
+                        vanillaPickerOpen = false;
+                        createVanillaReplacementPreset(doc, id);
+                    }
+                    return true;
+                }
+            }
+            return true;
+        }
+
         // 0.5. Плавающее модальное окно визуальной настройки строки списка, боксов и виджетов
         if (rowModalOpen) {
             if (!hover(mx, my, rmX, rmY, rmW, rmH)) {
@@ -8677,6 +9181,10 @@ public final class StudioGuiEditor {
             return true;
         }
 
+        if (key == GLFW.GLFW_KEY_ESCAPE && vanillaPickerOpen) {
+            vanillaPickerOpen = false;
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE && rowModalOpen) {
             rowModalOpen = false;
             return true;
@@ -9675,29 +10183,13 @@ public final class StudioGuiEditor {
             }
             case "scr:vanilla_cycle" -> {
                 if (scr != null && !scr.isWorldScreen) {
-                    scr.vanillaReplace = switch (scr.vanillaReplace) {
-                        case "" -> "pause";
-                        case "pause" -> "chat";
-                        case "chat" -> "inventory";
-                        case "inventory" -> "tab";
-                        default -> "";
-                    };
-                    if ("tab".equals(scr.vanillaReplace)) {
-                        scr.isHud = true;
-                        scr.targetClause = "for player";
-                    } else if (!scr.vanillaReplace.isEmpty()) {
-                        scr.isHud = false;
-                        scr.targetClause = "to player";
-                    }
-                    dirtyOnCanvas = true;
-                    ClientToasts.push(scr.vanillaReplace.isEmpty()
-                            ? tr("&7Привязка к ванильному UI снята", "&7Vanilla UI binding cleared")
-                            : tr("&aПривязка к ванильному UI: &e" + scr.vanillaReplace + " &7(примените в скрипт)",
-                                    "&aVanilla UI binding: &e" + scr.vanillaReplace + " &7(apply to script)"));
+                    vanillaPickerOpen = !vanillaPickerOpen;
                 }
             }
             case "scr:vanilla_preset" -> {
-                String targetKind = (scr != null && !scr.vanillaReplace.isEmpty()) ? scr.vanillaReplace : "pause";
+                String targetKind = (scr != null && !scr.vanillaReplace.isEmpty())
+                        ? scr.vanillaReplace
+                        : (scr != null && scr.isHud ? "hud_vitals" : "pause");
                 createVanillaReplacementPreset(doc, targetKind);
             }
             case "opt:grid" -> gridSize = switch (gridSize) {
