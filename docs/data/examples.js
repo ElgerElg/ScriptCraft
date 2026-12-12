@@ -7876,14 +7876,14 @@ function LsPickTip(p: player):
 	set {_tip} to random element out of {-ls_tips::*}
 	if {_tip} is not set:
 		set {_tip} to "Подготовка ресурсов сервера..."
-	set {-ls_tip::%{_p}%} to {_tip}
+	set {-ls_tip::%p%} to {_tip}
 
 # Экран 1: Первичная загрузка / докачка ресурсов (холодная циановая тема NanoVG)
 function LsShowDownloadScreen(p: player):
-	LsPickTip({_p})
-	hide vanilla resource_overlay for {_p}
-	remove hud "ls_reload" for {_p}
-	create hud "ls_download" for {_p} enter_anim fade exit_anim fade_out anim_in 220 anim_out 320:
+	LsPickTip(p)
+	hide vanilla resource_overlay for p
+	remove hud "ls_reload" for p
+	create hud "ls_download" for p enter_anim fade exit_anim fade_out anim_in 220 anim_out 320:
 		# Полноэкранный фон (подстраивается под любое разрешение без растяжения карточки)
 		box fullscreen color #FF050811 gradient #FF0C1628 layer 100 id dl_bg design nanovg
 		# Мягкое внешнее свечение карточки
@@ -7897,33 +7897,33 @@ function LsShowDownloadScreen(p: player):
 		text "dl_badge" "&#7DD3FC&lЗАГРУЗКА РЕСУРСОВ" at 0 -55 anchor center shadow layer 104 scale 0.82
 		# Заголовок сервера и статус
 		text "dl_title" "&f&l%{-ls_server_name}%" at 0 -33 anchor center shadow layer 104 scale 1.45
-		text "dl_sub" "&#94A3B8%{-ls_dl_state::%{_p}%}%" at 0 -13 anchor center shadow layer 104 scale 0.9
+		text "dl_sub" "&#94A3B8%{-ls_dl_state::%p%}%" at 0 -13 anchor center shadow layer 104 scale 0.9
 		# Счётчик файлов и живой процент по краям полосы (ширина 276px)
-		text "dl_stats" "&#CBD5E1Скачано &f%{-ls_dl_done::%{_p}%}%&7/&f%{-ls_dl_total::%{_p}%}%  &#64748B·  &#CBD5E1Осталось: &#38BDF8%{-ls_dl_rem::%{_p}%}%" at 0 7 size 276x12 anchor center align left shadow layer 104 scale 0.85
+		text "dl_stats" "&#CBD5E1Скачано &f%{-ls_dl_done::%p%}%&7/&f%{-ls_dl_total::%p%}%  &#64748B·  &#CBD5E1Осталось: &#38BDF8%{-ls_dl_rem::%p%}%" at 0 7 size 276x12 anchor center align left shadow layer 104 scale 0.85
 		text "dl_pct" "&#38BDF8&l%client_download_percent%%" at 0 7 size 276x12 anchor center align right shadow layer 104 scale 1.0
 		# Живая клиентская полоса прогресса (60+ FPS)
 		bar "dl_bar" value client_download_percent max 100 at 0 22 size 276x10 anchor center color #FF38BDF8 background #CC070C17 smooth layer 104 design nanovg
 		# Плашка текущего файла и объёма в МБ
 		box at 0 43 size 276x18 anchor center color #99070C17 border #5523364D radius 5 layer 103 id dl_file_box design nanovg
-		text "dl_file" "&#64748BФайл: &#E2E8F0%{-ls_dl_file::%{_p}%}%" at 0 43 size 262x12 anchor center align left shadow layer 104 scale 0.8
-		text "dl_mb" "&#94A3B8%{-ls_dl_mb::%{_p}%}%" at 0 43 size 262x12 anchor center align right shadow layer 104 scale 0.8
+		text "dl_file" "&#64748BФайл: &#E2E8F0%{-ls_dl_file::%p%}%" at 0 43 size 262x12 anchor center align left shadow layer 104 scale 0.8
+		text "dl_mb" "&#94A3B8%{-ls_dl_mb::%p%}%" at 0 43 size 262x12 anchor center align right shadow layer 104 scale 0.8
 		# Совет и подпись внизу экрана
-		text "dl_tip" "&#64748B%{-ls_tip::%{_p}%}%" at 0 64 anchor center shadow layer 104 scale 0.78
+		text "dl_tip" "&#64748B%{-ls_tip::%p%}%" at 0 64 anchor center shadow layer 104 scale 0.78
 		text "dl_footer" "&#475569%{-ls_server_sub}%" at 0 -14 anchor bottom shadow layer 103 scale 0.8
 
 # Экран 2: Перезагрузка ресурспаков Minecraft (тёплая янтарная тема поверх Mojang)
 function LsShowReloadScreen(p: player, src: text):
-	LsPickTip({_p})
-	hide vanilla resource_overlay for {_p}
-	if {_src} is "vanilla":
-		set {-ls_rl_title::%{_p}%} to "ПЕРЕЗАГРУЗКА РЕСУРСПАКОВ"
-		set {-ls_rl_sub::%{_p}%} to "Перезагрузка ресурспаков Minecraft (F3 + T)..."
+	LsPickTip(p)
+	hide vanilla resource_overlay for p
+	if src is "vanilla":
+		set {-ls_rl_title::%p%} to "ПЕРЕЗАГРУЗКА РЕСУРСПАКОВ"
+		set {-ls_rl_sub::%p%} to "Перезагрузка ресурспаков Minecraft (F3 + T)..."
 	else:
-		set {-ls_rl_title::%{_p}%} to "ПРИМЕНЕНИЕ РЕСУРСОВ СЕРВЕРА"
-		set {-ls_rl_sub::%{_p}%} to "Запекание текстур, 3D-моделей и звуков из кэша..."
-	set {-ls_rl_stage::%{_p}%} to "Подготовка пакетов ресурсов..."
-	remove hud "ls_download" for {_p}
-	create hud "ls_reload" for {_p} enter_anim fade exit_anim fade_out anim_in 180 anim_out 340:
+		set {-ls_rl_title::%p%} to "ПРИМЕНЕНИЕ РЕСУРСОВ СЕРВЕРА"
+		set {-ls_rl_sub::%p%} to "Запекание текстур, 3D-моделей и звуков из кэша..."
+	set {-ls_rl_stage::%p%} to "Подготовка пакетов ресурсов..."
+	remove hud "ls_download" for p
+	create hud "ls_reload" for p enter_anim fade exit_anim fade_out anim_in 180 anim_out 340:
 		# Полноэкранный фон (полностью перекрывает красный экран перезагрузки Mojang!)
 		box fullscreen color #FF0A090E gradient #FF1A1412 layer 100 id rl_bg design nanovg
 		# Мягкое янтарное свечение
@@ -7934,17 +7934,17 @@ function LsShowReloadScreen(p: player, src: text):
 		box at 0 -66 size 290x3 anchor center color #FFF59E0B gradient #FFFBBF24 horizontal radius 2 layer 103 id rl_accent design nanovg idle_anim shimmer anim_amp 0.8
 		# Бейдж режима
 		box at 0 -46 size 184x16 anchor center color #33F59E0B border #88F59E0B radius 8 layer 103 id rl_badge_bg design nanovg
-		text "rl_badge" "&#FDE68A&l%{-ls_rl_title::%{_p}%}%" at 0 -46 anchor center shadow layer 104 scale 0.82
+		text "rl_badge" "&#FDE68A&l%{-ls_rl_title::%p%}%" at 0 -46 anchor center shadow layer 104 scale 0.82
 		# Заголовок и подзаголовок
 		text "rl_title" "&f&l%{-ls_server_name}%" at 0 -24 anchor center shadow layer 104 scale 1.4
-		text "rl_sub" "&#D6C7B2%{-ls_rl_sub::%{_p}%}%" at 0 -4 anchor center shadow layer 104 scale 0.88
+		text "rl_sub" "&#D6C7B2%{-ls_rl_sub::%p%}%" at 0 -4 anchor center shadow layer 104 scale 0.88
 		# Текущий этап и живой клиентский % перезагрузки
-		text "rl_stage" "&#CBD5E1%{-ls_rl_stage::%{_p}%}%" at 0 16 size 264x12 anchor center align left shadow layer 104 scale 0.82
+		text "rl_stage" "&#CBD5E1%{-ls_rl_stage::%p%}%" at 0 16 size 264x12 anchor center align left shadow layer 104 scale 0.82
 		text "rl_pct" "&#FBBF24&l%client_reload_percent%%" at 0 16 size 264x12 anchor center align right shadow layer 104 scale 1.0
 		# Живая клиентская полоса перезагрузки (60+ FPS)
 		bar "rl_bar" value client_reload_percent max 100 at 0 30 size 264x10 anchor center color #FFF59E0B background #CC0C0A10 smooth layer 104 design nanovg
 		# Совет и подпись
-		text "rl_tip" "&#78716C%{-ls_tip::%{_p}%}%" at 0 51 anchor center shadow layer 104 scale 0.78
+		text "rl_tip" "&#78716C%{-ls_tip::%p%}%" at 0 51 anchor center shadow layer 104 scale 0.78
 		text "rl_footer" "&#57534E%{-ls_server_sub}%" at 0 -14 anchor bottom shadow layer 103 scale 0.8
 
 # ==============================================================================
@@ -8184,14 +8184,14 @@ function LsPickTip(p: player):
 	set {_tip} to random element out of {-ls_tips::*}
 	if {_tip} is not set:
 		set {_tip} to "Preparing server resources..."
-	set {-ls_tip::%{_p}%} to {_tip}
+	set {-ls_tip::%p%} to {_tip}
 
 # Screen 1: Initial / incremental resource download (cool cyan NanoVG theme)
 function LsShowDownloadScreen(p: player):
-	LsPickTip({_p})
-	hide vanilla resource_overlay for {_p}
-	remove hud "ls_reload" for {_p}
-	create hud "ls_download" for {_p} enter_anim fade exit_anim fade_out anim_in 220 anim_out 320:
+	LsPickTip(p)
+	hide vanilla resource_overlay for p
+	remove hud "ls_reload" for p
+	create hud "ls_download" for p enter_anim fade exit_anim fade_out anim_in 220 anim_out 320:
 		# Fullscreen background (adapts to any screen resolution cleanly)
 		box fullscreen color #FF050811 gradient #FF0C1628 layer 100 id dl_bg design nanovg
 		# Soft outer glow around the card
@@ -8205,33 +8205,33 @@ function LsShowDownloadScreen(p: player):
 		text "dl_badge" "&#7DD3FC&lDOWNLOADING RESOURCES" at 0 -55 anchor center shadow layer 104 scale 0.82
 		# Server title & status
 		text "dl_title" "&f&l%{-ls_server_name}%" at 0 -33 anchor center shadow layer 104 scale 1.45
-		text "dl_sub" "&#94A3B8%{-ls_dl_state::%{_p}%}%" at 0 -13 anchor center shadow layer 104 scale 0.9
+		text "dl_sub" "&#94A3B8%{-ls_dl_state::%p%}%" at 0 -13 anchor center shadow layer 104 scale 0.9
 		# File counters & live client percentage aligned to bar width (276px)
-		text "dl_stats" "&#CBD5E1Downloaded &f%{-ls_dl_done::%{_p}%}%&7/&f%{-ls_dl_total::%{_p}%}%  &#64748B·  &#CBD5E1Left: &#38BDF8%{-ls_dl_rem::%{_p}%}%" at 0 7 size 276x12 anchor center align left shadow layer 104 scale 0.85
+		text "dl_stats" "&#CBD5E1Downloaded &f%{-ls_dl_done::%p%}%&7/&f%{-ls_dl_total::%p%}%  &#64748B·  &#CBD5E1Left: &#38BDF8%{-ls_dl_rem::%p%}%" at 0 7 size 276x12 anchor center align left shadow layer 104 scale 0.85
 		text "dl_pct" "&#38BDF8&l%client_download_percent%%" at 0 7 size 276x12 anchor center align right shadow layer 104 scale 1.0
 		# Live 60+ FPS client-driven progress bar
 		bar "dl_bar" value client_download_percent max 100 at 0 22 size 276x10 anchor center color #FF38BDF8 background #CC070C17 smooth layer 104 design nanovg
 		# Current file & MB strip
 		box at 0 43 size 276x18 anchor center color #99070C17 border #5523364D radius 5 layer 103 id dl_file_box design nanovg
-		text "dl_file" "&#64748BFile: &#E2E8F0%{-ls_dl_file::%{_p}%}%" at 0 43 size 262x12 anchor center align left shadow layer 104 scale 0.8
-		text "dl_mb" "&#94A3B8%{-ls_dl_mb::%{_p}%}%" at 0 43 size 262x12 anchor center align right shadow layer 104 scale 0.8
+		text "dl_file" "&#64748BFile: &#E2E8F0%{-ls_dl_file::%p%}%" at 0 43 size 262x12 anchor center align left shadow layer 104 scale 0.8
+		text "dl_mb" "&#94A3B8%{-ls_dl_mb::%p%}%" at 0 43 size 262x12 anchor center align right shadow layer 104 scale 0.8
 		# Tip & footer
-		text "dl_tip" "&#64748B%{-ls_tip::%{_p}%}%" at 0 64 anchor center shadow layer 104 scale 0.78
+		text "dl_tip" "&#64748B%{-ls_tip::%p%}%" at 0 64 anchor center shadow layer 104 scale 0.78
 		text "dl_footer" "&#475569%{-ls_server_sub}%" at 0 -14 anchor bottom shadow layer 103 scale 0.8
 
 # Screen 2: Minecraft resource reload (warm amber theme drawn above Mojang's LoadingOverlay)
 function LsShowReloadScreen(p: player, src: text):
-	LsPickTip({_p})
-	hide vanilla resource_overlay for {_p}
-	if {_src} is "vanilla":
-		set {-ls_rl_title::%{_p}%} to "RELOADING RESOURCE PACKS"
-		set {-ls_rl_sub::%{_p}%} to "Reloading Minecraft resource packs (F3 + T)..."
+	LsPickTip(p)
+	hide vanilla resource_overlay for p
+	if src is "vanilla":
+		set {-ls_rl_title::%p%} to "RELOADING RESOURCE PACKS"
+		set {-ls_rl_sub::%p%} to "Reloading Minecraft resource packs (F3 + T)..."
 	else:
-		set {-ls_rl_title::%{_p}%} to "APPLYING SERVER RESOURCES"
-		set {-ls_rl_sub::%{_p}%} to "Baking textures, 3D models and sounds from cache..."
-	set {-ls_rl_stage::%{_p}%} to "Preparing resource packs..."
-	remove hud "ls_download" for {_p}
-	create hud "ls_reload" for {_p} enter_anim fade exit_anim fade_out anim_in 180 anim_out 340:
+		set {-ls_rl_title::%p%} to "APPLYING SERVER RESOURCES"
+		set {-ls_rl_sub::%p%} to "Baking textures, 3D models and sounds from cache..."
+	set {-ls_rl_stage::%p%} to "Preparing resource packs..."
+	remove hud "ls_download" for p
+	create hud "ls_reload" for p enter_anim fade exit_anim fade_out anim_in 180 anim_out 340:
 		# Fullscreen background (completely covers Mojang's red reload overlay!)
 		box fullscreen color #FF0A090E gradient #FF1A1412 layer 100 id rl_bg design nanovg
 		# Soft amber glow
@@ -8242,17 +8242,17 @@ function LsShowReloadScreen(p: player, src: text):
 		box at 0 -66 size 290x3 anchor center color #FFF59E0B gradient #FFFBBF24 horizontal radius 2 layer 103 id rl_accent design nanovg idle_anim shimmer anim_amp 0.8
 		# Mode badge
 		box at 0 -46 size 184x16 anchor center color #33F59E0B border #88F59E0B radius 8 layer 103 id rl_badge_bg design nanovg
-		text "rl_badge" "&#FDE68A&l%{-ls_rl_title::%{_p}%}%" at 0 -46 anchor center shadow layer 104 scale 0.82
+		text "rl_badge" "&#FDE68A&l%{-ls_rl_title::%p%}%" at 0 -46 anchor center shadow layer 104 scale 0.82
 		# Title & subtitle
 		text "rl_title" "&f&l%{-ls_server_name}%" at 0 -24 anchor center shadow layer 104 scale 1.4
-		text "rl_sub" "&#D6C7B2%{-ls_rl_sub::%{_p}%}%" at 0 -4 anchor center shadow layer 104 scale 0.88
+		text "rl_sub" "&#D6C7B2%{-ls_rl_sub::%p%}%" at 0 -4 anchor center shadow layer 104 scale 0.88
 		# Current stage & live client reload %
-		text "rl_stage" "&#CBD5E1%{-ls_rl_stage::%{_p}%}%" at 0 16 size 264x12 anchor center align left shadow layer 104 scale 0.82
+		text "rl_stage" "&#CBD5E1%{-ls_rl_stage::%p%}%" at 0 16 size 264x12 anchor center align left shadow layer 104 scale 0.82
 		text "rl_pct" "&#FBBF24&l%client_reload_percent%%" at 0 16 size 264x12 anchor center align right shadow layer 104 scale 1.0
 		# Live 60+ FPS client-driven reload bar
 		bar "rl_bar" value client_reload_percent max 100 at 0 30 size 264x10 anchor center color #FFF59E0B background #CC0C0A10 smooth layer 104 design nanovg
 		# Tip & footer
-		text "rl_tip" "&#78716C%{-ls_tip::%{_p}%}%" at 0 51 anchor center shadow layer 104 scale 0.78
+		text "rl_tip" "&#78716C%{-ls_tip::%p%}%" at 0 51 anchor center shadow layer 104 scale 0.78
 		text "rl_footer" "&#57534E%{-ls_server_sub}%" at 0 -14 anchor bottom shadow layer 103 scale 0.8
 
 # ==============================================================================

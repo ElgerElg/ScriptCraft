@@ -3682,8 +3682,8 @@ clear hud for player`,
       "<part>: hotbar, vitals, health, food, armor, air, experience, mount_health, jump_bar, crosshair, effects, item_name, scoreboard, bossbar, player_list (tab), chat, debug (f3), sleep_fade, portal, vignette, spyglass, helmet, frostbite, resource_overlay, hud (all)"
     ],
     desc: {
-      ru: "Прячет или возвращает стандартные элементы интерфейса Minecraft. Все доступные части и синонимы:\n• `hotbar` — панель быстрого доступа\n• `vitals` (`bars`, `status_bars` — **v1.4.0**) — сразу все статусные шкалы (`health`, `food`, `armor`, `air`, `experience`)\n• `health` (`hearts`, `health_bar`) — сердца здоровья\n• `food` (`hunger`, `food_level`) — голод\n• `armor` — иконки брони\n• `air` — пузырьки воздуха\n• `experience` (`xp`, `experience_bar`, `exp`) — шкала опыта\n• `mount_health` — здоровье транспорта/лошади\n• `jump_bar` — полоса прыжка лошади\n• `crosshair` — прицел по центру\n• `effects` (`potion_effects`, `potions`) — иконки зелий\n• `item_name` — всплывающее название предмета\n• `scoreboard` — правый скорборд\n• `bossbar` (`boss_bar`, `bossbars`) — полосы боссов\n• `player_list` (`tab`, `tab_list`) — ванильный список игроков по TAB (v1.3.3)\n• `chat` (`chat_panel`) — ванильная лента чата (v1.3.3)\n• `debug` (`f3`, `debug_text`, `debug_screen` — **v1.4.0**) — оверлей отладки F3\n• `sleep_fade` (`sleep`, `bed_fade` — **v1.4.0**) — затемнение сна\n• `portal` (`nether_portal` — **v1.4.0**) — фиолетовый оверлей портала\n• `vignette` (`vanilla_vignette` — **v1.4.0**) — ванильная виньетка\n• `spyglass` — рамка подзорной трубы; `helmet` (`pumpkin`) — тыква на голове; `frostbite` (`powder_snow`) — иней рыхлого снега (**v1.4.0**)\n• `resource_overlay` (`loading_overlay`, `download_overlay`, `resource_toast` — **v1.4.0**) — встроенная верхняя мини-карточка прогресса загрузки ресурсов ScriptCraft (удобно при показе своего полноэкранного экрана загрузки; НЕ затрагивается при `hide vanilla all`)\n• `hud` (`all`, `everything`) — весь ванильный HUD сразу (кроме `resource_overlay`).\nСостояние восстанавливается при перезаходе и автоматически сбрасывается при `/sc disable` скрипта.",
-      en: "Hides or restores vanilla Minecraft HUD overlays. All parts & aliases:\n• `hotbar` — hotbar slots\n• `vitals` (`bars`, `status_bars` — **v1.4.0**) — shorthand for `health`, `food`, `armor`, `air`, and `experience` together\n• `health` (`hearts`, `health_bar`)\n• `food` (`hunger`, `food_level`)\n• `armor`\n• `air`\n• `experience` (`xp`, `experience_bar`, `exp`)\n• `mount_health`\n• `jump_bar`\n• `crosshair`\n• `effects` (`potion_effects`, `potions`)\n• `item_name`\n• `scoreboard`\n• `bossbar` (`boss_bar`, `bossbars`)\n• `player_list` (`tab`, `tab_list`) — vanilla TAB player list (v1.3.3)\n• `chat` (`chat_panel`) — vanilla chat overlay (v1.3.3)\n• `debug` (`f3`, `debug_text`, `debug_screen` — **v1.4.0**) — F3 debug overlay\n• `sleep_fade` (`sleep`, `bed_fade` — **v1.4.0**) — bed sleep fade overlay\n• `portal` (`nether_portal` — **v1.4.0**) — Nether portal overlay\n• `vignette` (`vanilla_vignette` — **v1.4.0**) — vanilla dark vignette\n• `spyglass` — spyglass scope; `helmet` (`pumpkin`) — carved pumpkin overlay; `frostbite` (`powder_snow`) — freezing frost overlay (**v1.4.0**)\n• `resource_overlay` (`loading_overlay`, `download_overlay`, `resource_toast` — **v1.4.0**) — ScriptCraft's built-in top-left resource download card (ideal when using a custom fullscreen loading screen; NOT hidden by `hide vanilla all`)\n• `hud` (`all`, `everything`) — all vanilla HUD at once (excluding `resource_overlay`).\nPersists across reconnects and resets automatically on `/sc disable`."
+      ru: "Прячет или возвращает стандартные элементы интерфейса Minecraft. Все доступные части и синонимы:\n• `hotbar` — панель быстрого доступа\n• `vitals` (`bars`, `status_bars` — **v1.4.0**) — сразу все статусные шкалы (`health`, `food`, `armor`, `air`, `experience`)\n• `health` (`hearts`, `health_bar`) — сердца здоровья\n• `food` (`hunger`, `food_level`) — голод\n• `armor` — иконки брони\n• `air` — пузырьки воздуха\n• `experience` (`xp`, `experience_bar`, `exp`) — шкала опыта\n• `mount_health` — здоровье транспорта/лошади\n• `jump_bar` — полоса прыжка лошади\n• `crosshair` — прицел по центру\n• `effects` (`potion_effects`, `potions`) — иконки зелий\n• `item_name` — всплывающее название предмета\n• `scoreboard` — правый скорборд\n• `bossbar` (`boss_bar`, `bossbars`) — полосы боссов\n• `player_list` (`tab`, `tab_list`) — ванильный список игроков по TAB (v1.3.3)\n• `chat` (`chat_panel`) — ванильная лента чата (v1.3.3)\n• `debug` (`f3`, `debug_text`, `debug_screen` — **v1.4.0**) — оверлей отладки F3\n• `sleep_fade` (`sleep`, `bed_fade` — **v1.4.0**) — затемнение сна\n• `portal` (`nether_portal` — **v1.4.0**) — фиолетовый оверлей портала\n• `vignette` (`vanilla_vignette` — **v1.4.0**) — ванильная виньетка\n• `spyglass` — рамка подзорной трубы; `helmet` (`pumpkin`) — тыква на голове; `frostbite` (`powder_snow`) — иней рыхлого снега (**v1.4.0**)\n• `resource_overlay` (`loading_overlay`, `download_overlay`, `resource_toast` — **v1.4.0**) — встроенная верхняя мини-карточка прогресса загрузки ресурсов ScriptCraft **и** ванильный красный экран перезагрузки Mojang (`LoadingOverlay` в игре полностью подавляется без мелькания в начале и в конце; НЕ затрагивается при `hide vanilla all`)\n• `hud` (`all`, `everything`) — весь ванильный HUD сразу (кроме `resource_overlay`).\nСостояние восстанавливается при перезаходе и автоматически сбрасывается при `/sc disable` скрипта.",
+      en: "Hides or restores vanilla Minecraft HUD overlays. All parts & aliases:\n• `hotbar` — hotbar slots\n• `vitals` (`bars`, `status_bars` — **v1.4.0**) — shorthand for `health`, `food`, `armor`, `air`, and `experience` together\n• `health` (`hearts`, `health_bar`)\n• `food` (`hunger`, `food_level`)\n• `armor`\n• `air`\n• `experience` (`xp`, `experience_bar`, `exp`)\n• `mount_health`\n• `jump_bar`\n• `crosshair`\n• `effects` (`potion_effects`, `potions`)\n• `item_name`\n• `scoreboard`\n• `bossbar` (`boss_bar`, `bossbars`)\n• `player_list` (`tab`, `tab_list`) — vanilla TAB player list (v1.3.3)\n• `chat` (`chat_panel`) — vanilla chat overlay (v1.3.3)\n• `debug` (`f3`, `debug_text`, `debug_screen` — **v1.4.0**) — F3 debug overlay\n• `sleep_fade` (`sleep`, `bed_fade` — **v1.4.0**) — bed sleep fade overlay\n• `portal` (`nether_portal` — **v1.4.0**) — Nether portal overlay\n• `vignette` (`vanilla_vignette` — **v1.4.0**) — vanilla dark vignette\n• `spyglass` — spyglass scope; `helmet` (`pumpkin`) — carved pumpkin overlay; `frostbite` (`powder_snow`) — freezing frost overlay (**v1.4.0**)\n• `resource_overlay` (`loading_overlay`, `download_overlay`, `resource_toast` — **v1.4.0**) — ScriptCraft's built-in top-left resource download card **and** Mojang's vanilla red reload overlay (`LoadingOverlay` in-game is fully suppressed with zero red flash at start or finish; NOT hidden by `hide vanilla all`)\n• `hud` (`all`, `everything`) — all vanilla HUD at once (excluding `resource_overlay`).\nPersists across reconnects and resets automatically on `/sc disable`."
     },
     example: `# Скрыть отдельные части ванильного HUD
 hide vanilla hotbar for player
@@ -6392,6 +6392,57 @@ define item bowl_stew:
     syntax: [
       "define entity <id>:\n\tspawn_egg: true | \"<#PRIMARY #SPOTS>\"\n\tspawn_egg_name: \"<custom name>\"",
       "define item <egg_id>:\n\ttype: spawn_egg\n\tspawn_entity: \"<ns:entity_id>\"\n\tegg_colors: \"<#PRIMARY #SPOTS>\""
+    ],
+    desc: {
+      ru: "Два удобных способа создания двухцветных яиц призыва (с автоматической моделью `template_spawn_egg` и динамической 2-слойной покраской `ItemColor` без единого текстурного файла!):\n• **Авто-создание прямо внутри `define entity`** — просто добавьте строку `spawn_egg: \"#0F172A #38BDF8\"` (или `spawn_egg: true`), и мод сам зарегистрирует предмет `<id>_spawn_egg` во вкладке ScriptCraft! Отдельный `define item` больше не нужен.\n• **Отдельный `type: spawn_egg` в `define item`** — подходит для создания яиц призыва любых ванильных или сторонних мобов Forge (`spawn_entity: \"minecraft:iron_golem\"` или `\"unionmc_scprp:scp_173\"`), включая установку моба в ванильный спавнер по ПКМ.",
+      en: "Two clean ways to register custom two-tone mob spawn eggs (automatically using `template_spawn_egg` and live 2-layer `ItemColor` tinting with zero texture files needed):\n• **Auto-generation inside `define entity`** — simply add `spawn_egg: \"#0F172A #38BDF8\"` (or `spawn_egg: true`) to any 3D GeckoLib mob and `<id>_spawn_egg` is created automatically without writing a separate `define item`!\n• **Standalone `type: spawn_egg` in `define item`** — creates spawn eggs for any custom, vanilla, or modded Forge entity (`spawn_entity:`), including right-clicking Monster Spawners."
+    },
+    example: {
+      ru: `namespace gecko
+
+# 1. Авто-создание gecko:cyber_guardian_spawn_egg прямо из define entity!
+define entity cyber_guardian:
+	name: "&b&lКибер-Страж"
+	ai: hostile
+	model: "gecko:cyber_guardian"
+	texture: "gecko:textures/entity/cyber_guardian.png"
+	health: 120
+	spawn_egg: "#0F172A #38BDF8"
+
+# 2. Отдельное яйцо призыва для любого моба из модов или ванили
+define item scp_173_spawn_egg:
+	name: "SCP-173 (Яйцо призыва)"
+	type: spawn_egg
+	spawn_entity: "unionmc_scprp:scp_173"
+	egg_colors: "#FFFF00 #996600"`,
+      en: `namespace gecko
+
+# 1. Auto-generates gecko:cyber_guardian_spawn_egg right from define entity!
+define entity cyber_guardian:
+	name: "&b&lCyber Guardian"
+	ai: hostile
+	model: "gecko:cyber_guardian"
+	texture: "gecko:textures/entity/cyber_guardian.png"
+	health: 120
+	spawn_egg: "#0F172A #38BDF8"
+
+# 2. Standalone spawn egg for any modded or vanilla entity
+define item scp_173_spawn_egg:
+	name: "SCP-173 Spawn Egg"
+	type: spawn_egg
+	spawn_entity: "unionmc_scprp:scp_173"
+	egg_colors: "#FFFF00 #996600"`
+    },
+    since: "1.2.0", related: ["define-entity", "struct-define-item", "eff-geo-entity"]
+  },
+  {
+    id: "struct-item-hold", category: "structures",
+    name: {
+      ru: "Зажатие ПКМ предметом: Ваниль + GeckoLib + PlayerAnimator и флаги вида",
+      en: "RMB Item Hold: Vanilla + GeckoLib + PlayerAnimator & Perspective Flags"
+    },
+    syntax: [
+      "define item <id>:\n\thold: true\n\tuse_animation: none | bow | crossbow | spyglass | spear | block | toot_horn | brush | eat | drink\n\tuse_duration: <ticks>\n\thold_geo_animation: \"<clip>\"\n\thold_geo_view: first_person | third_person | all\n\thold_player_animation: \"<ns:emote>\"\n\thold_player_view: third_person | first_person | all\n\trelease_geo_animation: \"<clip>\"\n\trelease_player_animation: \"<ns:emote>\""
     ],
     desc: {
       ru: "Позволяет любому обычному или 3D-предмету переходить в режим удержания при зажатии ПКМ (`hold: true`) и **одновременно комбинировать сразу несколько систем анимации с раздельными флагами перспективы**:\n• **Ванильная поза (`use_animation:`)** — `bow` (натяжение двумя руками), `spyglass` (поднесение к глазу — рация/бинокль/планшет), `block` (щит), `spear` (замах), `crossbow`, `toot_horn`, `brush`, `none` (без ванильного наклона руки, чтобы не мешать кастомной 3D-анимации!).\n• **Двойной режим 1-го и 3-го лица (GeckoLib + PlayerAnimator одновременно!)**: например, сам игрок видит плавную 3D-анимацию оружия/планшета от первого лица (`hold_geo_animation: \"aim\"` + `hold_geo_view: first_person`), а все остальные игроки со стороны видят красивую стойку рук и корпуса через **PlayerAnimator** (`hold_player_animation: \"gecko:rifle_aim\"` + `hold_player_view: third_person`) — или наоборот (`hold_player_view: first_person` / `all`)!\n• **Авто-отпускание (`release_*`)**: при отпускании ПКМ цикл удержания автоматически останавливается и (если задано) проигрывается клип выстрела/уборки (`release_geo_animation:` / `release_player_animation:`).",

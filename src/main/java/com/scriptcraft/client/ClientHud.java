@@ -360,6 +360,34 @@ public final class ClientHud {
         return (hiddenMask & VanillaHudPart.RESOURCE_OVERLAY.bit()) != 0;
     }
 
+    /** Есть ли активный или плавно закрывающийся HUD верхнего слоя ({@code layer >= 100}). */
+    public static boolean hasTopMostHud() {
+        for (HudEntry entry : ENTRIES.values()) {
+            if (entry.visible() && entry.element().layout().layer() >= TOP_OVERLAY_LAYER) {
+                return true;
+            }
+        }
+        long now = System.currentTimeMillis();
+        for (ClosingHudGroup cg : CLOSING_HUD_GROUPS.values()) {
+            if ((now - cg.startedMs()) < cg.anim().outMs()) {
+                for (HudEntry he : cg.entries()) {
+                    if (he.element().layout().layer() >= TOP_OVERLAY_LAYER) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Подавлять ли ванильный красный экран перезагрузки Mojang ({@code LoadingOverlay}),
+     * чтобы он не мелькал ни в начале, ни во время, ни в конце при кастомных экранах загрузки/перезагрузки.
+     */
+    public static boolean shouldSuppressVanillaLoadingOverlay() {
+        return isResourceOverlayHidden() || hasTopMostHud();
+    }
+
     public static boolean isHidden(ResourceLocation overlayId) {
         if (activeCrosshair != null && VanillaGuiOverlay.CROSSHAIR.id().equals(overlayId)) {
             return true;
