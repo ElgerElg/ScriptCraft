@@ -168,7 +168,7 @@ public final class AssetBindings {
     }
 
     private static Path file() {
-        return ModPaths.cache().resolve("bindings.json");
+        return ModPaths.cacheRoot().resolve("bindings.json");
     }
 
     /**

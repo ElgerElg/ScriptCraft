@@ -130,9 +130,10 @@ public interface Condition {
         }
     }
 
-    /** player is [not] sneaking / sprinting / flying / sleeping / burning / op / alive / blocking / gliding / swimming. */
+    /** player is [not] sneaking / sprinting / flying / sleeping / burning / op / alive / blocking / gliding / swimming / downloading resources / reloading resources. */
     enum Check {
-        SNEAKING, SPRINTING, FLYING, SLEEPING, ON_FIRE, OP, ALIVE, BLOCKING, GLIDING, SWIMMING
+        SNEAKING, SPRINTING, FLYING, SLEEPING, ON_FIRE, OP, ALIVE, BLOCKING, GLIDING, SWIMMING,
+        DOWNLOADING_RESOURCES, RELOADING_RESOURCES, RESOURCES_READY
     }
 
     record State(Target target, Check check, boolean negate) implements Condition {
@@ -156,6 +157,9 @@ public interface Condition {
                 case BLOCKING -> p.isBlocking();
                 case GLIDING -> p.isFallFlying();
                 case SWIMMING -> p.isSwimming();
+                case DOWNLOADING_RESOURCES -> ResourceStateTracker.get(p.getUUID()).downloading();
+                case RELOADING_RESOURCES -> ResourceStateTracker.get(p.getUUID()).reloading();
+                case RESOURCES_READY -> ResourceStateTracker.get(p.getUUID()).ready();
             };
         }
     }

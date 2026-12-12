@@ -2856,6 +2856,17 @@ public final class ScriptParser {
                 ParsedCond multi = parseMultiPermission(t, at + 1, target.target(), negate);
                 return new ParsedCond(multi.condition(), finish(t, multi.end()));
             }
+            // player has [not] loaded/downloaded resources | player has [not] resources loaded
+            if ((word(t, at).equals("loaded") || word(t, at).equals("downloaded"))
+                    && (word(t, at + 1).equals("resources") || word(t, at + 1).equals("assets"))) {
+                return new ParsedCond(new Condition.State(target.target(), Condition.Check.RESOURCES_READY, negate),
+                        finish(t, at + 2));
+            }
+            if ((word(t, at).equals("resources") || word(t, at).equals("assets"))
+                    && (word(t, at + 1).equals("loaded") || word(t, at + 1).equals("ready"))) {
+                return new ParsedCond(new Condition.State(target.target(), Condition.Check.RESOURCES_READY, negate),
+                        finish(t, at + 2));
+            }
             // Строго PlayerAnimatorAPI (для geo-предметов используется отдельный синтаксис 'geo item animation' / "player's tool has geo animation")
             ParsedAnimArg hasPlayerAnim = parsePlayerAnimTag(t, at, true);
             if (hasPlayerAnim != null) {
@@ -2992,6 +3003,27 @@ public final class ScriptParser {
         }
         if (s.equals("on") && word(t, n + 1).equals("fire")) {
             return new ParsedCond(new Condition.State(target.target(), Condition.Check.ON_FIRE, negate), finish(t, n + 2));
+        }
+        // player is [not] downloading [resources|assets] / reloading [resources|resource pack(s)|packs|assets] / resource(s) ready
+        if (s.equals("downloading")) {
+            int end = n + 1;
+            if (word(t, end).equals("resources") || word(t, end).equals("resource") || word(t, end).equals("assets")) {
+                end++;
+            }
+            return new ParsedCond(new Condition.State(target.target(), Condition.Check.DOWNLOADING_RESOURCES, negate), finish(t, end));
+        }
+        if (s.equals("reloading")) {
+            int end = n + 1;
+            if (word(t, end).equals("resource") && (word(t, end + 1).equals("pack") || word(t, end + 1).equals("packs"))) {
+                end += 2;
+            } else if (word(t, end).equals("resources") || word(t, end).equals("resource")
+                    || word(t, end).equals("packs") || word(t, end).equals("assets")) {
+                end++;
+            }
+            return new ParsedCond(new Condition.State(target.target(), Condition.Check.RELOADING_RESOURCES, negate), finish(t, end));
+        }
+        if ((s.equals("resource") || s.equals("resources")) && word(t, n + 1).equals("ready")) {
+            return new ParsedCond(new Condition.State(target.target(), Condition.Check.RESOURCES_READY, negate), finish(t, n + 2));
         }
         Condition.Check check = checkOf(s);
         if (check == null) {

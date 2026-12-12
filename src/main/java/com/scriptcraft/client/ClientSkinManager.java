@@ -839,7 +839,7 @@ public final class ClientSkinManager {
     }
 
     private static Path skinCacheDir() {
-        return ModPaths.cache().resolve("skins");
+        return ModPaths.cacheRoot().resolve("skins");
     }
 
     private static byte[] loadOrDownloadUrlCached(String url) throws Exception {

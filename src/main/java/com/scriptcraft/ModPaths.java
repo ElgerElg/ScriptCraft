@@ -117,11 +117,65 @@ public final class ModPaths {
         return root().resolve("history");
     }
 
-    public static Path cache() {
+    /** Активный ключ кэша текущего сервера на клиенте (null на сервере / в главном меню). */
+    private static volatile String activeClientCacheKey = null;
+
+    public static Path cacheRoot() {
         return root().resolve("cache");
     }
 
-    /** Клиентский кэш ресурсов сервера: cache/assets/<ns>/... (корень встроенного ресурспака — cache/). */
+    @org.jetbrains.annotations.Nullable
+    public static String activeClientCacheKey() {
+        return activeClientCacheKey;
+    }
+
+    /**
+     * Переключает активную подпапку клиентского кэша (scriptcraft/cache/servers/&lt;key&gt;/),
+     * чтобы ресурсы разных серверов и одиночной игры никогда не затирали друг друга.
+     */
+    public static void setActiveClientCacheKey(@org.jetbrains.annotations.Nullable String rawKey) {
+        if (rawKey == null || rawKey.isBlank()) {
+            activeClientCacheKey = null;
+            return;
+        }
+        String clean = sanitizeServerKey(rawKey);
+        activeClientCacheKey = clean.isEmpty() ? null : clean;
+    }
+
+    public static String sanitizeServerKey(String raw) {
+        if (raw == null) return "";
+        String s = raw.strip().toLowerCase(java.util.Locale.ROOT);
+        if (s.endsWith(":25565")) {
+            s = s.substring(0, s.length() - 6);
+        }
+        StringBuilder sb = new StringBuilder(Math.min(80, s.length()));
+        boolean prevUnderscore = false;
+        for (int i = 0; i < s.length() && sb.length() < 80; i++) {
+            char c = s.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_';
+            if (ok) {
+                sb.append(c);
+                prevUnderscore = (c == '_');
+            } else if (!prevUnderscore && sb.length() > 0) {
+                sb.append('_');
+                prevUnderscore = true;
+            }
+        }
+        String out = sb.toString();
+        while (out.startsWith(".") || out.startsWith("_")) out = out.substring(1);
+        while (out.endsWith(".") || out.endsWith("_")) out = out.substring(0, out.length() - 1);
+        if (out.isEmpty() || out.contains("..")) {
+            return "default";
+        }
+        return out;
+    }
+
+    public static Path cache() {
+        String key = activeClientCacheKey;
+        return key == null ? cacheRoot() : cacheRoot().resolve("servers").resolve(key);
+    }
+
+    /** Клиентский кэш ресурсов сервера: cache/[servers/<id>/]assets/<ns>/... */
     public static Path cacheAssets() {
         return cache().resolve("assets");
     }

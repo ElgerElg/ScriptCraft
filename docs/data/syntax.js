@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.3.8",
+  version: "1.3.9",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -3935,8 +3935,8 @@ show vanilla all for player`,
     name: { ru: "resources.syncResourcesToClients", en: "resources.syncResourcesToClients" },
     syntax: ["syncResourcesToClients = true"],
     desc: {
-      ru: "Отправлять `scriptcraft/resources/assets` игрокам через сетевой канал мода (без ресурспака). При выходе с сервера (v1.3.8) все загруженные серверные ресурсы (включая заменённые ассеты `minecraft:`) автоматически выгружаются обратно в обычные ванильные, при этом локальный кэш на диске сохраняется для мгновенного повторного входа.",
-      en: "Send `scriptcraft/resources/assets` to players through the mod's network channel (no resource pack prompt). On disconnect (v1.3.8), all server resources — including overridden `minecraft:` assets — are automatically unloaded back to vanilla while keeping the disk cache intact for instant reconnect."
+      ru: "Отправлять `scriptcraft/resources/assets` игрокам через сетевой канал мода (без ресурспака). При выходе с сервера (v1.3.8+) все загруженные серверные ресурсы (включая заменённые ассеты `minecraft:`) автоматически выгружаются обратно в обычные ванильные. В **v1.3.9** каждый сервер и одиночная игра хранятся в изолированном кэше (`scriptcraft/cache/servers/<ip>/`) с регистронезависимой проверкой на Windows, защитой кэша на лобби-серверах прокси и локальным переносом существующего кэша без повторного скачивания.",
+      en: "Send `scriptcraft/resources/assets` to players through the mod's network channel (no resource pack prompt). On disconnect (v1.3.8+), all server resources — including overridden `minecraft:` assets — are automatically unloaded back to vanilla. In **v1.3.9**, each server and singleplayer world uses an isolated cache folder (`scriptcraft/cache/servers/<ip>/`) with case-insensitive Windows validation, proxy lobby empty-manifest protection, and zero-download migration from legacy cache."
     },
     example: `[resources]
 	syncResourcesToClients = true`,
@@ -8062,6 +8062,150 @@ command /roles_cards:
 # 4) Explorer -> [▦ Grid] persists when entering folders; drag files onto the top ancestor/root bar to move up`
     },
     since: "1.3.7", related: ["screen-list-row-boxes","screen-ui-animations","studio-3d-json-models","screen-gui-builder"]
+  },
+  {
+    id: "event-resource-download-reload", category: "events",
+    name: {
+      ru: "События скачивания ресурсов и перезагрузки ресурспаков Minecraft",
+      en: "Resource Download & Minecraft Resource Pack Reload Events"
+    },
+    syntax: [
+      "on resource download start:",
+      "on resource download:   |   on resource download progress:",
+      "on resource download finish:",
+      "on resource reload start:",
+      "on resource reload:   |   on resource reload progress:",
+      "on resource reload finish:"
+    ],
+    desc: {
+      ru: "Отслеживают на сервере полный цикл загрузки серверных ресурсов ScriptCraft и перезагрузки ресурспаков клиента Minecraft (**v1.3.9**):\n• **Скачивание (`on resource download start` / `progress` / `finish`):** срабатывают, когда клиент начинает скачивать новые или изменённые файлы с сервера, в процессе скачивания (~8–10 раз/сек с защитой от спама) и сразу после завершения записи всех файлов в кэш. Доступны `%percent%`, `%downloaded%`, `%remaining%`, `%total%`, `%downloaded_mb%`, `%total_mb%`, `%remaining_mb%`, `%file%`, `%file_name%`.\n• **Перезагрузка Minecraft (`on resource reload start` / `progress` / `finish`):** срабатывают, когда на клиенте игрока запускается, идёт и завершается экран перезагрузки ресурспаков Minecraft (`LoadingOverlay`) — как от ScriptCraft (`%reload_source%` = `scriptcraft`), так и от ручного `F3+T` или меню ресурспаков (`%reload_source%` = `vanilla`). Доступны `%percent%`, `%reload_percent%`, `%reload_source%`.",
+      en: "Server-side lifecycle events tracking ScriptCraft asset downloads and Minecraft client resource pack reloads (**v1.3.9**):\n• **Asset Download (`on resource download start` / `progress` / `finish`):** fires when a client begins downloading missing/updated server files, periodically while downloading (~8–10 Hz throttled), and as soon as all files finish writing to cache. Provides `%percent%`, `%downloaded%`, `%remaining%`, `%total%`, `%downloaded_mb%`, `%total_mb%`, `%remaining_mb%`, `%file%`, `%file_name%`.\n• **Minecraft Resource Reload (`on resource reload start` / `progress` / `finish`):** fires when the player's Minecraft client starts, progresses through, and finishes its `LoadingOverlay` resource pack reload — both ScriptCraft-triggered (`%reload_source%` = `scriptcraft`) and manual `F3+T` / Resource Packs menu reloads (`%reload_source%` = `vanilla`). Provides `%percent%`, `%reload_percent%`, `%reload_source%`."
+    },
+    example: {
+      ru: `# Свой HUD/ActionBar прогресса скачивания и перезагрузки ресурсов
+on resource download start:
+	send "&eНачинается загрузка ресурсов сервера (&f%total% файлов, %total_mb% МБ&e)..." to player
+
+on resource download:
+	send action bar "&bЗагрузка: &f%percent%% &7(%downloaded%/%total%, осталось %remaining%) &8· &7%file_name%" to player
+
+on resource download finish:
+	send "&aВсе ресурсы скачаны (%total% файлов)! Применяем в игре..." to player
+
+on resource reload start:
+	send action bar "&eПерезагрузка ресурсов Minecraft (%reload_source%)..." to player
+
+on resource reload:
+	send action bar "&eПрименение ресурсов: &f%reload_percent%%" to player
+
+on resource reload finish:
+	send "&aРесурсы полностью применены! Добро пожаловать!" to player`,
+      en: `# Custom ActionBar progress for resource downloading and Minecraft resource pack reload
+on resource download start:
+	send "&eDownloading server resources (&f%total% files, %total_mb% MB&e)..." to player
+
+on resource download:
+	send action bar "&bDownloading: &f%percent%% &7(%downloaded%/%total%, %remaining% left) &8· &7%file_name%" to player
+
+on resource download finish:
+	send "&aAll resources downloaded (%total% files)! Applying..." to player
+
+on resource reload start:
+	send action bar "&eReloading Minecraft resources (%reload_source%)..." to player
+
+on resource reload:
+	send action bar "&eApplying resources: &f%reload_percent%%" to player
+
+on resource reload finish:
+	send "&aResources ready! Welcome!" to player`
+    },
+    since: "1.3.9", related: ["expr-resource-download-reload", "cond-resource-state", "cfg-syncResourcesToClients"]
+  },
+  {
+    id: "expr-resource-download-reload", category: "expressions",
+    name: {
+      ru: "Выражения прогресса скачивания и перезагрузки ресурсов",
+      en: "Resource Download & Reload Progress Expressions"
+    },
+    syntax: [
+      "download percent [of <player>]   |   resource download progress [of <player>]",
+      "downloaded files [of <player>]   |   remaining files [of <player>]   |   total files [of <player>]",
+      "current download file [of <player>]   |   current download file name [of <player>]",
+      "downloaded bytes [of <player>]   |   total download bytes [of <player>]   |   remaining download bytes [of <player>]",
+      "downloaded mb [of <player>]   |   total download mb [of <player>]   |   remaining download mb [of <player>]",
+      "reload percent [of <player>]   |   resource reload source [of <player>]",
+      "server resource count   |   server resource size"
+    ],
+    desc: {
+      ru: "Возвращают живую телеметрию скачивания и перезагрузки ресурсов для любого игрока в **любом месте скрипта** (работают три формы: `download percent of player`, `player's download percent` и короткая `download percent` внутри событий игрока):\n• **Скачивание:** процент (`0..100`), кол-во скачанных (`downloaded files`), оставшихся (`remaining files` / `remaining download files`) и всего (`total files`) файлов, текущий файл (`current download file` — полный путь, `current download file name` — короткое имя файла), а также объём в байтах и МБ (`downloaded/total/remaining bytes|mb`).\n• **Перезагрузка Minecraft:** `reload percent` (`0..100`) и `reload source` (`scriptcraft` или `vanilla`).\n• **Общая статистика сервера:** `server resource count` (сколько файлов в индексе) и `server resource size` (общий вес ресурсов сервера в МБ).",
+      en: "Returns live download and resource-pack reload telemetry for any player anywhere in scripts (supports `download percent of player`, `player's download percent`, and standalone `download percent` in player contexts):\n• **Download metrics:** percentage (`0..100`), `downloaded files`, `remaining files` / `remaining download files`, `total files`, `current download file` (full path), `current download file name` (basename), plus byte/MB counters (`downloaded/total/remaining bytes|mb`).\n• **Minecraft Reload metrics:** `reload percent` (`0..100`) and `reload source` (`scriptcraft` or `vanilla`).\n• **Server-wide totals:** `server resource count` (indexed file count) and `server resource size` (total asset size in MB)."
+    },
+    example: {
+      ru: `command /resstatus [player]:
+	trigger:
+		set {_p} to arg-1
+		if {_p} is not set:
+			set {_p} to player
+		send "&6=== Ресурсы игрока %{_p}% ===" to player
+		send "&7Скачивание: &b%download percent of {_p}%% &7(%downloaded files of {_p}%/%total files of {_p}%, осталось %remaining files of {_p}%)" to player
+		send "&7Текущий файл: &f%current download file of {_p}% &8(%downloaded mb of {_p}% / %total download mb of {_p}% МБ)" to player
+		send "&7Перезагрузка MC: &e%reload percent of {_p}%% &8(источник: %reload source of {_p}%)" to player
+		send "&7Всего на сервере: &a%server resource count% файлов (%server resource size% МБ)" to player`,
+      en: `command /resstatus [player]:
+	trigger:
+		set {_p} to arg-1
+		if {_p} is not set:
+			set {_p} to player
+		send "&6=== Resource Status for %{_p}% ===" to player
+		send "&7Download: &b%download percent of {_p}%% &7(%downloaded files of {_p}%/%total files of {_p}%, %remaining files of {_p}% left)" to player
+		send "&7Current file: &f%current download file of {_p}% &8(%downloaded mb of {_p}% / %total download mb of {_p}% MB)" to player
+		send "&7MC Reload: &e%reload percent of {_p}%% &8(source: %reload source of {_p}%)" to player
+		send "&7Server total: &a%server resource count% files (%server resource size% MB)" to player`
+    },
+    since: "1.3.9", related: ["event-resource-download-reload", "cond-resource-state"]
+  },
+  {
+    id: "cond-resource-state", category: "conditions",
+    name: {
+      ru: "Условия состояния загрузки/перезагрузки ресурсов игрока",
+      en: "Player Resource Download & Reload State Conditions"
+    },
+    syntax: [
+      "<player> is [not] downloading [resources | assets]",
+      "<player> is [not] reloading [resources | resource pack | packs | assets]",
+      "<player> has [not] loaded resources   |   <player> is [not] resource ready"
+    ],
+    desc: {
+      ru: "Позволяют в любой момент проверить, скачивает ли игрок сейчас серверные ресурсы, перезагружает ли ресурспаки Minecraft или уже полностью загрузил все ассеты (например, чтобы временно не запускать вступительную катсцену, запретить движение/урон во время загрузки или показать свой HUD-индикатор).",
+      en: "Checks at any time whether a player is currently downloading server resources, reloading Minecraft resource packs, or has fully loaded all assets (e.g. to pause intro cutscenes, protect players from damage while loading, or show a custom HUD status indicator)."
+    },
+    example: {
+      ru: `# Защита от урона, пока у игрока качаются или применяются ресурсы сервера
+on player damage:
+	if victim is downloading resources or reloading resources:
+		cancel event
+
+# Открывать вступительное меню только после полной загрузки ресурсов
+command /intro:
+	trigger:
+		if player has not loaded resources:
+			send "&eДождитесь окончания загрузки ресурсов (%download percent%%)!" to player
+			stop
+		send "&aЗапускаем вступление!" to player`,
+      en: `# Protect players from damage while downloading or reloading server resources
+on player damage:
+	if victim is downloading resources or reloading resources:
+		cancel event
+
+# Only start an intro sequence once resources are fully ready
+command /intro:
+	trigger:
+		if player has not loaded resources:
+			send "&ePlease wait for resources to finish loading (%download percent%%)!" to player
+			stop
+		send "&aStarting intro!" to player`
+    },
+    since: "1.3.9", related: ["event-resource-download-reload", "expr-resource-download-reload"]
   }
   ]
 };

@@ -149,6 +149,10 @@ public final class ClientLoadScreenRenderer {
         scriptcraftReloadActive = true;
     }
 
+    public static boolean isScriptCraftReloadActive() {
+        return scriptcraftReloadActive;
+    }
+
     public static void setReloadReason(String reasonRu, String reasonEn) {
         reloadCustomReason = isRu() ? reasonRu : reasonEn;
         if (!reloadCustomReason.isBlank()) {

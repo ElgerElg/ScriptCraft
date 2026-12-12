@@ -40,7 +40,8 @@ public final class ModNetwork {
     // 29: v1.3.0 (встроенное цветное RGB-освещение ColoredLightPacket + light_color в define block/item).
     // 30: v1.3.2 (режим голограммы и вращения 3D-экранов WorldScreenEntry hologramMode + spinSpeed).
     // 31: v1.3.3 (OpenVanillaMenuPacket для открытия ванильных меню из кастомных GUI + события замены ванильных меню/TAB).
-    private static final String PROTOCOL_VERSION = "31";
+    // 32: v1.3.9 (ResourceStatusPacket для событий и expression-ов скачивания и перезагрузки ресурсов).
+    private static final String PROTOCOL_VERSION = "32";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -304,6 +305,11 @@ public final class ModNetwork {
                 .encoder(OpenVanillaMenuPacket::encode)
                 .decoder(OpenVanillaMenuPacket::decode)
                 .consumerMainThread(OpenVanillaMenuPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(ResourceStatusPacket.class, id++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(ResourceStatusPacket::encode)
+                .decoder(ResourceStatusPacket::decode)
+                .consumerMainThread(ResourceStatusPacket::handle)
                 .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром

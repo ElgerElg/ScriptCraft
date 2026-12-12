@@ -65,7 +65,13 @@ public final class ExecutionContext {
             "position", "tab-position", "tab_position", "root_command",
             "ray_hit", "ray_x", "ray_y", "ray_z", "ray_distance", "ray_block", "ray_face",
             "ray_entity", "ray_entity_uuid", "ray_bone",
-            "forward", "sideways", "jump", "vehicle", "vehicle_uuid", "button"
+            "forward", "sideways", "jump", "vehicle", "vehicle_uuid", "button",
+            "percent", "progress", "download_percent", "downloaded", "downloaded_files",
+            "remaining", "remaining_files", "total", "total_files",
+            "downloaded_bytes", "total_bytes", "remaining_bytes",
+            "downloaded_mb", "total_mb", "remaining_mb",
+            "file", "current_file", "file_name",
+            "reload_percent", "reload_source", "source"
     );
 
     private static final int MAX_EXPR_CACHE = 2048;

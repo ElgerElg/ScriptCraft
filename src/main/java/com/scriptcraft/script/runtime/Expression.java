@@ -33,7 +33,12 @@ public interface Expression {
         BLOCKING, BURNING, GLOWING, INVISIBLE, ALIVE, OP,
         LOCATION, ONLINE, SCREEN,
         SKIN, SKIN_MODEL, SKIN_GLOW, CAPE,
-        SCALE, VISUAL_SCALE, VEHICLE, VEHICLE_SPEED, REACH, STEP_HEIGHT, GRAVITY, PLAYER_ANIMATION, GEO_ANIMATION
+        SCALE, VISUAL_SCALE, VEHICLE, VEHICLE_SPEED, REACH, STEP_HEIGHT, GRAVITY, PLAYER_ANIMATION, GEO_ANIMATION,
+        DOWNLOAD_PERCENT, DOWNLOADED_FILES, REMAINING_DOWNLOAD_FILES, TOTAL_DOWNLOAD_FILES,
+        CURRENT_DOWNLOAD_FILE, CURRENT_DOWNLOAD_FILE_NAME,
+        DOWNLOADED_BYTES, TOTAL_DOWNLOAD_BYTES, REMAINING_DOWNLOAD_BYTES,
+        DOWNLOADED_MB, TOTAL_DOWNLOAD_MB, REMAINING_DOWNLOAD_MB,
+        RELOAD_PERCENT, RELOAD_SOURCE, DOWNLOADING_RESOURCES, RELOADING_RESOURCES, RESOURCES_READY
     }
 
     /** Число/логическое значение как есть. */
@@ -248,6 +253,23 @@ public interface Expression {
                         ? AnimationStateTracker.currentPlayerAnim(p.getUUID())
                         : "none";
                 case GEO_ANIMATION -> AnimationStateTracker.currentGeoEntityAnim(e);
+                case DOWNLOAD_PERCENT -> p != null ? ResourceStateTracker.get(p.getUUID()).downloadPercent() : 0.0;
+                case DOWNLOADED_FILES -> p != null ? (double) ResourceStateTracker.get(p.getUUID()).downloadedFiles() : 0.0;
+                case REMAINING_DOWNLOAD_FILES -> p != null ? (double) ResourceStateTracker.get(p.getUUID()).remainingFiles() : 0.0;
+                case TOTAL_DOWNLOAD_FILES -> p != null ? (double) ResourceStateTracker.get(p.getUUID()).totalFiles() : 0.0;
+                case CURRENT_DOWNLOAD_FILE -> p != null ? ResourceStateTracker.get(p.getUUID()).currentFile() : "";
+                case CURRENT_DOWNLOAD_FILE_NAME -> p != null ? ResourceStateTracker.get(p.getUUID()).currentFileName() : "";
+                case DOWNLOADED_BYTES -> p != null ? (double) ResourceStateTracker.get(p.getUUID()).downloadedBytes() : 0.0;
+                case TOTAL_DOWNLOAD_BYTES -> p != null ? (double) ResourceStateTracker.get(p.getUUID()).totalBytes() : 0.0;
+                case REMAINING_DOWNLOAD_BYTES -> p != null ? (double) ResourceStateTracker.get(p.getUUID()).remainingBytes() : 0.0;
+                case DOWNLOADED_MB -> p != null ? ResourceStateTracker.get(p.getUUID()).downloadedMb() : 0.0;
+                case TOTAL_DOWNLOAD_MB -> p != null ? ResourceStateTracker.get(p.getUUID()).totalMb() : 0.0;
+                case REMAINING_DOWNLOAD_MB -> p != null ? ResourceStateTracker.get(p.getUUID()).remainingMb() : 0.0;
+                case RELOAD_PERCENT -> p != null ? ResourceStateTracker.get(p.getUUID()).reloadPercent() : 0.0;
+                case RELOAD_SOURCE -> p != null ? ResourceStateTracker.get(p.getUUID()).reloadSource() : "";
+                case DOWNLOADING_RESOURCES -> p != null && ResourceStateTracker.get(p.getUUID()).downloading();
+                case RELOADING_RESOURCES -> p != null && ResourceStateTracker.get(p.getUUID()).reloading();
+                case RESOURCES_READY -> p != null && ResourceStateTracker.get(p.getUUID()).ready();
             };
         }
 
@@ -1299,6 +1321,8 @@ public interface Expression {
                     yield sb.toString();
                 }
                 case "motd" -> server.getMotd();
+                case "server_resource_count" -> (double) com.scriptcraft.resources.ResourceIndex.entries().size();
+                case "server_resource_size" -> Math.round((com.scriptcraft.resources.ResourceIndex.totalBytes() / (1024.0 * 1024.0)) * 100.0) / 100.0;
                 case "now" -> (double) (System.currentTimeMillis() / 1000L);
                 case "real_date", "real_time", "real_datetime", "real_fmt" -> {
                     String defPat = switch (kind) {

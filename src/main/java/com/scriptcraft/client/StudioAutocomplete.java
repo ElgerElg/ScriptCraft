@@ -161,6 +161,12 @@ public final class StudioAutocomplete {
         ev("on geo item animation start of \"$0\":", "on geo item animation start of \"<name>\":", "player, %animation%, %item%, %hand%", "on geo item animation start of");
         ev("on geo item animation finish:", "player, %animation%, %item%, %hand%", "on geo item animation anim finish end geckolib конец анимации предмета");
         ev("on geo item animation finish of \"$0\":", "on geo item animation finish of \"<name>\":", "player, %animation%, %item%, %hand%", "on geo item animation finish end of");
+        ev("on resource download start:", "%percent%, %downloaded%, %remaining%, %total%, %file%", "on resource resources download start begin старт скачивание ресурсов");
+        ev("on resource download:", "%percent%, %downloaded%, %remaining%, %total%, %file%, %downloaded_mb%, %total_mb%", "on resource resources download progress downloading скачивание ресурсов прогресс");
+        ev("on resource download finish:", "%percent%, %downloaded%, %total%, %file%", "on resource resources download finish complete end конец скачивание ресурсов");
+        ev("on resource reload start:", "%percent%, %reload_source%", "on resource resources pack reload start minecraft перезагрузка ресурсов старт");
+        ev("on resource reload:", "%percent%, %reload_percent%, %reload_source%", "on resource resources pack reload progress minecraft перезагрузка ресурсов прогресс");
+        ev("on resource reload finish:", "%percent%, %reload_source%", "on resource resources pack reload finish complete end minecraft перезагрузка ресурсов конец");
 
         // ==================== СТРУКТУРЫ ВЕРХНЕГО УРОВНЯ ====================
         TOP_STRUCTURES.add(new Spec("command /$0 [text]:", "command /<имя> [аргументы]:", "CMD", COL_FLOW, "команда чата", "command cmd команда"));
@@ -464,6 +470,9 @@ public final class StudioAutocomplete {
         cond("geo entity animation \"$0\" of event-entity has finished", "geo entity animation [\"<name>\"] of <сущность> is playing | has started | has finished", "состояние GeckoLib-анимации 3D-сущности", "geo entity mob animation of has started finished geckolib");
         cond("geo block animation \"$0\" of targeted block is playing", "geo block animation [\"<name>\"] of <блок> is playing | has started | has finished", "состояние GeckoLib-анимации 3D-блока", "geo block animation of playing started finished geckolib");
         cond("geo item animation \"$0\" of player is playing", "geo item animation [\"<name>\"] of <игрок> [offhand] is playing | has started | has finished", "состояние GeckoLib-анимации 3D-предмета в руке", "geo item animation of playing started finished geckolib");
+        cond("player is downloading resources", "<игрок> is [not] downloading resources", "скачивает ли игрок серверные ресурсы прямо сейчас", "player is downloading resources assets скачивает ресурсы");
+        cond("player is reloading resources", "<игрок> is [not] reloading resources", "перезагружает ли клиент игрока ресурспаки Minecraft", "player is reloading resources pack packs перезагружает ресурсы");
+        cond("player has loaded resources", "<игрок> has [not] loaded resources", "готовы ли серверные ресурсы у игрока", "player has loaded resources ready ресурсы загружены");
 
         // ==================== ВЫРАЖЕНИЯ (Expressions) ====================
         expr("player's world", "измерение игрока (minecraft:overworld)", "player's world dimension мир");
@@ -565,6 +574,16 @@ public final class StudioAutocomplete {
         expr("current geo entity animation of event-entity", "текущая GeckoLib-анимация 3D-сущности (или none)", "current geo entity mob animation of geckolib");
         expr("current geo block animation of targeted block", "текущая GeckoLib-анимация 3D-блока (или none)", "current geo block animation of geckolib");
         expr("current geo item animation of player", "текущая GeckoLib-анимация 3D-предмета в руке (или none)", "current geo item animation of offhand geckolib");
+        expr("download percent of player", "процент скачивания ресурсов игрока (0..100)", "download percent progress resource of player процент скачивания");
+        expr("downloaded files of player", "сколько файлов ресурсов уже скачано", "downloaded files count resources of player скачано файлов");
+        expr("remaining files of player", "сколько файлов ресурсов осталось скачать", "remaining download files left of player осталось файлов");
+        expr("total files of player", "сколько всего файлов в текущей загрузке", "total download files of player всего файлов");
+        expr("current download file of player", "путь текущего скачиваемого файла ресурса", "current downloading download file of player текущий файл");
+        expr("current download file name of player", "короткое имя текущего скачиваемого файла", "current download file name of player имя файла");
+        expr("downloaded mb of player", "сколько МБ ресурсов уже скачано", "downloaded total remaining mb bytes of player мегабайты байты");
+        expr("reload percent of player", "процент перезагрузки ресурспаков Minecraft (0..100)", "reload percent progress resource of player процент перезагрузки");
+        expr("reload source of player", "источник перезагрузки ресурсов (scriptcraft / vanilla)", "reload source resource of player источник перезагрузки");
+        expr("server resource count", "общее количество проиндексированных файлов ресурсов на сервере", "server resource resources count size mb сервер ресурсы");
 
         // ==================== ПЛЕЙСХОЛДЕРЫ (%...%) ====================
         ph("%player%", "имя игрока", "join quit chat death move");
@@ -643,6 +662,15 @@ public final class StudioAutocomplete {
         ph("%vehicle_uuid%", "UUID сущности транспорта", "steer mount dismount");
         ph("%button%", "текст нажатой кнопки на 3D-экране", "world screen click");
         ph("%animation%", "имя/id текущей анимации в событии start/finish", "player geo entity block item animation start finish");
+        ph("%percent%", "процент скачивания/перезагрузки ресурсов (0..100)", "resource download reload");
+        ph("%downloaded%", "кол-во скачанных файлов в on resource download", "resource download");
+        ph("%remaining%", "сколько файлов осталось скачать в on resource download", "resource download");
+        ph("%total%", "всего файлов в текущей загрузке ресурсов", "resource download");
+        ph("%file%", "путь текущего скачиваемого файла ресурса", "resource download");
+        ph("%file_name%", "короткое имя текущего скачиваемого файла", "resource download");
+        ph("%downloaded_mb%", "скачано мегабайт в текущей загрузке ресурсов", "resource download");
+        ph("%total_mb%", "всего мегабайт в текущей загрузке ресурсов", "resource download");
+        ph("%reload_source%", "источник перезагрузки ресурспаков (scriptcraft / vanilla)", "resource reload");
         ph("%duration%", "длительность анимации в секундах (с учётом speed)", "animation start finish");
         ph("%speed%", "скорость воспроизведения анимации", "animation start finish");
         ph("%loop%", "циклична ли анимация (true/false)", "animation start finish");

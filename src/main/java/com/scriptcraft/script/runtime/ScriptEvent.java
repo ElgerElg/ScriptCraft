@@ -137,7 +137,19 @@ public enum ScriptEvent {
     /** Началась GeckoLib-анимация 3D-предмета в руке игрока (on geo item animation start [of "<name>"]:). player, %animation%, %item%, %hand%. */
     GEO_ITEM_ANIM_START("geo item animation start", true, "geo item anim start"),
     /** Завершилась GeckoLib-анимация 3D-предмета в руке игрока (on geo item animation finish [of "<name>"]:). player, %animation%, %item%, %hand%. */
-    GEO_ITEM_ANIM_FINISH("geo item animation finish", true, "geo item animation end", "geo item anim finish", "geo item anim end");
+    GEO_ITEM_ANIM_FINISH("geo item animation finish", true, "geo item animation end", "geo item anim finish", "geo item anim end"),
+    /** У игрока началось скачивание серверных ресурсов ScriptCraft. %percent%, %downloaded%, %remaining%, %total%, %file%. */
+    RESOURCE_DOWNLOAD_START("resource download start", true, "resources download start", "download start", "resource download begin", "assets download start", "start downloading resources"),
+    /** Прогресс скачивания серверных ресурсов ScriptCraft (~8–10 раз/сек). %percent%, %downloaded%, %remaining%, %total%, %file%, %downloaded_mb%, %total_mb%. */
+    RESOURCE_DOWNLOAD_PROGRESS("resource download", true, "resource download progress", "resources download", "resources download progress", "resource downloading", "resources downloading", "downloading resources", "download progress"),
+    /** У игрока завершилось скачивание серверных ресурсов ScriptCraft. %percent%, %downloaded%, %total%, %file%. */
+    RESOURCE_DOWNLOAD_FINISH("resource download finish", true, "resource download complete", "resource download end", "resource download done", "resources download finish", "resources download complete", "resources download end", "download finish", "download complete", "finish downloading resources"),
+    /** У игрока началась перезагрузка ресурспаков Minecraft (ScriptCraft или F3+T / меню пакетов). %percent%, %reload_source%. */
+    RESOURCE_RELOAD_START("resource reload start", true, "resources reload start", "resource pack reload start", "resourcepack reload start", "minecraft reload start", "resource reload begin"),
+    /** Прогресс перезагрузки ресурспаков Minecraft у игрока. %percent%, %reload_percent%, %reload_source%. */
+    RESOURCE_RELOAD_PROGRESS("resource reload", true, "resource reload progress", "resources reload", "resources reload progress", "resource reloading", "resources reloading", "reloading resources", "resource pack reload", "resource pack reload progress", "minecraft reload"),
+    /** У игрока завершилась перезагрузка ресурспаков Minecraft. %percent%, %reload_source%. */
+    RESOURCE_RELOAD_FINISH("resource reload finish", true, "resource reload complete", "resource reload end", "resource reload done", "resources reload finish", "resources reload complete", "resources reload end", "resource pack reload finish", "resource pack reload complete", "resourcepack reload finish", "minecraft reload finish");
 
     private final String scriptName;
     private final boolean playerEvent;

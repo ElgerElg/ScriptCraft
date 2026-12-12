@@ -9,6 +9,7 @@ import com.scriptcraft.network.ModNetwork;
 import com.scriptcraft.network.ResourceChunkPacket;
 import com.scriptcraft.network.ResourceManifestPacket;
 import com.scriptcraft.network.ResourceRequestPacket;
+import com.scriptcraft.network.ResourceStatusPacket;
 import com.scriptcraft.resources.ResourceIndex;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -82,6 +83,13 @@ public final class ClientResources {
     private static int totalBatchFiles = 0;
     private static long totalBatchBytes = 0L;
     private static long finishedBatchBytes = 0L;
+    private static long lastDownloadTelemetryMs = 0L;
+    private static float lastDownloadTelemetryPct = -1.0f;
+    private static boolean telemetryReloadActive = false;
+    private static boolean telemetryReloadFinishSent = false;
+    private static String telemetryReloadSource = "vanilla";
+    private static long lastReloadTelemetryMs = 0L;
+    private static float lastReloadTelemetryPct = -1.0f;
     /** Накопитель многочастного манифеста (если файлов > 3000). */
     private static final List<ResourceManifestPacket.Entry> MANIFEST_ACCUM = new ArrayList<>();
 
@@ -112,10 +120,59 @@ public final class ClientResources {
         return ACTIVE_MANIFEST_PATHS;
     }
 
+    public static void onClientLoggingIn() {
+        selectActiveServerCache();
+    }
+
     public static void markExpectingServerManifest() {
+        selectActiveServerCache();
         awaitingInitialManifest = true;
         disconnectReloadPending = false;
         awaitingManifestDeadlineMs = System.currentTimeMillis() + 5000L;
+    }
+
+    /**
+     * Выбирает изолированную папку кэша для текущего сервера ({@code scriptcraft/cache/servers/<ip>/})
+     * или одиночной игры ({@code scriptcraft/cache/servers/singleplayer/}), чтобы заход в одиночку или
+     * на другой сервер никогда не стирали кэш основного сервера.
+     */
+    public static synchronized void selectActiveServerCache() {
+        String key = resolveCurrentServerCacheKey();
+        if (key == null || key.isBlank()) {
+            return;
+        }
+        String prevKey = ModPaths.activeClientCacheKey();
+        if (!key.equals(prevKey)) {
+            flushShaCacheIfNeeded(true);
+            ModPaths.setActiveClientCacheKey(key);
+            SHA_CACHE.clear();
+            shaCacheLoaded = false;
+            shaCacheDirty = false;
+            try {
+                Files.createDirectories(ModPaths.cacheAssets());
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    @org.jetbrains.annotations.Nullable
+    private static String resolveCurrentServerCacheKey() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return null;
+        }
+        if (mc.getSingleplayerServer() != null) {
+            return "singleplayer";
+        }
+        var data = mc.getCurrentServer();
+        if (data != null && data.ip != null && !data.ip.isBlank()) {
+            return ModPaths.sanitizeServerKey(data.ip);
+        }
+        if (mc.getConnection() != null && mc.getConnection().getConnection() != null
+                && mc.getConnection().getConnection().getRemoteAddress() != null) {
+            return ModPaths.sanitizeServerKey(mc.getConnection().getConnection().getRemoteAddress().toString());
+        }
+        return ModPaths.activeClientCacheKey();
     }
 
     /** Активирует скрытый пак серверных ресурсов (вызывается при login-синхронизации или получении манифеста). */
@@ -179,6 +236,7 @@ public final class ClientResources {
             ClientToasts.push(Messages.toast("resources.too_big", total / 1024 / 1024, effectiveMaxMb));
             return;
         }
+        selectActiveServerCache();
         Path cache = ModPaths.cache();
         Set<String> expectedPaths = new HashSet<>(entries.size() * 2);
         List<String> request = new ArrayList<>();
@@ -197,9 +255,11 @@ public final class ClientResources {
         manifestReceived = true;
         disconnectReloadPending = false;
 
-        // Удаляем устаревший кэш с других серверов (шрифты, модели, блоки, звуки, текстуры, анимации),
-        // которых нет в манифесте текущего сервера!
-        pruneStaleCache(cache, expectedPaths);
+        // Удаляем устаревшие файлы текущего сервера. Если манифест пустой (например, лобби на прокси
+        // с тем же IP), кэш на диске не стираем — просто отключаем скрытый пак ниже!
+        if (!expectedPaths.isEmpty()) {
+            pruneStaleCache(cache, expectedPaths);
+        }
         NanoVgEngine.invalidateFontList();
         ClientResourceCatalog.invalidate();
 
@@ -234,27 +294,42 @@ public final class ClientResources {
             }
         }
 
+        int migratedCount = 0;
+        Path legacyRoot = ModPaths.cacheRoot();
+        boolean canMigrateLegacy = !cache.toAbsolutePath().normalize().equals(legacyRoot.toAbsolutePath().normalize());
         for (ResourceManifestPacket.Entry e : entries) {
             if (!expectedPaths.contains(e.path())) {
                 continue;
             }
             Path file = cache.resolve(e.path());
             if (!isUpToDate(file, e)) {
+                if (canMigrateLegacy && tryReuseFromLegacyCache(legacyRoot, file, e)) {
+                    migratedCount++;
+                    continue;
+                }
                 PENDING.put(e.path(), e);
                 request.add(e.path());
             }
+        }
+        if (migratedCount > 0) {
+            flushShaCacheIfNeeded(true);
+            ScriptCraft.LOGGER.info("[ScriptCraft] Локально перенесено {} файлов из общего кэша в кэш сервера (0 байт по сети)", migratedCount);
         }
         if (request.isEmpty()) {
             ScriptCraft.LOGGER.info("[ScriptCraft] Кэш ресурсов актуален ({} файлов), скачивать нечего", entries.size());
             apply(); // вдруг остались применённые не до конца файлы или удалённый устаревший кэш
             ClientLoadScreenRenderer.onManifestUpToDate();
+            sendResourceStatus(ResourceStatusPacket.CACHE_UP_TO_DATE, 100.0f, 0, 0, 0L, 0L, "", "");
             return;
         }
         totalBatchFiles = request.size();
         for (ResourceManifestPacket.Entry pe : PENDING.values()) {
             totalBatchBytes += Math.max(1L, pe.size());
         }
+        lastDownloadTelemetryMs = System.currentTimeMillis();
+        lastDownloadTelemetryPct = 0.0f;
         ClientLoadScreenRenderer.onPlayDownloadProgress(0, totalBatchFiles, 0.0f, request.get(0));
+        sendResourceStatus(ResourceStatusPacket.DOWNLOAD_START, 0.0f, 0, totalBatchFiles, 0L, totalBatchBytes, request.get(0), "");
         ScriptCraft.LOGGER.info("[ScriptCraft] Запрашиваю у сервера {} файлов ресурсов", request.size());
         ResourceRequestPacket.sendChunkedToServer(request);
     }
@@ -270,6 +345,10 @@ public final class ClientResources {
         boolean prunedAnim = false;
         boolean prunedBaked = false;
         Path normCache = cache.toAbsolutePath().normalize();
+        Set<String> expectedLower = new HashSet<>(expectedPaths.size() * 2);
+        for (String p : expectedPaths) {
+            expectedLower.add(p.toLowerCase(java.util.Locale.ROOT));
+        }
 
         for (String subDir : new String[]{"assets", "fonts"}) {
             Path root = normCache.resolve(subDir);
@@ -282,7 +361,10 @@ public final class ClientResources {
             }
             for (Path file : files) {
                 String rel = normCache.relativize(file).toString().replace('\\', '/');
-                if (expectedPaths.contains(rel)) {
+                String relLow = rel.toLowerCase(java.util.Locale.ROOT);
+                // Регистронезависимое сравнение критично на Windows NTFS: папки с заглавными буквами
+                // (например Textures/ или Models/) не должны вызывать ложное удаление кэша при каждом входе!
+                if (expectedPaths.contains(rel) || expectedLower.contains(relLow)) {
                     continue;
                 }
                 try {
@@ -366,9 +448,11 @@ public final class ClientResources {
         if (received < p.total()) {
             long inFlight = 0L;
             for (int r : RECEIVED.values()) inFlight += r;
-            float prog = totalBatchBytes > 0L ? (float) (finishedBatchBytes + inFlight) / (float) totalBatchBytes : 0f;
+            long doneBytesNow = Math.min(totalBatchBytes, finishedBatchBytes + inFlight);
+            float prog = totalBatchBytes > 0L ? (float) doneBytesNow / (float) totalBatchBytes : 0f;
             int doneCount = Math.max(0, totalBatchFiles - PENDING.size());
             ClientLoadScreenRenderer.onPlayDownloadProgress(doneCount, totalBatchFiles, prog, p.path());
+            maybeSendDownloadProgressTelemetry(prog * 100.0f, doneCount, totalBatchFiles, doneBytesNow, totalBatchBytes, p.path());
             return;
         }
         PENDING.remove(p.path());
@@ -381,9 +465,7 @@ public final class ClientResources {
             try {
                 Path file = ModPaths.cache().resolve(p.path());
                 Files.createDirectories(file.getParent());
-                Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-                Files.write(tmp, buffer);
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+                writeBytesSafely(file, buffer);
                 recordShaStat(p.path(), file, p.total(), expected.sha1());
                 CHANGED.add(p.path());
             } catch (IOException e) {
@@ -394,14 +476,19 @@ public final class ClientResources {
         int doneCount = Math.max(0, totalBatchFiles - remaining);
         long inFlight = 0L;
         for (int r : RECEIVED.values()) inFlight += r;
+        long doneBytesNow = remaining == 0 ? totalBatchBytes : Math.min(totalBatchBytes, finishedBatchBytes + inFlight);
         float prog = remaining == 0 ? 1.0f : (totalBatchBytes > 0L
-                ? (float) (finishedBatchBytes + inFlight) / (float) totalBatchBytes
+                ? (float) doneBytesNow / (float) totalBatchBytes
                 : (float) doneCount / (float) Math.max(1, totalBatchFiles));
         String nextOrLastFile = remaining > 0 ? PENDING.keySet().iterator().next() : p.path();
         ClientLoadScreenRenderer.onPlayDownloadProgress(doneCount, totalBatchFiles, prog, nextOrLastFile);
         if (PENDING.isEmpty()) {
+            sendResourceStatus(ResourceStatusPacket.DOWNLOAD_FINISH, 100.0f, totalBatchFiles, totalBatchFiles,
+                    totalBatchBytes, totalBatchBytes, p.path(), "");
             apply();
             ClientLoadScreenRenderer.onAllDownloadsComplete();
+        } else {
+            maybeSendDownloadProgressTelemetry(prog * 100.0f, doneCount, totalBatchFiles, doneBytesNow, totalBatchBytes, nextOrLastFile);
         }
     }
 
@@ -412,6 +499,17 @@ public final class ClientResources {
      */
     public static void reset() {
         flushShaCacheIfNeeded(true);
+        ModPaths.setActiveClientCacheKey(null);
+        SHA_CACHE.clear();
+        shaCacheLoaded = false;
+        shaCacheDirty = false;
+        telemetryReloadActive = false;
+        telemetryReloadFinishSent = false;
+        telemetryReloadSource = "vanilla";
+        lastDownloadTelemetryMs = 0L;
+        lastDownloadTelemetryPct = -1.0f;
+        lastReloadTelemetryMs = 0L;
+        lastReloadTelemetryPct = -1.0f;
         boolean hadDynamicMinecraft = false;
         for (ResourceLocation id : REGISTERED_DYNAMIC_TEXTURES) {
             if ("minecraft".equals(id.getNamespace())) {
@@ -598,6 +696,8 @@ public final class ClientResources {
         boolean inReceivingTerrain = mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen;
         boolean reloadOverlayActive = mc.getOverlay() instanceof net.minecraft.client.gui.screens.LoadingOverlay;
 
+        trackReloadTelemetry(mc, reloadOverlayActive);
+
         if (disconnectReloadPending && mc.level == null && !reloadOverlayActive && mc.getOverlay() == null) {
             disconnectReloadPending = false;
             mc.reloadResourcePacks();
@@ -776,10 +876,13 @@ public final class ClientResources {
     private static boolean isUpToDate(Path file, ResourceManifestPacket.Entry e) {
         ensureShaCacheLoaded();
         try {
-            if (!Files.isRegularFile(file)) {
+            Path resolved = Files.isRegularFile(file)
+                    ? file
+                    : ResourceIndex.resolveCaseInsensitive(ModPaths.cache(), e.path());
+            if (resolved == null || !Files.isRegularFile(resolved)) {
                 return false;
             }
-            var attrs = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class);
+            var attrs = Files.readAttributes(resolved, java.nio.file.attribute.BasicFileAttributes.class);
             long size = attrs.size();
             if (size != e.size()) {
                 return false;
@@ -789,12 +892,122 @@ public final class ClientResources {
             if (stat != null && stat.size() == size && stat.mtimeMillis() == mtime) {
                 return stat.sha1().equals(e.sha1());
             }
-            String actualSha = ResourceIndex.sha1(Files.readAllBytes(file));
+            String actualSha = ResourceIndex.sha1(Files.readAllBytes(resolved));
             SHA_CACHE.put(e.path(), new CachedShaStat(size, mtime, actualSha));
             shaCacheDirty = true;
             return actualSha.equals(e.sha1());
         } catch (IOException ex) {
             return false;
+        }
+    }
+
+    /** Переносит совпадающий по SHA-1 файл из старого общего scriptcraft/cache/ в кэш сервера без скачивания по сети. */
+    private static boolean tryReuseFromLegacyCache(Path legacyRoot, Path targetFile, ResourceManifestPacket.Entry e) {
+        try {
+            Path legacyFile = ResourceIndex.resolveCaseInsensitive(legacyRoot, e.path());
+            if (legacyFile == null || !Files.isRegularFile(legacyFile)) {
+                return false;
+            }
+            if (Files.size(legacyFile) != e.size()) {
+                return false;
+            }
+            byte[] bytes = Files.readAllBytes(legacyFile);
+            if (!ResourceIndex.sha1(bytes).equals(e.sha1())) {
+                return false;
+            }
+            Files.createDirectories(targetFile.getParent());
+            writeBytesSafely(targetFile, bytes);
+            recordShaStat(e.path(), targetFile, bytes.length, e.sha1());
+            return true;
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    /** Атомарная запись через .tmp с безопасным откатом на прямую запись при блокировке файла на Windows. */
+    private static void writeBytesSafely(Path file, byte[] data) throws IOException {
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        try {
+            Files.write(tmp, data);
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException moveErr) {
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (IOException ignored) {
+            }
+            Files.write(file, data);
+        }
+    }
+
+    private static void maybeSendDownloadProgressTelemetry(
+            float pct, int doneFiles, int totalFiles, long doneBytes, long totalBytes, String filePath
+    ) {
+        long now = System.currentTimeMillis();
+        if (now - lastDownloadTelemetryMs < 100L && Math.abs(pct - lastDownloadTelemetryPct) < 1.5f) {
+            return;
+        }
+        lastDownloadTelemetryMs = now;
+        lastDownloadTelemetryPct = pct;
+        sendResourceStatus(ResourceStatusPacket.DOWNLOAD_PROGRESS, pct, doneFiles, totalFiles, doneBytes, totalBytes, filePath, "");
+    }
+
+    private static void trackReloadTelemetry(Minecraft mc, boolean reloadOverlayActive) {
+        if (mc == null || mc.player == null || mc.level == null || mc.getConnection() == null) {
+            telemetryReloadActive = false;
+            telemetryReloadFinishSent = false;
+            return;
+        }
+        if (reloadOverlayActive) {
+            var lo = (net.minecraft.client.gui.screens.LoadingOverlay) mc.getOverlay();
+            var reload = ((com.scriptcraft.mixin.LoadingOverlayAccessor) lo).scriptcraft$getReload();
+            long fadeOutStart = ((com.scriptcraft.mixin.LoadingOverlayAccessor) lo).scriptcraft$getFadeOutStart();
+            float rawProg = reload != null ? reload.getActualProgress() : 0.5f;
+            float pct = Math.max(0.0f, Math.min(100.0f, rawProg * 100.0f));
+            boolean reloadDone = fadeOutStart > -1L || (reload != null && reload.isDone());
+            if (!telemetryReloadActive) {
+                telemetryReloadActive = true;
+                telemetryReloadFinishSent = false;
+                telemetryReloadSource = ClientLoadScreenRenderer.isScriptCraftReloadActive() ? "scriptcraft" : "vanilla";
+                lastReloadTelemetryMs = System.currentTimeMillis();
+                lastReloadTelemetryPct = pct;
+                sendResourceStatus(ResourceStatusPacket.RELOAD_START, pct, 0, 0, 0L, 0L, "", telemetryReloadSource);
+            }
+            if (reloadDone) {
+                if (!telemetryReloadFinishSent) {
+                    telemetryReloadFinishSent = true;
+                    sendResourceStatus(ResourceStatusPacket.RELOAD_FINISH, 100.0f, 0, 0, 0L, 0L, "", telemetryReloadSource);
+                }
+            } else {
+                long now = System.currentTimeMillis();
+                if (now - lastReloadTelemetryMs >= 125L || Math.abs(pct - lastReloadTelemetryPct) >= 2.0f) {
+                    lastReloadTelemetryMs = now;
+                    lastReloadTelemetryPct = pct;
+                    sendResourceStatus(ResourceStatusPacket.RELOAD_PROGRESS, pct, 0, 0, 0L, 0L, "", telemetryReloadSource);
+                }
+            }
+        } else if (telemetryReloadActive) {
+            if (!telemetryReloadFinishSent) {
+                sendResourceStatus(ResourceStatusPacket.RELOAD_FINISH, 100.0f, 0, 0, 0L, 0L, "", telemetryReloadSource);
+            }
+            telemetryReloadActive = false;
+            telemetryReloadFinishSent = false;
+        }
+    }
+
+    private static void sendResourceStatus(
+            byte action, float percent, int doneFiles, int totalFiles,
+            long doneBytes, long totalBytes, String currentFile, String source
+    ) {
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc == null || mc.getConnection() == null || mc.player == null) {
+                return;
+            }
+            ModNetwork.sendToServer(new ResourceStatusPacket(
+                    action, percent, doneFiles, totalFiles, doneBytes, totalBytes,
+                    currentFile == null ? "" : currentFile, source == null ? "" : source
+            ));
+        } catch (Throwable ignored) {
         }
     }
 

@@ -44,7 +44,7 @@ public final class ResourcePacks {
                 FeatureFlagSet.of(),
                 type == PackType.CLIENT_RESOURCES); // hidden: клиентский пак не показываем в меню
         Pack pack = Pack.create(id, name, true, packId -> type == PackType.CLIENT_RESOURCES
-                        ? new GeneratedAssetsPack(packId, root) : new RewritingDataPack(packId, root),
+                        ? new GeneratedAssetsPack(packId, ModPaths.cache()) : new RewritingDataPack(packId, root),
                 info, type, Pack.Position.TOP, true, PackSource.BUILT_IN);
         event.addRepositorySource(consumer -> consumer.accept(pack));
         ScriptCraft.LOGGER.debug("[ScriptCraft] Встроенный пак {} -> {}", id, root);

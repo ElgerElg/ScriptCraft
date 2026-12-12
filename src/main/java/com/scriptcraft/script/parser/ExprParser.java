@@ -144,6 +144,44 @@ public final class ExprParser {
             {words("scale"), Expression.Prop.SCALE},
             {words("vehicle"), Expression.Prop.VEHICLE},
             {words("reach"), Expression.Prop.REACH},
+            {words("current", "download", "file", "name"), Expression.Prop.CURRENT_DOWNLOAD_FILE_NAME},
+            {words("downloading", "file", "name"), Expression.Prop.CURRENT_DOWNLOAD_FILE_NAME},
+            {words("download", "file", "name"), Expression.Prop.CURRENT_DOWNLOAD_FILE_NAME},
+            {words("current", "resource", "file", "name"), Expression.Prop.CURRENT_DOWNLOAD_FILE_NAME},
+            {words("current", "download", "file"), Expression.Prop.CURRENT_DOWNLOAD_FILE},
+            {words("current", "resource", "file"), Expression.Prop.CURRENT_DOWNLOAD_FILE},
+            {words("downloading", "file"), Expression.Prop.CURRENT_DOWNLOAD_FILE},
+            {words("download", "file"), Expression.Prop.CURRENT_DOWNLOAD_FILE},
+            {words("resource", "download", "percent"), Expression.Prop.DOWNLOAD_PERCENT},
+            {words("resource", "download", "progress"), Expression.Prop.DOWNLOAD_PERCENT},
+            {words("download", "percent"), Expression.Prop.DOWNLOAD_PERCENT},
+            {words("download", "progress"), Expression.Prop.DOWNLOAD_PERCENT},
+            {words("resource", "downloaded", "files"), Expression.Prop.DOWNLOADED_FILES},
+            {words("downloaded", "file", "count"), Expression.Prop.DOWNLOADED_FILES},
+            {words("downloaded", "files"), Expression.Prop.DOWNLOADED_FILES},
+            {words("downloaded", "resources"), Expression.Prop.DOWNLOADED_FILES},
+            {words("remaining", "download", "files"), Expression.Prop.REMAINING_DOWNLOAD_FILES},
+            {words("remaining", "resource", "files"), Expression.Prop.REMAINING_DOWNLOAD_FILES},
+            {words("left", "download", "files"), Expression.Prop.REMAINING_DOWNLOAD_FILES},
+            {words("remaining", "files"), Expression.Prop.REMAINING_DOWNLOAD_FILES},
+            {words("total", "download", "files"), Expression.Prop.TOTAL_DOWNLOAD_FILES},
+            {words("total", "resource", "files"), Expression.Prop.TOTAL_DOWNLOAD_FILES},
+            {words("total", "files"), Expression.Prop.TOTAL_DOWNLOAD_FILES},
+            {words("remaining", "download", "bytes"), Expression.Prop.REMAINING_DOWNLOAD_BYTES},
+            {words("total", "download", "bytes"), Expression.Prop.TOTAL_DOWNLOAD_BYTES},
+            {words("downloaded", "bytes"), Expression.Prop.DOWNLOADED_BYTES},
+            {words("remaining", "download", "mb"), Expression.Prop.REMAINING_DOWNLOAD_MB},
+            {words("total", "download", "mb"), Expression.Prop.TOTAL_DOWNLOAD_MB},
+            {words("downloaded", "mb"), Expression.Prop.DOWNLOADED_MB},
+            {words("resource", "reload", "percent"), Expression.Prop.RELOAD_PERCENT},
+            {words("resource", "reload", "progress"), Expression.Prop.RELOAD_PERCENT},
+            {words("reload", "percent"), Expression.Prop.RELOAD_PERCENT},
+            {words("reload", "progress"), Expression.Prop.RELOAD_PERCENT},
+            {words("resource", "reload", "source"), Expression.Prop.RELOAD_SOURCE},
+            {words("reload", "source"), Expression.Prop.RELOAD_SOURCE},
+            {words("downloading", "resources"), Expression.Prop.DOWNLOADING_RESOURCES},
+            {words("reloading", "resources"), Expression.Prop.RELOADING_RESOURCES},
+            {words("resources", "ready"), Expression.Prop.RESOURCES_READY},
             {words("current", "player", "animation"), Expression.Prop.PLAYER_ANIMATION},
             {words("player", "animation"), Expression.Prop.PLAYER_ANIMATION},
             {words("current", "geo", "animation"), Expression.Prop.GEO_ANIMATION},
@@ -732,6 +770,20 @@ public final class ExprParser {
         }
         if (w.equals("motd") || (w.equals("server") && word(t, i + 1).equals("motd"))) {
             return new Parsed(new Expression.ServerStat("motd", null), w.equals("server") ? i + 2 : i + 1);
+        }
+        if (w.equals("server") && (word(t, i + 1).equals("resource") || word(t, i + 1).equals("resources"))) {
+            String sub = word(t, i + 2);
+            if (sub.equals("count") || sub.equals("files")) {
+                return new Parsed(new Expression.ServerStat("server_resource_count", null), i + 3);
+            }
+            if (sub.equals("size") || sub.equals("mb")) {
+                return new Parsed(new Expression.ServerStat("server_resource_size", null), i + 3);
+            }
+        }
+        // Автономные выражения прогресса скачивания/перезагрузки ресурсов без "of player" (подразумевают player события)
+        Parsed resStat = tryStandaloneResourceProp(t, i);
+        if (resStat != null) {
+            return resStat;
         }
         if (w.equals("now") && word(t, i + 1).equals("formatted") && word(t, i + 2).equals("as") && i + 3 < t.size()) {
             Parsed pat = parseAtom(t, i + 3, strict);
@@ -1811,6 +1863,37 @@ public final class ExprParser {
             case X, Y, Z, YAW, PITCH, WORLD, WORLD_NAME, BIOME, CHUNK, LIGHT_LEVEL, BLOCK_LIGHT, SKY_LIGHT, LOCATION -> true;
             default -> false;
         };
+    }
+
+    private static boolean isResourceProp(Expression.Prop prop) {
+        return switch (prop) {
+            case DOWNLOAD_PERCENT, DOWNLOADED_FILES, REMAINING_DOWNLOAD_FILES, TOTAL_DOWNLOAD_FILES,
+                    CURRENT_DOWNLOAD_FILE, CURRENT_DOWNLOAD_FILE_NAME,
+                    DOWNLOADED_BYTES, TOTAL_DOWNLOAD_BYTES, REMAINING_DOWNLOAD_BYTES,
+                    DOWNLOADED_MB, TOTAL_DOWNLOAD_MB, REMAINING_DOWNLOAD_MB,
+                    RELOAD_PERCENT, RELOAD_SOURCE,
+                    DOWNLOADING_RESOURCES, RELOADING_RESOURCES, RESOURCES_READY -> true;
+            default -> false;
+        };
+    }
+
+    /** Автономные выражения прогресса скачивания/перезагрузки ресурсов (без 'of <игрок>' -> для игрока события). */
+    private static Parsed tryStandaloneResourceProp(List<Token> t, int i) {
+        for (Object[] row : PROPS) {
+            Expression.Prop prop = (Expression.Prop) row[1];
+            if (!isResourceProp(prop)) {
+                continue;
+            }
+            String[] name = (String[]) row[0];
+            if (!matches(t, i, name)) {
+                continue;
+            }
+            if (word(t, i + name.length).equals("of")) {
+                return null; // пусть разберёт tryProperty с явной целью
+            }
+            return new Parsed(new Expression.Property(prop, new Target.Self()), i + name.length);
+        }
+        return null;
     }
 
     /**

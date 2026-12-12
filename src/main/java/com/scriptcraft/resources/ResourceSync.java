@@ -87,6 +87,7 @@ public final class ResourceSync {
     public static void onServerStopped() {
         QUEUES.clear();
         PENDING_LOGIN_MANIFEST.clear();
+        com.scriptcraft.script.runtime.ResourceStateTracker.clear();
     }
 
     /**
@@ -107,6 +108,7 @@ public final class ResourceSync {
     public static void onLogout(ServerPlayer player) {
         QUEUES.remove(player.getUUID());
         PENDING_LOGIN_MANIFEST.remove(player.getUUID());
+        com.scriptcraft.script.runtime.ResourceStateTracker.remove(player.getUUID());
     }
 
     /**
@@ -136,6 +138,8 @@ public final class ResourceSync {
         ArrayDeque<ResourceChunkPacket> queue = QUEUES.computeIfAbsent(player.getUUID(), u -> new ArrayDeque<>());
         Map<String, ResourceIndex.Entry> index = ResourceIndex.entries();
         int files = 0;
+        long totalReqBytes = 0L;
+        String firstFile = "";
         for (String path : new LinkedHashSet<>(paths)) {
             ResourceIndex.Entry e = index.get(path);
             if (e == null) {
@@ -143,6 +147,10 @@ public final class ResourceSync {
             }
             files++;
             byte[] data = e.data();
+            totalReqBytes += data.length;
+            if (firstFile.isEmpty()) {
+                firstFile = e.path();
+            }
             if (data.length == 0) {
                 queue.add(new ResourceChunkPacket(e.path(), e.sha1(), 0, 0, new byte[0]));
                 continue;
@@ -155,6 +163,7 @@ public final class ResourceSync {
             }
         }
         if (files > 0) {
+            com.scriptcraft.script.runtime.ResourceStateTracker.onServerRequestStarted(player, files, totalReqBytes, firstFile);
             ScriptCraft.LOGGER.info("[ScriptCraft] {} получает ресурсов: {} файлов", player.getGameProfile().getName(), files);
         }
     }

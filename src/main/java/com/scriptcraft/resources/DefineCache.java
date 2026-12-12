@@ -44,7 +44,7 @@ public final class DefineCache {
     }
 
     private static Path file() {
-        return ModPaths.cache().resolve("defines.json");
+        return ModPaths.cacheRoot().resolve("defines.json");
     }
 
     private static synchronized void ensureLoaded() {
