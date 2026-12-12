@@ -510,6 +510,12 @@ public final class AssetBindings {
 
     // ------------------------------------------------------------------ настоящие id
 
+    /** Есть ли активные привязки блоков/предметов/настоящих ID от текущего сервера. */
+    public static boolean hasActiveBindings() {
+        return !blocks.isEmpty() || !items.isEmpty() || !geoBlocks.isEmpty() || !geoItems.isEmpty()
+                || !realNamespaces().isEmpty();
+    }
+
     /** Namespace настоящих id клиента (для пака: ему нужно объявить их). */
     static Set<String> realNamespaces() {
         Set<String> out = new HashSet<>();

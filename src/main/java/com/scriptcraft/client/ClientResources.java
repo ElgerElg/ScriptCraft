@@ -73,6 +73,12 @@ public final class ClientResources {
     private static volatile long awaitingManifestDeadlineMs = 0L;
     private static volatile boolean deferredReloadPending = false;
     private static volatile boolean postReloadWorldRefreshPending = false;
+    /** Загружены ли в текущем ResourceManager/TextureManager запечённые серверные ресурсы (включая замены minecraft:*). */
+    private static volatile boolean bakedResourcesApplied = false;
+    /** Нужно ли после выхода с сервера вернуть ресурспаки Minecraft обратно к ванильным. */
+    private static volatile boolean disconnectReloadPending = false;
+    /** Все DynamicTexture, зарегистрированные в TextureManager за сессию (освобождаются при выходе). */
+    private static final Set<ResourceLocation> REGISTERED_DYNAMIC_TEXTURES = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static int totalBatchFiles = 0;
     private static long totalBatchBytes = 0L;
     private static long finishedBatchBytes = 0L;
@@ -108,7 +114,14 @@ public final class ClientResources {
 
     public static void markExpectingServerManifest() {
         awaitingInitialManifest = true;
+        disconnectReloadPending = false;
         awaitingManifestDeadlineMs = System.currentTimeMillis() + 5000L;
+    }
+
+    /** Активирует скрытый пак серверных ресурсов (вызывается при login-синхронизации или получении манифеста). */
+    public static void activateServerPack() {
+        disconnectReloadPending = false;
+        com.scriptcraft.resources.GeneratedAssetsPack.ACTIVE = true;
     }
 
     /** Приём одной сетевой части манифеста с сервера и сборка полного списка. */
@@ -182,12 +195,44 @@ public final class ClientResources {
         }
         ACTIVE_MANIFEST_PATHS = Set.copyOf(expectedPaths);
         manifestReceived = true;
+        disconnectReloadPending = false;
 
         // Удаляем устаревший кэш с других серверов (шрифты, модели, блоки, звуки, текстуры, анимации),
         // которых нет в манифесте текущего сервера!
         pruneStaleCache(cache, expectedPaths);
         NanoVgEngine.invalidateFontList();
         ClientResourceCatalog.invalidate();
+
+        boolean wasPackActive = com.scriptcraft.resources.GeneratedAssetsPack.ACTIVE;
+        boolean hasBakedInManifest = false;
+        for (String p : expectedPaths) {
+            if (requiresResourcePackReload(p)) {
+                hasBakedInManifest = true;
+                break;
+            }
+        }
+        boolean hasBindings = com.scriptcraft.resources.AssetBindings.hasActiveBindings();
+
+        if (!expectedPaths.isEmpty() || hasBindings) {
+            com.scriptcraft.resources.GeneratedAssetsPack.ACTIVE = true;
+            if ((!wasPackActive || !bakedResourcesApplied) && (hasBakedInManifest || hasBindings)) {
+                // После выхода с сервера или старта игры пак был выключен -> запекаем кэш 1 перезагрузкой без повторной скачки!
+                stalePrunedReload = true;
+                bakedResourcesApplied = true;
+            }
+            // Если в кэше уже лежат GUI-текстуры, заменяющие minecraft:*, зарегистрируем их при входе, даже если кэш актуален.
+            for (String p : expectedPaths) {
+                if (isGuiTexture(p) && p.toLowerCase(java.util.Locale.ROOT).startsWith("assets/minecraft/")) {
+                    CHANGED.add(p);
+                }
+            }
+        } else if (wasPackActive) {
+            com.scriptcraft.resources.GeneratedAssetsPack.ACTIVE = false;
+            if (bakedResourcesApplied) {
+                stalePrunedReload = true;
+                bakedResourcesApplied = false;
+            }
+        }
 
         for (ResourceManifestPacket.Entry e : entries) {
             if (!expectedPaths.contains(e.path())) {
@@ -360,14 +405,34 @@ public final class ClientResources {
         }
     }
 
-    /** Выход из мира: забываем недокачанное и сбрасываем сессионные кэши шрифтов/ресурсов в памяти. */
+    /**
+     * Выход с сервера / из мира: выключаем скрытый серверный ресурспак (не удаляя кэш на диске!),
+     * освобождаем все зарегистрированные DynamicTexture (включая замены minecraft:*) и планируем
+     * возврат ресурспаков Minecraft обратно в ванильное состояние.
+     */
     public static void reset() {
         flushShaCacheIfNeeded(true);
+        boolean hadDynamicMinecraft = false;
+        for (ResourceLocation id : REGISTERED_DYNAMIC_TEXTURES) {
+            if ("minecraft".equals(id.getNamespace())) {
+                hadDynamicMinecraft = true;
+                break;
+            }
+        }
+        boolean needVanillaRestore = com.scriptcraft.resources.GeneratedAssetsPack.ACTIVE
+                || bakedResourcesApplied
+                || hadDynamicMinecraft;
+
+        // Сначала выключаем скрытый пак, чтобы при reloadResourcePacks() он был полностью пустым!
+        com.scriptcraft.resources.GeneratedAssetsPack.ACTIVE = false;
+        bakedResourcesApplied = false;
+
         MANIFEST_ACCUM.clear();
         ACTIVE_MANIFEST_PATHS = Set.of();
         manifestReceived = false;
         serverMaxResourceSizeMb = 0;
         stalePrunedReload = false;
+        bindingsReload = false;
         manifestReceivingParts = false;
         awaitingInitialManifest = false;
         deferredReloadPending = false;
@@ -381,6 +446,18 @@ public final class ClientResources {
         CHANGED.clear();
         READY.clear();
         RETRY_AT.clear();
+
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.getTextureManager() != null && !REGISTERED_DYNAMIC_TEXTURES.isEmpty()) {
+            for (ResourceLocation id : List.copyOf(REGISTERED_DYNAMIC_TEXTURES)) {
+                try {
+                    mc.getTextureManager().release(id);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        REGISTERED_DYNAMIC_TEXTURES.clear();
+
         NanoVgEngine.clearFontCache();
         ElementRenderer.clearTextureCache();
         TexturePreview.clearCache();
@@ -390,6 +467,10 @@ public final class ClientResources {
         ClientSkinManager.invalidateResourceCaches();
         if (net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
             PlayerAnimBridge.invalidateCache();
+        }
+        if (needVanillaRestore) {
+            disconnectReloadPending = true;
+            ScriptCraft.LOGGER.info("[ScriptCraft] Выход с сервера: выгружаю серверные ресурсы обратно в обычные ванильные.");
         }
     }
 
@@ -447,7 +528,9 @@ public final class ClientResources {
             READY.add(id);
             return;
         }
-        Path found = ResourceIndex.resolveCaseInsensitive(ModPaths.cache(), path);
+        Path found = (com.scriptcraft.resources.GeneratedAssetsPack.ACTIVE || manifestReceived)
+                ? ResourceIndex.resolveCaseInsensitive(ModPaths.cache(), path)
+                : null;
         if (found == null && !isRemoteMultiplayer()) {
             found = ResourceIndex.resolveCaseInsensitive(ModPaths.resources(), path);
         }
@@ -471,14 +554,25 @@ public final class ClientResources {
     }
 
     public static void recordLoginCachedFile(String path) {
+        activateServerPack();
         synchronized (CHANGED) {
             CHANGED.add(path);
         }
     }
 
     public static void onBindings(boolean layoutChanged) {
+        boolean hasBindings = com.scriptcraft.resources.AssetBindings.hasActiveBindings();
+        if (hasBindings) {
+            boolean wasActive = com.scriptcraft.resources.GeneratedAssetsPack.ACTIVE;
+            com.scriptcraft.resources.GeneratedAssetsPack.ACTIVE = true;
+            disconnectReloadPending = false;
+            if (!wasActive || !bakedResourcesApplied) {
+                layoutChanged = true;
+            }
+        }
         if (layoutChanged) {
             bindingsReload = true;
+            bakedResourcesApplied = true;
         }
         if (bindingsReload && PENDING.isEmpty() && !manifestReceivingParts && !awaitingInitialManifest) {
             apply();
@@ -503,6 +597,12 @@ public final class ClientResources {
 
         boolean inReceivingTerrain = mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen;
         boolean reloadOverlayActive = mc.getOverlay() instanceof net.minecraft.client.gui.screens.LoadingOverlay;
+
+        if (disconnectReloadPending && mc.level == null && !reloadOverlayActive && mc.getOverlay() == null) {
+            disconnectReloadPending = false;
+            mc.reloadResourcePacks();
+            return;
+        }
 
         if (deferredReloadPending && !inReceivingTerrain && !reloadOverlayActive && mc.getOverlay() == null) {
             deferredReloadPending = false;
@@ -578,6 +678,9 @@ public final class ClientResources {
         ScriptCraft.LOGGER.info("[ScriptCraft] Ресурсы обновлены: {} файлов, GUI-картинок без перезагрузки: {}", CHANGED.size(), gui);
         CHANGED.clear();
         if (needReload) {
+            if (com.scriptcraft.resources.GeneratedAssetsPack.ACTIVE) {
+                bakedResourcesApplied = true;
+            }
             // Безопасная перезагрузка: если сейчас идёт «Загрузка территории» (ReceivingLevelScreen) или уже активен
             // LoadingOverlay (когда повторный reloadResourcePacks() проглатывается ваниллой!), откладываем до clientTick,
             // а сразу после завершения перезагрузки вызываем levelRenderer.allChanged() для перерисовки всех чанков и игроков.
@@ -591,6 +694,16 @@ public final class ClientResources {
                 mc.reloadResourcePacks();
             }
         }
+    }
+
+    /** Нужна ли перезагрузка ресурспаков Minecraft (модели, blockstates, звуки, lang, текстуры блоков/предметов, шрифты json). */
+    private static boolean requiresResourcePackReload(String path) {
+        String low = path.toLowerCase(java.util.Locale.ROOT);
+        if (low.endsWith(".ttf") || low.endsWith(".otf")) return false;
+        if (isGuiTexture(path)) return false;
+        if (isPlayerAnimation(path)) return false;
+        if (isDynamicGeoAsset(path)) return false;
+        return true;
     }
 
     /** assets/<ns>/textures/gui|ui|hud|icons|skins|capes|outfits/... .png — картинки и скины (без перезагрузки ресурспаков). */
@@ -649,6 +762,10 @@ public final class ClientResources {
             // NativeImage.read(InputStream) читает через off-heap буфер и не переполняет 64 КБ LWJGL MemoryStack на больших PNG!
             NativeImage image = NativeImage.read(in);
             Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
+            REGISTERED_DYNAMIC_TEXTURES.add(id);
+            if ("minecraft".equals(id.getNamespace())) {
+                bakedResourcesApplied = true;
+            }
             return true;
         } catch (Throwable e) {
             ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось загрузить картинку {}: {}", file, e.toString());

@@ -4237,7 +4237,7 @@ public final class Effects {
         }
     }
 
-    /** Посадка / высадка: make <rider> ride <vehicle | block at X Y Z | targeted block> [offset <Y>] / dismount / eject passengers */
+    /** Посадка / высадка: make <rider> ride/sit <vehicle | block at X Y Z | clicked block | targeted block> [offset <Y>] [facing ...] [yaw <N>] [pitch <N>] [lock_rotation] */
     public record MountAction(
             String mode,
             EntityTarget riders,
@@ -4248,8 +4248,67 @@ public final class Effects {
             @Nullable Expression by,
             @Nullable Expression bz,
             @Nullable Expression bPlace,
-            @Nullable Expression offsetYExpr
+            @Nullable Expression offsetYExpr,
+            @Nullable String facingMode,
+            @Nullable EntityTarget facingEntity,
+            @Nullable Expression facingExpr,
+            @Nullable Expression pitchExpr,
+            boolean lockRotation
     ) implements Action {
+        public MountAction(String mode, EntityTarget riders, @Nullable EntityTarget vehicleTarget,
+                           boolean seatOnBlock, @Nullable SetBlock.Mode blockMode,
+                           @Nullable Expression bx, @Nullable Expression by, @Nullable Expression bz,
+                           @Nullable Expression bPlace, @Nullable Expression offsetYExpr) {
+            this(mode, riders, vehicleTarget, seatOnBlock, blockMode, bx, by, bz, bPlace, offsetYExpr,
+                    null, null, null, null, false);
+        }
+
+        private static @Nullable Float parseDirectionYaw(String raw) {
+            if (raw == null || raw.isBlank()) return null;
+            String s = raw.strip().toLowerCase(java.util.Locale.ROOT);
+            return switch (s) {
+                case "south", "s", "юг" -> 0.0f;
+                case "west", "w", "запад" -> 90.0f;
+                case "north", "n", "север" -> 180.0f;
+                case "east", "e", "восток" -> -90.0f;
+                case "southwest", "sw" -> 45.0f;
+                case "northwest", "nw" -> 135.0f;
+                case "northeast", "ne" -> -135.0f;
+                case "southeast", "se" -> -45.0f;
+                default -> {
+                    try {
+                        yield Float.parseFloat(s.replace(",", "."));
+                    } catch (NumberFormatException ignored) {
+                        yield null;
+                    }
+                }
+            };
+        }
+
+        private static @Nullable Float blockFacingYaw(ServerLevel level, BlockPos pos, boolean opposite) {
+            BlockState st = level.getBlockState(pos);
+            net.minecraft.core.Direction dir = null;
+            if (st.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING)) {
+                dir = st.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING);
+            } else if (st.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING)) {
+                dir = st.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING);
+            } else {
+                for (var prop : st.getProperties()) {
+                    if (prop instanceof net.minecraft.world.level.block.state.properties.DirectionProperty dp) {
+                        dir = st.getValue(dp);
+                        break;
+                    }
+                }
+            }
+            if (dir == null || dir.getAxis().isVertical()) {
+                return null;
+            }
+            if (opposite) {
+                dir = dir.getOpposite();
+            }
+            return dir.toYRot();
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             ctx.step();
@@ -4266,13 +4325,25 @@ public final class Effects {
                 return;
             }
             Float customOff = offsetYExpr == null ? null : (float) number(offsetYExpr, ctx);
-            if (seatOnBlock && blockMode != null) {
-                BlockPos[] posHolder = new BlockPos[1];
-                ServerLevel level = resolveTargetBlockAndPos(ctx, blockMode, bx, by, bz, bPlace, posHolder);
-                if (level == null || posHolder[0] == null) return;
+            if (seatOnBlock) {
                 double offY = customOff != null ? customOff : 0.55D;
-                for (Entity r : riders.resolve(ctx)) {
-                    VehicleManager.sitOnBlock(level, r, posHolder[0], offY);
+                Float explicitPitch = pitchExpr == null ? null : (float) number(pitchExpr, ctx);
+                if (blockMode != null) {
+                    BlockPos[] posHolder = new BlockPos[1];
+                    ServerLevel level = resolveTargetBlockAndPos(ctx, blockMode, bx, by, bz, bPlace, posHolder);
+                    if (level == null || posHolder[0] == null) return;
+                    BlockPos seatPos = posHolder[0];
+                    Float yaw = resolveSitYaw(ctx, level, seatPos, offY);
+                    for (Entity r : riders.resolve(ctx)) {
+                        VehicleManager.sitOnBlock(level, r, seatPos, offY, yaw, explicitPitch, lockRotation);
+                    }
+                } else {
+                    for (Entity r : riders.resolve(ctx)) {
+                        if (!(r.level() instanceof ServerLevel sl)) continue;
+                        BlockPos seatPos = r.blockPosition();
+                        Float yaw = resolveSitYaw(ctx, sl, seatPos, offY);
+                        VehicleManager.sitOnBlock(sl, r, seatPos, offY, yaw, explicitPitch, lockRotation);
+                    }
                 }
                 return;
             }
@@ -4283,6 +4354,40 @@ public final class Effects {
                     VehicleManager.mountEntity(r, veh, customOff);
                 }
             }
+        }
+
+        private @Nullable Float resolveSitYaw(ExecutionContext ctx, ServerLevel level, BlockPos seatPos, double offY) {
+            if (facingMode == null || facingMode.isEmpty()) {
+                return null;
+            }
+            double sx = seatPos.getX() + 0.5D;
+            double sz = seatPos.getZ() + 0.5D;
+            return switch (facingMode) {
+                case "block" -> blockFacingYaw(level, seatPos, false);
+                case "block_opposite" -> blockFacingYaw(level, seatPos, true);
+                case "yaw" -> facingExpr == null ? null : (float) number(facingExpr, ctx);
+                case "entity" -> {
+                    Entity tgt = facingEntity == null ? null : facingEntity.first(ctx);
+                    if (tgt == null) yield null;
+                    yield (float) (Math.atan2(tgt.getZ() - sz, tgt.getX() - sx) * (180.0D / Math.PI) - 90.0D);
+                }
+                case "expr" -> {
+                    if (facingExpr == null) yield null;
+                    Object raw = facingExpr.evaluate(ctx);
+                    if (raw instanceof Number num) {
+                        yield num.floatValue();
+                    }
+                    ScriptLocation loc = ScriptLocation.decode(raw);
+                    if (loc != null) {
+                        yield (float) (Math.atan2(loc.z() - sz, loc.x() - sx) * (180.0D / Math.PI) - 90.0D);
+                    }
+                    String txt = Expression.toText(raw);
+                    Float dirYaw = parseDirectionYaw(txt);
+                    if (dirYaw != null) yield dirYaw;
+                    yield null;
+                }
+                default -> null;
+            };
         }
     }
 

@@ -241,8 +241,16 @@ public final class HudActions {
     public record SetWaypoint(Target target, Expression idExpr,
                               @Nullable Target atTarget, @Nullable Expression atPlace,
                               @Nullable Expression xExpr, @Nullable Expression yExpr, @Nullable Expression zExpr,
-                              @Nullable Expression labelExpr, @Nullable Expression iconExpr,
-                              int color, boolean clampEdge, @Nullable Expression maxDistExpr) implements Action {
+                              @Nullable Expression labelExpr, List<Expression> extraLineExprs,
+                              @Nullable Expression iconExpr,
+                              int color, boolean clampEdge, @Nullable Expression maxDistExpr,
+                              int iconW, int iconH, int iconColor,
+                              @Nullable Expression fontExpr, int fontSize, float textScale, int lineSpacing, byte align,
+                              boolean shadow, boolean showDistance,
+                              int bgColor, int borderColor, int radius, int pad,
+                              int textOffsetX, int textOffsetY,
+                              @Nullable Expression minDistExpr, @Nullable Expression fadeDistExpr, boolean distScale,
+                              String anim, boolean beam, boolean persistent) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
             List<ServerPlayer> players = (target instanceof Target.Self && ctx.player() == null)
@@ -285,13 +293,36 @@ public final class HudActions {
             boolean prevUi = ctx.enterUiFormat();
             String lbl;
             try {
-                lbl = labelExpr == null ? id : Expression.toText(labelExpr.evaluate(ctx));
+                StringBuilder sb = new StringBuilder();
+                if (labelExpr != null) {
+                    sb.append(Expression.toText(labelExpr.evaluate(ctx)));
+                } else if (extraLineExprs == null || extraLineExprs.isEmpty()) {
+                    sb.append(id);
+                }
+                if (extraLineExprs != null && !extraLineExprs.isEmpty()) {
+                    for (Expression le : extraLineExprs) {
+                        if (!sb.isEmpty()) sb.append('\n');
+                        sb.append(Expression.toText(le.evaluate(ctx)));
+                    }
+                }
+                lbl = sb.toString().replace("\\n", "\n");
             } finally {
                 ctx.exitUiFormat(prevUi);
             }
             String ico = iconExpr == null ? "" : Expression.toText(iconExpr.evaluate(ctx)).strip();
+            String fnt = fontExpr == null ? "" : Expression.toText(fontExpr.evaluate(ctx)).strip();
             double maxD = maxDistExpr == null ? 0.0 : Math.max(0.0, numOr(maxDistExpr, ctx, 0.0));
-            var op = new com.scriptcraft.hud.HudOp.Waypoint(id, dim, wx, wy, wz, lbl, ico, color, clampEdge, maxD);
+            double minD = minDistExpr == null ? 0.0 : Math.max(0.0, numOr(minDistExpr, ctx, 0.0));
+            double fadeD = fadeDistExpr == null ? 0.0 : Math.max(0.0, numOr(fadeDistExpr, ctx, 0.0));
+            var op = new com.scriptcraft.hud.HudOp.Waypoint(
+                    id, dim, wx, wy, wz, lbl, ico, color, clampEdge, maxD,
+                    iconW, iconH, iconColor,
+                    fnt, fontSize, textScale, lineSpacing, align,
+                    shadow, showDistance,
+                    bgColor, borderColor, radius, pad,
+                    textOffsetX, textOffsetY,
+                    minD, fadeD, distScale,
+                    anim, beam, persistent);
             for (ServerPlayer p : players) {
                 HudManager.setWaypoint(p, op, ctx.script());
             }

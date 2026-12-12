@@ -9661,7 +9661,7 @@ public final class ScriptParser {
 
     private Action parseSetWaypoint(List<Token> t) throws ParseException {
         if (t.size() < 5) {
-            throw new ParseException("нужно: set waypoint \"<id>\" [for <цель>] at <X Y Z | цель | локация> [text \"...\"] [icon \"...\"] [color #HEX] [clamp_edge]");
+            throw new ParseException("нужно: set waypoint \"<id>\" [for <цель>] at <X Y Z | цель | локация> [text \"...\"] [line \"...\"] [icon \"...\"] [icon_size WxH] [font \"...\"] [font_size N] [scale S] [color #HEX] [bg #HEX|none] [persistent]");
         }
         ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
         int idx = idP.end();
@@ -9670,15 +9670,50 @@ public final class ScriptParser {
         Expression[] atPlace = new Expression[1];
         Expression[] xyz = new Expression[3];
         Expression labelExpr = null;
+        List<Expression> extraLines = new ArrayList<>();
         Expression iconExpr = null;
         Expression maxDistExpr = null;
+        Expression minDistExpr = null;
+        Expression fadeDistExpr = null;
+        Expression fontExpr = null;
         int color = 0xFFFFD166;
+        int iconW = 14, iconH = 14, iconColor = 0;
+        int fontSize = 0;
+        float textScale = 1.0f;
+        int lineSpacing = 2;
+        byte align = 1; // center
+        boolean shadow = true;
+        boolean showDistance = false;
+        int bgColor = com.scriptcraft.hud.HudOp.Waypoint.DEFAULT_BG;
+        int borderColor = 0;
+        int radius = 3;
+        int pad = 3;
+        int textOffsetX = 0, textOffsetY = 0;
         boolean clampEdge = true;
-        Set<String> wpOpts = Set.of("for", "to", "text", "label", "named", "name", "icon", "color", "max_distance", "max-distance", "distance", "clamp_edge", "clamp-edge", "no_clamp", "no-clamp");
+        boolean distScale = false;
+        String anim = "";
+        boolean beam = false;
+        boolean persistent = false;
+
+        Set<String> wpOpts = Set.of(
+                "for", "to", "text", "label", "named", "name", "line", "subtext", "lines",
+                "icon", "icon_size", "icon-size", "size", "icon_color", "icon-color",
+                "font", "font_size", "font-size", "text_size", "text-size",
+                "scale", "text_scale", "text-scale", "line_spacing", "line-spacing", "spacing",
+                "align", "shadow", "no_shadow", "no-shadow", "show_distance", "show-distance", "no_distance", "no-distance",
+                "color", "bg", "background", "border", "radius", "pad", "padding",
+                "offset", "text_offset", "text-offset",
+                "max_distance", "max-distance", "distance", "min_distance", "min-distance",
+                "fade_distance", "fade-distance", "fade", "distance_scale", "distance-scale",
+                "anim", "animation", "beam", "beacon",
+                "clamp_edge", "clamp-edge", "no_clamp", "no-clamp",
+                "persistent", "save", "keep", "permanent", "keep_on_rejoin", "keep-on-rejoin", "with"
+        );
 
         while (idx < t.size()) {
             String w = word(t, idx);
             switch (w) {
+                case "with" -> idx++;
                 case "for", "to" -> {
                     TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
                     if (tp == null) throw new ParseException("ожидается цель после '" + w + "'");
@@ -9693,20 +9728,149 @@ public final class ScriptParser {
                     labelExpr = lp.expression();
                     idx = lp.end();
                 }
+                case "line", "subtext" -> {
+                    ExprParser.Parsed lp = ExprParser.parseAtom(t, idx + 1);
+                    extraLines.add(lp.expression());
+                    idx = lp.end();
+                }
+                case "lines" -> {
+                    idx++;
+                    while (idx < t.size() && (t.get(idx).quoted() || !wpOpts.contains(word(t, idx)))) {
+                        ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+                        extraLines.add(lp.expression());
+                        idx = lp.end();
+                    }
+                }
                 case "icon" -> {
                     ExprParser.Parsed ip = ExprParser.parseAtom(t, idx + 1);
                     iconExpr = ip.expression();
                     idx = ip.end();
                 }
+                case "icon_size", "icon-size", "size" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: icon_size <W>x<H> или icon_size <N>");
+                    String sv = t.get(idx + 1).value();
+                    Matcher sm = SIZE.matcher(sv);
+                    if (sm.matches()) {
+                        iconW = Math.max(4, Math.min(256, Integer.parseInt(sm.group(1))));
+                        iconH = Math.max(4, Math.min(256, Integer.parseInt(sm.group(2))));
+                        idx += 2;
+                    } else {
+                        int n = Math.max(4, Math.min(256, (int) Math.round(parseDouble(sv))));
+                        iconW = n;
+                        iconH = n;
+                        idx += 2;
+                    }
+                }
+                case "icon_color", "icon-color" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: icon_color #RRGGBB");
+                    iconColor = parseColor(t.get(idx + 1).value());
+                    idx += 2;
+                }
+                case "font" -> {
+                    ExprParser.Parsed fp = ExprParser.parseAtom(t, idx + 1);
+                    fontExpr = fp.expression();
+                    idx = fp.end();
+                }
+                case "font_size", "font-size", "text_size", "text-size" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: font_size <6..48>");
+                    fontSize = Math.max(6, Math.min(48, (int) Math.round(parseDouble(t.get(idx + 1).value()))));
+                    idx += 2;
+                }
+                case "scale", "text_scale", "text-scale" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: scale <0.25..4.0>");
+                    textScale = (float) Math.max(0.25, Math.min(4.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "line_spacing", "line-spacing", "spacing" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: line_spacing <0..24>");
+                    lineSpacing = Math.max(0, Math.min(24, (int) Math.round(parseDouble(t.get(idx + 1).value()))));
+                    idx += 2;
+                }
+                case "align" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: align left|center|right");
+                    String al = word(t, idx + 1);
+                    align = switch (al) {
+                        case "left", "l" -> (byte) 0;
+                        case "right", "r" -> (byte) 2;
+                        default -> (byte) 1;
+                    };
+                    idx += 2;
+                }
+                case "shadow" -> { shadow = true; idx++; }
+                case "no_shadow", "no-shadow" -> { shadow = false; idx++; }
+                case "show_distance", "show-distance" -> { showDistance = true; idx++; }
+                case "no_distance", "no-distance" -> { showDistance = false; idx++; }
                 case "color" -> {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: color #RRGGBB");
                     color = parseColor(t.get(idx + 1).value());
                     idx += 2;
                 }
+                case "bg", "background" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: bg <#AARRGGBB | none>");
+                    String bv = word(t, idx + 1);
+                    if (bv.equals("none") || bv.equals("transparent") || bv.equals("off")) {
+                        bgColor = 0;
+                    } else {
+                        bgColor = parseColor(t.get(idx + 1).value());
+                    }
+                    idx += 2;
+                }
+                case "border" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: border <#AARRGGBB | none>");
+                    String bv = word(t, idx + 1);
+                    borderColor = (bv.equals("none") || bv.equals("off")) ? 0 : parseColor(t.get(idx + 1).value());
+                    idx += 2;
+                }
+                case "radius" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: radius <0..16>");
+                    radius = Math.max(0, Math.min(16, (int) Math.round(parseDouble(t.get(idx + 1).value()))));
+                    idx += 2;
+                }
+                case "pad", "padding" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: pad <0..16>");
+                    pad = Math.max(0, Math.min(16, (int) Math.round(parseDouble(t.get(idx + 1).value()))));
+                    idx += 2;
+                }
+                case "offset", "text_offset", "text-offset" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: offset <X> <Y> или text_offset <Y>");
+                    if (idx + 2 < t.size() && !t.get(idx + 2).quoted() && !wpOpts.contains(word(t, idx + 2))
+                            && t.get(idx + 2).value().matches("-?\\d+(?:\\.\\d+)?")) {
+                        textOffsetX = (int) Math.round(parseDouble(t.get(idx + 1).value()));
+                        textOffsetY = (int) Math.round(parseDouble(t.get(idx + 2).value()));
+                        idx += 3;
+                    } else {
+                        textOffsetY = (int) Math.round(parseDouble(t.get(idx + 1).value()));
+                        idx += 2;
+                    }
+                }
                 case "max_distance", "max-distance", "distance" -> {
                     ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
                     maxDistExpr = dp.expression();
                     idx = dp.end();
+                }
+                case "min_distance", "min-distance" -> {
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    minDistExpr = dp.expression();
+                    idx = dp.end();
+                }
+                case "fade_distance", "fade-distance", "fade" -> {
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    fadeDistExpr = dp.expression();
+                    idx = dp.end();
+                }
+                case "distance_scale", "distance-scale" -> {
+                    distScale = true;
+                    idx++;
+                }
+                case "anim", "animation" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim bob|float|pulse|bounce|none");
+                    String av = word(t, idx + 1);
+                    anim = av.equals("none") ? "" : av;
+                    idx += 2;
+                }
+                case "beam", "beacon" -> {
+                    beam = true;
+                    idx++;
                 }
                 case "clamp_edge", "clamp-edge" -> {
                     clampEdge = true;
@@ -9716,12 +9880,23 @@ public final class ScriptParser {
                     clampEdge = false;
                     idx++;
                 }
+                case "persistent", "save", "keep", "permanent", "keep_on_rejoin", "keep-on-rejoin" -> {
+                    persistent = true;
+                    idx++;
+                }
                 default -> throw new ParseException("неизвестный параметр set waypoint: '" + t.get(idx).value() + "'");
             }
         }
         return new com.scriptcraft.script.runtime.HudActions.SetWaypoint(
                 target, idP.expression(), atTarget[0], atPlace[0], xyz[0], xyz[1], xyz[2],
-                labelExpr, iconExpr, color, clampEdge, maxDistExpr);
+                labelExpr, List.copyOf(extraLines), iconExpr, color, clampEdge, maxDistExpr,
+                iconW, iconH, iconColor,
+                fontExpr, fontSize, textScale, lineSpacing, align,
+                shadow, showDistance,
+                bgColor, borderColor, radius, pad,
+                textOffsetX, textOffsetY,
+                minDistExpr, fadeDistExpr, distScale,
+                anim, beam, persistent);
     }
 
     private Action parseRemoveWaypoint(List<Token> t, boolean clearAll) throws ParseException {
@@ -10687,13 +10862,23 @@ public final class ScriptParser {
             if (rider != null && (word(t, rider.end()).equals("ride") || word(t, rider.end()).equals("sit") || word(t, rider.end()).equals("mount"))) {
                 int at = rider.end() + 1;
                 if (word(t, at).equals("on")) at++;
-                return parseMountTarget(rider.target(), t, at);
+                return parseMountTarget(rider.target(), t, at, false);
             }
         }
-        if ((head.equals("mount") || head.equals("sit")) && t.size() >= 4) {
+        if ((head.equals("mount") || head.equals("sit")) && t.size() >= 2) {
             TargetParser.ParsedEntity rider = TargetParser.parseEntity(t, 1);
-            if (rider != null && (word(t, rider.end()).equals("on") || word(t, rider.end()).equals("at"))) {
-                return parseMountTarget(rider.target(), t, rider.end() + 1);
+            if (rider != null) {
+                String nextW = word(t, rider.end());
+                if (nextW.equals("on") || nextW.equals("at")) {
+                    return parseMountTarget(rider.target(), t, rider.end() + 1, head.equals("sit") && nextW.equals("at"));
+                }
+                if (head.equals("sit") && (rider.end() == t.size()
+                        || nextW.equals("offset") || nextW.equals("y_offset") || nextW.equals("seat_y")
+                        || nextW.equals("facing") || nextW.equals("face") || nextW.equals("yaw")
+                        || nextW.equals("pitch") || nextW.equals("lock_rotation") || nextW.equals("lock-rotation")
+                        || nextW.equals("fixed_yaw") || nextW.equals("fixed-yaw") || nextW.equals("with"))) {
+                    return parseMountOptionsOnly(rider.target(), t, rider.end());
+                }
             }
         }
         if (head.equals("drive") && w1.equals("vehicle")) {
@@ -11228,28 +11413,55 @@ public final class ScriptParser {
                 dirVec, yawExpr, pitchExpr, distExpr, ignoreBlocks, ignoreEntities, includeFluids, passExpr);
     }
 
-    private Action parseMountTarget(EntityTarget rider, List<Token> t, int idx) throws ParseException {
-        Set<String> mOpts = Set.of("offset", "y_offset", "seat_y", "with");
+    private Action parseMountOptionsOnly(EntityTarget rider, List<Token> t, int idx) throws ParseException {
+        return parseMountOptions(rider, null, true, null, t, idx);
+    }
+
+    private Action parseMountTarget(EntityTarget rider, List<Token> t, int idx, boolean forceBlockAt) throws ParseException {
+        Set<String> mOpts = Set.of("offset", "y_offset", "seat_y", "with", "facing", "face", "yaw", "pitch",
+                "lock_rotation", "lock-rotation", "fixed_yaw", "fixed-yaw");
         boolean onBlock = false;
         BlockLocSpec bSpec = null;
         EntityTarget veh = null;
-        if (word(t, idx).equals("targeted") && word(t, idx + 1).equals("block")) {
+        String w0 = word(t, idx);
+        String w1 = word(t, idx + 1);
+        if (forceBlockAt) {
+            onBlock = true;
+            bSpec = parseBlockLocUntil(t, idx, mOpts);
+            idx = bSpec.end;
+        } else if (w0.equals("targeted") && w1.equals("block")) {
             onBlock = true;
             bSpec = new BlockLocSpec(Effects.SetBlock.Mode.LOOK, null, null, null, null, idx + 2);
             idx += 2;
-        } else if (word(t, idx).equals("block") && word(t, idx + 1).equals("at")) {
+        } else if (w0.equals("block") && w1.equals("at")) {
             onBlock = true;
             bSpec = parseBlockLocUntil(t, idx + 2, mOpts);
+            idx = bSpec.end;
+        } else if (w0.equals("clicked-block") || w0.equals("event-block") || w0.equals("event_block")
+                || w0.equals("loop-block") || w0.equals("loop-location") || w0.matches("loop-(?:block|location)-[1-9]\\d*")
+                || ((w0.equals("clicked") || w0.equals("event")) && w1.equals("block"))) {
+            onBlock = true;
+            bSpec = parseBlockLocUntil(t, idx, mOpts);
             idx = bSpec.end;
         } else {
             TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
             if (ep == null) {
-                throw new ParseException("ожидается сущность или 'block at X Y Z' / 'targeted block' для посадки");
+                throw new ParseException("ожидается сущность или 'block at X Y Z' / 'clicked block' / 'targeted block' для посадки");
             }
             veh = ep.target();
             idx = ep.end();
         }
+        return parseMountOptions(rider, veh, onBlock, bSpec, t, idx);
+    }
+
+    private Action parseMountOptions(EntityTarget rider, @Nullable EntityTarget veh, boolean onBlock,
+                                     @Nullable BlockLocSpec bSpec, List<Token> t, int idx) throws ParseException {
         Expression offY = null;
+        String facingMode = null;
+        EntityTarget facingEntity = null;
+        Expression facingExpr = null;
+        Expression pitchExpr = null;
+        boolean lockRotation = false;
         while (idx < t.size()) {
             String kw = word(t, idx);
             if (kw.equals("with")) { idx++; continue; }
@@ -11257,14 +11469,92 @@ public final class ScriptParser {
                 ExprParser.Parsed op = ExprParser.parseAtom(t, idx + 1);
                 offY = op.expression();
                 idx = op.end();
+            } else if (kw.equals("yaw")) {
+                ExprParser.Parsed yp = ExprParser.parseAtom(t, idx + 1);
+                facingMode = "yaw";
+                facingExpr = yp.expression();
+                facingEntity = null;
+                idx = yp.end();
+            } else if (kw.equals("pitch")) {
+                ExprParser.Parsed pp = ExprParser.parseAtom(t, idx + 1);
+                pitchExpr = pp.expression();
+                idx = pp.end();
+            } else if (kw.equals("lock_rotation") || kw.equals("lock-rotation")
+                    || kw.equals("fixed_yaw") || kw.equals("fixed-yaw")) {
+                lockRotation = true;
+                idx++;
+            } else if (kw.equals("facing") || kw.equals("face")) {
+                idx++;
+                if (idx >= t.size()) {
+                    throw new ParseException("ожидается направление, блок или цель после 'facing'");
+                }
+                String fw = word(t, idx);
+                String fw1 = word(t, idx + 1);
+                String fw2 = word(t, idx + 2);
+                // facing opposite [of] [clicked|event|loop] block
+                if (fw.equals("opposite") || fw.equals("back")) {
+                    idx++;
+                    if (word(t, idx).equals("of")) idx++;
+                    String bw = word(t, idx);
+                    if (bw.equals("clicked") || bw.equals("event") || bw.equals("targeted")) idx++;
+                    if (word(t, idx).equals("block") || word(t, idx).equals("clicked-block")
+                            || word(t, idx).equals("event-block") || word(t, idx).equals("loop-block")
+                            || word(t, idx).equals("seat")) {
+                        idx++;
+                    }
+                    facingMode = "block_opposite";
+                    facingEntity = null;
+                    facingExpr = null;
+                } else if (fw.equals("block") || fw.equals("seat")
+                        || fw.equals("clicked-block") || fw.equals("event-block") || fw.equals("loop-block")
+                        || ((fw.equals("clicked") || fw.equals("event") || fw.equals("targeted")) && fw1.equals("block"))) {
+                    idx += ((fw.equals("clicked") || fw.equals("event") || fw.equals("targeted")) && fw1.equals("block")) ? 2 : 1;
+                    if (word(t, idx).equals("opposite") || word(t, idx).equals("back")) {
+                        facingMode = "block_opposite";
+                        idx++;
+                    } else {
+                        facingMode = "block";
+                    }
+                    facingEntity = null;
+                    facingExpr = null;
+                } else if (fw.equals("north") || fw.equals("south") || fw.equals("east") || fw.equals("west")
+                        || fw.equals("n") || fw.equals("s") || fw.equals("e") || fw.equals("w")
+                        || fw.equals("northeast") || fw.equals("northwest") || fw.equals("southeast") || fw.equals("southwest")
+                        || fw.equals("ne") || fw.equals("nw") || fw.equals("se") || fw.equals("sw")) {
+                    facingMode = "expr";
+                    facingExpr = new Expression.Literal(fw);
+                    facingEntity = null;
+                    idx++;
+                } else {
+                    TargetParser.ParsedEntity fEnt = TargetParser.parseEntity(t, idx);
+                    if (fEnt != null) {
+                        facingMode = "entity";
+                        facingEntity = fEnt.target();
+                        facingExpr = null;
+                        idx = fEnt.end();
+                    } else {
+                        ExprParser.Parsed fp = ExprParser.parseAtom(t, idx);
+                        facingMode = "expr";
+                        facingExpr = fp.expression();
+                        facingEntity = null;
+                        idx = fp.end();
+                    }
+                }
             } else {
                 throw new ParseException("неизвестный параметр посадки: '" + t.get(idx).value() + "'");
             }
         }
-        if (onBlock && bSpec != null) {
-            return new Effects.MountAction("mount", rider, null, true, bSpec.mode, bSpec.x, bSpec.y, bSpec.z, bSpec.place, offY);
+        if (onBlock) {
+            return new Effects.MountAction("mount", rider, null, true,
+                    bSpec == null ? null : bSpec.mode,
+                    bSpec == null ? null : bSpec.x,
+                    bSpec == null ? null : bSpec.y,
+                    bSpec == null ? null : bSpec.z,
+                    bSpec == null ? null : bSpec.place,
+                    offY, facingMode, facingEntity, facingExpr, pitchExpr, lockRotation);
         }
-        return new Effects.MountAction("mount", rider, veh, false, null, null, null, null, null, offY);
+        return new Effects.MountAction("mount", rider, veh, false, null, null, null, null, null,
+                offY, facingMode, facingEntity, facingExpr, pitchExpr, lockRotation);
     }
 
     private Action parseSetScaleOrHitbox(String mode, List<Token> t, int targetStart) throws ParseException {

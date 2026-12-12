@@ -1,5 +1,12 @@
 package com.scriptcraft.hud;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.scriptcraft.ModPaths;
+import com.scriptcraft.ScriptCraft;
 import com.scriptcraft.lang.Messages;
 import com.scriptcraft.network.HudPacket;
 import com.scriptcraft.network.ModNetwork;
@@ -8,6 +15,12 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -41,6 +54,12 @@ public final class HudManager {
 
     /** Очередь дельта-операций HUD за текущий тик — отправляется одним пакетом в конце тика (flushDirty). */
     private static final Map<UUID, List<HudOp>> PENDING = new LinkedHashMap<>();
+
+    /** Постоянные (persistent) вейпоинты по UUID игрока: сохраняются на диск и восстанавливаются при перезаходе/рестарте. */
+    private static final Gson WP_GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static final Map<UUID, LinkedHashMap<String, HudOp.Waypoint>> PERSISTENT_WAYPOINTS = new LinkedHashMap<>();
+    private static boolean waypointsDirty = false;
+    private static int waypointsSaveTicks = 0;
 
     /** Имя переменной -> элементы HUD, которые её показывают. Пусто для переменных вне HUD. */
     private static final Map<String, Set<Watch>> BY_VAR = new HashMap<>();
@@ -444,20 +463,54 @@ public final class HudManager {
     public static void setWaypoint(ServerPlayer player, HudOp.Waypoint wp, @Nullable String script) {
         PlayerHud hud = hud(player);
         hud.waypoints.put(wp.id(), wp);
-        hud.waypointOwners.put(wp.id(), owner(script));
+        UUID uuid = player.getUUID();
+        if (wp.persistent()) {
+            // Постоянный вейпоинт не удаляется при /sc reload и сохраняется на диск после перезахода/рестарта.
+            hud.waypointOwners.put(wp.id(), NO_OWNER);
+            PERSISTENT_WAYPOINTS.computeIfAbsent(uuid, k -> new LinkedHashMap<>()).put(wp.id(), wp);
+            waypointsDirty = true;
+        } else {
+            hud.waypointOwners.put(wp.id(), owner(script));
+            LinkedHashMap<String, HudOp.Waypoint> pMap = PERSISTENT_WAYPOINTS.get(uuid);
+            if (pMap != null && pMap.remove(wp.id()) != null) {
+                if (pMap.isEmpty()) PERSISTENT_WAYPOINTS.remove(uuid);
+                waypointsDirty = true;
+            }
+        }
         send(player, List.of(wp));
     }
 
     public static void removeWaypoint(ServerPlayer player, String id) {
-        PlayerHud hud = HUDS.get(player.getUUID());
-        if (hud == null) return;
+        UUID uuid = player.getUUID();
+        PlayerHud hud = HUDS.get(uuid);
+        boolean removedPersistent = false;
+        LinkedHashMap<String, HudOp.Waypoint> pMap = PERSISTENT_WAYPOINTS.get(uuid);
+        if (pMap != null) {
+            if (id == null || id.isEmpty()) {
+                if (!pMap.isEmpty()) {
+                    PERSISTENT_WAYPOINTS.remove(uuid);
+                    removedPersistent = true;
+                    waypointsDirty = true;
+                }
+            } else if (pMap.remove(id) != null) {
+                if (pMap.isEmpty()) PERSISTENT_WAYPOINTS.remove(uuid);
+                removedPersistent = true;
+                waypointsDirty = true;
+            }
+        }
+        if (hud == null) {
+            if (removedPersistent) {
+                send(player, List.of(new HudOp.RemoveWaypoint(id == null ? "" : id)));
+            }
+            return;
+        }
         if (id == null || id.isEmpty()) {
-            if (!hud.waypoints.isEmpty()) {
+            if (!hud.waypoints.isEmpty() || removedPersistent) {
                 hud.waypoints.clear();
                 hud.waypointOwners.clear();
                 send(player, List.of(new HudOp.RemoveWaypoint("")));
             }
-        } else if (hud.waypoints.remove(id) != null) {
+        } else if (hud.waypoints.remove(id) != null || removedPersistent) {
             hud.waypointOwners.remove(id);
             send(player, List.of(new HudOp.RemoveWaypoint(id)));
         }
@@ -628,10 +681,21 @@ public final class HudManager {
                 && h.activeVignette == null && h.activeCrosshair == null);
     }
 
-    /** Вход игрока: клиент начинает с пустого HUD, поэтому отправляем всё сохранённое состояние целиком. */
+    /** Вход игрока: клиент начинает с пустого HUD, поэтому отправляем всё сохранённое состояние целиком (включая persistent waypoints). */
     public static void onLogin(ServerPlayer player) {
         server = player.getServer();
-        PlayerHud hud = HUDS.get(player.getUUID());
+        UUID uuid = player.getUUID();
+        LinkedHashMap<String, HudOp.Waypoint> savedWps = PERSISTENT_WAYPOINTS.get(uuid);
+        PlayerHud hud = HUDS.get(uuid);
+        if (savedWps != null && !savedWps.isEmpty()) {
+            if (hud == null) {
+                hud = hud(player);
+            }
+            for (HudOp.Waypoint wp : savedWps.values()) {
+                hud.waypoints.putIfAbsent(wp.id(), wp);
+                hud.waypointOwners.putIfAbsent(wp.id(), NO_OWNER);
+            }
+        }
         if (hud == null) {
             return;
         }
@@ -649,14 +713,180 @@ public final class HudManager {
         if (hud.activeCrosshair != null) {
             ops.add(hud.activeCrosshair);
         }
-        sendImmediate(player, ops);
+        if (!ops.isEmpty()) {
+            sendImmediate(player, ops);
+        }
     }
 
-    /** Остановка сервера (в одиночной игре — выход из мира): следующий мир начинает с чистого HUD. */
+    /** Периодическое сохранение постоянных вейпоинтов на диск (раз в 5 секунд при наличии изменений). */
+    public static void tickWaypoints() {
+        if (!waypointsDirty) return;
+        if (++waypointsSaveTicks >= 100) {
+            waypointsSaveTicks = 0;
+            savePersistentWaypoints();
+        }
+    }
+
+    /** Загрузка сохранённых (persistent) вейпоинтов из scriptcraft/variables/waypoints.json при старте сервера. */
+    public static void loadPersistentWaypoints() {
+        PERSISTENT_WAYPOINTS.clear();
+        waypointsDirty = false;
+        waypointsSaveTicks = 0;
+        Path file = ModPaths.variables().resolve("waypoints.json");
+        if (!Files.isRegularFile(file)) {
+            return;
+        }
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            JsonElement rootEl = JsonParser.parseReader(reader);
+            if (!rootEl.isJsonObject()) return;
+            JsonObject root = rootEl.getAsJsonObject();
+            int loaded = 0;
+            for (Map.Entry<String, JsonElement> pe : root.entrySet()) {
+                UUID uuid;
+                try {
+                    uuid = UUID.fromString(pe.getKey());
+                } catch (IllegalArgumentException ignored) {
+                    continue;
+                }
+                if (!pe.getValue().isJsonObject()) continue;
+                LinkedHashMap<String, HudOp.Waypoint> map = new LinkedHashMap<>();
+                for (Map.Entry<String, JsonElement> we : pe.getValue().getAsJsonObject().entrySet()) {
+                    if (!we.getValue().isJsonObject()) continue;
+                    JsonObject o = we.getValue().getAsJsonObject();
+                    HudOp.Waypoint wp = waypointFromJson(we.getKey(), o);
+                    if (wp != null) {
+                        map.put(wp.id(), wp);
+                        loaded++;
+                    }
+                }
+                if (!map.isEmpty()) {
+                    PERSISTENT_WAYPOINTS.put(uuid, map);
+                }
+            }
+            if (loaded > 0) {
+                ScriptCraft.LOGGER.info("[ScriptCraft] Загружено постоянных вейпоинтов: {}", loaded);
+            }
+        } catch (Exception e) {
+            ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось прочитать waypoints.json: {}", e.toString());
+        }
+    }
+
+    /** Сохранение постоянных (persistent) вейпоинтов на диск в scriptcraft/variables/waypoints.json. */
+    public static void savePersistentWaypoints() {
+        if (!waypointsDirty) return;
+        waypointsDirty = false;
+        Path file = ModPaths.variables().resolve("waypoints.json");
+        try {
+            if (PERSISTENT_WAYPOINTS.isEmpty()) {
+                Files.deleteIfExists(file);
+                return;
+            }
+            Files.createDirectories(file.getParent());
+            JsonObject root = new JsonObject();
+            for (Map.Entry<UUID, LinkedHashMap<String, HudOp.Waypoint>> pe : PERSISTENT_WAYPOINTS.entrySet()) {
+                if (pe.getValue().isEmpty()) continue;
+                JsonObject pObj = new JsonObject();
+                for (HudOp.Waypoint wp : pe.getValue().values()) {
+                    pObj.add(wp.id(), waypointToJson(wp));
+                }
+                root.add(pe.getKey().toString(), pObj);
+            }
+            Path tmp = file.resolveSibling("waypoints.json.tmp");
+            try (Writer w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+                WP_GSON.toJson(root, w);
+            }
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception e) {
+            ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось сохранить waypoints.json: {}", e.toString());
+        }
+    }
+
+    private static JsonObject waypointToJson(HudOp.Waypoint wp) {
+        JsonObject o = new JsonObject();
+        o.addProperty("dim", wp.dimension());
+        o.addProperty("x", wp.x());
+        o.addProperty("y", wp.y());
+        o.addProperty("z", wp.z());
+        o.addProperty("label", wp.label());
+        o.addProperty("icon", wp.icon());
+        o.addProperty("color", wp.color());
+        o.addProperty("clampEdge", wp.clampEdge());
+        o.addProperty("maxDist", wp.maxDist());
+        o.addProperty("iconW", wp.iconW());
+        o.addProperty("iconH", wp.iconH());
+        o.addProperty("iconColor", wp.iconColor());
+        o.addProperty("font", wp.font());
+        o.addProperty("fontSize", wp.fontSize());
+        o.addProperty("textScale", wp.textScale());
+        o.addProperty("lineSpacing", wp.lineSpacing());
+        o.addProperty("align", wp.align());
+        o.addProperty("shadow", wp.shadow());
+        o.addProperty("showDistance", wp.showDistance());
+        o.addProperty("bgColor", wp.bgColor());
+        o.addProperty("borderColor", wp.borderColor());
+        o.addProperty("radius", wp.radius());
+        o.addProperty("pad", wp.pad());
+        o.addProperty("textOffsetX", wp.textOffsetX());
+        o.addProperty("textOffsetY", wp.textOffsetY());
+        o.addProperty("minDist", wp.minDist());
+        o.addProperty("fadeDist", wp.fadeDist());
+        o.addProperty("distScale", wp.distScale());
+        o.addProperty("anim", wp.anim());
+        o.addProperty("beam", wp.beam());
+        return o;
+    }
+
+    @Nullable
+    private static HudOp.Waypoint waypointFromJson(String id, JsonObject o) {
+        try {
+            return new HudOp.Waypoint(
+                    id,
+                    o.has("dim") ? o.get("dim").getAsString() : "",
+                    o.has("x") ? o.get("x").getAsDouble() : 0.0,
+                    o.has("y") ? o.get("y").getAsDouble() : 64.0,
+                    o.has("z") ? o.get("z").getAsDouble() : 0.0,
+                    o.has("label") ? o.get("label").getAsString() : "",
+                    o.has("icon") ? o.get("icon").getAsString() : "",
+                    o.has("color") ? o.get("color").getAsInt() : 0xFFFFD166,
+                    !o.has("clampEdge") || o.get("clampEdge").getAsBoolean(),
+                    o.has("maxDist") ? o.get("maxDist").getAsDouble() : 0.0,
+                    o.has("iconW") ? o.get("iconW").getAsInt() : 14,
+                    o.has("iconH") ? o.get("iconH").getAsInt() : 14,
+                    o.has("iconColor") ? o.get("iconColor").getAsInt() : 0,
+                    o.has("font") ? o.get("font").getAsString() : "",
+                    o.has("fontSize") ? o.get("fontSize").getAsInt() : 0,
+                    o.has("textScale") ? o.get("textScale").getAsFloat() : 1.0f,
+                    o.has("lineSpacing") ? o.get("lineSpacing").getAsInt() : 2,
+                    o.has("align") ? o.get("align").getAsByte() : (byte) 1,
+                    !o.has("shadow") || o.get("shadow").getAsBoolean(),
+                    o.has("showDistance") && o.get("showDistance").getAsBoolean(),
+                    o.has("bgColor") ? o.get("bgColor").getAsInt() : HudOp.Waypoint.DEFAULT_BG,
+                    o.has("borderColor") ? o.get("borderColor").getAsInt() : 0,
+                    o.has("radius") ? o.get("radius").getAsInt() : 3,
+                    o.has("pad") ? o.get("pad").getAsInt() : 3,
+                    o.has("textOffsetX") ? o.get("textOffsetX").getAsInt() : 0,
+                    o.has("textOffsetY") ? o.get("textOffsetY").getAsInt() : 0,
+                    o.has("minDist") ? o.get("minDist").getAsDouble() : 0.0,
+                    o.has("fadeDist") ? o.get("fadeDist").getAsDouble() : 0.0,
+                    o.has("distScale") && o.get("distScale").getAsBoolean(),
+                    o.has("anim") ? o.get("anim").getAsString() : "",
+                    o.has("beam") && o.get("beam").getAsBoolean(),
+                    true
+            );
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Остановка сервера (в одиночной игре — выход из мира): сохраняем persistent waypoints и очищаем память. */
     public static void onServerStopped() {
+        savePersistentWaypoints();
         HUDS.clear();
+        PERSISTENT_WAYPOINTS.clear();
         BY_VAR.clear();
         PENDING.clear();
+        waypointsDirty = false;
+        waypointsSaveTicks = 0;
         server = null;
     }
 

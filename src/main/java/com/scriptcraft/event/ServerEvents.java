@@ -149,6 +149,7 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onServerStarting(ServerStartingEvent event) {
         VariableStore.load(event.getServer());
+        HudManager.loadPersistentWaypoints();
         com.scriptcraft.script.runtime.ColoredLightManager.reset();
         com.scriptcraft.world.BlockStorageManager.load();
         com.scriptcraft.world.DynamicWorldManager.onServerStarting(event.getServer());
@@ -197,6 +198,7 @@ public final class ServerEvents {
     public static void onServerStopping(ServerStoppingEvent event) {
         ScriptLoader.onServerStopping(event.getServer());
         VariableStore.save();
+        HudManager.savePersistentWaypoints();
         com.scriptcraft.world.BlockStorageManager.save();
         com.scriptcraft.skin.SkinManager.onServerStopping();
     }
@@ -249,6 +251,7 @@ public final class ServerEvents {
             com.scriptcraft.studio.ScriptHistory.tick();
             com.scriptcraft.script.runtime.LeashManager.tick(event.getServer());
             com.scriptcraft.world.BlockStorageManager.tick();
+            HudManager.tickWaypoints();
             com.scriptcraft.script.runtime.VehicleManager.tickCleanup(event.getServer());
             com.scriptcraft.script.runtime.AnimationStateTracker.tick(event.getServer());
         }
@@ -349,9 +352,12 @@ public final class ServerEvents {
             ScriptEvent ev = event.isMounting() ? ScriptEvent.MOUNT : ScriptEvent.DISMOUNT;
             run(ev, player, event, ph);
             if (!event.isCanceled() && event.isDismounting()
-                    && veh != null && veh.getTags().contains(com.scriptcraft.script.runtime.VehicleManager.SEAT_TAG)
+                    && veh != null && !veh.isRemoved()
+                    && veh.getTags().contains(com.scriptcraft.script.runtime.VehicleManager.SEAT_TAG)
                     && veh.getPassengers().size() <= 1) {
-                veh.discard();
+                // НЕ вызываем veh.discard() прямо внутри EntityMountEvent: discard() вызывает ejectPassengers() ->
+                // stopRiding() -> EntityMountEvent -> StackOverflowError! Удаляем отложенно на ближайшем тике.
+                com.scriptcraft.script.runtime.VehicleManager.scheduleSeatDiscard(veh);
             }
         }
     }

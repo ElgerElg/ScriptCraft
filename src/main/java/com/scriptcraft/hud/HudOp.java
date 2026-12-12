@@ -138,9 +138,28 @@ public sealed interface HudOp {
         }
     }
 
-    /** 3D-маркер мира (World-to-Screen Waypoint) на экране игрока. */
-    record Waypoint(String id, String dimension, double x, double y, double z,
-                    String label, String icon, int color, boolean clampEdge, double maxDist) implements HudOp {
+    /** 3D-маркер мира (World-to-Screen Waypoint) на экране игрока с гибкой стилизацией, шрифтами, многострочностью и персистентностью. */
+    record Waypoint(
+            String id, String dimension, double x, double y, double z,
+            String label, String icon, int color, boolean clampEdge, double maxDist,
+            int iconW, int iconH, int iconColor,
+            String font, int fontSize, float textScale, int lineSpacing, byte align,
+            boolean shadow, boolean showDistance,
+            int bgColor, int borderColor, int radius, int pad,
+            int textOffsetX, int textOffsetY,
+            double minDist, double fadeDist, boolean distScale,
+            String anim, boolean beam, boolean persistent
+    ) implements HudOp {
+        public static final int DEFAULT_BG = 0xAA0A0E17;
+
+        public Waypoint(String id, String dimension, double x, double y, double z,
+                        String label, String icon, int color, boolean clampEdge, double maxDist) {
+            this(id, dimension, x, y, z, label, icon, color, clampEdge, maxDist,
+                    14, 14, 0, "", 0, 1.0f, 2, (byte) 1,
+                    true, false, DEFAULT_BG, 0, 3, 3,
+                    0, 0, 0.0, 0.0, false, "", false, false);
+        }
+
         public Kind kind() {
             return Kind.WAYPOINT;
         }
@@ -156,6 +175,28 @@ public sealed interface HudOp {
             buf.writeInt(color);
             buf.writeBoolean(clampEdge);
             buf.writeDouble(maxDist);
+            buf.writeVarInt(iconW);
+            buf.writeVarInt(iconH);
+            buf.writeInt(iconColor);
+            buf.writeUtf(font == null ? "" : font);
+            buf.writeVarInt(fontSize);
+            buf.writeFloat(textScale);
+            buf.writeVarInt(lineSpacing);
+            buf.writeByte(align);
+            buf.writeBoolean(shadow);
+            buf.writeBoolean(showDistance);
+            buf.writeInt(bgColor);
+            buf.writeInt(borderColor);
+            buf.writeVarInt(radius);
+            buf.writeVarInt(pad);
+            buf.writeVarInt(textOffsetX);
+            buf.writeVarInt(textOffsetY);
+            buf.writeDouble(minDist);
+            buf.writeDouble(fadeDist);
+            buf.writeBoolean(distScale);
+            buf.writeUtf(anim == null ? "" : anim);
+            buf.writeBoolean(beam);
+            buf.writeBoolean(persistent);
         }
     }
 
@@ -232,7 +273,14 @@ public sealed interface HudOp {
                     buf.readVarInt(), buf.readUtf());
             case WAYPOINT -> new Waypoint(buf.readUtf(), buf.readUtf(),
                     buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                    buf.readUtf(), buf.readUtf(), buf.readInt(), buf.readBoolean(), buf.readDouble());
+                    buf.readUtf(), buf.readUtf(), buf.readInt(), buf.readBoolean(), buf.readDouble(),
+                    buf.readVarInt(), buf.readVarInt(), buf.readInt(),
+                    buf.readUtf(), buf.readVarInt(), buf.readFloat(), buf.readVarInt(), buf.readByte(),
+                    buf.readBoolean(), buf.readBoolean(),
+                    buf.readInt(), buf.readInt(), buf.readVarInt(), buf.readVarInt(),
+                    buf.readVarInt(), buf.readVarInt(),
+                    buf.readDouble(), buf.readDouble(), buf.readBoolean(),
+                    buf.readUtf(), buf.readBoolean(), buf.readBoolean());
             case REMOVE_WAYPOINT -> new RemoveWaypoint(buf.readUtf());
             case OVERLAY_FX -> new OverlayFx(buf.readUtf(), buf.readInt(), buf.readFloat(),
                     buf.readVarInt(), buf.readFloat(), buf.readDouble(), buf.readDouble(), buf.readUtf());

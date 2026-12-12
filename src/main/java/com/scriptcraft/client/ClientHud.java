@@ -603,13 +603,95 @@ public final class ClientHud {
         }
     }
 
-    // ------------------------------------------------------------------ 3D Waypoints (World-to-Screen)
+    // ------------------------------------------------------------------ 3D Waypoints (World-to-Screen + 3D Beams)
+
+    private static int applyWaypointAlpha(int argb, float alphaMul) {
+        if (argb == 0) return 0;
+        int a = (argb >>> 24) & 0xFF;
+        if (a == 0) a = 255;
+        int na = Mth.clamp(Math.round(a * alphaMul), 0, 255);
+        return (na << 24) | (argb & 0x00FFFFFF);
+    }
+
+    /** 3D световые лучи-маяки для вейпоинтов с флагом {@code beam}. */
+    public static void renderWaypointBeams(com.mojang.blaze3d.vertex.PoseStack poseStack, Vec3 camPos) {
+        if (WAYPOINTS.isEmpty()) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null) return;
+        String curDim = mc.level.dimension().location().toString();
+        double nowSec = System.currentTimeMillis() * 0.001D;
+
+        boolean started = false;
+        Tesselator tess = Tesselator.getInstance();
+        BufferBuilder buf = tess.getBuilder();
+
+        for (HudOp.Waypoint wp : WAYPOINTS.values()) {
+            if (!wp.beam()) continue;
+            if (!wp.dimension().isEmpty() && !wp.dimension().equals(curDim)) continue;
+            double dx = wp.x() - mc.player.getX();
+            double dy = wp.y() - mc.player.getEyeY();
+            double dz = wp.z() - mc.player.getZ();
+            double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (wp.maxDist() > 0 && dist > wp.maxDist()) continue;
+            if (wp.minDist() > 0 && dist < wp.minDist()) continue;
+
+            if (!started) {
+                started = true;
+                RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                RenderSystem.disableCull();
+                RenderSystem.depthMask(false);
+                RenderSystem.setShader(GameRenderer::getPositionColorShader);
+                buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            }
+
+            float pulse = 0.85f + 0.15f * Mth.sin((float) (nowSec * 3.0));
+            int col = wp.color();
+            int r = (col >> 16) & 0xFF;
+            int gr = (col >> 8) & 0xFF;
+            int b = col & 0xFF;
+
+            float bx = (float) (wp.x() - camPos.x);
+            float by = (float) (wp.y() - camPos.y);
+            float bz = (float) (wp.z() - camPos.z);
+            float h = 110.0f;
+            Matrix4f mat = poseStack.last().pose();
+
+            // Двойной столб: яркое ядро + мягкое внешнее свечение
+            float[] radii = {0.14f, 0.30f};
+            int[] alphas = {Math.round(135 * pulse), Math.round(52 * pulse)};
+            for (int layer = 0; layer < 2; layer++) {
+                float rad = radii[layer];
+                int aBot = alphas[layer];
+                int aTop = 0;
+                float[][] faces = {
+                        {bx - rad, bz - rad, bx + rad, bz - rad},
+                        {bx + rad, bz - rad, bx + rad, bz + rad},
+                        {bx + rad, bz + rad, bx - rad, bz + rad},
+                        {bx - rad, bz + rad, bx - rad, bz - rad}
+                };
+                for (float[] f : faces) {
+                    buf.vertex(mat, f[0], by, f[1]).color(r, gr, b, aBot).endVertex();
+                    buf.vertex(mat, f[2], by, f[3]).color(r, gr, b, aBot).endVertex();
+                    buf.vertex(mat, f[2], by + h, f[3]).color(r, gr, b, aTop).endVertex();
+                    buf.vertex(mat, f[0], by + h, f[1]).color(r, gr, b, aTop).endVertex();
+                }
+            }
+        }
+        if (started) {
+            tess.end();
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
+        }
+    }
 
     private static void renderWaypoints(GuiGraphics g, Minecraft mc, int sw, int sh) {
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null) return;
         String curDim = mc.level.dimension().location().toString();
         Font font = mc.font;
+        double nowSec = System.currentTimeMillis() * 0.001D;
 
         for (HudOp.Waypoint wp : WAYPOINTS.values()) {
             if (!wp.dimension().isEmpty() && !wp.dimension().equals(curDim)) continue;
@@ -618,6 +700,19 @@ public final class ClientHud {
             double dz = wp.z() - p.getZ();
             double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
             if (wp.maxDist() > 0 && dist > wp.maxDist()) continue;
+            if (wp.minDist() > 0 && dist < wp.minDist()) continue;
+
+            // Плавное затухание прозрачности у границ дистанции (fade_distance)
+            float alpha = 1.0f;
+            if (wp.fadeDist() > 0.01) {
+                if (wp.maxDist() > 0 && dist > wp.maxDist() - wp.fadeDist()) {
+                    alpha = Math.min(alpha, (float) Mth.clamp((wp.maxDist() - dist) / wp.fadeDist(), 0.0, 1.0));
+                }
+                if (wp.minDist() > 0 && dist < wp.minDist() + wp.fadeDist()) {
+                    alpha = Math.min(alpha, (float) Mth.clamp((dist - wp.minDist()) / wp.fadeDist(), 0.0, 1.0));
+                }
+            }
+            if (alpha <= 0.02f) continue;
 
             Vector4f v = new Vector4f(
                     (float) (wp.x() - lastCamPos.x),
@@ -640,6 +735,7 @@ public final class ClientHud {
             float sy = (0.5f - ndcY * 0.5f) * sh;
             int margin = 22;
             boolean offscreen = behind || sx < margin || sx > sw - margin || sy < margin || sy > sh - margin;
+            float edgeAngleDeg = 0f;
 
             if (offscreen) {
                 if (!wp.clampEdge()) continue;
@@ -650,6 +746,7 @@ public final class ClientHud {
                 if (behind) {
                     vy = Math.abs(vy) + 20f;
                 }
+                edgeAngleDeg = (float) (Math.atan2(vy, vx) * (180.0 / Math.PI)) + 90f;
                 float maxX = cx - margin;
                 float maxY = cy - margin;
                 float scale = Math.max(Math.abs(vx) / Math.max(1f, maxX), Math.abs(vy) / Math.max(1f, maxY));
@@ -659,53 +756,191 @@ public final class ClientHud {
                 }
             }
 
-            int px = Math.round(sx);
-            int py = Math.round(sy);
-            int col = (wp.color() >>> 24) == 0 ? (0xFF000000 | wp.color()) : wp.color();
+            // Анимация маркера (bob / float / bounce / pulse) + масштаб по дистанции
+            float bobY = 0f;
+            float animScale = 1.0f;
+            String animKind = wp.anim() == null ? "" : wp.anim().toLowerCase(Locale.ROOT);
+            switch (animKind) {
+                case "bob", "float" -> bobY = Mth.sin((float) (nowSec * 3.0 + wp.id().hashCode() * 0.37)) * 3.0f;
+                case "bounce" -> bobY = -Math.abs(Mth.sin((float) (nowSec * 4.0 + wp.id().hashCode() * 0.37))) * 4.5f;
+                case "pulse" -> animScale = 1.0f + Mth.sin((float) (nowSec * 4.5)) * 0.12f;
+            }
+            float dScale = wp.distScale() ? (float) Mth.clamp(1.18 - dist / 65.0, 0.62, 1.15) : 1.0f;
+            float totalIconScale = animScale * dScale;
+            float totalTextScale = Mth.clamp(wp.textScale() * dScale, 0.25f, 4.0f);
 
-            // Иконка предмета, текстура или стильный ромб-маркер
-            boolean drewIcon = false;
-            if (!wp.icon().isEmpty()) {
-                String cleanIcon = wp.icon().strip().toLowerCase(java.util.Locale.ROOT);
-                ResourceLocation rl = ResourceLocation.tryParse(cleanIcon.contains(":") ? cleanIcon : "minecraft:" + cleanIcon);
-                if (rl != null) {
-                    if (cleanIcon.endsWith(".png")) {
-                        ClientResources.ensureGuiTexture(rl);
-                        g.blit(rl, px - 6, py - 6, 12, 12, 0f, 0f, 1, 1, 1, 1);
-                        drewIcon = true;
-                    } else if (ForgeRegistries.ITEMS.containsKey(rl)) {
-                        Item item = ForgeRegistries.ITEMS.getValue(rl);
-                        if (item != null) {
-                            g.pose().pushPose();
-                            g.pose().translate(px, py, 0f);
-                            g.pose().scale(0.75f, 0.75f, 1f);
-                            g.renderItem(new ItemStack(item), -8, -8);
-                            g.pose().popPose();
+            int px = Math.round(sx);
+            int py = Math.round(sy + bobY);
+            int baseCol = (wp.color() >>> 24) == 0 ? (0xFF000000 | wp.color()) : wp.color();
+            int col = applyWaypointAlpha(baseCol, alpha);
+            int icoCol = wp.iconColor() != 0 ? applyWaypointAlpha(wp.iconColor(), alpha) : col;
+
+            int baseIcoW = wp.iconW() > 0 ? wp.iconW() : 14;
+            int baseIcoH = wp.iconH() > 0 ? wp.iconH() : 14;
+            int drawW = Math.max(4, Math.round(baseIcoW * totalIconScale));
+            int drawH = Math.max(4, Math.round(baseIcoH * totalIconScale));
+
+            // 1. Отрисовка иконки: none / PNG с произвольным разрешением / предмет / векторный маркер
+            String cleanIcon = wp.icon() == null ? "" : wp.icon().strip().toLowerCase(Locale.ROOT);
+            boolean hideIcon = "none".equals(cleanIcon) || "off".equals(cleanIcon);
+            boolean drewIcon = hideIcon;
+            if (!hideIcon && !cleanIcon.isEmpty()) {
+                if ("pin".equals(cleanIcon)) {
+                    float rad = Math.max(3f, Math.min(drawW, drawH) * 0.42f);
+                    NanoVgEngine.nvgFillCircle(g, px, py - rad * 0.3f, rad + 1.2f, applyWaypointAlpha(0xCC0B101B, alpha), applyWaypointAlpha(0xCC0B101B, alpha));
+                    NanoVgEngine.nvgFillCircle(g, px, py - rad * 0.3f, rad, icoCol, icoCol);
+                    NanoVgEngine.nvgFillCircle(g, px, py - rad * 0.3f, rad * 0.38f, applyWaypointAlpha(0xFFFFFFFF, alpha), applyWaypointAlpha(0xFFFFFFFF, alpha));
+                    g.fill(px - 1, py + Math.round(rad * 0.55f), px + 1, py + Math.round(rad * 1.15f), icoCol);
+                    drewIcon = true;
+                } else if ("star".equals(cleanIcon) || "exclamation".equals(cleanIcon) || "flag".equals(cleanIcon) || "skull".equals(cleanIcon)) {
+                    float rad = Math.max(4f, Math.min(drawW, drawH) * 0.5f);
+                    NanoVgEngine.nvgFillCircle(g, px, py, rad + 1.0f, applyWaypointAlpha(0xCC0B101B, alpha), applyWaypointAlpha(0xCC0B101B, alpha));
+                    NanoVgEngine.nvgFillCircle(g, px, py, rad, icoCol, icoCol);
+                    String sym = switch (cleanIcon) {
+                        case "star" -> "★";
+                        case "flag" -> "⚑";
+                        case "skull" -> "☠";
+                        default -> "!";
+                    };
+                    g.drawString(font, sym, px - font.width(sym) / 2, py - 4, applyWaypointAlpha(0xFFFFFFFF, alpha), true);
+                    drewIcon = true;
+                } else if (!"diamond".equals(cleanIcon)) {
+                    ResourceLocation rl = ResourceLocation.tryParse(cleanIcon.contains(":") ? cleanIcon : "minecraft:" + cleanIcon);
+                    if (rl != null) {
+                        if (cleanIcon.endsWith(".png")) {
+                            ClientResources.ensureGuiTexture(rl);
+                            RenderSystem.enableBlend();
+                            RenderSystem.defaultBlendFunc();
+                            if (wp.iconColor() != 0) {
+                                float r = ((wp.iconColor() >> 16) & 0xFF) / 255f;
+                                float gr = ((wp.iconColor() >> 8) & 0xFF) / 255f;
+                                float b = (wp.iconColor() & 0xFF) / 255f;
+                                RenderSystem.setShaderColor(r, gr, b, alpha);
+                            } else {
+                                RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
+                            }
+                            g.blit(rl, px - drawW / 2, py - drawH / 2, drawW, drawH, 0f, 0f, 1, 1, 1, 1);
+                            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
                             drewIcon = true;
+                        } else if (ForgeRegistries.ITEMS.containsKey(rl)) {
+                            Item item = ForgeRegistries.ITEMS.getValue(rl);
+                            if (item != null) {
+                                g.pose().pushPose();
+                                g.pose().translate(px, py, 0f);
+                                g.pose().scale(drawW / 16.0f, drawH / 16.0f, 1f);
+                                g.renderItem(new ItemStack(item), -8, -8);
+                                g.pose().popPose();
+                                drewIcon = true;
+                            }
                         }
                     }
                 }
             }
             if (!drewIcon) {
+                float half = Math.max(4f, Math.min(drawW, drawH) * 0.38f);
+                int hi = Math.round(half);
+                int hiIn = Math.max(2, hi - 1);
+                int hiCore = Math.max(1, hi / 2);
                 g.pose().pushPose();
                 g.pose().translate(px, py, 0f);
                 g.pose().mulPose(Axis.ZP.rotationDegrees(45f));
-                g.fill(-5, -5, 5, 5, 0xCC0B101B);
-                g.fill(-4, -4, 4, 4, col);
-                g.fill(-2, -2, 2, 2, 0xFFFFFFFF);
+                g.fill(-hi, -hi, hi, hi, applyWaypointAlpha(0xCC0B101B, alpha));
+                g.fill(-hiIn, -hiIn, hiIn, hiIn, icoCol);
+                g.fill(-hiCore, -hiCore, hiCore, hiCore, applyWaypointAlpha(0xFFFFFFFF, alpha));
                 g.pose().popPose();
             }
 
+            // Направленная стрелка на краю экрана, когда маркер прилип к границе
+            if (offscreen && wp.clampEdge()) {
+                g.pose().pushPose();
+                g.pose().translate(px, py, 0f);
+                g.pose().mulPose(Axis.ZP.rotationDegrees(edgeAngleDeg));
+                int arrowOff = (drawH / 2) + 6;
+                g.drawString(font, "▲", -font.width("▲") / 2, -arrowOff - 4, col, true);
+                g.pose().popPose();
+            }
+
+            // 2. Многострочный текст + кастомный шрифт + размер текста + скруглённая плашка NanoVG
             String distStr = dist < 10 ? String.format(Locale.ROOT, "%.1f", dist) : Integer.toString((int) Math.round(dist));
-            String rawLbl = wp.label().isEmpty() ? (distStr + "m")
-                    : ElementRenderer.placeholders(wp.label().replace("%%distance%%", "\u0000DIST\u0000")
-                            .replace("%distance%", distStr).replace("\u0000DIST\u0000", "%distance%"), null, 0, 0)
-                            .replace('&', '\u00a7');
-            int tw = font.width(rawLbl);
-            int lx = Mth.clamp(px - tw / 2, 4, sw - tw - 4);
-            int ly = py + 8 > sh - 12 ? py - 16 : py + 8;
-            g.fill(lx - 3, ly - 2, lx + tw + 3, ly + 9, 0xAA0A0E17);
-            g.drawString(font, rawLbl, lx, ly, col, true);
+            String distIntStr = Integer.toString((int) Math.round(dist));
+            String baseText = wp.label();
+            boolean hasDistPlaceholder = baseText != null && (baseText.contains("%distance%") || baseText.contains("%distance_int%"));
+            if (baseText == null || baseText.isEmpty()) {
+                baseText = distStr + "m";
+            } else if (wp.showDistance() && !hasDistPlaceholder) {
+                baseText = baseText + "\n&7" + distStr + "m";
+            }
+
+            String[] rawLines = baseText.split("\n", -1);
+            List<String> lines = new ArrayList<>(rawLines.length);
+            for (String rl0 : rawLines) {
+                String sub = rl0
+                        .replace("%%distance%%", "\u0000DIST\u0000")
+                        .replace("%distance%", distStr)
+                        .replace("%distance_int%", distIntStr)
+                        .replace("%x%", Integer.toString((int) Math.floor(wp.x())))
+                        .replace("%y%", Integer.toString((int) Math.floor(wp.y())))
+                        .replace("%z%", Integer.toString((int) Math.floor(wp.z())))
+                        .replace("\u0000DIST\u0000", "%distance%");
+                sub = ElementRenderer.placeholders(sub, null, 0, 0).replace('&', '\u00a7');
+                lines.add(sub);
+            }
+
+            String fnt = wp.font() == null ? "" : wp.font();
+            int fntSz = wp.fontSize();
+            int lineH = Math.max(7, NanoVgEngine.lineHeight(font, fnt, fntSz));
+            int lineGap = Math.max(0, wp.lineSpacing());
+            int maxLineW = 0;
+            int[] lineWidths = new int[lines.size()];
+            for (int i = 0; i < lines.size(); i++) {
+                int w = NanoVgEngine.measureWidth(font, fnt, fntSz, lines.get(i));
+                lineWidths[i] = w;
+                if (w > maxLineW) maxLineW = w;
+            }
+            int rawBlockH = lines.size() * lineH + Math.max(0, lines.size() - 1) * lineGap;
+            int pad = Math.max(0, wp.pad());
+            int scaledBlockW = Math.round(maxLineW * totalTextScale);
+            int scaledBlockH = Math.round(rawBlockH * totalTextScale);
+            int boxW = scaledBlockW + pad * 2;
+            int boxH = scaledBlockH + pad * 2;
+
+            int anchorOffY = hideIcon ? (-boxH / 2) : (drawH / 2 + 4);
+            int boxX = Mth.clamp(px - boxW / 2 + wp.textOffsetX(), 4, Math.max(4, sw - boxW - 4));
+            int prefY = py + anchorOffY + wp.textOffsetY();
+            int boxY = (prefY + boxH > sh - 4) ? Math.max(4, py - (drawH / 2) - boxH - 4 + wp.textOffsetY()) : Math.max(4, prefY);
+
+            int bgA = (wp.bgColor() >>> 24) & 0xFF;
+            int brdA = (wp.borderColor() >>> 24) & 0xFF;
+            float rad = Math.max(0, wp.radius());
+            if (wp.bgColor() != 0 && bgA > 0) {
+                int bgCol = applyWaypointAlpha(wp.bgColor(), alpha);
+                if (rad > 0.5f) {
+                    NanoVgEngine.nvgFillRoundedSolid(g, boxX, boxY, boxW, boxH, rad, bgCol);
+                } else {
+                    g.fill(boxX, boxY, boxX + boxW, boxY + boxH, bgCol);
+                }
+            }
+            if (wp.borderColor() != 0 && brdA > 0) {
+                int brdCol = applyWaypointAlpha(wp.borderColor(), alpha);
+                NanoVgEngine.nvgStrokeRoundedRect(g, boxX, boxY, boxW, boxH, rad, 1.0f, brdCol, brdCol);
+            }
+
+            g.pose().pushPose();
+            g.pose().translate(boxX + pad, boxY + pad, 0f);
+            if (Math.abs(totalTextScale - 1.0f) > 0.01f) {
+                g.pose().scale(totalTextScale, totalTextScale, 1f);
+            }
+            int ly = 0;
+            for (int i = 0; i < lines.size(); i++) {
+                int lx = switch (wp.align()) {
+                    case 0 -> 0;
+                    case 2 -> maxLineW - lineWidths[i];
+                    default -> (maxLineW - lineWidths[i]) / 2;
+                };
+                NanoVgEngine.drawTextLine(g, font, fnt, fntSz, lines.get(i), lx, ly, col, wp.shadow());
+                ly += lineH + lineGap;
+            }
+            g.pose().popPose();
         }
     }
 

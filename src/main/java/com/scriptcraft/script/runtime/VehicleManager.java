@@ -20,8 +20,10 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * Посадка игроков/сущностей на любые сущности и блоки (стулья, кресла, турели, 3D-машины)
@@ -29,6 +31,10 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class VehicleManager {
     public static final String SEAT_TAG = "sc_seat_carrier";
+    public static final String SEAT_LOCKED_TAG = "sc_seat_locked";
+    /** Невидимое CustomName носителя-сиденья — синхронизируется с клиентами для плавной интерполяции поворота. */
+    public static final String SEAT_NAME_FREE = "sc_seat";
+    public static final String SEAT_NAME_LOCKED = "sc_seat_lock";
 
     public record SteerState(float forward, float sideways, boolean jumping, int updatedTick) {
     }
@@ -39,6 +45,8 @@ public final class VehicleManager {
     private static final Map<UUID, SteerState> STEER_INPUTS = new ConcurrentHashMap<>();
     private static final Map<UUID, Double> VEHICLE_SPEED = new ConcurrentHashMap<>();
     private static final Map<UUID, PendingDrive> PENDING_DRIVES = new ConcurrentHashMap<>();
+    private static final Queue<Entity> PENDING_SEAT_DISCARD = new ConcurrentLinkedQueue<>();
+    private static final Map<UUID, ArmorStand> ACTIVE_SEATS = new ConcurrentHashMap<>();
 
     private VehicleManager() {
     }
@@ -79,7 +87,20 @@ public final class VehicleManager {
         }
     }
 
+    /** Отложенное безопасное удаление пустого сиденья (избегает рекурсии EntityMountEvent -> discard -> ejectPassengers). */
+    public static void scheduleSeatDiscard(@Nullable Entity seat) {
+        if (seat != null && !seat.isRemoved() && seat.getTags().contains(SEAT_TAG)) {
+            ACTIVE_SEATS.remove(seat.getUUID());
+            PENDING_SEAT_DISCARD.add(seat);
+        }
+    }
+
     public static void sitOnBlock(ServerLevel level, Entity rider, BlockPos pos, double yOffset) {
+        sitOnBlock(level, rider, pos, yOffset, null, null, false);
+    }
+
+    public static void sitOnBlock(ServerLevel level, Entity rider, BlockPos pos, double yOffset,
+                                  @Nullable Float targetYaw, @Nullable Float targetPitch, boolean lockRotation) {
         if (level == null || rider == null || pos == null) {
             return;
         }
@@ -87,22 +108,66 @@ public final class VehicleManager {
             Entity prev = rider.getVehicle();
             rider.stopRiding();
             syncPassengers(prev, rider);
+            if (prev != null && prev.getTags().contains(SEAT_TAG)) {
+                scheduleSeatDiscard(prev);
+            }
         }
+        float seatYaw = targetYaw != null ? Mth.wrapDegrees(targetYaw) : Mth.wrapDegrees(rider.getYRot());
+        float riderPitch = targetPitch != null ? Mth.clamp(targetPitch, -90.0f, 90.0f) : rider.getXRot();
+
         ArmorStand seat = new ArmorStand(EntityType.ARMOR_STAND, level);
         seat.setPos(pos.getX() + 0.5D, pos.getY() + yOffset, pos.getZ() + 0.5D);
-        seat.setYRot(rider.getYRot());
+        seat.setYRot(seatYaw);
+        seat.yRotO = seatYaw;
+        seat.setYHeadRot(seatYaw);
+        seat.yHeadRotO = seatYaw;
+        seat.yBodyRot = seatYaw;
+        seat.yBodyRotO = seatYaw;
         seat.setInvisible(true);
         seat.setInvulnerable(true);
         seat.setNoGravity(true);
         seat.setSilent(true);
+        seat.setCustomName(net.minecraft.network.chat.Component.literal(lockRotation ? SEAT_NAME_LOCKED : SEAT_NAME_FREE));
+        seat.setCustomNameVisible(false);
         net.minecraft.nbt.CompoundTag markerTag = new net.minecraft.nbt.CompoundTag();
         seat.addAdditionalSaveData(markerTag);
         markerTag.putBoolean("Marker", true);
         seat.readAdditionalSaveData(markerTag);
         seat.addTag(SEAT_TAG);
+        if (lockRotation) {
+            seat.addTag(SEAT_LOCKED_TAG);
+        }
         level.addFreshEntity(seat);
+
+        // Поворачиваем игрока/сущность при посадке, если задан facing/yaw/pitch
+        if (targetYaw != null || targetPitch != null) {
+            rider.setYRot(seatYaw);
+            rider.yRotO = seatYaw;
+            rider.setXRot(riderPitch);
+            rider.xRotO = riderPitch;
+            rider.setYHeadRot(seatYaw);
+            if (rider instanceof net.minecraft.world.entity.LivingEntity le) {
+                le.yHeadRotO = seatYaw;
+                le.yBodyRot = seatYaw;
+                le.yBodyRotO = seatYaw;
+            }
+            if (rider instanceof ServerPlayer sp) {
+                sp.connection.teleport(
+                        sp.getX(), sp.getY(), sp.getZ(),
+                        seatYaw, riderPitch,
+                        java.util.EnumSet.of(
+                                net.minecraft.world.entity.RelativeMovement.X,
+                                net.minecraft.world.entity.RelativeMovement.Y,
+                                net.minecraft.world.entity.RelativeMovement.Z
+                        ));
+            }
+        }
+
         if (rider.startRiding(seat, true)) {
+            ACTIVE_SEATS.put(seat.getUUID(), seat);
             syncPassengers(seat, rider);
+        } else {
+            seat.discard();
         }
     }
 
@@ -113,8 +178,8 @@ public final class VehicleManager {
         Entity veh = rider.getVehicle();
         rider.stopRiding();
         syncPassengers(veh, rider);
-        if (veh != null && veh.getTags().contains(SEAT_TAG) && veh.getPassengers().isEmpty()) {
-            veh.discard();
+        if (veh != null && !veh.isRemoved() && veh.getTags().contains(SEAT_TAG)) {
+            scheduleSeatDiscard(veh);
         }
     }
 
@@ -273,8 +338,47 @@ public final class VehicleManager {
         return rl == null ? veh.getName().getString() : rl.toString();
     }
 
-    /** Ежесекундная очистка пустых носителей сидений на блоках. */
+    /**
+     * Тик сидений:
+     * 1) каждый тик удаляет запланированные пустые сиденья (без рекурсии EntityMountEvent);
+     * 2) плавно поворачивает свободное сиденье вслед за головой пассажира, чтобы тело игрока не дёргалось;
+     * 3) раз в секунду чистит осиротевшие сиденья / сиденья над воздухом.
+     */
     public static void tickCleanup(MinecraftServer server) {
+        Entity pending;
+        while ((pending = PENDING_SEAT_DISCARD.poll()) != null) {
+            if (!pending.isRemoved() && pending.getPassengers().isEmpty()) {
+                pending.discard();
+            }
+        }
+        // Плавное следование тела сиденья за головой игрока (устраняет резкие скачки yBodyRot в ванильном MC)
+        if (!ACTIVE_SEATS.isEmpty()) {
+            ACTIVE_SEATS.entrySet().removeIf(entry -> {
+                ArmorStand seat = entry.getValue();
+                if (seat == null || seat.isRemoved() || seat.getPassengers().isEmpty()) {
+                    if (seat != null && !seat.isRemoved() && seat.getPassengers().isEmpty()) {
+                        seat.discard();
+                    }
+                    return true;
+                }
+                if (!seat.getTags().contains(SEAT_LOCKED_TAG)) {
+                    Entity passenger = seat.getFirstPassenger();
+                    if (passenger != null) {
+                        float headYaw = Mth.wrapDegrees(passenger.getYHeadRot());
+                        float curYaw = Mth.wrapDegrees(seat.getYRot());
+                        float diff = Mth.wrapDegrees(headYaw - curYaw);
+                        if (Math.abs(diff) > 22.0f) {
+                            float target = Mth.wrapDegrees(headYaw - Math.signum(diff) * 22.0f);
+                            float nextYaw = Mth.rotLerp(0.22f, curYaw, target);
+                            seat.setYRot(nextYaw);
+                            seat.setYHeadRot(nextYaw);
+                            seat.yBodyRot = nextYaw;
+                        }
+                    }
+                }
+                return false;
+            });
+        }
         if (server.getTickCount() % 20 != 0) {
             return;
         }
@@ -288,7 +392,13 @@ public final class VehicleManager {
                 }
             }
             for (Entity seat : emptySeats) {
-                seat.discard();
+                ACTIVE_SEATS.remove(seat.getUUID());
+                if (!seat.isRemoved()) {
+                    if (!seat.getPassengers().isEmpty()) {
+                        seat.ejectPassengers();
+                    }
+                    seat.discard();
+                }
             }
         }
     }
@@ -299,7 +409,7 @@ public final class VehicleManager {
             Entity veh = player.getVehicle();
             if (veh != null && veh.getTags().contains(SEAT_TAG)) {
                 player.stopRiding();
-                veh.discard();
+                scheduleSeatDiscard(veh);
             }
         }
     }
@@ -308,5 +418,7 @@ public final class VehicleManager {
         STEER_INPUTS.clear();
         VEHICLE_SPEED.clear();
         PENDING_DRIVES.clear();
+        PENDING_SEAT_DISCARD.clear();
+        ACTIVE_SEATS.clear();
     }
 }

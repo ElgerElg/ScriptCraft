@@ -20,12 +20,23 @@ import java.util.Set;
  * Для настоящих id (example:ruby_block) генерируются только недостающие blockstate/модели — файлы автора важнее.
  */
 public class GeneratedAssetsPack extends PathPackResources {
+    /**
+     * Активен ли клиентский кэш серверных ресурсов.
+     * Пока клиент в главном меню или вышел с сервера — {@code false}, чтобы все заменённые
+     * ресурсы (включая переопределения {@code minecraft:*}) полностью выгружались обратно в ванильные.
+     * Файлы в {@code scriptcraft/cache/} на диске при этом сохраняются для быстрого повторного входа.
+     */
+    public static volatile boolean ACTIVE = false;
+
     public GeneratedAssetsPack(String name, Path root) {
         super(name, root, true);
     }
 
     @Override
     public Set<String> getNamespaces(PackType type) {
+        if (type == PackType.CLIENT_RESOURCES && !ACTIVE) {
+            return Set.of();
+        }
         Set<String> namespaces = new HashSet<>(super.getNamespaces(type));
         if (type == PackType.CLIENT_RESOURCES) {
             namespaces.add(ScriptCraft.MODID);
@@ -38,6 +49,9 @@ public class GeneratedAssetsPack extends PathPackResources {
     @Nullable
     @Override
     public IoSupplier<InputStream> getResource(PackType type, ResourceLocation location) {
+        if (type == PackType.CLIENT_RESOURCES && !ACTIVE) {
+            return null;
+        }
         if (type == PackType.CLIENT_RESOURCES && "sounds.json".equals(location.getPath())) {
             IoSupplier<InputStream> authorSounds = super.getResource(type, location);
             byte[] existing = null;
@@ -73,6 +87,9 @@ public class GeneratedAssetsPack extends PathPackResources {
 
     @Override
     public void listResources(PackType type, String namespace, String path, ResourceOutput output) {
+        if (type == PackType.CLIENT_RESOURCES && !ACTIVE) {
+            return;
+        }
         boolean ours = type == PackType.CLIENT_RESOURCES && ScriptCraft.MODID.equals(namespace);
         Set<String> generated = ours ? new HashSet<>(AssetBindings.generatedPaths()) : Set.of();
         super.listResources(type, namespace, path, (location, supplier) -> {

@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.3.7",
+  version: "1.3.8",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -3935,8 +3935,8 @@ show vanilla all for player`,
     name: { ru: "resources.syncResourcesToClients", en: "resources.syncResourcesToClients" },
     syntax: ["syncResourcesToClients = true"],
     desc: {
-      ru: "Отправлять `scriptcraft/resources/assets` игрокам через сетевой канал мода (без ресурспака).",
-      en: "Send `scriptcraft/resources/assets` to players through the mod's network channel (no resource pack prompt)."
+      ru: "Отправлять `scriptcraft/resources/assets` игрокам через сетевой канал мода (без ресурспака). При выходе с сервера (v1.3.8) все загруженные серверные ресурсы (включая заменённые ассеты `minecraft:`) автоматически выгружаются обратно в обычные ванильные, при этом локальный кэш на диске сохраняется для мгновенного повторного входа.",
+      en: "Send `scriptcraft/resources/assets` to players through the mod's network channel (no resource pack prompt). On disconnect (v1.3.8), all server resources — including overridden `minecraft:` assets — are automatically unloaded back to vanilla while keeping the disk cache intact for instant reconnect."
     },
     example: `[resources]
 	syncResourcesToClients = true`,
@@ -5546,20 +5546,27 @@ animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_i
   {
     id: "hud-waypoints", category: "hud",
     name: {
-      ru: "3D-маркеры мира на экране (World-to-Screen Waypoints)",
-      en: "3D World-to-Screen Waypoints (set waypoint)"
+      ru: "3D-маркеры мира на экране (World-to-Screen Waypoints, шрифты, строки, лучи, сохранение)",
+      en: "3D World-to-Screen Waypoints (Custom Icons, Fonts, Multiline, Beams & Persistence)"
     },
     syntax: [
-      "set waypoint \"<id>\" [for <target>] at <X Y Z | target | location ~~vector(...)> [text \"<label with %distance%>\"] [icon \"<item | ns:path.png>\"] [color #RRGGBB] [max_distance <N>] [clamp_edge | no_clamp]",
-      "remove waypoint \"<id>\" [for <target>]",
-      "clear waypoints [for <target>]"
+      "set waypoint \"<id>\" [for <target>] at <X Y Z | target | location ~~vector(...)> [text \"<line 1\\nline 2>\"] [line \"<extra line>\" ...] [icon \"<item | ns:path.png | diamond | pin | star | flag | exclamation | skull | none>\"] [icon_size <W>x<H>] [icon_color #HEX]",
+      "set waypoint ... [font \"<font_id>\"] [font_size <6..48>] [scale <0.25..4.0>] [line_spacing <N>] [align left|center|right] [shadow | no_shadow] [show_distance | no_distance]",
+      "set waypoint ... [color #HEX] [bg #AARRGGBB | none] [border #AARRGGBB] [radius <0..16>] [pad <0..16>] [offset <X> <Y>]",
+      "set waypoint ... [min_distance <N>] [max_distance <N>] [fade_distance <N>] [distance_scale] [anim bob|float|pulse|bounce|none] [beam] [clamp_edge | no_clamp] [persistent]",
+      "remove waypoint \"<id>\" [for <target>]   |   clear waypoints [for <target>]"
     ],
     desc: {
-      ru: "Проецирует 3D-координаты мира или позицию цели прямо на 2D HUD игрока с учётом матрицы камеры, FOV и наклона! В тексте автоматически подставляется `%distance%` (дистанция в метрах). С флагом `clamp_edge` (включён по умолчанию) метка при отвороте камеры плавно прижимается к краям экрана как навигатор.",
-      en: "Projects 3D world coordinates onto the player's 2D HUD using the live camera view/projection matrices. Automatically formats `%distance%` in meters and optionally clamps off-screen markers to the screen edges (`clamp_edge`)."
+      ru: "Проецирует 3D-координаты мира прямо на 2D HUD игрока с учётом матрицы камеры, FOV и наклона (**расширено в v1.3.8**):\n• **Иконка и разрешение:** предмет (`compass`), любая PNG-текстура (`ns:textures/...png`) с произвольным размером `icon_size WxH` (например `24x24` или `32x16`) и оттенком `icon_color`, встроенные векторные маркеры (`diamond`, `pin`, `star`, `flag`, `exclamation`, `skull`) или `icon \"none\"` (только текст).\n• **Многострочный текст и шрифты:** несколько строк через `\\n` в `text` и/или через повторяющиеся `line \"...\"` / `subtext \"...\"`; кастомные `.ttf`/`.otf` шрифты (`font`), размер (`font_size`), масштаб (`scale`), межстрочный интервал (`line_spacing`), выравнивание (`align left|center|right`), тень (`shadow`/`no_shadow`), HEX/RGB цвета и плейсхолдеры `%distance%`, `%distance_int%`, `%x%`, `%y%`, `%z%` (+ `show_distance` для авто-строки дистанции).\n• **NanoVG-плашка, дистанция, анимации и 3D-луч:** скруглённый фон (`bg #AARRGGBB` или `bg none`), рамка (`border`), `radius`, `pad`, `offset X Y`; границы видимости `min_distance` / `max_distance`, плавное затухание `fade_distance`, масштаб по дистанции `distance_scale`, анимации `anim bob|float|pulse|bounce`, направленная стрелка при `clamp_edge` и 3D световой столб `beam` (`beacon`).\n• **Сохранение после перезахода (`persistent` / `save`):** опциональный флаг сохраняет вейпоинты игрока на диск (`scriptcraft/variables/waypoints.json`), переживая перезаход на сервер, `/sc reload` и рестарт сервера, пока их не удалят через `remove waypoint` / `clear waypoints`.",
+      en: "Projects 3D world coordinates onto the player's 2D HUD using live camera matrices (**expanded in v1.3.8**):\n• **Custom Icons & Resolution:** Minecraft/mod items (`compass`), any PNG texture (`ns:textures/...png`) with arbitrary `icon_size WxH` (e.g. `24x24` or `32x16`) and tint (`icon_color`), built-in vector markers (`diamond`, `pin`, `star`, `flag`, `exclamation`, `skull`), or `icon \"none\"` (text-only).\n• **Multiline Text & Custom Fonts:** multiline labels via `\\n` in `text` and/or repeated `line \"...\"` / `subtext \"...\"`; custom `.ttf`/`.otf` fonts (`font`), `font_size`, `scale`, `line_spacing`, `align left|center|right`, `shadow`/`no_shadow`, HEX/RGB tags, and `%distance%`, `%distance_int%`, `%x%`, `%y%`, `%z%` placeholders (+ `show_distance`).\n• **NanoVG Backdrop, Visibility, Animations & 3D Beam:** rounded panel (`bg #AARRGGBB` or `bg none`), `border`, `radius`, `pad`, `offset X Y`; visibility range `min_distance` / `max_distance`, smooth `fade_distance`, `distance_scale`, `anim bob|float|pulse|bounce`, directional off-screen arrow with `clamp_edge`, and a 3D vertical light pillar (`beam` / `beacon`).\n• **Optional Persistence on Rejoin (`persistent` / `save`):** saves per-player waypoints to disk (`scriptcraft/variables/waypoints.json`) so they survive disconnect/rejoin, `/sc reload`, and server restarts until cleared with `remove waypoint` / `clear waypoints`."
     },
-    example: `set waypoint "obj_alpha" for player at player ~~vector(25, 2, 0) text "&e★ Точка А &7(%distance%м)" icon "compass" color #FACC15 clamp_edge`,
-    since: "1.1.0", related: ["hud-create", "hud-animate-tween"]
+    example: {
+      ru: `# Многострочный квестовый маркер с PNG-иконкой 24x24, шрифтом, 3D-лучом и сохранением после перезахода
+set waypoint "hq_alpha" for player at player ~~vector(25, 2, 0) text "&e&lШтаб Альфа" line "&7Дистанция: &b%distance% м" line "&aНажмите [F] у терминала" icon "pin" icon_size 20x20 font_size 11 scale 1.0 color #FACC15 bg #CC0B1120 border #FF38BDF8 radius 5 pad 4 min_distance 2 max_distance 250 fade_distance 15 anim bob beam clamp_edge persistent`,
+      en: `# Multiline quest waypoint with custom 20x20 icon, font size, 3D beam, and persistence across rejoin
+set waypoint "hq_alpha" for player at player ~~vector(25, 2, 0) text "&e&lAlpha HQ" line "&7Distance: &b%distance% m" line "&aPress [F] at terminal" icon "pin" icon_size 20x20 font_size 11 scale 1.0 color #FACC15 bg #CC0B1120 border #FF38BDF8 radius 5 pad 4 min_distance 2 max_distance 250 fade_distance 15 anim bob beam clamp_edge persistent`
+    },
+    since: "1.3.8", related: ["hud-create", "hud-animate-tween"]
   },
   {
     id: "hud-radial-smooth-trail", category: "hud",
@@ -6982,25 +6989,26 @@ on world screen click:
   {
     id: "eff-vehicles-mount", category: "effects",
     name: {
-      ru: "Посадка на блоки/сущности и физика вождения 3D-транспорта (make ride / drive vehicle)",
-      en: "Entity/Block Mounting & 3D Vehicle Driving Physics (make ride / drive vehicle)"
+      ru: "Посадка на блоки/сущности с поворотом и плавным вращением + физика транспорта (sit / make ride / drive vehicle)",
+      en: "Block/Entity Sitting with Facing & Smooth Rotation + Vehicle Physics (sit / make ride / drive vehicle)"
     },
     syntax: [
-      "make <player/entity> ride <entity | targeted block | block at X Y Z> [offset <Y>]",
+      "sit <player/entity> [on <clicked block | targeted block | event-block | loop-block | block at X Y Z | entity>] [offset <Y>] [facing block | opposite of block | north|south|east|west | <target> | <location>] [yaw <N>] [pitch <N>] [lock_rotation]",
+      "make <player/entity> ride|sit [on] <entity | clicked block | targeted block | block at X Y Z> [offset <Y>] [facing ...] [yaw <N>] [lock_rotation]",
       "dismount <player/entity>   |   eject passengers of <entity>",
       "drive vehicle [of <player>] speed <maxSpeed> [turn_speed <deg>] [step_height <blocks>]",
       "vehicle of <player>   |   vehicle speed of <player>"
     ],
     desc: {
-      ru: "Позволяет сажать игроков и мобов на любые сущности, 3D-машины (`define entity` с `ai: vehicle` и высотой кресла `mount_y: 0.38`) или прямо на любые блоки (стулья, диваны, кресла пилота — невидимый носитель создаётся и удаляется автоматически!), а также управлять транспортом:\n• **`drive vehicle`**: встроенная аркадно-физическая модель автомобиля для события `on steer:` — плавный разгон и инерция, задний ход с естественной инверсией руля, торможение Пробелом, гравитация и заезд на ступени/плиты (`step_height`).\n• **`vehicle of player` и `vehicle speed of player`**: возвращают сущность транспорта (для запуска анимаций колёс `play geo animation \"drive\" on vehicle of player loop`) и текущую скорость в блоках/сек.",
-      en: "Mounts players or entities onto any entity, custom 3D vehicle (`define entity` with `ai: vehicle` and seat height `mount_y: 0.38`), or directly onto any block (chairs, sofas, cockpit seats — an invisible marker seat is spawned and cleaned up automatically!), and provides smooth vehicle physics:\n• **`drive vehicle`**: built-in arcade car physics designed for `on steer:` — smooth acceleration & coasting inertia, reverse gear with natural steering inversion, Spacebar handbrake, gravity, and curb/slab climbing (`step_height`).\n• **`vehicle of player` & `vehicle speed of player`**: access the ridden vehicle entity (e.g. `play geo animation \"drive\" on vehicle of player loop`) and its speed in blocks/sec."
+      ru: "Позволяет сажать игроков и мобов на любые сущности, 3D-машины (`define entity` с `ai: vehicle` и высотой кресла `mount_y: 0.38`) или прямо на любые блоки (стулья, диваны, ступени, кресла — невидимый носитель создаётся и безопасно удаляется автоматически!).\n• **Поворот при посадке и плавное вращение (v1.3.8):** поддерживаются `facing block` (автоматически читает `facing` блока стула/ступени), `facing opposite of block` (разворот на 180°), стороны света (`facing north/south/east/west`), `facing <цель/локация>`, явные `yaw <N>` и `pitch <N>`, а также `lock_rotation` (зафиксировать спину кресла). Тело сидящего игрока плавно следует за поворотом головы без ванильных рывков `yBodyRot`!\n• **`drive vehicle`**: встроенная аркадно-физическая модель автомобиля для события `on steer:` — плавный разгон и инерция, задний ход с естественной инверсией руля, торможение Пробелом, гравитация и заезд на ступени/плиты (`step_height`).\n• **`vehicle of player` и `vehicle speed of player`**: возвращают сущность транспорта и текущую скорость в блоках/сек.",
+      en: "Mounts players or entities onto any entity, custom 3D vehicle (`define entity` with `ai: vehicle` and seat height `mount_y: 0.38`), or directly onto any block (chairs, sofas, stairs, seats — an invisible marker seat is spawned and safely cleaned up automatically!).\n• **Sit Facing & Smooth Rotation (v1.3.8):** supports `facing block` (reads the block's `facing` state automatically), `facing opposite of block` (+180° flip), cardinal directions (`facing north/south/east/west`), `facing <target/location>`, explicit `yaw <N>` / `pitch <N>`, and optional `lock_rotation`. Seated player body rotation interpolates smoothly behind head turns without vanilla `yBodyRot` snapping!\n• **`drive vehicle`**: built-in arcade car physics designed for `on steer:` — smooth acceleration & coasting inertia, reverse gear with natural steering inversion, Spacebar handbrake, gravity, and curb/slab climbing (`step_height`).\n• **`vehicle of player` & `vehicle speed of player`**: access the ridden vehicle entity and its speed in blocks/sec."
     },
     example: {
-      ru: `# 1. Сесть на ступени как на стул по ПКМ пустой рукой
-on right click:
-	if "%block%" contains "stairs":
+      ru: `# 1. Сесть на стул/ступеньку по ПКМ лицом по направлению блока (с плавным вращением)
+on right click block:
+	if "%clicked-block%" contains "stairs":
 		if held item of player is "minecraft:air":
-			make player ride targeted block offset 0.52
+			sit player on clicked block offset 0.52 facing opposite of block
 
 # 2. Вождение 3D-машины Cyber Rover с нитро на Пробел
 on steer "gecko:cyber_rover":
@@ -7008,11 +7016,11 @@ on steer "gecko:cyber_rover":
 	if "%jump%" is "true":
 		set {_spd} to 1.25
 	drive vehicle of player speed {_spd} turn_speed 4.8 step_height 1.2`,
-      en: `# 1. Sit on any stairs block with an empty hand
-on right click:
-	if "%block%" contains "stairs":
+      en: `# 1. Sit on stairs/chair by right-clicking, facing the block direction with smooth turning
+on right click block:
+	if "%clicked-block%" contains "stairs":
 		if held item of player is "minecraft:air":
-			make player ride targeted block offset 0.52
+			sit player on clicked block offset 0.52 facing opposite of block
 
 # 2. Drive the 3D Cyber Rover car with Spacebar nitro boost
 on steer "gecko:cyber_rover":
@@ -7021,7 +7029,7 @@ on steer "gecko:cyber_rover":
 		set {_spd} to 1.25
 	drive vehicle of player speed {_spd} turn_speed 4.8 step_height 1.2`
     },
-    since: "1.2.6", related: ["event-steer-mount", "define-entity", "cond-v126-checks"]
+    since: "1.3.8", related: ["event-steer-mount", "define-entity", "cond-v126-checks"]
   },
   {
     id: "event-steer-mount", category: "events",

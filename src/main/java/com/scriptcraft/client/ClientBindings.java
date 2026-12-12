@@ -212,6 +212,7 @@ public final class ClientBindings {
         if (Minecraft.getInstance().getSingleplayerServer() == null) {
             Bindings.set(Bindings.Snapshot.EMPTY);
         }
+        com.scriptcraft.resources.AssetBindings.update(Bindings.Snapshot.EMPTY);
         ElementRenderer.clearItemCache();
         ClientLoadScreenRenderer.resetJoinState();
     }

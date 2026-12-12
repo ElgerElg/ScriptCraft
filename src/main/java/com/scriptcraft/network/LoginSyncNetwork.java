@@ -191,6 +191,7 @@ public final class LoginSyncNetwork {
             Bindings.set(snap);
             boolean layoutChanged = com.scriptcraft.resources.AssetBindings.update(snap);
             if (layoutChanged) {
+                com.scriptcraft.client.ClientResources.activateServerPack();
                 com.scriptcraft.client.ClientResources.markLoginBakePending();
             }
             net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();

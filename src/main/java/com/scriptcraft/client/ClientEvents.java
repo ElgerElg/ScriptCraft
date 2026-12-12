@@ -35,6 +35,72 @@ public final class ClientEvents {
 
     private static int steerCoastTicks = 0;
     private static boolean tabListDown = false;
+    private static final java.util.Map<Integer, Float> SEAT_SMOOTH_YAW = new java.util.HashMap<>();
+
+    /**
+     * Устраняет резкое дёргание тела сидящего игрока на ArmorStand-сиденье ScriptCraft:
+     * плавно интерполирует yBodyRot сиденья и игрока за поворотом головы с мягкой мёртвой зоной.
+     */
+    private static void smoothSeatedPlayers(Minecraft mc) {
+        if (mc == null || mc.level == null) {
+            SEAT_SMOOTH_YAW.clear();
+            return;
+        }
+        java.util.Set<Integer> seen = null;
+        for (net.minecraft.world.entity.player.Player p : mc.level.players()) {
+            net.minecraft.world.entity.Entity veh = p.getVehicle();
+            if (!(veh instanceof net.minecraft.world.entity.decoration.ArmorStand seat)) {
+                continue;
+            }
+            net.minecraft.network.chat.Component cn = seat.getCustomName();
+            if (cn == null) {
+                continue;
+            }
+            String sName = cn.getString();
+            boolean freeSeat = com.scriptcraft.script.runtime.VehicleManager.SEAT_NAME_FREE.equals(sName);
+            boolean lockedSeat = com.scriptcraft.script.runtime.VehicleManager.SEAT_NAME_LOCKED.equals(sName);
+            if (!freeSeat && !lockedSeat) {
+                continue;
+            }
+            if (seen == null) seen = new java.util.HashSet<>();
+            seen.add(p.getId());
+
+            if (lockedSeat) {
+                float fixedYaw = net.minecraft.util.Mth.wrapDegrees(seat.getYRot());
+                seat.yRotO = fixedYaw;
+                seat.yBodyRotO = fixedYaw;
+                seat.yBodyRot = fixedYaw;
+                p.yBodyRotO = fixedYaw;
+                p.yBodyRot = fixedYaw;
+                SEAT_SMOOTH_YAW.put(p.getId(), fixedYaw);
+            } else {
+                float headYaw = net.minecraft.util.Mth.wrapDegrees(p.getYHeadRot());
+                Float prevObj = SEAT_SMOOTH_YAW.get(p.getId());
+                float prevSmooth = prevObj != null ? prevObj : net.minecraft.util.Mth.wrapDegrees(seat.getYRot());
+                float diff = net.minecraft.util.Mth.wrapDegrees(headYaw - prevSmooth);
+                float target;
+                if (Math.abs(diff) > 22.0f) {
+                    target = net.minecraft.util.Mth.wrapDegrees(headYaw - Math.signum(diff) * 22.0f);
+                } else {
+                    target = net.minecraft.util.Mth.rotLerp(0.06f, prevSmooth, headYaw);
+                }
+                float nextSmooth = net.minecraft.util.Mth.rotLerp(0.22f, prevSmooth, target);
+                SEAT_SMOOTH_YAW.put(p.getId(), nextSmooth);
+                seat.yRotO = prevSmooth;
+                seat.setYRot(nextSmooth);
+                seat.yBodyRotO = prevSmooth;
+                seat.yBodyRot = nextSmooth;
+                p.yBodyRotO = prevSmooth;
+                p.yBodyRot = nextSmooth;
+            }
+        }
+        if (seen == null) {
+            SEAT_SMOOTH_YAW.clear();
+        } else {
+            java.util.Set<Integer> keep = seen;
+            SEAT_SMOOTH_YAW.keySet().removeIf(id -> !keep.contains(id));
+        }
+    }
 
     @SubscribeEvent
     public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
@@ -42,6 +108,7 @@ public final class ClientEvents {
             Minecraft mc = Minecraft.getInstance();
             ClientResources.clientTick(mc);
             ClientColoredLights.clientTick(mc);
+            smoothSeatedPlayers(mc);
             if (mc.player != null) {
                 boolean nowTab = mc.screen == null && mc.options.keyPlayerList.isDown();
                 if (nowTab && !tabListDown) {
@@ -86,6 +153,7 @@ public final class ClientEvents {
     public static void onRenderLevelStage(net.minecraftforge.client.event.RenderLevelStageEvent event) {
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
             ClientColoredLights.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
+            ClientHud.renderWaypointBeams(event.getPoseStack(), event.getCamera().getPosition());
         }
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             ClientHud.captureWorldMatrices(
@@ -122,6 +190,7 @@ public final class ClientEvents {
         ClientInput.reset();
         ClientMenus.reset();
         tabListDown = false;
+        SEAT_SMOOTH_YAW.clear();
         ClientLeash.reset();
         com.scriptcraft.client.geo.PlayerPropLayer.clearAll();
         com.scriptcraft.client.geo.ScriptGeoItemRenderer.clearAnims();
