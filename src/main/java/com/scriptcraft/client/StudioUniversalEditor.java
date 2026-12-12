@@ -1848,68 +1848,78 @@ public final class StudioUniversalEditor {
         g.fill(x, y, x + w, y + TOP_BAR_H, PANEL_HDR);
         g.fill(x, y + TOP_BAR_H - 1, x + w, y + TOP_BAR_H, EDGE);
 
-        int cx = x + 6;
         int by = y + 3;
-        cx = addBtn(g, font, nonUiHits, mx, my, cx, by, 15, 16, "◀", "nav:prev",
-                tr("Предыдущая фича", "Previous feature"), false, 0) + 2;
-        int maxDropW = Math.min(250, Math.max(120, w / 3));
-        String selLbl = topBarSelectorLabel(font, maxDropW);
-        int dropW = font.width(selLbl) + 12;
-        cx = addBtn(g, font, nonUiHits, mx, my, cx, by, dropW, 16, selLbl, "nav:browser",
-                tr("Открыть отдельное окно выбора всех фич скрипта", "Open Feature Browser window"),
-                browserOpen, cur != null ? cur.kind.color : ACCENT) + 2;
-        cx = addBtn(g, font, nonUiHits, mx, my, cx, by, 15, 16, "▶", "nav:next",
-                tr("Следующая фича", "Next feature"), false, 0) + 4;
-
-        String newLbl = tr("+ Фича", "+ Feature");
-        cx = addBtn(g, font, nonUiHits, mx, my, cx, by, font.width(newLbl) + 10, 16, newLbl, "nav:browser",
-                tr("Создать или выбрать фичу", "Create or choose feature"), false, GREEN) + 4;
-
+        int rx = x + w - 6;
+        // Резервируем правую главную кнопку «✔ В скрипт» заранее, чтобы левые кнопки никогда с ней не перекрывались!
+        int applyX = rx;
         if (cur != null) {
+            String applyLbl = (w < 460 ? tr("✔ Прим.", "✔ Apply") : tr("✔ В скрипт", "✔ Apply")) + (nonUiDirty ? "*" : "");
+            int applyW = font.width(applyLbl) + 12;
+            applyX = rx - applyW;
+            addBtn(g, font, nonUiHits, mx, my, applyX, by, applyW, 16, applyLbl, "act:apply",
+                    tr("Записать изменения обратно в скрипт", "Write changes back to script"), true, GREEN);
+        }
+        int leftLimit = applyX - 6;
+
+        int cx = x + 6;
+        if (cx + 15 <= leftLimit) {
+            cx = addBtn(g, font, nonUiHits, mx, my, cx, by, 15, 16, "◀", "nav:prev",
+                    tr("Предыдущая фича", "Previous feature"), false, 0) + 2;
+        }
+        String newLbl = w < 520 ? "+" : tr("+ Фича", "+ Feature");
+        int newW = w < 520 ? 18 : (font.width(newLbl) + 10);
+        int reserveAfterDrop = 2 + 15 + 4 + newW + 4 + (cur != null ? 22 : 0);
+        int maxDropW = Math.min(240, Math.max(58, (leftLimit - cx - reserveAfterDrop) - 12));
+        String selLbl = topBarSelectorLabel(font, maxDropW);
+        int dropW = Math.min(Math.max(46, leftLimit - cx - 20), font.width(selLbl) + 12);
+        if (dropW >= 46 && cx + dropW <= leftLimit) {
+            cx = addBtn(g, font, nonUiHits, mx, my, cx, by, dropW, 16, trimWidth(font, selLbl, Math.max(24, dropW - 10)), "nav:browser",
+                    tr("Открыть отдельное окно выбора всех фич скрипта", "Open Feature Browser window"),
+                    browserOpen, cur != null ? cur.kind.color : ACCENT) + 2;
+        }
+        if (cx + 15 <= leftLimit) {
+            cx = addBtn(g, font, nonUiHits, mx, my, cx, by, 15, 16, "▶", "nav:next",
+                    tr("Следующая фича", "Next feature"), false, 0) + 4;
+        }
+        if (cx + newW <= leftLimit) {
+            cx = addBtn(g, font, nonUiHits, mx, my, cx, by, newW, 16, newLbl, "nav:browser",
+                    tr("Создать или выбрать фичу", "Create or choose feature"), false, GREEN) + 4;
+        }
+        if (cur != null && cx + 18 <= leftLimit) {
             boolean fav = ClientUiSettings.isEditorFavorite(cur.favKey());
             cx = addBtn(g, font, nonUiHits, mx, my, cx, by, 18, 16, fav ? "★" : "☆", "act:fav_cur",
                     tr("Добавить / убрать эту фичу из избранного клиента", "Toggle client favorite for this feature"),
                     fav, GOLD) + 4;
         }
 
-        // Кнопки справа: [</>] [⎘ Код] [Дубл.] [Удалить] [✔ В скрипт]
-        int rx = x + w - 6;
+        // Остальные кнопки справа (только если помещаются без наложения!)
         if (cur != null) {
-            String applyLbl = tr("✔ В скрипт", "✔ Apply") + (nonUiDirty ? "*" : "");
-            int applyW = font.width(applyLbl) + 12;
-            rx -= applyW;
-            addBtn(g, font, nonUiHits, mx, my, rx, by, applyW, 16, applyLbl, "act:apply",
-                    tr("Записать изменения обратно в скрипт", "Write changes back to script"), true, GREEN);
-
-            String delLbl = tr("✕", "✕");
+            int curRx = applyX;
             int delW = 18;
-            rx -= delW + 3;
-            if (rx > cx + 24) {
-                addBtn(g, font, nonUiHits, mx, my, rx, by, delW, 16, delLbl, "act:delete",
+            if (curRx - delW - 3 >= cx + 4) {
+                curRx -= delW + 3;
+                addBtn(g, font, nonUiHits, mx, my, curRx, by, delW, 16, "✕", "act:delete",
                         tr("Удалить эту фичу из скрипта", "Delete this feature from script"), false, RED);
             }
-
             String dupLbl = tr("Дубл.", "Dup");
             int dupW = font.width(dupLbl) + 10;
-            rx -= dupW + 3;
-            if (rx > cx + 24) {
-                addBtn(g, font, nonUiHits, mx, my, rx, by, dupW, 16, dupLbl, "act:dup",
+            if (curRx - dupW - 3 >= cx + 4) {
+                curRx -= dupW + 3;
+                addBtn(g, font, nonUiHits, mx, my, curRx, by, dupW, 16, dupLbl, "act:dup",
                         tr("Создать копию этой фичи", "Duplicate this feature"), false, 0);
             }
-
             String copyLbl = tr("⎘ Код", "⎘ Code");
             int copyW = font.width(copyLbl) + 10;
-            rx -= copyW + 3;
-            if (rx > cx + 24) {
-                addBtn(g, font, nonUiHits, mx, my, rx, by, copyW, 16, copyLbl, "act:copy",
+            if (curRx - copyW - 3 >= cx + 4) {
+                curRx -= copyW + 3;
+                addBtn(g, font, nonUiHits, mx, my, curRx, by, copyW, 16, copyLbl, "act:copy",
                         tr("Скопировать код этой фичи в буфер обмена", "Copy generated code to clipboard"), false, 0);
             }
-
             String jumpLbl = "</>";
             int jumpW = font.width(jumpLbl) + 10;
-            rx -= jumpW + 3;
-            if (rx > cx + 4) {
-                addBtn(g, font, nonUiHits, mx, my, rx, by, jumpW, 16, jumpLbl, "act:jump",
+            if (curRx - jumpW - 3 >= cx + 4) {
+                curRx -= jumpW + 3;
+                addBtn(g, font, nonUiHits, mx, my, curRx, by, jumpW, 16, jumpLbl, "act:jump",
                         tr("Перейти к строке этой фичи в коде", "Jump to this feature in code editor"), false, 0);
             }
         }

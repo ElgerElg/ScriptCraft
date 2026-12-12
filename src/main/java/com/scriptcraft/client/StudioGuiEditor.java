@@ -4116,12 +4116,18 @@ public final class StudioGuiEditor {
             }
             case "image" -> {
                 sb.append("image \"").append(escapeQuotes(n.text)).append("\"");
-                sb.append(" at ").append(n.x).append(' ').append(n.y);
-                sb.append(" size ").append(Math.max(1, n.w)).append('x').append(Math.max(1, n.h));
+                if (n.boxFullscreen) {
+                    sb.append(" fullscreen");
+                } else {
+                    sb.append(" at ").append(n.x).append(' ').append(n.y);
+                    sb.append(" size ").append(Math.max(1, n.w)).append('x').append(Math.max(1, n.h));
+                }
                 if (n.texW > 0 && n.texH > 0) {
                     sb.append(" texture ").append(n.texW).append('x').append(n.texH);
                 }
-                sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
+                if (!n.boxFullscreen) {
+                    sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
+                }
                 if (n.colorSet || n.color != 0xFFFFFFFF) {
                     sb.append(" color ").append(formatHexColor(n.color, (n.color >>> 24) < 255));
                 }
@@ -4307,6 +4313,9 @@ public final class StudioGuiEditor {
             if ((n.hoverCircleColor & 0x00FFFFFF) != 0x38BDF8) {
                 sb.append(" hover_color ").append(formatHexColor(0xFF000000 | n.hoverCircleColor, false));
             }
+        }
+        if (n.boxFullscreen && !"box".equals(n.kind) && !"image".equals(n.kind)) {
+            sb.append(" fullscreen");
         }
         if (n.layer != 0 || "box".equals(n.kind) || "image".equals(n.kind) || "text".equals(n.kind)
                 || "entity".equals(n.kind) || "player".equals(n.kind)) {
@@ -4792,6 +4801,9 @@ public final class StudioGuiEditor {
 
     /** Вычисляет реальный прямоугольник элемента на виртуальном экране virtualW × virtualH. */
     private static int[] nodeBounds(Font font, GuiNode n, int sw, int sh) {
+        if (n.boxFullscreen) {
+            return new int[]{0, 0, Math.max(4, sw), Math.max(4, sh)};
+        }
         int ew = n.w;
         int eh = n.h;
         if ("text".equals(n.kind)) {
@@ -5311,83 +5323,122 @@ public final class StudioGuiEditor {
         g.fill(x, y, x + w, y + TOP_BAR_H, PANEL_HDR);
         g.fill(x, y + TOP_BAR_H - 1, x + w, y + TOP_BAR_H, EDGE);
 
-        int cx = x + 6;
         int by = y + 3;
-        ParsedScreenBlock scr = activeScreen();
+        boolean compact = w < 660;
+        boolean ultra = w < 520;
 
-        // Переключатель фич (единое окно выбора всех фич скрипта): ◀ [❖ #1/N · GUI "Title" ▾] ▶ [+ Фича]
-        cx = addTopBtn(g, font, mx, my, cx, by, 15, 16, "◀", "scr:prev",
-                tr("Предыдущая фича в скрипте", "Previous feature in script"), false) + 2;
-        int maxDropW = Math.min(230, Math.max(115, w / 4));
-        String scrTitle = StudioUniversalEditor.topBarSelectorLabel(font, maxDropW);
-        int dropW = font.width(scrTitle) + 12;
-        cx = addTopBtn(g, font, mx, my, cx, by, dropW, 16, scrTitle, "scr:drop",
-                tr("Открыть окно выбора фич скрипта (GUI, HUD, 3D, Waypoint, NPC, Мобы, Блоки, Предметы)",
-                        "Open Script Feature Browser (GUI, HUD, 3D, Waypoint, NPC, Mobs, Blocks, Items)"),
-                StudioUniversalEditor.isFeatureBrowserOpen()) + 2;
-        cx = addTopBtn(g, font, mx, my, cx, by, 15, 16, "▶", "scr:next",
-                tr("Следующая фича в скрипте", "Next feature in script"), false) + 3;
-        String newFeatLbl = tr("+ Фича", "+ Feature");
-        cx = addTopBtn(g, font, mx, my, cx, by, font.width(newFeatLbl) + 10, 16, newFeatLbl, "scr:browser_new",
-                tr("Создать новую фичу (GUI, HUD, 3D, Waypoint, NPC, Моб, Блок, Предмет)",
-                        "Create a new feature (GUI, HUD, 3D, Waypoint, NPC, Mob, Block, Item)"), false) + 6;
-
-        g.fill(cx, y + 4, cx + 1, y + TOP_BAR_H - 4, EDGE);
-        cx += 6;
-
-        // Сетка, привязка, скрытые элементы, масштаб
-        String gridLbl = (gridSize == 0 ? tr("Сетка: ВЫКЛ", "Grid: OFF") : tr("Сетка: ", "Grid: ") + gridSize + "px");
-        cx = addTopBtn(g, font, mx, my, cx, by, font.width(gridLbl) + 10, 16, gridLbl, "opt:grid",
-                tr("Шаг сетки (Выкл / 2 / 4 / 8 / 16 px)", "Cycle grid size"), gridSize > 0) + 3;
-
-        String snapLbl = tr("Привязка", "Snap");
-        cx = addTopBtn(g, font, mx, my, cx, by, font.width(snapLbl) + 10, 16, snapLbl, "opt:snap",
-                tr("Привязка координат и размеров к сетке", "Snap position & size to grid"), snapToGrid) + 3;
-
-        String hidLbl = tr("Hidden", "Hidden");
-        cx = addTopBtn(g, font, mx, my, cx, by, font.width(hidLbl) + 10, 16, hidLbl, "opt:hidden",
-                tr("Показывать элементы со свойством hidden из скрипта", "Show script elements marked hidden"), showScriptHidden) + 3;
-
-        cx = addTopBtn(g, font, mx, my, cx, by, 26, 16, "1:1", "opt:reset_zoom",
-                tr("Сбросить масштаб и центрировать холст", "Reset zoom & center canvas"), false) + 6;
-
-        g.fill(cx, y + 4, cx + 1, y + TOP_BAR_H - 4, EDGE);
-        cx += 6;
-
-        // Кнопки показа/скрытия плавающих панелей
-        cx = addTopBtn(g, font, mx, my, cx, by, font.width(tr("Элементы", "Elements")) + 10, 16,
-                tr("Элементы", "Elements"), "dock:palette",
-                tr("Показать / скрыть панель элементов", "Toggle Elements panel"),
-                paletteDock.open && !allPanelsHiddenTab) + 3;
-        cx = addTopBtn(g, font, mx, my, cx, by, font.width(tr("Слои", "Layers")) + 10, 16,
-                tr("Слои", "Layers"), "dock:layers",
-                tr("Показать / скрыть панель слоёв", "Toggle Layers panel"),
-                layersDock.open && !allPanelsHiddenTab) + 3;
-        cx = addTopBtn(g, font, mx, my, cx, by, font.width(tr("Свойства", "Properties")) + 10, 16,
-                tr("Свойства", "Properties"), "dock:inspector",
-                tr("Показать / скрыть панель свойств", "Toggle Properties panel"),
-                inspectorDock.open && !allPanelsHiddenTab) + 4;
-
-        // Кнопки справа: [</> К коду] [⎘ Копия] [✔ В скрипт]
-        int rx = x + w - 6;
-        String applyLbl = tr("✔ В скрипт", "✔ Apply") + (dirtyOnCanvas ? "*" : "");
+        // Сначала резервируем правую кнопку «✔ В скрипт», чтобы левые кнопки НИКОГДА не перекрывались с ней!
+        String applyLbl = (ultra ? tr("✔ Прим.", "✔ Apply") : tr("✔ В скрипт", "✔ Apply")) + (dirtyOnCanvas ? "*" : "");
         int applyW = font.width(applyLbl) + 12;
-        rx -= applyW;
-        drawActionBtn(g, font, mx, my, rx, by, applyW, 16, applyLbl, "act:apply",
+        int applyX = x + w - 6 - applyW;
+        drawActionBtn(g, font, mx, my, applyX, by, applyW, 16, applyLbl, "act:apply",
                 tr("Записать изменения этого экрана обратно в скрипт", "Write this screen back into the script"), GREEN);
 
+        int leftLimit = applyX - 6;
+
+        // Подбираем компактные подписи для средних/узких экранов, чтобы влезли все основные панели (Элементы / Слои / Свойства)
+        String newFeatLbl = compact ? "+" : tr("+ Фича", "+ Feature");
+        int newFeatW = compact ? 18 : (font.width(newFeatLbl) + 10);
+        String gridLbl = compact
+                ? (gridSize == 0 ? tr("Сетка:-", "Grid:-") : (gridSize + "px"))
+                : (gridSize == 0 ? tr("Сетка: ВЫКЛ", "Grid: OFF") : tr("Сетка: ", "Grid: ") + gridSize + "px");
+        int gridW = font.width(gridLbl) + 8;
+        String snapLbl = compact ? tr("Прив.", "Snap") : tr("Привязка", "Snap");
+        int snapW = font.width(snapLbl) + 8;
+        String hidLbl = compact ? "Hid" : "Hidden";
+        int hidW = font.width(hidLbl) + 8;
+        String elLbl = compact ? tr("Элем.", "Elem") : tr("Элементы", "Elements");
+        int elW = font.width(elLbl) + 8;
+        String layLbl = tr("Слои", "Layers");
+        int layW = font.width(layLbl) + 8;
+        String propLbl = compact ? tr("Свойст.", "Props") : tr("Свойства", "Properties");
+        int propW = font.width(propLbl) + 8;
+
+        int fixedLeft = 15 + 2 + 2 + 15 + 3 + newFeatW + 10
+                + gridW + 3 + snapW + 3 + hidW + 3 + 24 + 10
+                + elW + 3 + layW + 3 + propW + 4;
+        int availForDrop = Math.max(58, (leftLimit - (x + 6)) - fixedLeft);
+        int maxDropW = Math.min(220, Math.max(58, availForDrop - 12));
+
+        int cx = x + 6;
+        // Переключатель фич (единое окно выбора всех фич скрипта): ◀ [❖ #1/N · GUI "Title" ▾] ▶ [+ Фича]
+        if (cx + 15 <= leftLimit) {
+            cx = addTopBtn(g, font, mx, my, cx, by, 15, 16, "◀", "scr:prev",
+                    tr("Предыдущая фича в скрипте", "Previous feature in script"), false) + 2;
+        }
+        String scrTitle = StudioUniversalEditor.topBarSelectorLabel(font, maxDropW);
+        int dropW = Math.min(Math.max(46, leftLimit - cx - 22), font.width(scrTitle) + 12);
+        if (dropW >= 46 && cx + dropW <= leftLimit) {
+            cx = addTopBtn(g, font, mx, my, cx, by, dropW, 16, trimWidth(font, scrTitle, Math.max(24, dropW - 10)), "scr:drop",
+                    tr("Открыть окно выбора фич скрипта (GUI, HUD, 3D, Waypoint, NPC, Мобы, Блоки, Предметы)",
+                            "Open Script Feature Browser (GUI, HUD, 3D, Waypoint, NPC, Mobs, Blocks, Items)"),
+                    StudioUniversalEditor.isFeatureBrowserOpen()) + 2;
+        }
+        if (cx + 15 <= leftLimit) {
+            cx = addTopBtn(g, font, mx, my, cx, by, 15, 16, "▶", "scr:next",
+                    tr("Следующая фича в скрипте", "Next feature in script"), false) + 3;
+        }
+        if (cx + newFeatW <= leftLimit) {
+            cx = addTopBtn(g, font, mx, my, cx, by, newFeatW, 16, newFeatLbl, "scr:browser_new",
+                    tr("Создать новую фичу (GUI, HUD, 3D, Waypoint, NPC, Моб, Блок, Предмет)",
+                            "Create a new feature (GUI, HUD, 3D, Waypoint, NPC, Mob, Block, Item)"), false) + 5;
+        }
+
+        // Важные кнопки переключения панелей рисуем с гарантированной проверкой места, чтобы не вылезти на «✔ В скрипт»
+        int docksNeed = elW + 3 + layW + 3 + propW + 4;
+        boolean showCanvasOpts = (cx + 8 + gridW + 3 + snapW + 3 + hidW + 3 + 24 + 8 + docksNeed) <= leftLimit;
+        if (showCanvasOpts) {
+            g.fill(cx, y + 4, cx + 1, y + TOP_BAR_H - 4, EDGE);
+            cx += 5;
+            cx = addTopBtn(g, font, mx, my, cx, by, gridW, 16, gridLbl, "opt:grid",
+                    tr("Шаг сетки (Выкл / 2 / 4 / 8 / 16 px)", "Cycle grid size"), gridSize > 0) + 3;
+            cx = addTopBtn(g, font, mx, my, cx, by, snapW, 16, snapLbl, "opt:snap",
+                    tr("Привязка координат и размеров к сетке", "Snap position & size to grid"), snapToGrid) + 3;
+            cx = addTopBtn(g, font, mx, my, cx, by, hidW, 16, hidLbl, "opt:hidden",
+                    tr("Показывать элементы со свойством hidden из скрипта", "Show script elements marked hidden"), showScriptHidden) + 3;
+            cx = addTopBtn(g, font, mx, my, cx, by, 24, 16, "1:1", "opt:reset_zoom",
+                    tr("Сбросить масштаб и центрировать холст", "Reset zoom & center canvas"), false) + 5;
+        } else if (cx + 8 + gridW + 3 + 24 + 8 + docksNeed <= leftLimit) {
+            g.fill(cx, y + 4, cx + 1, y + TOP_BAR_H - 4, EDGE);
+            cx += 5;
+            cx = addTopBtn(g, font, mx, my, cx, by, gridW, 16, gridLbl, "opt:grid",
+                    tr("Шаг сетки (Выкл / 2 / 4 / 8 / 16 px)", "Cycle grid size"), gridSize > 0) + 3;
+            cx = addTopBtn(g, font, mx, my, cx, by, 24, 16, "1:1", "opt:reset_zoom",
+                    tr("Сбросить масштаб и центрировать холст", "Reset zoom & center canvas"), false) + 5;
+        }
+
+        if (cx + 6 + elW <= leftLimit) {
+            g.fill(cx, y + 4, cx + 1, y + TOP_BAR_H - 4, EDGE);
+            cx += 5;
+            cx = addTopBtn(g, font, mx, my, cx, by, elW, 16, elLbl, "dock:palette",
+                    tr("Показать / скрыть панель элементов", "Toggle Elements panel"),
+                    paletteDock.open && !allPanelsHiddenTab) + 3;
+        }
+        if (cx + layW <= leftLimit) {
+            cx = addTopBtn(g, font, mx, my, cx, by, layW, 16, layLbl, "dock:layers",
+                    tr("Показать / скрыть панель слоёв", "Toggle Layers panel"),
+                    layersDock.open && !allPanelsHiddenTab) + 3;
+        }
+        if (cx + propW <= leftLimit) {
+            cx = addTopBtn(g, font, mx, my, cx, by, propW, 16, propLbl, "dock:inspector",
+                    tr("Показать / скрыть панель свойств", "Toggle Properties panel"),
+                    inspectorDock.open && !allPanelsHiddenTab) + 4;
+        }
+
+        // Дополнительные кнопки справа (⎘ Код и </>), только если точно не пересекаются с левой частью!
+        int rx = applyX;
         String copyLbl = tr("⎘ Код", "⎘ Copy");
         int copyW = font.width(copyLbl) + 10;
-        rx -= copyW + 3;
-        if (rx > cx + 20) {
+        if (rx - copyW - 3 >= cx + 4) {
+            rx -= copyW + 3;
             addTopBtn(g, font, mx, my, rx, by, copyW, 16, copyLbl, "act:copy",
                     tr("Скопировать сгенерированный блок open screen в буфер обмена", "Copy generated open screen block"), false);
         }
 
         String jumpLbl = "</>";
         int jumpW = font.width(jumpLbl) + 10;
-        rx -= jumpW + 3;
-        if (rx > cx + 4) {
+        if (rx - jumpW - 3 >= cx + 4) {
+            rx -= jumpW + 3;
             addTopBtn(g, font, mx, my, rx, by, jumpW, 16, jumpLbl, "act:jump",
                     tr("Перейти к строке этого open screen в текстовом редакторе", "Jump to this open screen in code editor"), false);
         }
@@ -6175,8 +6226,8 @@ public final class StudioGuiEditor {
     /** Вкладка 0 — Layout: карточка Transform (3×3 визуальный якорь + X/Y/W/H + ID/Layer) и карточка Content. */
     private static int renderInspectorLayoutTab(GuiGraphics g, Font font, int mx, int my,
                                                 int ix, int cy, int iw, GuiNode n) {
-        // 1. Карточка Transform (1-в-1 как на концепте: слева 3×3 сетка якоря, справа 2×2 X/Y/W/H, ниже ID & Layer)
-        int cardH = 74;
+        // 1. Карточка Transform (слева 3×3 сетка якоря, справа 2×2 X/Y/W/H, ниже ID & Layer и тумблер Fullscreen)
+        int cardH = 92;
         drawDockCard(g, ix, cy, iw, cardH);
         int cx = ix + 6;
         int cw = iw - 12;
@@ -6249,6 +6300,16 @@ public final class StudioGuiEditor {
         drawDockBtn(g, font, mx, my, lx + 11, idY, 12, 14, "-", "step:layer:-1", null, false, inspectorHits);
         drawField(g, font, mx, my, lx + 24, idY, Math.max(16, lw - 37), "layer", Integer.toString(n.layer), inspectorHits);
         drawDockBtn(g, font, mx, my, lx + lw - 12, idY, 12, 14, "+", "step:layer:1", null, false, inspectorHits);
+
+        // Тумблер Fullscreen (на весь экран) — работает для ЛЮБОГО элемента (box, image, list, bar, button, text и др.)
+        int fsY = cy + 73;
+        String fsLbl = n.boxFullscreen
+                ? tr("⛶ На весь экран: ВКЛ", "⛶ Fullscreen: ON")
+                : tr("⛶ На весь экран (fullscreen)", "⛶ Fullscreen (stretch to screen)");
+        drawDockBtn(g, font, mx, my, cx, fsY, cw, 14, fsLbl, "tog:fullscreen",
+                tr("Растянуть элемент на весь экран (0,0 .. W×H) без сдвига адаптивного масштаба",
+                        "Stretch any element to cover the entire screen (0,0 .. W×H) without affecting adaptive scaling"),
+                n.boxFullscreen, inspectorHits);
 
         cy += cardH + 6;
 
@@ -9983,6 +10044,7 @@ public final class StudioGuiEditor {
         if (id.startsWith("tog:") && sel != null) {
             pushUndo();
             switch (id.substring("tog:".length())) {
+                case "fullscreen" -> sel.boxFullscreen = !sel.boxFullscreen;
                 case "shadow" -> sel.shadow = !sel.shadow;
                 case "blur" -> sel.boxBlur = !sel.boxBlur;
                 case "boxHoriz" -> sel.boxHoriz = !sel.boxHoriz;

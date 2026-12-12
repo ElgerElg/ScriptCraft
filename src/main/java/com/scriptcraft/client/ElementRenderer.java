@@ -251,14 +251,14 @@ public final class ElementRenderer {
 
     /** Точные визуальные границы элемента {@code [x, y, w, h]} для анимаций (shimmer/glow/матрица) и наведения. */
     public static int[] elementBounds(Font font, ScreenElement e, int screenW, int screenH) {
+        if (ScreenMeta.isFullscreen(e)) {
+            return new int[]{0, 0, Math.max(1, screenW), Math.max(1, screenH)};
+        }
         Layout l = e.layout();
         Box b;
         if (e instanceof TextElement text) {
             b = textBounds(font, text, screenW, screenH);
         } else if (e instanceof ImageElement) {
-            if (ScreenMeta.isFullscreen(e)) {
-                return new int[]{0, 0, Math.max(1, screenW), Math.max(1, screenH)};
-            }
             b = box(l, screenW, screenH, l.width() > 0 ? l.width() : 16, l.height() > 0 ? l.height() : 16);
         } else if (e instanceof SlotElement) {
             int w = l.width() > 0 ? l.width() : SLOT_SIZE;
@@ -327,10 +327,11 @@ public final class ElementRenderer {
             contentW = Math.max(contentW, NanoVgEngine.measureWidth(font, fontId, fontSize, ln));
         }
         int contentH = Math.max(lh, lines.size() * lineStep - 2);
-        int w = l.width() > 0 ? l.width() : (wrapW > 0 ? Math.max(wrapW, contentW) : contentW);
-        int h = l.height() > 0 ? l.height() : contentH;
-        int x = l.anchor().resolveX(sw, w, l.x());
-        int y = l.anchor().resolveY(sh, h, l.y());
+        boolean full = ScreenMeta.isFullscreen(text);
+        int w = full ? sw : (l.width() > 0 ? l.width() : (wrapW > 0 ? Math.max(wrapW, contentW) : contentW));
+        int h = full ? sh : (l.height() > 0 ? l.height() : contentH);
+        int x = full ? 0 : l.anchor().resolveX(sw, w, l.x());
+        int y = full ? 0 : l.anchor().resolveY(sh, h, l.y());
         float scale = ScreenMeta.elementScale(text);
         float hScale = ScreenMeta.elementHoverScale(text);
         float rot = ScreenMeta.elementRotation(text);
@@ -493,10 +494,11 @@ public final class ElementRenderer {
     private static void renderStaticButton(GuiGraphics g, Font font, com.scriptcraft.screen.ButtonElement btn,
                                            int sw, int sh, int mouseX, int mouseY) {
         Layout l = btn.layout();
-        int w = l.width() > 0 ? l.width() : 100;
-        int h = l.height() > 0 ? l.height() : 20;
-        int x = l.anchor().resolveX(sw, w, l.x());
-        int y = l.anchor().resolveY(sh, h, l.y());
+        boolean full = ScreenMeta.isFullscreen(btn);
+        int w = full ? sw : (l.width() > 0 ? l.width() : 100);
+        int h = full ? sh : (l.height() > 0 ? l.height() : 20);
+        int x = full ? 0 : l.anchor().resolveX(sw, w, l.x());
+        int y = full ? 0 : l.anchor().resolveY(sh, h, l.y());
         boolean hot = mouseX >= x && mouseY >= y && mouseX < x + w && mouseY < y + h;
         boolean dis = ScreenMeta.isDisabled(btn);
         ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(btn);
@@ -529,10 +531,11 @@ public final class ElementRenderer {
 
     private static void renderStaticInput(GuiGraphics g, Font font, com.scriptcraft.screen.InputElement in, int sw, int sh) {
         Layout l = in.layout();
-        int w = l.width() > 0 ? l.width() : com.scriptcraft.screen.InputElement.DEFAULT_WIDTH;
-        int h = l.height() > 0 ? l.height() : com.scriptcraft.screen.InputElement.DEFAULT_HEIGHT;
-        int x = l.anchor().resolveX(sw, w, l.x());
-        int y = l.anchor().resolveY(sh, h, l.y());
+        boolean full = ScreenMeta.isFullscreen(in);
+        int w = full ? sw : (l.width() > 0 ? l.width() : com.scriptcraft.screen.InputElement.DEFAULT_WIDTH);
+        int h = full ? sh : (l.height() > 0 ? l.height() : com.scriptcraft.screen.InputElement.DEFAULT_HEIGHT);
+        int x = full ? 0 : l.anchor().resolveX(sw, w, l.x());
+        int y = full ? 0 : l.anchor().resolveY(sh, h, l.y());
         ScreenMeta.BoxStyle bs = ScreenMeta.boxStyle(in);
         if (ScreenMeta.isNanoVg(in)) {
             NanoVgEngine.drawNanoInput(g, x, y, w, h, mulAlpha(l.color()), bs, false);
@@ -556,10 +559,11 @@ public final class ElementRenderer {
     private static void renderStaticSlider(GuiGraphics g, Font font, com.scriptcraft.screen.SliderElement sl,
                                            int sw, int sh, int mouseX, int mouseY) {
         Layout l = sl.layout();
-        int w = l.width() > 0 ? l.width() : com.scriptcraft.screen.SliderElement.DEFAULT_WIDTH;
-        int h = l.height() > 0 ? l.height() : com.scriptcraft.screen.SliderElement.DEFAULT_HEIGHT;
-        int x = l.anchor().resolveX(sw, w, l.x());
-        int y = l.anchor().resolveY(sh, h, l.y());
+        boolean full = ScreenMeta.isFullscreen(sl);
+        int w = full ? sw : (l.width() > 0 ? l.width() : com.scriptcraft.screen.SliderElement.DEFAULT_WIDTH);
+        int h = full ? sh : (l.height() > 0 ? l.height() : com.scriptcraft.screen.SliderElement.DEFAULT_HEIGHT);
+        int x = full ? 0 : l.anchor().resolveX(sw, w, l.x());
+        int y = full ? 0 : l.anchor().resolveY(sh, h, l.y());
         boolean hot = mouseX >= x && mouseY >= y && mouseX < x + w && mouseY < y + h;
         double range = sl.max() - sl.min();
         double norm = range > 0 ? Math.max(0.0, Math.min(1.0, (sl.value() - sl.min()) / range)) : 0.0;
@@ -600,10 +604,11 @@ public final class ElementRenderer {
     private static void renderStaticToggle(GuiGraphics g, Font font, com.scriptcraft.screen.ToggleElement tg,
                                            int sw, int sh, int mouseX, int mouseY) {
         Layout l = tg.layout();
-        int w = l.width() > 0 ? l.width() : com.scriptcraft.screen.ToggleElement.DEFAULT_WIDTH;
-        int h = l.height() > 0 ? l.height() : com.scriptcraft.screen.ToggleElement.DEFAULT_HEIGHT;
-        int x = l.anchor().resolveX(sw, w, l.x());
-        int y = l.anchor().resolveY(sh, h, l.y());
+        boolean full = ScreenMeta.isFullscreen(tg);
+        int w = full ? sw : (l.width() > 0 ? l.width() : com.scriptcraft.screen.ToggleElement.DEFAULT_WIDTH);
+        int h = full ? sh : (l.height() > 0 ? l.height() : com.scriptcraft.screen.ToggleElement.DEFAULT_HEIGHT);
+        int x = full ? 0 : l.anchor().resolveX(sw, w, l.x());
+        int y = full ? 0 : l.anchor().resolveY(sh, h, l.y());
         boolean hot = mouseX >= x && mouseY >= y && mouseX < x + w && mouseY < y + h;
         boolean on = tg.value();
         int onCol = (l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFF22C55E : l.color();
@@ -824,10 +829,11 @@ public final class ElementRenderer {
 
     private static void renderBar(GuiGraphics g, Font font, BarElement bar, int sw, int sh) {
         Layout l = bar.layout();
-        int w = l.width() > 0 ? l.width() : BarElement.DEFAULT_WIDTH;
-        int h = l.height() > 0 ? l.height() : BarElement.DEFAULT_HEIGHT;
-        int x = l.anchor().resolveX(sw, w, l.x());
-        int y = l.anchor().resolveY(sh, h, l.y());
+        boolean full = ScreenMeta.isFullscreen(bar);
+        int w = full ? sw : (l.width() > 0 ? l.width() : BarElement.DEFAULT_WIDTH);
+        int h = full ? sh : (l.height() > 0 ? l.height() : BarElement.DEFAULT_HEIGHT);
+        int x = full ? 0 : l.anchor().resolveX(sw, w, l.x());
+        int y = full ? 0 : l.anchor().resolveY(sh, h, l.y());
         double value = number(bar.value());
         double max = number(bar.max());
         double rawProgress = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
@@ -2492,12 +2498,18 @@ public final class ElementRenderer {
 
     private static Box listBox(ListElement list, int sw, int sh) {
         Layout l = list.layout();
+        if (ScreenMeta.isFullscreen(list)) {
+            return new Box(0, 0, Math.max(1, sw), Math.max(1, sh));
+        }
         int w = l.width() > 0 ? l.width() : 120;
         int h = l.height() > 0 ? l.height() : 140;
         return box(l, sw, sh, w, h);
     }
 
     private static Box textBounds(Font font, TextElement text, int sw, int sh) {
+        if (ScreenMeta.isFullscreen(text)) {
+            return new Box(0, 0, Math.max(1, sw), Math.max(1, sh));
+        }
         Layout l = text.layout();
         String s = placeholders(text.text(), null, 0, 0);
         String fontId = ScreenMeta.fontName(text);

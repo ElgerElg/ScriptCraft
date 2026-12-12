@@ -6353,6 +6353,79 @@ command /lockdown <text>:
     ],
     desc: {
       ru: "Расширенная система напитков, сухпайков, консервов и медикаментов в `define item`:\n• **`type: drink`** (синонимы `beverage`, `potion`) — включает ванильную анимацию питья (`UseAnim.DRINK`), звуки глотков без частиц крошек и по умолчанию разрешает пить при полной сытости (`always_eat: true`).\n• **`use_duration:`** (синонимы `eat_ticks:`, `drink_ticks:`) — точное время употребления в тиках (`15` — быстрый перекус/конфета, `32` — стандарт, `40` — плотное блюдо или банка газировки).\n• **`return_item:`** (синонимы `container:`, `remainder:`) — предмет-тара, возвращаемый игроку после употребления (пустая банка, деревянная миска, стеклянный пузырёк). Если в слоте был 1 предмет — заменяет его прямо в руке; если стак — кладёт в инвентарь или роняет под ноги.\n• **`cooldown:`** — кулдаун предмета в тиках с белым ванильным индикатором перезарядки на иконке.\n• **`heal:`** — мгновенно исцеляет указанное число полусердец (`4` = 2 сердца).\n• **`effects:`** — список эффектов зелий через `,` или `;` в формате `\"<эффект> <секунды> [уровень 0..] [шанс%]\"` (например `\"speed 20 1, regeneration 6 0\"`).",
+      en: "Expanded drinks, rations, canned food, and medical consumables in `define item`:\n• **`type: drink`** (aliases `beverage`, `potion`) — uses `UseAnim.DRINK` with drinking sounds (no food crumb particles) and defaults to `always_eat: true`.\n• **`use_duration:`** (aliases `eat_ticks:`, `drink_ticks:`) — exact consumption time in ticks (`15` quick candy, `32` vanilla default, `40` soda can or bowl meal).\n• **`return_item:`** (aliases `container:`, `remainder:`) — empty container returned after eating/drinking (empty soda can, bowl, bottle). Replaces a single stack in-hand or adds to inventory.\n• **`cooldown:`** — post-use item cooldown in ticks (renders vanilla cooldown overlay).\n• **`heal:`** — restores instant health points (`4` = 2 hearts).\n• **`effects:`** — comma/semicolon-separated potion effects formatted as `\"<effect> <seconds> [amplifier 0..] [chance%]\"` (e.g. `\"speed 20 1, regeneration 6 0\"`)."
+    },
+    example: {
+      ru: `namespace unionmc_scprp
+
+define item can_coca_empty:
+	name: "Пустая банка из-под Колы"
+	stack_size: 64
+
+# Напиток с анимацией питья 2 секунды (40 тиков), бодрящим ускорением и возвратом пустой банки!
+define item can_coca:
+	name: "&cБанка «Кока»"
+	type: drink
+	stack_size: 1
+	nutrition: 4
+	saturation: 0.4
+	use_duration: 40
+	return_item: "unionmc_scprp:can_coca_empty"
+	effects: "speed 15 0"
+
+# Горячий обед в тарелке (возвращает пустую миску и лечит 2 сердца)
+define item bowl_stew:
+	name: "Армейское рагу"
+	type: food
+	stack_size: 1
+	nutrition: 8
+	saturation: 0.8
+	use_duration: 40
+	heal: 4
+	cooldown: 40
+	return_item: "minecraft:bowl"`,
+      en: `namespace unionmc_scprp
+
+define item can_coca_empty:
+	name: "Empty Cola Can"
+	stack_size: 64
+
+# Soda drink taking 40 ticks (2s), granting Speed I, and returning the empty can!
+define item can_coca:
+	name: "&cCola Can"
+	type: drink
+	stack_size: 1
+	nutrition: 4
+	saturation: 0.4
+	use_duration: 40
+	return_item: "unionmc_scprp:can_coca_empty"
+	effects: "speed 15 0"
+
+# Hot bowl meal returning an empty bowl, healing 2 hearts, with a 2-second cooldown
+define item bowl_stew:
+	name: "Field Ration Stew"
+	type: food
+	stack_size: 1
+	nutrition: 8
+	saturation: 0.8
+	use_duration: 40
+	heal: 4
+	cooldown: 40
+	return_item: "minecraft:bowl"`
+    },
+    since: "1.2.0", related: ["struct-define-item", "event-consume", "struct-item-hold"]
+  },
+  {
+    id: "struct-spawn-eggs", category: "structures",
+    name: {
+      ru: "Яйца призыва (type: spawn_egg) и авто-яйца в define entity",
+      en: "Spawn Eggs (type: spawn_egg) & Auto Mob Eggs in define entity"
+    },
+    syntax: [
+      "define entity <id>:\n\tspawn_egg: true | \"<#PRIMARY #SPOTS>\"\n\tspawn_egg_name: \"<custom name>\"",
+      "define item <egg_id>:\n\ttype: spawn_egg\n\tspawn_entity: \"<ns:entity_id>\"\n\tegg_colors: \"<#PRIMARY #SPOTS>\""
+    ],
+    desc: {
       ru: "Два удобных способа создания двухцветных яиц призыва (с автоматической моделью `template_spawn_egg` и динамической 2-слойной покраской `ItemColor` без единого текстурного файла!):\n• **Авто-создание прямо внутри `define entity`** — просто добавьте строку `spawn_egg: \"#0F172A #38BDF8\"` (или `spawn_egg: true`), и мод сам зарегистрирует предмет `<id>_spawn_egg` во вкладке ScriptCraft! Отдельный `define item` больше не нужен.\n• **Отдельный `type: spawn_egg` в `define item`** — подходит для создания яиц призыва любых ванильных или сторонних мобов Forge (`spawn_entity: \"minecraft:iron_golem\"` или `\"unionmc_scprp:scp_173\"`), включая установку моба в ванильный спавнер по ПКМ.",
       en: "Two clean ways to register custom two-tone mob spawn eggs (automatically using `template_spawn_egg` and live 2-layer `ItemColor` tinting with zero texture files needed):\n• **Auto-generation inside `define entity`** — simply add `spawn_egg: \"#0F172A #38BDF8\"` (or `spawn_egg: true`) to any 3D GeckoLib mob and `<id>_spawn_egg` is created automatically without writing a separate `define item`!\n• **Standalone `type: spawn_egg` in `define item`** — creates spawn eggs for any custom, vanilla, or modded Forge entity (`spawn_entity:`), including right-clicking Monster Spawners."
     },
@@ -8314,8 +8387,8 @@ command /tpnear:
       "Feature Browser:  A–Z (default) | Categories  +  ★ Client Favorites"
     ],
     desc: {
-      ru: "Кнопка визуального конструктора в Studio переименована в **«❖ Редактор»** (`❖ Editor`) и превращена в **универсальный редактор всех фич скрипта** (**v1.4.1**):\n• **8 типов фич в одном месте:** настраивайте свойства, смотрите живое NanoVG-превью и создавайте с нуля не только **GUI** (`open screen`), **HUD** (`create hud`) и **3D-экраны** (`create world screen`), но и **Метки Waypoint** (`set waypoint`), **NPC** (`spawn npc`), **Мобов/Сущностей** (`define entity/mob/boss`), **Блоки** (`define block`) и **Предметы/Броню** (`define item/armor`).\n• **Отдельное окно выбора фич (вместо выпадающего select-меню):** 2-колоночное окно показывает слева все 8 типов с кнопками быстрого создания `[+]` и фильтрации, а справа — все найденные в текущем `.sc` скрипте фичи с мгновенным поиском.\n• **Сортировка и Избранное клиента (`★`):** переключение между сортировкой **по алфавиту (по умолчанию)** и **по категориям** (`Интерфейс / Мир / Контент`); любые типы (`GUI`, `HUD`, `3D`, `Waypoint`, `NPC`, `Моб`, `Блок`, `Предмет`) и конкретные фичи скрипта можно добавить в **★ Избранное** — оно сохраняется на клиенте (`client-ui.properties`) и всегда закрепляется **отдельным блоком выше всех**.",
-      en: "The visual builder button in Studio is renamed to **“❖ Editor”** and expanded into a **Universal Script Feature Editor** (**v1.4.1**):\n• **8 Feature Types in One Place:** inspect existing definitions in your open `.sc` script, preview them live with NanoVG, edit every property, and create new **GUI** (`open screen`), **HUD** (`create hud`), **3D Screens** (`create world screen`), **Waypoints** (`set waypoint`), **NPCs** (`spawn npc`), **Mobs / Entities** (`define entity/mob/boss`), **Blocks** (`define block`), and **Items / Armor** (`define item/armor`).\n• **Dedicated Feature Browser Window (replaces inline dropdown):** a 2-column modal lists all 8 feature types with `[+]` quick-create and filtering on the left, and every feature found in the active `.sc` script with live search on the right.\n• **Alphabetical / Category Sort & Client Favorites (`★`):** toggle between **Alphabetical sort (default)** and **Category sort** (`Interface / World / Content`); star any feature type (`GUI`, `HUD`, `3D`, `Waypoint`, `NPC`, `Mob`, `Block`, `Item`) or script entry — favorites persist on the client (`client-ui.properties`) and are always pinned in a **separate ★ Favorites section at the very top**."
+      ru: "Кнопка визуального конструктора в Studio переименована в **«❖ Редактор»** (`❖ Editor`) и превращена в **универсальный редактор всех фич скрипта** (**v1.4.1**):\n• **8 типов фич в одном месте:** настраивайте свойства, смотрите живое NanoVG-превью и создавайте с нуля не только **GUI** (`open screen`), **HUD** (`create hud`) и **3D-экраны** (`create world screen`), но и **Метки Waypoint** (`set waypoint`), **NPC** (`spawn npc`), **Мобов/Сущностей** (`define entity/mob/boss`), **Блоки** (`define block`) и **Предметы/Броню** (`define item/armor`).\n• **Тумблер `⛶ На весь экран (fullscreen)` для любых элементов:** в панели **Свойства → Layout** любой элемент (`box`, `image`, `list`, `bar`, `button`, `text`, `input`, `slider`, `toggle`) можно в один клик растянуть на весь экран (`0,0 .. W×H`), причём `fullscreen` работает как на холсте редактора, так и в игре.\n• **Отдельное окно выбора фич (вместо выпадающего select-меню):** 2-колоночное окно показывает слева все 8 типов с кнопками быстрого создания `[+]` и фильтрации, а справа — все найденные в текущем `.sc` скрипте фичи с мгновенным поиском.\n• **Сортировка и Избранное клиента (`★`):** переключение между сортировкой **по алфавиту (по умолчанию)** и **по категориям** (`Интерфейс / Мир / Контент`); любые типы (`GUI`, `HUD`, `3D`, `Waypoint`, `NPC`, `Моб`, `Блок`, `Предмет`) и конкретные фичи скрипта можно добавить в **★ Избранное** — оно сохраняется на клиенте (`client-ui.properties`) и всегда закрепляется **отдельным блоком выше всех**.",
+      en: "The visual builder button in Studio is renamed to **“❖ Editor”** and expanded into a **Universal Script Feature Editor** (**v1.4.1**):\n• **8 Feature Types in One Place:** inspect existing definitions in your open `.sc` script, preview them live with NanoVG, edit every property, and create new **GUI** (`open screen`), **HUD** (`create hud`), **3D Screens** (`create world screen`), **Waypoints** (`set waypoint`), **NPCs** (`spawn npc`), **Mobs / Entities** (`define entity/mob/boss`), **Blocks** (`define block`), and **Items / Armor** (`define item/armor`).\n• **Universal `⛶ Fullscreen` Toggle for Any Element:** in **Properties → Layout**, any GUI/HUD element (`box`, `image`, `list`, `bar`, `button`, `text`, `input`, `slider`, `toggle`) can be toggled to `fullscreen` (`0,0 .. W×H`) in one click, working both on the editor canvas and in-game.\n• **Dedicated Feature Browser Window (replaces inline dropdown):** a 2-column modal lists all 8 feature types with `[+]` quick-create and filtering on the left, and every feature found in the active `.sc` script with live search on the right.\n• **Alphabetical / Category Sort & Client Favorites (`★`):** toggle between **Alphabetical sort (default)** and **Category sort** (`Interface / World / Content`); star any feature type (`GUI`, `HUD`, `3D`, `Waypoint`, `NPC`, `Mob`, `Block`, `Item`) or script entry — favorites persist on the client (`client-ui.properties`) and are always pinned in a **separate ★ Favorites section at the very top**."
     },
     example: {
       ru: `# Откройте любой .sc скрипт в Studio (F3 + \`) и нажмите кнопку «❖ Редактор»

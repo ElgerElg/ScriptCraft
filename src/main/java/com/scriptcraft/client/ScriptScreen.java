@@ -373,10 +373,11 @@ public class ScriptScreen extends Screen {
             }
             if (element instanceof ButtonElement button) {
                 Layout l = button.layout();
-                int w = l.width() > 0 ? l.width() : 100;
-                int h = l.height() > 0 ? l.height() : 20;
-                int x = l.anchor().resolveX(this.virtualW, w, l.x());
-                int y = l.anchor().resolveY(this.virtualH, h, l.y());
+                boolean full = ScreenMeta.isFullscreen(button);
+                int w = full ? this.virtualW : (l.width() > 0 ? l.width() : 100);
+                int h = full ? this.virtualH : (l.height() > 0 ? l.height() : 20);
+                int x = full ? 0 : l.anchor().resolveX(this.virtualW, w, l.x());
+                int y = full ? 0 : l.anchor().resolveY(this.virtualH, h, l.y());
                 ScreenMeta.BoxStyle btnStyle = ScreenMeta.boxStyle(button);
                 boolean btnNano = ScreenMeta.isNanoVg(button);
                 String btnFont = ScreenMeta.fontName(button);
@@ -428,10 +429,11 @@ public class ScriptScreen extends Screen {
                 buttons.put(element, addWidget(widget));
             } else if (element instanceof InputElement in) {
                 Layout l = in.layout();
-                int w = l.width() > 0 ? l.width() : InputElement.DEFAULT_WIDTH;
-                int h = l.height() > 0 ? l.height() : InputElement.DEFAULT_HEIGHT;
-                int x = l.anchor().resolveX(this.virtualW, w, l.x());
-                int y = l.anchor().resolveY(this.virtualH, h, l.y());
+                boolean full = ScreenMeta.isFullscreen(in);
+                int w = full ? this.virtualW : (l.width() > 0 ? l.width() : InputElement.DEFAULT_WIDTH);
+                int h = full ? this.virtualH : (l.height() > 0 ? l.height() : InputElement.DEFAULT_HEIGHT);
+                int x = full ? 0 : l.anchor().resolveX(this.virtualW, w, l.x());
+                int y = full ? 0 : l.anchor().resolveY(this.virtualH, h, l.y());
                 String id = ScreenMeta.elementId(in);
                 EditBox box = new EditBox(this.font, x, y, w, h, Component.literal(in.placeholder()));
                 if (ScreenMeta.boxStyle(in) != null || ScreenMeta.isNanoVg(in)) {
@@ -798,10 +800,11 @@ public class ScriptScreen extends Screen {
 
     private void renderSlider(GuiGraphics g, SliderElement sl, int mouseX, int mouseY) {
         Layout l = sl.layout();
-        int w = l.width() > 0 ? l.width() : SliderElement.DEFAULT_WIDTH;
-        int h = l.height() > 0 ? l.height() : SliderElement.DEFAULT_HEIGHT;
-        int x = l.anchor().resolveX(this.virtualW, w, l.x());
-        int y = l.anchor().resolveY(this.virtualH, h, l.y());
+        boolean full = ScreenMeta.isFullscreen(sl);
+        int w = full ? this.virtualW : (l.width() > 0 ? l.width() : SliderElement.DEFAULT_WIDTH);
+        int h = full ? this.virtualH : (l.height() > 0 ? l.height() : SliderElement.DEFAULT_HEIGHT);
+        int x = full ? 0 : l.anchor().resolveX(this.virtualW, w, l.x());
+        int y = full ? 0 : l.anchor().resolveY(this.virtualH, h, l.y());
         String id = ScreenMeta.elementId(sl);
         double val = !id.isEmpty() && sliderValues.containsKey(id) ? sliderValues.get(id) : sl.value();
         double range = sl.max() - sl.min();
@@ -854,10 +857,11 @@ public class ScriptScreen extends Screen {
 
     private void renderToggle(GuiGraphics g, ToggleElement tg, int mouseX, int mouseY) {
         Layout l = tg.layout();
-        int w = l.width() > 0 ? l.width() : ToggleElement.DEFAULT_WIDTH;
-        int h = l.height() > 0 ? l.height() : ToggleElement.DEFAULT_HEIGHT;
-        int x = l.anchor().resolveX(this.virtualW, w, l.x());
-        int y = l.anchor().resolveY(this.virtualH, h, l.y());
+        boolean full = ScreenMeta.isFullscreen(tg);
+        int w = full ? this.virtualW : (l.width() > 0 ? l.width() : ToggleElement.DEFAULT_WIDTH);
+        int h = full ? this.virtualH : (l.height() > 0 ? l.height() : ToggleElement.DEFAULT_HEIGHT);
+        int x = full ? 0 : l.anchor().resolveX(this.virtualW, w, l.x());
+        int y = full ? 0 : l.anchor().resolveY(this.virtualH, h, l.y());
         String id = ScreenMeta.elementId(tg);
         boolean on = !id.isEmpty() && toggleValues.containsKey(id) ? toggleValues.get(id) : tg.value();
         boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
@@ -915,8 +919,9 @@ public class ScriptScreen extends Screen {
 
     private void updateSliderFromMouse(SliderElement sl, double mouseX, boolean forceSend) {
         Layout l = sl.layout();
-        int w = l.width() > 0 ? l.width() : SliderElement.DEFAULT_WIDTH;
-        int x = l.anchor().resolveX(this.virtualW, w, l.x());
+        boolean full = ScreenMeta.isFullscreen(sl);
+        int w = full ? this.virtualW : (l.width() > 0 ? l.width() : SliderElement.DEFAULT_WIDTH);
+        int x = full ? 0 : l.anchor().resolveX(this.virtualW, w, l.x());
         double norm = Math.max(0.0, Math.min(1.0, (mouseX - x) / Math.max(1.0, w)));
         double raw = sl.min() + norm * (sl.max() - sl.min());
         SliderElement snapped = sl.withValue(raw);

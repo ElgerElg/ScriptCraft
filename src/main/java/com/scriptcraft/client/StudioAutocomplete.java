@@ -731,7 +731,7 @@ public final class StudioAutocomplete {
         gmod("border_width 1", "толщина рамки");
         gmod("radius 6", "скругление углов");
         gmod("layer $0", "слой отрисовки (Z-order; >= 100 — поверх LoadingOverlay!)");
-        gmod("fullscreen", "растянуть box/image на весь экран (не сжимает адаптивный масштаб)");
+        gmod("fullscreen", "растянуть ЛЮБОЙ элемент (box, image, list, bar, button, text и др.) на весь экран");
         gmod("id $0", "идентификатор для динамики");
         gmod("run $0", "функция или /команда по ЛКМ");
         gmod("keep open", "не закрывать экран при клике");

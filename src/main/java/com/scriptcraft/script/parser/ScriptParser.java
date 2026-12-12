@@ -5053,6 +5053,7 @@ public final class ScriptParser {
         boolean select = false;
         boolean hidden = false;
         boolean disabled = false;
+        boolean listFullscreen = false;
         boolean noScrollbar = false;
         String header = "";
         String from = "";
@@ -5383,6 +5384,10 @@ public final class ScriptParser {
                     listEase = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
                     idx += 2;
                 }
+                case "fullscreen", "fill_screen", "fill-screen" -> {
+                    listFullscreen = true;
+                    idx++;
+                }
                 case "text_anim", "text-anim", "tanim" -> {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: text_anim typewriter|typewriter_cursor|decode|wave|rainbow|glitch|flicker|fade_chars|none");
                     listTextAnim = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
@@ -5409,6 +5414,10 @@ public final class ScriptParser {
         Layout layout = new Layout(x, y, w, h, anchor, color, layer);
         StringBuilder listTagSb = new StringBuilder();
         if (disabled) listTagSb.append("dis1");
+        if (listFullscreen) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("fs=1");
+        }
         if ("nanovg".equals(listDesign)) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
             listTagSb.append("dsn=nanovg");
@@ -6276,7 +6285,8 @@ public final class ScriptParser {
             "anim_ease", "anim-ease", "easing",
             "text_anim", "text-anim", "tanim",
             "text_speed", "text-speed", "tspeed",
-            "text_loop", "text-loop", "tloop"
+            "text_loop", "text-loop", "tloop",
+            "fullscreen", "fill_screen", "fill-screen"
     );
 
     private static final Map<String, Set<String>> ELEMENT_OPTIONS = Map.ofEntries(
