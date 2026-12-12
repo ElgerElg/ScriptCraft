@@ -6902,8 +6902,10 @@ public final class StudioGuiEditor {
                 cy += 17;
                 g.drawString(font, tr("Текст:", "Text:"), cx, cy + 3, MUTED, false);
                 cy = drawField(g, font, mx, my, cx + 34, cy, cw - 34, "text", n.text, inspectorHits) + 3;
-                drawDockBtn(g, font, mx, my, cx, cy, cw - 50, 14, tr("Напр.: ", "Dir: ") + n.barDir.name().toLowerCase(Locale.ROOT),
-                        "cycle:barDir", tr("Направление полосы (включая radial и ring!)", "Bar direction (including radial & ring!)"), false, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx, cy, cw - 50, 14, tr("Напр.: ", "Dir: ") + n.barDir.name().toLowerCase(Locale.ROOT) + " ▾",
+                        "anim_drop:bar_dir:" + cx + ":" + (cy + 15) + ":" + Math.max(122, cw - 50),
+                        tr("Выбрать направление полосы (включая radial и ring)", "Select bar direction (including radial & ring)"),
+                        "bar_dir".equals(animDropdownCat), inspectorHits);
                 drawDockBtn(g, font, mx, my, cx + cw - 48, cy, 48, 14, tr("Тень", "Shadow"), "tog:shadow", null, n.shadow, inspectorHits);
                 cy += 17;
                 drawDockBtn(g, font, mx, my, cx, cy, half, 14, tr("Плавн.", "Smooth"), "tog:barSmooth",
@@ -6913,7 +6915,10 @@ public final class StudioGuiEditor {
                 cy += 17;
             }
             case "slot" -> {
-                drawDockBtn(g, font, mx, my, cx, cy, half, 14, tr("Тип: ", "Kind: ") + n.slotContent.name(), "cycle:slotContent", null, false, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx, cy, half, 14, tr("Тип: ", "Kind: ") + n.slotContent.name().toLowerCase(Locale.ROOT) + " ▾",
+                        "anim_drop:slot_kind:" + cx + ":" + (cy + 15) + ":" + Math.max(110, half),
+                        tr("Выбрать тип содержимого слота", "Select slot content kind"),
+                        "slot_kind".equals(animDropdownCat), inspectorHits);
                 drawDockBtn(g, font, mx, my, cx + half + 4, cy, cw - half - 4, 14, tr("Рамка", "Frame"), "tog:slotFrame", null, n.slotFrame, inspectorHits);
                 cy += 17;
                 g.drawString(font, tr("Предм:", "Item:"), cx, cy + 3, MUTED, false);
@@ -7438,6 +7443,16 @@ public final class StudioGuiEditor {
             case "list" -> UiAnimEngine.LIST_ANIMS;
             case "text", "row_text", "cell_text", "rw_text" -> UiAnimEngine.TEXT_ANIMS;
             case "ease" -> UiAnimEngine.EASINGS;
+            case "bar_dir" -> {
+                List<String> dirs = new ArrayList<>();
+                for (BarDirection d : BarDirection.values()) dirs.add(d.name().toLowerCase(Locale.ROOT));
+                yield dirs;
+            }
+            case "slot_kind" -> {
+                List<String> ks = new ArrayList<>();
+                for (SlotElement.Content c : SlotElement.Content.values()) ks.add(c.name().toLowerCase(Locale.ROOT));
+                yield ks;
+            }
             default -> List.of();
         };
     }
@@ -7477,6 +7492,8 @@ public final class StudioGuiEditor {
             case "list" -> n.listAnim;
             case "text" -> n.textAnim;
             case "ease" -> n.animEase.isEmpty() ? "ease_out" : n.animEase;
+            case "bar_dir" -> n.barDir.name().toLowerCase(Locale.ROOT);
+            case "slot_kind" -> n.slotContent.name().toLowerCase(Locale.ROOT);
             default -> "";
         };
     }
@@ -7609,8 +7626,8 @@ public final class StudioGuiEditor {
             g.fill(dx + dw - 3, sbY, dx + dw - 1, sbY + sbH, EDGE_HOT);
         }
 
-        // Короткое всплывающее окно живого превью при наведении на вариант в селект-меню
-        if (hoveredOpt != null) {
+        // Короткое всплывающее окно живого превью при наведении на вариант в селект-меню (только для анимаций)
+        if (hoveredOpt != null && !"bar_dir".equals(animDropdownCat) && !"slot_kind".equals(animDropdownCat)) {
             int pvW = 114;
             int pvH = 74;
             int pvX = (dx - pvW - 6 >= viewX + 4) ? (dx - pvW - 6) : Math.min(viewX + viewW - pvW - 4, dx + dw + 6);
@@ -8460,6 +8477,18 @@ public final class StudioGuiEditor {
                                     }
                                 }
                                 case "ease" -> sel.animEase = "ease_out".equals(picked) ? "" : picked;
+                                case "bar_dir" -> {
+                                    BarDirection bd = BarDirection.byName(picked);
+                                    if (bd != null) sel.barDir = bd;
+                                }
+                                case "slot_kind" -> {
+                                    for (SlotElement.Content c : SlotElement.Content.values()) {
+                                        if (c.name().equalsIgnoreCase(picked)) {
+                                            sel.slotContent = c;
+                                            break;
+                                        }
+                                    }
+                                }
                             }
                             syncLiveIfNeeded(doc);
                         }

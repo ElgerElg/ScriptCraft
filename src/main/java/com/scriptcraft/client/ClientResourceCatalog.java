@@ -27,9 +27,13 @@ public final class ClientResourceCatalog {
         TEXTURE,
         SKIN_SOURCE,
         GEO_OR_ENTITY,
+        MODEL_FILE,
+        GEO_ANIM_FILE,
         ANIMATION,
         SOUND,
-        ITEM
+        ITEM,
+        FONT,
+        WAYPOINT_ICON
     }
 
     public record Entry(String id, String tag, Kind kind) {
@@ -95,16 +99,20 @@ public final class ClientResourceCatalog {
                         }
                     } else if (path.endsWith(".geo.json")) {
                         map.putIfAbsent(full, new Entry(full, "geo", Kind.GEO_OR_ENTITY));
+                        map.putIfAbsent("mdl:" + full, new Entry(full, "geo", Kind.MODEL_FILE));
                         String stem = fileStem(path, ".geo.json");
                         if (!stem.isEmpty()) {
                             map.putIfAbsent(ns + ":" + stem, new Entry(ns + ":" + stem, "geo", Kind.GEO_OR_ENTITY));
                         }
                     } else if (path.endsWith(".animation.json")) {
                         map.putIfAbsent(full, new Entry(full, "geo-anim", Kind.GEO_OR_ENTITY));
+                        map.putIfAbsent("ganim:" + full, new Entry(full, "geo-anim", Kind.GEO_ANIM_FILE));
                         String stem = fileStem(path, ".animation.json");
                         if (!stem.isEmpty()) {
                             map.putIfAbsent(ns + ":" + stem, new Entry(ns + ":" + stem, "geo-anim", Kind.GEO_OR_ENTITY));
                         }
+                    } else if (path.startsWith("models/") && path.endsWith(".json")) {
+                        map.putIfAbsent("mdl:" + full, new Entry(full, "json", Kind.MODEL_FILE));
                     } else if ((path.startsWith("player_animation/") || path.startsWith("player_animations/")) && path.endsWith(".json")) {
                         String stem = fileStem(path, ".json");
                         if (!stem.isEmpty()) {
@@ -168,11 +176,41 @@ public final class ClientResourceCatalog {
     public static List<Entry> suggest(String query, Kind filter, int limit) {
         if (query == null) return List.of();
         String q = query.strip().toLowerCase(Locale.ROOT);
+        if (filter == Kind.FONT) {
+            List<Entry> fonts = new ArrayList<>();
+            for (String f : NanoVgEngine.availableFonts()) {
+                if (q.isEmpty() || f.toLowerCase(Locale.ROOT).contains(q)) {
+                    fonts.add(new Entry(f, "font", Kind.FONT));
+                    if (fonts.size() >= limit) break;
+                }
+            }
+            return fonts;
+        }
+        if (filter == Kind.WAYPOINT_ICON) {
+            List<Entry> out = new ArrayList<>();
+            String[] builtins = {"compass", "pin", "diamond", "star", "flag", "exclamation", "skull", "none"};
+            for (String b : builtins) {
+                if (q.isEmpty() || b.contains(q)) {
+                    out.add(new Entry(b, "marker", Kind.WAYPOINT_ICON));
+                    if (out.size() >= limit) return out;
+                }
+            }
+            for (Entry e : entries()) {
+                if (e.kind() != Kind.TEXTURE && e.kind() != Kind.ITEM) continue;
+                if (q.isEmpty() || e.id().toLowerCase(Locale.ROOT).contains(q)) {
+                    out.add(e);
+                    if (out.size() >= limit) break;
+                }
+            }
+            return out;
+        }
         if (q.isEmpty()) {
-            if (filter == Kind.SKIN_SOURCE) {
+            if (filter == Kind.SKIN_SOURCE || filter == Kind.MODEL_FILE || filter == Kind.GEO_ANIM_FILE
+                    || filter == Kind.TEXTURE || filter == Kind.ANIMATION || filter == Kind.ITEM
+                    || filter == Kind.GEO_OR_ENTITY || filter == Kind.SOUND) {
                 List<Entry> quick = new ArrayList<>();
                 for (Entry e : entries()) {
-                    if (e.kind() == Kind.SKIN_SOURCE) {
+                    if (e.kind() == filter) {
                         quick.add(e);
                         if (quick.size() >= limit) break;
                     }

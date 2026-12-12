@@ -9958,8 +9958,11 @@ public final class ScriptParser {
         Expression maxDistExpr = null;
         Expression minDistExpr = null;
         Expression fadeDistExpr = null;
+        Expression nearFadeExpr = null;
+        Expression distFormatExpr = null;
         Expression fontExpr = null;
         int color = 0xFFFFD166;
+        int beamColor = 0;
         int iconW = 14, iconH = 14, iconColor = 0;
         int fontSize = 0;
         float textScale = 1.0f;
@@ -9987,8 +9990,10 @@ public final class ScriptParser {
                 "color", "bg", "background", "border", "radius", "pad", "padding",
                 "offset", "text_offset", "text-offset",
                 "max_distance", "max-distance", "distance", "min_distance", "min-distance",
-                "fade_distance", "fade-distance", "fade", "distance_scale", "distance-scale",
-                "anim", "animation", "beam", "beacon",
+                "fade_distance", "fade-distance", "fade", "near_fade", "near-fade", "approach_fade", "approach-fade",
+                "distance_text", "distance-text", "distance_format", "distance-format",
+                "distance_scale", "distance-scale",
+                "anim", "animation", "beam", "beacon", "no_beam", "no-beam", "beam_color", "beam-color",
                 "clamp_edge", "clamp-edge", "no_clamp", "no-clamp",
                 "persistent", "save", "keep", "permanent", "keep_on_rejoin", "keep-on-rejoin", "with"
         );
@@ -10141,6 +10146,17 @@ public final class ScriptParser {
                     fadeDistExpr = dp.expression();
                     idx = dp.end();
                 }
+                case "near_fade", "near-fade", "approach_fade", "approach-fade" -> {
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    nearFadeExpr = dp.expression();
+                    idx = dp.end();
+                }
+                case "distance_text", "distance-text", "distance_format", "distance-format" -> {
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    distFormatExpr = dp.expression();
+                    showDistance = true;
+                    idx = dp.end();
+                }
                 case "distance_scale", "distance-scale" -> {
                     distScale = true;
                     idx++;
@@ -10152,8 +10168,29 @@ public final class ScriptParser {
                     idx += 2;
                 }
                 case "beam", "beacon" -> {
-                    beam = true;
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && ("true".equals(word(t, idx + 1)) || "false".equals(word(t, idx + 1)))) {
+                        beam = "true".equals(word(t, idx + 1));
+                        idx += 2;
+                    } else {
+                        beam = true;
+                        idx++;
+                    }
+                }
+                case "no_beam", "no-beam" -> {
+                    beam = false;
                     idx++;
+                }
+                case "beam_color", "beam-color" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: beam_color #RRGGBB");
+                    String bv = word(t, idx + 1);
+                    if (bv.equals("none") || bv.equals("off")) {
+                        beamColor = 0;
+                    } else {
+                        beamColor = parseColor(t.get(idx + 1).value());
+                        beam = true;
+                    }
+                    idx += 2;
                 }
                 case "clamp_edge", "clamp-edge" -> {
                     clampEdge = true;
@@ -10179,7 +10216,8 @@ public final class ScriptParser {
                 bgColor, borderColor, radius, pad,
                 textOffsetX, textOffsetY,
                 minDistExpr, fadeDistExpr, distScale,
-                anim, beam, persistent);
+                anim, beam, persistent,
+                beamColor, nearFadeExpr, distFormatExpr);
     }
 
     private Action parseRemoveWaypoint(List<Token> t, boolean clearAll) throws ParseException {

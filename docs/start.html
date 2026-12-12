@@ -4,11 +4,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>ScriptCraft Docs — Начало работы · Studio, команды и конфиг v1.4.1</title>
+  <title>ScriptCraft Docs — Начало работы · Studio, команды и конфиг v1.4.2</title>
   <meta name="description"
-    content="Установка ScriptCraft v1.4.1 для Minecraft Forge 1.20.1, обзор всех возможностей внутриигровой Studio, команды мода и актуальный config.toml.">
+    content="Установка ScriptCraft v1.4.2 для Minecraft Forge 1.20.1, обзор всех возможностей внутриигровой Studio, команды мода и актуальный config.toml.">
   <link rel="icon" type="image/png" href="assets/icon.png">
-  <link rel="stylesheet" href="assets/style.css?v=1.4.1">
+  <link rel="stylesheet" href="assets/style.css?v=1.4.2">
 </head>
 
 <body class="ide-body">
@@ -20,7 +20,7 @@
         <a class="logo" href="index.html">
           <img class="logo-img" src="assets/icon.png" alt="ScriptCraft">
           <span>ScriptCraft <b>Docs</b></span>
-          <span class="ver-pill">v1.4.1</span>
+          <span class="ver-pill">v1.4.2</span>
         </a>
       </div>
 
@@ -86,7 +86,7 @@
                 <span class="l-ru">3. Команды и чат «?»</span><span class="l-en">3. Commands &amp; «?» chat</span>
               </a>
               <a href="#config">
-                <span class="l-ru">4. Конфиг v1.4.1</span><span class="l-en">4. Config v1.4.1</span>
+                <span class="l-ru">4. Конфиг v1.4.2</span><span class="l-en">4. Config v1.4.2</span>
               </a>
             </div>
           </div>
@@ -104,16 +104,16 @@
       <div class="start-wrap">
         <div class="ide-page-head">
           <span class="eyebrow">
-            <span class="l-ru">Быстрый старт · v1.4.1</span>
-            <span class="l-en">Getting started · v1.4.1</span>
+            <span class="l-ru">Быстрый старт · v1.4.2</span>
+            <span class="l-en">Getting started · v1.4.2</span>
           </span>
           <h1>
             <span class="l-ru">Начало работы со ScriptCraft</span>
             <span class="l-en">Getting Started with ScriptCraft</span>
           </h1>
           <p>
-            <span class="l-ru">Установка на сервер и клиент, полноценная разработка прямо в игре через встроенную <b>ScriptCraft Studio</b>, команды управления и актуальный конфиг <code>v1.4.1</code>.</span>
-            <span class="l-en">Install on server &amp; client, build everything right inside Minecraft with <b>ScriptCraft Studio</b>, explore mod commands, and configure <code>v1.4.1</code>.</span>
+            <span class="l-ru">Установка на сервер и клиент, полноценная разработка прямо в игре через встроенную <b>ScriptCraft Studio</b>, команды управления и актуальный конфиг <code>v1.4.2</code>.</span>
+            <span class="l-en">Install on server &amp; client, build everything right inside Minecraft with <b>ScriptCraft Studio</b>, explore mod commands, and configure <code>v1.4.2</code>.</span>
           </p>
           <div class="bento-pills">
             <span class="bento-pill"><i></i>Minecraft 1.20.1</span>
@@ -152,8 +152,8 @@
               <div class="step-num">02</div>
               <h3><span class="l-ru">Сервер + все клиенты</span><span class="l-en">Server + Every Client</span></h3>
               <p>
-                <span class="l-ru">Поместите <code>scriptcraft-1.4.1.jar</code> в папку <code>mods/</code> <b>и на сервере, и у игроков</b>. Это даёт кастомные экраны, реактивный HUD, 3D-сущности и настоящие <code>modid:item</code> ID с первой попытки входа.</span>
-                <span class="l-en">Drop <code>scriptcraft-1.4.1.jar</code> into <code>mods/</code> on <b>both the server and every player client</b> to unlock custom GUI/HUD, 3D entities, and real <code>modid:item</code> IDs on first join.</span>
+                <span class="l-ru">Поместите <code>scriptcraft-1.4.2.jar</code> в папку <code>mods/</code> <b>и на сервере, и у игроков</b>. Это даёт кастомные экраны, реактивный HUD, 3D-сущности и настоящие <code>modid:item</code> ID с первой попытки входа.</span>
+                <span class="l-en">Drop <code>scriptcraft-1.4.2.jar</code> into <code>mods/</code> on <b>both the server and every player client</b> to unlock custom GUI/HUD, 3D entities, and real <code>modid:item</code> IDs on first join.</span>
               </p>
             </div>
 
@@ -235,13 +235,13 @@
               </div>
               <div class="studio-caption">
                 <p>
-                  <span class="l-ru"><b>Универсальный Редактор (<code>❖ Редактор</code>) и отдельное окно выбора фич (v1.4.1):</b> редактируйте и создавайте в одном интерфейсе <b>GUI</b>, <b>HUD</b>, <b>3D-экраны</b>, <b>Метки Waypoint</b>, <b>NPC</b>, <b>Мобов</b>, <b>Блоки</b> и <b>Предметы/Броню</b>! Отдельное 2-колоночное окно выбора фич (вместо выпадающего меню) поддерживает сортировку <b>по алфавиту (по умолчанию)</b> или <b>по категориям</b>, а клиентское <b>★ Избранное</b> закрепляется отдельно выше всех. Для GUI/HUD/3D по-прежнему доступны 3 NanoVG-панели (<b>Элементы</b>, <b>Слои</b>, <b>Свойства</b>), 22 цели замены ванильных меню/HUD и 5-вкладочный конструктор строк списка с 3D-моделями!</span>
-                  <span class="l-en"><b>Universal Editor (<code>❖ Editor</code>) &amp; Feature Browser Window (v1.4.1):</b> inspect, edit properties, preview, and create <b>GUI</b>, <b>HUD</b>, <b>3D Screens</b>, <b>Waypoints</b>, <b>NPCs</b>, <b>Mobs/Entities</b>, <b>Blocks</b>, and <b>Items/Armor</b> in one place! A dedicated 2-column Feature Browser modal replaces the old dropdown with <b>Alphabetical sort (default)</b> vs <b>Category sort</b> and client-persisted <b>★ Favorites</b> pinned separately at the very top. GUI/HUD/3D screens retain the 3-panel NanoVG layout (<b>Elements</b>, <b>Layers</b>, <b>Properties</b>), 22 Vanilla UI &amp; HUD replacement targets, and the 5-tab List Row Designer!</span>
+                  <span class="l-ru"><b>Универсальный Редактор (<code>❖ Редактор</code>), реальные 3D-превью и дерево фич (v1.4.2):</b> редактируйте и создавайте <b>GUI</b>, <b>HUD</b>, <b>3D-экраны</b>, <b>Waypoints</b> (1-в-1 превью иконки, шрифта, луча <code>beam_color</code>, радиуса затемнения при подходе <code>near_fade</code> и слайдер дистанции), <b>NPC</b> (реальная 3D-модель игрока со скином!), <b>Мобов</b> (3D GeckoLib + проигрывание анимаций + 3D-хитбокс), <b>Блоки</b> и <b>Предметы</b> (3D Geo/JSON-модели + анимации + хитбокс). Однопанельное окно выбора фич с раскрываемыми категориями, сквозным поиском, клиентским <b>★ Избранным</b> по самим фичам сверху, выпадающими <b>Select-меню</b> и автодополнением ресурсов во всех полях!</span>
+                  <span class="l-en"><b>Universal Editor (<code>❖ Editor</code>), Live 3D Previews &amp; Collapsible Feature Tree (v1.4.2):</b> inspect, preview, and create <b>GUI</b>, <b>HUD</b>, <b>3D Screens</b>, <b>Waypoints</b> (1-to-1 icon, font, <code>beam_color</code> pillar, <code>near_fade</code> approach dimming &amp; live distance slider), <b>NPCs</b> (real 3D skinned player model!), <b>Mobs</b> (3D GeckoLib + animation playback + 3D hitbox), <b>Blocks</b>, and <b>Items</b> (3D Geo/JSON + animations + hitbox). Single-pane collapsible Feature Browser with global search, pinned individual <b>★ Favorites</b>, dropdown <b>Select menus</b>, and Tab resource autocomplete across every field!</span>
                 </p>
                 <div class="studio-feat-chips">
-                  <span>8 Feature Types</span>
-                  <span>Feature Browser + ★ Favorites</span>
-                  <span>22 Vanilla UI &amp; HUD Targets</span>
+                  <span>Real 3D Previews &amp; Hitboxes</span>
+                  <span>Collapsible Tree + ★ Favorites</span>
+                  <span>Select Menus &amp; Resource Tab-Complete</span>
                 </div>
               </div>
             </div>
@@ -388,11 +388,11 @@
           </div>
         </section>
 
-        <!-- 4. КОНФИГ V1.4.1 -->
+        <!-- 4. КОНФИГ V1.4.2 -->
         <section class="start-sec" id="config">
           <div class="start-sec-head">
             <div>
-              <h2><span class="l-ru">4. Актуальный конфиг v1.4.1</span><span class="l-en">4. Configuration (v1.4.1)</span></h2>
+              <h2><span class="l-ru">4. Актуальный конфиг v1.4.2</span><span class="l-en">4. Configuration (v1.4.2)</span></h2>
               <p>
                 <span class="l-ru">Файл <code>scriptcraft/config.toml</code> создаётся автоматически и подхватывает изменения на лету без перезапуска сервера. Полный справочник каждого ключа доступен в разделе <a href="index.html?cat=config">Конфиг →</a>.</span>
                 <span class="l-en"><code>scriptcraft/config.toml</code> is generated on first launch and hot-reloads automatically when saved. Every key is documented in the <a href="index.html?cat=config">Config reference →</a>.</span>
@@ -458,7 +458,7 @@
             </div>
           </div>
 
-          <pre data-lang="toml" data-title="scriptcraft/config.toml (v1.4.1)">
+          <pre data-lang="toml" data-title="scriptcraft/config.toml (v1.4.2)">
 [general]
     # Язык сообщений мода: "en" или "ru"
     language = "en"
@@ -514,11 +514,11 @@
     <img id="lightbox-img" src="" alt="Studio screenshot enlarged">
   </div>
 
-  <script src="data/syntax.js?v=1.4.1"></script>
-  <script src="data/examples.js?v=1.4.1"></script>
-  <script src="data/code_i18n.js?v=1.4.1"></script>
-  <script src="assets/app.js?v=1.4.1"></script>
-  <script src="assets/search_ai.js?v=1.4.1"></script>
+  <script src="data/syntax.js?v=1.4.2"></script>
+  <script src="data/examples.js?v=1.4.2"></script>
+  <script src="data/code_i18n.js?v=1.4.2"></script>
+  <script src="assets/app.js?v=1.4.2"></script>
+  <script src="assets/search_ai.js?v=1.4.2"></script>
   <script>
     (function () {
       var SC = window.SC;

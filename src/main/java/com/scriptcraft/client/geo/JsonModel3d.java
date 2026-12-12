@@ -117,6 +117,7 @@ public final class JsonModel3d {
             new ResourceLocation("minecraft", "textures/block/white_concrete.png");
     private static final Map<String, CachedKind> KIND_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, ResourceLocation> RESOLVED_TEX_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, Optional<ParsedMcModel>> MC_MODEL_CACHE = new ConcurrentHashMap<>();
 
     private JsonModel3d() {
     }
@@ -124,6 +125,7 @@ public final class JsonModel3d {
     public static void invalidateCache() {
         KIND_CACHE.clear();
         RESOLVED_TEX_CACHE.clear();
+        MC_MODEL_CACHE.clear();
     }
 
     // =========================================================================
@@ -495,6 +497,95 @@ public final class JsonModel3d {
         }
         float span = Math.max(1.0f, Math.max(maxY - Math.min(0f, minY), Math.max(maxX - minX, maxZ - minZ)));
         return new ParsedMcModel(modelSpec, directParent, texSize[0], texSize[1], mergedTextures, cubes, span);
+    }
+
+    /** Загружает и кэширует Minecraft / Blockbench JSON-модель по её spec (например {@code ns:block/chair} или {@code models/item/card.json}). */
+    @Nullable
+    public static ParsedMcModel resolveMcModel(@Nullable String rawSpec, String defaultFolder) {
+        if (rawSpec == null || rawSpec.isBlank()) return null;
+        String clean = rawSpec.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
+        if (clean.endsWith(".geo.json")) return null;
+        String cacheKey = clean + "|" + defaultFolder;
+        Optional<ParsedMcModel> cached = MC_MODEL_CACHE.get(cacheKey);
+        if (cached != null) return cached.orElse(null);
+
+        String[] candidates;
+        if (clean.contains(":")) {
+            int c = clean.indexOf(':');
+            String ns = clean.substring(0, c);
+            String p = clean.substring(c + 1);
+            if (p.startsWith("models/")) p = p.substring("models/".length());
+            if (p.endsWith(".json")) p = p.substring(0, p.length() - 5);
+            candidates = new String[]{
+                    ns + ":" + p,
+                    ns + ":" + defaultFolder + "/" + p,
+                    ns + ":block/" + p,
+                    ns + ":item/" + p
+            };
+        } else {
+            String p = clean;
+            if (p.startsWith("models/")) p = p.substring("models/".length());
+            if (p.endsWith(".json")) p = p.substring(0, p.length() - 5);
+            candidates = new String[]{
+                    "scriptcraft:" + p,
+                    "scriptcraft:" + defaultFolder + "/" + p,
+                    "minecraft:" + p,
+                    "minecraft:" + defaultFolder + "/" + p
+            };
+        }
+        ParsedMcModel found = null;
+        for (String cand : candidates) {
+            String text = readModelJsonText(cand);
+            if (text != null) {
+                try {
+                    ParsedMcModel parsed = parseMcModel(cand, text);
+                    if (parsed != null && !parsed.elements().isEmpty()) {
+                        found = parsed;
+                        break;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        MC_MODEL_CACHE.put(cacheKey, Optional.ofNullable(found));
+        return found;
+    }
+
+    /** Создаёт 3D-модель стандартной формы блока ({@code cube/slab/vertical_slab/stairs/pane/slope}) с указанной текстурой. */
+    public static ParsedMcModel syntheticBlockShape(String shape, @Nullable String textureRef) {
+        String tex = (textureRef == null || textureRef.isBlank()) ? "minecraft:block/stone" : textureRef.strip();
+        Map<String, String> textures = new LinkedHashMap<>();
+        textures.put("all", tex);
+        List<ElementCube> cubes = new ArrayList<>();
+        String sh = shape == null ? "cube" : shape.strip().toLowerCase(Locale.ROOT);
+        switch (sh) {
+            case "slab" -> cubes.add(makeBoxCube("slab", 0, 0, 0, 16, 8, 16));
+            case "vertical_slab" -> cubes.add(makeBoxCube("vertical_slab", 0, 0, 0, 8, 16, 16));
+            case "pane" -> cubes.add(makeBoxCube("pane", 7, 0, 0, 9, 16, 16));
+            case "stairs" -> {
+                cubes.add(makeBoxCube("base", 0, 0, 0, 16, 8, 16));
+                cubes.add(makeBoxCube("step", 0, 8, 8, 16, 16, 16));
+            }
+            case "slope" -> {
+                cubes.add(makeBoxCube("s1", 0, 0, 0, 16, 4, 16));
+                cubes.add(makeBoxCube("s2", 0, 4, 4, 16, 8, 16));
+                cubes.add(makeBoxCube("s3", 0, 8, 8, 16, 12, 16));
+                cubes.add(makeBoxCube("s4", 0, 12, 12, 16, 16, 16));
+            }
+            default -> cubes.add(makeBoxCube("cube", 0, 0, 0, 16, 16, 16));
+        }
+        return new ParsedMcModel("synthetic:" + sh, "block/cube_all", 16, 16, textures, cubes, 1.0f);
+    }
+
+    private static ElementCube makeBoxCube(String name, float x1, float y1, float z1, float x2, float y2, float z2) {
+        Map<FaceDir, FaceData> faces = new EnumMap<>(FaceDir.class);
+        faces.put(FaceDir.NORTH, new FaceData("#all", new float[]{16 - x2, 16 - y2, 16 - x1, 16 - y1}, 0));
+        faces.put(FaceDir.SOUTH, new FaceData("#all", new float[]{x1, 16 - y2, x2, 16 - y1}, 0));
+        faces.put(FaceDir.WEST, new FaceData("#all", new float[]{z1, 16 - y2, z2, 16 - y1}, 0));
+        faces.put(FaceDir.EAST, new FaceData("#all", new float[]{16 - z2, 16 - y2, 16 - z1, 16 - y1}, 0));
+        faces.put(FaceDir.UP, new FaceData("#all", new float[]{x1, z1, x2, z2}, 0));
+        faces.put(FaceDir.DOWN, new FaceData("#all", new float[]{x1, 16 - z2, x2, 16 - z1}, 0));
+        return new ElementCube(name, new float[]{x1, y1, z1}, new float[]{x2, y2, z2}, null, "y", 0f, false, faces);
     }
 
     public static String deriveModelSpec(String relPath) {

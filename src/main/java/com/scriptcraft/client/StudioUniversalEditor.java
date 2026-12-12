@@ -1,19 +1,44 @@
 package com.scriptcraft.client;
 
+import com.mojang.blaze3d.platform.Lighting;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import com.scriptcraft.client.geo.GeoModelData;
+import com.scriptcraft.client.geo.GeoRenderer;
+import com.scriptcraft.client.geo.JsonModel3d;
+import com.scriptcraft.hud.HudOp;
 import com.scriptcraft.lang.Messages;
+import com.scriptcraft.screen.Anchor;
+import com.scriptcraft.screen.EntityElement;
+import com.scriptcraft.screen.Layout;
+import com.scriptcraft.screen.ScreenMeta;
 import com.scriptcraft.script.parser.Tokenizer;
 import com.scriptcraft.script.parser.Tokenizer.Token;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.registries.ForgeRegistries;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,21 +47,19 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Универсальный визуальный Редактор внутри ScriptCraft Studio (v1.4.1):
- * - объединяет редактирование и создание GUI ({@code open screen}), HUD ({@code create hud}),
- *   3D-экранов ({@code create world screen}), меток Waypoint ({@code set waypoint}),
- *   NPC ({@code spawn npc}), мобов/сущностей ({@code define entity/mob/boss}),
- *   блоков ({@code define block}) и предметов/брони ({@code define item/armor});
- * - заменяет выпадающий список экранов на отдельное окно выбора фич (Feature Browser)
- *   с переключением сортировки (по алфавиту по умолчанию / по категориям) и клиентским
- *   избранным ({@code ★}), которое всегда закреплено отдельным блоком выше всех.
+ * Универсальный визуальный Редактор внутри ScriptCraft Studio (v1.4.2):
+ * - объединяет редактирование и создание GUI, HUD, 3D-экранов, Waypoint, NPC, Мобов, Блоков и Предметов;
+ * - однопанельное окно выбора фич с раскрываемыми категориями, сквозным поиском по всем категориям
+ *   и клиентским ★ Избранным по конкретным фичам (закреплено выше всех);
+ * - выпадающие селект-меню вместо циклического переключения и автодополнение ресурсов (Tab / клик) во всех полях;
+ * - реальные живые 3D-превью (GeckoLib .geo.json + .animation.json, Minecraft JSON-модели, хитбоксы,
+ *   3D-модель NPC с реальным скином через {@link GuiEntityRenderer}, 1-в-1 превью вейпоинта с иконкой,
+ *   лучом, настройкой радиуса затемнения при подходе и слайдером дистанции).
  */
 @OnlyIn(Dist.CLIENT)
 public final class StudioUniversalEditor {
     private static final int BG_DARK = 0xFF0A0E15;
-    private static final int PANEL_BG = 0xF5121926;
     private static final int PANEL_HDR = 0xFA172131;
-    private static final int CARD_BG = 0xEE141D2D;
     private static final int ROW_BG = 0xFF1A2334;
     private static final int ROW_HOT = 0xFF243249;
     private static final int ROW_SEL = 0xFF213654;
@@ -50,7 +73,6 @@ public final class StudioUniversalEditor {
     private static final int MUTED = 0xFF8A96AA;
     private static final int TOP_BAR_H = 22;
 
-    /** Категории фич для режима сортировки «По категориям». */
     public enum FeatureCategory {
         UI("Интерфейс", "Interface", 0xFF38BDF8),
         WORLD("Мир", "World", 0xFFF59E0B),
@@ -71,16 +93,15 @@ public final class StudioUniversalEditor {
         }
     }
 
-    /** Все 8 типов фич, поддерживаемых универсальным Редактором. */
     public enum FeatureKind {
-        GUI("gui", "GUI", FeatureCategory.UI, 0xFF38BDF8, "GUI Экран", "GUI Screen", true),
-        HUD("hud", "HUD", FeatureCategory.UI, 0xFF60A5FA, "HUD Оверлей", "HUD Overlay", true),
-        WORLD_SCREEN("world", "3D", FeatureCategory.UI, 0xFFA78BFA, "3D Экран", "3D Screen", true),
-        WAYPOINT("waypoint", "WP", FeatureCategory.WORLD, 0xFFFBBF24, "Метка (Waypoint)", "Waypoint", false),
-        NPC("npc", "NPC", FeatureCategory.WORLD, 0xFFFB923C, "NPC", "NPC", false),
-        ENTITY("entity", "MOB", FeatureCategory.CONTENT, 0xFFF87171, "Моб / Сущность", "Mob / Entity", false),
-        BLOCK("block", "BLK", FeatureCategory.CONTENT, 0xFF4ADE80, "Блок", "Block", false),
-        ITEM("item", "ITM", FeatureCategory.CONTENT, 0xFF2DD4BF, "Предмет", "Item", false);
+        GUI("gui", "GUI", FeatureCategory.UI, 0xFF38BDF8, "GUI Экраны", "GUI Screens", true),
+        HUD("hud", "HUD", FeatureCategory.UI, 0xFF60A5FA, "HUD Оверлеи", "HUD Overlays", true),
+        WORLD_SCREEN("world", "3D", FeatureCategory.UI, 0xFFA78BFA, "3D Экраны", "3D Screens", true),
+        WAYPOINT("waypoint", "WP", FeatureCategory.WORLD, 0xFFFBBF24, "Метки (Waypoints)", "Waypoints", false),
+        NPC("npc", "NPC", FeatureCategory.WORLD, 0xFFFB923C, "NPC", "NPCs", false),
+        ENTITY("entity", "MOB", FeatureCategory.CONTENT, 0xFFF87171, "Мобы / Сущности", "Mobs / Entities", false),
+        BLOCK("block", "BLK", FeatureCategory.CONTENT, 0xFF4ADE80, "Блоки", "Blocks", false),
+        ITEM("item", "ITM", FeatureCategory.CONTENT, 0xFF2DD4BF, "Предметы", "Items", false);
 
         public final String key;
         public final String badge;
@@ -110,7 +131,6 @@ public final class StudioUniversalEditor {
         }
     }
 
-    /** Единая запись любой фичи, найденной в открытом .sc скрипте (или только что созданной). */
     public static final class FeatureEntry {
         public FeatureKind kind;
         public String id = "";
@@ -118,7 +138,7 @@ public final class StudioUniversalEditor {
         public String contextName = "";
         public int screenIndex = -1;
         public int startLine = -1;
-        public int endLine = -1; // exclusive
+        public int endLine = -1;
         public String indent = "";
         public String bodyIndent = "\t";
         public final LinkedHashMap<String, String> props = new LinkedHashMap<>();
@@ -139,8 +159,7 @@ public final class StudioUniversalEditor {
             return switch (kind) {
                 case GUI, HUD, WORLD_SCREEN -> (contextName.isEmpty() ? "" : contextName + " · ") + ln;
                 case WAYPOINT -> {
-                    String txt = props.getOrDefault("text", "");
-                    String clean = stripColorCodes(txt);
+                    String clean = stripColorCodes(props.getOrDefault("text", ""));
                     yield (!clean.isEmpty() ? clean + " · " : "") + ln;
                 }
                 case NPC -> {
@@ -149,21 +168,9 @@ public final class StudioUniversalEditor {
                     String part = !nm.isEmpty() ? nm : skin;
                     yield (!part.isEmpty() ? part + " · " : "") + ln;
                 }
-                case ENTITY -> {
-                    String ai = props.getOrDefault("ai", "hostile");
-                    String hp = props.getOrDefault("health", "20");
-                    yield ai + " · " + hp + " HP · " + ln;
-                }
-                case BLOCK -> {
-                    String shape = props.getOrDefault("shape", "cube");
-                    String rnd = props.getOrDefault("render", "solid");
-                    yield shape + " · " + rnd + " · " + ln;
-                }
-                case ITEM -> {
-                    String tp = props.getOrDefault("type", "item");
-                    String rar = props.getOrDefault("rarity", "common");
-                    yield tp + " · " + rar + " · " + ln;
-                }
+                case ENTITY -> props.getOrDefault("ai", "hostile") + " · " + props.getOrDefault("health", "20") + " HP · " + ln;
+                case BLOCK -> props.getOrDefault("shape", "cube") + " · " + props.getOrDefault("render", "solid") + " · " + ln;
+                case ITEM -> props.getOrDefault("type", "item") + " · " + props.getOrDefault("rarity", "common") + " · " + ln;
             };
         }
 
@@ -184,7 +191,12 @@ public final class StudioUniversalEditor {
         }
     }
 
-    private enum PropType { TEXT, BOOL, CYCLE, COLOR }
+    /** Строка однопанельного раскрываемого окна выбора фич (используется и в рендере, и в автотестах). */
+    public record BrowserRow(String rowType, @Nullable FeatureKind kind, @Nullable FeatureEntry entry,
+                             int count, boolean expanded, boolean favorite) {
+    }
+
+    private enum PropType { TEXT, BOOL, SELECT, COLOR }
 
     private record PropSpec(String key, String ru, String en, PropType type, String[] options,
                             String defaultVal, String sectionRu, String sectionEn, String placeholder) {
@@ -196,8 +208,8 @@ public final class StudioUniversalEditor {
             return new PropSpec(key, ru, en, PropType.BOOL, null, def, secRu, secEn, "");
         }
 
-        static PropSpec cycle(String key, String ru, String en, String[] opts, String def, String secRu, String secEn) {
-            return new PropSpec(key, ru, en, PropType.CYCLE, opts, def, secRu, secEn, "");
+        static PropSpec select(String key, String ru, String en, String[] opts, String def, String secRu, String secEn) {
+            return new PropSpec(key, ru, en, PropType.SELECT, opts, def, secRu, secEn, "");
         }
 
         static PropSpec color(String key, String ru, String en, String def, String secRu, String secEn, String ph) {
@@ -217,53 +229,84 @@ public final class StudioUniversalEditor {
     private static String syncedDocName = "";
     private static String syncedDocSnapshot = "";
     private static boolean nonUiDirty = false;
-
     private static final Deque<Map<String, String>> nonUiUndo = new ArrayDeque<>();
     private static final Deque<Map<String, String>> nonUiRedo = new ArrayDeque<>();
 
-    // Состояние окна выбора фич (отдельное окно вместо select-меню)
+    // Однопанельное окно выбора фич с раскрываемыми категориями + ★ Избранное сверху
     private static boolean browserOpen = false;
-    private static FeatureKind browserFilterKind = null; // null = все типы
+    private static final Set<FeatureKind> expandedKinds = EnumSet.allOf(FeatureKind.class);
+    private static boolean expandedInitialized = false;
     private static final StudioTextField browserSearchField = new StudioTextField().maxLength(64);
     private static boolean browserSearchFocused = false;
-    private static int browserLeftScroll = 0;
-    private static int browserLeftMaxScroll = 0;
-    private static int browserRightScroll = 0;
-    private static int browserRightMaxScroll = 0;
+    private static int browserScroll = 0;
+    private static int browserMaxScroll = 0;
     private static int brX, brY, brW, brH;
-    private static int brLeftX, brLeftY, brLeftW, brLeftH;
-    private static int brRightX, brRightY, brRightW, brRightH;
+    private static int brListX, brListY, brListW, brListH;
     private static final List<HitRect> browserHits = new ArrayList<>();
 
-    // Состояние редактора свойств для не-UI фич (Waypoint, NPC, Entity, Block, Item)
+    // Инспектор свойств + выпадающие селект-меню + автодополнение ресурсов
     private static int propScroll = 0;
     private static int propMaxScroll = 0;
     private static int propPanelX, propPanelY, propPanelW, propPanelH;
     private static final StudioTextField propField = new StudioTextField().maxLength(300);
     private static String focusedPropKey = null;
     private static boolean propUndoPushed = false;
+
+    // Выпадающее Select-меню для любого PropType.SELECT
+    private static String selectPopupKey = null;
+    private static int selectX, selectY, selectW;
+    private static int selectScroll = 0;
+    private static int selectMaxScroll = 0;
+    private static final List<HitRect> selectHits = new ArrayList<>();
+
+    // Автодополнение ресурсов и значений для текстовых полей (Tab / Enter / клик)
+    private static List<ClientResourceCatalog.Entry> acItems = List.of();
+    private static int acSelectedIdx = 0;
+    private static int acX, acY, acW;
+    private static final List<HitRect> acHits = new ArrayList<>();
+
+    // Состояние интерактивного 3D-превью и превью вейпоинта
+    private static float pvYaw = 35f;
+    private static float pvPitch = 16f;
+    private static float pvZoom = 1.0f;
+    private static boolean pvAutoSpin = false;
+    private static boolean pvShowHitbox = true;
+    private static boolean pvAnimPlaying = true;
+    private static float pvAnimTimeSec = 0f;
+    private static long pvLastNs = System.nanoTime();
+    private static String pvActiveClip = "";
+    private static boolean pvDraggingOrbit = false;
+    private static int pvLastMx, pvLastMy;
+    private static int pvBoxX, pvBoxY, pvBoxW, pvBoxH;
+
+    // Симуляция дистанции до вейпоинта в превью (для проверки near_fade / fade_distance / %distance%)
+    private static double wpSimDist = 12.0;
+    private static boolean wpDraggingDist = false;
+    private static int wpSliderX, wpSliderY, wpSliderW;
+
     private static final List<HitRect> nonUiHits = new ArrayList<>();
     private static final List<HitRect> nonUiFieldHits = new ArrayList<>();
     private static String hoverTip = null;
     private static int hoverTipX, hoverTipY;
     private static int lastAreaX, lastAreaY, lastAreaW, lastAreaH;
 
-    // ── Схемы редактируемых свойств по типам ─────────────────────────────────
+    // ── Схемы свойств (везде SELECT вместо CYCLE!) ───────────────────────────
     private static final List<PropSpec> WAYPOINT_PROPS = List.of(
             PropSpec.text("id", "ID метки", "Waypoint ID", "marker", "Основное", "General", "quest_1"),
             PropSpec.text("for", "Для игрока", "Target", "player", "Основное", "General", "player / all players"),
             PropSpec.text("at", "Позиция (at)", "Position (at)", "location of player ~~ vector(0, 1.5, 0)", "Основное", "General", "0 64 0 / location of player"),
-            PropSpec.text("text", "Заголовок", "Title Text", "&eЦель", "Текст", "Text", "&eНажмите кнопку"),
-            PropSpec.text("lines", "Доп. строки (|)", "Extra lines (|)", "", "Текст", "Text", "&7Строка 2 | &aСтрока 3"),
-            PropSpec.text("font", "Шрифт", "Font", "", "Текст", "Text", "default / custom.ttf"),
-            PropSpec.text("font_size", "Размер шрифта", "Font Size", "0", "Текст", "Text", "0 (auto) / 6..48"),
-            PropSpec.text("scale", "Масштаб текста", "Text Scale", "1.0", "Текст", "Text", "0.25..4.0"),
-            PropSpec.text("line_spacing", "Межстрочный", "Line Spacing", "2", "Текст", "Text", "0..24"),
-            PropSpec.cycle("align", "Выравнивание", "Align", new String[]{"center", "left", "right"}, "center", "Текст", "Text"),
-            PropSpec.bool("shadow", "Тень текста", "Text Shadow", "true", "Текст", "Text"),
-            PropSpec.bool("show_distance", "Показать дистанцию", "Show Distance", "false", "Текст", "Text"),
-            PropSpec.text("icon", "Иконка", "Icon", "compass", "Иконка и стиль", "Icon & Style", "compass / item / texture.png"),
-            PropSpec.text("icon_size", "Размер иконки", "Icon Size", "14x14", "Иконка и стиль", "Icon & Style", "14x14"),
+            PropSpec.text("text", "Заголовок", "Title Text", "&eЦель", "Текст и дистанция", "Text & Distance", "&eНажмите (%distance%м)"),
+            PropSpec.text("lines", "Доп. строки (|)", "Extra lines (|)", "", "Текст и дистанция", "Text & Distance", "&7%distance%м | &aПКМ"),
+            PropSpec.bool("show_distance", "Строка дистанции", "Auto Distance Line", "false", "Текст и дистанция", "Text & Distance"),
+            PropSpec.text("distance_text", "Формат дистанции", "Distance Format", "", "Текст и дистанция", "Text & Distance", "&7%distance% м (или в text)"),
+            PropSpec.text("font", "Шрифт", "Font", "", "Текст и дистанция", "Text & Distance", "default / custom.ttf"),
+            PropSpec.text("font_size", "Размер шрифта", "Font Size", "0", "Текст и дистанция", "Text & Distance", "0 (auto) / 6..48"),
+            PropSpec.text("scale", "Масштаб текста", "Text Scale", "1.0", "Текст и дистанция", "Text & Distance", "0.25..4.0"),
+            PropSpec.text("line_spacing", "Межстрочный", "Line Spacing", "2", "Текст и дистанция", "Text & Distance", "0..24"),
+            PropSpec.select("align", "Выравнивание", "Align", new String[]{"center", "left", "right"}, "center", "Текст и дистанция", "Text & Distance"),
+            PropSpec.bool("shadow", "Тень текста", "Text Shadow", "true", "Текст и дистанция", "Text & Distance"),
+            PropSpec.text("icon", "Иконка", "Icon", "compass", "Иконка и стиль", "Icon & Style", "compass / pin / ns:tex.png"),
+            PropSpec.text("icon_size", "Размер иконки", "Icon Size", "14x14", "Иконка и стиль", "Icon & Style", "14x14 / 24x24"),
             PropSpec.color("icon_color", "Цвет иконки", "Icon Color", "", "Иконка и стиль", "Icon & Style", "#FFFFFF"),
             PropSpec.color("color", "Цвет текста", "Text Color", "#FFD166", "Иконка и стиль", "Icon & Style", "#FFD166"),
             PropSpec.color("bg", "Фон (или none)", "Background", "#99000000", "Иконка и стиль", "Icon & Style", "#99000000 / none"),
@@ -271,13 +314,15 @@ public final class StudioUniversalEditor {
             PropSpec.text("radius", "Скругление", "Corner Radius", "3", "Иконка и стиль", "Icon & Style", "0..16"),
             PropSpec.text("pad", "Отступ (pad)", "Padding", "3", "Иконка и стиль", "Icon & Style", "0..16"),
             PropSpec.text("offset", "Сдвиг X Y", "Offset X Y", "0 0", "Иконка и стиль", "Icon & Style", "0 -6"),
-            PropSpec.cycle("anim", "Анимация", "Animation", new String[]{"none", "bob", "float", "pulse", "bounce"}, "none", "Поведение", "Behavior"),
-            PropSpec.text("max_distance", "Макс. дистанция", "Max Distance", "", "Поведение", "Behavior", "64"),
-            PropSpec.text("min_distance", "Мин. дистанция", "Min Distance", "", "Поведение", "Behavior", "2"),
-            PropSpec.text("fade_distance", "Дист. затухания", "Fade Distance", "", "Поведение", "Behavior", "12"),
+            PropSpec.bool("beam", "Столбик (луч)", "Color Beam Pillar", "false", "Луч и затухание", "Beam & Fade"),
+            PropSpec.color("beam_color", "Цвет столбика", "Beam Color", "", "Луч и затухание", "Beam & Fade", "#38BDF8 (авто = цвет)"),
+            PropSpec.text("near_fade", "Затемнение при подходе", "Approach Fade Radius", "0", "Луч и затухание", "Beam & Fade", "радиус в блоках (напр. 5)"),
+            PropSpec.text("fade_distance", "Затухание у границ", "Edge Fade Distance", "", "Луч и затухание", "Beam & Fade", "12"),
+            PropSpec.text("min_distance", "Мин. дистанция", "Min Distance", "", "Луч и затухание", "Beam & Fade", "2"),
+            PropSpec.text("max_distance", "Макс. дистанция", "Max Distance", "", "Луч и затухание", "Beam & Fade", "64"),
+            PropSpec.select("anim", "Анимация", "Animation", new String[]{"none", "bob", "float", "pulse", "bounce"}, "none", "Поведение", "Behavior"),
             PropSpec.bool("clamp_edge", "У края экрана", "Clamp to Edge", "true", "Поведение", "Behavior"),
             PropSpec.bool("distance_scale", "Масштаб от дист.", "Distance Scale", "false", "Поведение", "Behavior"),
-            PropSpec.bool("beam", "Луч маяка", "Beacon Beam", "false", "Поведение", "Behavior"),
             PropSpec.bool("persistent", "Сохранять перезаход", "Persistent", "false", "Поведение", "Behavior")
     );
 
@@ -287,7 +332,7 @@ public final class StudioUniversalEditor {
             PropSpec.text("at", "Позиция (at)", "Position (at)", "in front of player distance 2", "Позиция", "Position", "player / 0 64 0"),
             PropSpec.text("facing", "Поворот (facing)", "Facing", "", "Позиция", "Position", "player / north / south / east / west"),
             PropSpec.text("skin", "Скин / Ник / PNG", "Skin / Name / PNG", "", "Внешность", "Appearance", "skin_id / Steve / textures/npc.png"),
-            PropSpec.cycle("model", "Модель рук", "Arm Model", new String[]{"auto", "wide", "slim"}, "auto", "Внешность", "Appearance"),
+            PropSpec.select("model", "Модель рук", "Arm Model", new String[]{"auto", "wide", "slim"}, "auto", "Внешность", "Appearance"),
             PropSpec.text("glow", "Светящийся слой", "Glow Layer", "", "Внешность", "Appearance", "textures/npc_glow.png"),
             PropSpec.text("cape", "Плащ (cape)", "Cape Texture", "", "Внешность", "Appearance", "textures/cape.png"),
             PropSpec.text("layer", "Доп. слой (layer)", "Extra Layer", "", "Внешность", "Appearance", "textures/overlay.png"),
@@ -301,7 +346,7 @@ public final class StudioUniversalEditor {
     private static final List<PropSpec> ENTITY_PROPS = List.of(
             PropSpec.text("id", "ID сущности", "Entity ID", "custom_mob", "Основное", "General", "guard_bot"),
             PropSpec.text("name", "Имя", "Display Name", "&cОхранник", "Основное", "General", "&cБосс"),
-            PropSpec.cycle("ai", "Интеллект (AI)", "AI Mode", new String[]{"hostile", "passive", "turret", "vehicle", "none"}, "hostile", "Основное", "General"),
+            PropSpec.select("ai", "Интеллект (AI)", "AI Mode", new String[]{"hostile", "passive", "turret", "vehicle", "none"}, "hostile", "Основное", "General"),
             PropSpec.text("health", "Здоровье (HP)", "Health (HP)", "20", "Характеристики", "Stats", "40"),
             PropSpec.text("speed", "Скорость", "Move Speed", "0.25", "Характеристики", "Stats", "0.25"),
             PropSpec.text("damage", "Урон", "Attack Damage", "4", "Характеристики", "Stats", "6"),
@@ -311,9 +356,9 @@ public final class StudioUniversalEditor {
             PropSpec.text("height", "Высота хитбокса", "Hitbox Height", "1.9", "Габариты", "Dimensions", "1.9"),
             PropSpec.text("scale", "Масштаб модели", "Model Scale", "1.0", "Габариты", "Dimensions", "1.0"),
             PropSpec.text("mount_y", "Высота посадки", "Mount Y", "", "Габариты", "Dimensions", "0.9"),
-            PropSpec.text("model", "Geo модель", "Geo Model", "", "3D Модель (GeckoLib)", "3D Model (GeckoLib)", "geo/mob.geo.json"),
-            PropSpec.text("texture", "Текстура", "Texture", "", "3D Модель (GeckoLib)", "3D Model (GeckoLib)", "textures/entity/mob.png"),
-            PropSpec.text("animation", "Файл анимаций", "Animations File", "", "3D Модель (GeckoLib)", "3D Model (GeckoLib)", "animations/mob.animation.json"),
+            PropSpec.text("model", "Geo модель", "Geo Model", "", "3D Модель (GeckoLib)", "3D Model (GeckoLib)", "ns:geo/mob.geo.json"),
+            PropSpec.text("texture", "Текстура", "Texture", "", "3D Модель (GeckoLib)", "3D Model (GeckoLib)", "ns:textures/entity/mob.png"),
+            PropSpec.text("animation", "Файл анимаций", "Animations File", "", "3D Модель (GeckoLib)", "3D Model (GeckoLib)", "ns:animations/mob.animation.json"),
             PropSpec.text("idle_animation", "Аним. покоя", "Idle Anim", "idle", "Анимации", "Animations", "idle"),
             PropSpec.text("walk_animation", "Аним. ходьбы", "Walk Anim", "walk", "Анимации", "Animations", "walk"),
             PropSpec.text("attack_animation", "Аним. атаки", "Attack Anim", "attack", "Анимации", "Animations", "attack"),
@@ -334,20 +379,20 @@ public final class StudioUniversalEditor {
             PropSpec.text("name", "Название", "Display Name", "&fНовый блок", "Основное", "General", "&bСтальная панель"),
             PropSpec.text("lore", "Описание (lore)", "Lore", "", "Основное", "General", "&7Строка 1 | &8Строка 2"),
             PropSpec.text("tab", "Вкладка креатива", "Creative Tab", "", "Основное", "General", "my_tab"),
-            PropSpec.cycle("shape", "Форма (shape)", "Shape", new String[]{"cube", "slab", "stairs", "vertical_slab", "pane", "slope"}, "cube", "Геометрия и рендер", "Geometry & Render"),
-            PropSpec.cycle("facing", "Поворот (facing)", "Facing", new String[]{"none", "horizontal", "all"}, "none", "Геометрия и рендер", "Geometry & Render"),
-            PropSpec.cycle("render", "Рендер (render)", "Render Layer", new String[]{"solid", "cutout", "translucent"}, "solid", "Геометрия и рендер", "Geometry & Render"),
-            PropSpec.cycle("full", "Цельный (full)", "Full Block", new String[]{"auto", "true", "false"}, "auto", "Геометрия и рендер", "Geometry & Render"),
+            PropSpec.select("shape", "Форма (shape)", "Shape", new String[]{"cube", "slab", "stairs", "vertical_slab", "pane", "slope"}, "cube", "Геометрия и рендер", "Geometry & Render"),
+            PropSpec.select("facing", "Поворот (facing)", "Facing", new String[]{"none", "horizontal", "all"}, "none", "Геометрия и рендер", "Geometry & Render"),
+            PropSpec.select("render", "Рендер (render)", "Render Layer", new String[]{"solid", "cutout", "translucent"}, "solid", "Геометрия и рендер", "Geometry & Render"),
+            PropSpec.select("full", "Цельный (full)", "Full Block", new String[]{"auto", "true", "false"}, "auto", "Геометрия и рендер", "Geometry & Render"),
             PropSpec.text("hitbox", "Хитбокс", "Hitbox", "auto", "Геометрия и рендер", "Geometry & Render", "auto / 0 0 0 16 16 16"),
             PropSpec.text("forms", "Доп. формы", "Extra Forms", "", "Геометрия и рендер", "Geometry & Render", "slab, stairs"),
-            PropSpec.text("model", "Модель (JSON/Geo)", "Model (JSON/Geo)", "", "Модель и текстура", "Model & Texture", "geo/chair.geo.json"),
-            PropSpec.text("texture", "Текстура", "Texture", "", "Модель и текстура", "Model & Texture", "textures/block/chair.png"),
-            PropSpec.text("animation", "Анимации (Geo)", "Geo Animations", "", "Модель и текстура", "Model & Texture", "animations/chair.animation.json"),
+            PropSpec.text("model", "Модель (JSON/Geo)", "Model (JSON/Geo)", "", "Модель и текстура", "Model & Texture", "ns:geo/chair.geo.json"),
+            PropSpec.text("texture", "Текстура", "Texture", "", "Модель и текстура", "Model & Texture", "ns:textures/block/chair.png"),
+            PropSpec.text("animation", "Анимации (Geo)", "Geo Animations", "", "Модель и текстура", "Model & Texture", "ns:animations/chair.animation.json"),
             PropSpec.text("idle_animation", "Idle анимация", "Idle Anim", "", "Модель и текстура", "Model & Texture", "idle"),
             PropSpec.text("scale", "Масштаб Geo", "Geo Scale", "1.0", "Модель и текстура", "Model & Texture", "1.0"),
             PropSpec.text("hardness", "Твёрдость", "Hardness", "1.5", "Физика", "Physics", "1.5"),
             PropSpec.text("resistance", "Взрывостойкость", "Resistance", "6", "Физика", "Physics", "6"),
-            PropSpec.cycle("sound", "Звук", "Sound Type", new String[]{"stone", "wood", "metal", "glass", "grass", "sand", "wool", "snow"}, "stone", "Физика", "Physics"),
+            PropSpec.select("sound", "Звук", "Sound Type", new String[]{"stone", "wood", "metal", "glass", "grass", "sand", "wool", "snow"}, "stone", "Физика", "Physics"),
             PropSpec.text("light", "Свет (0..15)", "Light Level", "0", "Освещение", "Lighting", "0..15"),
             PropSpec.color("light_color", "Цветной свет", "Colored Light", "", "Освещение", "Lighting", "#38BDF8"),
             PropSpec.text("light_radius", "Радиус света", "Light Radius", "", "Освещение", "Lighting", "6.0"),
@@ -371,13 +416,13 @@ public final class StudioUniversalEditor {
             PropSpec.text("name", "Название", "Display Name", "&eНовый предмет", "Основное", "General", "&bКлюч-карта"),
             PropSpec.text("lore", "Описание (lore)", "Lore", "", "Основное", "General", "&7Уровень доступа 3"),
             PropSpec.text("tab", "Вкладка креатива", "Creative Tab", "", "Основное", "General", "my_tab"),
-            PropSpec.cycle("type", "Тип предмета", "Item Type", new String[]{
+            PropSpec.select("type", "Тип предмета", "Item Type", new String[]{
                     "item", "food", "drink", "sword", "pickaxe", "axe", "shovel", "hoe",
                     "helmet", "chestplate", "leggings", "boots", "fishing_rod", "shears", "spawn_egg"
             }, "item", "Параметры", "Parameters"),
-            PropSpec.cycle("rarity", "Редкость", "Rarity", new String[]{"common", "uncommon", "rare", "epic"}, "common", "Параметры", "Parameters"),
+            PropSpec.select("rarity", "Редкость", "Rarity", new String[]{"common", "uncommon", "rare", "epic"}, "common", "Параметры", "Parameters"),
             PropSpec.text("stack_size", "Размер стака", "Max Stack", "64", "Параметры", "Parameters", "1..64"),
-            PropSpec.cycle("tier", "Материал (tier)", "Tool Tier", new String[]{"iron", "wood", "stone", "gold", "diamond", "netherite"}, "iron", "Бой и броня", "Combat & Armor"),
+            PropSpec.select("tier", "Материал (tier)", "Tool Tier", new String[]{"iron", "wood", "stone", "gold", "diamond", "netherite"}, "iron", "Бой и броня", "Combat & Armor"),
             PropSpec.text("durability", "Прочность", "Durability", "0", "Бой и броня", "Combat & Armor", "250"),
             PropSpec.text("damage", "Урон", "Attack Damage", "", "Бой и броня", "Combat & Armor", "7.0"),
             PropSpec.text("defense", "Защита брони", "Armor Defense", "0", "Бой и броня", "Combat & Armor", "6"),
@@ -389,17 +434,20 @@ public final class StudioUniversalEditor {
             PropSpec.text("heal", "Лечение (HP)", "Heal Amount", "0", "Еда и использование", "Food & Use", "4"),
             PropSpec.text("return_item", "Возврат предмета", "Return Item", "", "Еда и использование", "Food & Use", "minecraft:glass_bottle"),
             PropSpec.text("effects", "Эффекты зелий", "Potion Effects", "", "Еда и использование", "Food & Use", "speed 10s 1"),
-            PropSpec.text("model", "Модель (JSON/Geo)", "Model (JSON/Geo)", "", "3D и Анимации", "3D & Animations", "geo/item.geo.json"),
-            PropSpec.text("texture", "Текстура", "Texture", "", "3D и Анимации", "3D & Animations", "textures/item/card.png"),
-            PropSpec.text("animation", "Анимации (Geo)", "Geo Animations", "", "3D и Анимации", "3D & Animations", "animations/item.animation.json"),
+            PropSpec.text("model", "Модель (JSON/Geo)", "Model (JSON/Geo)", "", "3D и Анимации", "3D & Animations", "ns:geo/item.geo.json"),
+            PropSpec.text("texture", "Текстура", "Texture", "", "3D и Анимации", "3D & Animations", "ns:textures/item/card.png"),
+            PropSpec.text("animation", "Анимации (Geo)", "Geo Animations", "", "3D и Анимации", "3D & Animations", "ns:animations/item.animation.json"),
             PropSpec.text("idle_animation", "Idle анимация", "Idle Anim", "", "3D и Анимации", "3D & Animations", "idle"),
             PropSpec.text("scale", "Масштаб 3D", "3D Scale", "1.0", "3D и Анимации", "3D & Animations", "1.0"),
             PropSpec.bool("hold", "Удержание ПКМ", "Hold RMB Mode", "false", "3D и Анимации", "3D & Animations"),
             PropSpec.text("hold_geo_animation", "Hold Geo аним.", "Hold Geo Anim", "", "3D и Анимации", "3D & Animations", "aim"),
             PropSpec.text("hold_player_animation", "Hold Player аним.", "Hold Player Anim", "", "3D и Анимации", "3D & Animations", "hold_rifle"),
+            PropSpec.text("release_geo_animation", "Release Geo аним.", "Release Geo Anim", "", "3D и Анимации", "3D & Animations", "fire"),
+            PropSpec.text("release_player_animation", "Release Player аним.", "Release Player Anim", "", "3D и Анимации", "3D & Animations", "recoil"),
             PropSpec.color("light_color", "Цветной свет", "Colored Light", "", "Свет и флаги", "Light & Flags", "#38BDF8"),
             PropSpec.text("light_radius", "Радиус света", "Light Radius", "", "Свет и флаги", "Light & Flags", "6.0"),
             PropSpec.text("light_intensity", "Яркость света", "Light Intensity", "1.0", "Свет и флаги", "Light & Flags", "1.0"),
+            PropSpec.text("spawn_entity", "Сущность яйца", "Spawn Entity", "", "Свет и флаги", "Light & Flags", "ns:guard_bot"),
             PropSpec.bool("fire_resistant", "Огнестойкий", "Fire Resistant", "false", "Свет и флаги", "Light & Flags"),
             PropSpec.bool("glow", "Свечение (glint)", "Glint / Glow", "false", "Свет и флаги", "Light & Flags"),
             PropSpec.bool("always_eat", "Есть при полном сыт.", "Always Eat", "false", "Свет и флаги", "Light & Flags")
@@ -412,7 +460,6 @@ public final class StudioUniversalEditor {
     // 1. ПУБЛИЧНЫЙ API ДЛЯ StudioScreen И StudioGuiEditor
     // =========================================================================
 
-    /** Подсчитывает ВСЕ редактируемые фичи в документе (для бейджа на кнопке «❖ Редактор»). */
     public static int countFeaturesIn(ScriptDocument doc) {
         if (doc == null || !doc.loaded || doc.isImage || doc.genericFile) return 0;
         int count = StudioGuiEditor.countScreensIn(doc);
@@ -439,7 +486,10 @@ public final class StudioUniversalEditor {
         syncedDocSnapshot = "";
         nonUiDirty = false;
         focusedPropKey = null;
+        selectPopupKey = null;
+        acItems = List.of();
         propUndoPushed = false;
+        expandedInitialized = false;
         nonUiUndo.clear();
         nonUiRedo.clear();
         ensureSynced(doc, true);
@@ -449,7 +499,7 @@ public final class StudioUniversalEditor {
         StudioGuiEditor.flushIfDirty(doc);
         if (doc == null || !doc.loaded || doc.isImage || doc.genericFile) return;
         if (!doc.name.equals(syncedDocName)) return;
-        commitFocusedProp(false);
+        commitFocusedProp();
         if (nonUiDirty) {
             applyNonUiToDocument(doc, false);
         }
@@ -478,7 +528,7 @@ public final class StudioUniversalEditor {
             return;
         }
         if (cur == null || nonUiUndo.isEmpty()) return;
-        commitFocusedProp(false);
+        commitFocusedProp();
         nonUiRedo.addLast(new LinkedHashMap<>(cur.props));
         Map<String, String> prev = nonUiUndo.removeLast();
         cur.props.clear();
@@ -494,7 +544,7 @@ public final class StudioUniversalEditor {
             return;
         }
         if (cur == null || nonUiRedo.isEmpty()) return;
-        commitFocusedProp(false);
+        commitFocusedProp();
         nonUiUndo.addLast(new LinkedHashMap<>(cur.props));
         Map<String, String> next = nonUiRedo.removeLast();
         cur.props.clear();
@@ -524,8 +574,6 @@ public final class StudioUniversalEditor {
         return false;
     }
 
-    // ── Хуки для StudioGuiEditor ─────────────────────────────────────────────
-
     static boolean isFeatureBrowserOpen() {
         return browserOpen;
     }
@@ -534,8 +582,9 @@ public final class StudioUniversalEditor {
         browserOpen = !browserOpen;
         if (browserOpen) {
             browserSearchFocused = false;
-            browserLeftScroll = 0;
-            browserRightScroll = 0;
+            browserScroll = 0;
+            selectPopupKey = null;
+            acItems = List.of();
         }
     }
 
@@ -546,7 +595,7 @@ public final class StudioUniversalEditor {
         }
         String raw = "#" + (activeFeatureIdx + 1) + "/" + features.size()
                 + " [" + cur.kind.badge + "] " + cur.displayName() + " ▾";
-        return trimWidth(font, raw, Math.max(80, maxW));
+        return trimWidth(font, raw, Math.max(58, maxW));
     }
 
     static void cycleFeature(ScriptDocument doc, int delta) {
@@ -573,7 +622,6 @@ public final class StudioUniversalEditor {
         String text = doc.text();
         boolean sameDoc = doc.name.equals(syncedDocName);
         if (sameDoc && text.equals(syncedDocSnapshot) && !features.isEmpty()) {
-            // Синхронизируем индекс, если StudioGuiEditor добавил новый экран
             if (activeFeatureIdx >= 0 && activeFeatureIdx < features.size()
                     && features.get(activeFeatureIdx).kind.uiBacked
                     && features.get(activeFeatureIdx).screenIndex != StudioGuiEditor.activeScreenIndex()) {
@@ -606,7 +654,6 @@ public final class StudioUniversalEditor {
         syncedDocName = doc.name;
         syncedDocSnapshot = doc.text();
 
-        // 1. UI-блоки из StudioGuiEditor (только реально присутствующие в документе или созданные)
         List<StudioGuiEditor.ParsedScreenBlock> screens = StudioGuiEditor.screensList();
         boolean hasRealScreens = false;
         for (StudioGuiEditor.ParsedScreenBlock s : screens) {
@@ -616,14 +663,10 @@ public final class StudioUniversalEditor {
             }
         }
         List<FeatureEntry> nonUi = scanNonUiLines(doc.lines);
-        // Если экранов в скрипте не было, а не-UI фичи есть — не подсовываем фантомный «Новый экран»
         if (hasRealScreens || nonUi.isEmpty()) {
             for (int i = 0; i < screens.size(); i++) {
                 StudioGuiEditor.ParsedScreenBlock s = screens.get(i);
-                // Пропускаем автосозданный пустой шаблон, если в скрипте уже есть другие фичи
-                if (s.headerLine < 0 && !nonUi.isEmpty() && !StudioGuiEditor.isDirty()) {
-                    continue;
-                }
+                if (s.headerLine < 0 && !nonUi.isEmpty() && !StudioGuiEditor.isDirty()) continue;
                 FeatureEntry fe = new FeatureEntry();
                 fe.kind = s.isWorldScreen ? FeatureKind.WORLD_SCREEN : (s.isHud ? FeatureKind.HUD : FeatureKind.GUI);
                 fe.id = s.title == null || s.title.isBlank() ? "screen_" + (i + 1) : s.title;
@@ -638,6 +681,17 @@ public final class StudioUniversalEditor {
         }
         features.addAll(nonUi);
         features.sort(Comparator.comparingInt(a -> a.startLine < 0 ? Integer.MAX_VALUE : a.startLine));
+
+        if (!expandedInitialized) {
+            expandedInitialized = true;
+            expandedKinds.clear();
+            for (FeatureEntry f : features) {
+                expandedKinds.add(f.kind);
+            }
+            if (expandedKinds.isEmpty()) {
+                expandedKinds.addAll(EnumSet.allOf(FeatureKind.class));
+            }
+        }
 
         if (features.isEmpty()) {
             activeFeatureIdx = -1;
@@ -681,11 +735,6 @@ public final class StudioUniversalEditor {
         }
     }
 
-    /**
-     * Сканирует строки .sc скрипта и извлекает все не-UI фичи:
-     * {@code set waypoint}, {@code spawn npc}, {@code define entity/mob/boss}, {@code define block}, {@code define item/armor}.
-     * Метод не зависит от Minecraft/GL и используется также в автотестах.
-     */
     public static List<FeatureEntry> scanNonUiLines(List<String> lines) {
         List<FeatureEntry> out = new ArrayList<>();
         if (lines == null || lines.isEmpty()) return out;
@@ -716,7 +765,6 @@ public final class StudioUniversalEditor {
                         String bl = lines.get(end);
                         String bs = bl.strip();
                         if (bs.isEmpty() || bs.startsWith("#")) {
-                            // Пустые строки между блоками не включаем в конец блока
                             if (end + 1 < lines.size() && !lines.get(end + 1).isBlank() && indentWidth(lines.get(end + 1)) > 0) {
                                 bodyLines.add(bl);
                                 end++;
@@ -740,7 +788,6 @@ public final class StudioUniversalEditor {
                     currentCtx = stripped.substring(0, stripped.length() - 1).strip();
                 }
             }
-
             if (lower.startsWith("set waypoint ")) {
                 FeatureEntry wp = parseWaypointLine(raw, i, currentCtx);
                 if (wp != null) out.add(wp);
@@ -763,29 +810,17 @@ public final class StudioUniversalEditor {
         String kw;
         String id;
         if (lower.startsWith("define block ")) {
-            kind = FeatureKind.BLOCK;
-            kw = "define block";
-            id = noColon.substring("define block ".length()).strip();
+            kind = FeatureKind.BLOCK; kw = "define block"; id = noColon.substring(13).strip();
         } else if (lower.startsWith("define item ")) {
-            kind = FeatureKind.ITEM;
-            kw = "define item";
-            id = noColon.substring("define item ".length()).strip();
+            kind = FeatureKind.ITEM; kw = "define item"; id = noColon.substring(12).strip();
         } else if (lower.startsWith("define armor ")) {
-            kind = FeatureKind.ITEM;
-            kw = "define armor";
-            id = noColon.substring("define armor ".length()).strip();
+            kind = FeatureKind.ITEM; kw = "define armor"; id = noColon.substring(13).strip();
         } else if (lower.startsWith("define entity ")) {
-            kind = FeatureKind.ENTITY;
-            kw = "define entity";
-            id = noColon.substring("define entity ".length()).strip();
+            kind = FeatureKind.ENTITY; kw = "define entity"; id = noColon.substring(14).strip();
         } else if (lower.startsWith("define mob ")) {
-            kind = FeatureKind.ENTITY;
-            kw = "define mob";
-            id = noColon.substring("define mob ".length()).strip();
+            kind = FeatureKind.ENTITY; kw = "define mob"; id = noColon.substring(11).strip();
         } else if (lower.startsWith("define boss ")) {
-            kind = FeatureKind.ENTITY;
-            kw = "define boss";
-            id = noColon.substring("define boss ".length()).strip();
+            kind = FeatureKind.ENTITY; kw = "define boss"; id = noColon.substring(12).strip();
         } else {
             return null;
         }
@@ -888,6 +923,7 @@ public final class StudioUniversalEditor {
                 case "rgb_light", "glow_color" -> "light_color";
                 case "light_range" -> "light_radius";
                 case "light_strength" -> "light_intensity";
+                case "entity" -> "spawn_entity";
                 default -> rawKey;
             };
             default -> rawKey;
@@ -923,11 +959,13 @@ public final class StudioUniversalEditor {
                 "font", "font_size", "font-size", "text_size", "text-size",
                 "scale", "text_scale", "text-scale", "line_spacing", "line-spacing", "spacing",
                 "align", "shadow", "no_shadow", "no-shadow", "show_distance", "show-distance", "no_distance", "no-distance",
+                "distance_text", "distance-text", "distance_format", "distance-format",
                 "color", "bg", "background", "border", "radius", "pad", "padding",
                 "offset", "text_offset", "text-offset",
                 "max_distance", "max-distance", "distance", "min_distance", "min-distance",
-                "fade_distance", "fade-distance", "fade", "distance_scale", "distance-scale",
-                "anim", "animation", "beam", "beacon",
+                "fade_distance", "fade-distance", "fade", "near_fade", "near-fade", "approach_fade", "approach-fade",
+                "distance_scale", "distance-scale",
+                "anim", "animation", "beam", "beacon", "no_beam", "no-beam", "beam_color", "beam-color",
                 "clamp_edge", "clamp-edge", "no_clamp", "no-clamp",
                 "persistent", "save", "keep", "permanent", "keep_on_rejoin", "keep-on-rejoin", "with"
         );
@@ -940,130 +978,82 @@ public final class StudioUniversalEditor {
                 case "with" -> idx++;
                 case "for", "to" -> {
                     int start = ++idx;
-                    while (idx < t.size() && (t.get(idx).quoted() || !wpOpts.contains(t.get(idx).value().toLowerCase(Locale.ROOT)))) {
-                        idx++;
-                    }
+                    while (idx < t.size() && (t.get(idx).quoted() || !wpOpts.contains(t.get(idx).value().toLowerCase(Locale.ROOT)))) idx++;
                     fe.props.put("for", joinTokens(t, start, idx));
                 }
                 case "at" -> {
                     int start = ++idx;
-                    while (idx < t.size() && (t.get(idx).quoted() || !wpOpts.contains(t.get(idx).value().toLowerCase(Locale.ROOT)))) {
-                        idx++;
-                    }
+                    while (idx < t.size() && (t.get(idx).quoted() || !wpOpts.contains(t.get(idx).value().toLowerCase(Locale.ROOT)))) idx++;
                     fe.props.put("at", joinTokens(t, start, idx));
                 }
-                case "text", "label", "named", "name" -> {
-                    if (idx + 1 < t.size()) fe.props.put("text", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "line", "subtext" -> {
-                    if (idx + 1 < t.size()) extraLines.add(t.get(idx + 1).value());
-                    idx += 2;
-                }
+                case "text", "label", "named", "name" -> { if (idx + 1 < t.size()) fe.props.put("text", t.get(idx + 1).value()); idx += 2; }
+                case "line", "subtext" -> { if (idx + 1 < t.size()) extraLines.add(t.get(idx + 1).value()); idx += 2; }
                 case "lines" -> {
                     idx++;
                     while (idx < t.size() && (t.get(idx).quoted() || !wpOpts.contains(t.get(idx).value().toLowerCase(Locale.ROOT)))) {
-                        extraLines.add(t.get(idx).value());
-                        idx++;
+                        extraLines.add(t.get(idx).value()); idx++;
                     }
                 }
-                case "icon" -> {
-                    if (idx + 1 < t.size()) fe.props.put("icon", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "icon_size", "icon-size", "size" -> {
-                    if (idx + 1 < t.size()) fe.props.put("icon_size", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "icon_color", "icon-color" -> {
-                    if (idx + 1 < t.size()) fe.props.put("icon_color", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "font" -> {
-                    if (idx + 1 < t.size()) fe.props.put("font", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "font_size", "font-size", "text_size", "text-size" -> {
-                    if (idx + 1 < t.size()) fe.props.put("font_size", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "scale", "text_scale", "text-scale" -> {
-                    if (idx + 1 < t.size()) fe.props.put("scale", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "line_spacing", "line-spacing", "spacing" -> {
-                    if (idx + 1 < t.size()) fe.props.put("line_spacing", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "align" -> {
-                    if (idx + 1 < t.size()) fe.props.put("align", t.get(idx + 1).value().toLowerCase(Locale.ROOT));
-                    idx += 2;
-                }
+                case "icon" -> { if (idx + 1 < t.size()) fe.props.put("icon", t.get(idx + 1).value()); idx += 2; }
+                case "icon_size", "icon-size", "size" -> { if (idx + 1 < t.size()) fe.props.put("icon_size", t.get(idx + 1).value()); idx += 2; }
+                case "icon_color", "icon-color" -> { if (idx + 1 < t.size()) fe.props.put("icon_color", t.get(idx + 1).value()); idx += 2; }
+                case "font" -> { if (idx + 1 < t.size()) fe.props.put("font", t.get(idx + 1).value()); idx += 2; }
+                case "font_size", "font-size", "text_size", "text-size" -> { if (idx + 1 < t.size()) fe.props.put("font_size", t.get(idx + 1).value()); idx += 2; }
+                case "scale", "text_scale", "text-scale" -> { if (idx + 1 < t.size()) fe.props.put("scale", t.get(idx + 1).value()); idx += 2; }
+                case "line_spacing", "line-spacing", "spacing" -> { if (idx + 1 < t.size()) fe.props.put("line_spacing", t.get(idx + 1).value()); idx += 2; }
+                case "align" -> { if (idx + 1 < t.size()) fe.props.put("align", t.get(idx + 1).value().toLowerCase(Locale.ROOT)); idx += 2; }
                 case "shadow" -> { fe.props.put("shadow", "true"); idx++; }
                 case "no_shadow", "no-shadow" -> { fe.props.put("shadow", "false"); idx++; }
                 case "show_distance", "show-distance" -> { fe.props.put("show_distance", "true"); idx++; }
                 case "no_distance", "no-distance" -> { fe.props.put("show_distance", "false"); idx++; }
-                case "color" -> {
-                    if (idx + 1 < t.size()) fe.props.put("color", t.get(idx + 1).value());
+                case "distance_text", "distance-text", "distance_format", "distance-format" -> {
+                    if (idx + 1 < t.size()) {
+                        fe.props.put("distance_text", t.get(idx + 1).value());
+                        fe.props.put("show_distance", "true");
+                    }
                     idx += 2;
                 }
-                case "bg", "background" -> {
-                    if (idx + 1 < t.size()) fe.props.put("bg", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "border" -> {
-                    if (idx + 1 < t.size()) fe.props.put("border", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "radius" -> {
-                    if (idx + 1 < t.size()) fe.props.put("radius", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "pad", "padding" -> {
-                    if (idx + 1 < t.size()) fe.props.put("pad", t.get(idx + 1).value());
-                    idx += 2;
-                }
+                case "color" -> { if (idx + 1 < t.size()) fe.props.put("color", t.get(idx + 1).value()); idx += 2; }
+                case "bg", "background" -> { if (idx + 1 < t.size()) fe.props.put("bg", t.get(idx + 1).value()); idx += 2; }
+                case "border" -> { if (idx + 1 < t.size()) fe.props.put("border", t.get(idx + 1).value()); idx += 2; }
+                case "radius" -> { if (idx + 1 < t.size()) fe.props.put("radius", t.get(idx + 1).value()); idx += 2; }
+                case "pad", "padding" -> { if (idx + 1 < t.size()) fe.props.put("pad", t.get(idx + 1).value()); idx += 2; }
                 case "offset", "text_offset", "text-offset" -> {
                     if (idx + 2 < t.size() && !t.get(idx + 2).quoted() && t.get(idx + 2).value().matches("-?\\d+(?:\\.\\d+)?")) {
-                        fe.props.put("offset", t.get(idx + 1).value() + " " + t.get(idx + 2).value());
-                        idx += 3;
+                        fe.props.put("offset", t.get(idx + 1).value() + " " + t.get(idx + 2).value()); idx += 3;
                     } else if (idx + 1 < t.size()) {
-                        fe.props.put("offset", "0 " + t.get(idx + 1).value());
-                        idx += 2;
+                        fe.props.put("offset", "0 " + t.get(idx + 1).value()); idx += 2;
+                    } else idx++;
+                }
+                case "max_distance", "max-distance", "distance" -> { if (idx + 1 < t.size()) fe.props.put("max_distance", t.get(idx + 1).value()); idx += 2; }
+                case "min_distance", "min-distance" -> { if (idx + 1 < t.size()) fe.props.put("min_distance", t.get(idx + 1).value()); idx += 2; }
+                case "fade_distance", "fade-distance", "fade" -> { if (idx + 1 < t.size()) fe.props.put("fade_distance", t.get(idx + 1).value()); idx += 2; }
+                case "near_fade", "near-fade", "approach_fade", "approach-fade" -> { if (idx + 1 < t.size()) fe.props.put("near_fade", t.get(idx + 1).value()); idx += 2; }
+                case "distance_scale", "distance-scale" -> { fe.props.put("distance_scale", "true"); idx++; }
+                case "anim", "animation" -> { if (idx + 1 < t.size()) fe.props.put("anim", t.get(idx + 1).value().toLowerCase(Locale.ROOT)); idx += 2; }
+                case "beam", "beacon" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && ("true".equalsIgnoreCase(t.get(idx + 1).value()) || "false".equalsIgnoreCase(t.get(idx + 1).value()))) {
+                        fe.props.put("beam", t.get(idx + 1).value().toLowerCase(Locale.ROOT)); idx += 2;
                     } else {
-                        idx++;
+                        fe.props.put("beam", "true"); idx++;
                     }
                 }
-                case "max_distance", "max-distance", "distance" -> {
-                    if (idx + 1 < t.size()) fe.props.put("max_distance", t.get(idx + 1).value());
+                case "no_beam", "no-beam" -> { fe.props.put("beam", "false"); idx++; }
+                case "beam_color", "beam-color" -> {
+                    if (idx + 1 < t.size()) {
+                        fe.props.put("beam_color", t.get(idx + 1).value());
+                        fe.props.put("beam", "true");
+                    }
                     idx += 2;
                 }
-                case "min_distance", "min-distance" -> {
-                    if (idx + 1 < t.size()) fe.props.put("min_distance", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "fade_distance", "fade-distance", "fade" -> {
-                    if (idx + 1 < t.size()) fe.props.put("fade_distance", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "distance_scale", "distance-scale" -> { fe.props.put("distance_scale", "true"); idx++; }
-                case "anim", "animation" -> {
-                    if (idx + 1 < t.size()) fe.props.put("anim", t.get(idx + 1).value().toLowerCase(Locale.ROOT));
-                    idx += 2;
-                }
-                case "beam", "beacon" -> { fe.props.put("beam", "true"); idx++; }
                 case "clamp_edge", "clamp-edge" -> { fe.props.put("clamp_edge", "true"); idx++; }
                 case "no_clamp", "no-clamp" -> { fe.props.put("clamp_edge", "false"); idx++; }
-                case "persistent", "save", "keep", "permanent", "keep_on_rejoin", "keep-on-rejoin" -> {
-                    fe.props.put("persistent", "true");
-                    idx++;
-                }
+                case "persistent", "save", "keep", "permanent", "keep_on_rejoin", "keep-on-rejoin" -> { fe.props.put("persistent", "true"); idx++; }
                 default -> idx++;
             }
         }
-        if (!extraLines.isEmpty()) {
-            fe.props.put("lines", String.join(" | ", extraLines));
-        }
+        if (!extraLines.isEmpty()) fe.props.put("lines", String.join(" | ", extraLines));
         return fe;
     }
 
@@ -1097,40 +1087,23 @@ public final class StudioUniversalEditor {
         );
 
         int idx = 3;
-        if (idx < t.size() && !t.get(idx).quoted() && t.get(idx).value().equalsIgnoreCase("at")) {
-            idx++;
-        }
+        if (idx < t.size() && !t.get(idx).quoted() && t.get(idx).value().equalsIgnoreCase("at")) idx++;
         int posStart = idx;
-        while (idx < t.size() && (t.get(idx).quoted() || !npcOpts.contains(t.get(idx).value().toLowerCase(Locale.ROOT)))) {
-            idx++;
-        }
-        if (idx > posStart) {
-            fe.props.put("at", joinTokens(t, posStart, idx));
-        }
+        while (idx < t.size() && (t.get(idx).quoted() || !npcOpts.contains(t.get(idx).value().toLowerCase(Locale.ROOT)))) idx++;
+        if (idx > posStart) fe.props.put("at", joinTokens(t, posStart, idx));
 
         while (idx < t.size()) {
             String w = t.get(idx).quoted() ? "" : t.get(idx).value().toLowerCase(Locale.ROOT);
-            if ("with".equals(w)) {
-                idx++;
-                continue;
-            }
+            if ("with".equals(w)) { idx++; continue; }
             switch (w) {
                 case "facing" -> {
                     int fs = ++idx;
-                    while (idx < t.size() && (t.get(idx).quoted() || !npcOpts.contains(t.get(idx).value().toLowerCase(Locale.ROOT)))) {
-                        idx++;
-                    }
+                    while (idx < t.size() && (t.get(idx).quoted() || !npcOpts.contains(t.get(idx).value().toLowerCase(Locale.ROOT)))) idx++;
                     fe.props.put("facing", joinTokens(t, fs, idx));
                     fe.props.put("look", "false");
                 }
-                case "named", "name" -> {
-                    if (idx + 1 < t.size()) fe.props.put("named", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "skin" -> {
-                    if (idx + 1 < t.size()) fe.props.put("skin", t.get(idx + 1).value());
-                    idx += 2;
-                }
+                case "named", "name" -> { if (idx + 1 < t.size()) fe.props.put("named", t.get(idx + 1).value()); idx += 2; }
+                case "skin" -> { if (idx + 1 < t.size()) fe.props.put("skin", t.get(idx + 1).value()); idx += 2; }
                 case "model" -> {
                     if (idx + 1 < t.size()) {
                         String m = t.get(idx + 1).value().toLowerCase(Locale.ROOT);
@@ -1143,29 +1116,16 @@ public final class StudioUniversalEditor {
                 case "slim", "alex" -> { fe.props.put("model", "slim"); idx++; }
                 case "wide", "steve" -> { fe.props.put("model", "wide"); idx++; }
                 case "auto" -> { fe.props.put("model", "auto"); idx++; }
-                case "glow" -> {
-                    if (idx + 1 < t.size()) fe.props.put("glow", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "cape", "cloak" -> {
-                    if (idx + 1 < t.size()) fe.props.put("cape", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "layer", "layers" -> {
-                    if (idx + 1 < t.size()) fe.props.put("layer", t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "fps" -> {
-                    if (idx + 1 < t.size()) fe.props.put("fps", t.get(idx + 1).value());
-                    idx += 2;
-                }
+                case "glow" -> { if (idx + 1 < t.size()) fe.props.put("glow", t.get(idx + 1).value()); idx += 2; }
+                case "cape", "cloak" -> { if (idx + 1 < t.size()) fe.props.put("cape", t.get(idx + 1).value()); idx += 2; }
+                case "layer", "layers" -> { if (idx + 1 < t.size()) fe.props.put("layer", t.get(idx + 1).value()); idx += 2; }
+                case "fps" -> { if (idx + 1 < t.size()) fe.props.put("fps", t.get(idx + 1).value()); idx += 2; }
                 case "look", "vulnerable", "sneak", "sneaking", "translucent" -> {
                     String canon = "sneaking".equals(w) ? "sneak" : w;
                     idx++;
                     if (idx < t.size() && !t.get(idx).quoted()
                             && ("true".equalsIgnoreCase(t.get(idx).value()) || "false".equalsIgnoreCase(t.get(idx).value()))) {
-                        fe.props.put(canon, t.get(idx).value().toLowerCase(Locale.ROOT));
-                        idx++;
+                        fe.props.put(canon, t.get(idx).value().toLowerCase(Locale.ROOT)); idx++;
                     } else {
                         fe.props.put(canon, "true");
                     }
@@ -1180,7 +1140,6 @@ public final class StudioUniversalEditor {
     // 3. СЕРИАЛИЗАЦИЯ И СОЗДАНИЕ НОВЫХ ФИЧ (HEADLESS-SAFE)
     // =========================================================================
 
-    /** Создаёт шаблон новой не-UI фичи с валидными свойствами по умолчанию. */
     public static FeatureEntry createDefaultNonUi(FeatureKind kind, int seqNum, boolean usesSpaces) {
         FeatureEntry fe = new FeatureEntry();
         fe.kind = kind;
@@ -1192,8 +1151,7 @@ public final class StudioUniversalEditor {
             case WAYPOINT -> {
                 fe.headerKeyword = "set waypoint";
                 fe.id = "marker_" + seqNum;
-                fe.indent = ind;
-                fe.bodyIndent = ind;
+                fe.indent = ind; fe.bodyIndent = ind;
                 fe.contextName = "command /wp_" + seqNum;
                 fe.props.put("id", fe.id);
                 fe.props.put("for", "player");
@@ -1206,8 +1164,7 @@ public final class StudioUniversalEditor {
             case NPC -> {
                 fe.headerKeyword = "spawn npc";
                 fe.id = "npc_" + seqNum;
-                fe.indent = ind;
-                fe.bodyIndent = ind;
+                fe.indent = ind; fe.bodyIndent = ind;
                 fe.contextName = "command /npc_" + seqNum;
                 fe.props.put("id", fe.id);
                 fe.props.put("named", "&6NPC #" + seqNum);
@@ -1218,8 +1175,7 @@ public final class StudioUniversalEditor {
             case ENTITY -> {
                 fe.headerKeyword = "define entity";
                 fe.id = "custom_mob_" + seqNum;
-                fe.indent = "";
-                fe.bodyIndent = ind;
+                fe.indent = ""; fe.bodyIndent = ind;
                 fe.contextName = "define";
                 fe.props.put("id", fe.id);
                 fe.props.put("name", "&cМоб #" + seqNum);
@@ -1232,8 +1188,7 @@ public final class StudioUniversalEditor {
             case BLOCK -> {
                 fe.headerKeyword = "define block";
                 fe.id = "custom_block_" + seqNum;
-                fe.indent = "";
-                fe.bodyIndent = ind;
+                fe.indent = ""; fe.bodyIndent = ind;
                 fe.contextName = "define";
                 fe.props.put("id", fe.id);
                 fe.props.put("name", "&bБлок #" + seqNum);
@@ -1246,8 +1201,7 @@ public final class StudioUniversalEditor {
             case ITEM -> {
                 fe.headerKeyword = "define item";
                 fe.id = "custom_item_" + seqNum;
-                fe.indent = "";
-                fe.bodyIndent = ind;
+                fe.indent = ""; fe.bodyIndent = ind;
                 fe.contextName = "define";
                 fe.props.put("id", fe.id);
                 fe.props.put("name", "&eПредмет #" + seqNum);
@@ -1261,7 +1215,6 @@ public final class StudioUniversalEditor {
         return fe;
     }
 
-    /** Сериализует редактируемую не-UI фичу в чистые валидные строки .sc скрипта. */
     public static List<String> serializeFeature(FeatureEntry fe) {
         if (fe == null || fe.kind == null) return List.of();
         return switch (fe.kind) {
@@ -1278,16 +1231,13 @@ public final class StudioUniversalEditor {
         StringBuilder sb = new StringBuilder();
         sb.append(ind).append("set waypoint ").append(quote(id));
         String target = trimOrEmpty(fe.props.get("for"));
-        if (!target.isEmpty()) {
-            sb.append(" for ").append(target);
-        }
+        if (!target.isEmpty()) sb.append(" for ").append(target);
         String pos = trimOrEmpty(fe.props.get("at"));
         if (pos.isEmpty()) pos = "location of player";
         sb.append(" at ").append(pos);
 
         String text = trimOrEmpty(fe.props.get("text"));
         if (!text.isEmpty()) sb.append(" text ").append(quote(text));
-
         String linesRaw = trimOrEmpty(fe.props.get("lines"));
         if (!linesRaw.isEmpty()) {
             for (String part : linesRaw.split("\\|")) {
@@ -1297,82 +1247,64 @@ public final class StudioUniversalEditor {
         }
         String icon = trimOrEmpty(fe.props.get("icon"));
         if (!icon.isEmpty()) sb.append(" icon ").append(quote(icon));
-
         String iconSize = trimOrEmpty(fe.props.get("icon_size"));
-        if (!iconSize.isEmpty() && !"14x14".equalsIgnoreCase(iconSize)) {
-            sb.append(" icon_size ").append(iconSize);
-        }
+        if (!iconSize.isEmpty() && !"14x14".equalsIgnoreCase(iconSize)) sb.append(" icon_size ").append(iconSize);
         String iconColor = trimOrEmpty(fe.props.get("icon_color"));
-        if (!iconColor.isEmpty() && !"none".equalsIgnoreCase(iconColor)) {
-            sb.append(" icon_color ").append(iconColor);
-        }
+        if (!iconColor.isEmpty() && !"none".equalsIgnoreCase(iconColor)) sb.append(" icon_color ").append(iconColor);
         String font = trimOrEmpty(fe.props.get("font"));
-        if (!font.isEmpty() && !"default".equalsIgnoreCase(font)) {
-            sb.append(" font ").append(quote(font));
-        }
+        if (!font.isEmpty() && !"default".equalsIgnoreCase(font)) sb.append(" font ").append(quote(font));
         String fontSize = trimOrEmpty(fe.props.get("font_size"));
-        if (!fontSize.isEmpty() && !"0".equals(fontSize)) {
-            sb.append(" font_size ").append(fontSize);
-        }
+        if (!fontSize.isEmpty() && !"0".equals(fontSize)) sb.append(" font_size ").append(fontSize);
         String scale = trimOrEmpty(fe.props.get("scale"));
-        if (!scale.isEmpty() && !"1".equals(scale) && !"1.0".equals(scale)) {
-            sb.append(" scale ").append(scale);
-        }
+        if (!scale.isEmpty() && !"1".equals(scale) && !"1.0".equals(scale)) sb.append(" scale ").append(scale);
         String spacing = trimOrEmpty(fe.props.get("line_spacing"));
-        if (!spacing.isEmpty() && !"2".equals(spacing)) {
-            sb.append(" line_spacing ").append(spacing);
-        }
+        if (!spacing.isEmpty() && !"2".equals(spacing)) sb.append(" line_spacing ").append(spacing);
         String align = trimOrEmpty(fe.props.get("align")).toLowerCase(Locale.ROOT);
-        if ("left".equals(align) || "right".equals(align)) {
-            sb.append(" align ").append(align);
-        }
-        if ("false".equalsIgnoreCase(fe.props.get("shadow"))) {
-            sb.append(" no_shadow");
-        }
-        if ("true".equalsIgnoreCase(fe.props.get("show_distance"))) {
+        if ("left".equals(align) || "right".equals(align)) sb.append(" align ").append(align);
+        if ("false".equalsIgnoreCase(fe.props.get("shadow"))) sb.append(" no_shadow");
+
+        String distText = trimOrEmpty(fe.props.get("distance_text"));
+        if (!distText.isEmpty()) {
+            sb.append(" distance_text ").append(quote(distText));
+        } else if ("true".equalsIgnoreCase(fe.props.get("show_distance"))) {
             sb.append(" show_distance");
         }
         String color = trimOrEmpty(fe.props.get("color"));
         if (!color.isEmpty()) sb.append(" color ").append(color);
-
         String bg = trimOrEmpty(fe.props.get("bg"));
-        if (!bg.isEmpty() && !"#99000000".equalsIgnoreCase(bg)) {
-            sb.append(" bg ").append(bg);
-        }
+        if (!bg.isEmpty() && !"#99000000".equalsIgnoreCase(bg)) sb.append(" bg ").append(bg);
         String border = trimOrEmpty(fe.props.get("border"));
-        if (!border.isEmpty() && !"none".equalsIgnoreCase(border)) {
-            sb.append(" border ").append(border);
-        }
+        if (!border.isEmpty() && !"none".equalsIgnoreCase(border)) sb.append(" border ").append(border);
         String radius = trimOrEmpty(fe.props.get("radius"));
-        if (!radius.isEmpty() && !"3".equals(radius)) {
-            sb.append(" radius ").append(radius);
-        }
+        if (!radius.isEmpty() && !"3".equals(radius)) sb.append(" radius ").append(radius);
         String pad = trimOrEmpty(fe.props.get("pad"));
-        if (!pad.isEmpty() && !"3".equals(pad)) {
-            sb.append(" pad ").append(pad);
-        }
+        if (!pad.isEmpty() && !"3".equals(pad)) sb.append(" pad ").append(pad);
         String offset = trimOrEmpty(fe.props.get("offset"));
-        if (!offset.isEmpty() && !"0 0".equals(offset) && !"0".equals(offset)) {
-            sb.append(" offset ").append(offset);
-        }
+        if (!offset.isEmpty() && !"0 0".equals(offset) && !"0".equals(offset)) sb.append(" offset ").append(offset);
         String maxDist = trimOrEmpty(fe.props.get("max_distance"));
         if (!maxDist.isEmpty()) sb.append(" max_distance ").append(maxDist);
         String minDist = trimOrEmpty(fe.props.get("min_distance"));
         if (!minDist.isEmpty()) sb.append(" min_distance ").append(minDist);
         String fadeDist = trimOrEmpty(fe.props.get("fade_distance"));
         if (!fadeDist.isEmpty()) sb.append(" fade_distance ").append(fadeDist);
-
+        String nearFade = trimOrEmpty(fe.props.get("near_fade"));
+        if (!nearFade.isEmpty() && !"0".equals(nearFade) && !"0.0".equals(nearFade)) {
+            sb.append(" near_fade ").append(nearFade);
+        }
         String anim = trimOrEmpty(fe.props.get("anim")).toLowerCase(Locale.ROOT);
-        if (!anim.isEmpty() && !"none".equals(anim)) {
-            sb.append(" anim ").append(anim);
-        }
+        if (!anim.isEmpty() && !"none".equals(anim)) sb.append(" anim ").append(anim);
         if ("true".equalsIgnoreCase(fe.props.get("distance_scale"))) sb.append(" distance_scale");
-        if ("true".equalsIgnoreCase(fe.props.get("beam"))) sb.append(" beam");
-        if ("false".equalsIgnoreCase(fe.props.get("clamp_edge"))) {
-            sb.append(" no_clamp");
-        } else {
-            sb.append(" clamp_edge");
+
+        boolean beamOn = "true".equalsIgnoreCase(fe.props.get("beam"));
+        String beamCol = trimOrEmpty(fe.props.get("beam_color"));
+        if (beamOn) {
+            sb.append(" beam");
+            if (!beamCol.isEmpty() && !"none".equalsIgnoreCase(beamCol)) {
+                sb.append(" beam_color ").append(beamCol);
+            }
         }
+        if ("false".equalsIgnoreCase(fe.props.get("clamp_edge"))) sb.append(" no_clamp");
+        else sb.append(" clamp_edge");
         if ("true".equalsIgnoreCase(fe.props.get("persistent"))) sb.append(" persistent");
         return sb.toString();
     }
@@ -1382,28 +1314,20 @@ public final class StudioUniversalEditor {
         String ind = fe.indent == null ? "" : fe.indent;
         StringBuilder sb = new StringBuilder();
         sb.append(ind).append("spawn npc ").append(quote(id));
-
         String pos = trimOrEmpty(fe.props.get("at"));
         if (pos.isEmpty()) pos = "player";
         String posLow = pos.toLowerCase(Locale.ROOT);
-        if (posLow.startsWith("in front of ") || posLow.startsWith("behind ")) {
-            sb.append(' ').append(pos);
-        } else {
-            sb.append(" at ").append(pos);
-        }
+        if (posLow.startsWith("in front of ") || posLow.startsWith("behind ")) sb.append(' ').append(pos);
+        else sb.append(" at ").append(pos);
 
         String facing = trimOrEmpty(fe.props.get("facing"));
-        if (!facing.isEmpty()) {
-            sb.append(" facing ").append(facing);
-        }
+        if (!facing.isEmpty()) sb.append(" facing ").append(facing);
         String named = trimOrEmpty(fe.props.get("named"));
         if (!named.isEmpty()) sb.append(" named ").append(quote(named));
         String skin = trimOrEmpty(fe.props.get("skin"));
         if (!skin.isEmpty()) sb.append(" skin ").append(quote(skin));
         String model = trimOrEmpty(fe.props.get("model")).toLowerCase(Locale.ROOT);
-        if ("slim".equals(model) || "wide".equals(model)) {
-            sb.append(' ').append(model);
-        }
+        if ("slim".equals(model) || "wide".equals(model)) sb.append(' ').append(model);
         String glow = trimOrEmpty(fe.props.get("glow"));
         if (!glow.isEmpty()) sb.append(" glow ").append(quote(glow));
         String cape = trimOrEmpty(fe.props.get("cape"));
@@ -1414,11 +1338,8 @@ public final class StudioUniversalEditor {
         if (!fps.isEmpty()) sb.append(" fps ").append(fps);
 
         boolean look = !"false".equalsIgnoreCase(fe.props.get("look"));
-        if (!facing.isEmpty() && look) {
-            sb.append(" look true");
-        } else if (facing.isEmpty() && !look) {
-            sb.append(" look false");
-        }
+        if (!facing.isEmpty() && look) sb.append(" look true");
+        else if (facing.isEmpty() && !look) sb.append(" look false");
         if ("true".equalsIgnoreCase(fe.props.get("vulnerable"))) sb.append(" vulnerable");
         if ("true".equalsIgnoreCase(fe.props.get("sneak"))) sb.append(" sneak");
         if ("true".equalsIgnoreCase(fe.props.get("translucent"))) sb.append(" translucent");
@@ -1438,46 +1359,36 @@ public final class StudioUniversalEditor {
         String bInd = (fe.bodyIndent == null || fe.bodyIndent.isEmpty()) ? "\t" : fe.bodyIndent;
 
         lines.add(ind + kw + " " + id + ":");
-        List<PropSpec> specs = propSpecsFor(fe.kind);
-        for (PropSpec sp : specs) {
+        for (PropSpec sp : propSpecsFor(fe.kind)) {
             if ("id".equals(sp.key)) continue;
             String val = trimOrEmpty(fe.props.get(sp.key));
             if (val.isEmpty()) continue;
             if ("full".equals(sp.key) && "auto".equalsIgnoreCase(val)) continue;
-            // Пропускаем значения по умолчанию для компактности, кроме ключевых визуальных полей
             if (isOmissibleDefault(fe.kind, sp, val)) continue;
             lines.add(bInd + sp.key + ": " + formatDefineValue(sp, val));
         }
         for (String extra : fe.extraRawLines) {
-            if (extra != null && !extra.isBlank()) {
-                lines.add(bInd + extra.strip());
-            }
+            if (extra != null && !extra.isBlank()) lines.add(bInd + extra.strip());
         }
-        if (lines.size() == 1) {
-            lines.add(bInd + "name: " + quote(id));
-        }
+        if (lines.size() == 1) lines.add(bInd + "name: " + quote(id));
         return lines;
     }
 
     private static boolean isOmissibleDefault(FeatureKind kind, PropSpec sp, String val) {
         if ("name".equals(sp.key) || "ai".equals(sp.key) || "type".equals(sp.key)) return false;
         if (sp.defaultVal == null) return false;
-        if (sp.type == PropType.BOOL) {
-            return val.equalsIgnoreCase(sp.defaultVal);
-        }
+        if (sp.type == PropType.BOOL) return val.equalsIgnoreCase(sp.defaultVal);
         return switch (sp.key) {
-            case "scale", "light_intensity", "speed", "jump" ->
-                    "1".equals(val) || "1.0".equals(val);
+            case "scale", "light_intensity", "speed", "jump" -> "1".equals(val) || "1.0".equals(val);
             case "light", "redstone_power", "inventory", "durability", "defense", "toughness",
-                    "use_duration", "cooldown", "heal" ->
-                    "0".equals(val) || "0.0".equals(val);
+                    "use_duration", "cooldown", "heal" -> "0".equals(val) || "0.0".equals(val);
             case "friction" -> "0.6".equals(val);
             case "hitbox" -> "auto".equalsIgnoreCase(val);
             case "shape" -> kind == FeatureKind.BLOCK && "cube".equalsIgnoreCase(val);
             case "facing" -> kind == FeatureKind.BLOCK && "none".equalsIgnoreCase(val);
             case "render" -> kind == FeatureKind.BLOCK && "solid".equalsIgnoreCase(val);
             case "rarity" -> kind == FeatureKind.ITEM && "common".equalsIgnoreCase(val);
-            case "tier" -> kind == FeatureKind.ITEM && "iron".equalsIgnoreCase(val) && !isTieredItem(kind);
+            case "tier" -> kind == FeatureKind.ITEM && "iron".equalsIgnoreCase(val);
             case "nutrition" -> "4".equals(val);
             case "saturation" -> "0.6".equals(val);
             case "idle_animation" -> kind == FeatureKind.ENTITY && "idle".equalsIgnoreCase(val);
@@ -1492,48 +1403,87 @@ public final class StudioUniversalEditor {
         };
     }
 
-    private static boolean isTieredItem(FeatureKind kind) {
-        return false;
-    }
-
     private static String formatDefineValue(PropSpec sp, String val) {
-        if (sp.type == PropType.BOOL) {
-            return "true".equalsIgnoreCase(val) ? "true" : "false";
-        }
-        if (sp.type == PropType.CYCLE) {
-            return val.toLowerCase(Locale.ROOT);
-        }
+        if (sp.type == PropType.BOOL) return "true".equalsIgnoreCase(val) ? "true" : "false";
+        if (sp.type == PropType.SELECT) return val.toLowerCase(Locale.ROOT);
         if (sp.type == PropType.COLOR || val.contains("#") || val.contains(" ") || val.contains("&") || val.contains(":")) {
-            // Простые числа не берём в кавычки, всё со спецсимволами — в кавычки (защищает # от комментариев!)
             if (val.matches("-?\\d+(?:\\.\\d+)?")) return val;
             return quote(val);
         }
-        if ("name".equals(sp.key) || "lore".equals(sp.key) || "inventory_title".equals(sp.key)) {
-            return quote(val);
-        }
+        if ("name".equals(sp.key) || "lore".equals(sp.key) || "inventory_title".equals(sp.key)) return quote(val);
         return val;
     }
 
     // =========================================================================
-    // 4. СОРТИРОВКА И ИЗБРАННОЕ ДЛЯ ОКНА ВЫБОРА ФИЧ (HEADLESS-SAFE)
+    // 4. МОДЕЛЬ ОДНОПАНЕЛЬНОГО ОКНА ВЫБОРА ФИЧ (HEADLESS-SAFE)
     // =========================================================================
 
     /**
-     * Разделяет 8 типов фич на:
-     * [0] — Избранные (всегда отдельной группой выше всех!),
-     * [1] — Остальные (либо все, отсортированные по алфавиту A–Z по умолчанию, либо по категориям).
+     * Строит плоский список строк однопанельного окна выбора фич:
+     * 1) Отдельная секция «★ Избранное» сверху — только по конкретным избранным фичам (не по категориям!);
+     * 2) Раскрываемые категории для каждого типа фич с их элементами внутри;
+     * 3) При вводе поиска ищет сквозным образом по ВСЕМ категориям и автоматически раскрывает совпадения.
      */
+    public static List<BrowserRow> buildBrowserRows(List<FeatureEntry> all, Set<String> favorites,
+                                                    Set<FeatureKind> expanded, String query) {
+        List<BrowserRow> rows = new ArrayList<>();
+        Set<String> favNorm = favorites == null ? Set.of() : favorites;
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        boolean searching = !q.isEmpty();
+
+        // 1. Избранные фичи (индивидуально, отдельно выше всех категорий!)
+        List<FeatureEntry> favEntries = new ArrayList<>();
+        for (FeatureEntry fe : all) {
+            if (!favNorm.contains(fe.favKey())) continue;
+            if (searching && !matchesQuery(fe, q)) continue;
+            favEntries.add(fe);
+        }
+        if (!favEntries.isEmpty()) {
+            rows.add(new BrowserRow("fav_hdr", null, null, favEntries.size(), true, true));
+            for (FeatureEntry fe : favEntries) {
+                rows.add(new BrowserRow("fav_item", fe.kind, fe, 0, false, true));
+            }
+        }
+
+        // 2. Раскрываемые категории
+        for (FeatureKind kind : FeatureKind.values()) {
+            List<FeatureEntry> inKind = new ArrayList<>();
+            for (FeatureEntry fe : all) {
+                if (fe.kind != kind) continue;
+                if (searching && !matchesQuery(fe, q)) continue;
+                inKind.add(fe);
+            }
+            boolean kindMatchesQuery = searching && (kind.ruName.toLowerCase(Locale.ROOT).contains(q)
+                    || kind.enName.toLowerCase(Locale.ROOT).contains(q)
+                    || kind.badge.toLowerCase(Locale.ROOT).contains(q)
+                    || kind.key.contains(q));
+            if (searching && inKind.isEmpty() && !kindMatchesQuery) {
+                continue;
+            }
+            boolean isExp = searching ? (!inKind.isEmpty()) : (expanded != null && expanded.contains(kind));
+            rows.add(new BrowserRow("cat", kind, null, inKind.size(), isExp, false));
+            if (isExp) {
+                for (FeatureEntry fe : inKind) {
+                    rows.add(new BrowserRow("item", kind, fe, 0, false, favNorm.contains(fe.favKey())));
+                }
+            }
+        }
+        return rows;
+    }
+
+    private static boolean matchesQuery(FeatureEntry fe, String q) {
+        String hay = (fe.displayName() + " " + fe.kind.badge + " " + fe.kind.ruName + " "
+                + fe.kind.enName + " " + fe.subtitle()).toLowerCase(Locale.ROOT);
+        return hay.contains(q);
+    }
+
+    // Совместимость со старым тестом TestV141
     public static List<List<FeatureKind>> partitionKinds(boolean byCategory, Set<String> favorites, boolean russian) {
         List<FeatureKind> favs = new ArrayList<>();
         List<FeatureKind> others = new ArrayList<>();
         Set<String> favNorm = favorites == null ? Set.of() : favorites;
-
         for (FeatureKind k : FeatureKind.values()) {
-            if (favNorm.contains(k.typeFavKey())) {
-                favs.add(k);
-            } else {
-                others.add(k);
-            }
+            if (favNorm.contains(k.typeFavKey())) favs.add(k); else others.add(k);
         }
         Comparator<FeatureKind> cmp = byCategory
                 ? Comparator.comparingInt((FeatureKind k) -> k.category.ordinal())
@@ -1544,30 +1494,16 @@ public final class StudioUniversalEditor {
         return List.of(favs, others);
     }
 
-    /**
-     * Разделяет список фич скрипта на:
-     * [0] — Избранные (отдельно сверху),
-     * [1] — Остальные, отсортированные по алфавиту (по умолчанию) или по категориям.
-     */
     public static List<List<FeatureEntry>> partitionEntries(List<FeatureEntry> all, boolean byCategory,
                                                             Set<String> favorites, FeatureKind filterKind, String query) {
         List<FeatureEntry> favs = new ArrayList<>();
         List<FeatureEntry> others = new ArrayList<>();
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         Set<String> favNorm = favorites == null ? Set.of() : favorites;
-
         for (FeatureEntry fe : all) {
             if (filterKind != null && fe.kind != filterKind) continue;
-            if (!q.isEmpty()) {
-                String hay = (fe.displayName() + " " + fe.kind.badge + " " + fe.kind.ruName + " "
-                        + fe.kind.enName + " " + fe.subtitle()).toLowerCase(Locale.ROOT);
-                if (!hay.contains(q)) continue;
-            }
-            if (favNorm.contains(fe.favKey())) {
-                favs.add(fe);
-            } else {
-                others.add(fe);
-            }
+            if (!q.isEmpty() && !matchesQuery(fe, q)) continue;
+            if (favNorm.contains(fe.favKey())) favs.add(fe); else others.add(fe);
         }
         Comparator<FeatureEntry> cmp = byCategory
                 ? Comparator.comparingInt((FeatureEntry e) -> e.kind.category.ordinal())
@@ -1585,7 +1521,7 @@ public final class StudioUniversalEditor {
     // =========================================================================
 
     private static void applyNonUiToDocument(ScriptDocument doc, boolean notifyToast) {
-        commitFocusedProp(false);
+        commitFocusedProp();
         FeatureEntry cur = activeFeature();
         if (doc == null || !doc.loaded || doc.isImage || cur == null || cur.kind.uiBacked) return;
 
@@ -1604,7 +1540,6 @@ public final class StudioUniversalEditor {
             doc.insert(joined);
             cur.endLine = cur.startLine + generated.size();
         } else {
-            // Вставляем новую фичу в конец документа
             String prefix = doc.lines.isEmpty() || doc.lines.get(doc.lines.size() - 1).isBlank() ? "" : "\n\n";
             String blockText;
             int headerOffset = 0;
@@ -1638,6 +1573,7 @@ public final class StudioUniversalEditor {
         flushActiveEditsBeforeSwitch(doc);
         browserOpen = false;
         browserSearchFocused = false;
+        expandedKinds.add(kind);
 
         if (kind.uiBacked) {
             int scrIdx = StudioGuiEditor.createNewScreenOfKind(doc, kind.key);
@@ -1665,6 +1601,9 @@ public final class StudioUniversalEditor {
         nonUiRedo.clear();
         propScroll = 0;
         focusedPropKey = null;
+        selectPopupKey = null;
+        acItems = List.of();
+        pvActiveClip = "";
         nonUiDirty = true;
         applyNonUiToDocument(doc, false);
         ClientToasts.push(tr("&aСоздана фича &e[" + kind.badge + "] " + created.id,
@@ -1690,7 +1629,7 @@ public final class StudioUniversalEditor {
     private static void deleteActiveNonUi(ScriptDocument doc) {
         FeatureEntry cur = activeFeature();
         if (doc == null || cur == null || cur.kind.uiBacked) return;
-        commitFocusedProp(false);
+        commitFocusedProp();
         if (cur.startLine >= 0 && cur.startLine < doc.lines.size()
                 && cur.endLine > cur.startLine && cur.endLine <= doc.lines.size()) {
             doc.box = false;
@@ -1723,7 +1662,7 @@ public final class StudioUniversalEditor {
         if (cur.kind.uiBacked) {
             StudioGuiEditor.flushIfDirty(doc);
         } else {
-            commitFocusedProp(false);
+            commitFocusedProp();
             if (nonUiDirty) applyNonUiToDocument(doc, false);
         }
     }
@@ -1736,8 +1675,12 @@ public final class StudioUniversalEditor {
         activeFeatureIdx = Math.max(0, Math.min(idx, features.size() - 1));
         FeatureEntry sel = features.get(activeFeatureIdx);
         focusedPropKey = null;
+        selectPopupKey = null;
+        acItems = List.of();
         propUndoPushed = false;
         propScroll = 0;
+        pvActiveClip = "";
+        pvAnimTimeSec = 0f;
         nonUiUndo.clear();
         nonUiRedo.clear();
         nonUiDirty = false;
@@ -1748,25 +1691,27 @@ public final class StudioUniversalEditor {
 
     private static FeatureEntry activeFeature() {
         if (features.isEmpty()) return null;
-        if (activeFeatureIdx < 0 || activeFeatureIdx >= features.size()) {
-            activeFeatureIdx = 0;
-        }
+        if (activeFeatureIdx < 0 || activeFeatureIdx >= features.size()) activeFeatureIdx = 0;
         return features.get(activeFeatureIdx);
     }
 
     // =========================================================================
-    // 6. РЕНДЕР (ЕДИНЫЙ РЕДАКТОР + ОТДЕЛЬНОЕ ОКНО ВЫБОРА ФИЧ)
+    // 6. РЕНДЕР (ЕДИНЫЙ РЕДАКТОР + ПОПАПЫ + ОДНОПАНЕЛЬНОЕ ОКНО ВЫБОРА ФИЧ)
     // =========================================================================
 
     public static void render(GuiGraphics g, Font font, ScriptDocument doc,
                               int x, int y, int w, int h, int fullW, int fullH, int mx, int my) {
-        lastAreaX = x;
-        lastAreaY = y;
-        lastAreaW = w;
-        lastAreaH = h;
+        lastAreaX = x; lastAreaY = y; lastAreaW = w; lastAreaH = h;
         hoverTip = null;
         ensureSynced(doc, false);
 
+        long nowNs = System.nanoTime();
+        float dt = Math.min(0.1f, Math.max(0f, (nowNs - pvLastNs) * 1e-9f));
+        pvLastNs = nowNs;
+        if (pvAnimPlaying) pvAnimTimeSec += dt;
+        if (pvAutoSpin && !pvDraggingOrbit) pvYaw = (pvYaw + dt * 36f) % 360f;
+
+        boolean popupBlocks = browserOpen || selectPopupKey != null || (focusedPropKey != null && !acItems.isEmpty());
         int effMx = browserOpen ? -9999 : mx;
         int effMy = browserOpen ? -9999 : my;
 
@@ -1774,20 +1719,36 @@ public final class StudioUniversalEditor {
         if (cur != null && cur.kind.uiBacked) {
             StudioGuiEditor.render(g, font, doc, x, y, w, h, fullW, fullH, effMx, effMy);
         } else {
-            renderNonUiEditor(g, font, doc, cur, x, y, w, h, effMx, effMy);
+            renderNonUiEditor(g, font, doc, cur, x, y, w, h, effMx, effMy, popupBlocks);
         }
 
-        // Отдельное модальное окно выбора фич поверх холста и 3D-элементов
+        // Попап выпадающего Select-меню и автодополнение ресурсов поверх инспектора и 3D-превью
+        if (!browserOpen && cur != null && !cur.kind.uiBacked) {
+            if (selectPopupKey != null) {
+                g.flush();
+                g.pose().pushPose();
+                g.pose().translate(0f, 0f, 560f);
+                renderSelectPopup(g, font, cur, mx, my);
+                g.pose().popPose();
+            } else if (focusedPropKey != null && !acItems.isEmpty()) {
+                g.flush();
+                g.pose().pushPose();
+                g.pose().translate(0f, 0f, 560f);
+                renderAutocompletePopup(g, font, mx, my);
+                g.pose().popPose();
+            }
+        }
+
+        // Однопанельное окно выбора фич с раскрываемыми категориями поверх всего
         if (browserOpen) {
             g.flush();
-            com.mojang.blaze3d.systems.RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
             g.pose().pushPose();
             g.pose().translate(0f, 0f, 650f);
-            renderFeatureBrowser(g, font, doc, x, y, w, h, mx, my);
+            renderFeatureBrowser(g, font, x, y, w, h, mx, my);
             g.pose().popPose();
         }
 
-        // Тултип поверх всего
         if (hoverTip != null && !hoverTip.isEmpty()) {
             g.pose().pushPose();
             g.pose().translate(0f, 0f, 700f);
@@ -1802,34 +1763,25 @@ public final class StudioUniversalEditor {
     }
 
     private static void renderNonUiEditor(GuiGraphics g, Font font, ScriptDocument doc, FeatureEntry cur,
-                                          int x, int y, int w, int h, int mx, int my) {
+                                          int x, int y, int w, int h, int mx, int my, boolean popupActive) {
         nonUiHits.clear();
         nonUiFieldHits.clear();
 
-        // Тёмный фон с тонкой сеткой
         g.fill(x, y, x + w, y + h, BG_DARK);
-        int step = 20;
-        for (int gx = x + step; gx < x + w; gx += step) {
-            g.fill(gx, y + TOP_BAR_H, gx + 1, y + h, 0x0A58A6FF);
-        }
-        for (int gy = y + TOP_BAR_H + step; gy < y + h; gy += step) {
-            g.fill(x, gy, x + w, gy + 1, 0x0A58A6FF);
-        }
+        for (int gx = x + 20; gx < x + w; gx += 20) g.fill(gx, y + TOP_BAR_H, gx + 1, y + h, 0x0A58A6FF);
+        for (int gy = y + TOP_BAR_H + 20; gy < y + h; gy += 20) g.fill(x, gy, x + w, gy + 1, 0x0A58A6FF);
 
-        // Верхняя панель управления
         renderNonUiTopBar(g, font, cur, x, y, w, mx, my);
 
         int bodyY = y + TOP_BAR_H;
         int bodyH = Math.max(40, h - TOP_BAR_H);
-
         if (cur == null) {
             renderEmptyWelcome(g, font, x, bodyY, w, bodyH, mx, my);
             return;
         }
 
-        // Две колонки: слева — визуальная карточка-превью + сгенерированный код; справа — инспектор свойств
-        int inspW = Math.max(230, Math.min(340, (int) (w * 0.44f)));
-        int previewW = Math.max(180, w - inspW - 14);
+        int inspW = Math.max(240, Math.min(350, (int) (w * 0.44f)));
+        int previewW = Math.max(190, w - inspW - 14);
         int pvX = x + 6;
         int pvY = bodyY + 6;
         int pvH = bodyH - 12;
@@ -1839,8 +1791,9 @@ public final class StudioUniversalEditor {
         propPanelW = Math.max(180, x + w - propPanelX - 6);
         propPanelH = pvH;
 
-        renderPreviewPane(g, font, cur, pvX, pvY, previewW, pvH);
-        renderPropertyInspector(g, font, cur, propPanelX, propPanelY, propPanelW, propPanelH, mx, my);
+        renderPreviewPane(g, font, cur, pvX, pvY, previewW, pvH, mx, my);
+        renderPropertyInspector(g, font, cur, propPanelX, propPanelY, propPanelW, propPanelH,
+                popupActive ? -9999 : mx, popupActive ? -9999 : my);
     }
 
     private static void renderNonUiTopBar(GuiGraphics g, Font font, FeatureEntry cur,
@@ -1850,7 +1803,6 @@ public final class StudioUniversalEditor {
 
         int by = y + 3;
         int rx = x + w - 6;
-        // Резервируем правую главную кнопку «✔ В скрипт» заранее, чтобы левые кнопки никогда с ней не перекрывались!
         int applyX = rx;
         if (cur != null) {
             String applyLbl = (w < 460 ? tr("✔ Прим.", "✔ Apply") : tr("✔ В скрипт", "✔ Apply")) + (nonUiDirty ? "*" : "");
@@ -1874,7 +1826,7 @@ public final class StudioUniversalEditor {
         int dropW = Math.min(Math.max(46, leftLimit - cx - 20), font.width(selLbl) + 12);
         if (dropW >= 46 && cx + dropW <= leftLimit) {
             cx = addBtn(g, font, nonUiHits, mx, my, cx, by, dropW, 16, trimWidth(font, selLbl, Math.max(24, dropW - 10)), "nav:browser",
-                    tr("Открыть отдельное окно выбора всех фич скрипта", "Open Feature Browser window"),
+                    tr("Открыть окно выбора фич скрипта", "Open Script Features window"),
                     browserOpen, cur != null ? cur.kind.color : ACCENT) + 2;
         }
         if (cx + 15 <= leftLimit) {
@@ -1892,13 +1844,11 @@ public final class StudioUniversalEditor {
                     fav, GOLD) + 4;
         }
 
-        // Остальные кнопки справа (только если помещаются без наложения!)
         if (cur != null) {
             int curRx = applyX;
-            int delW = 18;
-            if (curRx - delW - 3 >= cx + 4) {
-                curRx -= delW + 3;
-                addBtn(g, font, nonUiHits, mx, my, curRx, by, delW, 16, "✕", "act:delete",
+            if (curRx - 21 >= cx + 4) {
+                curRx -= 21;
+                addBtn(g, font, nonUiHits, mx, my, curRx, by, 18, 16, "✕", "act:delete",
                         tr("Удалить эту фичу из скрипта", "Delete this feature from script"), false, RED);
             }
             String dupLbl = tr("Дубл.", "Dup");
@@ -1915,11 +1865,10 @@ public final class StudioUniversalEditor {
                 addBtn(g, font, nonUiHits, mx, my, curRx, by, copyW, 16, copyLbl, "act:copy",
                         tr("Скопировать код этой фичи в буфер обмена", "Copy generated code to clipboard"), false, 0);
             }
-            String jumpLbl = "</>";
-            int jumpW = font.width(jumpLbl) + 10;
+            int jumpW = font.width("</>") + 10;
             if (curRx - jumpW - 3 >= cx + 4) {
                 curRx -= jumpW + 3;
-                addBtn(g, font, nonUiHits, mx, my, curRx, by, jumpW, 16, jumpLbl, "act:jump",
+                addBtn(g, font, nonUiHits, mx, my, curRx, by, jumpW, 16, "</>", "act:jump",
                         tr("Перейти к строке этой фичи в коде", "Jump to this feature in code editor"), false, 0);
             }
         }
@@ -1927,7 +1876,7 @@ public final class StudioUniversalEditor {
 
     private static void renderEmptyWelcome(GuiGraphics g, Font font, int x, int y, int w, int h, int mx, int my) {
         int cardW = Math.min(w - 24, 460);
-        int cardH = Math.min(h - 24, 240);
+        int cardH = Math.min(h - 24, 232);
         int cx = x + (w - cardW) / 2;
         int cy = y + (h - cardH) / 2;
 
@@ -1942,306 +1891,458 @@ public final class StudioUniversalEditor {
                 cx + (cardW - Math.min(cardW - 24, font.width(sub))) / 2, cy + 30, MUTED, false);
 
         boolean ru = isRu();
-        List<List<FeatureKind>> parts = partitionKinds(ClientUiSettings.editorSortByCategory(),
-                ClientUiSettings.editorFavorites(), ru);
-        List<FeatureKind> ordered = new ArrayList<>();
-        ordered.addAll(parts.get(0));
-        ordered.addAll(parts.get(1));
-
-        int cols = 2;
-        int gap = 8;
-        int tileW = (cardW - 28 - gap) / cols;
-        int tileH = 28;
-        int startY = cy + 50;
-        for (int i = 0; i < ordered.size(); i++) {
-            FeatureKind k = ordered.get(i);
+        FeatureKind[] kinds = FeatureKind.values();
+        int cols = 2, gap = 8, tileW = (cardW - 28 - gap) / cols, tileH = 28, startY = cy + 48;
+        for (int i = 0; i < kinds.length; i++) {
+            FeatureKind k = kinds[i];
             int tx = cx + 14 + (i % cols) * (tileW + gap);
             int ty = startY + (i / cols) * (tileH + 6);
-            if (ty + tileH > cy + cardH - 34) break;
+            if (ty + tileH > cy + cardH - 32) break;
             boolean hot = mx >= tx && mx < tx + tileW && my >= ty && my < ty + tileH;
-            boolean fav = ClientUiSettings.isEditorFavorite(k.typeFavKey());
             NanoVgEngine.nvgFillRoundedSolid(g, tx, ty, tileW, tileH, 5.0f, hot ? ROW_HOT : ROW_BG);
             NanoVgEngine.nvgStrokeRoundedRect(g, tx, ty, tileW, tileH, 5.0f, 1.0f, hot ? k.color : EDGE, hot ? k.color : EDGE);
             drawKindBadge(g, font, k, tx + 6, ty + 7);
-            String name = (fav ? "★ " : "") + k.label(ru);
-            g.drawString(font, trimWidth(font, name, tileW - 56), tx + 38, ty + 10, fav ? GOLD : TEXT, false);
+            g.drawString(font, trimWidth(font, k.label(ru), tileW - 56), tx + 38, ty + 10, TEXT, false);
             g.drawString(font, "+", tx + tileW - 14, ty + 10, GREEN, false);
-            nonUiHits.add(new HitRect(tx, ty, tileW, tileH, "create:" + k.key,
-                    tr("Создать: ", "Create: ") + k.label(ru)));
+            nonUiHits.add(new HitRect(tx, ty, tileW, tileH, "create:" + k.key, tr("Создать: ", "Create: ") + k.label(ru)));
         }
 
-        String openBr = tr("❖ Открыть окно выбора фич и избранного", "❖ Open Feature Browser & Favorites");
+        String openBr = tr("❖ Открыть окно выбора фич", "❖ Open Feature Browser");
         int bw = Math.min(cardW - 28, font.width(openBr) + 20);
-        addBtn(g, font, nonUiHits, mx, my, cx + (cardW - bw) / 2, cy + cardH - 26, bw, 18, openBr, "nav:browser",
-                tr("Сортировка по алфавиту / категориям и избранное", "Alphabetical / Category sort & Favorites"), true, ACCENT);
+        addBtn(g, font, nonUiHits, mx, my, cx + (cardW - bw) / 2, cy + cardH - 25, bw, 18, openBr, "nav:browser", null, true, ACCENT);
     }
 
-    private static void renderPreviewPane(GuiGraphics g, Font font, FeatureEntry fe, int x, int y, int w, int h) {
+    // =========================================================================
+    // 7. ЖИВЫЕ РЕАЛЬНЫЕ ПРЕВЬЮ (3D GEO/JSON + АНИМАЦИИ + ХИТБОКС + NPC + WAYPOINT)
+    // =========================================================================
+
+    private static void renderPreviewPane(GuiGraphics g, Font font, FeatureEntry fe, int x, int y, int w, int h, int mx, int my) {
         NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, 7.0f, 0xE6121A28, 0xE60D131F, false);
         NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 7.0f, 1.0f, EDGE, EDGE);
 
-        // Заголовок превью
-        drawKindBadge(g, font, fe.kind, x + 10, y + 9);
-        g.drawString(font, trimWidth(font, fe.displayName(), Math.max(40, w - 90)), x + 44, y + 11, TEXT, false);
+        drawKindBadge(g, font, fe.kind, x + 8, y + 7);
+        g.drawString(font, trimWidth(font, fe.displayName(), Math.max(40, w - 90)), x + 40, y + 9, TEXT, false);
         String lineTag = fe.startLine >= 0 ? (":" + (fe.startLine + 1)) : "new";
-        g.drawString(font, lineTag, x + w - font.width(lineTag) - 10, y + 11, MUTED, false);
-        g.fill(x + 8, y + 26, x + w - 8, y + 27, EDGE);
+        g.drawString(font, lineTag, x + w - font.width(lineTag) - 8, y + 9, MUTED, false);
+        g.fill(x + 6, y + 23, x + w - 6, y + 24, EDGE);
 
-        int visH = Math.max(96, (int) ((h - 34) * 0.56f));
-        int visY = y + 32;
-        g.enableScissor(x + 6, visY, x + w - 6, visY + visH);
+        // Вьюпорт реального превью (64% высоты) + сниппет кода (36%)
+        int codeH = Math.max(58, Math.min(118, (int) ((h - 32) * 0.30f)));
+        int visY = y + 27;
+        int visH = Math.max(120, h - 32 - codeH - 6);
+        pvBoxX = x + 8;
+        pvBoxY = visY;
+        pvBoxW = w - 16;
+        pvBoxH = visH;
+
+        NanoVgEngine.nvgFillRoundedSolid(g, pvBoxX, pvBoxY, pvBoxW, pvBoxH, 6.0f, 0xFF0A0F19);
+        NanoVgEngine.nvgStrokeRoundedRect(g, pvBoxX, pvBoxY, pvBoxW, pvBoxH, 6.0f, 1.0f, 0xFF1E2B40, 0xFF1E2B40);
+
         switch (fe.kind) {
-            case WAYPOINT -> renderWaypointPreview(g, font, fe, x + 10, visY, w - 20, visH);
-            case NPC -> renderNpcPreview(g, font, fe, x + 10, visY, w - 20, visH);
-            case ENTITY -> renderEntityPreview(g, font, fe, x + 10, visY, w - 20, visH);
-            case BLOCK -> renderBlockPreview(g, font, fe, x + 10, visY, w - 20, visH);
-            case ITEM -> renderItemPreview(g, font, fe, x + 10, visY, w - 20, visH);
+            case WAYPOINT -> renderRealWaypointPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
+            case NPC -> renderRealNpcPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
+            case ENTITY -> renderRealEntityPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
+            case BLOCK -> renderRealBlockPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
+            case ITEM -> renderRealItemPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             default -> {
             }
         }
-        g.disableScissor();
 
-        // Нижняя секция: живой предпросмотр генерируемого кода .sc
-        int codeY = visY + visH + 6;
-        int codeH = Math.max(44, y + h - codeY - 8);
-        NanoVgEngine.nvgFillRoundedSolid(g, x + 8, codeY, w - 16, codeH, 5.0f, 0xEE0A0F18);
-        NanoVgEngine.nvgStrokeRoundedRect(g, x + 8, codeY, w - 16, codeH, 5.0f, 1.0f, 0xFF212C40, 0xFF212C40);
-        g.drawString(font, tr("Предпросмотр кода .sc", "Generated .sc Preview"), x + 14, codeY + 5, MUTED, false);
-        g.fill(x + 12, codeY + 16, x + w - 12, codeY + 17, 0xFF1B2435);
+        // Живой предпросмотр генерируемого кода .sc
+        int codeY = pvBoxY + pvBoxH + 6;
+        int remCodeH = Math.max(40, y + h - codeY - 6);
+        NanoVgEngine.nvgFillRoundedSolid(g, x + 8, codeY, w - 16, remCodeH, 5.0f, 0xEE090D16);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x + 8, codeY, w - 16, remCodeH, 5.0f, 1.0f, 0xFF212C40, 0xFF212C40);
+        g.drawString(font, tr("Код .sc", "Generated .sc"), x + 14, codeY + 4, MUTED, false);
+        g.fill(x + 12, codeY + 14, x + w - 12, codeY + 15, 0xFF1B2435);
 
         List<String> codeLines = serializeFeature(fe);
-        g.enableScissor(x + 10, codeY + 18, x + w - 10, codeY + codeH - 4);
-        int ly = codeY + 21;
+        g.enableScissor(x + 10, codeY + 16, x + w - 10, codeY + remCodeH - 3);
+        int ly = codeY + 18;
         for (String cl : codeLines) {
-            if (ly + 9 > codeY + codeH - 2) break;
-            String disp = cl.replace("\t", "  ");
-            g.drawString(font, trimWidth(font, disp, w - 28), x + 14, ly, 0xFFC8D6EA, false);
+            if (ly + 9 > codeY + remCodeH - 2) break;
+            g.drawString(font, trimWidth(font, cl.replace("\t", "  "), w - 28), x + 14, ly, 0xFFC8D6EA, false);
             ly += 10;
         }
         g.disableScissor();
     }
 
-    private static void renderWaypointPreview(GuiGraphics g, Font font, FeatureEntry fe, int x, int y, int w, int h) {
-        int bgCol = parseHexArgb(fe.props.get("bg"), 0x99000000);
-        int brdCol = parseHexArgb(fe.props.get("border"), 0);
-        int txtCol = parseHexArgb(fe.props.get("color"), 0xFFFFD166);
-        int radius = parseIntSafe(fe.props.get("radius"), 3);
-        int pad = Math.max(2, Math.min(12, parseIntSafe(fe.props.get("pad"), 3)));
-        boolean beam = "true".equalsIgnoreCase(fe.props.get("beam"));
-        boolean showDist = "true".equalsIgnoreCase(fe.props.get("show_distance"));
-        String icon = trimOrEmpty(fe.props.get("icon"));
-        String title = stripColorCodes(fe.props.getOrDefault("text", fe.id));
-        if (title.isEmpty()) title = fe.id;
+    /** 1-в-1 реальный превью вейпоинта через ClientHud.renderWaypointPreview + интерактивный слайдер дистанции. */
+    private static void renderRealWaypointPreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                                  int x, int y, int w, int h, int mx, int my) {
+        // Градиент неба/горизонта для реалистичного контраста метки и луча
+        g.fillGradient(x + 1, y + 1, x + w - 1, y + h - 38, 0xFF121C30, 0xFF1C2942);
+        g.fill(x + 1, y + h - 38, x + w - 1, y + h - 1, 0xFF0E1522);
 
-        List<String> lines = new ArrayList<>();
-        lines.add(title);
+        HudOp.Waypoint wp = buildPreviewWaypoint(fe);
+
+        int previewH = Math.max(60, h - 42);
+        g.enableScissor(x + 2, y + 2, x + w - 2, y + previewH);
+        ClientHud.renderWaypointPreview(g, font, wp, x + 2, y + 2, w - 4, previewH - 2, wpSimDist);
+        g.disableScissor();
+
+        // Инфо-строка позиции + прозрачность на текущей дистанции
+        float alpha = ClientHud.computeWaypointAlpha(wp, wpSimDist);
+        String posTxt = "at: " + trimOrEmpty(fe.props.get("at"));
+        g.drawString(font, trimWidth(font, posTxt, w - 82), x + 6, y + h - 35, MUTED, false);
+        String alphaTxt = Math.round(alpha * 100f) + "% α";
+        g.drawString(font, alphaTxt, x + w - font.width(alphaTxt) - 6, y + h - 35, alpha > 0.05f ? GREEN : RED, false);
+
+        // Интерактивный слайдер симуляции дистанции (для наглядной проверки near_fade / min / max / %distance%)
+        double maxRange = wp.maxDist() > 5.0 ? Math.min(200.0, wp.maxDist() * 1.15) : 60.0;
+        wpSimDist = Mth.clamp(wpSimDist, 0.0, maxRange);
+        int sy = y + h - 22;
+        String dLbl = tr("Дист.: ", "Dist: ") + String.format(Locale.ROOT, "%.1fm", wpSimDist);
+        g.drawString(font, dLbl, x + 6, sy + 2, GOLD, false);
+        wpSliderX = x + 6 + font.width(dLbl) + 6;
+        wpSliderY = sy;
+        wpSliderW = Math.max(40, w - (wpSliderX - x) - 10);
+
+        NanoVgEngine.nvgFillRoundedSolid(g, wpSliderX, sy + 4, wpSliderW, 5, 2.5f, 0xFF1D283B);
+        // Подсветка зоны near_fade (затемнение при подходе) прямо на шкале!
+        if (wp.nearFadeDist() > 0.01) {
+            double zEnd = Math.min(maxRange, wp.minDist() + wp.nearFadeDist());
+            int zx0 = wpSliderX + (int) Math.round((wp.minDist() / maxRange) * wpSliderW);
+            int zx1 = wpSliderX + (int) Math.round((zEnd / maxRange) * wpSliderW);
+            if (zx1 > zx0) {
+                NanoVgEngine.nvgFillRoundedSolid(g, zx0, sy + 4, zx1 - zx0, 5, 2.0f, 0x99F59E0B);
+            }
+        }
+        int fillW = (int) Math.round((wpSimDist / maxRange) * wpSliderW);
+        if (fillW > 0) NanoVgEngine.nvgFillRoundedSolid(g, wpSliderX, sy + 4, fillW, 5, 2.5f, ACCENT);
+        int knobX = wpSliderX + Mth.clamp(fillW - 3, 0, Math.max(0, wpSliderW - 6));
+        NanoVgEngine.nvgFillRoundedSolid(g, knobX, sy + 1, 6, 11, 2.0f, GOLD);
+
+        String tipLine = tr("Двигайте слайдер — тест затемнения (near_fade) и %distance%",
+                "Drag slider to test approach dimming (near_fade) & %distance%");
+        g.drawString(font, trimWidth(font, tipLine, w - 12), x + 6, y + h - 10, 0xFF6B7C97, false);
+    }
+
+    private static HudOp.Waypoint buildPreviewWaypoint(FeatureEntry fe) {
+        String title = trimOrEmpty(fe.props.get("text"));
         String extra = trimOrEmpty(fe.props.get("lines"));
+        StringBuilder lbl = new StringBuilder(title);
         if (!extra.isEmpty()) {
             for (String p : extra.split("\\|")) {
-                String clean = stripColorCodes(p.strip());
-                if (!clean.isEmpty()) lines.add(clean);
+                String lp = p.strip();
+                if (!lp.isEmpty()) {
+                    if (!lbl.isEmpty()) lbl.append('\n');
+                    lbl.append(lp);
+                }
             }
         }
-        if (showDist) lines.add("12.4 m");
-
-        int cx = x + w / 2;
-        int cy = y + h / 2 - 4;
-
-        // Луч маяка если включён beam
-        if (beam) {
-            int beamCol = (txtCol & 0x00FFFFFF) | 0x44000000;
-            g.fill(cx - 5, y + 4, cx + 5, y + h - 20, beamCol);
-            g.fill(cx - 2, y + 4, cx + 2, y + h - 20, (txtCol & 0x00FFFFFF) | 0x88000000);
+        int iconW = 14, iconH = 14;
+        String isz = trimOrEmpty(fe.props.get("icon_size")).toLowerCase(Locale.ROOT);
+        if (isz.contains("x")) {
+            String[] sp = isz.split("x", 2);
+            iconW = Math.max(4, Math.min(64, parseIntSafe(sp[0], 14)));
+            iconH = Math.max(4, Math.min(64, parseIntSafe(sp[1], 14)));
+        } else if (!isz.isEmpty()) {
+            int n = Math.max(4, Math.min(64, parseIntSafe(isz, 14)));
+            iconW = n; iconH = n;
         }
-
-        int maxTxtW = 40;
-        for (String ln : lines) maxTxtW = Math.max(maxTxtW, font.width(ln));
-        int boxW = Math.min(w - 20, maxTxtW + pad * 2 + (!icon.isEmpty() ? 20 : 4));
-        int boxH = Math.max(22, lines.size() * 11 + pad * 2);
-        int bx = cx - boxW / 2;
-        int by = cy - boxH / 2;
-
-        if (bgCol != 0) {
-            NanoVgEngine.nvgFillRoundedSolid(g, bx, by, boxW, boxH, Math.min(12, radius), bgCol);
+        byte align = switch (trimOrEmpty(fe.props.get("align")).toLowerCase(Locale.ROOT)) {
+            case "left" -> (byte) 0;
+            case "right" -> (byte) 2;
+            default -> (byte) 1;
+        };
+        int offX = 0, offY = 0;
+        String offStr = trimOrEmpty(fe.props.get("offset"));
+        if (!offStr.isEmpty()) {
+            String[] op = offStr.split("\\s+");
+            if (op.length >= 2) { offX = parseIntSafe(op[0], 0); offY = parseIntSafe(op[1], 0); }
+            else { offY = parseIntSafe(op[0], 0); }
         }
-        if (brdCol != 0) {
-            NanoVgEngine.nvgStrokeRoundedRect(g, bx, by, boxW, boxH, Math.min(12, radius), 1.0f, brdCol, brdCol);
-        } else {
-            NanoVgEngine.nvgStrokeRoundedRect(g, bx, by, boxW, boxH, Math.min(12, radius), 1.0f, 0x55FFFFFF, 0x55FFFFFF);
-        }
-
-        int txStart = bx + pad;
-        if (!icon.isEmpty()) {
-            int icCol = parseHexArgb(fe.props.get("icon_color"), txtCol);
-            NanoVgEngine.nvgFillRoundedSolid(g, bx + pad, by + (boxH - 14) / 2, 14, 14, 3.0f, (icCol & 0x00FFFFFF) | 0x44000000);
-            NanoVgEngine.nvgStrokeRoundedRect(g, bx + pad, by + (boxH - 14) / 2, 14, 14, 3.0f, 1.0f, icCol, icCol);
-            g.drawString(font, "✦", bx + pad + 4, by + (boxH - 8) / 2, icCol, false);
-            txStart += 18;
-        }
-        int ty = by + pad + 1;
-        for (int i = 0; i < lines.size(); i++) {
-            int col = i == 0 ? txtCol : MUTED;
-            g.drawString(font, trimWidth(font, lines.get(i), Math.max(20, bx + boxW - txStart - pad)), txStart, ty, col,
-                    !"false".equalsIgnoreCase(fe.props.get("shadow")));
-            ty += 11;
-        }
-
-        // Плашки активных флагов снизу
-        List<String> tags = new ArrayList<>();
-        tags.add("at: " + trimOrEmpty(fe.props.get("at")));
-        if ("true".equalsIgnoreCase(fe.props.get("clamp_edge"))) tags.add("clamp_edge");
-        if (beam) tags.add("beam");
-        if ("true".equalsIgnoreCase(fe.props.get("persistent"))) tags.add("persistent");
-        String anim = trimOrEmpty(fe.props.get("anim"));
-        if (!anim.isEmpty() && !"none".equalsIgnoreCase(anim)) tags.add("anim:" + anim);
-        drawTagStrip(g, font, x, y + h - 16, w, tags, FeatureKind.WAYPOINT.color);
+        int mainCol = parseHexArgb(fe.props.get("color"), 0xFFFFD166);
+        int icoCol = parseHexArgb(fe.props.get("icon_color"), 0);
+        int bgCol = parseHexArgb(fe.props.get("bg"), HudOp.Waypoint.DEFAULT_BG);
+        int brdCol = parseHexArgb(fe.props.get("border"), 0);
+        int beamCol = parseHexArgb(fe.props.get("beam_color"), 0);
+        return new HudOp.Waypoint(
+                fe.id, "", 0, 64, 0,
+                lbl.toString(),
+                trimOrEmpty(fe.props.get("icon")),
+                mainCol,
+                !"false".equalsIgnoreCase(fe.props.get("clamp_edge")),
+                parseFloatSafe(fe.props.get("max_distance"), 0f),
+                iconW, iconH, icoCol,
+                trimOrEmpty(fe.props.get("font")),
+                parseIntSafe(fe.props.get("font_size"), 0),
+                parseFloatSafe(fe.props.get("scale"), 1.0f),
+                parseIntSafe(fe.props.get("line_spacing"), 2),
+                align,
+                !"false".equalsIgnoreCase(fe.props.get("shadow")),
+                "true".equalsIgnoreCase(fe.props.get("show_distance")),
+                bgCol, brdCol,
+                parseIntSafe(fe.props.get("radius"), 3),
+                parseIntSafe(fe.props.get("pad"), 3),
+                offX, offY,
+                parseFloatSafe(fe.props.get("min_distance"), 0f),
+                parseFloatSafe(fe.props.get("fade_distance"), 0f),
+                "true".equalsIgnoreCase(fe.props.get("distance_scale")),
+                trimOrEmpty(fe.props.get("anim")),
+                "true".equalsIgnoreCase(fe.props.get("beam")),
+                "true".equalsIgnoreCase(fe.props.get("persistent")),
+                beamCol,
+                parseFloatSafe(fe.props.get("near_fade"), 0f),
+                trimOrEmpty(fe.props.get("distance_text"))
+        );
     }
 
-    private static void renderNpcPreview(GuiGraphics g, Font font, FeatureEntry fe, int x, int y, int w, int h) {
-        int cx = x + w / 2;
-        int topY = y + 8;
-        String name = stripColorCodes(fe.props.getOrDefault("named", fe.id));
-        if (name.isEmpty()) name = fe.id;
-        int nw = font.width(name) + 10;
-        NanoVgEngine.nvgFillRoundedSolid(g, cx - nw / 2, topY, nw, 13, 3.0f, 0xAA000000);
-        g.drawString(font, name, cx - font.width(name) / 2, topY + 3, TEXT, true);
+    /** РЕАЛЬНЫЙ 3D-превью NPC через GuiEntityRenderer (реальная модель игрока, скин, slim/wide, плащ, glow, sneak, взгляд)! */
+    private static void renderRealNpcPreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                             int x, int y, int w, int h, int mx, int my) {
+        draw3dPreviewToolbar(g, font, x, y, w, mx, my, false, false);
 
-        // Схематический силуэт NPC (Steve / Alex)
-        boolean slim = "slim".equalsIgnoreCase(fe.props.get("model"));
+        String rawSkin = trimOrEmpty(fe.props.get("skin"));
+        if (rawSkin.isEmpty()) {
+            Minecraft mc = Minecraft.getInstance();
+            rawSkin = (mc != null && mc.player != null) ? mc.player.getGameProfile().getName() : "Steve";
+        } else if (rawSkin.contains("%player%")) {
+            Minecraft mc = Minecraft.getInstance();
+            String self = (mc != null && mc.player != null) ? mc.player.getGameProfile().getName() : "Steve";
+            rawSkin = rawSkin.replace("%player%", self);
+        }
+        EntityElement.ModelStyle ms = EntityElement.ModelStyle.byName(fe.props.get("model"));
+        if (ms == null) ms = EntityElement.ModelStyle.AUTO;
+        boolean look = !"false".equalsIgnoreCase(fe.props.get("look"));
         boolean sneak = "true".equalsIgnoreCase(fe.props.get("sneak"));
-        int armW = slim ? 6 : 8;
-        int headY = topY + 18 + (sneak ? 4 : 0);
-        int colBody = 0xFF334155;
-        int colSkin = 0xFFE2B791;
-        int colBrd = FeatureKind.NPC.color;
-        NanoVgEngine.nvgFillRoundedSolid(g, cx - 10, headY, 20, 20, 3.0f, colSkin);
-        NanoVgEngine.nvgStrokeRoundedRect(g, cx - 10, headY, 20, 20, 3.0f, 1.0f, colBrd, colBrd);
-        g.fill(cx - 6, headY + 7, cx - 3, headY + 10, 0xFF1E293B);
-        g.fill(cx + 3, headY + 7, cx + 6, headY + 10, 0xFF1E293B);
-        NanoVgEngine.nvgFillRoundedSolid(g, cx - 10, headY + 22, 20, 26, 2.0f, colBody);
-        NanoVgEngine.nvgFillRoundedSolid(g, cx - 11 - armW, headY + 22, armW, 24, 2.0f, 0xFF475569);
-        NanoVgEngine.nvgFillRoundedSolid(g, cx + 11, headY + 22, armW, 24, 2.0f, 0xFF475569);
-        NanoVgEngine.nvgFillRoundedSolid(g, cx - 9, headY + 49, 8, 22, 2.0f, 0xFF1E293B);
-        NanoVgEngine.nvgFillRoundedSolid(g, cx + 1, headY + 49, 8, 22, 2.0f, 0xFF1E293B);
+        boolean trans = "true".equalsIgnoreCase(fe.props.get("translucent"));
 
-        List<String> tags = new ArrayList<>();
-        tags.add("model:" + fe.props.getOrDefault("model", "auto"));
-        String skin = trimOrEmpty(fe.props.get("skin"));
-        if (!skin.isEmpty()) tags.add("skin:" + shortTail(skin, 18));
-        if (!"false".equalsIgnoreCase(fe.props.get("look"))) tags.add("look");
-        String facing = trimOrEmpty(fe.props.get("facing"));
-        if (!facing.isEmpty()) tags.add("facing:" + facing);
-        if ("true".equalsIgnoreCase(fe.props.get("vulnerable"))) tags.add("vulnerable");
-        drawTagStrip(g, font, x, y + h - 16, w, tags, FeatureKind.NPC.color);
-    }
+        StringBuilder extra = new StringBuilder();
+        extra.append("sktr=").append(trans ? '1' : '0');
+        String glow = trimOrEmpty(fe.props.get("glow"));
+        if (!glow.isEmpty()) extra.append(";skgl=").append(glow.replace(';', '\u0003'));
+        String cape = trimOrEmpty(fe.props.get("cape"));
+        if (!cape.isEmpty()) extra.append(";skcp=").append(cape.replace(';', '\u0003'));
+        String layer = trimOrEmpty(fe.props.get("layer"));
+        if (!layer.isEmpty()) extra.append(";skly=").append(layer.replace(';', '\u0003'));
+        int fps = parseIntSafe(fe.props.get("fps"), 0);
+        if (fps > 0) extra.append(";skfp=").append(fps);
 
-    private static void renderEntityPreview(GuiGraphics g, Font font, FeatureEntry fe, int x, int y, int w, int h) {
-        float ew = parseFloatSafe(fe.props.get("width"), 0.8f);
-        float eh = parseFloatSafe(fe.props.get("height"), 1.9f);
-        float sc = parseFloatSafe(fe.props.get("scale"), 1.0f);
-        float hp = parseFloatSafe(fe.props.get("health"), 20f);
-        float dmg = parseFloatSafe(fe.props.get("damage"), 4f);
-        float spd = parseFloatSafe(fe.props.get("speed"), 0.25f);
+        String packedAction = ScreenMeta.pack("", false, "", false, "", extra.toString(), "");
+        int entW = Math.max(48, w - 16);
+        int entH = Math.max(64, h - 42);
+        int entX = x + 8;
+        int entY = y + 22;
+        float entScale = Math.max(18f, Math.min(entW, entH) * 0.38f * pvZoom);
 
-        // Визуализация хитбокса слева
-        int boxAreaW = Math.min(110, w / 2 - 8);
-        int boxAreaH = Math.max(54, h - 24);
-        int baseX = x + boxAreaW / 2;
-        int baseY = y + boxAreaH - 6;
-        float pxPerBlock = Math.min(34f, (boxAreaH - 18f) / Math.max(1.5f, eh * sc));
-        int bw = Math.max(12, Math.min(boxAreaW - 10, Math.round(ew * sc * pxPerBlock)));
-        int bh = Math.max(16, Math.min(boxAreaH - 14, Math.round(eh * sc * pxPerBlock)));
-        NanoVgEngine.nvgFillRoundedSolid(g, baseX - bw / 2, baseY - bh, bw, bh, 4.0f, 0x33F87171);
-        NanoVgEngine.nvgStrokeRoundedRect(g, baseX - bw / 2, baseY - bh, bw, bh, 4.0f, 1.2f, FeatureKind.ENTITY.color, FeatureKind.ENTITY.color);
-        String dimLbl = String.format(Locale.ROOT, "%.1f×%.1f (×%.1f)", ew, eh, sc);
-        g.drawString(font, dimLbl, Math.max(x, baseX - font.width(dimLbl) / 2), baseY + 2, MUTED, false);
-
-        // Статы справа
-        int sx = x + boxAreaW + 10;
-        int sw = Math.max(60, w - boxAreaW - 12);
-        int sy = y + 6;
-        g.drawString(font, trimWidth(font, stripColorCodes(fe.props.getOrDefault("name", fe.id)), sw), sx, sy, TEXT, false);
-        sy += 13;
-        drawStatBar(g, font, sx, sy, sw, "HP " + trimNum(hp), Math.min(1f, hp / 100f), RED);
-        sy += 16;
-        drawStatBar(g, font, sx, sy, sw, "DMG " + trimNum(dmg), Math.min(1f, dmg / 20f), GOLD);
-        sy += 16;
-        drawStatBar(g, font, sx, sy, sw, "SPD " + trimNum(spd), Math.min(1f, spd / 0.6f), ACCENT);
-
-        List<String> tags = new ArrayList<>();
-        tags.add("AI:" + fe.props.getOrDefault("ai", "hostile"));
-        String mdl = trimOrEmpty(fe.props.get("model"));
-        if (!mdl.isEmpty()) tags.add("geo:" + shortTail(mdl, 16));
-        String egg = trimOrEmpty(fe.props.get("spawn_egg"));
-        if (!egg.isEmpty() && !"false".equalsIgnoreCase(egg)) tags.add("spawn_egg");
-        drawTagStrip(g, font, x, y + h - 16, w, tags, FeatureKind.ENTITY.color);
-    }
-
-    private static void renderBlockPreview(GuiGraphics g, Font font, FeatureEntry fe, int x, int y, int w, int h) {
-        String shape = fe.props.getOrDefault("shape", "cube");
-        int light = parseIntSafe(fe.props.get("light"), 0);
-        int lightCol = parseHexArgb(fe.props.get("light_color"), light > 0 ? 0xFFFFD166 : 0);
-
-        int cx = x + Math.min(64, w / 3);
-        int cy = y + (h - 20) / 2;
-
-        // Аура света, если задан light или light_color
-        if (light > 0 || lightCol != 0) {
-            int aura = (lightCol != 0 ? lightCol : 0xFFFFD166) & 0x00FFFFFF;
-            NanoVgEngine.nvgFillRoundedSolid(g, cx - 34, cy - 34, 68, 68, 34.0f, aura | 0x26000000);
-            NanoVgEngine.nvgFillRoundedSolid(g, cx - 26, cy - 26, 52, 52, 26.0f, aura | 0x40000000);
+        // Имя над головой NPC (с реальными цветами & / HEX!)
+        String named = trimOrEmpty(fe.props.get("named"));
+        if (!named.isEmpty()) {
+            String colored = ElementRenderer.placeholders(named, null, 0, 0).replace('&', '\u00a7');
+            int nw = NanoVgEngine.measureWidth(font, "", 0, colored) + 10;
+            int nx = x + (w - nw) / 2;
+            NanoVgEngine.nvgFillRoundedSolid(g, nx, y + 22, nw, 13, 3.0f, 0xAA000000);
+            NanoVgEngine.drawTextLine(g, font, "", 0, colored, nx + 5, y + 25, TEXT, true);
         }
 
-        // Силуэт формы блока
-        int col = FeatureKind.BLOCK.color;
-        switch (shape) {
-            case "slab" -> {
-                NanoVgEngine.nvgFillRoundedSolid(g, cx - 22, cy, 44, 22, 3.0f, 0x554ADE80);
-                NanoVgEngine.nvgStrokeRoundedRect(g, cx - 22, cy, 44, 22, 3.0f, 1.2f, col, col);
-            }
-            case "vertical_slab" -> {
-                NanoVgEngine.nvgFillRoundedSolid(g, cx - 22, cy - 22, 22, 44, 3.0f, 0x554ADE80);
-                NanoVgEngine.nvgStrokeRoundedRect(g, cx - 22, cy - 22, 22, 44, 3.0f, 1.2f, col, col);
-            }
-            case "pane" -> {
-                NanoVgEngine.nvgFillRoundedSolid(g, cx - 5, cy - 22, 10, 44, 2.0f, 0x554ADE80);
-                NanoVgEngine.nvgStrokeRoundedRect(g, cx - 5, cy - 22, 10, 44, 2.0f, 1.2f, col, col);
-            }
-            case "stairs" -> {
-                g.fill(cx - 22, cy, cx + 22, cy + 22, 0x554ADE80);
-                g.fill(cx, cy - 22, cx + 22, cy, 0x664ADE80);
-                NanoVgEngine.nvgStrokeRoundedRect(g, cx - 22, cy, 44, 22, 2.0f, 1.0f, col, col);
-                NanoVgEngine.nvgStrokeRoundedRect(g, cx, cy - 22, 22, 22, 2.0f, 1.0f, col, col);
-            }
-            default -> {
-                NanoVgEngine.nvgFillRoundedSolid(g, cx - 22, cy - 22, 44, 44, 4.0f, 0x444ADE80);
-                NanoVgEngine.nvgStrokeRoundedRect(g, cx - 22, cy - 22, 44, 44, 4.0f, 1.2f, col, col);
-            }
-        }
+        Layout layout = new Layout(entX, entY, entW, entH, Anchor.TOP_LEFT, 0xFFFFFFFF, 0);
+        EntityElement npcEl = new EntityElement(
+                layout, true, rawSkin, rawSkin, ms, true,
+                entScale, pvYaw, pvPitch, 0f,
+                0f,
+                (look && !pvDraggingOrbit && !pvAutoSpin) ? EntityElement.LookMode.CURSOR : EntityElement.LookMode.NONE,
+                0, 0, true, false, sneak, false, false,
+                "", "", packedAction);
 
-        int sx = cx + 36;
-        int sw = Math.max(50, x + w - sx - 4);
-        int sy = y + 8;
-        g.drawString(font, trimWidth(font, stripColorCodes(fe.props.getOrDefault("name", fe.id)), sw), sx, sy, TEXT, false);
-        sy += 13;
-        g.drawString(font, trimWidth(font, "shape: " + shape + " · " + fe.props.getOrDefault("render", "solid"), sw), sx, sy, MUTED, false);
-        sy += 12;
-        g.drawString(font, trimWidth(font, "facing: " + fe.props.getOrDefault("facing", "none")
-                + " · full: " + fe.props.getOrDefault("full", "auto"), sw), sx, sy, MUTED, false);
-        sy += 12;
-        g.drawString(font, trimWidth(font, "hard: " + fe.props.getOrDefault("hardness", "1.5")
-                + " · light: " + light, sw), sx, sy, MUTED, false);
+        g.enableScissor(x + 2, y + 20, x + w - 2, y + h - 18);
+        GuiEntityRenderer.render(g, npcEl, lastAreaX + lastAreaW, lastAreaY + lastAreaH, mx, my);
+        g.disableScissor();
 
-        List<String> tags = new ArrayList<>();
-        tags.add("sound:" + fe.props.getOrDefault("sound", "stone"));
-        String mdl = trimOrEmpty(fe.props.get("model"));
-        if (!mdl.isEmpty()) tags.add("model:" + shortTail(mdl, 16));
-        if (!trimOrEmpty(fe.props.get("light_color")).isEmpty()) tags.add("RGB:" + fe.props.get("light_color"));
-        if ("true".equalsIgnoreCase(fe.props.get("glow"))) tags.add("glow");
-        drawTagStrip(g, font, x, y + h - 16, w, tags, col);
+        String hint = tr("ЛКМ: вращать · Колесо: зум · model: ", "LMB: rotate · Wheel: zoom · model: ") + ms.name().toLowerCase(Locale.ROOT);
+        g.drawString(font, trimWidth(font, hint, w - 12), x + 6, y + h - 13, MUTED, false);
     }
 
-    private static void renderItemPreview(GuiGraphics g, Font font, FeatureEntry fe, int x, int y, int w, int h) {
+    /** РЕАЛЬНЫЙ 3D-превью Моба (GeckoLib модель + клипы анимаций + 3D-хитбокс width×height×scale, либо 3D-сущность). */
+    private static void renderRealEntityPreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                                int x, int y, int w, int h, int mx, int my) {
+        String modelSpec = trimOrEmpty(fe.props.get("model"));
+        String texSpec = trimOrEmpty(fe.props.get("texture"));
+        String animSpec = trimOrEmpty(fe.props.get("animation"));
+        float ew = Math.max(0.1f, parseFloatSafe(fe.props.get("width"), 0.8f));
+        float eh = Math.max(0.1f, parseFloatSafe(fe.props.get("height"), 1.9f));
+        float sc = Math.max(0.1f, parseFloatSafe(fe.props.get("scale"), 1.0f));
+        boolean glowOn = !"false".equalsIgnoreCase(fe.props.get("glow"));
+
+        GeoModelData.GeoModel geoModel = modelSpec.isEmpty() ? null : GeoRenderer.resolveModel(modelSpec);
+        GeoModelData.AnimationFile animFile = resolveEntityOrItemAnims(animSpec, modelSpec);
+        List<String> clips = animFile != null ? new ArrayList<>(animFile.clips().keySet()) : List.of();
+        GeoModelData.AnimationClip activeClip = pickPreviewClip(animFile, clips, fe.props.getOrDefault("idle_animation", "idle"));
+
+        int clipBarH = !clips.isEmpty() ? 18 : 0;
+        draw3dPreviewToolbar(g, font, x, y, w, mx, my, !clips.isEmpty(), true);
+
+        int vpY = y + 22;
+        int vpH = Math.max(64, h - 22 - 18 - clipBarH);
+        float[] hitbox = new float[]{-ew * sc * 0.5f, 0f, -ew * sc * 0.5f, ew * sc * 0.5f, eh * sc, ew * sc * 0.5f};
+
+        g.enableScissor(x + 2, vpY, x + w - 2, vpY + vpH);
+        if (geoModel != null) {
+            ResourceLocation tex = GeoRenderer.resolveTexture(texSpec.isEmpty() ? null : texSpec, modelSpec, "entity");
+            ResourceLocation glow = glowOn ? GeoRenderer.resolveGlowTexture(texSpec.isEmpty() ? null : texSpec, modelSpec, "entity") : null;
+            renderEmbeddedGeo3d(g, geoModel, activeClip, pvAnimTimeSec, tex, glow, sc, hitbox, x + 2, vpY, w - 4, vpH);
+        } else {
+            // Если .geo.json модель не задана — рендерим 3D-сущность/хитбокс на 3D-сетке!
+            renderEmbeddedHitboxOnly3d(g, hitbox, 0xFFF87171, x + 2, vpY, w - 4, vpH);
+            String noGeo = modelSpec.isEmpty()
+                    ? tr("Укажите model (.geo.json) для 3D-модели · показан 3D-хитбокс", "Set model (.geo.json) for 3D model · showing 3D hitbox")
+                    : tr("Модель не найдена: ", "Model not found: ") + shortTail(modelSpec, 22);
+            g.drawString(font, trimWidth(font, noGeo, w - 16), x + 8, vpY + 4, MUTED, false);
+        }
+        g.disableScissor();
+
+        if (!clips.isEmpty()) {
+            drawClipChipsBar(g, font, clips, activeClip != null ? activeClip.name() : "", x + 6, vpY + vpH + 2, w - 12, mx, my);
+        }
+
+        String stats = "AI:" + fe.props.getOrDefault("ai", "hostile")
+                + " · HP " + fe.props.getOrDefault("health", "20")
+                + " · DMG " + fe.props.getOrDefault("damage", "4")
+                + " · " + trimNum(ew * sc) + "×" + trimNum(eh * sc) + "m";
+        g.drawString(font, trimWidth(font, stats, w - 12), x + 6, y + h - 13, MUTED, false);
+    }
+
+    /** РЕАЛЬНЫЙ 3D-превью Блока (GeckoLib + анимации, Minecraft JSON-модель, или 3D-форма cube/slab/stairs/pane/slope + 3D-хитбокс). */
+    private static void renderRealBlockPreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                               int x, int y, int w, int h, int mx, int my) {
+        String modelSpec = trimOrEmpty(fe.props.get("model"));
+        String texSpec = trimOrEmpty(fe.props.get("texture"));
+        String animSpec = trimOrEmpty(fe.props.get("animation"));
+        String shape = trimOrEmpty(fe.props.getOrDefault("shape", "cube"));
+        float sc = Math.max(0.1f, parseFloatSafe(fe.props.get("scale"), 1.0f));
+        boolean glowOn = "true".equalsIgnoreCase(fe.props.get("glow"));
+
+        GeoModelData.GeoModel geoModel = !modelSpec.isEmpty() ? GeoRenderer.resolveModel(modelSpec) : null;
+        JsonModel3d.ParsedMcModel mcModel = (geoModel == null && !modelSpec.isEmpty())
+                ? JsonModel3d.resolveMcModel(modelSpec, "block") : null;
+        if (geoModel == null && mcModel == null) {
+            mcModel = JsonModel3d.syntheticBlockShape(shape, texSpec.isEmpty() ? null : texSpec);
+        }
+
+        GeoModelData.AnimationFile animFile = geoModel != null ? resolveEntityOrItemAnims(animSpec, modelSpec) : null;
+        List<String> clips = animFile != null ? new ArrayList<>(animFile.clips().keySet()) : List.of();
+        GeoModelData.AnimationClip activeClip = pickPreviewClip(animFile, clips, fe.props.getOrDefault("idle_animation", "idle"));
+
+        int clipBarH = !clips.isEmpty() ? 18 : 0;
+        draw3dPreviewToolbar(g, font, x, y, w, mx, my, !clips.isEmpty(), true);
+
+        int vpY = y + 22;
+        int vpH = Math.max(64, h - 22 - 18 - clipBarH);
+        float[] hitbox = parseBlockHitbox(fe.props.get("hitbox"), shape);
+
+        // Аура цветного света за моделью, если указан light_color / light
+        int lightCol = parseHexArgb(fe.props.get("light_color"), parseIntSafe(fe.props.get("light"), 0) > 0 ? 0xFFFFD166 : 0);
+        if (lightCol != 0) {
+            int cx = x + w / 2, cy = vpY + vpH / 2;
+            int r = Math.min(w, vpH) / 3;
+            NanoVgEngine.nvgFillCircle(g, cx, cy, r, (lightCol & 0x00FFFFFF) | 0x38000000, lightCol & 0x00FFFFFF);
+        }
+
+        g.enableScissor(x + 2, vpY, x + w - 2, vpY + vpH);
+        if (geoModel != null) {
+            ResourceLocation tex = GeoRenderer.resolveTexture(texSpec.isEmpty() ? null : texSpec, modelSpec, "block");
+            ResourceLocation glow = glowOn ? GeoRenderer.resolveGlowTexture(texSpec.isEmpty() ? null : texSpec, modelSpec, "block") : null;
+            renderEmbeddedGeo3d(g, geoModel, activeClip, pvAnimTimeSec, tex, glow, sc, hitbox, x + 2, vpY, w - 4, vpH);
+        } else if (mcModel != null) {
+            renderEmbeddedMc3d(g, mcModel, hitbox, x + 2, vpY, w - 4, vpH);
+        }
+        g.disableScissor();
+
+        if (!clips.isEmpty()) {
+            drawClipChipsBar(g, font, clips, activeClip != null ? activeClip.name() : "", x + 6, vpY + vpH + 2, w - 12, mx, my);
+        }
+
+        String info = shape + " · " + fe.props.getOrDefault("render", "solid")
+                + " · facing:" + fe.props.getOrDefault("facing", "none")
+                + (parseIntSafe(fe.props.get("light"), 0) > 0 ? (" · light:" + fe.props.get("light")) : "");
+        g.drawString(font, trimWidth(font, info, w - 12), x + 6, y + h - 13, MUTED, false);
+    }
+
+    /** РЕАЛЬНЫЙ превью Предмета (3D Geo + анимации / 3D JSON / реальная PNG-текстура или ItemStack + тултип Minecraft). */
+    private static void renderRealItemPreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                              int x, int y, int w, int h, int mx, int my) {
+        String modelSpec = trimOrEmpty(fe.props.get("model"));
+        String texSpec = trimOrEmpty(fe.props.get("texture"));
+        String animSpec = trimOrEmpty(fe.props.get("animation"));
+        float sc = Math.max(0.1f, parseFloatSafe(fe.props.get("scale"), 1.0f));
+        boolean glowOn = "true".equalsIgnoreCase(fe.props.get("glow"));
+
+        GeoModelData.GeoModel geoModel = !modelSpec.isEmpty() ? GeoRenderer.resolveModel(modelSpec) : null;
+        JsonModel3d.ParsedMcModel mcModel = (geoModel == null && !modelSpec.isEmpty())
+                ? JsonModel3d.resolveMcModel(modelSpec, "item") : null;
+
+        GeoModelData.AnimationFile animFile = geoModel != null ? resolveEntityOrItemAnims(animSpec, modelSpec) : null;
+        List<String> clips = animFile != null ? new ArrayList<>(animFile.clips().keySet()) : List.of();
+        String prefClip = !trimOrEmpty(fe.props.get("idle_animation")).isEmpty()
+                ? fe.props.get("idle_animation") : fe.props.getOrDefault("hold_geo_animation", "idle");
+        GeoModelData.AnimationClip activeClip = pickPreviewClip(animFile, clips, prefClip);
+
+        if (geoModel != null || mcModel != null) {
+            int clipBarH = !clips.isEmpty() ? 18 : 0;
+            draw3dPreviewToolbar(g, font, x, y, w, mx, my, !clips.isEmpty(), false);
+            int vpY = y + 22;
+            int vpH = Math.max(64, h - 22 - 18 - clipBarH);
+            g.enableScissor(x + 2, vpY, x + w - 2, vpY + vpH);
+            if (geoModel != null) {
+                ResourceLocation tex = GeoRenderer.resolveTexture(texSpec.isEmpty() ? null : texSpec, modelSpec, "item");
+                ResourceLocation glow = glowOn ? GeoRenderer.resolveGlowTexture(texSpec.isEmpty() ? null : texSpec, modelSpec, "item") : null;
+                renderEmbeddedGeo3d(g, geoModel, activeClip, pvAnimTimeSec, tex, glow, sc, null, x + 2, vpY, w - 4, vpH);
+            } else {
+                renderEmbeddedMc3d(g, mcModel, null, x + 2, vpY, w - 4, vpH);
+            }
+            g.disableScissor();
+            if (!clips.isEmpty()) {
+                drawClipChipsBar(g, font, clips, activeClip != null ? activeClip.name() : "", x + 6, vpY + vpH + 2, w - 12, mx, my);
+            }
+            String info = fe.props.getOrDefault("type", "item") + " · " + fe.props.getOrDefault("rarity", "common")
+                    + (geoModel != null ? " · 3D Geo" : " · 3D JSON");
+            g.drawString(font, trimWidth(font, info, w - 12), x + 6, y + h - 13, MUTED, false);
+            return;
+        }
+
+        // 2D-предмет: рисуем реальную загруженную PNG-текстуру (или ItemStack из реестра) + тултип Minecraft
+        int slotSize = 52;
+        int sx = x + 14;
+        int sy = y + Math.max(10, (h - slotSize) / 2 - 6);
+        NanoVgEngine.nvgFillRoundedSolid(g, sx, sy, slotSize, slotSize, 6.0f, 0xFF141C2B);
+        NanoVgEngine.nvgStrokeRoundedRect(g, sx, sy, slotSize, slotSize, 6.0f, 1.0f, FeatureKind.ITEM.color, FeatureKind.ITEM.color);
+
+        boolean drew = false;
+        if (!texSpec.isEmpty()) {
+            ResourceLocation rl = GeoRenderer.resolveTexture(texSpec, fe.id, "item");
+            if (rl != null) {
+                ClientResources.ensureGuiTexture(rl);
+                RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                g.blit(rl, sx + 6, sy + 6, 40, 40, 0f, 0f, 1, 1, 1, 1);
+                drew = true;
+            }
+        }
+        if (!drew) {
+            String fullId = fe.id.contains(":") ? fe.id : ("scriptcraft:" + fe.id);
+            ResourceLocation irl = ResourceLocation.tryParse(fullId.toLowerCase(Locale.ROOT));
+            if (irl != null && ForgeRegistries.ITEMS.containsKey(irl)) {
+                Item it = ForgeRegistries.ITEMS.getValue(irl);
+                if (it != null) {
+                    g.pose().pushPose();
+                    g.pose().translate(sx + slotSize / 2f, sy + slotSize / 2f, 0f);
+                    g.pose().scale(2.4f, 2.4f, 1f);
+                    g.renderItem(new ItemStack(it), -8, -8);
+                    g.pose().popPose();
+                    drew = true;
+                }
+            }
+        }
+        if (!drew) {
+            g.drawString(font, "?", sx + slotSize / 2 - 2, sy + slotSize / 2 - 4, MUTED, false);
+        }
+
+        // Карточка тултипа Minecraft справа от иконки
+        int tx = sx + slotSize + 10;
+        int tw = Math.max(70, x + w - tx - 10);
+        int th = Math.min(h - 24, 92);
+        int ty = y + Math.max(8, (h - th) / 2 - 4);
         String rarity = fe.props.getOrDefault("rarity", "common").toLowerCase(Locale.ROOT);
         int rarCol = switch (rarity) {
             case "uncommon" -> 0xFFFFFF55;
@@ -2249,43 +2350,218 @@ public final class StudioUniversalEditor {
             case "epic" -> 0xFFFF55FF;
             default -> 0xFFFFFFFF;
         };
-
-        // Карточка в стиле тултипа Minecraft
-        int cardW = Math.min(w - 16, 260);
-        int cardH = Math.min(h - 24, 86);
-        int cx = x + (w - cardW) / 2;
-        int cy = y + Math.max(4, (h - 20 - cardH) / 2);
-
-        NanoVgEngine.nvgFillRoundedSolid(g, cx, cy, cardW, cardH, 5.0f, 0xF010081A);
-        NanoVgEngine.nvgStrokeRoundedRect(g, cx, cy, cardW, cardH, 5.0f, 1.2f, 0xCC5018B8, 0xCC280864);
-
-        int ty = cy + 8;
-        String name = stripColorCodes(fe.props.getOrDefault("name", fe.id));
-        if (name.isEmpty()) name = fe.id;
-        g.drawString(font, trimWidth(font, name, cardW - 16), cx + 8, ty, rarCol, true);
-        ty += 12;
+        NanoVgEngine.nvgFillRoundedSolid(g, tx, ty, tw, th, 5.0f, 0xF010081A);
+        NanoVgEngine.nvgStrokeRoundedRect(g, tx, ty, tw, th, 5.0f, 1.1f, 0xCC5018B8, 0xCC280864);
+        String dispName = ElementRenderer.placeholders(fe.props.getOrDefault("name", fe.id), null, 0, 0).replace('&', '\u00a7');
+        NanoVgEngine.drawTextLine(g, font, "", 0, trimWidth(font, dispName, tw - 14), tx + 7, ty + 7, rarCol, true);
+        int ly = ty + 20;
         String lore = trimOrEmpty(fe.props.get("lore"));
         if (!lore.isEmpty()) {
             for (String l : lore.split("\\|")) {
-                if (ty + 10 > cy + cardH - 18) break;
-                g.drawString(font, trimWidth(font, stripColorCodes(l.strip()), cardW - 16), cx + 8, ty, 0xFFAA88CC, false);
-                ty += 10;
+                if (ly + 10 > ty + th - 16) break;
+                String cl = ElementRenderer.placeholders(l.strip(), null, 0, 0).replace('&', '\u00a7');
+                NanoVgEngine.drawTextLine(g, font, "", 0, trimWidth(font, cl, tw - 14), tx + 7, ly, 0xFFAA88CC, false);
+                ly += 10;
             }
         }
-        String type = fe.props.getOrDefault("type", "item");
-        StringBuilder meta = new StringBuilder(type).append(" · stack ").append(fe.props.getOrDefault("stack_size", "64"));
-        if (!trimOrEmpty(fe.props.get("damage")).isEmpty()) meta.append(" · DMG ").append(fe.props.get("damage"));
-        if (parseIntSafe(fe.props.get("defense"), 0) > 0) meta.append(" · DEF ").append(fe.props.get("defense"));
-        g.drawString(font, trimWidth(font, meta.toString(), cardW - 16), cx + 8, cy + cardH - 14, MUTED, false);
+        String meta = fe.props.getOrDefault("type", "item") + " · stack " + fe.props.getOrDefault("stack_size", "64")
+                + (!trimOrEmpty(fe.props.get("damage")).isEmpty() ? " · DMG " + fe.props.get("damage") : "")
+                + (parseIntSafe(fe.props.get("defense"), 0) > 0 ? " · DEF " + fe.props.get("defense") : "");
+        g.drawString(font, trimWidth(font, meta, tw - 14), tx + 7, ty + th - 13, MUTED, false);
 
-        List<String> tags = new ArrayList<>();
-        tags.add("rarity:" + rarity);
-        String mdl = trimOrEmpty(fe.props.get("model"));
-        if (!mdl.isEmpty()) tags.add("3D:" + shortTail(mdl, 15));
-        if ("true".equalsIgnoreCase(fe.props.get("hold"))) tags.add("hold");
-        if ("true".equalsIgnoreCase(fe.props.get("glow"))) tags.add("glow");
-        drawTagStrip(g, font, x, y + h - 16, w, tags, FeatureKind.ITEM.color);
+        String tip = tr("Укажите model (.geo.json / .json) для 3D-превью или texture (.png)",
+                "Set model (.geo.json / .json) for 3D preview or texture (.png)");
+        g.drawString(font, trimWidth(font, tip, w - 12), x + 6, y + h - 13, 0xFF6B7C97, false);
     }
+
+    private static void draw3dPreviewToolbar(GuiGraphics g, Font font, int x, int y, int w, int mx, int my,
+                                             boolean hasAnim, boolean hasHitbox) {
+        int bx = x + 5;
+        int by = y + 4;
+        if (hasAnim) {
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 15, pvAnimPlaying ? "⏸" : "▶", "pv:play",
+                    tr("Пауза / воспроизведение анимации", "Play / Pause animation"), pvAnimPlaying, GREEN) + 3;
+        }
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 15, "↻", "pv:spin",
+                tr("Автовращение 3D-модели", "Auto-spin 3D preview"), pvAutoSpin, ACCENT) + 3;
+        if (hasHitbox) {
+            String hbLbl = tr("Хитбокс", "Hitbox");
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(hbLbl) + 8, 15, hbLbl, "pv:hitbox",
+                    tr("Показать / скрыть 3D-хитбокс", "Toggle 3D hitbox wireframe"), pvShowHitbox, GOLD) + 3;
+        }
+        addBtn(g, font, nonUiHits, mx, my, x + w - 23, by, 18, 15, "⟲", "pv:reset",
+                tr("Сбросить камеру", "Reset camera"), false, 0);
+    }
+
+    private static void drawClipChipsBar(GuiGraphics g, Font font, List<String> clips, String active,
+                                         int x, int y, int w, int mx, int my) {
+        int cx = x;
+        for (String cn : clips) {
+            String shortLbl = cn.contains(".") ? cn.substring(cn.lastIndexOf('.') + 1) : cn;
+            int cw = font.width(shortLbl) + 10;
+            if (cx + cw > x + w) break;
+            boolean sel = cn.equals(active);
+            cx = addBtn(g, font, nonUiHits, mx, my, cx, y, cw, 14, shortLbl, "pv:clip:" + cn,
+                    tr("Проиграть клип: ", "Play animation clip: ") + cn, sel, GOLD) + 3;
+        }
+    }
+
+    private static void renderEmbeddedGeo3d(GuiGraphics g, GeoModelData.GeoModel model,
+                                            @Nullable GeoModelData.AnimationClip clip, float timeSec,
+                                            ResourceLocation tex, @Nullable ResourceLocation glow,
+                                            float modelScale, @Nullable float[] hitbox,
+                                            int x, int y, int w, int h) {
+        float mh = Math.max(1.0f, model.visibleBoundsHeight * modelScale);
+        float baseScale = Math.min(w * 0.42f, (h * 0.64f) / Math.max(1.0f, mh * 0.72f)) * pvZoom;
+        float cx = x + w * 0.5f;
+        float footY = y + h * 0.80f;
+
+        PoseStack pose = g.pose();
+        pose.pushPose();
+        pose.translate(cx, footY, 220.0f);
+        pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
+        pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
+        pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
+
+        Lighting.setupForEntityInInventory();
+        RenderSystem.enableDepthTest();
+        pose.pushPose();
+        if (Math.abs(modelScale - 1.0f) > 0.005f) pose.scale(modelScale, modelScale, modelScale);
+        GeoModelData.MolangVars vars = new GeoModelData.MolangVars(timeSec, timeSec, 0f, 0f, 0f);
+        GeoRenderer.renderModel(model, clip, timeSec, vars, pose, g.bufferSource(),
+                tex, glow, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f, null);
+        pose.popPose();
+
+        if (pvShowHitbox && hitbox != null && hitbox.length == 6) {
+            VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
+            LevelRenderer.renderLineBox(pose, lines, -0.5, 0.0, -0.5, 0.5, 1.0, 0.5, 0.45f, 0.55f, 0.72f, 0.35f);
+            LevelRenderer.renderLineBox(pose, lines, hitbox[0], hitbox[1], hitbox[2], hitbox[3], hitbox[4], hitbox[5],
+                    1.0f, 0.78f, 0.22f, 0.95f);
+        }
+
+        g.flush();
+        pose.popPose();
+        Lighting.setupForFlatItems();
+        RenderSystem.disableDepthTest();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+    }
+
+    private static void renderEmbeddedMc3d(GuiGraphics g, JsonModel3d.ParsedMcModel mcModel,
+                                           @Nullable float[] hitbox, int x, int y, int w, int h) {
+        float baseScale = Math.min(w * 0.42f, (h * 0.62f) / Math.max(1.0f, mcModel.visibleBoundsHeight())) * pvZoom;
+        float cx = x + w * 0.5f;
+        float footY = y + h * 0.78f;
+
+        PoseStack pose = g.pose();
+        pose.pushPose();
+        pose.translate(cx, footY, 220.0f);
+        pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
+        pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
+        pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
+
+        Lighting.setupForEntityInInventory();
+        RenderSystem.enableDepthTest();
+        JsonModel3d.renderMcModel(mcModel, pose, g.bufferSource(), LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, null);
+        if (pvShowHitbox && hitbox != null && hitbox.length == 6) {
+            VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
+            LevelRenderer.renderLineBox(pose, lines, hitbox[0], hitbox[1], hitbox[2], hitbox[3], hitbox[4], hitbox[5],
+                    1.0f, 0.78f, 0.22f, 0.95f);
+        }
+        g.flush();
+        pose.popPose();
+        Lighting.setupForFlatItems();
+        RenderSystem.disableDepthTest();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+    }
+
+    private static void renderEmbeddedHitboxOnly3d(GuiGraphics g, float[] hitbox, int rgb, int x, int y, int w, int h) {
+        float span = Math.max(1.0f, Math.max(hitbox[4] - hitbox[1], hitbox[3] - hitbox[0]));
+        float baseScale = Math.min(w * 0.40f, (h * 0.62f) / span) * pvZoom;
+        float cx = x + w * 0.5f;
+        float footY = y + h * 0.80f;
+
+        PoseStack pose = g.pose();
+        pose.pushPose();
+        pose.translate(cx, footY, 220.0f);
+        pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
+        pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
+        pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
+
+        RenderSystem.enableDepthTest();
+        VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
+        // Опорный блок 1×1×1
+        LevelRenderer.renderLineBox(pose, lines, -0.5, 0.0, -0.5, 0.5, 1.0, 0.5, 0.45f, 0.55f, 0.75f, 0.35f);
+        float r = ((rgb >> 16) & 0xFF) / 255f;
+        float gr = ((rgb >> 8) & 0xFF) / 255f;
+        float b = (rgb & 0xFF) / 255f;
+        LevelRenderer.renderLineBox(pose, lines, hitbox[0], hitbox[1], hitbox[2], hitbox[3], hitbox[4], hitbox[5], r, gr, b, 1.0f);
+        g.flush();
+        pose.popPose();
+        RenderSystem.disableDepthTest();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+    }
+
+    @Nullable
+    private static GeoModelData.AnimationFile resolveEntityOrItemAnims(String animSpec, String modelSpec) {
+        if (animSpec != null && !animSpec.isBlank()) {
+            GeoModelData.AnimationFile f = GeoRenderer.resolveAnimations(animSpec);
+            if (f != null) return f;
+        }
+        if (modelSpec != null && !modelSpec.isBlank()) {
+            return GeoRenderer.resolveAnimations(modelSpec);
+        }
+        return null;
+    }
+
+    @Nullable
+    private static GeoModelData.AnimationClip pickPreviewClip(@Nullable GeoModelData.AnimationFile file,
+                                                              List<String> clips, String preferred) {
+        if (file == null || clips.isEmpty()) return null;
+        if (!pvActiveClip.isEmpty() && file.clips().containsKey(pvActiveClip)) {
+            return file.clips().get(pvActiveClip);
+        }
+        if (preferred != null && !preferred.isBlank()) {
+            GeoModelData.AnimationClip exact = file.find(preferred);
+            if (exact != null) {
+                pvActiveClip = exact.name();
+                return exact;
+            }
+        }
+        pvActiveClip = clips.get(0);
+        return file.clips().get(pvActiveClip);
+    }
+
+    private static float[] parseBlockHitbox(@Nullable String raw, String shape) {
+        if (raw != null && !raw.isBlank() && !"auto".equalsIgnoreCase(raw.strip())) {
+            String[] p = raw.strip().replace(',', ' ').split("\\s+");
+            if (p.length == 6) {
+                try {
+                    float x1 = Float.parseFloat(p[0]) / 16f - 0.5f;
+                    float y1 = Float.parseFloat(p[1]) / 16f;
+                    float z1 = Float.parseFloat(p[2]) / 16f - 0.5f;
+                    float x2 = Float.parseFloat(p[3]) / 16f - 0.5f;
+                    float y2 = Float.parseFloat(p[4]) / 16f;
+                    float z2 = Float.parseFloat(p[5]) / 16f - 0.5f;
+                    return new float[]{Math.min(x1, x2), Math.min(y1, y2), Math.min(z1, z2),
+                            Math.max(x1, x2), Math.max(y1, y2), Math.max(z1, z2)};
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return switch (shape == null ? "cube" : shape.toLowerCase(Locale.ROOT)) {
+            case "slab" -> new float[]{-0.5f, 0f, -0.5f, 0.5f, 0.5f, 0.5f};
+            case "vertical_slab" -> new float[]{-0.5f, 0f, -0.5f, 0.0f, 1.0f, 0.5f};
+            case "pane" -> new float[]{-0.0625f, 0f, -0.5f, 0.0625f, 1.0f, 0.5f};
+            default -> new float[]{-0.5f, 0f, -0.5f, 0.5f, 1.0f, 0.5f};
+        };
+    }
+
+    // =========================================================================
+    // 8. ИНСПЕКТОР СВОЙСТВ + ВЫПАДАЮЩИЕ SELECT-МЕНЮ + АВТОДОПОЛНЕНИЕ РЕСУРСОВ
+    // =========================================================================
 
     private static void renderPropertyInspector(GuiGraphics g, Font font, FeatureEntry fe,
                                                 int x, int y, int w, int h, int mx, int my) {
@@ -2297,19 +2573,15 @@ public final class StudioUniversalEditor {
         g.drawString(font, trimWidth(font, hdr, w - 16), x + 10, y + 8, GOLD, false);
         g.fill(x + 6, y + 21, x + w - 6, y + 22, EDGE);
 
-        int viewX = x + 6;
-        int viewY = y + 25;
-        int viewW = w - 16;
-        int viewH = Math.max(20, h - 30);
-
+        int viewX = x + 6, viewY = y + 25, viewW = w - 16, viewH = Math.max(20, h - 30);
         List<PropSpec> specs = propSpecsFor(fe.kind);
         g.enableScissor(viewX, viewY, viewX + viewW, viewY + viewH);
 
         int cy = viewY - propScroll;
         String lastSec = "";
-        int labelW = Math.min(114, Math.max(76, viewW / 3 + 8));
+        int labelW = Math.min(118, Math.max(78, viewW / 3 + 12));
         int ctrlX = viewX + labelW + 4;
-        int ctrlW = Math.max(60, viewW - labelW - 6);
+        int ctrlW = Math.max(64, viewW - labelW - 6);
 
         for (PropSpec sp : specs) {
             String sec = ru ? sp.sectionRu : sp.sectionEn;
@@ -2321,126 +2593,260 @@ public final class StudioUniversalEditor {
                 }
                 cy += 17;
             }
-
             int rowH = 18;
             boolean vis = cy + rowH >= viewY && cy <= viewY + viewH;
             if (vis) {
-                String lbl = ru ? sp.ru : sp.en;
-                g.drawString(font, trimWidth(font, lbl, labelW - 2), viewX + 2, cy + 5, TEXT, false);
+                boolean inViewY = my >= viewY && my < viewY + viewH;
+                int hitY1 = Math.max(viewY, cy + 1);
+                int hitY2 = Math.min(viewY + viewH, cy + 17);
+                int hitH = Math.max(0, hitY2 - hitY1);
+                g.drawString(font, trimWidth(font, ru ? sp.ru : sp.en, labelW - 2), viewX + 2, cy + 5, TEXT, false);
                 String val = fe.props.getOrDefault(sp.key, sp.defaultVal == null ? "" : sp.defaultVal);
 
                 switch (sp.type) {
                     case BOOL -> {
                         boolean on = "true".equalsIgnoreCase(val);
-                        boolean hot = mx >= ctrlX && mx < ctrlX + 54 && my >= cy + 1 && my < cy + 17;
-                        int bg = on ? (hot ? 0xFF2B6E52 : 0xFF1F543E) : (hot ? ROW_HOT : ROW_BG);
-                        int brd = on ? GREEN : EDGE;
-                        NanoVgEngine.nvgFillRoundedSolid(g, ctrlX, cy + 1, 54, 16, 4.0f, bg);
-                        NanoVgEngine.nvgStrokeRoundedRect(g, ctrlX, cy + 1, 54, 16, 4.0f, 1.0f, brd, brd);
+                        boolean hot = inViewY && mx >= ctrlX && mx < ctrlX + 56 && my >= cy + 1 && my < cy + 17;
+                        NanoVgEngine.nvgFillRoundedSolid(g, ctrlX, cy + 1, 56, 16, 4.0f,
+                                on ? (hot ? 0xFF2B6E52 : 0xFF1F543E) : (hot ? ROW_HOT : ROW_BG));
+                        NanoVgEngine.nvgStrokeRoundedRect(g, ctrlX, cy + 1, 56, 16, 4.0f, 1.0f, on ? GREEN : EDGE, on ? GREEN : EDGE);
                         String txt = on ? tr("ВКЛ", "ON") : tr("ВЫКЛ", "OFF");
-                        g.drawString(font, txt, ctrlX + (54 - font.width(txt)) / 2, cy + 5, on ? GREEN : MUTED, false);
-                        nonUiHits.add(new HitRect(ctrlX, cy + 1, 54, 16, "prop_bool:" + sp.key, null));
+                        g.drawString(font, txt, ctrlX + (56 - font.width(txt)) / 2, cy + 5, on ? GREEN : MUTED, false);
+                        if (hitH > 0) nonUiHits.add(new HitRect(ctrlX, hitY1, 56, hitH, "prop_bool:" + sp.key, null));
                     }
-                    case CYCLE -> {
-                        boolean hot = mx >= ctrlX && mx < ctrlX + ctrlW && my >= cy + 1 && my < cy + 17;
-                        NanoVgEngine.nvgFillRoundedSolid(g, ctrlX, cy + 1, ctrlW, 16, 4.0f, hot ? ROW_HOT : ROW_BG);
-                        NanoVgEngine.nvgStrokeRoundedRect(g, ctrlX, cy + 1, ctrlW, 16, 4.0f, 1.0f, hot ? ACCENT : EDGE, hot ? ACCENT : EDGE);
-                        g.drawString(font, trimWidth(font, val, ctrlW - 18), ctrlX + 5, cy + 5, GOLD, false);
-                        g.drawString(font, "▸", ctrlX + ctrlW - 10, cy + 5, MUTED, false);
-                        nonUiHits.add(new HitRect(ctrlX, cy + 1, ctrlW, 16, "prop_cycle:" + sp.key,
-                                tr("Нажмите для переключения значения", "Click to cycle option")));
+                    case SELECT -> {
+                        boolean open = sp.key.equals(selectPopupKey);
+                        boolean hot = inViewY && mx >= ctrlX && mx < ctrlX + ctrlW && my >= cy + 1 && my < cy + 17;
+                        NanoVgEngine.nvgFillRoundedSolid(g, ctrlX, cy + 1, ctrlW, 16, 4.0f,
+                                open ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
+                        NanoVgEngine.nvgStrokeRoundedRect(g, ctrlX, cy + 1, ctrlW, 16, 4.0f, 1.0f,
+                                open ? GOLD : (hot ? ACCENT : EDGE), open ? GOLD : (hot ? ACCENT : EDGE));
+                        g.drawString(font, trimWidth(font, val, ctrlW - 18), ctrlX + 5, cy + 5, open ? GOLD : TEXT, false);
+                        g.drawString(font, open ? "▴" : "▾", ctrlX + ctrlW - 10, cy + 5, open ? GOLD : MUTED, false);
+                        if (hitH > 0) nonUiHits.add(new HitRect(ctrlX, hitY1, ctrlW, hitH,
+                                "prop_select:" + sp.key + ":" + ctrlX + ":" + (cy + 18) + ":" + ctrlW,
+                                tr("Открыть список вариантов", "Open select menu")));
                     }
                     case TEXT, COLOR -> {
-                        int fx = ctrlX;
-                        int fw = ctrlW;
+                        int fx = ctrlX, fw = ctrlW;
                         if (sp.type == PropType.COLOR) {
                             int swCol = parseHexArgb(val, 0);
                             NanoVgEngine.nvgFillRoundedSolid(g, ctrlX, cy + 2, 14, 14, 3.0f, swCol != 0 ? swCol : 0xFF1E293B);
                             NanoVgEngine.nvgStrokeRoundedRect(g, ctrlX, cy + 2, 14, 14, 3.0f, 1.0f, EDGE_HOT, EDGE_HOT);
-                            fx += 17;
-                            fw = Math.max(40, fw - 17);
+                            fx += 17; fw = Math.max(40, fw - 17);
+                        }
+                        // Кнопки - / + прямо для near_fade (радиус затемнения при подходе)
+                        if ("near_fade".equals(sp.key) && fw >= 64) {
+                            int effMy = inViewY ? my : -9999;
+                            addBtn(g, font, nonUiHits, mx, effMy, fx, cy + 1, 14, 16, "-", "step:near_fade:-1",
+                                    tr("Уменьшить радиус затемнения (-1)", "Decrease fade radius (-1)"), false, 0);
+                            addBtn(g, font, nonUiHits, mx, effMy, fx + fw - 14, cy + 1, 14, 16, "+", "step:near_fade:1",
+                                    tr("Увеличить радиус затемнения (+1)", "Increase fade radius (+1)"), false, 0);
+                            fx += 16; fw -= 32;
                         }
                         boolean foc = sp.key.equals(focusedPropKey);
                         if (foc) {
                             propField.render(g, font, fx, cy + 1, fw, 16, true, sp.placeholder,
                                     0xFF0E1522, ACCENT, TEXT, MUTED);
+                            acX = fx;
+                            acY = cy + 18;
+                            acW = Math.max(150, fw);
                         } else {
-                            boolean hot = mx >= fx && mx < fx + fw && my >= cy + 1 && my < cy + 17;
+                            boolean hot = inViewY && mx >= fx && mx < fx + fw && my >= cy + 1 && my < cy + 17;
                             g.fill(fx, cy + 1, fx + fw, cy + 17, hot ? 0xFF162033 : 0xFF101826);
                             borderRect(g, fx, cy + 1, fw, 16, hot ? EDGE_HOT : EDGE);
                             String show = val.isEmpty() ? sp.placeholder : val;
                             g.drawString(font, trimWidth(font, show, fw - 8), fx + 4, cy + 5,
                                     val.isEmpty() ? MUTED : TEXT, false);
                         }
-                        nonUiFieldHits.add(new HitRect(fx, cy + 1, fw, 16, sp.key, null));
+                        if (hitH > 0) nonUiFieldHits.add(new HitRect(fx, hitY1, fw, hitH, sp.key, null));
                     }
                 }
             }
             cy += rowH + 2;
         }
-
         g.disableScissor();
+
         int totalContentH = (cy + propScroll) - viewY + 8;
         propMaxScroll = Math.max(0, totalContentH - viewH);
         propScroll = Math.max(0, Math.min(propScroll, propMaxScroll));
         drawScrollbar(g, x + w - 7, viewY, viewH, propScroll, propMaxScroll, viewH);
     }
 
+    private static void renderSelectPopup(GuiGraphics g, Font font, FeatureEntry fe, int mx, int my) {
+        selectHits.clear();
+        PropSpec sp = findPropSpec(fe.kind, selectPopupKey);
+        if (sp == null || sp.options == null || sp.options.length == 0) {
+            selectPopupKey = null;
+            return;
+        }
+        String curVal = fe.props.getOrDefault(sp.key, sp.defaultVal == null ? "" : sp.defaultVal);
+        int vis = Math.min(9, sp.options.length);
+        selectMaxScroll = Math.max(0, sp.options.length - vis);
+        selectScroll = Math.max(0, Math.min(selectScroll, selectMaxScroll));
+
+        int dw = Math.max(120, selectW);
+        int dh = vis * 15 + 6;
+        int dx = Math.max(lastAreaX + 4, Math.min(selectX, lastAreaX + lastAreaW - dw - 4));
+        int dy = Math.max(lastAreaY + TOP_BAR_H + 2, Math.min(selectY, lastAreaY + lastAreaH - dh - 4));
+
+        NanoVgEngine.nvgFillRoundedSolid(g, dx + 2, dy + 2, dw, dh, 5.0f, 0x88000000);
+        NanoVgEngine.nvgFillRoundedSolid(g, dx, dy, dw, dh, 5.0f, 0xFA101725);
+        NanoVgEngine.nvgStrokeRoundedRect(g, dx, dy, dw, dh, 5.0f, 1.0f, GOLD, GOLD);
+
+        for (int i = 0; i < vis; i++) {
+            String opt = sp.options[selectScroll + i];
+            int iy = dy + 3 + i * 15;
+            boolean sel = opt.equalsIgnoreCase(curVal);
+            boolean hot = mx >= dx + 2 && mx < dx + dw - 2 && my >= iy && my < iy + 15;
+            if (sel || hot) {
+                NanoVgEngine.nvgFillRoundedSolid(g, dx + 2, iy, dw - 4, 15, 3.0f, sel ? ROW_SEL : ROW_HOT);
+            }
+            if (sel) g.drawString(font, "✓", dx + 6, iy + 3, GREEN, false);
+            g.drawString(font, trimWidth(font, opt, dw - 22), dx + 17, iy + 3, sel ? GOLD : (hot ? 0xFFFFFFFF : TEXT), false);
+            selectHits.add(new HitRect(dx + 2, iy, dw - 4, 15, "pick_sel:" + opt, null));
+        }
+        if (selectMaxScroll > 0) {
+            drawScrollbar(g, dx + dw - 4, dy + 3, dh - 6, selectScroll, selectMaxScroll, vis);
+        }
+    }
+
+    private static void renderAutocompletePopup(GuiGraphics g, Font font, int mx, int my) {
+        acHits.clear();
+        if (acItems.isEmpty()) return;
+        int vis = Math.min(8, acItems.size());
+        int dw = Math.max(175, Math.min(290, acW + 40));
+        int dh = vis * 15 + 6;
+        int dx = Math.max(lastAreaX + 4, Math.min(acX, lastAreaX + lastAreaW - dw - 4));
+        int dy = acY;
+        if (dy + dh > lastAreaY + lastAreaH - 4) dy = Math.max(lastAreaY + TOP_BAR_H + 2, acY - dh - 19);
+
+        NanoVgEngine.nvgFillRoundedSolid(g, dx + 2, dy + 2, dw, dh, 5.0f, 0x88000000);
+        NanoVgEngine.nvgFillRoundedSolid(g, dx, dy, dw, dh, 5.0f, 0xFA0E1523);
+        NanoVgEngine.nvgStrokeRoundedRect(g, dx, dy, dw, dh, 5.0f, 1.0f, ACCENT, ACCENT);
+
+        for (int i = 0; i < vis; i++) {
+            ClientResourceCatalog.Entry e = acItems.get(i);
+            int iy = dy + 3 + i * 15;
+            boolean sel = i == acSelectedIdx;
+            boolean hot = mx >= dx + 2 && mx < dx + dw - 2 && my >= iy && my < iy + 15;
+            if (sel || hot) {
+                NanoVgEngine.nvgFillRoundedSolid(g, dx + 2, iy, dw - 4, 15, 3.0f, sel ? ROW_SEL : ROW_HOT);
+            }
+            int tagW = font.width(e.tag()) + 8;
+            g.drawString(font, e.tag(), dx + dw - tagW - 2, iy + 3, MUTED, false);
+            g.drawString(font, trimWidth(font, e.id(), dw - tagW - 12), dx + 6, iy + 3, sel ? GOLD : TEXT, false);
+            acHits.add(new HitRect(dx + 2, iy, dw - 4, 15, "pick_ac:" + i, null));
+        }
+    }
+
+    private static void refreshPropAutocomplete(FeatureEntry fe, String key, String value) {
+        if (fe == null || key == null) {
+            acItems = List.of();
+            acSelectedIdx = 0;
+            return;
+        }
+        String q = value == null ? "" : value.strip().toLowerCase(Locale.ROOT);
+        List<ClientResourceCatalog.Entry> out = new ArrayList<>();
+
+        // 1. Клипы из активного .animation.json для полей имён анимаций!
+        if (key.equals("idle_animation") || key.equals("walk_animation") || key.equals("attack_animation")
+                || key.equals("death_animation") || key.equals("spawn_animation")
+                || key.equals("hold_geo_animation") || key.equals("release_geo_animation")) {
+            GeoModelData.AnimationFile af = resolveEntityOrItemAnims(fe.props.get("animation"), fe.props.get("model"));
+            if (af != null) {
+                for (String clip : af.clips().keySet()) {
+                    if (q.isEmpty() || clip.toLowerCase(Locale.ROOT).contains(q)) {
+                        out.add(new ClientResourceCatalog.Entry(clip, "clip", ClientResourceCatalog.Kind.GEO_ANIM_FILE));
+                        if (out.size() >= 8) break;
+                    }
+                }
+            }
+            acItems = out;
+            acSelectedIdx = 0;
+            return;
+        }
+
+        // 2. Позиция / поворот пресеты
+        if ("at".equals(key)) {
+            String[] presets = {
+                    "location of player",
+                    "location of player ~~ vector(0, 1.5, 0)",
+                    "in front of player distance 2",
+                    "player",
+                    "0 64 0"
+            };
+            for (String p : presets) {
+                if (q.isEmpty() || p.toLowerCase(Locale.ROOT).contains(q)) {
+                    out.add(new ClientResourceCatalog.Entry(p, "pos", ClientResourceCatalog.Kind.ALL));
+                }
+            }
+            acItems = out;
+            acSelectedIdx = 0;
+            return;
+        }
+        if ("facing".equals(key)) {
+            for (String p : new String[]{"player", "north", "south", "east", "west"}) {
+                if (q.isEmpty() || p.contains(q)) {
+                    out.add(new ClientResourceCatalog.Entry(p, "dir", ClientResourceCatalog.Kind.ALL));
+                }
+            }
+            acItems = out;
+            acSelectedIdx = 0;
+            return;
+        }
+
+        // 3. Ресурсы из ClientResourceCatalog
+        ClientResourceCatalog.Kind kind = switch (key) {
+            case "model" -> ClientResourceCatalog.Kind.MODEL_FILE;
+            case "animation" -> ClientResourceCatalog.Kind.GEO_ANIM_FILE;
+            case "texture" -> ClientResourceCatalog.Kind.TEXTURE;
+            case "skin", "glow", "cape", "layer" -> ClientResourceCatalog.Kind.SKIN_SOURCE;
+            case "font" -> ClientResourceCatalog.Kind.FONT;
+            case "icon" -> ClientResourceCatalog.Kind.WAYPOINT_ICON;
+            case "return_item" -> ClientResourceCatalog.Kind.ITEM;
+            case "spawn_entity" -> ClientResourceCatalog.Kind.GEO_OR_ENTITY;
+            case "hold_player_animation", "release_player_animation" -> ClientResourceCatalog.Kind.ANIMATION;
+            default -> null;
+        };
+        if (kind != null) {
+            acItems = ClientResourceCatalog.suggest(value, kind, 8);
+            acSelectedIdx = 0;
+        } else {
+            acItems = List.of();
+            acSelectedIdx = 0;
+        }
+    }
+
     // =========================================================================
-    // 7. ОТДЕЛЬНОЕ ОКНО ВЫБОРА ФИЧ (FEATURE BROWSER: АЛФАВИТ / КАТЕГОРИИ / ★ ИЗБРАННОЕ)
+    // 9. ОДНОПАНЕЛЬНОЕ ОКНО ВЫБОРА ФИЧ (РАСКРЫВАЕМЫЕ КАТЕГОРИИ + ПОИСК + ★ ИЗБРАННОЕ)
     // =========================================================================
 
-    private static void renderFeatureBrowser(GuiGraphics g, Font font, ScriptDocument doc,
-                                             int x, int y, int w, int h, int mx, int my) {
+    private static void renderFeatureBrowser(GuiGraphics g, Font font, int x, int y, int w, int h, int mx, int my) {
         browserHits.clear();
-        // Затемнение фона под модальным окном
         g.fill(x, y, x + w, y + h, 0x99060910);
 
-        brW = Math.max(360, Math.min(w - 24, 650));
-        brH = Math.max(240, Math.min(h - 24, 410));
+        brW = Math.max(300, Math.min(w - 24, 430));
+        brH = Math.max(240, Math.min(h - 24, 420));
         brX = x + (w - brW) / 2;
         brY = y + (h - brH) / 2;
 
-        // Тень и карточка окна
         NanoVgEngine.nvgFillRoundedSolid(g, brX + 4, brY + 5, brW, brH, 9.0f, 0x88000000);
         NanoVgEngine.nvgFillRoundedGradient(g, brX, brY, brW, brH, 8.0f, 0xFC141C2B, 0xFC0F1522, false);
         NanoVgEngine.nvgStrokeRoundedRect(g, brX, brY, brW, brH, 8.0f, 1.2f, EDGE_HOT, EDGE_HOT);
 
         boolean ru = isRu();
-        boolean byCat = ClientUiSettings.editorSortByCategory();
-        Set<String> favs = ClientUiSettings.editorFavorites();
-
-        // Шапка окна
         NanoVgEngine.nvgFillRoundedSolid(g, brX + 1, brY + 1, brW - 2, 26, 7.0f, PANEL_HDR);
         g.fill(brX + 1, brY + 26, brX + brW - 1, brY + 27, EDGE);
-        String title = tr("❖ Выбор фич скрипта", "❖ Script Feature Browser");
-        g.drawString(font, title, brX + 10, brY + 9, GOLD, false);
-
-        // Переключатель сортировки: [А–Я / A–Z (по умолчанию)] [Категории]
-        int closeX = brX + brW - 24;
-        addBtn(g, font, browserHits, mx, my, closeX, brY + 5, 18, 16, "✕", "br:close",
+        g.drawString(font, tr("❖ Фичи скрипта (" + features.size() + ")", "❖ Script Features (" + features.size() + ")"),
+                brX + 10, brY + 9, GOLD, false);
+        addBtn(g, font, browserHits, mx, my, brX + brW - 24, brY + 5, 18, 16, "✕", "br:close",
                 tr("Закрыть окно (Esc)", "Close window (Esc)"), false, RED);
 
-        String catLbl = tr("Категории", "Categories");
-        int catW = font.width(catLbl) + 12;
-        int catX = closeX - catW - 6;
-        addBtn(g, font, browserHits, mx, my, catX, brY + 5, catW, 16, catLbl, "br:sort_cat",
-                tr("Группировать по категориям (Интерфейс / Мир / Контент)", "Group by category (Interface / World / Content)"),
-                byCat, ACCENT);
-
-        String azLbl = tr("А–Я", "A–Z");
-        int azW = font.width(azLbl) + 12;
-        int azX = catX - azW - 3;
-        addBtn(g, font, browserHits, mx, my, azX, brY + 5, azW, 16, azLbl, "br:sort_az",
-                tr("Сортировка по алфавиту (по умолчанию)", "Sort alphabetically (default)"),
-                !byCat, ACCENT);
-
-        // Строка поиска
-        int searchY = brY + 32;
-        int searchX = brX + 10;
-        int searchW = brW - 20;
+        // Сквозной поиск по ВСЕМ категориям и фичам
+        int searchY = brY + 32, searchX = brX + 10, searchW = brW - 20;
         browserSearchField.render(g, font, searchX, searchY, searchW, 18, browserSearchFocused,
-                tr("Поиск фич по имени, типу или ID...", "Search features by name, type or ID..."),
+                tr("Поиск по всем категориям и фичам...", "Search across all categories & features..."),
                 0xFF0C121D, browserSearchFocused ? ACCENT : EDGE, TEXT, MUTED);
         browserHits.add(new HitRect(searchX, searchY, searchW, 18, "br:search", null));
         if (!browserSearchField.value().isEmpty()) {
@@ -2448,244 +2854,125 @@ public final class StudioUniversalEditor {
                     tr("Очистить поиск", "Clear search"), false, 0);
         }
 
-        // Две колонки внутри окна: слева — Типы фич (+ Избранное сверху + [+]), справа — Фичи в скрипте (+ Избранное сверху)
-        int colsY = searchY + 24;
-        int colsH = Math.max(80, brY + brH - colsY - 10);
-        brLeftX = brX + 10;
-        brLeftY = colsY;
-        brLeftW = Math.min(226, Math.max(175, (int) (brW * 0.36f)));
-        brLeftH = colsH;
+        // Единая панель со списком: сверху ★ Избранные фичи, ниже раскрываемые категории
+        brListX = brX + 10;
+        brListY = searchY + 24;
+        brListW = brW - 20;
+        brListH = Math.max(80, brY + brH - brListY - 10);
 
-        brRightX = brLeftX + brLeftW + 8;
-        brRightY = colsY;
-        brRightW = Math.max(150, brX + brW - brRightX - 10);
-        brRightH = colsH;
+        NanoVgEngine.nvgFillRoundedSolid(g, brListX, brListY, brListW, brListH, 6.0f, 0xEE0D1420);
+        NanoVgEngine.nvgStrokeRoundedRect(g, brListX, brListY, brListW, brListH, 6.0f, 1.0f, EDGE, EDGE);
 
-        // Подложки левой и правой панелей
-        NanoVgEngine.nvgFillRoundedSolid(g, brLeftX, brLeftY, brLeftW, brLeftH, 6.0f, 0xEE0E1522);
-        NanoVgEngine.nvgStrokeRoundedRect(g, brLeftX, brLeftY, brLeftW, brLeftH, 6.0f, 1.0f, EDGE, EDGE);
-        NanoVgEngine.nvgFillRoundedSolid(g, brRightX, brRightY, brRightW, brRightH, 6.0f, 0xEE0E1522);
-        NanoVgEngine.nvgStrokeRoundedRect(g, brRightX, brRightY, brRightW, brRightH, 6.0f, 1.0f, EDGE, EDGE);
-
-        renderBrowserLeftTypes(g, font, ru, byCat, favs, mx, my);
-        renderBrowserRightFeatures(g, font, ru, byCat, favs, mx, my);
-    }
-
-    private static void renderBrowserLeftTypes(GuiGraphics g, Font font, boolean ru, boolean byCat,
-                                               Set<String> favs, int mx, int my) {
-        g.drawString(font, tr("Типы фич (+ создать)", "Feature Types (+ create)"), brLeftX + 8, brLeftY + 6, MUTED, false);
-        g.fill(brLeftX + 6, brLeftY + 18, brLeftX + brLeftW - 6, brLeftY + 19, EDGE);
-
-        int vx = brLeftX + 4;
-        int vy = brLeftY + 22;
-        int vw = brLeftW - 12;
-        int vh = Math.max(20, brLeftH - 26);
-
-        // Подсчёт количества каждого типа в текущем скрипте
-        int[] counts = new int[FeatureKind.values().length];
-        for (FeatureEntry fe : features) {
-            counts[fe.kind.ordinal()]++;
-        }
-
-        List<List<FeatureKind>> parts = partitionKinds(byCat, favs, ru);
-        List<FeatureKind> favKinds = parts.get(0);
-        List<FeatureKind> otherKinds = parts.get(1);
+        int vx = brListX + 5, vy = brListY + 5, vw = brListW - 14, vh = brListH - 10;
+        List<BrowserRow> rows = buildBrowserRows(features, ClientUiSettings.editorFavorites(),
+                expandedKinds, browserSearchField.value());
 
         g.enableScissor(vx, vy, vx + vw, vy + vh);
-        int cy = vy - browserLeftScroll;
+        int cy = vy - browserScroll;
 
-        // 1. ОТДЕЛЬНАЯ СЕКЦИЯ «★ ИЗБРАННОЕ» ВЫШЕ ВСЕХ!
-        if (!favKinds.isEmpty()) {
-            if (cy + 14 >= vy && cy <= vy + vh) {
-                g.drawString(font, tr("★ ИЗБРАННОЕ", "★ FAVORITES"), vx + 4, cy + 2, GOLD, false);
-                g.fill(vx + 4, cy + 12, vx + vw - 2, cy + 13, 0x55F0B85B);
-            }
-            cy += 15;
-            for (FeatureKind k : favKinds) {
-                cy = drawBrowserTypeRow(g, font, k, counts[k.ordinal()], true, ru, vx, cy, vw, vy, vh, mx, my);
-            }
-            cy += 4;
-        }
-
-        // Строка «Все фичи» (сброс фильтра типа)
-        {
-            int rh = 19;
-            if (cy + rh >= vy && cy <= vy + vh) {
-                boolean sel = browserFilterKind == null;
-                boolean hot = mx >= vx && mx < vx + vw && my >= cy && my < cy + rh;
-                NanoVgEngine.nvgFillRoundedSolid(g, vx, cy, vw, rh, 4.0f, sel ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
-                if (sel) g.fill(vx, cy + 2, vx + 2, cy + rh - 2, ACCENT);
-                String allLbl = tr("Все фичи", "All Features") + " (" + features.size() + ")";
-                g.drawString(font, trimWidth(font, allLbl, vw - 12), vx + 6, cy + 6, sel ? GOLD : TEXT, false);
-                browserHits.add(new HitRect(vx, cy, vw, rh, "br:filter_all", null));
-            }
-            cy += rh + 4;
-        }
-
-        // 2. Все остальные типы (по алфавиту или с заголовками категорий)
-        FeatureCategory lastCat = null;
-        for (FeatureKind k : otherKinds) {
-            if (byCat && k.category != lastCat) {
-                lastCat = k.category;
-                if (cy + 14 >= vy && cy <= vy + vh) {
-                    g.drawString(font, lastCat.label(ru).toUpperCase(Locale.ROOT), vx + 4, cy + 2, lastCat.color, false);
-                    g.fill(vx + 4, cy + 12, vx + vw - 2, cy + 13, (lastCat.color & 0x00FFFFFF) | 0x44000000);
-                }
-                cy += 15;
-            }
-            cy = drawBrowserTypeRow(g, font, k, counts[k.ordinal()], false, ru, vx, cy, vw, vy, vh, mx, my);
-        }
-
-        g.disableScissor();
-        int totalH = (cy + browserLeftScroll) - vy + 6;
-        browserLeftMaxScroll = Math.max(0, totalH - vh);
-        browserLeftScroll = Math.max(0, Math.min(browserLeftScroll, browserLeftMaxScroll));
-        drawScrollbar(g, brLeftX + brLeftW - 6, vy, vh, browserLeftScroll, browserLeftMaxScroll, vh);
-    }
-
-    private static int drawBrowserTypeRow(GuiGraphics g, Font font, FeatureKind k, int count, boolean isFav,
-                                          boolean ru, int x, int y, int w, int vy, int vh, int mx, int my) {
-        int rh = 20;
-        if (y + rh >= vy && y <= vy + vh) {
-            boolean sel = browserFilterKind == k;
-            boolean hot = mx >= x && mx < x + w && my >= y && my < y + rh;
-            NanoVgEngine.nvgFillRoundedSolid(g, x, y, w, rh, 4.0f, sel ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
-            if (sel) g.fill(x, y + 2, x + 2, y + rh - 2, k.color);
-
-            // Звезда избранного слева
-            int starX = x + 3;
-            boolean starHot = mx >= starX && mx < starX + 14 && my >= y + 2 && my < y + rh - 2;
-            g.drawString(font, isFav ? "★" : "☆", starX + 2, y + 6,
-                    isFav ? GOLD : (starHot ? GOLD : MUTED), false);
-            browserHits.add(new HitRect(starX, y + 1, 14, rh - 2, "br:fav_type:" + k.key,
-                    tr("В избранное клиента (всегда сверху)", "Toggle client favorite (pinned on top)")));
-
-            // Цветной бейдж типа
-            drawKindBadge(g, font, k, x + 19, y + 3);
-
-            // Кнопка [+] создания нового экземпляра справа
-            int plusX = x + w - 18;
-            boolean plusHot = mx >= plusX && mx < plusX + 16 && my >= y + 2 && my < y + rh - 2;
-            NanoVgEngine.nvgFillRoundedSolid(g, plusX, y + 2, 16, rh - 4, 3.0f, plusHot ? 0xFF23523D : 0xFF182433);
-            g.drawString(font, "+", plusX + 5, y + 6, GREEN, false);
-            browserHits.add(new HitRect(plusX, y + 2, 16, rh - 4, "br:create:" + k.key,
-                    tr("Создать: ", "Create: ") + k.label(ru)));
-
-            // Название + счётчик
-            String cntStr = count > 0 ? " (" + count + ")" : "";
-            int labelMaxW = Math.max(24, plusX - (x + 51) - 4);
-            g.drawString(font, trimWidth(font, k.label(ru) + cntStr, labelMaxW),
-                    x + 51, y + 6, sel ? GOLD : (isFav ? 0xFFFCE7B2 : TEXT), false);
-            browserHits.add(new HitRect(x + 18, y, Math.max(10, plusX - (x + 18)), rh, "br:filter:" + k.key,
-                    tr("Фильтр по типу: ", "Filter by type: ") + k.label(ru)));
-        }
-        return y + rh + 3;
-    }
-
-    private static void renderBrowserRightFeatures(GuiGraphics g, Font font, boolean ru, boolean byCat,
-                                                   Set<String> favs, int mx, int my) {
-        String hdr = browserFilterKind == null
-                ? tr("В текущем скрипте (" + features.size() + ")", "In Current Script (" + features.size() + ")")
-                : (browserFilterKind.label(ru) + " " + tr("в скрипте", "in script"));
-        g.drawString(font, trimWidth(font, hdr, brRightW - 16), brRightX + 8, brRightY + 6, MUTED, false);
-        g.fill(brRightX + 6, brRightY + 18, brRightX + brRightW - 6, brRightY + 19, EDGE);
-
-        int vx = brRightX + 4;
-        int vy = brRightY + 22;
-        int vw = brRightW - 12;
-        int vh = Math.max(20, brRightH - 26);
-
-        List<List<FeatureEntry>> parts = partitionEntries(features, byCat, favs, browserFilterKind, browserSearchField.value());
-        List<FeatureEntry> favEntries = parts.get(0);
-        List<FeatureEntry> otherEntries = parts.get(1);
-
-        g.enableScissor(vx, vy, vx + vw, vy + vh);
-        int cy = vy - browserRightScroll;
-
-        if (favEntries.isEmpty() && otherEntries.isEmpty()) {
-            String emptyMsg = features.isEmpty()
-                    ? tr("В скрипте пока нет фич.", "No features in this script yet.")
-                    : tr("Ничего не найдено по фильтру.", "No features match this filter.");
-            g.drawString(font, emptyMsg, vx + 8, cy + 12, MUTED, false);
-            String hint = tr("Нажмите [+] слева, чтобы создать новую фичу.",
-                    "Click [+] on the left to create a new feature.");
-            g.drawString(font, trimWidth(font, hint, vw - 14), vx + 8, cy + 28, ACCENT, false);
-            cy += 48;
+        if (rows.isEmpty()) {
+            g.drawString(font, tr("Ничего не найдено.", "Nothing found."), vx + 8, cy + 10, MUTED, false);
+            cy += 28;
         } else {
-            // 1. ОТДЕЛЬНАЯ СЕКЦИЯ «★ ИЗБРАННОЕ» ВЫШЕ ВСЕХ ФИЧ СКРИПТА!
-            if (!favEntries.isEmpty()) {
-                if (cy + 14 >= vy && cy <= vy + vh) {
-                    g.drawString(font, tr("★ ИЗБРАННОЕ", "★ FAVORITES"), vx + 4, cy + 2, GOLD, false);
-                    g.fill(vx + 4, cy + 12, vx + vw - 2, cy + 13, 0x55F0B85B);
-                }
-                cy += 15;
-                for (FeatureEntry fe : favEntries) {
-                    cy = drawBrowserFeatureRow(g, font, fe, true, vx, cy, vw, vy, vh, mx, my);
-                }
-                cy += 5;
-            }
-
-            // 2. Остальные фичи скрипта (по алфавиту или по категориям)
-            FeatureCategory lastCat = null;
-            for (FeatureEntry fe : otherEntries) {
-                if (byCat && fe.kind.category != lastCat) {
-                    lastCat = fe.kind.category;
-                    if (cy + 14 >= vy && cy <= vy + vh) {
-                        g.drawString(font, lastCat.label(ru).toUpperCase(Locale.ROOT), vx + 4, cy + 2, lastCat.color, false);
-                        g.fill(vx + 4, cy + 12, vx + vw - 2, cy + 13, (lastCat.color & 0x00FFFFFF) | 0x44000000);
+            for (BrowserRow row : rows) {
+                switch (row.rowType()) {
+                    case "fav_hdr" -> {
+                        if (cy + 15 >= vy && cy <= vy + vh) {
+                            g.drawString(font, tr("★ ИЗБРАННОЕ", "★ FAVORITES") + " (" + row.count() + ")", vx + 4, cy + 2, GOLD, false);
+                            g.fill(vx + 4, cy + 12, vx + vw - 2, cy + 13, 0x66F0B85B);
+                        }
+                        cy += 16;
                     }
-                    cy += 15;
+                    case "cat" -> {
+                        FeatureKind k = row.kind();
+                        int rh = 22;
+                        if (cy + rh >= vy && cy <= vy + vh && k != null) {
+                            boolean inVy = my >= vy && my < vy + vh;
+                            int hy1 = Math.max(vy, cy);
+                            int hy2 = Math.min(vy + vh, cy + rh);
+                            int hh = Math.max(0, hy2 - hy1);
+                            boolean hot = inVy && mx >= vx && mx < vx + vw && my >= cy && my < cy + rh;
+                            NanoVgEngine.nvgFillRoundedSolid(g, vx, cy, vw, rh, 4.0f, hot ? 0xFF1F2B40 : 0xFF162031);
+                            NanoVgEngine.nvgStrokeRoundedRect(g, vx, cy, vw, rh, 4.0f, 0.9f,
+                                    row.expanded() ? (k.color & 0x00FFFFFF) | 0x77000000 : EDGE,
+                                    row.expanded() ? (k.color & 0x00FFFFFF) | 0x77000000 : EDGE);
+
+                            // Стрелка раскрытия категории ▾ / ▸
+                            g.drawString(font, row.expanded() ? "▾" : "▸", vx + 6, cy + 7, row.expanded() ? GOLD : MUTED, false);
+                            drawKindBadge(g, font, k, vx + 18, cy + 4);
+
+                            // Кнопка [+] создания новой фичи этого типа справа
+                            int plusX = vx + vw - 20;
+                            boolean plusHot = inVy && mx >= plusX && mx < plusX + 18 && my >= cy + 2 && my < cy + rh - 2;
+                            NanoVgEngine.nvgFillRoundedSolid(g, plusX, cy + 2, 18, rh - 4, 3.0f, plusHot ? 0xFF23523D : 0xFF121C2A);
+                            g.drawString(font, "+", plusX + 6, cy + 7, GREEN, false);
+                            if (hh > 0) browserHits.add(new HitRect(plusX, hy1, 18, hh, "br:create:" + k.key,
+                                    tr("Создать: ", "Create: ") + k.label(ru)));
+
+                            String lbl = k.label(ru) + " (" + row.count() + ")";
+                            g.drawString(font, trimWidth(font, lbl, Math.max(40, plusX - (vx + 52) - 4)),
+                                    vx + 52, cy + 7, row.count() > 0 ? TEXT : MUTED, false);
+                            if (hh > 0) browserHits.add(new HitRect(vx, hy1, Math.max(20, plusX - vx), hh, "br:toggle_cat:" + k.key,
+                                    row.expanded() ? tr("Свернуть категорию", "Collapse category") : tr("Раскрыть категорию", "Expand category")));
+                        }
+                        cy += rh + 3;
+                    }
+                    case "fav_item", "item" -> {
+                        FeatureEntry fe = row.entry();
+                        int rh = 26;
+                        if (cy + rh >= vy && cy <= vy + vh && fe != null) {
+                            boolean inVy = my >= vy && my < vy + vh;
+                            int hy1 = Math.max(vy, cy);
+                            int hy2 = Math.min(vy + vh, cy + rh);
+                            int hh = Math.max(0, hy2 - hy1);
+                            int realIdx = features.indexOf(fe);
+                            boolean active = realIdx == activeFeatureIdx;
+                            boolean isFavRow = "fav_item".equals(row.rowType());
+                            int ix = isFavRow ? vx : (vx + 12);
+                            int iw = isFavRow ? vw : (vw - 12);
+                            boolean hot = inVy && mx >= ix && mx < ix + iw && my >= cy && my < cy + rh;
+
+                            NanoVgEngine.nvgFillRoundedSolid(g, ix, cy, iw, rh, 4.0f, active ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
+                            if (active) {
+                                NanoVgEngine.nvgStrokeRoundedRect(g, ix, cy, iw, rh, 4.0f, 1.0f, GOLD, GOLD);
+                            } else if (hot) {
+                                NanoVgEngine.nvgStrokeRoundedRect(g, ix, cy, iw, rh, 4.0f, 1.0f, fe.kind.color, fe.kind.color);
+                            }
+
+                            // Звезда ★ для самой фичи (не категории!)
+                            int starX = ix + 4;
+                            boolean starHot = inVy && mx >= starX && mx < starX + 14 && my >= cy + 3 && my < cy + rh - 3;
+                            g.drawString(font, row.favorite() ? "★" : "☆", starX + 2, cy + 9,
+                                    row.favorite() ? GOLD : (starHot ? GOLD : MUTED), false);
+                            if (hh > 0) browserHits.add(new HitRect(starX, hy1, 14, hh, "br:fav_item:" + realIdx,
+                                    tr("Закрепить эту фичу в избранном сверху", "Pin this feature in Favorites at top")));
+
+                            int textX = ix + 20;
+                            if (isFavRow) {
+                                drawKindBadge(g, font, fe.kind, ix + 20, cy + 6);
+                                textX = ix + 52;
+                            }
+                            int maxW = Math.max(40, ix + iw - textX - 6);
+                            g.drawString(font, trimWidth(font, fe.displayName(), maxW), textX, cy + 4,
+                                    active ? GOLD : (row.favorite() ? 0xFFFDE68A : TEXT), false);
+                            g.drawString(font, trimWidth(font, fe.subtitle(), maxW), textX, cy + 14, MUTED, false);
+                            if (hh > 0) browserHits.add(new HitRect(ix + 19, hy1, Math.max(10, iw - 19), hh, "br:pick:" + realIdx, null));
+                        }
+                        cy += rh + 2;
+                    }
                 }
-                cy = drawBrowserFeatureRow(g, font, fe, false, vx, cy, vw, vy, vh, mx, my);
             }
         }
-
         g.disableScissor();
-        int totalH = (cy + browserRightScroll) - vy + 8;
-        browserRightMaxScroll = Math.max(0, totalH - vh);
-        browserRightScroll = Math.max(0, Math.min(browserRightScroll, browserRightMaxScroll));
-        drawScrollbar(g, brRightX + brRightW - 6, vy, vh, browserRightScroll, browserRightMaxScroll, vh);
-    }
 
-    private static int drawBrowserFeatureRow(GuiGraphics g, Font font, FeatureEntry fe, boolean isFav,
-                                             int x, int y, int w, int vy, int vh, int mx, int my) {
-        int rh = 28;
-        if (y + rh >= vy && y <= vy + vh) {
-            int realIdx = features.indexOf(fe);
-            boolean active = realIdx == activeFeatureIdx;
-            boolean hot = mx >= x && mx < x + w && my >= y && my < y + rh;
-            NanoVgEngine.nvgFillRoundedSolid(g, x, y, w, rh, 5.0f, active ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
-            if (active) {
-                NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, rh, 5.0f, 1.0f, GOLD, GOLD);
-            } else if (hot) {
-                NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, rh, 5.0f, 1.0f, fe.kind.color, fe.kind.color);
-            }
-
-            // Звезда избранного
-            int starX = x + 4;
-            boolean starHot = mx >= starX && mx < starX + 14 && my >= y + 4 && my < y + rh - 4;
-            g.drawString(font, isFav ? "★" : "☆", starX + 2, y + 10,
-                    isFav ? GOLD : (starHot ? GOLD : MUTED), false);
-            browserHits.add(new HitRect(starX, y + 2, 14, rh - 4, "br:fav_item:" + realIdx,
-                    tr("Закрепить фичу в избранном", "Pin feature in favorites")));
-
-            // Бейдж типа
-            drawKindBadge(g, font, fe.kind, x + 20, y + 7);
-
-            // Имя + подзаголовок (контекст / строка / параметры)
-            int tx = x + 52;
-            int maxW = Math.max(40, w - 58);
-            g.drawString(font, trimWidth(font, fe.displayName(), maxW), tx, y + 4,
-                    active ? GOLD : TEXT, false);
-            g.drawString(font, trimWidth(font, fe.subtitle(), maxW), tx, y + 15, MUTED, false);
-
-            browserHits.add(new HitRect(x + 19, y, Math.max(10, w - 19), rh, "br:pick:" + realIdx, null));
-        }
-        return y + rh + 3;
+        int totalH = (cy + browserScroll) - vy + 6;
+        browserMaxScroll = Math.max(0, totalH - vh);
+        browserScroll = Math.max(0, Math.min(browserScroll, browserMaxScroll));
+        drawScrollbar(g, brListX + brListW - 6, vy, vh, browserScroll, browserMaxScroll, vh);
     }
 
     // =========================================================================
-    // 8. ОБРАБОТКА ВВОДА (МЫШЬ, КОЛЕСО, КЛАВИАТУРА)
+    // 10. ОБРАБОТКА ВВОДА (МЫШЬ, ПЕРЕТАСКИВАНИЕ 3D / СЛАЙДЕРА, КЛАВИАТУРА)
     // =========================================================================
 
     public static boolean mouseClicked(Font font, ScriptDocument doc, int mx, int my, int button) {
@@ -2697,7 +2984,6 @@ public final class StudioUniversalEditor {
                 browserSearchFocused = false;
                 return true;
             }
-            // Проверяем клики в обратном порядке (чтобы приоритетные кнопки вроде ★ и [+] срабатывали раньше строки!)
             for (int i = browserHits.size() - 1; i >= 0; i--) {
                 HitRect h = browserHits.get(i);
                 if (!h.contains(mx, my)) continue;
@@ -2708,41 +2994,13 @@ public final class StudioUniversalEditor {
                     return true;
                 }
                 browserSearchFocused = false;
-                if ("br:close".equals(id)) {
-                    browserOpen = false;
-                    return true;
-                }
-                if ("br:clear_search".equals(id)) {
-                    browserSearchField.setValue("");
-                    browserRightScroll = 0;
-                    return true;
-                }
-                if ("br:sort_az".equals(id)) {
-                    ClientUiSettings.setEditorSortByCategory(false);
-                    browserLeftScroll = 0;
-                    browserRightScroll = 0;
-                    return true;
-                }
-                if ("br:sort_cat".equals(id)) {
-                    ClientUiSettings.setEditorSortByCategory(true);
-                    browserLeftScroll = 0;
-                    browserRightScroll = 0;
-                    return true;
-                }
-                if ("br:filter_all".equals(id)) {
-                    browserFilterKind = null;
-                    browserRightScroll = 0;
-                    return true;
-                }
-                if (id.startsWith("br:filter:")) {
-                    FeatureKind k = findKind(id.substring("br:filter:".length()));
-                    browserFilterKind = (browserFilterKind == k) ? null : k;
-                    browserRightScroll = 0;
-                    return true;
-                }
-                if (id.startsWith("br:fav_type:")) {
-                    FeatureKind k = findKind(id.substring("br:fav_type:".length()));
-                    if (k != null) ClientUiSettings.toggleEditorFavorite(k.typeFavKey());
+                if ("br:close".equals(id)) { browserOpen = false; return true; }
+                if ("br:clear_search".equals(id)) { browserSearchField.setValue(""); browserScroll = 0; return true; }
+                if (id.startsWith("br:toggle_cat:")) {
+                    FeatureKind k = findKind(id.substring("br:toggle_cat:".length()));
+                    if (k != null) {
+                        if (expandedKinds.contains(k)) expandedKinds.remove(k); else expandedKinds.add(k);
+                    }
                     return true;
                 }
                 if (id.startsWith("br:create:")) {
@@ -2776,24 +3034,55 @@ public final class StudioUniversalEditor {
             return StudioGuiEditor.mouseClicked(font, doc, mx, my, button);
         }
 
-        // Текстовые поля инспектора свойств
+        // 1. Клик в открытое выпадающее Select-меню
+        if (selectPopupKey != null) {
+            for (int i = selectHits.size() - 1; i >= 0; i--) {
+                HitRect h = selectHits.get(i);
+                if (h.contains(mx, my) && h.id.startsWith("pick_sel:") && cur != null) {
+                    pushNonUiUndo(cur);
+                    cur.props.put(selectPopupKey, h.id.substring("pick_sel:".length()));
+                    nonUiDirty = true;
+                    selectPopupKey = null;
+                    return true;
+                }
+            }
+            selectPopupKey = null;
+            return true;
+        }
+
+        // 2. Клик в попап автодополнения ресурсов
+        if (focusedPropKey != null && !acItems.isEmpty()) {
+            for (int i = acHits.size() - 1; i >= 0; i--) {
+                HitRect h = acHits.get(i);
+                if (h.contains(mx, my) && h.id.startsWith("pick_ac:")) {
+                    int idx = parseIntSafe(h.id.substring("pick_ac:".length()), -1);
+                    if (idx >= 0 && idx < acItems.size()) {
+                        applyAutocompleteChoice(cur, acItems.get(idx).id());
+                        return true;
+                    }
+                }
+            }
+        }
+
+        // 3. Клик по текстовому полю инспектора
         for (int i = nonUiFieldHits.size() - 1; i >= 0; i--) {
             HitRect h = nonUiFieldHits.get(i);
             if (h.contains(mx, my)) {
                 if (cur == null) return true;
                 if (!h.id.equals(focusedPropKey)) {
-                    commitFocusedProp(false);
+                    commitFocusedProp();
                     focusedPropKey = h.id;
                     propUndoPushed = false;
                     propField.setValue(cur.props.getOrDefault(h.id, ""));
                 }
                 propField.mouseClicked(font, mx, my, button);
+                refreshPropAutocomplete(cur, focusedPropKey, propField.value());
                 return true;
             }
         }
-        commitFocusedProp(false);
+        commitFocusedProp();
 
-        // Кнопки панели и инспектора
+        // 4. Клик по кнопкам панели, инспектора и тулбара превью
         for (int i = nonUiHits.size() - 1; i >= 0; i--) {
             HitRect h = nonUiHits.get(i);
             if (!h.contains(mx, my)) continue;
@@ -2802,17 +3091,13 @@ public final class StudioUniversalEditor {
                 case "nav:prev" -> { cycleFeature(doc, -1); return true; }
                 case "nav:next" -> { cycleFeature(doc, 1); return true; }
                 case "nav:browser" -> { toggleFeatureBrowser(); return true; }
-                case "act:fav_cur" -> {
-                    if (cur != null) ClientUiSettings.toggleEditorFavorite(cur.favKey());
-                    return true;
-                }
+                case "act:fav_cur" -> { if (cur != null) ClientUiSettings.toggleEditorFavorite(cur.favKey()); return true; }
                 case "act:apply" -> { applyNonUiToDocument(doc, true); return true; }
                 case "act:dup" -> { duplicateActiveNonUi(doc); return true; }
                 case "act:delete" -> { deleteActiveNonUi(doc); return true; }
                 case "act:copy" -> {
                     if (cur != null) {
-                        String code = String.join("\n", serializeFeature(cur));
-                        Minecraft.getInstance().keyboardHandler.setClipboard(code);
+                        Minecraft.getInstance().keyboardHandler.setClipboard(String.join("\n", serializeFeature(cur)));
                         ClientToasts.push(tr("&aКод фичи скопирован в буфер", "&aFeature code copied to clipboard"));
                     }
                     return true;
@@ -2827,7 +3112,17 @@ public final class StudioUniversalEditor {
                     }
                     return true;
                 }
+                case "pv:play" -> { pvAnimPlaying = !pvAnimPlaying; return true; }
+                case "pv:spin" -> { pvAutoSpin = !pvAutoSpin; return true; }
+                case "pv:hitbox" -> { pvShowHitbox = !pvShowHitbox; return true; }
+                case "pv:reset" -> { pvYaw = 35f; pvPitch = 16f; pvZoom = 1.0f; pvAutoSpin = false; return true; }
                 default -> {
+                    if (id.startsWith("pv:clip:")) {
+                        pvActiveClip = id.substring("pv:clip:".length());
+                        pvAnimTimeSec = 0f;
+                        pvAnimPlaying = true;
+                        return true;
+                    }
                     if (id.startsWith("create:")) {
                         FeatureKind k = findKind(id.substring("create:".length()));
                         if (k != null) createAndOpenFeature(doc, k);
@@ -2841,38 +3136,74 @@ public final class StudioUniversalEditor {
                         nonUiDirty = true;
                         return true;
                     }
-                    if (id.startsWith("prop_cycle:") && cur != null) {
-                        String key = id.substring("prop_cycle:".length());
-                        PropSpec sp = findPropSpec(cur.kind, key);
-                        if (sp != null && sp.options != null && sp.options.length > 0) {
-                            pushNonUiUndo(cur);
-                            String val = cur.props.getOrDefault(key, sp.defaultVal);
-                            int curIdx = 0;
-                            for (int oi = 0; oi < sp.options.length; oi++) {
-                                if (sp.options[oi].equalsIgnoreCase(val)) {
-                                    curIdx = oi;
-                                    break;
-                                }
+                    if (id.startsWith("prop_select:") && cur != null) {
+                        String[] p = id.substring("prop_select:".length()).split(":");
+                        if (p.length == 4) {
+                            if (p[0].equals(selectPopupKey)) {
+                                selectPopupKey = null;
+                            } else {
+                                selectPopupKey = p[0];
+                                selectX = parseIntSafe(p[1], mx);
+                                selectY = parseIntSafe(p[2], my);
+                                selectW = parseIntSafe(p[3], 120);
+                                selectScroll = 0;
                             }
-                            cur.props.put(key, sp.options[(curIdx + 1) % sp.options.length]);
-                            nonUiDirty = true;
                         }
+                        return true;
+                    }
+                    if (id.startsWith("step:near_fade:") && cur != null) {
+                        int delta = parseIntSafe(id.substring("step:near_fade:".length()), 0);
+                        pushNonUiUndo(cur);
+                        float v = Math.max(0f, parseFloatSafe(cur.props.get("near_fade"), 0f) + delta);
+                        cur.props.put("near_fade", trimNum(v));
+                        nonUiDirty = true;
                         return true;
                     }
                 }
             }
         }
+
+        // 5. Интерактивный слайдер дистанции вейпоинта
+        if (cur != null && cur.kind == FeatureKind.WAYPOINT && button == 0
+                && mx >= wpSliderX - 4 && mx <= wpSliderX + wpSliderW + 4
+                && my >= wpSliderY - 2 && my <= wpSliderY + 14) {
+            wpDraggingDist = true;
+            updateWaypointSimDist(cur, mx);
+            return true;
+        }
+
+        // 6. Перетаскивание 3D-превью (орбита мышью)
+        if (cur != null && cur.kind != FeatureKind.WAYPOINT && button == 0
+                && mx >= pvBoxX && mx < pvBoxX + pvBoxW && my >= pvBoxY + 20 && my < pvBoxY + pvBoxH - 14) {
+            pvDraggingOrbit = true;
+            pvLastMx = mx;
+            pvLastMy = my;
+            return true;
+        }
+
         return mx >= lastAreaX && mx < lastAreaX + lastAreaW && my >= lastAreaY && my < lastAreaY + lastAreaH;
     }
 
     public static boolean mouseDragged(Font font, int mx, int my, int button) {
         if (browserOpen) {
-            if (browserSearchFocused) return browserSearchField.mouseDragged(font, mx);
-            return true;
+            return browserSearchFocused && browserSearchField.mouseDragged(font, mx);
         }
         FeatureEntry cur = activeFeature();
         if (cur != null && cur.kind.uiBacked) {
             return StudioGuiEditor.mouseDragged(font, mx, my, button);
+        }
+        if (wpDraggingDist && cur != null) {
+            updateWaypointSimDist(cur, mx);
+            return true;
+        }
+        if (pvDraggingOrbit) {
+            int dx = mx - pvLastMx;
+            int dy = my - pvLastMy;
+            pvLastMx = mx;
+            pvLastMy = my;
+            pvYaw = (pvYaw + dx * 0.9f) % 360f;
+            pvPitch = Mth.clamp(pvPitch + dy * 0.7f, -80f, 80f);
+            return true;
         }
         if (focusedPropKey != null) {
             return propField.mouseDragged(font, mx);
@@ -2889,17 +3220,16 @@ public final class StudioUniversalEditor {
         if (cur != null && cur.kind.uiBacked) {
             return StudioGuiEditor.mouseReleased(doc);
         }
+        pvDraggingOrbit = false;
+        wpDraggingDist = false;
         propField.mouseReleased();
         return false;
     }
 
     public static boolean mouseScrolled(int mx, int my, double delta) {
         if (browserOpen) {
-            int step = (int) (-delta * 24);
-            if (mx >= brLeftX && mx < brLeftX + brLeftW && my >= brLeftY && my < brLeftY + brLeftH) {
-                browserLeftScroll = Math.max(0, Math.min(browserLeftMaxScroll, browserLeftScroll + step));
-            } else if (mx >= brRightX && mx < brRightX + brRightW && my >= brRightY && my < brRightY + brRightH) {
-                browserRightScroll = Math.max(0, Math.min(browserRightMaxScroll, browserRightScroll + step));
+            if (mx >= brListX && mx < brListX + brListW && my >= brListY && my < brListY + brListH) {
+                browserScroll = Math.max(0, Math.min(browserMaxScroll, browserScroll + (int) (-delta * 24)));
             }
             return true;
         }
@@ -2907,8 +3237,17 @@ public final class StudioUniversalEditor {
         if (cur != null && cur.kind.uiBacked) {
             return StudioGuiEditor.mouseScrolled(mx, my, delta);
         }
+        if (selectPopupKey != null) {
+            selectScroll = Math.max(0, Math.min(selectMaxScroll, selectScroll + (delta < 0 ? 1 : -1)));
+            return true;
+        }
         if (mx >= propPanelX && mx < propPanelX + propPanelW && my >= propPanelY && my < propPanelY + propPanelH) {
             propScroll = Math.max(0, Math.min(propMaxScroll, propScroll + (int) (-delta * 26)));
+            return true;
+        }
+        if (cur != null && cur.kind != FeatureKind.WAYPOINT
+                && mx >= pvBoxX && mx < pvBoxX + pvBoxW && my >= pvBoxY && my < pvBoxY + pvBoxH) {
+            pvZoom = Mth.clamp(pvZoom * (delta > 0 ? 1.12f : 0.89f), 0.35f, 3.0f);
             return true;
         }
         return false;
@@ -2923,7 +3262,7 @@ public final class StudioUniversalEditor {
             }
             if (browserSearchFocused) {
                 boolean handled = browserSearchField.keyPressed(key);
-                if (handled) browserRightScroll = 0;
+                if (handled) browserScroll = 0;
                 return true;
             }
             return true;
@@ -2932,13 +3271,32 @@ public final class StudioUniversalEditor {
         if (cur != null && cur.kind.uiBacked) {
             return StudioGuiEditor.keyPressed(doc, key);
         }
+        if (selectPopupKey != null) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) selectPopupKey = null;
+            return true;
+        }
         if (focusedPropKey != null) {
+            if (!acItems.isEmpty()) {
+                if (key == GLFW.GLFW_KEY_DOWN) {
+                    acSelectedIdx = (acSelectedIdx + 1) % acItems.size();
+                    return true;
+                }
+                if (key == GLFW.GLFW_KEY_UP) {
+                    acSelectedIdx = (acSelectedIdx - 1 + acItems.size()) % acItems.size();
+                    return true;
+                }
+                if (key == GLFW.GLFW_KEY_TAB || key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                    applyAutocompleteChoice(cur, acItems.get(Math.min(acSelectedIdx, acItems.size() - 1)).id());
+                    return true;
+                }
+            }
             if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
-                commitFocusedProp(key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER);
+                commitFocusedProp();
                 return true;
             }
             if (propField.keyPressed(key)) {
-                applyLivePropField();
+                applyLivePropField(cur);
+                refreshPropAutocomplete(cur, focusedPropKey, propField.value());
                 return true;
             }
             return true;
@@ -2950,7 +3308,7 @@ public final class StudioUniversalEditor {
         if (browserOpen) {
             if (browserSearchFocused) {
                 boolean handled = browserSearchField.charTyped(ch);
-                if (handled) browserRightScroll = 0;
+                if (handled) browserScroll = 0;
                 return handled;
             }
             return true;
@@ -2961,7 +3319,8 @@ public final class StudioUniversalEditor {
         }
         if (focusedPropKey != null) {
             if (propField.charTyped(ch)) {
-                applyLivePropField();
+                applyLivePropField(cur);
+                refreshPropAutocomplete(cur, focusedPropKey, propField.value());
                 return true;
             }
             return true;
@@ -2969,8 +3328,28 @@ public final class StudioUniversalEditor {
         return false;
     }
 
-    private static void applyLivePropField() {
-        FeatureEntry cur = activeFeature();
+    private static void applyAutocompleteChoice(@Nullable FeatureEntry cur, String chosen) {
+        if (cur == null || focusedPropKey == null) return;
+        if (!propUndoPushed) {
+            pushNonUiUndo(cur);
+            propUndoPushed = true;
+        }
+        propField.setValue(chosen);
+        cur.props.put(focusedPropKey, chosen);
+        if ("id".equals(focusedPropKey)) cur.id = chosen.trim();
+        nonUiDirty = true;
+        acItems = List.of();
+        acSelectedIdx = 0;
+    }
+
+    private static void updateWaypointSimDist(FeatureEntry fe, int mx) {
+        double maxD = parseFloatSafe(fe.props.get("max_distance"), 0f);
+        double maxRange = maxD > 5.0 ? Math.min(200.0, maxD * 1.15) : 60.0;
+        double ratio = Mth.clamp((mx - wpSliderX) / (double) Math.max(1, wpSliderW), 0.0, 1.0);
+        wpSimDist = Math.round(ratio * maxRange * 10.0) / 10.0;
+    }
+
+    private static void applyLivePropField(@Nullable FeatureEntry cur) {
         if (cur == null || focusedPropKey == null) return;
         if (!propUndoPushed) {
             pushNonUiUndo(cur);
@@ -2978,13 +3357,11 @@ public final class StudioUniversalEditor {
         }
         String val = propField.value();
         cur.props.put(focusedPropKey, val);
-        if ("id".equals(focusedPropKey)) {
-            cur.id = val.trim();
-        }
+        if ("id".equals(focusedPropKey)) cur.id = val.trim();
         nonUiDirty = true;
     }
 
-    private static void commitFocusedProp(boolean keepDirty) {
+    private static void commitFocusedProp() {
         if (focusedPropKey != null) {
             FeatureEntry cur = activeFeature();
             if (cur != null) {
@@ -2999,6 +3376,8 @@ public final class StudioUniversalEditor {
             }
             focusedPropKey = null;
             propUndoPushed = false;
+            acItems = List.of();
+            acSelectedIdx = 0;
         }
     }
 
@@ -3010,7 +3389,7 @@ public final class StudioUniversalEditor {
     }
 
     // =========================================================================
-    // 9. ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ UI И ПАРСИНГА
+    // 11. ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ
     // =========================================================================
 
     private static int addBtn(GuiGraphics g, Font font, List<HitRect> hits, int mx, int my,
@@ -3035,33 +3414,9 @@ public final class StudioUniversalEditor {
     }
 
     private static void drawKindBadge(GuiGraphics g, Font font, FeatureKind k, int x, int y) {
-        int bw = 28;
-        int bh = 13;
-        NanoVgEngine.nvgFillRoundedSolid(g, x, y, bw, bh, 3.0f, (k.color & 0x00FFFFFF) | 0x33000000);
-        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, bw, bh, 3.0f, 0.9f, k.color, k.color);
-        g.drawString(font, k.badge, x + (bw - font.width(k.badge)) / 2, y + 3, k.color, false);
-    }
-
-    private static void drawStatBar(GuiGraphics g, Font font, int x, int y, int w, String label, float ratio, int color) {
-        g.drawString(font, label, x, y, TEXT, false);
-        int barY = y + 9;
-        NanoVgEngine.nvgFillRoundedSolid(g, x, barY, w, 4, 2.0f, 0xFF1A2233);
-        int fillW = Math.max(2, Math.round(w * Math.max(0f, Math.min(1f, ratio))));
-        NanoVgEngine.nvgFillRoundedSolid(g, x, barY, fillW, 4, 2.0f, color);
-    }
-
-    private static void drawTagStrip(GuiGraphics g, Font font, int x, int y, int w, List<String> tags, int col) {
-        int cx = x;
-        for (String tag : tags) {
-            if (tag == null || tag.isBlank()) continue;
-            String t = tag.length() > 26 ? tag.substring(0, 25) + "…" : tag;
-            int tw = font.width(t) + 8;
-            if (cx + tw > x + w) break;
-            NanoVgEngine.nvgFillRoundedSolid(g, cx, y, tw, 13, 3.0f, (col & 0x00FFFFFF) | 0x22000000);
-            NanoVgEngine.nvgStrokeRoundedRect(g, cx, y, tw, 13, 3.0f, 0.8f, (col & 0x00FFFFFF) | 0x88000000, (col & 0x00FFFFFF) | 0x88000000);
-            g.drawString(font, t, cx + 4, y + 3, 0xFFD4DDF0, false);
-            cx += tw + 4;
-        }
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y, 28, 13, 3.0f, (k.color & 0x00FFFFFF) | 0x33000000);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, 28, 13, 3.0f, 0.9f, k.color, k.color);
+        g.drawString(font, k.badge, x + (28 - font.width(k.badge)) / 2, y + 3, k.color, false);
     }
 
     private static void drawScrollbar(GuiGraphics g, int x, int y, int h, int scroll, int maxScroll, int viewH) {
@@ -3092,9 +3447,7 @@ public final class StudioUniversalEditor {
     }
 
     private static PropSpec findPropSpec(FeatureKind kind, String key) {
-        for (PropSpec sp : propSpecsFor(kind)) {
-            if (sp.key.equals(key)) return sp;
-        }
+        for (PropSpec sp : propSpecsFor(kind)) if (sp.key.equals(key)) return sp;
         return null;
     }
 
@@ -3106,16 +3459,12 @@ public final class StudioUniversalEditor {
 
     private static void initDefaults(FeatureEntry fe) {
         for (PropSpec sp : propSpecsFor(fe.kind)) {
-            if (sp.defaultVal != null && !sp.defaultVal.isEmpty()) {
-                fe.props.put(sp.key, sp.defaultVal);
-            }
+            if (sp.defaultVal != null && !sp.defaultVal.isEmpty()) fe.props.put(sp.key, sp.defaultVal);
         }
     }
 
     private static FeatureKind findKind(String key) {
-        for (FeatureKind k : FeatureKind.values()) {
-            if (k.key.equalsIgnoreCase(key)) return k;
-        }
+        for (FeatureKind k : FeatureKind.values()) if (k.key.equalsIgnoreCase(key)) return k;
         return null;
     }
 
@@ -3130,11 +3479,10 @@ public final class StudioUniversalEditor {
     private static String trimWidth(Font font, String s, int maxW) {
         if (s == null) return "";
         if (font.width(s) <= maxW) return s;
-        String ell = "…";
-        int ew = font.width(ell);
+        int ew = font.width("…");
         int end = s.length();
         while (end > 0 && font.width(s.substring(0, end)) + ew > maxW) end--;
-        return end <= 0 ? ell : s.substring(0, end) + ell;
+        return end <= 0 ? "…" : s.substring(0, end) + "…";
     }
 
     private static int indentWidth(String line) {
@@ -3158,14 +3506,10 @@ public final class StudioUniversalEditor {
         boolean inQuotes = false;
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (c == '"' && (i == 0 || s.charAt(i - 1) != '\\')) {
-                inQuotes = !inQuotes;
-            } else if (c == '#' && !inQuotes) {
-                // Не обрезаем HEX-цвет (#RRGGBB / #AARRGGBB)
+            if (c == '"' && (i == 0 || s.charAt(i - 1) != '\\')) inQuotes = !inQuotes;
+            else if (c == '#' && !inQuotes) {
                 boolean hexColor = i + 6 < s.length() && s.substring(i + 1, Math.min(s.length(), i + 7)).matches("[0-9A-Fa-f]{6}");
-                if (!hexColor) {
-                    return s.substring(0, i).stripTrailing();
-                }
+                if (!hexColor) return s.substring(0, i).stripTrailing();
             }
         }
         return s;
@@ -3173,10 +3517,7 @@ public final class StudioUniversalEditor {
 
     private static String unquote(String s) {
         if (s == null) return "";
-        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
-            return s.substring(1, s.length() - 1);
-        }
-        return s;
+        return (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) ? s.substring(1, s.length() - 1) : s;
     }
 
     private static String quote(String s) {
@@ -3227,20 +3568,12 @@ public final class StudioUniversalEditor {
 
     private static int parseIntSafe(String raw, int def) {
         if (raw == null || raw.isBlank()) return def;
-        try {
-            return (int) Math.round(Double.parseDouble(raw.strip()));
-        } catch (NumberFormatException e) {
-            return def;
-        }
+        try { return (int) Math.round(Double.parseDouble(raw.strip())); } catch (NumberFormatException e) { return def; }
     }
 
     private static float parseFloatSafe(String raw, float def) {
         if (raw == null || raw.isBlank()) return def;
-        try {
-            return Float.parseFloat(raw.strip());
-        } catch (NumberFormatException e) {
-            return def;
-        }
+        try { return Float.parseFloat(raw.strip()); } catch (NumberFormatException e) { return def; }
     }
 
     private static String trimNum(float v) {

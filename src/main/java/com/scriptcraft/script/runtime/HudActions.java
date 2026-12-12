@@ -250,7 +250,9 @@ public final class HudActions {
                               int bgColor, int borderColor, int radius, int pad,
                               int textOffsetX, int textOffsetY,
                               @Nullable Expression minDistExpr, @Nullable Expression fadeDistExpr, boolean distScale,
-                              String anim, boolean beam, boolean persistent) implements Action {
+                              String anim, boolean beam, boolean persistent,
+                              int beamColor, @Nullable Expression nearFadeExpr,
+                              @Nullable Expression distFormatExpr) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
             List<ServerPlayer> players = (target instanceof Target.Self && ctx.player() == null)
@@ -314,6 +316,8 @@ public final class HudActions {
             double maxD = maxDistExpr == null ? 0.0 : Math.max(0.0, numOr(maxDistExpr, ctx, 0.0));
             double minD = minDistExpr == null ? 0.0 : Math.max(0.0, numOr(minDistExpr, ctx, 0.0));
             double fadeD = fadeDistExpr == null ? 0.0 : Math.max(0.0, numOr(fadeDistExpr, ctx, 0.0));
+            double nearFadeD = nearFadeExpr == null ? 0.0 : Math.max(0.0, numOr(nearFadeExpr, ctx, 0.0));
+            String distFmt = distFormatExpr == null ? "" : Expression.toText(distFormatExpr.evaluate(ctx));
             var op = new com.scriptcraft.hud.HudOp.Waypoint(
                     id, dim, wx, wy, wz, lbl, ico, color, clampEdge, maxD,
                     iconW, iconH, iconColor,
@@ -322,7 +326,8 @@ public final class HudActions {
                     bgColor, borderColor, radius, pad,
                     textOffsetX, textOffsetY,
                     minD, fadeD, distScale,
-                    anim, beam, persistent);
+                    anim, beam, persistent,
+                    beamColor, nearFadeD, distFmt);
             for (ServerPlayer p : players) {
                 HudManager.setWaypoint(p, op, ctx.script());
             }

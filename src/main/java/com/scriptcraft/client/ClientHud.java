@@ -912,7 +912,7 @@ public final class ClientHud {
             }
 
             float pulse = 0.85f + 0.15f * Mth.sin((float) (nowSec * 3.0));
-            int col = wp.color();
+            int col = wp.beamColor() != 0 ? wp.beamColor() : wp.color();
             int r = (col >> 16) & 0xFF;
             int gr = (col >> 8) & 0xFF;
             int b = col & 0xFF;
@@ -968,16 +968,8 @@ public final class ClientHud {
             if (wp.maxDist() > 0 && dist > wp.maxDist()) continue;
             if (wp.minDist() > 0 && dist < wp.minDist()) continue;
 
-            // Плавное затухание прозрачности у границ дистанции (fade_distance)
-            float alpha = 1.0f;
-            if (wp.fadeDist() > 0.01) {
-                if (wp.maxDist() > 0 && dist > wp.maxDist() - wp.fadeDist()) {
-                    alpha = Math.min(alpha, (float) Mth.clamp((wp.maxDist() - dist) / wp.fadeDist(), 0.0, 1.0));
-                }
-                if (wp.minDist() > 0 && dist < wp.minDist() + wp.fadeDist()) {
-                    alpha = Math.min(alpha, (float) Mth.clamp((dist - wp.minDist()) / wp.fadeDist(), 0.0, 1.0));
-                }
-            }
+            // Плавное затухание прозрачности у границ дистанции (fade_distance + near_fade при подходе)
+            float alpha = computeWaypointAlpha(wp, dist);
             if (alpha <= 0.02f) continue;
 
             Vector4f v = new Vector4f(
@@ -1022,6 +1014,66 @@ public final class ClientHud {
                 }
             }
 
+            drawWaypointVisual(g, font, wp, sx, sy, sw, sh, dist, alpha, offscreen, edgeAngleDeg, nowSec);
+        }
+    }
+
+    /** Вычисляет прозрачность вейпоинта с учётом {@code min_distance}, {@code max_distance}, {@code fade_distance} и {@code near_fade}. */
+    public static float computeWaypointAlpha(HudOp.Waypoint wp, double dist) {
+        if (wp.maxDist() > 0 && dist > wp.maxDist()) return 0f;
+        if (wp.minDist() > 0 && dist < wp.minDist()) return 0f;
+        float alpha = 1.0f;
+        if (wp.fadeDist() > 0.01) {
+            if (wp.maxDist() > 0 && dist > wp.maxDist() - wp.fadeDist()) {
+                alpha = Math.min(alpha, (float) Mth.clamp((wp.maxDist() - dist) / wp.fadeDist(), 0.0, 1.0));
+            }
+            if (wp.minDist() > 0 && dist < wp.minDist() + wp.fadeDist()) {
+                alpha = Math.min(alpha, (float) Mth.clamp((dist - wp.minDist()) / wp.fadeDist(), 0.0, 1.0));
+            }
+        }
+        if (wp.nearFadeDist() > 0.01) {
+            double start = wp.minDist() + wp.nearFadeDist();
+            if (dist < start) {
+                alpha = Math.min(alpha, (float) Mth.clamp((dist - wp.minDist()) / wp.nearFadeDist(), 0.0, 1.0));
+            }
+        }
+        return alpha;
+    }
+
+    /** Живой 1-в-1 предпросмотр вейпоинта (иконка PNG/предмет/маркер, шрифт, анимация, затухание, 3D-луч) для Редактора Studio. */
+    public static void renderWaypointPreview(GuiGraphics g, Font font, HudOp.Waypoint wp,
+                                             int areaX, int areaY, int areaW, int areaH, double simDist) {
+        double nowSec = System.currentTimeMillis() * 0.001D;
+        float alpha = computeWaypointAlpha(wp, simDist);
+        int cx = areaX + areaW / 2;
+        int cy = areaY + areaH / 2 - 4;
+
+        // Симуляция вертикального луча (beam + beam_color)
+        if (wp.beam() && alpha > 0.02f) {
+            float pulse = 0.85f + 0.15f * Mth.sin((float) (nowSec * 3.0));
+            int bCol = (wp.beamColor() != 0 ? wp.beamColor() : wp.color()) & 0x00FFFFFF;
+            int outerA = Math.round(70 * pulse * alpha);
+            int innerA = Math.round(165 * pulse * alpha);
+            int topY = areaY + 4;
+            int botY = areaY + areaH - 6;
+            g.fillGradient(cx - 7, topY, cx + 7, botY, bCol, (outerA << 24) | bCol);
+            g.fillGradient(cx - 3, topY, cx + 3, botY, bCol, (innerA << 24) | bCol);
+        }
+
+        if (alpha <= 0.02f) {
+            String hid = "ru".equals(com.scriptcraft.lang.Messages.language())
+                    ? "Скрыт на этой дистанции (" + String.format(Locale.ROOT, "%.1f", simDist) + " м)"
+                    : "Hidden at this distance (" + String.format(Locale.ROOT, "%.1f", simDist) + " m)";
+            g.drawString(font, hid, cx - font.width(hid) / 2, cy - 4, 0xFF8A96AA, false);
+            return;
+        }
+        drawWaypointVisual(g, font, wp, cx, cy, areaX + areaW, areaY + areaH, simDist, alpha, false, 0f, nowSec);
+    }
+
+    private static void drawWaypointVisual(GuiGraphics g, Font font, HudOp.Waypoint wp,
+                                           float sx, float sy, int sw, int sh,
+                                           double dist, float alpha, boolean offscreen, float edgeAngleDeg, double nowSec) {
+        {
             // Анимация маркера (bob / float / bounce / pulse) + масштаб по дистанции
             float bobY = 0f;
             float animScale = 1.0f;
@@ -1132,9 +1184,14 @@ public final class ClientHud {
             String baseText = wp.label();
             boolean hasDistPlaceholder = baseText != null && (baseText.contains("%distance%") || baseText.contains("%distance_int%"));
             if (baseText == null || baseText.isEmpty()) {
-                baseText = distStr + "m";
+                baseText = (wp.distanceFormat() != null && !wp.distanceFormat().isEmpty())
+                        ? wp.distanceFormat()
+                        : (distStr + "m");
             } else if (wp.showDistance() && !hasDistPlaceholder) {
-                baseText = baseText + "\n&7" + distStr + "m";
+                String fmt = (wp.distanceFormat() != null && !wp.distanceFormat().isEmpty())
+                        ? wp.distanceFormat()
+                        : "&7%distance%m";
+                baseText = baseText + "\n" + fmt;
             }
 
             String[] rawLines = baseText.split("\n", -1);
