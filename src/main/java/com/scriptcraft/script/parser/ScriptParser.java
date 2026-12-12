@@ -6055,10 +6055,11 @@ public final class ScriptParser {
             Map.entry("button", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "outline", "border_width", "border-width", "radius", "round", "shadow", "blur", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "layer", "id", "tooltip", "hover", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
             Map.entry("image", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "texture", "anchor", "color", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
+                    "fullscreen", "fill_screen", "fill-screen",
                     "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "frames", "fps", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
             Map.entry("box", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "gradient", "to", "horizontal", "vertical", "border", "outline", "border_width", "border-width",
-                    "radius", "shadow", "blur", "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
+                    "radius", "shadow", "blur", "fullscreen", "fill_screen", "fill-screen", "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run",
                     "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover"))),
             Map.entry("slot", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "no", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
@@ -6224,6 +6225,7 @@ public final class ScriptParser {
         int boxRadius = 0;
         boolean boxHoriz = false;
         boolean boxBlur = false;
+        boolean elFullscreen = false;
         int styleBg = 0;
         boolean styleChanged = false;
         boolean barSmooth = false;
@@ -6544,6 +6546,10 @@ public final class ScriptParser {
                 case "blur" -> {
                     boxBlur = true;
                     styleChanged = true;
+                    idx++;
+                }
+                case "fullscreen", "fill_screen", "fill-screen" -> {
+                    elFullscreen = true;
                     idx++;
                 }
                 case "smooth" -> {
@@ -6977,6 +6983,10 @@ public final class ScriptParser {
         StringBuilder extraTags = new StringBuilder();
         if (disabled) {
             extraTags.append("dis1");
+        }
+        if (elFullscreen) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("fs=1");
         }
         if (!kind.equals("entity") && Math.abs(elScale - 1.0) > 0.001) {
             if (!extraTags.isEmpty()) extraTags.append(';');

@@ -49,6 +49,9 @@ import java.util.Map;
  */
 @OnlyIn(Dist.CLIENT)
 public final class ClientHud {
+    /** Элементы HUD со слоем >= 100 рисуются поверх LoadingOverlay (красного экрана перезагрузки Minecraft) и экранов! */
+    public static final int TOP_OVERLAY_LAYER = 100;
+
     private static final LinkedHashMap<String, HudEntry> ENTRIES = new LinkedHashMap<>();
     private static List<HudEntry> sorted = List.of();
     private static boolean dirty = false;
@@ -368,6 +371,222 @@ public final class ClientHud {
         render(graphics, width, height, false);
     }
 
+    /**
+     * Отрисовка HUD-элементов верхнего оверлея ({@code layer >= 100}) прямо поверх
+     * {@link net.minecraft.client.gui.screens.LoadingOverlay} и любых экранов — позволяет делать
+     * полноценные кастомные экраны загрузки и перезагрузки ресурсов из .sc-скриптов!
+     */
+    public static void renderTopMost(Minecraft mc, net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers, float partialTick) {
+        if (mc == null || mc.player == null) {
+            return;
+        }
+        if (dirty && !ENTRIES.isEmpty()) {
+            sorted = ElementRenderer.sortedByLayer(ENTRIES.values().stream().filter(HudEntry::visible).toList(),
+                    e -> e.element().layout().layer());
+            dirty = false;
+        }
+        List<HudEntry> topEntries = null;
+        for (HudEntry entry : sorted) {
+            if (entry.element().layout().layer() >= TOP_OVERLAY_LAYER) {
+                if (topEntries == null) topEntries = new ArrayList<>();
+                topEntries.add(entry);
+            }
+        }
+        long now = System.currentTimeMillis();
+        if (!CLOSING_HUD_GROUPS.isEmpty()) {
+            CLOSING_HUD_GROUPS.values().removeIf(cg -> (now - cg.startedMs()) >= cg.anim().outMs());
+        }
+        boolean hasClosingTop = false;
+        for (ClosingHudGroup cg : CLOSING_HUD_GROUPS.values()) {
+            for (HudEntry he : cg.entries()) {
+                if (he.element().layout().layer() >= TOP_OVERLAY_LAYER) {
+                    hasClosingTop = true;
+                    break;
+                }
+            }
+            if (hasClosingTop) break;
+        }
+        if (topEntries == null && !hasClosingTop) {
+            return;
+        }
+
+        int width = mc.getWindow().getGuiScaledWidth();
+        int height = mc.getWindow().getGuiScaledHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+
+        GuiGraphics graphics = new GuiGraphics(mc, buffers);
+        graphics.pose().pushPose();
+        graphics.pose().translate(0.0f, 0.0f, 700.0f);
+        RenderSystem.disableDepthTest();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+
+        long nowNs = System.nanoTime();
+        try {
+            if (topEntries != null) {
+                List<ScreenElement> elems = new ArrayList<>(topEntries.size());
+                for (HudEntry he : topEntries) {
+                    elems.add(he.element());
+                }
+                float hudScale = ElementRenderer.computeResponsiveScale(mc.font, elems, width, height, true);
+                int hudVw = hudScale == 1.0f ? width : Math.max(1, Math.round(width / hudScale));
+                int hudVh = hudScale == 1.0f ? height : Math.max(1, Math.round(height / hudScale));
+                boolean pushedScale = hudVw != width || hudVh != height;
+                if (pushedScale) {
+                    graphics.pose().pushPose();
+                    graphics.pose().scale((float) width / (float) hudVw, (float) height / (float) hudVh, 1.0f);
+                }
+                float z = 0f;
+                for (HudEntry entry : topEntries) {
+                    ScreenElement el = entry.element();
+                    ActiveTween elTw = ELEMENT_TWEENS.get(entry.id());
+                    ActiveTween grTw = GROUP_TWEENS.get(entry.group());
+                    float alpha = 1f;
+                    float extraScale = 1f;
+                    float extraRot = 0f;
+                    float grpDx = 0f, grpDy = 0f;
+
+                    UiAnimEngine.AnimConfig uiCfg = UiAnimEngine.AnimConfig.from(el);
+                    String idleAnim = uiCfg.idleAnim();
+                    UiAnimEngine.Transform uiTr = UiAnimEngine.compute("hud:" + entry.id(), uiCfg, false, false, 0L, now, nowNs);
+                    alpha *= uiTr.alpha();
+                    extraScale *= uiTr.scale();
+                    extraRot += uiTr.rotDeg();
+                    grpDx += uiTr.dx();
+                    grpDy += uiTr.dy();
+
+                    com.scriptcraft.screen.ScreenAnim grpAnim = GROUP_ANIMS.get(entry.group());
+                    if (grpAnim != null && !grpAnim.isEmpty()) {
+                        UiAnimEngine.AnimConfig gaCfg = new UiAnimEngine.AnimConfig(
+                                "", grpAnim.enterAnim(), grpAnim.exitAnim(), grpAnim.idleAnim(),
+                                grpAnim.inMs(), grpAnim.outMs(), 130, 0, grpAnim.amp(), grpAnim.ease());
+                        UiAnimEngine.Transform gaTr = UiAnimEngine.compute("hud_grp:" + entry.group(), gaCfg, false, false, 0L, now, nowNs);
+                        alpha *= gaTr.alpha();
+                        extraScale *= gaTr.scale();
+                        extraRot += gaTr.rotDeg();
+                        grpDx += gaTr.dx();
+                        grpDy += gaTr.dy();
+                    }
+                    if (elTw != null) {
+                        if (elTw.hasPos) el = ScreenMeta.withPosition(el, Math.round(elTw.curX(now)), Math.round(elTw.curY(now)));
+                        alpha *= elTw.curAlpha(now);
+                        extraScale *= elTw.curScale(now);
+                        extraRot += elTw.curRot(now);
+                    }
+                    if (grTw != null) {
+                        if (grTw.hasPos) {
+                            grpDx += grTw.curX(now);
+                            grpDy += grTw.curY(now);
+                        }
+                        alpha *= grTw.curAlpha(now);
+                        extraScale *= grTw.curScale(now);
+                        extraRot += grTw.curRot(now);
+                    }
+                    if (alpha <= 0.005f) continue;
+
+                    graphics.pose().pushPose();
+                    graphics.pose().translate(grpDx, grpDy, z);
+                    Layout l = el.layout();
+                    int[] eb = ElementRenderer.elementBounds(mc.font, el, hudVw, hudVh);
+                    int ex = eb[0], ey = eb[1], ew = eb[2], eh = eb[3];
+                    float sx = extraScale * uiTr.scaleX();
+                    float sy = extraScale * uiTr.scaleY();
+                    if (Math.abs(sx - 1f) > 0.001f || Math.abs(sy - 1f) > 0.001f || Math.abs(extraRot) > 0.01f) {
+                        float cx = ex + ew * 0.5f;
+                        float cy = ey + eh * 0.5f;
+                        graphics.pose().translate(cx, cy, 0f);
+                        if (Math.abs(extraRot) > 0.01f) graphics.pose().mulPose(Axis.ZP.rotationDegrees(extraRot));
+                        if (Math.abs(sx - 1f) > 0.001f || Math.abs(sy - 1f) > 0.001f) graphics.pose().scale(sx, sy, 1f);
+                        graphics.pose().translate(-cx, -cy, 0f);
+                    }
+                    if (alpha < 0.995f) {
+                        ElementRenderer.setAlphaMultiplier(alpha);
+                        RenderSystem.enableBlend();
+                        RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
+                    }
+                    try {
+                        ElementRenderer.render(graphics, mc.font, el, hudVw, hudVh, -1, -1);
+                        if (!idleAnim.isEmpty()) {
+                            UiAnimEngine.drawPostOverlay(graphics, "", idleAnim, ScreenMeta.isNanoVg(el),
+                                    ex, ey, ew, eh, l.color(), uiTr, nowNs, ElementRenderer.drawsItem(el));
+                        }
+                    } finally {
+                        graphics.flush();
+                        if (alpha < 0.995f) {
+                            ElementRenderer.setAlphaMultiplier(1f);
+                            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                        }
+                    }
+                    graphics.pose().popPose();
+                    z = Math.min(z + 0.5f, 80.0f);
+                }
+                if (pushedScale) {
+                    graphics.pose().popPose();
+                }
+            }
+
+            if (hasClosingTop) {
+                for (ClosingHudGroup cg : CLOSING_HUD_GROUPS.values()) {
+                    List<HudEntry> cgTop = null;
+                    for (HudEntry he : cg.entries()) {
+                        if (he.element().layout().layer() >= TOP_OVERLAY_LAYER) {
+                            if (cgTop == null) cgTop = new ArrayList<>();
+                            cgTop.add(he);
+                        }
+                    }
+                    if (cgTop == null) continue;
+                    long exitEl = Math.max(0L, now - cg.startedMs());
+                    com.scriptcraft.screen.ScreenAnim sa = cg.anim();
+                    UiAnimEngine.AnimConfig cfg = new UiAnimEngine.AnimConfig(
+                            "", sa.enterAnim(), sa.exitAnim(), sa.idleAnim(),
+                            sa.inMs(), sa.outMs(), 130, 0, sa.amp(), sa.ease());
+                    UiAnimEngine.Transform tr = UiAnimEngine.compute("hud_grp_exit:" + cg.group(), cfg, false, true, exitEl, now, nowNs);
+                    if (tr.alpha() <= 0.005f) continue;
+
+                    List<ScreenElement> elems = new ArrayList<>(cgTop.size());
+                    for (HudEntry he : cgTop) elems.add(he.element());
+                    float hudScale = ElementRenderer.computeResponsiveScale(mc.font, elems, width, height, true);
+                    int hudVw = hudScale == 1.0f ? width : Math.max(1, Math.round(width / hudScale));
+                    int hudVh = hudScale == 1.0f ? height : Math.max(1, Math.round(height / hudScale));
+                    graphics.pose().pushPose();
+                    if (hudVw != width || hudVh != height) {
+                        graphics.pose().scale((float) width / (float) hudVw, (float) height / (float) hudVh, 1.0f);
+                    }
+                    UiAnimEngine.applyMatrix(graphics, tr, hudVw * 0.5f, hudVh * 0.5f);
+                    if (tr.alpha() < 0.995f) {
+                        ElementRenderer.setAlphaMultiplier(tr.alpha());
+                        RenderSystem.enableBlend();
+                        RenderSystem.setShaderColor(1f, 1f, 1f, tr.alpha());
+                    }
+                    try {
+                        float cz = 0f;
+                        for (HudEntry he : cgTop) {
+                            graphics.pose().pushPose();
+                            graphics.pose().translate(0f, 0f, cz);
+                            ElementRenderer.render(graphics, mc.font, he.element(), hudVw, hudVh, -1, -1);
+                            graphics.flush();
+                            graphics.pose().popPose();
+                            cz = Math.min(cz + 0.5f, 80.0f);
+                        }
+                    } finally {
+                        if (tr.alpha() < 0.995f) {
+                            ElementRenderer.setAlphaMultiplier(1f);
+                            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                        }
+                        graphics.pose().popPose();
+                    }
+                }
+            }
+        } finally {
+            graphics.flush();
+            RenderSystem.disableBlend();
+            RenderSystem.enableDepthTest();
+            graphics.pose().popPose();
+        }
+    }
+
     private static void render(GuiGraphics graphics, int width, int height, boolean below) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui) {
@@ -410,7 +629,9 @@ public final class ClientHud {
 
             List<ScreenElement> activeHudElements = new ArrayList<>(sorted.size());
             for (HudEntry he : sorted) {
-                activeHudElements.add(he.element());
+                if (he.element().layout().layer() < TOP_OVERLAY_LAYER) {
+                    activeHudElements.add(he.element());
+                }
             }
             float hudScale = ElementRenderer.computeResponsiveScale(mc.font, activeHudElements, width, height, true);
             int hudVw = hudScale == 1.0f ? width : Math.max(1, Math.round(width / hudScale));
@@ -424,7 +645,11 @@ public final class ClientHud {
             long nowNs = System.nanoTime();
             float z = 0f;
             for (HudEntry entry : sorted) {
-                boolean negative = entry.element().layout().layer() < 0;
+                int layer = entry.element().layout().layer();
+                if (layer >= TOP_OVERLAY_LAYER) {
+                    continue; // рисуется в renderTopMost поверх LoadingOverlay
+                }
+                boolean negative = layer < 0;
                 if (negative != below) {
                     continue;
                 }
@@ -557,7 +782,9 @@ public final class ClientHud {
                 try {
                     float cz = 0f;
                     for (HudEntry he : cg.entries()) {
-                        boolean neg = he.element().layout().layer() < 0;
+                        int hl = he.element().layout().layer();
+                        if (hl >= TOP_OVERLAY_LAYER) continue;
+                        boolean neg = hl < 0;
                         if (neg != below) continue;
                         graphics.pose().pushPose();
                         graphics.pose().translate(0f, 0f, cz);

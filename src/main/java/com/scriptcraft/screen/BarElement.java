@@ -32,7 +32,9 @@ public record BarElement(Layout layout, String id, String value, String max, Bar
             "armor", "air", "max_air", "xp", "level",
             "fps", "client_fps", "ping", "client_ping", "speed", "bps",
             "compass_yaw", "yaw", "pitch", "cooldown", "durability", "max_durability",
-            "client_x", "client_y", "client_z");
+            "client_x", "client_y", "client_z",
+            "client_download_percent", "client_reload_percent", "client_loading_percent",
+            "client_downloaded_files", "client_remaining_files", "client_total_files");
 
     public static final int DEFAULT_WIDTH = 80;
     public static final int DEFAULT_HEIGHT = 8;

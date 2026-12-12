@@ -27,6 +27,7 @@ public abstract class GameRendererMixin {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphics;flush()V")
     )
     private void scriptcraft$renderTopPriorityLoadingScreens(float partialTick, long nanoTime, boolean renderLevel, CallbackInfo ci) {
+        com.scriptcraft.client.ClientHud.renderTopMost(this.minecraft, this.renderBuffers.bufferSource(), partialTick);
         ClientLoadScreenRenderer.renderTopMostHook(this.minecraft, this.renderBuffers.bufferSource(), partialTick);
     }
 }

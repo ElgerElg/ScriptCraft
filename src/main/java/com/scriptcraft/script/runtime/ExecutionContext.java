@@ -44,6 +44,9 @@ public final class ExecutionContext {
             "durability", "max_durability", "client_x", "client_y", "client_z",
             "biome", "time_hhmm", "compass_dir", "held_item",
             "client_time", "client_time_sec", "client_date", "client_datetime",
+            "client_download_percent", "client_reload_percent", "client_loading_percent",
+            "client_downloaded_files", "client_remaining_files", "client_total_files",
+            "client_download_file", "client_download_file_name",
             "value", "max", "percent", "distance"
     );
 

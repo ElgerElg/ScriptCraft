@@ -256,6 +256,9 @@ public final class ElementRenderer {
         if (e instanceof TextElement text) {
             b = textBounds(font, text, screenW, screenH);
         } else if (e instanceof ImageElement) {
+            if (ScreenMeta.isFullscreen(e)) {
+                return new int[]{0, 0, Math.max(1, screenW), Math.max(1, screenH)};
+            }
             b = box(l, screenW, screenH, l.width() > 0 ? l.width() : 16, l.height() > 0 ? l.height() : 16);
         } else if (e instanceof SlotElement) {
             int w = l.width() > 0 ? l.width() : SLOT_SIZE;
@@ -394,10 +397,11 @@ public final class ElementRenderer {
 
     private static void renderImage(GuiGraphics g, ImageElement image, int sw, int sh, int mouseX, int mouseY) {
         Layout l = image.layout();
-        int w = l.width() > 0 ? l.width() : 16;
-        int h = l.height() > 0 ? l.height() : 16;
-        int x = l.anchor().resolveX(sw, w, l.x());
-        int y = l.anchor().resolveY(sh, h, l.y());
+        boolean full = ScreenMeta.isFullscreen(image);
+        int w = full ? sw : (l.width() > 0 ? l.width() : 16);
+        int h = full ? sh : (l.height() > 0 ? l.height() : 16);
+        int x = full ? 0 : l.anchor().resolveX(sw, w, l.x());
+        int y = full ? 0 : l.anchor().resolveY(sh, h, l.y());
         float scale = ScreenMeta.elementScale(image);
         float hScale = ScreenMeta.elementHoverScale(image);
         float rot = ScreenMeta.elementRotation(image);
@@ -1252,6 +1256,12 @@ public final class ElementRenderer {
             case "client_x" -> p.getX();
             case "client_y" -> p.getY();
             case "client_z" -> p.getZ();
+            case "client_download_percent" -> ClientResources.liveDownloadPercent();
+            case "client_reload_percent" -> ClientResources.liveReloadPercent();
+            case "client_loading_percent" -> ClientResources.liveLoadingPercent();
+            case "client_downloaded_files" -> (double) ClientResources.liveDownloadedFiles();
+            case "client_remaining_files" -> (double) ClientResources.liveRemainingFiles();
+            case "client_total_files" -> (double) ClientResources.liveTotalFiles();
             default -> null;
         };
     }
@@ -1285,6 +1295,8 @@ public final class ElementRenderer {
             case "client_time_sec" -> java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"));
             case "client_date" -> java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"));
             case "client_datetime" -> java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss"));
+            case "client_download_file" -> ClientResources.liveCurrentFile();
+            case "client_download_file_name" -> ClientResources.liveCurrentFileName();
             default -> null;
         };
     }
@@ -2581,7 +2593,7 @@ public final class ElementRenderer {
 
         if (elements != null) {
             for (ScreenElement e : elements) {
-                if (e == null) continue;
+                if (e == null || ScreenMeta.isFullscreen(e)) continue;
                 Layout l = e.layout();
                 if (Math.abs(l.x()) > 2400 || Math.abs(l.y()) > 2400) {
                     continue;

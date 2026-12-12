@@ -83,6 +83,12 @@ public final class ClientResources {
     private static int totalBatchFiles = 0;
     private static long totalBatchBytes = 0L;
     private static long finishedBatchBytes = 0L;
+    private static volatile double liveDownloadPct = 0.0;
+    private static volatile int liveDownloadedFilesVal = 0;
+    private static volatile int liveTotalFilesVal = 0;
+    private static volatile String liveCurrentFilePath = "";
+    private static volatile double liveReloadPct = 0.0;
+    private static volatile boolean liveReloadActive = false;
     private static long lastDownloadTelemetryMs = 0L;
     private static float lastDownloadTelemetryPct = -1.0f;
     private static boolean telemetryReloadActive = false;
@@ -119,6 +125,20 @@ public final class ClientResources {
     public static Set<String> activeManifestPaths() {
         return ACTIVE_MANIFEST_PATHS;
     }
+
+    public static double liveDownloadPercent() { return liveDownloadPct; }
+    public static int liveDownloadedFiles() { return liveDownloadedFilesVal; }
+    public static int liveRemainingFiles() { return Math.max(0, liveTotalFilesVal - liveDownloadedFilesVal); }
+    public static int liveTotalFiles() { return liveTotalFilesVal; }
+    public static String liveCurrentFile() { return liveCurrentFilePath; }
+    public static String liveCurrentFileName() {
+        String s = liveCurrentFilePath;
+        if (s == null || s.isEmpty()) return "";
+        int sl = s.lastIndexOf('/');
+        return sl >= 0 && sl + 1 < s.length() ? s.substring(sl + 1) : s;
+    }
+    public static double liveReloadPercent() { return liveReloadPct; }
+    public static double liveLoadingPercent() { return liveReloadActive ? liveReloadPct : liveDownloadPct; }
 
     public static void onClientLoggingIn() {
         selectActiveServerCache();
@@ -317,6 +337,10 @@ public final class ClientResources {
         }
         if (request.isEmpty()) {
             ScriptCraft.LOGGER.info("[ScriptCraft] Кэш ресурсов актуален ({} файлов), скачивать нечего", entries.size());
+            liveDownloadPct = 100.0;
+            liveDownloadedFilesVal = 0;
+            liveTotalFilesVal = 0;
+            liveCurrentFilePath = "";
             apply(); // вдруг остались применённые не до конца файлы или удалённый устаревший кэш
             ClientLoadScreenRenderer.onManifestUpToDate();
             sendResourceStatus(ResourceStatusPacket.CACHE_UP_TO_DATE, 100.0f, 0, 0, 0L, 0L, "", "");
@@ -326,6 +350,10 @@ public final class ClientResources {
         for (ResourceManifestPacket.Entry pe : PENDING.values()) {
             totalBatchBytes += Math.max(1L, pe.size());
         }
+        liveDownloadPct = 0.0;
+        liveDownloadedFilesVal = 0;
+        liveTotalFilesVal = totalBatchFiles;
+        liveCurrentFilePath = request.get(0);
         lastDownloadTelemetryMs = System.currentTimeMillis();
         lastDownloadTelemetryPct = 0.0f;
         ClientLoadScreenRenderer.onPlayDownloadProgress(0, totalBatchFiles, 0.0f, request.get(0));
@@ -451,6 +479,10 @@ public final class ClientResources {
             long doneBytesNow = Math.min(totalBatchBytes, finishedBatchBytes + inFlight);
             float prog = totalBatchBytes > 0L ? (float) doneBytesNow / (float) totalBatchBytes : 0f;
             int doneCount = Math.max(0, totalBatchFiles - PENDING.size());
+            liveDownloadPct = Math.round(Math.max(0.0, Math.min(100.0, prog * 100.0)) * 10.0) / 10.0;
+            liveDownloadedFilesVal = doneCount;
+            liveTotalFilesVal = totalBatchFiles;
+            liveCurrentFilePath = p.path();
             ClientLoadScreenRenderer.onPlayDownloadProgress(doneCount, totalBatchFiles, prog, p.path());
             maybeSendDownloadProgressTelemetry(prog * 100.0f, doneCount, totalBatchFiles, doneBytesNow, totalBatchBytes, p.path());
             return;
@@ -481,6 +513,10 @@ public final class ClientResources {
                 ? (float) doneBytesNow / (float) totalBatchBytes
                 : (float) doneCount / (float) Math.max(1, totalBatchFiles));
         String nextOrLastFile = remaining > 0 ? PENDING.keySet().iterator().next() : p.path();
+        liveDownloadPct = remaining == 0 ? 100.0 : Math.round(Math.max(0.0, Math.min(100.0, prog * 100.0)) * 10.0) / 10.0;
+        liveDownloadedFilesVal = doneCount;
+        liveTotalFilesVal = totalBatchFiles;
+        liveCurrentFilePath = nextOrLastFile;
         ClientLoadScreenRenderer.onPlayDownloadProgress(doneCount, totalBatchFiles, prog, nextOrLastFile);
         if (PENDING.isEmpty()) {
             sendResourceStatus(ResourceStatusPacket.DOWNLOAD_FINISH, 100.0f, totalBatchFiles, totalBatchFiles,
@@ -506,6 +542,12 @@ public final class ClientResources {
         telemetryReloadActive = false;
         telemetryReloadFinishSent = false;
         telemetryReloadSource = "vanilla";
+        liveDownloadPct = 0.0;
+        liveDownloadedFilesVal = 0;
+        liveTotalFilesVal = 0;
+        liveCurrentFilePath = "";
+        liveReloadPct = 0.0;
+        liveReloadActive = false;
         lastDownloadTelemetryMs = 0L;
         lastDownloadTelemetryPct = -1.0f;
         lastReloadTelemetryMs = 0L;
@@ -964,6 +1006,8 @@ public final class ClientResources {
             float rawProg = reload != null ? reload.getActualProgress() : 0.5f;
             float pct = Math.max(0.0f, Math.min(100.0f, rawProg * 100.0f));
             boolean reloadDone = fadeOutStart > -1L || (reload != null && reload.isDone());
+            liveReloadActive = true;
+            liveReloadPct = reloadDone ? 100.0 : Math.round(pct * 10.0) / 10.0;
             if (!telemetryReloadActive) {
                 telemetryReloadActive = true;
                 telemetryReloadFinishSent = false;
@@ -986,6 +1030,8 @@ public final class ClientResources {
                 }
             }
         } else if (telemetryReloadActive) {
+            liveReloadActive = false;
+            liveReloadPct = 100.0;
             if (!telemetryReloadFinishSent) {
                 sendResourceStatus(ResourceStatusPacket.RELOAD_FINISH, 100.0f, 0, 0, 0L, 0L, "", telemetryReloadSource);
             }

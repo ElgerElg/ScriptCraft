@@ -671,6 +671,9 @@ public final class StudioAutocomplete {
         ph("%downloaded_mb%", "скачано мегабайт в текущей загрузке ресурсов", "resource download");
         ph("%total_mb%", "всего мегабайт в текущей загрузке ресурсов", "resource download");
         ph("%reload_source%", "источник перезагрузки ресурспаков (scriptcraft / vanilla)", "resource reload");
+        ph("%client_download_percent%", "живой клиентский % скачивания ресурсов (60-240 FPS в HUD)", "client download percent hud");
+        ph("%client_reload_percent%", "живой клиентский % перезагрузки ресурспаков (60-240 FPS в HUD)", "client reload percent hud");
+        ph("%client_loading_percent%", "живой клиентский % активной загрузки или перезагрузки (60-240 FPS в HUD)", "client loading percent hud");
         ph("%duration%", "длительность анимации в секундах (с учётом speed)", "animation start finish");
         ph("%speed%", "скорость воспроизведения анимации", "animation start finish");
         ph("%loop%", "циклична ли анимация (true/false)", "animation start finish");
@@ -704,7 +707,8 @@ public final class StudioAutocomplete {
         gmod("border #FF$0", "цвет рамки");
         gmod("border_width 1", "толщина рамки");
         gmod("radius 6", "скругление углов");
-        gmod("layer $0", "слой отрисовки (Z-order)");
+        gmod("layer $0", "слой отрисовки (Z-order; >= 100 — поверх LoadingOverlay!)");
+        gmod("fullscreen", "растянуть box/image на весь экран (не сжимает адаптивный масштаб)");
         gmod("id $0", "идентификатор для динамики");
         gmod("run $0", "функция или /команда по ЛКМ");
         gmod("keep open", "не закрывать экран при клике");

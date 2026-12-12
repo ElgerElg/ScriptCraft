@@ -139,6 +139,10 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return parts.length > 5 ? parts[5] : "";
     }
 
+    public static boolean isFullscreen(ScreenElement e) {
+        return "1".equals(tagValue(e, "fs="));
+    }
+
     @Nullable
     private static String tagValue(ScreenElement e, String prefix) {
         String extra = extraTagsOf(e);
