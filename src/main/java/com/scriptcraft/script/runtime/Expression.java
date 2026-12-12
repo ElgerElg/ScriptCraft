@@ -1910,4 +1910,97 @@ public interface Expression {
             return com.scriptcraft.screen.WorldScreenManager.getElementValue(sid, eid);
         }
     }
+
+    /**
+     * Выражения для вейпоинтов (v1.4.1):
+     * - {@code location of waypoint "<id>" [of|for <player>]}
+     * - {@code distance to waypoint "<id>" [of|for <player>]}
+     * - {@code nearest waypoint [of|for <player>] [in radius <R>]}
+     * - {@code waypoints [of|for <player>] [in radius <R> of <center>]}
+     */
+    record WaypointQuery(
+            String kind,
+            Target ownerTarget,
+            @Nullable Expression idExpr,
+            @Nullable Expression radiusExpr,
+            @Nullable Target centerPlayer,
+            @Nullable EntityTarget centerEntity,
+            @Nullable Expression centerLoc
+    ) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            ServerPlayer p = ownerTarget == null ? ctx.player() : ownerTarget.first(ctx);
+            if (p == null) {
+                return "list".equals(kind) ? new VarListValue("waypoints", java.util.List.of()) : null;
+            }
+            String dim = p.serverLevel().dimension().location().toString();
+            double cx = p.getX(), cy = p.getY(), cz = p.getZ();
+            if (centerLoc != null) {
+                ScriptLocation loc = Places.tryResolveLocation(centerLoc, ctx);
+                if (loc != null) {
+                    dim = loc.world();
+                    cx = loc.x(); cy = loc.y(); cz = loc.z();
+                }
+            } else if (centerEntity != null) {
+                net.minecraft.world.entity.Entity e = centerEntity.first(ctx);
+                if (e != null) {
+                    dim = e.level().dimension().location().toString();
+                    cx = e.getX(); cy = e.getY(); cz = e.getZ();
+                }
+            } else if (centerPlayer != null) {
+                ScriptLocation namedLoc = Places.fromNamed(centerPlayer, ctx);
+                if (namedLoc != null) {
+                    dim = namedLoc.world();
+                    cx = namedLoc.x(); cy = namedLoc.y(); cz = namedLoc.z();
+                } else {
+                    ServerPlayer sp = centerPlayer.first(ctx);
+                    if (sp != null) {
+                        dim = sp.serverLevel().dimension().location().toString();
+                        cx = sp.getX(); cy = sp.getY(); cz = sp.getZ();
+                    }
+                }
+            }
+            return switch (kind) {
+                case "location" -> {
+                    if (idExpr == null) yield null;
+                    var wp = com.scriptcraft.hud.HudManager.getWaypoint(p, toText(idExpr.evaluate(ctx)));
+                    if (wp == null) yield null;
+                    String wDim = (wp.dimension() == null || wp.dimension().isEmpty()) ? dim : wp.dimension();
+                    yield new ScriptLocation(wDim, wp.x(), wp.y(), wp.z(), 0f, 0f);
+                }
+                case "distance" -> {
+                    if (idExpr == null) yield null;
+                    var wp = com.scriptcraft.hud.HudManager.getWaypoint(p, toText(idExpr.evaluate(ctx)));
+                    if (wp == null) yield null;
+                    double dist = com.scriptcraft.hud.HudManager.distanceToWaypoint(wp, cx, cy, cz);
+                    yield Math.round(dist * 100.0) / 100.0;
+                }
+                case "nearest" -> {
+                    double maxR = 0.0;
+                    if (radiusExpr != null) {
+                        Double d = toNumber(radiusExpr.evaluate(ctx));
+                        if (d != null && Double.isFinite(d) && d > 0.0) maxR = d;
+                    }
+                    var wp = com.scriptcraft.hud.HudManager.nearestWaypoint(p, dim, cx, cy, cz, maxR);
+                    yield wp == null ? null : wp.id();
+                }
+                case "list" -> {
+                    java.util.List<com.scriptcraft.hud.HudOp.Waypoint> list;
+                    if (radiusExpr != null) {
+                        Double d = toNumber(radiusExpr.evaluate(ctx));
+                        double r = (d != null && Double.isFinite(d) && d >= 0.0) ? d : 0.0;
+                        list = com.scriptcraft.hud.HudManager.waypointsInRadius(p, dim, cx, cy, cz, r);
+                    } else {
+                        list = com.scriptcraft.hud.HudManager.waypointsOf(p);
+                    }
+                    java.util.List<java.util.Map.Entry<String, Object>> entries = new java.util.ArrayList<>(list.size());
+                    for (int idx = 0; idx < list.size(); idx++) {
+                        entries.add(java.util.Map.entry(Integer.toString(idx + 1), list.get(idx).id()));
+                    }
+                    yield new VarListValue("waypoints", entries);
+                }
+                default -> null;
+            };
+        }
+    }
 }

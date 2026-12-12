@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.4.0",
+  version: "1.4.1",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -291,30 +291,62 @@ on place:
   },
   {
     id: "event-right-click", category: "events",
-    name: { ru: "ПКМ по блоку", en: "Right click block" },
+    name: { ru: "ПКМ (блок, воздух, сущность и фильтры)", en: "Right click (block, air, entity & filters)" },
     syntax: [
       "on right click:",
-      "on rightclick:",
-      "on right click block:"
+      "on right click block:",
+      "on right click air:",
+      "on right click entity:",
+      "on right click with \"<item>\":",
+      "on right click on \"<block | entity>\":"
     ],
     desc: {
-      ru: "ПКМ основной рукой по блоку или сущности. Плейсхолдеры: `%block%`, `%x%`, `%y%`, `%z%`, а также выражения `clicked block`, `clicked entity`, `clicked player` (`%clicked_entity%`, `%clicked_player%`). `cancel event` отменяет взаимодействие. Клик по воздуху на выделенном сервере не приходит.",
-      en: "Main-hand right click on a block or entity. Placeholders: `%block%`, `%x%`, `%y%`, `%z%`, plus expressions `clicked block`, `clicked entity`, `clicked player` (`%clicked_entity%`, `%clicked_player%`). `cancel event` cancels the interaction. Air clicks are not delivered on dedicated servers."
+      ru: "ПКМ основной рукой по **блоку**, **воздуху** (как с предметом, так и пустой рукой!) или **сущности** (обновлено и исправлено в **v1.4.1**):\n• **Поддержка всех сценариев:** срабатывает на обычные блоки, мультиблочные 3D-коллайдеры GeckoLib (автоматически определяя родительский блок и его координаты), сущности (включая ArmorStand и кастомные мобы с `EntityInteractSpecific`), клик по воздуху с предметом (`RightClickItem`) и пустой рукой (синхронизируется клиентом ScriptCraft), с защитой от двойного срабатывания в один тик.\n• **Фильтры в заголовке:** `on right click block:`, `on right click air:`, `on right click entity:`, `on right click with \"<item>\":` (или `holding`), `on right click on \"<block|entity>\":`.\n• **Плейсхолдеры и выражения:** `%block%` (`minecraft:air` для воздуха), `%item%`, `%x%`, `%y%`, `%z%`, `%world%`, `%face%`, `clicked block`, `clicked entity`, `clicked player` (`%clicked_entity%`, `%clicked_player%`). `cancel event` отменяет взаимодействие.",
+      en: "Main-hand right click on a **block**, **empty air** (both holding an item and with an empty hand!), or **entity** (fixed & expanded in **v1.4.1**):\n• **Full Coverage:** fires on blocks, multi-block 3D GeckoLib colliders (automatically resolving the parent `ScriptBlock` & position), entities (including ArmorStands and custom mobs via `EntityInteractSpecific`), air right-clicks with an item (`RightClickItem`), and empty-hand air right-clicks (synced by the ScriptCraft client) with per-tick deduplication.\n• **Event Filters:** `on right click block:`, `on right click air:`, `on right click entity:`, `on right click with \"<item>\":` (or `holding`), `on right click on \"<block|entity>\":`.\n• **Placeholders & Expressions:** `%block%` (`minecraft:air` on air), `%item%`, `%x%`, `%y%`, `%z%`, `%world%`, `%face%`, `clicked block`, `clicked entity`, `clicked player` (`%clicked_entity%`, `%clicked_player%`). `cancel event` cancels the interaction."
     },
-    example: `# Открытие меню по ПКМ по блоку
-on right click:
-	if %block% is "minecraft:chest":
-		cancel event
-		send "&eСундук закрыт на ключ!" to player
+    example: {
+      ru: `# 1. ПКМ по конкретному блоку (работает и на мультиблочных 3D-моделях)
+on right click on "minecraft:chest":
+	cancel event
+	send "&eСундук закрыт на ключ!" to player
 
-# Взаимодействие с игроком или NPC по ПКМ
-on right click:
+# 2. ПКМ в воздух с предметом или пустой рукой
+on right click air:
+	send "&bКлик в воздух! В руке: %item%" to player
+
+# 3. ПКМ с конкретным предметом
+on right click with "minecraft:stick":
+	send "&aМагическая палочка активирована!" to player
+
+# 4. ПКМ по сущности (включая ArmorStand и жителей)
+on right click entity:
 	if clicked player is set:
 		send "&bВы кликнули по игроку %clicked_player%" to player
 	else if clicked entity is "minecraft:villager":
 		cancel event
 		send "&6Открыт магазин торговца!" to player`,
-    since: "0.2.0", related: ["event-left-click","eff-cancel","ph-event"]
+      en: `# 1. Right click a specific block (works on multi-block 3D models too)
+on right click on "minecraft:chest":
+	cancel event
+	send "&eThis chest is locked!" to player
+
+# 2. Right click empty air (with an item or empty hand)
+on right click air:
+	send "&bAir click! Held item: %item%" to player
+
+# 3. Right click while holding a specific item
+on right click with "minecraft:stick":
+	send "&aMagic wand activated!" to player
+
+# 4. Right click an entity (including ArmorStands & villagers)
+on right click entity:
+	if clicked player is set:
+		send "&bYou clicked player %clicked_player%" to player
+	else if clicked entity is "minecraft:villager":
+		cancel event
+		send "&6Opened merchant shop!" to player`
+    },
+    since: "1.4.1", related: ["event-left-click","eff-cancel","ph-event"]
   },
   {
     id: "event-left-click", category: "events",
@@ -5566,7 +5598,7 @@ set waypoint "hq_alpha" for player at player ~~vector(25, 2, 0) text "&e&lШта
       en: `# Multiline quest waypoint with custom 20x20 icon, font size, 3D beam, and persistence across rejoin
 set waypoint "hq_alpha" for player at player ~~vector(25, 2, 0) text "&e&lAlpha HQ" line "&7Distance: &b%distance% m" line "&aPress [F] at terminal" icon "pin" icon_size 20x20 font_size 11 scale 1.0 color #FACC15 bg #CC0B1120 border #FF38BDF8 radius 5 pad 4 min_distance 2 max_distance 250 fade_distance 15 anim bob beam clamp_edge persistent`
     },
-    since: "1.3.8", related: ["hud-create", "hud-animate-tween"]
+    since: "1.3.8", related: ["hud-create", "hud-animate-tween", "cond-waypoint-radius", "expr-waypoint-query"]
   },
   {
     id: "hud-radial-smooth-trail", category: "hud",
@@ -6321,79 +6353,6 @@ command /lockdown <text>:
     ],
     desc: {
       ru: "Расширенная система напитков, сухпайков, консервов и медикаментов в `define item`:\n• **`type: drink`** (синонимы `beverage`, `potion`) — включает ванильную анимацию питья (`UseAnim.DRINK`), звуки глотков без частиц крошек и по умолчанию разрешает пить при полной сытости (`always_eat: true`).\n• **`use_duration:`** (синонимы `eat_ticks:`, `drink_ticks:`) — точное время употребления в тиках (`15` — быстрый перекус/конфета, `32` — стандарт, `40` — плотное блюдо или банка газировки).\n• **`return_item:`** (синонимы `container:`, `remainder:`) — предмет-тара, возвращаемый игроку после употребления (пустая банка, деревянная миска, стеклянный пузырёк). Если в слоте был 1 предмет — заменяет его прямо в руке; если стак — кладёт в инвентарь или роняет под ноги.\n• **`cooldown:`** — кулдаун предмета в тиках с белым ванильным индикатором перезарядки на иконке.\n• **`heal:`** — мгновенно исцеляет указанное число полусердец (`4` = 2 сердца).\n• **`effects:`** — список эффектов зелий через `,` или `;` в формате `\"<эффект> <секунды> [уровень 0..] [шанс%]\"` (например `\"speed 20 1, regeneration 6 0\"`).",
-      en: "Expanded drinks, rations, canned food, and medical consumables in `define item`:\n• **`type: drink`** (aliases `beverage`, `potion`) — uses `UseAnim.DRINK` with drinking sounds (no food crumb particles) and defaults to `always_eat: true`.\n• **`use_duration:`** (aliases `eat_ticks:`, `drink_ticks:`) — exact consumption time in ticks (`15` quick candy, `32` vanilla default, `40` soda can or bowl meal).\n• **`return_item:`** (aliases `container:`, `remainder:`) — empty container returned after eating/drinking (empty soda can, bowl, bottle). Replaces a single stack in-hand or adds to inventory.\n• **`cooldown:`** — post-use item cooldown in ticks (renders vanilla cooldown overlay).\n• **`heal:`** — restores instant health points (`4` = 2 hearts).\n• **`effects:`** — comma/semicolon-separated potion effects formatted as `\"<effect> <seconds> [amplifier 0..] [chance%]\"` (e.g. `\"speed 20 1, regeneration 6 0\"`)."
-    },
-    example: {
-      ru: `namespace unionmc_scprp
-
-define item can_coca_empty:
-	name: "Пустая банка из-под Колы"
-	stack_size: 64
-
-# Напиток с анимацией питья 2 секунды (40 тиков), бодрящим ускорением и возвратом пустой банки!
-define item can_coca:
-	name: "&cБанка «Кока»"
-	type: drink
-	stack_size: 1
-	nutrition: 4
-	saturation: 0.4
-	use_duration: 40
-	return_item: "unionmc_scprp:can_coca_empty"
-	effects: "speed 15 0"
-
-# Горячий обед в тарелке (возвращает пустую миску и лечит 2 сердца)
-define item bowl_stew:
-	name: "Армейское рагу"
-	type: food
-	stack_size: 1
-	nutrition: 8
-	saturation: 0.8
-	use_duration: 40
-	heal: 4
-	cooldown: 40
-	return_item: "minecraft:bowl"`,
-      en: `namespace unionmc_scprp
-
-define item can_coca_empty:
-	name: "Empty Cola Can"
-	stack_size: 64
-
-# Soda drink taking 40 ticks (2s), granting Speed I, and returning the empty can!
-define item can_coca:
-	name: "&cCola Can"
-	type: drink
-	stack_size: 1
-	nutrition: 4
-	saturation: 0.4
-	use_duration: 40
-	return_item: "unionmc_scprp:can_coca_empty"
-	effects: "speed 15 0"
-
-# Hot bowl meal returning an empty bowl, healing 2 hearts, with a 2-second cooldown
-define item bowl_stew:
-	name: "Field Ration Stew"
-	type: food
-	stack_size: 1
-	nutrition: 8
-	saturation: 0.8
-	use_duration: 40
-	heal: 4
-	cooldown: 40
-	return_item: "minecraft:bowl"`
-    },
-    since: "1.2.0", related: ["struct-define-item", "event-consume", "struct-item-hold"]
-  },
-  {
-    id: "struct-spawn-eggs", category: "structures",
-    name: {
-      ru: "Яйца призыва (type: spawn_egg) и авто-яйца в define entity",
-      en: "Spawn Eggs (type: spawn_egg) & Auto Mob Eggs in define entity"
-    },
-    syntax: [
-      "define entity <id>:\n\tspawn_egg: true | \"<#PRIMARY #SPOTS>\"\n\tspawn_egg_name: \"<custom name>\"",
-      "define item <egg_id>:\n\ttype: spawn_egg\n\tspawn_entity: \"<ns:entity_id>\"\n\tegg_colors: \"<#PRIMARY #SPOTS>\""
-    ],
-    desc: {
       ru: "Два удобных способа создания двухцветных яиц призыва (с автоматической моделью `template_spawn_egg` и динамической 2-слойной покраской `ItemColor` без единого текстурного файла!):\n• **Авто-создание прямо внутри `define entity`** — просто добавьте строку `spawn_egg: \"#0F172A #38BDF8\"` (или `spawn_egg: true`), и мод сам зарегистрирует предмет `<id>_spawn_egg` во вкладке ScriptCraft! Отдельный `define item` больше не нужен.\n• **Отдельный `type: spawn_egg` в `define item`** — подходит для создания яиц призыва любых ванильных или сторонних мобов Forge (`spawn_entity: \"minecraft:iron_golem\"` или `\"unionmc_scprp:scp_173\"`), включая установку моба в ванильный спавнер по ПКМ.",
       en: "Two clean ways to register custom two-tone mob spawn eggs (automatically using `template_spawn_egg` and live 2-layer `ItemColor` tinting with zero texture files needed):\n• **Auto-generation inside `define entity`** — simply add `spawn_egg: \"#0F172A #38BDF8\"` (or `spawn_egg: true`) to any 3D GeckoLib mob and `<id>_spawn_egg` is created automatically without writing a separate `define item`!\n• **Standalone `type: spawn_egg` in `define item`** — creates spawn eggs for any custom, vanilla, or modded Forge entity (`spawn_entity:`), including right-clicking Monster Spawners."
     },
@@ -8256,6 +8215,117 @@ on join:
 	hide vanilla resource_overlay for player`
     },
     since: "1.4.0", related: ["vanilla-ui-replace", "hud-vanilla", "event-open", "event-resource-download-reload"]
+  },
+  {
+    id: "cond-waypoint-radius", category: "conditions",
+    name: {
+      ru: "Проверка вейпоинтов рядом и их наличия (in radius)",
+      en: "Waypoint Existence & Radius Checks (in radius)"
+    },
+    syntax: [
+      "if waypoint \"<id>\" [for <player>] is [not] in radius <R> of <player | entity | location>:",
+      "if waypoint \"<id>\" [for <player>] exists | does not exist | is [not] set:",
+      "if <player> has [no] waypoint [\"<id>\"] [in radius <R> [of <center>]]:",
+      "if there is [no] waypoint [\"<id>\"] [in radius <R> of <center>] [for <player>]:"
+    ],
+    desc: {
+      ru: "Условия проверки наличия 3D-вейпоинтов у игрока и попадания конкретной (или любой) метки в заданный 3D-радиус с учётом измерения (**v1.4.1**):\n• `waypoint \"<id>\" is in radius <R> of <центр>` (алиас `is within <R> [blocks] of <центр>`) — проверяет, существует ли вейпоинт `<id>` у игрока и находится ли он не дальше `<R>` блоков от центра (игрок, сущность, локация или блок).\n• `player has waypoint \"<id>\" in radius <R>` — компактная форма проверки конкретного или любого (`player has waypoint in radius 5`) вейпоинта рядом с игроком.\n• `there is waypoint [\"<id>\"] in radius <R> of <центр>` / `there is no waypoint ...` — естественная проверка присутствия меток в зоне.\n• Поддерживаются отрицания (`is not in radius`, `does not exist`, `has no waypoint`, `there is no waypoint`).",
+      en: "Conditions to check whether a player has a specific (or any) 3D waypoint active and whether it lies within a 3D radius in the same dimension (**v1.4.1**):\n• `waypoint \"<id>\" is in radius <R> of <center>` (alias `is within <R> [blocks] of <center>`) — checks whether waypoint `<id>` exists for the player and is within `<R>` blocks of a player, entity, or location.\n• `player has waypoint \"<id>\" in radius <R>` — concise check for a named or any (`player has waypoint in radius 5`) waypoint near the player.\n• `there is waypoint [\"<id>\"] in radius <R> of <center>` / `there is no waypoint ...` — natural presence check in an area.\n• Full negation support (`is not in radius`, `does not exist`, `has no waypoint`, `there is no waypoint`)."
+    },
+    example: {
+      ru: `# Проверка конкретного вейпоинта в радиусе 5 блоков от игрока
+on player move:
+	if waypoint "button" is in radius 5 of player:
+		send "&aВы рядом с меткой button!" to player
+	else if player has waypoint "button":
+		remove waypoint "button" for player
+
+# Проверка наличия любой метки рядом с игроком
+command /nearwp:
+	if there is waypoint in radius 5 of player:
+		send "&eБлижайшая метка: %nearest waypoint in radius 5 of player%" to player
+	else:
+		send "&7В радиусе 5 блоков меток нет." to player`,
+      en: `# Check whether a specific waypoint is within 5 blocks of the player
+on player move:
+	if waypoint "button" is in radius 5 of player:
+		send "&aYou are near the button waypoint!" to player
+	else if player has waypoint "button":
+		remove waypoint "button" for player
+
+# Check if any waypoint exists near the player
+command /nearwp:
+	if there is waypoint in radius 5 of player:
+		send "&eNearest waypoint: %nearest waypoint in radius 5 of player%" to player
+	else:
+		send "&7No waypoints within 5 blocks." to player`
+    },
+    since: "1.4.1", related: ["hud-waypoints", "expr-waypoint-query"]
+  },
+  {
+    id: "expr-waypoint-query", category: "expressions",
+    name: {
+      ru: "Выражения и цикл по вейпоинтам (loop waypoints, nearest, distance, location)",
+      en: "Waypoint Queries & Loop (loop waypoints, nearest, distance, location)"
+    },
+    syntax: [
+      "location of waypoint \"<id>\" [of|for <player>]",
+      "distance to waypoint \"<id>\" [of|for <player>]",
+      "nearest waypoint [of|for <player>] [in radius <R> [of <center>]]",
+      "[all] waypoints [of|for <player>] [in radius <R> of <center>]",
+      "loop [all] waypoints [of|for <player>] [in radius <R> of <center>]:"
+    ],
+    desc: {
+      ru: "Полный набор выражений и цикл `loop waypoints` для работы с активными 3D-метками игрока (**v1.4.1**):\n• `location of waypoint \"<id>\"` — возвращает `ScriptLocation` метки (можно телепортировать, считать дистанцию и смещения `~~vector(...)`).\n• `distance to waypoint \"<id>\"` — точная 3D-дистанция от игрока до метки.\n• `nearest waypoint [in radius <R> [of <центр>]]` — ID ближайшей метки (или `<none>`, если рядом ничего нет).\n• `[all] waypoints [in radius <R> of <центр>]` — список ID всех меток игрока (совместим с `contains`, `size of` и `send`).\n• `loop waypoints [in radius <R> of <центр>]:` — перебор всех меток от ближайшей к дальней с плейсхолдерами `%loop-waypoint%`, `%loop-value%`, `%loop-distance%`, `%loop-text%`, `%loop-x%`, `%loop-y%`, `%loop-z%`, `%loop-location%`, `%loop-index%` (поддерживает `wait` внутри цикла).",
+      en: "Full set of expressions and `loop waypoints` for querying active 3D player waypoints (**v1.4.1**):\n• `location of waypoint \"<id>\"` — returns the waypoint's `ScriptLocation` (usable with teleport, distance, and `~~vector(...)`).\n• `distance to waypoint \"<id>\"` — exact 3D distance from the player to the waypoint.\n• `nearest waypoint [in radius <R> [of <center>]]` — ID of the closest waypoint (or `<none>` if none match).\n• `[all] waypoints [in radius <R> of <center>]` — list of matching waypoint IDs (works with `contains`, `size of`, and `send`).\n• `loop waypoints [in radius <R> of <center>]:` — iterates waypoints sorted nearest-first, setting `%loop-waypoint%`, `%loop-value%`, `%loop-distance%`, `%loop-text%`, `%loop-x%`, `%loop-y%`, `%loop-z%`, `%loop-location%`, `%loop-index%` (supports `wait` inside the loop)."
+    },
+    example: {
+      ru: `# Перебрать все вейпоинты игрока в радиусе 10 блоков
+command /scanwp:
+	loop waypoints in radius 10 of player:
+		send "&e#%loop-index% &f%loop-waypoint% &7(%loop-distance% м) — %loop-text%" to player
+
+# Проверка списка вейпоинтов и телепорт к ближайшему
+command /tpnear:
+	set {near} to nearest waypoint in radius 30 of player
+	if {near} is set:
+		teleport player to location of waypoint {near} of player`,
+      en: `# Iterate all player waypoints within 10 blocks
+command /scanwp:
+	loop waypoints in radius 10 of player:
+		send "&e#%loop-index% &f%loop-waypoint% &7(%loop-distance% m) — %loop-text%" to player
+
+# Query nearest waypoint and teleport to its location
+command /tpnear:
+	set {near} to nearest waypoint in radius 30 of player
+	if {near} is set:
+		teleport player to location of waypoint {near} of player`
+    },
+    since: "1.4.1", related: ["hud-waypoints", "cond-waypoint-radius"]
+  },
+  {
+    id: "studio-universal-editor", category: "commands",
+    name: {
+      ru: "Универсальный Редактор Studio и окно выбора фич (v1.4.1)",
+      en: "Universal Studio Editor & Feature Browser Window (v1.4.1)"
+    },
+    syntax: [
+      "❖ Editor  →  GUI | HUD | 3D | Waypoint | NPC | Mob/Entity | Block | Item",
+      "Feature Browser:  A–Z (default) | Categories  +  ★ Client Favorites"
+    ],
+    desc: {
+      ru: "Кнопка визуального конструктора в Studio переименована в **«❖ Редактор»** (`❖ Editor`) и превращена в **универсальный редактор всех фич скрипта** (**v1.4.1**):\n• **8 типов фич в одном месте:** настраивайте свойства, смотрите живое NanoVG-превью и создавайте с нуля не только **GUI** (`open screen`), **HUD** (`create hud`) и **3D-экраны** (`create world screen`), но и **Метки Waypoint** (`set waypoint`), **NPC** (`spawn npc`), **Мобов/Сущностей** (`define entity/mob/boss`), **Блоки** (`define block`) и **Предметы/Броню** (`define item/armor`).\n• **Отдельное окно выбора фич (вместо выпадающего select-меню):** 2-колоночное окно показывает слева все 8 типов с кнопками быстрого создания `[+]` и фильтрации, а справа — все найденные в текущем `.sc` скрипте фичи с мгновенным поиском.\n• **Сортировка и Избранное клиента (`★`):** переключение между сортировкой **по алфавиту (по умолчанию)** и **по категориям** (`Интерфейс / Мир / Контент`); любые типы (`GUI`, `HUD`, `3D`, `Waypoint`, `NPC`, `Моб`, `Блок`, `Предмет`) и конкретные фичи скрипта можно добавить в **★ Избранное** — оно сохраняется на клиенте (`client-ui.properties`) и всегда закрепляется **отдельным блоком выше всех**.",
+      en: "The visual builder button in Studio is renamed to **“❖ Editor”** and expanded into a **Universal Script Feature Editor** (**v1.4.1**):\n• **8 Feature Types in One Place:** inspect existing definitions in your open `.sc` script, preview them live with NanoVG, edit every property, and create new **GUI** (`open screen`), **HUD** (`create hud`), **3D Screens** (`create world screen`), **Waypoints** (`set waypoint`), **NPCs** (`spawn npc`), **Mobs / Entities** (`define entity/mob/boss`), **Blocks** (`define block`), and **Items / Armor** (`define item/armor`).\n• **Dedicated Feature Browser Window (replaces inline dropdown):** a 2-column modal lists all 8 feature types with `[+]` quick-create and filtering on the left, and every feature found in the active `.sc` script with live search on the right.\n• **Alphabetical / Category Sort & Client Favorites (`★`):** toggle between **Alphabetical sort (default)** and **Category sort** (`Interface / World / Content`); star any feature type (`GUI`, `HUD`, `3D`, `Waypoint`, `NPC`, `Mob`, `Block`, `Item`) or script entry — favorites persist on the client (`client-ui.properties`) and are always pinned in a **separate ★ Favorites section at the very top**."
+    },
+    example: {
+      ru: `# Откройте любой .sc скрипт в Studio (F3 + \`) и нажмите кнопку «❖ Редактор»
+# Все фичи скрипта (GUI, HUD, 3D, Waypoint, NPC, Мобы, Блоки, Предметы)
+# появятся в отдельном окне выбора с сортировкой А–Я / Категории и ★ Избранным!`,
+      en: `# Open any .sc script in Studio (F3 + \`) and click the "❖ Editor" button
+# Every feature in the script (GUI, HUD, 3D, Waypoint, NPC, Mobs, Blocks, Items)
+# appears in the Feature Browser with A–Z / Category sort and ★ Client Favorites!`
+    },
+    since: "1.4.1", related: ["cmd-journal", "hud-waypoints", "struct-define-block", "struct-define-item"]
   }
   ]
 };

@@ -2309,4 +2309,130 @@ public final class Actions {
             }
         }
     }
+
+    /** Цикл по вейпоинтам игрока (всем или в радиусе): loop waypoints [of|for <player>] [in radius <R> of <center>]: */
+    public record LoopWaypoints(
+            Target ownerTarget,
+            @Nullable Expression radiusExpr,
+            @Nullable Target centerPlayer,
+            @Nullable EntityTarget centerEntity,
+            @Nullable Expression centerLoc,
+            List<Action> body
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            ServerPlayer p = ownerTarget == null ? ctx.player() : ownerTarget.first(ctx);
+            if (p == null) {
+                return;
+            }
+            String dim = p.serverLevel().dimension().location().toString();
+            double cx = p.getX(), cy = p.getY(), cz = p.getZ();
+            if (centerLoc != null) {
+                ScriptLocation loc = Places.tryResolveLocation(centerLoc, ctx);
+                if (loc == null) return;
+                dim = loc.world();
+                cx = loc.x(); cy = loc.y(); cz = loc.z();
+            } else if (centerEntity != null) {
+                net.minecraft.world.entity.Entity e = centerEntity.first(ctx);
+                if (e == null) return;
+                dim = e.level().dimension().location().toString();
+                cx = e.getX(); cy = e.getY(); cz = e.getZ();
+            } else if (centerPlayer != null) {
+                ScriptLocation namedLoc = Places.fromNamed(centerPlayer, ctx);
+                if (namedLoc != null) {
+                    dim = namedLoc.world();
+                    cx = namedLoc.x(); cy = namedLoc.y(); cz = namedLoc.z();
+                } else {
+                    ServerPlayer sp = centerPlayer.first(ctx);
+                    if (sp == null) return;
+                    dim = sp.serverLevel().dimension().location().toString();
+                    cx = sp.getX(); cy = sp.getY(); cz = sp.getZ();
+                }
+            }
+            List<com.scriptcraft.hud.HudOp.Waypoint> list;
+            if (radiusExpr != null) {
+                Double d = Expression.toNumber(radiusExpr.evaluate(ctx));
+                double r = (d != null && Double.isFinite(d) && d >= 0.0) ? d : 0.0;
+                list = com.scriptcraft.hud.HudManager.waypointsInRadius(p, dim, cx, cy, cz, r);
+            } else {
+                list = com.scriptcraft.hud.HudManager.waypointsOf(p);
+            }
+            if (list.isEmpty()) {
+                return;
+            }
+            int depth = ctx.enterLoop();
+            String oldWp = ctx.placeholderOrNull("loop-waypoint");
+            String oldVal = ctx.placeholderOrNull("loop-value");
+            String oldIdx = ctx.placeholderOrNull("loop-index");
+            String oldNum = ctx.placeholderOrNull("loop-number");
+            String oldDist = ctx.placeholderOrNull("loop-distance");
+            String oldTxt = ctx.placeholderOrNull("loop-text");
+            String oldX = ctx.placeholderOrNull("loop-x");
+            String oldY = ctx.placeholderOrNull("loop-y");
+            String oldZ = ctx.placeholderOrNull("loop-z");
+            String oldLoc = ctx.placeholderOrNull("loop-location");
+            ScriptLocation oldLoopLoc = ctx.loopBlockLocation();
+            String oldLoopBlockId = ctx.loopBlockId();
+            runSteps(list, 0, dim, cx, cy, cz, depth, oldWp, oldVal, oldIdx, oldNum, oldDist, oldTxt, oldX, oldY, oldZ, oldLoc, oldLoopLoc, oldLoopBlockId, body, ctx);
+        }
+
+        private static void restorePh(ExecutionContext ctx, String key, @Nullable String prev) {
+            if (prev == null) ctx.clearPlaceholder(key);
+            else ctx.setPlaceholder(key, prev);
+        }
+
+        private static void runSteps(List<com.scriptcraft.hud.HudOp.Waypoint> list, int startIdx,
+                                     String dim, double cx, double cy, double cz, int depth,
+                                     String oldWp, String oldVal, String oldIdx, String oldNum,
+                                     String oldDist, String oldTxt, String oldX, String oldY, String oldZ, String oldLoc,
+                                     ScriptLocation oldLoopLoc, String oldLoopBlockId, List<Action> body, ExecutionContext ctx) {
+            boolean suspended = false;
+            try {
+                for (int idx = startIdx; idx < list.size(); idx++) {
+                    if (ctx.isStopped()) return;
+                    var wp = list.get(idx);
+                    double dist = Math.round(com.scriptcraft.hud.HudManager.distanceToWaypoint(wp, cx, cy, cz) * 100.0) / 100.0;
+                    String wDim = (wp.dimension() == null || wp.dimension().isEmpty()) ? dim : wp.dimension();
+                    ScriptLocation wpLoc = new ScriptLocation(wDim, wp.x(), wp.y(), wp.z(), 0f, 0f);
+                    ctx.setPlaceholder("loop-waypoint", wp.id());
+                    ctx.setPlaceholder("loop-waypoint-" + depth, wp.id());
+                    ctx.setPlaceholder("loop-value", wp.id());
+                    ctx.setPlaceholder("loop-value-" + depth, wp.id());
+                    ctx.setPlaceholder("loop-index", Integer.toString(idx + 1));
+                    ctx.setPlaceholder("loop-number", Integer.toString(idx + 1));
+                    ctx.setPlaceholder("loop-distance", Expression.toText(dist));
+                    ctx.setPlaceholder("loop-text", wp.label());
+                    ctx.setPlaceholder("loop-x", Expression.toText(wp.x()));
+                    ctx.setPlaceholder("loop-y", Expression.toText(wp.y()));
+                    ctx.setPlaceholder("loop-z", Expression.toText(wp.z()));
+                    ctx.setPlaceholder("loop-location", wpLoc.toString());
+                    ctx.setLoopBlock(wpLoc, oldLoopBlockId);
+                    runAll(body, ctx);
+                    if (ctx.isWaiting()) {
+                        suspended = true;
+                        int next = idx + 1;
+                        ctx.appendContinuation(c -> runSteps(list, next, dim, cx, cy, cz, depth,
+                                oldWp, oldVal, oldIdx, oldNum, oldDist, oldTxt, oldX, oldY, oldZ, oldLoc, oldLoopLoc, oldLoopBlockId, body, c));
+                        return;
+                    }
+                }
+            } finally {
+                if (!suspended) {
+                    restorePh(ctx, "loop-waypoint", oldWp);
+                    restorePh(ctx, "loop-value", oldVal);
+                    restorePh(ctx, "loop-index", oldIdx);
+                    restorePh(ctx, "loop-number", oldNum);
+                    restorePh(ctx, "loop-distance", oldDist);
+                    restorePh(ctx, "loop-text", oldTxt);
+                    restorePh(ctx, "loop-x", oldX);
+                    restorePh(ctx, "loop-y", oldY);
+                    restorePh(ctx, "loop-z", oldZ);
+                    restorePh(ctx, "loop-location", oldLoc);
+                    ctx.setLoopBlock(oldLoopLoc, oldLoopBlockId);
+                    ctx.exitLoop();
+                }
+            }
+        }
+    }
 }

@@ -714,6 +714,90 @@ public interface Condition {
     }
 
     /**
+     * Проверка существования и/или попадания вейпоинта игрока в радиус от центра (v1.4.1):
+     * - {@code waypoint "shop" exists [for player]}
+     * - {@code waypoint "shop" is [not] in radius 5 of player}
+     * - {@code player has [no] waypoint ["shop"] [in radius 5 [of <center>]]}
+     * - {@code there is [no] waypoint ["shop"] in radius 5 of player}
+     */
+    record WaypointCheck(
+            Target ownerTarget,
+            @Nullable Expression idExpr,
+            @Nullable Expression radiusExpr,
+            @Nullable Target centerPlayer,
+            @Nullable EntityTarget centerEntity,
+            @Nullable Expression centerLoc,
+            boolean negate
+    ) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            String wantId = null;
+            if (idExpr != null) {
+                Object v = idExpr.evaluate(ctx);
+                if (v != null) {
+                    String s = Expression.toText(v).strip();
+                    if (!s.isEmpty() && !"<none>".equals(s)) {
+                        wantId = s;
+                    }
+                }
+                if (wantId == null) {
+                    return negate;
+                }
+            }
+            double rad = -1.0;
+            if (radiusExpr != null) {
+                Double d = Expression.toNumber(radiusExpr.evaluate(ctx));
+                if (d == null || !Double.isFinite(d) || d < 0.0) {
+                    return negate;
+                }
+                rad = d;
+            }
+            // Резолвим центр (если задан явно), иначе центр = сам проверяемый игрок
+            String explicitDim = null;
+            double ex = 0, ey = 0, ez = 0;
+            boolean hasExplicitCenter = false;
+            if (centerLoc != null) {
+                ScriptLocation loc = Places.tryResolveLocation(centerLoc, ctx);
+                if (loc == null) return negate;
+                explicitDim = loc.world();
+                ex = loc.x(); ey = loc.y(); ez = loc.z();
+                hasExplicitCenter = true;
+            } else if (centerEntity != null) {
+                net.minecraft.world.entity.Entity e = centerEntity.first(ctx);
+                if (e == null) return negate;
+                explicitDim = e.level().dimension().location().toString();
+                ex = e.getX(); ey = e.getY(); ez = e.getZ();
+                hasExplicitCenter = true;
+            } else if (centerPlayer != null) {
+                ScriptLocation namedLoc = Places.fromNamed(centerPlayer, ctx);
+                if (namedLoc != null) {
+                    explicitDim = namedLoc.world();
+                    ex = namedLoc.x(); ey = namedLoc.y(); ez = namedLoc.z();
+                    hasExplicitCenter = true;
+                } else {
+                    ServerPlayer sp = centerPlayer.first(ctx);
+                    if (sp == null) return negate;
+                    explicitDim = sp.serverLevel().dimension().location().toString();
+                    ex = sp.getX(); ey = sp.getY(); ez = sp.getZ();
+                    hasExplicitCenter = true;
+                }
+            }
+            final String fId = wantId;
+            final double fRad = rad;
+            final boolean fHasCenter = hasExplicitCenter;
+            final String fDim = explicitDim;
+            final double fX = ex, fY = ey, fZ = ez;
+            return every(ownerTarget, ctx, p -> {
+                String dim = fHasCenter ? fDim : p.serverLevel().dimension().location().toString();
+                double cx = fHasCenter ? fX : p.getX();
+                double cy = fHasCenter ? fY : p.getY();
+                double cz = fHasCenter ? fZ : p.getZ();
+                return com.scriptcraft.hud.HudManager.hasWaypoint(p, fId, dim, cx, cy, cz, fRad);
+            }, negate);
+        }
+    }
+
+    /**
      * Условие верно, если оно верно для каждого игрока цели.
      * Никого нет — условие ложно (и для "is", и для "is not"): оффлайн — это не "не крадётся".
      */

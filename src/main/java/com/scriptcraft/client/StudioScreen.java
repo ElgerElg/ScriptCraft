@@ -256,7 +256,7 @@ public class StudioScreen extends Screen {
 
     @Override
     public void onClose() {
-        StudioGuiEditor.flushIfDirty(script());
+        StudioUniversalEditor.flushIfDirty(script());
         syncExplorerPresence(0, 0, true);
         StudioAnimEditor.onLeaveTab();
         StudioAudioPlayer.stopAndRelease();
@@ -1919,7 +1919,7 @@ public class StudioScreen extends Screen {
                 g.drawString(this.font, trim(hint, cardW - 20), cx + 14, cy + 30, MUTED, false);
             }
         } else if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage && !doc.isAudio) {
-            StudioGuiEditor.render(g, this.font, doc, editorX, editorY, editorW, editorH, this.width, this.height, mx, my);
+            StudioUniversalEditor.render(g, this.font, doc, editorX, editorY, editorW, editorH, this.width, this.height, mx, my);
         } else if (doc.isAudio) {
             StudioAudioPlayer.render(g, this.font, doc, editorX, editorY, editorW, editorH, mx, my);
         } else if (doc.geoPreviewMode && !doc.isImage) {
@@ -2522,7 +2522,7 @@ public class StudioScreen extends Screen {
             TexturePreview.Image img = TexturePreview.lookupExplorer(firstPath);
             int iw = img != null ? img.width() : 32;
             int ih = img != null ? img.height() : 32;
-            StudioGuiEditor.dropImageFromExplorer(doc, texSpec, iw, ih, mx, my);
+            StudioUniversalEditor.dropImageFromExplorer(doc, texSpec, iw, ih, mx, my);
             return;
         }
 
@@ -4811,11 +4811,11 @@ public class StudioScreen extends Screen {
                 ScriptDocument d = script();
                 if (d != null && !d.genericFile && !d.isImage) {
                     if (StudioSession.guiEditorMode) {
-                        StudioGuiEditor.flushIfDirty(d);
+                        StudioUniversalEditor.flushIfDirty(d);
                     }
                     StudioSession.guiEditorMode = !StudioSession.guiEditorMode;
                     if (StudioSession.guiEditorMode) {
-                        StudioGuiEditor.reloadFromDocument(d);
+                        StudioUniversalEditor.reloadFromDocument(d);
                     }
                 }
                 return true;
@@ -5152,7 +5152,7 @@ public class StudioScreen extends Screen {
                 return true;
             }
             if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage) {
-                StudioGuiEditor.mouseClicked(this.font, doc, mx, my, button);
+                StudioUniversalEditor.mouseClicked(this.font, doc, mx, my, button);
                 return true;
             }
             panelFocus = 0;
@@ -5289,7 +5289,7 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (StudioSession.guiEditorMode && script() != null && !script().genericFile && !script().isImage && !settings) {
-            if (StudioGuiEditor.mouseDragged(this.font, mx, my, button)) {
+            if (StudioUniversalEditor.mouseDragged(this.font, mx, my, button)) {
                 return true;
             }
         }
@@ -5553,7 +5553,7 @@ public class StudioScreen extends Screen {
         StudioAnimEditor.mouseReleased();
         StudioAudioPlayer.mouseReleased();
         StudioGeoViewer.mouseReleased();
-        StudioGuiEditor.mouseReleased(script());
+        StudioUniversalEditor.mouseReleased(script());
         drag = Drag.NONE;
         slider = 0;
         return true;
@@ -5598,7 +5598,7 @@ public class StudioScreen extends Screen {
             }
         }
         if (StudioSession.guiEditorMode && script() != null && !script().genericFile && !script().isImage && !settings) {
-            if (StudioGuiEditor.mouseScrolled((int) mouseX, (int) mouseY, delta)) {
+            if (StudioUniversalEditor.mouseScrolled((int) mouseX, (int) mouseY, delta)) {
                 return true;
             }
         }
@@ -5903,7 +5903,7 @@ public class StudioScreen extends Screen {
             }
         }
         if (StudioSession.guiEditorMode && !doc.genericFile) {
-            if (StudioGuiEditor.keyPressed(doc, key)) {
+            if (StudioUniversalEditor.keyPressed(doc, key)) {
                 return true;
             }
         }
@@ -6171,7 +6171,7 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (StudioSession.guiEditorMode && doc != null && !doc.genericFile && !doc.isImage && !settings) {
-            if (StudioGuiEditor.charTyped(ch)) {
+            if (StudioUniversalEditor.charTyped(ch)) {
                 return true;
             }
         }
@@ -6262,7 +6262,7 @@ public class StudioScreen extends Screen {
         }
         cachedScrDocName = doc.name;
         cachedScrStamp = doc.editStamp;
-        cachedScrCountVal = StudioGuiEditor.countScreensIn(doc);
+        cachedScrCountVal = StudioUniversalEditor.countFeaturesIn(doc);
         return cachedScrCountVal;
     }
 
@@ -6791,8 +6791,8 @@ public class StudioScreen extends Screen {
             return;
         }
         try {
-            if (StudioSession.guiEditorMode && !doc.genericFile && StudioGuiEditor.isDirty()) {
-                StudioGuiEditor.applyToDocument(doc);
+            if (StudioSession.guiEditorMode && !doc.genericFile && StudioUniversalEditor.isDirty()) {
+                StudioUniversalEditor.applyToDocument(doc);
             }
             String fullText = doc.text();
             byte[] bytes = fullText.getBytes(StandardCharsets.UTF_8);
@@ -7117,7 +7117,7 @@ public class StudioScreen extends Screen {
         if (tab == null) return;
         ScriptDocument prevDoc = script();
         if (prevDoc != null && !tab.equals(StudioSession.active)) {
-            StudioGuiEditor.flushIfDirty(prevDoc);
+            StudioUniversalEditor.flushIfDirty(prevDoc);
         }
         if (StudioSession.ANIMATOR.equals(StudioSession.active) && !StudioSession.ANIMATOR.equals(tab)) {
             StudioAnimEditor.onLeaveTab();
@@ -7650,7 +7650,7 @@ public class StudioScreen extends Screen {
             case "undo" -> {
                 if (doc != null && canModifyDocLocally(doc)) {
                     if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage) {
-                        StudioGuiEditor.undo(doc);
+                        StudioUniversalEditor.undo(doc);
                     } else {
                         doc.undo();
                     }
@@ -7659,7 +7659,7 @@ public class StudioScreen extends Screen {
             case "redo" -> {
                 if (doc != null && canModifyDocLocally(doc)) {
                     if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage) {
-                        StudioGuiEditor.redo(doc);
+                        StudioUniversalEditor.redo(doc);
                     } else {
                         doc.redo();
                     }
@@ -7776,11 +7776,11 @@ public class StudioScreen extends Screen {
                     }
                 } else if (index == 4 && script() != null && !script().genericFile && !script().isImage) {
                     if (StudioSession.guiEditorMode) {
-                        StudioGuiEditor.flushIfDirty(script());
+                        StudioUniversalEditor.flushIfDirty(script());
                     }
                     StudioSession.guiEditorMode = !StudioSession.guiEditorMode;
                     if (StudioSession.guiEditorMode) {
-                        StudioGuiEditor.reloadFromDocument(script());
+                        StudioUniversalEditor.reloadFromDocument(script());
                     }
                 }
             }

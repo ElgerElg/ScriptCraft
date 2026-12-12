@@ -993,4 +993,122 @@ public final class HudManager {
             }
         }
     }
+
+    // ==================== ЗАПРОСЫ ПО ВЕЙПОИНТАМ (v1.4.1) ====================
+
+    /** Возвращает активный вейпоинт игрока по ID (с регистронезависимым фоллбэком) или null. */
+    @Nullable
+    public static HudOp.Waypoint getWaypoint(@Nullable ServerPlayer player, @Nullable String id) {
+        if (player == null || id == null || id.isBlank()) {
+            return null;
+        }
+        PlayerHud hud = HUDS.get(player.getUUID());
+        if (hud == null || hud.waypoints.isEmpty()) {
+            return null;
+        }
+        String clean = id.strip();
+        HudOp.Waypoint exact = hud.waypoints.get(clean);
+        if (exact != null) {
+            return exact;
+        }
+        for (HudOp.Waypoint wp : hud.waypoints.values()) {
+            if (wp.id().equalsIgnoreCase(clean)) {
+                return wp;
+            }
+        }
+        return null;
+    }
+
+    /** Все активные вейпоинты игрока (порядок добавления). */
+    public static List<HudOp.Waypoint> waypointsOf(@Nullable ServerPlayer player) {
+        if (player == null) {
+            return List.of();
+        }
+        PlayerHud hud = HUDS.get(player.getUUID());
+        if (hud == null || hud.waypoints.isEmpty()) {
+            return List.of();
+        }
+        return new ArrayList<>(hud.waypoints.values());
+    }
+
+    private static boolean sameDimension(HudOp.Waypoint wp, @Nullable String dimId) {
+        if (dimId == null || dimId.isEmpty() || wp.dimension() == null || wp.dimension().isEmpty()) {
+            return true;
+        }
+        return wp.dimension().equalsIgnoreCase(dimId);
+    }
+
+    /** 3D-расстояние от вейпоинта до точки. */
+    public static double distanceToWaypoint(HudOp.Waypoint wp, double x, double y, double z) {
+        double dx = wp.x() - x;
+        double dy = wp.y() - y;
+        double dz = wp.z() - z;
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /** Вейпоинты игрока в радиусе от точки (отсортированы по возрастанию расстояния). */
+    public static List<HudOp.Waypoint> waypointsInRadius(@Nullable ServerPlayer player, @Nullable String dimId,
+                                                         double cx, double cy, double cz, double radius) {
+        if (player == null || radius < 0.0) {
+            return List.of();
+        }
+        PlayerHud hud = HUDS.get(player.getUUID());
+        if (hud == null || hud.waypoints.isEmpty()) {
+            return List.of();
+        }
+        double r2 = radius * radius + 1e-6;
+        List<HudOp.Waypoint> matched = new ArrayList<>();
+        for (HudOp.Waypoint wp : hud.waypoints.values()) {
+            if (!sameDimension(wp, dimId)) continue;
+            double dx = wp.x() - cx, dy = wp.y() - cy, dz = wp.z() - cz;
+            if (dx * dx + dy * dy + dz * dz <= r2) {
+                matched.add(wp);
+            }
+        }
+        matched.sort(java.util.Comparator.comparingDouble(w -> {
+            double dx = w.x() - cx, dy = w.y() - cy, dz = w.z() - cz;
+            return dx * dx + dy * dy + dz * dz;
+        }));
+        return matched;
+    }
+
+    /** Проверяет, есть ли у игрока вейпоинт (конкретный id или любой, если id == null) в заданном радиусе (radius < 0 = любой радиус). */
+    public static boolean hasWaypoint(@Nullable ServerPlayer player, @Nullable String idFilter,
+                                      @Nullable String dimId, double cx, double cy, double cz, double radius) {
+        if (player == null) {
+            return false;
+        }
+        if (idFilter != null && !idFilter.isBlank()) {
+            HudOp.Waypoint wp = getWaypoint(player, idFilter);
+            if (wp == null) return false;
+            if (radius < 0.0) return true;
+            if (!sameDimension(wp, dimId)) return false;
+            return distanceToWaypoint(wp, cx, cy, cz) <= radius + 1e-6;
+        }
+        if (radius < 0.0) {
+            return !waypointsOf(player).isEmpty();
+        }
+        return !waypointsInRadius(player, dimId, cx, cy, cz, radius).isEmpty();
+    }
+
+    /** Ближайший вейпоинт игрока (maxRadius <= 0 = без ограничения радиуса). */
+    @Nullable
+    public static HudOp.Waypoint nearestWaypoint(@Nullable ServerPlayer player, @Nullable String dimId,
+                                                 double cx, double cy, double cz, double maxRadius) {
+        if (player == null) return null;
+        PlayerHud hud = HUDS.get(player.getUUID());
+        if (hud == null || hud.waypoints.isEmpty()) return null;
+        double bestD2 = maxRadius > 0.0 ? (maxRadius * maxRadius + 1e-6) : Double.POSITIVE_INFINITY;
+        HudOp.Waypoint best = null;
+        for (HudOp.Waypoint wp : hud.waypoints.values()) {
+            if (!sameDimension(wp, dimId)) continue;
+            double dx = wp.x() - cx, dy = wp.y() - cy, dz = wp.z() - cz;
+            double d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 <= bestD2) {
+                bestD2 = d2;
+                best = wp;
+            }
+        }
+        return best;
+    }
 }

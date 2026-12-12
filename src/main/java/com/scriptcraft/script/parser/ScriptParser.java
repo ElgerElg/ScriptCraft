@@ -352,6 +352,35 @@ public final class ScriptParser {
                 parseKeyed(headerLine, ScriptEvent.ITEM_USE_TICK, itemUseFilter(rawRest), body);
                 return;
             }
+            if (rest.equals("right click block") || rest.equals("rightclick block")) {
+                parseKeyed(headerLine, ScriptEvent.RIGHT_CLICK, "block", body);
+                return;
+            }
+            if (rest.equals("right click air") || rest.equals("rightclick air")) {
+                parseKeyed(headerLine, ScriptEvent.RIGHT_CLICK, "air", body);
+                return;
+            }
+            if (rest.equals("right click entity") || rest.equals("rightclick entity")) {
+                parseKeyed(headerLine, ScriptEvent.RIGHT_CLICK, "entity", body);
+                return;
+            }
+            if (rest.startsWith("right click with ") || rest.startsWith("rightclick with ")
+                    || rest.startsWith("right click holding ") || rest.startsWith("rightclick holding ")) {
+                String tail = rawRest.replaceFirst("(?i)^right\\s*click\\s+(?:with|holding)\\s+", "").strip();
+                if (tail.startsWith("\"") && tail.endsWith("\"") && tail.length() >= 2) {
+                    tail = tail.substring(1, tail.length() - 1).strip();
+                }
+                parseKeyed(headerLine, ScriptEvent.RIGHT_CLICK, "item:" + tail.toLowerCase(Locale.ROOT), body);
+                return;
+            }
+            if (rest.startsWith("right click on ") || rest.startsWith("rightclick on ")) {
+                String tail = rawRest.replaceFirst("(?i)^right\\s*click\\s+on\\s+", "").strip();
+                if (tail.startsWith("\"") && tail.endsWith("\"") && tail.length() >= 2) {
+                    tail = tail.substring(1, tail.length() - 1).strip();
+                }
+                parseKeyed(headerLine, ScriptEvent.RIGHT_CLICK, "on:" + tail.toLowerCase(Locale.ROOT), body);
+                return;
+            }
             if (rest.equals("left click block") || rest.equals("leftclick block")) {
                 parseKeyed(headerLine, ScriptEvent.LEFT_CLICK, "block", body);
                 return;
@@ -1719,6 +1748,51 @@ public final class ScriptParser {
                         i = end;
                         continue;
                     }
+                    int wpStart = (word(t, 0).equals("all") && word(t, 1).equals("waypoints")) ? 1 : 0;
+                    if (t.size() >= wpStart + 1 && word(t, wpStart).equals("waypoints")) {
+                        if (children.isEmpty()) {
+                            throw new ParseException("у 'loop waypoints' нет вложенных действий");
+                        }
+                        int cur = wpStart + 1;
+                        Target owner = new Target.Self();
+                        Expression rExpr = null;
+                        Target cPl = null;
+                        EntityTarget cEnt = null;
+                        Expression cLoc = null;
+                        if (cur < t.size() && (word(t, cur).equals("of") || word(t, cur).equals("for"))) {
+                            TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                            if (tp != null) {
+                                owner = tp.target();
+                                cur = tp.end();
+                            }
+                        }
+                        if (cur < t.size() && ((word(t, cur).equals("in") && word(t, cur + 1).equals("radius")) || word(t, cur).equals("within"))) {
+                            int rIdx = word(t, cur).equals("within") ? cur + 1 : cur + 2;
+                            ExprParser.Parsed radP = ExprParser.parseAtom(t, rIdx);
+                            rExpr = radP.expression();
+                            cur = radP.end();
+                            if (word(t, cur).equals("blocks") || word(t, cur).equals("block")) cur++;
+                            if (word(t, cur).equals("of") || word(t, cur).equals("around")) {
+                                TargetParser.RadiusCenter rc = TargetParser.parseRadiusCenter(t, cur + 1, "loop waypoints in radius 5 of player:");
+                                cPl = rc.playerTarget(); cEnt = rc.entityTarget(); cLoc = rc.locExpr();
+                                cur = rc.end();
+                            }
+                        }
+                        if (cur < t.size() && (word(t, cur).equals("of") || word(t, cur).equals("for"))) {
+                            TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                            if (tp != null) {
+                                owner = tp.target();
+                                cur = tp.end();
+                            }
+                        }
+                        if (cur != t.size()) {
+                            throw new ParseException("лишние слова в loop waypoints: '" + t.get(cur).value() + "'");
+                        }
+                        actions.add(new Actions.LoopWaypoints(owner, rExpr, cPl, cEnt, cLoc, parseActions(children)));
+                        while (actionLines.size() < actions.size()) actionLines.add(line.number());
+                        i = end;
+                        continue;
+                    }
                     int blkStart = (word(t, 0).equals("all") && word(t, 1).equals("blocks")) ? 1 : 0;
                     if (t.size() >= blkStart + 4 && word(t, blkStart).equals("blocks") && word(t, blkStart + 1).equals("from")) {
                         if (children.isEmpty()) {
@@ -2129,6 +2203,119 @@ public final class ScriptParser {
                     if ((sub.equals("entity") || sub.equals("block"))
                             && (i + 3 == t.size() || isJoin(word(t, i + 3)))) {
                         return new ParsedCond(new Condition.RaycastHit(sub, false), i + 3);
+                    }
+                }
+            }
+            if (w0.equals("waypoint") && i + 1 < t.size()) {
+                // waypoint "<id>" [for|of <player>] (exists | does not exist | is [not] set | is [not] in radius <R> of <center> | is [not] within <R> [blocks] of <center>)
+                ExprParser.Parsed wpIdP = null;
+                try {
+                    wpIdP = ExprParser.parseAtom(t, i + 1);
+                } catch (ParseException ignored) {
+                }
+                if (wpIdP != null) {
+                    int nx = wpIdP.end();
+                    Target owner = new Target.Self();
+                    if ((word(t, nx).equals("for") || word(t, nx).equals("of")) && nx + 1 < t.size()) {
+                        TargetParser.Parsed tp = TargetParser.parse(t, nx + 1);
+                        if (tp != null) {
+                            owner = tp.target();
+                            nx = tp.end();
+                        }
+                    }
+                    String opW = word(t, nx);
+                    if (opW.equals("exists")) {
+                        int end = nx + 1;
+                        if ((word(t, end).equals("for") || word(t, end).equals("of")) && end + 1 < t.size()) {
+                            TargetParser.Parsed tp = TargetParser.parse(t, end + 1);
+                            if (tp != null) { owner = tp.target(); end = tp.end(); }
+                        }
+                        if (end == t.size() || isJoin(word(t, end))) {
+                            return new ParsedCond(new Condition.WaypointCheck(owner, wpIdP.expression(), null, null, null, null, false), end);
+                        }
+                    }
+                    if (opW.equals("does") && word(t, nx + 1).equals("not") && word(t, nx + 2).equals("exist")) {
+                        int end = nx + 3;
+                        if ((word(t, end).equals("for") || word(t, end).equals("of")) && end + 1 < t.size()) {
+                            TargetParser.Parsed tp = TargetParser.parse(t, end + 1);
+                            if (tp != null) { owner = tp.target(); end = tp.end(); }
+                        }
+                        if (end == t.size() || isJoin(word(t, end))) {
+                            return new ParsedCond(new Condition.WaypointCheck(owner, wpIdP.expression(), null, null, null, null, true), end);
+                        }
+                    }
+                    if (opW.equals("is")) {
+                        boolean neg = word(t, nx + 1).equals("not");
+                        int at = neg ? nx + 2 : nx + 1;
+                        if (word(t, at).equals("set")) {
+                            int end = at + 1;
+                            if ((word(t, end).equals("for") || word(t, end).equals("of")) && end + 1 < t.size()) {
+                                TargetParser.Parsed tp = TargetParser.parse(t, end + 1);
+                                if (tp != null) { owner = tp.target(); end = tp.end(); }
+                            }
+                            if (end == t.size() || isJoin(word(t, end))) {
+                                return new ParsedCond(new Condition.WaypointCheck(owner, wpIdP.expression(), null, null, null, null, neg), end);
+                            }
+                        }
+                        if ((word(t, at).equals("in") && word(t, at + 1).equals("radius")) || word(t, at).equals("within")) {
+                            int rIdx = word(t, at).equals("within") ? at + 1 : at + 2;
+                            ExprParser.Parsed rP = ExprParser.parseAtom(t, rIdx);
+                            int cur = rP.end();
+                            if (word(t, cur).equals("blocks") || word(t, cur).equals("block")) cur++;
+                            Target cPl = null; EntityTarget cEnt = null; Expression cLoc = null;
+                            if ((word(t, cur).equals("of") || word(t, cur).equals("around")) && cur + 1 < t.size()) {
+                                TargetParser.RadiusCenter rc = TargetParser.parseRadiusCenter(t, cur + 1, "waypoint \"id\" is in radius 5 of player");
+                                cPl = rc.playerTarget(); cEnt = rc.entityTarget(); cLoc = rc.locExpr();
+                                cur = rc.end();
+                            }
+                            if ((word(t, cur).equals("for") || word(t, cur).equals("of")) && cur + 1 < t.size()) {
+                                TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                                if (tp != null) { owner = tp.target(); cur = tp.end(); }
+                            }
+                            if (cur == t.size() || isJoin(word(t, cur))) {
+                                return new ParsedCond(new Condition.WaypointCheck(owner, wpIdP.expression(), rP.expression(), cPl, cEnt, cLoc, neg), cur);
+                            }
+                        }
+                    }
+                }
+            }
+            if (w0.equals("there") && (word(t, i + 1).equals("is") || word(t, i + 1).equals("are"))) {
+                // there is [a|any|no|not a|not any] waypoint ["<id>"] [in radius <R> of <center>] [for|of <player>]
+                int cur = i + 2;
+                boolean neg = false;
+                if (word(t, cur).equals("not")) { neg = true; cur++; }
+                if (word(t, cur).equals("no")) { neg = true; cur++; }
+                if (word(t, cur).equals("a") || word(t, cur).equals("an") || word(t, cur).equals("any")) { cur++; }
+                if (word(t, cur).equals("waypoint") || word(t, cur).equals("waypoints")) {
+                    cur++;
+                    Expression wpId = null;
+                    if (cur < t.size() && !word(t, cur).equals("in") && !word(t, cur).equals("within")
+                            && !word(t, cur).equals("for") && !word(t, cur).equals("of") && !isJoin(word(t, cur))) {
+                        ExprParser.Parsed idP = ExprParser.parseAtom(t, cur);
+                        wpId = idP.expression();
+                        cur = idP.end();
+                    }
+                    Expression radExpr = null;
+                    Target cPl = null; EntityTarget cEnt = null; Expression cLoc = null;
+                    if ((word(t, cur).equals("in") && word(t, cur + 1).equals("radius")) || word(t, cur).equals("within")) {
+                        int rIdx = word(t, cur).equals("within") ? cur + 1 : cur + 2;
+                        ExprParser.Parsed rP = ExprParser.parseAtom(t, rIdx);
+                        radExpr = rP.expression();
+                        cur = rP.end();
+                        if (word(t, cur).equals("blocks") || word(t, cur).equals("block")) cur++;
+                        if ((word(t, cur).equals("of") || word(t, cur).equals("around")) && cur + 1 < t.size()) {
+                            TargetParser.RadiusCenter rc = TargetParser.parseRadiusCenter(t, cur + 1, "there is waypoint in radius 5 of player");
+                            cPl = rc.playerTarget(); cEnt = rc.entityTarget(); cLoc = rc.locExpr();
+                            cur = rc.end();
+                        }
+                    }
+                    Target owner = new Target.Self();
+                    if ((word(t, cur).equals("for") || word(t, cur).equals("of")) && cur + 1 < t.size()) {
+                        TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                        if (tp != null) { owner = tp.target(); cur = tp.end(); }
+                    }
+                    if (cur == t.size() || isJoin(word(t, cur))) {
+                        return new ParsedCond(new Condition.WaypointCheck(owner, wpId, radExpr, cPl, cEnt, cLoc, neg), cur);
                     }
                 }
             }
@@ -2851,6 +3038,31 @@ public final class ScriptParser {
                     next++;
                 }
                 return new ParsedCond(new Condition.ScreenOpen(target.target(), title, negate), finish(t, next));
+            }
+            // player has [no|not] [a|any] waypoint ["<id>"] [in radius <R> [of <center>] | within <R> [blocks] [of <center>]]
+            if (word(t, at).equals("waypoint") || word(t, at).equals("waypoints")) {
+                int cur = at + 1;
+                Expression wpId = null;
+                if (cur < t.size() && !word(t, cur).equals("in") && !word(t, cur).equals("within") && !isJoin(word(t, cur))) {
+                    ExprParser.Parsed idP = ExprParser.parseAtom(t, cur);
+                    wpId = idP.expression();
+                    cur = idP.end();
+                }
+                Expression radExpr = null;
+                Target cPl = null; EntityTarget cEnt = null; Expression cLoc = null;
+                if ((word(t, cur).equals("in") && word(t, cur + 1).equals("radius")) || word(t, cur).equals("within")) {
+                    int rIdx = word(t, cur).equals("within") ? cur + 1 : cur + 2;
+                    ExprParser.Parsed rP = ExprParser.parseAtom(t, rIdx);
+                    radExpr = rP.expression();
+                    cur = rP.end();
+                    if (word(t, cur).equals("blocks") || word(t, cur).equals("block")) cur++;
+                    if ((word(t, cur).equals("of") || word(t, cur).equals("around")) && cur + 1 < t.size()) {
+                        TargetParser.RadiusCenter rc = TargetParser.parseRadiusCenter(t, cur + 1, "player has waypoint \"id\" in radius 5 of player");
+                        cPl = rc.playerTarget(); cEnt = rc.entityTarget(); cLoc = rc.locExpr();
+                        cur = rc.end();
+                    }
+                }
+                return new ParsedCond(new Condition.WaypointCheck(target.target(), wpId, radExpr, cPl, cEnt, cLoc, negate), finish(t, cur));
             }
             if (word(t, at).equals("permission") || word(t, at).equals("permissions")) {
                 ParsedCond multi = parseMultiPermission(t, at + 1, target.target(), negate);

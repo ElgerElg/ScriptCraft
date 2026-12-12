@@ -70,6 +70,7 @@ public final class ServerEvents {
     private static final Map<UUID, Boolean> SPRINT_STATE = new HashMap<>();
     private static final Map<UUID, MoveState> MOVE_STATE = new HashMap<>();
     private static final Map<UUID, Integer> LAST_LEFT_CLICK_TICK = new HashMap<>();
+    private static final Map<UUID, Integer> LAST_RIGHT_CLICK_TICK = new HashMap<>();
 
     private record MoveState(ResourceLocation dim, double x, double y, double z, float yaw, float pitch) {
     }
@@ -137,6 +138,7 @@ public final class ServerEvents {
             SPRINT_STATE.remove(player.getUUID());
             MOVE_STATE.remove(player.getUUID());
             LAST_LEFT_CLICK_TICK.remove(player.getUUID());
+            LAST_RIGHT_CLICK_TICK.remove(player.getUUID());
         }
     }
 
@@ -232,6 +234,7 @@ public final class ServerEvents {
         SPRINT_STATE.clear();
         MOVE_STATE.clear();
         LAST_LEFT_CLICK_TICK.clear();
+        LAST_RIGHT_CLICK_TICK.clear();
     }
 
     /** Периодическое автосохранение (интервал — variablesSaveIntervalSeconds в конфиге). */
@@ -371,9 +374,26 @@ public final class ServerEvents {
 
     @SubscribeEvent
     public static void onRightClick(PlayerInteractEvent.RightClickBlock event) {
-        BlockState state = event.getLevel().getBlockState(event.getPos());
+        BlockPos pos = event.getPos();
+        BlockState state = event.getLevel().getBlockState(pos);
+        // Для многоблочных 3D Geo-моделей проксируем клик по коллайдеру на родительский блок
+        if (state.getBlock() instanceof com.scriptcraft.registry.ScriptGeoColliderBlock
+                && event.getLevel().getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptGeoColliderEntity gce
+                && gce.parentPos() != null) {
+            pos = gce.parentPos();
+            state = event.getLevel().getBlockState(pos);
+        }
         if (event.getHand() == InteractionHand.MAIN_HAND && event.getEntity() instanceof ServerPlayer player) {
-            run(ScriptEvent.RIGHT_CLICK, player, event, blockPlaceholders(state, event.getPos()));
+            if (player.getServer() != null) {
+                LAST_RIGHT_CLICK_TICK.put(player.getUUID(), player.getServer().getTickCount());
+            }
+            Map<String, String> ph = new HashMap<>(blockPlaceholders(state, pos));
+            ph.put("item", itemId(player.getMainHandItem()));
+            ph.put("world", player.serverLevel().dimension().location().toString());
+            if (event.getFace() != null) {
+                ph.put("face", event.getFace().getName());
+            }
+            run(ScriptEvent.RIGHT_CLICK, player, event, ph);
             if (event.isCanceled()) {
                 return;
             }
@@ -384,7 +404,7 @@ public final class ServerEvents {
             var def = sb.definition();
             if (def != null && def.dynamic()
                     && com.scriptcraft.registry.ScriptBlock.canPlayerUseDynamic(clicker, def.dynamicClick())
-                    && event.getLevel().getBlockEntity(event.getPos()) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe
+                    && event.getLevel().getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe
                     && sbe.hasMimic()) {
                 event.setUseBlock(Event.Result.ALLOW);
                 event.setUseItem(Event.Result.DENY);
@@ -392,16 +412,79 @@ public final class ServerEvents {
         }
     }
 
+    /** ПКМ предметом в воздухе (или по блоку, если RightClickBlock не сработал в этот тик). */
     @SubscribeEvent
-    public static void onRightClickEntity(PlayerInteractEvent.EntityInteract event) {
+    public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
         if (event.getHand() != InteractionHand.MAIN_HAND || !(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
-        Entity target = event.getTarget();
+        if (player.getServer() != null) {
+            int tick = player.getServer().getTickCount();
+            Integer prev = LAST_RIGHT_CLICK_TICK.put(player.getUUID(), tick);
+            if (prev != null && prev == tick) {
+                return;
+            }
+        }
+        BlockPos pos = player.blockPosition();
+        Map<String, String> ph = new HashMap<>();
+        ph.put("block", "minecraft:air");
+        ph.put("item", itemId(event.getItemStack()));
+        ph.put("x", Integer.toString(pos.getX()));
+        ph.put("y", Integer.toString(pos.getY()));
+        ph.put("z", Integer.toString(pos.getZ()));
+        ph.put("world", player.serverLevel().dimension().location().toString());
+        run(ScriptEvent.RIGHT_CLICK, player, event, ph);
+    }
+
+    /** Клиентский пакет ПКМ пустой рукой по воздуху (в Forge RightClickEmpty не доходит до сервера). */
+    public static void handleClientRightClick(ServerPlayer player, String payload) {
+        if (player == null || player.isSpectator() || player.getServer() == null) {
+            return;
+        }
+        int tick = player.getServer().getTickCount();
+        Integer prev = LAST_RIGHT_CLICK_TICK.put(player.getUUID(), tick);
+        if (prev != null && prev == tick) {
+            return;
+        }
+        BlockPos pos = player.blockPosition();
+        Map<String, String> ph = new HashMap<>();
+        ph.put("block", "minecraft:air");
+        ph.put("item", itemId(player.getMainHandItem()));
+        ph.put("x", Integer.toString(pos.getX()));
+        ph.put("y", Integer.toString(pos.getY()));
+        ph.put("z", Integer.toString(pos.getZ()));
+        ph.put("world", player.serverLevel().dimension().location().toString());
+        ScriptLoader.fireEvent(ScriptEvent.RIGHT_CLICK, player, ph);
+    }
+
+    /** ПКМ по сущностям с кастомным interactAt (ArmorStand, жители, модовые сущности). */
+    @SubscribeEvent
+    public static void onRightClickEntitySpecific(PlayerInteractEvent.EntityInteractSpecific event) {
+        fireEntityRightClick(event.getEntity(), event.getHand(), event.getTarget(), event);
+    }
+
+    @SubscribeEvent
+    public static void onRightClickEntity(PlayerInteractEvent.EntityInteract event) {
+        fireEntityRightClick(event.getEntity(), event.getHand(), event.getTarget(), event);
+    }
+
+    private static void fireEntityRightClick(Player rawPlayer, InteractionHand hand, Entity target, Event event) {
+        if (hand != InteractionHand.MAIN_HAND || !(rawPlayer instanceof ServerPlayer player) || target == null) {
+            return;
+        }
+        if (player.getServer() != null) {
+            int tick = player.getServer().getTickCount();
+            Integer prev = LAST_RIGHT_CLICK_TICK.put(player.getUUID(), tick);
+            if (prev != null && prev == tick) {
+                return;
+            }
+        }
         Map<String, String> ph = new HashMap<>();
         ph.put("clicked_entity", entityId(target));
         ph.put("clicked_entity_uuid", target.getStringUUID());
         ph.put("clicked_entity_name", target.getName().getString());
+        ph.put("item", itemId(player.getMainHandItem()));
+        ph.put("world", player.serverLevel().dimension().location().toString());
         if (target instanceof Player targetPlayer) {
             ph.put("clicked_player", targetPlayer.getGameProfile().getName());
         }

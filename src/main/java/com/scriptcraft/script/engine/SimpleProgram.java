@@ -189,6 +189,35 @@ final class SimpleProgram implements ScriptProgram {
                 }
                 yield matched;
             }
+            case RIGHT_CLICK -> {
+                String blk = ctx.placeholder("block");
+                String ent = ctx.placeholderOrNull("clicked_entity");
+                String itm = ctx.placeholder("item");
+                boolean isEntity = ent != null && !ent.isEmpty();
+                boolean isAir = !isEntity && (blk == null || blk.isEmpty() || "minecraft:air".equalsIgnoreCase(blk));
+                if ("block".equalsIgnoreCase(handlerFilter)) {
+                    yield !isEntity && !isAir;
+                }
+                if ("air".equalsIgnoreCase(handlerFilter)) {
+                    yield isAir;
+                }
+                if ("entity".equalsIgnoreCase(handlerFilter)) {
+                    yield isEntity;
+                }
+                if (handlerFilter.startsWith("item:")) {
+                    String want = handlerFilter.substring(5).strip();
+                    String got = itm == null ? "" : itm.toLowerCase(Locale.ROOT);
+                    yield !want.isEmpty() && (want.equals(got) || (!want.contains(":") && got.endsWith(":" + want)));
+                }
+                if (handlerFilter.startsWith("on:")) {
+                    String want = handlerFilter.substring(3).strip();
+                    String gotBlk = blk == null ? "" : blk.toLowerCase(Locale.ROOT);
+                    String gotEnt = ent == null ? "" : ent.toLowerCase(Locale.ROOT);
+                    yield !want.isEmpty() && (want.equals(gotBlk) || (!want.contains(":") && gotBlk.endsWith(":" + want))
+                            || want.equals(gotEnt) || (!want.contains(":") && gotEnt.endsWith(":" + want)));
+                }
+                yield true;
+            }
             case LEFT_CLICK -> {
                 String blk = ctx.placeholder("block");
                 boolean isAir = blk == null || blk.isEmpty() || "minecraft:air".equalsIgnoreCase(blk);

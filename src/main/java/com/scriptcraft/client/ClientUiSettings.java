@@ -92,6 +92,10 @@ public final class ClientUiSettings {
     private static boolean explorerGrid = false;
     /** Активная вкладка Activity Bar проводника: 0 = Файлы, 1 = Структура, 2 = Ассеты, 3 = Корзина. */
     private static int explorerTab = 0;
+    /** Сортировка фич в окне выбора Редактора: false = по алфавиту (по умолчанию), true = по категориям. */
+    private static boolean editorSortByCategory = false;
+    /** Избранные типы фич и конкретные фичи Редактора на этом клиенте (отображаются выше всех). */
+    private static final java.util.Set<String> EDITOR_FAVORITES = new java.util.LinkedHashSet<>();
 
     /** Закладка клиента в проводнике Studio (файл или папка относительно scriptcraft/). */
     public record Bookmark(String path, boolean dir) {
@@ -462,6 +466,53 @@ public final class ClientUiSettings {
         return true;
     }
 
+    public static boolean editorSortByCategory() {
+        load();
+        return editorSortByCategory;
+    }
+
+    public static void setEditorSortByCategory(boolean byCategory) {
+        load();
+        if (editorSortByCategory != byCategory) {
+            editorSortByCategory = byCategory;
+            save();
+        }
+    }
+
+    public static java.util.Set<String> editorFavorites() {
+        load();
+        return java.util.Collections.unmodifiableSet(EDITOR_FAVORITES);
+    }
+
+    public static boolean isEditorFavorite(String key) {
+        load();
+        if (key == null || key.isBlank()) return false;
+        return EDITOR_FAVORITES.contains(key.trim().toLowerCase(Locale.ROOT));
+    }
+
+    public static boolean toggleEditorFavorite(String key) {
+        load();
+        if (key == null || key.isBlank()) return false;
+        String norm = key.trim().toLowerCase(Locale.ROOT);
+        boolean added;
+        if (EDITOR_FAVORITES.contains(norm)) {
+            EDITOR_FAVORITES.remove(norm);
+            added = false;
+        } else {
+            if (EDITOR_FAVORITES.size() >= 128) {
+                var it = EDITOR_FAVORITES.iterator();
+                if (it.hasNext()) {
+                    it.next();
+                    it.remove();
+                }
+            }
+            EDITOR_FAVORITES.add(norm);
+            added = true;
+        }
+        save();
+        return added;
+    }
+
     public static void setKeyBind(String id, KeyBind bind) {
         load();
         if (bind == null || bind.key() == GLFW.GLFW_KEY_UNKNOWN) {
@@ -550,6 +601,15 @@ public final class ClientUiSettings {
         bookmarksOpen = Boolean.parseBoolean(p.getProperty("bookmarksOpen", "true"));
         explorerGrid = Boolean.parseBoolean(p.getProperty("explorerGrid", "false"));
         explorerTab = Math.max(0, Math.min(3, parseInt(p.getProperty("explorerTab"), 0)));
+        editorSortByCategory = Boolean.parseBoolean(p.getProperty("editorSortByCategory", "false"));
+        EDITOR_FAVORITES.clear();
+        int favCount = Math.max(0, Math.min(128, parseInt(p.getProperty("editorFav.count"), 0)));
+        for (int i = 0; i < favCount; i++) {
+            String fk = p.getProperty("editorFav." + i, "").trim().toLowerCase(Locale.ROOT);
+            if (!fk.isEmpty()) {
+                EDITOR_FAVORITES.add(fk);
+            }
+        }
         BOOKMARKS.clear();
         int bmCount = Math.max(0, Math.min(48, parseInt(p.getProperty("bookmark.count"), 0)));
         for (int i = 0; i < bmCount; i++) {
@@ -592,6 +652,12 @@ public final class ClientUiSettings {
             sb.append("bookmarksOpen=").append(bookmarksOpen).append('\n');
             sb.append("explorerGrid=").append(explorerGrid).append('\n');
             sb.append("explorerTab=").append(explorerTab).append('\n');
+            sb.append("editorSortByCategory=").append(editorSortByCategory).append('\n');
+            sb.append("editorFav.count=").append(EDITOR_FAVORITES.size()).append('\n');
+            int favIdx = 0;
+            for (String fk : EDITOR_FAVORITES) {
+                sb.append("editorFav.").append(favIdx++).append('=').append(fk).append('\n');
+            }
             sb.append("bookmark.count=").append(BOOKMARKS.size()).append('\n');
             for (int i = 0; i < BOOKMARKS.size(); i++) {
                 Bookmark bm = BOOKMARKS.get(i);

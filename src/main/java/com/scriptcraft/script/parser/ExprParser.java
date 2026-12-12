@@ -932,6 +932,100 @@ public final class ExprParser {
             Parsed elP = parseAtom(t, cur, strict);
             return new Parsed(new Expression.WorldScreenValue(scrP.expression(), elP.expression()), elP.end());
         }
+        // Вейпоинты (v1.4.1):
+        // - distance to waypoint "<id>" [of|for <player>]
+        // - nearest waypoint [of|for <player>] [in radius <R> [of <center>] | within <R> [blocks] [of <center>]]
+        // - waypoints [of|for <player>] [in radius <R> of <center> | within <R> [blocks] of <center>]
+        // - loop-waypoint / loop-distance / loop-text
+        if (w.equals("loop-waypoint") || w.equals("loop_waypoint")
+                || w.equals("loop-distance") || w.equals("loop_distance")
+                || w.equals("loop-text") || w.equals("loop_text")) {
+            return new Parsed(new Expression.EventValue(w.replace('_', '-')), i + 1);
+        }
+        if (w.equals("distance") && (word(t, i + 1).equals("to") || word(t, i + 1).equals("of"))
+                && word(t, i + 2).equals("waypoint") && i + 3 < t.size()) {
+            Parsed idP = parsePrimaryAtom(t, i + 3, false);
+            int cur = idP.end();
+            Target owner = playerTarget();
+            if ((word(t, cur).equals("of") || word(t, cur).equals("for")) && cur + 1 < t.size()) {
+                TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                if (tp != null) {
+                    owner = tp.target();
+                    cur = tp.end();
+                }
+            }
+            return new Parsed(new Expression.WaypointQuery("distance", owner, idP.expression(), null, null, null, null), cur);
+        }
+        if (w.equals("nearest") && word(t, i + 1).equals("waypoint")) {
+            int cur = i + 2;
+            Target owner = playerTarget();
+            Expression radExpr = null;
+            Target cPl = null;
+            EntityTarget cEnt = null;
+            Expression cLoc = null;
+            if ((word(t, cur).equals("of") || word(t, cur).equals("for")) && cur + 1 < t.size()) {
+                TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                if (tp != null) {
+                    owner = tp.target();
+                    cur = tp.end();
+                }
+            }
+            if ((word(t, cur).equals("in") && word(t, cur + 1).equals("radius")) || word(t, cur).equals("within")) {
+                int rIdx = word(t, cur).equals("within") ? cur + 1 : cur + 2;
+                Parsed rP = parsePrimaryAtom(t, rIdx, false);
+                radExpr = rP.expression();
+                cur = rP.end();
+                if (word(t, cur).equals("blocks") || word(t, cur).equals("block")) cur++;
+                if ((word(t, cur).equals("of") || word(t, cur).equals("around")) && cur + 1 < t.size()) {
+                    TargetParser.RadiusCenter rc = TargetParser.parseRadiusCenter(t, cur + 1, "nearest waypoint in radius 10 of player");
+                    cPl = rc.playerTarget(); cEnt = rc.entityTarget(); cLoc = rc.locExpr();
+                    cur = rc.end();
+                }
+            }
+            if ((word(t, cur).equals("of") || word(t, cur).equals("for")) && cur + 1 < t.size()) {
+                TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                if (tp != null) {
+                    owner = tp.target();
+                    cur = tp.end();
+                }
+            }
+            return new Parsed(new Expression.WaypointQuery("nearest", owner, null, radExpr, cPl, cEnt, cLoc), cur);
+        }
+        if (w.equals("waypoints") || (w.equals("all") && word(t, i + 1).equals("waypoints"))) {
+            int cur = w.equals("all") ? i + 2 : i + 1;
+            Target owner = playerTarget();
+            Expression radExpr = null;
+            Target cPl = null;
+            EntityTarget cEnt = null;
+            Expression cLoc = null;
+            if ((word(t, cur).equals("of") || word(t, cur).equals("for")) && cur + 1 < t.size()) {
+                TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                if (tp != null) {
+                    owner = tp.target();
+                    cur = tp.end();
+                }
+            }
+            if ((word(t, cur).equals("in") && word(t, cur + 1).equals("radius")) || word(t, cur).equals("within")) {
+                int rIdx = word(t, cur).equals("within") ? cur + 1 : cur + 2;
+                Parsed rP = parsePrimaryAtom(t, rIdx, false);
+                radExpr = rP.expression();
+                cur = rP.end();
+                if (word(t, cur).equals("blocks") || word(t, cur).equals("block")) cur++;
+                if ((word(t, cur).equals("of") || word(t, cur).equals("around")) && cur + 1 < t.size()) {
+                    TargetParser.RadiusCenter rc = TargetParser.parseRadiusCenter(t, cur + 1, "waypoints in radius 5 of player");
+                    cPl = rc.playerTarget(); cEnt = rc.entityTarget(); cLoc = rc.locExpr();
+                    cur = rc.end();
+                }
+            }
+            if ((word(t, cur).equals("of") || word(t, cur).equals("for")) && cur + 1 < t.size()) {
+                TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                if (tp != null) {
+                    owner = tp.target();
+                    cur = tp.end();
+                }
+            }
+            return new Parsed(new Expression.WaypointQuery("list", owner, null, radExpr, cPl, cEnt, cLoc), cur);
+        }
         // 1) Отдельный синтаксис GeckoLib: [current] geo [entity|mob|block|item] animation of <субъект>
         {
             int cur = i;
@@ -1302,6 +1396,19 @@ public final class ExprParser {
             if (norm2.matches("loop-(?:block|location)-[1-9]\\d*")) {
                 String depth = norm2.substring(norm2.lastIndexOf('-') + 1);
                 return new Parsed(new Expression.EventValue("loop-location-" + depth), subIdx + 1);
+            }
+            if (w2.equals("waypoint") && subIdx + 1 < t.size()) {
+                Parsed idP = parsePrimaryAtom(t, subIdx + 1, false);
+                int cur = idP.end();
+                Target owner = playerTarget();
+                if ((word(t, cur).equals("of") || word(t, cur).equals("for")) && cur + 1 < t.size()) {
+                    TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                    if (tp != null) {
+                        owner = tp.target();
+                        cur = tp.end();
+                    }
+                }
+                return new Parsed(new Expression.WaypointQuery("location", owner, idP.expression(), null, null, null, null), cur);
             }
         }
         if (w.equals("location") && word(t, i + 1).equals("(")) {

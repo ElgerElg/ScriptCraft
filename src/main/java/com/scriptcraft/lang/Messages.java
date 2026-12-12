@@ -385,8 +385,8 @@ public final class Messages {
         add("studio.history.copy_all_hint", "Copy full snapshot code", "Копировать весь код этого снимка");
         add("studio.history.restored", "&aRestored version of %s", "&aВосстановлена версия %s");
         add("studio.history.lines", "%d lines", "%d строк");
-        add("studio.m.gui_editor", "Screen Builder (GUI)", "Редактор экранов (GUI)");
-        add("studio.gui.btn", "❖ GUI", "❖ GUI");
+        add("studio.m.gui_editor", "Editor", "Редактор");
+        add("studio.gui.btn", "❖ Editor", "❖ Редактор");
         add("studio.gui.code_btn", "</> Code", "</> Код");
         add("studio.animator", "Animation", "Анимация");
         add("studio.anim.save", "Save", "Сохр.");

@@ -1122,6 +1122,58 @@ public final class StudioGuiEditor {
         return screens.get(activeScreenIdx);
     }
 
+    /** Доступ для {@link StudioUniversalEditor}: все найденные экраны GUI/HUD/3D в текущем документе. */
+    static List<ParsedScreenBlock> screensList() {
+        return screens;
+    }
+
+    static int activeScreenIndex() {
+        return activeScreenIdx;
+    }
+
+    static void selectScreenIndex(int idx) {
+        if (screens.isEmpty()) return;
+        activeScreenIdx = Math.max(0, Math.min(idx, screens.size() - 1));
+        selectedNodeIdx = -1;
+        selectedNodes.clear();
+        layerFilter = null;
+        undoStack.clear();
+        redoStack.clear();
+        screenDropdownOpen = false;
+        vanillaPickerOpen = false;
+    }
+
+    static int createNewScreenOfKind(ScriptDocument doc, String kind) {
+        ensureSynced(doc);
+        ParsedScreenBlock created;
+        int initSel = 0;
+        if ("hud".equals(kind)) {
+            created = createDefaultHud(doc);
+        } else if ("world".equals(kind)) {
+            created = createDefaultWorldScreen(doc);
+            initSel = -1;
+        } else {
+            created = createDefaultScreen(doc);
+            created.title = "menu_" + (screens.size() + 1);
+        }
+        screens.add(created);
+        activeScreenIdx = screens.size() - 1;
+        selectedNodeIdx = initSel;
+        selectedNodes.clear();
+        if (initSel >= 0) selectedNodes.add(initSel);
+        layerFilter = null;
+        undoStack.clear();
+        redoStack.clear();
+        dirtyOnCanvas = true;
+        applyToDocumentInternal(doc, false);
+        return activeScreenIdx;
+    }
+
+    static boolean hasOverlayPopupOpen() {
+        return rowModalOpen || vanillaPickerOpen || colorPickerField != null
+                || fontDropdownOpen || animDropdownCat != null || expandedField != null || focusedField != null;
+    }
+
     public static GuiNode selectedNode() {
         ParsedScreenBlock scr = activeScreen();
         if (scr == null || selectedNodeIdx < 0 || selectedNodeIdx >= scr.nodes.size()) return null;
@@ -5263,23 +5315,22 @@ public final class StudioGuiEditor {
         int by = y + 3;
         ParsedScreenBlock scr = activeScreen();
 
-        // Переключатель экранов: ◀ [Экран 1/N: "Title" ▾] ▶ [+ Экран]
+        // Переключатель фич (единое окно выбора всех фич скрипта): ◀ [❖ #1/N · GUI "Title" ▾] ▶ [+ Фича]
         cx = addTopBtn(g, font, mx, my, cx, by, 15, 16, "◀", "scr:prev",
-                tr("Предыдущий экран в скрипте", "Previous screen in script"), false) + 2;
-        String scrTitle = scr == null ? tr("Нет экранов", "No screens")
-                : trimWidth(font, scr.displayName(activeScreenIdx, screens.size()) + " ▾", Math.min(210, Math.max(100, w / 4)));
+                tr("Предыдущая фича в скрипте", "Previous feature in script"), false) + 2;
+        int maxDropW = Math.min(230, Math.max(115, w / 4));
+        String scrTitle = StudioUniversalEditor.topBarSelectorLabel(font, maxDropW);
         int dropW = font.width(scrTitle) + 12;
         cx = addTopBtn(g, font, mx, my, cx, by, dropW, 16, scrTitle, "scr:drop",
-                tr("Выбрать блок open screen / create hud в этом скрипте", "Select open screen / create hud block in script"),
-                screenDropdownOpen) + 2;
+                tr("Открыть окно выбора фич скрипта (GUI, HUD, 3D, Waypoint, NPC, Мобы, Блоки, Предметы)",
+                        "Open Script Feature Browser (GUI, HUD, 3D, Waypoint, NPC, Mobs, Blocks, Items)"),
+                StudioUniversalEditor.isFeatureBrowserOpen()) + 2;
         cx = addTopBtn(g, font, mx, my, cx, by, 15, 16, "▶", "scr:next",
-                tr("Следующий экран в скрипте", "Next screen in script"), false) + 3;
-        cx = addTopBtn(g, font, mx, my, cx, by, font.width("+ GUI") + 8, 16, "+ GUI", "scr:new",
-                tr("Создать новый интерактивный экран (open screen)", "Create new open screen block"), false) + 2;
-        cx = addTopBtn(g, font, mx, my, cx, by, font.width("+ HUD") + 8, 16, "+ HUD", "scr:new_hud",
-                tr("Создать новый игровой оверлей (create hud)", "Create new HUD overlay block"), false) + 2;
-        cx = addTopBtn(g, font, mx, my, cx, by, font.width("+ 3D") + 8, 16, "+ 3D", "scr:new_world",
-                tr("Создать новый мировой 3D-экран (create world screen)", "Create new 3D world screen block"), false) + 6;
+                tr("Следующая фича в скрипте", "Next feature in script"), false) + 3;
+        String newFeatLbl = tr("+ Фича", "+ Feature");
+        cx = addTopBtn(g, font, mx, my, cx, by, font.width(newFeatLbl) + 10, 16, newFeatLbl, "scr:browser_new",
+                tr("Создать новую фичу (GUI, HUD, 3D, Waypoint, NPC, Моб, Блок, Предмет)",
+                        "Create a new feature (GUI, HUD, 3D, Waypoint, NPC, Mob, Block, Item)"), false) + 6;
 
         g.fill(cx, y + 4, cx + 1, y + TOP_BAR_H - 4, EDGE);
         cx += 6;
@@ -10012,25 +10063,12 @@ public final class StudioGuiEditor {
             case "node:paste" -> pasteNodes(doc);
             case "layer:hleft" -> layersDock.horizScroll = Math.max(0, layersDock.horizScroll - 24);
             case "layer:hright" -> layersDock.horizScroll = Math.min(layersDock.maxHorizScroll, layersDock.horizScroll + 24);
-            case "scr:prev" -> {
-                if (!screens.isEmpty()) {
-                    activeScreenIdx = (activeScreenIdx - 1 + screens.size()) % screens.size();
-                    selectedNodeIdx = -1;
-                    layerFilter = null;
-                    undoStack.clear();
-                    redoStack.clear();
-                }
+            case "scr:prev" -> StudioUniversalEditor.cycleFeature(doc, -1);
+            case "scr:next" -> StudioUniversalEditor.cycleFeature(doc, 1);
+            case "scr:drop", "scr:browser_new" -> {
+                screenDropdownOpen = false;
+                StudioUniversalEditor.toggleFeatureBrowser();
             }
-            case "scr:next" -> {
-                if (!screens.isEmpty()) {
-                    activeScreenIdx = (activeScreenIdx + 1) % screens.size();
-                    selectedNodeIdx = -1;
-                    layerFilter = null;
-                    undoStack.clear();
-                    redoStack.clear();
-                }
-            }
-            case "scr:drop" -> screenDropdownOpen = !screenDropdownOpen;
             case "scr:new" -> {
                 ParsedScreenBlock created = createDefaultScreen(doc);
                 created.title = "menu_" + (screens.size() + 1);

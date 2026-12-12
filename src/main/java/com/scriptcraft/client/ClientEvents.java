@@ -321,6 +321,17 @@ public final class ClientEvents {
             event.setSwingHand(true);
             return;
         }
+        if (event.isUseItem()) {
+            if (ClientInput.watchesMenu(com.scriptcraft.script.InputSync.RIGHT_CLICK_TOKEN)) {
+                net.minecraft.world.phys.HitResult rHit = mc.hitResult;
+                boolean hitAir = rHit == null || rHit.getType() == net.minecraft.world.phys.HitResult.Type.MISS;
+                // В Forge 1.20.1 ПКМ пустой рукой по воздуху не шлёт пакет на сервер — отправляем его явно.
+                if (hitAir && mc.player.getMainHandItem().isEmpty()) {
+                    ModNetwork.sendToServer(new InputPacket(InputPacket.RIGHT_CLICK, "air"));
+                }
+            }
+            return;
+        }
         if (!event.isAttack()) {
             return;
         }

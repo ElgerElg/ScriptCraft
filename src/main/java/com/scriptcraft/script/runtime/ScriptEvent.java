@@ -24,8 +24,8 @@ public enum ScriptEvent {
     BREAK("break", true, "block break", "mine", "break block"),
     /** Поставил блок. Можно отменить. %block%, %x%, %y%, %z%. */
     PLACE("place", true, "block place", "place block"),
-    /** ПКМ по блоку (основная рука). Можно отменить. %block%, %x%, %y%, %z%. */
-    RIGHT_CLICK("right click", true, "rightclick", "right click block"),
+    /** ПКМ по блоку, воздуху, предмету или сущности (основная рука). Можно отменить. %block%, %item%, %x%, %y%, %z%, %clicked_entity%. */
+    RIGHT_CLICK("right click", true, "rightclick", "right click block", "right click air", "right click entity"),
     /** ЛКМ по блоку или воздуху (основная рука, включая режим Приключения). Можно отменить. %block%, %x%, %y%, %z%. */
     LEFT_CLICK("left click", true, "leftclick", "left click block", "left click air"),
     /** Выбросил предмет. Можно отменить. %item%. */

@@ -97,7 +97,12 @@ public final class StudioAutocomplete {
         ev("on sprint:", "%sprinting%", "on player sprint run бег");
         ev("on break:", "cancel, %block%, %x%, %y%, %z%", "on player block break mine сломал блок");
         ev("on place:", "cancel, %block%, %x%, %y%, %z%", "on player block place поставил блок");
-        ev("on right click:", "cancel, %block%, clicked entity", "on player right click block entity пкм");
+        ev("on right click:", "cancel, %block%, %item%, clicked entity", "on player right click block air entity пкм");
+        ev("on right click block:", "cancel, %block%, %x%, %y%, %z%, %item%", "on right click block пкм блок");
+        ev("on right click air:", "cancel, %item%, %x%, %y%, %z%", "on right click air пкм воздух");
+        ev("on right click entity:", "cancel, clicked entity, clicked player", "on right click entity player пкм сущность");
+        ev("on right click with \"$0\":", "on right click with \"<item>\":", "cancel, %item%, %block%", "on right click holding with item пкм предмет");
+        ev("on right click on \"$0\":", "on right click on \"<block|entity>\":", "cancel, %block%, clicked entity", "on right click on block entity пкм по");
         ev("on left click:", "cancel, %block%", "on player left click block лкм");
         ev("on drop:", "cancel, %item%", "on player item drop выбросил");
         ev("on pickup:", "cancel, %item%", "on player item pickup pick up подобрал");
@@ -432,6 +437,7 @@ public final class StudioAutocomplete {
         eff("animate hud \"$0\" for player to 0 0 alpha 1.0 scale 1.0 in 8 ticks ease_out", "animate hud [group] \"<id>\" [for <цель>] [to <X> <Y>] [alpha <A>] [scale <S>] [in <N> ticks]", "плавная 60+ FPS анимация HUD (tween)", "animate tween hud group alpha scale rotate bounce ease_out");
         eff("set waypoint \"$0\" for player at 0 70 0 text \"&eТочка\" line \"&7%distance%м\" icon \"pin\" icon_size 18x18 font_size 10 color #FACC15 bg #AA0A0E17 border #38BDF8 radius 4 anim bob clamp_edge persistent", "set waypoint \"<id>\" [for <цель>] at <лок> [text/line] [icon/icon_size] [font/font_size/scale] [bg/border/radius] [anim] [beam] [persistent]", "3D-маркер мира со шрифтом, строками, иконкой и сохранением", "set create remove clear waypoint waypoints навигатор метка persistent font icon_size beam");
         eff("remove waypoint \"$0\" for player", "remove waypoint \"<id>\" [for <цель>]", "удалить 3D-маркер", "remove clear waypoints");
+        eff("loop waypoints in radius 5 of player:", "loop [all] waypoints [of <цель>] [in radius <R> of <центр>]:", "перебрать вейпоинты в радиусе (%loop-waypoint%, %loop-distance%)", "loop waypoints in radius of player вейпоинты метки радиус");
         eff("vignette for player color #99DC2626 intensity 1.0 pulse 1.5", "vignette [for <цель>] color <#HEX> [intensity <0..2>] [pulse <скорость>]", "полноэкранная виньетка (кровь/холод/пульс)", "vignette clear vignette overlay виньетка");
         eff("clear vignette for player", "clear vignette [for <цель>]", "убрать виньетку", "clear hide vignette");
         eff("flash screen for player color #CCFFFFFF in 10 ticks", "flash screen [for <цель>] [color <#HEX>] [in <N> ticks]", "вспышка экрана с затуханием", "flash screen overlay вспышка");
@@ -447,6 +453,9 @@ public final class StudioAutocomplete {
         cond("{$0::*} is empty", "{список::*} is empty", "список пуст", "list is empty not");
         cond("{$0::*} contains ", "{список::*} contains <знач>", "значение есть в списке", "list contains does not contain");
         cond("{$0::*} has key ", "{список::*} has key <ключ>", "ключ есть в списке", "list has key index");
+        cond("waypoint \"$0\" is in radius 5 of player", "waypoint \"<id>\" [for <цель>] is [not] in radius <R> of <центр>", "проверить вейпоинт в радиусе", "waypoint exists in radius within distance метка вейпоинт радиус");
+        cond("player has waypoint \"$0\" in radius 5", "<цель> has [no] waypoint [\"<id>\"] [in radius <R> [of <центр>]]", "есть ли у игрока вейпоинт (рядом или вообще)", "player has waypoint in radius метка вейпоинт");
+        cond("there is waypoint \"$0\" in radius 5 of player", "there is [no] waypoint [\"<id>\"] [in radius <R> of <центр>]", "существует ли вейпоинт в радиусе", "there is waypoint in radius метка вейпоинт");
         cond("player is leashed", "<сущность/игрок> is leashed", "привязан ли поводком", "is not leashed tethered поводок");
         cond("targeted entity is leashed", "targeted entity is leashed", "моб в прицеле на поводке", "targeted entity player is leashed");
         cond("player is sneaking", "player is sneaking", "игрок крадётся (Shift)", "player is sneaking crouching");
@@ -591,6 +600,10 @@ public final class StudioAutocomplete {
         expr("reload percent of player", "процент перезагрузки ресурспаков Minecraft (0..100)", "reload percent progress resource of player процент перезагрузки");
         expr("reload source of player", "источник перезагрузки ресурсов (scriptcraft / vanilla)", "reload source resource of player источник перезагрузки");
         expr("server resource count", "общее количество проиндексированных файлов ресурсов на сервере", "server resource resources count size mb сервер ресурсы");
+        expr("location of waypoint \"$0\" of player", "location of waypoint \"<id>\" [of <игрок>]", "локация вейпоинта игрока", "location of waypoint метка координаты");
+        expr("distance to waypoint \"$0\" of player", "distance to waypoint \"<id>\" [of <игрок>]", "3D-дистанция до вейпоинта", "distance to waypoint метка дистанция");
+        expr("nearest waypoint in radius 5 of player", "nearest waypoint [of <игрок>] [in radius <R> [of <центр>]]", "ID ближайшего вейпоинта", "nearest closest waypoint in radius ближайшая метка");
+        expr("waypoints in radius 5 of player", "[all] waypoints [of <игрок>] [in radius <R> of <центр>]", "список ID вейпоинтов в радиусе", "all waypoints in radius of player список меток");
 
         // ==================== ПЛЕЙСХОЛДЕРЫ (%...%) ====================
         ph("%player%", "имя игрока", "join quit chat death move");
@@ -645,6 +658,9 @@ public final class StudioAutocomplete {
         ph("%loop-world%", "мир текущей итерации loop all worlds", "loop world");
         ph("%loop-index%", "ключ элемента списка", "loop");
         ph("%loop-value%", "значение элемента списка", "loop");
+        ph("%loop-waypoint%", "ID вейпоинта текущей итерации loop waypoints", "loop waypoint вейпоинт метка");
+        ph("%loop-distance%", "дистанция до вейпоинта в loop waypoints", "loop waypoint distance дистанция");
+        ph("%loop-text%", "текст вейпоинта в loop waypoints", "loop waypoint text текст");
         ph("%sneaking%", "крадётся ли (true/false)", "sneak");
         ph("%sprinting%", "бежит ли (true/false)", "sprint");
         ph("%projectile%", "тип снаряда", "shoot projectile hit");

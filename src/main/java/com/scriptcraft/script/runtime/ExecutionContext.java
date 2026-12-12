@@ -61,7 +61,7 @@ public final class ExecutionContext {
             "clicked_entity", "clicked_entity_name", "clicked_player",
             "npc", "npc_name", "item", "amount", "from", "world", "gamemode",
             "sneaking", "sprinting", "key", "screen", "menu",
-            "loop-player", "loop-entity", "loop-entity-uuid", "loop-block", "loop-location", "loop-x", "loop-y", "loop-z", "loop-world", "loop-index", "loop-value", "loop-number", "loop-item", "loop-slot",
+            "loop-player", "loop-entity", "loop-entity-uuid", "loop-block", "loop-location", "loop-x", "loop-y", "loop-z", "loop-world", "loop-index", "loop-value", "loop-number", "loop-item", "loop-slot", "loop-waypoint", "loop-distance", "loop-text",
             "remaining_time", "remaining_seconds",
             "targeted", "location", "tool", "nl", "newline",
             "prefix", "suffix", "group", "groups", "element",

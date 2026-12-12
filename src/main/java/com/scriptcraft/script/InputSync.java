@@ -32,6 +32,7 @@ public final class InputSync {
     public static final String JUMP_TOKEN = "$jump";
     public static final String ESC_TOKEN = "$esc";
     public static final String LEFT_CLICK_TOKEN = "$left_click";
+    public static final String RIGHT_CLICK_TOKEN = "$right_click";
     public static final String TAB_CLOSE_TOKEN = "$tab_close";
     private static Set<String> keys = Set.of();
     private static Set<String> releaseKeys = Set.of();
@@ -89,6 +90,9 @@ public final class InputSync {
         cancelJump = jumpBlocks;
         if (!program.eventHandlers(ScriptEvent.LEFT_CLICK).isEmpty()) {
             watch.add(LEFT_CLICK_TOKEN);
+        }
+        if (!program.eventHandlers(ScriptEvent.RIGHT_CLICK).isEmpty()) {
+            watch.add(RIGHT_CLICK_TOKEN);
         }
         for (EventHandler handler : program.eventHandlers(ScriptEvent.OPEN)) {
             if (handler.filter() == null) {

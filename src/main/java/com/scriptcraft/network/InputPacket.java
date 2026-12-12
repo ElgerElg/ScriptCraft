@@ -23,6 +23,7 @@ public record InputPacket(byte kind, String name) {
     public static final byte GUI_TOGGLE = 8;
     public static final byte LEFT_CLICK = 9;
     public static final byte CLOSE = 10;
+    public static final byte RIGHT_CLICK = 11;
 
     public static void encode(InputPacket packet, FriendlyByteBuf buf) {
         buf.writeByte(packet.kind);
@@ -59,6 +60,8 @@ public record InputPacket(byte kind, String name) {
                 ScriptLoader.fireEvent(ScriptEvent.CLOSE, player, Map.of("menu", packet.name));
             } else if (packet.kind == LEFT_CLICK && InputSync.watchesMenu(InputSync.LEFT_CLICK_TOKEN)) {
                 com.scriptcraft.event.ServerEvents.handleClientLeftClick(player, packet.name);
+            } else if (packet.kind == RIGHT_CLICK && InputSync.watchesMenu(InputSync.RIGHT_CLICK_TOKEN)) {
+                com.scriptcraft.event.ServerEvents.handleClientRightClick(player, packet.name);
             } else if (packet.kind == FUNC && InputSync.mayRunScreenFunc(player, packet.name)) {
                 ScriptLoader.runScreenFunction(player, packet.name);
             }
