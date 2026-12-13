@@ -51,10 +51,12 @@ public final class StudioGeoViewer {
     private static float camYaw = 35f;
     private static float camPitch = 18f;
     private static float camZoom = 1.0f;
+    private static float camPanX = 0f;
     private static float camPanY = 0f;
     private static boolean autoSpin = false;
     private static boolean showGlow = true;
     private static boolean showBlockBox = true;
+    private static boolean lightTest = false;
     private static boolean playing = true;
     private static float animSpeed = 1.0f;
     private static float scrubSec = 0f;
@@ -82,7 +84,7 @@ public final class StudioGeoViewer {
     // Геометрия зон последнего кадра
     private static int vpX, vpY, vpW, vpH;
     private static int tlX, tlY, tlW;
-    private static int playBtnX, playBtnY, spinBtnX, glowBtnX, boxBtnX, resetBtnX, speedBtnX;
+    private static int playBtnX, playBtnY, spinBtnX, glowBtnX, boxBtnX, lightBtnX, resetBtnX, speedBtnX;
     private static int insEntX, insItemX, insArmorX, insBlockX, insY, insBtnW;
     private static int copyHbX, copyHbY, copyHbW, resetSelX, resetSelY, resetSelW;
     private static int listTopY, listBottomY, listLeftX, listW;
@@ -133,6 +135,8 @@ public final class StudioGeoViewer {
             selectedCubeIdx = -1;
             expandedBones.clear();
             boneScroll = 0;
+            camPanX = 0f;
+            camPanY = 0f;
         }
         parseError = null;
         currentModel = null;
@@ -219,9 +223,13 @@ public final class StudioGeoViewer {
         vpW = Math.max(80, w - sideW - 12);
         vpH = Math.max(60, h - 54);
 
-        // Фон 3D-вьюпорта
-        g.fillGradient(vpX, vpY, vpX + vpW, vpY + vpH, 0xFF0A1019, 0xFF131D2E);
-        border(g, vpX, vpY, vpW, vpH, 0xFF2B3B54);
+        // Фон 3D-вьюпорта (в режиме проверки освещения — глубокая ночь)
+        if (lightTest) {
+            g.fillGradient(vpX, vpY, vpX + vpW, vpY + vpH, 0xFF03050B, 0xFF070B16);
+        } else {
+            g.fillGradient(vpX, vpY, vpX + vpW, vpY + vpH, 0xFF0A1019, 0xFF131D2E);
+        }
+        border(g, vpX, vpY, vpW, vpH, lightTest ? 0xFF33415C : 0xFF2B3B54);
 
         cubeScreenHits.clear();
         activeBounds = null;
@@ -258,7 +266,13 @@ public final class StudioGeoViewer {
                 boxBtnX = spinBtnX + 48;
             }
             drawPill(g, font, boxBtnX, by, 54, "▢ Box1x1", showBlockBox, mx, my, 0xFF7FD4FF);
-            resetBtnX = boxBtnX + 58;
+            lightBtnX = boxBtnX + 58;
+            String ltLbl = tr("Свет", "Light");
+            int ltW = font.width(ltLbl) + 20;
+            drawPill(g, font, lightBtnX, by, ltW, "", lightTest, mx, my, 0xFFF0B85B);
+            StudioIcons.drawLight(g, lightBtnX + 9.0f, by + 7.0f, 10.0f, lightTest, lightTest ? 0xFFF0B85B : 0xFFE8EDF5);
+            g.drawString(font, ltLbl, lightBtnX + 16, by + 3, lightTest ? 0xFFF0B85B : 0xFFE8EDF5, false);
+            resetBtnX = lightBtnX + ltW + 4;
             drawPill(g, font, resetBtnX, by, 46, "⟲ Cam", false, mx, my, 0xFF58A6FF);
 
             String hint = tr("ЛКМ: Орбита · Клик: Выбор куба · ПКМ: Сдвиг · Колесо: Зум",
@@ -515,7 +529,7 @@ public final class StudioGeoViewer {
     private static void renderMcModelInViewport(GuiGraphics g, JsonModel3d.ParsedMcModel model) {
         float h = Math.max(1.0f, model.visibleBoundsHeight());
         float baseScale = Math.min(vpW * 0.44f, (vpH * 0.62f) / Math.max(1.0f, h * 0.72f)) * camZoom;
-        float cx = vpX + vpW * 0.5f;
+        float cx = vpX + vpW * 0.5f + camPanX;
         float footY = vpY + vpH * 0.78f + camPanY;
 
         PoseStack pose = g.pose();
@@ -529,8 +543,10 @@ public final class StudioGeoViewer {
         RenderSystem.enableDepthTest();
 
         List<JsonModel3d.CubeBoundsHit> mcHits = new ArrayList<>();
+        int pLight = lightTest ? LightTexture.pack(0, 2) : LightTexture.FULL_BRIGHT;
+        float rT = lightTest ? 0.22f : 1f, gT = lightTest ? 0.25f : 1f, bT = lightTest ? 0.34f : 1f;
         JsonModel3d.renderMcModel(model, pose, g.bufferSource(),
-                LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, mcHits);
+                pLight, OverlayTexture.NO_OVERLAY, mcHits, rT, gT, bT);
 
         for (JsonModel3d.CubeBoundsHit mh : mcHits) {
             cubeScreenHits.add(new CubeScreenHit(mh.name(), mh.index(),
@@ -581,7 +597,7 @@ public final class StudioGeoViewer {
                                               ResourceLocation tex, ResourceLocation glow) {
         float h = Math.max(1.0f, model.visibleBoundsHeight);
         float baseScale = Math.min(vpW * 0.42f, (vpH * 0.62f) / Math.max(1.0f, h * 0.7f)) * camZoom;
-        float cx = vpX + vpW * 0.5f;
+        float cx = vpX + vpW * 0.5f + camPanX;
         float footY = vpY + vpH * 0.80f + camPanY;
 
         PoseStack pose = g.pose();
@@ -594,8 +610,10 @@ public final class StudioGeoViewer {
         Lighting.setupForEntityInInventory();
         RenderSystem.enableDepthTest();
         GeoModelData.MolangVars vars = new GeoModelData.MolangVars(timeSec, timeSec, 0f, 0f, 0f);
+        int pLight = lightTest ? LightTexture.pack(0, 2) : LightTexture.FULL_BRIGHT;
+        float rT = lightTest ? 0.22f : 1f, gT = lightTest ? 0.25f : 1f, bT = lightTest ? 0.34f : 1f;
         GeoRenderer.renderModel(model, clip, timeSec, vars, pose, g.bufferSource(),
-                tex, glow, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f, null);
+                tex, glow, pLight, OverlayTexture.NO_OVERLAY, rT, gT, bT, 1f, null);
 
         // Собираем AABB и экранные координаты всех кубов для 3D-пикинга и отрисовки границ
         float effectiveT = clip != null ? clip.effectiveTime(timeSec) : timeSec;
@@ -759,8 +777,9 @@ public final class StudioGeoViewer {
         if (hover(mx, my, spinBtnX, vpY + 6, 44, 14)) { autoSpin = !autoSpin; return true; }
         if (hover(mx, my, glowBtnX, vpY + 6, 64, 14)) { showGlow = !showGlow; return true; }
         if (hover(mx, my, boxBtnX, vpY + 6, 54, 14)) { showBlockBox = !showBlockBox; return true; }
+        if (hover(mx, my, lightBtnX, vpY + 6, Math.max(44, resetBtnX - lightBtnX - 4), 14)) { lightTest = !lightTest; return true; }
         if (hover(mx, my, resetBtnX, vpY + 6, 46, 14)) {
-            camYaw = 35f; camPitch = 18f; camZoom = 1.0f; camPanY = 0f;
+            camYaw = 35f; camPitch = 18f; camZoom = 1.0f; camPanX = 0f; camPanY = 0f;
             return true;
         }
         if (hover(mx, my, playBtnX, playBtnY, 22, 14)) { playing = !playing; return true; }
@@ -824,7 +843,7 @@ public final class StudioGeoViewer {
             }
         }
         if (hover(mx, my, vpX, vpY, vpW, vpH)) {
-            dragMode = button == 1 ? 2 : 1;
+            dragMode = (button == 1 || button == 2) ? 2 : 1;
             return true;
         }
         return false;
@@ -841,7 +860,8 @@ public final class StudioGeoViewer {
             return true;
         }
         if (dragMode == 2) {
-            camPanY = Mth.clamp(camPanY + dy, -160f, 160f);
+            camPanX = Mth.clamp(camPanX + dx, -220f, 220f);
+            camPanY = Mth.clamp(camPanY + dy, -220f, 220f);
             return true;
         }
         if (dragMode == 3) {

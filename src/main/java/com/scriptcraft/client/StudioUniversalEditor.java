@@ -141,6 +141,7 @@ public final class StudioUniversalEditor {
     public static final class FeatureEntry {
         public FeatureKind kind;
         public String id = "";
+        public String namespace = "scriptcraft";
         public String headerKeyword = "";
         public String contextName = "";
         public int screenIndex = -1;
@@ -151,6 +152,13 @@ public final class StudioUniversalEditor {
         public final LinkedHashMap<String, String> props = new LinkedHashMap<>();
         public final List<LinkedHashMap<String, String>> listItems = new ArrayList<>();
         public final List<String> extraRawLines = new ArrayList<>();
+
+        public String fullId() {
+            String cleanId = id == null ? "" : id.trim();
+            if (cleanId.contains(":")) return cleanId;
+            String ns = (namespace == null || namespace.isBlank()) ? "scriptcraft" : namespace.trim().toLowerCase(Locale.ROOT);
+            return ns + ":" + cleanId;
+        }
 
         public String favKey() {
             String safeId = id == null ? "" : id.trim().toLowerCase(Locale.ROOT);
@@ -194,6 +202,7 @@ public final class StudioUniversalEditor {
             FeatureEntry c = new FeatureEntry();
             c.kind = this.kind;
             c.id = this.id;
+            c.namespace = this.namespace;
             c.headerKeyword = this.headerKeyword;
             c.contextName = this.contextName;
             c.screenIndex = this.screenIndex;
@@ -344,15 +353,48 @@ public final class StudioUniversalEditor {
     private static float pvYaw = 35f;
     private static float pvPitch = 16f;
     private static float pvZoom = 1.0f;
+    private static float pvPanX = 0f;
+    private static float pvPanY = 0f;
     private static boolean pvAutoSpin = false;
     private static boolean pvShowHitbox = true;
+    private static boolean pvLightTest = false;
     private static boolean pvAnimPlaying = true;
     private static float pvAnimTimeSec = 0f;
     private static long pvLastNs = System.nanoTime();
     private static String pvActiveClip = "";
     private static boolean pvDraggingOrbit = false;
+    private static boolean pvDraggingPan = false;
     private static int pvLastMx, pvLastMy;
     private static int pvBoxX, pvBoxY, pvBoxW, pvBoxH;
+
+    private record LightPreviewSpec(boolean nightMode, int blockLight, int rgbColor, float radius,
+                                    float intensity, boolean emissiveGlow) {
+        static final LightPreviewSpec DAY = new LightPreviewSpec(false, 15, 0, 0f, 1f, false);
+
+        boolean emitsLight() {
+            return blockLight > 0 || rgbColor != 0;
+        }
+
+        int effectiveRgb() {
+            return rgbColor != 0 ? (rgbColor & 0x00FFFFFF) : 0xFFCE73;
+        }
+
+        float effectiveRadius() {
+            if (radius > 0.1f) return Math.max(1f, Math.min(20f, radius));
+            if (blockLight > 0) return Math.max(4f, Math.min(20f, (float) blockLight));
+            return rgbColor != 0 ? 8f : 0f;
+        }
+
+        float effectiveIntensity() {
+            return intensity <= 0.05f ? 1.0f : Math.max(0.1f, Math.min(2.0f, intensity));
+        }
+
+        float brightness01() {
+            if (!nightMode) return 1.0f;
+            float base = blockLight > 0 ? (blockLight / 15f) : (rgbColor != 0 ? 0.65f : 0f);
+            return Mth.clamp(base * Math.min(1.5f, effectiveIntensity()), 0f, 1f);
+        }
+    }
 
     // Симуляция дистанции до вейпоинта в превью (для проверки near_fade / fade_distance / %distance%)
     private static double wpSimDist = 12.0;
@@ -466,7 +508,7 @@ public final class StudioUniversalEditor {
             PropSpec.select("facing", "Поворот (facing)", "Facing", new String[]{"none", "horizontal", "all"}, "none", "Геометрия и рендер", "Geometry & Render"),
             PropSpec.select("render", "Рендер (render)", "Render Layer", new String[]{"solid", "cutout", "translucent"}, "solid", "Геометрия и рендер", "Geometry & Render"),
             PropSpec.select("full", "Цельный (full)", "Full Block", new String[]{"auto", "true", "false"}, "auto", "Геометрия и рендер", "Geometry & Render"),
-            PropSpec.text("hitbox", "Хитбокс", "Hitbox", "auto", "Геометрия и рендер", "Geometry & Render", "auto / 0 0 0 16 16 16"),
+            PropSpec.text("hitbox", "Хитбокс", "Hitbox", "", "Геометрия и рендер", "Geometry & Render", "auto / 0 0 0 16 16 16"),
             PropSpec.text("forms", "Доп. формы", "Extra Forms", "", "Геометрия и рендер", "Geometry & Render", "slab, stairs"),
             PropSpec.text("model", "Модель (JSON/Geo)", "Model (JSON/Geo)", "", "Модель и текстура", "Model & Texture", "ns:geo/chair.geo.json"),
             PropSpec.text("texture", "Текстура", "Texture", "", "Модель и текстура", "Model & Texture", "ns:textures/block/chair.png"),
@@ -914,6 +956,7 @@ public final class StudioUniversalEditor {
         if (lines == null || lines.isEmpty()) return out;
 
         String currentCtx = "";
+        String currentNamespace = "scriptcraft";
         int i = 0;
         while (i < lines.size()) {
             String raw = lines.get(i);
@@ -924,6 +967,16 @@ public final class StudioUniversalEditor {
             }
             int indLen = indentWidth(raw);
             String lower = stripped.toLowerCase(Locale.ROOT);
+            if (indLen == 0 && (lower.startsWith("namespace ") || lower.startsWith("namespace:"))) {
+                String nsRaw = stripInlineComment(stripped.substring("namespace".length())).strip();
+                if (nsRaw.startsWith(":")) nsRaw = nsRaw.substring(1).strip();
+                nsRaw = unquote(nsRaw).strip().toLowerCase(Locale.ROOT);
+                if (!nsRaw.isEmpty() && nsRaw.matches("[a-z0-9_.-]+")) {
+                    currentNamespace = nsRaw;
+                }
+                i++;
+                continue;
+            }
             if (indLen == 0 && stripped.endsWith(":")) {
                 if (lower.startsWith("define block ")
                         || lower.startsWith("define item ")
@@ -958,7 +1011,7 @@ public final class StudioUniversalEditor {
                         bodyLines.add(bl);
                         end++;
                     }
-                    FeatureEntry fe = parseDefineBlockEntry(raw, bodyLines, i, end, bodyInd);
+                    FeatureEntry fe = parseDefineBlockEntry(raw, bodyLines, i, end, bodyInd, currentNamespace);
                     if (fe != null) out.add(fe);
                     i = end;
                     continue;
@@ -968,10 +1021,16 @@ public final class StudioUniversalEditor {
             }
             if (lower.startsWith("set waypoint ")) {
                 FeatureEntry wp = parseWaypointLine(raw, i, currentCtx);
-                if (wp != null) out.add(wp);
+                if (wp != null) {
+                    wp.namespace = currentNamespace;
+                    out.add(wp);
+                }
             } else if (lower.startsWith("spawn npc ")) {
                 FeatureEntry npc = parseNpcLine(raw, i, currentCtx);
-                if (npc != null) out.add(npc);
+                if (npc != null) {
+                    npc.namespace = currentNamespace;
+                    out.add(npc);
+                }
             }
             i++;
         }
@@ -979,7 +1038,8 @@ public final class StudioUniversalEditor {
     }
 
     private static FeatureEntry parseDefineBlockEntry(String headerRaw, List<String> bodyLines,
-                                                      int startLine, int endLine, String bodyInd) {
+                                                      int startLine, int endLine, String bodyInd,
+                                                      String scriptNamespace) {
         String stripped = headerRaw.strip();
         String noColon = stripped.endsWith(":") ? stripped.substring(0, stripped.length() - 1).strip() : stripped;
         String lower = noColon.toLowerCase(Locale.ROOT);
@@ -1014,6 +1074,7 @@ public final class StudioUniversalEditor {
         FeatureEntry fe = new FeatureEntry();
         fe.kind = kind;
         fe.id = id;
+        fe.namespace = (scriptNamespace == null || scriptNamespace.isBlank()) ? "scriptcraft" : scriptNamespace;
         fe.headerKeyword = kw;
         fe.contextName = "define";
         fe.startLine = startLine;
@@ -1060,6 +1121,16 @@ public final class StudioUniversalEditor {
                 String[] wh = val.toLowerCase(Locale.ROOT).split("x", 2);
                 fe.props.put("width", wh[0].strip());
                 fe.props.put("height", wh[1].strip());
+            } else if (kind == FeatureKind.BLOCK
+                    && ("auto_hitbox".equals(rawKey) || "auto_bounds".equals(rawKey)
+                    || "geo_hitbox".equals(rawKey) || "model_hitbox".equals(rawKey))) {
+                if ("true".equalsIgnoreCase(val) || "yes".equalsIgnoreCase(val) || "on".equalsIgnoreCase(val)) {
+                    if (trimOrEmpty(fe.props.get("hitbox")).isEmpty()) {
+                        fe.props.put("hitbox", "auto");
+                    }
+                } else {
+                    fe.extraRawLines.add(bs);
+                }
             } else if (knownKeys.contains(canon)) {
                 fe.props.put(canon, val);
             } else {
@@ -2089,7 +2160,6 @@ public final class StudioUniversalEditor {
             case "light", "redstone_power", "inventory", "durability", "defense", "toughness",
                     "use_duration", "cooldown", "heal" -> "0".equals(val) || "0.0".equals(val);
             case "friction" -> "0.6".equals(val);
-            case "hitbox" -> "auto".equalsIgnoreCase(val);
             case "shape" -> kind == FeatureKind.BLOCK && "cube".equalsIgnoreCase(val);
             case "facing" -> kind == FeatureKind.BLOCK && "none".equalsIgnoreCase(val);
             case "render" -> kind == FeatureKind.BLOCK && "solid".equalsIgnoreCase(val);
@@ -2301,6 +2371,7 @@ public final class StudioUniversalEditor {
             if (existing.kind == kind) seq++;
         }
         FeatureEntry created = createDefaultNonUi(kind, seq, doc.usesSpacesIndent());
+        created.namespace = detectScriptNamespace(doc.lines);
         features.add(created);
         activeFeatureIdx = features.size() - 1;
         nonUiUndo.clear();
@@ -2395,6 +2466,10 @@ public final class StudioUniversalEditor {
         featureSwitchAnim = 0f;
         pvActiveClip = "";
         pvAnimTimeSec = 0f;
+        pvPanX = 0f;
+        pvPanY = 0f;
+        pvDraggingOrbit = false;
+        pvDraggingPan = false;
         activeListItemIdx = 0;
         listPreviewScroll = 0;
         activeRecipeSlot = 0;
@@ -2689,8 +2764,11 @@ public final class StudioUniversalEditor {
         pvBoxW = w - 16;
         pvBoxH = visH;
 
-        NanoVgEngine.nvgFillRoundedSolid(g, pvBoxX, pvBoxY, pvBoxW, pvBoxH, 6.0f, 0xFF0A0F19);
-        NanoVgEngine.nvgStrokeRoundedRect(g, pvBoxX, pvBoxY, pvBoxW, pvBoxH, 6.0f, 1.0f, 0xFF1E2B40, 0xFF1E2B40);
+        boolean nightBg = pvLightTest && (fe.kind == FeatureKind.BLOCK || fe.kind == FeatureKind.ITEM
+                || fe.kind == FeatureKind.ENTITY || fe.kind == FeatureKind.NPC);
+        NanoVgEngine.nvgFillRoundedSolid(g, pvBoxX, pvBoxY, pvBoxW, pvBoxH, 6.0f, nightBg ? 0xFF03050B : 0xFF0A0F19);
+        NanoVgEngine.nvgStrokeRoundedRect(g, pvBoxX, pvBoxY, pvBoxW, pvBoxH, 6.0f, 1.0f,
+                nightBg ? 0xFF283450 : 0xFF1E2B40, nightBg ? 0xFF141B2D : 0xFF1E2B40);
 
         switch (fe.kind) {
             case WAYPOINT -> renderRealWaypointPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
@@ -2857,7 +2935,7 @@ public final class StudioUniversalEditor {
     /** РЕАЛЬНЫЙ 3D-превью NPC через GuiEntityRenderer (реальная модель игрока, скин, slim/wide, плащ, glow, sneak, взгляд)! */
     private static void renderRealNpcPreview(GuiGraphics g, Font font, FeatureEntry fe,
                                              int x, int y, int w, int h, int mx, int my) {
-        draw3dPreviewToolbar(g, font, x, y, w, mx, my, false, false);
+        draw3dPreviewToolbar(g, font, x, y, w, mx, my, false, false, true);
 
         String rawSkin = trimOrEmpty(fe.props.get("skin"));
         if (rawSkin.isEmpty()) {
@@ -2888,16 +2966,20 @@ public final class StudioUniversalEditor {
         String packedAction = ScreenMeta.pack("", false, "", false, "", extra.toString(), "");
         int entW = Math.max(48, w - 16);
         int entH = Math.max(64, h - 42);
-        int entX = x + 8;
-        int entY = y + 22;
+        int entX = x + 8 + Math.round(pvPanX);
+        int entY = y + 22 + Math.round(pvPanY);
         float entScale = Math.max(18f, Math.min(entW, entH) * 0.38f * pvZoom);
+
+        if (pvLightTest && !glow.isEmpty()) {
+            drawLightHalo(g, x + w * 0.5f + pvPanX, y + h * 0.52f + pvPanY, Math.min(w, h) * 0.32f, 0x38BDF8, 0.7f);
+        }
 
         // Имя над головой NPC (с реальными цветами & / HEX!)
         String named = trimOrEmpty(fe.props.get("named"));
         if (!named.isEmpty()) {
             String colored = ElementRenderer.placeholders(named, null, 0, 0).replace('&', '\u00a7');
             int nw = NanoVgEngine.measureWidth(font, "", 0, colored) + 10;
-            int nx = x + (w - nw) / 2;
+            int nx = x + (w - nw) / 2 + Math.round(pvPanX);
             NanoVgEngine.nvgFillRoundedSolid(g, nx, y + 22, nw, 13, 3.0f, 0xAA000000);
             NanoVgEngine.drawTextLine(g, font, "", 0, colored, nx + 5, y + 25, TEXT, true);
         }
@@ -2907,7 +2989,7 @@ public final class StudioUniversalEditor {
                 layout, true, rawSkin, rawSkin, ms, true,
                 entScale, pvYaw, pvPitch, 0f,
                 0f,
-                (look && !pvDraggingOrbit && !pvAutoSpin) ? EntityElement.LookMode.CURSOR : EntityElement.LookMode.NONE,
+                (look && !pvDraggingOrbit && !pvDraggingPan && !pvAutoSpin) ? EntityElement.LookMode.CURSOR : EntityElement.LookMode.NONE,
                 0, 0, false, false, sneak, false, false,
                 "", "", packedAction);
 
@@ -2922,8 +3004,14 @@ public final class StudioUniversalEditor {
         } finally {
             g.disableScissor();
         }
+        if (pvLightTest) {
+            String badge = glow.isEmpty()
+                    ? tr("🌙 Ночь (без glow-слоя)", "🌙 Night (no glow layer)")
+                    : tr("🌙 Ночь · glow активен", "🌙 Night · glow active");
+            drawLightStatusBadge(g, font, x + 6, y + 22, w - 12, badge, !glow.isEmpty() ? 0xFF38BDF8 : MUTED);
+        }
 
-        String hint = tr("ЛКМ: вращать · Колесо: зум · model: ", "LMB: rotate · Wheel: zoom · model: ") + ms.name().toLowerCase(Locale.ROOT);
+        String hint = tr("ЛКМ: вращать · ПКМ: двигать · Колесо: зум", "LMB: rotate · RMB: pan · Wheel: zoom");
         g.drawString(font, trimWidth(font, hint, w - 12), x + 6, y + h - 13, MUTED, false);
     }
 
@@ -2938,25 +3026,36 @@ public final class StudioUniversalEditor {
         float sc = Math.max(0.1f, parseFloatSafe(fe.props.get("scale"), 1.0f));
         boolean glowOn = !"false".equalsIgnoreCase(fe.props.get("glow"));
 
-        GeoModelData.GeoModel geoModel = modelSpec.isEmpty() ? null : GeoRenderer.resolveModel(modelSpec);
-        GeoModelData.AnimationFile animFile = resolveEntityOrItemAnims(animSpec, modelSpec);
+        String effModelSpec = qualifyWithNamespace(modelSpec, fe.namespace);
+        GeoModelData.GeoModel geoModel = effModelSpec.isEmpty() ? null : GeoRenderer.resolveModel(effModelSpec);
+        if (geoModel == null && !modelSpec.isEmpty()) geoModel = GeoRenderer.resolveModel(modelSpec);
+        GeoModelData.AnimationFile animFile = resolveEntityOrItemAnims(qualifyWithNamespace(animSpec, fe.namespace), effModelSpec);
         List<String> clips = animFile != null ? new ArrayList<>(animFile.clips().keySet()) : List.of();
         GeoModelData.AnimationClip activeClip = pickPreviewClip(animFile, clips, fe.props.getOrDefault("idle_animation", "idle"));
 
         int clipBarH = !clips.isEmpty() ? 18 : 0;
-        draw3dPreviewToolbar(g, font, x, y, w, mx, my, !clips.isEmpty(), true);
+        draw3dPreviewToolbar(g, font, x, y, w, mx, my, !clips.isEmpty(), true, true);
 
         int vpY = y + 22;
         int vpH = Math.max(64, h - 22 - 18 - clipBarH);
         float[] hitbox = new float[]{-ew * sc * 0.5f, 0f, -ew * sc * 0.5f, ew * sc * 0.5f, eh * sc, ew * sc * 0.5f};
+        LightPreviewSpec lightSpec = pvLightTest
+                ? new LightPreviewSpec(true, 0, 0, 0f, 1.0f, glowOn)
+                : LightPreviewSpec.DAY;
 
         g.enableScissor(x + 2, vpY, x + w - 2, vpY + vpH);
         if (geoModel != null) {
-            ResourceLocation tex = GeoRenderer.resolveTexture(texSpec.isEmpty() ? null : texSpec, modelSpec, "entity");
-            ResourceLocation glow = glowOn ? GeoRenderer.resolveGlowTexture(texSpec.isEmpty() ? null : texSpec, modelSpec, "entity") : null;
-            renderEmbeddedGeo3d(g, geoModel, activeClip, pvAnimTimeSec, tex, glow, sc, hitbox, x + 2, vpY, w - 4, vpH);
+            String effTexSpec = texSpec.isEmpty() ? null : qualifyWithNamespace(texSpec, fe.namespace);
+            ResourceLocation tex = GeoRenderer.resolveTexture(effTexSpec, effModelSpec, "entity");
+            ResourceLocation glow = glowOn ? GeoRenderer.resolveGlowTexture(effTexSpec, effModelSpec, "entity") : null;
+            renderEmbeddedGeo3d(g, geoModel, activeClip, pvAnimTimeSec, tex, glow, sc, List.of(hitbox), lightSpec, x + 2, vpY, w - 4, vpH);
+            if (pvLightTest) {
+                String badge = glow != null
+                        ? tr("🌙 Ночь · glowmask активен", "🌙 Night · glowmask active")
+                        : tr("🌙 Ночь (нет *_glowmask.png)", "🌙 Night (no *_glowmask.png)");
+                drawLightStatusBadge(g, font, x + 6, vpY + 3, w - 12, badge, glow != null ? GREEN : MUTED);
+            }
         } else {
-            // Если .geo.json модель не задана — рендерим 3D-сущность/хитбокс на 3D-сетке!
             renderEmbeddedHitboxOnly3d(g, hitbox, 0xFFF87171, x + 2, vpY, w - 4, vpH);
             String noGeo = modelSpec.isEmpty()
                     ? tr("Укажите model (.geo.json) для 3D-модели · показан 3D-хитбокс", "Set model (.geo.json) for 3D model · showing 3D hitbox")
@@ -2971,54 +3070,143 @@ public final class StudioUniversalEditor {
 
         String stats = "AI:" + fe.props.getOrDefault("ai", "hostile")
                 + " · HP " + fe.props.getOrDefault("health", "20")
-                + " · DMG " + fe.props.getOrDefault("damage", "4")
-                + " · " + trimNum(ew * sc) + "×" + trimNum(eh * sc) + "m";
+                + " · " + trimNum(ew * sc) + "×" + trimNum(eh * sc) + "m"
+                + tr(" · ПКМ: двигать", " · RMB: pan");
         g.drawString(font, trimWidth(font, stats, w - 12), x + 6, y + h - 13, MUTED, false);
     }
 
-    /** РЕАЛЬНЫЙ 3D-превью Блока (GeckoLib + анимации, Minecraft JSON-модель, или 3D-форма cube/slab/stairs/pane/slope + 3D-хитбокс). */
+    /** РЕАЛЬНЫЙ 3D-превью Блока (GeckoLib + анимации, обычные Minecraft JSON-модели и blockstates, формы cube/slab/stairs/pane/slope, точный автохитбокс и тест освещения). */
     private static void renderRealBlockPreview(GuiGraphics g, Font font, FeatureEntry fe,
                                                int x, int y, int w, int h, int mx, int my) {
         String modelSpec = trimOrEmpty(fe.props.get("model"));
         String texSpec = trimOrEmpty(fe.props.get("texture"));
         String animSpec = trimOrEmpty(fe.props.get("animation"));
-        String shape = trimOrEmpty(fe.props.getOrDefault("shape", "cube"));
+        String shape = trimOrEmpty(fe.props.getOrDefault("shape", "cube")).toLowerCase(Locale.ROOT);
+        if (shape.isEmpty()) shape = "cube";
         float sc = Math.max(0.1f, parseFloatSafe(fe.props.get("scale"), 1.0f));
         boolean glowOn = "true".equalsIgnoreCase(fe.props.get("glow"));
+        String fullId = fe.fullId();
+        String ns = fe.namespace;
 
-        GeoModelData.GeoModel geoModel = !modelSpec.isEmpty() ? GeoRenderer.resolveModel(modelSpec) : null;
-        JsonModel3d.ParsedMcModel mcModel = (geoModel == null && !modelSpec.isEmpty())
-                ? JsonModel3d.resolveMcModel(modelSpec, "block") : null;
-        if (geoModel == null && mcModel == null) {
-            mcModel = JsonModel3d.syntheticBlockShape(shape, texSpec.isEmpty() ? null : texSpec);
+        // 1) Резолвим 3D-модель: сперва проверяем явную Geo или Minecraft JSON, затем автопоиск для обычного блока (models/block, blockstates, models/custom)!
+        GeoModelData.GeoModel geoModel = null;
+        JsonModel3d.ParsedMcModel mcModel = null;
+        boolean isSyntheticModel = false;
+        String resolvedGeoSpec = "";
+
+        if (!modelSpec.isEmpty()) {
+            String lowM = modelSpec.toLowerCase(Locale.ROOT);
+            boolean clearlyMcJson = (lowM.endsWith(".json") && !lowM.endsWith(".geo.json"))
+                    || lowM.contains("models/") || lowM.contains("block/") || lowM.contains("custom/");
+            if (!clearlyMcJson) {
+                String qSpec = qualifyWithNamespace(modelSpec, ns);
+                geoModel = GeoRenderer.resolveModel(qSpec);
+                if (geoModel != null) {
+                    resolvedGeoSpec = qSpec;
+                } else {
+                    geoModel = GeoRenderer.resolveModel(modelSpec);
+                    if (geoModel != null) resolvedGeoSpec = modelSpec;
+                }
+            }
+            if (geoModel == null) {
+                mcModel = JsonModel3d.resolveBlockMcModel(fullId, modelSpec, ns);
+            }
+            if (geoModel == null && mcModel == null && clearlyMcJson) {
+                String qSpec = qualifyWithNamespace(modelSpec, ns);
+                geoModel = GeoRenderer.resolveModel(qSpec);
+                if (geoModel != null) resolvedGeoSpec = qSpec;
+            }
+        } else {
+            // Обычный (не-Geo) блок без явного model: — ищем assets/<ns>/models/block/<id>.json, blockstates/<id>.json, models/custom/<id>.json
+            if ("cube".equals(shape)) {
+                mcModel = JsonModel3d.resolveBlockMcModel(fullId, null, ns);
+                if (mcModel != null && !texSpec.isEmpty() && mcModel.parentSpec().toLowerCase(Locale.ROOT).contains("cube_all")) {
+                    String ovTex = JsonModel3d.resolveBlockTextureSpec(fullId, texSpec, ns);
+                    if (ovTex != null) mcModel = JsonModel3d.withTextureOverride(mcModel, ovTex);
+                }
+            }
+            if (mcModel == null && !animSpec.isEmpty()) {
+                geoModel = GeoRenderer.resolveModel(fullId);
+                if (geoModel != null) resolvedGeoSpec = fullId;
+            }
         }
 
-        GeoModelData.AnimationFile animFile = geoModel != null ? resolveEntityOrItemAnims(animSpec, modelSpec) : null;
+        if (geoModel == null && mcModel == null) {
+            String effTex = JsonModel3d.resolveBlockTextureSpec(fullId, texSpec, ns);
+            if (effTex == null && !"cube".equals(shape)) {
+                // Если для блока есть JSON-модель, заимствуем её первую текстуру для отображения формы slab/stairs/pane/slope!
+                JsonModel3d.ParsedMcModel baseJson = JsonModel3d.resolveBlockMcModel(fullId, null, ns);
+                if (baseJson != null && !baseJson.textures().isEmpty()) {
+                    for (String tv : baseJson.textures().values()) {
+                        if (tv != null && !tv.isBlank() && !tv.startsWith("#")) {
+                            effTex = tv;
+                            break;
+                        }
+                    }
+                }
+            }
+            mcModel = JsonModel3d.syntheticBlockShape(shape, effTex);
+            isSyntheticModel = true;
+        }
+
+        GeoModelData.AnimationFile animFile = geoModel != null
+                ? resolveEntityOrItemAnims(qualifyWithNamespace(animSpec, ns), resolvedGeoSpec) : null;
         List<String> clips = animFile != null ? new ArrayList<>(animFile.clips().keySet()) : List.of();
         GeoModelData.AnimationClip activeClip = pickPreviewClip(animFile, clips, fe.props.getOrDefault("idle_animation", "idle"));
 
         int clipBarH = !clips.isEmpty() ? 18 : 0;
-        draw3dPreviewToolbar(g, font, x, y, w, mx, my, !clips.isEmpty(), true);
+        draw3dPreviewToolbar(g, font, x, y, w, mx, my, !clips.isEmpty(), true, true);
 
         int vpY = y + 22;
         int vpH = Math.max(64, h - 22 - 18 - clipBarH);
-        float[] hitbox = parseBlockHitbox(fe.props.get("hitbox"), shape);
+        String rawHitbox = trimOrEmpty(fe.props.get("hitbox"));
+        List<float[]> hitboxes = resolveBlockPreviewHitboxes(rawHitbox, shape, geoModel, sc, isSyntheticModel ? null : mcModel);
 
-        // Аура цветного света за моделью, если указан light_color / light
-        int lightCol = parseHexArgb(fe.props.get("light_color"), parseIntSafe(fe.props.get("light"), 0) > 0 ? 0xFFFFD166 : 0);
-        if (lightCol != 0) {
-            int cx = x + w / 2, cy = vpY + vpH / 2;
-            int r = Math.min(w, vpH) / 3;
-            NanoVgEngine.nvgFillCircle(g, cx, cy, r, (lightCol & 0x00FFFFFF) | 0x38000000, lightCol & 0x00FFFFFF);
+        int lightLv = Mth.clamp(parseIntSafe(fe.props.get("light"), 0), 0, 15);
+        int rgbLight = parseHexArgb(fe.props.get("light_color"), 0) & 0x00FFFFFF;
+        float lightRad = parseFloatSafe(fe.props.get("light_radius"), 0f);
+        float lightInt = parseFloatSafe(fe.props.get("light_intensity"), 1.0f);
+        LightPreviewSpec lightSpec = new LightPreviewSpec(pvLightTest, lightLv, rgbLight, lightRad, lightInt, glowOn);
+
+        // Аура цветного/обычного света за моделью (в режиме «Тест света» — яркая многослойная засветка!)
+        if (lightSpec.emitsLight()) {
+            float auraCx = x + w * 0.5f + pvPanX;
+            float auraCy = vpY + vpH * 0.54f + pvPanY;
+            float baseR = Math.min(w, vpH) * (pvLightTest ? 0.44f : 0.30f)
+                    * Mth.clamp(0.65f + (lightSpec.effectiveRadius() / 20f) * 0.65f, 0.55f, 1.35f)
+                    * Mth.clamp(pvZoom, 0.6f, 1.6f);
+            float strength = pvLightTest ? Mth.clamp(0.35f + lightSpec.brightness01() * 0.65f, 0.25f, 1.0f) : 0.32f;
+            drawLightHalo(g, auraCx, auraCy, baseR, lightSpec.effectiveRgb(), strength);
         }
 
         g.enableScissor(x + 2, vpY, x + w - 2, vpY + vpH);
         if (geoModel != null) {
-            ResourceLocation tex = GeoRenderer.resolveTexture(texSpec.isEmpty() ? null : texSpec, modelSpec, "block");
-            ResourceLocation glow = glowOn ? GeoRenderer.resolveGlowTexture(texSpec.isEmpty() ? null : texSpec, modelSpec, "block") : null;
-            renderEmbeddedGeo3d(g, geoModel, activeClip, pvAnimTimeSec, tex, glow, sc, hitbox, x + 2, vpY, w - 4, vpH);
+            String effTexSpec = texSpec.isEmpty() ? null : qualifyWithNamespace(texSpec, ns);
+            ResourceLocation tex = GeoRenderer.resolveTexture(effTexSpec, resolvedGeoSpec, "block");
+            ResourceLocation glow = glowOn ? GeoRenderer.resolveGlowTexture(effTexSpec, resolvedGeoSpec, "block") : null;
+            renderEmbeddedGeo3d(g, geoModel, activeClip, pvAnimTimeSec, tex, glow, sc, hitboxes, lightSpec, x + 2, vpY, w - 4, vpH);
         } else if (mcModel != null) {
-            renderEmbeddedMc3d(g, mcModel, hitbox, x + 2, vpY, w - 4, vpH);
+            renderEmbeddedMc3d(g, mcModel, hitboxes, lightSpec, x + 2, vpY, w - 4, vpH);
+        }
+        if (pvLightTest) {
+            String badge;
+            int badgeCol;
+            if (lightSpec.emitsLight()) {
+                String hex = String.format(Locale.ROOT, "#%06X", lightSpec.effectiveRgb());
+                badge = tr("🌙 Свет: ", "🌙 Light: ") + lightLv
+                        + (rgbLight != 0 ? (" · " + hex) : "")
+                        + " · R=" + trimNum(lightSpec.effectiveRadius())
+                        + (Math.abs(lightSpec.effectiveIntensity() - 1f) > 0.05f ? (" · ×" + trimNum(lightSpec.effectiveIntensity())) : "")
+                        + (glowOn ? " · glow" : "");
+                badgeCol = 0xFF000000 | lightSpec.effectiveRgb();
+            } else if (glowOn) {
+                badge = tr("🌙 Ночь · light: 0 · glow активен", "🌙 Night · light: 0 · glow active");
+                badgeCol = GOLD;
+            } else {
+                badge = tr("🌙 Ночь · темно (light: 0)", "🌙 Night · dark (light: 0)");
+                badgeCol = MUTED;
+            }
+            drawLightStatusBadge(g, font, x + 6, vpY + 3, w - 12, badge, badgeCol);
         }
         g.disableScissor();
 
@@ -3026,9 +3214,14 @@ public final class StudioUniversalEditor {
             drawClipChipsBar(g, font, clips, activeClip != null ? activeClip.name() : "", x + 6, vpY + vpH + 2, w - 12, mx, my);
         }
 
-        String info = shape + " · " + fe.props.getOrDefault("render", "solid")
-                + " · facing:" + fe.props.getOrDefault("facing", "none")
-                + (parseIntSafe(fe.props.get("light"), 0) > 0 ? (" · light:" + fe.props.get("light")) : "");
+        String mdlTag = geoModel != null ? "Geo" : (!isSyntheticModel ? "JSON" : shape);
+        String hbTag = "auto".equalsIgnoreCase(rawHitbox)
+                ? (" · hb:auto(" + hitboxes.size() + ")")
+                : (!rawHitbox.isEmpty() ? (" · hb:" + hitboxes.size()) : "");
+        String info = mdlTag + " · " + fe.props.getOrDefault("render", "solid")
+                + hbTag
+                + (lightLv > 0 ? (" · light:" + lightLv) : "")
+                + tr(" · ПКМ: двигать", " · RMB: pan");
         g.drawString(font, trimWidth(font, info, w - 12), x + 6, y + h - 13, MUTED, false);
     }
 
@@ -3040,12 +3233,42 @@ public final class StudioUniversalEditor {
         String animSpec = trimOrEmpty(fe.props.get("animation"));
         float sc = Math.max(0.1f, parseFloatSafe(fe.props.get("scale"), 1.0f));
         boolean glowOn = "true".equalsIgnoreCase(fe.props.get("glow"));
+        String fullId = fe.fullId();
+        String ns = fe.namespace;
 
-        GeoModelData.GeoModel geoModel = !modelSpec.isEmpty() ? GeoRenderer.resolveModel(modelSpec) : null;
-        JsonModel3d.ParsedMcModel mcModel = (geoModel == null && !modelSpec.isEmpty())
-                ? JsonModel3d.resolveMcModel(modelSpec, "item") : null;
+        GeoModelData.GeoModel geoModel = null;
+        String resolvedGeoSpec = "";
+        JsonModel3d.ParsedMcModel mcModel = null;
 
-        GeoModelData.AnimationFile animFile = geoModel != null ? resolveEntityOrItemAnims(animSpec, modelSpec) : null;
+        if (!modelSpec.isEmpty()) {
+            String lowM = modelSpec.toLowerCase(Locale.ROOT);
+            boolean clearlyMcJson = (lowM.endsWith(".json") && !lowM.endsWith(".geo.json"))
+                    || lowM.contains("models/") || lowM.contains("item/") || lowM.contains("block/");
+            if (!clearlyMcJson) {
+                String qSpec = qualifyWithNamespace(modelSpec, ns);
+                geoModel = GeoRenderer.resolveModel(qSpec);
+                if (geoModel != null) resolvedGeoSpec = qSpec;
+                else {
+                    geoModel = GeoRenderer.resolveModel(modelSpec);
+                    if (geoModel != null) resolvedGeoSpec = modelSpec;
+                }
+            }
+            if (geoModel == null) {
+                mcModel = JsonModel3d.resolveMcModel(modelSpec, "item", ns);
+            }
+        } else {
+            // Автопоиск 3D JSON-модели предмета (если это полноценная 3D-модель, а не плоский item/generated)
+            JsonModel3d.ParsedMcModel autoItem = JsonModel3d.resolveMcModel(fullId, "item", ns);
+            if (autoItem != null && !autoItem.parentSpec().toLowerCase(Locale.ROOT).contains("item/generated")
+                    && !autoItem.parentSpec().toLowerCase(Locale.ROOT).contains("item/handheld")
+                    && !autoItem.elements().isEmpty()
+                    && !"item_layer0".equals(autoItem.elements().get(0).name())) {
+                mcModel = autoItem;
+            }
+        }
+
+        GeoModelData.AnimationFile animFile = geoModel != null
+                ? resolveEntityOrItemAnims(qualifyWithNamespace(animSpec, ns), resolvedGeoSpec) : null;
         List<String> clips = animFile != null ? new ArrayList<>(animFile.clips().keySet()) : List.of();
         String prefClip = !trimOrEmpty(fe.props.get("idle_animation")).isEmpty()
                 ? fe.props.get("idle_animation") : fe.props.getOrDefault("hold_geo_animation", "idle");
@@ -3053,28 +3276,46 @@ public final class StudioUniversalEditor {
 
         if (geoModel != null || mcModel != null) {
             int clipBarH = !clips.isEmpty() ? 18 : 0;
-            draw3dPreviewToolbar(g, font, x, y, w, mx, my, !clips.isEmpty(), false);
+            draw3dPreviewToolbar(g, font, x, y, w, mx, my, !clips.isEmpty(), false, true);
             int vpY = y + 22;
             int vpH = Math.max(64, h - 22 - 18 - clipBarH);
+            int rgbLight = parseHexArgb(fe.props.get("light_color"), 0) & 0x00FFFFFF;
+            float lightRad = parseFloatSafe(fe.props.get("light_radius"), 0f);
+            float lightInt = parseFloatSafe(fe.props.get("light_intensity"), 1.0f);
+            LightPreviewSpec lightSpec = new LightPreviewSpec(pvLightTest, rgbLight != 0 ? 12 : 0, rgbLight, lightRad, lightInt, glowOn);
+            if (lightSpec.emitsLight()) {
+                drawLightHalo(g, x + w * 0.5f + pvPanX, vpY + vpH * 0.54f + pvPanY,
+                        Math.min(w, vpH) * (pvLightTest ? 0.42f : 0.28f), lightSpec.effectiveRgb(),
+                        pvLightTest ? 0.85f : 0.30f);
+            }
             g.enableScissor(x + 2, vpY, x + w - 2, vpY + vpH);
             if (geoModel != null) {
-                ResourceLocation tex = GeoRenderer.resolveTexture(texSpec.isEmpty() ? null : texSpec, modelSpec, "item");
-                ResourceLocation glow = glowOn ? GeoRenderer.resolveGlowTexture(texSpec.isEmpty() ? null : texSpec, modelSpec, "item") : null;
-                renderEmbeddedGeo3d(g, geoModel, activeClip, pvAnimTimeSec, tex, glow, sc, null, x + 2, vpY, w - 4, vpH);
+                String effTexSpec = texSpec.isEmpty() ? null : qualifyWithNamespace(texSpec, ns);
+                ResourceLocation tex = GeoRenderer.resolveTexture(effTexSpec, resolvedGeoSpec, "item");
+                ResourceLocation glow = glowOn ? GeoRenderer.resolveGlowTexture(effTexSpec, resolvedGeoSpec, "item") : null;
+                renderEmbeddedGeo3d(g, geoModel, activeClip, pvAnimTimeSec, tex, glow, sc, null, lightSpec, x + 2, vpY, w - 4, vpH);
             } else {
-                renderEmbeddedMc3d(g, mcModel, null, x + 2, vpY, w - 4, vpH);
+                renderEmbeddedMc3d(g, mcModel, null, lightSpec, x + 2, vpY, w - 4, vpH);
+            }
+            if (pvLightTest) {
+                String badge = lightSpec.emitsLight()
+                        ? tr("🌙 Свет предмета · ", "🌙 Item Light · ") + String.format(Locale.ROOT, "#%06X", lightSpec.effectiveRgb())
+                        : (glowOn ? tr("🌙 Ночь · glow активен", "🌙 Night · glow active") : tr("🌙 Ночь · темно", "🌙 Night · dark"));
+                drawLightStatusBadge(g, font, x + 6, vpY + 3, w - 12, badge,
+                        lightSpec.emitsLight() ? (0xFF000000 | lightSpec.effectiveRgb()) : (glowOn ? GOLD : MUTED));
             }
             g.disableScissor();
             if (!clips.isEmpty()) {
                 drawClipChipsBar(g, font, clips, activeClip != null ? activeClip.name() : "", x + 6, vpY + vpH + 2, w - 12, mx, my);
             }
             String info = fe.props.getOrDefault("type", "item") + " · " + fe.props.getOrDefault("rarity", "common")
-                    + (geoModel != null ? " · 3D Geo" : " · 3D JSON");
+                    + (geoModel != null ? " · 3D Geo" : " · 3D JSON")
+                    + tr(" · ПКМ: двигать", " · RMB: pan");
             g.drawString(font, trimWidth(font, info, w - 12), x + 6, y + h - 13, MUTED, false);
             return;
         }
 
-        // 2D-предмет: рисуем реальную загруженную PNG-текстуру (или ItemStack из реестра) + тултип Minecraft
+        // 2D-предмет: рисуем реальную загруженную PNG-текстуру (с учётом namespace!) или ItemStack из реестра + тултип Minecraft
         int slotSize = 52;
         int sx = x + 14;
         int sy = y + Math.max(10, (h - slotSize) / 2 - 6);
@@ -3082,10 +3323,14 @@ public final class StudioUniversalEditor {
         NanoVgEngine.nvgStrokeRoundedRect(g, sx, sy, slotSize, slotSize, 6.0f, 1.0f, FeatureKind.ITEM.color, FeatureKind.ITEM.color);
 
         boolean drew = false;
-        if (!texSpec.isEmpty()) {
-            ResourceLocation rl = GeoRenderer.resolveTexture(texSpec, fe.id, "item");
-            if (rl != null) {
-                ClientResources.ensureGuiTexture(rl);
+        String effTex = !texSpec.isEmpty() ? qualifyWithNamespace(texSpec, ns) : fullId;
+        ResourceLocation rl = GeoRenderer.resolveTexture(effTex, fullId, "item");
+        if (rl != null && !"textures/misc/unknown_server.png".equals(rl.getPath())) {
+            ClientResources.ensureGuiTexture(rl);
+            Minecraft mc = Minecraft.getInstance();
+            boolean exists = ClientResources.ensureDynamicTextureFromPath("assets/" + rl.getNamespace() + "/" + rl.getPath(), null) != null
+                    || (mc != null && mc.getResourceManager() != null && mc.getResourceManager().getResource(rl).isPresent());
+            if (exists) {
                 RenderSystem.enableBlend();
                 RenderSystem.defaultBlendFunc();
                 g.blit(rl, sx + 6, sy + 6, 40, 40, 0f, 0f, 1, 1, 1, 1);
@@ -3093,7 +3338,6 @@ public final class StudioUniversalEditor {
             }
         }
         if (!drew) {
-            String fullId = fe.id.contains(":") ? fe.id : ("scriptcraft:" + fe.id);
             ResourceLocation irl = ResourceLocation.tryParse(fullId.toLowerCase(Locale.ROOT));
             if (irl != null && ForgeRegistries.ITEMS.containsKey(irl)) {
                 Item it = ForgeRegistries.ITEMS.getValue(irl);
@@ -3230,8 +3474,8 @@ public final class StudioUniversalEditor {
     private static void renderRegionWireframe3d(GuiGraphics g, String shape, FeatureEntry fe, int argb,
                                                 int x, int y, int w, int h) {
         float baseScale = Math.min(w, h) * 0.28f * pvZoom;
-        float cx = x + w * 0.5f;
-        float cy = y + h * 0.54f;
+        float cx = x + w * 0.5f + pvPanX;
+        float cy = y + h * 0.54f + pvPanY;
         float r = ((argb >> 16) & 0xFF) / 255f;
         float gr = ((argb >> 8) & 0xFF) / 255f;
         float b = (argb & 0xFF) / 255f;
@@ -3552,7 +3796,7 @@ public final class StudioUniversalEditor {
     }
 
     private static void draw3dPreviewToolbar(GuiGraphics g, Font font, int x, int y, int w, int mx, int my,
-                                             boolean hasAnim, boolean hasHitbox) {
+                                             boolean hasAnim, boolean hasHitbox, boolean hasLightTest) {
         int bx = x + 5;
         int by = y + 4;
         if (hasAnim) {
@@ -3568,10 +3812,158 @@ public final class StudioUniversalEditor {
             bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(hbLbl) + 8, 15, hbLbl, "pv:hitbox",
                     tr("Показать / скрыть 3D-хитбокс", "Toggle 3D hitbox wireframe"), pvShowHitbox, GOLD) + 3;
         }
+        if (hasLightTest) {
+            String ltLbl = tr("Свет", "Light");
+            int ltW = font.width(ltLbl) + 20;
+            if (bx + ltW <= x + w - 26) {
+                int ltX = bx;
+                bx = addBtn(g, font, nonUiHits, mx, my, ltX, by, ltW, 15, "", "pv:light",
+                        tr("Проверка освещения в темноте (light, light_color, light_radius, glow)",
+                                "Test lighting in dark night mode (light, light_color, light_radius, glow)"),
+                        pvLightTest, GOLD) + 3;
+                StudioIcons.drawLight(g, ltX + 9.0f, by + 7.5f, 10.5f, pvLightTest, pvLightTest ? GOLD : TEXT);
+                g.drawString(font, ltLbl, ltX + 16, by + 4, pvLightTest ? GOLD : 0xFFD4DDF0, false);
+            } else {
+                int ltX = bx;
+                bx = addBtn(g, font, nonUiHits, mx, my, ltX, by, 18, 15, "", "pv:light",
+                        tr("Проверка освещения в темноте (light, light_color, light_radius, glow)",
+                                "Test lighting in dark night mode (light, light_color, light_radius, glow)"),
+                        pvLightTest, GOLD) + 3;
+                StudioIcons.drawLight(g, ltX + 9.0f, by + 7.5f, 10.5f, pvLightTest, pvLightTest ? GOLD : TEXT);
+            }
+        }
         int rstX = x + w - 23;
         addBtn(g, font, nonUiHits, mx, my, rstX, by, 18, 15, "", "pv:reset",
-                tr("Сбросить камеру", "Reset camera"), false, 0);
+                tr("Сбросить камеру (поворот, сдвиг ПКМ, зум)", "Reset camera (orbit, RMB pan, zoom)"), false, 0);
         StudioIcons.drawRestore(g, rstX + 9.0f, by + 7.5f, 10.0f, TEXT);
+    }
+
+    private static void drawLightHalo(GuiGraphics g, float cx, float cy, float radius, int rgb, float intensity01) {
+        if (radius < 4f || intensity01 <= 0.01f) return;
+        int col = rgb & 0x00FFFFFF;
+        float k = Mth.clamp(intensity01, 0f, 1.2f);
+        int a1 = Math.min(180, Math.round(38f * k));
+        int a2 = Math.min(200, Math.round(62f * k));
+        int a3 = Math.min(220, Math.round(92f * k));
+        NanoVgEngine.nvgFillCircle(g, cx, cy, radius * 1.15f, (a1 << 24) | col, col);
+        NanoVgEngine.nvgFillCircle(g, cx, cy, radius * 0.72f, (a2 << 24) | col, col);
+        NanoVgEngine.nvgFillCircle(g, cx, cy, radius * 0.36f, (a3 << 24) | col, col);
+    }
+
+    private static void drawLightStatusBadge(GuiGraphics g, Font font, int x, int y, int maxW, String text, int col) {
+        String shown = trimWidth(font, text, Math.max(40, maxW - 10));
+        int bw = font.width(shown) + 10;
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y, bw, 13, 3.0f, 0xCC060A14);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, bw, 13, 3.0f, 0.8f, (col & 0x00FFFFFF) | 0x88000000, (col & 0x00FFFFFF) | 0x44000000);
+        g.drawString(font, shown, x + 5, y + 3, col, false);
+    }
+
+    private static float[] computeNightTint(LightPreviewSpec spec) {
+        if (spec == null || !spec.nightMode()) return new float[]{1f, 1f, 1f};
+        if (spec.emissiveGlow() && !spec.emitsLight()) {
+            return new float[]{0.32f, 0.36f, 0.44f};
+        }
+        float b = spec.brightness01();
+        float ambR = 0.17f, ambG = 0.20f, ambB = 0.28f;
+        if (!spec.emitsLight()) return new float[]{ambR, ambG, ambB};
+        int rgb = spec.effectiveRgb();
+        float lr = ((rgb >> 16) & 0xFF) / 255f;
+        float lg = ((rgb >> 8) & 0xFF) / 255f;
+        float lb = (rgb & 0xFF) / 255f;
+        // Смешиваем ночную темноту с белым+цветным излучением, чтобы цветной свет был хорошо виден на самой модели
+        float tr = Mth.clamp(ambR + b * (0.55f + 0.45f * lr), 0.16f, 1.0f);
+        float tg = Mth.clamp(ambG + b * (0.55f + 0.45f * lg), 0.18f, 1.0f);
+        float tb = Mth.clamp(ambB + b * (0.55f + 0.45f * lb), 0.22f, 1.0f);
+        return new float[]{tr, tg, tb};
+    }
+
+    private static void renderNightFloorLighting3d(PoseStack pose, VertexConsumer lines, LightPreviewSpec spec) {
+        if (spec == null || !spec.nightMode()) return;
+        Matrix4f mat = pose.last().pose();
+        org.joml.Matrix3f norm = pose.last().normal();
+        boolean emits = spec.emitsLight();
+        int rgb = spec.effectiveRgb();
+        float lr = ((rgb >> 16) & 0xFF) / 255f;
+        float lg = ((rgb >> 8) & 0xFF) / 255f;
+        float lb = (rgb & 0xFF) / 255f;
+        float bright = spec.brightness01();
+        float visRad = emits ? Mth.clamp(0.75f + (spec.effectiveRadius() / 16f) * 1.85f, 0.85f, 2.6f) : 0f;
+
+        // 3D-сетка пола вокруг блока с радиальным затуханием света
+        int half = 4;
+        float step = 0.55f;
+        float yFloor = 0.003f;
+        for (int gx = -half; gx <= half; gx++) {
+            for (int gz = -half; gz < half; gz++) {
+                float x0 = gx * step, z0 = gz * step, z1 = (gz + 1) * step;
+                float d = Mth.sqrt(x0 * x0 + ((z0 + z1) * 0.5f) * ((z0 + z1) * 0.5f));
+                float fall = emits && visRad > 0.01f ? Math.max(0f, 1f - d / (visRad * 1.15f)) * bright : 0f;
+                float rr = 0.16f + fall * lr * 0.84f;
+                float gg = 0.20f + fall * lg * 0.80f;
+                float bb = 0.30f + fall * lb * 0.70f;
+                float aa = 0.28f + fall * 0.68f;
+                drawPreviewLine(lines, mat, norm, x0, yFloor, z0, x0, yFloor, z1, rr, gg, bb, aa);
+            }
+        }
+        for (int gz = -half; gz <= half; gz++) {
+            for (int gx = -half; gx < half; gx++) {
+                float z0 = gz * step, x0 = gx * step, x1 = (gx + 1) * step;
+                float d = Mth.sqrt(((x0 + x1) * 0.5f) * ((x0 + x1) * 0.5f) + z0 * z0);
+                float fall = emits && visRad > 0.01f ? Math.max(0f, 1f - d / (visRad * 1.15f)) * bright : 0f;
+                float rr = 0.16f + fall * lr * 0.84f;
+                float gg = 0.20f + fall * lg * 0.80f;
+                float bb = 0.30f + fall * lb * 0.70f;
+                float aa = 0.28f + fall * 0.68f;
+                drawPreviewLine(lines, mat, norm, x0, yFloor, z0, x1, yFloor, z0, rr, gg, bb, aa);
+            }
+        }
+
+        // Кольцо радиуса распространения света на полу
+        if (emits && visRad > 0.1f) {
+            int seg = 32;
+            for (int i = 0; i < seg; i++) {
+                double a0 = (i / (double) seg) * Math.PI * 2.0;
+                double a1 = ((i + 1) / (double) seg) * Math.PI * 2.0;
+                float rx0 = (float) Math.cos(a0) * visRad, rz0 = (float) Math.sin(a0) * visRad;
+                float rx1 = (float) Math.cos(a1) * visRad, rz1 = (float) Math.sin(a1) * visRad;
+                drawPreviewLine(lines, mat, norm, rx0, yFloor + 0.008f, rz0, rx1, yFloor + 0.008f, rz1,
+                        lr, lg, lb, 0.35f + 0.55f * bright);
+            }
+        }
+    }
+
+    private static void renderHitboxList3d(PoseStack pose, VertexConsumer lines, List<float[]> hitboxes, boolean showUnitRef) {
+        if (hitboxes == null || hitboxes.isEmpty()) return;
+        if (showUnitRef) {
+            LevelRenderer.renderLineBox(pose, lines, -0.5, 0.0, -0.5, 0.5, 1.0, 0.5, 0.45f, 0.55f, 0.72f, 0.30f);
+        }
+        if (hitboxes.size() == 1) {
+            float[] hb = hitboxes.get(0);
+            if (hb.length == 6) {
+                LevelRenderer.renderLineBox(pose, lines, hb[0], hb[1], hb[2], hb[3], hb[4], hb[5],
+                        1.0f, 0.78f, 0.22f, 0.96f);
+            }
+            return;
+        }
+        float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+        int limit = Math.min(hitboxes.size(), 48);
+        for (int i = 0; i < limit; i++) {
+            float[] hb = hitboxes.get(i);
+            if (hb == null || hb.length != 6) continue;
+            LevelRenderer.renderLineBox(pose, lines, hb[0], hb[1], hb[2], hb[3], hb[4], hb[5],
+                    1.0f, 0.78f, 0.22f, 0.62f);
+            if (hb[0] < minX) minX = hb[0];
+            if (hb[1] < minY) minY = hb[1];
+            if (hb[2] < minZ) minZ = hb[2];
+            if (hb[3] > maxX) maxX = hb[3];
+            if (hb[4] > maxY) maxY = hb[4];
+            if (hb[5] > maxZ) maxZ = hb[5];
+        }
+        if (minX <= maxX && minY <= maxY && minZ <= maxZ) {
+            LevelRenderer.renderLineBox(pose, lines, minX, minY, minZ, maxX, maxY, maxZ,
+                    1.0f, 0.90f, 0.35f, 0.92f);
+        }
     }
 
     private static void drawClipChipsBar(GuiGraphics g, Font font, List<String> clips, String active,
@@ -3590,12 +3982,13 @@ public final class StudioUniversalEditor {
     private static void renderEmbeddedGeo3d(GuiGraphics g, GeoModelData.GeoModel model,
                                             @Nullable GeoModelData.AnimationClip clip, float timeSec,
                                             ResourceLocation tex, @Nullable ResourceLocation glow,
-                                            float modelScale, @Nullable float[] hitbox,
+                                            float modelScale, @Nullable List<float[]> hitboxes,
+                                            LightPreviewSpec lightSpec,
                                             int x, int y, int w, int h) {
         float mh = Math.max(1.0f, model.visibleBoundsHeight * modelScale);
         float baseScale = Math.min(w * 0.42f, (h * 0.64f) / Math.max(1.0f, mh * 0.72f)) * pvZoom;
-        float cx = x + w * 0.5f;
-        float footY = y + h * 0.80f;
+        float cx = x + w * 0.5f + pvPanX;
+        float footY = y + h * 0.80f + pvPanY;
 
         PoseStack pose = g.pose();
         pose.pushPose();
@@ -3607,21 +4000,26 @@ public final class StudioUniversalEditor {
 
             Lighting.setupForEntityInInventory();
             RenderSystem.enableDepthTest();
+            float[] tint = computeNightTint(lightSpec);
+            int packedLight = (lightSpec != null && lightSpec.nightMode())
+                    ? LightTexture.pack(lightSpec.emitsLight() ? Math.max(lightSpec.blockLight(), 8) : 0, 2)
+                    : LightTexture.FULL_BRIGHT;
             pose.pushPose();
             try {
                 if (Math.abs(modelScale - 1.0f) > 0.005f) pose.scale(modelScale, modelScale, modelScale);
                 GeoModelData.MolangVars vars = new GeoModelData.MolangVars(timeSec, timeSec, 0f, 0f, 0f);
                 GeoRenderer.renderModel(model, clip, timeSec, vars, pose, g.bufferSource(),
-                        tex, glow, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f, null);
+                        tex, glow, packedLight, OverlayTexture.NO_OVERLAY, tint[0], tint[1], tint[2], 1f, null);
             } finally {
                 pose.popPose();
             }
 
-            if (pvShowHitbox && hitbox != null && hitbox.length == 6) {
+            if ((lightSpec != null && lightSpec.nightMode()) || (pvShowHitbox && hitboxes != null && !hitboxes.isEmpty())) {
                 VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
-                LevelRenderer.renderLineBox(pose, lines, -0.5, 0.0, -0.5, 0.5, 1.0, 0.5, 0.45f, 0.55f, 0.72f, 0.35f);
-                LevelRenderer.renderLineBox(pose, lines, hitbox[0], hitbox[1], hitbox[2], hitbox[3], hitbox[4], hitbox[5],
-                        1.0f, 0.78f, 0.22f, 0.95f);
+                renderNightFloorLighting3d(pose, lines, lightSpec);
+                if (pvShowHitbox && hitboxes != null && !hitboxes.isEmpty()) {
+                    renderHitboxList3d(pose, lines, hitboxes, true);
+                }
             }
             g.flush();
         } catch (Throwable ignored) {
@@ -3635,10 +4033,11 @@ public final class StudioUniversalEditor {
     }
 
     private static void renderEmbeddedMc3d(GuiGraphics g, JsonModel3d.ParsedMcModel mcModel,
-                                           @Nullable float[] hitbox, int x, int y, int w, int h) {
+                                           @Nullable List<float[]> hitboxes, LightPreviewSpec lightSpec,
+                                           int x, int y, int w, int h) {
         float baseScale = Math.min(w * 0.42f, (h * 0.62f) / Math.max(1.0f, mcModel.visibleBoundsHeight())) * pvZoom;
-        float cx = x + w * 0.5f;
-        float footY = y + h * 0.78f;
+        float cx = x + w * 0.5f + pvPanX;
+        float footY = y + h * 0.78f + pvPanY;
 
         PoseStack pose = g.pose();
         pose.pushPose();
@@ -3650,11 +4049,29 @@ public final class StudioUniversalEditor {
 
             Lighting.setupForEntityInInventory();
             RenderSystem.enableDepthTest();
-            JsonModel3d.renderMcModel(mcModel, pose, g.bufferSource(), LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, null);
-            if (pvShowHitbox && hitbox != null && hitbox.length == 6) {
+            float[] tint;
+            int packedLight;
+            if (lightSpec != null && lightSpec.nightMode()) {
+                if (lightSpec.emissiveGlow()) {
+                    tint = new float[]{1f, 1f, 1f};
+                    packedLight = LightTexture.FULL_BRIGHT;
+                } else {
+                    tint = computeNightTint(lightSpec);
+                    packedLight = LightTexture.pack(lightSpec.emitsLight() ? Math.max(lightSpec.blockLight(), 8) : 0, 2);
+                }
+            } else {
+                tint = new float[]{1f, 1f, 1f};
+                packedLight = LightTexture.FULL_BRIGHT;
+            }
+            JsonModel3d.renderMcModel(mcModel, pose, g.bufferSource(), packedLight, OverlayTexture.NO_OVERLAY, null,
+                    tint[0], tint[1], tint[2]);
+
+            if ((lightSpec != null && lightSpec.nightMode()) || (pvShowHitbox && hitboxes != null && !hitboxes.isEmpty())) {
                 VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
-                LevelRenderer.renderLineBox(pose, lines, hitbox[0], hitbox[1], hitbox[2], hitbox[3], hitbox[4], hitbox[5],
-                        1.0f, 0.78f, 0.22f, 0.95f);
+                renderNightFloorLighting3d(pose, lines, lightSpec);
+                if (pvShowHitbox && hitboxes != null && !hitboxes.isEmpty()) {
+                    renderHitboxList3d(pose, lines, hitboxes, false);
+                }
             }
             g.flush();
         } catch (Throwable ignored) {
@@ -3670,8 +4087,8 @@ public final class StudioUniversalEditor {
     private static void renderEmbeddedHitboxOnly3d(GuiGraphics g, float[] hitbox, int rgb, int x, int y, int w, int h) {
         float span = Math.max(1.0f, Math.max(hitbox[4] - hitbox[1], hitbox[3] - hitbox[0]));
         float baseScale = Math.min(w * 0.40f, (h * 0.62f) / span) * pvZoom;
-        float cx = x + w * 0.5f;
-        float footY = y + h * 0.80f;
+        float cx = x + w * 0.5f + pvPanX;
+        float footY = y + h * 0.80f + pvPanY;
 
         PoseStack pose = g.pose();
         pose.pushPose();
@@ -3729,29 +4146,159 @@ public final class StudioUniversalEditor {
         return file.clips().get(pvActiveClip);
     }
 
-    private static float[] parseBlockHitbox(@Nullable String raw, String shape) {
-        if (raw != null && !raw.isBlank() && !"auto".equalsIgnoreCase(raw.strip())) {
-            String[] p = raw.strip().replace(',', ' ').split("\\s+");
-            if (p.length == 6) {
-                try {
-                    float x1 = Float.parseFloat(p[0]) / 16f - 0.5f;
-                    float y1 = Float.parseFloat(p[1]) / 16f;
-                    float z1 = Float.parseFloat(p[2]) / 16f - 0.5f;
-                    float x2 = Float.parseFloat(p[3]) / 16f - 0.5f;
-                    float y2 = Float.parseFloat(p[4]) / 16f;
-                    float z2 = Float.parseFloat(p[5]) / 16f - 0.5f;
-                    return new float[]{Math.min(x1, x2), Math.min(y1, y2), Math.min(z1, z2),
-                            Math.max(x1, x2), Math.max(y1, y2), Math.max(z1, z2)};
-                } catch (NumberFormatException ignored) {
+    /**
+     * Вычисляет 3D-хитбоксы блока для превью в редакторе:
+     * - явные координаты (поддерживает несколько боксов через `;`);
+     * - {@code hitbox: auto} (или пустой hitbox у куба с моделью) — реальные границы кубов Geo или Minecraft JSON-модели;
+     * - иначе стандартные формы ({@code cube/slab/vertical_slab/stairs/pane/slope}).
+     */
+    private static List<float[]> resolveBlockPreviewHitboxes(@Nullable String raw, String shape,
+                                                             @Nullable GeoModelData.GeoModel geoModel, float geoScale,
+                                                             @Nullable JsonModel3d.ParsedMcModel mcModel) {
+        String s = raw == null ? "" : raw.strip();
+        boolean isAuto = "auto".equalsIgnoreCase(s) || "geo".equalsIgnoreCase(s) || "model".equalsIgnoreCase(s);
+        if (!s.isEmpty() && !isAuto) {
+            List<float[]> parsed = new ArrayList<>();
+            for (String part : s.split(";")) {
+                String[] p = part.strip().replace(',', ' ').split("\\s+");
+                if (p.length == 6) {
+                    try {
+                        float x1 = Float.parseFloat(p[0]) / 16f - 0.5f;
+                        float y1 = Float.parseFloat(p[1]) / 16f;
+                        float z1 = Float.parseFloat(p[2]) / 16f - 0.5f;
+                        float x2 = Float.parseFloat(p[3]) / 16f - 0.5f;
+                        float y2 = Float.parseFloat(p[4]) / 16f;
+                        float z2 = Float.parseFloat(p[5]) / 16f - 0.5f;
+                        parsed.add(new float[]{Math.min(x1, x2), Math.min(y1, y2), Math.min(z1, z2),
+                                Math.max(x1, x2), Math.max(y1, y2), Math.max(z1, z2)});
+                    } catch (NumberFormatException ignored) {
+                    }
                 }
+            }
+            if (!parsed.isEmpty()) return parsed;
+        }
+        if (isAuto || (s.isEmpty() && (geoModel != null || mcModel != null))) {
+            if (geoModel != null) {
+                List<float[]> geoBoxes = computeGeoModelHitboxes(geoModel, geoScale);
+                if (!geoBoxes.isEmpty()) return geoBoxes;
+            }
+            if (mcModel != null) {
+                List<float[]> mcBoxes = JsonModel3d.computeModelHitboxes(mcModel);
+                if (!mcBoxes.isEmpty()) return mcBoxes;
             }
         }
         return switch (shape == null ? "cube" : shape.toLowerCase(Locale.ROOT)) {
-            case "slab" -> new float[]{-0.5f, 0f, -0.5f, 0.5f, 0.5f, 0.5f};
-            case "vertical_slab" -> new float[]{-0.5f, 0f, -0.5f, 0.0f, 1.0f, 0.5f};
-            case "pane" -> new float[]{-0.0625f, 0f, -0.5f, 0.0625f, 1.0f, 0.5f};
-            default -> new float[]{-0.5f, 0f, -0.5f, 0.5f, 1.0f, 0.5f};
+            case "slab" -> List.of(new float[]{-0.5f, 0f, -0.5f, 0.5f, 0.5f, 0.5f});
+            case "vertical_slab" -> List.of(new float[]{-0.5f, 0f, -0.5f, 0.0f, 1.0f, 0.5f});
+            case "pane" -> List.of(new float[]{-0.0625f, 0f, -0.5f, 0.0625f, 1.0f, 0.5f});
+            case "stairs" -> List.of(
+                    new float[]{-0.5f, 0f, -0.5f, 0.5f, 0.5f, 0.5f},
+                    new float[]{-0.5f, 0.5f, 0.0f, 0.5f, 1.0f, 0.5f}
+            );
+            case "slope" -> List.of(
+                    new float[]{-0.5f, 0f, -0.5f, 0.5f, 0.25f, 0.5f},
+                    new float[]{-0.5f, 0.25f, -0.25f, 0.5f, 0.5f, 0.5f},
+                    new float[]{-0.5f, 0.5f, 0.0f, 0.5f, 0.75f, 0.5f},
+                    new float[]{-0.5f, 0.75f, 0.25f, 0.5f, 1.0f, 0.5f}
+            );
+            default -> List.of(new float[]{-0.5f, 0f, -0.5f, 0.5f, 1.0f, 0.5f});
         };
+    }
+
+    private static List<float[]> computeGeoModelHitboxes(GeoModelData.GeoModel model, float scale) {
+        List<float[]> out = new ArrayList<>();
+        if (model == null || model.rootBones == null) return out;
+        PoseStack calc = new PoseStack();
+        if (Math.abs(scale - 1.0f) > 0.005f) calc.scale(scale, scale, scale);
+        for (GeoModelData.Bone root : model.rootBones) {
+            collectGeoHitboxes(root, calc, out);
+        }
+        return out;
+    }
+
+    private static void collectGeoHitboxes(GeoModelData.Bone bone, PoseStack pose, List<float[]> out) {
+        pose.pushPose();
+        float px = -bone.pivot[0] / 16f;
+        float py = bone.pivot[1] / 16f;
+        float pz = bone.pivot[2] / 16f;
+        pose.translate(px, py, pz);
+        if (bone.bindRotDeg[2] != 0f) pose.mulPose(Axis.ZP.rotationDegrees(bone.bindRotDeg[2]));
+        if (bone.bindRotDeg[1] != 0f) pose.mulPose(Axis.YP.rotationDegrees(-bone.bindRotDeg[1]));
+        if (bone.bindRotDeg[0] != 0f) pose.mulPose(Axis.XP.rotationDegrees(-bone.bindRotDeg[0]));
+        pose.translate(-px, -py, -pz);
+
+        Matrix4f boneMat = pose.last().pose();
+        org.joml.Vector4f v = new org.joml.Vector4f();
+        for (GeoModelData.Cube c : bone.cubes) {
+            Matrix4f cm = new Matrix4f(boneMat);
+            float[] rot = c.rotationDeg();
+            if (rot[0] != 0f || rot[1] != 0f || rot[2] != 0f) {
+                float cpx = -c.pivot()[0] / 16f;
+                float cpy = c.pivot()[1] / 16f;
+                float cpz = c.pivot()[2] / 16f;
+                cm.translate(cpx, cpy, cpz);
+                if (rot[2] != 0f) cm.rotateZ((float) Math.toRadians(rot[2]));
+                if (rot[1] != 0f) cm.rotateY((float) Math.toRadians(-rot[1]));
+                if (rot[0] != 0f) cm.rotateX((float) Math.toRadians(-rot[0]));
+                cm.translate(-cpx, -cpy, -cpz);
+            }
+            float inf = c.inflate();
+            float x1 = -(c.origin()[0] + c.size()[0] + inf) / 16f;
+            float x2 = -(c.origin()[0] - inf) / 16f;
+            float y1 = (c.origin()[1] - inf) / 16f;
+            float y2 = (c.origin()[1] + c.size()[1] + inf) / 16f;
+            float z1 = (c.origin()[2] - inf) / 16f;
+            float z2 = (c.origin()[2] + c.size()[2] + inf) / 16f;
+            float bx1 = Float.POSITIVE_INFINITY, by1 = Float.POSITIVE_INFINITY, bz1 = Float.POSITIVE_INFINITY;
+            float bx2 = Float.NEGATIVE_INFINITY, by2 = Float.NEGATIVE_INFINITY, bz2 = Float.NEGATIVE_INFINITY;
+            float[] xs = {x1, x2}, ys = {y1, y2}, zs = {z1, z2};
+            for (float vx : xs) {
+                for (float vy : ys) {
+                    for (float vz : zs) {
+                        v.set(vx, vy, vz, 1f).mul(cm);
+                        if (v.x < bx1) bx1 = v.x;
+                        if (v.y < by1) by1 = v.y;
+                        if (v.z < bz1) bz1 = v.z;
+                        if (v.x > bx2) bx2 = v.x;
+                        if (v.y > by2) by2 = v.y;
+                        if (v.z > bz2) bz2 = v.z;
+                    }
+                }
+            }
+            if (bx1 <= bx2 && by1 <= by2 && bz1 <= bz2) {
+                out.add(new float[]{bx1, by1, bz1, bx2, by2, bz2});
+            }
+        }
+        for (GeoModelData.Bone child : bone.children) {
+            collectGeoHitboxes(child, pose, out);
+        }
+        pose.popPose();
+    }
+
+    private static String qualifyWithNamespace(String rawSpec, String scriptNs) {
+        if (rawSpec == null || rawSpec.isBlank()) return "";
+        String s = rawSpec.strip();
+        if (s.contains(":") || s.startsWith("assets/") || s.startsWith("resources/")) return s;
+        String ns = (scriptNs == null || scriptNs.isBlank()) ? "scriptcraft" : scriptNs.strip().toLowerCase(Locale.ROOT);
+        return ns + ":" + s;
+    }
+
+    private static String detectScriptNamespace(List<String> lines) {
+        if (lines == null) return "scriptcraft";
+        for (String raw : lines) {
+            String stripped = raw.strip();
+            if (stripped.isEmpty() || stripped.startsWith("#")) continue;
+            if (indentWidth(raw) == 0) {
+                String lower = stripped.toLowerCase(Locale.ROOT);
+                if (lower.startsWith("namespace ") || lower.startsWith("namespace:")) {
+                    String nsRaw = stripInlineComment(stripped.substring("namespace".length())).strip();
+                    if (nsRaw.startsWith(":")) nsRaw = nsRaw.substring(1).strip();
+                    nsRaw = unquote(nsRaw).strip().toLowerCase(Locale.ROOT);
+                    if (!nsRaw.isEmpty() && nsRaw.matches("[a-z0-9_.-]+")) return nsRaw;
+                }
+            }
+        }
+        return "scriptcraft";
     }
 
     // =========================================================================
@@ -4394,6 +4941,23 @@ public final class StudioUniversalEditor {
             acSelectedIdx = 0;
             return;
         }
+        if ("hitbox".equals(key) && fe.kind == FeatureKind.BLOCK) {
+            String[][] hbPresets = {
+                    {"auto", "model"},
+                    {"0 0 0 16 16 16", "full"},
+                    {"0 0 0 16 8 16", "slab"},
+                    {"0 0 0 16 2 16", "plate"},
+                    {"2 0 2 14 14 14", "inset"}
+            };
+            for (String[] hp : hbPresets) {
+                if (q.isEmpty() || hp[0].contains(q) || hp[1].contains(q)) {
+                    out.add(new ClientResourceCatalog.Entry(hp[0], hp[1], ClientResourceCatalog.Kind.ALL));
+                }
+            }
+            acItems = out;
+            acSelectedIdx = 0;
+            return;
+        }
 
         // 3. Ресурсы из ClientResourceCatalog
         ClientResourceCatalog.Kind kind = switch (key) {
@@ -4742,7 +5306,8 @@ public final class StudioUniversalEditor {
                 case "pv:play" -> { pvAnimPlaying = !pvAnimPlaying; return true; }
                 case "pv:spin" -> { pvAutoSpin = !pvAutoSpin; return true; }
                 case "pv:hitbox" -> { pvShowHitbox = !pvShowHitbox; return true; }
-                case "pv:reset" -> { pvYaw = 35f; pvPitch = 16f; pvZoom = 1.0f; pvAutoSpin = false; return true; }
+                case "pv:light" -> { pvLightTest = !pvLightTest; return true; }
+                case "pv:reset" -> { pvYaw = 35f; pvPitch = 16f; pvZoom = 1.0f; pvPanX = 0f; pvPanY = 0f; pvAutoSpin = false; return true; }
                 case "act:region_freecam" -> {
                     if (cur != null && cur.kind == FeatureKind.REGION) {
                         launchRegionFreeCam(doc, cur);
@@ -4914,10 +5479,14 @@ public final class StudioUniversalEditor {
             return true;
         }
 
-        // 6. Перетаскивание 3D-превью (орбита мышью)
-        if (cur != null && is3dOrbitKind(cur.kind) && button == 0
+        // 6. Перетаскивание 3D-превью: ЛКМ — орбита (вращение), ПКМ / СКМ — сдвиг камеры (pan)
+        if (cur != null && is3dOrbitKind(cur.kind) && (button == 0 || button == 1 || button == 2)
                 && mx >= pvBoxX && mx < pvBoxX + pvBoxW && my >= pvBoxY + 20 && my < pvBoxY + pvBoxH - 14) {
-            pvDraggingOrbit = true;
+            if (button == 1 || button == 2) {
+                pvDraggingPan = true;
+            } else {
+                pvDraggingOrbit = true;
+            }
             pvLastMx = mx;
             pvLastMy = my;
             return true;
@@ -4940,6 +5509,15 @@ public final class StudioUniversalEditor {
         }
         if (wpDraggingDist && cur != null) {
             updateWaypointSimDist(cur, mx);
+            return true;
+        }
+        if (pvDraggingPan) {
+            int dx = mx - pvLastMx;
+            int dy = my - pvLastMy;
+            pvLastMx = mx;
+            pvLastMy = my;
+            pvPanX = Mth.clamp(pvPanX + dx, -pvBoxW * 0.65f, pvBoxW * 0.65f);
+            pvPanY = Mth.clamp(pvPanY + dy, -pvBoxH * 0.65f, pvBoxH * 0.65f);
             return true;
         }
         if (pvDraggingOrbit) {
@@ -4967,6 +5545,7 @@ public final class StudioUniversalEditor {
             return StudioGuiEditor.mouseReleased(doc);
         }
         pvDraggingOrbit = false;
+        pvDraggingPan = false;
         wpDraggingDist = false;
         cpDragMode = 0;
         propField.mouseReleased();
@@ -5163,6 +5742,7 @@ public final class StudioUniversalEditor {
         cur.props.put(focusedPropKey, chosen);
         syncPropWriteToListItem(cur, focusedPropKey, chosen);
         if ("id".equals(focusedPropKey)) cur.id = chosen.trim();
+        if ("model".equals(focusedPropKey) || "texture".equals(focusedPropKey)) JsonModel3d.invalidateNegativeCache();
         nonUiDirty = true;
         acItems = List.of();
         acSelectedIdx = 0;
@@ -5185,6 +5765,7 @@ public final class StudioUniversalEditor {
         cur.props.put(focusedPropKey, val);
         syncPropWriteToListItem(cur, focusedPropKey, val);
         if ("id".equals(focusedPropKey)) cur.id = val.trim();
+        if ("model".equals(focusedPropKey) || "texture".equals(focusedPropKey)) JsonModel3d.invalidateNegativeCache();
         nonUiDirty = true;
     }
 

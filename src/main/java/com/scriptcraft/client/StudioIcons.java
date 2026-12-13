@@ -302,4 +302,32 @@ public final class StudioIcons {
         NanoVgEngine.nvgLine(g, cx - p, cy - p, cx + p, cy + p, sw, col);
         NanoVgEngine.nvgLine(g, cx + p, cy - p, cx - p, cy + p, sw, col);
     }
+
+    /** Иконка освещения (солнце с лучами в дневном режиме / полумесяц с искоркой в ночном тесте света). */
+    public static void drawLight(GuiGraphics g, float cx, float cy, float size, boolean nightActive, int col) {
+        float sw = Math.max(1.15f, size * 0.12f);
+        if (nightActive) {
+            // Полумесяц + яркая звёздочка для режима проверки освещения в темноте
+            float r = size * 0.34f;
+            NanoVgEngine.nvgStrokeArc(g, cx - size * 0.04f, cy, r, 45f, 305f, sw * 1.15f, col);
+            NanoVgEngine.nvgStrokeArc(g, cx + size * 0.14f, cy - size * 0.04f, r * 0.72f, 105f, 255f, sw * 0.95f, col);
+            float sx = cx + size * 0.28f;
+            float sy = cy - size * 0.26f;
+            float sp = size * 0.14f;
+            NanoVgEngine.nvgLine(g, sx - sp, sy, sx + sp, sy, sw * 0.85f, col);
+            NanoVgEngine.nvgLine(g, sx, sy - sp, sx, sy + sp, sw * 0.85f, col);
+        } else {
+            // Солнце: центральный диск + 8 лучей
+            float r = size * 0.21f;
+            NanoVgEngine.nvgStrokeArc(g, cx, cy, r, 0f, 360f, sw, col);
+            float r0 = size * 0.31f;
+            float r1 = size * 0.44f;
+            for (int i = 0; i < 8; i++) {
+                double a = i * (Math.PI / 4.0);
+                float cos = (float) Math.cos(a);
+                float sin = (float) Math.sin(a);
+                NanoVgEngine.nvgLine(g, cx + cos * r0, cy + sin * r0, cx + cos * r1, cy + sin * r1, sw * 0.9f, col);
+            }
+        }
+    }
 }

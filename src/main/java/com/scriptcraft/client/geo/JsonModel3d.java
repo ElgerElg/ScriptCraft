@@ -112,12 +112,16 @@ public final class JsonModel3d {
     private record CachedKind(String stamp, JsonKind kind) {
     }
 
+    private record CachedMcModel(@Nullable ParsedMcModel model, long loadedAtMs) {
+    }
+
     private static final int MAX_PARENT_DEPTH = 10;
+    private static final long NEGATIVE_CACHE_TTL_MS = 1500L;
     private static final ResourceLocation MISSING_FALLBACK_TEX =
             new ResourceLocation("minecraft", "textures/block/white_concrete.png");
     private static final Map<String, CachedKind> KIND_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, ResourceLocation> RESOLVED_TEX_CACHE = new ConcurrentHashMap<>();
-    private static final Map<String, Optional<ParsedMcModel>> MC_MODEL_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, CachedMcModel> MC_MODEL_CACHE = new ConcurrentHashMap<>();
 
     private JsonModel3d() {
     }
@@ -126,6 +130,11 @@ public final class JsonModel3d {
         KIND_CACHE.clear();
         RESOLVED_TEX_CACHE.clear();
         MC_MODEL_CACHE.clear();
+    }
+
+    /** Сбрасывает только отрицательные записи кэша (после правки поля model/texture в Студии). */
+    public static void invalidateNegativeCache() {
+        MC_MODEL_CACHE.entrySet().removeIf(e -> e.getValue() == null || e.getValue().model() == null);
     }
 
     // =========================================================================
@@ -502,36 +511,52 @@ public final class JsonModel3d {
     /** Загружает и кэширует Minecraft / Blockbench JSON-модель по её spec (например {@code ns:block/chair} или {@code models/item/card.json}). */
     @Nullable
     public static ParsedMcModel resolveMcModel(@Nullable String rawSpec, String defaultFolder) {
-        if (rawSpec == null || rawSpec.isBlank()) return null;
-        String clean = rawSpec.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
-        if (clean.endsWith(".geo.json")) return null;
-        String cacheKey = clean + "|" + defaultFolder;
-        Optional<ParsedMcModel> cached = MC_MODEL_CACHE.get(cacheKey);
-        if (cached != null) return cached.orElse(null);
+        return resolveMcModel(rawSpec, defaultFolder, null);
+    }
 
-        String[] candidates;
+    /**
+     * Загружает Minecraft / Blockbench JSON-модель с учётом {@code defaultNs} из директивы {@code namespace} скрипта.
+     * Поддерживает полные пути {@code assets/<ns>/models/...}, {@code <ns>:models/block/...json},
+     * {@code <ns>:block/...}, {@code <ns>:custom/...}, короткие имена без namespace и ванильные модели.
+     */
+    @Nullable
+    public static ParsedMcModel resolveMcModel(@Nullable String rawSpec, String defaultFolder, @Nullable String defaultNs) {
+        if (rawSpec == null || rawSpec.isBlank()) return null;
+        String clean = normalizeModelInput(rawSpec);
+        if (clean.isEmpty() || clean.endsWith(".geo.json")) return null;
+        String effNs = (defaultNs == null || defaultNs.isBlank()) ? "scriptcraft" : defaultNs.strip().toLowerCase(Locale.ROOT);
+        String cacheKey = clean + "|" + defaultFolder + "|" + effNs;
+        long now = System.currentTimeMillis();
+        CachedMcModel cached = MC_MODEL_CACHE.get(cacheKey);
+        if (cached != null) {
+            if (cached.model() != null || (now - cached.loadedAtMs()) < NEGATIVE_CACHE_TTL_MS) {
+                return cached.model();
+            }
+        }
+
+        List<String> candidates = new ArrayList<>();
         if (clean.contains(":")) {
             int c = clean.indexOf(':');
             String ns = clean.substring(0, c);
-            String p = clean.substring(c + 1);
-            if (p.startsWith("models/")) p = p.substring("models/".length());
-            if (p.endsWith(".json")) p = p.substring(0, p.length() - 5);
-            candidates = new String[]{
-                    ns + ":" + p,
-                    ns + ":" + defaultFolder + "/" + p,
-                    ns + ":block/" + p,
-                    ns + ":item/" + p
-            };
+            String p = stripModelPrefixSuffix(clean.substring(c + 1));
+            addUnique(candidates, ns + ":" + p);
+            addUnique(candidates, ns + ":" + defaultFolder + "/" + p);
+            addUnique(candidates, ns + ":block/" + p);
+            addUnique(candidates, ns + ":custom/" + p);
+            addUnique(candidates, ns + ":item/" + p);
         } else {
-            String p = clean;
-            if (p.startsWith("models/")) p = p.substring("models/".length());
-            if (p.endsWith(".json")) p = p.substring(0, p.length() - 5);
-            candidates = new String[]{
-                    "scriptcraft:" + p,
-                    "scriptcraft:" + defaultFolder + "/" + p,
-                    "minecraft:" + p,
-                    "minecraft:" + defaultFolder + "/" + p
-            };
+            String p = stripModelPrefixSuffix(clean);
+            addUnique(candidates, effNs + ":" + p);
+            addUnique(candidates, effNs + ":" + defaultFolder + "/" + p);
+            addUnique(candidates, effNs + ":block/" + p);
+            addUnique(candidates, effNs + ":custom/" + p);
+            if (!"scriptcraft".equals(effNs)) {
+                addUnique(candidates, "scriptcraft:" + p);
+                addUnique(candidates, "scriptcraft:" + defaultFolder + "/" + p);
+                addUnique(candidates, "scriptcraft:custom/" + p);
+            }
+            addUnique(candidates, "minecraft:" + p);
+            addUnique(candidates, "minecraft:" + defaultFolder + "/" + p);
         }
         ParsedMcModel found = null;
         for (String cand : candidates) {
@@ -547,8 +572,325 @@ public final class JsonModel3d {
                 }
             }
         }
-        MC_MODEL_CACHE.put(cacheKey, Optional.ofNullable(found));
+        MC_MODEL_CACHE.put(cacheKey, new CachedMcModel(found, now));
         return found;
+    }
+
+    /**
+     * Разрешает обычную (не-Geo) Minecraft JSON-модель блока так же, как это делает игра:
+     * 1) если задан явный {@code explicitModelSpec} — грузит его (или его blockstate);
+     * 2) иначе ищет {@code assets/<ns>/models/block/<path>.json}, {@code blockstates/<path>.json} (variants / multipart),
+     *    {@code models/custom/<path>.json} и {@code models/<path>.json}.
+     */
+    @Nullable
+    public static ParsedMcModel resolveBlockMcModel(@Nullable String fullBlockId, @Nullable String explicitModelSpec,
+                                                    @Nullable String defaultNs) {
+        String effNs = (defaultNs == null || defaultNs.isBlank()) ? "scriptcraft" : defaultNs.strip().toLowerCase(Locale.ROOT);
+        if (explicitModelSpec != null && !explicitModelSpec.isBlank()) {
+            ParsedMcModel explicit = resolveMcModel(explicitModelSpec, "block", effNs);
+            if (explicit != null) return explicit;
+            // Возможно, указан ID блока, у которого модель задана через blockstates/<id>.json
+            String normExp = normalizeModelInput(explicitModelSpec);
+            String bNs = effNs;
+            String bPath = normExp;
+            int col = normExp.indexOf(':');
+            if (col > 0) {
+                bNs = normExp.substring(0, col);
+                bPath = normExp.substring(col + 1);
+            }
+            return resolveBlockstateModel(bNs, stripModelPrefixSuffix(bPath));
+        }
+        if (fullBlockId == null || fullBlockId.isBlank()) return null;
+        String cleanId = fullBlockId.strip().toLowerCase(Locale.ROOT);
+        String ns = effNs;
+        String path = cleanId;
+        int col = cleanId.indexOf(':');
+        if (col > 0) {
+            ns = cleanId.substring(0, col);
+            path = cleanId.substring(col + 1);
+        }
+        String cacheKey = "blkauto:" + ns + ":" + path;
+        long now = System.currentTimeMillis();
+        CachedMcModel cached = MC_MODEL_CACHE.get(cacheKey);
+        if (cached != null) {
+            if (cached.model() != null || (now - cached.loadedAtMs()) < NEGATIVE_CACHE_TTL_MS) {
+                return cached.model();
+            }
+        }
+        // 1) Прямая модель assets/<ns>/models/block/<path>.json
+        ParsedMcModel found = loadParsedDirect(ns + ":block/" + path);
+        // 2) Blockstate assets/<ns>/blockstates/<path>.json (как в JsonModelHitboxExtractor!)
+        if (found == null) {
+            found = resolveBlockstateModel(ns, path);
+        }
+        // 3) Кастомная папка assets/<ns>/models/custom/<path>.json или models/<path>.json
+        if (found == null) {
+            found = loadParsedDirect(ns + ":custom/" + path);
+        }
+        if (found == null) {
+            found = loadParsedDirect(ns + ":" + path);
+        }
+        MC_MODEL_CACHE.put(cacheKey, new CachedMcModel(found, now));
+        return found;
+    }
+
+    @Nullable
+    private static ParsedMcModel loadParsedDirect(String modelRef) {
+        String text = readModelJsonText(modelRef);
+        if (text == null) return null;
+        try {
+            ParsedMcModel parsed = parseMcModel(modelRef, text);
+            if (parsed != null && !parsed.elements().isEmpty()) {
+                return parsed;
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    @Nullable
+    private static ParsedMcModel resolveBlockstateModel(String ns, String path) {
+        if (ns == null || ns.isBlank() || path == null || path.isBlank()) return null;
+        String bsText = readBlockstateJsonText(ns, path);
+        if (bsText == null) return null;
+        try {
+            JsonObject root = JsonParser.parseString(bsText).getAsJsonObject();
+            JsonObject chosen = null;
+            if (root.has("variants") && root.get("variants").isJsonObject()) {
+                JsonObject vars = root.getAsJsonObject("variants");
+                for (String k : new String[]{"facing=north", "", "facing=north,part=0"}) {
+                    if (vars.has(k)) {
+                        chosen = firstVariantObject(vars.get(k));
+                        if (chosen != null) break;
+                    }
+                }
+                if (chosen == null) {
+                    for (Map.Entry<String, JsonElement> e : vars.entrySet()) {
+                        if (e.getKey().contains("facing=north") || !e.getKey().contains("facing=")) {
+                            chosen = firstVariantObject(e.getValue());
+                            if (chosen != null) break;
+                        }
+                    }
+                }
+                if (chosen == null) {
+                    for (Map.Entry<String, JsonElement> e : vars.entrySet()) {
+                        chosen = firstVariantObject(e.getValue());
+                        if (chosen != null) break;
+                    }
+                }
+            } else if (root.has("multipart") && root.get("multipart").isJsonArray()) {
+                JsonArray mp = root.getAsJsonArray("multipart");
+                if (!mp.isEmpty() && mp.get(0).isJsonObject()) {
+                    JsonObject part0 = mp.get(0).getAsJsonObject();
+                    if (part0.has("apply")) {
+                        chosen = firstVariantObject(part0.get("apply"));
+                    }
+                }
+            }
+            if (chosen != null && chosen.has("model") && chosen.get("model").isJsonPrimitive()) {
+                String ref = chosen.get("model").getAsString().strip();
+                return resolveMcModel(ref, "block", ns);
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    @Nullable
+    private static JsonObject firstVariantObject(@Nullable JsonElement el) {
+        if (el == null) return null;
+        if (el.isJsonObject()) return el.getAsJsonObject();
+        if (el.isJsonArray()) {
+            JsonArray arr = el.getAsJsonArray();
+            if (!arr.isEmpty() && arr.get(0).isJsonObject()) {
+                return arr.get(0).getAsJsonObject();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Подбирает реальную текстуру обычного блока (учитывая {@code texture:}, namespace скрипта и
+     * автоматический путь {@code assets/<ns>/textures/block/<path>.png}), чтобы превью не падало в камень.
+     */
+    @Nullable
+    public static String resolveBlockTextureSpec(@Nullable String fullBlockId, @Nullable String explicitTexSpec,
+                                                 @Nullable String defaultNs) {
+        String effNs = (defaultNs == null || defaultNs.isBlank()) ? "scriptcraft" : defaultNs.strip().toLowerCase(Locale.ROOT);
+        if (explicitTexSpec != null && !explicitTexSpec.isBlank()) {
+            String norm = normalizeTextureInput(explicitTexSpec, effNs, "block");
+            if (!norm.isEmpty()) return norm;
+        }
+        if (fullBlockId == null || fullBlockId.isBlank()) return null;
+        String cleanId = fullBlockId.strip().toLowerCase(Locale.ROOT);
+        String ns = effNs;
+        String path = cleanId;
+        int col = cleanId.indexOf(':');
+        if (col > 0) {
+            ns = cleanId.substring(0, col);
+            path = cleanId.substring(col + 1);
+        }
+        String candidate = ns + ":block/" + path;
+        if (hasTextureAsset(ns, "block/" + path) || hasTextureAsset(ns, path)) {
+            return candidate;
+        }
+        return null;
+    }
+
+    /** Создаёт копию модели с переопределённой базовой текстурой (для {@code texture:} на стандартных кубах). */
+    public static ParsedMcModel withTextureOverride(ParsedMcModel base, String textureRef) {
+        if (base == null || textureRef == null || textureRef.isBlank()) return base;
+        Map<String, String> nextTex = new LinkedHashMap<>(base.textures());
+        nextTex.put("all", textureRef);
+        if (nextTex.containsKey("particle")) nextTex.put("particle", textureRef);
+        return new ParsedMcModel(base.modelSpec(), base.parentSpec(), base.texWidth(), base.texHeight(),
+                nextTex, base.elements(), base.visibleBoundsHeight());
+    }
+
+    /**
+     * Вычисляет реальные 3D-хитбоксы всех элементов JSON-модели в координатах вьюпорта
+     * ({@code X/Z: -0.5..0.5, Y: 0..1}) — для точного отображения {@code hitbox: auto} в редакторе блоков.
+     */
+    public static List<float[]> computeModelHitboxes(@Nullable ParsedMcModel model) {
+        List<float[]> out = new ArrayList<>();
+        if (model == null || model.elements() == null || model.elements().isEmpty()) return out;
+        Vector4f vModel = new Vector4f();
+        for (ElementCube c : model.elements()) {
+            float x1 = Math.min(c.from()[0], c.to()[0]) / 16f - 0.5f;
+            float y1 = Math.min(c.from()[1], c.to()[1]) / 16f;
+            float z1 = Math.min(c.from()[2], c.to()[2]) / 16f - 0.5f;
+            float x2 = Math.max(c.from()[0], c.to()[0]) / 16f - 0.5f;
+            float y2 = Math.max(c.from()[1], c.to()[1]) / 16f;
+            float z2 = Math.max(c.from()[2], c.to()[2]) / 16f - 0.5f;
+
+            if (c.rotOrigin() != null && Math.abs(c.rotAngle()) > 1e-4f) {
+                Matrix4f localMat = new Matrix4f().identity();
+                float ox = c.rotOrigin()[0] / 16f - 0.5f;
+                float oy = c.rotOrigin()[1] / 16f;
+                float oz = c.rotOrigin()[2] / 16f - 0.5f;
+                localMat.translate(ox, oy, oz);
+                float rad = (float) Math.toRadians(c.rotAngle());
+                switch (c.rotAxis()) {
+                    case "x" -> localMat.rotateX(rad);
+                    case "z" -> localMat.rotateZ(rad);
+                    default -> localMat.rotateY(rad);
+                }
+                if (c.rotRescale()) {
+                    float absA = Math.abs(c.rotAngle());
+                    float sc = Math.abs(absA - 22.5f) < 1f ? (float) (1.0 / Math.cos(Math.toRadians(22.5)))
+                            : (Math.abs(absA - 45f) < 1f ? (float) Math.sqrt(2.0) : 1f);
+                    if (sc != 1f) {
+                        switch (c.rotAxis()) {
+                            case "x" -> localMat.scale(1f, sc, sc);
+                            case "z" -> localMat.scale(sc, sc, 1f);
+                            default -> localMat.scale(sc, 1f, sc);
+                        }
+                    }
+                }
+                localMat.translate(-ox, -oy, -oz);
+
+                float bx1 = Float.POSITIVE_INFINITY, by1 = Float.POSITIVE_INFINITY, bz1 = Float.POSITIVE_INFINITY;
+                float bx2 = Float.NEGATIVE_INFINITY, by2 = Float.NEGATIVE_INFINITY, bz2 = Float.NEGATIVE_INFINITY;
+                float[] xs = {x1, x2}, ys = {y1, y2}, zs = {z1, z2};
+                for (float vx : xs) {
+                    for (float vy : ys) {
+                        for (float vz : zs) {
+                            vModel.set(vx, vy, vz, 1f).mul(localMat);
+                            if (vModel.x < bx1) bx1 = vModel.x;
+                            if (vModel.y < by1) by1 = vModel.y;
+                            if (vModel.z < bz1) bz1 = vModel.z;
+                            if (vModel.x > bx2) bx2 = vModel.x;
+                            if (vModel.y > by2) by2 = vModel.y;
+                            if (vModel.z > bz2) bz2 = vModel.z;
+                        }
+                    }
+                }
+                if (bx1 <= bx2 && by1 <= by2 && bz1 <= bz2) {
+                    out.add(new float[]{bx1, by1, bz1, bx2, by2, bz2});
+                }
+            } else {
+                out.add(new float[]{x1, y1, z1, x2, y2, z2});
+            }
+        }
+        return out;
+    }
+
+    private static String normalizeModelInput(String raw) {
+        String s = raw.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
+        if (s.startsWith("@")) s = s.substring(1);
+        if (s.startsWith("resources/")) s = s.substring("resources/".length());
+        if (s.startsWith("assets/")) {
+            String rest = s.substring("assets/".length());
+            int sl = rest.indexOf('/');
+            if (sl > 0) {
+                s = rest.substring(0, sl) + ":" + rest.substring(sl + 1);
+            }
+        }
+        return s;
+    }
+
+    private static String stripModelPrefixSuffix(String p) {
+        String s = p;
+        if (s.startsWith("models/")) s = s.substring("models/".length());
+        if (s.endsWith(".json")) s = s.substring(0, s.length() - 5);
+        return s;
+    }
+
+    private static String normalizeTextureInput(String raw, String defaultNs, String defaultFolder) {
+        String s = raw.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
+        if (s.startsWith("@")) s = s.substring(1);
+        if (s.startsWith("resources/")) s = s.substring("resources/".length());
+        if (s.startsWith("assets/")) {
+            String rest = s.substring("assets/".length());
+            int sl = rest.indexOf('/');
+            if (sl > 0) {
+                s = rest.substring(0, sl) + ":" + rest.substring(sl + 1);
+            }
+        }
+        String ns = defaultNs;
+        String body = s;
+        int col = s.indexOf(':');
+        if (col > 0) {
+            ns = s.substring(0, col);
+            body = s.substring(col + 1);
+        }
+        if (body.startsWith("textures/")) body = body.substring("textures/".length());
+        if (body.endsWith(".png")) body = body.substring(0, body.length() - 4);
+        if (body.isEmpty()) return "";
+        if (!body.contains("/")) {
+            if (hasTextureAsset(ns, defaultFolder + "/" + body)) return ns + ":" + defaultFolder + "/" + body;
+            if (hasTextureAsset(ns, body)) return ns + ":" + body;
+            return ns + ":" + defaultFolder + "/" + body;
+        }
+        return ns + ":" + body;
+    }
+
+    private static boolean hasTextureAsset(String ns, String subPath) {
+        String rel = "assets/" + ns + "/textures/" + subPath + ".png";
+        Path cacheRoot = ModPaths.cache();
+        if (cacheRoot != null && ResourceIndex.resolveCaseInsensitive(cacheRoot, rel) != null) {
+            return true;
+        }
+        if (!ClientResources.isRemoteMultiplayer()) {
+            Path resRoot = ModPaths.resources();
+            if (resRoot != null && ResourceIndex.resolveCaseInsensitive(resRoot, rel) != null) {
+                return true;
+            }
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.getResourceManager() != null) {
+            ResourceLocation rl = ResourceLocation.tryParse(ns + ":textures/" + subPath + ".png");
+            if (rl != null && mc.getResourceManager().getResource(rl).isPresent()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void addUnique(List<String> list, String v) {
+        if (v != null && !v.isBlank() && !list.contains(v)) {
+            list.add(v);
+        }
     }
 
     /** Создаёт 3D-модель стандартной формы блока ({@code cube/slab/vertical_slab/stairs/pane/slope}) с указанной текстурой. */
@@ -606,9 +948,44 @@ public final class JsonModel3d {
     }
 
     @Nullable
+    private static String readBlockstateJsonText(String ns, String path) {
+        String relAsset = "assets/" + ns + "/blockstates/" + path + ".json";
+        Path cacheRoot = ModPaths.cache();
+        if (cacheRoot != null) {
+            Path p = ResourceIndex.resolveCaseInsensitive(cacheRoot, relAsset);
+            if (p != null) {
+                try { return Files.readString(p, StandardCharsets.UTF_8); } catch (Exception ignored) {}
+            }
+        }
+        if (!ClientResources.isRemoteMultiplayer()) {
+            Path resRoot = ModPaths.resources();
+            if (resRoot != null) {
+                Path p = ResourceIndex.resolveCaseInsensitive(resRoot, relAsset);
+                if (p != null) {
+                    try { return Files.readString(p, StandardCharsets.UTF_8); } catch (Exception ignored) {}
+                }
+            }
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.getResourceManager() != null) {
+            ResourceLocation rl = ResourceLocation.tryParse(ns + ":blockstates/" + path + ".json");
+            if (rl != null) {
+                Optional<Resource> opt = mc.getResourceManager().getResource(rl);
+                if (opt.isPresent()) {
+                    try (InputStream is = opt.get().open()) {
+                        return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    @Nullable
     private static String readModelJsonText(String modelRef) {
         if (modelRef == null || modelRef.isBlank()) return null;
-        String clean = modelRef.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
+        String clean = normalizeModelInput(modelRef);
         String ns = "minecraft";
         String path = clean;
         int colon = clean.indexOf(':');
@@ -671,51 +1048,64 @@ public final class JsonModel3d {
         if (resolved.isEmpty()) {
             return MISSING_FALLBACK_TEX;
         }
-        String cacheKey = resolved.toLowerCase(Locale.ROOT);
+        String modelNs = "";
+        if (model != null && model.modelSpec != null && model.modelSpec.contains(":")) {
+            String candidateNs = model.modelSpec.substring(0, model.modelSpec.indexOf(':')).toLowerCase(Locale.ROOT);
+            if (!candidateNs.isEmpty() && !"synthetic".equals(candidateNs) && !"minecraft".equals(candidateNs)) {
+                modelNs = candidateNs;
+            }
+        }
+        String clean = normalizeModelInput(resolved);
+        String cacheKey = clean + "|" + modelNs;
         ResourceLocation cached = RESOLVED_TEX_CACHE.get(cacheKey);
         if (cached != null) return cached;
 
-        String clean = cacheKey.replace('\\', '/');
-        String ns = "minecraft";
+        List<String> nsToTry = new ArrayList<>();
         String path = clean;
         int colon = clean.indexOf(':');
         if (colon > 0) {
-            ns = clean.substring(0, colon);
+            nsToTry.add(clean.substring(0, colon));
             path = clean.substring(colon + 1);
+        } else {
+            if (!modelNs.isEmpty()) nsToTry.add(modelNs);
+            nsToTry.add("minecraft");
+            if (!"scriptcraft".equals(modelNs)) nsToTry.add("scriptcraft");
         }
         if (path.startsWith("textures/")) path = path.substring("textures/".length());
         if (path.endsWith(".png")) path = path.substring(0, path.length() - 4);
 
-        String[] relCandidates = path.contains("/")
-                ? new String[]{
-                        "assets/" + ns + "/textures/" + path + ".png",
-                        "assets/" + ns + "/textures/block/" + path + ".png",
-                        "assets/" + ns + "/textures/item/" + path + ".png"
+        for (String ns : nsToTry) {
+            String[] relCandidates = path.contains("/")
+                    ? new String[]{
+                            "assets/" + ns + "/textures/" + path + ".png",
+                            "assets/" + ns + "/textures/block/" + path + ".png",
+                            "assets/" + ns + "/textures/item/" + path + ".png"
+                    }
+                    : new String[]{
+                            "assets/" + ns + "/textures/block/" + path + ".png",
+                            "assets/" + ns + "/textures/item/" + path + ".png",
+                            "assets/" + ns + "/textures/" + path + ".png"
+                    };
+            for (String relTex : relCandidates) {
+                ResourceLocation dyn = ClientResources.ensureDynamicTextureFromPath(relTex, null);
+                if (dyn != null) {
+                    RESOLVED_TEX_CACHE.put(cacheKey, dyn);
+                    return dyn;
                 }
-                : new String[]{
-                        "assets/" + ns + "/textures/block/" + path + ".png",
-                        "assets/" + ns + "/textures/item/" + path + ".png",
-                        "assets/" + ns + "/textures/" + path + ".png"
-                };
-        // Проверяем наличие файла на диске (в cache/ или resources/) и регистрируем как динамическую текстуру,
-        // чтобы модель сразу рендерилась с актуальной текстурой даже без F3+T!
-        for (String relTex : relCandidates) {
-            ResourceLocation dyn = ClientResources.ensureDynamicTextureFromPath(relTex, null);
-            if (dyn != null) {
-                RESOLVED_TEX_CACHE.put(cacheKey, dyn);
-                return dyn;
             }
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.getResourceManager() != null) {
-            String[] vanCandidates = path.contains("/")
-                    ? new String[]{ns + ":textures/" + path + ".png", ns + ":textures/block/" + path + ".png", ns + ":textures/item/" + path + ".png"}
-                    : new String[]{ns + ":textures/block/" + path + ".png", ns + ":textures/item/" + path + ".png", ns + ":textures/" + path + ".png"};
-            for (String vc : vanCandidates) {
-                ResourceLocation vanilla = ResourceLocation.tryParse(vc);
-                if (vanilla != null && mc.getResourceManager().getResource(vanilla).isPresent()) {
-                    RESOLVED_TEX_CACHE.put(cacheKey, vanilla);
-                    return vanilla;
+            for (String ns : nsToTry) {
+                String[] vanCandidates = path.contains("/")
+                        ? new String[]{ns + ":textures/" + path + ".png", ns + ":textures/block/" + path + ".png", ns + ":textures/item/" + path + ".png"}
+                        : new String[]{ns + ":textures/block/" + path + ".png", ns + ":textures/item/" + path + ".png", ns + ":textures/" + path + ".png"};
+                for (String vc : vanCandidates) {
+                    ResourceLocation vanilla = ResourceLocation.tryParse(vc);
+                    if (vanilla != null && mc.getResourceManager().getResource(vanilla).isPresent()) {
+                        RESOLVED_TEX_CACHE.put(cacheKey, vanilla);
+                        return vanilla;
+                    }
                 }
             }
         }
@@ -728,6 +1118,12 @@ public final class JsonModel3d {
 
     public static void renderMcModel(ParsedMcModel model, PoseStack pose, MultiBufferSource buffers,
                                      int light, int overlay, @Nullable List<CubeBoundsHit> outHits) {
+        renderMcModel(model, pose, buffers, light, overlay, outHits, 1f, 1f, 1f);
+    }
+
+    public static void renderMcModel(ParsedMcModel model, PoseStack pose, MultiBufferSource buffers,
+                                     int light, int overlay, @Nullable List<CubeBoundsHit> outHits,
+                                     float rTint, float gTint, float bTint) {
         if (model == null || model.elements == null || model.elements.isEmpty()) return;
         Map<ResourceLocation, List<Runnable>> batchedByTex = new LinkedHashMap<>();
         Matrix4f baseScreenMat = outHits != null ? new Matrix4f(pose.last().pose()) : null;
@@ -816,7 +1212,7 @@ public final class JsonModel3d {
                 int uvRot = fd.uvRotation;
                 batchedByTex.computeIfAbsent(tex, k -> new ArrayList<>()).add(() -> {
                     VertexConsumer vc = buffers.getBuffer(RenderType.entityCutoutNoCull(tex));
-                    emitFace(vc, cubeMat, cubeNorm, dir, x1, y1, z1, x2, y2, z2, uv, uvRot, light, overlay);
+                    emitFace(vc, cubeMat, cubeNorm, dir, x1, y1, z1, x2, y2, z2, uv, uvRot, light, overlay, rTint, gTint, bTint);
                 });
             }
         }
@@ -830,7 +1226,8 @@ public final class JsonModel3d {
 
     private static void emitFace(VertexConsumer vc, Matrix4f mat, Matrix3f normMat, FaceDir dir,
                                  float x1, float y1, float z1, float x2, float y2, float z2,
-                                 float[] uv, int uvRot, int light, int overlay) {
+                                 float[] uv, int uvRot, int light, int overlay,
+                                 float rTint, float gTint, float bTint) {
         // 4 вершины грани в порядке: top-left, bottom-left, bottom-right, top-right (глядя снаружи на грань)
         float[][] pts;
         float nx, ny, nz;
@@ -880,7 +1277,7 @@ public final class JsonModel3d {
             float[] t = uvs[(i + rotSteps) & 3];
             pVec.set(p[0], p[1], p[2], 1f).mul(mat);
             vc.vertex(pVec.x, pVec.y, pVec.z)
-                    .color(shade, shade, shade, 1f)
+                    .color(Math.min(1f, shade * rTint), Math.min(1f, shade * gTint), Math.min(1f, shade * bTint), 1f)
                     .uv(t[0], t[1])
                     .overlayCoords(overlay)
                     .uv2(light)

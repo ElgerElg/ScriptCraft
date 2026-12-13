@@ -232,7 +232,10 @@ public class StudioScreen extends Screen {
     private int imgSkin3dMode = 0; // 0 = 2D PNG, 1 = 3D Steve, 2 = 3D Alex
     private float imgSkinYaw = 25f;
     private float imgSkinPitch = 8f;
+    private float imgSkinPanX = 0f;
+    private float imgSkinPanY = 0f;
     private boolean imgSkinDragging = false;
+    private boolean imgSkinPanning = false;
 
     private record PanelCheck(int x, int y, int w, int h, String id) {
     }
@@ -1892,8 +1895,8 @@ public class StudioScreen extends Screen {
                 imgSkin3dMode = 0;
             }
             if (imgSkin3dMode > 0 && canPreview3D) {
-                float cx = editorX + editorW * 0.5f;
-                float footY = editorY + editorH * 0.78f;
+                float cx = editorX + editorW * 0.5f + imgSkinPanX;
+                float footY = editorY + editorH * 0.78f + imgSkinPanY;
                 float sc = Math.max(24f, Math.min(editorW, editorH) * 0.30f);
                 String rawRel = doc.name.startsWith("@") ? doc.name.substring(1) : doc.name;
                 String spec = StudioExplorerHelper.deriveTextureSpec(rawRel);
@@ -1903,7 +1906,7 @@ public class StudioScreen extends Screen {
                 GuiEntityRenderer.renderSkinTexture3DPreview(g, skinTex, imgSkin3dMode == 2, true,
                         imgSkinYaw, imgSkinPitch, cx, footY, sc);
                 String hint = (!"en".equalsIgnoreCase(ClientUiSettings.language())
-                        ? "ЛКМ + перетаскивание — вращение 3D скина · " : "LMB drag — rotate 3D skin · ")
+                        ? "ЛКМ — вращение · ПКМ — сдвиг · " : "LMB — rotate · RMB — pan · ")
                         + doc.imageW + " × " + doc.imageH + " px";
                 g.drawString(this.font, hint, editorX + (editorW - this.font.width(hint)) / 2, editorY + editorH - 18, MUTED, false);
             } else {
@@ -5123,13 +5126,19 @@ public class StudioScreen extends Screen {
                         int bw = this.font.width(modes[m]) + 12;
                         if (mx >= bx && mx < bx + bw) {
                             imgSkin3dMode = m;
+                            imgSkinPanX = 0f;
+                            imgSkinPanY = 0f;
                             return true;
                         }
                         bx += bw + 4;
                     }
                 }
-                if (imgSkin3dMode > 0 && button == 0) {
-                    imgSkinDragging = true;
+                if (imgSkin3dMode > 0) {
+                    if (button == 1 || button == 2) {
+                        imgSkinPanning = true;
+                    } else if (button == 0) {
+                        imgSkinDragging = true;
+                    }
                 }
                 return true;
             }
@@ -5270,6 +5279,11 @@ public class StudioScreen extends Screen {
         }
         if (script() != null && script().geoPreviewMode && !script().isImage && !settings) {
             if (StudioGeoViewer.mouseDragged(mx, my, button)) return true;
+        }
+        if (imgSkinPanning && script() != null && script().isImage) {
+            imgSkinPanX = net.minecraft.util.Mth.clamp(imgSkinPanX + (float) dx, -editorW * 0.6f, editorW * 0.6f);
+            imgSkinPanY = net.minecraft.util.Mth.clamp(imgSkinPanY + (float) dy, -editorH * 0.6f, editorH * 0.6f);
+            return true;
         }
         if (imgSkinDragging && script() != null && script().isImage) {
             imgSkinYaw += (float) (dx * 1.4);
@@ -5459,8 +5473,9 @@ public class StudioScreen extends Screen {
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         int mx = (int) mouseX;
         int my = (int) mouseY;
-        if (imgSkinDragging) {
+        if (imgSkinDragging || imgSkinPanning) {
             imgSkinDragging = false;
+            imgSkinPanning = false;
             return true;
         }
         if (drag == Drag.EXPLORER_MARQUEE) {

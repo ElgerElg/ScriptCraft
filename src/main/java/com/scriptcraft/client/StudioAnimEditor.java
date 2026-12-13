@@ -987,10 +987,10 @@ public final class StudioAnimEditor {
             g.drawString(font, trim(font, warn, w - 16), x + 8, y + h - 15, GOLD, false);
         } else {
             String hint = bendyLoaded
-                    ? tr("PlayerAnimator + Bendy-lib ●  |  XYZ: Сустав  |  B/D: Изгиб  |  ЛКМ: Орбита  СКМ: Сдвиг",
-                            "PlayerAnimator + Bendy-lib ●  |  XYZ: Joint  |  B/D: Bend  |  LMB: Orbit  MMB: Pan")
-                    : tr("PlayerAnimator ●  |  XYZ: Сустав  |  B/D: Изгиб  |  ЛКМ: Орбита  СКМ: Сдвиг",
-                            "PlayerAnimator ●  |  XYZ: Joint  |  B/D: Bend  |  LMB: Orbit  MMB: Pan");
+                    ? tr("PlayerAnimator + Bendy-lib ●  |  XYZ: Сустав  |  B/D: Изгиб  |  ЛКМ: Орбита  ПКМ/СКМ: Сдвиг",
+                            "PlayerAnimator + Bendy-lib ●  |  XYZ: Joint  |  B/D: Bend  |  LMB: Orbit  RMB/MMB: Pan")
+                    : tr("PlayerAnimator ●  |  XYZ: Сустав  |  B/D: Изгиб  |  ЛКМ: Орбита  ПКМ/СКМ: Сдвиг",
+                            "PlayerAnimator ●  |  XYZ: Joint  |  B/D: Bend  |  LMB: Orbit  RMB/MMB: Pan");
             g.drawString(font, trim(font, hint, w - 12), x + 6, y + h - 13, 0xAA8A96AA, false);
         }
         g.pose().popPose();
@@ -2421,7 +2421,7 @@ public final class StudioAnimEditor {
                 "Space — Play / Pause   |   ← / → — ±1 tick   |   Home / End",
                 "R / G / S — Rotate / Move / Scale   |   X / Y / Z — Axis lock   |   B / D — Bend",
                 "1..9 — Select bone   |   F — Reset camera   |   I / K — Keyframe",
-                "LMB (3D) — Pick bone / Drag XYZ or Bend / Orbit   |   MMB — Pan",
+                "LMB (3D) — Pick bone / Drag XYZ or Bend / Orbit   |   RMB / MMB — Pan",
                 "Panels [▾] Collapse   |   [⧉ / ▣] Detach / Dock & Resize edges",
                 "Ctrl+M — Mirror Pose   |   Ctrl+C / Ctrl+V — Copy / Paste keys",
                 "Ctrl+Z / Ctrl+Y — Undo / Redo   |   Ctrl+S — Save to server"
@@ -2550,20 +2550,20 @@ public final class StudioAnimEditor {
                 dragStartPitch = fpPitch;
                 return true;
             }
-            if (button == 2 || (button == 1 && Screen.hasShiftDown())) {
-                dragKind = DragKind.PAN;
-                dragStartX = mx;
-                dragStartY = my;
-                dragStartPanX = camPanX;
-                dragStartPanY = camPanY;
-                return true;
-            }
-            if (button == 1) {
+            if (button == 1 && Screen.hasShiftDown()) {
                 dragKind = DragKind.ORBIT;
                 dragStartX = mx;
                 dragStartY = my;
                 dragStartYaw = camYaw;
                 dragStartPitch = camPitch;
+                return true;
+            }
+            if (button == 1 || button == 2) {
+                dragKind = DragKind.PAN;
+                dragStartX = mx;
+                dragStartY = my;
+                dragStartPanX = camPanX;
+                dragStartPanY = camPanY;
                 return true;
             }
             if (button == 0) {
