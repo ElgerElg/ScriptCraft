@@ -1058,17 +1058,16 @@ public class StudioScreen extends Screen {
         if (curDoc != null && !curDoc.genericFile && !curDoc.isImage) {
             g.fill(x + 2, y + 4, x + 3, y + TOOL_H - 4, EDGE);
             x += 8;
-            String relLbl = "↻";
             reloadOneBtnW = 18;
             reloadOneBtnX = x;
-            reloadOneBtnY = y + 3;
-            boolean rHot = hover(mx, my, reloadOneBtnX, reloadOneBtnY, reloadOneBtnW, 16);
+            reloadOneBtnY = y + 2;
+            boolean rHot = hover(mx, my, reloadOneBtnX, reloadOneBtnY, reloadOneBtnW, 18);
             float rh = animHover("tool:reload_one", rHot);
-            NanoVgEngine.nvgFillRoundedGradient(g, reloadOneBtnX, reloadOneBtnY, reloadOneBtnW, 16, 4.0f,
+            NanoVgEngine.nvgFillRoundedGradient(g, reloadOneBtnX, reloadOneBtnY, reloadOneBtnW, 18, 4.0f,
                     lerpColor(0xFF172235, 0xFF213752, rh), lerpColor(0xFF111927, 0xFF17283D, rh), false);
-            NanoVgEngine.nvgStrokeRoundedRect(g, reloadOneBtnX, reloadOneBtnY, reloadOneBtnW, 16, 4.0f, 1.0f,
+            NanoVgEngine.nvgStrokeRoundedRect(g, reloadOneBtnX, reloadOneBtnY, reloadOneBtnW, 18, 4.0f, 1.0f,
                     lerpColor(EDGE, GREEN, rh), lerpColor(EDGE, GREEN, rh));
-            g.drawCenteredString(this.font, relLbl, reloadOneBtnX + reloadOneBtnW / 2, reloadOneBtnY + 4,
+            StudioIcons.drawReload(g, reloadOneBtnX + reloadOneBtnW * 0.5f, reloadOneBtnY + 9.0f, 11.5f,
                     lerpColor(GREEN, GOLD, rh));
             if (rHot) {
                 tip = Messages.get("studio.m.reload_current");
@@ -1149,79 +1148,24 @@ public class StudioScreen extends Screen {
         return x + 20;
     }
 
-    /** Маленькие значки 12×12, чтобы их можно было отличить друг от друга. */
+    /** Чёткие векторные NanoVG-иконки панели инструментов (12×12). */
     private void drawToolIcon(GuiGraphics g, int x, int y, String id, int c) {
+        float cx = x + 6.0f;
+        float cy = y + 6.0f;
+        float sz = 11.5f;
         switch (id) {
-            case "new" -> {
-                g.fill(x + 2, y, x + 9, y + 11, c);
-                g.fill(x + 3, y + 1, x + 8, y + 10, BG);
-                g.fill(x + 5, y + 3, x + 6, y + 8, c);
-                g.fill(x + 3, y + 5, x + 8, y + 6, c);
-            }
-            case "open" -> {
-                g.fill(x, y + 3, x + 12, y + 11, c);
-                g.fill(x + 1, y + 4, x + 11, y + 10, BG);
-                g.fill(x, y + 1, x + 6, y + 4, c);
-            }
-            case "save", "saveall" -> {
-                g.fill(x + 1, y, x + 11, y + 11, c);
-                g.fill(x + 2, y + 1, x + 10, y + 10, BG);
-                g.fill(x + 3, y + 1, x + 9, y + 4, c);
-                g.fill(x + 4, y + 6, x + 8, y + 9, c);
-                if ("saveall".equals(id)) {
-                    g.fill(x + 4, y + 2, x + 12, y + 11, c);
-                    g.fill(x + 5, y + 3, x + 11, y + 10, BG);
-                }
-            }
-            case "closetab" -> {
-                g.fill(x + 2, y, x + 10, y + 11, c);
-                g.fill(x + 3, y + 1, x + 9, y + 10, BG);
-                g.fill(x + 4, y + 4, x + 8, y + 5, c);
-                g.fill(x + 5, y + 3, x + 6, y + 8, c);
-            }
-            case "delete" -> {
-                g.fill(x + 2, y + 3, x + 10, y + 11, c);
-                g.fill(x + 3, y + 4, x + 9, y + 10, BG);
-                g.fill(x + 1, y + 2, x + 11, y + 3, c);
-                g.fill(x + 4, y, x + 8, y + 2, c);
-            }
-            case "cut" -> {
-                g.fill(x + 1, y + 1, x + 4, y + 4, c);
-                g.fill(x + 8, y + 1, x + 11, y + 4, c);
-                g.fill(x + 5, y + 5, x + 7, y + 7, c);
-                g.fill(x + 2, y + 8, x + 5, y + 11, c);
-                g.fill(x + 7, y + 8, x + 10, y + 11, c);
-            }
-            case "copy" -> {
-                g.fill(x + 3, y, x + 11, y + 9, c);
-                g.fill(x + 4, y + 1, x + 10, y + 8, BG);
-                g.fill(x, y + 3, x + 8, y + 12, c);
-                g.fill(x + 1, y + 4, x + 7, y + 11, BG);
-            }
-            case "paste" -> {
-                g.fill(x + 2, y + 2, x + 10, y + 12, c);
-                g.fill(x + 3, y + 3, x + 9, y + 11, BG);
-                g.fill(x + 4, y, x + 8, y + 3, c);
-                g.fill(x + 5, y + 1, x + 7, y + 2, BG);
-            }
-            case "undo" -> {
-                g.fill(x + 2, y + 4, x + 8, y + 6, c);
-                g.fill(x + 2, y + 4, x + 4, y + 8, c);
-                g.fill(x + 1, y + 2, x + 5, y + 4, c);
-            }
-            case "find" -> {
-                g.fill(x + 2, y + 1, x + 7, y + 2, c);
-                g.fill(x + 2, y + 6, x + 7, y + 7, c);
-                g.fill(x + 1, y + 2, x + 2, y + 6, c);
-                g.fill(x + 7, y + 2, x + 8, y + 6, c);
-                g.fill(x + 7, y + 7, x + 9, y + 9, c);
-                g.fill(x + 9, y + 9, x + 11, y + 11, c);
-            }
-            default -> {
-                g.fill(x + 4, y + 4, x + 10, y + 6, c);
-                g.fill(x + 8, y + 4, x + 10, y + 8, c);
-                g.fill(x + 7, y + 2, x + 11, y + 4, c);
-            }
+            case "new" -> StudioIcons.drawNewFile(g, cx, cy, sz, c);
+            case "open" -> StudioIcons.drawFolder(g, cx, cy, sz, c);
+            case "save" -> StudioIcons.drawSave(g, cx, cy, sz, false, c);
+            case "saveall" -> StudioIcons.drawSave(g, cx, cy, sz, true, c);
+            case "closetab" -> StudioIcons.drawCloseTab(g, cx, cy, sz, c);
+            case "delete" -> StudioIcons.drawTrash(g, cx, cy, sz, c);
+            case "cut" -> StudioIcons.drawCut(g, cx, cy, sz, c);
+            case "copy" -> StudioIcons.drawCopy(g, cx, cy, sz, c);
+            case "paste" -> StudioIcons.drawPaste(g, cx, cy, sz, c);
+            case "undo" -> StudioIcons.drawUndo(g, cx, cy, sz, c);
+            case "find" -> StudioIcons.drawSearch(g, cx, cy, sz, c);
+            default -> StudioIcons.drawRedo(g, cx, cy, sz, c);
         }
     }
 
@@ -2632,8 +2576,8 @@ public class StudioScreen extends Screen {
         if (!open) {
             sbToggleX = sbX + 3;
             boolean hot = hover(mx, my, sbToggleX, sbToggleY, 14, 14);
-            if (hot) g.fill(sbToggleX, sbToggleY, sbToggleX + 14, sbToggleY + 14, ROW_HOT);
-            g.drawString(this.font, right ? "«" : "»", sbToggleX + 4, sbToggleY + 3, hot ? GOLD : MUTED, false);
+            if (hot) NanoVgEngine.nvgFillRoundedSolid(g, sbToggleX, sbToggleY, 14, 14, 3.0f, ROW_HOT);
+            StudioIcons.drawChevrons(g, sbToggleX + 7.0f, sbToggleY + 7.0f, 9.5f, !right, hot ? GOLD : MUTED);
             expHoverPath = "";
             return;
         }
@@ -2644,7 +2588,6 @@ public class StudioScreen extends Screen {
         g.fill(sbActX, sbY + 1, sbActX + actW, sbY + sbH - 1, 0xFF101520);
         g.fill(sbActX + actW, sbY + 1, sbActX + actW + 1, sbY + sbH - 1, EDGE);
         int curTab = ClientUiSettings.explorerTab();
-        String[] actIcons = {"▤", "≡", "❖", "🗑"};
         String[] actTips = {
                 Messages.get("studio.act.files"),
                 Messages.get("studio.act.outline"),
@@ -2657,13 +2600,20 @@ public class StudioScreen extends Screen {
             boolean aSel = (curTab == i);
             boolean aHot = hover(mx, my, sbActX + 1, ay, actW - 2, 17);
             if (aSel || aHot) {
-                g.fill(sbActX + 1, ay, sbActX + actW - 1, ay + 17, aSel ? 0xFF1E2B40 : ROW_HOT);
+                NanoVgEngine.nvgFillRoundedSolid(g, sbActX + 1, ay, actW - 2, 17, 3.0f, aSel ? 0xFF1E2B40 : ROW_HOT);
                 if (aSel) g.fill(sbActX, ay + 2, sbActX + 2, ay + 15, GOLD);
             }
             int icCol = aSel ? GOLD : (aHot ? TEXT : MUTED);
-            g.drawString(this.font, actIcons[i], sbActX + (actW - this.font.width(actIcons[i])) / 2, ay + 5, icCol, false);
+            float icx = sbActX + actW * 0.5f;
+            float icy = ay + 8.5f;
+            switch (i) {
+                case 0 -> StudioIcons.drawFolder(g, icx, icy, 10.5f, icCol);
+                case 1 -> StudioIcons.drawOutline(g, icx, icy, 10.5f, icCol);
+                case 2 -> StudioIcons.drawCube(g, icx, icy, 10.5f, icCol);
+                default -> StudioIcons.drawTrash(g, icx, icy, 10.5f, icCol);
+            }
             if (i == 3 && !StudioSession.explorerTrash.isEmpty()) {
-                g.fill(sbActX + actW - 5, ay + 2, sbActX + actW - 2, ay + 5, GOLD);
+                NanoVgEngine.nvgFillCircle(g, sbActX + actW - 3.5f, ay + 3.5f, 2.0f, GOLD, GOLD);
             }
             if (aHot) {
                 tip = actTips[i];
@@ -2686,22 +2636,28 @@ public class StudioScreen extends Screen {
             }
         }
 
-        // 2. Компактная шапка сайдбара + кнопки Quick Open (Ctrl+P), Вид (☰/⊞), Свернуть
+        // 2. Компактная шапка сайдбара + векторные кнопки Quick Open (Ctrl+P), Вид (сетка/список), Свернуть
         sbHeadY = sbY + 1;
         g.fill(paneX, sbHeadY, paneX + paneW, sbHeadY + 16, BAR);
         sbToggleX = paneX + paneW - 15;
-        boolean tHot = hover(mx, my, sbToggleX, sbToggleY, 14, 13);
-        if (tHot) g.fill(sbToggleX, sbToggleY, sbToggleX + 14, sbToggleY + 13, ROW_HOT);
-        g.drawString(this.font, right ? "»" : "«", sbToggleX + 4, sbToggleY + 3, tHot ? GOLD : MUTED, false);
+        boolean tHot = hover(mx, my, sbToggleX, sbToggleY, 14, 14);
+        if (tHot) NanoVgEngine.nvgFillRoundedSolid(g, sbToggleX, sbToggleY, 14, 14, 3.0f, ROW_HOT);
+        StudioIcons.drawChevrons(g, sbToggleX + 7.0f, sbToggleY + 7.0f, 9.5f, right, tHot ? GOLD : MUTED);
 
         int headRight = sbToggleX - 2;
         boolean gridMode = ClientUiSettings.explorerGrid();
         if (curTab == 0 || curTab == 2) {
             sbGridBtnX = headRight - 14;
-            boolean gHot = hover(mx, my, sbGridBtnX, sbToggleY, 13, 13);
-            if (gHot || gridMode) g.fill(sbGridBtnX, sbToggleY, sbGridBtnX + 13, sbToggleY + 13, gridMode ? 0xFF1F3047 : ROW_HOT);
-            g.drawString(this.font, gridMode ? "⊞" : "☰", sbGridBtnX + 3, sbToggleY + 3,
-                    gridMode ? GOLD : (gHot ? TEXT : MUTED), false);
+            boolean gHot = hover(mx, my, sbGridBtnX, sbToggleY, 14, 14);
+            if (gHot || gridMode) {
+                NanoVgEngine.nvgFillRoundedSolid(g, sbGridBtnX, sbToggleY, 14, 14, 3.0f, gridMode ? 0xFF1F3047 : ROW_HOT);
+            }
+            int gCol = gridMode ? GOLD : (gHot ? TEXT : MUTED);
+            if (gridMode) {
+                StudioIcons.drawGrid(g, sbGridBtnX + 7.0f, sbToggleY + 7.0f, 9.5f, gCol);
+            } else {
+                StudioIcons.drawList(g, sbGridBtnX + 7.0f, sbToggleY + 7.0f, 9.5f, gCol);
+            }
             if (gHot) {
                 tip = Messages.get(gridMode ? "studio.exp.view_grid" : "studio.exp.view_tree");
                 tipX = mx + 6;
@@ -2710,9 +2666,9 @@ public class StudioScreen extends Screen {
             headRight = sbGridBtnX - 2;
         }
         sbQuickBtnX = headRight - 14;
-        boolean qHot = hover(mx, my, sbQuickBtnX, sbToggleY, 13, 13);
-        if (qHot) g.fill(sbQuickBtnX, sbToggleY, sbQuickBtnX + 13, sbToggleY + 13, ROW_HOT);
-        g.drawString(this.font, "⌕", sbQuickBtnX + 3, sbToggleY + 3, qHot ? GOLD : ACCENT, false);
+        boolean qHot = hover(mx, my, sbQuickBtnX, sbToggleY, 14, 14);
+        if (qHot) NanoVgEngine.nvgFillRoundedSolid(g, sbQuickBtnX, sbToggleY, 14, 14, 3.0f, ROW_HOT);
+        StudioIcons.drawSearch(g, sbQuickBtnX + 7.0f, sbToggleY + 7.0f, 10.5f, qHot ? GOLD : ACCENT);
         if (qHot) {
             tip = "Quick Open (Ctrl+P)";
             tipX = mx + 6;
@@ -3183,8 +3139,8 @@ public class StudioScreen extends Screen {
                     tipX = mx + 8;
                     tipY = my + 12;
                 }
-                g.drawString(this.font, "↺", restX + 3, ry + 3, rHot ? GOLD : GREEN, false);
-                g.drawString(this.font, "×", purgeX + 3, ry + 3, pHot ? 0xFFFF9A9E : RED, false);
+                StudioIcons.drawRestore(g, restX + 6.0f, ry + 7.0f, 9.5f, rHot ? GOLD : GREEN);
+                StudioIcons.drawCloseX(g, purgeX + 6.0f, ry + 7.0f, 9.0f, pHot ? 0xFFFF9A9E : RED);
 
                 String ic = tr.dir() ? "▸" : StudioExplorerHelper.fileBadgeIcon(tr.origPath());
                 int icCol = tr.dir() ? GOLD : StudioExplorerHelper.fileBadgeColor(tr.origPath());
@@ -3618,7 +3574,7 @@ public class StudioScreen extends Screen {
     private void paintExpBtn(GuiGraphics g, int mx, int my, int x, int y, String sym, boolean enabled, String hint) {
         boolean hot = enabled && hover(mx, my, x, y, 14, 13);
         if (hot) {
-            g.fill(x, y, x + 14, y + 13, ROW_HOT);
+            NanoVgEngine.nvgFillRoundedSolid(g, x, y, 14, 13, 3.0f, ROW_HOT);
             if (hint != null) {
                 tip = hint;
                 tipX = mx + 6;
@@ -3626,7 +3582,20 @@ public class StudioScreen extends Screen {
             }
         }
         int col = !enabled ? 0xFF424D60 : (hot ? GOLD : TEXT);
-        g.drawString(this.font, sym, x + (14 - this.font.width(sym)) / 2, y + 3, col, false);
+        float cx = x + 7.0f;
+        float cy = y + 6.5f;
+        float sz = 9.5f;
+        switch (sym) {
+            case "+" -> StudioIcons.drawNewFile(g, cx, cy, sz, col);
+            case "D" -> StudioIcons.drawNewFolder(g, cx, cy, sz, col);
+            case "✂" -> StudioIcons.drawCut(g, cx, cy, sz, col);
+            case "⎘" -> StudioIcons.drawPaste(g, cx, cy, sz, col);
+            case "✎" -> StudioIcons.drawRename(g, cx, cy, sz, col);
+            case "-" -> StudioIcons.drawTrash(g, cx, cy, sz, col);
+            case "🔒" -> StudioIcons.drawLock(g, cx, cy, sz, true, col);
+            case "🔓" -> StudioIcons.drawLock(g, cx, cy, sz, false, col);
+            default -> g.drawString(this.font, sym, x + (14 - this.font.width(sym)) / 2, y + 3, col, false);
+        }
     }
 
     private static String parentOf(String dir) {
@@ -4789,7 +4758,7 @@ public class StudioScreen extends Screen {
                     return true;
                 }
             }
-            if (reloadOneBtnX >= 0 && hover(mx, my, reloadOneBtnX, reloadOneBtnY, reloadOneBtnW, 16)) {
+            if (reloadOneBtnX >= 0 && hover(mx, my, reloadOneBtnX, reloadOneBtnY, reloadOneBtnW, 18)) {
                 ScriptDocument d = script();
                 if (d != null && !d.genericFile && !d.isImage) {
                     reload(d);
@@ -4820,6 +4789,8 @@ public class StudioScreen extends Screen {
                     }
                     StudioSession.guiEditorMode = !StudioSession.guiEditorMode;
                     if (StudioSession.guiEditorMode) {
+                        explorerFocused = false;
+                        panelFocus = 0;
                         StudioUniversalEditor.reloadFromDocument(d);
                     }
                 }
@@ -4871,11 +4842,11 @@ public class StudioScreen extends Screen {
                         }
                     }
                 }
-                if (sbQuickBtnX >= 0 && hover(mx, my, sbQuickBtnX, sbToggleY, 13, 13)) {
+                if (sbQuickBtnX >= 0 && hover(mx, my, sbQuickBtnX, sbToggleY, 14, 14)) {
                     StudioExplorerHelper.openQuickModal(false);
                     return true;
                 }
-                if (sbGridBtnX >= 0 && hover(mx, my, sbGridBtnX, sbToggleY, 13, 13)) {
+                if (sbGridBtnX >= 0 && hover(mx, my, sbGridBtnX, sbToggleY, 14, 14)) {
                     boolean nextGrid = !ClientUiSettings.explorerGrid();
                     ClientUiSettings.setExplorerGrid(nextGrid);
                     if (nextGrid) {
@@ -5128,6 +5099,8 @@ public class StudioScreen extends Screen {
         }
         if (doc != null && doc.loaded && hover(mx, my, editorX, editorY, editorW, editorH)) {
             if (StudioVariablesEditor.isVisualActive(doc)) {
+                explorerFocused = false;
+                panelFocus = 0;
                 StudioVariablesEditor.mouseClicked(this.font, doc, mx, my, button);
                 return true;
             }
@@ -5165,6 +5138,8 @@ public class StudioScreen extends Screen {
                 return true;
             }
             if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage) {
+                explorerFocused = false;
+                panelFocus = 0;
                 StudioUniversalEditor.mouseClicked(this.font, doc, mx, my, button);
                 return true;
             }
@@ -5927,14 +5902,12 @@ public class StudioScreen extends Screen {
             }
         }
         if (StudioVariablesEditor.isVisualActive(doc)) {
-            if (StudioVariablesEditor.keyPressed(key)) {
-                return true;
-            }
+            StudioVariablesEditor.keyPressed(key);
+            return true;
         }
         if (StudioSession.guiEditorMode && !doc.genericFile) {
-            if (StudioUniversalEditor.keyPressed(doc, key)) {
-                return true;
-            }
+            StudioUniversalEditor.keyPressed(doc, key);
+            return true;
         }
         if (acMatch != null && !acMatch.items().isEmpty()) {
             if (key == GLFW.GLFW_KEY_DOWN) {
@@ -5960,13 +5933,16 @@ public class StudioScreen extends Screen {
             refreshAutocomplete(doc, true);
             return true;
         }
-        if (ClientUiSettings.matches("undo", key, ctrl, shift, alt)) {
-            doc.undo();
+        if (ClientUiSettings.matches("redo", key, ctrl, shift, alt)
+                || (ctrl && !alt && key == GLFW.GLFW_KEY_Y)
+                || (ctrl && shift && !alt && key == GLFW.GLFW_KEY_Z)) {
+            doc.redo();
             acMatch = null;
             return true;
         }
-        if (ClientUiSettings.matches("redo", key, ctrl, shift, alt)) {
-            doc.redo();
+        if (ClientUiSettings.matches("undo", key, ctrl, shift, alt)
+                || (ctrl && !shift && !alt && key == GLFW.GLFW_KEY_Z)) {
+            doc.undo();
             acMatch = null;
             return true;
         }
@@ -7685,8 +7661,12 @@ public class StudioScreen extends Screen {
                 }
             }
             case "undo" -> {
-                if (doc != null && canModifyDocLocally(doc)) {
-                    if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage) {
+                if (StudioSession.ANIMATOR.equals(StudioSession.active)) {
+                    StudioAnimEditor.undo();
+                } else if (doc != null && canModifyDocLocally(doc)) {
+                    if (StudioVariablesEditor.isVisualActive(doc)) {
+                        StudioVariablesEditor.undo();
+                    } else if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage) {
                         StudioUniversalEditor.undo(doc);
                     } else {
                         doc.undo();
@@ -7694,8 +7674,12 @@ public class StudioScreen extends Screen {
                 }
             }
             case "redo" -> {
-                if (doc != null && canModifyDocLocally(doc)) {
-                    if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage) {
+                if (StudioSession.ANIMATOR.equals(StudioSession.active)) {
+                    StudioAnimEditor.redo();
+                } else if (doc != null && canModifyDocLocally(doc)) {
+                    if (StudioVariablesEditor.isVisualActive(doc)) {
+                        StudioVariablesEditor.redo();
+                    } else if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage) {
                         StudioUniversalEditor.redo(doc);
                     } else {
                         doc.redo();

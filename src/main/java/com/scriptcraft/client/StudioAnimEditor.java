@@ -1745,8 +1745,9 @@ public final class StudioAnimEditor {
         int curTick = Math.round(playhead);
         drawBtn(g, font, mx, my, x + w - 76, y + 2, 22, 13, "+◆", "bone:key_all",
                 Messages.get("studio.anim.tip.insert_key") + " [I]", DOC.boneHasKeyAt(selectedBone, curTick), GOLD);
-        drawBtn(g, font, mx, my, x + w - 53, y + 2, 19, 13, "↺", "bone:reset",
+        drawBtn(g, font, mx, my, x + w - 53, y + 2, 19, 13, "", "bone:reset",
                 Messages.get("studio.anim.tip.reset_bone"), false, RED);
+        StudioIcons.drawRestore(g, x + w - 43.5f, y + 8.5f, 9.0f, RED);
         drawPanelHeaderControls(g, font, mx, my, x + w - 32, y + 2, PanelId.RIGHT, st);
 
         if (st.collapsed) return;
@@ -2189,8 +2190,10 @@ public final class StudioAnimEditor {
         border(g, mx0, my0, mw, mh, GOLD);
         g.fill(mx0 + 1, my0 + 1, mx0 + mw - 1, my0 + 19, BAR);
         g.drawString(font, Messages.get("studio.anim.open_title"), mx0 + 8, my0 + 6, GOLD, false);
-        drawBtn(g, font, mx, my, mx0 + mw - 42, my0 + 3, 20, 14, "⟳", "modal:refresh", null, false, ACCENT);
-        drawBtn(g, font, mx, my, mx0 + mw - 19, my0 + 3, 16, 14, "x", "modal:close", null, false, RED);
+        drawBtn(g, font, mx, my, mx0 + mw - 42, my0 + 3, 20, 14, "", "modal:refresh", null, false, ACCENT);
+        StudioIcons.drawReload(g, mx0 + mw - 32.0f, my0 + 10.0f, 9.5f, ACCENT);
+        drawBtn(g, font, mx, my, mx0 + mw - 19, my0 + 3, 16, 14, "", "modal:close", null, false, RED);
+        StudioIcons.drawCloseX(g, mx0 + mw - 11.0f, my0 + 10.0f, 8.5f, RED);
 
         int listY = my0 + 22;
         int listH = mh - 26;
@@ -2965,10 +2968,34 @@ public final class StudioAnimEditor {
         return false;
     }
 
+    public static void undo() {
+        ensureInit();
+        activeFieldIdx = -1;
+        if (DOC.undo()) syncInspectorFromDoc(true);
+    }
+
+    public static void redo() {
+        ensureInit();
+        activeFieldIdx = -1;
+        if (DOC.redo()) syncInspectorFromDoc(true);
+    }
+
     public static boolean keyPressed(int key) {
         ensureInit();
         boolean ctrl = Screen.hasControlDown();
         boolean shift = Screen.hasShiftDown();
+        boolean alt = Screen.hasAltDown();
+
+        if (ClientUiSettings.matches("redo", key, ctrl, shift, alt)
+                || (ctrl && !alt && (key == GLFW.GLFW_KEY_Y || (shift && key == GLFW.GLFW_KEY_Z)))) {
+            redo();
+            return true;
+        }
+        if (ClientUiSettings.matches("undo", key, ctrl, shift, alt)
+                || (ctrl && !shift && !alt && key == GLFW.GLFW_KEY_Z)) {
+            undo();
+            return true;
+        }
 
         if (activeFieldIdx >= 0) {
             if (key == GLFW.GLFW_KEY_ESCAPE) {
@@ -3007,14 +3034,6 @@ public final class StudioAnimEditor {
 
         if (ctrl && key == GLFW.GLFW_KEY_S) {
             saveCurrentToServer();
-            return true;
-        }
-        if (ctrl && (key == GLFW.GLFW_KEY_Y || (shift && key == GLFW.GLFW_KEY_Z))) {
-            if (DOC.redo()) syncInspectorFromDoc(true);
-            return true;
-        }
-        if (ctrl && key == GLFW.GLFW_KEY_Z) {
-            if (DOC.undo()) syncInspectorFromDoc(true);
             return true;
         }
         if (ctrl && key == GLFW.GLFW_KEY_M) {

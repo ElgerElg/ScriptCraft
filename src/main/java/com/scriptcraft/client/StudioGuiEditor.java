@@ -1133,7 +1133,12 @@ public final class StudioGuiEditor {
 
     static void selectScreenIndex(int idx) {
         if (screens.isEmpty()) return;
-        activeScreenIdx = Math.max(0, Math.min(idx, screens.size() - 1));
+        int clamped = Math.max(0, Math.min(idx, screens.size() - 1));
+        if (clamped == activeScreenIdx) {
+            screenDropdownOpen = false;
+            return;
+        }
+        activeScreenIdx = clamped;
         selectedNodeIdx = -1;
         selectedNodes.clear();
         layerFilter = null;
@@ -1219,7 +1224,12 @@ public final class StudioGuiEditor {
         scr.nodes.clear();
         scr.nodes.addAll(prev);
         selectedNodeIdx = Math.min(selectedNodeIdx, scr.nodes.size() - 1);
+        selectedNodes.clear();
+        if (selectedNodeIdx >= 0) selectedNodes.add(selectedNodeIdx);
         focusedField = null;
+        expandedField = null;
+        fieldUndoPushed = false;
+        acFieldItems = List.of();
         dirtyOnCanvas = true;
         syncLiveIfNeeded(doc);
     }
@@ -1234,7 +1244,12 @@ public final class StudioGuiEditor {
         scr.nodes.clear();
         scr.nodes.addAll(next);
         selectedNodeIdx = Math.min(selectedNodeIdx, scr.nodes.size() - 1);
+        selectedNodes.clear();
+        if (selectedNodeIdx >= 0) selectedNodes.add(selectedNodeIdx);
         focusedField = null;
+        expandedField = null;
+        fieldUndoPushed = false;
+        acFieldItems = List.of();
         dirtyOnCanvas = true;
         syncLiveIfNeeded(doc);
     }
@@ -5756,12 +5771,21 @@ public final class StudioGuiEditor {
             }
         }
 
-        // Компактная строка буфера и Undo/Redo (4 ровные кнопки)
+        // Компактная строка буфера и Undo/Redo (4 ровные векторные кнопки)
         int qbW = (iw - 9) / 4;
-        drawDockBtn(g, font, mx, my, ix, cy, qbW, 14, "⎘", "node:copy", tr("Копировать (Ctrl+C)", "Copy (Ctrl+C)"), false, paletteHits);
-        drawDockBtn(g, font, mx, my, ix + (qbW + 3), cy, qbW, 14, "📋", "node:paste", tr("Вставить (Ctrl+V)", "Paste (Ctrl+V)"), false, paletteHits);
-        drawDockBtn(g, font, mx, my, ix + (qbW + 3) * 2, cy, qbW, 14, "↶", "edit:undo", tr("Отменить (Ctrl+Z)", "Undo (Ctrl+Z)"), false, paletteHits);
-        drawDockBtn(g, font, mx, my, ix + (qbW + 3) * 3, cy, iw - (qbW + 3) * 3, 14, "↷", "edit:redo", tr("Повторить (Ctrl+Y)", "Redo (Ctrl+Y)"), false, paletteHits);
+        int qb1 = ix;
+        int qb2 = ix + (qbW + 3);
+        int qb3 = ix + (qbW + 3) * 2;
+        int qb4 = ix + (qbW + 3) * 3;
+        int qb4W = iw - (qbW + 3) * 3;
+        drawDockBtn(g, font, mx, my, qb1, cy, qbW, 14, "", "node:copy", tr("Копировать (Ctrl+C)", "Copy (Ctrl+C)"), false, paletteHits);
+        StudioIcons.drawCopy(g, qb1 + qbW * 0.5f, cy + 7.0f, 9.5f, hover(mx, my, qb1, cy, qbW, 14) ? GOLD : TEXT);
+        drawDockBtn(g, font, mx, my, qb2, cy, qbW, 14, "", "node:paste", tr("Вставить (Ctrl+V)", "Paste (Ctrl+V)"), false, paletteHits);
+        StudioIcons.drawPaste(g, qb2 + qbW * 0.5f, cy + 7.0f, 9.5f, hover(mx, my, qb2, cy, qbW, 14) ? GOLD : TEXT);
+        drawDockBtn(g, font, mx, my, qb3, cy, qbW, 14, "", "edit:undo", tr("Отменить (Ctrl+Z)", "Undo (Ctrl+Z)"), false, paletteHits);
+        StudioIcons.drawUndo(g, qb3 + qbW * 0.5f, cy + 7.0f, 9.5f, undoStack.isEmpty() ? MUTED : (hover(mx, my, qb3, cy, qbW, 14) ? GOLD : TEXT));
+        drawDockBtn(g, font, mx, my, qb4, cy, qb4W, 14, "", "edit:redo", tr("Повторить (Ctrl+Y)", "Redo (Ctrl+Y)"), false, paletteHits);
+        StudioIcons.drawRedo(g, qb4 + qb4W * 0.5f, cy + 7.0f, 9.5f, redoStack.isEmpty() ? MUTED : (hover(mx, my, qb4, cy, qb4W, 14) ? GOLD : TEXT));
         cy += 18;
 
         int contentH = (cy + paletteDock.scroll) - scrollAreaTop + 4;
@@ -5983,9 +6007,9 @@ public final class StudioGuiEditor {
         NanoVgEngine.nvgFillRoundedSolid(g, x, y, w, 15, 4.0f, 0xFF0B1018);
         NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, 15, 4.0f, 1.0f,
                 focused ? GOLD : (hot ? ACCENT : 0xFF233046), focused ? GOLD : (hot ? ACCENT : 0xFF233046));
-        g.drawString(font, "⌕", x + 4, y + 4, focused ? GOLD : MUTED, false);
-        int tx = x + 13;
-        int tw = Math.max(16, w - 16);
+        StudioIcons.drawSearch(g, x + 7.5f, y + 7.5f, 9.0f, focused ? GOLD : MUTED);
+        int tx = x + 15;
+        int tw = Math.max(16, w - 18);
         if (focused) {
             activeField.render(g, font, tx, y + 1, tw, 13, true, placeholder, 0x00000000, 0x00000000, GOLD, MUTED);
         } else if (value == null || value.isEmpty()) {
@@ -9263,6 +9287,28 @@ public final class StudioGuiEditor {
     }
 
     public static boolean keyPressed(ScriptDocument doc, int key) {
+        boolean ctrl = Screen.hasControlDown();
+        boolean shift = Screen.hasShiftDown();
+        boolean alt = Screen.hasAltDown();
+
+        if (ClientUiSettings.matches("redo", key, ctrl, shift, alt)
+                || (ctrl && !alt && key == GLFW.GLFW_KEY_Y)
+                || (ctrl && shift && !alt && key == GLFW.GLFW_KEY_Z)) {
+            animDropdownCat = null;
+            colorPickerField = null;
+            cpDragZone = 0;
+            redo(doc);
+            return true;
+        }
+        if (ClientUiSettings.matches("undo", key, ctrl, shift, alt)
+                || (ctrl && !shift && !alt && key == GLFW.GLFW_KEY_Z)) {
+            animDropdownCat = null;
+            colorPickerField = null;
+            cpDragZone = 0;
+            undo(doc);
+            return true;
+        }
+
         if (key == GLFW.GLFW_KEY_ESCAPE && animDropdownCat != null) {
             animDropdownCat = null;
             return true;
@@ -9282,6 +9328,10 @@ public final class StudioGuiEditor {
                 return true;
             }
             if (expandedInput.keyPressed(key)) {
+                if (!fieldUndoPushed) {
+                    pushUndo();
+                    fieldUndoPushed = true;
+                }
                 applyFieldLive(expandedField, expandedInput.value());
             }
             return true;
@@ -9332,18 +9382,6 @@ public final class StudioGuiEditor {
         }
         if (key == GLFW.GLFW_KEY_TAB) {
             allPanelsHiddenTab = !allPanelsHiddenTab;
-            return true;
-        }
-        boolean ctrl = Screen.hasControlDown();
-        boolean shift = Screen.hasShiftDown();
-        boolean alt = Screen.hasAltDown();
-
-        if (ClientUiSettings.matches("undo", key, ctrl, shift, alt) || (ctrl && !shift && key == GLFW.GLFW_KEY_Z)) {
-            undo(doc);
-            return true;
-        }
-        if (ClientUiSettings.matches("redo", key, ctrl, shift, alt) || (ctrl && key == GLFW.GLFW_KEY_Y) || (ctrl && shift && key == GLFW.GLFW_KEY_Z)) {
-            redo(doc);
             return true;
         }
         if (ctrl && key == GLFW.GLFW_KEY_D) {

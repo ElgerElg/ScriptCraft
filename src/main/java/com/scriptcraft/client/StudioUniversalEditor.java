@@ -21,6 +21,7 @@ import com.scriptcraft.script.parser.Tokenizer.Token;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
@@ -702,7 +703,11 @@ public final class StudioUniversalEditor {
             return;
         }
         if (cur == null || nonUiUndo.isEmpty()) return;
-        commitFocusedProp();
+        focusedPropKey = null;
+        propUndoPushed = false;
+        acItems = List.of();
+        colorPickerOpen = false;
+        selectPopupKey = null;
         nonUiRedo.addLast(NonUiSnap.of(cur));
         NonUiSnap prev = nonUiUndo.removeLast();
         cur.props.clear();
@@ -722,7 +727,11 @@ public final class StudioUniversalEditor {
             return;
         }
         if (cur == null || nonUiRedo.isEmpty()) return;
-        commitFocusedProp();
+        focusedPropKey = null;
+        propUndoPushed = false;
+        acItems = List.of();
+        colorPickerOpen = false;
+        selectPopupKey = null;
         nonUiUndo.addLast(NonUiSnap.of(cur));
         NonUiSnap next = nonUiRedo.removeLast();
         cur.props.clear();
@@ -3321,10 +3330,12 @@ public final class StudioUniversalEditor {
             bx = addBtn(g, font, nonUiHits, mx, my, bx, by, meW, 16, meLbl, "act:region_here",
                     tr("Задать регион ±10 блоков вокруг текущей позиции игрока", "Set region ±10 blocks around player"), false, GREEN) + 3;
         }
-        addBtn(g, font, nonUiHits, mx, my, x + w - 40, by, 16, 16, "↻", "pv:spin",
+        addBtn(g, font, nonUiHits, mx, my, x + w - 40, by, 16, 16, "", "pv:spin",
                 tr("Автовращение", "Auto-spin"), pvAutoSpin, ACCENT);
-        addBtn(g, font, nonUiHits, mx, my, x + w - 22, by, 16, 16, "⟲", "pv:reset",
+        StudioIcons.drawReload(g, x + w - 32.0f, by + 8.0f, 10.0f, pvAutoSpin ? GOLD : TEXT);
+        addBtn(g, font, nonUiHits, mx, my, x + w - 22, by, 16, 16, "", "pv:reset",
                 tr("Сброс камеры", "Reset camera"), false, 0);
+        StudioIcons.drawRestore(g, x + w - 14.0f, by + 8.0f, 10.0f, TEXT);
 
         // Вьюпорт 3D-каркаса (cuboid / sphere / cylinder)
         int vpY = y + 23;
@@ -3807,15 +3818,19 @@ public final class StudioUniversalEditor {
             bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 15, pvAnimPlaying ? "⏸" : "▶", "pv:play",
                     tr("Пауза / воспроизведение анимации", "Play / Pause animation"), pvAnimPlaying, GREEN) + 3;
         }
-        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 15, "↻", "pv:spin",
+        int spinX = bx;
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 15, "", "pv:spin",
                 tr("Автовращение 3D-модели", "Auto-spin 3D preview"), pvAutoSpin, ACCENT) + 3;
+        StudioIcons.drawReload(g, spinX + 9.0f, by + 7.5f, 10.0f, pvAutoSpin ? GOLD : TEXT);
         if (hasHitbox) {
             String hbLbl = tr("Хитбокс", "Hitbox");
             bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(hbLbl) + 8, 15, hbLbl, "pv:hitbox",
                     tr("Показать / скрыть 3D-хитбокс", "Toggle 3D hitbox wireframe"), pvShowHitbox, GOLD) + 3;
         }
-        addBtn(g, font, nonUiHits, mx, my, x + w - 23, by, 18, 15, "⟲", "pv:reset",
+        int rstX = x + w - 23;
+        addBtn(g, font, nonUiHits, mx, my, rstX, by, 18, 15, "", "pv:reset",
                 tr("Сбросить камеру", "Reset camera"), false, 0);
+        StudioIcons.drawRestore(g, rstX + 9.0f, by + 7.5f, 10.0f, TEXT);
     }
 
     private static void drawClipChipsBar(GuiGraphics g, Font font, List<String> clips, String active,
@@ -5290,6 +5305,20 @@ public final class StudioUniversalEditor {
         FeatureEntry cur = activeFeature();
         if (cur != null && cur.kind.uiBacked) {
             return StudioGuiEditor.keyPressed(doc, key);
+        }
+        boolean ctrl = Screen.hasControlDown();
+        boolean shift = Screen.hasShiftDown();
+        boolean alt = Screen.hasAltDown();
+        if (ClientUiSettings.matches("redo", key, ctrl, shift, alt)
+                || (ctrl && !alt && key == GLFW.GLFW_KEY_Y)
+                || (ctrl && shift && !alt && key == GLFW.GLFW_KEY_Z)) {
+            redo(doc);
+            return true;
+        }
+        if (ClientUiSettings.matches("undo", key, ctrl, shift, alt)
+                || (ctrl && !shift && !alt && key == GLFW.GLFW_KEY_Z)) {
+            undo(doc);
+            return true;
         }
         if (colorPickerOpen) {
             if (key == GLFW.GLFW_KEY_ESCAPE) {

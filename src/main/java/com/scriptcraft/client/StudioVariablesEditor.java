@@ -8,14 +8,17 @@ import com.scriptcraft.script.variables.VariableStore;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.Mth;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -369,8 +372,10 @@ public final class StudioVariablesEditor {
         rx -= 3;
 
         rx -= 18;
-        addBtn(g, font, hits, effMx, effMy, rx, by, 18, 16, "↻", "act:refresh",
+        addBtn(g, font, hits, effMx, effMy, rx, by, 18, 16, "", "act:refresh",
                 tr("Обновить список из RAM сервера", "Refresh live snapshot from server RAM"), false, 0);
+        boolean refHot = effMx >= rx && effMx < rx + 18 && effMy >= by && effMy < by + 16;
+        StudioIcons.drawReload(g, rx + 9.0f, by + 8.0f, 10.5f, refHot ? GOLD : TEXT);
         rx -= 3;
 
         String newLbl = w < 520 ? "+" : tr("+ Переменная", "+ New Var");
@@ -888,6 +893,8 @@ public final class StudioVariablesEditor {
                 case "act:delete_var" -> {
                     if (selectedKey != null && !selectedIsFolder) {
                         if (selectedKey.equals(confirmDeleteKey)) {
+                            VariableStore.VarEntry prev = findEntry(selectedKey);
+                            pushVarUndo(selectedKey, prev, selectedKey, null);
                             ModNetwork.sendToServer(new VariablesStudioPacket.Request(VariablesStudioPacket.OP_DELETE, selectedKey, "", ""));
                             selectedKey = null;
                             confirmDeleteKey = null;
@@ -982,7 +989,71 @@ public final class StudioVariablesEditor {
         return false;
     }
 
+    private record VarUndoStep(String oldKey, @Nullable VariableStore.VarEntry oldEntry,
+                               String newKey, @Nullable VariableStore.VarEntry newEntry) {
+    }
+
+    private static final Deque<VarUndoStep> undoStack = new ArrayDeque<>();
+    private static final Deque<VarUndoStep> redoStack = new ArrayDeque<>();
+
+    public static void undo() {
+        if (undoStack.isEmpty()) return;
+        VarUndoStep step = undoStack.removeLast();
+        redoStack.addLast(step);
+        applyVarStep(step.newKey(), step.oldKey(), step.oldEntry());
+    }
+
+    public static void redo() {
+        if (redoStack.isEmpty()) return;
+        VarUndoStep step = redoStack.removeLast();
+        undoStack.addLast(step);
+        applyVarStep(step.oldKey(), step.newKey(), step.newEntry());
+    }
+
+    private static void applyVarStep(String removeKey, String restoreKey, @Nullable VariableStore.VarEntry target) {
+        focusedField = null;
+        if (removeKey != null && !removeKey.isEmpty() && !removeKey.equals(restoreKey)) {
+            ModNetwork.sendToServer(new VariablesStudioPacket.Request(VariablesStudioPacket.OP_DELETE, removeKey, "", ""));
+        }
+        if (target == null) {
+            if (restoreKey != null && !restoreKey.isEmpty()) {
+                ModNetwork.sendToServer(new VariablesStudioPacket.Request(VariablesStudioPacket.OP_DELETE, restoreKey, "", ""));
+            }
+            selectedKey = null;
+        } else {
+            ModNetwork.sendToServer(new VariablesStudioPacket.Request(VariablesStudioPacket.OP_SET, target.name(), target.type(), target.value()));
+            selectedKey = target.name();
+            selectedIsFolder = false;
+            keyField.setValue(target.name());
+            valField.setValue(target.value());
+            editType = target.type();
+        }
+    }
+
+    private static void pushVarUndo(String oldKey, @Nullable VariableStore.VarEntry oldEntry,
+                                    String newKey, @Nullable VariableStore.VarEntry newEntry) {
+        undoStack.addLast(new VarUndoStep(oldKey, oldEntry, newKey, newEntry));
+        while (undoStack.size() > 40) undoStack.removeFirst();
+        redoStack.clear();
+    }
+
     public static boolean keyPressed(int key) {
+        boolean ctrl = Screen.hasControlDown();
+        boolean shift = Screen.hasShiftDown();
+        boolean alt = Screen.hasAltDown();
+        if (!backupsOpen && !typeDropOpen) {
+            if (ClientUiSettings.matches("redo", key, ctrl, shift, alt)
+                    || (ctrl && !alt && key == GLFW.GLFW_KEY_Y)
+                    || (ctrl && shift && !alt && key == GLFW.GLFW_KEY_Z)) {
+                redo();
+                return true;
+            }
+            if (ClientUiSettings.matches("undo", key, ctrl, shift, alt)
+                    || (ctrl && !shift && !alt && key == GLFW.GLFW_KEY_Z)) {
+                undo();
+                return true;
+            }
+        }
         if (backupsOpen) {
             if (key == GLFW.GLFW_KEY_ESCAPE) {
                 backupsOpen = false;
@@ -1028,6 +1099,10 @@ public final class StudioVariablesEditor {
             ClientToasts.push(tr("&cУкажите имя ключа переменной", "&cEnter a variable key name"));
             return;
         }
+        String oldKey = (!creatingNew && selectedKey != null && !selectedIsFolder) ? selectedKey : newKey;
+        VariableStore.VarEntry prevEntry = findEntry(oldKey);
+        VariableStore.VarEntry nextEntry = new VariableStore.VarEntry(newKey, editType, valField.value(), newKey.startsWith("-"));
+        pushVarUndo(oldKey, prevEntry, newKey, nextEntry);
         if (!creatingNew && selectedKey != null && !selectedIsFolder && !selectedKey.equals(newKey)) {
             ModNetwork.sendToServer(new VariablesStudioPacket.Request(VariablesStudioPacket.OP_RENAME, selectedKey, newKey, ""));
         }

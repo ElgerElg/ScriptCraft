@@ -1045,6 +1045,133 @@ public final class NanoVgEngine {
         restoreNvgGlState();
     }
 
+    /** Антиалиасинговая векторная линия NanoVG (для чётких иконок Studio и графики). */
+    public static void nvgLine(GuiGraphics g, float x1, float y1, float x2, float y2, float thickness, int argb) {
+        if (((argb >>> 24) & 0xFF) == 0 || thickness <= 0.1f) return;
+        float dx = x2 - x1;
+        float dy = y2 - y1;
+        float len = (float) Math.hypot(dx, dy);
+        if (len < 0.05f) return;
+        float nx = -dy / len;
+        float ny = dx / len;
+        float core = Math.max(0.35f, thickness * 0.5f - 0.35f);
+        float outer = core + 0.65f;
+
+        g.flush();
+        Matrix4f mat = g.pose().last().pose();
+        Tesselator tess = Tesselator.getInstance();
+        BufferBuilder buf = tess.getBuilder();
+
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+
+        // Ядро линии
+        buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
+        putVertex(buf, mat, x1 - nx * core, y1 - ny * core, argb, 1f);
+        putVertex(buf, mat, x1 + nx * core, y1 + ny * core, argb, 1f);
+        putVertex(buf, mat, x2 - nx * core, y2 - ny * core, argb, 1f);
+        putVertex(buf, mat, x2 + nx * core, y2 + ny * core, argb, 1f);
+        tess.end();
+
+        // Мягкие AA-кромки по бокам
+        buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
+        putVertex(buf, mat, x1 - nx * outer, y1 - ny * outer, argb, 0f);
+        putVertex(buf, mat, x1 - nx * core, y1 - ny * core, argb, 1f);
+        putVertex(buf, mat, x2 - nx * outer, y2 - ny * outer, argb, 0f);
+        putVertex(buf, mat, x2 - nx * core, y2 - ny * core, argb, 1f);
+        tess.end();
+
+        buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
+        putVertex(buf, mat, x1 + nx * core, y1 + ny * core, argb, 1f);
+        putVertex(buf, mat, x1 + nx * outer, y1 + ny * outer, argb, 0f);
+        putVertex(buf, mat, x2 + nx * core, y2 + ny * core, argb, 1f);
+        putVertex(buf, mat, x2 + nx * outer, y2 + ny * outer, argb, 0f);
+        tess.end();
+
+        restoreNvgGlState();
+    }
+
+    /** Антиалиасинговая векторная дуга или окружность NanoVG (углы в градусах, 0° = вправо, по часовой вниз). */
+    public static void nvgStrokeArc(GuiGraphics g, float cx, float cy, float radius,
+                                    float startDeg, float endDeg, float thickness, int argb) {
+        if (((argb >>> 24) & 0xFF) == 0 || radius <= 0.3f || thickness <= 0.1f) return;
+        float span = endDeg - startDeg;
+        if (Math.abs(span) < 1f) return;
+        int segs = Math.max(8, Math.min(48, Math.round(Math.abs(span) / 10f)));
+        float coreHalf = Math.max(0.35f, thickness * 0.5f - 0.32f);
+        float aa = 0.62f;
+        float rInCore = Math.max(0.1f, radius - coreHalf);
+        float rOutCore = radius + coreHalf;
+        float rInAA = Math.max(0f, rInCore - aa);
+        float rOutAA = rOutCore + aa;
+
+        g.flush();
+        Matrix4f mat = g.pose().last().pose();
+        Tesselator tess = Tesselator.getInstance();
+        BufferBuilder buf = tess.getBuilder();
+
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+
+        // Внутренняя AA-кромка
+        buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i <= segs; i++) {
+            double rad = Math.toRadians(startDeg + span * (i / (double) segs));
+            float cos = (float) Math.cos(rad), sin = (float) Math.sin(rad);
+            putVertex(buf, mat, cx + cos * rInAA, cy + sin * rInAA, argb, 0f);
+            putVertex(buf, mat, cx + cos * rInCore, cy + sin * rInCore, argb, 1f);
+        }
+        tess.end();
+
+        // Плотное тело дуги
+        buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i <= segs; i++) {
+            double rad = Math.toRadians(startDeg + span * (i / (double) segs));
+            float cos = (float) Math.cos(rad), sin = (float) Math.sin(rad);
+            putVertex(buf, mat, cx + cos * rInCore, cy + sin * rInCore, argb, 1f);
+            putVertex(buf, mat, cx + cos * rOutCore, cy + sin * rOutCore, argb, 1f);
+        }
+        tess.end();
+
+        // Внешняя AA-кромка
+        buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i <= segs; i++) {
+            double rad = Math.toRadians(startDeg + span * (i / (double) segs));
+            float cos = (float) Math.cos(rad), sin = (float) Math.sin(rad);
+            putVertex(buf, mat, cx + cos * rOutCore, cy + sin * rOutCore, argb, 1f);
+            putVertex(buf, mat, cx + cos * rOutAA, cy + sin * rOutAA, argb, 0f);
+        }
+        tess.end();
+
+        restoreNvgGlState();
+    }
+
+    /** Заполненный треугольник NanoVG (стрелки, указатели, наконечники иконок). */
+    public static void nvgFillTriangle(GuiGraphics g, float x1, float y1, float x2, float y2, float x3, float y3, int argb) {
+        if (((argb >>> 24) & 0xFF) == 0) return;
+        g.flush();
+        Matrix4f mat = g.pose().last().pose();
+        Tesselator tess = Tesselator.getInstance();
+        BufferBuilder buf = tess.getBuilder();
+
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+
+        buf.begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
+        putVertex(buf, mat, x1, y1, argb, 1f);
+        putVertex(buf, mat, x2, y2, argb, 1f);
+        putVertex(buf, mat, x3, y3, argb, 1f);
+        tess.end();
+
+        restoreNvgGlState();
+    }
+
     // ------------------------------------------------------------------ NanoVG векторные стили всех элементов GUI/HUD
 
     /** Векторная карточка / панель (box ... design nanovg). */
