@@ -108,8 +108,7 @@ public final class StudioUniversalEditor {
         BLOCK("block", "BLK", FeatureCategory.CONTENT, 0xFF4ADE80, "Блоки", "Blocks", false),
         ITEM("item", "ITM", FeatureCategory.CONTENT, 0xFF2DD4BF, "Предметы", "Items", false),
         RECIPE("recipe", "RCP", FeatureCategory.CONTENT, 0xFFF59E0B, "Крафты (Рецепты)", "Recipes (Crafting)", false),
-        LOOT("loot", "LOOT", FeatureCategory.CONTENT, 0xFFE879F9, "Лут-таблицы", "Loot Tables", false),
-        SHOP("shop", "SHOP", FeatureCategory.CONTENT, 0xFF34D399, "Магазины", "Shops", false);
+        LOOT("loot", "LOOT", FeatureCategory.CONTENT, 0xFFE879F9, "Лут-таблицы", "Loot Tables", false);
 
         public final String key;
         public final String badge;
@@ -188,10 +187,6 @@ public final class StudioUniversalEditor {
                 case ITEM -> props.getOrDefault("type", "item") + " · " + props.getOrDefault("rarity", "common") + " · " + ln;
                 case RECIPE -> props.getOrDefault("type", "shaped") + " → " + shortTail(props.getOrDefault("result", ""), 18) + " · " + ln;
                 case LOOT -> listItems.size() + " drops · rolls " + props.getOrDefault("rolls", "1") + " · " + ln;
-                case SHOP -> {
-                    String tt = stripColorCodes(props.getOrDefault("title", ""));
-                    yield listItems.size() + " offers" + (tt.isEmpty() ? "" : " · " + tt) + " · " + ln;
-                }
             };
         }
 
@@ -606,20 +601,6 @@ public final class StudioUniversalEditor {
             PropSpec.text("e_lore", "Описание (|)", "Lore (|)", "", "Выбранный дроп", "Selected Drop", "&7Из ящика снабжения")
     );
 
-    private static final List<PropSpec> SHOP_PROPS = List.of(
-            PropSpec.text("id", "ID магазина", "Shop ID", "trader_shop", "Магазин", "Shop", "trader_shop"),
-            PropSpec.text("title", "Заголовок GUI", "GUI Title", "&6Магазин", "Магазин", "Shop", "&6Торговец"),
-            PropSpec.text("currency", "Валюта", "Currency", "{coins::%player%}", "Магазин", "Shop", "{coins::%player%} или minecraft:emerald"),
-            PropSpec.text("currency_name", "Символ валюты", "Currency Symbol", "&e$", "Магазин", "Shop", "&e$ / &aизумр."),
-            PropSpec.text("o_item", "Предмет товара", "Offer Item", "minecraft:cooked_beef", "Выбранный товар", "Selected Offer", "minecraft:apple"),
-            PropSpec.text("o_count", "Кол-во за сделку", "Offer Count", "1", "Выбранный товар", "Selected Offer", "1..64"),
-            PropSpec.text("o_price", "Цена покупки", "Buy Price", "25", "Выбранный товар", "Selected Offer", "0 = нельзя купить"),
-            PropSpec.text("o_sell", "Цена продажи", "Sell Price", "10", "Выбранный товар", "Selected Offer", "0 = нельзя продать"),
-            PropSpec.text("o_name", "Кастом имя", "Custom Name", "", "Выбранный товар", "Selected Offer", "&aАптечка"),
-            PropSpec.text("o_lore", "Описание (|)", "Lore (|)", "", "Выбранный товар", "Selected Offer", "&7Восстанавливает HP"),
-            PropSpec.text("o_permission", "Право доступа", "Permission", "", "Выбранный товар", "Selected Offer", "shop.vip")
-    );
-
     private StudioUniversalEditor() {
     }
 
@@ -645,8 +626,7 @@ public final class StudioUniversalEditor {
                     || lower.startsWith("define region ")
                     || lower.startsWith("define zone ")
                     || lower.startsWith("define recipe ")
-                    || lower.startsWith("define loot ")
-                    || lower.startsWith("define shop "))) {
+                    || lower.startsWith("define loot "))) {
                 count++;
             }
         }
@@ -954,8 +934,7 @@ public final class StudioUniversalEditor {
                         || lower.startsWith("define region ")
                         || lower.startsWith("define zone ")
                         || lower.startsWith("define recipe ")
-                        || lower.startsWith("define loot ")
-                        || lower.startsWith("define shop ")) {
+                        || lower.startsWith("define loot ")) {
                     int end = i + 1;
                     String bodyInd = "\t";
                     boolean foundBodyInd = false;
@@ -1028,8 +1007,6 @@ public final class StudioUniversalEditor {
             kind = FeatureKind.RECIPE; kw = "define recipe"; id = unquote(noColon.substring(14).strip());
         } else if (lower.startsWith("define loot ")) {
             kind = FeatureKind.LOOT; kw = "define loot"; id = unquote(noColon.substring(12).strip());
-        } else if (lower.startsWith("define shop ")) {
-            kind = FeatureKind.SHOP; kw = "define shop"; id = unquote(noColon.substring(12).strip());
         } else {
             return null;
         }
@@ -1060,10 +1037,6 @@ public final class StudioUniversalEditor {
         }
         if (kind == FeatureKind.LOOT) {
             parseLootBody(fe, bodyLines);
-            return fe;
-        }
-        if (kind == FeatureKind.SHOP) {
-            parseShopBody(fe, bodyLines);
             return fe;
         }
 
@@ -1295,64 +1268,6 @@ public final class StudioUniversalEditor {
         syncActiveListItemToProps(fe);
     }
 
-    private static void parseShopBody(FeatureEntry fe, List<String> bodyLines) {
-        fe.listItems.clear();
-        for (String bl : bodyLines) {
-            String bs = bl.strip();
-            if (bs.isEmpty() || bs.startsWith("#")) { fe.extraRawLines.add(bs); continue; }
-            String noComment = stripInlineComment(bs);
-            int colon = noComment.indexOf(':');
-            if (colon <= 0) { fe.extraRawLines.add(bs); continue; }
-            String k = noComment.substring(0, colon).strip().toLowerCase(Locale.ROOT).replace('-', '_');
-            String v = noComment.substring(colon + 1).strip();
-            if ("title".equals(k) || "name".equals(k)) {
-                fe.props.put("title", unquote(v));
-            } else if ("currency".equals(k)) {
-                fe.props.put("currency", unquote(v));
-            } else if ("currency_name".equals(k) || "symbol".equals(k)) {
-                fe.props.put("currency_name", unquote(v));
-            } else if ("item".equals(k) || "offer".equals(k) || "product".equals(k)) {
-                try {
-                    List<Token> ts = Tokenizer.tokenize(v);
-                    if (ts.isEmpty()) continue;
-                    LinkedHashMap<String, String> row = new LinkedHashMap<>();
-                    row.put("item", ts.get(0).value());
-                    row.put("count", "1");
-                    row.put("price", "0");
-                    row.put("sell", "0");
-                    row.put("name", "");
-                    row.put("lore", "");
-                    row.put("permission", "");
-                    int idx = 1;
-                    while (idx < ts.size()) {
-                        String opt = ts.get(idx).quoted() ? "" : ts.get(idx).value().toLowerCase(Locale.ROOT);
-                        if ((opt.equals("count") || opt.equals("amount")) && idx + 1 < ts.size()) {
-                            row.put("count", ts.get(idx + 1).value()); idx += 2;
-                        } else if ((opt.equals("price") || opt.equals("buy") || opt.equals("cost")) && idx + 1 < ts.size()) {
-                            row.put("price", ts.get(idx + 1).value()); idx += 2;
-                        } else if ((opt.equals("sell") || opt.equals("sell_price")) && idx + 1 < ts.size()) {
-                            row.put("sell", ts.get(idx + 1).value()); idx += 2;
-                        } else if ((opt.equals("name") || opt.equals("named")) && idx + 1 < ts.size()) {
-                            row.put("name", ts.get(idx + 1).value()); idx += 2;
-                        } else if (opt.equals("lore") && idx + 1 < ts.size()) {
-                            row.put("lore", ts.get(idx + 1).value()); idx += 2;
-                        } else if ((opt.equals("permission") || opt.equals("perm")) && idx + 1 < ts.size()) {
-                            row.put("permission", ts.get(idx + 1).value()); idx += 2;
-                        } else {
-                            idx++;
-                        }
-                    }
-                    fe.listItems.add(row);
-                } catch (Exception ignored) {
-                    fe.extraRawLines.add(bs);
-                }
-            } else {
-                fe.extraRawLines.add(bs);
-            }
-        }
-        syncActiveListItemToProps(fe);
-    }
-
     private static List<String> splitCsvRespectingQuotes(String raw) {
         List<String> out = new ArrayList<>();
         StringBuilder sb = new StringBuilder();
@@ -1383,15 +1298,6 @@ public final class StudioUniversalEditor {
             fe.props.put("e_chance", row.getOrDefault("chance", "1.0"));
             fe.props.put("e_name", row.getOrDefault("name", ""));
             fe.props.put("e_lore", row.getOrDefault("lore", ""));
-        } else if (fe.kind == FeatureKind.SHOP) {
-            Map<String, String> row = fe.listItems.isEmpty() ? Map.of() : fe.listItems.get(activeListItemIdx);
-            fe.props.put("o_item", row.getOrDefault("item", ""));
-            fe.props.put("o_count", row.getOrDefault("count", "1"));
-            fe.props.put("o_price", row.getOrDefault("price", "0"));
-            fe.props.put("o_sell", row.getOrDefault("sell", "0"));
-            fe.props.put("o_name", row.getOrDefault("name", ""));
-            fe.props.put("o_lore", row.getOrDefault("lore", ""));
-            fe.props.put("o_permission", row.getOrDefault("permission", ""));
         }
     }
 
@@ -1401,15 +1307,6 @@ public final class StudioUniversalEditor {
             if (fe.listItems.isEmpty()) {
                 LinkedHashMap<String, String> def = new LinkedHashMap<>();
                 def.put("item", "minecraft:emerald"); def.put("count", "1"); def.put("weight", "10"); def.put("chance", "1.0");
-                fe.listItems.add(def);
-                activeListItemIdx = 0;
-            }
-            clampActiveListItem(fe);
-            fe.listItems.get(activeListItemIdx).put(key.substring(2), val);
-        } else if (fe.kind == FeatureKind.SHOP && key.startsWith("o_")) {
-            if (fe.listItems.isEmpty()) {
-                LinkedHashMap<String, String> def = new LinkedHashMap<>();
-                def.put("item", "minecraft:apple"); def.put("count", "1"); def.put("price", "10"); def.put("sell", "0");
                 fe.listItems.add(def);
                 activeListItemIdx = 0;
             }
@@ -1828,25 +1725,6 @@ public final class StudioUniversalEditor {
                 fe.listItems.add(r2);
                 syncActiveListItemToProps(fe);
             }
-            case SHOP -> {
-                fe.headerKeyword = "define shop";
-                fe.id = "shop_" + seqNum;
-                fe.indent = ""; fe.bodyIndent = ind;
-                fe.contextName = "define";
-                fe.props.put("id", fe.id);
-                fe.props.put("title", "&6Магазин #" + seqNum);
-                fe.props.put("currency", "{coins::%player%}");
-                fe.props.put("currency_name", "&e$");
-                LinkedHashMap<String, String> o1 = new LinkedHashMap<>();
-                o1.put("item", "minecraft:cooked_beef"); o1.put("count", "4"); o1.put("price", "20"); o1.put("sell", "8");
-                o1.put("name", ""); o1.put("lore", "&7Сытный паёк"); o1.put("permission", "");
-                LinkedHashMap<String, String> o2 = new LinkedHashMap<>();
-                o2.put("item", "minecraft:golden_apple"); o2.put("count", "1"); o2.put("price", "120"); o2.put("sell", "45");
-                o2.put("name", "&eЗолотое яблоко"); o2.put("lore", "&7Экстренное лечение"); o2.put("permission", "");
-                fe.listItems.add(o1);
-                fe.listItems.add(o2);
-                syncActiveListItemToProps(fe);
-            }
             default -> {
             }
         }
@@ -1861,7 +1739,6 @@ public final class StudioUniversalEditor {
             case REGION -> serializeRegion(fe);
             case RECIPE -> serializeRecipe(fe);
             case LOOT -> serializeLoot(fe);
-            case SHOP -> serializeShop(fe);
             case ENTITY, BLOCK, ITEM -> serializeDefineBlock(fe);
             default -> List.of();
         };
@@ -2037,44 +1914,6 @@ public final class StudioUniversalEditor {
             if (!nm.isEmpty()) sb.append(" name ").append(quote(nm));
             String lr = trimOrEmpty(row.get("lore"));
             if (!lr.isEmpty()) sb.append(" lore ").append(quote(lr));
-            lines.add(sb.toString());
-        }
-        for (String extra : fe.extraRawLines) {
-            if (extra != null && !extra.isBlank()) lines.add(bInd + extra.strip());
-        }
-        return lines;
-    }
-
-    private static List<String> serializeShop(FeatureEntry fe) {
-        List<String> lines = new ArrayList<>();
-        String id = sanitizeDefineId(fe.props.getOrDefault("id", fe.id), "shop_1");
-        String ind = fe.indent == null ? "" : fe.indent;
-        String bInd = (fe.bodyIndent == null || fe.bodyIndent.isEmpty()) ? "\t" : fe.bodyIndent;
-
-        lines.add(ind + "define shop " + id + ":");
-        String title = trimOrEmpty(fe.props.get("title"));
-        if (!title.isEmpty()) lines.add(bInd + "title: " + quote(title));
-        String curr = trimOrEmpty(fe.props.get("currency"));
-        if (!curr.isEmpty()) lines.add(bInd + "currency: " + quote(curr));
-        String cName = trimOrEmpty(fe.props.get("currency_name"));
-        if (!cName.isEmpty()) lines.add(bInd + "currency_name: " + quote(cName));
-        for (Map<String, String> row : fe.listItems) {
-            String item = trimOrEmpty(row.get("item"));
-            if (item.isEmpty()) continue;
-            StringBuilder sb = new StringBuilder();
-            sb.append(bInd).append("item: ").append(item);
-            String cnt = trimOrEmpty(row.get("count"));
-            if (!cnt.isEmpty() && !"1".equals(cnt)) sb.append(" count ").append(cnt);
-            String price = trimOrEmpty(row.get("price"));
-            if (!price.isEmpty() && !"0".equals(price) && !"0.0".equals(price)) sb.append(" price ").append(price);
-            String sell = trimOrEmpty(row.get("sell"));
-            if (!sell.isEmpty() && !"0".equals(sell) && !"0.0".equals(sell)) sb.append(" sell ").append(sell);
-            String nm = trimOrEmpty(row.get("name"));
-            if (!nm.isEmpty()) sb.append(" name ").append(quote(nm));
-            String lr = trimOrEmpty(row.get("lore"));
-            if (!lr.isEmpty()) sb.append(" lore ").append(quote(lr));
-            String perm = trimOrEmpty(row.get("permission"));
-            if (!perm.isEmpty()) sb.append(" permission ").append(quote(perm));
             lines.add(sb.toString());
         }
         for (String extra : fe.extraRawLines) {
@@ -2862,7 +2701,6 @@ public final class StudioUniversalEditor {
             case ITEM -> renderRealItemPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case RECIPE -> renderRealRecipePreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case LOOT -> renderRealLootPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
-            case SHOP -> renderRealShopPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             default -> {
             }
         }
@@ -3682,103 +3520,6 @@ public final class StudioUniversalEditor {
         g.drawString(font, trimWidth(font, tip, w - 12), x + 6, y + h - 13, 0xFF6B7C97, false);
     }
 
-    /** Визуальный NanoVG-превью Магазина (2-колоночная сетка карточек с ценами покупки и продажи). */
-    private static void renderRealShopPreview(GuiGraphics g, Font font, FeatureEntry fe,
-                                              int x, int y, int w, int h, int mx, int my) {
-        clampActiveListItem(fe);
-        int bx = x + 6, by = y + 4;
-        String addLbl = tr("+ Товар", "+ Offer");
-        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(addLbl) + 10, 15, addLbl, "act:list_add",
-                tr("Добавить новый товар в магазин", "Add new shop offer"), true, GREEN) + 3;
-        if (!fe.listItems.isEmpty()) {
-            String dupLbl = tr("Дубл.", "Dup");
-            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(dupLbl) + 8, 15, dupLbl, "act:list_dup",
-                    tr("Дублировать товар", "Duplicate offer"), false, 0) + 3;
-            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 15, "✕", "act:list_del",
-                    tr("Удалить товар", "Delete offer"), false, RED) + 6;
-        }
-        String curSym = stripColorCodes(fe.props.getOrDefault("currency_name", "$"));
-        String titleClean = stripColorCodes(fe.props.getOrDefault("title", fe.id));
-        g.drawString(font, trimWidth(font, titleClean, Math.max(24, x + w - bx - 8)), bx + 2, by + 4, GOLD, false);
-
-        int listY = y + 23;
-        int listH = Math.max(40, h - 38);
-        g.enableScissor(x + 4, listY, x + w - 4, listY + listH);
-
-        int cols = w >= 240 ? 2 : 1;
-        int gap = 5;
-        int cardW = (w - 16 - gap * (cols - 1)) / cols;
-        int cardH = 38;
-        int totalRows = (fe.listItems.size() + cols - 1) / cols;
-
-        if (fe.listItems.isEmpty()) {
-            g.drawString(font, tr("Магазин пуст — нажмите «+ Товар»", "Shop is empty — click '+ Offer'"),
-                    x + 12, listY + 12, MUTED, false);
-        } else {
-            for (int i = 0; i < fe.listItems.size(); i++) {
-                Map<String, String> row = fe.listItems.get(i);
-                int r = i / cols, c = i % cols;
-                int rx = x + 6 + c * (cardW + gap);
-                int ry = listY + r * (cardH + gap) - listPreviewScroll;
-                if (ry + cardH < listY || ry > listY + listH) continue;
-
-                boolean sel = i == activeListItemIdx;
-                boolean inV = my >= listY && my < listY + listH;
-                boolean hot = inV && mx >= rx && mx < rx + cardW && my >= ry && my < ry + cardH;
-                NanoVgEngine.nvgFillRoundedSolid(g, rx, ry, cardW, cardH, 5.0f, sel ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
-                NanoVgEngine.nvgStrokeRoundedRect(g, rx, ry, cardW, cardH, 5.0f, sel ? 1.2f : 0.9f,
-                        sel ? GOLD : (hot ? FeatureKind.SHOP.color : EDGE), sel ? GOLD : (hot ? FeatureKind.SHOP.color : EDGE));
-
-                String itemId = trimOrEmpty(row.get("item"));
-                NanoVgEngine.nvgFillRoundedSolid(g, rx + 5, ry + 7, 22, 22, 3.5f, 0xFF0E1523);
-                renderItemIconInSlot(g, font, itemId, rx + 8, ry + 10);
-                int cnt = Math.max(1, parseIntSafe(row.get("count"), 1));
-                if (cnt > 1) {
-                    String cs = "×" + cnt;
-                    g.drawString(font, cs, rx + 27 - font.width(cs), ry + 21, 0xFFFFFFFF, true);
-                }
-
-                String nm = trimOrEmpty(row.get("name"));
-                String disp = nm.isEmpty() ? shortTail(itemId, 18) : stripColorCodes(nm);
-                g.drawString(font, trimWidth(font, disp, Math.max(24, cardW - 36)), rx + 31, ry + 5, sel ? GOLD : TEXT, false);
-
-                float buy = parseFloatSafe(row.get("price"), 0f);
-                float sell = parseFloatSafe(row.get("sell"), 0f);
-                int px = rx + 31;
-                int py = ry + 18;
-                if (buy > 0f) {
-                    String bt = tr("Куп ", "Buy ") + trimNum(buy) + curSym;
-                    int bw = font.width(bt) + 6;
-                    NanoVgEngine.nvgFillRoundedSolid(g, px, py, bw, 13, 3.0f, 0x4422C55E);
-                    g.drawString(font, bt, px + 3, py + 3, GREEN, false);
-                    px += bw + 3;
-                }
-                if (sell > 0f && px + 26 < rx + cardW) {
-                    String st = tr("Прд ", "Sell ") + trimNum(sell) + curSym;
-                    int sw = Math.min(rx + cardW - px - 3, font.width(st) + 6);
-                    NanoVgEngine.nvgFillRoundedSolid(g, px, py, sw, 13, 3.0f, 0x44F59E0B);
-                    g.drawString(font, trimWidth(font, st, sw - 4), px + 3, py + 3, GOLD, false);
-                }
-
-                int hy1 = Math.max(listY, ry), hy2 = Math.min(listY + listH, ry + cardH);
-                if (hy2 > hy1) {
-                    nonUiHits.add(new HitRect(rx, hy1, cardW, hy2 - hy1, "act:list_sel:" + i,
-                            tr("Клик — настроить товар #" + (i + 1), "Click to edit offer #" + (i + 1))));
-                }
-            }
-        }
-        g.disableScissor();
-
-        int totalH = totalRows * (cardH + gap) + 4;
-        listPreviewMaxScroll = Math.max(0, totalH - listH);
-        listPreviewScroll = Math.max(0, Math.min(listPreviewScroll, listPreviewMaxScroll));
-        drawScrollbar(g, x + w - 7, listY, listH, listPreviewScroll, listPreviewMaxScroll, listH);
-
-        String tip = tr("Открытие в скрипте: open shop \"" + fe.id + "\" to player",
-                "Open in script: open shop \"" + fe.id + "\" to player");
-        g.drawString(font, trimWidth(font, tip, w - 12), x + 6, y + h - 13, 0xFF6B7C97, false);
-    }
-
     private static ItemStack resolvePreviewStack(String rawItemId) {
         if (rawItemId == null || rawItemId.isBlank()) return ItemStack.EMPTY;
         String s = rawItemId.strip().toLowerCase(Locale.ROOT);
@@ -4253,9 +3994,7 @@ public final class StudioUniversalEditor {
         return "text".equals(key) || "lines".equals(key) || "distance_text".equals(key)
                 || "named".equals(key) || "name".equals(key) || "lore".equals(key)
                 || "greeting".equals(key) || "farewell".equals(key)
-                || "title".equals(key) || "currency_name".equals(key)
-                || "e_name".equals(key) || "e_lore".equals(key)
-                || "o_name".equals(key) || "o_lore".equals(key);
+                || "e_name".equals(key) || "e_lore".equals(key);
     }
 
     private static String defaultTextKeyFor(FeatureKind kind) {
@@ -4264,7 +4003,6 @@ public final class StudioUniversalEditor {
             case NPC -> "named";
             case REGION -> "greeting";
             case LOOT -> "e_name";
-            case SHOP -> "title";
             case ENTITY, BLOCK, ITEM -> "name";
             default -> "text";
         };
@@ -4656,21 +4394,6 @@ public final class StudioUniversalEditor {
             acSelectedIdx = 0;
             return;
         }
-        if ("currency".equals(key)) {
-            for (String p : new String[]{"{coins::%player%}", "{balance::%player%}", "{money::%player%}", "minecraft:emerald", "minecraft:gold_ingot", "minecraft:diamond"}) {
-                if (q.isEmpty() || p.toLowerCase(Locale.ROOT).contains(q)) {
-                    out.add(new ClientResourceCatalog.Entry(p, p.startsWith("{") ? "var" : "item", ClientResourceCatalog.Kind.ALL));
-                }
-            }
-            if (out.size() < 8) {
-                for (ClientResourceCatalog.Entry ie : ClientResourceCatalog.suggest(value, ClientResourceCatalog.Kind.ITEM, 8 - out.size())) {
-                    out.add(ie);
-                }
-            }
-            acItems = out;
-            acSelectedIdx = 0;
-            return;
-        }
 
         // 3. Ресурсы из ClientResourceCatalog
         ClientResourceCatalog.Kind kind = switch (key) {
@@ -4681,7 +4404,7 @@ public final class StudioUniversalEditor {
             case "font" -> ClientResourceCatalog.Kind.FONT;
             case "icon" -> ClientResourceCatalog.Kind.WAYPOINT_ICON;
             case "music" -> ClientResourceCatalog.Kind.SOUND;
-            case "return_item", "result", "e_item", "o_item",
+            case "return_item", "result", "e_item",
                     "slot_0", "slot_1", "slot_2", "slot_3", "slot_4", "slot_5", "slot_6", "slot_7", "slot_8" -> ClientResourceCatalog.Kind.ITEM;
             case "spawn_entity" -> ClientResourceCatalog.Kind.GEO_OR_ENTITY;
             case "hold_player_animation", "release_player_animation" -> ClientResourceCatalog.Kind.ANIMATION;
@@ -5059,18 +4782,12 @@ public final class StudioUniversalEditor {
                     return true;
                 }
                 case "act:list_add" -> {
-                    if (cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.SHOP)) {
+                    if (cur != null && cur.kind == FeatureKind.LOOT) {
                         pushNonUiUndo(cur);
                         LinkedHashMap<String, String> row = new LinkedHashMap<>();
-                        if (cur.kind == FeatureKind.LOOT) {
-                            row.put("item", "minecraft:emerald"); row.put("count", "1..3");
-                            row.put("weight", "15"); row.put("chance", "1.0");
-                            row.put("name", ""); row.put("lore", "");
-                        } else {
-                            row.put("item", "minecraft:apple"); row.put("count", "1");
-                            row.put("price", "25"); row.put("sell", "10");
-                            row.put("name", ""); row.put("lore", ""); row.put("permission", "");
-                        }
+                        row.put("item", "minecraft:emerald"); row.put("count", "1..3");
+                        row.put("weight", "15"); row.put("chance", "1.0");
+                        row.put("name", ""); row.put("lore", "");
                         cur.listItems.add(row);
                         activeListItemIdx = cur.listItems.size() - 1;
                         syncActiveListItemToProps(cur);
@@ -5079,7 +4796,7 @@ public final class StudioUniversalEditor {
                     return true;
                 }
                 case "act:list_dup" -> {
-                    if (cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.SHOP) && !cur.listItems.isEmpty()) {
+                    if (cur != null && cur.kind == FeatureKind.LOOT && !cur.listItems.isEmpty()) {
                         clampActiveListItem(cur);
                         pushNonUiUndo(cur);
                         cur.listItems.add(activeListItemIdx + 1, new LinkedHashMap<>(cur.listItems.get(activeListItemIdx)));
@@ -5090,7 +4807,7 @@ public final class StudioUniversalEditor {
                     return true;
                 }
                 case "act:list_del" -> {
-                    if (cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.SHOP) && !cur.listItems.isEmpty()) {
+                    if (cur != null && cur.kind == FeatureKind.LOOT && !cur.listItems.isEmpty()) {
                         clampActiveListItem(cur);
                         pushNonUiUndo(cur);
                         cur.listItems.remove(activeListItemIdx);
@@ -5115,7 +4832,7 @@ public final class StudioUniversalEditor {
                         }
                         return true;
                     }
-                    if (id.startsWith("act:list_sel:") && cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.SHOP)) {
+                    if (id.startsWith("act:list_sel:") && cur != null && cur.kind == FeatureKind.LOOT) {
                         int idx = parseIntSafe(id.substring("act:list_sel:".length()), 0);
                         if (idx >= 0 && idx < cur.listItems.size()) {
                             activeListItemIdx = idx;
@@ -5275,7 +4992,7 @@ public final class StudioUniversalEditor {
             propScroll = Math.max(0, Math.min(propMaxScroll, propScroll + (int) (-delta * 26)));
             return true;
         }
-        if (cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.SHOP)
+        if (cur != null && cur.kind == FeatureKind.LOOT
                 && mx >= pvBoxX && mx < pvBoxX + pvBoxW && my >= pvBoxY && my < pvBoxY + pvBoxH) {
             listPreviewScroll = Math.max(0, Math.min(listPreviewMaxScroll, listPreviewScroll + (int) (-delta * 24)));
             return true;
@@ -5593,7 +5310,6 @@ public final class StudioUniversalEditor {
             case ITEM -> ITEM_PROPS;
             case RECIPE -> RECIPE_PROPS;
             case LOOT -> LOOT_PROPS;
-            case SHOP -> SHOP_PROPS;
             default -> List.of();
         };
     }

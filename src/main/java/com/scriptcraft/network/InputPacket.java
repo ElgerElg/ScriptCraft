@@ -63,11 +63,7 @@ public record InputPacket(byte kind, String name) {
             } else if (packet.kind == RIGHT_CLICK && InputSync.watchesMenu(InputSync.RIGHT_CLICK_TOKEN)) {
                 com.scriptcraft.event.ServerEvents.handleClientRightClick(player, packet.name);
             } else if (packet.kind == FUNC && InputSync.mayRunScreenFunc(player, packet.name)) {
-                if (packet.name.startsWith("__sc_shop:")) {
-                    com.scriptcraft.world.ShopManager.handleAction(player, packet.name);
-                } else {
-                    ScriptLoader.runScreenFunction(player, packet.name);
-                }
+                ScriptLoader.runScreenFunction(player, packet.name);
             }
         });
         ctx.get().setPacketHandled(true);

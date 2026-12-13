@@ -3,7 +3,6 @@ package com.scriptcraft.script.runtime;
 import com.scriptcraft.script.parser.RegionDefinition;
 import com.scriptcraft.world.LootTableManager;
 import com.scriptcraft.world.RegionManager;
-import com.scriptcraft.world.ShopManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -13,8 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Runtime-действия, условия и выражения для регионов ({@code define region}),
- * таблиц лута ({@code define loot}) и магазинов ({@code define shop}) (v1.4.3).
+ * Runtime-действия, условия и выражения для регионов ({@code define region})
+ * и таблиц лута ({@code define loot}) (v1.4.3).
  */
 public final class WorldContentActions {
 
@@ -84,17 +83,6 @@ public final class WorldContentActions {
             ResolvedPoint pt = resolvePoint(ctx, atTarget, atPlace, xExpr, yExpr, zExpr);
             if (pt != null && pt.level != null) {
                 LootTableManager.fillContainer(pt.level, BlockPos.containing(pt.x, pt.y, pt.z), id, clearFirst);
-            }
-        }
-    }
-
-    /** open shop "<shopId>" for <target> */
-    public record OpenShop(Target target, Expression shopIdExpr) implements Action {
-        @Override
-        public void execute(ExecutionContext ctx) {
-            String id = Expression.toText(shopIdExpr.evaluate(ctx)).strip();
-            for (ServerPlayer sp : target.resolve(ctx)) {
-                ShopManager.openShop(sp, id);
             }
         }
     }

@@ -196,7 +196,6 @@ public final class ServerEvents {
         com.scriptcraft.world.DynamicRecipeManager.apply(event.getServer(), ScriptLoader.getProgram().recipes());
         com.scriptcraft.world.RegionManager.apply(event.getServer(), ScriptLoader.getProgram().regions());
         com.scriptcraft.world.LootTableManager.apply(ScriptLoader.getProgram().loots());
-        com.scriptcraft.world.ShopManager.apply(ScriptLoader.getProgram().shops());
         ScriptLoader.onServerStarted(event.getServer());
     }
 
@@ -222,7 +221,6 @@ public final class ServerEvents {
         com.scriptcraft.world.DynamicRecipeManager.onServerStopped();
         com.scriptcraft.world.RegionManager.onServerStopped();
         com.scriptcraft.world.LootTableManager.clear();
-        com.scriptcraft.world.ShopManager.clear();
         com.scriptcraft.skin.SkinManager.onServerStopped();
         ResourceSync.onServerStopped();
         HudManager.onServerStopped();

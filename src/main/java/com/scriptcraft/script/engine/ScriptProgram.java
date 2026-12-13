@@ -49,11 +49,6 @@ public interface ScriptProgram {
         return java.util.List.of();
     }
 
-    /** Магазины из "define shop <id>:" (v1.4.3). */
-    default java.util.List<com.scriptcraft.script.parser.ShopDefinition> shops() {
-        return java.util.List.of();
-    }
-
     @Nullable
     default com.scriptcraft.script.parser.SkinDefinition skin(String id) {
         if (id == null || id.isBlank()) return null;

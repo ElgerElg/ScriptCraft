@@ -197,7 +197,6 @@ public final class StudioAutocomplete {
         TOP_STRUCTURES.add(new Spec("define recipe $0:", "define recipe <id>:", "DEF", COL_DEF, "кастомный рецепт верстака/печи/камнереза (горячий /sc reload!)", "define recipe craft shaped shapeless smelting stonecutting рецепт крафт"));
         TOP_STRUCTURES.add(new Spec("define region $0:", "define region <id>:", "DEF", COL_DEF, "защищённая зона/регион (cuboid/sphere/cylinder, флаги PvP/build/entry, 3D-камера)", "define region zone worldguard wg cuboid sphere cylinder flags регион зона"));
         TOP_STRUCTURES.add(new Spec("define loot $0:", "define loot <id>:", "DEF", COL_DEF, "таблица лута с весами, шансами и бросками (rolls)", "define loot table drop crate chest лут таблица дроп"));
-        TOP_STRUCTURES.add(new Spec("define shop $0:", "define shop <id>:", "DEF", COL_DEF, "интерактивный NanoVG-магазин покупки/продажи за переменную или предмет", "define shop store trader gui buy sell магазин торговец"));
         TOP_STRUCTURES.add(new Spec("tab $0", "tab <id>", "DEF", COL_DEF, "вкладка по умолчанию для файла", "tab creative_tab вкладка креатив"));
 
         // ==================== УПРАВЛЕНИЕ ПОТОКОМ ====================
@@ -454,14 +453,13 @@ public final class StudioAutocomplete {
         eff("set crosshair for player style tactical color #38BDF8 size 5 gap 3 dynamic", "set crosshair [for <цель>] [cross|dot|circle|tactical] [dynamic]", "кастомный динамический прицел", "set reset crosshair прицел");
         eff("reset crosshair for player", "reset crosshair [for <цель>]", "вернуть стандартный прицел", "reset clear crosshair");
 
-        // Регионы, Лут-таблицы и Магазины (v1.4.3)
+        // Регионы и Лут-таблицы (v1.4.3)
         eff("set flag \"$0\" of region \"spawn\" to false", "set flag \"<pvp|break|place|interact|damage|fall_damage|hunger|mob_spawn|explosions|item_drop|item_pickup|entry>\" of region \"<id>\" to true|false", "изменить флаг региона в рантайме", "set flag of region zone pvp break place build регион флаг");
         eff("show region boundaries for player", "show region boundaries [of \"<id>\"] [for <цель>]", "включить 3D-подсветку границ регионов", "show region zone boundaries borders 3d показать границы регионов");
         eff("hide region boundaries for player", "hide region boundaries [for <цель>]", "скрыть 3D-подсветку границ регионов", "hide region zone boundaries borders скрыть границы регионов");
         eff("give loot \"$0\" to player", "give loot \"<id>\" to <игрок> [rolls <N>]", "выдать игроку случайный дроп из define loot", "give loot table crate drop выдать лут");
         eff("drop loot \"$0\" at player", "drop loot \"<id>\" at <локация|цель> [rolls <N>]", "выбросить дроп из define loot в мир", "drop loot table crate выбросить лут");
         eff("fill chest at targeted block with loot \"$0\" clear", "fill chest at <лок|targeted block> with loot \"<id>\" [rolls <N>] [clear]", "заполнить сундук/контейнер предметами из define loot", "fill chest container with loot table сундук лут");
-        eff("open shop \"$0\" to player", "open shop \"<id>\" [to|for <игрок>] [page <N>]", "открыть NanoVG-магазин define shop", "open shop store gui открыть магазин");
 
         // ==================== УСЛОВИЯ (if ...:) ====================
         cond("{$0} is set", "{переменная} is set", "переменная задана", "is set not variable");

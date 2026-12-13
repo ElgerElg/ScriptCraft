@@ -81,11 +81,6 @@ final class SimpleProgram implements ScriptProgram {
     }
 
     @Override
-    public List<com.scriptcraft.script.parser.ShopDefinition> shops() {
-        return parsed.shops();
-    }
-
-    @Override
     public Set<String> commandNames() {
         return parsed.commands().keySet();
     }

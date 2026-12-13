@@ -95,7 +95,6 @@ public final class ScriptParser {
     private final Map<String, RecipeDefinition> recipes = new LinkedHashMap<>();
     private final Map<String, RegionDefinition> regions = new LinkedHashMap<>();
     private final Map<String, LootTableDefinition> loots = new LinkedHashMap<>();
-    private final Map<String, ShopDefinition> shops = new LinkedHashMap<>();
     private final List<PeriodHandler> periods = new ArrayList<>();
     private final Map<String, FunctionDefinition> functions = new LinkedHashMap<>();
     private final List<String> errors = new ArrayList<>();
@@ -124,7 +123,7 @@ public final class ScriptParser {
         }
         return new ParseResult(events, commands, List.copyOf(blocks.values()), List.copyOf(items.values()),
                 Map.copyOf(entities), Map.copyOf(tabs), Map.copyOf(skins), List.copyOf(recipes.values()),
-                List.copyOf(regions.values()), List.copyOf(loots.values()), List.copyOf(shops.values()),
+                List.copyOf(regions.values()), List.copyOf(loots.values()),
                 List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
     }
 
@@ -584,10 +583,6 @@ public final class ScriptParser {
         }
         if (lower.startsWith("define loot ")) {
             parseDefineLoot(headerLine, lower.substring(12).strip(), body);
-            return;
-        }
-        if (lower.startsWith("define shop ")) {
-            parseDefineShop(headerLine, lower.substring(12).strip(), body);
             return;
         }
 
@@ -4080,9 +4075,6 @@ public final class ScriptParser {
         }
         if (head.equals("fill") && (word(t, 1).equals("chest") || word(t, 1).equals("container") || word(t, 1).equals("block"))) {
             return parseFillChestLoot(t);
-        }
-        if (head.equals("open") && word(t, 1).equals("shop")) {
-            return parseOpenShop(t);
         }
         if (head.equals("vignette") || ((head.equals("set") || head.equals("show")) && word(t, 1).equals("vignette"))) {
             return parseVignette(t, false);
@@ -11016,72 +11008,6 @@ public final class ScriptParser {
         return new int[]{n, n};
     }
 
-    private void parseDefineShop(Line headerLine, String raw, List<Line> body) {
-        String id = raw.replace("\"", "").strip().toLowerCase(Locale.ROOT);
-        if (id.isEmpty() || !id.matches("[a-z0-9_.:-]{1,80}")) {
-            error(headerLine, "некорректный id магазина '" + raw + "'");
-            return;
-        }
-        if (shops.containsKey(id)) {
-            error(headerLine, "магазин '" + id + "' уже объявлен");
-            return;
-        }
-        String title = "&6" + id;
-        String currency = "{coins::%player%}";
-        String currencyName = "&e$";
-        List<ShopDefinition.Offer> offers = new ArrayList<>();
-        for (Line line : body) {
-            int cIdx = line.text().indexOf(':');
-            if (cIdx <= 0) {
-                error(line, "ожидается 'ключ: значение' в define shop");
-                continue;
-            }
-            String k = line.text().substring(0, cIdx).strip().toLowerCase(Locale.ROOT).replace('-', '_');
-            String v = line.text().substring(cIdx + 1).strip();
-            String unq = (v.length() >= 2 && v.startsWith("\"") && v.endsWith("\"") && !v.substring(1, v.length() - 1).contains("\""))
-                    ? v.substring(1, v.length() - 1) : v;
-            try {
-                if (k.equals("title") || k.equals("name")) {
-                    title = unq;
-                } else if (k.equals("currency")) {
-                    currency = unq;
-                } else if (k.equals("currency_name") || k.equals("symbol")) {
-                    currencyName = unq;
-                } else if (k.equals("item") || k.equals("offer") || k.equals("product")) {
-                    List<Token> ts = Tokenizer.tokenize(v);
-                    if (ts.isEmpty()) continue;
-                    String item = qualifyRecipeIngredient(currentNamespace, ts.get(0).value());
-                    int cnt = 1;
-                    double buy = 0.0, sell = 0.0;
-                    String name = "", lore = "", perm = "";
-                    int idx = 1;
-                    while (idx < ts.size()) {
-                        String opt = word(ts, idx);
-                        if ((opt.equals("count") || opt.equals("amount")) && idx + 1 < ts.size()) {
-                            cnt = Math.max(1, (int) Math.round(Double.parseDouble(ts.get(idx + 1).value()))); idx += 2;
-                        } else if ((opt.equals("price") || opt.equals("buy") || opt.equals("cost")) && idx + 1 < ts.size()) {
-                            buy = Double.parseDouble(ts.get(idx + 1).value()); idx += 2;
-                        } else if ((opt.equals("sell") || opt.equals("sell_price")) && idx + 1 < ts.size()) {
-                            sell = Double.parseDouble(ts.get(idx + 1).value()); idx += 2;
-                        } else if ((opt.equals("name") || opt.equals("named")) && idx + 1 < ts.size()) {
-                            name = ts.get(idx + 1).value(); idx += 2;
-                        } else if (opt.equals("lore") && idx + 1 < ts.size()) {
-                            lore = ts.get(idx + 1).value(); idx += 2;
-                        } else if ((opt.equals("permission") || opt.equals("perm")) && idx + 1 < ts.size()) {
-                            perm = ts.get(idx + 1).value(); idx += 2;
-                        } else {
-                            idx++;
-                        }
-                    }
-                    offers.add(new ShopDefinition.Offer(item, cnt, buy, sell, name, lore, perm));
-                }
-            } catch (Exception e) {
-                error(line, "ошибка в define shop: " + e.getMessage());
-            }
-        }
-        shops.put(id, new ShopDefinition(id, title, currency, currencyName, offers));
-    }
-
     private Action parseSetRegionFlag(List<Token> t) throws ParseException {
         // set flag "<flag>" of region "<id>" to true|false
         ExprParser.Parsed flagP = ExprParser.parseAtom(t, 2);
@@ -11158,19 +11084,6 @@ public final class ScriptParser {
         boolean clearFirst = word(t, idP.end()).equals("clear") || word(t, idP.end()).equals("replace");
         return new com.scriptcraft.script.runtime.WorldContentActions.FillChestLoot(
                 atTarget[0], atPlace[0], xyz[0], xyz[1], xyz[2], idP.expression(), clearFirst);
-    }
-
-    private Action parseOpenShop(List<Token> t) throws ParseException {
-        // open shop "<id>" [for|to <target>]
-        ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
-        int idx = idP.end();
-        Target target = new Target.Self();
-        if (word(t, idx).equals("for") || word(t, idx).equals("to")) {
-            TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
-            if (tp == null) throw new ParseException("нужно: open shop \"<id>\" for <игрок>");
-            target = tp.target();
-        }
-        return new com.scriptcraft.script.runtime.WorldContentActions.OpenShop(target, idP.expression());
     }
 
     private String qualifyRecipeIngredient(String ns, String raw) {

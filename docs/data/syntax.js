@@ -8379,20 +8379,20 @@ command /tpnear:
   {
     id: "studio-universal-editor", category: "commands",
     name: {
-      ru: "Универсальный Редактор Studio (12 фич), 3D-превью и свободная 3D-камера (v1.4.3)",
-      en: "Universal Studio Editor (12 Features), Live 3D Previews & Free 3D Camera (v1.4.3)"
+      ru: "Универсальный Редактор Studio (11 фич), 3D-превью и свободная 3D-камера (v1.4.3)",
+      en: "Universal Studio Editor (11 Features), Live 3D Previews & Free 3D Camera (v1.4.3)"
     },
     syntax: [
-      "❖ Editor  →  GUI | HUD | 3D | Waypoint | NPC | Region | Mob/Entity | Block | Item | Recipe | Loot | Shop",
+      "❖ Editor  →  GUI | HUD | 3D | Waypoint | NPC | Region | Mob/Entity | Block | Item | Recipe | Loot",
       "Feature Browser:  Collapsible Categories + Global Search + ★ Pinned Favorite Items"
     ],
     desc: {
-      ru: "Кнопка визуального конструктора в Studio называется **«❖ Редактор»** (`❖ Editor`) и объединяет **все 12 типов фич скрипта** с реальными интерактивными превью (**расширено в v1.4.3**):\n• **Однопанельное окно выбора фич с раскрываемыми категориями:** каждая категория (`GUI`, `HUD`, `3D`, `Waypoints`, `NPC`, `Регионы`, `Мобы`, `Блоки`, `Предметы`, `Крафты`, `Лут-таблицы`, `Магазины`) раскрывается/сворачивается кликом (`▾`/`▸`) и имеет кнопку `[+]` для создания; сквозной поиск ищет сразу по **всем** категориям; **★ Избранное** закрепляется сверху по **конкретным фичам** и сохраняется на клиенте (`client-ui.properties`).\n• **Новые визуальные редакторы в v1.4.3:**\n  – **Регионы (`define region`):** 3D-каркас `cuboid` / `sphere` / `cylinder`, цвет границ через палитру NanoVG, выпадающие Select-флаги защиты и главная кнопка **«🎥 Выделить в мире (3D-камера)»** — отцепляет свободную 3D-камеру от игрока (без команд и палок!), чтобы облететь территорию, кликнуть ЛКМ/ПКМ по углам и вернуться сразу в редактор.\n  – **Крафты (`define recipe`):** интерактивный верстак 3×3 / Печь / Камнерез с реальными иконками предметов (ЛКМ по слоту — выбор с автодополнением, ПКМ — очистить).\n  – **Лут-таблицы (`define loot`):** визуальные карточки дропов с реальными иконками, кнопками `+ Дроп` / `Дубл.` / `✕` и живым расчётом итогового **% шанса** каждого предмета.\n  – **Магазины (`define shop`):** 2-колоночная NanoVG-сетка карточек товаров с иконками, бейджами цены покупки/продажи и удобным редактором валюты.\n• **Реальные 3D и WYSIWYG превью остальных редакторов:** NPC (`GuiEntityRenderer` со скином), Мобы (`GeckoLib` + клипы + 3D-хитбокс), Блоки/Предметы (`Geo`/Minecraft `.json` + анимации + хитбокс), Метки (`1-в-1` превью + `beam_color` + `near_fade` + слайдер дистанции).\n• **Палитра NanoVG, плавные UI-анимации, Select-меню и автодополнение ресурсов везде** + универсальный тумблер `⛶ На весь экран (fullscreen)` для всех GUI/HUD-элементов.",
-      en: "The visual builder button in Studio is **“❖ Editor”** and unifies **all 12 script feature types** with live interactive previews (**expanded in v1.4.3**):\n• **Single-Pane Collapsible Feature Browser:** every category (`GUI`, `HUD`, `3D`, `Waypoints`, `NPCs`, `Regions`, `Mobs`, `Blocks`, `Items`, `Recipes`, `Loot Tables`, `Shops`) expands/collapses (`▾`/`▸`) with a `[+]` create button; global search filters across **all** categories; **★ Favorites** pins **individual features** at the very top and persists on the client (`client-ui.properties`).\n• **New Visual Editors in v1.4.3:**\n  – **Regions (`define region`):** live 3D `cuboid` / `sphere` / `cylinder` wireframe, NanoVG color picker for border tint, dropdown protection flags, and the **“🎥 Pick in World (3D Cam)”** button — detaches a free-flying 3D camera from your player (no commands or wands!), letting you fly around, LMB/RMB corners, press Enter, and land straight back in the editor.\n  – **Recipes (`define recipe`):** interactive 3x3 Crafting Table / Furnace / Stonecutter bench with real item icons (LMB slot to set item with autocomplete, RMB to clear).\n  – **Loot Tables (`define loot`):** visual drop cards with real item icons, `+ Drop` / `Dup` / `✕` buttons, and live effective **% drop probability** bars.\n  – **Shops (`define shop`):** 2-column NanoVG storefront card grid with item icons, buy/sell price pills, and currency presets.\n• **Live 3D & WYSIWYG Previews Across Existing Editors:** NPCs (`GuiEntityRenderer` with real skins), Mobs (`GeckoLib` + clips + 3D hitbox), Blocks/Items (`Geo`/Minecraft `.json` + animations + hitbox), Waypoints (1-to-1 preview + `beam_color` + `near_fade` + distance slider).\n• **NanoVG Color Picker, Smooth UI Animations, Select Menus & Tab Autocomplete Everywhere** plus universal `⛶ Fullscreen` toggle for every GUI/HUD element."
+      ru: "Кнопка визуального конструктора в Studio называется **«❖ Редактор»** (`❖ Editor`) и объединяет **все 11 типов фич скрипта** с реальными интерактивными превью (**расширено в v1.4.3**):\n• **Однопанельное окно выбора фич с раскрываемыми категориями:** каждая категория (`GUI`, `HUD`, `3D`, `Waypoints`, `NPC`, `Регионы`, `Мобы`, `Блоки`, `Предметы`, `Крафты`, `Лут-таблицы`) раскрывается/сворачивается кликом (`▾`/`▸`) и имеет кнопку `[+]` для создания; сквозной поиск ищет сразу по **всем** категориям; **★ Избранное** закрепляется сверху по **конкретным фичам** и сохраняется на клиенте (`client-ui.properties`).\n• **Новые визуальные редакторы в v1.4.3:**\n  – **Регионы (`define region`):** 3D-каркас `cuboid` / `sphere` / `cylinder`, цвет границ через палитру NanoVG, выпадающие Select-флаги защиты и главная кнопка **«🎥 Выделить в мире (3D-камера)»** — отцепляет свободную 3D-камеру от игрока (без команд и палок!), чтобы облететь территорию, кликнуть ЛКМ/ПКМ по углам и вернуться сразу в редактор.\n  – **Крафты (`define recipe`):** интерактивный верстак 3×3 / Печь / Камнерез с реальными иконками предметов (ЛКМ по слоту — выбор с автодополнением, ПКМ — очистить).\n  – **Лут-таблицы (`define loot`):** визуальные карточки дропов с реальными иконками, кнопками `+ Дроп` / `Дубл.` / `✕` и живым расчётом итогового **% шанса** каждого предмета.\n• **Реальные 3D и WYSIWYG превью остальных редакторов:** NPC (`GuiEntityRenderer` со скином), Мобы (`GeckoLib` + клипы + 3D-хитбокс), Блоки/Предметы (`Geo`/Minecraft `.json` + анимации + хитбокс), Метки (`1-в-1` превью + `beam_color` + `near_fade` + слайдер дистанции).\n• **Палитра NanoVG, плавные UI-анимации, Select-меню и автодополнение ресурсов везде** + универсальный тумблер `⛶ На весь экран (fullscreen)` для всех GUI/HUD-элементов.",
+      en: "The visual builder button in Studio is **“❖ Editor”** and unifies **all 11 script feature types** with live interactive previews (**expanded in v1.4.3**):\n• **Single-Pane Collapsible Feature Browser:** every category (`GUI`, `HUD`, `3D`, `Waypoints`, `NPCs`, `Regions`, `Mobs`, `Blocks`, `Items`, `Recipes`, `Loot Tables`) expands/collapses (`▾`/`▸`) with a `[+]` create button; global search filters across **all** categories; **★ Favorites** pins **individual features** at the very top and persists on the client (`client-ui.properties`).\n• **New Visual Editors in v1.4.3:**\n  – **Regions (`define region`):** live 3D `cuboid` / `sphere` / `cylinder` wireframe, NanoVG color picker for border tint, dropdown protection flags, and the **“🎥 Pick in World (3D Cam)”** button — detaches a free-flying 3D camera from your player (no commands or wands!), letting you fly around, LMB/RMB corners, press Enter, and land straight back in the editor.\n  – **Recipes (`define recipe`):** interactive 3x3 Crafting Table / Furnace / Stonecutter bench with real item icons (LMB slot to set item with autocomplete, RMB to clear).\n  – **Loot Tables (`define loot`):** visual drop cards with real item icons, `+ Drop` / `Dup` / `✕` buttons, and live effective **% drop probability** bars.\n• **Live 3D & WYSIWYG Previews Across Existing Editors:** NPCs (`GuiEntityRenderer` with real skins), Mobs (`GeckoLib` + clips + 3D hitbox), Blocks/Items (`Geo`/Minecraft `.json` + animations + hitbox), Waypoints (1-to-1 preview + `beam_color` + `near_fade` + distance slider).\n• **NanoVG Color Picker, Smooth UI Animations, Select Menus & Tab Autocomplete Everywhere** plus universal `⛶ Fullscreen` toggle for every GUI/HUD element."
     },
     example: {
       ru: `# Откройте любой .sc скрипт в Studio (F3 + \`) и нажмите «❖ Редактор»
-# Выбирайте или создавайте GUI, HUD, 3D-экраны, Регионы (с 3D-камерой!), Крафты, Лут, Магазины, Метки, NPC, Мобов, Блоки и Предметы.
+# Выбирайте или создавайте GUI, HUD, 3D-экраны, Регионы (с 3D-камерой!), Крафты, Лут, Метки, NPC, Мобов, Блоки и Предметы.
 define region safe_hub:
 	name: "&bГлавный Хаб"
 	world: "minecraft:overworld"
@@ -8404,7 +8404,7 @@ define region safe_hub:
 	break: false
 	place: false`,
       en: `# Open any .sc script in Studio (F3 + \`) and click "❖ Editor"
-# Pick or create GUI, HUD, 3D Screens, Regions (with 3D Free-Cam!), Recipes, Loot, Shops, Waypoints, NPCs, Mobs, Blocks, and Items.
+# Pick or create GUI, HUD, 3D Screens, Regions (with 3D Free-Cam!), Recipes, Loot, Waypoints, NPCs, Mobs, Blocks, and Items.
 define region safe_hub:
 	name: "&bMain Hub"
 	world: "minecraft:overworld"
@@ -8416,7 +8416,7 @@ define region safe_hub:
 	break: false
 	place: false`
     },
-    since: "1.4.3", related: ["cmd-journal", "struct-define-region", "struct-define-loot", "struct-define-shop", "studio-variables-manager"]
+    since: "1.4.3", related: ["cmd-journal", "struct-define-region", "struct-define-loot", "studio-variables-manager"]
   },
   {
     id: "struct-define-region", category: "structures",
@@ -8693,45 +8693,7 @@ command /fillbox:
 	fill chest at targeted block with loot "supply_crate" clear
 	send "&eTarget chest filled with random loot!" to player`
     },
-    since: "1.4.3", related: ["studio-universal-editor", "struct-define-shop", "struct-define-recipe"]
-  },
-  {
-    id: "struct-define-shop", category: "structures",
-    name: {
-      ru: "Интерактивные NanoVG-магазины и визуальный редактор (define shop)",
-      en: "Interactive NanoVG Shops & Visual Storefront Editor (define shop)"
-    },
-    syntax: [
-      "define shop <id>:\n\ttitle: \"<GUI title>\"\n\tcurrency: \"{coins::%player%}\" | \"minecraft:emerald\"\n\tcurrency_name: \"&e$\"\n\titem: <item_id> [count <N>] [price <buy>] [sell <sell>] [name \"...\"] [lore \"...\"] [permission \"<node>\"]",
-      "open shop \"<id>\" [to|for <player>] [page <N>]"
-    ],
-    desc: {
-      ru: "Создаёт готовый **интерактивный NanoVG-магазин с пагинацией, балансом, покупкой и продажей** всего за несколько строк (**v1.4.3**):\n• **Любая валюта:** переменная экономики (`{coins::%player%}`, `{balance::%uuid%}`) ИЛИ физический предмет в инвентаре (`minecraft:emerald`, `my_mod:coin`).\n• **Покупка, продажа и права:** каждый товар поддерживает `price` (цена покупки), `sell` (цена скупки/продажи), кастомные `name` / `lore` и проверку `permission` (LuckPerms / OP).\n• **Визуальный редактор в Studio (`❖ Редактор` → `SHOP`):** 2-колоночный превью витрины с реальными иконками, бейджами покупки/продажи, автодополнением предметов и валют и кнопками `+ Товар` / `Дубл.` / `✕`.",
-      en: "Creates a ready-to-use **paginated interactive NanoVG Shop GUI with live balance, buying, and selling** in just a few lines (**v1.4.3**):\n• **Flexible Currency:** use either an economy variable (`{coins::%player%}`, `{balance::%uuid%}`) OR a physical inventory item (`minecraft:emerald`, `my_mod:coin`).\n• **Buy, Sell & Permissions:** every offer supports `price` (buy cost), `sell` (sell payout), custom `name` / `lore`, and `permission` gating (LuckPerms / OP).\n• **Visual Shop Editor in Studio (`❖ Editor` → `SHOP`):** 2-column storefront card preview with real item icons, buy/sell pills, item & currency autocomplete, and `+ Offer` / `Dup` / `✕` controls."
-    },
-    example: {
-      ru: `define shop market:
-	title: "&6Торговец Припасами"
-	currency: "{coins::%player%}"
-	currency_name: "&e$"
-	item: minecraft:cooked_beef count 8 price 25 sell 10 lore "&7Сытный рацион"
-	item: minecraft:golden_apple count 1 price 150 sell 60 name "&eБоевое яблоко"
-	item: minecraft:diamond_sword count 1 price 500 permission "shop.vip" name "&bКлинок Гвардии"
-
-command /shop:
-	open shop "market" to player`,
-      en: `define shop market:
-	title: "&6Supply Trader"
-	currency: "{coins::%player%}"
-	currency_name: "&e$"
-	item: minecraft:cooked_beef count 8 price 25 sell 10 lore "&7Hearty ration"
-	item: minecraft:golden_apple count 1 price 150 sell 60 name "&eCombat Apple"
-	item: minecraft:diamond_sword count 1 price 500 permission "shop.vip" name "&bGuard Blade"
-
-command /shop:
-	open shop "market" to player`
-    },
-    since: "1.4.3", related: ["studio-universal-editor", "struct-define-loot", "studio-variables-manager"]
+    since: "1.4.3", related: ["studio-universal-editor", "struct-define-recipe", "struct-define-region"]
   },
   {
     id: "studio-variables-manager", category: "commands",
