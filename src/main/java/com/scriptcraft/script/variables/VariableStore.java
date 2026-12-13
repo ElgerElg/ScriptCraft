@@ -194,6 +194,209 @@ public final class VariableStore {
         return PERSISTENT.size() + TEMPORARY.size();
     }
 
+    // ------------------------------------------------------------------ Live Studio Inspector API (v1.4.3)
+
+    public record VarEntry(String name, String type, String value, boolean temporary) {
+    }
+
+    public record BackupEntry(String filename, long sizeBytes, int entryCount) {
+    }
+
+    public static int persistentSize() {
+        return PERSISTENT.size();
+    }
+
+    public static int temporarySize() {
+        return TEMPORARY.size();
+    }
+
+    /** Снимок всех постоянных и временных переменных из RAM (отсортирован по ключу). */
+    public static List<VarEntry> snapshot() {
+        List<VarEntry> out = new ArrayList<>(PERSISTENT.size() + TEMPORARY.size());
+        for (Map.Entry<String, Object> e : new TreeMap<>(PERSISTENT).entrySet()) {
+            out.add(toEntry(e.getKey(), e.getValue(), false));
+        }
+        for (Map.Entry<String, Object> e : new TreeMap<>(TEMPORARY).entrySet()) {
+            out.add(toEntry(e.getKey(), e.getValue(), true));
+        }
+        out.sort(Comparator.comparing(VarEntry::name, String.CASE_INSENSITIVE_ORDER));
+        return out;
+    }
+
+    private static VarEntry toEntry(String name, Object val, boolean temp) {
+        if (val instanceof Boolean b) {
+            return new VarEntry(name, "boolean", Boolean.toString(b), temp);
+        }
+        if (val instanceof Number n) {
+            double d = n.doubleValue();
+            String s = (Math.floor(d) == d && Math.abs(d) < 1e15)
+                    ? Long.toString((long) d)
+                    : Double.toString(d);
+            return new VarEntry(name, "number", s, temp);
+        }
+        return new VarEntry(name, "string", val == null ? "" : String.valueOf(val), temp);
+    }
+
+    /** Устанавливает переменную с явным типом (string | number | boolean) и мгновенно обновляет HUD/3D-экраны. */
+    public static void setTyped(String rawName, String rawType, String rawValue) {
+        if (rawName == null || rawName.isBlank()) return;
+        String name = rawName.strip();
+        String type = rawType == null ? "string" : rawType.strip().toLowerCase(java.util.Locale.ROOT);
+        String val = rawValue == null ? "" : rawValue;
+        Object parsed;
+        switch (type) {
+            case "boolean", "bool" -> parsed = "true".equalsIgnoreCase(val.strip()) || "1".equals(val.strip());
+            case "number", "num", "double", "int", "integer" -> {
+                try {
+                    parsed = Double.parseDouble(val.strip().replace(',', '.'));
+                } catch (NumberFormatException e) {
+                    parsed = 0.0;
+                }
+            }
+            default -> parsed = val;
+        }
+        set(name, parsed);
+    }
+
+    /** Переименовывает ключ в RAM (сохраняя значение и уведомляя HUD/3D-экраны). */
+    public static boolean rename(String oldName, String newName) {
+        if (oldName == null || newName == null || oldName.isBlank() || newName.isBlank() || oldName.equals(newName)) {
+            return false;
+        }
+        Object cur = get(oldName);
+        if (cur == null) return false;
+        delete(oldName);
+        set(newName.strip(), cur);
+        return true;
+    }
+
+    /** Удаляет всю ветку переменных: сам ключ {@code prefix} и все ключи, начинающиеся с {@code prefix::}. */
+    public static int deleteSubtree(String prefix) {
+        if (prefix == null || prefix.isBlank()) return 0;
+        String clean = prefix.endsWith("::") ? prefix.substring(0, prefix.length() - 2) : prefix;
+        String head = clean + "::";
+        List<String> toDelete = new ArrayList<>();
+        for (String k : PERSISTENT.keySet()) {
+            if (k.equals(clean) || k.startsWith(head)) toDelete.add(k);
+        }
+        for (String k : TEMPORARY.keySet()) {
+            if (k.equals(clean) || k.startsWith(head)) toDelete.add(k);
+        }
+        for (String k : toDelete) {
+            delete(k);
+        }
+        return toDelete.size();
+    }
+
+    /** Список резервных копий variables-*.json (от новых к старым). */
+    public static List<BackupEntry> listBackups() {
+        Path dir = file != null ? file.getParent() : ModPaths.variables();
+        if (dir == null || !Files.isDirectory(dir)) return List.of();
+        List<BackupEntry> out = new ArrayList<>();
+        try (Stream<Path> list = Files.list(dir)) {
+            List<Path> files = list.filter(p -> {
+                String n = p.getFileName().toString();
+                return n.startsWith("variables-") && n.endsWith(".json");
+            }).sorted(Comparator.comparing((Path p) -> p.getFileName().toString()).reversed()).toList();
+            for (Path p : files) {
+                long sz = 0L;
+                int cnt = 0;
+                try {
+                    sz = Files.size(p);
+                    try (Reader r = Files.newBufferedReader(p, StandardCharsets.UTF_8)) {
+                        JsonElement el = JsonParser.parseReader(r);
+                        if (el != null && el.isJsonObject()) cnt = el.getAsJsonObject().size();
+                    }
+                } catch (Exception ignored) {
+                }
+                out.add(new BackupEntry(p.getFileName().toString(), sz, cnt));
+            }
+        } catch (IOException ignored) {
+        }
+        return out;
+    }
+
+    /** Создаёт ручную резервную копию текущих переменных прямо сейчас. */
+    @Nullable
+    public static String createBackupNow() {
+        save();
+        Path target = file != null ? file : ModPaths.variables().resolve("variables.json");
+        if (!Files.isRegularFile(target)) return null;
+        String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+        String name = "variables-" + stamp + ".json";
+        try {
+            Files.createDirectories(target.getParent());
+            Files.copy(target, target.resolveSibling(name), StandardCopyOption.REPLACE_EXISTING);
+            return name;
+        } catch (IOException e) {
+            ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось создать бэкап переменных: {}", e.toString());
+            return null;
+        }
+    }
+
+    /** Откатывает постоянные переменные из указанного файла бэкапа в RAM и сразу сохраняет на диск. */
+    public static int restoreBackup(String filename) {
+        if (filename == null || !filename.matches("variables-[A-Za-z0-9_-]+\\.json")) return -1;
+        Path dir = file != null ? file.getParent() : ModPaths.variables();
+        if (dir == null) return -1;
+        Path src = dir.resolve(filename).normalize();
+        if (!src.startsWith(dir.normalize()) || !Files.isRegularFile(src)) return -1;
+        createBackupNow();
+        try (Reader reader = Files.newBufferedReader(src, StandardCharsets.UTF_8)) {
+            JsonElement root = JsonParser.parseReader(reader);
+            if (root == null || !root.isJsonObject()) return -1;
+            java.util.Set<String> touched = new java.util.HashSet<>(PERSISTENT.keySet());
+            PERSISTENT.clear();
+            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject().entrySet()) {
+                Object val = fromJson(e.getValue());
+                if (val == null || isTemporary(e.getKey())) continue;
+                PERSISTENT.put(e.getKey(), val);
+                touched.add(e.getKey());
+            }
+            dirty = true;
+            save();
+            for (String k : touched) {
+                HudManager.onVariable(k);
+                com.scriptcraft.screen.WorldScreenManager.onVariable(k);
+            }
+            return PERSISTENT.size();
+        } catch (Exception e) {
+            ScriptCraft.LOGGER.warn("[ScriptCraft] Ошибка восстановления бэкапа '{}': {}", filename, e.toString());
+            return -1;
+        }
+    }
+
+    /**
+     * Перечитывает постоянные переменные с диска в RAM (вызывается при сохранении variables.json в Studio
+     * в режиме сырого JSON, чтобы автосохранение не затёрло ручные правки!).
+     */
+    public static int reloadPersistentFromDisk() {
+        Path target = file != null ? file : ModPaths.variables().resolve("variables.json");
+        if (!Files.isRegularFile(target)) return 0;
+        try (Reader reader = Files.newBufferedReader(target, StandardCharsets.UTF_8)) {
+            JsonElement root = JsonParser.parseReader(reader);
+            if (root == null || !root.isJsonObject()) return -1;
+            java.util.Set<String> touched = new java.util.HashSet<>(PERSISTENT.keySet());
+            PERSISTENT.clear();
+            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject().entrySet()) {
+                Object val = fromJson(e.getValue());
+                if (val == null || isTemporary(e.getKey())) continue;
+                PERSISTENT.put(e.getKey(), val);
+                touched.add(e.getKey());
+            }
+            dirty = false;
+            for (String k : touched) {
+                HudManager.onVariable(k);
+                com.scriptcraft.screen.WorldScreenManager.onVariable(k);
+            }
+            ScriptCraft.LOGGER.info("[ScriptCraft] Переменные перечитаны с диска в RAM: {}", PERSISTENT.size());
+            return PERSISTENT.size();
+        } catch (Exception e) {
+            ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось перечитать variables.json: {}", e.toString());
+            return -1;
+        }
+    }
+
     // ------------------------------------------------------------------ жизненный цикл
 
     /** Старт сервера: очищаем всё, делаем резервную копию и читаем общий файл переменных. */

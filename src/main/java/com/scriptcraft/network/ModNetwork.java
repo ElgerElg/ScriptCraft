@@ -41,7 +41,8 @@ public final class ModNetwork {
     // 30: v1.3.2 (режим голограммы и вращения 3D-экранов WorldScreenEntry hologramMode + spinSpeed).
     // 31: v1.3.3 (OpenVanillaMenuPacket для открытия ванильных меню из кастомных GUI + события замены ванильных меню/TAB).
     // 32: v1.3.9 (ResourceStatusPacket для событий и expression-ов скачивания и перезагрузки ресурсов).
-    private static final String PROTOCOL_VERSION = "32";
+    // 33: v1.4.3 (VariablesStudioPacket для живого менеджера переменных RAM + RegionSyncPacket для 3D-границ регионов).
+    private static final String PROTOCOL_VERSION = "33";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -310,6 +311,21 @@ public final class ModNetwork {
                 .encoder(ResourceStatusPacket::encode)
                 .decoder(ResourceStatusPacket::decode)
                 .consumerMainThread(ResourceStatusPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(VariablesStudioPacket.Request.class, id++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(VariablesStudioPacket.Request::encode)
+                .decoder(VariablesStudioPacket.Request::decode)
+                .consumerMainThread(VariablesStudioPacket.Request::handle)
+                .add();
+        CHANNEL.messageBuilder(VariablesStudioPacket.Response.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(VariablesStudioPacket.Response::encode)
+                .decoder(VariablesStudioPacket.Response::decode)
+                .consumerMainThread(VariablesStudioPacket.Response::handle)
+                .add();
+        CHANNEL.messageBuilder(RegionSyncPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(RegionSyncPacket::encode)
+                .decoder(RegionSyncPacket::decode)
+                .consumerMainThread(RegionSyncPacket::handle)
                 .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром

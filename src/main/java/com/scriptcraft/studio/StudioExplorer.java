@@ -1650,6 +1650,12 @@ public final class StudioExplorer {
                     if (path.equals("config.toml")) {
                         ScriptCraftConfig.reloadFromDisk();
                         StudioRooms.onConfigChange(server);
+                    } else if (path.equalsIgnoreCase("variables/variables.json")) {
+                        int reloaded = com.scriptcraft.script.variables.VariableStore.reloadPersistentFromDisk();
+                        if (reloaded >= 0) {
+                            com.scriptcraft.network.VariablesStudioPacket.sendSnapshot(player,
+                                    "RAM synced (" + reloaded + ")");
+                        }
                     } else if (path.startsWith("scripts/") && path.endsWith(".sc")) {
                         String scriptName = path.substring("scripts/".length());
                         if (!ScriptPaths.isDisabled(scriptName)) {

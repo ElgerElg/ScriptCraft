@@ -93,6 +93,9 @@ public final class ScriptParser {
     private final Map<String, TabDefinition> tabs = new LinkedHashMap<>();
     private final Map<String, SkinDefinition> skins = new LinkedHashMap<>();
     private final Map<String, RecipeDefinition> recipes = new LinkedHashMap<>();
+    private final Map<String, RegionDefinition> regions = new LinkedHashMap<>();
+    private final Map<String, LootTableDefinition> loots = new LinkedHashMap<>();
+    private final Map<String, ShopDefinition> shops = new LinkedHashMap<>();
     private final List<PeriodHandler> periods = new ArrayList<>();
     private final Map<String, FunctionDefinition> functions = new LinkedHashMap<>();
     private final List<String> errors = new ArrayList<>();
@@ -121,6 +124,7 @@ public final class ScriptParser {
         }
         return new ParseResult(events, commands, List.copyOf(blocks.values()), List.copyOf(items.values()),
                 Map.copyOf(entities), Map.copyOf(tabs), Map.copyOf(skins), List.copyOf(recipes.values()),
+                List.copyOf(regions.values()), List.copyOf(loots.values()), List.copyOf(shops.values()),
                 List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
     }
 
@@ -330,6 +334,21 @@ public final class ScriptParser {
                     || rest.equals("attack npc") || rest.startsWith("attack npc ")
                     || rest.equals("hit npc") || rest.startsWith("hit npc ")) {
                 parseKeyed(headerLine, ScriptEvent.NPC_ATTACK, npcEventFilter(headerLine, rawRest), body);
+                return;
+            }
+            if (rest.equals("enter region") || rest.startsWith("enter region ")
+                    || rest.equals("region enter") || rest.startsWith("region enter ")
+                    || rest.equals("player enter region") || rest.startsWith("player enter region ")
+                    || rest.equals("enter zone") || rest.startsWith("enter zone ")) {
+                parseKeyed(headerLine, ScriptEvent.REGION_ENTER, regionEventFilter(rawRest), body);
+                return;
+            }
+            if (rest.equals("leave region") || rest.startsWith("leave region ")
+                    || rest.equals("region leave") || rest.startsWith("region leave ")
+                    || rest.equals("player leave region") || rest.startsWith("player leave region ")
+                    || rest.equals("exit region") || rest.startsWith("exit region ")
+                    || rest.equals("leave zone") || rest.startsWith("leave zone ")) {
+                parseKeyed(headerLine, ScriptEvent.REGION_LEAVE, regionEventFilter(rawRest), body);
                 return;
             }
             if (rest.equals("tab complete") || rest.startsWith("tab complete ")
@@ -556,6 +575,19 @@ public final class ScriptParser {
 
         if (lower.startsWith("define recipe ")) {
             parseDefineRecipe(headerLine, lower.substring(14).strip(), body);
+            return;
+        }
+        if (lower.startsWith("define region ") || lower.startsWith("define zone ")) {
+            int pfx = lower.startsWith("define region ") ? 14 : 12;
+            parseDefineRegion(headerLine, lower.substring(pfx).strip(), body);
+            return;
+        }
+        if (lower.startsWith("define loot ")) {
+            parseDefineLoot(headerLine, lower.substring(12).strip(), body);
+            return;
+        }
+        if (lower.startsWith("define shop ")) {
+            parseDefineShop(headerLine, lower.substring(12).strip(), body);
             return;
         }
 
@@ -2206,6 +2238,20 @@ public final class ScriptParser {
                     }
                 }
             }
+            if ((w0.equals("region") || w0.equals("zone")) && i + 2 < t.size()) {
+                // region "<id>" allows|denies "<flag>"
+                ExprParser.Parsed regP = null;
+                try { regP = ExprParser.parseAtom(t, i + 1); } catch (ParseException ignored) {}
+                if (regP != null) {
+                    String verb = word(t, regP.end());
+                    if (verb.equals("allows") || verb.equals("allow") || verb.equals("denies") || verb.equals("deny")) {
+                        boolean expectAllow = verb.startsWith("allow");
+                        ExprParser.Parsed flgP = ExprParser.parseAtom(t, regP.end() + 1);
+                        return new ParsedCond(new com.scriptcraft.script.runtime.WorldContentActions.RegionFlagCheck(
+                                regP.expression(), flgP.expression(), expectAllow), flgP.end());
+                    }
+                }
+            }
             if (w0.equals("waypoint") && i + 1 < t.size()) {
                 // waypoint "<id>" [for|of <player>] (exists | does not exist | is [not] set | is [not] in radius <R> of <center> | is [not] within <R> [blocks] of <center>)
                 ExprParser.Parsed wpIdP = null;
@@ -3185,6 +3231,18 @@ public final class ScriptParser {
                 ParsedCond multi = parseMultiExprCond(t, n + 2, fNeg, r -> new Condition.InWorld(target.target(), r, fNeg));
                 return new ParsedCond(multi.condition(), finish(t, multi.end()));
             }
+            if (next.equals("region") || next.equals("zone")) {
+                if (n + 2 >= t.size()) {
+                    throw new ParseException("нужно: player is in region \"<id>\"");
+                }
+                ExprParser.Parsed regP = ExprParser.parseAtom(t, n + 2);
+                return new ParsedCond(new com.scriptcraft.script.runtime.WorldContentActions.InRegion(
+                        target.target(), null, regP.expression(), negate), finish(t, regP.end()));
+            }
+            if (next.equals("any") && (word(t, n + 2).equals("region") || word(t, n + 2).equals("zone"))) {
+                return new ParsedCond(new com.scriptcraft.script.runtime.WorldContentActions.InRegion(
+                        target.target(), null, null, negate), finish(t, n + 3));
+            }
             int modeAt = n + 1;
             if (next.equals("gamemode") || (next.equals("game") && word(t, n + 2).equals("mode"))) {
                 modeAt = next.equals("gamemode") ? n + 2 : n + 3;
@@ -4005,6 +4063,26 @@ public final class ScriptParser {
         }
         if (head.equals("clear") && (word(t, 1).equals("waypoints") || (word(t, 1).equals("all") && word(t, 2).equals("waypoints")))) {
             return parseRemoveWaypoint(t, true);
+        }
+        if (head.equals("set") && word(t, 1).equals("flag")) {
+            return parseSetRegionFlag(t);
+        }
+        if ((head.equals("show") || head.equals("hide"))
+                && (word(t, 1).equals("region") || word(t, 1).equals("regions"))
+                && (word(t, 2).equals("boundaries") || word(t, 2).equals("borders") || word(t, 2).equals("bounds") || word(t, 2).isEmpty() || word(t, 2).equals("for") || word(t, 2).equals("to"))) {
+            return parseToggleRegionBoundaries(t, head.equals("show"));
+        }
+        if (head.equals("give") && word(t, 1).equals("loot")) {
+            return parseGiveLoot(t);
+        }
+        if (head.equals("drop") && word(t, 1).equals("loot")) {
+            return parseDropLoot(t);
+        }
+        if (head.equals("fill") && (word(t, 1).equals("chest") || word(t, 1).equals("container") || word(t, 1).equals("block"))) {
+            return parseFillChestLoot(t);
+        }
+        if (head.equals("open") && word(t, 1).equals("shop")) {
+            return parseOpenShop(t);
         }
         if (head.equals("vignette") || ((head.equals("set") || head.equals("show")) && word(t, 1).equals("vignette"))) {
             return parseVignette(t, false);
@@ -10752,6 +10830,347 @@ public final class ScriptParser {
         } catch (NumberFormatException e) {
             error(headerLine, "неверное число в define recipe: " + e.getMessage());
         }
+    }
+
+    private String regionEventFilter(String rawRest) {
+        String s = rawRest.strip();
+        String low = s.toLowerCase(Locale.ROOT);
+        for (String pref : new String[]{"player enter region", "player leave region", "enter region", "leave region",
+                "exit region", "region enter", "region leave", "enter zone", "leave zone"}) {
+            if (low.startsWith(pref)) {
+                s = s.substring(pref.length()).strip();
+                break;
+            }
+        }
+        if (s.isEmpty()) return "*";
+        if (s.toLowerCase(Locale.ROOT).startsWith("of ")) s = s.substring(3).strip();
+        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) s = s.substring(1, s.length() - 1).strip();
+        return s.isEmpty() ? "*" : s;
+    }
+
+    private void parseDefineRegion(Line headerLine, String raw, List<Line> body) {
+        String id = raw.replace("\"", "").strip().toLowerCase(Locale.ROOT);
+        if (id.isEmpty() || !id.matches("[a-z0-9_.:-]{1,80}")) {
+            error(headerLine, "некорректный id региона '" + raw + "' (только a-z, 0-9, _ . - :)");
+            return;
+        }
+        if (regions.containsKey(id)) {
+            error(headerLine, "регион '" + id + "' уже объявлен");
+            return;
+        }
+        Map<String, String> props = new LinkedHashMap<>();
+        for (Line line : body) {
+            int cIdx = line.text().indexOf(':');
+            if (cIdx <= 0) {
+                error(line, "ожидается 'ключ: значение' в define region");
+                continue;
+            }
+            String k = line.text().substring(0, cIdx).strip().toLowerCase(Locale.ROOT).replace('-', '_');
+            String v = line.text().substring(cIdx + 1).strip();
+            if (v.length() >= 2 && v.startsWith("\"") && v.endsWith("\"") && !v.substring(1, v.length() - 1).contains("\"")) {
+                v = v.substring(1, v.length() - 1);
+            }
+            props.put(k, v);
+        }
+        try {
+            String displayName = props.getOrDefault("name", props.getOrDefault("title", id));
+            String world = props.getOrDefault("world", props.getOrDefault("dimension", "minecraft:overworld"));
+            String shape = RegionDefinition.normalizeShape(props.getOrDefault("shape", props.getOrDefault("type", "cuboid")));
+            double[] p1 = parseVec3Prop(props.getOrDefault("pos1", props.get("from")), 0, 60, 0);
+            double[] p2 = parseVec3Prop(props.getOrDefault("pos2", props.get("to")), p1[0] + 10, p1[1] + 10, p1[2] + 10);
+            double[] ctr = parseVec3Prop(props.get("center"), (p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5, (p1[2] + p2[2]) * 0.5);
+            double radius = floatProp(props, "radius", 10f);
+            double minY = props.containsKey("min_y") ? Double.parseDouble(props.get("min_y").strip()) : Math.min(p1[1], p2[1]);
+            double maxY = props.containsKey("max_y") ? Double.parseDouble(props.get("max_y").strip()) : Math.max(p1[1], p2[1]);
+            int priority = (int) floatProp(props, "priority", 0f);
+            int color = props.containsKey("color") ? parseColor(props.get("color")) : 0xFF38BDF8;
+
+            Map<String, Boolean> flags = new LinkedHashMap<>();
+            if (props.containsKey("build")) {
+                boolean b = parseBoolFlag(props.get("build"));
+                flags.put("break", b);
+                flags.put("place", b);
+            }
+            if (props.containsKey("invincible")) {
+                flags.put("damage", !parseBoolFlag(props.get("invincible")));
+            }
+            for (var e : props.entrySet()) {
+                String k = e.getKey();
+                if (k.equals("name") || k.equals("title") || k.equals("world") || k.equals("dimension")
+                        || k.equals("shape") || k.equals("type") || k.equals("pos1") || k.equals("pos2")
+                        || k.equals("from") || k.equals("to") || k.equals("center") || k.equals("radius")
+                        || k.equals("min_y") || k.equals("max_y") || k.equals("priority") || k.equals("color")
+                        || k.equals("build") || k.equals("invincible") || k.equals("bypass_permission")
+                        || k.equals("bypass") || k.equals("greeting") || k.equals("farewell") || k.equals("music")) {
+                    continue;
+                }
+                String norm = RegionDefinition.normalizeFlag(k);
+                flags.put(norm, parseBoolFlag(e.getValue()));
+            }
+
+            String bypass = props.getOrDefault("bypass_permission", props.getOrDefault("bypass", ""));
+            String greeting = props.getOrDefault("greeting", "");
+            String farewell = props.getOrDefault("farewell", "");
+            String music = props.getOrDefault("music", "");
+
+            regions.put(id, new RegionDefinition(id, displayName, world, shape,
+                    p1[0], RegionDefinition.CYLINDER.equals(shape) ? minY : p1[1], p1[2],
+                    p2[0], RegionDefinition.CYLINDER.equals(shape) ? maxY : p2[1], p2[2],
+                    ctr[0], ctr[1], ctr[2], radius,
+                    priority, color, flags, bypass, greeting, farewell, music));
+        } catch (Exception e) {
+            error(headerLine, "ошибка в define region '" + id + "': " + e.getMessage());
+        }
+    }
+
+    private static double[] parseVec3Prop(@Nullable String raw, double dx, double dy, double dz) {
+        if (raw == null || raw.isBlank()) return new double[]{dx, dy, dz};
+        String[] parts = raw.replace(',', ' ').strip().split("\\s+");
+        if (parts.length >= 3) {
+            return new double[]{Double.parseDouble(parts[0]), Double.parseDouble(parts[1]), Double.parseDouble(parts[2])};
+        }
+        return new double[]{dx, dy, dz};
+    }
+
+    private static boolean parseBoolFlag(String raw) {
+        String s = raw == null ? "" : raw.strip().toLowerCase(Locale.ROOT);
+        return s.equals("true") || s.equals("allow") || s.equals("yes") || s.equals("on") || s.equals("1");
+    }
+
+    private void parseDefineLoot(Line headerLine, String raw, List<Line> body) {
+        String id = raw.replace("\"", "").strip().toLowerCase(Locale.ROOT);
+        if (id.isEmpty() || !id.matches("[a-z0-9_.:-]{1,80}")) {
+            error(headerLine, "некорректный id таблицы лута '" + raw + "'");
+            return;
+        }
+        if (loots.containsKey(id)) {
+            error(headerLine, "таблица лута '" + id + "' уже объявлена");
+            return;
+        }
+        int rollsMin = 1, rollsMax = 1, bonusRolls = 0;
+        List<LootTableDefinition.Entry> entries = new ArrayList<>();
+        for (Line line : body) {
+            int cIdx = line.text().indexOf(':');
+            if (cIdx <= 0) {
+                error(line, "ожидается 'ключ: значение' в define loot");
+                continue;
+            }
+            String k = line.text().substring(0, cIdx).strip().toLowerCase(Locale.ROOT).replace('-', '_');
+            String v = line.text().substring(cIdx + 1).strip();
+            try {
+                if (k.equals("rolls")) {
+                    int[] rng = parseIntRange(v, 1, 1);
+                    rollsMin = rng[0]; rollsMax = rng[1];
+                } else if (k.equals("bonus_rolls") || k.equals("bonus")) {
+                    bonusRolls = Math.max(0, (int) Math.round(Double.parseDouble(v.replace("\"", "").strip())));
+                } else if (k.equals("entry") || k.equals("drop") || k.equals("item")) {
+                    List<Token> ts = Tokenizer.tokenize(v);
+                    if (ts.isEmpty()) continue;
+                    String item = qualifyRecipeIngredient(currentNamespace, ts.get(0).value());
+                    int minC = 1, maxC = 1, weight = 10;
+                    float chance = 1.0f;
+                    String name = "", lore = "";
+                    int idx = 1;
+                    while (idx < ts.size()) {
+                        String opt = word(ts, idx);
+                        if ((opt.equals("count") || opt.equals("amount")) && idx + 1 < ts.size()) {
+                            int[] r = parseIntRange(ts.get(idx + 1).value(), 1, 1);
+                            minC = r[0]; maxC = r[1]; idx += 2;
+                        } else if (opt.equals("weight") && idx + 1 < ts.size()) {
+                            weight = Math.max(1, (int) Math.round(Double.parseDouble(ts.get(idx + 1).value()))); idx += 2;
+                        } else if (opt.equals("chance") && idx + 1 < ts.size()) {
+                            float ch = Float.parseFloat(ts.get(idx + 1).value().replace("%", ""));
+                            chance = ch > 1.0f ? ch / 100f : ch; idx += 2;
+                        } else if ((opt.equals("name") || opt.equals("named")) && idx + 1 < ts.size()) {
+                            name = ts.get(idx + 1).value(); idx += 2;
+                        } else if (opt.equals("lore") && idx + 1 < ts.size()) {
+                            lore = ts.get(idx + 1).value(); idx += 2;
+                        } else {
+                            idx++;
+                        }
+                    }
+                    entries.add(new LootTableDefinition.Entry(item, minC, maxC, weight, chance, name, lore));
+                }
+            } catch (Exception e) {
+                error(line, "ошибка в define loot: " + e.getMessage());
+            }
+        }
+        loots.put(id, new LootTableDefinition(id, rollsMin, rollsMax, bonusRolls, entries));
+    }
+
+    private static int[] parseIntRange(String raw, int defMin, int defMax) {
+        String s = raw == null ? "" : raw.replace("\"", "").strip();
+        if (s.contains("..")) {
+            String[] p = s.split("\\.\\.", 2);
+            int a = Math.max(1, (int) Math.round(Double.parseDouble(p[0].strip())));
+            int b = Math.max(a, (int) Math.round(Double.parseDouble(p[1].strip())));
+            return new int[]{a, b};
+        }
+        if (s.contains("-") && !s.startsWith("-")) {
+            String[] p = s.split("-", 2);
+            int a = Math.max(1, (int) Math.round(Double.parseDouble(p[0].strip())));
+            int b = Math.max(a, (int) Math.round(Double.parseDouble(p[1].strip())));
+            return new int[]{a, b};
+        }
+        int n = Math.max(1, (int) Math.round(Double.parseDouble(s)));
+        return new int[]{n, n};
+    }
+
+    private void parseDefineShop(Line headerLine, String raw, List<Line> body) {
+        String id = raw.replace("\"", "").strip().toLowerCase(Locale.ROOT);
+        if (id.isEmpty() || !id.matches("[a-z0-9_.:-]{1,80}")) {
+            error(headerLine, "некорректный id магазина '" + raw + "'");
+            return;
+        }
+        if (shops.containsKey(id)) {
+            error(headerLine, "магазин '" + id + "' уже объявлен");
+            return;
+        }
+        String title = "&6" + id;
+        String currency = "{coins::%player%}";
+        String currencyName = "&e$";
+        List<ShopDefinition.Offer> offers = new ArrayList<>();
+        for (Line line : body) {
+            int cIdx = line.text().indexOf(':');
+            if (cIdx <= 0) {
+                error(line, "ожидается 'ключ: значение' в define shop");
+                continue;
+            }
+            String k = line.text().substring(0, cIdx).strip().toLowerCase(Locale.ROOT).replace('-', '_');
+            String v = line.text().substring(cIdx + 1).strip();
+            String unq = (v.length() >= 2 && v.startsWith("\"") && v.endsWith("\"") && !v.substring(1, v.length() - 1).contains("\""))
+                    ? v.substring(1, v.length() - 1) : v;
+            try {
+                if (k.equals("title") || k.equals("name")) {
+                    title = unq;
+                } else if (k.equals("currency")) {
+                    currency = unq;
+                } else if (k.equals("currency_name") || k.equals("symbol")) {
+                    currencyName = unq;
+                } else if (k.equals("item") || k.equals("offer") || k.equals("product")) {
+                    List<Token> ts = Tokenizer.tokenize(v);
+                    if (ts.isEmpty()) continue;
+                    String item = qualifyRecipeIngredient(currentNamespace, ts.get(0).value());
+                    int cnt = 1;
+                    double buy = 0.0, sell = 0.0;
+                    String name = "", lore = "", perm = "";
+                    int idx = 1;
+                    while (idx < ts.size()) {
+                        String opt = word(ts, idx);
+                        if ((opt.equals("count") || opt.equals("amount")) && idx + 1 < ts.size()) {
+                            cnt = Math.max(1, (int) Math.round(Double.parseDouble(ts.get(idx + 1).value()))); idx += 2;
+                        } else if ((opt.equals("price") || opt.equals("buy") || opt.equals("cost")) && idx + 1 < ts.size()) {
+                            buy = Double.parseDouble(ts.get(idx + 1).value()); idx += 2;
+                        } else if ((opt.equals("sell") || opt.equals("sell_price")) && idx + 1 < ts.size()) {
+                            sell = Double.parseDouble(ts.get(idx + 1).value()); idx += 2;
+                        } else if ((opt.equals("name") || opt.equals("named")) && idx + 1 < ts.size()) {
+                            name = ts.get(idx + 1).value(); idx += 2;
+                        } else if (opt.equals("lore") && idx + 1 < ts.size()) {
+                            lore = ts.get(idx + 1).value(); idx += 2;
+                        } else if ((opt.equals("permission") || opt.equals("perm")) && idx + 1 < ts.size()) {
+                            perm = ts.get(idx + 1).value(); idx += 2;
+                        } else {
+                            idx++;
+                        }
+                    }
+                    offers.add(new ShopDefinition.Offer(item, cnt, buy, sell, name, lore, perm));
+                }
+            } catch (Exception e) {
+                error(line, "ошибка в define shop: " + e.getMessage());
+            }
+        }
+        shops.put(id, new ShopDefinition(id, title, currency, currencyName, offers));
+    }
+
+    private Action parseSetRegionFlag(List<Token> t) throws ParseException {
+        // set flag "<flag>" of region "<id>" to true|false
+        ExprParser.Parsed flagP = ExprParser.parseAtom(t, 2);
+        int idx = flagP.end();
+        if (word(t, idx).equals("of") || word(t, idx).equals("in")) idx++;
+        if (word(t, idx).equals("region") || word(t, idx).equals("zone")) idx++;
+        ExprParser.Parsed regP = ExprParser.parseAtom(t, idx);
+        idx = regP.end();
+        if (!word(t, idx).equals("to")) throw new ParseException("нужно: set flag \"pvp\" of region \"spawn\" to false");
+        ExprParser.Parsed valP = ExprParser.parseAtom(t, idx + 1);
+        return new com.scriptcraft.script.runtime.WorldContentActions.SetRegionFlag(regP.expression(), flagP.expression(), valP.expression());
+    }
+
+    private Action parseToggleRegionBoundaries(List<Token> t, boolean show) throws ParseException {
+        Target target = new Target.Self();
+        Expression focus = null;
+        int idx = 2;
+        if (word(t, idx).equals("boundaries") || word(t, idx).equals("borders") || word(t, idx).equals("bounds")) idx++;
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            if (w.equals("for") || w.equals("to")) {
+                TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                if (tp == null) throw new ParseException("ожидается цель после '" + w + "'");
+                target = tp.target();
+                idx = tp.end();
+            } else if (w.equals("region") || w.equals("zone")) {
+                ExprParser.Parsed rp = ExprParser.parseAtom(t, idx + 1);
+                focus = rp.expression();
+                idx = rp.end();
+            } else {
+                idx++;
+            }
+        }
+        return new com.scriptcraft.script.runtime.WorldContentActions.ToggleRegionBoundaries(target, show, focus);
+    }
+
+    private Action parseGiveLoot(List<Token> t) throws ParseException {
+        // give loot "<id>" [to|for <target>]
+        ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
+        int idx = idP.end();
+        Target target = new Target.Self();
+        if (word(t, idx).equals("to") || word(t, idx).equals("for")) {
+            TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+            if (tp == null) throw new ParseException("нужно: give loot \"<id>\" to <игрок>");
+            target = tp.target();
+        }
+        return new com.scriptcraft.script.runtime.WorldContentActions.GiveLoot(target, idP.expression());
+    }
+
+    private Action parseDropLoot(List<Token> t) throws ParseException {
+        // drop loot "<id>" at <location>
+        ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
+        int idx = idP.end();
+        if (!word(t, idx).equals("at")) throw new ParseException("нужно: drop loot \"<id>\" at <локация>");
+        Target[] atTarget = new Target[1];
+        Expression[] atPlace = new Expression[1];
+        Expression[] xyz = new Expression[3];
+        parsePositionClause(t, idx + 1, atTarget, atPlace, xyz, java.util.Set.of());
+        return new com.scriptcraft.script.runtime.WorldContentActions.DropLoot(
+                atTarget[0], atPlace[0], xyz[0], xyz[1], xyz[2], idP.expression());
+    }
+
+    private Action parseFillChestLoot(List<Token> t) throws ParseException {
+        // fill chest at <location> with loot "<id>" [clear]
+        int idx = 2;
+        if (!word(t, idx).equals("at")) throw new ParseException("нужно: fill chest at <локация> with loot \"<id>\"");
+        Target[] atTarget = new Target[1];
+        Expression[] atPlace = new Expression[1];
+        Expression[] xyz = new Expression[3];
+        idx = parsePositionClause(t, idx + 1, atTarget, atPlace, xyz, java.util.Set.of("with", "loot", "clear"));
+        if (word(t, idx).equals("with")) idx++;
+        if (word(t, idx).equals("loot")) idx++;
+        ExprParser.Parsed idP = ExprParser.parseAtom(t, idx);
+        boolean clearFirst = word(t, idP.end()).equals("clear") || word(t, idP.end()).equals("replace");
+        return new com.scriptcraft.script.runtime.WorldContentActions.FillChestLoot(
+                atTarget[0], atPlace[0], xyz[0], xyz[1], xyz[2], idP.expression(), clearFirst);
+    }
+
+    private Action parseOpenShop(List<Token> t) throws ParseException {
+        // open shop "<id>" [for|to <target>]
+        ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
+        int idx = idP.end();
+        Target target = new Target.Self();
+        if (word(t, idx).equals("for") || word(t, idx).equals("to")) {
+            TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+            if (tp == null) throw new ParseException("нужно: open shop \"<id>\" for <игрок>");
+            target = tp.target();
+        }
+        return new com.scriptcraft.script.runtime.WorldContentActions.OpenShop(target, idP.expression());
     }
 
     private String qualifyRecipeIngredient(String ns, String raw) {

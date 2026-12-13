@@ -1918,6 +1918,8 @@ public class StudioScreen extends Screen {
             if (!hint.isEmpty()) {
                 g.drawString(this.font, trim(hint, cardW - 20), cx + 14, cy + 30, MUTED, false);
             }
+        } else if (StudioVariablesEditor.isVisualActive(doc)) {
+            StudioVariablesEditor.render(g, this.font, doc, editorX, editorY, editorW, editorH, mx, my);
         } else if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage && !doc.isAudio) {
             StudioUniversalEditor.render(g, this.font, doc, editorX, editorY, editorW, editorH, this.width, this.height, mx, my);
         } else if (doc.isAudio) {
@@ -2201,6 +2203,9 @@ public class StudioScreen extends Screen {
                 }
             }
             g.disableScissor();
+            if (StudioVariablesEditor.isVariablesDoc(doc) && StudioVariablesEditor.isRawJsonMode()) {
+                StudioVariablesEditor.renderRawBanner(g, this.font, editorX, editorY, editorW, mx, my);
+            }
 
             if (errorHover != null && !inToolPanel(mx, my)) {
                 tip = errorHover;
@@ -5122,6 +5127,14 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (doc != null && doc.loaded && hover(mx, my, editorX, editorY, editorW, editorH)) {
+            if (StudioVariablesEditor.isVisualActive(doc)) {
+                StudioVariablesEditor.mouseClicked(this.font, doc, mx, my, button);
+                return true;
+            }
+            if (StudioVariablesEditor.isVariablesDoc(doc) && StudioVariablesEditor.isRawJsonMode()
+                    && my < editorY + 26 && StudioVariablesEditor.handleRawBannerClick(doc, mx, my)) {
+                return true;
+            }
             if (doc.isAudio) {
                 StudioAudioPlayer.mouseClicked(mx, my, button);
                 return true;
@@ -5287,6 +5300,11 @@ public class StudioScreen extends Screen {
             imgSkinYaw += (float) (dx * 1.4);
             imgSkinPitch = net.minecraft.util.Mth.clamp(imgSkinPitch + (float) (dy * 0.9), -65f, 65f);
             return true;
+        }
+        if (StudioVariablesEditor.isVisualActive(script()) && !settings) {
+            if (StudioVariablesEditor.mouseDragged(this.font, mx, my, button)) {
+                return true;
+            }
         }
         if (StudioSession.guiEditorMode && script() != null && !script().genericFile && !script().isImage && !settings) {
             if (StudioUniversalEditor.mouseDragged(this.font, mx, my, button)) {
@@ -5553,6 +5571,7 @@ public class StudioScreen extends Screen {
         StudioAnimEditor.mouseReleased();
         StudioAudioPlayer.mouseReleased();
         StudioGeoViewer.mouseReleased();
+        StudioVariablesEditor.mouseReleased();
         StudioUniversalEditor.mouseReleased(script());
         drag = Drag.NONE;
         slider = 0;
@@ -5594,6 +5613,11 @@ public class StudioScreen extends Screen {
         if (script() != null && script().geoPreviewMode && !script().isImage && !settings
                 && hover((int) mouseX, (int) mouseY, editorX, editorY, editorW, editorH)) {
             if (StudioGeoViewer.mouseScrolled((int) mouseX, (int) mouseY, delta)) {
+                return true;
+            }
+        }
+        if (StudioVariablesEditor.isVisualActive(script()) && !settings) {
+            if (StudioVariablesEditor.mouseScrolled((int) mouseX, (int) mouseY, delta)) {
                 return true;
             }
         }
@@ -5902,6 +5926,11 @@ public class StudioScreen extends Screen {
                 return true;
             }
         }
+        if (StudioVariablesEditor.isVisualActive(doc)) {
+            if (StudioVariablesEditor.keyPressed(key)) {
+                return true;
+            }
+        }
         if (StudioSession.guiEditorMode && !doc.genericFile) {
             if (StudioUniversalEditor.keyPressed(doc, key)) {
                 return true;
@@ -6170,6 +6199,11 @@ public class StudioScreen extends Screen {
             ClientToasts.push(Messages.toast("studio.lock.denied", chLock.ownerName()));
             return true;
         }
+        if (StudioVariablesEditor.isVisualActive(doc) && !settings) {
+            if (StudioVariablesEditor.charTyped(ch)) {
+                return true;
+            }
+        }
         if (StudioSession.guiEditorMode && doc != null && !doc.genericFile && !doc.isImage && !settings) {
             if (StudioUniversalEditor.charTyped(ch)) {
                 return true;
@@ -6339,6 +6373,9 @@ public class StudioScreen extends Screen {
         }
         explorerFocused = false;
         ScriptDocument doc = StudioSession.openGenericFile(relPath);
+        if (StudioVariablesEditor.isVariablesDoc(doc)) {
+            StudioVariablesEditor.onOpenDoc();
+        }
         catalog = false;
         settings = false;
         if (!doc.loaded) {

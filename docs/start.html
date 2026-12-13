@@ -4,11 +4,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>ScriptCraft Docs — Начало работы · Studio, команды и конфиг v1.4.2</title>
+  <title>ScriptCraft Docs — Начало работы · Studio, команды и конфиг v1.4.3</title>
   <meta name="description"
-    content="Установка ScriptCraft v1.4.2 для Minecraft Forge 1.20.1, обзор всех возможностей внутриигровой Studio, команды мода и актуальный config.toml.">
+    content="Установка ScriptCraft v1.4.3 для Minecraft Forge 1.20.1, обзор всех возможностей внутриигровой Studio, команды мода и актуальный config.toml.">
   <link rel="icon" type="image/png" href="assets/icon.png">
-  <link rel="stylesheet" href="assets/style.css?v=1.4.2">
+  <link rel="stylesheet" href="assets/style.css?v=1.4.3">
 </head>
 
 <body class="ide-body">
@@ -20,7 +20,7 @@
         <a class="logo" href="index.html">
           <img class="logo-img" src="assets/icon.png" alt="ScriptCraft">
           <span>ScriptCraft <b>Docs</b></span>
-          <span class="ver-pill">v1.4.2</span>
+          <span class="ver-pill">v1.4.3</span>
         </a>
       </div>
 
@@ -86,7 +86,7 @@
                 <span class="l-ru">3. Команды и чат «?»</span><span class="l-en">3. Commands &amp; «?» chat</span>
               </a>
               <a href="#config">
-                <span class="l-ru">4. Конфиг v1.4.2</span><span class="l-en">4. Config v1.4.2</span>
+                <span class="l-ru">4. Конфиг v1.4.3</span><span class="l-en">4. Config v1.4.3</span>
               </a>
             </div>
           </div>
@@ -104,16 +104,16 @@
       <div class="start-wrap">
         <div class="ide-page-head">
           <span class="eyebrow">
-            <span class="l-ru">Быстрый старт · v1.4.2</span>
-            <span class="l-en">Getting started · v1.4.2</span>
+            <span class="l-ru">Быстрый старт · v1.4.3</span>
+            <span class="l-en">Getting started · v1.4.3</span>
           </span>
           <h1>
             <span class="l-ru">Начало работы со ScriptCraft</span>
             <span class="l-en">Getting Started with ScriptCraft</span>
           </h1>
           <p>
-            <span class="l-ru">Установка на сервер и клиент, полноценная разработка прямо в игре через встроенную <b>ScriptCraft Studio</b>, команды управления и актуальный конфиг <code>v1.4.2</code>.</span>
-            <span class="l-en">Install on server &amp; client, build everything right inside Minecraft with <b>ScriptCraft Studio</b>, explore mod commands, and configure <code>v1.4.2</code>.</span>
+            <span class="l-ru">Установка на сервер и клиент, полноценная разработка прямо в игре через встроенную <b>ScriptCraft Studio</b>, команды управления и актуальный конфиг <code>v1.4.3</code>.</span>
+            <span class="l-en">Install on server &amp; client, build everything right inside Minecraft with <b>ScriptCraft Studio</b>, explore mod commands, and configure <code>v1.4.3</code>.</span>
           </p>
           <div class="bento-pills">
             <span class="bento-pill"><i></i>Minecraft 1.20.1</span>
@@ -152,8 +152,8 @@
               <div class="step-num">02</div>
               <h3><span class="l-ru">Сервер + все клиенты</span><span class="l-en">Server + Every Client</span></h3>
               <p>
-                <span class="l-ru">Поместите <code>scriptcraft-1.4.2.jar</code> в папку <code>mods/</code> <b>и на сервере, и у игроков</b>. Это даёт кастомные экраны, реактивный HUD, 3D-сущности и настоящие <code>modid:item</code> ID с первой попытки входа.</span>
-                <span class="l-en">Drop <code>scriptcraft-1.4.2.jar</code> into <code>mods/</code> on <b>both the server and every player client</b> to unlock custom GUI/HUD, 3D entities, and real <code>modid:item</code> IDs on first join.</span>
+                <span class="l-ru">Поместите <code>scriptcraft-1.4.3.jar</code> в папку <code>mods/</code> <b>и на сервере, и у игроков</b>. Это даёт кастомные экраны, реактивный HUD, 3D-сущности и настоящие <code>modid:item</code> ID с первой попытки входа.</span>
+                <span class="l-en">Drop <code>scriptcraft-1.4.3.jar</code> into <code>mods/</code> on <b>both the server and every player client</b> to unlock custom GUI/HUD, 3D entities, and real <code>modid:item</code> IDs on first join.</span>
               </p>
             </div>
 
@@ -215,12 +215,12 @@
               </div>
               <div class="studio-caption">
                 <p>
-                  <span class="l-ru"><b>NanoVG Studio, браузерные вкладки и умный проводник (v1.3.7):</b> вся студия получила векторный NanoVG-дизайн и плавные анимации, браузерные вкладки (сужение, перетаскивание, закрытие на СКМ, плавный скролл колесом и горизонтальный слайдер), вертикальный слайдер проводника, устойчивый режим сетки и верхнюю панель папок при перетаскивании файлов. Доступны <b>Поиск и замена по всем открытым вкладкам</b>, перезагрузка только текущего скрипта, тумблер <b>Авто-перезагрузка</b> в настройках, <b>История версий</b>, блокировка контента и <b>Live Edit</b>.</span>
-                  <span class="l-en"><b>NanoVG Studio, Browser Tabs &amp; Smart Explorer (v1.3.7):</b> vector NanoVG design and smooth animations across the whole Studio, browser-style tabs (auto-shrink, drag-to-reorder, middle-click close, smooth wheel scroll &amp; horizontal slider), Explorer vertical scrollbar, persistent Grid Mode, and an ancestor/root drop bar while dragging files. Also includes <b>Cross-Tab Find &amp; Replace</b>, single-script reload, an <b>Auto-reload on save</b> toggle in Settings, <b>Version History</b>, granular access locks, and <b>Live Edit</b>.</span>
+                  <span class="l-ru"><b>NanoVG Studio, Живой менеджер переменных и умный проводник (v1.4.3):</b> вся студия работает на векторном NanoVG-дизайне с плавными анимациями и браузерными вкладками. При открытии <code>variables/variables.json</code> в проводнике автоматически открывается <b>Живой визуальный менеджер переменных</b> (дерево <code>::</code>, прямая синхронизация с RAM сервера для <code>{var}</code> и <code>{-temp}</code>, Live Watch, редактирование типов, удаление веток и восстановление бэкапов в 2 клика + переключатель <code>◈ Дерево / { } JSON</code>). Также доступны <b>Поиск и замена по всем открытым вкладкам</b>, <b>История версий</b>, блокировка контента и <b>Live Edit</b>.</span>
+                  <span class="l-en"><b>NanoVG Studio, Live Visual Variables Manager &amp; Smart Explorer (v1.4.3):</b> vector NanoVG design with smooth animations and browser-style tabs across the whole Studio. Opening <code>variables/variables.json</code> in Explorer now launches the <b>Live Visual Variables Manager</b> (collapsible <code>::</code> tree, live server RAM sync for both <code>{var}</code> and <code>{-temp}</code>, Live Watch, typed editing, subtree delete, and 2-click backup restore + <code>◈ Tree / { } JSON</code> toggle). Also includes <b>Cross-Tab Find &amp; Replace</b>, <b>Version History</b>, granular access locks, and <b>Live Edit</b>.</span>
                 </p>
                 <div class="studio-feat-chips">
+                  <span>Live Variables Tree</span>
                   <span>NanoVG UI</span>
-                  <span>Browser Tabs</span>
                   <span>Find in All Tabs</span>
                   <span>Auto-Reload Toggle</span>
                 </div>
@@ -235,13 +235,14 @@
               </div>
               <div class="studio-caption">
                 <p>
-                  <span class="l-ru"><b>Универсальный Редактор (<code>❖ Редактор</code>), реальные 3D-превью, палитра и анимации NanoVG (v1.4.2):</b> редактируйте и создавайте <b>GUI</b>, <b>HUD</b>, <b>3D-экраны</b>, <b>Waypoints</b> (1-в-1 превью иконки, шрифта, расширенных анимаций маркера и текста <code>anim</code> / <code>text_anim</code>, луча <code>beam_color</code>, радиуса затемнения при подходе <code>near_fade</code> и слайдер дистанции), <b>NPC</b> (реальная 3D-модель игрока со скином!), <b>Мобов</b> (3D GeckoLib + проигрывание анимаций + 3D-хитбокс), <b>Блоки</b> и <b>Предметы</b> (3D Geo/JSON-модели + анимации + хитбокс). Однопанельное окно выбора фич с раскрываемыми категориями, сквозным поиском, клиентским <b>★ Избранным</b> по самим фичам сверху, выпадающими <b>Select-меню</b>, <b>палитрой NanoVG</b> (HSV/Alpha/HEX/RGB/+Текст), плавными NanoVG UI-анимациями и автодополнением ресурсов во всех полях!</span>
-                  <span class="l-en"><b>Universal Editor (<code>❖ Editor</code>), Live 3D Previews, NanoVG Palette &amp; Animations (v1.4.2):</b> inspect, preview, and create <b>GUI</b>, <b>HUD</b>, <b>3D Screens</b>, <b>Waypoints</b> (1-to-1 icon, font, expanded marker &amp; text animations <code>anim</code> / <code>text_anim</code>, <code>beam_color</code> pillar, <code>near_fade</code> approach dimming &amp; live distance slider), <b>NPCs</b> (real 3D skinned player model!), <b>Mobs</b> (3D GeckoLib + animation playback + 3D hitbox), <b>Blocks</b>, and <b>Items</b> (3D Geo/JSON + animations + hitbox). Single-pane collapsible Feature Browser with global search, pinned individual <b>★ Favorites</b>, dropdown <b>Select menus</b>, full <b>NanoVG Color Picker</b> (HSV/Alpha/HEX/RGB/+Text), smooth NanoVG UI animations, and Tab resource autocomplete across every field!</span>
+                  <span class="l-ru"><b>Универсальный Редактор (<code>❖ Редактор</code> — 12 фич!), свободная 3D-камера регионов, крафты, лут и магазины (v1.4.3):</b> редактируйте и создавайте <b>GUI</b>, <b>HUD</b>, <b>3D-экраны</b>, <b>Регионы</b> (WorldGuard-флаги, 3D-границы и отцепляемая <b>🎥 3D-камера выделения прямо в мире</b> без команд и палок!), <b>Крафты</b> (интерактивный верстак 3×3 / Печь / Камнерез), <b>Лут-таблицы</b> (карточки дропов с живым расчётом % шанса), <b>Магазины</b> (витрина NanoVG с покупкой/продажей), <b>Waypoints</b>, <b>NPC</b>, <b>Мобов</b>, <b>Блоки</b> и <b>Предметы</b> — всё с реальными 3D-превью, палитрой NanoVG, выпадающими Select-меню и автодополнением ресурсов!</span>
+                  <span class="l-en"><b>Universal Editor (<code>❖ Editor</code> — 12 Features!), Detached 3D Region Camera, Recipes, Loot &amp; Shops (v1.4.3):</b> build and preview <b>GUI</b>, <b>HUD</b>, <b>3D Screens</b>, <b>Regions</b> (WorldGuard flags, 3D borders &amp; detached <b>🎥 Free 3D Camera picker</b> right in the world with zero commands or wands!), <b>Recipes</b> (interactive 3x3 Crafting / Furnace / Stonecutter bench), <b>Loot Tables</b> (weighted drop cards with live % bars), <b>Shops</b> (NanoVG storefront with buy/sell), <b>Waypoints</b>, <b>NPCs</b>, <b>Mobs</b>, <b>Blocks</b>, and <b>Items</b> — all with live 3D previews, NanoVG Palette, Select dropdowns, and Tab resource autocomplete!</span>
                 </p>
                 <div class="studio-feat-chips">
+                  <span>3D Free-Cam Regions</span>
+                  <span>Recipes · Loot · Shops</span>
                   <span>Real 3D Previews &amp; Hitboxes</span>
                   <span>Collapsible Tree + ★ Favorites</span>
-                  <span>Select Menus &amp; Resource Tab-Complete</span>
                 </div>
               </div>
             </div>
@@ -388,11 +389,11 @@
           </div>
         </section>
 
-        <!-- 4. КОНФИГ V1.4.2 -->
+        <!-- 4. КОНФИГ V1.4.3 -->
         <section class="start-sec" id="config">
           <div class="start-sec-head">
             <div>
-              <h2><span class="l-ru">4. Актуальный конфиг v1.4.2</span><span class="l-en">4. Configuration (v1.4.2)</span></h2>
+              <h2><span class="l-ru">4. Актуальный конфиг v1.4.3</span><span class="l-en">4. Configuration (v1.4.3)</span></h2>
               <p>
                 <span class="l-ru">Файл <code>scriptcraft/config.toml</code> создаётся автоматически и подхватывает изменения на лету без перезапуска сервера. Полный справочник каждого ключа доступен в разделе <a href="index.html?cat=config">Конфиг →</a>.</span>
                 <span class="l-en"><code>scriptcraft/config.toml</code> is generated on first launch and hot-reloads automatically when saved. Every key is documented in the <a href="index.html?cat=config">Config reference →</a>.</span>
@@ -458,7 +459,7 @@
             </div>
           </div>
 
-          <pre data-lang="toml" data-title="scriptcraft/config.toml (v1.4.2)">
+          <pre data-lang="toml" data-title="scriptcraft/config.toml (v1.4.3)">
 [general]
     # Язык сообщений мода: "en" или "ru"
     language = "en"
@@ -514,11 +515,11 @@
     <img id="lightbox-img" src="" alt="Studio screenshot enlarged">
   </div>
 
-  <script src="data/syntax.js?v=1.4.2"></script>
-  <script src="data/examples.js?v=1.4.2"></script>
-  <script src="data/code_i18n.js?v=1.4.2"></script>
-  <script src="assets/app.js?v=1.4.2"></script>
-  <script src="assets/search_ai.js?v=1.4.2"></script>
+  <script src="data/syntax.js?v=1.4.3"></script>
+  <script src="data/examples.js?v=1.4.3"></script>
+  <script src="data/code_i18n.js?v=1.4.3"></script>
+  <script src="assets/app.js?v=1.4.3"></script>
+  <script src="assets/search_ai.js?v=1.4.3"></script>
   <script>
     (function () {
       var SC = window.SC;

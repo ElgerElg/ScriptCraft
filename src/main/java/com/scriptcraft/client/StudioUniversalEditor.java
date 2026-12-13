@@ -14,6 +14,8 @@ import com.scriptcraft.screen.Anchor;
 import com.scriptcraft.screen.EntityElement;
 import com.scriptcraft.screen.Layout;
 import com.scriptcraft.screen.ScreenMeta;
+import com.scriptcraft.script.parser.RecipeDefinition;
+import com.scriptcraft.script.parser.RegionDefinition;
 import com.scriptcraft.script.parser.Tokenizer;
 import com.scriptcraft.script.parser.Tokenizer.Token;
 import net.minecraft.client.Minecraft;
@@ -100,9 +102,13 @@ public final class StudioUniversalEditor {
         WORLD_SCREEN("world", "3D", FeatureCategory.UI, 0xFFA78BFA, "3D Экраны", "3D Screens", true),
         WAYPOINT("waypoint", "WP", FeatureCategory.WORLD, 0xFFFBBF24, "Метки (Waypoints)", "Waypoints", false),
         NPC("npc", "NPC", FeatureCategory.WORLD, 0xFFFB923C, "NPC", "NPCs", false),
+        REGION("region", "REG", FeatureCategory.WORLD, 0xFF38BDF8, "Регионы (Зоны)", "Regions (Zones)", false),
         ENTITY("entity", "MOB", FeatureCategory.CONTENT, 0xFFF87171, "Мобы / Сущности", "Mobs / Entities", false),
         BLOCK("block", "BLK", FeatureCategory.CONTENT, 0xFF4ADE80, "Блоки", "Blocks", false),
-        ITEM("item", "ITM", FeatureCategory.CONTENT, 0xFF2DD4BF, "Предметы", "Items", false);
+        ITEM("item", "ITM", FeatureCategory.CONTENT, 0xFF2DD4BF, "Предметы", "Items", false),
+        RECIPE("recipe", "RCP", FeatureCategory.CONTENT, 0xFFF59E0B, "Крафты (Рецепты)", "Recipes (Crafting)", false),
+        LOOT("loot", "LOOT", FeatureCategory.CONTENT, 0xFFE879F9, "Лут-таблицы", "Loot Tables", false),
+        SHOP("shop", "SHOP", FeatureCategory.CONTENT, 0xFF34D399, "Магазины", "Shops", false);
 
         public final String key;
         public final String badge;
@@ -143,6 +149,7 @@ public final class StudioUniversalEditor {
         public String indent = "";
         public String bodyIndent = "\t";
         public final LinkedHashMap<String, String> props = new LinkedHashMap<>();
+        public final List<LinkedHashMap<String, String>> listItems = new ArrayList<>();
         public final List<String> extraRawLines = new ArrayList<>();
 
         public String favKey() {
@@ -169,9 +176,21 @@ public final class StudioUniversalEditor {
                     String part = !nm.isEmpty() ? nm : skin;
                     yield (!part.isEmpty() ? part + " · " : "") + ln;
                 }
+                case REGION -> {
+                    String sh = props.getOrDefault("shape", "cuboid");
+                    String wld = props.getOrDefault("world", "overworld");
+                    if (wld.contains(":")) wld = wld.substring(wld.indexOf(':') + 1);
+                    yield sh + " · p" + props.getOrDefault("priority", "0") + " · " + wld + " · " + ln;
+                }
                 case ENTITY -> props.getOrDefault("ai", "hostile") + " · " + props.getOrDefault("health", "20") + " HP · " + ln;
                 case BLOCK -> props.getOrDefault("shape", "cube") + " · " + props.getOrDefault("render", "solid") + " · " + ln;
                 case ITEM -> props.getOrDefault("type", "item") + " · " + props.getOrDefault("rarity", "common") + " · " + ln;
+                case RECIPE -> props.getOrDefault("type", "shaped") + " → " + shortTail(props.getOrDefault("result", ""), 18) + " · " + ln;
+                case LOOT -> listItems.size() + " drops · rolls " + props.getOrDefault("rolls", "1") + " · " + ln;
+                case SHOP -> {
+                    String tt = stripColorCodes(props.getOrDefault("title", ""));
+                    yield listItems.size() + " offers" + (tt.isEmpty() ? "" : " · " + tt) + " · " + ln;
+                }
             };
         }
 
@@ -187,6 +206,9 @@ public final class StudioUniversalEditor {
             c.indent = this.indent;
             c.bodyIndent = this.bodyIndent;
             c.props.putAll(this.props);
+            for (LinkedHashMap<String, String> row : this.listItems) {
+                c.listItems.add(new LinkedHashMap<>(row));
+            }
             c.extraRawLines.addAll(this.extraRawLines);
             return c;
         }
@@ -224,14 +246,26 @@ public final class StudioUniversalEditor {
         }
     }
 
+    private record NonUiSnap(LinkedHashMap<String, String> props, List<LinkedHashMap<String, String>> listItems) {
+        static NonUiSnap of(FeatureEntry fe) {
+            List<LinkedHashMap<String, String>> rows = new ArrayList<>(fe.listItems.size());
+            for (LinkedHashMap<String, String> r : fe.listItems) rows.add(new LinkedHashMap<>(r));
+            return new NonUiSnap(new LinkedHashMap<>(fe.props), rows);
+        }
+    }
+
     // ── Состояние единого редактора ──────────────────────────────────────────
     private static final List<FeatureEntry> features = new ArrayList<>();
     private static int activeFeatureIdx = -1;
     private static String syncedDocName = "";
     private static String syncedDocSnapshot = "";
     private static boolean nonUiDirty = false;
-    private static final Deque<Map<String, String>> nonUiUndo = new ArrayDeque<>();
-    private static final Deque<Map<String, String>> nonUiRedo = new ArrayDeque<>();
+    private static final Deque<NonUiSnap> nonUiUndo = new ArrayDeque<>();
+    private static final Deque<NonUiSnap> nonUiRedo = new ArrayDeque<>();
+    private static int activeListItemIdx = 0;
+    private static int listPreviewScroll = 0;
+    private static int listPreviewMaxScroll = 0;
+    private static int activeRecipeSlot = 0;
 
     // Однопанельное окно выбора фич с раскрываемыми категориями + ★ Избранное сверху
     private static boolean browserOpen = false;
@@ -506,6 +540,85 @@ public final class StudioUniversalEditor {
             PropSpec.bool("always_eat", "Есть при полном сыт.", "Always Eat", "false", "Свет и флаги", "Light & Flags")
     );
 
+    private static final String[] FLAG_OPTS = new String[]{"inherit", "true", "false"};
+
+    private static final List<PropSpec> REGION_PROPS = List.of(
+            PropSpec.text("id", "ID региона", "Region ID", "spawn_zone", "Основное", "General", "spawn_zone"),
+            PropSpec.text("name", "Название", "Display Name", "&bБезопасная зона", "Основное", "General", "&bСпавн"),
+            PropSpec.text("world", "Мир (world)", "Dimension", "minecraft:overworld", "Основное", "General", "minecraft:overworld / any"),
+            PropSpec.text("priority", "Приоритет", "Priority", "10", "Основное", "General", "0..100 (выше важнее)"),
+            PropSpec.color("color", "Цвет границ 3D", "3D Border Color", "#38BDF8", "Основное", "General", "#38BDF8"),
+            PropSpec.select("shape", "Форма зоны", "Shape", new String[]{"cuboid", "sphere", "cylinder"}, "cuboid", "Геометрия", "Geometry"),
+            PropSpec.text("pos1", "Точка 1 (pos1)", "Corner 1 (pos1)", "0 60 0", "Геометрия", "Geometry", "x y z (или 3D-камера)"),
+            PropSpec.text("pos2", "Точка 2 (pos2)", "Corner 2 (pos2)", "20 80 20", "Геометрия", "Geometry", "x y z (или 3D-камера)"),
+            PropSpec.text("center", "Центр (сфера/цил.)", "Center (sph/cyl)", "10 64 10", "Геометрия", "Geometry", "x y z"),
+            PropSpec.text("radius", "Радиус (сфера/цил.)", "Radius", "15", "Геометрия", "Geometry", "15"),
+            PropSpec.text("min_y", "Мин. Y (цилиндр)", "Min Y (cylinder)", "60", "Геометрия", "Geometry", "60"),
+            PropSpec.text("max_y", "Макс. Y (цилиндр)", "Max Y (cylinder)", "90", "Геометрия", "Geometry", "90"),
+            PropSpec.select("pvp", "PvP", "PvP", FLAG_OPTS, "inherit", "Флаги защиты", "Protection Flags"),
+            PropSpec.select("break", "Ломать блоки", "Break Blocks", FLAG_OPTS, "inherit", "Флаги защиты", "Protection Flags"),
+            PropSpec.select("place", "Ставить блоки", "Place Blocks", FLAG_OPTS, "inherit", "Флаги защиты", "Protection Flags"),
+            PropSpec.select("interact", "Взаимодействие", "Interact (RMB)", FLAG_OPTS, "inherit", "Флаги защиты", "Protection Flags"),
+            PropSpec.select("damage", "Получение урона", "Entity Damage", FLAG_OPTS, "inherit", "Флаги защиты", "Protection Flags"),
+            PropSpec.select("fall_damage", "Урон от падения", "Fall Damage", FLAG_OPTS, "inherit", "Флаги защиты", "Protection Flags"),
+            PropSpec.select("hunger", "Голод", "Hunger Drain", FLAG_OPTS, "inherit", "Флаги защиты", "Protection Flags"),
+            PropSpec.select("mob_spawn", "Спавн мобов", "Mob Spawning", FLAG_OPTS, "inherit", "Флаги защиты", "Protection Flags"),
+            PropSpec.select("explosions", "Взрывы", "Explosions", FLAG_OPTS, "inherit", "Флаги защиты", "Protection Flags"),
+            PropSpec.select("item_drop", "Выброс предметов", "Item Drop", FLAG_OPTS, "inherit", "Флаги защиты", "Protection Flags"),
+            PropSpec.select("item_pickup", "Подбор предметов", "Item Pickup", FLAG_OPTS, "inherit", "Флаги защиты", "Protection Flags"),
+            PropSpec.select("entry", "Вход в регион", "Allow Entry", FLAG_OPTS, "inherit", "Флаги защиты", "Protection Flags"),
+            PropSpec.text("bypass_permission", "Право обхода", "Bypass Perm", "", "Доступ и вход", "Access & Entry", "region.bypass"),
+            PropSpec.text("greeting", "Приветствие входа", "Greeting Msg", "", "Доступ и вход", "Access & Entry", "&aВы вошли в зону!"),
+            PropSpec.text("farewell", "Прощание выхода", "Farewell Msg", "", "Доступ и вход", "Access & Entry", "&7Вы покинули зону"),
+            PropSpec.text("music", "Музыка зоны", "Zone Music", "", "Доступ и вход", "Access & Entry", "ns:music.hub")
+    );
+
+    private static final List<PropSpec> RECIPE_PROPS = List.of(
+            PropSpec.text("id", "ID рецепта", "Recipe ID", "custom_craft", "Основное", "General", "steel_sword"),
+            PropSpec.select("type", "Тип крафта", "Recipe Type",
+                    new String[]{"shaped", "shapeless", "smelting", "blasting", "smoking", "campfire", "stonecutting"},
+                    "shaped", "Основное", "General"),
+            PropSpec.text("result", "Результат", "Result Item", "minecraft:diamond_sword", "Основное", "General", "ns:item или minecraft:iron_ingot"),
+            PropSpec.text("count", "Кол-во результата", "Result Count", "1", "Основное", "General", "1..64"),
+            PropSpec.text("xp", "Опыт (печь)", "Cooking XP", "0.35", "Печь / Обжиг", "Smelting", "0.35"),
+            PropSpec.text("time", "Время (тики)", "Cook Time", "200", "Печь / Обжиг", "Smelting", "200 (10 сек)"),
+            PropSpec.text("slot_0", "Слот 1 / Вход", "Slot 1 / Input", "", "Сетка 3×3 / Вход", "3×3 Grid / Input", "minecraft:iron_ingot"),
+            PropSpec.text("slot_1", "Слот 2 (верх-ц.)", "Slot 2 (top-mid)", "", "Сетка 3×3 / Вход", "3×3 Grid / Input", ""),
+            PropSpec.text("slot_2", "Слот 3 (верх-пр.)", "Slot 3 (top-R)", "", "Сетка 3×3 / Вход", "3×3 Grid / Input", ""),
+            PropSpec.text("slot_3", "Слот 4 (сред-лев)", "Slot 4 (mid-L)", "", "Сетка 3×3 / Вход", "3×3 Grid / Input", ""),
+            PropSpec.text("slot_4", "Слот 5 (центр)", "Slot 5 (center)", "", "Сетка 3×3 / Вход", "3×3 Grid / Input", ""),
+            PropSpec.text("slot_5", "Слот 6 (сред-пр.)", "Slot 6 (mid-R)", "", "Сетка 3×3 / Вход", "3×3 Grid / Input", ""),
+            PropSpec.text("slot_6", "Слот 7 (низ-лев.)", "Slot 7 (bot-L)", "", "Сетка 3×3 / Вход", "3×3 Grid / Input", ""),
+            PropSpec.text("slot_7", "Слот 8 (низ-ц.)", "Slot 8 (bot-mid)", "", "Сетка 3×3 / Вход", "3×3 Grid / Input", ""),
+            PropSpec.text("slot_8", "Слот 9 (низ-пр.)", "Slot 9 (bot-R)", "", "Сетка 3×3 / Вход", "3×3 Grid / Input", "")
+    );
+
+    private static final List<PropSpec> LOOT_PROPS = List.of(
+            PropSpec.text("id", "ID таблицы лута", "Loot Table ID", "supply_crate", "Таблица лута", "Loot Table", "supply_crate"),
+            PropSpec.text("rolls", "Броски (rolls)", "Rolls", "2..4", "Таблица лута", "Loot Table", "1 или 2..4"),
+            PropSpec.text("bonus_rolls", "Бонус-броски", "Bonus Rolls", "0", "Таблица лута", "Loot Table", "0"),
+            PropSpec.text("e_item", "Предмет дропа", "Drop Item", "minecraft:emerald", "Выбранный дроп", "Selected Drop", "minecraft:diamond"),
+            PropSpec.text("e_count", "Количество", "Count Range", "1..3", "Выбранный дроп", "Selected Drop", "1 или 1..4"),
+            PropSpec.text("e_weight", "Вес (weight)", "Weight", "10", "Выбранный дроп", "Selected Drop", "1..1000"),
+            PropSpec.text("e_chance", "Шанс (0..1 / %)", "Chance", "1.0", "Выбранный дроп", "Selected Drop", "1.0 или 25%"),
+            PropSpec.text("e_name", "Кастом имя", "Custom Name", "", "Выбранный дроп", "Selected Drop", "&eРедкий трофей"),
+            PropSpec.text("e_lore", "Описание (|)", "Lore (|)", "", "Выбранный дроп", "Selected Drop", "&7Из ящика снабжения")
+    );
+
+    private static final List<PropSpec> SHOP_PROPS = List.of(
+            PropSpec.text("id", "ID магазина", "Shop ID", "trader_shop", "Магазин", "Shop", "trader_shop"),
+            PropSpec.text("title", "Заголовок GUI", "GUI Title", "&6Магазин", "Магазин", "Shop", "&6Торговец"),
+            PropSpec.text("currency", "Валюта", "Currency", "{coins::%player%}", "Магазин", "Shop", "{coins::%player%} или minecraft:emerald"),
+            PropSpec.text("currency_name", "Символ валюты", "Currency Symbol", "&e$", "Магазин", "Shop", "&e$ / &aизумр."),
+            PropSpec.text("o_item", "Предмет товара", "Offer Item", "minecraft:cooked_beef", "Выбранный товар", "Selected Offer", "minecraft:apple"),
+            PropSpec.text("o_count", "Кол-во за сделку", "Offer Count", "1", "Выбранный товар", "Selected Offer", "1..64"),
+            PropSpec.text("o_price", "Цена покупки", "Buy Price", "25", "Выбранный товар", "Selected Offer", "0 = нельзя купить"),
+            PropSpec.text("o_sell", "Цена продажи", "Sell Price", "10", "Выбранный товар", "Selected Offer", "0 = нельзя продать"),
+            PropSpec.text("o_name", "Кастом имя", "Custom Name", "", "Выбранный товар", "Selected Offer", "&aАптечка"),
+            PropSpec.text("o_lore", "Описание (|)", "Lore (|)", "", "Выбранный товар", "Selected Offer", "&7Восстанавливает HP"),
+            PropSpec.text("o_permission", "Право доступа", "Permission", "", "Выбранный товар", "Selected Offer", "shop.vip")
+    );
+
     private StudioUniversalEditor() {
     }
 
@@ -527,7 +640,12 @@ public final class StudioUniversalEditor {
                     || lower.startsWith("define armor ")
                     || lower.startsWith("define entity ")
                     || lower.startsWith("define mob ")
-                    || lower.startsWith("define boss "))) {
+                    || lower.startsWith("define boss ")
+                    || lower.startsWith("define region ")
+                    || lower.startsWith("define zone ")
+                    || lower.startsWith("define recipe ")
+                    || lower.startsWith("define loot ")
+                    || lower.startsWith("define shop "))) {
                 count++;
             }
         }
@@ -585,11 +703,15 @@ public final class StudioUniversalEditor {
         }
         if (cur == null || nonUiUndo.isEmpty()) return;
         commitFocusedProp();
-        nonUiRedo.addLast(new LinkedHashMap<>(cur.props));
-        Map<String, String> prev = nonUiUndo.removeLast();
+        nonUiRedo.addLast(NonUiSnap.of(cur));
+        NonUiSnap prev = nonUiUndo.removeLast();
         cur.props.clear();
-        cur.props.putAll(prev);
+        cur.props.putAll(prev.props());
+        cur.listItems.clear();
+        for (LinkedHashMap<String, String> r : prev.listItems()) cur.listItems.add(new LinkedHashMap<>(r));
         cur.id = cur.props.getOrDefault("id", cur.id);
+        clampActiveListItem(cur);
+        syncActiveListItemToProps(cur);
         nonUiDirty = true;
     }
 
@@ -601,11 +723,15 @@ public final class StudioUniversalEditor {
         }
         if (cur == null || nonUiRedo.isEmpty()) return;
         commitFocusedProp();
-        nonUiUndo.addLast(new LinkedHashMap<>(cur.props));
-        Map<String, String> next = nonUiRedo.removeLast();
+        nonUiUndo.addLast(NonUiSnap.of(cur));
+        NonUiSnap next = nonUiRedo.removeLast();
         cur.props.clear();
-        cur.props.putAll(next);
+        cur.props.putAll(next.props());
+        cur.listItems.clear();
+        for (LinkedHashMap<String, String> r : next.listItems()) cur.listItems.add(new LinkedHashMap<>(r));
         cur.id = cur.props.getOrDefault("id", cur.id);
+        clampActiveListItem(cur);
+        syncActiveListItemToProps(cur);
         nonUiDirty = true;
     }
 
@@ -815,7 +941,12 @@ public final class StudioUniversalEditor {
                         || lower.startsWith("define armor ")
                         || lower.startsWith("define entity ")
                         || lower.startsWith("define mob ")
-                        || lower.startsWith("define boss ")) {
+                        || lower.startsWith("define boss ")
+                        || lower.startsWith("define region ")
+                        || lower.startsWith("define zone ")
+                        || lower.startsWith("define recipe ")
+                        || lower.startsWith("define loot ")
+                        || lower.startsWith("define shop ")) {
                     int end = i + 1;
                     String bodyInd = "\t";
                     boolean foundBodyInd = false;
@@ -880,6 +1011,16 @@ public final class StudioUniversalEditor {
             kind = FeatureKind.ENTITY; kw = "define mob"; id = noColon.substring(11).strip();
         } else if (lower.startsWith("define boss ")) {
             kind = FeatureKind.ENTITY; kw = "define boss"; id = noColon.substring(12).strip();
+        } else if (lower.startsWith("define region ")) {
+            kind = FeatureKind.REGION; kw = "define region"; id = unquote(noColon.substring(14).strip());
+        } else if (lower.startsWith("define zone ")) {
+            kind = FeatureKind.REGION; kw = "define zone"; id = unquote(noColon.substring(12).strip());
+        } else if (lower.startsWith("define recipe ")) {
+            kind = FeatureKind.RECIPE; kw = "define recipe"; id = unquote(noColon.substring(14).strip());
+        } else if (lower.startsWith("define loot ")) {
+            kind = FeatureKind.LOOT; kw = "define loot"; id = unquote(noColon.substring(12).strip());
+        } else if (lower.startsWith("define shop ")) {
+            kind = FeatureKind.SHOP; kw = "define shop"; id = unquote(noColon.substring(12).strip());
         } else {
             return null;
         }
@@ -898,6 +1039,23 @@ public final class StudioUniversalEditor {
         fe.props.put("id", id);
         if ("define armor".equals(kw) && !fe.props.containsKey("type")) {
             fe.props.put("type", "helmet");
+        }
+
+        if (kind == FeatureKind.REGION) {
+            parseRegionBody(fe, bodyLines);
+            return fe;
+        }
+        if (kind == FeatureKind.RECIPE) {
+            parseRecipeBody(fe, bodyLines);
+            return fe;
+        }
+        if (kind == FeatureKind.LOOT) {
+            parseLootBody(fe, bodyLines);
+            return fe;
+        }
+        if (kind == FeatureKind.SHOP) {
+            parseShopBody(fe, bodyLines);
+            return fe;
         }
 
         Set<String> knownKeys = knownPropKeys(kind);
@@ -927,6 +1085,328 @@ public final class StudioUniversalEditor {
             }
         }
         return fe;
+    }
+
+    private static void parseRegionBody(FeatureEntry fe, List<String> bodyLines) {
+        Set<String> flagSet = Set.of("pvp", "break", "place", "interact", "damage", "fall_damage",
+                "hunger", "mob_spawn", "explosions", "item_drop", "item_pickup", "entry");
+        Set<String> knownKeys = knownPropKeys(FeatureKind.REGION);
+        for (String bl : bodyLines) {
+            String bs = bl.strip();
+            if (bs.isEmpty() || bs.startsWith("#")) { fe.extraRawLines.add(bs); continue; }
+            String noComment = stripInlineComment(bs);
+            int colon = noComment.indexOf(':');
+            if (colon <= 0) { fe.extraRawLines.add(bs); continue; }
+            String rawKey = noComment.substring(0, colon).strip().toLowerCase(Locale.ROOT).replace('-', '_');
+            String val = unquote(noComment.substring(colon + 1).strip());
+            if ("build".equals(rawKey)) {
+                String bv = normalizeRegionBool(val);
+                fe.props.put("break", bv);
+                fe.props.put("place", bv);
+                continue;
+            }
+            if ("invincible".equals(rawKey)) {
+                boolean inv = "true".equals(normalizeRegionBool(val));
+                fe.props.put("damage", inv ? "false" : "true");
+                continue;
+            }
+            String canon = switch (rawKey) {
+                case "title" -> "name";
+                case "dimension" -> "world";
+                case "type" -> "shape";
+                case "from" -> "pos1";
+                case "to" -> "pos2";
+                case "bypass" -> "bypass_permission";
+                default -> RegionDefinition.normalizeFlag(rawKey);
+            };
+            if (flagSet.contains(canon)) {
+                fe.props.put(canon, normalizeRegionBool(val));
+            } else if ("shape".equals(canon)) {
+                fe.props.put("shape", RegionDefinition.normalizeShape(val));
+            } else if (knownKeys.contains(canon)) {
+                fe.props.put(canon, val);
+            } else {
+                fe.extraRawLines.add(bs);
+            }
+        }
+    }
+
+    private static String normalizeRegionBool(String raw) {
+        String s = raw == null ? "" : raw.strip().toLowerCase(Locale.ROOT);
+        if (s.equals("true") || s.equals("allow") || s.equals("yes") || s.equals("on") || s.equals("1")) return "true";
+        if (s.equals("false") || s.equals("deny") || s.equals("no") || s.equals("off") || s.equals("0")) return "false";
+        return "inherit";
+    }
+
+    private static void parseRecipeBody(FeatureEntry fe, List<String> bodyLines) {
+        Map<String, String> rawProps = new LinkedHashMap<>();
+        List<String> shapeRows = new ArrayList<>();
+        Map<Character, String> keyMap = new LinkedHashMap<>();
+        List<String> ingredients = new ArrayList<>();
+        boolean sawType = false;
+        for (String bl : bodyLines) {
+            String bs = bl.strip();
+            if (bs.isEmpty() || bs.startsWith("#")) { fe.extraRawLines.add(bs); continue; }
+            String noComment = stripInlineComment(bs);
+            int colon = noComment.indexOf(':');
+            if (colon <= 0) { fe.extraRawLines.add(bs); continue; }
+            String rk = noComment.substring(0, colon).strip();
+            String k = rk.toLowerCase(Locale.ROOT);
+            String v = noComment.substring(colon + 1).strip();
+            String unq = unquote(v);
+            rawProps.put(rk, unq);
+            switch (k) {
+                case "type" -> { fe.props.put("type", unq.toLowerCase(Locale.ROOT)); sawType = true; }
+                case "result", "output", "item" -> {
+                    String r = unq.strip();
+                    if (r.matches("\\d+\\s+.+")) {
+                        String[] sp = r.split("\\s+", 2);
+                        fe.props.put("count", sp[0]);
+                        fe.props.put("result", sp[1].strip());
+                    } else if (r.toLowerCase(Locale.ROOT).contains(" count ")) {
+                        int ci = r.toLowerCase(Locale.ROOT).lastIndexOf(" count ");
+                        fe.props.put("count", r.substring(ci + 7).strip());
+                        fe.props.put("result", r.substring(0, ci).strip());
+                    } else {
+                        fe.props.put("result", r);
+                    }
+                }
+                case "count", "amount" -> fe.props.put("count", unq);
+                case "xp", "experience" -> fe.props.put("xp", unq);
+                case "time", "cooking_time" -> fe.props.put("time", unq);
+                case "shape", "pattern" -> {
+                    for (String part : splitCsvRespectingQuotes(v)) {
+                        String row = unquote(part.strip());
+                        if (!row.isEmpty()) shapeRows.add(row.toUpperCase(Locale.ROOT));
+                    }
+                }
+                case "row1", "row2", "row3" -> shapeRows.add(unq.toUpperCase(Locale.ROOT));
+                case "keys" -> {
+                    for (String pair : splitCsvRespectingQuotes(v)) {
+                        int eq = pair.indexOf('=');
+                        if (eq < 0) eq = pair.indexOf(':');
+                        if (eq > 0) {
+                            String ks = unquote(pair.substring(0, eq).strip()).toUpperCase(Locale.ROOT);
+                            String vs = unquote(pair.substring(eq + 1).strip());
+                            if (!ks.isEmpty() && !vs.isEmpty()) keyMap.put(ks.charAt(0), vs);
+                        }
+                    }
+                }
+                case "ingredients", "input", "ingredient" -> {
+                    for (String part : splitCsvRespectingQuotes(v)) {
+                        String it = unquote(part.strip());
+                        if (!it.isEmpty()) ingredients.add(it);
+                    }
+                }
+                default -> {
+                    if (rk.length() == 1 && Character.isLetterOrDigit(rk.charAt(0))) {
+                        keyMap.put(Character.toUpperCase(rk.charAt(0)), unq);
+                    } else if (k.startsWith("key_") && k.length() == 5) {
+                        keyMap.put(Character.toUpperCase(rk.charAt(4)), unq);
+                    } else {
+                        fe.extraRawLines.add(bs);
+                    }
+                }
+            }
+        }
+        if (!sawType) {
+            if (!shapeRows.isEmpty()) fe.props.put("type", RecipeDefinition.SHAPED);
+            else if (rawProps.containsKey("xp") || rawProps.containsKey("time") || rawProps.containsKey("cooking_time"))
+                fe.props.put("type", RecipeDefinition.SMELTING);
+            else fe.props.put("type", RecipeDefinition.SHAPELESS);
+        }
+        for (int s = 0; s < 9; s++) fe.props.put("slot_" + s, "");
+        if (!shapeRows.isEmpty()) {
+            for (int r = 0; r < Math.min(3, shapeRows.size()); r++) {
+                String row = shapeRows.get(r);
+                for (int c = 0; c < Math.min(3, row.length()); c++) {
+                    char ch = row.charAt(c);
+                    if (ch != ' ' && keyMap.containsKey(ch)) {
+                        fe.props.put("slot_" + (r * 3 + c), keyMap.get(ch));
+                    }
+                }
+            }
+        } else if (!ingredients.isEmpty()) {
+            for (int i = 0; i < Math.min(9, ingredients.size()); i++) {
+                fe.props.put("slot_" + i, ingredients.get(i));
+            }
+        }
+    }
+
+    private static void parseLootBody(FeatureEntry fe, List<String> bodyLines) {
+        fe.listItems.clear();
+        for (String bl : bodyLines) {
+            String bs = bl.strip();
+            if (bs.isEmpty() || bs.startsWith("#")) { fe.extraRawLines.add(bs); continue; }
+            String noComment = stripInlineComment(bs);
+            int colon = noComment.indexOf(':');
+            if (colon <= 0) { fe.extraRawLines.add(bs); continue; }
+            String k = noComment.substring(0, colon).strip().toLowerCase(Locale.ROOT).replace('-', '_');
+            String v = noComment.substring(colon + 1).strip();
+            if ("rolls".equals(k)) {
+                fe.props.put("rolls", unquote(v));
+            } else if ("bonus_rolls".equals(k) || "bonus".equals(k)) {
+                fe.props.put("bonus_rolls", unquote(v));
+            } else if ("entry".equals(k) || "drop".equals(k) || "item".equals(k)) {
+                try {
+                    List<Token> ts = Tokenizer.tokenize(v);
+                    if (ts.isEmpty()) continue;
+                    LinkedHashMap<String, String> row = new LinkedHashMap<>();
+                    row.put("item", ts.get(0).value());
+                    row.put("count", "1");
+                    row.put("weight", "10");
+                    row.put("chance", "1.0");
+                    row.put("name", "");
+                    row.put("lore", "");
+                    int idx = 1;
+                    while (idx < ts.size()) {
+                        String opt = ts.get(idx).quoted() ? "" : ts.get(idx).value().toLowerCase(Locale.ROOT);
+                        if ((opt.equals("count") || opt.equals("amount")) && idx + 1 < ts.size()) {
+                            row.put("count", ts.get(idx + 1).value()); idx += 2;
+                        } else if (opt.equals("weight") && idx + 1 < ts.size()) {
+                            row.put("weight", ts.get(idx + 1).value()); idx += 2;
+                        } else if (opt.equals("chance") && idx + 1 < ts.size()) {
+                            row.put("chance", ts.get(idx + 1).value()); idx += 2;
+                        } else if ((opt.equals("name") || opt.equals("named")) && idx + 1 < ts.size()) {
+                            row.put("name", ts.get(idx + 1).value()); idx += 2;
+                        } else if (opt.equals("lore") && idx + 1 < ts.size()) {
+                            row.put("lore", ts.get(idx + 1).value()); idx += 2;
+                        } else {
+                            idx++;
+                        }
+                    }
+                    fe.listItems.add(row);
+                } catch (Exception ignored) {
+                    fe.extraRawLines.add(bs);
+                }
+            } else {
+                fe.extraRawLines.add(bs);
+            }
+        }
+        syncActiveListItemToProps(fe);
+    }
+
+    private static void parseShopBody(FeatureEntry fe, List<String> bodyLines) {
+        fe.listItems.clear();
+        for (String bl : bodyLines) {
+            String bs = bl.strip();
+            if (bs.isEmpty() || bs.startsWith("#")) { fe.extraRawLines.add(bs); continue; }
+            String noComment = stripInlineComment(bs);
+            int colon = noComment.indexOf(':');
+            if (colon <= 0) { fe.extraRawLines.add(bs); continue; }
+            String k = noComment.substring(0, colon).strip().toLowerCase(Locale.ROOT).replace('-', '_');
+            String v = noComment.substring(colon + 1).strip();
+            if ("title".equals(k) || "name".equals(k)) {
+                fe.props.put("title", unquote(v));
+            } else if ("currency".equals(k)) {
+                fe.props.put("currency", unquote(v));
+            } else if ("currency_name".equals(k) || "symbol".equals(k)) {
+                fe.props.put("currency_name", unquote(v));
+            } else if ("item".equals(k) || "offer".equals(k) || "product".equals(k)) {
+                try {
+                    List<Token> ts = Tokenizer.tokenize(v);
+                    if (ts.isEmpty()) continue;
+                    LinkedHashMap<String, String> row = new LinkedHashMap<>();
+                    row.put("item", ts.get(0).value());
+                    row.put("count", "1");
+                    row.put("price", "0");
+                    row.put("sell", "0");
+                    row.put("name", "");
+                    row.put("lore", "");
+                    row.put("permission", "");
+                    int idx = 1;
+                    while (idx < ts.size()) {
+                        String opt = ts.get(idx).quoted() ? "" : ts.get(idx).value().toLowerCase(Locale.ROOT);
+                        if ((opt.equals("count") || opt.equals("amount")) && idx + 1 < ts.size()) {
+                            row.put("count", ts.get(idx + 1).value()); idx += 2;
+                        } else if ((opt.equals("price") || opt.equals("buy") || opt.equals("cost")) && idx + 1 < ts.size()) {
+                            row.put("price", ts.get(idx + 1).value()); idx += 2;
+                        } else if ((opt.equals("sell") || opt.equals("sell_price")) && idx + 1 < ts.size()) {
+                            row.put("sell", ts.get(idx + 1).value()); idx += 2;
+                        } else if ((opt.equals("name") || opt.equals("named")) && idx + 1 < ts.size()) {
+                            row.put("name", ts.get(idx + 1).value()); idx += 2;
+                        } else if (opt.equals("lore") && idx + 1 < ts.size()) {
+                            row.put("lore", ts.get(idx + 1).value()); idx += 2;
+                        } else if ((opt.equals("permission") || opt.equals("perm")) && idx + 1 < ts.size()) {
+                            row.put("permission", ts.get(idx + 1).value()); idx += 2;
+                        } else {
+                            idx++;
+                        }
+                    }
+                    fe.listItems.add(row);
+                } catch (Exception ignored) {
+                    fe.extraRawLines.add(bs);
+                }
+            } else {
+                fe.extraRawLines.add(bs);
+            }
+        }
+        syncActiveListItemToProps(fe);
+    }
+
+    private static List<String> splitCsvRespectingQuotes(String raw) {
+        List<String> out = new ArrayList<>();
+        StringBuilder sb = new StringBuilder();
+        boolean inQ = false;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '"' && (i == 0 || raw.charAt(i - 1) != '\\')) { inQ = !inQ; sb.append(c); }
+            else if (c == ',' && !inQ) { out.add(sb.toString()); sb.setLength(0); }
+            else sb.append(c);
+        }
+        if (!sb.isEmpty()) out.add(sb.toString());
+        return out;
+    }
+
+    private static void clampActiveListItem(@Nullable FeatureEntry fe) {
+        if (fe == null || fe.listItems.isEmpty()) { activeListItemIdx = 0; return; }
+        activeListItemIdx = Math.max(0, Math.min(activeListItemIdx, fe.listItems.size() - 1));
+    }
+
+    private static void syncActiveListItemToProps(@Nullable FeatureEntry fe) {
+        if (fe == null) return;
+        clampActiveListItem(fe);
+        if (fe.kind == FeatureKind.LOOT) {
+            Map<String, String> row = fe.listItems.isEmpty() ? Map.of() : fe.listItems.get(activeListItemIdx);
+            fe.props.put("e_item", row.getOrDefault("item", ""));
+            fe.props.put("e_count", row.getOrDefault("count", "1"));
+            fe.props.put("e_weight", row.getOrDefault("weight", "10"));
+            fe.props.put("e_chance", row.getOrDefault("chance", "1.0"));
+            fe.props.put("e_name", row.getOrDefault("name", ""));
+            fe.props.put("e_lore", row.getOrDefault("lore", ""));
+        } else if (fe.kind == FeatureKind.SHOP) {
+            Map<String, String> row = fe.listItems.isEmpty() ? Map.of() : fe.listItems.get(activeListItemIdx);
+            fe.props.put("o_item", row.getOrDefault("item", ""));
+            fe.props.put("o_count", row.getOrDefault("count", "1"));
+            fe.props.put("o_price", row.getOrDefault("price", "0"));
+            fe.props.put("o_sell", row.getOrDefault("sell", "0"));
+            fe.props.put("o_name", row.getOrDefault("name", ""));
+            fe.props.put("o_lore", row.getOrDefault("lore", ""));
+            fe.props.put("o_permission", row.getOrDefault("permission", ""));
+        }
+    }
+
+    private static void syncPropWriteToListItem(@Nullable FeatureEntry fe, @Nullable String key, String val) {
+        if (fe == null || key == null) return;
+        if (fe.kind == FeatureKind.LOOT && key.startsWith("e_")) {
+            if (fe.listItems.isEmpty()) {
+                LinkedHashMap<String, String> def = new LinkedHashMap<>();
+                def.put("item", "minecraft:emerald"); def.put("count", "1"); def.put("weight", "10"); def.put("chance", "1.0");
+                fe.listItems.add(def);
+                activeListItemIdx = 0;
+            }
+            clampActiveListItem(fe);
+            fe.listItems.get(activeListItemIdx).put(key.substring(2), val);
+        } else if (fe.kind == FeatureKind.SHOP && key.startsWith("o_")) {
+            if (fe.listItems.isEmpty()) {
+                LinkedHashMap<String, String> def = new LinkedHashMap<>();
+                def.put("item", "minecraft:apple"); def.put("count", "1"); def.put("price", "10"); def.put("sell", "0");
+                fe.listItems.add(def);
+                activeListItemIdx = 0;
+            }
+            clampActiveListItem(fe);
+            fe.listItems.get(activeListItemIdx).put(key.substring(2), val);
+        }
     }
 
     private static String canonicalDefineKey(FeatureKind kind, String rawKey) {
@@ -1287,6 +1767,77 @@ public final class StudioUniversalEditor {
                 fe.props.put("rarity", "uncommon");
                 fe.props.put("stack_size", "64");
             }
+            case REGION -> {
+                fe.headerKeyword = "define region";
+                fe.id = "region_" + seqNum;
+                fe.indent = ""; fe.bodyIndent = ind;
+                fe.contextName = "define";
+                fe.props.put("id", fe.id);
+                fe.props.put("name", "&bРегион #" + seqNum);
+                fe.props.put("world", "minecraft:overworld");
+                fe.props.put("shape", "cuboid");
+                fe.props.put("pos1", "-10 60 -10");
+                fe.props.put("pos2", "10 85 10");
+                fe.props.put("priority", "10");
+                fe.props.put("color", "#38BDF8");
+                fe.props.put("pvp", "false");
+                fe.props.put("break", "false");
+                fe.props.put("place", "false");
+                fe.props.put("greeting", "&aВы вошли в &bРегион #" + seqNum);
+                fe.props.put("farewell", "&7Вы покинули регион");
+            }
+            case RECIPE -> {
+                fe.headerKeyword = "define recipe";
+                fe.id = "custom_recipe_" + seqNum;
+                fe.indent = ""; fe.bodyIndent = ind;
+                fe.contextName = "define";
+                fe.props.put("id", fe.id);
+                fe.props.put("type", "shaped");
+                fe.props.put("result", "minecraft:emerald");
+                fe.props.put("count", "1");
+                fe.props.put("slot_1", "minecraft:iron_ingot");
+                fe.props.put("slot_3", "minecraft:iron_ingot");
+                fe.props.put("slot_4", "minecraft:diamond");
+                fe.props.put("slot_5", "minecraft:iron_ingot");
+                fe.props.put("slot_7", "minecraft:iron_ingot");
+            }
+            case LOOT -> {
+                fe.headerKeyword = "define loot";
+                fe.id = "loot_crate_" + seqNum;
+                fe.indent = ""; fe.bodyIndent = ind;
+                fe.contextName = "define";
+                fe.props.put("id", fe.id);
+                fe.props.put("rolls", "2..3");
+                fe.props.put("bonus_rolls", "0");
+                LinkedHashMap<String, String> r1 = new LinkedHashMap<>();
+                r1.put("item", "minecraft:iron_ingot"); r1.put("count", "2..6"); r1.put("weight", "40"); r1.put("chance", "1.0");
+                r1.put("name", ""); r1.put("lore", "");
+                LinkedHashMap<String, String> r2 = new LinkedHashMap<>();
+                r2.put("item", "minecraft:diamond"); r2.put("count", "1..2"); r2.put("weight", "10"); r2.put("chance", "0.5");
+                r2.put("name", "&bРедкий алмаз"); r2.put("lore", "&7Трофей снабжения");
+                fe.listItems.add(r1);
+                fe.listItems.add(r2);
+                syncActiveListItemToProps(fe);
+            }
+            case SHOP -> {
+                fe.headerKeyword = "define shop";
+                fe.id = "shop_" + seqNum;
+                fe.indent = ""; fe.bodyIndent = ind;
+                fe.contextName = "define";
+                fe.props.put("id", fe.id);
+                fe.props.put("title", "&6Магазин #" + seqNum);
+                fe.props.put("currency", "{coins::%player%}");
+                fe.props.put("currency_name", "&e$");
+                LinkedHashMap<String, String> o1 = new LinkedHashMap<>();
+                o1.put("item", "minecraft:cooked_beef"); o1.put("count", "4"); o1.put("price", "20"); o1.put("sell", "8");
+                o1.put("name", ""); o1.put("lore", "&7Сытный паёк"); o1.put("permission", "");
+                LinkedHashMap<String, String> o2 = new LinkedHashMap<>();
+                o2.put("item", "minecraft:golden_apple"); o2.put("count", "1"); o2.put("price", "120"); o2.put("sell", "45");
+                o2.put("name", "&eЗолотое яблоко"); o2.put("lore", "&7Экстренное лечение"); o2.put("permission", "");
+                fe.listItems.add(o1);
+                fe.listItems.add(o2);
+                syncActiveListItemToProps(fe);
+            }
             default -> {
             }
         }
@@ -1298,9 +1849,229 @@ public final class StudioUniversalEditor {
         return switch (fe.kind) {
             case WAYPOINT -> List.of(serializeWaypoint(fe));
             case NPC -> List.of(serializeNpc(fe));
+            case REGION -> serializeRegion(fe);
+            case RECIPE -> serializeRecipe(fe);
+            case LOOT -> serializeLoot(fe);
+            case SHOP -> serializeShop(fe);
             case ENTITY, BLOCK, ITEM -> serializeDefineBlock(fe);
             default -> List.of();
         };
+    }
+
+    private static List<String> serializeRegion(FeatureEntry fe) {
+        List<String> lines = new ArrayList<>();
+        String id = sanitizeDefineId(fe.props.getOrDefault("id", fe.id), "region_1");
+        String ind = fe.indent == null ? "" : fe.indent;
+        String bInd = (fe.bodyIndent == null || fe.bodyIndent.isEmpty()) ? "\t" : fe.bodyIndent;
+        String shape = RegionDefinition.normalizeShape(fe.props.getOrDefault("shape", "cuboid"));
+
+        lines.add(ind + "define region " + id + ":");
+        String name = trimOrEmpty(fe.props.get("name"));
+        if (!name.isEmpty()) lines.add(bInd + "name: " + quote(name));
+        String world = trimOrEmpty(fe.props.get("world"));
+        if (!world.isEmpty()) lines.add(bInd + "world: " + quote(world));
+        lines.add(bInd + "shape: " + shape);
+        if (RegionDefinition.CUBOID.equals(shape)) {
+            String p1 = trimOrEmpty(fe.props.get("pos1"));
+            String p2 = trimOrEmpty(fe.props.get("pos2"));
+            lines.add(bInd + "pos1: " + (p1.isEmpty() ? "0 60 0" : p1));
+            lines.add(bInd + "pos2: " + (p2.isEmpty() ? "10 80 10" : p2));
+        } else {
+            String ctr = trimOrEmpty(fe.props.get("center"));
+            String rad = trimOrEmpty(fe.props.get("radius"));
+            lines.add(bInd + "center: " + (ctr.isEmpty() ? "0 64 0" : ctr));
+            lines.add(bInd + "radius: " + (rad.isEmpty() ? "15" : rad));
+            if (RegionDefinition.CYLINDER.equals(shape)) {
+                String mnY = trimOrEmpty(fe.props.get("min_y"));
+                String mxY = trimOrEmpty(fe.props.get("max_y"));
+                if (!mnY.isEmpty()) lines.add(bInd + "min_y: " + mnY);
+                if (!mxY.isEmpty()) lines.add(bInd + "max_y: " + mxY);
+            }
+        }
+        String prio = trimOrEmpty(fe.props.get("priority"));
+        if (!prio.isEmpty() && !"0".equals(prio)) lines.add(bInd + "priority: " + prio);
+        String col = trimOrEmpty(fe.props.get("color"));
+        if (!col.isEmpty() && !"none".equalsIgnoreCase(col)) lines.add(bInd + "color: " + quote(col));
+
+        for (String fk : RegionDefinition.ALL_FLAGS) {
+            String fv = trimOrEmpty(fe.props.get(fk)).toLowerCase(Locale.ROOT);
+            if ("true".equals(fv) || "false".equals(fv)) {
+                lines.add(bInd + fk + ": " + fv);
+            }
+        }
+        String bypass = trimOrEmpty(fe.props.get("bypass_permission"));
+        if (!bypass.isEmpty()) lines.add(bInd + "bypass_permission: " + quote(bypass));
+        String greet = trimOrEmpty(fe.props.get("greeting"));
+        if (!greet.isEmpty()) lines.add(bInd + "greeting: " + quote(greet));
+        String fare = trimOrEmpty(fe.props.get("farewell"));
+        if (!fare.isEmpty()) lines.add(bInd + "farewell: " + quote(fare));
+        String music = trimOrEmpty(fe.props.get("music"));
+        if (!music.isEmpty()) lines.add(bInd + "music: " + quote(music));
+        for (String extra : fe.extraRawLines) {
+            if (extra != null && !extra.isBlank()) lines.add(bInd + extra.strip());
+        }
+        return lines;
+    }
+
+    private static List<String> serializeRecipe(FeatureEntry fe) {
+        List<String> lines = new ArrayList<>();
+        String id = sanitizeDefineId(fe.props.getOrDefault("id", fe.id), "recipe_1");
+        String ind = fe.indent == null ? "" : fe.indent;
+        String bInd = (fe.bodyIndent == null || fe.bodyIndent.isEmpty()) ? "\t" : fe.bodyIndent;
+        String type = trimOrEmpty(fe.props.getOrDefault("type", RecipeDefinition.SHAPED)).toLowerCase(Locale.ROOT);
+        if (type.isEmpty()) type = RecipeDefinition.SHAPED;
+        String result = trimOrEmpty(fe.props.get("result"));
+        if (result.isEmpty()) result = "minecraft:stone";
+        int count = Math.max(1, parseIntSafe(fe.props.get("count"), 1));
+
+        lines.add(ind + "define recipe " + id + ":");
+        lines.add(bInd + "type: " + type);
+        lines.add(bInd + "result: " + quote(result));
+        if (count != 1) lines.add(bInd + "count: " + count);
+
+        if (RecipeDefinition.SHAPED.equals(type)) {
+            String[] slots = new String[9];
+            int minR = 3, maxR = -1, minC = 3, maxC = -1;
+            for (int i = 0; i < 9; i++) {
+                slots[i] = trimOrEmpty(fe.props.get("slot_" + i));
+                if (!slots[i].isEmpty()) {
+                    int r = i / 3, c = i % 3;
+                    if (r < minR) minR = r;
+                    if (r > maxR) maxR = r;
+                    if (c < minC) minC = c;
+                    if (c > maxC) maxC = c;
+                }
+            }
+            if (maxR < 0) {
+                lines.add(bInd + "shape: \"A\"");
+                lines.add(bInd + "keys: A=minecraft:stone");
+            } else {
+                Map<String, Character> itemToChar = new LinkedHashMap<>();
+                char nextChar = 'A';
+                List<String> rows = new ArrayList<>();
+                for (int r = minR; r <= maxR; r++) {
+                    StringBuilder row = new StringBuilder();
+                    for (int c = minC; c <= maxC; c++) {
+                        String it = slots[r * 3 + c];
+                        if (it.isEmpty()) {
+                            row.append(' ');
+                        } else {
+                            Character ch = itemToChar.get(it);
+                            if (ch == null) {
+                                ch = nextChar++;
+                                itemToChar.put(it, ch);
+                            }
+                            row.append(ch);
+                        }
+                    }
+                    rows.add(quote(row.toString()));
+                }
+                lines.add(bInd + "shape: " + String.join(", ", rows));
+                List<String> keyPairs = new ArrayList<>();
+                for (var e : itemToChar.entrySet()) {
+                    keyPairs.add(e.getValue() + "=" + e.getKey());
+                }
+                lines.add(bInd + "keys: " + String.join(", ", keyPairs));
+            }
+        } else if (RecipeDefinition.SHAPELESS.equals(type)) {
+            List<String> ings = new ArrayList<>();
+            for (int i = 0; i < 9; i++) {
+                String it = trimOrEmpty(fe.props.get("slot_" + i));
+                if (!it.isEmpty()) ings.add(it);
+            }
+            if (ings.isEmpty()) ings.add("minecraft:stone");
+            lines.add(bInd + "ingredients: " + String.join(", ", ings));
+        } else {
+            String inp = "";
+            for (int i = 0; i < 9; i++) {
+                String it = trimOrEmpty(fe.props.get("slot_" + i));
+                if (!it.isEmpty()) { inp = it; break; }
+            }
+            if (inp.isEmpty()) inp = "minecraft:iron_ore";
+            lines.add(bInd + "input: " + quote(inp));
+            if (!RecipeDefinition.STONECUTTING.equals(type)) {
+                String xp = trimOrEmpty(fe.props.get("xp"));
+                if (!xp.isEmpty()) lines.add(bInd + "xp: " + xp);
+                String tm = trimOrEmpty(fe.props.get("time"));
+                if (!tm.isEmpty()) lines.add(bInd + "time: " + tm);
+            }
+        }
+        for (String extra : fe.extraRawLines) {
+            if (extra != null && !extra.isBlank()) lines.add(bInd + extra.strip());
+        }
+        return lines;
+    }
+
+    private static List<String> serializeLoot(FeatureEntry fe) {
+        List<String> lines = new ArrayList<>();
+        String id = sanitizeDefineId(fe.props.getOrDefault("id", fe.id), "loot_1");
+        String ind = fe.indent == null ? "" : fe.indent;
+        String bInd = (fe.bodyIndent == null || fe.bodyIndent.isEmpty()) ? "\t" : fe.bodyIndent;
+
+        lines.add(ind + "define loot " + id + ":");
+        String rolls = trimOrEmpty(fe.props.get("rolls"));
+        lines.add(bInd + "rolls: " + (rolls.isEmpty() ? "1" : rolls));
+        int bonus = parseIntSafe(fe.props.get("bonus_rolls"), 0);
+        if (bonus > 0) lines.add(bInd + "bonus_rolls: " + bonus);
+        for (Map<String, String> row : fe.listItems) {
+            String item = trimOrEmpty(row.get("item"));
+            if (item.isEmpty()) continue;
+            StringBuilder sb = new StringBuilder();
+            sb.append(bInd).append("entry: ").append(item);
+            String cnt = trimOrEmpty(row.get("count"));
+            if (!cnt.isEmpty() && !"1".equals(cnt)) sb.append(" count ").append(cnt);
+            String wt = trimOrEmpty(row.get("weight"));
+            if (!wt.isEmpty()) sb.append(" weight ").append(wt);
+            String ch = trimOrEmpty(row.get("chance"));
+            if (!ch.isEmpty() && !"1".equals(ch) && !"1.0".equals(ch) && !"100%".equals(ch)) sb.append(" chance ").append(ch);
+            String nm = trimOrEmpty(row.get("name"));
+            if (!nm.isEmpty()) sb.append(" name ").append(quote(nm));
+            String lr = trimOrEmpty(row.get("lore"));
+            if (!lr.isEmpty()) sb.append(" lore ").append(quote(lr));
+            lines.add(sb.toString());
+        }
+        for (String extra : fe.extraRawLines) {
+            if (extra != null && !extra.isBlank()) lines.add(bInd + extra.strip());
+        }
+        return lines;
+    }
+
+    private static List<String> serializeShop(FeatureEntry fe) {
+        List<String> lines = new ArrayList<>();
+        String id = sanitizeDefineId(fe.props.getOrDefault("id", fe.id), "shop_1");
+        String ind = fe.indent == null ? "" : fe.indent;
+        String bInd = (fe.bodyIndent == null || fe.bodyIndent.isEmpty()) ? "\t" : fe.bodyIndent;
+
+        lines.add(ind + "define shop " + id + ":");
+        String title = trimOrEmpty(fe.props.get("title"));
+        if (!title.isEmpty()) lines.add(bInd + "title: " + quote(title));
+        String curr = trimOrEmpty(fe.props.get("currency"));
+        if (!curr.isEmpty()) lines.add(bInd + "currency: " + quote(curr));
+        String cName = trimOrEmpty(fe.props.get("currency_name"));
+        if (!cName.isEmpty()) lines.add(bInd + "currency_name: " + quote(cName));
+        for (Map<String, String> row : fe.listItems) {
+            String item = trimOrEmpty(row.get("item"));
+            if (item.isEmpty()) continue;
+            StringBuilder sb = new StringBuilder();
+            sb.append(bInd).append("item: ").append(item);
+            String cnt = trimOrEmpty(row.get("count"));
+            if (!cnt.isEmpty() && !"1".equals(cnt)) sb.append(" count ").append(cnt);
+            String price = trimOrEmpty(row.get("price"));
+            if (!price.isEmpty() && !"0".equals(price) && !"0.0".equals(price)) sb.append(" price ").append(price);
+            String sell = trimOrEmpty(row.get("sell"));
+            if (!sell.isEmpty() && !"0".equals(sell) && !"0.0".equals(sell)) sb.append(" sell ").append(sell);
+            String nm = trimOrEmpty(row.get("name"));
+            if (!nm.isEmpty()) sb.append(" name ").append(quote(nm));
+            String lr = trimOrEmpty(row.get("lore"));
+            if (!lr.isEmpty()) sb.append(" lore ").append(quote(lr));
+            String perm = trimOrEmpty(row.get("permission"));
+            if (!perm.isEmpty()) sb.append(" permission ").append(quote(perm));
+            lines.add(sb.toString());
+        }
+        for (String extra : fe.extraRawLines) {
+            if (extra != null && !extra.isBlank()) lines.add(bInd + extra.strip());
+        }
+        return lines;
     }
 
     private static String serializeWaypoint(FeatureEntry fe) {
@@ -1776,9 +2547,13 @@ public final class StudioUniversalEditor {
         featureSwitchAnim = 0f;
         pvActiveClip = "";
         pvAnimTimeSec = 0f;
+        activeListItemIdx = 0;
+        listPreviewScroll = 0;
+        activeRecipeSlot = 0;
         nonUiUndo.clear();
         nonUiRedo.clear();
         nonUiDirty = false;
+        syncActiveListItemToProps(sel);
         if (sel.kind.uiBacked && sel.screenIndex >= 0) {
             StudioGuiEditor.selectScreenIndex(sel.screenIndex);
         }
@@ -2002,8 +2777,8 @@ public final class StudioUniversalEditor {
     }
 
     private static void renderEmptyWelcome(GuiGraphics g, Font font, int x, int y, int w, int h, int mx, int my) {
-        int cardW = Math.min(w - 24, 460);
-        int cardH = Math.min(h - 24, 232);
+        int cardW = Math.min(w - 20, 560);
+        int cardH = Math.min(h - 20, 248);
         int cx = x + (w - cardW) / 2;
         int cy = y + (h - cardH) / 2;
 
@@ -2011,32 +2786,36 @@ public final class StudioUniversalEditor {
         NanoVgEngine.nvgStrokeRoundedRect(g, cx, cy, cardW, cardH, 8.0f, 1.0f, EDGE_HOT, EDGE_HOT);
 
         String title = tr("❖ Редактор ScriptCraft", "❖ ScriptCraft Editor");
-        g.drawString(font, title, cx + (cardW - font.width(title)) / 2, cy + 14, GOLD, false);
+        g.drawString(font, title, cx + (cardW - font.width(title)) / 2, cy + 12, GOLD, false);
         String sub = tr("В этом скрипте пока нет фич — выберите, что создать:",
                 "No features in this script yet — pick what to create:");
         g.drawString(font, trimWidth(font, sub, cardW - 24),
-                cx + (cardW - Math.min(cardW - 24, font.width(sub))) / 2, cy + 30, MUTED, false);
+                cx + (cardW - Math.min(cardW - 24, font.width(sub))) / 2, cy + 26, MUTED, false);
 
         boolean ru = isRu();
         FeatureKind[] kinds = FeatureKind.values();
-        int cols = 2, gap = 8, tileW = (cardW - 28 - gap) / cols, tileH = 28, startY = cy + 48;
+        int cols = cardW >= 460 ? 3 : 2;
+        int gap = 6;
+        int tileW = (cardW - 24 - gap * (cols - 1)) / cols;
+        int tileH = 26;
+        int startY = cy + 44;
         for (int i = 0; i < kinds.length; i++) {
             FeatureKind k = kinds[i];
-            int tx = cx + 14 + (i % cols) * (tileW + gap);
-            int ty = startY + (i / cols) * (tileH + 6);
-            if (ty + tileH > cy + cardH - 32) break;
+            int tx = cx + 12 + (i % cols) * (tileW + gap);
+            int ty = startY + (i / cols) * (tileH + 5);
+            if (ty + tileH > cy + cardH - 30) break;
             boolean hot = mx >= tx && mx < tx + tileW && my >= ty && my < ty + tileH;
             NanoVgEngine.nvgFillRoundedSolid(g, tx, ty, tileW, tileH, 5.0f, hot ? ROW_HOT : ROW_BG);
             NanoVgEngine.nvgStrokeRoundedRect(g, tx, ty, tileW, tileH, 5.0f, 1.0f, hot ? k.color : EDGE, hot ? k.color : EDGE);
-            drawKindBadge(g, font, k, tx + 6, ty + 7);
-            g.drawString(font, trimWidth(font, k.label(ru), tileW - 56), tx + 38, ty + 10, TEXT, false);
-            g.drawString(font, "+", tx + tileW - 14, ty + 10, GREEN, false);
+            drawKindBadge(g, font, k, tx + 5, ty + 6);
+            g.drawString(font, trimWidth(font, k.label(ru), tileW - 52), tx + 39, ty + 9, TEXT, false);
+            g.drawString(font, "+", tx + tileW - 12, ty + 9, GREEN, false);
             nonUiHits.add(new HitRect(tx, ty, tileW, tileH, "create:" + k.key, tr("Создать: ", "Create: ") + k.label(ru)));
         }
 
         String openBr = tr("❖ Открыть окно выбора фич", "❖ Open Feature Browser");
         int bw = Math.min(cardW - 28, font.width(openBr) + 20);
-        addBtn(g, font, nonUiHits, mx, my, cx + (cardW - bw) / 2, cy + cardH - 25, bw, 18, openBr, "nav:browser", null, true, ACCENT);
+        addBtn(g, font, nonUiHits, mx, my, cx + (cardW - bw) / 2, cy + cardH - 24, bw, 18, openBr, "nav:browser", null, true, ACCENT);
     }
 
     // =========================================================================
@@ -2068,9 +2847,13 @@ public final class StudioUniversalEditor {
         switch (fe.kind) {
             case WAYPOINT -> renderRealWaypointPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case NPC -> renderRealNpcPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
+            case REGION -> renderRealRegionPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case ENTITY -> renderRealEntityPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case BLOCK -> renderRealBlockPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case ITEM -> renderRealItemPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
+            case RECIPE -> renderRealRecipePreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
+            case LOOT -> renderRealLootPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
+            case SHOP -> renderRealShopPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             default -> {
             }
         }
@@ -2517,6 +3300,505 @@ public final class StudioUniversalEditor {
         g.drawString(font, trimWidth(font, tip, w - 12), x + 6, y + h - 13, 0xFF6B7C97, false);
     }
 
+    /** Визуальный 3D-превью Региона + кнопка запуска свободной 3D-камеры прямо в мире без команд и палок! */
+    private static void renderRealRegionPreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                                int x, int y, int w, int h, int mx, int my) {
+        String shape = RegionDefinition.normalizeShape(fe.props.getOrDefault("shape", "cuboid"));
+        int col = parseHexArgb(fe.props.get("color"), 0xFF38BDF8);
+        if (col == 0) col = 0xFF38BDF8;
+
+        // Верхняя панель с главной кнопкой 3D-камеры выделения в мире!
+        int bx = x + 6, by = y + 4;
+        String camLbl = w < 250 ? tr("🎥 3D-камера", "🎥 3D Pick") : tr("🎥 Выделить в мире (3D-камера)", "🎥 Pick in World (3D Cam)");
+        int camW = Math.min(w - 64, font.width(camLbl) + 12);
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, camW, 16, trimWidth(font, camLbl, camW - 8), "act:region_freecam",
+                tr("Отцепить камеру от игрока и выделить регион мышью прямо в мире (без команд и палок!)",
+                        "Detach free 3D camera from player and pick region bounds right in the world (no commands/wands!)"),
+                true, ACCENT) + 3;
+        String meLbl = tr("⊕ Вокруг", "⊕ Here");
+        int meW = font.width(meLbl) + 8;
+        if (bx + meW <= x + w - 42) {
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, meW, 16, meLbl, "act:region_here",
+                    tr("Задать регион ±10 блоков вокруг текущей позиции игрока", "Set region ±10 blocks around player"), false, GREEN) + 3;
+        }
+        addBtn(g, font, nonUiHits, mx, my, x + w - 40, by, 16, 16, "↻", "pv:spin",
+                tr("Автовращение", "Auto-spin"), pvAutoSpin, ACCENT);
+        addBtn(g, font, nonUiHits, mx, my, x + w - 22, by, 16, 16, "⟲", "pv:reset",
+                tr("Сброс камеры", "Reset camera"), false, 0);
+
+        // Вьюпорт 3D-каркаса (cuboid / sphere / cylinder)
+        int vpY = y + 23;
+        int bottomH = 38;
+        int vpH = Math.max(54, h - 23 - bottomH);
+        g.enableScissor(x + 2, vpY, x + w - 2, vpY + vpH);
+        renderRegionWireframe3d(g, shape, fe, col, x + 2, vpY, w - 4, vpH);
+        g.disableScissor();
+
+        // Отображение размеров и формы в углу вьюпорта
+        String dimStr;
+        if (RegionDefinition.CUBOID.equals(shape)) {
+            int[] p1 = parseVec3Int(fe.props.get("pos1"), 0, 60, 0);
+            int[] p2 = parseVec3Int(fe.props.get("pos2"), 10, 80, 10);
+            int dx = Math.abs(p2[0] - p1[0]) + 1, dy = Math.abs(p2[1] - p1[1]) + 1, dz = Math.abs(p2[2] - p1[2]) + 1;
+            dimStr = "CUBOID · " + dx + "×" + dy + "×" + dz + " (" + (long) dx * dy * dz + " blk)";
+        } else if (RegionDefinition.SPHERE.equals(shape)) {
+            dimStr = "SPHERE · R=" + fe.props.getOrDefault("radius", "15") + "m";
+        } else {
+            dimStr = "CYLINDER · R=" + fe.props.getOrDefault("radius", "15")
+                    + " · Y=" + fe.props.getOrDefault("min_y", "60") + ".." + fe.props.getOrDefault("max_y", "90");
+        }
+        g.drawString(font, trimWidth(font, dimStr, w - 16), x + 8, vpY + 4, col, false);
+
+        // Нижняя строка: активные флаги защиты цветными чипами
+        int chipY = vpY + vpH + 4;
+        int cx = x + 6;
+        int drawn = 0;
+        for (String fk : RegionDefinition.ALL_FLAGS) {
+            String fv = trimOrEmpty(fe.props.get(fk)).toLowerCase(Locale.ROOT);
+            if (!"true".equals(fv) && !"false".equals(fv)) continue;
+            boolean allow = "true".equals(fv);
+            String tag = fk + ":" + (allow ? "✓" : "✕");
+            int tw = font.width(tag) + 8;
+            if (cx + tw > x + w - 6) break;
+            int bg = allow ? 0x4422C55E : 0x44EF4444;
+            int brd = allow ? GREEN : RED;
+            NanoVgEngine.nvgFillRoundedSolid(g, cx, chipY, tw, 13, 3.0f, bg);
+            NanoVgEngine.nvgStrokeRoundedRect(g, cx, chipY, tw, 13, 3.0f, 0.8f, brd, brd);
+            g.drawString(font, tag, cx + 4, chipY + 3, allow ? GREEN : RED, false);
+            cx += tw + 3;
+            drawn++;
+        }
+        if (drawn == 0) {
+            g.drawString(font, tr("Флаги: по умолчанию (все разрешены)", "Flags: default (all inherited)"), x + 6, chipY + 2, MUTED, false);
+        }
+
+        String info = "world: " + fe.props.getOrDefault("world", "overworld")
+                + " · priority: " + fe.props.getOrDefault("priority", "0")
+                + (trimOrEmpty(fe.props.get("bypass_permission")).isEmpty() ? "" : " · bypass: " + fe.props.get("bypass_permission"));
+        g.drawString(font, trimWidth(font, info, w - 12), x + 6, y + h - 13, MUTED, false);
+    }
+
+    private static void renderRegionWireframe3d(GuiGraphics g, String shape, FeatureEntry fe, int argb,
+                                                int x, int y, int w, int h) {
+        float baseScale = Math.min(w, h) * 0.28f * pvZoom;
+        float cx = x + w * 0.5f;
+        float cy = y + h * 0.54f;
+        float r = ((argb >> 16) & 0xFF) / 255f;
+        float gr = ((argb >> 8) & 0xFF) / 255f;
+        float b = (argb & 0xFF) / 255f;
+
+        PoseStack pose = g.pose();
+        pose.pushPose();
+        try {
+            pose.translate(cx, cy, 200.0f);
+            pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
+            pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
+            pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
+
+            RenderSystem.enableDepthTest();
+            VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
+            Matrix4f mat = pose.last().pose();
+            org.joml.Matrix3f norm = pose.last().normal();
+
+            // Опорная сетка пола
+            for (int i = -2; i <= 2; i++) {
+                float p = i * 0.6f;
+                drawPreviewLine(lines, mat, norm, -1.2f, -0.75f, p, 1.2f, -0.75f, p, 0.25f, 0.35f, 0.50f, 0.45f);
+                drawPreviewLine(lines, mat, norm, p, -0.75f, -1.2f, p, -0.75f, 1.2f, 0.25f, 0.35f, 0.50f, 0.45f);
+            }
+
+            if (RegionDefinition.CUBOID.equals(shape)) {
+                int[] p1 = parseVec3Int(fe.props.get("pos1"), 0, 60, 0);
+                int[] p2 = parseVec3Int(fe.props.get("pos2"), 10, 80, 10);
+                float dx = Math.max(1f, Math.abs(p2[0] - p1[0]) + 1f);
+                float dy = Math.max(1f, Math.abs(p2[1] - p1[1]) + 1f);
+                float dz = Math.max(1f, Math.abs(p2[2] - p1[2]) + 1f);
+                float maxD = Math.max(dx, Math.max(dy, dz));
+                float hx = (dx / maxD) * 0.95f;
+                float hy = (dy / maxD) * 0.95f;
+                float hz = (dz / maxD) * 0.95f;
+                LevelRenderer.renderLineBox(pose, lines, -hx, -hy, -hz, hx, hy, hz, r, gr, b, 1.0f);
+                // Вертикальные ребра осей
+                drawPreviewLine(lines, mat, norm, -hx, -hy, -hz, hx, hy, hz, r, gr, b, 0.28f);
+            } else if (RegionDefinition.SPHERE.equals(shape)) {
+                int seg = 28;
+                float rad = 0.95f;
+                for (int i = 0; i < seg; i++) {
+                    double a0 = (i / (double) seg) * Math.PI * 2.0;
+                    double a1 = ((i + 1) / (double) seg) * Math.PI * 2.0;
+                    float c0 = (float) Math.cos(a0) * rad, s0 = (float) Math.sin(a0) * rad;
+                    float c1 = (float) Math.cos(a1) * rad, s1 = (float) Math.sin(a1) * rad;
+                    drawPreviewLine(lines, mat, norm, c0, 0, s0, c1, 0, s1, r, gr, b, 1.0f);
+                    drawPreviewLine(lines, mat, norm, c0, s0, 0, c1, s1, 0, r, gr, b, 0.85f);
+                    drawPreviewLine(lines, mat, norm, 0, s0, c0, 0, s1, c1, r, gr, b, 0.85f);
+                }
+            } else {
+                int seg = 24;
+                float rad = 0.88f, hy = 0.75f;
+                for (int i = 0; i < seg; i++) {
+                    double a0 = (i / (double) seg) * Math.PI * 2.0;
+                    double a1 = ((i + 1) / (double) seg) * Math.PI * 2.0;
+                    float c0 = (float) Math.cos(a0) * rad, s0 = (float) Math.sin(a0) * rad;
+                    float c1 = (float) Math.cos(a1) * rad, s1 = (float) Math.sin(a1) * rad;
+                    drawPreviewLine(lines, mat, norm, c0, -hy, s0, c1, -hy, s1, r, gr, b, 1.0f);
+                    drawPreviewLine(lines, mat, norm, c0, hy, s0, c1, hy, s1, r, gr, b, 1.0f);
+                    if (i % 3 == 0) {
+                        drawPreviewLine(lines, mat, norm, c0, -hy, s0, c0, hy, s0, r, gr, b, 0.72f);
+                    }
+                }
+            }
+            g.flush();
+        } catch (Throwable ignored) {
+        } finally {
+            pose.popPose();
+            RenderSystem.disableDepthTest();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+        }
+    }
+
+    private static void drawPreviewLine(VertexConsumer vc, Matrix4f mat, org.joml.Matrix3f norm,
+                                        float x1, float y1, float z1, float x2, float y2, float z2,
+                                        float r, float g, float b, float a) {
+        float dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
+        float len = Math.max(0.0001f, Mth.sqrt(dx * dx + dy * dy + dz * dz));
+        vc.vertex(mat, x1, y1, z1).color(r, g, b, a).normal(norm, dx / len, dy / len, dz / len).endVertex();
+        vc.vertex(mat, x2, y2, z2).color(r, g, b, a).normal(norm, dx / len, dy / len, dz / len).endVertex();
+    }
+
+    /** Интерактивный визуальный редактор Крафта (3×3 верстак / Печь / Камнерез + клик по слотам). */
+    private static void renderRealRecipePreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                                int x, int y, int w, int h, int mx, int my) {
+        String type = trimOrEmpty(fe.props.getOrDefault("type", RecipeDefinition.SHAPED)).toLowerCase(Locale.ROOT);
+        boolean isGrid = RecipeDefinition.SHAPED.equals(type) || RecipeDefinition.SHAPELESS.equals(type);
+        boolean isCut = RecipeDefinition.STONECUTTING.equals(type);
+
+        // Заголовок типа крафта
+        String modeTitle = switch (type) {
+            case RecipeDefinition.SHAPED -> tr("Верстак 3×3 (По форме)", "3×3 Crafting (Shaped)");
+            case RecipeDefinition.SHAPELESS -> tr("Верстак 3×3 (Без формы)", "3×3 Crafting (Shapeless)");
+            case RecipeDefinition.SMELTING -> tr("Печь (Плавка)", "Furnace (Smelting)");
+            case RecipeDefinition.BLASTING -> tr("Плавильня (Blasting)", "Blast Furnace");
+            case RecipeDefinition.SMOKING -> tr("Коптильня (Smoking)", "Smoker");
+            case RecipeDefinition.CAMPFIRE -> tr("Костёр (Campfire)", "Campfire");
+            case RecipeDefinition.STONECUTTING -> tr("Камнерез (Stonecutter)", "Stonecutter");
+            default -> type;
+        };
+        g.drawString(font, modeTitle, x + 8, y + 6, GOLD, false);
+        addBtn(g, font, nonUiHits, mx, my, x + w - 58, y + 4, 52, 14, tr("Очистить", "Clear"), "rcp:clear_all",
+                tr("Очистить все входные слоты", "Clear all input slots"), false, RED);
+
+        int slotSz = Math.max(22, Math.min(32, Math.min((w - 86) / 4, (h - 56) / 3)));
+        int gap = 4;
+        int midY = y + 22 + (h - 40) / 2;
+
+        if (isGrid) {
+            int gridW = slotSz * 3 + gap * 2;
+            int totalW = gridW + 30 + slotSz + 8;
+            int gx = x + Math.max(10, (w - totalW) / 2);
+            int gy = midY - (slotSz * 3 + gap * 2) / 2;
+
+            for (int r = 0; r < 3; r++) {
+                for (int c = 0; c < 3; c++) {
+                    int idx = r * 3 + c;
+                    int sx = gx + c * (slotSz + gap);
+                    int sy = gy + r * (slotSz + gap);
+                    String itemId = trimOrEmpty(fe.props.get("slot_" + idx));
+                    boolean sel = activeRecipeSlot == idx || ("slot_" + idx).equals(focusedPropKey);
+                    boolean hot = mx >= sx && mx < sx + slotSz && my >= sy && my < sy + slotSz;
+                    drawRecipeSlot(g, font, sx, sy, slotSz, itemId, 1, sel, hot, "#" + (idx + 1));
+                    nonUiHits.add(new HitRect(sx, sy, slotSz, slotSz, "rcp:slot:" + idx,
+                            tr("ЛКМ: выбрать слот #" + (idx + 1) + " · ПКМ: очистить", "LMB: edit slot #" + (idx + 1) + " · RMB: clear")));
+                }
+            }
+
+            // Стрелка и слот результата
+            int arrowX = gx + gridW + 8;
+            g.drawString(font, "➜", arrowX + 4, midY - 4, GOLD, false);
+            int resX = arrowX + 24;
+            int resSz = slotSz + 6;
+            int resY = midY - resSz / 2;
+            String resItem = trimOrEmpty(fe.props.get("result"));
+            int resCount = Math.max(1, parseIntSafe(fe.props.get("count"), 1));
+            boolean resSel = activeRecipeSlot == -1 || "result".equals(focusedPropKey);
+            boolean resHot = mx >= resX && mx < resX + resSz && my >= resY && my < resY + resSz;
+            drawRecipeSlot(g, font, resX, resY, resSz, resItem, resCount, resSel, resHot, "OUT");
+            nonUiHits.add(new HitRect(resX, resY, resSz, resSz, "rcp:result",
+                    tr("Клик: редактировать предмет-результат", "Click to edit result item")));
+        } else {
+            int sz = Math.max(28, Math.min(38, slotSz + 6));
+            int totalW = sz + 76 + sz;
+            int inX = x + Math.max(10, (w - totalW) / 2);
+            int inY = midY - sz / 2;
+            String inp = trimOrEmpty(fe.props.get("slot_0"));
+            boolean inSel = activeRecipeSlot == 0 || "slot_0".equals(focusedPropKey);
+            boolean inHot = mx >= inX && mx < inX + sz && my >= inY && my < inY + sz;
+            drawRecipeSlot(g, font, inX, inY, sz, inp, 1, inSel, inHot, "IN");
+            nonUiHits.add(new HitRect(inX, inY, sz, sz, "rcp:slot:0",
+                    tr("ЛКМ: изменить входной предмет · ПКМ: очистить", "LMB: edit input item · RMB: clear")));
+
+            int midX = inX + sz + 12;
+            String icon = isCut ? "⚙" : "🔥";
+            g.drawString(font, icon + "  ➜", midX + 6, midY - 8, GOLD, false);
+            if (!isCut) {
+                String meta = fe.props.getOrDefault("time", "200") + "t · " + fe.props.getOrDefault("xp", "0.35") + "xp";
+                g.drawString(font, meta, midX, midY + 5, MUTED, false);
+            }
+
+            int resX = inX + sz + 76;
+            String resItem = trimOrEmpty(fe.props.get("result"));
+            int resCount = Math.max(1, parseIntSafe(fe.props.get("count"), 1));
+            boolean resSel = activeRecipeSlot == -1 || "result".equals(focusedPropKey);
+            boolean resHot = mx >= resX && mx < resX + sz && my >= inY && my < inY + sz;
+            drawRecipeSlot(g, font, resX, inY, sz, resItem, resCount, resSel, resHot, "OUT");
+            nonUiHits.add(new HitRect(resX, inY, sz, sz, "rcp:result",
+                    tr("Клик: редактировать предмет-результат", "Click to edit result item")));
+        }
+
+        String tip = tr("ЛКМ по слоту — задать предмет (с автодополнением) · ПКМ — очистить слот",
+                "LMB slot — set item (with autocomplete) · RMB — clear slot");
+        g.drawString(font, trimWidth(font, tip, w - 12), x + 6, y + h - 13, 0xFF6B7C97, false);
+    }
+
+    private static void drawRecipeSlot(GuiGraphics g, Font font, int x, int y, int sz,
+                                       String itemId, int count, boolean selected, boolean hot, String emptyTag) {
+        int bg = selected ? ROW_SEL : (hot ? ROW_HOT : 0xFF141D2D);
+        int brd = selected ? GOLD : (hot ? ACCENT : EDGE_HOT);
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y, sz, sz, 4.0f, bg);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, sz, sz, 4.0f, selected ? 1.4f : 1.0f, brd, brd);
+
+        if (itemId != null && !itemId.isEmpty()) {
+            renderItemIconInSlot(g, font, itemId, x + (sz - 16) / 2, y + (sz - 16) / 2);
+            if (count > 1) {
+                String cs = String.valueOf(count);
+                g.drawString(font, cs, x + sz - font.width(cs) - 2, y + sz - 9, 0xFFFFFFFF, true);
+            }
+        } else {
+            g.drawString(font, emptyTag, x + (sz - font.width(emptyTag)) / 2, y + (sz - 8) / 2, 0xFF475569, false);
+        }
+    }
+
+    /** Визуальный редактор Лут-таблицы с реальными иконками и расчётом % шанса каждого дропа. */
+    private static void renderRealLootPreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                              int x, int y, int w, int h, int mx, int my) {
+        clampActiveListItem(fe);
+        int bx = x + 6, by = y + 4;
+        String addLbl = tr("+ Дроп", "+ Drop");
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(addLbl) + 10, 15, addLbl, "act:list_add",
+                tr("Добавить новый предмет в таблицу лута", "Add new drop entry"), true, GREEN) + 3;
+        if (!fe.listItems.isEmpty()) {
+            String dupLbl = tr("Дубл.", "Dup");
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(dupLbl) + 8, 15, dupLbl, "act:list_dup",
+                    tr("Дублировать выбранный дроп", "Duplicate selected drop"), false, 0) + 3;
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 15, "✕", "act:list_del",
+                    tr("Удалить выбранный дроп", "Delete selected drop"), false, RED) + 6;
+        }
+        String summary = tr("Броски: ", "Rolls: ") + fe.props.getOrDefault("rolls", "1")
+                + " · " + fe.listItems.size() + tr(" поз.", " items");
+        g.drawString(font, trimWidth(font, summary, Math.max(30, x + w - bx - 6)), x + w - Math.min(x + w - bx - 6, font.width(summary)) - 6, by + 4, GOLD, false);
+
+        int totalWeight = 0;
+        for (Map<String, String> row : fe.listItems) {
+            totalWeight += Math.max(1, parseIntSafe(row.get("weight"), 10));
+        }
+
+        int listY = y + 23;
+        int listH = Math.max(40, h - 38);
+        g.enableScissor(x + 4, listY, x + w - 4, listY + listH);
+        int rowH = 30;
+        int cy = listY - listPreviewScroll;
+
+        if (fe.listItems.isEmpty()) {
+            g.drawString(font, tr("Таблица пуста — нажмите «+ Дроп»", "Empty table — click '+ Drop'"),
+                    x + 12, listY + 12, MUTED, false);
+        } else {
+            for (int i = 0; i < fe.listItems.size(); i++) {
+                Map<String, String> row = fe.listItems.get(i);
+                if (cy + rowH >= listY && cy <= listY + listH) {
+                    int rx = x + 6, rw = w - 16;
+                    boolean sel = i == activeListItemIdx;
+                    boolean inV = my >= listY && my < listY + listH;
+                    boolean hot = inV && mx >= rx && mx < rx + rw && my >= cy && my < cy + rowH;
+                    NanoVgEngine.nvgFillRoundedSolid(g, rx, cy, rw, rowH, 4.5f, sel ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
+                    NanoVgEngine.nvgStrokeRoundedRect(g, rx, cy, rw, rowH, 4.5f, sel ? 1.2f : 0.9f,
+                            sel ? GOLD : (hot ? FeatureKind.LOOT.color : EDGE), sel ? GOLD : (hot ? FeatureKind.LOOT.color : EDGE));
+
+                    String itemId = trimOrEmpty(row.get("item"));
+                    NanoVgEngine.nvgFillRoundedSolid(g, rx + 5, cy + 5, 20, 20, 3.0f, 0xFF0E1523);
+                    renderItemIconInSlot(g, font, itemId, rx + 7, cy + 7);
+
+                    int wt = Math.max(1, parseIntSafe(row.get("weight"), 10));
+                    String chRaw = trimOrEmpty(row.getOrDefault("chance", "1.0")).replace("%", "");
+                    float chF = parseFloatSafe(chRaw, 1.0f);
+                    if (chF > 1.0f) chF /= 100f;
+                    chF = Mth.clamp(chF, 0f, 1f);
+                    float effPct = totalWeight > 0 ? (wt / (float) totalWeight) * chF * 100f : 0f;
+
+                    String nm = trimOrEmpty(row.get("name"));
+                    String disp = nm.isEmpty() ? shortTail(itemId, 24) : stripColorCodes(nm);
+                    String pctTxt = String.format(Locale.ROOT, "%.1f%%", effPct);
+                    int pctW = font.width(pctTxt);
+                    g.drawString(font, trimWidth(font, disp, Math.max(30, rw - 42 - pctW)), rx + 30, cy + 4, sel ? GOLD : TEXT, false);
+                    g.drawString(font, pctTxt, rx + rw - pctW - 6, cy + 4, FeatureKind.LOOT.color, false);
+
+                    String sub = "×" + row.getOrDefault("count", "1") + " · w:" + wt + (chF < 0.999f ? " · ch:" + Math.round(chF * 100) + "%" : "");
+                    g.drawString(font, trimWidth(font, sub, rw - 38), rx + 30, cy + 14, MUTED, false);
+
+                    // Мини-бар вероятности
+                    int barX = rx + 30, barW = Math.max(20, rw - 38);
+                    NanoVgEngine.nvgFillRoundedSolid(g, barX, cy + 24, barW, 3, 1.5f, 0xFF101827);
+                    int fw = Math.max(2, Math.round(barW * Mth.clamp(effPct / 100f, 0f, 1f)));
+                    NanoVgEngine.nvgFillRoundedSolid(g, barX, cy + 24, fw, 3, 1.5f, FeatureKind.LOOT.color);
+
+                    int hy1 = Math.max(listY, cy), hy2 = Math.min(listY + listH, cy + rowH);
+                    if (hy2 > hy1) {
+                        nonUiHits.add(new HitRect(rx, hy1, rw, hy2 - hy1, "act:list_sel:" + i,
+                                tr("Клик — редактировать дроп #" + (i + 1), "Click to edit drop #" + (i + 1))));
+                    }
+                }
+                cy += rowH + 4;
+            }
+        }
+        g.disableScissor();
+
+        int totalH = (cy + listPreviewScroll) - listY + 4;
+        listPreviewMaxScroll = Math.max(0, totalH - listH);
+        listPreviewScroll = Math.max(0, Math.min(listPreviewScroll, listPreviewMaxScroll));
+        drawScrollbar(g, x + w - 7, listY, listH, listPreviewScroll, listPreviewMaxScroll, listH);
+
+        String tip = tr("Выберите карточку дропа — справа редактируйте предмет, вес и шанс",
+                "Click a drop card — edit item, weight & chance on the right");
+        g.drawString(font, trimWidth(font, tip, w - 12), x + 6, y + h - 13, 0xFF6B7C97, false);
+    }
+
+    /** Визуальный NanoVG-превью Магазина (2-колоночная сетка карточек с ценами покупки и продажи). */
+    private static void renderRealShopPreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                              int x, int y, int w, int h, int mx, int my) {
+        clampActiveListItem(fe);
+        int bx = x + 6, by = y + 4;
+        String addLbl = tr("+ Товар", "+ Offer");
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(addLbl) + 10, 15, addLbl, "act:list_add",
+                tr("Добавить новый товар в магазин", "Add new shop offer"), true, GREEN) + 3;
+        if (!fe.listItems.isEmpty()) {
+            String dupLbl = tr("Дубл.", "Dup");
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(dupLbl) + 8, 15, dupLbl, "act:list_dup",
+                    tr("Дублировать товар", "Duplicate offer"), false, 0) + 3;
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 15, "✕", "act:list_del",
+                    tr("Удалить товар", "Delete offer"), false, RED) + 6;
+        }
+        String curSym = stripColorCodes(fe.props.getOrDefault("currency_name", "$"));
+        String titleClean = stripColorCodes(fe.props.getOrDefault("title", fe.id));
+        g.drawString(font, trimWidth(font, titleClean, Math.max(24, x + w - bx - 8)), bx + 2, by + 4, GOLD, false);
+
+        int listY = y + 23;
+        int listH = Math.max(40, h - 38);
+        g.enableScissor(x + 4, listY, x + w - 4, listY + listH);
+
+        int cols = w >= 240 ? 2 : 1;
+        int gap = 5;
+        int cardW = (w - 16 - gap * (cols - 1)) / cols;
+        int cardH = 38;
+        int totalRows = (fe.listItems.size() + cols - 1) / cols;
+
+        if (fe.listItems.isEmpty()) {
+            g.drawString(font, tr("Магазин пуст — нажмите «+ Товар»", "Shop is empty — click '+ Offer'"),
+                    x + 12, listY + 12, MUTED, false);
+        } else {
+            for (int i = 0; i < fe.listItems.size(); i++) {
+                Map<String, String> row = fe.listItems.get(i);
+                int r = i / cols, c = i % cols;
+                int rx = x + 6 + c * (cardW + gap);
+                int ry = listY + r * (cardH + gap) - listPreviewScroll;
+                if (ry + cardH < listY || ry > listY + listH) continue;
+
+                boolean sel = i == activeListItemIdx;
+                boolean inV = my >= listY && my < listY + listH;
+                boolean hot = inV && mx >= rx && mx < rx + cardW && my >= ry && my < ry + cardH;
+                NanoVgEngine.nvgFillRoundedSolid(g, rx, ry, cardW, cardH, 5.0f, sel ? ROW_SEL : (hot ? ROW_HOT : ROW_BG));
+                NanoVgEngine.nvgStrokeRoundedRect(g, rx, ry, cardW, cardH, 5.0f, sel ? 1.2f : 0.9f,
+                        sel ? GOLD : (hot ? FeatureKind.SHOP.color : EDGE), sel ? GOLD : (hot ? FeatureKind.SHOP.color : EDGE));
+
+                String itemId = trimOrEmpty(row.get("item"));
+                NanoVgEngine.nvgFillRoundedSolid(g, rx + 5, ry + 7, 22, 22, 3.5f, 0xFF0E1523);
+                renderItemIconInSlot(g, font, itemId, rx + 8, ry + 10);
+                int cnt = Math.max(1, parseIntSafe(row.get("count"), 1));
+                if (cnt > 1) {
+                    String cs = "×" + cnt;
+                    g.drawString(font, cs, rx + 27 - font.width(cs), ry + 21, 0xFFFFFFFF, true);
+                }
+
+                String nm = trimOrEmpty(row.get("name"));
+                String disp = nm.isEmpty() ? shortTail(itemId, 18) : stripColorCodes(nm);
+                g.drawString(font, trimWidth(font, disp, Math.max(24, cardW - 36)), rx + 31, ry + 5, sel ? GOLD : TEXT, false);
+
+                float buy = parseFloatSafe(row.get("price"), 0f);
+                float sell = parseFloatSafe(row.get("sell"), 0f);
+                int px = rx + 31;
+                int py = ry + 18;
+                if (buy > 0f) {
+                    String bt = tr("Куп ", "Buy ") + trimNum(buy) + curSym;
+                    int bw = font.width(bt) + 6;
+                    NanoVgEngine.nvgFillRoundedSolid(g, px, py, bw, 13, 3.0f, 0x4422C55E);
+                    g.drawString(font, bt, px + 3, py + 3, GREEN, false);
+                    px += bw + 3;
+                }
+                if (sell > 0f && px + 26 < rx + cardW) {
+                    String st = tr("Прд ", "Sell ") + trimNum(sell) + curSym;
+                    int sw = Math.min(rx + cardW - px - 3, font.width(st) + 6);
+                    NanoVgEngine.nvgFillRoundedSolid(g, px, py, sw, 13, 3.0f, 0x44F59E0B);
+                    g.drawString(font, trimWidth(font, st, sw - 4), px + 3, py + 3, GOLD, false);
+                }
+
+                int hy1 = Math.max(listY, ry), hy2 = Math.min(listY + listH, ry + cardH);
+                if (hy2 > hy1) {
+                    nonUiHits.add(new HitRect(rx, hy1, cardW, hy2 - hy1, "act:list_sel:" + i,
+                            tr("Клик — настроить товар #" + (i + 1), "Click to edit offer #" + (i + 1))));
+                }
+            }
+        }
+        g.disableScissor();
+
+        int totalH = totalRows * (cardH + gap) + 4;
+        listPreviewMaxScroll = Math.max(0, totalH - listH);
+        listPreviewScroll = Math.max(0, Math.min(listPreviewScroll, listPreviewMaxScroll));
+        drawScrollbar(g, x + w - 7, listY, listH, listPreviewScroll, listPreviewMaxScroll, listH);
+
+        String tip = tr("Открытие в скрипте: open shop \"" + fe.id + "\" to player",
+                "Open in script: open shop \"" + fe.id + "\" to player");
+        g.drawString(font, trimWidth(font, tip, w - 12), x + 6, y + h - 13, 0xFF6B7C97, false);
+    }
+
+    private static ItemStack resolvePreviewStack(String rawItemId) {
+        if (rawItemId == null || rawItemId.isBlank()) return ItemStack.EMPTY;
+        String s = rawItemId.strip().toLowerCase(Locale.ROOT);
+        if (s.startsWith("#")) return ItemStack.EMPTY;
+        ResourceLocation rl = ResourceLocation.tryParse(s.contains(":") ? s : ("minecraft:" + s));
+        if (rl != null && ForgeRegistries.ITEMS.containsKey(rl)) {
+            Item it = ForgeRegistries.ITEMS.getValue(rl);
+            if (it != null) return new ItemStack(it);
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private static void renderItemIconInSlot(GuiGraphics g, Font font, String itemId, int x, int y) {
+        ItemStack stack = resolvePreviewStack(itemId);
+        if (!stack.isEmpty()) {
+            g.renderItem(stack, x, y);
+        } else if (itemId != null && !itemId.isBlank()) {
+            String tag = itemId.startsWith("#") ? "#" : "?";
+            g.drawString(font, tag, x + 5, y + 4, GOLD, false);
+        }
+    }
+
+    private static int[] parseVec3Int(@Nullable String raw, int dx, int dy, int dz) {
+        if (raw == null || raw.isBlank()) return new int[]{dx, dy, dz};
+        String[] p = raw.replace(',', ' ').strip().split("\\s+");
+        if (p.length >= 3) {
+            return new int[]{parseIntSafe(p[0], dx), parseIntSafe(p[1], dy), parseIntSafe(p[2], dz)};
+        }
+        return new int[]{dx, dy, dz};
+    }
+
     private static void draw3dPreviewToolbar(GuiGraphics g, Font font, int x, int y, int w, int mx, int my,
                                              boolean hasAnim, boolean hasHitbox) {
         int bx = x + 5;
@@ -2954,13 +4236,20 @@ public final class StudioUniversalEditor {
 
     private static boolean isFormattedTextKey(String key) {
         return "text".equals(key) || "lines".equals(key) || "distance_text".equals(key)
-                || "named".equals(key) || "name".equals(key) || "lore".equals(key);
+                || "named".equals(key) || "name".equals(key) || "lore".equals(key)
+                || "greeting".equals(key) || "farewell".equals(key)
+                || "title".equals(key) || "currency_name".equals(key)
+                || "e_name".equals(key) || "e_lore".equals(key)
+                || "o_name".equals(key) || "o_lore".equals(key);
     }
 
     private static String defaultTextKeyFor(FeatureKind kind) {
         return switch (kind) {
             case WAYPOINT -> "text";
             case NPC -> "named";
+            case REGION -> "greeting";
+            case LOOT -> "e_name";
+            case SHOP -> "title";
             case ENTITY, BLOCK, ITEM -> "name";
             default -> "text";
         };
@@ -3248,7 +4537,9 @@ public final class StudioUniversalEditor {
                     ? colorPickerTextTargetKey : defaultTextKeyFor(cur.kind);
             pushNonUiUndo(cur);
             String existing = cur.props.getOrDefault(targetKey, "");
-            cur.props.put(targetKey, existing + hexTag);
+            String updated = existing + hexTag;
+            cur.props.put(targetKey, updated);
+            syncPropWriteToListItem(cur, targetKey, updated);
             nonUiDirty = true;
             ClientToasts.push(tr("&aВставлено в " + targetKey + ": &e" + hexTag, "&aInserted into " + targetKey + ": &e" + hexTag));
             return true;
@@ -3340,6 +4631,32 @@ public final class StudioUniversalEditor {
             return;
         }
 
+        if ("world".equals(key)) {
+            for (String p : new String[]{"minecraft:overworld", "minecraft:the_nether", "minecraft:the_end", "any"}) {
+                if (q.isEmpty() || p.contains(q)) {
+                    out.add(new ClientResourceCatalog.Entry(p, "dim", ClientResourceCatalog.Kind.ALL));
+                }
+            }
+            acItems = out;
+            acSelectedIdx = 0;
+            return;
+        }
+        if ("currency".equals(key)) {
+            for (String p : new String[]{"{coins::%player%}", "{balance::%player%}", "{money::%player%}", "minecraft:emerald", "minecraft:gold_ingot", "minecraft:diamond"}) {
+                if (q.isEmpty() || p.toLowerCase(Locale.ROOT).contains(q)) {
+                    out.add(new ClientResourceCatalog.Entry(p, p.startsWith("{") ? "var" : "item", ClientResourceCatalog.Kind.ALL));
+                }
+            }
+            if (out.size() < 8) {
+                for (ClientResourceCatalog.Entry ie : ClientResourceCatalog.suggest(value, ClientResourceCatalog.Kind.ITEM, 8 - out.size())) {
+                    out.add(ie);
+                }
+            }
+            acItems = out;
+            acSelectedIdx = 0;
+            return;
+        }
+
         // 3. Ресурсы из ClientResourceCatalog
         ClientResourceCatalog.Kind kind = switch (key) {
             case "model" -> ClientResourceCatalog.Kind.MODEL_FILE;
@@ -3348,7 +4665,9 @@ public final class StudioUniversalEditor {
             case "skin", "glow", "cape", "layer" -> ClientResourceCatalog.Kind.SKIN_SOURCE;
             case "font" -> ClientResourceCatalog.Kind.FONT;
             case "icon" -> ClientResourceCatalog.Kind.WAYPOINT_ICON;
-            case "return_item" -> ClientResourceCatalog.Kind.ITEM;
+            case "music" -> ClientResourceCatalog.Kind.SOUND;
+            case "return_item", "result", "e_item", "o_item",
+                    "slot_0", "slot_1", "slot_2", "slot_3", "slot_4", "slot_5", "slot_6", "slot_7", "slot_8" -> ClientResourceCatalog.Kind.ITEM;
             case "spawn_entity" -> ClientResourceCatalog.Kind.GEO_OR_ENTITY;
             case "hold_player_animation", "release_player_animation" -> ClientResourceCatalog.Kind.ANIMATION;
             default -> null;
@@ -3686,7 +5005,109 @@ public final class StudioUniversalEditor {
                 case "pv:spin" -> { pvAutoSpin = !pvAutoSpin; return true; }
                 case "pv:hitbox" -> { pvShowHitbox = !pvShowHitbox; return true; }
                 case "pv:reset" -> { pvYaw = 35f; pvPitch = 16f; pvZoom = 1.0f; pvAutoSpin = false; return true; }
+                case "act:region_freecam" -> {
+                    if (cur != null && cur.kind == FeatureKind.REGION) {
+                        launchRegionFreeCam(doc, cur);
+                    }
+                    return true;
+                }
+                case "act:region_here" -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    if (cur != null && cur.kind == FeatureKind.REGION && mc != null && mc.player != null && mc.level != null) {
+                        pushNonUiUndo(cur);
+                        int px = mc.player.getBlockX(), py = mc.player.getBlockY(), pz = mc.player.getBlockZ();
+                        cur.props.put("world", mc.level.dimension().location().toString());
+                        cur.props.put("pos1", (px - 10) + " " + (py - 2) + " " + (pz - 10));
+                        cur.props.put("pos2", (px + 10) + " " + (py + 12) + " " + (pz + 10));
+                        cur.props.put("center", px + " " + py + " " + pz);
+                        cur.props.put("min_y", String.valueOf(py - 2));
+                        cur.props.put("max_y", String.valueOf(py + 12));
+                        nonUiDirty = true;
+                        ClientToasts.push(tr("&aКоординаты региона заданы вокруг вас (±10 блоков)",
+                                "&aRegion bounds set around your position (±10 blocks)"));
+                    }
+                    return true;
+                }
+                case "rcp:clear_all" -> {
+                    if (cur != null && cur.kind == FeatureKind.RECIPE) {
+                        pushNonUiUndo(cur);
+                        for (int s = 0; s < 9; s++) cur.props.put("slot_" + s, "");
+                        nonUiDirty = true;
+                    }
+                    return true;
+                }
+                case "rcp:result" -> {
+                    if (cur != null && cur.kind == FeatureKind.RECIPE) {
+                        activeRecipeSlot = -1;
+                        focusPropKey(cur, "result");
+                    }
+                    return true;
+                }
+                case "act:list_add" -> {
+                    if (cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.SHOP)) {
+                        pushNonUiUndo(cur);
+                        LinkedHashMap<String, String> row = new LinkedHashMap<>();
+                        if (cur.kind == FeatureKind.LOOT) {
+                            row.put("item", "minecraft:emerald"); row.put("count", "1..3");
+                            row.put("weight", "15"); row.put("chance", "1.0");
+                            row.put("name", ""); row.put("lore", "");
+                        } else {
+                            row.put("item", "minecraft:apple"); row.put("count", "1");
+                            row.put("price", "25"); row.put("sell", "10");
+                            row.put("name", ""); row.put("lore", ""); row.put("permission", "");
+                        }
+                        cur.listItems.add(row);
+                        activeListItemIdx = cur.listItems.size() - 1;
+                        syncActiveListItemToProps(cur);
+                        nonUiDirty = true;
+                    }
+                    return true;
+                }
+                case "act:list_dup" -> {
+                    if (cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.SHOP) && !cur.listItems.isEmpty()) {
+                        clampActiveListItem(cur);
+                        pushNonUiUndo(cur);
+                        cur.listItems.add(activeListItemIdx + 1, new LinkedHashMap<>(cur.listItems.get(activeListItemIdx)));
+                        activeListItemIdx++;
+                        syncActiveListItemToProps(cur);
+                        nonUiDirty = true;
+                    }
+                    return true;
+                }
+                case "act:list_del" -> {
+                    if (cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.SHOP) && !cur.listItems.isEmpty()) {
+                        clampActiveListItem(cur);
+                        pushNonUiUndo(cur);
+                        cur.listItems.remove(activeListItemIdx);
+                        clampActiveListItem(cur);
+                        syncActiveListItemToProps(cur);
+                        nonUiDirty = true;
+                    }
+                    return true;
+                }
                 default -> {
+                    if (id.startsWith("rcp:slot:") && cur != null && cur.kind == FeatureKind.RECIPE) {
+                        int slotIdx = parseIntSafe(id.substring("rcp:slot:".length()), -1);
+                        if (slotIdx >= 0 && slotIdx < 9) {
+                            if (button == 1) {
+                                pushNonUiUndo(cur);
+                                cur.props.put("slot_" + slotIdx, "");
+                                nonUiDirty = true;
+                            } else {
+                                activeRecipeSlot = slotIdx;
+                                focusPropKey(cur, "slot_" + slotIdx);
+                            }
+                        }
+                        return true;
+                    }
+                    if (id.startsWith("act:list_sel:") && cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.SHOP)) {
+                        int idx = parseIntSafe(id.substring("act:list_sel:".length()), 0);
+                        if (idx >= 0 && idx < cur.listItems.size()) {
+                            activeListItemIdx = idx;
+                            syncActiveListItemToProps(cur);
+                        }
+                        return true;
+                    }
                     if (id.startsWith("pv:clip:")) {
                         pvActiveClip = id.substring("pv:clip:".length());
                         pvAnimTimeSec = 0f;
@@ -3762,7 +5183,7 @@ public final class StudioUniversalEditor {
         }
 
         // 6. Перетаскивание 3D-превью (орбита мышью)
-        if (cur != null && cur.kind != FeatureKind.WAYPOINT && button == 0
+        if (cur != null && is3dOrbitKind(cur.kind) && button == 0
                 && mx >= pvBoxX && mx < pvBoxX + pvBoxW && my >= pvBoxY + 20 && my < pvBoxY + pvBoxH - 14) {
             pvDraggingOrbit = true;
             pvLastMx = mx;
@@ -3839,7 +5260,12 @@ public final class StudioUniversalEditor {
             propScroll = Math.max(0, Math.min(propMaxScroll, propScroll + (int) (-delta * 26)));
             return true;
         }
-        if (cur != null && cur.kind != FeatureKind.WAYPOINT
+        if (cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.SHOP)
+                && mx >= pvBoxX && mx < pvBoxX + pvBoxW && my >= pvBoxY && my < pvBoxY + pvBoxH) {
+            listPreviewScroll = Math.max(0, Math.min(listPreviewMaxScroll, listPreviewScroll + (int) (-delta * 24)));
+            return true;
+        }
+        if (cur != null && is3dOrbitKind(cur.kind)
                 && mx >= pvBoxX && mx < pvBoxX + pvBoxW && my >= pvBoxY && my < pvBoxY + pvBoxH) {
             pvZoom = Mth.clamp(pvZoom * (delta > 0 ? 1.12f : 0.89f), 0.35f, 3.0f);
             return true;
@@ -3929,6 +5355,58 @@ public final class StudioUniversalEditor {
         return false;
     }
 
+    private static boolean is3dOrbitKind(@Nullable FeatureKind kind) {
+        return kind == FeatureKind.NPC || kind == FeatureKind.ENTITY || kind == FeatureKind.BLOCK
+                || kind == FeatureKind.ITEM || kind == FeatureKind.REGION;
+    }
+
+    private static void focusPropKey(FeatureEntry cur, String key) {
+        commitFocusedProp();
+        focusedPropKey = key;
+        propUndoPushed = false;
+        propField.setValue(cur.props.getOrDefault(key, ""));
+        refreshPropAutocomplete(cur, key, propField.value());
+    }
+
+    private static void launchRegionFreeCam(ScriptDocument doc, FeatureEntry fe) {
+        commitFocusedProp();
+        if (nonUiDirty) applyNonUiToDocument(doc, false);
+        StudioSession.guiEditorMode = true;
+        String shape = RegionDefinition.normalizeShape(fe.props.getOrDefault("shape", "cuboid"));
+        int col = parseHexArgb(fe.props.get("color"), 0xFF38BDF8);
+        int[] p1 = RegionDefinition.CUBOID.equals(shape)
+                ? (trimOrEmpty(fe.props.get("pos1")).isEmpty() ? null : parseVec3Int(fe.props.get("pos1"), 0, 60, 0))
+                : (trimOrEmpty(fe.props.get("center")).isEmpty() ? null : parseVec3Int(fe.props.get("center"), 0, 64, 0));
+        int[] p2 = RegionDefinition.CUBOID.equals(shape) && !trimOrEmpty(fe.props.get("pos2")).isEmpty()
+                ? parseVec3Int(fe.props.get("pos2"), 10, 80, 10) : null;
+        double rad = parseFloatSafe(fe.props.get("radius"), 12f);
+        int minY = parseIntSafe(fe.props.get("min_y"), 60);
+        int maxY = parseIntSafe(fe.props.get("max_y"), 90);
+
+        final FeatureEntry targetFe = fe;
+        final ScriptDocument targetDoc = doc;
+        ClientRegionCamera.startPicker(fe.id, shape, col, p1, p2, rad, minY, maxY, res -> {
+            StudioSession.guiEditorMode = true;
+            if (res == null) return;
+            pushNonUiUndo(targetFe);
+            targetFe.props.put("world", res.world());
+            targetFe.props.put("shape", res.shape());
+            if (RegionDefinition.CUBOID.equals(res.shape())) {
+                targetFe.props.put("pos1", res.x1() + " " + res.y1() + " " + res.z1());
+                targetFe.props.put("pos2", res.x2() + " " + res.y2() + " " + res.z2());
+            } else {
+                targetFe.props.put("center", Math.round(res.cx()) + " " + Math.round(res.cy()) + " " + Math.round(res.cz()));
+                targetFe.props.put("radius", trimNum((float) res.radius()));
+                if (RegionDefinition.CYLINDER.equals(res.shape())) {
+                    targetFe.props.put("min_y", String.valueOf(res.minY()));
+                    targetFe.props.put("max_y", String.valueOf(res.maxY()));
+                }
+            }
+            nonUiDirty = true;
+            applyNonUiToDocument(targetDoc, true);
+        });
+    }
+
     private static void applyAutocompleteChoice(@Nullable FeatureEntry cur, String chosen) {
         if (cur == null || focusedPropKey == null) return;
         if (!propUndoPushed) {
@@ -3937,6 +5415,7 @@ public final class StudioUniversalEditor {
         }
         propField.setValue(chosen);
         cur.props.put(focusedPropKey, chosen);
+        syncPropWriteToListItem(cur, focusedPropKey, chosen);
         if ("id".equals(focusedPropKey)) cur.id = chosen.trim();
         nonUiDirty = true;
         acItems = List.of();
@@ -3958,6 +5437,7 @@ public final class StudioUniversalEditor {
         }
         String val = propField.value();
         cur.props.put(focusedPropKey, val);
+        syncPropWriteToListItem(cur, focusedPropKey, val);
         if ("id".equals(focusedPropKey)) cur.id = val.trim();
         nonUiDirty = true;
     }
@@ -3971,6 +5451,7 @@ public final class StudioUniversalEditor {
                 if (!next.equals(prev)) {
                     if (!propUndoPushed) pushNonUiUndo(cur);
                     cur.props.put(focusedPropKey, next);
+                    syncPropWriteToListItem(cur, focusedPropKey, next);
                     if ("id".equals(focusedPropKey)) cur.id = next.trim();
                     nonUiDirty = true;
                 }
@@ -3984,7 +5465,7 @@ public final class StudioUniversalEditor {
 
     private static void pushNonUiUndo(FeatureEntry fe) {
         if (fe == null) return;
-        nonUiUndo.addLast(new LinkedHashMap<>(fe.props));
+        nonUiUndo.addLast(NonUiSnap.of(fe));
         if (nonUiUndo.size() > 40) nonUiUndo.removeFirst();
         nonUiRedo.clear();
     }
@@ -4051,9 +5532,10 @@ public final class StudioUniversalEditor {
     }
 
     private static void drawKindBadge(GuiGraphics g, Font font, FeatureKind k, int x, int y) {
-        NanoVgEngine.nvgFillRoundedSolid(g, x, y, 28, 13, 3.0f, (k.color & 0x00FFFFFF) | 0x33000000);
-        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, 28, 13, 3.0f, 0.9f, k.color, k.color);
-        g.drawString(font, k.badge, x + (28 - font.width(k.badge)) / 2, y + 3, k.color, false);
+        int bw = Math.max(28, font.width(k.badge) + 6);
+        NanoVgEngine.nvgFillRoundedSolid(g, x, y, bw, 13, 3.0f, (k.color & 0x00FFFFFF) | 0x33000000);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, bw, 13, 3.0f, 0.9f, k.color, k.color);
+        g.drawString(font, k.badge, x + (bw - font.width(k.badge)) / 2, y + 3, k.color, false);
     }
 
     private static void drawScrollbar(GuiGraphics g, int x, int y, int h, int scroll, int maxScroll, int viewH) {
@@ -4076,9 +5558,13 @@ public final class StudioUniversalEditor {
         return switch (kind) {
             case WAYPOINT -> WAYPOINT_PROPS;
             case NPC -> NPC_PROPS;
+            case REGION -> REGION_PROPS;
             case ENTITY -> ENTITY_PROPS;
             case BLOCK -> BLOCK_PROPS;
             case ITEM -> ITEM_PROPS;
+            case RECIPE -> RECIPE_PROPS;
+            case LOOT -> LOOT_PROPS;
+            case SHOP -> SHOP_PROPS;
             default -> List.of();
         };
     }

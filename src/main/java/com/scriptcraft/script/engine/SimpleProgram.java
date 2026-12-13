@@ -71,6 +71,21 @@ final class SimpleProgram implements ScriptProgram {
     }
 
     @Override
+    public List<com.scriptcraft.script.parser.RegionDefinition> regions() {
+        return parsed.regions();
+    }
+
+    @Override
+    public List<com.scriptcraft.script.parser.LootTableDefinition> loots() {
+        return parsed.loots();
+    }
+
+    @Override
+    public List<com.scriptcraft.script.parser.ShopDefinition> shops() {
+        return parsed.shops();
+    }
+
+    @Override
     public Set<String> commandNames() {
         return parsed.commands().keySet();
     }
@@ -156,6 +171,22 @@ final class SimpleProgram implements ScriptProgram {
             case NPC_CLICK, NPC_ATTACK -> {
                 String npc = ctx.placeholder("npc");
                 yield handlerFilter.equals("*") || handlerFilter.equals("any") || handlerFilter.equalsIgnoreCase(npc);
+            }
+            case REGION_ENTER, REGION_LEAVE -> {
+                if (handlerFilter.equals("*") || handlerFilter.equals("any")) {
+                    yield true;
+                }
+                String reg = ctx.placeholder("region").toLowerCase(Locale.ROOT);
+                boolean matched = false;
+                for (String raw : handlerFilter.split(",")) {
+                    String want = raw.strip().toLowerCase(Locale.ROOT);
+                    if (want.isEmpty()) continue;
+                    if (want.equals(reg) || (!want.contains(":") && reg.endsWith(":" + want))) {
+                        matched = true;
+                        break;
+                    }
+                }
+                yield matched;
             }
             case WORLD_SCREEN_CLICK -> {
                 String scr = ctx.placeholder("screen");

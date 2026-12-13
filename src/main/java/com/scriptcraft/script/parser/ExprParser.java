@@ -942,6 +942,30 @@ public final class ExprParser {
                 || w.equals("loop-text") || w.equals("loop_text")) {
             return new Parsed(new Expression.EventValue(w.replace('_', '-')), i + 1);
         }
+        // Регионы (v1.4.3): event-region, all regions, players in region "<id>", region/regions of <player> | at <loc>
+        if (w.equals("event-region") || w.equals("event_region")) {
+            return new Parsed(new Expression.EventValue("region"), i + 1);
+        }
+        if (w.equals("all") && (word(t, i + 1).equals("regions") || word(t, i + 1).equals("zones"))) {
+            return new Parsed(new com.scriptcraft.script.runtime.WorldContentActions.AllRegionsExpr(), i + 2);
+        }
+        if (w.equals("players") && word(t, i + 1).equals("in")
+                && (word(t, i + 2).equals("region") || word(t, i + 2).equals("zone")) && i + 3 < t.size()) {
+            Parsed idP = parsePrimaryAtom(t, i + 3, false);
+            return new Parsed(new com.scriptcraft.script.runtime.WorldContentActions.PlayersInRegionExpr(idP.expression()), idP.end());
+        }
+        if ((w.equals("region") || w.equals("regions") || w.equals("zone") || w.equals("zones"))
+                && (word(t, i + 1).equals("of") || word(t, i + 1).equals("at")) && i + 2 < t.size()) {
+            boolean allList = w.equals("regions") || w.equals("zones");
+            if (word(t, i + 1).equals("of")) {
+                TargetParser.Parsed tp = TargetParser.parse(t, i + 2);
+                if (tp != null) {
+                    return new Parsed(new com.scriptcraft.script.runtime.WorldContentActions.RegionAtExpr(tp.target(), null, allList), tp.end());
+                }
+            }
+            Parsed locP = parsePrimaryAtom(t, i + 2, false);
+            return new Parsed(new com.scriptcraft.script.runtime.WorldContentActions.RegionAtExpr(null, locP.expression(), allList), locP.end());
+        }
         if (w.equals("distance") && (word(t, i + 1).equals("to") || word(t, i + 1).equals("of"))
                 && word(t, i + 2).equals("waypoint") && i + 3 < t.size()) {
             Parsed idP = parsePrimaryAtom(t, i + 3, false);

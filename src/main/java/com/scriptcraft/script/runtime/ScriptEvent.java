@@ -149,7 +149,11 @@ public enum ScriptEvent {
     /** Прогресс перезагрузки ресурспаков Minecraft у игрока. %percent%, %reload_percent%, %reload_source%. */
     RESOURCE_RELOAD_PROGRESS("resource reload", true, "resource reload progress", "resources reload", "resources reload progress", "resource reloading", "resources reloading", "reloading resources", "resource pack reload", "resource pack reload progress", "minecraft reload"),
     /** У игрока завершилась перезагрузка ресурспаков Minecraft. %percent%, %reload_source%. */
-    RESOURCE_RELOAD_FINISH("resource reload finish", true, "resource reload complete", "resource reload end", "resource reload done", "resources reload finish", "resources reload complete", "resources reload end", "resource pack reload finish", "resource pack reload complete", "resourcepack reload finish", "minecraft reload finish");
+    RESOURCE_RELOAD_FINISH("resource reload finish", true, "resource reload complete", "resource reload end", "resource reload done", "resources reload finish", "resources reload complete", "resources reload end", "resource pack reload finish", "resource pack reload complete", "resourcepack reload finish", "minecraft reload finish"),
+    /** Игрок вошёл в 3D-регион (on enter region ["<id>"]:). %event-region%, %region%, %region_name%. */
+    REGION_ENTER("enter region", true, "region enter", "player enter region", "enter zone", "zone enter"),
+    /** Игрок покинул 3D-регион (on leave region ["<id>"]:). %event-region%, %region%, %region_name%. */
+    REGION_LEAVE("leave region", true, "region leave", "player leave region", "exit region", "region exit", "leave zone", "zone leave");
 
     private final String scriptName;
     private final boolean playerEvent;

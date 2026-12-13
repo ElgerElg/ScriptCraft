@@ -154,6 +154,7 @@ public final class ClientEvents {
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
             ClientColoredLights.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
             ClientHud.renderWaypointBeams(event.getPoseStack(), event.getCamera().getPosition());
+            ClientRegionCamera.renderWorldBoundaries(event.getPoseStack(), event.getCamera().getPosition());
         }
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             ClientHud.captureWorldMatrices(

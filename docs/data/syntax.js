@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.4.2",
+  version: "1.4.3",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -7226,8 +7226,8 @@ paste schematic "duel_arena_1" at player rotate 90 ignore_air`
       "define recipe <id>:\n\ttype: shaped | shapeless | smelting | blasting | smoking | campfire | stonecutting\n\tresult: \"[<count>] <item_id>\"\n\tshape: \"ABA\", \" B \", \" B \"\n\tkeys: A = \"minecraft:diamond\", B = \"#minecraft:planks\"\n\tingredients: \"<item_or_#tag>\", ...\n\txp: <number>\n\ttime: <ticks>"
     ],
     desc: {
-      ru: "Объявляет нативные рецепты Minecraft прямо в `.sc` скрипте (как для ванильных предметов и `#тегов`, так и для кастомных `define item` / `define block`) с **мгновенной горячей перезагрузкой по `/sc reload`**! Сервер пересобирает `RecipeManager` на лету и отправляет `ClientboundUpdateRecipesPacket` всем онлайн-игрокам — книга рецептов и JEI/REI обновляются без перезапуска мира.",
-      en: "Declares native Minecraft recipes directly inside `.sc` scripts (supporting vanilla items, `#tags`, and custom `define item` / `define block` IDs) with **instant hot-reload on `/sc reload`**! ScriptCraft updates `RecipeManager` in memory and broadcasts `ClientboundUpdateRecipesPacket` to all online players so the Recipe Book and JEI/REI refresh live without restarting."
+      ru: "Объявляет нативные рецепты Minecraft прямо в `.sc` скрипте (как для ванильных предметов и `#тегов`, так и для кастомных `define item` / `define block`) с **мгновенной горячей перезагрузкой по `/sc reload`**! Сервер пересобирает `RecipeManager` на лету и отправляет `ClientboundUpdateRecipesPacket` всем онлайн-игрокам — книга рецептов и JEI/REI обновляются без перезапуска мира. В **v1.4.3** редактировать сетку 3×3, печь и камнерез можно визуально прямо в **❖ Редакторе Studio** (ЛКМ по слоту — выбор предмета с автодополнением, ПКМ — очистка).",
+      en: "Declares native Minecraft recipes directly inside `.sc` scripts (supporting vanilla items, `#tags`, and custom `define item` / `define block` IDs) with **instant hot-reload on `/sc reload`**! ScriptCraft updates `RecipeManager` in memory and broadcasts `ClientboundUpdateRecipesPacket` to all online players so the Recipe Book and JEI/REI refresh live without restarting. Since **v1.4.3**, you can build 3x3 crafting grids, furnaces, and stonecutter recipes visually inside **Studio ❖ Editor** (LMB a slot to pick an item with autocomplete, RMB to clear)."
     },
     example: {
       ru: `namespace gecko
@@ -8379,28 +8379,389 @@ command /tpnear:
   {
     id: "studio-universal-editor", category: "commands",
     name: {
-      ru: "Универсальный Редактор Studio, 3D-превью и окно выбора фич (v1.4.2)",
-      en: "Universal Studio Editor, Live 3D Previews & Feature Browser (v1.4.2)"
+      ru: "Универсальный Редактор Studio (12 фич), 3D-превью и свободная 3D-камера (v1.4.3)",
+      en: "Universal Studio Editor (12 Features), Live 3D Previews & Free 3D Camera (v1.4.3)"
     },
     syntax: [
-      "❖ Editor  →  GUI | HUD | 3D | Waypoint | NPC | Mob/Entity | Block | Item",
+      "❖ Editor  →  GUI | HUD | 3D | Waypoint | NPC | Region | Mob/Entity | Block | Item | Recipe | Loot | Shop",
       "Feature Browser:  Collapsible Categories + Global Search + ★ Pinned Favorite Items"
     ],
     desc: {
-      ru: "Кнопка визуального конструктора в Studio называется **«❖ Редактор»** (`❖ Editor`) и объединяет **все 8 типов фич скрипта** с реальными интерактивными превью (**обновлено в v1.4.2**):\n• **Однопанельное окно выбора фич с раскрываемыми категориями:** без лишней второй половины и лишних сортировок — каждая категория (`GUI`, `HUD`, `3D`, `Waypoints`, `NPC`, `Мобы`, `Блоки`, `Предметы`) раскрывается/сворачивается кликом (`▾`/`▸`) и имеет кнопку `[+]` для создания; сквозной поиск ищет сразу по **всем** категориям; **★ Избранное** закрепляется сверху по **конкретным фичам** (а не по категориям) и сохраняется на клиенте (`client-ui.properties`).\n• **Реальные 3D и WYSIWYG превью во всех редакторах:**\n  – **NPC (`spawn npc`):** настоящая 3D-модель игрока через `GuiEntityRenderer` (реальный скин/ник/PNG, `slim`/`wide`, плащ, glow, sneak, слежение за курсором и вращение ЛКМ 360°).\n  – **Мобы (`define entity`):** реальная 3D-модель GeckoLib + проигрывание любых клипов из `.animation.json` + **3D-сетка хитбокса** (`width × height × scale`).\n  – **Блоки и Предметы (`define block` / `item` / `armor`):** реальный 3D-рендер `.geo.json` (с проигрыванием анимаций!), обычных Minecraft/Blockbench `.json`-моделей, 3D-форм блока (`cube/slab/stairs/pane/slope`) + 3D-хитбокс, или реальной PNG-текстуры/ItemStack с тултипом.\n  – **Метки (`set waypoint`):** 1-в-1 живой превью как в игре (загруженная PNG/предмет/векторная иконка, шрифт, анимация, 3D-луч с `beam_color`, настройка радиуса затемнения при подходе `near_fade` с `-`/`+`, кастомный `distance_text` и интерактивный слайдер дистанции).\n• **Палитра NanoVG и плавные UI-анимации во всех редакторах:** в редакторах меток, NPC, мобов, блоков и предметов работает полноценная выпадающая **палитра NanoVG** (HSV-квадрат, Hue, Alpha, 10 слотов, `&0–&f`, копирование `HEX` / `RGB` и вставка `&#RRGGBB` прямо в текст кнопкой `◈` / `+Текст`), а также плавные NanoVG-анимации открытия окон, попапов, прокрутки и наведения.\n• **Выпадающие Select-меню и автодополнение ресурсов везде:** во всех редакторах вместо циклического переключения открываются выпадающие Select-меню, а во всех текстовых полях работает живое автодополнение ресурсов (модели, текстуры, анимации и клипы `.animation.json`, шрифты, иконки, скины, предметы, позиции) по `Tab` / `Enter` / клику.\n• **Тумблер `⛶ На весь экран (fullscreen)`** в **Свойства → Layout** работает для любого GUI/HUD-элемента (`box`, `image`, `list`, `bar`, `button`, `text`, `input`, `slider`, `toggle`).",
-      en: "The visual builder button in Studio is **“❖ Editor”** and unifies **all 8 script feature types** with real interactive previews (**upgraded in v1.4.2**):\n• **Single-Pane Collapsible Feature Browser:** streamlined single-column tree where every category (`GUI`, `HUD`, `3D`, `Waypoints`, `NPCs`, `Mobs`, `Blocks`, `Items`) expands/collapses (`▾`/`▸`) with a `[+]` create button on the header; global search filters across **all** categories at once; **★ Favorites** pins **individual features** (not categories) at the very top and persists on the client (`client-ui.properties`).\n• **Real 3D & WYSIWYG Previews Across All Editors:**\n  – **NPC (`spawn npc`):** real 3D player model via `GuiEntityRenderer` (real skin/nick/PNG, `slim`/`wide`, cape, glow, sneak, cursor tracking & 360° LMB orbit).\n  – **Mobs (`define entity`):** real 3D GeckoLib model + playable `.animation.json` clips + **3D hitbox wireframe** (`width × height × scale`).\n  – **Blocks & Items (`define block` / `item` / `armor`):** real 3D `.geo.json` (with animation playback!), standard Minecraft/Blockbench `.json` models, synthetic 3D block shapes (`cube/slab/stairs/pane/slope`) + 3D hitbox, or loaded PNG texture / ItemStack with tooltip.\n  – **Waypoints (`set waypoint`):** 1-to-1 live in-game preview (loaded PNG/item/vector icon, custom font, animation, toggleable beam with `beam_color`, approach dimming radius `near_fade` with `-`/`+`, custom `distance_text`, and interactive distance simulation slider).\n• **NanoVG Color Picker & Smooth UI Animations in Every Editor:** all non-UI editors (Waypoints, NPCs, Mobs, Blocks, Items) feature the full floating **NanoVG Palette** (HSV square, Hue, Alpha, 10 saved slots, `&0–&f`, copy `HEX` / `RGB`, and direct `&#RRGGBB` insertion into text fields via `◈` / `+Text`), plus smooth NanoVG animations for windows, popups, scrolling, and hover transitions.\n• **Select Dropdowns & Resource Autocomplete Everywhere:** every enum property uses a proper dropdown Select menu (no more cycling), and every resource/path/animation field provides live `Tab` / `Enter` / click autocomplete (models, textures, `.animation.json` files & clip names, fonts, icons, skins, items, positions).\n• **Universal `⛶ Fullscreen` Toggle** in **Properties → Layout** works for any GUI/HUD element (`box`, `image`, `list`, `bar`, `button`, `text`, `input`, `slider`, `toggle`)."
+      ru: "Кнопка визуального конструктора в Studio называется **«❖ Редактор»** (`❖ Editor`) и объединяет **все 12 типов фич скрипта** с реальными интерактивными превью (**расширено в v1.4.3**):\n• **Однопанельное окно выбора фич с раскрываемыми категориями:** каждая категория (`GUI`, `HUD`, `3D`, `Waypoints`, `NPC`, `Регионы`, `Мобы`, `Блоки`, `Предметы`, `Крафты`, `Лут-таблицы`, `Магазины`) раскрывается/сворачивается кликом (`▾`/`▸`) и имеет кнопку `[+]` для создания; сквозной поиск ищет сразу по **всем** категориям; **★ Избранное** закрепляется сверху по **конкретным фичам** и сохраняется на клиенте (`client-ui.properties`).\n• **Новые визуальные редакторы в v1.4.3:**\n  – **Регионы (`define region`):** 3D-каркас `cuboid` / `sphere` / `cylinder`, цвет границ через палитру NanoVG, выпадающие Select-флаги защиты и главная кнопка **«🎥 Выделить в мире (3D-камера)»** — отцепляет свободную 3D-камеру от игрока (без команд и палок!), чтобы облететь территорию, кликнуть ЛКМ/ПКМ по углам и вернуться сразу в редактор.\n  – **Крафты (`define recipe`):** интерактивный верстак 3×3 / Печь / Камнерез с реальными иконками предметов (ЛКМ по слоту — выбор с автодополнением, ПКМ — очистить).\n  – **Лут-таблицы (`define loot`):** визуальные карточки дропов с реальными иконками, кнопками `+ Дроп` / `Дубл.` / `✕` и живым расчётом итогового **% шанса** каждого предмета.\n  – **Магазины (`define shop`):** 2-колоночная NanoVG-сетка карточек товаров с иконками, бейджами цены покупки/продажи и удобным редактором валюты.\n• **Реальные 3D и WYSIWYG превью остальных редакторов:** NPC (`GuiEntityRenderer` со скином), Мобы (`GeckoLib` + клипы + 3D-хитбокс), Блоки/Предметы (`Geo`/Minecraft `.json` + анимации + хитбокс), Метки (`1-в-1` превью + `beam_color` + `near_fade` + слайдер дистанции).\n• **Палитра NanoVG, плавные UI-анимации, Select-меню и автодополнение ресурсов везде** + универсальный тумблер `⛶ На весь экран (fullscreen)` для всех GUI/HUD-элементов.",
+      en: "The visual builder button in Studio is **“❖ Editor”** and unifies **all 12 script feature types** with live interactive previews (**expanded in v1.4.3**):\n• **Single-Pane Collapsible Feature Browser:** every category (`GUI`, `HUD`, `3D`, `Waypoints`, `NPCs`, `Regions`, `Mobs`, `Blocks`, `Items`, `Recipes`, `Loot Tables`, `Shops`) expands/collapses (`▾`/`▸`) with a `[+]` create button; global search filters across **all** categories; **★ Favorites** pins **individual features** at the very top and persists on the client (`client-ui.properties`).\n• **New Visual Editors in v1.4.3:**\n  – **Regions (`define region`):** live 3D `cuboid` / `sphere` / `cylinder` wireframe, NanoVG color picker for border tint, dropdown protection flags, and the **“🎥 Pick in World (3D Cam)”** button — detaches a free-flying 3D camera from your player (no commands or wands!), letting you fly around, LMB/RMB corners, press Enter, and land straight back in the editor.\n  – **Recipes (`define recipe`):** interactive 3x3 Crafting Table / Furnace / Stonecutter bench with real item icons (LMB slot to set item with autocomplete, RMB to clear).\n  – **Loot Tables (`define loot`):** visual drop cards with real item icons, `+ Drop` / `Dup` / `✕` buttons, and live effective **% drop probability** bars.\n  – **Shops (`define shop`):** 2-column NanoVG storefront card grid with item icons, buy/sell price pills, and currency presets.\n• **Live 3D & WYSIWYG Previews Across Existing Editors:** NPCs (`GuiEntityRenderer` with real skins), Mobs (`GeckoLib` + clips + 3D hitbox), Blocks/Items (`Geo`/Minecraft `.json` + animations + hitbox), Waypoints (1-to-1 preview + `beam_color` + `near_fade` + distance slider).\n• **NanoVG Color Picker, Smooth UI Animations, Select Menus & Tab Autocomplete Everywhere** plus universal `⛶ Fullscreen` toggle for every GUI/HUD element."
     },
     example: {
       ru: `# Откройте любой .sc скрипт в Studio (F3 + \`) и нажмите «❖ Редактор»
-# Пример метки с цветом столбика, радиусом затемнения при подходе и своим текстом дистанции:
-command /quest_wp:
-	set waypoint "gate" for player at 10 65 -4 text "&eВход в сектор" distance_text "&7%distance% м" icon "pin" near_fade 5 beam beam_color #38BDF8 clamp_edge`,
+# Выбирайте или создавайте GUI, HUD, 3D-экраны, Регионы (с 3D-камерой!), Крафты, Лут, Магазины, Метки, NPC, Мобов, Блоки и Предметы.
+define region safe_hub:
+	name: "&bГлавный Хаб"
+	world: "minecraft:overworld"
+	shape: cuboid
+	pos1: -30 55 -30
+	pos2: 30 110 30
+	color: "#38BDF8"
+	pvp: false
+	break: false
+	place: false`,
       en: `# Open any .sc script in Studio (F3 + \`) and click "❖ Editor"
-# Example waypoint with custom beam color, approach dimming radius, and custom distance text:
-command /quest_wp:
-	set waypoint "gate" for player at 10 65 -4 text "&eSector Entrance" distance_text "&7%distance% m" icon "pin" near_fade 5 beam beam_color #38BDF8 clamp_edge`
+# Pick or create GUI, HUD, 3D Screens, Regions (with 3D Free-Cam!), Recipes, Loot, Shops, Waypoints, NPCs, Mobs, Blocks, and Items.
+define region safe_hub:
+	name: "&bMain Hub"
+	world: "minecraft:overworld"
+	shape: cuboid
+	pos1: -30 55 -30
+	pos2: 30 110 30
+	color: "#38BDF8"
+	pvp: false
+	break: false
+	place: false`
     },
-    since: "1.4.2", related: ["cmd-journal", "hud-waypoints", "struct-define-block", "struct-define-item"]
+    since: "1.4.3", related: ["cmd-journal", "struct-define-region", "struct-define-loot", "struct-define-shop", "studio-variables-manager"]
+  },
+  {
+    id: "struct-define-region", category: "structures",
+    name: {
+      ru: "Система зон и регионов с 3D-границами и свободной 3D-камерой (define region)",
+      en: "WorldGuard-Style Regions & Zones with 3D Boundaries and Free-Cam Picker (define region)"
+    },
+    syntax: [
+      "define region <id>:\n\tname: \"<title>\"\n\tworld: \"minecraft:overworld\" | \"any\"\n\tshape: cuboid | sphere | cylinder\n\tpos1: <x y z>          # for cuboid\n\tpos2: <x y z>          # for cuboid\n\tcenter: <x y z>        # for sphere / cylinder\n\tradius: <N>            # for sphere / cylinder\n\tmin_y: <Y> / max_y: <Y> # for cylinder\n\tpriority: <int>\n\tcolor: \"#38BDF8\"\n\tpvp | break | place | build | interact | damage | invincible | fall_damage | hunger | mob_spawn | explosions | item_drop | item_pickup | entry: true | false\n\tbypass_permission: \"<node>\"\n\tgreeting: \"<msg>\"\n\tfarewell: \"<msg>\"\n\tmusic: \"<sound_id>\"",
+      "on enter region [\"<id>\"]:  /  on leave region [\"<id>\"]:   # event-region, %region%, %region_name%",
+      "if <player|loc> is [not] in region \"<id>\"   /   if <player|loc> is [not] in any region",
+      "if region \"<id>\" allows|denies \"<flag>\"",
+      "set flag \"<flag>\" of region \"<id>\" to true|false",
+      "show region boundaries [of \"<id>\"] [for <target>]   /   hide region boundaries [for <target>]",
+      "event-region  |  region of <player>  |  regions of <player>  |  region at <loc>  |  all regions  |  players in region \"<id>\""
+    ],
+    desc: {
+      ru: "Полноценная встроенная система регионов и защищённых зон (**аналог WorldGuard для Forge 1.20.1**, добавлена в **v1.4.3**) с O(1) пространственной сеткой чанков, приоритетами перекрытий, 12 флагами защиты, живыми 3D-границами и **свободной 3D-камерой выделения прямо из Studio (без команд и палок!)**:\n• **Три 3D-формы:** `cuboid` (`pos1`..`pos2`), `sphere` (`center` + `radius`), `cylinder` (`center` + `radius` + `min_y`..`max_y`).\n• **12 флагов защиты + алиасы:** `pvp`, `break`, `place` (`build` задаёт сразу оба), `interact`, `damage` (`invincible: true` = `damage: false`), `fall_damage`, `hunger` (отключает потерю сытости), `mob_spawn`, `explosions`, `item_drop`, `item_pickup`, `entry` (блокирует вход и мягко возвращает обратно). При пересечении регионов побеждает регион с большим `priority`, где флаг явно задан.\n• **Права обхода, приветствия и музыка:** `bypass_permission` (интеграция с LuckPerms + OP), `greeting` / `farewell` (actionbar при входе/выходе), `music` (автозапуск и остановка фонового трека при пересечении границы).\n• **Свободная 3D-камера в Studio (без палок и команд!):** откройте любой регион в **❖ Редакторе** и нажмите **«🎥 Выделить в мире (3D-камера)»**. Камера отцепится от игрока (сам персонаж остаётся стоять на месте): `WASD + Space/Shift` (+ `Ctrl` ускорение) — полёт, колесо — скорость/радиус, **ЛКМ** — Точка 1 / центр, **ПКМ** — Точка 2 / радиус, **Q** — переключение формы (`cuboid`/`sphere`/`cylinder`), **Enter / F** — сохранить координаты и вернуться прямо в редактор региона, **Esc** — отмена.\n• **События, условия, выражения и рантайм-управление:** `on enter region` / `on leave region`, `is in region`, `region allows|denies`, `set flag ... of region ... to ...`, `show/hide region boundaries`, `region of player`, `regions of player`, `all regions`, `players in region \"<id>\"`.",
+      en: "Built-in WorldGuard-style region & zone protection system for Forge 1.20.1 (**added in v1.4.3**) with an O(1) spatial chunk grid, overlapping priorities, 12 protection flags, live 3D boundaries, and a **detached 3D Free-Cam picker inside Studio (no commands or wands required!)**:\n• **Three 3D Shapes:** `cuboid` (`pos1`..`pos2`), `sphere` (`center` + `radius`), and `cylinder` (`center` + `radius` + `min_y`..`max_y`).\n• **12 Protection Flags + Aliases:** `pvp`, `break`, `place` (`build` sets both), `interact`, `damage` (`invincible: true` sets `damage: false`), `fall_damage`, `hunger` (prevents hunger drain), `mob_spawn`, `explosions`, `item_drop`, `item_pickup`, and `entry` (blocks unauthorized entry and pushes players back). Overlapping regions resolve by highest `priority` with an explicit flag.\n• **Bypass, Greetings & Zone Music:** `bypass_permission` (LuckPerms + OP), `greeting` / `farewell` actionbar banners, and `music` (auto-starts on enter, auto-stops on leave).\n• **Studio 3D Free-Cam Picker (No Wands / No Commands!):** open any region in **❖ Editor** and click **“🎥 Pick in World (3D Cam)”**. Your camera detaches while your player body stays frozen: `WASD + Space/Shift` (`Ctrl` boost) to fly, scroll for speed/radius, **LMB** sets Pos 1 / center, **RMB** sets Pos 2 / radius, **Q** cycles shape (`cuboid`/`sphere`/`cylinder`), **Enter / F** writes coordinates straight into the script and reopens Studio, **Esc** cancels.\n• **Events, Conditions, Expressions & Runtime Control:** `on enter region` / `on leave region`, `is in region`, `region allows|denies`, `set flag ... of region ... to ...`, `show/hide region boundaries`, `region of player`, `regions of player`, `all regions`, and `players in region \"<id>\"`."
+    },
+    example: {
+      ru: `# === РАСШИРЕННЫЙ ПРИМЕР СИСТЕМЫ РЕГИОНОВ (v1.4.3) ===
+# 1. Главная безопасная зона Спавна (кубоид, приоритет 10)
+define region spawn_hub:
+	name: "&bБезопасный Спавн"
+	world: "minecraft:overworld"
+	shape: cuboid
+	pos1: -40 50 -40
+	pos2: 40 120 40
+	priority: 10
+	color: "#38BDF8"
+	pvp: false
+	build: false
+	damage: false
+	fall_damage: false
+	hunger: false
+	mob_spawn: false
+	explosions: false
+	bypass_permission: "region.spawn.admin"
+	greeting: "&aВы вошли в &bБезопасный Спавн &7(PvP и урон отключены)"
+	farewell: "&7Вы покинули безопасную зону Спавна"
+
+# 2. PvP-арена ВНУТРИ спавна (цилиндр, приоритет 25 — перекрывает флаги spawn_hub!)
+define region pvp_arena:
+	name: "&cКолизей PvP"
+	world: "minecraft:overworld"
+	shape: cylinder
+	center: 0 64 25
+	radius: 14
+	min_y: 60
+	max_y: 88
+	priority: 25
+	color: "#EF4444"
+	pvp: true
+	damage: true
+	break: false
+	place: false
+	item_drop: false
+	greeting: "&c⚔ Вы на Арене Колизея! PvP включено!"
+	farewell: "&aВы вышли с Арены"
+
+# 3. Закрытый секретный бункер (сфера, вход запрещён без права sector.vip)
+define region vip_vault:
+	name: "&6Секретное Хранилище"
+	world: "minecraft:overworld"
+	shape: sphere
+	center: 18 66 -18
+	radius: 8
+	priority: 30
+	color: "#F59E0B"
+	entry: false
+	break: false
+	place: false
+	bypass_permission: "sector.vip"
+	greeting: "&6Добро пожаловать в VIP-хранилище!"
+
+# 4. События входа и выхода из регионов (работают с %region%, %region_name% и event-region)
+on enter region "spawn_hub":
+	give player effect regeneration for 3 seconds level 1
+	send actionbar "&b✦ Вы в зоне %region_name% &7(%region%)" to player
+
+on enter region "pvp_arena":
+	set {arena_players::%player%} to true
+	play sound "minecraft:entity.ender_dragon.growl" to player with volume 0.5 pitch 1.3
+	send title "&c⚔ КОЛИЗЕЙ" with subtitle "&7Осторожно: PvP активно!" to player
+
+on leave region "pvp_arena":
+	delete {arena_players::%player%}
+
+# 5. Информация о текущей зоне, игроках внутри и списке всех регионов
+command /zone:
+	set {_reg} to region of player
+	if player is in any region:
+		send "&bВы в регионе: &e%{_reg}% &7(все зоны: %regions of player%)" to player
+		if region {_reg} allows "pvp":
+			send "&cPvP в этой зоне РАЗРЕШЕНО!" to player
+		else:
+			send "&aPvP в этой зоне защищено." to player
+		send "&7Игроки в этой зоне: &f%players in region {_reg}%" to player
+	else:
+		send "&7Вы в дикой местности. Всего регионов: &f%all regions%" to player
+
+# 6. Динамическое переключение флага PvP на Арене в рантайме (без перезагрузки!)
+command /togglearena:
+	permission: 2
+	if region "pvp_arena" allows "pvp":
+		set flag "pvp" of region "pvp_arena" to false
+		broadcast "&a[Арена] Перемирие! PvP на арене временно отключено."
+	else:
+		set flag "pvp" of region "pvp_arena" to true
+		broadcast "&c[Арена] Бой открыт! PvP на арене включено!"
+
+# 7. Подсветка 3D-границ всех регионов или одного конкретного региона
+command /borders [text]:
+	permission: 2
+	if arg-1 is "off":
+		hide region boundaries for player
+		send "&73D-границы регионов скрыты." to player
+	else if arg-1 is set:
+		show region boundaries of arg-1 for player
+		send "&bПодсвечены 3D-границы региона &e%arg-1%&b." to player
+	else:
+		show region boundaries for player
+		send "&bПоказаны 3D-границы всех регионов. &7(/borders off — скрыть)" to player`,
+      en: `# === EXTENDED REGION SYSTEM EXAMPLE (v1.4.3) ===
+# 1. Main Safe Spawn Hub (cuboid, priority 10)
+define region spawn_hub:
+	name: "&bSafe Spawn Hub"
+	world: "minecraft:overworld"
+	shape: cuboid
+	pos1: -40 50 -40
+	pos2: 40 120 40
+	priority: 10
+	color: "#38BDF8"
+	pvp: false
+	build: false
+	damage: false
+	fall_damage: false
+	hunger: false
+	mob_spawn: false
+	explosions: false
+	bypass_permission: "region.spawn.admin"
+	greeting: "&aEntered &bSafe Spawn Hub &7(PvP & damage disabled)"
+	farewell: "&7You left the Safe Spawn Hub"
+
+# 2. PvP Arena INSIDE Spawn (cylinder, priority 25 — overrides spawn_hub flags!)
+define region pvp_arena:
+	name: "&cPvP Colosseum"
+	world: "minecraft:overworld"
+	shape: cylinder
+	center: 0 64 25
+	radius: 14
+	min_y: 60
+	max_y: 88
+	priority: 25
+	color: "#EF4444"
+	pvp: true
+	damage: true
+	break: false
+	place: false
+	item_drop: false
+	greeting: "&c⚔ Entered the Colosseum! PvP is ENABLED!"
+	farewell: "&aYou left the Arena"
+
+# 3. Restricted VIP Vault (sphere, entry blocked unless player has sector.vip)
+define region vip_vault:
+	name: "&6Secret VIP Vault"
+	world: "minecraft:overworld"
+	shape: sphere
+	center: 18 66 -18
+	radius: 8
+	priority: 30
+	color: "#F59E0B"
+	entry: false
+	break: false
+	place: false
+	bypass_permission: "sector.vip"
+	greeting: "&6Welcome to the VIP Vault!"
+
+# 4. Region enter / leave events (%region%, %region_name%, and event-region)
+on enter region "spawn_hub":
+	give player effect regeneration for 3 seconds level 1
+	send actionbar "&b✦ Inside %region_name% &7(%region%)" to player
+
+on enter region "pvp_arena":
+	set {arena_players::%player%} to true
+	play sound "minecraft:entity.ender_dragon.growl" to player with volume 0.5 pitch 1.3
+	send title "&c⚔ COLOSSEUM" with subtitle "&7Watch out: PvP is active!" to player
+
+on leave region "pvp_arena":
+	delete {arena_players::%player%}
+
+# 5. Inspect current zone, flags, players inside, and all regions
+command /zone:
+	set {_reg} to region of player
+	if player is in any region:
+		send "&bCurrent region: &e%{_reg}% &7(overlapping: %regions of player%)" to player
+		if region {_reg} allows "pvp":
+			send "&cPvP is ALLOWED in this zone!" to player
+		else:
+			send "&aThis zone is PvP-protected." to player
+		send "&7Players inside: &f%players in region {_reg}%" to player
+	else:
+		send "&7Wilderness. Defined regions: &f%all regions%" to player
+
+# 6. Toggle PvP flag dynamically at runtime (no reload needed!)
+command /togglearena:
+	permission: 2
+	if region "pvp_arena" allows "pvp":
+		set flag "pvp" of region "pvp_arena" to false
+		broadcast "&a[Arena] Ceasefire! Arena PvP is now disabled."
+	else:
+		set flag "pvp" of region "pvp_arena" to true
+		broadcast "&c[Arena] Fight! Arena PvP is now enabled!"
+
+# 7. Show/hide live 3D boundaries of all regions or a specific one
+command /borders [text]:
+	permission: 2
+	if arg-1 is "off":
+		hide region boundaries for player
+		send "&73D region boundaries hidden." to player
+	else if arg-1 is set:
+		show region boundaries of arg-1 for player
+		send "&bShowing 3D boundaries for &e%arg-1%&b." to player
+	else:
+		show region boundaries for player
+		send "&bShowing 3D boundaries for all regions. &7(/borders off to hide)" to player`
+    },
+    since: "1.4.3", related: ["studio-universal-editor", "eff-fill-schematics", "hud-waypoints"]
+  },
+  {
+    id: "struct-define-loot", category: "structures",
+    name: {
+      ru: "Лут-таблицы с весами, шансами и визуальным редактором (define loot)",
+      en: "Weighted Loot Tables, Chest Filling & Visual Editor (define loot)"
+    },
+    syntax: [
+      "define loot <id>:\n\trolls: <N> | <min..max>\n\tbonus_rolls: <N>\n\tentry: <item_id> [count <N|min..max>] [weight <W>] [chance <0..1|N%>] [name \"...\"] [lore \"l1 | l2\"]",
+      "give loot \"<id>\" to <target> [rolls <N>]",
+      "drop loot \"<id>\" at <location|target> [rolls <N>]",
+      "fill chest at <location|targeted block> with loot \"<id>\" [rolls <N>] [clear]"
+    ],
+    desc: {
+      ru: "Объявляет переиспользуемые таблицы лута (**v1.4.3**) для боссов, сундуков снабжения, кейсов и квестов — с взвешенным выбором (`weight`), дополнительным процентом выпадения (`chance`), диапазоном количества (`count 2..5`), кастомными именами/лором и полной поддержкой кастомных `define item` / `define block`!\n• **Визуальный редактор в Studio (`❖ Редактор` → `LOOT`):** показывает карточки каждого дропа с реальными иконками предметов, кнопками `+ Дроп` / `Дубл.` / `✕` и живым расчётом итогового **% шанса** с полосой вероятности.\n• **Три готовых эффекта выдачи:** выдать в инвентарь (`give loot`), выбросить в мире (`drop loot`) или случайно раскидать по слотам сундука/бочки/шалкера (`fill chest ... with loot ... [clear]`).",
+      en: "Defines reusable weighted loot tables (**v1.4.3**) for bosses, supply crates, cases, and quests — supporting weighted selection (`weight`), independent drop chance (`chance`), stack count ranges (`count 2..5`), custom hover names & lore, and full custom `define item` / `define block` support!\n• **Visual Loot Editor in Studio (`❖ Editor` → `LOOT`):** displays every drop card with real item icons, `+ Drop` / `Dup` / `✕` controls, and live calculated effective **% drop probability** bars.\n• **Three Delivery Effects:** grant directly to inventory (`give loot`), spawn physical item drops (`drop loot`), or scatter items into random slots of any chest/barrel/container (`fill chest ... with loot ... [clear]`)."
+    },
+    example: {
+      ru: `define loot supply_crate:
+	rolls: 2..4
+	bonus_rolls: 1
+	entry: minecraft:iron_ingot count 3..8 weight 50
+	entry: minecraft:golden_apple count 1..2 weight 20 chance 75%
+	entry: minecraft:diamond count 1..3 weight 10 chance 0.4 name "&bАлмаз снабжения" lore "&7Редкая находка"
+
+command /crate:
+	give loot "supply_crate" to player
+	send "&aВы открыли ящик снабжения!" to player
+
+command /fillbox:
+	fill chest at targeted block with loot "supply_crate" clear
+	send "&eСундук в прицеле заполнен случайным лутом!" to player`,
+      en: `define loot supply_crate:
+	rolls: 2..4
+	bonus_rolls: 1
+	entry: minecraft:iron_ingot count 3..8 weight 50
+	entry: minecraft:golden_apple count 1..2 weight 20 chance 75%
+	entry: minecraft:diamond count 1..3 weight 10 chance 0.4 name "&bSupply Diamond" lore "&7Rare drop"
+
+command /crate:
+	give loot "supply_crate" to player
+	send "&aYou opened a supply crate!" to player
+
+command /fillbox:
+	fill chest at targeted block with loot "supply_crate" clear
+	send "&eTarget chest filled with random loot!" to player`
+    },
+    since: "1.4.3", related: ["studio-universal-editor", "struct-define-shop", "struct-define-recipe"]
+  },
+  {
+    id: "struct-define-shop", category: "structures",
+    name: {
+      ru: "Интерактивные NanoVG-магазины и визуальный редактор (define shop)",
+      en: "Interactive NanoVG Shops & Visual Storefront Editor (define shop)"
+    },
+    syntax: [
+      "define shop <id>:\n\ttitle: \"<GUI title>\"\n\tcurrency: \"{coins::%player%}\" | \"minecraft:emerald\"\n\tcurrency_name: \"&e$\"\n\titem: <item_id> [count <N>] [price <buy>] [sell <sell>] [name \"...\"] [lore \"...\"] [permission \"<node>\"]",
+      "open shop \"<id>\" [to|for <player>] [page <N>]"
+    ],
+    desc: {
+      ru: "Создаёт готовый **интерактивный NanoVG-магазин с пагинацией, балансом, покупкой и продажей** всего за несколько строк (**v1.4.3**):\n• **Любая валюта:** переменная экономики (`{coins::%player%}`, `{balance::%uuid%}`) ИЛИ физический предмет в инвентаре (`minecraft:emerald`, `my_mod:coin`).\n• **Покупка, продажа и права:** каждый товар поддерживает `price` (цена покупки), `sell` (цена скупки/продажи), кастомные `name` / `lore` и проверку `permission` (LuckPerms / OP).\n• **Визуальный редактор в Studio (`❖ Редактор` → `SHOP`):** 2-колоночный превью витрины с реальными иконками, бейджами покупки/продажи, автодополнением предметов и валют и кнопками `+ Товар` / `Дубл.` / `✕`.",
+      en: "Creates a ready-to-use **paginated interactive NanoVG Shop GUI with live balance, buying, and selling** in just a few lines (**v1.4.3**):\n• **Flexible Currency:** use either an economy variable (`{coins::%player%}`, `{balance::%uuid%}`) OR a physical inventory item (`minecraft:emerald`, `my_mod:coin`).\n• **Buy, Sell & Permissions:** every offer supports `price` (buy cost), `sell` (sell payout), custom `name` / `lore`, and `permission` gating (LuckPerms / OP).\n• **Visual Shop Editor in Studio (`❖ Editor` → `SHOP`):** 2-column storefront card preview with real item icons, buy/sell pills, item & currency autocomplete, and `+ Offer` / `Dup` / `✕` controls."
+    },
+    example: {
+      ru: `define shop market:
+	title: "&6Торговец Припасами"
+	currency: "{coins::%player%}"
+	currency_name: "&e$"
+	item: minecraft:cooked_beef count 8 price 25 sell 10 lore "&7Сытный рацион"
+	item: minecraft:golden_apple count 1 price 150 sell 60 name "&eБоевое яблоко"
+	item: minecraft:diamond_sword count 1 price 500 permission "shop.vip" name "&bКлинок Гвардии"
+
+command /shop:
+	open shop "market" to player`,
+      en: `define shop market:
+	title: "&6Supply Trader"
+	currency: "{coins::%player%}"
+	currency_name: "&e$"
+	item: minecraft:cooked_beef count 8 price 25 sell 10 lore "&7Hearty ration"
+	item: minecraft:golden_apple count 1 price 150 sell 60 name "&eCombat Apple"
+	item: minecraft:diamond_sword count 1 price 500 permission "shop.vip" name "&bGuard Blade"
+
+command /shop:
+	open shop "market" to player`
+    },
+    since: "1.4.3", related: ["studio-universal-editor", "struct-define-loot", "studio-variables-manager"]
+  },
+  {
+    id: "studio-variables-manager", category: "commands",
+    name: {
+      ru: "Живой визуальный менеджер переменных Studio (variables.json)",
+      en: "Live Visual Variables Manager in Studio (variables.json)"
+    },
+    syntax: [
+      "Studio Explorer  →  variables/variables.json   (◈ Tree / { } JSON toggle)",
+      "Live RAM Sync:  {persistent} + {-temporary} + {namespace::sub::key} Tree + Backups Restore"
+    ],
+    desc: {
+      ru: "Открытие `variables/variables.json` в проводнике Studio теперь автоматически запускает **Живой визуальный менеджер переменных** (**v1.4.3**) вместо сырого JSON-текста (переключиться обратно в текстовый `{ } JSON` можно в 1 клик, причём ручное сохранение JSON тоже мгновенно перечитывается в RAM сервера и больше не перезатирается автосохранением!):\n• **Иерархическое дерево `::`:** переменные вида `{roles::Steve::rank}` и `{coins::Alex}` автоматически группируются в сворачиваемые папки (`roles → Steve → rank`) с подсчётом ключей и подсветкой типов (`строка`, `число`, `boolean`).\n• **Прямая синхронизация с RAM сервера:** показывает одновременно **постоянные `{var}`** и **временные `{-var}`** переменные в реальном времени; режим **Live Watch** обновляет значения каждые 2 секунды без нажатия кнопок.\n• **Мгновенное редактирование и массовые действия:** правый инспектор позволяет создать переменную, сменить её тип (`string`/`number`/`boolean`) или переименовать ключ, удалить одну переменную или **целую ветку `prefix::*`** (с подтверждением) — изменения сразу применяются на сервере и мгновенно обновляют HUD и 3D-экраны!\n• **Менеджер бэкапов:** встроенная кнопка **«Бэкапы»** показывает все `variables-*.json`, позволяет снять ручной снимок и откатить базу переменных в 2 клика без перезапуска сервера.",
+      en: "Opening `variables/variables.json` in Studio Explorer now automatically launches the **Live Visual Variables Manager** (**v1.4.3**) instead of raw JSON (a 1-click **◈ Tree / { } JSON** toggle lets you switch anytime, and saving raw JSON now reloads straight into server RAM so autosave never overwrites manual edits!):\n• **Collapsible `::` Namespace Tree:** keys like `{roles::Steve::rank}` and `{coins::Alex}` automatically group into expandable folders (`roles → Steve → rank`) with item counts and color-coded types (`string`, `number`, `boolean`).\n• **Live Server RAM Sync:** displays BOTH **persistent `{var}`** and **temporary `{-var}`** variables live from server memory; **Live Watch** mode auto-refreshes values every 2 seconds.\n• **Instant Editing & Subtree Deletion:** filter tabs (`All`, `Persistent`, `Temp (-)`, `Lists (::)`), real-time search across keys & values, typed inspector (`string`/`number`/`boolean`), key rename, and whole-subtree deletion (`prefix::*` with confirmation) — edits take effect immediately and refresh live HUDs & 3D screens!\n• **Built-in Backups Modal:** inspect all `variables-*.json` snapshots, create a manual backup on demand, or restore any backup in 2 clicks with zero server restart."
+    },
+    example: {
+      ru: `# Просто откройте variables/variables.json в проводнике Studio (F3 + \`)!
+# Переменные с разделителем :: автоматически собираются в удобное дерево:
+set {roles::%player%::rank} to "commander"
+set {roles::%player%::level} to 5
+set {-session::%player%::afk} to false
+# В Менеджере переменных вы увидите обе ветки (roles и -session) в реальном времени!`,
+      en: `# Simply open variables/variables.json in Studio Explorer (F3 + \`)!
+# Variables separated with :: automatically group into a collapsible folder tree:
+set {roles::%player%::rank} to "commander"
+set {roles::%player%::level} to 5
+set {-session::%player%::afk} to false
+# Inside the Live Variables Manager you see both branches (roles & -session) live in RAM!`
+    },
+    since: "1.4.3", related: ["studio-universal-editor", "eff-set-var", "expr-variable", "expr-temp-variable"]
   }
   ]
 };

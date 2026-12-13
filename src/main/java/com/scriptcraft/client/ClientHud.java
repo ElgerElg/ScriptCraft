@@ -389,7 +389,7 @@ public final class ClientHud {
     }
 
     public static boolean isHidden(ResourceLocation overlayId) {
-        if (activeCrosshair != null && VanillaGuiOverlay.CROSSHAIR.id().equals(overlayId)) {
+        if ((activeCrosshair != null || ClientRegionCamera.isActive()) && VanillaGuiOverlay.CROSSHAIR.id().equals(overlayId)) {
             return true;
         }
         if (VanillaGuiOverlay.PLAYER_LIST.id().equals(overlayId) && ClientInput.cancels("tab")) {
@@ -408,6 +408,12 @@ public final class ClientHud {
 
     public static void renderAbove(ForgeGui gui, GuiGraphics graphics, float partialTick, int width, int height) {
         render(graphics, width, height, false);
+        if (ClientRegionCamera.isActive()) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null) {
+                ClientRegionCamera.renderHudOverlay(graphics, mc.font, width, height);
+            }
+        }
     }
 
     /**

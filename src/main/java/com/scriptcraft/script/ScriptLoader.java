@@ -389,6 +389,9 @@ public final class ScriptLoader {
         }
         BindingSync.apply(server, program, source);
         com.scriptcraft.world.DynamicRecipeManager.apply(server, program.recipes());
+        com.scriptcraft.world.RegionManager.apply(server, program.regions());
+        com.scriptcraft.world.LootTableManager.apply(program.loots());
+        com.scriptcraft.world.ShopManager.apply(program.shops());
         LuckPermsLink.publishNodes(commandNodes());
     }
 

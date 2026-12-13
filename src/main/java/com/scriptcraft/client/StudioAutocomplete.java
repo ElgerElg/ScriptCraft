@@ -177,6 +177,10 @@ public final class StudioAutocomplete {
         ev("on resource reload start:", "%percent%, %reload_source%", "on resource resources pack reload start minecraft перезагрузка ресурсов старт");
         ev("on resource reload:", "%percent%, %reload_percent%, %reload_source%", "on resource resources pack reload progress minecraft перезагрузка ресурсов прогресс");
         ev("on resource reload finish:", "%percent%, %reload_source%", "on resource resources pack reload finish complete end minecraft перезагрузка ресурсов конец");
+        ev("on enter region:", "%region%, %region_name%, event-region", "on enter zone region вход в регион зона");
+        ev("on enter region \"$0\":", "on enter region \"<id>\":", "%region%, %region_name%, event-region", "on enter zone region id вход в регион");
+        ev("on leave region:", "%region%, %region_name%, event-region", "on leave exit zone region выход из региона зона");
+        ev("on leave region \"$0\":", "on leave region \"<id>\":", "%region%, %region_name%, event-region", "on leave exit zone region id выход из региона");
 
         // ==================== СТРУКТУРЫ ВЕРХНЕГО УРОВНЯ ====================
         TOP_STRUCTURES.add(new Spec("command /$0 [text]:", "command /<имя> [аргументы]:", "CMD", COL_FLOW, "команда чата", "command cmd команда"));
@@ -191,6 +195,9 @@ public final class StudioAutocomplete {
         TOP_STRUCTURES.add(new Spec("define tab $0:", "define tab <id>:", "DEF", COL_DEF, "своя вкладка креатива", "define tab creative_tab вкладка креатив"));
         TOP_STRUCTURES.add(new Spec("define skin $0:", "define skin <id>:", "DEF", COL_DEF, "пресет скина (файл/URL/ник, HD, прозрачность, слои, свечение)", "define skin hd slim steve alex translucent glow cape скин"));
         TOP_STRUCTURES.add(new Spec("define recipe $0:", "define recipe <id>:", "DEF", COL_DEF, "кастомный рецепт верстака/печи/камнереза (горячий /sc reload!)", "define recipe craft shaped shapeless smelting stonecutting рецепт крафт"));
+        TOP_STRUCTURES.add(new Spec("define region $0:", "define region <id>:", "DEF", COL_DEF, "защищённая зона/регион (cuboid/sphere/cylinder, флаги PvP/build/entry, 3D-камера)", "define region zone worldguard wg cuboid sphere cylinder flags регион зона"));
+        TOP_STRUCTURES.add(new Spec("define loot $0:", "define loot <id>:", "DEF", COL_DEF, "таблица лута с весами, шансами и бросками (rolls)", "define loot table drop crate chest лут таблица дроп"));
+        TOP_STRUCTURES.add(new Spec("define shop $0:", "define shop <id>:", "DEF", COL_DEF, "интерактивный NanoVG-магазин покупки/продажи за переменную или предмет", "define shop store trader gui buy sell магазин торговец"));
         TOP_STRUCTURES.add(new Spec("tab $0", "tab <id>", "DEF", COL_DEF, "вкладка по умолчанию для файла", "tab creative_tab вкладка креатив"));
 
         // ==================== УПРАВЛЕНИЕ ПОТОКОМ ====================
@@ -447,6 +454,15 @@ public final class StudioAutocomplete {
         eff("set crosshair for player style tactical color #38BDF8 size 5 gap 3 dynamic", "set crosshair [for <цель>] [cross|dot|circle|tactical] [dynamic]", "кастомный динамический прицел", "set reset crosshair прицел");
         eff("reset crosshair for player", "reset crosshair [for <цель>]", "вернуть стандартный прицел", "reset clear crosshair");
 
+        // Регионы, Лут-таблицы и Магазины (v1.4.3)
+        eff("set flag \"$0\" of region \"spawn\" to false", "set flag \"<pvp|break|place|interact|damage|fall_damage|hunger|mob_spawn|explosions|item_drop|item_pickup|entry>\" of region \"<id>\" to true|false", "изменить флаг региона в рантайме", "set flag of region zone pvp break place build регион флаг");
+        eff("show region boundaries for player", "show region boundaries [of \"<id>\"] [for <цель>]", "включить 3D-подсветку границ регионов", "show region zone boundaries borders 3d показать границы регионов");
+        eff("hide region boundaries for player", "hide region boundaries [for <цель>]", "скрыть 3D-подсветку границ регионов", "hide region zone boundaries borders скрыть границы регионов");
+        eff("give loot \"$0\" to player", "give loot \"<id>\" to <игрок> [rolls <N>]", "выдать игроку случайный дроп из define loot", "give loot table crate drop выдать лут");
+        eff("drop loot \"$0\" at player", "drop loot \"<id>\" at <локация|цель> [rolls <N>]", "выбросить дроп из define loot в мир", "drop loot table crate выбросить лут");
+        eff("fill chest at targeted block with loot \"$0\" clear", "fill chest at <лок|targeted block> with loot \"<id>\" [rolls <N>] [clear]", "заполнить сундук/контейнер предметами из define loot", "fill chest container with loot table сундук лут");
+        eff("open shop \"$0\" to player", "open shop \"<id>\" [to|for <игрок>] [page <N>]", "открыть NanoVG-магазин define shop", "open shop store gui открыть магазин");
+
         // ==================== УСЛОВИЯ (if ...:) ====================
         cond("{$0} is set", "{переменная} is set", "переменная задана", "is set not variable");
         cond("{$0} is not set", "{переменная} is not set", "переменная пуста", "is not set null");
@@ -489,6 +505,9 @@ public final class StudioAutocomplete {
         cond("player is downloading resources", "<игрок> is [not] downloading resources", "скачивает ли игрок серверные ресурсы прямо сейчас", "player is downloading resources assets скачивает ресурсы");
         cond("player is reloading resources", "<игрок> is [not] reloading resources", "перезагружает ли клиент игрока ресурспаки Minecraft", "player is reloading resources pack packs перезагружает ресурсы");
         cond("player has loaded resources", "<игрок> has [not] loaded resources", "готовы ли серверные ресурсы у игрока", "player has loaded resources ready ресурсы загружены");
+        cond("player is in region \"$0\"", "<цель|локация> is [not] in region \"<id>\"", "находится ли игрок/точка внутри региона", "player is in region zone внутри региона зона");
+        cond("player is in any region", "<цель|локация> is [not] in any region", "находится ли игрок/точка в каком-либо регионе", "player is in any region zone регион");
+        cond("region \"$0\" allows \"pvp\"", "region \"<id>\" allows|denies \"<флаг>\"", "разрешён или запрещён флаг в регионе", "region allows denies flag pvp break place регион флаг");
 
         // ==================== ВЫРАЖЕНИЯ (Expressions) ====================
         expr("player's world", "измерение игрока (minecraft:overworld)", "player's world dimension мир");
@@ -604,6 +623,11 @@ public final class StudioAutocomplete {
         expr("distance to waypoint \"$0\" of player", "distance to waypoint \"<id>\" [of <игрок>]", "3D-дистанция до вейпоинта", "distance to waypoint метка дистанция");
         expr("nearest waypoint in radius 5 of player", "nearest waypoint [of <игрок>] [in radius <R> [of <центр>]]", "ID ближайшего вейпоинта", "nearest closest waypoint in radius ближайшая метка");
         expr("waypoints in radius 5 of player", "[all] waypoints [of <игрок>] [in radius <R> of <центр>]", "список ID вейпоинтов в радиусе", "all waypoints in radius of player список меток");
+        expr("event-region", "ID региона из события on enter/leave region", "event-region region регион события");
+        expr("region of player", "ID приоритетного региона игрока (или none)", "region of player at location регион игрока");
+        expr("regions of player", "все регионы, в которых находится игрок", "regions of player at location все регионы игрока");
+        expr("all regions", "список ID всех объявленных регионов", "all regions zones список регионов");
+        expr("players in region \"$0\"", "players in region \"<id>\"", "игроки, находящиеся в регионе", "players in region zone игроки в регионе");
 
         // ==================== ПЛЕЙСХОЛДЕРЫ (%...%) ====================
         ph("%player%", "имя игрока", "join quit chat death move");
@@ -642,6 +666,8 @@ public final class StudioAutocomplete {
         ph("%client_datetime%", "локальные дата и время клиента", "client real datetime hud");
         ph("%remaining time%", "оставшееся время кулдауна команды", "remaining time cooldown command");
         ph("%screen%", "открытый GUI-экран", "screen open screen close key gui change");
+        ph("%region%", "ID региона (on enter/leave region)", "enter region leave region");
+        ph("%region_name%", "отображаемое имя региона", "enter region leave region");
         ph("%element%", "id изменённого контрола", "gui change");
         ph("%value%", "новое значение контрола", "gui change input slider toggle");
         ph("%loop-number%", "номер итерации 1..N", "loop");

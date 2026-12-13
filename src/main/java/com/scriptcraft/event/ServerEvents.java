@@ -101,6 +101,7 @@ public final class ServerEvents {
             com.scriptcraft.script.runtime.ColoredLightManager.onLogin(player);
             com.scriptcraft.script.runtime.EntityScaleManager.onLogin(player);
             com.scriptcraft.world.DynamicWorldManager.onLogin(player);
+            com.scriptcraft.world.RegionManager.onLogin(player);
             // HUD, созданный до выхода игрока, отправляется заново (клиент при отключении его стёр).
             // Если скрипт "on join" создаст тот же HUD ещё раз, повторной отправки не будет — сервер сравнит.
             HudManager.onLogin(player);
@@ -133,6 +134,7 @@ public final class ServerEvents {
             com.scriptcraft.script.runtime.VehicleManager.onQuit(player);
             com.scriptcraft.script.runtime.BossBarManager.onQuit(player);
             com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerQuit(player.getUUID());
+            com.scriptcraft.world.RegionManager.onQuit(player);
             ScoreboardManager.onQuit(player);
             SNEAK_STATE.remove(player.getUUID());
             SPRINT_STATE.remove(player.getUUID());
@@ -192,6 +194,9 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
         com.scriptcraft.world.DynamicRecipeManager.apply(event.getServer(), ScriptLoader.getProgram().recipes());
+        com.scriptcraft.world.RegionManager.apply(event.getServer(), ScriptLoader.getProgram().regions());
+        com.scriptcraft.world.LootTableManager.apply(ScriptLoader.getProgram().loots());
+        com.scriptcraft.world.ShopManager.apply(ScriptLoader.getProgram().shops());
         ScriptLoader.onServerStarted(event.getServer());
     }
 
@@ -215,6 +220,9 @@ public final class ServerEvents {
         com.scriptcraft.script.runtime.EntityScaleManager.onServerStopped();
         com.scriptcraft.script.runtime.VehicleManager.onServerStopped();
         com.scriptcraft.world.DynamicRecipeManager.onServerStopped();
+        com.scriptcraft.world.RegionManager.onServerStopped();
+        com.scriptcraft.world.LootTableManager.clear();
+        com.scriptcraft.world.ShopManager.clear();
         com.scriptcraft.skin.SkinManager.onServerStopped();
         ResourceSync.onServerStopped();
         HudManager.onServerStopped();
@@ -257,6 +265,7 @@ public final class ServerEvents {
             HudManager.tickWaypoints();
             com.scriptcraft.script.runtime.VehicleManager.tickCleanup(event.getServer());
             com.scriptcraft.script.runtime.AnimationStateTracker.tick(event.getServer());
+            com.scriptcraft.world.RegionManager.tick(event.getServer());
         }
     }
 
@@ -323,6 +332,12 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onBreak(BlockEvent.BreakEvent event) {
         if (event.getPlayer() instanceof ServerPlayer player) {
+            BlockPos bp = event.getPos();
+            String dim = player.serverLevel().dimension().location().toString();
+            if (!com.scriptcraft.world.RegionManager.isAllowed(player, dim, bp.getX() + 0.5, bp.getY() + 0.5, bp.getZ() + 0.5, "break")) {
+                event.setCanceled(true);
+                return;
+            }
             run(ScriptEvent.BREAK, player, event, blockPlaceholders(event.getState(), event.getPos()));
         }
         if (!event.isCanceled() && event.getLevel() instanceof ServerLevel sLevel) {
@@ -333,8 +348,24 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onExplosionDetonate(net.minecraftforge.event.level.ExplosionEvent.Detonate event) {
         if (event.getLevel() instanceof ServerLevel sLevel) {
+            String dim = sLevel.dimension().location().toString();
+            event.getAffectedBlocks().removeIf(pos ->
+                    !com.scriptcraft.world.RegionManager.isAllowed(null, dim, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, "explosions"));
+            event.getAffectedEntities().removeIf(ent ->
+                    !com.scriptcraft.world.RegionManager.isAllowed(null, dim, ent.getX(), ent.getY(), ent.getZ(), "explosions"));
             for (BlockPos pos : event.getAffectedBlocks()) {
                 com.scriptcraft.world.BlockStorageManager.onBlockReplaced(sLevel, pos, true);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onMobFinalizeSpawn(net.minecraftforge.event.entity.living.MobSpawnEvent.FinalizeSpawn event) {
+        if (event.getLevel() instanceof ServerLevel sLevel) {
+            String dim = sLevel.dimension().location().toString();
+            if (!com.scriptcraft.world.RegionManager.isAllowed(null, dim, event.getX(), event.getY(), event.getZ(), "mob_spawn")) {
+                event.setSpawnCancelled(true);
+                event.setCanceled(true);
             }
         }
     }
@@ -368,6 +399,12 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onPlace(BlockEvent.EntityPlaceEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            BlockPos bp = event.getPos();
+            String dim = player.serverLevel().dimension().location().toString();
+            if (!com.scriptcraft.world.RegionManager.isAllowed(player, dim, bp.getX() + 0.5, bp.getY() + 0.5, bp.getZ() + 0.5, "place")) {
+                event.setCanceled(true);
+                return;
+            }
             run(ScriptEvent.PLACE, player, event, blockPlaceholders(event.getPlacedBlock(), event.getPos()));
         }
     }
@@ -384,6 +421,11 @@ public final class ServerEvents {
             state = event.getLevel().getBlockState(pos);
         }
         if (event.getHand() == InteractionHand.MAIN_HAND && event.getEntity() instanceof ServerPlayer player) {
+            String rDim = player.serverLevel().dimension().location().toString();
+            if (!com.scriptcraft.world.RegionManager.isAllowed(player, rDim, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, "interact")) {
+                event.setCanceled(true);
+                return;
+            }
             if (player.getServer() != null) {
                 LAST_RIGHT_CLICK_TICK.put(player.getUUID(), player.getServer().getTickCount());
             }
@@ -499,6 +541,14 @@ public final class ServerEvents {
     public static void onAttack(AttackEntityEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             Entity target = event.getTarget();
+            if (target instanceof ServerPlayer) {
+                String dim = player.serverLevel().dimension().location().toString();
+                if (!com.scriptcraft.world.RegionManager.isAllowed(player, dim, target.getX(), target.getY(), target.getZ(), "pvp")
+                        || !com.scriptcraft.world.RegionManager.isAllowed(player, dim, player.getX(), player.getY(), player.getZ(), "pvp")) {
+                    event.setCanceled(true);
+                    return;
+                }
+            }
             String vName = target instanceof Player p ? p.getGameProfile().getName() : entityId(target);
             run(ScriptEvent.ATTACK, player, event, Map.of(
                     "victim", vName,
@@ -824,6 +874,12 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onDrop(ItemTossEvent event) {
         if (event.getPlayer() instanceof ServerPlayer player) {
+            String dim = player.serverLevel().dimension().location().toString();
+            if (!com.scriptcraft.world.RegionManager.isAllowed(player, dim, player.getX(), player.getY(), player.getZ(), "item_drop")) {
+                event.setCanceled(true);
+                player.getInventory().add(event.getEntity().getItem().copy());
+                return;
+            }
             run(ScriptEvent.DROP, player, event, Map.of("item", itemId(event.getEntity().getItem())));
         }
     }
@@ -831,6 +887,11 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onPickup(EntityItemPickupEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            String dim = player.serverLevel().dimension().location().toString();
+            if (!com.scriptcraft.world.RegionManager.isAllowed(player, dim, player.getX(), player.getY(), player.getZ(), "item_pickup")) {
+                event.setCanceled(true);
+                return;
+            }
             run(ScriptEvent.PICKUP, player, event, Map.of("item", itemId(event.getItem().getItem())));
         }
     }
@@ -840,6 +901,26 @@ public final class ServerEvents {
         Entity victim = event.getEntity();
         if (victim == null || victim.level().isClientSide()) {
             return;
+        }
+        // WorldGuard-флаги регионов: pvp, damage, fall_damage
+        String rDim = victim.level().dimension().location().toString();
+        Entity dmgAttacker = event.getSource().getEntity();
+        if (victim instanceof ServerPlayer vp) {
+            if (dmgAttacker instanceof ServerPlayer ap
+                    && (!com.scriptcraft.world.RegionManager.isAllowed(ap, rDim, vp.getX(), vp.getY(), vp.getZ(), "pvp")
+                    || !com.scriptcraft.world.RegionManager.isAllowed(ap, rDim, ap.getX(), ap.getY(), ap.getZ(), "pvp"))) {
+                event.setCanceled(true);
+                return;
+            }
+            if (!com.scriptcraft.world.RegionManager.isAllowed(null, rDim, vp.getX(), vp.getY(), vp.getZ(), "damage")) {
+                event.setCanceled(true);
+                return;
+            }
+            if (event.getSource().is(net.minecraft.world.damagesource.DamageTypes.FALL)
+                    && !com.scriptcraft.world.RegionManager.isAllowed(null, rDim, vp.getX(), vp.getY(), vp.getZ(), "fall_damage")) {
+                event.setCanceled(true);
+                return;
+            }
         }
         var server = victim.getServer();
         if (server == null || ScriptLoader.getProgram().eventHandlers(ScriptEvent.DAMAGE).isEmpty()) {
