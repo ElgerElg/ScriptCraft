@@ -156,7 +156,10 @@ public final class GeoRenderer {
 
         ResourceLocation loaded = findOrLoadTexture(ns, candidates);
         if (loaded == null) {
-            loaded = new ResourceLocation(ns, "textures/" + defaultFolder + "/" + p + ".png");
+            loaded = ResourceLocation.tryBuild(ns, "textures/" + defaultFolder + "/" + p + ".png");
+        }
+        if (loaded == null) {
+            loaded = new ResourceLocation("minecraft", "textures/misc/unknown_server.png");
         }
         DYN_TEX_CACHE.put(key, loaded);
         return loaded;

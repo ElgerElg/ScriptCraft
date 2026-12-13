@@ -2105,8 +2105,12 @@ public final class StudioUniversalEditor {
 
         int previewH = Math.max(60, h - 42);
         g.enableScissor(x + 2, y + 2, x + w - 2, y + previewH);
-        ClientHud.renderWaypointPreview(g, font, wp, x + 2, y + 2, w - 4, previewH - 2, wpSimDist);
-        g.disableScissor();
+        try {
+            ClientHud.renderWaypointPreview(g, font, wp, x + 2, y + 2, w - 4, previewH - 2, wpSimDist);
+        } catch (Throwable ignored) {
+        } finally {
+            g.disableScissor();
+        }
 
         // Инфо-строка позиции + прозрачность на текущей дистанции
         float alpha = ClientHud.computeWaypointAlpha(wp, wpSimDist);
@@ -2274,12 +2278,20 @@ public final class StudioUniversalEditor {
                 entScale, pvYaw, pvPitch, 0f,
                 0f,
                 (look && !pvDraggingOrbit && !pvAutoSpin) ? EntityElement.LookMode.CURSOR : EntityElement.LookMode.NONE,
-                0, 0, true, false, sneak, false, false,
+                0, 0, false, false, sneak, false, false,
                 "", "", packedAction);
 
         g.enableScissor(x + 2, y + 20, x + w - 2, y + h - 18);
-        GuiEntityRenderer.render(g, npcEl, lastAreaX + lastAreaW, lastAreaY + lastAreaH, mx, my);
-        g.disableScissor();
+        try {
+            GuiEntityRenderer.render(g, npcEl, lastAreaX + lastAreaW, lastAreaY + lastAreaH, mx, my);
+        } catch (Throwable ignored) {
+            Lighting.setupForFlatItems();
+            RenderSystem.disableDepthTest();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+        } finally {
+            g.disableScissor();
+        }
 
         String hint = tr("ЛКМ: вращать · Колесо: зум · model: ", "LMB: rotate · Wheel: zoom · model: ") + ms.name().toLowerCase(Locale.ROOT);
         g.drawString(font, trimWidth(font, hint, w - 12), x + 6, y + h - 13, MUTED, false);
@@ -2549,33 +2561,39 @@ public final class StudioUniversalEditor {
 
         PoseStack pose = g.pose();
         pose.pushPose();
-        pose.translate(cx, footY, 220.0f);
-        pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
-        pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
-        pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
+        try {
+            pose.translate(cx, footY, 220.0f);
+            pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
+            pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
+            pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
 
-        Lighting.setupForEntityInInventory();
-        RenderSystem.enableDepthTest();
-        pose.pushPose();
-        if (Math.abs(modelScale - 1.0f) > 0.005f) pose.scale(modelScale, modelScale, modelScale);
-        GeoModelData.MolangVars vars = new GeoModelData.MolangVars(timeSec, timeSec, 0f, 0f, 0f);
-        GeoRenderer.renderModel(model, clip, timeSec, vars, pose, g.bufferSource(),
-                tex, glow, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f, null);
-        pose.popPose();
+            Lighting.setupForEntityInInventory();
+            RenderSystem.enableDepthTest();
+            pose.pushPose();
+            try {
+                if (Math.abs(modelScale - 1.0f) > 0.005f) pose.scale(modelScale, modelScale, modelScale);
+                GeoModelData.MolangVars vars = new GeoModelData.MolangVars(timeSec, timeSec, 0f, 0f, 0f);
+                GeoRenderer.renderModel(model, clip, timeSec, vars, pose, g.bufferSource(),
+                        tex, glow, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f, null);
+            } finally {
+                pose.popPose();
+            }
 
-        if (pvShowHitbox && hitbox != null && hitbox.length == 6) {
-            VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
-            LevelRenderer.renderLineBox(pose, lines, -0.5, 0.0, -0.5, 0.5, 1.0, 0.5, 0.45f, 0.55f, 0.72f, 0.35f);
-            LevelRenderer.renderLineBox(pose, lines, hitbox[0], hitbox[1], hitbox[2], hitbox[3], hitbox[4], hitbox[5],
-                    1.0f, 0.78f, 0.22f, 0.95f);
+            if (pvShowHitbox && hitbox != null && hitbox.length == 6) {
+                VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
+                LevelRenderer.renderLineBox(pose, lines, -0.5, 0.0, -0.5, 0.5, 1.0, 0.5, 0.45f, 0.55f, 0.72f, 0.35f);
+                LevelRenderer.renderLineBox(pose, lines, hitbox[0], hitbox[1], hitbox[2], hitbox[3], hitbox[4], hitbox[5],
+                        1.0f, 0.78f, 0.22f, 0.95f);
+            }
+            g.flush();
+        } catch (Throwable ignored) {
+        } finally {
+            pose.popPose();
+            Lighting.setupForFlatItems();
+            RenderSystem.disableDepthTest();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
         }
-
-        g.flush();
-        pose.popPose();
-        Lighting.setupForFlatItems();
-        RenderSystem.disableDepthTest();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
     }
 
     private static void renderEmbeddedMc3d(GuiGraphics g, JsonModel3d.ParsedMcModel mcModel,
@@ -2586,25 +2604,29 @@ public final class StudioUniversalEditor {
 
         PoseStack pose = g.pose();
         pose.pushPose();
-        pose.translate(cx, footY, 220.0f);
-        pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
-        pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
-        pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
+        try {
+            pose.translate(cx, footY, 220.0f);
+            pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
+            pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
+            pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
 
-        Lighting.setupForEntityInInventory();
-        RenderSystem.enableDepthTest();
-        JsonModel3d.renderMcModel(mcModel, pose, g.bufferSource(), LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, null);
-        if (pvShowHitbox && hitbox != null && hitbox.length == 6) {
-            VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
-            LevelRenderer.renderLineBox(pose, lines, hitbox[0], hitbox[1], hitbox[2], hitbox[3], hitbox[4], hitbox[5],
-                    1.0f, 0.78f, 0.22f, 0.95f);
+            Lighting.setupForEntityInInventory();
+            RenderSystem.enableDepthTest();
+            JsonModel3d.renderMcModel(mcModel, pose, g.bufferSource(), LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, null);
+            if (pvShowHitbox && hitbox != null && hitbox.length == 6) {
+                VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
+                LevelRenderer.renderLineBox(pose, lines, hitbox[0], hitbox[1], hitbox[2], hitbox[3], hitbox[4], hitbox[5],
+                        1.0f, 0.78f, 0.22f, 0.95f);
+            }
+            g.flush();
+        } catch (Throwable ignored) {
+        } finally {
+            pose.popPose();
+            Lighting.setupForFlatItems();
+            RenderSystem.disableDepthTest();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
         }
-        g.flush();
-        pose.popPose();
-        Lighting.setupForFlatItems();
-        RenderSystem.disableDepthTest();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
     }
 
     private static void renderEmbeddedHitboxOnly3d(GuiGraphics g, float[] hitbox, int rgb, int x, int y, int w, int h) {
@@ -2615,24 +2637,28 @@ public final class StudioUniversalEditor {
 
         PoseStack pose = g.pose();
         pose.pushPose();
-        pose.translate(cx, footY, 220.0f);
-        pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
-        pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
-        pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
+        try {
+            pose.translate(cx, footY, 220.0f);
+            pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
+            pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
+            pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
 
-        RenderSystem.enableDepthTest();
-        VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
-        // Опорный блок 1×1×1
-        LevelRenderer.renderLineBox(pose, lines, -0.5, 0.0, -0.5, 0.5, 1.0, 0.5, 0.45f, 0.55f, 0.75f, 0.35f);
-        float r = ((rgb >> 16) & 0xFF) / 255f;
-        float gr = ((rgb >> 8) & 0xFF) / 255f;
-        float b = (rgb & 0xFF) / 255f;
-        LevelRenderer.renderLineBox(pose, lines, hitbox[0], hitbox[1], hitbox[2], hitbox[3], hitbox[4], hitbox[5], r, gr, b, 1.0f);
-        g.flush();
-        pose.popPose();
-        RenderSystem.disableDepthTest();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
+            RenderSystem.enableDepthTest();
+            VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
+            // Опорный блок 1×1×1
+            LevelRenderer.renderLineBox(pose, lines, -0.5, 0.0, -0.5, 0.5, 1.0, 0.5, 0.45f, 0.55f, 0.75f, 0.35f);
+            float r = ((rgb >> 16) & 0xFF) / 255f;
+            float gr = ((rgb >> 8) & 0xFF) / 255f;
+            float b = (rgb & 0xFF) / 255f;
+            LevelRenderer.renderLineBox(pose, lines, hitbox[0], hitbox[1], hitbox[2], hitbox[3], hitbox[4], hitbox[5], r, gr, b, 1.0f);
+            g.flush();
+        } catch (Throwable ignored) {
+        } finally {
+            pose.popPose();
+            RenderSystem.disableDepthTest();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+        }
     }
 
     @Nullable

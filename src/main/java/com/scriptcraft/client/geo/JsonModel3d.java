@@ -686,20 +686,37 @@ public final class JsonModel3d {
         if (path.startsWith("textures/")) path = path.substring("textures/".length());
         if (path.endsWith(".png")) path = path.substring(0, path.length() - 4);
 
-        String relTex = "assets/" + ns + "/textures/" + path + ".png";
+        String[] relCandidates = path.contains("/")
+                ? new String[]{
+                        "assets/" + ns + "/textures/" + path + ".png",
+                        "assets/" + ns + "/textures/block/" + path + ".png",
+                        "assets/" + ns + "/textures/item/" + path + ".png"
+                }
+                : new String[]{
+                        "assets/" + ns + "/textures/block/" + path + ".png",
+                        "assets/" + ns + "/textures/item/" + path + ".png",
+                        "assets/" + ns + "/textures/" + path + ".png"
+                };
         // Проверяем наличие файла на диске (в cache/ или resources/) и регистрируем как динамическую текстуру,
         // чтобы модель сразу рендерилась с актуальной текстурой даже без F3+T!
-        ResourceLocation dyn = ClientResources.ensureDynamicTextureFromPath(relTex, null);
-        if (dyn != null) {
-            RESOLVED_TEX_CACHE.put(cacheKey, dyn);
-            return dyn;
+        for (String relTex : relCandidates) {
+            ResourceLocation dyn = ClientResources.ensureDynamicTextureFromPath(relTex, null);
+            if (dyn != null) {
+                RESOLVED_TEX_CACHE.put(cacheKey, dyn);
+                return dyn;
+            }
         }
-        ResourceLocation vanilla = ResourceLocation.tryParse(ns + ":textures/" + path + ".png");
-        if (vanilla != null) {
-            Minecraft mc = Minecraft.getInstance();
-            if (mc != null && mc.getResourceManager() != null && mc.getResourceManager().getResource(vanilla).isPresent()) {
-                RESOLVED_TEX_CACHE.put(cacheKey, vanilla);
-                return vanilla;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.getResourceManager() != null) {
+            String[] vanCandidates = path.contains("/")
+                    ? new String[]{ns + ":textures/" + path + ".png", ns + ":textures/block/" + path + ".png", ns + ":textures/item/" + path + ".png"}
+                    : new String[]{ns + ":textures/block/" + path + ".png", ns + ":textures/item/" + path + ".png", ns + ":textures/" + path + ".png"};
+            for (String vc : vanCandidates) {
+                ResourceLocation vanilla = ResourceLocation.tryParse(vc);
+                if (vanilla != null && mc.getResourceManager().getResource(vanilla).isPresent()) {
+                    RESOLVED_TEX_CACHE.put(cacheKey, vanilla);
+                    return vanilla;
+                }
             }
         }
         return MISSING_FALLBACK_TEX;
@@ -710,11 +727,12 @@ public final class JsonModel3d {
     // =========================================================================
 
     public static void renderMcModel(ParsedMcModel model, PoseStack pose, MultiBufferSource buffers,
-                                     int light, int overlay, List<CubeBoundsHit> outHits) {
+                                     int light, int overlay, @Nullable List<CubeBoundsHit> outHits) {
+        if (model == null || model.elements == null || model.elements.isEmpty()) return;
         Map<ResourceLocation, List<Runnable>> batchedByTex = new LinkedHashMap<>();
-        Matrix4f baseScreenMat = new Matrix4f(pose.last().pose());
-        Vector4f vModel = new Vector4f();
-        Vector4f vScreen = new Vector4f();
+        Matrix4f baseScreenMat = outHits != null ? new Matrix4f(pose.last().pose()) : null;
+        Vector4f vModel = outHits != null ? new Vector4f() : null;
+        Vector4f vScreen = outHits != null ? new Vector4f() : null;
 
         for (int ci = 0; ci < model.elements.size(); ci++) {
             ElementCube c = model.elements.get(ci);
@@ -755,35 +773,37 @@ public final class JsonModel3d {
                 localMat.translate(-ox, -oy, -oz);
             }
 
-            // Собираем AABB и экранный bbox куба для 3D-пикинга и hitbox
-            float bx1 = Float.POSITIVE_INFINITY, by1 = Float.POSITIVE_INFINITY, bz1 = Float.POSITIVE_INFINITY;
-            float bx2 = Float.NEGATIVE_INFINITY, by2 = Float.NEGATIVE_INFINITY, bz2 = Float.NEGATIVE_INFINITY;
-            float sx1 = Float.POSITIVE_INFINITY, sy1 = Float.POSITIVE_INFINITY;
-            float sx2 = Float.NEGATIVE_INFINITY, sy2 = Float.NEGATIVE_INFINITY;
-            float depthSum = 0f;
-            float[] xs = {x1, x2}, ys = {y1, y2}, zs = {z1, z2};
-            for (float vx : xs) {
-                for (float vy : ys) {
-                    for (float vz : zs) {
-                        vModel.set(vx, vy, vz, 1f).mul(localMat);
-                        if (vModel.x < bx1) bx1 = vModel.x;
-                        if (vModel.y < by1) by1 = vModel.y;
-                        if (vModel.z < bz1) bz1 = vModel.z;
-                        if (vModel.x > bx2) bx2 = vModel.x;
-                        if (vModel.y > by2) by2 = vModel.y;
-                        if (vModel.z > bz2) bz2 = vModel.z;
+            // Собираем AABB и экранный bbox куба для 3D-пикинга и hitbox (только если outHits передан)
+            if (outHits != null) {
+                float bx1 = Float.POSITIVE_INFINITY, by1 = Float.POSITIVE_INFINITY, bz1 = Float.POSITIVE_INFINITY;
+                float bx2 = Float.NEGATIVE_INFINITY, by2 = Float.NEGATIVE_INFINITY, bz2 = Float.NEGATIVE_INFINITY;
+                float sx1 = Float.POSITIVE_INFINITY, sy1 = Float.POSITIVE_INFINITY;
+                float sx2 = Float.NEGATIVE_INFINITY, sy2 = Float.NEGATIVE_INFINITY;
+                float depthSum = 0f;
+                float[] xs = {x1, x2}, ys = {y1, y2}, zs = {z1, z2};
+                for (float vx : xs) {
+                    for (float vy : ys) {
+                        for (float vz : zs) {
+                            vModel.set(vx, vy, vz, 1f).mul(localMat);
+                            if (vModel.x < bx1) bx1 = vModel.x;
+                            if (vModel.y < by1) by1 = vModel.y;
+                            if (vModel.z < bz1) bz1 = vModel.z;
+                            if (vModel.x > bx2) bx2 = vModel.x;
+                            if (vModel.y > by2) by2 = vModel.y;
+                            if (vModel.z > bz2) bz2 = vModel.z;
 
-                        vScreen.set(vModel).mul(baseScreenMat);
-                        if (vScreen.x < sx1) sx1 = vScreen.x;
-                        if (vScreen.y < sy1) sy1 = vScreen.y;
-                        if (vScreen.x > sx2) sx2 = vScreen.x;
-                        if (vScreen.y > sy2) sy2 = vScreen.y;
-                        depthSum += vScreen.z;
+                            vScreen.set(vModel).mul(baseScreenMat);
+                            if (vScreen.x < sx1) sx1 = vScreen.x;
+                            if (vScreen.y < sy1) sy1 = vScreen.y;
+                            if (vScreen.x > sx2) sx2 = vScreen.x;
+                            if (vScreen.y > sy2) sy2 = vScreen.y;
+                            depthSum += vScreen.z;
+                        }
                     }
                 }
+                outHits.add(new CubeBoundsHit(ci, c.name, sx1, sy1, sx2, sy2, depthSum / 8f,
+                        bx1, by1, bz1, bx2, by2, bz2));
             }
-            outHits.add(new CubeBoundsHit(ci, c.name, sx1, sy1, sx2, sy2, depthSum / 8f,
-                    bx1, by1, bz1, bx2, by2, bz2));
 
             // Регистрируем отрисовку каждой грани с группировкой по текстуре
             final Matrix4f cubeMat = new Matrix4f(pose.last().pose()).mul(localMat);
