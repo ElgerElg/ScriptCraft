@@ -27,7 +27,8 @@ public abstract class ServerLoginPacketListenerMixin {
                     value = "INVOKE",
                     target = "Lnet/minecraftforge/network/NetworkHooks;tickNegotiation(Lnet/minecraft/server/network/ServerLoginPacketListenerImpl;Lnet/minecraft/network/Connection;Lnet/minecraft/server/level/ServerPlayer;)Z",
                     remap = false
-            )
+            ),
+            require = 0
     )
     private void scriptcraft$extendLoginTimeout(CallbackInfo ci) {
         scriptcraft$totalLoginTicks++;

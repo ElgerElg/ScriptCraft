@@ -116,7 +116,7 @@ public final class ServerEvents {
                 ScriptLoader.fireEvent(ScriptEvent.FIRST_JOIN, player);
             }
             ScriptLoader.fireEvent(ScriptEvent.JOIN, player);
-            com.scriptcraft.script.runtime.JoinQuitMessages.flushJoin(player);
+            com.scriptcraft.script.runtime.JoinQuitMessages.flushJoinAfterEvent(player);
         }
     }
 
@@ -126,7 +126,7 @@ public final class ServerEvents {
         if (event.getEntity() instanceof ServerPlayer player) {
             com.scriptcraft.script.runtime.OfflinePlayers.remember(player);
             ScriptLoader.fireEvent(ScriptEvent.QUIT, player);
-            com.scriptcraft.script.runtime.JoinQuitMessages.flushQuit(player);
+            com.scriptcraft.script.runtime.JoinQuitMessages.flushQuitAfterEvent(player);
             InventoryWatch.forget(player);
             ResourceSync.onLogout(player);
             com.scriptcraft.studio.StudioRooms.onQuit(player);
@@ -235,6 +235,7 @@ public final class ServerEvents {
         com.scriptcraft.script.runtime.NpcManager.onServerStopped();
         com.scriptcraft.script.runtime.PropManager.onServerStopped();
         com.scriptcraft.script.runtime.AnimationStateTracker.onServerStopped();
+        com.scriptcraft.script.runtime.JoinQuitMessages.onServerStopped();
         com.scriptcraft.script.runtime.Effects.clearCustomNames();
         SNEAK_STATE.clear();
         SPRINT_STATE.clear();

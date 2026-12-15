@@ -13,27 +13,48 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Перехватывает ванильное сообщение о выходе игрока в {@link ServerGamePacketListenerImpl#onDisconnect},
- * чтобы скрипты {@code on quit:} могли заменить или скрыть его через {@code set quit message}.
+ * Перехватывает сообщение о выходе игрока в {@link ServerGamePacketListenerImpl#onDisconnect}
+ * как на чистом Forge ({@code broadcastSystemMessage}), так и на гибридных ядрах Bukkit/Mohist
+ * ({@code broadcastMessage(Component[])}), чтобы скрипты {@code on quit:} могли заменить или скрыть его
+ * через {@code set quit message} без краша миксинов.
  */
 @Mixin(ServerGamePacketListenerImpl.class)
 public abstract class ServerGamePacketListenerMixin {
     @Shadow
     public ServerPlayer player;
 
+    @Inject(method = "onDisconnect", at = @At("HEAD"))
+    private void scriptcraft$beginDisconnect(Component reason, CallbackInfo ci) {
+        JoinQuitMessages.beginDisconnect(this.player);
+    }
+
     @Redirect(
             method = "onDisconnect",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/server/players/PlayerList;broadcastSystemMessage(Lnet/minecraft/network/chat/Component;Z)V"
-            )
+            ),
+            require = 0
     )
     private void scriptcraft$captureQuitMessage(PlayerList self, Component message, boolean bypassHiddenChat) {
         JoinQuitMessages.captureVanillaQuit(this.player, message);
     }
 
+    @Redirect(
+            method = "onDisconnect",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/server/players/PlayerList;broadcastMessage([Lnet/minecraft/network/chat/Component;)V",
+                    remap = false
+            ),
+            require = 0
+    )
+    private void scriptcraft$captureBukkitQuitMessage(PlayerList self, Component[] messages) {
+        JoinQuitMessages.captureVanillaQuit(this.player, messages);
+    }
+
     @Inject(method = "onDisconnect", at = @At("RETURN"))
     private void scriptcraft$flushQuitMessage(Component reason, CallbackInfo ci) {
-        JoinQuitMessages.flushQuit(this.player);
+        JoinQuitMessages.endDisconnect(this.player);
     }
 }

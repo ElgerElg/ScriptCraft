@@ -1340,8 +1340,8 @@ play sound mypack:boss_theme following event-entity for all players with volume 
       "set quit|leave message to \"\" | none"
     ],
     desc: {
-      ru: "Заменяет стандартное ванильное сообщение о входе (`on join:` / `on first join:`) или выходе (`on quit:`) игрока. Поддерживает цветовые коды `&` / `#HEX` и плейсхолдеры (`%player%`). Если передать пустую строку `\"\"` или `none`, ванильное сообщение полностью скрывается и в чат ничего не отправляется.",
-      en: "Replaces the vanilla player join (`on join:` / `on first join:`) or quit (`on quit:`) broadcast message. Supports `&` / `#HEX` color codes and placeholders (`%player%`). Passing an empty string `\"\"` or `none` completely suppresses the vanilla message so nothing is sent."
+      ru: "Заменяет стандартное ванильное сообщение о входе (`on join:` / `on first join:`) или выходе (`on quit:`) игрока. Работает как на чистом Forge, так и на гибридных ядрах вроде Mohist/Bukkit. Поддерживает цветовые коды `&` / `#HEX` и плейсхолдеры (`%player%`). Если передать пустую строку `\"\"` или `none`, сообщение полностью скрывается и в чат ничего не отправляется.",
+      en: "Replaces the standard player join (`on join:` / `on first join:`) or quit (`on quit:`) broadcast message. Compatible with both pure Forge and hybrid Forge+Bukkit servers such as Mohist. Supports `&` / `#HEX` color codes and placeholders (`%player%`). Passing an empty string `\"\"` or `none` completely suppresses the message so nothing is sent."
     },
     example: `on join:
 \tset join message to "&a[+] &f%player% &7зашёл на сервер"
