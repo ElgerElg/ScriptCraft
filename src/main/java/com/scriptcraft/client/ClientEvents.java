@@ -319,6 +319,17 @@ public final class ClientEvents {
         ModNetwork.sendToServer(new InputPacket(InputPacket.OPEN, com.scriptcraft.script.InputSync.JUMP_TOKEN));
     }
 
+    @SubscribeEvent
+    public static void onWorldScreenScroll(InputEvent.MouseScrollingEvent event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null || mc.screen != null || mc.player.isSpectator()) {
+            return;
+        }
+        if (ClientWorldScreens.handleMouseScroll(mc, event.getScrollDelta())) {
+            event.setCanceled(true);
+        }
+    }
+
     /**
      * Перехват ЛКМ (атаки) на клиенте для двух случаев, где ванильный Minecraft 1.20.1 НЕ шлёт пакет блока на сервер:
      * 1) Режим Приключения (Adventure): MultiPlayerGameMode.startDestroyBlock() прерывается на blockActionRestricted().

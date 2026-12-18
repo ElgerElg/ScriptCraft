@@ -122,6 +122,14 @@ public class StudioScreen extends Screen {
     private int tabDropInsertIdx = -1;
     private int reloadOneBtnX = -1000, reloadOneBtnY, reloadOneBtnW;
     private int setAutoReloadX, setAutoReloadY;
+    private int setYellowLintX, setYellowLintY;
+    private final StudioScrollBar journalListSb = new StudioScrollBar();
+    private final StudioScrollBar journalCodeSb = new StudioScrollBar();
+    private final StudioScrollBar bookmarksSb = new StudioScrollBar();
+    private final StudioScrollBar hotkeysSb = new StudioScrollBar();
+    private final StudioScrollBar histListSb = new StudioScrollBar();
+    private final StudioScrollBar histPreviewSb = new StudioScrollBar();
+    private final StudioScrollBar acSb = new StudioScrollBar();
     private int pScopeX, pScopeY, pScopeW;
     private int sbToggleX, sbToggleY, sbBackX, sbFwdX, sbNewX, sbMkdirX, sbCutX, sbPasteX, sbRenX, sbDelX, sbBarY;
     /** Режим диалога ввода имени: "file", "mkdir", "rename". */
@@ -1489,6 +1497,7 @@ public class StudioScreen extends Screen {
             row += 22;
         }
         g.disableScissor();
+        journalListSb.draw(g, areaX + listW - 5, y + 2, 4, h - 4, listScroll, listMax, h, mx, my);
         journalListW = listW;
         journalY = y;
         journalH = h;
@@ -1623,6 +1632,7 @@ public class StudioScreen extends Screen {
             }
         }
         g.disableScissor();
+        journalCodeSb.draw(g, codeX + codeW - 5, journalViewTop, 4, viewH, codeScroll, codeMax, viewH, mx, my);
         if (!reasonLines.isEmpty()) {
             int fy = journalViewBottom + 2;
             g.fill(codeX, fy - 2, codeX + codeW, y + h, 0xCC1E151B);
@@ -1949,14 +1959,16 @@ public class StudioScreen extends Screen {
             g.fill(editorX + 1, editorY + 1, editorX + gw - 4, textBottom, 0xFF111722);
             g.fill(editorX + gw - 4, editorY + 1, editorX + gw - 3, textBottom, 0xFF222C3E);
 
-            // Собираем ошибки текущего скрипта (от /sc reload и живого фонового линтера) по номеру строки (0-based)
+            // Собираем ошибки текущего скрипта (живой фоновый линтер + /sc reload при немодифицированном буфере)
             Map<Integer, String> lineErrors = new HashMap<>();
             Map<Integer, StudioLinter.Severity> lineSeverity = new HashMap<>();
-            List<StudioLinter.Diagnostic> lintDiags = StudioLinter.getDiagnostics(doc.name);
+            boolean showYellow = ClientUiSettings.yellowLinter();
+            List<StudioLinter.Diagnostic> lintDiags = StudioLinter.getDiagnostics(doc);
             Map<Integer, List<StudioLinter.Diagnostic>> lintByLine = new HashMap<>();
             for (StudioLinter.Diagnostic d : lintDiags) {
+                if (!showYellow && d.severity() != StudioLinter.Severity.ERROR) continue;
                 int ln0 = d.line() - 1;
-                if (ln0 < 0) continue;
+                if (ln0 < 0 || ln0 >= doc.lines.size()) continue;
                 lintByLine.computeIfAbsent(ln0, k -> new ArrayList<>()).add(d);
                 StudioLinter.Severity prev = lineSeverity.get(ln0);
                 if (prev == null || d.severity().ordinal() < prev.ordinal()) {
@@ -1969,11 +1981,13 @@ public class StudioScreen extends Screen {
                     lineErrors.put(ln0, tag + d.message());
                 }
             }
-            for (ScriptLog.Issue issue : StudioSession.issues) {
-                if (issue.file().equals(doc.name) && issue.line() > 0) {
-                    int ln0 = issue.line() - 1;
-                    lineSeverity.put(ln0, StudioLinter.Severity.ERROR);
-                    lineErrors.put(ln0, com.scriptcraft.lang.Phrase.forClient(issue.reason()));
+            if (!doc.dirty()) {
+                for (ScriptLog.Issue issue : StudioSession.issues) {
+                    if (issue.file().equals(doc.name) && issue.line() > 0 && issue.line() <= doc.lines.size()) {
+                        int ln0 = issue.line() - 1;
+                        lineSeverity.put(ln0, StudioLinter.Severity.ERROR);
+                        lineErrors.put(ln0, "[ERROR] " + com.scriptcraft.lang.Phrase.forClient(issue.reason()));
+                    }
                 }
             }
             int[] pairMatch = ClientUiSettings.autoClose() ? doc.matchingBracket() : null;
@@ -2123,6 +2137,7 @@ public class StudioScreen extends Screen {
                 // Волнистое подчёркивание ошибок/предупреждений/подсказок (живой линтер + /sc reload)
                 if (lineErrors.containsKey(i)) {
                     List<StudioLinter.Diagnostic> rowDiags = lintByLine.get(i);
+                    boolean drewRed = false;
                     if (rowDiags != null && !rowDiags.isEmpty()) {
                         for (StudioLinter.Diagnostic d : rowDiags) {
                             int c0 = Math.max(0, Math.min(line.length(), d.colStart()));
@@ -2131,13 +2146,17 @@ public class StudioScreen extends Screen {
                             int ux1 = Math.max(ux0 + 12, textX(line, c1));
                             int scol = d.severity() == StudioLinter.Severity.ERROR ? RED
                                     : (d.severity() == StudioLinter.Severity.WARNING ? 0xFFF59E0B : 0xFF38BDF8);
+                            if (d.severity() == StudioLinter.Severity.ERROR) drewRed = true;
                             drawSquiggly(g, ux0, ly + LINE_H - 2, ux1, scol);
                         }
-                    } else {
+                    }
+                    if (!drewRed && lineSeverity.get(i) == StudioLinter.Severity.ERROR) {
                         int lead = 0;
                         while (lead < line.length() && (line.charAt(lead) == ' ' || line.charAt(lead) == '\t')) lead++;
+                        int endTrim = line.length();
+                        while (endTrim > lead && Character.isWhitespace(line.charAt(endTrim - 1))) endTrim--;
                         int ux0 = textX(line, lead);
-                        int ux1 = Math.max(ux0 + 18, textX(line, line.length()));
+                        int ux1 = Math.max(ux0 + 14, textX(line, endTrim));
                         drawSquiggly(g, ux0, ly + LINE_H - 2, ux1, RED);
                     }
                 }
@@ -2334,10 +2353,11 @@ public class StudioScreen extends Screen {
         lintBadgeW = 0;
         int lintLeftX = px + 6;
         int lintErrCnt = 0, lintWarnCnt = 0, lintInfoCnt = 0;
-        for (StudioLinter.Diagnostic d : StudioLinter.getDiagnostics(doc.name)) {
+        boolean showYellowBadge = ClientUiSettings.yellowLinter();
+        for (StudioLinter.Diagnostic d : StudioLinter.getDiagnostics(doc)) {
             if (d.severity() == StudioLinter.Severity.ERROR) lintErrCnt++;
-            else if (d.severity() == StudioLinter.Severity.WARNING) lintWarnCnt++;
-            else lintInfoCnt++;
+            else if (showYellowBadge && d.severity() == StudioLinter.Severity.WARNING) lintWarnCnt++;
+            else if (showYellowBadge) lintInfoCnt++;
         }
         if (lintErrCnt > 0 || lintWarnCnt > 0 || lintInfoCnt > 0) {
             StringBuilder sb = new StringBuilder();
@@ -2407,12 +2427,16 @@ public class StudioScreen extends Screen {
     private void jumpNextDiagnostic(ScriptDocument doc) {
         if (doc == null) return;
         List<Integer> lines = new ArrayList<>();
-        for (ScriptLog.Issue issue : StudioSession.issues) {
-            if (issue.file().equals(doc.name) && issue.line() > 0 && !lines.contains(issue.line() - 1)) {
-                lines.add(issue.line() - 1);
+        if (!doc.dirty()) {
+            for (ScriptLog.Issue issue : StudioSession.issues) {
+                if (issue.file().equals(doc.name) && issue.line() > 0 && !lines.contains(issue.line() - 1)) {
+                    lines.add(issue.line() - 1);
+                }
             }
         }
-        for (StudioLinter.Diagnostic d : StudioLinter.getDiagnostics(doc.name)) {
+        boolean showYellow = ClientUiSettings.yellowLinter();
+        for (StudioLinter.Diagnostic d : StudioLinter.getDiagnostics(doc)) {
+            if (!showYellow && d.severity() != StudioLinter.Severity.ERROR) continue;
             int ln = Math.max(0, d.line() - 1);
             if (!lines.contains(ln)) lines.add(ln);
         }
@@ -3146,6 +3170,7 @@ public class StudioScreen extends Screen {
                         by += 13;
                     }
                     g.disableScissor();
+                    bookmarksSb.draw(g, paneX + paneW - 5, bodyTop + 1, 3, bmBodyH - 2, bmScroll, bmMaxScroll, bmBodyH, mx, my);
                 }
             }
         }
@@ -3815,14 +3840,13 @@ public class StudioScreen extends Screen {
             g.drawString(this.font, trim(it.label(), Math.max(40, availLblW)), textStart, iy + 3, sel ? GOLD : TEXT, false);
         }
 
-        // Тонкий скроллбар при большом списке совпадений
+        // Тонкий интерактивный скроллбар при большом списке совпадений
         if (items.size() > vis) {
             int trackTop = acY + 3;
             int trackH = vis * 14;
-            int thumbH = Math.max(10, trackH * vis / items.size());
-            int thumbY = trackTop + (trackH - thumbH) * acScroll / Math.max(1, items.size() - vis);
-            g.fill(acX + acW - 4, trackTop, acX + acW - 2, trackTop + trackH, 0x441E293B);
-            g.fill(acX + acW - 4, thumbY, acX + acW - 2, thumbY + thumbH, ACCENT);
+            acSb.draw(g, acX + acW - 5, trackTop, 3, trackH, acScroll, items.size() - vis, vis, mx, my);
+        } else {
+            acSb.reset();
         }
 
         // Ненавязчивая нижняя строка-подсказка управления
@@ -3944,7 +3968,11 @@ public class StudioScreen extends Screen {
         setAutoReloadX = x;
         setAutoReloadY = y;
         drawSettingsCheck(g, mx, my, x, y, midX - x - 18, "set:autoreload", Messages.get("studio.set.auto_reload"), ClientUiSettings.autoReloadOnSave());
-        y += 19;
+        y += 17;
+        setYellowLintX = x;
+        setYellowLintY = y;
+        drawSettingsCheck(g, mx, my, x, y, midX - x - 18, "set:yellowlint", Messages.get("studio.set.yellow_linter"), ClientUiSettings.yellowLinter());
+        y += 18;
         g.drawString(this.font, Messages.get("studio.sidebar.side"), x, y + 3, MUTED, false);
         setSbY = y;
         setSbLeftX = x + 104;
@@ -4030,6 +4058,7 @@ public class StudioScreen extends Screen {
             hy += 18;
         }
         g.disableScissor();
+        hotkeysSb.draw(g, rx + rw - 6, listTop, 4, listH, hotkeyScroll, hotkeyMaxScroll, listH, mx, my);
 
         // Панель статуса библиотек (PlayerAnimator, Bendy-lib, LuckPerms)
         int ly = y0 + rh + 6;
@@ -4597,6 +4626,8 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (StudioSession.historyOpen) {
+            if (histListSb.mouseClicked(mx, my, button, histListScroll, v -> histListScroll = v)) return true;
+            if (histPreviewSb.mouseClicked(mx, my, button, histPreviewScroll, v -> histPreviewScroll = v)) return true;
             historyClick(mx, my, button);
             return true;
         }
@@ -4713,6 +4744,7 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (acMatch != null && !acMatch.items().isEmpty() && hover(mx, my, acX, acY, acW, acH)) {
+            if (acSb.mouseClicked(mx, my, button, acScroll, v -> acScroll = v)) return true;
             int vis = Math.min(AC_MAX_VIS, acMatch.items().size());
             int localRow = (my - (acY + 3)) / 14;
             if (localRow >= 0 && localRow < vis) {
@@ -4984,8 +5016,11 @@ public class StudioScreen extends Screen {
                     sidebarScroll = 0;
                     return true;
                 }
+                if (bookmarksSb.mouseClicked(mx, my, button, bmScroll, v -> bmScroll = v)) {
+                    return true;
+                }
                 if (sbScrollTrackX >= 0 && sidebarMaxScroll > 0
-                        && hover(mx, my, sbScrollTrackX - 1, sbScrollTrackY, 8, sbScrollTrackH)) {
+                        && hover(mx, my, sbScrollTrackX - 4, sbScrollTrackY, 12, sbScrollTrackH)) {
                     drag = Drag.SIDEBAR_VSCROLL;
                     sbScrollGrab = (my >= sbScrollThumbY && my <= sbScrollThumbY + sbScrollThumbH)
                             ? (my - sbScrollThumbY) : (sbScrollThumbH / 2);
@@ -5223,6 +5258,8 @@ public class StudioScreen extends Screen {
             explorerFocused = false;
         }
         if (StudioSession.JOURNAL.equals(StudioSession.active)) {
+            if (journalListSb.mouseClicked(mx, my, button, listScroll, v -> listScroll = v)) return true;
+            if (journalCodeSb.mouseClicked(mx, my, button, codeScroll, v -> codeScroll = v)) return true;
             journalClick(mx, my, button);
             return true;
         }
@@ -5286,13 +5323,13 @@ public class StudioScreen extends Screen {
                 ctxOpenedAt = System.currentTimeMillis();
                 return true;
             }
-            if (mx >= vBarX && mx < vBarX + BAR_W && my >= vBarY && my < vBarY + vBarH) {
+            if (mx >= vBarX - 3 && mx < vBarX + BAR_W + 3 && my >= vBarY && my < vBarY + vBarH) {
                 drag = Drag.VSCROLL;
                 scrollGrab = my >= thumbY && my < thumbY + thumbH ? my - thumbY : thumbH / 2;
                 moveVScroll(doc, my);
                 return true;
             }
-            if (hBar && my >= hBarY && my < hBarY + BAR_W && mx >= hBarX && mx < hBarX + hBarW) {
+            if (hBar && my >= hBarY - 3 && my < hBarY + BAR_W + 3 && mx >= hBarX && mx < hBarX + hBarW) {
                 drag = Drag.HSCROLL;
                 scrollGrab = mx >= hThumbX && mx < hThumbX + hThumbW ? mx - hThumbX : hThumbW / 2;
                 moveHScroll(doc, mx);
@@ -5370,6 +5407,13 @@ public class StudioScreen extends Screen {
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
         int mx = (int) mouseX;
         int my = (int) mouseY;
+        if (histListSb.mouseDragged(my, v -> histListScroll = v)) return true;
+        if (histPreviewSb.mouseDragged(my, v -> histPreviewScroll = v)) return true;
+        if (hotkeysSb.mouseDragged(my, v -> hotkeyScroll = v)) return true;
+        if (journalListSb.mouseDragged(my, v -> listScroll = v)) return true;
+        if (journalCodeSb.mouseDragged(my, v -> codeScroll = v)) return true;
+        if (bookmarksSb.mouseDragged(my, v -> bmScroll = v)) return true;
+        if (acSb.mouseDragged(my, v -> acScroll = v)) return true;
         if (naming) {
             nameField.mouseDragged(this.font, mx);
             return true;
@@ -5599,6 +5643,11 @@ public class StudioScreen extends Screen {
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         int mx = (int) mouseX;
         int my = (int) mouseY;
+        if (histListSb.mouseReleased() | histPreviewSb.mouseReleased() | hotkeysSb.mouseReleased()
+                | journalListSb.mouseReleased() | journalCodeSb.mouseReleased()
+                | bookmarksSb.mouseReleased() | acSb.mouseReleased()) {
+            return true;
+        }
         if (imgSkinDragging || imgSkinPanning) {
             imgSkinDragging = false;
             imgSkinPanning = false;
@@ -8202,6 +8251,9 @@ public class StudioScreen extends Screen {
     }
 
     private void settingsClick(int mx, int my) {
+        if (hotkeysSb.mouseClicked(mx, my, 0, hotkeyScroll, v -> hotkeyScroll = v)) {
+            return;
+        }
         listeningBind = null;
         if (hover(mx, my, keyBoxX, keyBoxY, 170, 14)) {
             listening = true;
@@ -8234,6 +8286,10 @@ public class StudioScreen extends Screen {
         }
         if (hover(mx, my, setAutoReloadX, setAutoReloadY, 220, 14)) {
             ClientUiSettings.setAutoReloadOnSave(!ClientUiSettings.autoReloadOnSave());
+            return;
+        }
+        if (hover(mx, my, setYellowLintX, setYellowLintY, 220, 14)) {
+            ClientUiSettings.setYellowLinter(!ClientUiSettings.yellowLinter());
             return;
         }
         if (hover(mx, my, setSbLeftX, setSbY, 58, 15)) {
@@ -9033,6 +9089,7 @@ public class StudioScreen extends Screen {
                 ry += rowH;
             }
             g.disableScissor();
+            histListSb.draw(g, histSplitX - 9, contentY + 2, 4, contentH - 4, histListScroll, histListMax, contentH, mx, my);
         }
 
         // Правая колонка: превью кода с подсветкой синтаксиса, выделением слов/строк и горизонтальной прокруткой
@@ -9077,6 +9134,7 @@ public class StudioScreen extends Screen {
             g.drawString(this.font, num, rightX + 26 - this.font.width(num), ly, 0xFF566275, false);
         }
         g.disableScissor();
+        histPreviewSb.draw(g, rightX + rightW - 6, contentY + 2, 4, contentH - 4, histPreviewScroll, histPreviewMax, visibleLines, mx, my);
 
         // Нижние кнопки: слева — Копировать / Копировать всё; справа — Удалить / Восстановить
         int footY = histModalY + histModalH - 23;

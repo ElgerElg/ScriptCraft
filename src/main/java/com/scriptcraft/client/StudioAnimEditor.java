@@ -107,6 +107,11 @@ public final class StudioAnimEditor {
     private static int leftBonesMaxScroll = 0;
     private static int inspectorScroll = 0;
     private static int inspectorMaxScroll = 0;
+    private static final StudioScrollBar leftBonesSb = new StudioScrollBar();
+    private static final StudioScrollBar inspectorSb = new StudioScrollBar();
+    private static final StudioScrollBar openModalSb = new StudioScrollBar();
+    private static final StudioScrollBar easeModalSb = new StudioScrollBar();
+    private static final StudioScrollBar nextModalSb = new StudioScrollBar();
     private static final Set<KeyRef> selectedKeys = new LinkedHashSet<>();
 
     private record CopiedKey(BoneId bone, Channel ch, int relTick, float value, EaseCurve ease) {}
@@ -892,7 +897,7 @@ public final class StudioAnimEditor {
             ry += 16;
         }
         g.disableScissor();
-        drawMiniScrollbar(g, x + w - 3, listTop, listH, leftBonesScroll, leftBonesMaxScroll);
+        leftBonesSb.draw(g, x + w - 5, listTop, 4, listH, leftBonesScroll, leftBonesMaxScroll, listH, mx, my);
     }
 
     private static void drawPanelHeaderControls(GuiGraphics g, Font font, int mx, int my,
@@ -1898,7 +1903,7 @@ public final class StudioAnimEditor {
         g.drawString(font, "t", tfX + tfW + 4, cy + 3, MUTED, false);
 
         g.disableScissor();
-        drawMiniScrollbar(g, x + w - 3, bodyTop, bodyH, inspectorScroll, inspectorMaxScroll);
+        inspectorSb.draw(g, x + w - 5, bodyTop, 4, bodyH, inspectorScroll, inspectorMaxScroll, bodyH, mx, my);
     }
 
     private static int renderChannelRow(GuiGraphics g, Font font, int mx, int my,
@@ -2221,7 +2226,7 @@ public final class StudioAnimEditor {
                 ry += 16;
             }
             g.disableScissor();
-            drawMiniScrollbar(g, mx0 + mw - 4, listY, listH, openModalScroll, maxSc);
+            openModalSb.draw(g, mx0 + mw - 6, listY, 4, listH, openModalScroll, maxSc, listH, mx, my);
         }
         g.pose().popPose();
     }
@@ -2292,7 +2297,7 @@ public final class StudioAnimEditor {
             ry += 13;
         }
         g.disableScissor();
-        drawMiniScrollbar(g, dx + dw - 4, listTop, listH, easeModalScroll, maxSc);
+        easeModalSb.draw(g, dx + dw - 6, listTop, 4, listH, easeModalScroll, maxSc, listH, mx, my);
         g.pose().popPose();
     }
 
@@ -2382,7 +2387,7 @@ public final class StudioAnimEditor {
             ry += 14;
         }
         g.disableScissor();
-        drawMiniScrollbar(g, dx + dw - 4, listTop, listH, nextModalScroll, maxSc);
+        nextModalSb.draw(g, dx + dw - 6, listTop, 4, listH, nextModalScroll, maxSc, listH, mx, my);
         g.pose().popPose();
     }
 
@@ -2454,6 +2459,9 @@ public final class StudioAnimEditor {
 
         boolean popupActive = openModal || newModal || easeDropdown || modeDropdown || nextAnimDropdown || helpPopup;
         if (popupActive) {
+            if (openModal && openModalSb.mouseClicked(mx, my, button, openModalScroll, v -> openModalScroll = v)) return true;
+            if (easeDropdown && easeModalSb.mouseClicked(mx, my, button, easeModalScroll, v -> easeModalScroll = v)) return true;
+            if (nextAnimDropdown && nextModalSb.mouseClicked(mx, my, button, nextModalScroll, v -> nextModalScroll = v)) return true;
             for (int i = fieldBoxes.size() - 1; i >= 0; i--) {
                 FieldBox fb = fieldBoxes.get(i);
                 if (hover(mx, my, fb.x, fb.y, fb.w, fb.h)) {
@@ -2506,7 +2514,9 @@ public final class StudioAnimEditor {
             }
         }
 
-        // 2) Проверяем разделители привязанных панелей (ресайз ширины/высоты)
+        // 2) Проверяем разделители привязанных панелей (ресайз ширины/высоты) и скроллбары панелей
+        if (leftBonesSb.mouseClicked(mx, my, button, leftBonesScroll, v -> leftBonesScroll = v)) return true;
+        if (inspectorSb.mouseClicked(mx, my, button, inspectorScroll, v -> inspectorScroll = v)) return true;
         if (button == 0) {
             PanelId splitPid = dockedSplitterAt(mx, my);
             if (splitPid != null) {
@@ -2774,6 +2784,11 @@ public final class StudioAnimEditor {
     }
 
     public static boolean mouseDragged(Font font, int mx, int my, int button) {
+        if (openModalSb.mouseDragged(my, v -> openModalScroll = v)) return true;
+        if (easeModalSb.mouseDragged(my, v -> easeModalScroll = v)) return true;
+        if (nextModalSb.mouseDragged(my, v -> nextModalScroll = v)) return true;
+        if (leftBonesSb.mouseDragged(my, v -> leftBonesScroll = v)) return true;
+        if (inspectorSb.mouseDragged(my, v -> inspectorScroll = v)) return true;
         if (activeFieldIdx >= 0) {
             for (FieldBox fb : fieldBoxes) {
                 if (fb.idx == activeFieldIdx) {
@@ -2883,6 +2898,11 @@ public final class StudioAnimEditor {
     }
 
     public static void mouseReleased() {
+        openModalSb.mouseReleased();
+        easeModalSb.mouseReleased();
+        nextModalSb.mouseReleased();
+        leftBonesSb.mouseReleased();
+        inspectorSb.mouseReleased();
         for (FieldBox fb : fieldBoxes) {
             fb.field.mouseReleased();
         }

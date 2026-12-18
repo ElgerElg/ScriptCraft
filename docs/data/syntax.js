@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.4.5",
+  version: "1.4.6",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -5534,21 +5534,45 @@ define item plasma_rifle:
   },
   {
     id: "eff-prop-attach", category: "effects",
-    name: { ru: "3D-аттачи (Props) к костям игрока и NPC (attach prop)", en: "3D Bone Attachments / Props (attach prop)" },
+    name: { ru: "3D-аттачи (Props), кадрирование костей и Rigged-броня (attach prop)", en: "3D Bone Attachments, Bone Slicing & Rigged Models (attach prop)" },
     syntax: [
-      "attach prop \"<slot>\" model \"<ns:model>\" [texture \"<ns:path.png>\"] [animation \"<clip>\"] to <head|body|right_arm|left_arm|right_leg|left_leg> of <player | npc \"id\"> [offset <X> <Y> <Z>] [rotation <RX> <RY> <RZ>] [scale <N>]",
+      "attach prop \"<slot>\" model \"<ns:model>\" [texture \"<ns:path.png>\"] [animation \"<clip>\"] [bones \"<b1,b2>\"] to <head|body|right_arm|left_arm|right_leg|left_leg> of <player | npc \"id\"> [offset <X> <Y> <Z>] [rotation <RX> <RY> <RZ>] [scale <N>]",
+      "attach prop \"<slot>\" model \"<ns:model>\" [texture \"<ns:path.png>\"] [animation \"<clip>\"] [bones \"<b1,b2>\"] rigged [map \"<geoBone=limb; ...>\"] to <player | npc \"id\"> [offset <X> <Y> <Z>] [rotation <RX> <RY> <RZ>] [scale <N>]",
       "attach prop \"<slot>\" item \"<item_id>\" to <bone> of <player | npc \"id\"> [offset <X> <Y> <Z>] [rotation <RX> <RY> <RZ>] [scale <N>]",
-      "attach prop \"<id>\" [as \"<slot>\"] to <target | npc \"id\">",
       "detach prop \"<slot>\" from <player | npc \"id\">",
       "clear props of <player | npc \"id\">"
     ],
     desc: {
-      ru: "Прикрепляет 3D-модель `.geo.json` (с собственной цикличной анимацией и `_glowmask.png`!) или любой предмет прямо к выбранной кости тела игрока или фейкового NPC (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`). Смещения `offset` задаются в пикселях модели (`16 px = 1 блок`). С версии **v1.4.4–1.4.5** можно также объявлять переиспользуемые **`define prop <id>:`** и настраивать их интерактивным **3D Prop Gizmo** в `❖ Редактор → PRP`!",
-      en: "Attaches an animated `.geo.json` 3D model (with `_glowmask.png` support) or any Minecraft/custom item directly to a bone (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`) of a player or fake NPC, moving seamlessly with walking, sneaking, and `PlayerAnimator` animations. Offsets use Blockbench pixels (`16 px = 1 block`). Since **v1.4.4–1.4.5** you can also declare reusable **`define prop <id>:`** blocks and position them visually using the **3D Prop Gizmo** inside `❖ Editor → PRP`!"
+      ru: "Прикрепляет 3D-модель `.geo.json` (с собственной цикличной анимацией и `_glowmask.png`!) или любой предмет к костям тела игрока или фейкового NPC (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`) с полным повторением ходьбы, приседания и `PlayerAnimator`. Смещения `offset` задаются в пикселях Blockbench (`16 px = 1 блок`).\n• **Кадрирование костей (`bones`, v1.4.6):** укажите `bones \"pauldron_r,glove_r\"`, чтобы отобразить только нужные кости из большой `.geo.json` модели.\n• **Риггинг одной модели на все части тела (`rigged` / `to all` + `map`, v1.4.6):** прикрепляет ОДНУ `.geo.json`-модель костюма или брони сразу на все 6 конечностей игрока — плечи и рукава автоматически двигаются с руками, шлем — с головой, поножи — с ногами! Авто-определение костей (`head`/`body`/`shoulder_r`/`left_arm`/`right_leg`…) можно переопределить картой `map \"pauldron_r=right_arm; cape=body; extra=off\"`.\n• **3D Prop Gizmo в Studio (`❖ Редактор → PRP`, v1.4.6):** редактирует строки `attach prop` напрямую с реальным рендером `PlayerPropLayer`, точными 3D-стрелками `Move` / 3D-кольцами `Rotate` / кубиками `Scale`, предпросмотром **всех пропов скрипта сразу** (`Все`), тестом ходьбы (`Шаг`), Tab-автодополнением и интерактивной полоской костей (кадрирование и `Auto-Rig`).",
+      en: "Attaches an animated `.geo.json` 3D model (with `_glowmask.png` support) or any Minecraft/custom item to player or fake NPC bones (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`), seamlessly following walking, sneaking, and `PlayerAnimator` animations. Offsets use Blockbench pixels (`16 px = 1 block`).\n• **Bone Slicing (`bones`, v1.4.6):** pass `bones \"pauldron_r,glove_r\"` to render only specific bones from a `.geo.json` model.\n• **Single-Model Full-Body Rigging (`rigged` / `to all` + `map`, v1.4.6):** attaches ONE `.geo.json` armor/suit model across all 6 player limbs so shoulders and sleeves move with arms, helmets rotate with the head, and greaves follow the legs! Auto-detected bone assignments can be overridden with `map \"pauldron_r=right_arm; cape=body; extra=off\"`.\n• **Studio 3D Prop Gizmo (`❖ Editor → PRP`, v1.4.6):** edits `attach prop` lines directly with live `PlayerPropLayer` rendering, exact 3D `Move` arrows / `Rotate` rings / `Scale` cubes, an **`All`** multi-prop toggle, **`Walk`** cycle preview, Tab resource autocomplete, and an interactive Bone Slicer / `Auto-Rig` bar."
     },
-    example: `command /drone:
-	attach prop "drone" model "gecko:shoulder_drone" animation "hover" to body of player offset -6 5 2 scale 0.85`,
-    since: "0.9.10", related: ["struct-define-prop", "eff-npc", "define-armor", "eff-geo-entity"]
+    example: {
+      ru: `# 1. Обычный 3D-проп и предмет на кость
+command /equip_drone:
+	attach prop "drone" model "gecko:shoulder_drone" animation "hover" to body of player offset -6 5 2 scale 0.85
+	attach prop "bag" item "minecraft:bundle" to body of player offset 0 -3 4 rotation 0 180 0 scale 1.1
+
+# 2. Одна модель брони на ВСЕ части тела (плечи двигаются с руками, шлем с головой!)
+command /equip_exo:
+	attach prop "exo_suit" model "gecko:exo_armor" rigged map "shoulder_r=right_arm; shoulder_l=left_arm; cape=body" to player
+
+# 3. Кадрирование только правого наплечника из общей модели
+command /equip_pauldron:
+	attach prop "pauldron" model "gecko:exo_armor" bones "shoulder_r,pauldron_spike" to right_arm of player`,
+      en: `# 1. Standard 3D model prop and item attachment
+command /equip_drone:
+	attach prop "drone" model "gecko:shoulder_drone" animation "hover" to body of player offset -6 5 2 scale 0.85
+	attach prop "bag" item "minecraft:bundle" to body of player offset 0 -3 4 rotation 0 180 0 scale 1.1
+
+# 2. Single armor model rigged across ALL 6 player limbs (shoulders swing with arms!)
+command /equip_exo:
+	attach prop "exo_suit" model "gecko:exo_armor" rigged map "shoulder_r=right_arm; shoulder_l=left_arm; cape=body" to player
+
+# 3. Slice only the right pauldron bones out of a full model
+command /equip_pauldron:
+	attach prop "pauldron" model "gecko:exo_armor" bones "shoulder_r,pauldron_spike" to right_arm of player`
+    },
+    since: "0.9.10", related: ["studio-universal-editor", "eff-npc", "define-armor", "eff-geo-entity"]
   },
   {
     id: "eff-camera-cutscene", category: "effects",
@@ -6920,8 +6944,8 @@ command /gamemode <text>:
       en: "In-World Interactive 3D Screens & Holograms"
     },
     syntax: [
-      "create world screen \"<screen_id>\" at <X Y Z | location | player> [facing <target|location|outward|north|south|east|west|up|down>] [yaw <deg>] [pitch <deg>] [size <W>x<H>] [resolution <RW>x<RH>] [distance <blocks>] [double_sided] [hologram [spin [speed]|billboard|vertical|off]] [billboard] [spin [speed]] [enter_anim <anim>] [idle_anim <anim>] [exit_anim <anim>]:\n\t<box / text / button / toggle / slider / list / bar / image / slot ...>",
-      "create world screen \"<screen_id>\" in front of|behind <target> [distance <N>] [facing <target|outward>] [size <W>x<H>] [hologram [spin [speed]|billboard|vertical]]:\n\t<elements ...>",
+      "create world screen \"<screen_id>\" at <X Y Z | location | player> [facing <target|location|outward|north|south|east|west|up|down>] [yaw <deg>] [pitch <deg>] [size <W>x<H>] [resolution <RW>x<RH>] [distance <blocks>] [double_sided] [hologram [spin [speed]|billboard|vertical|off]] [clickable <auto|all|none|\"button,list,...\">] [click_sound \"<sound_id|none>\"] [enter_anim <anim>] [idle_anim <anim>] [exit_anim <anim>]:\n\t<box / text / button / toggle / slider / list / bar / image / slot ... [clickable|no_click] [click_sound \"<sound|none>\"]>",
+      "create world screen \"<screen_id>\" in front of|behind <target> [distance <N>] [facing <target|outward>] [size <W>x<H>] [clickable \"...\"] [click_sound \"...\"] [hologram [spin [speed]|billboard|vertical]]:\n\t<elements ...>",
       "update world screen \"<screen_id>\":\n\t<elements ...>",
       "set text of world screen \"<screen_id>\" element \"<id>\" to <expr>",
       "set value of world screen \"<screen_id>\" element \"<id>\" to <expr>",
@@ -6930,38 +6954,40 @@ command /gamemode <text>:
       "remove world screen \"<screen_id>\"   |   clear all world screens"
     ],
     desc: {
-      ru: "Отрисовывает полноценные интерактивные GUI/NanoVG панели прямо в 3D-мире без блокировки мыши! Полностью поддерживаются в **Studio GUI/HUD Editor** (`+ 3D`, `GUI | HUD | 3D`, `⧉ Клон в 3D` и настройки режима голограммы).\n• **Спавн перед игроком в 1 строку (v1.3.2)**: `in front of <цель> [distance N] facing <цель>` (или `^^^vector(...)`) автоматически размещает экран прямо перед лицом игрока и разворачивает лицевой стороной к нему в любом направлении мира!\n• **Режим голограммы (v1.3.2)**:\n  — `hologram` или `hologram spin [скорость]` / `spin [скорость]` — 3D-экран плавно вращается сам на месте (по умолчанию `45°/сек`, автоматически двусторонний);\n  — `billboard` или `hologram billboard` — всегда поворачивается лицом к камере игрока (yaw + pitch);\n  — `hologram vertical` — поворачивается к игроку только по горизонтали (yaw), оставаясь вертикальным.\n• **Точная проекция луча и полная интерактивность**: клики и наведение работают даже на вращающемся экране-голограмме, выполняют `run` и вызывают `on world screen click`.",
-      en: "Renders interactive GUI/NanoVG panels directly onto 3D planes in world space without locking player movement! Fully editable in the **Studio GUI/HUD Editor** (`+ 3D`, `GUI | HUD | 3D`, `⧉ Clone 3D`, and Hologram mode controls).\n• **1-Line Spawn In Front of Player (v1.3.2)**: `in front of <target> [distance N] facing <target>` (or `^^^vector(...)`) spawns the screen right in front of the player's eyes facing them in every compass direction!\n• **Hologram Mode (v1.3.2)**:\n  — `hologram` or `hologram spin [speed]` / `spin [speed]` — spins continuously in place (default `45°/s`, automatically double-sided);\n  — `billboard` or `hologram billboard` — always faces the viewer's camera (full yaw + pitch);\n  — `hologram vertical` — faces the viewer horizontally (yaw only) while staying upright.\n• **Accurate Ray-Plane Interaction**: laser cursor, hover animations, and clicks work seamlessly even while spinning or billboarding, firing `run` actions and `on world screen click`."
+      ru: "Отрисовывает полноценные интерактивные GUI/NanoVG панели прямо в 3D-мире без блокировки мыши! Полностью поддерживаются в **Studio GUI/HUD Editor** (`+ 3D`, `GUI | HUD | 3D`, `⧉ Клон в 3D`, настройки голограммы, кликабельности и звука клика).\n• **Спавн перед игроком в 1 строку (v1.3.2):** `in front of <цель> [distance N] facing <цель>` (или `^^^vector(...)`) автоматически размещает экран прямо перед лицом игрока и разворачивает лицевой стороной к нему в любом направлении мира!\n• **Режим голограммы (v1.3.2):** `hologram spin [скорость]` (самовращение), `hologram billboard` (к камере по yaw+pitch), `hologram vertical` (к игроку только по горизонтали).\n• **Прокрутка списков колесом мыши и слайдером (v1.4.6):** наведите прицел на элемент `list` на 3D-экране — колёсико мыши плавно прокручивает список (не переключая слот хотбара!), а зажатие ЛКМ/ПКМ на правом слайдере списка позволяет перетаскивать ползунок прямо в 3D-мире!\n• **Фильтр кликабельности и звук клика (v1.4.6):** задайте глобально на экране `clickable \"button,list,toggle,slider\"` (`auto` / `all` / `none` / список типов через запятую) и `click_sound \"minecraft:ui.button.click\"` (или `\"none\"` для тишины), либо переопределите на любом отдельном элементе через `clickable`, `no_click` и `click_sound \"...\"`!",
+      en: "Renders interactive GUI/NanoVG panels directly onto 3D planes in world space without locking player movement! Fully editable in the **Studio GUI/HUD Editor** (`+ 3D`, `GUI | HUD | 3D`, `⧉ Clone 3D`, hologram, click filter, and click sound controls).\n• **1-Line Spawn In Front of Player (v1.3.2):** `in front of <target> [distance N] facing <target>` (or `^^^vector(...)`) spawns the screen right in front of the player's eyes facing them in every compass direction!\n• **Hologram Mode (v1.3.2):** `hologram spin [speed]` (continuous rotation), `hologram billboard` (faces camera yaw+pitch), `hologram vertical` (horizontal yaw only).\n• **Mouse Wheel & Scrollbar Dragging in 3D Lists (v1.4.6):** aim at any `list` element on a 3D screen — scrolling the mouse wheel smoothly scrolls the list (without switching hotbar slots!), and holding LMB/RMB on the list's scrollbar drags it directly in 3D!\n• **Clickability Rules & Custom Click Sounds (v1.4.6):** configure screen-wide defaults with `clickable \"button,list,toggle,slider\"` (`auto` / `all` / `none` / comma-separated types) and `click_sound \"minecraft:ui.button.click\"` (or `\"none\"` for silent clicks), or override individual elements with `clickable`, `no_click`, and `click_sound \"...\"`!"
     },
     example: {
-      ru: `# 1. 3D-меню прямо перед лицом игрока (работает во все стороны света!)
+      ru: `# 1. 3D-терминал со скроллируемым списком, фильтром кликов и кастомным звуком (v1.4.6)
 command /quick_panel:
-	create world screen "panel_%player%" in front of player distance 1.6 facing player size 2.2x1.4 resolution 320x200 distance 6:
-		box at 0 0 size 300x180 anchor center color #DD0B1120 border #AA38BDF8 radius 12 design nanovg
-		text "&b&lБЫСТРАЯ ПАНЕЛЬ" at 0 18 anchor top align center shadow
-		button "&aОткрыть ворота" at 0 6 size 160x28 anchor center color #FF0284C7 design nanovg hover_anim shimmer id "btn_open"
-		button "&cЗакрыть" at 0 -16 size 110x22 anchor bottom color #FF991B1B design nanovg id "btn_del"
+	create world screen "panel_%player%" in front of player distance 1.6 facing player size 2.2x1.5 resolution 320x220 distance 6 clickable "button,list" click_sound "minecraft:block.note_block.hat":
+		box at 0 0 size 300x200 anchor center color #DD0B1120 border #AA38BDF8 radius 12 design nanovg no_click
+		text "&b&lТЕРМИНАЛ ДОСТУПА" at 0 16 anchor top align center shadow
+		list from {sectors::*} at 0 42 size 260x96 anchor top row_height 22 id "sec_list"
+		button "&aОткрыть ворота" at -60 -16 size 125x24 anchor bottom color #FF0284C7 design nanovg hover_anim shimmer click_sound "minecraft:block.lever.click" id "btn_open"
+		button "&cЗакрыть" at 65 -16 size 95x24 anchor bottom color #FF991B1B design nanovg click_sound "none" id "btn_del"
 
-# 2. Вращающаяся 3D-голограмма в центре зала (самостоятельно крутится на месте)
+# 2. Вращающаяся 3D-голограмма в центре зала
 command /spawn_holo:
-	create world screen "lobby_holo" in front of player distance 3.0 size 2.4x1.4 hologram spin 40:
+	create world screen "lobby_holo" in front of player distance 3.0 size 2.4x1.4 hologram spin 40 clickable none:
 		box at 0 0 size 280x160 anchor center color #BB0F172A border #FF38BDF8 radius 12 design nanovg
 		text "&e&l★ ДОБРО ПОЖАЛОВАТЬ ★" at 0 0 anchor center scale 1.3 shadow idle_anim float
 
 on world screen click:
 	if "%element%" is "btn_del":
 		remove world screen "%screen%"`,
-      en: `# 1. 3D menu right in front of the player's face (works in every direction!)
+      en: `# 1. 3D terminal with scrollable list, clickable filter & custom click sounds (v1.4.6)
 command /quick_panel:
-	create world screen "panel_%player%" in front of player distance 1.6 facing player size 2.2x1.4 resolution 320x200 distance 6:
-		box at 0 0 size 300x180 anchor center color #DD0B1120 border #AA38BDF8 radius 12 design nanovg
-		text "&b&lQUICK PANEL" at 0 18 anchor top align center shadow
-		button "&aOpen Gate" at 0 6 size 160x28 anchor center color #FF0284C7 design nanovg hover_anim shimmer id "btn_open"
-		button "&cClose" at 0 -16 size 110x22 anchor bottom color #FF991B1B design nanovg id "btn_del"
+	create world screen "panel_%player%" in front of player distance 1.6 facing player size 2.2x1.5 resolution 320x220 distance 6 clickable "button,list" click_sound "minecraft:block.note_block.hat":
+		box at 0 0 size 300x200 anchor center color #DD0B1120 border #AA38BDF8 radius 12 design nanovg no_click
+		text "&b&lACCESS TERMINAL" at 0 16 anchor top align center shadow
+		list from {sectors::*} at 0 42 size 260x96 anchor top row_height 22 id "sec_list"
+		button "&aOpen Gate" at -60 -16 size 125x24 anchor bottom color #FF0284C7 design nanovg hover_anim shimmer click_sound "minecraft:block.lever.click" id "btn_open"
+		button "&cClose" at 65 -16 size 95x24 anchor bottom color #FF991B1B design nanovg click_sound "none" id "btn_del"
 
 # 2. Self-spinning 3D hologram screen in the center of a hall
 command /spawn_holo:
-	create world screen "lobby_holo" in front of player distance 3.0 size 2.4x1.4 hologram spin 40:
+	create world screen "lobby_holo" in front of player distance 3.0 size 2.4x1.4 hologram spin 40 clickable none:
 		box at 0 0 size 280x160 anchor center color #BB0F172A border #FF38BDF8 radius 12 design nanovg
 		text "&e&l★ WELCOME ★" at 0 0 anchor center scale 1.3 shadow idle_anim float
 
@@ -8431,20 +8457,20 @@ command /tpnear:
   {
     id: "studio-universal-editor", category: "commands",
     name: {
-      ru: "Универсальный Редактор Studio (13 фич), 3D-превью, FX Studio, Prop Gizmo и свободная 3D-камера (v1.4.5)",
-      en: "Universal Studio Editor (13 Features), 3D Previews, FX Studio, Prop Gizmo & Free 3D Camera (v1.4.5)"
+      ru: "Универсальный Редактор Studio (13 фич), 3D-превью, FX Studio, Prop Gizmo и скроллбары (v1.4.6)",
+      en: "Universal Studio Editor (13 Features), 3D Previews, FX Studio, Prop Gizmo & Scrollbars (v1.4.6)"
     },
     syntax: [
       "❖ Editor  →  GUI | HUD | 3D | Waypoint | NPC | Region | Mob/Entity | Block | Item | Recipe | Loot | FX | Prop",
       "Feature Browser:  Collapsible Categories + Global Search + ★ Pinned Favorite Items"
     ],
     desc: {
-      ru: "Кнопка визуального конструктора в Studio называется **«❖ Редактор»** (`❖ Editor`) и объединяет **все 13 типов фич скрипта** с реальными интерактивными превью (**улучшено в v1.4.5**):\n• **Однопанельное окно выбора фич с раскрываемыми категориями:** каждая категория (`GUI`, `HUD`, `3D`, `Waypoints`, `NPC`, `Регионы`, `Мобы/Транспорт`, `Блоки`, `Предметы`, `Крафты`, `Лут`, `Частицы FX`, `3D Пропы`) раскрывается/сворачивается кликом (`▾`/`▸`) и имеет кнопку `[+]` для создания; сквозной поиск ищет сразу по **всем** категориям; **★ Избранное** закрепляется сверху по **конкретным фичам** и сохраняется на клиенте (`client-ui.properties`).\n• **Редакторы v1.4.4–1.4.5 (FX Studio & 3D Prop Gizmo):**\n  – **Частицы (`define particle` / FX Studio):** живой 3D-превьювер с перспективной сеткой пола, градиентной шкалой `color_start → color_end`, рендером ваших PNG-спрайтов и кнопкой `💥 Залп`.\n  – **3D-пропы (`define prop` / Prop Gizmo):** реальная 3D-модель игрока, кнопки быстрого выбора кости (`Гол`/`Торс`/`Руки`/`Ноги`), рендер предметов и живых `.geo.json`-моделей с интерактивными X/Y/Z осями `Move` (в Blockbench-пикселях `16 px = 1 блок`, `Shift` — точный шаг) / `Rotate` / `Scale`.\n• **Визуальные редакторы регионов, крафтов, лута и транспорта:** **Регионы** (3D-каркас `cuboid` / `sphere` / `cylinder` + `__global__`, чипы атмосферы/пост-эффектов и отцепляемая **🎥 3D-камера**), **Мобы/Транспорт** (`GeckoLib` + пины мест `D`/`P`/`G`), **Крафты** (верстак 3×3 / Печь / Камнерез), **Лут-таблицы** (живой % вероятности), **NPC**, **Блоки/Предметы** (обычные JSON + `Geo` + точный `hitbox: auto`), **Метки** (`1-в-1` превью).\n• **Живой фоновый линтер, тест освещения и управление камерой:** мгновенное волнистое подчёркивание опечаток/ошибок по мере набора (включая кросс-файловые `function` и `define particle`!), кнопка **«Свет»** для ночной проверки `light`/`glow`, орбита ЛКМ, сдвиг ПКМ/СКМ, зум колесом и тумблер `⛶ На весь экран` в GUI/HUD.",
-      en: "The visual builder button in Studio is **“❖ Editor”** and unifies **all 13 script feature types** with live interactive previews (**upgraded in v1.4.5**):\n• **Single-Pane Collapsible Feature Browser:** every category (`GUI`, `HUD`, `3D`, `Waypoints`, `NPCs`, `Regions`, `Mobs/Vehicles`, `Blocks`, `Items`, `Recipes`, `Loot`, `Particles FX`, `3D Props`) expands/collapses (`▾`/`▸`) with a `[+]` create button; global search filters across **all** categories; **★ Favorites** pins **individual features** at the very top (`client-ui.properties`).\n• **v1.4.4–1.4.5 Visual Studios (FX Studio & 3D Prop Gizmo):**\n  – **Particles (`define particle` / FX Studio):** live 3D emitter viewport with perspective floor grid, `color_start → color_end` gradient bar, custom PNG sprite rendering, and `💥 Burst` trigger.\n  – **3D Props (`define prop` / Prop Gizmo):** real 3D player rig, quick bone pills (`Head`/`Body`/`Arm`/`Leg`), live item + `.geo.json` model preview, and interactive X/Y/Z axis gizmos for `Move` (Blockbench pixels `16 px = 1 block`, `Shift` fine precision), `Rotate`, and `Scale`.\n• **Regions, Recipes, Loot, Vehicles & More:** **Regions** (`cuboid` / `sphere` / `cylinder` + `__global__`, atmosphere/Post-FX badges, and **🎥 3D Free-Cam**), **Mobs/Vehicles** (`GeckoLib` + projected `D`/`P`/`G` seat markers), **Recipes**, **Loot Tables**, **NPCs**, **Blocks/Items** (JSON + `Geo` + `hitbox: auto`), and **Waypoints**.\n• **Live Background Linter, Lighting Test & Camera Pan:** real-time squiggly diagnostics across all open files (including cross-file `function` and `define particle` checks), **“Light”** night mode toggle, **LMB** orbit / **RMB+MMB** pan / **Wheel** zoom, and universal `⛶ Fullscreen` in GUI/HUD."
+      ru: "Кнопка визуального конструктора в Studio называется **«❖ Редактор»** (`❖ Editor`) и объединяет **все 13 типов фич скрипта** с реальными интерактивными превью (**улучшено в v1.4.6**):\n• **Перетаскиваемые мышкой скроллбары по всей Studio (v1.4.6):** все списки, панели свойств, инспекторы, Журнал, История, Закладки, Менеджер переменных, Аниматор, GUI/HUD и Универсальный Редактор поддерживают захват и плавное перетаскивание ползунка ЛКМ, а также мгновенный клик по треку.\n• **FX Studio & 3D Prop Gizmo (`attach prop`, v1.4.6):**\n  – **Частицы (`define particle` / FX Studio):** Tab-автодополнение `sprite`/`bone`, реальная подгрузка PNG-спрайтов (из кэша, `resources/` и ваниллы), миниатюра спрайта в тулбаре, 3D-сетка пола, градиент `color_start → color_end` и кнопка `💥 Залп`.\n  – **3D-пропы (`attach prop` / Prop Gizmo):** редактирует `attach prop` напрямую! Реальный `PlayerPropLayer` (предметы и `.geo.json` прямо на костях игрока 1-в-1), точные 3D-стрелки `Move` / 3D-кольца `Rotate` / кубики `Scale`, переключатели **`Все`** (все пропы скрипта одновременно) и **`Шаг`** (анимация ходьбы), Tab-автодополнение (`model`, `item`, `texture`, `animation`, `bones`, `map`) и интерактивная полоска костей (кадрирование `bones` и `Auto-Rig` для `rigged`-брони!).\n• **3D-экраны, Регионы, Транспорт, Крафты, Лут, NPC, Блоки, Предметы и Метки:** настройка кликабельности и `click_sound` для 3D-экранов, **🎥 3D-камера** для регионов, пины мест `D`/`P`/`G`, `hitbox: auto`, тест освещения, орбита ЛКМ / панорама ПКМ+СКМ и тумблер **«Жёлтый линтер»** в Настройках Studio.",
+      en: "The visual builder button in Studio is **“❖ Editor”** and unifies **all 13 script feature types** with live interactive previews (**upgraded in v1.4.6**):\n• **Mouse-Draggable Scrollbars Everywhere in Studio (v1.4.6):** every panel, inspector, modal, Journal, History, Bookmarks, Variables Manager, Animator, GUI/HUD, and Universal Editor supports smooth LMB thumb dragging and click-to-jump on the scrollbar track.\n• **FX Studio & Upgraded 3D Prop Gizmo (`attach prop`, v1.4.6):**\n  – **Particles (`define particle` / FX Studio):** Tab resource autocomplete for `sprite`/`bone`, real PNG sprite loading (from cache, local `resources/`, and vanilla packs), toolbar sprite thumbnail, floor grid, `color_start → color_end` gradient bar, and `💥 Burst`.\n  – **3D Props (`attach prop` / Prop Gizmo):** edits `attach prop` lines directly! Renders live through `PlayerPropLayer` (exact in-game items & `.geo.json` models), exact 3D `Move` arrows / `Rotate` rings / `Scale` cubes, **`All`** multi-prop preview, **`Walk`** animation toggle, Tab autocomplete (`model`, `item`, `texture`, `animation`, `bones`, `map`), and an interactive Bone Slicer / `Auto-Rig` bar for single-model `rigged` armor!\n• **3D Screens, Regions, Vehicles, Recipes, Loot, NPCs, Blocks, Items & Waypoints:** 3D Screen click filter & `click_sound` fields, Region **🎥 3D Free-Cam**, vehicle `D`/`P`/`G` seat pins, `hitbox: auto`, Lighting test, LMB orbit / RMB+MMB pan, and a **“Yellow linter”** toggle in Studio Settings."
     },
     example: {
       ru: `# Откройте любой .sc скрипт в Studio (F3 + \`) и нажмите «❖ Редактор»
-# Доступны 13 редакторов: GUI, HUD, 3D, Waypoints, NPC, Регионы, Мобы/Транспорт, Блоки, Предметы, Крафты, Лут, FX и 3D-Пропы.
+# Доступны 13 редакторов: GUI, HUD, 3D, Waypoints, NPC, Регионы, Мобы/Транспорт, Блоки, Предметы, Крафты, Лут, FX и 3D-Пропы (attach prop).
 define region safe_hub:
 	name: "&bГлавный Хаб"
 	world: "minecraft:overworld"
@@ -8456,7 +8482,7 @@ define region safe_hub:
 	break: false
 	place: false`,
       en: `# Open any .sc script in Studio (F3 + \`) and click "❖ Editor"
-# All 13 visual editors ready: GUI, HUD, 3D Screens, Waypoints, NPCs, Regions, Mobs/Vehicles, Blocks, Items, Recipes, Loot, FX & Props.
+# All 13 visual editors ready: GUI, HUD, 3D Screens, Waypoints, NPCs, Regions, Mobs/Vehicles, Blocks, Items, Recipes, Loot, FX & 3D Props (attach prop).
 define region safe_hub:
 	name: "&bMain Hub"
 	world: "minecraft:overworld"
@@ -8468,7 +8494,7 @@ define region safe_hub:
 	break: false
 	place: false`
     },
-    since: "1.4.3", related: ["studio-live-linter", "struct-define-particle", "struct-define-prop", "struct-define-region", "struct-define-loot", "studio-variables-manager"]
+    since: "1.4.3", related: ["studio-live-linter", "struct-define-particle", "eff-prop-attach", "struct-define-region", "struct-define-loot", "studio-variables-manager"]
   },
   {
     id: "struct-define-region", category: "structures",
@@ -8859,11 +8885,11 @@ on right click entity:
     id: "studio-live-linter", category: "commands",
     name: { ru: "Живой фоновый линтер Studio", en: "Studio Live Background Linter" },
     syntax: [
-      "Studio Editor → Automatic real-time diagnostics (~350ms debounce)"
+      "Studio Editor → Automatic real-time diagnostics (~200ms debounce) + Settings → Yellow linter toggle"
     ],
     desc: {
-      ru: "Фоновый анализатор кода прямо при наборе текста в **ScriptCraft Studio** (**v1.4.4**, усилен в **v1.4.5**): работает в отдельном daemon-потоке с задержкой 350 мс без влияния на FPS. Подчёркивает волнистой линией на точных 1-based строках ошибки парсера (`[ERROR]`), незакрытые кавычки, дубликаты `define <kind> <id>`, опечатки свойств в `define` (с подсказкой расстояния Левенштейна), вызовы несуществующих функций, неинициализированные переменные, отсутствующие модели/текстуры/VFX (`[WARN]`) и тяжёлые циклы (`[INFO]` с индикатором `ℹ N`). Знает функции и `define particle` из **всех открытых скриптов** в Studio!",
-      en: "Real-time background code analyzer inside **ScriptCraft Studio** (**v1.4.4**, upgraded in **v1.4.5**): runs on a daemon thread (350ms debounce, zero FPS impact) with exact 1-based line alignment. Highlights `[ERROR]` parser errors & unclosed quotes, `[WARN]` duplicate `define` IDs, property typos inside `define` blocks (with Levenshtein hints), undefined functions, unset variables, missing textures/models/VFX IDs, and `[INFO]` heavy-loop hints (shown via the clickable `ℹ N` badge too). Scans **all open Studio tabs** so cross-file `function` calls and `define particle` IDs resolve cleanly!"
+      ru: "Фоновый анализатор кода прямо при наборе текста в **ScriptCraft Studio** (**v1.4.4**, улучшен в **v1.4.6**): работает в отдельном daemon-потоке (200 мс дебаунс, 0 влияния на FPS). Подчёркивает красной волнистой линией ошибки парсера (`[ERROR]`) и незакрытые кавычки, жёлтой — дубликаты `define`, опечатки ключей, несуществующие функции, неинициализированные переменные и отсутствующие ресурсы (`[WARN]` / `[INFO]`).\n• **Тумблер «Жёлтый линтер» в Настройках Studio (v1.4.6):** включён по умолчанию; при выключении скрывает жёлтые предупреждения и инфо-подсказки (`[WARN]` / `[INFO]`), оставляя только критические красные ошибки `[ERROR]`.\n• **Точная привязка красной волнистой линии (v1.4.6):** исправлено смещение красного подчёркивания при вставке/удалении строк и при наличии старых сообщений от прошлого `/sc reload`.",
+      en: "Real-time background code analyzer inside **ScriptCraft Studio** (**v1.4.4**, upgraded in **v1.4.6**): runs on a daemon thread (200ms debounce, zero FPS impact). Draws red squiggly underlines for parser errors (`[ERROR]`) and unclosed quotes, and yellow underlines for duplicate `define` IDs, property typos, undefined functions, unset variables, missing assets (`[WARN]`), and heavy loops (`[INFO]`).\n• **“Yellow linter” Settings Toggle (v1.4.6):** enabled by default; turning it off hides yellow `[WARN]` / `[INFO]` underlines and badges while keeping critical red `[ERROR]` diagnostics visible.\n• **Exact Red Squiggly Line Alignment (v1.4.6):** fixes stale line offsets while editing and prevents outdated `/sc reload` diagnostics from shifting onto the wrong line."
     },
     example: {
       ru: `# Откройте любой .sc файл в Studio — ошибки и предупреждения
@@ -8983,8 +9009,8 @@ define region rad_zone:
       "clear vfx"
     ],
     desc: {
-      ru: "Система кастомных VFX-частиц и непрерывных эмиттеров (**v1.4.4**, улучшено в **v1.4.5**) с живым 3D-превьювером **FX Studio** (`❖ Редактор` → `FX`). В **v1.4.5** добавлены сортировка частиц по глубине (без артефактов прозрачности), реальные координаты костей сущности (`head`, `body`, `left_arm`, `right_arm`, `left_leg`, `right_leg`) при `attach vfx`, разнофазное вращение спрайтов, а в превью Studio — 3D-сетка пола, градиент `color_start → color_end` и отрисовка вашего `sprite` PNG.",
-      en: "Custom VFX particle & emitter system (**v1.4.4**, upgraded in **v1.4.5**) paired with the live 3D **FX Studio** (`❖ Editor` → `FX`) using dedicated **`spawn vfx` / `attach vfx` / `stop vfx` / `clear vfx`** syntax. **v1.4.5** adds back-to-front depth sorting for clean transparency, bone-accurate world positions (`head`, `body`, `left_arm`, `right_arm`, `left_leg`, `right_leg`) on `attach vfx`, randomized per-particle spin seeds, plus a perspective floor grid, `color_start → color_end` swatch, and real PNG `sprite` rendering inside Studio."
+      ru: "Система кастомных VFX-частиц и непрерывных эмиттеров (**v1.4.4**, улучшено в **v1.4.6**) с живым 3D-превьювером **FX Studio** (`❖ Редактор` → `FX`). Поддерживает сортировку частиц по глубине, реальные координаты костей сущности при `attach vfx`, разнофазное вращение спрайтов, а в **v1.4.6** добавлены **Tab-автодополнение текстур (`sprite`) и костей (`bone`)** в Studio, надёжная загрузка локальных PNG из `resources/`, кэша и ваниллы, миниатюра спрайта в тулбаре и корректный рендер спрайтов с учётом `glow`.",
+      en: "Custom VFX particle & emitter system (**v1.4.4**, upgraded in **v1.4.6**) paired with the live 3D **FX Studio** (`❖ Editor` → `FX`) using dedicated **`spawn vfx` / `attach vfx` / `stop vfx` / `clear vfx`** syntax. Includes back-to-front depth sorting, bone-accurate world positions on `attach vfx`, randomized per-particle spin seeds, and in **v1.4.6** adds **Tab resource autocomplete for `sprite` and `bone`**, reliable PNG loading from `resources/`, cache, and vanilla packs, a toolbar sprite thumbnail, and glow-aware PNG sprite preview inside Studio."
     },
     example: {
       ru: `define particle plasma_ring:
@@ -9029,41 +9055,6 @@ command /fx:
 		stop vfx "plasma_ring" on player`
     },
     since: "1.4.4", related: ["studio-universal-editor", "eff-particle"]
-  },
-  {
-    id: "struct-define-prop", category: "structures",
-    name: { ru: "3D-пропы и Prop Gizmo (define prop)", en: "3D Props & Prop Gizmo (define prop)" },
-    syntax: [
-      "define prop <id>:",
-      "attach prop \"<id>\" [as \"<slot>\"] to <target|npc \"id\">"
-    ],
-    desc: {
-      ru: "Переиспользуемые 3D-пропы и аксессуары на костях игрока/NPC (**v1.4.4**, улучшено в **v1.4.5**). В `❖ Редактор` → `PRP` встроен интерактивный **3D Prop Gizmo**: выбирайте кость кнопками (`Гол`/`Торс`/`Пр.Р`/`Лв.Р`/`Пр.Н`/`Лв.Н`), просматривайте и предметы, и реальные `.geo.json`-модели прямо на теле игрока, и перетаскивайте цветные оси **X / Y / Z** (`Shift` — сверхточный шаг). **В v1.4.5 единицы `offset` приведены 1-в-1 к игровым пикселям Blockbench (`16 px = 1 блок`, `-48..48 px`), поэтому позиция в Studio точно совпадает с игрой!**",
-      en: "Reusable 3D bone-attached props and accessories (**v1.4.4**, upgraded in **v1.4.5**). Open `❖ Editor` → `PRP` to use the interactive **3D Prop Gizmo**: switch bones via quick buttons (`Head`/`Body`/`Arm`/`Leg`), preview both items and real `.geo.json` models straight on the player rig, and drag colored **X / Y / Z** handles (hold `Shift` for fine stepping). **In v1.4.5, gizmo `offset` uses exact in-game Blockbench pixels (`16 px = 1 block`, `-48..48 px`), matching `PlayerPropLayer` 1-to-1!**"
-    },
-    example: {
-      ru: `define prop tactical_bag:
-	bone: body
-	mode: item
-	item: "minecraft:bundle"
-	offset: 0 2 -4
-	rotation: 0 180 0
-	scale: 1.15
-
-on join:
-	attach prop "tactical_bag" to player`,
-      en: `define prop tactical_bag:
-	bone: body
-	mode: item
-	item: "minecraft:bundle"
-	offset: 0 2 -4
-	rotation: 0 180 0
-	scale: 1.15
-
-on join:
-	attach prop "tactical_bag" to player`
-    },
-    since: "1.4.4", related: ["studio-universal-editor"]
   }
   ]
 };

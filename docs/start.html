@@ -1,14 +1,14 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ru" data-lang="ru" data-theme="dark">
 
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>ScriptCraft Docs — Начало работы · Studio, команды и конфиг v1.4.5</title>
+  <title>ScriptCraft Docs — Начало работы · Studio, команды и конфиг v1.4.6</title>
   <meta name="description"
-    content="Установка ScriptCraft v1.4.5 для Minecraft Forge 1.20.1, обзор всех возможностей внутриигровой Studio, команды мода и актуальный config.toml.">
+    content="Установка ScriptCraft v1.4.6 для Minecraft Forge 1.20.1, обзор всех возможностей внутриигровой Studio, команды мода и актуальный config.toml.">
   <link rel="icon" type="image/png" href="assets/icon.png">
-  <link rel="stylesheet" href="assets/style.css?v=1.4.5">
+  <link rel="stylesheet" href="assets/style.css?v=1.4.6">
 </head>
 
 <body class="ide-body">
@@ -20,7 +20,7 @@
         <a class="logo" href="index.html">
           <img class="logo-img" src="assets/icon.png" alt="ScriptCraft">
           <span>ScriptCraft <b>Docs</b></span>
-          <span class="ver-pill">v1.4.5</span>
+          <span class="ver-pill">v1.4.6</span>
         </a>
       </div>
 
@@ -86,7 +86,7 @@
                 <span class="l-ru">3. Команды и чат «?»</span><span class="l-en">3. Commands &amp; «?» chat</span>
               </a>
               <a href="#config">
-                <span class="l-ru">4. Конфиг v1.4.5</span><span class="l-en">4. Config v1.4.5</span>
+                <span class="l-ru">4. Конфиг v1.4.6</span><span class="l-en">4. Config v1.4.6</span>
               </a>
             </div>
           </div>
@@ -104,16 +104,16 @@
       <div class="start-wrap">
         <div class="ide-page-head">
           <span class="eyebrow">
-            <span class="l-ru">Быстрый старт · v1.4.5</span>
-            <span class="l-en">Getting started · v1.4.5</span>
+            <span class="l-ru">Быстрый старт · v1.4.6</span>
+            <span class="l-en">Getting started · v1.4.6</span>
           </span>
           <h1>
             <span class="l-ru">Начало работы со ScriptCraft</span>
             <span class="l-en">Getting Started with ScriptCraft</span>
           </h1>
           <p>
-            <span class="l-ru">Установка на сервер и клиент, полноценная разработка прямо в игре через встроенную <b>ScriptCraft Studio</b>, команды управления и актуальный конфиг <code>v1.4.5</code>.</span>
-            <span class="l-en">Install on server &amp; client, build everything right inside Minecraft with <b>ScriptCraft Studio</b>, explore mod commands, and configure <code>v1.4.5</code>.</span>
+            <span class="l-ru">Установка на сервер и клиент, полноценная разработка прямо в игре через встроенную <b>ScriptCraft Studio</b>, команды управления и актуальный конфиг <code>v1.4.6</code>.</span>
+            <span class="l-en">Install on server &amp; client, build everything right inside Minecraft with <b>ScriptCraft Studio</b>, explore mod commands, and configure <code>v1.4.6</code>.</span>
           </p>
           <div class="bento-pills">
             <span class="bento-pill"><i></i>Minecraft 1.20.1</span>
@@ -152,8 +152,8 @@
               <div class="step-num">02</div>
               <h3><span class="l-ru">Сервер + все клиенты</span><span class="l-en">Server + Every Client</span></h3>
               <p>
-                <span class="l-ru">Поместите <code>scriptcraft-1.4.5.jar</code> в папку <code>mods/</code> <b>и на сервере, и у игроков</b>. Это даёт кастомные экраны, реактивный HUD, 3D-сущности и настоящие <code>modid:item</code> ID с первой попытки входа.</span>
-                <span class="l-en">Drop <code>scriptcraft-1.4.5.jar</code> into <code>mods/</code> on <b>both the server and every player client</b> to unlock custom GUI/HUD, 3D entities, and real <code>modid:item</code> IDs on first join.</span>
+                <span class="l-ru">Поместите <code>scriptcraft-1.4.6.jar</code> в папку <code>mods/</code> <b>и на сервере, и у игроков</b>. Это даёт кастомные экраны, реактивный HUD, 3D-сущности и настоящие <code>modid:item</code> ID с первой попытки входа.</span>
+                <span class="l-en">Drop <code>scriptcraft-1.4.6.jar</code> into <code>mods/</code> on <b>both the server and every player client</b> to unlock custom GUI/HUD, 3D entities, and real <code>modid:item</code> IDs on first join.</span>
               </p>
             </div>
 
@@ -215,8 +215,8 @@
               </div>
               <div class="studio-caption">
                 <p>
-                  <span class="l-ru"><b>NanoVG Studio, Живой фоновый линтер и Менеджер переменных (v1.4.5):</b> вся студия работает на векторном NanoVG-дизайне с плавными анимациями и браузерными вкладками. Встроенный <b>Живой линтер</b> (кросс-файловая проверка, 1-based строки, подсказки опечаток и кликабельный счётчик ошибок/инфо) подчёркивает проблемы волнистой линией прямо при наборе. При открытии <code>variables/variables.json</code> открывается <b>Живой визуальный менеджер переменных</b> (дерево <code>::</code>, прямая синхронизация с RAM сервера для <code>{var}</code> и <code>{-temp}</code>, Live Watch, редактирование и бэкапы).</span>
-                  <span class="l-en"><b>NanoVG Studio, Live Background Linter &amp; Visual Variables Manager (v1.4.5):</b> vector NanoVG UI with smooth animations and browser-style tabs. The built-in <b>Live Linter</b> (cross-file symbols, exact 1-based lines, typo hints, and clickable error/info badge) draws squiggly underlines as you type. Opening <code>variables/variables.json</code> launches the <b>Live Visual Variables Manager</b> (collapsible <code>::</code> tree, server RAM sync for <code>{var}</code> and <code>{-temp}</code>, Live Watch, typed editing, and 2-click backup restore).</span>
+                  <span class="l-ru"><b>NanoVG Studio, Живой фоновый линтер, Скроллбары и Менеджер переменных (v1.4.6):</b> вся студия работает на векторном NanoVG-дизайне с плавными анимациями, браузерными вкладками и <b>перетаскиваемыми мышкой слайдерами прокрутки</b> во всех панелях и окнах. Встроенный <b>Живой линтер</b> (точные красные волнистые подчёркивания при редактировании, кросс-файловая проверка, подсказки опечаток и тумблер <b>«Жёлтый линтер»</b> в настройках Studio) ловит ошибки до <code>/sc reload</code>. При открытии <code>variables/variables.json</code> открывается <b>Живой визуальный менеджер переменных</b> (дерево <code>::</code>, прямая синхронизация с RAM сервера для <code>{var}</code> и <code>{-temp}</code>, Live Watch, редактирование и бэкапы).</span>
+                  <span class="l-en"><b>NanoVG Studio, Live Background Linter, Draggable Scrollbars &amp; Visual Variables Manager (v1.4.6):</b> vector NanoVG UI with smooth animations, browser-style tabs, and <b>mouse-draggable scrollbars</b> across every panel and modal. The built-in <b>Live Linter</b> (exact red squiggly underlines while editing, cross-file symbol checks, typo hints, and a <b>“Yellow linter”</b> toggle in Studio Settings) catches bugs before <code>/sc reload</code>. Opening <code>variables/variables.json</code> launches the <b>Live Visual Variables Manager</b> (collapsible <code>::</code> tree, server RAM sync for <code>{var}</code> and <code>{-temp}</code>, Live Watch, typed editing, and 2-click backup restore).</span>
                 </p>
                 <div class="studio-feat-chips">
                   <span>Live Variables Tree</span>
@@ -235,8 +235,8 @@
               </div>
               <div class="studio-caption">
                 <p>
-                  <span class="l-ru"><b>Универсальный Редактор (<code>❖ Редактор</code> — 13 фич!), FX Studio, 3D Prop Gizmo и 3D-камера регионов (v1.4.5):</b> создавайте и настраивайте <b>GUI</b>, <b>HUD</b>, <b>3D-экраны</b>, <b>Регионы</b> (<code>__global__</code>, атмосфера, Пост-FX, 3D-границы и <b>🎥 3D-камера</b>), <b>Частицы (FX Studio)</b> (3D-сетка, градиент и PNG-спрайты), <b>3D-Пропы (Prop Gizmo)</b> (пиксельные X/Y/Z оси на реальном игроке + <code>.geo.json</code>), <b>Мобы/Транспорт</b> (3D-пины мест <code>D/P/G</code>), <b>Крафты</b>, <b>Лут-таблицы</b>, <b>Waypoints</b>, <b>NPC</b>, <b>Блоки</b> и <b>Предметы</b>!</span>
-                  <span class="l-en"><b>Universal Editor (<code>❖ Editor</code> — 13 Features!), FX Studio, 3D Prop Gizmo &amp; Region 3D Camera (v1.4.5):</b> build and preview <b>GUI</b>, <b>HUD</b>, <b>3D Screens</b>, <b>Regions</b> (<code>__global__</code>, atmosphere, Post-FX, 3D borders &amp; <b>🎥 Free 3D Camera</b>), <b>Particles (FX Studio)</b> (floor grid, gradients &amp; PNG sprites), <b>3D Props (Prop Gizmo)</b> (pixel-accurate X/Y/Z gizmo handles + <code>.geo.json</code>), <b>Mobs/Vehicles</b> (3D <code>D/P/G</code> seat pins), <b>Recipes</b>, <b>Loot Tables</b>, <b>Waypoints</b>, <b>NPCs</b>, <b>Blocks</b>, and <b>Items</b>!</span>
+                  <span class="l-ru"><b>Универсальный Редактор (<code>❖ Редактор</code> — 13 фич!), FX Studio, 3D Prop Gizmo и 3D-экраны (v1.4.6):</b> создавайте и настраивайте <b>GUI</b>, <b>HUD</b>, <b>3D-экраны</b> (прокрутка списков колесом и слайдером, настройки кликабельности и <code>click_sound</code>), <b>Регионы</b> (<code>__global__</code>, атмосфера, Пост-FX и <b>🎥 3D-камера</b>), <b>Частицы (FX Studio)</b> (PNG-спрайты, Tab-автодополнение, 3D-сетка и градиенты), <b>3D-Пропы (<code>attach prop</code> / Prop Gizmo)</b> (реальный <code>PlayerPropLayer</code>, точные 3D-стрелки/кольца, предпросмотр всех пропов, режим ходьбы, кадрирование костей <code>bones</code> и <code>rigged</code>-риггинг брони на плечи/руки/ноги!), <b>Мобы/Транспорт</b> (3D-пины мест <code>D/P/G</code>), <b>Крафты</b>, <b>Лут</b>, <b>Waypoints</b>, <b>NPC</b>, <b>Блоки</b> и <b>Предметы</b>!</span>
+                  <span class="l-en"><b>Universal Editor (<code>❖ Editor</code> — 13 Features!), FX Studio, 3D Prop Gizmo &amp; 3D Screens (v1.4.6):</b> build and preview <b>GUI</b>, <b>HUD</b>, <b>3D Screens</b> (mouse-wheel &amp; scrollbar list scrolling, clickable filters &amp; custom <code>click_sound</code>), <b>Regions</b> (<code>__global__</code>, atmosphere, Post-FX &amp; <b>🎥 Free 3D Camera</b>), <b>Particles (FX Studio)</b> (real PNG sprite preview, Tab autocomplete, floor grid &amp; gradients), <b>3D Props (<code>attach prop</code> / Prop Gizmo)</b> (live <code>PlayerPropLayer</code>, exact 3D arrows/rings, multi-prop &amp; walk preview, bone slicing <code>bones</code> &amp; single-model <code>rigged</code> armor limbs!), <b>Mobs/Vehicles</b> (3D <code>D/P/G</code> seat pins), <b>Recipes</b>, <b>Loot</b>, <b>Waypoints</b>, <b>NPCs</b>, <b>Blocks</b>, and <b>Items</b>!</span>
                 </p>
                 <div class="studio-feat-chips">
                   <span>FX Studio &amp; 3D Prop Gizmo</span>

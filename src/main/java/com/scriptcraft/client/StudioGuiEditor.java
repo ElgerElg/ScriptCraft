@@ -106,6 +106,8 @@ public final class StudioGuiEditor {
     private static int fontDropX, fontDropY, fontDropW;
     private static int fontDropScroll = 0;
     private static int fontDropMaxScroll = 0;
+    private static final StudioScrollBar fontDropSb = new StudioScrollBar();
+    private static final StudioScrollBar animDropSb = new StudioScrollBar();
     private static final List<HitBtn> fontDropHits = new ArrayList<>();
 
     private static String animDropdownCat = null; // "hover" | "enter" | "exit" | "idle" | "list" | "ease" | "text" | "row_text" | "cell_text" | "rw_text"
@@ -340,6 +342,8 @@ public final class StudioGuiEditor {
         public String hoverSound = "";
         public double hoverVolume = 0.45;
         public double hoverPitch = 1.0;
+        public String clickableOverride = ""; // "" (auto/inherit), "true", "false"
+        public String clickSound = "";        // "" (inherit), "none", or sound id
         public String hoverRun = "";
         public boolean hoverIsFn = false;
         public boolean keepOpen = false;
@@ -419,6 +423,8 @@ public final class StudioGuiEditor {
             c.hoverSound = hoverSound;
             c.hoverVolume = hoverVolume;
             c.hoverPitch = hoverPitch;
+            c.clickableOverride = clickableOverride;
+            c.clickSound = clickSound;
             c.hoverRun = hoverRun;
             c.hoverIsFn = hoverIsFn;
             c.keepOpen = keepOpen;
@@ -628,6 +634,8 @@ public final class StudioGuiEditor {
         public String hoverSound = "";
         public double hoverVolume = 0.45;
         public double hoverPitch = 1.0;
+        public String clickableOverride = ""; // "" (auto/inherit), "true", "false"
+        public String clickSound = "";        // "" (inherit), "none", or sound id
         public String hoverRun = "";
         public boolean hoverIsFn = false;
         public boolean keepOpen = false;
@@ -771,6 +779,8 @@ public final class StudioGuiEditor {
             c.hoverSound = hoverSound;
             c.hoverVolume = hoverVolume;
             c.hoverPitch = hoverPitch;
+            c.clickableOverride = clickableOverride;
+            c.clickSound = clickSound;
             c.hoverRun = hoverRun;
             c.hoverIsFn = hoverIsFn;
             c.keepOpen = keepOpen;
@@ -804,6 +814,8 @@ public final class StudioGuiEditor {
         public boolean worldDoubleSided = true;
         public byte worldHologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE;
         public float worldSpinSpeed = 45.0f;
+        public String worldClickMode = "";  // "" (auto), "all", "none", or "button,list,..."
+        public String worldClickSound = ""; // "" (default), "none", or sound id
         // Общие анимации всего экрана целиком (появление / цикл / закрытие)
         public String enterAnim = "";
         public String idleAnim = "";
@@ -840,6 +852,7 @@ public final class StudioGuiEditor {
         int maxScroll = 0;
         int horizScroll = 0;
         int maxHorizScroll = 0;
+        final StudioScrollBar vScroll = new StudioScrollBar();
 
         FloatingDock(String id, int w, int h) {
             this.id = id;
@@ -1523,6 +1536,16 @@ public final class StudioGuiEditor {
                             ti++;
                         }
                     }
+                } else if ((w.equals("clickable") || w.equals("click_mode") || w.equals("click-mode")
+                        || w.equals("click_filter") || w.equals("click-filter") || w.equals("interactive")) && ti + 1 < tokens.size()) {
+                    mode = 0;
+                    block.worldClickMode = tokens.get(++ti).value().strip();
+                } else if (w.equals("no_click") || w.equals("no-click") || w.equals("non_clickable") || w.equals("non-clickable")) {
+                    mode = 0;
+                    block.worldClickMode = "none";
+                } else if ((w.equals("click_sound") || w.equals("click-sound") || w.equals("csound") || w.equals("sound")) && ti + 1 < tokens.size()) {
+                    mode = 0;
+                    block.worldClickSound = tokens.get(++ti).value().strip();
                 } else if ((w.equals("enter_anim") || w.equals("open_anim") || w.equals("in_anim")) && ti + 1 < tokens.size()) {
                     mode = 0;
                     block.enterAnim = UiAnimEngine.normalizeEnter(tokens.get(++ti).value());
@@ -3158,6 +3181,26 @@ public final class StudioGuiEditor {
                         if (idx + 1 < t.size()) n.tooltip = t.get(idx + 1).value();
                         idx += 2;
                     }
+                    case "clickable", "interactive" -> {
+                        if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                                && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false")
+                                || word(t, idx + 1).equals("yes") || word(t, idx + 1).equals("no"))) {
+                            String v = word(t, idx + 1);
+                            n.clickableOverride = (v.equals("true") || v.equals("yes")) ? "true" : "false";
+                            idx += 2;
+                        } else {
+                            n.clickableOverride = "true";
+                            idx++;
+                        }
+                    }
+                    case "no_click", "no-click", "non_clickable", "non-clickable", "unclickable" -> {
+                        n.clickableOverride = "false";
+                        idx++;
+                    }
+                    case "click_sound", "click-sound", "csound" -> {
+                        if (idx + 1 < t.size()) n.clickSound = t.get(idx + 1).value().strip();
+                        idx += 2;
+                    }
                     case "hover_sound", "hover-sound", "hsound" -> {
                         if (idx + 1 < t.size()) n.hoverSound = t.get(idx + 1).value().strip();
                         int cur = idx + 2;
@@ -3558,6 +3601,26 @@ public final class StudioGuiEditor {
                     }
                     case "font_size", "fontsize" -> {
                         if (idx + 1 < t.size()) r.fontSize = Math.max(0, Math.min(72, parseIntSafe(t.get(idx + 1).value(), 0)));
+                        idx += 2;
+                    }
+                    case "clickable", "interactive" -> {
+                        if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                                && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false")
+                                || word(t, idx + 1).equals("yes") || word(t, idx + 1).equals("no"))) {
+                            String v = word(t, idx + 1);
+                            r.clickableOverride = (v.equals("true") || v.equals("yes")) ? "true" : "false";
+                            idx += 2;
+                        } else {
+                            r.clickableOverride = "true";
+                            idx++;
+                        }
+                    }
+                    case "no_click", "no-click", "non_clickable", "non-clickable", "unclickable" -> {
+                        r.clickableOverride = "false";
+                        idx++;
+                    }
+                    case "click_sound", "click-sound", "csound" -> {
+                        if (idx + 1 < t.size()) r.clickSound = t.get(idx + 1).value().strip();
                         idx += 2;
                     }
                     case "hover_sound", "hover-sound", "hsound" -> {
@@ -4048,6 +4111,18 @@ public final class StudioGuiEditor {
                 case com.scriptcraft.screen.WorldScreenEntry.HOLO_VERTICAL -> hdr.append(" hologram vertical");
                 default -> {}
             }
+            if (block.worldClickMode != null && !block.worldClickMode.isBlank()
+                    && !"auto".equalsIgnoreCase(block.worldClickMode.strip())) {
+                String cm = block.worldClickMode.strip();
+                if (cm.contains(",") || cm.contains(" ")) {
+                    hdr.append(" clickable \"").append(escapeQuotes(cm)).append('"');
+                } else {
+                    hdr.append(" clickable ").append(cm);
+                }
+            }
+            if (block.worldClickSound != null && !block.worldClickSound.isBlank()) {
+                hdr.append(" click_sound \"").append(escapeQuotes(block.worldClickSound.strip())).append('"');
+            }
             hdr.append(animSb).append(':');
             out.add(hdr.toString());
         } else {
@@ -4355,6 +4430,9 @@ public final class StudioGuiEditor {
             if (Math.abs(n.hoverVolume - 0.45) > 0.01) sb.append(" hover_volume ").append(fmtNum(n.hoverVolume));
             if (Math.abs(n.hoverPitch - 1.0) > 0.01) sb.append(" hover_pitch ").append(fmtNum(n.hoverPitch));
         }
+        if ("true".equals(n.clickableOverride)) sb.append(" clickable");
+        else if ("false".equals(n.clickableOverride)) sb.append(" no_click");
+        if (!n.clickSound.isEmpty()) sb.append(" click_sound \"").append(escapeQuotes(n.clickSound)).append("\"");
         if (!n.hoverRun.isEmpty()) {
             if (n.hoverIsFn || (!n.hoverRun.startsWith("/") && n.hoverRun.contains("(") && n.hoverRun.endsWith(")"))) {
                 sb.append(" on_hover ").append(n.hoverRun);
@@ -5792,7 +5870,7 @@ public final class StudioGuiEditor {
         paletteDock.maxScroll = Math.max(0, contentH - scrollAreaH);
         paletteDock.scroll = Math.max(0, Math.min(paletteDock.scroll, paletteDock.maxScroll));
         g.disableScissor();
-        drawDockScrollbar(g, x + w - 5, scrollAreaTop, scrollAreaH, paletteDock.scroll, paletteDock.maxScroll, scrollAreaH);
+        paletteDock.vScroll.draw(g, x + w - 6, scrollAreaTop, 4, scrollAreaH, paletteDock.scroll, paletteDock.maxScroll, scrollAreaH, mx, my);
     }
 
     // =========================================================================
@@ -5961,7 +6039,7 @@ public final class StudioGuiEditor {
             }
         }
         g.disableScissor();
-        drawDockScrollbar(g, x + w - 5, listTop, listH, layersDock.scroll, layersDock.maxScroll, listH);
+        layersDock.vScroll.draw(g, x + w - 6, listTop, 4, listH, layersDock.scroll, layersDock.maxScroll, listH, mx, my);
 
         // 3. Нижняя прикреплённая панель действий (+ Dup | Delete | ↑ Up | ↓ Down)
         int footTop = y + h - footH - 2;
@@ -6074,7 +6152,7 @@ public final class StudioGuiEditor {
 
             if (scr.isWorldScreen) {
                 int cardStart = cy;
-                drawDockCard(g, ix, cardStart, contentW, 134);
+                drawDockCard(g, ix, cardStart, contentW, 170);
                 int cx = ix + 6, cw = contentW - 12;
                 cy += 5;
                 g.drawString(font, tr("🧊 3D-экран", "🧊 3D World Screen"), cx, cy, ACCENT, false);
@@ -6118,7 +6196,17 @@ public final class StudioGuiEditor {
                     drawField(g, font, mx, my, cx + holoBtnW + 3, cy, cw - holoBtnW - 3, "ws_spin",
                             fmtNum(scr.worldSpinSpeed), inspectorHits);
                 }
-                cy = Math.max(cy + 18, cardStart + 134) + 6;
+                cy += 17;
+                g.drawString(font, tr("Клик:", "Click:"), cx, cy + 3, MUTED, false);
+                drawField(g, font, mx, my, cx + 32, cy, cw - 52, "ws_click_mode",
+                        scr.worldClickMode.isEmpty() ? "auto" : scr.worldClickMode, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + cw - 18, cy, 18, 14, "↻", "ws:cycle_click",
+                        tr("Режим кликов: auto / all / none / button,list", "Click filter: auto / all / none / button,list"), false, inspectorHits);
+                cy += 17;
+                g.drawString(font, tr("Звук:", "Snd:"), cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 32, cy, cw - 32, "ws_click_sound",
+                        scr.worldClickSound.isEmpty() ? "default" : scr.worldClickSound, inspectorHits) + 3;
+                cy = Math.max(cy, cardStart + 170) + 6;
             }
 
             // Карточка анимаций всего экрана
@@ -6181,7 +6269,7 @@ public final class StudioGuiEditor {
             inspectorDock.maxScroll = Math.max(0, contentH - viewH);
             inspectorDock.scroll = Math.max(0, Math.min(inspectorDock.scroll, inspectorDock.maxScroll));
             g.disableScissor();
-            drawDockScrollbar(g, x + w - 5, topY, viewH, inspectorDock.scroll, inspectorDock.maxScroll, viewH);
+            inspectorDock.vScroll.draw(g, x + w - 6, topY, 4, viewH, inspectorDock.scroll, inspectorDock.maxScroll, viewH, mx, my);
             return;
         }
 
@@ -6244,7 +6332,7 @@ public final class StudioGuiEditor {
         inspectorDock.maxScroll = Math.max(0, contentH - viewH);
         inspectorDock.scroll = Math.max(0, Math.min(inspectorDock.scroll, inspectorDock.maxScroll));
         g.disableScissor();
-        drawDockScrollbar(g, x + w - 5, topY, viewH, inspectorDock.scroll, inspectorDock.maxScroll, viewH);
+        inspectorDock.vScroll.draw(g, x + w - 6, topY, 4, viewH, inspectorDock.scroll, inspectorDock.maxScroll, viewH, mx, my);
     }
 
     /** Вкладка 0 — Layout: карточка Transform (3×3 визуальный якорь + X/Y/W/H + ID/Layer) и карточка Content. */
@@ -6608,7 +6696,7 @@ public final class StudioGuiEditor {
     /** Вкладка 3 — Action: события клика/наведения, тултип, хоткей, Keep Open, Hidden/Disabled/Lock. */
     private static int renderInspectorActionTab(GuiGraphics g, Font font, int mx, int my,
                                                 int ix, int cy, int iw, GuiNode n) {
-        int evCardH = 114;
+        int evCardH = 148;
         drawDockCard(g, ix, cy, iw, evCardH);
         int cx = ix + 6, cw = iw - 12;
         int y0 = cy + 5;
@@ -6617,6 +6705,9 @@ public final class StudioGuiEditor {
 
         g.drawString(font, "Run:", cx, y0 + 3, MUTED, false);
         y0 = drawField(g, font, mx, my, cx + 28, y0, cw - 28, "runAction", n.runAction, inspectorHits) + 3;
+
+        g.drawString(font, "CSnd:", cx, y0 + 3, MUTED, false);
+        y0 = drawField(g, font, mx, my, cx + 28, y0, cw - 28, "clickSound", n.clickSound, inspectorHits) + 3;
 
         g.drawString(font, "HSnd:", cx, y0 + 3, MUTED, false);
         y0 = drawField(g, font, mx, my, cx + 28, y0, cw - 28, "hoverSound", n.hoverSound, inspectorHits) + 3;
@@ -6631,6 +6722,15 @@ public final class StudioGuiEditor {
         drawLabeledCompactField(g, font, mx, my, cx, y0, half, "Key", "hotkey", n.hotkey, inspectorHits);
         drawDockBtn(g, font, mx, my, cx + half + 4, y0, cw - half - 4, 14, "Keep Open", "tog:keepOpen",
                 tr("Не закрывать меню при клике", "Keep menu open on click"), n.keepOpen, inspectorHits);
+        y0 += 17;
+        String clLbl = switch (n.clickableOverride) {
+            case "true" -> tr("Клик 3D: ДА", "3D Click: YES");
+            case "false" -> tr("Клик 3D: НЕТ", "3D Click: NO");
+            default -> tr("Клик 3D: Авто", "3D Click: Auto");
+        };
+        drawDockBtn(g, font, mx, my, cx, y0, cw, 14, clLbl, "tog:clickable",
+                tr("Переопределить кликабельность элемента на 3D-экране (Авто / Да / Нет)", "Override 3D clickability (Auto / Yes / No)"),
+                !n.clickableOverride.isEmpty(), inspectorHits);
         cy += evCardH + 6;
 
         // Карточка состояния
@@ -7449,10 +7549,9 @@ public final class StudioGuiEditor {
             fontDropHits.add(new HitBtn(dx + 1, iy, dw - 2, 14, "pick_font:" + fName, null));
         }
         if (fontDropMaxScroll > 0) {
-            int trackH = Math.max(12, dh - 6);
-            int thumbH = Math.max(10, trackH * vis / Math.max(1, fonts.size()));
-            int thumbY = dy + 3 + (trackH - thumbH) * fontDropScroll / Math.max(1, fontDropMaxScroll);
-            g.fill(dx + dw - 3, thumbY, dx + dw - 1, thumbY + thumbH, ACCENT);
+            fontDropSb.draw(g, dx + dw - 5, dy + 3, 3, Math.max(12, dh - 6), fontDropScroll, fontDropMaxScroll, vis, mx, my);
+        } else {
+            fontDropSb.reset();
         }
     }
 
@@ -7645,9 +7744,9 @@ public final class StudioGuiEditor {
         }
 
         if (animDropMaxScroll > 0) {
-            int sbH = Math.max(10, Math.round((vis / (float) opts.size()) * (dh - 4)));
-            int sbY = dy + 2 + Math.round((animDropScroll / (float) animDropMaxScroll) * (dh - 4 - sbH));
-            g.fill(dx + dw - 3, sbY, dx + dw - 1, sbY + sbH, EDGE_HOT);
+            animDropSb.draw(g, dx + dw - 5, dy + 2, 3, Math.max(12, dh - 4), animDropScroll, animDropMaxScroll, vis, mx, my);
+        } else {
+            animDropSb.reset();
         }
 
         // Короткое всплывающее окно живого превью при наведении на вариант в селект-меню (только для анимаций)
@@ -7826,7 +7925,7 @@ public final class StudioGuiEditor {
             case "entSkin", "entCape", "entGlow", "entLayers", "r_head" -> ClientResourceCatalog.Kind.SKIN_SOURCE;
             case "barFillTex", "barBgTex" -> ClientResourceCatalog.Kind.TEXTURE;
             case "entAnim" -> ClientResourceCatalog.Kind.ANIMATION;
-            case "hoverSound", "r_hsnd" -> ClientResourceCatalog.Kind.SOUND;
+            case "hoverSound", "r_hsnd", "clickSound", "ws_click_sound" -> ClientResourceCatalog.Kind.SOUND;
             case "entWeapon", "entOffhand", "entHelmet", "entChestplate", "entLeggings", "entBoots", "r_icon" ->
                     ClientResourceCatalog.Kind.ITEM;
             case "text" -> {
@@ -8404,6 +8503,7 @@ public final class StudioGuiEditor {
 
         // 0. Выпадающее меню шрифтов и всплывающая палитра NanoVG
         if (fontDropdownOpen) {
+            if (fontDropSb.mouseClicked(mx, my, button, fontDropScroll, v -> fontDropScroll = v)) return true;
             for (HitBtn hit : fontDropHits) {
                 if (hover(mx, my, hit.x, hit.y, hit.w, hit.h) && hit.id.startsWith("pick_font:")) {
                     GuiNode sel = selectedNode();
@@ -8426,6 +8526,7 @@ public final class StudioGuiEditor {
             return true;
         }
         if (animDropdownCat != null) {
+            if (animDropSb.mouseClicked(mx, my, button, animDropScroll, v -> animDropScroll = v)) return true;
             for (HitBtn hit : animDropHits) {
                 if (hover(mx, my, hit.x, hit.y, hit.w, hit.h) && hit.id.startsWith("pick_anim:")) {
                     String picked = hit.id.substring("pick_anim:".length());
@@ -8748,12 +8849,15 @@ public final class StudioGuiEditor {
         // 3. Плавающие панели инструментов (проверяем в обратном порядке отрисовки: Инспектор -> Слои -> Палитра)
         if (!allPanelsHiddenTab) {
             if (inspectorDock.open && hover(mx, my, inspectorDock.x, inspectorDock.y, inspectorDock.w, inspectorDock.currentH())) {
+                if (inspectorDock.vScroll.mouseClicked(mx, my, button, inspectorDock.scroll, v -> inspectorDock.scroll = v)) return true;
                 return clickDock(inspectorDock, inspectorHits, doc, mx, my, button);
             }
             if (layersDock.open && hover(mx, my, layersDock.x, layersDock.y, layersDock.w, layersDock.currentH())) {
+                if (layersDock.vScroll.mouseClicked(mx, my, button, layersDock.scroll, v -> layersDock.scroll = v)) return true;
                 return clickLayersDock(doc, mx, my, button);
             }
             if (paletteDock.open && hover(mx, my, paletteDock.x, paletteDock.y, paletteDock.w, paletteDock.currentH())) {
+                if (paletteDock.vScroll.mouseClicked(mx, my, button, paletteDock.scroll, v -> paletteDock.scroll = v)) return true;
                 return clickDock(paletteDock, paletteHits, doc, mx, my, button);
             }
         }
@@ -9065,6 +9169,11 @@ public final class StudioGuiEditor {
     }
 
     public static boolean mouseDragged(Font font, int mx, int my, int button) {
+        if (fontDropSb.mouseDragged(my, v -> fontDropScroll = v)) return true;
+        if (animDropSb.mouseDragged(my, v -> animDropScroll = v)) return true;
+        if (inspectorDock.vScroll.mouseDragged(my, v -> inspectorDock.scroll = v)) return true;
+        if (layersDock.vScroll.mouseDragged(my, v -> layersDock.scroll = v)) return true;
+        if (paletteDock.vScroll.mouseDragged(my, v -> paletteDock.scroll = v)) return true;
         if (cpDragZone != 0 && colorPickerField != null && selectedNode() != null) {
             applyPickerMouse(null, selectedNode(), mx, my);
             return true;
@@ -9214,6 +9323,11 @@ public final class StudioGuiEditor {
     }
 
     public static boolean mouseReleased(ScriptDocument doc) {
+        if (fontDropSb.mouseReleased() | animDropSb.mouseReleased()
+                | inspectorDock.vScroll.mouseReleased() | layersDock.vScroll.mouseReleased()
+                | paletteDock.vScroll.mouseReleased()) {
+            return true;
+        }
         if (cpDragZone != 0) {
             cpDragZone = 0;
             syncLiveIfNeeded(doc);
@@ -10301,6 +10415,31 @@ public final class StudioGuiEditor {
                     syncLiveIfNeeded(doc);
                 }
             }
+            case "ws:cycle_click" -> {
+                if (scr != null && scr.isWorldScreen) {
+                    String curM = scr.worldClickMode == null ? "" : scr.worldClickMode.strip().toLowerCase(Locale.ROOT);
+                    scr.worldClickMode = switch (curM) {
+                        case "", "auto" -> "all";
+                        case "all" -> "button,list,toggle,slider";
+                        case "button,list,toggle,slider" -> "none";
+                        default -> "";
+                    };
+                    dirtyOnCanvas = true;
+                    syncLiveIfNeeded(doc);
+                }
+            }
+            case "tog:clickable" -> {
+                if (sel != null) {
+                    pushUndo();
+                    sel.clickableOverride = switch (sel.clickableOverride) {
+                        case "" -> "true";
+                        case "true" -> "false";
+                        default -> "";
+                    };
+                    dirtyOnCanvas = true;
+                    syncLiveIfNeeded(doc);
+                }
+            }
             case "scr:mode_gui" -> {
                 if (scr != null && (scr.isHud || scr.isWorldScreen)) {
                     scr.isHud = false;
@@ -10712,6 +10851,8 @@ public final class StudioGuiEditor {
         if ("ws_res".equals(field)) return scr == null ? "360x240" : (scr.worldResW + "x" + scr.worldResH);
         if ("ws_dist".equals(field)) return scr == null ? "10" : fmtNum(scr.worldDistance);
         if ("ws_spin".equals(field)) return scr == null ? "45" : fmtNum(scr.worldSpinSpeed);
+        if ("ws_click_mode".equals(field)) return scr == null ? "" : scr.worldClickMode;
+        if ("ws_click_sound".equals(field)) return scr == null ? "" : scr.worldClickSound;
         if ("scr_anim_in".equals(field)) return scr == null ? "320" : Integer.toString(scr.animInMs);
         if ("scr_anim_out".equals(field)) return scr == null ? "260" : Integer.toString(scr.animOutMs);
         if ("scr_anim_amp".equals(field)) return scr == null ? "1" : fmtNum(scr.animAmp);
@@ -10814,6 +10955,7 @@ public final class StudioGuiEditor {
             }
             case "runAction" -> n.runAction;
             case "hoverSound" -> n.hoverSound;
+            case "clickSound" -> n.clickSound;
             case "hoverRun" -> n.hoverRun;
             case "tooltip" -> n.tooltip;
             case "hotkey" -> n.hotkey;
@@ -10903,6 +11045,20 @@ public final class StudioGuiEditor {
         }
         if ("ws_spin".equals(field)) {
             if (scr != null) scr.worldSpinSpeed = (float) Math.max(-720.0, Math.min(720.0, parseDoubleSafe(raw, scr.worldSpinSpeed)));
+            return;
+        }
+        if ("ws_click_mode".equals(field)) {
+            if (scr != null) {
+                String c = raw.strip();
+                scr.worldClickMode = "auto".equalsIgnoreCase(c) ? "" : c;
+            }
+            return;
+        }
+        if ("ws_click_sound".equals(field)) {
+            if (scr != null) {
+                String c = raw.strip();
+                scr.worldClickSound = "default".equalsIgnoreCase(c) ? "" : c;
+            }
             return;
         }
         if ("scr_anim_in".equals(field)) {
@@ -11039,6 +11195,7 @@ public final class StudioGuiEditor {
                 n.isFunctionCall = !n.runAction.startsWith("/") && n.runAction.contains("(") && n.runAction.endsWith(")");
             }
             case "hoverSound" -> n.hoverSound = raw.strip();
+            case "clickSound" -> n.clickSound = "default".equalsIgnoreCase(raw.strip()) ? "" : raw.strip();
             case "hoverRun" -> {
                 n.hoverRun = raw.strip();
                 n.hoverIsFn = !n.hoverRun.startsWith("/") && n.hoverRun.contains("(") && n.hoverRun.endsWith(")");

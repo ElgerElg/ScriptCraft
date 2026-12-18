@@ -17,7 +17,6 @@ public record ParseResult(Map<ScriptEvent, List<EventHandler>> events,
                           List<RegionDefinition> regions,
                           List<LootTableDefinition> loots,
                           List<ParticleDefinition> particles,
-                          List<PropDefinition> props,
                           List<PeriodHandler> periods,
                           Map<String, FunctionDefinition> functions,
                           List<String> errors) {
@@ -35,7 +34,7 @@ public record ParseResult(Map<ScriptEvent, List<EventHandler>> events,
                        Map<String, FunctionDefinition> functions,
                        List<String> errors) {
         this(events, commands, blocks, items, entities, tabs, skins, recipes,
-                regions, loots, List.of(), List.of(), periods, functions, errors);
+                regions, loots, List.of(), periods, functions, errors);
     }
     public ParseResult(Map<ScriptEvent, List<EventHandler>> events,
                        Map<String, CommandDefinition> commands,

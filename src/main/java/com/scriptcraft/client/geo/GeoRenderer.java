@@ -314,7 +314,44 @@ public final class GeoRenderer {
             VertexConsumer glowVc = bufferSource.getBuffer(RenderType.eyes(glowTexture));
             for (GeoModelData.Bone root : model.rootBones) {
                 renderBoneRecursive(root, clip, effectiveT, vars, poseStack, glowVc,
-                        LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, a, null);
+                        LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, a, null, null);
+            }
+        }
+    }
+
+    /**
+     * Рендерит выбранное подмножество костей из .geo.json (для кадрирования частей модели и rigged-брони в attach prop).
+     * {@code stopChildren} исключает вложенные кости, которые уже привязаны к другим частям тела (например right_arm внутри body).
+     */
+    public static void renderBoneSubset(
+            GeoModelData.GeoModel model,
+            java.util.Collection<GeoModelData.Bone> targets,
+            @Nullable java.util.Set<String> stopChildrenLower,
+            @Nullable GeoModelData.AnimationClip clip,
+            float animTimeSec,
+            GeoModelData.MolangVars vars,
+            PoseStack poseStack,
+            MultiBufferSource bufferSource,
+            ResourceLocation texture,
+            @Nullable ResourceLocation glowTexture,
+            int packedLight,
+            int packedOverlay,
+            float r, float g, float b, float a
+    ) {
+        if (targets == null || targets.isEmpty()) return;
+        float effectiveT = clip != null ? clip.effectiveTime(animTimeSec) : animTimeSec;
+        vars.animTime = effectiveT;
+
+        VertexConsumer baseVc = bufferSource.getBuffer(RenderType.entityCutoutNoCull(texture));
+        for (GeoModelData.Bone root : targets) {
+            renderBoneRecursive(root, clip, effectiveT, vars, poseStack, baseVc, packedLight, packedOverlay,
+                    r, g, b, a, null, stopChildrenLower);
+        }
+        if (glowTexture != null) {
+            VertexConsumer glowVc = bufferSource.getBuffer(RenderType.eyes(glowTexture));
+            for (GeoModelData.Bone root : targets) {
+                renderBoneRecursive(root, clip, effectiveT, vars, poseStack, glowVc,
+                        LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, a, null, stopChildrenLower);
             }
         }
     }
@@ -380,6 +417,22 @@ public final class GeoRenderer {
             int overlay,
             float r, float g, float b, float a,
             @Nullable Map<String, Vector4f> outPositions
+    ) {
+        renderBoneRecursive(bone, clip, tSec, vars, pose, vc, light, overlay, r, g, b, a, outPositions, null);
+    }
+
+    private static void renderBoneRecursive(
+            GeoModelData.Bone bone,
+            @Nullable GeoModelData.AnimationClip clip,
+            float tSec,
+            GeoModelData.MolangVars vars,
+            PoseStack pose,
+            VertexConsumer vc,
+            int light,
+            int overlay,
+            float r, float g, float b, float a,
+            @Nullable Map<String, Vector4f> outPositions,
+            @Nullable java.util.Set<String> stopChildrenLower
     ) {
         pose.pushPose();
 
@@ -453,7 +506,10 @@ public final class GeoRenderer {
         }
 
         for (GeoModelData.Bone child : bone.children) {
-            renderBoneRecursive(child, clip, tSec, vars, pose, vc, light, overlay, r, g, b, a, outPositions);
+            if (stopChildrenLower != null && stopChildrenLower.contains(child.name.toLowerCase(java.util.Locale.ROOT))) {
+                continue;
+            }
+            renderBoneRecursive(child, clip, tSec, vars, pose, vc, light, overlay, r, g, b, a, outPositions, stopChildrenLower);
         }
 
         pose.popPose();

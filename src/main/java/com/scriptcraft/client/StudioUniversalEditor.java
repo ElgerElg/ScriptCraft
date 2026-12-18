@@ -1,5 +1,6 @@
 package com.scriptcraft.client;
 
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -8,6 +9,7 @@ import com.mojang.math.Axis;
 import com.scriptcraft.client.geo.GeoModelData;
 import com.scriptcraft.client.geo.GeoRenderer;
 import com.scriptcraft.client.geo.JsonModel3d;
+import com.scriptcraft.client.geo.PlayerPropLayer;
 import com.scriptcraft.hud.HudOp;
 import com.scriptcraft.lang.Messages;
 import com.scriptcraft.screen.Anchor;
@@ -18,6 +20,7 @@ import com.scriptcraft.script.parser.RecipeDefinition;
 import com.scriptcraft.script.parser.RegionDefinition;
 import com.scriptcraft.script.parser.Tokenizer;
 import com.scriptcraft.script.parser.Tokenizer.Token;
+import com.scriptcraft.script.runtime.PropManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -275,6 +278,7 @@ public final class StudioUniversalEditor {
     private static int activeListItemIdx = 0;
     private static int listPreviewScroll = 0;
     private static int listPreviewMaxScroll = 0;
+    private static final StudioScrollBar listPreviewSb = new StudioScrollBar();
     private static int activeRecipeSlot = 0;
 
     // Однопанельное окно выбора фич с раскрываемыми категориями + ★ Избранное сверху
@@ -285,6 +289,7 @@ public final class StudioUniversalEditor {
     private static boolean browserSearchFocused = false;
     private static int browserScroll = 0;
     private static int browserMaxScroll = 0;
+    private static final StudioScrollBar browserSb = new StudioScrollBar();
     private static int brX, brY, brW, brH;
     private static int brListX, brListY, brListW, brListH;
     private static final List<HitRect> browserHits = new ArrayList<>();
@@ -292,6 +297,7 @@ public final class StudioUniversalEditor {
     // Инспектор свойств + выпадающие селект-меню + автодополнение ресурсов
     private static int propScroll = 0;
     private static int propMaxScroll = 0;
+    private static final StudioScrollBar propSb = new StudioScrollBar();
     private static int propPanelX, propPanelY, propPanelW, propPanelH;
     private static final StudioTextField propField = new StudioTextField().maxLength(300);
     private static String focusedPropKey = null;
@@ -302,6 +308,7 @@ public final class StudioUniversalEditor {
     private static int selectX, selectY, selectW;
     private static int selectScroll = 0;
     private static int selectMaxScroll = 0;
+    private static final StudioScrollBar selectSb = new StudioScrollBar();
     private static final List<HitRect> selectHits = new ArrayList<>();
 
     // Выпадающая палитра NanoVG (HSV + Alpha + 10 слотов + &0-&f + HEX/RGB/+Текст) для всех не-UI редакторов
@@ -666,13 +673,18 @@ public final class StudioUniversalEditor {
     );
 
     private static final List<PropSpec> PROP_PROPS = List.of(
-            PropSpec.text("id", "ID пропа", "Prop ID", "custom_prop", "Основное", "General", "backpack_tac"),
-            PropSpec.select("bone", "Кость крепления", "Attach Bone", new String[]{"head", "body", "right_arm", "left_arm", "right_leg", "left_leg"}, "body", "Основное", "General"),
-            PropSpec.select("mode", "Тип пропа", "Prop Mode", new String[]{"model", "item"}, "item", "Основное", "General"),
+            PropSpec.text("id", "Слот (ID)", "Slot ID", "prop_1", "Основное", "General", "backpack_tac"),
+            PropSpec.text("target", "Цель (of)", "Target (of)", "player", "Основное", "General", "player / npc \"guard\""),
+            PropSpec.select("bone", "Кость / Риг", "Bone / Rig",
+                    new String[]{"all", "head", "body", "right_arm", "left_arm", "right_leg", "left_leg"},
+                    "body", "Основное", "General"),
+            PropSpec.select("mode", "Тип пропа", "Prop Mode", new String[]{"model", "item"}, "model", "Основное", "General"),
+            PropSpec.text("model", "Geo модель", "Geo Model", "", "Модель / Предмет", "Model / Item", "ns:geo/armor.geo.json"),
             PropSpec.text("item", "Предмет (item)", "Item ID", "minecraft:diamond_sword", "Модель / Предмет", "Model / Item", "minecraft:spyglass"),
-            PropSpec.text("model", "Geo/JSON модель", "Geo/JSON Model", "", "Модель / Предмет", "Model / Item", "ns:geo/backpack.geo.json"),
-            PropSpec.text("texture", "Текстура (Geo)", "Texture (Geo)", "", "Модель / Предмет", "Model / Item", "ns:textures/prop/bag.png"),
+            PropSpec.text("texture", "Текстура (Geo)", "Texture (Geo)", "", "Модель / Предмет", "Model / Item", "ns:textures/entity/armor.png"),
             PropSpec.text("animation", "Анимация (Geo)", "Animation (Geo)", "", "Модель / Предмет", "Model / Item", "idle"),
+            PropSpec.text("bones", "Кости (кадрир.)", "Bones (slice)", "", "Риг / Кадрирование", "Rig / Bone Slice", "pauldron_r,glove_r"),
+            PropSpec.text("map", "Карта костей (map)", "Rig Map (bone=limb)", "", "Риг / Кадрирование", "Rig / Bone Slice", "shoulder_r=right_arm; shoulder_l=left_arm"),
             PropSpec.text("offset", "Смещение X Y Z (px)", "Offset X Y Z (px)", "0 0 0", "Трансформация (Gizmo)", "Transform (Gizmo)", "-6 5 2"),
             PropSpec.text("rotation", "Поворот (rx ry rz)", "Rotation (rx ry rz)", "0 0 0", "Трансформация (Gizmo)", "Transform (Gizmo)", "0 90 0"),
             PropSpec.text("scale", "Масштаб", "Scale", "1.0", "Трансформация (Gizmo)", "Transform (Gizmo)", "1.0")
@@ -1057,9 +1069,7 @@ public final class StudioUniversalEditor {
                         || lower.startsWith("define loot ")
                         || lower.startsWith("define particle ")
                         || lower.startsWith("define vfx ")
-                        || lower.startsWith("define fx ")
-                        || lower.startsWith("define prop ")
-                        || lower.startsWith("define attachment ")) {
+                        || lower.startsWith("define fx ")) {
                     int end = i + 1;
                     String bodyInd = "\t";
                     boolean foundBodyInd = false;
@@ -1103,6 +1113,12 @@ public final class StudioUniversalEditor {
                     npc.namespace = currentNamespace;
                     out.add(npc);
                 }
+            } else if (lower.startsWith("attach prop ")) {
+                FeatureEntry pr = parseAttachPropLine(raw, i, currentCtx);
+                if (pr != null) {
+                    pr.namespace = currentNamespace;
+                    out.add(pr);
+                }
             }
             i++;
         }
@@ -1142,9 +1158,6 @@ public final class StudioUniversalEditor {
         } else if (lower.startsWith("define particle ") || lower.startsWith("define vfx ") || lower.startsWith("define fx ")) {
             int pfx = lower.startsWith("define particle ") ? 16 : (lower.startsWith("define vfx ") ? 11 : 10);
             kind = FeatureKind.PARTICLE; kw = "define particle"; id = unquote(noColon.substring(pfx).strip());
-        } else if (lower.startsWith("define prop ") || lower.startsWith("define attachment ")) {
-            int pfx = lower.startsWith("define prop ") ? 12 : 18;
-            kind = FeatureKind.PROP; kw = "define prop"; id = unquote(noColon.substring(pfx).strip());
         } else {
             return null;
         }
@@ -1755,6 +1768,127 @@ public final class StudioUniversalEditor {
         return fe;
     }
 
+    private static boolean isPropBoneWord(String w) {
+        if (w == null || w.isEmpty()) return false;
+        return switch (w.toLowerCase(Locale.ROOT).replace("-", "_")) {
+            case "all", "rig", "rigged", "armor", "full", "body_rig", "limbs",
+                    "head", "helmet", "hat",
+                    "body", "torso", "chest", "back", "spine",
+                    "right_arm", "rightarm", "rarm", "r_arm", "arm_r", "right_hand", "mainhand",
+                    "left_arm", "leftarm", "larm", "l_arm", "arm_l", "left_hand", "offhand",
+                    "right_leg", "rightleg", "rleg", "r_leg", "leg_r", "right_foot", "right_boot",
+                    "left_leg", "leftleg", "lleg", "l_leg", "leg_l", "left_foot", "left_boot" -> true;
+            default -> false;
+        };
+    }
+
+    private static FeatureEntry parseAttachPropLine(String raw, int lineIdx, String ctx) {
+        String clean = stripInlineComment(raw.strip());
+        List<Token> t;
+        try {
+            t = Tokenizer.tokenize(clean);
+        } catch (Exception e) {
+            return null;
+        }
+        if (t.size() < 5) return null;
+
+        FeatureEntry fe = new FeatureEntry();
+        fe.kind = FeatureKind.PROP;
+        fe.headerKeyword = "attach prop";
+        fe.contextName = ctx;
+        fe.startLine = lineIdx;
+        fe.endLine = lineIdx + 1;
+        fe.indent = leadingWhitespace(raw);
+        fe.bodyIndent = fe.indent;
+        initDefaults(fe);
+
+        fe.id = t.get(2).value();
+        fe.props.put("id", fe.id);
+
+        int idx = 3;
+        boolean itemMode = false;
+        if (idx < t.size() && !t.get(idx).quoted()) {
+            String mk = t.get(idx).value().toLowerCase(Locale.ROOT);
+            if ("item".equals(mk)) {
+                itemMode = true;
+                idx++;
+            } else if ("model".equals(mk)) {
+                idx++;
+            }
+        }
+        fe.props.put("mode", itemMode ? "item" : "model");
+        if (idx < t.size()) {
+            String mainVal = t.get(idx).value();
+            fe.props.put(itemMode ? "item" : "model", mainVal);
+            idx++;
+        }
+
+        Set<String> propOpts = Set.of(
+                "texture", "tex", "animation", "anim", "bones", "bone_filter", "parts", "slice",
+                "rigged", "auto_rig", "autorig", "map", "rig_map", "rig",
+                "to", "offset", "rotation", "rot", "scale"
+        );
+        boolean boneExplicit = false;
+        while (idx < t.size()) {
+            String w = t.get(idx).quoted() ? "" : t.get(idx).value().toLowerCase(Locale.ROOT);
+            switch (w) {
+                case "texture", "tex" -> { if (idx + 1 < t.size()) fe.props.put("texture", t.get(idx + 1).value()); idx += 2; }
+                case "animation", "anim" -> { if (idx + 1 < t.size()) fe.props.put("animation", t.get(idx + 1).value()); idx += 2; }
+                case "bones", "bone_filter", "parts", "slice" -> { if (idx + 1 < t.size()) fe.props.put("bones", t.get(idx + 1).value()); idx += 2; }
+                case "rigged", "auto_rig", "autorig" -> {
+                    fe.props.put("bone", PropManager.BONE_ALL);
+                    boneExplicit = true;
+                    idx++;
+                }
+                case "map", "rig_map", "rig" -> {
+                    if (idx + 1 < t.size()) fe.props.put("map", t.get(idx + 1).value());
+                    if (!boneExplicit) {
+                        fe.props.put("bone", PropManager.BONE_ALL);
+                        boneExplicit = true;
+                    }
+                    idx += 2;
+                }
+                case "to" -> {
+                    idx++;
+                    if (idx < t.size() && !t.get(idx).quoted() && isPropBoneWord(t.get(idx).value())) {
+                        fe.props.put("bone", PropManager.normalizeBone(t.get(idx).value()));
+                        boneExplicit = true;
+                        idx++;
+                        if (idx < t.size() && !t.get(idx).quoted() && "of".equalsIgnoreCase(t.get(idx).value())) {
+                            idx++;
+                            int start = idx;
+                            while (idx < t.size() && (t.get(idx).quoted() || !propOpts.contains(t.get(idx).value().toLowerCase(Locale.ROOT)))) {
+                                idx++;
+                            }
+                            if (idx > start) fe.props.put("target", joinTokens(t, start, idx));
+                        }
+                    } else {
+                        int start = idx;
+                        while (idx < t.size() && (t.get(idx).quoted() || !propOpts.contains(t.get(idx).value().toLowerCase(Locale.ROOT)))) {
+                            idx++;
+                        }
+                        if (idx > start) fe.props.put("target", joinTokens(t, start, idx));
+                    }
+                }
+                case "offset" -> {
+                    if (idx + 3 < t.size()) {
+                        fe.props.put("offset", t.get(idx + 1).value() + " " + t.get(idx + 2).value() + " " + t.get(idx + 3).value());
+                        idx += 4;
+                    } else idx++;
+                }
+                case "rotation", "rot" -> {
+                    if (idx + 3 < t.size()) {
+                        fe.props.put("rotation", t.get(idx + 1).value() + " " + t.get(idx + 2).value() + " " + t.get(idx + 3).value());
+                        idx += 4;
+                    } else idx++;
+                }
+                case "scale" -> { if (idx + 1 < t.size()) fe.props.put("scale", t.get(idx + 1).value()); idx += 2; }
+                default -> idx++;
+            }
+        }
+        return fe;
+    }
+
     // =========================================================================
     // 3. СЕРИАЛИЗАЦИЯ И СОЗДАНИЕ НОВЫХ ФИЧ (HEADLESS-SAFE)
     // =========================================================================
@@ -1889,12 +2023,16 @@ public final class StudioUniversalEditor {
                 fe.props.put("id", fe.id);
             }
             case PROP -> {
-                fe.headerKeyword = "define prop";
+                fe.headerKeyword = "attach prop";
                 fe.id = "prop_" + seqNum;
-                fe.indent = ""; fe.bodyIndent = ind;
-                fe.contextName = "define";
+                fe.indent = ind; fe.bodyIndent = ind;
+                fe.contextName = "command /prop_" + seqNum;
                 initDefaults(fe);
                 fe.props.put("id", fe.id);
+                fe.props.put("target", "player");
+                fe.props.put("mode", "item");
+                fe.props.put("item", "minecraft:diamond_sword");
+                fe.props.put("bone", "body");
             }
             default -> {
             }
@@ -2003,30 +2141,52 @@ public final class StudioUniversalEditor {
     }
 
     private static List<String> serializeProp(FeatureEntry fe) {
-        List<String> lines = new ArrayList<>();
-        String id = sanitizeDefineId(fe.props.getOrDefault("id", fe.id), "prop_1");
+        String slot = sanitizeId(fe.props.getOrDefault("id", fe.id), "prop_1");
         String ind = fe.indent == null ? "" : fe.indent;
-        String bInd = (fe.bodyIndent == null || fe.bodyIndent.isEmpty()) ? "\t" : fe.bodyIndent;
-        lines.add(ind + "define prop " + id + ":");
-        lines.add(bInd + "bone: " + fe.props.getOrDefault("bone", "body"));
-        String mode = fe.props.getOrDefault("mode", "item").toLowerCase(Locale.ROOT);
-        lines.add(bInd + "mode: " + mode);
+        String mode = fe.props.getOrDefault("mode", "model").strip().toLowerCase(Locale.ROOT);
+        String bone = PropManager.normalizeBone(fe.props.getOrDefault("bone", "body"));
+        String target = trimOrEmpty(fe.props.get("target"));
+        if (target.isEmpty()) target = "player";
+
+        StringBuilder sb = new StringBuilder();
+        sb.append(ind).append("attach prop ").append(quote(slot));
         if ("item".equals(mode)) {
-            lines.add(bInd + "item: " + quote(fe.props.getOrDefault("item", "minecraft:diamond_sword")));
+            String item = trimOrEmpty(fe.props.get("item"));
+            if (item.isEmpty()) item = "minecraft:diamond_sword";
+            sb.append(" item ").append(quote(item));
+            String itemBone = PropManager.BONE_ALL.equals(bone) ? "body" : bone;
+            sb.append(" to ").append(itemBone).append(" of ").append(target);
         } else {
-            lines.add(bInd + "model: " + quote(fe.props.getOrDefault("model", "")));
+            String model = trimOrEmpty(fe.props.get("model"));
+            sb.append(" model ").append(quote(model));
             String tex = trimOrEmpty(fe.props.get("texture"));
-            if (!tex.isEmpty()) lines.add(bInd + "texture: " + quote(tex));
+            if (!tex.isEmpty()) sb.append(" texture ").append(quote(tex));
             String anim = trimOrEmpty(fe.props.get("animation"));
-            if (!anim.isEmpty()) lines.add(bInd + "animation: " + quote(anim));
+            if (!anim.isEmpty()) sb.append(" animation ").append(quote(anim));
+            String bones = trimOrEmpty(fe.props.get("bones"));
+            if (!bones.isEmpty()) sb.append(" bones ").append(quote(bones));
+            if (PropManager.BONE_ALL.equals(bone)) {
+                sb.append(" rigged");
+                String map = trimOrEmpty(fe.props.get("map"));
+                if (!map.isEmpty()) sb.append(" map ").append(quote(map));
+                sb.append(" to ").append(target);
+            } else {
+                sb.append(" to ").append(bone).append(" of ").append(target);
+            }
         }
         String off = trimOrEmpty(fe.props.get("offset"));
-        if (!off.isEmpty() && !"0 0 0".equals(off)) lines.add(bInd + "offset: " + off);
+        if (!off.isEmpty() && !"0 0 0".equals(off) && !"0.00 0.00 0.00".equals(off)) {
+            sb.append(" offset ").append(off);
+        }
         String rot = trimOrEmpty(fe.props.get("rotation"));
-        if (!rot.isEmpty() && !"0 0 0".equals(rot)) lines.add(bInd + "rotation: " + rot);
+        if (!rot.isEmpty() && !"0 0 0".equals(rot) && !"0.00 0.00 0.00".equals(rot)) {
+            sb.append(" rotation ").append(rot);
+        }
         String sc = trimOrEmpty(fe.props.get("scale"));
-        if (!sc.isEmpty() && Math.abs(parseFloatSafe(sc, 1f) - 1f) > 0.001f) lines.add(bInd + "scale: " + sc);
-        return lines;
+        if (!sc.isEmpty() && Math.abs(parseFloatSafe(sc, 1f) - 1f) > 0.001f) {
+            sb.append(" scale ").append(sc);
+        }
+        return List.of(sb.toString());
     }
 
     private static List<String> serializeRecipe(FeatureEntry fe) {
@@ -2478,8 +2638,9 @@ public final class StudioUniversalEditor {
             String prefix = doc.lines.isEmpty() || doc.lines.get(doc.lines.size() - 1).isBlank() ? "" : "\n\n";
             String blockText;
             int headerOffset = 0;
-            if (cur.kind == FeatureKind.WAYPOINT || cur.kind == FeatureKind.NPC) {
-                String cmdName = (cur.kind == FeatureKind.WAYPOINT ? "/wp_" : "/npc_") + sanitizeCommandSlug(cur.id);
+            if (cur.kind == FeatureKind.WAYPOINT || cur.kind == FeatureKind.NPC || cur.kind == FeatureKind.PROP) {
+                String pfx = cur.kind == FeatureKind.WAYPOINT ? "/wp_" : (cur.kind == FeatureKind.NPC ? "/npc_" : "/prop_");
+                String cmdName = pfx + sanitizeCommandSlug(cur.id);
                 blockText = prefix + "command " + cmdName + ":\n" + joined + "\n";
                 headerOffset = 1;
             } else {
@@ -3981,7 +4142,7 @@ public final class StudioUniversalEditor {
         int totalH = (cy + listPreviewScroll) - listY + 4;
         listPreviewMaxScroll = Math.max(0, totalH - listH);
         listPreviewScroll = Math.max(0, Math.min(listPreviewScroll, listPreviewMaxScroll));
-        drawScrollbar(g, x + w - 7, listY, listH, listPreviewScroll, listPreviewMaxScroll, listH);
+        listPreviewSb.draw(g, x + w - 7, listY, 4, listH, listPreviewScroll, listPreviewMaxScroll, listH, mx, my);
 
         String tip = tr("Выберите карточку дропа — справа редактируйте предмет, вес и шанс",
                 "Click a drop card — edit item, weight & chance on the right");
@@ -4679,7 +4840,7 @@ public final class StudioUniversalEditor {
         int totalContentH = (cy + scrollPx) - viewY + 8;
         propMaxScroll = Math.max(0, totalContentH - viewH);
         propScroll = Math.max(0, Math.min(propScroll, propMaxScroll));
-        drawScrollbar(g, x + w - 7, viewY, viewH, Math.round(propScrollVis), propMaxScroll, viewH);
+        propSb.draw(g, x + w - 7, viewY, 4, viewH, Math.round(propScrollVis), propMaxScroll, viewH, mx, my);
     }
 
     private static void renderSelectPopup(GuiGraphics g, Font font, FeatureEntry fe, int mx, int my) {
@@ -4720,7 +4881,7 @@ public final class StudioUniversalEditor {
             selectHits.add(new HitRect(dx + 2, iy, dw - 4, 15, "pick_sel:" + opt, null));
         }
         if (selectMaxScroll > 0) {
-            drawScrollbar(g, dx + dw - 4, dy + 3, dh - 6, selectScroll, selectMaxScroll, vis);
+            selectSb.draw(g, dx + dw - 6, dy + 3, 4, dh - 6, selectScroll, selectMaxScroll, vis, mx, my);
         }
     }
 
@@ -5113,14 +5274,84 @@ public final class StudioUniversalEditor {
         // 1. Клипы из активного .animation.json для полей имён анимаций!
         if (key.equals("idle_animation") || key.equals("walk_animation") || key.equals("attack_animation")
                 || key.equals("death_animation") || key.equals("spawn_animation")
-                || key.equals("hold_geo_animation") || key.equals("release_geo_animation")) {
-            GeoModelData.AnimationFile af = resolveEntityOrItemAnims(fe.props.get("animation"), fe.props.get("model"));
+                || key.equals("hold_geo_animation") || key.equals("release_geo_animation")
+                || (fe.kind == FeatureKind.PROP && key.equals("animation"))) {
+            String mSpec = qualifyWithNamespace(trimOrEmpty(fe.props.get("model")), fe.namespace);
+            GeoModelData.AnimationFile af = resolveEntityOrItemAnims(
+                    fe.kind == FeatureKind.PROP ? "" : fe.props.get("animation"), mSpec);
             if (af != null) {
                 for (String clip : af.clips().keySet()) {
                     if (q.isEmpty() || clip.toLowerCase(Locale.ROOT).contains(q)) {
                         out.add(new ClientResourceCatalog.Entry(clip, "clip", ClientResourceCatalog.Kind.GEO_ANIM_FILE));
                         if (out.size() >= 8) break;
                     }
+                }
+            }
+            if (!out.isEmpty() || fe.kind != FeatureKind.PROP) {
+                acItems = out;
+                acSelectedIdx = 0;
+                return;
+            }
+        }
+
+        // 1b. Кости и карта риггинга .geo.json в редакторе 3D Prop Gizmo
+        if (fe.kind == FeatureKind.PROP && ("bones".equals(key) || "map".equals(key))) {
+            String mSpec = qualifyWithNamespace(trimOrEmpty(fe.props.get("model")), fe.namespace);
+            GeoModelData.GeoModel gm = mSpec.isEmpty() ? null : GeoRenderer.resolveModel(mSpec);
+            if (gm != null) {
+                String rawVal = value == null ? "" : value;
+                if ("bones".equals(key)) {
+                    int sep = Math.max(rawVal.lastIndexOf(','), rawVal.lastIndexOf(';'));
+                    String pfx = sep >= 0 ? rawVal.substring(0, sep + 1) : "";
+                    String curTok = (sep >= 0 ? rawVal.substring(sep + 1) : rawVal).strip().toLowerCase(Locale.ROOT);
+                    for (String bName : gm.bonesByName.keySet()) {
+                        if (curTok.isEmpty() || bName.toLowerCase(Locale.ROOT).contains(curTok)) {
+                            out.add(new ClientResourceCatalog.Entry(pfx + bName, "bone", ClientResourceCatalog.Kind.ALL));
+                            if (out.size() >= 8) break;
+                        }
+                    }
+                } else {
+                    int sep = rawVal.lastIndexOf(';');
+                    String pfx = sep >= 0 ? (rawVal.substring(0, sep + 1) + " ") : "";
+                    String curTok = (sep >= 0 ? rawVal.substring(sep + 1) : rawVal).strip().toLowerCase(Locale.ROOT);
+                    int eq = curTok.indexOf('=');
+                    if (eq > 0) {
+                        String bPart = curTok.substring(0, eq).strip();
+                        String lPart = curTok.substring(eq + 1).strip();
+                        for (String limb : new String[]{"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "off"}) {
+                            if (lPart.isEmpty() || limb.contains(lPart)) {
+                                out.add(new ClientResourceCatalog.Entry(pfx + bPart + "=" + limb, "limb", ClientResourceCatalog.Kind.ALL));
+                            }
+                        }
+                    } else {
+                        for (String bName : gm.bonesByName.keySet()) {
+                            if (curTok.isEmpty() || bName.toLowerCase(Locale.ROOT).contains(curTok)) {
+                                String autoLimb = PropManager.autoMapGeoBoneToLimb(bName);
+                                out.add(new ClientResourceCatalog.Entry(pfx + bName + "=" + autoLimb, autoLimb, ClientResourceCatalog.Kind.ALL));
+                                if (out.size() >= 8) break;
+                            }
+                        }
+                    }
+                }
+            }
+            acItems = out;
+            acSelectedIdx = 0;
+            return;
+        }
+        if (fe.kind == FeatureKind.PROP && "target".equals(key)) {
+            for (String p : new String[]{"player", "npc \"guard\"", "victim", "attacker", "all players"}) {
+                if (q.isEmpty() || p.toLowerCase(Locale.ROOT).contains(q)) {
+                    out.add(new ClientResourceCatalog.Entry(p, "target", ClientResourceCatalog.Kind.ALL));
+                }
+            }
+            acItems = out;
+            acSelectedIdx = 0;
+            return;
+        }
+        if (fe.kind == FeatureKind.PARTICLE && "bone".equals(key)) {
+            for (String p : new String[]{"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "feet"}) {
+                if (q.isEmpty() || p.contains(q)) {
+                    out.add(new ClientResourceCatalog.Entry(p, "bone", ClientResourceCatalog.Kind.ALL));
                 }
             }
             acItems = out;
@@ -5189,12 +5420,12 @@ public final class StudioUniversalEditor {
         ClientResourceCatalog.Kind kind = switch (key) {
             case "model" -> ClientResourceCatalog.Kind.MODEL_FILE;
             case "animation" -> ClientResourceCatalog.Kind.GEO_ANIM_FILE;
-            case "texture" -> ClientResourceCatalog.Kind.TEXTURE;
+            case "texture", "sprite" -> ClientResourceCatalog.Kind.TEXTURE;
             case "skin", "glow", "cape", "layer" -> ClientResourceCatalog.Kind.SKIN_SOURCE;
             case "font" -> ClientResourceCatalog.Kind.FONT;
             case "icon" -> ClientResourceCatalog.Kind.WAYPOINT_ICON;
             case "music" -> ClientResourceCatalog.Kind.SOUND;
-            case "return_item", "result", "e_item",
+            case "item", "return_item", "result", "e_item",
                     "slot_0", "slot_1", "slot_2", "slot_3", "slot_4", "slot_5", "slot_6", "slot_7", "slot_8" -> ClientResourceCatalog.Kind.ITEM;
             case "spawn_entity" -> ClientResourceCatalog.Kind.GEO_OR_ENTITY;
             case "hold_player_animation", "release_player_animation" -> ClientResourceCatalog.Kind.ANIMATION;
@@ -5369,7 +5600,7 @@ public final class StudioUniversalEditor {
         int totalH = (cy + brScrollPx) - vy + 6;
         browserMaxScroll = Math.max(0, totalH - vh);
         browserScroll = Math.max(0, Math.min(browserScroll, browserMaxScroll));
-        drawScrollbar(g, brListX + brListW - 6, vy, vh, Math.round(browserScrollVis), browserMaxScroll, vh);
+        browserSb.draw(g, brListX + brListW - 7, vy, 4, vh, Math.round(browserScrollVis), browserMaxScroll, vh, mx, my);
     }
 
     // =========================================================================
@@ -5383,6 +5614,9 @@ public final class StudioUniversalEditor {
             if (mx < brX || mx >= brX + brW || my < brY || my >= brY + brH) {
                 browserOpen = false;
                 browserSearchFocused = false;
+                return true;
+            }
+            if (browserSb.mouseClicked(mx, my, button, browserScroll, v -> { browserScroll = v; browserScrollVis = v; })) {
                 return true;
             }
             for (int i = browserHits.size() - 1; i >= 0; i--) {
@@ -5442,6 +5676,9 @@ public final class StudioUniversalEditor {
 
         // 1. Клик в открытое выпадающее Select-меню
         if (selectPopupKey != null) {
+            if (selectSb.mouseClicked(mx, my, button, selectScroll, v -> selectScroll = v)) {
+                return true;
+            }
             for (int i = selectHits.size() - 1; i >= 0; i--) {
                 HitRect h = selectHits.get(i);
                 if (h.contains(mx, my) && h.id.startsWith("pick_sel:") && cur != null) {
@@ -5468,6 +5705,14 @@ public final class StudioUniversalEditor {
                     }
                 }
             }
+        }
+
+        // 2b. Слайдеры прокрутки инспектора и списка лута
+        if (propSb.mouseClicked(mx, my, button, propScroll, v -> { propScroll = v; propScrollVis = v; })) {
+            return true;
+        }
+        if (listPreviewSb.mouseClicked(mx, my, button, listPreviewScroll, v -> listPreviewScroll = v)) {
+            return true;
         }
 
         // 3. Клик по текстовому полю инспектора
@@ -5541,6 +5786,26 @@ public final class StudioUniversalEditor {
                 case "gizmo:move" -> { gizmoMode = 0; return true; }
                 case "gizmo:rotate" -> { gizmoMode = 1; return true; }
                 case "gizmo:scale" -> { gizmoMode = 2; return true; }
+                case "gizmo:toggle_all" -> { propShowAll = !propShowAll; return true; }
+                case "gizmo:toggle_walk" -> { propWalkPreview = !propWalkPreview; return true; }
+                case "gizmo:autorig" -> {
+                    if (cur != null && cur.kind == FeatureKind.PROP) {
+                        pushNonUiUndo(cur);
+                        cur.props.put("bone", PropManager.BONE_ALL);
+                        cur.props.put("mode", "model");
+                        cur.props.put("map", "");
+                        nonUiDirty = true;
+                    }
+                    return true;
+                }
+                case "gizmo:slice_clear" -> {
+                    if (cur != null && cur.kind == FeatureKind.PROP) {
+                        pushNonUiUndo(cur);
+                        cur.props.put("bones", "");
+                        nonUiDirty = true;
+                    }
+                    return true;
+                }
                 case "gizmo:reset" -> {
                     if (cur != null && cur.kind == FeatureKind.PROP) {
                         pushNonUiUndo(cur);
@@ -5628,7 +5893,45 @@ public final class StudioUniversalEditor {
                 default -> {
                     if (id.startsWith("gizmo:bone:") && cur != null && cur.kind == FeatureKind.PROP) {
                         pushNonUiUndo(cur);
-                        cur.props.put("bone", id.substring("gizmo:bone:".length()));
+                        String chosenBone = id.substring("gizmo:bone:".length());
+                        cur.props.put("bone", chosenBone);
+                        if (PropManager.BONE_ALL.equals(chosenBone) && !"model".equalsIgnoreCase(cur.props.get("mode"))) {
+                            cur.props.put("mode", "model");
+                        }
+                        nonUiDirty = true;
+                        return true;
+                    }
+                    if (id.startsWith("gizmo:bpage:")) {
+                        int delta = parseIntSafe(id.substring("gizmo:bpage:".length()), 0);
+                        propBoneChipPage = Math.max(0, propBoneChipPage + delta);
+                        return true;
+                    }
+                    if (id.startsWith("gizmo:slice_toggle:") && cur != null && cur.kind == FeatureKind.PROP) {
+                        String boneName = id.substring("gizmo:slice_toggle:".length());
+                        pushNonUiUndo(cur);
+                        Set<String> curBones = new LinkedHashSet<>(PropManager.parseBoneFilter(cur.props.get("bones")));
+                        String lowerB = boneName.toLowerCase(Locale.ROOT);
+                        if (!curBones.remove(lowerB)) curBones.add(lowerB);
+                        cur.props.put("bones", String.join(",", curBones));
+                        nonUiDirty = true;
+                        return true;
+                    }
+                    if (id.startsWith("gizmo:rig_cycle:") && cur != null && cur.kind == FeatureKind.PROP) {
+                        String boneName = id.substring("gizmo:rig_cycle:".length());
+                        String lowerB = boneName.toLowerCase(Locale.ROOT);
+                        String mSpec = qualifyWithNamespace(trimOrEmpty(cur.props.get("model")), cur.namespace);
+                        GeoModelData.GeoModel gm = mSpec.isEmpty() ? null : GeoRenderer.resolveModel(mSpec);
+                        Map<String, String> eff = gm != null ? PlayerPropLayer.resolveBoneLimbMap(gm, cur.props.get("map")) : Map.of();
+                        String curLimb = eff.getOrDefault(lowerB, PropManager.autoMapGeoBoneToLimb(boneName));
+                        String[] cycle = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "off"};
+                        int nextIdx = 0;
+                        for (int ci = 0; ci < cycle.length; ci++) {
+                            if (cycle[ci].equals(curLimb)) { nextIdx = (ci + 1) % cycle.length; break; }
+                        }
+                        pushNonUiUndo(cur);
+                        Map<String, String> rigMap = PropManager.parseRigMap(cur.props.get("map"));
+                        rigMap.put(lowerB, cycle[nextIdx]);
+                        cur.props.put("map", PropManager.encodeRigMap(rigMap));
                         nonUiDirty = true;
                         return true;
                     }
@@ -5729,10 +6032,13 @@ public final class StudioUniversalEditor {
         }
 
         // 5b. Перетаскивание осей 3D Prop Gizmo (X / Y / Z)
-        if (cur != null && cur.kind == FeatureKind.PROP && button == 0) {
+        if (cur != null && cur.kind == FeatureKind.PROP && button == 0 && propGizmoCap.valid) {
             for (int ax = 0; ax < 3; ax++) {
                 float dx = mx - gizmoTipX[ax], dy = my - gizmoTipY[ax];
-                if (dx * dx + dy * dy <= 144f) {
+                boolean hitTip = dx * dx + dy * dy <= 169f;
+                // Также разрешаем хват за сам стержень стрелки!
+                boolean hitShaft = distToSegmentSq(mx, my, propGizmoCap.originX, propGizmoCap.originY, gizmoTipX[ax], gizmoTipY[ax]) <= 36f;
+                if (hitTip || hitShaft) {
                     pushNonUiUndo(cur);
                     gizmoDragAxis = ax;
                     pvLastMx = mx;
@@ -5760,11 +6066,23 @@ public final class StudioUniversalEditor {
 
     public static boolean mouseDragged(Font font, int mx, int my, int button) {
         if (browserOpen) {
+            if (browserSb.mouseDragged(my, v -> { browserScroll = v; browserScrollVis = v; })) {
+                return true;
+            }
             return browserSearchFocused && browserSearchField.mouseDragged(font, mx);
         }
         FeatureEntry cur = activeFeature();
         if (cur != null && cur.kind.uiBacked) {
             return StudioGuiEditor.mouseDragged(font, mx, my, button);
+        }
+        if (selectSb.mouseDragged(my, v -> selectScroll = v)) {
+            return true;
+        }
+        if (propSb.mouseDragged(my, v -> { propScroll = v; propScrollVis = v; })) {
+            return true;
+        }
+        if (listPreviewSb.mouseDragged(my, v -> listPreviewScroll = v)) {
+            return true;
         }
         if (colorPickerOpen && cpDragMode != 0) {
             updateColorPickerDrag(cur, mx, my);
@@ -5777,20 +6095,21 @@ public final class StudioUniversalEditor {
         if (gizmoDragAxis >= 0 && cur != null && cur.kind == FeatureKind.PROP) {
             float dx = mx - pvLastMx, dy = my - pvLastMy;
             pvLastMx = mx; pvLastMy = my;
-            float proj = (gizmoDirX[gizmoDragAxis] * dx + gizmoDirY[gizmoDragAxis] * dy) * 0.01f;
+            float projPx = gizmoDirX[gizmoDragAxis] * dx + gizmoDirY[gizmoDragAxis] * dy;
             boolean fine = Screen.hasShiftDown();
             if (gizmoMode == 0) {
                 float[] off = parseVec3Float(cur.props.get("offset"), 0, 0, 0);
-                // X в PlayerPropLayer инвертирован (-ox/16), поэтому экранное направление по X соответствует +px
-                float step = proj * (fine ? 3.5f : 18.0f);
-                off[gizmoDragAxis] = Mth.clamp(off[gizmoDragAxis] + step, -48f, 48f);
+                float pxPerBlock = propGizmoCap.valid ? Math.max(14f, propGizmoCap.pxPerBlock[gizmoDragAxis]) : 48f;
+                float deltaPx = (projPx / pxPerBlock) * 16.0f * (fine ? 0.25f : 1.0f);
+                off[gizmoDragAxis] = Math.round(Mth.clamp(off[gizmoDragAxis] + deltaPx, -64f, 64f) * 20f) / 20f;
                 cur.props.put("offset", fmtVec3(off));
             } else if (gizmoMode == 1) {
                 float[] rot = parseVec3Float(cur.props.get("rotation"), 0, 0, 0);
-                rot[gizmoDragAxis] = Math.round(((rot[gizmoDragAxis] + (dx - dy) * (fine ? 0.25f : 0.9f)) % 360f) * 10f) / 10f;
+                float degStep = (dx - dy) * (fine ? 0.25f : 1.0f);
+                rot[gizmoDragAxis] = Math.round(((rot[gizmoDragAxis] + degStep) % 360f) * 10f) / 10f;
                 cur.props.put("rotation", fmtVec3(rot));
             } else {
-                float sc = Mth.clamp(parseFloatSafe(cur.props.get("scale"), 1f) + (dx - dy) * (fine ? 0.002f : 0.01f), 0.1f, 5f);
+                float sc = Mth.clamp(parseFloatSafe(cur.props.get("scale"), 1f) + projPx * (fine ? 0.002f : 0.008f), 0.1f, 5f);
                 cur.props.put("scale", String.format(Locale.ROOT, "%.2f", sc));
             }
             nonUiDirty = true;
@@ -5821,6 +6140,10 @@ public final class StudioUniversalEditor {
     }
 
     public static boolean mouseReleased(ScriptDocument doc) {
+        propSb.mouseReleased();
+        browserSb.mouseReleased();
+        listPreviewSb.mouseReleased();
+        selectSb.mouseReleased();
         if (browserOpen) {
             browserSearchField.mouseReleased();
             return true;
@@ -5986,6 +6309,10 @@ public final class StudioUniversalEditor {
     private static int gizmoDragAxis = -1;
     private static final float[] gizmoTipX = new float[3], gizmoTipY = new float[3];
     private static final float[] gizmoDirX = new float[3], gizmoDirY = new float[3];
+    private static final PlayerPropLayer.StudioGizmoCapture propGizmoCap = new PlayerPropLayer.StudioGizmoCapture();
+    private static boolean propShowAll = true;
+    private static boolean propWalkPreview = false;
+    private static int propBoneChipPage = 0;
 
     private static void fxSpawnBurst(FeatureEntry fe) {
         int cnt = Math.max(1, Math.min(80, parseIntSafe(fe.props.get("count"), 16)));
@@ -6093,9 +6420,21 @@ public final class StudioUniversalEditor {
         float s2 = Math.max(0f, parseFloatSafe(fe.props.get("size_end"), 0.05f));
         float cx = x + w * 0.5f + pvPanX, cy = y + h * 0.54f + pvPanY;
         float sc = Math.min(w, h) * 0.34f * pvZoom;
-        ResourceLocation spriteTex = com.scriptcraft.client.ClientParticleSystem.resolveSprite(trimOrEmpty(fe.props.get("sprite")));
+        String rawSprite = trimOrEmpty(fe.props.get("sprite"));
+        ResourceLocation spriteTex = rawSprite.isEmpty() ? null
+                : com.scriptcraft.client.ClientParticleSystem.resolveSpriteStrict(rawSprite, fe.namespace);
+        boolean fxGlow = !"false".equalsIgnoreCase(fe.props.get("glow"));
 
-        // Полоска градиента color_start -> color_end в углу тулбара
+        // Полоска градиента color_start -> color_end + миниатюра загруженного PNG-спрайта
+        if (spriteTex != null) {
+            int tx = x + w - 122, ty = by + 1;
+            NanoVgEngine.nvgFillRoundedSolid(g, tx - 1, ty - 1, 16, 16, 3f, 0xFF0E1522);
+            NanoVgEngine.nvgStrokeRoundedRect(g, tx - 1, ty - 1, 16, 16, 3f, 0.8f, 0xFF475569, 0xFF475569);
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            g.blit(spriteTex, tx, ty, 14, 14, 0f, 0f, 16, 16, 16, 16);
+        }
         NanoVgEngine.nvgFillRoundedGradient(g, x + w - 102, by + 4, 56, 8, 3f, c1 | 0xFF000000, c2 | 0xFF000000, true);
         NanoVgEngine.nvgStrokeRoundedRect(g, x + w - 102, by + 4, 56, 8, 3f, 0.7f, 0xFF475569, 0xFF475569);
 
@@ -6127,55 +6466,128 @@ public final class StudioUniversalEditor {
             int argb = (al << 24) | (r << 16) | (gr << 8) | b;
             if (al > 4) {
                 if (spriteTex != null) {
-                    int isz = Math.max(4, Math.round(sz));
+                    int isz = Math.max(6, Math.round(sz * 1.15f));
                     RenderSystem.enableBlend();
+                    if (fxGlow) {
+                        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+                    } else {
+                        RenderSystem.defaultBlendFunc();
+                    }
                     RenderSystem.setShaderColor(r / 255f, gr / 255f, b / 255f, al / 255f);
                     g.blit(spriteTex, Math.round(sp[0] - isz * 0.5f), Math.round(sp[1] - isz * 0.5f), isz, isz, 0f, 0f, 16, 16, 16, 16);
                     RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                    RenderSystem.defaultBlendFunc();
                 } else {
                     NanoVgEngine.nvgFillRoundedSolid(g, sp[0] - sz * 0.5f, sp[1] - sz * 0.5f, sz, sz, sz * 0.48f, argb);
                 }
             }
         }
         g.disableScissor();
-        String sprNote = spriteTex != null ? (" · " + shortTail(fe.props.get("sprite"), 16)) : "";
-        g.drawString(font, "FX · spawn vfx \"" + fe.id + "\" · " + fxDots.size() + " pts" + sprNote, x + 8, y + h - 12, MUTED, false);
+        String sprNote;
+        if (spriteTex != null) {
+            sprNote = " · PNG: " + shortTail(rawSprite, 16);
+        } else if (!rawSprite.isEmpty()) {
+            sprNote = tr(" · ⚠ PNG не найден", " · ⚠ PNG not found");
+        } else {
+            sprNote = "";
+        }
+        g.drawString(font, trimWidth(font, "FX · spawn vfx \"" + fe.id + "\" · " + fxDots.size() + " pts" + sprNote, w - 12),
+                x + 8, y + h - 12, !rawSprite.isEmpty() && spriteTex == null ? 0xFFF59E0B : MUTED, false);
+    }
+
+    private static PlayerPropLayer.ClientProp buildClientPropFromFeature(FeatureEntry fe) {
+        String mode = fe.props.getOrDefault("mode", "model").strip().toLowerCase(Locale.ROOT);
+        boolean itemMode = "item".equals(mode);
+        String bone = PropManager.normalizeBone(fe.props.get("bone"));
+        if (itemMode && PropManager.BONE_ALL.equals(bone)) bone = "body";
+        String mainRef = itemMode
+                ? trimOrEmpty(fe.props.get("item"))
+                : qualifyWithNamespace(trimOrEmpty(fe.props.get("model")), fe.namespace);
+        String texRaw = trimOrEmpty(fe.props.get("texture"));
+        String texRef = texRaw.isEmpty() ? "" : qualifyWithNamespace(texRaw, fe.namespace);
+        String animRef = trimOrEmpty(fe.props.get("animation"));
+        float[] off = parseVec3Float(fe.props.get("offset"), 0, 0, 0);
+        float[] rot = parseVec3Float(fe.props.get("rotation"), 0, 0, 0);
+        float pSc = Mth.clamp(parseFloatSafe(fe.props.get("scale"), 1f), 0.1f, 5f);
+        return new PlayerPropLayer.ClientProp(
+                fe.id, bone, itemMode, mainRef, texRef, animRef,
+                off[0], off[1], off[2], rot[0], rot[1], rot[2], pSc,
+                trimOrEmpty(fe.props.get("bones")), trimOrEmpty(fe.props.get("map")));
     }
 
     private static void renderRealPropPreview(GuiGraphics g, Font font, FeatureEntry fe,
                                               int x, int y, int w, int h, int mx, int my) {
         int bx = x + 6, by = y + 4;
-        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 34, 16, tr("Двиг", "Move"), "gizmo:move", tr("Смещение (X/Y/Z, Shift — точно)", "Move offset (Shift = fine)"), gizmoMode == 0, ACCENT) + 2;
-        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 34, 16, tr("Вращ", "Rot"), "gizmo:rotate", tr("Поворот (RX/RY/RZ)", "Rotate"), gizmoMode == 1, GOLD) + 2;
-        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 34, 16, tr("Разм", "Scl"), "gizmo:scale", tr("Масштаб", "Scale"), gizmoMode == 2, GREEN) + 2;
-        addBtn(g, font, nonUiHits, mx, my, bx, by, 34, 16, tr("Сброс", "Zero"), "gizmo:reset", tr("Обнулить трансформацию", "Reset transform"), false, RED);
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 32, 16, tr("Двиг", "Move"), "gizmo:move", tr("Смещение (X/Y/Z, Shift — точно)", "Move offset (Shift = fine)"), gizmoMode == 0, ACCENT) + 2;
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 32, 16, tr("Вращ", "Rot"), "gizmo:rotate", tr("Поворот (RX/RY/RZ)", "Rotate"), gizmoMode == 1, GOLD) + 2;
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 32, 16, tr("Разм", "Scl"), "gizmo:scale", tr("Масштаб", "Scale"), gizmoMode == 2, GREEN) + 2;
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 32, 16, tr("Сбр.", "Zero"), "gizmo:reset", tr("Обнулить offset/rot/scale", "Reset transform"), false, RED) + 3;
+        String allLbl = tr("Все", "All");
+        int allW = font.width(allLbl) + 8;
+        if (bx + allW < x + w - 58) {
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, allW, 16, allLbl, "gizmo:toggle_all",
+                    tr("Показать все пропы этого скрипта сразу", "Preview all attach props in this script together"), propShowAll, 0xFFF472B6) + 2;
+        }
+        String walkLbl = tr("Шаг", "Walk");
+        int walkW = font.width(walkLbl) + 8;
+        if (bx + walkW < x + w - 24) {
+            addBtn(g, font, nonUiHits, mx, my, bx, by, walkW, 16, walkLbl, "gizmo:toggle_walk",
+                    tr("Анимация ходьбы (проверка плеч и рук)", "Walk cycle preview (test shoulder/limb rigging)"), propWalkPreview, ACCENT);
+        }
         addBtn(g, font, nonUiHits, mx, my, x + w - 22, by, 16, 16, "", "pv:reset", tr("Сброс камеры", "Reset camera"), false, 0);
         StudioIcons.drawRestore(g, x + w - 14.0f, by + 8.0f, 10.0f, TEXT);
 
-        String bone = com.scriptcraft.script.runtime.PropManager.normalizeBone(fe.props.get("bone"));
+        String bone = PropManager.normalizeBone(fe.props.get("bone"));
+        boolean isRigged = PropManager.BONE_ALL.equals(bone);
         String[][] quickBones = {
+                {"all", tr("Риг(Все)", "Rig(All)")},
                 {"head", tr("Гол", "Head")}, {"body", tr("Торс", "Body")},
                 {"right_arm", tr("Пр.Р", "R.Arm")}, {"left_arm", tr("Лв.Р", "L.Arm")},
                 {"right_leg", tr("Пр.Н", "R.Leg")}, {"left_leg", tr("Лв.Н", "L.Leg")}
         };
         int bpx = x + 6, bpy = y + 22;
         for (String[] qb : quickBones) {
-            int bw = font.width(qb[1]) + 8;
+            int bw = font.width(qb[1]) + 7;
             if (bpx + bw > x + w - 6) break;
-            bpx = addBtn(g, font, nonUiHits, mx, my, bpx, bpy, bw, 14, qb[1], "gizmo:bone:" + qb[0], qb[0], bone.equals(qb[0]), ACCENT) + 2;
+            int ac = "all".equals(qb[0]) ? GOLD : ACCENT;
+            bpx = addBtn(g, font, nonUiHits, mx, my, bpx, bpy, bw, 14, qb[1], "gizmo:bone:" + qb[0],
+                    "all".equals(qb[0])
+                            ? tr("Риггинг одной модели на все части тела (руки/плечи/шлем/ноги)", "Rig single .geo.json across all 6 player limbs")
+                            : qb[0],
+                    bone.equals(qb[0]), ac) + 2;
         }
 
-        // Реальная 3D-модель игрока через GuiEntityRenderer
+        // Проверяем, загружена ли .geo.json модель, чтобы показать панель кадрирования/риггинга костей снизу
+        String mode = fe.props.getOrDefault("mode", "model").strip().toLowerCase(Locale.ROOT);
+        String mSpec = "model".equals(mode) ? qualifyWithNamespace(trimOrEmpty(fe.props.get("model")), fe.namespace) : "";
+        GeoModelData.GeoModel geoM = mSpec.isEmpty() ? null : GeoRenderer.resolveModel(mSpec);
+        int boneBarH = (geoM != null && !geoM.bonesByName.isEmpty()) ? 24 : 0;
+
+        // Реальная 3D-модель игрока + РЕАЛЬНЫЙ PlayerPropLayer (1-в-1 с игрой, все модели/предметы/риги!)
         Minecraft mc = Minecraft.getInstance();
         String skin = (mc != null && mc.player != null) ? mc.player.getGameProfile().getName() : "Steve";
         int vpY = y + 38;
-        int entW = Math.max(48, w - 16), entH = Math.max(64, h - 54);
+        int vpBottom = y + h - 14 - boneBarH;
+        int entW = Math.max(48, w - 16), entH = Math.max(60, vpBottom - vpY);
         int entX = x + 8 + Math.round(pvPanX), entY = vpY + Math.round(pvPanY);
-        float entScale = Math.max(18f, Math.min(entW, entH) * 0.36f * pvZoom);
+        float entScale = Math.max(18f, Math.min(entW, entH) * 0.37f * pvZoom);
         Layout layout = new Layout(entX, entY, entW, entH, Anchor.TOP_LEFT, 0xFFFFFFFF, 0);
         EntityElement playerEl = new EntityElement(layout, true, skin, skin, EntityElement.ModelStyle.AUTO, true,
-                entScale, pvYaw, pvPitch, 0f, 0f, EntityElement.LookMode.NONE, 0, 0, false, false, false, false, false, "", "", "");
-        g.enableScissor(x + 2, vpY, x + w - 2, y + h - 14);
+                entScale, pvYaw, pvPitch, 0f, 0f, EntityElement.LookMode.NONE, 0, 0,
+                propWalkPreview, false, false, false, false, "", "", "");
+
+        List<PlayerPropLayer.ClientProp> previewProps = new ArrayList<>();
+        if (propShowAll) {
+            for (FeatureEntry other : features) {
+                if (other.kind == FeatureKind.PROP && other != fe) {
+                    previewProps.add(buildClientPropFromFeature(other));
+                }
+            }
+        }
+        previewProps.add(buildClientPropFromFeature(fe));
+
+        g.enableScissor(x + 2, vpY, x + w - 2, Math.max(vpY + 10, vpBottom));
+        PlayerPropLayer.beginStudioPreview(previewProps, fe.id, propGizmoCap);
         try {
             GuiEntityRenderer.render(g, playerEl, lastAreaX + lastAreaW, lastAreaY + lastAreaH, mx, my);
         } catch (Throwable ignored) {
@@ -6183,100 +6595,173 @@ public final class StudioUniversalEditor {
             RenderSystem.disableDepthTest();
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
+        } finally {
+            PlayerPropLayer.endStudioPreview();
         }
-        // Позиция выбранной кости + offset пропа в пикселях (16 px = 1 блок, X инвертирован как в PlayerPropLayer)
-        float bx0 = 0f, by0 = 0.25f, bz0 = 0f;
-        switch (bone) {
-            case "head" -> by0 = 0.72f;
-            case "right_arm" -> { bx0 = -0.34f; by0 = 0.28f; }
-            case "left_arm" -> { bx0 = 0.34f; by0 = 0.28f; }
-            case "right_leg" -> { bx0 = -0.14f; by0 = -0.45f; }
-            case "left_leg" -> { bx0 = 0.14f; by0 = -0.45f; }
-        }
-        float[] off = parseVec3Float(fe.props.get("offset"), 0, 0, 0);
-        float[] rot = parseVec3Float(fe.props.get("rotation"), 0, 0, 0);
-        float pSc = Mth.clamp(parseFloatSafe(fe.props.get("scale"), 1f), 0.1f, 5f);
-        float ox = -off[0] / 16f, oy = off[1] / 16f, oz = off[2] / 16f;
-        float px = bx0 + ox, py = by0 + oy, pz = bz0 + oz;
-        float cx = x + w * 0.5f + pvPanX, cy = vpY + entH * 0.54f + pvPanY;
-        float projScale = entScale * 1.15f;
-        float[] anchor = project3d(px, py, pz, cx, cy, projScale);
 
-        String mode = fe.props.getOrDefault("mode", "item").toLowerCase(Locale.ROOT);
-        if ("model".equals(mode)) {
-            String mSpec = qualifyWithNamespace(trimOrEmpty(fe.props.get("model")), fe.namespace);
-            GeoModelData.GeoModel geoM = mSpec.isEmpty() ? null : GeoRenderer.resolveModel(mSpec);
-            if (geoM != null) {
-                String tSpec = trimOrEmpty(fe.props.get("texture"));
-                ResourceLocation pTex = GeoRenderer.resolveTexture(tSpec.isEmpty() ? null : qualifyWithNamespace(tSpec, fe.namespace), mSpec, "entity");
-                ResourceLocation pGlow = GeoRenderer.resolveGlowTexture(tSpec.isEmpty() ? null : qualifyWithNamespace(tSpec, fe.namespace), mSpec, "entity");
-                String propAnim = trimOrEmpty(fe.props.get("animation"));
-                String animFileSpec = propAnim.endsWith(".json") ? qualifyWithNamespace(propAnim, fe.namespace) : "";
-                GeoModelData.AnimationFile af = resolveEntityOrItemAnims(animFileSpec, mSpec);
-                GeoModelData.AnimationClip clip = af == null ? null : af.clips().get(propAnim.endsWith(".json") ? trimOrEmpty(fe.props.get("animation_name")) : propAnim);
-                if (clip == null && af != null && !af.clips().isEmpty()) clip = af.clips().values().iterator().next();
-                PoseStack pose = g.pose();
-                pose.pushPose();
-                try {
-                    pose.translate(anchor[0], anchor[1], 240f);
-                    float ms = Math.max(10f, projScale * 0.55f);
-                    pose.mulPoseMatrix(new Matrix4f().scaling(ms, -ms, ms));
-                    pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
-                    pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
-                    pose.mulPose(Axis.ZP.rotationDegrees(rot[2]));
-                    pose.mulPose(Axis.YP.rotationDegrees(rot[1]));
-                    pose.mulPose(Axis.XP.rotationDegrees(rot[0]));
-                    pose.scale(pSc, pSc, pSc);
-                    Lighting.setupForEntityInInventory();
-                    RenderSystem.enableDepthTest();
-                    GeoModelData.MolangVars vars = new GeoModelData.MolangVars(pvAnimTimeSec, pvAnimTimeSec, 0f, 0f, 0f);
-                    GeoRenderer.renderModel(geoM, clip, pvAnimTimeSec, vars, pose, g.bufferSource(),
-                            pTex, pGlow, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f, null);
-                    g.flush();
-                } catch (Throwable ignored) {
-                } finally {
-                    pose.popPose();
-                    Lighting.setupForFlatItems();
-                    RenderSystem.disableDepthTest();
+        // Точный 3D Gizmo прямо из захваченной матрицы ModelPart игрока (никаких кривых стрелок!)
+        if (propGizmoCap.valid) {
+            int[] cols = {0xFFFF4D4F, 0xFF4ADE80, 0xFF38BDF8};
+            String[] labels = {"X", "Y", "Z"};
+            float ox = propGizmoCap.originX, oy = propGizmoCap.originY;
+
+            // В режиме вращения рисуем настоящие 3D-кольца в плоскостях YZ, XZ, XY
+            if (gizmoMode == 1) {
+                float ringR = 0.46f;
+                int segs = 28;
+                float[] prev = new float[2], curr = new float[2];
+                for (int ax = 0; ax < 3; ax++) {
+                    boolean hotAx = gizmoDragAxis == ax || (mx - propGizmoCap.tipX[ax]) * (mx - propGizmoCap.tipX[ax]) + (my - propGizmoCap.tipY[ax]) * (my - propGizmoCap.tipY[ax]) <= 169f;
+                    int rCol = (cols[ax] & 0x00FFFFFF) | (hotAx ? 0xE6000000 : 0x99000000);
+                    for (int s = 0; s <= segs; s++) {
+                        double ang = (s / (double) segs) * Math.PI * 2.0;
+                        float ca = (float) Math.cos(ang) * ringR, sa = (float) Math.sin(ang) * ringR;
+                        if (ax == 0) propGizmoCap.projectPreRot(0f, ca, sa, curr);
+                        else if (ax == 1) propGizmoCap.projectPreRot(ca, 0f, sa, curr);
+                        else propGizmoCap.projectPreRot(ca, sa, 0f, curr);
+                        if (s > 0) drawLine2d(g, prev[0], prev[1], curr[0], curr[1], hotAx ? 2.0f : 1.3f, rCol);
+                        prev[0] = curr[0]; prev[1] = curr[1];
+                    }
                 }
             }
-        } else {
-            String itemRef = trimOrEmpty(fe.props.get("item"));
-            if (!itemRef.isEmpty()) {
-                ResourceLocation rl = ResourceLocation.tryParse(itemRef.contains(":") ? itemRef : "minecraft:" + itemRef);
-                Item it = rl == null ? null : ForgeRegistries.ITEMS.getValue(rl);
-                if (it != null) {
-                    float iSc = Mth.clamp(pSc, 0.3f, 2.5f);
-                    g.pose().pushPose();
-                    g.pose().translate(anchor[0], anchor[1], 160f);
-                    g.pose().mulPose(Axis.ZP.rotationDegrees(rot[2]));
-                    g.pose().scale(iSc, iSc, 1f);
-                    g.renderItem(new ItemStack(it), -8, -8);
-                    g.pose().popPose();
+
+            for (int i = 0; i < 3; i++) {
+                gizmoTipX[i] = propGizmoCap.tipX[i];
+                gizmoTipY[i] = propGizmoCap.tipY[i];
+                gizmoDirX[i] = propGizmoCap.dirX[i];
+                gizmoDirY[i] = propGizmoCap.dirY[i];
+                boolean active = gizmoDragAxis == i
+                        || (mx - gizmoTipX[i]) * (mx - gizmoTipX[i]) + (my - gizmoTipY[i]) * (my - gizmoTipY[i]) <= 169f
+                        || distToSegmentSq(mx, my, ox, oy, gizmoTipX[i], gizmoTipY[i]) <= 30f;
+                int col = active ? 0xFFFFFFFF : cols[i];
+                // Тёмная подложка-контур + яркий стержень оси
+                drawLine2d(g, ox, oy, gizmoTipX[i], gizmoTipY[i], active ? 4.0f : 3.0f, 0xAA080D16);
+                drawLine2d(g, ox, oy, gizmoTipX[i], gizmoTipY[i], active ? 2.4f : 1.8f, cols[i]);
+
+                if (gizmoMode == 0) {
+                    // Наконечник-стрелка вдоль направления оси
+                    float dx = gizmoDirX[i], dy = gizmoDirY[i];
+                    float px = -dy, py = dx;
+                    float headLen = active ? 9.5f : 7.5f, headW = active ? 4.5f : 3.5f;
+                    float baseX = gizmoTipX[i] - dx * headLen, baseY = gizmoTipY[i] - dy * headLen;
+                    drawLine2d(g, baseX + px * headW, baseY + py * headW, gizmoTipX[i] + dx * 2f, gizmoTipY[i] + dy * 2f, 2.2f, col);
+                    drawLine2d(g, baseX - px * headW, baseY - py * headW, gizmoTipX[i] + dx * 2f, gizmoTipY[i] + dy * 2f, 2.2f, col);
+                    drawLine2d(g, baseX + px * headW, baseY + py * headW, baseX - px * headW, baseY - py * headW, 2.0f, col);
+                } else if (gizmoMode == 2) {
+                    // Кубик на конце для масштаба
+                    float r = active ? 5.5f : 4.2f;
+                    NanoVgEngine.nvgFillRoundedSolid(g, gizmoTipX[i] - r, gizmoTipY[i] - r, r * 2f, r * 2f, 1.5f, cols[i]);
+                    NanoVgEngine.nvgStrokeRoundedRect(g, gizmoTipX[i] - r, gizmoTipY[i] - r, r * 2f, r * 2f, 1.5f, 1.0f, 0xFF0A0F19, 0xFF0A0F19);
                 }
+                float br = active ? 6.5f : 5.2f;
+                float lx = gizmoTipX[i] + gizmoDirX[i] * (gizmoMode == 0 ? 7f : 0f);
+                float ly = gizmoTipY[i] + gizmoDirY[i] * (gizmoMode == 0 ? 7f : 0f);
+                NanoVgEngine.nvgFillRoundedSolid(g, lx - br, ly - br, br * 2f, br * 2f, br, cols[i]);
+                g.drawString(font, labels[i], Math.round(lx) - 2, Math.round(ly) - 4, 0xFF0A0F19, false);
             }
-        }
-        // Интерактивные оси X (-px соответствует +off[0]), Y, Z
-        float[][] axes = {{-0.55f, 0, 0}, {0, 0.55f, 0}, {0, 0, 0.55f}};
-        int[] cols = {0xFFFF4D4F, 0xFF4ADE80, 0xFF38BDF8};
-        String[] labels = {"X", "Y", "Z"};
-        for (int i = 0; i < 3; i++) {
-            float[] tip = project3d(px + axes[i][0], py + axes[i][1], pz + axes[i][2], cx, cy, projScale);
-            gizmoTipX[i] = tip[0];
-            gizmoTipY[i] = tip[1];
-            float vx = tip[0] - anchor[0], vy = tip[1] - anchor[1];
-            float vl = (float) Math.hypot(vx, vy);
-            gizmoDirX[i] = vl > 0.01f ? vx / vl : 1f;
-            gizmoDirY[i] = vl > 0.01f ? vy / vl : 0f;
-            drawLine2d(g, anchor[0], anchor[1], tip[0], tip[1], 2.0f, cols[i]);
-            boolean active = gizmoDragAxis == i || (mx - tip[0]) * (mx - tip[0]) + (my - tip[1]) * (my - tip[1]) <= 120f;
-            float r = active ? 7f : 5f;
-            NanoVgEngine.nvgFillRoundedSolid(g, tip[0] - r, tip[1] - r, r * 2f, r * 2f, r, cols[i]);
-            g.drawString(font, labels[i], (int) tip[0] - 2, (int) tip[1] - 4, 0xFF0A0F19, false);
+            // Белая точка пивота
+            NanoVgEngine.nvgFillRoundedSolid(g, ox - 3f, oy - 3f, 6f, 6f, 3f, 0xFFFFFFFF);
+            NanoVgEngine.nvgStrokeRoundedRect(g, ox - 3f, oy - 3f, 6f, 6f, 3f, 1f, 0xFF0A0F19, 0xFF0A0F19);
         }
         g.disableScissor();
-        g.drawString(font, trimWidth(font, bone + " · px(" + fe.props.getOrDefault("offset", "0 0 0") + ") · s=" + fe.props.getOrDefault("scale", "1.0"), w - 12),
-                x + 6, y + h - 12, MUTED, false);
+
+        // Интерактивная полоска кадрирования / риггинга костей .geo.json (плечи->руки, шлем->голова, отключение костей)
+        if (boneBarH > 0 && geoM != null) {
+            int barY = vpBottom + 2;
+            NanoVgEngine.nvgFillRoundedSolid(g, x + 4, barY, w - 8, 20, 4f, 0xDD0E1524);
+            NanoVgEngine.nvgStrokeRoundedRect(g, x + 4, barY, w - 8, 20, 4f, 0.8f, 0xFF28354D, 0xFF28354D);
+            int cxB = x + 7;
+            if (isRigged) {
+                String arLbl = tr("Авто-Риг", "Auto-Rig");
+                int arW = font.width(arLbl) + 8;
+                cxB = addBtn(g, font, nonUiHits, mx, my, cxB, barY + 3, arW, 14, arLbl, "gizmo:autorig",
+                        tr("Сбросить map на авто-определение частей тела", "Reset map to auto-detect limbs"),
+                        trimOrEmpty(fe.props.get("map")).isEmpty(), GOLD) + 3;
+            } else {
+                String clLbl = tr("Все кости", "All Bones");
+                int clW = font.width(clLbl) + 8;
+                cxB = addBtn(g, font, nonUiHits, mx, my, cxB, barY + 3, clW, 14, clLbl, "gizmo:slice_clear",
+                        tr("Показывать все кости модели без кадрирования", "Show all bones without slicing"),
+                        trimOrEmpty(fe.props.get("bones")).isEmpty(), ACCENT) + 3;
+            }
+
+            List<String> boneNames = new ArrayList<>(geoM.bonesByName.keySet());
+            int perPage = 4;
+            int totalPages = Math.max(1, (boneNames.size() + perPage - 1) / perPage);
+            propBoneChipPage = Math.max(0, Math.min(propBoneChipPage, totalPages - 1));
+            int rightLimit = totalPages > 1 ? (x + w - 34) : (x + w - 8);
+
+            Map<String, String> effLimbs = isRigged ? PlayerPropLayer.resolveBoneLimbMap(geoM, fe.props.get("map")) : Map.of();
+            Set<String> sliceSet = PropManager.parseBoneFilter(fe.props.get("bones"));
+            int startIdx = propBoneChipPage * perPage;
+            for (int bi = startIdx; bi < boneNames.size(); bi++) {
+                String bn = boneNames.get(bi);
+                String lowerB = bn.toLowerCase(Locale.ROOT);
+                String chipLbl;
+                int chipCol;
+                boolean chipAct;
+                String chipCmd;
+                String chipTip;
+                if (isRigged) {
+                    String limb = effLimbs.getOrDefault(lowerB, "body");
+                    String tag = switch (limb) {
+                        case "head" -> "H";
+                        case "right_arm" -> "RA";
+                        case "left_arm" -> "LA";
+                        case "right_leg" -> "RL";
+                        case "left_leg" -> "LL";
+                        case "off" -> "×";
+                        default -> "B";
+                    };
+                    chipCol = switch (limb) {
+                        case "head" -> GOLD;
+                        case "right_arm" -> 0xFFFF6B6B;
+                        case "left_arm" -> 0xFF38BDF8;
+                        case "right_leg" -> 0xFF4ADE80;
+                        case "left_leg" -> 0xFFA78BFA;
+                        case "off" -> 0xFF64748B;
+                        default -> 0xFFCBD5E1;
+                    };
+                    chipLbl = shortTail(bn, 9) + ":" + tag;
+                    chipAct = !"off".equals(limb);
+                    chipCmd = "gizmo:rig_cycle:" + bn;
+                    chipTip = tr("Клик — сменить часть тела для кости '" + bn + "' (сейчас: " + limb + ")",
+                            "Click to cycle limb for bone '" + bn + "' (current: " + limb + ")");
+                } else {
+                    boolean sel = sliceSet.isEmpty() || sliceSet.contains(lowerB);
+                    chipLbl = shortTail(bn, 11);
+                    chipCol = sel ? GREEN : 0xFF64748B;
+                    chipAct = !sliceSet.isEmpty() && sliceSet.contains(lowerB);
+                    chipCmd = "gizmo:slice_toggle:" + bn;
+                    chipTip = tr("Клик — кадрировать/включить кость '" + bn + "'",
+                            "Click to include/slice bone '" + bn + "'");
+                }
+                int cw = font.width(chipLbl) + 8;
+                if (cxB + cw > rightLimit) break;
+                cxB = addBtn(g, font, nonUiHits, mx, my, cxB, barY + 3, cw, 14, chipLbl, chipCmd, chipTip, chipAct, chipCol) + 2;
+            }
+            if (totalPages > 1) {
+                addBtn(g, font, nonUiHits, mx, my, x + w - 32, barY + 3, 12, 14, "‹", "gizmo:bpage:-1", tr("Назад", "Prev"), false, 0);
+                addBtn(g, font, nonUiHits, mx, my, x + w - 18, barY + 3, 12, 14, "›", "gizmo:bpage:1", tr("Далее", "Next"), false, 0);
+            }
+        }
+
+        String statusMode = isRigged ? "RIG(all)" : bone;
+        String modelWarn = ("model".equals(mode) && !mSpec.isEmpty() && geoM == null)
+                ? tr(" · ⚠ .geo.json не найден", " · ⚠ .geo.json not found") : "";
+        int stCol = modelWarn.isEmpty() ? MUTED : 0xFFF59E0B;
+        g.drawString(font, trimWidth(font, statusMode + " · px(" + fe.props.getOrDefault("offset", "0 0 0")
+                        + ") · s=" + fe.props.getOrDefault("scale", "1.0") + modelWarn, w - 12),
+                x + 6, y + h - 12, stCol, false);
+    }
+
+    private static float distToSegmentSq(float px, float py, float x1, float y1, float x2, float y2) {
+        float vx = x2 - x1, vy = y2 - y1;
+        float lenSq = vx * vx + vy * vy;
+        if (lenSq < 0.0001f) return (px - x1) * (px - x1) + (py - y1) * (py - y1);
+        float t = Mth.clamp(((px - x1) * vx + (py - y1) * vy) / lenSq, 0f, 1f);
+        float dx = px - (x1 + t * vx), dy = py - (y1 + t * vy);
+        return dx * dx + dy * dy;
     }
 
     private static void drawLine2d(GuiGraphics g, float x0, float y0, float x1, float y1, float thick, int argb) {

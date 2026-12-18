@@ -391,6 +391,9 @@ public final class WorldScreenManager {
             return;
         }
         ScreenElement el = entry.elements().get(elementIndex);
+        if (!entry.isElementClickable(el)) {
+            return;
+        }
         String elId = ScreenMeta.elementId(el);
         String rawAction = extractRawAction(el);
         String label = el instanceof ButtonElement b ? b.label()

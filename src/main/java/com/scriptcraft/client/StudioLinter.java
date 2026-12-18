@@ -42,7 +42,7 @@ public final class StudioLinter {
     public record Diagnostic(int line, int colStart, int colEnd, Severity severity, String message) {
     }
 
-    private record Entry(int editStamp, List<Diagnostic> diagnostics) {
+    private record Entry(int editStamp, int lineCount, List<Diagnostic> diagnostics) {
     }
 
     private static final ScheduledExecutorService EXEC = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -119,18 +119,27 @@ public final class StudioLinter {
         PENDING.put(docName, EXEC.schedule(() -> {
             try {
                 List<Diagnostic> diags = analyze(docName, linesSnap, fullText, externalFuncs, externalVfxIds);
-                RESULTS.put(docName, new Entry(stamp, diags));
+                RESULTS.put(docName, new Entry(stamp, linesSnap.size(), diags));
             } catch (Throwable ignored) {
             } finally {
                 PENDING.remove(docName);
             }
-        }, 350L, TimeUnit.MILLISECONDS));
+        }, 200L, TimeUnit.MILLISECONDS));
     }
 
     public static List<Diagnostic> getDiagnostics(@Nullable String docName) {
         if (docName == null) return List.of();
         Entry e = RESULTS.get(docName);
         return e == null ? List.of() : e.diagnostics;
+    }
+
+    /** Возвращает диагностики только если число строк документа совпадает со снимком (исключает съезд красной волны при Enter/Delete). */
+    public static List<Diagnostic> getDiagnostics(@Nullable ScriptDocument doc) {
+        if (doc == null || doc.name == null) return List.of();
+        Entry e = RESULTS.get(doc.name);
+        if (e == null) return List.of();
+        if (e.lineCount != doc.lines.size()) return List.of();
+        return e.diagnostics;
     }
 
     public static void clear(@Nullable String docName) {
@@ -239,19 +248,25 @@ public final class StudioLinter {
 
         // 2. Реальный парсинг через ScriptParser (только синтаксические ошибки этого файла)
         try {
+            Pattern exactDocErr = Pattern.compile("^" + Pattern.quote(docName) + ":(\\d+):\\s*(.+)", Pattern.DOTALL);
+            Pattern fallbackErr = Pattern.compile(":(\\d+):\\s*(.+)", Pattern.DOTALL);
             ParseResult pr = new ScriptParser().parse(List.of(new ScriptSource(docName, lines)));
             for (String err : pr.errors()) {
-                Matcher m = LINE_ERR_PATTERN.matcher(err);
+                Matcher m = exactDocErr.matcher(err);
+                if (!m.find()) m = fallbackErr.matcher(err);
                 if (m.find()) {
-                    int ln = Math.max(0, Math.min(lines.size() - 1, Integer.parseInt(m.group(1)) - 1));
+                    int parsedLine1 = Integer.parseInt(m.group(1));
+                    int ln = Math.max(0, Math.min(lines.size() - 1, parsedLine1 - 1));
                     String lineText = lines.get(ln);
                     int lead = leadingWs(lineText);
+                    int endCol = lineText.length();
+                    while (endCol > lead && Character.isWhitespace(lineText.charAt(endCol - 1))) endCol--;
                     String msg = m.group(2).strip();
                     // Игнорируем ложные жалобы на include других файлов во время изолированного анализа
                     if (msg.toLowerCase(Locale.ROOT).contains("include") && msg.toLowerCase(Locale.ROOT).contains("не найден")) {
                         continue;
                     }
-                    out.add(new Diagnostic(ln + 1, lead, Math.max(lead + 2, lineText.length()), Severity.ERROR, msg));
+                    out.add(new Diagnostic(ln + 1, lead, Math.max(lead + 2, endCol), Severity.ERROR, msg));
                 }
             }
         } catch (Throwable ignored) {
@@ -424,7 +439,6 @@ public final class StudioLinter {
         if (low.startsWith("define entity ") || low.startsWith("define mob ") || low.startsWith("define boss ")) return "entity";
         if (low.startsWith("define region ") || low.startsWith("define zone ")) return "region";
         if (low.startsWith("define particle ") || low.startsWith("define vfx ") || low.startsWith("define fx ")) return "particle";
-        if (low.startsWith("define prop ") || low.startsWith("define attachment ")) return "prop";
         return "";
     }
 
@@ -435,7 +449,6 @@ public final class StudioLinter {
             case "entity" -> ENTITY_DEFINE_KEYS;
             case "region" -> REGION_DEFINE_KEYS;
             case "particle" -> PARTICLE_DEFINE_KEYS;
-            case "prop" -> PROP_DEFINE_KEYS;
             default -> null;
         };
     }

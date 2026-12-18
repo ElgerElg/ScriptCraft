@@ -84,6 +84,8 @@ public final class ClientUiSettings {
     private static boolean showProfiler = true;
     /** Автоматическая перезагрузка скрипта на сервере после сохранения (по умолчанию включена). */
     private static boolean autoReloadOnSave = true;
+    /** Показывать предупреждения и подсказки жёлтого линтера в Studio (по умолчанию включён). */
+    private static boolean yellowLinter = true;
     /** Выбранный цвет курсора/рамки редактора для совместной работы (0 = авто по нику). */
     private static int editorColor = 0;
     /** Развёрнута ли нижняя панель закладок проводника. */
@@ -270,6 +272,17 @@ public final class ClientUiSettings {
     public static void setAutoReloadOnSave(boolean value) {
         load();
         autoReloadOnSave = value;
+        save();
+    }
+
+    public static boolean yellowLinter() {
+        load();
+        return yellowLinter;
+    }
+
+    public static void setYellowLinter(boolean value) {
+        load();
+        yellowLinter = value;
         save();
     }
 
@@ -597,6 +610,7 @@ public final class ClientUiSettings {
         language = normalizeLang(p.getProperty("language", language));
         showProfiler = Boolean.parseBoolean(p.getProperty("showProfiler", "true"));
         autoReloadOnSave = Boolean.parseBoolean(p.getProperty("autoReloadOnSave", "true"));
+        yellowLinter = Boolean.parseBoolean(p.getProperty("yellowLinter", "true"));
         editorColor = parseInt(p.getProperty("editorColor"), editorColor);
         bookmarksOpen = Boolean.parseBoolean(p.getProperty("bookmarksOpen", "true"));
         explorerGrid = Boolean.parseBoolean(p.getProperty("explorerGrid", "false"));
@@ -648,6 +662,7 @@ public final class ClientUiSettings {
             sb.append("language=").append(language).append('\n');
             sb.append("showProfiler=").append(showProfiler).append('\n');
             sb.append("autoReloadOnSave=").append(autoReloadOnSave).append('\n');
+            sb.append("yellowLinter=").append(yellowLinter).append('\n');
             sb.append("editorColor=").append(editorColor).append('\n');
             sb.append("bookmarksOpen=").append(bookmarksOpen).append('\n');
             sb.append("explorerGrid=").append(explorerGrid).append('\n');

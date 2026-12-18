@@ -143,6 +143,31 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return "1".equals(tagValue(e, "fs="));
     }
 
+    /** Переопределение кликабельности элемента на 3D-экране (null = наследовать правило экрана, TRUE = кликабелен, FALSE = нельзя нажать). */
+    @Nullable
+    public static Boolean clickOverride(ScreenElement e) {
+        String v = tagValue(e, "cl=");
+        if ("1".equals(v)) return Boolean.TRUE;
+        if ("0".equals(v)) return Boolean.FALSE;
+        return null;
+    }
+
+    public static ScreenElement withClickOverride(ScreenElement e, @Nullable Boolean clickable) {
+        String val = clickable == null ? "" : (clickable ? "1" : "0");
+        return withExtraTag(e, "cl=", val);
+    }
+
+    /** Индивидуальный звук клика элемента на 3D-экране ("" = по умолчанию экрана, "none" = без звука, либо ID звука). */
+    public static String clickSound(ScreenElement e) {
+        String v = tagValue(e, "cs=");
+        return v == null ? "" : v;
+    }
+
+    public static ScreenElement withClickSound(ScreenElement e, @Nullable String sound) {
+        String clean = sound == null ? "" : sound.strip().replace(';', '_');
+        return withExtraTag(e, "cs=", clean);
+    }
+
     @Nullable
     private static String tagValue(ScreenElement e, String prefix) {
         String extra = extraTagsOf(e);

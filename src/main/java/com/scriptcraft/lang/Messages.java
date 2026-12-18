@@ -369,6 +369,7 @@ public final class Messages {
         add("studio.exp.peer_new", "+ %s creating in %s", "+ %s создаёт в %s");
         add("studio.set.profiler", "Show Profiler in Studio", "Показывать профайлер в студии");
         add("studio.set.auto_reload", "Auto-reload on save", "Авто-перезагрузка");
+        add("studio.set.yellow_linter", "Yellow linter (warnings)", "Жёлтый линтер");
         add("studio.set.editor_color", "Editor color", "Цвет редактора");
         add("studio.set.libs", "Libraries & Integrations", "Библиотеки и интеграции");
         add("studio.lib.loaded", "Loaded", "Загружена");

@@ -8435,19 +8435,19 @@ command /loadpreview [text]:
   {
     id: "v145-showcase",
     title: {
-      ru: "Пакет возможностей v1.4.4–v1.4.5: Транспорт, __global__ Атмосфера, Конструкции, VFX и Пропы",
-      en: "v1.4.4–v1.4.5 Feature Showcase: Multi-Seat Vehicles, __global__ Atmosphere, Structures, VFX & Props"
+      ru: "Пакет возможностей v1.4.4–v1.4.6: Транспорт, __global__ Атмосфера, Конструкции, VFX, Rigged Пропы и 3D-экран",
+      en: "v1.4.4–v1.4.6 Feature Showcase: Multi-Seat Vehicles, __global__ Atmosphere, Structures, VFX, Rigged Props & 3D Screen"
     },
     intro: {
-      ru: "Комплексный пример новых систем v1.4.4–v1.4.5: анимированный хитбокс Geo-двери (`hitbox_on_animate`) с плавным подъёмом, многоместная машина (`ai: vehicle`, `seats`) с автоматической физикой вождения, мировой регион `__global__` с каскадными флагами и атмосферой/пост-эффектами (`rain`/`storm`, `ambient_light`, `vignette`), поворотная конструкция (`rotate`/`stop structure`), VFX-аура на костях и 3D-пропы из `Prop Gizmo`.",
-      en: "Complete showcase of the v1.4.4–v1.4.5 toolset: animated GeckoLib door hitbox (`hitbox_on_animate`) with vertical platform lifting, multi-seat vehicle (`ai: vehicle`, `seats`) with automatic WASD physics, world-wide `__global__` cascading flags plus atmosphere & Post-FX (`rain`/`storm`, `ambient_light`, `vignette`), rotating structure gates (`rotate`/`stop structure`), bone-attached VFX emitters, and pixel-accurate 3D Props."
+      ru: "Комплексный пример систем v1.4.4–v1.4.6: анимированный хитбокс Geo-двери (`hitbox_on_animate`), многоместная машина (`ai: vehicle`, `seats`), мировой регион `__global__` с атмосферой и Пост-FX, поворотная конструкция, VFX-аура, обновлённый **`attach prop`** с `rigged`-риггингом брони на все 6 частей тела и скроллируемый 3D-экран с фильтром кликов и `click_sound`.",
+      en: "Complete showcase of the v1.4.4–v1.4.6 toolset: animated GeckoLib door hitbox (`hitbox_on_animate`), multi-seat vehicle (`ai: vehicle`, `seats`), world-wide `__global__` cascading flags & Post-FX, rotating structure gates, bone-attached VFX emitters, upgraded **`attach prop`** with single-model `rigged` armor limbs, and a scrollable 3D world screen with click filters and custom `click_sound`."
     },
     blocks: [
       {
         lang: "sc",
         title: {
-          ru: "scriptcraft/scripts/facility_v145.sc — полная демонстрация",
-          en: "scriptcraft/scripts/facility_v145.sc — full showcase"
+          ru: "scriptcraft/scripts/facility_v146.sc — полная демонстрация",
+          en: "scriptcraft/scripts/facility_v146.sc — full showcase"
         },
         code: {
           ru: `namespace facility
@@ -8501,7 +8501,7 @@ define region storm_sector:
 	grain: 0.15
 	transition_time: 1.8
 
-# 4. Кастомный VFX на кости и 3D-проп в пикселях Blockbench (16 px = 1 блок)
+# 4. Кастомный VFX на кости, rigged-костюм (плечи с руками!) и рюкзак-проп (v1.4.6)
 define particle reactor_spark:
 	shape: helix
 	rate: 16
@@ -8511,19 +8511,19 @@ define particle reactor_spark:
 	color_end: "#A78BFA"
 	glow: true
 
-define prop hazard_pack:
-	bone: body
-	mode: item
-	item: "minecraft:bundle"
-	offset: 0 2 -4
-	rotation: 0 180 0
-	scale: 1.1
-
 on join:
-	attach prop "hazard_pack" to player
+	attach prop "exo_suit" model "facility:geo/exo_suit.geo.json" rigged map "shoulder_r=right_arm; shoulder_l=left_arm" to player
+	attach prop "hazard_pack" item "minecraft:bundle" to body of player offset 0 -3 4 rotation 0 180 0 scale 1.1
 	attach vfx "reactor_spark" to player bone "body"
 
-# 5. Плавная поворотная дверь-конструкция с экстренной остановкой
+# 5. Скроллируемый 3D-экран со списком, фильтром кликабельности и звуками (v1.4.6)
+command /terminal:
+	create world screen "sec_term" in front of player distance 1.7 facing player size 2.2x1.5 resolution 320x220 clickable "button,list" click_sound "minecraft:ui.button.click":
+		box at 0 0 size 300x200 anchor center color #DD0B1120 border #FF38BDF8 radius 10 design nanovg no_click
+		list from {sectors::*} at 0 24 size 260x110 anchor top row_height 22 id "sectors"
+		button "&aОткрыть ворота" at 0 -16 size 160x24 anchor bottom color #FF0284C7 design nanovg click_sound "minecraft:block.lever.click" id "open_btn"
+
+# 6. Плавная поворотная дверь-конструкция с экстренной остановкой
 command /gate <text>:
 	executable by: players
 	trigger:
@@ -8590,7 +8590,7 @@ define region storm_sector:
 	grain: 0.15
 	transition_time: 1.8
 
-# 4. Bone-attached VFX emitter and 3D prop in Blockbench pixels (16 px = 1 block)
+# 4. Bone-attached VFX emitter, single-model rigged armor suit & item prop (v1.4.6)
 define particle reactor_spark:
 	shape: helix
 	rate: 16
@@ -8600,19 +8600,19 @@ define particle reactor_spark:
 	color_end: "#A78BFA"
 	glow: true
 
-define prop hazard_pack:
-	bone: body
-	mode: item
-	item: "minecraft:bundle"
-	offset: 0 2 -4
-	rotation: 0 180 0
-	scale: 1.1
-
 on join:
-	attach prop "hazard_pack" to player
+	attach prop "exo_suit" model "facility:geo/exo_suit.geo.json" rigged map "shoulder_r=right_arm; shoulder_l=left_arm" to player
+	attach prop "hazard_pack" item "minecraft:bundle" to body of player offset 0 -3 4 rotation 0 180 0 scale 1.1
 	attach vfx "reactor_spark" to player bone "body"
 
-# 5. Smooth rotating gate structure with mid-swing emergency stop
+# 5. Scrollable 3D world screen with clickability rules & custom click sounds (v1.4.6)
+command /terminal:
+	create world screen "sec_term" in front of player distance 1.7 facing player size 2.2x1.5 resolution 320x220 clickable "button,list" click_sound "minecraft:ui.button.click":
+		box at 0 0 size 300x200 anchor center color #DD0B1120 border #FF38BDF8 radius 10 design nanovg no_click
+		list from {sectors::*} at 0 24 size 260x110 anchor top row_height 22 id "sectors"
+		button "&aOpen Gate" at 0 -16 size 160x24 anchor bottom color #FF0284C7 design nanovg click_sound "minecraft:block.lever.click" id "open_btn"
+
+# 6. Smooth rotating gate structure with mid-swing emergency stop
 command /gate <text>:
 	executable by: players
 	trigger:
@@ -8633,14 +8633,14 @@ command /gate <text>:
     ],
     notes: {
       ru: [
-        "В Studio (F3 + `) живой фоновый линтер проверяет функции и define particle по всем открытым вкладкам и подсказывает опечатки ключей.",
-        "В ❖ Редактор → PRP перетаскивайте оси с зажатым Shift для точной пиксельной подстройки, а в Редакторе Мобов наведите камеру, чтобы увидеть пины мест D / P / G."
+        "В Studio (F3 + `) жёлтые предупреждения линтера можно отключить в Настройках («Жёлтый линтер»), оставив только точные красные ошибки.",
+        "В ❖ Редактор → PRP включите кнопки «Все» и «Шаг», чтобы тестировать несколько пропов и rigged-броню прямо в движении, а полоска костей снизу позволяет кадрировать и переназначать части тела."
       ],
       en: [
-        "Inside Studio (F3 + `), the Live Background Linter validates functions and define particle IDs across all open tabs and suggests typo fixes.",
-        "Hold Shift while dragging axes in ❖ Editor → PRP for fine pixel tuning, and inspect live D / P / G seat pins in the Mob/Vehicle editor."
+        "Inside Studio (F3 + `), toggle “Yellow linter” off in Settings if you want to see only critical red error squigglies.",
+        "In ❖ Editor → PRP, enable “All” and “Walk” to preview multi-prop loadouts and rigged armor limbs in motion, and click bone chips at the bottom to slice or re-map limbs."
       ]
     },
-    related: ["prop-hitbox-on-animate", "struct-multiseat-vehicle", "region-atmosphere-global", "eff-moving-structures", "struct-define-particle", "struct-define-prop"]
+    related: ["prop-hitbox-on-animate", "struct-multiseat-vehicle", "region-atmosphere-global", "eff-moving-structures", "struct-define-particle", "eff-prop-attach", "screen-world-3d"]
   }
 ];

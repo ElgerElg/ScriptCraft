@@ -96,7 +96,6 @@ public final class ScriptParser {
     private final Map<String, RegionDefinition> regions = new LinkedHashMap<>();
     private final Map<String, LootTableDefinition> loots = new LinkedHashMap<>();
     private final Map<String, ParticleDefinition> particles = new LinkedHashMap<>();
-    private final Map<String, PropDefinition> props = new LinkedHashMap<>();
     private final List<PeriodHandler> periods = new ArrayList<>();
     private final Map<String, FunctionDefinition> functions = new LinkedHashMap<>();
     private final List<String> errors = new ArrayList<>();
@@ -126,7 +125,7 @@ public final class ScriptParser {
         return new ParseResult(events, commands, List.copyOf(blocks.values()), List.copyOf(items.values()),
                 Map.copyOf(entities), Map.copyOf(tabs), Map.copyOf(skins), List.copyOf(recipes.values()),
                 List.copyOf(regions.values()), List.copyOf(loots.values()),
-                List.copyOf(particles.values()), List.copyOf(props.values()),
+                List.copyOf(particles.values()),
                 List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
     }
 
@@ -591,11 +590,6 @@ public final class ScriptParser {
         if (lower.startsWith("define particle ") || lower.startsWith("define vfx ") || lower.startsWith("define fx ")) {
             int pfx = lower.startsWith("define particle ") ? 16 : (lower.startsWith("define vfx ") ? 11 : 10);
             parseDefineParticle(headerLine, lower.substring(pfx).strip(), body);
-            return;
-        }
-        if (lower.startsWith("define prop ") || lower.startsWith("define attachment ")) {
-            int pfx = lower.startsWith("define prop ") ? 12 : 18;
-            parseDefineProp(headerLine, lower.substring(pfx).strip(), body);
             return;
         }
 
@@ -5274,6 +5268,8 @@ public final class ScriptParser {
         float listAmp = 1.0f;
         float listHoverAmp = 0f, listEnterAmp = 0f, listExitAmp = 0f, listIdleAmp = 0f;
         String listEase = "";
+        Boolean listClickable = null;
+        String listClickSound = "";
         Anchor anchor = Anchor.CENTER;
         while (idx < t.size()) {
             String opt = word(t, idx);
@@ -5590,7 +5586,28 @@ public final class ScriptParser {
                         idx++;
                     }
                 }
-                default -> throw new ParseException("у list нет параметра '" + opt + "' (from, vertical, horizontal, select, header, row_height, spacing, scale, align, valign, wrap, font, design, disabled, active, empty_text, columns, background, border, at, size, anchor, layer, color, id, hidden, tooltip, hover_sound, on_hover, list_anim, text_anim, no scrollbar)");
+                case "clickable", "interactive" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false")
+                            || word(t, idx + 1).equals("yes") || word(t, idx + 1).equals("no"))) {
+                        String v = word(t, idx + 1);
+                        listClickable = v.equals("true") || v.equals("yes");
+                        idx += 2;
+                    } else {
+                        listClickable = true;
+                        idx++;
+                    }
+                }
+                case "no_click", "no-click", "non_clickable", "non-clickable", "unclickable" -> {
+                    listClickable = false;
+                    idx++;
+                }
+                case "click_sound", "click-sound", "csound" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: click_sound \"<звук>|none\"");
+                    listClickSound = t.get(idx + 1).value().strip();
+                    idx += 2;
+                }
+                default -> throw new ParseException("у list нет параметра '" + opt + "' (from, vertical, horizontal, select, header, row_height, spacing, scale, align, valign, wrap, font, design, disabled, active, empty_text, columns, background, border, at, size, anchor, layer, color, id, hidden, tooltip, hover_sound, on_hover, list_anim, text_anim, no scrollbar, clickable, no_click, click_sound)");
             }
         }
         Layout layout = new Layout(x, y, w, h, anchor, color, layer);
@@ -5599,6 +5616,14 @@ public final class ScriptParser {
         if (listFullscreen) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
             listTagSb.append("fs=1");
+        }
+        if (listClickable != null) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("cl=").append(listClickable ? '1' : '0');
+        }
+        if (!listClickSound.isEmpty()) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("cs=").append(listClickSound.replace(';', '_'));
         }
         if ("nanovg".equals(listDesign)) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
@@ -6468,7 +6493,9 @@ public final class ScriptParser {
             "text_anim", "text-anim", "tanim",
             "text_speed", "text-speed", "tspeed",
             "text_loop", "text-loop", "tloop",
-            "fullscreen", "fill_screen", "fill-screen"
+            "fullscreen", "fill_screen", "fill-screen",
+            "clickable", "interactive", "no_click", "no-click", "non_clickable", "non-clickable", "unclickable",
+            "click_sound", "click-sound", "csound"
     );
 
     private static final Map<String, Set<String>> ELEMENT_OPTIONS = Map.ofEntries(
@@ -6628,6 +6655,8 @@ public final class ScriptParser {
         String listIdleAnim = "";
         Anchor anchor = Anchor.CENTER;
         boolean shadow = false, frame = true, keepOpen = false, hidden = false, disabled = false;
+        Boolean elClickable = null;
+        String elClickSound = "";
         String hotkey = "";
         String tooltip = "";
         // У кнопки клик без run всё равно закрывает экран. У текста, картинки и слота клика нет, пока не написать run или close.
@@ -6795,6 +6824,27 @@ public final class ScriptParser {
                 case "disabled", "inactive" -> {
                     disabled = true;
                     idx++;
+                }
+                case "clickable", "interactive" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false")
+                            || word(t, idx + 1).equals("yes") || word(t, idx + 1).equals("no"))) {
+                        String v = word(t, idx + 1);
+                        elClickable = v.equals("true") || v.equals("yes");
+                        idx += 2;
+                    } else {
+                        elClickable = true;
+                        idx++;
+                    }
+                }
+                case "no_click", "no-click", "non_clickable", "non-clickable", "unclickable" -> {
+                    elClickable = false;
+                    idx++;
+                }
+                case "click_sound", "click-sound", "csound" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: click_sound \"<звук>|none\"");
+                    elClickSound = t.get(idx + 1).value().strip();
+                    idx += 2;
                 }
                 case "tooltip", "hover" -> {
                     tooltip = quoted(t, idx + 1);
@@ -7479,6 +7529,14 @@ public final class ScriptParser {
         if ("nanovg".equals(elDesign)) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("dsn=nanovg");
+        }
+        if (elClickable != null) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("cl=").append(elClickable ? '1' : '0');
+        }
+        if (!elClickSound.isEmpty()) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("cs=").append(elClickSound.replace(';', '_'));
         }
         if (!elFont.isEmpty() && !"default".equalsIgnoreCase(elFont)) {
             if (!extraTags.isEmpty()) extraTags.append(';');
@@ -9737,39 +9795,26 @@ public final class ScriptParser {
         throw new ParseException("нужно: make npc \"id\" look at <цель>  или  make npc \"id\" walk to <x y z> [speed N]");
     }
 
+    private static boolean isPropBoneWord(String w) {
+        if (w == null || w.isEmpty()) return false;
+        return switch (w.toLowerCase(Locale.ROOT).replace("-", "_")) {
+            case "all", "rig", "rigged", "armor", "full", "body_rig", "limbs",
+                    "head", "helmet", "hat",
+                    "body", "torso", "chest", "back", "spine",
+                    "right_arm", "rightarm", "rarm", "r_arm", "arm_r", "right_hand", "mainhand",
+                    "left_arm", "leftarm", "larm", "l_arm", "arm_l", "left_hand", "offhand",
+                    "right_leg", "rightleg", "rleg", "r_leg", "leg_r", "right_foot", "right_boot",
+                    "left_leg", "leftleg", "lleg", "l_leg", "leg_l", "left_foot", "left_boot" -> true;
+            default -> false;
+        };
+    }
+
     private Action parseAttachProp(List<Token> t) throws ParseException {
-        if (t.size() < 4) {
-            throw new ParseException("нужно: attach prop \"drone\" to player  или  attach prop \"drone\" model \"gecko:shoulder_drone\" to body of player");
-        }
-        ExprParser.Parsed firstExpr = ExprParser.parseAtom(t, 2);
-        int idx = firstExpr.end();
-        // v1.4.4: короткая форма для define prop: attach prop "<id>" [as "<slot>"] to <target|npc "id">
-        if (word(t, idx).equals("as") || word(t, idx).equals("to")) {
-            Expression slotOv = null;
-            if (word(t, idx).equals("as")) {
-                ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
-                slotOv = sp.expression();
-                idx = sp.end();
-            }
-            if (word(t, idx).equals("to")) {
-                idx++;
-                EntityTarget entTar = null;
-                Expression npcTar = null;
-                if (word(t, idx).equals("npc") && idx + 1 < t.size()) {
-                    ExprParser.Parsed np = ExprParser.parseAtom(t, idx + 1);
-                    npcTar = np.expression();
-                } else {
-                    TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
-                    if (ep == null) throw new ParseException("ожидается player, сущность или npc \"id\" после 'to'");
-                    entTar = ep.target();
-                }
-                return new com.scriptcraft.script.runtime.V144Actions.AttachPropRefAction(firstExpr.expression(), slotOv, entTar, npcTar);
-            }
-        }
-        if (t.size() < 6) {
+        if (t.size() < 5) {
             throw new ParseException("нужно: attach prop \"drone\" model \"gecko:shoulder_drone\" to body of player");
         }
-        ExprParser.Parsed slotExpr = firstExpr;
+        ExprParser.Parsed slotExpr = ExprParser.parseAtom(t, 2);
+        int idx = slotExpr.end();
         boolean itemMode = false;
         if (word(t, idx).equals("item")) {
             itemMode = true;
@@ -9782,7 +9827,10 @@ public final class ScriptParser {
 
         Expression texExpr = null;
         Expression animExpr = null;
+        Expression boneFilterExpr = null;
+        Expression rigMapExpr = null;
         String bone = "body";
+        boolean boneExplicit = false;
         EntityTarget entTarget = null;
         Expression npcTarget = null;
         Expression ox = null, oy = null, oz = null;
@@ -9792,24 +9840,52 @@ public final class ScriptParser {
         while (idx < t.size()) {
             String w = word(t, idx);
             switch (w) {
-                case "texture" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); texExpr = p.expression(); idx = p.end(); }
-                case "animation" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); animExpr = p.expression(); idx = p.end(); }
+                case "texture", "tex" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); texExpr = p.expression(); idx = p.end(); }
+                case "animation", "anim" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); animExpr = p.expression(); idx = p.end(); }
+                case "bones", "bone_filter", "parts", "slice" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); boneFilterExpr = p.expression(); idx = p.end(); }
+                case "rigged", "auto_rig", "autorig" -> {
+                    bone = com.scriptcraft.script.runtime.PropManager.BONE_ALL;
+                    boneExplicit = true;
+                    idx++;
+                }
+                case "map", "rig_map", "rig" -> {
+                    ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1);
+                    rigMapExpr = p.expression();
+                    if (!boneExplicit) {
+                        bone = com.scriptcraft.script.runtime.PropManager.BONE_ALL;
+                        boneExplicit = true;
+                    }
+                    idx = p.end();
+                }
                 case "to" -> {
-                    if (idx + 1 >= t.size()) throw new ParseException("укажите кость (head, body, right_arm, left_arm, right_leg, left_leg)");
-                    bone = com.scriptcraft.script.runtime.PropManager.normalizeBone(word(t, idx + 1));
-                    idx += 2;
-                    if (idx < t.size() && word(t, idx).equals("of")) {
-                        idx++;
-                        if (word(t, idx).equals("npc")) {
-                            ExprParser.Parsed np = ExprParser.parseAtom(t, idx + 1);
-                            npcTarget = np.expression();
-                            idx = np.end();
-                        } else {
-                            TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
-                            if (ep == null) throw new ParseException("ожидается player или сущность после 'of'");
-                            entTarget = ep.target();
-                            idx = ep.end();
+                    if (idx + 1 >= t.size()) throw new ParseException("укажите кость (head, body, right_arm, left_arm, right_leg, left_leg, all) или цель после 'to'");
+                    String nextW = word(t, idx + 1);
+                    if (isPropBoneWord(nextW)) {
+                        bone = com.scriptcraft.script.runtime.PropManager.normalizeBone(nextW);
+                        boneExplicit = true;
+                        idx += 2;
+                        if (idx < t.size() && word(t, idx).equals("of")) {
+                            idx++;
+                            if (word(t, idx).equals("npc")) {
+                                ExprParser.Parsed np = ExprParser.parseAtom(t, idx + 1);
+                                npcTarget = np.expression();
+                                idx = np.end();
+                            } else {
+                                TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
+                                if (ep == null) throw new ParseException("ожидается player или сущность после 'of'");
+                                entTarget = ep.target();
+                                idx = ep.end();
+                            }
                         }
+                    } else if (nextW.equals("npc")) {
+                        ExprParser.Parsed np = ExprParser.parseAtom(t, idx + 2);
+                        npcTarget = np.expression();
+                        idx = np.end();
+                    } else {
+                        TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx + 1);
+                        if (ep == null) throw new ParseException("укажите кость (head, body, right_arm, left_arm, right_leg, left_leg, all) или цель после 'to'");
+                        entTarget = ep.target();
+                        idx = ep.end();
                     }
                 }
                 case "offset" -> {
@@ -9831,7 +9907,7 @@ public final class ScriptParser {
             }
         }
         return new Effects.PropAction("attach", slotExpr.expression(), bone, itemMode, mainExpr.expression(),
-                texExpr, animExpr, entTarget, npcTarget, ox, oy, oz, rx, ry, rz, scale);
+                texExpr, animExpr, entTarget, npcTarget, ox, oy, oz, rx, ry, rz, scale, boneFilterExpr, rigMapExpr);
     }
 
     private Action parseDetachProp(List<Token> t) throws ParseException {
@@ -11213,38 +11289,6 @@ public final class ScriptParser {
         }
     }
 
-    private void parseDefineProp(Line headerLine, String raw, List<Line> body) {
-        String id = raw.replace("\"", "").strip().toLowerCase(Locale.ROOT);
-        if (!id.contains(":")) id = currentNamespace + ":" + id;
-        if (!id.matches("[a-z0-9_.:-]{1,96}")) {
-            error(headerLine, "некорректный id пропа '" + raw + "'");
-            return;
-        }
-        Map<String, String> p = parseProperties(body);
-        try {
-            boolean itemMode = p.containsKey("item") && !p.containsKey("model");
-            String modeRaw = p.getOrDefault("mode", "").strip().toLowerCase(Locale.ROOT);
-            if ("item".equals(modeRaw)) itemMode = true;
-            else if ("model".equals(modeRaw)) itemMode = false;
-            String ref = itemMode ? p.getOrDefault("item", p.getOrDefault("model", "minecraft:diamond_sword"))
-                    : p.getOrDefault("model", p.getOrDefault("item", ""));
-            double[] off = parseVec3Prop(p.get("offset"), 0, 0, 0);
-            double[] rot = parseVec3Prop(p.getOrDefault("rotation", p.get("rot")), 0, 0, 0);
-            props.put(id, new PropDefinition(
-                    id,
-                    p.getOrDefault("bone", "body"),
-                    itemMode,
-                    ref,
-                    p.getOrDefault("texture", ""),
-                    p.getOrDefault("animation", p.getOrDefault("anim", "")),
-                    (float) off[0], (float) off[1], (float) off[2],
-                    (float) rot[0], (float) rot[1], (float) rot[2],
-                    floatProp(p, "scale", 1.0f)));
-        } catch (Exception e) {
-            error(headerLine, "ошибка в define prop '" + id + "': " + e.getMessage());
-        }
-    }
-
     private Action parseScreenFilter(List<Token> t, boolean clear) throws ParseException {
         int idx = 3;
         Target target = new Target.Self();
@@ -11699,6 +11743,9 @@ public final class ScriptParser {
         Set<String> wsOpts = Set.of("in", "world", "facing", "yaw", "pitch", "size", "resolution", "res",
                 "distance", "range", "double_sided", "double-sided", "both_sides",
                 "hologram", "billboard", "spin", "auto_rotate", "auto-rotate", "rotating",
+                "clickable", "click_mode", "click-mode", "click_filter", "click-filter", "interactive",
+                "no_click", "no-click", "non_clickable", "non-clickable",
+                "click_sound", "click-sound", "csound", "sound",
                 "enter_anim", "open_anim", "in_anim", "idle_anim", "loop_anim", "exit_anim", "close_anim", "out_anim",
                 "anim_in", "in_ms", "anim_out", "out_ms", "anim_amp", "amp", "anim_ease", "ease");
         boolean targetedBlock = false;
@@ -11788,6 +11835,8 @@ public final class ScriptParser {
         boolean doubleSided = false;
         byte hologramMode = com.scriptcraft.screen.WorldScreenEntry.HOLO_NONE;
         Expression spinSpeedExpr = null;
+        String wClickMode = "";
+        Expression wClickSoundExpr = null;
         String wEnter = "", wIdle = "", wExit = "", wEase = "";
         int wInMs = com.scriptcraft.screen.ScreenAnim.DEFAULT_IN_MS;
         int wOutMs = com.scriptcraft.screen.ScreenAnim.DEFAULT_OUT_MS;
@@ -11925,6 +11974,20 @@ public final class ScriptParser {
                     wAmp = (float) parseDouble(t.get(idx + 1).value());
                     idx += 2;
                 }
+                case "clickable", "click_mode", "click-mode", "click_filter", "click-filter", "interactive" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: clickable auto|all|none|\"button,list,...\"");
+                    wClickMode = t.get(idx + 1).value().strip();
+                    idx += 2;
+                }
+                case "no_click", "no-click", "non_clickable", "non-clickable" -> {
+                    wClickMode = "none";
+                    idx++;
+                }
+                case "click_sound", "click-sound", "csound", "sound" -> {
+                    ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
+                    wClickSoundExpr = sp.expression();
+                    idx = sp.end();
+                }
                 case "anim_ease", "ease" -> {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_ease <ease_out|spring|smooth|bounce|linear>");
                     wEase = t.get(idx + 1).value();
@@ -11945,7 +12008,7 @@ public final class ScriptParser {
                 idP.expression(), atTarget[0], atPlace[0], xyz[0], xyz[1], xyz[2],
                 targetedBlock, worldExpr, yawExpr, pitchExpr, facingCard[0], facingEnt[0], facingPlc[0],
                 worldW, worldH, resW, resH, distExpr, doubleSided, elements, wsAnim,
-                hologramMode, spinSpeedExpr);
+                hologramMode, spinSpeedExpr, wClickMode, wClickSoundExpr);
     }
 
     @Nullable

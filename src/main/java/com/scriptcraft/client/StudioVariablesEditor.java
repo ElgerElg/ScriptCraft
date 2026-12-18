@@ -101,6 +101,8 @@ public final class StudioVariablesEditor {
     private static int treeScroll = 0;
     private static float treeScrollVis = 0f;
     private static int treeMaxScroll = 0;
+    private static final StudioScrollBar treeSb = new StudioScrollBar();
+    private static final StudioScrollBar backupSb = new StudioScrollBar();
     private static int treeX, treeY, treeW, treeH;
     private static int areaX, areaY, areaW, areaH;
     private static float lastDt = 0.016f;
@@ -574,7 +576,7 @@ public final class StudioVariablesEditor {
         int totalH = (cy + scrollPx) - vy + 6;
         treeMaxScroll = Math.max(0, totalH - vh);
         treeScroll = Math.max(0, Math.min(treeScroll, treeMaxScroll));
-        drawScrollbar(g, x + w - 7, vy, vh, Math.round(treeScrollVis), treeMaxScroll, vh);
+        treeSb.draw(g, x + w - 7, vy, 4, vh, Math.round(treeScrollVis), treeMaxScroll, vh, mx, my);
     }
 
     private static void renderInspectorPane(GuiGraphics g, Font font, int x, int y, int w, int h, int mx, int my) {
@@ -777,7 +779,7 @@ public final class StudioVariablesEditor {
         g.disableScissor();
         backupMaxScroll = Math.max(0, (cy + backupScroll) - vy - vh + 6);
         backupScroll = Math.max(0, Math.min(backupScroll, backupMaxScroll));
-        drawScrollbar(g, lx + lw - 6, vy, vh, backupScroll, backupMaxScroll, vh);
+        backupSb.draw(g, lx + lw - 6, vy, 4, vh, backupScroll, backupMaxScroll, vh, mx, my);
     }
 
     // =========================================================================
@@ -786,6 +788,7 @@ public final class StudioVariablesEditor {
 
     public static boolean mouseClicked(Font font, ScriptDocument doc, int mx, int my, int button) {
         if (backupsOpen) {
+            if (backupSb.mouseClicked(mx, my, button, backupScroll, v -> backupScroll = v)) return true;
             if (mx < bkX || mx >= bkX + bkW || my < bkY || my >= bkY + bkH) {
                 backupsOpen = false;
                 confirmRestoreFile = null;
@@ -834,6 +837,7 @@ public final class StudioVariablesEditor {
             typeDropOpen = false;
             return true;
         }
+        if (treeSb.mouseClicked(mx, my, button, treeScroll, v -> { treeScroll = v; treeScrollVis = v; })) return true;
 
         for (int i = hits.size() - 1; i >= 0; i--) {
             HitRect h = hits.get(i);
@@ -967,11 +971,15 @@ public final class StudioVariablesEditor {
     }
 
     public static boolean mouseDragged(Font font, int mx, int my, int button) {
+        if (backupSb.mouseDragged(my, v -> backupScroll = v)) return true;
+        if (treeSb.mouseDragged(my, v -> { treeScroll = v; treeScrollVis = v; })) return true;
         StudioTextField tf = activeField();
         return tf != null && tf.mouseDragged(font, mx);
     }
 
     public static void mouseReleased() {
+        backupSb.mouseReleased();
+        treeSb.mouseReleased();
         searchField.mouseReleased();
         keyField.mouseReleased();
         valField.mouseReleased();

@@ -2104,8 +2104,24 @@ public final class Actions {
             List<ScreenElement> elements,
             com.scriptcraft.screen.ScreenAnim anim,
             byte hologramMode,
-            @Nullable Expression spinSpeedExpr
+            @Nullable Expression spinSpeedExpr,
+            String clickMode,
+            @Nullable Expression clickSoundExpr
     ) implements Action {
+        public CreateWorldScreen(
+                Expression idExpr, @Nullable Target atTarget, @Nullable Expression atPlace,
+                @Nullable Expression xExpr, @Nullable Expression yExpr, @Nullable Expression zExpr,
+                boolean targetedBlock, @Nullable Expression worldExpr,
+                @Nullable Expression yawExpr, @Nullable Expression pitchExpr, @Nullable String facingPreset,
+                @Nullable com.scriptcraft.script.runtime.EntityTarget facingEntity,
+                @Nullable Expression facingPlace,
+                float worldWidth, float worldHeight, int resWidth, int resHeight,
+                @Nullable Expression distExpr, boolean doubleSided, List<ScreenElement> elements,
+                com.scriptcraft.screen.ScreenAnim anim, byte hologramMode, @Nullable Expression spinSpeedExpr) {
+            this(idExpr, atTarget, atPlace, xExpr, yExpr, zExpr, targetedBlock, worldExpr,
+                    yawExpr, pitchExpr, facingPreset, facingEntity, facingPlace, worldWidth, worldHeight, resWidth, resHeight,
+                    distExpr, doubleSided, elements, anim, hologramMode, spinSpeedExpr, "", null);
+        }
         public CreateWorldScreen(
                 Expression idExpr, @Nullable Target atTarget, @Nullable Expression atPlace,
                 @Nullable Expression xExpr, @Nullable Expression yExpr, @Nullable Expression zExpr,
@@ -2265,11 +2281,12 @@ public final class Actions {
                 ctx.exitUiFormat(prevUi);
             }
 
+            String clickSnd = clickSoundExpr == null ? "" : Expression.toText(clickSoundExpr.evaluate(ctx)).strip();
             var entry = new com.scriptcraft.screen.WorldScreenEntry(
                     id, dim, wx, wy, wz, yaw, pitch,
                     worldWidth, worldHeight, resWidth, resHeight,
                     dist, doubleSided, formatted, ctx.script(), anim,
-                    hologramMode, spinSpd
+                    hologramMode, spinSpd, clickMode == null ? "" : clickMode, clickSnd
             );
             com.scriptcraft.screen.WorldScreenManager.put(ctx.server(), entry, templates);
         }

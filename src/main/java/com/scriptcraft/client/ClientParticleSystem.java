@@ -9,8 +9,10 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.math.Axis;
+import com.scriptcraft.ModPaths;
 import com.scriptcraft.ScriptCraft;
 import com.scriptcraft.network.ParticlePacket;
+import com.scriptcraft.resources.ResourceIndex;
 import com.scriptcraft.script.parser.ParticleDefinition;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -25,10 +27,15 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -99,6 +106,7 @@ public final class ClientParticleSystem {
             LIVE.clear();
         }
         EMITTERS.clear();
+        SPRITE_CACHE.clear();
     }
 
     private static ResourceLocation ensureSoftGlowTexture() {
@@ -341,32 +349,100 @@ public final class ClientParticleSystem {
         RenderSystem.disableBlend();
     }
 
+    private static final Map<String, Optional<ResourceLocation>> SPRITE_CACHE = new ConcurrentHashMap<>();
+    private static int spriteTexSeq = 0;
+
+    public static void clearSpriteCache() {
+        SPRITE_CACHE.clear();
+    }
+
     public static ResourceLocation resolveSprite(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) return ensureSoftGlowTexture();
-        String clean = raw.strip().replace('\\', '/').toLowerCase();
-        String ns = "minecraft";
+        ResourceLocation found = resolveSpriteStrict(raw, null);
+        return found != null ? found : ensureSoftGlowTexture();
+    }
+
+    @Nullable
+    @SuppressWarnings("removal")
+    public static ResourceLocation resolveSpriteStrict(@Nullable String raw, @Nullable String defaultNs) {
+        if (raw == null || raw.isBlank()) return null;
+        String clean = raw.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
+        String ns = (defaultNs != null && !defaultNs.isBlank()) ? defaultNs.strip().toLowerCase(Locale.ROOT) : "minecraft";
         String path = clean;
         int col = clean.indexOf(':');
         if (col > 0) {
             ns = clean.substring(0, col);
             path = clean.substring(col + 1);
         }
+        if (path.startsWith("assets/" + ns + "/")) path = path.substring(("assets/" + ns + "/").length());
         if (path.startsWith("textures/")) path = path.substring("textures/".length());
         if (path.endsWith(".png")) path = path.substring(0, path.length() - 4);
-        String[] candidates = {
-                "assets/" + ns + "/textures/" + path + ".png",
-                "assets/" + ns + "/textures/particle/" + path + ".png"
+        if (path.isBlank()) return null;
+
+        String cacheKey = ns + ":" + path;
+        Optional<ResourceLocation> cached = SPRITE_CACHE.get(cacheKey);
+        if (cached != null) return cached.orElse(null);
+
+        String[] relCandidates = {
+                "textures/" + path + ".png",
+                "textures/particle/" + path + ".png",
+                "textures/vfx/" + path + ".png",
+                "textures/effect/" + path + ".png",
+                "textures/item/" + path + ".png",
+                "textures/block/" + path + ".png",
+                path + ".png"
         };
-        for (String rel : candidates) {
-            ResourceLocation dyn = ClientResources.ensureDynamicTextureFromPath(rel, null);
-            if (dyn != null) return dyn;
-        }
+
+        ResourceLocation resolved = null;
         Minecraft mc = Minecraft.getInstance();
-        if (mc != null && mc.getResourceManager() != null) {
-            ResourceLocation van = ResourceLocation.tryParse(ns + ":textures/particle/" + path + ".png");
-            if (van != null && mc.getResourceManager().getResource(van).isPresent()) return van;
+        // 1. Локальные файлы в кэше клиента (серверные ресурсы) и в scriptcraft/resources/assets/ (одиночка/разработка)
+        Path[] assetRoots = ClientResources.isRemoteMultiplayer()
+                ? new Path[]{ModPaths.cacheAssets()}
+                : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")};
+        if (mc != null && ns.matches("[a-z0-9_.-]+")) {
+            outer:
+            for (Path base : assetRoots) {
+                if (!Files.isDirectory(base)) continue;
+                for (String cand : relCandidates) {
+                    try {
+                        Path file = ResourceIndex.resolveCaseInsensitive(base, ns + "/" + cand);
+                        if (file != null && Files.isRegularFile(file)) {
+                            try (InputStream in = Files.newInputStream(file)) {
+                                NativeImage img = NativeImage.read(in);
+                                ResourceLocation dynId = new ResourceLocation(ScriptCraft.MODID, "vfx_tex/" + (++spriteTexSeq));
+                                mc.getTextureManager().register(dynId, new DynamicTexture(img));
+                                resolved = dynId;
+                                break outer;
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
         }
-        return ensureSoftGlowTexture();
+        // 2. Ванильные и модовые ресурс-паки через ResourceManager
+        if (resolved == null && mc != null && mc.getResourceManager() != null) {
+            for (String cand : relCandidates) {
+                ResourceLocation rl = ResourceLocation.tryBuild(ns, cand);
+                if (rl != null && mc.getResourceManager().getResource(rl).isPresent()) {
+                    resolved = rl;
+                    break;
+                }
+            }
+            if (resolved == null && col < 0 && !"minecraft".equals(ns)) {
+                for (String cand : relCandidates) {
+                    ResourceLocation rl = ResourceLocation.tryBuild("minecraft", cand);
+                    if (rl != null && mc.getResourceManager().getResource(rl).isPresent()) {
+                        resolved = rl;
+                        break;
+                    }
+                }
+            }
+        }
+        // Кэшируем найденную текстуру сразу; ненайденные не кэшируем навсегда, если ресурсы ещё могут добавиться
+        if (resolved != null) {
+            SPRITE_CACHE.put(cacheKey, Optional.of(resolved));
+        }
+        return resolved;
     }
 
     private static double[] computeEntityBonePos(Entity e, String rawBone) {

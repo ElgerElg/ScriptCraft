@@ -51,6 +51,11 @@ public final class ClientWorldScreens {
     private static final Map<String, WorldScreenEntry> SCREENS = new LinkedHashMap<>();
     private static final Map<String, ClosingScreen> CLOSING_SCREENS = new LinkedHashMap<>();
     private static final Map<String, Float> HOVER_PROGRESS = new HashMap<>();
+    /** Прокрутка ListElement на 3D-экранах (ключ: screenId#elementIndex). */
+    private static final Map<String, Integer> LIST_SCROLLS = new HashMap<>();
+    @Nullable
+    private static String dragScrollScreenKey = null;
+    private static int dragScrollElIdx = -1;
     /** Кэш отсортированных по слоям индексов элементов — без аллокаций и сортировок на каждый кадр. */
     private static final Map<WorldScreenEntry, int[]> SORTED_ORDER_CACHE = new IdentityHashMap<>();
     /**
@@ -76,6 +81,9 @@ public final class ClientWorldScreens {
         SCREENS.clear();
         CLOSING_SCREENS.clear();
         HOVER_PROGRESS.clear();
+        LIST_SCROLLS.clear();
+        dragScrollScreenKey = null;
+        dragScrollElIdx = -1;
         SORTED_ORDER_CACHE.clear();
         UiAnimEngine.clearScreenStates("ws_root:");
         UiAnimEngine.clearScreenStates("ws_el:");
@@ -119,19 +127,107 @@ public final class ClientWorldScreens {
         }
     }
 
-    /** Перехватывает ЛКМ/ПКМ игрока, если взгляд направлен на интерактивный элемент 3D-экрана. */
+    private static String listKey(String screenId, int idx) {
+        return screenId.toLowerCase(Locale.ROOT) + "#" + idx;
+    }
+
+    private static int getListScroll(String screenId, int idx) {
+        return Math.max(0, LIST_SCROLLS.getOrDefault(listKey(screenId, idx), 0));
+    }
+
+    private static void setListScroll(String screenId, int idx, int val, int maxScroll) {
+        int clamped = Math.max(0, Math.min(Math.max(0, maxScroll), val));
+        LIST_SCROLLS.put(listKey(screenId, idx), clamped);
+    }
+
+    /** Прокрутка списка (ListElement) на 3D-экране колёсиком мыши, когда игрок смотрит на него. */
+    public static boolean handleMouseScroll(Minecraft mc, double scrollDelta) {
+        if (mc.player == null || mc.level == null || mc.screen != null || SCREENS.isEmpty() || Math.abs(scrollDelta) < 1e-4) {
+            return false;
+        }
+        Hit hit = raycastScreens(mc, 1.0f);
+        if (hit == null) return false;
+        int listIdx = findScrollableListAt(mc.font, hit.screen(), hit.px(), hit.py());
+        if (listIdx < 0) return false;
+        ListElement list = (ListElement) hit.screen().elements().get(listIdx);
+        int maxSc = ElementRenderer.listMaxScroll(mc.font, list, hit.screen().resWidth(), hit.screen().resHeight());
+        if (maxSc <= 0) return false;
+        int step = Math.max(12, (list.rowHeight() > 0 ? list.rowHeight() : 16) * 2);
+        int cur = getListScroll(hit.screen().id(), listIdx);
+        int next = cur + (scrollDelta < 0 ? step : -step);
+        setListScroll(hit.screen().id(), listIdx, next, maxSc);
+        return true;
+    }
+
+    /** Перехватывает ЛКМ/ПКМ игрока, если взгляд направлен на скроллбар списка или кликабельный элемент 3D-экрана. */
     public static boolean handleMouseClick(Minecraft mc) {
         if (mc.player == null || mc.level == null || mc.screen != null || SCREENS.isEmpty()) {
             return false;
         }
         Hit hit = raycastScreens(mc, 1.0f);
-        if (hit == null || hit.hoveredElementIndex() < 0) {
+        if (hit == null) {
             return false;
         }
-        mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.05F));
+        // 1. Сначала проверяем клик по полосе прокрутки (слайдеру) любого ListElement под курсором!
+        int listIdx = findScrollableListAt(mc.font, hit.screen(), hit.px(), hit.py());
+        if (listIdx >= 0) {
+            ListElement list = (ListElement) hit.screen().elements().get(listIdx);
+            int dragVal = ElementRenderer.listScrollbarDrag(mc.font, list, hit.screen().resWidth(), hit.screen().resHeight(), hit.px(), hit.py(), false);
+            if (dragVal >= 0) {
+                int maxSc = ElementRenderer.listMaxScroll(mc.font, list, hit.screen().resWidth(), hit.screen().resHeight());
+                setListScroll(hit.screen().id(), listIdx, dragVal, maxSc);
+                dragScrollScreenKey = hit.screen().id().toLowerCase(Locale.ROOT);
+                dragScrollElIdx = listIdx;
+                return true;
+            }
+        }
+        if (hit.hoveredElementIndex() < 0) {
+            return false;
+        }
+        ScreenElement hitEl = hit.screen().elements().get(hit.hoveredElementIndex());
+        playClickSound(mc, hit.screen().effectiveClickSound(hitEl));
         ModNetwork.sendToServer(new WorldScreenPacket.Interact(
                 hit.screen().id(), hit.hoveredElementIndex(), hit.sliderValue()));
         return true;
+    }
+
+    private static void playClickSound(Minecraft mc, @Nullable String soundSpec) {
+        String s = soundSpec == null ? "" : soundSpec.strip();
+        if (s.equalsIgnoreCase("none") || s.equalsIgnoreCase("off") || s.equalsIgnoreCase("silent") || s.equalsIgnoreCase("false")) {
+            return;
+        }
+        if (s.isEmpty() || s.equalsIgnoreCase("default")) {
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.05F));
+            return;
+        }
+        net.minecraft.resources.ResourceLocation rl = net.minecraft.resources.ResourceLocation.tryParse(s.contains(":") ? s : ("minecraft:" + s));
+        if (rl != null) {
+            net.minecraft.sounds.SoundEvent se = net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.getValue(rl);
+            if (se == null) {
+                se = net.minecraft.sounds.SoundEvent.createVariableRangeEvent(rl);
+            }
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(se, 1.0F));
+        } else {
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.05F));
+        }
+    }
+
+    private static int findScrollableListAt(Font font, WorldScreenEntry screen, float px, float py) {
+        int found = -1;
+        int bestLayer = Integer.MIN_VALUE;
+        List<ScreenElement> elems = screen.elements();
+        for (int i = 0; i < elems.size(); i++) {
+            ScreenElement el = elems.get(i);
+            if (!(el instanceof ListElement) || ScreenMeta.isHidden(el)) continue;
+            int[] b = resolveBounds(font, screen.resWidth(), screen.resHeight(), el);
+            if (px >= b[0] && px <= b[0] + b[2] && py >= b[1] && py <= b[1] + b[3]) {
+                if (el.layout().layer() >= bestLayer) {
+                    bestLayer = el.layout().layer();
+                    found = i;
+                }
+            }
+        }
+        return found;
     }
 
     private static final long HOLO_EPOCH_NS = System.nanoTime();
@@ -241,10 +337,9 @@ public final class ClientWorldScreens {
                     }
                     sliderVal = String.format(Locale.ROOT, "%.3f", Mth.clamp(val, sl.min(), sl.max()));
                 } else if (hitEl instanceof ListElement list) {
-                    int[] box = resolveBounds(mc.font, s.resWidth(), s.resHeight(), list);
-                    int rowH = Math.max(10, list.rowHeight() > 0 ? list.rowHeight() : 16);
-                    int rowIdx = Math.max(0, Math.min(list.rows().size() - 1, (int) ((py - box[1]) / (float) rowH)));
-                    sliderVal = "row:" + rowIdx;
+                    int scroll = getListScroll(s.id(), hitIdx);
+                    int rowIdx = ElementRenderer.findListRowIndex(mc.font, list, s.resWidth(), s.resHeight(), px, py, scroll);
+                    sliderVal = rowIdx >= 0 ? ("row:" + rowIdx) : "";
                 }
             }
             best = new Hit(s, px, py, t, hitIdx, sliderVal, hitBackSide);
@@ -258,7 +353,7 @@ public final class ClientWorldScreens {
         List<ScreenElement> elems = screen.elements();
         for (int i = 0; i < elems.size(); i++) {
             ScreenElement el = elems.get(i);
-            if (!isInteractive(el)) {
+            if (!screen.isElementClickable(el)) {
                 continue;
             }
             int[] b = resolveBounds(font, screen.resWidth(), screen.resHeight(), el);
@@ -272,16 +367,8 @@ public final class ClientWorldScreens {
         return found;
     }
 
-    private static boolean isInteractive(ScreenElement el) {
-        if (el instanceof ButtonElement || el instanceof ToggleElement || el instanceof SliderElement
-                || el instanceof ListElement) {
-            return true;
-        }
-        if (el instanceof TextElement t) return !ScreenMeta.rawAction(t.action()).isEmpty();
-        if (el instanceof ImageElement img) return !ScreenMeta.rawAction(img.action()).isEmpty();
-        if (el instanceof SlotElement s) return !ScreenMeta.rawAction(s.action()).isEmpty();
-        if (el instanceof com.scriptcraft.screen.EntityElement ent) return !ScreenMeta.rawAction(ent.action()).isEmpty();
-        return false;
+    private static boolean isInteractive(WorldScreenEntry screen, ScreenElement el) {
+        return screen.isElementClickable(el);
     }
 
     private static int[] resolveBounds(Font font, int resW, int resH, ScreenElement el) {
@@ -316,6 +403,27 @@ public final class ClientWorldScreens {
                 ? new Vec3(mc.gameRenderer.getMainCamera().getLookVector())
                 : mc.player.getViewVector(partialTick);
         currentAimHit = raycastScreens(mc, partialTick);
+        // Непрерывное перетаскивание ползунка (слайдера) списка на 3D-экране пока зажата ЛКМ или ПКМ!
+        if (dragScrollScreenKey != null && dragScrollElIdx >= 0) {
+            long win = mc.getWindow().getWindow();
+            boolean held = org.lwjgl.glfw.GLFW.glfwGetMouseButton(win, org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT) == org.lwjgl.glfw.GLFW.GLFW_PRESS
+                    || org.lwjgl.glfw.GLFW.glfwGetMouseButton(win, org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_RIGHT) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
+            if (!held || mc.screen != null) {
+                dragScrollScreenKey = null;
+                dragScrollElIdx = -1;
+            } else if (currentAimHit != null && currentAimHit.screen().id().equalsIgnoreCase(dragScrollScreenKey)
+                    && dragScrollElIdx < currentAimHit.screen().elements().size()
+                    && currentAimHit.screen().elements().get(dragScrollElIdx) instanceof ListElement dragList) {
+                int dragVal = ElementRenderer.listScrollbarDrag(mc.font, dragList,
+                        currentAimHit.screen().resWidth(), currentAimHit.screen().resHeight(),
+                        currentAimHit.px(), currentAimHit.py(), true);
+                if (dragVal >= 0) {
+                    int maxSc = ElementRenderer.listMaxScroll(mc.font, dragList,
+                            currentAimHit.screen().resWidth(), currentAimHit.screen().resHeight());
+                    setListScroll(dragScrollScreenKey, dragScrollElIdx, dragVal, maxSc);
+                }
+            }
+        }
 
         record DrawItem(WorldScreenEntry entry, boolean exiting, long exitElapsedMs, double distSq) {}
         List<DrawItem> visible = new ArrayList<>();
@@ -449,7 +557,7 @@ public final class ClientWorldScreens {
                 continue;
             }
             float nextHov = 0f;
-            if (isInteractive(el)) {
+            if (isInteractive(screen, el)) {
                 boolean hovered = hoveredIdx == idx;
                 String hKey = screen.id() + "#" + idx;
                 float curHov = HOVER_PROGRESS.getOrDefault(hKey, 0f);
@@ -467,7 +575,7 @@ public final class ClientWorldScreens {
             pose.pushPose();
             // Небольшой шаг по Z (0.35 * 0.0025 ≈ 0.9 мм) даёт чёткое разделение слоёв без вылета элементов вперёд!
             pose.translate(0f, 0f, (++zStep) * 0.35f);
-            renderElement2D(mc, gg, screen.id(), idx, resW, resH, el, nextHov, mx, my, nowMs, nowNs, rootAlpha);
+            renderElement2D(mc, gg, screen, idx, resW, resH, el, nextHov, mx, my, nowMs, nowNs, rootAlpha);
             pose.popPose();
         }
         gg.flush();
@@ -496,8 +604,9 @@ public final class ClientWorldScreens {
         ElementRenderer.endWorld3D();
     }
 
-    private static void renderElement2D(Minecraft mc, GuiGraphics gg, String screenId, int idx, int resW, int resH,
+    private static void renderElement2D(Minecraft mc, GuiGraphics gg, WorldScreenEntry screen, int idx, int resW, int resH,
                                         ScreenElement el, float hover, int mx, int my, long nowMs, long nowNs, float rootAlpha) {
+        String screenId = screen.id();
         Font font = mc.font;
         int[] b = resolveBounds(font, resW, resH, el);
         float x = b[0], y = b[1], w = b[2], h = b[3];
@@ -511,7 +620,7 @@ public final class ClientWorldScreens {
 
         if (uiTr.hasMatrix()) {
             UiAnimEngine.applyMatrix(gg, uiTr, x + w * 0.5f, y + h * 0.5f);
-        } else if (hover > 0.01f && isInteractive(el)) {
+        } else if (hover > 0.01f && isInteractive(screen, el)) {
             float scaleBoost = 1.0f + 0.035f * hover;
             float cx = x + w * 0.5f;
             float cy = y + h * 0.5f;
@@ -530,8 +639,11 @@ public final class ClientWorldScreens {
         }
 
         // Все элементы 3D-экрана (Button, Toggle, Slider, Input, Slot, Box, Text, Bar, Image, List, Entity)
-        // рисуются единым движком ElementRenderer — строго соблюдая выбранный дизайн (Ванила по умолчанию или NanoVG)!
-        ElementRenderer.render(gg, font, el, resW, resH, mx, my);
+        // рисуются единым движком ElementRenderer с учётом прокрутки списков!
+        int listScroll = (el instanceof ListElement list)
+                ? Math.min(getListScroll(screenId, idx), ElementRenderer.listMaxScroll(font, list, resW, resH))
+                : 0;
+        ElementRenderer.render(gg, font, el, resW, resH, mx, my, listScroll);
         String hoverAnim = ScreenMeta.hoverAnim(el);
         String idleAnim = ScreenMeta.idleAnim(el);
         if (!hoverAnim.isEmpty() || !idleAnim.isEmpty()) {

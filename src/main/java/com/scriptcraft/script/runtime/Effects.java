@@ -3836,7 +3836,7 @@ public final class Effects {
         }
     }
 
-    /** Привязка / отвязка 3D-моделей (.geo.json) и предметов к костям игроков и NPC (Props). */
+    /** Привязка / отвязка 3D-моделей (.geo.json) и предметов к костям игроков и NPC (Props, обновлено в v1.4.6). */
     public record PropAction(
             String op,
             @Nullable Expression slotId,
@@ -3849,8 +3849,28 @@ public final class Effects {
             @Nullable Expression npcIdTarget,
             @Nullable Expression ox, @Nullable Expression oy, @Nullable Expression oz,
             @Nullable Expression rx, @Nullable Expression ry, @Nullable Expression rz,
-            @Nullable Expression scale
+            @Nullable Expression scale,
+            @Nullable Expression boneFilter,
+            @Nullable Expression rigMap
     ) implements Action {
+        public PropAction(
+                String op,
+                @Nullable Expression slotId,
+                @Nullable String bone,
+                boolean itemMode,
+                @Nullable Expression modelOrItem,
+                @Nullable Expression texture,
+                @Nullable Expression animation,
+                @Nullable EntityTarget entityTarget,
+                @Nullable Expression npcIdTarget,
+                @Nullable Expression ox, @Nullable Expression oy, @Nullable Expression oz,
+                @Nullable Expression rx, @Nullable Expression ry, @Nullable Expression rz,
+                @Nullable Expression scale
+        ) {
+            this(op, slotId, bone, itemMode, modelOrItem, texture, animation, entityTarget, npcIdTarget,
+                    ox, oy, oz, rx, ry, rz, scale, null, null);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             List<java.util.UUID> uuids = new java.util.ArrayList<>();
@@ -3882,6 +3902,8 @@ public final class Effects {
             String mainVal = modelOrItem == null ? "" : Expression.toText(modelOrItem.evaluate(ctx)).strip();
             String texVal = texture == null ? "" : Expression.toText(texture.evaluate(ctx)).strip();
             String animVal = animation == null ? "" : Expression.toText(animation.evaluate(ctx)).strip();
+            String filterVal = boneFilter == null ? "" : Expression.toText(boneFilter.evaluate(ctx)).strip();
+            String rigVal = rigMap == null ? "" : Expression.toText(rigMap.evaluate(ctx)).strip();
             float fox = ox == null ? 0f : (float) number(ox, ctx);
             float foy = oy == null ? 0f : (float) number(oy, ctx);
             float foz = oz == null ? 0f : (float) number(oz, ctx);
@@ -3892,7 +3914,7 @@ public final class Effects {
 
             PropManager.PropSpec spec = new PropManager.PropSpec(
                     slot, bone == null ? "body" : bone, itemMode, mainVal, texVal, animVal,
-                    fox, foy, foz, frx, fry, frz, fsc);
+                    fox, foy, foz, frx, fry, frz, fsc, filterVal, rigVal);
             for (java.util.UUID u : uuids) {
                 PropManager.attach(ctx.server(), u, spec);
             }

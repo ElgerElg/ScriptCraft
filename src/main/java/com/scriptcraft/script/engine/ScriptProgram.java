@@ -54,11 +54,6 @@ public interface ScriptProgram {
         return java.util.Map.of();
     }
 
-    /** 3D-пропы из "define prop <id>:" (v1.4.4). */
-    default java.util.Map<String, com.scriptcraft.script.parser.PropDefinition> props() {
-        return java.util.Map.of();
-    }
-
     @Nullable
     default com.scriptcraft.script.parser.ParticleDefinition particle(String id) {
         if (id == null || id.isBlank()) return null;
@@ -70,23 +65,6 @@ public interface ScriptProgram {
             if (sc != null) return sc;
             String suffix = ":" + clean;
             for (var entry : particles().entrySet()) {
-                if (entry.getKey().endsWith(suffix)) return entry.getValue();
-            }
-        }
-        return null;
-    }
-
-    @Nullable
-    default com.scriptcraft.script.parser.PropDefinition prop(String id) {
-        if (id == null || id.isBlank()) return null;
-        String clean = id.strip().toLowerCase(java.util.Locale.ROOT);
-        var direct = props().get(clean);
-        if (direct != null) return direct;
-        if (!clean.contains(":")) {
-            var sc = props().get("scriptcraft:" + clean);
-            if (sc != null) return sc;
-            String suffix = ":" + clean;
-            for (var entry : props().entrySet()) {
                 if (entry.getKey().endsWith(suffix)) return entry.getValue();
             }
         }

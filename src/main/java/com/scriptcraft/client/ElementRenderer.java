@@ -2425,6 +2425,13 @@ public final class ElementRenderer {
         return new HoverTarget("el:" + baseKey, snd, ScreenMeta.hoverVolume(e), ScreenMeta.hoverPitch(e), hAct);
     }
 
+    /** Возвращает индекс строки ListElement под координатами (mouseX, mouseY) с учётом scroll и шапки, либо -1. */
+    public static int findListRowIndex(Font font, ListElement list, int sw, int sh,
+                                       double mouseX, double mouseY, int scroll) {
+        RowHit hit = findListRowHit(font, list, sw, sh, mouseX, mouseY, scroll);
+        return hit == null ? -1 : hit.index;
+    }
+
     @Nullable
     private static ListElement.Row hoveredListRow(Font font, ListElement list, int sw, int sh,
                                                   double mouseX, double mouseY, int scroll) {

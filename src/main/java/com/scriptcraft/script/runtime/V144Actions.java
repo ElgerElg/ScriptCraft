@@ -5,7 +5,6 @@ import com.scriptcraft.network.ParticlePacket;
 import com.scriptcraft.network.RegionAtmospherePacket;
 import com.scriptcraft.script.ScriptLoader;
 import com.scriptcraft.script.parser.ParticleDefinition;
-import com.scriptcraft.script.parser.PropDefinition;
 import com.scriptcraft.world.MovingStructureManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -18,9 +17,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Runtime-действия для возможностей ScriptCraft v1.4.4:
- * динамические экранные фильтры, движущиеся конструкции, кастомные VFX-частицы
- * и привязка переиспользуемых {@code define prop}.
+ * Runtime-действия для возможностей ScriptCraft v1.4.4+:
+ * динамические экранные фильтры, движущиеся конструкции и кастомные VFX-частицы.
  */
 public final class V144Actions {
     private V144Actions() {
@@ -257,42 +255,6 @@ public final class V144Actions {
                     rad, d.spread(), c1, c2, d.alphaStart(), d.alphaEnd(),
                     d.sizeStart() * sMul, d.sizeEnd() * sMul,
                     d.velX(), d.velY(), d.velZ(), d.gravity(), d.drag(), d.glow(), d.spin(), d.attachBone());
-        }
-    }
-
-    /** {@code attach prop "<definedId>" to <target>} (или {@code to npc "<id>"}) */
-    public record AttachPropRefAction(
-            Expression propIdExpr,
-            @Nullable Expression slotOverrideExpr,
-            @Nullable EntityTarget entityTarget,
-            @Nullable Expression npcTargetExpr
-    ) implements Action {
-        @Override
-        public void execute(ExecutionContext ctx) {
-            String id = Expression.toText(propIdExpr.evaluate(ctx)).strip();
-            PropDefinition def = ScriptLoader.getProgram().prop(id);
-            if (def == null) return;
-            String slot = slotOverrideExpr != null
-                    ? Expression.toText(slotOverrideExpr.evaluate(ctx)).strip()
-                    : def.id();
-            PropManager.PropSpec spec = new PropManager.PropSpec(
-                    slot, def.bone(), def.itemMode(), def.modelOrItem(), def.texture(), def.animation(),
-                    def.ox(), def.oy(), def.oz(), def.rx(), def.ry(), def.rz(), def.scale());
-            if (npcTargetExpr != null) {
-                String npcId = Expression.toText(npcTargetExpr.evaluate(ctx)).strip();
-                Entity npc = NpcManager.find(ctx.server(), npcId);
-                if (npc != null) {
-                    PropManager.attach(ctx.server(), npc.getUUID(), spec);
-                }
-                return;
-            }
-            if (entityTarget != null) {
-                for (Entity e : entityTarget.resolve(ctx)) {
-                    PropManager.attach(ctx.server(), e.getUUID(), spec);
-                }
-            } else if (ctx.player() != null) {
-                PropManager.attach(ctx.server(), ctx.player().getUUID(), spec);
-            }
         }
     }
 
