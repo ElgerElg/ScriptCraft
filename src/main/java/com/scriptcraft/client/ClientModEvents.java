@@ -33,11 +33,16 @@ public final class ClientModEvents {
     private ClientModEvents() {
     }
 
+    @SubscribeEvent
+    public static void registerShaders(net.minecraftforge.client.event.RegisterShadersEvent event) throws java.io.IOException {
+        ScreenEffects.register(event);
+    }
+
     /** HUD из скриптов: слой < 0 — под ванильным HUD, слой >= 0 — поверх всего. */
     @SubscribeEvent
     public static void onRegisterOverlays(RegisterGuiOverlaysEvent event) {
-        event.registerBelowAll("atmosphere_fx", ClientAtmosphere::renderPostFx);
         event.registerBelowAll("hud_below", ClientHud::renderBelow);
+        event.registerBelowAll("atmosphere_fx", ClientAtmosphere::renderPostFx);
         event.registerAboveAll("hud", ClientHud::renderAbove);
         event.registerAboveAll("notices", ClientToasts::render);
     }

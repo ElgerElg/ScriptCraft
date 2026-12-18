@@ -38,7 +38,7 @@ public record RegionDefinition(
             float fogEnd,       // -1 = наследовать
             int skyColor,       // 0xRRGGBB, 0 = наследовать
             float ambientLight, // -1 = наследовать, 0..1
-            int lightTint,      // 0xRRGGBB, 0 = наследовать
+            int lightTint,      // 0xFFRRGGBB, 0 = наследовать
             String weather,     // inherit | clear | rain | storm | snow | ash
             long visualTime,    // -1 = наследовать, 0..24000
             float vignette,     // 0..1
@@ -46,19 +46,21 @@ public record RegionDefinition(
             float blur,         // 0..1
             float grain,        // 0..1
             float glitch,       // 0..1
+            float shake, float sway, float pulse, float wave,
             int colorTint,      // 0xRRGGBB
             float tintAlpha,    // 0..1
             float transitionSec // плавность перехода (сек.)
     ) {
         public static final Atmosphere NONE = new Atmosphere(
                 0, -1f, -1f, 0, -1f, 0, "inherit", -1L,
-                0f, 0x000000, 0f, 0f, 0f, 0, 0f, 1.5f);
+                0f, 0x000000, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0f, 1.5f);
 
         public boolean isEmpty() {
             return fogColor == 0 && fogStart < 0f && fogEnd < 0f && skyColor == 0
                     && ambientLight < 0f && lightTint == 0 && "inherit".equals(weather)
                     && visualTime < 0L && vignette <= 0.001f && blur <= 0.001f
-                    && grain <= 0.001f && glitch <= 0.001f && tintAlpha <= 0.001f;
+                    && grain <= 0.001f && glitch <= 0.001f
+                    && shake <= 0.001f && sway <= 0.001f && pulse <= 0.001f && wave <= 0.001f && tintAlpha <= 0.001f;
         }
     }
 

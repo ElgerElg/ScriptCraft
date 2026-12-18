@@ -44,7 +44,8 @@ public final class ModNetwork {
     // 33: v1.4.3 (VariablesStudioPacket для живого менеджера переменных RAM + RegionSyncPacket для 3D-границ регионов).
     // 34: v1.4.4 (RegionAtmospherePacket, MovingStructurePacket, ParticlePacket, hitboxOnAnimate + multi-seat vehicles).
     // 35: v1.4.6 (WorldScreenEntry clickMode/clickSound + PropAttachPacket boneFilter/rigMap).
-    private static final String PROTOCOL_VERSION = "35";
+    // 36: v1.4.7 (screen motion in RegionAtmospherePacket).
+    private static final String PROTOCOL_VERSION = "36";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),

@@ -36,6 +36,11 @@ public final class V144Actions {
             @Nullable Expression blurExpr,
             @Nullable Expression grainExpr,
             @Nullable Expression glitchExpr,
+            @Nullable Expression shakeExpr,
+            @Nullable Expression swayExpr,
+            @Nullable Expression pulseExpr,
+            @Nullable Expression waveExpr,
+            @Nullable Expression lightTintExpr,
             @Nullable Expression tintColorExpr,
             @Nullable Expression tintAlphaExpr,
             @Nullable Expression transitionExpr
@@ -60,8 +65,10 @@ public final class V144Actions {
                 pkt = new RegionAtmospherePacket(
                         true, false,
                         fogCol, fogStart, fogEnd,
-                        0, -1f, 0, "inherit", -1L,
-                        vig, vigCol, blur, grain, glitch, tintCol, tintAlpha, Math.max(0.05f, trans));
+                        0, -1f, color(lightTintExpr, ctx, 0), "inherit", -1L,
+                        vig, vigCol, blur, grain, glitch,
+                        num(shakeExpr, ctx, 0f), num(swayExpr, ctx, 0f), num(pulseExpr, ctx, 0f), num(waveExpr, ctx, 0f),
+                        tintCol, tintAlpha, Math.max(0.05f, trans));
             }
             for (ServerPlayer sp : target.resolve(ctx)) {
                 ModNetwork.sendTo(sp, pkt);

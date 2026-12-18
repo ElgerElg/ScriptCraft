@@ -642,7 +642,7 @@ public final class ClientHud {
         // В нижнем слое рисуем полноэкранную виньетку и 3D-маркеры мира
         if (below) {
             if (activeVignette != null) {
-                renderVignette(graphics, width, height, activeVignette, now);
+                renderVignette(graphics, activeVignette, now);
             }
             if (!WAYPOINTS.isEmpty() && hasWorldMatrices) {
                 renderWaypoints(graphics, mc, width, height);
@@ -1348,43 +1348,16 @@ public final class ClientHud {
 
     // ------------------------------------------------------------------ Виньетка, прицел, хитмаркер, дуга урона
 
-    private static void renderVignette(GuiGraphics g, int w, int h, HudOp.OverlayFx fx, long now) {
+    private static void renderVignette(GuiGraphics g, HudOp.OverlayFx fx, long now) {
         float pulse = fx.param1() > 0.01f
-                ? (0.72f + 0.28f * Mth.sin((float) (now * 0.001 * fx.param1() * Math.PI * 2.0)))
+                ? (0.72f + 0.28f * (float) Math.sin(now * 0.001 * fx.param1() * Math.PI * 2.0))
                 : 1.0f;
         int baseA = (fx.color() >>> 24) & 0xFF;
         if (baseA == 0) baseA = 150;
         int alpha = Mth.clamp(Math.round(baseA * Mth.clamp(fx.intensity(), 0.05f, 2.0f) * pulse), 0, 245);
         if (alpha <= 0) return;
-        int rgb = fx.color() & 0x00FFFFFF;
-        int edgeCol = (alpha << 24) | rgb;
-        int bandH = Math.max(24, h / 3);
-        int bandW = Math.max(24, w / 3);
-
-        g.fillGradient(0, 0, w, bandH, edgeCol, rgb);
-        g.fillGradient(0, h - bandH, w, h, rgb, edgeCol);
-
-        Matrix4f mat = g.pose().last().pose();
-        Tesselator tess = Tesselator.getInstance();
-        BufferBuilder buf = tess.getBuilder();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        int r = (rgb >> 16) & 0xFF, gr = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
-
-        buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        // Левый градиент
-        buf.vertex(mat, 0, 0, 0).color(r, gr, b, alpha).endVertex();
-        buf.vertex(mat, 0, h, 0).color(r, gr, b, alpha).endVertex();
-        buf.vertex(mat, bandW, h, 0).color(r, gr, b, 0).endVertex();
-        buf.vertex(mat, bandW, 0, 0).color(r, gr, b, 0).endVertex();
-        // Правый градиент
-        buf.vertex(mat, w - bandW, 0, 0).color(r, gr, b, 0).endVertex();
-        buf.vertex(mat, w - bandW, h, 0).color(r, gr, b, 0).endVertex();
-        buf.vertex(mat, w, h, 0).color(r, gr, b, alpha).endVertex();
-        buf.vertex(mat, w, 0, 0).color(r, gr, b, alpha).endVertex();
-        tess.end();
-        RenderSystem.disableBlend();
+        g.flush();
+        ScreenEffects.vignette(fx.color(), alpha);
     }
 
     private static void renderCustomCrosshair(GuiGraphics g, Minecraft mc, int sw, int sh, HudOp.OverlayFx fx) {

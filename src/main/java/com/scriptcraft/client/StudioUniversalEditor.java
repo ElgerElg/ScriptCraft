@@ -641,9 +641,13 @@ public final class StudioUniversalEditor {
             PropSpec.text("time", "Время (0..24000)", "Visual Time", "", "Атмосфера и Пост-FX", "Atmosphere & Post-FX", "18000"),
             PropSpec.text("vignette", "Виньетка (0..1)", "Vignette (0..1)", "0", "Атмосфера и Пост-FX", "Atmosphere & Post-FX", "0.45"),
             PropSpec.color("vignette_color", "Цвет виньетки", "Vignette Color", "#000000", "Атмосфера и Пост-FX", "Atmosphere & Post-FX", "#1A0505"),
-            PropSpec.text("blur", "Размытие (0..1)", "Blur Haze (0..1)", "0", "Атмосфера и Пост-FX", "Atmosphere & Post-FX", "0.3"),
+            PropSpec.text("blur", "Размытие (0..1)", "Blur (0..1)", "0", "Атмосфера и Пост-FX", "Atmosphere & Post-FX", "0.3"),
             PropSpec.text("grain", "Зерно плёнки (0..1)", "Film Grain (0..1)", "0", "Атмосфера и Пост-FX", "Atmosphere & Post-FX", "0.25"),
             PropSpec.text("glitch", "Глитч (0..1)", "Glitch (0..1)", "0", "Атмосфера и Пост-FX", "Atmosphere & Post-FX", "0.2"),
+            PropSpec.text("shake", "Тряска экрана (0..1)", "Screen shake (0..1)", "0", "Анимации экрана", "Screen motion", "0.2"),
+            PropSpec.text("sway", "Покачивание (0..1)", "Sway (0..1)", "0", "Анимации экрана", "Screen motion", "0.2"),
+            PropSpec.text("pulse", "Пульсация зума (0..1)", "Zoom pulse (0..1)", "0", "Анимации экрана", "Screen motion", "0.2"),
+            PropSpec.text("wave", "Волны (0..1)", "Waves (0..1)", "0", "Анимации экрана", "Screen motion", "0.2"),
             PropSpec.color("color_tint", "Цветокоррекция", "Color Tint", "", "Атмосфера и Пост-FX", "Atmosphere & Post-FX", "#FF4422"),
             PropSpec.text("tint_alpha", "Сила тонировки (0..1)", "Tint Alpha (0..1)", "0", "Атмосфера и Пост-FX", "Atmosphere & Post-FX", "0.2"),
             PropSpec.text("transition_time", "Плавность (сек)", "Transition (sec)", "1.5", "Атмосфера и Пост-FX", "Atmosphere & Post-FX", "1.5")
@@ -2159,13 +2163,14 @@ public final class StudioUniversalEditor {
         String music = trimOrEmpty(fe.props.get("music"));
         if (!music.isEmpty()) lines.add(bInd + "music: " + quote(music));
         String[] atmoKeys = {"fog_color", "fog_start", "fog_end", "sky_color", "ambient_light", "light_tint",
-                "weather", "time", "vignette", "vignette_color", "blur", "grain", "glitch", "color_tint", "tint_alpha", "transition_time"};
+                "weather", "time", "vignette", "vignette_color", "blur", "grain", "glitch", "shake", "sway", "pulse", "wave", "color_tint", "tint_alpha", "transition_time"};
         for (String ak : atmoKeys) {
             String av = trimOrEmpty(fe.props.get(ak));
             if (av.isEmpty()) continue;
             if ("weather".equals(ak) && "inherit".equalsIgnoreCase(av)) continue;
             if ("vignette_color".equals(ak) && "#000000".equalsIgnoreCase(av) && parseFloatSafe(fe.props.get("vignette"), 0f) <= 0f) continue;
-            if (("vignette".equals(ak) || "blur".equals(ak) || "grain".equals(ak) || "glitch".equals(ak) || "tint_alpha".equals(ak))
+            if (("vignette".equals(ak) || "blur".equals(ak) || "grain".equals(ak) || "glitch".equals(ak)
+                    || Set.of("shake", "sway", "pulse", "wave", "tint_alpha").contains(ak))
                     && parseFloatSafe(av, 0f) <= 0.001f) continue;
             if ("transition_time".equals(ak) && Math.abs(parseFloatSafe(av, 1.5f) - 1.5f) < 0.001f) continue;
             lines.add(bInd + ak + ": " + (av.startsWith("#") ? quote(av) : av));
@@ -3832,6 +3837,9 @@ public final class StudioUniversalEditor {
         if (parseFloatSafe(fe.props.get("blur"), 0f) > 0.001f) atmosChips.add("blur:" + fe.props.get("blur"));
         if (parseFloatSafe(fe.props.get("grain"), 0f) > 0.001f) atmosChips.add("grain:" + fe.props.get("grain"));
         if (parseFloatSafe(fe.props.get("glitch"), 0f) > 0.001f) atmosChips.add("glitch:" + fe.props.get("glitch"));
+        for (String key : List.of("shake", "sway", "pulse", "wave")) {
+            if (parseFloatSafe(fe.props.get(key), 0f) > 0.001f) atmosChips.add(key + ":" + fe.props.get(key));
+        }
         if (!trimOrEmpty(fe.props.get("color_tint")).isEmpty()) atmosChips.add("tint:" + fe.props.get("color_tint"));
         if (parseIntSafe(fe.props.get("time"), -1) >= 0) atmosChips.add("t:" + fe.props.get("time"));
 

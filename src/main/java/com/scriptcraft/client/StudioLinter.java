@@ -185,7 +185,7 @@ public final class StudioLinter {
             "greeting", "farewell", "music", "pvp", "break", "place", "interact", "damage", "fall_damage",
             "hunger", "mob_spawn", "explosions", "item_drop", "item_pickup", "entry",
             "fog_color", "fog_start", "fog_end", "sky_color", "ambient_light", "light_tint",
-            "weather", "time", "visual_time", "vignette", "vignette_color", "blur", "grain", "glitch",
+            "weather", "time", "visual_time", "vignette", "vignette_color", "blur", "grain", "glitch", "shake", "sway", "pulse", "wave",
             "color_tint", "tint_alpha", "transition_time", "transition"
     };
 

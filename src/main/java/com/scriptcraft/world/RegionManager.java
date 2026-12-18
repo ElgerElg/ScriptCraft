@@ -416,6 +416,7 @@ public final class RegionManager {
         int fogColor = 0, skyColor = 0, lightTint = 0, vigCol = 0x000000, tintCol = 0;
         float fogStart = -1f, fogEnd = -1f, ambLight = -1f, vig = 0f, blur = 0f, grain = 0f, glitch = 0f, tintA = 0f, trans = -1f;
         String weather = "inherit";
+        float shake = 0f, sway = 0f, pulse = 0f, wave = 0f;
         long visTime = -1L;
         for (RegionDefinition r : regionsDesc) {
             RegionDefinition.Atmosphere a = r.atmosphere();
@@ -432,11 +433,15 @@ public final class RegionManager {
             if (blur <= 0.001f && a.blur() > 0.001f) blur = a.blur();
             if (grain <= 0.001f && a.grain() > 0.001f) grain = a.grain();
             if (glitch <= 0.001f && a.glitch() > 0.001f) glitch = a.glitch();
+            if (shake <= 0.001f && a.shake() > 0.001f) shake = a.shake();
+            if (sway <= 0.001f && a.sway() > 0.001f) sway = a.sway();
+            if (pulse <= 0.001f && a.pulse() > 0.001f) pulse = a.pulse();
+            if (wave <= 0.001f && a.wave() > 0.001f) wave = a.wave();
             if (tintA <= 0.001f && a.tintAlpha() > 0.001f) { tintA = a.tintAlpha(); tintCol = a.colorTint(); }
             if (trans < 0f && a.transitionSec() > 0.05f) trans = a.transitionSec();
         }
         return new RegionDefinition.Atmosphere(fogColor, fogStart, fogEnd, skyColor, ambLight, lightTint,
-                weather, visTime, vig, vigCol, blur, grain, glitch, tintCol, tintA, trans > 0f ? trans : 1.5f);
+                weather, visTime, vig, vigCol, blur, grain, glitch, shake, sway, pulse, wave, tintCol, tintA, trans > 0f ? trans : 1.5f);
     }
 
     private static void sendAtmosphereForPlayer(ServerPlayer p, List<RegionDefinition> current) {
@@ -444,8 +449,7 @@ public final class RegionManager {
         RegionDefinition.Atmosphere blended = blendAtmosphere(current);
         RegionDefinition.Atmosphere prev = LAST_SENT_ATMO.get(p.getUUID());
         if (!blended.equals(prev)) {
-            if (blended.isEmpty()) LAST_SENT_ATMO.remove(p.getUUID());
-            else LAST_SENT_ATMO.put(p.getUUID(), blended);
+            LAST_SENT_ATMO.put(p.getUUID(), blended);
             ModNetwork.sendTo(p, com.scriptcraft.network.RegionAtmospherePacket.fromRegion(blended));
         }
     }

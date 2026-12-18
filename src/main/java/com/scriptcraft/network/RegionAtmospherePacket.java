@@ -28,6 +28,7 @@ public record RegionAtmospherePacket(
         float blur,
         float grain,
         float glitch,
+        float shake, float sway, float pulse, float wave,
         int colorTint,
         float tintAlpha,
         float transitionSec
@@ -40,12 +41,13 @@ public record RegionAtmospherePacket(
                 eff.weather() == null ? "inherit" : eff.weather(),
                 eff.visualTime(), eff.vignette(), eff.vignetteColor(),
                 eff.blur(), eff.grain(), eff.glitch(),
+                eff.shake(), eff.sway(), eff.pulse(), eff.wave(),
                 eff.colorTint(), eff.tintAlpha(), eff.transitionSec());
     }
 
     public static RegionAtmospherePacket clearFilter(float transitionSec) {
         return new RegionAtmospherePacket(true, true, 0, -1f, -1f, 0, -1f, 0, "inherit", -1L,
-                0f, 0, 0f, 0f, 0f, 0, 0f, Math.max(0.05f, transitionSec));
+                0f, 0, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0f, Math.max(0.05f, transitionSec));
     }
 
     public static void encode(RegionAtmospherePacket p, FriendlyByteBuf buf) {
@@ -64,6 +66,10 @@ public record RegionAtmospherePacket(
         buf.writeFloat(p.blur);
         buf.writeFloat(p.grain);
         buf.writeFloat(p.glitch);
+        buf.writeFloat(p.shake);
+        buf.writeFloat(p.sway);
+        buf.writeFloat(p.pulse);
+        buf.writeFloat(p.wave);
         buf.writeInt(p.colorTint);
         buf.writeFloat(p.tintAlpha);
         buf.writeFloat(p.transitionSec);
@@ -77,6 +83,7 @@ public record RegionAtmospherePacket(
                 buf.readUtf(16), buf.readVarLong(),
                 buf.readFloat(), buf.readInt(),
                 buf.readFloat(), buf.readFloat(), buf.readFloat(),
+                buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(),
                 buf.readInt(), buf.readFloat(), buf.readFloat());
     }
 

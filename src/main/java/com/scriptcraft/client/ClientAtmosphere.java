@@ -35,6 +35,7 @@ public final class ClientAtmosphere {
     private static float curBlur = 0f;
     private static float curGrain = 0f;
     private static float curGlitch = 0f;
+    private static float shake, sway, pulse, wave;
     private static float curTintAlpha = 0f;
     private static float curTintR = 1f, curTintG = 1f, curTintB = 1f;
     private static float curAmbientLight = 1.0f;
@@ -54,6 +55,8 @@ public final class ClientAtmosphere {
         overrideTarget = null;
         curFogMix = 0f; curFogDistMix = 0f; curSkyMix = 0f;
         curVignette = 0f; curBlur = 0f; curGrain = 0f; curGlitch = 0f; curTintAlpha = 0f;
+        shake = sway = pulse = wave = 0f;
+        ScreenEffects.release();
         curAmbientLight = 1.0f; curLightTintMix = 0f; curTimeDarkMix = 0f; stormFlashAlpha = 0f;
         lastNs = System.nanoTime();
     }
@@ -68,14 +71,14 @@ public final class ClientAtmosphere {
                 overrideTarget = new RegionDefinition.Atmosphere(
                         p.fogColor(), p.fogStart(), p.fogEnd(), p.skyColor(),
                         p.ambientLight(), p.lightTint(), p.weather(), p.visualTime(),
-                        p.vignette(), p.vignetteColor(), p.blur(), p.grain(), p.glitch(),
+                        p.vignette(), p.vignetteColor(), p.blur(), p.grain(), p.glitch(), p.shake(), p.sway(), p.pulse(), p.wave(),
                         p.colorTint(), p.tintAlpha(), curTransitionSec);
             }
         } else {
             regionTarget = new RegionDefinition.Atmosphere(
                     p.fogColor(), p.fogStart(), p.fogEnd(), p.skyColor(),
                     p.ambientLight(), p.lightTint(), p.weather(), p.visualTime(),
-                    p.vignette(), p.vignetteColor(), p.blur(), p.grain(), p.glitch(),
+                    p.vignette(), p.vignetteColor(), p.blur(), p.grain(), p.glitch(), p.shake(), p.sway(), p.pulse(), p.wave(),
                     p.colorTint(), p.tintAlpha(), curTransitionSec);
         }
     }
@@ -159,6 +162,10 @@ public final class ClientAtmosphere {
         curBlur = Mth.lerp(k, curBlur, Mth.clamp(t.blur(), 0f, 1f));
         curGrain = Mth.lerp(k, curGrain, Mth.clamp(t.grain(), 0f, 1f));
         curGlitch = Mth.lerp(k, curGlitch, Mth.clamp(t.glitch(), 0f, 1f));
+        shake = Mth.lerp(k, shake, Mth.clamp(t.shake(), 0f, 1f));
+        sway = Mth.lerp(k, sway, Mth.clamp(t.sway(), 0f, 1f));
+        pulse = Mth.lerp(k, pulse, Mth.clamp(t.pulse(), 0f, 1f));
+        wave = Mth.lerp(k, wave, Mth.clamp(t.wave(), 0f, 1f));
         curTintAlpha = Mth.lerp(k, curTintAlpha, t.colorTint() != 0 ? Mth.clamp(t.tintAlpha(), 0f, 1f) : 0f);
         if (t.colorTint() != 0) {
             curTintR = Mth.lerp(k, curTintR, ((t.colorTint() >> 16) & 0xFF) / 255f);
@@ -203,11 +210,6 @@ public final class ClientAtmosphere {
             event.setGreen(Mth.lerp(curSkyMix * 0.65f, event.getGreen(), curSkyG));
             event.setBlue(Mth.lerp(curSkyMix * 0.65f, event.getBlue(), curSkyB));
         }
-        if (curLightTintMix > 0.01f) {
-            event.setRed(Mth.lerp(curLightTintMix * 0.25f, event.getRed(), curLightTintR));
-            event.setGreen(Mth.lerp(curLightTintMix * 0.25f, event.getGreen(), curLightTintG));
-            event.setBlue(Mth.lerp(curLightTintMix * 0.25f, event.getBlue(), curLightTintB));
-        }
         if (curTimeDarkMix > 0.01f && curTimeDarkFactor > 0.01f) {
             float mul = 1.0f - Mth.clamp(curTimeDarkMix * curTimeDarkFactor * 0.72f, 0f, 0.78f);
             event.setRed(event.getRed() * mul);
@@ -225,111 +227,20 @@ public final class ClientAtmosphere {
         event.setCanceled(true);
     }
 
-    /** Рендер пост-обработки экрана (цветокоррекция, размытие-завеса, виньетка, зерно, RGB-глитч) поверх мира, но под меню. */
     public static void renderPostFx(ForgeGui gui, GuiGraphics g, float partialTick, int screenW, int screenH) {
         if (curTintAlpha <= 0.004f && curBlur <= 0.004f && curVignette <= 0.004f
                 && curGrain <= 0.004f && curGlitch <= 0.004f
-                && curAmbientLight >= 0.99f && curLightTintMix <= 0.004f && stormFlashAlpha <= 0.004f) {
-            return;
-        }
-        // 0. Затемнение при низком ambient_light и атмосферный light_tint
-        if (curAmbientLight < 0.99f) {
-            int da = Math.min(170, Math.round((1.0f - curAmbientLight) * 145f));
-            if (da > 1) g.fill(0, 0, screenW, screenH, da << 24);
-        }
-        if (curLightTintMix > 0.004f) {
-            int la = Math.min(55, Math.round(curLightTintMix * 42f));
-            if (la > 1) {
-                int lc = (la << 24) | (Math.round(curLightTintR * 255f) << 16)
-                        | (Math.round(curLightTintG * 255f) << 8) | Math.round(curLightTintB * 255f);
-                g.fill(0, 0, screenW, screenH, lc);
-            }
-        }
-        if (stormFlashAlpha > 0.004f) {
-            int fa = Math.min(165, Math.round(stormFlashAlpha * 165f));
-            if (fa > 1) g.fill(0, 0, screenW, screenH, (fa << 24) | 0xE8F1FF);
-        }
-        // 1. Цветокоррекция / оттенок атмосферы
-        if (curTintAlpha > 0.004f) {
-            int a = Math.min(200, Math.round(curTintAlpha * 165f));
-            int col = (a << 24)
-                    | (Math.round(curTintR * 255f) << 16)
-                    | (Math.round(curTintG * 255f) << 8)
-                    | Math.round(curTintB * 255f);
-            g.fill(0, 0, screenW, screenH, col);
-        }
+                && shake <= 0.004f && sway <= 0.004f && pulse <= 0.004f && wave <= 0.004f
+                && curAmbientLight >= 0.99f && curLightTintMix <= 0.004f && stormFlashAlpha <= 0.004f) return;
 
-        // 2. Мягкое размытие / туманная дымка по краям и центру (быстрый многослойный NanoVG-эффект без дорогого FBO blur)
-        if (curBlur > 0.004f) {
-            int a = Math.min(180, Math.round(curBlur * 135f));
-            g.fill(0, 0, screenW, screenH, (a << 24) | 0xD8E2F0);
-            int edge = Math.round(Math.min(screenW, screenH) * 0.24f * curBlur);
-            if (edge > 2) {
-                g.fillGradient(0, 0, screenW, edge, (Math.round(a * 0.7f) << 24) | 0x101824, 0x00101824);
-                g.fillGradient(0, screenH - edge, screenW, screenH, 0x00101824, (Math.round(a * 0.7f) << 24) | 0x101824);
-            }
-        }
-
-        // 3. Виньетка (гладкие градиенты со всех 4 сторон)
-        if (curVignette > 0.004f) {
-            int vr = Math.round(curVigR * 255f);
-            int vg = Math.round(curVigG * 255f);
-            int vb = Math.round(curVigB * 255f);
-            int vRgb = (vr << 16) | (vg << 8) | vb;
-            int maxA = Math.min(245, Math.round(curVignette * 215f));
-            int bandY = Math.max(24, Math.round(screenH * (0.20f + 0.18f * curVignette)));
-            int bandX = Math.max(24, Math.round(screenW * (0.16f + 0.16f * curVignette)));
-            g.fillGradient(0, 0, screenW, bandY, (maxA << 24) | vRgb, vRgb);
-            g.fillGradient(0, screenH - bandY, screenW, screenH, vRgb, (maxA << 24) | vRgb);
-            int strips = 16;
-            for (int i = 0; i < strips; i++) {
-                float t = 1f - (i / (float) strips);
-                int sa = Math.round(maxA * t * t * 0.72f);
-                if (sa <= 1) continue;
-                int w = Math.max(1, (bandX + strips - 1) / strips);
-                int c = (sa << 24) | vRgb;
-                g.fill(i * w, 0, Math.min(screenW, i * w + w), screenH, c);
-                g.fill(Math.max(0, screenW - (i + 1) * w), 0, screenW - i * w, screenH, c);
-            }
-        }
-
-        // 4. Зерно плёнки / радиации (лёгкий мерцающий шум без нагрузки на GPU)
-        if (curGrain > 0.004f) {
-            int specks = Math.min(220, Math.round(55 + curGrain * 165));
-            int maxGa = Math.min(110, Math.round(curGrain * 92f));
-            for (int i = 0; i < specks; i++) {
-                int sx = RNG.nextInt(Math.max(1, screenW));
-                int sy = RNG.nextInt(Math.max(1, screenH));
-                int sz = 1 + RNG.nextInt(2);
-                boolean light = RNG.nextBoolean();
-                int ga = RNG.nextInt(Math.max(2, maxGa));
-                g.fill(sx, sy, sx + sz, sy + sz, (ga << 24) | (light ? 0xFFFFFF : 0x000000));
-            }
-        }
-
-        // 5. RGB-глитч полосы и горизонтальный сдвиг
-        if (curGlitch > 0.004f) {
-            long frameBucket = System.currentTimeMillis() / 60L;
-            Random gr = new Random(frameBucket * 31L);
-            int bars = 1 + Math.round(curGlitch * 6);
-            for (int i = 0; i < bars; i++) {
-                if (gr.nextFloat() > curGlitch * 0.85f) continue;
-                int by = gr.nextInt(Math.max(1, screenH));
-                int bh = 1 + gr.nextInt(Math.max(2, Math.round(3 + curGlitch * 10)));
-                int bx = gr.nextInt(Math.max(1, screenW / 2));
-                int bw = 24 + gr.nextInt(Math.max(25, screenW / 2));
-                int a = Math.min(130, Math.round(curGlitch * 105f));
-                int col = (a << 24) | (gr.nextBoolean() ? 0xFF2B5A : 0x00F0FF);
-                g.fill(bx, by, Math.min(screenW, bx + bw), Math.min(screenH, by + bh), col);
-            }
-            // Едва заметные CRT-линии сканирования
-            int scanA = Math.min(55, Math.round(curGlitch * 42f));
-            if (scanA > 2) {
-                int scanCol = scanA << 24;
-                for (int y = 0; y < screenH; y += 3) {
-                    g.fill(0, y, screenW, y + 1, scanCol);
-                }
-            }
-        }
+        var shader = ScreenEffects.shader();
+        if (shader == null) return;
+        g.flush();
+        shader.safeGetUniform("Effects").set(curBlur, curGrain, curGlitch, curAmbientLight);
+        shader.safeGetUniform("Motion").set(shake, sway, pulse, wave);
+        shader.safeGetUniform("Vignette").set(curVigR, curVigG, curVigB, curVignette);
+        shader.safeGetUniform("LightTint").set(curLightTintR, curLightTintG, curLightTintB, curLightTintMix);
+        shader.safeGetUniform("Tint").set(curTintR, curTintG, curTintB, curTintAlpha);
+        ScreenEffects.render(stormFlashAlpha);
     }
 }

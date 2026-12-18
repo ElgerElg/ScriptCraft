@@ -419,7 +419,7 @@ public final class StudioAutocomplete {
         eff("stop vfx \"$0\" on player", "stop|detach vfx \"<id>\" on|from <target|x y z>", "убрать конкретный привязанный VFX-эмиттер с игрока/блока", "stop detach remove vfx fx particle частицы убрать");
         eff("stop vfx on player", "stop vfx on <target>  |  clear vfx of <target>", "убрать ВСЕ привязанные VFX-частицы с тела игрока/сущности", "stop clear detach all vfx on of player убрать все частицы");
         eff("clear vfx", "clear vfx [of <target>]", "очистить все VFX-частицы (глобально или только с цели)", "clear vfx fx custom particles of player");
-        eff("set screen filter for player fog_color #1A2E1A fog_end 35 vignette 0.5 grain 0.2 over 1.5s", "set screen filter for <player> ...", "динамические фильтры тумана и пост-обработки", "set screen filter fog vignette blur grain glitch tint");
+        eff("set screen filter for player fog_color #1A2E1A fog_end 35 vignette 0.5 grain 0.2 over 1.5s", "set screen filter for <player> ...", "динамические фильтры тумана и пост-обработки", "set screen filter fog vignette blur grain glitch tint light_tint shake sway pulse wave");
         eff("clear screen filter for player over 1s", "clear screen filter for <player> [over <sec>]", "сбросить экранные фильтры игрока", "clear screen filter reset");
         eff("create structure \"$0\" from 0 60 0 to 3 64 0", "create structure \"<id>\" from <p1> to <p2> [anchor <pos>]", "захватить блоки в плавную движущуюся структуру", "create structure door elevator platform структура дверь лифт");
         eff("move structure \"$0\" to 0 64 0 over 2s easing smooth", "move structure \"<id>\" to <loc> over <time> [easing smooth]", "плавно сдвинуть дверь/лифт без мерцания", "move structure door elevator platform easing");
@@ -993,9 +993,13 @@ public final class StudioAutocomplete {
         regp("time: 18000", "визуальное время суток региона (0..24000, -1 = как в мире)");
         regp("vignette: 0.45", "сила экранной виньетки региона (0..1)");
         regp("vignette_color: \"#000000\"", "цвет виньетки региона (#HEX)");
-        regp("blur: 0.2", "мягкая дымка/размытие экрана (0..1)");
+        regp("blur: 0.2", "размытие экрана (0..1)");
         regp("grain: 0.15", "эффект плёночного зерна/радиации (0..1)");
         regp("glitch: 0.2", "RGB-глитч экрана (0..1)");
+        regp("shake: 0.2", "Тряска экрана (0..1)");
+        regp("sway: 0.2", "Покачивание (0..1)");
+        regp("pulse: 0.2", "Пульсация зума (0..1)");
+        regp("wave: 0.2", "Волны (0..1)");
         regp("color_tint: \"#22C55E\"", "цветокоррекция экрана (#HEX)");
         regp("tint_alpha: 0.15", "прозрачность цветокоррекции (0..1)");
         regp("transition_time: 1.5", "длительность плавного перехода атмосферы в секундах");

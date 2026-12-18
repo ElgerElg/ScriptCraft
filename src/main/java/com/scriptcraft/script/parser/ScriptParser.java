@@ -11125,7 +11125,8 @@ public final class ScriptParser {
             float fogEnd = floatProp(props, "fog_end", -1f);
             int skyColor = props.containsKey("sky_color") ? (parseSingleHexColor(props.get("sky_color"), 0) & 0x00FFFFFF) : 0;
             float ambientLight = floatProp(props, "ambient_light", -1f);
-            int lightTint = props.containsKey("light_tint") ? (parseSingleHexColor(props.get("light_tint"), 0) & 0x00FFFFFF) : 0;
+            int lightRgb = parseSingleHexColor(props.get("light_tint"), -1);
+            int lightTint = lightRgb < 0 ? 0 : (lightRgb | 0xFF000000);
             String weather = props.getOrDefault("weather", "inherit").strip().toLowerCase(Locale.ROOT);
             long visTime = props.containsKey("time") ? Long.parseLong(props.get("time").strip())
                     : (props.containsKey("visual_time") ? Long.parseLong(props.get("visual_time").strip()) : -1L);
@@ -11139,7 +11140,9 @@ public final class ScriptParser {
             float transSec = floatProp(props, "transition_time", floatProp(props, "transition", 1.5f));
             RegionDefinition.Atmosphere atmosphere = new RegionDefinition.Atmosphere(
                     fogColor, fogStart, fogEnd, skyColor, ambientLight, lightTint, weather, visTime,
-                    vignette, vignetteColor, blur, grain, glitch, colorTint, tintAlpha, transSec);
+                    vignette, vignetteColor, blur, grain, glitch,
+                    floatProp(props, "shake", 0f), floatProp(props, "sway", 0f), floatProp(props, "pulse", 0f), floatProp(props, "wave", 0f),
+                    colorTint, tintAlpha, transSec);
 
             Map<String, Boolean> flags = new LinkedHashMap<>();
             if (props.containsKey("build")) {
@@ -11156,7 +11159,7 @@ public final class ScriptParser {
                     "bypass_permission", "bypass", "greeting", "farewell", "music",
                     "fog_color", "fog_start", "fog_end", "sky_color", "ambient_light", "light_tint",
                     "weather", "time", "visual_time", "vignette", "vignette_color", "blur", "grain",
-                    "glitch", "color_tint", "tint_alpha", "transition_time", "transition");
+                    "glitch", "shake", "sway", "pulse", "wave", "color_tint", "tint_alpha", "transition_time", "transition");
             for (var e : props.entrySet()) {
                 String k = e.getKey();
                 if (metaKeys.contains(k)) {
@@ -11307,6 +11310,7 @@ public final class ScriptParser {
         }
         Expression fogCol = null, fogStart = null, fogEnd = null;
         Expression vig = null, vigCol = null, blur = null, grain = null, glitch = null;
+        Expression shake = null, sway = null, pulse = null, wave = null, lightTint = null;
         Expression tintCol = null, tintAlpha = null, trans = null;
         while (idx < t.size()) {
             String kw = word(t, idx);
@@ -11323,6 +11327,11 @@ public final class ScriptParser {
                     case "vignette_color" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); vigCol = p.expression(); idx = p.end(); }
                     case "blur" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); blur = p.expression(); idx = p.end(); }
                     case "grain" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); grain = p.expression(); idx = p.end(); }
+                    case "shake" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); shake = p.expression(); idx = p.end(); }
+                    case "sway" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); sway = p.expression(); idx = p.end(); }
+                    case "pulse" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); pulse = p.expression(); idx = p.end(); }
+                    case "wave" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); wave = p.expression(); idx = p.end(); }
+                    case "light_tint" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); lightTint = p.expression(); idx = p.end(); }
                     case "glitch" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); glitch = p.expression(); idx = p.end(); }
                     case "color_tint", "tint" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); tintCol = p.expression(); idx = p.end(); }
                     case "tint_alpha" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); tintAlpha = p.expression(); idx = p.end(); }
@@ -11333,7 +11342,8 @@ public final class ScriptParser {
             }
         }
         return new com.scriptcraft.script.runtime.V144Actions.ScreenFilterAction(
-                target, clear, fogCol, fogStart, fogEnd, vig, vigCol, blur, grain, glitch, tintCol, tintAlpha, trans);
+                target, clear, fogCol, fogStart, fogEnd, vig, vigCol, blur, grain, glitch,
+                shake, sway, pulse, wave, lightTint, tintCol, tintAlpha, trans);
     }
 
     private static Expression parseDurationSecondsExpr(List<Token> t, int valIdx, ExprParser.Parsed p) {
