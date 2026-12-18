@@ -172,10 +172,9 @@ public final class ClientHud {
         for (HudOp op : ops) {
             if (op instanceof HudOp.Put put) {
                 for (HudEntry e : put.entries()) {
-                    ENTRIES.remove(e.id());
-                    ENTRIES.put(e.id(), e);
-                    ELEMENT_TWEENS.remove(e.id());
-                    GROUP_TWEENS.remove(e.group());
+                    // Updating in place preserves draw order and running HUD animations.
+                    HudEntry old = ENTRIES.put(e.id(), e);
+                    if (old != null && !old.group().equals(e.group())) ELEMENT_TWEENS.remove(e.id());
                 }
             } else if (op instanceof HudOp.Remove remove) {
                 ENTRIES.remove(remove.id());

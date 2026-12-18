@@ -3559,7 +3559,36 @@ on join or load:
 		bar "hp" value health at -51, -28 size 80x8 anchor bottom color #E53935
 		text "&c%health%/%max_health%" at -51, -38 anchor bottom shadow layer 3
 		text "&eМонеты: %{coins::%player%}%" at 6, 6 anchor top_left shadow`,
-    since: "0.1.33", related: ["hud-bar","hud-hotbar","hud-slot","hud-layer","hud-show-hide","eff-open-screen"]
+    since: "0.1.33", related: ["hud-dynamic","hud-bar","hud-hotbar","hud-slot","hud-layer","hud-show-hide","eff-open-screen"]
+  },
+  {
+    id: "hud-dynamic", category: "hud",
+    name: { ru: "Динамическое обновление HUD", en: "Dynamic HUD updates" },
+    syntax: [
+      "update hud [\"<group>\"] [for <target>]:",
+      "set text of hud \"<id>\" [for <target>] to \"<text>\"",
+      "set image of hud \"<id>\" [for <target>] to \"<texture>\"",
+      "set position of hud \"<id>\" [for <target>] to <x> <y>",
+      "move hud \"<id>\" [for <target>] to <x> <y>",
+      "set size of hud \"<id>\" [for <target>] to <width> <height>",
+      "set scale of hud \"<id>\" [for <target>] to <scale>",
+      "set rotation of hud \"<id>\" [for <target>] to <degrees>",
+      "set item of hud \"<id>\" [for <target>] to <item> [<amount>]",
+      "set value|max of hud bar \"<id>\" [for <target>] to <value>"
+    ],
+    desc: {
+      ru: "В блоке `update hud` укажите полное описание каждого изменяемого элемента с явным уникальным `id`. Остальные элементы, их порядок и видимость сохраняются. С именем существующей группы можно также добавить новые элементы. Чужие ID и отсутствующие группы пропускаются. Без имени группы обновляются только существующие ID во всех группах игрока. Чтобы изменить одно свойство, используйте `set` или `move`. Команды для цвета, моделей, экипировки и анимаций перечислены в разделе об обновлении экрана.",
+      en: "In an `update hud` block, supply the full definition of each changed element with an explicit unique `id`. Other elements, draw order and visibility are preserved. Name an existing group to also add new elements. Missing groups and IDs owned by other groups are skipped. Without a group, only existing IDs across the player's HUD are updated. Use `set` or `move` for a single property. See dynamic screen updates for colors, models, equipment and animations."
+    },
+    example: `on join:
+    create hud "stats" for player:
+        text "Coins" id "coins" at 8 8
+        bar "hp" value health at 8 24 size 80x8
+    update hud "stats" for player:
+        text "Coins: 10" id "coins" at 8 8
+        text "Level 1" id "level" at 8 38
+    move hud "level" for player to 12 40`,
+    since: "1.4.7", related: ["hud-create","hud-bar","hud-show-hide","screen-dynamic"]
   },
   {
     id: "hud-bar", category: "hud",

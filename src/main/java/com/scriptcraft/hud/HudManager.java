@@ -268,6 +268,38 @@ public final class HudManager {
         send(player, ops);
     }
 
+    /** An unnamed patch addresses existing IDs across groups. A named patch may also add IDs. */
+    public static void update(ServerPlayer player, String group, List<HudEntry> patch, List<HudBinding> bindings) {
+        UUID uuid = player.getUUID();
+        PlayerHud hud = HUDS.get(uuid);
+        if (hud == null || (!group.isEmpty() && !hud.groupOwners.containsKey(group))) return;
+
+        List<HudEntry> changed = new ArrayList<>();
+        List<HudBinding> accepted = new ArrayList<>();
+        int additions = 0;
+        for (int i = 0; i < patch.size(); i++) {
+            HudEntry incoming = patch.get(i);
+            HudEntry old = hud.entries.get(incoming.id());
+            if (old == null) {
+                if (group.isEmpty()) continue;
+                additions++;
+                changed.add(incoming);
+            } else {
+                if (!group.isEmpty() && !group.equals(old.group())) continue;
+                HudEntry next = old.withElement(incoming.element());
+                if (!next.equals(old)) changed.add(next);
+            }
+            accepted.add(bindings.get(i));
+        }
+        if (hud.entries.size() + additions > MAX_ELEMENTS) {
+            throw new ScriptRuntimeException(Messages.get("hud.too_many", MAX_ELEMENTS));
+        }
+        for (HudEntry entry : changed) hud.entries.put(entry.id(), entry);
+        // A different template may currently format to the same text.
+        install(uuid, hud, accepted);
+        if (!changed.isEmpty()) send(player, List.of(new HudOp.Put(List.copyOf(changed))));
+    }
+
     /**
      * Переменная записана или удалена. Обновляет только те элементы HUD, которые её показывают,
      * и только если текст на экране действительно другой.

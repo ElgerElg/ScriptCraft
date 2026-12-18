@@ -474,6 +474,14 @@ public final class StudioAutocomplete {
         eff("hide screen element \"$0\" from player", "hide screen element \"<id>\" from <цель>", "скрыть элемент GUI", "hide screen element");
         eff("gui float \"$0\" at 0 0 color #FACC15 for 20 ticks to player", "gui float \"...\" at <X> <Y> color <#HEX>", "всплывающий текст в GUI", "gui float particle fx");
         eff("gui particle \"spark\" count 10 at 0 0 color #38BDF8 spread 20 to player", "gui particle \"<тип>\" count <N> at <X> <Y>", "частицы поверх GUI", "gui particle spark magic gold fire ice");
+        eff("update hud \"$0\" for player:", "update hud [\"<группа>\"] for <цель>:", "обновить элементы HUD по id", "update hud обновить худ");
+        eff("set image of hud \"$0\" for player to \"texture\"", "set image of hud", "заменить текстуру HUD", "set image texture hud");
+        eff("move hud \"$0\" for player to 20 30", "move hud", "переместить элемент HUD", "move hud set position");
+        eff("set size of hud \"$0\" for player to 24 24", "set size of hud", "изменить размер элемента HUD", "set size hud");
+        eff("set scale of hud \"$0\" for player to 1.5", "set scale of hud", "масштаб элемента HUD", "set scale hud");
+        eff("set rotation of hud \"$0\" for player to 45", "set rotation of hud", "поворот элемента HUD", "set rotation hud");
+        eff("set item of hud \"$0\" for player to minecraft:apple 2", "set item of hud", "заменить предмет в слоте HUD", "set item slot hud");
+        eff("set value of hud bar \"$0\" for player to 50", "set value of hud bar", "значение полосы HUD", "set value hud bar");
         eff("create hud \"$0\" for player:", "create hud \"<группа>\" for <цель>:", "постоянный HUD на экране", "create show hide remove clear hud hide vanilla");
         eff("hide vanilla $0 for player", "hide vanilla <hotbar|vitals|health|food|armor|air|experience|crosshair|bossbar|scoreboard|debug|resource_overlay|portal|vignette|sleep_fade|spyglass|helmet|frostbite|hud|all> for <цель>", "скрыть часть ванильного HUD или оверлей загрузки", "hide show vanilla hud hotbar vitals debug f3 resource_overlay loading_overlay portal vignette");
         eff("show vanilla $0 for player", "show vanilla <hotbar|vitals|debug|resource_overlay|hud|all> for <цель>", "вернуть скрытую часть ванильного HUD", "show restore vanilla hud hotbar vitals debug resource_overlay");
@@ -1616,7 +1624,7 @@ public final class StudioAutocomplete {
                         || low.startsWith("create 3d screen ") || low.startsWith("update 3d screen ")) && low.endsWith(":")) {
                     return sawListParent ? BlockKind.LIST : BlockKind.SCREEN;
                 }
-                if (low.startsWith("create hud ") && low.endsWith(":")) {
+                if ((low.startsWith("create hud ") || low.startsWith("update hud")) && low.endsWith(":")) {
                     return BlockKind.HUD;
                 }
                 if ((low.startsWith("define item ") || low.startsWith("define armor ")

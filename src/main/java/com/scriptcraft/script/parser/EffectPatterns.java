@@ -133,6 +133,18 @@ final class EffectPatterns {
                 c -> new HudActions.SetText(c.target(1), hudName(c.text(0)), c.text(2)));
         rule("set text of hud %text% to %text%",
                 c -> new HudActions.SetText(new Target.Self(), hudName(c.text(0)), c.text(1)));
+        rule("set value|progress of hud bar %text% for|of %target% to %expr%",
+                c -> new HudActions.SetBar(c.target(1), hudName(c.text(0)), barValue(c.expr(2)), null));
+        rule("set value|progress of hud bar %text% to %expr%",
+                c -> new HudActions.SetBar(new Target.Self(), hudName(c.text(0)), barValue(c.expr(1)), null));
+        rule("set max of hud bar %text% for|of %target% to %expr%",
+                c -> new HudActions.SetBar(c.target(1), hudName(c.text(0)), null, barValue(c.expr(2))));
+        rule("set max of hud bar %text% to %expr%",
+                c -> new HudActions.SetBar(new Target.Self(), hudName(c.text(0)), null, barValue(c.expr(1))));
+        rule("set text of hud element %text% for|of %target% to %text%",
+                c -> new HudActions.SetText(c.target(1), hudName(c.text(0)), c.text(2)));
+        rule("set text of hud element %text% to %text%",
+                c -> new HudActions.SetText(new Target.Self(), hudName(c.text(0)), c.text(1)));
         // show/hide/remove hud "имя": имя элемента или целой группы (create hud "группа")
         rule("show hud %text% to|for %target%", c -> new HudActions.Visibility(c.target(1), hudName(c.text(0)), true));
         rule("show hud %text%", c -> new HudActions.Visibility(new Target.Self(), hudName(c.text(0)), true));
@@ -165,49 +177,46 @@ final class EffectPatterns {
         rule("set text of screen %text% to %expr%",
                 c -> new Actions.ScreenSetText(new Target.Self(), hudName(c.text(0)), c.expr(1)));
 
-        rule("set image|texture of screen element %text% for|of %target% to %expr%",
-                c -> new Actions.ScreenSetTexture(c.target(1), hudName(c.text(0)), c.expr(2)));
-        rule("set image|texture of screen %text% for|of %target% to %expr%",
-                c -> new Actions.ScreenSetTexture(c.target(1), hudName(c.text(0)), c.expr(2)));
-        rule("set image|texture of screen element %text% to %expr%",
-                c -> new Actions.ScreenSetTexture(new Target.Self(), hudName(c.text(0)), c.expr(1)));
-        rule("set image|texture of screen %text% to %expr%",
-                c -> new Actions.ScreenSetTexture(new Target.Self(), hudName(c.text(0)), c.expr(1)));
+        for (boolean hud : new boolean[]{false, true}) {
+            String surface = hud ? "hud" : "screen";
+            for (String scope : List.of(surface, surface + " element")) {
+                rule("set image|texture of " + scope + " %text% for|of %target% to %expr%",
+                        c -> new Actions.ScreenSetTexture(c.target(1), hudName(c.text(0)), c.expr(2), hud));
+                rule("set image|texture of " + scope + " %text% to %expr%",
+                        c -> new Actions.ScreenSetTexture(new Target.Self(), hudName(c.text(0)), c.expr(1), hud));
+                rule("set position of " + scope + " %text% for|of %target% to %num% %num%",
+                        c -> new Actions.ScreenSetPosition(c.target(1), hudName(c.text(0)), c.num(2), c.num(3), hud));
+                rule("set position of " + scope + " %text% to %num% %num%",
+                        c -> new Actions.ScreenSetPosition(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2), hud));
+                rule("move " + scope + " %text% for|of %target% to %num% %num%",
+                        c -> new Actions.ScreenSetPosition(c.target(1), hudName(c.text(0)), c.num(2), c.num(3), hud));
+                rule("move " + scope + " %text% to %num% %num%",
+                        c -> new Actions.ScreenSetPosition(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2), hud));
+                rule("set scale of " + scope + " %text% for|of %target% to %num%",
+                        c -> new Actions.ScreenSetScale(c.target(1), hudName(c.text(0)), c.num(2), hud));
+                rule("set scale of " + scope + " %text% to %num%",
+                        c -> new Actions.ScreenSetScale(new Target.Self(), hudName(c.text(0)), c.num(1), hud));
+                rule("set rotation of " + scope + " %text% for|of %target% to %num%",
+                        c -> new Actions.ScreenSetRotation(c.target(1), hudName(c.text(0)), c.num(2), hud));
+                rule("set rotation of " + scope + " %text% to %num%",
+                        c -> new Actions.ScreenSetRotation(new Target.Self(), hudName(c.text(0)), c.num(1), hud));
+                rule("set item|slot of " + scope + " %text% for|of %target% to %id% %num%",
+                        c -> new Actions.ScreenSetSlot(c.target(1), hudName(c.text(0)), c.id(2), c.num(3), hud));
+                rule("set item|slot of " + scope + " %text% for|of %target% to %id%",
+                        c -> new Actions.ScreenSetSlot(c.target(1), hudName(c.text(0)), c.id(2), null, hud));
+                rule("set item|slot of " + scope + " %text% to %id% %num%",
+                        c -> new Actions.ScreenSetSlot(new Target.Self(), hudName(c.text(0)), c.id(1), c.num(2), hud));
+                rule("set item|slot of " + scope + " %text% to %id%",
+                        c -> new Actions.ScreenSetSlot(new Target.Self(), hudName(c.text(0)), c.id(1), null, hud));
+                rule("set size of " + scope + " %text% for|of %target% to %num% %num%",
+                        c -> new Actions.ScreenSetSize(c.target(1), hudName(c.text(0)), c.num(2), c.num(3), hud));
+                rule("set size of " + scope + " %text% to %num% %num%",
+                        c -> new Actions.ScreenSetSize(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2), hud));
+            }
+        }
 
-        rule("set position of screen element %text% for|of %target% to %num% %num%",
-                c -> new Actions.ScreenSetPosition(c.target(1), hudName(c.text(0)), c.num(2), c.num(3)));
-        rule("set position of screen %text% for|of %target% to %num% %num%",
-                c -> new Actions.ScreenSetPosition(c.target(1), hudName(c.text(0)), c.num(2), c.num(3)));
-        rule("set position of screen element %text% to %num% %num%",
-                c -> new Actions.ScreenSetPosition(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2)));
-        rule("set position of screen %text% to %num% %num%",
-                c -> new Actions.ScreenSetPosition(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2)));
-        rule("move screen element %text% for|of %target% to %num% %num%",
-                c -> new Actions.ScreenSetPosition(c.target(1), hudName(c.text(0)), c.num(2), c.num(3)));
-        rule("move screen %text% for|of %target% to %num% %num%",
-                c -> new Actions.ScreenSetPosition(c.target(1), hudName(c.text(0)), c.num(2), c.num(3)));
-        rule("move screen element %text% to %num% %num%",
-                c -> new Actions.ScreenSetPosition(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2)));
-        rule("move screen %text% to %num% %num%",
-                c -> new Actions.ScreenSetPosition(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2)));
 
         // Масштаб и поворот элементов экрана
-        rule("set scale of screen element %text% for|of %target% to %num%",
-                c -> new Actions.ScreenSetScale(c.target(1), hudName(c.text(0)), c.num(2)));
-        rule("set scale of screen %text% for|of %target% to %num%",
-                c -> new Actions.ScreenSetScale(c.target(1), hudName(c.text(0)), c.num(2)));
-        rule("set scale of screen element %text% to %num%",
-                c -> new Actions.ScreenSetScale(new Target.Self(), hudName(c.text(0)), c.num(1)));
-        rule("set scale of screen %text% to %num%",
-                c -> new Actions.ScreenSetScale(new Target.Self(), hudName(c.text(0)), c.num(1)));
-        rule("set rotation of screen element %text% for|of %target% to %num%",
-                c -> new Actions.ScreenSetRotation(c.target(1), hudName(c.text(0)), c.num(2)));
-        rule("set rotation of screen %text% for|of %target% to %num%",
-                c -> new Actions.ScreenSetRotation(c.target(1), hudName(c.text(0)), c.num(2)));
-        rule("set rotation of screen element %text% to %num%",
-                c -> new Actions.ScreenSetRotation(new Target.Self(), hudName(c.text(0)), c.num(1)));
-        rule("set rotation of screen %text% to %num%",
-                c -> new Actions.ScreenSetRotation(new Target.Self(), hudName(c.text(0)), c.num(1)));
 
         // Универсальный круг при наведении на любой элемент экрана
         rule("set hover_circle|hover-circle of screen element %text% for|of %target% to %num% color %id%",
@@ -282,23 +291,6 @@ final class EffectPatterns {
         rule("set value of screen %text% to %expr%",
                 c -> new Actions.ScreenSetControlValue(new Target.Self(), hudName(c.text(0)), c.expr(1)));
 
-        rule("set item|slot of screen element %text% for|of %target% to %id% %num%",
-                c -> new Actions.ScreenSetSlot(c.target(1), hudName(c.text(0)), c.id(2), c.num(3)));
-        rule("set item|slot of screen %text% for|of %target% to %id% %num%",
-                c -> new Actions.ScreenSetSlot(c.target(1), hudName(c.text(0)), c.id(2), c.num(3)));
-        rule("set item|slot of screen element %text% for|of %target% to %id%",
-                c -> new Actions.ScreenSetSlot(c.target(1), hudName(c.text(0)), c.id(2), null));
-        rule("set item|slot of screen %text% for|of %target% to %id%",
-                c -> new Actions.ScreenSetSlot(c.target(1), hudName(c.text(0)), c.id(2), null));
-        rule("set item|slot of screen element %text% to %id% %num%",
-                c -> new Actions.ScreenSetSlot(new Target.Self(), hudName(c.text(0)), c.id(1), c.num(2)));
-        rule("set item|slot of screen %text% to %id% %num%",
-                c -> new Actions.ScreenSetSlot(new Target.Self(), hudName(c.text(0)), c.id(1), c.num(2)));
-        rule("set item|slot of screen element %text% to %id%",
-                c -> new Actions.ScreenSetSlot(new Target.Self(), hudName(c.text(0)), c.id(1), null));
-        rule("set item|slot of screen %text% to %id%",
-                c -> new Actions.ScreenSetSlot(new Target.Self(), hudName(c.text(0)), c.id(1), null));
-
         rule("show screen element %text% to|for %target%", c -> new Actions.ScreenSetVisible(c.target(1), hudName(c.text(0)), true));
         rule("show screen %text% to|for %target%", c -> new Actions.ScreenSetVisible(c.target(1), hudName(c.text(0)), true));
         rule("show screen element %text%", c -> new Actions.ScreenSetVisible(new Target.Self(), hudName(c.text(0)), true));
@@ -316,15 +308,6 @@ final class EffectPatterns {
         rule("disable screen %text% from|for %target%", c -> new Actions.ScreenSetDisabled(c.target(1), hudName(c.text(0)), true));
         rule("disable screen element %text%", c -> new Actions.ScreenSetDisabled(new Target.Self(), hudName(c.text(0)), true));
         rule("disable screen %text%", c -> new Actions.ScreenSetDisabled(new Target.Self(), hudName(c.text(0)), true));
-
-        rule("set size of screen element %text% for|of %target% to %num% %num%",
-                c -> new Actions.ScreenSetSize(c.target(1), hudName(c.text(0)), c.num(2), c.num(3)));
-        rule("set size of screen %text% for|of %target% to %num% %num%",
-                c -> new Actions.ScreenSetSize(c.target(1), hudName(c.text(0)), c.num(2), c.num(3)));
-        rule("set size of screen element %text% to %num% %num%",
-                c -> new Actions.ScreenSetSize(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2)));
-        rule("set size of screen %text% to %num% %num%",
-                c -> new Actions.ScreenSetSize(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2)));
 
         rule("set skin of screen element %text% for|of %target% to %expr%",
                 c -> new Actions.ScreenSetSkin(c.target(1), hudName(c.text(0)), c.expr(2)));
@@ -1491,11 +1474,6 @@ final class EffectPatterns {
                         c -> new Actions.ScreenSetColor(new Target.Self(), hudName(c.text(0)), isHud, true, specTokenExpr(c.raw(1))));
 
                 if (isHud) {
-                    // HUD parity for skin, entity, spin, look, item
-                    rule("set item|slot of" + elemOpt + " %text% for|of %target% to %id%",
-                            c -> new Actions.ScreenSetSlot(c.target(1), hudName(c.text(0)), c.id(2), null));
-                    rule("set item|slot of" + elemOpt + " %text% to %id%",
-                            c -> new Actions.ScreenSetSlot(new Target.Self(), hudName(c.text(0)), c.id(1), null));
                     rule("set skin of" + elemOpt + " %text% for|of %target% to %expr%",
                             c -> new Actions.ScreenSetSkin(c.target(1), hudName(c.text(0)), c.expr(2), true));
                     rule("set skin of" + elemOpt + " %text% to %expr%",

@@ -721,47 +721,53 @@ public final class Actions {
         }
     }
 
-    public record ScreenSetTexture(Target target, String id, Expression texture) implements Action {
+    private static void mutateSurface(ServerPlayer player, String id, boolean hud,
+                                      java.util.function.UnaryOperator<com.scriptcraft.screen.ScreenElement> change) {
+        if (hud) com.scriptcraft.hud.HudManager.mutateElement(player, id, change);
+        else com.scriptcraft.screen.ScreenManager.mutateElement(player, id, change);
+    }
+
+    public record ScreenSetTexture(Target target, String id, Expression texture, boolean hud) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
             String resolvedId = ctx.format(id);
             String val = Expression.toText(texture.evaluate(ctx)).strip();
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withTexture(e, val));
+                mutateSurface(p, resolvedId, hud, e -> com.scriptcraft.screen.ScreenMeta.withTexture(e, val));
             }
         }
     }
 
-    public record ScreenSetPosition(Target target, String id, Expression x, Expression y) implements Action {
+    public record ScreenSetPosition(Target target, String id, Expression x, Expression y, boolean hud) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
             String resolvedId = ctx.format(id);
             int px = (int) Math.round(Effects.number(x, ctx));
             int py = (int) Math.round(Effects.number(y, ctx));
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withPosition(e, px, py));
+                mutateSurface(p, resolvedId, hud, e -> com.scriptcraft.screen.ScreenMeta.withPosition(e, px, py));
             }
         }
     }
 
-    public record ScreenSetScale(Target target, String id, Expression scale) implements Action {
+    public record ScreenSetScale(Target target, String id, Expression scale, boolean hud) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
             String resolvedId = ctx.format(id);
             float sc = (float) Effects.number(scale, ctx);
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withScale(e, sc));
+                mutateSurface(p, resolvedId, hud, e -> com.scriptcraft.screen.ScreenMeta.withScale(e, sc));
             }
         }
     }
 
-    public record ScreenSetRotation(Target target, String id, Expression degrees) implements Action {
+    public record ScreenSetRotation(Target target, String id, Expression degrees, boolean hud) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
             String resolvedId = ctx.format(id);
             float deg = (float) Effects.number(degrees, ctx);
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withRotation(e, deg));
+                mutateSurface(p, resolvedId, hud, e -> com.scriptcraft.screen.ScreenMeta.withRotation(e, deg));
             }
         }
     }
@@ -849,14 +855,14 @@ public final class Actions {
         }
     }
 
-    public record ScreenSetSize(Target target, String id, Expression w, Expression h) implements Action {
+    public record ScreenSetSize(Target target, String id, Expression w, Expression h, boolean hud) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
             String resolvedId = ctx.format(id);
             int pw = Math.max(1, (int) Math.round(Effects.number(w, ctx)));
             int ph = Math.max(1, (int) Math.round(Effects.number(h, ctx)));
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withSize(e, pw, ph));
+                mutateSurface(p, resolvedId, hud, e -> com.scriptcraft.screen.ScreenMeta.withSize(e, pw, ph));
             }
         }
     }
@@ -945,7 +951,7 @@ public final class Actions {
         }
     }
 
-    public record ScreenSetSlot(Target target, String id, String item, @org.jetbrains.annotations.Nullable Expression count) implements Action {
+    public record ScreenSetSlot(Target target, String id, String item, @org.jetbrains.annotations.Nullable Expression count, boolean hud) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
             String resolvedId = ctx.format(id);
@@ -958,8 +964,7 @@ public final class Actions {
                 resolvedItem = ctx.format(item);
             }
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withSlotItem(e, resolvedItem, c));
-                com.scriptcraft.hud.HudManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withSlotItem(e, resolvedItem, c));
+                mutateSurface(p, resolvedId, hud, e -> com.scriptcraft.screen.ScreenMeta.withSlotItem(e, resolvedItem, c));
             }
         }
     }

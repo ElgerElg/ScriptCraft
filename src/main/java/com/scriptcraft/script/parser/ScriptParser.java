@@ -3966,7 +3966,7 @@ public final class ScriptParser {
         String head = word(t, 0);
 
         if (hasBlock && !head.equals("open") && !head.equals("create") && !head.equals("update")) {
-            throw new ParseException("двоеточие допустимо только у 'open screen', 'update screen', 'create hud', 'loop', 'if' и 'else'");
+            throw new ParseException("двоеточие допустимо только у 'open screen', 'update screen', 'create hud', 'update hud', 'loop', 'if' и 'else'");
         }
         if (!hasBlock && !children.isEmpty()) {
             throw new ParseException("у этого действия не может быть вложенных строк");
@@ -4605,6 +4605,20 @@ public final class ScriptParser {
                 return new Actions.OpenScreen(target, title, elements, dimBackground, scrAnim);
             }
             case "update" -> {
+                if (word(t, 1).equals("hud")) {
+                    int idx = 2;
+                    String group = idx < t.size() && t.get(idx).quoted() ? EffectPatterns.hudName(quoted(t, idx++)) : "";
+                    Target target = new Target.Self();
+                    if (idx < t.size()) {
+                        if (!word(t, idx).equals("for") && !word(t, idx).equals("to")) {
+                            throw new ParseException("ожидается update hud [\"группа\"] [for <цель>]:");
+                        }
+                        target = TargetParser.parseWhole(t, idx + 1, "update hud for player:");
+                    }
+                    if (!hasBlock || children.isEmpty()) throw new ParseException("у 'update hud' нет элементов");
+                    return new HudActions.CreateHud(target, group, parseHudEntries(children, group, true),
+                            com.scriptcraft.screen.ScreenAnim.NONE, true);
+                }
                 if ((word(t, 1).equals("world") || word(t, 1).equals("3d")) && word(t, 2).equals("screen")) {
                     if (t.size() < 4) {
                         throw new ParseException("нужно: update world screen \"<id>\":");
@@ -4687,31 +4701,7 @@ public final class ScriptParser {
                 if (!hasBlock || children.isEmpty()) {
                     throw new ParseException("у 'create hud' нет элементов: допишите двоеточие и элементы с отступом");
                 }
-                List<HudEntry> entries = new ArrayList<>();
-                Set<String> ids = new HashSet<>();
-                int auto = 0;
-                for (ParsedElement pe : parseScreenBody(children)) {
-                    if (pe.element() instanceof ButtonElement
-                            || pe.element() instanceof com.scriptcraft.screen.InputElement
-                            || pe.element() instanceof com.scriptcraft.screen.SliderElement
-                            || pe.element() instanceof com.scriptcraft.screen.ToggleElement) {
-                        throw new ParseException("интерактивные элементы (button, input, slider, toggle) в HUD не поддерживаются — используйте open screen");
-                    }
-                    String id = pe.id();
-                    if (id.isEmpty()) {
-                        do {
-                            id = group + "#" + (++auto);
-                        } while (ids.contains(id));
-                    }
-                    if (!ids.add(id)) {
-                        throw new ParseException("элемент с именем '" + id + "' уже есть в этом HUD");
-                    }
-                    entries.add(new HudEntry(id, group, true, pe.element()));
-                }
-                if (entries.size() > com.scriptcraft.hud.HudManager.MAX_ELEMENTS) {
-                    throw new ParseException("слишком много элементов в одном HUD (максимум "
-                            + com.scriptcraft.hud.HudManager.MAX_ELEMENTS + ")");
-                }
+                List<HudEntry> entries = parseHudEntries(children, group, false);
                 var hudAnim = new com.scriptcraft.screen.ScreenAnim(hEnter, hIdle, hExit, hInMs, hOutMs, hAmp, hEase);
                 return new HudActions.CreateHud(target, group, entries, hudAnim);
             }
@@ -5186,6 +5176,36 @@ public final class ScriptParser {
                     "некорректное выражение в tab completions: '" + joinTokens(sub, 0) + "'");
         }
         return new Actions.TabSource.ExprItem(parsed.expression());
+    }
+
+    private List<HudEntry> parseHudEntries(List<Line> children, String group, boolean update) throws ParseException {
+        List<HudEntry> entries = new ArrayList<>();
+        Set<String> ids = new HashSet<>();
+        int auto = 0;
+        for (ParsedElement pe : parseScreenBody(children)) {
+            if (pe.element() instanceof ButtonElement
+                    || pe.element() instanceof com.scriptcraft.screen.InputElement
+                    || pe.element() instanceof com.scriptcraft.screen.SliderElement
+                    || pe.element() instanceof com.scriptcraft.screen.ToggleElement) {
+                throw new ParseException("интерактивные элементы (button, input, slider, toggle) в HUD не поддерживаются — используйте open screen");
+            }
+            String id = pe.id();
+            if (id.isEmpty()) {
+                if (update) throw new ParseException("у каждого элемента update hud должен быть явный id");
+                do {
+                    id = group + "#" + (++auto);
+                } while (ids.contains(id));
+            }
+            if (!ids.add(id)) {
+                throw new ParseException("элемент с именем '" + id + "' уже есть в этом HUD");
+            }
+            entries.add(new HudEntry(id, group, true, pe.element()));
+        }
+        if (entries.size() > com.scriptcraft.hud.HudManager.MAX_ELEMENTS) {
+            throw new ParseException("слишком много элементов в одном HUD (максимум "
+                    + com.scriptcraft.hud.HudManager.MAX_ELEMENTS + ")");
+        }
+        return entries;
     }
 
     /** Строки элементов open screen / create hud. Вложенные строки есть только у list. */
