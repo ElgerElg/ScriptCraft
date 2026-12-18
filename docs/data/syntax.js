@@ -18,9 +18,17 @@ window.SC_DOCS.syntax = {
   version: "1.4.7",
   releases: {
     "1.4.7": {
+      "struct-creative-tabs": {
+        ru: "Пустые вкладки ScriptCraft больше не оставляют пропусков в инвентаре творческого режима.",
+        en: "Empty ScriptCraft tabs no longer leave gaps in the creative inventory."
+      },
+      "cmd-reload": {
+        ru: "При добавлении блоков через Studio и /sc reload сохраняются ID состояний старых блоков. Исправлена рассинхронизация чанков при повторном входе.",
+        en: "Adding blocks through Studio and /sc reload preserves existing block state IDs, preventing chunk palette mismatches on reconnect."
+      },
       "hud-dynamic": {
-        ru: "Обновляйте элементы HUD по ID через update hud. Остальные элементы и их анимации сохраняются.",
-        en: "Use update hud to change elements by ID while preserving other elements and their animations."
+        ru: "Обновляйте элементы HUD по ID через update hud. Команды hide hud element и show hud element меняют видимость одного элемента.",
+        en: "Use update hud to change elements by ID. Use hide hud element and show hud element to toggle a single element."
       },
       "screen-motion": {
         ru: "В регионах и фильтрах игрока можно сочетать тряску, покачивание, пульсацию зума и волны.",
@@ -3599,6 +3607,8 @@ on join or load:
     id: "hud-dynamic", category: "hud",
     name: { ru: "Динамическое обновление HUD", en: "Dynamic HUD updates" },
     syntax: [
+      "show hud element \"<id>\" [for|to <target>]",
+      "hide hud element \"<id>\" [for|from <target>]",
       "update hud [\"<group>\"] [for <target>]:",
       "set text of hud \"<id>\" [for <target>] to \"<text>\"",
       "set image of hud \"<id>\" [for <target>] to \"<texture>\"",
@@ -3611,8 +3621,8 @@ on join or load:
       "set value|max of hud bar \"<id>\" [for <target>] to <value>"
     ],
     desc: {
-      ru: "В блоке `update hud` укажите полное описание каждого изменяемого элемента с явным уникальным `id`. Остальные элементы, их порядок и видимость сохраняются. С именем существующей группы можно также добавить новые элементы. Чужие ID и отсутствующие группы пропускаются. Без имени группы обновляются только существующие ID во всех группах игрока. Чтобы изменить одно свойство, используйте `set` или `move`. Команды для цвета, моделей, экипировки и анимаций перечислены в разделе об обновлении экрана.",
-      en: "In an `update hud` block, supply the full definition of each changed element with an explicit unique `id`. Other elements, draw order and visibility are preserved. Name an existing group to also add new elements. Missing groups and IDs owned by other groups are skipped. Without a group, only existing IDs across the player's HUD are updated. Use `set` or `move` for a single property. See dynamic screen updates for colors, models, equipment and animations."
+      ru: "В блоке `update hud` укажите полное описание каждого изменяемого элемента с явным уникальным `id`. Остальные элементы, их порядок и видимость сохраняются. С именем существующей группы можно также добавить новые элементы. Чужие ID и отсутствующие группы пропускаются. Без имени группы обновляются только существующие ID во всех группах игрока. Команды `hide hud element` и `show hud element` пишутся отдельно от блока. Они действуют только на указанный ID, даже если так же называется группа. Чтобы изменить одно свойство, используйте `set` или `move`. Команды для цвета, моделей, экипировки и анимаций перечислены в разделе об обновлении экрана.",
+      en: "In an `update hud` block, supply the full definition of each changed element with an explicit unique `id`. Other elements, draw order and visibility are preserved. Name an existing group to also add new elements. Missing groups and IDs owned by other groups are skipped. Without a group, only existing IDs across the player's HUD are updated. Write `hide hud element` and `show hud element` outside the block to target one ID even if a group has the same name. Use `set` or `move` for a single property. See dynamic screen updates for colors, models, equipment and animations."
     },
     example: `on join:
     create hud "stats" for player:
@@ -3621,7 +3631,10 @@ on join or load:
     update hud "stats" for player:
         text "Coins: 10" id "coins" at 8 8
         text "Level 1" id "level" at 8 38
-    move hud "level" for player to 12 40`,
+    move hud "level" for player to 12 40
+    hide hud element "coins" for player
+    wait 2 seconds
+    show hud element "coins" for player`,
     since: "1.4.7", related: ["hud-create","hud-bar","hud-show-hide","screen-dynamic"]
   },
   {
@@ -3750,6 +3763,8 @@ set text of hud "status" for all players to "&aИдёт раунд 2"`,
     id: "hud-show-hide", category: "hud",
     name: { ru: "Показать, скрыть, удалить HUD", en: "Show, hide, remove HUD" },
     syntax: [
+      "show hud element \"<id>\" [for|to <target>]",
+      "hide hud element \"<id>\" [for|from <target>]",
       "show hud \"<name>\" [to <target>]",
       "hide hud \"<name>\" [from <target>]",
       "remove hud \"<name>\" [from <target>]",
@@ -6746,8 +6761,8 @@ on stop using "gecko:plasma_rifle":
       "define entity <id>:\n\tspawn_egg: \"<#HEX1 #HEX2>\"\n\ttab: \"<tab_id>\""
     ],
     desc: {
-      ru: "Позволяет создавать неограниченное число собственных вкладок творческого режима и раскладывать по ним обычные и 3D Geo-блоки (включая их `forms:`), 2D/3D-предметы, броню и яйца призыва (в т.ч. авто-яйца `define entity`):\n• **`define tab <id>:`** (`define creative_tab <id>:`) — задаёт заголовок (`name:`, поддерживает `&`-цвета и меняется на лету при `/sc reload`), иконку (`icon:` — любой скрипт-предмет/блок или ванильный ID; если не указано, берётся первый предмет этой вкладки) и необязательную строку поиска (`search: true`).\n• **Директива `tab <id>` на уровне файла** (без отступа, как `namespace`) — автоматически отправляет все следующие `define block`, `define item`, `define armor` и `spawn_egg` в этом файле в указанную вкладку (если вкладка ещё не объявлена через `define tab`, она создастся автоматически!).\n• **Свойство `tab:` внутри конкретного `define`** — переопределяет вкладку для одного предмета/блока/яйца. Поддерживаются как свои вкладки (`scp_blocks`), так и ванильные (`building_blocks`, `colored_blocks`, `natural_blocks`, `functional_blocks`, `redstone_blocks`, `tools_and_utilities`, `combat`, `food_and_drinks`, `ingredients`, `spawn_eggs`), `default` (общая вкладка ScriptCraft) или `none` (скрыть из вкладок).\n*Примечание:* вкладки креатива создаются, обновляются и удаляются динамически прямо во время игры — при `/sc reload` и подключении к серверу перезапуск клиента больше не требуется.",
-      en: "Create unlimited custom Creative Mode inventory tabs and organize standard & 3D Geo blocks (including `forms:`), 2D/3D items, armor, and spawn eggs (including auto-generated `define entity` eggs):\n• **`define tab <id>:`** (`define creative_tab <id>:`) — sets the display title (`name:`, supports `&` color codes and updates live on `/sc reload`), icon (`icon:` — any scripted or vanilla item ID; defaults to the first item in that tab), and an optional search bar (`search: true`).\n• **File-level `tab <id>` directive** (unindented, just like `namespace`) — assigns every subsequent `define block`, `define item`, `define armor`, and `spawn_egg` in that file to the specified tab (even auto-creating the tab if no `define tab` was written!).\n• **Per-define `tab:` property** — overrides the tab for a single item, block, or entity spawn egg. Accepts custom tab IDs (`scp_blocks`), vanilla tabs (`building_blocks`, `colored_blocks`, `natural_blocks`, `functional_blocks`, `redstone_blocks`, `tools_and_utilities`, `combat`, `food_and_drinks`, `ingredients`, `spawn_eggs`), `default` (ScriptCraft's default tab), or `none` (hide from creative tabs).\n*Note:* creative tabs are created, updated, and removed dynamically at runtime — no client restart is required on `/sc reload` or server join."
+      ru: "Пустые вкладки ScriptCraft не занимают место на странице. Можно создавать любое число собственных вкладок творческого режима и раскладывать по ним обычные и 3D Geo-блоки (включая их `forms:`), 2D/3D-предметы, броню и яйца призыва (в т.ч. авто-яйца `define entity`):\n• **`define tab <id>:`** (`define creative_tab <id>:`) — задаёт заголовок (`name:`, поддерживает `&`-цвета и меняется на лету при `/sc reload`), иконку (`icon:` — любой скрипт-предмет/блок или ванильный ID; если не указано, берётся первый предмет этой вкладки) и необязательную строку поиска (`search: true`).\n• **Директива `tab <id>` на уровне файла** (без отступа, как `namespace`) — автоматически отправляет все следующие `define block`, `define item`, `define armor` и `spawn_egg` в этом файле в указанную вкладку (если вкладка ещё не объявлена через `define tab`, она создастся автоматически!).\n• **Свойство `tab:` внутри конкретного `define`** — переопределяет вкладку для одного предмета/блока/яйца. Поддерживаются как свои вкладки (`scp_blocks`), так и ванильные (`building_blocks`, `colored_blocks`, `natural_blocks`, `functional_blocks`, `redstone_blocks`, `tools_and_utilities`, `combat`, `food_and_drinks`, `ingredients`, `spawn_eggs`), `default` (общая вкладка ScriptCraft) или `none` (скрыть из вкладок).\n*Примечание:* вкладки креатива создаются, обновляются и удаляются динамически прямо во время игры — при `/sc reload` и подключении к серверу перезапуск клиента больше не требуется.",
+      en: "Empty ScriptCraft tabs take no space on the page. Create custom Creative Mode inventory tabs and organize standard & 3D Geo blocks (including `forms:`), 2D/3D items, armor, and spawn eggs (including auto-generated `define entity` eggs):\n• **`define tab <id>:`** (`define creative_tab <id>:`) — sets the display title (`name:`, supports `&` color codes and updates live on `/sc reload`), icon (`icon:` — any scripted or vanilla item ID; defaults to the first item in that tab), and an optional search bar (`search: true`).\n• **File-level `tab <id>` directive** (unindented, just like `namespace`) — assigns every subsequent `define block`, `define item`, `define armor`, and `spawn_egg` in that file to the specified tab (even auto-creating the tab if no `define tab` was written!).\n• **Per-define `tab:` property** — overrides the tab for a single item, block, or entity spawn egg. Accepts custom tab IDs (`scp_blocks`), vanilla tabs (`building_blocks`, `colored_blocks`, `natural_blocks`, `functional_blocks`, `redstone_blocks`, `tools_and_utilities`, `combat`, `food_and_drinks`, `ingredients`, `spawn_eggs`), `default` (ScriptCraft's default tab), or `none` (hide from creative tabs).\n*Note:* creative tabs are created, updated, and removed dynamically at runtime — no client restart is required on `/sc reload` or server join."
     },
     example: {
       ru: `namespace unionmc_scprp

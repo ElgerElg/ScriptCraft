@@ -16,7 +16,7 @@ public abstract class CreativeModeTabRegistryMixin {
 
     @Inject(method = "getSortedCreativeModeTabs", at = @At("RETURN"), cancellable = true)
     private static void scriptcraft$getSortedCreativeModeTabs(CallbackInfoReturnable<List<CreativeModeTab>> cir) {
-        cir.setReturnValue(ScriptRegistries.mergeDynamicTabs(cir.getReturnValue()));
+        cir.setReturnValue(ScriptRegistries.creativePageTabs(cir.getReturnValue()));
     }
 
     @Inject(method = "getTab", at = @At("RETURN"), cancellable = true)

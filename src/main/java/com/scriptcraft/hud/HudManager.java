@@ -403,7 +403,7 @@ public final class HudManager {
     }
 
     /** show/hide hud "имя": имя элемента ИЛИ группы (тогда все её элементы). */
-    public static void setVisible(ServerPlayer player, String name, boolean visible) {
+    public static void setVisible(ServerPlayer player, String name, boolean visible, boolean elementOnly) {
         PlayerHud hud = HUDS.get(player.getUUID());
         if (hud == null) {
             return;
@@ -411,7 +411,7 @@ public final class HudManager {
         List<HudOp> ops = new ArrayList<>();
         for (Map.Entry<String, HudEntry> me : hud.entries.entrySet()) {
             HudEntry e = me.getValue();
-            if ((e.id().equals(name) || e.group().equals(name)) && e.visible() != visible) {
+            if ((e.id().equals(name) || (!elementOnly && e.group().equals(name))) && e.visible() != visible) {
                 me.setValue(e.withVisible(visible));
                 ops.add(new HudOp.Visible(e.id(), visible));
             }

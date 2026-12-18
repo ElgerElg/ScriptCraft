@@ -52,6 +52,22 @@ public final class DynamicRegistryManager {
     private DynamicRegistryManager() {
     }
 
+    // Forge 47.x BlockCallbacks.onBake appends ALL states to the existing IdMapper.
+    // Repeating that after startup shifts even vanilla IDs and breaks chunk palettes
+    // for clients that reconnect with a freshly built map.
+    private static void appendBlockStates(List<Block> blocks) {
+        if (blocks.isEmpty()) return;
+        var states = net.minecraftforge.registries.GameData.getBlockStateIDMap();
+        for (Block block : blocks) {
+            for (var state : block.getStateDefinition().getPossibleStates()) {
+                if (states.getId(state) >= 0) continue;
+                states.add(state);
+                state.initCache();
+            }
+            block.getLootTable();
+        }
+    }
+
     public static boolean consumeClientInjectedFlag() {
         boolean v = clientInjectedNewEntriesOnJoin;
         clientInjectedNewEntriesOnJoin = false;
@@ -73,7 +89,7 @@ public final class DynamicRegistryManager {
         ForgeRegistry<Block> frozenBlocks = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.BLOCKS);
         ForgeRegistry<Item> frozenItems = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.ITEMS);
 
-        boolean anyNewBlock = false;
+        List<Block> newBlocks = new ArrayList<>();
         unlockAll(activeBlocks, frozenBlocks, BuiltInRegistries.BLOCK);
         unlockAll(activeItems, frozenItems, BuiltInRegistries.ITEM);
         try {
@@ -100,12 +116,15 @@ public final class DynamicRegistryManager {
 
                 RealBlock realBlock = activeBlocks.containsKey(rl) && activeBlocks.getValue(rl) instanceof RealBlock existingB
                         ? existingB : new RealBlock(id);
-                int blockIntId = addUnlocked(activeBlocks, -1, rl, realBlock);
+                // Forge iterates blocks by numeric ID on login. Never fill an earlier gap:
+                // the new states must also come last when a fresh client builds its palette.
+                int nextBlockId = ((ForgeRegistryAccessor<Block>) activeBlocks).getAvailabilityMap().length();
+                int blockIntId = addUnlocked(activeBlocks, nextBlockId, rl, realBlock);
+                newBlocks.add(realBlock);
                 bindIntrusiveBlockHolder(rl, realBlock);
                 if (frozenBlocks != null && !frozenBlocks.containsKey(rl)) {
                     addUnlocked(frozenBlocks, blockIntId, rl, realBlock);
                 }
-                anyNewBlock = true;
 
                 ScriptBlockItem blockItem = activeItems.containsKey(rl) && activeItems.getValue(rl) instanceof ScriptBlockItem existingBi
                         ? existingBi : new ScriptBlockItem(realBlock);
@@ -149,9 +168,7 @@ public final class DynamicRegistryManager {
                         id, itemIntId);
             }
 
-            if (anyNewBlock) {
-                activeBlocks.bake();
-            }
+            appendBlockStates(newBlocks);
         } catch (Throwable t) {
             ScriptCraft.LOGGER.error("[ScriptCraft] Ошибка динамической регистрации на сервере", t);
         } finally {
@@ -335,7 +352,7 @@ public final class DynamicRegistryManager {
         ForgeRegistry<Item> frozenItems = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.ITEMS);
 
         boolean anyNew = false;
-        boolean anyNewBlock = false;
+        List<Block> newBlocks = new ArrayList<>();
         unlockAll(activeBlocks, frozenBlocks, BuiltInRegistries.BLOCK);
         unlockAll(activeItems, frozenItems, BuiltInRegistries.ITEM);
         try {
@@ -355,7 +372,7 @@ public final class DynamicRegistryManager {
                             SESSION_CLIENT_BLOCKS.add(rl);
                         }
                         anyNew = true;
-                        anyNewBlock = true;
+                        newBlocks.add(block);
                     }
                     ScriptBlockItem bi = null;
                     if (e.itemIntId() >= 0) {
@@ -387,9 +404,7 @@ public final class DynamicRegistryManager {
                     }
                 }
             }
-            if (anyNewBlock) {
-                activeBlocks.bake();
-            }
+            appendBlockStates(newBlocks);
         } catch (Throwable t) {
             ScriptCraft.LOGGER.error("[ScriptCraft] Ошибка горячей регистрации HotEntry на клиенте", t);
         } finally {

@@ -338,6 +338,16 @@ public final class ScriptRegistries {
         return rl == null ? null : DYNAMIC_TABS_BY_RL.get(rl);
     }
 
+    /** Forge assigns page slots before checking shouldDisplay. Keep empty tabs in
+     * the contents rebuild stream, but exclude them from the actual page layout. */
+    public static java.util.List<CreativeModeTab> creativePageTabs(java.util.List<CreativeModeTab> original) {
+        return mergeDynamicTabs(original).stream().filter(tab -> {
+            boolean scripted = (TAB.isPresent() && tab == TAB.get())
+                    || CUSTOM_TAB_IDS.containsKey(tab) || DYNAMIC_TAB_IDS.containsKey(tab);
+            return !scripted || tab.shouldDisplay();
+        }).toList();
+    }
+
     public static java.util.List<CreativeModeTab> mergeDynamicTabs(java.util.List<CreativeModeTab> original) {
         java.util.List<CreativeModeTab> out = new java.util.ArrayList<>(original.size() + DYNAMIC_CUSTOM_TABS.size());
         for (CreativeModeTab tab : original) {

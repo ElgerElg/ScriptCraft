@@ -474,6 +474,8 @@ public final class StudioAutocomplete {
         eff("hide screen element \"$0\" from player", "hide screen element \"<id>\" from <цель>", "скрыть элемент GUI", "hide screen element");
         eff("gui float \"$0\" at 0 0 color #FACC15 for 20 ticks to player", "gui float \"...\" at <X> <Y> color <#HEX>", "всплывающий текст в GUI", "gui float particle fx");
         eff("gui particle \"spark\" count 10 at 0 0 color #38BDF8 spread 20 to player", "gui particle \"<тип>\" count <N> at <X> <Y>", "частицы поверх GUI", "gui particle spark magic gold fire ice");
+        eff("hide hud element \"$0\" for player", "hide hud element \"<id>\" [for <цель>]", "скрыть только один элемент HUD", "hide hud element скрыть элемент");
+        eff("show hud element \"$0\" for player", "show hud element \"<id>\" [for <цель>]", "показать скрытый элемент HUD", "show hud element показать элемент");
         eff("update hud \"$0\" for player:", "update hud [\"<группа>\"] for <цель>:", "обновить элементы HUD по id", "update hud обновить худ");
         eff("set image of hud \"$0\" for player to \"texture\"", "set image of hud", "заменить текстуру HUD", "set image texture hud");
         eff("move hud \"$0\" for player to 20 30", "move hud", "переместить элемент HUD", "move hud set position");

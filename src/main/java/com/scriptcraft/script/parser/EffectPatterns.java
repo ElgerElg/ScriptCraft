@@ -146,6 +146,10 @@ final class EffectPatterns {
         rule("set text of hud element %text% to %text%",
                 c -> new HudActions.SetText(new Target.Self(), hudName(c.text(0)), c.text(1)));
         // show/hide/remove hud "имя": имя элемента или целой группы (create hud "группа")
+        rule("show hud element %text% to|for %target%", c -> new HudActions.Visibility(c.target(1), hudName(c.text(0)), true, true));
+        rule("show hud element %text%", c -> new HudActions.Visibility(new Target.Self(), hudName(c.text(0)), true, true));
+        rule("hide hud element %text% from|for %target%", c -> new HudActions.Visibility(c.target(1), hudName(c.text(0)), false, true));
+        rule("hide hud element %text%", c -> new HudActions.Visibility(new Target.Self(), hudName(c.text(0)), false, true));
         rule("show hud %text% to|for %target%", c -> new HudActions.Visibility(c.target(1), hudName(c.text(0)), true));
         rule("show hud %text%", c -> new HudActions.Visibility(new Target.Self(), hudName(c.text(0)), true));
         rule("hide hud %text% from|for %target%", c -> new HudActions.Visibility(c.target(1), hudName(c.text(0)), false));

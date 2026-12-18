@@ -162,11 +162,15 @@ public final class HudActions {
     }
 
     /** show hud "имя" to <цель>  /  hide hud "имя" from <цель> — элемент или вся группа. */
-    public record Visibility(Target target, String name, boolean visible) implements Action {
+    public record Visibility(Target target, String name, boolean visible, boolean elementOnly) implements Action {
+        public Visibility(Target target, String name, boolean visible) {
+            this(target, name, visible, false);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             for (ServerPlayer p : target.resolveHud(ctx)) {
-                HudManager.setVisible(p, name, visible);
+                HudManager.setVisible(p, ctx.format(name), visible, elementOnly);
             }
         }
     }
