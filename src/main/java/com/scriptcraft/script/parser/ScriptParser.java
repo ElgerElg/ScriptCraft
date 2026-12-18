@@ -93,6 +93,7 @@ public final class ScriptParser {
     private final Map<String, TabDefinition> tabs = new LinkedHashMap<>();
     private final Map<String, SkinDefinition> skins = new LinkedHashMap<>();
     private final Map<String, RecipeDefinition> recipes = new LinkedHashMap<>();
+    private final Map<String, AttributeDefinition> attributes = new LinkedHashMap<>();
     private final Map<String, RegionDefinition> regions = new LinkedHashMap<>();
     private final Map<String, LootTableDefinition> loots = new LinkedHashMap<>();
     private final Map<String, ParticleDefinition> particles = new LinkedHashMap<>();
@@ -126,6 +127,7 @@ public final class ScriptParser {
                 Map.copyOf(entities), Map.copyOf(tabs), Map.copyOf(skins), List.copyOf(recipes.values()),
                 List.copyOf(regions.values()), List.copyOf(loots.values()),
                 List.copyOf(particles.values()),
+                java.util.Collections.unmodifiableMap(new LinkedHashMap<>(attributes)),
                 List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
     }
 
@@ -576,6 +578,29 @@ public final class ScriptParser {
 
         if (lower.startsWith("define recipe ")) {
             parseDefineRecipe(headerLine, lower.substring(14).strip(), body);
+            return;
+        }
+        if (lower.startsWith("define attribute ")) {
+            String id = lower.substring(17).strip();
+            Map<String, String> props = new LinkedHashMap<>();
+            for (Line line : body) {
+                String[] pair = line.text().split(":", 2);
+                String key = pair[0].strip().toLowerCase(Locale.ROOT);
+                if (pair.length != 2 || !AttributeDefinition.KEYS.contains(key)) {
+                    error(line, "неизвестное свойство define attribute: " + key);
+                    continue;
+                }
+                String value = pair[1].strip().toLowerCase(Locale.ROOT);
+                if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\""))
+                    value = value.substring(1, value.length() - 1);
+                if (props.putIfAbsent(key, value) != null) error(line, "повтор свойства: " + key);
+            }
+            try {
+                if (attributes.putIfAbsent(id, AttributeDefinition.parse(id, props)) != null)
+                    error(headerLine, "повтор define attribute: " + id);
+            } catch (IllegalArgumentException e) {
+                error(headerLine, e.getMessage());
+            }
             return;
         }
         if (lower.startsWith("define region ") || lower.startsWith("define zone ")) {
@@ -3972,6 +3997,19 @@ public final class ScriptParser {
             throw new ParseException("у этого действия не может быть вложенных строк");
         }
 
+        if (word(t, 1).equals("attribute") && (head.equals("set") || head.equals("add") || head.equals("reset"))) {
+            String id = quoted(t, 2).toLowerCase(Locale.ROOT);
+            var target = word(t, 3).equals("of") ? TargetParser.parseEntity(t, 4) : null;
+            if (target == null) throw new ParseException("нужно attribute \"id\" of <сущность>");
+            int end = target.end();
+            if (head.equals("reset") && end == t.size())
+                return new com.scriptcraft.script.runtime.ScriptAttributes.Change(id, target.target(), head, null);
+            if (head.equals("reset") || !word(t, end).equals(head.equals("set") ? "to" : "by"))
+                throw new ParseException("ожидается set ... to <число>, add ... by <число> или reset без значения");
+            var amount = ExprParser.parse(t, end + 1);
+            if (amount.end() != t.size()) throw new ParseException("лишний текст после значения атрибута");
+            return new com.scriptcraft.script.runtime.ScriptAttributes.Change(id, target.target(), head, amount.expression());
+        }
         if (head.equals("leash") || head.equals("tether") || head.equals("tie")) {
             return parseLeashAction(t);
         }

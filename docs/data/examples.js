@@ -112,6 +112,33 @@ command /announce:
     related: ["eff-open-screen", "screen-text", "screen-button", "screen-slot", "screen-image", "hud-bar", "hud-layer", "struct-command"]
   },
   {
+    id: "armor",
+    title: { ru: "Вторая полоса здоровья", en: "Extra health bar" },
+    intro: { ru: "Включите /sc enable armor. Бирюзовая полоса показывает броню, красная — HP.", en: "Run /sc enable armor. The teal bar tracks armor and the red bar tracks HP." },
+    blocks: [{ lang: "sc", title: { ru: "scriptcraft/scripts/-armor.sc", en: "scriptcraft/scripts/-armor.sc" }, code: `define attribute armor:
+	target: players
+	type: shield
+	min: 0
+	max: 20
+	default: 20
+	regen: 2
+	delay: 5
+
+on join or load:
+	create hud "armor_demo" for player:
+		bar "armor_points" value 20 max 20 at 8 -44 size 120x12 anchor bottom_left color #2DD4BF background #CC102537 text "&f%value%/%max%" shadow smooth trail
+		bar "armor_health" value health of player max max health of player at 8 -28 size 120x12 anchor bottom_left color #EF4444 background #CC371B28 text "&f%value%/%max%" shadow smooth trail
+
+every 4 ticks:
+	loop all players:
+		set value of hud bar "armor_points" for loop-player to attribute "armor" of loop-player` }],
+    notes: {
+      ru: ["При полном щите 24 единицы итогового урона снимут 20 брони и 4 HP. Через 5 секунд без ударов щит начнёт восстанавливаться.", "HUD проверяет броню каждые 4 тика. Отключение примера — /sc disable armor."],
+      en: ["With a full shield, 24 damage after mitigation consumes 20 armor and 4 HP. Recovery starts after 5 seconds without hits.", "The HUD checks armor every 4 ticks. Run /sc disable armor to turn off the example."]
+    },
+    related: ["struct-define-attribute", "hud-bar"]
+  },
+  {
     id: "hud",
     title: { ru: "HUD: полосы, хотбар и ванильные части", en: "HUD: bars, a hotbar and vanilla parts" },
     intro: { ru: "Интерфейс поверх игры. Копируется выключенным: /sc enable hud.", en: "An overlay on the game. Copied disabled: /sc enable hud." },

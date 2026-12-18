@@ -549,6 +549,14 @@ public final class ExprParser {
             return new Parsed(ScriptParser.expression(t.get(i)), i + 1);
         }
         String w = word(t, i);
+        if (w.equals("attribute") || w.equals("attribute_max")) {
+            if (i + 3 >= t.size() || !t.get(i + 1).quoted() || !word(t, i + 2).equals("of"))
+                throw new ParseException("нужно attribute \"id\" of <сущность>");
+            var target = TargetParser.parseEntity(t, i + 3);
+            if (target == null) throw new ParseException("ожидается сущность для атрибута");
+            return new Parsed(new com.scriptcraft.script.runtime.ScriptAttributes.Read(
+                    t.get(i + 1).value().toLowerCase(java.util.Locale.ROOT), target.target(), w.equals("attribute_max")), target.end());
+        }
         if (allowTimespan && (w.equals("a") || w.equals("an")) && i + 1 < t.size()) {
             double unitMs = com.scriptcraft.script.runtime.ScriptTimespan.literalUnitMillis(word(t, i + 1));
             if (unitMs > 0) {

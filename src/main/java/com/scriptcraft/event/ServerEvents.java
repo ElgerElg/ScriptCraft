@@ -898,6 +898,13 @@ public final class ServerEvents {
         }
     }
 
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void onFinalDamage(net.minecraftforge.event.entity.living.LivingDamageEvent event) {
+        if (event.getEntity().level().isClientSide ||
+                event.getSource().is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return;
+        event.setAmount(com.scriptcraft.script.runtime.ScriptAttributes.absorb(event.getEntity(), event.getAmount()));
+    }
+
     @SubscribeEvent
     public static void onDamage(LivingHurtEvent event) {
         Entity victim = event.getEntity();

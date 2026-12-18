@@ -49,6 +49,11 @@ public interface ScriptProgram {
         return java.util.List.of();
     }
 
+    /** Server-side numeric attributes in shield consumption order. */
+    default java.util.Map<String, com.scriptcraft.script.parser.AttributeDefinition> attributes() {
+        return java.util.Map.of();
+    }
+
     /** Кастомные частицы / VFX-эмиттеры из "define particle <id>:" (v1.4.4). */
     default java.util.Map<String, com.scriptcraft.script.parser.ParticleDefinition> particles() {
         return java.util.Map.of();

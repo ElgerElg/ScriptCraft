@@ -107,6 +107,7 @@ public final class StudioUniversalEditor {
         WORLD_SCREEN("world", "3D", FeatureCategory.UI, 0xFFA78BFA, "3D Экраны", "3D Screens", true),
         WAYPOINT("waypoint", "WP", FeatureCategory.WORLD, 0xFFFBBF24, "Метки (Waypoints)", "Waypoints", false),
         NPC("npc", "NPC", FeatureCategory.WORLD, 0xFFFB923C, "NPC", "NPCs", false),
+        ATTRIBUTE("attribute", "ATR", FeatureCategory.WORLD, 0xFF2DD4BF, "Атрибуты", "Attributes", false),
         REGION("region", "REG", FeatureCategory.WORLD, 0xFF38BDF8, "Регионы (Зоны)", "Regions (Zones)", false),
         ENTITY("entity", "MOB", FeatureCategory.CONTENT, 0xFFF87171, "Мобы / Сущности", "Mobs / Entities", false),
         BLOCK("block", "BLK", FeatureCategory.CONTENT, 0xFF4ADE80, "Блоки", "Blocks", false),
@@ -201,6 +202,7 @@ public final class StudioUniversalEditor {
                 case ITEM -> props.getOrDefault("type", "item") + " · " + props.getOrDefault("rarity", "common") + " · " + ln;
                 case RECIPE -> props.getOrDefault("type", "shaped") + " → " + shortTail(props.getOrDefault("result", ""), 18) + " · " + ln;
                 case LOOT -> listItems.size() + " drops · rolls " + props.getOrDefault("rolls", "1") + " · " + ln;
+                case ATTRIBUTE -> props.get("type") + " · " + props.get("target") + " · " + ln;
                 case PARTICLE -> props.getOrDefault("shape", "sphere") + " · " + props.getOrDefault("rate", "12") + "/s · " + ln;
                 case PROP -> props.getOrDefault("bone", "body") + " · " + shortTail(props.getOrDefault("model", props.getOrDefault("item", "")), 14) + " · " + ln;
             };
@@ -602,6 +604,17 @@ public final class StudioUniversalEditor {
 
     private static final String[] FLAG_OPTS = new String[]{"inherit", "true", "false"};
 
+    private static final List<PropSpec> ATTRIBUTE_PROPS = List.of(
+            PropSpec.text("id", "ID атрибута", "Attribute ID", "armor", "Основное", "General", "armor"),
+            PropSpec.select("target", "Для кого", "Target", new String[]{"players", "mobs", "all"}, "players", "Основное", "General"),
+            PropSpec.select("type", "Тип (shield = броня)", "Type (shield = armor)", new String[]{"number", "shield"}, "number", "Основное", "General"),
+            PropSpec.text("min", "Минимум", "Minimum", "0", "Значения", "Values", "0"),
+            PropSpec.text("max", "Максимум", "Maximum", "20", "Значения", "Values", "20"),
+            PropSpec.text("default", "При создании", "Initial value", "", "Значения", "Values", "max"),
+            PropSpec.text("regen", "Восстановление / с", "Recovery / s", "0", "Восстановление", "Recovery", "0"),
+            PropSpec.text("delay", "Задержка (с)", "Delay (s)", "0", "Восстановление", "Recovery", "0")
+    );
+
     private static final List<PropSpec> REGION_PROPS = List.of(
             PropSpec.text("id", "ID региона", "Region ID", "spawn_zone", "Основное", "General", "spawn_zone"),
             PropSpec.text("name", "Название", "Display Name", "&bБезопасная зона", "Основное", "General", "&bСпавн"),
@@ -748,7 +761,7 @@ public final class StudioUniversalEditor {
                     || lower.startsWith("define entity ")
                     || lower.startsWith("define mob ")
                     || lower.startsWith("define boss ")
-                    || lower.startsWith("define region ")
+                    || lower.startsWith("define attribute ") || lower.startsWith("define region ")
                     || lower.startsWith("define zone ")
                     || lower.startsWith("define recipe ")
                     || lower.startsWith("define loot "))) {
@@ -1091,7 +1104,7 @@ public final class StudioUniversalEditor {
                         || lower.startsWith("define entity ")
                         || lower.startsWith("define mob ")
                         || lower.startsWith("define boss ")
-                        || lower.startsWith("define region ")
+                        || lower.startsWith("define attribute ") || lower.startsWith("define region ")
                         || lower.startsWith("define zone ")
                         || lower.startsWith("define recipe ")
                         || lower.startsWith("define loot ")
@@ -1175,6 +1188,8 @@ public final class StudioUniversalEditor {
             kind = FeatureKind.ENTITY; kw = "define mob"; id = noColon.substring(11).strip();
         } else if (lower.startsWith("define boss ")) {
             kind = FeatureKind.ENTITY; kw = "define boss"; id = noColon.substring(12).strip();
+        } else if (lower.startsWith("define attribute ")) {
+            kind = FeatureKind.ATTRIBUTE; kw = "define attribute"; id = unquote(noColon.substring(17).strip());
         } else if (lower.startsWith("define region ")) {
             kind = FeatureKind.REGION; kw = "define region"; id = unquote(noColon.substring(14).strip());
         } else if (lower.startsWith("define zone ")) {
@@ -2070,6 +2085,15 @@ public final class StudioUniversalEditor {
                 fe.listItems.add(r2);
                 syncActiveListItemToProps(fe);
             }
+            case ATTRIBUTE -> {
+                fe.headerKeyword = "define attribute";
+                fe.id = "armor_" + seqNum;
+                fe.indent = ""; fe.bodyIndent = ind;
+                fe.contextName = "define";
+                initDefaults(fe);
+                fe.props.put("id", fe.id);
+                fe.props.put("type", "shield");
+            }
             case PARTICLE -> {
                 fe.headerKeyword = "define particle";
                 fe.id = "fx_" + seqNum;
@@ -2106,7 +2130,7 @@ public final class StudioUniversalEditor {
             case LOOT -> serializeLoot(fe);
             case PARTICLE -> serializeParticle(fe);
             case PROP -> serializeProp(fe);
-            case ENTITY, BLOCK, ITEM -> serializeDefineBlock(fe);
+            case ENTITY, BLOCK, ITEM, ATTRIBUTE -> serializeDefineBlock(fe);
             default -> List.of();
         };
     }
@@ -2499,10 +2523,41 @@ public final class StudioUniversalEditor {
         return sb.toString();
     }
 
+    private static void renderAttributePreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                               int x, int y, int w, int h, int mx, int my) {
+        int cx = x + w / 2, cy = y + h / 2;
+        Map<String, String> values = new LinkedHashMap<>(fe.props);
+        values.values().removeIf(String::isBlank);
+        com.scriptcraft.script.parser.AttributeDefinition def;
+        try {
+            def = com.scriptcraft.script.parser.AttributeDefinition.parse(fe.id, values);
+        } catch (IllegalArgumentException ex) {
+            g.drawCenteredString(font, font.plainSubstrByWidth(ex.getMessage(), w - 10), cx, cy, 0xFFFF8888);
+            return;
+        }
+        boolean shield = def.type().equals("shield");
+        int width = Math.max(1, Math.min(w - 32, 220)), left = cx - width / 2;
+        double damage = mx >= left && mx <= left + width && my >= y && my < y + h
+                ? Math.round((mx - left) * (def.max() + 20) / width) : 8;
+        double spent = def.absorbed(def.initial(), damage);
+        double value = def.initial() - spent;
+        double hp = Math.max(0, 20 - damage + spent);
+        g.drawCenteredString(font, String.format(Locale.ROOT, "%s   %.1f / %.1f", def.id(), value, def.max()), cx, cy - 21, 0xFFA5F3FC);
+        g.fill(left, cy - 8, left + width, cy, 0xFF243449);
+        g.fill(left, cy - 8, left + (int)(width * ((value - def.min()) / (def.max() - def.min()))), cy, 0xFF2DD4BF);
+        if (shield) {
+            g.drawCenteredString(font, tr("Урон", "Damage") + "   " + (long) damage + "   ↔", cx, cy - 39, 0xFFFFFFFF);
+            g.fill(left, cy + 6, left + width, cy + 14, 0xFF42263A);
+            g.fill(left, cy + 6, left + (int)(width * hp / 20), cy + 14, 0xFFF87171);
+            g.drawCenteredString(font, String.format(Locale.ROOT, "HP   %.1f / 20", hp), cx, cy + 19, 0xFFFECACA);
+        }
+    }
+
     private static List<String> serializeDefineBlock(FeatureEntry fe) {
         List<String> lines = new ArrayList<>();
         String kw = (fe.headerKeyword == null || fe.headerKeyword.isBlank())
                 ? switch (fe.kind) {
+            case ATTRIBUTE -> "define attribute";
             case BLOCK -> "define block";
             case ENTITY -> "define entity";
             default -> "define item";
@@ -3154,6 +3209,7 @@ public final class StudioUniversalEditor {
         switch (fe.kind) {
             case WAYPOINT -> renderRealWaypointPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case NPC -> renderRealNpcPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
+            case ATTRIBUTE -> renderAttributePreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case REGION -> renderRealRegionPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case ENTITY -> renderRealEntityPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case BLOCK -> renderRealBlockPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
@@ -4997,6 +5053,7 @@ public final class StudioUniversalEditor {
         return switch (kind) {
             case WAYPOINT -> "text";
             case NPC -> "named";
+            case ATTRIBUTE -> "default";
             case REGION -> "greeting";
             case LOOT -> "e_name";
             case PARTICLE -> "sprite";
@@ -7051,6 +7108,7 @@ public final class StudioUniversalEditor {
         return switch (kind) {
             case WAYPOINT -> WAYPOINT_PROPS;
             case NPC -> NPC_PROPS;
+            case ATTRIBUTE -> ATTRIBUTE_PROPS;
             case REGION -> REGION_PROPS;
             case ENTITY -> ENTITY_PROPS;
             case BLOCK -> BLOCK_PROPS;

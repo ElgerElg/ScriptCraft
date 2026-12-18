@@ -35,6 +35,7 @@ public final class ModPaths {
     private static final List<String> FALLBACK_DEFAULTS = List.of(
             "scripts/-menu.sc",
             "scripts/-hud.sc",
+            "scripts/-armor.sc",
             "scripts/-features.sc",
             "scripts/-bag.sc",
             "scripts/-snake.sc",
@@ -198,15 +199,19 @@ public final class ModPaths {
                 migrateOldScripts(oldScripts);
             }
             Path stamp = root().resolve(".bundled_version");
-            String curVer = "1.4.0";
+            String curVer = "1.4.7";
             String prevVer = Files.isRegularFile(stamp) ? Files.readString(stamp, StandardCharsets.UTF_8).strip() : "";
             boolean upgraded = !curVer.equals(prevVer);
 
-            if (!Files.exists(scripts()) || upgraded) {
+            // Only the disabled armor example was added since the previous bundle.
+            boolean armorOnly = "1.4.0".equals(prevVer);
+            if (armorOnly && Files.exists(scripts())) {
+                copyDefaults("scripts/-armor.sc");
+            } else if (!Files.exists(scripts()) || upgraded) {
                 Files.createDirectories(scripts());
                 copyDefaults("scripts/");
             }
-            if (!Files.exists(resources()) || upgraded) {
+            if (!Files.exists(resources()) || (upgraded && !armorOnly)) {
                 Files.createDirectories(resources());
                 copyDefaults("resources/");
             }
@@ -267,7 +272,7 @@ public final class ModPaths {
                 continue;
             }
             Path target = root().resolve(rel);
-            if (prefix.equals("scripts/")) {
+            if (prefix.startsWith("scripts/")) {
                 String fname = target.getFileName().toString();
                 String disabledName = fname.startsWith("-") ? fname : "-" + fname;
                 String enabledName = fname.startsWith("-") ? fname.substring(1) : fname;

@@ -58,7 +58,7 @@ public final class StudioAutocomplete {
 
     private enum BlockKind {
         NONE, CODE, SCREEN, LIST, HUD, DEFINE_ITEM, DEFINE_BLOCK, DEFINE_ENTITY,
-        DEFINE_REGION, DEFINE_PARTICLE, DEFINE_LOOT
+        DEFINE_ATTRIBUTE, DEFINE_REGION, DEFINE_PARTICLE, DEFINE_LOOT
     }
 
     private static final List<Spec> EVENTS = new ArrayList<>();
@@ -72,6 +72,7 @@ public final class StudioAutocomplete {
     private static final List<Spec> GUI_LIST_ROWS = new ArrayList<>();
     private static final List<Spec> GUI_MODIFIERS = new ArrayList<>();
     private static final List<Spec> DEFINE_PROPS = new ArrayList<>();
+    private static final List<Spec> ATTRIBUTE_PROPS = new ArrayList<>();
     private static final List<Spec> REGION_PROPS = new ArrayList<>();
     private static final List<Spec> PARTICLE_PROPS = new ArrayList<>();
     private static final List<Spec> LOOT_PROPS = new ArrayList<>();
@@ -203,6 +204,15 @@ public final class StudioAutocomplete {
         TOP_STRUCTURES.add(new Spec("define tab $0:", "define tab <id>:", "DEF", COL_DEF, "своя вкладка креатива", "define tab creative_tab вкладка креатив"));
         TOP_STRUCTURES.add(new Spec("define skin $0:", "define skin <id>:", "DEF", COL_DEF, "пресет скина (файл/URL/ник, HD, прозрачность, слои, свечение)", "define skin hd slim steve alex translucent glow cape скин"));
         TOP_STRUCTURES.add(new Spec("define recipe $0:", "define recipe <id>:", "DEF", COL_DEF, "кастомный рецепт верстака/печи/камнереза (горячий /sc reload!)", "define recipe craft shaped shapeless smelting stonecutting рецепт крафт"));
+        TOP_STRUCTURES.add(new Spec("define attribute $0:", "define attribute <id>:", "DEF", COL_DEF, "число или дополнительная броня", "define attribute атрибут броня shield"));
+        for (String tpl : List.of("target: players", "target: mobs", "target: all", "type: number", "type: shield",
+                "default: 20", "min: 0", "max: 20", "regen: 2", "delay: 5"))
+            ATTRIBUTE_PROPS.add(new Spec(tpl, tpl, "ATR", COL_DEF, "атрибут · время в секундах", tpl));
+        eff("set attribute \"$0\" of player to 20", "set attribute <id> of player to <n>", "задать атрибут", "set attribute атрибут");
+        eff("add attribute \"$0\" of player by 5", "add attribute <id> of player by <n>", "изменить атрибут", "add attribute атрибут");
+        eff("reset attribute \"$0\" of player", "reset attribute <id> of player", "сбросить атрибут", "reset attribute атрибут");
+        expr("attribute \"$0\" of player", "значение атрибута", "attribute атрибут");
+        expr("attribute_max \"$0\" of player", "максимум атрибута", "attribute_max атрибут");
         TOP_STRUCTURES.add(new Spec("define region $0:", "define region <id>:", "DEF", COL_DEF, "защищённая зона/регион (cuboid/sphere/cylinder, флаги PvP/build/entry, 3D-камера)", "define region zone worldguard wg cuboid sphere cylinder flags регион зона"));
         TOP_STRUCTURES.add(new Spec("define loot $0:", "define loot <id>:", "DEF", COL_DEF, "таблица лута с весами, шансами и бросками (rolls)", "define loot table drop crate chest лут таблица дроп"));
         TOP_STRUCTURES.add(new Spec("define particle $0:", "define particle <id>:", "DEF", COL_DEF, "кастомные VFX-частицы / эмиттер (формы, градиенты, PNG-спрайт, FX Studio)", "define particle vfx fx emitter sprite glow частицы эффект"));
@@ -1290,11 +1300,12 @@ public final class StudioAutocomplete {
             scorePool(DEFINE_PROPS, trimmed.toLowerCase(Locale.ROOT), true, scored);
             return packResult(indentCols, trimmed, scored, manual);
         }
-        if (blockKind == BlockKind.DEFINE_REGION || blockKind == BlockKind.DEFINE_PARTICLE || blockKind == BlockKind.DEFINE_LOOT) {
+        if (blockKind == BlockKind.DEFINE_ATTRIBUTE || blockKind == BlockKind.DEFINE_REGION || blockKind == BlockKind.DEFINE_PARTICLE || blockKind == BlockKind.DEFINE_LOOT) {
             if (!manual && trimmed.length() < 2) {
                 return null;
             }
             List<Spec> pool = switch (blockKind) {
+                case DEFINE_ATTRIBUTE -> ATTRIBUTE_PROPS;
                 case DEFINE_REGION -> REGION_PROPS;
                 case DEFINE_PARTICLE -> PARTICLE_PROPS;
                 default -> LOOT_PROPS;
@@ -1641,6 +1652,7 @@ public final class StudioAutocomplete {
                 if ((low.startsWith("define entity ") || low.startsWith("define mob ") || low.startsWith("define boss ")) && low.endsWith(":")) {
                     return BlockKind.DEFINE_ENTITY;
                 }
+                if (low.startsWith("define attribute ") && low.endsWith(":")) return BlockKind.DEFINE_ATTRIBUTE;
                 if ((low.startsWith("define region ") || low.startsWith("define zone ")) && low.endsWith(":")) {
                     return BlockKind.DEFINE_REGION;
                 }
