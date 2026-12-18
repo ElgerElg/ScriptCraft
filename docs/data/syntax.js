@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.4.6",
+  version: "1.4.7",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -3539,7 +3539,7 @@ enable screen "shop_list" for player
 # Пакетное обновление или добавление элементов без переоткрытия экрана
 update screen for player:
 	image "example:textures/gui/coin.png" id "apple" at {-ax} {-ay} size 12x12`,
-    since: "0.6.2", related: ["eff-open-screen","screen-entity-player","screen-list","screen-button","event-screen-open","event-key"]
+    since: "0.6.2", related: ["eff-open-screen","screen-entity-player","screen-list","screen-button","event-screen-open","event-key","hud-dynamic"]
   },
   {
     id: "hud-create", category: "hud",
@@ -8542,7 +8542,7 @@ define region safe_hub:
     ],
     desc: {
       ru: "Полноценная встроенная система регионов и защищённых зон (**аналог WorldGuard для Forge 1.20.1**, добавлена в **v1.4.3**, расширена в **v1.4.4–1.4.5**) с O(1) пространственной сеткой чанков, мировым регионом **`__global__`**, каскадным наследованием флагов, 12 флагами защиты, плавной атмосферой / Пост-FX и **свободной 3D-камерой выделения прямо из Studio**:\n• **Четыре формы и наследование:** `cuboid`, `sphere`, `cylinder`, а также мировой **`__global__`** (`shape: global`, приоритет `-1000`). Если флаг в дочернем регионе не задан, он наследуется от нижележащих регионов или `__global__`.\n• **12 флагов защиты + алиасы:** `pvp`, `break`, `place` (`build`), `interact`, `damage` (`invincible: true` = `damage: false`), `fall_damage`, `hunger`, `mob_spawn`, `explosions`, `item_drop`, `item_pickup`, `entry`.\n• **Атмосфера и Пост-FX (v1.4.4–1.4.5):** плавные переходы тумана (`fog_color`, `fog_start`, `fog_end`), неба (`sky_color`), освещения (`ambient_light`, `light_tint`), визуального времени суток (`time`), погоды (`clear`/`rain`+молнии `storm`/`snow`/`ash`), виньетки, размытия, зерна, RGB-глитча и тонировки (см. **`region-atmosphere-global`**).\n• **Свободная 3D-камера в Studio (без палок и команд!):** в **❖ Редакторе** нажмите **«🎥 Выделить в мире (3D-камера)»**: `WASD + Space/Shift` — полёт, **ЛКМ** / **ПКМ** — границы, **Q** — форма, **Enter / F** — сохранить, **Esc** — отмена.",
-      en: "Built-in WorldGuard-style region & zone protection system for Forge 1.20.1 (**added in v1.4.3**, expanded in **v1.4.4–1.4.5**) with an O(1) spatial chunk grid, world-wide **`__global__`** support, cascading flag inheritance, 12 protection flags, smooth atmosphere/Post-FX transitions, and a **detached 3D Free-Cam picker in Studio**:\n• **Four Shapes & Cascading Inheritance:** `cuboid`, `sphere`, `cylinder`, plus world-wide **`__global__`** (`shape: global`, default priority `-1000`). Any flag left unset on a child region inherits its allow/deny value from lower-priority regions or `__global__`.\n• **12 Protection Flags + Aliases:** `pvp`, `break`, `place` (`build`), `interact`, `damage` (`invincible: true` = `damage: false`), `fall_damage`, `hunger`, `mob_spawn`, `explosions`, `item_drop`, `item_pickup`, and `entry`.\n• **Atmosphere & Post-FX (v1.4.4–1.4.5):** smooth fog (`fog_color`, `fog_start`, `fog_end`), `sky_color`, lighting (`ambient_light`, `light_tint`), visual `time`, `weather` (`clear`/`rain`/`storm`/`snow`/`ash`), vignette, blur haze, film grain, RGB glitch, and color tint — see **`region-atmosphere-global`**.\n• **Studio 3D Free-Cam Picker:** open any region in **❖ Editor** and click **“🎥 Pick in World (3D Cam)”**: `WASD + Space/Shift` to fly, **LMB** / **RMB** for corners, **Q** cycles shape, **Enter / F** saves straight back to Studio, **Esc** cancels."
+      en: "Built-in WorldGuard-style region & zone protection system for Forge 1.20.1 (**added in v1.4.3**, expanded in **v1.4.4–1.4.5**) with an O(1) spatial chunk grid, world-wide **`__global__`** support, cascading flag inheritance, 12 protection flags, smooth atmosphere/Post-FX transitions, and a **detached 3D Free-Cam picker in Studio**:\n• **Four Shapes & Cascading Inheritance:** `cuboid`, `sphere`, `cylinder`, plus world-wide **`__global__`** (`shape: global`, default priority `-1000`). Any flag left unset on a child region inherits its allow/deny value from lower-priority regions or `__global__`.\n• **12 Protection Flags + Aliases:** `pvp`, `break`, `place` (`build`), `interact`, `damage` (`invincible: true` = `damage: false`), `fall_damage`, `hunger`, `mob_spawn`, `explosions`, `item_drop`, `item_pickup`, and `entry`.\n• **Atmosphere & Post-FX (v1.4.4–1.4.5):** smooth fog (`fog_color`, `fog_start`, `fog_end`), `sky_color`, lighting (`ambient_light`, `light_tint`), visual `time`, `weather` (`clear`/`rain`/`storm`/`snow`/`ash`), vignette, Gaussian blur, film grain, RGB glitch, and color tint — see **`region-atmosphere-global`**.\n• **Studio 3D Free-Cam Picker:** open any region in **❖ Editor** and click **“🎥 Pick in World (3D Cam)”**: `WASD + Space/Shift` to fly, **LMB** / **RMB** for corners, **Q** cycles shape, **Enter / F** saves straight back to Studio, **Esc** cancels."
     },
     example: {
       ru: `# === РАСШИРЕННЫЙ ПРИМЕР СИСТЕМЫ РЕГИОНОВ (v1.4.3) ===
@@ -8939,12 +8939,13 @@ on right click entity:
       "weather: inherit|clear|rain|storm|snow|ash",
       "time: <0..24000>",
       "vignette | vignette_color | blur | grain | glitch | color_tint | tint_alpha | transition_time",
-      "set screen filter for <player> [fog_color #HEX] [fog_end N] [vignette 0..1] [blur 0..1] [grain 0..1] [glitch 0..1] [tint #HEX] [over 1.5s]",
+      "shake | sway | pulse | wave",
+      "set screen filter for <player> [fog_color \"#RRGGBB\"] [fog_end N] [light_tint \"#RRGGBB\"] [vignette 0..1] [blur 0..1] [grain 0..1] [glitch 0..1] [tint \"#RRGGBB\"] [over 1.5s]",
       "clear screen filter for <player> [over 1s]"
     ],
     desc: {
-      ru: "Поддержка мирового региона **`__global__`** (`shape: global`, приоритет `-1000`) с **каскадным наследованием флагов** (**v1.4.4**, доработано в **v1.4.6**): незаданный флаг наследуется из `__global__` или нижележащего региона. В **❖ Редакторе Studio** (`Регионы`) **`__global__` доступен всегда по умолчанию** с чистыми нетронутыми флагами (`inherit`) — он не добавляется в скрипт, пока вы не измените нужные параметры и не нажмёте «✓ В скрипт». Атмосфера и Пост-FX включают плавный рендер **`ambient_light`** и **`light_tint`**, визуальное затемнение суток (`time`), гладкую 16-сегментную виньетку, атмосферные частицы **`rain`** / **`storm`** (+ редкие вспышки молний), **`snow`** / **`ash`**, туман, небо, размытие, зерно, RGB-глитч и чипы активных эффектов прямо в редакторе регионов Studio.",
-      en: "Introduces the world-wide **`__global__`** region (`shape: global`, default priority `-1000`) with **cascading flag inheritance** (**v1.4.4**, upgraded in **v1.4.6**): unset flags automatically inherit from `__global__` or lower-priority regions. Inside **Studio ❖ Editor** (`Regions`), **`__global__` is always present by default** with untouched (`inherit`) settings — nothing is written into your script until you change options and click “Apply to script”. Atmosphere & Post-FX include smooth **`ambient_light`**, **`light_tint`**, visual **`time`** darkness, a smooth 16-strip vignette, sky-aware **`rain`** / **`storm`** particles (+ lightning flashes), **`snow`** / **`ash`**, fog/sky tinting, blur, film grain, RGB glitch, and live FX chips inside the Region Editor."
+      ru: "Поддержка мирового региона **`__global__`** (`shape: global`, приоритет `-1000`) с **каскадным наследованием флагов** (**v1.4.4**, доработано в **v1.4.6**): незаданный флаг наследуется из `__global__` или нижележащего региона. В **❖ Редакторе Studio** (`Регионы`) **`__global__` доступен всегда по умолчанию** с чистыми нетронутыми флагами (`inherit`) — он не добавляется в скрипт, пока вы не измените нужные параметры и не нажмёте «✓ В скрипт». Атмосфера и Пост-FX включают плавный рендер **`ambient_light`** и **`light_tint`**, визуальное затемнение суток (`time`), плавную радиальную виньетку, атмосферные частицы **`rain`** / **`storm`** (+ редкие вспышки молний), **`snow`** / **`ash`**, туман, небо, размытие, зерно, RGB-глитч и чипы активных эффектов прямо в редакторе регионов Studio.",
+      en: "Introduces the world-wide **`__global__`** region (`shape: global`, default priority `-1000`) with **cascading flag inheritance** (**v1.4.4**, upgraded in **v1.4.6**): unset flags automatically inherit from `__global__` or lower-priority regions. Inside **Studio ❖ Editor** (`Regions`), **`__global__` is always present by default** with untouched (`inherit`) settings — nothing is written into your script until you change options and click “Apply to script”. Atmosphere & Post-FX include smooth **`ambient_light`**, **`light_tint`**, visual **`time`** darkness, a smooth radial vignette, sky-aware **`rain`** / **`storm`** particles (+ lightning flashes), **`snow`** / **`ash`**, fog/sky tinting, blur, film grain, RGB glitch, and live FX chips inside the Region Editor."
     },
     example: {
       ru: `define region __global__:
@@ -8990,7 +8991,31 @@ define region rad_zone:
 	glitch: 0.12
 	transition_time: 2.0`
     },
-    since: "1.4.4", related: ["struct-define-region"]
+    since: "1.4.4", related: ["struct-define-region","screen-motion"]
+  },
+  {
+    id: "screen-motion", category: "effects",
+    name: { ru: "Эффекты и движение экрана", en: "Screen effects and motion" },
+    syntax: [
+      "set screen filter for <target> [shake 0..1] [sway 0..1] [pulse 0..1] [wave 0..1] [over 1s]",
+      "set screen filter for <target> [blur 0..1] [grain 0..1] [vignette 0..1] [glitch 0..1] [light_tint \"#RRGGBB\"] [over 1s]",
+      "clear screen filter for <target> [over 1s]"
+    ],
+    desc: {
+      ru: "В Studio откройте «Регионы» → «Анимации экрана». Выберите обычный регион или `__global__` для всего мира. Сочетайте четыре эффекта с силой от 0 до 1.\n• `shake` даёт быструю тряску, `sway` плавно покачивает кадр.\n• `pulse` меняет приближение, `wave` искажает изображение волнами.\n• `blur` размывает кадр, `grain` добавляет плёночное зерно, `vignette` затеняет края, `glitch` смещает полосы кадра и цветовые каналы. Оттенок `light_tint` сохраняет чёрный цвет теней.\n\nДля отдельного игрока перечислите нужные эффекты в одной команде. Каждый вызов `set screen filter` заменяет предыдущий фильтр и временно перекрывает атмосферу региона. Параметр `over` задаёт время перехода. Команда `clear screen filter` возвращает настройки текущего региона.",
+      en: "In Studio, open Regions → Screen motion. Choose a local region or `__global__` for the entire world. Combine four effects with strengths from 0 to 1.\n• `shake` adds rapid movement and `sway` gently rocks the view.\n• `pulse` varies zoom and `wave` ripples the image.\n• `blur` softens the scene, `grain` adds film noise, `vignette` shades the edges and `glitch` shifts horizontal bands and color channels. The `light_tint` filter keeps blacks black.\n\nFor an individual player, combine effects in one command. Each `set screen filter` replaces the previous filter and overrides the region atmosphere. The `over` parameter controls transition time. Use `clear screen filter` to restore the current region settings."
+    },
+    example: `define region __global__:
+    shape: global
+    grain: 0.12
+    vignette: 0.3
+    sway: 0.08
+
+on join:
+    set screen filter for player shake 0.15 pulse 0.2 blur 0.25 light_tint "#A0DFFF" over 0.5s
+    wait 2 seconds
+    clear screen filter for player over 1s`,
+    since: "1.4.7", related: ["region-atmosphere-global","hud-dynamic"]
   },
   {
     id: "eff-moving-structures", category: "effects",
