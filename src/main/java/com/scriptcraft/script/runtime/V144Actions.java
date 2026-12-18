@@ -212,10 +212,19 @@ public final class V144Actions {
                     }
                 }
                 case "detach_entity" -> {
-                    if (entityTarget == null) return;
-                    for (Entity e : entityTarget.resolve(ctx)) {
+                    String targetId = "";
+                    if (!id.isEmpty() && !"*".equals(id) && !"all".equalsIgnoreCase(id)) {
+                        ParticleDefinition base = ScriptLoader.getProgram().particle(id);
+                        targetId = base != null ? base.id() : id;
+                    }
+                    if (entityTarget != null) {
+                        for (Entity e : entityTarget.resolve(ctx)) {
+                            ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(),
+                                    ParticlePacket.detachEntity(e.getUUID(), targetId));
+                        }
+                    } else if (ctx.player() != null) {
                         ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(),
-                                ParticlePacket.detachEntity(e.getUUID(), id));
+                                ParticlePacket.detachEntity(ctx.player().getUUID(), targetId));
                     }
                 }
                 case "attach_block" -> {
@@ -233,8 +242,13 @@ public final class V144Actions {
                     BlockPos pos = resolvePos(ctx, locExpr, bx, by, bz);
                     ServerLevel level = resolveLevel(ctx, locExpr);
                     if (pos == null || level == null) return;
+                    String targetId = "";
+                    if (!id.isEmpty() && !"*".equals(id) && !"all".equalsIgnoreCase(id)) {
+                        ParticleDefinition base = ScriptLoader.getProgram().particle(id);
+                        targetId = base != null ? base.id() : id;
+                    }
                     ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), new ParticlePacket(
-                            ParticlePacket.DETACH_BLOCK, id, level.dimension().location().toString(),
+                            ParticlePacket.DETACH_BLOCK, targetId, level.dimension().location().toString(),
                             pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
                             false, new java.util.UUID(0L, 0L), 0, "", null));
                 }

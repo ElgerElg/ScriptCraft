@@ -4160,12 +4160,19 @@ public final class ScriptParser {
             return parseCustomParticleAction(t, "attach", 3);
         }
         if ((head.equals("stop") || head.equals("detach") || head.equals("remove"))
-                && (word(t, 1).equals("vfx") || word(t, 1).equals("fx")
-                || word(t, 1).equals("particle") || word(t, 1).equals("particles"))) {
-            return parseCustomParticleAction(t, "stop", 2);
+                && ((word(t, 1).equals("vfx") || word(t, 1).equals("fx")
+                || word(t, 1).equals("particle") || word(t, 1).equals("particles"))
+                || (word(t, 1).equals("all") && (word(t, 2).equals("vfx") || word(t, 2).equals("fx")
+                || word(t, 2).equals("particle") || word(t, 2).equals("particles"))))) {
+            int idPos = word(t, 1).equals("all") ? 3 : 2;
+            return parseCustomParticleAction(t, "stop", idPos);
         }
         if ((head.equals("clear") && (word(t, 1).equals("vfx") || word(t, 1).equals("fx")))
                 || (head.equals("clear") && word(t, 1).equals("custom") && (word(t, 2).equals("particles") || word(t, 2).equals("particle") || word(t, 2).equals("vfx")))) {
+            int nextIdx = word(t, 1).equals("custom") ? 3 : 2;
+            if (nextIdx < t.size() && (word(t, nextIdx).equals("of") || word(t, nextIdx).equals("on") || word(t, nextIdx).equals("from") || word(t, nextIdx).equals("at"))) {
+                return parseCustomParticleAction(t, "stop", nextIdx);
+            }
             return new com.scriptcraft.script.runtime.V144Actions.CustomParticleAction("clear", null, null, null, null, null, null, null);
         }
         if ((head.equals("show") || head.equals("hide"))
@@ -11440,15 +11447,28 @@ public final class ScriptParser {
 
     private Action parseCustomParticleAction(List<Token> t, String verb, int idStartIdx) throws ParseException {
         if (idStartIdx >= t.size()) {
+            if ("stop".equals(verb)) {
+                return new com.scriptcraft.script.runtime.V144Actions.CustomParticleAction(
+                        "detach_entity", new Expression.Literal("*"), null, null, null, null, null, null);
+            }
             throw new ParseException("нужно: spawn vfx \"<id>\" at <цель|лок|x y z>  |  attach vfx \"<id>\" to <цель> [bone \"head\"]");
         }
-        ExprParser.Parsed idP = ExprParser.parseAtom(t, idStartIdx);
-        int idx = idP.end();
+        Expression idExpr;
+        int idx;
+        String firstW = word(t, idStartIdx);
+        if ("stop".equals(verb) && (firstW.equals("on") || firstW.equals("from") || firstW.equals("of") || firstW.equals("at") || firstW.equals("to"))) {
+            idExpr = new Expression.Literal("*");
+            idx = idStartIdx;
+        } else {
+            ExprParser.Parsed idP = ExprParser.parseAtom(t, idStartIdx);
+            idExpr = idP.expression();
+            idx = idP.end();
+        }
         EntityTarget entTar = null;
         Expression locExpr = null, bx = null, by = null, bz = null, boneExpr = null;
         Expression cntExpr = null, radExpr = null, colExpr = null, colEndExpr = null, scExpr = null;
 
-        if (word(t, idx).equals("to") || word(t, idx).equals("on") || word(t, idx).equals("from") || word(t, idx).equals("at")) {
+        if (word(t, idx).equals("to") || word(t, idx).equals("on") || word(t, idx).equals("from") || word(t, idx).equals("of") || word(t, idx).equals("at")) {
             idx++;
             if (idx < t.size()) {
                 if (looksLikeCoord(t.get(idx)) && idx + 2 < t.size() && looksLikeCoord(t.get(idx + 1)) && looksLikeCoord(t.get(idx + 2))) {
@@ -11479,15 +11499,15 @@ public final class ScriptParser {
                 case "to_color", "color_end", "end_color", "color2" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); colEndExpr = p.expression(); idx = p.end(); }
                 case "scale", "size" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); scExpr = p.expression(); idx = p.end(); }
                 default -> throw new ParseException("неизвестный параметр vfx: '" + t.get(idx).value()
-                        + "' (доступны: at, to, on, bone, count, radius, color, color_end, scale)");
+                        + "' (доступны: at, to, on, from, of, bone, count, radius, color, color_end, scale)");
             }
         }
         String mode = "burst".equals(verb) ? "burst"
                 : ("attach".equals(verb)
                 ? (entTar != null ? "attach_entity" : "attach_block")
-                : (entTar != null ? "detach_entity" : "detach_block"));
+                : (locExpr != null || bx != null ? "detach_block" : "detach_entity"));
         return new com.scriptcraft.script.runtime.V144Actions.CustomParticleAction(
-                mode, idP.expression(), entTar, locExpr, bx, by, bz, boneExpr, cntExpr, radExpr, colExpr, colEndExpr, scExpr);
+                mode, idExpr, entTar, locExpr, bx, by, bz, boneExpr, cntExpr, radExpr, colExpr, colEndExpr, scExpr);
     }
 
     private Action parseSetDriverAction(List<Token> t) throws ParseException {

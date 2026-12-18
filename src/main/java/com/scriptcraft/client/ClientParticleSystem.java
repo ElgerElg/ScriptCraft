@@ -147,7 +147,17 @@ public final class ClientParticleSystem {
                     EMITTERS.put(key, new AttachedEmitter(key, p.dimension(), p.targetUuid(), 0, 0, 0, p.bone(), p.def()));
                 }
             }
-            case ParticlePacket.DETACH_ENTITY -> EMITTERS.remove("e:" + p.targetUuid() + ":" + p.id());
+            case ParticlePacket.DETACH_ENTITY -> {
+                String prefix = "e:" + p.targetUuid() + ":";
+                String want = p.id() == null ? "" : p.id().strip().toLowerCase(Locale.ROOT);
+                boolean all = want.isEmpty() || "*".equals(want) || "all".equals(want);
+                EMITTERS.keySet().removeIf(k -> {
+                    if (!k.startsWith(prefix)) return false;
+                    if (all) return true;
+                    String actual = k.substring(prefix.length()).toLowerCase(Locale.ROOT);
+                    return actual.equals(want) || (!want.contains(":") && actual.endsWith(":" + want));
+                });
+            }
             case ParticlePacket.ATTACH_BLOCK -> {
                 if (p.def() != null) {
                     String key = "b:" + Math.floor(p.x()) + "," + Math.floor(p.y()) + "," + Math.floor(p.z()) + ":" + p.id();
@@ -155,8 +165,15 @@ public final class ClientParticleSystem {
                 }
             }
             case ParticlePacket.DETACH_BLOCK -> {
-                String key = "b:" + Math.floor(p.x()) + "," + Math.floor(p.y()) + "," + Math.floor(p.z()) + ":" + p.id();
-                EMITTERS.remove(key);
+                String prefix = "b:" + Math.floor(p.x()) + "," + Math.floor(p.y()) + "," + Math.floor(p.z()) + ":";
+                String want = p.id() == null ? "" : p.id().strip().toLowerCase(Locale.ROOT);
+                boolean all = want.isEmpty() || "*".equals(want) || "all".equals(want);
+                EMITTERS.keySet().removeIf(k -> {
+                    if (!k.startsWith(prefix)) return false;
+                    if (all) return true;
+                    String actual = k.substring(prefix.length()).toLowerCase(Locale.ROOT);
+                    return actual.equals(want) || (!want.contains(":") && actual.endsWith(":" + want));
+                });
             }
             default -> {
             }

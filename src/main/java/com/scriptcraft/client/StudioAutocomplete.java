@@ -416,8 +416,9 @@ public final class StudioAutocomplete {
         eff("clear props of player", "clear props of <цель | npc \"id\">", "снять все 3D-пропы с игрока или NPC", "clear all props remove очистить пропы");
         eff("play vfx \"$0\" at player", "play vfx \"<id>\" [at <цель|лок>] [count N] [color #HEX] [color_end #HEX] [scale S]", "запустить залп VFX-частиц из define particle", "play spawn vfx fx custom particle частицы");
         eff("attach vfx \"$0\" to player", "attach vfx \"<id>\" to <target|x y z> [bone \"head\"]", "привязать непрерывный VFX-эмиттер к сущности или блоку", "attach vfx fx particle emitter bone частицы");
-        eff("stop vfx \"$0\" on player", "stop vfx \"<id>\" on <target|x y z>", "остановить привязанный VFX-эмиттер", "stop detach vfx fx particle частицы");
-        eff("clear vfx", "clear vfx", "очистить все активные кастомные VFX-частицы", "clear vfx fx custom particles");
+        eff("stop vfx \"$0\" on player", "stop|detach vfx \"<id>\" on|from <target|x y z>", "убрать конкретный привязанный VFX-эмиттер с игрока/блока", "stop detach remove vfx fx particle частицы убрать");
+        eff("stop vfx on player", "stop vfx on <target>  |  clear vfx of <target>", "убрать ВСЕ привязанные VFX-частицы с тела игрока/сущности", "stop clear detach all vfx on of player убрать все частицы");
+        eff("clear vfx", "clear vfx [of <target>]", "очистить все VFX-частицы (глобально или только с цели)", "clear vfx fx custom particles of player");
         eff("set screen filter for player fog_color #1A2E1A fog_end 35 vignette 0.5 grain 0.2 over 1.5s", "set screen filter for <player> ...", "динамические фильтры тумана и пост-обработки", "set screen filter fog vignette blur grain glitch tint");
         eff("clear screen filter for player over 1s", "clear screen filter for <player> [over <sec>]", "сбросить экранные фильтры игрока", "clear screen filter reset");
         eff("create structure \"$0\" from 0 60 0 to 3 64 0", "create structure \"<id>\" from <p1> to <p2> [anchor <pos>]", "захватить блоки в плавную движущуюся структуру", "create structure door elevator platform структура дверь лифт");

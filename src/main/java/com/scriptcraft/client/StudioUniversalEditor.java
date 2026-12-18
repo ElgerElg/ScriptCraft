@@ -958,10 +958,11 @@ public final class StudioUniversalEditor {
             }
         }
         List<FeatureEntry> nonUi = scanNonUiLines(doc.lines);
-        if (hasRealScreens || nonUi.isEmpty()) {
+        boolean hasRealNonUi = !nonUi.isEmpty();
+        if (hasRealScreens || !hasRealNonUi) {
             for (int i = 0; i < screens.size(); i++) {
                 StudioGuiEditor.ParsedScreenBlock s = screens.get(i);
-                if (s.headerLine < 0 && !nonUi.isEmpty() && !StudioGuiEditor.isDirty()) continue;
+                if (s.headerLine < 0 && hasRealNonUi && !StudioGuiEditor.isDirty()) continue;
                 FeatureEntry fe = new FeatureEntry();
                 fe.kind = s.isWorldScreen ? FeatureKind.WORLD_SCREEN : (s.isHud ? FeatureKind.HUD : FeatureKind.GUI);
                 fe.id = s.title == null || s.title.isBlank() ? "screen_" + (i + 1) : s.title;
@@ -975,6 +976,21 @@ public final class StudioUniversalEditor {
             }
         }
         features.addAll(nonUi);
+        // Глобальный регион __global__ всегда доступен в редакторе (по умолчанию чистый — ничего не трогает и не пишет в скрипт, пока не применишь)
+        boolean hasGlobalRegion = false;
+        for (FeatureEntry f : nonUi) {
+            if (f.kind == FeatureKind.REGION
+                    && (RegionDefinition.GLOBAL_ID.equalsIgnoreCase(f.id)
+                    || RegionDefinition.GLOBAL.equalsIgnoreCase(f.props.get("shape")))) {
+                hasGlobalRegion = true;
+                break;
+            }
+        }
+        if (!hasGlobalRegion) {
+            FeatureEntry defGlob = createDefaultGlobalRegion(doc.usesSpacesIndent());
+            defGlob.namespace = detectScriptNamespace(doc.lines);
+            features.add(defGlob);
+        }
         features.sort(Comparator.comparingInt(a -> a.startLine < 0 ? Integer.MAX_VALUE : a.startLine));
 
         if (!expandedInitialized) {
@@ -1019,6 +1035,14 @@ public final class StudioUniversalEditor {
                         chosen = i;
                         break;
                     }
+                }
+            }
+        }
+        if (chosen < 0) {
+            for (int i = 0; i < features.size(); i++) {
+                if (features.get(i).startLine >= 0) {
+                    chosen = i;
+                    break;
                 }
             }
         }
@@ -1893,6 +1917,34 @@ public final class StudioUniversalEditor {
     // 3. СЕРИАЛИЗАЦИЯ И СОЗДАНИЕ НОВЫХ ФИЧ (HEADLESS-SAFE)
     // =========================================================================
 
+    /**
+     * Создаёт чистый встроенный регион {@code __global__} (настройки всего мира по умолчанию):
+     * все флаги и эффекты не тронуты ({@code inherit} / пусто) и не записываются в скрипт до нажатия «В скрипт».
+     */
+    public static FeatureEntry createDefaultGlobalRegion(boolean usesSpaces) {
+        FeatureEntry fe = new FeatureEntry();
+        fe.kind = FeatureKind.REGION;
+        fe.headerKeyword = "define region";
+        fe.id = RegionDefinition.GLOBAL_ID;
+        fe.startLine = -1;
+        fe.endLine = -1;
+        fe.indent = "";
+        fe.bodyIndent = usesSpaces ? "    " : "\t";
+        fe.contextName = tr("мир · по умолч.", "world · default");
+        fe.props.put("id", RegionDefinition.GLOBAL_ID);
+        fe.props.put("name", "");
+        fe.props.put("world", "any");
+        fe.props.put("shape", RegionDefinition.GLOBAL);
+        fe.props.put("priority", "-1000");
+        fe.props.put("color", "");
+        for (String fk : RegionDefinition.ALL_FLAGS) {
+            fe.props.put(fk, "inherit");
+        }
+        fe.props.put("weather", "inherit");
+        fe.props.put("transition_time", "1.5");
+        return fe;
+    }
+
     public static FeatureEntry createDefaultNonUi(FeatureKind kind, int seqNum, boolean usesSpaces) {
         FeatureEntry fe = new FeatureEntry();
         fe.kind = kind;
@@ -2750,10 +2802,14 @@ public final class StudioUniversalEditor {
             }
             doc.insert("");
         }
+        boolean wasVirtualGlobal = cur.kind == FeatureKind.REGION && cur.startLine < 0
+                && RegionDefinition.GLOBAL_ID.equalsIgnoreCase(cur.id);
         nonUiDirty = false;
         syncedDocSnapshot = "";
         rebuildFeatureList(doc, false);
-        ClientToasts.push(tr("&eФича удалена (Ctrl+Z в коде отменит)", "&eFeature deleted (Ctrl+Z in code to undo)"));
+        ClientToasts.push(wasVirtualGlobal
+                ? tr("&eНастройки __global__ сброшены к значениям по умолчанию", "&e__global__ reset to untouched defaults")
+                : tr("&eФича удалена (Ctrl+Z в коде отменит)", "&eFeature deleted (Ctrl+Z in code to undo)"));
     }
 
     private static void flushActiveEditsBeforeSwitch(ScriptDocument doc) {
