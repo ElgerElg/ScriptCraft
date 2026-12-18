@@ -667,7 +667,7 @@
         var doc = ENTRY_INDEX[i];
         var e = doc.entry;
         if (anyCat && !opts.cats[e.category]) continue;
-        if (opts.onlyNew && e.since !== DOCS.syntax.version) continue;
+        if (opts.includeEntry && !opts.includeEntry(e)) continue;
         if (!pq.required.length) {
           strictList.push({ entry: e, score: 1 });
           continue;

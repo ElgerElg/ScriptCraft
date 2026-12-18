@@ -17,7 +17,7 @@
   DATA.categories.forEach(function (c, i) { c.order = i; catById[c.id] = c; });
   DATA.entries.forEach(function (e, i) { e.order = i; byId[e.id] = e; });
 
-  var state = { q: "", cats: {}, onlyNew: false, selected: null, open: {} };
+  var state = { q: "", cats: {}, release: "", selected: null, open: {} };
   var els = {};
 
   var CAT_ICONS = {
@@ -101,16 +101,24 @@
     return out + SC.esc(src.slice(pos));
   }
 
+  function inRelease(e, version) {
+    return e.since === version || !!DATA.releases[version][e.id];
+  }
+
+  function includeEntry(e) {
+    return !state.release || inRelease(e, state.release);
+  }
+
   function visible() {
     if (SC.Search) {
-      return SC.Search.searchEntries(state.q, { cats: state.cats, onlyNew: state.onlyNew });
+      return SC.Search.searchEntries(state.q, { cats: state.cats, includeEntry: includeEntry });
     }
     var ts = terms();
     var anyCat = Object.keys(state.cats).some(function (k) { return state.cats[k]; });
     var list = [];
     DATA.entries.forEach(function (e) {
       if (anyCat && !state.cats[e.category]) return;
-      if (state.onlyNew && e.since !== DATA.version) return;
+      if (!includeEntry(e)) return;
       var s = ts.length ? score(e, ts) : 1;
       if (s > 0) list.push({ e: e, s: s });
     });
@@ -122,6 +130,9 @@
   }
 
   function accCard(e, ts) {
+    var version = state.release || DATA.version;
+    var isNew = inRelease(e, version);
+    var note = DATA.releases[version][e.id];
     var cat = catById[e.category];
     var isOpen = !!state.open[e.id];
     var isSel = state.selected === e.id;
@@ -165,9 +176,10 @@
       '<span class="ide-acc-chev">▸</span>' +
       "<h3>" + mark(SC.tr(e.name), ts) + "</h3>" +
       '<span class="badge c-' + e.category + '">' + (CAT_ICONS[e.category] || "") + " " + SC.esc(SC.tr(cat)) + "</span>" +
-      '<span class="since' + (e.since === DATA.version ? " is-new" : "") + '">' + SC.esc(SC.t("card.since", { v: e.since })) + "</span>" +
+      '<span class="since' + (isNew ? " is-new" : "") + '">' + SC.esc(SC.t(isNew ? "card.new" : "card.since", { v: isNew ? version : e.since })) + "</span>" +
       '<button class="syntax-copy ide-head-copy" type="button" data-copy-syntax="' + SC.esc(syn0) + '" title="' + SC.esc(SC.t("copy")) + '">⧉</button>' +
       "</div>" +
+      (note && (state.release || isOpen) ? '<div class="release-note">' + SC.esc(SC.tr(note)) + '</div>' : '') +
       synRowsHtml +
       exLineHtml +
       (snip ? '<div class="ide-acc-snip" data-toggle="' + e.id + '">' + snip + "</div>" : "") +
@@ -210,25 +222,39 @@
 
   function renderChips() {
     var newCount = 0;
-    DATA.entries.forEach(function (e) { if (e.since === DATA.version) newCount++; });
+    DATA.entries.forEach(function (e) { if (inRelease(e, DATA.version)) newCount++; });
     var anyCat = Object.keys(state.cats).some(function (k) { return state.cats[k]; });
     var chips = "";
     if (newCount) {
-      chips += '<button type="button" class="chip chip-new' + (state.onlyNew ? " on" : "") + '" data-new="1">★ ' +
+      chips += '<button type="button" class="chip chip-new' + (state.release === DATA.version ? " on" : "") + '" aria-pressed="' + (state.release === DATA.version) + '" data-new="1">★ ' +
         SC.esc(SC.t("chips.new")) + '<span class="n">' + newCount + "</span></button>";
     }
+    var historyLabel = SC.esc(SC.t("chips.history"));
+    chips += '<select class="chip" aria-label="' + historyLabel + '" data-history><option value="">' + historyLabel + '</option>' +
+      Object.keys(DATA.releases).map(function (v) {
+        return '<option value="' + v + '"' + (state.release === v ? ' selected' : '') + '>' + SC.esc(SC.t("chips.new", { v: v })) + '</option>';
+      }).join("") + '</select>';
     DATA.categories.forEach(function (c) {
       var active = !!state.cats[c.id];
       chips += '<button type="button" class="chip' + (active ? " on" : "") + '" data-cat="' + c.id + '">' +
         (CAT_ICONS[c.id] || "") + " " + SC.esc(SC.tr(c)) + "</button>";
     });
-    if (anyCat || state.q || state.onlyNew) {
+    if (anyCat || state.q || state.release) {
       chips += '<button type="button" class="chip clear" data-clear="1">✕ ' + SC.esc(SC.t("chips.all")) + "</button>";
     }
     els.chips.innerHTML = chips;
   }
 
   function render() {
+    var url = new URL(location.href);
+    if ((url.searchParams.get("new") || "") !== state.release) {
+      if (state.release) url.searchParams.set("new", state.release);
+      else url.searchParams.delete("new");
+      url.hash = "";
+      url.searchParams.delete("cat");
+      url.searchParams.delete("q");
+      try { history.replaceState(null, "", url); } catch (_) {}
+    }
     var ts = terms();
     var list = visible();
     if (!state.selected || !list.some(function (x) { return x.id === state.selected; })) {
@@ -367,7 +393,7 @@
   function jumpToEntry(id, smooth) {
     if (!id || !byId[id]) return;
     if (!visible().some(function (x) { return x.id === id; })) {
-      state.q = ""; state.cats = {}; state.onlyNew = false; els.input.value = "";
+      state.q = ""; state.cats = {}; state.release = ""; els.input.value = "";
       els.input.dispatchEvent(new Event("input"));
     }
     state.selected = id;
@@ -397,6 +423,7 @@
     els.preview = document.getElementById("preview");
 
     var params = new URLSearchParams(location.search);
+    if (Object.keys(DATA.releases).includes(params.get("new"))) state.release = params.get("new");
     if (params.get("q")) { state.q = params.get("q"); els.input.value = state.q; }
     (params.get("cat") || "").split(",").forEach(function (c) { if (catById[c]) state.cats[c] = true; });
 
@@ -496,15 +523,30 @@
       });
     }
 
+    function selectRelease(version) {
+      state.release = version;
+      state.q = els.input.value = "";
+      state.cats = {};
+      state.open = {};
+      state.selected = null;
+      els.input.dispatchEvent(new Event("input"));
+      els.center.scrollTop = 0;
+      var control = els.chips.querySelector(version === DATA.version ? "[data-new]" : "[data-history]");
+      if (control) control.focus({ preventScroll: true });
+    }
+    els.chips.addEventListener("change", function (ev) {
+      if (ev.target.hasAttribute("data-history")) selectRelease(ev.target.value);
+    });
     els.chips.addEventListener("click", function (ev) {
       var b = ev.target.closest("button");
       if (!b) return;
       if (b.getAttribute("data-clear")) {
-        state.cats = {}; state.q = ""; state.onlyNew = false; els.input.value = "";
+        state.cats = {}; state.q = ""; state.release = ""; els.input.value = "";
         els.input.dispatchEvent(new Event("input"));
         return;
       } else if (b.getAttribute("data-new")) {
-        state.onlyNew = !state.onlyNew;
+        selectRelease(state.release === DATA.version ? "" : DATA.version);
+        return;
       } else {
         var c = b.getAttribute("data-cat");
         state.cats[c] = !state.cats[c];

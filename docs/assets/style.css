@@ -1014,7 +1014,14 @@ html[data-lang="en"] .l-ru {
   font-size: 11.5px;
   color: var(--muted);
 }
+.release-note {
+  padding: 0 15px 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-soft);
+}
 .since.is-new {
+  white-space: nowrap;
   color: var(--gold);
   font-weight: 700;
   background: rgba(245, 184, 81, 0.12);

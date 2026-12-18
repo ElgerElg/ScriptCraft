@@ -16,6 +16,40 @@
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
   version: "1.4.7",
+  releases: {
+    "1.4.7": {
+      "hud-dynamic": {
+        ru: "Обновляйте элементы HUD по ID через update hud. Остальные элементы и их анимации сохраняются.",
+        en: "Use update hud to change elements by ID while preserving other elements and their animations."
+      },
+      "screen-motion": {
+        ru: "В регионах и фильтрах игрока можно сочетать тряску, покачивание, пульсацию зума и волны.",
+        en: "Combine shake, sway, zoom pulses and waves in regions and player filters."
+      },
+      "region-atmosphere-global": {
+        ru: "Размытие теперь смягчает изображение без белой пелены. Обновлены оттенок света, зерно, виньетка и RGB-глитч.",
+        en: "Blur now softens the scene without a white overlay. Light tint, grain, vignette and RGB glitch have also changed."
+      }
+    },
+    "1.4.6": {
+      "studio-universal-editor": {
+        ru: "В Studio добавлены перетаскиваемые полосы прокрутки и предпросмотр спрайтов в FX Studio.",
+        en: "Studio gained draggable scrollbars and sprite previews in FX Studio."
+      },
+      "screen-world-3d": {
+        ru: "На 3D-экранах появились прокрутка, фильтры кликов и настройка звука нажатия.",
+        en: "World screens gained scrolling, click filters and custom click sounds."
+      },
+      "region-atmosphere-global": {
+        ru: "Глобальный регион __global__ теперь доступен в редакторе даже до первого сохранения.",
+        en: "The global region __global__ now appears in the editor before the first save."
+      },
+      "studio-live-linter": {
+        ru: "В Studio можно отключить жёлтые предупреждения линтера.",
+        en: "Studio now lets you turn off yellow linter warnings."
+      }
+    }
+  },
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },

@@ -51,6 +51,29 @@ for (const e of docs.syntax.entries) {
   }
 }
 
+const version = docs.syntax.version;
+const mod = fs.readFileSync(path.join(__dirname, "../gradle.properties"), "utf8").match(/^mod_version=(\S+)/m);
+if (!mod || mod[1] !== version) err("Версия документации не совпадает с mod_version");
+for (const file of ["index.html", "start.html", "examples.html"]) {
+  const html = fs.readFileSync(path.join(__dirname, file), "utf8");
+  if (!html.includes('<span class="ver-pill">v' + version + '</span>')) err(file + ": проверьте версию в шапке");
+  if (file === "start.html" && !html.includes("index.html?new=" + version)) err("Нет ссылки на новинки текущей версии");
+  for (const [, v] of html.matchAll(/\?v=([\d.]+)/g)) {
+    if (v !== version) err(file + ": устаревшая версия ресурса " + v);
+  }
+}
+const releases = docs.syntax.releases || {};
+if (Object.keys(releases)[0] !== version) err("Добавьте текущую версию в начало releases");
+for (const [v, changes] of Object.entries(releases)) {
+  if (!/^\d+\.\d+\.\d+$/.test(v) || !Object.keys(changes).length) err("Проверьте список изменений " + v);
+  for (const [id, note] of Object.entries(changes)) {
+    if (!ids.has(id) || !isI18n(note)) err(v + ": проверьте ID и описание новинки RU/EN для " + id);
+  }
+}
+for (const e of docs.syntax.entries) {
+  if (e.since === version && !releases[version]?.[e.id]) err("Опишите новинку " + e.id + " в releases");
+}
+
 const exIds = new Set();
 for (const x of docs.examples) {
   if (!isText(x.id) || exIds.has(x.id)) err("пример: плохой/повторный id " + x.id);
