@@ -37,21 +37,6 @@ public final class ScriptAttributes {
         entity.getPersistentData().put("scriptcraft:attr/" + def.id(), state);
     }
 
-    public static float absorb(LivingEntity entity, float damage) {
-        if (!(damage > 0) || !Float.isFinite(damage)) return damage;
-        double left = damage;
-        for (var def : ScriptLoader.getProgram().attributes().values()) {
-            if (!def.type().equals("shield") || !applies(def, entity)) continue;
-            double available = read(def, entity);
-            double spent = def.absorbed(available, left);
-            // A hit on an empty shield also restarts its recovery delay.
-            if (spent > 0 || (def.regen() > 0 && def.delay() > 0)) write(def, entity, available - spent);
-            left -= spent;
-            if (left <= 0) return 0;
-        }
-        return (float) left;
-    }
-
     private static AttributeDefinition require(String id) {
         var def = ScriptLoader.getProgram().attributes().get(id);
         if (def == null) throw new ScriptRuntimeException("Неизвестный атрибут: " + id);
@@ -69,6 +54,7 @@ public final class ScriptAttributes {
 
     public record Change(String id, EntityTarget target, String operation, Expression amount) implements Action {
         public void execute(ExecutionContext ctx) {
+            ctx.step();
             var def = require(id);
             double n = amount == null ? def.initial() : Effects.number(amount, ctx);
             for (Entity entity : target.resolve(ctx)) {

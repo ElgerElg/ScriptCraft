@@ -35,7 +35,6 @@ public final class ModPaths {
     private static final List<String> FALLBACK_DEFAULTS = List.of(
             "scripts/-menu.sc",
             "scripts/-hud.sc",
-            "scripts/-armor.sc",
             "scripts/-features.sc",
             "scripts/-bag.sc",
             "scripts/-snake.sc",
@@ -203,15 +202,11 @@ public final class ModPaths {
             String prevVer = Files.isRegularFile(stamp) ? Files.readString(stamp, StandardCharsets.UTF_8).strip() : "";
             boolean upgraded = !curVer.equals(prevVer);
 
-            // Only the disabled armor example was added since the previous bundle.
-            boolean armorOnly = "1.4.0".equals(prevVer);
-            if (armorOnly && Files.exists(scripts())) {
-                copyDefaults("scripts/-armor.sc");
-            } else if (!Files.exists(scripts()) || upgraded) {
+            if (!Files.exists(scripts()) || upgraded) {
                 Files.createDirectories(scripts());
                 copyDefaults("scripts/");
             }
-            if (!Files.exists(resources()) || (upgraded && !armorOnly)) {
+            if (!Files.exists(resources()) || upgraded) {
                 Files.createDirectories(resources());
                 copyDefaults("resources/");
             }
@@ -272,7 +267,7 @@ public final class ModPaths {
                 continue;
             }
             Path target = root().resolve(rel);
-            if (prefix.startsWith("scripts/")) {
+            if (prefix.equals("scripts/")) {
                 String fname = target.getFileName().toString();
                 String disabledName = fname.startsWith("-") ? fname : "-" + fname;
                 String enabledName = fname.startsWith("-") ? fname.substring(1) : fname;

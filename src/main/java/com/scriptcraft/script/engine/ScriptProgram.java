@@ -49,7 +49,7 @@ public interface ScriptProgram {
         return java.util.List.of();
     }
 
-    /** Server-side numeric attributes in shield consumption order. */
+    /** Server-side numeric attributes by ID. */
     default java.util.Map<String, com.scriptcraft.script.parser.AttributeDefinition> attributes() {
         return java.util.Map.of();
     }

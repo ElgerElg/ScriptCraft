@@ -5237,7 +5237,11 @@ public final class ScriptParser {
             if (!ids.add(id)) {
                 throw new ParseException("элемент с именем '" + id + "' уже есть в этом HUD");
             }
-            entries.add(new HudEntry(id, group, true, pe.element()));
+            // HUD visibility is mutable. Consume the initial GUI flag once so it
+            // cannot veto a later HudOp.Visible or reappear in an update patch.
+            boolean hidden = com.scriptcraft.screen.ScreenMeta.isHidden(pe.element());
+            entries.add(new HudEntry(id, group, !hidden,
+                    hidden ? com.scriptcraft.screen.ScreenMeta.withHidden(pe.element(), false) : pe.element()));
         }
         if (entries.size() > com.scriptcraft.hud.HudManager.MAX_ELEMENTS) {
             throw new ParseException("слишком много элементов в одном HUD (максимум "

@@ -204,8 +204,8 @@ public final class StudioAutocomplete {
         TOP_STRUCTURES.add(new Spec("define tab $0:", "define tab <id>:", "DEF", COL_DEF, "своя вкладка креатива", "define tab creative_tab вкладка креатив"));
         TOP_STRUCTURES.add(new Spec("define skin $0:", "define skin <id>:", "DEF", COL_DEF, "пресет скина (файл/URL/ник, HD, прозрачность, слои, свечение)", "define skin hd slim steve alex translucent glow cape скин"));
         TOP_STRUCTURES.add(new Spec("define recipe $0:", "define recipe <id>:", "DEF", COL_DEF, "кастомный рецепт верстака/печи/камнереза (горячий /sc reload!)", "define recipe craft shaped shapeless smelting stonecutting рецепт крафт"));
-        TOP_STRUCTURES.add(new Spec("define attribute $0:", "define attribute <id>:", "DEF", COL_DEF, "число или дополнительная броня", "define attribute атрибут броня shield"));
-        for (String tpl : List.of("target: players", "target: mobs", "target: all", "type: number", "type: shield",
+        TOP_STRUCTURES.add(new Spec("define attribute $0:", "define attribute <id>:", "DEF", COL_DEF, "числовой атрибут сущности", "define attribute атрибут"));
+        for (String tpl : List.of("target: players", "target: mobs", "target: all", "type: number",
                 "default: 20", "min: 0", "max: 20", "regen: 2", "delay: 5"))
             ATTRIBUTE_PROPS.add(new Spec(tpl, tpl, "ATR", COL_DEF, "атрибут · время в секундах", tpl));
         eff("set attribute \"$0\" of player to 20", "set attribute <id> of player to <n>", "задать атрибут", "set attribute атрибут");

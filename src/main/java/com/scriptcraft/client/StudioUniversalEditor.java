@@ -202,7 +202,7 @@ public final class StudioUniversalEditor {
                 case ITEM -> props.getOrDefault("type", "item") + " · " + props.getOrDefault("rarity", "common") + " · " + ln;
                 case RECIPE -> props.getOrDefault("type", "shaped") + " → " + shortTail(props.getOrDefault("result", ""), 18) + " · " + ln;
                 case LOOT -> listItems.size() + " drops · rolls " + props.getOrDefault("rolls", "1") + " · " + ln;
-                case ATTRIBUTE -> props.get("type") + " · " + props.get("target") + " · " + ln;
+                case ATTRIBUTE -> props.get("target") + " · " + props.get("min") + ".." + props.get("max") + " · " + ln;
                 case PARTICLE -> props.getOrDefault("shape", "sphere") + " · " + props.getOrDefault("rate", "12") + "/s · " + ln;
                 case PROP -> props.getOrDefault("bone", "body") + " · " + shortTail(props.getOrDefault("model", props.getOrDefault("item", "")), 14) + " · " + ln;
             };
@@ -605,9 +605,8 @@ public final class StudioUniversalEditor {
     private static final String[] FLAG_OPTS = new String[]{"inherit", "true", "false"};
 
     private static final List<PropSpec> ATTRIBUTE_PROPS = List.of(
-            PropSpec.text("id", "ID атрибута", "Attribute ID", "armor", "Основное", "General", "armor"),
+            PropSpec.text("id", "ID атрибута", "Attribute ID", "mana", "Основное", "General", "mana"),
             PropSpec.select("target", "Для кого", "Target", new String[]{"players", "mobs", "all"}, "players", "Основное", "General"),
-            PropSpec.select("type", "Тип (shield = броня)", "Type (shield = armor)", new String[]{"number", "shield"}, "number", "Основное", "General"),
             PropSpec.text("min", "Минимум", "Minimum", "0", "Значения", "Values", "0"),
             PropSpec.text("max", "Максимум", "Maximum", "20", "Значения", "Values", "20"),
             PropSpec.text("default", "При создании", "Initial value", "", "Значения", "Values", "max"),
@@ -2087,12 +2086,11 @@ public final class StudioUniversalEditor {
             }
             case ATTRIBUTE -> {
                 fe.headerKeyword = "define attribute";
-                fe.id = "armor_" + seqNum;
+                fe.id = "attribute_" + seqNum;
                 fe.indent = ""; fe.bodyIndent = ind;
                 fe.contextName = "define";
                 initDefaults(fe);
                 fe.props.put("id", fe.id);
-                fe.props.put("type", "shield");
             }
             case PARTICLE -> {
                 fe.headerKeyword = "define particle";
@@ -2535,22 +2533,14 @@ public final class StudioUniversalEditor {
             g.drawCenteredString(font, font.plainSubstrByWidth(ex.getMessage(), w - 10), cx, cy, 0xFFFF8888);
             return;
         }
-        boolean shield = def.type().equals("shield");
         int width = Math.max(1, Math.min(w - 32, 220)), left = cx - width / 2;
-        double damage = mx >= left && mx <= left + width && my >= y && my < y + h
-                ? Math.round((mx - left) * (def.max() + 20) / width) : 8;
-        double spent = def.absorbed(def.initial(), damage);
-        double value = def.initial() - spent;
-        double hp = Math.max(0, 20 - damage + spent);
+        int seconds = mx >= left && mx <= left + width && my >= y && my < y + h
+                ? Math.round((mx - left) * 60f / width) : 0;
+        double value = def.current(def.initial(), seconds * 20L);
         g.drawCenteredString(font, String.format(Locale.ROOT, "%s   %.1f / %.1f", def.id(), value, def.max()), cx, cy - 21, 0xFFA5F3FC);
         g.fill(left, cy - 8, left + width, cy, 0xFF243449);
         g.fill(left, cy - 8, left + (int)(width * ((value - def.min()) / (def.max() - def.min()))), cy, 0xFF2DD4BF);
-        if (shield) {
-            g.drawCenteredString(font, tr("Урон", "Damage") + "   " + (long) damage + "   ↔", cx, cy - 39, 0xFFFFFFFF);
-            g.fill(left, cy + 6, left + width, cy + 14, 0xFF42263A);
-            g.fill(left, cy + 6, left + (int)(width * hp / 20), cy + 14, 0xFFF87171);
-            g.drawCenteredString(font, String.format(Locale.ROOT, "HP   %.1f / 20", hp), cx, cy + 19, 0xFFFECACA);
-        }
+        g.drawCenteredString(font, tr("Время", "Time") + "   +" + seconds + tr(" с", " s") + "   ↔", cx, cy + 10, 0xFFFFFFFF);
     }
 
     private static List<String> serializeDefineBlock(FeatureEntry fe) {
