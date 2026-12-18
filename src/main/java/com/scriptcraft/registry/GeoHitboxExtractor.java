@@ -47,20 +47,43 @@ public final class GeoHitboxExtractor {
      */
     public record AnimatedLayout(ModelLayout[] frames, int totalTicks, float stepTicks,
                                  java.util.Set<BlockPos> sweptNeighbors, CommonGeoAnimSampler.LoopType defaultLoop) {
+        public boolean isLoop(int loopModeOverride) {
+            return loopModeOverride == 1
+                    || (loopModeOverride < 0 && defaultLoop == CommonGeoAnimSampler.LoopType.LOOP);
+        }
+
+        public boolean isHold(int loopModeOverride) {
+            return loopModeOverride == 2
+                    || (loopModeOverride <= 0 && defaultLoop == CommonGeoAnimSampler.LoopType.HOLD);
+        }
+
+        public boolean isFinishedOnce(float elapsedTicks, int loopModeOverride) {
+            return !isLoop(loopModeOverride) && !isHold(loopModeOverride)
+                    && totalTicks > 0 && elapsedTicks >= totalTicks;
+        }
+
         public ModelLayout frameAt(float elapsedTicks, int loopModeOverride) {
             if (frames.length == 0) return ModelLayout.FULL_BLOCK;
-            if (frames.length == 1 || totalTicks <= 0) return frames[0];
-            boolean loop = loopModeOverride == 1 || (loopModeOverride < 0 && defaultLoop == CommonGeoAnimSampler.LoopType.LOOP);
-            boolean hold = loopModeOverride == 2 || (loopModeOverride < 0 && defaultLoop == CommonGeoAnimSampler.LoopType.HOLD);
-            float t;
-            if (loop) {
-                t = elapsedTicks % Math.max(1f, (float) totalTicks);
-                if (t < 0f) t += totalTicks;
-            } else if (hold) {
-                t = Math.max(0f, Math.min(elapsedTicks, (float) totalTicks));
-            } else {
-                t = elapsedTicks >= totalTicks ? 0f : Math.max(0f, elapsedTicks);
+            if (frames.length == 1 || totalTicks <= 0) return frames[frames.length - 1];
+            if (isLoop(loopModeOverride)) {
+                float period = Math.max(1f, (float) totalTicks);
+                float t = elapsedTicks % period;
+                if (t < 0f) t += period;
+                int idx = Math.max(0, Math.min(frames.length - 1, Math.round(t / Math.max(0.25f, stepTicks))));
+                return frames[idx];
             }
+            if (isHold(loopModeOverride)) {
+                if (elapsedTicks >= totalTicks) {
+                    return frames[frames.length - 1];
+                }
+                float t = Math.max(0f, elapsedTicks);
+                int idx = Math.max(0, Math.min(frames.length - 1, Math.round(t / Math.max(0.25f, stepTicks))));
+                return frames[idx];
+            }
+            if (elapsedTicks >= totalTicks) {
+                return frames[0];
+            }
+            float t = Math.max(0f, elapsedTicks);
             int idx = Math.max(0, Math.min(frames.length - 1, Math.round(t / Math.max(0.25f, stepTicks))));
             return frames[idx];
         }
@@ -145,7 +168,7 @@ public final class GeoHitboxExtractor {
             }
             worldBoxes = rolled;
         }
-        return sliceBoxesIntoLayout(worldBoxes);
+        return sliceBoxesIntoLayout(worldBoxes, clip != null);
     }
 
     /** Возвращает предзапечённый {@link AnimatedLayout} для конкретной анимации блока (или {@code null}, если клипа нет). */
@@ -181,7 +204,9 @@ public final class GeoHitboxExtractor {
         ModelLayout[] frames = new ModelLayout[frameCount];
         java.util.Set<BlockPos> swept = new java.util.LinkedHashSet<>();
         for (int i = 0; i < frameCount; i++) {
-            float rawSec = Math.min(clip.lengthSec(), ((i * stepTicks) / 20.0f) * effSpeed);
+            float rawSec = (i == frameCount - 1)
+                    ? clip.lengthSec()
+                    : Math.min(clip.lengthSec(), ((i * stepTicks) / 20.0f) * effSpeed);
             ModelLayout ml = computeLayoutFromJson(json, def.geoScale(), dir, r, clip, rawSec);
             frames[i] = ml;
             swept.addAll(ml.neighborCells().keySet());
@@ -221,6 +246,10 @@ public final class GeoHitboxExtractor {
     }
 
     static ModelLayout sliceBoxesIntoLayout(List<AABB> worldBoxes) {
+        return sliceBoxesIntoLayout(worldBoxes, false);
+    }
+
+    static ModelLayout sliceBoxesIntoLayout(List<AABB> worldBoxes, boolean allowEmptyOriginIfNeighbors) {
 
         int minCx = 0, maxCx = 0, minCy = 0, maxCy = 0, minCz = 0, maxCz = 0;
         for (AABB b : worldBoxes) {
@@ -230,12 +259,6 @@ public final class GeoHitboxExtractor {
             maxCy = Math.max(maxCy, Math.min(MAX_CELL_RADIUS, (int) Math.floor(b.maxY - 0.002)));
             minCz = Math.min(minCz, Math.max(-MAX_CELL_RADIUS, (int) Math.floor(b.minZ + 0.002)));
             maxCz = Math.max(maxCz, Math.min(MAX_CELL_RADIUS, (int) Math.floor(b.maxZ - 0.002)));
-        }
-
-        VoxelShape origin = sliceCell(worldBoxes, 0, 0, 0);
-        if (origin.isEmpty()) {
-            // Если в самой точке постановки (0,0,0) пусто (модель висит выше/сбоку), оставляем минимальный кликабельный столбик
-            origin = Shapes.box(0.25, 0.0, 0.25, 0.75, 0.5, 0.75);
         }
 
         Map<BlockPos, VoxelShape> neighbors = new LinkedHashMap<>();
@@ -251,6 +274,12 @@ public final class GeoHitboxExtractor {
                     }
                 }
             }
+        }
+
+        VoxelShape origin = sliceCell(worldBoxes, 0, 0, 0);
+        if (origin.isEmpty() && !(allowEmptyOriginIfNeighbors && !neighbors.isEmpty())) {
+            // Если модель целиком пуста или статичный блок висит в стороне без анимированного проёма — оставляем кликабельный столбик
+            origin = Shapes.box(0.25, 0.0, 0.25, 0.75, 0.5, 0.75);
         }
         return new ModelLayout(origin, Collections.unmodifiableMap(neighbors));
     }
@@ -480,7 +509,7 @@ public final class GeoHitboxExtractor {
         float animPx = 0f, animPy = 0f, animPz = 0f;
         float animSx = 1f, animSy = 1f, animSz = 1f;
         if (clip != null) {
-            CommonGeoAnimSampler.BoneTrack track = clip.bones().get(bone.name);
+            CommonGeoAnimSampler.BoneTrack track = clip.findBone(bone.name);
             if (track != null) {
                 CommonGeoAnimSampler.BonePose bp = track.sample(animTimeSec);
                 animRx = bp.rx(); animRy = bp.ry(); animRz = bp.rz();

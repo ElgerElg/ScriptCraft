@@ -9324,14 +9324,14 @@ public final class ScriptParser {
             place = ep.expression();
             idx = ep.end();
         }
-        int loop = 0;
+        int loop = -1; // -1 = брать режим из .animation.json (loop: true / hold_on_last_frame / false)
         Expression speed = null;
         while (idx < t.size()) {
             String w = word(t, idx);
             switch (w) {
                 case "loop", "looped" -> { loop = 1; idx++; }
                 case "once" -> { loop = 0; idx++; }
-                case "hold" -> { loop = 2; idx++; }
+                case "hold", "hold_last", "hold_on_last_frame" -> { loop = 2; idx++; }
                 case "speed" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); speed = p.expression(); idx = p.end(); }
                 default -> throw new ParseException("неизвестный параметр block animation: '" + t.get(idx).value() + "'");
             }

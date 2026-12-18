@@ -352,7 +352,7 @@ public final class AnimationStateTracker {
         String clean = animName.strip();
         AnimMeta meta = readGeoAnimMeta(geo.getAnimFilePath(), clean);
         boolean loop = (loopMode == 1) || (loopMode < 0 && meta != null && meta.loop);
-        boolean hold = (loopMode == 2) || (loopMode < 0 && meta != null && meta.holdLast);
+        boolean hold = (loopMode == 2) || (loopMode <= 0 && meta != null && meta.holdLast);
         long dur = meta != null ? meta.durationMs : 1500L;
         String worldId = geo.level().dimension().location().toString();
         String defId = geo.getDefId().isEmpty() ? "scriptcraft:geo_entity" : geo.getDefId();
@@ -371,7 +371,7 @@ public final class AnimationStateTracker {
         String clean = animName.strip();
         AnimMeta meta = readGeoAnimMeta(animFile, clean);
         boolean loop = (loopMode == 1) || (loopMode < 0 && meta != null && meta.loop);
-        boolean hold = (loopMode == 2) || (loopMode < 0 && meta != null && meta.holdLast);
+        boolean hold = (loopMode == 2) || (loopMode <= 0 && meta != null && meta.holdLast);
         long dur = meta != null ? meta.durationMs : 1500L;
         ENTITY_ANIMS.put(uuid, new ActiveRecord(clean, System.currentTimeMillis(), dur, loop, hold,
                 Math.max(0.05f, speed), "", false, false, uuid, null, 0, 0, 0, null, false));
@@ -475,7 +475,7 @@ public final class AnimationStateTracker {
         String animFile = def != null ? def.geoAnimation() : "";
         AnimMeta meta = readGeoAnimMeta(animFile, clean);
         boolean loop = (loopMode == 1) || (loopMode < 0 && meta != null && meta.loop);
-        boolean hold = (loopMode == 2) || (loopMode < 0 && meta != null && meta.holdLast);
+        boolean hold = (loopMode == 2) || (loopMode <= 0 && meta != null && meta.holdLast);
         long dur = meta != null ? meta.durationMs : 1500L;
         String worldId = level.dimension().location().toString();
         ActiveRecord rec = new ActiveRecord(clean, System.currentTimeMillis(), dur, loop, hold,
@@ -573,7 +573,7 @@ public final class AnimationStateTracker {
         String animFile = def != null ? def.geoAnimation() : "";
         AnimMeta meta = readGeoAnimMeta(animFile, clean);
         boolean loop = (loopMode == 1) || (loopMode < 0 && meta != null && meta.loop);
-        boolean hold = (loopMode == 2) || (loopMode < 0 && meta != null && meta.holdLast);
+        boolean hold = (loopMode == 2) || (loopMode <= 0 && meta != null && meta.holdLast);
         long dur = meta != null ? meta.durationMs : 1200L;
         ActiveRecord rec = new ActiveRecord(clean, System.currentTimeMillis(), dur, loop, hold,
                 Math.max(0.05f, speed), "", false, false,

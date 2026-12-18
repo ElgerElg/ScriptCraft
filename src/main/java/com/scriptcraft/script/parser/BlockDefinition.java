@@ -274,7 +274,7 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
     }
 
     public boolean isGeoHitbox() {
-        return isAutoHitbox();
+        return isAutoHitbox() || (hitboxOnAnimate && isGeo());
     }
 
     public boolean hasCustomHitbox() {

@@ -74,11 +74,11 @@ public class ScriptGeoBlockRenderer implements BlockEntityRenderer<ScriptBlockEn
                     long start = be.clientStartTick >= 0 ? be.clientStartTick : gameTime;
                     float elapsed = Math.max(0f, (gameTime - start + partialTick) / 20.0f) * be.speed();
                     int loop = be.loopMode();
-                    boolean holdClip = loop == 2 || (loop < 0 && cand.loopMode() == GeoModelData.LoopMode.HOLD_LAST)
-                            || (loop == 0 && cand.loopMode() == GeoModelData.LoopMode.HOLD_LAST);
-                    boolean finished = !holdClip && loop == 0 && cand.lengthSec() > 0.001f && elapsed >= cand.lengthSec();
+                    boolean loopClip = loop == 1 || (loop < 0 && cand.loopMode() == GeoModelData.LoopMode.LOOP);
+                    boolean holdClip = loop == 2 || (loop <= 0 && cand.loopMode() == GeoModelData.LoopMode.HOLD_LAST);
+                    boolean finished = !loopClip && !holdClip && cand.lengthSec() > 0.001f && elapsed >= cand.lengthSec();
                     if (!finished) {
-                        clip = loop == 1 && cand.loopMode() != GeoModelData.LoopMode.LOOP
+                        clip = loopClip && cand.loopMode() != GeoModelData.LoopMode.LOOP
                                 ? new GeoModelData.AnimationClip(cand.name(), GeoModelData.LoopMode.LOOP,
                                 cand.lengthSec(), cand.boneAnims(), cand.particleEffects(), cand.soundEffects())
                                 : holdClip && cand.loopMode() != GeoModelData.LoopMode.HOLD_LAST

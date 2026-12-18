@@ -48,6 +48,19 @@ public final class CommonGeoAnimSampler {
     }
 
     public record AnimClip(String name, LoopType loop, float lengthSec, Map<String, BoneTrack> bones) {
+        @Nullable
+        public BoneTrack findBone(@Nullable String boneName) {
+            if (boneName == null || bones.isEmpty()) return null;
+            BoneTrack exact = bones.get(boneName);
+            if (exact != null) return exact;
+            for (var e : bones.entrySet()) {
+                if (e.getKey().equalsIgnoreCase(boneName)) {
+                    return e.getValue();
+                }
+            }
+            return null;
+        }
+
         public float effectiveTime(float rawSec) {
             if (lengthSec <= 0.0001f) return 0f;
             return switch (loop) {

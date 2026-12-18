@@ -26,7 +26,7 @@ public class ScriptBlockEntity extends BlockEntity {
     public static final ModelProperty<Integer> ROLL_PROP = new ModelProperty<>();
 
     private String activeAnim = "";
-    private int loopMode = 0; // 0 = once, 1 = loop, 2 = hold
+    private int loopMode = -1; // -1 = из файла, 0 = once, 1 = loop, 2 = hold
     private float speed = 1.0f;
     private int animSerial = 0;
 
@@ -37,6 +37,7 @@ public class ScriptBlockEntity extends BlockEntity {
     private int roll = 0; // 0..3: крен/поворот вокруг оси блока (90° * roll)
     private long serverStartTick = -1L;
     private boolean animActiveServer = false;
+    private transient boolean collidersEnsured = false;
 
     public transient long clientStartTick = -1L;
     public transient int clientLastSeenSerial = 0;
@@ -53,6 +54,14 @@ public class ScriptBlockEntity extends BlockEntity {
         if (this.level != null) {
             this.serverStartTick = this.level.getGameTime();
             this.animActiveServer = !this.activeAnim.isEmpty();
+            if (!this.level.isClientSide && !this.activeAnim.isEmpty()
+                    && getBlockState().getBlock() instanceof ScriptBlock sb) {
+                var def = sb.definition();
+                if (def != null && def.hitboxOnAnimate() && def.isGeo()) {
+                    sb.placeGeoColliders(this.level, this.worldPosition, getBlockState(), def);
+                    this.collidersEnsured = true;
+                }
+            }
         }
         syncToClients();
     }
@@ -71,58 +80,111 @@ public class ScriptBlockEntity extends BlockEntity {
     public long serverStartTick() { return serverStartTick; }
     public boolean animActiveServer() { return animActiveServer; }
 
-    /** Возвращает текущий кадр анимированного хитбокса блока (если включён {@code hitbox_on_animate: true}). */
+    /**
+     * Возвращает текущий кадр анимированного хитбокса блока (если включён {@code hitbox_on_animate: true}).
+     * Поддерживает удержание на последнем кадре ({@code hold} / {@code "loop": "hold_on_last_frame"}),
+     * бесконечный цикл ({@code loop} / {@code "loop": true}) и фоновую {@code idle_animation}!
+     */
     @org.jetbrains.annotations.Nullable
     public GeoHitboxExtractor.ModelLayout currentFrameLayout(com.scriptcraft.script.parser.BlockDefinition def,
                                                              BlockState state, long gameTime) {
-        if (def == null || !def.hitboxOnAnimate() || !def.isGeo() || activeAnim == null || activeAnim.isEmpty()) {
+        if (def == null || !def.hitboxOnAnimate() || !def.isGeo()) {
             return null;
         }
         net.minecraft.core.Direction facing = def.rotatable() && state.hasProperty(ScriptBlock.FACING)
                 ? state.getValue(ScriptBlock.FACING) : net.minecraft.core.Direction.NORTH;
-        GeoHitboxExtractor.AnimatedLayout al = GeoHitboxExtractor.animatedLayoutFor(def, activeAnim, facing, roll, speed);
-        if (al == null) {
-            return null;
+
+        if (activeAnim != null && !activeAnim.isEmpty()) {
+            GeoHitboxExtractor.AnimatedLayout al = GeoHitboxExtractor.animatedLayoutFor(def, activeAnim, facing, roll, speed);
+            if (al != null) {
+                long start = (level != null && level.isClientSide && clientStartTick >= 0) ? clientStartTick : serverStartTick;
+                float elapsed;
+                if (start < 0) {
+                    elapsed = al.isHold(loopMode) ? al.totalTicks() : (float) gameTime;
+                } else {
+                    elapsed = Math.max(0f, (float) (gameTime - start));
+                }
+                if (!al.isFinishedOnce(elapsed, loopMode)) {
+                    return al.frameAt(elapsed, loopMode);
+                }
+            }
         }
-        long start = (level != null && level.isClientSide && clientStartTick >= 0) ? clientStartTick : serverStartTick;
-        if (start < 0) start = gameTime;
-        float elapsed = Math.max(0f, (float) (gameTime - start));
-        return al.frameAt(elapsed, loopMode);
+        // Если активная анимация не задана (или однократная once завершилась) — проверяем idle_animation
+        if (def.idleAnimation() != null && !def.idleAnimation().isBlank()) {
+            GeoHitboxExtractor.AnimatedLayout idleAl = GeoHitboxExtractor.animatedLayoutFor(def, def.idleAnimation(), facing, roll, 1.0f);
+            if (idleAl != null) {
+                int idleMode = idleAl.defaultLoop() == CommonGeoAnimSampler.LoopType.LOOP ? 1 : 2;
+                return idleAl.frameAt(Math.max(0f, (float) gameTime), idleMode);
+            }
+        }
+        return null;
     }
 
     /**
      * Лёгкий серверный тикер ТОЛЬКО для блоков с {@code hitbox_on_animate: true}:
-     * пока идёт анимация, плавно выталкивает сущности из движущихся створок (как поршень), чтобы не застревали!
+     * пока идёт анимация (или цикл / idle_animation), плавно выталкивает сущности из движущихся створок (как поршень),
+     * чтобы не застревали, а при остановке на последнем кадре (hold) уходит в сон без потери твёрдого хитбокса последнего кадра!
      */
     public static void serverTick(net.minecraft.world.level.Level level, BlockPos pos, BlockState state, ScriptBlockEntity be) {
-        if (level.isClientSide || !be.animActiveServer) return;
+        if (level.isClientSide) return;
         if (!(state.getBlock() instanceof ScriptBlock sb)) return;
         com.scriptcraft.script.parser.BlockDefinition def = sb.definition();
-        if (def == null || !def.hitboxOnAnimate() || !def.isGeo() || be.activeAnim.isEmpty()) {
+        if (def == null || !def.hitboxOnAnimate() || !def.isGeo()) {
             be.animActiveServer = false;
             return;
         }
+        if (!be.collidersEnsured) {
+            be.collidersEnsured = true;
+            sb.placeGeoColliders(level, pos, state, def);
+        }
+
         net.minecraft.core.Direction facing = def.rotatable() && state.hasProperty(ScriptBlock.FACING)
                 ? state.getValue(ScriptBlock.FACING) : net.minecraft.core.Direction.NORTH;
-        GeoHitboxExtractor.AnimatedLayout al = GeoHitboxExtractor.animatedLayoutFor(def, be.activeAnim, facing, be.roll, be.speed);
-        if (al == null) {
-            be.animActiveServer = false;
+        long now = level.getGameTime();
+
+        // 1. Активная триггерная анимация
+        if (be.animActiveServer && !be.activeAnim.isEmpty()) {
+            GeoHitboxExtractor.AnimatedLayout al = GeoHitboxExtractor.animatedLayoutFor(def, be.activeAnim, facing, be.roll, be.speed);
+            if (al == null) {
+                be.animActiveServer = false;
+                return;
+            }
+            long start = be.serverStartTick >= 0 ? be.serverStartTick : now;
+            float elapsed = Math.max(0f, (float) (now - start));
+            GeoHitboxExtractor.ModelLayout frame = al.frameAt(elapsed, be.loopMode);
+            pushEntitiesOut(level, pos, frame.originShape());
+            for (var e : frame.neighborCells().entrySet()) {
+                pushEntitiesOut(level, pos.offset(e.getKey()), e.getValue());
+            }
+            if (!al.isLoop(be.loopMode) && elapsed >= al.totalTicks() + 1) {
+                // В режиме hold / hold_on_last_frame анимация замирает на последнем кадре:
+                // тикер засыпает (0 нагрузки), а currentFrameLayout() продолжает возвращать последний кадр!
+                be.animActiveServer = false;
+            }
             return;
         }
-        long now = level.getGameTime();
-        long start = be.serverStartTick >= 0 ? be.serverStartTick : now;
-        float elapsed = Math.max(0f, (float) (now - start));
-        GeoHitboxExtractor.ModelLayout frame = al.frameAt(elapsed, be.loopMode);
 
-        // Собираем все твёрдые коробки текущего кадра (origin + neighborCells) и мягко выталкиваем сущности наружу
-        pushEntitiesOut(level, pos, frame.originShape());
-        for (var e : frame.neighborCells().entrySet()) {
-            pushEntitiesOut(level, pos.offset(e.getKey()), e.getValue());
+        // 2. Если активная анимация не играет (или once завершилась) — поддерживаем цикличный idle_animation
+        boolean activeHolding = false;
+        if (!be.activeAnim.isEmpty()) {
+            GeoHitboxExtractor.AnimatedLayout al = GeoHitboxExtractor.animatedLayoutFor(def, be.activeAnim, facing, be.roll, be.speed);
+            if (al != null) {
+                if (al.isLoop(be.loopMode)) {
+                    be.animActiveServer = true;
+                    return;
+                }
+                activeHolding = al.isHold(be.loopMode);
+            }
         }
-
-        boolean isLoop = be.loopMode == 1 || (be.loopMode < 0 && al.defaultLoop() == CommonGeoAnimSampler.LoopType.LOOP);
-        if (!isLoop && elapsed >= al.totalTicks() + 1) {
-            be.animActiveServer = false; // дальше анимация спит (hold держит последний кадр без тиков!)
+        if (!activeHolding && def.idleAnimation() != null && !def.idleAnimation().isBlank()) {
+            GeoHitboxExtractor.AnimatedLayout idleAl = GeoHitboxExtractor.animatedLayoutFor(def, def.idleAnimation(), facing, be.roll, 1.0f);
+            if (idleAl != null && idleAl.defaultLoop() == CommonGeoAnimSampler.LoopType.LOOP) {
+                GeoHitboxExtractor.ModelLayout frame = idleAl.frameAt((float) now, 1);
+                pushEntitiesOut(level, pos, frame.originShape());
+                for (var e : frame.neighborCells().entrySet()) {
+                    pushEntitiesOut(level, pos.offset(e.getKey()), e.getValue());
+                }
+            }
         }
     }
 
@@ -273,17 +335,15 @@ public class ScriptBlockEntity extends BlockEntity {
         int prevRoll = this.roll;
         super.load(tag);
         this.activeAnim = tag.getString("ScAnim");
-        this.loopMode = tag.getInt("ScLoop");
+        this.loopMode = tag.contains("ScLoop") ? tag.getInt("ScLoop") : -1;
         this.speed = tag.contains("ScSpeed") ? tag.getFloat("ScSpeed") : 1.0f;
         this.animSerial = tag.getInt("ScSerial");
         this.serverStartTick = tag.contains("ScStartTick") ? tag.getLong("ScStartTick") : -1L;
-        if (this.level != null && this.level.isClientSide && this.serverStartTick >= 0 && this.clientStartTick < 0) {
+        if (this.serverStartTick >= 0 && this.clientStartTick < 0) {
             this.clientStartTick = this.serverStartTick;
             this.clientLastSeenSerial = this.animSerial;
         }
-        if ((this.level == null || !this.level.isClientSide)
-                && !this.activeAnim.isEmpty()
-                && (this.loopMode == 1 || this.serverStartTick >= 0)) {
+        if ((this.level == null || !this.level.isClientSide) && !this.activeAnim.isEmpty()) {
             this.animActiveServer = true;
         }
         this.mimicBlockId = tag.getString("ScMimic");

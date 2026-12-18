@@ -57,7 +57,8 @@ public final class StudioAutocomplete {
     }
 
     private enum BlockKind {
-        NONE, CODE, SCREEN, LIST, HUD, DEFINE_ITEM, DEFINE_BLOCK, DEFINE_ENTITY
+        NONE, CODE, SCREEN, LIST, HUD, DEFINE_ITEM, DEFINE_BLOCK, DEFINE_ENTITY,
+        DEFINE_REGION, DEFINE_PARTICLE, DEFINE_LOOT
     }
 
     private static final List<Spec> EVENTS = new ArrayList<>();
@@ -71,6 +72,13 @@ public final class StudioAutocomplete {
     private static final List<Spec> GUI_LIST_ROWS = new ArrayList<>();
     private static final List<Spec> GUI_MODIFIERS = new ArrayList<>();
     private static final List<Spec> DEFINE_PROPS = new ArrayList<>();
+    private static final List<Spec> REGION_PROPS = new ArrayList<>();
+    private static final List<Spec> PARTICLE_PROPS = new ArrayList<>();
+    private static final List<Spec> LOOT_PROPS = new ArrayList<>();
+    private static final List<Spec> ATTACH_PROP_MODS = new ArrayList<>();
+    private static final List<Spec> WORLD_SCREEN_MODS = new ArrayList<>();
+    private static final List<Spec> BLOCK_ANIM_MODS = new ArrayList<>();
+    private static final List<Spec> VFX_MODS = new ArrayList<>();
 
     static {
         // ==================== СОБЫТИЯ (on ...:) ====================
@@ -381,7 +389,10 @@ public final class StudioAutocomplete {
         eff("stop geo animation on last spawned entity", "stop geo animation on <сущность>", "остановить 3D-анимацию моба", "stop geo animation entity");
         eff("clear all geo entities", "clear all geo entities", "удалить всех 3D Geo-мобов", "clear remove all geo entities");
         eff("play item animation \"$0\" for player", "play item animation \"<клип>\" for <игрок> [offhand]", "3D-анимация оружия/предмета в руке", "play item weapon animation geckolib");
-        eff("play block animation \"$0\" at targeted block", "play block animation \"<клип>\" at <блок>", "3D-анимация блока/мебели", "play block animation geckolib");
+        eff("play block animation \"$0\" at targeted block", "play block animation \"<клип>\" at <блок> [hold|loop|once] [speed N]", "3D-анимация блока/мебели (режим из .animation.json или hold/loop/once)", "play block animation geckolib hold loop once");
+        eff("play block animation \"$0\" at targeted block hold", "play block animation \"<клип>\" at <блок> hold", "проиграть 3D-анимацию блока и удержать последний кадр (с хитбоксом!)", "play block animation hold last frame hitbox дверь");
+        eff("play block animation \"$0\" at targeted block loop", "play block animation \"<клип>\" at <блок> loop", "зациклить 3D-анимацию блока (и его анимированный хитбокс!)", "play block animation loop cycle hitbox цикл");
+        eff("stop block animation at targeted block", "stop block animation at <блок>", "остановить 3D-анимацию блока и вернуть исходную позу", "stop block animation geckolib остановить");
         eff("spawn npc \"$0\" at player named \"&eNPC\" skin \"Notch\"", "spawn npc \"<id>\" at <лок> named \"...\" skin \"...\"", "создать фейкового игрока-NPC со скином", "spawn npc fake player skin рп нпс");
         eff("set skin of player to \"$0\"", "set skin of <цель> to \"<файл|URL|ник|пресет>\" [steve|alex] [translucent] [glow \"...\"] [cape \"...\"]", "установить скин игроку (сохраняется при перезаходе)", "set apply skin player url file nick hd slim steve alex translucent скин");
         eff("set skin of player to skin of targeted player", "set skin of <цель> to skin of <другой_игрок>", "скопировать скин другого игрока (мимик/шпион)", "set skin of player to targeted copy disguise скин");
@@ -399,7 +410,11 @@ public final class StudioAutocomplete {
         eff("remove npc \"$0\"", "remove npc \"<id>\"", "удалить NPC по id", "remove delete clear all npcs");
         eff("attach prop \"$0\" model \"gecko:shoulder_drone\" animation \"hover\" to body of player offset 6 4 3", "attach prop \"<слот>\" model \"<geo>\" [bones \"...\"] to <кость> of player [offset/rotation/scale]", "привязать 3D-модель/кости к кости игрока/NPC", "attach prop model item bone head body right_arm bones slice аттач проп");
         eff("attach prop \"$0\" model \"gecko:exo_suit\" rigged to player", "attach prop \"<слот>\" model \"<geo>\" rigged [map \"shoulder_r=right_arm\"] to <target>", "риггинг одной .geo.json модели на все 6 частей тела (плечи с руками, шлем с головой)", "attach prop rigged armor suit map all limbs плечи броня риг проп");
-        eff("detach prop \"$0\" from player", "detach prop \"<слот>\" from <цель>", "отвязать 3D-аттач со слота", "detach clear props player");
+        eff("attach prop \"$0\" model \"gecko:exo_suit\" bones \"shoulder_r,pauldron_r\" to right_arm of player", "attach prop \"<слот>\" model \"<geo>\" bones \"<b1,b2>\" to <кость> of player", "кадрировать и привязать только выбранные кости из .geo.json", "attach prop bones slice parts кадрирование кости проп");
+        eff("attach prop \"$0\" item \"minecraft:bundle\" to body of player offset 0 -3 4 rotation 0 180 0 scale 1.1", "attach prop \"<слот>\" item \"<item_id>\" to <кость> of player [offset/rotation/scale]", "привязать предмет к кости игрока/NPC", "attach prop item bundle sword предмет проп");
+        eff("detach prop \"$0\" from player", "detach prop \"<слот>\" from <цель>", "отвязать 3D-аттач со слота", "detach prop player отвязать проп");
+        eff("clear props of player", "clear props of <цель | npc \"id\">", "снять все 3D-пропы с игрока или NPC", "clear all props remove очистить пропы");
+        eff("play vfx \"$0\" at player", "play vfx \"<id>\" [at <цель|лок>] [count N] [color #HEX] [color_end #HEX] [scale S]", "запустить залп VFX-частиц из define particle", "play spawn vfx fx custom particle частицы");
         eff("attach vfx \"$0\" to player", "attach vfx \"<id>\" to <target|x y z> [bone \"head\"]", "привязать непрерывный VFX-эмиттер к сущности или блоку", "attach vfx fx particle emitter bone частицы");
         eff("stop vfx \"$0\" on player", "stop vfx \"<id>\" on <target|x y z>", "остановить привязанный VFX-эмиттер", "stop detach vfx fx particle частицы");
         eff("clear vfx", "clear vfx", "очистить все активные кастомные VFX-частицы", "clear vfx fx custom particles");
@@ -408,7 +423,8 @@ public final class StudioAutocomplete {
         eff("create structure \"$0\" from 0 60 0 to 3 64 0", "create structure \"<id>\" from <p1> to <p2> [anchor <pos>]", "захватить блоки в плавную движущуюся структуру", "create structure door elevator platform структура дверь лифт");
         eff("move structure \"$0\" to 0 64 0 over 2s easing smooth", "move structure \"<id>\" to <loc> over <time> [easing smooth]", "плавно сдвинуть дверь/лифт без мерцания", "move structure door elevator platform easing");
         eff("rotate structure \"$0\" by 90 around y over 1.5s easing ease_in_out", "rotate structure \"<id>\" by <deg> [around x|y|z] over <time>", "плавно повернуть конструкцию", "rotate structure door gate");
-        eff("place structure \"$0\"", "place structure \"<id>\"", "вернуть реальные блоки конструкции на место", "place remove structure");
+        eff("place structure \"$0\"", "place structure \"<id>\"", "вернуть реальные блоки конструкции на место", "place structure конструкция");
+        eff("remove structure \"$0\"", "remove structure \"<id>\" [place]", "удалить движущуюся конструкцию (с place — поставить блоки)", "remove delete structure конструкция");
         eff("stop structure \"$0\"", "stop structure \"<id>\"", "остановить движение/вращение конструкции на месте", "stop pause freeze structure конструкция дверь лифт");
         eff("mount player in last spawned entity at seat \"driver\"", "mount <rider> in <vehicle> [at seat <id|name> | as driver|passenger]", "посадить на конкретное место транспорта", "mount seat vehicle driver passenger машина место");
         eff("dismount seat \"passenger\" from last spawned entity", "dismount seat <spec> from <vehicle>", "высадить пассажира с указанного места", "dismount seat vehicle");
@@ -434,6 +450,8 @@ public final class StudioAutocomplete {
         eff("set block in radius $0 of block to air", "set block[s] in radius <R> of <центр> to <блок> [replacing ...] [cube|sphere|hollow]", "массово заменить блоки в радиусе от блока/игрока/локации", "set block blocks in radius of event-block sphere cube hollow");
         eff("break blocks in radius $0 of block naturally", "break block[s] in radius <R> of <центр> [naturally] [cube|sphere]", "сломать блоки в радиусе (как кирка 3x3)", "break block blocks in radius of event-block naturally");
         eff("create world screen \"$0\" at targeted block facing north size 3x2 resolution 360x240 distance 8 double_sided clickable \"button,list\" click_sound \"minecraft:ui.button.click\":", "create world screen \"<id>\" at <лок> [facing ...] [size WxH] [clickable \"...\"] [click_sound \"...\"]:", "создать интерактивный 3D NanoVG-экран прямо в мире", "create world 3d screen surface panel terminal clickable click_sound мировой 3д экран панель enter_anim");
+        eff("create world screen \"$0\" in front of player distance 1.7 facing player size 2.2x1.5 resolution 320x220 clickable \"button,list\" click_sound \"minecraft:ui.button.click\":", "create world screen \"<id>\" in front of player distance <N> facing player ...", "3D-экран перед лицом игрока с фильтром кликов и звуком", "create world 3d screen in front of facing clickable click_sound перед игроком");
+        eff("create world screen \"$0\" in front of player distance 3.0 size 2.4x1.4 hologram spin 40 clickable none:", "create world screen \"<id>\" ... hologram spin|billboard|vertical [clickable none]:", "вращающаяся 3D-голограмма в мире", "create world 3d screen hologram spin billboard vertical голограмма");
         eff("update world screen \"$0\":", "update world screen \"<id>\":", "обновить элементы мирового 3D-экрана без пересоздания", "update world 3d screen обновить мировой экран");
         eff("set text of world screen \"$0\" element \"\" to \"\"", "set text of world screen \"<id>\" element \"<el>\" to <текст>", "изменить текст элемента на мировом 3D-экране", "set text of world 3d screen element");
         eff("set value of world screen \"$0\" element \"\" to ", "set value of world screen \"<id>\" element \"<el>\" to <знач>", "изменить значение toggle/slider/bar на 3D-экране", "set value of world 3d screen element");
@@ -505,11 +523,17 @@ public final class StudioAutocomplete {
         cond("raycast hit entity", "raycast hit entity", "попал ли 3D raycast в сущность/игрока", "raycast hit entity попадание в моба игрока");
         cond("raycast hit block", "raycast hit block", "попал ли 3D raycast в блок", "raycast hit block попадание в блок");
         cond("player is riding", "<игрок/сущность> is [not] riding", "сидит ли игрок верхом на транспорте/блоке", "player entity is riding mounted верхом в машине");
+        cond("player is driver", "<игрок> is [not] driver", "является ли игрок водителем транспорта", "player is not driver vehicle seat водитель машина");
+        cond("player is passenger", "<игрок> is [not] passenger", "является ли игрок пассажиром транспорта", "player is not passenger vehicle seat пассажир машина");
+        cond("last spawned entity has free seat", "<транспорт> has [no] free seat", "есть ли свободное место в многоместном транспорте", "entity vehicle has free seat место машина транспорт");
+        cond("targeted entity has free seat", "targeted entity has [no] free seat", "есть ли свободное место в транспорте под прицелом", "targeted entity vehicle has free seat место машина");
         cond("world \"$0\" exists", "world \"<имя>\" exists", "существует и загружено ли измерение", "world dimension exists мир существует");
         cond("schematic \"$0\" exists", "schematic \"<имя>\" exists", "есть ли файл .nbt схематики на диске", "schematic exists схематика существует");
         cond("world screen \"$0\" exists", "world screen \"<id>\" exists", "активен ли мировой 3D-экран с таким ID", "world screen exists 3d экран");
         cond("structure \"$0\" is moving", "structure \"<id>\" is [not] moving", "движется/вращается ли сейчас конструкция", "structure is moving лифт дверь конструкция");
+        cond("structure \"$0\" is not moving", "structure \"<id>\" is not moving", "стоит ли конструкция на месте", "structure is not moving stopped конструкция");
         cond("structure \"$0\" exists", "structure \"<id>\" exists | does not exist", "существует ли созданная движущаяся конструкция", "structure exists конструкция дверь лифт");
+        cond("structure \"$0\" does not exist", "structure \"<id>\" does not exist", "не создана ли ещё движущаяся конструкция", "structure does not exist конструкция дверь лифт");
         cond("targeted block has data \"$0\"", "targeted block | block at <лок> has data [\"<ключ>\"]", "привязаны ли кастомные данные к блоку", "targeted block at has data данные блока");
         // PlayerAnimatorAPI условия
         cond("player animation \"$0\" exists", "player animation \"<id>\" exists", "существует ли PlayerAnimator-анимация в ресурсах", "player animation exists playeranimator анимация игрока");
@@ -573,6 +597,8 @@ public final class StudioAutocomplete {
         expr("location of player", "локация игрока", "location x y z yaw pitch of player");
         expr("location($0, 64, 0)", "location(x, y, z [, world])", "создать локацию", "location at coords world");
         expr("vector($0, 0, 0)", "vector(x, y, z)", "3D-вектор смещения/скорости", "vector ~~vector offset");
+        expr("^^^vector($0, 0, 2)", "^^^vector(вбок, вверх, вперёд)", "локальный вектор взгляда (аналог ^ ^ ^ в Minecraft)", "vector local look ^^^ смещение взгляд перед");
+        expr("in front of player distance $0", "in front of <цель> [distance <N>]", "точка прямо перед взглядом цели", "in front of behind distance перед игроком");
         expr("targeted block", "id блока в прицеле", "targeted block location of");
         expr("targeted entity", "тип сущности в прицеле", "targeted entity player location");
         expr("targeted player", "игрок в прицеле", "targeted player");
@@ -584,6 +610,10 @@ public final class StudioAutocomplete {
         expr("raycast hit block", "блок, в который попал raycast", "raycast hit block face distance");
         expr("vehicle of player", "транспорт/сущность, на которой сидит игрок", "vehicle mount of player машина транспорт");
         expr("vehicle speed of player", "текущая скорость транспорта игрока (блоков/сек)", "vehicle speed of player скорость машины");
+        expr("driver of last spawned entity", "driver of <транспорт>", "текущий водитель многоместного транспорта", "driver of vehicle entity водитель машина");
+        expr("passengers of last spawned entity", "passengers of <транспорт>", "список пассажиров многоместного транспорта", "passengers of vehicle entity пассажиры машина");
+        expr("seat of player", "seat of <игрок>", "имя/индекс места, на котором сидит игрок", "seat of player vehicle место машина");
+        expr("free seats of last spawned entity", "free seats of <транспорт>", "количество свободных мест в транспорте", "free seats of vehicle entity свободные места машина");
         expr("scale of player", "базовый масштаб сущности/игрока", "scale visual scale of player entity масштаб размер");
         expr("visual scale of player", "визуальный масштаб модели сущности/игрока", "visual scale of player entity визуальный размер");
         expr("reach of player", "дальность рук игрока в блоках", "reach of player дальность");
@@ -622,7 +652,8 @@ public final class StudioAutocomplete {
         expr("group of player", "основная группа LuckPerms", "group groups prefix suffix meta of player");
         expr("arg-1 parsed as player", "<выражение> parsed as player", "привести текст к онлайн-игроку", "parsed as player online ник игрок");
         expr("arg-1 parsed as offline player", "<выражение> parsed as offline player", "привести текст к оффлайн-профилю", "parsed as offline player оффлайн игрок");
-        expr("arg-1 parsed as integer", "<выражение> parsed as integer|number|boolean|item|world", "привести текст к типу", "parsed as integer number boolean item block world число предмет");
+        expr("arg-1 parsed as integer", "<выражение> parsed as integer|number|boolean|item|block|world|timespan", "привести текст к типу", "parsed as integer number boolean item block world timespan число предмет");
+        expr("arg-1 parsed as timespan", "<выражение> parsed as timespan", "разобрать длительность (например \"5m\", \"30s\", \"2h\") в тики", "parsed as timespan time duration время тики");
         expr("current player animation of player", "текущая PlayerAnimator-анимация игрока (или none)", "current player animation of playeranimator анимация");
         expr("current geo entity animation of event-entity", "текущая GeckoLib-анимация 3D-сущности (или none)", "current geo entity mob animation of geckolib");
         expr("current geo block animation of targeted block", "текущая GeckoLib-анимация 3D-блока (или none)", "current geo block animation of geckolib");
@@ -829,6 +860,11 @@ public final class StudioAutocomplete {
         gmod("exit_amp 1.0", "индивидуальная сила анимации закрытия (0.1..3.0)");
         gmod("idle_amp 1.0", "индивидуальная сила фоновой анимации (0.1..3.0)");
         gmod("anim_ease ease_out", "кривая плавности (ease_out|spring|smooth|bounce|linear)");
+        gmod("fullscreen", "растянуть элемент на весь экран (box/image/text/bar/list/...)");
+        gmod("clickable", "разрешить клик по этому элементу на 3D-экране (переопределяет фильтр экрана)");
+        gmod("no_click", "запретить клик по этому элементу на 3D-экране");
+        gmod("click_sound \"$0\"", "индивидуальный звук клика на 3D-экране (или \"none\" для тишины)");
+        gmod("click_sound \"none\"", "отключить звук клика на этом элементе 3D-экрана");
 
         // ==================== СВОЙСТВА DEFINE ITEM / BLOCK / ENTITY / ARMOR ====================
         defp("name: \"$0\"", "отображаемое имя");
@@ -915,6 +951,131 @@ public final class StudioAutocomplete {
         defp("ingredients: \"$0\"", "ингредиенты для shapeless / smelting / stonecutting в define recipe");
         defp("xp: 0.7", "опыт за переплавку в define recipe");
         defp("time: 200", "время переплавки в тиках в define recipe");
+
+        // ==================== СВОЙСТВА DEFINE REGION (v1.4.3–1.4.6) ====================
+        regp("name: \"$0\"", "отображаемое название региона");
+        regp("world: \"minecraft:overworld\"", "измерение региона (или \"any\" для всех миров)");
+        regp("shape: cuboid", "форма региона (cuboid / sphere / cylinder / global)");
+        regp("pos1: 0 60 0", "первая угловая точка кубоида (x y z)");
+        regp("pos2: 20 90 20", "вторая угловая точка кубоида (x y z)");
+        regp("center: 0 64 0", "центр сферы или цилиндра (x y z)");
+        regp("radius: 25", "радиус сферы или цилиндра в блоках");
+        regp("min_y: 50", "нижняя граница Y для shape: cylinder");
+        regp("max_y: 120", "верхняя граница Y для shape: cylinder");
+        regp("priority: 10", "приоритет региона (выше число — выше приоритет; __global__ = -1000)");
+        regp("color: \"#38BDF8\"", "цвет 3D-границ региона в Studio и show region boundaries");
+        regp("pvp: false", "флаг PvP между игроками (true/false; не задано — наследуется)");
+        regp("break: false", "флаг ломания блоков");
+        regp("place: false", "флаг установки блоков");
+        regp("build: false", "алиас сразу для break + place");
+        regp("interact: true", "флаг взаимодействия с блоками (кнопки/двери/сундуки)");
+        regp("damage: false", "флаг получения любого урона (invincible: true = damage: false)");
+        regp("invincible: true", "неуязвимость игроков в регионе");
+        regp("fall_damage: false", "флаг урона от падения");
+        regp("hunger: false", "флаг траты голода");
+        regp("mob_spawn: false", "флаг спавна враждебных мобов");
+        regp("explosions: false", "флаг разрушения от взрывов");
+        regp("item_drop: true", "флаг выбрасывания предметов");
+        regp("item_pickup: true", "флаг подбора предметов");
+        regp("entry: true", "флаг разрешения входа в регион");
+        regp("bypass_permission: \"$0\"", "право обхода запретов региона");
+        regp("greeting: \"$0\"", "сообщение при входе в регион");
+        regp("farewell: \"$0\"", "сообщение при выходе из региона");
+        regp("music: \"$0\"", "эмбиент-музыка региона (ID звука)");
+        regp("fog_color: \"#1A2E1A\"", "цвет атмосферного тумана региона");
+        regp("fog_start: 8", "дистанция начала тумана в блоках");
+        regp("fog_end: 42", "дистанция плотного тумана в блоках");
+        regp("sky_color: \"#0F172A\"", "оттенок неба внутри региона");
+        regp("ambient_light: 0.25", "мягкая подсветка/атмосферный свет в регионе (0..1)");
+        regp("light_tint: \"#38BDF8\"", "цветовой оттенок освещения в регионе");
+        regp("weather: storm", "визуальная погода региона (inherit / clear / rain / storm / snow / ash)");
+        regp("time: 18000", "визуальное время суток региона (0..24000, -1 = как в мире)");
+        regp("vignette: 0.45", "сила экранной виньетки региона (0..1)");
+        regp("vignette_color: \"#000000\"", "цвет виньетки региона (#HEX)");
+        regp("blur: 0.2", "мягкая дымка/размытие экрана (0..1)");
+        regp("grain: 0.15", "эффект плёночного зерна/радиации (0..1)");
+        regp("glitch: 0.2", "RGB-глитч экрана (0..1)");
+        regp("color_tint: \"#22C55E\"", "цветокоррекция экрана (#HEX)");
+        regp("tint_alpha: 0.15", "прозрачность цветокоррекции (0..1)");
+        regp("transition_time: 1.5", "длительность плавного перехода атмосферы в секундах");
+
+        // ==================== СВОЙСТВА DEFINE PARTICLE / VFX (v1.4.4–1.4.6) ====================
+        partp("shape: sphere", "форма эмиттера (point / sphere / ring / helix / beam / cone / box / burst)");
+        partp("sprite: \"$0\"", "PNG-спрайт частицы (например \"ns:particle/spark\" или пусто = мягкое свечение)");
+        partp("count: 24", "количество частиц в разовом залпе (spawn vfx)");
+        partp("rate: 16", "скорость эмиссии частиц в секунду (attach vfx)");
+        partp("lifetime: 1.4", "время жизни частицы в секундах");
+        partp("radius: 0.8", "радиус формы спавна в блоках");
+        partp("spread: 0.2", "случайный разброс скорости частиц");
+        partp("color_start: \"#38BDF8\"", "начальный цвет частицы (#HEX)");
+        partp("color_end: \"#A78BFA\"", "конечный цвет градиента частицы (#HEX)");
+        partp("alpha_start: 1.0", "начальная непрозрачность (0..1)");
+        partp("alpha_end: 0.0", "конечная непрозрачность (0..1)");
+        partp("size_start: 0.25", "начальный размер частицы в блоках");
+        partp("size_end: 0.04", "конечный размер частицы в блоках");
+        partp("velocity: 0 0.35 0", "начальный вектор скорости (vx vy vz)");
+        partp("gravity: 0.0", "гравитация частицы (+ падает вниз, - взлетает)");
+        partp("drag: 0.96", "сопротивление воздуха (0.5..1.0)");
+        partp("glow: true", "аддитивное свечение в темноте (true/false)");
+        partp("spin: 90", "скорость вращения спрайта (град/сек)");
+        partp("bone: \"head\"", "кость привязки по умолчанию (head/body/right_arm/left_arm/right_leg/left_leg/feet)");
+
+        // ==================== СВОЙСТВА DEFINE LOOT (v1.4.3) ====================
+        lootp("rolls: 2..3", "количество бросков лута (число или диапазон min..max)");
+        lootp("bonus_rolls: 0", "дополнительные броски удачи");
+        lootp("entry: minecraft:$0 count 1..3 weight 25 chance 1.0", "запись дропа: entry: <item> [count N..M] [weight W] [chance 0..1] [name \"...\"] [lore \"...\"]");
+
+        // ==================== ХВОСТОВЫЕ МОДИФИКАТОРЫ НОВЫХ СИНТАКСИСОВ (v1.4.6) ====================
+        pmod("model \"$0\"", "путь к 3D-модели .geo.json");
+        pmod("item \"$0\"", "ID предмета (minecraft:... или кастомный)");
+        pmod("texture \"$0\"", "кастомная PNG-текстура .geo.json модели");
+        pmod("animation \"$0\"", "клип анимации из .animation.json");
+        pmod("bones \"$0\"", "кадрирование конкретных костей модели через запятую (\"shoulder_r,glove_r\")");
+        pmod("rigged", "риггинг одной .geo.json модели на все 6 частей тела (плечи с руками, шлем с головой!)");
+        pmod("map \"$0\"", "ручная карта костей для rigged (\"shoulder_r=right_arm; cape=body; extra=off\")");
+        pmod("to all of player", "привязать rigged-модель ко всем частям тела игрока");
+        pmod("to head of player", "привязать проп к голове игрока");
+        pmod("to body of player", "привязать проп к торсу/спине игрока");
+        pmod("to right_arm of player", "привязать проп к правой руке игрока");
+        pmod("to left_arm of player", "привязать проп к левой руке игрока");
+        pmod("to right_leg of player", "привязать проп к правой ноге игрока");
+        pmod("to left_leg of player", "привязать проп к левой ноге игрока");
+        pmod("to npc \"$0\"", "привязать проп к фейковому NPC по ID");
+        pmod("offset 0 0 0", "смещение X Y Z в пикселях Blockbench (16 px = 1 блок)");
+        pmod("rotation 0 0 0", "поворот RX RY RZ в градусах");
+        pmod("scale 1.0", "масштаб пропа (0.1..5.0)");
+
+        wmod("in front of player distance 1.7", "разместить 3D-экран перед глазами игрока");
+        wmod("facing player", "развернуть 3D-экран лицом к игроку");
+        wmod("size 2.2x1.5", "размер 3D-экрана в блоках (ШxВ)");
+        wmod("resolution 320x220", "разрешение холста 3D-экрана в пикселях");
+        wmod("distance 8", "макс. дистанция взаимодействия в блоках");
+        wmod("double_sided", "двусторонняя отрисовка 3D-экрана");
+        wmod("hologram spin 40", "режим самовращающейся голограммы (град/сек)");
+        wmod("hologram billboard", "голограмма всегда смотрит на камеру (yaw + pitch)");
+        wmod("hologram vertical", "голограмма поворачивается к игроку по горизонтали");
+        wmod("clickable \"button,list\"", "глобальный фильтр кликабельных типов (auto|all|none|список через запятую)");
+        wmod("clickable all", "разрешить клики по всем элементам 3D-экрана");
+        wmod("clickable none", "сделать 3D-экран полностью некликабельным (кроме элементов с clickable)");
+        wmod("click_sound \"minecraft:ui.button.click\"", "глобальный звук клика для 3D-экрана");
+        wmod("click_sound \"none\"", "отключить звук клика по умолчанию на 3D-экране");
+        wmod("enter_anim pop", "анимация появления 3D-экрана (fade|pop|slide_up|...)");
+        wmod("idle_anim float", "фоновая анимация 3D-экрана (float|pulse|...)");
+        wmod("exit_anim fade_out", "анимация исчезновения 3D-экрана");
+
+        bamod("hold", "удержать последний кадр анимации (включая хитбокс hitbox_on_animate!)");
+        bamod("loop", "бесконечный цикл анимации блока (с обновлением хитбокса в цикле!)");
+        bamod("once", "проиграть анимацию 1 раз");
+        bamod("speed 1.0", "скорость воспроизведения анимации блока");
+
+        vmod("at player", "точка спавна VFX-частиц");
+        vmod("count 24", "переопределить количество частиц залпа");
+        vmod("radius 1.0", "переопределить радиус формы частиц");
+        vmod("color #38BDF8", "переопределить начальный цвет (#HEX)");
+        vmod("color_end #A78BFA", "переопределить конечный цвет градиента (#HEX)");
+        vmod("to_color #A78BFA", "конечный цвет градиента для spawn particle");
+        vmod("scale 1.0", "множитель размера частиц");
+        vmod("bone \"head\"", "кость привязки для attach vfx");
     }
 
     private static void ev(String tpl, String hint, String search) {
@@ -959,6 +1120,34 @@ public final class StudioAutocomplete {
 
     private static void defp(String tpl, String hint) {
         DEFINE_PROPS.add(new Spec(tpl, tpl.replace("$0", "..."), "DEF", COL_DEF, hint, tpl.replace("$0", "").toLowerCase(Locale.ROOT)));
+    }
+
+    private static void regp(String tpl, String hint) {
+        REGION_PROPS.add(new Spec(tpl, tpl.replace("$0", "..."), "REG", COL_DEF, hint, (tpl.replace("$0", "") + " " + hint).toLowerCase(Locale.ROOT)));
+    }
+
+    private static void partp(String tpl, String hint) {
+        PARTICLE_PROPS.add(new Spec(tpl, tpl.replace("$0", "..."), "VFX", COL_DEF, hint, (tpl.replace("$0", "") + " " + hint).toLowerCase(Locale.ROOT)));
+    }
+
+    private static void lootp(String tpl, String hint) {
+        LOOT_PROPS.add(new Spec(tpl, tpl.replace("$0", "..."), "LUT", COL_DEF, hint, (tpl.replace("$0", "") + " " + hint).toLowerCase(Locale.ROOT)));
+    }
+
+    private static void pmod(String tpl, String hint) {
+        ATTACH_PROP_MODS.add(new Spec(tpl, tpl.replace("$0", "..."), "PRP", COL_EFFECT, hint, (tpl.replace("$0", "") + " " + hint).toLowerCase(Locale.ROOT)));
+    }
+
+    private static void wmod(String tpl, String hint) {
+        WORLD_SCREEN_MODS.add(new Spec(tpl, tpl.replace("$0", "..."), "3D", COL_GUI, hint, (tpl.replace("$0", "") + " " + hint).toLowerCase(Locale.ROOT)));
+    }
+
+    private static void bamod(String tpl, String hint) {
+        BLOCK_ANIM_MODS.add(new Spec(tpl, tpl.replace("$0", "..."), "OPT", COL_EFFECT, hint, (tpl.replace("$0", "") + " " + hint).toLowerCase(Locale.ROOT)));
+    }
+
+    private static void vmod(String tpl, String hint) {
+        VFX_MODS.add(new Spec(tpl, tpl.replace("$0", "..."), "VFX", COL_EFFECT, hint, (tpl.replace("$0", "") + " " + hint).toLowerCase(Locale.ROOT)));
     }
 
     private StudioAutocomplete() {
@@ -1076,13 +1265,26 @@ public final class StudioAutocomplete {
             return packResult(indentCols, trimmed, scored, manual);
         }
 
-        // 6. Контекст внутри DEFINE ITEM / DEFINE BLOCK / DEFINE ENTITY / DEFINE ARMOR
+        // 6. Контекст внутри DEFINE блоков (item/block/entity/region/particle/loot)
         if (blockKind == BlockKind.DEFINE_ITEM || blockKind == BlockKind.DEFINE_BLOCK || blockKind == BlockKind.DEFINE_ENTITY) {
             if (!manual && trimmed.length() < 2) {
                 return null;
             }
             List<Scored> scored = new ArrayList<>();
             scorePool(DEFINE_PROPS, trimmed.toLowerCase(Locale.ROOT), true, scored);
+            return packResult(indentCols, trimmed, scored, manual);
+        }
+        if (blockKind == BlockKind.DEFINE_REGION || blockKind == BlockKind.DEFINE_PARTICLE || blockKind == BlockKind.DEFINE_LOOT) {
+            if (!manual && trimmed.length() < 2) {
+                return null;
+            }
+            List<Spec> pool = switch (blockKind) {
+                case DEFINE_REGION -> REGION_PROPS;
+                case DEFINE_PARTICLE -> PARTICLE_PROPS;
+                default -> LOOT_PROPS;
+            };
+            List<Scored> scored = new ArrayList<>();
+            scorePool(pool, trimmed.toLowerCase(Locale.ROOT), true, scored);
             return packResult(indentCols, trimmed, scored, manual);
         }
 
@@ -1113,8 +1315,22 @@ public final class StudioAutocomplete {
             }
         }
 
-        // 8. ОБЫЧНЫЙ БЛОК КОДА: разбираем подконтекст (условие / выражение после оператора / начало эффекта)
+        // 8. ОБЫЧНЫЙ БЛОК КОДА: разбираем подконтекст (хвостовые опции / условие / выражение / начало эффекта)
         String lowerTrimmed = trimmed.toLowerCase(Locale.ROOT);
+
+        // 8.0. Хвостовые опции в уже начатых командах (attach prop / create world screen / play block animation / spawn vfx)
+        List<Spec> inlineMods = detectInlineCommandMods(lowerTrimmed);
+        if (inlineMods != null) {
+            if (!manual && word.length() < 2) {
+                return null;
+            }
+            List<Scored> scored = new ArrayList<>();
+            scorePool(inlineMods, word, false, scored);
+            Match m = packResult(wordStart, word, scored, manual);
+            if (m != null) {
+                return m;
+            }
+        }
 
         // 8a. Контекст условия: после "if ", "else if ", "while ", а также после " and " / " or " внутри if/while
         int condExprStart = conditionClauseOffset(before, indentCols);
@@ -1409,6 +1625,15 @@ public final class StudioAutocomplete {
                 if ((low.startsWith("define entity ") || low.startsWith("define mob ") || low.startsWith("define boss ")) && low.endsWith(":")) {
                     return BlockKind.DEFINE_ENTITY;
                 }
+                if ((low.startsWith("define region ") || low.startsWith("define zone ")) && low.endsWith(":")) {
+                    return BlockKind.DEFINE_REGION;
+                }
+                if ((low.startsWith("define particle ") || low.startsWith("define vfx ") || low.startsWith("define fx ")) && low.endsWith(":")) {
+                    return BlockKind.DEFINE_PARTICLE;
+                }
+                if (low.startsWith("define loot ") && low.endsWith(":")) {
+                    return BlockKind.DEFINE_LOOT;
+                }
                 if (ind == 0) {
                     return BlockKind.CODE;
                 }
@@ -1459,13 +1684,37 @@ public final class StudioAutocomplete {
         return base;
     }
 
+    private static List<Spec> detectInlineCommandMods(String lowerTrimmed) {
+        // Активируем хвостовые опции, только когда базовый префикс + аргумент уже введены (есть кавычка или >= 3 слов)
+        if (lowerTrimmed.startsWith("attach prop ") && lowerTrimmed.indexOf(' ', 12) > 0) {
+            return ATTACH_PROP_MODS;
+        }
+        if ((lowerTrimmed.startsWith("create world screen ") && lowerTrimmed.indexOf(' ', 20) > 0)
+                || (lowerTrimmed.startsWith("create 3d screen ") && lowerTrimmed.indexOf(' ', 17) > 0)) {
+            return WORLD_SCREEN_MODS;
+        }
+        if (lowerTrimmed.startsWith("play block animation ") && lowerTrimmed.contains(" at ")) {
+            return BLOCK_ANIM_MODS;
+        }
+        if ((lowerTrimmed.startsWith("spawn vfx ") || lowerTrimmed.startsWith("play vfx ")
+                || lowerTrimmed.startsWith("attach vfx ") || lowerTrimmed.startsWith("spawn particle "))
+                && lowerTrimmed.indexOf(' ', 10) > 0) {
+            return VFX_MODS;
+        }
+        return null;
+    }
+
     private static int valueClauseOffset(String before, int indentCols) {
         String tr = before.substring(indentCols);
         String low = tr.toLowerCase(Locale.ROOT);
-        // Не перехватываем "leash ... to ..." и "teleport ... to ...", чтобы продолжали работать подсказки эффектов поводка/телепорта!
+        // Не перехватываем команды с собственным хвостовым синтаксисом ("to ...", "by ...", "at ..."), чтобы подсказки эффектов не ломались!
         if (low.startsWith("leash ") || low.startsWith("tether ") || low.startsWith("tie ")
                 || low.startsWith("send ") || low.startsWith("play ") || low.startsWith("show ")
-                || low.startsWith("hide ") || low.startsWith("open ") || low.startsWith("animate ")) {
+                || low.startsWith("hide ") || low.startsWith("open ") || low.startsWith("animate ")
+                || low.startsWith("attach ") || low.startsWith("detach ")
+                || low.startsWith("create world screen ") || low.startsWith("create 3d screen ")
+                || low.startsWith("spawn vfx ") || low.startsWith("spawn particle ")
+                || low.startsWith("move structure ") || low.startsWith("rotate structure ")) {
             return -1;
         }
         if (low.startsWith("return ")) {
