@@ -60,6 +60,7 @@ public final class ClientParticleSystem {
             this.maxAge = Math.max(0.05f, def.lifetime());
             this.def = def;
             this.seed = seed;
+            this.rotDeg = def.spin() != 0f ? seed * 360f : 0f;
         }
     }
 
@@ -68,14 +69,16 @@ public final class ClientParticleSystem {
         final String dimension;
         final @Nullable UUID entityUuid;
         final double bx, by, bz;
+        final String bone;
         final ParticleDefinition def;
         float accum;
 
-        AttachedEmitter(String key, String dim, @Nullable UUID uuid, double bx, double by, double bz, ParticleDefinition def) {
+        AttachedEmitter(String key, String dim, @Nullable UUID uuid, double bx, double by, double bz, String bone, ParticleDefinition def) {
             this.key = key;
             this.dimension = dim;
             this.entityUuid = uuid;
             this.bx = bx; this.by = by; this.bz = bz;
+            this.bone = bone == null ? "" : bone.strip().toLowerCase(java.util.Locale.ROOT);
             this.def = def;
         }
     }
@@ -133,14 +136,14 @@ public final class ClientParticleSystem {
             case ParticlePacket.ATTACH_ENTITY -> {
                 if (p.def() != null && p.hasUuid()) {
                     String key = "e:" + p.targetUuid() + ":" + p.id();
-                    EMITTERS.put(key, new AttachedEmitter(key, p.dimension(), p.targetUuid(), 0, 0, 0, p.def()));
+                    EMITTERS.put(key, new AttachedEmitter(key, p.dimension(), p.targetUuid(), 0, 0, 0, p.bone(), p.def()));
                 }
             }
             case ParticlePacket.DETACH_ENTITY -> EMITTERS.remove("e:" + p.targetUuid() + ":" + p.id());
             case ParticlePacket.ATTACH_BLOCK -> {
                 if (p.def() != null) {
                     String key = "b:" + Math.floor(p.x()) + "," + Math.floor(p.y()) + "," + Math.floor(p.z()) + ":" + p.id();
-                    EMITTERS.put(key, new AttachedEmitter(key, p.dimension(), null, p.x(), p.y(), p.z(), p.def()));
+                    EMITTERS.put(key, new AttachedEmitter(key, p.dimension(), null, p.x(), p.y(), p.z(), p.bone(), p.def()));
                 }
             }
             case ParticlePacket.DETACH_BLOCK -> {
@@ -243,9 +246,10 @@ public final class ClientParticleSystem {
                         if (em.entityUuid.equals(e.getUUID())) { found = e; break; }
                     }
                     if (found == null) continue;
-                    ex = found.getX();
-                    ey = found.getY() + found.getBbHeight() * 0.55;
-                    ez = found.getZ();
+                    double[] bonePt = computeEntityBonePos(found, em.bone);
+                    ex = bonePt[0];
+                    ey = bonePt[1];
+                    ez = bonePt[2];
                 } else if (!em.dimension.isEmpty() && !em.dimension.equalsIgnoreCase(curDim)) {
                     continue;
                 }
@@ -277,6 +281,13 @@ public final class ClientParticleSystem {
             }
         }
         if (toDraw.isEmpty()) return;
+
+        // Сортируем частицы back-to-front, чтобы полупрозрачные PNG-спрайты корректно перекрывались
+        toDraw.sort((a, b) -> {
+            double da = (a.x - camPos.x) * (a.x - camPos.x) + (a.y - camPos.y) * (a.y - camPos.y) + (a.z - camPos.z) * (a.z - camPos.z);
+            double db = (b.x - camPos.x) * (b.x - camPos.x) + (b.y - camPos.y) * (b.y - camPos.y) + (b.z - camPos.z) * (b.z - camPos.z);
+            return Double.compare(db, da);
+        });
 
         RenderSystem.enableDepthTest();
         RenderSystem.depthMask(false);
@@ -356,5 +367,30 @@ public final class ClientParticleSystem {
             if (van != null && mc.getResourceManager().getResource(van).isPresent()) return van;
         }
         return ensureSoftGlowTexture();
+    }
+
+    private static double[] computeEntityBonePos(Entity e, String rawBone) {
+        double x = e.getX(), y = e.getY(), z = e.getZ();
+        double h = Math.max(0.4, e.getBbHeight());
+        String b = rawBone == null ? "" : rawBone.strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_');
+        if (b.isEmpty()) {
+            return new double[]{x, y + h * 0.55, z};
+        }
+        float rad = e.getYRot() * Mth.DEG_TO_RAD;
+        double rightX = Math.cos(rad);
+        double rightZ = Math.sin(rad);
+        return switch (b) {
+            case "head", "eyes", "helmet", "hat" -> new double[]{x, y + e.getEyeHeight(), z};
+            case "feet", "foot", "ground" -> new double[]{x, y + 0.05, z};
+            case "right_arm", "rightarm", "rarm", "right_hand", "mainhand" ->
+                    new double[]{x - rightX * 0.38, y + h * 0.62, z - rightZ * 0.38};
+            case "left_arm", "leftarm", "larm", "left_hand", "offhand" ->
+                    new double[]{x + rightX * 0.38, y + h * 0.62, z + rightZ * 0.38};
+            case "right_leg", "rightleg", "rleg", "right_foot" ->
+                    new double[]{x - rightX * 0.14, y + h * 0.22, z - rightZ * 0.14};
+            case "left_leg", "leftleg", "lleg", "left_foot" ->
+                    new double[]{x + rightX * 0.14, y + h * 0.22, z + rightZ * 0.14};
+            default -> new double[]{x, y + h * 0.58, z};
+        };
     }
 }

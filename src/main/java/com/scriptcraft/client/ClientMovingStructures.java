@@ -120,8 +120,14 @@ public final class ClientMovingStructures {
             for (Cell c : cs.cells) {
                 pose.pushPose();
                 pose.translate(c.rx, c.ry, c.rz);
+                int lit = LightTexture.FULL_BRIGHT;
                 try {
-                    brd.renderSingleBlock(c.state, pose, buffers, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
+                    net.minecraft.core.BlockPos litPos = net.minecraft.core.BlockPos.containing(wx + c.rx + 0.5, wy + c.ry + 0.5, wz + c.rz + 0.5);
+                    lit = net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level, litPos);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    brd.renderSingleBlock(c.state, pose, buffers, lit, OverlayTexture.NO_OVERLAY);
                 } catch (Throwable ignored) {
                 }
                 pose.popPose();

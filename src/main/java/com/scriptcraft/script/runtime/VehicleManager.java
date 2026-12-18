@@ -317,7 +317,7 @@ public final class VehicleManager {
         String vehId = logicalVehicleId(veh);
         boolean isDriverSeat = !(veh instanceof ScriptGeoEntity geo) || geo.canRiderSteer(player);
         String seatNm = veh instanceof ScriptGeoEntity geo ? geo.getRiderSeatName(player) : "driver";
-        ScriptLoader.fireEvent(ScriptEvent.STEER, player, Map.of(
+        var steerCtx = ScriptLoader.fireEvent(ScriptEvent.STEER, player, Map.of(
                 "forward", String.format(java.util.Locale.ROOT, "%.2f", fwd),
                 "sideways", String.format(java.util.Locale.ROOT, "%.2f", side),
                 "jump", Boolean.toString(jumping),
@@ -326,6 +326,33 @@ public final class VehicleManager {
                 "seat", seatNm,
                 "is_driver", Boolean.toString(isDriverSeat)
         ));
+        // Встроенное авто-вождение для define entity с ai: vehicle (если скрипт не отменил событие и не вызвал drive vehicle вручную)
+        if (!steerCtx.isCancelled()
+                && !PENDING_DRIVES.containsKey(veh.getUUID())
+                && veh instanceof ScriptGeoEntity geo
+                && EntityDefinition.AI_VEHICLE.equals(geo.getAiMode())
+                && geo.canRiderSteer(player)) {
+            driveVehicle(player, 0.0, 0.0, 0.0f);
+        }
+    }
+
+    /** Плавное затухание скорости по инерции, если в текущем тике нет ввода от водителя. */
+    public static double decayIdleSpeed(ScriptGeoEntity veh) {
+        if (veh == null) return 0.0D;
+        UUID vid = veh.getUUID();
+        Double cur = VEHICLE_SPEED.get(vid);
+        if (cur == null || Math.abs(cur) < 0.008D) {
+            if (cur != null) VEHICLE_SPEED.remove(vid);
+            return 0.0D;
+        }
+        double brake = Mth.clamp(veh.getVehicleBraking(), 0.05D, 0.85D);
+        double next = cur * (1.0D - brake * 0.45D);
+        if (Math.abs(next) < 0.008D) {
+            VEHICLE_SPEED.remove(vid);
+            return 0.0D;
+        }
+        VEHICLE_SPEED.put(vid, next);
+        return next;
     }
 
     @Nullable

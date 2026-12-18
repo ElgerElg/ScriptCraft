@@ -2261,6 +2261,31 @@ public final class ScriptParser {
                     }
                 }
             }
+            if (w0.equals("structure") && i + 1 < t.size()) {
+                // structure "<id>" is [not] moving|set  |  structure "<id>" exists|does not exist
+                ExprParser.Parsed stP = null;
+                try { stP = ExprParser.parseAtom(t, i + 1); } catch (ParseException ignored) {}
+                if (stP != null) {
+                    int nx = stP.end();
+                    String opW = word(t, nx);
+                    if (opW.equals("exists") && (nx + 1 == t.size() || isJoin(word(t, nx + 1)))) {
+                        return new ParsedCond(new com.scriptcraft.script.runtime.V144Actions.StructureCheck(stP.expression(), "exists", false), nx + 1);
+                    }
+                    if (opW.equals("does") && word(t, nx + 1).equals("not") && word(t, nx + 2).equals("exist")
+                            && (nx + 3 == t.size() || isJoin(word(t, nx + 3)))) {
+                        return new ParsedCond(new com.scriptcraft.script.runtime.V144Actions.StructureCheck(stP.expression(), "exists", true), nx + 3);
+                    }
+                    if (opW.equals("is")) {
+                        boolean neg = word(t, nx + 1).equals("not");
+                        int at = neg ? nx + 2 : nx + 1;
+                        String what = word(t, at);
+                        if ((what.equals("moving") || what.equals("set")) && (at + 1 == t.size() || isJoin(word(t, at + 1)))) {
+                            return new ParsedCond(new com.scriptcraft.script.runtime.V144Actions.StructureCheck(
+                                    stP.expression(), what.equals("moving") ? "moving" : "exists", neg), at + 1);
+                        }
+                    }
+                }
+            }
             if ((w0.equals("region") || w0.equals("zone")) && i + 2 < t.size()) {
                 // region "<id>" allows|denies "<flag>"
                 ExprParser.Parsed regP = null;
@@ -4127,7 +4152,8 @@ public final class ScriptParser {
         if (head.equals("set") && word(t, 1).equals("driver") && word(t, 2).equals("of")) {
             return parseSetDriverAction(t);
         }
-        if ((head.equals("create") || head.equals("move") || head.equals("rotate") || head.equals("place") || head.equals("remove") || head.equals("delete"))
+        if ((head.equals("create") || head.equals("move") || head.equals("rotate") || head.equals("place")
+                || head.equals("remove") || head.equals("delete") || head.equals("stop"))
                 && word(t, 1).equals("structure")) {
             return parseStructureAction(t, head.equals("delete") ? "remove" : head);
         }

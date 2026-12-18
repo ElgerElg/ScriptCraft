@@ -185,6 +185,27 @@ public final class MovingStructureManager {
         return true;
     }
 
+    public static boolean stop(@Nullable MinecraftServer server, String rawId) {
+        Structure s = get(rawId);
+        if (s == null) return false;
+        s.targetX = s.curX; s.targetY = s.curY; s.targetZ = s.curZ;
+        s.targetRotX = s.curRotX; s.targetRotY = s.curRotY; s.targetRotZ = s.curRotZ;
+        s.moving = false;
+        if (server != null) {
+            ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), toPacket(s, MovingStructurePacket.UPDATE));
+        }
+        return true;
+    }
+
+    public static boolean isMoving(@Nullable String rawId) {
+        Structure s = get(rawId);
+        return s != null && s.moving;
+    }
+
+    public static boolean exists(@Nullable String rawId) {
+        return get(rawId) != null;
+    }
+
     @Nullable
     public static Structure get(@Nullable String rawId) {
         if (rawId == null || rawId.isBlank()) return null;
@@ -214,10 +235,8 @@ public final class MovingStructureManager {
             }
 
             double dx = s.curX - prevX, dy = s.curY - prevY, dz = s.curZ - prevZ;
-            // Твёрдая коллизия + мягкая перевозка игроков на лифтах/платформах
-            AABB box = new AABB(
-                    s.curX + s.minX, s.curY + s.minY, s.curZ + s.minZ,
-                    s.curX + s.maxX, s.curY + s.maxY, s.curZ + s.maxZ);
+            // Твёрдая коллизия с учётом поворота по Y + мягкая перевозка игроков на лифтах/платформах
+            AABB box = rotatedWorldBox(s);
             AABB query = box.inflate(0.25, 0.65, 0.25);
             List<Entity> ents = sl.getEntities((Entity) null, query, e -> !e.isSpectator() && !e.noPhysics && e.isAlive());
             for (Entity ent : ents) {
@@ -246,6 +265,30 @@ public final class MovingStructureManager {
                 }
             }
         }
+    }
+
+    private static AABB rotatedWorldBox(Structure s) {
+        if (Math.abs(s.curRotY) < 0.5f) {
+            return new AABB(s.curX + s.minX, s.curY + s.minY, s.curZ + s.minZ,
+                    s.curX + s.maxX, s.curY + s.maxY, s.curZ + s.maxZ);
+        }
+        double rad = Math.toRadians(s.curRotY);
+        double cos = Math.cos(rad), sin = Math.sin(rad);
+        double[] xs = {s.minX - 0.5, s.maxX - 0.5};
+        double[] zs = {s.minZ - 0.5, s.maxZ - 0.5};
+        double mnX = Double.POSITIVE_INFINITY, mxX = Double.NEGATIVE_INFINITY;
+        double mnZ = Double.POSITIVE_INFINITY, mxZ = Double.NEGATIVE_INFINITY;
+        for (double lx : xs) {
+            for (double lz : zs) {
+                double wx = s.curX + 0.5 + lx * cos + lz * sin;
+                double wz = s.curZ + 0.5 - lx * sin + lz * cos;
+                if (wx < mnX) mnX = wx;
+                if (wx > mxX) mxX = wx;
+                if (wz < mnZ) mnZ = wz;
+                if (wz > mxZ) mxZ = wz;
+            }
+        }
+        return new AABB(mnX, s.curY + s.minY, mnZ, mxX, s.curY + s.maxY, mxZ);
     }
 
     public static String normalizeEasing(@Nullable String raw) {

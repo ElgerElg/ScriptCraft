@@ -37,6 +37,10 @@ public final class ClientAtmosphere {
     private static float curGlitch = 0f;
     private static float curTintAlpha = 0f;
     private static float curTintR = 1f, curTintG = 1f, curTintB = 1f;
+    private static float curAmbientLight = 1.0f;
+    private static float curLightTintMix = 0f, curLightTintR = 1f, curLightTintG = 1f, curLightTintB = 1f;
+    private static float curTimeDarkMix = 0f, curTimeDarkFactor = 0f;
+    private static float stormFlashAlpha = 0f;
     private static float curTransitionSec = 1.5f;
     private static long lastNs = System.nanoTime();
     private static final Random RNG = new Random();
@@ -50,6 +54,7 @@ public final class ClientAtmosphere {
         overrideTarget = null;
         curFogMix = 0f; curFogDistMix = 0f; curSkyMix = 0f;
         curVignette = 0f; curBlur = 0f; curGrain = 0f; curGlitch = 0f; curTintAlpha = 0f;
+        curAmbientLight = 1.0f; curLightTintMix = 0f; curTimeDarkMix = 0f; stormFlashAlpha = 0f;
         lastNs = System.nanoTime();
     }
 
@@ -84,7 +89,7 @@ public final class ClientAtmosphere {
         RegionDefinition.Atmosphere tgt = effective();
         if (tgt == null) return;
 
-        // Локальная визуальная погода (пепел / снег) вокруг камеры игрока
+        // Локальная визуальная погода (пепел / снег / дождь / гроза) вокруг камеры игрока
         if (++weatherTick >= 2) {
             weatherTick = 0;
             String w = tgt.weather() == null ? "inherit" : tgt.weather().toLowerCase();
@@ -96,6 +101,23 @@ public final class ClientAtmosphere {
                     double pz = mc.player.getZ() + (RNG.nextDouble() - 0.5) * 20.0;
                     mc.level.addParticle("ash".equals(w) ? ParticleTypes.ASH : ParticleTypes.SNOWFLAKE,
                             px, py, pz, (RNG.nextDouble() - 0.5) * 0.02, -0.05, (RNG.nextDouble() - 0.5) * 0.02);
+                }
+            } else if ("rain".equals(w) || "storm".equals(w)) {
+                int drops = "storm".equals(w) ? 26 : 16;
+                for (int i = 0; i < drops; i++) {
+                    double px = mc.player.getX() + (RNG.nextDouble() - 0.5) * 18.0;
+                    double pz = mc.player.getZ() + (RNG.nextDouble() - 0.5) * 18.0;
+                    double py = mc.player.getY() + 2.5 + RNG.nextDouble() * 8.0;
+                    net.minecraft.core.BlockPos bp = net.minecraft.core.BlockPos.containing(px, py, pz);
+                    if (!mc.level.canSeeSky(bp)) continue;
+                    mc.level.addParticle(ParticleTypes.FALLING_WATER, px, py, pz, 0.0, -0.55, 0.0);
+                    if (i % 4 == 0) {
+                        int groundY = mc.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, bp.getX(), bp.getZ());
+                        mc.level.addParticle(ParticleTypes.RAIN, px, groundY + 0.05, pz, 0.0, 0.0, 0.0);
+                    }
+                }
+                if ("storm".equals(w) && RNG.nextFloat() < 0.015f) {
+                    stormFlashAlpha = 0.55f + RNG.nextFloat() * 0.35f;
                 }
             }
         }
@@ -143,6 +165,31 @@ public final class ClientAtmosphere {
             curTintG = Mth.lerp(k, curTintG, ((t.colorTint() >> 8) & 0xFF) / 255f);
             curTintB = Mth.lerp(k, curTintB, (t.colorTint() & 0xFF) / 255f);
         }
+        float wantAmb = t.ambientLight() >= 0f ? Mth.clamp(t.ambientLight(), 0f, 1f) : 1.0f;
+        curAmbientLight = Mth.lerp(k, curAmbientLight, wantAmb);
+
+        boolean hasLightTint = t.lightTint() != 0;
+        curLightTintMix = Mth.lerp(k, curLightTintMix, hasLightTint ? 1f : 0f);
+        if (hasLightTint) {
+            curLightTintR = Mth.lerp(k, curLightTintR, ((t.lightTint() >> 16) & 0xFF) / 255f);
+            curLightTintG = Mth.lerp(k, curLightTintG, ((t.lightTint() >> 8) & 0xFF) / 255f);
+            curLightTintB = Mth.lerp(k, curLightTintB, (t.lightTint() & 0xFF) / 255f);
+        }
+
+        boolean hasTime = t.visualTime() >= 0L;
+        curTimeDarkMix = Mth.lerp(k, curTimeDarkMix, hasTime ? 1f : 0f);
+        if (hasTime) {
+            long tod = t.visualTime() % 24000L;
+            float dark;
+            if (tod < 12000L) dark = 0f;
+            else if (tod < 13500L) dark = (tod - 12000L) / 1500f * 0.78f;
+            else if (tod <= 22500L) dark = 0.78f;
+            else dark = (24000L - tod) / 1500f * 0.78f;
+            curTimeDarkFactor = Mth.lerp(k, curTimeDarkFactor, dark);
+        }
+        if (stormFlashAlpha > 0f) {
+            stormFlashAlpha = Math.max(0f, stormFlashAlpha - dt * 2.8f);
+        }
     }
 
     public static void applyFogColor(ViewportEvent.ComputeFogColor event) {
@@ -155,6 +202,17 @@ public final class ClientAtmosphere {
             event.setRed(Mth.lerp(curSkyMix * 0.65f, event.getRed(), curSkyR));
             event.setGreen(Mth.lerp(curSkyMix * 0.65f, event.getGreen(), curSkyG));
             event.setBlue(Mth.lerp(curSkyMix * 0.65f, event.getBlue(), curSkyB));
+        }
+        if (curLightTintMix > 0.01f) {
+            event.setRed(Mth.lerp(curLightTintMix * 0.25f, event.getRed(), curLightTintR));
+            event.setGreen(Mth.lerp(curLightTintMix * 0.25f, event.getGreen(), curLightTintG));
+            event.setBlue(Mth.lerp(curLightTintMix * 0.25f, event.getBlue(), curLightTintB));
+        }
+        if (curTimeDarkMix > 0.01f && curTimeDarkFactor > 0.01f) {
+            float mul = 1.0f - Mth.clamp(curTimeDarkMix * curTimeDarkFactor * 0.72f, 0f, 0.78f);
+            event.setRed(event.getRed() * mul);
+            event.setGreen(event.getGreen() * mul);
+            event.setBlue(event.getBlue() * mul);
         }
     }
 
@@ -170,8 +228,26 @@ public final class ClientAtmosphere {
     /** Рендер пост-обработки экрана (цветокоррекция, размытие-завеса, виньетка, зерно, RGB-глитч) поверх мира, но под меню. */
     public static void renderPostFx(ForgeGui gui, GuiGraphics g, float partialTick, int screenW, int screenH) {
         if (curTintAlpha <= 0.004f && curBlur <= 0.004f && curVignette <= 0.004f
-                && curGrain <= 0.004f && curGlitch <= 0.004f) {
+                && curGrain <= 0.004f && curGlitch <= 0.004f
+                && curAmbientLight >= 0.99f && curLightTintMix <= 0.004f && stormFlashAlpha <= 0.004f) {
             return;
+        }
+        // 0. Затемнение при низком ambient_light и атмосферный light_tint
+        if (curAmbientLight < 0.99f) {
+            int da = Math.min(170, Math.round((1.0f - curAmbientLight) * 145f));
+            if (da > 1) g.fill(0, 0, screenW, screenH, da << 24);
+        }
+        if (curLightTintMix > 0.004f) {
+            int la = Math.min(55, Math.round(curLightTintMix * 42f));
+            if (la > 1) {
+                int lc = (la << 24) | (Math.round(curLightTintR * 255f) << 16)
+                        | (Math.round(curLightTintG * 255f) << 8) | Math.round(curLightTintB * 255f);
+                g.fill(0, 0, screenW, screenH, lc);
+            }
+        }
+        if (stormFlashAlpha > 0.004f) {
+            int fa = Math.min(165, Math.round(stormFlashAlpha * 165f));
+            if (fa > 1) g.fill(0, 0, screenW, screenH, (fa << 24) | 0xE8F1FF);
         }
         // 1. Цветокоррекция / оттенок атмосферы
         if (curTintAlpha > 0.004f) {
@@ -205,15 +281,15 @@ public final class ClientAtmosphere {
             int bandX = Math.max(24, Math.round(screenW * (0.16f + 0.16f * curVignette)));
             g.fillGradient(0, 0, screenW, bandY, (maxA << 24) | vRgb, vRgb);
             g.fillGradient(0, screenH - bandY, screenW, screenH, vRgb, (maxA << 24) | vRgb);
-            int strips = 8;
+            int strips = 16;
             for (int i = 0; i < strips; i++) {
                 float t = 1f - (i / (float) strips);
-                int sa = Math.round(maxA * t * t * 0.75f);
+                int sa = Math.round(maxA * t * t * 0.72f);
                 if (sa <= 1) continue;
-                int w = Math.max(1, bandX / strips);
+                int w = Math.max(1, (bandX + strips - 1) / strips);
                 int c = (sa << 24) | vRgb;
-                g.fill(i * w, 0, i * w + w, screenH, c);
-                g.fill(screenW - (i + 1) * w, 0, screenW - i * w, screenH, c);
+                g.fill(i * w, 0, Math.min(screenW, i * w + w), screenH, c);
+                g.fill(Math.max(0, screenW - (i + 1) * w), 0, screenW - i * w, screenH, c);
             }
         }
 

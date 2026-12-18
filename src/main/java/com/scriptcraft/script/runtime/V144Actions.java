@@ -115,7 +115,22 @@ public final class V144Actions {
                 }
                 case "place" -> MovingStructureManager.remove(ctx.server(), id, true);
                 case "remove" -> MovingStructureManager.remove(ctx.server(), id, placeBack);
+                case "stop" -> MovingStructureManager.stop(ctx.server(), id);
             }
+        }
+    }
+
+    /** {@code structure "<id>" is [not] moving} / {@code structure "<id>" exists} */
+    public record StructureCheck(Expression idExpr, String mode, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            String id = Expression.toText(idExpr.evaluate(ctx)).strip();
+            boolean ok = switch (mode) {
+                case "moving" -> MovingStructureManager.isMoving(id);
+                case "exists" -> MovingStructureManager.exists(id);
+                default -> false;
+            };
+            return ok != negate;
         }
     }
 

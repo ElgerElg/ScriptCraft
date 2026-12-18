@@ -410,6 +410,7 @@ public final class StudioAutocomplete {
         eff("move structure \"$0\" to 0 64 0 over 2s easing smooth", "move structure \"<id>\" to <loc> over <time> [easing smooth]", "плавно сдвинуть дверь/лифт без мерцания", "move structure door elevator platform easing");
         eff("rotate structure \"$0\" by 90 around y over 1.5s easing ease_in_out", "rotate structure \"<id>\" by <deg> [around x|y|z] over <time>", "плавно повернуть конструкцию", "rotate structure door gate");
         eff("place structure \"$0\"", "place structure \"<id>\"", "вернуть реальные блоки конструкции на место", "place remove structure");
+        eff("stop structure \"$0\"", "stop structure \"<id>\"", "остановить движение/вращение конструкции на месте", "stop pause freeze structure конструкция дверь лифт");
         eff("mount player in last spawned entity at seat \"driver\"", "mount <rider> in <vehicle> [at seat <id|name> | as driver|passenger]", "посадить на конкретное место транспорта", "mount seat vehicle driver passenger машина место");
         eff("dismount seat \"passenger\" from last spawned entity", "dismount seat <spec> from <vehicle>", "высадить пассажира с указанного места", "dismount seat vehicle");
         eff("set driver of last spawned entity to player", "set driver of <vehicle> to <player>", "назначить водителя транспорта", "set driver vehicle");
@@ -508,6 +509,8 @@ public final class StudioAutocomplete {
         cond("world \"$0\" exists", "world \"<имя>\" exists", "существует и загружено ли измерение", "world dimension exists мир существует");
         cond("schematic \"$0\" exists", "schematic \"<имя>\" exists", "есть ли файл .nbt схематики на диске", "schematic exists схематика существует");
         cond("world screen \"$0\" exists", "world screen \"<id>\" exists", "активен ли мировой 3D-экран с таким ID", "world screen exists 3d экран");
+        cond("structure \"$0\" is moving", "structure \"<id>\" is [not] moving", "движется/вращается ли сейчас конструкция", "structure is moving лифт дверь конструкция");
+        cond("structure \"$0\" exists", "structure \"<id>\" exists | does not exist", "существует ли созданная движущаяся конструкция", "structure exists конструкция дверь лифт");
         cond("targeted block has data \"$0\"", "targeted block | block at <лок> has data [\"<ключ>\"]", "привязаны ли кастомные данные к блоку", "targeted block at has data данные блока");
         // PlayerAnimatorAPI условия
         cond("player animation \"$0\" exists", "player animation \"<id>\" exists", "существует ли PlayerAnimator-анимация в ресурсах", "player animation exists playeranimator анимация игрока");
@@ -839,6 +842,15 @@ public final class StudioAutocomplete {
         defp("death_animation: \"death\"", "анимация смерти 3D-моба");
         defp("ai: hostile", "ИИ моба (hostile / passive / turret / vehicle / none)");
         defp("mount_y: 0.38", "высота посадки водителя/всадника для 3D-машины или моба");
+        defp("vehicle_type: car", "физика транспорта (car / boat / aircraft / hover)");
+        defp("seats: \"driver 0 0.7 0.5; passenger 0.6 0.7 -0.4\"", "места транспорта (driver / passenger / shoot / bone=...)");
+        defp("max_speed: 0.65", "макс. скорость транспорта");
+        defp("reverse_speed: 0.25", "макс. скорость заднего хода транспорта");
+        defp("acceleration: 0.16", "ускорение разгона транспорта");
+        defp("braking: 0.30", "сила торможения и инерции транспорта");
+        defp("turn_speed: 4.5", "скорость поворота руля транспорта (град/тик)");
+        defp("step_height: 1.1", "высота авто-заезда на ступеньки/блоки (транспорт)");
+        defp("water_float: true", "плавучесть транспорта на воде (лодки/амфибии)");
         defp("health: 100", "здоровье 3D-моба или босса");
         defp("speed: 0.28", "скорость передвижения 3D-моба");
         defp("attack_range: 12.0", "радиус атаки моба или турели");
@@ -868,6 +880,7 @@ public final class StudioAutocomplete {
         defp("hitbox: \"0 0 0 16 8 16\"", "кастомный хитбокс блока (0..16, через ;)");
         defp("hitbox: auto", "авто-хитбокс из 3D .geo.json или обычной JSON-модели (включая многоблочные модели)");
         defp("auto_hitbox: true", "авто-регулирование хитбокса по модели (для Geo и обычных блоков)");
+        defp("hitbox_on_animate: true", "динамический хитбокс Geo-блока, двигающийся за анимацией (двери/люки)");
         defp("geo_hitbox: true", "синоним auto_hitbox: true");
         defp("roll: true", "поворот блока по оси на 90° ПКМ пустой рукой в креативе (Geo и обычные)");
         defp("use_duration: 32", "длительность еды/напитка/зажатия в тиках");

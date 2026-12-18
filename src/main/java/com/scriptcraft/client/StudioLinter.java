@@ -96,9 +96,29 @@ public final class StudioLinter {
         final String docName = doc.name;
         final List<String> linesSnap = new ArrayList<>(doc.lines);
         final String fullText = String.join("\n", linesSnap);
+        final Set<String> externalFuncs = new HashSet<>();
+        final Set<String> externalVfxIds = new HashSet<>();
+        for (ScriptDocument other : StudioSession.docs.values()) {
+            if (other == null || other == doc || !other.loaded || other.genericFile) continue;
+            for (String ol : other.lines) {
+                String ost = ol.strip();
+                if (ost.isEmpty() || ost.startsWith("#")) continue;
+                Matcher fm = FUNC_DECL_PATTERN.matcher(ost);
+                if (fm.find()) externalFuncs.add(fm.group(1).toLowerCase(Locale.ROOT));
+                String oLow = ost.toLowerCase(Locale.ROOT);
+                if ((oLow.startsWith("define particle ") || oLow.startsWith("define vfx ") || oLow.startsWith("define fx ")) && oLow.endsWith(":")) {
+                    String rawId = oLow.substring(oLow.indexOf(' ', 7) + 1, oLow.length() - 1).replace("\"", "").strip();
+                    if (!rawId.isEmpty()) {
+                        externalVfxIds.add(rawId);
+                        int colon = rawId.indexOf(':');
+                        if (colon > 0) externalVfxIds.add(rawId.substring(colon + 1));
+                    }
+                }
+            }
+        }
         PENDING.put(docName, EXEC.schedule(() -> {
             try {
-                List<Diagnostic> diags = analyze(docName, linesSnap, fullText);
+                List<Diagnostic> diags = analyze(docName, linesSnap, fullText, externalFuncs, externalVfxIds);
                 RESULTS.put(docName, new Entry(stamp, diags));
             } catch (Throwable ignored) {
             } finally {
@@ -121,14 +141,59 @@ public final class StudioLinter {
         if (f != null) f.cancel(false);
     }
 
+    private static final String[] BLOCK_DEFINE_KEYS = {
+            "name", "hardness", "resistance", "sound", "light", "requires_tool", "facing", "render", "full",
+            "friction", "speed", "jump", "gravity", "collision", "flammable", "burn", "spread",
+            "model", "geo_model", "texture", "base_texture", "animation", "animations", "idle_animation", "idle",
+            "scale", "lore", "glow", "shape", "form", "type", "forms", "variants", "shapes",
+            "redstone_power", "signal", "redstone", "dynamic", "mimic", "chameleon", "dynamic_click", "mimic_click",
+            "hitbox", "bounds", "shape_box", "auto_hitbox", "hitbox_on_animate", "animated_hitbox", "dynamic_hitbox",
+            "animate_hitbox", "tab", "creative_tab", "roll", "creative_rotate", "axis_rotate", "turnable",
+            "inventory", "rows", "chest_rows", "inventory_title", "chest_title",
+            "light_color", "rgb_light", "glow_color", "light_radius", "light_range", "light_intensity", "light_strength"
+    };
+    private static final String[] ENTITY_DEFINE_KEYS = {
+            "name", "ai", "model", "texture", "animation", "animations", "idle_animation", "idle",
+            "walk_animation", "walk", "attack_animation", "attack", "death_animation", "death",
+            "spawn_animation", "spawn", "health", "hp", "speed", "damage", "attack_range", "range", "follow_range",
+            "width", "height", "hitbox", "scale", "mount_y", "seat_y", "rider_y", "glow", "nametag",
+            "pushable", "invulnerable", "gravity", "particle_bone", "particles", "spawn_egg", "egg",
+            "spawn_egg_id", "spawn_egg_name", "tab", "creative_tab",
+            "seats", "vehicle_type", "vehicle", "max_speed", "reverse_speed", "acceleration", "accel",
+            "braking", "brake", "turn_speed", "step_height", "water_float"
+    };
+    private static final String[] PARTICLE_DEFINE_KEYS = {
+            "shape", "sprite", "texture", "count", "rate", "lifetime", "life", "radius", "spread",
+            "color", "color_start", "color_end", "alpha", "alpha_start", "alpha_end", "size", "size_start",
+            "size_end", "velocity", "vel", "gravity", "drag", "glow", "spin", "bone", "attach_bone"
+    };
+    private static final String[] PROP_DEFINE_KEYS = {
+            "bone", "mode", "item", "model", "texture", "animation", "anim", "offset", "rotation", "rot", "scale"
+    };
+    private static final String[] REGION_DEFINE_KEYS = {
+            "name", "title", "world", "dimension", "shape", "type", "pos1", "from", "pos2", "to", "center", "radius",
+            "min_y", "max_y", "priority", "color", "build", "invincible", "bypass_permission", "bypass",
+            "greeting", "farewell", "music", "pvp", "break", "place", "interact", "damage", "fall_damage",
+            "hunger", "mob_spawn", "explosions", "item_drop", "item_pickup", "entry",
+            "fog_color", "fog_start", "fog_end", "sky_color", "ambient_light", "light_tint",
+            "weather", "time", "visual_time", "vignette", "vignette_color", "blur", "grain", "glitch",
+            "color_tint", "tint_alpha", "transition_time", "transition"
+    };
+
     /** Чистый headless-анализ (можно вызывать напрямую из автотестов!). */
     public static List<Diagnostic> analyze(String docName, List<String> lines, String fullText) {
+        return analyze(docName, lines, fullText, Set.of(), Set.of());
+    }
+
+    public static List<Diagnostic> analyze(String docName, List<String> lines, String fullText,
+                                           Set<String> externalFuncs, Set<String> externalVfxIds) {
         List<Diagnostic> out = new ArrayList<>();
         boolean ru = !"en".equalsIgnoreCase(Messages.language());
         String scriptNs = "scriptcraft";
 
-        // 1. Собираем объявленные функции, переменные и namespace
-        Set<String> declaredFuncs = new HashSet<>();
+        // 1. Собираем объявленные функции, кастомные частицы, переменные и namespace
+        Set<String> declaredFuncs = new HashSet<>(externalFuncs);
+        Set<String> declaredVfx = new HashSet<>(externalVfxIds);
         Set<String> assignedVars = new HashSet<>();
         for (String raw : lines) {
             String st = raw.strip();
@@ -142,6 +207,14 @@ public final class StudioLinter {
             if (ind == 0) {
                 Matcher fm = FUNC_DECL_PATTERN.matcher(st);
                 if (fm.find()) declaredFuncs.add(fm.group(1).toLowerCase(Locale.ROOT));
+                if ((low.startsWith("define particle ") || low.startsWith("define vfx ") || low.startsWith("define fx ")) && low.endsWith(":")) {
+                    String pid = low.substring(low.indexOf(' ', 7) + 1, low.length() - 1).replace("\"", "").strip();
+                    if (!pid.isEmpty()) {
+                        declaredVfx.add(pid);
+                        int c = pid.indexOf(':');
+                        if (c > 0) declaredVfx.add(pid.substring(c + 1));
+                    }
+                }
             }
             Matcher am = VAR_ASSIGN_PATTERN.matcher(st);
             if (am.find()) {
@@ -178,16 +251,17 @@ public final class StudioLinter {
                     if (msg.toLowerCase(Locale.ROOT).contains("include") && msg.toLowerCase(Locale.ROOT).contains("не найден")) {
                         continue;
                     }
-                    out.add(new Diagnostic(ln, lead, Math.max(lead + 2, lineText.length()), Severity.ERROR, msg));
+                    out.add(new Diagnostic(ln + 1, lead, Math.max(lead + 2, lineText.length()), Severity.ERROR, msg));
                 }
             }
         } catch (Throwable ignored) {
         }
 
-        // 3. Построчный статический анализ (опечатки, неопределённые функции, ресурсы, perf, переменные)
+        // 3. Построчный статический анализ (опечатки, незакрытые кавычки, дубли, ключи define, функции, VFX, ресурсы, perf, переменные)
         String activeCtx = "";
         boolean inMoveOrFastTick = false;
-        boolean inDefine = false;
+        String activeDefineKind = "";
+        Set<String> seenDefines = new HashSet<>();
         for (int i = 0; i < lines.size(); i++) {
             String raw = lines.get(i);
             String st = raw.strip();
@@ -195,19 +269,37 @@ public final class StudioLinter {
             int lead = leadingWs(raw);
             int ind = indentWidth(raw);
             String low = st.toLowerCase(Locale.ROOT);
+            int line1 = i + 1;
+
+            int qPos = findUnclosedQuote(raw);
+            if (qPos >= 0) {
+                out.add(new Diagnostic(line1, qPos, raw.length(), Severity.ERROR,
+                        ru ? "Незакрытая кавычка \" в строке" : "Unclosed string quote \" on line"));
+            }
 
             if (ind == 0) {
                 activeCtx = low;
-                inDefine = low.startsWith("define ");
+                activeDefineKind = detectDefineKind(low);
                 inMoveOrFastTick = low.startsWith("on player move") || low.startsWith("on move")
                         || low.startsWith("every 1 tick") || low.startsWith("every tick");
+                if (!activeDefineKind.isEmpty() && low.endsWith(":")) {
+                    int sp1 = low.indexOf(' '), sp2 = low.indexOf(' ', sp1 + 1);
+                    if (sp2 > sp1) {
+                        String defId = low.substring(sp2 + 1, low.length() - 1).replace("\"", "").strip();
+                        String defKey = activeDefineKind + ":" + (defId.contains(":") ? defId : (scriptNs + ":" + defId));
+                        if (!defId.isEmpty() && !seenDefines.add(defKey)) {
+                            out.add(new Diagnostic(line1, lead, raw.length(), Severity.WARNING,
+                                    ru ? ("Дублирующее объявление " + defKey) : ("Duplicate definition " + defKey)));
+                        }
+                    }
+                }
                 // Проверка опечаток в первом слове верхнеуровневой директивы
                 int sp = st.indexOf(' ');
                 String first = (sp > 0 ? st.substring(0, sp) : st).replace(":", "").toLowerCase(Locale.ROOT);
                 if (!first.isEmpty() && first.matches("[a-z_]+") && !isKnownTopKeyword(first)) {
                     String best = closestKeyword(first, TOP_KEYWORDS);
                     if (best != null) {
-                        out.add(new Diagnostic(i, lead, lead + first.length(), Severity.WARNING,
+                        out.add(new Diagnostic(line1, lead, lead + first.length(), Severity.WARNING,
                                 ru ? ("Возможная опечатка '" + first + "' — вы имели в виду '" + best + "'?")
                                         : ("Possible typo '" + first + "' — did you mean '" + best + "'?")));
                     }
@@ -218,13 +310,25 @@ public final class StudioLinter {
             // Предупреждения производительности
             if (inMoveOrFastTick && (low.contains("loop blocks in radius") || low.contains("loop all blocks"))) {
                 int pos = raw.toLowerCase(Locale.ROOT).indexOf("loop");
-                out.add(new Diagnostic(i, Math.max(0, pos), Math.min(raw.length(), Math.max(0, pos) + 22), Severity.WARNING,
+                out.add(new Diagnostic(line1, Math.max(0, pos), Math.min(raw.length(), Math.max(0, pos) + 22), Severity.WARNING,
                         ru ? "Производительность: тяжёлый перебор блоков внутри '" + activeCtx + "' может снижать TPS!"
                                 : "Performance: heavy block loop inside '" + activeCtx + "' can hurt server TPS!"));
             }
 
-            // Проверка отсутствующих файлов ресурсов внутри define-блоков
-            if (inDefine) {
+            // Проверка ключей и отсутствующих файлов ресурсов внутри define-блоков
+            if (!activeDefineKind.isEmpty()) {
+                int colIdx = st.indexOf(':');
+                if (colIdx > 0) {
+                    String propKey = st.substring(0, colIdx).strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    String[] dict = defineKeysFor(activeDefineKind);
+                    if (dict != null && propKey.matches("[a-z_]+") && !inArray(propKey, dict)) {
+                        String bestKey = closestKeyword(propKey, dict);
+                        String hint = bestKey != null ? (" — '" + bestKey + "'?") : "";
+                        out.add(new Diagnostic(line1, lead, lead + propKey.length(), Severity.WARNING,
+                                ru ? ("Неизвестное свойство '" + propKey + "' в define " + activeDefineKind + hint)
+                                        : ("Unknown property '" + propKey + "' in define " + activeDefineKind + hint)));
+                    }
+                }
                 Matcher am = ASSET_PROP_PATTERN.matcher(raw);
                 if (am.find()) {
                     String prop = am.group(1).toLowerCase(Locale.ROOT);
@@ -236,13 +340,29 @@ public final class StudioLinter {
                             int vIdx = raw.indexOf(val);
                             int cs = vIdx >= 0 ? vIdx : lead;
                             int ce = vIdx >= 0 ? vIdx + val.length() : raw.length();
-                            out.add(new Diagnostic(i, cs, Math.max(cs + 2, ce), Severity.WARNING,
+                            out.add(new Diagnostic(line1, cs, Math.max(cs + 2, ce), Severity.WARNING,
                                     ru ? ("Ресурс не найден в cache/resources: " + val)
                                             : ("Asset not found in cache/resources: " + val)));
                         }
                     }
                 }
                 continue;
+            }
+
+            // Проверка spawn/attach vfx по неизвестному ID define particle
+            if ((low.startsWith("spawn vfx ") || low.startsWith("play vfx ") || low.startsWith("attach vfx "))) {
+                Matcher qm = Pattern.compile("\"([^\"]+)\"").matcher(st);
+                if (qm.find()) {
+                    String vfxId = qm.group(1).strip().toLowerCase(Locale.ROOT);
+                    if (!vfxId.isEmpty() && !vfxId.contains("%") && !declaredVfx.contains(vfxId)) {
+                        int vStart = raw.indexOf('"' + qm.group(1) + '"');
+                        if (vStart >= 0) {
+                            out.add(new Diagnostic(line1, vStart, vStart + vfxId.length() + 2, Severity.INFO,
+                                    ru ? ("VFX '" + vfxId + "' не найден среди define particle открытых вкладок")
+                                            : ("VFX '" + vfxId + "' not found in open define particle blocks")));
+                        }
+                    }
+                }
             }
 
             // Проверка вызовов неизвестных функций (внутри событий/команд, не в комментариях и не в кавычках)
@@ -252,14 +372,13 @@ public final class StudioLinter {
                 String fn = cm.group(1);
                 String fnLow = fn.toLowerCase(Locale.ROOT);
                 if (BUILTIN_FUNCS.contains(fnLow) || declaredFuncs.contains(fnLow)) continue;
-                // Не ругаемся на ключевые конструкции вида `if (...)`
                 if (fnLow.equals("if") || fnLow.equals("else") || fnLow.equals("wait") || fnLow.equals("loop")
                         || fnLow.equals("set") || fnLow.equals("send") || fnLow.equals("sound") || fnLow.equals("item")
                         || fnLow.equals("block") || fnLow.equals("text") || fnLow.equals("color")) continue;
                 int fStart = cm.start(1);
-                out.add(new Diagnostic(i, fStart, fStart + fn.length(), Severity.INFO,
-                        ru ? ("Функция '" + fn + "' не найдена в этом файле (может быть в другом .sc)")
-                                : ("Function '" + fn + "' not declared in this file (may live in another .sc)")));
+                out.add(new Diagnostic(line1, fStart, fStart + fn.length(), Severity.INFO,
+                        ru ? ("Функция '" + fn + "' не найдена среди открытых файлов")
+                                : ("Function '" + fn + "' not declared in open files")));
             }
 
             // Проверка потенциально не заданных статических переменных {name}
@@ -273,7 +392,7 @@ public final class StudioLinter {
                     int sep = vnLow.indexOf("::");
                     String prefixKey = sep > 0 ? (vnLow.substring(0, sep) + "::*") : "";
                     if (!assignedVars.contains(vnLow) && (prefixKey.isEmpty() || !assignedVars.contains(prefixKey))) {
-                        out.add(new Diagnostic(i, vm.start(), vm.end(), Severity.INFO,
+                        out.add(new Diagnostic(line1, vm.start(), vm.end(), Severity.INFO,
                                 ru ? ("Переменная {" + vn + "} не задавалась в этом файле")
                                         : ("Variable {" + vn + "} is not assigned in this file")));
                     }
@@ -283,6 +402,47 @@ public final class StudioLinter {
 
         out.sort(Comparator.comparingInt(Diagnostic::line).thenComparingInt(Diagnostic::colStart));
         return List.copyOf(out);
+    }
+
+    private static int findUnclosedQuote(String raw) {
+        boolean inQ = false;
+        int openAt = -1;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '"' && (i == 0 || raw.charAt(i - 1) != '\\')) {
+                inQ = !inQ;
+                if (inQ) openAt = i;
+            } else if (c == '#' && !inQ) {
+                break;
+            }
+        }
+        return inQ ? openAt : -1;
+    }
+
+    private static String detectDefineKind(String low) {
+        if (low.startsWith("define block ")) return "block";
+        if (low.startsWith("define entity ") || low.startsWith("define mob ") || low.startsWith("define boss ")) return "entity";
+        if (low.startsWith("define region ") || low.startsWith("define zone ")) return "region";
+        if (low.startsWith("define particle ") || low.startsWith("define vfx ") || low.startsWith("define fx ")) return "particle";
+        if (low.startsWith("define prop ") || low.startsWith("define attachment ")) return "prop";
+        return "";
+    }
+
+    @Nullable
+    private static String[] defineKeysFor(String kind) {
+        return switch (kind) {
+            case "block" -> BLOCK_DEFINE_KEYS;
+            case "entity" -> ENTITY_DEFINE_KEYS;
+            case "region" -> REGION_DEFINE_KEYS;
+            case "particle" -> PARTICLE_DEFINE_KEYS;
+            case "prop" -> PROP_DEFINE_KEYS;
+            default -> null;
+        };
+    }
+
+    private static boolean inArray(String s, String[] arr) {
+        for (String a : arr) if (a.equals(s)) return true;
+        return false;
     }
 
     private static boolean isMissingAsset(String prop, String rawVal, String scriptNs) {

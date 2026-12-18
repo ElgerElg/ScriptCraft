@@ -372,11 +372,20 @@ public class ScriptGeoEntity extends PathfinderMob {
         }
         if (EntityDefinition.AI_VEHICLE.equals(getAiMode())) {
             if (!this.level().isClientSide) {
-                double vy = this.isNoGravity() ? 0.0D : Math.max(-1.2D, this.getDeltaMovement().y - 0.08D);
-                if (this.onGround() && vy < 0.0D) {
-                    vy = -0.04D;
+                double coast = com.scriptcraft.script.runtime.VehicleManager.decayIdleSpeed(this);
+                float rad = this.getYRot() * net.minecraft.util.Mth.DEG_TO_RAD;
+                double vx = -net.minecraft.util.Mth.sin(rad) * coast;
+                double vz = net.minecraft.util.Mth.cos(rad) * coast;
+                double vy;
+                if (isWaterFloat() && this.isInWater()) {
+                    vy = Math.min(0.12D, this.getDeltaMovement().y + 0.055D);
+                } else {
+                    vy = this.isNoGravity() ? 0.0D : Math.max(-1.2D, this.getDeltaMovement().y - 0.08D);
+                    if (this.onGround() && vy < 0.0D) {
+                        vy = -0.04D;
+                    }
                 }
-                this.setDeltaMovement(0.0D, vy, 0.0D);
+                this.setDeltaMovement(vx, vy, vz);
                 this.move(net.minecraft.world.entity.MoverType.SELF, this.getDeltaMovement());
             }
             this.calculateEntityAnimation(false);
@@ -506,6 +515,13 @@ public class ScriptGeoEntity extends PathfinderMob {
         return idx >= 0 && idx < list.size() && list.get(idx).canSteer();
     }
 
+    public boolean canRiderShoot(Entity rider) {
+        java.util.List<EntityDefinition.SeatDef> list = getSeats();
+        if (list.isEmpty()) return false;
+        int idx = getRiderSeatIndex(rider);
+        return idx >= 0 && idx < list.size() && list.get(idx).canShoot();
+    }
+
     @org.jetbrains.annotations.Nullable
     public Entity getDriverEntity() {
         for (Entity p : this.getPassengers()) {
@@ -580,9 +596,20 @@ public class ScriptGeoEntity extends PathfinderMob {
             float sideSign = seat.x() >= 0f ? 1.0f : -1.0f;
             float rad = this.getYRot() * net.minecraft.util.Mth.DEG_TO_RAD;
             double offDist = Math.max(1.1D, this.getBbWidth() * 0.65D + 0.6D);
-            double dx = -Math.cos(rad) * sideSign * offDist;
-            double dz = -Math.sin(rad) * sideSign * offDist;
-            return new net.minecraft.world.phys.Vec3(this.getX() + dx, this.getY() + 0.2D, this.getZ() + dz);
+            double[][] candidates = {
+                    {this.getX() - Math.cos(rad) * sideSign * offDist, this.getY() + 0.2D, this.getZ() - Math.sin(rad) * sideSign * offDist},
+                    {this.getX() + Math.cos(rad) * sideSign * offDist, this.getY() + 0.2D, this.getZ() + Math.sin(rad) * sideSign * offDist},
+                    {this.getX() + Math.sin(rad) * offDist, this.getY() + 0.2D, this.getZ() - Math.cos(rad) * offDist},
+                    {this.getX(), this.getY() + this.getBbHeight() + 0.2D, this.getZ()}
+            };
+            for (double[] c : candidates) {
+                net.minecraft.world.phys.AABB moved = passenger.getBoundingBox()
+                        .move(c[0] - passenger.getX(), c[1] - passenger.getY(), c[2] - passenger.getZ());
+                if (this.level().noCollision(passenger, moved)) {
+                    return new net.minecraft.world.phys.Vec3(c[0], c[1], c[2]);
+                }
+            }
+            return new net.minecraft.world.phys.Vec3(candidates[0][0], candidates[0][1], candidates[0][2]);
         }
         return super.getDismountLocationForPassenger(passenger);
     }

@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.4.4",
+  version: "1.4.5",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -951,8 +951,8 @@ command /burnmobs:
       "define block <namespace>:<id>:"
     ],
     desc: {
-      ru: "Регистрирует кастомный блок (и его предмет-блок) во вкладке ScriptCraft. Все свойства (необязательные):\n• `name:` — отображаемое имя (в кавычках).\n• `hardness:` — твёрдость/время ломания (по умолчанию `1.5`, камень `1.5`, обсидиан `50`).\n• `resistance:` — взрывоустойчивость (по умолчанию `6`).\n• `sound:` — звук шагов/ломания: `stone` (по умолчанию), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — уровень свечения `0`–`15` (по умолчанию `0`).\n• `requires_tool:` — `true` / `false` (нужен ли подходящий инструмент для дропа).\n• `facing:` — поворот при установке: `none` (`false`, `no` — без поворота), `horizontal` (`true`, `yes` — 4 стороны света, как печь), `all` (все 6 сторон, как раздатчик). Модель для поворота должна смотреть на север.\n• `render:` — режим отрисовки: `solid` (`opaque`, `cube` — обычный куб), `cutout` (`transparent`, `cutout_mipped` — прозрачные вырезы, как листва), `translucent` (`glass` — полупрозрачное стекло).\n• `model:` — путь к обычной JSON-модели блока (например `\"minecraft:block/oak_log\"` или `\"mymod:block/pillar\"`) либо к 3D `.geo.json` модели (GeckoLib).\n• `full:` — `true` / `false` (`false` не прячет грани соседних блоков и пола под 3D-моделью; с **v1.4.0** блоки с `full: false`, `render: cutout/translucent` или кастомной JSON-моделью автоматически не перекрывают соседние блоки — даже с Sodium/Embeddium/Rubidium).\n• **Формы, мульти-генерация, авто-хитбоксы, вращение, редстоун и хамелеоны (v1.2.0–1.2.2)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (авто-создание полублоков/ступенек/плит/панелей/клиньев из одного `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` и `auto_hitbox: true` (авто-хитбокс и многоблочная коллизия из `.geo.json` или обычной JSON-модели), `roll: true` (поворот по оси на 90° ПКМ в креативе), `redstone_power: 0..15` (отдача сигнала редстоуна), `dynamic: true` + `dynamic_click:` (динамические блоки-хамелеоны, перенимающие текстуры любого блока по ПКМ или из скрипта).\n• Физика: `friction:` скольжение `0`–`1` (камень `0.6`, лёд `0.98`), `speed:` множитель скорости ходьбы `0`–`8` (песок душ `0.4`), `jump:` множитель прыжка `0`–`2` (мёд `0.5`), `gravity:` `true`/`false` (падает как песок), `collision:` `true`/`false` (`false` — можно проходить насквозь), `flammable:` `true`/`false` или `burn:` и `spread:` (горючесть и распространение огня; доски: `burn: 5`, `spread: 20`; шерсть: `burn: 30`, `spread: 60`).\nДопустимые символы id: `a-z 0-9 _ . -`. Блок, объявленный до старта сервера, получает настоящий id (`mypack:crystal_block`); новый после `/sc reload` живёт во временном слоте `scriptcraft:dyn_block_N` до перезапуска.",
-      en: "Registers a custom block (and its block item) in the ScriptCraft creative tab. All properties (optional):\n• `name:` — display name.\n• `hardness:` — break hardness (default `1.5`, obsidian `50`).\n• `resistance:` — blast resistance (default `6`).\n• `sound:` — sound group: `stone` (default), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — light emission `0`–`15` (default `0`).\n• `requires_tool:` — `true` / `false`.\n• `facing:` — placement rotation: `none` (`false`, `no`), `horizontal` (`true`, `yes` — 4 directions), `all` (6 directions). Rotating models must face north.\n• `render:` — render layer: `solid` (`opaque`, `cube`), `cutout` (`transparent`, `cutout_mipped`), `translucent` (`glass`).\n• `model:` — path to a standard JSON block model (e.g. `\"minecraft:block/oak_log\"` or `\"mymod:block/pillar\"`) or a 3D `.geo.json` model (GeckoLib).\n• `full:` — `true` / `false` (`false` avoids culling adjacent floor/wall faces under 3D models; since **v1.4.0**, blocks with `full: false`, `render: cutout/translucent`, or a custom JSON model automatically never occlude neighbor faces — including under Sodium/Embeddium/Rubidium).\n• **Shapes, Multi-Forms, Auto-Hitboxes, Axis Roll, Redstone & Dynamic Chameleons (v1.2.0–1.2.2)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (auto-generates slabs/stairs/vertical slabs/panes/slopes from one single `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` and `auto_hitbox: true` (automatic hitbox & multi-block collision from `.geo.json` or JSON block models), `roll: true` (90° creative axis rotation on RMB), `redstone_power: 0..15` (redstone signal output), `dynamic: true` + `dynamic_click:` (chameleon blocks that copy any block's textures on RMB or via script).\n• Physics: `friction:` `0`–`1` (stone `0.6`, ice `0.98`), `speed:` `0`–`8` (soul sand `0.4`), `jump:` `0`–`2` (honey `0.5`), `gravity:` `true`/`false`, `collision:` `true`/`false` (`false` = walk-through), `flammable:` `true`/`false` or `burn:` & `spread:` (planks `5`/`20`, wool `30`/`60`).\nValid id chars: `a-z 0-9 _ . -`. Startup blocks get real ids; blocks added on `/sc reload` use temporary slots `scriptcraft:dyn_block_N` until restart."
+      ru: "Регистрирует кастомный блок (и его предмет-блок) во вкладке ScriptCraft. Все свойства (необязательные):\n• `name:` — отображаемое имя (в кавычках).\n• `hardness:` — твёрдость/время ломания (по умолчанию `1.5`, камень `1.5`, обсидиан `50`).\n• `resistance:` — взрывоустойчивость (по умолчанию `6`).\n• `sound:` — звук шагов/ломания: `stone` (по умолчанию), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — уровень свечения `0`–`15` (по умолчанию `0`).\n• `requires_tool:` — `true` / `false` (нужен ли подходящий инструмент для дропа).\n• `facing:` — поворот при установке: `none` (`false`, `no` — без поворота), `horizontal` (`true`, `yes` — 4 стороны света, как печь), `all` (все 6 сторон, как раздатчик). Модель для поворота должна смотреть на север.\n• `render:` — режим отрисовки: `solid` (`opaque`, `cube` — обычный куб), `cutout` (`transparent`, `cutout_mipped` — прозрачные вырезы, как листва), `translucent` (`glass` — полупрозрачное стекло).\n• `model:` — путь к обычной JSON-модели блока (например `\"minecraft:block/oak_log\"` или `\"mymod:block/pillar\"`) либо к 3D `.geo.json` модели (GeckoLib).\n• `full:` — `true` / `false` (`false` не прячет грани соседних блоков и пола под 3D-моделью; с **v1.4.0** блоки с `full: false`, `render: cutout/translucent` или кастомной JSON-моделью автоматически не перекрывают соседние блоки — даже с Sodium/Embeddium/Rubidium).\n• **Формы, мульти-генерация, авто-хитбоксы, вращение, редстоун и хамелеоны (v1.2.0–1.2.2)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (авто-создание полублоков/ступенек/плит/панелей/клиньев из одного `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` и `auto_hitbox: true` (авто-хитбокс и многоблочная коллизия из `.geo.json` или обычной JSON-модели), `hitbox_on_animate: true|false` (**v1.4.4–1.4.5** — физический хитбокс Geo-блока плавно двигается за костями анимации и поднимает сущностей вверх), `roll: true` (поворот по оси на 90° ПКМ в креативе), `redstone_power: 0..15` (отдача сигнала редстоуна), `dynamic: true` + `dynamic_click:` (динамические блоки-хамелеоны, перенимающие текстуры любого блока по ПКМ или из скрипта).\n• Физика: `friction:` скольжение `0`–`1` (камень `0.6`, лёд `0.98`), `speed:` множитель скорости ходьбы `0`–`8` (песок душ `0.4`), `jump:` множитель прыжка `0`–`2` (мёд `0.5`), `gravity:` `true`/`false` (падает как песок), `collision:` `true`/`false` (`false` — можно проходить насквозь), `flammable:` `true`/`false` или `burn:` и `spread:` (горючесть и распространение огня; доски: `burn: 5`, `spread: 20`; шерсть: `burn: 30`, `spread: 60`).\nДопустимые символы id: `a-z 0-9 _ . -`. Блок, объявленный до старта сервера, получает настоящий id (`mypack:crystal_block`); новый после `/sc reload` живёт во временном слоте `scriptcraft:dyn_block_N` до перезапуска.",
+      en: "Registers a custom block (and its block item) in the ScriptCraft creative tab. All properties (optional):\n• `name:` — display name.\n• `hardness:` — break hardness (default `1.5`, obsidian `50`).\n• `resistance:` — blast resistance (default `6`).\n• `sound:` — sound group: `stone` (default), `wood`, `metal`, `glass`, `grass`, `sand`, `wool`, `gravel`, `honey`, `slime`, `snow`.\n• `light:` — light emission `0`–`15` (default `0`).\n• `requires_tool:` — `true` / `false`.\n• `facing:` — placement rotation: `none` (`false`, `no`), `horizontal` (`true`, `yes` — 4 directions), `all` (6 directions). Rotating models must face north.\n• `render:` — render layer: `solid` (`opaque`, `cube`), `cutout` (`transparent`, `cutout_mipped`), `translucent` (`glass`).\n• `model:` — path to a standard JSON block model (e.g. `\"minecraft:block/oak_log\"` or `\"mymod:block/pillar\"`) or a 3D `.geo.json` model (GeckoLib).\n• `full:` — `true` / `false` (`false` avoids culling adjacent floor/wall faces under 3D models; since **v1.4.0**, blocks with `full: false`, `render: cutout/translucent`, or a custom JSON model automatically never occlude neighbor faces — including under Sodium/Embeddium/Rubidium).\n• **Shapes, Multi-Forms, Auto-Hitboxes, Axis Roll, Redstone & Dynamic Chameleons (v1.2.0–1.2.2)**: `shape:` (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`), `forms:` (auto-generates slabs/stairs/vertical slabs/panes/slopes from one single `define block`!), `hitbox: \"x1 y1 z1 x2 y2 z2; ...\"` and `auto_hitbox: true` (automatic hitbox & multi-block collision from `.geo.json` or JSON block models), `hitbox_on_animate: true|false` (**v1.4.4–1.4.5** — GeckoLib collision hitbox follows animated bones and smoothly lifts standing entities), `roll: true` (90° creative axis rotation on RMB), `redstone_power: 0..15` (redstone signal output), `dynamic: true` + `dynamic_click:` (chameleon blocks that copy any block's textures on RMB or via script).\n• Physics: `friction:` `0`–`1` (stone `0.6`, ice `0.98`), `speed:` `0`–`8` (soul sand `0.4`), `jump:` `0`–`2` (honey `0.5`), `gravity:` `true`/`false`, `collision:` `true`/`false` (`false` = walk-through), `flammable:` `true`/`false` or `burn:` & `spread:` (planks `5`/`20`, wool `30`/`60`).\nValid id chars: `a-z 0-9 _ . -`. Startup blocks get real ids; blocks added on `/sc reload` use temporary slots `scriptcraft:dyn_block_N` until restart."
     },
     example: `# Твёрдый светящийся блок с поворотом по 4 сторонам
 define block crystal_block:
@@ -996,7 +996,7 @@ define block magic_wool:
 	sound: wool
 	burn: 30
 	spread: 60`,
-    since: "0.1.0", related: ["struct-block-forms-shapes", "struct-dynamic-blocks", "struct-define-item", "struct-namespace"]
+    since: "0.1.0", related: ["struct-block-forms-shapes", "prop-hitbox-on-animate", "struct-dynamic-blocks", "struct-define-item", "struct-namespace"]
   },
   {
     id: "struct-define-item", category: "structures",
@@ -5344,15 +5344,16 @@ command /tiepost:
 ,
   {
     id: "define-entity", category: "structures",
-    name: { ru: "Кастомные 3D-мобы, боссы, турели и декор (define entity)", en: "Custom 3D Mobs, Bosses, Turrets & Decor (define entity)" },
+    name: { ru: "Кастомные 3D-мобы, боссы, турели и транспорт (define entity)", en: "Custom 3D Mobs, Bosses, Turrets & Vehicles (define entity)" },
     syntax: [
-      "define entity <id>:\n\tname: \"<name>\"\n\tai: hostile|passive|turret|none\n\tmodel: \"<ns:model>\"\n\ttexture: \"<ns:textures/entity/texture.png>\"\n\tanimation: \"<ns:animations>\"\n\tidle_animation: \"idle\"\n\twalk_animation: \"walk\"\n\tattack_animation: \"attack\"\n\tdeath_animation: \"death\"\n\tspawn_animation: \"roar\"\n\thealth: <N>\n\tspeed: <N>\n\tdamage: <N>\n\tattack_range: <N>\n\tfollow_range: <N>\n\thitbox: <W>x<H>\n\tscale: <N>\n\tglow: true|false\n\tparticle_bone: \"<locator=particle>\"\n\tspawn_egg: true | \"<#HEX1 #HEX2>\""
+      "define entity <id>:\n\tname: \"<name>\"\n\tai: hostile|passive|turret|vehicle|none\n\tmodel: \"<ns:model>\"\n\ttexture: \"<ns:textures/entity/texture.png>\"\n\tanimation: \"<ns:animations>\"\n\tidle_animation: \"idle\"\n\twalk_animation: \"walk\"\n\tattack_animation: \"attack\"\n\tdeath_animation: \"death\"\n\tspawn_animation: \"roar\"\n\thealth: <N>\n\tspeed: <N>\n\tdamage: <N>\n\tattack_range: <N>\n\tfollow_range: <N>\n\thitbox: <W>x<H>\n\tscale: <N>\n\tglow: true|false\n\tparticle_bone: \"<locator=particle>\"\n\tspawn_egg: true | \"<#HEX1 #HEX2>\"\n\t# Vehicle properties (v1.4.4–1.4.5, when ai: vehicle or seats:)\n\tvehicle_type: car|boat|aircraft|hover\n\tmount_y: <N>\n\tseats: \"driver <x> <y> <z>; passenger <x> <y> <z> [shoot] [bone=<name>]\"\n\tmax_speed: <N>\n\treverse_speed: <N>\n\tacceleration: <N>\n\tbraking: <N>\n\tturn_speed: <N>\n\tstep_height: <N>\n\twater_float: true|false"
     ],
     desc: {
-      ru: "Объявляет полноценную 3D-сущность в формате Blockbench / GeckoLib (`.geo.json` + `.animation.json`) **вообще без лимита слотов** и без перезапуска игры при добавлении новых видов!\n• **Режимы ИИ (`ai:`)**: `hostile` (агрессивный моб/босс), `passive` (мирный), `turret` (неподвижная 3D-турель с авто-наведением и стрельбой по враждебным мобам), `none` (статичный 3D-декор/статуя).\n• **Авто-создание яйца призыва (`spawn_egg:`, v1.2.0)**: добавьте `spawn_egg: true` или `spawn_egg: \"#0F172A #38BDF8\"` прямо в `define entity` — мод автоматически создаст предмет `<id>_spawn_egg` с двухцветной окраской без отдельного `define item`!\n• **Светящиеся текстуры (`_glowmask.png`)**: если рядом с `cyber_guardian.png` положить `cyber_guardian_glowmask.png`, светящиеся части рендерятся в полной яркости в темноте и с шейдерами.\n• **Партиклы из костей/локаторов**: `particle_bone: \"core_locator=end_rod\"` (а также `particle_effects` и `sound_effects` прямо внутри `.animation.json`!) спавнят частицы в точных мировых 3D-координатах кости с учётом её поворотов.",
-      en: "Declares a custom Blockbench / GeckoLib 3D entity (`.geo.json` + `.animation.json`) with **zero slot limits** and live `/sc reload` support!\n• **AI Modes (`ai:`)**: `hostile` (melee boss/monster), `passive` (wandering mob), `turret` (stationary sentry auto-targeting monsters), `none` (3D prop/statue).\n• **Auto Spawn Egg (`spawn_egg:`, v1.2.0)**: add `spawn_egg: true` or `spawn_egg: \"#0F172A #38BDF8\"` right inside `define entity` to auto-generate a `<id>_spawn_egg` item with two-layer tinting — no separate `define item` needed!\n• **Emissive Glowmasks (`_glowmask.png`)**: placing `<name>_glowmask.png` next to the texture automatically renders full-bright emissive layers.\n• **Bone & Locator Particles**: `particle_bone: \"core_locator=end_rod\"` (plus `.animation.json` `particle_effects` & `sound_effects` keyframes) emits particles from exact animated 3D bone/locator world positions."
+      ru: "Объявляет полноценную 3D-сущность в формате Blockbench / GeckoLib (`.geo.json` + `.animation.json`) **вообще без лимита слотов** и без перезапуска игры при добавлении новых видов!\n• **Режимы ИИ (`ai:`)**: `hostile` (агрессивный моб/босс), `passive` (мирный), `turret` (неподвижная 3D-турель с авто-наведением и стрельбой по враждебным мобам), `vehicle` (управляемый многоместный 3D-транспорт — машина, лодка, вертолёт или ховеркрафт), `none` (статичный 3D-декор/статуя).\n• **Транспорт и физика (v1.4.4–1.4.5)**: задайте `ai: vehicle`, профиль `vehicle_type` (`car` / `boat` / `aircraft` / `hover`), посадочные места `seats` (`driver`, `passenger`, `shoot`, `bone=...`) и параметры динамики (`max_speed`, `reverse_speed`, `acceleration`, `braking`, `turn_speed`, `step_height`, `water_float`, `mount_y`). Машины автоматически едут по клавишам WASD/Space водителя с инерцией и безопасной высадкой! Подробнее — см. **`struct-multiseat-vehicle`**.\n• **Авто-создание яйца призыва (`spawn_egg:`, v1.2.0)**: добавьте `spawn_egg: true` или `spawn_egg: \"#0F172A #38BDF8\"` прямо в `define entity` — мод автоматически создаст предмет `<id>_spawn_egg` с двухцветной окраской без отдельного `define item`!\n• **Светящиеся текстуры (`_glowmask.png`)**: если рядом с `cyber_guardian.png` положить `cyber_guardian_glowmask.png`, светящиеся части рендерятся в полной яркости в темноте и с шейдерами.\n• **Партиклы из костей/локаторов**: `particle_bone: \"core_locator=end_rod\"` (а также `particle_effects` и `sound_effects` прямо внутри `.animation.json`!) спавнят частицы в точных мировых 3D-координатах кости с учётом её поворотов.",
+      en: "Declares a custom Blockbench / GeckoLib 3D entity (`.geo.json` + `.animation.json`) with **zero slot limits** and live `/sc reload` support!\n• **AI Modes (`ai:`)**: `hostile` (melee boss/monster), `passive` (wandering mob), `turret` (stationary sentry auto-targeting monsters), `vehicle` (drivable multi-seat 3D vehicle — car, boat, aircraft, or hovercraft), `none` (3D prop/statue).\n• **Vehicles & Physics (v1.4.4–1.4.5)**: configure `ai: vehicle`, `vehicle_type` (`car` / `boat` / `aircraft` / `hover`), multi-seat layouts via `seats` (`driver`, `passenger`, `shoot`, `bone=...`), and driving physics (`max_speed`, `reverse_speed`, `acceleration`, `braking`, `turn_speed`, `step_height`, `water_float`, `mount_y`). Vehicles drive automatically from driver WASD/Space input with smooth momentum coasting and safe dismount detection — see **`struct-multiseat-vehicle`**.\n• **Auto Spawn Egg (`spawn_egg:`, v1.2.0)**: add `spawn_egg: true` or `spawn_egg: \"#0F172A #38BDF8\"` right inside `define entity` to auto-generate a `<id>_spawn_egg` item with two-layer tinting — no separate `define item` needed!\n• **Emissive Glowmasks (`_glowmask.png`)**: placing `<name>_glowmask.png` next to the texture automatically renders full-bright emissive layers.\n• **Bone & Locator Particles**: `particle_bone: \"core_locator=end_rod\"` (plus `.animation.json` `particle_effects` & `sound_effects` keyframes) emits particles from exact animated 3D bone/locator world positions."
     },
-    example: `namespace gecko
+    example: {
+      ru: `namespace gecko
 
 define entity cyber_guardian:
 	name: "&b&lКибер-Страж"
@@ -5367,8 +5368,55 @@ define entity cyber_guardian:
 	damage: 8
 	hitbox: 1.3x2.6
 	scale: 1.15
-	particle_bone: "core_locator=end_rod"`,
-    since: "0.9.10", related: ["struct-spawn-eggs", "eff-geo-entity", "define-armor", "eff-geo-item-block", "res-auto-ogg-studio"]
+	particle_bone: "core_locator=end_rod"
+
+define entity patrol_car:
+	name: "&eПатрульный джип"
+	ai: vehicle
+	vehicle_type: car
+	model: "gecko:patrol_car"
+	hitbox: 2.2x1.6
+	seats: "driver -0.45 0.75 0.5; passenger 0.45 0.75 0.5; gunner 0 1.4 -0.6 shoot"
+	max_speed: 0.70
+	reverse_speed: 0.25
+	acceleration: 0.16
+	braking: 0.30
+	turn_speed: 4.5
+	step_height: 1.1
+	water_float: false`,
+      en: `namespace gecko
+
+define entity cyber_guardian:
+	name: "&b&lCyber Guardian"
+	ai: hostile
+	model: "gecko:cyber_guardian"
+	texture: "gecko:textures/entity/cyber_guardian.png"
+	animation: "gecko:cyber_guardian"
+	idle_animation: "idle"
+	walk_animation: "walk"
+	attack_animation: "attack"
+	health: 120
+	damage: 8
+	hitbox: 1.3x2.6
+	scale: 1.15
+	particle_bone: "core_locator=end_rod"
+
+define entity patrol_car:
+	name: "&ePatrol Jeep"
+	ai: vehicle
+	vehicle_type: car
+	model: "gecko:patrol_car"
+	hitbox: 2.2x1.6
+	seats: "driver -0.45 0.75 0.5; passenger 0.45 0.75 0.5; gunner 0 1.4 -0.6 shoot"
+	max_speed: 0.70
+	reverse_speed: 0.25
+	acceleration: 0.16
+	braking: 0.30
+	turn_speed: 4.5
+	step_height: 1.1
+	water_float: false`
+    },
+    since: "0.9.10", related: ["struct-multiseat-vehicle", "struct-spawn-eggs", "eff-geo-entity", "define-armor", "eff-geo-item-block", "res-auto-ogg-studio"]
   },
   {
     id: "define-armor", category: "structures",
@@ -5490,16 +5538,17 @@ define item plasma_rifle:
     syntax: [
       "attach prop \"<slot>\" model \"<ns:model>\" [texture \"<ns:path.png>\"] [animation \"<clip>\"] to <head|body|right_arm|left_arm|right_leg|left_leg> of <player | npc \"id\"> [offset <X> <Y> <Z>] [rotation <RX> <RY> <RZ>] [scale <N>]",
       "attach prop \"<slot>\" item \"<item_id>\" to <bone> of <player | npc \"id\"> [offset <X> <Y> <Z>] [rotation <RX> <RY> <RZ>] [scale <N>]",
+      "attach prop \"<id>\" [as \"<slot>\"] to <target | npc \"id\">",
       "detach prop \"<slot>\" from <player | npc \"id\">",
       "clear props of <player | npc \"id\">"
     ],
     desc: {
-      ru: "Прикрепляет 3D-модель `.geo.json` (с собственной цикличной анимацией и `_glowmask.png`!) или любой предмет прямо к выбранной кости тела игрока или фейкового NPC (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`). Идеально для рюкзаков, крыльев, дронов на плечо, кобуры, наручников или меча за спиной — аттачи плавно двигаются вместе с ходьбой, приседанием и эмоциями `PlayerAnimator`!",
-      en: "Attaches an animated `.geo.json` 3D model (with `_glowmask.png` support) or any Minecraft/custom item directly to a bone (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`) of a player or fake NPC, moving seamlessly with walking, sneaking, and `PlayerAnimator` animations."
+      ru: "Прикрепляет 3D-модель `.geo.json` (с собственной цикличной анимацией и `_glowmask.png`!) или любой предмет прямо к выбранной кости тела игрока или фейкового NPC (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`). Смещения `offset` задаются в пикселях модели (`16 px = 1 блок`). С версии **v1.4.4–1.4.5** можно также объявлять переиспользуемые **`define prop <id>:`** и настраивать их интерактивным **3D Prop Gizmo** в `❖ Редактор → PRP`!",
+      en: "Attaches an animated `.geo.json` 3D model (with `_glowmask.png` support) or any Minecraft/custom item directly to a bone (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`) of a player or fake NPC, moving seamlessly with walking, sneaking, and `PlayerAnimator` animations. Offsets use Blockbench pixels (`16 px = 1 block`). Since **v1.4.4–1.4.5** you can also declare reusable **`define prop <id>:`** blocks and position them visually using the **3D Prop Gizmo** inside `❖ Editor → PRP`!"
     },
     example: `command /drone:
 	attach prop "drone" model "gecko:shoulder_drone" animation "hover" to body of player offset -6 5 2 scale 0.85`,
-    since: "0.9.10", related: ["eff-npc", "define-armor", "eff-geo-entity"]
+    since: "0.9.10", related: ["struct-define-prop", "eff-npc", "define-armor", "eff-geo-entity"]
   },
   {
     id: "eff-camera-cutscene", category: "effects",
@@ -8382,20 +8431,20 @@ command /tpnear:
   {
     id: "studio-universal-editor", category: "commands",
     name: {
-      ru: "Универсальный Редактор Studio (11 фич), 3D-превью и свободная 3D-камера (v1.4.3)",
-      en: "Universal Studio Editor (11 Features), Live 3D Previews & Free 3D Camera (v1.4.3)"
+      ru: "Универсальный Редактор Studio (13 фич), 3D-превью, FX Studio, Prop Gizmo и свободная 3D-камера (v1.4.5)",
+      en: "Universal Studio Editor (13 Features), 3D Previews, FX Studio, Prop Gizmo & Free 3D Camera (v1.4.5)"
     },
     syntax: [
-      "❖ Editor  →  GUI | HUD | 3D | Waypoint | NPC | Region | Mob/Entity | Block | Item | Recipe | Loot",
+      "❖ Editor  →  GUI | HUD | 3D | Waypoint | NPC | Region | Mob/Entity | Block | Item | Recipe | Loot | FX | Prop",
       "Feature Browser:  Collapsible Categories + Global Search + ★ Pinned Favorite Items"
     ],
     desc: {
-      ru: "Кнопка визуального конструктора в Studio называется **«❖ Редактор»** (`❖ Editor`) и объединяет **все 11 типов фич скрипта** с реальными интерактивными превью (**расширено в v1.4.3**):\n• **Однопанельное окно выбора фич с раскрываемыми категориями:** каждая категория (`GUI`, `HUD`, `3D`, `Waypoints`, `NPC`, `Регионы`, `Мобы`, `Блоки`, `Предметы`, `Крафты`, `Лут-таблицы`) раскрывается/сворачивается кликом (`▾`/`▸`) и имеет кнопку `[+]` для создания; сквозной поиск ищет сразу по **всем** категориям; **★ Избранное** закрепляется сверху по **конкретным фичам** и сохраняется на клиенте (`client-ui.properties`).\n• **Новые визуальные редакторы в v1.4.3:**\n  – **Регионы (`define region`):** 3D-каркас `cuboid` / `sphere` / `cylinder`, цвет границ через палитру NanoVG, выпадающие Select-флаги защиты и главная кнопка **«🎥 Выделить в мире (3D-камера)»** — отцепляет свободную 3D-камеру от игрока (без команд и палок!), чтобы облететь территорию, кликнуть ЛКМ/ПКМ по углам и вернуться сразу в редактор.\n  – **Крафты (`define recipe`):** интерактивный верстак 3×3 / Печь / Камнерез с реальными иконками предметов (ЛКМ по слоту — выбор с автодополнением, ПКМ — очистить).\n  – **Лут-таблицы (`define loot`):** визуальные карточки дропов с реальными иконками, кнопками `+ Дроп` / `Дубл.` / `✕` и живым расчётом итогового **% шанса** каждого предмета.\n• **Реальные 3D и WYSIWYG превью остальных редакторов:** NPC (`GuiEntityRenderer` со скином), Мобы (`GeckoLib` + клипы + 3D-хитбокс), Блоки/Предметы (автоподгрузка обычных Minecraft `.json` моделей, `blockstates/` и текстур с учётом `namespace`, `Geo` + анимации, сохранение и точный 3D-превью `hitbox: auto`), Метки (`1-в-1` превью + `beam_color` + `near_fade` + слайдер дистанции).\n• **Тест освещения и управление камерой:** кнопка **«Свет»** переключает 3D-превью в ночной режим для проверки `light`, `light_color`, `light_radius`, `light_intensity` и `glow` с радиальным кольцом и 3D-сеткой; во всех 3D-превью и редакторах Студии камера свободно вращается на **ЛКМ**, перемещается (pan) на **ПКМ / СКМ** и масштабируется колесом мыши.\n• **Палитра NanoVG, плавные UI-анимации, Select-меню и автодополнение ресурсов везде** + универсальный тумблер `⛶ На весь экран (fullscreen)` для всех GUI/HUD-элементов.",
-      en: "The visual builder button in Studio is **“❖ Editor”** and unifies **all 11 script feature types** with live interactive previews (**expanded in v1.4.3**):\n• **Single-Pane Collapsible Feature Browser:** every category (`GUI`, `HUD`, `3D`, `Waypoints`, `NPCs`, `Regions`, `Mobs`, `Blocks`, `Items`, `Recipes`, `Loot Tables`) expands/collapses (`▾`/`▸`) with a `[+]` create button; global search filters across **all** categories; **★ Favorites** pins **individual features** at the very top and persists on the client (`client-ui.properties`).\n• **New Visual Editors in v1.4.3:**\n  – **Regions (`define region`):** live 3D `cuboid` / `sphere` / `cylinder` wireframe, NanoVG color picker for border tint, dropdown protection flags, and the **“🎥 Pick in World (3D Cam)”** button — detaches a free-flying 3D camera from your player (no commands or wands!), letting you fly around, LMB/RMB corners, press Enter, and land straight back in the editor.\n  – **Recipes (`define recipe`):** interactive 3x3 Crafting Table / Furnace / Stonecutter bench with real item icons (LMB slot to set item with autocomplete, RMB to clear).\n  – **Loot Tables (`define loot`):** visual drop cards with real item icons, `+ Drop` / `Dup` / `✕` buttons, and live effective **% drop probability** bars.\n• **Live 3D & WYSIWYG Previews Across Existing Editors:** NPCs (`GuiEntityRenderer` with real skins), Mobs (`GeckoLib` + clips + 3D hitbox), Blocks/Items (automatic loading of standard non-Geo Minecraft `.json` models, `blockstates/`, and textures respecting script `namespace`, plus `Geo` + animations and accurate `hitbox: auto` preview & serialization), Waypoints (1-to-1 preview + `beam_color` + `near_fade` + distance slider).\n• **Lighting Test & 3D Camera Pan:** the **“Light”** toggle switches 3D previews into dark night mode to inspect `light`, `light_color`, `light_radius`, `light_intensity`, and `glow` with a live radial spill grid and radius ring; across all Studio 3D previews & editors, **LMB** orbits, **RMB / MMB** pans the camera, and mouse wheel zooms.\n• **NanoVG Color Picker, Smooth UI Animations, Select Menus & Tab Autocomplete Everywhere** plus universal `⛶ Fullscreen` toggle for every GUI/HUD element."
+      ru: "Кнопка визуального конструктора в Studio называется **«❖ Редактор»** (`❖ Editor`) и объединяет **все 13 типов фич скрипта** с реальными интерактивными превью (**улучшено в v1.4.5**):\n• **Однопанельное окно выбора фич с раскрываемыми категориями:** каждая категория (`GUI`, `HUD`, `3D`, `Waypoints`, `NPC`, `Регионы`, `Мобы/Транспорт`, `Блоки`, `Предметы`, `Крафты`, `Лут`, `Частицы FX`, `3D Пропы`) раскрывается/сворачивается кликом (`▾`/`▸`) и имеет кнопку `[+]` для создания; сквозной поиск ищет сразу по **всем** категориям; **★ Избранное** закрепляется сверху по **конкретным фичам** и сохраняется на клиенте (`client-ui.properties`).\n• **Редакторы v1.4.4–1.4.5 (FX Studio & 3D Prop Gizmo):**\n  – **Частицы (`define particle` / FX Studio):** живой 3D-превьювер с перспективной сеткой пола, градиентной шкалой `color_start → color_end`, рендером ваших PNG-спрайтов и кнопкой `💥 Залп`.\n  – **3D-пропы (`define prop` / Prop Gizmo):** реальная 3D-модель игрока, кнопки быстрого выбора кости (`Гол`/`Торс`/`Руки`/`Ноги`), рендер предметов и живых `.geo.json`-моделей с интерактивными X/Y/Z осями `Move` (в Blockbench-пикселях `16 px = 1 блок`, `Shift` — точный шаг) / `Rotate` / `Scale`.\n• **Визуальные редакторы регионов, крафтов, лута и транспорта:** **Регионы** (3D-каркас `cuboid` / `sphere` / `cylinder` + `__global__`, чипы атмосферы/пост-эффектов и отцепляемая **🎥 3D-камера**), **Мобы/Транспорт** (`GeckoLib` + пины мест `D`/`P`/`G`), **Крафты** (верстак 3×3 / Печь / Камнерез), **Лут-таблицы** (живой % вероятности), **NPC**, **Блоки/Предметы** (обычные JSON + `Geo` + точный `hitbox: auto`), **Метки** (`1-в-1` превью).\n• **Живой фоновый линтер, тест освещения и управление камерой:** мгновенное волнистое подчёркивание опечаток/ошибок по мере набора (включая кросс-файловые `function` и `define particle`!), кнопка **«Свет»** для ночной проверки `light`/`glow`, орбита ЛКМ, сдвиг ПКМ/СКМ, зум колесом и тумблер `⛶ На весь экран` в GUI/HUD.",
+      en: "The visual builder button in Studio is **“❖ Editor”** and unifies **all 13 script feature types** with live interactive previews (**upgraded in v1.4.5**):\n• **Single-Pane Collapsible Feature Browser:** every category (`GUI`, `HUD`, `3D`, `Waypoints`, `NPCs`, `Regions`, `Mobs/Vehicles`, `Blocks`, `Items`, `Recipes`, `Loot`, `Particles FX`, `3D Props`) expands/collapses (`▾`/`▸`) with a `[+]` create button; global search filters across **all** categories; **★ Favorites** pins **individual features** at the very top (`client-ui.properties`).\n• **v1.4.4–1.4.5 Visual Studios (FX Studio & 3D Prop Gizmo):**\n  – **Particles (`define particle` / FX Studio):** live 3D emitter viewport with perspective floor grid, `color_start → color_end` gradient bar, custom PNG sprite rendering, and `💥 Burst` trigger.\n  – **3D Props (`define prop` / Prop Gizmo):** real 3D player rig, quick bone pills (`Head`/`Body`/`Arm`/`Leg`), live item + `.geo.json` model preview, and interactive X/Y/Z axis gizmos for `Move` (Blockbench pixels `16 px = 1 block`, `Shift` fine precision), `Rotate`, and `Scale`.\n• **Regions, Recipes, Loot, Vehicles & More:** **Regions** (`cuboid` / `sphere` / `cylinder` + `__global__`, atmosphere/Post-FX badges, and **🎥 3D Free-Cam**), **Mobs/Vehicles** (`GeckoLib` + projected `D`/`P`/`G` seat markers), **Recipes**, **Loot Tables**, **NPCs**, **Blocks/Items** (JSON + `Geo` + `hitbox: auto`), and **Waypoints**.\n• **Live Background Linter, Lighting Test & Camera Pan:** real-time squiggly diagnostics across all open files (including cross-file `function` and `define particle` checks), **“Light”** night mode toggle, **LMB** orbit / **RMB+MMB** pan / **Wheel** zoom, and universal `⛶ Fullscreen` in GUI/HUD."
     },
     example: {
       ru: `# Откройте любой .sc скрипт в Studio (F3 + \`) и нажмите «❖ Редактор»
-# Выбирайте или создавайте GUI, HUD, 3D-экраны, Регионы (с 3D-камерой!), Крафты, Лут, Метки, NPC, Мобов, Блоки и Предметы.
+# Доступны 13 редакторов: GUI, HUD, 3D, Waypoints, NPC, Регионы, Мобы/Транспорт, Блоки, Предметы, Крафты, Лут, FX и 3D-Пропы.
 define region safe_hub:
 	name: "&bГлавный Хаб"
 	world: "minecraft:overworld"
@@ -8407,7 +8456,7 @@ define region safe_hub:
 	break: false
 	place: false`,
       en: `# Open any .sc script in Studio (F3 + \`) and click "❖ Editor"
-# Pick or create GUI, HUD, 3D Screens, Regions (with 3D Free-Cam!), Recipes, Loot, Waypoints, NPCs, Mobs, Blocks, and Items.
+# All 13 visual editors ready: GUI, HUD, 3D Screens, Waypoints, NPCs, Regions, Mobs/Vehicles, Blocks, Items, Recipes, Loot, FX & Props.
 define region safe_hub:
 	name: "&bMain Hub"
 	world: "minecraft:overworld"
@@ -8419,7 +8468,7 @@ define region safe_hub:
 	break: false
 	place: false`
     },
-    since: "1.4.3", related: ["cmd-journal", "struct-define-region", "struct-define-loot", "studio-variables-manager"]
+    since: "1.4.3", related: ["studio-live-linter", "struct-define-particle", "struct-define-prop", "struct-define-region", "struct-define-loot", "studio-variables-manager"]
   },
   {
     id: "struct-define-region", category: "structures",
@@ -8428,7 +8477,7 @@ define region safe_hub:
       en: "WorldGuard-Style Regions & Zones with 3D Boundaries and Free-Cam Picker (define region)"
     },
     syntax: [
-      "define region <id>:\n\tname: \"<title>\"\n\tworld: \"minecraft:overworld\" | \"any\"\n\tshape: cuboid | sphere | cylinder\n\tpos1: <x y z>          # for cuboid\n\tpos2: <x y z>          # for cuboid\n\tcenter: <x y z>        # for sphere / cylinder\n\tradius: <N>            # for sphere / cylinder\n\tmin_y: <Y> / max_y: <Y> # for cylinder\n\tpriority: <int>\n\tcolor: \"#38BDF8\"\n\tpvp | break | place | build | interact | damage | invincible | fall_damage | hunger | mob_spawn | explosions | item_drop | item_pickup | entry: true | false\n\tbypass_permission: \"<node>\"\n\tgreeting: \"<msg>\"\n\tfarewell: \"<msg>\"\n\tmusic: \"<sound_id>\"",
+      "define region <id | __global__>:\n\tname: \"<title>\"\n\tworld: \"minecraft:overworld\" | \"any\"\n\tshape: cuboid | sphere | cylinder | global\n\tpos1: <x y z>          # for cuboid\n\tpos2: <x y z>          # for cuboid\n\tcenter: <x y z>        # for sphere / cylinder\n\tradius: <N>            # for sphere / cylinder\n\tmin_y: <Y> / max_y: <Y> # for cylinder\n\tpriority: <int>\n\tcolor: \"#38BDF8\"\n\tpvp | break | place | build | interact | damage | invincible | fall_damage | hunger | mob_spawn | explosions | item_drop | item_pickup | entry: true | false\n\tbypass_permission: \"<node>\"\n\tgreeting: \"<msg>\"\n\tfarewell: \"<msg>\"\n\tmusic: \"<sound_id>\"\n\t# Atmosphere & Post-FX (v1.4.4–1.4.5):\n\tfog_color: \"#HEX\"  |  fog_start: <N>  |  fog_end: <N>  |  sky_color: \"#HEX\"\n\tambient_light: <0..1>  |  light_tint: \"#HEX\"  |  time: <-1|0..24000>\n\tweather: inherit|clear|rain|storm|snow|ash  |  transition_time: <sec>\n\tvignette: <0..1>  |  vignette_color: \"#HEX\"  |  blur: <0..1>  |  grain: <0..1>  |  glitch: <0..1>  |  color_tint: \"#HEX\"  |  tint_alpha: <0..1>",
       "on enter region [\"<id>\"]:  /  on leave region [\"<id>\"]:   # event-region, %region%, %region_name%",
       "if <player|loc> is [not] in region \"<id>\"   /   if <player|loc> is [not] in any region",
       "if region \"<id>\" allows|denies \"<flag>\"",
@@ -8437,8 +8486,8 @@ define region safe_hub:
       "event-region  |  region of <player>  |  regions of <player>  |  region at <loc>  |  all regions  |  players in region \"<id>\""
     ],
     desc: {
-      ru: "Полноценная встроенная система регионов и защищённых зон (**аналог WorldGuard для Forge 1.20.1**, добавлена в **v1.4.3**) с O(1) пространственной сеткой чанков, приоритетами перекрытий, 12 флагами защиты, живыми 3D-границами и **свободной 3D-камерой выделения прямо из Studio (без команд и палок!)**:\n• **Три 3D-формы:** `cuboid` (`pos1`..`pos2`), `sphere` (`center` + `radius`), `cylinder` (`center` + `radius` + `min_y`..`max_y`).\n• **12 флагов защиты + алиасы:** `pvp`, `break`, `place` (`build` задаёт сразу оба), `interact`, `damage` (`invincible: true` = `damage: false`), `fall_damage`, `hunger` (отключает потерю сытости), `mob_spawn`, `explosions`, `item_drop`, `item_pickup`, `entry` (блокирует вход и мягко возвращает обратно). При пересечении регионов побеждает регион с большим `priority`, где флаг явно задан.\n• **Права обхода, приветствия и музыка:** `bypass_permission` (интеграция с LuckPerms + OP), `greeting` / `farewell` (actionbar при входе/выходе), `music` (автозапуск и остановка фонового трека при пересечении границы).\n• **Свободная 3D-камера в Studio (без палок и команд!):** откройте любой регион в **❖ Редакторе** и нажмите **«🎥 Выделить в мире (3D-камера)»**. Камера отцепится от игрока (сам персонаж остаётся стоять на месте): `WASD + Space/Shift` (+ `Ctrl` ускорение) — полёт, колесо — скорость/радиус, **ЛКМ** — Точка 1 / центр, **ПКМ** — Точка 2 / радиус, **Q** — переключение формы (`cuboid`/`sphere`/`cylinder`), **Enter / F** — сохранить координаты и вернуться прямо в редактор региона, **Esc** — отмена.\n• **События, условия, выражения и рантайм-управление:** `on enter region` / `on leave region`, `is in region`, `region allows|denies`, `set flag ... of region ... to ...`, `show/hide region boundaries`, `region of player`, `regions of player`, `all regions`, `players in region \"<id>\"`.",
-      en: "Built-in WorldGuard-style region & zone protection system for Forge 1.20.1 (**added in v1.4.3**) with an O(1) spatial chunk grid, overlapping priorities, 12 protection flags, live 3D boundaries, and a **detached 3D Free-Cam picker inside Studio (no commands or wands required!)**:\n• **Three 3D Shapes:** `cuboid` (`pos1`..`pos2`), `sphere` (`center` + `radius`), and `cylinder` (`center` + `radius` + `min_y`..`max_y`).\n• **12 Protection Flags + Aliases:** `pvp`, `break`, `place` (`build` sets both), `interact`, `damage` (`invincible: true` sets `damage: false`), `fall_damage`, `hunger` (prevents hunger drain), `mob_spawn`, `explosions`, `item_drop`, `item_pickup`, and `entry` (blocks unauthorized entry and pushes players back). Overlapping regions resolve by highest `priority` with an explicit flag.\n• **Bypass, Greetings & Zone Music:** `bypass_permission` (LuckPerms + OP), `greeting` / `farewell` actionbar banners, and `music` (auto-starts on enter, auto-stops on leave).\n• **Studio 3D Free-Cam Picker (No Wands / No Commands!):** open any region in **❖ Editor** and click **“🎥 Pick in World (3D Cam)”**. Your camera detaches while your player body stays frozen: `WASD + Space/Shift` (`Ctrl` boost) to fly, scroll for speed/radius, **LMB** sets Pos 1 / center, **RMB** sets Pos 2 / radius, **Q** cycles shape (`cuboid`/`sphere`/`cylinder`), **Enter / F** writes coordinates straight into the script and reopens Studio, **Esc** cancels.\n• **Events, Conditions, Expressions & Runtime Control:** `on enter region` / `on leave region`, `is in region`, `region allows|denies`, `set flag ... of region ... to ...`, `show/hide region boundaries`, `region of player`, `regions of player`, `all regions`, and `players in region \"<id>\"`."
+      ru: "Полноценная встроенная система регионов и защищённых зон (**аналог WorldGuard для Forge 1.20.1**, добавлена в **v1.4.3**, расширена в **v1.4.4–1.4.5**) с O(1) пространственной сеткой чанков, мировым регионом **`__global__`**, каскадным наследованием флагов, 12 флагами защиты, плавной атмосферой / Пост-FX и **свободной 3D-камерой выделения прямо из Studio**:\n• **Четыре формы и наследование:** `cuboid`, `sphere`, `cylinder`, а также мировой **`__global__`** (`shape: global`, приоритет `-1000`). Если флаг в дочернем регионе не задан, он наследуется от нижележащих регионов или `__global__`.\n• **12 флагов защиты + алиасы:** `pvp`, `break`, `place` (`build`), `interact`, `damage` (`invincible: true` = `damage: false`), `fall_damage`, `hunger`, `mob_spawn`, `explosions`, `item_drop`, `item_pickup`, `entry`.\n• **Атмосфера и Пост-FX (v1.4.4–1.4.5):** плавные переходы тумана (`fog_color`, `fog_start`, `fog_end`), неба (`sky_color`), освещения (`ambient_light`, `light_tint`), визуального времени суток (`time`), погоды (`clear`/`rain`+молнии `storm`/`snow`/`ash`), виньетки, размытия, зерна, RGB-глитча и тонировки (см. **`region-atmosphere-global`**).\n• **Свободная 3D-камера в Studio (без палок и команд!):** в **❖ Редакторе** нажмите **«🎥 Выделить в мире (3D-камера)»**: `WASD + Space/Shift` — полёт, **ЛКМ** / **ПКМ** — границы, **Q** — форма, **Enter / F** — сохранить, **Esc** — отмена.",
+      en: "Built-in WorldGuard-style region & zone protection system for Forge 1.20.1 (**added in v1.4.3**, expanded in **v1.4.4–1.4.5**) with an O(1) spatial chunk grid, world-wide **`__global__`** support, cascading flag inheritance, 12 protection flags, smooth atmosphere/Post-FX transitions, and a **detached 3D Free-Cam picker in Studio**:\n• **Four Shapes & Cascading Inheritance:** `cuboid`, `sphere`, `cylinder`, plus world-wide **`__global__`** (`shape: global`, default priority `-1000`). Any flag left unset on a child region inherits its allow/deny value from lower-priority regions or `__global__`.\n• **12 Protection Flags + Aliases:** `pvp`, `break`, `place` (`build`), `interact`, `damage` (`invincible: true` = `damage: false`), `fall_damage`, `hunger`, `mob_spawn`, `explosions`, `item_drop`, `item_pickup`, and `entry`.\n• **Atmosphere & Post-FX (v1.4.4–1.4.5):** smooth fog (`fog_color`, `fog_start`, `fog_end`), `sky_color`, lighting (`ambient_light`, `light_tint`), visual `time`, `weather` (`clear`/`rain`/`storm`/`snow`/`ash`), vignette, blur haze, film grain, RGB glitch, and color tint — see **`region-atmosphere-global`**.\n• **Studio 3D Free-Cam Picker:** open any region in **❖ Editor** and click **“🎥 Pick in World (3D Cam)”**: `WASD + Space/Shift` to fly, **LMB** / **RMB** for corners, **Q** cycles shape, **Enter / F** saves straight back to Studio, **Esc** cancels."
     },
     example: {
       ru: `# === РАСШИРЕННЫЙ ПРИМЕР СИСТЕМЫ РЕГИОНОВ (v1.4.3) ===
@@ -8735,8 +8784,8 @@ set {-session::%player%::afk} to false
       "hitbox_on_animate: true|false"
     ],
     desc: {
-      ru: "Опциональное свойство в `define block` (**v1.4.4**, по умолчанию `false`). При `true` физический и визуальный хитбокс GeckoLib-блока автоматически пересчитывается и двигается вслед за костями анимации (например, плавно открывающиеся двери или гермозатворы). При включении сервер предзапекает кадры и использует лёгкие swept proxy-коллайдеры — тикер работает только пока идёт анимация, а при `hold` держит последний кадр.",
-      en: "Optional property inside `define block` (**v1.4.4**, default `false`). When set to `true`, the GeckoLib block collision and selection hitbox dynamically follows animated bone transforms (ideal for sliding blast doors or moving hatches). The server pre-bakes quantized animation frames with swept proxy colliders, ticking only while the animation runs and holding the final frame cleanly on `hold`."
+      ru: "Опциональное свойство в `define block` (**v1.4.4**, улучшено в **v1.4.5**, по умолчанию `false`). При `true` физический и визуальный хитбокс GeckoLib-блока автоматически пересчитывается с учётом позиций, поворотов и **масштаба** костей и двигается вслед за анимацией. В **v1.4.5** добавлен плавный вертикальный подъём сущностей (поднимающиеся платформы/люки без застревания) и сохранение активного анимированного хитбокса после выгрузки и повторной загрузки чанка.",
+      en: "Optional property inside `define block` (**v1.4.4**, upgraded in **v1.4.5**, default `false`). When set to `true`, the GeckoLib block collision and selection hitbox dynamically follows animated bone position, rotation, and **scale**. **v1.4.5** adds smooth vertical step-up lifting for rising hatches/platforms and chunk-reload state persistence so animated hitboxes resume reliably after chunk unload."
     },
     example: {
       ru: `define block blast_door:
@@ -8769,8 +8818,8 @@ set {-session::%player%::afk} to false
       "<entity> is [not] driver [of <vehicle>] | is [not] passenger [of <vehicle>] | <vehicle> has [no] free seat | is [not] driven"
     ],
     desc: {
-      ru: "Расширенная система транспорта (**v1.4.4**) внутри `define entity`: поддержка нескольких посадочных мест (`driver`, `passenger`, стрелок `shoot`, привязка к кости `bone=...`), физические профили (`car`, `boat`, `aircraft`, `hover`) и точные параметры (`max_speed`, `reverse_speed`, `acceleration`, `braking`, `turn_speed`, `step_height`, `water_float`). Управлять транспортом может только водитель.",
-      en: "Expanded multi-seat vehicle system (**v1.4.4**) in `define entity`: define multiple seats (`driver`, `passenger`, `shoot`, optional `bone=...`), physics presets (`car`, `boat`, `aircraft`, `hover`), and tuning properties (`max_speed`, `reverse_speed`, `acceleration`, `braking`, `turn_speed`, `step_height`, `water_float`). Only the assigned driver seat can steer the vehicle."
+      ru: "Расширенная система транспорта (**v1.4.4**, улучшено в **v1.4.5**) внутри `define entity`: поддержка нескольких посадочных мест (`driver`, `passenger`, стрелок `shoot`, привязка к кости `bone=...`), физические профили (`car`, `boat`, `aircraft`, `hover`) и точные параметры (`max_speed`, `reverse_speed`, `acceleration`, `braking`, `turn_speed`, `step_height`, `water_float`). В **v1.4.5** машины с `ai: vehicle` едут сами сразу из коробки по клавишам WASD/Space с плавной инерцией наката, держатся на воде при `water_float: true` и ищут безопасную точку высадки вокруг борта/кормы, а в Studio видны 3D-маркеры мест `D`/`P`/`G`.",
+      en: "Expanded multi-seat vehicle system (**v1.4.4**, upgraded in **v1.4.5**) in `define entity`: define multiple seats (`driver`, `passenger`, `shoot`, optional `bone=...`), physics presets (`car`, `boat`, `aircraft`, `hover`), and tuning properties (`max_speed`, `reverse_speed`, `acceleration`, `braking`, `turn_speed`, `step_height`, `water_float`). **v1.4.5** makes `ai: vehicle` drive automatically out of the box from WASD/Space input with smooth momentum decay, unmanned water buoyancy (`water_float: true`), smart safe dismount probing around sides/rear, and live `D`/`P`/`G` 3D seat pins in Studio."
     },
     example: {
       ru: `define entity patrol_car:
@@ -8813,8 +8862,8 @@ on right click entity:
       "Studio Editor → Automatic real-time diagnostics (~350ms debounce)"
     ],
     desc: {
-      ru: "Фоновый анализатор кода прямо при наборе текста в **ScriptCraft Studio** (**v1.4.4**): работает в отдельном daemon-потоке с задержкой 350 мс без влияния на FPS. Подчёркивает волнистой линией ошибки парсера (`ERROR`), опечатки ключевых слов, вызовы несуществующих функций, неинициализированные переменные, отсутствующие модели/текстуры (`WARNING`) и тяжёлые циклы (`loop blocks` в `on player move`). В статусбаре доступен кликабельный счётчик для мгновенного перехода к следующей проблеме.",
-      en: "Real-time background code analyzer right inside **ScriptCraft Studio** (**v1.4.4**): runs on a dedicated daemon thread with a 350ms debounce and zero FPS impact. Draws colored squiggly underlines and gutter markers for parser errors (`ERROR`), keyword typos, undefined function calls, unset variables, missing asset files (`WARNING`), and heavy loops (`loop blocks` inside `on player move`). A clickable status-bar badge jumps straight to the next diagnostic."
+      ru: "Фоновый анализатор кода прямо при наборе текста в **ScriptCraft Studio** (**v1.4.4**, усилен в **v1.4.5**): работает в отдельном daemon-потоке с задержкой 350 мс без влияния на FPS. Подчёркивает волнистой линией на точных 1-based строках ошибки парсера (`[ERROR]`), незакрытые кавычки, дубликаты `define <kind> <id>`, опечатки свойств в `define` (с подсказкой расстояния Левенштейна), вызовы несуществующих функций, неинициализированные переменные, отсутствующие модели/текстуры/VFX (`[WARN]`) и тяжёлые циклы (`[INFO]` с индикатором `ℹ N`). Знает функции и `define particle` из **всех открытых скриптов** в Studio!",
+      en: "Real-time background code analyzer inside **ScriptCraft Studio** (**v1.4.4**, upgraded in **v1.4.5**): runs on a daemon thread (350ms debounce, zero FPS impact) with exact 1-based line alignment. Highlights `[ERROR]` parser errors & unclosed quotes, `[WARN]` duplicate `define` IDs, property typos inside `define` blocks (with Levenshtein hints), undefined functions, unset variables, missing textures/models/VFX IDs, and `[INFO]` heavy-loop hints (shown via the clickable `ℹ N` badge too). Scans **all open Studio tabs** so cross-file `function` calls and `define particle` IDs resolve cleanly!"
     },
     example: {
       ru: `# Откройте любой .sc файл в Studio — ошибки и предупреждения
@@ -8839,8 +8888,8 @@ on right click entity:
       "clear screen filter for <player> [over 1s]"
     ],
     desc: {
-      ru: "Поддержка мирового региона **`__global__`** (`shape: global`, приоритет по умолчанию `-1000`) с **каскадным наследованием флагов** (**v1.4.4**): если флаг не задан в дочернем регионе, он автоматически наследуется из `__global__` (или нижележащего региона по приоритету). Также добавлена плавная атмосфера и экранная пост-обработка: туман, небо, оттенок света, погода (`snow`/`ash`/`rain`/`storm`/`clear`), визуальное время, виньетка, размытие, зерно плёнки, RGB-глитч и тонировка экрана.",
-      en: "Introduces the world-wide **`__global__`** region (`shape: global`, default priority `-1000`) with **cascading flag inheritance** (**v1.4.4**): any flag left unset on a child region inherits its allow/deny value from `__global__` (or lower-priority enclosing regions). Also adds smooth client-side atmosphere & post-processing transitions: fog color/distance, sky tint, ambient light, weather (`snow`/`ash`/`rain`/`storm`/`clear`), visual time, vignette, blur haze, film grain, RGB glitch, and color tint — plus dynamic `set screen filter` overrides."
+      ru: "Поддержка мирового региона **`__global__`** (`shape: global`, приоритет `-1000`) с **каскадным наследованием флагов** (**v1.4.4**, доработано в **v1.4.5**): незаданный флаг наследуется из `__global__` или нижележащего региона. Атмосфера и Пост-FX в **v1.4.5** включают полный плавный рендер **`ambient_light`** и **`light_tint`**, визуальное затемнение суток (`time`), гладкую 16-сегментную виньетку, атмосферные частицы **`rain`** / **`storm`** (+ редкие вспышки молний), **`snow`** / **`ash`**, туман, небо, размытие, зерно, RGB-глитч и чипы активных эффектов прямо в редакторе регионов Studio.",
+      en: "Introduces the world-wide **`__global__`** region (`shape: global`, default priority `-1000`) with **cascading flag inheritance** (**v1.4.4**, upgraded in **v1.4.5**): unset flags automatically inherit from `__global__` or lower-priority regions. **v1.4.5** completes client-side rendering for **`ambient_light`**, **`light_tint`**, visual **`time`** darkness, a smooth 16-strip vignette, sky-aware **`rain`** / **`storm`** particles (+ lightning flashes), **`snow`** / **`ash`**, fog/sky tinting, blur, film grain, RGB glitch, and live FX chips inside the Region Editor."
     },
     example: {
       ru: `define region __global__:
@@ -8895,12 +8944,13 @@ define region rad_zone:
       "create structure \"<id>\" from <pos1> to <pos2> [anchor <pos>]",
       "move structure \"<id>\" to <pos> [over <duration>] [easing linear|smooth|ease_in|ease_out|ease_in_out]",
       "rotate structure \"<id>\" by <degrees> [around x|y|z] [over <duration>] [easing ...]",
-      "place structure \"<id>\"",
-      "remove structure \"<id>\" [place]"
+      "stop structure \"<id>\"",
+      "place structure \"<id>\"  |  remove structure \"<id>\" [place]",
+      "if structure \"<id>\" is [not] moving  |  if structure \"<id>\" exists | does not exist"
     ],
     desc: {
-      ru: "Захватывает область блоков в виртуальную 3D-конструкцию (**v1.4.4**) и плавно перемещает/вращает её на клиенте с интерполяцией между тиками — без однотикового мерцания и щелей! На сервере конструкция сохраняет твёрдую коллизию и плавно перевозит стоящих игроков и сущностей вверх/вбок как настоящий лифт или гермозатвор.",
-      en: "Captures a region of blocks into a virtual 3D structure (**v1.4.4**) and smoothly moves or rotates it with frame-interpolated client rendering — eliminating one-tick flicker completely! On the server, the structure maintains solid collision and carries standing players/entities smoothly like real elevators, sliding blast doors, or rotating gates."
+      ru: "Захватывает область блоков в виртуальную 3D-конструкцию (**v1.4.4**, расширено в **v1.4.5**) и плавно перемещает/вращает её на клиенте с интерполяцией — без мерцания и с реальным блочным/небесным освещением каждой ячейки! В **v1.4.5** добавлен точный **повёрнутый хитбокс коллизии** при `rotate structure` (двери и ворота не пропускают сквозь повёрнутые створки!), эффект **`stop structure \"<id>\"`** для экстренной остановки, а также условия **`structure \"<id>\" is [not] moving`** и **`structure \"<id>\" exists`**.",
+      en: "Captures a block region into a virtual 3D structure (**v1.4.4**, upgraded in **v1.4.5**) and smoothly moves/rotates it with frame-interpolated client rendering — zero flicker and per-cell real block/sky lighting! **v1.4.5** adds rotated bounding-box collision for `rotate structure` (rotating doors & gates stay solid!), **`stop structure \"<id>\"`** to pause motion in place, and the **`structure \"<id>\" is [not] moving`** / **`structure \"<id>\" exists`** conditions."
     },
     example: {
       ru: `command /elevator:
@@ -8933,8 +8983,8 @@ define region rad_zone:
       "clear vfx"
     ],
     desc: {
-      ru: "Система кастомных VFX-частиц и непрерывных эмиттеров (**v1.4.4**) с живым 3D-превьювером **FX Studio** (`❖ Редактор` → `FX`). Чтобы не путать с обычным `spawn particle`, для объявленных `define particle` используется чёткий синтаксис **`spawn vfx` / `attach vfx` / `stop vfx` / `clear vfx`** (алиасы `fx`, `play vfx`, `spawn custom particle` и старый `spawn particle \"<id>\"` также поддерживаются). Поддерживает формы `point`, `sphere`, `ring`, `helix`, `beam`, `cone`, `box`, `burst`, свои PNG-спрайты, градиенты цвета/альфы/размера, гравитацию, сопротивление воздуха, вращение, полное аддитивное свечение (`glow`) и привязку к игрокам, мобам, костям и блокам.",
-      en: "Custom VFX particle and continuous emitter system (**v1.4.4**) paired with a live 3D **FX Studio** preview (`❖ Editor` → `FX`). Uses the dedicated **`spawn vfx` / `attach vfx` / `stop vfx` / `clear vfx`** syntax so it stays clearly distinct from standard `spawn particle` (aliases `fx`, `play vfx`, `spawn custom particle`, and legacy `spawn particle \"<id>\"` also work). Supports `point`, `sphere`, `ring`, `helix`, `beam`, `cone`, `box`, and `burst` shapes, custom PNG sprites, color/alpha/size gradients, gravity, drag, spin, additive unlit `glow`, and attachment to players, mobs, bones, or block positions."
+      ru: "Система кастомных VFX-частиц и непрерывных эмиттеров (**v1.4.4**, улучшено в **v1.4.5**) с живым 3D-превьювером **FX Studio** (`❖ Редактор` → `FX`). В **v1.4.5** добавлены сортировка частиц по глубине (без артефактов прозрачности), реальные координаты костей сущности (`head`, `body`, `left_arm`, `right_arm`, `left_leg`, `right_leg`) при `attach vfx`, разнофазное вращение спрайтов, а в превью Studio — 3D-сетка пола, градиент `color_start → color_end` и отрисовка вашего `sprite` PNG.",
+      en: "Custom VFX particle & emitter system (**v1.4.4**, upgraded in **v1.4.5**) paired with the live 3D **FX Studio** (`❖ Editor` → `FX`) using dedicated **`spawn vfx` / `attach vfx` / `stop vfx` / `clear vfx`** syntax. **v1.4.5** adds back-to-front depth sorting for clean transparency, bone-accurate world positions (`head`, `body`, `left_arm`, `right_arm`, `left_leg`, `right_leg`) on `attach vfx`, randomized per-particle spin seeds, plus a perspective floor grid, `color_start → color_end` swatch, and real PNG `sprite` rendering inside Studio."
     },
     example: {
       ru: `define particle plasma_ring:
@@ -8988,15 +9038,15 @@ command /fx:
       "attach prop \"<id>\" [as \"<slot>\"] to <target|npc \"id\">"
     ],
     desc: {
-      ru: "Переиспользуемые 3D-пропы и аксессуары на костях игрока/NPC (**v1.4.4**). В `❖ Редактор` → `PRP` встроен интерактивный **3D Prop Gizmo**: перетаскивайте цветные оси **X / Y / Z** прямо на реальной 3D-модели игрока (режимы `Move` / `Rotate` / `Scale`), а точные `offset`, `rotation` и `scale` автоматически записываются в `.sc`!",
-      en: "Reusable 3D bone-attached props and accessories (**v1.4.4**). Open `❖ Editor` → `PRP` to use the interactive **3D Prop Gizmo**: drag colored **X / Y / Z** axis handles right on the real 3D player model (`Move` / `Rotate` / `Scale` modes) and automatically generate exact `offset`, `rotation`, and `scale` values into your `.sc` script!"
+      ru: "Переиспользуемые 3D-пропы и аксессуары на костях игрока/NPC (**v1.4.4**, улучшено в **v1.4.5**). В `❖ Редактор` → `PRP` встроен интерактивный **3D Prop Gizmo**: выбирайте кость кнопками (`Гол`/`Торс`/`Пр.Р`/`Лв.Р`/`Пр.Н`/`Лв.Н`), просматривайте и предметы, и реальные `.geo.json`-модели прямо на теле игрока, и перетаскивайте цветные оси **X / Y / Z** (`Shift` — сверхточный шаг). **В v1.4.5 единицы `offset` приведены 1-в-1 к игровым пикселям Blockbench (`16 px = 1 блок`, `-48..48 px`), поэтому позиция в Studio точно совпадает с игрой!**",
+      en: "Reusable 3D bone-attached props and accessories (**v1.4.4**, upgraded in **v1.4.5**). Open `❖ Editor` → `PRP` to use the interactive **3D Prop Gizmo**: switch bones via quick buttons (`Head`/`Body`/`Arm`/`Leg`), preview both items and real `.geo.json` models straight on the player rig, and drag colored **X / Y / Z** handles (hold `Shift` for fine stepping). **In v1.4.5, gizmo `offset` uses exact in-game Blockbench pixels (`16 px = 1 block`, `-48..48 px`), matching `PlayerPropLayer` 1-to-1!**"
     },
     example: {
       ru: `define prop tactical_bag:
 	bone: body
 	mode: item
 	item: "minecraft:bundle"
-	offset: 0.00 0.12 -0.22
+	offset: 0 2 -4
 	rotation: 0 180 0
 	scale: 1.15
 
@@ -9006,7 +9056,7 @@ on join:
 	bone: body
 	mode: item
 	item: "minecraft:bundle"
-	offset: 0.00 0.12 -0.22
+	offset: 0 2 -4
 	rotation: 0 180 0
 	scale: 1.15
 

@@ -8431,5 +8431,216 @@ command /loadpreview [text]:
       ]
     },
     related: ["event-resource-download-reload", "expr-resource-download-reload", "cond-resource-state", "hud-vanilla", "vanilla-ui-hud-v140"]
+  },
+  {
+    id: "v145-showcase",
+    title: {
+      ru: "Пакет возможностей v1.4.4–v1.4.5: Транспорт, __global__ Атмосфера, Конструкции, VFX и Пропы",
+      en: "v1.4.4–v1.4.5 Feature Showcase: Multi-Seat Vehicles, __global__ Atmosphere, Structures, VFX & Props"
+    },
+    intro: {
+      ru: "Комплексный пример новых систем v1.4.4–v1.4.5: анимированный хитбокс Geo-двери (`hitbox_on_animate`) с плавным подъёмом, многоместная машина (`ai: vehicle`, `seats`) с автоматической физикой вождения, мировой регион `__global__` с каскадными флагами и атмосферой/пост-эффектами (`rain`/`storm`, `ambient_light`, `vignette`), поворотная конструкция (`rotate`/`stop structure`), VFX-аура на костях и 3D-пропы из `Prop Gizmo`.",
+      en: "Complete showcase of the v1.4.4–v1.4.5 toolset: animated GeckoLib door hitbox (`hitbox_on_animate`) with vertical platform lifting, multi-seat vehicle (`ai: vehicle`, `seats`) with automatic WASD physics, world-wide `__global__` cascading flags plus atmosphere & Post-FX (`rain`/`storm`, `ambient_light`, `vignette`), rotating structure gates (`rotate`/`stop structure`), bone-attached VFX emitters, and pixel-accurate 3D Props."
+    },
+    blocks: [
+      {
+        lang: "sc",
+        title: {
+          ru: "scriptcraft/scripts/facility_v145.sc — полная демонстрация",
+          en: "scriptcraft/scripts/facility_v145.sc — full showcase"
+        },
+        code: {
+          ru: `namespace facility
+
+# 1. Анимированный хитбокс Geo-двери (хитбокс двигается за костями + поднимает вверх)
+define block blast_hatch:
+	name: "&7Гермолюк"
+	model: "facility:geo/blast_hatch.geo.json"
+	animation: "facility:animations/blast_hatch.animation.json"
+	hitbox: auto
+	hitbox_on_animate: true
+	facing: horizontal
+
+# 2. Многоместный внедорожник с авто-вождением (D / P / G пины видны в Studio!)
+define entity recon_buggy:
+	name: "&eРазвед-багги"
+	ai: vehicle
+	vehicle_type: car
+	model: "facility:geo/buggy.geo.json"
+	hitbox: 2.2x1.5
+	seats: "driver -0.45 0.75 0.4; passenger 0.45 0.75 0.4; gunner 0 1.35 -0.5 shoot"
+	max_speed: 0.75
+	reverse_speed: 0.30
+	acceleration: 0.18
+	braking: 0.32
+	turn_speed: 4.5
+	step_height: 1.1
+	water_float: false
+
+# 3. Глобальный регион мира + атмосферная штормовая зона
+define region __global__:
+	world: "any"
+	priority: -1000
+	explosions: false
+	pvp: false
+
+define region storm_sector:
+	name: "&9Штормовой сектор"
+	shape: sphere
+	center: 120 64 -40
+	radius: 40
+	priority: 25
+	pvp: true
+	weather: storm
+	fog_color: "#142030"
+	fog_start: 8
+	fog_end: 42
+	light_tint: "#3B82F6"
+	ambient_light: 0.18
+	vignette: 0.45
+	grain: 0.15
+	transition_time: 1.8
+
+# 4. Кастомный VFX на кости и 3D-проп в пикселях Blockbench (16 px = 1 блок)
+define particle reactor_spark:
+	shape: helix
+	rate: 16
+	lifetime: 1.2
+	radius: 0.45
+	color_start: "#38BDF8"
+	color_end: "#A78BFA"
+	glow: true
+
+define prop hazard_pack:
+	bone: body
+	mode: item
+	item: "minecraft:bundle"
+	offset: 0 2 -4
+	rotation: 0 180 0
+	scale: 1.1
+
+on join:
+	attach prop "hazard_pack" to player
+	attach vfx "reactor_spark" to player bone "body"
+
+# 5. Плавная поворотная дверь-конструкция с экстренной остановкой
+command /gate <text>:
+	executable by: players
+	trigger:
+		if arg-1 is "open":
+			if structure "main_gate" does not exist:
+				create structure "main_gate" from 10 64 10 to 13 68 10 anchor 10 64 10
+			rotate structure "main_gate" by 90 around y over 2s easing smooth
+		else if arg-1 is "stop":
+			if structure "main_gate" is moving:
+				stop structure "main_gate"
+				send "&eВорота остановлены!" to player
+		else if arg-1 is "close":
+			rotate structure "main_gate" by -90 around y over 2s easing ease_in_out
+			wait 2.1 seconds
+			place structure "main_gate"`,
+          en: `namespace facility
+
+# 1. Animated Geo door hitbox (colliders track animated bones & lift entities)
+define block blast_hatch:
+	name: "&7Blast Hatch"
+	model: "facility:geo/blast_hatch.geo.json"
+	animation: "facility:animations/blast_hatch.animation.json"
+	hitbox: auto
+	hitbox_on_animate: true
+	facing: horizontal
+
+# 2. Multi-seat off-road vehicle with auto WASD driving (D / P / G pins in Studio!)
+define entity recon_buggy:
+	name: "&eRecon Buggy"
+	ai: vehicle
+	vehicle_type: car
+	model: "facility:geo/buggy.geo.json"
+	hitbox: 2.2x1.5
+	seats: "driver -0.45 0.75 0.4; passenger 0.45 0.75 0.4; gunner 0 1.35 -0.5 shoot"
+	max_speed: 0.75
+	reverse_speed: 0.30
+	acceleration: 0.18
+	braking: 0.32
+	turn_speed: 4.5
+	step_height: 1.1
+	water_float: false
+
+# 3. World-wide __global__ fallback + stormy Post-FX danger zone
+define region __global__:
+	world: "any"
+	priority: -1000
+	explosions: false
+	pvp: false
+
+define region storm_sector:
+	name: "&9Storm Sector"
+	shape: sphere
+	center: 120 64 -40
+	radius: 40
+	priority: 25
+	pvp: true
+	weather: storm
+	fog_color: "#142030"
+	fog_start: 8
+	fog_end: 42
+	light_tint: "#3B82F6"
+	ambient_light: 0.18
+	vignette: 0.45
+	grain: 0.15
+	transition_time: 1.8
+
+# 4. Bone-attached VFX emitter and 3D prop in Blockbench pixels (16 px = 1 block)
+define particle reactor_spark:
+	shape: helix
+	rate: 16
+	lifetime: 1.2
+	radius: 0.45
+	color_start: "#38BDF8"
+	color_end: "#A78BFA"
+	glow: true
+
+define prop hazard_pack:
+	bone: body
+	mode: item
+	item: "minecraft:bundle"
+	offset: 0 2 -4
+	rotation: 0 180 0
+	scale: 1.1
+
+on join:
+	attach prop "hazard_pack" to player
+	attach vfx "reactor_spark" to player bone "body"
+
+# 5. Smooth rotating gate structure with mid-swing emergency stop
+command /gate <text>:
+	executable by: players
+	trigger:
+		if arg-1 is "open":
+			if structure "main_gate" does not exist:
+				create structure "main_gate" from 10 64 10 to 13 68 10 anchor 10 64 10
+			rotate structure "main_gate" by 90 around y over 2s easing smooth
+		else if arg-1 is "stop":
+			if structure "main_gate" is moving:
+				stop structure "main_gate"
+				send "&eGate halted!" to player
+		else if arg-1 is "close":
+			rotate structure "main_gate" by -90 around y over 2s easing ease_in_out
+			wait 2.1 seconds
+			place structure "main_gate"`
+        }
+      }
+    ],
+    notes: {
+      ru: [
+        "В Studio (F3 + `) живой фоновый линтер проверяет функции и define particle по всем открытым вкладкам и подсказывает опечатки ключей.",
+        "В ❖ Редактор → PRP перетаскивайте оси с зажатым Shift для точной пиксельной подстройки, а в Редакторе Мобов наведите камеру, чтобы увидеть пины мест D / P / G."
+      ],
+      en: [
+        "Inside Studio (F3 + `), the Live Background Linter validates functions and define particle IDs across all open tabs and suggests typo fixes.",
+        "Hold Shift while dragging axes in ❖ Editor → PRP for fine pixel tuning, and inspect live D / P / G seat pins in the Mob/Vehicle editor."
+      ]
+    },
+    related: ["prop-hitbox-on-animate", "struct-multiseat-vehicle", "region-atmosphere-global", "eff-moving-structures", "struct-define-particle", "struct-define-prop"]
   }
 ];

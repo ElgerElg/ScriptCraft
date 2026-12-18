@@ -1961,7 +1961,12 @@ public class StudioScreen extends Screen {
                 StudioLinter.Severity prev = lineSeverity.get(ln0);
                 if (prev == null || d.severity().ordinal() < prev.ordinal()) {
                     lineSeverity.put(ln0, d.severity());
-                    lineErrors.put(ln0, d.message());
+                    String tag = switch (d.severity()) {
+                        case ERROR -> "[ERROR] ";
+                        case WARNING -> "[WARN] ";
+                        case INFO -> "[INFO] ";
+                    };
+                    lineErrors.put(ln0, tag + d.message());
                 }
             }
             for (ScriptLog.Issue issue : StudioSession.issues) {
@@ -2328,15 +2333,23 @@ public class StudioScreen extends Screen {
         // Левая часть статусбара: кликабельный бейдж живого линтера (переход к следующей ошибке/предупреждению)
         lintBadgeW = 0;
         int lintLeftX = px + 6;
-        int lintErrCnt = 0, lintWarnCnt = 0;
+        int lintErrCnt = 0, lintWarnCnt = 0, lintInfoCnt = 0;
         for (StudioLinter.Diagnostic d : StudioLinter.getDiagnostics(doc.name)) {
             if (d.severity() == StudioLinter.Severity.ERROR) lintErrCnt++;
             else if (d.severity() == StudioLinter.Severity.WARNING) lintWarnCnt++;
+            else lintInfoCnt++;
         }
-        if (lintErrCnt > 0 || lintWarnCnt > 0) {
-            String badge = (lintErrCnt > 0 ? "✖ " + lintErrCnt : "")
-                    + (lintErrCnt > 0 && lintWarnCnt > 0 ? "  " : "")
-                    + (lintWarnCnt > 0 ? "⚠ " + lintWarnCnt : "");
+        if (lintErrCnt > 0 || lintWarnCnt > 0 || lintInfoCnt > 0) {
+            StringBuilder sb = new StringBuilder();
+            if (lintErrCnt > 0) sb.append("✖ ").append(lintErrCnt);
+            if (lintWarnCnt > 0) {
+                if (!sb.isEmpty()) sb.append("  ");
+                sb.append("⚠ ").append(lintWarnCnt);
+            }
+            if (lintErrCnt == 0 && lintWarnCnt == 0 && lintInfoCnt > 0) {
+                sb.append("ℹ ").append(lintInfoCnt);
+            }
+            String badge = sb.toString();
             int bw = this.font.width(badge) + 10;
             if (lintLeftX + bw < rightEdge - 10) {
                 lintBadgeX = lintLeftX;
@@ -2344,11 +2357,20 @@ public class StudioScreen extends Screen {
                 lintBadgeW = bw;
                 lintBadgeH = status - 4;
                 boolean bhov = hover(mx, my, lintBadgeX, lintBadgeY, lintBadgeW, lintBadgeH);
-                int bCol = lintErrCnt > 0 ? (bhov ? 0xFF531D24 : 0xFF3A161B) : (bhov ? 0xFF4A3410 : 0xFF33230C);
-                int bEdge = lintErrCnt > 0 ? RED : 0xFFF59E0B;
+                int bCol = lintErrCnt > 0 ? (bhov ? 0xFF531D24 : 0xFF3A161B)
+                        : (lintWarnCnt > 0 ? (bhov ? 0xFF4A3410 : 0xFF33230C) : (bhov ? 0xFF1A324D : 0xFF122336));
+                int bEdge = lintErrCnt > 0 ? RED : (lintWarnCnt > 0 ? 0xFFF59E0B : 0xFF38BDF8);
+                int tCol = lintErrCnt > 0 ? 0xFFFFB4B8 : (lintWarnCnt > 0 ? 0xFFFDE68A : 0xFFBAE6FD);
                 g.fill(lintBadgeX, lintBadgeY, lintBadgeX + lintBadgeW, lintBadgeY + lintBadgeH, bCol);
                 border(g, lintBadgeX, lintBadgeY, lintBadgeW, lintBadgeH, bEdge);
-                g.drawString(this.font, badge, lintBadgeX + 5, stY + 5, lintErrCnt > 0 ? 0xFFFFB4B8 : 0xFFFDE68A, false);
+                g.drawString(this.font, badge, lintBadgeX + 5, stY + 5, tCol, false);
+                if (bhov) {
+                    tip = "ru".equalsIgnoreCase(Messages.language())
+                            ? "Клик — перейти к следующей проблеме"
+                            : "Click — jump to next diagnostic";
+                    tipX = mx + 8;
+                    tipY = stY - 18;
+                }
                 lintLeftX += bw + 8;
             }
         }

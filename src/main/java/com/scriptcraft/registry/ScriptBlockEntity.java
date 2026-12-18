@@ -143,15 +143,23 @@ public class ScriptBlockEntity extends BlockEntity {
                 double pushRight = wb.maxX - eb.minX;
                 double pushBack = eb.maxZ - wb.minZ;
                 double pushFwd = wb.maxZ - eb.minZ;
+                double pushUp = wb.maxY - eb.minY;
                 double minX = Math.min(pushLeft, pushRight);
                 double minZ = Math.min(pushBack, pushFwd);
-                double dx = 0, dz = 0;
-                if (minX < minZ) {
-                    dx = pushLeft < pushRight ? -(pushLeft + 0.03) : (pushRight + 0.03);
+                double minHoriz = Math.min(minX, minZ);
+                if (pushUp > 0.0 && pushUp <= 0.75 && pushUp <= minHoriz + 0.05) {
+                    ent.move(net.minecraft.world.entity.MoverType.PISTON, new net.minecraft.world.phys.Vec3(0, pushUp + 0.02, 0));
+                    ent.setOnGround(true);
+                    ent.resetFallDistance();
                 } else {
-                    dz = pushBack < pushFwd ? -(pushBack + 0.03) : (pushFwd + 0.03);
+                    double dx = 0, dz = 0;
+                    if (minX < minZ) {
+                        dx = pushLeft < pushRight ? -(pushLeft + 0.03) : (pushRight + 0.03);
+                    } else {
+                        dz = pushBack < pushFwd ? -(pushBack + 0.03) : (pushFwd + 0.03);
+                    }
+                    ent.move(net.minecraft.world.entity.MoverType.PISTON, new net.minecraft.world.phys.Vec3(dx, 0, dz));
                 }
-                ent.move(net.minecraft.world.entity.MoverType.PISTON, new net.minecraft.world.phys.Vec3(dx, 0, dz));
             }
         }
     }
@@ -272,6 +280,11 @@ public class ScriptBlockEntity extends BlockEntity {
         if (this.level != null && this.level.isClientSide && this.serverStartTick >= 0 && this.clientStartTick < 0) {
             this.clientStartTick = this.serverStartTick;
             this.clientLastSeenSerial = this.animSerial;
+        }
+        if ((this.level == null || !this.level.isClientSide)
+                && !this.activeAnim.isEmpty()
+                && (this.loopMode == 1 || this.serverStartTick >= 0)) {
+            this.animActiveServer = true;
         }
         this.mimicBlockId = tag.getString("ScMimic");
         this.mimicFace = tag.contains("ScFace") ? tag.getInt("ScFace") : -1;

@@ -673,7 +673,7 @@ public final class StudioUniversalEditor {
             PropSpec.text("model", "Geo/JSON модель", "Geo/JSON Model", "", "Модель / Предмет", "Model / Item", "ns:geo/backpack.geo.json"),
             PropSpec.text("texture", "Текстура (Geo)", "Texture (Geo)", "", "Модель / Предмет", "Model / Item", "ns:textures/prop/bag.png"),
             PropSpec.text("animation", "Анимация (Geo)", "Animation (Geo)", "", "Модель / Предмет", "Model / Item", "idle"),
-            PropSpec.text("offset", "Смещение (x y z)", "Offset (x y z)", "0 0 0", "Трансформация (Gizmo)", "Transform (Gizmo)", "0.15 0.25 0.1"),
+            PropSpec.text("offset", "Смещение X Y Z (px)", "Offset X Y Z (px)", "0 0 0", "Трансформация (Gizmo)", "Transform (Gizmo)", "-6 5 2"),
             PropSpec.text("rotation", "Поворот (rx ry rz)", "Rotation (rx ry rz)", "0 0 0", "Трансформация (Gizmo)", "Transform (Gizmo)", "0 90 0"),
             PropSpec.text("scale", "Масштаб", "Scale", "1.0", "Трансформация (Gizmo)", "Transform (Gizmo)", "1.0")
     );
@@ -3223,6 +3223,31 @@ public final class StudioUniversalEditor {
                     : tr("Модель не найдена: ", "Model not found: ") + shortTail(modelSpec, 22);
             g.drawString(font, trimWidth(font, noGeo, w - 16), x + 8, vpY + 4, MUTED, false);
         }
+        String seatsSpec = trimOrEmpty(fe.props.get("seats"));
+        boolean isVehicle = "vehicle".equalsIgnoreCase(trimOrEmpty(fe.props.get("ai"))) || !seatsSpec.isEmpty();
+        if (isVehicle) {
+            List<com.scriptcraft.script.parser.EntityDefinition.SeatDef> seatList =
+                    com.scriptcraft.script.parser.EntityDefinition.decodeSeats(seatsSpec);
+            if (seatList.isEmpty()) {
+                seatList = List.of(new com.scriptcraft.script.parser.EntityDefinition.SeatDef(
+                        "driver", 0.0f, parseFloatSafe(fe.props.get("mount_y"), 0.5f), 0.0f, true, false, ""));
+            }
+            float mh = geoModel != null ? Math.max(1.0f, geoModel.visibleBoundsHeight * sc) : Math.max(1.0f, eh * sc);
+            float seatScale = Math.min((w - 4) * 0.42f, (vpH * 0.64f) / Math.max(1.0f, mh * 0.72f)) * pvZoom;
+            float scx = (x + 2) + (w - 4) * 0.5f + pvPanX;
+            float scy = vpY + vpH * 0.54f + pvPanY;
+            for (int si = 0; si < seatList.size(); si++) {
+                var seat = seatList.get(si);
+                float[] sp = project3d((float) seat.x(), (float) seat.y() - mh * 0.36f, (float) seat.z(), scx, scy, seatScale * 1.05f);
+                int sx = (int) sp[0], sy = (int) sp[1];
+                int col = seat.canSteer() ? GOLD : (seat.canShoot() ? 0xFF38BDF8 : ACCENT);
+                String tag = seat.canSteer() ? "D" : (seat.canShoot() ? "G" + (si + 1) : "P" + (si + 1));
+                int tw = font.width(tag) + 6;
+                NanoVgEngine.nvgFillRoundedSolid(g, sx - tw * 0.5f, sy - 6f, tw, 12f, 4f, 0xCC0B1220);
+                NanoVgEngine.nvgStrokeRoundedRect(g, sx - tw * 0.5f, sy - 6f, tw, 12f, 4f, 1f, col, col);
+                g.drawString(font, tag, sx - tw / 2 + 3, sy - 4, col, false);
+            }
+        }
         g.disableScissor();
 
         if (!clips.isEmpty()) {
@@ -3581,8 +3606,20 @@ public final class StudioUniversalEditor {
         StudioIcons.drawRestore(g, x + w - 14.0f, by + 8.0f, 10.0f, TEXT);
 
         // Вьюпорт 3D-каркаса (cuboid / sphere / cylinder / global)
+        List<String> atmosChips = new ArrayList<>();
+        if (!trimOrEmpty(fe.props.get("fog_color")).isEmpty()) atmosChips.add("fog:" + fe.props.get("fog_color"));
+        if (!trimOrEmpty(fe.props.get("sky_color")).isEmpty()) atmosChips.add("sky:" + fe.props.get("sky_color"));
+        String wthr = trimOrEmpty(fe.props.get("weather"));
+        if (!wthr.isEmpty() && !"inherit".equalsIgnoreCase(wthr)) atmosChips.add("w:" + wthr);
+        if (parseFloatSafe(fe.props.get("vignette"), 0f) > 0.001f) atmosChips.add("vig:" + fe.props.get("vignette"));
+        if (parseFloatSafe(fe.props.get("blur"), 0f) > 0.001f) atmosChips.add("blur:" + fe.props.get("blur"));
+        if (parseFloatSafe(fe.props.get("grain"), 0f) > 0.001f) atmosChips.add("grain:" + fe.props.get("grain"));
+        if (parseFloatSafe(fe.props.get("glitch"), 0f) > 0.001f) atmosChips.add("glitch:" + fe.props.get("glitch"));
+        if (!trimOrEmpty(fe.props.get("color_tint")).isEmpty()) atmosChips.add("tint:" + fe.props.get("color_tint"));
+        if (parseIntSafe(fe.props.get("time"), -1) >= 0) atmosChips.add("t:" + fe.props.get("time"));
+
         int vpY = y + 23;
-        int bottomH = 38;
+        int bottomH = atmosChips.isEmpty() ? 38 : 52;
         int vpH = Math.max(54, h - 23 - bottomH);
         if (RegionDefinition.GLOBAL.equals(shape) || RegionDefinition.GLOBAL_ID.equalsIgnoreCase(fe.id)) {
             int cx = x + w / 2, cy = vpY + vpH / 2;
@@ -3639,6 +3676,17 @@ public final class StudioUniversalEditor {
         }
         if (drawn == 0) {
             g.drawString(font, tr("Флаги: по умолчанию (все разрешены)", "Flags: default (all inherited)"), x + 6, chipY + 2, MUTED, false);
+        }
+        if (!atmosChips.isEmpty()) {
+            int acx = x + 6, acy = chipY + 15;
+            for (String ac : atmosChips) {
+                int tw = font.width(ac) + 7;
+                if (acx + tw > x + w - 6) break;
+                NanoVgEngine.nvgFillRoundedSolid(g, acx, acy, tw, 12, 3.0f, 0x3338BDF8);
+                NanoVgEngine.nvgStrokeRoundedRect(g, acx, acy, tw, 12, 3.0f, 0.7f, 0xFF38BDF8, 0xFF6366F1);
+                g.drawString(font, ac, acx + 3, acy + 2, 0xFF7DD3FC, false);
+                acx += tw + 3;
+            }
         }
 
         String info = "world: " + fe.props.getOrDefault("world", "overworld")
@@ -5578,6 +5626,12 @@ public final class StudioUniversalEditor {
                     return true;
                 }
                 default -> {
+                    if (id.startsWith("gizmo:bone:") && cur != null && cur.kind == FeatureKind.PROP) {
+                        pushNonUiUndo(cur);
+                        cur.props.put("bone", id.substring("gizmo:bone:".length()));
+                        nonUiDirty = true;
+                        return true;
+                    }
                     if (id.startsWith("rcp:slot:") && cur != null && cur.kind == FeatureKind.RECIPE) {
                         int slotIdx = parseIntSafe(id.substring("rcp:slot:".length()), -1);
                         if (slotIdx >= 0 && slotIdx < 9) {
@@ -5724,16 +5778,19 @@ public final class StudioUniversalEditor {
             float dx = mx - pvLastMx, dy = my - pvLastMy;
             pvLastMx = mx; pvLastMy = my;
             float proj = (gizmoDirX[gizmoDragAxis] * dx + gizmoDirY[gizmoDragAxis] * dy) * 0.01f;
+            boolean fine = Screen.hasShiftDown();
             if (gizmoMode == 0) {
                 float[] off = parseVec3Float(cur.props.get("offset"), 0, 0, 0);
-                off[gizmoDragAxis] = Mth.clamp(off[gizmoDragAxis] + proj * 1.5f, -3f, 3f);
+                // X в PlayerPropLayer инвертирован (-ox/16), поэтому экранное направление по X соответствует +px
+                float step = proj * (fine ? 3.5f : 18.0f);
+                off[gizmoDragAxis] = Mth.clamp(off[gizmoDragAxis] + step, -48f, 48f);
                 cur.props.put("offset", fmtVec3(off));
             } else if (gizmoMode == 1) {
                 float[] rot = parseVec3Float(cur.props.get("rotation"), 0, 0, 0);
-                rot[gizmoDragAxis] = (rot[gizmoDragAxis] + (dx - dy) * 0.9f) % 360f;
+                rot[gizmoDragAxis] = Math.round(((rot[gizmoDragAxis] + (dx - dy) * (fine ? 0.25f : 0.9f)) % 360f) * 10f) / 10f;
                 cur.props.put("rotation", fmtVec3(rot));
             } else {
-                float sc = Mth.clamp(parseFloatSafe(cur.props.get("scale"), 1f) + (dx - dy) * 0.01f, 0.1f, 5f);
+                float sc = Mth.clamp(parseFloatSafe(cur.props.get("scale"), 1f) + (dx - dy) * (fine ? 0.002f : 0.01f), 0.1f, 5f);
                 cur.props.put("scale", String.format(Locale.ROOT, "%.2f", sc));
             }
             nonUiDirty = true;
@@ -6036,12 +6093,26 @@ public final class StudioUniversalEditor {
         float s2 = Math.max(0f, parseFloatSafe(fe.props.get("size_end"), 0.05f));
         float cx = x + w * 0.5f + pvPanX, cy = y + h * 0.54f + pvPanY;
         float sc = Math.min(w, h) * 0.34f * pvZoom;
+        ResourceLocation spriteTex = com.scriptcraft.client.ClientParticleSystem.resolveSprite(trimOrEmpty(fe.props.get("sprite")));
+
+        // Полоска градиента color_start -> color_end в углу тулбара
+        NanoVgEngine.nvgFillRoundedGradient(g, x + w - 102, by + 4, 56, 8, 3f, c1 | 0xFF000000, c2 | 0xFF000000, true);
+        NanoVgEngine.nvgStrokeRoundedRect(g, x + w - 102, by + 4, 56, 8, 3f, 0.7f, 0xFF475569, 0xFF475569);
 
         g.enableScissor(x + 2, y + 22, x + w - 2, y + h - 14);
-        // Сетка-крестик центра эмиттера
+        // Перспективная 3D-сетка пола + перекрестие центра эмиттера
+        for (int gi = -2; gi <= 2; gi++) {
+            float gp = gi * 0.45f;
+            float[] a1p = project3d(gp, -0.45f, -0.9f, cx, cy, sc);
+            float[] a2p = project3d(gp, -0.45f, 0.9f, cx, cy, sc);
+            drawLine2d(g, a1p[0], a1p[1], a2p[0], a2p[1], 1.0f, gi == 0 ? 0x4464748B : 0x22475569);
+            float[] b1p = project3d(-0.9f, -0.45f, gp, cx, cy, sc);
+            float[] b2p = project3d(0.9f, -0.45f, gp, cx, cy, sc);
+            drawLine2d(g, b1p[0], b1p[1], b2p[0], b2p[1], 1.0f, gi == 0 ? 0x4464748B : 0x22475569);
+        }
         float[] p0 = project3d(0, 0, 0, cx, cy, sc);
-        g.fill((int) p0[0] - 6, (int) p0[1], (int) p0[0] + 7, (int) p0[1] + 1, 0x4494A3B8);
-        g.fill((int) p0[0], (int) p0[1] - 6, (int) p0[0] + 1, (int) p0[1] + 7, 0x4494A3B8);
+        g.fill((int) p0[0] - 6, (int) p0[1], (int) p0[0] + 7, (int) p0[1] + 1, 0x6694A3B8);
+        g.fill((int) p0[0], (int) p0[1] - 6, (int) p0[0] + 1, (int) p0[1] + 7, 0x6694A3B8);
         fxDots.sort((da, db) -> Float.compare(
                 project3d(db.x, db.y, db.z, cx, cy, sc)[2],
                 project3d(da.x, da.y, da.z, cx, cy, sc)[2]));
@@ -6054,32 +6125,57 @@ public final class StudioUniversalEditor {
             int b = (int) Mth.lerp(t, c1 & 0xFF, c2 & 0xFF);
             int al = (int) (Mth.lerp(t, a1, a2) * 255f);
             int argb = (al << 24) | (r << 16) | (gr << 8) | b;
-            if (al > 4) NanoVgEngine.nvgFillRoundedSolid(g, sp[0] - sz * 0.5f, sp[1] - sz * 0.5f, sz, sz, sz * 0.48f, argb);
+            if (al > 4) {
+                if (spriteTex != null) {
+                    int isz = Math.max(4, Math.round(sz));
+                    RenderSystem.enableBlend();
+                    RenderSystem.setShaderColor(r / 255f, gr / 255f, b / 255f, al / 255f);
+                    g.blit(spriteTex, Math.round(sp[0] - isz * 0.5f), Math.round(sp[1] - isz * 0.5f), isz, isz, 0f, 0f, 16, 16, 16, 16);
+                    RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                } else {
+                    NanoVgEngine.nvgFillRoundedSolid(g, sp[0] - sz * 0.5f, sp[1] - sz * 0.5f, sz, sz, sz * 0.48f, argb);
+                }
+            }
         }
         g.disableScissor();
-        g.drawString(font, "FX · spawn vfx \"" + fe.id + "\" · " + fxDots.size() + " pts", x + 8, y + h - 12, MUTED, false);
+        String sprNote = spriteTex != null ? (" · " + shortTail(fe.props.get("sprite"), 16)) : "";
+        g.drawString(font, "FX · spawn vfx \"" + fe.id + "\" · " + fxDots.size() + " pts" + sprNote, x + 8, y + h - 12, MUTED, false);
     }
 
     private static void renderRealPropPreview(GuiGraphics g, Font font, FeatureEntry fe,
                                               int x, int y, int w, int h, int mx, int my) {
         int bx = x + 6, by = y + 4;
-        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 34, 16, tr("Двиг", "Move"), "gizmo:move", tr("Смещение (X/Y/Z)", "Move offset"), gizmoMode == 0, ACCENT) + 2;
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 34, 16, tr("Двиг", "Move"), "gizmo:move", tr("Смещение (X/Y/Z, Shift — точно)", "Move offset (Shift = fine)"), gizmoMode == 0, ACCENT) + 2;
         bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 34, 16, tr("Вращ", "Rot"), "gizmo:rotate", tr("Поворот (RX/RY/RZ)", "Rotate"), gizmoMode == 1, GOLD) + 2;
         bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 34, 16, tr("Разм", "Scl"), "gizmo:scale", tr("Масштаб", "Scale"), gizmoMode == 2, GREEN) + 2;
         addBtn(g, font, nonUiHits, mx, my, bx, by, 34, 16, tr("Сброс", "Zero"), "gizmo:reset", tr("Обнулить трансформацию", "Reset transform"), false, RED);
         addBtn(g, font, nonUiHits, mx, my, x + w - 22, by, 16, 16, "", "pv:reset", tr("Сброс камеры", "Reset camera"), false, 0);
         StudioIcons.drawRestore(g, x + w - 14.0f, by + 8.0f, 10.0f, TEXT);
 
+        String bone = com.scriptcraft.script.runtime.PropManager.normalizeBone(fe.props.get("bone"));
+        String[][] quickBones = {
+                {"head", tr("Гол", "Head")}, {"body", tr("Торс", "Body")},
+                {"right_arm", tr("Пр.Р", "R.Arm")}, {"left_arm", tr("Лв.Р", "L.Arm")},
+                {"right_leg", tr("Пр.Н", "R.Leg")}, {"left_leg", tr("Лв.Н", "L.Leg")}
+        };
+        int bpx = x + 6, bpy = y + 22;
+        for (String[] qb : quickBones) {
+            int bw = font.width(qb[1]) + 8;
+            if (bpx + bw > x + w - 6) break;
+            bpx = addBtn(g, font, nonUiHits, mx, my, bpx, bpy, bw, 14, qb[1], "gizmo:bone:" + qb[0], qb[0], bone.equals(qb[0]), ACCENT) + 2;
+        }
+
         // Реальная 3D-модель игрока через GuiEntityRenderer
         Minecraft mc = Minecraft.getInstance();
         String skin = (mc != null && mc.player != null) ? mc.player.getGameProfile().getName() : "Steve";
-        int entW = Math.max(48, w - 16), entH = Math.max(64, h - 42);
-        int entX = x + 8 + Math.round(pvPanX), entY = y + 22 + Math.round(pvPanY);
-        float entScale = Math.max(18f, Math.min(entW, entH) * 0.38f * pvZoom);
+        int vpY = y + 38;
+        int entW = Math.max(48, w - 16), entH = Math.max(64, h - 54);
+        int entX = x + 8 + Math.round(pvPanX), entY = vpY + Math.round(pvPanY);
+        float entScale = Math.max(18f, Math.min(entW, entH) * 0.36f * pvZoom);
         Layout layout = new Layout(entX, entY, entW, entH, Anchor.TOP_LEFT, 0xFFFFFFFF, 0);
         EntityElement playerEl = new EntityElement(layout, true, skin, skin, EntityElement.ModelStyle.AUTO, true,
                 entScale, pvYaw, pvPitch, 0f, 0f, EntityElement.LookMode.NONE, 0, 0, false, false, false, false, false, "", "", "");
-        g.enableScissor(x + 2, y + 22, x + w - 2, y + h - 14);
+        g.enableScissor(x + 2, vpY, x + w - 2, y + h - 14);
         try {
             GuiEntityRenderer.render(g, playerEl, lastAreaX + lastAreaW, lastAreaY + lastAreaH, mx, my);
         } catch (Throwable ignored) {
@@ -6088,8 +6184,7 @@ public final class StudioUniversalEditor {
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
         }
-        // Позиция выбранной кости + offset пропа
-        String bone = com.scriptcraft.script.runtime.PropManager.normalizeBone(fe.props.get("bone"));
+        // Позиция выбранной кости + offset пропа в пикселях (16 px = 1 блок, X инвертирован как в PlayerPropLayer)
         float bx0 = 0f, by0 = 0.25f, bz0 = 0f;
         switch (bone) {
             case "head" -> by0 = 0.72f;
@@ -6099,27 +6194,70 @@ public final class StudioUniversalEditor {
             case "left_leg" -> { bx0 = 0.14f; by0 = -0.45f; }
         }
         float[] off = parseVec3Float(fe.props.get("offset"), 0, 0, 0);
-        float px = bx0 + off[0], py = by0 + off[1], pz = bz0 + off[2];
-        float cx = x + w * 0.5f + pvPanX, cy = y + h * 0.56f + pvPanY;
+        float[] rot = parseVec3Float(fe.props.get("rotation"), 0, 0, 0);
+        float pSc = Mth.clamp(parseFloatSafe(fe.props.get("scale"), 1f), 0.1f, 5f);
+        float ox = -off[0] / 16f, oy = off[1] / 16f, oz = off[2] / 16f;
+        float px = bx0 + ox, py = by0 + oy, pz = bz0 + oz;
+        float cx = x + w * 0.5f + pvPanX, cy = vpY + entH * 0.54f + pvPanY;
         float projScale = entScale * 1.15f;
         float[] anchor = project3d(px, py, pz, cx, cy, projScale);
 
-        // Предпросмотр иконки предмета в точке пропа
-        String itemRef = trimOrEmpty(fe.props.get("item"));
-        if ("item".equalsIgnoreCase(fe.props.getOrDefault("mode", "item")) && !itemRef.isEmpty()) {
-            ResourceLocation rl = ResourceLocation.tryParse(itemRef.contains(":") ? itemRef : "minecraft:" + itemRef);
-            Item it = rl == null ? null : ForgeRegistries.ITEMS.getValue(rl);
-            if (it != null) {
-                float pSc = Mth.clamp(parseFloatSafe(fe.props.get("scale"), 1f), 0.3f, 2.5f);
-                g.pose().pushPose();
-                g.pose().translate(anchor[0], anchor[1], 160f);
-                g.pose().scale(pSc, pSc, 1f);
-                g.renderItem(new ItemStack(it), -8, -8);
-                g.pose().popPose();
+        String mode = fe.props.getOrDefault("mode", "item").toLowerCase(Locale.ROOT);
+        if ("model".equals(mode)) {
+            String mSpec = qualifyWithNamespace(trimOrEmpty(fe.props.get("model")), fe.namespace);
+            GeoModelData.GeoModel geoM = mSpec.isEmpty() ? null : GeoRenderer.resolveModel(mSpec);
+            if (geoM != null) {
+                String tSpec = trimOrEmpty(fe.props.get("texture"));
+                ResourceLocation pTex = GeoRenderer.resolveTexture(tSpec.isEmpty() ? null : qualifyWithNamespace(tSpec, fe.namespace), mSpec, "entity");
+                ResourceLocation pGlow = GeoRenderer.resolveGlowTexture(tSpec.isEmpty() ? null : qualifyWithNamespace(tSpec, fe.namespace), mSpec, "entity");
+                String propAnim = trimOrEmpty(fe.props.get("animation"));
+                String animFileSpec = propAnim.endsWith(".json") ? qualifyWithNamespace(propAnim, fe.namespace) : "";
+                GeoModelData.AnimationFile af = resolveEntityOrItemAnims(animFileSpec, mSpec);
+                GeoModelData.AnimationClip clip = af == null ? null : af.clips().get(propAnim.endsWith(".json") ? trimOrEmpty(fe.props.get("animation_name")) : propAnim);
+                if (clip == null && af != null && !af.clips().isEmpty()) clip = af.clips().values().iterator().next();
+                PoseStack pose = g.pose();
+                pose.pushPose();
+                try {
+                    pose.translate(anchor[0], anchor[1], 240f);
+                    float ms = Math.max(10f, projScale * 0.55f);
+                    pose.mulPoseMatrix(new Matrix4f().scaling(ms, -ms, ms));
+                    pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
+                    pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
+                    pose.mulPose(Axis.ZP.rotationDegrees(rot[2]));
+                    pose.mulPose(Axis.YP.rotationDegrees(rot[1]));
+                    pose.mulPose(Axis.XP.rotationDegrees(rot[0]));
+                    pose.scale(pSc, pSc, pSc);
+                    Lighting.setupForEntityInInventory();
+                    RenderSystem.enableDepthTest();
+                    GeoModelData.MolangVars vars = new GeoModelData.MolangVars(pvAnimTimeSec, pvAnimTimeSec, 0f, 0f, 0f);
+                    GeoRenderer.renderModel(geoM, clip, pvAnimTimeSec, vars, pose, g.bufferSource(),
+                            pTex, pGlow, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f, null);
+                    g.flush();
+                } catch (Throwable ignored) {
+                } finally {
+                    pose.popPose();
+                    Lighting.setupForFlatItems();
+                    RenderSystem.disableDepthTest();
+                }
+            }
+        } else {
+            String itemRef = trimOrEmpty(fe.props.get("item"));
+            if (!itemRef.isEmpty()) {
+                ResourceLocation rl = ResourceLocation.tryParse(itemRef.contains(":") ? itemRef : "minecraft:" + itemRef);
+                Item it = rl == null ? null : ForgeRegistries.ITEMS.getValue(rl);
+                if (it != null) {
+                    float iSc = Mth.clamp(pSc, 0.3f, 2.5f);
+                    g.pose().pushPose();
+                    g.pose().translate(anchor[0], anchor[1], 160f);
+                    g.pose().mulPose(Axis.ZP.rotationDegrees(rot[2]));
+                    g.pose().scale(iSc, iSc, 1f);
+                    g.renderItem(new ItemStack(it), -8, -8);
+                    g.pose().popPose();
+                }
             }
         }
-        // Интерактивные оси X (красный), Y (зелёный), Z (синий)
-        float[][] axes = {{0.55f, 0, 0}, {0, 0.55f, 0}, {0, 0, 0.55f}};
+        // Интерактивные оси X (-px соответствует +off[0]), Y, Z
+        float[][] axes = {{-0.55f, 0, 0}, {0, 0.55f, 0}, {0, 0, 0.55f}};
         int[] cols = {0xFFFF4D4F, 0xFF4ADE80, 0xFF38BDF8};
         String[] labels = {"X", "Y", "Z"};
         for (int i = 0; i < 3; i++) {
@@ -6137,8 +6275,8 @@ public final class StudioUniversalEditor {
             g.drawString(font, labels[i], (int) tip[0] - 2, (int) tip[1] - 4, 0xFF0A0F19, false);
         }
         g.disableScissor();
-        g.drawString(font, bone + " · off(" + fe.props.getOrDefault("offset", "0 0 0") + ") · s=" + fe.props.getOrDefault("scale", "1.0"),
-                x + 8, y + h - 12, MUTED, false);
+        g.drawString(font, trimWidth(font, bone + " · px(" + fe.props.getOrDefault("offset", "0 0 0") + ") · s=" + fe.props.getOrDefault("scale", "1.0"), w - 12),
+                x + 6, y + h - 12, MUTED, false);
     }
 
     private static void drawLine2d(GuiGraphics g, float x0, float y0, float x1, float y1, float thick, int argb) {
