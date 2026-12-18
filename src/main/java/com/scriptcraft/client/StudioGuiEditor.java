@@ -18,6 +18,7 @@ import com.scriptcraft.screen.SliderElement;
 import com.scriptcraft.screen.SlotElement;
 import com.scriptcraft.screen.TextElement;
 import com.scriptcraft.screen.ToggleElement;
+import com.scriptcraft.script.parser.BarValue;
 import com.scriptcraft.script.parser.Tokenizer;
 import com.scriptcraft.script.parser.Tokenizer.Token;
 import com.scriptcraft.script.runtime.VariableLists;
@@ -2416,6 +2417,7 @@ public final class StudioGuiEditor {
                 }
                 case "bar", "progress" -> {
                     n.kind = "bar";
+                    n.barMax = "";
                     n.w = 80;
                     n.h = 8;
                     n.color = 0xFF4CAF50;
@@ -2661,8 +2663,11 @@ public final class StudioGuiEditor {
                             } else if ("toggle".equals(n.kind)) {
                                 n.toggleChecked = "true".equalsIgnoreCase(v) || "on".equalsIgnoreCase(v) || "1".equals(v);
                             } else {
-                                if (opt.equals("value")) n.barValue = v;
-                                else n.barMax = v;
+                                BarValue parsed = BarValue.read(t, idx + 1);
+                                if (opt.equals("value")) n.barValue = parsed.value();
+                                else n.barMax = parsed.value();
+                                idx = parsed.end();
+                                continue;
                             }
                         }
                         idx += 2;
@@ -4811,7 +4816,7 @@ public final class StudioGuiEditor {
             case "button" -> new ButtonElement(layout, colorize(n.text), packed);
             case "image" -> new ImageElement(layout, n.text, n.texW, n.texH, packed);
             case "bar" -> new BarElement(layout, ScreenMeta.packBarId(n.id, false, colorize(n.tooltip), extra.toString()),
-                    previewBarNum(n.barValue, "75"), previewBarNum(n.barMax, "100"), n.barDir,
+                    previewBarNum(n.barValue, "75"), previewBarNum(n.barMax, BarElement.defaultMax(n.barValue)), n.barDir,
                     n.barBgColor, n.barFillTex, n.barBgTex, n.texW, n.texH, colorize(n.text), n.shadow);
             case "slot" -> new SlotElement(layout, n.slotContent,
                     n.slotContent == SlotElement.Content.TEXT ? colorize(n.text) : n.text,
@@ -11113,8 +11118,8 @@ public final class StudioGuiEditor {
             case "fps" -> n.fps = Math.max(1, Math.min(60, parseIntSafe(raw, n.fps)));
             case "hoverCircle" -> n.hoverCircle = Math.max(0, parseIntSafe(raw, n.hoverCircle));
             case "rotation" -> n.rotation = parseDoubleSafe(raw, n.rotation);
-            case "barValue" -> n.barValue = raw.strip();
-            case "barMax" -> n.barMax = raw.strip();
+            case "barValue" -> n.barValue = BarValue.fromField(raw);
+            case "barMax" -> n.barMax = BarValue.fromField(raw);
             case "slotCount" -> n.slotCount = Math.max(1, Math.min(64, parseIntSafe(raw, n.slotCount)));
             case "inputValue" -> n.inputValue = raw;
             case "placeholder" -> n.placeholder = raw;

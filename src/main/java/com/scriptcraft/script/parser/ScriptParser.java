@@ -6961,19 +6961,19 @@ public final class ScriptParser {
                     } else if (kind.equals("toggle")) {
                         toggleVal = "true".equalsIgnoreCase(t.get(idx + 1).value()) || "on".equalsIgnoreCase(t.get(idx + 1).value()) || "1".equals(t.get(idx + 1).value());
                     } else {
-                        String v = barValueRaw(t.get(idx + 1));
-                        if (opt.equals("value")) {
-                            value = v;
-                        } else {
-                            max = v;
-                        }
+                        BarValue parsed = BarValue.read(t, idx + 1);
+                        String v = barValueRaw(parsed.value(), t.get(idx + 1).quoted());
+                        idx = parsed.end();
+                        if (opt.equals("value")) value = v;
+                        else max = v;
+                        continue;
                     }
                     idx += 2;
                 }
                 case "direction" -> {
                     BarDirection d = BarDirection.byName(word(t, idx + 1));
                     if (d == null) {
-                        throw new ParseException("направление: left_to_right, right_to_left, bottom_to_top, top_to_bottom");
+                        throw new ParseException("направление: left_to_right, right_to_left, bottom_to_top, top_to_bottom, radial, ring");
                     }
                     direction = d;
                     idx += 2;
@@ -7675,7 +7675,7 @@ public final class ScriptParser {
                 yield new ImageElement(layout, spec, 0, 0, packedAction);
             }
             case "bar" -> new BarElement(layout, com.scriptcraft.screen.ScreenMeta.packBarId(id, hidden, tooltip, finalExtra),
-                    value, max != null ? max : defaultMax(value), direction,
+                    value, max != null ? max : BarElement.defaultMax(value), direction,
                     backgroundColor, fillTexture, backgroundTexture, texW, texH, barText, shadow);
             case "input" -> new com.scriptcraft.screen.InputElement(layout, value, placeholder, inputMaxLen, packedAction);
             case "slider" -> {
@@ -7708,25 +7708,14 @@ public final class ScriptParser {
     }
 
     /** Значение полосы в описании: число, {переменная}, плейсхолдер или источник клиента. */
-    private static String barValueRaw(Token token) throws ParseException {
-        String v = token.value().strip();
-        if (token.quoted() || NUMBER.matcher(v).matches() || v.startsWith("{") || v.contains("%")
+    private static String barValueRaw(String raw, boolean quoted) throws ParseException {
+        String v = raw.strip();
+        if (quoted || NUMBER.matcher(v).matches() || v.startsWith("{") || v.contains("%")
                 || BarElement.isSource(v)) {
             return BarElement.isSource(v) ? v.toLowerCase(Locale.ROOT) : v;
         }
         throw new ParseException("значение полосы: число, {переменная} или " + String.join(", ", BarElement.SOURCES)
                 + ", а не '" + v + "'");
-    }
-
-    /** Максимум по умолчанию подбирается под источник: health -> max_health, food -> 20, air -> max_air... */
-    private static String defaultMax(String value) {
-        return switch (value) {
-            case "health" -> "max_health";
-            case "air" -> "max_air";
-            case "xp" -> "1";
-            case "food", "saturation", "armor", "absorption" -> "20";
-            default -> "100";
-        };
     }
 
     /**

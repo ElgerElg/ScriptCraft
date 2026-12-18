@@ -26,6 +26,10 @@ window.SC_DOCS.syntax = {
         ru: "При добавлении блоков через Studio и /sc reload сохраняются ID состояний старых блоков. Исправлена рассинхронизация чанков при повторном входе.",
         en: "Adding blocks through Studio and /sc reload preserves existing block state IDs, preventing chunk palette mismatches on reconnect."
       },
+      "hud-bar": {
+        ru: "Полоса здоровья понимает health of player и max health of player. Кольцо и число HP обновляются на клиенте без переменных.",
+        en: "Health bars accept health of player and max health of player. Both the ring and HP label update on the client without variables."
+      },
       "hud-dynamic": {
         ru: "Обновляйте элементы HUD по ID через update hud. Команды hide hud element и show hud element меняют видимость одного элемента.",
         en: "Use update hud to change elements by ID. Use hide hud element and show hud element to toggle a single element."
@@ -3641,14 +3645,18 @@ on join or load:
     id: "hud-bar", category: "hud",
     name: { ru: "Полоса прогресса", en: "Progress bar" },
     syntax: [
-      "bar [\"<name>\"] [value <value>] [max <value>] [direction left_to_right|right_to_left|bottom_to_top|top_to_bottom]",
+      "bar [\"<name>\"] [value <value>] [max <value>] [direction left_to_right|right_to_left|bottom_to_top|top_to_bottom|ring|radial]",
+      "bar \"hp\" value health of player max max health of player direction ring size 44x36 text \"%health%\" smooth trail",
       "    [size <W>x<H>] [color #fill] [background #color|\"image\"|none] [fill \"image\"] [texture <W>x<H>] [text \"<label>\"] [shadow]"
     ],
     desc: {
-      ru: "Горизонтальная или вертикальная полоса прогресса (по умолчанию `80x8`, `left_to_right`).\n• Все направления (`direction`) и синонимы: `left_to_right` (`right`, `horizontal`), `right_to_left` (`left`), `bottom_to_top` (`up`, `vertical`), `top_to_bottom` (`down`).\n• `value` / `max`: число, `{переменная}` или клиентский источник (`health`, `max_health`, `absorption`, `food`, `saturation`, `armor`, `air`, `max_air`, `xp`, `level`). Без `max` подбирается автоматически (`health` → `max_health`, `food` → `20`, `air` → `max_air`, иначе `100`).\n• Оформление: `color #RRGGBB`, `background #AARRGGBB | \"картинка\" | none`, `fill \"картинка\"` (обрезается по прогрессу), `texture WxH`, `text \"...\"` (поддерживает `%value%`, `%max%`, `%percent%`), `shadow`. `progress` — синоним `bar`. Работает и в HUD, и в `open screen`.",
-      en: "Horizontal or vertical progress bar (default `80x8`, `left_to_right`).\n• All `direction` values & aliases: `left_to_right` (`right`, `horizontal`), `right_to_left` (`left`), `bottom_to_top` (`up`, `vertical`), `top_to_bottom` (`down`).\n• `value` / `max`: number, `{variable}` or live client source (`health`, `max_health`, `absorption`, `food`, `saturation`, `armor`, `air`, `max_air`, `xp`, `level`). Auto `max`: `health` → `max_health`, `food` → `20`, `air` → `max_air`, else `100`.\n• Styling: `color #RRGGBB`, `background #AARRGGBB | \"image\" | none`, `fill \"image\"` (cropped to progress), `texture WxH`, `text \"...\"` (`%value%`, `%max%`, `%percent%`), `shadow`. `progress` is an alias of `bar`. Works in both HUD and `open screen`."
+      ru: "Прямая или круговая полоса прогресса (по умолчанию `80x8`, `left_to_right`).\n• Все направления (`direction`) и синонимы: `left_to_right` (`right`, `horizontal`), `right_to_left` (`left`), `bottom_to_top` (`up`, `vertical`), `top_to_bottom` (`down`), `ring`, `radial`.\n• `value` / `max`: число, `{переменная}` или клиентский источник (`health`, `max_health`, `absorption`, `food`, `saturation`, `armor`, `air`, `max_air`, `xp`, `level`). Без `max` подбирается автоматически (`health` → `max_health`, `food` → `20`, `air` → `max_air`, иначе `100`).\n• Для HP достаточно `value health`. Запись `value health of player max max health of player` равнозначна `value health max max_health`. Клиент каждый кадр берёт здоровье своего игрока. Надпись `%health%` показывает текущее HP, `smooth` сглаживает заполнение, `trail` оставляет след урона.\n• Оформление: `color #RRGGBB`, `background #AARRGGBB | \"картинка\" | none`, `fill \"картинка\"` (обрезается по прогрессу), `texture WxH`, `text \"...\"` (поддерживает `%value%`, `%max%`, `%percent%`), `shadow`. `progress` — синоним `bar`. Работает и в HUD, и в `open screen`.",
+      en: "Linear or circular progress bar (default `80x8`, `left_to_right`).\n• All `direction` values & aliases: `left_to_right` (`right`, `horizontal`), `right_to_left` (`left`), `bottom_to_top` (`up`, `vertical`), `top_to_bottom` (`down`), `ring`, `radial`.\n• `value` / `max`: number, `{variable}` or live client source (`health`, `max_health`, `absorption`, `food`, `saturation`, `armor`, `air`, `max_air`, `xp`, `level`). Auto `max`: `health` → `max_health`, `food` → `20`, `air` → `max_air`, else `100`.\n• For HP, use `value health`. The long form `value health of player max max health of player` is equivalent to `value health max max_health`. The client reads its own player’s health every frame. Use `%health%` for live HP, `smooth` for easing and `trail` for a damage trail.\n• Styling: `color #RRGGBB`, `background #AARRGGBB | \"image\" | none`, `fill \"image\"` (cropped to progress), `texture WxH`, `text \"...\"` (`%value%`, `%max%`, `%percent%`), `shadow`. `progress` is an alias of `bar`. Works in both HUD and `open screen`."
     },
-    example: `# Полоса здоровья с текстурой заполнения и текстом
+    example: `# Кольцо здоровья без переменных
+bar "hp_ring" value health of player max max health of player direction ring at 8 -48 size 44x36 anchor bottom_left color #A000FF5E background #9D5F0000 text "%health%" shadow smooth trail layer 2 design nanovg align center valign middle font_size 16
+
+# Полоса здоровья с текстурой заполнения и текстом
 bar "hp" value health size 80x8 anchor bottom at -51, -28 fill "example:textures/gui/bar_fill_hp.png" background #A0000000 text "%value%/%max%"
 
 # Вертикальная полоса воздуха справа

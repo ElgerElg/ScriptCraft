@@ -39,6 +39,17 @@ public record BarElement(Layout layout, String id, String value, String max, Bar
     public static final int DEFAULT_WIDTH = 80;
     public static final int DEFAULT_HEIGHT = 8;
 
+    /** Максимум по умолчанию подбирается под источник: health -> max_health, food -> 20, air -> max_air... */
+    public static String defaultMax(String value) {
+        return switch (value) {
+            case "health" -> "max_health";
+            case "air" -> "max_air";
+            case "xp" -> "1";
+            case "food", "saturation", "armor", "absorption" -> "20";
+            default -> "100";
+        };
+    }
+
     public static boolean isSource(String raw) {
         return SOURCES.contains(raw.strip().toLowerCase(Locale.ROOT));
     }

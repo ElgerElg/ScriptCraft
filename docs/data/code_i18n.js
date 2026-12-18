@@ -587,6 +587,7 @@
   "&eОчки: &f%{score::%player%}%": "&eScore: &f%{score::%player%}%",
   "Пакетное обновление или добавление элементов без переоткрытия экрана": "Batch-update or add elements without reopening the screen",
   "HUD, автоматически обновляемый при изменении переменной": "HUD that updates automatically when a variable changes",
+  "Кольцо здоровья без переменных": "Health ring without variables",
   "Полоса здоровья с текстурой заполнения и текстом": "Health bar with fill texture and text overlay",
   "Вертикальная полоса воздуха справа": "Vertical air bar on the right",
   "Полоса прогресса из переменной": "Progress bar driven by a variable",

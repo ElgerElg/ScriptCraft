@@ -797,6 +797,7 @@ public final class StudioAutocomplete {
         gui("button \"$0\" at 0 0 size 100x20 anchor center run  keep open", "button \"...\" at X Y size WxH ...", "интерактивная кнопка", "button btn click run");
         gui("image \"$0\" at 0 0 size 32x32 texture 64x64 anchor center", "image \"...\" at X Y size WxH ...", "PNG-изображение / спрайт", "image sprite texture png");
         gui("slot diamond 1 at 0 0 anchor center", "slot <предмет> [кол-во] at X Y", "иконка предмета / хотбар", "slot item hotbar");
+        gui("bar \"$0\" value health max max_health direction ring at 8 -48 size 44x36 anchor bottom_left color #A000FF5E background #9D5F0000 text \"%health%\" shadow smooth trail design nanovg", "bar \"<id>\" value health direction ring", "кольцо здоровья игрока с живым значением HP", "bar health of player max health ring hp здоровье");
         gui("bar \"$0\" value 100 max 100 at 0 0 size 120x8 anchor center color #FF22C55E", "bar \"<id>\" value V max M ...", "полоса прогресса / HP", "bar progress health");
         gui("input \"$0\" at 0 0 size 120x18 anchor center placeholder \"Текст...\"", "input \"<id>\" at X Y size WxH", "поле ввода текста", "input field text");
         gui("slider \"$0\" min 0 max 100 value 50 at 0 0 size 120x14 anchor center", "slider \"<id>\" min A max B ...", "ползунок числа", "slider range");
