@@ -15,12 +15,30 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.4.7",
+  version: "1.4.8",
   releases: {
+    "1.4.8": {
+      "struct-define-attribute": {
+        ru: "Броня вынесена в отдельный armor.sc. Скрипт использует числовой атрибут и событие урона. Встроенный тип shield удалён.",
+        en: "Armor now runs in the standalone armor.sc script using a numeric attribute and a damage handler. The built-in shield type was removed."
+      },
+      "studio-universal-editor": {
+        ru: "В редакторе атрибутов можно проверить восстановление значения за первую минуту, перемещая указатель по шкале.",
+        en: "Move the pointer across the attribute preview to inspect recovery over the first minute."
+      },
+      "hud-dynamic": {
+        ru: "show hud element показывает элементы, созданные с hidden. При update hud выбранная видимость сохраняется.",
+        en: "show hud element reveals elements created with hidden. Updating the HUD preserves their visibility."
+      },
+      "hud-show-hide": {
+        ru: "Для hide hud element теперь можно указать игрока через to, for или from.",
+        en: "hide hud element now accepts to, for or from before the player target."
+      }
+    },
     "1.4.7": {
       "struct-define-attribute": {
-        ru: "Редактор числовых атрибутов для игроков и мобов. В примерах есть отдельный скрипт брони.",
-        en: "Numeric attribute editor for players and mobs. See the standalone armor script in Examples."
+        ru: "Редактор числовых атрибутов для игроков и мобов.",
+        en: "Numeric attribute editor for players and mobs."
       },
       "struct-creative-tabs": {
         ru: "Пустые вкладки ScriptCraft больше не оставляют пропусков в инвентаре творческого режима.",
@@ -35,8 +53,8 @@ window.SC_DOCS.syntax = {
         en: "Health bars accept health of player and max health of player. Both the ring and HP label update on the client without variables."
       },
       "hud-dynamic": {
-        ru: "Обновляйте элементы HUD по ID через update hud. show hud element теперь показывает и элементы с hidden.",
-        en: "Use update hud to change elements by ID. show hud element now also reveals elements declared hidden."
+        ru: "Обновляйте элементы HUD по ID через update hud. Добавлены команды показа и скрытия отдельных элементов.",
+        en: "Use update hud to change elements by ID. Added commands to show and hide individual elements."
       },
       "screen-motion": {
         ru: "В регионах и фильтрах игрока можно сочетать тряску, покачивание, пульсацию зума и волны.",
@@ -8547,16 +8565,16 @@ command /tpnear:
   {
     id: "studio-universal-editor", category: "commands",
     name: {
-      ru: "Универсальный Редактор Studio (14 фич), 3D-превью, FX Studio, Prop Gizmo и скроллбары (v1.4.7)",
-      en: "Universal Studio Editor (14 Features), 3D Previews, FX Studio, Prop Gizmo & Scrollbars (v1.4.7)"
+      ru: "Универсальный Редактор Studio (14 фич), 3D-превью, FX Studio, Prop Gizmo и скроллбары (v1.4.8)",
+      en: "Universal Studio Editor (14 Features), 3D Previews, FX Studio, Prop Gizmo & Scrollbars (v1.4.8)"
     },
     syntax: [
       "❖ Editor  →  GUI | HUD | 3D | Waypoint | NPC | Region | Attribute | Mob/Entity | Block | Item | Recipe | Loot | FX | Prop",
       "Feature Browser:  Collapsible Categories + Global Search + ★ Pinned Favorite Items"
     ],
     desc: {
-      ru: "Кнопка визуального конструктора в Studio называется **«❖ Редактор»** (`❖ Editor`) и объединяет **все 14 типов фич скрипта** с реальными интерактивными превью (**улучшено в v1.4.7**):\n• **Атрибуты** — выбор целей и просмотр восстановления.\n• **Перетаскиваемые мышкой скроллбары по всей Studio (v1.4.6):** все списки, панели свойств, инспекторы, Журнал, История, Закладки, Менеджер переменных, Аниматор, GUI/HUD и Универсальный Редактор поддерживают захват и плавное перетаскивание ползунка ЛКМ, а также мгновенный клик по треку.\n• **FX Studio & 3D Prop Gizmo (`attach prop`, v1.4.6):**\n  – **Частицы (`define particle` / FX Studio):** Tab-автодополнение `sprite`/`bone`, реальная подгрузка PNG-спрайтов (из кэша, `resources/` и ваниллы), миниатюра спрайта в тулбаре, 3D-сетка пола, градиент `color_start → color_end` и кнопка `💥 Залп`.\n  – **3D-пропы (`attach prop` / Prop Gizmo):** редактирует `attach prop` напрямую! Реальный `PlayerPropLayer` (предметы и `.geo.json` прямо на костях игрока 1-в-1), точные 3D-стрелки `Move` / 3D-кольца `Rotate` / кубики `Scale`, переключатели **`Все`** (все пропы скрипта одновременно) и **`Шаг`** (анимация ходьбы), Tab-автодополнение (`model`, `item`, `texture`, `animation`, `bones`, `map`) и интерактивная полоска костей (кадрирование `bones` и `Auto-Rig` для `rigged`-брони!).\n• **3D-экраны, Регионы, Транспорт, Крафты, Лут, NPC, Блоки, Предметы и Метки:** настройка кликабельности и `click_sound` для 3D-экранов, **🎥 3D-камера** для регионов, пины мест `D`/`P`/`G`, `hitbox: auto`, тест освещения, орбита ЛКМ / панорама ПКМ+СКМ, тумблер **«Жёлтый линтер»** в Настройках Studio и обновлённое **контекстное Tab-автодополнение кода** в редакторе Studio (свойства `define region`/`define particle`/`define loot`, хвостовые опции `attach prop`, `create world screen`, `play block animation`, `spawn vfx` и выражения транспорта).",
-      en: "The visual builder button in Studio is **“❖ Editor”** and unifies **all 14 script feature types** with live interactive previews (**upgraded in v1.4.7**):\n• **Attributes** — select targets and preview recovery.\n• **Mouse-Draggable Scrollbars Everywhere in Studio (v1.4.6):** every panel, inspector, modal, Journal, History, Bookmarks, Variables Manager, Animator, GUI/HUD, and Universal Editor supports smooth LMB thumb dragging and click-to-jump on the scrollbar track.\n• **FX Studio & Upgraded 3D Prop Gizmo (`attach prop`, v1.4.6):**\n  – **Particles (`define particle` / FX Studio):** Tab resource autocomplete for `sprite`/`bone`, real PNG sprite loading (from cache, local `resources/`, and vanilla packs), toolbar sprite thumbnail, floor grid, `color_start → color_end` gradient bar, and `💥 Burst`.\n  – **3D Props (`attach prop` / Prop Gizmo):** edits `attach prop` lines directly! Renders live through `PlayerPropLayer` (exact in-game items & `.geo.json` models), exact 3D `Move` arrows / `Rotate` rings / `Scale` cubes, **`All`** multi-prop preview, **`Walk`** animation toggle, Tab autocomplete (`model`, `item`, `texture`, `animation`, `bones`, `map`), and an interactive Bone Slicer / `Auto-Rig` bar for single-model `rigged` armor!\n• **3D Screens, Regions, Vehicles, Recipes, Loot, NPCs, Blocks, Items & Waypoints:** 3D Screen click filter & `click_sound` fields, Region **🎥 3D Free-Cam**, vehicle `D`/`P`/`G` seat pins, `hitbox: auto`, Lighting test, LMB orbit / RMB+MMB pan, a **“Yellow linter”** toggle in Studio Settings, and updated **context-aware Studio Tab autocomplete** (`define region`/`define particle`/`define loot` properties, inline `attach prop` / `create world screen` / `play block animation` / `spawn vfx` options, and vehicle expressions)."
+      ru: "Кнопка визуального конструктора в Studio называется **«❖ Редактор»** (`❖ Editor`) и объединяет **все 14 типов фич скрипта** с реальными интерактивными превью (**улучшено в v1.4.8**):\n• **Атрибуты** — выбор целей и просмотр восстановления.\n• **Перетаскиваемые мышкой скроллбары по всей Studio (v1.4.6):** все списки, панели свойств, инспекторы, Журнал, История, Закладки, Менеджер переменных, Аниматор, GUI/HUD и Универсальный Редактор поддерживают захват и плавное перетаскивание ползунка ЛКМ, а также мгновенный клик по треку.\n• **FX Studio & 3D Prop Gizmo (`attach prop`, v1.4.6):**\n  – **Частицы (`define particle` / FX Studio):** Tab-автодополнение `sprite`/`bone`, реальная подгрузка PNG-спрайтов (из кэша, `resources/` и ваниллы), миниатюра спрайта в тулбаре, 3D-сетка пола, градиент `color_start → color_end` и кнопка `💥 Залп`.\n  – **3D-пропы (`attach prop` / Prop Gizmo):** редактирует `attach prop` напрямую! Реальный `PlayerPropLayer` (предметы и `.geo.json` прямо на костях игрока 1-в-1), точные 3D-стрелки `Move` / 3D-кольца `Rotate` / кубики `Scale`, переключатели **`Все`** (все пропы скрипта одновременно) и **`Шаг`** (анимация ходьбы), Tab-автодополнение (`model`, `item`, `texture`, `animation`, `bones`, `map`) и интерактивная полоска костей (кадрирование `bones` и `Auto-Rig` для `rigged`-брони!).\n• **3D-экраны, Регионы, Транспорт, Крафты, Лут, NPC, Блоки, Предметы и Метки:** настройка кликабельности и `click_sound` для 3D-экранов, **🎥 3D-камера** для регионов, пины мест `D`/`P`/`G`, `hitbox: auto`, тест освещения, орбита ЛКМ / панорама ПКМ+СКМ, тумблер **«Жёлтый линтер»** в Настройках Studio и обновлённое **контекстное Tab-автодополнение кода** в редакторе Studio (свойства `define region`/`define particle`/`define loot`, хвостовые опции `attach prop`, `create world screen`, `play block animation`, `spawn vfx` и выражения транспорта).",
+      en: "The visual builder button in Studio is **“❖ Editor”** and unifies **all 14 script feature types** with live interactive previews (**upgraded in v1.4.8**):\n• **Attributes** — select targets and preview recovery.\n• **Mouse-Draggable Scrollbars Everywhere in Studio (v1.4.6):** every panel, inspector, modal, Journal, History, Bookmarks, Variables Manager, Animator, GUI/HUD, and Universal Editor supports smooth LMB thumb dragging and click-to-jump on the scrollbar track.\n• **FX Studio & Upgraded 3D Prop Gizmo (`attach prop`, v1.4.6):**\n  – **Particles (`define particle` / FX Studio):** Tab resource autocomplete for `sprite`/`bone`, real PNG sprite loading (from cache, local `resources/`, and vanilla packs), toolbar sprite thumbnail, floor grid, `color_start → color_end` gradient bar, and `💥 Burst`.\n  – **3D Props (`attach prop` / Prop Gizmo):** edits `attach prop` lines directly! Renders live through `PlayerPropLayer` (exact in-game items & `.geo.json` models), exact 3D `Move` arrows / `Rotate` rings / `Scale` cubes, **`All`** multi-prop preview, **`Walk`** animation toggle, Tab autocomplete (`model`, `item`, `texture`, `animation`, `bones`, `map`), and an interactive Bone Slicer / `Auto-Rig` bar for single-model `rigged` armor!\n• **3D Screens, Regions, Vehicles, Recipes, Loot, NPCs, Blocks, Items & Waypoints:** 3D Screen click filter & `click_sound` fields, Region **🎥 3D Free-Cam**, vehicle `D`/`P`/`G` seat pins, `hitbox: auto`, Lighting test, LMB orbit / RMB+MMB pan, a **“Yellow linter”** toggle in Studio Settings, and updated **context-aware Studio Tab autocomplete** (`define region`/`define particle`/`define loot` properties, inline `attach prop` / `create world screen` / `play block animation` / `spawn vfx` options, and vehicle expressions)."
     },
     example: {
       ru: `# Откройте любой .sc скрипт в Studio (F3 + \`) и нажмите «❖ Редактор»

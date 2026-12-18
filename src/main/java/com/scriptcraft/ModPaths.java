@@ -198,7 +198,7 @@ public final class ModPaths {
                 migrateOldScripts(oldScripts);
             }
             Path stamp = root().resolve(".bundled_version");
-            String curVer = "1.4.7";
+            String curVer = "1.4.8";
             String prevVer = Files.isRegularFile(stamp) ? Files.readString(stamp, StandardCharsets.UTF_8).strip() : "";
             boolean upgraded = !curVer.equals(prevVer);
 
