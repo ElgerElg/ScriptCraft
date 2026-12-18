@@ -1,17 +1,21 @@
 package com.scriptcraft.client;
 
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.math.Axis;
+import com.scriptcraft.ScriptCraft;
 import com.scriptcraft.network.ParticlePacket;
 import com.scriptcraft.script.parser.ParticleDefinition;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -19,7 +23,6 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
@@ -32,7 +35,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Клиентский движок кастомных VFX-частиц и эмиттеров ({@code define particle}, v1.4.4):
- * - billboard-квады, обращённые к камере, с произвольной PNG-текстурой или мягким свечением;
+ * - прямой billboard-рендер (Tesselator + disableCull + PositionTexColor) — частицы видны под любым углом
+ *   и с любым ресурс-паком, без проблем backface culling и атласов;
+ * - мягкая процедурная сфера-свечение по умолчанию, либо любой PNG-спрайт из ресурсов сервера;
  * - плавные градиенты цвета, прозрачности и размера по времени жизни;
  * - формы спавна: {@code point / sphere / ring / helix / beam / cone / box / burst};
  * - привязка эмиттеров к сущностям, игрокам и блокам.
@@ -76,7 +81,7 @@ public final class ClientParticleSystem {
     }
 
     private static final int MAX_PARTICLES = 1800;
-    private static final ResourceLocation DEFAULT_TEX = new ResourceLocation("minecraft", "textures/particle/glow.png");
+    private static @Nullable ResourceLocation softGlowTex;
     private static final List<LiveParticle> LIVE = new ArrayList<>();
     private static final Map<String, AttachedEmitter> EMITTERS = new ConcurrentHashMap<>();
     private static final Random RNG = new Random();
@@ -93,12 +98,37 @@ public final class ClientParticleSystem {
         EMITTERS.clear();
     }
 
+    private static ResourceLocation ensureSoftGlowTexture() {
+        if (softGlowTex != null) return softGlowTex;
+        Minecraft mc = Minecraft.getInstance();
+        int sz = 64;
+        NativeImage img = new NativeImage(sz, sz, true);
+        float c = (sz - 1) * 0.5f;
+        for (int y = 0; y < sz; y++) {
+            for (int x = 0; x < sz; x++) {
+                float dx = (x - c) / c;
+                float dy = (y - c) / c;
+                float d = (float) Math.sqrt(dx * dx + dy * dy);
+                float alpha = d >= 1.0f ? 0.0f : (float) Math.pow(1.0f - d, 1.85);
+                int a = Mth.clamp(Math.round(alpha * 255f), 0, 255);
+                // NativeImage uses ABGR byte order
+                img.setPixelRGBA(x, y, (a << 24) | 0x00FFFFFF);
+            }
+        }
+        DynamicTexture dyn = new DynamicTexture(img);
+        dyn.setFilter(true, false);
+        softGlowTex = mc.getTextureManager().register(ScriptCraft.MODID + "_vfx_soft_glow", dyn);
+        return softGlowTex;
+    }
+
     public static void onPacket(ParticlePacket p) {
         if (p == null) return;
         switch (p.action()) {
             case ParticlePacket.CLEAR -> reset();
             case ParticlePacket.BURST -> {
-                if (p.def() != null) spawnBurst(p.dimension(), p.x(), p.y(), p.z(), p.overrideCount() > 0 ? p.overrideCount() : p.def().count(), p.def());
+                if (p.def() != null) {
+                    spawnBurst(p.dimension(), p.x(), p.y(), p.z(), p.overrideCount() > 0 ? p.overrideCount() : p.def().count(), p.def());
+                }
             }
             case ParticlePacket.ATTACH_ENTITY -> {
                 if (p.def() != null && p.hasUuid()) {
@@ -223,11 +253,12 @@ public final class ClientParticleSystem {
             }
         }
 
-        // 2. Обновляем и рендерим живые частицы
+        // 2. Обновляем и рендерим живые частицы напрямую (двусторонние billboard-квады, нулевой cull)
         Vec3 camPos = camera.getPosition();
-        MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+        List<LiveParticle> toDraw;
         synchronized (LIVE) {
             if (LIVE.isEmpty()) return;
+            toDraw = new ArrayList<>(LIVE.size());
             Iterator<LiveParticle> it = LIVE.iterator();
             while (it.hasNext()) {
                 LiveParticle p = it.next();
@@ -242,42 +273,65 @@ public final class ClientParticleSystem {
                 p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
                 p.rotDeg += p.def.spin() * dt;
                 if (!p.dimension.isEmpty() && !p.dimension.equalsIgnoreCase(curDim)) continue;
-
-                float t = Mth.clamp(p.age / p.maxAge, 0f, 1f);
-                float sz = Mth.lerp(t, p.def.sizeStart(), p.def.sizeEnd()) * 0.5f;
-                if (sz <= 0.002f) continue;
-                float a = Mth.lerp(t, p.def.alphaStart(), p.def.alphaEnd());
-                if (a <= 0.01f) continue;
-
-                int c0 = p.def.colorStart(), c1 = p.def.colorEnd();
-                float r = Mth.lerp(t, ((c0 >> 16) & 0xFF) / 255f, ((c1 >> 16) & 0xFF) / 255f);
-                float g = Mth.lerp(t, ((c0 >> 8) & 0xFF) / 255f, ((c1 >> 8) & 0xFF) / 255f);
-                float b = Mth.lerp(t, (c0 & 0xFF) / 255f, (c1 & 0xFF) / 255f);
-
-                ResourceLocation tex = resolveSprite(p.def.sprite());
-                RenderType rt = RenderType.entityTranslucent(tex);
-                VertexConsumer vc = buffers.getBuffer(rt);
-                int light = p.def.glow() ? LightTexture.FULL_BRIGHT : LightTexture.pack(8, 8);
-
-                pose.pushPose();
-                pose.translate(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z);
-                pose.mulPose(camera.rotation());
-                if (p.rotDeg != 0f) pose.mulPose(Axis.ZP.rotationDegrees(p.rotDeg));
-                Matrix4f mat = pose.last().pose();
-                Matrix3f norm = pose.last().normal();
-                vc.vertex(mat, -sz, -sz, 0f).color(r, g, b, a).uv(0f, 1f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(norm, 0f, 0f, 1f).endVertex();
-                vc.vertex(mat, sz, -sz, 0f).color(r, g, b, a).uv(1f, 1f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(norm, 0f, 0f, 1f).endVertex();
-                vc.vertex(mat, sz, sz, 0f).color(r, g, b, a).uv(1f, 0f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(norm, 0f, 0f, 1f).endVertex();
-                vc.vertex(mat, -sz, sz, 0f).color(r, g, b, a).uv(0f, 0f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(norm, 0f, 0f, 1f).endVertex();
-                pose.popPose();
+                toDraw.add(p);
             }
         }
+        if (toDraw.isEmpty()) return;
+
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthMask(false);
+        RenderSystem.disableCull();
         RenderSystem.enableBlend();
-        buffers.endBatch();
+        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+
+        Tesselator tess = Tesselator.getInstance();
+        BufferBuilder buf = tess.getBuilder();
+
+        for (LiveParticle p : toDraw) {
+            float t = Mth.clamp(p.age / p.maxAge, 0f, 1f);
+            float sz = Mth.lerp(t, p.def.sizeStart(), p.def.sizeEnd()) * 0.5f;
+            if (sz <= 0.002f) continue;
+            float a = Mth.lerp(t, p.def.alphaStart(), p.def.alphaEnd());
+            if (a <= 0.01f) continue;
+
+            int c0 = p.def.colorStart(), c1 = p.def.colorEnd();
+            float r = Mth.lerp(t, ((c0 >> 16) & 0xFF) / 255f, ((c1 >> 16) & 0xFF) / 255f);
+            float g = Mth.lerp(t, ((c0 >> 8) & 0xFF) / 255f, ((c1 >> 8) & 0xFF) / 255f);
+            float b = Mth.lerp(t, (c0 & 0xFF) / 255f, (c1 & 0xFF) / 255f);
+
+            ResourceLocation tex = resolveSprite(p.def.sprite());
+            RenderSystem.setShaderTexture(0, tex);
+            if (p.def.glow()) {
+                RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+            } else {
+                RenderSystem.defaultBlendFunc();
+            }
+
+            pose.pushPose();
+            pose.translate(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z);
+            pose.mulPose(camera.rotation());
+            if (p.rotDeg != 0f) pose.mulPose(Axis.ZP.rotationDegrees(p.rotDeg));
+            Matrix4f mat = pose.last().pose();
+
+            buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+            buf.vertex(mat, -sz, -sz, 0f).uv(0f, 1f).color(r, g, b, a).endVertex();
+            buf.vertex(mat, sz, -sz, 0f).uv(1f, 1f).color(r, g, b, a).endVertex();
+            buf.vertex(mat, sz, sz, 0f).uv(1f, 0f).color(r, g, b, a).endVertex();
+            buf.vertex(mat, -sz, sz, 0f).uv(0f, 0f).color(r, g, b, a).endVertex();
+            tess.end();
+
+            pose.popPose();
+        }
+
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.enableCull();
+        RenderSystem.depthMask(true);
+        RenderSystem.disableBlend();
     }
 
     public static ResourceLocation resolveSprite(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) return DEFAULT_TEX;
+        if (raw == null || raw.isBlank()) return ensureSoftGlowTexture();
         String clean = raw.strip().replace('\\', '/').toLowerCase();
         String ns = "minecraft";
         String path = clean;
@@ -301,6 +355,6 @@ public final class ClientParticleSystem {
             ResourceLocation van = ResourceLocation.tryParse(ns + ":textures/particle/" + path + ".png");
             if (van != null && mc.getResourceManager().getResource(van).isPresent()) return van;
         }
-        return DEFAULT_TEX;
+        return ensureSoftGlowTexture();
     }
 }

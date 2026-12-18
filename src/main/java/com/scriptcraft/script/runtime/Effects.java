@@ -1984,13 +1984,26 @@ public final class Effects {
                                 @Nullable Expression offsetVec,
                                 @Nullable Expression count, @Nullable Expression speed,
                                 @Nullable Expression dx, @Nullable Expression dy, @Nullable Expression dz,
-                                @Nullable String hexColor, @Nullable Expression scale,
+                                @Nullable Expression colorExpr, @Nullable Expression colorEndExpr,
+                                @Nullable Expression scale,
                                 @Nullable Target listeners) implements Action {
+
+        public SpawnParticle(Expression particleId, @Nullable String extraParam,
+                             @Nullable EntityTarget entityTarget, @Nullable Expression place,
+                             @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                             @Nullable Expression offsetVec,
+                             @Nullable Expression count, @Nullable Expression speed,
+                             @Nullable Expression dx, @Nullable Expression dy, @Nullable Expression dz,
+                             @Nullable String hexColor, @Nullable Expression scale,
+                             @Nullable Target listeners) {
+            this(particleId, extraParam, entityTarget, place, x, y, z, offsetVec, count, speed, dx, dy, dz,
+                    hexColor == null ? null : new Expression.Text(hexColor), null, scale, listeners);
+        }
 
         @Override
         public void execute(ExecutionContext ctx) {
             String rawPart = Expression.toText(particleId.evaluate(ctx)).strip();
-            // v1.4.4: если id объявлен через define particle — шлём кастомный VFX-пакет
+            // Обратная совместимость: если id объявлен через define particle — шлём кастомный VFX-пакет
             if (com.scriptcraft.script.ScriptLoader.getProgram().particle(rawPart) != null) {
                 Integer cntOv = count == null ? null : (int) Math.round(number(count, ctx));
                 double vdx = 0.0, vdy = 0.0, vdz = 0.0;
@@ -2023,7 +2036,9 @@ public final class Effects {
             }
             float dustScale = scale == null ? 1.0f : (float) Math.max(0.05, Math.min(4.0, number(scale, ctx)));
             String extra = extraParam == null ? null : ctx.format(extraParam).strip();
-            ParticleOptions opts = resolveParticle(rawPart, hexColor == null ? null : ctx.format(hexColor), dustScale, extra);
+            String colStr = colorExpr == null ? null : Expression.toText(colorExpr.evaluate(ctx)).strip();
+            String colEndStr = colorEndExpr == null ? null : Expression.toText(colorEndExpr.evaluate(ctx)).strip();
+            ParticleOptions opts = resolveParticle(rawPart, colStr, colEndStr, dustScale, extra);
 
             int cnt = count == null ? 12 : (int) Math.max(0, Math.min(1000, Math.round(number(count, ctx))));
             double spd = speed == null ? 0.05 : Math.max(0.0, Math.min(10.0, number(speed, ctx)));
@@ -2098,14 +2113,39 @@ public final class Effects {
         }
 
         static ParticleOptions resolveParticle(String rawId, @Nullable String hexColor, float dustScale, @Nullable String extraParam) {
+            return resolveParticle(rawId, hexColor, null, dustScale, extraParam);
+        }
+
+        static ParticleOptions resolveParticle(String rawId, @Nullable String hexColor, @Nullable String hexColorEnd,
+                                               float dustScale, @Nullable String extraParam) {
             String low = rawId == null ? "" : rawId.strip().toLowerCase(java.util.Locale.ROOT);
             if (low.startsWith("\"") && low.endsWith("\"") && low.length() >= 2) {
                 low = low.substring(1, low.length() - 1).strip();
             }
             String plain = low.startsWith("minecraft:") ? low.substring("minecraft:".length()) : low;
 
-            if (plain.equals("dust") || plain.equals("redstone") || plain.equals("reddust")) {
-                int rgb = parseHexRgb(hexColor, 0xFF3333);
+            // Прямое указание цвета как имени частицы: spawn particle #FF3366 / spawn particle colored ...
+            String effectiveColor = hexColor;
+            boolean directColorId = plain.startsWith("#") || plain.startsWith("0x") || plain.startsWith("rgb(")
+                    || plain.equals("colored") || plain.equals("color") || isNamedColor(plain);
+            if (directColorId && (effectiveColor == null || effectiveColor.isBlank())) {
+                effectiveColor = (plain.equals("colored") || plain.equals("color")) ? "#FFFFFF" : low;
+            }
+            boolean hasColor = effectiveColor != null && !effectiveColor.isBlank();
+            boolean hasEndColor = hexColorEnd != null && !hexColorEnd.isBlank();
+
+            if (plain.equals("dust_color_transition") || plain.equals("dust_transition") || (hasColor && hasEndColor)) {
+                int rgb1 = parseHexRgb(effectiveColor, 0xFF3366);
+                int rgb2 = parseHexRgb(hexColorEnd, rgb1);
+                return new net.minecraft.core.particles.DustColorTransitionOptions(
+                        new org.joml.Vector3f(((rgb1 >> 16) & 0xFF) / 255f, ((rgb1 >> 8) & 0xFF) / 255f, (rgb1 & 0xFF) / 255f),
+                        new org.joml.Vector3f(((rgb2 >> 16) & 0xFF) / 255f, ((rgb2 >> 8) & 0xFF) / 255f, (rgb2 & 0xFF) / 255f),
+                        dustScale);
+            }
+            if (plain.equals("dust") || plain.equals("redstone") || plain.equals("reddust") || directColorId
+                    || (hasColor && !plain.equals("block") && !plain.equals("block_crack") && !plain.equals("block_dust")
+                    && !plain.equals("block_marker") && !plain.equals("falling_dust") && !plain.equals("item") && !plain.equals("item_crack"))) {
+                int rgb = parseHexRgb(effectiveColor, 0xFF3333);
                 float r = ((rgb >> 16) & 0xFF) / 255f;
                 float g = ((rgb >> 8) & 0xFF) / 255f;
                 float b = (rgb & 0xFF) / 255f;
@@ -2169,10 +2209,49 @@ public final class Effects {
             return simple;
         }
 
-        private static int parseHexRgb(@Nullable String raw, int fallback) {
+        private static boolean isNamedColor(String s) {
+            return switch (s) {
+                case "red", "green", "blue", "yellow", "cyan", "aqua", "purple", "magenta", "pink",
+                        "orange", "white", "black", "gray", "grey", "lime", "gold" -> true;
+                default -> false;
+            };
+        }
+
+        public static int parseHexRgb(@Nullable String raw, int fallback) {
             if (raw == null || raw.isBlank()) return fallback;
-            String s = raw.strip();
+            String s = raw.strip().toLowerCase(java.util.Locale.ROOT);
+            switch (s) {
+                case "red" -> { return 0xFF3333; }
+                case "green" -> { return 0x33FF66; }
+                case "lime" -> { return 0x84CC16; }
+                case "blue" -> { return 0x3388FF; }
+                case "cyan", "aqua" -> { return 0x00E5FF; }
+                case "yellow" -> { return 0xFFE033; }
+                case "gold" -> { return 0xF59E0B; }
+                case "orange" -> { return 0xFF7A18; }
+                case "purple" -> { return 0xA855F7; }
+                case "magenta" -> { return 0xFF00FF; }
+                case "pink" -> { return 0xFF55AA; }
+                case "white" -> { return 0xFFFFFF; }
+                case "black" -> { return 0x111111; }
+                case "gray", "grey" -> { return 0x94A3B8; }
+            }
+            if (s.startsWith("rgb(") && s.endsWith(")")) {
+                String[] p = s.substring(4, s.length() - 1).split(",");
+                if (p.length >= 3) {
+                    try {
+                        int r = Math.max(0, Math.min(255, Integer.parseInt(p[0].strip())));
+                        int g = Math.max(0, Math.min(255, Integer.parseInt(p[1].strip())));
+                        int b = Math.max(0, Math.min(255, Integer.parseInt(p[2].strip())));
+                        return (r << 16) | (g << 8) | b;
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
             if (s.startsWith("#")) s = s.substring(1);
+            else if (s.startsWith("0x")) s = s.substring(2);
+            if (s.length() == 3) {
+                s = "" + s.charAt(0) + s.charAt(0) + s.charAt(1) + s.charAt(1) + s.charAt(2) + s.charAt(2);
+            }
             if (s.length() == 8) s = s.substring(2);
             try {
                 return Integer.parseInt(s, 16) & 0xFFFFFF;
@@ -2210,14 +2289,28 @@ public final class Effects {
                                     @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
                                     @Nullable Expression offsetVec,
                                     @Nullable Expression radius, @Nullable Expression points,
-                                    @Nullable Expression speed, @Nullable String hexColor,
+                                    @Nullable Expression speed, @Nullable Expression colorExpr,
+                                    @Nullable Expression colorEndExpr,
                                     @Nullable Expression scale, @Nullable Target listeners) implements Action {
+        public SpawnParticleRing(Expression particleId, @Nullable String extraParam,
+                                 @Nullable EntityTarget entityTarget, @Nullable Expression place,
+                                 @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                                 @Nullable Expression offsetVec,
+                                 @Nullable Expression radius, @Nullable Expression points,
+                                 @Nullable Expression speed, @Nullable String hexColor,
+                                 @Nullable Expression scale, @Nullable Target listeners) {
+            this(particleId, extraParam, entityTarget, place, x, y, z, offsetVec, radius, points, speed,
+                    hexColor == null ? null : new Expression.Text(hexColor), null, scale, listeners);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             String rawPart = Expression.toText(particleId.evaluate(ctx)).strip();
             float dustScale = scale == null ? 1.0f : (float) Math.max(0.05, Math.min(4.0, number(scale, ctx)));
             String extra = extraParam == null ? null : ctx.format(extraParam).strip();
-            ParticleOptions opts = SpawnParticle.resolveParticle(rawPart, hexColor == null ? null : ctx.format(hexColor), dustScale, extra);
+            String colStr = colorExpr == null ? null : Expression.toText(colorExpr.evaluate(ctx)).strip();
+            String colEndStr = colorEndExpr == null ? null : Expression.toText(colorEndExpr.evaluate(ctx)).strip();
+            ParticleOptions opts = SpawnParticle.resolveParticle(rawPart, colStr, colEndStr, dustScale, extra);
             double rad = radius == null ? 2.0 : Math.max(0.1, Math.min(64.0, number(radius, ctx)));
             int pts = points == null ? 28 : (int) Math.max(4, Math.min(360, Math.round(number(points, ctx))));
             double spd = speed == null ? 0.0 : Math.max(0.0, Math.min(5.0, number(speed, ctx)));
@@ -4832,27 +4925,30 @@ public final class Effects {
             Block filterBlock = filterRaw.isEmpty() || filterRaw.startsWith("#") ? null : resolveBlock(filterRaw);
             String filterTag = filterRaw.startsWith("#") ? filterRaw.substring(1) : "";
 
-            int baseX = (int) Math.floor(cx);
-            int baseY = (int) Math.floor(cy);
-            int baseZ = (int) Math.floor(cz);
+            int minX = (int) Math.floor(cx - rVal);
+            int maxX = (int) Math.floor(cx + rVal);
+            int minY = (int) Math.floor(cy - rVal);
+            int maxY = (int) Math.floor(cy + rVal);
+            int minZ = (int) Math.floor(cz - rVal);
+            int maxZ = (int) Math.floor(cz + rVal);
             boolean isCube = "cube".equals(shape);
             boolean isHollow = "hollow".equals(shape);
             double innerR2 = Math.max(0.0D, (rVal - 1.0D) * (rVal - 1.0D));
 
             BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
-            for (int dx = -rad; dx <= rad; dx++) {
-                for (int dy = -rad; dy <= rad; dy++) {
-                    for (int dz = -rad; dz <= rad; dz++) {
-                        double d2 = dx * dx + dy * dy + dz * dz;
-                        if (!isCube && d2 > r2 + 1e-6) continue;
+            for (int bx = minX; bx <= maxX; bx++) {
+                for (int by = minY; by <= maxY; by++) {
+                    for (int bz = minZ; bz <= maxZ; bz++) {
+                        double d2 = Actions.LoopBlocksInRadius.distSqToBlockBox(cx, cy, cz, bx, by, bz);
+                        if (!isCube && d2 > r2 + 1e-9D) continue;
                         if (isHollow) {
                             if (isCube) {
-                                if (Math.abs(dx) < rad && Math.abs(dy) < rad && Math.abs(dz) < rad) continue;
-                            } else if (d2 < innerR2) {
+                                if (bx > minX && bx < maxX && by > minY && by < maxY && bz > minZ && bz < maxZ) continue;
+                            } else if (rVal > 1.0D && Actions.LoopBlocksInRadius.maxDistSqToBlockBox(cx, cy, cz, bx, by, bz) < innerR2) {
                                 continue;
                             }
                         }
-                        mpos.set(baseX + dx, baseY + dy, baseZ + dz);
+                        mpos.set(bx, by, bz);
                         if (!level.isInWorldBounds(mpos)) continue;
                         BlockState cur = level.getBlockState(mpos);
                         if (breakMode && filterRaw.isEmpty() && (cur.isAir() || cur.is(net.minecraft.world.level.block.Blocks.BEDROCK))) {

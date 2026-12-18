@@ -1757,11 +1757,27 @@ public final class Actions {
     ) implements Action {
         private static final int MAX_RADIUS = 16;
 
+        /** Точное минимальное квадратное расстояние от точки (px,py,pz) до AABB блока [bx..bx+1, by..by+1, bz..bz+1]. */
+        public static double distSqToBlockBox(double px, double py, double pz, int bx, int by, int bz) {
+            double nx = Math.max(bx, Math.min(px, bx + 1.0D));
+            double ny = Math.max(by, Math.min(py, by + 1.0D));
+            double nz = Math.max(bz, Math.min(pz, bz + 1.0D));
+            double dx = px - nx, dy = py - ny, dz = pz - nz;
+            return dx * dx + dy * dy + dz * dz;
+        }
+
+        /** Максимальное квадратное расстояние от точки (px,py,pz) до самого дальнего угла блока (для проверки hollow). */
+        public static double maxDistSqToBlockBox(double px, double py, double pz, int bx, int by, int bz) {
+            double dx = Math.max(Math.abs(px - bx), Math.abs(px - (bx + 1.0D)));
+            double dy = Math.max(Math.abs(py - by), Math.abs(py - (by + 1.0D)));
+            double dz = Math.max(Math.abs(pz - bz), Math.abs(pz - (bz + 1.0D)));
+            return dx * dx + dy * dy + dz * dz;
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             ctx.step();
             double rVal = Math.max(0.0D, Math.min(MAX_RADIUS, Effects.number(radiusExpr, ctx)));
-            int rad = (int) Math.ceil(rVal);
 
             net.minecraft.server.level.ServerLevel level = null;
             double cx = 0, cy = 0, cz = 0;
@@ -1790,17 +1806,23 @@ public final class Actions {
             if (level == null) return;
 
             String dim = level.dimension().location().toString();
-            int baseX = (int) Math.floor(cx);
-            int baseY = (int) Math.floor(cy);
-            int baseZ = (int) Math.floor(cz);
+            int minX = (int) Math.floor(cx - rVal);
+            int maxX = (int) Math.floor(cx + rVal);
+            int minY = (int) Math.floor(cy - rVal);
+            int maxY = (int) Math.floor(cy + rVal);
+            int minZ = (int) Math.floor(cz - rVal);
+            int maxZ = (int) Math.floor(cz + rVal);
 
             int depth = ctx.enterLoop();
             SavedBlockLoopState saved = SavedBlockLoopState.capture(ctx, depth);
-            runRadius(dim, baseX, baseY, baseZ, rVal, rad, shape, -rad, -rad, -rad, 0, depth, saved, body, ctx);
+            runRadius(dim, cx, cy, cz, minX, maxX, minY, maxY, minZ, maxZ, rVal, shape,
+                    minX, minY, minZ, 0, depth, saved, body, ctx);
         }
 
-        static void runRadius(String dim, int baseX, int baseY, int baseZ, double rVal, int rad, String shape,
-                              int startDx, int startDy, int startDz, int startCount, int depth,
+        static void runRadius(String dim, double cx, double cy, double cz,
+                              int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
+                              double rVal, String shape,
+                              int startBx, int startBy, int startBz, int startCount, int depth,
                               SavedBlockLoopState saved, List<Action> body, ExecutionContext ctx) {
             net.minecraft.server.level.ServerLevel level = null;
             if (ctx.server() != null) {
@@ -1820,34 +1842,35 @@ public final class Actions {
             net.minecraft.core.BlockPos.MutableBlockPos mpos = new net.minecraft.core.BlockPos.MutableBlockPos();
             try {
                 if (level == null) return;
-                for (int dx = startDx; dx <= rad; dx++) {
-                    int dyFrom = (dx == startDx) ? startDy : -rad;
-                    for (int dy = dyFrom; dy <= rad; dy++) {
-                        int dzFrom = (dx == startDx && dy == startDy) ? startDz : -rad;
-                        for (int dz = dzFrom; dz <= rad; dz++) {
+                for (int bx = startBx; bx <= maxX; bx++) {
+                    int byFrom = (bx == startBx) ? startBy : minY;
+                    for (int by = byFrom; by <= maxY; by++) {
+                        int bzFrom = (bx == startBx && by == startBy) ? startBz : minZ;
+                        for (int bz = bzFrom; bz <= maxZ; bz++) {
                             if (ctx.isStopped()) return;
-                            double d2 = dx * dx + dy * dy + dz * dz;
-                            if (!isCube && d2 > r2 + 1e-6) continue;
+                            double d2 = distSqToBlockBox(cx, cy, cz, bx, by, bz);
+                            if (!isCube && d2 > r2 + 1e-9D) continue;
                             if (isHollow) {
                                 if (isCube) {
-                                    if (Math.abs(dx) < rad && Math.abs(dy) < rad && Math.abs(dz) < rad) continue;
-                                } else if (d2 < innerR2) {
+                                    if (bx > minX && bx < maxX && by > minY && by < maxY && bz > minZ && bz < maxZ) continue;
+                                } else if (rVal > 1.0D && maxDistSqToBlockBox(cx, cy, cz, bx, by, bz) < innerR2) {
                                     continue;
                                 }
                             }
-                            mpos.set(baseX + dx, baseY + dy, baseZ + dz);
+                            mpos.set(bx, by, bz);
                             if (!level.isInWorldBounds(mpos)) continue;
                             String blockId = com.scriptcraft.registry.Bindings.Snapshot.logicalBlockId(level.getBlockState(mpos).getBlock());
-                            ScriptLocation curLoc = new ScriptLocation(dim, mpos.getX() + 0.5D, mpos.getY(), mpos.getZ() + 0.5D, 0f, 0f);
-                            saved.applyStep(ctx, depth, curLoc, blockId, mpos.getX(), mpos.getY(), mpos.getZ(), ++count);
+                            ScriptLocation curLoc = new ScriptLocation(dim, bx + 0.5D, by, bz + 0.5D, 0f, 0f);
+                            saved.applyStep(ctx, depth, curLoc, blockId, bx, by, bz, ++count);
                             runAll(body, ctx);
                             if (ctx.isWaiting()) {
                                 suspended = true;
-                                int ndx = dx, ndy = dy, ndz = dz + 1;
-                                if (ndz > rad) { ndz = -rad; ndy++; }
-                                if (ndy > rad) { ndy = -rad; ndx++; }
-                                ctx.appendContinuation(new ResumeLoopBlocksInRadius(dim, baseX, baseY, baseZ, rVal, rad, shape,
-                                        ndx, ndy, ndz, count, depth, saved, body));
+                                int nbx = bx, nby = by, nbz = bz + 1;
+                                if (nbz > maxZ) { nbz = minZ; nby++; }
+                                if (nby > maxY) { nby = minY; nbx++; }
+                                ctx.appendContinuation(new ResumeLoopBlocksInRadius(dim, cx, cy, cz,
+                                        minX, maxX, minY, maxY, minZ, maxZ, rVal, shape,
+                                        nbx, nby, nbz, count, depth, saved, body));
                                 return;
                             }
                         }
@@ -1861,13 +1884,15 @@ public final class Actions {
             }
         }
 
-        private record ResumeLoopBlocksInRadius(String dim, int baseX, int baseY, int baseZ, double rVal, int rad, String shape,
-                                                int nextDx, int nextDy, int nextDz, int count, int depth,
+        private record ResumeLoopBlocksInRadius(String dim, double cx, double cy, double cz,
+                                                int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
+                                                double rVal, String shape,
+                                                int nextBx, int nextBy, int nextBz, int count, int depth,
                                                 SavedBlockLoopState saved, List<Action> body) implements Action {
             @Override
             public void execute(ExecutionContext ctx) {
-                LoopBlocksInRadius.runRadius(dim, baseX, baseY, baseZ, rVal, rad, shape,
-                        nextDx, nextDy, nextDz, count, depth, saved, body, ctx);
+                LoopBlocksInRadius.runRadius(dim, cx, cy, cz, minX, maxX, minY, maxY, minZ, maxZ, rVal, shape,
+                        nextBx, nextBy, nextBz, count, depth, saved, body, ctx);
             }
         }
     }

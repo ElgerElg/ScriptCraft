@@ -119,15 +119,32 @@ public final class V144Actions {
         }
     }
 
-    /** {@code attach particle "<id>" to <entity|loc> [bone "<name>"]} / {@code stop particle "<id>" on <entity|loc>} */
+    /**
+     * Кастомные VFX-частицы из {@code define particle <id>:}:
+     * {@code spawn vfx "<id>" [at <target|loc|x y z>] [count <N>] [radius <R>] [color <#HEX>] [color_end <#HEX>] [scale <S>]}
+     * {@code attach vfx "<id>" to <entity|loc|x y z> [bone "<name>"]}
+     * {@code stop vfx "<id>" on <entity|loc|x y z>}
+     * {@code clear vfx}
+     */
     public record CustomParticleAction(
-            String mode, // attach_entity | detach_entity | attach_block | detach_block | clear
+            String mode, // burst | attach_entity | detach_entity | attach_block | detach_block | clear
             @Nullable Expression idExpr,
             @Nullable EntityTarget entityTarget,
             @Nullable Expression locExpr,
             @Nullable Expression bx, @Nullable Expression by, @Nullable Expression bz,
-            @Nullable Expression boneExpr
+            @Nullable Expression boneExpr,
+            @Nullable Expression countExpr,
+            @Nullable Expression radiusExpr,
+            @Nullable Expression colorStartExpr,
+            @Nullable Expression colorEndExpr,
+            @Nullable Expression scaleExpr
     ) implements Action {
+        public CustomParticleAction(String mode, @Nullable Expression idExpr, @Nullable EntityTarget entityTarget,
+                                    @Nullable Expression locExpr, @Nullable Expression bx, @Nullable Expression by,
+                                    @Nullable Expression bz, @Nullable Expression boneExpr) {
+            this(mode, idExpr, entityTarget, locExpr, bx, by, bz, boneExpr, null, null, null, null, null);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             if ("clear".equals(mode)) {
@@ -136,9 +153,44 @@ public final class V144Actions {
             }
             String id = idExpr == null ? "" : Expression.toText(idExpr.evaluate(ctx)).strip();
             switch (mode) {
+                case "burst" -> {
+                    ParticleDefinition base = ScriptLoader.getProgram().particle(id);
+                    if (base == null) return;
+                    ParticleDefinition def = applyOverrides(base, ctx);
+                    int cnt = countExpr == null ? def.count() : Math.max(1, Math.min(256, Math.round(num(countExpr, ctx, def.count()))));
+                    if (bx != null && by != null && bz != null) {
+                        double[] pt = resolveVec3(ctx, null, bx, by, bz);
+                        ServerLevel lvl = resolveLevel(ctx, null);
+                        if (pt != null && lvl != null) {
+                            ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(),
+                                    ParticlePacket.burst(lvl.dimension().location().toString(), pt[0], pt[1], pt[2], cnt, def));
+                        }
+                    } else if (locExpr != null) {
+                        double[] pt = resolveVec3(ctx, locExpr, null, null, null);
+                        ServerLevel lvl = resolveLevel(ctx, locExpr);
+                        if (pt != null && lvl != null) {
+                            ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(),
+                                    ParticlePacket.burst(lvl.dimension().location().toString(), pt[0], pt[1], pt[2], cnt, def));
+                        }
+                    } else if (entityTarget != null) {
+                        for (Entity e : entityTarget.resolve(ctx)) {
+                            if (e.level() instanceof ServerLevel sl) {
+                                ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(),
+                                        ParticlePacket.burst(sl.dimension().location().toString(),
+                                                e.getX(), e.getY() + Math.max(0.2, e.getBbHeight() * 0.55), e.getZ(), cnt, def));
+                            }
+                        }
+                    } else if (ctx.player() != null) {
+                        ServerPlayer sp = ctx.player();
+                        ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(),
+                                ParticlePacket.burst(sp.serverLevel().dimension().location().toString(),
+                                        sp.getX(), sp.getY() + Math.max(0.2, sp.getBbHeight() * 0.55), sp.getZ(), cnt, def));
+                    }
+                }
                 case "attach_entity" -> {
-                    ParticleDefinition def = ScriptLoader.getProgram().particle(id);
-                    if (def == null || entityTarget == null) return;
+                    ParticleDefinition base = ScriptLoader.getProgram().particle(id);
+                    if (base == null || entityTarget == null) return;
+                    ParticleDefinition def = applyOverrides(base, ctx);
                     String bone = boneExpr == null ? def.attachBone() : Expression.toText(boneExpr.evaluate(ctx)).strip();
                     List<Entity> ents = entityTarget.resolve(ctx);
                     for (Entity e : ents) {
@@ -154,10 +206,11 @@ public final class V144Actions {
                     }
                 }
                 case "attach_block" -> {
-                    ParticleDefinition def = ScriptLoader.getProgram().particle(id);
+                    ParticleDefinition base = ScriptLoader.getProgram().particle(id);
                     BlockPos pos = resolvePos(ctx, locExpr, bx, by, bz);
                     ServerLevel level = resolveLevel(ctx, locExpr);
-                    if (def == null || pos == null || level == null) return;
+                    if (base == null || pos == null || level == null) return;
+                    ParticleDefinition def = applyOverrides(base, ctx);
                     ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), new ParticlePacket(
                             ParticlePacket.ATTACH_BLOCK, def.id(), level.dimension().location().toString(),
                             pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
@@ -173,6 +226,22 @@ public final class V144Actions {
                             false, new java.util.UUID(0L, 0L), 0, "", null));
                 }
             }
+        }
+
+        private ParticleDefinition applyOverrides(ParticleDefinition d, ExecutionContext ctx) {
+            if (radiusExpr == null && colorStartExpr == null && colorEndExpr == null && scaleExpr == null) {
+                return d;
+            }
+            float rad = radiusExpr == null ? d.radius() : num(radiusExpr, ctx, d.radius());
+            int c1 = colorStartExpr == null ? d.colorStart()
+                    : Effects.SpawnParticle.parseHexRgb(Expression.toText(colorStartExpr.evaluate(ctx)), d.colorStart());
+            int c2 = colorEndExpr == null ? (colorStartExpr != null ? c1 : d.colorEnd())
+                    : Effects.SpawnParticle.parseHexRgb(Expression.toText(colorEndExpr.evaluate(ctx)), d.colorEnd());
+            float sMul = scaleExpr == null ? 1.0f : Math.max(0.1f, Math.min(8.0f, num(scaleExpr, ctx, 1.0f)));
+            return new ParticleDefinition(d.id(), d.shape(), d.sprite(), d.count(), d.rate(), d.lifetime(),
+                    rad, d.spread(), c1, c2, d.alphaStart(), d.alphaEnd(),
+                    d.sizeStart() * sMul, d.sizeEnd() * sMul,
+                    d.velX(), d.velY(), d.velZ(), d.gravity(), d.drag(), d.glow(), d.spin(), d.attachBone());
         }
     }
 

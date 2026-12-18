@@ -3980,7 +3980,16 @@ public final class ScriptParser {
         if (head.equals("set") && word(t, 1).equals("leash") && t.size() >= 6) {
             return parseSetLeashProp(t);
         }
-        if (head.equals("spawn") && (word(t, 1).equals("particle") || word(t, 1).equals("particles"))) {
+        if ((head.equals("spawn") || head.equals("play"))
+                && (word(t, 1).equals("vfx") || word(t, 1).equals("fx"))) {
+            return parseCustomParticleAction(t, "burst", 2);
+        }
+        if (head.equals("spawn") && (word(t, 1).equals("custom") || word(t, 1).equals("defined"))
+                && (word(t, 2).equals("particle") || word(t, 2).equals("particles") || word(t, 2).equals("vfx") || word(t, 2).equals("fx"))) {
+            return parseCustomParticleAction(t, "burst", 3);
+        }
+        if (head.equals("spawn") && (word(t, 1).equals("particle") || word(t, 1).equals("particles")
+                || (word(t, 1).equals("colored") && (word(t, 2).equals("particle") || word(t, 2).equals("particles"))))) {
             return parseSpawnParticle(t);
         }
         if (head.equals("spawn") && word(t, 1).equals("entity")) {
@@ -4122,14 +4131,21 @@ public final class ScriptParser {
                 && word(t, 1).equals("structure")) {
             return parseStructureAction(t, head.equals("delete") ? "remove" : head);
         }
-        if (head.equals("attach") && (word(t, 1).equals("particle") || word(t, 1).equals("particles") || word(t, 1).equals("vfx") || word(t, 1).equals("fx"))) {
-            return parseCustomParticleAction(t, "attach");
+        if (head.equals("attach") && (word(t, 1).equals("vfx") || word(t, 1).equals("fx")
+                || word(t, 1).equals("particle") || word(t, 1).equals("particles"))) {
+            return parseCustomParticleAction(t, "attach", 2);
+        }
+        if (head.equals("attach") && word(t, 1).equals("custom")
+                && (word(t, 2).equals("particle") || word(t, 2).equals("particles") || word(t, 2).equals("vfx") || word(t, 2).equals("fx"))) {
+            return parseCustomParticleAction(t, "attach", 3);
         }
         if ((head.equals("stop") || head.equals("detach") || head.equals("remove"))
-                && (word(t, 1).equals("particle") || word(t, 1).equals("particles") || word(t, 1).equals("vfx") || word(t, 1).equals("fx"))) {
-            return parseCustomParticleAction(t, "stop");
+                && (word(t, 1).equals("vfx") || word(t, 1).equals("fx")
+                || word(t, 1).equals("particle") || word(t, 1).equals("particles"))) {
+            return parseCustomParticleAction(t, "stop", 2);
         }
-        if (head.equals("clear") && word(t, 1).equals("custom") && (word(t, 2).equals("particles") || word(t, 2).equals("particle") || word(t, 2).equals("vfx"))) {
+        if ((head.equals("clear") && (word(t, 1).equals("vfx") || word(t, 1).equals("fx")))
+                || (head.equals("clear") && word(t, 1).equals("custom") && (word(t, 2).equals("particles") || word(t, 2).equals("particle") || word(t, 2).equals("vfx")))) {
             return new com.scriptcraft.script.runtime.V144Actions.CustomParticleAction("clear", null, null, null, null, null, null, null);
         }
         if ((head.equals("show") || head.equals("hide"))
@@ -8158,7 +8174,8 @@ public final class ScriptParser {
 
     private static final java.util.Set<String> PARTICLE_OPT_KEYWORDS = java.util.Set.of(
             "count", "amount", "speed", "extra", "offset", "delta", "spread",
-            "color", "colour", "scale", "size", "radius", "points", "for", "to", "force"
+            "color", "colour", "to_color", "color_end", "end_color", "color2",
+            "scale", "size", "radius", "points", "bone", "for", "to", "force"
     );
 
     private static boolean isExplicitLocationStart(List<Token> t, int idx) {
@@ -8241,18 +8258,28 @@ public final class ScriptParser {
     }
 
     private Action parseSpawnParticle(List<Token> t) throws ParseException {
-        int idx = 2;
+        boolean coloredPrefix = word(t, 1).equals("colored");
+        int idx = coloredPrefix ? 3 : 2;
         boolean ring = false;
         if (word(t, idx).equals("ring") || word(t, idx).equals("circle")) {
             ring = true;
             idx++;
         }
         if (idx >= t.size()) {
-            throw new ParseException("нужно: spawn particle <id> [at <цель|локация|x y z>] [count <N>] [speed <S>]");
+            throw new ParseException("нужно: spawn particle <id|#HEX> [at <цель|локация|x y z>] [count <N>] [speed <S>] [color #RRGGBB] [to_color #RRGGBB] [radius <R>]");
         }
         Token idTok = t.get(idx);
         Expression partIdExpr;
-        if (idTok.quoted() || idTok.value().startsWith("{") || (idTok.value().startsWith("%") && idTok.value().endsWith("%"))
+        Expression colorExpr = null;
+        Expression colorEndExpr = null;
+        if (coloredPrefix && (word(t, idx).equals("at") || word(t, idx).equals("color") || word(t, idx).equals("colour"))) {
+            partIdExpr = new Expression.Text("dust");
+        } else if (word(t, idx).equals("color") || word(t, idx).equals("colour")) {
+            partIdExpr = new Expression.Text("dust");
+            ExprParser.Parsed cp = ExprParser.parseAtom(t, idx + 1);
+            colorExpr = cp.expression();
+            idx = cp.end();
+        } else if (idTok.quoted() || idTok.value().startsWith("{") || (idTok.value().startsWith("%") && idTok.value().endsWith("%"))
                 || namedWord(idTok.value()) != null) {
             ExprParser.Parsed ip = ExprParser.parseAtom(t, idx);
             partIdExpr = ip.expression();
@@ -8346,7 +8373,6 @@ public final class ScriptParser {
 
         Expression count = null, speed = null, dx = null, dy = null, dz = null;
         Expression scale = null, radius = null, points = null;
-        String hexColor = null;
         Target listeners = null;
 
         while (idx < t.size()) {
@@ -8383,9 +8409,16 @@ public final class ScriptParser {
                     }
                 }
                 case "color", "colour" -> {
-                    if (idx + 1 >= t.size()) throw new ParseException("нужно: color #RRGGBB");
-                    hexColor = t.get(idx + 1).value();
-                    idx += 2;
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: color #RRGGBB (или переменная / red / rgb(255,0,128))");
+                    ExprParser.Parsed cp = ExprParser.parseAtom(t, idx + 1);
+                    colorExpr = cp.expression();
+                    idx = cp.end();
+                }
+                case "to_color", "color_end", "end_color", "color2" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: to_color #RRGGBB");
+                    ExprParser.Parsed cp = ExprParser.parseAtom(t, idx + 1);
+                    colorEndExpr = cp.expression();
+                    idx = cp.end();
                 }
                 case "scale", "size" -> {
                     ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1);
@@ -8416,10 +8449,10 @@ public final class ScriptParser {
 
         if (ring || radius != null) {
             return new Effects.SpawnParticleRing(partIdExpr, extraParam, entTarget, place, px, py, pz, offsetVec,
-                    radius, points, speed, hexColor, scale, listeners);
+                    radius, points, speed, colorExpr, colorEndExpr, scale, listeners);
         }
         return new Effects.SpawnParticle(partIdExpr, extraParam, entTarget, place, px, py, pz, offsetVec,
-                count, speed, dx, dy, dz, hexColor, scale, listeners);
+                count, speed, dx, dy, dz, colorExpr, colorEndExpr, scale, listeners);
     }
 
     private int parseFacingClause(List<Token> t, int idx, Set<String> stopWords,
@@ -9423,6 +9456,104 @@ public final class ScriptParser {
             }
             ExprParser.Parsed layerVal = ExprParser.parse(t.subList(0, prepAt), 3);
             Target target = TargetParser.parseWhole(t, prepAt + 1, head + " skin layer \"...\" " + prep + " player");
+            return new Actions.PlayerSkinAction(head.equals("add") ? "add_layer" : "remove_layer",
+                    target, layerVal.expression(), null, null, null, null, null, null);
+        }
+
+        // clear/reset skin [layers|glow] [of <target>]  |  clear/reset cape [of <target>]
+        if (head.equals("reset") || head.equals("clear")) {
+            if (word(t, 1).equals("skin")) {
+                String sub = word(t, 2);
+                if (sub.equals("layers") || sub.equals("layer")) {
+                    Target target = t.size() <= 3 ? new Target.Self()
+                            : TargetParser.parseWhole(t, word(t, 3).equals("of") || word(t, 3).equals("for") || word(t, 3).equals("from") ? 4 : 3,
+                            "clear skin layers of player");
+                    return new Actions.PlayerSkinAction("clear_layers", target, null, null, null, null, null, null, null);
+                }
+                if (sub.equals("glow")) {
+                    Target target = t.size() <= 3 ? new Target.Self()
+                            : TargetParser.parseWhole(t, word(t, 3).equals("of") || word(t, 3).equals("for") || word(t, 3).equals("from") ? 4 : 3,
+                            "reset skin glow of player");
+                    return new Actions.PlayerSkinAction("reset_glow", target, null, null, null, null, null, null, null);
+                }
+                if (t.size() == 2) {
+                    return new Actions.PlayerSkinAction("reset", new Target.Self(), null, null, null, null, null, null, null);
+                }
+                if (sub.equals("of") || sub.equals("for") || sub.equals("from")) {
+                    String afterOf = word(t, 3);
+                    if (!afterOf.equals("screen") && !afterOf.equals("hud") && !afterOf.equals("npc")) {
+                        Target target = TargetParser.parseWhole(t, 3, "reset skin of player");
+                        return new Actions.PlayerSkinAction("reset", target, null, null, null, null, null, null, null);
+                    }
+                }
+            }
+            if (word(t, 1).equals("cape") || word(t, 1).equals("cloak")) {
+                Target target = t.size() <= 2 ? new Target.Self()
+                        : TargetParser.parseWhole(t, word(t, 2).equals("of") || word(t, 2).equals("for") || word(t, 2).equals("from") ? 3 : 2,
+                        "reset cape of player");
+                return new Actions.PlayerSkinAction("reset_cape", target, null, null, null, null, null, null, null);
+            }
+        }
+
+        // set skin [model|translucent|glow|fps] [of <target>] to <expr> ...
+        if (head.equals("set") && word(t, 1).equals("skin")) {
+            String w2 = word(t, 2);
+            if (w2.equals("model") || w2.equals("style")) {
+                return parseSkinSimpleSetter("model", t, 3);
+            }
+            if (w2.equals("translucent") || w2.equals("alpha")) {
+                return parseSkinSimpleSetter("translucent", t, 3);
+            }
+            if (w2.equals("glow")) {
+                return parseSkinSimpleSetter("glow", t, 3);
+            }
+            if (w2.equals("fps")) {
+                return parseSkinSimpleSetter("fps", t, 3);
+            }
+            if (w2.equals("to") && t.size() >= 4) {
+                return parsePlayerSkinValueAndModifiers(new Target.Self(), t, 3);
+            }
+            if ((w2.equals("of") || w2.equals("for")) && t.size() >= 5) {
+                String w3 = word(t, 3);
+                if (w3.equals("screen") || w3.equals("hud") || w3.equals("npc")) {
+                    return null;
+                }
+                int toAt = findKeywordOutsideExpr(t, 3, "to");
+                if (toAt > 3 && toAt + 1 < t.size()) {
+                    Target target = TargetParser.parseWhole(t.subList(0, toAt), 3, "set skin of player to \"Notch\"");
+                    return parsePlayerSkinValueAndModifiers(target, t, toAt + 1);
+                }
+            }
+        }
+
+        // set cape|cloak [of <target>] to <expr>
+        if (head.equals("set") && (word(t, 1).equals("cape") || word(t, 1).equals("cloak"))) {
+            return parseSkinSimpleSetter("cape", t, 2);
+        }
+
+        // Притяжательные формы: set <target>'s skin|cape|cloak to <expr>
+        if (head.equals("set")) {
+            TargetParser.Parsed poss = TargetParser.parsePossessive(t, 1);
+            if (poss != null) {
+                int p = poss.end();
+                String prop = word(t, p);
+                if (prop.equals("skin") && word(t, p + 1).equals("to") && p + 2 < t.size()) {
+                    return parsePlayerSkinValueAndModifiers(poss.target(), t, p + 2);
+                }
+                if ((prop.equals("cape") || prop.equals("cloak")) && word(t, p + 1).equals("to") && p + 2 < t.size()) {
+                    ExprParser.Parsed val = ExprParser.parse(t, p + 2);
+                    return new Actions.PlayerSkinAction("cape", poss.target(), val.expression(), null, null, null, null, null, null);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private Action parseSkinSimpleSetter(String op, List<Token> t, int startIdx) throws ParseException {
+        Target target = new Target.Self();
+        int valStart;
+        if (word(t, startIdx).equals("to")) {
             valStart = startIdx + 1;
         } else if (word(t, startIdx).equals("of") || word(t, startIdx).equals("for")) {
             int toAt = findKeywordOutsideExpr(t, startIdx + 1, "to");
@@ -11237,47 +11368,56 @@ public final class ScriptParser {
         return v.startsWith("~") || NUMBER.matcher(v).matches();
     }
 
-    private Action parseCustomParticleAction(List<Token> t, String verb) throws ParseException {
-        ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
-        int idx = idP.end();
-        if (word(t, idx).equals("to") || word(t, idx).equals("on") || word(t, idx).equals("from") || word(t, idx).equals("at")) {
-            idx++;
+    private Action parseCustomParticleAction(List<Token> t, String verb, int idStartIdx) throws ParseException {
+        if (idStartIdx >= t.size()) {
+            throw new ParseException("нужно: spawn vfx \"<id>\" at <цель|лок|x y z>  |  attach vfx \"<id>\" to <цель> [bone \"head\"]");
         }
+        ExprParser.Parsed idP = ExprParser.parseAtom(t, idStartIdx);
+        int idx = idP.end();
         EntityTarget entTar = null;
         Expression locExpr = null, bx = null, by = null, bz = null, boneExpr = null;
-        if (idx < t.size()) {
-            String w = word(t, idx);
-            if (looksLikeCoord(t.get(idx)) && idx + 2 < t.size() && looksLikeCoord(t.get(idx + 1)) && looksLikeCoord(t.get(idx + 2))) {
-                bx = new Expression.Text(t.get(idx).value());
-                by = new Expression.Text(t.get(idx + 1).value());
-                bz = new Expression.Text(t.get(idx + 2).value());
-                idx += 3;
-            } else {
-                TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
-                if (ep != null) {
-                    entTar = ep.target();
-                    idx = ep.end();
+        Expression cntExpr = null, radExpr = null, colExpr = null, colEndExpr = null, scExpr = null;
+
+        if (word(t, idx).equals("to") || word(t, idx).equals("on") || word(t, idx).equals("from") || word(t, idx).equals("at")) {
+            idx++;
+            if (idx < t.size()) {
+                if (looksLikeCoord(t.get(idx)) && idx + 2 < t.size() && looksLikeCoord(t.get(idx + 1)) && looksLikeCoord(t.get(idx + 2))) {
+                    bx = new Expression.Text(t.get(idx).value());
+                    by = new Expression.Text(t.get(idx + 1).value());
+                    bz = new Expression.Text(t.get(idx + 2).value());
+                    idx += 3;
                 } else {
-                    ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
-                    locExpr = lp.expression();
-                    idx = lp.end();
+                    TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
+                    if (ep != null && (ep.end() == t.size() || PARTICLE_OPT_KEYWORDS.contains(word(t, ep.end())))) {
+                        entTar = ep.target();
+                        idx = ep.end();
+                    } else {
+                        ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+                        locExpr = lp.expression();
+                        idx = lp.end();
+                    }
                 }
             }
         }
         while (idx < t.size()) {
             String kw = word(t, idx);
-            if (kw.equals("bone") && idx + 1 < t.size()) {
-                ExprParser.Parsed bp = ExprParser.parseAtom(t, idx + 1);
-                boneExpr = bp.expression();
-                idx = bp.end();
-            } else {
-                throw new ParseException("неизвестный параметр particle: '" + t.get(idx).value() + "'");
+            switch (kw) {
+                case "bone" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); boneExpr = p.expression(); idx = p.end(); }
+                case "count", "amount" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); cntExpr = p.expression(); idx = p.end(); }
+                case "radius" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); radExpr = p.expression(); idx = p.end(); }
+                case "color", "colour" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); colExpr = p.expression(); idx = p.end(); }
+                case "to_color", "color_end", "end_color", "color2" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); colEndExpr = p.expression(); idx = p.end(); }
+                case "scale", "size" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); scExpr = p.expression(); idx = p.end(); }
+                default -> throw new ParseException("неизвестный параметр vfx: '" + t.get(idx).value()
+                        + "' (доступны: at, to, on, bone, count, radius, color, color_end, scale)");
             }
         }
-        String mode = "attach".equals(verb)
+        String mode = "burst".equals(verb) ? "burst"
+                : ("attach".equals(verb)
                 ? (entTar != null ? "attach_entity" : "attach_block")
-                : (entTar != null ? "detach_entity" : "detach_block");
-        return new com.scriptcraft.script.runtime.V144Actions.CustomParticleAction(mode, idP.expression(), entTar, locExpr, bx, by, bz, boneExpr);
+                : (entTar != null ? "detach_entity" : "detach_block"));
+        return new com.scriptcraft.script.runtime.V144Actions.CustomParticleAction(
+                mode, idP.expression(), entTar, locExpr, bx, by, bz, boneExpr, cntExpr, radExpr, colExpr, colEndExpr, scExpr);
     }
 
     private Action parseSetDriverAction(List<Token> t) throws ParseException {

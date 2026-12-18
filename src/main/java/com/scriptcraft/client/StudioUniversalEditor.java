@@ -6057,7 +6057,7 @@ public final class StudioUniversalEditor {
             if (al > 4) NanoVgEngine.nvgFillRoundedSolid(g, sp[0] - sz * 0.5f, sp[1] - sz * 0.5f, sz, sz, sz * 0.48f, argb);
         }
         g.disableScissor();
-        g.drawString(font, "FX · " + fe.props.getOrDefault("shape", "sphere") + " · " + fxDots.size() + " pts", x + 8, y + h - 12, MUTED, false);
+        g.drawString(font, "FX · spawn vfx \"" + fe.id + "\" · " + fxDots.size() + " pts", x + 8, y + h - 12, MUTED, false);
     }
 
     private static void renderRealPropPreview(GuiGraphics g, Font font, FeatureEntry fe,

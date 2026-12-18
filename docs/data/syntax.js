@@ -1410,7 +1410,7 @@ define item mypack:laser_saber:
 \tlight_color: #22FF66
 \tlight_radius: 9
 \tlight_intensity: 1.15`,
-    since: "1.3.0", related: ["struct-define-block", "struct-define-item", "eff-particle-advanced"]
+    since: "1.3.0", related: ["struct-define-block", "struct-define-item", "eff-particle"]
   },
   {
     id: "eff-give-item", category: "effects",
@@ -3262,8 +3262,8 @@ command /freeze:
       "loop blocks in radius <N> of <center> [sphere|cube]:   |   loop mobs|entities in radius <N> of <center>:"
     ],
     desc: {
-      ru: "Универсальный селектор `in radius <N> of <центр>` (и синоним `within <N> [blocks] of|around <центр>`) работает **не только с игроками**, но и с **сущностями** (`entities`, `mobs`, `living entities`, `items`) и **блоками** (`set block[s] in radius`, `break block[s] in radius`, `loop blocks in radius`). В качестве `<центра>` можно передавать **любую цель или локацию**: `player`, `block` / `event-block` (сломанный/кликнутый блок события), `targeted block`, `loop-block`, `loop-location`, `victim`, `attacker`, `targeted entity`, `location of ...`, `{_loc}` или смещённую `location of block ~~ vector(0, -1, 0)`!",
-      en: "The universal `in radius <N> of <center>` selector (and alias `within <N> [blocks] of|around <center>`) works for **players**, **entities** (`entities`, `mobs`, `living entities`, `items`), and **blocks** (`set block[s] in radius`, `break block[s] in radius`, `loop blocks in radius`). The `<center>` can be **any target or location**: `player`, `block` / `event-block` (broken/clicked event block), `targeted block`, `loop-block`, `loop-location`, `victim`, `attacker`, `targeted entity`, `location of ...`, `{_loc}`, or an offset `location of block ~~ vector(0, -1, 0)`!"
+      ru: "Универсальный селектор `in radius <N> of <центр>` (и синоним `within <N> [blocks] of|around <центр>`) работает **не только с игроками**, но и с **сущностями** (`entities`, `mobs`, `living entities`, `items`) и **блоками** (`set block[s] in radius`, `break block[s] in radius`, `loop blocks in radius`). В **v1.4.4** для блоков используется точное дробное расстояние до ближайшей грани куба блока от фактических координат центра — дробные радиусы вроде `0.95` или `1.25` работают честно без округления до целых! В качестве `<центра>` можно передавать **любую цель или локацию**: `player`, `block` / `event-block` (сломанный/кликнутый блок события), `targeted block`, `loop-block`, `loop-location`, `victim`, `attacker`, `targeted entity`, `location of ...`, `{_loc}` или смещённую `location of block ~~ vector(0, -1, 0)`!",
+      en: "The universal `in radius <N> of <center>` selector (and alias `within <N> [blocks] of|around <center>`) works for **players**, **entities** (`entities`, `mobs`, `living entities`, `items`), and **blocks** (`set block[s] in radius`, `break block[s] in radius`, `loop blocks in radius`). In **v1.4.4**, block radius checks measure the exact fractional distance from the center coordinates to each block's nearest face (AABB), so fractional radii like `0.95` or `1.25` work accurately without integer truncation! The `<center>` can be **any target or location**: `player`, `block` / `event-block` (broken/clicked event block), `targeted block`, `loop-block`, `loop-location`, `victim`, `attacker`, `targeted entity`, `location of ...`, `{_loc}`, or an offset `location of block ~~ vector(0, -1, 0)`!"
     },
     example: {
       ru: `# Кирка-разрушитель 3x3 вокруг сломанного блока + урон мобам рядом
@@ -4431,17 +4431,42 @@ command /fill_list:
   },
   {
     id: "eff-particle", category: "effects",
-    name: { ru: "Частицы", en: "Spawn particles" },
-    syntax: ["spawn particle <id> at <target|location|x y z> [count <N>] [speed <S>]"],
+    name: { ru: "Частицы (обычные, цветные и кольца)", en: "Particles (standard, colored & rings)" },
+    syntax: [
+      "spawn [colored] particle <id|#HEX> [at <target|location|x y z>] [count <N>] [speed <S>] [offset <dx> <dy> <dz>] [color <#HEX|var>] [to_color <#HEX>] [scale <S>] [for <listeners>]",
+      "spawn particle ring|circle <id|#HEX> [at <target|location|x y z>] radius <R> [points <N>] [color <#HEX>] [to_color <#HEX>] [scale <S>] [for <listeners>]"
+    ],
     desc: {
-      ru: "Создаёт облако частиц в точке, у игрока или на локации. По умолчанию `count 10`, `speed 0.05`. Популярные id частиц: `flame`, `heart`, `crit`, `enchanted_hit`, `smoke`, `large_smoke`, `portal`, `enchant`, `soul_fire_flame`, `explosion`, `cloud`, `happy_villager`, `angry_villager`, `end_rod`, `snowflake`, `cherry_leaves`, `totem_of_undying`, `note`, `dust`, `sonic_boom`. Для цветной пыли, `offset` и колец см. «Цветные партиклы, разброс и кольца».",
-      en: "Spawns particles at a target, location or coordinates. Default `count 10`, `speed 0.05`. Common particle ids: `flame`, `heart`, `crit`, `enchanted_hit`, `smoke`, `large_smoke`, `portal`, `enchant`, `soul_fire_flame`, `explosion`, `cloud`, `happy_villager`, `angry_villager`, `end_rod`, `snowflake`, `cherry_leaves`, `totem_of_undying`, `note`, `dust`, `sonic_boom`. For hex-colored dust, offsets and rings see “Colored particles, offsets & rings”."
+      ru: "Единый синтаксис спавна обычных, цветных, двухцветных градиентных и кольцевых частиц! По умолчанию `count 12`, `speed 0.05`. Популярные id: `flame`, `heart`, `crit`, `enchanted_hit`, `smoke`, `large_smoke`, `portal`, `enchant`, `soul_fire_flame`, `explosion`, `cloud`, `happy_villager`, `angry_villager`, `end_rod`, `snowflake`, `cherry_leaves`, `totem_of_undying`, `note`, `dust`, `sonic_boom`. Любой цвет (`#RRGGBB`, `#RGB`, `0xHEX`, `rgb(r,g,b)`, имя `red`/`cyan` или переменная `{c}`) через `color` (или сразу вместо `<id>`) автоматически создаёт цветные частицы, а `to_color` добавляет плавный переход цвета. Для собственных VFX-эмиттеров с PNG-спрайтами и формами используйте `define particle` + `spawn vfx`.",
+      en: "Unified syntax for spawning standard, hex-colored, two-color gradient, and ring particles! Defaults: `count 12`, `speed 0.05`. Popular ids: `flame`, `heart`, `crit`, `enchanted_hit`, `smoke`, `large_smoke`, `portal`, `enchant`, `soul_fire_flame`, `explosion`, `cloud`, `happy_villager`, `angry_villager`, `end_rod`, `snowflake`, `cherry_leaves`, `totem_of_undying`, `note`, `dust`, `sonic_boom`. Passing any color (`#RRGGBB`, `#RGB`, `0xHEX`, `rgb(r,g,b)`, named `red`/`cyan`, or a `{c}` variable) via `color` (or directly as `<id>`) automatically spawns colored dust particles, and `to_color` enables smooth two-color transitions. For custom PNG-sprite VFX emitters use `define particle` + `spawn vfx`."
     },
-    example: `# Разные эффекты частиц у игрока и на блоке
+    example: {
+      ru: `# 1. Обычные ванильные частицы
 spawn particle flame at player count 25 speed 0.08
 spawn particle heart at location of targeted block count 10
-spawn particle totem_of_undying at player ~~vector(0, 1, 0) count 40 speed 0.25`,
-    since: "0.5.3", related: ["eff-sound"]
+spawn particle totem_of_undying at player ~~vector(0, 1, 0) count 40 speed 0.25
+
+# 2. Цветные и градиентные частицы (тот же синтаксис!)
+spawn particle color #00FFCC at player count 30 scale 1.4
+spawn particle #FF44AA at location of targeted block count 20 to_color #38BDF8
+spawn particle dust at player count 25 offset 0.5 1.0 0.5 color red for player
+
+# 3. Кольцо частиц (обычное или цветное)
+spawn particle ring dust at player radius 2.5 points 36 color #FF44AA to_color #7C3AED`,
+      en: `# 1. Standard vanilla particles
+spawn particle flame at player count 25 speed 0.08
+spawn particle heart at location of targeted block count 10
+spawn particle totem_of_undying at player ~~vector(0, 1, 0) count 40 speed 0.25
+
+# 2. Colored & gradient particles (same unified syntax!)
+spawn particle color #00FFCC at player count 30 scale 1.4
+spawn particle #FF44AA at location of targeted block count 20 to_color #38BDF8
+spawn particle dust at player count 25 offset 0.5 1.0 0.5 color red for player
+
+# 3. Particle ring (standard or colored)
+spawn particle ring dust at player radius 2.5 points 36 color #FF44AA to_color #7C3AED`
+    },
+    since: "0.5.3", related: ["struct-define-particle", "eff-sound", "eff-camera"]
   },
   {
     id: "eff-scoreboard", category: "effects",
@@ -4833,28 +4858,6 @@ command /muteall:
     since: "0.6.8", related: ["eff-sound"]
   },
   {
-    id: "eff-particle-advanced", category: "effects",
-    name: { ru: "Цветные партиклы, разброс и кольца", en: "Colored particles, offsets & rings" },
-    syntax: [
-      "spawn particle dust at <target|location> [count <N>] color #RRGGBB [for <listeners>]",
-      "spawn particle <id> at <target> count <N> offset <dx> <dy> <dz> speed <S> [for <listeners>]",
-      "spawn particle ring|circle <id> at <target|location> radius <R> [points <N>] [color #RRGGBB]"
-    ],
-    desc: {
-      ru: "Расширенные эффекты частиц: цветная пыль `dust` с HEX-цветом `#RRGGBB`, настраиваемый разброс `offset dx dy dz`, показ только выбранным игрокам `for <цель>`, а также готовое кольцо частиц `spawn particle ring`.",
-      en: "Advanced particles: hex-colored `dust` (`#RRGGBB`), custom `offset dx dy dz`, per-player visibility (`for <target>`), and instant particle circles (`spawn particle ring`)."
-    },
-    example: `# Цветное кольцо из пыли вокруг игрока
-spawn particle ring dust at player radius 2.5 points 36 color #FF44AA
-
-# Разброс по осям X/Y/Z и показ только самому игроку
-spawn particle flame at player count 20 offset 0.5 1.0 0.5 speed 0.04 for player
-
-# Цветная пыль в точке прицела
-spawn particle dust at location of targeted block count 30 color #00FFCC`,
-    since: "0.6.8", related: ["eff-particle","eff-camera"]
-  },
-  {
     id: "eff-camera", category: "effects",
     name: { ru: "Эффекты камеры (shake, fade, fov, roll)", en: "Camera effects (shake, fade, fov, roll)" },
     syntax: [
@@ -4885,7 +4888,7 @@ command /cinematic_tp:
 # Мгновенный сброс всех эффектов камеры
 command /camreset:
 	reset camera of player`,
-    since: "0.6.8", related: ["eff-particle-advanced","eff-sound"]
+    since: "0.6.8", related: ["eff-particle","eff-sound"]
   },
   {
     id: "cfg-studio-history-profiler", category: "config",
@@ -8924,14 +8927,14 @@ define region rad_zone:
     name: { ru: "Кастомные частицы и FX Studio (define particle)", en: "Custom Particles & FX Studio (define particle)" },
     syntax: [
       "define particle <id>:",
-      "spawn particle \"<id>\" at <target|x y z> [count <N>]",
-      "attach particle \"<id>\" to <target|x y z> [bone \"<name>\"]",
-      "stop particle \"<id>\" on <target|x y z>",
-      "clear custom particles"
+      "spawn|play vfx \"<id>\" [at <target|loc|x y z>] [count <N>] [radius <R>] [color <#HEX>] [color_end <#HEX>] [scale <S>]",
+      "attach vfx \"<id>\" to <target|x y z> [bone \"<name>\"]",
+      "stop vfx \"<id>\" on <target|x y z>",
+      "clear vfx"
     ],
     desc: {
-      ru: "Система кастомных VFX-частиц и непрерывных эмиттеров (**v1.4.4**) с живым 3D-превьювером **FX Studio** (`❖ Редактор` → `FX`). Поддерживает формы `point`, `sphere`, `ring`, `helix`, `beam`, `cone`, `box`, `burst`, свои PNG-спрайты, градиенты цвета/альфы/размера, гравитацию, сопротивление воздуха, вращение, полное свечение (`glow`) и привязку к игрокам, мобам, костям и блокам.",
-      en: "Custom VFX particle and continuous emitter system (**v1.4.4**) paired with a live 3D **FX Studio** preview (`❖ Editor` → `FX`). Supports `point`, `sphere`, `ring`, `helix`, `beam`, `cone`, `box`, and `burst` shapes, custom PNG sprites, color/alpha/size gradients, gravity, drag, spin, unlit `glow`, and attachment to players, mobs, bones, or block positions."
+      ru: "Система кастомных VFX-частиц и непрерывных эмиттеров (**v1.4.4**) с живым 3D-превьювером **FX Studio** (`❖ Редактор` → `FX`). Чтобы не путать с обычным `spawn particle`, для объявленных `define particle` используется чёткий синтаксис **`spawn vfx` / `attach vfx` / `stop vfx` / `clear vfx`** (алиасы `fx`, `play vfx`, `spawn custom particle` и старый `spawn particle \"<id>\"` также поддерживаются). Поддерживает формы `point`, `sphere`, `ring`, `helix`, `beam`, `cone`, `box`, `burst`, свои PNG-спрайты, градиенты цвета/альфы/размера, гравитацию, сопротивление воздуха, вращение, полное аддитивное свечение (`glow`) и привязку к игрокам, мобам, костям и блокам.",
+      en: "Custom VFX particle and continuous emitter system (**v1.4.4**) paired with a live 3D **FX Studio** preview (`❖ Editor` → `FX`). Uses the dedicated **`spawn vfx` / `attach vfx` / `stop vfx` / `clear vfx`** syntax so it stays clearly distinct from standard `spawn particle` (aliases `fx`, `play vfx`, `spawn custom particle`, and legacy `spawn particle \"<id>\"` also work). Supports `point`, `sphere`, `ring`, `helix`, `beam`, `cone`, `box`, and `burst` shapes, custom PNG sprites, color/alpha/size gradients, gravity, drag, spin, additive unlit `glow`, and attachment to players, mobs, bones, or block positions."
     },
     example: {
       ru: `define particle plasma_ring:
@@ -8949,8 +8952,11 @@ define region rad_zone:
 
 command /fx:
 	trigger:
-		spawn particle "plasma_ring" at player
-		attach particle "plasma_ring" to player bone "head"`,
+		spawn vfx "plasma_ring" at player
+		spawn vfx "plasma_ring" at player count 36 color #FF44AA color_end #F59E0B scale 1.4
+		attach vfx "plasma_ring" to player bone "head"
+		wait 5 seconds
+		stop vfx "plasma_ring" on player`,
       en: `define particle plasma_ring:
 	shape: ring
 	count: 24
@@ -8966,10 +8972,13 @@ command /fx:
 
 command /fx:
 	trigger:
-		spawn particle "plasma_ring" at player
-		attach particle "plasma_ring" to player bone "head"`
+		spawn vfx "plasma_ring" at player
+		spawn vfx "plasma_ring" at player count 36 color #FF44AA color_end #F59E0B scale 1.4
+		attach vfx "plasma_ring" to player bone "head"
+		wait 5 seconds
+		stop vfx "plasma_ring" on player`
     },
-    since: "1.4.4", related: ["studio-universal-editor"]
+    since: "1.4.4", related: ["studio-universal-editor", "eff-particle"]
   },
   {
     id: "struct-define-prop", category: "structures",

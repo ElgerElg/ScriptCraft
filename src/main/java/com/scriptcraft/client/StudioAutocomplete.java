@@ -366,7 +366,9 @@ public final class StudioAutocomplete {
         eff("remove colored light $0", "remove colored light <id>", "удалить цветной источник света", "remove delete clear colored light");
         eff("play animation \"scriptcraft:$0\" on player for all players", "play animation \"<id>\" on <цель> [first person]", "3D-анимация игрока", "play player animation first person");
         eff("stop animation of player", "stop animation of <цель>", "остановить анимацию", "stop player animation");
-        eff("spawn particle $0 at player count 20 speed 0.05", "spawn particle <id> at <цель> count <N> speed <S>", "частицы в мире", "spawn particle ring color offset");
+        eff("spawn particle $0 at player count 20 speed 0.05", "spawn particle <id|#HEX> at <цель|лок|x y z> [count <N>] [speed <S>] [offset dx dy dz] [color #RRGGBB] [to_color #RRGGBB] [scale <S>] [radius <R>] [points <N>] [for <цель>]", "единый спавн обычных, цветных, градиентных и кольцевых частиц", "spawn colored particle ring dust color to_color offset частицы цветные");
+        eff("spawn particle ring dust at player radius 2.5 points 36 color #FF44AA", "spawn particle ring|circle <id|#HEX> at <цель> radius <R> [points <N>] [color #RRGGBB] [to_color #RRGGBB]", "кольцо обычных или цветных частиц", "spawn particle ring circle colored color dust");
+        eff("spawn vfx \"$0\" at player", "spawn vfx \"<id>\" [at <цель|лок|x y z>] [count <N>] [radius <R>] [color #RRGGBB] [color_end #RRGGBB] [scale <S>]", "разовый залп кастомных VFX-частиц из define particle", "spawn play vfx fx custom particle burst define");
         eff("shake camera of player with intensity $0 for 10 ticks", "shake camera of <цель> with intensity <I> for <N> ticks", "тряска камеры", "shake camera screen");
         eff("fade screen of player to #000000 in 4 stay 8 out 8 ticks", "fade screen of <цель> to <#HEX> in <A> stay <B> out <C> ticks", "затемнение экрана", "fade screen camera color");
         eff("set camera fov of player to $0 for 20 ticks", "set camera fov of <цель> to <FOV> for <N> ticks", "зум / FOV камеры", "set camera fov roll tilt reset");
@@ -399,8 +401,9 @@ public final class StudioAutocomplete {
         eff("attach prop \"$0\" model \"gecko:shoulder_drone\" animation \"hover\" to body of player offset 6 4 3", "attach prop \"<слот>\" model \"<geo>\" to <кость> of player", "привязать 3D-модель к кости игрока/NPC", "attach prop model item bone head body right_arm аттач проп");
         eff("attach prop \"$0\" to player", "attach prop \"<id>\" [as \"<slot>\"] to <target|npc>", "привязать готовый define prop из 3D Gizmo", "attach prop gizmo define проп");
         eff("detach prop \"$0\" from player", "detach prop \"<слот>\" from <цель>", "отвязать 3D-аттач со слота", "detach clear props player");
-        eff("attach particle \"$0\" to player", "attach particle \"<id>\" to <target|x y z> [bone \"head\"]", "привязать VFX-эмиттер к сущности или блоку", "attach particle vfx fx emitter bone частицы");
-        eff("stop particle \"$0\" on player", "stop particle \"<id>\" on <target|x y z>", "остановить привязанный VFX-эмиттер", "stop detach particle vfx частицы");
+        eff("attach vfx \"$0\" to player", "attach vfx \"<id>\" to <target|x y z> [bone \"head\"]", "привязать непрерывный VFX-эмиттер к сущности или блоку", "attach vfx fx particle emitter bone частицы");
+        eff("stop vfx \"$0\" on player", "stop vfx \"<id>\" on <target|x y z>", "остановить привязанный VFX-эмиттер", "stop detach vfx fx particle частицы");
+        eff("clear vfx", "clear vfx", "очистить все активные кастомные VFX-частицы", "clear vfx fx custom particles");
         eff("set screen filter for player fog_color #1A2E1A fog_end 35 vignette 0.5 grain 0.2 over 1.5s", "set screen filter for <player> ...", "динамические фильтры тумана и пост-обработки", "set screen filter fog vignette blur grain glitch tint");
         eff("clear screen filter for player over 1s", "clear screen filter for <player> [over <sec>]", "сбросить экранные фильтры игрока", "clear screen filter reset");
         eff("create structure \"$0\" from 0 60 0 to 3 64 0", "create structure \"<id>\" from <p1> to <p2> [anchor <pos>]", "захватить блоки в плавную движущуюся структуру", "create structure door elevator platform структура дверь лифт");
