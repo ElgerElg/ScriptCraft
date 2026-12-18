@@ -40,15 +40,47 @@ public final class GeoHitboxExtractor {
         public static final ModelLayout FULL_BLOCK = new ModelLayout(Shapes.block(), Map.of());
     }
 
+    /**
+     * Предзапечённые кадры анимированного хитбокса блока ({@code hitbox_on_animate: true}):
+     * - {@code frames}: массив готовых {@link ModelLayout} с шагом {@code stepTicks};
+     * - {@code sweptNeighbors}: объединение всех соседних ячеек за время всей анимации (для однократной расстановки прокси).
+     */
+    public record AnimatedLayout(ModelLayout[] frames, int totalTicks, float stepTicks,
+                                 java.util.Set<BlockPos> sweptNeighbors, CommonGeoAnimSampler.LoopType defaultLoop) {
+        public ModelLayout frameAt(float elapsedTicks, int loopModeOverride) {
+            if (frames.length == 0) return ModelLayout.FULL_BLOCK;
+            if (frames.length == 1 || totalTicks <= 0) return frames[0];
+            boolean loop = loopModeOverride == 1 || (loopModeOverride < 0 && defaultLoop == CommonGeoAnimSampler.LoopType.LOOP);
+            boolean hold = loopModeOverride == 2 || (loopModeOverride < 0 && defaultLoop == CommonGeoAnimSampler.LoopType.HOLD);
+            float t;
+            if (loop) {
+                t = elapsedTicks % Math.max(1f, (float) totalTicks);
+                if (t < 0f) t += totalTicks;
+            } else if (hold) {
+                t = Math.max(0f, Math.min(elapsedTicks, (float) totalTicks));
+            } else {
+                t = elapsedTicks >= totalTicks ? 0f : Math.max(0f, elapsedTicks);
+            }
+            int idx = Math.max(0, Math.min(frames.length - 1, Math.round(t / Math.max(0.25f, stepTicks))));
+            return frames[idx];
+        }
+    }
+
     private static final int MAX_CELL_RADIUS = 16;
+    private static final int MAX_ANIM_FRAMES = 96;
     private static final Map<String, ModelLayout> CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, AnimatedLayout> ANIM_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, java.util.Set<BlockPos>> SWEPT_CACHE = new ConcurrentHashMap<>();
 
     private GeoHitboxExtractor() {
     }
 
     public static void invalidateCache() {
         CACHE.clear();
+        ANIM_CACHE.clear();
+        SWEPT_CACHE.clear();
         JsonModelHitboxExtractor.invalidateCache();
+        CommonGeoAnimSampler.invalidateCache();
     }
 
     /** Возвращает true, если у блока нестандартный (не 1x1x1 полный куб) модельный хитбокс. */
@@ -92,7 +124,12 @@ public final class GeoHitboxExtractor {
         if (json == null) {
             return ModelLayout.FULL_BLOCK;
         }
-        List<AABB> worldBoxes = extractWorldBoxes(json, scale, facing);
+        return computeLayoutFromJson(json, scale, facing, roll, null, 0f);
+    }
+
+    private static ModelLayout computeLayoutFromJson(String json, float scale, Direction facing, int roll,
+                                                     @Nullable CommonGeoAnimSampler.AnimClip clip, float animTimeSec) {
+        List<AABB> worldBoxes = extractWorldBoxes(json, scale, facing, clip, animTimeSec);
         if (worldBoxes.isEmpty()) {
             return ModelLayout.FULL_BLOCK;
         }
@@ -109,6 +146,78 @@ public final class GeoHitboxExtractor {
             worldBoxes = rolled;
         }
         return sliceBoxesIntoLayout(worldBoxes);
+    }
+
+    /** Возвращает предзапечённый {@link AnimatedLayout} для конкретной анимации блока (или {@code null}, если клипа нет). */
+    @Nullable
+    public static AnimatedLayout animatedLayoutFor(@Nullable BlockDefinition def, @Nullable String animName,
+                                                   Direction facing, int roll, float speed) {
+        if (def == null || !def.isGeo() || !def.hitboxOnAnimate() || animName == null || animName.isBlank()) {
+            return null;
+        }
+        String animSpec = (def.geoAnimation() != null && !def.geoAnimation().isBlank())
+                ? def.geoAnimation() : def.geoModel();
+        Direction dir = def.rotatable() ? facing : Direction.NORTH;
+        int r = Math.floorMod(roll, 4);
+        float effSpeed = Math.max(0.05f, speed);
+        String key = def.geoModel() + "|" + animSpec + "|" + animName.strip().toLowerCase(Locale.ROOT)
+                + "|" + def.geoScale() + "|" + dir.getName() + "|" + r + "|" + Math.round(effSpeed * 100f);
+        AnimatedLayout cached = ANIM_CACHE.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        String json = readGeoJsonText(def.geoModel());
+        CommonGeoAnimSampler.AnimFile animFile = CommonGeoAnimSampler.load(animSpec);
+        if (json == null || animFile == null) {
+            return null;
+        }
+        CommonGeoAnimSampler.AnimClip clip = animFile.find(animName);
+        if (clip == null) {
+            return null;
+        }
+        int totalTicks = Math.max(1, (int) Math.ceil((clip.lengthSec() / effSpeed) * 20.0));
+        int frameCount = Math.max(2, Math.min(MAX_ANIM_FRAMES, totalTicks + 1));
+        float stepTicks = Math.max(0.25f, totalTicks / (float) Math.max(1, frameCount - 1));
+        ModelLayout[] frames = new ModelLayout[frameCount];
+        java.util.Set<BlockPos> swept = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < frameCount; i++) {
+            float rawSec = Math.min(clip.lengthSec(), ((i * stepTicks) / 20.0f) * effSpeed);
+            ModelLayout ml = computeLayoutFromJson(json, def.geoScale(), dir, r, clip, rawSec);
+            frames[i] = ml;
+            swept.addAll(ml.neighborCells().keySet());
+        }
+        AnimatedLayout out = new AnimatedLayout(frames, totalTicks, stepTicks,
+                Collections.unmodifiableSet(swept), clip.loop());
+        ANIM_CACHE.put(key, out);
+        return out;
+    }
+
+    /** Объединение всех соседних ячеек по всем клипам модели (для однократной расстановки ScriptGeoColliderBlock). */
+    public static java.util.Set<BlockPos> sweptNeighborCellsFor(@Nullable BlockDefinition def, Direction facing, int roll) {
+        if (def == null || !def.isGeo() || !def.hitboxOnAnimate()) {
+            return layoutFor(def, facing, roll).neighborCells().keySet();
+        }
+        Direction dir = def.rotatable() ? facing : Direction.NORTH;
+        int r = Math.floorMod(roll, 4);
+        String key = def.geoModel() + "|" + def.geoAnimation() + "|" + def.geoScale() + "|" + dir.getName() + "|" + r;
+        java.util.Set<BlockPos> cached = SWEPT_CACHE.get(key);
+        if (cached != null) return cached;
+
+        java.util.Set<BlockPos> union = new java.util.LinkedHashSet<>(layoutFor(def, dir, r).neighborCells().keySet());
+        String animSpec = (def.geoAnimation() != null && !def.geoAnimation().isBlank())
+                ? def.geoAnimation() : def.geoModel();
+        CommonGeoAnimSampler.AnimFile animFile = CommonGeoAnimSampler.load(animSpec);
+        if (animFile != null) {
+            for (String clipName : animFile.clips().keySet()) {
+                AnimatedLayout al = animatedLayoutFor(def, clipName, dir, r, 1.0f);
+                if (al != null) {
+                    union.addAll(al.sweptNeighbors());
+                }
+            }
+        }
+        java.util.Set<BlockPos> imm = Collections.unmodifiableSet(union);
+        SWEPT_CACHE.put(key, imm);
+        return imm;
     }
 
     static ModelLayout sliceBoxesIntoLayout(List<AABB> worldBoxes) {
@@ -286,7 +395,8 @@ public final class GeoHitboxExtractor {
         }
     }
 
-    private static List<AABB> extractWorldBoxes(String jsonText, float scale, Direction facing) {
+    private static List<AABB> extractWorldBoxes(String jsonText, float scale, Direction facing,
+                                                @Nullable CommonGeoAnimSampler.AnimClip clip, float animTimeSec) {
         List<AABB> out = new ArrayList<>();
         try {
             JsonObject root = JsonParser.parseString(jsonText).getAsJsonObject();
@@ -355,7 +465,7 @@ public final class GeoHitboxExtractor {
             }
 
             for (RawBone rootBone : roots) {
-                collectBoneBoxes(rootBone, base, out);
+                collectBoneBoxes(rootBone, base, out, clip, animTimeSec);
             }
         } catch (Exception e) {
             ScriptCraft.LOGGER.warn("[ScriptCraft] Ошибка расчёта Geo-хитбокса: {}", e.getMessage());
@@ -363,15 +473,37 @@ public final class GeoHitboxExtractor {
         return out;
     }
 
-    private static void collectBoneBoxes(RawBone bone, Matrix4f parentMat, List<AABB> out) {
+    private static void collectBoneBoxes(RawBone bone, Matrix4f parentMat, List<AABB> out,
+                                         @Nullable CommonGeoAnimSampler.AnimClip clip, float animTimeSec) {
         Matrix4f m = new Matrix4f(parentMat);
+        float animRx = 0f, animRy = 0f, animRz = 0f;
+        float animPx = 0f, animPy = 0f, animPz = 0f;
+        float animSx = 1f, animSy = 1f, animSz = 1f;
+        if (clip != null) {
+            CommonGeoAnimSampler.BoneTrack track = clip.bones().get(bone.name);
+            if (track != null) {
+                CommonGeoAnimSampler.BonePose bp = track.sample(animTimeSec);
+                animRx = bp.rx(); animRy = bp.ry(); animRz = bp.rz();
+                animPx = bp.px(); animPy = bp.py(); animPz = bp.pz();
+                animSx = bp.sx(); animSy = bp.sy(); animSz = bp.sz();
+            }
+        }
+        if (animPx != 0f || animPy != 0f || animPz != 0f) {
+            m.translate(-animPx / 16f, animPy / 16f, animPz / 16f);
+        }
         float px = -bone.pivot[0] / 16f;
         float py = bone.pivot[1] / 16f;
         float pz = bone.pivot[2] / 16f;
         m.translate(px, py, pz);
-        if (bone.rot[2] != 0f) m.rotateZ((float) Math.toRadians(bone.rot[2]));
-        if (bone.rot[1] != 0f) m.rotateY((float) Math.toRadians(-bone.rot[1]));
-        if (bone.rot[0] != 0f) m.rotateX((float) Math.toRadians(-bone.rot[0]));
+        float totRz = bone.rot[2] + animRz;
+        float totRy = bone.rot[1] + animRy;
+        float totRx = bone.rot[0] + animRx;
+        if (totRz != 0f) m.rotateZ((float) Math.toRadians(totRz));
+        if (totRy != 0f) m.rotateY((float) Math.toRadians(-totRy));
+        if (totRx != 0f) m.rotateX((float) Math.toRadians(-totRx));
+        if (animSx != 1f || animSy != 1f || animSz != 1f) {
+            m.scale(animSx, animSy, animSz);
+        }
         m.translate(-px, -py, -pz);
 
         for (RawCube c : bone.cubes) {
@@ -423,7 +555,7 @@ public final class GeoHitboxExtractor {
         }
 
         for (RawBone child : bone.children) {
-            collectBoneBoxes(child, m, out);
+            collectBoneBoxes(child, m, out, clip, animTimeSec);
         }
     }
 

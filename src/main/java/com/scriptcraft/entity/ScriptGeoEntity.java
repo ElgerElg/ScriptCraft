@@ -83,6 +83,31 @@ public class ScriptGeoEntity extends PathfinderMob {
             SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Float> DATA_MOUNT_Y =
             SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<String> DATA_SEATS =
+            SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> DATA_SEAT_MAP =
+            SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> DATA_VEHICLE_TYPE =
+            SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Float> DATA_MAX_SPEED =
+            SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_REVERSE_SPEED =
+            SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_ACCEL =
+            SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_BRAKING =
+            SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_TURN_SPEED =
+            SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_STEP_HEIGHT =
+            SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Boolean> DATA_WATER_FLOAT =
+            SynchedEntityData.defineId(ScriptGeoEntity.class, EntityDataSerializers.BOOLEAN);
+
+    private transient java.util.List<EntityDefinition.SeatDef> cachedSeats = java.util.List.of();
+    private transient String cachedSeatsRaw = "";
+    private transient Map<java.util.UUID, Integer> seatByRider = new java.util.concurrent.ConcurrentHashMap<>();
+    private transient String cachedSeatMapRaw = "";
 
     private double configuredAttackRange = 2.5;
     private boolean goalsInitialized = false;
@@ -130,6 +155,16 @@ public class ScriptGeoEntity extends PathfinderMob {
         this.entityData.define(DATA_PUSHABLE, true);
         this.entityData.define(DATA_INVULNERABLE, false);
         this.entityData.define(DATA_MOUNT_Y, -999f);
+        this.entityData.define(DATA_SEATS, "");
+        this.entityData.define(DATA_SEAT_MAP, "");
+        this.entityData.define(DATA_VEHICLE_TYPE, EntityDefinition.VEHICLE_CAR);
+        this.entityData.define(DATA_MAX_SPEED, 0.45f);
+        this.entityData.define(DATA_REVERSE_SPEED, 0.25f);
+        this.entityData.define(DATA_ACCEL, 0.16f);
+        this.entityData.define(DATA_BRAKING, 0.28f);
+        this.entityData.define(DATA_TURN_SPEED, 4.5f);
+        this.entityData.define(DATA_STEP_HEIGHT, 1.0f);
+        this.entityData.define(DATA_WATER_FLOAT, false);
     }
 
     @Override
@@ -153,6 +188,18 @@ public class ScriptGeoEntity extends PathfinderMob {
         this.entityData.set(DATA_PUSHABLE, def.pushable());
         this.entityData.set(DATA_INVULNERABLE, def.invulnerable());
         this.entityData.set(DATA_MOUNT_Y, def.mountY());
+        String encSeats = EntityDefinition.encodeSeats(def.seats());
+        this.entityData.set(DATA_SEATS, encSeats);
+        this.cachedSeatsRaw = encSeats;
+        this.cachedSeats = def.seats() == null ? java.util.List.of() : def.seats();
+        this.entityData.set(DATA_VEHICLE_TYPE, EntityDefinition.normalizeVehicleType(def.vehicleType()));
+        this.entityData.set(DATA_MAX_SPEED, Math.max(0.05f, def.maxSpeed()));
+        this.entityData.set(DATA_REVERSE_SPEED, Math.max(0.02f, def.reverseSpeed()));
+        this.entityData.set(DATA_ACCEL, Math.max(0.02f, Math.min(1.0f, def.acceleration())));
+        this.entityData.set(DATA_BRAKING, Math.max(0.02f, Math.min(1.0f, def.braking())));
+        this.entityData.set(DATA_TURN_SPEED, Math.max(0.5f, Math.min(25.0f, def.turnSpeed())));
+        this.entityData.set(DATA_STEP_HEIGHT, Math.max(0.5f, Math.min(3.0f, def.stepHeight())));
+        this.entityData.set(DATA_WATER_FLOAT, def.waterFloat() || EntityDefinition.VEHICLE_BOAT.equals(def.vehicleType()));
         this.setNoGravity(!def.gravity());
         this.configuredAttackRange = Math.max(1.0, def.attackRange());
         this.entityData.set(DATA_PARTICLE_BONES, encodeParticleBones(def.particleBones()));
@@ -338,6 +385,208 @@ public class ScriptGeoEntity extends PathfinderMob {
         super.travel(travelVector);
     }
 
+    public java.util.List<EntityDefinition.SeatDef> getSeats() {
+        String raw = this.entityData.get(DATA_SEATS);
+        if (!raw.equals(cachedSeatsRaw)) {
+            cachedSeatsRaw = raw;
+            cachedSeats = EntityDefinition.decodeSeats(raw);
+        }
+        return cachedSeats;
+    }
+
+    public int getSeatCapacity() {
+        java.util.List<EntityDefinition.SeatDef> list = getSeats();
+        return list.isEmpty() ? 1 : list.size();
+    }
+
+    public String getVehicleType() { return this.entityData.get(DATA_VEHICLE_TYPE); }
+    public float getVehicleMaxSpeed() { return this.entityData.get(DATA_MAX_SPEED); }
+    public float getVehicleReverseSpeed() { return this.entityData.get(DATA_REVERSE_SPEED); }
+    public float getVehicleAcceleration() { return this.entityData.get(DATA_ACCEL); }
+    public float getVehicleBraking() { return this.entityData.get(DATA_BRAKING); }
+    public float getVehicleTurnSpeed() { return this.entityData.get(DATA_TURN_SPEED); }
+    public float getVehicleStepHeight() { return this.entityData.get(DATA_STEP_HEIGHT); }
+    public boolean isWaterFloat() { return this.entityData.get(DATA_WATER_FLOAT); }
+
+    private void syncSeatMapFromData() {
+        String raw = this.entityData.get(DATA_SEAT_MAP);
+        if (raw.equals(cachedSeatMapRaw)) return;
+        cachedSeatMapRaw = raw;
+        Map<java.util.UUID, Integer> m = new java.util.concurrent.ConcurrentHashMap<>();
+        if (!raw.isEmpty()) {
+            for (String pair : raw.split(";")) {
+                int eq = pair.indexOf('=');
+                if (eq > 0) {
+                    try {
+                        m.put(java.util.UUID.fromString(pair.substring(0, eq)), Integer.parseInt(pair.substring(eq + 1)));
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        seatByRider = m;
+    }
+
+    private void pushSeatMapData() {
+        if (this.level().isClientSide) return;
+        StringBuilder sb = new StringBuilder();
+        for (var e : seatByRider.entrySet()) {
+            if (!sb.isEmpty()) sb.append(';');
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        String enc = sb.toString();
+        cachedSeatMapRaw = enc;
+        this.entityData.set(DATA_SEAT_MAP, enc);
+    }
+
+    public int resolveSeatIndex(@org.jetbrains.annotations.Nullable String seatSpec) {
+        java.util.List<EntityDefinition.SeatDef> list = getSeats();
+        if (list.isEmpty()) return 0;
+        if (seatSpec == null || seatSpec.isBlank()) {
+            // Первый свободный индекс
+            for (int i = 0; i < list.size(); i++) {
+                if (!isSeatOccupied(i)) return i;
+            }
+            return -1;
+        }
+        String q = seatSpec.strip().toLowerCase(Locale.ROOT);
+        if (q.equals("driver") || q.equals("pilot") || q.equals("helm")) {
+            for (int i = 0; i < list.size(); i++) {
+                if (list.get(i).canSteer()) return i;
+            }
+            return 0;
+        }
+        if (q.equals("passenger") || q.equals("free") || q.equals("any")) {
+            for (int i = 0; i < list.size(); i++) {
+                if (!list.get(i).canSteer() && !isSeatOccupied(i)) return i;
+            }
+            for (int i = 0; i < list.size(); i++) {
+                if (!isSeatOccupied(i)) return i;
+            }
+            return -1;
+        }
+        try {
+            int idx = Integer.parseInt(q);
+            if (idx >= 0 && idx < list.size()) return idx;
+        } catch (NumberFormatException ignored) {
+        }
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).name().equalsIgnoreCase(q)) return i;
+        }
+        return -1;
+    }
+
+    public boolean isSeatOccupied(int seatIdx) {
+        syncSeatMapFromData();
+        for (Entity p : this.getPassengers()) {
+            Integer idx = seatByRider.get(p.getUUID());
+            if (idx != null && idx == seatIdx) return true;
+        }
+        return false;
+    }
+
+    public int getRiderSeatIndex(Entity rider) {
+        syncSeatMapFromData();
+        Integer idx = seatByRider.get(rider.getUUID());
+        if (idx != null) return idx;
+        return Math.max(0, this.getPassengers().indexOf(rider));
+    }
+
+    public String getRiderSeatName(Entity rider) {
+        java.util.List<EntityDefinition.SeatDef> list = getSeats();
+        int idx = getRiderSeatIndex(rider);
+        if (idx >= 0 && idx < list.size()) return list.get(idx).name();
+        return idx == 0 ? "driver" : ("passenger_" + idx);
+    }
+
+    public boolean canRiderSteer(Entity rider) {
+        java.util.List<EntityDefinition.SeatDef> list = getSeats();
+        if (list.isEmpty()) return this.getFirstPassenger() == rider;
+        int idx = getRiderSeatIndex(rider);
+        return idx >= 0 && idx < list.size() && list.get(idx).canSteer();
+    }
+
+    @org.jetbrains.annotations.Nullable
+    public Entity getDriverEntity() {
+        for (Entity p : this.getPassengers()) {
+            if (canRiderSteer(p)) return p;
+        }
+        return null;
+    }
+
+    public void assignRiderSeat(java.util.UUID riderId, int seatIdx) {
+        seatByRider.put(riderId, Math.max(0, seatIdx));
+        pushSeatMapData();
+    }
+
+    public void removeRiderSeat(java.util.UUID riderId) {
+        if (seatByRider.remove(riderId) != null) {
+            pushSeatMapData();
+        }
+    }
+
+    @Override
+    protected boolean canAddPassenger(Entity passenger) {
+        return this.getPassengers().size() < getSeatCapacity();
+    }
+
+    @Override
+    protected void addPassenger(Entity passenger) {
+        super.addPassenger(passenger);
+        if (!this.level().isClientSide) {
+            syncSeatMapFromData();
+            if (!seatByRider.containsKey(passenger.getUUID())) {
+                int freeIdx = resolveSeatIndex(null);
+                seatByRider.put(passenger.getUUID(), Math.max(0, freeIdx));
+                pushSeatMapData();
+            }
+        }
+    }
+
+    @Override
+    protected void removePassenger(Entity passenger) {
+        super.removePassenger(passenger);
+        if (!this.level().isClientSide) {
+            removeRiderSeat(passenger.getUUID());
+        }
+    }
+
+    @Override
+    protected void positionRider(Entity passenger, Entity.MoveFunction callback) {
+        if (!this.hasPassenger(passenger)) return;
+        java.util.List<EntityDefinition.SeatDef> list = getSeats();
+        if (list.isEmpty()) {
+            super.positionRider(passenger, callback);
+            return;
+        }
+        int idx = getRiderSeatIndex(passenger);
+        EntityDefinition.SeatDef seat = list.get(Math.max(0, Math.min(idx, list.size() - 1)));
+        // Локальные координаты места поворачиваются вместе с yaw транспорта: +Z вперёд, +X вправо, +Y вверх
+        float rad = this.getYRot() * net.minecraft.util.Mth.DEG_TO_RAD;
+        double sin = net.minecraft.util.Mth.sin(rad);
+        double cos = net.minecraft.util.Mth.cos(rad);
+        double wx = this.getX() + (-sin * seat.z()) - (cos * seat.x());
+        double wz = this.getZ() + (cos * seat.z()) - (sin * seat.x());
+        double wy = this.getY() + seat.y() + passenger.getMyRidingOffset();
+        callback.accept(passenger, wx, wy, wz);
+    }
+
+    @Override
+    public net.minecraft.world.phys.Vec3 getDismountLocationForPassenger(LivingEntity passenger) {
+        java.util.List<EntityDefinition.SeatDef> list = getSeats();
+        if (!list.isEmpty()) {
+            int idx = getRiderSeatIndex(passenger);
+            EntityDefinition.SeatDef seat = list.get(Math.max(0, Math.min(idx, list.size() - 1)));
+            float sideSign = seat.x() >= 0f ? 1.0f : -1.0f;
+            float rad = this.getYRot() * net.minecraft.util.Mth.DEG_TO_RAD;
+            double offDist = Math.max(1.1D, this.getBbWidth() * 0.65D + 0.6D);
+            double dx = -Math.cos(rad) * sideSign * offDist;
+            double dz = -Math.sin(rad) * sideSign * offDist;
+            return new net.minecraft.world.phys.Vec3(this.getX() + dx, this.getY() + 0.2D, this.getZ() + dz);
+        }
+        return super.getDismountLocationForPassenger(passenger);
+    }
+
     @Override
     public double getPassengersRidingOffset() {
         float my = this.entityData.get(DATA_MOUNT_Y);
@@ -521,6 +770,15 @@ public class ScriptGeoEntity extends PathfinderMob {
         tag.putBoolean("ScPushable", this.entityData.get(DATA_PUSHABLE));
         tag.putBoolean("ScInvulnerable", this.entityData.get(DATA_INVULNERABLE));
         tag.putDouble("ScAttackRange", configuredAttackRange);
+        tag.putString("ScSeats", this.entityData.get(DATA_SEATS));
+        tag.putString("ScVehicleType", getVehicleType());
+        tag.putFloat("ScMaxSpeed", getVehicleMaxSpeed());
+        tag.putFloat("ScRevSpeed", getVehicleReverseSpeed());
+        tag.putFloat("ScAccel", getVehicleAcceleration());
+        tag.putFloat("ScBraking", getVehicleBraking());
+        tag.putFloat("ScTurnSpeed", getVehicleTurnSpeed());
+        tag.putFloat("ScStepHeight", getVehicleStepHeight());
+        tag.putBoolean("ScWaterFloat", isWaterFloat());
     }
 
     @Override
@@ -546,6 +804,15 @@ public class ScriptGeoEntity extends PathfinderMob {
         if (tag.contains("ScPushable")) this.entityData.set(DATA_PUSHABLE, tag.getBoolean("ScPushable"));
         if (tag.contains("ScInvulnerable")) this.entityData.set(DATA_INVULNERABLE, tag.getBoolean("ScInvulnerable"));
         if (tag.contains("ScAttackRange")) configuredAttackRange = tag.getDouble("ScAttackRange");
+        if (tag.contains("ScSeats")) this.entityData.set(DATA_SEATS, tag.getString("ScSeats"));
+        if (tag.contains("ScVehicleType")) this.entityData.set(DATA_VEHICLE_TYPE, EntityDefinition.normalizeVehicleType(tag.getString("ScVehicleType")));
+        if (tag.contains("ScMaxSpeed")) this.entityData.set(DATA_MAX_SPEED, tag.getFloat("ScMaxSpeed"));
+        if (tag.contains("ScRevSpeed")) this.entityData.set(DATA_REVERSE_SPEED, tag.getFloat("ScRevSpeed"));
+        if (tag.contains("ScAccel")) this.entityData.set(DATA_ACCEL, tag.getFloat("ScAccel"));
+        if (tag.contains("ScBraking")) this.entityData.set(DATA_BRAKING, tag.getFloat("ScBraking"));
+        if (tag.contains("ScTurnSpeed")) this.entityData.set(DATA_TURN_SPEED, tag.getFloat("ScTurnSpeed"));
+        if (tag.contains("ScStepHeight")) this.entityData.set(DATA_STEP_HEIGHT, tag.getFloat("ScStepHeight"));
+        if (tag.contains("ScWaterFloat")) this.entityData.set(DATA_WATER_FLOAT, tag.getBoolean("ScWaterFloat"));
         if (tag.contains("ScAi")) setAiMode(tag.getString("ScAi"));
     }
 }

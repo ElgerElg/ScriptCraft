@@ -62,7 +62,7 @@ public class ScriptGeoBlockRenderer implements BlockEntityRenderer<ScriptBlockEn
 
         if (be.animSerial() != be.clientLastSeenSerial) {
             be.clientLastSeenSerial = be.animSerial();
-            be.clientStartTick = gameTime;
+            be.clientStartTick = be.serverStartTick() >= 0 ? be.serverStartTick() : gameTime;
         }
 
         GeoModelData.AnimationClip clip = null;
@@ -74,16 +74,18 @@ public class ScriptGeoBlockRenderer implements BlockEntityRenderer<ScriptBlockEn
                     long start = be.clientStartTick >= 0 ? be.clientStartTick : gameTime;
                     float elapsed = Math.max(0f, (gameTime - start + partialTick) / 20.0f) * be.speed();
                     int loop = be.loopMode();
-                    boolean finished = loop == 0 && cand.lengthSec() > 0.001f && elapsed >= cand.lengthSec();
+                    boolean holdClip = loop == 2 || (loop < 0 && cand.loopMode() == GeoModelData.LoopMode.HOLD_LAST)
+                            || (loop == 0 && cand.loopMode() == GeoModelData.LoopMode.HOLD_LAST);
+                    boolean finished = !holdClip && loop == 0 && cand.lengthSec() > 0.001f && elapsed >= cand.lengthSec();
                     if (!finished) {
                         clip = loop == 1 && cand.loopMode() != GeoModelData.LoopMode.LOOP
                                 ? new GeoModelData.AnimationClip(cand.name(), GeoModelData.LoopMode.LOOP,
                                 cand.lengthSec(), cand.boneAnims(), cand.particleEffects(), cand.soundEffects())
-                                : loop == 2 && cand.loopMode() != GeoModelData.LoopMode.HOLD_LAST
+                                : holdClip && cand.loopMode() != GeoModelData.LoopMode.HOLD_LAST
                                 ? new GeoModelData.AnimationClip(cand.name(), GeoModelData.LoopMode.HOLD_LAST,
                                 cand.lengthSec(), cand.boneAnims(), cand.particleEffects(), cand.soundEffects())
                                 : cand;
-                        animTimeSec = elapsed;
+                        animTimeSec = holdClip ? Math.min(elapsed, cand.lengthSec()) : elapsed;
                     }
                 }
             }

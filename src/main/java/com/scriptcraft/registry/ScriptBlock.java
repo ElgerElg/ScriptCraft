@@ -151,7 +151,15 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @Override
     @SuppressWarnings("deprecation")
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return ScriptBlockShapes.getShape(definition(), state, level, pos);
+        BlockDefinition def = definition();
+        if (def != null && def.hitboxOnAnimate() && level != null && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) {
+            long gt = sbe.getLevel() != null ? sbe.getLevel().getGameTime() : 0L;
+            GeoHitboxExtractor.ModelLayout animFrame = sbe.currentFrameLayout(def, state, gt);
+            if (animFrame != null) {
+                return animFrame.originShape();
+            }
+        }
+        return ScriptBlockShapes.getShape(def, state, level, pos);
     }
 
     @Override
@@ -162,12 +170,27 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
             if (sbe.dynamicCollision() == 0) {
                 return Shapes.empty();
             }
-            return ScriptBlockShapes.getShape(def, state, level, pos);
+            return getShape(state, level, pos, context);
         }
         if (def != null && !def.collision()) {
             return Shapes.empty();
         }
-        return ScriptBlockShapes.getShape(def, state, level, pos);
+        return getShape(state, level, pos, context);
+    }
+
+    @Nullable
+    @Override
+    public <T extends BlockEntity> net.minecraft.world.level.block.entity.BlockEntityTicker<T> getTicker(
+            Level level, BlockState state, net.minecraft.world.level.block.entity.BlockEntityType<T> type) {
+        BlockDefinition def = definition();
+        if (level.isClientSide || def == null || !def.hitboxOnAnimate() || type != ScriptRegistries.SCRIPT_BLOCK_ENTITY.get()) {
+            return null;
+        }
+        return (lvl, p, st, be) -> {
+            if (be instanceof ScriptBlockEntity sbe) {
+                ScriptBlockEntity.serverTick(lvl, p, st, sbe);
+            }
+        };
     }
 
     @Override
@@ -312,9 +335,11 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     public void placeGeoColliders(Level level, BlockPos pos, BlockState state, BlockDefinition def) {
         Direction dir = def.rotatable() ? state.getValue(FACING) : Direction.NORTH;
         int roll = (def.roll() && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) ? sbe.roll() : 0;
-        GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(def, dir, roll);
+        java.util.Set<BlockPos> offsets = def.hitboxOnAnimate()
+                ? GeoHitboxExtractor.sweptNeighborCellsFor(def, dir, roll)
+                : GeoHitboxExtractor.layoutFor(def, dir, roll).neighborCells().keySet();
         BlockState colliderState = ScriptRegistries.GEO_COLLIDER.get().defaultBlockState();
-        for (BlockPos offset : layout.neighborCells().keySet()) {
+        for (BlockPos offset : offsets) {
             BlockPos target = pos.offset(offset);
             BlockState existing = level.getBlockState(target);
             if (existing.isAir() || existing.canBeReplaced()) {
@@ -329,8 +354,10 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     public void removeGeoColliders(Level level, BlockPos pos, BlockState state, BlockDefinition def) {
         Direction dir = def.rotatable() ? state.getValue(FACING) : Direction.NORTH;
         int roll = (def.roll() && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) ? sbe.roll() : 0;
-        GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(def, dir, roll);
-        for (BlockPos offset : layout.neighborCells().keySet()) {
+        java.util.Set<BlockPos> offsets = def.hitboxOnAnimate()
+                ? GeoHitboxExtractor.sweptNeighborCellsFor(def, dir, roll)
+                : GeoHitboxExtractor.layoutFor(def, dir, roll).neighborCells().keySet();
+        for (BlockPos offset : offsets) {
             BlockPos target = pos.offset(offset);
             if (level.getBlockEntity(target) instanceof ScriptGeoColliderEntity colliderBe
                     && pos.equals(colliderBe.parentPos())) {

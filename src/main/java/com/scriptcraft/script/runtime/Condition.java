@@ -797,6 +797,24 @@ public interface Condition {
         }
     }
 
+    /** Проверки многоместного транспорта (v1.4.4): is driver, is passenger, has free seat, is driven. */
+    record VehicleCheck(EntityTarget target, @Nullable EntityTarget vehicleTarget, String mode, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            net.minecraft.world.entity.Entity e = target.first(ctx);
+            if (e == null) return false;
+            net.minecraft.world.entity.Entity veh = vehicleTarget != null ? vehicleTarget.first(ctx) : null;
+            boolean ok = switch (mode) {
+                case "driver" -> VehicleManager.isDriver(e, veh);
+                case "passenger" -> VehicleManager.isPassengerOnly(e, veh);
+                case "free_seat" -> VehicleManager.freeSeatCount(veh != null ? veh : e) > 0;
+                case "driven" -> VehicleManager.getDriver(veh != null ? veh : e) != null;
+                default -> false;
+            };
+            return ok != negate;
+        }
+    }
+
     /**
      * Условие верно, если оно верно для каждого игрока цели.
      * Никого нет — условие ложно (и для "is", и для "is not"): оффлайн — это не "не крадётся".

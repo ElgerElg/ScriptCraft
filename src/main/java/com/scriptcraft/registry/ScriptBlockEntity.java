@@ -35,6 +35,8 @@ public class ScriptBlockEntity extends BlockEntity {
     private int dynamicSignal = -1; // -1 = по умолчанию из BlockDefinition
     private int dynamicCollision = -1; // -1 = по умолчанию из BlockDefinition, 0 = false, 1 = true
     private int roll = 0; // 0..3: крен/поворот вокруг оси блока (90° * roll)
+    private long serverStartTick = -1L;
+    private boolean animActiveServer = false;
 
     public transient long clientStartTick = -1L;
     public transient int clientLastSeenSerial = 0;
@@ -48,6 +50,10 @@ public class ScriptBlockEntity extends BlockEntity {
         this.loopMode = loop;
         this.speed = Math.max(0.05f, animSpeed);
         this.animSerial++;
+        if (this.level != null) {
+            this.serverStartTick = this.level.getGameTime();
+            this.animActiveServer = !this.activeAnim.isEmpty();
+        }
         syncToClients();
     }
 
@@ -57,7 +63,97 @@ public class ScriptBlockEntity extends BlockEntity {
         this.speed = Math.max(0.05f, animSpeed);
         this.animSerial++;
         this.clientLastSeenSerial = this.animSerial;
-        this.clientStartTick = this.level != null ? this.level.getGameTime() : 0L;
+        long now = this.level != null ? this.level.getGameTime() : 0L;
+        this.clientStartTick = now;
+        this.serverStartTick = now;
+    }
+
+    public long serverStartTick() { return serverStartTick; }
+    public boolean animActiveServer() { return animActiveServer; }
+
+    /** Возвращает текущий кадр анимированного хитбокса блока (если включён {@code hitbox_on_animate: true}). */
+    @org.jetbrains.annotations.Nullable
+    public GeoHitboxExtractor.ModelLayout currentFrameLayout(com.scriptcraft.script.parser.BlockDefinition def,
+                                                             BlockState state, long gameTime) {
+        if (def == null || !def.hitboxOnAnimate() || !def.isGeo() || activeAnim == null || activeAnim.isEmpty()) {
+            return null;
+        }
+        net.minecraft.core.Direction facing = def.rotatable() && state.hasProperty(ScriptBlock.FACING)
+                ? state.getValue(ScriptBlock.FACING) : net.minecraft.core.Direction.NORTH;
+        GeoHitboxExtractor.AnimatedLayout al = GeoHitboxExtractor.animatedLayoutFor(def, activeAnim, facing, roll, speed);
+        if (al == null) {
+            return null;
+        }
+        long start = (level != null && level.isClientSide && clientStartTick >= 0) ? clientStartTick : serverStartTick;
+        if (start < 0) start = gameTime;
+        float elapsed = Math.max(0f, (float) (gameTime - start));
+        return al.frameAt(elapsed, loopMode);
+    }
+
+    /**
+     * Лёгкий серверный тикер ТОЛЬКО для блоков с {@code hitbox_on_animate: true}:
+     * пока идёт анимация, плавно выталкивает сущности из движущихся створок (как поршень), чтобы не застревали!
+     */
+    public static void serverTick(net.minecraft.world.level.Level level, BlockPos pos, BlockState state, ScriptBlockEntity be) {
+        if (level.isClientSide || !be.animActiveServer) return;
+        if (!(state.getBlock() instanceof ScriptBlock sb)) return;
+        com.scriptcraft.script.parser.BlockDefinition def = sb.definition();
+        if (def == null || !def.hitboxOnAnimate() || !def.isGeo() || be.activeAnim.isEmpty()) {
+            be.animActiveServer = false;
+            return;
+        }
+        net.minecraft.core.Direction facing = def.rotatable() && state.hasProperty(ScriptBlock.FACING)
+                ? state.getValue(ScriptBlock.FACING) : net.minecraft.core.Direction.NORTH;
+        GeoHitboxExtractor.AnimatedLayout al = GeoHitboxExtractor.animatedLayoutFor(def, be.activeAnim, facing, be.roll, be.speed);
+        if (al == null) {
+            be.animActiveServer = false;
+            return;
+        }
+        long now = level.getGameTime();
+        long start = be.serverStartTick >= 0 ? be.serverStartTick : now;
+        float elapsed = Math.max(0f, (float) (now - start));
+        GeoHitboxExtractor.ModelLayout frame = al.frameAt(elapsed, be.loopMode);
+
+        // Собираем все твёрдые коробки текущего кадра (origin + neighborCells) и мягко выталкиваем сущности наружу
+        pushEntitiesOut(level, pos, frame.originShape());
+        for (var e : frame.neighborCells().entrySet()) {
+            pushEntitiesOut(level, pos.offset(e.getKey()), e.getValue());
+        }
+
+        boolean isLoop = be.loopMode == 1 || (be.loopMode < 0 && al.defaultLoop() == CommonGeoAnimSampler.LoopType.LOOP);
+        if (!isLoop && elapsed >= al.totalTicks() + 1) {
+            be.animActiveServer = false; // дальше анимация спит (hold держит последний кадр без тиков!)
+        }
+    }
+
+    private static void pushEntitiesOut(net.minecraft.world.level.Level level, BlockPos cellPos,
+                                        net.minecraft.world.phys.shapes.VoxelShape shape) {
+        if (shape == null || shape.isEmpty()) return;
+        AABB cellWorld = new AABB(cellPos);
+        java.util.List<net.minecraft.world.entity.Entity> ents =
+                level.getEntities((net.minecraft.world.entity.Entity) null, cellWorld,
+                        e -> !e.isSpectator() && !e.noPhysics && e.isAlive());
+        if (ents.isEmpty()) return;
+        for (AABB localBox : shape.toAabbs()) {
+            AABB wb = localBox.move(cellPos);
+            for (net.minecraft.world.entity.Entity ent : ents) {
+                AABB eb = ent.getBoundingBox();
+                if (!eb.intersects(wb)) continue;
+                double pushLeft = eb.maxX - wb.minX;
+                double pushRight = wb.maxX - eb.minX;
+                double pushBack = eb.maxZ - wb.minZ;
+                double pushFwd = wb.maxZ - eb.minZ;
+                double minX = Math.min(pushLeft, pushRight);
+                double minZ = Math.min(pushBack, pushFwd);
+                double dx = 0, dz = 0;
+                if (minX < minZ) {
+                    dx = pushLeft < pushRight ? -(pushLeft + 0.03) : (pushRight + 0.03);
+                } else {
+                    dz = pushBack < pushFwd ? -(pushBack + 0.03) : (pushFwd + 0.03);
+                }
+                ent.move(net.minecraft.world.entity.MoverType.PISTON, new net.minecraft.world.phys.Vec3(dx, 0, dz));
+            }
+        }
     }
 
     public void setMimic(String blockId, int face) {
@@ -145,6 +241,7 @@ public class ScriptBlockEntity extends BlockEntity {
             tag.putInt("ScLoop", loopMode);
             tag.putFloat("ScSpeed", speed);
             tag.putInt("ScSerial", animSerial);
+            tag.putLong("ScStartTick", serverStartTick);
         }
         if (!mimicBlockId.isEmpty()) {
             tag.putString("ScMimic", mimicBlockId);
@@ -171,6 +268,11 @@ public class ScriptBlockEntity extends BlockEntity {
         this.loopMode = tag.getInt("ScLoop");
         this.speed = tag.contains("ScSpeed") ? tag.getFloat("ScSpeed") : 1.0f;
         this.animSerial = tag.getInt("ScSerial");
+        this.serverStartTick = tag.contains("ScStartTick") ? tag.getLong("ScStartTick") : -1L;
+        if (this.level != null && this.level.isClientSide && this.serverStartTick >= 0 && this.clientStartTick < 0) {
+            this.clientStartTick = this.serverStartTick;
+            this.clientLastSeenSerial = this.animSerial;
+        }
         this.mimicBlockId = tag.getString("ScMimic");
         this.mimicFace = tag.contains("ScFace") ? tag.getInt("ScFace") : -1;
         this.dynamicSignal = tag.contains("ScSignal") ? tag.getInt("ScSignal") : -1;
@@ -192,6 +294,9 @@ public class ScriptBlockEntity extends BlockEntity {
         tag.putInt("ScLoop", loopMode);
         tag.putFloat("ScSpeed", speed);
         tag.putInt("ScSerial", animSerial);
+        if (serverStartTick >= 0) {
+            tag.putLong("ScStartTick", serverStartTick);
+        }
         tag.putString("ScMimic", mimicBlockId);
         tag.putInt("ScFace", mimicFace);
         if (dynamicSignal >= 0) {

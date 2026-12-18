@@ -3,6 +3,7 @@ package com.scriptcraft.script.runtime;
 import com.scriptcraft.entity.ScriptFakeNpcEntity;
 import com.scriptcraft.entity.ScriptGeoEntity;
 import com.scriptcraft.script.ScriptLoader;
+import com.scriptcraft.script.parser.EntityDefinition;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -71,20 +72,120 @@ public final class VehicleManager {
     }
 
     public static void mountEntity(Entity rider, Entity vehicle, @Nullable Float customOffsetY) {
+        mountEntityInSeat(rider, vehicle, null, customOffsetY);
+    }
+
+    /** Посадка в конкретное место транспорта (по имени {@code driver/passenger/...} или индексу {@code 0, 1, 2}). */
+    public static boolean mountEntityInSeat(Entity rider, Entity vehicle, @Nullable String seatSpec, @Nullable Float customOffsetY) {
         if (rider == null || vehicle == null || rider == vehicle) {
-            return;
+            return false;
+        }
+        if (vehicle instanceof ScriptGeoEntity geo) {
+            int idx = geo.resolveSeatIndex(seatSpec);
+            if (idx < 0) return false;
+            if (geo.isSeatOccupied(idx) && (seatSpec != null && !seatSpec.isBlank())) {
+                return false;
+            }
+            if (rider.isPassenger()) {
+                Entity prev = rider.getVehicle();
+                rider.stopRiding();
+                syncPassengers(prev, rider);
+            }
+            if (customOffsetY != null) geo.setMountOffsetY(customOffsetY);
+            geo.assignRiderSeat(rider.getUUID(), idx);
+            if (rider.startRiding(vehicle, true)) {
+                syncPassengers(vehicle, rider);
+                return true;
+            } else {
+                geo.removeRiderSeat(rider.getUUID());
+                return false;
+            }
         }
         if (rider.isPassenger()) {
             Entity prev = rider.getVehicle();
             rider.stopRiding();
             syncPassengers(prev, rider);
         }
-        if (vehicle instanceof ScriptGeoEntity geo && customOffsetY != null) {
-            geo.setMountOffsetY(customOffsetY);
-        }
         if (rider.startRiding(vehicle, true)) {
             syncPassengers(vehicle, rider);
+            return true;
         }
+        return false;
+    }
+
+    /** Назначить игрока водителем (пересадит на водительское место, высадив прежнего водителя на пассажирское при наличии). */
+    public static boolean setDriver(Entity vehicle, Entity newDriver) {
+        if (!(vehicle instanceof ScriptGeoEntity geo) || newDriver == null) return false;
+        int driverIdx = geo.resolveSeatIndex("driver");
+        if (driverIdx < 0) driverIdx = 0;
+        Entity oldDriver = geo.getDriverEntity();
+        if (oldDriver != null && oldDriver != newDriver) {
+            int freePass = geo.resolveSeatIndex("passenger");
+            if (freePass >= 0 && freePass != driverIdx) {
+                geo.assignRiderSeat(oldDriver.getUUID(), freePass);
+            } else {
+                oldDriver.stopRiding();
+            }
+        }
+        geo.assignRiderSeat(newDriver.getUUID(), driverIdx);
+        if (newDriver.getVehicle() != vehicle) {
+            if (newDriver.isPassenger()) newDriver.stopRiding();
+            newDriver.startRiding(vehicle, true);
+        }
+        syncPassengers(vehicle, newDriver);
+        return true;
+    }
+
+    public static void dismountSeat(Entity vehicle, String seatSpec) {
+        if (!(vehicle instanceof ScriptGeoEntity geo)) return;
+        int idx = geo.resolveSeatIndex(seatSpec);
+        if (idx < 0) return;
+        for (Entity p : new ArrayList<>(vehicle.getPassengers())) {
+            if (geo.getRiderSeatIndex(p) == idx) {
+                dismount(p);
+                return;
+            }
+        }
+    }
+
+    @Nullable
+    public static Entity getDriver(@Nullable Entity vehicle) {
+        if (vehicle == null) return null;
+        if (vehicle instanceof ScriptGeoEntity geo) return geo.getDriverEntity();
+        return vehicle.getFirstPassenger();
+    }
+
+    public static boolean isDriver(@Nullable Entity rider, @Nullable Entity vehicle) {
+        if (rider == null || !rider.isPassenger()) return false;
+        Entity veh = rider.getVehicle();
+        if (veh == null || (vehicle != null && veh != vehicle)) return false;
+        if (veh instanceof ScriptGeoEntity geo) return geo.canRiderSteer(rider);
+        return veh.getFirstPassenger() == rider;
+    }
+
+    public static boolean isPassengerOnly(@Nullable Entity rider, @Nullable Entity vehicle) {
+        if (rider == null || !rider.isPassenger()) return false;
+        Entity veh = rider.getVehicle();
+        if (veh == null || veh.getTags().contains(SEAT_TAG)) return false;
+        if (vehicle != null && veh != vehicle) return false;
+        return !isDriver(rider, veh);
+    }
+
+    public static int seatCount(@Nullable Entity vehicle) {
+        if (vehicle == null) return 0;
+        return vehicle instanceof ScriptGeoEntity geo ? geo.getSeatCapacity() : 1;
+    }
+
+    public static int freeSeatCount(@Nullable Entity vehicle) {
+        if (vehicle == null) return 0;
+        return Math.max(0, seatCount(vehicle) - vehicle.getPassengers().size());
+    }
+
+    public static String seatNameOf(@Nullable Entity rider) {
+        if (rider == null || !rider.isPassenger()) return "<none>";
+        Entity veh = rider.getVehicle();
+        if (veh instanceof ScriptGeoEntity geo) return geo.getRiderSeatName(rider);
+        return veh != null && veh.getFirstPassenger() == rider ? "driver" : "passenger";
     }
 
     /** Отложенное безопасное удаление пустого сиденья (избегает рекурсии EntityMountEvent -> discard -> ejectPassengers). */
@@ -214,12 +315,16 @@ public final class VehicleManager {
         STEER_INPUTS.put(player.getUUID(), new SteerState(fwd, side, jumping, player.getServer().getTickCount()));
 
         String vehId = logicalVehicleId(veh);
+        boolean isDriverSeat = !(veh instanceof ScriptGeoEntity geo) || geo.canRiderSteer(player);
+        String seatNm = veh instanceof ScriptGeoEntity geo ? geo.getRiderSeatName(player) : "driver";
         ScriptLoader.fireEvent(ScriptEvent.STEER, player, Map.of(
                 "forward", String.format(java.util.Locale.ROOT, "%.2f", fwd),
                 "sideways", String.format(java.util.Locale.ROOT, "%.2f", side),
                 "jump", Boolean.toString(jumping),
                 "vehicle", vehId,
-                "vehicle_uuid", veh.getStringUUID()
+                "vehicle_uuid", veh.getStringUUID(),
+                "seat", seatNm,
+                "is_driver", Boolean.toString(isDriverSeat)
         ));
     }
 
@@ -240,23 +345,50 @@ public final class VehicleManager {
         if (veh == null || veh.getTags().contains(SEAT_TAG)) {
             return;
         }
+        // Только водительское место (can_steer: true) управляет транспортом!
+        if (veh instanceof ScriptGeoEntity geo && !geo.canRiderSteer(driver)) {
+            return;
+        }
         SteerState st = STEER_INPUTS.getOrDefault(driver.getUUID(), new SteerState(0f, 0f, false, 0));
         UUID vid = veh.getUUID();
         double curSpeed = VEHICLE_SPEED.getOrDefault(vid, 0.0D);
 
-        double targetSpeed = 0.0D;
-        if (st.forward() > 0.05f) {
-            targetSpeed = maxSpeed * st.forward();
-        } else if (st.forward() < -0.05f) {
-            targetSpeed = maxSpeed * 0.55D * st.forward();
+        double effMax = maxSpeed;
+        double effRev = maxSpeed * 0.55D;
+        double effAccel = 0.16D;
+        double effBrake = 0.28D;
+        double effTurn = turnSpeedDeg;
+        float effStep = stepHeight;
+        String vehType = EntityDefinition.VEHICLE_CAR;
+        boolean waterFloat = false;
+        if (veh instanceof ScriptGeoEntity geo) {
+            if (effMax <= 0.0) effMax = geo.getVehicleMaxSpeed();
+            effRev = geo.getVehicleReverseSpeed();
+            effAccel = geo.getVehicleAcceleration();
+            effBrake = geo.getVehicleBraking();
+            if (effTurn <= 0.0) effTurn = geo.getVehicleTurnSpeed();
+            if (effStep <= 0.0f) effStep = geo.getVehicleStepHeight();
+            vehType = geo.getVehicleType();
+            waterFloat = geo.isWaterFloat();
         }
 
-        // Ручной тормоз на Пробел или плавная инерция разгона
-        double accel = (Math.abs(targetSpeed) > Math.abs(curSpeed)) ? 0.16D : 0.24D;
-        if (st.jumping() && Math.abs(st.forward()) < 0.05f) {
-            curSpeed *= 0.65D;
+        double targetSpeed = 0.0D;
+        if (st.forward() > 0.05f) {
+            targetSpeed = effMax * st.forward();
+        } else if (st.forward() < -0.05f) {
+            targetSpeed = effRev * st.forward();
+        }
+
+        // Лодка на суше заметно медленнее
+        if (EntityDefinition.VEHICLE_BOAT.equals(vehType) && !veh.isInWater()) {
+            targetSpeed *= 0.28D;
+        }
+
+        double rate = (Math.abs(targetSpeed) > Math.abs(curSpeed)) ? effAccel : effBrake;
+        if (EntityDefinition.VEHICLE_CAR.equals(vehType) && st.jumping() && Math.abs(st.forward()) < 0.05f) {
+            curSpeed *= (1.0D - Math.min(0.85D, effBrake * 1.4D));
         } else {
-            curSpeed = Mth.lerp(accel, curSpeed, targetSpeed);
+            curSpeed = Mth.lerp(rate, curSpeed, targetSpeed);
         }
         if (Math.abs(curSpeed) < 0.006D) {
             curSpeed = 0.0D;
@@ -264,14 +396,12 @@ public final class VehicleManager {
         VEHICLE_SPEED.put(vid, curSpeed);
 
         int nowTick = driver.getServer() != null ? driver.getServer().getTickCount() : 0;
-        PendingDrive pd = new PendingDrive(curSpeed, maxSpeed, st.sideways(), turnSpeedDeg, stepHeight, nowTick);
+        PendingDrive pd = new PendingDrive(curSpeed, effMax, st.sideways(), effTurn, effStep, nowTick);
 
         if (veh instanceof ScriptGeoEntity) {
-            // Для 3D Geo-сущностей применяем шаг движения строго внутри ScriptGeoEntity.travel() (после setOldPosAndRot),
-            // чтобы интерполяция yRotO/xo и анимация колёс работали идеально без двойного перемещения за тик.
             PENDING_DRIVES.put(vid, pd);
         } else {
-            executeDriveStep(veh, pd);
+            executeDriveStep(veh, pd, vehType, waterFloat, st.jumping(), driver.isShiftKeyDown());
         }
     }
 
@@ -289,11 +419,15 @@ public final class VehicleManager {
             VEHICLE_SPEED.remove(veh.getUUID());
             return false;
         }
-        executeDriveStep(veh, pd);
+        Entity drv = veh.getDriverEntity();
+        SteerState st = drv instanceof ServerPlayer sp ? STEER_INPUTS.get(sp.getUUID()) : null;
+        executeDriveStep(veh, pd, veh.getVehicleType(), veh.isWaterFloat(),
+                st != null && st.jumping(), drv != null && drv.isShiftKeyDown());
         return true;
     }
 
-    private static void executeDriveStep(Entity veh, PendingDrive pd) {
+    private static void executeDriveStep(Entity veh, PendingDrive pd, String vehType, boolean waterFloat,
+                                         boolean jumpHeld, boolean downHeld) {
         double curSpeed = pd.curSpeed();
         float yaw = veh.getYRot();
         if (Math.abs(pd.sideways()) > 0.05f) {
@@ -314,9 +448,18 @@ public final class VehicleManager {
         float rad = yaw * Mth.DEG_TO_RAD;
         double vx = -Mth.sin(rad) * curSpeed;
         double vz = Mth.cos(rad) * curSpeed;
-        double vy = veh.isNoGravity() ? 0.0D : Math.max(-1.2D, veh.getDeltaMovement().y - 0.08D);
-        if (veh.onGround() && vy < 0.0D) {
-            vy = -0.04D;
+        double vy;
+        if (EntityDefinition.VEHICLE_AIRCRAFT.equals(vehType) || EntityDefinition.VEHICLE_HOVER.equals(vehType)) {
+            if (jumpHeld) vy = 0.28D;
+            else if (downHeld) vy = -0.22D;
+            else vy = EntityDefinition.VEHICLE_HOVER.equals(vehType) ? 0.0D : (Math.abs(curSpeed) > 0.05 ? 0.0D : -0.04D);
+        } else if (waterFloat && veh.isInWater()) {
+            vy = Math.min(0.18D, veh.getDeltaMovement().y + 0.065D);
+        } else {
+            vy = veh.isNoGravity() ? 0.0D : Math.max(-1.2D, veh.getDeltaMovement().y - 0.08D);
+            if (veh.onGround() && vy < 0.0D) {
+                vy = -0.04D;
+            }
         }
 
         veh.setDeltaMovement(vx, vy, vz);

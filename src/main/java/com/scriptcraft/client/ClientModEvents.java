@@ -36,6 +36,7 @@ public final class ClientModEvents {
     /** HUD из скриптов: слой < 0 — под ванильным HUD, слой >= 0 — поверх всего. */
     @SubscribeEvent
     public static void onRegisterOverlays(RegisterGuiOverlaysEvent event) {
+        event.registerBelowAll("atmosphere_fx", ClientAtmosphere::renderPostFx);
         event.registerBelowAll("hud_below", ClientHud::renderBelow);
         event.registerAboveAll("hud", ClientHud::renderAbove);
         event.registerAboveAll("notices", ClientToasts::render);

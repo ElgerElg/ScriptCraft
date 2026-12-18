@@ -1810,6 +1810,7 @@ public class StudioScreen extends Screen {
 
     private void renderEditor(GuiGraphics g, int mx, int my) {
         ScriptDocument doc = script();
+        StudioLinter.schedule(doc);
         int y = contentY() + TOOL_H;
         int status = 18;
         int h = py + ph - y - status;
@@ -1948,11 +1949,26 @@ public class StudioScreen extends Screen {
             g.fill(editorX + 1, editorY + 1, editorX + gw - 4, textBottom, 0xFF111722);
             g.fill(editorX + gw - 4, editorY + 1, editorX + gw - 3, textBottom, 0xFF222C3E);
 
-            // Собираем ошибки текущего скрипта по номеру строки (0-based)
+            // Собираем ошибки текущего скрипта (от /sc reload и живого фонового линтера) по номеру строки (0-based)
             Map<Integer, String> lineErrors = new HashMap<>();
+            Map<Integer, StudioLinter.Severity> lineSeverity = new HashMap<>();
+            List<StudioLinter.Diagnostic> lintDiags = StudioLinter.getDiagnostics(doc.name);
+            Map<Integer, List<StudioLinter.Diagnostic>> lintByLine = new HashMap<>();
+            for (StudioLinter.Diagnostic d : lintDiags) {
+                int ln0 = d.line() - 1;
+                if (ln0 < 0) continue;
+                lintByLine.computeIfAbsent(ln0, k -> new ArrayList<>()).add(d);
+                StudioLinter.Severity prev = lineSeverity.get(ln0);
+                if (prev == null || d.severity().ordinal() < prev.ordinal()) {
+                    lineSeverity.put(ln0, d.severity());
+                    lineErrors.put(ln0, d.message());
+                }
+            }
             for (ScriptLog.Issue issue : StudioSession.issues) {
                 if (issue.file().equals(doc.name) && issue.line() > 0) {
-                    lineErrors.putIfAbsent(issue.line() - 1, com.scriptcraft.lang.Phrase.forClient(issue.reason()));
+                    int ln0 = issue.line() - 1;
+                    lineSeverity.put(ln0, StudioLinter.Severity.ERROR);
+                    lineErrors.put(ln0, com.scriptcraft.lang.Phrase.forClient(issue.reason()));
                 }
             }
             int[] pairMatch = ClientUiSettings.autoClose() ? doc.matchingBracket() : null;
@@ -1985,7 +2001,10 @@ public class StudioScreen extends Screen {
                     }
                 }
                 if (lineErrors.containsKey(i)) {
-                    g.fill(editorX + 1, ly - 1, textRight, ly + LINE_H - 1, 0x33E55050);
+                    StudioLinter.Severity sev = lineSeverity.getOrDefault(i, StudioLinter.Severity.ERROR);
+                    int bgCol = sev == StudioLinter.Severity.ERROR ? 0x2AE55050
+                            : (sev == StudioLinter.Severity.WARNING ? 0x22F59E0B : 0x1E38BDF8);
+                    g.fill(editorX + 1, ly - 1, textRight, ly + LINE_H - 1, bgCol);
                 } else if (i == doc.line && StudioSession.optActiveLine) {
                     g.fill(editorX + 1, ly - 1, textRight, ly + LINE_H - 1, lineRange != null ? 0x88162031 : 0xFF162031);
                     g.fill(editorX + 1, ly - 1, editorX + 3, ly + LINE_H - 1, GOLD);
@@ -2096,13 +2115,26 @@ public class StudioScreen extends Screen {
                         border(g, bx0, ly - 1, Math.max(5, bx1 - bx0), LINE_H, 0xAA58A6FF);
                     }
                 }
-                // Красное подчёркивание строки с ошибкой
+                // Волнистое подчёркивание ошибок/предупреждений/подсказок (живой линтер + /sc reload)
                 if (lineErrors.containsKey(i)) {
-                    int lead = 0;
-                    while (lead < line.length() && (line.charAt(lead) == ' ' || line.charAt(lead) == '\t')) lead++;
-                    int ux0 = textX(line, lead);
-                    int ux1 = Math.max(ux0 + 18, textX(line, line.length()));
-                    g.fill(ux0, ly + LINE_H - 2, ux1, ly + LINE_H - 1, RED);
+                    List<StudioLinter.Diagnostic> rowDiags = lintByLine.get(i);
+                    if (rowDiags != null && !rowDiags.isEmpty()) {
+                        for (StudioLinter.Diagnostic d : rowDiags) {
+                            int c0 = Math.max(0, Math.min(line.length(), d.colStart()));
+                            int c1 = Math.max(c0 + 1, Math.min(line.length(), d.colEnd() > d.colStart() ? d.colEnd() : line.length()));
+                            int ux0 = textX(line, c0);
+                            int ux1 = Math.max(ux0 + 12, textX(line, c1));
+                            int scol = d.severity() == StudioLinter.Severity.ERROR ? RED
+                                    : (d.severity() == StudioLinter.Severity.WARNING ? 0xFFF59E0B : 0xFF38BDF8);
+                            drawSquiggly(g, ux0, ly + LINE_H - 2, ux1, scol);
+                        }
+                    } else {
+                        int lead = 0;
+                        while (lead < line.length() && (line.charAt(lead) == ' ' || line.charAt(lead) == '\t')) lead++;
+                        int ux0 = textX(line, lead);
+                        int ux1 = Math.max(ux0 + 18, textX(line, line.length()));
+                        drawSquiggly(g, ux0, ly + LINE_H - 2, ux1, RED);
+                    }
                 }
                 if (i == doc.line) {
                     float pulse = 0.25f + 0.75f * (0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 180.0));
@@ -2146,7 +2178,16 @@ public class StudioScreen extends Screen {
                     break;
                 }
                 if (lineErrors.containsKey(i)) {
-                    g.drawString(this.font, "!", editorX + (drewPeer ? 13 : 4), ly, RED, false);
+                    StudioLinter.Severity sev = lineSeverity.getOrDefault(i, StudioLinter.Severity.ERROR);
+                    int mCol = sev == StudioLinter.Severity.ERROR ? RED
+                            : (sev == StudioLinter.Severity.WARNING ? 0xFFF59E0B : 0xFF38BDF8);
+                    String sym = sev == StudioLinter.Severity.ERROR ? "!" : (sev == StudioLinter.Severity.WARNING ? "·" : "i");
+                    int gx = editorX + (drewPeer ? 13 : 4);
+                    if (sev == StudioLinter.Severity.WARNING) {
+                        g.fill(gx, ly + 3, gx + 4, ly + 7, mCol);
+                    } else {
+                        g.drawString(this.font, sym, gx, ly, mCol, false);
+                    }
                 }
             }
             g.disableScissor();
@@ -2284,11 +2325,37 @@ public class StudioScreen extends Screen {
             }
         }
 
-        // Левая часть статусбара: показываем только при ошибке в текущей строке
-        if (statusBad && !statusText.isEmpty()) {
-            g.fill(px + 8, stY + 7, px + 12, stY + 11, RED);
-            int maxStatusW = Math.max(40, rightEdge - (px + 18));
-            g.drawString(this.font, trim(statusText, maxStatusW), px + 16, stY + 5, 0xFFF4B8BA, false);
+        // Левая часть статусбара: кликабельный бейдж живого линтера (переход к следующей ошибке/предупреждению)
+        lintBadgeW = 0;
+        int lintLeftX = px + 6;
+        int lintErrCnt = 0, lintWarnCnt = 0;
+        for (StudioLinter.Diagnostic d : StudioLinter.getDiagnostics(doc.name)) {
+            if (d.severity() == StudioLinter.Severity.ERROR) lintErrCnt++;
+            else if (d.severity() == StudioLinter.Severity.WARNING) lintWarnCnt++;
+        }
+        if (lintErrCnt > 0 || lintWarnCnt > 0) {
+            String badge = (lintErrCnt > 0 ? "✖ " + lintErrCnt : "")
+                    + (lintErrCnt > 0 && lintWarnCnt > 0 ? "  " : "")
+                    + (lintWarnCnt > 0 ? "⚠ " + lintWarnCnt : "");
+            int bw = this.font.width(badge) + 10;
+            if (lintLeftX + bw < rightEdge - 10) {
+                lintBadgeX = lintLeftX;
+                lintBadgeY = stY + 2;
+                lintBadgeW = bw;
+                lintBadgeH = status - 4;
+                boolean bhov = hover(mx, my, lintBadgeX, lintBadgeY, lintBadgeW, lintBadgeH);
+                int bCol = lintErrCnt > 0 ? (bhov ? 0xFF531D24 : 0xFF3A161B) : (bhov ? 0xFF4A3410 : 0xFF33230C);
+                int bEdge = lintErrCnt > 0 ? RED : 0xFFF59E0B;
+                g.fill(lintBadgeX, lintBadgeY, lintBadgeX + lintBadgeW, lintBadgeY + lintBadgeH, bCol);
+                border(g, lintBadgeX, lintBadgeY, lintBadgeW, lintBadgeH, bEdge);
+                g.drawString(this.font, badge, lintBadgeX + 5, stY + 5, lintErrCnt > 0 ? 0xFFFFB4B8 : 0xFFFDE68A, false);
+                lintLeftX += bw + 8;
+            }
+        }
+        if (statusBad && !statusText.isEmpty() && lintLeftX + 40 < rightEdge) {
+            g.fill(lintLeftX + 2, stY + 7, lintLeftX + 6, stY + 11, RED);
+            int maxStatusW = Math.max(40, rightEdge - (lintLeftX + 12));
+            g.drawString(this.font, trim(statusText, maxStatusW), lintLeftX + 10, stY + 5, 0xFFF4B8BA, false);
         }
         if (preview != null) {
             beginTopLayer(g, 340f, false);
@@ -2305,6 +2372,39 @@ public class StudioScreen extends Screen {
     }
 
     private int editorX, editorY, editorW, editorH;
+    private int lintBadgeX, lintBadgeY, lintBadgeW, lintBadgeH;
+
+    private static void drawSquiggly(GuiGraphics g, int x0, int y, int x1, int color) {
+        if (x1 <= x0) return;
+        for (int x = x0; x < x1; x += 2) {
+            int dy = ((x - x0) / 2) % 2 == 0 ? 0 : -1;
+            g.fill(x, y + dy, Math.min(x + 2, x1), y + dy + 1, color);
+        }
+    }
+
+    private void jumpNextDiagnostic(ScriptDocument doc) {
+        if (doc == null) return;
+        List<Integer> lines = new ArrayList<>();
+        for (ScriptLog.Issue issue : StudioSession.issues) {
+            if (issue.file().equals(doc.name) && issue.line() > 0 && !lines.contains(issue.line() - 1)) {
+                lines.add(issue.line() - 1);
+            }
+        }
+        for (StudioLinter.Diagnostic d : StudioLinter.getDiagnostics(doc.name)) {
+            int ln = Math.max(0, d.line() - 1);
+            if (!lines.contains(ln)) lines.add(ln);
+        }
+        if (lines.isEmpty()) return;
+        lines.sort(Integer::compareTo);
+        int target = lines.get(0);
+        for (int ln : lines) {
+            if (ln > doc.line) { target = ln; break; }
+        }
+        doc.line = Math.max(0, Math.min(doc.lines.size() - 1, target));
+        doc.col = 0;
+        int vis = Math.max(1, (editorH - 4) / LINE_H);
+        doc.scroll = Math.max(0, Math.min(Math.max(0, doc.lines.size() - 1), doc.line - vis / 2));
+    }
     private int vBarX, vBarY, vBarH, thumbY, thumbH;
     private int hBarX, hBarY, hBarW, hThumbX, hThumbW;
     private boolean hBar;
@@ -4409,6 +4509,10 @@ public class StudioScreen extends Screen {
             } else if (hover(mx, my, askNoX, askY, 48, 16)) {
                 ask = null;
             }
+            return true;
+        }
+        if (button == 0 && lintBadgeW > 0 && !StudioSession.guiEditorMode && hover(mx, my, lintBadgeX, lintBadgeY, lintBadgeW, lintBadgeH)) {
+            jumpNextDiagnostic(script());
             return true;
         }
         if (lockModalPath != null) {

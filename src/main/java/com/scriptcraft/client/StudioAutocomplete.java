@@ -197,6 +197,9 @@ public final class StudioAutocomplete {
         TOP_STRUCTURES.add(new Spec("define recipe $0:", "define recipe <id>:", "DEF", COL_DEF, "кастомный рецепт верстака/печи/камнереза (горячий /sc reload!)", "define recipe craft shaped shapeless smelting stonecutting рецепт крафт"));
         TOP_STRUCTURES.add(new Spec("define region $0:", "define region <id>:", "DEF", COL_DEF, "защищённая зона/регион (cuboid/sphere/cylinder, флаги PvP/build/entry, 3D-камера)", "define region zone worldguard wg cuboid sphere cylinder flags регион зона"));
         TOP_STRUCTURES.add(new Spec("define loot $0:", "define loot <id>:", "DEF", COL_DEF, "таблица лута с весами, шансами и бросками (rolls)", "define loot table drop crate chest лут таблица дроп"));
+        TOP_STRUCTURES.add(new Spec("define particle $0:", "define particle <id>:", "DEF", COL_DEF, "кастомные VFX-частицы / эмиттер (формы, градиенты, PNG-спрайт, FX Studio)", "define particle vfx fx emitter sprite glow частицы эффект"));
+        TOP_STRUCTURES.add(new Spec("define prop $0:", "define prop <id>:", "DEF", COL_DEF, "переиспользуемый 3D-проп на кость (Prop Gizmo в Studio)", "define prop attachment bone offset rotation scale проп аттач"));
+        TOP_STRUCTURES.add(new Spec("define region __global__:", "define region __global__:", "DEF", COL_DEF, "глобальный регион всего мира с каскадным наследованием флагов", "define region global world flags атмосфера глобальный"));
         TOP_STRUCTURES.add(new Spec("tab $0", "tab <id>", "DEF", COL_DEF, "вкладка по умолчанию для файла", "tab creative_tab вкладка креатив"));
 
         // ==================== УПРАВЛЕНИЕ ПОТОКОМ ====================
@@ -394,7 +397,19 @@ public final class StudioAutocomplete {
         eff("make npc \"$0\" walk to player speed 1.0", "make npc \"<id>\" walk to <лок> [speed N]", "отправить NPC идти к точке", "make npc walk move look");
         eff("remove npc \"$0\"", "remove npc \"<id>\"", "удалить NPC по id", "remove delete clear all npcs");
         eff("attach prop \"$0\" model \"gecko:shoulder_drone\" animation \"hover\" to body of player offset 6 4 3", "attach prop \"<слот>\" model \"<geo>\" to <кость> of player", "привязать 3D-модель к кости игрока/NPC", "attach prop model item bone head body right_arm аттач проп");
+        eff("attach prop \"$0\" to player", "attach prop \"<id>\" [as \"<slot>\"] to <target|npc>", "привязать готовый define prop из 3D Gizmo", "attach prop gizmo define проп");
         eff("detach prop \"$0\" from player", "detach prop \"<слот>\" from <цель>", "отвязать 3D-аттач со слота", "detach clear props player");
+        eff("attach particle \"$0\" to player", "attach particle \"<id>\" to <target|x y z> [bone \"head\"]", "привязать VFX-эмиттер к сущности или блоку", "attach particle vfx fx emitter bone частицы");
+        eff("stop particle \"$0\" on player", "stop particle \"<id>\" on <target|x y z>", "остановить привязанный VFX-эмиттер", "stop detach particle vfx частицы");
+        eff("set screen filter for player fog_color #1A2E1A fog_end 35 vignette 0.5 grain 0.2 over 1.5s", "set screen filter for <player> ...", "динамические фильтры тумана и пост-обработки", "set screen filter fog vignette blur grain glitch tint");
+        eff("clear screen filter for player over 1s", "clear screen filter for <player> [over <sec>]", "сбросить экранные фильтры игрока", "clear screen filter reset");
+        eff("create structure \"$0\" from 0 60 0 to 3 64 0", "create structure \"<id>\" from <p1> to <p2> [anchor <pos>]", "захватить блоки в плавную движущуюся структуру", "create structure door elevator platform структура дверь лифт");
+        eff("move structure \"$0\" to 0 64 0 over 2s easing smooth", "move structure \"<id>\" to <loc> over <time> [easing smooth]", "плавно сдвинуть дверь/лифт без мерцания", "move structure door elevator platform easing");
+        eff("rotate structure \"$0\" by 90 around y over 1.5s easing ease_in_out", "rotate structure \"<id>\" by <deg> [around x|y|z] over <time>", "плавно повернуть конструкцию", "rotate structure door gate");
+        eff("place structure \"$0\"", "place structure \"<id>\"", "вернуть реальные блоки конструкции на место", "place remove structure");
+        eff("mount player in last spawned entity at seat \"driver\"", "mount <rider> in <vehicle> [at seat <id|name> | as driver|passenger]", "посадить на конкретное место транспорта", "mount seat vehicle driver passenger машина место");
+        eff("dismount seat \"passenger\" from last spawned entity", "dismount seat <spec> from <vehicle>", "высадить пассажира с указанного места", "dismount seat vehicle");
+        eff("set driver of last spawned entity to player", "set driver of <vehicle> to <player>", "назначить водителя транспорта", "set driver vehicle");
 
         // Голограммы, Боссбары, Скорборд, Команды, LuckPerms
         eff("create hologram \"$0\" text \"&eТекст\" at player scale 1.2", "create hologram \"<id>\" text \"...\" at <лок>", "3D-голограмма", "create move remove clear hologram");

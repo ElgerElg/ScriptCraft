@@ -42,7 +42,8 @@ public final class ModNetwork {
     // 31: v1.3.3 (OpenVanillaMenuPacket для открытия ванильных меню из кастомных GUI + события замены ванильных меню/TAB).
     // 32: v1.3.9 (ResourceStatusPacket для событий и expression-ов скачивания и перезагрузки ресурсов).
     // 33: v1.4.3 (VariablesStudioPacket для живого менеджера переменных RAM + RegionSyncPacket для 3D-границ регионов).
-    private static final String PROTOCOL_VERSION = "33";
+    // 34: v1.4.4 (RegionAtmospherePacket, MovingStructurePacket, ParticlePacket, hitboxOnAnimate + multi-seat vehicles).
+    private static final String PROTOCOL_VERSION = "34";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -66,6 +67,21 @@ public final class ModNetwork {
                 .encoder(OpenScreenPacket::encode)
                 .decoder(OpenScreenPacket::decode)
                 .consumerMainThread(OpenScreenPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(RegionAtmospherePacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(RegionAtmospherePacket::encode)
+                .decoder(RegionAtmospherePacket::decode)
+                .consumerMainThread(RegionAtmospherePacket::handle)
+                .add();
+        CHANNEL.messageBuilder(MovingStructurePacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(MovingStructurePacket::encode)
+                .decoder(MovingStructurePacket::decode)
+                .consumerMainThread(MovingStructurePacket::handle)
+                .add();
+        CHANNEL.messageBuilder(ParticlePacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(ParticlePacket::encode)
+                .decoder(ParticlePacket::decode)
+                .consumerMainThread(ParticlePacket::handle)
                 .add();
         // Сервер -> клиент: список ресурсов (путь + SHA-1).
         CHANNEL.messageBuilder(ResourceManifestPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)

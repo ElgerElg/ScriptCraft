@@ -95,6 +95,8 @@ public final class ScriptParser {
     private final Map<String, RecipeDefinition> recipes = new LinkedHashMap<>();
     private final Map<String, RegionDefinition> regions = new LinkedHashMap<>();
     private final Map<String, LootTableDefinition> loots = new LinkedHashMap<>();
+    private final Map<String, ParticleDefinition> particles = new LinkedHashMap<>();
+    private final Map<String, PropDefinition> props = new LinkedHashMap<>();
     private final List<PeriodHandler> periods = new ArrayList<>();
     private final Map<String, FunctionDefinition> functions = new LinkedHashMap<>();
     private final List<String> errors = new ArrayList<>();
@@ -124,6 +126,7 @@ public final class ScriptParser {
         return new ParseResult(events, commands, List.copyOf(blocks.values()), List.copyOf(items.values()),
                 Map.copyOf(entities), Map.copyOf(tabs), Map.copyOf(skins), List.copyOf(recipes.values()),
                 List.copyOf(regions.values()), List.copyOf(loots.values()),
+                List.copyOf(particles.values()), List.copyOf(props.values()),
                 List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
     }
 
@@ -585,6 +588,16 @@ public final class ScriptParser {
             parseDefineLoot(headerLine, lower.substring(12).strip(), body);
             return;
         }
+        if (lower.startsWith("define particle ") || lower.startsWith("define vfx ") || lower.startsWith("define fx ")) {
+            int pfx = lower.startsWith("define particle ") ? 16 : (lower.startsWith("define vfx ") ? 11 : 10);
+            parseDefineParticle(headerLine, lower.substring(pfx).strip(), body);
+            return;
+        }
+        if (lower.startsWith("define prop ") || lower.startsWith("define attachment ")) {
+            int pfx = lower.startsWith("define prop ") ? 12 : 18;
+            parseDefineProp(headerLine, lower.substring(pfx).strip(), body);
+            return;
+        }
 
         if (lower.startsWith("define entity ") || lower.startsWith("define mob ") || lower.startsWith("define boss ")) {
             int pfx = lower.startsWith("define entity ") ? 14 : 12;
@@ -642,6 +655,16 @@ public final class ScriptParser {
                         : (!EntityDefinition.AI_TURRET.equals(ai) && !EntityDefinition.AI_NONE.equals(ai) && !EntityDefinition.AI_VEHICLE.equals(ai));
                 boolean gravity = !props.containsKey("gravity") || boolProp(props, "gravity");
                 float mountY = floatProp(props, "mount_y", floatProp(props, "seat_y", floatProp(props, "rider_y", Float.NaN)));
+                List<EntityDefinition.SeatDef> seatList = EntityDefinition.decodeSeats(props.get("seats"));
+                String vehType = EntityDefinition.normalizeVehicleType(props.getOrDefault("vehicle_type", props.get("vehicle")));
+                float maxSpd = floatProp(props, "max_speed", 0.45f);
+                float revSpd = floatProp(props, "reverse_speed", 0.25f);
+                float accel = floatProp(props, "acceleration", floatProp(props, "accel", 0.16f));
+                float brake = floatProp(props, "braking", floatProp(props, "brake", 0.28f));
+                float turnSpd = floatProp(props, "turn_speed", 4.5f);
+                float stepH = floatProp(props, "step_height", 1.0f);
+                boolean waterFloat = props.containsKey("water_float") ? boolProp(props, "water_float")
+                        : (EntityDefinition.VEHICLE_BOAT.equals(vehType) || EntityDefinition.VEHICLE_HOVER.equals(vehType));
                 entities.put(id, new EntityDefinition(
                         id, props.get("name"), ai,
                         props.get("model"), props.get("texture"),
@@ -657,7 +680,8 @@ public final class ScriptParser {
                         floatProp(props, "attack_range", floatProp(props, "range", defRange)),
                         floatProp(props, "follow_range", 24.0f),
                         w, h, floatProp(props, "scale", 1.0f),
-                        glow, nametag, pushable, boolProp(props, "invulnerable"), gravity, pBones, mountY));
+                        glow, nametag, pushable, boolProp(props, "invulnerable"), gravity, pBones, mountY,
+                        seatList, vehType, maxSpd, revSpd, accel, brake, turnSpd, stepH, waterFloat));
 
                 // Авто-создание яйца призыва для define entity (spawn_egg: true | "#RRGGBB #RRGGBB")
                 String eggSpec = props.getOrDefault("spawn_egg", props.get("egg"));
@@ -812,13 +836,17 @@ public final class ScriptParser {
                             ? (parseSingleHexColor(lightColorRaw, 0) & 0x00FFFFFF) : 0;
                     float lightRadius = floatProp(props, "light_radius", floatProp(props, "light_range", 0f));
                     float lightIntensity = floatProp(props, "light_intensity", floatProp(props, "light_strength", 1.0f));
+                    boolean hitboxOnAnimate = boolProp(props, "hitbox_on_animate")
+                            || boolProp(props, "animated_hitbox")
+                            || boolProp(props, "dynamic_hitbox")
+                            || boolProp(props, "animate_hitbox");
 
                     BlockDefinition mainBlock = new BlockDefinition(id, props.get("name"),
                             hardness, resistance, sound, light, reqTool, facing, render, full,
                             friction, speed, jump, boolProp(props, "gravity"), collision, Math.max(0, burn), Math.max(0, spread),
                             geoModel, props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
                             shape, redstonePower, dynamic, dynamicClick, hitbox, baseTex, blockTab, roll,
-                            invRows, invTitle, lightColor, lightRadius, lightIntensity);
+                            invRows, invTitle, lightColor, lightRadius, lightIntensity, hitboxOnAnimate);
                     blocks.put(id, mainBlock);
 
                     // Единое объявление нескольких форм одного блока: forms: slab, stairs, vertical_slab, pane, slope
@@ -2406,8 +2434,22 @@ public final class ScriptParser {
                     if (st.equals("riding") || st.equals("mounted")) {
                         return new ParsedCond(new Condition.Riding(entCond.target(), neg), finish(t, n + 1));
                     }
+                    // v1.4.4: проверки многоместного транспорта
+                    if (st.equals("driver") || st.equals("driving") || st.equals("passenger")) {
+                        String vMode = st.startsWith("pass") ? "passenger" : "driver";
+                        int endIdx = n + 1;
+                        EntityTarget vTar = null;
+                        if (word(t, endIdx).equals("of") && endIdx + 1 < t.size()) {
+                            TargetParser.ParsedEntity vp = TargetParser.parseEntity(t, endIdx + 1);
+                            if (vp != null) { vTar = vp.target(); endIdx = vp.end(); }
+                        }
+                        return new ParsedCond(new Condition.VehicleCheck(entCond.target(), vTar, vMode, neg), finish(t, endIdx));
+                    }
+                    if (st.equals("driven")) {
+                        return new ParsedCond(new Condition.VehicleCheck(entCond.target(), null, "driven", neg), finish(t, n + 1));
+                    }
                     if (st.equals("playing")) {
-                        // Строго GeckoLib-анимации сущностей: требует ключевое слово 'geo'
+                    // Строго GeckoLib-анимации сущностей: требует ключевое слово 'geo'
                         ParsedAnimArg aa = parseGeoAnimTag(t, n + 1, false, "entity");
                         if (aa != null) {
                             return new ParsedCond(new Condition.GeoEntityAnimCheck(entCond.target(), aa.nameExpr(), Condition.AnimState.PLAYING, neg),
@@ -2449,6 +2491,9 @@ public final class ScriptParser {
                     if (!neg && (word(t, at).equals("not") || word(t, at).equals("no"))) {
                         neg = true;
                         at++;
+                    }
+                    if (word(t, at).equals("free") && (word(t, at + 1).equals("seat") || word(t, at + 1).equals("seats"))) {
+                        return new ParsedCond(new Condition.VehicleCheck(entCond.target(), null, "free_seat", neg), finish(t, at + 2));
                     }
                     // Строго GeckoLib-анимации сущностей: требует ключевое слово 'geo'
                     ParsedAnimArg aa = parseGeoAnimTag(t, at, true, "entity");
@@ -4061,6 +4106,31 @@ public final class ScriptParser {
         }
         if (head.equals("set") && word(t, 1).equals("flag")) {
             return parseSetRegionFlag(t);
+        }
+        // v1.4.4: экранные фильтры, движущиеся конструкции, кастомные эмиттеры частиц, set driver
+        if (head.equals("set") && word(t, 1).equals("screen") && word(t, 2).equals("filter")) {
+            return parseScreenFilter(t, false);
+        }
+        if ((head.equals("clear") || head.equals("reset") || head.equals("remove"))
+                && word(t, 1).equals("screen") && word(t, 2).equals("filter")) {
+            return parseScreenFilter(t, true);
+        }
+        if (head.equals("set") && word(t, 1).equals("driver") && word(t, 2).equals("of")) {
+            return parseSetDriverAction(t);
+        }
+        if ((head.equals("create") || head.equals("move") || head.equals("rotate") || head.equals("place") || head.equals("remove") || head.equals("delete"))
+                && word(t, 1).equals("structure")) {
+            return parseStructureAction(t, head.equals("delete") ? "remove" : head);
+        }
+        if (head.equals("attach") && (word(t, 1).equals("particle") || word(t, 1).equals("particles") || word(t, 1).equals("vfx") || word(t, 1).equals("fx"))) {
+            return parseCustomParticleAction(t, "attach");
+        }
+        if ((head.equals("stop") || head.equals("detach") || head.equals("remove"))
+                && (word(t, 1).equals("particle") || word(t, 1).equals("particles") || word(t, 1).equals("vfx") || word(t, 1).equals("fx"))) {
+            return parseCustomParticleAction(t, "stop");
+        }
+        if (head.equals("clear") && word(t, 1).equals("custom") && (word(t, 2).equals("particles") || word(t, 2).equals("particle") || word(t, 2).equals("vfx"))) {
+            return new com.scriptcraft.script.runtime.V144Actions.CustomParticleAction("clear", null, null, null, null, null, null, null);
         }
         if ((head.equals("show") || head.equals("hide"))
                 && (word(t, 1).equals("region") || word(t, 1).equals("regions"))
@@ -9353,104 +9423,6 @@ public final class ScriptParser {
             }
             ExprParser.Parsed layerVal = ExprParser.parse(t.subList(0, prepAt), 3);
             Target target = TargetParser.parseWhole(t, prepAt + 1, head + " skin layer \"...\" " + prep + " player");
-            return new Actions.PlayerSkinAction(head.equals("add") ? "add_layer" : "remove_layer",
-                    target, layerVal.expression(), null, null, null, null, null, null);
-        }
-
-        // clear/reset skin [layers|glow] [of <target>]  |  clear/reset cape [of <target>]
-        if (head.equals("reset") || head.equals("clear")) {
-            if (word(t, 1).equals("skin")) {
-                String sub = word(t, 2);
-                if (sub.equals("layers") || sub.equals("layer")) {
-                    Target target = t.size() <= 3 ? new Target.Self()
-                            : TargetParser.parseWhole(t, word(t, 3).equals("of") || word(t, 3).equals("for") || word(t, 3).equals("from") ? 4 : 3,
-                            "clear skin layers of player");
-                    return new Actions.PlayerSkinAction("clear_layers", target, null, null, null, null, null, null, null);
-                }
-                if (sub.equals("glow")) {
-                    Target target = t.size() <= 3 ? new Target.Self()
-                            : TargetParser.parseWhole(t, word(t, 3).equals("of") || word(t, 3).equals("for") || word(t, 3).equals("from") ? 4 : 3,
-                            "reset skin glow of player");
-                    return new Actions.PlayerSkinAction("reset_glow", target, null, null, null, null, null, null, null);
-                }
-                if (t.size() == 2) {
-                    return new Actions.PlayerSkinAction("reset", new Target.Self(), null, null, null, null, null, null, null);
-                }
-                if (sub.equals("of") || sub.equals("for") || sub.equals("from")) {
-                    String afterOf = word(t, 3);
-                    if (!afterOf.equals("screen") && !afterOf.equals("hud") && !afterOf.equals("npc")) {
-                        Target target = TargetParser.parseWhole(t, 3, "reset skin of player");
-                        return new Actions.PlayerSkinAction("reset", target, null, null, null, null, null, null, null);
-                    }
-                }
-            }
-            if (word(t, 1).equals("cape") || word(t, 1).equals("cloak")) {
-                Target target = t.size() <= 2 ? new Target.Self()
-                        : TargetParser.parseWhole(t, word(t, 2).equals("of") || word(t, 2).equals("for") || word(t, 2).equals("from") ? 3 : 2,
-                        "reset cape of player");
-                return new Actions.PlayerSkinAction("reset_cape", target, null, null, null, null, null, null, null);
-            }
-        }
-
-        // set skin [model|translucent|glow|fps] [of <target>] to <expr> ...
-        if (head.equals("set") && word(t, 1).equals("skin")) {
-            String w2 = word(t, 2);
-            if (w2.equals("model") || w2.equals("style")) {
-                return parseSkinSimpleSetter("model", t, 3);
-            }
-            if (w2.equals("translucent") || w2.equals("alpha")) {
-                return parseSkinSimpleSetter("translucent", t, 3);
-            }
-            if (w2.equals("glow")) {
-                return parseSkinSimpleSetter("glow", t, 3);
-            }
-            if (w2.equals("fps")) {
-                return parseSkinSimpleSetter("fps", t, 3);
-            }
-            if (w2.equals("to") && t.size() >= 4) {
-                return parsePlayerSkinValueAndModifiers(new Target.Self(), t, 3);
-            }
-            if ((w2.equals("of") || w2.equals("for")) && t.size() >= 5) {
-                String w3 = word(t, 3);
-                if (w3.equals("screen") || w3.equals("hud") || w3.equals("npc")) {
-                    return null;
-                }
-                int toAt = findKeywordOutsideExpr(t, 3, "to");
-                if (toAt > 3 && toAt + 1 < t.size()) {
-                    Target target = TargetParser.parseWhole(t.subList(0, toAt), 3, "set skin of player to \"Notch\"");
-                    return parsePlayerSkinValueAndModifiers(target, t, toAt + 1);
-                }
-            }
-        }
-
-        // set cape|cloak [of <target>] to <expr>
-        if (head.equals("set") && (word(t, 1).equals("cape") || word(t, 1).equals("cloak"))) {
-            return parseSkinSimpleSetter("cape", t, 2);
-        }
-
-        // Притяжательные формы: set <target>'s skin|cape|cloak to <expr>
-        if (head.equals("set")) {
-            TargetParser.Parsed poss = TargetParser.parsePossessive(t, 1);
-            if (poss != null) {
-                int p = poss.end();
-                String prop = word(t, p);
-                if (prop.equals("skin") && word(t, p + 1).equals("to") && p + 2 < t.size()) {
-                    return parsePlayerSkinValueAndModifiers(poss.target(), t, p + 2);
-                }
-                if ((prop.equals("cape") || prop.equals("cloak")) && word(t, p + 1).equals("to") && p + 2 < t.size()) {
-                    ExprParser.Parsed val = ExprParser.parse(t, p + 2);
-                    return new Actions.PlayerSkinAction("cape", poss.target(), val.expression(), null, null, null, null, null, null);
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private Action parseSkinSimpleSetter(String op, List<Token> t, int startIdx) throws ParseException {
-        Target target = new Target.Self();
-        int valStart;
-        if (word(t, startIdx).equals("to")) {
             valStart = startIdx + 1;
         } else if (word(t, startIdx).equals("of") || word(t, startIdx).equals("for")) {
             int toAt = findKeywordOutsideExpr(t, startIdx + 1, "to");
@@ -9609,11 +9581,38 @@ public final class ScriptParser {
     }
 
     private Action parseAttachProp(List<Token> t) throws ParseException {
+        if (t.size() < 4) {
+            throw new ParseException("нужно: attach prop \"drone\" to player  или  attach prop \"drone\" model \"gecko:shoulder_drone\" to body of player");
+        }
+        ExprParser.Parsed firstExpr = ExprParser.parseAtom(t, 2);
+        int idx = firstExpr.end();
+        // v1.4.4: короткая форма для define prop: attach prop "<id>" [as "<slot>"] to <target|npc "id">
+        if (word(t, idx).equals("as") || word(t, idx).equals("to")) {
+            Expression slotOv = null;
+            if (word(t, idx).equals("as")) {
+                ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
+                slotOv = sp.expression();
+                idx = sp.end();
+            }
+            if (word(t, idx).equals("to")) {
+                idx++;
+                EntityTarget entTar = null;
+                Expression npcTar = null;
+                if (word(t, idx).equals("npc") && idx + 1 < t.size()) {
+                    ExprParser.Parsed np = ExprParser.parseAtom(t, idx + 1);
+                    npcTar = np.expression();
+                } else {
+                    TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
+                    if (ep == null) throw new ParseException("ожидается player, сущность или npc \"id\" после 'to'");
+                    entTar = ep.target();
+                }
+                return new com.scriptcraft.script.runtime.V144Actions.AttachPropRefAction(firstExpr.expression(), slotOv, entTar, npcTar);
+            }
+        }
         if (t.size() < 6) {
             throw new ParseException("нужно: attach prop \"drone\" model \"gecko:shoulder_drone\" to body of player");
         }
-        ExprParser.Parsed slotExpr = ExprParser.parseAtom(t, 2);
-        int idx = slotExpr.end();
+        ExprParser.Parsed slotExpr = firstExpr;
         boolean itemMode = false;
         if (word(t, idx).equals("item")) {
             itemMode = true;
@@ -10865,17 +10864,42 @@ public final class ScriptParser {
             props.put(k, v);
         }
         try {
-            String displayName = props.getOrDefault("name", props.getOrDefault("title", id));
-            String world = props.getOrDefault("world", props.getOrDefault("dimension", "minecraft:overworld"));
-            String shape = RegionDefinition.normalizeShape(props.getOrDefault("shape", props.getOrDefault("type", "cuboid")));
+            boolean isGlobalId = RegionDefinition.GLOBAL_ID.equals(id);
+            String shape = isGlobalId ? RegionDefinition.GLOBAL
+                    : RegionDefinition.normalizeShape(props.getOrDefault("shape", props.getOrDefault("type", "cuboid")));
+            boolean isGlobal = isGlobalId || RegionDefinition.GLOBAL.equals(shape);
+            String displayName = props.getOrDefault("name", props.getOrDefault("title", isGlobal ? "Global" : id));
+            String world = props.getOrDefault("world", props.getOrDefault("dimension", isGlobal ? "any" : "minecraft:overworld"));
             double[] p1 = parseVec3Prop(props.getOrDefault("pos1", props.get("from")), 0, 60, 0);
             double[] p2 = parseVec3Prop(props.getOrDefault("pos2", props.get("to")), p1[0] + 10, p1[1] + 10, p1[2] + 10);
             double[] ctr = parseVec3Prop(props.get("center"), (p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5, (p1[2] + p2[2]) * 0.5);
             double radius = floatProp(props, "radius", 10f);
             double minY = props.containsKey("min_y") ? Double.parseDouble(props.get("min_y").strip()) : Math.min(p1[1], p2[1]);
             double maxY = props.containsKey("max_y") ? Double.parseDouble(props.get("max_y").strip()) : Math.max(p1[1], p2[1]);
-            int priority = (int) floatProp(props, "priority", 0f);
-            int color = props.containsKey("color") ? parseColor(props.get("color")) : 0xFF38BDF8;
+            int priority = (int) floatProp(props, "priority", isGlobal ? -1000f : 0f);
+            int color = props.containsKey("color") ? parseColor(props.get("color")) : (isGlobal ? 0xFF94A3B8 : 0xFF38BDF8);
+
+            // v1.4.4: Атмосфера и пост-обработка экрана
+            int fogColor = props.containsKey("fog_color") ? (parseSingleHexColor(props.get("fog_color"), 0) & 0x00FFFFFF) : 0;
+            float fogStart = floatProp(props, "fog_start", -1f);
+            float fogEnd = floatProp(props, "fog_end", -1f);
+            int skyColor = props.containsKey("sky_color") ? (parseSingleHexColor(props.get("sky_color"), 0) & 0x00FFFFFF) : 0;
+            float ambientLight = floatProp(props, "ambient_light", -1f);
+            int lightTint = props.containsKey("light_tint") ? (parseSingleHexColor(props.get("light_tint"), 0) & 0x00FFFFFF) : 0;
+            String weather = props.getOrDefault("weather", "inherit").strip().toLowerCase(Locale.ROOT);
+            long visTime = props.containsKey("time") ? Long.parseLong(props.get("time").strip())
+                    : (props.containsKey("visual_time") ? Long.parseLong(props.get("visual_time").strip()) : -1L);
+            float vignette = floatProp(props, "vignette", 0f);
+            int vignetteColor = props.containsKey("vignette_color") ? (parseSingleHexColor(props.get("vignette_color"), 0) & 0x00FFFFFF) : 0;
+            float blur = floatProp(props, "blur", 0f);
+            float grain = floatProp(props, "grain", 0f);
+            float glitch = floatProp(props, "glitch", 0f);
+            int colorTint = props.containsKey("color_tint") ? (parseSingleHexColor(props.get("color_tint"), 0) & 0x00FFFFFF) : 0;
+            float tintAlpha = floatProp(props, "tint_alpha", colorTint != 0 ? 0.25f : 0f);
+            float transSec = floatProp(props, "transition_time", floatProp(props, "transition", 1.5f));
+            RegionDefinition.Atmosphere atmosphere = new RegionDefinition.Atmosphere(
+                    fogColor, fogStart, fogEnd, skyColor, ambientLight, lightTint, weather, visTime,
+                    vignette, vignetteColor, blur, grain, glitch, colorTint, tintAlpha, transSec);
 
             Map<String, Boolean> flags = new LinkedHashMap<>();
             if (props.containsKey("build")) {
@@ -10886,14 +10910,16 @@ public final class ScriptParser {
             if (props.containsKey("invincible")) {
                 flags.put("damage", !parseBoolFlag(props.get("invincible")));
             }
+            Set<String> metaKeys = Set.of(
+                    "name", "title", "world", "dimension", "shape", "type", "pos1", "pos2", "from", "to",
+                    "center", "radius", "min_y", "max_y", "priority", "color", "build", "invincible",
+                    "bypass_permission", "bypass", "greeting", "farewell", "music",
+                    "fog_color", "fog_start", "fog_end", "sky_color", "ambient_light", "light_tint",
+                    "weather", "time", "visual_time", "vignette", "vignette_color", "blur", "grain",
+                    "glitch", "color_tint", "tint_alpha", "transition_time", "transition");
             for (var e : props.entrySet()) {
                 String k = e.getKey();
-                if (k.equals("name") || k.equals("title") || k.equals("world") || k.equals("dimension")
-                        || k.equals("shape") || k.equals("type") || k.equals("pos1") || k.equals("pos2")
-                        || k.equals("from") || k.equals("to") || k.equals("center") || k.equals("radius")
-                        || k.equals("min_y") || k.equals("max_y") || k.equals("priority") || k.equals("color")
-                        || k.equals("build") || k.equals("invincible") || k.equals("bypass_permission")
-                        || k.equals("bypass") || k.equals("greeting") || k.equals("farewell") || k.equals("music")) {
+                if (metaKeys.contains(k)) {
                     continue;
                 }
                 String norm = RegionDefinition.normalizeFlag(k);
@@ -10909,7 +10935,7 @@ public final class ScriptParser {
                     p1[0], RegionDefinition.CYLINDER.equals(shape) ? minY : p1[1], p1[2],
                     p2[0], RegionDefinition.CYLINDER.equals(shape) ? maxY : p2[1], p2[2],
                     ctr[0], ctr[1], ctr[2], radius,
-                    priority, color, flags, bypass, greeting, farewell, music));
+                    priority, color, flags, bypass, greeting, farewell, music, atmosphere));
         } catch (Exception e) {
             error(headerLine, "ошибка в define region '" + id + "': " + e.getMessage());
         }
@@ -10988,6 +11014,281 @@ public final class ScriptParser {
             }
         }
         loots.put(id, new LootTableDefinition(id, rollsMin, rollsMax, bonusRolls, entries));
+    }
+
+    // ── v1.4.4: define particle, define prop, screen filter, moving structures, multi-seat ──
+
+    private void parseDefineParticle(Line headerLine, String raw, List<Line> body) {
+        String id = raw.replace("\"", "").strip().toLowerCase(Locale.ROOT);
+        if (!id.contains(":")) id = currentNamespace + ":" + id;
+        if (!id.matches("[a-z0-9_.:-]{1,96}")) {
+            error(headerLine, "некорректный id частицы '" + raw + "'");
+            return;
+        }
+        Map<String, String> p = parseProperties(body);
+        try {
+            double[] vel = parseVec3Prop(p.getOrDefault("velocity", p.get("vel")), 0, 0.25, 0);
+            int c1 = p.containsKey("color_start") ? (parseSingleHexColor(p.get("color_start"), 0x38BDF8) & 0x00FFFFFF)
+                    : (p.containsKey("color") ? (parseSingleHexColor(p.get("color"), 0x38BDF8) & 0x00FFFFFF) : 0x38BDF8);
+            int c2 = p.containsKey("color_end") ? (parseSingleHexColor(p.get("color_end"), c1) & 0x00FFFFFF) : c1;
+            float a1 = floatProp(p, "alpha_start", floatProp(p, "alpha", 1.0f));
+            float a2 = floatProp(p, "alpha_end", 0.0f);
+            float s1 = floatProp(p, "size_start", floatProp(p, "size", 0.25f));
+            float s2 = floatProp(p, "size_end", 0.05f);
+            particles.put(id, new ParticleDefinition(
+                    id,
+                    p.getOrDefault("shape", "sphere"),
+                    p.getOrDefault("sprite", p.getOrDefault("texture", "")),
+                    (int) floatProp(p, "count", 16f),
+                    floatProp(p, "rate", 12f),
+                    floatProp(p, "lifetime", floatProp(p, "life", 1.2f)),
+                    floatProp(p, "radius", 0.5f),
+                    floatProp(p, "spread", 0.2f),
+                    c1, c2, a1, a2, s1, s2,
+                    (float) vel[0], (float) vel[1], (float) vel[2],
+                    floatProp(p, "gravity", 0.0f),
+                    floatProp(p, "drag", 0.96f),
+                    !p.containsKey("glow") || boolProp(p, "glow"),
+                    floatProp(p, "spin", 0f),
+                    p.getOrDefault("bone", p.getOrDefault("attach_bone", ""))));
+        } catch (Exception e) {
+            error(headerLine, "ошибка в define particle '" + id + "': " + e.getMessage());
+        }
+    }
+
+    private void parseDefineProp(Line headerLine, String raw, List<Line> body) {
+        String id = raw.replace("\"", "").strip().toLowerCase(Locale.ROOT);
+        if (!id.contains(":")) id = currentNamespace + ":" + id;
+        if (!id.matches("[a-z0-9_.:-]{1,96}")) {
+            error(headerLine, "некорректный id пропа '" + raw + "'");
+            return;
+        }
+        Map<String, String> p = parseProperties(body);
+        try {
+            boolean itemMode = p.containsKey("item") && !p.containsKey("model");
+            String modeRaw = p.getOrDefault("mode", "").strip().toLowerCase(Locale.ROOT);
+            if ("item".equals(modeRaw)) itemMode = true;
+            else if ("model".equals(modeRaw)) itemMode = false;
+            String ref = itemMode ? p.getOrDefault("item", p.getOrDefault("model", "minecraft:diamond_sword"))
+                    : p.getOrDefault("model", p.getOrDefault("item", ""));
+            double[] off = parseVec3Prop(p.get("offset"), 0, 0, 0);
+            double[] rot = parseVec3Prop(p.getOrDefault("rotation", p.get("rot")), 0, 0, 0);
+            props.put(id, new PropDefinition(
+                    id,
+                    p.getOrDefault("bone", "body"),
+                    itemMode,
+                    ref,
+                    p.getOrDefault("texture", ""),
+                    p.getOrDefault("animation", p.getOrDefault("anim", "")),
+                    (float) off[0], (float) off[1], (float) off[2],
+                    (float) rot[0], (float) rot[1], (float) rot[2],
+                    floatProp(p, "scale", 1.0f)));
+        } catch (Exception e) {
+            error(headerLine, "ошибка в define prop '" + id + "': " + e.getMessage());
+        }
+    }
+
+    private Action parseScreenFilter(List<Token> t, boolean clear) throws ParseException {
+        int idx = 3;
+        Target target = new Target.Self();
+        if (word(t, idx).equals("for") || word(t, idx).equals("of") || word(t, idx).equals("to")) {
+            TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+            if (tp == null) throw new ParseException("ожидается игрок после '" + word(t, idx) + "'");
+            target = tp.target();
+            idx = tp.end();
+        }
+        Expression fogCol = null, fogStart = null, fogEnd = null;
+        Expression vig = null, vigCol = null, blur = null, grain = null, glitch = null;
+        Expression tintCol = null, tintAlpha = null, trans = null;
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            if (kw.equals("over") || kw.equals("transition") || kw.equals("transition_time")) {
+                ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1);
+                trans = parseDurationSecondsExpr(t, idx + 1, p);
+                idx = afterDuration(t, idx + 1, p.end());
+            } else if (!clear) {
+                switch (kw) {
+                    case "fog_color", "fog" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); fogCol = p.expression(); idx = p.end(); }
+                    case "fog_start" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); fogStart = p.expression(); idx = p.end(); }
+                    case "fog_end" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); fogEnd = p.expression(); idx = p.end(); }
+                    case "vignette" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); vig = p.expression(); idx = p.end(); }
+                    case "vignette_color" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); vigCol = p.expression(); idx = p.end(); }
+                    case "blur" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); blur = p.expression(); idx = p.end(); }
+                    case "grain" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); grain = p.expression(); idx = p.end(); }
+                    case "glitch" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); glitch = p.expression(); idx = p.end(); }
+                    case "color_tint", "tint" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); tintCol = p.expression(); idx = p.end(); }
+                    case "tint_alpha" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); tintAlpha = p.expression(); idx = p.end(); }
+                    default -> throw new ParseException("неизвестный параметр screen filter: '" + t.get(idx).value() + "'");
+                }
+            } else {
+                throw new ParseException("неизвестный параметр clear screen filter: '" + t.get(idx).value() + "'");
+            }
+        }
+        return new com.scriptcraft.script.runtime.V144Actions.ScreenFilterAction(
+                target, clear, fogCol, fogStart, fogEnd, vig, vigCol, blur, grain, glitch, tintCol, tintAlpha, trans);
+    }
+
+    private static Expression parseDurationSecondsExpr(List<Token> t, int valIdx, ExprParser.Parsed p) {
+        String u = word(t, p.end());
+        if (u.startsWith("tick")) {
+            return new Expression.MathBinary(p.expression(), "/", new Expression.Literal(20.0));
+        }
+        if (u.equals("ms") || u.startsWith("millis")) {
+            return new Expression.MathBinary(p.expression(), "/", new Expression.Literal(1000.0));
+        }
+        return p.expression();
+    }
+
+    private static Expression parseDurationTicksExpr(List<Token> t, ExprParser.Parsed p) {
+        String u = word(t, p.end());
+        if (u.startsWith("sec") || u.equals("s")) {
+            return new Expression.MathBinary(p.expression(), "*", new Expression.Literal(20.0));
+        }
+        if (u.equals("ms") || u.startsWith("millis")) {
+            return new Expression.MathBinary(p.expression(), "/", new Expression.Literal(50.0));
+        }
+        return p.expression();
+    }
+
+    private static int afterDuration(List<Token> t, int valIdx, int end) {
+        String u = word(t, end);
+        if (u.startsWith("tick") || u.startsWith("sec") || u.equals("s") || u.equals("t") || u.equals("ms") || u.startsWith("millis")) {
+            return end + 1;
+        }
+        return end;
+    }
+
+    private Action parseStructureAction(List<Token> t, String mode) throws ParseException {
+        if (t.size() < 3) throw new ParseException("укажите id структуры: " + mode + " structure \"door\" ...");
+        ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
+        int idx = idP.end();
+        Expression p1 = null, p1x = null, p1y = null, p1z = null;
+        Expression p2 = null, p2x = null, p2y = null, p2z = null;
+        Expression anc = null, ax = null, ay = null, az = null;
+        Expression dur = null, angle = null;
+        String axis = "y", easing = "smooth";
+        boolean placeBack = mode.equals("place");
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            switch (kw) {
+                case "from", "to" -> {
+                    idx++;
+                    Expression[] c = new Expression[3];
+                    int next = readOptionalVec3OrAtom(t, idx, c);
+                    if (kw.equals("from") || mode.equals("move")) {
+                        if (c[1] != null) { p1x = c[0]; p1y = c[1]; p1z = c[2]; } else { p1 = c[0]; }
+                    } else {
+                        if (c[1] != null) { p2x = c[0]; p2y = c[1]; p2z = c[2]; } else { p2 = c[0]; }
+                    }
+                    idx = next;
+                }
+                case "anchor", "pivot" -> {
+                    idx++;
+                    Expression[] c = new Expression[3];
+                    idx = readOptionalVec3OrAtom(t, idx, c);
+                    if (c[1] != null) { ax = c[0]; ay = c[1]; az = c[2]; } else { anc = c[0]; }
+                }
+                case "by" -> {
+                    ExprParser.Parsed ap = ExprParser.parseAtom(t, idx + 1);
+                    angle = ap.expression();
+                    idx = ap.end();
+                }
+                case "around", "axis" -> {
+                    axis = word(t, idx + 1);
+                    idx += 2;
+                }
+                case "over", "in", "duration" -> {
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    dur = parseDurationTicksExpr(t, dp);
+                    idx = afterDuration(t, idx + 1, dp.end());
+                }
+                case "easing", "ease" -> {
+                    easing = word(t, idx + 1);
+                    idx += 2;
+                }
+                case "place", "restore" -> {
+                    placeBack = true;
+                    idx++;
+                }
+                default -> throw new ParseException("неизвестный параметр structure: '" + t.get(idx).value() + "'");
+            }
+        }
+        return new com.scriptcraft.script.runtime.V144Actions.StructureAction(
+                mode, idP.expression(), p1, p1x, p1y, p1z, p2, p2x, p2y, p2z,
+                anc, ax, ay, az, dur, angle, axis, easing, placeBack);
+    }
+
+    private static int readOptionalVec3OrAtom(List<Token> t, int idx, Expression[] out) throws ParseException {
+        if (idx + 2 < t.size() && looksLikeCoord(t.get(idx)) && looksLikeCoord(t.get(idx + 1)) && looksLikeCoord(t.get(idx + 2))) {
+            out[0] = new Expression.Text(t.get(idx).value());
+            out[1] = new Expression.Text(t.get(idx + 1).value());
+            out[2] = new Expression.Text(t.get(idx + 2).value());
+            return idx + 3;
+        }
+        ExprParser.Parsed p = ExprParser.parseAtom(t, idx);
+        out[0] = p.expression();
+        return p.end();
+    }
+
+    private static boolean looksLikeCoord(Token tok) {
+        if (tok.quoted()) return false;
+        String v = tok.value().strip();
+        if (v.endsWith(",")) v = v.substring(0, v.length() - 1).strip();
+        return v.startsWith("~") || NUMBER.matcher(v).matches();
+    }
+
+    private Action parseCustomParticleAction(List<Token> t, String verb) throws ParseException {
+        ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
+        int idx = idP.end();
+        if (word(t, idx).equals("to") || word(t, idx).equals("on") || word(t, idx).equals("from") || word(t, idx).equals("at")) {
+            idx++;
+        }
+        EntityTarget entTar = null;
+        Expression locExpr = null, bx = null, by = null, bz = null, boneExpr = null;
+        if (idx < t.size()) {
+            String w = word(t, idx);
+            if (looksLikeCoord(t.get(idx)) && idx + 2 < t.size() && looksLikeCoord(t.get(idx + 1)) && looksLikeCoord(t.get(idx + 2))) {
+                bx = new Expression.Text(t.get(idx).value());
+                by = new Expression.Text(t.get(idx + 1).value());
+                bz = new Expression.Text(t.get(idx + 2).value());
+                idx += 3;
+            } else {
+                TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
+                if (ep != null) {
+                    entTar = ep.target();
+                    idx = ep.end();
+                } else {
+                    ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+                    locExpr = lp.expression();
+                    idx = lp.end();
+                }
+            }
+        }
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            if (kw.equals("bone") && idx + 1 < t.size()) {
+                ExprParser.Parsed bp = ExprParser.parseAtom(t, idx + 1);
+                boneExpr = bp.expression();
+                idx = bp.end();
+            } else {
+                throw new ParseException("неизвестный параметр particle: '" + t.get(idx).value() + "'");
+            }
+        }
+        String mode = "attach".equals(verb)
+                ? (entTar != null ? "attach_entity" : "attach_block")
+                : (entTar != null ? "detach_entity" : "detach_block");
+        return new com.scriptcraft.script.runtime.V144Actions.CustomParticleAction(mode, idP.expression(), entTar, locExpr, bx, by, bz, boneExpr);
+    }
+
+    private Action parseSetDriverAction(List<Token> t) throws ParseException {
+        TargetParser.ParsedEntity veh = TargetParser.parseEntity(t, 3);
+        if (veh == null) throw new ParseException("нужно: set driver of <транспорт> to <игрок>");
+        int idx = veh.end();
+        if (!word(t, idx).equals("to")) throw new ParseException("ожидается 'to' в set driver of <транспорт> to <игрок>");
+        TargetParser.ParsedEntity rider = TargetParser.parseEntity(t, idx + 1);
+        if (rider == null) throw new ParseException("ожидается игрок/сущность после 'to'");
+        return new Effects.MountAction("set_driver", rider.target(), veh.target(), false, null, null, null, null, null,
+                null, null, null, null, null, false, null);
     }
 
     private static int[] parseIntRange(String raw, int defMin, int defMax) {
@@ -11533,7 +11834,16 @@ public final class ScriptParser {
             return parseRaycastAction(t);
         }
 
-        // 3. Посадка (ride/mount/sit), высадка (dismount/eject) и вождение (drive vehicle)
+        // 3. Посадка (ride/mount/sit/seat), высадка (dismount/eject) и вождение (drive vehicle)
+        if (head.equals("dismount") && w1.equals("seat") && t.size() >= 4) {
+            ExprParser.Parsed sp = ExprParser.parseAtom(t, 2);
+            int idx = sp.end();
+            if (word(t, idx).equals("from") || word(t, idx).equals("of")) idx++;
+            TargetParser.ParsedEntity veh = TargetParser.parseEntity(t, idx);
+            if (veh == null) throw new ParseException("нужно: dismount seat <номер|имя> from <транспорт>");
+            return new Effects.MountAction("dismount_seat", veh.target(), veh.target(), false, null, null, null, null, null,
+                    null, null, null, null, null, false, sp.expression());
+        }
         if (head.equals("dismount") && t.size() >= 2) {
             TargetParser.ParsedEntity ent = TargetParser.parseEntity(t, 1);
             if (ent == null || ent.end() != t.size()) {
@@ -11554,15 +11864,15 @@ public final class ScriptParser {
             TargetParser.ParsedEntity rider = TargetParser.parseEntity(t, 1);
             if (rider != null && (word(t, rider.end()).equals("ride") || word(t, rider.end()).equals("sit") || word(t, rider.end()).equals("mount"))) {
                 int at = rider.end() + 1;
-                if (word(t, at).equals("on")) at++;
+                if (word(t, at).equals("on") || word(t, at).equals("in")) at++;
                 return parseMountTarget(rider.target(), t, at, false);
             }
         }
-        if ((head.equals("mount") || head.equals("sit")) && t.size() >= 2) {
+        if ((head.equals("mount") || head.equals("sit") || head.equals("seat")) && t.size() >= 2) {
             TargetParser.ParsedEntity rider = TargetParser.parseEntity(t, 1);
             if (rider != null) {
                 String nextW = word(t, rider.end());
-                if (nextW.equals("on") || nextW.equals("at")) {
+                if (nextW.equals("on") || nextW.equals("in") || nextW.equals("at")) {
                     return parseMountTarget(rider.target(), t, rider.end() + 1, head.equals("sit") && nextW.equals("at"));
                 }
                 if (head.equals("sit") && (rider.end() == t.size()
@@ -12112,7 +12422,7 @@ public final class ScriptParser {
 
     private Action parseMountTarget(EntityTarget rider, List<Token> t, int idx, boolean forceBlockAt) throws ParseException {
         Set<String> mOpts = Set.of("offset", "y_offset", "seat_y", "with", "facing", "face", "yaw", "pitch",
-                "lock_rotation", "lock-rotation", "fixed_yaw", "fixed-yaw");
+                "lock_rotation", "lock-rotation", "fixed_yaw", "fixed-yaw", "at", "seat", "as");
         boolean onBlock = false;
         BlockLocSpec bSpec = null;
         EntityTarget veh = null;
@@ -12154,10 +12464,23 @@ public final class ScriptParser {
         EntityTarget facingEntity = null;
         Expression facingExpr = null;
         Expression pitchExpr = null;
+        Expression seatExpr = null;
         boolean lockRotation = false;
         while (idx < t.size()) {
             String kw = word(t, idx);
             if (kw.equals("with")) { idx++; continue; }
+            if (kw.equals("at") && word(t, idx + 1).equals("seat")) {
+                ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 2);
+                seatExpr = sp.expression();
+                idx = sp.end();
+                continue;
+            }
+            if (kw.equals("seat") || kw.equals("as")) {
+                ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
+                seatExpr = sp.expression();
+                idx = sp.end();
+                continue;
+            }
             if (kw.equals("offset") || kw.equals("y_offset") || kw.equals("seat_y")) {
                 ExprParser.Parsed op = ExprParser.parseAtom(t, idx + 1);
                 offY = op.expression();
@@ -12244,10 +12567,10 @@ public final class ScriptParser {
                     bSpec == null ? null : bSpec.y,
                     bSpec == null ? null : bSpec.z,
                     bSpec == null ? null : bSpec.place,
-                    offY, facingMode, facingEntity, facingExpr, pitchExpr, lockRotation);
+                    offY, facingMode, facingEntity, facingExpr, pitchExpr, lockRotation, seatExpr);
         }
         return new Effects.MountAction("mount", rider, veh, false, null, null, null, null, null,
-                offY, facingMode, facingEntity, facingExpr, pitchExpr, lockRotation);
+                offY, facingMode, facingEntity, facingExpr, pitchExpr, lockRotation, seatExpr);
     }
 
     private Action parseSetScaleOrHitbox(String mode, List<Token> t, int targetStart) throws ParseException {

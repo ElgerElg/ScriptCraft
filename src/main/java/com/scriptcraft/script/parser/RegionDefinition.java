@@ -25,11 +25,62 @@ public record RegionDefinition(
         String bypassPermission,
         String greeting,
         String farewell,
-        String music
+        String music,
+        Atmosphere atmosphere
 ) {
+    /**
+     * Атмосфера и экранные эффекты пост-обработки региона (v1.4.4):
+     * плавно интерполируются на клиенте при входе/выходе игрока.
+     */
+    public record Atmosphere(
+            int fogColor,       // 0xRRGGBB, 0 = наследовать
+            float fogStart,     // -1 = наследовать
+            float fogEnd,       // -1 = наследовать
+            int skyColor,       // 0xRRGGBB, 0 = наследовать
+            float ambientLight, // -1 = наследовать, 0..1
+            int lightTint,      // 0xRRGGBB, 0 = наследовать
+            String weather,     // inherit | clear | rain | storm | snow | ash
+            long visualTime,    // -1 = наследовать, 0..24000
+            float vignette,     // 0..1
+            int vignetteColor,  // 0xRRGGBB
+            float blur,         // 0..1
+            float grain,        // 0..1
+            float glitch,       // 0..1
+            int colorTint,      // 0xRRGGBB
+            float tintAlpha,    // 0..1
+            float transitionSec // плавность перехода (сек.)
+    ) {
+        public static final Atmosphere NONE = new Atmosphere(
+                0, -1f, -1f, 0, -1f, 0, "inherit", -1L,
+                0f, 0x000000, 0f, 0f, 0f, 0, 0f, 1.5f);
+
+        public boolean isEmpty() {
+            return fogColor == 0 && fogStart < 0f && fogEnd < 0f && skyColor == 0
+                    && ambientLight < 0f && lightTint == 0 && "inherit".equals(weather)
+                    && visualTime < 0L && vignette <= 0.001f && blur <= 0.001f
+                    && grain <= 0.001f && glitch <= 0.001f && tintAlpha <= 0.001f;
+        }
+    }
+
     public static final String CUBOID = "cuboid";
     public static final String SPHERE = "sphere";
     public static final String CYLINDER = "cylinder";
+    public static final String GLOBAL = "global";
+    public static final String GLOBAL_ID = "__global__";
+
+    public RegionDefinition(
+            String id, String displayName, String world, String shape,
+            double minX, double minY, double minZ,
+            double maxX, double maxY, double maxZ,
+            double centerX, double centerY, double centerZ,
+            double radius, int priority, int color,
+            Map<String, Boolean> flags,
+            String bypassPermission, String greeting, String farewell, String music
+    ) {
+        this(id, displayName, world, shape, minX, minY, minZ, maxX, maxY, maxZ,
+                centerX, centerY, centerZ, radius, priority, color, flags,
+                bypassPermission, greeting, farewell, music, Atmosphere.NONE);
+    }
 
     public static final String[] ALL_FLAGS = {
             "pvp", "break", "place", "interact", "damage", "fall_damage",
@@ -40,12 +91,19 @@ public record RegionDefinition(
         id = id == null ? "" : id.strip().toLowerCase(Locale.ROOT);
         displayName = displayName == null ? id : displayName;
         world = (world == null || world.isBlank()) ? "minecraft:overworld" : world.strip().toLowerCase(Locale.ROOT);
-        shape = normalizeShape(shape);
-        if (minX > maxX) { double t = minX; minX = maxX; maxX = t; }
-        if (minY > maxY) { double t = minY; minY = maxY; maxY = t; }
-        if (minZ > maxZ) { double t = minZ; minZ = maxZ; maxZ = t; }
+        shape = GLOBAL_ID.equals(id) ? GLOBAL : normalizeShape(shape);
+        if (GLOBAL.equals(shape)) {
+            minX = -3.0E7; maxX = 3.0E7;
+            minY = -2048.0; maxY = 2048.0;
+            minZ = -3.0E7; maxZ = 3.0E7;
+            centerX = 0; centerY = 64; centerZ = 0;
+        } else if (minX > maxX) { double t = minX; minX = maxX; maxX = t; }
+        if (!GLOBAL.equals(shape) && minY > maxY) { double t = minY; minY = maxY; maxY = t; }
+        if (!GLOBAL.equals(shape) && minZ > maxZ) { double t = minZ; minZ = maxZ; maxZ = t; }
         radius = Math.max(0.5, radius);
-        if (CUBOID.equals(shape)) {
+        if (GLOBAL.equals(shape)) {
+            // безразмерный глобальный регион мира
+        } else if (CUBOID.equals(shape)) {
             centerX = (minX + maxX) * 0.5;
             centerY = (minY + maxY) * 0.5;
             centerZ = (minZ + maxZ) * 0.5;
@@ -71,11 +129,17 @@ public record RegionDefinition(
         greeting = greeting == null ? "" : greeting;
         farewell = farewell == null ? "" : farewell;
         music = music == null ? "" : music.strip();
+        atmosphere = atmosphere == null ? Atmosphere.NONE : atmosphere;
+    }
+
+    public boolean isGlobal() {
+        return GLOBAL.equals(shape) || GLOBAL_ID.equals(id);
     }
 
     public static String normalizeShape(String raw) {
         if (raw == null) return CUBOID;
         return switch (raw.strip().toLowerCase(Locale.ROOT)) {
+            case "global", "world", "all", "__global__" -> GLOBAL;
             case "sphere", "ball", "radius" -> SPHERE;
             case "cylinder", "cyl", "column" -> CYLINDER;
             default -> CUBOID;
@@ -103,6 +167,9 @@ public record RegionDefinition(
 
     /** Точная проверка попадания мировой точки (x, y, z) в границы региона. */
     public boolean contains(double x, double y, double z) {
+        if (isGlobal()) {
+            return true;
+        }
         if (x < minX || x > maxX + 1.0 || y < minY || y > maxY + 1.0 || z < minZ || z > maxZ + 1.0) {
             return false;
         }

@@ -102,6 +102,7 @@ public final class ServerEvents {
             com.scriptcraft.script.runtime.EntityScaleManager.onLogin(player);
             com.scriptcraft.world.DynamicWorldManager.onLogin(player);
             com.scriptcraft.world.RegionManager.onLogin(player);
+            com.scriptcraft.world.MovingStructureManager.onLogin(player);
             // HUD, созданный до выхода игрока, отправляется заново (клиент при отключении его стёр).
             // Если скрипт "on join" создаст тот же HUD ещё раз, повторной отправки не будет — сервер сравнит.
             HudManager.onLogin(player);
@@ -220,6 +221,7 @@ public final class ServerEvents {
         com.scriptcraft.script.runtime.VehicleManager.onServerStopped();
         com.scriptcraft.world.DynamicRecipeManager.onServerStopped();
         com.scriptcraft.world.RegionManager.onServerStopped();
+        com.scriptcraft.world.MovingStructureManager.onServerStopped();
         com.scriptcraft.world.LootTableManager.clear();
         com.scriptcraft.skin.SkinManager.onServerStopped();
         ResourceSync.onServerStopped();
@@ -265,6 +267,7 @@ public final class ServerEvents {
             com.scriptcraft.script.runtime.VehicleManager.tickCleanup(event.getServer());
             com.scriptcraft.script.runtime.AnimationStateTracker.tick(event.getServer());
             com.scriptcraft.world.RegionManager.tick(event.getServer());
+            com.scriptcraft.world.MovingStructureManager.tick(event.getServer());
         }
     }
 

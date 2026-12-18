@@ -1990,6 +1990,37 @@ public final class Effects {
         @Override
         public void execute(ExecutionContext ctx) {
             String rawPart = Expression.toText(particleId.evaluate(ctx)).strip();
+            // v1.4.4: если id объявлен через define particle — шлём кастомный VFX-пакет
+            if (com.scriptcraft.script.ScriptLoader.getProgram().particle(rawPart) != null) {
+                Integer cntOv = count == null ? null : (int) Math.round(number(count, ctx));
+                double vdx = 0.0, vdy = 0.0, vdz = 0.0;
+                if (offsetVec != null) {
+                    double[] v = ScriptLocation.decodeVec(offsetVec.evaluate(ctx));
+                    if (v != null && v.length >= 3) { vdx = v[0]; vdy = v[1]; vdz = v[2]; }
+                }
+                if (x != null && y != null && z != null) {
+                    ServerPlayer ref = ctx.player();
+                    double px = evalCoord(x, ctx, ref != null ? ref.getX() : 0.0) + vdx;
+                    double py = evalCoord(y, ctx, ref != null ? ref.getY() : 0.0) + vdy;
+                    double pz = evalCoord(z, ctx, ref != null ? ref.getZ() : 0.0) + vdz;
+                    V144Actions.trySpawnCustomParticle(ctx, rawPart, levelOf(ctx), px, py, pz, cntOv);
+                    return;
+                }
+                if (place != null) {
+                    ScriptLocation loc = Places.require(place, ctx);
+                    V144Actions.trySpawnCustomParticle(ctx, rawPart, Places.level(ctx.server(), loc), loc.x() + vdx, loc.y() + vdy, loc.z() + vdz, cntOv);
+                    return;
+                }
+                if (entityTarget != null) {
+                    for (Entity ent : entityTarget.resolve(ctx)) {
+                        if (ent.level() instanceof ServerLevel sLevel) {
+                            double yOff = offsetVec != null ? 0.0 : Math.max(0.2, ent.getBbHeight() * 0.55);
+                            V144Actions.trySpawnCustomParticle(ctx, rawPart, sLevel, ent.getX() + vdx, ent.getY() + yOff + vdy, ent.getZ() + vdz, cntOv);
+                        }
+                    }
+                    return;
+                }
+            }
             float dustScale = scale == null ? 1.0f : (float) Math.max(0.05, Math.min(4.0, number(scale, ctx)));
             String extra = extraParam == null ? null : ctx.format(extraParam).strip();
             ParticleOptions opts = resolveParticle(rawPart, hexColor == null ? null : ctx.format(hexColor), dustScale, extra);
@@ -4253,14 +4284,26 @@ public final class Effects {
             @Nullable EntityTarget facingEntity,
             @Nullable Expression facingExpr,
             @Nullable Expression pitchExpr,
-            boolean lockRotation
+            boolean lockRotation,
+            @Nullable Expression seatExpr
     ) implements Action {
+        public MountAction(String mode, EntityTarget riders, @Nullable EntityTarget vehicleTarget,
+                           boolean seatOnBlock, @Nullable SetBlock.Mode blockMode,
+                           @Nullable Expression bx, @Nullable Expression by, @Nullable Expression bz,
+                           @Nullable Expression bPlace, @Nullable Expression offsetYExpr,
+                           @Nullable String facingMode, @Nullable EntityTarget facingEntity,
+                           @Nullable Expression facingExpr, @Nullable Expression pitchExpr,
+                           boolean lockRotation) {
+            this(mode, riders, vehicleTarget, seatOnBlock, blockMode, bx, by, bz, bPlace, offsetYExpr,
+                    facingMode, facingEntity, facingExpr, pitchExpr, lockRotation, null);
+        }
+
         public MountAction(String mode, EntityTarget riders, @Nullable EntityTarget vehicleTarget,
                            boolean seatOnBlock, @Nullable SetBlock.Mode blockMode,
                            @Nullable Expression bx, @Nullable Expression by, @Nullable Expression bz,
                            @Nullable Expression bPlace, @Nullable Expression offsetYExpr) {
             this(mode, riders, vehicleTarget, seatOnBlock, blockMode, bx, by, bz, bPlace, offsetYExpr,
-                    null, null, null, null, false);
+                    null, null, null, null, false, null);
         }
 
         private static @Nullable Float parseDirectionYaw(String raw) {
@@ -4350,8 +4393,18 @@ public final class Effects {
             if (vehicleTarget != null) {
                 Entity veh = vehicleTarget.first(ctx);
                 if (veh == null) return;
+                String seatSpec = seatExpr == null ? null : Expression.toText(seatExpr.evaluate(ctx));
+                if ("dismount_seat".equals(mode) && seatSpec != null) {
+                    VehicleManager.dismountSeat(veh, seatSpec);
+                    return;
+                }
+                if ("set_driver".equals(mode)) {
+                    Entity drv = riders.first(ctx);
+                    if (drv != null) VehicleManager.setDriver(veh, drv);
+                    return;
+                }
                 for (Entity r : riders.resolve(ctx)) {
-                    VehicleManager.mountEntity(r, veh, customOff);
+                    VehicleManager.mountEntityInSeat(r, veh, seatSpec, customOff);
                 }
             }
         }

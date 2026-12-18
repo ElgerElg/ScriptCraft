@@ -575,6 +575,7 @@ public final class Bindings {
             buf.writeInt(d.lightColor());
             buf.writeFloat(d.lightRadius());
             buf.writeFloat(d.lightIntensity());
+            buf.writeBoolean(d.hitboxOnAnimate());
         }
 
         private static BlockDefinition readBlock(FriendlyByteBuf buf) {
@@ -614,6 +615,7 @@ public final class Bindings {
             int lightColor = buf.readInt();
             float lightRadius = buf.readFloat();
             float lightIntensity = buf.readFloat();
+            boolean hitboxOnAnimate = buf.readBoolean();
             return new BlockDefinition(id, name, hardness, resistance, sound, light, requiresTool,
                     facing == null ? BlockDefinition.FACING_NONE : facing,
                     render == null ? BlockDefinition.RENDER_SOLID : render, full,
@@ -622,7 +624,7 @@ public final class Bindings {
                     lore, glow,
                     shape == null ? BlockDefinition.SHAPE_CUBE : shape,
                     redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll,
-                    0, null, lightColor, lightRadius, lightIntensity);
+                    0, null, lightColor, lightRadius, lightIntensity, hitboxOnAnimate);
         }
 
         private static void writeItem(FriendlyByteBuf buf, ItemDefinition d) {
@@ -721,6 +723,16 @@ public final class Bindings {
                 buf.writeUtf(bone);
                 buf.writeUtf(part);
             });
+            buf.writeFloat(d.mountY());
+            buf.writeUtf(EntityDefinition.encodeSeats(d.seats()));
+            buf.writeUtf(d.vehicleType() == null ? EntityDefinition.VEHICLE_CAR : d.vehicleType());
+            buf.writeFloat(d.maxSpeed());
+            buf.writeFloat(d.reverseSpeed());
+            buf.writeFloat(d.acceleration());
+            buf.writeFloat(d.braking());
+            buf.writeFloat(d.turnSpeed());
+            buf.writeFloat(d.stepHeight());
+            buf.writeBoolean(d.waterFloat());
         }
 
         private static EntityDefinition readEntity(FriendlyByteBuf buf) {
@@ -753,9 +765,20 @@ public final class Bindings {
             for (int k = 0; k < pbCount; k++) {
                 pb.put(buf.readUtf(MAX_TEXT), buf.readUtf(MAX_TEXT));
             }
+            float mountY = buf.readFloat();
+            List<EntityDefinition.SeatDef> seats = EntityDefinition.decodeSeats(buf.readUtf(MAX_TEXT));
+            String vehType = EntityDefinition.normalizeVehicleType(buf.readUtf(MAX_TEXT));
+            float maxSpeed = buf.readFloat();
+            float revSpeed = buf.readFloat();
+            float accel = buf.readFloat();
+            float braking = buf.readFloat();
+            float turnSpeed = buf.readFloat();
+            float stepHeight = buf.readFloat();
+            boolean waterFloat = buf.readBoolean();
             return new EntityDefinition(id, name, ai, model, tex, anim, idle, walk, attack, death, spawn,
                     health, speed, damage, attackRange, followRange, width, height, scale,
-                    glow, nametag, pushable, invuln, gravity, pb);
+                    glow, nametag, pushable, invuln, gravity, pb, mountY, seats, vehType,
+                    maxSpeed, revSpeed, accel, braking, turnSpeed, stepHeight, waterFloat);
         }
 
         private static int checkCount(int n, int max) {

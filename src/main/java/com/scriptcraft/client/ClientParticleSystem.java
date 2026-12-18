@@ -1,0 +1,306 @@
+package com.scriptcraft.client;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import com.scriptcraft.network.ParticlePacket;
+import com.scriptcraft.script.parser.ParticleDefinition;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Клиентский движок кастомных VFX-частиц и эмиттеров ({@code define particle}, v1.4.4):
+ * - billboard-квады, обращённые к камере, с произвольной PNG-текстурой или мягким свечением;
+ * - плавные градиенты цвета, прозрачности и размера по времени жизни;
+ * - формы спавна: {@code point / sphere / ring / helix / beam / cone / box / burst};
+ * - привязка эмиттеров к сущностям, игрокам и блокам.
+ */
+@OnlyIn(Dist.CLIENT)
+public final class ClientParticleSystem {
+    private static final class LiveParticle {
+        final String dimension;
+        double x, y, z;
+        float vx, vy, vz;
+        float age, maxAge;
+        final ParticleDefinition def;
+        float rotDeg;
+        final float seed;
+
+        LiveParticle(String dim, double x, double y, double z, float vx, float vy, float vz, ParticleDefinition def, float seed) {
+            this.dimension = dim;
+            this.x = x; this.y = y; this.z = z;
+            this.vx = vx; this.vy = vy; this.vz = vz;
+            this.maxAge = Math.max(0.05f, def.lifetime());
+            this.def = def;
+            this.seed = seed;
+        }
+    }
+
+    private static final class AttachedEmitter {
+        final String key;
+        final String dimension;
+        final @Nullable UUID entityUuid;
+        final double bx, by, bz;
+        final ParticleDefinition def;
+        float accum;
+
+        AttachedEmitter(String key, String dim, @Nullable UUID uuid, double bx, double by, double bz, ParticleDefinition def) {
+            this.key = key;
+            this.dimension = dim;
+            this.entityUuid = uuid;
+            this.bx = bx; this.by = by; this.bz = bz;
+            this.def = def;
+        }
+    }
+
+    private static final int MAX_PARTICLES = 1800;
+    private static final ResourceLocation DEFAULT_TEX = new ResourceLocation("minecraft", "textures/particle/glow.png");
+    private static final List<LiveParticle> LIVE = new ArrayList<>();
+    private static final Map<String, AttachedEmitter> EMITTERS = new ConcurrentHashMap<>();
+    private static final Random RNG = new Random();
+    private static long lastNs = System.nanoTime();
+    private static float phaseSec = 0f;
+
+    private ClientParticleSystem() {
+    }
+
+    public static void reset() {
+        synchronized (LIVE) {
+            LIVE.clear();
+        }
+        EMITTERS.clear();
+    }
+
+    public static void onPacket(ParticlePacket p) {
+        if (p == null) return;
+        switch (p.action()) {
+            case ParticlePacket.CLEAR -> reset();
+            case ParticlePacket.BURST -> {
+                if (p.def() != null) spawnBurst(p.dimension(), p.x(), p.y(), p.z(), p.overrideCount() > 0 ? p.overrideCount() : p.def().count(), p.def());
+            }
+            case ParticlePacket.ATTACH_ENTITY -> {
+                if (p.def() != null && p.hasUuid()) {
+                    String key = "e:" + p.targetUuid() + ":" + p.id();
+                    EMITTERS.put(key, new AttachedEmitter(key, p.dimension(), p.targetUuid(), 0, 0, 0, p.def()));
+                }
+            }
+            case ParticlePacket.DETACH_ENTITY -> EMITTERS.remove("e:" + p.targetUuid() + ":" + p.id());
+            case ParticlePacket.ATTACH_BLOCK -> {
+                if (p.def() != null) {
+                    String key = "b:" + Math.floor(p.x()) + "," + Math.floor(p.y()) + "," + Math.floor(p.z()) + ":" + p.id();
+                    EMITTERS.put(key, new AttachedEmitter(key, p.dimension(), null, p.x(), p.y(), p.z(), p.def()));
+                }
+            }
+            case ParticlePacket.DETACH_BLOCK -> {
+                String key = "b:" + Math.floor(p.x()) + "," + Math.floor(p.y()) + "," + Math.floor(p.z()) + ":" + p.id();
+                EMITTERS.remove(key);
+            }
+            default -> {
+            }
+        }
+    }
+
+    public static void spawnBurst(String dim, double cx, double cy, double cz, int count, ParticleDefinition def) {
+        synchronized (LIVE) {
+            int n = Math.max(1, Math.min(256, count));
+            for (int i = 0; i < n; i++) {
+                if (LIVE.size() >= MAX_PARTICLES) LIVE.remove(0);
+                LIVE.add(createSingle(dim, cx, cy, cz, def, i, n));
+            }
+        }
+    }
+
+    private static LiveParticle createSingle(String dim, double cx, double cy, double cz, ParticleDefinition def, int idx, int total) {
+        float r = def.radius();
+        double ox = 0, oy = 0, oz = 0;
+        float vx = def.velX(), vy = def.velY(), vz = def.velZ();
+        switch (def.shape()) {
+            case "ring" -> {
+                double a = (idx / (double) Math.max(1, total)) * Math.PI * 2.0 + phaseSec;
+                ox = Math.cos(a) * r;
+                oz = Math.sin(a) * r;
+            }
+            case "helix" -> {
+                double a = phaseSec * 5.0 + idx * 0.65;
+                ox = Math.cos(a) * r;
+                oz = Math.sin(a) * r;
+                oy = (idx / (double) Math.max(1, total)) * Math.max(0.5f, r * 1.6f);
+            }
+            case "beam" -> oy = RNG.nextDouble() * Math.max(1.0f, r * 3.0f);
+            case "box" -> {
+                ox = (RNG.nextDouble() - 0.5) * 2.0 * r;
+                oy = (RNG.nextDouble() - 0.5) * 2.0 * r;
+                oz = (RNG.nextDouble() - 0.5) * 2.0 * r;
+            }
+            case "cone" -> {
+                double a = RNG.nextDouble() * Math.PI * 2.0;
+                double sp = RNG.nextDouble() * def.spread();
+                vx += (float) (Math.cos(a) * sp);
+                vz += (float) (Math.sin(a) * sp);
+                vy += Math.abs(def.velY()) < 0.01f ? 0.5f : 0f;
+            }
+            case "burst" -> {
+                double theta = RNG.nextDouble() * Math.PI * 2.0;
+                double phi = Math.acos(2.0 * RNG.nextDouble() - 1.0);
+                float spd = Math.max(0.25f, def.spread() + 0.3f);
+                vx += (float) (Math.sin(phi) * Math.cos(theta) * spd);
+                vy += (float) (Math.cos(phi) * spd);
+                vz += (float) (Math.sin(phi) * Math.sin(theta) * spd);
+            }
+            case "point" -> {
+            }
+            default -> { // sphere
+                double theta = RNG.nextDouble() * Math.PI * 2.0;
+                double phi = Math.acos(2.0 * RNG.nextDouble() - 1.0);
+                double rad = r * Math.cbrt(RNG.nextDouble());
+                ox = Math.sin(phi) * Math.cos(theta) * rad;
+                oy = Math.cos(phi) * rad;
+                oz = Math.sin(phi) * Math.sin(theta) * rad;
+            }
+        }
+        if (def.spread() > 0f && !"cone".equals(def.shape()) && !"burst".equals(def.shape())) {
+            vx += (RNG.nextFloat() - 0.5f) * 2f * def.spread();
+            vy += (RNG.nextFloat() - 0.5f) * 2f * def.spread();
+            vz += (RNG.nextFloat() - 0.5f) * 2f * def.spread();
+        }
+        return new LiveParticle(dim, cx + ox, cy + oy, cz + oz, vx, vy, vz, def, RNG.nextFloat());
+    }
+
+    public static void renderWorld(PoseStack pose, Camera camera) {
+        long now = System.nanoTime();
+        float dt = Mth.clamp((now - lastNs) * 1e-9f, 0.001f, 0.08f);
+        lastNs = now;
+        phaseSec += dt;
+
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null) return;
+        String curDim = mc.level.dimension().location().toString();
+
+        // 1. Тикаем непрерывные привязанные эмиттеры
+        if (!EMITTERS.isEmpty()) {
+            for (AttachedEmitter em : EMITTERS.values()) {
+                float rate = em.def.rate() > 0f ? em.def.rate() : 10f;
+                em.accum += dt * rate;
+                int spawnN = Math.min(8, (int) em.accum);
+                if (spawnN <= 0) continue;
+                em.accum -= spawnN;
+                double ex = em.bx, ey = em.by, ez = em.bz;
+                if (em.entityUuid != null) {
+                    Entity found = null;
+                    for (Entity e : mc.level.entitiesForRendering()) {
+                        if (em.entityUuid.equals(e.getUUID())) { found = e; break; }
+                    }
+                    if (found == null) continue;
+                    ex = found.getX();
+                    ey = found.getY() + found.getBbHeight() * 0.55;
+                    ez = found.getZ();
+                } else if (!em.dimension.isEmpty() && !em.dimension.equalsIgnoreCase(curDim)) {
+                    continue;
+                }
+                spawnBurst(curDim, ex, ey, ez, spawnN, em.def);
+            }
+        }
+
+        // 2. Обновляем и рендерим живые частицы
+        Vec3 camPos = camera.getPosition();
+        MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+        synchronized (LIVE) {
+            if (LIVE.isEmpty()) return;
+            Iterator<LiveParticle> it = LIVE.iterator();
+            while (it.hasNext()) {
+                LiveParticle p = it.next();
+                p.age += dt;
+                if (p.age >= p.maxAge) {
+                    it.remove();
+                    continue;
+                }
+                p.vy -= p.def.gravity() * dt * 4.0f;
+                float dragMul = (float) Math.pow(p.def.drag(), dt * 20.0f);
+                p.vx *= dragMul; p.vy *= dragMul; p.vz *= dragMul;
+                p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+                p.rotDeg += p.def.spin() * dt;
+                if (!p.dimension.isEmpty() && !p.dimension.equalsIgnoreCase(curDim)) continue;
+
+                float t = Mth.clamp(p.age / p.maxAge, 0f, 1f);
+                float sz = Mth.lerp(t, p.def.sizeStart(), p.def.sizeEnd()) * 0.5f;
+                if (sz <= 0.002f) continue;
+                float a = Mth.lerp(t, p.def.alphaStart(), p.def.alphaEnd());
+                if (a <= 0.01f) continue;
+
+                int c0 = p.def.colorStart(), c1 = p.def.colorEnd();
+                float r = Mth.lerp(t, ((c0 >> 16) & 0xFF) / 255f, ((c1 >> 16) & 0xFF) / 255f);
+                float g = Mth.lerp(t, ((c0 >> 8) & 0xFF) / 255f, ((c1 >> 8) & 0xFF) / 255f);
+                float b = Mth.lerp(t, (c0 & 0xFF) / 255f, (c1 & 0xFF) / 255f);
+
+                ResourceLocation tex = resolveSprite(p.def.sprite());
+                RenderType rt = RenderType.entityTranslucent(tex);
+                VertexConsumer vc = buffers.getBuffer(rt);
+                int light = p.def.glow() ? LightTexture.FULL_BRIGHT : LightTexture.pack(8, 8);
+
+                pose.pushPose();
+                pose.translate(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z);
+                pose.mulPose(camera.rotation());
+                if (p.rotDeg != 0f) pose.mulPose(Axis.ZP.rotationDegrees(p.rotDeg));
+                Matrix4f mat = pose.last().pose();
+                Matrix3f norm = pose.last().normal();
+                vc.vertex(mat, -sz, -sz, 0f).color(r, g, b, a).uv(0f, 1f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(norm, 0f, 0f, 1f).endVertex();
+                vc.vertex(mat, sz, -sz, 0f).color(r, g, b, a).uv(1f, 1f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(norm, 0f, 0f, 1f).endVertex();
+                vc.vertex(mat, sz, sz, 0f).color(r, g, b, a).uv(1f, 0f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(norm, 0f, 0f, 1f).endVertex();
+                vc.vertex(mat, -sz, sz, 0f).color(r, g, b, a).uv(0f, 0f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(norm, 0f, 0f, 1f).endVertex();
+                pose.popPose();
+            }
+        }
+        RenderSystem.enableBlend();
+        buffers.endBatch();
+    }
+
+    public static ResourceLocation resolveSprite(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return DEFAULT_TEX;
+        String clean = raw.strip().replace('\\', '/').toLowerCase();
+        String ns = "minecraft";
+        String path = clean;
+        int col = clean.indexOf(':');
+        if (col > 0) {
+            ns = clean.substring(0, col);
+            path = clean.substring(col + 1);
+        }
+        if (path.startsWith("textures/")) path = path.substring("textures/".length());
+        if (path.endsWith(".png")) path = path.substring(0, path.length() - 4);
+        String[] candidates = {
+                "assets/" + ns + "/textures/" + path + ".png",
+                "assets/" + ns + "/textures/particle/" + path + ".png"
+        };
+        for (String rel : candidates) {
+            ResourceLocation dyn = ClientResources.ensureDynamicTextureFromPath(rel, null);
+            if (dyn != null) return dyn;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.getResourceManager() != null) {
+            ResourceLocation van = ResourceLocation.tryParse(ns + ":textures/particle/" + path + ".png");
+            if (van != null && mc.getResourceManager().getResource(van).isPresent()) return van;
+        }
+        return DEFAULT_TEX;
+    }
+}

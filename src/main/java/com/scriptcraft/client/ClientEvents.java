@@ -108,6 +108,7 @@ public final class ClientEvents {
             Minecraft mc = Minecraft.getInstance();
             ClientResources.clientTick(mc);
             ClientColoredLights.clientTick(mc);
+            ClientAtmosphere.clientTick(mc);
             smoothSeatedPlayers(mc);
             if (mc.player != null) {
                 boolean nowTab = mc.screen == null && mc.options.keyPlayerList.isDown();
@@ -150,13 +151,25 @@ public final class ClientEvents {
     }
 
     @SubscribeEvent
+    public static void onFogColor(net.minecraftforge.client.event.ViewportEvent.ComputeFogColor event) {
+        ClientAtmosphere.applyFogColor(event);
+    }
+
+    @SubscribeEvent
+    public static void onRenderFog(net.minecraftforge.client.event.ViewportEvent.RenderFog event) {
+        ClientAtmosphere.applyFogDistance(event);
+    }
+
+    @SubscribeEvent
     public static void onRenderLevelStage(net.minecraftforge.client.event.RenderLevelStageEvent event) {
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+            ClientMovingStructures.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
             ClientColoredLights.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
             ClientHud.renderWaypointBeams(event.getPoseStack(), event.getCamera().getPosition());
             ClientRegionCamera.renderWorldBoundaries(event.getPoseStack(), event.getCamera().getPosition());
         }
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+            ClientParticleSystem.renderWorld(event.getPoseStack(), event.getCamera());
             ClientHud.captureWorldMatrices(
                     event.getPoseStack().last().pose(),
                     event.getProjectionMatrix(),
@@ -187,6 +200,9 @@ public final class ClientEvents {
         ClientSkinManager.resetSession();
         ClientWorldScreens.reset();
         ClientColoredLights.reset();
+        ClientAtmosphere.reset();
+        ClientMovingStructures.reset();
+        ClientParticleSystem.reset();
         PlayerBoneScaleTracker.clearAll();
         com.scriptcraft.script.runtime.EntityScaleManager.resetClient();
         ClientHud.reset();

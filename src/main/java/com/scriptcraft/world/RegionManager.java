@@ -71,7 +71,7 @@ public final class RegionManager {
 
         for (RegionDefinition def : sorted) {
             BY_ID.put(def.id(), def);
-            if ("*".equals(def.world()) || "any".equals(def.world())) {
+            if (def.isGlobal() || "*".equals(def.world()) || "any".equals(def.world())) {
                 GLOBAL_WILDCARD.add(def);
                 continue;
             }
@@ -98,6 +98,7 @@ public final class RegionManager {
         if (server != null) {
             for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
                 syncToPlayer(sp);
+                sendAtmosphereForPlayer(sp, regionsAt(sp.level().dimension().location().toString(), sp.getX(), sp.getY(), sp.getZ()));
             }
         }
     }
@@ -113,6 +114,7 @@ public final class RegionManager {
         ACTIVE_REGION_MUSIC.clear();
         SHOW_BOUNDARIES.clear();
         FOCUS_REGION.clear();
+        LAST_SENT_ATMO.clear();
         tickCounter = 0;
     }
 
@@ -120,13 +122,15 @@ public final class RegionManager {
         if (player == null) return;
         syncToPlayer(player);
         String dim = player.level().dimension().location().toString();
+        List<RegionDefinition> here = regionsAt(dim, player.getX(), player.getY(), player.getZ());
         Set<String> init = new LinkedHashSet<>();
-        for (RegionDefinition r : regionsAt(dim, player.getX(), player.getY(), player.getZ())) {
+        for (RegionDefinition r : here) {
             init.add(r.id());
         }
         PLAYER_REGIONS.put(player.getUUID(), init);
         LAST_SAFE_POS.put(player.getUUID(), player.position());
         LAST_SAFE_DIM.put(player.getUUID(), dim);
+        sendAtmosphereForPlayer(player, here);
     }
 
     public static void onQuit(ServerPlayer player) {
@@ -138,6 +142,7 @@ public final class RegionManager {
         ACTIVE_REGION_MUSIC.remove(id);
         SHOW_BOUNDARIES.remove(id);
         FOCUS_REGION.remove(id);
+        LAST_SENT_ATMO.remove(id);
     }
 
     public static void syncToPlayer(ServerPlayer player) {
@@ -148,6 +153,7 @@ public final class RegionManager {
         List<RegionSyncPacket.RegionVisual> list = new ArrayList<>(BY_ID.size());
         if (show || studio) {
             for (RegionDefinition d : BY_ID.values()) {
+                if (d.isGlobal()) continue; // не рисуем бесконечную рамку для __global__
                 list.add(RegionSyncPacket.RegionVisual.from(d));
             }
         }
@@ -374,7 +380,8 @@ public final class RegionManager {
                 }
             }
 
-            // 4. Фоновая музыка приоритетного региона (если задана)
+            // 4. Фоновая музыка + плавная атмосфера и пост-обработка экрана (каскад по приоритету, включая __global__)
+            sendAtmosphereForPlayer(p, current);
             String wantMusic = "";
             for (RegionDefinition r : current) {
                 if (!r.music().isEmpty()) {
@@ -398,6 +405,48 @@ public final class RegionManager {
                 if (wantMusic.isEmpty()) ACTIVE_REGION_MUSIC.remove(uuid);
                 else ACTIVE_REGION_MUSIC.put(uuid, wantMusic);
             }
+        }
+    }
+
+    private static final Map<UUID, RegionDefinition.Atmosphere> LAST_SENT_ATMO = new ConcurrentHashMap<>();
+
+    /** Каскадно объединяет атмосферу всех перекрывающихся регионов (от наивысшего priority к __global__). */
+    public static RegionDefinition.Atmosphere blendAtmosphere(List<RegionDefinition> regionsDesc) {
+        if (regionsDesc == null || regionsDesc.isEmpty()) return RegionDefinition.Atmosphere.NONE;
+        int fogColor = 0, skyColor = 0, lightTint = 0, vigCol = 0x000000, tintCol = 0;
+        float fogStart = -1f, fogEnd = -1f, ambLight = -1f, vig = 0f, blur = 0f, grain = 0f, glitch = 0f, tintA = 0f, trans = -1f;
+        String weather = "inherit";
+        long visTime = -1L;
+        for (RegionDefinition r : regionsDesc) {
+            RegionDefinition.Atmosphere a = r.atmosphere();
+            if (a == null) continue;
+            if (fogColor == 0 && a.fogColor() != 0) fogColor = a.fogColor();
+            if (fogStart < 0f && a.fogStart() >= 0f) fogStart = a.fogStart();
+            if (fogEnd < 0f && a.fogEnd() >= 0f) fogEnd = a.fogEnd();
+            if (skyColor == 0 && a.skyColor() != 0) skyColor = a.skyColor();
+            if (ambLight < 0f && a.ambientLight() >= 0f) ambLight = a.ambientLight();
+            if (lightTint == 0 && a.lightTint() != 0) lightTint = a.lightTint();
+            if ("inherit".equals(weather) && a.weather() != null && !"inherit".equals(a.weather())) weather = a.weather();
+            if (visTime < 0L && a.visualTime() >= 0L) visTime = a.visualTime();
+            if (vig <= 0.001f && a.vignette() > 0.001f) { vig = a.vignette(); vigCol = a.vignetteColor(); }
+            if (blur <= 0.001f && a.blur() > 0.001f) blur = a.blur();
+            if (grain <= 0.001f && a.grain() > 0.001f) grain = a.grain();
+            if (glitch <= 0.001f && a.glitch() > 0.001f) glitch = a.glitch();
+            if (tintA <= 0.001f && a.tintAlpha() > 0.001f) { tintA = a.tintAlpha(); tintCol = a.colorTint(); }
+            if (trans < 0f && a.transitionSec() > 0.05f) trans = a.transitionSec();
+        }
+        return new RegionDefinition.Atmosphere(fogColor, fogStart, fogEnd, skyColor, ambLight, lightTint,
+                weather, visTime, vig, vigCol, blur, grain, glitch, tintCol, tintA, trans > 0f ? trans : 1.5f);
+    }
+
+    private static void sendAtmosphereForPlayer(ServerPlayer p, List<RegionDefinition> current) {
+        if (p == null) return;
+        RegionDefinition.Atmosphere blended = blendAtmosphere(current);
+        RegionDefinition.Atmosphere prev = LAST_SENT_ATMO.get(p.getUUID());
+        if (!blended.equals(prev)) {
+            if (blended.isEmpty()) LAST_SENT_ATMO.remove(p.getUUID());
+            else LAST_SENT_ATMO.put(p.getUUID(), blended);
+            ModNetwork.sendTo(p, com.scriptcraft.network.RegionAtmospherePacket.fromRegion(blended));
         }
     }
 

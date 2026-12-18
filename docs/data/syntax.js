@@ -15,7 +15,7 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.4.3",
+  version: "1.4.4",
   categories: [
     { id: "events", ru: "События", en: "Events" },
     { id: "structures", ru: "Структуры", en: "Structures" },
@@ -8724,6 +8724,287 @@ set {-session::%player%::afk} to false
 # Inside the Live Variables Manager you see both branches (roles & -session) live in RAM!`
     },
     since: "1.4.3", related: ["studio-universal-editor", "eff-set-var", "expr-variable", "expr-temp-variable"]
+  },
+  {
+    id: "prop-hitbox-on-animate", category: "structures",
+    name: { ru: "Анимированный хитбокс Geo-блока", en: "Animated Geo Block Hitbox" },
+    syntax: [
+      "hitbox_on_animate: true|false"
+    ],
+    desc: {
+      ru: "Опциональное свойство в `define block` (**v1.4.4**, по умолчанию `false`). При `true` физический и визуальный хитбокс GeckoLib-блока автоматически пересчитывается и двигается вслед за костями анимации (например, плавно открывающиеся двери или гермозатворы). При включении сервер предзапекает кадры и использует лёгкие swept proxy-коллайдеры — тикер работает только пока идёт анимация, а при `hold` держит последний кадр.",
+      en: "Optional property inside `define block` (**v1.4.4**, default `false`). When set to `true`, the GeckoLib block collision and selection hitbox dynamically follows animated bone transforms (ideal for sliding blast doors or moving hatches). The server pre-bakes quantized animation frames with swept proxy colliders, ticking only while the animation runs and holding the final frame cleanly on `hold`."
+    },
+    example: {
+      ru: `define block blast_door:
+	name: "&7Гермодверь"
+	model: "mymod:geo/blast_door.geo.json"
+	animation: "mymod:animations/blast_door.animation.json"
+	hitbox: auto
+	hitbox_on_animate: true
+	facing: horizontal`,
+      en: `define block blast_door:
+	name: "&7Blast Door"
+	model: "mymod:geo/blast_door.geo.json"
+	animation: "mymod:animations/blast_door.animation.json"
+	hitbox: auto
+	hitbox_on_animate: true
+	facing: horizontal`
+    },
+    since: "1.4.4", related: ["struct-define-block"]
+  },
+  {
+    id: "struct-multiseat-vehicle", category: "structures",
+    name: { ru: "Многоместный транспорт и физика", en: "Multi-Seat Vehicles & Physics" },
+    syntax: [
+      "vehicle_type: car|boat|aircraft|hover",
+      "seats: \"driver 0 0.8 0.6; passenger -0.6 0.8 -0.4 [shoot] [bone=seat_1]\"",
+      "mount <rider> in <vehicle> [at seat <index|name> | as driver|passenger]",
+      "dismount seat <index|name> from <vehicle>",
+      "set driver of <vehicle> to <target>",
+      "driver of <vehicle> | passengers of <vehicle> | seat of <entity> | seat count of <vehicle> | free seats of <vehicle>",
+      "<entity> is [not] driver [of <vehicle>] | is [not] passenger [of <vehicle>] | <vehicle> has [no] free seat | is [not] driven"
+    ],
+    desc: {
+      ru: "Расширенная система транспорта (**v1.4.4**) внутри `define entity`: поддержка нескольких посадочных мест (`driver`, `passenger`, стрелок `shoot`, привязка к кости `bone=...`), физические профили (`car`, `boat`, `aircraft`, `hover`) и точные параметры (`max_speed`, `reverse_speed`, `acceleration`, `braking`, `turn_speed`, `step_height`, `water_float`). Управлять транспортом может только водитель.",
+      en: "Expanded multi-seat vehicle system (**v1.4.4**) in `define entity`: define multiple seats (`driver`, `passenger`, `shoot`, optional `bone=...`), physics presets (`car`, `boat`, `aircraft`, `hover`), and tuning properties (`max_speed`, `reverse_speed`, `acceleration`, `braking`, `turn_speed`, `step_height`, `water_float`). Only the assigned driver seat can steer the vehicle."
+    },
+    example: {
+      ru: `define entity patrol_car:
+	ai: vehicle
+	vehicle_type: car
+	seats: "driver -0.4 0.7 0.5; passenger 0.4 0.7 0.5; rear -0.4 0.7 -0.6 shoot"
+	max_speed: 0.65
+	reverse_speed: 0.28
+	acceleration: 0.18
+	braking: 0.32
+	turn_speed: 4.8
+	step_height: 1.1
+
+on right click entity:
+	if clicked-entity has free seat:
+		mount player in clicked-entity
+		send "&aВы сели на место: %seat%" to player`,
+      en: `define entity patrol_car:
+	ai: vehicle
+	vehicle_type: car
+	seats: "driver -0.4 0.7 0.5; passenger 0.4 0.7 0.5; rear -0.4 0.7 -0.6 shoot"
+	max_speed: 0.65
+	reverse_speed: 0.28
+	acceleration: 0.18
+	braking: 0.32
+	turn_speed: 4.8
+	step_height: 1.1
+
+on right click entity:
+	if clicked-entity has free seat:
+		mount player in clicked-entity
+		send "&aSeated at: %seat%" to player`
+    },
+    since: "1.4.4", related: ["define-entity"]
+  },
+  {
+    id: "studio-live-linter", category: "commands",
+    name: { ru: "Живой фоновый линтер Studio", en: "Studio Live Background Linter" },
+    syntax: [
+      "Studio Editor → Automatic real-time diagnostics (~350ms debounce)"
+    ],
+    desc: {
+      ru: "Фоновый анализатор кода прямо при наборе текста в **ScriptCraft Studio** (**v1.4.4**): работает в отдельном daemon-потоке с задержкой 350 мс без влияния на FPS. Подчёркивает волнистой линией ошибки парсера (`ERROR`), опечатки ключевых слов, вызовы несуществующих функций, неинициализированные переменные, отсутствующие модели/текстуры (`WARNING`) и тяжёлые циклы (`loop blocks` в `on player move`). В статусбаре доступен кликабельный счётчик для мгновенного перехода к следующей проблеме.",
+      en: "Real-time background code analyzer right inside **ScriptCraft Studio** (**v1.4.4**): runs on a dedicated daemon thread with a 350ms debounce and zero FPS impact. Draws colored squiggly underlines and gutter markers for parser errors (`ERROR`), keyword typos, undefined function calls, unset variables, missing asset files (`WARNING`), and heavy loops (`loop blocks` inside `on player move`). A clickable status-bar badge jumps straight to the next diagnostic."
+    },
+    example: {
+      ru: `# Откройте любой .sc файл в Studio — ошибки и предупреждения
+# подчёркиваются волнистой линией ещё ДО /sc reload!
+# Клик по бейджу внизу слева переносит курсор к следующей проблеме.`,
+      en: `# Open any .sc file in Studio — errors and warnings are underlined
+# with squiggly lines automatically BEFORE running /sc reload!
+# Click the bottom-left badge to jump to the next diagnostic.`
+    },
+    since: "1.4.4", related: ["studio-universal-editor"]
+  },
+  {
+    id: "region-atmosphere-global", category: "structures",
+    name: { ru: "Глобальный регион __global__ и атмосфера / Пост-FX", en: "Global Region __global__ & Atmosphere / Post-FX" },
+    syntax: [
+      "define region __global__:",
+      "fog_color | fog_start | fog_end | sky_color | ambient_light | light_tint",
+      "weather: inherit|clear|rain|storm|snow|ash",
+      "time: <0..24000>",
+      "vignette | vignette_color | blur | grain | glitch | color_tint | tint_alpha | transition_time",
+      "set screen filter for <player> [fog_color #HEX] [fog_end N] [vignette 0..1] [blur 0..1] [grain 0..1] [glitch 0..1] [tint #HEX] [over 1.5s]",
+      "clear screen filter for <player> [over 1s]"
+    ],
+    desc: {
+      ru: "Поддержка мирового региона **`__global__`** (`shape: global`, приоритет по умолчанию `-1000`) с **каскадным наследованием флагов** (**v1.4.4**): если флаг не задан в дочернем регионе, он автоматически наследуется из `__global__` (или нижележащего региона по приоритету). Также добавлена плавная атмосфера и экранная пост-обработка: туман, небо, оттенок света, погода (`snow`/`ash`/`rain`/`storm`/`clear`), визуальное время, виньетка, размытие, зерно плёнки, RGB-глитч и тонировка экрана.",
+      en: "Introduces the world-wide **`__global__`** region (`shape: global`, default priority `-1000`) with **cascading flag inheritance** (**v1.4.4**): any flag left unset on a child region inherits its allow/deny value from `__global__` (or lower-priority enclosing regions). Also adds smooth client-side atmosphere & post-processing transitions: fog color/distance, sky tint, ambient light, weather (`snow`/`ash`/`rain`/`storm`/`clear`), visual time, vignette, blur haze, film grain, RGB glitch, and color tint — plus dynamic `set screen filter` overrides."
+    },
+    example: {
+      ru: `define region __global__:
+	world: any
+	priority: -1000
+	pvp: false
+	explosions: false
+
+define region rad_zone:
+	shape: sphere
+	center: 120 64 -80
+	radius: 45
+	priority: 20
+	pvp: true
+	fog_color: "#223318"
+	fog_start: 6
+	fog_end: 32
+	weather: ash
+	vignette: 0.45
+	vignette_color: "#0A1405"
+	grain: 0.25
+	glitch: 0.12
+	transition_time: 2.0`,
+      en: `define region __global__:
+	world: any
+	priority: -1000
+	pvp: false
+	explosions: false
+
+define region rad_zone:
+	shape: sphere
+	center: 120 64 -80
+	radius: 45
+	priority: 20
+	pvp: true
+	fog_color: "#223318"
+	fog_start: 6
+	fog_end: 32
+	weather: ash
+	vignette: 0.45
+	vignette_color: "#0A1405"
+	grain: 0.25
+	glitch: 0.12
+	transition_time: 2.0`
+    },
+    since: "1.4.4", related: ["struct-define-region"]
+  },
+  {
+    id: "eff-moving-structures", category: "effects",
+    name: { ru: "Плавные движущиеся конструкции (двери / лифты)", en: "Smooth Moving Structures (Doors / Elevators)" },
+    syntax: [
+      "create structure \"<id>\" from <pos1> to <pos2> [anchor <pos>]",
+      "move structure \"<id>\" to <pos> [over <duration>] [easing linear|smooth|ease_in|ease_out|ease_in_out]",
+      "rotate structure \"<id>\" by <degrees> [around x|y|z] [over <duration>] [easing ...]",
+      "place structure \"<id>\"",
+      "remove structure \"<id>\" [place]"
+    ],
+    desc: {
+      ru: "Захватывает область блоков в виртуальную 3D-конструкцию (**v1.4.4**) и плавно перемещает/вращает её на клиенте с интерполяцией между тиками — без однотикового мерцания и щелей! На сервере конструкция сохраняет твёрдую коллизию и плавно перевозит стоящих игроков и сущностей вверх/вбок как настоящий лифт или гермозатвор.",
+      en: "Captures a region of blocks into a virtual 3D structure (**v1.4.4**) and smoothly moves or rotates it with frame-interpolated client rendering — eliminating one-tick flicker completely! On the server, the structure maintains solid collision and carries standing players/entities smoothly like real elevators, sliding blast doors, or rotating gates."
+    },
+    example: {
+      ru: `command /elevator:
+	trigger:
+		create structure "lift_a" from 10 60 10 to 13 60 13
+		move structure "lift_a" to 10 72 10 over 3s easing smooth
+		wait 4 seconds
+		move structure "lift_a" to 10 60 10 over 3s easing ease_in_out
+		wait 3.5 seconds
+		place structure "lift_a"`,
+      en: `command /elevator:
+	trigger:
+		create structure "lift_a" from 10 60 10 to 13 60 13
+		move structure "lift_a" to 10 72 10 over 3s easing smooth
+		wait 4 seconds
+		move structure "lift_a" to 10 60 10 over 3s easing ease_in_out
+		wait 3.5 seconds
+		place structure "lift_a"`
+    },
+    since: "1.4.4", related: ["prop-hitbox-on-animate"]
+  },
+  {
+    id: "struct-define-particle", category: "structures",
+    name: { ru: "Кастомные частицы и FX Studio (define particle)", en: "Custom Particles & FX Studio (define particle)" },
+    syntax: [
+      "define particle <id>:",
+      "spawn particle \"<id>\" at <target|x y z> [count <N>]",
+      "attach particle \"<id>\" to <target|x y z> [bone \"<name>\"]",
+      "stop particle \"<id>\" on <target|x y z>",
+      "clear custom particles"
+    ],
+    desc: {
+      ru: "Система кастомных VFX-частиц и непрерывных эмиттеров (**v1.4.4**) с живым 3D-превьювером **FX Studio** (`❖ Редактор` → `FX`). Поддерживает формы `point`, `sphere`, `ring`, `helix`, `beam`, `cone`, `box`, `burst`, свои PNG-спрайты, градиенты цвета/альфы/размера, гравитацию, сопротивление воздуха, вращение, полное свечение (`glow`) и привязку к игрокам, мобам, костям и блокам.",
+      en: "Custom VFX particle and continuous emitter system (**v1.4.4**) paired with a live 3D **FX Studio** preview (`❖ Editor` → `FX`). Supports `point`, `sphere`, `ring`, `helix`, `beam`, `cone`, `box`, and `burst` shapes, custom PNG sprites, color/alpha/size gradients, gravity, drag, spin, unlit `glow`, and attachment to players, mobs, bones, or block positions."
+    },
+    example: {
+      ru: `define particle plasma_ring:
+	shape: ring
+	count: 24
+	rate: 18
+	lifetime: 1.4
+	radius: 0.9
+	color_start: "#38BDF8"
+	color_end: "#A78BFA"
+	size_start: 0.25
+	size_end: 0.04
+	velocity: 0 0.35 0
+	glow: true
+
+command /fx:
+	trigger:
+		spawn particle "plasma_ring" at player
+		attach particle "plasma_ring" to player bone "head"`,
+      en: `define particle plasma_ring:
+	shape: ring
+	count: 24
+	rate: 18
+	lifetime: 1.4
+	radius: 0.9
+	color_start: "#38BDF8"
+	color_end: "#A78BFA"
+	size_start: 0.25
+	size_end: 0.04
+	velocity: 0 0.35 0
+	glow: true
+
+command /fx:
+	trigger:
+		spawn particle "plasma_ring" at player
+		attach particle "plasma_ring" to player bone "head"`
+    },
+    since: "1.4.4", related: ["studio-universal-editor"]
+  },
+  {
+    id: "struct-define-prop", category: "structures",
+    name: { ru: "3D-пропы и Prop Gizmo (define prop)", en: "3D Props & Prop Gizmo (define prop)" },
+    syntax: [
+      "define prop <id>:",
+      "attach prop \"<id>\" [as \"<slot>\"] to <target|npc \"id\">"
+    ],
+    desc: {
+      ru: "Переиспользуемые 3D-пропы и аксессуары на костях игрока/NPC (**v1.4.4**). В `❖ Редактор` → `PRP` встроен интерактивный **3D Prop Gizmo**: перетаскивайте цветные оси **X / Y / Z** прямо на реальной 3D-модели игрока (режимы `Move` / `Rotate` / `Scale`), а точные `offset`, `rotation` и `scale` автоматически записываются в `.sc`!",
+      en: "Reusable 3D bone-attached props and accessories (**v1.4.4**). Open `❖ Editor` → `PRP` to use the interactive **3D Prop Gizmo**: drag colored **X / Y / Z** axis handles right on the real 3D player model (`Move` / `Rotate` / `Scale` modes) and automatically generate exact `offset`, `rotation`, and `scale` values into your `.sc` script!"
+    },
+    example: {
+      ru: `define prop tactical_bag:
+	bone: body
+	mode: item
+	item: "minecraft:bundle"
+	offset: 0.00 0.12 -0.22
+	rotation: 0 180 0
+	scale: 1.15
+
+on join:
+	attach prop "tactical_bag" to player`,
+      en: `define prop tactical_bag:
+	bone: body
+	mode: item
+	item: "minecraft:bundle"
+	offset: 0.00 0.12 -0.22
+	rotation: 0 180 0
+	scale: 1.15
+
+on join:
+	attach prop "tactical_bag" to player`
+    },
+    since: "1.4.4", related: ["studio-universal-editor"]
   }
   ]
 };

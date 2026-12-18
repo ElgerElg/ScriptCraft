@@ -81,6 +81,24 @@ final class SimpleProgram implements ScriptProgram {
     }
 
     @Override
+    public Map<String, com.scriptcraft.script.parser.ParticleDefinition> particles() {
+        Map<String, com.scriptcraft.script.parser.ParticleDefinition> map = new LinkedHashMap<>();
+        for (com.scriptcraft.script.parser.ParticleDefinition p : parsed.particles()) {
+            map.put(p.id(), p);
+        }
+        return map;
+    }
+
+    @Override
+    public Map<String, com.scriptcraft.script.parser.PropDefinition> props() {
+        Map<String, com.scriptcraft.script.parser.PropDefinition> map = new LinkedHashMap<>();
+        for (com.scriptcraft.script.parser.PropDefinition p : parsed.props()) {
+            map.put(p.id(), p);
+        }
+        return map;
+    }
+
+    @Override
     public Set<String> commandNames() {
         return parsed.commands().keySet();
     }

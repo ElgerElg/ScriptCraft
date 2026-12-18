@@ -2,6 +2,7 @@ package com.scriptcraft.script.runtime;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.jetbrains.annotations.Nullable;
@@ -33,7 +34,8 @@ public interface Expression {
         BLOCKING, BURNING, GLOWING, INVISIBLE, ALIVE, OP,
         LOCATION, ONLINE, SCREEN,
         SKIN, SKIN_MODEL, SKIN_GLOW, CAPE,
-        SCALE, VISUAL_SCALE, VEHICLE, VEHICLE_SPEED, REACH, STEP_HEIGHT, GRAVITY, PLAYER_ANIMATION, GEO_ANIMATION,
+        SCALE, VISUAL_SCALE, VEHICLE, VEHICLE_SPEED, VEHICLE_DRIVER, VEHICLE_PASSENGERS, VEHICLE_SEAT, VEHICLE_SEAT_COUNT, VEHICLE_FREE_SEATS,
+        REACH, STEP_HEIGHT, GRAVITY, PLAYER_ANIMATION, GEO_ANIMATION,
         DOWNLOAD_PERCENT, DOWNLOADED_FILES, REMAINING_DOWNLOAD_FILES, TOTAL_DOWNLOAD_FILES,
         CURRENT_DOWNLOAD_FILE, CURRENT_DOWNLOAD_FILE_NAME,
         DOWNLOADED_BYTES, TOTAL_DOWNLOAD_BYTES, REMAINING_DOWNLOAD_BYTES,
@@ -243,7 +245,26 @@ public interface Expression {
                 }
                 case VISUAL_SCALE -> (double) EntityScaleManager.visualScaleOf(e);
                 case VEHICLE -> e.getVehicle() != null ? VehicleManager.logicalVehicleId(e.getVehicle()) : null;
-                case VEHICLE_SPEED -> e.getVehicle() != null ? VehicleManager.currentVehicleSpeed(e.getVehicle()) * 20.0D : 0.0D;
+                case VEHICLE_SPEED -> {
+                    Entity targetVeh = e.getVehicle() != null ? e.getVehicle() : e;
+                    yield VehicleManager.currentVehicleSpeed(targetVeh) * 20.0D;
+                }
+                case VEHICLE_DRIVER -> {
+                    Entity veh = e.getVehicle() != null ? e.getVehicle() : e;
+                    Entity drv = VehicleManager.getDriver(veh);
+                    yield drv == null ? null : (drv instanceof ServerPlayer sp ? sp.getGameProfile().getName() : drv.getName().getString());
+                }
+                case VEHICLE_PASSENGERS -> {
+                    Entity veh = e.getVehicle() != null ? e.getVehicle() : e;
+                    java.util.List<String> names = new java.util.ArrayList<>();
+                    for (Entity pass : veh.getPassengers()) {
+                        names.add(pass instanceof ServerPlayer sp ? sp.getGameProfile().getName() : pass.getName().getString());
+                    }
+                    yield String.join(", ", names);
+                }
+                case VEHICLE_SEAT -> VehicleManager.seatNameOf(e);
+                case VEHICLE_SEAT_COUNT -> (double) VehicleManager.seatCount(e.getVehicle() != null ? e.getVehicle() : e);
+                case VEHICLE_FREE_SEATS -> (double) VehicleManager.freeSeatCount(e.getVehicle() != null ? e.getVehicle() : e);
                 case REACH -> p != null ? p.getAttributeValue(net.minecraftforge.common.ForgeMod.BLOCK_REACH.get()) : null;
                 case STEP_HEIGHT -> (double) e.getStepHeight();
                 case GRAVITY -> le != null

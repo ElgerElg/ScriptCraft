@@ -69,10 +69,19 @@ public class ScriptGeoColliderBlock extends Block implements EntityBlock {
         if (pPos == null) return Shapes.empty();
         BlockState pState = level.getBlockState(pPos);
         if (!(pState.getBlock() instanceof ScriptBlock sb)) return Shapes.empty();
+        BlockDefinition def = sb.definition();
+        if (def != null && def.hitboxOnAnimate() && level.getBlockEntity(pPos) instanceof ScriptBlockEntity sbe) {
+            long gt = sbe.getLevel() != null ? sbe.getLevel().getGameTime() : 0L;
+            GeoHitboxExtractor.ModelLayout animFrame = sbe.currentFrameLayout(def, pState, gt);
+            if (animFrame != null) {
+                VoxelShape sliced = animFrame.neighborCells().get(pos.subtract(pPos));
+                return sliced != null ? sliced : Shapes.empty();
+            }
+        }
         Direction facing = pState.hasProperty(ScriptBlock.FACING) ? pState.getValue(ScriptBlock.FACING) : Direction.NORTH;
-        int roll = (sb.definition() != null && sb.definition().roll() && level.getBlockEntity(pPos) instanceof ScriptBlockEntity sbe)
+        int roll = (def != null && def.roll() && level.getBlockEntity(pPos) instanceof ScriptBlockEntity sbe)
                 ? sbe.roll() : 0;
-        GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(sb.definition(), facing, roll);
+        GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(def, facing, roll);
         VoxelShape sliced = layout.neighborCells().get(pos.subtract(pPos));
         return sliced != null ? sliced : Shapes.empty();
     }
