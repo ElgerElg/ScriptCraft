@@ -59,17 +59,17 @@ function InfobarCapFood(p: player):
 			if {_extra} > 14:
 				set {_extra} to 14
 			set {-infobar.food::%p%} to {_extra}
-			set {_display} to {_extra} + 6
-			set value of hud bar "foodbar" for p to {_display}
 			set food level of p to 6
+			# HUD из таймера вычисляется в контексте получателя, без локальных переменных функции.
+			set value of hud bar "foodbar" for p to {-infobar.food::%player%} + 6
 
 function InfobarRelease(p: player):
 	if {-infobar.food::%p%} is set:
 		set {_food} to food level of p
 		add {-infobar.food::%p%} to {_food}
 		set food level of p to {_food}
-		delete {-infobar.food::%p%}
 		set value of hud bar "foodbar" for p to "food"
+		delete {-infobar.food::%p%}
 	delete {-infobar.lock::%p%}
 	hide hud element "exhausted" for p
 
