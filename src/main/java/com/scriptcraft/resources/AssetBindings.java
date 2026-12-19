@@ -1070,6 +1070,174 @@ public final class AssetBindings {
         }
     }
 
+    /**
+     * Дополняет авторский {@code blockstates/<id>.json} для блоков ScriptCraft недостающими вариантами
+     * ({@code facing=up}, {@code facing=down}, {@code part=0..9}, {@code light=0..15}), чтобы {@code ModelBakery}
+     * не спамил сотнями предупреждений «missing model for variant» на каждую 3D-модель с 4 горизонтальными сторонами.
+     */
+    public static byte[] completeBlockstateVariants(String namespace, String path, byte[] data) {
+        if (data == null || data.length == 0 || !path.startsWith("blockstates/") || !path.endsWith(".json")) {
+            return data;
+        }
+        ensureLoaded();
+        String name = path.substring("blockstates/".length(), path.length() - ".json".length());
+        String id = namespace.toLowerCase(java.util.Locale.ROOT) + ":" + name.toLowerCase(java.util.Locale.ROOT);
+        boolean isScriptBlock = blocks.containsValue(id)
+                || facings.containsKey(id)
+                || shapes.containsKey(id)
+                || geoBlocks.contains(id)
+                || customBlockModels.containsKey(id);
+        if (!isScriptBlock && !"minecraft".equalsIgnoreCase(namespace)) {
+            try {
+                if (ScriptRegistries.isRealBlock(id)) {
+                    isScriptBlock = true;
+                } else {
+                    net.minecraft.resources.ResourceLocation rl = net.minecraft.resources.ResourceLocation.tryParse(id);
+                    if (rl != null && net.minecraftforge.registries.ForgeRegistries.BLOCKS.getValue(rl) instanceof com.scriptcraft.registry.ScriptBlock) {
+                        isScriptBlock = true;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (!isScriptBlock) {
+            return data;
+        }
+        try {
+            JsonElement parsed = JsonParser.parseString(new String(data, StandardCharsets.UTF_8));
+            if (!parsed.isJsonObject()) {
+                return data;
+            }
+            JsonObject root = parsed.getAsJsonObject();
+            if (!root.has("variants") || !root.get("variants").isJsonObject()) {
+                return data;
+            }
+            JsonObject variants = root.getAsJsonObject("variants");
+            if (variants.entrySet().isEmpty() || variants.has("")) {
+                return data;
+            }
+
+            JsonElement fallback = variants.has("facing=north")
+                    ? variants.get("facing=north")
+                    : variants.entrySet().iterator().next().getValue();
+
+            boolean hasFacingKey = false;
+            boolean hasPartKey = false;
+            boolean hasLightKey = false;
+            boolean hasCompound = false;
+            boolean hasAnyValidKey = false;
+            Set<String> existingKeys = new HashSet<>(variants.keySet());
+            for (String k : existingKeys) {
+                if (k.contains(",")) hasCompound = true;
+                boolean keyOk = true;
+                for (String seg : k.split(",")) {
+                    int eq = seg.indexOf('=');
+                    String prop = eq > 0 ? seg.substring(0, eq).strip() : "";
+                    if ("facing".equals(prop)) hasFacingKey = true;
+                    else if ("part".equals(prop)) hasPartKey = true;
+                    else if ("light".equals(prop)) hasLightKey = true;
+                    else keyOk = false;
+                }
+                if (keyOk) hasAnyValidKey = true;
+            }
+
+            if (!hasAnyValidKey) {
+                // Авторский blockstate использует свойства другого мода — заменяем на "" чтобы убрать спам ошибок.
+                JsonObject cleanVariants = new JsonObject();
+                cleanVariants.add("", fallback.deepCopy());
+                root.add("variants", cleanVariants);
+                return root.toString().getBytes(StandardCharsets.UTF_8);
+            }
+
+            boolean changed = false;
+            String facingKind = facings.getOrDefault(id, BlockDefinition.FACING_HORIZONTAL);
+            if (hasFacingKey) {
+                if (!hasCompound && !hasPartKey && !hasLightKey) {
+                    // Частый случай (Blockbench / горизонтальные двери и мебель): заданы north/east/south/west без up/down.
+                    for (String[] r : FACING_ROTATIONS) {
+                        String key = "facing=" + r[0];
+                        if (!variants.has(key)) {
+                            boolean vertical = r[0].equals("up") || r[0].equals("down");
+                            int rx = vertical && BlockDefinition.FACING_ALL.equals(facingKind) ? Integer.parseInt(r[1]) : 0;
+                            int ry = vertical ? 0 : Integer.parseInt(r[2]);
+                            variants.add(key, (rx != 0 || ry != 0) ? rotate(fallback, rx, ry) : fallback.deepCopy());
+                            changed = true;
+                        }
+                    }
+                } else {
+                    // Составные ключи (например facing=north,part=0): дополняем отсутствующие направления и части.
+                    for (String[] r : FACING_ROTATIONS) {
+                        String dir = r[0];
+                        String token = "facing=" + dir;
+                        boolean dirPresent = false;
+                        Set<Integer> partsForDir = new HashSet<>();
+                        for (String k : existingKeys) {
+                            if (matchesKeyProp(k, "facing", dir)) {
+                                dirPresent = true;
+                                int pVal = extractIntProp(k, "part");
+                                if (pVal >= 0) partsForDir.add(pVal);
+                            }
+                        }
+                        if (!dirPresent) {
+                            variants.add(token, fallback.deepCopy());
+                            changed = true;
+                        } else if (hasPartKey && !hasLightKey && !partsForDir.isEmpty() && partsForDir.size() < 10) {
+                            for (int p = 0; p <= 9; p++) {
+                                if (!partsForDir.contains(p)) {
+                                    variants.add(token + ",part=" + p, fallback.deepCopy());
+                                    changed = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (hasPartKey && !hasLightKey) {
+                for (int p = 0; p <= 9; p++) {
+                    String key = "part=" + p;
+                    if (!variants.has(key)) {
+                        variants.add(key, fallback.deepCopy());
+                        changed = true;
+                    }
+                }
+            } else if (hasLightKey && !hasPartKey) {
+                for (int l = 0; l <= 15; l++) {
+                    String key = "light=" + l;
+                    if (!variants.has(key)) {
+                        variants.add(key, fallback.deepCopy());
+                        changed = true;
+                    }
+                }
+            }
+
+            return changed ? root.toString().getBytes(StandardCharsets.UTF_8) : data;
+        } catch (RuntimeException e) {
+            return data;
+        }
+    }
+
+    private static boolean matchesKeyProp(String key, String prop, String value) {
+        String target = prop + "=" + value;
+        for (String seg : key.split(",")) {
+            if (target.equals(seg.strip())) return true;
+        }
+        return false;
+    }
+
+    private static int extractIntProp(String key, String prop) {
+        String pref = prop + "=";
+        for (String seg : key.split(",")) {
+            String s = seg.strip();
+            if (s.startsWith(pref)) {
+                try {
+                    return Integer.parseInt(s.substring(pref.length()));
+                } catch (NumberFormatException ignored) {
+                    return -1;
+                }
+            }
+        }
+        return -1;
+    }
+
     private static String textureRef(String namespace, String value) {
         if (value.startsWith("#")) {
             return value;

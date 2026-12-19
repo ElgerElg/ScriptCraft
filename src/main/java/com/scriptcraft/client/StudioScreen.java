@@ -488,12 +488,7 @@ public class StudioScreen extends Screen {
         NanoVgEngine.nvgFillRoundedGradient(g, px + (winRad > 0f ? 6 : 0), py, Math.max(10, pw - (winRad > 0f ? 12 : 0)), 1.6f, 0.8f,
                 withAlpha(GOLD, 0.90f), withAlpha(ACCENT, 0.78f), true);
         renderTitle(g, modalOpen ? -10000 : mouseX, modalOpen ? -10000 : localMy);
-        if (StudioSession.minimized) {
-            g.pose().popPose();
-            drawTip(g);
-            trackPresence();
-            return;
-        }
+        if (!StudioSession.minimized) {
         renderMenuRow(g, modalOpen ? -10000 : mouseX, modalOpen ? -10000 : localMy);
         if (script() != null && !settings) {
             renderToolbar(g, bgMx, bgMy);
@@ -509,6 +504,7 @@ public class StudioScreen extends Screen {
                 StudioAnimEditor.render(g, this.font, px + 6, py + TITLE + MENU_H + 4,
                         pw - 12, ph - TITLE - MENU_H - 10, bgMx, bgMy);
             } catch (Throwable t) {
+                drainScissorSafe(g);
                 recoverFromViewCrash("Animator", t);
                 StudioSession.active = StudioSession.HOME;
             }
@@ -585,14 +581,15 @@ public class StudioScreen extends Screen {
             renderSelCtxMenu(g, mouseX, localMy);
             endTopLayer(g);
         }
+        } // end !minimized
         } catch (Throwable t) {
+            drainScissorSafe(g);
             recoverFromViewCrash("Studio", t);
             StudioSession.guiEditorMode = false;
             if (!StudioSession.HOME.equals(StudioSession.active) && !StudioSession.JOURNAL.equals(StudioSession.active)) {
                 StudioSession.active = StudioSession.HOME;
             }
         } finally {
-            g.disableScissor();
             ElementRenderer.setAlphaMultiplier(1f);
             com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
             g.pose().popPose();
@@ -603,6 +600,20 @@ public class StudioScreen extends Screen {
             endTopLayer(g);
         }
         trackPresence();
+    }
+
+    /** Безопасно очищает незакрытый стек scissor только после исключения, никогда не бросая Scissor stack underflow. */
+    private static void drainScissorSafe(GuiGraphics g) {
+        if (g == null) return;
+        for (int i = 0; i < 16; i++) {
+            try {
+                g.disableScissor();
+            } catch (IllegalStateException empty) {
+                break;
+            } catch (Throwable ignored) {
+                break;
+            }
+        }
     }
 
     private static void recoverFromViewCrash(String source, Throwable t) {
@@ -1915,6 +1926,7 @@ public class StudioScreen extends Screen {
             try {
                 StudioVariablesEditor.render(g, this.font, doc, editorX, editorY, editorW, editorH, mx, my);
             } catch (Throwable t) {
+                drainScissorSafe(g);
                 recoverFromViewCrash("Variables Editor", t);
                 StudioSession.active = StudioSession.HOME;
             }
@@ -1922,6 +1934,7 @@ public class StudioScreen extends Screen {
             try {
                 StudioUniversalEditor.render(g, this.font, doc, editorX, editorY, editorW, editorH, this.width, this.height, mx, my);
             } catch (Throwable t) {
+                drainScissorSafe(g);
                 StudioSession.guiEditorMode = false;
                 recoverFromViewCrash("Visual Editor", t);
             }
@@ -1929,6 +1942,7 @@ public class StudioScreen extends Screen {
             try {
                 StudioAudioPlayer.render(g, this.font, doc, editorX, editorY, editorW, editorH, mx, my);
             } catch (Throwable t) {
+                drainScissorSafe(g);
                 recoverFromViewCrash("Audio Player", t);
                 doc.isAudio = false;
             }
@@ -1936,6 +1950,7 @@ public class StudioScreen extends Screen {
             try {
                 StudioGeoViewer.render(g, this.font, doc, editorX, editorY, editorW, editorH, mx, my);
             } catch (Throwable t) {
+                drainScissorSafe(g);
                 doc.geoPreviewMode = false;
                 recoverFromViewCrash("3D Model Viewer", t);
             }

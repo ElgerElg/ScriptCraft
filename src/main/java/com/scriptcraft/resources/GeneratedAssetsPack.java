@@ -129,23 +129,29 @@ public class GeneratedAssetsPack extends PathPackResources {
     }
 
     private static IoSupplier<InputStream> bytes(ResourceLocation location, byte[] data) {
-        byte[] dressed = AssetBindings.dressTextures(location.getNamespace(), location.getPath(), data);
-        return () -> new ByteArrayInputStream(dressed);
+        String p = location.getPath();
+        byte[] processed = p.startsWith("blockstates/") && p.endsWith(".json")
+                ? AssetBindings.completeBlockstateVariants(location.getNamespace(), p, data)
+                : AssetBindings.dressTextures(location.getNamespace(), p, data);
+        return () -> new ByteArrayInputStream(processed);
     }
 
-    /** Файл автора: текстуры без namespace получают namespace модели, а анимации защищаются от сбоев ResourceLocation в PlayerAnimator. */
+    /** Файл автора: текстуры без namespace получают namespace модели, blockstates дополняются недостающими вариантами, а анимации защищаются от сбоев ResourceLocation. */
     private static IoSupplier<InputStream> dressed(ResourceLocation location, IoSupplier<InputStream> supplier) {
         String p = location.getPath();
         boolean isModel = p.startsWith("models/") && p.endsWith(".json");
+        boolean isBlockstate = p.startsWith("blockstates/") && p.endsWith(".json");
         boolean isAnim = (p.startsWith("player_animation/") || p.startsWith("player_animations/")) && p.endsWith(".json");
-        if (!isModel && !isAnim) {
+        if (!isModel && !isBlockstate && !isAnim) {
             return supplier;
         }
         return () -> {
             byte[] raw = supplier.get().readAllBytes();
             byte[] processed = isModel
                     ? AssetBindings.dressTextures(location.getNamespace(), p, raw)
-                    : AssetBindings.sanitizePlayerAnimation(location.getNamespace(), p, raw);
+                    : isBlockstate
+                            ? AssetBindings.completeBlockstateVariants(location.getNamespace(), p, raw)
+                            : AssetBindings.sanitizePlayerAnimation(location.getNamespace(), p, raw);
             return new ByteArrayInputStream(processed);
         };
     }
