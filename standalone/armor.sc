@@ -47,51 +47,78 @@ on damage of player:
 			set attribute "armor" of player to 0
 			set damage to {_hit} - {_pool}
 
+# При <= 6 единицах еды клиент сам прекращает спринт даже с зажатой клавишей.
+# Храним разницу, а не копию всей шкалы, чтобы учитывать еду во время паузы.
+function InfobarCapFood(p: player):
+	if p is in gamemode survival or p is in gamemode adventure:
+		set {_food} to food level of p
+		if {_food} > 6:
+			set {_extra} to {_food} - 6
+			if {-infobar.food::%p%} is set:
+				add {-infobar.food::%p%} to {_extra}
+			if {_extra} > 14:
+				set {_extra} to 14
+			set {-infobar.food::%p%} to {_extra}
+			set {_display} to {_extra} + 6
+			set value of hud bar "foodbar" for p to {_display}
+			set food level of p to 6
+
+function InfobarRelease(p: player):
+	if {-infobar.food::%p%} is set:
+		set {_food} to food level of p
+		add {-infobar.food::%p%} to {_food}
+		set food level of p to {_food}
+		delete {-infobar.food::%p%}
+		set value of hud bar "foodbar" for p to "food"
+	delete {-infobar.lock::%p%}
+	hide hud element "exhausted" for p
+
 on sprint:
 	if %sprinting% is "true":
-		if attribute "stamina" of player <= 0:
+		if {-infobar.lock::%player%} is set or attribute "stamina" of player <= 0:
 			cancel event
 
-# Уже начатый спринт даёт +30%. Компенсируем только этот бонус до отпускания бега.
+on consume:
+	if {-infobar.lock::%player%} is set:
+		InfobarCapFood(player)
+
+# Таймер истощения обрабатывается раньше проверки бега.
+# Удержание и повторное нажатие спринта не сбрасывают 25 шагов паузы.
 every 4 ticks:
 	loop all players:
 		set {_s} to attribute "stamina" of loop-player
-		if loop-player is not sprinting:
-			if {-infobar.speed::%loop-player%} is set:
-				set walk speed of loop-player to {-infobar.speed::%loop-player%}
-				delete {-infobar.speed::%loop-player%}
-		if loop-player is sprinting and {-infobar.speed::%loop-player%} is not set:
-			if {_s} > 0:
-				remove 2 from attribute "stamina" of loop-player
-				set {_s} to attribute "stamina" of loop-player
-				set {-infobar.rest::%loop-player%} to 10
-			if {_s} <= 0:
-				set {-infobar.speed::%loop-player%} to walk speed of loop-player
-				set {_slow} to {-infobar.speed::%loop-player%} / 1.3
-				set walk speed of loop-player to {_slow}
-				set {-infobar.rest::%loop-player%} to 25
-				show hud element "exhausted" for loop-player
-		else:
-			if {_s} < attribute_max "stamina" of loop-player:
-				if {-infobar.rest::%loop-player%} is not set:
-					if {_s} <= 0:
-						set {-infobar.rest::%loop-player%} to 25
-						show hud element "exhausted" for loop-player
-					else:
-						set {-infobar.rest::%loop-player%} to 10
-				if {-infobar.rest::%loop-player%} > 0:
-					remove 1 from {-infobar.rest::%loop-player%}
-				if {-infobar.rest::%loop-player%} <= 0:
-					add 1 to attribute "stamina" of loop-player
-					if {_s} <= 0:
-						hide hud element "exhausted" for loop-player
+		if {-infobar.lock::%loop-player%} is set:
+			remove 1 from {-infobar.lock::%loop-player%}
+			if {-infobar.lock::%loop-player%} <= 0:
+				add 1 to attribute "stamina" of loop-player
+				set {-infobar.rest::%loop-player%} to 0
+				InfobarRelease(loop-player)
 			else:
-				if {-infobar.rest::%loop-player%} is set:
-					delete {-infobar.rest::%loop-player%}
+				InfobarCapFood(loop-player)
+		else:
+			if {_s} > 0:
+				if loop-player is sprinting:
+					remove 2 from attribute "stamina" of loop-player
+					set {_s} to attribute "stamina" of loop-player
+					set {-infobar.rest::%loop-player%} to 10
+				else:
+					if {_s} < attribute_max "stamina" of loop-player:
+						if {-infobar.rest::%loop-player%} is not set:
+							set {-infobar.rest::%loop-player%} to 10
+						if {-infobar.rest::%loop-player%} > 0:
+							remove 1 from {-infobar.rest::%loop-player%}
+						if {-infobar.rest::%loop-player%} <= 0:
+							add 1 to attribute "stamina" of loop-player
+					else:
+						if {-infobar.rest::%loop-player%} is set:
+							delete {-infobar.rest::%loop-player%}
+			if {_s} <= 0:
+				delete {-infobar.rest::%loop-player%}
+				set {-infobar.lock::%loop-player%} to 25
+				InfobarCapFood(loop-player)
+				show hud element "exhausted" for loop-player
 
-on quit or unload or respawn:
-	if {-infobar.speed::%player%} is set:
-		set walk speed of player to {-infobar.speed::%player%}
-		delete {-infobar.speed::%player%}
+on quit or unload or death:
+	if {-infobar.lock::%player%} is set:
+		InfobarRelease(player)
 	delete {-infobar.rest::%player%}
-	hide hud element "exhausted" for player
