@@ -453,7 +453,7 @@ public final class LeashManager {
             double dist = delta.length();
 
             // Проверка на разрыв поводка по максимальной дистанции
-            if (al.breakDistance > 0f && dist >= al.breakDistance) {
+            if (al.breakDistance > 0f && dist >= al.breakDistance && !fireBreakEvent(server, leashed, al)) {
                 if (toRemove == null) toRemove = new ArrayList<>();
                 toRemove.add(kv.getKey());
                 if (al.lastLeashedNetId != -1) {
@@ -464,7 +464,6 @@ public final class LeashManager {
                 if (al.dropLead && leashed.level() instanceof ServerLevel sl) {
                     sl.addFreshEntity(new ItemEntity(sl, leashed.getX(), leashed.getY() + 0.4, leashed.getZ(), new ItemStack(Items.LEAD)));
                 }
-                fireBreakEvent(server, leashed, al);
                 continue;
             }
 
@@ -546,7 +545,7 @@ public final class LeashManager {
         }
     }
 
-    private static void fireBreakEvent(MinecraftServer server, Entity leashed, ActiveLeash al) {
+    private static boolean fireBreakEvent(MinecraftServer server, Entity leashed, ActiveLeash al) {
         String victimName = leashed instanceof Player p ? p.getGameProfile().getName() : entityTypeName(leashed);
         String holderName = "block";
         ServerPlayer ctxPlayer = leashed instanceof ServerPlayer sp ? sp : null;
@@ -562,11 +561,13 @@ public final class LeashManager {
             }
         }
         if (ctxPlayer != null) {
-            ScriptLoader.fireEvent(ScriptEvent.LEASH_BREAK, ctxPlayer, Map.of(
+            var ctx = ScriptLoader.fireEvent(ScriptEvent.LEASH_BREAK, ctxPlayer, Map.of(
                     "victim", victimName,
                     "holder", holderName
             ));
+            return ctx != null && ctx.isCancelled();
         }
+        return false;
     }
 
     private static String entityTypeName(Entity e) {

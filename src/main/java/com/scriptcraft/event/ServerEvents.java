@@ -7,6 +7,7 @@ import com.scriptcraft.registry.BindingSync;
 import com.scriptcraft.registry.SlotMigration;
 import com.scriptcraft.resources.ResourceSync;
 import com.scriptcraft.script.InputSync;
+import com.scriptcraft.script.InputPolicy;
 import com.scriptcraft.script.InventoryWatch;
 import com.scriptcraft.script.ScriptLoader;
 import com.scriptcraft.script.runtime.ScriptEvent;
@@ -115,9 +116,11 @@ public final class ServerEvents {
                 com.scriptcraft.script.runtime.PropManager.syncToPlayer(player);
             }
             if (player.getStats().getValue(Stats.CUSTOM.get(Stats.LEAVE_GAME)) == 0) {
-                ScriptLoader.fireEvent(ScriptEvent.FIRST_JOIN, player);
+                var first = ScriptLoader.fireEvent(ScriptEvent.FIRST_JOIN, player);
+                if (first != null && first.isCancelled()) com.scriptcraft.script.runtime.JoinQuitMessages.setJoinMessage(player, "");
             }
-            ScriptLoader.fireEvent(ScriptEvent.JOIN, player);
+            var join = ScriptLoader.fireEvent(ScriptEvent.JOIN, player);
+            if (join != null && join.isCancelled()) com.scriptcraft.script.runtime.JoinQuitMessages.setJoinMessage(player, "");
             com.scriptcraft.script.runtime.JoinQuitMessages.flushJoinAfterEvent(player);
         }
     }
@@ -127,7 +130,8 @@ public final class ServerEvents {
     public static void onPlayerQuit(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             com.scriptcraft.script.runtime.OfflinePlayers.remember(player);
-            ScriptLoader.fireEvent(ScriptEvent.QUIT, player);
+            var quit = ScriptLoader.fireEvent(ScriptEvent.QUIT, player);
+            if (quit != null && quit.isCancelled()) com.scriptcraft.script.runtime.JoinQuitMessages.setQuitMessage(player, "");
             com.scriptcraft.script.runtime.JoinQuitMessages.flushQuitAfterEvent(player);
             InventoryWatch.forget(player);
             ResourceSync.onLogout(player);
@@ -141,6 +145,8 @@ public final class ServerEvents {
             ScoreboardManager.onQuit(player);
             SNEAK_STATE.remove(player.getUUID());
             SPRINT_STATE.remove(player.getUUID());
+            LAST_JUMP_TICK.remove(player.getUUID());
+            InputPolicy.forget(player.getUUID());
             MOVE_STATE.remove(player.getUUID());
             LAST_LEFT_CLICK_TICK.remove(player.getUUID());
             LAST_RIGHT_CLICK_TICK.remove(player.getUUID());
@@ -244,6 +250,8 @@ public final class ServerEvents {
         com.scriptcraft.script.runtime.Effects.clearCustomNames();
         SNEAK_STATE.clear();
         SPRINT_STATE.clear();
+        LAST_JUMP_TICK.clear();
+        InputPolicy.clear();
         MOVE_STATE.clear();
         LAST_LEFT_CLICK_TICK.clear();
         LAST_RIGHT_CLICK_TICK.clear();
@@ -259,6 +267,11 @@ public final class ServerEvents {
             SlotMigration.tick(event.getServer());
             ScriptLoader.tick(event.getServer());
             com.scriptcraft.script.runtime.ScriptAttributes.tickServer(event.getServer());
+            for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
+                InputPolicy.refresh(player);
+                if (InputPolicy.blocked(player, "$sprint") && player.isSprinting()) player.setSprinting(false);
+                if (InputPolicy.blocked(player, "$sneak") && player.isShiftKeyDown()) player.setShiftKeyDown(false);
+            }
             HudManager.tickLiveExpressions(event.getServer());
             com.scriptcraft.screen.ScreenManager.flushDirty(event.getServer());
             com.scriptcraft.screen.WorldScreenManager.flushDirty(event.getServer());
@@ -313,13 +326,15 @@ public final class ServerEvents {
         if (!event.isCanceled() && srcEnt instanceof ServerPlayer killer) {
             Entity victim = event.getEntity();
             String vName = victim instanceof Player p ? p.getGameProfile().getName() : entityId(victim);
-            ScriptLoader.fireEvent(ScriptEvent.KILL, killer, Map.of(
+            run(ScriptEvent.KILL, killer, event, Map.of(
                     "victim", vName,
                     "victim_uuid", victim.getStringUUID(),
                     "attacker", killer.getGameProfile().getName(),
                     "attacker_uuid", killer.getStringUUID(),
                     "cause", event.getSource().getMsgId()));
         }
+        if (event.isCanceled() && event.getEntity().getHealth() <= 0)
+            event.getEntity().setHealth(1.0F);
     }
 
     @SubscribeEvent
@@ -609,11 +624,10 @@ public final class ServerEvents {
         run(ScriptEvent.PROJECTILE_HIT, shooter, event, ph);
     }
 
-    @SubscribeEvent
-    public static void onConsume(LivingEntityUseItemEvent.Finish event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            ScriptLoader.fireEvent(ScriptEvent.CONSUME, player, Map.of("item", itemId(event.getItem())));
-        }
+    public static boolean cancelConsumption(ServerPlayer player, net.minecraft.world.item.ItemStack stack) {
+        if (ScriptLoader.getProgram().eventHandlers(ScriptEvent.CONSUME).isEmpty()) return false;
+        var ctx = ScriptLoader.fireEvent(ScriptEvent.CONSUME, player, Map.of("item", itemId(stack)));
+        return ctx != null && ctx.isCancelled();
     }
 
     @SubscribeEvent
@@ -652,9 +666,23 @@ public final class ServerEvents {
         }
     }
 
+    // For scripts without a cancellation branch preserve the Forge post-event and its item count.
+    public static boolean needsBefore(ScriptEvent event) {
+        for (var h : ScriptLoader.getProgram().eventHandlers(event))
+            if (InputSync.containsCancel(h.actions())) return true;
+        return false;
+    }
+
+    public static boolean cancelItemAction(ScriptEvent event, ServerPlayer player, ItemStack stack) {
+        if (!needsBefore(event)) return false;
+        var ctx = ScriptLoader.fireEvent(event, player, Map.of(
+                "item", itemId(stack), "amount", Integer.toString(stack.getCount())));
+        return ctx != null && ctx.isCancelled();
+    }
+
     @SubscribeEvent
     public static void onCraft(PlayerEvent.ItemCraftedEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
+        if (event.getEntity() instanceof ServerPlayer player && !needsBefore(ScriptEvent.CRAFT)) {
             ItemStack stack = event.getCrafting();
             ScriptLoader.fireEvent(ScriptEvent.CRAFT, player, Map.of(
                     "item", itemId(stack),
@@ -675,11 +703,11 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onJump(LivingEvent.LivingJumpEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            handleJump(player, false);
+            handleJump(player);
         }
     }
 
-    public static void handleJump(ServerPlayer player, boolean fromClientPacket) {
+    private static void handleJump(ServerPlayer player) {
         if (player == null || player.getServer() == null) {
             return;
         }
@@ -694,18 +722,12 @@ public final class ServerEvents {
             player.setDeltaMovement(v.x, Math.min(0.0, v.y), v.z);
             player.hurtMarked = true;
             player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(player));
-        } else if (fromClientPacket) {
-            // Клиент заранее погасил прыжок, но условие if в on jump не сработало — разрешаем прыжок с сервера
-            net.minecraft.world.phys.Vec3 v = player.getDeltaMovement();
-            player.setDeltaMovement(v.x, 0.42D, v.z);
-            player.hurtMarked = true;
-            player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(player));
         }
     }
 
     @SubscribeEvent
     public static void onItemBreak(PlayerDestroyItemEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
+        if (event.getEntity() instanceof ServerPlayer player && !needsBefore(ScriptEvent.ITEM_BREAK)) {
             ScriptLoader.fireEvent(ScriptEvent.ITEM_BREAK, player, Map.of("item", itemId(event.getOriginal())));
         }
     }
@@ -716,15 +738,15 @@ public final class ServerEvents {
             return;
         }
         UUID id = player.getUUID();
+        if (InputPolicy.blocked(player, "$sprint") && player.isSprinting()) player.setSprinting(false);
+        if (InputPolicy.blocked(player, "$sneak") && player.isShiftKeyDown()) player.setShiftKeyDown(false);
         boolean sneaking = player.isShiftKeyDown();
         Boolean prevSneak = SNEAK_STATE.put(id, sneaking);
         if (prevSneak != null && prevSneak != sneaking) {
             ExecutionContext ctx = ScriptLoader.fireEvent(ScriptEvent.SNEAK, player, Map.of("sneaking", Boolean.toString(sneaking)));
-            if (ctx != null && ctx.isCancelled()) {
-                player.setShiftKeyDown(prevSneak);
-                if (!prevSneak) {
-                    player.setPose(net.minecraft.world.entity.Pose.STANDING);
-                }
+            if (sneaking && ctx != null && ctx.isCancelled()) {
+                player.setShiftKeyDown(false);
+                player.setPose(net.minecraft.world.entity.Pose.STANDING);
                 SNEAK_STATE.put(id, prevSneak);
             }
         }
@@ -732,14 +754,9 @@ public final class ServerEvents {
         Boolean prevSprint = SPRINT_STATE.put(id, sprinting);
         if (prevSprint != null && prevSprint != sprinting) {
             ExecutionContext ctx = ScriptLoader.fireEvent(ScriptEvent.SPRINT, player, Map.of("sprinting", Boolean.toString(sprinting)));
-            if (ctx != null && ctx.isCancelled()) {
-                player.setSprinting(prevSprint);
-                if (!prevSprint) {
-                    net.minecraft.world.phys.Vec3 v = player.getDeltaMovement();
-                    player.setDeltaMovement(v.x * 0.6, v.y, v.z * 0.6);
-                    player.hurtMarked = true;
-                    player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(player));
-                }
+            if (sprinting && ctx != null && ctx.isCancelled()) {
+                player.setSprinting(false);
+                InputPolicy.stopSprint(player);
                 SPRINT_STATE.put(id, prevSprint);
             }
         }
@@ -896,6 +913,17 @@ public final class ServerEvents {
                 return;
             }
             run(ScriptEvent.DROP, player, event, Map.of("item", itemId(event.getEntity().getItem())));
+            // Forge has already removed the stack. Creative tosses can originate in the catalogue.
+            if (event.isCanceled() && !player.isCreative()) {
+                ItemStack remaining = event.getEntity().getItem().copy();
+                player.getInventory().add(remaining);
+                if (!remaining.isEmpty()) {
+                    // A handler may have filled the free slot. Never destroy the remainder.
+                    event.getEntity().setItem(remaining);
+                    event.setCanceled(false);
+                }
+                player.containerMenu.broadcastChanges();
+            }
         }
     }
 
@@ -983,13 +1011,17 @@ public final class ServerEvents {
     }
 
     @SubscribeEvent
-    public static void onWorldChange(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            MOVE_STATE.remove(player.getUUID());
-            ScriptLoader.fireEvent(ScriptEvent.WORLD_CHANGE, player, Map.of(
-                    "from", event.getFrom().location().toString(),
-                    "world", event.getTo().location().toString()));
+    public static void beforeWorldChange(net.minecraftforge.event.entity.EntityTravelToDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && !player.level().dimension().equals(event.getDimension())) {
+            run(ScriptEvent.WORLD_CHANGE, player, event, Map.of(
+                    "from", player.level().dimension().location().toString(),
+                    "world", event.getDimension().location().toString()));
         }
+    }
+
+    @SubscribeEvent
+    public static void onWorldChange(PlayerEvent.PlayerChangedDimensionEvent event) {
+        MOVE_STATE.remove(event.getEntity().getUUID());
     }
 
     @SubscribeEvent

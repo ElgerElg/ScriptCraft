@@ -418,37 +418,8 @@ public final class WorldScreenManager {
             }
         }
 
-        // Если это Toggle или Slider — синхронизируем новое состояние всем игрокам вокруг!
-        if (el instanceof ToggleElement tg) {
-            boolean nextVal = !tg.value();
-            List<ScreenElement> copy = new ArrayList<>(entry.elements());
-            copy.set(elementIndex, ScreenMeta.withControlValue(tg, nextVal));
-            WorldScreenEntry updated = entry.withElements(copy);
-            SCREENS.put(key, updated);
-            broadcast(player.getServer(), new WorldScreenPacket.Sync(WorldScreenPacket.Sync.UPSERT, List.of(updated), ""));
-            ScriptLoader.fireEvent(ScriptEvent.GUI_CHANGE, player, Map.of(
-                    "screen", entry.id(),
-                    "element", elId.isEmpty() ? label : elId,
-                    "value", Boolean.toString(nextVal)));
-        } else if (el instanceof SliderElement sl && !newValue.isEmpty()) {
-            try {
-                double nv = Double.parseDouble(newValue);
-                nv = Math.max(sl.min(), Math.min(sl.max(), nv));
-                List<ScreenElement> copy = new ArrayList<>(entry.elements());
-                copy.set(elementIndex, ScreenMeta.withControlValue(sl, nv));
-                WorldScreenEntry updated = entry.withElements(copy);
-                SCREENS.put(key, updated);
-                broadcast(player.getServer(), new WorldScreenPacket.Sync(WorldScreenPacket.Sync.UPSERT, List.of(updated), ""));
-                ScriptLoader.fireEvent(ScriptEvent.GUI_CHANGE, player, Map.of(
-                        "screen", entry.id(),
-                        "element", elId.isEmpty() ? "slider" : elId,
-                        "value", com.scriptcraft.script.runtime.Expression.toText(nv)));
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
         // Вызываем событие on world screen click ["<id>"]:
-        ScriptLoader.fireEvent(ScriptEvent.WORLD_SCREEN_CLICK, player, Map.of(
+        var click = ScriptLoader.fireEvent(ScriptEvent.WORLD_SCREEN_CLICK, player, Map.of(
                 "screen", entry.id(),
                 "element", elId.isEmpty() ? label : elId,
                 "button", label,
@@ -456,6 +427,39 @@ public final class WorldScreenManager {
                 "y", Double.toString(entry.y()),
                 "z", Double.toString(entry.z())
         ));
+        if ((click != null && click.isCancelled()) || SCREENS.get(key) != entry) return;
+
+        // Если это Toggle или Slider — синхронизируем новое состояние всем игрокам вокруг!
+        if (el instanceof ToggleElement tg) {
+            boolean nextVal = !tg.value();
+            var change = ScriptLoader.fireEvent(ScriptEvent.GUI_CHANGE, player, Map.of(
+                    "screen", entry.id(),
+                    "element", elId.isEmpty() ? label : elId,
+                    "value", Boolean.toString(nextVal)));
+            if ((change != null && change.isCancelled()) || SCREENS.get(key) != entry) return;
+            List<ScreenElement> copy = new ArrayList<>(entry.elements());
+            copy.set(elementIndex, ScreenMeta.withControlValue(tg, nextVal));
+            WorldScreenEntry updated = entry.withElements(copy);
+            SCREENS.put(key, updated);
+            broadcast(player.getServer(), new WorldScreenPacket.Sync(WorldScreenPacket.Sync.UPSERT, List.of(updated), ""));
+        } else if (el instanceof SliderElement sl && !newValue.isEmpty()) {
+            try {
+                double nv = Double.parseDouble(newValue);
+                nv = Math.max(sl.min(), Math.min(sl.max(), nv));
+                if (!Double.isFinite(nv)) return;
+                var change = ScriptLoader.fireEvent(ScriptEvent.GUI_CHANGE, player, Map.of(
+                        "screen", entry.id(),
+                        "element", elId.isEmpty() ? "slider" : elId,
+                        "value", com.scriptcraft.script.runtime.Expression.toText(nv)));
+                if ((change != null && change.isCancelled()) || SCREENS.get(key) != entry) return;
+                List<ScreenElement> copy = new ArrayList<>(entry.elements());
+                copy.set(elementIndex, ScreenMeta.withControlValue(sl, nv));
+                WorldScreenEntry updated = entry.withElements(copy);
+                SCREENS.put(key, updated);
+                broadcast(player.getServer(), new WorldScreenPacket.Sync(WorldScreenPacket.Sync.UPSERT, List.of(updated), ""));
+            } catch (NumberFormatException ignored) {
+            }
+        }
 
         // Выполняем привязанный action (fn:myFunc(), /команда или close -> удалить 3D-экран)
         if ("close".equalsIgnoreCase(rawAction)) {

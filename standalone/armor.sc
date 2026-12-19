@@ -35,9 +35,6 @@ on join or load or respawn:
 		image "unionmc_scprp:textures/gui/sprint_icon_5.png" at 16 -14 size 14x14 texture 16x16 anchor bottom_left color #6DEBD1 layer 3 id stamina_icon
 		bar "staminabar" value attribute "stamina" of player max attribute_max "stamina" of player bar_style segmented segments 10 at 35 -18 size 177x6 anchor bottom_left color #22C9B8 color2 #86F4BA background #FF244049 smooth pulse_low layer 3 design nanovg
 		text "ПЕРЕДЫШКА" at 143 -76 size 73x12 anchor bottom_left color #FFBE73 shadow layer 4 id exhausted hidden design nanovg font "unionmc_scprp/fonts/web_bold.ttf" align right valign middle font_size 10
-	# Убираем оставшийся после аварийного завершения модификатор, только если он есть.
-	execute console command "execute as %player% if data entity @s Attributes[].Modifiers[{Name:'sc_infobar_rest'}] run attribute @s minecraft:generic.movement_speed modifier remove 0a19c438-5630-4309-b6fb-197dfdbda1ca"
-	delete {-infobar.limited::%player%}
 
 on damage of player:
 	set {_pool} to attribute "armor" of player
@@ -50,26 +47,11 @@ on damage of player:
 			set attribute "armor" of player to 0
 			set damage to {_hit} - {_pool}
 
-# Только для Minecraft 1.20.1. Нужен allowCommandEffects = true.
-# У спринта множитель 1,3. Второй множитель 1/1,3 убирает только прибавку.
-# Уникальный UUID принадлежит этой панели. Базовую скорость не меняем.
-function InfobarLimit(p: player):
-	if {-infobar.limited::%p%} is not set:
-		execute console command "attribute %p% minecraft:generic.movement_speed modifier add 0a19c438-5630-4309-b6fb-197dfdbda1ca sc_infobar_rest -0.23076923076923078 multiply"
-		set {-infobar.limited::%p%} to 1
-
-function InfobarUnlimit(p: player):
-	if {-infobar.limited::%p%} is set:
-		execute console command "attribute %p% minecraft:generic.movement_speed modifier remove 0a19c438-5630-4309-b6fb-197dfdbda1ca"
-		delete {-infobar.limited::%p%}
-
-# Срабатывает при любом способе начала/остановки спринта, включая двойное W.
+# Проверяется и при удержании спринта. Клиент блокирует сам спринт, включая двойное W.
 on sprint:
-	if player is sprinting:
+	if %sprinting% is "true":
 		if {-infobar.lock::%player%} is set or attribute "stamina" of player <= 0:
-			InfobarLimit(player)
-	else:
-		InfobarUnlimit(player)
+			cancel event
 
 # Таймер идёт независимо от попыток бега. Первый балл вернётся через 25 x 4 тика.
 every 4 ticks:
@@ -81,13 +63,7 @@ every 4 ticks:
 				add 1 to attribute "stamina" of loop-player
 				set {-infobar.rest::%loop-player%} to 0
 				delete {-infobar.lock::%loop-player%}
-				InfobarUnlimit(loop-player)
 				hide hud element "exhausted" for loop-player
-			else:
-				if loop-player is sprinting:
-					InfobarLimit(loop-player)
-				else:
-					InfobarUnlimit(loop-player)
 		else:
 			if {_s} > 0:
 				if loop-player is sprinting:
@@ -109,11 +85,8 @@ every 4 ticks:
 				delete {-infobar.rest::%loop-player%}
 				set {-infobar.lock::%loop-player%} to 25
 				show hud element "exhausted" for loop-player
-				if loop-player is sprinting:
-					InfobarLimit(loop-player)
 
 on quit or unload or death:
-	InfobarUnlimit(player)
 	delete {-infobar.lock::%player%}
 	delete {-infobar.rest::%player%}
 	hide hud element "exhausted" for player

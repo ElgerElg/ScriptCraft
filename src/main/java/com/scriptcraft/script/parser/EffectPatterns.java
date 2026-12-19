@@ -904,6 +904,8 @@ final class EffectPatterns {
         rule("clear|remove|hide scoreboard of|for|from %target%", c -> new Effects.ScoreboardClear(c.target(0)));
         rule("clear|remove|hide scoreboard", c -> new Effects.ScoreboardClear(new Target.Self()));
         rule("stop", c -> new Actions.Stop());
+        rule("uncancel event", c -> new Actions.UncancelEvent());
+        rule("uncancel the event", c -> new Actions.UncancelEvent());
         rule("cancel event", c -> new Actions.CancelEvent());
         rule("cancel the event", c -> new Actions.CancelEvent());
         rule("set join message to none|empty", c -> new Effects.SetJoinQuitMessage(true, null));

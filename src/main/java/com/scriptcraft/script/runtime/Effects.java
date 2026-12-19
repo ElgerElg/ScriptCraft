@@ -3293,7 +3293,7 @@ public final class Effects {
             }
             List<ServerPlayer> audience = viewers == null ? null : viewers.resolve(ctx);
             for (ServerPlayer subject : animated) {
-                AnimationStateTracker.onPlayerPlay(subject, animId, spd);
+                if (!AnimationStateTracker.onPlayerPlay(subject, animId, spd)) continue;
                 com.scriptcraft.network.PlayerAnimPacket pkt = com.scriptcraft.network.PlayerAnimPacket.playWithMode(
                         subject.getUUID(), animId, vm, spd, fade);
                 if (audience != null) {
@@ -3600,7 +3600,7 @@ public final class Effects {
                     ? (ctx.player() == null ? List.of() : List.of(ctx.player()))
                     : target.resolve(ctx);
             for (ServerPlayer p : players) {
-                AnimationStateTracker.onGeoItemPlay(p, offhand, anim, loopMode, spd);
+                if (!AnimationStateTracker.onGeoItemPlay(p, offhand, anim, loopMode, spd)) continue;
                 var pkt = com.scriptcraft.network.GeoSyncPacket.itemAnim(p.getUUID(), offhand, anim, loopMode, spd, viewMode);
                 if (viewMode == com.scriptcraft.network.GeoSyncPacket.VIEW_FIRST_PERSON) {
                     com.scriptcraft.network.ModNetwork.sendTo(p, pkt);
@@ -3646,10 +3646,10 @@ public final class Effects {
             }
             String anim = animName == null ? "" : Expression.toText(animName.evaluate(ctx)).strip();
             float spd = speed == null ? 1.0f : (float) number(speed, ctx);
+            if (!AnimationStateTracker.onGeoBlockPlay(level, pos, anim, loopMode, spd)) return;
             if (level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe) {
                 sbe.triggerAnimation(anim, loopMode, spd);
             }
-            AnimationStateTracker.onGeoBlockPlay(level, pos, anim, loopMode, spd);
             var pkt = com.scriptcraft.network.GeoSyncPacket.blockAnim(pos, anim, loopMode, spd);
             for (ServerPlayer viewer : level.players()) {
                 if (viewer.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 96.0 * 96.0) {

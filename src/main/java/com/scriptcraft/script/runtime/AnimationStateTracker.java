@@ -253,12 +253,23 @@ public final class AnimationStateTracker {
     // 1. PlayerAnimatorAPI (игроки)
     // =========================================================================
 
-    public static void onPlayerPlay(ServerPlayer player, String animId, float speed) {
-        if (player == null || animId == null || animId.isBlank()) return;
+    // Keep the provisional state visible to start handlers. A nested play/stop wins.
+    private static <K> boolean commitStart(Map<K, ActiveRecord> states, K key,
+                                           ActiveRecord previous, ActiveRecord pending, boolean accepted) {
+        if (states.get(key) != pending) return false;
+        if (accepted) return true;
+        if (previous == null) states.remove(key, pending);
+        else states.replace(key, pending, previous);
+        return false;
+    }
+
+    public static boolean onPlayerPlay(ServerPlayer player, String animId, float speed) {
+        if (player == null || animId == null || animId.isBlank()) return true;
+        ActiveRecord previous = PLAYER_ANIMS.get(player.getUUID());
         ActiveRecord rec = putPlayerRecord(player.getUUID(), animId, speed);
-        if (rec != null) {
-            firePlayerAnimEvent(ScriptEvent.PLAYER_ANIM_START, player, rec);
-        }
+        if (rec == null) return true;
+        return commitStart(PLAYER_ANIMS, player.getUUID(), previous, rec,
+                firePlayerAnimEvent(ScriptEvent.PLAYER_ANIM_START, player, rec));
     }
 
     public static void onPlayerPlay(UUID uuid, String animId, float speed) {
@@ -347,8 +358,8 @@ public final class AnimationStateTracker {
     // 2. GeckoLib Entity / Mob
     // =========================================================================
 
-    public static void onGeoEntityPlay(ScriptGeoEntity geo, String animName, int loopMode, float speed) {
-        if (geo == null || animName == null || animName.isBlank()) return;
+    public static boolean onGeoEntityPlay(ScriptGeoEntity geo, String animName, int loopMode, float speed) {
+        if (geo == null || animName == null || animName.isBlank()) return true;
         String clean = animName.strip();
         AnimMeta meta = readGeoAnimMeta(geo.getAnimFilePath(), clean);
         boolean loop = (loopMode == 1) || (loopMode < 0 && meta != null && meta.loop);
@@ -359,11 +370,10 @@ public final class AnimationStateTracker {
         ActiveRecord rec = new ActiveRecord(clean, System.currentTimeMillis(), dur, loop, hold,
                 Math.max(0.05f, speed), "", false, false,
                 geo.getUUID(), worldId, geo.getBlockX(), geo.getBlockY(), geo.getBlockZ(), defId, false);
-        ENTITY_ANIMS.put(geo.getUUID(), rec);
+        ActiveRecord previous = ENTITY_ANIMS.put(geo.getUUID(), rec);
         MinecraftServer srv = geo.getServer();
-        if (srv != null) {
-            fireGeoEntityAnimEvent(ScriptEvent.GEO_ENTITY_ANIM_START, srv, geo, rec);
-        }
+        return commitStart(ENTITY_ANIMS, geo.getUUID(), previous, rec,
+                srv == null || fireGeoEntityAnimEvent(ScriptEvent.GEO_ENTITY_ANIM_START, srv, geo, rec));
     }
 
     public static void onGeoEntityPlay(UUID uuid, String animFile, String animName, int loopMode, float speed) {
@@ -459,15 +469,15 @@ public final class AnimationStateTracker {
         return null;
     }
 
-    public static void onGeoBlockPlay(ServerLevel level, BlockPos pos, String animName, int loopMode, float speed) {
-        if (level == null || pos == null) return;
+    public static boolean onGeoBlockPlay(ServerLevel level, BlockPos pos, String animName, int loopMode, float speed) {
+        if (level == null || pos == null) return true;
         String key = blockKey(level, pos);
         if (animName == null || animName.isBlank()) {
             ActiveRecord prev = BLOCK_ANIMS.get(key);
             if (prev != null) {
                 BLOCK_ANIMS.put(key, prev.stoppedCopy());
             }
-            return;
+            return true;
         }
         String clean = animName.strip();
         String blockId = Bindings.Snapshot.logicalBlockId(level.getBlockState(pos).getBlock());
@@ -481,8 +491,9 @@ public final class AnimationStateTracker {
         ActiveRecord rec = new ActiveRecord(clean, System.currentTimeMillis(), dur, loop, hold,
                 Math.max(0.05f, speed), "", false, false,
                 null, worldId, pos.getX(), pos.getY(), pos.getZ(), blockId, false);
-        BLOCK_ANIMS.put(key, rec);
-        fireGeoBlockAnimEvent(ScriptEvent.GEO_BLOCK_ANIM_START, level.getServer(), worldId, pos, blockId, rec);
+        ActiveRecord previous = BLOCK_ANIMS.put(key, rec);
+        return commitStart(BLOCK_ANIMS, key, previous, rec,
+                fireGeoBlockAnimEvent(ScriptEvent.GEO_BLOCK_ANIM_START, level.getServer(), worldId, pos, blockId, rec));
     }
 
     public static boolean isGeoBlockPlaying(ServerLevel level, BlockPos pos, @Nullable String wantName) {
@@ -556,15 +567,15 @@ public final class AnimationStateTracker {
         return null;
     }
 
-    public static void onGeoItemPlay(ServerPlayer player, boolean offhand, String animName, int loopMode, float speed) {
-        if (player == null) return;
+    public static boolean onGeoItemPlay(ServerPlayer player, boolean offhand, String animName, int loopMode, float speed) {
+        if (player == null) return true;
         String key = player.getUUID() + (offhand ? ":off" : ":main");
         if (animName == null || animName.isBlank()) {
             ActiveRecord prev = ITEM_ANIMS.get(key);
             if (prev != null) {
                 ITEM_ANIMS.put(key, prev.stoppedCopy());
             }
-            return;
+            return true;
         }
         String clean = animName.strip();
         ItemStack stack = offhand ? player.getOffhandItem() : player.getMainHandItem();
@@ -578,8 +589,9 @@ public final class AnimationStateTracker {
         ActiveRecord rec = new ActiveRecord(clean, System.currentTimeMillis(), dur, loop, hold,
                 Math.max(0.05f, speed), "", false, false,
                 player.getUUID(), null, 0, 0, 0, itemId, offhand);
-        ITEM_ANIMS.put(key, rec);
-        fireGeoItemAnimEvent(ScriptEvent.GEO_ITEM_ANIM_START, player, rec);
+        ActiveRecord previous = ITEM_ANIMS.put(key, rec);
+        return commitStart(ITEM_ANIMS, key, previous, rec,
+                fireGeoItemAnimEvent(ScriptEvent.GEO_ITEM_ANIM_START, player, rec));
     }
 
     public static boolean isGeoItemPlaying(ServerPlayer player, boolean offhand, @Nullable String wantName) {
@@ -626,21 +638,22 @@ public final class AnimationStateTracker {
     // Отправка событий скриптов (с защитой от бесконечной рекурсии)
     // =========================================================================
 
-    private static void fireGuarded(ScriptEvent event, @Nullable MinecraftServer server,
+    private static boolean fireGuarded(ScriptEvent event, @Nullable MinecraftServer server,
                                     @Nullable ServerPlayer player, Map<String, String> ph) {
-        if (server == null) return;
-        if (ScriptLoader.getProgram().eventHandlers(event).isEmpty()) return;
+        if (server == null) return true;
+        if (ScriptLoader.getProgram().eventHandlers(event).isEmpty()) return true;
         int depth = EVENT_DEPTH.get();
-        if (depth >= MAX_EVENT_DEPTH) return;
+        if (depth >= MAX_EVENT_DEPTH) return true;
         EVENT_DEPTH.set(depth + 1);
         try {
-            ScriptLoader.fireEvent(event, server, player, ph);
+            ExecutionContext ctx = ScriptLoader.fireEvent(event, server, player, ph);
+            return ctx == null || !ctx.isCancelled();
         } finally {
             EVENT_DEPTH.set(depth);
         }
     }
 
-    private static void firePlayerAnimEvent(ScriptEvent event, ServerPlayer player, ActiveRecord rec) {
+    private static boolean firePlayerAnimEvent(ScriptEvent event, ServerPlayer player, ActiveRecord rec) {
         long scaledMs = rec.scaledDurationMs();
         Map<String, String> ph = new HashMap<>();
         ph.put("animation", rec.animId);
@@ -650,10 +663,10 @@ public final class AnimationStateTracker {
         ph.put("speed", Expression.toText((double) rec.speed));
         ph.put("loop", Boolean.toString(rec.loop));
         ph.put("next_animation", rec.nextAnim.isEmpty() ? "none" : rec.nextAnim);
-        fireGuarded(event, player.getServer(), player, ph);
+        return fireGuarded(event, player.getServer(), player, ph);
     }
 
-    private static void fireGeoEntityAnimEvent(ScriptEvent event, MinecraftServer server, Entity entity, ActiveRecord rec) {
+    private static boolean fireGeoEntityAnimEvent(ScriptEvent event, MinecraftServer server, Entity entity, ActiveRecord rec) {
         long scaledMs = rec.scaledDurationMs();
         String entType = (entity instanceof ScriptGeoEntity geo && !geo.getDefId().isEmpty())
                 ? geo.getDefId()
@@ -675,10 +688,10 @@ public final class AnimationStateTracker {
         ph.put("duration_ms", Long.toString(scaledMs));
         ph.put("speed", Expression.toText((double) rec.speed));
         ph.put("loop", Boolean.toString(rec.loop));
-        fireGuarded(event, server, null, ph);
+        return fireGuarded(event, server, null, ph);
     }
 
-    private static void fireGeoBlockAnimEvent(ScriptEvent event, MinecraftServer server,
+    private static boolean fireGeoBlockAnimEvent(ScriptEvent event, MinecraftServer server,
                                               @Nullable String worldId, BlockPos pos, String blockId, ActiveRecord rec) {
         long scaledMs = rec.scaledDurationMs();
         Map<String, String> ph = new HashMap<>();
@@ -693,10 +706,10 @@ public final class AnimationStateTracker {
         ph.put("duration_ms", Long.toString(scaledMs));
         ph.put("speed", Expression.toText((double) rec.speed));
         ph.put("loop", Boolean.toString(rec.loop));
-        fireGuarded(event, server, null, ph);
+        return fireGuarded(event, server, null, ph);
     }
 
-    private static void fireGeoItemAnimEvent(ScriptEvent event, ServerPlayer player, ActiveRecord rec) {
+    private static boolean fireGeoItemAnimEvent(ScriptEvent event, ServerPlayer player, ActiveRecord rec) {
         long scaledMs = rec.scaledDurationMs();
         String itemId = rec.targetId != null ? rec.targetId : "minecraft:air";
         Map<String, String> ph = new HashMap<>();
@@ -708,7 +721,7 @@ public final class AnimationStateTracker {
         ph.put("duration_ms", Long.toString(scaledMs));
         ph.put("speed", Expression.toText((double) rec.speed));
         ph.put("loop", Boolean.toString(rec.loop));
-        fireGuarded(event, player.getServer(), player, ph);
+        return fireGuarded(event, player.getServer(), player, ph);
     }
 
     @Nullable

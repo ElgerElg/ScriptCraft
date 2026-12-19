@@ -745,6 +745,10 @@ public final class ExecutionContext {
         cancelled = true;
     }
 
+    public void uncancelEvent() {
+        cancelled = false;
+    }
+
     public boolean isCancelled() {
         return cancelled;
     }

@@ -246,6 +246,7 @@ public final class StudioAutocomplete {
         flow("chance of $0%:", "chance of <N>%:", "случайный шанс", "chance random шанс");
         flow("return $0", "return <значение>", "вернуть из функции", "return выход результат");
         flow("stop", "stop", "прервать выполнение", "stop break выход");
+        flow("uncancel event", "uncancel event", "снять отмену в текущем событии", "uncancel the event разрешить");
         flow("cancel event", "cancel event", "отменить событие", "cancel the event отмена");
 
         // ==================== ЭФФЕКТЫ (ВСЕ КАТЕГОРИИ МОДА + ПОВОДОК LEASH) ====================

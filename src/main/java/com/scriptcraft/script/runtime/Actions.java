@@ -515,6 +515,13 @@ public final class Actions {
     }
 
     /** cancel event — отменить чат, ломание, установку, клик, выбрасывание, урон, смерть, смену режима. */
+    public record UncancelEvent() implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.uncancelEvent();
+        }
+    }
+
     public record CancelEvent() implements Action {
         @Override
         public void execute(ExecutionContext ctx) {

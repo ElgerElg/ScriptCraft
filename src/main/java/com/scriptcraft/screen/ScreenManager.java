@@ -136,13 +136,23 @@ public final class ScreenManager {
             return;
         }
         DIRTY_PLAYERS.remove(uuid);
-        OPEN.put(uuid, new PlayerScreen(title, elements, dimBackground, cleanAnim));
+        PlayerScreen next = new PlayerScreen(title, elements, dimBackground, cleanAnim);
+        OPEN.put(uuid, next);
+        if (!sameTitle) {
+            var ctx = ScriptLoader.fireEvent(ScriptEvent.SCREEN_OPEN, player, Map.of("screen", title));
+            if (OPEN.get(uuid) != next) return;
+            if (ctx != null && ctx.isCancelled()) {
+                if (prev == null) OPEN.remove(uuid);
+                else OPEN.put(uuid, prev);
+                return;
+            }
+        }
         InputSync.allowScreenElements(player, elements);
+        if (!sameTitle) com.scriptcraft.script.InputPolicy.refresh(player);
         if (sameTitle) {
             ModNetwork.sendTo(player, new OpenScreenPacket(new ScreenDescription(PATCH_PREFIX + title, List.copyOf(elements), dimBackground, cleanAnim)));
         } else {
             ModNetwork.sendTo(player, new OpenScreenPacket(new ScreenDescription(title, List.copyOf(elements), dimBackground, cleanAnim)));
-            ScriptLoader.fireEvent(ScriptEvent.SCREEN_OPEN, player, Map.of("screen", title));
         }
     }
 
@@ -268,13 +278,25 @@ public final class ScreenManager {
         } else {
             return;
         }
+        String valueKey = id.toLowerCase(Locale.ROOT);
+        Object previous = ps.values.put(valueKey, parsedVal);
         ps.elements.set(idx, updated);
-        ps.values.put(id.toLowerCase(Locale.ROOT), parsedVal);
         String valStr = com.scriptcraft.script.runtime.Expression.toText(parsedVal);
-        ScriptLoader.fireEvent(ScriptEvent.GUI_CHANGE, player, Map.of(
+        var change = ScriptLoader.fireEvent(ScriptEvent.GUI_CHANGE, player, Map.of(
                 "element", id,
                 "value", valStr,
                 "screen", ps.title));
+        if (OPEN.get(player.getUUID()) != ps) return;
+        if (change != null && change.isCancelled()) {
+            if (idx < ps.elements.size() && ps.elements.get(idx) == updated) {
+                ps.elements.set(idx, old);
+                if (previous == null) ps.values.remove(valueKey);
+                else ps.values.put(valueKey, previous);
+                ModNetwork.sendTo(player, new OpenScreenPacket(new ScreenDescription(
+                        DELTA_PREFIX + ps.title, List.of(old), ps.dimBackground)));
+            }
+            return;
+        }
         String packedAct = ScreenMeta.elementPackedAction(updated);
         String rawAct = ScreenMeta.rawAction(packedAct);
         if (rawAct.startsWith("fn:")) {
@@ -410,37 +432,33 @@ public final class ScreenManager {
     }
 
     public static void close(ServerPlayer player) {
-        if (player == null) {
-            return;
-        }
-        UUID uuid = player.getUUID();
-        DIRTY_PLAYERS.remove(uuid);
-        PlayerScreen removed = OPEN.remove(uuid);
-        InputSync.clearScreen(player);
-        ModNetwork.sendTo(player, new OpenScreenPacket(new ScreenDescription(CLOSE_TOKEN, List.of())));
-        if (removed != null) {
-            ScriptLoader.fireEvent(ScriptEvent.SCREEN_CLOSE, player, Map.of("screen", removed.title));
-        }
+        finishClose(player, null, false);
     }
 
-    /** Клиент сообщил о закрытии экрана (Esc, кнопка close и т.д.). */
     public static void onClientClosed(ServerPlayer player, String closedTitle) {
-        if (player == null) {
-            return;
-        }
+        finishClose(player, closedTitle, true);
+    }
+
+    private static void finishClose(ServerPlayer player, String title, boolean clientClosed) {
+        if (player == null) return;
         UUID uuid = player.getUUID();
         PlayerScreen current = OPEN.get(uuid);
-        if (current != null && closedTitle != null && !closedTitle.isEmpty() && !Objects.equals(current.title, closedTitle)) {
-            // Устаревший пакет закрытия предыдущего экрана после перехода на новый — игнорируем
-            return;
+        if (clientClosed && (current == null || !Objects.equals(current.title, title))) return;
+        if (current != null) {
+            OPEN.remove(uuid);
+            var ctx = ScriptLoader.fireEvent(ScriptEvent.SCREEN_CLOSE, player, Map.of("screen", current.title));
+            if (OPEN.containsKey(uuid)) return; // the handler opened another screen
+            if (ctx != null && ctx.isCancelled()) {
+                OPEN.put(uuid, current);
+                if (clientClosed) ModNetwork.sendTo(player, new OpenScreenPacket(new ScreenDescription(
+                        current.title, List.copyOf(current.elements), current.dimBackground, current.anim)));
+                return;
+            }
         }
         DIRTY_PLAYERS.remove(uuid);
-        PlayerScreen removed = OPEN.remove(uuid);
         InputSync.clearScreen(player);
-        String title = removed != null ? removed.title : (closedTitle == null ? "" : closedTitle);
-        if (!title.isEmpty()) {
-            ScriptLoader.fireEvent(ScriptEvent.SCREEN_CLOSE, player, Map.of("screen", title));
-        }
+        com.scriptcraft.script.InputPolicy.refresh(player);
+        if (!clientClosed) ModNetwork.sendTo(player, new OpenScreenPacket(new ScreenDescription(CLOSE_TOKEN, List.of())));
     }
 
     public static void onQuit(ServerPlayer player) {

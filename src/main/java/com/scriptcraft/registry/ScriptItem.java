@@ -520,15 +520,15 @@ public abstract class ScriptItem extends Item {
     }
 
     private static void startHoldAnimations(ServerPlayer sp, boolean offhand, ItemDefinition def) {
-        if (def.holdGeoAnim() != null && !def.holdGeoAnim().isBlank()) {
+        if (def.holdGeoAnim() != null && !def.holdGeoAnim().isBlank()
+                    && com.scriptcraft.script.runtime.AnimationStateTracker.onGeoItemPlay(sp, offhand, def.holdGeoAnim(), 1, 1.0f)) {
             int geoVm = ItemDefinition.viewModeCode(def.holdGeoView());
-            com.scriptcraft.script.runtime.AnimationStateTracker.onGeoItemPlay(sp, offhand, def.holdGeoAnim(), 1, 1.0f);
             ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sp),
                     GeoSyncPacket.itemAnim(sp.getUUID(), offhand, def.holdGeoAnim(), 1, 1.0f, geoVm));
         }
-        if (def.holdPlayerAnim() != null && !def.holdPlayerAnim().isBlank()) {
+        if (def.holdPlayerAnim() != null && !def.holdPlayerAnim().isBlank()
+                    && com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerPlay(sp, def.holdPlayerAnim(), 1.0f)) {
             int paVm = ItemDefinition.viewModeCode(def.holdPlayerView());
-            com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerPlay(sp, def.holdPlayerAnim(), 1.0f);
             PlayerAnimPacket pkt = PlayerAnimPacket.playWithMode(sp.getUUID(), def.holdPlayerAnim(), paVm, 1.0f, 2);
             if (paVm == PlayerAnimPacket.VIEW_FIRST_PERSON) {
                 ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sp), pkt);
@@ -547,14 +547,17 @@ public abstract class ScriptItem extends Item {
             String relGeo = playRelease && def.releaseGeoAnim() != null ? def.releaseGeoAnim() : "";
             int loop = 0;
             int geoVm = ItemDefinition.viewModeCode(def.holdGeoView());
-            com.scriptcraft.script.runtime.AnimationStateTracker.onGeoItemPlay(sp, offhand, relGeo, loop, 1.0f);
+            if (!com.scriptcraft.script.runtime.AnimationStateTracker.onGeoItemPlay(sp, offhand, relGeo, loop, 1.0f)) {
+                relGeo = "";
+                com.scriptcraft.script.runtime.AnimationStateTracker.onGeoItemPlay(sp, offhand, relGeo, loop, 1.0f);
+            }
             ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sp),
                     GeoSyncPacket.itemAnim(sp.getUUID(), offhand, relGeo, loop, 1.0f, geoVm));
         }
         if (def.holdPlayerAnim() != null && !def.holdPlayerAnim().isBlank()) {
-            if (playRelease && def.releasePlayerAnim() != null && !def.releasePlayerAnim().isBlank()) {
+            if (playRelease && def.releasePlayerAnim() != null && !def.releasePlayerAnim().isBlank()
+                    && com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerPlay(sp, def.releasePlayerAnim(), 1.0f)) {
                 int paVm = ItemDefinition.viewModeCode(def.holdPlayerView());
-                com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerPlay(sp, def.releasePlayerAnim(), 1.0f);
                 PlayerAnimPacket pkt = PlayerAnimPacket.playWithMode(sp.getUUID(), def.releasePlayerAnim(), paVm, 1.0f, 2);
                 if (paVm == PlayerAnimPacket.VIEW_FIRST_PERSON) {
                     ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sp), pkt);

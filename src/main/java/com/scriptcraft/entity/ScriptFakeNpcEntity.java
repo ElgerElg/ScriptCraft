@@ -145,7 +145,8 @@ public class ScriptFakeNpcEntity extends PathfinderMob {
         }
         if (!this.level().isClientSide && player instanceof ServerPlayer sp) {
             Map<String, String> ph = buildPlaceholders();
-            ScriptLoader.fireEvent(ScriptEvent.NPC_CLICK, sp, ph);
+            var ctx = ScriptLoader.fireEvent(ScriptEvent.NPC_CLICK, sp, ph);
+            if (ctx != null && ctx.isCancelled()) return InteractionResult.FAIL;
         }
         return InteractionResult.sidedSuccess(this.level().isClientSide);
     }

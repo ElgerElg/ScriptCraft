@@ -21,9 +21,16 @@
     "RecipeManagerAccessor",
     "PlayerListMixin",
     "ServerGamePacketListenerMixin",
+    "CraftMixin",
+    "ItemBreakMixin",
+    "ConsumeMixin",
     "AttributeMapMixin"
   ],
   "client": [
+    "ClientSprintMixin",
+    "ClientJumpMixin",
+    "ClientTurnMixin",
+    "ClientKeyMixin",
     "LoadingOverlayAccessor",
     "LoadingOverlayMixin",
     "MinecraftSearchAccessor",

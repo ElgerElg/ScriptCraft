@@ -341,6 +341,32 @@ public final class RegionManager {
                 continue;
             }
 
+            Set<String> prev = PLAYER_REGIONS.computeIfAbsent(uuid, k -> new LinkedHashSet<>());
+            Set<String> nowIds = new LinkedHashSet<>();
+            for (RegionDefinition r : current) nowIds.add(r.id());
+            // Check the entire boundary crossing before committing membership, messages or music.
+            boolean denied = false;
+            for (String id : List.copyOf(prev)) {
+                if (nowIds.contains(id)) continue;
+                RegionDefinition r = byId(id);
+                var ctx = ScriptLoader.fireEvent(ScriptEvent.REGION_LEAVE, p, Map.of(
+                        "region", id, "region_name", r == null ? id : r.displayName()));
+                if (ctx != null && ctx.isCancelled()) { denied = true; break; }
+            }
+            if (!denied) for (var r : current) {
+                if (prev.contains(r.id())) continue;
+                var ctx = ScriptLoader.fireEvent(ScriptEvent.REGION_ENTER, p, Map.of(
+                        "region", r.id(), "region_name", r.displayName()));
+                if (ctx != null && ctx.isCancelled()) { denied = true; break; }
+            }
+            if (!dim.equals(p.level().dimension().location().toString())) continue;
+            Vec3 safe = LAST_SAFE_POS.get(uuid);
+            if (denied && safe != null && dim.equals(LAST_SAFE_DIM.get(uuid))) {
+                p.teleportTo(p.serverLevel(), safe.x, safe.y, safe.z, p.getYRot(), p.getXRot());
+                p.setDeltaMovement(Vec3.ZERO);
+                p.hurtMarked = true;
+                continue;
+            }
             LAST_SAFE_POS.put(uuid, p.position());
             LAST_SAFE_DIM.put(uuid, dim);
 
@@ -351,34 +377,18 @@ public final class RegionManager {
                 }
             }
 
-            // 3. События on enter region / on leave region + greeting / farewell / music
-            Set<String> prev = PLAYER_REGIONS.computeIfAbsent(uuid, k -> new LinkedHashSet<>());
-            Set<String> nowIds = new LinkedHashSet<>(current.size());
-            for (RegionDefinition r : current) nowIds.add(r.id());
-
-            for (String leftId : List.copyOf(prev)) {
-                if (!nowIds.contains(leftId)) {
-                    prev.remove(leftId);
-                    RegionDefinition lr = byId(leftId);
-                    if (lr != null && !lr.farewell().isEmpty()) {
-                        p.displayClientMessage(TextFormat.format(lr.farewell()), true);
-                    }
-                    ScriptLoader.fireEvent(ScriptEvent.REGION_LEAVE, p, Map.of(
-                            "region", leftId,
-                            "region_name", lr != null ? lr.displayName() : leftId));
-                }
+            for (String id : prev) {
+                if (nowIds.contains(id)) continue;
+                var r = byId(id);
+                if (r != null && !r.farewell().isEmpty())
+                    p.displayClientMessage(TextFormat.format(r.farewell()), true);
             }
-            for (RegionDefinition r : current) {
-                if (!prev.contains(r.id())) {
-                    prev.add(r.id());
-                    if (!r.greeting().isEmpty()) {
-                        p.displayClientMessage(TextFormat.format(r.greeting()), true);
-                    }
-                    ScriptLoader.fireEvent(ScriptEvent.REGION_ENTER, p, Map.of(
-                            "region", r.id(),
-                            "region_name", r.displayName()));
-                }
+            for (var r : current) {
+                if (!prev.contains(r.id()) && !r.greeting().isEmpty())
+                    p.displayClientMessage(TextFormat.format(r.greeting()), true);
             }
+            prev.clear();
+            prev.addAll(nowIds);
 
             // 4. Фоновая музыка + плавная атмосфера и пост-обработка экрана (каскад по приоритету, включая __global__)
             sendAtmosphereForPlayer(p, current);

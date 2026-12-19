@@ -993,15 +993,10 @@ public class ScriptScreen extends Screen {
         }
         String name = ClientKeys.name(key);
         if (key == GLFW.GLFW_KEY_ESCAPE) {
-            if (ClientInput.cancels(com.scriptcraft.script.InputSync.ESC_TOKEN)) {
-                if (name != null && !heldKeys.containsKey(key)) {
-                    heldKeys.put(key, name);
-                    if (ClientInput.watchesKey(name)) {
-                        ModNetwork.sendToServer(new InputPacket(InputPacket.KEY, name));
-                    }
-                }
-                return true;
+            if (name != null && heldKeys.putIfAbsent(key, name) == null && ClientInput.watchesKey(name)) {
+                ModNetwork.sendToServer(new InputPacket(InputPacket.KEY, name));
             }
+            if (ClientInput.cancels(com.scriptcraft.script.InputSync.ESC_TOKEN)) return true;
             this.onClose();
             return true;
         }
@@ -1012,6 +1007,7 @@ public class ScriptScreen extends Screen {
                 if (ClientInput.watchesKey(name)) {
                     ModNetwork.sendToServer(new InputPacket(InputPacket.KEY, name));
                 }
+                if (ClientInput.cancels("$gui:" + name)) return true;
                 for (int i = ordered.size() - 1; i >= 0; i--) {
                     ScreenElement element = ordered.get(i);
                     if (ScreenMeta.isHidden(element)) {

@@ -33,7 +33,7 @@ import java.util.function.Predicate;
  * Программа встроенного движка. Неизменяема: при /sc reload создаётся новая и
  * атомарно подменяет старую, поэтому выполняющийся код никогда не видит "полузагруженные" скрипты.
  */
-final class SimpleProgram implements ScriptProgram {
+public final class SimpleProgram implements ScriptProgram {
     private final ParseResult parsed;
 
     SimpleProgram(ParseResult parsed) {
@@ -141,7 +141,7 @@ final class SimpleProgram implements ScriptProgram {
         }
     }
 
-    private static boolean matchesFilter(ScriptEvent event, String handlerFilter, ExecutionContext ctx) {
+    public static boolean matchesFilter(ScriptEvent event, String handlerFilter, ExecutionContext ctx) {
         if (handlerFilter == null || handlerFilter.isEmpty()) {
             return true;
         }

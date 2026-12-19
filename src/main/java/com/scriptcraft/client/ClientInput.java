@@ -16,6 +16,45 @@ public final class ClientInput {
     private static Set<String> menus = Set.of();
     private static Set<String> cancel = Set.of();
 
+    private static final java.util.Map<Integer,String> held = new java.util.HashMap<>();
+
+    public static void track(int key, String name, boolean down) {
+        if (down && watchesHold(name)) held.put(key, name);
+        else held.remove(key);
+    }
+
+    public static void tickHeld(net.minecraft.client.Minecraft mc) {
+        if (mc.player == null || mc.screen != null || !mc.isWindowActive()) {
+            held.clear();
+            return;
+        }
+        held.entrySet().removeIf(e -> !watchesHold(e.getValue()) ||
+                !com.mojang.blaze3d.platform.InputConstants.isKeyDown(mc.getWindow().getWindow(), e.getKey()));
+        for (String name : held.values())
+            com.scriptcraft.network.ModNetwork.sendToServer(new com.scriptcraft.network.InputPacket(
+                    com.scriptcraft.network.InputPacket.KEY_HOLD, name));
+    }
+
+    private static final java.util.Map<String,Integer> lastAttempt = new java.util.HashMap<>();
+
+    public static void attempt(String token) {
+        var p = net.minecraft.client.Minecraft.getInstance().player;
+        if (p == null || !cancel.contains(token)) return;
+        Integer last = lastAttempt.get(token);
+        if (last != null && p.tickCount >= last && p.tickCount - last < 5) return;
+        lastAttempt.put(token, p.tickCount);
+        com.scriptcraft.network.ModNetwork.sendToServer(new com.scriptcraft.network.InputPacket(
+                com.scriptcraft.network.InputPacket.OPEN, token));
+    }
+
+    public static boolean suppress(net.minecraft.client.KeyMapping mapping) {
+        if (cancel.isEmpty() || net.minecraft.client.Minecraft.getInstance().screen != null) return false;
+        var key = mapping.getKey();
+        if (key.getType() != com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM) return false;
+        String name = ClientKeys.name(key.getValue());
+        return name != null && cancel.contains("$key:" + name);
+    }
+
     private ClientInput() {
     }
 
@@ -37,9 +76,13 @@ public final class ClientInput {
         holdKeys = Set.copyOf(hold);
         menus = new HashSet<>(packet.menus());
         cancel = new HashSet<>(packet.cancel());
+        var p = net.minecraft.client.Minecraft.getInstance().player;
+        if ((cancel.remove("$stopSprint") || cancels("$sprint")) && p != null && p.isSprinting()) p.setSprinting(false);
     }
 
     public static void reset() {
+        lastAttempt.clear();
+        held.clear();
         keys = Set.of();
         releaseKeys = Set.of();
         holdKeys = Set.of();

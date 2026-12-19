@@ -106,6 +106,7 @@ public final class ClientEvents {
     public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
         if (event.phase == net.minecraftforge.event.TickEvent.Phase.END) {
             Minecraft mc = Minecraft.getInstance();
+            ClientInput.tickHeld(mc);
             ClientResources.clientTick(mc);
             ClientColoredLights.clientTick(mc);
             ClientAtmosphere.clientTick(mc);
@@ -275,12 +276,11 @@ public final class ClientEvents {
         if (name == null) {
             return;
         }
+        ClientInput.track(key, name, event.getAction() != GLFW.GLFW_RELEASE);
         if (event.getAction() == GLFW.GLFW_PRESS && ClientInput.watchesKey(name)) {
             ModNetwork.sendToServer(new InputPacket(InputPacket.KEY, name));
         } else if (event.getAction() == GLFW.GLFW_RELEASE && ClientInput.watchesRelease(name)) {
             ModNetwork.sendToServer(new InputPacket(InputPacket.KEY_RELEASE, name));
-        } else if (event.getAction() == GLFW.GLFW_REPEAT && ClientInput.watchesHold(name)) {
-            ModNetwork.sendToServer(new InputPacket(InputPacket.KEY_HOLD, name));
         }
     }
 
@@ -292,31 +292,28 @@ public final class ClientEvents {
         }
     }
 
-    /**
-     * Если на сервере в on jump есть cancel event, гасим прыжок прямо на клиенте в момент отрыва от земли,
-     * чтобы игрок вообще не подпрыгивал на полблока, и уведомляем сервер для выполнения тела on jump.
-     */
-    @SubscribeEvent
-    public static void onLivingJump(net.minecraftforge.event.entity.living.LivingEvent.LivingJumpEvent event) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || event.getEntity() != mc.player) {
-            return;
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void onMovementInput(net.minecraftforge.client.event.MovementInputUpdateEvent event) {
+        if (event.getEntity() != Minecraft.getInstance().player) return;
+        var input = event.getInput();
+        boolean both = ClientInput.cancels("$bothMove");
+        boolean frozen = both || ClientInput.cancels("$move");
+        if (frozen) {
+            if (input.forwardImpulse != 0 || input.leftImpulse != 0)
+                ClientInput.attempt(both ? "$bothMove" : "$move");
+            input.up = input.down = input.left = input.right = false;
+            input.forwardImpulse = input.leftImpulse = 0;
         }
-        if (!ClientInput.cancels(com.scriptcraft.script.InputSync.JUMP_TOKEN)) {
-            return;
+        if (input.jumping && (frozen || ClientInput.cancels("$jump"))) {
+            if (event.getEntity().onGround()) ClientInput.attempt("$jump");
+            input.jumping = false;
         }
-        net.minecraft.world.phys.Vec3 v = mc.player.getDeltaMovement();
-        double vx = v.x;
-        double vz = v.z;
-        if (mc.player.isSprinting()) {
-            float rad = mc.player.getYRot() * ((float) Math.PI / 180F);
-            vx += net.minecraft.util.Mth.sin(rad) * 0.2D;
-            vz -= net.minecraft.util.Mth.cos(rad) * 0.2D;
+        if (input.shiftKeyDown && ClientInput.cancels("$sneak")) {
+            ClientInput.attempt("$sneak");
+            input.shiftKeyDown = false;
         }
-        mc.player.setDeltaMovement(vx, 0.0D, vz);
-        mc.player.hasImpulse = false;
-        mc.player.setOnGround(true);
-        ModNetwork.sendToServer(new InputPacket(InputPacket.OPEN, com.scriptcraft.script.InputSync.JUMP_TOKEN));
+        if (ClientInput.cancels("$sprint") && event.getEntity().isSprinting())
+            event.getEntity().setSprinting(false);
     }
 
     @SubscribeEvent

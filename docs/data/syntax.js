@@ -18,6 +18,22 @@ window.SC_DOCS.syntax = {
   version: "1.4.9",
   releases: {
     "1.4.9": {
+      "eff-cancel": {
+        ru: "uncancel event снимает отмену в текущем событии. Добавлена таблица возможностей для всех 70 событий.",
+        en: "uncancel event clears cancellation within the current event. See the guide for all 70 events."
+      },
+      "event-sprint": {
+        ru: "Клиент останавливает активный спринт и блокирует повторный старт с клавиши и двойным нажатием вперёд.",
+        en: "The client stops an active sprint and blocks restarting by key or double-tapping forward."
+      },
+      "event-jump": {
+        ru: "Запрет прыжка применяется до отрыва от земли, включая автопрыжок. Поддержаны ограничения движения, обзора и приседания.",
+        en: "The client blocks jumps before takeoff, including auto-jump. Movement, turning and sneak restrictions are supported."
+      },
+      "event-cancellation": {
+        ru: "Расширена отмена действий в GUI, регионах, переходах между мирами, анимациях и при использовании предметов.",
+        en: "More actions can be cancelled in GUIs, regions, world transfers, animations and item use."
+      },
       "expr-colors": {
         ru: "В Studio и превью GUI/HUD код &k перемешивает символы, в том числе с пользовательскими шрифтами. Код &r завершает эффект.",
         en: "Studio and GUI/HUD previews now scramble characters with &k, including custom fonts. Use &r to end the effect."
@@ -156,6 +172,24 @@ window.SC_DOCS.syntax = {
     { id: "config", ru: "Конфиг", en: "Config" }
   ],
   entries: [
+  {
+    id: "event-cancellation", category: "events",
+    name: { ru: "Какие события можно отменить", en: "Which events can be cancelled" },
+    syntax: ["cancel event", "uncancel event"],
+    desc: {
+      ru: "В 1.4.9 обновите мод у сервера и клиентов. Сервер проверяет правила ввода для каждого игрока и отправляет изменения. Условие с переменной игрока, атрибутом или правами можно проверить заранее. Случайность, локальные вычисления, функции, циклы и будущие координаты требуют реального события. Для них мгновенная блокировка на клиенте не гарантируется. Учитывайте задержку сети. Удержание запрещённой кнопки может повторять событие.\n • `sprint`, `sneak`, `jump`, `move`, `turning around`, `move or turning around` — блокировка ввода. Для перемещения и поворота также есть серверный откат.\n • `key`, `key hold`, `open` — игровые привязки клавиш, горячие клавиши и Esc на экране ScriptCraft и открытие отслеживаемых меню. Системные сочетания и ввод текста остаются доступны.\n • `chat`, `command`, `break`, `place`, `pickup`, `damage`, `attack`, `shoot`, `projectile hit`, `gamemode change`, `fish`, `mount`, `dismount`, `world change` — отмена соответствующего действия через серверное событие.\n • `right click`, `left click` — взаимодействие с блоком или сущностью в отменяемом событии. Пакеты о кликах в воздухе только уведомляют.\n • `death`, `kill` — жертва выживает. Если здоровье исчерпано, остаётся 1 HP.\n • `drop`, `receive` — возврат выброшенного предмета вне креатива или изъятие прироста из инвентаря.\n • `start using`, `using`, `stop using`, `consume` — отмена этапа использования или финального эффекта предмета.\n • `item break`, `craft` — последняя единица прочности или получение результата из стандартного слота крафта.\n • `screen open`, `screen close`, `gui change`, `world screen click` — запрет открытия, восстановление закрытого экрана, откат значения или блокировка действия 3D-кнопки.\n • `enter region`, `leave region` — возврат к предыдущей позиции в том же измерении при проверке границы.\n • `npc click`, `npc attack`, `steer`, `tab complete`, `leash break` — взаимодействие с NPC, автоматическое управление, подсказки или разрыв поводка по расстоянию. Сломанная опора не восстанавливается.\n • `player animation start`, `geo entity animation start`, `geo block animation start`, `geo item animation start` — прямой запуск сервером до отправки клиенту. Автопереход nextAnimation на клиенте только сообщает о старте.\n • `join`, `first join`, `quit` — скрывается сообщение. Соединение не меняется.\n • `key release`, `close`, `respawn`, `load`, `unload`, `server start`, `server stop`, `player animation finish`, `geo entity animation finish`, `geo block animation finish`, `geo item animation finish`, `resource download start`, `resource download`, `resource download finish`, `resource reload start`, `resource reload`, `resource reload finish` — уведомления. Операцию уже нельзя остановить этим обработчиком.",
+      en: "Update the server and clients to the same 1.4.9 build. The server checks input rules per player and sends changes. Player variables, attributes and permissions can be checked ahead of time. Randomness, local calculations, functions, loops and future coordinates require a real event and cannot guarantee immediate client blocking. Allow for network latency. Holding a blocked control can repeat the event.\n • `sprint`, `sneak`, `jump`, `move`, `turning around`, `move or turning around` — input blocking. Movement and turning also support server rollback.\n • `key`, `key hold`, `open` — game bindings, hotkeys and Esc in ScriptCraft screens and opening watched menus. System shortcuts and text input remain available.\n • `chat`, `command`, `break`, `place`, `pickup`, `damage`, `attack`, `shoot`, `projectile hit`, `gamemode change`, `fish`, `mount`, `dismount`, `world change` — veto the corresponding server action.\n • `right click`, `left click` — cancellable block or entity interactions. Air click reports are notifications.\n • `death`, `kill` — the victim survives with 1 HP if health reached zero.\n • `drop`, `receive` — return a tossed item outside creative mode or remove the inventory increase.\n • `start using`, `using`, `stop using`, `consume` — veto an item use stage or its final effect.\n • `item break`, `craft` — preserve the last durability point or prevent taking a standard crafting result.\n • `screen open`, `screen close`, `gui change`, `world screen click` — prevent opening, restore a closed screen, revert an input or block a 3D button action.\n • `enter region`, `leave region` — return to the previous position in the same dimension at the boundary check.\n • `npc click`, `npc attack`, `steer`, `tab complete`, `leash break` — NPC interactions, automatic steering, suggestions or a distance-based leash break. A destroyed anchor stays destroyed.\n • `player animation start`, `geo entity animation start`, `geo block animation start`, `geo item animation start` — direct server starts before sending to clients. Client nextAnimation chaining only reports a start.\n • `join`, `first join`, `quit` — suppress the message only. The connection is unaffected.\n • `key release`, `close`, `respawn`, `load`, `unload`, `server start`, `server stop`, `player animation finish`, `geo entity animation finish`, `geo block animation finish`, `geo item animation finish`, `resource download start`, `resource download`, `resource download finish`, `resource reload start`, `resource reload`, `resource reload finish` — notifications. The handler cannot veto the operation."
+    },
+    example: `on jump:
+	cancel event
+	if player is op:
+		uncancel event
+
+on sprint:
+	if {-rest::%player%} is set:
+		cancel event`,
+    since: "1.4.9", related: ["eff-cancel","event-jump","event-sprint","event-key","event-screen-open","event-consume"]
+  },
   {
     id: "event-join", category: "events",
     name: { ru: "Вход игрока", en: "Player join" },
@@ -522,8 +556,8 @@ on left click:
       "on item drop:"
     ],
     desc: {
-      ru: "Игрок выбросил предмет (Q). `%item%` — id предмета. `cancel event` отменяет выброс, но предмет уже снят с инвентаря: отмена не возвращает его в руку.",
-      en: "The player tossed an item (Q). `%item%` is the item id. `cancel event` cancels the toss, but the item is already out of the inventory: cancelling does not put it back."
+      ru: "Игрок выбрасывает предмет (Q). `%item%` — id предмета. Вне креатива `cancel event` возвращает его в инвентарь. Если скрипт занял освободившееся место, остаток выпадает.",
+      en: "A player tosses an item (Q). `%item%` is the item ID. Outside creative mode, `cancel event` returns the item to inventory. If a handler filled the space, any remainder drops."
     },
     example: `# Запрет выбрасывать ценные предметы
 on drop:
@@ -593,8 +627,8 @@ on receive:
       "on any key [in screen [\"<title>\"]]:"
     ],
     desc: {
-      ru: "Обработка физических клавиш (независимо от раскладки клавиатуры RU/EN): `a-z`, `0-9`, `f1-f12`, `space`, `escape`, `tab`, `enter`, `backspace`, `delete`, стрелки (`up`, `down`, `left`, `right`), `lshift`, `rshift`, `lctrl`, `rctrl`, `lalt`, `ralt`, `grave`, либо `any` (любая клавиша). Работает как в игре, так и при открытом кастомном экране (`open screen`). Добавка `in screen` (или `in screen \"Змейка\"`) фильтрует событие только когда открыт кастомный экран. `on key release` срабатывает при отпускании, `on key hold` — каждый тик (20 раз/сек), пока клавиша зажата. В открытом GUI нажатия поглощаются и не передаются стандартному управлению Minecraft (а `cancel event` в `on key escape in screen:` запрещает закрытие экрана по Esc). Плейсхолдеры: `%key%` — клавиша, `%screen%` — заголовок открытого экрана (или `none`).",
-      en: "Physical key handling (independent of OS keyboard layout): `a-z`, `0-9`, `f1-f12`, `space`, `escape`, `tab`, `enter`, `backspace`, `delete`, arrows (`up`, `down`, `left`, `right`), `lshift`, `rshift`, `lctrl`, `rctrl`, `lalt`, `ralt`, `grave`, or `any`. Works both in normal gameplay and while a custom `open screen` GUI is open. Adding `in screen` (or `in screen \"Snake\"`) filters the event to when that screen is open. `on key release` fires when released, `on key hold` fires every tick (20 TPS) while held down. Inside an open GUI, keys are consumed so vanilla binds don't trigger (and `cancel event` inside `on key escape in screen:` prevents closing the screen with Esc). Placeholders: `%key%` and `%screen%`."
+      ru: "Обработка физических клавиш (независимо от раскладки клавиатуры RU/EN): `a-z`, `0-9`, `f1-f12`, `space`, `escape`, `tab`, `enter`, `backspace`, `delete`, стрелки (`up`, `down`, `left`, `right`), `lshift`, `rshift`, `lctrl`, `rctrl`, `lalt`, `ralt`, `grave`, либо `any` (любая клавиша). Работает как в игре, так и при открытом кастомном экране (`open screen`). Добавка `in screen` (или `in screen \"Змейка\"`) фильтрует событие только когда открыт кастомный экран. `on key release` срабатывает при отпускании, `on key hold` — каждый тик (20 раз/сек), пока клавиша зажата. В открытом GUI нажатия поглощаются и не передаются стандартному управлению Minecraft (а `cancel event` в `on key escape in screen:` запрещает закрытие экрана по Esc). Плейсхолдеры: `%key%` — клавиша, `%screen%` — заголовок открытого экрана (или `none`).\nВ игре `cancel event` для `on key` и `on key hold` подавляет игровую привязку этой клавиши. Для блокировки самого действия используйте `on sprint` или `on jump`.",
+      en: "Physical key handling (independent of OS keyboard layout): `a-z`, `0-9`, `f1-f12`, `space`, `escape`, `tab`, `enter`, `backspace`, `delete`, arrows (`up`, `down`, `left`, `right`), `lshift`, `rshift`, `lctrl`, `rctrl`, `lalt`, `ralt`, `grave`, or `any`. Works both in normal gameplay and while a custom `open screen` GUI is open. Adding `in screen` (or `in screen \"Snake\"`) filters the event to when that screen is open. `on key release` fires when released, `on key hold` fires every tick (20 TPS) while held down. Inside an open GUI, keys are consumed so vanilla binds don't trigger (and `cancel event` inside `on key escape in screen:` prevents closing the screen with Esc). Placeholders: `%key%` and `%screen%`.\nDuring gameplay, cancelling `on key` or `on key hold` suppresses that key binding. Use `on sprint` or `on jump` to block the action across bindings."
     },
     example: `# Управление в мини-игре внутри экрана
 on key w in screen "Змейка":
@@ -613,7 +647,7 @@ on key g:
 	if player has screen open:
 		stop
 	make player execute command "menu"`,
-    since: "0.3.7", related: ["event-open","event-screen-open","screen-button","ph-event"]
+    since: "0.3.7", related: ["eff-cancel","event-open","event-screen-open","screen-button","ph-event"]
   },
   {
     id: "event-screen-open", category: "events",
@@ -623,8 +657,8 @@ on key g:
       "on screen close [\"<title>\"]:"
     ],
     desc: {
-      ru: "Срабатывает, когда у игрока открывается (`on screen open:`) или закрывается (`on screen close:`) кастомный GUI-экран (`open screen`). Можно указать конкретный заголовок в кавычках. При закрытии экрана (по Esc, кнопке `close`, эффекту `close screen` или выходу игрока) автоматически очищаются все зажатые клавиши и колбэки этого экрана. Плейсхолдер `%screen%` — заголовок экрана.",
-      en: "Fires when a custom `open screen` GUI opens (`on screen open:`) or closes (`on screen close:`) for a player. You may filter by screen title in quotes. When the screen closes (via Esc, a `close` button, `close screen` or disconnect), all held keys and button callbacks for that screen are automatically cleaned up. `%screen%` is the screen title."
+      ru: "Срабатывает, когда у игрока открывается (`on screen open:`) или закрывается (`on screen close:`) кастомный GUI-экран (`open screen`). Можно указать конкретный заголовок в кавычках. При закрытии экрана (по Esc, кнопке `close`, эффекту `close screen` или выходу игрока) автоматически очищаются все зажатые клавиши и колбэки этого экрана. Плейсхолдер `%screen%` — заголовок экрана.\nПри отмене открытия клиент не получает новый экран. При отмене закрытия экран открывается снова.",
+      en: "Fires when a custom `open screen` GUI opens (`on screen open:`) or closes (`on screen close:`) for a player. You may filter by screen title in quotes. When the screen closes (via Esc, a `close` button, `close screen` or disconnect), all held keys and button callbacks for that screen are automatically cleaned up. `%screen%` is the screen title.\nCancelling open prevents sending the new screen. Cancelling close reopens it."
     },
     example: `# Лог открытия и очистка при закрытии игры
 on screen open "Змейка":
@@ -633,7 +667,7 @@ on screen open "Змейка":
 on screen close "Змейка":
 	delete {-snake::%player%::*}
 	send "&7Игра «%screen%» завершена!" to player`,
-    since: "0.6.2", related: ["eff-open-screen","event-key"]
+    since: "0.6.2", related: ["eff-cancel","eff-open-screen","event-key"]
   },
   {
     id: "event-open", category: "events",
@@ -646,8 +680,8 @@ on screen close "Змейка":
       "on open any:"
     ],
     desc: {
-      ru: "Перехватывает открытие любого ванильного экрана или оверлея TAB (`%menu%`).\n• **Контейнеры (`any`):** `inventory` (E — также ловит `creative_inventory`), `creative_inventory`, `chest` (также `ender_chest`), `ender_chest`, `shulker`, `barrel`, `crafting`, `furnace` (также `blast_furnace`, `smoker`), `blast_furnace`, `smoker`, `dispenser` (также `dropper`), `dropper`, `anvil`, `enchanting`, `brewing`, `villager`, `hopper`, `horse`, `beacon`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`, `lectern`.\n• **Системные UI (v1.3.3–v1.4.0 — указываются явно):** `pause` / `esc` (меню паузы), `chat` (чат по T / `/`), `death` / `died` (экран смерти + кнопка `run \"vanilla:respawn\"`), `tab` / `player_list` (список игроков по TAB + `on close tab:`), `advancements`, `stats`, `social` (P), `sleep` (кровать), `options`, `controls`, `video`, `sound`, `language`, `resource_packs`, `skin_customization`, `chat_settings`, `command_block`, `book`, `sign`.\n• `cancel event` мгновенно блокирует ванильный экран/TAB на клиенте, позволяя открыть взамен свой `open screen` или `create hud`. В **Studio GUI/HUD Editor** открывается 2-колоночный выбор **Замена: Ванильные меню (14) и Ванильный HUD (8)** с мгновенной генерацией готовых шаблонов.",
-      en: "Intercepts any vanilla screen or the TAB player list overlay (`%menu%`).\n• **Containers (`any`):** `inventory` (E — also matches `creative_inventory`), `creative_inventory`, `chest` (also `ender_chest`), `ender_chest`, `shulker`, `barrel`, `crafting`, `furnace` (also `blast_furnace`, `smoker`), `blast_furnace`, `smoker`, `dispenser` (also `dropper`), `dropper`, `anvil`, `enchanting`, `brewing`, `villager`, `hopper`, `horse`, `beacon`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`, `lectern`.\n• **System UIs (v1.3.3–v1.4.0 — explicit name required):** `pause` / `esc` (ESC pause menu), `chat` (T / `/` chat screen), `death` / `died` (death screen + `run \"vanilla:respawn\"`), `tab` / `player_list` (TAB player list + `on close tab:`), `advancements`, `stats`, `social` (P), `sleep` (bed screen), `options`, `controls`, `video`, `sound`, `language`, `resource_packs`, `skin_customization`, `chat_settings`, `command_block`, `book`, `sign`.\n• `cancel event` blocks the vanilla screen/TAB immediately on the client so you can open your own `open screen` or `create hud`. **Studio GUI/HUD Editor** includes a 2-column **Replace: Vanilla Menus (14) & Vanilla HUD (8)** picker with 1-click preset generation."
+      ru: "Перехватывает открытие любого ванильного экрана или оверлея TAB (`%menu%`).\n• **Контейнеры (`any`):** `inventory` (E — также ловит `creative_inventory`), `creative_inventory`, `chest` (также `ender_chest`), `ender_chest`, `shulker`, `barrel`, `crafting`, `furnace` (также `blast_furnace`, `smoker`), `blast_furnace`, `smoker`, `dispenser` (также `dropper`), `dropper`, `anvil`, `enchanting`, `brewing`, `villager`, `hopper`, `horse`, `beacon`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`, `lectern`.\n• **Системные UI (v1.3.3–v1.4.0 — указываются явно):** `pause` / `esc` (меню паузы), `chat` (чат по T / `/`), `death` / `died` (экран смерти + кнопка `run \"vanilla:respawn\"`), `tab` / `player_list` (список игроков по TAB + `on close tab:`), `advancements`, `stats`, `social` (P), `sleep` (кровать), `options`, `controls`, `video`, `sound`, `language`, `resource_packs`, `skin_customization`, `chat_settings`, `command_block`, `book`, `sign`.\n• `cancel event` мгновенно блокирует ванильный экран/TAB на клиенте, позволяя открыть взамен свой `open screen` или `create hud`. В **Studio GUI/HUD Editor** открывается 2-колоночный выбор **Замена: Ванильные меню (14) и Ванильный HUD (8)** с мгновенной генерацией готовых шаблонов.\nЗаранее проверяемое условие `if` учитывается для конкретного игрока.",
+      en: "Intercepts any vanilla screen or the TAB player list overlay (`%menu%`).\n• **Containers (`any`):** `inventory` (E — also matches `creative_inventory`), `creative_inventory`, `chest` (also `ender_chest`), `ender_chest`, `shulker`, `barrel`, `crafting`, `furnace` (also `blast_furnace`, `smoker`), `blast_furnace`, `smoker`, `dispenser` (also `dropper`), `dropper`, `anvil`, `enchanting`, `brewing`, `villager`, `hopper`, `horse`, `beacon`, `smithing`, `grindstone`, `loom`, `cartography`, `stonecutter`, `lectern`.\n• **System UIs (v1.3.3–v1.4.0 — explicit name required):** `pause` / `esc` (ESC pause menu), `chat` (T / `/` chat screen), `death` / `died` (death screen + `run \"vanilla:respawn\"`), `tab` / `player_list` (TAB player list + `on close tab:`), `advancements`, `stats`, `social` (P), `sleep` (bed screen), `options`, `controls`, `video`, `sound`, `language`, `resource_packs`, `skin_customization`, `chat_settings`, `command_block`, `book`, `sign`.\n• `cancel event` blocks the vanilla screen/TAB immediately on the client so you can open your own `open screen` or `create hud`. **Studio GUI/HUD Editor** includes a 2-column **Replace: Vanilla Menus (14) & Vanilla HUD (8)** picker with 1-click preset generation.\nPredictable `if` conditions are checked per player."
     },
     example: {
       ru: `# Замена ESC меню на кастомное с рабочими кнопками ванильных настроек
@@ -764,8 +798,8 @@ on first join:
       "on worldchange:"
     ],
     desc: {
-      ru: "Игрок сменил измерение. `%from%` — старый мир, `%world%` — новый. `cancel event` это событие не отменяет.",
-      en: "The player changed dimension. `%from%` is the old world, `%world%` is the new one. `cancel event` does not cancel this event."
+      ru: "До перехода между измерениями. `%from%` — текущий мир, `%world%` — назначение. `cancel event` запрещает переход.",
+      en: "Before dimension travel. `%from%` is the current world and `%world%` the destination. `cancel event` prevents travel."
     },
     example: `# Приветствие при переходе в другой мир
 on world change:
@@ -773,7 +807,7 @@ on world change:
 	if %world% is "minecraft:the_nether":
 		send title "&cНезер" with subtitle "&7Осторожно, здесь жарко!" to player
 		give player effect fire_resistance for 10 seconds`,
-    since: "0.2.0", related: ["ph-event","eff-teleport"]
+    since: "0.2.0", related: ["eff-cancel","ph-event","eff-teleport"]
   },
   {
     id: "event-gamemode", category: "events",
@@ -2216,11 +2250,13 @@ command /vip:
     name: { ru: "Отменить событие", en: "Cancel event" },
     syntax: [
       "cancel event",
-      "cancel the event"
+      "cancel the event",
+      "uncancel event",
+      "uncancel the event"
     ],
     desc: {
-      ru: "Отменяет текущее событие, если оно это позволяет: чат, ломание и установка блока, клик, выбрасывание, подбор, урон, смерть, смена режима. В команде и в `every` флаг ни на что не влияет.",
-      en: "Cancels the current event when the event allows it: chat, break, place, click, drop, pickup, damage, death, game mode change. Inside a command or `every` the flag does nothing."
+      ru: "`cancel event` выставляет флаг отмены, `uncancel event` (с 1.4.9) снимает его. Действует последнее выполненное решение в рамках одного события до возврата управления игре. Отмена не останавливает код и не откатывает команды, уже выполненные скриптом. Пишите решение до `wait`. Запреты других модов и правил региона остаются в силе. В `every` и теле пользовательской команды флаг не меняет действия игры.",
+      en: "`cancel event` sets the cancellation flag. `uncancel event` (since 1.4.9) clears it. The last decision in this event before control returns to the game wins. Cancellation leaves further lines running and keeps any effects already executed. Decide before `wait`. Restrictions from other mods and region rules still apply. The flag has no game action to affect inside `every` or a custom command body."
     },
     example: `# Отмена чата, урона или ломания блока
 on chat:
@@ -2231,7 +2267,7 @@ on chat:
 on break:
 	if %block% is "minecraft:spawner":
 		cancel event`,
-    since: "0.2.0", related: ["event-chat","event-break","event-right-click","event-drop","event-death","event-gamemode","eff-stop"]
+    since: "0.2.0", related: ["event-cancellation","event-jump","event-sprint","event-chat","event-break","event-death","eff-stop"]
   },
   {
     id: "eff-time", category: "effects",
@@ -4246,8 +4282,8 @@ show vanilla all for player`,
       "on entity death:"
     ],
     desc: {
-      ru: "Срабатывает, когда игрок убивает моба или другого игрока. Плейсхолдеры: `%victim%` — ник убитого игрока или id моба (`minecraft:zombie`, `minecraft:creeper`), `%attacker%` — убийца, `%cause%` — причина смерти.",
-      en: "Fires when a player kills a mob or another player. Placeholders: `%victim%` — killed player name or mob id (`minecraft:zombie`, `minecraft:creeper`), `%attacker%` — killer, `%cause%` — cause."
+      ru: "Срабатывает, когда игрок убивает моба или другого игрока. Плейсхолдеры: `%victim%` — ник убитого игрока или id моба (`minecraft:zombie`, `minecraft:creeper`), `%attacker%` — убийца, `%cause%` — причина смерти.\nОтмена сохраняет жизнь жертве. Если отменён `on death`, `on kill` не вызывается.",
+      en: "Fires when a player kills a mob or another player. Placeholders: `%victim%` — killed player name or mob id (`minecraft:zombie`, `minecraft:creeper`), `%attacker%` — killer, `%cause%` — cause.\nCancellation keeps the victim alive. Cancelling `on death` skips `on kill`."
     },
     example: `# Награда за убийство мобов
 on kill:
@@ -4256,7 +4292,7 @@ on kill:
 		send action bar "&a+5 монет за %victim%" to player
 	else if %victim% is "minecraft:ender_dragon":
 		broadcast "&5&l%player% победил Дракона Края!"`,
-    since: "0.5.3", related: ["event-attack","event-death"]
+    since: "0.5.3", related: ["eff-cancel","event-attack","event-death"]
   },
   {
     id: "event-attack", category: "events",
@@ -4333,8 +4369,8 @@ on projectile hit:
       "on drink:"
     ],
     desc: {
-      ru: "Срабатывает, когда игрок доедает еду или допивает зелье. Плейсхолдер: `%item%`.",
-      en: "Fires when a player finishes eating or drinking. Placeholder: `%item%`."
+      ru: "Срабатывает, когда игрок доедает еду или допивает зелье. Плейсхолдер: `%item%`.\n`cancel event` прерывает завершение до расходования предмета и применения эффекта.",
+      en: "Fires when a player finishes eating or drinking. Placeholder: `%item%`.\n`cancel event` stops completion before the item is consumed or its effects apply."
     },
     example: `# Бонус после еды
 on consume:
@@ -4343,22 +4379,22 @@ on consume:
 		give player effect speed for 15 seconds level 2
 	else if %item% is "example:energy_drink":
 		give player effect haste for 30 seconds level 1`,
-    since: "0.5.3", related: ["event-craft"]
+    since: "0.5.3", related: ["eff-cancel","event-craft"]
   },
   {
     id: "event-craft", category: "events",
     name: { ru: "Крафт предмета", en: "Craft item" },
     syntax: ["on craft:"],
     desc: {
-      ru: "Срабатывает при крафте предмета. Плейсхолдеры: `%item%`, `%amount%`.",
-      en: "Fires when a player crafts an item. Placeholders: `%item%`, `%amount%`."
+      ru: "Срабатывает при крафте предмета. Плейсхолдеры: `%item%`, `%amount%`.\nЕсли обработчики содержат отмену, проверка идёт при попытке взять результат из стандартного слота крафта. Shift-клик проверяется один раз, `%amount%` — размер одного результата.",
+      en: "Fires when a player crafts an item. Placeholders: `%item%`, `%amount%`.\nWith cancellation in a handler the check runs before taking a standard crafting result. Shift-click is checked once. `%amount%` is the size of one result."
     },
     example: `# Опыт и уведомление за крафт
 on craft:
 	give 5 xp to player
 	if %item% is "minecraft:diamond_sword":
 		broadcast "&b%player% скрафтил алмазный меч!"`,
-    since: "0.5.3", related: ["event-consume"]
+    since: "0.5.3", related: ["eff-cancel","event-consume"]
   },
   {
     id: "event-fish", category: "events",
@@ -4385,8 +4421,8 @@ on fish:
       "on toggle sneak:"
     ],
     desc: {
-      ru: "Срабатывает при нажатии/отпускании Shift. Можно отменить (`cancel event`). Плейсхолдер: `%sneaking%` (`true` / `false`).",
-      en: "Fires when sneaking toggles. Cancelable (`cancel event`). Placeholder: `%sneaking%` (`true` / `false`)."
+      ru: "`%sneaking%` равно `true` при попытке присесть и `false` при отпускании. Запрет блокирует приседание на клиенте. Встать можно всегда.",
+      en: "`%sneaking%` is `true` on an attempt to sneak and `false` on release. A restriction blocks sneaking on the client. Releasing is always allowed."
     },
     example: `# Невидимость при приседании с кольцом
 on sneak:
@@ -4395,7 +4431,7 @@ on sneak:
 			give player effect invisibility for 5 seconds
 	else:
 		remove effect invisibility from player`,
-    since: "0.5.3", related: ["event-sprint","event-jump"]
+    since: "0.5.3", related: ["eff-cancel","event-sprint","event-jump"]
   },
   {
     id: "event-sprint", category: "events",
@@ -4405,8 +4441,8 @@ on sneak:
       "on toggle sprint:"
     ],
     desc: {
-      ru: "Срабатывает при начале или окончании бега. Можно отменить (`cancel event`). Плейсхолдер: `%sprinting%`.",
-      en: "Fires when sprinting toggles. Cancelable (`cancel event`). Placeholder: `%sprinting%`."
+      ru: "Начало или попытка бега даёт `%sprinting%` = `true`, остановка — `false`. Клиент проверяет запрет при каждой попытке старта, включая удержание клавиши, двойное нажатие вперёд и переназначенную клавишу. Если условие стало истинным на бегу, спринт прекращается. Отпускание всегда разрешено. Для передышки установите переменную до запрета и удалите её по таймеру.",
+      en: "A start or attempt sets `%sprinting%` to `true`, stopping sets it to `false`. The client checks every start, including held or rebound controls and double-tapping forward. A restriction that takes effect mid-run stops the sprint. Release is always allowed. For cooldowns set a flag and clear it on a timer."
     },
     example: `# Частицы под ногами при беге
 on sprint:
@@ -4418,15 +4454,15 @@ on sprint:
 	if %sprinting% is "true" and health of player <= 4:
 		cancel event
 		send action bar "&cСлишком мало здоровья для бега!" to player`,
-    since: "0.5.3", related: ["event-sneak","event-jump"]
+    since: "0.5.3", related: ["eff-cancel","event-sneak","event-jump"]
   },
   {
     id: "event-jump", category: "events",
     name: { ru: "Прыжок", en: "Player jump" },
     syntax: ["on jump:"],
     desc: {
-      ru: "Срабатывает при прыжке игрока. Можно отменить (`cancel event`).",
-      en: "Fires when a player jumps. Cancelable (`cancel event`)."
+      ru: "Клиент с активным запретом подавляет ввод прыжка и автопрыжок до отрыва от земли. Удержание кнопки не обходит запрет. Для сложных условий, которые нельзя вычислить заранее, остаётся серверная коррекция.",
+      en: "An active client restriction suppresses jump input and auto-jump before takeoff. Holding the button cannot bypass it. Conditions that cannot be computed in advance rely on server correction."
     },
     example: `# Супер-прыжок на арене
 on jump:
@@ -4438,44 +4474,44 @@ on jump:
 on jump:
 	if {-frozen::%player%} is true:
 		cancel event`,
-    since: "0.5.3", related: ["eff-push", "event-move"]
+    since: "0.5.3", related: ["eff-cancel","eff-push", "event-move"]
   },
   {
     id: "event-move", category: "events",
     name: { ru: "Движение игрока (on move)", en: "Player move (on move)" },
     syntax: ["on move:"],
     desc: {
-      ru: "Срабатывает в каждом тике, когда изменились координаты игрока (`x`, `y`, `z`). Можно отменить (`cancel event`) — игрок вернётся на прежнюю позицию с обнулением скорости. Плейсхолдеры: `%x%`, `%y%`, `%z%`, `%from_x%`, `%from_y%`, `%from_z%`, `%yaw%`, `%pitch%`, `%distance%`, `%moved%`, `%turned%`.",
-      en: "Fires each tick when the player's position (`x`, `y`, `z`) changes. Cancelable (`cancel event` reverts position and clears velocity). Placeholders: `%x%`, `%y%`, `%z%`, `%from_x%`, `%from_y%`, `%from_z%`, `%yaw%`, `%pitch%`, `%distance%`, `%moved%`, `%turned%`."
+      ru: "Срабатывает в каждом тике, когда изменились координаты игрока (`x`, `y`, `z`). Можно отменить (`cancel event`) — игрок вернётся на прежнюю позицию с обнулением скорости. Плейсхолдеры: `%x%`, `%y%`, `%z%`, `%from_x%`, `%from_y%`, `%from_z%`, `%yaw%`, `%pitch%`, `%distance%`, `%moved%`, `%turned%`.\nПредсказуемый запрет блокирует ввод на клиенте. При заблокированной попытке координаты не меняются, `%distance%` равно 0.",
+      en: "Fires each tick when the player's position (`x`, `y`, `z`) changes. Cancelable (`cancel event` reverts position and clears velocity). Placeholders: `%x%`, `%y%`, `%z%`, `%from_x%`, `%from_y%`, `%from_z%`, `%yaw%`, `%pitch%`, `%distance%`, `%moved%`, `%turned%`.\nPredictable restrictions suppress client input. A blocked attempt reports unchanged coordinates and `%distance%` of 0."
     },
     example: `# Заморозка игрока на месте (можно осматриваться, но нельзя ходить)
 on move:
 	if {-frozen::%player%} is true:
 		cancel event
 		send action bar "&bВы заморожены!" to player`,
-    since: "0.8.8", related: ["event-turning-around", "event-move-or-turning-around", "event-jump"]
+    since: "0.8.8", related: ["eff-cancel","event-turning-around", "event-move-or-turning-around", "event-jump"]
   },
   {
     id: "event-turning-around", category: "events",
     name: { ru: "Поворот камеры (on turning around)", en: "Turning around (on turning around)" },
     syntax: ["on turning around:", "on turn around:", "on turn:", "on look:"],
     desc: {
-      ru: "Срабатывает, когда игрок повернул голову/камеру (`yaw` или `pitch`). Можно отменить (`cancel event`) — углы обзора вернутся к прежним. Плейсхолдеры: `%yaw%`, `%pitch%`, `%from_yaw%`, `%from_pitch%`, `%x%`, `%y%`, `%z%`, `%moved%`, `%turned%`.",
-      en: "Fires when the player rotates their camera (`yaw` or `pitch`). Cancelable (`cancel event` restores previous rotation). Placeholders: `%yaw%`, `%pitch%`, `%from_yaw%`, `%from_pitch%`, `%x%`, `%y%`, `%z%`, `%moved%`, `%turned%`."
+      ru: "Срабатывает, когда игрок повернул голову/камеру (`yaw` или `pitch`). Можно отменить (`cancel event`) — углы обзора вернутся к прежним. Плейсхолдеры: `%yaw%`, `%pitch%`, `%from_yaw%`, `%from_pitch%`, `%x%`, `%y%`, `%z%`, `%moved%`, `%turned%`.\nПредсказуемый запрет блокирует ввод на клиенте. При заблокированной попытке координаты не меняются, `%distance%` равно 0.",
+      en: "Fires when the player rotates their camera (`yaw` or `pitch`). Cancelable (`cancel event` restores previous rotation). Placeholders: `%yaw%`, `%pitch%`, `%from_yaw%`, `%from_pitch%`, `%x%`, `%y%`, `%z%`, `%moved%`, `%turned%`.\nPredictable restrictions suppress client input. A blocked attempt reports unchanged coordinates and `%distance%` of 0."
     },
     example: `# Блокировка поворота камеры во время кат-сцены
 on turning around:
 	if {-cutscene::%player%} is true:
 		cancel event`,
-    since: "0.8.8", related: ["event-move", "event-move-or-turning-around"]
+    since: "0.8.8", related: ["eff-cancel","event-move", "event-move-or-turning-around"]
   },
   {
     id: "event-move-or-turning-around", category: "events",
     name: { ru: "Движение или поворот (on move or turning around)", en: "Move or turning around" },
     syntax: ["on move or turning around:"],
     desc: {
-      ru: "Срабатывает **один раз за тик**, если игрок сдвинулся с места и/или повернул камеру. Можно отменить (`cancel event` откатывает то, что изменилось — позицию, поворот или оба). Удобно для полной заморозки, отмены телепортации при движении или снятия AFK. Плейсхолдеры: `%moved%`, `%turned%`, `%distance%`, `%x%`, `%y%`, `%z%`, `%yaw%`, `%pitch%`.",
-      en: "Fires **once per tick** when the player moves and/or rotates the camera. Cancelable (`cancel event` reverts whichever changed). Great for full freeze, cancelling teleport warmup, or clearing AFK. Placeholders: `%moved%`, `%turned%`, `%distance%`, `%x%`, `%y%`, `%z%`, `%yaw%`, `%pitch%`."
+      ru: "Срабатывает **один раз за тик**, если игрок сдвинулся с места и/или повернул камеру. Можно отменить (`cancel event` откатывает то, что изменилось — позицию, поворот или оба). Удобно для полной заморозки, отмены телепортации при движении или снятия AFK. Плейсхолдеры: `%moved%`, `%turned%`, `%distance%`, `%x%`, `%y%`, `%z%`, `%yaw%`, `%pitch%`.\nПредсказуемый запрет блокирует ввод на клиенте. При заблокированной попытке координаты не меняются, `%distance%` равно 0.",
+      en: "Fires **once per tick** when the player moves and/or rotates the camera. Cancelable (`cancel event` reverts whichever changed). Great for full freeze, cancelling teleport warmup, or clearing AFK. Placeholders: `%moved%`, `%turned%`, `%distance%`, `%x%`, `%y%`, `%z%`, `%yaw%`, `%pitch%`.\nPredictable restrictions suppress client input. A blocked attempt reports unchanged coordinates and `%distance%` of 0."
     },
     example: `# Отмена телепортации на спавн, если игрок шевельнулся или повернулся
 on move or turning around:
@@ -4487,7 +4523,7 @@ on move or turning around:
 on move or turning around:
 	if {-stunned::%player%} is true:
 		cancel event`,
-    since: "0.8.8", related: ["event-move", "event-turning-around"]
+    since: "0.8.8", related: ["eff-cancel","event-move", "event-turning-around"]
   },
   {
     id: "event-command", category: "events",
@@ -4515,14 +4551,14 @@ on command:
     name: { ru: "Поломка инструмента", en: "Item break" },
     syntax: ["on item break:"],
     desc: {
-      ru: "Срабатывает, когда ломается инструмент или броня игрока. Плейсхолдер: `%item%`.",
-      en: "Fires when a player's tool or armor breaks. Placeholder: `%item%`."
+      ru: "Срабатывает, когда ломается инструмент или броня игрока. Плейсхолдер: `%item%`.\nОтмена при износе сохраняет 1 единицу прочности.",
+      en: "Fires when a player's tool or armor breaks. Placeholder: `%item%`.\nCancelling a durability break keeps one durability point."
     },
     example: `# Предупреждение и звук при поломке инструмента
 on item break:
 	play sound entity.item.break to player with volume 1 pitch 0.8
 	send "&cВаш предмет &f%item% &cсломался!" to player`,
-    since: "0.5.3", related: []
+    since: "0.5.3", related: ["eff-cancel",]
   },
   {
     id: "expr-clicked", category: "expressions",
@@ -4833,8 +4869,8 @@ on toggle "show_hud":
       "on toggle [\"<id>\"]:"
     ],
     desc: {
-      ru: "Срабатывает, когда игрок вводит текст в `input`, двигает `slider` или переключает `toggle` на кастомном экране. Плейсхолдеры: `%element%` (id контрола), `%value%` (новое значение), `%screen%` (заголовок экрана).",
-      en: "Fires when a player types into an `input`, moves a `slider`, or clicks a `toggle` on a custom screen. Placeholders: `%element%`, `%value%`, `%screen%`."
+      ru: "Срабатывает, когда игрок вводит текст в `input`, двигает `slider` или переключает `toggle` на кастомном экране. Плейсхолдеры: `%element%` (id контрола), `%value%` (новое значение), `%screen%` (заголовок экрана).\nОтмена возвращает прежнее значение и пропускает привязанное действие.",
+      en: "Fires when a player types into an `input`, moves a `slider`, or clicks a `toggle` on a custom screen. Placeholders: `%element%`, `%value%`, `%screen%`.\nCancellation restores the previous value and skips the bound action."
     },
     example: `# Общий обработчик всех контролов GUI
 on gui change:
@@ -4852,7 +4888,7 @@ on toggle "music":
 		play sound mypack:theme to player
 	else:
 		stop all sounds for player`,
-    since: "0.6.8", related: ["screen-input","screen-slider","screen-toggle"]
+    since: "0.6.8", related: ["eff-cancel","screen-input","screen-slider","screen-toggle"]
   },
   {
     id: "list-operations", category: "effects",
@@ -5326,8 +5362,8 @@ set lore of player's tool to "&6Редкий меч%nl%&7Урон: &c+15"`,
       "stop [player] animation [on|of <target>] [for|to <viewers>] [fade <ticks>]"
     ],
     desc: {
-      ru: "Проигрывает или останавливает 3D-анимацию модели игрока через опциональные клиентские библиотеки **PlayerAnimator** и **Bendy-lib** (сгибание конечностей).\n• **Загрузка из ресурсов**: положите файл анимации `.json` (формат Emotecraft / GeckoLib / Blockbench player animation) в `scriptcraft/resources/assets/<namespace>/player_animation/<name>.json` (или `player_animations/<name>.json`) и выполните `/sc reload resources` — файл синхронизируется клиентам и подхватывается сразу без перезагрузки ресурспаков! Если namespace не указан (`\"wave\"`), используется `scriptcraft:wave`.\n• `on|of <цель>` — на чьей модели проиграть анимацию (`player`, `targeted player`, `all players`, `{-team::*}`; по умолчанию `player`).\n• `for|to <зрители>` — кто увидит анимацию (`for player` — только один игрок, `for all players` — все; по умолчанию все игроки в том же мире).\n• `first person` (по умолчанию) / `no first person` (`without first person`) / `first person <bool>` — показывать ли анимацию рук и тела самому игроку от первого лица.\n• `speed <N>` (`0.05`–`10.0`, по умолчанию `1.0`) — множитель скорости.\n• `fade <тики>` (`0`–`40`, по умолчанию `4`) — плавный вход/выход между позами.",
-      en: "Plays or stops a 3D player model animation via optional client libraries **PlayerAnimator** and **Bendy-lib** (smooth limb bending).\n• **Loading from resources**: place `.json` animation files in `scriptcraft/resources/assets/<namespace>/player_animation/<name>.json` (or `player_animations/<name>.json`) and run `/sc reload resources` — synced to clients and hot-loaded without a full resourcepack reload. Omitting namespace (`\"wave\"`) defaults to `scriptcraft:wave`.\n• `on|of <target>` — player(s) whose model animates (default `player`).\n• `for|to <viewers>` — who sees the animation (`for player`, `for all players`; defaults to all players in the same world).\n• `first person` (default) / `no first person` (`without first person`) / `first person <bool>` — toggle first-person rendering.\n• `speed <N>` (`0.05`–`10.0`, default `1.0`) and `fade <ticks>` (`0`–`40`, default `4`)."
+      ru: "Проигрывает или останавливает 3D-анимацию модели игрока через опциональные клиентские библиотеки **PlayerAnimator** и **Bendy-lib** (сгибание конечностей).\n• **Загрузка из ресурсов**: положите файл анимации `.json` (формат Emotecraft / GeckoLib / Blockbench player animation) в `scriptcraft/resources/assets/<namespace>/player_animation/<name>.json` (или `player_animations/<name>.json`) и выполните `/sc reload resources` — файл синхронизируется клиентам и подхватывается сразу без перезагрузки ресурспаков! Если namespace не указан (`\"wave\"`), используется `scriptcraft:wave`.\n• `on|of <цель>` — на чьей модели проиграть анимацию (`player`, `targeted player`, `all players`, `{-team::*}`; по умолчанию `player`).\n• `for|to <зрители>` — кто увидит анимацию (`for player` — только один игрок, `for all players` — все; по умолчанию все игроки в том же мире).\n• `first person` (по умолчанию) / `no first person` (`without first person`) / `first person <bool>` — показывать ли анимацию рук и тела самому игроку от первого лица.\n• `speed <N>` (`0.05`–`10.0`, по умолчанию `1.0`) — множитель скорости.\n• `fade <тики>` (`0`–`40`, по умолчанию `4`) — плавный вход/выход между позами.\nДля Emotecraft используйте совместимый JSON v3. Для более новых JSON загрузчик пробует версию 3, новые поля могут не поддерживаться. Бинарные файлы `.emotecraft` напрямую не читаются.",
+      en: "Plays or stops a 3D player model animation via optional client libraries **PlayerAnimator** and **Bendy-lib** (smooth limb bending).\n• **Loading from resources**: place `.json` animation files in `scriptcraft/resources/assets/<namespace>/player_animation/<name>.json` (or `player_animations/<name>.json`) and run `/sc reload resources` — synced to clients and hot-loaded without a full resourcepack reload. Omitting namespace (`\"wave\"`) defaults to `scriptcraft:wave`.\n• `on|of <target>` — player(s) whose model animates (default `player`).\n• `for|to <viewers>` — who sees the animation (`for player`, `for all players`; defaults to all players in the same world).\n• `first person` (default) / `no first person` (`without first person`) / `first person <bool>` — toggle first-person rendering.\n• `speed <N>` (`0.05`–`10.0`, default `1.0`) and `fade <ticks>` (`0`–`40`, default `4`).\nFor Emotecraft use compatible v3 JSON. Newer JSON is tried as v3 and newer fields may be unsupported. Binary `.emotecraft` files are not read directly."
     },
     example: `# Помахать рукой (видят все вокруг и сам игрок от первого лица)
 command /wave:
@@ -5342,7 +5378,7 @@ play animation "emotes:dance" on targeted player for player first person false
 # Плавно остановить анимацию за 6 тиков
 command /stopanim:
 \tstop animation of player fade 6`,
-    since: "0.8.8", related: ["studio-anim-editor", "studio-libs-and-colors", "cmd-reload", "target-varlist"]
+    since: "0.8.8", related: ["eff-cancel","studio-anim-editor", "studio-libs-and-colors", "cmd-reload", "target-varlist"]
   },
   {
     id: "studio-anim-editor", category: "commands",
@@ -5478,12 +5514,12 @@ command /tiepost:
       "on leash break:"
     ],
     desc: {
-      ru: "Срабатывает, когда настраиваемый поводок рвётся из-за превышения дистанции `break <N>` или разрушения опорного блока. Плейсхолдеры: `%victim%` (кто отвязался), `%holder%` (ник держателя, тип сущности или `block`), `%player%` (участник-игрок).",
-      en: "Fires when a custom leash snaps due to exceeding `break <N>` distance or breaking its anchor block. Placeholders: `%victim%` (unleashed entity/player), `%holder%` (holder name, entity id, or `block`), `%player%`."
+      ru: "Срабатывает, когда настраиваемый поводок рвётся из-за превышения дистанции `break <N>` или разрушения опорного блока. Плейсхолдеры: `%victim%` (кто отвязался), `%holder%` (ник держателя, тип сущности или `block`), `%player%` (участник-игрок).\nОтменить можно разрыв по расстоянию. Разрушение опоры только регистрируется.",
+      en: "Fires when a custom leash snaps due to exceeding `break <N>` distance or breaking its anchor block. Placeholders: `%victim%` (unleashed entity/player), `%holder%` (holder name, entity id, or `block`), `%player%`.\nDistance-based breaks are cancellable. Anchor destruction is only reported."
     },
     example: `on leash break:
 \tsend "&cПоводок с %victim% оборвался! (держатель: %holder%)" to player`,
-    since: "0.8.8", related: ["eff-leash", "cond-leashed", "expr-leash"]
+    since: "0.8.8", related: ["eff-cancel","eff-leash", "cond-leashed", "expr-leash"]
   },
   {
     id: "cond-leashed", category: "conditions",
@@ -8090,8 +8126,8 @@ every 1 second:
       "%animation%  %duration%  %speed%  %loop%  %next_animation%  %player%"
     ],
     desc: {
-      ru: "Серверные события начала и точного окончания анимаций **PlayerAnimatorAPI** (**v1.3.5**):\n• **Фильтрация:** можно слушать все анимации (`on player animation start:`) или конкретные (`on player animation finish of \"gecko:wave\":` либо список `of \"gecko:wave\", \"gecko:salute\"`; короткое имя `\"wave\"` также совпадёт с `\"gecko:wave\"`).\n• **Точное серверное отслеживание:** каждый серверный тик проверяет реальную длительность из JSON (с учётом `speed`, режимов `ONCE` / `HOLD_LAST` / `LOOP`), а при наличии перехода `nextAnimation` автоматически вызывает `finish` для старой и `start` для следующей анимации.\n• **Плейсхолдеры:** `%animation%` (ID анимации), `%duration%` (длительность в секундах), `%speed%` (скорость), `%loop%` (`true`/`false`), `%next_animation%` (ID следующей анимации в цепочке), `player` / `%player%`.\n• Встроена защита от бесконечной рекурсии (до 8 вложенных запусков за один тик).",
-      en: "Server-side start and accurate finish events for **PlayerAnimatorAPI** animations (**v1.3.5**):\n• **Filtering:** listen globally (`on player animation start:`) or filter by one or more animation IDs (`on player animation finish of \"gecko:wave\":` or `of \"gecko:wave\", \"gecko:salute\"`; short names like `\"wave\"` also match `\"gecko:wave\"`).\n• **Tick-accurate completion:** tracked every server tick using real JSON duration (accounting for `speed` and `ONCE` / `HOLD_LAST` / `LOOP` modes), and automatically fires `finish` for the previous clip + `start` for the chained `nextAnimation`.\n• **Placeholders:** `%animation%` (animation ID), `%duration%` (seconds), `%speed%` (playback speed), `%loop%` (`true`/`false`), `%next_animation%` (chained transition ID), `player` / `%player%`.\n• Includes built-in recursion guard (up to 8 nested triggers per tick)."
+      ru: "Серверные события начала и точного окончания анимаций **PlayerAnimatorAPI** (**v1.3.5**):\n• **Фильтрация:** можно слушать все анимации (`on player animation start:`) или конкретные (`on player animation finish of \"gecko:wave\":` либо список `of \"gecko:wave\", \"gecko:salute\"`; короткое имя `\"wave\"` также совпадёт с `\"gecko:wave\"`).\n• **Точное серверное отслеживание:** каждый серверный тик проверяет реальную длительность из JSON (с учётом `speed`, режимов `ONCE` / `HOLD_LAST` / `LOOP`), а при наличии перехода `nextAnimation` автоматически вызывает `finish` для старой и `start` для следующей анимации.\n• **Плейсхолдеры:** `%animation%` (ID анимации), `%duration%` (длительность в секундах), `%speed%` (скорость), `%loop%` (`true`/`false`), `%next_animation%` (ID следующей анимации в цепочке), `player` / `%player%`.\n• Встроена защита от бесконечной рекурсии (до 8 вложенных запусков за один тик).\nПрямой запуск через сервер можно отменить в `start` до отправки клиенту. `finish` и автоматическая цепочка nextAnimation только уведомляют.",
+      en: "Server-side start and accurate finish events for **PlayerAnimatorAPI** animations (**v1.3.5**):\n• **Filtering:** listen globally (`on player animation start:`) or filter by one or more animation IDs (`on player animation finish of \"gecko:wave\":` or `of \"gecko:wave\", \"gecko:salute\"`; short names like `\"wave\"` also match `\"gecko:wave\"`).\n• **Tick-accurate completion:** tracked every server tick using real JSON duration (accounting for `speed` and `ONCE` / `HOLD_LAST` / `LOOP` modes), and automatically fires `finish` for the previous clip + `start` for the chained `nextAnimation`.\n• **Placeholders:** `%animation%` (animation ID), `%duration%` (seconds), `%speed%` (playback speed), `%loop%` (`true`/`false`), `%next_animation%` (chained transition ID), `player` / `%player%`.\n• Includes built-in recursion guard (up to 8 nested triggers per tick).\nCancel a direct server start in `start` before it reaches the client. `finish` and automatic nextAnimation chaining are notifications."
     },
     example: {
       ru: `# Реакция на старт и окончание анимаций игрока
@@ -8113,7 +8149,7 @@ on player animation finish of "gecko:salute", "gecko:wave":
 	if "%next_animation%" is not "":
 		send "&7Transitioning to: %next_animation%" to player`
     },
-    since: "1.3.5", related: ["cond-player-animation","eff-player-animation","studio-anim-editor","event-geo-anim"]
+    since: "1.3.5", related: ["eff-cancel","cond-player-animation","eff-player-animation","studio-anim-editor","event-geo-anim"]
   },
   {
     id: "event-geo-anim", category: "events",
@@ -8129,8 +8165,8 @@ on player animation finish of "gecko:salute", "gecko:wave":
       "event-entity  |  event-block  |  %animation%  %duration%  %speed%  %loop%  %entity%  %block%  %item%  %hand%"
     ],
     desc: {
-      ru: "Отдельные серверные события старта и окончания всех трёх типов **GeckoLib**-анимаций (**v1.3.5**):\n• **3D-сущности и мобы (`on geo entity|mob animation start|finish`):** срабатывают при `play geo animation` и завершении клипа по длительности `animation_length` из `.animation.json`. Внутри доступны `event-entity` (можно делать `play geo animation ... on event-entity`, `location of event-entity`, `damage event-entity`, `event-entity's health`), `%entity%`, `%entity_uuid%`, `%animation%`, `%duration%`, `%speed%`, `%loop%`.\n• **3D-блоки (`on geo block animation start|finish`):** срабатывают при `play [geo] block animation` и его завершении. Внутри доступны `event-block` (`location of event-block`, `set block at location of event-block to ...`, `play geo block animation ... at event-block`), `%block%`, `%x%`, `%y%`, `%z%`, `%world%`, `%animation%`.\n• **3D-предметы (`on geo item animation start|finish`):** срабатывают при `play [geo] item animation` и при hold/release анимациях предмета. Внутри доступны `player`, `%item%`, `%hand%` (`mainhand`/`offhand`), `%animation%`, `%duration%`.\n• Все события поддерживают необязательный фильтр `of \"name\"` или список `of \"a\", \"b\"`.",
-      en: "Dedicated server-side start and finish events for all three **GeckoLib** animation targets (**v1.3.5**):\n• **3D Entities & Mobs (`on geo entity|mob animation start|finish`):** triggered by `play geo animation` and on exact clip completion using `animation_length` from `.animation.json`. Exposes `event-entity` (usable in `play geo animation ... on event-entity`, `location of event-entity`, `damage event-entity`, `event-entity's health`), `%entity%`, `%entity_uuid%`, `%animation%`, `%duration%`, `%speed%`, `%loop%`.\n• **3D Blocks (`on geo block animation start|finish`):** triggered by `play [geo] block animation` and on clip completion. Exposes `event-block` (`location of event-block`, `set block at location of event-block to ...`, `play geo block animation ... at event-block`), `%block%`, `%x%`, `%y%`, `%z%`, `%world%`, `%animation%`.\n• **3D Items (`on geo item animation start|finish`):** triggered by `play [geo] item animation` and item hold/release animations. Exposes `player`, `%item%`, `%hand%` (`mainhand`/`offhand`), `%animation%`, `%duration%`.\n• All events accept optional filters `of \"name\"` or multi-filters `of \"a\", \"b\"`."
+      ru: "Отдельные серверные события старта и окончания всех трёх типов **GeckoLib**-анимаций (**v1.3.5**):\n• **3D-сущности и мобы (`on geo entity|mob animation start|finish`):** срабатывают при `play geo animation` и завершении клипа по длительности `animation_length` из `.animation.json`. Внутри доступны `event-entity` (можно делать `play geo animation ... on event-entity`, `location of event-entity`, `damage event-entity`, `event-entity's health`), `%entity%`, `%entity_uuid%`, `%animation%`, `%duration%`, `%speed%`, `%loop%`.\n• **3D-блоки (`on geo block animation start|finish`):** срабатывают при `play [geo] block animation` и его завершении. Внутри доступны `event-block` (`location of event-block`, `set block at location of event-block to ...`, `play geo block animation ... at event-block`), `%block%`, `%x%`, `%y%`, `%z%`, `%world%`, `%animation%`.\n• **3D-предметы (`on geo item animation start|finish`):** срабатывают при `play [geo] item animation` и при hold/release анимациях предмета. Внутри доступны `player`, `%item%`, `%hand%` (`mainhand`/`offhand`), `%animation%`, `%duration%`.\n• Все события поддерживают необязательный фильтр `of \"name\"` или список `of \"a\", \"b\"`.\nПрямой запуск через сервер можно отменить в `start` до отправки клиенту. `finish` и автоматическая цепочка nextAnimation только уведомляют.",
+      en: "Dedicated server-side start and finish events for all three **GeckoLib** animation targets (**v1.3.5**):\n• **3D Entities & Mobs (`on geo entity|mob animation start|finish`):** triggered by `play geo animation` and on exact clip completion using `animation_length` from `.animation.json`. Exposes `event-entity` (usable in `play geo animation ... on event-entity`, `location of event-entity`, `damage event-entity`, `event-entity's health`), `%entity%`, `%entity_uuid%`, `%animation%`, `%duration%`, `%speed%`, `%loop%`.\n• **3D Blocks (`on geo block animation start|finish`):** triggered by `play [geo] block animation` and on clip completion. Exposes `event-block` (`location of event-block`, `set block at location of event-block to ...`, `play geo block animation ... at event-block`), `%block%`, `%x%`, `%y%`, `%z%`, `%world%`, `%animation%`.\n• **3D Items (`on geo item animation start|finish`):** triggered by `play [geo] item animation` and item hold/release animations. Exposes `player`, `%item%`, `%hand%` (`mainhand`/`offhand`), `%animation%`, `%duration%`.\n• All events accept optional filters `of \"name\"` or multi-filters `of \"a\", \"b\"`.\nCancel a direct server start in `start` before it reaches the client. `finish` and automatic nextAnimation chaining are notifications."
     },
     example: {
       ru: `# 1. Моб GeckoLib: звук на старте атаки и возврат в idle после завершения
@@ -8170,7 +8206,7 @@ on geo item animation finish of "reload":
 	set {ammo::%player%} to 30
 	send "&aWeapon %item% (%hand%) reloaded!" to player`
     },
-    since: "1.3.5", related: ["cond-geo-animation","eff-geo-entity","eff-geo-item-block","event-player-anim"]
+    since: "1.3.5", related: ["eff-cancel","cond-geo-animation","eff-geo-entity","eff-geo-item-block","event-player-anim"]
   },
   {
     id: "cfg-resources-cache", category: "config",

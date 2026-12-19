@@ -139,6 +139,11 @@ public interface Condition {
     record State(Target target, Check check, boolean negate) implements Condition {
         @Override
         public boolean test(ExecutionContext ctx) {
+            // Denied client input is reported before the corresponding player flag changes.
+            if (target instanceof Target.Self && (check == Check.SPRINTING || check == Check.SNEAKING)) {
+                String attempt = ctx.placeholderOrNull(check == Check.SPRINTING ? "sprinting" : "sneaking");
+                if (attempt != null) return Boolean.parseBoolean(attempt) != negate;
+            }
             if (check == Check.OP && target instanceof Target.Self && ctx.player() == null && ctx.source() != null) {
                 return ctx.source().hasPermission(2) != negate;
             }

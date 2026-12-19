@@ -52,8 +52,8 @@ public record InputPacket(byte kind, String name) {
                 com.scriptcraft.screen.ScreenManager.onClientClosed(player, packet.name);
             } else if (packet.kind == GUI_INPUT || packet.kind == GUI_SLIDER || packet.kind == GUI_TOGGLE) {
                 com.scriptcraft.screen.ScreenManager.onClientControl(player, packet.kind, packet.name);
-            } else if (packet.kind == OPEN && InputSync.JUMP_TOKEN.equals(packet.name) && InputSync.cancelsJump()) {
-                com.scriptcraft.event.ServerEvents.handleJump(player, true);
+            } else if (packet.kind == OPEN && packet.name.startsWith("$") && !InputSync.watchesMenu(packet.name)) {
+                com.scriptcraft.script.InputPolicy.attempted(player, packet.name);
             } else if (packet.kind == OPEN && InputSync.watchesMenu(packet.name)) {
                 ScriptLoader.fireEvent(ScriptEvent.OPEN, player, Map.of("menu", packet.name));
             } else if (packet.kind == CLOSE && InputSync.watchesMenu(InputSync.TAB_CLOSE_TOKEN)) {

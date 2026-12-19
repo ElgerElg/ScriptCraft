@@ -1,7 +1,6 @@
 package com.scriptcraft.script;
 
 import com.scriptcraft.network.InputSyncPacket;
-import com.scriptcraft.network.ModNetwork;
 import com.scriptcraft.screen.ButtonElement;
 import com.scriptcraft.screen.ImageElement;
 import com.scriptcraft.screen.ListElement;
@@ -29,7 +28,6 @@ import java.util.concurrent.ConcurrentHashMap;
  * Также хранит разрешённые вызовы функций ("fn:...") с открытого игроку экрана.
  */
 public final class InputSync {
-    public static final String JUMP_TOKEN = "$jump";
     public static final String ESC_TOKEN = "$esc";
     public static final String LEFT_CLICK_TOKEN = "$left_click";
     public static final String RIGHT_CLICK_TOKEN = "$right_click";
@@ -38,8 +36,6 @@ public final class InputSync {
     private static Set<String> releaseKeys = Set.of();
     private static Set<String> holdKeys = Set.of();
     private static Set<String> menus = Set.of();
-    private static boolean cancelJump;
-    private static InputSyncPacket packet = new InputSyncPacket(List.of(), List.of(), List.of());
     private static final Map<UUID, Set<String>> SCREEN_FUNCS = new ConcurrentHashMap<>();
 
     private InputSync() {
@@ -51,16 +47,12 @@ public final class InputSync {
         Set<String> relSet = new LinkedHashSet<>();
         Set<String> holdSet = new LinkedHashSet<>();
         Set<String> watch = new LinkedHashSet<>();
-        Set<String> cancel = new LinkedHashSet<>();
         ScriptProgram program = ScriptLoader.getProgram();
         for (EventHandler handler : program.eventHandlers(ScriptEvent.KEY)) {
             if (handler.filter() != null) {
                 String k = baseKey(handler.filter());
                 keySet.add(k);
                 pressSet.add(k);
-                if (("escape".equals(k) || "any".equals(k)) && containsCancel(handler.actions())) {
-                    cancel.add(ESC_TOKEN);
-                }
             }
         }
         for (EventHandler handler : program.eventHandlers(ScriptEvent.KEY_RELEASE)) {
@@ -77,17 +69,6 @@ public final class InputSync {
                 holdSet.add(k);
             }
         }
-        boolean jumpBlocks = false;
-        for (EventHandler handler : program.eventHandlers(ScriptEvent.JUMP)) {
-            if (containsCancel(handler.actions())) {
-                jumpBlocks = true;
-                break;
-            }
-        }
-        if (jumpBlocks) {
-            cancel.add(JUMP_TOKEN);
-        }
-        cancelJump = jumpBlocks;
         if (!program.eventHandlers(ScriptEvent.LEFT_CLICK).isEmpty()) {
             watch.add(LEFT_CLICK_TOKEN);
         }
@@ -98,20 +79,13 @@ public final class InputSync {
             if (handler.filter() == null) {
                 continue;
             }
-            boolean blocks = containsCancel(handler.actions());
             if (handler.filter().equals("any")) {
                 for (String name : MenuNames.CONTAINER_NAMES) {
                     watch.add(name);
-                    if (blocks) {
-                        cancel.add(name);
-                    }
                 }
             } else {
                 String norm = MenuNames.normalize(handler.filter());
                 watch.add(norm);
-                if (blocks) {
-                    cancel.add(norm);
-                }
             }
         }
         for (EventHandler handler : program.eventHandlers(ScriptEvent.CLOSE)) {
@@ -127,9 +101,10 @@ public final class InputSync {
         releaseKeys = Set.copyOf(relSet);
         holdKeys = Set.copyOf(holdSet);
         menus = Set.copyOf(watch);
-        packet = new InputSyncPacket(List.copyOf(keySet), List.copyOf(watch), List.copyOf(cancel));
+        InputSyncPacket packet = new InputSyncPacket(List.copyOf(keySet), List.copyOf(watch), List.of());
+        InputPolicy.configure(program, packet);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            ModNetwork.sendTo(player, packet);
+            InputPolicy.refresh(player);
         }
     }
 
@@ -152,10 +127,6 @@ public final class InputSync {
 
     public static boolean watchesMenu(String name) {
         return menus.contains(name);
-    }
-
-    public static boolean cancelsJump() {
-        return cancelJump;
     }
 
     public static void clearScreen(ServerPlayer player) {
@@ -218,13 +189,12 @@ public final class InputSync {
     }
 
     /**
-     * cancel event где угодно в теле (в том числе внутри if, loop, chance, wait)
-     * заставляет клиент не открывать это меню всегда: круг до сервера уже не успеет.
+     * Static discovery only. InputPolicy evaluates conditions separately for each player.
      */
     public static boolean containsCancel(List<com.scriptcraft.script.runtime.Action> actions) {
         for (com.scriptcraft.script.runtime.Action wrapped : actions) {
             com.scriptcraft.script.runtime.Action action = com.scriptcraft.script.runtime.Action.unwrap(wrapped);
-            if (action instanceof Actions.CancelEvent) {
+            if (action instanceof Actions.CancelEvent || action instanceof Actions.UncancelEvent) {
                 return true;
             }
             if (action instanceof Actions.If branch
@@ -249,6 +219,10 @@ public final class InputSync {
             if (action instanceof Actions.LoopWorlds loop && containsCancel(loop.body())) {
                 return true;
             }
+            if (action instanceof Actions.LoopInventory loop && containsCancel(loop.body())) return true;
+            if (action instanceof Actions.LoopBlocksRegion loop && containsCancel(loop.body())) return true;
+            if (action instanceof Actions.LoopBlocksInRadius loop && containsCancel(loop.body())) return true;
+            if (action instanceof Actions.LoopWaypoints loop && containsCancel(loop.body())) return true;
             if (action instanceof Actions.While loop && containsCancel(loop.body())) {
                 return true;
             }
