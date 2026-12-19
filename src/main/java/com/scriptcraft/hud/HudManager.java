@@ -66,6 +66,9 @@ public final class HudManager {
     private static final Map<String, Set<Watch>> BY_VAR = new HashMap<>();
     /** id кастомного атрибута (define attribute) -> элементы HUD, которые на него завязаны. */
     private static final Map<String, Set<Watch>> BY_ATTR = new HashMap<>();
+    /** Элементы HUD с живыми серверными выражениями (%prefix%, %online%, %tps%, %region%, bar value ... и т.д.). */
+    private static final Set<Watch> LIVE_EXPRS = new HashSet<>();
+    private static int liveExprTick = 0;
 
     /** Сервер, чтобы при записи переменной найти игрока и отправить ему пакет. */
     @Nullable
@@ -304,33 +307,81 @@ public final class HudManager {
     }
 
     /**
-     * Переменная записана или удалена. Обновляет только те элементы HUD, которые её показывают,
-     * и только если текст на экране действительно другой.
+     * Переменная записана или удалена. Обновляет только те элементы HUD, которые её показывают
+     * (включая списочные подписки {prefix::*}), и только если содержимое действительно изменилось.
      */
     public static void onVariable(String name) {
-        Set<Watch> watches = BY_VAR.get(name);
-        if (watches == null || watches.isEmpty()) {
+        if (name == null || name.isEmpty() || BY_VAR.isEmpty()) {
             return;
         }
-        for (Watch watch : List.copyOf(watches)) {
-            refresh(watch);
+        Set<Watch> matched = null;
+        Set<Watch> direct = BY_VAR.get(name);
+        if (direct != null && !direct.isEmpty()) {
+            matched = new HashSet<>(direct);
+        }
+        int sep = name.lastIndexOf("::");
+        while (sep > 0) {
+            String wild = name.substring(0, sep + 2) + "*";
+            Set<Watch> wildWatches = BY_VAR.get(wild);
+            if (wildWatches != null && !wildWatches.isEmpty()) {
+                if (matched == null) matched = new HashSet<>();
+                matched.addAll(wildWatches);
+            }
+            sep = name.lastIndexOf("::", sep - 1);
+        }
+        if (matched == null || matched.isEmpty()) {
+            return;
+        }
+        for (Watch watch : matched) {
+            refresh(watch, null);
         }
     }
 
-    /** set text заново привязывает текст к шаблону. null — в тексте больше нет {переменных}. */
+    /** set text заново привязывает текст к шаблону. null — в тексте больше нет динамических выражений. */
     public static void rebindText(ServerPlayer player, String id, @Nullable String textTemplate) {
+        rebindText(player, id, textTemplate, false);
+    }
+
+    public static void rebindText(ServerPlayer player, String id, @Nullable String textTemplate, boolean textHasLiveExpr) {
         PlayerHud hud = HUDS.get(player.getUUID());
         if (hud == null || !hud.entries.containsKey(id)) {
             return;
         }
         HudBinding old = hud.bindings.get(id);
-        installOne(player.getUUID(), hud, new HudBinding(id, textTemplate,
-                old == null ? null : old.value(), old == null ? null : old.max()));
+        boolean keepLive = textHasLiveExpr || (old != null && (old.valueExpr() != null || old.maxExpr() != null
+                || (old.hasLiveExpr() && (old.value() != null || old.max() != null || old.elementTemplate() != null))));
+        installOne(player.getUUID(), hud, new HudBinding(
+                id, textTemplate,
+                old == null ? null : old.value(),
+                old == null ? null : old.max(),
+                old == null ? null : old.valueExpr(),
+                old == null ? null : old.maxExpr(),
+                old == null ? null : old.elementTemplate(),
+                keepLive,
+                old == null ? Set.of() : old.extraVars(),
+                old == null ? Set.of() : old.extraAttrs()));
     }
 
-    /** set value/max. touch=false — это поле не трогали. template null — поле больше не следит за переменной. */
+    /** set value/max. touch=false — это поле не трогали. template/expr null — поле больше не следит. */
     public static void rebindBar(ServerPlayer player, String id, boolean touchValue, @Nullable String valueTemplate,
                                  boolean touchMax, @Nullable String maxTemplate) {
+        rebindBar(player, id, touchValue, valueTemplate, null, touchMax, maxTemplate, null);
+    }
+
+    public static void rebindBar(ServerPlayer player, String id,
+                                 boolean touchValue, @Nullable String valueTemplate,
+                                 @Nullable com.scriptcraft.script.runtime.Expression valueExpr,
+                                 boolean touchMax, @Nullable String maxTemplate,
+                                 @Nullable com.scriptcraft.script.runtime.Expression maxExpr) {
+        rebindBar(player, id, touchValue, valueTemplate, valueExpr, valueExpr != null,
+                touchMax, maxTemplate, maxExpr, maxExpr != null);
+    }
+
+    public static void rebindBar(ServerPlayer player, String id,
+                                 boolean touchValue, @Nullable String valueTemplate,
+                                 @Nullable com.scriptcraft.script.runtime.Expression valueExpr, boolean valueHasLive,
+                                 boolean touchMax, @Nullable String maxTemplate,
+                                 @Nullable com.scriptcraft.script.runtime.Expression maxExpr, boolean maxHasLive) {
         PlayerHud hud = HUDS.get(player.getUUID());
         if (hud == null || !hud.entries.containsKey(id)) {
             return;
@@ -338,7 +389,15 @@ public final class HudManager {
         HudBinding old = hud.bindings.get(id);
         String value = touchValue ? valueTemplate : (old == null ? null : old.value());
         String max = touchMax ? maxTemplate : (old == null ? null : old.max());
-        installOne(player.getUUID(), hud, new HudBinding(id, old == null ? null : old.text(), value, max));
+        var vExpr = touchValue ? valueExpr : (old == null ? null : old.valueExpr());
+        var mExpr = touchMax ? maxExpr : (old == null ? null : old.maxExpr());
+        boolean live = valueHasLive || maxHasLive || vExpr != null || mExpr != null
+                || (old != null && old.hasLiveExpr() && (old.text() != null || !touchValue || !touchMax));
+        installOne(player.getUUID(), hud, new HudBinding(
+                id, old == null ? null : old.text(), value, max, vExpr, mExpr,
+                old == null ? null : old.elementTemplate(), live,
+                old == null ? Set.of() : old.extraVars(),
+                old == null ? Set.of() : old.extraAttrs()));
     }
 
     /** set value/max of bar: null — оставить как было. Неизвестный id или не полоса — тихо пропускается. */
@@ -734,6 +793,16 @@ public final class HudManager {
         if (hud == null) {
             return;
         }
+        if (!hud.bindings.isEmpty()) {
+            var loginCtx = new com.scriptcraft.script.runtime.ExecutionContext(server, player, null);
+            for (String elId : List.copyOf(hud.bindings.keySet())) {
+                try {
+                    refresh(new Watch(uuid, elId), loginCtx);
+                } catch (Throwable ignored) {
+                }
+            }
+            PENDING.remove(uuid);
+        }
         List<HudOp> ops = new ArrayList<>();
         if (!hud.entries.isEmpty()) {
             ops.add(new HudOp.Put(List.copyOf(hud.entries.values())));
@@ -934,6 +1003,8 @@ public final class HudManager {
         PERSISTENT_WAYPOINTS.clear();
         BY_VAR.clear();
         BY_ATTR.clear();
+        LIVE_EXPRS.clear();
+        liveExprTick = 0;
         PENDING.clear();
         waypointsDirty = false;
         waypointsSaveTicks = 0;
@@ -962,12 +1033,46 @@ public final class HudManager {
         }
         for (Watch w : matched) {
             if (playerId.equals(w.player())) {
-                refresh(w);
+                refresh(w, null);
             }
         }
     }
 
-    private static void refresh(Watch watch) {
+    /**
+     * Обновляет живые серверные выражения HUD (%prefix%, %suffix%, %group%, %online%, %tps%, %world%,
+     * %region ...%, bar value <expr>, list from {x::*} и т.д.) перед flushDirty().
+     * Пакет клиенту уходит только если итоговое значение/текст реально изменились.
+     */
+    public static void tickLiveExpressions(@Nullable MinecraftServer srv) {
+        if (LIVE_EXPRS.isEmpty()) {
+            return;
+        }
+        MinecraftServer targetServer = srv != null ? srv : server;
+        if (targetServer == null) {
+            return;
+        }
+        server = targetServer;
+        int size = LIVE_EXPRS.size();
+        int period = size <= 64 ? 1 : (size <= 256 ? 2 : 4);
+        if ((++liveExprTick % period) != 0) {
+            return;
+        }
+        Map<UUID, com.scriptcraft.script.runtime.ExecutionContext> ctxCache = new HashMap<>();
+        for (Watch w : List.copyOf(LIVE_EXPRS)) {
+            ServerPlayer online = targetServer.getPlayerList().getPlayer(w.player());
+            if (online == null) {
+                continue;
+            }
+            com.scriptcraft.script.runtime.ExecutionContext ctx = ctxCache.computeIfAbsent(
+                    w.player(), u -> new com.scriptcraft.script.runtime.ExecutionContext(targetServer, online, null));
+            try {
+                refresh(w, ctx);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static void refresh(Watch watch, @Nullable com.scriptcraft.script.runtime.ExecutionContext reusedCtx) {
         PlayerHud hud = HUDS.get(watch.player());
         HudBinding binding = hud == null ? null : hud.bindings.get(watch.elementId());
         if (hud == null || binding == null || !hud.entries.containsKey(watch.elementId())) {
@@ -978,20 +1083,82 @@ public final class HudManager {
                 BY_VAR.values().removeIf(Set::isEmpty);
                 BY_ATTR.values().forEach(set -> set.remove(watch));
                 BY_ATTR.values().removeIf(Set::isEmpty);
+                LIVE_EXPRS.remove(watch);
             }
             return;
         }
         ServerPlayer online = server == null ? null : server.getPlayerList().getPlayer(watch.player());
-        if (binding.text() != null) {
-            applyText(watch.player(), watch.elementId(),
-                    com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.text(), online, server));
+        com.scriptcraft.script.runtime.ExecutionContext ctx = reusedCtx;
+        if (ctx == null && (online != null || server != null)) {
+            ctx = new com.scriptcraft.script.runtime.ExecutionContext(server, online, null);
         }
-        if (binding.value() != null || binding.max() != null) {
-            String value = binding.value() == null ? null
-                    : com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.value(), online, server);
-            String max = binding.max() == null ? null
-                    : com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.max(), online, server);
+        if (binding.text() != null) {
+            String nextText = ctx != null
+                    ? com.scriptcraft.script.runtime.ExecutionContext.evaluateWithContext(binding.text(), ctx)
+                    : com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.text(), online, server);
+            applyText(watch.player(), watch.elementId(), nextText);
+        }
+        if (binding.value() != null || binding.max() != null || binding.valueExpr() != null || binding.maxExpr() != null) {
+            String value = null;
+            if (binding.value() != null) {
+                value = ctx != null
+                        ? com.scriptcraft.script.runtime.ExecutionContext.evaluateWithContext(binding.value(), ctx)
+                        : com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.value(), online, server);
+            } else if (binding.valueExpr() != null && ctx != null) {
+                value = evaluateBarAst(binding.valueExpr(), ctx);
+            }
+            String max = null;
+            if (binding.max() != null) {
+                max = ctx != null
+                        ? com.scriptcraft.script.runtime.ExecutionContext.evaluateWithContext(binding.max(), ctx)
+                        : com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.max(), online, server);
+            } else if (binding.maxExpr() != null && ctx != null) {
+                max = evaluateBarAst(binding.maxExpr(), ctx);
+            }
             applyBar(watch.player(), watch.elementId(), value, max);
+        }
+        if (binding.elementTemplate() != null && ctx != null) {
+            boolean prevUi = ctx.enterUiFormat();
+            try {
+                com.scriptcraft.screen.ScreenElement nextEl = com.scriptcraft.script.runtime.VariableLists
+                        .expand(binding.elementTemplate(), ctx)
+                        .format(ctx::format);
+                applyElement(watch.player(), watch.elementId(), nextEl);
+            } finally {
+                ctx.exitUiFormat(prevUi);
+            }
+        }
+    }
+
+    @Nullable
+    private static String evaluateBarAst(com.scriptcraft.script.runtime.Expression expr,
+                                         com.scriptcraft.script.runtime.ExecutionContext ctx) {
+        try {
+            Object v = expr.evaluate(ctx);
+            if (v instanceof String s && com.scriptcraft.screen.BarElement.isSource(s)) {
+                return s.strip().toLowerCase(Locale.ROOT);
+            }
+            Double d = com.scriptcraft.script.runtime.Expression.toNumber(v);
+            if (d != null && Double.isFinite(d)) {
+                return com.scriptcraft.script.runtime.Expression.toText(d);
+            }
+            return v == null ? "0" : com.scriptcraft.script.runtime.Expression.toText(v);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static void applyElement(UUID uuid, String id, @Nullable com.scriptcraft.screen.ScreenElement nextEl) {
+        PlayerHud hud = HUDS.get(uuid);
+        HudEntry entry = hud == null ? null : hud.entries.get(id);
+        if (entry == null || nextEl == null || nextEl.equals(entry.element())) {
+            return;
+        }
+        HudEntry updated = entry.withElement(nextEl);
+        hud.entries.put(id, updated);
+        ServerPlayer online = server == null ? null : server.getPlayerList().getPlayer(uuid);
+        if (online != null) {
+            send(online, List.of(new HudOp.Put(List.of(updated))));
         }
     }
 
@@ -1053,6 +1220,9 @@ public final class HudManager {
         for (String attr : attrs) {
             BY_ATTR.computeIfAbsent(attr, k -> new HashSet<>()).add(watch);
         }
+        if (binding.hasLiveExpr()) {
+            LIVE_EXPRS.add(watch);
+        }
     }
 
     private static void dropAll(UUID uuid, PlayerHud hud) {
@@ -1091,6 +1261,7 @@ public final class HudManager {
                 BY_ATTR.remove(attr);
             }
         }
+        LIVE_EXPRS.remove(watch);
     }
 
     // ==================== ЗАПРОСЫ ПО ВЕЙПОИНТАМ (v1.4.1) ====================

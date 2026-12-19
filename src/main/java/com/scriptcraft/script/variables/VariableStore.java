@@ -144,6 +144,10 @@ public final class VariableStore {
         for (String key : keys) {
             delete(key);
         }
+        if (!keys.isEmpty()) {
+            HudManager.onVariable(head + "*");
+            com.scriptcraft.screen.WorldScreenManager.onVariable(head + "*");
+        }
     }
 
     /** Прямые индексы локального списка {_prefix::*} из кадра вызова ExecutionContext. */

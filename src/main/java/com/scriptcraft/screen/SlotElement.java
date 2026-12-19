@@ -48,7 +48,7 @@ public record SlotElement(Layout layout, Content content, String value, int coun
 
     @Override
     public ScreenElement format(UnaryOperator<String> formatter) {
-        String shown = content == Content.TEXT ? formatter.apply(value) : value;
+        String shown = (content == Content.TEXT || (value != null && value.indexOf('%') >= 0)) ? formatter.apply(value) : value;
         return new SlotElement(layout, content, shown, count, frame, formatter.apply(action));
     }
 

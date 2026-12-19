@@ -32,6 +32,7 @@ public record ImageElement(Layout layout, String texture, int textureWidth, int 
 
     @Override
     public ScreenElement format(UnaryOperator<String> formatter) {
-        return new ImageElement(layout, texture, textureWidth, textureHeight, formatter.apply(action));
+        String tex = texture != null && texture.indexOf('%') >= 0 ? formatter.apply(texture) : texture;
+        return new ImageElement(layout, tex, textureWidth, textureHeight, formatter.apply(action));
     }
 }

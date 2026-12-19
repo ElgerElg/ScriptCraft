@@ -42,6 +42,10 @@ window.SC_DOCS.syntax = {
         ru: "Слоты slot теперь поддерживают полную стилизацию контейнера (bg, gradient, border, border_width, radius, shadow, blur) в Vanilla и NanoVG.",
         en: "Slots now support full box styling (bg, gradient, border, border_width, radius, shadow, blur) in both Vanilla and NanoVG."
       },
+      "hud-bar-sources": {
+        ru: "В HUD теперь в реальном времени обновляются ВСЕ живые выражения, переменные (включая списки {list::*} и математику вроде %round({coins::%player%})%), кастомные атрибуты, LuckPerms (%prefix%, %suffix%, %group%, %groups%, %prefix of player%), %online%, %tps%, %world%, %gamemode%, %region at player%, %amount of ...% и динамические элементы (text, bar, slot, image, player/entity, list и list from {x::*}); пакет отправляется только при фактическом изменении результата.",
+        en: "HUDs now auto-refresh ALL live expressions in real time: variables (including {list::*} wildcards and math like %round({coins::%player%})%), custom attributes, LuckPerms (%prefix%, %suffix%, %group%, %groups%, %prefix of player%), %online%, %tps%, %world%, %gamemode%, %region at player%, %amount of ...%, and dynamic elements (text, bar, slot, image, player/entity, list, and list from {x::*}); packets are sent only when the output actually changes."
+      },
       "struct-define-attribute": {
         ru: "Кастомные define attribute теперь регистрируются настоящими записями в ForgeRegistries.ATTRIBUTES (scriptcraft:<id>, работают с ванильным /attribute и модификаторами предметов, включая горячий /sc reload и сетевой вход); у каждого игрока/сущности теперь отдельные персональные value, min и max (set/add/remove/reset attribute_max и attribute_min, сохраняются при респавне), а выражения attribute в HUD (bar и text) обновляются мгновенно в тот же тик.",
         en: "Custom define attribute entries are now registered as real ForgeRegistries.ATTRIBUTES (scriptcraft:<id>, compatible with vanilla /attribute and item modifiers, including hot /sc reload and multiplayer handshake); each player/entity now stores its own per-entity value, min, and max (set/add/remove/reset attribute_max and attribute_min, preserved on respawn), and attribute expressions in HUD bars and text auto-refresh immediately on the same tick."
@@ -60,6 +64,10 @@ window.SC_DOCS.syntax = {
       }
     },
     "1.4.8": {
+      "hud-bar-sources": {
+        ru: "В HUD теперь в реальном времени обновляются ВСЕ живые выражения, переменные (включая списки {list::*} и математику вроде %round({coins::%player%})%), кастомные атрибуты, LuckPerms (%prefix%, %suffix%, %group%, %groups%, %prefix of player%), %online%, %tps%, %world%, %gamemode%, %region at player%, %amount of ...% и динамические элементы (text, bar, slot, image, player/entity, list и list from {x::*}); пакет отправляется только при фактическом изменении результата.",
+        en: "HUDs now auto-refresh ALL live expressions in real time: variables (including {list::*} wildcards and math like %round({coins::%player%})%), custom attributes, LuckPerms (%prefix%, %suffix%, %group%, %groups%, %prefix of player%), %online%, %tps%, %world%, %gamemode%, %region at player%, %amount of ...%, and dynamic elements (text, bar, slot, image, player/entity, list, and list from {x::*}); packets are sent only when the output actually changes."
+      },
       "struct-define-attribute": {
         ru: "Броня вынесена в отдельный armor.sc. Скрипт использует числовой атрибут и событие урона. Встроенный тип shield удалён.",
         en: "Armor now runs in the standalone armor.sc script using a numeric attribute and a damage handler. The built-in shield type was removed."
@@ -78,6 +86,10 @@ window.SC_DOCS.syntax = {
       }
     },
     "1.4.7": {
+      "hud-bar-sources": {
+        ru: "В HUD теперь в реальном времени обновляются ВСЕ живые выражения, переменные (включая списки {list::*} и математику вроде %round({coins::%player%})%), кастомные атрибуты, LuckPerms (%prefix%, %suffix%, %group%, %groups%, %prefix of player%), %online%, %tps%, %world%, %gamemode%, %region at player%, %amount of ...% и динамические элементы (text, bar, slot, image, player/entity, list и list from {x::*}); пакет отправляется только при фактическом изменении результата.",
+        en: "HUDs now auto-refresh ALL live expressions in real time: variables (including {list::*} wildcards and math like %round({coins::%player%})%), custom attributes, LuckPerms (%prefix%, %suffix%, %group%, %groups%, %prefix of player%), %online%, %tps%, %world%, %gamemode%, %region at player%, %amount of ...%, and dynamic elements (text, bar, slot, image, player/entity, list, and list from {x::*}); packets are sent only when the output actually changes."
+      },
       "struct-define-attribute": {
         ru: "Редактор числовых атрибутов для игроков и мобов.",
         en: "Numeric attribute editor for players and mobs."
@@ -3657,8 +3669,8 @@ update screen for player:
       "create hud \"<group>\" for <target>:"
     ],
     desc: {
-      ru: "Рисует поверх экрана игры группу элементов, перечисленных с отступом ниже: `text`, `image`, `slot`, `bar`, `hotbar` (кнопок нет — HUD не принимает клики). Имя группы — латиница. Повторный `create hud` с тем же именем заменяет группу целиком (если ничего не изменилось — пакет не отправляется). Если в тексте, `value` или `max` есть `{переменная}`, HUD обновляет её сам в момент записи: пакет уходит только этому игроку и только если строка изменилась. HUD хранится на сервере: после перезахода игрок получает его снова, при остановке сервера он очищается. `/sc reload` и `/sc reload <скрипт>` заново применяют HUD из `on load` и `on join` этого скрипта игрокам, которые уже онлайн: `create hud for player` без игрока в контексте идёт всем онлайн. Группа запоминает создавший её скрипт: `/sc disable` этого скрипта убирает её у всех. До 128 элементов на игрока.",
-      en: "Draws a group of elements over the game screen, listed indented below: `text`, `image`, `slot`, `bar`, `hotbar` (no buttons — the HUD takes no clicks). The group name is Latin. Running `create hud` again with the same name replaces the whole group (nothing is sent if nothing changed). If a text, `value` or `max` contains a `{variable}`, the HUD updates it when that variable is written: a packet goes only to that player, and only if the text changed. The HUD is kept on the server: players get it back after re-joining, and it is cleared when the server stops. `/sc reload` and `/sc reload <script>` reapply that script's HUD from `on load` and `on join` for players already online: `create hud for player` with no player in context goes to everyone online. A group remembers the script that created it: `/sc disable` of that script removes it for everyone. Up to 128 elements per player."
+      ru: "Рисует поверх экрана игры группу элементов, перечисленных с отступом ниже: `text`, `image`, `slot`, `bar`, `hotbar`, `list`, `entity`/`player` (кнопок нет — HUD не принимает клики). Имя группы — латиница. Повторный `create hud` с тем же именем заменяет группу целиком (если ничего не изменилось — пакет не отправляется). **Живое автообновление в реальном времени (v1.4.9):** все глобальные `{переменные}` (включая списки `{list::*}` и вычисления вроде `%round({coins::%player%})%`), кастомные `attribute`, а также любые живые серверные выражения (`%prefix%`, `%suffix%`, `%group%`, `%prefix of player%`, `%online%`, `%tps%`, `%world%`, `%gamemode%`, `%region at player%`, `%amount of ...%`, `bar value <выражение>`, `list from {x::*}`) обновляются автоматически — пакет уходит только этому игроку и только если итоговый текст/значение реально изменились. Одноразовые значения события (`%arg-1%`, `%message%`, `%{_local}%`) фиксируются в момент создания HUD. HUD хранится на сервере: после перезахода игрок получает его снова, при остановке сервера он очищается. `/sc reload` и `/sc reload <скрипт>` заново применяют HUD из `on load` и `on join` этого скрипта игрокам, которые уже онлайн: `create hud for player` без игрока в контексте идёт всем онлайн. Группа запоминает создавший её скрипт: `/sc disable` этого скрипта убирает её у всех. До 128 элементов на игрока.",
+      en: "Draws a group of elements over the game screen, listed indented below: `text`, `image`, `slot`, `bar`, `hotbar`, `list`, `entity`/`player` (no buttons — the HUD takes no clicks). The group name is Latin. Running `create hud` again with the same name replaces the whole group (nothing is sent if nothing changed). **Real-time live auto-refresh (v1.4.9):** all global `{variables}` (including `{list::*}` wildcards and math such as `%round({coins::%player%})%`), custom `attribute`s, and any live server expressions (`%prefix%`, `%suffix%`, `%group%`, `%prefix of player%`, `%online%`, `%tps%`, `%world%`, `%gamemode%`, `%region at player%`, `%amount of ...%`, `bar value <expr>`, `list from {x::*}`) refresh automatically — packets go only to that player and only when the rendered value actually changes. One-shot event values (`%arg-1%`, `%message%`, `%{_local}%`) are baked at HUD creation time. The HUD is kept on the server: players get it back after re-joining, and it is cleared when the server stops. `/sc reload` and `/sc reload <script>` reapply that script's HUD from `on load` and `on join` for players already online: `create hud for player` with no player in context goes to everyone online. A group remembers the script that created it: `/sc disable` of that script removes it for everyone. Up to 128 elements per player."
     },
     example: `# HUD, автоматически обновляемый при изменении переменной
 on join or load:
@@ -3736,13 +3748,25 @@ bar "speed" value {speed::%player%} max 100 bar_style arc thickness 5 at -16 -16
       "%health% %food% ... | %value% %max% %percent%"
     ],
     desc: {
-      ru: "Если `value`/`max` полосы — имя источника, клиент сам берёт значение у игрока каждый кадр: полоса HP всегда актуальна без пакетов и без событий. `xp` — прогресс уровня от 0 до 1. Те же имена работают как плейсхолдеры `%health%` в любом тексте HUD и экранов. Внутри `text` полосы ещё есть `%value%`, `%max%`, `%percent%`. `{переменная}` в `value`, `max` или тексте обновляется сервером в момент записи: один пакет этому игроку, и только если число или текст изменились. Открытый `open screen` так не обновляется — это снимок на момент открытия.",
-      en: "If a bar's `value`/`max` is a source name, the client reads it from the player every frame: the HP bar is always current with no packets or events. `xp` is the level progress from 0 to 1. The same names work as `%health%`-style placeholders in any HUD or screen text. Inside a bar's `text` there are also `%value%`, `%max%`, `%percent%`. A `{variable}` in `value`, `max` or text is refreshed by the server when it is written: one packet to that player, and only if the number or text changed. An open `open screen` is not refreshed — it is a snapshot from when it opened."
+      ru: "Если `value`/`max` полосы — имя клиентского источника, клиент сам берёт значение у игрока каждый кадр: полоса HP всегда актуальна без пакетов и без событий (`xp` — прогресс уровня от 0 до 1). Те же имена работают как плейсхолдеры `%health%` в любом тексте HUD и экранов, а внутри `text` полосы есть `%value%`, `%max%`, `%percent%`.\n• **Все серверные выражения и переменные в реальном времени (v1.4.9):** в HUD автоматически обновляются не только клиентские источники и простые `{переменные}`, но и **все** живые серверные выражения — списки `{list::*}`, формулы вроде `%round({coins::%player%} / 10)%`, LuckPerms (`%prefix%`, `%suffix%`, `%group%`, `%groups%`, `%prefix of player%`), `%online%`, `%tps%`, `%world%`, `%world_name%`, `%gamemode%`, `%x%`/`%y%`/`%z%`, `%region at player%`, `%targeted player%`, `%amount of ...%`, кастомные `attribute`, выражения в `bar value`/`max`, а также `list` и `list from {x::*}`. Пакет уходит игроку только при фактическом изменении значения. Открытый `open screen` по-прежнему не обновляется автоматически — это снимок на момент открытия.",
+      en: "If a bar's `value`/`max` is a client source name, the client reads it from the player every frame with zero packets (`xp` is level progress from 0 to 1). The same names work as `%health%`-style placeholders in any HUD or screen text, and inside a bar's `text` you also have `%value%`, `%max%`, `%percent%`.\n• **All server expressions & variables in real time (v1.4.9):** HUDs automatically refresh not only client sources and plain `{variables}`, but **all** live server expressions — `{list::*}` wildcards, math such as `%round({coins::%player%} / 10)%`, LuckPerms (`%prefix%`, `%suffix%`, `%group%`, `%groups%`, `%prefix of player%`), `%online%`, `%tps%`, `%world%`, `%world_name%`, `%gamemode%`, `%x%`/`%y%`/`%z%`, `%region at player%`, `%targeted player%`, `%amount of ...%`, custom `attribute`s, `bar value`/`max` expressions, as well as `list` and `list from {x::*}`. Packets are sent only when the output actually changes. An open `open screen` remains a snapshot from when it opened."
     },
-    example: `# Живые источники клиента (обновляются каждый кадр без сетевых пакетов)
-bar "food" value food direction right_to_left size 80x8 anchor bottom at 51, -28 color #F59E0B text "%percent%%"
-bar "xp_bar" value xp max 1 size 160x5 anchor bottom at 0, -20 color #22C55E
-text "&c❤ %health%/%max_health%  &7🛡 %armor%  &aLVL %level%" anchor top_left at 6, 6 shadow`,
+    example: {
+      ru: `# Клиентские источники (60 FPS без пакетов) + живые серверные выражения в реальном времени (v1.4.9)
+on join or load:
+	create hud "live_stats" for player:
+		text "%prefix% &f%player% &7| &aОнлайн: %online% &7| &bTPS: %tps%" at 8 8 anchor top_left shadow
+		text "&eМонеты: &f%round({coins::%player%})% &7| &dМир: %world_name% &7| &7Роли: %{roles::%player%::*}%" at 8 22 anchor top_left shadow
+		bar "diamonds" value amount of diamond in player's inventory max 64 at 8 36 size 110x8 anchor top_left color #38BDF8 text "%value%/%max%" shadow
+		bar "food" value food direction right_to_left size 80x8 anchor bottom at 51, -28 color #F59E0B text "%percent%%"`,
+      en: `# Client sources (60 FPS, zero packets) + live server expressions in real time (v1.4.9)
+on join or load:
+	create hud "live_stats" for player:
+		text "%prefix% &f%player% &7| &aOnline: %online% &7| &bTPS: %tps%" at 8 8 anchor top_left shadow
+		text "&eCoins: &f%round({coins::%player%})% &7| &dWorld: %world_name% &7| &7Roles: %{roles::%player%::*}%" at 8 22 anchor top_left shadow
+		bar "diamonds" value amount of diamond in player's inventory max 64 at 8 36 size 110x8 anchor top_left color #38BDF8 text "%value%/%max%" shadow
+		bar "food" value food direction right_to_left size 80x8 anchor bottom at 51, -28 color #F59E0B text "%percent%%"`
+    },
     since: "0.1.33", related: ["hud-bar","hud-set-text"]
   },
   {

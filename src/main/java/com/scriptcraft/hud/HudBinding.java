@@ -2,34 +2,57 @@ package com.scriptcraft.hud;
 
 import com.scriptcraft.ScriptCraft;
 import com.scriptcraft.screen.BarElement;
+import com.scriptcraft.screen.ListElement;
 import com.scriptcraft.screen.ScreenElement;
 import com.scriptcraft.screen.SlotElement;
 import com.scriptcraft.screen.TextElement;
+import com.scriptcraft.screen.VariableListElement;
 import com.scriptcraft.script.runtime.ExecutionContext;
+import com.scriptcraft.script.runtime.Expression;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Какие поля элемента HUD следят за переменными или кастомными атрибутами.
- * В строке уже подставлены статические плейсхолдеры игрока ({coins::%player%} -> {coins::Steve}),
- * а сами {переменные} и выражения с attribute остаются живыми шаблонами: при изменении они мгновенно пересчитываются.
- * null — это поле не следит (число, клиентский источник health/food или статический текст).
+ * Какие поля/элементы HUD следят за переменными, кастомными атрибутами или любыми живыми выражениями
+ * (%prefix%, %suffix%, %group%, %online%, %tps%, %world%, %region ...%, %round(...)%, list from {x::*}, bar value ...).
+ *
+ * Одноразовые контекстные значения (%arg-1%, %message%, %{_local}%, параметры функций) запекаются при создании HUD,
+ * а живые выражения пересчитываются в реальном времени (пакет клиенту уходит только если результат изменился).
  */
-public record HudBinding(String id, @Nullable String text, @Nullable String value, @Nullable String max) {
+public record HudBinding(
+        String id,
+        @Nullable String text,
+        @Nullable String value,
+        @Nullable String max,
+        @Nullable Expression valueExpr,
+        @Nullable Expression maxExpr,
+        @Nullable ScreenElement elementTemplate,
+        boolean hasLiveExpr,
+        Set<String> extraVars,
+        Set<String> extraAttrs
+) {
     private static final Pattern VARIABLE = Pattern.compile("%\\{([^{}]+)}%|\\{([^{}]+)}");
     private static final Pattern ATTR_REF = Pattern.compile(
             "(?i)\\b(?:(?:max|maximum|min|minimum)\\s+(?:of\\s+)?)?attribute(?:_(?:max|min)|-(?:max|min))?\\s+(?:\"([^\"]+)\"|([a-z0-9_.:-]+))");
+
+    public HudBinding(String id, @Nullable String text, @Nullable String value, @Nullable String max) {
+        this(id, text, value, max, null, null, null, false, Set.of(), Set.of());
+    }
 
     public static boolean containsAttributeRef(@Nullable String text) {
         return text != null && !text.isEmpty() && ATTR_REF.matcher(text).find();
     }
 
     public boolean isEmpty() {
-        return text == null && value == null && max == null;
+        return text == null && value == null && max == null
+                && valueExpr == null && maxExpr == null
+                && elementTemplate == null && !hasLiveExpr
+                && extraVars.isEmpty() && extraAttrs.isEmpty();
     }
 
     /** Имена переменных, от которых зависит элемент. */
@@ -37,6 +60,7 @@ public record HudBinding(String id, @Nullable String text, @Nullable String valu
         collect(text, out);
         collect(value, out);
         collect(max, out);
+        out.addAll(extraVars);
     }
 
     /** ID кастомных атрибутов (define attribute), от которых зависит элемент. */
@@ -44,63 +68,129 @@ public record HudBinding(String id, @Nullable String text, @Nullable String valu
         collectAttr(text, out);
         collectAttr(value, out);
         collectAttr(max, out);
+        out.addAll(extraAttrs);
     }
 
-    /** Шаблон из сырого элемента. Без переменных/атрибутов — null. */
+    /** Шаблон для set text of hud. */
+    public static ExecutionContext.HudTemplate captureTextTemplate(@Nullable String raw, ExecutionContext ctx) {
+        if (raw == null || raw.isEmpty()) {
+            return new ExecutionContext.HudTemplate("", false, false, false);
+        }
+        return ctx.expandForHud(raw, false);
+    }
+
+    /** Шаблон из сырого элемента HUD (до format). Без динамических данных — пустой binding. */
     public static HudBinding capture(HudEntry raw, ExecutionContext ctx) {
         ScreenElement element = raw.element();
         if (element instanceof TextElement t) {
-            return new HudBinding(raw.id(), live(t.text(), ctx, false), null, null);
+            var cap = ctx.expandForHud(t.text(), false);
+            if (!cap.isDynamic()) return empty(raw.id());
+            return new HudBinding(raw.id(), cap.template(), null, null, null, null, null, cap.hasLiveExpr(), Set.of(), Set.of());
         }
         if (element instanceof BarElement b) {
-            return new HudBinding(raw.id(), live(b.text(), ctx, false), live(b.value(), ctx, true), live(b.max(), ctx, true));
+            var capText = ctx.expandForHud(b.text(), false);
+            var capVal = captureBarField(b.value(), ctx);
+            var capMax = captureBarField(b.max(), ctx);
+            String txt = capText.isDynamic() ? capText.template() : null;
+            String val = capVal.isDynamic() ? capVal.template() : null;
+            String mx = capMax.isDynamic() ? capMax.template() : null;
+            boolean live = capText.hasLiveExpr() || capVal.hasLiveExpr() || capMax.hasLiveExpr();
+            if (txt == null && val == null && mx == null) return empty(raw.id());
+            return new HudBinding(raw.id(), txt, val, mx, null, null, null, live, Set.of(), Set.of());
         }
         if (element instanceof SlotElement s && s.content() == SlotElement.Content.TEXT) {
-            return new HudBinding(raw.id(), live(s.value(), ctx, false), null, null);
+            var cap = ctx.expandForHud(s.value(), false);
+            if (!cap.isDynamic()) return empty(raw.id());
+            return new HudBinding(raw.id(), cap.template(), null, null, null, null, null, cap.hasLiveExpr(), Set.of(), Set.of());
         }
-        return new HudBinding(raw.id(), null, null, null);
+        if (element instanceof VariableListElement vl) {
+            return captureVariableList(raw.id(), vl, ctx);
+        }
+        return captureGenericElement(raw.id(), element, ctx);
     }
 
-    @Nullable
-    private static String live(String raw, ExecutionContext ctx, boolean bar) {
+    private static HudBinding empty(String id) {
+        return new HudBinding(id, null, null, null, null, null, null, false, Set.of(), Set.of());
+    }
+
+    private static ExecutionContext.HudTemplate captureBarField(@Nullable String raw, ExecutionContext ctx) {
         if (raw == null || raw.isEmpty()) {
-            return null;
+            return new ExecutionContext.HudTemplate("", false, false, false);
         }
-        if (bar && raw.startsWith(BarElement.EXPR_PREFIX)) {
-            String exprBody = raw.substring(1);
-            boolean hasVar = exprBody.contains("{");
-            boolean hasAttr = ATTR_REF.matcher(exprBody).find();
-            if (!hasVar && !hasAttr) {
-                return null;
+        if (raw.startsWith(BarElement.EXPR_PREFIX)) {
+            return ctx.expandBarExprForHud(raw.substring(1));
+        }
+        String trimmed = raw.strip();
+        if (trimmed.startsWith("{") && trimmed.endsWith("}") && trimmed.length() > 2 && trimmed.indexOf('}', 1) == trimmed.length() - 1) {
+            String resolved = ctx.variableName(trimmed.substring(1, trimmed.length() - 1));
+            if (ExecutionContext.isCallLocal(resolved)) {
+                return new ExecutionContext.HudTemplate("", false, false, false);
             }
-            // Подставляем плейсхолдеры внутри имён переменных ({mana::%player%} -> {mana::Steve}), сохраняя остальное выражение.
-            String expanded = hasVar ? expandVarsInExpr(exprBody, ctx) : exprBody;
-            return BarElement.EXPR_PREFIX + expanded;
+            return new ExecutionContext.HudTemplate("{" + resolved + "}", true, false, false);
         }
-        boolean hasVar = raw.contains("{");
-        boolean hasAttr = ATTR_REF.matcher(raw).find();
-        if (!hasVar && !hasAttr) {
-            return null;
-        }
-        String expanded = hasAttr ? ctx.expandPlaceholdersKeepAttributes(raw) : ctx.expandPlaceholders(raw);
-        if (hasAttr && ATTR_REF.matcher(expanded).find()) {
-            return expanded;
-        }
-        if (expanded.contains("%{")) {
-            return expanded;
-        }
-        return bar && expanded.contains("{") ? expanded : null;
+        return ctx.expandForHud(raw, false);
     }
 
-    private static String expandVarsInExpr(String expr, ExecutionContext ctx) {
-        Matcher m = Pattern.compile("\\{([^{}]+)}").matcher(expr);
-        StringBuffer sb = new StringBuffer(expr.length());
-        while (m.find()) {
-            String varName = ctx.variableName(m.group(1));
-            m.appendReplacement(sb, Matcher.quoteReplacement("{" + varName + "}"));
+    private static HudBinding captureVariableList(String id, VariableListElement vl, ExecutionContext ctx) {
+        String resolvedPattern = ctx.variableName(vl.pattern());
+        if (ExecutionContext.isCallLocal(resolvedPattern)) {
+            return empty(id);
         }
-        m.appendTail(sb);
-        return sb.toString();
+        Set<String> vars = new LinkedHashSet<>();
+        Set<String> attrs = new LinkedHashSet<>();
+        boolean[] live = {false};
+        vars.add(resolvedPattern);
+
+        String hdr = captureFieldString(vl.header(), ctx, true, vars, attrs, live);
+        String emp = captureFieldString(vl.emptyText(), ctx, true, vars, attrs, live);
+        String rawBar = captureFieldString(vl.rawBarExpr(), ctx, true, vars, attrs, live);
+        ListElement.Row tplRow = vl.templateRow().format(s -> captureFieldString(s, ctx, true, vars, attrs, live));
+
+        VariableListElement baked = new VariableListElement(
+                vl.layout(), hdr, vl.horizontal(), vl.select(), vl.disabled(),
+                vl.rowHeight(), vl.spacing(), vl.rowScale(), vl.align(),
+                vl.bgColor(), vl.borderColor(), emp, vl.columnWidths(),
+                resolvedPattern, tplRow, rawBar
+        );
+        return new HudBinding(id, null, null, null, null, null, baked, live[0], Set.copyOf(vars), Set.copyOf(attrs));
+    }
+
+    private static HudBinding captureGenericElement(String id, ScreenElement element, ExecutionContext ctx) {
+        Set<String> vars = new LinkedHashSet<>();
+        Set<String> attrs = new LinkedHashSet<>();
+        boolean[] anyDynamic = {false};
+        boolean[] anyLive = {false};
+        ScreenElement baked = element.format(s -> {
+            if (s == null || s.isEmpty() || s.indexOf('%') < 0) {
+                return s;
+            }
+            var cap = ctx.expandForHud(s, false);
+            if (cap.isDynamic()) {
+                anyDynamic[0] = true;
+                if (cap.hasLiveExpr()) anyLive[0] = true;
+                collect(cap.template(), vars);
+                collectAttr(cap.template(), attrs);
+            }
+            return cap.template();
+        });
+        if (!anyDynamic[0]) {
+            return empty(id);
+        }
+        return new HudBinding(id, null, null, null, null, null, baked, anyLive[0], Set.copyOf(vars), Set.copyOf(attrs));
+    }
+
+    private static String captureFieldString(@Nullable String s, ExecutionContext ctx, boolean preserveLoop,
+                                             Set<String> vars, Set<String> attrs, boolean[] live) {
+        if (s == null || s.isEmpty() || s.indexOf('%') < 0) {
+            return s == null ? "" : s;
+        }
+        var cap = ctx.expandForHud(s, preserveLoop);
+        if (cap.isDynamic()) {
+            if (cap.hasLiveExpr()) live[0] = true;
+            collect(cap.template(), vars);
+            collectAttr(cap.template(), attrs);
+        }
+        return cap.template();
     }
 
     private static void collect(@Nullable String template, Set<String> out) {
@@ -110,7 +200,9 @@ public record HudBinding(String id, @Nullable String text, @Nullable String valu
         Matcher m = VARIABLE.matcher(template);
         while (m.find()) {
             String name = m.group(1) != null ? m.group(1) : m.group(2);
-            out.add(name.strip());
+            if (name != null && !name.isBlank()) {
+                out.add(name.strip());
+            }
         }
     }
 

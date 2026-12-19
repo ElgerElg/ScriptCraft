@@ -27,7 +27,8 @@ public final class HudActions {
     @Nullable
     private static String liveVariable(Expression expression, ExecutionContext ctx) {
         if (expression instanceof Expression.Variable variable) {
-            return "{" + ctx.variableName(variable.rawName()) + "}";
+            String resolved = ctx.variableName(variable.rawName());
+            return ExecutionContext.isCallLocal(resolved) ? null : ("{" + resolved + "}");
         }
         if (expression instanceof ScriptAttributes.Read read) {
             return BarElement.EXPR_PREFIX + (read.maximum() ? "attribute_max " : "attribute ")
@@ -36,7 +37,30 @@ public final class HudActions {
         if (expression instanceof ScriptAttributes.ReadMin readMin) {
             return BarElement.EXPR_PREFIX + "attribute_min \"" + readMin.id() + "\" of player";
         }
+        if (expression instanceof Expression.Text t && t.raw() != null && t.raw().indexOf('%') >= 0) {
+            var cap = ctx.expandForHud(t.raw(), false);
+            return cap.isDynamic() ? cap.template() : null;
+        }
         return null;
+    }
+
+    private static boolean isLiveTextTemplate(@Nullable Expression expr, ExecutionContext ctx) {
+        if (expr instanceof Expression.Text t && t.raw() != null && t.raw().indexOf('%') >= 0) {
+            return ctx.expandForHud(t.raw(), false).hasLiveExpr();
+        }
+        return false;
+    }
+
+    /** Живое AST-выражение для set value/max of bar (например online, amount of diamond, distance...). */
+    @Nullable
+    private static Expression liveBarExpression(@Nullable Expression expression, @Nullable String liveTemplate, ExecutionContext ctx) {
+        if (expression == null || liveTemplate != null) {
+            return null;
+        }
+        if (ExecutionContext.isRandomOrConstant(expression) || ExecutionContext.containsEphemeralAst(expression)) {
+            return null;
+        }
+        return expression;
     }
 
     /**
@@ -136,12 +160,17 @@ public final class HudActions {
             }
             String v = value == null ? null : barValue(value, ctx);
             String m = max == null ? null : barValue(max, ctx);
-            // {переменная} остаётся живой связью. Число или health/food эту связь снимает.
+            // {переменная}, attribute и любые живые выражения остаются активной связью. Число/источник health её снимают.
             String liveValue = value == null ? null : liveVariable(value, ctx);
             String liveMax = max == null ? null : liveVariable(max, ctx);
+            Expression liveValExpr = liveBarExpression(value, liveValue, ctx);
+            Expression liveMaxExpr = liveBarExpression(max, liveMax, ctx);
+            boolean valLive = liveValExpr != null || isLiveTextTemplate(value, ctx);
+            boolean maxLive = liveMaxExpr != null || isLiveTextTemplate(max, ctx);
             for (ServerPlayer p : players) {
                 HudManager.setBar(p, id, v, m);
-                HudManager.rebindBar(p, id, value != null, liveValue, max != null, liveMax);
+                HudManager.rebindBar(p, id, value != null, liveValue, liveValExpr, valLive,
+                        max != null, liveMax, liveMaxExpr, maxLive);
             }
         }
     }
@@ -174,18 +203,17 @@ public final class HudActions {
             }
             boolean prevUi = ctx.enterUiFormat();
             String formatted;
-            String template;
+            ExecutionContext.HudTemplate tpl;
             try {
                 formatted = ctx.format(text);
-                template = ctx.expandPlaceholdersKeepAttributes(text);
+                tpl = com.scriptcraft.hud.HudBinding.captureTextTemplate(text, ctx);
             } finally {
                 ctx.exitUiFormat(prevUi);
             }
-            String live = (template.contains("%{") || com.scriptcraft.hud.HudBinding.containsAttributeRef(template))
-                    ? template : null;
+            String live = tpl.isDynamic() ? tpl.template() : null;
             for (ServerPlayer p : players) {
                 HudManager.setText(p, id, formatted);
-                HudManager.rebindText(p, id, live);
+                HudManager.rebindText(p, id, live, tpl.hasLiveExpr());
             }
         }
     }

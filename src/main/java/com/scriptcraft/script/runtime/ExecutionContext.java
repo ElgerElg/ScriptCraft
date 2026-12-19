@@ -77,6 +77,56 @@ public final class ExecutionContext {
             "reload_percent", "reload_source", "source"
     );
 
+    private static final Pattern EPHEMERAL_EXPR_REF = Pattern.compile(
+            "(?i)\\b(?:loop-(?:player|entity|entity-uuid|block|item|slot|value|index|number|location|world|x|y|z|waypoint|distance|text)(?:-\\d+)?|"
+                    + "arg-?\\d+|args|"
+                    + "(?:player|offline-player|text|number|integer|item|block|world)-argument|"
+                    + "event-(?:block|entity|item|world|location|player)|"
+                    + "clicked-(?:block|entity|player)|"
+                    + "attacker|victim|shooter|projectile|damage|"
+                    + "ray_(?:hit|x|y|z|distance|block|face|entity|bone))\\b");
+
+    private static final Pattern EPHEMERAL_EXPR_REF_KEEP_LOOP = Pattern.compile(
+            "(?i)\\b(?:arg-?\\d+|args|"
+                    + "(?:player|offline-player|text|number|integer|item|block|world)-argument|"
+                    + "event-(?:block|entity|item|world|location|player)|"
+                    + "clicked-(?:block|entity|player)|"
+                    + "attacker|victim|shooter|projectile|damage|"
+                    + "ray_(?:hit|x|y|z|distance|block|face|entity|bone))\\b");
+
+    private static final Set<String> LIVE_SERVER_BUILTINS = Set.of(
+            "online", "prefix", "suffix", "group", "groups",
+            "targeted", "targeted player", "targeted entity", "targeted block",
+            "location", "tool"
+    );
+
+    /** Живые свойства игрока (если не переопределены одноразовой переменной события, как x/y/z блока в on break). */
+    private static final Set<String> LIVE_PLAYER_BUILTINS = Set.of(
+            "world", "dimension", "world_name", "gamemode", "x", "y", "z"
+    );
+
+    private static final Set<String> STATIC_OR_EPHEMERAL_BUILTINS = Set.of(
+            "sender", "command-sender", "executor", "nl", "newline", "script"
+    );
+
+    private static final Pattern EXPR_VAR_BRACE = Pattern.compile("\\{([^{}]+)}");
+    private static final Pattern IDENT_WORD = Pattern.compile("[a-zA-Z_][a-zA-Z0-9_-]*");
+
+    /** Результат разбора строки HUD в живой шаблон: разделяет глобальные переменные, атрибуты и прочие живые выражения. */
+    public record HudTemplate(String template, boolean hasVar, boolean hasAttr, boolean hasLiveExpr) {
+        public boolean isDynamic() {
+            return hasVar || hasAttr || hasLiveExpr;
+        }
+    }
+
+    @Nullable
+    public static Expression parseStrictExpression(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return cachedStrictExpr(raw.strip());
+    }
+
     private static final int MAX_EXPR_CACHE = 2048;
     private static final ConcurrentHashMap<String, Optional<Expression>> EXPR_CACHE = new ConcurrentHashMap<>();
 
@@ -728,8 +778,369 @@ public final class ExecutionContext {
     }
 
     /**
+     * Строит живой шаблон для HUD-строки:
+     * - запекает одноразовые контекстные значения (%arg-1%, %message%, %{_local}%, параметры функций, %player%...);
+     * - оставляет клиентские плейсхолдеры (%health%, %fps%, %value%...) клиенту;
+     * - сохраняет живыми ВСЕ глобальные %{переменные}%, %attribute ...%, %prefix%/%suffix%/%group%/%online%/%tps% и любые
+     *   серверные выражения %expr% (с развёрнутыми именами переменных вроде {coins::%player%} -> {coins::Steve}).
+     */
+    public HudTemplate expandForHud(String raw) {
+        return expandForHud(raw, false);
+    }
+
+    public HudTemplate expandForHud(String raw, boolean preserveLoopVars) {
+        if (raw == null || raw.isEmpty() || raw.indexOf('%') < 0) {
+            return new HudTemplate(raw == null ? "" : raw, false, false, false);
+        }
+        StringBuilder sb = new StringBuilder(raw.length() + 16);
+        boolean hasVar = false;
+        boolean hasAttr = false;
+        boolean hasLiveExpr = false;
+        int n = raw.length();
+        int i = 0;
+        while (i < n) {
+            int p = raw.indexOf('%', i);
+            if (p < 0) {
+                sb.append(raw, i, n);
+                break;
+            }
+            sb.append(raw, i, p);
+
+            // 1. Экранирование %% сохраняем в шаблоне как %% (чтобы повторный format не ломал 50%% -> 100%%)
+            if (p + 1 < n && raw.charAt(p + 1) == '%') {
+                sb.append("%%");
+                i = p + 2;
+                continue;
+            }
+
+            // 2. Переменная %{имя}%
+            if (p + 1 < n && raw.charAt(p + 1) == '{') {
+                int braceEnd = scanBalancedBrace(raw, p + 1);
+                if (braceEnd > p + 2 && braceEnd + 1 < n && raw.charAt(braceEnd + 1) == '%') {
+                    String innerVar = raw.substring(p + 2, braceEnd);
+                    if (preserveLoopVars && (innerVar.toLowerCase(Locale.ROOT).contains("%loop-index%")
+                            || innerVar.toLowerCase(Locale.ROOT).contains("%loop-value%"))) {
+                        sb.append("%{").append(innerVar).append("}%");
+                        hasVar = true;
+                        hasLiveExpr = true;
+                        i = braceEnd + 2;
+                        continue;
+                    }
+                    String resolvedName = variableName(innerVar);
+                    if (isCallLocal(resolvedName)) {
+                        sb.append(escapePercentForTemplate(Expression.toText(getVariable(resolvedName))));
+                    } else {
+                        sb.append("%{").append(resolvedName).append("}%");
+                        hasVar = true;
+                    }
+                    i = braceEnd + 2;
+                    continue;
+                }
+            }
+
+            // 3. Одиночный % перед пробелом или концом строки
+            if (p + 1 >= n || Character.isWhitespace(raw.charAt(p + 1))) {
+                sb.append('%');
+                i = p + 1;
+                continue;
+            }
+
+            // 4. Поиск закрывающего %
+            int end = findClosingPercent(raw, p + 1);
+            if (end < 0) {
+                sb.append('%');
+                i = p + 1;
+                continue;
+            }
+
+            String inner = raw.substring(p + 1, end).strip();
+            if (inner.isEmpty()) {
+                sb.append('%');
+                i = end + 1;
+                continue;
+            }
+
+            String key = inner.toLowerCase(Locale.ROOT);
+            if (preserveLoopVars && (key.equals("loop-index") || key.equals("loop-value"))) {
+                sb.append('%').append(inner).append('%');
+                i = end + 1;
+                continue;
+            }
+
+            // Клиентские плейсхолдеры (%health%, %fps%, %value%, %max%, %percent%...) оставляем клиенту
+            if (CLIENT_UI_PLACEHOLDERS.contains(key) && !hasLocal(key)
+                    && ("distance".equals(key) || !variables.containsKey(key))) {
+                sb.append('%').append(key).append('%');
+                i = end + 1;
+                continue;
+            }
+
+            // Параметр функции — запекаем
+            if (hasLocal(key)) {
+                sb.append(escapePercentForTemplate(resolvePercentToken(inner, true)));
+                i = end + 1;
+                continue;
+            }
+
+            // Живые встроенные серверные источники (%online%, %prefix%, %suffix%, %group%, %groups%, %location%, %tool%, %targeted...%)
+            if (LIVE_SERVER_BUILTINS.contains(key)) {
+                sb.append('%').append(inner).append('%');
+                hasLiveExpr = true;
+                i = end + 1;
+                continue;
+            }
+
+            // Одноразовые событийные плейсхолдеры (%player%, %arg-1%, %message%, %loop-value%...) — запекаем
+            if (variables.containsKey(key) || STATIC_OR_EPHEMERAL_BUILTINS.contains(key)
+                    || key.startsWith("loop-") || key.startsWith("loop_")) {
+                sb.append(escapePercentForTemplate(resolvePercentToken(inner, true)));
+                i = end + 1;
+                continue;
+            }
+
+            // Живые свойства игрока (%world%, %world_name%, %dimension%, %gamemode%, %x%, %y%, %z%)
+            if (LIVE_PLAYER_BUILTINS.contains(key)) {
+                sb.append('%').append(inner).append('%');
+                hasLiveExpr = true;
+                i = end + 1;
+                continue;
+            }
+
+            // Пробуем разобрать как полноценное выражение ExprParser
+            VarExpandResult expanded = expandVarsInExprForHud(inner, preserveLoopVars);
+            if (expanded.usesCallLocal()) {
+                sb.append(escapePercentForTemplate(resolvePercentToken(inner, true)));
+                i = end + 1;
+                continue;
+            }
+            Expression expr = cachedStrictExpr(expanded.text());
+            if (expr == null) {
+                expr = cachedStrictExpr(inner);
+            }
+            if (expr == null || isRandomOrConstant(expr)
+                    || isEphemeralHudExpr(expanded.text(), expr, preserveLoopVars)) {
+                sb.append(escapePercentForTemplate(resolvePercentToken(inner, true)));
+                i = end + 1;
+                continue;
+            }
+
+            // Живое выражение! Сохраняем в шаблоне с развёрнутыми именами переменных.
+            sb.append('%').append(expanded.text()).append('%');
+            boolean tokenHasVar = expanded.hasGlobalVar();
+            boolean tokenHasAttr = com.scriptcraft.hud.HudBinding.containsAttributeRef(expanded.text());
+            if (tokenHasVar) hasVar = true;
+            if (tokenHasAttr) hasAttr = true;
+            if (!isPureVarOrAttrOnly(expr)) {
+                hasLiveExpr = true;
+            }
+            i = end + 1;
+        }
+        return new HudTemplate(sb.toString(), hasVar, hasAttr, hasLiveExpr);
+    }
+
+    /** Строит живой шаблон для выражения полосы bar (после EXPR_PREFIX). */
+    public HudTemplate expandBarExprForHud(String exprBody) {
+        if (exprBody == null || exprBody.isBlank()) {
+            return new HudTemplate("", false, false, false);
+        }
+        String trimmed = exprBody.strip();
+        VarExpandResult expanded = expandVarsInExprForHud(trimmed, false);
+        if (expanded.usesCallLocal()) {
+            return new HudTemplate("", false, false, false);
+        }
+        Expression expr = cachedStrictExpr(expanded.text());
+        if (expr == null) {
+            try {
+                List<com.scriptcraft.script.parser.Tokenizer.Token> toks =
+                        com.scriptcraft.script.parser.Tokenizer.tokenize(expanded.text());
+                if (!toks.isEmpty()) {
+                    ExprParser.Parsed p = ExprParser.parse(toks, 0);
+                    if (p.end() == toks.size()) {
+                        expr = p.expression();
+                    }
+                }
+            } catch (ParseException ignored) {
+                expr = null;
+            }
+        }
+        if (expr == null || isRandomOrConstant(expr) || isEphemeralHudExpr(expanded.text(), expr, false)) {
+            return new HudTemplate("", false, false, false);
+        }
+        boolean hasVar = expanded.hasGlobalVar();
+        boolean hasAttr = com.scriptcraft.hud.HudBinding.containsAttributeRef(expanded.text());
+        boolean hasLiveExpr = !isPureVarOrAttrOnly(expr);
+        return new HudTemplate(com.scriptcraft.screen.BarElement.EXPR_PREFIX + expanded.text(), hasVar, hasAttr, hasLiveExpr);
+    }
+
+    private record VarExpandResult(String text, boolean hasGlobalVar, boolean usesCallLocal) {
+    }
+
+    private VarExpandResult expandVarsInExprForHud(String expr, boolean preserveLoopVars) {
+        if (expr.indexOf('{') < 0) {
+            return new VarExpandResult(expr, false, false);
+        }
+        Matcher m = EXPR_VAR_BRACE.matcher(expr);
+        StringBuffer sb = new StringBuffer(expr.length());
+        boolean hasGlobal = false;
+        boolean hasCallLocal = false;
+        while (m.find()) {
+            String rawVar = m.group(1);
+            if (preserveLoopVars && (rawVar.toLowerCase(Locale.ROOT).contains("%loop-index%")
+                    || rawVar.toLowerCase(Locale.ROOT).contains("%loop-value%"))) {
+                hasGlobal = true;
+                m.appendReplacement(sb, Matcher.quoteReplacement("{" + rawVar + "}"));
+                continue;
+            }
+            String resolved = variableName(rawVar);
+            if (isCallLocal(resolved)) {
+                hasCallLocal = true;
+            } else {
+                hasGlobal = true;
+            }
+            m.appendReplacement(sb, Matcher.quoteReplacement("{" + resolved + "}"));
+        }
+        m.appendTail(sb);
+        return new VarExpandResult(sb.toString(), hasGlobal, hasCallLocal);
+    }
+
+    private static String escapePercentForTemplate(String s) {
+        return s == null || s.indexOf('%') < 0 ? (s == null ? "" : s) : s.replace("%", "%%");
+    }
+
+    public boolean isEphemeralHudExpr(String raw, @Nullable Expression expr, boolean preserveLoopVars) {
+        if (raw != null) {
+            Pattern p = preserveLoopVars ? EPHEMERAL_EXPR_REF_KEEP_LOOP : EPHEMERAL_EXPR_REF;
+            if (p.matcher(raw).find()) {
+                return true;
+            }
+            if (!frames.isEmpty()) {
+                Matcher wm = IDENT_WORD.matcher(raw);
+                while (wm.find()) {
+                    String w = wm.group().toLowerCase(Locale.ROOT);
+                    if (hasLocal(w)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return containsEphemeralAst(expr);
+    }
+
+    public static boolean containsEphemeralAst(@Nullable Expression expr) {
+        if (expr == null) return false;
+        if (expr instanceof Expression.Arg || expr instanceof Expression.Local
+                || expr instanceof Expression.RaycastHitLocation) {
+            return true;
+        }
+        if (expr instanceof Expression.EventValue ev) {
+            return !"online".equalsIgnoreCase(ev.key());
+        }
+        if (expr instanceof Expression.Variable v) {
+            return isCallLocal(v.rawName());
+        }
+        if (expr instanceof Expression.MathBinary mb) {
+            return containsEphemeralAst(mb.left()) || containsEphemeralAst(mb.right());
+        }
+        if (expr instanceof Expression.MathUnary mu) {
+            return containsEphemeralAst(mu.value());
+        }
+        if (expr instanceof Expression.MathClamp mc) {
+            return containsEphemeralAst(mc.value()) || containsEphemeralAst(mc.min()) || containsEphemeralAst(mc.max());
+        }
+        if (expr instanceof Expression.TextLength tl) {
+            return containsEphemeralAst(tl.text());
+        }
+        if (expr instanceof Expression.StringOp so) {
+            return containsEphemeralAst(so.text()) || containsEphemeralAst(so.a()) || containsEphemeralAst(so.b());
+        }
+        if (expr instanceof Expression.ParsedAs pa) {
+            return containsEphemeralAst(pa.source());
+        }
+        if (expr instanceof Expression.DifferenceBetween db) {
+            return containsEphemeralAst(db.a()) || containsEphemeralAst(db.b());
+        }
+        return false;
+    }
+
+    public static boolean isRandomOrConstant(@Nullable Expression expr) {
+        if (expr == null) return true;
+        if (expr instanceof Expression.Literal || expr instanceof Expression.Script
+                || expr instanceof Expression.RandomInt || expr instanceof Expression.RandomNum
+                || expr instanceof Expression.RandomElement) {
+            return true;
+        }
+        if (expr instanceof Expression.Text t) {
+            return t.raw() == null || t.raw().indexOf('%') < 0;
+        }
+        if (expr instanceof Expression.TimespanExpr te) {
+            return isRandomOrConstant(te.amount());
+        }
+        if (expr instanceof Expression.MathBinary mb) {
+            return isRandomOrConstant(mb.left()) && isRandomOrConstant(mb.right());
+        }
+        if (expr instanceof Expression.MathUnary mu) {
+            return isRandomOrConstant(mu.value());
+        }
+        if (expr instanceof Expression.MathClamp mc) {
+            return isRandomOrConstant(mc.value()) && isRandomOrConstant(mc.min()) && isRandomOrConstant(mc.max());
+        }
+        return false;
+    }
+
+    /** true, если выражение зависит ТОЛЬКО от глобальных {переменных}, кастомных атрибутов и констант (поллинг не нужен). */
+    public static boolean isPureVarOrAttrOnly(@Nullable Expression expr) {
+        if (expr == null) return false;
+        if (expr instanceof Expression.Literal || expr instanceof Expression.Script
+                || expr instanceof Expression.Variable
+                || expr instanceof Expression.ListSize || expr instanceof Expression.ListKeys
+                || expr instanceof Expression.ListEdge
+                || expr instanceof ScriptAttributes.Read || expr instanceof ScriptAttributes.ReadMin) {
+            return true;
+        }
+        if (expr instanceof Expression.Text t) {
+            return t.raw() == null || t.raw().indexOf('%') < 0;
+        }
+        if (expr instanceof Expression.TimespanExpr te) {
+            return isPureVarOrAttrOnly(te.amount());
+        }
+        if (expr instanceof Expression.ListElementAt le) {
+            return isPureVarOrAttrOnly(le.indexExpr());
+        }
+        if (expr instanceof Expression.ListIndexOf li) {
+            return isPureVarOrAttrOnly(li.needle());
+        }
+        if (expr instanceof Expression.ListJoin lj) {
+            return isPureVarOrAttrOnly(lj.sep());
+        }
+        if (expr instanceof Expression.MathBinary mb) {
+            return isPureVarOrAttrOnly(mb.left()) && isPureVarOrAttrOnly(mb.right());
+        }
+        if (expr instanceof Expression.MathUnary mu) {
+            return isPureVarOrAttrOnly(mu.value());
+        }
+        if (expr instanceof Expression.MathClamp mc) {
+            return isPureVarOrAttrOnly(mc.value()) && isPureVarOrAttrOnly(mc.min()) && isPureVarOrAttrOnly(mc.max());
+        }
+        if (expr instanceof Expression.TextLength tl) {
+            return isPureVarOrAttrOnly(tl.text());
+        }
+        if (expr instanceof Expression.StringOp so) {
+            return isPureVarOrAttrOnly(so.text())
+                    && (so.a() == null || isPureVarOrAttrOnly(so.a()))
+                    && (so.b() == null || isPureVarOrAttrOnly(so.b()));
+        }
+        if (expr instanceof Expression.ParsedAs pa) {
+            return isPureVarOrAttrOnly(pa.source());
+        }
+        if (expr instanceof Expression.DifferenceBetween db) {
+            return isPureVarOrAttrOnly(db.a()) && isPureVarOrAttrOnly(db.b());
+        }
+        return false;
+    }
+
+    /**
      * Вычисление шаблона HUD для конкретного игрока (поддерживает {переменные},
-     * выражения полос \u0005... и живые %attribute ...% плейсхолдеры в тексте/полосах).
+     * выражения полос \u0005..., %attribute ...%, %prefix%/%suffix%/%group%/%online%/%tps% и любые %expr%).
      * Клиентские плейсхолдеры вроде %health%, %value%, %max%, %percent% не трогает — их считает клиент.
      */
     public static String evaluateForPlayer(String template, @Nullable ServerPlayer player, @Nullable MinecraftServer server) {
@@ -740,16 +1151,30 @@ public final class ExecutionContext {
             ExecutionContext ctx = new ExecutionContext(server, player, null);
             return ctx.evaluateBarExpression(template.substring(1));
         }
-        if (template.indexOf('%') >= 0 && com.scriptcraft.hud.HudBinding.containsAttributeRef(template)) {
+        if (player != null || server != null) {
             ExecutionContext ctx = new ExecutionContext(server, player, null);
-            boolean prevUi = ctx.enterUiFormat();
-            try {
-                return ctx.format(template);
-            } finally {
-                ctx.exitUiFormat(prevUi);
-            }
+            return evaluateWithContext(template, ctx);
         }
         return fillVariables(template);
+    }
+
+    /** Быстрое вычисление шаблона HUD с переиспользуемым ExecutionContext одного игрока за тик. */
+    public static String evaluateWithContext(String template, ExecutionContext ctx) {
+        if (template == null || template.isEmpty()) {
+            return "";
+        }
+        if (template.startsWith(com.scriptcraft.screen.BarElement.EXPR_PREFIX)) {
+            return ctx.evaluateBarExpression(template.substring(1));
+        }
+        if (template.indexOf('%') < 0 && template.startsWith("{") && template.endsWith("}")) {
+            return fillVariables(template);
+        }
+        boolean prevUi = ctx.enterUiFormat();
+        try {
+            return ctx.format(template);
+        } finally {
+            ctx.exitUiFormat(prevUi);
+        }
     }
 
     public static String fillVariables(String template) {
@@ -997,6 +1422,7 @@ public final class ExecutionContext {
 
     private static int findClosingPercent(String s, int from) {
         boolean inQuote = false;
+        int braceDepth = 0;
         for (int k = from; k < s.length(); k++) {
             char c = s.charAt(k);
             if (c == '\n' || c == '\r') {
@@ -1006,11 +1432,21 @@ public final class ExecutionContext {
                 inQuote = !inQuote;
                 continue;
             }
-            if (!inQuote && c == '%') {
-                if (Character.isWhitespace(s.charAt(k - 1))) {
-                    return -1;
+            if (!inQuote) {
+                if (c == '{') {
+                    braceDepth++;
+                    continue;
                 }
-                return k;
+                if (c == '}' && braceDepth > 0) {
+                    braceDepth--;
+                    continue;
+                }
+                if (braceDepth == 0 && c == '%') {
+                    if (Character.isWhitespace(s.charAt(k - 1))) {
+                        return -1;
+                    }
+                    return k;
+                }
             }
         }
         return -1;
@@ -1150,7 +1586,7 @@ public final class ExecutionContext {
                 }
             }
         }
-        if (!uiMode && player != null) {
+        if (player != null) {
             switch (key) {
                 case "world", "dimension" -> {
                     return player.level().dimension().location().toString();
@@ -1158,6 +1594,24 @@ public final class ExecutionContext {
                 case "world_name" -> {
                     return player.level().dimension().location().getPath();
                 }
+                case "gamemode" -> {
+                    return player.gameMode.getGameModeForPlayer().getName();
+                }
+                case "x" -> {
+                    return Expression.toText(Math.round(player.getX() * 100.0) / 100.0);
+                }
+                case "y" -> {
+                    return Expression.toText(Math.round(player.getY() * 100.0) / 100.0);
+                }
+                case "z" -> {
+                    return Expression.toText(Math.round(player.getZ() * 100.0) / 100.0);
+                }
+                default -> {
+                }
+            }
+        }
+        if (!uiMode && player != null) {
+            switch (key) {
                 case "biome" -> {
                     return player.level().getBiome(player.blockPosition()).unwrapKey()
                             .map(k -> k.location().toString()).orElse("minecraft:plains");
@@ -1204,16 +1658,13 @@ public final class ExecutionContext {
                 case "pitch" -> {
                     return Expression.toText((double) player.getXRot());
                 }
-                case "gamemode" -> {
-                    return player.gameMode.getGameModeForPlayer().getName();
-                }
-                case "x", "client_x" -> {
+                case "client_x" -> {
                     return Expression.toText(Math.round(player.getX() * 100.0) / 100.0);
                 }
-                case "y", "client_y" -> {
+                case "client_y" -> {
                     return Expression.toText(Math.round(player.getY() * 100.0) / 100.0);
                 }
-                case "z", "client_z" -> {
+                case "client_z" -> {
                     return Expression.toText(Math.round(player.getZ() * 100.0) / 100.0);
                 }
                 case "held_item" -> {
