@@ -57,6 +57,7 @@ public class ScriptScreen extends Screen {
     private final Map<String, ActiveTween> tweens = new LinkedHashMap<>();
     private String lastHoverKey = "";
     private boolean serverClosed;
+    private boolean initialAutoFocused;
     private long closingStartedMs = 0L;
     private int closingMaxOutMs = 0;
     private boolean closingAnimDone = false;
@@ -359,7 +360,24 @@ public class ScriptScreen extends Screen {
 
     @Override
     protected void init() {
-        rebuildWidgets(null, 0);
+        String restoreFocusId = null;
+        int restoreCursor = 0;
+        if (!initialAutoFocused) {
+            initialAutoFocused = true;
+            for (ScreenElement element : description.elements()) {
+                if (element instanceof InputElement in && !ScreenMeta.isHidden(in)
+                        && !ScreenMeta.isDisabled(in) && ScreenMeta.isAutofocus(in)) {
+                    String id = ScreenMeta.elementId(in);
+                    if (!id.isEmpty()) {
+                        restoreFocusId = id;
+                        String val = inputDrafts.containsKey(id) ? inputDrafts.get(id) : in.value();
+                        restoreCursor = val == null ? 0 : val.length();
+                        break;
+                    }
+                }
+            }
+        }
+        rebuildWidgets(restoreFocusId, restoreCursor);
     }
 
     private void rebuildWidgets(String restoreFocusId, int restoreCursor) {
@@ -989,6 +1007,30 @@ public class ScriptScreen extends Screen {
                 setFocused(null);
                 return true;
             }
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                if (heldKeys.putIfAbsent(key, "enter") != null) {
+                    return true;
+                }
+                for (int i = ordered.size() - 1; i >= 0; i--) {
+                    ScreenElement element = ordered.get(i);
+                    if (ScreenMeta.isHidden(element) || ScreenMeta.isDisabled(element)) {
+                        continue;
+                    }
+                    String packed = elementAction(element);
+                    if (packed != null) {
+                        ScreenMeta meta = ScreenMeta.unpack(packed);
+                        if ("enter".equals(meta.hotkey()) && !meta.rawAction().isEmpty()) {
+                            activate(packed);
+                            return true;
+                        }
+                    }
+                }
+                if (ClientInput.watchesKey("enter")) {
+                    ModNetwork.sendToServer(new InputPacket(InputPacket.KEY, "enter"));
+                    return true;
+                }
+                return super.keyPressed(key, scan, modifiers);
+            }
             return super.keyPressed(key, scan, modifiers);
         }
         String name = ClientKeys.name(key);
@@ -1010,7 +1052,7 @@ public class ScriptScreen extends Screen {
                 if (ClientInput.cancels("$gui:" + name)) return true;
                 for (int i = ordered.size() - 1; i >= 0; i--) {
                     ScreenElement element = ordered.get(i);
-                    if (ScreenMeta.isHidden(element)) {
+                    if (ScreenMeta.isHidden(element) || ScreenMeta.isDisabled(element)) {
                         continue;
                     }
                     String packed = elementAction(element);
@@ -1030,13 +1072,14 @@ public class ScriptScreen extends Screen {
 
     @Override
     public boolean keyReleased(int key, int scan, int modifiers) {
+        String held = heldKeys.remove(key);
         if (hasFocusedInput()) {
+            if (held != null && ClientInput.watchesRelease(held)) {
+                ModNetwork.sendToServer(new InputPacket(InputPacket.KEY_RELEASE, held));
+            }
             return super.keyReleased(key, scan, modifiers);
         }
-        String name = heldKeys.remove(key);
-        if (name == null) {
-            name = ClientKeys.name(key);
-        }
+        String name = held != null ? held : ClientKeys.name(key);
         if (name != null) {
             if (ClientInput.watchesRelease(name)) {
                 ModNetwork.sendToServer(new InputPacket(InputPacket.KEY_RELEASE, name));

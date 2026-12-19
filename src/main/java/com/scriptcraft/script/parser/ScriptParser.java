@@ -6751,7 +6751,7 @@ public final class ScriptParser {
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
             Map.entry("hotbar", Set.of("at", "size", "anchor", "color", "no", "layer", "id", "spacing")),
             Map.entry("input", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "outline", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "value", "placeholder", "hint", "max", "length", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
-                    "input_style", "input-style", "shape", "focus_color", "focus-color",
+                    "input_style", "input-style", "shape", "focus_color", "focus-color", "autofocus", "auto_focus", "auto-focus", "focus",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
             Map.entry("slider", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "outline", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "from", "to", "min", "max", "value", "step", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "slider_style", "slider-style", "shape", "knob_color", "knob-color", "track_color", "track-color", "no_value", "no-value", "show_value", "show-value",
@@ -6939,6 +6939,7 @@ public final class ScriptParser {
         int knobColor = 0;
         int trackColor = 0;
         int focusColor = 0;
+        boolean inputAutofocus = false;
         boolean sliderShowValue = true;
         int marqueeSpeed = 0;
         double elScale = kind.equals("entity") ? 0.0 : 1.0;
@@ -7428,6 +7429,16 @@ public final class ScriptParser {
                 case "focus_color", "focus-color" -> {
                     focusColor = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
                     idx += 2;
+                }
+                case "autofocus", "auto_focus", "auto-focus", "focus" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                        inputAutofocus = word(t, idx + 1).equals("true");
+                        idx += 2;
+                    } else {
+                        inputAutofocus = true;
+                        idx++;
+                    }
                 }
                 case "no_value", "no-value" -> {
                     sliderShowValue = false;
@@ -8025,6 +8036,10 @@ public final class ScriptParser {
         if (focusColor != 0) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("ifc=").append(Integer.toHexString(focusColor));
+        }
+        if (kind.equals("input") && inputAutofocus) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("af=1");
         }
         if (kind.equals("slider") && !sliderShowValue) {
             if (!extraTags.isEmpty()) extraTags.append(';');

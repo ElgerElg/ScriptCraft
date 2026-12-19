@@ -1104,8 +1104,7 @@ public final class Actions {
             String resolvedId = ctx.format(id);
             Object val = value.evaluate(ctx);
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId,
-                        e -> com.scriptcraft.screen.ScreenMeta.withControlValue(e, val));
+                com.scriptcraft.screen.ScreenManager.setControlValue(p, resolvedId, val);
             }
         }
     }

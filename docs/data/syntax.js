@@ -51,8 +51,8 @@ window.SC_DOCS.syntax = {
         en: "Added toggle_style (switch, checkbox, pill, led), smooth animated thumb transitions, and knob_color / off_color in both Vanilla and NanoVG."
       },
       "screen-input": {
-        ru: "Добавлены стили поля ввода input_style (default, underline, pill, flat) и цвет фокуса focus_color для Vanilla и NanoVG.",
-        en: "Added input_style (default, underline, pill, flat) and focus_color in both Vanilla and NanoVG."
+        ru: "Добавлены стили поля ввода input_style (default, underline, pill, flat), цвет фокуса focus_color, флаг autofocus (курсор сразу в поле при открытии экрана) и отправка по Enter прямо из активного поля ввода (срабатывает элемент с key enter или событие on key enter:), с надёжной очисткой поля через set value of screen element.",
+        en: "Added input_style (default, underline, pill, flat), focus_color, autofocus (focuses the input immediately on open), and pressing Enter while typing in a focused input now triggers any key enter element (or on key enter:), reliably clearing the EditBox when reset via set value of screen element."
       },
       "screen-button": {
         ru: "Добавлены стили кнопки button_style (default, outline, ghost, neon, pill) для Vanilla и NanoVG.",
@@ -4778,19 +4778,19 @@ create explosion at player with power 3`,
     id: "screen-input", category: "screen",
     name: { ru: "Поле ввода текста (input)", en: "Text input field (input)" },
     syntax: [
-      "input [\"<id>\"] [id <id>] at <x> <y> [size <WxH>] [anchor <A>] [input_style default|underline|pill|flat] [focus_color #hex] [value \"...\"] [placeholder \"...\"] [max <N>] [color #hex] [tooltip \"...\"] [run ...]",
+      "input [\"<id>\"] [id <id>] at <x> <y> [size <WxH>] [anchor <A>] [input_style default|underline|pill|flat] [focus_color #hex] [autofocus] [value \"...\"] [placeholder \"...\"] [max <N>] [color #hex] [tooltip \"...\"] [run ...]",
       "value of screen element \"<id>\" [of <target>]",
       "set value of screen element \"<id>\" [for <target>] to <expression>"
     ],
     desc: {
-      ru: "Интерактивное текстовое поле в `open screen`. Введённый текст синхронизируется на сервер в реальном времени, вызывает событие `on input \"<id>\":` и доступен через выражение `value of screen element \"<id>\"` (или `input \"<id>\"`). Экран при вводе не закрывается.\n• **Стили поля ввода (v1.4.9, Vanilla и NanoVG):** `input_style` (`style` / `shape`): `default` (рамка), `underline` (минималистичное подчёркивание), `pill` (капсульная строка поиска), `flat` (плоский без рамки). Цвет активного фокуса задаётся параметром `focus_color #RRGGBB`.",
-      en: "Interactive text box inside `open screen`. Typed text syncs live to the server, triggers `on input \"<id>\":`, and can be read with `value of screen element \"<id>\"` (or `input \"<id>\"`). Typing never closes the screen.\n• **Input styles (v1.4.9, Vanilla & NanoVG):** `input_style` (`style` / `shape`): `default`, `underline`, `pill`, and `flat`. Customize the focused border/accent with `focus_color #RRGGBB`."
+      ru: "Интерактивное текстовое поле в `open screen`. Введённый текст синхронизируется на сервер в реальном времени, вызывает событие `on input \"<id>\":` и доступен через выражение `value of screen element \"<id>\"` (или `input \"<id>\"`). Экран при вводе не закрывается.\n• **Стили поля ввода (v1.4.9, Vanilla и NanoVG):** `input_style` (`style` / `shape`): `default` (рамка), `underline` (минималистичное подчёркивание), `pill` (капсульная строка поиска), `flat` (плоский без рамки). Цвет активного фокуса задаётся параметром `focus_color #RRGGBB`.\n• **Автофокус и отправка по Enter (v1.4.9):** флаг `autofocus` сразу ставит курсор в поле при открытии экрана. Нажатие `Enter` (или `Numpad Enter`) прямо во время ввода запускает элемент с `key enter` (например, кнопку отправки) или событие `on key enter:`, а `set value of screen element \"<id>\" to \"\"` гарантированно очищает активное поле.",
+      en: "Interactive text box inside `open screen`. Typed text syncs live to the server, triggers `on input \"<id>\":`, and can be read with `value of screen element \"<id>\"` (or `input \"<id>\"`). Typing never closes the screen.\n• **Input styles (v1.4.9, Vanilla & NanoVG):** `input_style` (`style` / `shape`): `default`, `underline`, `pill`, and `flat`. Customize the focused border/accent with `focus_color #RRGGBB`.\n• **Autofocus & Enter submit (v1.4.9):** `autofocus` puts the cursor into the input immediately when the screen opens. Pressing `Enter` (or `Numpad Enter`) while focused triggers any element with `key enter` (such as a Submit button) or `on key enter:`, and `set value of screen element \"<id>\" to \"\"` reliably clears the active box."
     },
     example: `command /promo:
 	open screen "Промокод":
 		text "&eВведите промокод:" at 0 -30 anchor center
-		input "code" at 0 -10 size 150x20 input_style pill focus_color #38BDF8 design nanovg placeholder "Например: VIP2026" max 24 tooltip "&7Введите код и нажмите Применить"
-		button "&aПрименить" at 0 22 size 110x20 button_style pill color #22C55E design nanovg run ApplyPromo(player) keep open
+		input "code" at 0 -10 size 150x20 input_style pill focus_color #38BDF8 autofocus design nanovg placeholder "Например: VIP2026" max 24 tooltip "&7Введите код и нажмите Enter или Применить"
+		button "&aПрименить" at 0 22 size 110x20 button_style pill color #22C55E design nanovg run ApplyPromo(player) keep open key enter
 
 function ApplyPromo(p: player):
 	set {-code} to value of screen element "code" of p

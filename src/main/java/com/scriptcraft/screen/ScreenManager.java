@@ -355,6 +355,33 @@ public final class ScreenManager {
         }
     }
 
+    /**
+     * Явная установка значения контрола из скрипта (set value of screen element "id" to ...).
+     * Для InputElement дельта отправляется даже если значение на сервере совпало с прежним,
+     * чтобы гарантированно сбросить локальный черновик в активном EditBox (например, после Enter).
+     */
+    public static void setControlValue(ServerPlayer player, String id, @Nullable Object rawVal) {
+        if (player == null || id == null || id.isEmpty()) {
+            return;
+        }
+        PlayerScreen ps = OPEN.get(player.getUUID());
+        if (ps == null) {
+            return;
+        }
+        int idx = ps.indexOf(id);
+        if (idx < 0) {
+            return;
+        }
+        ScreenElement old = ps.elements.get(idx);
+        ScreenElement next = ScreenMeta.withControlValue(old, rawVal);
+        if (next != null && (!next.equals(old) || next instanceof InputElement)) {
+            ps.elements.set(idx, next);
+            ps.seedValues(List.of(next));
+            ps.dirtyDelta.put(id.toLowerCase(Locale.ROOT), next);
+            DIRTY_PLAYERS.add(player.getUUID());
+        }
+    }
+
     public static void setBar(ServerPlayer player, String id, @Nullable String value, @Nullable String max) {
         mutateElement(player, id, e -> e instanceof BarElement b ? b.withValues(value, max) : e);
     }

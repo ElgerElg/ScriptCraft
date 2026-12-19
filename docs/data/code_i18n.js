@@ -703,6 +703,7 @@
   "&eВведите промокод:": "&eEnter promo code:",
   "Например: VIP2026": "e.g. VIP2026",
   "&7Введите код и нажмите Применить": "&7Enter a code and click Apply",
+  "&7Введите код и нажмите Enter или Применить": "&7Enter a code and press Enter or Apply",
   "&aПрименить": "&aApply",
   "&aПромокод активирован!": "&aPromo code redeemed!",
   "&cНеверный код: %{-code}%": "&cInvalid code: %{-code}%",

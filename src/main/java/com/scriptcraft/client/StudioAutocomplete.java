@@ -914,6 +914,7 @@ public final class StudioAutocomplete {
         gmod("track_color #CC1E293B", "цвет дорожки ползунка (slider)");
         gmod("off_color #FF475569", "цвет выключенного переключателя (toggle)");
         gmod("focus_color #FF38BDF8", "цвет рамки поля ввода в фокусе (input)");
+        gmod("autofocus", "автофокус поля ввода при открытии экрана (input)");
         gmod("no_value", "скрыть числовое значение на ползунке (slider)");
 
         // ==================== СВОЙСТВА DEFINE ITEM / BLOCK / ENTITY / ARMOR ====================

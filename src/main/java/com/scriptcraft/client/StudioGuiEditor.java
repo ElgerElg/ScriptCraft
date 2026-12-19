@@ -630,6 +630,7 @@ public final class StudioGuiEditor {
         public int knobColor = 0;
         public int trackColor = 0;
         public int focusColor = 0;
+        public boolean inputAutofocus = false;
 
         // List properties
         public String listHeader = "";
@@ -796,6 +797,7 @@ public final class StudioGuiEditor {
             c.knobColor = knobColor;
             c.trackColor = trackColor;
             c.focusColor = focusColor;
+            c.inputAutofocus = inputAutofocus;
             c.listHeader = listHeader;
             c.listFrom = listFrom;
             c.listEmptyText = listEmptyText;
@@ -2744,6 +2746,16 @@ public final class StudioGuiEditor {
                         }
                         idx += 2;
                     }
+                    case "autofocus", "auto_focus", "auto-focus", "focus" -> {
+                        if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                                && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                            n.inputAutofocus = word(t, idx + 1).equals("true");
+                            idx += 2;
+                        } else {
+                            n.inputAutofocus = true;
+                            idx++;
+                        }
+                    }
                     case "no_value", "no-value" -> {
                         n.sliderShowValue = false;
                         idx++;
@@ -4492,6 +4504,7 @@ public final class StudioGuiEditor {
                 if (n.colorSet && n.color != 0xFFFFFFFF) sb.append(" color ").append(formatHexColor(n.color, false));
                 if (!n.widgetStyle.isEmpty()) sb.append(" input_style ").append(n.widgetStyle);
                 if ((n.focusColor >>> 24) > 0) sb.append(" focus_color ").append(formatHexColor(n.focusColor, false));
+                if (n.inputAutofocus) sb.append(" autofocus");
                 appendStyleOptions(sb, n);
             }
             case "slider" -> {
@@ -4975,6 +4988,10 @@ public final class StudioGuiEditor {
             if ((n.focusColor >>> 24) > 0) {
                 if (!extra.isEmpty()) extra.append(';');
                 extra.append("ifc=").append(Integer.toHexString(n.focusColor));
+            }
+            if (n.inputAutofocus) {
+                if (!extra.isEmpty()) extra.append(';');
+                extra.append("af=1");
             }
         }
         if ("slider".equals(n.kind)) {

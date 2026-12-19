@@ -768,6 +768,10 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return parseHex(tagValue(e, "ifc="), 0);
     }
 
+    public static boolean isAutofocus(ScreenElement e) {
+        return "1".equals(tagValue(e, "af="));
+    }
+
     public static String normalizeBarStyle(@Nullable String raw) {
         if (raw == null || raw.isBlank()) return "";
         return switch (raw.replace("\"", "").strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_')) {
