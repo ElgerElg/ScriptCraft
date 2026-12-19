@@ -36,10 +36,11 @@ public final class Feedback {
     }
 
     private static void show(CommandSourceStack source, String colored) {
+        String normalized = Messages.colorize(colored);
         if (source.getEntity() instanceof ServerPlayer player) {
-            ModNetwork.sendTo(player, new NotifyPacket(colored));
+            ModNetwork.sendTo(player, new NotifyPacket(normalized));
             return;
         }
-        source.sendSystemMessage(Component.literal(colored.replaceAll("\u00a7.", "")));
+        source.sendSystemMessage(Component.literal(com.scriptcraft.util.TextFormat.stripAllFormatting(normalized)));
     }
 }

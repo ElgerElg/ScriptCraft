@@ -389,7 +389,9 @@ public final class StudioLinter {
                 if (BUILTIN_FUNCS.contains(fnLow) || declaredFuncs.contains(fnLow)) continue;
                 if (fnLow.equals("if") || fnLow.equals("else") || fnLow.equals("wait") || fnLow.equals("loop")
                         || fnLow.equals("set") || fnLow.equals("send") || fnLow.equals("sound") || fnLow.equals("item")
-                        || fnLow.equals("block") || fnLow.equals("text") || fnLow.equals("color")) continue;
+                        || fnLow.equals("block") || fnLow.equals("text") || fnLow.equals("color")
+                        || fnLow.equals("value") || fnLow.equals("max") || fnLow.equals("min")
+                        || fnLow.equals("attribute") || fnLow.equals("attribute_max") || fnLow.equals("attribute_min")) continue;
                 int fStart = cm.start(1);
                 out.add(new Diagnostic(line1, fStart, fStart + fn.length(), Severity.INFO,
                         ru ? ("Функция '" + fn + "' не найдена среди открытых файлов")

@@ -135,20 +135,18 @@ on damage of player:
 
 on join or load:
 	create hud "armor_demo" for player:
-		bar "armor_points" value 20 max 20 at 8 -44 size 120x12 anchor bottom_left color #2DD4BF background #CC102537 text "&f%value%/%max%" shadow smooth trail hidden
-		bar "armor_health" value health of player max max health of player at 8 -28 size 120x12 anchor bottom_left color #EF4444 background #CC371B28 text "&f%value%/%max%" shadow smooth trail
+		bar "armor_points" value attribute "armor" of player max attribute_max "armor" of player bar_style pill at 8 -44 size 120x12 anchor bottom_left color #2DD4BF color2 #0EA5E9 background #CC102537 text "&f%value%/%max%" shadow smooth trail shimmer hidden
+		bar "armor_health" value health of player max max health of player bar_style pill at 8 -28 size 120x12 anchor bottom_left color #EF4444 color2 #F97316 background #CC371B28 text "&f%value%/%max%" shadow smooth trail
 
 every 4 ticks:
 	loop all players:
-		set {_points} to attribute "armor" of loop-player
-		if {_points} > 0:
-			set value of hud bar "armor_points" for loop-player to {_points}
+		if attribute "armor" of loop-player > 0:
 			show hud element "armor_points" for loop-player
 		else:
 			hide hud element "armor_points" for loop-player` }],
     notes: {
-      ru: ["Скрипт отменяет полностью поглощённый удар. Если из 24 единиц урона броня поглотила 20, оставшиеся 4 обрабатывает Minecraft с учётом обычной защиты.", "Пустая полоса скрывается. Через 5 секунд без ударов броня восстанавливается по 2 единицы в секунду, и полоса появляется снова."],
-      en: ["The script cancels fully absorbed hits. If armor absorbs 20 of 24 damage, Minecraft applies normal mitigation to the remaining 4.", "The empty bar hides. After 5 seconds without hits, armor recovers at 2 points per second and the bar reappears."]
+      ru: ["Скрипт отменяет полностью поглощённый удар. Если из 24 единиц урона броня поглотила 20, оставшиеся 4 обрабатывает Minecraft с учётом обычной защиты.", "С v1.4.9 полоса bar принимает выражения и кастомные атрибуты напрямую в value/max (attribute \"armor\" of player и attribute_max \"armor\" of player) и автоматически обновляется при уроне и регенерации без ручного set value of hud bar."],
+      en: ["The script cancels fully absorbed hits. If armor absorbs 20 of 24 damage, Minecraft applies normal mitigation to the remaining 4.", "Since v1.4.9, bar accepts expressions and custom attributes directly in value/max (attribute \"armor\" of player and attribute_max \"armor\" of player) and auto-refreshes on damage and regen without manual set value of hud bar."]
     },
     related: ["struct-define-attribute", "hud-bar"]
   },

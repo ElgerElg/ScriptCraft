@@ -234,9 +234,13 @@ public final class ScriptParser {
             }
             boolean functionHeader = lowerText.startsWith("function ") && lowerText.contains("(");
             if (line.indent() != 0) {
-                error(line, "неожиданный отступ");
+                error(line,
+                        "unexpected indent on '" + shortSnippet(line.text()) + "' — top-level blocks (on/command/define/every/function) must start at column 0 without leading spaces/tabs",
+                        "неожиданный отступ у строки '" + shortSnippet(line.text()) + "' — блоки верхнего уровня (on/command/define/every/function) должны начинаться без отступа, либо строка оторвана от блока выше");
             } else if (!line.text().endsWith(":") && !functionHeader) {
-                error(line, "ожидается заголовок блока с двоеточием, например 'on join:'");
+                error(line,
+                        "expected a block header ending with ':' (found '" + shortSnippet(line.text()) + "'; examples: on join:, command /hi:, every 5 seconds:, define block my_block:)",
+                        "ожидается заголовок блока с двоеточием ':' в конце (найдено '" + shortSnippet(line.text()) + "'; примеры: on join:, command /hi:, every 5 seconds:, define block my_block:)");
             } else {
                 String header = line.text().strip();
                 if (header.endsWith(":")) {
@@ -1037,7 +1041,13 @@ public final class ScriptParser {
             return;
         }
 
-        error(headerLine, "неизвестный блок: " + header);
+        String firstWord = lower.contains(" ") ? lower.substring(0, lower.indexOf(' ')) : lower;
+        String hint = suggestClosest(firstWord, TOP_LEVEL_KEYWORDS);
+        error(headerLine,
+                "unknown top-level block '" + shortSnippet(header) + "'" + (hint != null ? " — did you mean '" + hint + "'?" : "")
+                        + " (valid headers: on <event>:, command /<name>:, define block|item|entity|attribute|region|particle|recipe|loot|skin|tab <id>:, every <N> seconds:, function Name(...):, options:, namespace <id>)",
+                "неизвестный блок верхнего уровня '" + shortSnippet(header) + "'" + (hint != null ? " — возможно, вы имели в виду '" + hint + "'?" : "")
+                        + " (доступны: on <событие>:, command /<имя>:, define block|item|entity|attribute|region|particle|recipe|loot|skin|tab <id>:, every <N> seconds:, function Имя(...):, options:, namespace <id>)");
     }
 
     /**
@@ -2938,8 +2948,13 @@ public final class ScriptParser {
             int end = collectMultiRight(t, opAt + 1, neg, rights, useAnds);
             return new ParsedPredicate(e -> combineRight(rights, useAnds, r -> new Condition.Compare(e, cmp, r)), end);
         }
-        throw new ParseException("неизвестный оператор условия: " + (op.isEmpty() ? t.get(Math.min(opAt, t.size() - 1)).value() : op)
-                + " (is, is not, >, <, >=, <=, is set, is in, contains, starts with, ends with, and, or)");
+        String badOp = op.isEmpty() ? t.get(Math.min(opAt, t.size() - 1)).value() : op;
+        String opHint = suggestClosest(badOp, List.of("is", "contains", "starts", "ends", "has", "does", "doesn't", "and", "or", "greater", "smaller", "bigger", "less"));
+        throw new ParseException(
+                "unknown condition operator '" + badOp + "'" + (opHint != null ? " — did you mean '" + opHint + "'?" : "")
+                        + " (valid: is, is not, >, <, >=, <=, is set, is in, contains, starts with, ends with, has, and, or)",
+                "неизвестный оператор условия '" + badOp + "'" + (opHint != null ? " — возможно, вы имели в виду '" + opHint + "'?" : "")
+                        + " (доступные: is, is not, >, <, >=, <=, is set, is in, contains, starts with, ends with, has, and, or)");
     }
 
     @Nullable
@@ -3998,7 +4013,8 @@ public final class ScriptParser {
         }
 
         if (word(t, 1).equals("attribute") && (head.equals("set") || head.equals("add") || head.equals("reset"))) {
-            String id = quoted(t, 2).toLowerCase(Locale.ROOT);
+            if (t.size() < 4) throw new ParseException("need: " + head + " attribute \"id\" of <entity>", "нужно: " + head + " attribute \"id\" of <сущность>");
+            String id = t.get(2).value().strip().toLowerCase(Locale.ROOT);
             var target = word(t, 3).equals("of") ? TargetParser.parseEntity(t, 4) : null;
             if (target == null) throw new ParseException("нужно attribute \"id\" of <сущность>");
             int end = target.end();
@@ -4743,7 +4759,17 @@ public final class ScriptParser {
                 var hudAnim = new com.scriptcraft.screen.ScreenAnim(hEnter, hIdle, hExit, hInMs, hOutMs, hAmp, hEase);
                 return new HudActions.CreateHud(target, group, entries, hudAnim);
             }
-            default -> throw new ParseException("неизвестное действие: " + head);
+            default -> {
+                String hint = suggestClosest(head, COMMON_ACTION_VERBS);
+                String snip = shortSnippet(line.text());
+                throw new ParseException(
+                        "unknown action '" + head + "' in '" + snip + "'"
+                                + (hint != null ? " — did you mean '" + hint + "'?" : "")
+                                + " (check spelling, quotes and syntax; e.g. send \"...\" to player, set {var} to ..., give diamond to player, open screen \"...\":)",
+                        "неизвестное действие '" + head + "' в строке '" + snip + "'"
+                                + (hint != null ? " — возможно, вы имели в виду '" + hint + "'?" : "")
+                                + " (проверьте опечатки, кавычки и синтаксис; например: send \"...\" to player, set {var} to ..., give diamond to player, open screen \"...\":)");
+            }
         }
     }
 
@@ -5263,7 +5289,9 @@ public final class ScriptParser {
             int end = blockEnd(body, i);
             List<Line> nested = body.subList(i + 1, end);
             if (line.indent() != base) {
-                error(line, "неверный отступ");
+                error(line,
+                        "bad indent on '" + shortSnippet(line.text()) + "' (expected " + base + " spaces, got " + line.indent() + " — align all elements inside this block equally)",
+                        "неверный отступ у строки '" + shortSnippet(line.text()) + "' (ожидалось " + base + " пробел(ов), получено " + line.indent() + " — выровняйте элементы блока на один отступ)");
             } else {
                 try {
                     String text = line.text();
@@ -6572,6 +6600,7 @@ public final class ScriptParser {
                     "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
             Map.entry("button", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "outline", "border_width", "border-width", "radius", "round", "shadow", "blur", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "layer", "id", "tooltip", "hover", "hover_color", "hover-color",
+                    "button_style", "button-style", "shape",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
             Map.entry("image", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "texture", "anchor", "color", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "fullscreen", "fill_screen", "fill-screen",
@@ -6581,18 +6610,25 @@ public final class ScriptParser {
                     "radius", "shadow", "blur", "fullscreen", "fill_screen", "fill-screen", "scale", "rotate", "rotation", "hscale", "hover_scale", "hover-scale", "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run",
                     "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover"))),
-            Map.entry("slot", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "no", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
+            Map.entry("slot", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "border", "outline", "border_width", "border-width", "radius", "round", "shadow", "no", "layer", "id", "run", "function", "close", "keep", "stay", "key", "hotkey", "hidden", "disabled", "inactive", "tooltip", "hover",
                     "follow", "hover_circle", "hover-circle", "hover_color", "hover-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
-            Map.entry("bar", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "texture", "anchor", "color", "layer", "id", "value", "max", "direction", "radial", "ring", "smooth", "trail", "damage_trail", "damage-trail",
-                    "background", "fill", "text", "shadow", "hidden", "tooltip", "hover",
+            Map.entry("bar", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "texture", "anchor", "color", "color2", "gradient", "grad", "layer", "id", "value", "max", "direction",
+                    "bar_style", "bar-style", "shape", "radial", "ring", "arc", "gauge", "pill", "segmented", "chevron", "skew", "framed",
+                    "segments", "thickness", "border", "outline", "border_width", "border-width", "radius", "round",
+                    "smooth", "trail", "damage_trail", "damage-trail", "trail_color", "trail-color",
+                    "shimmer", "stripes", "pulse_low", "pulse-low", "glow", "bar_anim", "bar-anim",
+                    "background", "bg", "fill", "text", "label", "shadow", "hidden", "tooltip", "hover",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
             Map.entry("hotbar", Set.of("at", "size", "anchor", "color", "no", "layer", "id", "spacing")),
-            Map.entry("input", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "value", "placeholder", "hint", "max", "length", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
+            Map.entry("input", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "outline", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "value", "placeholder", "hint", "max", "length", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
+                    "input_style", "input-style", "shape", "focus_color", "focus-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
-            Map.entry("slider", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "from", "to", "min", "max", "value", "step", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
+            Map.entry("slider", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "outline", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "from", "to", "min", "max", "value", "step", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
+                    "slider_style", "slider-style", "shape", "knob_color", "knob-color", "track_color", "track-color", "no_value", "no-value", "show_value", "show-value",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
-            Map.entry("toggle", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "value", "checked", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
+            Map.entry("toggle", unionOpts(STYLE_FONT_OPTS, Set.of("at", "size", "anchor", "color", "bg", "background", "gradient", "grad", "horizontal", "vertical", "border", "outline", "border_width", "border-width", "radius", "round", "shadow", "blur", "layer", "id", "value", "checked", "run", "function", "hidden", "disabled", "inactive", "tooltip", "hover",
+                    "toggle_style", "toggle-style", "shape", "knob_color", "knob-color", "off_color", "off-color", "track_color", "track-color",
                     "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol", "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"))),
             Map.entry("entity", unionOpts(STYLE_FONT_OPTS, ENTITY_OPT_SET)));
 
@@ -6708,7 +6744,14 @@ public final class ScriptParser {
                     idx = 2;
                 }
             }
-            default -> throw new ParseException("неизвестный элемент: " + kind + " (text, button, image, box, slot, bar, hotbar, list, entity, player, skin, input, slider, toggle)");
+            default -> {
+                String elHint = suggestClosest(kind, ELEMENT_OPTIONS.keySet());
+                throw new ParseException(
+                        "unknown UI element '" + kind + "'" + (elHint != null ? " — did you mean '" + elHint + "'?" : "")
+                                + " (valid: text, button, image, box, slot, bar, hotbar, list, entity, player, skin, input, slider, toggle)",
+                        "неизвестный элемент интерфейса '" + kind + "'" + (elHint != null ? " — возможно, вы имели в виду '" + elHint + "'?" : "")
+                                + " (доступные: text, button, image, box, slot, bar, hotbar, list, entity, player, skin, input, slider, toggle)");
+            }
         }
 
         int x = 0, y = 0, w = 0, h = 0, texW = 0, texH = 0, layer = 0, spacing = -1;
@@ -6751,6 +6794,23 @@ public final class ScriptParser {
         boolean styleChanged = false;
         boolean barSmooth = false;
         boolean barTrail = false;
+        String barStyle = "";
+        int barSegments = 10;
+        int barThickness = 0;
+        int barColor2 = 0;
+        int barBorder = 0;
+        int barBorderW = 1;
+        int barRadius = -1;
+        int barTrailColor = 0;
+        boolean barShimmer = false;
+        boolean barStripes = false;
+        boolean barPulseLow = false;
+        boolean barGlow = false;
+        String widgetStyle = "";
+        int knobColor = 0;
+        int trackColor = 0;
+        int focusColor = 0;
+        boolean sliderShowValue = true;
         int marqueeSpeed = 0;
         double elScale = kind.equals("entity") ? 0.0 : 1.0;
         double elHoverScale = 1.0;
@@ -6804,8 +6864,19 @@ public final class ScriptParser {
         while (idx < t.size()) {
             String opt = word(t, idx);
             if (allowed == null || !allowed.contains(opt)) {
-                throw new ParseException(opt.isEmpty() ? "лишний текст в кавычках: \"" + t.get(idx).value() + "\""
-                        : "у элемента '" + kind + "' нет параметра '" + opt + "'");
+                if (opt.isEmpty()) {
+                    throw new ParseException(
+                            "unexpected quoted text \"" + shortSnippet(t.get(idx).value()) + "\" in '" + kind + "' (forgot a keyword like text, tooltip, id or font before quotes?)",
+                            "лишний текст в кавычках \"" + shortSnippet(t.get(idx).value()) + "\" у элемента '" + kind + "' (возможно, пропущено ключевое слово вроде text, tooltip, id или font перед кавычками)");
+                }
+                String optHint = allowed != null ? suggestClosest(opt, allowed) : null;
+                throw new ParseException(
+                        "element '" + kind + "' has no option '" + opt + "'"
+                                + (optHint != null ? " — did you mean '" + optHint + "'?" : "")
+                                + " (line: '" + shortSnippet(line.text()) + "')",
+                        "у элемента '" + kind + "' нет параметра '" + opt + "'"
+                                + (optHint != null ? " — возможно, вы имели в виду '" + optHint + "'?" : "")
+                                + " (строка: '" + shortSnippet(line.text()) + "')");
             }
             switch (opt) {
                 case "at" -> {
@@ -6839,8 +6910,16 @@ public final class ScriptParser {
                     idx += 2;
                 }
                 case "anchor" -> {
-                    Anchor a = Anchor.byName(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
-                    if (a == null) throw new ParseException("неизвестный anchor (top_left, top, center, bottom_right...)");
+                    String rawAnc = idx + 1 < t.size() ? t.get(idx + 1).value() : "";
+                    Anchor a = Anchor.byName(rawAnc);
+                    if (a == null) {
+                        String ancHint = suggestClosest(rawAnc.toLowerCase(Locale.ROOT), ANCHOR_NAMES);
+                        throw new ParseException(
+                                "unknown anchor '" + rawAnc + "'" + (ancHint != null ? " — did you mean '" + ancHint + "'?" : "")
+                                        + " (valid: top_left, top, top_right, left, center, right, bottom_left, bottom, bottom_right)",
+                                "неизвестный anchor '" + rawAnc + "'" + (ancHint != null ? " — возможно, вы имели в виду '" + ancHint + "'?" : "")
+                                        + " (доступные: top_left, top, top_right, left, center, right, bottom_left, bottom, bottom_right)");
+                    }
                     anchor = a;
                     anchorSet = true;
                     idx += 2;
@@ -7003,8 +7082,8 @@ public final class ScriptParser {
                     } else if (kind.equals("toggle")) {
                         toggleVal = "true".equalsIgnoreCase(t.get(idx + 1).value()) || "on".equalsIgnoreCase(t.get(idx + 1).value()) || "1".equals(t.get(idx + 1).value());
                     } else {
-                        BarValue parsed = BarValue.read(t, idx + 1);
-                        String v = barValueRaw(parsed.value(), t.get(idx + 1).quoted());
+                        BarValue parsed = BarValue.read(t, idx + 1, allowed);
+                        String v = barValueExpr(parsed, t.subList(idx + 1, parsed.end()));
                         idx = parsed.end();
                         if (opt.equals("value")) value = v;
                         else max = v;
@@ -7047,13 +7126,18 @@ public final class ScriptParser {
                     }
                     idx += 2;
                 }
-                case "text" -> {
+                case "text", "label" -> {
                     barText = quoted(t, idx + 1);
                     idx += 2;
                 }
-                case "gradient", "grad" -> {
-                    boxGrad = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
-                    styleChanged = true;
+                case "color2", "gradient", "grad" -> {
+                    int parsedCol = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    if (kind.equals("bar")) {
+                        barColor2 = parsedCol;
+                    } else {
+                        boxGrad = parsedCol;
+                        styleChanged = true;
+                    }
                     idx += 2;
                 }
                 case "horizontal" -> {
@@ -7066,23 +7150,37 @@ public final class ScriptParser {
                     idx++;
                 }
                 case "border", "outline" -> {
-                    if (word(t, idx + 1).equals("none")) {
-                        boxBorder = kind.equals("box") ? 0 : 0x00000001;
+                    if (kind.equals("bar")) {
+                        barBorder = word(t, idx + 1).equals("none") ? 0 : parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
                     } else {
-                        int parsed = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
-                        boxBorder = (!kind.equals("box") && (parsed >>> 24) == 0) ? 0x00000001 : parsed;
+                        if (word(t, idx + 1).equals("none")) {
+                            boxBorder = kind.equals("box") ? 0 : 0x00000001;
+                        } else {
+                            int parsed = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                            boxBorder = (!kind.equals("box") && (parsed >>> 24) == 0) ? 0x00000001 : parsed;
+                        }
+                        styleChanged = true;
                     }
-                    styleChanged = true;
                     idx += 2;
                 }
                 case "border_width", "border-width" -> {
-                    boxBorderW = parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "1");
-                    styleChanged = true;
+                    int bwVal = Math.max(0, Math.min(8, parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "1")));
+                    if (kind.equals("bar")) {
+                        barBorderW = bwVal;
+                    } else {
+                        boxBorderW = bwVal;
+                        styleChanged = true;
+                    }
                     idx += 2;
                 }
                 case "radius", "round" -> {
-                    boxRadius = Math.max(0, Math.min(32, parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "0")));
-                    styleChanged = true;
+                    int radVal = Math.max(0, Math.min(32, parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "0")));
+                    if (kind.equals("bar")) {
+                        barRadius = radVal;
+                    } else {
+                        boxRadius = radVal;
+                        styleChanged = true;
+                    }
                     idx += 2;
                 }
                 case "blur" -> {
@@ -7102,9 +7200,118 @@ public final class ScriptParser {
                     barTrail = true;
                     idx++;
                 }
+                case "trail_color", "trail-color" -> {
+                    barTrailColor = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    barTrail = true;
+                    idx += 2;
+                }
+                case "shimmer" -> {
+                    barShimmer = true;
+                    idx++;
+                }
+                case "stripes" -> {
+                    barStripes = true;
+                    idx++;
+                }
+                case "pulse_low", "pulse-low" -> {
+                    barPulseLow = true;
+                    idx++;
+                }
+                case "bar_anim", "bar-anim" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("need: bar_anim shimmer|stripes|pulse_low|glow", "нужно: bar_anim shimmer|stripes|pulse_low|glow");
+                    String ba = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    switch (ba) {
+                        case "shimmer" -> barShimmer = true;
+                        case "stripes" -> barStripes = true;
+                        case "pulse_low", "pulse", "low_pulse" -> barPulseLow = true;
+                        case "glow" -> barGlow = true;
+                        case "smooth" -> barSmooth = true;
+                        case "trail" -> barTrail = true;
+                        default -> throw new ParseException(
+                                "unknown bar_anim '" + ba + "' (valid: shimmer, stripes, pulse_low, glow, smooth, trail)",
+                                "неизвестная анимация полосы '" + ba + "' (доступные: shimmer, stripes, pulse_low, glow, smooth, trail)");
+                    }
+                    idx += 2;
+                }
+                case "bar_style", "bar-style", "slider_style", "slider-style", "toggle_style", "toggle-style",
+                        "input_style", "input-style", "button_style", "button-style", "shape" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("need: " + opt + " <style>", "нужно: " + opt + " <стиль>");
+                    String rawSt = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    if (kind.equals("bar")) {
+                        barStyle = com.scriptcraft.screen.ScreenMeta.normalizeBarStyle(rawSt);
+                        if (barStyle.equals("ring")) direction = BarDirection.RING;
+                        else if (barStyle.equals("radial")) direction = BarDirection.RADIAL;
+                    } else if (kind.equals("slider")) {
+                        widgetStyle = com.scriptcraft.screen.ScreenMeta.normalizeSliderStyle(rawSt);
+                    } else if (kind.equals("toggle")) {
+                        widgetStyle = com.scriptcraft.screen.ScreenMeta.normalizeToggleStyle(rawSt);
+                    } else if (kind.equals("input")) {
+                        widgetStyle = com.scriptcraft.screen.ScreenMeta.normalizeInputStyle(rawSt);
+                    } else if (kind.equals("button")) {
+                        widgetStyle = com.scriptcraft.screen.ScreenMeta.normalizeButtonStyle(rawSt);
+                    }
+                    idx += 2;
+                }
+                case "segments" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("need: segments <2..32>", "нужно: segments <2..32>");
+                    barSegments = Math.max(2, Math.min(32, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "thickness" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("need: thickness <1..64>", "нужно: thickness <1..64>");
+                    barThickness = Math.max(1, Math.min(64, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
                 case "radial", "ring" -> {
                     direction = opt.equals("ring") ? BarDirection.RING : BarDirection.RADIAL;
+                    barStyle = opt;
                     idx++;
+                }
+                case "arc", "gauge" -> {
+                    barStyle = "arc";
+                    idx++;
+                }
+                case "pill" -> {
+                    if (kind.equals("bar")) barStyle = "pill";
+                    else widgetStyle = "pill";
+                    idx++;
+                }
+                case "segmented" -> {
+                    barStyle = "segmented";
+                    idx++;
+                }
+                case "chevron", "skew" -> {
+                    barStyle = "chevron";
+                    idx++;
+                }
+                case "framed" -> {
+                    barStyle = "framed";
+                    idx++;
+                }
+                case "knob_color", "knob-color" -> {
+                    knobColor = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "track_color", "track-color", "off_color", "off-color" -> {
+                    trackColor = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "focus_color", "focus-color" -> {
+                    focusColor = parseColor(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
+                    idx += 2;
+                }
+                case "no_value", "no-value" -> {
+                    sliderShowValue = false;
+                    idx++;
+                }
+                case "show_value", "show-value" -> {
+                    if (idx + 1 < t.size() && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                        sliderShowValue = word(t, idx + 1).equals("true");
+                        idx += 2;
+                    } else {
+                        sliderShowValue = true;
+                        idx++;
+                    }
                 }
                 case "marquee", "scroll_speed", "scroll-speed" -> {
                     if (idx + 1 < t.size() && !t.get(idx + 1).quoted() && NUMBER.matcher(t.get(idx + 1).value()).matches()) {
@@ -7181,10 +7388,15 @@ public final class ScriptParser {
                     }
                 }
                 case "glow" -> {
-                    if (idx + 1 >= t.size()) throw new ParseException("нужно: glow \"<ресурс|url>\"");
-                    entSkinGlow = t.get(idx + 1).value();
-                    entPlayerMode = true;
-                    idx += 2;
+                    if (kind.equals("bar")) {
+                        barGlow = true;
+                        idx++;
+                    } else {
+                        if (idx + 1 >= t.size()) throw new ParseException("нужно: glow \"<ресурс|url>\"");
+                        entSkinGlow = t.get(idx + 1).value();
+                        entPlayerMode = true;
+                        idx += 2;
+                    }
                 }
                 case "cape", "cloak" -> {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: cape \"<ресурс|url|ник>\"");
@@ -7376,7 +7588,28 @@ public final class ScriptParser {
                 }
                 case "design", "style" -> {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: design vanilla|nanovg");
-                    elDesign = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
+                    String sv = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
+                    if (sv.equals("nanovg") || sv.equals("vanilla")) {
+                        elDesign = sv;
+                    } else if (opt.equals("style")) {
+                        if (kind.equals("bar")) {
+                            barStyle = com.scriptcraft.screen.ScreenMeta.normalizeBarStyle(sv);
+                            if (barStyle.equals("ring")) direction = BarDirection.RING;
+                            else if (barStyle.equals("radial")) direction = BarDirection.RADIAL;
+                        } else if (kind.equals("slider")) {
+                            widgetStyle = com.scriptcraft.screen.ScreenMeta.normalizeSliderStyle(sv);
+                        } else if (kind.equals("toggle")) {
+                            widgetStyle = com.scriptcraft.screen.ScreenMeta.normalizeToggleStyle(sv);
+                        } else if (kind.equals("input")) {
+                            widgetStyle = com.scriptcraft.screen.ScreenMeta.normalizeInputStyle(sv);
+                        } else if (kind.equals("button")) {
+                            widgetStyle = com.scriptcraft.screen.ScreenMeta.normalizeButtonStyle(sv);
+                        } else {
+                            elDesign = sv;
+                        }
+                    } else {
+                        elDesign = sv;
+                    }
                     idx += 2;
                 }
                 case "nanovg" -> {
@@ -7554,7 +7787,7 @@ public final class ScriptParser {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("hc").append(hoverCircle).append('x').append(Integer.toHexString(hoverCircleColor & 0x00FFFFFF));
         }
-        if (!kind.equals("box") && (styleChanged || (shadow && !kind.equals("text") && !kind.equals("bar")))) {
+        if (!kind.equals("box") && !kind.equals("bar") && (styleChanged || (shadow && !kind.equals("text")))) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("bx").append(new com.scriptcraft.screen.ScreenMeta.BoxStyle(
                     styleBg, boxGrad, boxBorder, boxHoriz, boxBorderW, boxRadius, shadow, boxBlur).toExtraTag());
@@ -7590,6 +7823,83 @@ public final class ScriptParser {
         if (barTrail) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("btr1");
+        }
+        if (!barStyle.isEmpty()) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("bst=").append(barStyle);
+        }
+        if (barSegments != 10) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("bseg=").append(barSegments);
+        }
+        if (barThickness > 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("bth=").append(barThickness);
+        }
+        if (barColor2 != 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("bc2=").append(Integer.toHexString(barColor2));
+        }
+        if (barBorder != 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("bbrd=").append(Integer.toHexString(barBorder));
+        }
+        if (barBorderW != 1) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("bbw=").append(barBorderW);
+        }
+        if (barRadius >= 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("brad=").append(barRadius);
+        }
+        if (barTrailColor != 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("btrc=").append(Integer.toHexString(barTrailColor));
+        }
+        if (barShimmer) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("bsh=1");
+        }
+        if (barStripes) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("bstr=1");
+        }
+        if (barPulseLow) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("bpl=1");
+        }
+        if (barGlow) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("bgl=1");
+        }
+        if (!widgetStyle.isEmpty()) {
+            String tagPfx = switch (kind) {
+                case "slider" -> "sst=";
+                case "toggle" -> "tst=";
+                case "input" -> "ist=";
+                case "button" -> "btnst=";
+                default -> "";
+            };
+            if (!tagPfx.isEmpty()) {
+                if (!extraTags.isEmpty()) extraTags.append(';');
+                extraTags.append(tagPfx).append(widgetStyle);
+            }
+        }
+        if (knobColor != 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("skc=").append(Integer.toHexString(knobColor));
+        }
+        if (trackColor != 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("stc=").append(Integer.toHexString(trackColor));
+        }
+        if (focusColor != 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ifc=").append(Integer.toHexString(focusColor));
+        }
+        if (kind.equals("slider") && !sliderShowValue) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("shv=0");
         }
         if (marqueeSpeed > 0) {
             if (!extraTags.isEmpty()) extraTags.append(';');
@@ -7717,7 +8027,7 @@ public final class ScriptParser {
                 yield new ImageElement(layout, spec, 0, 0, packedAction);
             }
             case "bar" -> new BarElement(layout, com.scriptcraft.screen.ScreenMeta.packBarId(id, hidden, tooltip, finalExtra),
-                    value, max != null ? max : BarElement.defaultMax(value), direction,
+                    value, max != null ? max : defaultBarMax(value), direction,
                     backgroundColor, fillTexture, backgroundTexture, texW, texH, barText, shadow);
             case "input" -> new com.scriptcraft.screen.InputElement(layout, value, placeholder, inputMaxLen, packedAction);
             case "slider" -> {
@@ -7749,15 +8059,52 @@ public final class ScriptParser {
         return List.of(new ParsedElement(id, element));
     }
 
-    /** Значение полосы в описании: число, {переменная}, плейсхолдер или источник клиента. */
-    private static String barValueRaw(String raw, boolean quoted) throws ParseException {
-        String v = raw.strip();
-        if (quoted || NUMBER.matcher(v).matches() || v.startsWith("{") || v.contains("%")
-                || BarElement.isSource(v)) {
+    /** Значение или максимум полосы: число, {переменная}, плейсхолдер, источник клиента ИЛИ любое выражение ScriptCraft (включая attribute "..." of player). */
+    private static String barValueExpr(BarValue parsed, List<Token> sub) throws ParseException {
+        if (sub.isEmpty()) {
+            throw new ParseException(
+                    "missing bar value/max — specify a number, {variable}, client source (health, food, xp...) or expression (e.g. attribute \"armor\" of player)",
+                    "не указано значение/максимум полосы — укажите число, {переменную}, источник (health, food, xp...) или выражение (например: attribute \"armor\" of player)");
+        }
+        String v = parsed.value().strip();
+        boolean firstQuoted = sub.get(0).quoted();
+        if (!parsed.expression() && (firstQuoted || NUMBER.matcher(v).matches() || v.startsWith("{")
+                || v.contains("%") || BarElement.isSource(v))) {
             return BarElement.isSource(v) ? v.toLowerCase(Locale.ROOT) : v;
         }
-        throw new ParseException("значение полосы: число, {переменная} или " + String.join(", ", BarElement.SOURCES)
-                + ", а не '" + v + "'");
+        ExprParser.Parsed ep = ExprParser.parse(sub, 0);
+        if (ep.end() != sub.size()) {
+            String extra = sub.get(ep.end()).value();
+            String optHint = suggestClosest(extra, ELEMENT_OPTIONS.getOrDefault("bar", Set.of()));
+            throw new ParseException(
+                    "invalid bar expression '" + v + "' (unexpected token '" + extra + "'"
+                            + (optHint != null ? " — did you mean bar option '" + optHint + "'?" : "")
+                            + "; examples: attribute \"armor\" of player, attribute_max \"armor\" of player, {mana::%player%} + 10)",
+                    "некорректное выражение в полосе '" + v + "' (неожиданный токен '" + extra + "'"
+                            + (optHint != null ? " — возможно, вы имели в виду опцию полосы '" + optHint + "'?" : "")
+                            + "; примеры: attribute \"armor\" of player, attribute_max \"armor\" of player, {mana::%player%} + 10)");
+        }
+        if (ep.expression() instanceof Expression.Text && sub.size() == 1 && !firstQuoted
+                && !BarElement.isSource(v) && !v.contains("%")) {
+            String srcHint = suggestClosest(v, BarElement.SOURCES);
+            throw new ParseException(
+                    "unknown bar value '" + v + "'" + (srcHint != null ? " — did you mean '" + srcHint + "'?" : "")
+                            + " (use a number, {variable}, expression like attribute \"armor\" of player, or client source: " + String.join(", ", BarElement.SOURCES) + ")",
+                    "неизвестное значение полосы '" + v + "'" + (srcHint != null ? " — возможно, вы имели в виду '" + srcHint + "'?" : "")
+                            + " (укажите число, {переменную}, выражение вроде attribute \"armor\" of player или источник: " + String.join(", ", BarElement.SOURCES) + ")");
+        }
+        return BarElement.EXPR_PREFIX + v;
+    }
+
+    /** Если max не указан, а value — атрибут (attribute "id" of target), автоматически подставляем attribute_max "id" of target. */
+    private static String defaultBarMax(String value) {
+        if (value != null && value.startsWith(BarElement.EXPR_PREFIX)) {
+            String body = value.substring(1).strip();
+            if (body.toLowerCase(Locale.ROOT).startsWith("attribute ")) {
+                return BarElement.EXPR_PREFIX + "attribute_max " + body.substring("attribute ".length());
+            }
+        }
+        return BarElement.defaultMax(value);
     }
 
     /**
@@ -7805,7 +8152,11 @@ public final class ScriptParser {
 
     private static void expectWord(List<Token> t, int i, String expected) throws ParseException {
         if (!word(t, i).equals(expected)) {
-            throw new ParseException("ожидается '" + expected + "'");
+            String got = i < t.size() ? ("'" + t.get(i).value() + "'") : "end of line";
+            String gotRu = i < t.size() ? ("'" + t.get(i).value() + "'") : "конец строки";
+            throw new ParseException(
+                    "expected '" + expected + "', but found " + got,
+                    "ожидается '" + expected + "', но найдено " + gotRu);
         }
     }
 
@@ -7813,7 +8164,9 @@ public final class ScriptParser {
         try {
             return Integer.parseInt(s);
         } catch (NumberFormatException e) {
-            throw new ParseException("ожидается целое число, а не '" + s + "'");
+            throw new ParseException(
+                    "expected an integer number (e.g. 10 or -5), got '" + s + "'",
+                    "ожидается целое число (например 10 или -5), а не '" + s + "'");
         }
     }
 
@@ -7821,18 +8174,23 @@ public final class ScriptParser {
         try {
             double v = Double.parseDouble(s);
             if (!Double.isFinite(v)) {
-                throw new ParseException("ожидается число, а не '" + s + "'");
+                throw new ParseException("expected a finite number, got '" + s + "'",
+                        "ожидается конечное число, а не '" + s + "'");
             }
             return v;
         } catch (NumberFormatException e) {
-            throw new ParseException("ожидается число, а не '" + s + "'");
+            throw new ParseException(
+                    "expected a number (e.g. 1.5 or 20), got '" + s + "'",
+                    "ожидается число (например 1.5 или 20), а не '" + s + "'");
         }
     }
 
     /** #RRGGBB или #AARRGGBB -> ARGB. */
     private static int parseColor(String s) throws ParseException {
         if (!s.matches("#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})")) {
-            throw new ParseException("цвет должен быть #RRGGBB или #AARRGGBB");
+            throw new ParseException(
+                    "invalid color '" + s + "' — expected #RRGGBB or #AARRGGBB (e.g. #FF5555 or #CC111827)",
+                    "некорректный цвет '" + s + "' — нужен формат #RRGGBB или #AARRGGBB (например #FF5555 или #CC111827)");
         }
         long v = Long.parseLong(s.substring(1), 16);
         if (s.length() == 7) {
@@ -10970,6 +11328,70 @@ public final class ScriptParser {
             case "s", "sec", "secs", "second", "seconds" -> 20;
             default -> 1;
         };
+    }
+
+    private static final List<String> TOP_LEVEL_KEYWORDS = List.of(
+            "on", "command", "define", "every", "function", "options", "namespace", "tab", "modid"
+    );
+    private static final List<String> ANCHOR_NAMES = List.of(
+            "top_left", "top", "top_right", "left", "center", "right", "bottom_left", "bottom", "bottom_right"
+    );
+    private static final List<String> COMMON_ACTION_VERBS = List.of(
+            "send", "broadcast", "message", "set", "add", "remove", "delete", "clear", "reset",
+            "give", "take", "drop", "equip", "heal", "feed", "kill", "damage", "hurt",
+            "teleport", "tp", "push", "launch", "ignite", "extinguish", "strike", "explode",
+            "play", "stop", "pause", "spawn", "summon", "despawn",
+            "open", "close", "create", "update", "show", "hide", "animate", "move",
+            "apply", "attach", "detach", "bind", "unbind", "sit", "unsit", "mount", "dismount",
+            "leash", "unleash", "cancel", "uncancel", "wait", "execute", "run", "make", "call",
+            "return", "break", "continue", "kick", "ban", "unban", "op", "deop", "log",
+            "allow", "deny", "enable", "disable", "toggle", "replace", "fill", "clone", "copy", "paste"
+    );
+
+    static String shortSnippet(@Nullable String raw) {
+        if (raw == null) return "";
+        String s = raw.strip().replace('\t', ' ');
+        return s.length() <= 64 ? s : s.substring(0, 61) + "...";
+    }
+
+    @Nullable
+    static String suggestClosest(@Nullable String input, java.util.Collection<String> candidates) {
+        if (input == null || input.isBlank() || candidates == null || candidates.isEmpty()) return null;
+        String needle = input.strip().toLowerCase(Locale.ROOT);
+        if (needle.length() < 2) return null;
+        int maxDist = needle.length() <= 4 ? 1 : (needle.length() <= 8 ? 2 : 3);
+        String best = null;
+        int bestDist = maxDist + 1;
+        for (String c : candidates) {
+            if (c == null || c.isEmpty()) continue;
+            String cand = c.toLowerCase(Locale.ROOT);
+            if (Math.abs(cand.length() - needle.length()) > maxDist) continue;
+            int d = levenshtein(needle, cand);
+            if (d > 0 && d < bestDist) {
+                bestDist = d;
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    private static int levenshtein(String a, String b) {
+        int m = a.length(), n = b.length();
+        int[] prev = new int[n + 1];
+        int[] curr = new int[n + 1];
+        for (int j = 0; j <= n; j++) prev[j] = j;
+        for (int i = 1; i <= m; i++) {
+            curr[0] = i;
+            char ca = a.charAt(i - 1);
+            for (int j = 1; j <= n; j++) {
+                int cost = ca == b.charAt(j - 1) ? 0 : 1;
+                curr[j] = Math.min(Math.min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            int[] tmp = prev;
+            prev = curr;
+            curr = tmp;
+        }
+        return prev[n];
     }
 
     private void error(Line line, String en, String ru) {

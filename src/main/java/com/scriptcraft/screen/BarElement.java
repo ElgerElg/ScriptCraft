@@ -38,10 +38,15 @@ public record BarElement(Layout layout, String id, String value, String max, Bar
 
     public static final int DEFAULT_WIDTH = 80;
     public static final int DEFAULT_HEIGHT = 8;
+    /** Маркер серверного выражения в value/max полосы (вычисляется на сервере через ExprParser при format()). */
+    public static final String EXPR_PREFIX = "\u0005";
 
     /** Максимум по умолчанию подбирается под источник: health -> max_health, food -> 20, air -> max_air... */
-    public static String defaultMax(String value) {
-        return switch (value) {
+    public static String defaultMax(@org.jetbrains.annotations.Nullable String value) {
+        if (value == null || value.isBlank()) {
+            return "100";
+        }
+        return switch (value.strip().toLowerCase(Locale.ROOT)) {
             case "health" -> "max_health";
             case "air" -> "max_air";
             case "xp" -> "1";
@@ -50,8 +55,8 @@ public record BarElement(Layout layout, String id, String value, String max, Bar
         };
     }
 
-    public static boolean isSource(String raw) {
-        return SOURCES.contains(raw.strip().toLowerCase(Locale.ROOT));
+    public static boolean isSource(@org.jetbrains.annotations.Nullable String raw) {
+        return raw != null && SOURCES.contains(raw.strip().toLowerCase(Locale.ROOT));
     }
 
     @Override

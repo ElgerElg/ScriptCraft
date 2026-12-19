@@ -1207,16 +1207,58 @@ public final class NanoVgEngine {
         }
     }
 
-    /** Векторная кнопка NanoVG с учётом опционального кастомного BoxStyle. */
+    /** Векторная кнопка NanoVG с учётом BoxStyle и buttonStyle (default|outline|ghost|neon|pill). */
     public static void drawNanoButton(GuiGraphics g, int x, int y, int w, int h,
                                       int accentColor, @Nullable ScreenMeta.BoxStyle bs,
                                       boolean hovered, boolean disabled) {
-        float r = (bs != null && bs.radius() > 0)
-                ? Math.min(bs.radius(), Math.min(w, h) * 0.5f)
-                : Math.min(7.5f, Math.max(4f, h * 0.34f));
+        drawNanoButtonEx(g, x, y, w, h, accentColor, bs, "", hovered, disabled);
+    }
 
-        int rawBase = (bs != null && bs.bg() != 0) ? bs.bg()
+    public static void drawNanoButtonEx(GuiGraphics g, int x, int y, int w, int h,
+                                        int accentColor, @Nullable ScreenMeta.BoxStyle bs, String btnStyle,
+                                        boolean hovered, boolean disabled) {
+        String st = btnStyle == null ? "" : btnStyle;
+        float r = "pill".equals(st)
+                ? Math.min(w, h) * 0.5f
+                : ((bs != null && bs.radius() > 0)
+                    ? Math.min(bs.radius(), Math.min(w, h) * 0.5f)
+                    : Math.min(7.5f, Math.max(4f, h * 0.34f)));
+
+        int rawBase = (bs != null && (bs.bg() >>> 24) > 0) ? bs.bg()
                 : (((accentColor & 0x00FFFFFF) == 0xFFFFFF || accentColor == 0) ? 0xFF2563EB : ensureAlpha(accentColor, 0xFF2563EB));
+        int accent = ((accentColor & 0x00FFFFFF) == 0xFFFFFF || accentColor == 0) ? 0xFF38BDF8 : ensureAlpha(accentColor, 0xFF38BDF8);
+
+        if ("ghost".equals(st)) {
+            if (!disabled && hovered) {
+                int hg = (accent & 0x00FFFFFF) | 0x2E000000;
+                nvgFillRoundedSolid(g, x, y, w, h, r, hg);
+                nvgStrokeRoundedRect(g, x, y, w, h, r, 1.0f, (accent & 0x00FFFFFF) | 0x66000000, (accent & 0x00FFFFFF) | 0x33000000);
+            }
+            return;
+        }
+        if ("outline".equals(st)) {
+            int brd = disabled ? 0xFF475569 : (hovered ? brighten(accent, 22) : accent);
+            if (!disabled && hovered) {
+                nvgDropShadow(g, x, y, w, h, r, 4.5f, 0.8f, (accent & 0x00FFFFFF) | 0x44000000);
+                nvgFillRoundedGradient(g, x, y, w, h, r, (accent & 0x00FFFFFF) | 0xCC000000, (darken(accent, 22) & 0x00FFFFFF) | 0xCC000000, false);
+            } else {
+                int fillBg = (bs != null && (bs.bg() >>> 24) > 0) ? bs.bg() : 0x440B1120;
+                nvgFillRoundedSolid(g, x, y, w, h, r, fillBg);
+            }
+            nvgStrokeRoundedRect(g, x, y, w, h, r, hovered ? 1.5f : 1.2f, brd, darken(brd, 14));
+            return;
+        }
+        if ("neon".equals(st)) {
+            int neon = disabled ? 0xFF475569 : (hovered ? brighten(accent, 30) : accent);
+            if (!disabled) {
+                nvgDropShadow(g, x, y, w, h, r, hovered ? 8.5f : 5.5f, 0.0f, (neon & 0x00FFFFFF) | (hovered ? 0x88000000 : 0x55000000));
+            }
+            int bg1 = disabled ? 0xDD111827 : (hovered ? lerpColor(0xEE0A1020, neon, 0.24f) : 0xEE080D1A);
+            int bg2 = disabled ? 0xDD0B0F1A : (hovered ? lerpColor(0xEE060A14, neon, 0.14f) : 0xEE050912);
+            nvgFillRoundedGradient(g, x, y, w, h, r, bg1, bg2, false);
+            nvgStrokeRoundedRect(g, x, y, w, h, r, hovered ? 1.7f : 1.3f, brighten(neon, 26), neon);
+            return;
+        }
 
         int topCol = disabled ? 0xFF1E293B : (hovered ? brighten(rawBase, 24) : brighten(rawBase, 8));
         int botCol;
@@ -1262,13 +1304,51 @@ public final class NanoVgEngine {
         }
     }
 
-    /** Векторное поле ввода NanoVG с мягким свечением фокуса. */
+    /** Векторное поле ввода NanoVG с мягким свечением фокуса и стилями (default|underline|pill|flat). */
     public static void drawNanoInput(GuiGraphics g, int x, int y, int w, int h,
                                      int accentColor, @Nullable ScreenMeta.BoxStyle bs, boolean focused) {
-        float r = (bs != null && bs.radius() > 0)
-                ? Math.min(bs.radius(), Math.min(w, h) * 0.5f)
-                : Math.min(6.5f, Math.max(3.5f, h * 0.32f));
-        int accent = (accentColor & 0x00FFFFFF) == 0xFFFFFF || accentColor == 0 ? 0xFF38BDF8 : ensureAlpha(accentColor, 0xFF38BDF8);
+        drawNanoInputEx(g, x, y, w, h, accentColor, bs, "", 0, focused);
+    }
+
+    public static void drawNanoInputEx(GuiGraphics g, int x, int y, int w, int h,
+                                       int accentColor, @Nullable ScreenMeta.BoxStyle bs,
+                                       String inputStyle, int focusColor, boolean focused) {
+        String st = inputStyle == null ? "" : inputStyle;
+        float r = "pill".equals(st)
+                ? Math.min(w, h) * 0.5f
+                : ("underline".equals(st) ? 2.5f
+                    : ((bs != null && bs.radius() > 0)
+                        ? Math.min(bs.radius(), Math.min(w, h) * 0.5f)
+                        : Math.min(6.5f, Math.max(3.5f, h * 0.32f))));
+        int accent = (focusColor >>> 24) > 0 ? focusColor
+                : ((accentColor & 0x00FFFFFF) == 0xFFFFFF || accentColor == 0 ? 0xFF38BDF8 : ensureAlpha(accentColor, 0xFF38BDF8));
+
+        if ("underline".equals(st)) {
+            boolean transparentBg = bs != null && bs.bg() != 0 && (bs.bg() >>> 24) == 0;
+            if (!transparentBg) {
+                int bg = (bs != null && (bs.bg() >>> 24) > 0) ? bs.bg() : (focused ? 0x4416243D : 0x260F172A);
+                nvgFillRoundedSolid(g, x, y, w, h, 3f, bg);
+            }
+            int lineCol = focused ? accent : ((bs != null && (bs.border() >>> 24) > 0) ? bs.border() : 0xFF475569);
+            float lineH = focused ? 2.0f : 1.1f;
+            if (focused) {
+                nvgFillRoundedSolid(g, x + 1, y + h - 3, Math.max(2, w - 2), 3f, 1.5f, (accent & 0x00FFFFFF) | 0x44000000);
+            }
+            nvgFillRoundedSolid(g, x, y + h - lineH, w, lineH, lineH * 0.5f, lineCol);
+            return;
+        }
+
+        if ("flat".equals(st)) {
+            boolean transparentBg = bs != null && bs.bg() != 0 && (bs.bg() >>> 24) == 0;
+            if (!transparentBg) {
+                int bg = (bs != null && (bs.bg() >>> 24) > 0) ? bs.bg() : (focused ? 0xCC162238 : 0x990E1525);
+                nvgFillRoundedSolid(g, x, y, w, h, r, bg);
+            }
+            if (focused) {
+                nvgStrokeRoundedRect(g, x, y, w, h, r, 1.1f, (accent & 0x00FFFFFF) | 0xAA000000, (accent & 0x00FFFFFF) | 0x66000000);
+            }
+            return;
+        }
 
         boolean transparentBg = bs != null && bs.bg() != 0 && (bs.bg() >>> 24) == 0;
         if (!transparentBg) {
@@ -1290,11 +1370,71 @@ public final class NanoVgEngine {
         }
     }
 
-    /** Векторный слайдер NanoVG: скруглённая капсула трека, градиент заполнения и гладкий круглый ползунок с тенью. */
+    /** Векторный слайдер NanoVG с поддержкой стилей (default|pill|thin|neon|ticked) и цветов трека/ручки. */
     public static void drawNanoSlider(GuiGraphics g, int x, int y, int w, int h,
                                       double frac, int accentColor, @Nullable ScreenMeta.BoxStyle bs, boolean hovered) {
+        drawNanoSliderEx(g, x, y, w, h, frac, accentColor, bs, "", 0, 0, hovered);
+    }
+
+    public static void drawNanoSliderEx(GuiGraphics g, int x, int y, int w, int h,
+                                        double frac, int accentColor, @Nullable ScreenMeta.BoxStyle bs,
+                                        String sliderStyle, int knobColOverride, int trackColOverride, boolean hovered) {
         double clamped = Math.max(0.0, Math.min(1.0, frac));
+        String st = sliderStyle == null ? "" : sliderStyle;
         int accent = (accentColor & 0x00FFFFFF) == 0xFFFFFF || accentColor == 0 ? 0xFF38BDF8 : ensureAlpha(accentColor, 0xFF38BDF8);
+        int knobCol = (knobColOverride >>> 24) > 0 ? knobColOverride : 0xFFFFFFFF;
+        int trackBg = (trackColOverride >>> 24) > 0 ? trackColOverride : 0xCC070B14;
+
+        if ("pill".equals(st)) {
+            float trackH = Math.max(6f, Math.min(h - 2f, 12f));
+            float tr = trackH * 0.5f;
+            float ty = y + (h - trackH) * 0.5f;
+            nvgDropShadow(g, x, ty, w, trackH, tr, 3.0f, 1.0f, 0x44000000);
+            nvgFillRoundedSolid(g, x, ty, w, trackH, tr, trackBg);
+            float fillW = (float) (w * clamped);
+            if (fillW > 1.5f) {
+                nvgFillRoundedGradient(g, x, ty, Math.max(trackH, fillW), trackH, tr, darken(accent, 12), brighten(accent, 28), true);
+            }
+            nvgStrokeRoundedRect(g, x, ty, w, trackH, tr, 1.0f, hovered ? accent : 0x66475569, 0x44334155);
+            float knobR = Math.max(4.0f, trackH * 0.55f + (hovered ? 0.8f : 0f));
+            float kx = x + Math.max(knobR, Math.min(w - knobR, (float) (w * clamped)));
+            float ky = y + h * 0.5f;
+            nvgFillCircle(g, kx, ky + 0.8f, knobR + 1.4f, 0x55000000, 0x00000000);
+            nvgFillCircle(g, kx, ky, knobR, accent, brighten(accent, 25));
+            nvgFillCircle(g, kx, ky, Math.max(1.8f, knobR - 1.5f), knobCol, darken(knobCol, 14));
+            return;
+        }
+
+        if ("thin".equals(st) || "neon".equals(st)) {
+            boolean isNeon = "neon".equals(st);
+            float padX = 6f;
+            float trackW = Math.max(8f, w - padX * 2f);
+            float trackH = isNeon ? 4.5f : 3.0f;
+            float tx = x + padX;
+            float ty = h > 14 ? (y + h - trackH - 4.0f) : (y + (h - trackH) * 0.5f);
+            nvgFillRoundedSolid(g, tx, ty, trackW, trackH, trackH * 0.5f, isNeon ? 0xDD060A14 : trackBg);
+            float fillW = (float) (trackW * clamped);
+            if (fillW > 1.0f) {
+                if (isNeon) {
+                    nvgDropShadow(g, tx, ty, Math.max(trackH, fillW), trackH, trackH * 0.5f, hovered ? 6.5f : 4.5f, 0f,
+                            (accent & 0x00FFFFFF) | 0x88000000);
+                }
+                nvgFillRoundedGradient(g, tx, ty, Math.max(trackH, fillW), trackH, trackH * 0.5f,
+                        isNeon ? accent : darken(accent, 8), brighten(accent, isNeon ? 45 : 28), true);
+            }
+            float knobR = hovered ? (isNeon ? 5.2f : 4.6f) : (isNeon ? 4.4f : 3.8f);
+            float kx = tx + (float) (trackW * clamped);
+            float ky = ty + trackH * 0.5f;
+            if (isNeon) {
+                nvgFillCircle(g, kx, ky, knobR + 3.2f, (accent & 0x00FFFFFF) | 0x66000000, (accent & 0x00FFFFFF) | 0x00000000);
+            } else {
+                nvgFillCircle(g, kx, ky + 0.8f, knobR + 1.2f, 0x55000000, 0x00000000);
+            }
+            nvgFillCircle(g, kx, ky, knobR, accent, brighten(accent, 30));
+            nvgFillCircle(g, kx, ky, Math.max(1.5f, knobR - 1.4f), knobCol, darken(knobCol, 12));
+            return;
+        }
+
         float cardR = (bs != null && bs.radius() > 0) ? bs.radius() : Math.min(7f, h * 0.35f);
 
         // Полупрозрачная векторная капсула подложки слайдера
@@ -1320,7 +1460,14 @@ public final class NanoVgEngine {
         if (h <= 14) {
             ty = y + (h - trackH) * 0.5f;
         }
-        nvgFillRoundedSolid(g, tx, ty, trackW, trackH, trackH * 0.5f, 0xCC070B14);
+        nvgFillRoundedSolid(g, tx, ty, trackW, trackH, trackH * 0.5f, trackBg);
+        if ("ticked".equals(st)) {
+            int ticks = 8;
+            for (int ti = 1; ti < ticks; ti++) {
+                float tickX = tx + (trackW * ti / ticks);
+                nvgFillRoundedSolid(g, tickX - 0.5f, ty - 1.5f, 1.0f, trackH + 3.0f, 0.4f, 0x66CBD5E1);
+            }
+        }
         float fillW = (float) (trackW * clamped);
         if (fillW > 1.2f) {
             nvgFillRoundedGradient(g, tx, ty, Math.max(trackH, fillW), trackH, trackH * 0.5f,
@@ -1333,7 +1480,7 @@ public final class NanoVgEngine {
         float ky = ty + trackH * 0.5f;
         nvgFillCircle(g, kx, ky + 0.8f, knobR + 1.2f, 0x55000000, 0x00000000);
         nvgFillCircle(g, kx, ky, knobR + 0.9f, accent, brighten(accent, 25));
-        nvgFillCircle(g, kx, ky, Math.max(1.5f, knobR - 0.9f), 0xFFFFFFFF, 0xFFE2E8F0);
+        nvgFillCircle(g, kx, ky, Math.max(1.5f, knobR - 0.9f), knobCol, darken(knobCol, 14));
     }
 
     /** Векторная карточка-подложка и капсульный переключатель (iOS/NanoVG switch) для toggle. */
@@ -1358,102 +1505,448 @@ public final class NanoVgEngine {
 
     public static void drawNanoToggle(GuiGraphics g, int x, int y, int h,
                                       boolean checked, int accentColor, boolean hovered) {
+        drawNanoToggleAnimated(g, x, y, h, checked ? 1f : 0f, accentColor, 0, 0, hovered);
+    }
+
+    public static void drawNanoToggleAnimated(GuiGraphics g, int x, int y, int h, float animT,
+                                              int accentColor, int knobColOverride, int offColOverride, boolean hovered) {
+        float t = Math.max(0f, Math.min(1f, animT));
         float pillW = 24f;
         float pillH = Math.min(13f, Math.max(10f, h - 6f));
         float py = y + (h - pillH) * 0.5f;
         float pr = pillH * 0.5f;
         int accent = (accentColor & 0x00FFFFFF) == 0xFFFFFF || accentColor == 0 ? 0xFF10B981 : ensureAlpha(accentColor, 0xFF10B981);
+        int offBase = (offColOverride >>> 24) > 0 ? offColOverride : (hovered ? 0xFF334155 : 0xFF1E293B);
+        int knobCol = (knobColOverride >>> 24) > 0 ? knobColOverride : 0xFFFFFFFF;
 
-        int c1 = checked ? (hovered ? brighten(accent, 20) : accent) : (hovered ? 0xFF334155 : 0xFF1E293B);
-        int c2 = checked ? darken(c1, 20) : 0xFF0F172A;
+        int onC1 = hovered ? brighten(accent, 20) : accent;
+        int c1 = lerpColor(offBase, onC1, t);
+        int c2 = lerpColor(darken(offBase, 18), darken(onC1, 20), t);
         nvgFillRoundedGradient(g, x, py, pillW, pillH, pr, c1, c2, true);
         nvgStrokeRoundedRect(g, x, py, pillW, pillH, pr, 1.0f,
-                checked ? 0x77FFFFFF : 0xFF475569, checked ? 0x33FFFFFF : 0xFF334155);
+                lerpColor(0xFF475569, 0x77FFFFFF, t), lerpColor(0xFF334155, 0x33FFFFFF, t));
 
         float knobR = Math.max(3.0f, (pillH - 3.6f) * 0.5f);
-        float kx = checked ? (x + pillW - knobR - 2.0f) : (x + knobR + 2.0f);
+        float minKx = x + knobR + 2.0f;
+        float maxKx = x + pillW - knobR - 2.0f;
+        float kx = minKx + (maxKx - minKx) * t;
         float ky = py + pillH * 0.5f;
         nvgFillCircle(g, kx, ky + 0.6f, knobR + 0.9f, 0x44000000, 0x00000000);
-        nvgFillCircle(g, kx, ky, knobR, 0xFFFFFFFF, 0xFFE2E8F0);
+        nvgFillCircle(g, kx, ky, knobR, knobCol, darken(knobCol, 14));
+    }
+
+    public static void drawNanoCheckbox(GuiGraphics g, int x, int y, int h, float animT,
+                                        int accentColor, int knobColOverride, int offColOverride, boolean hovered) {
+        float t = Math.max(0f, Math.min(1f, animT));
+        float sz = Math.min(13f, Math.max(10f, h - 6f));
+        float py = y + (h - sz) * 0.5f;
+        int accent = (accentColor & 0x00FFFFFF) == 0xFFFFFF || accentColor == 0 ? 0xFF10B981 : ensureAlpha(accentColor, 0xFF10B981);
+        int offBg = (offColOverride >>> 24) > 0 ? offColOverride : 0xFF111827;
+        int checkCol = (knobColOverride >>> 24) > 0 ? knobColOverride : 0xFFFFFFFF;
+
+        int bg1 = lerpColor(offBg, brighten(accent, 12), t);
+        int bg2 = lerpColor(darken(offBg, 10), darken(accent, 16), t);
+        nvgFillRoundedGradient(g, x, py, sz, sz, 3.0f, bg1, bg2, false);
+        nvgStrokeRoundedRect(g, x, py, sz, sz, 3.0f, 1.1f,
+                t > 0.5f ? brighten(accent, 30) : (hovered ? accent : 0xFF475569),
+                t > 0.5f ? accent : 0xFF334155);
+        if (t > 0.25f) {
+            int a = Math.round(Math.min(1f, (t - 0.25f) / 0.75f) * 255f);
+            int cc = (a << 24) | (checkCol & 0x00FFFFFF);
+            int ix = Math.round(x + sz * 0.24f);
+            int iy = Math.round(py + sz * 0.52f);
+            g.fill(ix, iy, ix + 2, iy + 2, cc);
+            g.fill(ix + 1, iy + 1, ix + 3, iy + 3, cc);
+            g.fill(ix + 2, iy + 2, ix + 4, iy + 4, cc);
+            g.fill(ix + 3, iy + 1, ix + 5, iy + 3, cc);
+            g.fill(ix + 4, iy, ix + 6, iy + 2, cc);
+            g.fill(ix + 5, iy - 1, ix + 7, iy + 1, cc);
+            g.fill(ix + 6, iy - 2, ix + 8, iy, cc);
+        }
+    }
+
+    public static void drawNanoLed(GuiGraphics g, int x, int y, int h, float animT,
+                                   int accentColor, int offColOverride) {
+        float t = Math.max(0f, Math.min(1f, animT));
+        int accent = (accentColor & 0x00FFFFFF) == 0xFFFFFF || accentColor == 0 ? 0xFF22C55E : ensureAlpha(accentColor, 0xFF22C55E);
+        int offCol = (offColOverride >>> 24) > 0 ? offColOverride : 0xFF475569;
+        float cx = x + 7f;
+        float cy = y + h * 0.5f;
+        if (t > 0.05f) {
+            int glowA = Math.round(t * 0x77);
+            nvgFillCircle(g, cx, cy, 7.5f, (glowA << 24) | (accent & 0x00FFFFFF), accent & 0x00FFFFFF);
+        }
+        int core = lerpColor(offCol, brighten(accent, 30), t);
+        nvgFillCircle(g, cx, cy, 4.0f, core, darken(core, 22));
+        nvgFillCircle(g, cx - 1.1f, cy - 1.1f, 1.3f, 0xBBFFFFFF, 0x00FFFFFF);
     }
 
     public static void drawNanoSlot(GuiGraphics g, int x, int y, int w, int h, int accentColor, boolean hovered) {
-        float r = Math.min(5.5f, Math.max(3f, Math.min(w, h) * 0.24f));
+        drawNanoSlotEx(g, x, y, w, h, accentColor, null, hovered);
+    }
+
+    public static void drawNanoSlotEx(GuiGraphics g, int x, int y, int w, int h, int accentColor,
+                                      @Nullable ScreenMeta.BoxStyle bs, boolean hovered) {
+        float r = (bs != null && bs.radius() > 0)
+                ? Math.min(bs.radius(), Math.min(w, h) * 0.5f)
+                : Math.min(5.5f, Math.max(3f, Math.min(w, h) * 0.24f));
         int accent = (accentColor & 0x00FFFFFF) == 0xFFFFFF || accentColor == 0 ? 0xFF38BDF8 : ensureAlpha(accentColor, 0xFF38BDF8);
-        nvgDropShadow(g, x, y, w, h, r, hovered ? 4.0f : 2.5f, 1.2f, hovered ? ((accent & 0x00FFFFFF) | 0x44000000) : 0x38000000);
-        nvgFillRoundedGradient(g, x, y, w, h, r, hovered ? 0xEE1A2740 : 0xDD111A2C, 0xEE0A101D, false);
-        nvgStrokeRoundedRect(g, x, y, w, h, r, hovered ? 1.3f : 1.0f,
-                hovered ? brighten(accent, 24) : 0x88475569,
-                hovered ? accent : 0x55334155);
+        boolean transparentBg = bs != null && bs.bg() != 0 && (bs.bg() >>> 24) == 0;
+        if (!transparentBg) {
+            int bg1 = (bs != null && (bs.bg() >>> 24) > 0) ? (hovered ? brighten(bs.bg(), 18) : bs.bg()) : (hovered ? 0xEE1A2740 : 0xDD111A2C);
+            int bg2 = (bs != null && (bs.grad() >>> 24) > 0) ? bs.grad() : ((bs != null && (bs.bg() >>> 24) > 0) ? darken(bg1, 14) : 0xEE0A101D);
+            nvgDropShadow(g, x, y, w, h, r, hovered ? 4.0f : 2.5f, 1.2f, hovered ? ((accent & 0x00FFFFFF) | 0x44000000) : 0x38000000);
+            nvgFillRoundedGradient(g, x, y, w, h, r, bg1, bg2, bs != null && bs.horiz());
+        }
+        boolean hideBorder = bs != null && (bs.borderW() == 0 || (bs.border() != 0 && (bs.border() >>> 24) == 0));
+        if (!hideBorder) {
+            int brd1 = (bs != null && (bs.border() >>> 24) > 0) ? (hovered ? brighten(bs.border(), 22) : bs.border()) : (hovered ? brighten(accent, 24) : 0x88475569);
+            int brd2 = (bs != null && (bs.border() >>> 24) > 0) ? darken(brd1, 16) : (hovered ? accent : 0x55334155);
+            float bw = (bs != null && (bs.border() >>> 24) > 0) ? Math.max(1f, bs.borderW()) : (hovered ? 1.3f : 1.0f);
+            nvgStrokeRoundedRect(g, x, y, w, h, r, bw, brd1, brd2);
+        }
     }
 
     public static void drawNanoBar(GuiGraphics g, int x, int y, int w, int h,
                                    int bgCol, int fillCol, double progress, double trailProgress,
                                    boolean horizontal, boolean reverse) {
-        float r = Math.min(6f, Math.min(w, h) * 0.5f);
+        drawNanoBarEx(g, x, y, w, h, bgCol, fillCol, 0, progress, trailProgress, 0,
+                horizontal, reverse, "", 10, 0, 1, -1, false, false, false);
+    }
+
+    public static void drawNanoBarEx(GuiGraphics g, int x, int y, int w, int h,
+                                     int bgCol, int fillCol, int fillCol2, double progress, double trailProgress,
+                                     int trailColOverride, boolean horizontal, boolean reverse,
+                                     String barStyle, int segments, int borderCol, int borderW, int customRadius,
+                                     boolean shimmer, boolean stripes, boolean glow) {
+        String st = barStyle == null ? "" : barStyle;
+        int solidFill = ensureAlpha(fillCol, 0xFF22C55E);
+        int fillStart = (fillCol2 >>> 24) > 0 ? solidFill : darken(solidFill, 10);
+        int fillEnd = (fillCol2 >>> 24) > 0 ? fillCol2 : brighten(solidFill, 30);
+        int effTrail = (trailColOverride >>> 24) > 0 ? trailColOverride : 0xCCFB7185;
+
+        if ("chevron".equals(st)) {
+            drawChevronBar(g, x, y, w, h, bgCol, fillStart, fillEnd, progress, trailProgress, effTrail, reverse, borderCol, shimmer, glow);
+            return;
+        }
+
+        if ("segmented".equals(st)) {
+            int segs = Math.max(2, Math.min(32, segments));
+            float gap = Math.max(1.5f, Math.min(3.5f, (horizontal ? w : h) / (segs * 6f)));
+            float cellR = customRadius >= 0 ? Math.min(customRadius, 6f) : Math.min(3.0f, Math.min(w, h) * 0.28f);
+            if (glow && progress > 0.01) {
+                nvgDropShadow(g, x, y, w, h, cellR + 1f, 5.5f, 0f, (solidFill & 0x00FFFFFF) | 0x44000000);
+            }
+            for (int i = 0; i < segs; i++) {
+                int idx = reverse ? (segs - 1 - i) : i;
+                float cx, cy, cw, ch;
+                if (horizontal) {
+                    cw = Math.max(2f, (w - gap * (segs - 1)) / segs);
+                    ch = h;
+                    cx = x + idx * (cw + gap);
+                    cy = y;
+                } else {
+                    cw = w;
+                    ch = Math.max(2f, (h - gap * (segs - 1)) / segs);
+                    cx = x;
+                    cy = y + (segs - 1 - idx) * (ch + gap);
+                }
+                if ((bgCol >>> 24) > 0) {
+                    nvgFillRoundedSolid(g, cx, cy, cw, ch, cellR, bgCol);
+                }
+                double segStart = (double) i / segs;
+                double segEnd = (double) (i + 1) / segs;
+                if (trailProgress > segStart && trailProgress > progress + 0.003) {
+                    double tFrac = Math.max(0.0, Math.min(1.0, (trailProgress - segStart) * segs));
+                    float tw = horizontal ? (float) (cw * tFrac) : cw;
+                    float th = horizontal ? ch : (float) (ch * tFrac);
+                    float ty = (!horizontal && !reverse) ? (cy + ch - th) : cy;
+                    if (tw > 0.8f && th > 0.8f) {
+                        nvgFillRoundedSolid(g, cx, ty, tw, th, Math.min(cellR, Math.min(tw, th) * 0.5f), effTrail);
+                    }
+                }
+                if (progress > segStart) {
+                    double fFrac = Math.max(0.0, Math.min(1.0, (progress - segStart) * segs));
+                    float tCol = segs <= 1 ? 0f : (float) i / (segs - 1);
+                    int segCol = lerpColor(fillStart, fillEnd, tCol);
+                    float fw = horizontal ? (float) (cw * fFrac) : cw;
+                    float fh = horizontal ? ch : (float) (ch * fFrac);
+                    float fy = (!horizontal) ? (cy + ch - fh) : cy;
+                    if (fw > 0.8f && fh > 0.8f) {
+                        nvgFillRoundedGradient(g, cx, fy, fw, fh, Math.min(cellR, Math.min(fw, fh) * 0.5f),
+                                segCol, brighten(segCol, 22), horizontal);
+                    }
+                }
+                int bCol = (borderCol >>> 24) > 0 ? borderCol : 0x44FFFFFF;
+                if (borderW > 0) {
+                    nvgStrokeRoundedRect(g, cx, cy, cw, ch, cellR, Math.max(0.8f, borderW * 0.85f), bCol, darken(bCol, 20));
+                }
+            }
+            if (shimmer && progress > 0.02) {
+                drawBarShimmerOverlay(g, x, y, horizontal ? (int) Math.round(w * progress) : w, h, cellR);
+            }
+            return;
+        }
+
+        float r;
+        if ("pill".equals(st)) {
+            r = Math.min(w, h) * 0.5f;
+        } else if ("framed".equals(st)) {
+            r = customRadius >= 0 ? Math.min(customRadius, Math.min(w, h) * 0.5f) : 2.5f;
+        } else {
+            r = customRadius >= 0 ? Math.min(customRadius, Math.min(w, h) * 0.5f) : Math.min(6f, Math.min(w, h) * 0.5f);
+        }
+
+        if (glow && progress > 0.01) {
+            nvgDropShadow(g, x, y, w, h, r, 6.5f, 0f, (solidFill & 0x00FFFFFF) | 0x58000000);
+        }
         if ((bgCol >>> 24) > 0) {
-            nvgDropShadow(g, x, y, w, h, r, 3.0f, 1.2f, 0x38000000);
+            if (!glow) {
+                nvgDropShadow(g, x, y, w, h, r, 3.0f, 1.2f, 0x38000000);
+            }
             nvgFillRoundedGradient(g, x, y, w, h, r, bgCol, darken(bgCol, 16), false);
         }
 
+        float pad = "framed".equals(st) ? 2.0f : 0f;
+        float ix = x + pad, iy = y + pad;
+        float iw = Math.max(1f, w - pad * 2f), ih = Math.max(1f, h - pad * 2f);
+        float ir = Math.max(0f, r - pad * 0.5f);
+
         if (trailProgress > progress + 0.003) {
-            float tx = x, ty = y, tw = w, th = h;
+            float tx = ix, ty = iy, tw = iw, th = ih;
             if (!horizontal) {
-                th = (float) (h * trailProgress);
-                if (reverse) ty = y + h - th;
+                th = (float) (ih * trailProgress);
+                if (reverse) ty = iy + ih - th;
             } else {
-                tw = (float) (w * trailProgress);
-                if (reverse) tx = x + w - tw;
+                tw = (float) (iw * trailProgress);
+                if (reverse) tx = ix + iw - tw;
             }
             if (tw > 1.2f && th > 1.2f) {
-                nvgFillRoundedSolid(g, tx, ty, tw, th, Math.min(r, Math.min(tw, th) * 0.5f), 0xCCFB7185);
+                nvgFillRoundedSolid(g, tx, ty, tw, th, Math.min(ir, Math.min(tw, th) * 0.5f), effTrail);
             }
         }
-        float fx = x, fy = y, fw = w, fh = h;
+        float fx = ix, fy = iy, fw = iw, fh = ih;
         if (!horizontal) {
-            fh = (float) (h * progress);
-            if (reverse) fy = y + h - fh;
+            fh = (float) (ih * progress);
+            if (reverse) fy = iy + ih - fh;
         } else {
-            fw = (float) (w * progress);
-            if (reverse) fx = x + w - fw;
+            fw = (float) (iw * progress);
+            if (reverse) fx = ix + iw - fw;
         }
-        int solidFill = ensureAlpha(fillCol, 0xFF22C55E);
         if (fw > 1.2f && fh > 1.2f) {
-            float fr = Math.min(r, Math.min(fw, fh) * 0.5f);
-            nvgFillRoundedGradient(g, fx, fy, fw, fh, fr,
-                    darken(solidFill, 10), brighten(solidFill, 30), horizontal);
+            float fr = Math.min(ir, Math.min(fw, fh) * 0.5f);
+            nvgFillRoundedGradient(g, fx, fy, fw, fh, fr, fillStart, fillEnd, horizontal);
             if (horizontal && fw > 6f && fh >= 5f) {
                 float in = Math.min(2f, fr * 0.5f);
                 nvgFillRoundedSolid(g, fx + in, fy + 0.9f, Math.max(1f, fw - in * 2f), Math.max(1f, fh * 0.28f), 0.8f, 0x38FFFFFF);
             }
+            if (stripes) {
+                drawBarStripesOverlay(g, Math.round(fx), Math.round(fy), Math.round(fw), Math.round(fh));
+            }
+            if (shimmer) {
+                drawBarShimmerOverlay(g, Math.round(fx), Math.round(fy), Math.round(fw), Math.round(fh), fr);
+            }
         }
-        if ((bgCol >>> 24) > 0) {
+        if ("framed".equals(st)) {
+            int b1 = (borderCol >>> 24) > 0 ? borderCol : 0xFFCBD5E1;
+            nvgStrokeRoundedRect(g, x, y, w, h, r, Math.max(1.2f, borderW), b1, darken(b1, 45));
+            nvgStrokeRoundedRect(g, x + 1.4f, y + 1.4f, Math.max(1f, w - 2.8f), Math.max(1f, h - 2.8f), Math.max(0f, r - 1f), 0.9f, 0x66000000, 0x44FFFFFF);
+        } else if ((borderCol >>> 24) > 0 && borderW > 0) {
+            nvgStrokeRoundedRect(g, x, y, w, h, r, Math.max(1.0f, borderW), borderCol, darken(borderCol, 22));
+        } else if ((bgCol >>> 24) > 0 && borderW > 0) {
             nvgStrokeRoundedRect(g, x, y, w, h, r, 1.0f, 0x55FFFFFF, 0x22FFFFFF);
         }
     }
 
-    /** Сглаженное векторное кольцо / круговой индикатор NanoVG. */
+    /** Скошенная sci-fi полоса (chevron/skew) на Tesselator — работает и в NanoVG, и в Vanilla. */
+    public static void drawChevronBar(GuiGraphics g, int x, int y, int w, int h,
+                                      int bgCol, int fillStart, int fillEnd,
+                                      double progress, double trailProgress, int trailCol,
+                                      boolean reverse, int borderCol, boolean shimmer, boolean glow) {
+        g.flush();
+        float skew = Math.min(Math.max(4f, h * 0.55f), Math.max(2f, w * 0.25f));
+        float bodyW = Math.max(2f, w - skew);
+        if ((bgCol >>> 24) > 0) {
+            drawSkewQuad(g, x, y, bodyW, h, skew, bgCol, darken(bgCol, 14));
+        }
+        if (trailProgress > progress + 0.003) {
+            float tw = (float) (bodyW * trailProgress);
+            float tx = reverse ? (x + bodyW - tw) : x;
+            if (tw > 1f) {
+                drawSkewQuad(g, tx, y, tw, h, skew, trailCol, trailCol);
+            }
+        }
+        if (progress > 0.001) {
+            float fw = (float) (bodyW * progress);
+            float fx = reverse ? (x + bodyW - fw) : x;
+            if (fw > 1f) {
+                if (glow) {
+                    drawSkewQuad(g, fx - 1f, y - 1f, fw + 2f, h + 2f, skew, (fillStart & 0x00FFFFFF) | 0x44000000, (fillEnd & 0x00FFFFFF) | 0x44000000);
+                }
+                drawSkewQuad(g, fx, y, fw, h, skew, fillStart, fillEnd);
+                if (shimmer) {
+                    float t = (System.currentTimeMillis() % 1800L) / 1800f;
+                    float sx = fx + (fw + 16f) * t - 8f;
+                    float sw = Math.min(14f, fw * 0.35f);
+                    float clL = Math.max(fx, sx);
+                    float clR = Math.min(fx + fw, sx + sw);
+                    if (clR > clL + 0.5f) {
+                        drawSkewQuad(g, clL, y, clR - clL, h, skew, 0x44FFFFFF, 0x00FFFFFF);
+                    }
+                }
+            }
+        }
+        if ((borderCol >>> 24) > 0) {
+            drawSkewQuad(g, x, y, bodyW, 1.2f, skew * (1.2f / Math.max(1f, h)), borderCol, borderCol);
+            drawSkewQuad(g, x, y + h - 1.2f, bodyW, 1.2f, skew * (1.2f / Math.max(1f, h)), borderCol, borderCol);
+        }
+    }
+
+    private static void drawSkewQuad(GuiGraphics g, float x, float y, float w, float h, float skew, int cLeft, int cRight) {
+        Matrix4f mat = g.pose().last().pose();
+        Tesselator tess = Tesselator.getInstance();
+        BufferBuilder buf = tess.getBuilder();
+        if (buf.building()) buf.discard();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        try {
+            buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            putVertex(buf, mat, x + skew, y, cLeft, 1f);
+            putVertex(buf, mat, x, y + h, cLeft, 1f);
+            putVertex(buf, mat, x + w, y + h, cRight, 1f);
+            putVertex(buf, mat, x + w + skew, y, cRight, 1f);
+            tess.end();
+        } finally {
+            if (buf.building()) buf.discard();
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
+        }
+    }
+
+    public static void drawBarShimmerOverlay(GuiGraphics g, int x, int y, int w, int h, float r) {
+        if (w < 6 || h < 2) return;
+        float t = (System.currentTimeMillis() % 1800L) / 1800f;
+        float bandW = Math.max(8f, Math.min(28f, w * 0.32f));
+        float cx = x - bandW + (w + bandW * 2f) * t;
+        float l = Math.max(x, cx);
+        float right = Math.min(x + w, cx + bandW);
+        if (right <= l + 0.5f) return;
+        float mid = (l + right) * 0.5f;
+        nvgFillRoundedGradient(g, l, y, mid - l, h, Math.min(r, 2f), 0x00FFFFFF, 0x55FFFFFF, true);
+        nvgFillRoundedGradient(g, mid, y, right - mid, h, Math.min(r, 2f), 0x55FFFFFF, 0x00FFFFFF, true);
+    }
+
+    public static void drawBarStripesOverlay(GuiGraphics g, int x, int y, int w, int h) {
+        if (w < 4 || h < 2) return;
+        g.flush();
+        float offset = ((System.currentTimeMillis() % 900L) / 900f) * 10f;
+        g.enableScissor(x, y, x + w, y + h);
+        try {
+            Matrix4f mat = g.pose().last().pose();
+            Tesselator tess = Tesselator.getInstance();
+            BufferBuilder buf = tess.getBuilder();
+            if (buf.building()) buf.discard();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.disableCull();
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            float stripeW = 4f;
+            float period = 10f;
+            float skew = Math.min(h, 8f);
+            for (float sx = x - period - skew + offset; sx < x + w + period; sx += period) {
+                putVertex(buf, mat, sx + skew, y, 0x2AFFFFFF, 1f);
+                putVertex(buf, mat, sx, y + h, 0x2AFFFFFF, 1f);
+                putVertex(buf, mat, sx + stripeW, y + h, 0x2AFFFFFF, 1f);
+                putVertex(buf, mat, sx + stripeW + skew, y, 0x2AFFFFFF, 1f);
+            }
+            tess.end();
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
+        } finally {
+            g.disableScissor();
+        }
+    }
+
+    /** Сглаженное векторное кольцо / круговой индикатор / 240° дуга-спидометр NanoVG. */
     public static void drawNanoCircularBar(GuiGraphics g, int x, int y, int w, int h,
                                            int bgCol, int fillCol, double progress, double trailProgress, boolean ringMode) {
+        drawNanoCircularBarEx(g, x, y, w, h, bgCol, fillCol, 0, progress, trailProgress, 0, ringMode, false, 0, 0, false, false);
+    }
+
+    public static void drawNanoCircularBarEx(GuiGraphics g, int x, int y, int w, int h,
+                                             int bgCol, int fillCol, int fillCol2, double progress, double trailProgress,
+                                             int trailColOverride, boolean ringMode, boolean arcMode,
+                                             int customThickness, int segments, boolean shimmer, boolean glow) {
         g.flush();
         float cx = x + w * 0.5f;
         float cy = y + h * 0.5f;
         float outerR = Math.max(3f, Math.min(w, h) * 0.5f - 0.8f);
-        float innerR = ringMode ? Math.max(1.5f, outerR - Math.max(3.0f, outerR * 0.26f)) : 0f;
+        float thick = customThickness > 0 ? Math.min(outerR - 1f, customThickness) : Math.max(3.0f, outerR * 0.26f);
+        float innerR = (ringMode || arcMode) ? Math.max(1.2f, outerR - thick) : 0f;
         int effBg = (bgCol >>> 24) == 0 ? 0x990F172A : bgCol;
         int solidFill = ensureAlpha(fillCol, 0xFF38BDF8);
+        int cStart = (fillCol2 >>> 24) > 0 ? solidFill : darken(solidFill, 8);
+        int cEnd = (fillCol2 >>> 24) > 0 ? fillCol2 : brighten(solidFill, 32);
+        int effTrail = (trailColOverride >>> 24) > 0 ? trailColOverride : 0xCCFB7185;
 
-        drawSmoothArc(g, cx, cy, innerR, outerR, 0.0, 1.0, effBg, effBg);
-        if (trailProgress > progress + 0.004) {
-            drawSmoothArc(g, cx, cy, innerR, outerR, progress, trailProgress, 0xCCFB7185, 0xCCFB7185);
+        double startAngle = arcMode ? Math.toRadians(150.0) : (-Math.PI * 0.5);
+        double sweepAngle = arcMode ? Math.toRadians(240.0) : (Math.PI * 2.0);
+
+        if (glow && progress > 0.01) {
+            drawSmoothArcAngle(g, cx, cy, Math.max(0f, innerR - 1.5f), outerR + 2.2f, startAngle, sweepAngle,
+                    0.0, progress, (solidFill & 0x00FFFFFF) | 0x44000000, (cEnd & 0x00FFFFFF) | 0x44000000);
         }
-        if (progress > 0.001) {
-            drawSmoothArc(g, cx, cy, innerR, outerR, 0.0, progress, darken(solidFill, 8), brighten(solidFill, 32));
+
+        if (segments >= 2) {
+            double gap = Math.min(0.025, 0.28 / segments);
+            double span = (1.0 - gap * (arcMode ? (segments - 1) : segments)) / segments;
+            for (int i = 0; i < segments; i++) {
+                double s0 = i * (span + gap);
+                double s1 = Math.min(1.0, s0 + span);
+                drawSmoothArcAngle(g, cx, cy, innerR, outerR, startAngle, sweepAngle, s0, s1, effBg, effBg);
+                double segStart = (double) i / segments;
+                if (trailProgress > segStart && trailProgress > progress + 0.004) {
+                    double tf = Math.max(0.0, Math.min(1.0, (trailProgress - segStart) * segments));
+                    drawSmoothArcAngle(g, cx, cy, innerR, outerR, startAngle, sweepAngle, s0, s0 + span * tf, effTrail, effTrail);
+                }
+                if (progress > segStart) {
+                    double ff = Math.max(0.0, Math.min(1.0, (progress - segStart) * segments));
+                    float tCol = segments <= 1 ? 0f : (float) i / (segments - 1);
+                    int sc = lerpColor(cStart, cEnd, tCol);
+                    drawSmoothArcAngle(g, cx, cy, innerR, outerR, startAngle, sweepAngle, s0, s0 + span * ff, sc, brighten(sc, 16));
+                }
+            }
+        } else {
+            drawSmoothArcAngle(g, cx, cy, innerR, outerR, startAngle, sweepAngle, 0.0, 1.0, effBg, effBg);
+            if (trailProgress > progress + 0.004) {
+                drawSmoothArcAngle(g, cx, cy, innerR, outerR, startAngle, sweepAngle, progress, trailProgress, effTrail, effTrail);
+            }
+            if (progress > 0.001) {
+                drawSmoothArcAngle(g, cx, cy, innerR, outerR, startAngle, sweepAngle, 0.0, progress, cStart, cEnd);
+                if (shimmer && progress > 0.05) {
+                    double t = (System.currentTimeMillis() % 1800L) / 1800.0;
+                    double sh0 = Math.max(0.0, t * progress - 0.08);
+                    double sh1 = Math.min(progress, t * progress + 0.08);
+                    if (sh1 > sh0 + 0.01) {
+                        drawSmoothArcAngle(g, cx, cy, innerR, outerR, startAngle, sweepAngle, sh0, sh1, 0x00FFFFFF, 0x66FFFFFF);
+                    }
+                }
+            }
         }
     }
 
     private static void drawSmoothArc(GuiGraphics g, float cx, float cy, float rIn, float rOut,
                                       double start01, double end01, int cStart, int cEnd) {
+        drawSmoothArcAngle(g, cx, cy, rIn, rOut, -Math.PI * 0.5, Math.PI * 2.0, start01, end01, cStart, cEnd);
+    }
+
+    private static void drawSmoothArcAngle(GuiGraphics g, float cx, float cy, float rIn, float rOut,
+                                           double baseAngleRad, double sweepRad,
+                                           double start01, double end01, int cStart, int cEnd) {
+        if (end01 <= start01 + 1e-4) return;
         int steps = Math.max(4, (int) Math.ceil(64 * (end01 - start01)));
         float aa = 0.7f;
         float coreOut = Math.max(rIn + 0.2f, rOut - aa * 0.5f);
@@ -1462,58 +1955,62 @@ public final class NanoVgEngine {
         Matrix4f mat = g.pose().last().pose();
         Tesselator tess = Tesselator.getInstance();
         BufferBuilder buf = tess.getBuilder();
+        if (buf.building()) buf.discard();
 
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
-        // Основная дуга
-        buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
-        for (int i = 0; i <= steps; i++) {
-            float t = (float) i / (float) steps;
-            double frac = start01 + (end01 - start01) * t;
-            double ang = -Math.PI * 0.5 + frac * Math.PI * 2.0;
-            float cos = (float) Math.cos(ang);
-            float sin = (float) Math.sin(ang);
-            int col = lerpColor(cStart, cEnd, t);
-            putVertex(buf, mat, cx + cos * coreOut, cy + sin * coreOut, col, 1f);
-            putVertex(buf, mat, cx + cos * coreIn, cy + sin * coreIn, col, 1f);
-        }
-        tess.end();
-
-        // Внешняя AA-кромка дуги
-        buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
-        for (int i = 0; i <= steps; i++) {
-            float t = (float) i / (float) steps;
-            double frac = start01 + (end01 - start01) * t;
-            double ang = -Math.PI * 0.5 + frac * Math.PI * 2.0;
-            float cos = (float) Math.cos(ang);
-            float sin = (float) Math.sin(ang);
-            int col = lerpColor(cStart, cEnd, t);
-            putVertex(buf, mat, cx + cos * coreOut, cy + sin * coreOut, col, 1f);
-            putVertex(buf, mat, cx + cos * (coreOut + aa), cy + sin * (coreOut + aa), col, 0f);
-        }
-        tess.end();
-
-        // Внутренняя AA-кромка (для кольца)
-        if (rIn > 0.5f) {
+        try {
+            // Основная дуга
             buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
             for (int i = 0; i <= steps; i++) {
                 float t = (float) i / (float) steps;
                 double frac = start01 + (end01 - start01) * t;
-                double ang = -Math.PI * 0.5 + frac * Math.PI * 2.0;
+                double ang = baseAngleRad + frac * sweepRad;
                 float cos = (float) Math.cos(ang);
                 float sin = (float) Math.sin(ang);
                 int col = lerpColor(cStart, cEnd, t);
-                putVertex(buf, mat, cx + cos * Math.max(0f, coreIn - aa), cy + sin * Math.max(0f, coreIn - aa), col, 0f);
+                putVertex(buf, mat, cx + cos * coreOut, cy + sin * coreOut, col, 1f);
                 putVertex(buf, mat, cx + cos * coreIn, cy + sin * coreIn, col, 1f);
             }
             tess.end();
-        }
 
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+            // Внешняя AA-кромка дуги
+            buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
+            for (int i = 0; i <= steps; i++) {
+                float t = (float) i / (float) steps;
+                double frac = start01 + (end01 - start01) * t;
+                double ang = baseAngleRad + frac * sweepRad;
+                float cos = (float) Math.cos(ang);
+                float sin = (float) Math.sin(ang);
+                int col = lerpColor(cStart, cEnd, t);
+                putVertex(buf, mat, cx + cos * coreOut, cy + sin * coreOut, col, 1f);
+                putVertex(buf, mat, cx + cos * (coreOut + aa), cy + sin * (coreOut + aa), col, 0f);
+            }
+            tess.end();
+
+            // Внутренняя AA-кромка (для кольца)
+            if (rIn > 0.5f) {
+                buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
+                for (int i = 0; i <= steps; i++) {
+                    float t = (float) i / (float) steps;
+                    double frac = start01 + (end01 - start01) * t;
+                    double ang = baseAngleRad + frac * sweepRad;
+                    float cos = (float) Math.cos(ang);
+                    float sin = (float) Math.sin(ang);
+                    int col = lerpColor(cStart, cEnd, t);
+                    putVertex(buf, mat, cx + cos * Math.max(0f, coreIn - aa), cy + sin * Math.max(0f, coreIn - aa), col, 0f);
+                    putVertex(buf, mat, cx + cos * coreIn, cy + sin * coreIn, col, 1f);
+                }
+                tess.end();
+            }
+        } finally {
+            if (buf.building()) buf.discard();
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
+        }
     }
 
     private static int ensureAlpha(int argb, int fallback) {

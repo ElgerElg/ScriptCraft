@@ -575,7 +575,7 @@ public final class Messages {
 
     /** Цветной текст с заголовком &7[&6ScriptCraft&7], без компонента чата. */
     public static String branded(String colored) {
-        return colorize("&7[&6ScriptCraft&7]&r ") + colored;
+        return colorize("&7[&6ScriptCraft&7]&r ") + colorize(colored == null ? "" : colored);
     }
 
     /** Текст всплывающего уведомления. */
@@ -588,9 +588,9 @@ public final class Messages {
         return withBrand(get(key, args));
     }
 
-    /** Уже готовый текст (коды §) с тем же префиксом. */
+    /** Уже готовый текст (коды & / § / HEX / RGB) с тем же префиксом. */
     public static MutableComponent withBrand(String colored) {
-        return brand().append(Component.literal(colored));
+        return brand().append(com.scriptcraft.util.TextFormat.format(colored == null ? "" : colored));
     }
 
     /** Ошибка скрипта без своего цвета: префикс и красный текст. */
@@ -598,8 +598,32 @@ public final class Messages {
         return withBrand("\u00a7c" + plain);
     }
 
-    private static String colorize(String text) {
-        return text.replaceAll("&([0-9a-fk-or])", "\u00a7$1");
+    public static String colorize(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        int len = text.length();
+        StringBuilder sb = null;
+        for (int i = 0; i < len; i++) {
+            char c = text.charAt(i);
+            if (c == '&' && i + 1 < len) {
+                char code = Character.toLowerCase(text.charAt(i + 1));
+                if ((code >= '0' && code <= '9') || (code >= 'a' && code <= 'f')
+                        || (code >= 'k' && code <= 'o') || code == 'r') {
+                    if (sb == null) {
+                        sb = new StringBuilder(len);
+                        sb.append(text, 0, i);
+                    }
+                    sb.append('\u00a7').append(code);
+                    i++;
+                    continue;
+                }
+            }
+            if (sb != null) {
+                sb.append(c);
+            }
+        }
+        return sb != null ? sb.toString() : text;
     }
 
     /** Строки справки для корневой команды {@code root}. */

@@ -212,7 +212,8 @@ public final class StudioAutocomplete {
         eff("add attribute \"$0\" of player by 5", "add attribute <id> of player by <n>", "изменить атрибут", "add attribute атрибут");
         eff("reset attribute \"$0\" of player", "reset attribute <id> of player", "сбросить атрибут", "reset attribute атрибут");
         expr("attribute \"$0\" of player", "значение атрибута", "attribute атрибут");
-        expr("attribute_max \"$0\" of player", "максимум атрибута", "attribute_max атрибут");
+        expr("attribute_max \"$0\" of player", "максимум атрибута (также max attribute \"...\" of player)", "attribute_max max attribute атрибут максимум");
+        expr("attribute_min \"$0\" of player", "минимум атрибута (также min attribute \"...\" of player)", "attribute_min min attribute атрибут минимум");
         TOP_STRUCTURES.add(new Spec("define region $0:", "define region <id>:", "DEF", COL_DEF, "защищённая зона/регион (cuboid/sphere/cylinder, флаги PvP/build/entry, 3D-камера)", "define region zone worldguard wg cuboid sphere cylinder flags регион зона"));
         TOP_STRUCTURES.add(new Spec("define loot $0:", "define loot <id>:", "DEF", COL_DEF, "таблица лута с весами, шансами и бросками (rolls)", "define loot table drop crate chest лут таблица дроп"));
         TOP_STRUCTURES.add(new Spec("define particle $0:", "define particle <id>:", "DEF", COL_DEF, "кастомные VFX-частицы / эмиттер (формы, градиенты, PNG-спрайт, FX Studio)", "define particle vfx fx emitter sprite glow частицы эффект"));
@@ -808,6 +809,7 @@ public final class StudioAutocomplete {
         gui("image \"$0\" at 0 0 size 32x32 texture 64x64 anchor center", "image \"...\" at X Y size WxH ...", "PNG-изображение / спрайт", "image sprite texture png");
         gui("slot diamond 1 at 0 0 anchor center", "slot <предмет> [кол-во] at X Y", "иконка предмета / хотбар", "slot item hotbar");
         gui("bar \"$0\" value health max max_health direction ring at 8 -48 size 44x36 anchor bottom_left color #A000FF5E background #9D5F0000 text \"%health%\" shadow smooth trail design nanovg", "bar \"<id>\" value health direction ring", "кольцо здоровья игрока с живым значением HP", "bar health of player max health ring hp здоровье");
+        gui("bar \"$0\" value attribute \"armor\" of player max attribute_max \"armor\" of player bar_style pill at 8 -28 size 120x10 anchor bottom_left color #FF38BDF8 color2 #FF0284C7 smooth shimmer design nanovg", "bar \"<id>\" value attribute \"...\" of player max attribute_max \"...\" of player ...", "полоса по кастомному атрибуту или выражению (v1.4.9)", "bar attribute attribute_max expression bar_style pill arc ring segmented shimmer");
         gui("bar \"$0\" value 100 max 100 at 0 0 size 120x8 anchor center color #FF22C55E", "bar \"<id>\" value V max M ...", "полоса прогресса / HP", "bar progress health");
         gui("input \"$0\" at 0 0 size 120x18 anchor center placeholder \"Текст...\"", "input \"<id>\" at X Y size WxH", "поле ввода текста", "input field text");
         gui("slider \"$0\" min 0 max 100 value 50 at 0 0 size 120x14 anchor center", "slider \"<id>\" min A max B ...", "ползунок числа", "slider range");
@@ -887,6 +889,24 @@ public final class StudioAutocomplete {
         gmod("no_click", "запретить клик по этому элементу на 3D-экране");
         gmod("click_sound \"$0\"", "индивидуальный звук клика на 3D-экране (или \"none\" для тишины)");
         gmod("click_sound \"none\"", "отключить звук клика на этом элементе 3D-экрана");
+        gmod("bar_style $0", "форма полосы (rect|pill|segmented|chevron|ring|radial|arc|framed)");
+        gmod("segments 10", "число делений для segmented/chevron/ring/arc полосы (2..32)");
+        gmod("thickness 6", "толщина дуги/кольца полосы в px (0 = авто)");
+        gmod("color2 #FF$0", "второй цвет градиента заполнения полосы (bar)");
+        gmod("trail_color #88FFFFFF", "цвет шлейфа урона на полосе (bar)");
+        gmod("shimmer", "анимированный блик по заполненной полосе (bar)");
+        gmod("stripes", "анимированные диагональные полосы (bar)");
+        gmod("pulse_low", "тревожная пульсация полосы при значении < 25% (bar)");
+        gmod("bar_anim shimmer", "эффект полосы (shimmer|stripes|pulse_low|glow|smooth|trail)");
+        gmod("slider_style $0", "дизайн ползунка (default|pill|thin|neon|ticked)");
+        gmod("toggle_style $0", "дизайн переключателя (switch|checkbox|pill|led)");
+        gmod("input_style $0", "дизайн поля ввода (default|underline|pill|flat)");
+        gmod("button_style $0", "дизайн кнопки (default|outline|ghost|neon|pill)");
+        gmod("knob_color #FFFFFFFF", "цвет бегунка / ползунка (slider / toggle)");
+        gmod("track_color #CC1E293B", "цвет дорожки ползунка (slider)");
+        gmod("off_color #FF475569", "цвет выключенного переключателя (toggle)");
+        gmod("focus_color #FF38BDF8", "цвет рамки поля ввода в фокусе (input)");
+        gmod("no_value", "скрыть числовое значение на ползунке (slider)");
 
         // ==================== СВОЙСТВА DEFINE ITEM / BLOCK / ENTITY / ARMOR ====================
         defp("name: \"$0\"", "отображаемое имя");

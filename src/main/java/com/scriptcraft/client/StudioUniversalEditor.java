@@ -2908,6 +2908,18 @@ public final class StudioUniversalEditor {
         }
     }
 
+    public static void resetTransientUi() {
+        browserOpen = false;
+        colorPickerOpen = false;
+        selectPopupKey = null;
+        focusedPropKey = null;
+        acItems = List.of();
+        pvDraggingOrbit = false;
+        pvDraggingPan = false;
+        wpDraggingDist = false;
+        StudioGuiEditor.resetTransientUi();
+    }
+
     private static FeatureEntry activeFeature() {
         if (features.isEmpty()) return null;
         if (activeFeatureIdx < 0 || activeFeatureIdx >= features.size()) activeFeatureIdx = 0;

@@ -220,7 +220,7 @@ public final class ExprParser {
     private ExprParser() {
     }
 
-    static Parsed parse(List<Token> t, int i) throws ParseException {
+    public static Parsed parse(List<Token> t, int i) throws ParseException {
         return parseAdd(t, i, false, true);
     }
 
@@ -549,13 +549,49 @@ public final class ExprParser {
             return new Parsed(ScriptParser.expression(t.get(i)), i + 1);
         }
         String w = word(t, i);
-        if (w.equals("attribute") || w.equals("attribute_max")) {
-            if (i + 3 >= t.size() || !t.get(i + 1).quoted() || !word(t, i + 2).equals("of"))
-                throw new ParseException("нужно attribute \"id\" of <сущность>");
-            var target = TargetParser.parseEntity(t, i + 3);
-            if (target == null) throw new ParseException("ожидается сущность для атрибута");
-            return new Parsed(new com.scriptcraft.script.runtime.ScriptAttributes.Read(
-                    t.get(i + 1).value().toLowerCase(java.util.Locale.ROOT), target.target(), w.equals("attribute_max")), target.end());
+        // Custom per-entity attributes:
+        //   attribute "id" of <entity> | attribute id of <entity>
+        //   attribute_max "id" of <entity> | max [of] attribute "id" of <entity> | attribute "id" max of <entity>
+        //   attribute_min "id" of <entity> | min [of] attribute "id" of <entity>
+        if (w.equals("attribute") || w.equals("attribute_max") || w.equals("attribute-max")
+                || w.equals("attribute_min") || w.equals("attribute-min")
+                || ((w.equals("max") || w.equals("maximum") || w.equals("min") || w.equals("minimum"))
+                    && (word(t, i + 1).equals("attribute") || (word(t, i + 1).equals("of") && word(t, i + 2).equals("attribute"))))) {
+            boolean isMax = w.equals("attribute_max") || w.equals("attribute-max") || w.equals("max") || w.equals("maximum");
+            boolean isMin = w.equals("attribute_min") || w.equals("attribute-min") || w.equals("min") || w.equals("minimum");
+            int attrPos = i;
+            if (w.equals("max") || w.equals("maximum") || w.equals("min") || w.equals("minimum")) {
+                attrPos = word(t, i + 1).equals("of") ? i + 2 : i + 1;
+            }
+            if (attrPos + 1 >= t.size()) {
+                throw new ParseException(
+                        "expected attribute \"id\" of <entity> (e.g. attribute \"armor\" of player)",
+                        "нужно: attribute \"id\" of <сущность> (например: attribute \"armor\" of player)");
+            }
+            String attrId = t.get(attrPos + 1).value().strip().toLowerCase(java.util.Locale.ROOT);
+            int cur = attrPos + 2;
+            if (!isMax && !isMin && (word(t, cur).equals("max") || word(t, cur).equals("maximum"))) {
+                isMax = true;
+                cur++;
+            } else if (!isMax && !isMin && (word(t, cur).equals("min") || word(t, cur).equals("minimum"))) {
+                isMin = true;
+                cur++;
+            }
+            if (!word(t, cur).equals("of")) {
+                throw new ParseException(
+                        "expected 'of <entity>' after attribute \"" + attrId + "\" (e.g. attribute \"" + attrId + "\" of player)",
+                        "ожидается 'of <сущность>' после attribute \"" + attrId + "\" (например: attribute \"" + attrId + "\" of player)");
+            }
+            var target = TargetParser.parseEntity(t, cur + 1);
+            if (target == null) {
+                throw new ParseException(
+                        "expected an entity target for attribute \"" + attrId + "\" (e.g. player, loop-player, target)",
+                        "ожидается сущность для атрибута \"" + attrId + "\" (например: player, loop-player, target)");
+            }
+            Expression attrExpr = isMin
+                    ? new com.scriptcraft.script.runtime.ScriptAttributes.ReadMin(attrId, target.target())
+                    : new com.scriptcraft.script.runtime.ScriptAttributes.Read(attrId, target.target(), isMax);
+            return new Parsed(attrExpr, target.end());
         }
         if (allowTimespan && (w.equals("a") || w.equals("an")) && i + 1 < t.size()) {
             double unitMs = com.scriptcraft.script.runtime.ScriptTimespan.literalUnitMillis(word(t, i + 1));

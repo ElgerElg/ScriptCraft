@@ -804,7 +804,7 @@ public final class StudioSession {
         if (text == null || text.isBlank()) {
             return;
         }
-        String plain = text.replaceAll("(?i)§.", "").replaceAll("(?i)&[0-9a-fk-or]", "").strip();
+        String plain = com.scriptcraft.util.TextFormat.stripAllFormatting(text).strip();
         if (plain.isEmpty()) {
             return;
         }

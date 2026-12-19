@@ -1,5 +1,5 @@
 /*
- * ScriptCraft Docs v1.4.8 — полный двуязычный словарь примеров кода и синтаксиса (RU ↔ EN).
+ * ScriptCraft Docs v1.4.9 — полный двуязычный словарь примеров кода и синтаксиса (RU ↔ EN).
  * 100% литературный английский перевод всех комментариев и строк без транслитерации.
  */
 (function () {
@@ -1960,7 +1960,18 @@
   "&cСирена": "&cSiren",
   "5. Обычный и 3D Geo-предмет с динамическим цветным светом в руке и на земле": "5. Regular and 3D Geo items with dynamic colored light in hand or on ground",
   "&dПлазменный факел": "&dPlasma Torch",
-  "&aСветовой меч": "&aLightsaber"
+  "&aСветовой меч": "&aLightsaber",
+  "Кнопка с горячей клавишей, стилем neon и без закрытия окна": "Button with hotkey, neon style, and keep open",
+  "Контурная и капсульная кнопки": "Outline and pill buttons",
+  "Полоса кастомного атрибута с выражением max, градиентом и бликом (v1.4.9)": "Custom attribute bar with max expression, gradient, and shimmer (v1.4.9)",
+  "Кольцо здоровья с настраиваемой толщиной и пульсацией при <25% HP": "Health ring with custom thickness and low-HP pulse (<25%)",
+  "Сегментированная полоса стамины и дуга-спидометр (arc)": "Segmented stamina bar and arc gauge",
+  "Тёмная тема": "Dark theme",
+  "&7Или нажмите W": "&7Or press W",
+  "Например: VIP2026": "Example: VIP2026",
+  "&7Введите код и нажмите Применить": "&7Enter code and click Apply",
+  "&7Перетащите ползунок": "&7Drag the slider",
+  "&7Включить или скрыть интерфейс": "&7Show or hide the interface"
 };
 
   function lookupEn(s) {
@@ -2009,7 +2020,7 @@
           var inner = line.slice(i + 1, j);
           res += '"' + lookupEn(inner) + (j < n ? '"' : "");
           i = j + 1;
-        } else if (ch === "#") {
+        } else if (ch === "#" && !/^#[0-9a-fA-F]{6,8}(?![0-9a-fA-F])/.test(line.slice(i))) {
           var cBody = line.slice(i + 1);
           res += "#" + lookupEn(cBody);
           break;

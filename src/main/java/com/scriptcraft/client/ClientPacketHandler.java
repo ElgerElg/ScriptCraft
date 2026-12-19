@@ -59,7 +59,23 @@ public final class ClientPacketHandler {
         }
         Minecraft minecraft = Minecraft.getInstance();
         if (!(minecraft.screen instanceof StudioScreen)) {
-            minecraft.setScreen(new StudioScreen());
+            try {
+                minecraft.setScreen(new StudioScreen());
+            } catch (Throwable t) {
+                com.scriptcraft.ScriptCraft.LOGGER.error("[ScriptCraft] Failed to open StudioScreen; resetting visual state and retrying", t);
+                StudioSession.guiEditorMode = false;
+                StudioSession.active = StudioSession.HOME;
+                StudioUniversalEditor.resetTransientUi();
+                try {
+                    minecraft.setScreen(new StudioScreen());
+                    ClientToasts.push(("ru".equals(com.scriptcraft.lang.Messages.language())
+                            ? "&cСтудия восстановлена после ошибки визуального редактора: &f"
+                            : "&cStudio recovered from a visual editor error: &f")
+                            + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
+                } catch (Throwable retryErr) {
+                    com.scriptcraft.ScriptCraft.LOGGER.error("[ScriptCraft] StudioScreen fallback open failed", retryErr);
+                }
+            }
         }
     }
 

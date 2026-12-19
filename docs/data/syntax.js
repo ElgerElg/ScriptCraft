@@ -15,8 +15,50 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.4.8",
+  version: "1.4.9",
   releases: {
+    "1.4.9": {
+      "hud-bar": {
+        ru: "Полосы bar теперь принимают любые выражения и кастомные атрибуты в value/max (например attribute \"armor\" of player и attribute_max \"armor\" of player) с автообновлением в HUD; добавлены 8 форм (rect, pill, segmented, chevron, ring, radial, arc, framed), segments, thickness, color2, border, border_width, radius, trail_color и эффекты shimmer, stripes, pulse_low, glow для Vanilla и NanoVG.",
+        en: "Bars now accept arbitrary expressions and custom attributes in value/max (e.g. attribute \"armor\" of player and attribute_max \"armor\" of player) with live HUD auto-refresh; added 8 bar shapes (rect, pill, segmented, chevron, ring, radial, arc, framed), segments, thickness, color2, border, border_width, radius, trail_color, and shimmer/stripes/pulse_low/glow effects in both Vanilla and NanoVG."
+      },
+      "screen-slider": {
+        ru: "Добавлены стили ползунка slider_style (default, pill, thin, neon, ticked), цвета knob_color / track_color и флаг no_value для Vanilla и NanoVG.",
+        en: "Added slider_style (default, pill, thin, neon, ticked), knob_color / track_color, and no_value in both Vanilla and NanoVG."
+      },
+      "screen-toggle": {
+        ru: "Добавлены стили переключателя toggle_style (switch, checkbox, pill, led), плавная анимация бегунка и цвета knob_color / off_color для Vanilla и NanoVG.",
+        en: "Added toggle_style (switch, checkbox, pill, led), smooth animated thumb transitions, and knob_color / off_color in both Vanilla and NanoVG."
+      },
+      "screen-input": {
+        ru: "Добавлены стили поля ввода input_style (default, underline, pill, flat) и цвет фокуса focus_color для Vanilla и NanoVG.",
+        en: "Added input_style (default, underline, pill, flat) and focus_color in both Vanilla and NanoVG."
+      },
+      "screen-button": {
+        ru: "Добавлены стили кнопки button_style (default, outline, ghost, neon, pill) для Vanilla и NanoVG.",
+        en: "Added button_style (default, outline, ghost, neon, pill) in both Vanilla and NanoVG."
+      },
+      "screen-slot": {
+        ru: "Слоты slot теперь поддерживают полную стилизацию контейнера (bg, gradient, border, border_width, radius, shadow, blur) в Vanilla и NanoVG.",
+        en: "Slots now support full box styling (bg, gradient, border, border_width, radius, shadow, blur) in both Vanilla and NanoVG."
+      },
+      "struct-define-attribute": {
+        ru: "Выражения attribute \"id\" of player, attribute_max / max attribute \"id\" of player и attribute_min / min attribute \"id\" of player работают напрямую внутри bar value/max и автоматически обновляют HUD при изменении и регенерации.",
+        en: "attribute \"id\" of player, attribute_max / max attribute \"id\" of player, and attribute_min / min attribute \"id\" of player now work directly inside bar value/max with automatic HUD refresh on write and regen."
+      },
+      "screen-gui-builder": {
+        ru: "Исправлен сбой круговой/кольцевой полосы bar в Vanilla-режиме и добавлена глобальная защита открытия и рендера Studio; в Инспекторе появились настройки всех новых форм, цветов и эффектов bar, slider, toggle, input, button и slot.",
+        en: "Fixed the Vanilla circular/ring bar crash and added global Studio open/render crash recovery; the Inspector now exposes all new shapes, colors, and effects for bar, slider, toggle, input, button, and slot."
+      },
+      "cmd-journal": {
+        ru: "Все уведомления и тосты ScriptCraft теперь корректно форматируют цветовые коды (&, &#RRGGBB, <rgb(...)>) с сохранением цвета при переносе строк; при ошибке визуального редактора Studio безопасно открывается в редакторе кода.",
+        en: "All ScriptCraft notifications and toasts now properly format color codes (&, &#RRGGBB, <rgb(...)>) with color preserved across wrapped lines; Studio always recovers safely to the code editor if a visual preview fails."
+      },
+      "cmd-reload": {
+        ru: "Сообщения об ошибках парсера и рантайма стали подробнее: добавлены подсказки при опечатках команд/опций/якорей, фрагмент проблемного места, номер строки в тостах и расширенный показ текста ошибки в Журнале.",
+        en: "Script parser and runtime errors are now clearer and more detailed: added fuzzy typo suggestions for actions/options/anchors, offending line snippets, :line numbers in toasts, and expanded error text in the Journal."
+      }
+    },
     "1.4.8": {
       "struct-define-attribute": {
         ru: "Броня вынесена в отдельный armor.sc. Скрипт использует числовой атрибут и событие урона. Встроенный тип shield удалён.",
@@ -3428,37 +3470,35 @@ text "&fСчёт: 0" id "score" at 0, -10 anchor center`,
     id: "screen-button", category: "screen",
     name: { ru: "Кнопка", en: "Button" },
     syntax: [
-      "button \"<label>\" [at <X> <Y>] [size <W>x<H>] [anchor <point>] [key <key>] run \"/<command>\" [keep open]",
+      "button \"<label>\" [at <X> <Y>] [size <W>x<H>] [anchor <point>] [button_style default|outline|ghost|neon|pill] [key <key>] run \"/<command>\" [keep open]",
       "button \"<label>\" [at <X> <Y>] [size <W>x<H>] [anchor <point>] [key <key>] run <Function>(<args>) [keep open]",
       "button \"<label>\" [at <X> <Y>] [size <W>x<H>] [anchor <point>] [id <name>] [hidden] close"
     ],
     desc: {
-      ru: "Кнопка (по умолчанию 100x20). `run \"/cmd\"` выполняет команду от игрока, `run MyFunc(player, 10)` (или `function MyFunc(...)`) вызывает функцию скрипта на сервере. По умолчанию клик закрывает экран (сохранено поведение для старых скриптов); если дописать **`keep open`**, команда или функция выполнится **без закрытия экрана**. Параметр **`key <клавиша>`** (или `hotkey <клавиша>`, например `key w`, `key up`, `key space`) назначает кнопке горячую клавишу в открытом окне (независимо от раскладки клавиатуры). `id <имя>` позволяет обновлять кнопку на лету, `hidden` — создать скрытой.",
-      en: "A button (100x20 by default). `run \"/cmd\"` runs a command as the player, `run MyFunc(player, 10)` (or `function MyFunc(...)`) calls a script function on the server. By default clicking closes the screen (preserving backward compatibility); adding **`keep open`** runs the command or function **without closing the screen**. **`key <key>`** (or `hotkey <key>`, e.g. `key w`, `key up`, `key space`) binds a layout-independent physical hotkey to the button while the screen is open. `id <name>` allows live updates, `hidden` starts it hidden."
+      ru: "Кнопка (по умолчанию 100x20). `run \"/cmd\"` выполняет команду от игрока, `run MyFunc(player, 10)` (или `function MyFunc(...)`) вызывает функцию скрипта на сервере. По умолчанию клик закрывает экран (сохранено поведение для старых скриптов); если дописать **`keep open`**, команда или функция выполнится **без закрытия экрана**. Параметр **`key <клавиша>`** (или `hotkey <клавиша>`, например `key w`, `key up`, `key space`) назначает кнопке горячую клавишу в открытом окне (независимо от раскладки клавиатуры). `id <имя>` позволяет обновлять кнопку на лету, `hidden` — создать скрытой.\n• **Стили кнопки (v1.4.9, Vanilla и NanoVG):** `button_style` (`style` / `shape`): `default` (классическая заливка), `outline` (контурная), `ghost` (прозрачная с подсветкой при наведении), `neon` (неоновая рамка со свечением), `pill` (капсула). Дополнительно поддерживаются `bg`, `gradient`, `border`, `border_width`, `radius`, `shadow`, `blur`.",
+      en: "A button (100x20 by default). `run \"/cmd\"` runs a command as the player, `run MyFunc(player, 10)` (or `function MyFunc(...)`) calls a script function on the server. By default clicking closes the screen (preserving backward compatibility); adding **`keep open`** runs the command or function **without closing the screen**. **`key <key>`** (or `hotkey <key>`, e.g. `key w`, `key up`, `key space`) binds a layout-independent physical hotkey to the button while the screen is open. `id <name>` allows live updates, `hidden` starts it hidden.\n• **Button styles (v1.4.9, Vanilla & NanoVG):** `button_style` (`style` / `shape`): `default`, `outline`, `ghost`, `neon`, and `pill`. Also supports `bg`, `gradient`, `border`, `border_width`, `radius`, `shadow`, and `blur`."
     },
-    example: `# Кнопка с горячей клавишей и без закрытия окна
-button "Вверх (W)" at 0, -30 size 100x20 key w run Move(player, "up") keep open tooltip "&7Или нажмите W"
+    example: `# Кнопка с горячей клавишей, стилем neon и без закрытия окна
+button "Вверх (W)" at 0, -30 size 100x20 button_style neon color #38BDF8 design nanovg key w run Move(player, "up") keep open tooltip "&7Или нажмите W"
 
-# Кнопка с функцией и передачей аргументов
-button "&aКупить меч" at 0, 0 size 120x20 run BuyItem(player, "diamond_sword", 50) keep open
-
-# Кнопка, которая закрывает экран
-button "&cЗакрыть" at 0, 30 size 120x20 close`,
+# Контурная и капсульная кнопки
+button "&aКупить меч" at 0, 0 size 120x20 button_style pill color #22C55E run BuyItem(player, "diamond_sword", 50) keep open
+button "&cЗакрыть" at 0, 30 size 120x20 button_style outline color #EF4444 close`,
     since: "0.1.0", related: ["eff-open-screen","screen-layout","struct-function","event-key"]
   },
   {
     id: "screen-slot", category: "screen",
     name: { ru: "Слот с предметом", en: "Item slot" },
     syntax: [
-      "slot <item> [<amount>] [at <X> <Y>] [anchor <point>]",
+      "slot <item> [<amount>] [at <X> <Y>] [anchor <point>] [bg #color] [gradient #color] [border #color] [radius <N>]",
       "slot <item> ... run <Function>(<args>)",
       "slot hotbar <1-9>",
       "slot image \"<image>\"",
       "slot text \"<text>\""
     ],
     desc: {
-      ru: "Показывает предмет с подсказкой при наведении. Сам по себе слот ничего не берёт. В id можно дописать nbt, как в `give`. `run \"/команда\"`, `run MyFunc(player)` или `close` — хитбокс ЛКМ по прямоугольнику слота на `open screen` (на HUD клика нет). С 0.1.33 слот может показывать предмет из хотбара игрока, картинку или текст (см. «Слоты HUD»).",
-      en: "Shows an item with a tooltip on hover. By itself the slot takes nothing. The id may include nbt, as in `give`. `run \"/command\"`, `run MyFunc(player)` or `close` is a left-click hitbox on the slot rectangle in `open screen` (HUD elements are not clickable). Since 0.1.33 a slot can also show an item from the player's hotbar, an image or a text (see “HUD slots”)."
+      ru: "Показывает предмет с подсказкой при наведении. Сам по себе слот ничего не берёт. В id можно дописать nbt, как в `give`. `run \"/команда\"`, `run MyFunc(player)` или `close` — хитбокс ЛКМ по прямоугольнику слота на `open screen` (на HUD клика нет). С 0.1.33 слот может показывать предмет из хотбара игрока, картинку или текст (см. «Слоты HUD»). С **v1.4.9** слот также поддерживает полную стилизацию рамки (`bg`, `gradient`, `border`, `border_width`, `radius`, `shadow`, `blur`) в режимах Vanilla и NanoVG.",
+      en: "Shows an item with a tooltip on hover. By itself the slot takes nothing. The id may include nbt, as in `give`. `run \"/command\"`, `run MyFunc(player)` or `close` is a left-click hitbox on the slot rectangle in `open screen` (HUD elements are not clickable). Since 0.1.33 a slot can also show an item from the player's hotbar, an image or a text (see “HUD slots”). Since **v1.4.9**, slots also support full frame styling (`bg`, `gradient`, `border`, `border_width`, `radius`, `shadow`, `blur`) in both Vanilla and NanoVG modes."
     },
     example: `# Кликабельный слот товара в магазине
 slot diamond 5 at -40, -15 run BuyItem(player, "diamond", 5) keep open tooltip "&bАлмазы x5\\n&eЦена: 250 монет"
@@ -3667,25 +3707,25 @@ on join or load:
     id: "hud-bar", category: "hud",
     name: { ru: "Полоса прогресса", en: "Progress bar" },
     syntax: [
-      "bar [\"<name>\"] [value <value>] [max <value>] [direction left_to_right|right_to_left|bottom_to_top|top_to_bottom|ring|radial]",
-      "bar \"hp\" value health of player max max health of player direction ring size 44x36 text \"%health%\" smooth trail",
-      "    [size <W>x<H>] [color #fill] [background #color|\"image\"|none] [fill \"image\"] [texture <W>x<H>] [text \"<label>\"] [shadow]"
+      "bar [\"<name>\"] [value <expression|source>] [max <expression|source>] [bar_style rect|pill|segmented|chevron|ring|radial|arc|framed]",
+      "bar \"armor\" value attribute \"armor\" of player max attribute_max \"armor\" of player bar_style pill color #2DD4BF color2 #0EA5E9 smooth shimmer",
+      "    [direction left_to_right|right_to_left|bottom_to_top|top_to_bottom|ring|radial] [segments <2..32>] [thickness <px>]",
+      "    [size <W>x<H>] [color #fill] [color2 #grad] [background #color|\"image\"|none] [border #color] [border_width <N>] [radius <N>]",
+      "    [fill \"image\"] [texture <W>x<H>] [text \"<label>\"] [shadow] [smooth] [trail] [trail_color #color] [shimmer] [stripes] [pulse_low] [glow]"
     ],
     desc: {
-      ru: "Прямая или круговая полоса прогресса (по умолчанию `80x8`, `left_to_right`).\n• Все направления (`direction`) и синонимы: `left_to_right` (`right`, `horizontal`), `right_to_left` (`left`), `bottom_to_top` (`up`, `vertical`), `top_to_bottom` (`down`), `ring`, `radial`.\n• `value` / `max`: число, `{переменная}` или клиентский источник (`health`, `max_health`, `absorption`, `food`, `saturation`, `armor`, `air`, `max_air`, `xp`, `level`). Без `max` подбирается автоматически (`health` → `max_health`, `food` → `20`, `air` → `max_air`, иначе `100`).\n• Для HP достаточно `value health`. Запись `value health of player max max health of player` равнозначна `value health max max_health`. Клиент каждый кадр берёт здоровье своего игрока. Надпись `%health%` показывает текущее HP, `smooth` сглаживает заполнение, `trail` оставляет след урона.\n• Оформление: `color #RRGGBB`, `background #AARRGGBB | \"картинка\" | none`, `fill \"картинка\"` (обрезается по прогрессу), `texture WxH`, `text \"...\"` (поддерживает `%value%`, `%max%`, `%percent%`), `shadow`. `progress` — синоним `bar`. Работает и в HUD, и в `open screen`.",
-      en: "Linear or circular progress bar (default `80x8`, `left_to_right`).\n• All `direction` values & aliases: `left_to_right` (`right`, `horizontal`), `right_to_left` (`left`), `bottom_to_top` (`up`, `vertical`), `top_to_bottom` (`down`), `ring`, `radial`.\n• `value` / `max`: number, `{variable}` or live client source (`health`, `max_health`, `absorption`, `food`, `saturation`, `armor`, `air`, `max_air`, `xp`, `level`). Auto `max`: `health` → `max_health`, `food` → `20`, `air` → `max_air`, else `100`.\n• For HP, use `value health`. The long form `value health of player max max health of player` is equivalent to `value health max max_health`. The client reads its own player’s health every frame. Use `%health%` for live HP, `smooth` for easing and `trail` for a damage trail.\n• Styling: `color #RRGGBB`, `background #AARRGGBB | \"image\" | none`, `fill \"image\"` (cropped to progress), `texture WxH`, `text \"...\"` (`%value%`, `%max%`, `%percent%`), `shadow`. `progress` is an alias of `bar`. Works in both HUD and `open screen`."
+      ru: "Прямая, сегментированная, дуговая или круговая полоса прогресса (по умолчанию `80x8`, `left_to_right`). Работает в **Vanilla** и **NanoVG** режимах, в HUD и в `open screen`.\n• **Выражения и кастомные атрибуты в `value` / `max` (v1.4.9):** помимо чисел, `{переменных}` и живых клиентских источников (`health`, `max_health`, `absorption`, `food`, `saturation`, `armor`, `air`, `max_air`, `xp`, `level`), теперь можно писать **любые выражения ScriptCraft** прямо в `value` и `max` — например `attribute \"armor\" of player`, `attribute_max \"armor\" of player`, `max attribute \"armor\" of player`, `{mana::%player%} + 10`, `({max_mana::%player%} * 2)`. Если в `value` указан `attribute \"<id>\" of ...` без `max`, максимум автоматически подставляется как `attribute_max \"<id>\" of ...`. В HUD полосы с атрибутами и переменными автоматически обновляются при записи и регенерации!\n• **8 форм (`bar_style` / `shape` / `style`, v1.4.9):** `rect` (классический прямоугольник), `pill` (капсула), `segmented` (RPG-деления, число задаётся `segments <2..32>`), `chevron` (скошенные sci-fi секции), `ring` (кольцо, толщина `thickness <px>`), `radial` (круговой сектор), `arc` (дуга-спидометр 240°), `framed` (многослойная скошенная рамка).\n• **Цвета, рамка и эффекты (v1.4.9):** `color #fill`, второй цвет градиента `color2` (`gradient`), `background` (`bg`), `border` + `border_width`, скругление `radius`, цвет шлейфа `trail_color`, `smooth`, `trail`, а также живые анимации `shimmer` (бегущий блик), `stripes` (диагональные полосы), `pulse_low` (тревожная пульсация при <25%) и `glow` (внешнее свечение) — или через `bar_anim shimmer|stripes|pulse_low|glow`.",
+      en: "Linear, segmented, arc, or circular progress bar (default `80x8`, `left_to_right`). Renders in both **Vanilla** and **NanoVG** modes across HUDs and `open screen`.\n• **Full expressions & custom attributes in `value` / `max` (v1.4.9):** in addition to numbers, `{variables}`, and live client sources (`health`, `max_health`, `absorption`, `food`, `saturation`, `armor`, `air`, `max_air`, `xp`, `level`), you can now write **any ScriptCraft expression** directly in `value` and `max` — such as `attribute \"armor\" of player`, `attribute_max \"armor\" of player`, `max attribute \"armor\" of player`, `{mana::%player%} + 10`, or `({max_mana::%player%} * 2)`. When `value` uses `attribute \"<id>\" of ...` and `max` is omitted, `max` automatically defaults to `attribute_max \"<id>\" of ...`. Attribute- and variable-bound HUD bars auto-refresh on writes and regeneration.\n• **8 bar shapes (`bar_style` / `shape` / `style`, v1.4.9):** `rect`, `pill`, `segmented` (with `segments <2..32>`), `chevron` (slanted sci-fi cells), `ring` (custom `thickness <px>`), `radial` (pie sector), `arc` (240-degree gauge), and `framed` (beveled RPG frame).\n• **Colors, border & live effects (v1.4.9):** `color`, gradient `color2` (`gradient`), `background` (`bg`), `border` + `border_width`, `radius`, `trail_color`, `smooth`, `trail`, plus `shimmer`, `stripes`, `pulse_low` (warning pulse below 25%), and `glow` (or `bar_anim shimmer|stripes|pulse_low|glow`)."
     },
-    example: `# Кольцо здоровья без переменных
-bar "hp_ring" value health of player max max health of player direction ring at 8 -48 size 44x36 anchor bottom_left color #A000FF5E background #9D5F0000 text "%health%" shadow smooth trail layer 2 design nanovg align center valign middle font_size 16
+    example: `# Полоса кастомного атрибута с выражением max, градиентом и бликом (v1.4.9)
+bar "armor" value attribute "armor" of player max attribute_max "armor" of player bar_style pill at 8 -44 size 124x11 anchor bottom_left color #2DD4BF color2 #0284C7 background #CC0F172A border #6638BDF8 text "&f%value%/%max%" shadow smooth trail shimmer design nanovg
 
-# Полоса здоровья с текстурой заполнения и текстом
-bar "hp" value health size 80x8 anchor bottom at -51, -28 fill "example:textures/gui/bar_fill_hp.png" background #A0000000 text "%value%/%max%"
+# Кольцо здоровья с настраиваемой толщиной и пульсацией при <25% HP
+bar "hp_ring" value health of player max max health of player bar_style ring thickness 6 at 8 -68 size 44x44 anchor bottom_left color #22C55E color2 #10B981 background #AA1E1B2E text "%health%" shadow smooth trail pulse_low glow design nanovg
 
-# Вертикальная полоса воздуха справа
-bar "air" value air direction bottom_to_top size 6x40 anchor right at -8, 0 color #55AAFF
-
-# Полоса прогресса из переменной
-bar "mana" value {mana::%player%} max 100 direction left_to_right size 90x10 anchor top_left at 6, 20 color #3B82F6 text "%percent%%"`,
+# Сегментированная полоса стамины и дуга-спидометр (arc)
+bar "stamina" value {stamina::%player%} max ({max_stamina::%player%} + 20) bar_style segmented segments 10 at 8 -26 size 124x10 anchor bottom_left color #F59E0B background #AA1C1917 stripes
+bar "speed" value {speed::%player%} max 100 bar_style arc thickness 5 at -16 -16 size 52x52 anchor bottom_right color #38BDF8 color2 #A855F7 text "%value%" shadow design nanovg`,
     since: "0.1.33", related: ["hud-bar-sources","hud-set-bar","hud-layer","hud-create"]
   },
   {
@@ -3859,8 +3899,8 @@ show vanilla all for player`,
     name: { ru: "Студия", en: "Studio" },
     syntax: ["F3 + `"],
     desc: {
-      ru: "Окно мода. Его открывают и правят оператор или игрок с правом scriptcraft.studio. В конфиге studio.requireOp = false студия открыта всем. Клавиша не видна в «Управлении»: по умолчанию F3 и ` (на русской раскладке это Ё). Пока игрок не вышел с сервера, вкладки и размер окна помнятся; выход сбрасывает их. Главная по центру показывает крупный заголовок ScriptCraft, сменяющиеся фразы и модель скина ElgerElg. Журнал делится на активные ошибки и историю (перезагрузки, старые ошибки, уведомления). Прямо внутри **Журнала** и окна **Истории версий** можно выделять слова (2× клик), целые строки (3× клик или клик по номеру строки) и произвольные фрагменты текста (перетаскиванием ЛКМ или Shift+клик), прокручивать длинные строки по горизонтали (Shift+колесо) и копировать выделенное через `Ctrl+C`, кнопки копирования или ПКМ-меню (`Ctrl+A` выделяет всё). Скрипт удаляется из меню «Файл» или с панели, после подтверждения. Закрытие вкладки с несохранённым текстом тоже спрашивает; закрытие всего окна ничего не спрашивает и оставляет вкладки на клиенте. Слева от имени вкладки карандаш, если текст отличается от последней сохранённой версии. Tab вставляет таб и рисуется тонкой палкой. Ctrl+Backspace стирает слово назад, Ctrl+Delete — вперёд, до пробела или отступа. Ctrl и стрелки переходят к соседнему слову. Колесо листает текст и не держит строку курсора. Alt и левая кнопка выделяют прямоугольник: набор и удаление идут в каждую строку. Уведомления растут по высоте текста и показывают серую полоску оставшегося времени. Клиент и сервер должны быть одной версии: протокол сети 12. Совместная правка studio.liveEdit по умолчанию выключена. Если её включить, в одном скрипте видны чужой курсор, выделение и набор, у курсора маленькая голова скина, а ник — при наведении на строку. Сохранение принимается только от последней копии: побеждает последнее сохранение или последняя принятая правка. По Ctrl+L или ПКМ в проводнике любой файл, папку, скрипт или ресурс можно заблокировать с гибкими тумблерами доступа: Просмотр, Копирование (Ctrl+C), Проводник (перемещение/вырезка/удаление/ПКМ) и Редактирование.",
-      en: "Mod window for an operator or a player with the scriptcraft.studio permission. studio.requireOp = false opens it for everyone. The key is not listed in Controls: default is F3 and ` (the grave/tilde key above Tab). Tabs and the window size stay until the player leaves the server; logout clears them. Home centers a large ScriptCraft title, rotating phrases, and ElgerElg's skin model. The journal splits into active errors and a history of reloads, old errors, and notices. Directly inside both the **Journal** and the **Version History** modal, you can select individual words (double-click), full lines (triple-click or line-number click), and arbitrary ranges (LMB drag or Shift+click), scroll wide lines horizontally (Shift+wheel), and copy via `Ctrl+C`, dedicated copy buttons, or the right-click context menu (`Ctrl+A` selects all). A script is deleted from the File menu or the toolbar after a confirmation. Closing a tab with unsaved text also asks; closing the whole window does not ask and keeps the tabs on the client. A pencil sits left of a tab name when the text differs from the last saved copy. Tab inserts a tab drawn as a thin bar. Ctrl+Backspace deletes the word backward, Ctrl+Delete forward, up to a space or indent. Ctrl and the arrow keys jump to the next word. The wheel scrolls the text and does not pin the cursor line. Alt and the left button select a rectangle: typing and deleting apply to every line. Notices grow with the text and show a gray bar of the time left. Client and server must be the same version: the network protocol is 12. Shared editing, studio.liveEdit, is off by default. When it is on, the same script shows the other person's caret, selection and typing, a small skin head at the caret, and the name when the line is hovered. A save is accepted only from the latest copy: the last save or the last accepted edit wins. Using Ctrl+L or right-click in the Explorer, any file, folder, script, or resource can be locked with granular ON/OFF access toggles: View content, Copy (Ctrl+C), Explorer actions (move/cut/delete/RMB copy), and Editing."
+      ru: "Окно мода. Его открывают и правят оператор или игрок с правом scriptcraft.studio. В конфиге studio.requireOp = false студия открыта всем. Клавиша не видна в «Управлении»: по умолчанию F3 и ` (на русской раскладке это Ё). Пока игрок не вышел с сервера, вкладки и размер окна помнятся; выход сбрасывает их. Главная по центру показывает крупный заголовок ScriptCraft, сменяющиеся фразы и модель скина ElgerElg. Журнал делится на активные ошибки и историю (перезагрузки, старые ошибки, уведомления). Прямо внутри **Журнала** и окна **Истории версий** можно выделять слова (2× клик), целые строки (3× клик или клик по номеру строки) и произвольные фрагменты текста (перетаскиванием ЛКМ или Shift+клик), прокручивать длинные строки по горизонтали (Shift+колесо) и копировать выделенное через `Ctrl+C`, кнопки копирования или ПКМ-меню (`Ctrl+A` выделяет всё). С **v1.4.9** все тост-уведомления корректно форматируют цветовые коды (`&0`–`&f`, `&#RRGGBB`, `<rgb(...)>`) с сохранением цвета при переносе строк, ошибки в Журнале раскрываются до 6 строк, а при сбое в любом визуальном редакторе Studio автоматически безопасно восстанавливается в редактор кода без блокировки открытия. Скрипт удаляется из меню «Файл» или с панели, после подтверждения. Закрытие вкладки с несохранённым текстом тоже спрашивает; закрытие всего окна ничего не спрашивает и оставляет вкладки на клиенте. Слева от имени вкладки карандаш, если текст отличается от последней сохранённой версии. Tab вставляет таб и рисуется тонкой палкой. Ctrl+Backspace стирает слово назад, Ctrl+Delete — вперёд, до пробела или отступа. Ctrl и стрелки переходят к соседнему слову. Колесо листает текст и не держит строку курсора. Alt и левая кнопка выделяют прямоугольник: набор и удаление идут в каждую строку. Уведомления растут по высоте текста и показывают серую полоску оставшегося времени. Клиент и сервер должны быть одной версии: протокол сети 12. Совместная правка studio.liveEdit по умолчанию выключена. Если её включить, в одном скрипте видны чужой курсор, выделение и набор, у курсора маленькая голова скина, а ник — при наведении на строку. Сохранение принимается только от последней копии: побеждает последнее сохранение или последняя принятая правка. По Ctrl+L или ПКМ в проводнике любой файл, папку, скрипт или ресурс можно заблокировать с гибкими тумблерами доступа: Просмотр, Копирование (Ctrl+C), Проводник (перемещение/вырезка/удаление/ПКМ) и Редактирование.",
+      en: "Mod window for an operator or a player with the scriptcraft.studio permission. studio.requireOp = false opens it for everyone. The key is not listed in Controls: default is F3 and ` (the grave/tilde key above Tab). Tabs and the window size stay until the player leaves the server; logout clears them. Home centers a large ScriptCraft title, rotating phrases, and ElgerElg's skin model. The journal splits into active errors and a history of reloads, old errors, and notices. Directly inside both the **Journal** and the **Version History** modal, you can select individual words (double-click), full lines (triple-click or line-number click), and arbitrary ranges (LMB drag or Shift+click), scroll wide lines horizontally (Shift+wheel), and copy via `Ctrl+C`, dedicated copy buttons, or the right-click context menu (`Ctrl+A` selects all). Since **v1.4.9**, all toast notifications properly format color codes (`&0`–`&f`, `&#RRGGBB`, `<rgb(...)>`) across wrapped lines, Journal error details expand up to 6 lines, and any visual editor render failure safely recovers Studio to the Code Editor instead of blocking Studio from opening. A script is deleted from the File menu or the toolbar after a confirmation. Closing a tab with unsaved text also asks; closing the whole window does not ask and keeps the tabs on the client. A pencil sits left of a tab name when the text differs from the last saved copy. Tab inserts a tab drawn as a thin bar. Ctrl+Backspace deletes the word backward, Ctrl+Delete forward, up to a space or indent. Ctrl and the arrow keys jump to the next word. The wheel scrolls the text and does not pin the cursor line. Alt and the left button select a rectangle: typing and deleting apply to every line. Notices grow with the text and show a gray bar of the time left. Client and server must be the same version: the network protocol is 12. Shared editing, studio.liveEdit, is off by default. When it is on, the same script shows the other person's caret, selection and typing, a small skin head at the caret, and the name when the line is hovered. A save is accepted only from the latest copy: the last save or the last accepted edit wins. Using Ctrl+L or right-click in the Explorer, any file, folder, script, or resource can be locked with granular ON/OFF access toggles: View content, Copy (Ctrl+C), Explorer actions (move/cut/delete/RMB copy), and Editing."
     },
     example: `F3 + \``,
     since: "0.2.2", related: ["cmd-reload","cfg-studioLiveEdit","cfg-studioRequireOp"]
@@ -3875,8 +3915,8 @@ show vanilla all for player`,
       "/sc reload <script>"
     ],
     desc: {
-      ru: "`/sc reload` перечитывает `config.toml`, `scriptcraft/resources` и все скрипты. `config` и `resources` — не имена скриптов: первое перечитывает только конфиг, второе — только ресурсы. `/sc reload <скрипт>` перезагружает один файл. Аргументы своих команд (`<player>`, `[text]` и остальные) собираются заново. Ошибки — в журнале (F3 + `).",
-      en: "`/sc reload` rereads `config.toml`, `scriptcraft/resources` and every script. `config` and `resources` are not script names: the first rereads only the config, the second only resources. `/sc reload <script>` reloads one file. Arguments of script commands (`<player>`, `[text]` and the rest) are built again. Errors are in the journal (F3 + `)."
+      ru: "`/sc reload` перечитывает `config.toml`, `scriptcraft/resources` и все скрипты. `config` и `resources` — не имена скриптов: первое перечитывает только конфиг, второе — только ресурсы. `/sc reload <скрипт>` перезагружает один файл. Аргументы своих команд (`<player>`, `[text]` и остальные) собираются заново. Ошибки — в журнале (F3 + `). С **v1.4.9** сообщения об ошибках парсера и рантайма стали заметно подробнее: указывают проблемный фрагмент, предлагают близкое правильное слово при опечатках команд/опций/якорей и показывают `файл:строка` прямо в цветных тост-уведомлениях.",
+      en: "`/sc reload` rereads `config.toml`, `scriptcraft/resources` and every script. `config` and `resources` are not script names: the first rereads only the config, the second only resources. `/sc reload <script>` reloads one file. Arguments of script commands (`<player>`, `[text]` and the rest) are built again. Errors are in the journal (F3 + `). Since **v1.4.9**, parser and runtime error diagnostics are much clearer: they highlight the offending snippet, suggest the closest valid keyword/option/anchor on typos, and show `file:line` directly in colored toast notifications."
     },
     example: `# Перезагрузить всё (конфиг, ресурсы, все скрипты)
 /sc reload
@@ -4674,19 +4714,19 @@ create explosion at player with power 3`,
     id: "screen-input", category: "screen",
     name: { ru: "Поле ввода текста (input)", en: "Text input field (input)" },
     syntax: [
-      "input [\"<id>\"] [id <id>] at <x> <y> [size <WxH>] [anchor <A>] [value \"...\"] [placeholder \"...\"] [max <N>] [color #hex] [tooltip \"...\"] [run ...]",
+      "input [\"<id>\"] [id <id>] at <x> <y> [size <WxH>] [anchor <A>] [input_style default|underline|pill|flat] [focus_color #hex] [value \"...\"] [placeholder \"...\"] [max <N>] [color #hex] [tooltip \"...\"] [run ...]",
       "value of screen element \"<id>\" [of <target>]",
       "set value of screen element \"<id>\" [for <target>] to <expression>"
     ],
     desc: {
-      ru: "Интерактивное текстовое поле в `open screen`. Введённый текст синхронизируется на сервер в реальном времени, вызывает событие `on input \"<id>\":` и доступен через выражение `value of screen element \"<id>\"` (или `input \"<id>\"`). Экран при вводе не закрывается.",
-      en: "Interactive text box inside `open screen`. Typed text syncs live to the server, triggers `on input \"<id>\":`, and can be read with `value of screen element \"<id>\"` (or `input \"<id>\"`). Typing never closes the screen."
+      ru: "Интерактивное текстовое поле в `open screen`. Введённый текст синхронизируется на сервер в реальном времени, вызывает событие `on input \"<id>\":` и доступен через выражение `value of screen element \"<id>\"` (или `input \"<id>\"`). Экран при вводе не закрывается.\n• **Стили поля ввода (v1.4.9, Vanilla и NanoVG):** `input_style` (`style` / `shape`): `default` (рамка), `underline` (минималистичное подчёркивание), `pill` (капсульная строка поиска), `flat` (плоский без рамки). Цвет активного фокуса задаётся параметром `focus_color #RRGGBB`.",
+      en: "Interactive text box inside `open screen`. Typed text syncs live to the server, triggers `on input \"<id>\":`, and can be read with `value of screen element \"<id>\"` (or `input \"<id>\"`). Typing never closes the screen.\n• **Input styles (v1.4.9, Vanilla & NanoVG):** `input_style` (`style` / `shape`): `default`, `underline`, `pill`, and `flat`. Customize the focused border/accent with `focus_color #RRGGBB`."
     },
     example: `command /promo:
 	open screen "Промокод":
 		text "&eВведите промокод:" at 0 -30 anchor center
-		input "code" at 0 -10 size 150x20 placeholder "Например: VIP2026" max 24 tooltip "&7Введите код и нажмите Применить"
-		button "&aПрименить" at 0 22 size 110x20 run ApplyPromo(player) keep open
+		input "code" at 0 -10 size 150x20 input_style pill focus_color #38BDF8 design nanovg placeholder "Например: VIP2026" max 24 tooltip "&7Введите код и нажмите Применить"
+		button "&aПрименить" at 0 22 size 110x20 button_style pill color #22C55E design nanovg run ApplyPromo(player) keep open
 
 function ApplyPromo(p: player):
 	set {-code} to value of screen element "code" of p
@@ -4700,14 +4740,16 @@ function ApplyPromo(p: player):
   {
     id: "screen-slider", category: "screen",
     name: { ru: "Слайдер / ползунок (slider)", en: "Slider control (slider)" },
-    syntax: ["slider [\"<label>\"] id <id> at <x> <y> [size <WxH>] [anchor <A>] from <min> to <max> [value <V>] [step <S>] [color #hex] [tooltip \"...\"] [run ...]"],
+    syntax: [
+      "slider [\"<label>\"] id <id> at <x> <y> [size <WxH>] [anchor <A>] from <min> to <max> [value <V>] [step <S>] [color #hex] [slider_style default|pill|thin|neon|ticked] [knob_color #hex] [track_color #hex] [no_value] [tooltip \"...\"] [run ...]"
+    ],
     desc: {
-      ru: "Интерактивный ползунок с шагом `step` и диапазоном `from <min> to <max>`. При перетаскивании отправляет числовое значение на сервер, вызывает `on slider \"<id>\":` (в `%value%` — текущее число) и опциональный `run`.",
-      en: "Interactive range slider with `from <min> to <max>` and `step`. Dragging syncs the numeric value to the server, fires `on slider \"<id>\":` (`%value%`), and runs the optional `run` action."
+      ru: "Интерактивный ползунок с шагом `step` и диапазоном `from <min> to <max>`. При перетаскивании отправляет числовое значение на сервер, вызывает `on slider \"<id>\":` (в `%value%` — текущее число) и опциональный `run`.\n• **Стили и настройка ползунка (v1.4.9, Vanilla и NanoVG):** `slider_style` (`style` / `shape`): `default` (карточка), `pill` (капсульная шкала), `thin` (тонкая линия с круглым бегунком), `neon` (свечение линии и бегунка), `ticked` (шкала с делениями). Дополнительно задаются `knob_color #hex`, `track_color #hex` и флаг `no_value` (скрыть число справа от подписи).",
+      en: "Interactive range slider with `from <min> to <max>` and `step`. Dragging syncs the numeric value to the server, fires `on slider \"<id>\":` (`%value%`), and runs the optional `run` action.\n• **Slider styles & colors (v1.4.9, Vanilla & NanoVG):** `slider_style` (`style` / `shape`): `default`, `pill`, `thin`, `neon`, and `ticked`. Also supports `knob_color #hex`, `track_color #hex`, and `no_value` to hide the numeric suffix."
     },
     example: `command /settings:
 	open screen "Настройки":
-		slider "Громкость" id vol at 0 -16 size 160x20 from 0 to 100 value 75 step 5 color #3B82F6 tooltip "&7Перетащите ползунок"
+		slider "Громкость" id vol at 0 -16 size 160x20 from 0 to 100 value 75 step 5 slider_style neon color #38BDF8 knob_color #FFFFFF track_color #CC0F172A design nanovg tooltip "&7Перетащите ползунок"
 
 on slider "vol":
 	set {vol::%player%} to %value%
@@ -4717,14 +4759,17 @@ on slider "vol":
   {
     id: "screen-toggle", category: "screen",
     name: { ru: "Тумблер / чекбокс (toggle)", en: "Toggle / checkbox (toggle)" },
-    syntax: ["toggle|checkbox [\"<label>\"] id <id> at <x> <y> [size <WxH>] [anchor <A>] [value true|false] [checked] [color #hex] [tooltip \"...\"] [run ...]"],
+    syntax: [
+      "toggle|checkbox [\"<label>\"] id <id> at <x> <y> [size <WxH>] [anchor <A>] [value true|false] [checked] [color #hex] [toggle_style switch|checkbox|pill|led] [knob_color #hex] [off_color #hex] [tooltip \"...\"] [run ...]"
+    ],
     desc: {
-      ru: "Переключатель (тумблер) `true` / `false` на экране. При клике сразу меняет состояние без закрытия экрана, вызывает `on toggle \"<id>\":` (`%value%` = `true` или `false`) и сохраняет состояние в `value of screen element \"<id>\"`.",
-      en: "Boolean toggle switch (`true` / `false`) on a custom screen. Clicking toggles immediately without closing, fires `on toggle \"<id>\":` (`%value%`), and updates `value of screen element \"<id>\"`."
+      ru: "Переключатель (тумблер) `true` / `false` на экране. При клике сразу меняет состояние без закрытия экрана, вызывает `on toggle \"<id>\":` (`%value%` = `true` или `false`) и сохраняет состояние в `value of screen element \"<id>\"`.\n• **Стили и плавная анимация (v1.4.9, Vanilla и NanoVG):** `toggle_style` (`style` / `shape`): `switch` (плавно скользящий тумблер), `checkbox` (чекбокс с галочкой), `pill` (капсульная кнопка-чип), `led` (индикаторная лампа со свечением). Цвета настраиваются через `color` (включён), `off_color` (`track_color`, выключен) и `knob_color` (бегунок/галочка).",
+      en: "Boolean toggle switch (`true` / `false`) on a custom screen. Clicking toggles immediately without closing, fires `on toggle \"<id>\":` (`%value%`), and updates `value of screen element \"<id>\"`.\n• **Styles & smooth animation (v1.4.9, Vanilla & NanoVG):** `toggle_style` (`style` / `shape`): `switch` (smooth sliding switch), `checkbox`, `pill` (chip button), and `led` (glowing status dot). Customize colors with `color` (ON), `off_color` (`track_color`, OFF), and `knob_color`."
     },
     example: `command /prefs:
 	open screen "Параметры":
-		toggle "Показывать HUD" id show_hud at 0 -10 size 150x20 value true color #22C55E tooltip "&7Включить или скрыть интерфейс"
+		toggle "Показывать HUD" id show_hud at 0 -10 size 150x20 value true toggle_style switch color #22C55E off_color #475569 knob_color #FFFFFF design nanovg tooltip "&7Включить или скрыть интерфейс"
+		toggle "Тёмная тема" id dark_ui at 0 16 size 150x20 value false toggle_style checkbox color #38BDF8
 
 on toggle "show_hud":
 	if %value% is "true":
@@ -5340,8 +5385,8 @@ command /ready:
       "Studio (F3 + ~) -> GUI"
     ],
     desc: {
-      ru: "Встроенный визуальный WYSIWYG-редактор экранов прямо внутри Студии (`F3 + ~`):\n• Автоматически находит все блоки `open screen` и `create hud` в открытом `.sc` файле и разделяет их на отдельные экраны.\n• **Холст 1-в-1 с игрой (включая 3D-сущности и списки)**: перетаскивание мышью, ресайз за уголки, сетка/привязка, палитра элементов (`+ Box`, `+ Text`, `+ Button`, `+ Image`, `+ Player`, `+ Entity`, `+ List`, `+ Slot`, `+ Bar`, `+ Input`, `+ Slider`, `+ Toggle`), слои в стиле Photoshop и инспектор свойств.\n• **Инспектор 3D-рендеров и списков**: настройка скина (ник / URL / ресурс), автоподбора Alex/Steve, второго слоя, скорости/направления вращения, взгляда за курсором или в точку (с прицелом на холсте), а также визуальный конструктор строк списка (`+Row`, `+Sep`, `+Empty`, ширина/высота позиции, иконки, головы, бейджи, выравнивание, активность и тултипы).\n• **Раскрываемые текстовые поля (`⤢`)**, **`Ctrl+Z` / `Ctrl+Y`** и **совместное редактирование GUI (`liveEdit`)**.",
-      en: "Built-in WYSIWYG screen builder inside Studio (`F3 + ~`):\n• Automatically parses all `open screen` and `create hud` blocks in any `.sc` script into selectable screens.\n• **1:1 live canvas (including 3D Entities/Players & Rich Lists)**: drag-and-drop, corner resize, snap grid, element palette (`+ Box`, `+ Text`, `+ Button`, `+ Image`, `+ Player`, `+ Entity`, `+ List`, `+ Slot`, `+ Bar`, `+ Input`, `+ Slider`, `+ Toggle`), Photoshop-style layers, and property inspector.\n• **3D Render & List Row Inspector**: configure skin source (nick/URL/resource), Alex/Steve model, overlay, spin direction/speed, cursor/point look target (with canvas crosshair), plus an interactive list row builder (`+Row`, `+Sep`, `+Empty`, custom width/height, icons, heads, badges, alignment, active/disabled states, and tooltips).\n• **Expandable string fields (`⤢`)**, **`Ctrl+Z` / `Ctrl+Y`**, and **collaborative GUI editing (`liveEdit`)**."
+      ru: "Встроенный визуальный WYSIWYG-редактор экранов прямо внутри Студии (`F3 + ~`):\n• Автоматически находит все блоки `open screen` и `create hud` в открытом `.sc` файле и разделяет их на отдельные экраны.\n• **Холст 1-в-1 с игрой (включая 3D-сущности и списки)**: перетаскивание мышью, ресайз за уголки, сетка/привязка, палитра элементов (`+ Box`, `+ Text`, `+ Button`, `+ Image`, `+ Player`, `+ Entity`, `+ List`, `+ Slot`, `+ Bar`, `+ Input`, `+ Slider`, `+ Toggle`), слои в стиле Photoshop и инспектор свойств.\n• **Инспектор дизайна и эффектов (v1.4.9)**: для `bar` — выбор из 8 форм (`rect`, `pill`, `segmented`, `chevron`, `ring`, `radial`, `arc`, `framed`), `Segs`/`Thk`, 5 цветов (`Fill`/`Grad`/`Bg`/`Bord`/`Trail`), скругление и 6 эффектов (`Smooth`, `Trail`, `Shimmer`, `Stripes`, `Pulse<25%`, `Glow`); для `slider`, `toggle`, `input`, `button` и `slot` — выбор стиля, цвета бегунка/трека/фокуса и рамки (работают 1-в-1 в Vanilla и NanoVG). Ошибка одного элемента изолируется красной рамкой и больше не ломает открытие Studio.\n• **Инспектор 3D-рендеров и списков**: настройка скина (ник / URL / ресурс), автоподбора Alex/Steve, второго слоя, скорости/направления вращения, взгляда за курсором или в точку (с прицелом на холсте), а также визуальный конструктор строк списка (`+Row`, `+Sep`, `+Empty`, ширина/высота позиции, иконки, головы, бейджи, выравнивание, активность и тултипы).\n• **Раскрываемые текстовые поля (`⤢`)**, **`Ctrl+Z` / `Ctrl+Y`** и **совместное редактирование GUI (`liveEdit`)**.",
+      en: "Built-in WYSIWYG screen builder inside Studio (`F3 + ~`):\n• Automatically parses all `open screen` and `create hud` blocks in any `.sc` script into selectable screens.\n• **1:1 live canvas (including 3D Entities/Players & Rich Lists)**: drag-and-drop, corner resize, snap grid, element palette (`+ Box`, `+ Text`, `+ Button`, `+ Image`, `+ Player`, `+ Entity`, `+ List`, `+ Slot`, `+ Bar`, `+ Input`, `+ Slider`, `+ Toggle`), Photoshop-style layers, and property inspector.\n• **Expanded Design & Effects Inspector (v1.4.9)**: for `bar` — 8 shapes (`rect`, `pill`, `segmented`, `chevron`, `ring`, `radial`, `arc`, `framed`), `Segs`/`Thk`, 5 color swatches (`Fill`/`Grad`/`Bg`/`Bord`/`Trail`), corner radius, and 6 effects (`Smooth`, `Trail`, `Shimmer`, `Stripes`, `Pulse<25%`, `Glow`); for `slider`, `toggle`, `input`, `button`, and `slot` — visual style dropdowns plus knob/track/focus/box swatches matching Vanilla and NanoVG 1-to-1. Per-element render errors are isolated into an error frame so Studio always stays usable.\n• **3D Render & List Row Inspector**: configure skin source (nick/URL/resource), Alex/Steve model, overlay, spin direction/speed, cursor/point look target (with canvas crosshair), plus an interactive list row builder (`+Row`, `+Sep`, `+Empty`, custom width/height, icons, heads, badges, alignment, active/disabled states, and tooltips).\n• **Expandable string fields (`⤢`)**, **`Ctrl+Z` / `Ctrl+Y`**, and **collaborative GUI editing (`liveEdit`)**."
     },
     example: `# Любой блок open screen в .sc сразу открывается в визуальном GUI-редакторе Студии:
 command /menu:
@@ -9144,14 +9189,15 @@ on join:
       "    regen: 0",
       "    delay: 0",
       "attribute \"<id>\" of <entity>",
-      "attribute_max \"<id>\" of <entity>",
+      "attribute_max \"<id>\" of <entity>  |  max attribute \"<id>\" of <entity>",
+      "attribute_min \"<id>\" of <entity>  |  min attribute \"<id>\" of <entity>",
       "set attribute \"<id>\" of <entity> to <number>",
       "add attribute \"<id>\" of <entity> by <number>",
       "reset attribute \"<id>\" of <entity>"
     ],
     desc: {
-      ru: "Studio → Редактор → Атрибуты. Двигайте курсор по полосе, чтобы увидеть восстановление за первую минуту.\n• Для каждого ID хранится отдельное число у каждой подходящей сущности. Указывайте уникальный ID без кавычек в определении и в кавычках при обращении. Цели — игроки (players, по умолчанию), мобы (mobs) или все живые сущности (all). Для неподходящей цели чтение возвращает 0, запись пропускается.\n• По умолчанию number хранит число от 0 до 20. min должен быть меньше max. Начальное значение default по умолчанию равно max. Запись ограничена диапазоном. Для вычитания используйте add с отрицательным числом. reset возвращает default.\n• regen задаёт скорость в единицах за игровую секунду, delay — паузу в секундах после записи. Оба параметра неотрицательны и по умолчанию равны 0. Атрибут сам не меняет урон. В примере armor.sc это делает обработчик on damage of player.",
-      en: "Studio → Editor → Attributes. Move the pointer across the bar to preview recovery over the first minute.\n• Each eligible entity stores its own number per unique ID. Declare the ID without quotes and quote it when accessing it. Choose players (default), mobs or all living entities. Ineligible targets read as 0 and ignore writes.\n• The default number type ranges from 0 to 20. min must be below max. The initial value defaults to max. Writes are clamped. Use add with a negative number to subtract. reset restores the initial value.\n• regen is recovery per game second. delay is the pause in seconds after a write. Both are nonnegative and default to 0. Attributes do not affect damage automatically. The armor.sc example handles damage in on damage of player."
+      ru: "Studio → Редактор → Атрибуты. Двигайте курсор по полосе, чтобы увидеть восстановление за первую минуту.\n• Для каждого ID хранится отдельное число у каждой подходящей сущности. Указывайте уникальный ID без кавычек в определении и в кавычках (или без) при обращении. Цели — игроки (`players`, по умолчанию), мобы (`mobs`) или все живые сущности (`all`). Для неподходящей цели чтение возвращает 0, запись пропускается.\n• По умолчанию `number` хранит число от 0 до 20. `min` должен быть меньше `max`. Начальное значение `default` по умолчанию равно `max`. Запись ограничена диапазоном. Для вычитания используйте `add` с отрицательным числом. `reset` возвращает `default`.\n• `regen` задаёт скорость в единицах за игровую секунду, `delay` — паузу в секундах после записи. Оба параметра неотрицательны и по умолчанию равны 0. Атрибут сам не меняет урон. В примере `armor.sc` это делает обработчик `on damage of player`.\n• **Прямое использование в HUD `bar` (v1.4.9):** `attribute \"<id>\" of player` и `attribute_max \"<id>\" of player` (а также `max attribute \"<id>\" of player` и `attribute_min`) работают прямо в `value` и `max` полосы `bar` с автоматическим обновлением при изменении и регенерации. Если не указывать `max`, он автоматически берётся из `attribute_max`.",
+      en: "Studio → Editor → Attributes. Move the pointer across the bar to preview recovery over the first minute.\n• Each eligible entity stores its own number per unique ID. Declare the ID without quotes and quote (or write bare) when accessing it. Choose `players` (default), `mobs`, or `all` living entities. Ineligible targets read as 0 and ignore writes.\n• The default `number` type ranges from 0 to 20. `min` must be below `max`. The initial value defaults to `max`. Writes are clamped. Use `add` with a negative number to subtract. `reset` restores the initial value.\n• `regen` is recovery per game second. `delay` is the pause in seconds after a write. Both are nonnegative and default to 0. Attributes do not affect damage automatically. The `armor.sc` example handles damage in `on damage of player`.\n• **Direct HUD `bar` binding (v1.4.9):** `attribute \"<id>\" of player` and `attribute_max \"<id>\" of player` (plus `max attribute \"<id>\" of player` and `attribute_min`) work directly in `bar` `value` and `max` with automatic live HUD refresh on writes and regen. Omitting `max` automatically uses `attribute_max`."
     },
     example: `define attribute mana:
 	target: players
@@ -9162,7 +9208,9 @@ on join:
 
 on join:
 	set {_mana} to attribute "mana" of player
-	set {_cap} to attribute_max "mana" of player`,
+	set {_cap} to attribute_max "mana" of player
+	create hud "mana_hud" for player:
+		bar "mana" value attribute "mana" of player max attribute_max "mana" of player bar_style pill at 8 -28 size 120x10 anchor bottom_left color #38BDF8 color2 #6366F1 text "&b%value%/%max%" shadow smooth shimmer design nanovg`,
     since: "1.4.7", related: ["hud-bar", "studio-universal-editor"]
   },
   {

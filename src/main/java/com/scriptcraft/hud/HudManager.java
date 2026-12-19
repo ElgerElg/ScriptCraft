@@ -26,6 +26,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -63,6 +64,9 @@ public final class HudManager {
 
     /** Имя переменной -> элементы HUD, которые её показывают. Пусто для переменных вне HUD. */
     private static final Map<String, Set<Watch>> BY_VAR = new HashMap<>();
+    /** id кастомного атрибута (define attribute) -> элементы HUD, которые на него завязаны. */
+    private static final Map<String, Set<Watch>> BY_ATTR = new HashMap<>();
+    private static int attrRefreshTick = 0;
 
     /** Сервер, чтобы при записи переменной найти игрока и отправить ему пакет. */
     @Nullable
@@ -752,6 +756,17 @@ public final class HudManager {
 
     /** Периодическое сохранение постоянных вейпоинтов на диск (раз в 5 секунд при наличии изменений). */
     public static void tickWaypoints() {
+        if (!BY_ATTR.isEmpty() && server != null && (++attrRefreshTick % 4) == 0) {
+            var attrs = com.scriptcraft.script.ScriptLoader.getProgram().attributes();
+            for (Map.Entry<String, Set<Watch>> entry : List.copyOf(BY_ATTR.entrySet())) {
+                var def = attrs.get(entry.getKey());
+                if (def != null && Math.abs(def.regen()) > 1e-6) {
+                    for (Watch w : List.copyOf(entry.getValue())) {
+                        refresh(w);
+                    }
+                }
+            }
+        }
         if (!waypointsDirty) return;
         if (++waypointsSaveTicks >= 100) {
             waypointsSaveTicks = 0;
@@ -805,6 +820,17 @@ public final class HudManager {
 
     /** Сохранение постоянных (persistent) вейпоинтов на диск в scriptcraft/variables/waypoints.json. */
     public static void savePersistentWaypoints() {
+        if (!BY_ATTR.isEmpty() && server != null && (++attrRefreshTick % 4) == 0) {
+            var attrs = com.scriptcraft.script.ScriptLoader.getProgram().attributes();
+            for (Map.Entry<String, Set<Watch>> entry : List.copyOf(BY_ATTR.entrySet())) {
+                var def = attrs.get(entry.getKey());
+                if (def != null && Math.abs(def.regen()) > 1e-6) {
+                    for (Watch w : List.copyOf(entry.getValue())) {
+                        refresh(w);
+                    }
+                }
+            }
+        }
         if (!waypointsDirty) return;
         waypointsDirty = false;
         Path file = ModPaths.variables().resolve("waypoints.json");
@@ -930,10 +956,27 @@ public final class HudManager {
         HUDS.clear();
         PERSISTENT_WAYPOINTS.clear();
         BY_VAR.clear();
+        BY_ATTR.clear();
         PENDING.clear();
         waypointsDirty = false;
         waypointsSaveTicks = 0;
         server = null;
+    }
+
+    /** Обновляет HUD-полосы/тексты игрока, привязанные к кастомному атрибуту {@code attrId}. */
+    public static void onAttributeChange(UUID playerId, String attrId) {
+        if (playerId == null || attrId == null || attrId.isEmpty()) {
+            return;
+        }
+        Set<Watch> watches = BY_ATTR.get(attrId.toLowerCase(Locale.ROOT));
+        if (watches == null || watches.isEmpty()) {
+            return;
+        }
+        for (Watch w : List.copyOf(watches)) {
+            if (playerId.equals(w.player())) {
+                refresh(w);
+            }
+        }
     }
 
     private static void refresh(Watch watch) {
@@ -945,17 +988,21 @@ public final class HudManager {
             } else {
                 BY_VAR.values().forEach(set -> set.remove(watch));
                 BY_VAR.values().removeIf(Set::isEmpty);
+                BY_ATTR.values().forEach(set -> set.remove(watch));
+                BY_ATTR.values().removeIf(Set::isEmpty);
             }
             return;
         }
+        ServerPlayer online = server == null ? null : server.getPlayerList().getPlayer(watch.player());
         if (binding.text() != null) {
-            applyText(watch.player(), watch.elementId(), com.scriptcraft.script.runtime.ExecutionContext.fillVariables(binding.text()));
+            applyText(watch.player(), watch.elementId(),
+                    com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.text(), online, server));
         }
         if (binding.value() != null || binding.max() != null) {
             String value = binding.value() == null ? null
-                    : com.scriptcraft.script.runtime.ExecutionContext.fillVariables(binding.value());
+                    : com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.value(), online, server);
             String max = binding.max() == null ? null
-                    : com.scriptcraft.script.runtime.ExecutionContext.fillVariables(binding.max());
+                    : com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.max(), online, server);
             applyBar(watch.player(), watch.elementId(), value, max);
         }
     }
@@ -1007,10 +1054,16 @@ public final class HudManager {
             return;
         }
         hud.bindings.put(binding.id(), binding);
+        Watch watch = new Watch(uuid, binding.id());
         Set<String> names = new HashSet<>();
         binding.collectNames(names);
         for (String name : names) {
-            BY_VAR.computeIfAbsent(name, k -> new HashSet<>()).add(new Watch(uuid, binding.id()));
+            BY_VAR.computeIfAbsent(name, k -> new HashSet<>()).add(watch);
+        }
+        Set<String> attrs = new HashSet<>();
+        binding.collectAttributes(attrs);
+        for (String attr : attrs) {
+            BY_ATTR.computeIfAbsent(attr, k -> new HashSet<>()).add(watch);
         }
     }
 
@@ -1036,6 +1089,18 @@ public final class HudManager {
             set.remove(watch);
             if (set.isEmpty()) {
                 BY_VAR.remove(name);
+            }
+        }
+        Set<String> attrs = new HashSet<>();
+        binding.collectAttributes(attrs);
+        for (String attr : attrs) {
+            Set<Watch> set = BY_ATTR.get(attr);
+            if (set == null) {
+                continue;
+            }
+            set.remove(watch);
+            if (set.isEmpty()) {
+                BY_ATTR.remove(attr);
             }
         }
     }

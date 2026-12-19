@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.scriptcraft.ModPaths;
+import com.scriptcraft.ScriptCraft;
 import com.scriptcraft.lang.Messages;
 import com.scriptcraft.network.ModNetwork;
 import com.scriptcraft.network.ScriptDataPacket;
@@ -267,7 +268,11 @@ public class StudioScreen extends Screen {
 
     @Override
     public void onClose() {
-        StudioUniversalEditor.flushIfDirty(script());
+        try {
+            StudioUniversalEditor.flushIfDirty(script());
+        } catch (Throwable t) {
+            ScriptCraft.LOGGER.error("[ScriptCraft] Error flushing visual editor on close", t);
+        }
         syncExplorerPresence(0, 0, true);
         StudioAnimEditor.onLeaveTab();
         StudioAudioPlayer.stopAndRelease();
@@ -465,6 +470,7 @@ public class StudioScreen extends Screen {
 
         g.pose().pushPose();
         g.pose().translate(0, slideY, 0);
+        try {
 
         // Тень и NanoVG-корпус окна студии
         float winRad = StudioSession.maximized ? 0f : 7.0f;
@@ -499,8 +505,13 @@ public class StudioScreen extends Screen {
         } else if (StudioSession.JOURNAL.equals(StudioSession.active)) {
             renderJournal(g, bgMx, bgMy);
         } else if (StudioSession.ANIMATOR.equals(StudioSession.active)) {
-            StudioAnimEditor.render(g, this.font, px + 6, py + TITLE + MENU_H + 4,
-                    pw - 12, ph - TITLE - MENU_H - 10, bgMx, bgMy);
+            try {
+                StudioAnimEditor.render(g, this.font, px + 6, py + TITLE + MENU_H + 4,
+                        pw - 12, ph - TITLE - MENU_H - 10, bgMx, bgMy);
+            } catch (Throwable t) {
+                recoverFromViewCrash("Animator", t);
+                StudioSession.active = StudioSession.HOME;
+            }
         } else if (StudioSession.PROFILER.equals(StudioSession.active) && ClientUiSettings.showProfiler()) {
             renderProfiler(g, bgMx, bgMy);
         } else if (script() != null) {
@@ -574,13 +585,37 @@ public class StudioScreen extends Screen {
             renderSelCtxMenu(g, mouseX, localMy);
             endTopLayer(g);
         }
-        g.pose().popPose();
+        } catch (Throwable t) {
+            recoverFromViewCrash("Studio", t);
+            StudioSession.guiEditorMode = false;
+            if (!StudioSession.HOME.equals(StudioSession.active) && !StudioSession.JOURNAL.equals(StudioSession.active)) {
+                StudioSession.active = StudioSession.HOME;
+            }
+        } finally {
+            g.disableScissor();
+            ElementRenderer.setAlphaMultiplier(1f);
+            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            g.pose().popPose();
+        }
         if (tip != null) {
             beginTopLayer(g, 820f, true);
             drawTip(g);
             endTopLayer(g);
         }
         trackPresence();
+    }
+
+    private static void recoverFromViewCrash(String source, Throwable t) {
+        ScriptCraft.LOGGER.error("[ScriptCraft] Error in Studio {}", source, t);
+        StudioUniversalEditor.resetTransientUi();
+        ElementRenderer.setAlphaMultiplier(1f);
+        com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        String msg = t.getMessage() == null || t.getMessage().isBlank()
+                ? t.getClass().getSimpleName()
+                : (t.getClass().getSimpleName() + ": " + t.getMessage());
+        ClientToasts.push(("ru".equals(Messages.language())
+                ? "&cОшибка в " + source + " (переключено на безопасный режим): &f"
+                : "&cError in " + source + " (switched to safe mode): &f") + msg);
     }
 
     /** Курсор уходит на сервер, пока открыт скрипт (или редактор временно заглянул в Журнал/Главную, не закрыв вкладку). */
@@ -1554,7 +1589,7 @@ public class StudioScreen extends Screen {
                     return true;
                 });
                 reasonLines.add(sb.toString());
-                if (reasonLines.size() >= 3) break;
+                if (reasonLines.size() >= 6) break;
             }
         }
         int footerH = reasonLines.isEmpty() ? 4 : (reasonLines.size() * LINE_H + 8);
@@ -1877,13 +1912,33 @@ public class StudioScreen extends Screen {
                 g.drawString(this.font, trim(hint, cardW - 20), cx + 14, cy + 30, MUTED, false);
             }
         } else if (StudioVariablesEditor.isVisualActive(doc)) {
-            StudioVariablesEditor.render(g, this.font, doc, editorX, editorY, editorW, editorH, mx, my);
+            try {
+                StudioVariablesEditor.render(g, this.font, doc, editorX, editorY, editorW, editorH, mx, my);
+            } catch (Throwable t) {
+                recoverFromViewCrash("Variables Editor", t);
+                StudioSession.active = StudioSession.HOME;
+            }
         } else if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage && !doc.isAudio) {
-            StudioUniversalEditor.render(g, this.font, doc, editorX, editorY, editorW, editorH, this.width, this.height, mx, my);
+            try {
+                StudioUniversalEditor.render(g, this.font, doc, editorX, editorY, editorW, editorH, this.width, this.height, mx, my);
+            } catch (Throwable t) {
+                StudioSession.guiEditorMode = false;
+                recoverFromViewCrash("Visual Editor", t);
+            }
         } else if (doc.isAudio) {
-            StudioAudioPlayer.render(g, this.font, doc, editorX, editorY, editorW, editorH, mx, my);
+            try {
+                StudioAudioPlayer.render(g, this.font, doc, editorX, editorY, editorW, editorH, mx, my);
+            } catch (Throwable t) {
+                recoverFromViewCrash("Audio Player", t);
+                doc.isAudio = false;
+            }
         } else if (doc.geoPreviewMode && !doc.isImage) {
-            StudioGeoViewer.render(g, this.font, doc, editorX, editorY, editorW, editorH, mx, my);
+            try {
+                StudioGeoViewer.render(g, this.font, doc, editorX, editorY, editorW, editorH, mx, my);
+            } catch (Throwable t) {
+                doc.geoPreviewMode = false;
+                recoverFromViewCrash("3D Model Viewer", t);
+            }
         } else if (doc.isImage && doc.imageId != null) {
             boolean canPreview3D = doc.imageW >= 64
                     && (doc.imageW == doc.imageH || doc.imageW == doc.imageH * 2
@@ -4952,7 +5007,12 @@ public class StudioScreen extends Screen {
                     if (StudioSession.guiEditorMode) {
                         explorerFocused = false;
                         panelFocus = 0;
-                        StudioUniversalEditor.reloadFromDocument(d);
+                        try {
+                            StudioUniversalEditor.reloadFromDocument(d);
+                        } catch (Throwable t) {
+                            StudioSession.guiEditorMode = false;
+                            recoverFromViewCrash("Visual Editor", t);
+                        }
                     }
                 }
                 return true;
@@ -5312,7 +5372,12 @@ public class StudioScreen extends Screen {
             if (StudioSession.guiEditorMode && !doc.genericFile && !doc.isImage) {
                 explorerFocused = false;
                 panelFocus = 0;
-                StudioUniversalEditor.mouseClicked(this.font, doc, mx, my, button);
+                try {
+                    StudioUniversalEditor.mouseClicked(this.font, doc, mx, my, button);
+                } catch (Throwable t) {
+                    StudioSession.guiEditorMode = false;
+                    recoverFromViewCrash("Visual Editor", t);
+                }
                 return true;
             }
             panelFocus = 0;
@@ -5466,7 +5531,13 @@ public class StudioScreen extends Screen {
             }
         }
         if (StudioSession.guiEditorMode && script() != null && !script().genericFile && !script().isImage && !settings) {
-            if (StudioUniversalEditor.mouseDragged(this.font, mx, my, button)) {
+            try {
+                if (StudioUniversalEditor.mouseDragged(this.font, mx, my, button)) {
+                    return true;
+                }
+            } catch (Throwable t) {
+                StudioSession.guiEditorMode = false;
+                recoverFromViewCrash("Visual Editor", t);
                 return true;
             }
         }
@@ -5737,7 +5808,12 @@ public class StudioScreen extends Screen {
         StudioAudioPlayer.mouseReleased();
         StudioGeoViewer.mouseReleased();
         StudioVariablesEditor.mouseReleased();
-        StudioUniversalEditor.mouseReleased(script());
+        try {
+            StudioUniversalEditor.mouseReleased(script());
+        } catch (Throwable t) {
+            StudioSession.guiEditorMode = false;
+            recoverFromViewCrash("Visual Editor", t);
+        }
         drag = Drag.NONE;
         slider = 0;
         return true;
@@ -5787,7 +5863,13 @@ public class StudioScreen extends Screen {
             }
         }
         if (StudioSession.guiEditorMode && script() != null && !script().genericFile && !script().isImage && !settings) {
-            if (StudioUniversalEditor.mouseScrolled((int) mouseX, (int) mouseY, delta)) {
+            try {
+                if (StudioUniversalEditor.mouseScrolled((int) mouseX, (int) mouseY, delta)) {
+                    return true;
+                }
+            } catch (Throwable t) {
+                StudioSession.guiEditorMode = false;
+                recoverFromViewCrash("Visual Editor", t);
                 return true;
             }
         }
@@ -6096,7 +6178,12 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (StudioSession.guiEditorMode && !doc.genericFile) {
-            StudioUniversalEditor.keyPressed(doc, key);
+            try {
+                StudioUniversalEditor.keyPressed(doc, key);
+            } catch (Throwable t) {
+                StudioSession.guiEditorMode = false;
+                recoverFromViewCrash("Visual Editor", t);
+            }
             return true;
         }
         if (acMatch != null && !acMatch.items().isEmpty()) {
@@ -6371,7 +6458,13 @@ public class StudioScreen extends Screen {
             }
         }
         if (StudioSession.guiEditorMode && doc != null && !doc.genericFile && !doc.isImage && !settings) {
-            if (StudioUniversalEditor.charTyped(ch)) {
+            try {
+                if (StudioUniversalEditor.charTyped(ch)) {
+                    return true;
+                }
+            } catch (Throwable t) {
+                StudioSession.guiEditorMode = false;
+                recoverFromViewCrash("Visual Editor", t);
                 return true;
             }
         }
@@ -6462,7 +6555,12 @@ public class StudioScreen extends Screen {
         }
         cachedScrDocName = doc.name;
         cachedScrStamp = doc.editStamp;
-        cachedScrCountVal = StudioUniversalEditor.countFeaturesIn(doc);
+        try {
+            cachedScrCountVal = StudioUniversalEditor.countFeaturesIn(doc);
+        } catch (Throwable t) {
+            ScriptCraft.LOGGER.warn("[ScriptCraft] Failed to count features in {}: {}", doc.name, t.toString());
+            cachedScrCountVal = 0;
+        }
         return cachedScrCountVal;
     }
 
@@ -7987,7 +8085,11 @@ public class StudioScreen extends Screen {
                     }
                 } else if (index == 4 && script() != null && !script().genericFile && !script().isImage) {
                     if (StudioSession.guiEditorMode) {
-                        StudioUniversalEditor.flushIfDirty(script());
+                        try {
+            StudioUniversalEditor.flushIfDirty(script());
+        } catch (Throwable t) {
+            ScriptCraft.LOGGER.error("[ScriptCraft] Error flushing visual editor on close", t);
+        }
                     }
                     StudioSession.guiEditorMode = !StudioSession.guiEditorMode;
                     if (StudioSession.guiEditorMode) {

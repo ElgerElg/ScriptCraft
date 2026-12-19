@@ -385,26 +385,25 @@ public class ScriptScreen extends Screen {
                 byte btnVa = ScreenMeta.vAlign(button);
                 int btnWrap = ScreenMeta.wrapWidth(button);
                 String btnTextAnim = ScreenMeta.textAnim(button);
+                String btnShape = ScreenMeta.buttonStyle(button);
                 boolean customBtnText = !btnFont.isEmpty() || btnHa != ScreenMeta.ALIGN_AUTO
                         || btnVa != ScreenMeta.VALIGN_AUTO || btnWrap > 0 || !btnTextAnim.isEmpty();
                 Button widget;
-                if (btnStyle != null || btnNano || customBtnText) {
+                if (btnStyle != null || btnNano || !btnShape.isEmpty() || customBtnText) {
                     int txtCol = (l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFFFFFFFF : (0xFF000000 | (l.color() & 0x00FFFFFF));
                     Component vanillaComp = !btnTextAnim.isEmpty() ? Component.empty() : Component.literal(button.label());
                     widget = new Button(x, y, w, h, vanillaComp, b -> onButton(button), s -> s.get()) {
                         @Override
                         protected void renderWidget(GuiGraphics g, int mx, int my, float pt) {
-                            if (btnNano) {
-                                NanoVgEngine.drawNanoButton(g, getX(), getY(), getWidth(), getHeight(), l.color(), btnStyle, isHoveredOrFocused(), !active);
-                            } else if (btnStyle != null) {
-                                ElementRenderer.renderBoxStyle(g, btnStyle, getX(), getY(), getWidth(), getHeight(), 0xFF3B4252, isHoveredOrFocused());
+                            if (btnNano || btnStyle != null || !btnShape.isEmpty()) {
+                                ElementRenderer.renderButtonFrame(g, button, getX(), getY(), getWidth(), getHeight(), isHoveredOrFocused(), !active);
                             } else {
                                 super.renderWidget(g, mx, my, pt);
                                 if (btnTextAnim.isEmpty()) {
                                     return;
                                 }
                             }
-                            int col = active ? ((btnNano && l.color() != 0 && l.color() != 0xFFFFFFFF && btnStyle == null) ? 0xFFFFFFFF : txtCol) : 0xFFA0A0A0;
+                            int col = active ? ((btnNano && l.color() != 0 && l.color() != 0xFFFFFFFF && btnStyle == null && btnShape.isEmpty()) ? 0xFFFFFFFF : txtCol) : 0xFFA0A0A0;
                             byte ha = btnHa == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : btnHa;
                             byte va = btnVa == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : btnVa;
                             if (!btnTextAnim.isEmpty()) {
@@ -436,7 +435,7 @@ public class ScriptScreen extends Screen {
                 int y = full ? 0 : l.anchor().resolveY(this.virtualH, h, l.y());
                 String id = ScreenMeta.elementId(in);
                 EditBox box = new EditBox(this.font, x, y, w, h, Component.literal(in.placeholder()));
-                if (ScreenMeta.boxStyle(in) != null || ScreenMeta.isNanoVg(in)) {
+                if (ScreenMeta.boxStyle(in) != null || ScreenMeta.isNanoVg(in) || !ScreenMeta.inputStyle(in).isEmpty() || ScreenMeta.focusColor(in) != 0) {
                     box.setBordered(false);
                 }
                 box.setMaxLength(Math.max(1, Math.min(1024, in.maxLength())));
@@ -634,6 +633,8 @@ public class ScriptScreen extends Screen {
                     }
                     ScreenMeta.BoxStyle inStyle = ScreenMeta.boxStyle(element);
                     boolean inNano = ScreenMeta.isNanoVg(element);
+                    String inShape = ScreenMeta.inputStyle(element);
+                    int inFocusCol = ScreenMeta.focusColor(element);
                     String inFont = ScreenMeta.fontName(element);
                     int effFontSize = ScreenMeta.fontSize(element);
                     byte inHa = ScreenMeta.hAlign(element);
@@ -641,11 +642,8 @@ public class ScriptScreen extends Screen {
                     boolean customInputRender = !inFont.isEmpty() || (effFontSize > 0 && effFontSize != 10)
                             || inHa != ScreenMeta.ALIGN_AUTO || inVa != ScreenMeta.VALIGN_AUTO;
 
-                    if (inNano) {
-                        NanoVgEngine.drawNanoInput(graphics, box.getX() - 2, box.getY() - 3, box.getWidth() + 4, box.getHeight() + 4,
-                                element.layout().color(), inStyle, box.isFocused());
-                    } else if (inStyle != null) {
-                        ElementRenderer.renderBoxStyle(graphics, inStyle, box.getX() - 2, box.getY() - 4, box.getWidth() + 4, box.getHeight() + 4, 0xCC111827, box.isFocused());
+                    if (inNano || inStyle != null || !inShape.isEmpty() || inFocusCol != 0) {
+                        ElementRenderer.renderInputFrame(graphics, element, box.getX() - 2, box.getY() - 3, box.getWidth() + 4, box.getHeight() + 4, box.isFocused());
                     } else if (customInputRender) {
                         graphics.fill(box.getX() - 1, box.getY() - 1, box.getX() + box.getWidth() + 1, box.getY() + box.getHeight() + 1,
                                 box.isFocused() ? 0xFFFFFFFF : 0xFFA0A0A0);
@@ -786,7 +784,7 @@ public class ScriptScreen extends Screen {
             graphics.pose().translate(0f, 0f, z + 50f);
             List<Component> lines = new ArrayList<>();
             for (String raw : hoveredTooltip.replace("%nl%", "\n").replace("%newline%", "\n").replace("\\n", "\n").split("\n")) {
-                lines.add(Component.literal(raw.replace('&', '\u00a7')));
+                lines.add(com.scriptcraft.util.TextFormat.format(raw));
             }
             graphics.renderComponentTooltip(this.font, lines, rawMouseX, rawMouseY);
             graphics.pose().popPose();
@@ -807,52 +805,8 @@ public class ScriptScreen extends Screen {
         int y = full ? 0 : l.anchor().resolveY(this.virtualH, h, l.y());
         String id = ScreenMeta.elementId(sl);
         double val = !id.isEmpty() && sliderValues.containsKey(id) ? sliderValues.get(id) : sl.value();
-        double range = sl.max() - sl.min();
-        double norm = range > 0 ? Math.max(0.0, Math.min(1.0, (val - sl.min()) / range)) : 0.0;
         boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
-        int accent = (l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFF3B82F6 : l.color();
-
-        ScreenMeta.BoxStyle slStyle = ScreenMeta.boxStyle(sl);
-        boolean nanoSl = ScreenMeta.isNanoVg(sl);
-        if (nanoSl) {
-            NanoVgEngine.drawNanoSlider(g, x, y, w, h, norm, accent, slStyle, hover || draggingSlider == sl);
-        } else if (slStyle != null) {
-            ElementRenderer.renderBoxStyle(g, slStyle, x, y, w, h, 0xCC1E1E24, hover);
-            int fillW = (int) Math.round((w - 2) * norm);
-            if (fillW > 0) {
-                g.fill(x + 1, y + 1, x + 1 + fillW, y + h - 1, (accent & 0x00FFFFFF) | 0x99000000);
-            }
-            int knobX = x + 1 + (int) Math.round((w - 8) * norm);
-            g.fill(knobX, y + 1, knobX + 6, y + h - 1, hover || draggingSlider == sl ? 0xFFFFFFFF : 0xFFE2E8F0);
-        } else {
-            g.fill(x, y, x + w, y + h, 0xCC1E1E24);
-            g.fill(x, y, x + w, y + 1, hover ? 0xFF60A5FA : 0xFF45475A);
-            g.fill(x, y + h - 1, x + w, y + h, hover ? 0xFF60A5FA : 0xFF45475A);
-            g.fill(x, y, x + 1, y + h, hover ? 0xFF60A5FA : 0xFF45475A);
-            g.fill(x + w - 1, y, x + w, y + h, hover ? 0xFF60A5FA : 0xFF45475A);
-            int fillW = (int) Math.round((w - 2) * norm);
-            if (fillW > 0) {
-                g.fill(x + 1, y + 1, x + 1 + fillW, y + h - 1, (accent & 0x00FFFFFF) | 0x99000000);
-            }
-            int knobX = x + 1 + (int) Math.round((w - 8) * norm);
-            g.fill(knobX, y + 1, knobX + 6, y + h - 1, hover || draggingSlider == sl ? 0xFFFFFFFF : 0xFFE2E8F0);
-        }
-
-        String numText = formatSliderNum(val);
-        String txt = sl.label().isEmpty() ? numText : (sl.label() + ": " + numText);
-        byte ha = ScreenMeta.hAlign(sl) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : ScreenMeta.hAlign(sl);
-        byte va = ScreenMeta.vAlign(sl) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(sl);
-        int textH = nanoSl && h > 14 ? Math.max(8, h - 6) : h;
-        String slTAnim = ScreenMeta.textAnim(sl);
-        if (!slTAnim.isEmpty()) {
-            UiAnimEngine.drawAnimatedAlignedText(g, this.font, ScreenMeta.fontName(sl), ScreenMeta.fontSize(sl), txt,
-                    x + 4, y, Math.max(4, w - 8), textH, ha, va, ScreenMeta.wrapWidth(sl), 0xFFFFFFFF, true,
-                    "sl:" + ScreenMeta.elementId(sl) + ":" + l.x() + ":" + l.y(), slTAnim,
-                    ScreenMeta.textAnimSpeed(sl), ScreenMeta.textAnimLoop(sl), ScreenMeta.animAmp(sl));
-        } else {
-            NanoVgEngine.drawAlignedText(g, this.font, ScreenMeta.fontName(sl), ScreenMeta.fontSize(sl), txt, x + 4, y, Math.max(4, w - 8), textH,
-                    ha, va, ScreenMeta.wrapWidth(sl), 0xFFFFFFFF, true);
-        }
+        ElementRenderer.renderSliderWidget(g, this.font, sl, x, y, w, h, val, hover, draggingSlider == sl);
     }
 
     private void renderToggle(GuiGraphics g, ToggleElement tg, int mouseX, int mouseY) {
@@ -865,49 +819,7 @@ public class ScriptScreen extends Screen {
         String id = ScreenMeta.elementId(tg);
         boolean on = !id.isEmpty() && toggleValues.containsKey(id) ? toggleValues.get(id) : tg.value();
         boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
-        int onColor = (l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFF22C55E : l.color();
-
-        ScreenMeta.BoxStyle tgStyle = ScreenMeta.boxStyle(tg);
-        boolean nanoTg = ScreenMeta.isNanoVg(tg);
-        if (nanoTg) {
-            NanoVgEngine.drawNanoToggleCard(g, x, y, w, h, on, onColor, tgStyle, hover);
-        } else if (tgStyle != null) {
-            ElementRenderer.renderBoxStyle(g, tgStyle, x, y, w, h, 0xB0181920, hover);
-        } else {
-            g.fill(x, y, x + w, y + h, hover ? 0xCC2A2B36 : 0xB0181920);
-            g.fill(x, y, x + w, y + 1, 0xFF45475A);
-            g.fill(x, y + h - 1, x + w, y + h, 0xFF45475A);
-            g.fill(x, y, x + 1, y + h, 0xFF45475A);
-            g.fill(x + w - 1, y, x + w, y + h, 0xFF45475A);
-        }
-
-        int swW = 24;
-        int swX = x + 5;
-        if (nanoTg) {
-            NanoVgEngine.drawNanoToggle(g, swX, y, h, on, onColor, hover);
-        } else {
-            int swH = Math.min(12, h - 4);
-            int swY = y + (h - swH) / 2;
-            g.fill(swX, swY, swX + swW, swY + swH, on ? onColor : 0xFF52525B);
-            int knob = swH - 2;
-            int kx = on ? (swX + swW - knob - 1) : (swX + 1);
-            g.fill(kx, swY + 1, kx + knob, swY + 1 + knob, 0xFFFFFFFF);
-        }
-
-        String label = tg.label().isEmpty() ? (on ? "ON" : "OFF") : tg.label();
-        byte ha = ScreenMeta.hAlign(tg) == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_LEFT : ScreenMeta.hAlign(tg);
-        byte va = ScreenMeta.vAlign(tg) == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : ScreenMeta.vAlign(tg);
-        int tx = swX + swW + 6;
-        String tgTAnim = ScreenMeta.textAnim(tg);
-        if (!tgTAnim.isEmpty()) {
-            UiAnimEngine.drawAnimatedAlignedText(g, this.font, ScreenMeta.fontName(tg), ScreenMeta.fontSize(tg), label,
-                    tx, y, Math.max(8, x + w - tx - 4), h, ha, va, ScreenMeta.wrapWidth(tg), on ? 0xFFFFFFFF : 0xFFB4B4C2, true,
-                    "tg:" + ScreenMeta.elementId(tg) + ":" + l.x() + ":" + l.y(), tgTAnim,
-                    ScreenMeta.textAnimSpeed(tg), ScreenMeta.textAnimLoop(tg), ScreenMeta.animAmp(tg));
-        } else {
-            NanoVgEngine.drawAlignedText(g, this.font, ScreenMeta.fontName(tg), ScreenMeta.fontSize(tg), label, tx, y, Math.max(8, x + w - tx - 4), h,
-                    ha, va, ScreenMeta.wrapWidth(tg), on ? 0xFFFFFFFF : 0xFFB4B4C2, true);
-        }
+        ElementRenderer.renderToggleWidget(g, this.font, tg, x, y, w, h, on, hover);
     }
 
     private static String formatSliderNum(double v) {

@@ -7,18 +7,21 @@ import com.scriptcraft.screen.TextElement;
 import com.scriptcraft.script.runtime.ExecutionContext;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Какие поля элемента HUD следят за переменными.
+ * Какие поля элемента HUD следят за переменными или кастомными атрибутами.
  * В строке уже подставлены плейсхолдеры игрока ({coins::%player%} -> {coins::Steve}),
- * а сами {переменные} ещё на месте: их подставляют заново, когда переменную записывают.
- * null — это поле не следит (число, источник health/food или текст без переменных).
+ * а сами {переменные} и выражения с attribute ещё на месте: при изменении они пересчитываются.
+ * null — это поле не следит (число, клиентский источник health/food или статический текст).
  */
 public record HudBinding(String id, @Nullable String text, @Nullable String value, @Nullable String max) {
     private static final Pattern VARIABLE = Pattern.compile("%\\{([^{}]+)}%|\\{([^{}]+)}");
+    private static final Pattern ATTR_REF = Pattern.compile(
+            "(?i)\\battribute(?:_(?:max|min)|-(?:max|min))?\\s+(?:\"([^\"]+)\"|([a-z0-9_.:-]+))");
 
     public boolean isEmpty() {
         return text == null && value == null && max == null;
@@ -31,7 +34,14 @@ public record HudBinding(String id, @Nullable String text, @Nullable String valu
         collect(max, out);
     }
 
-    /** Шаблон из сырого элемента. Без фигурных скобок после подстановки плейсхолдеров — null. */
+    /** ID кастомных атрибутов (define attribute), от которых зависит элемент. */
+    public void collectAttributes(Set<String> out) {
+        collectAttr(text, out);
+        collectAttr(value, out);
+        collectAttr(max, out);
+    }
+
+    /** Шаблон из сырого элемента. Без переменных/атрибутов — null. */
     public static HudBinding capture(HudEntry raw, ExecutionContext ctx) {
         ScreenElement element = raw.element();
         if (element instanceof TextElement t) {
@@ -48,6 +58,20 @@ public record HudBinding(String id, @Nullable String text, @Nullable String valu
 
     @Nullable
     private static String live(String raw, ExecutionContext ctx, boolean bar) {
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
+        if (bar && raw.startsWith(BarElement.EXPR_PREFIX)) {
+            String exprBody = raw.substring(1);
+            boolean hasVar = exprBody.contains("{");
+            boolean hasAttr = ATTR_REF.matcher(exprBody).find();
+            if (!hasVar && !hasAttr) {
+                return null;
+            }
+            // Подставляем плейсхолдеры внутри имён переменных ({mana::%player%} -> {mana::Steve}), сохраняя остальное выражение.
+            String expanded = hasVar ? expandVarsInExpr(exprBody, ctx) : exprBody;
+            return BarElement.EXPR_PREFIX + expanded;
+        }
         if (!raw.contains("{")) {
             return null;
         }
@@ -58,6 +82,17 @@ public record HudBinding(String id, @Nullable String text, @Nullable String valu
         return bar && expanded.contains("{") ? expanded : null;
     }
 
+    private static String expandVarsInExpr(String expr, ExecutionContext ctx) {
+        Matcher m = Pattern.compile("\\{([^{}]+)}").matcher(expr);
+        StringBuffer sb = new StringBuffer(expr.length());
+        while (m.find()) {
+            String varName = ctx.variableName(m.group(1));
+            m.appendReplacement(sb, Matcher.quoteReplacement("{" + varName + "}"));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
     private static void collect(@Nullable String template, Set<String> out) {
         if (template == null) {
             return;
@@ -66,6 +101,19 @@ public record HudBinding(String id, @Nullable String text, @Nullable String valu
         while (m.find()) {
             String name = m.group(1) != null ? m.group(1) : m.group(2);
             out.add(name.strip());
+        }
+    }
+
+    private static void collectAttr(@Nullable String template, Set<String> out) {
+        if (template == null) {
+            return;
+        }
+        Matcher m = ATTR_REF.matcher(template);
+        while (m.find()) {
+            String id = m.group(1) != null ? m.group(1) : m.group(2);
+            if (id != null && !id.isBlank()) {
+                out.add(id.strip().toLowerCase(Locale.ROOT));
+            }
         }
     }
 }

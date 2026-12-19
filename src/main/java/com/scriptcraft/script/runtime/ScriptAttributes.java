@@ -35,6 +35,9 @@ public final class ScriptAttributes {
         state.putDouble("value", def.clamp(value));
         state.putLong("tick", entity.level().getGameTime());
         entity.getPersistentData().put("scriptcraft:attr/" + def.id(), state);
+        if (entity instanceof net.minecraft.server.level.ServerPlayer sp) {
+            com.scriptcraft.hud.HudManager.onAttributeChange(sp.getUUID(), def.id());
+        }
     }
 
     private static AttributeDefinition require(String id) {
@@ -49,6 +52,15 @@ public final class ScriptAttributes {
             Entity entity = target.first(ctx);
             if (!applies(def, entity)) return 0.0;
             return maximum ? def.max() : read(def, entity);
+        }
+    }
+
+    public record ReadMin(String id, EntityTarget target) implements Expression {
+        public Object evaluate(ExecutionContext ctx) {
+            var def = require(id);
+            Entity entity = target.first(ctx);
+            if (!applies(def, entity)) return 0.0;
+            return def.min();
         }
     }
 

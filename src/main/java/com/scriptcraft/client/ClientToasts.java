@@ -1,8 +1,11 @@
 package com.scriptcraft.client;
 
+import com.scriptcraft.util.TextFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.client.gui.overlay.ForgeGui;
@@ -36,6 +39,11 @@ public final class ClientToasts {
         StudioSession.remember(text);
     }
 
+    /** Преобразует все цветовые теги (&, §, &#RRGGBB, <#RRGGBB>, <rgb(...)>) в цветной Component. */
+    public static Component formatToast(String text) {
+        return TextFormat.format(text == null ? "" : text);
+    }
+
     public static void clear() {
         QUEUE.clear();
         VISIBLE.clear();
@@ -67,9 +75,13 @@ public final class ClientToasts {
         };
         for (int i = 0; i < VISIBLE.size(); i++) {
             Toast toast = VISIBLE.get(i);
-            List<String> lines = wrap(font, toast.text, 240);
+            Component comp = toast.component;
+            List<FormattedCharSequence> lines = font.split(comp, 240);
+            if (lines.isEmpty()) {
+                lines = List.of(FormattedCharSequence.EMPTY);
+            }
             int textW = 0;
-            for (String line : lines) {
+            for (FormattedCharSequence line : lines) {
                 textW = Math.max(textW, font.width(line));
             }
             int boxW = textW + 12;
@@ -83,41 +95,24 @@ public final class ClientToasts {
             float alpha = fade(now, toast.until);
             int bg = withAlpha(0x141820, alpha * 0.92f);
             int edge = withAlpha(0xC4A15A, alpha);
+            int textAlphaInt = Math.max(0, Math.min(255, Math.round(alpha * 255f)));
             g.pose().pushPose();
             g.pose().translate(drawX, drawY, 0);
             g.pose().scale(scale, scale, 1f);
             g.fill(0, 0, boxW, boxH, bg);
             g.fill(0, 0, 2, boxH, edge);
-            for (int n = 0; n < lines.size(); n++) {
-                g.drawString(font, lines.get(n), 6, 4 + n * 10, withAlpha(0xFFFFFF, alpha), false);
+            // Minecraft Font интерпретирует alpha <= 3 как 255 — при почти нулевой прозрачности текст не рисуем.
+            if (textAlphaInt >= 4) {
+                int txtCol = (textAlphaInt << 24) | 0xFFFFFF;
+                for (int n = 0; n < lines.size(); n++) {
+                    g.drawString(font, lines.get(n), 6, 4 + n * 10, txtCol, false);
+                }
             }
             float left = toast.until == toast.born ? 0f : Math.max(0f, (toast.until - now) / (float) (toast.until - toast.born));
             int bar = Math.max(0, Math.round(boxW * left));
             g.fill(0, boxH - 2, bar, boxH, withAlpha(0x8E97A8, alpha));
             g.pose().popPose();
         }
-    }
-
-    private static List<String> wrap(Font font, String text, int max) {
-        List<String> lines = new ArrayList<>();
-        String rest = text;
-        while (!rest.isEmpty()) {
-            if (font.width(rest) <= max) {
-                lines.add(rest);
-                break;
-            }
-            String part = font.plainSubstrByWidth(rest, max);
-            if (part.isEmpty()) {
-                part = rest.substring(0, 1);
-            }
-            int breakAt = part.lastIndexOf(' ');
-            if (breakAt > 8) {
-                part = part.substring(0, breakAt);
-            }
-            lines.add(part);
-            rest = rest.substring(part.length()).stripLeading();
-        }
-        return lines.isEmpty() ? List.of("") : lines;
     }
 
     private static float fade(long now, long until) {
@@ -135,10 +130,12 @@ public final class ClientToasts {
 
     private static final class Toast {
         final String text;
+        final Component component;
         long until;
 
         Toast(String text, long born, long until) {
             this.text = text;
+            this.component = formatToast(text);
             this.born = born;
             this.until = until;
         }

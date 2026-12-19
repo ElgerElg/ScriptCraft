@@ -50,7 +50,11 @@ public final class Tokenizer {
                     i++;
                 }
                 if (!closed) {
-                    throw new ParseException("незакрытая кавычка");
+                    int from = Math.max(0, line.lastIndexOf('"', Math.max(0, i - 1)));
+                    String frag = line.substring(from, Math.min(line.length(), from + 36));
+                    throw new ParseException(
+                            "unclosed quote '\"' — add a closing quote (near: " + frag + ")",
+                            "незакрытая кавычка '\"' — добавьте закрывающую кавычку в конце текста (около: " + frag + ")");
                 }
                 tokens.add(new Token(str.toString(), true));
                 continue;
@@ -59,7 +63,10 @@ public final class Tokenizer {
                 // id{nbt} — один токен, кавычки и запятые внутри не режут строку.
                 int end = scanCompound(line, i);
                 if (end < 0) {
-                    throw new ParseException("незакрытая фигурная скобка '{'");
+                    String frag = line.substring(i, Math.min(line.length(), i + 36));
+                    throw new ParseException(
+                            "unclosed brace '{' in NBT — add a matching '}' (near: " + frag + ")",
+                            "незакрытая фигурная скобка '{' в NBT — добавьте закрывающую '}' (около: " + frag + ")");
                 }
                 cur.append(line, i, end);
                 i = end;
@@ -68,7 +75,10 @@ public final class Tokenizer {
             if (c == '{' && cur.isEmpty()) {
                 int end = scanCompound(line, i);
                 if (end < 0) {
-                    throw new ParseException("незакрытая фигурная скобка '{'");
+                    String frag = line.substring(i, Math.min(line.length(), i + 36));
+                    throw new ParseException(
+                            "unclosed brace '{' in variable — add a matching '}' (near: " + frag + ")",
+                            "незакрытая фигурная скобка '{' у переменной — добавьте закрывающую '}' (около: " + frag + ")");
                 }
                 tokens.add(new Token(line.substring(i, end), false));
                 i = end;
@@ -98,7 +108,9 @@ public final class Tokenizer {
                     }
                 }
                 if (j >= line.length()) {
-                    throw new ParseException("незакрытая скобка '[' в селекторе " + cur);
+                    throw new ParseException(
+                            "unclosed bracket '[' in selector " + cur + " — close arguments with ']'",
+                            "незакрытая скобка '[' в селекторе " + cur + " — закройте аргументы скобкой ']'");
                 }
                 cur.append(line, i, j + 1);
                 i = j + 1;

@@ -675,6 +675,160 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return "1".equals(tagValue(e, "btr"));
     }
 
+    public static String barStyle(ScreenElement e) {
+        String v = tagValue(e, "bst=");
+        return v == null ? "" : v;
+    }
+
+    public static int barSegments(ScreenElement e) {
+        String v = tagValue(e, "bseg=");
+        if (v == null || v.isEmpty()) return 10;
+        return Math.max(2, Math.min(32, parseIntSafe(v, 10)));
+    }
+
+    public static int barThickness(ScreenElement e) {
+        String v = tagValue(e, "bth=");
+        if (v == null || v.isEmpty()) return 0;
+        return Math.max(0, Math.min(64, parseIntSafe(v, 0)));
+    }
+
+    public static int barColor2(ScreenElement e) {
+        return parseHex(tagValue(e, "bc2="), 0);
+    }
+
+    public static int barBorder(ScreenElement e) {
+        return parseHex(tagValue(e, "bbrd="), 0);
+    }
+
+    public static int barBorderWidth(ScreenElement e) {
+        String v = tagValue(e, "bbw=");
+        if (v == null || v.isEmpty()) return 1;
+        return Math.max(0, Math.min(8, parseIntSafe(v, 1)));
+    }
+
+    public static int barRadius(ScreenElement e) {
+        String v = tagValue(e, "brad=");
+        if (v == null || v.isEmpty()) return -1;
+        return Math.max(0, Math.min(32, parseIntSafe(v, -1)));
+    }
+
+    public static int barTrailColor(ScreenElement e) {
+        return parseHex(tagValue(e, "btrc="), 0);
+    }
+
+    public static boolean barShimmer(ScreenElement e) {
+        return "1".equals(tagValue(e, "bsh="));
+    }
+
+    public static boolean barStripes(ScreenElement e) {
+        return "1".equals(tagValue(e, "bstr="));
+    }
+
+    public static boolean barPulseLow(ScreenElement e) {
+        return "1".equals(tagValue(e, "bpl="));
+    }
+
+    public static boolean barGlow(ScreenElement e) {
+        return "1".equals(tagValue(e, "bgl="));
+    }
+
+    public static String sliderStyle(ScreenElement e) {
+        String v = tagValue(e, "sst=");
+        return v == null ? "" : v;
+    }
+
+    public static boolean sliderShowValue(ScreenElement e) {
+        return !"0".equals(tagValue(e, "shv="));
+    }
+
+    public static String toggleStyle(ScreenElement e) {
+        String v = tagValue(e, "tst=");
+        return v == null ? "" : v;
+    }
+
+    public static String inputStyle(ScreenElement e) {
+        String v = tagValue(e, "ist=");
+        return v == null ? "" : v;
+    }
+
+    public static String buttonStyle(ScreenElement e) {
+        String v = tagValue(e, "btnst=");
+        return v == null ? "" : v;
+    }
+
+    public static int knobColor(ScreenElement e) {
+        return parseHex(tagValue(e, "skc="), 0);
+    }
+
+    public static int trackColor(ScreenElement e) {
+        return parseHex(tagValue(e, "stc="), 0);
+    }
+
+    public static int focusColor(ScreenElement e) {
+        return parseHex(tagValue(e, "ifc="), 0);
+    }
+
+    public static String normalizeBarStyle(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        return switch (raw.replace("\"", "").strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_')) {
+            case "rect", "default", "flat", "normal", "box" -> "";
+            case "pill", "capsule", "rounded" -> "pill";
+            case "segmented", "segments", "blocks", "cells", "rpg" -> "segmented";
+            case "chevron", "skew", "slant", "angled", "scifi", "sci_fi" -> "chevron";
+            case "ring", "donut", "circle_ring" -> "ring";
+            case "radial", "pie", "circle", "cooldown" -> "radial";
+            case "arc", "gauge", "semi", "semicircle", "speedometer" -> "arc";
+            case "framed", "bevel", "classic", "border" -> "framed";
+            default -> "";
+        };
+    }
+
+    public static String normalizeSliderStyle(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        return switch (raw.replace("\"", "").strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_')) {
+            case "default", "card", "rect", "normal" -> "";
+            case "pill", "capsule", "modern" -> "pill";
+            case "thin", "line", "minimal", "slim" -> "thin";
+            case "neon", "glow", "cyber" -> "neon";
+            case "ticked", "ticks", "stepped", "notch" -> "ticked";
+            default -> "";
+        };
+    }
+
+    public static String normalizeToggleStyle(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        return switch (raw.replace("\"", "").strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_')) {
+            case "switch", "default", "ios", "normal" -> "";
+            case "checkbox", "check", "box", "square" -> "checkbox";
+            case "pill", "button", "chip" -> "pill";
+            case "led", "dot", "lamp", "status" -> "led";
+            default -> "";
+        };
+    }
+
+    public static String normalizeInputStyle(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        return switch (raw.replace("\"", "").strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_')) {
+            case "default", "box", "normal" -> "";
+            case "underline", "line", "bottom" -> "underline";
+            case "pill", "capsule", "search" -> "pill";
+            case "flat", "minimal", "clean" -> "flat";
+            default -> "";
+        };
+    }
+
+    public static String normalizeButtonStyle(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        return switch (raw.replace("\"", "").strip().toLowerCase(java.util.Locale.ROOT).replace('-', '_')) {
+            case "default", "solid", "normal" -> "";
+            case "outline", "bordered", "wire" -> "outline";
+            case "ghost", "transparent", "flat", "text" -> "ghost";
+            case "neon", "glow", "cyber" -> "neon";
+            case "pill", "capsule" -> "pill";
+            default -> "";
+        };
+    }
+
     public static int textMarqueeSpeed(ScreenElement e) {
         String v = tagValue(e, "mq");
         if (v == null || v.isEmpty()) return 0;

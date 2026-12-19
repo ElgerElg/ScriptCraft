@@ -723,6 +723,18 @@ public final class ExecutionContext {
      * Подставляет {переменные} и цветовые коды в уже развёрнутый шаблон HUD.
      * Плейсхолдеры вроде %health% не трогает — их считает клиент.
      */
+    /** Вычисление шаблона HUD для конкретного игрока (поддерживает и {переменные}, и выражения полос \u0005...). */
+    public static String evaluateForPlayer(String template, @Nullable ServerPlayer player, @Nullable MinecraftServer server) {
+        if (template == null || template.isEmpty()) {
+            return "";
+        }
+        if (template.startsWith(com.scriptcraft.screen.BarElement.EXPR_PREFIX)) {
+            ExecutionContext ctx = new ExecutionContext(server, player, null);
+            return ctx.evaluateBarExpression(template.substring(1));
+        }
+        return fillVariables(template);
+    }
+
     public static String fillVariables(String template) {
         String text = replaceTextVariables(template, name -> {
             if (name.endsWith("::*")) {
@@ -820,10 +832,52 @@ public final class ExecutionContext {
         if (raw.isEmpty()) {
             return raw;
         }
+        if (raw.startsWith(com.scriptcraft.screen.BarElement.EXPR_PREFIX)) {
+            return evaluateBarExpression(raw.substring(1));
+        }
         if (raw.indexOf('%') < 0) {
             return applyColorsFast(raw);
         }
         return evaluateTemplate(raw, true, true, uiFormat);
+    }
+
+    private String evaluateBarExpression(String exprRaw) {
+        String trimmed = exprRaw == null ? "" : exprRaw.strip();
+        if (trimmed.isEmpty()) {
+            return "0";
+        }
+        if (com.scriptcraft.screen.BarElement.isSource(trimmed)) {
+            return trimmed.toLowerCase(Locale.ROOT);
+        }
+        Expression expr = cachedStrictExpr(trimmed);
+        if (expr == null) {
+            try {
+                List<com.scriptcraft.script.parser.Tokenizer.Token> toks = com.scriptcraft.script.parser.Tokenizer.tokenize(trimmed);
+                if (!toks.isEmpty()) {
+                    ExprParser.Parsed p = ExprParser.parse(toks, 0);
+                    if (p.end() == toks.size()) {
+                        expr = p.expression();
+                        if (EXPR_CACHE.size() < MAX_EXPR_CACHE) {
+                            EXPR_CACHE.put(trimmed, Optional.of(expr));
+                        }
+                    }
+                }
+            } catch (ParseException ignored) {
+                return "0";
+            }
+        }
+        if (expr == null) {
+            return "0";
+        }
+        Object val = expr.evaluate(this);
+        if (val instanceof String s && com.scriptcraft.screen.BarElement.isSource(s)) {
+            return s.strip().toLowerCase(Locale.ROOT);
+        }
+        Double num = Expression.toNumber(val);
+        if (num != null && Double.isFinite(num)) {
+            return Expression.toText(num);
+        }
+        return val == null ? "0" : Expression.toText(val);
     }
 
     private String evaluateTemplate(String raw, boolean substituteVars, boolean applyColors, boolean uiMode) {

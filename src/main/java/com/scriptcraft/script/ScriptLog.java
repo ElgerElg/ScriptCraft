@@ -81,7 +81,8 @@ public final class ScriptLog {
                 TOAST_AT.keySet().remove(TOAST_AT.keySet().iterator().next());
             }
         }
-        NotifyPacket packet = new NotifyPacket(Messages.toast("log.runtime_toast", name.isEmpty() ? "?" : name, clip(reason, 120)));
+        String where = name.isEmpty() ? "?" : (line > 0 ? name + ":" + line : name);
+        NotifyPacket packet = new NotifyPacket(Messages.toast("log.runtime_toast", where, clip(reason, 180)));
         if (player != null) {
             ModNetwork.sendTo(player, packet);
             return;
