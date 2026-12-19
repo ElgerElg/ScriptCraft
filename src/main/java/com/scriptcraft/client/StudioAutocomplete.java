@@ -208,12 +208,19 @@ public final class StudioAutocomplete {
         for (String tpl : List.of("target: players", "target: mobs", "target: all", "type: number",
                 "default: 20", "min: 0", "max: 20", "regen: 2", "delay: 5"))
             ATTRIBUTE_PROPS.add(new Spec(tpl, tpl, "ATR", COL_DEF, "атрибут · время в секундах", tpl));
-        eff("set attribute \"$0\" of player to 20", "set attribute <id> of player to <n>", "задать атрибут", "set attribute атрибут");
-        eff("add attribute \"$0\" of player by 5", "add attribute <id> of player by <n>", "изменить атрибут", "add attribute атрибут");
-        eff("reset attribute \"$0\" of player", "reset attribute <id> of player", "сбросить атрибут", "reset attribute атрибут");
-        expr("attribute \"$0\" of player", "значение атрибута", "attribute атрибут");
-        expr("attribute_max \"$0\" of player", "максимум атрибута (также max attribute \"...\" of player)", "attribute_max max attribute атрибут максимум");
-        expr("attribute_min \"$0\" of player", "минимум атрибута (также min attribute \"...\" of player)", "attribute_min min attribute атрибут минимум");
+        eff("set attribute \"$0\" of player to 20", "set attribute <id> of player to <n>", "задать текущее значение атрибута", "set attribute атрибут");
+        eff("add attribute \"$0\" of player by 5", "add attribute <id> of player by <n>", "изменить значение атрибута (также add <n> to / remove <n> from attribute)", "add remove subtract attribute атрибут");
+        eff("reset attribute \"$0\" of player", "reset attribute <id> of player", "сбросить текущее значение атрибута (с сохранением персональных min/max)", "reset attribute атрибут");
+        eff("set attribute_max \"$0\" of player to 50", "set attribute_max <id> of player to <n>", "задать персональный максимум атрибута (также set max attribute ...)", "set attribute_max max attribute атрибут максимум");
+        eff("add attribute_max \"$0\" of player by 10", "add attribute_max <id> of player by <n>", "изменить персональный максимум атрибута", "add remove attribute_max max attribute атрибут максимум");
+        eff("reset attribute_max \"$0\" of player", "reset attribute_max <id> of player", "сбросить персональный максимум атрибута к глобальному", "reset attribute_max max attribute атрибут максимум");
+        eff("set attribute_min \"$0\" of player to 0", "set attribute_min <id> of player to <n>", "задать персональный минимум атрибута (также set min attribute ...)", "set attribute_min min attribute атрибут минимум");
+        eff("add attribute_min \"$0\" of player by 5", "add attribute_min <id> of player by <n>", "изменить персональный минимум атрибута", "add remove attribute_min min attribute атрибут минимум");
+        eff("reset attribute_min \"$0\" of player", "reset attribute_min <id> of player", "сбросить персональный минимум атрибута к глобальному", "reset attribute_min min attribute атрибут минимум");
+        eff("reset all attribute \"$0\" of player", "reset all attribute <id> of player", "полностью сбросить персональные value, min и max атрибута к глобальным", "reset all attribute атрибут");
+        expr("attribute \"$0\" of player", "персональное значение атрибута (синхронизировано с Forge ATTRIBUTES)", "attribute атрибут");
+        expr("attribute_max \"$0\" of player", "персональный максимум атрибута (также max attribute \"...\" of player)", "attribute_max max attribute атрибут максимум");
+        expr("attribute_min \"$0\" of player", "персональный минимум атрибута (также min attribute \"...\" of player)", "attribute_min min attribute атрибут минимум");
         TOP_STRUCTURES.add(new Spec("define region $0:", "define region <id>:", "DEF", COL_DEF, "защищённая зона/регион (cuboid/sphere/cylinder, флаги PvP/build/entry, 3D-камера)", "define region zone worldguard wg cuboid sphere cylinder flags регион зона"));
         TOP_STRUCTURES.add(new Spec("define loot $0:", "define loot <id>:", "DEF", COL_DEF, "таблица лута с весами, шансами и бросками (rolls)", "define loot table drop crate chest лут таблица дроп"));
         TOP_STRUCTURES.add(new Spec("define particle $0:", "define particle <id>:", "DEF", COL_DEF, "кастомные VFX-частицы / эмиттер (формы, градиенты, PNG-спрайт, FX Studio)", "define particle vfx fx emitter sprite glow частицы эффект"));

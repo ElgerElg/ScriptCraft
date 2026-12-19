@@ -78,6 +78,11 @@ public final class BindingSync {
             Feedback.ok(source, "bindings.data_reload");
         }
         SlotMigration.invalidateAndMigrateOnline(server);
+        if (!program.attributes().isEmpty()) {
+            for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                com.scriptcraft.script.runtime.ScriptAttributes.syncEntityAttributes(p);
+            }
+        }
     }
 
     /** Вход игрока: таблица привязок (после манифеста ресурсов — модели скачиваются параллельно). */
@@ -122,10 +127,12 @@ public final class BindingSync {
             return;
         }
         // Сервер перед загрузкой мира: убеждаемся, что все define из скриптов уже зарегистрированы настоящими ID!
+        var loadedProgram = com.scriptcraft.script.ScriptLoader.getProgram();
         if (com.scriptcraft.config.ScriptCraftConfig.registerRealIds()) {
-            DynamicRegistryManager.ensureServerRealEntries(
-                    com.scriptcraft.script.ScriptLoader.getProgram().blocks(),
-                    com.scriptcraft.script.ScriptLoader.getProgram().items());
+            DynamicRegistryManager.ensureServerRealEntries(loadedProgram.blocks(), loadedProgram.items());
+        }
+        if (!loadedProgram.attributes().isEmpty()) {
+            DynamicRegistryManager.ensureServerRealAttributes(loadedProgram.attributes().values());
         }
         Map<String, Integer> blockHints = BindingStore.hintBlocksSnapshot();
         Map<String, Integer> itemHints = BindingStore.hintItemsSnapshot();
@@ -209,6 +216,17 @@ public final class BindingSync {
                 }
             }
         }
+        for (MissingMappingsEvent.Mapping<net.minecraft.world.entity.ai.attributes.Attribute> m
+                : event.getAllMappings(ForgeRegistries.Keys.ATTRIBUTES)) {
+            String id = m.getKey().toString();
+            var realAttr = ScriptRegistries.realAttribute(id);
+            if (realAttr != null) {
+                m.remap(realAttr);
+            } else if (m.getKey().getNamespace().equals(ScriptCraft.MODID)) {
+                ScriptCraft.LOGGER.info("[ScriptCraft] Удалённый скриптовый атрибут {} пропущен при загрузке мира", id);
+                m.ignore();
+            }
+        }
     }
 
     @Nullable
@@ -258,6 +276,7 @@ public final class BindingSync {
     private static void rememberServerIds(MissingMappingsEvent event) {
         java.util.List<String> blocks = new java.util.ArrayList<>();
         java.util.List<String> items = new java.util.ArrayList<>();
+        java.util.List<String> attrs = new java.util.ArrayList<>();
         for (MissingMappingsEvent.Mapping<Block> m : event.getAllMappings(ForgeRegistries.Keys.BLOCKS)) {
             if (isScriptNamespace(m.getKey().getNamespace())) {
                 blocks.add(m.getKey().toString());
@@ -269,9 +288,16 @@ public final class BindingSync {
                 items.add(id);
             }
         }
-        if (com.scriptcraft.resources.DefineCache.add(blocks, items)) {
-            ScriptCraft.LOGGER.warn("[ScriptCraft] У сервера есть блоки/предметы, которых не было при запуске клиента: {} {}."
-                    + " Они сохранены в scriptcraft/cache/defines.json — перезапустите клиент и зайдите снова", blocks, items);
+        for (MissingMappingsEvent.Mapping<net.minecraft.world.entity.ai.attributes.Attribute> m
+                : event.getAllMappings(ForgeRegistries.Keys.ATTRIBUTES)) {
+            String ns = m.getKey().getNamespace();
+            if (ns.equals(ScriptCraft.MODID) || isScriptNamespace(ns)) {
+                attrs.add(m.getKey().toString());
+            }
+        }
+        if (com.scriptcraft.resources.DefineCache.add(blocks, items, java.util.List.of(), attrs)) {
+            ScriptCraft.LOGGER.warn("[ScriptCraft] У сервера есть блоки/предметы/атрибуты, которых не было при запуске клиента: {} {} {}."
+                    + " Они сохранены в scriptcraft/cache/defines.json — перезапустите клиент и зайдите снова", blocks, items, attrs);
         }
     }
 

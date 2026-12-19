@@ -3993,6 +3993,145 @@ public final class ScriptParser {
                 : new ParseException("need: add <value> to {name}", "нужно: add <значение> to {имя}");
     }
 
+    private static boolean looksLikeAttributeSpec(List<Token> t, int idx) {
+        if (idx >= t.size()) return false;
+        String w = word(t, idx);
+        if (w.equals("attribute") || w.equals("attribute_max") || w.equals("attribute-max")
+                || w.equals("attribute_min") || w.equals("attribute-min")) {
+            return true;
+        }
+        if (w.equals("max") || w.equals("maximum") || w.equals("min") || w.equals("minimum") || w.equals("all")) {
+            String next = word(t, idx + 1);
+            return next.equals("attribute") || (next.equals("of") && word(t, idx + 2).equals("attribute"));
+        }
+        return false;
+    }
+
+    private record ParsedAttrSpec(String id, TargetParser.ParsedEntity target,
+                                  com.scriptcraft.script.runtime.ScriptAttributes.Field field) {
+    }
+
+    private static ParsedAttrSpec parseAttributeSpec(List<Token> t, int idx) throws ParseException {
+        String w = word(t, idx);
+        var field = com.scriptcraft.script.runtime.ScriptAttributes.Field.VALUE;
+        int attrPos = idx;
+        if (w.equals("attribute_max") || w.equals("attribute-max")) {
+            field = com.scriptcraft.script.runtime.ScriptAttributes.Field.MAX;
+        } else if (w.equals("attribute_min") || w.equals("attribute-min")) {
+            field = com.scriptcraft.script.runtime.ScriptAttributes.Field.MIN;
+        } else if (w.equals("max") || w.equals("maximum")) {
+            field = com.scriptcraft.script.runtime.ScriptAttributes.Field.MAX;
+            attrPos = word(t, idx + 1).equals("of") ? idx + 2 : idx + 1;
+        } else if (w.equals("min") || w.equals("minimum")) {
+            field = com.scriptcraft.script.runtime.ScriptAttributes.Field.MIN;
+            attrPos = word(t, idx + 1).equals("of") ? idx + 2 : idx + 1;
+        } else if (w.equals("all")) {
+            field = com.scriptcraft.script.runtime.ScriptAttributes.Field.ALL;
+            attrPos = word(t, idx + 1).equals("of") ? idx + 2 : idx + 1;
+        }
+        if (attrPos + 1 >= t.size()) {
+            throw new ParseException(
+                    "expected attribute \"id\" of <entity> (e.g. set attribute \"armor\" of player to 10)",
+                    "нужно: attribute \"id\" of <сущность> (например: set attribute \"armor\" of player to 10)");
+        }
+        String id = t.get(attrPos + 1).value().strip().toLowerCase(Locale.ROOT);
+        int cur = attrPos + 2;
+        if (field == com.scriptcraft.script.runtime.ScriptAttributes.Field.VALUE) {
+            String post = word(t, cur);
+            if (post.equals("max") || post.equals("maximum")) {
+                field = com.scriptcraft.script.runtime.ScriptAttributes.Field.MAX;
+                cur++;
+            } else if (post.equals("min") || post.equals("minimum")) {
+                field = com.scriptcraft.script.runtime.ScriptAttributes.Field.MIN;
+                cur++;
+            } else if (post.equals("all")) {
+                field = com.scriptcraft.script.runtime.ScriptAttributes.Field.ALL;
+                cur++;
+            }
+        }
+        if (!word(t, cur).equals("of")) {
+            throw new ParseException(
+                    "expected 'of <entity>' after attribute \"" + id + "\"",
+                    "ожидается 'of <сущность>' после attribute \"" + id + "\"");
+        }
+        var target = TargetParser.parseEntity(t, cur + 1);
+        if (target == null) {
+            throw new ParseException(
+                    "expected an entity target after 'of' for attribute \"" + id + "\"",
+                    "ожидается сущность после 'of' для атрибута \"" + id + "\"");
+        }
+        return new ParsedAttrSpec(id, target, field);
+    }
+
+    @Nullable
+    private static Action tryParseAttributeAction(String head, List<Token> t) throws ParseException {
+        boolean isSet = head.equals("set");
+        boolean isAdd = head.equals("add");
+        boolean isSub = head.equals("remove") || head.equals("subtract");
+        boolean isReset = head.equals("reset");
+        if (!isSet && !isAdd && !isSub && !isReset) {
+            return null;
+        }
+        // Форма 1: set|add|remove|subtract|reset [max|min|all] attribute "<id>" [max|min|all] of <entity> [to|by <n>]
+        if (looksLikeAttributeSpec(t, 1)) {
+            ParsedAttrSpec spec = parseAttributeSpec(t, 1);
+            int end = spec.target().end();
+            if (isReset) {
+                if (end != t.size()) {
+                    throw new ParseException("reset attribute does not take a value", "reset attribute не принимает значение");
+                }
+                return new com.scriptcraft.script.runtime.ScriptAttributes.Change(
+                        spec.id(), spec.target().target(), spec.field(), "reset", null);
+            }
+            if (spec.field() == com.scriptcraft.script.runtime.ScriptAttributes.Field.ALL) {
+                throw new ParseException("'all' is only valid with reset attribute", "'all' допустимо только с reset attribute");
+            }
+            String expectedPrep = isSet ? "to" : "by";
+            if (!word(t, end).equals(expectedPrep)) {
+                throw new ParseException(
+                        "expected set ... to <number>, add/remove ... by <number>, or reset without a value",
+                        "ожидается set ... to <число>, add/remove ... by <число> или reset без значения");
+            }
+            var amount = ExprParser.parse(t, end + 1);
+            if (amount.end() != t.size()) {
+                throw new ParseException("unexpected trailing text after attribute value", "лишний текст после значения атрибута");
+            }
+            String op = isSet ? "set" : (isAdd ? "add" : "sub");
+            return new com.scriptcraft.script.runtime.ScriptAttributes.Change(
+                    spec.id(), spec.target().target(), spec.field(), op, amount.expression());
+        }
+        // Форма 2: add <n> to [max|min] attribute "<id>" of <entity> | remove|subtract <n> from [max|min] attribute "<id>" of <entity>
+        if (isAdd || isSub) {
+            String prep = isAdd ? "to" : "from";
+            int depth = 0;
+            for (int k = 2; k < t.size() - 2; k++) {
+                Token tok = t.get(k);
+                if (!tok.quoted()) {
+                    String w = tok.value().toLowerCase(Locale.ROOT);
+                    if (w.equals("(")) depth++;
+                    else if (w.equals(")") && depth > 0) depth--;
+                    else if (depth == 0 && w.equals(prep) && looksLikeAttributeSpec(t, k + 1)) {
+                        List<Token> amtTokens = t.subList(1, k);
+                        var amount = ExprParser.parse(amtTokens, 0);
+                        if (amount.end() != amtTokens.size()) {
+                            throw new ParseException("invalid number before '" + prep + "'", "некорректное число перед '" + prep + "'");
+                        }
+                        ParsedAttrSpec spec = parseAttributeSpec(t, k + 1);
+                        if (spec.field() == com.scriptcraft.script.runtime.ScriptAttributes.Field.ALL) {
+                            throw new ParseException("'all' is only valid with reset attribute", "'all' допустимо только с reset attribute");
+                        }
+                        if (spec.target().end() != t.size()) {
+                            throw new ParseException("unexpected trailing text after attribute target", "лишний текст после цели атрибута");
+                        }
+                        return new com.scriptcraft.script.runtime.ScriptAttributes.Change(
+                                spec.id(), spec.target().target(), spec.field(), isAdd ? "add" : "sub", amount.expression());
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     private Action parseAction(Line line, List<Line> children) throws ParseException {
         String text = line.text();
         boolean hasBlock = text.endsWith(":");
@@ -4012,19 +4151,9 @@ public final class ScriptParser {
             throw new ParseException("у этого действия не может быть вложенных строк");
         }
 
-        if (word(t, 1).equals("attribute") && (head.equals("set") || head.equals("add") || head.equals("reset"))) {
-            if (t.size() < 4) throw new ParseException("need: " + head + " attribute \"id\" of <entity>", "нужно: " + head + " attribute \"id\" of <сущность>");
-            String id = t.get(2).value().strip().toLowerCase(Locale.ROOT);
-            var target = word(t, 3).equals("of") ? TargetParser.parseEntity(t, 4) : null;
-            if (target == null) throw new ParseException("нужно attribute \"id\" of <сущность>");
-            int end = target.end();
-            if (head.equals("reset") && end == t.size())
-                return new com.scriptcraft.script.runtime.ScriptAttributes.Change(id, target.target(), head, null);
-            if (head.equals("reset") || !word(t, end).equals(head.equals("set") ? "to" : "by"))
-                throw new ParseException("ожидается set ... to <число>, add ... by <число> или reset без значения");
-            var amount = ExprParser.parse(t, end + 1);
-            if (amount.end() != t.size()) throw new ParseException("лишний текст после значения атрибута");
-            return new com.scriptcraft.script.runtime.ScriptAttributes.Change(id, target.target(), head, amount.expression());
+        Action attrAction = tryParseAttributeAction(head, t);
+        if (attrAction != null) {
+            return attrAction;
         }
         if (head.equals("leash") || head.equals("tether") || head.equals("tie")) {
             return parseLeashAction(t);

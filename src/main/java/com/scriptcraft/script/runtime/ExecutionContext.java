@@ -716,14 +716,22 @@ public final class ExecutionContext {
         if (raw.indexOf('%') < 0) {
             return raw;
         }
-        return evaluateTemplate(raw, false, false, true);
+        return evaluateTemplate(raw, false, false, true, false);
+    }
+
+    /** То же, что expandPlaceholders, но сохраняет живые %...attribute...% выражения для автообновления HUD. */
+    public String expandPlaceholdersKeepAttributes(String raw) {
+        if (raw.indexOf('%') < 0) {
+            return raw;
+        }
+        return evaluateTemplate(raw, false, false, true, true);
     }
 
     /**
-     * Подставляет {переменные} и цветовые коды в уже развёрнутый шаблон HUD.
-     * Плейсхолдеры вроде %health% не трогает — их считает клиент.
+     * Вычисление шаблона HUD для конкретного игрока (поддерживает {переменные},
+     * выражения полос \u0005... и живые %attribute ...% плейсхолдеры в тексте/полосах).
+     * Клиентские плейсхолдеры вроде %health%, %value%, %max%, %percent% не трогает — их считает клиент.
      */
-    /** Вычисление шаблона HUD для конкретного игрока (поддерживает и {переменные}, и выражения полос \u0005...). */
     public static String evaluateForPlayer(String template, @Nullable ServerPlayer player, @Nullable MinecraftServer server) {
         if (template == null || template.isEmpty()) {
             return "";
@@ -731,6 +739,15 @@ public final class ExecutionContext {
         if (template.startsWith(com.scriptcraft.screen.BarElement.EXPR_PREFIX)) {
             ExecutionContext ctx = new ExecutionContext(server, player, null);
             return ctx.evaluateBarExpression(template.substring(1));
+        }
+        if (template.indexOf('%') >= 0 && com.scriptcraft.hud.HudBinding.containsAttributeRef(template)) {
+            ExecutionContext ctx = new ExecutionContext(server, player, null);
+            boolean prevUi = ctx.enterUiFormat();
+            try {
+                return ctx.format(template);
+            } finally {
+                ctx.exitUiFormat(prevUi);
+            }
         }
         return fillVariables(template);
     }
@@ -881,6 +898,10 @@ public final class ExecutionContext {
     }
 
     private String evaluateTemplate(String raw, boolean substituteVars, boolean applyColors, boolean uiMode) {
+        return evaluateTemplate(raw, substituteVars, applyColors, uiMode, false);
+    }
+
+    private String evaluateTemplate(String raw, boolean substituteVars, boolean applyColors, boolean uiMode, boolean keepAttributes) {
         StringBuilder sb = new StringBuilder(raw.length() + 16);
         int n = raw.length();
         int i = 0;
@@ -947,7 +968,11 @@ public final class ExecutionContext {
                 i = end + 1;
                 continue;
             }
-            sb.append(resolvePercentToken(inner, uiMode));
+            if (keepAttributes && com.scriptcraft.hud.HudBinding.containsAttributeRef(inner)) {
+                sb.append('%').append(inner).append('%');
+            } else {
+                sb.append(resolvePercentToken(inner, uiMode));
+            }
             i = end + 1;
         }
         String res = sb.toString();

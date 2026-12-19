@@ -4,6 +4,7 @@ import com.scriptcraft.ScriptCraft;
 import com.scriptcraft.mixin.ForgeRegistryAccessor;
 import com.scriptcraft.mixin.HolderReferenceAccessor;
 import com.scriptcraft.mixin.MappedRegistryAccessor;
+import com.scriptcraft.script.parser.AttributeDefinition;
 import com.scriptcraft.script.parser.BlockDefinition;
 import com.scriptcraft.script.parser.ItemDefinition;
 import net.minecraft.core.Holder;
@@ -12,6 +13,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraftforge.fml.ModList;
@@ -44,9 +46,19 @@ public final class DynamicRegistryManager {
     /** Записи, динамически добавленные на клиенте только на время текущей сетевой сессии. */
     private static final Set<ResourceLocation> SESSION_CLIENT_BLOCKS = new LinkedHashSet<>();
     private static final Set<ResourceLocation> SESSION_CLIENT_ITEMS = new LinkedHashSet<>();
+    private static final Set<ResourceLocation> SESSION_CLIENT_ATTRIBUTES = new LinkedHashSet<>();
     private static volatile boolean clientInjectedNewEntriesOnJoin = false;
 
     public record HotEntry(String id, boolean isBlock, int blockIntId, int itemIntId) {
+        public static final int ATTR_KIND_SENTINEL = -2;
+
+        public static HotEntry ofAttribute(String id, int attrIntId) {
+            return new HotEntry(id, false, ATTR_KIND_SENTINEL, attrIntId);
+        }
+
+        public boolean isAttribute() {
+            return !isBlock && blockIntId == ATTR_KIND_SENTINEL;
+        }
     }
 
     private DynamicRegistryManager() {
@@ -180,6 +192,58 @@ public final class DynamicRegistryManager {
     }
 
     /**
+     * Сервер (старт мира или горячий /sc reload):
+     * регистрирует все новые define attribute настоящими записями ForgeRegistries.ATTRIBUTES.
+     */
+    public static synchronized List<HotEntry> ensureServerRealAttributes(Iterable<AttributeDefinition> attributes) {
+        List<HotEntry> added = new ArrayList<>();
+        if (attributes == null) {
+            return added;
+        }
+        ForgeRegistry<Attribute> activeAttrs = RegistryManager.ACTIVE.getRegistry(ForgeRegistries.Keys.ATTRIBUTES);
+        ForgeRegistry<Attribute> frozenAttrs = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.ATTRIBUTES);
+        if (activeAttrs == null) {
+            return added;
+        }
+        unlockAll(activeAttrs, frozenAttrs, BuiltInRegistries.ATTRIBUTE);
+        try {
+            for (AttributeDefinition def : attributes) {
+                if (def == null) continue;
+                String regId = com.scriptcraft.script.runtime.ScriptAttributes.registryId(def.id());
+                if (!ScriptRegistries.isValidDynamicRealId(regId) || ScriptRegistries.isRealAttribute(regId)) {
+                    continue;
+                }
+                ResourceLocation rl = ResourceLocation.tryParse(regId);
+                if (rl == null) continue;
+                if (activeAttrs.containsKey(rl)) {
+                    Attribute existing = activeAttrs.getValue(rl);
+                    if (existing != null && ScriptRegistries.isDynamicAttributeInstance(existing)) {
+                        ScriptRegistries.recordDynamicRealAttribute(regId, existing);
+                    } else {
+                        ScriptCraft.LOGGER.warn("[ScriptCraft] define attribute '{}' пропущен: ID '{}' уже зарегистрирован другим модом",
+                                def.id(), regId);
+                    }
+                    continue;
+                }
+                Attribute attr = ScriptRegistries.createScriptAttribute(rl, def.initial());
+                int attrIntId = addUnlocked(activeAttrs, -1, rl, attr);
+                if (frozenAttrs != null && !frozenAttrs.containsKey(rl)) {
+                    addUnlocked(frozenAttrs, attrIntId, rl, attr);
+                }
+                ScriptRegistries.recordDynamicRealAttribute(regId, attr);
+                added.add(HotEntry.ofAttribute(regId, attrIntId));
+                ScriptCraft.LOGGER.info("[ScriptCraft] Динамически зарегистрирован настоящий атрибут {} (attrId={})",
+                        regId, attrIntId);
+            }
+        } catch (Throwable t) {
+            ScriptCraft.LOGGER.error("[ScriptCraft] Ошибка динамической регистрации атрибутов на сервере", t);
+        } finally {
+            lockAll(activeAttrs, frozenAttrs, BuiltInRegistries.ATTRIBUTE);
+        }
+        return added;
+    }
+
+    /**
      * Клиент (GameDataMixin.injectSnapshot, ДО сверки реестров Forge при входе на сервер):
      * смотрит в присланный сервером снимок и мгновенно регистрирует недостающие скриптовые блоки/предметы!
      * Обязательно перехватывает любые исключения, чтобы никогда не заблокировать CountDownLatch в HandshakeHandler!
@@ -193,11 +257,14 @@ public final class DynamicRegistryManager {
         }
         ForgeRegistry<Block> activeBlocks = RegistryManager.ACTIVE.getRegistry(ForgeRegistries.Keys.BLOCKS);
         ForgeRegistry<Item> activeItems = RegistryManager.ACTIVE.getRegistry(ForgeRegistries.Keys.ITEMS);
+        ForgeRegistry<Attribute> activeAttrs = RegistryManager.ACTIVE.getRegistry(ForgeRegistries.Keys.ATTRIBUTES);
         ForgeRegistry<Block> frozenBlocks = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.BLOCKS);
         ForgeRegistry<Item> frozenItems = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.ITEMS);
+        ForgeRegistry<Attribute> frozenAttrs = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.ATTRIBUTES);
 
         ForgeRegistry.Snapshot blockSnap = snapshot.get(ForgeRegistries.Keys.BLOCKS.location());
         ForgeRegistry.Snapshot itemSnap = snapshot.get(ForgeRegistries.Keys.ITEMS.location());
+        ForgeRegistry.Snapshot attrSnap = snapshot.get(ForgeRegistries.Keys.ATTRIBUTES.location());
 
         // Быстрая проверка: есть ли вообще недостающие скриптовые записи?
         boolean needBlocks = false;
@@ -218,13 +285,26 @@ public final class DynamicRegistryManager {
                 }
             }
         }
-        if (!needBlocks && !needItems) {
+        boolean needAttrs = false;
+        if (attrSnap != null && attrSnap.ids != null && frozenAttrs != null) {
+            for (ResourceLocation rl : attrSnap.ids.keySet()) {
+                if (!frozenAttrs.containsKey(rl) && isClientInjectableAttributeNamespace(rl.getNamespace())) {
+                    needAttrs = true;
+                    break;
+                }
+            }
+        }
+        if (!needBlocks && !needItems && !needAttrs) {
             return;
         }
 
         int injected = 0;
+        List<String> injectedAttrIds = new ArrayList<>();
         unlockAll(activeBlocks, frozenBlocks, BuiltInRegistries.BLOCK);
         unlockAll(activeItems, frozenItems, BuiltInRegistries.ITEM);
+        if (needAttrs) {
+            unlockAll(activeAttrs, frozenAttrs, BuiltInRegistries.ATTRIBUTE);
+        }
         try {
             if (blockSnap != null && blockSnap.ids != null) {
                 for (var entry : blockSnap.ids.object2IntEntrySet()) {
@@ -325,11 +405,41 @@ public final class DynamicRegistryManager {
                     injected++;
                 }
             }
+
+            if (needAttrs && attrSnap != null && attrSnap.ids != null && activeAttrs != null && frozenAttrs != null) {
+                for (var entry : attrSnap.ids.object2IntEntrySet()) {
+                    ResourceLocation rl = entry.getKey();
+                    if (frozenAttrs.containsKey(rl) || !isClientInjectableAttributeNamespace(rl.getNamespace())) {
+                        continue;
+                    }
+                    String id = rl.toString();
+                    Attribute attr = activeAttrs.containsKey(rl) ? activeAttrs.getValue(rl)
+                            : ScriptRegistries.createScriptAttribute(rl, 0.0);
+                    if (attr == null) {
+                        attr = ScriptRegistries.createScriptAttribute(rl, 0.0);
+                    }
+                    if (!activeAttrs.containsKey(rl)) {
+                        addUnlocked(activeAttrs, -1, rl, attr);
+                    }
+                    addUnlocked(frozenAttrs, -1, rl, attr);
+                    SESSION_CLIENT_ATTRIBUTES.add(rl);
+                    ScriptRegistries.recordDynamicRealAttribute(id, attr);
+                    injectedAttrIds.add(id);
+                    injected++;
+                }
+            }
         } catch (Throwable t) {
             ScriptCraft.LOGGER.error("[ScriptCraft] Ошибка инъекции серверных modid:id при входе", t);
         } finally {
+            if (needAttrs) {
+                lockAll(activeAttrs, frozenAttrs, BuiltInRegistries.ATTRIBUTE);
+            }
             lockAll(activeItems, frozenItems, BuiltInRegistries.ITEM);
             lockAll(activeBlocks, frozenBlocks, BuiltInRegistries.BLOCK);
+        }
+
+        if (!injectedAttrIds.isEmpty()) {
+            com.scriptcraft.resources.DefineCache.add(List.of(), List.of(), List.of(), injectedAttrIds);
         }
 
         if (injected > 0) {
@@ -348,17 +458,37 @@ public final class DynamicRegistryManager {
         }
         ForgeRegistry<Block> activeBlocks = RegistryManager.ACTIVE.getRegistry(ForgeRegistries.Keys.BLOCKS);
         ForgeRegistry<Item> activeItems = RegistryManager.ACTIVE.getRegistry(ForgeRegistries.Keys.ITEMS);
+        ForgeRegistry<Attribute> activeAttrs = RegistryManager.ACTIVE.getRegistry(ForgeRegistries.Keys.ATTRIBUTES);
         ForgeRegistry<Block> frozenBlocks = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.BLOCKS);
         ForgeRegistry<Item> frozenItems = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.ITEMS);
+        ForgeRegistry<Attribute> frozenAttrs = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.ATTRIBUTES);
 
+        boolean hasAttrs = entries.stream().anyMatch(HotEntry::isAttribute);
         boolean anyNew = false;
         List<Block> newBlocks = new ArrayList<>();
+        List<String> newAttrIds = new ArrayList<>();
         unlockAll(activeBlocks, frozenBlocks, BuiltInRegistries.BLOCK);
         unlockAll(activeItems, frozenItems, BuiltInRegistries.ITEM);
+        if (hasAttrs) {
+            unlockAll(activeAttrs, frozenAttrs, BuiltInRegistries.ATTRIBUTE);
+        }
         try {
             for (HotEntry e : entries) {
                 ResourceLocation rl = ResourceLocation.tryParse(e.id());
                 if (rl == null) continue;
+                if (e.isAttribute()) {
+                    if (activeAttrs != null && !activeAttrs.containsKey(rl)) {
+                        Attribute attr = ScriptRegistries.createScriptAttribute(rl, 0.0);
+                        addUnlocked(activeAttrs, e.itemIntId(), rl, attr);
+                        if (frozenAttrs != null && !frozenAttrs.containsKey(rl)) {
+                            addUnlocked(frozenAttrs, -1, rl, attr);
+                            SESSION_CLIENT_ATTRIBUTES.add(rl);
+                        }
+                        ScriptRegistries.recordDynamicRealAttribute(e.id(), attr);
+                        newAttrIds.add(e.id());
+                    }
+                    continue;
+                }
                 if (e.isBlock()) {
                     RealBlock block;
                     if (activeBlocks.containsKey(rl) && activeBlocks.getValue(rl) instanceof RealBlock existing) {
@@ -408,8 +538,14 @@ public final class DynamicRegistryManager {
         } catch (Throwable t) {
             ScriptCraft.LOGGER.error("[ScriptCraft] Ошибка горячей регистрации HotEntry на клиенте", t);
         } finally {
+            if (hasAttrs) {
+                lockAll(activeAttrs, frozenAttrs, BuiltInRegistries.ATTRIBUTE);
+            }
             lockAll(activeItems, frozenItems, BuiltInRegistries.ITEM);
             lockAll(activeBlocks, frozenBlocks, BuiltInRegistries.BLOCK);
+        }
+        if (!newAttrIds.isEmpty()) {
+            com.scriptcraft.resources.DefineCache.add(List.of(), List.of(), List.of(), newAttrIds);
         }
         return anyNew;
     }
@@ -422,8 +558,10 @@ public final class DynamicRegistryManager {
         try {
             ForgeRegistry<Block> activeBlocks = RegistryManager.ACTIVE.getRegistry(ForgeRegistries.Keys.BLOCKS);
             ForgeRegistry<Item> activeItems = RegistryManager.ACTIVE.getRegistry(ForgeRegistries.Keys.ITEMS);
+            ForgeRegistry<Attribute> activeAttrs = RegistryManager.ACTIVE.getRegistry(ForgeRegistries.Keys.ATTRIBUTES);
             ForgeRegistry<Block> frozenBlocks = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.BLOCKS);
             ForgeRegistry<Item> frozenItems = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.ITEMS);
+            ForgeRegistry<Attribute> frozenAttrs = RegistryManager.FROZEN.getRegistry(ForgeRegistries.Keys.ATTRIBUTES);
             if (!SESSION_CLIENT_BLOCKS.isEmpty()) {
                 for (ResourceLocation rl : SESSION_CLIENT_BLOCKS) {
                     removeFromRegistry(frozenBlocks, rl);
@@ -436,18 +574,26 @@ public final class DynamicRegistryManager {
                     ScriptRegistries.removeDynamicClientEntry(rl.toString());
                 }
             }
+            if (!SESSION_CLIENT_ATTRIBUTES.isEmpty()) {
+                for (ResourceLocation rl : SESSION_CLIENT_ATTRIBUTES) {
+                    removeFromRegistry(frozenAttrs, rl);
+                    ScriptRegistries.removeDynamicClientAttribute(rl.toString());
+                }
+            }
             // Защита от ванильного бага ForgeRegistry.sync: очищаем overrides и серверные blocked-биты перед revertToFrozen
             sanitizeRegistryBeforeRevert(activeBlocks, frozenBlocks);
             sanitizeRegistryBeforeRevert(activeItems, frozenItems);
-            if (!SESSION_CLIENT_BLOCKS.isEmpty() || !SESSION_CLIENT_ITEMS.isEmpty()) {
-                ScriptCraft.LOGGER.info("[ScriptCraft] Очищено временных записей сессии сервера: блоков {}, предметов {}",
-                        SESSION_CLIENT_BLOCKS.size(), SESSION_CLIENT_ITEMS.size());
+            sanitizeRegistryBeforeRevert(activeAttrs, frozenAttrs);
+            if (!SESSION_CLIENT_BLOCKS.isEmpty() || !SESSION_CLIENT_ITEMS.isEmpty() || !SESSION_CLIENT_ATTRIBUTES.isEmpty()) {
+                ScriptCraft.LOGGER.info("[ScriptCraft] Очищено временных записей сессии сервера: блоков {}, предметов {}, атрибутов {}",
+                        SESSION_CLIENT_BLOCKS.size(), SESSION_CLIENT_ITEMS.size(), SESSION_CLIENT_ATTRIBUTES.size());
             }
         } catch (Throwable t) {
             ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось очистить временные записи сессии: {}", t.toString());
         } finally {
             SESSION_CLIENT_BLOCKS.clear();
             SESSION_CLIENT_ITEMS.clear();
+            SESSION_CLIENT_ATTRIBUTES.clear();
         }
     }
 
@@ -583,5 +729,11 @@ public final class DynamicRegistryManager {
         if (ns == null || ns.isEmpty()) return false;
         String low = ns.toLowerCase(Locale.ROOT);
         return !low.equals("minecraft") && !low.equals("forge") && !low.equals("neoforge") && !low.equals("c");
+    }
+
+    private static boolean isClientInjectableAttributeNamespace(String ns) {
+        if (!isClientInjectableNamespace(ns)) return false;
+        String low = ns.toLowerCase(Locale.ROOT);
+        return low.equals(ScriptCraft.MODID) || !ModList.get().isLoaded(low);
     }
 }

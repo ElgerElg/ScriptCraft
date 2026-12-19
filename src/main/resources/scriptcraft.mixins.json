@@ -20,7 +20,8 @@
     "MinecraftServerAccessor",
     "RecipeManagerAccessor",
     "PlayerListMixin",
-    "ServerGamePacketListenerMixin"
+    "ServerGamePacketListenerMixin",
+    "AttributeMapMixin"
   ],
   "client": [
     "LoadingOverlayAccessor",

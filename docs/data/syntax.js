@@ -43,12 +43,12 @@ window.SC_DOCS.syntax = {
         en: "Slots now support full box styling (bg, gradient, border, border_width, radius, shadow, blur) in both Vanilla and NanoVG."
       },
       "struct-define-attribute": {
-        ru: "Выражения attribute \"id\" of player, attribute_max / max attribute \"id\" of player и attribute_min / min attribute \"id\" of player работают напрямую внутри bar value/max и автоматически обновляют HUD при изменении и регенерации.",
-        en: "attribute \"id\" of player, attribute_max / max attribute \"id\" of player, and attribute_min / min attribute \"id\" of player now work directly inside bar value/max with automatic HUD refresh on write and regen."
+        ru: "Кастомные define attribute теперь регистрируются настоящими записями в ForgeRegistries.ATTRIBUTES (scriptcraft:<id>, работают с ванильным /attribute и модификаторами предметов, включая горячий /sc reload и сетевой вход); у каждого игрока/сущности теперь отдельные персональные value, min и max (set/add/remove/reset attribute_max и attribute_min, сохраняются при респавне), а выражения attribute в HUD (bar и text) обновляются мгновенно в тот же тик.",
+        en: "Custom define attribute entries are now registered as real ForgeRegistries.ATTRIBUTES (scriptcraft:<id>, compatible with vanilla /attribute and item modifiers, including hot /sc reload and multiplayer handshake); each player/entity now stores its own per-entity value, min, and max (set/add/remove/reset attribute_max and attribute_min, preserved on respawn), and attribute expressions in HUD bars and text auto-refresh immediately on the same tick."
       },
       "screen-gui-builder": {
-        ru: "Исправлен сбой круговой/кольцевой полосы bar в Vanilla-режиме и добавлена глобальная защита открытия и рендера Studio; в Инспекторе появились настройки всех новых форм, цветов и эффектов bar, slider, toggle, input, button и slot.",
-        en: "Fixed the Vanilla circular/ring bar crash and added global Studio open/render crash recovery; the Inspector now exposes all new shapes, colors, and effects for bar, slider, toggle, input, button, and slot."
+        ru: "Исправлен сбой круговой/кольцевой полосы bar в Vanilla-режиме и добавлена глобальная защита открытия и рендера Studio; исправлено превью полос bar в редакторе HUD (изолированное состояние анимации без конфликта с живым HUD, согласованные значения превью из define attribute и аккуратная подстановка %attribute ...%); в Инспекторе появились настройки всех новых форм, цветов и эффектов bar, slider, toggle, input, button и slot.",
+        en: "Fixed the Vanilla circular/ring bar crash and added global Studio open/render crash recovery; fixed HUD editor bar previews (isolated animation state from live HUD, coherent preview values read from define attribute, and clean preview substitution for %attribute ...%); the Inspector now exposes all new shapes, colors, and effects for bar, slider, toggle, input, button, and slot."
       },
       "cmd-journal": {
         ru: "Все уведомления и тосты ScriptCraft теперь корректно форматируют цветовые коды (&, &#RRGGBB, <rgb(...)>) с сохранением цвета при переносе строк; при ошибке визуального редактора Studio безопасно открывается в редакторе кода.",
@@ -9189,28 +9189,60 @@ on join:
       "    regen: 0",
       "    delay: 0",
       "attribute \"<id>\" of <entity>",
-      "attribute_max \"<id>\" of <entity>  |  max attribute \"<id>\" of <entity>",
-      "attribute_min \"<id>\" of <entity>  |  min attribute \"<id>\" of <entity>",
-      "set attribute \"<id>\" of <entity> to <number>",
-      "add attribute \"<id>\" of <entity> by <number>",
-      "reset attribute \"<id>\" of <entity>"
+      "attribute_max \"<id>\" of <entity>  |  max [of] attribute \"<id>\" of <entity>  |  attribute \"<id>\" max of <entity>",
+      "attribute_min \"<id>\" of <entity>  |  min [of] attribute \"<id>\" of <entity>  |  attribute \"<id>\" min of <entity>",
+      "set|add|remove|reset attribute \"<id>\" of <entity> [to|by <number>]",
+      "set|add|remove|reset attribute_max \"<id>\" of <entity> [to|by <number>]   (also: max [of] attribute)",
+      "set|add|remove|reset attribute_min \"<id>\" of <entity> [to|by <number>]   (also: min [of] attribute)",
+      "add <number> to [max|min] attribute \"<id>\" of <entity>   |   remove <number> from [max|min] attribute \"<id>\" of <entity>",
+      "reset all attribute \"<id>\" of <entity>"
     ],
     desc: {
-      ru: "Studio → Редактор → Атрибуты. Двигайте курсор по полосе, чтобы увидеть восстановление за первую минуту.\n• Для каждого ID хранится отдельное число у каждой подходящей сущности. Указывайте уникальный ID без кавычек в определении и в кавычках (или без) при обращении. Цели — игроки (`players`, по умолчанию), мобы (`mobs`) или все живые сущности (`all`). Для неподходящей цели чтение возвращает 0, запись пропускается.\n• По умолчанию `number` хранит число от 0 до 20. `min` должен быть меньше `max`. Начальное значение `default` по умолчанию равно `max`. Запись ограничена диапазоном. Для вычитания используйте `add` с отрицательным числом. `reset` возвращает `default`.\n• `regen` задаёт скорость в единицах за игровую секунду, `delay` — паузу в секундах после записи. Оба параметра неотрицательны и по умолчанию равны 0. Атрибут сам не меняет урон. В примере `armor.sc` это делает обработчик `on damage of player`.\n• **Прямое использование в HUD `bar` (v1.4.9):** `attribute \"<id>\" of player` и `attribute_max \"<id>\" of player` (а также `max attribute \"<id>\" of player` и `attribute_min`) работают прямо в `value` и `max` полосы `bar` с автоматическим обновлением при изменении и регенерации. Если не указывать `max`, он автоматически берётся из `attribute_max`.",
-      en: "Studio → Editor → Attributes. Move the pointer across the bar to preview recovery over the first minute.\n• Each eligible entity stores its own number per unique ID. Declare the ID without quotes and quote (or write bare) when accessing it. Choose `players` (default), `mobs`, or `all` living entities. Ineligible targets read as 0 and ignore writes.\n• The default `number` type ranges from 0 to 20. `min` must be below `max`. The initial value defaults to `max`. Writes are clamped. Use `add` with a negative number to subtract. `reset` restores the initial value.\n• `regen` is recovery per game second. `delay` is the pause in seconds after a write. Both are nonnegative and default to 0. Attributes do not affect damage automatically. The `armor.sc` example handles damage in `on damage of player`.\n• **Direct HUD `bar` binding (v1.4.9):** `attribute \"<id>\" of player` and `attribute_max \"<id>\" of player` (plus `max attribute \"<id>\" of player` and `attribute_min`) work directly in `bar` `value` and `max` with automatic live HUD refresh on writes and regen. Omitting `max` automatically uses `attribute_max`."
+      ru: "Studio → Редактор → Атрибуты. Двигайте курсор по полосе, чтобы увидеть восстановление за первую минуту.\n• **Регистрация в настоящем реестре `ATTRIBUTES` (v1.4.9):** каждый `define attribute <id>` регистрируется как настоящий Minecraft/Forge-атрибут `scriptcraft:<id>` (или `<ns>:<id>`, если задан свой namespace) — работает с ванильной командой `/attribute @s scriptcraft:<id> get|base set|modifier add`, модификаторами предметов (`AttributeModifiers`) и сетевой синхронизацией без перезапуска клиента при `/sc reload`.\n• **Персональные `value`, `min` и `max` у каждой сущности (v1.4.9):** параметры `min`, `max` и `default` в `define attribute` задают **глобальные значения по умолчанию**. У каждого игрока или моба хранятся свои собственные текущие значение, минимум и максимум (сохраняются после респавна и смены измерения). Выражения `attribute`, `attribute_max` (`max attribute`) и `attribute_min` (`min attribute`) всегда читают **персональные** показатели конкретной сущности, а не глобальные константы. Команды `set`/`add`/`remove`/`reset` для `attribute_max` и `attribute_min` меняют границы только этой сущности (с автоматическим пережатием текущего значения в новые границы); `reset attribute` сбрасывает значение с сохранением персональных границ, а `reset all attribute` сбрасывает всё к глобальным значениям из `define attribute`.\n• Цели — игроки (`players`, по умолчанию), мобы (`mobs`) или все живые сущности (`all`). Для неподходящей цели чтение возвращает 0, запись пропускается. `regen` задаёт скорость восстановления в единицах за игровую секунду, `delay` — паузу в секундах после записи.\n• **Мгновенное автообновление в HUD (v1.4.9):** выражения `attribute`, `attribute_max` и `attribute_min` работают напрямую и в `bar` (`value` / `max` / `text`), и в `text` / `slot text` HUD (в том числе через `%attribute \"<id>\" of player%`), автоматически обновляя HUD в тот же тик при записи из скрипта, регенерации, изменении через ванильный `/attribute` или модификаторе предмета.",
+      en: "Studio → Editor → Attributes. Move the pointer across the bar to preview recovery over the first minute.\n• **Real Forge `ATTRIBUTES` registry registration (v1.4.9):** every `define attribute <id>` is registered as a genuine Minecraft/Forge `Attribute` (`scriptcraft:<id>`, or `<ns>:<id>` when namespaced) — compatible with vanilla `/attribute @s scriptcraft:<id> get|base set|modifier add`, item `AttributeModifiers`, hot `/sc reload`, and client multiplayer handshake without restarting.\n• **Per-entity `value`, `min`, and `max` (v1.4.9):** `min`, `max`, and `default` inside `define attribute` act as **global defaults**. Each player or living entity keeps its own independent value, minimum, and maximum (preserved across respawn and dimension changes). Expressions `attribute`, `attribute_max` (`max attribute`), and `attribute_min` (`min attribute`) always read that entity's **per-entity** bounds and value rather than global constants. Use `set`/`add`/`remove`/`reset` on `attribute_max` or `attribute_min` to adjust an entity's personal bounds (re-clamping current value automatically); `reset attribute` resets only the value while keeping personal bounds, and `reset all attribute` resets value, min, and max back to global defaults.\n• Targets: `players` (default), `mobs`, or `all` living entities. Ineligible targets read as 0 and ignore writes. `regen` is recovery per game second and `delay` is the pause in seconds after a write.\n• **Instant same-tick HUD updates (v1.4.9):** `attribute`, `attribute_max`, and `attribute_min` work live inside HUD `bar` (`value` / `max` / `text`) as well as HUD `text` and `slot text` (`%attribute \"<id>\" of player%`), refreshing automatically on the same tick on script writes, regeneration, vanilla `/attribute` edits, or item modifiers."
     },
-    example: `define attribute mana:
+    example: {
+      ru: `define attribute armor:
 	target: players
-	default: 5
+	min: 0
 	max: 20
-	regen: 2
-	delay: 5
+	default: 20
+	regen: 1
+	delay: 4
 
 on join:
-	set {_mana} to attribute "mana" of player
-	set {_cap} to attribute_max "mana" of player
-	create hud "mana_hud" for player:
-		bar "mana" value attribute "mana" of player max attribute_max "mana" of player bar_style pill at 8 -28 size 120x10 anchor bottom_left color #38BDF8 color2 #6366F1 text "&b%value%/%max%" shadow smooth shimmer design nanovg`,
+	create hud "armor_hud" for player:
+		bar "armor" value attribute "armor" of player max attribute_max "armor" of player bar_style ring thickness 5 at 8 -44 size 42x42 anchor bottom_left color #38BDF8 color2 #0284C7 text "&f%value%/%max%" shadow smooth trail design nanovg
+		text "&bБроня: &f%attribute \"armor\" of player% / %attribute_max \"armor\" of player%" at 56 -30 anchor bottom_left shadow
+
+# Персональный максимум и минимум брони для конкретного игрока (глобальный max=20 остаётся у остальных!)
+command /upgrade_armor:
+	trigger:
+		add 10 to attribute_max "armor" of player
+		set attribute_min "armor" of player to 5
+		reset attribute "armor" of player
+		send "&aНовый диапазон брони: &f%attribute_min \"armor\" of player%..%attribute_max \"armor\" of player% &7(сейчас %attribute \"armor\" of player%)"`,
+      en: `define attribute armor:
+	target: players
+	min: 0
+	max: 20
+	default: 20
+	regen: 1
+	delay: 4
+
+on join:
+	create hud "armor_hud" for player:
+		bar "armor" value attribute "armor" of player max attribute_max "armor" of player bar_style ring thickness 5 at 8 -44 size 42x42 anchor bottom_left color #38BDF8 color2 #0284C7 text "&f%value%/%max%" shadow smooth trail design nanovg
+		text "&bArmor: &f%attribute \"armor\" of player% / %attribute_max \"armor\" of player%" at 56 -30 anchor bottom_left shadow
+
+# Per-player max & min armor cap (other players keep global max=20!)
+command /upgrade_armor:
+	trigger:
+		add 10 to attribute_max "armor" of player
+		set attribute_min "armor" of player to 5
+		reset attribute "armor" of player
+		send "&aNew armor range: &f%attribute_min \"armor\" of player%..%attribute_max \"armor\" of player% &7(now %attribute \"armor\" of player%)"`
+    },
     since: "1.4.7", related: ["hud-bar", "studio-universal-editor"]
   },
   {

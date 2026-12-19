@@ -23,11 +23,18 @@ public final class HudActions {
     private HudActions() {
     }
 
-    /** {coins::%player%} -> "{coins::Steve}". Число и источник health за связью не следят. */
+    /** {coins::%player%} -> "{coins::Steve}", attribute -> живое выражение. Число и источник health за связью не следят. */
     @Nullable
     private static String liveVariable(Expression expression, ExecutionContext ctx) {
         if (expression instanceof Expression.Variable variable) {
             return "{" + ctx.variableName(variable.rawName()) + "}";
+        }
+        if (expression instanceof ScriptAttributes.Read read) {
+            return BarElement.EXPR_PREFIX + (read.maximum() ? "attribute_max " : "attribute ")
+                    + "\"" + read.id() + "\" of player";
+        }
+        if (expression instanceof ScriptAttributes.ReadMin readMin) {
+            return BarElement.EXPR_PREFIX + "attribute_min \"" + readMin.id() + "\" of player";
         }
         return null;
     }
@@ -69,7 +76,14 @@ public final class HudActions {
                 }
                 return;
             }
-            send(ctx, target.resolve(ctx));
+            List<ServerPlayer> resolved = target.resolve(ctx);
+            if (ctx.player() == null && !resolved.isEmpty()) {
+                for (ServerPlayer player : resolved) {
+                    send(playerContext(ctx, player), List.of(player));
+                }
+                return;
+            }
+            send(ctx, resolved);
         }
 
         private void send(ExecutionContext ctx, List<ServerPlayer> players) {
@@ -106,7 +120,14 @@ public final class HudActions {
                 }
                 return;
             }
-            send(ctx, target.resolve(ctx));
+            List<ServerPlayer> resolved = target.resolve(ctx);
+            if (ctx.player() == null && !resolved.isEmpty()) {
+                for (ServerPlayer player : resolved) {
+                    send(playerContext(ctx, player), List.of(player));
+                }
+                return;
+            }
+            send(ctx, resolved);
         }
 
         private void send(ExecutionContext ctx, List<ServerPlayer> players) {
@@ -137,7 +158,14 @@ public final class HudActions {
                 }
                 return;
             }
-            send(ctx, target.resolve(ctx));
+            List<ServerPlayer> resolved = target.resolve(ctx);
+            if (ctx.player() == null && !resolved.isEmpty()) {
+                for (ServerPlayer player : resolved) {
+                    send(playerContext(ctx, player), List.of(player));
+                }
+                return;
+            }
+            send(ctx, resolved);
         }
 
         private void send(ExecutionContext ctx, List<ServerPlayer> players) {
@@ -149,11 +177,12 @@ public final class HudActions {
             String template;
             try {
                 formatted = ctx.format(text);
-                template = ctx.expandPlaceholders(text);
+                template = ctx.expandPlaceholdersKeepAttributes(text);
             } finally {
                 ctx.exitUiFormat(prevUi);
             }
-            String live = template.contains("%{") ? template : null;
+            String live = (template.contains("%{") || com.scriptcraft.hud.HudBinding.containsAttributeRef(template))
+                    ? template : null;
             for (ServerPlayer p : players) {
                 HudManager.setText(p, id, formatted);
                 HudManager.rebindText(p, id, live);

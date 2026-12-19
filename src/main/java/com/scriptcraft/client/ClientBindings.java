@@ -128,10 +128,11 @@ public final class ClientBindings {
         List<String> items = new ArrayList<>(snapshot.realItems().keySet());
         items.addAll(snapshot.itemSlots().keySet());
         List<String> tabs = new ArrayList<>(snapshot.tabs().keySet());
+        List<String> attrs = new ArrayList<>(ScriptRegistries.realAttributeIds());
         if (Minecraft.getInstance().getSingleplayerServer() == null) {
-            DefineCache.replace(blocks, items, tabs);
+            DefineCache.replace(blocks, items, tabs, attrs.isEmpty() ? null : attrs);
         } else {
-            DefineCache.add(blocks, items, tabs);
+            DefineCache.add(blocks, items, tabs, attrs);
         }
     }
 

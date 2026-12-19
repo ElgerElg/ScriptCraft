@@ -66,7 +66,6 @@ public final class HudManager {
     private static final Map<String, Set<Watch>> BY_VAR = new HashMap<>();
     /** id кастомного атрибута (define attribute) -> элементы HUD, которые на него завязаны. */
     private static final Map<String, Set<Watch>> BY_ATTR = new HashMap<>();
-    private static int attrRefreshTick = 0;
 
     /** Сервер, чтобы при записи переменной найти игрока и отправить ему пакет. */
     @Nullable
@@ -756,17 +755,6 @@ public final class HudManager {
 
     /** Периодическое сохранение постоянных вейпоинтов на диск (раз в 5 секунд при наличии изменений). */
     public static void tickWaypoints() {
-        if (!BY_ATTR.isEmpty() && server != null && (++attrRefreshTick % 4) == 0) {
-            var attrs = com.scriptcraft.script.ScriptLoader.getProgram().attributes();
-            for (Map.Entry<String, Set<Watch>> entry : List.copyOf(BY_ATTR.entrySet())) {
-                var def = attrs.get(entry.getKey());
-                if (def != null && Math.abs(def.regen()) > 1e-6) {
-                    for (Watch w : List.copyOf(entry.getValue())) {
-                        refresh(w);
-                    }
-                }
-            }
-        }
         if (!waypointsDirty) return;
         if (++waypointsSaveTicks >= 100) {
             waypointsSaveTicks = 0;
@@ -820,17 +808,6 @@ public final class HudManager {
 
     /** Сохранение постоянных (persistent) вейпоинтов на диск в scriptcraft/variables/waypoints.json. */
     public static void savePersistentWaypoints() {
-        if (!BY_ATTR.isEmpty() && server != null && (++attrRefreshTick % 4) == 0) {
-            var attrs = com.scriptcraft.script.ScriptLoader.getProgram().attributes();
-            for (Map.Entry<String, Set<Watch>> entry : List.copyOf(BY_ATTR.entrySet())) {
-                var def = attrs.get(entry.getKey());
-                if (def != null && Math.abs(def.regen()) > 1e-6) {
-                    for (Watch w : List.copyOf(entry.getValue())) {
-                        refresh(w);
-                    }
-                }
-            }
-        }
         if (!waypointsDirty) return;
         waypointsDirty = false;
         Path file = ModPaths.variables().resolve("waypoints.json");
@@ -968,11 +945,22 @@ public final class HudManager {
         if (playerId == null || attrId == null || attrId.isEmpty()) {
             return;
         }
-        Set<Watch> watches = BY_ATTR.get(attrId.toLowerCase(Locale.ROOT));
-        if (watches == null || watches.isEmpty()) {
+        String key = attrId.strip().toLowerCase(Locale.ROOT);
+        Set<Watch> matched = new HashSet<>();
+        Set<Watch> direct = BY_ATTR.get(key);
+        if (direct != null) matched.addAll(direct);
+        String scPrefix = ScriptCraft.MODID + ":";
+        if (key.startsWith(scPrefix)) {
+            Set<Watch> bare = BY_ATTR.get(key.substring(scPrefix.length()));
+            if (bare != null) matched.addAll(bare);
+        } else if (key.indexOf(':') < 0) {
+            Set<Watch> pref = BY_ATTR.get(scPrefix + key);
+            if (pref != null) matched.addAll(pref);
+        }
+        if (matched.isEmpty()) {
             return;
         }
-        for (Watch w : List.copyOf(watches)) {
+        for (Watch w : matched) {
             if (playerId.equals(w.player())) {
                 refresh(w);
             }

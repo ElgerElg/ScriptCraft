@@ -101,8 +101,8 @@ public record BarValue(String value, int end, boolean expression) {
                 if (k > start && depth == 0 && stops.contains(w)) {
                     String prevW = prevUnquotedWord(tokens, k - 1);
                     boolean keepAsExprPart = CONTINUATION_PREV.contains(prevW);
-                    // Allow "attribute <id> max of <entity>"
-                    if (!keepAsExprPart && w.equals("max") && k >= start + 2
+                    // Allow "attribute <id> max|min of <entity>"
+                    if (!keepAsExprPart && (w.equals("max") || w.equals("min")) && k >= start + 2
                             && matches(tokens, k - 2, "attribute") && matches(tokens, k + 1, "of")) {
                         keepAsExprPart = true;
                     }

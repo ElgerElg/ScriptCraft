@@ -34,10 +34,20 @@ public record AttributeDefinition(String id, String target, double initial,
     }
 
     public double clamp(double value) {
-        return Math.min(max, Math.max(min, value));
+        return clamp(value, min, max);
+    }
+
+    public double clamp(double value, double effMin, double effMax) {
+        double lo = Math.min(effMin, effMax);
+        double hi = Math.max(effMin, effMax);
+        return Math.min(hi, Math.max(lo, value));
     }
 
     public double current(double value, long elapsedTicks) {
-        return clamp(value + regen * Math.max(0, elapsedTicks / 20.0 - delay));
+        return current(value, elapsedTicks, min, max);
+    }
+
+    public double current(double value, long elapsedTicks, double effMin, double effMax) {
+        return clamp(value + regen * Math.max(0, elapsedTicks / 20.0 - delay), effMin, effMax);
     }
 }

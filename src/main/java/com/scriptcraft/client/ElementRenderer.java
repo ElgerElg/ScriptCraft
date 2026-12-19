@@ -828,9 +828,21 @@ public final class ElementRenderer {
 
     private static final Map<String, Float> TOGGLE_ANIMS = new HashMap<>();
 
+    /** Префикс ключей анимаций (отделяет превью в Студии от живого HUD, чтобы их состояния не конфликтовали). */
+    private static String animKeyPrefix = "";
+
+    public static void setAnimKeyPrefix(@Nullable String prefix) {
+        animKeyPrefix = prefix == null ? "" : prefix;
+    }
+
     public static void clearBarAnims() {
         BAR_ANIMS.clear();
         TOGGLE_ANIMS.clear();
+    }
+
+    public static void clearStudioBarAnims() {
+        BAR_ANIMS.keySet().removeIf(k -> k.startsWith("stu:"));
+        TOGGLE_ANIMS.keySet().removeIf(k -> k.startsWith("stu:"));
     }
 
     private static void renderBar(GuiGraphics g, Font font, BarElement bar, int sw, int sh) {
@@ -849,7 +861,7 @@ public final class ElementRenderer {
         double progress = rawProgress;
         double trailProgress = rawProgress;
         if (smooth || trailOn) {
-            String key = ScreenMeta.elementId(bar) + "@" + l.x() + ":" + l.y() + ":" + w + "x" + h;
+            String key = animKeyPrefix + ScreenMeta.elementId(bar) + "@" + l.x() + ":" + l.y() + ":" + w + "x" + h;
             BarAnimState st = BAR_ANIMS.computeIfAbsent(key, k -> new BarAnimState());
             long nowNs = System.nanoTime();
             long nowMs = System.currentTimeMillis();
@@ -1478,7 +1490,7 @@ public final class ElementRenderer {
         int offCol = ScreenMeta.trackColor(tg);
         boolean nanoTg = ScreenMeta.isNanoVg(tg);
 
-        String animKey = ScreenMeta.elementId(tg) + "@" + l.x() + ":" + l.y();
+        String animKey = animKeyPrefix + ScreenMeta.elementId(tg) + "@" + l.x() + ":" + l.y();
         float curT = TOGGLE_ANIMS.getOrDefault(animKey, on ? 1f : 0f);
         float targetT = on ? 1f : 0f;
         float nextT = curT + (targetT - curT) * 0.25f;

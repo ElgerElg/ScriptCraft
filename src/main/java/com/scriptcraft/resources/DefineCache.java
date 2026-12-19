@@ -38,6 +38,7 @@ public final class DefineCache {
     private static final Set<String> BLOCKS = new LinkedHashSet<>();
     private static final Set<String> ITEMS = new LinkedHashSet<>();
     private static final Set<String> TABS = new LinkedHashSet<>();
+    private static final Set<String> ATTRIBUTES = new LinkedHashSet<>();
     private static boolean loaded = false;
 
     private DefineCache() {
@@ -61,6 +62,7 @@ public final class DefineCache {
             read(root.getAsJsonArray("blocks"), BLOCKS);
             read(root.getAsJsonArray("items"), ITEMS);
             read(root.getAsJsonArray("tabs"), TABS);
+            read(root.getAsJsonArray("attributes"), ATTRIBUTES);
         } catch (IOException | RuntimeException e) {
             ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось прочитать {}: {}", file, e.getMessage());
         }
@@ -97,12 +99,22 @@ public final class DefineCache {
         return Collections.unmodifiableSet(new LinkedHashSet<>(TABS));
     }
 
+    public static synchronized Set<String> attributes() {
+        ensureLoaded();
+        return Collections.unmodifiableSet(new LinkedHashSet<>(ATTRIBUTES));
+    }
+
     public static synchronized boolean add(Collection<String> blockIds, Collection<String> itemIds) {
-        return add(blockIds, itemIds, java.util.List.of());
+        return add(blockIds, itemIds, java.util.List.of(), java.util.List.of());
+    }
+
+    public static synchronized boolean add(Collection<String> blockIds, Collection<String> itemIds, Collection<String> tabIds) {
+        return add(blockIds, itemIds, tabIds, java.util.List.of());
     }
 
     /** Дописывает id (из MissingMappings при неудачном входе). true — файл изменился (нужен перезапуск клиента). */
-    public static synchronized boolean add(Collection<String> blockIds, Collection<String> itemIds, Collection<String> tabIds) {
+    public static synchronized boolean add(Collection<String> blockIds, Collection<String> itemIds,
+                                           Collection<String> tabIds, Collection<String> attributeIds) {
         ensureLoaded();
         boolean changed = false;
         for (String id : blockIds) {
@@ -120,6 +132,11 @@ public final class DefineCache {
                 changed |= TABS.add(id);
             }
         }
+        for (String id : attributeIds) {
+            if (ID.matcher(id).matches() && ATTRIBUTES.size() < MAX_IDS) {
+                changed |= ATTRIBUTES.add(id);
+            }
+        }
         if (changed) {
             save();
         }
@@ -127,7 +144,11 @@ public final class DefineCache {
     }
 
     public static synchronized boolean replace(Collection<String> blockIds, Collection<String> itemIds) {
-        return replace(blockIds, itemIds, java.util.List.of());
+        return replace(blockIds, itemIds, java.util.List.of(), null);
+    }
+
+    public static synchronized boolean replace(Collection<String> blockIds, Collection<String> itemIds, Collection<String> tabIds) {
+        return replace(blockIds, itemIds, tabIds, null);
     }
 
     /**
@@ -135,11 +156,13 @@ public final class DefineCache {
      * удаляет устаревшие/отключённые id (иначе лишние блоки клиента, которых нет на сервере,
      * ломают откат реестра Forge revertToFrozen при выходе/перезапуске сервера).
      */
-    public static synchronized boolean replace(Collection<String> blockIds, Collection<String> itemIds, Collection<String> tabIds) {
+    public static synchronized boolean replace(Collection<String> blockIds, Collection<String> itemIds,
+                                               Collection<String> tabIds, @Nullable Collection<String> attributeIds) {
         ensureLoaded();
         Set<String> nextBlocks = new LinkedHashSet<>();
         Set<String> nextItems = new LinkedHashSet<>();
         Set<String> nextTabs = new LinkedHashSet<>();
+        Set<String> nextAttrs = attributeIds == null ? new LinkedHashSet<>(ATTRIBUTES) : new LinkedHashSet<>();
         for (String id : blockIds) {
             if (ID.matcher(id).matches() && nextBlocks.size() + nextItems.size() < MAX_IDS) {
                 nextBlocks.add(id);
@@ -155,7 +178,14 @@ public final class DefineCache {
                 nextTabs.add(id);
             }
         }
-        if (nextBlocks.equals(BLOCKS) && nextItems.equals(ITEMS) && nextTabs.equals(TABS)) {
+        if (attributeIds != null) {
+            for (String id : attributeIds) {
+                if (ID.matcher(id).matches() && nextAttrs.size() < MAX_IDS) {
+                    nextAttrs.add(id);
+                }
+            }
+        }
+        if (nextBlocks.equals(BLOCKS) && nextItems.equals(ITEMS) && nextTabs.equals(TABS) && nextAttrs.equals(ATTRIBUTES)) {
             return false;
         }
         BLOCKS.clear();
@@ -164,22 +194,27 @@ public final class DefineCache {
         ITEMS.addAll(nextItems);
         TABS.clear();
         TABS.addAll(nextTabs);
+        ATTRIBUTES.clear();
+        ATTRIBUTES.addAll(nextAttrs);
         save();
         return true;
     }
 
     private static void save() {
         JsonObject root = new JsonObject();
-        root.addProperty("_comment", "ScriptCraft: ids of script blocks/items from servers you joined; registered as real ids at game start");
+        root.addProperty("_comment", "ScriptCraft: ids of script blocks/items/attributes from servers you joined; registered as real ids at game start");
         JsonArray b = new JsonArray();
         BLOCKS.forEach(b::add);
         JsonArray i = new JsonArray();
         ITEMS.forEach(i::add);
         JsonArray t = new JsonArray();
         TABS.forEach(t::add);
+        JsonArray a = new JsonArray();
+        ATTRIBUTES.forEach(a::add);
         root.add("blocks", b);
         root.add("items", i);
         root.add("tabs", t);
+        root.add("attributes", a);
         try {
             Files.createDirectories(file().getParent());
             Path tmp = file().resolveSibling("defines.json.tmp");

@@ -8,6 +8,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.RangedAttribute;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -90,6 +92,8 @@ public final class ScriptRegistries {
     private static final Map<String, Block> DYNAMIC_BLOCKS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String, Item> DYNAMIC_BLOCK_ITEMS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String, Item> DYNAMIC_ITEMS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, Attribute> DYNAMIC_ATTRIBUTES = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Set<Attribute> DYNAMIC_ATTRIBUTE_INSTANCES = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
     private static final Set<String> PENDING_TABS = new java.util.LinkedHashSet<>();
     private static final Map<String, CreativeModeTab> CUSTOM_TABS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<CreativeModeTab, String> CUSTOM_TAB_IDS = new java.util.concurrent.ConcurrentHashMap<>();
@@ -480,16 +484,21 @@ public final class ScriptRegistries {
 
     private static final Set<String> PENDING_REAL_BLOCKS = new java.util.LinkedHashSet<>();
     private static final Set<String> PENDING_REAL_ITEMS = new java.util.LinkedHashSet<>();
+    private static final Set<String> PENDING_REAL_ATTRIBUTES = new java.util.LinkedHashSet<>();
 
     /**
      * Сохраняет настоящие id из скриптов для нативной регистрации в {@link net.minecraftforge.registries.RegisterEvent}
      * с приоритетом {@code LOWEST} (после всех других модов, чтобы не перезаписать чужие блоки/предметы).
      */
     public static synchronized void registerReal(Set<String> blockIds, Set<String> itemIds) {
-        registerReal(blockIds, itemIds, Set.of());
+        registerReal(blockIds, itemIds, Set.of(), Set.of());
     }
 
     public static synchronized void registerReal(Set<String> blockIds, Set<String> itemIds, Set<String> tabIds) {
+        registerReal(blockIds, itemIds, tabIds, Set.of());
+    }
+
+    public static synchronized void registerReal(Set<String> blockIds, Set<String> itemIds, Set<String> tabIds, Set<String> attributeIds) {
         if (realRegistered) {
             return;
         }
@@ -509,6 +518,22 @@ public final class ScriptRegistries {
                 PENDING_TABS.add(id);
             }
         }
+        for (String id : attributeIds) {
+            if (validRealId(id)) {
+                PENDING_REAL_ATTRIBUTES.add(id);
+            }
+        }
+    }
+
+    /** Создаёт синхронизируемый RangedAttribute с широким диапазоном (персональные min/max задаются per-entity). */
+    public static Attribute createScriptAttribute(ResourceLocation rl, double defaultValue) {
+        double safeDefault = Double.isFinite(defaultValue)
+                ? Math.max(-1_000_000_000.0, Math.min(1_000_000_000.0, defaultValue))
+                : 0.0;
+        return new RangedAttribute(
+                "attribute.name." + rl.getNamespace() + "." + rl.getPath(),
+                safeDefault, -1_000_000_000.0, 1_000_000_000.0
+        ).setSyncable(true);
     }
 
     private static void onRegisterEvent(net.minecraftforge.registries.RegisterEvent event) {
@@ -566,6 +591,28 @@ public final class ScriptRegistries {
             if (!CUSTOM_TABS.isEmpty()) {
                 ScriptCraft.LOGGER.info("[ScriptCraft] Кастомных вкладок креатива: {}", CUSTOM_TABS.size());
             }
+        } else if (event.getRegistryKey().equals(ForgeRegistries.Keys.ATTRIBUTES)) {
+            net.minecraftforge.registries.IForgeRegistry<Attribute> reg = event.getForgeRegistry();
+            for (String id : PENDING_REAL_ATTRIBUTES) {
+                ResourceLocation rl = ResourceLocation.tryParse(id);
+                if (rl == null) continue;
+                if (reg != null && reg.containsKey(rl)) {
+                    ScriptCraft.LOGGER.warn("[ScriptCraft] define attribute '{}' пропущен при запуске: ID уже занят другим модом", id);
+                    continue;
+                }
+                double initial = 0.0;
+                var def = com.scriptcraft.script.runtime.ScriptAttributes.resolveDefinition(id);
+                if (def != null) {
+                    initial = def.initial();
+                }
+                Attribute attr = createScriptAttribute(rl, initial);
+                event.register(ForgeRegistries.Keys.ATTRIBUTES, rl, () -> attr);
+                DYNAMIC_ATTRIBUTES.put(id, attr);
+                DYNAMIC_ATTRIBUTE_INSTANCES.add(attr);
+            }
+            if (!DYNAMIC_ATTRIBUTES.isEmpty()) {
+                ScriptCraft.LOGGER.info("[ScriptCraft] Настоящих атрибутов при запуске: {}", DYNAMIC_ATTRIBUTES.size());
+            }
         }
     }
 
@@ -605,6 +652,42 @@ public final class ScriptRegistries {
 
     public static void recordDynamicRealItem(String id, Item item) {
         DYNAMIC_ITEMS.put(id, item);
+    }
+
+    public static void recordDynamicRealAttribute(String id, Attribute attribute) {
+        if (id != null && attribute != null) {
+            DYNAMIC_ATTRIBUTES.put(id, attribute);
+            DYNAMIC_ATTRIBUTE_INSTANCES.add(attribute);
+        }
+    }
+
+    public static void removeDynamicClientAttribute(String id) {
+        if (id == null) return;
+        Attribute removed = DYNAMIC_ATTRIBUTES.remove(id);
+        if (removed != null) {
+            DYNAMIC_ATTRIBUTE_INSTANCES.remove(removed);
+        }
+    }
+
+    public static boolean isRealAttribute(String id) {
+        return id != null && DYNAMIC_ATTRIBUTES.containsKey(id);
+    }
+
+    public static boolean isDynamicAttributeInstance(@org.jetbrains.annotations.Nullable Attribute attribute) {
+        return attribute != null && DYNAMIC_ATTRIBUTE_INSTANCES.contains(attribute);
+    }
+
+    @org.jetbrains.annotations.Nullable
+    public static Attribute realAttribute(String id) {
+        if (id == null) return null;
+        Attribute direct = DYNAMIC_ATTRIBUTES.get(id);
+        if (direct != null) return direct;
+        String regId = com.scriptcraft.script.runtime.ScriptAttributes.registryId(id);
+        return DYNAMIC_ATTRIBUTES.get(regId);
+    }
+
+    public static Set<String> realAttributeIds() {
+        return Collections.unmodifiableSet(new java.util.LinkedHashSet<>(DYNAMIC_ATTRIBUTES.keySet()));
     }
 
     public static void removeDynamicClientEntry(String id) {
@@ -678,6 +761,7 @@ public final class ScriptRegistries {
         modBus.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST, ScriptRegistries::onRegisterEvent);
         modBus.addListener(ScriptRegistries::onBuildCreativeTabContents);
         modBus.addListener(ScriptRegistries::onEntityAttributes);
+        modBus.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST, ScriptRegistries::onModifyEntityAttributes);
     }
 
     private static void onBuildCreativeTabContents(net.minecraftforge.event.BuildCreativeModeTabContentsEvent event) {
@@ -695,6 +779,20 @@ public final class ScriptRegistries {
     private static void onEntityAttributes(EntityAttributeCreationEvent event) {
         event.put(GEO_ENTITY.get(), ScriptGeoEntity.createAttributes().build());
         event.put(FAKE_NPC.get(), ScriptFakeNpcEntity.createAttributes().build());
+    }
+
+    /** Привязывает зарегистрированные скриптовые атрибуты ко всем живым сущностям (игрокам и мобам). */
+    private static void onModifyEntityAttributes(net.minecraftforge.event.entity.EntityAttributeModificationEvent event) {
+        if (DYNAMIC_ATTRIBUTES.isEmpty()) {
+            return;
+        }
+        for (EntityType<? extends net.minecraft.world.entity.LivingEntity> type : event.getTypes()) {
+            for (Attribute attr : DYNAMIC_ATTRIBUTES.values()) {
+                if (!event.has(type, attr)) {
+                    event.add(type, attr);
+                }
+            }
+        }
     }
 
 }

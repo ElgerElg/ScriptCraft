@@ -72,6 +72,14 @@ public class ScriptCraft {
         Set<String> realBlocks = new LinkedHashSet<>();
         Set<String> realItems = new LinkedHashSet<>();
         Set<String> realTabs = new LinkedHashSet<>();
+        Set<String> realAttributes = new LinkedHashSet<>();
+        ScriptLoader.getProgram().attributes().keySet().forEach(id -> {
+            String rid = com.scriptcraft.script.runtime.ScriptAttributes.registryId(id);
+            if (!rid.isEmpty()) realAttributes.add(rid);
+        });
+        if (FMLEnvironment.dist.isClient()) {
+            realAttributes.addAll(DefineCache.attributes());
+        }
         if (ScriptCraftConfig.registerRealIdsAtBoot()) {
             ScriptLoader.getProgram().blocks().forEach(b -> realBlocks.add(b.id()));
             ScriptLoader.getProgram().items().forEach(i -> realItems.add(i.id()));
@@ -83,7 +91,7 @@ public class ScriptCraft {
             }
             realItems.removeAll(realBlocks);
         }
-        ScriptRegistries.registerReal(realBlocks, realItems, realTabs);
+        ScriptRegistries.registerReal(realBlocks, realItems, realTabs, realAttributes);
         BindingStore.prepare(ScriptLoader.getProgram());
 
         // 3. Пул блоков/предметов (одинаковый у всех), настоящие id и вкладка творческого режима.

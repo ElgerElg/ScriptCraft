@@ -31,6 +31,7 @@ import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayDeque;
@@ -4416,8 +4417,8 @@ public final class StudioGuiEditor {
             case "bar" -> {
                 sb.append("bar");
                 if (!n.id.isEmpty()) sb.append(" \"").append(escapeQuotes(n.id)).append("\"");
-                sb.append(" value ").append(n.barValue.isEmpty() ? "0" : n.barValue);
-                if (!n.barMax.isEmpty()) sb.append(" max ").append(n.barMax);
+                sb.append(" value ").append(formatBarFieldForScript(n.barValue.isEmpty() ? "0" : n.barValue));
+                if (!n.barMax.isEmpty()) sb.append(" max ").append(formatBarFieldForScript(n.barMax));
                 if (n.barDir != null && n.barDir != BarDirection.LEFT_TO_RIGHT) {
                     sb.append(" direction ").append(n.barDir.name().toLowerCase(Locale.ROOT));
                 }
@@ -5115,15 +5116,22 @@ public final class StudioGuiEditor {
                         + ":" + n.boxRadius + ":" + (n.shadow ? "1" : "0") + ":" + (n.boxBlur ? "1" : "0");
                 yield new ImageElement(layout, spec, 0, 0, packed);
             }
-            case "text" -> new TextElement(layout, colorize(n.text), n.shadow, packed);
+            case "text" -> new TextElement(layout, colorize(previewUiText(n.text, null, null, collectStudioAttributes())), n.shadow, packed);
             case "button" -> new ButtonElement(layout, colorize(n.text), packed);
             case "image" -> new ImageElement(layout, n.text, n.texW, n.texH, packed);
-            case "bar" -> new BarElement(layout, ScreenMeta.packBarId(n.id, false, colorize(n.tooltip), extra.toString()),
-                    previewBarNum(n.barValue, "75"), previewBarNum(n.barMax, BarElement.defaultMax(n.barValue)),
-                    n.barDir == null ? BarDirection.LEFT_TO_RIGHT : n.barDir,
-                    n.barBgColor, n.barFillTex, n.barBgTex, n.texW, n.texH, colorize(n.text), n.shadow);
+            case "bar" -> {
+                Map<String, com.scriptcraft.script.parser.AttributeDefinition> sAttrs = collectStudioAttributes();
+                String[] pv = previewBarValues(n.barValue, n.barMax, sAttrs);
+                String pvText = previewUiText(n.text, pv[0], pv[1], sAttrs);
+                yield new BarElement(layout, ScreenMeta.packBarId(n.id, false, colorize(n.tooltip), extra.toString()),
+                        pv[0], pv[1],
+                        n.barDir == null ? BarDirection.LEFT_TO_RIGHT : n.barDir,
+                        n.barBgColor, n.barFillTex, n.barBgTex, n.texW, n.texH, colorize(pvText), n.shadow);
+            }
             case "slot" -> new SlotElement(layout, n.slotContent,
-                    n.slotContent == SlotElement.Content.TEXT ? colorize(n.text) : n.text,
+                    n.slotContent == SlotElement.Content.TEXT
+                            ? colorize(previewUiText(n.text, null, null, collectStudioAttributes()))
+                            : n.text,
                     n.slotCount, n.slotFrame, packed);
             case "hotbar" -> {
                 String spec = "__box__:" + Integer.toUnsignedString(0x88111827, 16)
@@ -5195,16 +5203,222 @@ public final class StudioGuiEditor {
         }
     }
 
-    private static String previewBarNum(String raw, String fallback) {
-        if (raw == null || raw.isBlank()) return fallback;
+    private static final Pattern PREVIEW_ATTR_REF = Pattern.compile(
+            "(?i)\\b(?:(?:max|maximum|min|minimum)\\s+(?:of\\s+)?)?attribute(?:_(?:max|min)|-(?:max|min))?\\s+(?:\"([^\"]+)\"|([a-z0-9_.:-]+))");
+    private static final Pattern PREVIEW_PERCENT_TOKEN = Pattern.compile("%([^%\\r\\n]+)%");
+
+    private static String formatBarFieldForScript(String raw) {
+        if (raw == null || raw.isBlank()) return "0";
         String s = raw.strip();
-        if (BarElement.isSource(s)) return s.toLowerCase(Locale.ROOT);
-        try {
-            double d = Double.parseDouble(s);
-            if (Double.isFinite(d)) return s;
-        } catch (NumberFormatException ignored) {
+        if (s.contains("%") && (s.contains(" ") || s.contains("\""))) {
+            return "\"" + escapeQuotes(s) + "\"";
         }
-        return fallback;
+        return s;
+    }
+
+    private static Map<String, com.scriptcraft.script.parser.AttributeDefinition> collectStudioAttributes() {
+        Map<String, com.scriptcraft.script.parser.AttributeDefinition> out = new LinkedHashMap<>();
+        try {
+            out.putAll(com.scriptcraft.script.ScriptLoader.getProgram().attributes());
+        } catch (Throwable ignored) {
+        }
+        try {
+            for (ScriptDocument d : StudioSession.docs.values()) {
+                if (d == null || !d.loaded || d.isImage) continue;
+                scanAttributesFromLines(d.lines, out);
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    private static void scanAttributesFromLines(List<String> lines,
+                                                Map<String, com.scriptcraft.script.parser.AttributeDefinition> out) {
+        if (lines == null || lines.isEmpty()) return;
+        for (int i = 0; i < lines.size(); i++) {
+            String raw = lines.get(i);
+            if (raw == null) continue;
+            String trimmed = raw.strip();
+            String low = trimmed.toLowerCase(Locale.ROOT);
+            if (!low.startsWith("define attribute ") || !low.endsWith(":")) continue;
+            String id = low.substring(17, low.length() - 1).strip();
+            if (id.isEmpty()) continue;
+            Map<String, String> props = new LinkedHashMap<>();
+            for (int j = i + 1; j < lines.size(); j++) {
+                String child = lines.get(j);
+                if (child == null) break;
+                String ct = child.strip();
+                if (ct.isEmpty() || ct.startsWith("#")) continue;
+                if (!child.startsWith("\t") && !child.startsWith("  ")) break;
+                String[] pair = ct.split(":", 2);
+                if (pair.length == 2) {
+                    String k = pair[0].strip().toLowerCase(Locale.ROOT);
+                    String v = pair[1].strip().toLowerCase(Locale.ROOT);
+                    if (v.length() >= 2 && v.startsWith("\"") && v.endsWith("\"")) {
+                        v = v.substring(1, v.length() - 1);
+                    }
+                    if (com.scriptcraft.script.parser.AttributeDefinition.KEYS.contains(k)) {
+                        props.putIfAbsent(k, v);
+                    }
+                }
+            }
+            try {
+                out.put(id, com.scriptcraft.script.parser.AttributeDefinition.parse(id, props));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+    }
+
+    @Nullable
+    private static com.scriptcraft.script.parser.AttributeDefinition lookupPreviewAttr(
+            @Nullable String expr, Map<String, com.scriptcraft.script.parser.AttributeDefinition> attrs) {
+        if (expr == null || expr.isBlank() || attrs == null || attrs.isEmpty()) return null;
+        Matcher m = PREVIEW_ATTR_REF.matcher(expr);
+        if (!m.find()) return null;
+        String id = (m.group(1) != null ? m.group(1) : m.group(2));
+        if (id == null || id.isBlank()) return null;
+        String clean = id.strip().toLowerCase(Locale.ROOT);
+        var exact = attrs.get(clean);
+        if (exact != null) return exact;
+        String scPrefix = com.scriptcraft.ScriptCraft.MODID + ":";
+        if (clean.startsWith(scPrefix)) {
+            return attrs.get(clean.substring(scPrefix.length()));
+        }
+        return attrs.get(scPrefix + clean);
+    }
+
+    @Nullable
+    private static Double tryParseFiniteDouble(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            double d = Double.parseDouble(raw.strip());
+            return Double.isFinite(d) ? d : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private static String fmtPreviewNum(double d) {
+        double r = Math.round(d * 10.0) / 10.0;
+        if (r == Math.rint(r)) return Long.toString((long) r);
+        return String.format(Locale.ROOT, "%.1f", r);
+    }
+
+    private static double previewAttrCurrent(com.scriptcraft.script.parser.AttributeDefinition def) {
+        if (def.initial() > def.min() + 1e-6 && def.initial() < def.max() - 1e-6) {
+            return def.initial();
+        }
+        return def.min() + (def.max() - def.min()) * 0.75;
+    }
+
+    private static double previewMaxForSource(String source) {
+        return switch (source.toLowerCase(Locale.ROOT)) {
+            case "max_health", "health", "food", "saturation", "armor", "absorption" -> 20.0;
+            case "max_air", "air" -> 300.0;
+            case "xp" -> 1.0;
+            default -> 100.0;
+        };
+    }
+
+    /** Вычисляет согласованную пару [previewVal, previewMax] для превью полосы в Студии. */
+    public static String[] previewBarValues(@Nullable String rawVal, @Nullable String rawMax,
+                                            @Nullable Map<String, com.scriptcraft.script.parser.AttributeDefinition> attrs) {
+        String vStr = rawVal == null ? "" : rawVal.strip();
+        String mStr = rawMax == null ? "" : rawMax.strip();
+        boolean vSrc = BarElement.isSource(vStr);
+        boolean mSrc = BarElement.isSource(mStr);
+        Double vNum = vSrc ? null : tryParseFiniteDouble(vStr);
+        Double mNum = mSrc ? null : tryParseFiniteDouble(mStr);
+
+        var attrDef = lookupPreviewAttr(vStr, attrs);
+        if (attrDef == null) {
+            attrDef = lookupPreviewAttr(mStr, attrs);
+        }
+
+        if (vSrc) {
+            String pvVal = vStr.toLowerCase(Locale.ROOT);
+            String pvMax;
+            if (mNum != null) pvMax = fmtPreviewNum(mNum);
+            else if (mSrc) pvMax = mStr.toLowerCase(Locale.ROOT);
+            else if (attrDef != null) pvMax = fmtPreviewNum(attrDef.max());
+            else pvMax = BarElement.defaultMax(pvVal);
+            return new String[]{pvVal, pvMax};
+        }
+
+        if (vNum != null) {
+            String pvVal = fmtPreviewNum(vNum);
+            String pvMax;
+            if (mNum != null) pvMax = fmtPreviewNum(mNum);
+            else if (mSrc) pvMax = mStr.toLowerCase(Locale.ROOT);
+            else if (attrDef != null) pvMax = fmtPreviewNum(attrDef.max());
+            else pvMax = fmtPreviewNum(Math.max(100.0, Math.ceil(Math.max(1.0, vNum) / 0.75)));
+            return new String[]{pvVal, pvMax};
+        }
+
+        // rawVal — выражение (например attribute "armor" of player или {mana::%player%})
+        double effMax;
+        String pvMax;
+        if (mNum != null && mNum > 0) {
+            effMax = mNum;
+            pvMax = fmtPreviewNum(effMax);
+        } else if (mSrc) {
+            pvMax = mStr.toLowerCase(Locale.ROOT);
+            effMax = previewMaxForSource(pvMax);
+        } else if (attrDef != null) {
+            effMax = attrDef.max();
+            pvMax = fmtPreviewNum(effMax);
+        } else {
+            effMax = 100.0;
+            pvMax = "100";
+        }
+
+        double effVal = (attrDef != null && mNum == null && !mSrc)
+                ? previewAttrCurrent(attrDef)
+                : effMax * 0.75;
+        return new String[]{fmtPreviewNum(effVal), pvMax};
+    }
+
+    /** Подставляет аккуратные значения-примеры вместо %attribute ...% (и %{var}% в полосах) для превью в Студии. */
+    public static String previewUiText(@Nullable String rawText, @Nullable String barValPreview,
+                                       @Nullable String barMaxPreview,
+                                       @Nullable Map<String, com.scriptcraft.script.parser.AttributeDefinition> attrs) {
+        if (rawText == null || rawText.isEmpty() || rawText.indexOf('%') < 0) {
+            return rawText == null ? "" : rawText;
+        }
+        Matcher m = PREVIEW_PERCENT_TOKEN.matcher(rawText);
+        StringBuffer sb = new StringBuffer(rawText.length());
+        while (m.find()) {
+            String inner = m.group(1).strip();
+            String replacement = null;
+            if (PREVIEW_ATTR_REF.matcher(inner).find()) {
+                String low = inner.toLowerCase(Locale.ROOT);
+                var def = lookupPreviewAttr(inner, attrs);
+                boolean isMax = low.contains("attribute_max") || low.contains("attribute-max")
+                        || low.startsWith("max ") || low.startsWith("maximum ")
+                        || low.matches(".*\\bmax\\s+of\\b.*") || low.matches(".*\\bmaximum\\s+of\\b.*");
+                boolean isMin = !isMax && (low.contains("attribute_min") || low.contains("attribute-min")
+                        || low.startsWith("min ") || low.startsWith("minimum ")
+                        || low.matches(".*\\bmin\\s+of\\b.*") || low.matches(".*\\bminimum\\s+of\\b.*"));
+                if (isMax) {
+                    replacement = def != null ? fmtPreviewNum(def.max())
+                            : (barMaxPreview != null && !BarElement.isSource(barMaxPreview) ? barMaxPreview : "100");
+                } else if (isMin) {
+                    replacement = def != null ? fmtPreviewNum(def.min()) : "0";
+                } else {
+                    replacement = def != null ? fmtPreviewNum(previewAttrCurrent(def))
+                            : (barValPreview != null && !BarElement.isSource(barValPreview) ? barValPreview : "75");
+                }
+            } else if (barValPreview != null && inner.startsWith("{") && inner.endsWith("}")) {
+                replacement = BarElement.isSource(barValPreview) ? "75" : barValPreview;
+            }
+            if (replacement != null) {
+                m.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+            } else {
+                m.appendReplacement(sb, Matcher.quoteReplacement(m.group(0)));
+            }
+        }
+        m.appendTail(sb);
+        return sb.toString();
     }
 
     /** Вычисляет реальный прямоугольник элемента на виртуальном экране virtualW × virtualH. */
@@ -5215,7 +5429,7 @@ public final class StudioGuiEditor {
         int ew = n.w;
         int eh = n.h;
         if ("text".equals(n.kind)) {
-            String s = colorize(n.text);
+            String s = colorize(previewUiText(n.text, null, null, collectStudioAttributes()));
             List<String> lines = NanoVgEngine.wrapLines(font, n.font, n.fontSize, s, n.wrapWidth);
             int lh = NanoVgEngine.lineHeight(font, n.font, n.fontSize);
             int maxW = 8;
@@ -5627,9 +5841,19 @@ public final class StudioGuiEditor {
             int[] b = nodeBounds(font, n, sw, sh);
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
             boolean hot = vmx >= bx && vmy >= by && vmx < bx + bw && vmy < by + bh;
-            ElementRenderer.renderToggleWidget(g, font, tg, bx, by, bw, bh, tg.value(), hot);
+            ElementRenderer.setAnimKeyPrefix("stu:" + activeScreenIdx + ":");
+            try {
+                ElementRenderer.renderToggleWidget(g, font, tg, bx, by, bw, bh, tg.value(), hot);
+            } finally {
+                ElementRenderer.setAnimKeyPrefix("");
+            }
         } else {
-            ElementRenderer.render(g, font, el, sw, sh, vmx, vmy, 0);
+            ElementRenderer.setAnimKeyPrefix("stu:" + activeScreenIdx + ":");
+            try {
+                ElementRenderer.render(g, font, el, sw, sh, vmx, vmy, 0);
+            } finally {
+                ElementRenderer.setAnimKeyPrefix("");
+            }
             // Если это картинка и текстура ещё не загружена, рисуем аккуратный плейсхолдер, чтобы элемент было видно на холсте
             if ("image".equals(n.kind)) {
                 int[] b = nodeBounds(font, n, sw, sh);
@@ -11546,8 +11770,14 @@ public final class StudioGuiEditor {
             case "fps" -> n.fps = Math.max(1, Math.min(60, parseIntSafe(raw, n.fps)));
             case "hoverCircle" -> n.hoverCircle = Math.max(0, parseIntSafe(raw, n.hoverCircle));
             case "rotation" -> n.rotation = parseDoubleSafe(raw, n.rotation);
-            case "barValue" -> n.barValue = BarValue.fromField(raw);
-            case "barMax" -> n.barMax = BarValue.fromField(raw);
+            case "barValue" -> {
+                n.barValue = BarValue.fromField(raw);
+                ElementRenderer.clearStudioBarAnims();
+            }
+            case "barMax" -> {
+                n.barMax = BarValue.fromField(raw);
+                ElementRenderer.clearStudioBarAnims();
+            }
             case "barSegments" -> n.barSegments = Math.max(2, Math.min(32, parseIntSafe(raw, n.barSegments)));
             case "barThickness" -> n.barThickness = Math.max(0, Math.min(64, parseIntSafe(raw, n.barThickness)));
             case "barRadius" -> n.barRadius = Math.max(0, Math.min(32, parseIntSafe(raw, Math.max(0, n.barRadius))));

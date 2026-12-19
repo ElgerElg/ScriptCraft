@@ -105,6 +105,7 @@ public final class ServerEvents {
             com.scriptcraft.world.MovingStructureManager.onLogin(player);
             // HUD, созданный до выхода игрока, отправляется заново (клиент при отключении его стёр).
             // Если скрипт "on join" создаст тот же HUD ещё раз, повторной отправки не будет — сервер сравнит.
+            com.scriptcraft.script.runtime.ScriptAttributes.syncEntityAttributes(player);
             HudManager.onLogin(player);
             // До скриптов входа: вещи с диска не считаются получением. give из on join — уже следующий тик.
             InventoryWatch.baseline(player);
@@ -135,6 +136,7 @@ public final class ServerEvents {
             com.scriptcraft.script.runtime.VehicleManager.onQuit(player);
             com.scriptcraft.script.runtime.BossBarManager.onQuit(player);
             com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerQuit(player.getUUID());
+            com.scriptcraft.script.runtime.ScriptAttributes.onPlayerQuit(player.getUUID());
             com.scriptcraft.world.RegionManager.onQuit(player);
             ScoreboardManager.onQuit(player);
             SNEAK_STATE.remove(player.getUUID());
@@ -237,6 +239,7 @@ public final class ServerEvents {
         com.scriptcraft.script.runtime.NpcManager.onServerStopped();
         com.scriptcraft.script.runtime.PropManager.onServerStopped();
         com.scriptcraft.script.runtime.AnimationStateTracker.onServerStopped();
+        com.scriptcraft.script.runtime.ScriptAttributes.onServerStopped();
         com.scriptcraft.script.runtime.JoinQuitMessages.onServerStopped();
         com.scriptcraft.script.runtime.Effects.clearCustomNames();
         SNEAK_STATE.clear();
@@ -255,6 +258,7 @@ public final class ServerEvents {
             ResourceSync.tick(event.getServer());
             SlotMigration.tick(event.getServer());
             ScriptLoader.tick(event.getServer());
+            com.scriptcraft.script.runtime.ScriptAttributes.tickServer(event.getServer());
             com.scriptcraft.screen.ScreenManager.flushDirty(event.getServer());
             com.scriptcraft.screen.WorldScreenManager.flushDirty(event.getServer());
             HudManager.flushDirty(event.getServer());
@@ -318,10 +322,18 @@ public final class ServerEvents {
     }
 
     @SubscribeEvent
+    public static void onPlayerClone(PlayerEvent.Clone event) {
+        if (!event.getEntity().level().isClientSide) {
+            com.scriptcraft.script.runtime.ScriptAttributes.copyOnClone(event.getOriginal(), event.getEntity());
+        }
+    }
+
+    @SubscribeEvent
     public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             MOVE_STATE.remove(player.getUUID());
             com.scriptcraft.script.runtime.EntityScaleManager.onRespawnOrClone(player);
+            com.scriptcraft.script.runtime.ScriptAttributes.syncEntityAttributes(player);
             ScriptLoader.fireEvent(ScriptEvent.RESPAWN, player);
         }
     }

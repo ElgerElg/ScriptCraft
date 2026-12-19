@@ -233,18 +233,22 @@ public final class BindingStore {
     /** Привязать define текущей программы (в режиме настоящих ID — Вариант Б: горячая Mixin-регистрация новых define!) и выставить {@link Bindings}. */
     public static synchronized Result bind(MinecraftServer server, ScriptProgram program) {
         data(server);
-        List<DynamicRegistryManager.HotEntry> hotEntries = List.of();
+        List<DynamicRegistryManager.HotEntry> hotEntries = new ArrayList<>();
         if (com.scriptcraft.config.ScriptCraftConfig.registerRealIds()) {
-            hotEntries = DynamicRegistryManager.ensureServerRealEntries(program.blocks(), program.items());
+            hotEntries.addAll(DynamicRegistryManager.ensureServerRealEntries(program.blocks(), program.items()));
             if (!hotEntries.isEmpty()) {
                 boolean hd = false;
                 for (DynamicRegistryManager.HotEntry he : hotEntries) {
+                    if (he.isAttribute()) continue;
                     hd |= (he.isBlock() ? KNOWN_REAL_BLOCKS.add(he.id()) : KNOWN_REAL_ITEMS.add(he.id()));
                 }
                 if (hd) {
                     saveHints();
                 }
             }
+        }
+        if (!program.attributes().isEmpty()) {
+            hotEntries.addAll(DynamicRegistryManager.ensureServerRealAttributes(program.attributes().values()));
         }
         boolean[] hintsDirty = {false};
         boolean[] worldDirty = {false};
