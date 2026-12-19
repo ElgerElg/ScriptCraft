@@ -628,15 +628,37 @@ public final class NanoVgEngine {
                 com.scriptcraft.util.TextFormat.parseSegments(text, argb & 0x00FFFFFF);
         if (segments.isEmpty()) return;
 
+        long obfTick = System.currentTimeMillis() / 45L;
         if (shadow) {
-            drawBakedSegments(g, mcFont, bf, segments, x + 0.8f, y + 0.8f, fa * 0.6f, true);
+            drawBakedSegments(g, mcFont, bf, segments, x + 0.8f, y + 0.8f, fa * 0.6f, true, obfTick);
         }
-        drawBakedSegments(g, mcFont, bf, segments, x, y, fa, false);
+        drawBakedSegments(g, mcFont, bf, segments, x, y, fa, false, obfTick);
+    }
+
+    private static final char[] OBF_NARROW = "!|:;.,'`iIl1".toCharArray();
+    private static final char[] OBF_WIDE = "WMmw@#%&80$X".toCharArray();
+    private static final char[] OBF_NORMAL = "ABCDEFGHJKLPQRSTUVXYZabcdefghknopqrstuvxyz02345679#$%&?+=~*".toCharArray();
+
+    private static char pickObfuscatedGlyph(char orig, long obfTick, int charIdx) {
+        char[] pool;
+        if (orig == 'i' || orig == 'l' || orig == 'I' || orig == '!' || orig == '|' || orig == ':'
+                || orig == ';' || orig == '.' || orig == ',' || orig == '\'' || orig == '`') {
+            pool = OBF_NARROW;
+        } else if (orig == 'W' || orig == 'M' || orig == 'w' || orig == 'm' || orig == '@'
+                || orig == '%' || orig == '&' || orig == '#' || orig == 'Ш' || orig == 'Щ'
+                || orig == 'Ж' || orig == 'Ф' || orig == 'Ю' || orig == 'ш' || orig == 'щ'
+                || orig == 'ж' || orig == 'ф' || orig == 'ю') {
+            pool = OBF_WIDE;
+        } else {
+            pool = OBF_NORMAL;
+        }
+        int h = (int) ((obfTick * 0x9E3779B9L) ^ (charIdx * 0x85EBCA6BL) ^ (orig * 31L));
+        return pool[Math.floorMod(h, pool.length)];
     }
 
     private static void drawBakedSegments(GuiGraphics g, Font mcFont, BakedFont bf,
                                           List<com.scriptcraft.util.TextFormat.ColorSegment> segments,
-                                          float startX, float startY, float alpha, boolean shadowPass) {
+                                          float startX, float startY, float alpha, boolean shadowPass, long obfTick) {
         float invSup = 1.0f / bf.supersample;
         float baselineY = (startY + bf.ascent - 1.0f) * bf.supersample;
         RenderSystem.enableBlend();
@@ -657,7 +679,10 @@ public final class NanoVgEngine {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FloatBuffer xb = stack.floats(startX * bf.supersample);
             FloatBuffer yb = stack.floats(baselineY);
+            FloatBuffer tmpX = stack.floats(0f);
+            FloatBuffer tmpY = stack.floats(baselineY);
             STBTTAlignedQuad q = STBTTAlignedQuad.malloc(stack);
+            int globalCharIdx = 0;
 
             for (com.scriptcraft.util.TextFormat.ColorSegment seg : segments) {
                 int ir = shadowPass ? 20 : ((seg.rgb() >> 16) & 0xFF);
@@ -668,9 +693,29 @@ public final class NanoVgEngine {
                 String s = seg.text();
 
                 for (int i = 0; i < s.length(); i++) {
-                    char c = s.charAt(i);
+                    char origChar = s.charAt(i);
+                    int gIdx = globalCharIdx++;
+                    char c = (seg.obfuscated() && !Character.isWhitespace(origChar))
+                            ? pickObfuscatedGlyph(origChar, obfTick, gIdx)
+                            : origChar;
                     float vOff = 0f;
-                    if (c >= 32 && c < 128) {
+                    if (seg.obfuscated() && !Character.isWhitespace(origChar)) {
+                        // Сохраняем точную ширину исходного символа, чтобы текст с &k не дёргался при выравнивании
+                        float cellStartX = xb.get(0);
+                        float cellAdv;
+                        if (origChar >= 32 && origChar < 128) {
+                            cellAdv = bf.asciiChars.get(origChar - 32).xadvance();
+                        } else if (origChar >= 0x0400 && origChar <= 0x04FF) {
+                            cellAdv = bf.cyrChars.get(origChar - 0x0400).xadvance();
+                        } else {
+                            cellAdv = mcFont.width(String.valueOf(origChar)) * bf.supersample;
+                        }
+                        float glyphAdv = bf.asciiChars.get(c - 32).xadvance();
+                        tmpX.put(0, cellStartX + (cellAdv - glyphAdv) * 0.5f);
+                        tmpY.put(0, baselineY);
+                        STBTruetype.stbtt_GetBakedQuad(bf.asciiChars, bf.texW, bf.texH, c - 32, tmpX, tmpY, q, true);
+                        xb.put(0, cellStartX + cellAdv);
+                    } else if (c >= 32 && c < 128) {
                         STBTruetype.stbtt_GetBakedQuad(bf.asciiChars, bf.texW, bf.texH, c - 32, xb, yb, q, true);
                     } else if (c >= 0x0400 && c <= 0x04FF) {
                         STBTruetype.stbtt_GetBakedQuad(bf.cyrChars, bf.texW, bf.texH, c - 0x0400, xb, yb, q, true);

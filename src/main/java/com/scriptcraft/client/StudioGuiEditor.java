@@ -8647,7 +8647,7 @@ public final class StudioGuiEditor {
         g.enableScissor(pvX + 2, pvY + 2, pvX + pvW - 2, pvY + pvH - 2);
         int py = pvY + 4;
         for (String line : preview.split("\n", -1)) {
-            for (var seq : font.split(net.minecraft.network.chat.Component.literal(line), Math.max(40, pvW - 8))) {
+            for (var seq : font.split(com.scriptcraft.util.TextFormat.format(line), Math.max(40, pvW - 8))) {
                 if (py > pvY + pvH - 8) break;
                 g.drawString(font, seq, pvX + 4, py, TEXT, false);
                 py += 10;
@@ -12310,7 +12310,26 @@ public final class StudioGuiEditor {
 
     private static String colorize(String s) {
         if (s == null || s.isEmpty()) return "";
-        return s.replaceAll("&([0-9a-fk-orA-FK-OR])", "\u00a7$1");
+        StringBuilder sb = null;
+        int n = s.length();
+        for (int i = 0; i < n; i++) {
+            char c = s.charAt(i);
+            if (c == '&' && i + 1 < n) {
+                char next = Character.toLowerCase(s.charAt(i + 1));
+                if ((next >= '0' && next <= '9') || (next >= 'a' && next <= 'f')
+                        || (next >= 'k' && next <= 'o') || next == 'r') {
+                    if (sb == null) {
+                        sb = new StringBuilder(n);
+                        sb.append(s, 0, i);
+                    }
+                    sb.append('\u00a7').append(next);
+                    i++;
+                    continue;
+                }
+            }
+            if (sb != null) sb.append(c);
+        }
+        return sb == null ? s : sb.toString();
     }
 
     private static String trimWidth(Font font, String text, int maxW) {

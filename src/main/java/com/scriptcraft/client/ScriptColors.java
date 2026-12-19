@@ -98,6 +98,10 @@ public final class ScriptColors {
                     i += 2;
                     continue;
                 }
+                if (run.obf) {
+                    flush(out, cur, run);
+                    run = run.withoutObf();
+                }
                 cur.append(c);
                 flush(out, cur, run);
                 inside = !inside;
@@ -107,12 +111,14 @@ public final class ScriptColors {
                 i++;
                 continue;
             }
-            int code = (quoteColors && inside) ? codeAt(line, i) : -1;
-            if (code >= 0 && i + 1 < end) {
+            var tag = quoteColors && inside ? com.scriptcraft.util.TextFormat.matchTag(line, i) : null;
+            if (tag != null && i + tag.length() <= end) {
                 flush(out, cur, run);
-                run = run.apply((char) code, baseRgb);
-                cur.append(line, i, i + 2);
-                i += 2;
+                run = tag.hasRgb() ? run.color(tag.rgb())
+                        : run.apply(Character.toLowerCase(line.charAt(i + 1)), baseRgb);
+                // Keep the source tags readable even while the following text animates.
+                out.add(new Piece(line.substring(i, i + tag.length()), run.withoutObf(), false));
+                i += tag.length();
                 continue;
             }
             cur.append(c);
@@ -187,29 +193,22 @@ public final class ScriptColors {
                 .withBold(run.bold)
                 .withItalic(run.italic)
                 .withUnderlined(run.under)
-                .withStrikethrough(run.strike);
+                .withStrikethrough(run.strike)
+                .withObfuscated(run.obf);
         return Component.literal(text).withStyle(style);
     }
 
-    /** Код формата в этой позиции или -1. Второе значение — сам код (буква). */
-    private static int codeAt(String line, int i) {
-        if (line.charAt(i) != '&' || i + 1 >= line.length()) {
-            return -1;
-        }
-        char c = Character.toLowerCase(line.charAt(i + 1));
-        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == 'k' || c == 'l' || c == 'm' || c == 'n' || c == 'o' || c == 'r') {
-            return c;
-        }
-        return -1;
-    }
-
-    private record Run(int rgb, boolean bold, boolean italic, boolean under, boolean strike) {
+    private record Run(int rgb, boolean bold, boolean italic, boolean under, boolean strike, boolean obf) {
         static Run base() {
-            return new Run(0xE7E9EF, false, false, false, false);
+            return new Run(0xE7E9EF, false, false, false, false, false);
         }
 
         static Run base(int rgb) {
-            return new Run(rgb, false, false, false, false);
+            return new Run(rgb, false, false, false, false, false);
+        }
+
+        Run withoutObf() {
+            return obf ? new Run(rgb, bold, italic, under, strike, false) : this;
         }
 
         Run apply(char code, int baseRgb) {
@@ -230,10 +229,11 @@ public final class ScriptColors {
                 case 'd' -> color(0xFF55FF);
                 case 'e' -> color(0xFFFF55);
                 case 'f' -> color(0xFFFFFF);
-                case 'l' -> new Run(rgb, true, italic, under, strike);
-                case 'm' -> new Run(rgb, bold, italic, under, true);
-                case 'n' -> new Run(rgb, bold, italic, true, strike);
-                case 'o' -> new Run(rgb, bold, true, under, strike);
+                case 'k' -> new Run(rgb, bold, italic, under, strike, true);
+                case 'l' -> new Run(rgb, true, italic, under, strike, obf);
+                case 'm' -> new Run(rgb, bold, italic, under, true, obf);
+                case 'n' -> new Run(rgb, bold, italic, true, strike, obf);
+                case 'o' -> new Run(rgb, bold, true, under, strike, obf);
                 case 'r' -> base(baseRgb);
                 default -> this;
             };
@@ -241,7 +241,7 @@ public final class ScriptColors {
 
         /** Цвет в чате сбрасывает жирность и прочие флаги. */
         private Run color(int next) {
-            return new Run(next, false, false, false, false);
+            return new Run(next, false, false, false, false, false);
         }
     }
 }

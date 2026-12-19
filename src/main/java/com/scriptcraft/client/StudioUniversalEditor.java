@@ -4235,10 +4235,11 @@ public final class StudioUniversalEditor {
                     float effPct = totalWeight > 0 ? (wt / (float) totalWeight) * chF * 100f : 0f;
 
                     String nm = trimOrEmpty(row.get("name"));
-                    String disp = nm.isEmpty() ? shortTail(itemId, 24) : stripColorCodes(nm);
+                    String disp = nm.isEmpty() ? shortTail(itemId, 24) : nm;
                     String pctTxt = String.format(Locale.ROOT, "%.1f%%", effPct);
                     int pctW = font.width(pctTxt);
-                    g.drawString(font, trimWidth(font, disp, Math.max(30, rw - 42 - pctW)), rx + 30, cy + 4, sel ? GOLD : TEXT, false);
+                    var label = com.scriptcraft.util.TextFormat.format(disp);
+                    g.drawString(font, net.minecraft.locale.Language.getInstance().getVisualOrder(font.substrByWidth(label, Math.max(30, rw - 42 - pctW))), rx + 30, cy + 4, sel ? GOLD : TEXT, false);
                     g.drawString(font, pctTxt, rx + rw - pctW - 6, cy + 4, FeatureKind.LOOT.color, false);
 
                     String sub = "×" + row.getOrDefault("count", "1") + " · w:" + wt + (chF < 0.999f ? " · ch:" + Math.round(chF * 100) + "%" : "");

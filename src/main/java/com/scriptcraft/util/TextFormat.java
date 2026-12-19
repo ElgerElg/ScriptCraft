@@ -19,9 +19,13 @@ public final class TextFormat {
     private TextFormat() {
     }
 
-    /** Один цветной/стилизованный фрагмент текста (для кастомных .ttf/.otf шрифтов NanoVG). */
+    /** Один цветной/стилизованный фрагмент текста (для кастомных .ttf/.otf шрифтов NanoVG и текстовых анимаций). */
     public record ColorSegment(String text, int rgb, boolean bold, boolean italic,
-                               boolean underline, boolean strikethrough) {
+                               boolean underline, boolean strikethrough, boolean obfuscated) {
+        public ColorSegment(String text, int rgb, boolean bold, boolean italic,
+                            boolean underline, boolean strikethrough) {
+            this(text, rgb, bold, italic, underline, strikethrough, false);
+        }
     }
 
     /** Результат разбора одного цветового/стилевого тега в позиции i: длина тега и действие. */
@@ -57,7 +61,7 @@ public final class TextFormat {
         if (raw == null || raw.length() < 2) {
             return false;
         }
-        return raw.indexOf('&') >= 0 || raw.indexOf("<#") >= 0 || raw.indexOf("§#") >= 0
+        return raw.indexOf('&') >= 0 || raw.indexOf("<#") >= 0 || raw.indexOf("§k") >= 0 || raw.indexOf("§K") >= 0 || raw.indexOf("§#") >= 0
                 || raw.indexOf("§x") >= 0 || raw.indexOf("§X") >= 0
                 || raw.indexOf("<rgb(") >= 0 || raw.indexOf("<RGB(") >= 0
                 || raw.indexOf("§rgb(") >= 0 || raw.indexOf("§RGB(") >= 0;
@@ -132,33 +136,34 @@ public final class TextFormat {
         List<ColorSegment> out = new ArrayList<>();
         StringBuilder seg = new StringBuilder();
         int curRgb = baseRgb;
-        boolean bold = false, italic = false, underline = false, strike = false;
+        boolean bold = false, italic = false, underline = false, strike = false, obf = false;
         int len = raw.length();
 
         for (int i = 0; i < len; ) {
             TagMatch tm = matchTag(raw, i);
             if (tm != null) {
                 if (seg.length() > 0) {
-                    out.add(new ColorSegment(seg.toString(), curRgb, bold, italic, underline, strike));
+                    out.add(new ColorSegment(seg.toString(), curRgb, bold, italic, underline, strike, obf));
                     seg.setLength(0);
                 }
                 if (tm.reset) {
                     curRgb = baseRgb;
-                    bold = italic = underline = strike = false;
+                    bold = italic = underline = strike = obf = false;
                 } else if (tm.hasRgb()) {
                     curRgb = tm.rgb & 0x00FFFFFF;
-                    bold = italic = underline = strike = false;
+                    bold = italic = underline = strike = obf = false;
                 } else if (tm.format != null) {
                     if (tm.format.isColor()) {
                         Integer c = tm.format.getColor();
                         curRgb = c != null ? (c & 0x00FFFFFF) : baseRgb;
-                        bold = italic = underline = strike = false;
+                        bold = italic = underline = strike = obf = false;
                     } else {
                         switch (tm.format) {
                             case BOLD -> bold = true;
                             case ITALIC -> italic = true;
                             case UNDERLINE -> underline = true;
                             case STRIKETHROUGH -> strike = true;
+                            case OBFUSCATED -> obf = true;
                             default -> {
                             }
                         }
@@ -171,7 +176,7 @@ public final class TextFormat {
             i++;
         }
         if (seg.length() > 0) {
-            out.add(new ColorSegment(seg.toString(), curRgb, bold, italic, underline, strike));
+            out.add(new ColorSegment(seg.toString(), curRgb, bold, italic, underline, strike, obf));
         }
         return out;
     }

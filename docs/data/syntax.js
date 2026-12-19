@@ -18,6 +18,10 @@ window.SC_DOCS.syntax = {
   version: "1.4.9",
   releases: {
     "1.4.9": {
+      "expr-colors": {
+        ru: "В Studio и превью GUI/HUD код &k перемешивает символы, в том числе с пользовательскими шрифтами. Код &r завершает эффект.",
+        en: "Studio and GUI/HUD previews now scramble characters with &k, including custom fonts. Use &r to end the effect."
+      },
       "hud-bar": {
         ru: "Полосы bar теперь принимают любые выражения и кастомные атрибуты в value/max (например attribute \"armor\" of player и attribute_max \"armor\" of player) с автообновлением в HUD; добавлены 8 форм (rect, pill, segmented, chevron, ring, radial, arc, framed), segments, thickness, color2, border, border_width, radius, trail_color и эффекты shimmer, stripes, pulse_low, glow для Vanilla и NanoVG.",
         en: "Bars now accept arbitrary expressions and custom attributes in value/max (e.g. attribute \"armor\" of player and attribute_max \"armor\" of player) with live HUD auto-refresh; added 8 bar shapes (rect, pill, segmented, chevron, ring, radial, arc, framed), segments, thickness, color2, border, border_width, radius, trail_color, and shimmer/stripes/pulse_low/glow effects in both Vanilla and NanoVG."
@@ -2967,8 +2971,8 @@ set {vip::%player%} to true`,
       "&r"
     ],
     desc: {
-      ru: "Цветовые коды и форматирование в стиле Bukkit работают в чате, титрах, скорборде, именах предметов, HUD и GUI:\n• Цвета: `&0` чёрный, `&1` тёмно-синий, `&2` тёмно-зелёный, `&3` бирюзовый, `&4` тёмно-красный, `&5` фиолетовый, `&6` золотой, `&7` серый, `&8` тёмно-серый, `&9` синий, `&a` зелёный, `&b` голубой, `&c` красный, `&d` розовый, `&e` жёлтый, `&f` белый.\n• Форматирование: `&l` жирный, `&o` курсив, `&n` подчёркнутый, `&m` зачёркнутый, `&k` бегущие символы, `&r` сброс стиля.",
-      en: "Bukkit-style colour and formatting codes work in chat, titles, scoreboards, item names, HUD and GUI:\n• Colours: `&0` black, `&1` dark blue, `&2` dark green, `&3` dark aqua, `&4` dark red, `&5` dark purple, `&6` gold, `&7` gray, `&8` dark gray, `&9` blue, `&a` green, `&b` aqua, `&c` red, `&d` light purple, `&e` yellow, `&f` white.\n• Formatting: `&l` bold, `&o` italic, `&n` underline, `&m` strikethrough, `&k` obfuscated, `&r` reset."
+      ru: "Цветовые коды и форматирование в стиле Bukkit работают в чате, титрах, скорборде, именах предметов, HUD и GUI. В Studio попробуйте `&a&kABC&r OK` — меняются только символы ABC. В редакторе кода включите подсветку строк в кавычках:\n• Цвета: `&0` чёрный, `&1` тёмно-синий, `&2` тёмно-зелёный, `&3` бирюзовый, `&4` тёмно-красный, `&5` фиолетовый, `&6` золотой, `&7` серый, `&8` тёмно-серый, `&9` синий, `&a` зелёный, `&b` голубой, `&c` красный, `&d` розовый, `&e` жёлтый, `&f` белый.\n• Форматирование: `&l` жирный, `&o` курсив, `&n` подчёркнутый, `&m` зачёркнутый, `&k` бегущие символы, `&r` сброс стиля.",
+      en: "Bukkit-style colour and formatting codes work in chat, titles, scoreboards, item names, HUD and GUI. Try `&a&kABC&r OK` in Studio. Only ABC changes. Enable quoted string colors in the code editor:\n• Colours: `&0` black, `&1` dark blue, `&2` dark green, `&3` dark aqua, `&4` dark red, `&5` dark purple, `&6` gold, `&7` gray, `&8` dark gray, `&9` blue, `&a` green, `&b` aqua, `&c` red, `&d` light purple, `&e` yellow, `&f` white.\n• Formatting: `&l` bold, `&o` italic, `&n` underline, `&m` strikethrough, `&k` obfuscated, `&r` reset."
     },
     example: `send "&6&lМАГАЗИН &r&7— &aоткрыт! &e&nНажми /shop" to player
 send "&c&mСтарая цена: 100 &r&aНовая: 50" to player`,

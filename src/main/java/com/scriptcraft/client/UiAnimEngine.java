@@ -1090,14 +1090,15 @@ public final class UiAnimEngine {
     }
 
     private static String applySegCodes(String plain, com.scriptcraft.util.TextFormat.ColorSegment seg) {
-        if (!seg.bold() && !seg.italic() && !seg.underline() && !seg.strikethrough()) {
+        if (!seg.bold() && !seg.italic() && !seg.underline() && !seg.strikethrough() && !seg.obfuscated()) {
             return plain;
         }
-        StringBuilder sb = new StringBuilder(plain.length() + 8);
+        StringBuilder sb = new StringBuilder(plain.length() + 10);
         if (seg.bold()) sb.append("§l");
         if (seg.italic()) sb.append("§o");
         if (seg.underline()) sb.append("§n");
         if (seg.strikethrough()) sb.append("§m");
+        if (seg.obfuscated()) sb.append("§k");
         sb.append(plain);
         return sb.toString();
     }
