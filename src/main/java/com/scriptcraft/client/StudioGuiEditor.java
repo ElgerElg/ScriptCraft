@@ -61,20 +61,37 @@ import java.util.regex.Pattern;
  */
 @OnlyIn(Dist.CLIENT)
 public final class StudioGuiEditor {
-    private static final int BG_DARK = 0xFF0A0E15;
-    private static final int PANEL_BG = 0xF4131A26;
-    private static final int PANEL_HDR = 0xF8182130;
-    private static final int ROW_BG = 0xFF1B2434;
-    private static final int ROW_HOT = 0xFF263349;
-    private static final int ROW_SEL = 0xFF233856;
-    private static final int EDGE = 0xFF2B364A;
-    private static final int EDGE_HOT = 0xFF4A6084;
-    private static final int GOLD = 0xFFF0B85B;
-    private static final int ACCENT = 0xFF58A6FF;
-    private static final int GREEN = 0xFF4CC38A;
-    private static final int RED = 0xFFE56B6F;
-    private static final int TEXT = 0xFFE8EDF5;
-    private static final int MUTED = 0xFF8A96AA;
+    private static int BG_DARK = 0xFF0A0E15;
+    private static int PANEL_BG = 0xF4131A26;
+    private static int PANEL_HDR = 0xF8182130;
+    private static int ROW_BG = 0xFF1B2434;
+    private static int ROW_HOT = 0xFF263349;
+    private static int ROW_SEL = 0xFF233856;
+    private static int EDGE = 0xFF2B364A;
+    private static int EDGE_HOT = 0xFF4A6084;
+    private static int GOLD = 0xFFF0B85B;
+    private static int ACCENT = 0xFF58A6FF;
+    private static int GREEN = 0xFF4CC38A;
+    private static int RED = 0xFFE56B6F;
+    private static int TEXT = 0xFFE8EDF5;
+    private static int MUTED = 0xFF8A96AA;
+
+    public static void syncTheme() {
+        BG_DARK = StudioTheme.codeBg();
+        PANEL_BG = StudioTheme.surface();
+        PANEL_HDR = StudioTheme.bar();
+        ROW_BG = StudioTheme.row();
+        ROW_HOT = StudioTheme.rowHot();
+        ROW_SEL = StudioTheme.rowSel();
+        EDGE = StudioTheme.edge();
+        EDGE_HOT = StudioTheme.edgeHot();
+        GOLD = StudioTheme.gold();
+        ACCENT = StudioTheme.accent();
+        GREEN = StudioTheme.green();
+        RED = StudioTheme.red();
+        TEXT = StudioTheme.text();
+        MUTED = StudioTheme.muted();
+    }
 
     private static final int TOP_BAR_H = 22;
     private static final Pattern SIZE_PAT = Pattern.compile("(\\d{1,4})x(\\d{1,4})");
@@ -656,6 +673,9 @@ public final class StudioGuiEditor {
         public double hoverPitch = 1.0;
         public String clickableOverride = ""; // "" (auto/inherit), "true", "false"
         public String clickSound = "";        // "" (inherit), "none", or sound id
+        public String group = "";             // логическая группа элементов (group "chat_panel")
+        public boolean draggable = false;     // можно ли перетаскивать элемент / группу игроком
+        public boolean dragHandle = false;    // элемент-ручка перетаскивания группы (drag_handle)
         public String hoverRun = "";
         public boolean hoverIsFn = false;
         public boolean keepOpen = false;
@@ -819,6 +839,9 @@ public final class StudioGuiEditor {
             c.hoverPitch = hoverPitch;
             c.clickableOverride = clickableOverride;
             c.clickSound = clickSound;
+            c.group = group;
+            c.draggable = draggable;
+            c.dragHandle = dragHandle;
             c.hoverRun = hoverRun;
             c.hoverIsFn = hoverIsFn;
             c.keepOpen = keepOpen;
@@ -920,21 +943,54 @@ public final class StudioGuiEditor {
 
     private static final class LayerRowHit {
         final int x, y, w, h;
+        final boolean isGroupHeader;
+        final String groupName;
         final int nodeIndex;
-        final int dragX, badgeX, badgeW, eyeX, lockX;
+        final int dragX, badgeX, badgeW, eyeX, lockX, ejectX, dragTogX;
 
-        LayerRowHit(int x, int y, int w, int h, int nodeIndex, int dragX, int badgeX, int badgeW, int eyeX, int lockX) {
+        LayerRowHit(int x, int y, int w, int h, int nodeIndex, String groupName,
+                    int dragX, int badgeX, int badgeW, int eyeX, int lockX, int ejectX) {
             this.x = x;
             this.y = y;
             this.w = w;
             this.h = h;
+            this.isGroupHeader = false;
+            this.groupName = groupName == null ? "" : groupName;
             this.nodeIndex = nodeIndex;
             this.dragX = dragX;
             this.badgeX = badgeX;
             this.badgeW = badgeW;
             this.eyeX = eyeX;
             this.lockX = lockX;
+            this.ejectX = ejectX;
+            this.dragTogX = -1;
         }
+
+        static LayerRowHit groupHeader(int x, int y, int w, int h, String groupName,
+                                       int chevX, int dragTogX, int ungroupX, int eyeX, int lockX) {
+            return new LayerRowHit(x, y, w, h, true, groupName, chevX, dragTogX, ungroupX, eyeX, lockX);
+        }
+
+        private LayerRowHit(int x, int y, int w, int h, boolean isGroupHeader, String groupName,
+                            int chevX, int dragTogX, int ungroupX, int eyeX, int lockX) {
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+            this.isGroupHeader = isGroupHeader;
+            this.groupName = groupName == null ? "" : groupName;
+            this.nodeIndex = -1;
+            this.dragX = chevX;
+            this.badgeX = -1;
+            this.badgeW = 0;
+            this.eyeX = eyeX;
+            this.lockX = lockX;
+            this.ejectX = ungroupX;
+            this.dragTogX = dragTogX;
+        }
+    }
+
+    private record LayerDisplayRow(boolean isGroupHeader, String groupName, int nodeIndex, List<Integer> groupMembers) {
     }
 
     private enum DragMode {
@@ -988,9 +1044,12 @@ public final class StudioGuiEditor {
     private static int animAccExpanded = 0; // bitmask: 0=hover, 1=enter, 2=exit, 3=idle, 4=text, 5=list
     private static int layerDragNodeIdx = -1;
     private static int layerDragInsertSlot = -1;
+    private static String layerDragTargetGroup = null;
     private static int layersListTopY = 0;
     private static final int LAYERS_ROW_PITCH = 21;
     private static final List<Integer> lastLayersPsOrder = new ArrayList<>();
+    private static final List<LayerDisplayRow> lastLayerDisplayRows = new ArrayList<>();
+    private static final Set<String> collapsedGroups = new LinkedHashSet<>();
 
     // Три плавающие панели
     private static final FloatingDock paletteDock = new FloatingDock("palette", 168, 258);
@@ -3401,6 +3460,34 @@ public final class StudioGuiEditor {
                         if (idx + 1 < t.size()) n.clickSound = t.get(idx + 1).value().strip();
                         idx += 2;
                     }
+                    case "group", "grp" -> {
+                        if (idx + 1 < t.size()) n.group = t.get(idx + 1).value().strip();
+                        idx += 2;
+                    }
+                    case "draggable", "drag" -> {
+                        if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                                && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false")
+                                || word(t, idx + 1).equals("yes") || word(t, idx + 1).equals("no"))) {
+                            String v = word(t, idx + 1);
+                            n.draggable = v.equals("true") || v.equals("yes");
+                            idx += 2;
+                        } else {
+                            n.draggable = true;
+                            idx++;
+                        }
+                    }
+                    case "drag_handle", "drag-handle", "handle" -> {
+                        if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                                && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                            n.dragHandle = word(t, idx + 1).equals("true");
+                            if (n.dragHandle) n.draggable = true;
+                            idx += 2;
+                        } else {
+                            n.dragHandle = true;
+                            n.draggable = true;
+                            idx++;
+                        }
+                    }
                     case "hover_sound", "hover-sound", "hsound" -> {
                         if (idx + 1 < t.size()) n.hoverSound = t.get(idx + 1).value().strip();
                         int cur = idx + 2;
@@ -4661,6 +4748,19 @@ public final class StudioGuiEditor {
         if ("true".equals(n.clickableOverride)) sb.append(" clickable");
         else if ("false".equals(n.clickableOverride)) sb.append(" no_click");
         if (!n.clickSound.isEmpty()) sb.append(" click_sound \"").append(escapeQuotes(n.clickSound)).append("\"");
+        if (n.group != null && !n.group.isBlank()) {
+            String gClean = n.group.strip();
+            if (gClean.matches("[a-zA-Z0-9_.-]+")) {
+                sb.append(" group \"").append(gClean).append("\"");
+            } else {
+                sb.append(" group \"").append(escapeQuotes(gClean)).append("\"");
+            }
+        }
+        if (n.dragHandle) {
+            sb.append(" drag_handle");
+        } else if (n.draggable) {
+            sb.append(" draggable");
+        }
         if (!n.hoverRun.isEmpty()) {
             if (n.hoverIsFn || (!n.hoverRun.startsWith("/") && n.hoverRun.contains("(") && n.hoverRun.endsWith(")"))) {
                 sb.append(" on_hover ").append(n.hoverRun);
@@ -6105,69 +6205,9 @@ public final class StudioGuiEditor {
         };
     }
 
-    /** Компактная векторная мини-иконка 10×10 для каждого типа UI-элемента. */
+    /** Чёткая векторная иконка типа UI-элемента в стиле Проводника (NanoVG). */
     private static void drawNodeTypeIcon(GuiGraphics g, Font font, String kind, int x, int y, int col) {
-        switch (kind) {
-            case "box" -> {
-                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 2, 8, 6, 1.8f, 1.0f, col, col);
-            }
-            case "text" -> {
-                g.drawString(font, "T", x + 2, y + 1, col, false);
-            }
-            case "button" -> {
-                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 2, 8, 6, 3.0f, 1.0f, col, col);
-                g.fill(x + 3, y + 5, x + 7, y + 6, col);
-            }
-            case "image" -> {
-                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 1, 8, 8, 1.5f, 1.0f, col, col);
-                g.fill(x + 3, y + 3, x + 4, y + 4, col);
-                g.fill(x + 2, y + 7, x + 8, y + 8, col);
-                g.fill(x + 4, y + 5, x + 7, y + 7, col);
-            }
-            case "input" -> {
-                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 2, 8, 6, 1.5f, 1.0f, col, col);
-                g.fill(x + 4, y + 3, x + 5, y + 7, col);
-            }
-            case "slider" -> {
-                g.fill(x + 1, y + 3, x + 9, y + 4, col);
-                g.fill(x + 3, y + 2, x + 5, y + 5, col);
-                g.fill(x + 1, y + 7, x + 9, y + 8, col);
-                g.fill(x + 6, y + 6, x + 8, y + 9, col);
-            }
-            case "toggle" -> {
-                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 2, 8, 6, 3.0f, 1.0f, col, col);
-                NanoVgEngine.nvgFillCircle(g, x + 6.5f, y + 5.0f, 1.8f, col, col);
-            }
-            case "bar" -> {
-                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 3, 8, 5, 2.0f, 1.0f, col, col);
-                g.fill(x + 2, y + 4, x + 6, y + 7, col);
-            }
-            case "slot", "hotbar" -> {
-                g.fill(x + 1, y + 1, x + 4, y + 2, col);
-                g.fill(x + 6, y + 1, x + 9, y + 2, col);
-                g.fill(x + 1, y + 8, x + 4, y + 9, col);
-                g.fill(x + 6, y + 8, x + 9, y + 9, col);
-                g.fill(x + 1, y + 2, x + 2, y + 4, col);
-                g.fill(x + 1, y + 6, x + 2, y + 8, col);
-                g.fill(x + 8, y + 2, x + 9, y + 4, col);
-                g.fill(x + 8, y + 6, x + 9, y + 8, col);
-            }
-            case "list" -> {
-                for (int r = 0; r < 3; r++) {
-                    int ly = y + 2 + r * 3;
-                    g.fill(x + 1, ly, x + 2, ly + 1, col);
-                    g.fill(x + 4, ly, x + 9, ly + 1, col);
-                }
-            }
-            case "player" -> {
-                NanoVgEngine.nvgStrokeRoundedRect(g, x + 2, y + 1, 6, 4, 1.0f, 1.0f, col, col);
-                NanoVgEngine.nvgStrokeRoundedRect(g, x + 1, y + 6, 8, 3, 1.0f, 1.0f, col, col);
-            }
-            case "entity" -> {
-                g.drawString(font, "◈", x + 2, y + 1, col, false);
-            }
-            default -> g.drawString(font, "•", x + 3, y + 1, col, false);
-        }
+        StudioIcons.drawElementKind(g, kind, x + 5.0f, y + 5.0f, 10.5f, col);
     }
 
     private static void renderPaletteDock(GuiGraphics g, Font font, int mx, int my) {
@@ -6415,7 +6455,7 @@ public final class StudioGuiEditor {
         g.fill(ix, cy, ix + iw, cy + 1, 0x88233046);
         cy += 5;
 
-        // 2. Список слоёв (верхние по z-order идут первыми, как в Photoshop)
+        // 2. Список слоёв с группами (верхние по z-order идут первыми, как в Photoshop / Проводнике)
         List<Integer> drawOrder = getSortedDrawOrder(scr);
         List<Integer> psOrder = new ArrayList<>(drawOrder.size());
         for (int i = drawOrder.size() - 1; i >= 0; i--) {
@@ -6426,13 +6466,40 @@ public final class StudioGuiEditor {
         lastLayersPsOrder.clear();
         lastLayersPsOrder.addAll(psOrder);
 
+        // Формируем отображаемое дерево: группы (папки) + их элементы с отступом + отдельные элементы
+        Map<String, List<Integer>> groupMembersMap = new LinkedHashMap<>();
+        for (int idx : psOrder) {
+            String grp = scr.nodes.get(idx).group == null ? "" : scr.nodes.get(idx).group.strip();
+            if (!grp.isEmpty()) {
+                groupMembersMap.computeIfAbsent(grp, k -> new ArrayList<>()).add(idx);
+            }
+        }
+        List<LayerDisplayRow> displayRows = new ArrayList<>();
+        Set<String> emittedGroups = new LinkedHashSet<>();
+        for (int idx : psOrder) {
+            String grp = scr.nodes.get(idx).group == null ? "" : scr.nodes.get(idx).group.strip();
+            if (grp.isEmpty()) {
+                displayRows.add(new LayerDisplayRow(false, "", idx, List.of()));
+            } else if (emittedGroups.add(grp)) {
+                List<Integer> members = groupMembersMap.getOrDefault(grp, List.of());
+                displayRows.add(new LayerDisplayRow(true, grp, -1, members));
+                if (!collapsedGroups.contains(grp)) {
+                    for (int mIdx : members) {
+                        displayRows.add(new LayerDisplayRow(false, grp, mIdx, List.of()));
+                    }
+                }
+            }
+        }
+        lastLayerDisplayRows.clear();
+        lastLayerDisplayRows.addAll(displayRows);
+
         int listTop = cy;
         layersListTopY = listTop;
         int footH = 24;
         int listH = Math.max(24, y + h - listTop - footH - 4);
         int rowH = 19;
         int pitch = LAYERS_ROW_PITCH;
-        int totalH = psOrder.size() * pitch + 4;
+        int totalH = displayRows.size() * pitch + 4;
         layersDock.maxScroll = Math.max(0, totalH - listH);
         layersDock.scroll = Math.max(0, Math.min(layersDock.scroll, layersDock.maxScroll));
         layersHBarW = 0;
@@ -6440,97 +6507,196 @@ public final class StudioGuiEditor {
         int listW = layersDock.maxScroll > 0 ? iw - 5 : iw;
         g.enableScissor(x + 2, listTop, x + w - 2, listTop + listH);
         int ry = listTop + 1 - layersDock.scroll;
-        for (int rowIdx = 0; rowIdx < psOrder.size(); rowIdx++) {
-            int nodeIdx = psOrder.get(rowIdx);
-            GuiNode n = scr.nodes.get(nodeIdx);
+        for (int rowIdx = 0; rowIdx < displayRows.size(); rowIdx++) {
+            LayerDisplayRow drow = displayRows.get(rowIdx);
             if (ry + rowH >= listTop && ry <= listTop + listH) {
-                boolean sel = nodeIdx == selectedNodeIdx || selectedNodes.contains(nodeIdx);
-                boolean draggingThis = dragMode == DragMode.LAYER_REORDER && layerDragNodeIdx == nodeIdx;
-                boolean hot = !draggingThis && hover(mx, my, ix, ry, listW, rowH);
+                if (drow.isGroupHeader()) {
+                    String gName = drow.groupName();
+                    List<Integer> members = drow.groupMembers();
+                    boolean expanded = !collapsedGroups.contains(gName);
+                    boolean allSel = !members.isEmpty() && selectedNodes.containsAll(members);
+                    boolean anyVis = false, allLocked = !members.isEmpty(), anyDrag = false;
+                    for (int mi : members) {
+                        GuiNode mn = scr.nodes.get(mi);
+                        if (mn.editorVisible) anyVis = true;
+                        if (!mn.editorLocked) allLocked = false;
+                        if (mn.draggable || mn.dragHandle) anyDrag = true;
+                    }
+                    boolean dropHot = dragMode == DragMode.LAYER_REORDER && gName.equals(layerDragTargetGroup);
+                    boolean hot = hover(mx, my, ix, ry, listW, rowH);
 
-                int bg1 = draggingThis ? 0xAA1D3252 : (sel ? 0xFF162A44 : (hot ? 0xFF182234 : 0xFF131B2A));
-                int bg2 = draggingThis ? 0xAA14243D : (sel ? 0xFF112136 : (hot ? 0xFF131B2B : 0xFF0E1522));
-                int brd = sel ? ACCENT : (hot ? 0xFF33496B : 0xFF222E44);
-                NanoVgEngine.nvgFillRoundedGradient(g, ix, ry, listW, rowH, 4.5f, bg1, bg2, false);
-                NanoVgEngine.nvgStrokeRoundedRect(g, ix, ry, listW, rowH, 4.5f, sel ? 1.2f : 1.0f, brd, brd);
+                    int bg1 = dropHot ? 0xFF1F3B5C : (allSel ? 0xFF19304E : (hot ? 0xFF1A2840 : 0xFF141F32));
+                    int bg2 = dropHot ? 0xFF152942 : (allSel ? 0xFF12233B : (hot ? 0xFF131E31 : 0xFF0F1727));
+                    int brd = dropHot ? GOLD : (allSel ? ACCENT : (hot ? 0xFF3A5278 : 0xFF283A56));
+                    NanoVgEngine.nvgFillRoundedGradient(g, ix, ry, listW, rowH, 4.5f, bg1, bg2, false);
+                    NanoVgEngine.nvgStrokeRoundedRect(g, ix, ry, listW, rowH, 4.5f, (dropHot || allSel) ? 1.25f : 1.0f, brd, brd);
 
-                // 1) 6-точечная ручка перетаскивания (⋮⋮)
-                int dragX = ix + 4;
-                boolean dragHot = draggingThis || hover(mx, my, dragX - 1, ry, 9, rowH);
-                int dotCol = dragHot ? GOLD : 0xFF53637C;
-                for (int dy = 0; dy < 3; dy++) {
-                    int py = ry + 5 + dy * 4;
-                    g.fill(dragX, py, dragX + 1, py + 1, dotCol);
-                    g.fill(dragX + 3, py, dragX + 4, py + 1, dotCol);
-                }
+                    float midY = ry + rowH * 0.5f;
+                    int chevX = ix + 4;
+                    StudioIcons.drawChevron(g, chevX + 4.0f, midY, 8.5f, expanded, hot ? GOLD : 0xFF9FB0C8);
+                    StudioIcons.drawFolder(g, ix + 18.5f, midY + 0.5f, 10.5f, allSel ? GOLD : ACCENT);
 
-                // 2) Иконка типа элемента
-                int icoX = ix + 12;
-                boolean vis = n.editorVisible && (!n.scriptHidden || showScriptHidden);
-                drawNodeTypeIcon(g, font, n.kind, icoX, ry + 4, sel ? ACCENT : (vis ? 0xFF9FB0C8 : 0xFF4F5D73));
+                    // Правые векторные иконки группы: [✥ Drag] [⎋ Ungroup] [👁 Eye] [🔒 Lock]
+                    int lockX = ix + listW - 14;
+                    int eyeX = lockX - 14;
+                    int ungrpX = eyeX - 14;
+                    int dragTogX = ungrpX - 14;
 
-                // Правая группа: [L0] [◉] [🔒]
-                int lockX = ix + listW - 13;
-                int eyeX = lockX - 13;
-                String lBadge = "L" + n.layer;
-                int badgeW = Math.max(17, font.width(lBadge) + 6);
-                int badgeX = eyeX - badgeW - 4;
+                    int nameX = ix + 27;
+                    int nameMaxW = Math.max(16, dragTogX - nameX - 4);
+                    String grpTitle = gName + " (" + members.size() + ")";
+                    g.drawString(font, trimWidth(font, grpTitle, nameMaxW), nameX, ry + 6,
+                            allSel ? 0xFFFFF2C2 : (anyVis ? 0xFFE8F0FF : MUTED), false);
 
-                // 3) Имя / ID элемента
-                int nameX = icoX + 13;
-                int nameMaxW = Math.max(18, badgeX - nameX - 4);
-                if (doc != null && doc.live && n.sourceLine >= 0) {
-                    java.util.UUID selfId = Minecraft.getInstance().player != null ? Minecraft.getInstance().player.getUUID() : null;
-                    int pxOff = badgeX - 12;
-                    for (StudioLivePacket.Peer p : StudioSession.peers(doc.name)) {
-                        if (selfId != null && selfId.equals(p.id())) continue;
-                        if (p.line() == n.sourceLine && pxOff > nameX + 12) {
-                            int pc = StudioScreen.peerColor(p);
-                            g.fill(pxOff - 1, ry + 4, pxOff + 9, ry + 14, pc);
-                            blitPeerHead(g, p.id(), pxOff, ry + 5, 8);
-                            if (hover(mx, my, pxOff - 1, ry + 4, 10, 10)) {
-                                hoverTip = p.name();
-                                hoverTipX = mx + 8;
-                                hoverTipY = my + 14;
+                    boolean dragTogHot = hover(mx, my, dragTogX - 1, ry + 2, 13, 15);
+                    StudioIcons.drawMoveCross(g, dragTogX + 5.5f, midY, 10.0f,
+                            dragTogHot ? GOLD : (anyDrag ? GREEN : 0xFF4F607A));
+                    if (dragTogHot) {
+                        hoverTip = anyDrag
+                                ? tr("Перетаскивание группы: ВКЛ (клик — выкл)", "Group Drag&Drop: ON (click to disable)")
+                                : tr("Включить Drag&Drop для всей группы", "Enable Drag&Drop for whole group");
+                        hoverTipX = mx + 8; hoverTipY = my + 16;
+                    }
+
+                    boolean ungrpHot = hover(mx, my, ungrpX - 1, ry + 2, 13, 15);
+                    StudioIcons.drawUngroup(g, ungrpX + 5.5f, midY, 9.5f, ungrpHot ? RED : 0xFF7B8CA8);
+                    if (ungrpHot) {
+                        hoverTip = tr("Разгруппировать элементы", "Ungroup elements");
+                        hoverTipX = mx + 8; hoverTipY = my + 16;
+                    }
+
+                    boolean eyeHot = hover(mx, my, eyeX - 1, ry + 2, 13, 15);
+                    StudioIcons.drawEye(g, eyeX + 5.5f, midY, 10.5f, anyVis,
+                            eyeHot ? GOLD : (anyVis ? 0xFF93C5FD : 0xFF475569));
+                    if (eyeHot) {
+                        hoverTip = anyVis ? tr("Скрыть всю группу", "Hide whole group") : tr("Показать всю группу", "Show whole group");
+                        hoverTipX = mx + 8; hoverTipY = my + 16;
+                    }
+
+                    boolean lockHot = hover(mx, my, lockX - 1, ry + 2, 13, 15);
+                    StudioIcons.drawLock(g, lockX + 5.5f, midY, 10.0f, allLocked,
+                            lockHot ? GOLD : (allLocked ? RED : 0xFF53637C));
+                    if (lockHot) {
+                        hoverTip = allLocked ? tr("Разблокировать всю группу", "Unlock whole group") : tr("Заблокировать всю группу", "Lock whole group");
+                        hoverTipX = mx + 8; hoverTipY = my + 16;
+                    }
+
+                    layerRowHits.add(LayerRowHit.groupHeader(ix, ry, listW, rowH, gName, chevX, dragTogX, ungrpX, eyeX, lockX));
+                } else {
+                    int nodeIdx = drow.nodeIndex();
+                    GuiNode n = scr.nodes.get(nodeIdx);
+                    boolean inGroup = !drow.groupName().isEmpty();
+                    int indent = inGroup ? 10 : 0;
+                    int rx = ix + indent;
+                    int rw = Math.max(40, listW - indent);
+
+                    if (inGroup) {
+                        g.fill(ix + 5, ry - 2, ix + 6, ry + rowH + 1, 0x6638BDF8);
+                        g.fill(ix + 5, ry + rowH / 2, rx, ry + rowH / 2 + 1, 0x6638BDF8);
+                    }
+
+                    boolean sel = nodeIdx == selectedNodeIdx || selectedNodes.contains(nodeIdx);
+                    boolean draggingThis = dragMode == DragMode.LAYER_REORDER && layerDragNodeIdx == nodeIdx;
+                    boolean hot = !draggingThis && hover(mx, my, rx, ry, rw, rowH);
+
+                    int bg1 = draggingThis ? 0xAA1D3252 : (sel ? 0xFF162A44 : (hot ? 0xFF182234 : 0xFF131B2A));
+                    int bg2 = draggingThis ? 0xAA14243D : (sel ? 0xFF112136 : (hot ? 0xFF131B2B : 0xFF0E1522));
+                    int brd = sel ? ACCENT : (hot ? 0xFF33496B : 0xFF222E44);
+                    NanoVgEngine.nvgFillRoundedGradient(g, rx, ry, rw, rowH, 4.5f, bg1, bg2, false);
+                    NanoVgEngine.nvgStrokeRoundedRect(g, rx, ry, rw, rowH, 4.5f, sel ? 1.2f : 1.0f, brd, brd);
+
+                    float midY = ry + rowH * 0.5f;
+
+                    // 1) Векторная 6-точечная ручка перетаскивания (⋮⋮)
+                    int dragX = rx + 3;
+                    boolean dragHot = draggingThis || hover(mx, my, dragX - 1, ry, 9, rowH);
+                    StudioIcons.drawGrip(g, dragX + 3.0f, midY, 10.0f, dragHot ? GOLD : 0xFF5A6B86);
+
+                    // 2) Векторная иконка типа элемента в стиле Проводника
+                    int icoX = rx + 11;
+                    boolean vis = n.editorVisible && (!n.scriptHidden || showScriptHidden);
+                    StudioIcons.drawElementKind(g, n.kind, icoX + 5.5f, midY, 11.0f,
+                            sel ? ACCENT : (vis ? 0xFFAEC0DA : 0xFF4F5D73));
+
+                    // Правая группа: [⎋ out] [L0] [👁] [🔒]
+                    int lockX = rx + rw - 14;
+                    int eyeX = lockX - 14;
+                    String lBadge = "L" + n.layer;
+                    int badgeW = Math.max(17, font.width(lBadge) + 6);
+                    int badgeX = eyeX - badgeW - 3;
+                    int ejectX = inGroup ? (badgeX - 13) : -1;
+                    int rightEdge = inGroup ? ejectX : badgeX;
+
+                    // 3) Имя / ID элемента (+ индикатор draggable/drag_handle)
+                    int nameX = icoX + 14;
+                    int nameMaxW = Math.max(16, rightEdge - nameX - 3);
+                    if (doc != null && doc.live && n.sourceLine >= 0) {
+                        java.util.UUID selfId = Minecraft.getInstance().player != null ? Minecraft.getInstance().player.getUUID() : null;
+                        int pxOff = rightEdge - 12;
+                        for (StudioLivePacket.Peer p : StudioSession.peers(doc.name)) {
+                            if (selfId != null && selfId.equals(p.id())) continue;
+                            if (p.line() == n.sourceLine && pxOff > nameX + 12) {
+                                int pc = StudioScreen.peerColor(p);
+                                g.fill(pxOff - 1, ry + 4, pxOff + 9, ry + 14, pc);
+                                blitPeerHead(g, p.id(), pxOff, ry + 5, 8);
+                                if (hover(mx, my, pxOff - 1, ry + 4, 10, 10)) {
+                                    hoverTip = p.name();
+                                    hoverTipX = mx + 8;
+                                    hoverTipY = my + 14;
+                                }
+                                nameMaxW = Math.max(12, pxOff - nameX - 4);
+                                pxOff -= 12;
                             }
-                            nameMaxW = Math.max(12, pxOff - nameX - 4);
-                            pxOff -= 12;
                         }
                     }
+                    if (n.draggable || n.dragHandle) {
+                        StudioIcons.drawMoveCross(g, rightEdge - 7.0f, midY, 8.5f, n.dragHandle ? GOLD : GREEN);
+                        nameMaxW = Math.max(12, nameMaxW - 11);
+                    }
+                    String rawName = !n.id.isEmpty() ? n.id : (n.text != null && !n.text.isBlank() ? n.text.replaceAll("&[0-9a-fk-or]", "") : shortKind(n.kind));
+                    if (n.scriptHidden) rawName = "(hid) " + rawName;
+                    g.drawString(font, trimWidth(font, rawName, nameMaxW), nameX, ry + 6,
+                            sel ? 0xFFF4F8FF : (vis ? TEXT : MUTED), false);
+
+                    // Вытащить элемент из группы (для сгруппированных элементов)
+                    if (inGroup && ejectX > 0) {
+                        boolean ejHot = hover(mx, my, ejectX - 1, ry + 2, 12, 15);
+                        StudioIcons.drawUngroup(g, ejectX + 5.0f, midY, 8.8f, ejHot ? GOLD : (hot ? 0xFF8EA1BE : 0xFF47576F));
+                        if (ejHot) {
+                            hoverTip = tr("Достать элемент из группы", "Remove element from group");
+                            hoverTipX = mx + 8; hoverTipY = my + 16;
+                        }
+                    }
+
+                    // 4) Цветной бейдж глубины L0 / L1 / L2 (ЛКМ +1, ПКМ -1)
+                    int bCol = layerBadgeColor(n.layer);
+                    boolean badgeHot = hover(mx, my, badgeX, ry + 3, badgeW, 13);
+                    NanoVgEngine.nvgFillRoundedSolid(g, badgeX, ry + 3, badgeW, 13, 3.5f, bCol);
+                    if (badgeHot) {
+                        NanoVgEngine.nvgStrokeRoundedRect(g, badgeX, ry + 3, badgeW, 13, 3.5f, 1.0f, 0xEEFFFFFF, 0xEEFFFFFF);
+                        hoverTip = tr("Слой L" + n.layer + " (ЛКМ: +1, ПКМ: -1)", "Layer L" + n.layer + " (LMB: +1, RMB: -1)");
+                        hoverTipX = mx + 8;
+                        hoverTipY = my + 16;
+                    }
+                    g.drawString(font, lBadge, badgeX + (badgeW - font.width(lBadge)) / 2, ry + 6, 0xFFFFFFFF, false);
+
+                    // 5) Векторная иконка видимости (глаз)
+                    boolean eyeHot = hover(mx, my, eyeX - 1, ry + 2, 13, 15);
+                    StudioIcons.drawEye(g, eyeX + 5.5f, midY, 10.5f, n.editorVisible,
+                            eyeHot ? GOLD : (vis ? 0xFF93C5FD : 0xFF475569));
+
+                    // 6) Векторная иконка замка
+                    boolean lockHot = hover(mx, my, lockX - 1, ry + 2, 13, 15);
+                    StudioIcons.drawLock(g, lockX + 5.5f, midY, 10.0f, n.editorLocked,
+                            lockHot ? GOLD : (n.editorLocked ? RED : 0xFF53637C));
+
+                    layerRowHits.add(new LayerRowHit(rx, ry, rw, rowH, nodeIdx, drow.groupName(), dragX, badgeX, badgeW, eyeX, lockX, ejectX));
                 }
-                String rawName = !n.id.isEmpty() ? n.id : (n.text != null && !n.text.isBlank() ? n.text.replaceAll("&[0-9a-fk-or]", "") : shortKind(n.kind));
-                if (n.scriptHidden) rawName = "(hid) " + rawName;
-                g.drawString(font, trimWidth(font, rawName, nameMaxW), nameX, ry + 6,
-                        sel ? 0xFFF4F8FF : (vis ? TEXT : MUTED), false);
-
-                // 4) Цветной бейдж глубины L0 / L1 / L2 (ЛКМ +1, ПКМ -1)
-                int bCol = layerBadgeColor(n.layer);
-                boolean badgeHot = hover(mx, my, badgeX, ry + 3, badgeW, 13);
-                NanoVgEngine.nvgFillRoundedSolid(g, badgeX, ry + 3, badgeW, 13, 3.5f, bCol);
-                if (badgeHot) {
-                    NanoVgEngine.nvgStrokeRoundedRect(g, badgeX, ry + 3, badgeW, 13, 3.5f, 1.0f, 0xEEFFFFFF, 0xEEFFFFFF);
-                    hoverTip = tr("Слой L" + n.layer + " (ЛКМ: +1, ПКМ: -1)", "Layer L" + n.layer + " (LMB: +1, RMB: -1)");
-                    hoverTipX = mx + 8;
-                    hoverTipY = my + 16;
-                }
-                g.drawString(font, lBadge, badgeX + (badgeW - font.width(lBadge)) / 2, ry + 6, 0xFFFFFFFF, false);
-
-                // 5) Иконка видимости (👁)
-                boolean eyeHot = hover(mx, my, eyeX - 1, ry + 2, 11, 15);
-                g.drawString(font, n.editorVisible ? "◉" : "○", eyeX + 1, ry + 6,
-                        eyeHot ? GOLD : (vis ? 0xFF93C5FD : 0xFF475569), false);
-
-                // 6) Иконка замка (🔒)
-                boolean lockHot = hover(mx, my, lockX - 1, ry + 2, 11, 15);
-                g.drawString(font, n.editorLocked ? "🔒" : "·", lockX + 1, ry + 6,
-                        lockHot ? GOLD : (n.editorLocked ? RED : 0xFF53637C), false);
-
-                layerRowHits.add(new LayerRowHit(ix, ry, listW, rowH, nodeIdx, dragX, badgeX, badgeW, eyeX, lockX));
             }
             ry += pitch;
         }
-        // Линия-индикатор вставки при drag-and-drop перестановке слоёв
-        if (dragMode == DragMode.LAYER_REORDER && layerDragInsertSlot >= 0) {
+        // Линия-индикатор вставки при drag-and-drop перестановке слоёв (если не наведено на шапку группы)
+        if (dragMode == DragMode.LAYER_REORDER && layerDragTargetGroup == null && layerDragInsertSlot >= 0) {
             int lineY = listTop + 1 - layersDock.scroll + layerDragInsertSlot * pitch - 1;
             if (lineY >= listTop - 2 && lineY <= listTop + listH + 2) {
                 NanoVgEngine.nvgFillRoundedSolid(g, ix + 2, lineY, listW - 4, 2, 1.0f, ACCENT);
@@ -6541,19 +6707,36 @@ public final class StudioGuiEditor {
         g.disableScissor();
         layersDock.vScroll.draw(g, x + w - 6, listTop, 4, listH, layersDock.scroll, layersDock.maxScroll, listH, mx, my);
 
-        // 3. Нижняя прикреплённая панель действий (+ Dup | Delete | ↑ Up | ↓ Down)
+        // 3. Нижняя прикреплённая панель действий с векторными иконками (+Группа | Дубл | Удал | ↑ | ↓)
         int footTop = y + h - footH - 2;
         g.fill(ix, footTop, ix + iw, footTop + 1, 0xAA233046);
         int fy = footTop + 4;
-        int bw = (iw - 9) / 4;
-        drawDockBtn(g, font, mx, my, ix, fy, bw, 16, tr("+Дуб", "+ Dup"), "node:dup",
+        int bw = (iw - 12) / 5;
+        int b1 = ix;
+        int b2 = ix + (bw + 3);
+        int b3 = ix + (bw + 3) * 2;
+        int b4 = ix + (bw + 3) * 3;
+        int b5 = ix + (bw + 3) * 4;
+        int b5W = iw - (bw + 3) * 4;
+        drawDockBtn(g, font, mx, my, b1, fy, bw, 16, "", "layer:group_sel",
+                tr("Сгруппировать выбранные элементы (создать группу)", "Group selected elements"), false, layerBtnHits);
+        StudioIcons.drawGroupAdd(g, b1 + bw * 0.5f, fy + 8.0f, 10.5f, hover(mx, my, b1, fy, bw, 16) ? GOLD : ACCENT);
+
+        drawDockBtn(g, font, mx, my, b2, fy, bw, 16, "", "node:dup",
                 tr("Дублировать выбранный элемент (Ctrl+D)", "Duplicate selected element (Ctrl+D)"), false, layerBtnHits);
-        drawDockBtn(g, font, mx, my, ix + (bw + 3), fy, bw, 16, tr("🗑Уд", "Delete"), "node:del",
+        StudioIcons.drawCopy(g, b2 + bw * 0.5f, fy + 8.0f, 10.0f, hover(mx, my, b2, fy, bw, 16) ? GOLD : TEXT);
+
+        drawDockBtn(g, font, mx, my, b3, fy, bw, 16, "", "node:del",
                 tr("Удалить выбранный элемент (Delete)", "Delete selected element (Delete)"), false, layerBtnHits);
-        drawDockBtn(g, font, mx, my, ix + (bw + 3) * 2, fy, bw, 16, tr("↑Выш", "↑ Up"), "layer:move_up",
+        StudioIcons.drawTrash(g, b3 + bw * 0.5f, fy + 8.0f, 10.0f, hover(mx, my, b3, fy, bw, 16) ? RED : TEXT);
+
+        drawDockBtn(g, font, mx, my, b4, fy, bw, 16, "", "layer:move_up",
                 tr("Поднять выбранный слой выше", "Move selected layer up"), false, layerBtnHits);
-        drawDockBtn(g, font, mx, my, ix + (bw + 3) * 3, fy, iw - (bw + 3) * 3, 16, tr("↓Ниж", "↓ Down"), "layer:move_down",
+        StudioIcons.drawArrowUD(g, b4 + bw * 0.5f, fy + 8.0f, 10.0f, true, hover(mx, my, b4, fy, bw, 16) ? GOLD : TEXT);
+
+        drawDockBtn(g, font, mx, my, b5, fy, b5W, 16, "", "layer:move_down",
                 tr("Опустить выбранный слой ниже", "Move selected layer down"), false, layerBtnHits);
+        StudioIcons.drawArrowUD(g, b5 + b5W * 0.5f, fy + 8.0f, 10.0f, false, hover(mx, my, b5, fy, b5W, 16) ? GOLD : TEXT);
     }
 
     private static void drawFilterPill(GuiGraphics g, Font font, int mx, int my,
@@ -7296,6 +7479,23 @@ public final class StudioGuiEditor {
                 tr("Переопределить кликабельность элемента на 3D-экране (Авто / Да / Нет)", "Override 3D clickability (Auto / Yes / No)"),
                 !n.clickableOverride.isEmpty(), inspectorHits);
         cy += evCardH + 6;
+
+        // Карточка группы и Drag & Drop (v1.5.0)
+        int grpCardH = 56;
+        drawDockCard(g, ix, cy, iw, grpCardH);
+        int gy = cy + 5;
+        g.drawString(font, tr("Группа и Drag & Drop", "Group & Drag & Drop"), cx, gy, 0xFFE8EEF8, false);
+        gy += 13;
+        g.drawString(font, tr("Гр.:", "Grp:"), cx, gy + 3, MUTED, false);
+        gy = drawField(g, font, mx, my, cx + 28, gy, cw - 28, "group", n.group, inspectorHits) + 3;
+        int dHalf = (cw - 4) / 2;
+        drawDockBtn(g, font, mx, my, cx, gy, dHalf, 15, tr("✥ Drag", "✥ Draggable"), "tog:draggable",
+                tr("Позволить игроку перетаскивать элемент / группу мышью (draggable)", "Allow player to drag element / group (draggable)"),
+                n.draggable, inspectorHits);
+        drawDockBtn(g, font, mx, my, cx + dHalf + 4, gy, cw - dHalf - 4, 15, tr("Ручка", "Handle"), "tog:dragHandle",
+                tr("Только этот элемент будет ручкой перетаскивания своей группы (drag_handle)", "Only this element acts as group drag handle (drag_handle)"),
+                n.dragHandle, inspectorHits);
+        cy += grpCardH + 6;
 
         // Карточка состояния
         int stCardH = 40;
@@ -9687,13 +9887,71 @@ public final class StudioGuiEditor {
         if (scr != null && !layersDock.collapsed) {
             for (LayerRowHit row : layerRowHits) {
                 if (hover(mx, my, row.x, row.y, row.w, row.h)) {
+                    if (row.isGroupHeader) {
+                        String gName = row.groupName;
+                        List<Integer> members = new ArrayList<>();
+                        for (int i = 0; i < scr.nodes.size(); i++) {
+                            if (gName.equals(scr.nodes.get(i).group == null ? "" : scr.nodes.get(i).group.strip())) {
+                                members.add(i);
+                            }
+                        }
+                        if (mx >= row.lockX - 1 && mx < row.lockX + 12) {
+                            boolean allLocked = !members.isEmpty();
+                            for (int mi : members) if (!scr.nodes.get(mi).editorLocked) { allLocked = false; break; }
+                            for (int mi : members) scr.nodes.get(mi).editorLocked = !allLocked;
+                            return true;
+                        }
+                        if (mx >= row.eyeX - 1 && mx < row.eyeX + 12) {
+                            boolean anyVis = false;
+                            for (int mi : members) if (scr.nodes.get(mi).editorVisible) { anyVis = true; break; }
+                            for (int mi : members) scr.nodes.get(mi).editorVisible = !anyVis;
+                            return true;
+                        }
+                        if (mx >= row.ejectX - 1 && mx < row.ejectX + 12) {
+                            pushUndo();
+                            for (int mi : members) scr.nodes.get(mi).group = "";
+                            collapsedGroups.remove(gName);
+                            dirtyOnCanvas = true;
+                            syncLiveIfNeeded(doc);
+                            return true;
+                        }
+                        if (mx >= row.dragTogX - 1 && mx < row.dragTogX + 12) {
+                            pushUndo();
+                            boolean anyDrag = false;
+                            for (int mi : members) if (scr.nodes.get(mi).draggable || scr.nodes.get(mi).dragHandle) { anyDrag = true; break; }
+                            for (int mi : members) {
+                                scr.nodes.get(mi).draggable = !anyDrag;
+                                if (anyDrag) scr.nodes.get(mi).dragHandle = false;
+                            }
+                            dirtyOnCanvas = true;
+                            syncLiveIfNeeded(doc);
+                            return true;
+                        }
+                        if (mx < row.x + 25) {
+                            if (collapsedGroups.contains(gName)) collapsedGroups.remove(gName);
+                            else collapsedGroups.add(gName);
+                            return true;
+                        }
+                        // Клик по шапке группы выделяет все элементы группы для общего перемещения на холсте
+                        selectedNodes.clear();
+                        selectedNodes.addAll(members);
+                        selectedNodeIdx = members.isEmpty() ? -1 : members.get(0);
+                        return true;
+                    }
                     GuiNode n = scr.nodes.get(row.nodeIndex);
-                    if (mx >= row.eyeX - 1 && mx < row.eyeX + 11) {
+                    if (mx >= row.eyeX - 1 && mx < row.eyeX + 12) {
                         n.editorVisible = !n.editorVisible;
                         return true;
                     }
-                    if (mx >= row.lockX - 1 && mx < row.lockX + 11) {
+                    if (mx >= row.lockX - 1 && mx < row.lockX + 12) {
                         n.editorLocked = !n.editorLocked;
+                        return true;
+                    }
+                    if (row.ejectX > 0 && mx >= row.ejectX - 1 && mx < row.ejectX + 11) {
+                        pushUndo();
+                        n.group = "";
+                        dirtyOnCanvas = true;
+                        syncLiveIfNeeded(doc);
                         return true;
                     }
                     if (mx >= row.badgeX && mx < row.badgeX + row.badgeW) {
@@ -9708,6 +9966,7 @@ public final class StudioGuiEditor {
                         dragMode = DragMode.LAYER_REORDER;
                         layerDragNodeIdx = row.nodeIndex;
                         layerDragInsertSlot = -1;
+                        layerDragTargetGroup = null;
                         dragStartMouseX = mx;
                         dragStartMouseY = my;
                     }
@@ -9768,49 +10027,98 @@ public final class StudioGuiEditor {
         syncLiveIfNeeded(doc);
     }
 
-    /** Переставляет элемент в стеке слоёв после drag-and-drop в панели Layers. */
-    private static void reorderLayerByDrop(ScriptDocument doc, ParsedScreenBlock scr, int draggedNodeIdx, int targetPsSlot) {
-        if (scr == null || draggedNodeIdx < 0 || draggedNodeIdx >= scr.nodes.size() || lastLayersPsOrder.isEmpty()) {
+    /** Переставляет элемент в стеке слоёв и/или перемещает его в группу (или достаёт из группы) после drag-and-drop. */
+    private static void reorderLayerByDrop(ScriptDocument doc, ParsedScreenBlock scr, int draggedNodeIdx, int targetDisplaySlot, String targetGroup) {
+        if (scr == null || draggedNodeIdx < 0 || draggedNodeIdx >= scr.nodes.size()) {
             return;
         }
+        GuiNode moving = scr.nodes.get(draggedNodeIdx);
+        // 1) Сброс прямо на шапку группы — добавляем элемент в эту группу
+        if (targetGroup != null && !targetGroup.isBlank()) {
+            if (!targetGroup.equals(moving.group)) {
+                pushUndo();
+                moving.group = targetGroup.strip();
+                collapsedGroups.remove(moving.group);
+                dirtyOnCanvas = true;
+                syncLiveIfNeeded(doc);
+            }
+            return;
+        }
+        if (lastLayerDisplayRows.isEmpty() || targetDisplaySlot < 0) {
+            return;
+        }
+        // Определяем целевую группу и целевой слот в psOrder по отображаемой позиции
+        String nextGroup = "";
+        int clampedSlot = Math.max(0, Math.min(lastLayerDisplayRows.size(), targetDisplaySlot));
+        if (clampedSlot > 0 && clampedSlot < lastLayerDisplayRows.size()) {
+            LayerDisplayRow aboveRow = lastLayerDisplayRows.get(clampedSlot - 1);
+            LayerDisplayRow belowRow = lastLayerDisplayRows.get(clampedSlot);
+            if (!aboveRow.groupName().isEmpty() && aboveRow.groupName().equals(belowRow.groupName())) {
+                nextGroup = aboveRow.groupName();
+            } else if (aboveRow.isGroupHeader() && !collapsedGroups.contains(aboveRow.groupName())) {
+                nextGroup = aboveRow.groupName();
+            }
+        } else if (clampedSlot > 0 && clampedSlot == lastLayerDisplayRows.size()) {
+            LayerDisplayRow lastRow = lastLayerDisplayRows.get(clampedSlot - 1);
+            if (lastRow.isGroupHeader()) {
+                nextGroup = lastRow.groupName();
+            }
+        }
+
+        // Конвертируем displaySlot -> psOrderSlot
+        int psSlot = 0;
+        for (int i = 0; i < clampedSlot && i < lastLayerDisplayRows.size(); i++) {
+            LayerDisplayRow dr = lastLayerDisplayRows.get(i);
+            if (!dr.isGroupHeader()) {
+                psSlot++;
+            } else if (collapsedGroups.contains(dr.groupName())) {
+                psSlot += dr.groupMembers().size();
+            }
+        }
+        psSlot = Math.max(0, Math.min(lastLayersPsOrder.size(), psSlot));
+
         int fromSlot = lastLayersPsOrder.indexOf(draggedNodeIdx);
-        if (fromSlot < 0 || targetPsSlot == fromSlot || targetPsSlot == fromSlot + 1) {
+        boolean groupChanged = !nextGroup.equals(moving.group == null ? "" : moving.group.strip());
+        boolean orderChanged = fromSlot >= 0 && psSlot != fromSlot && psSlot != fromSlot + 1;
+        if (!groupChanged && !orderChanged) {
             return;
         }
         pushUndo();
-        GuiNode moving = scr.nodes.get(draggedNodeIdx);
-        if (targetPsSlot <= 0) {
-            GuiNode topRef = scr.nodes.get(lastLayersPsOrder.get(0));
-            if (layerFilter == null) {
-                moving.layer = Math.max(moving.layer, topRef.layer);
-            }
-            scr.nodes.remove(moving);
-            int idx = scr.nodes.indexOf(topRef);
-            scr.nodes.add(idx >= 0 ? idx + 1 : scr.nodes.size(), moving);
-        } else if (targetPsSlot >= lastLayersPsOrder.size()) {
-            GuiNode botRef = scr.nodes.get(lastLayersPsOrder.get(lastLayersPsOrder.size() - 1));
-            if (layerFilter == null) {
-                moving.layer = Math.min(moving.layer, botRef.layer);
-            }
-            scr.nodes.remove(moving);
-            int idx = scr.nodes.indexOf(botRef);
-            scr.nodes.add(Math.max(0, idx), moving);
-        } else {
-            GuiNode above = scr.nodes.get(lastLayersPsOrder.get(targetPsSlot - 1));
-            GuiNode below = scr.nodes.get(lastLayersPsOrder.get(targetPsSlot));
-            scr.nodes.remove(moving);
-            if (above.layer == below.layer) {
-                moving.layer = below.layer;
-                int bIdx = scr.nodes.indexOf(below);
-                scr.nodes.add(bIdx >= 0 ? bIdx + 1 : scr.nodes.size(), moving);
-            } else if (targetPsSlot > fromSlot) {
-                if (layerFilter == null) moving.layer = below.layer;
-                int bIdx = scr.nodes.indexOf(below);
-                scr.nodes.add(bIdx >= 0 ? bIdx + 1 : scr.nodes.size(), moving);
+        moving.group = nextGroup;
+        if (orderChanged && !lastLayersPsOrder.isEmpty()) {
+            if (psSlot <= 0) {
+                GuiNode topRef = scr.nodes.get(lastLayersPsOrder.get(0));
+                if (layerFilter == null) {
+                    moving.layer = Math.max(moving.layer, topRef.layer);
+                }
+                scr.nodes.remove(moving);
+                int idx = scr.nodes.indexOf(topRef);
+                scr.nodes.add(idx >= 0 ? idx + 1 : scr.nodes.size(), moving);
+            } else if (psSlot >= lastLayersPsOrder.size()) {
+                GuiNode botRef = scr.nodes.get(lastLayersPsOrder.get(lastLayersPsOrder.size() - 1));
+                if (layerFilter == null) {
+                    moving.layer = Math.min(moving.layer, botRef.layer);
+                }
+                scr.nodes.remove(moving);
+                int idx = scr.nodes.indexOf(botRef);
+                scr.nodes.add(Math.max(0, idx), moving);
             } else {
-                if (layerFilter == null) moving.layer = above.layer;
-                int aIdx = scr.nodes.indexOf(above);
-                scr.nodes.add(Math.max(0, aIdx), moving);
+                GuiNode above = scr.nodes.get(lastLayersPsOrder.get(psSlot - 1));
+                GuiNode below = scr.nodes.get(lastLayersPsOrder.get(psSlot));
+                scr.nodes.remove(moving);
+                if (above.layer == below.layer) {
+                    moving.layer = below.layer;
+                    int bIdx = scr.nodes.indexOf(below);
+                    scr.nodes.add(bIdx >= 0 ? bIdx + 1 : scr.nodes.size(), moving);
+                } else if (psSlot > fromSlot) {
+                    if (layerFilter == null) moving.layer = below.layer;
+                    int bIdx = scr.nodes.indexOf(below);
+                    scr.nodes.add(bIdx >= 0 ? bIdx + 1 : scr.nodes.size(), moving);
+                } else {
+                    if (layerFilter == null) moving.layer = above.layer;
+                    int aIdx = scr.nodes.indexOf(above);
+                    scr.nodes.add(Math.max(0, aIdx), moving);
+                }
             }
         }
         selectedNodeIdx = scr.nodes.indexOf(moving);
@@ -9844,10 +10152,17 @@ public final class StudioGuiEditor {
             return true;
         }
         if (dragMode == DragMode.LAYER_REORDER) {
-            if (Math.abs(my - dragStartMouseY) >= 4 && !lastLayersPsOrder.isEmpty()) {
+            if (Math.abs(my - dragStartMouseY) >= 4 && !lastLayerDisplayRows.isEmpty()) {
+                layerDragTargetGroup = null;
+                for (LayerRowHit rh : layerRowHits) {
+                    if (rh.isGroupHeader && my >= rh.y + 3 && my <= rh.y + rh.h - 3) {
+                        layerDragTargetGroup = rh.groupName;
+                        break;
+                    }
+                }
                 int relY = my - (layersListTopY + 1 - layersDock.scroll);
                 int slot = Math.round((float) relY / (float) LAYERS_ROW_PITCH);
-                layerDragInsertSlot = Math.max(0, Math.min(lastLayersPsOrder.size(), slot));
+                layerDragInsertSlot = Math.max(0, Math.min(lastLayerDisplayRows.size(), slot));
             }
             return true;
         }
@@ -9991,11 +10306,13 @@ public final class StudioGuiEditor {
             if (dragMode == DragMode.LAYER_REORDER) {
                 int dragged = layerDragNodeIdx;
                 int slot = layerDragInsertSlot;
+                String targetGrp = layerDragTargetGroup;
                 dragMode = DragMode.NONE;
                 layerDragNodeIdx = -1;
                 layerDragInsertSlot = -1;
-                if (dragged >= 0 && slot >= 0) {
-                    reorderLayerByDrop(doc, activeScreen(), dragged, slot);
+                layerDragTargetGroup = null;
+                if (dragged >= 0 && (slot >= 0 || targetGrp != null)) {
+                    reorderLayerByDrop(doc, activeScreen(), dragged, slot, targetGrp);
                 }
                 return true;
             }
@@ -10965,6 +11282,35 @@ public final class StudioGuiEditor {
                     moveNodeInStack(doc, scr, selectedNodeIdx, false);
                 }
             }
+            case "layer:group_sel" -> {
+                if (scr != null) {
+                    Set<Integer> targets = new LinkedHashSet<>(selectedNodes);
+                    if (targets.isEmpty() && selectedNodeIdx >= 0 && selectedNodeIdx < scr.nodes.size()) {
+                        targets.add(selectedNodeIdx);
+                    }
+                    if (!targets.isEmpty()) {
+                        pushUndo();
+                        Set<String> existing = new LinkedHashSet<>();
+                        for (GuiNode gn : scr.nodes) {
+                            if (gn.group != null && !gn.group.isBlank()) existing.add(gn.group.strip());
+                        }
+                        int gNum = 1;
+                        while (existing.contains("group_" + gNum)) gNum++;
+                        String newGrp = "group_" + gNum;
+                        for (int idx : targets) {
+                            if (idx >= 0 && idx < scr.nodes.size()) {
+                                scr.nodes.get(idx).group = newGrp;
+                            }
+                        }
+                        collapsedGroups.remove(newGrp);
+                        dirtyOnCanvas = true;
+                        syncLiveIfNeeded(doc);
+                        inspectorTab = 3;
+                        inspectorDock.open = true;
+                        inspectorDock.collapsed = false;
+                    }
+                }
+            }
             case "node:copy" -> copySelectedNodes();
             case "node:paste" -> pasteNodes(doc);
             case "layer:hleft" -> layersDock.horizScroll = Math.max(0, layersDock.horizScroll - 24);
@@ -11099,6 +11445,24 @@ public final class StudioGuiEditor {
                         case "true" -> "false";
                         default -> "";
                     };
+                    dirtyOnCanvas = true;
+                    syncLiveIfNeeded(doc);
+                }
+            }
+            case "tog:draggable" -> {
+                if (sel != null) {
+                    pushUndo();
+                    sel.draggable = !sel.draggable;
+                    if (!sel.draggable) sel.dragHandle = false;
+                    dirtyOnCanvas = true;
+                    syncLiveIfNeeded(doc);
+                }
+            }
+            case "tog:dragHandle" -> {
+                if (sel != null) {
+                    pushUndo();
+                    sel.dragHandle = !sel.dragHandle;
+                    if (sel.dragHandle) sel.draggable = true;
                     dirtyOnCanvas = true;
                     syncLiveIfNeeded(doc);
                 }
@@ -11629,6 +11993,7 @@ public final class StudioGuiEditor {
             case "runAction" -> n.runAction;
             case "hoverSound" -> n.hoverSound;
             case "clickSound" -> n.clickSound;
+            case "group" -> n.group;
             case "hoverRun" -> n.hoverRun;
             case "tooltip" -> n.tooltip;
             case "hotkey" -> n.hotkey;
@@ -11880,6 +12245,7 @@ public final class StudioGuiEditor {
             }
             case "hoverSound" -> n.hoverSound = raw.strip();
             case "clickSound" -> n.clickSound = "default".equalsIgnoreCase(raw.strip()) ? "" : raw.strip();
+            case "group" -> n.group = raw.strip().replace(';', '_');
             case "hoverRun" -> {
                 n.hoverRun = raw.strip();
                 n.hoverIsFn = !n.hoverRun.startsWith("/") && n.hoverRun.contains("(") && n.hoverRun.endsWith(")");

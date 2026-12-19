@@ -39,20 +39,36 @@ import java.util.Set;
  */
 @OnlyIn(Dist.CLIENT)
 public final class StudioVariablesEditor {
-    private static final int BG_DARK = 0xFF0A0E15;
-    private static final int PANEL_HDR = 0xFA172131;
-    private static final int ROW_BG = 0xFF161F30;
-    private static final int ROW_HOT = 0xFF223047;
-    private static final int ROW_SEL = 0xFF1F3554;
-    private static final int EDGE = 0xFF2A364B;
-    private static final int EDGE_HOT = 0xFF4C658C;
-    private static final int GOLD = 0xFFF0B85B;
-    private static final int ACCENT = 0xFF58A6FF;
-    private static final int GREEN = 0xFF4CC38A;
+    private static int BG_DARK = 0xFF0A0E15;
+    private static int PANEL_HDR = 0xFA172131;
+    private static int ROW_BG = 0xFF161F30;
+    private static int ROW_HOT = 0xFF223047;
+    private static int ROW_SEL = 0xFF1F3554;
+    private static int EDGE = 0xFF2A364B;
+    private static int EDGE_HOT = 0xFF4C658C;
+    private static int GOLD = 0xFFF0B85B;
+    private static int ACCENT = 0xFF58A6FF;
+    private static int GREEN = 0xFF4CC38A;
     private static final int PURPLE = 0xFFA78BFA;
-    private static final int RED = 0xFFE56B6F;
-    private static final int TEXT = 0xFFE8EDF5;
-    private static final int MUTED = 0xFF8A96AA;
+    private static int RED = 0xFFE56B6F;
+    private static int TEXT = 0xFFE8EDF5;
+    private static int MUTED = 0xFF8A96AA;
+
+    public static void syncTheme() {
+        BG_DARK = StudioTheme.codeBg();
+        PANEL_HDR = StudioTheme.bar();
+        ROW_BG = StudioTheme.row();
+        ROW_HOT = StudioTheme.rowHot();
+        ROW_SEL = StudioTheme.rowSel();
+        EDGE = StudioTheme.edge();
+        EDGE_HOT = StudioTheme.edgeHot();
+        GOLD = StudioTheme.gold();
+        ACCENT = StudioTheme.accent();
+        GREEN = StudioTheme.green();
+        RED = StudioTheme.red();
+        TEXT = StudioTheme.text();
+        MUTED = StudioTheme.muted();
+    }
 
     public record TreeRow(boolean folder, String fullPath, String label, int depth, int childCount,
                           boolean expanded, @Nullable VariableStore.VarEntry entry) {

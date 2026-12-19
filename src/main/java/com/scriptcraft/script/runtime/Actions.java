@@ -757,6 +757,23 @@ public final class Actions {
         }
     }
 
+    /** Смещает группу элементов экрана или HUD (абсолютный offset от базовых координат или относительный сдвиг by dx dy). */
+    public record GroupOffset(Target target, String group, Expression dx, Expression dy, boolean hud, boolean relative) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String resolvedGroup = ctx.format(group);
+            int ox = (int) Math.round(Effects.number(dx, ctx));
+            int oy = (int) Math.round(Effects.number(dy, ctx));
+            for (ServerPlayer p : target.resolve(ctx)) {
+                if (hud) {
+                    com.scriptcraft.hud.HudManager.setGroupOffset(p, resolvedGroup, ox, oy, relative);
+                } else {
+                    com.scriptcraft.screen.ScreenManager.setGroupOffset(p, resolvedGroup, ox, oy, relative);
+                }
+            }
+        }
+    }
+
     public record ScreenSetScale(Target target, String id, Expression scale, boolean hud) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {

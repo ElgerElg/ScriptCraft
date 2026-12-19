@@ -1378,6 +1378,25 @@ public final class ExprParser {
             }
             return new Parsed(new Expression.ScreenControlValue(idExpr.expression(), target), cur);
         }
+        // Смещение перетаскиваемой GUI/HUD-группы: drag x of "chat_panel" [of player]
+        if ((w.equals("drag") || w.equals("offset"))
+                && (word(t, i + 1).equals("x") || word(t, i + 1).equals("y"))
+                && word(t, i + 2).equals("of")) {
+            boolean yAxis = word(t, i + 1).equals("y");
+            int at = (word(t, i + 3).equals("group") || word(t, i + 3).equals("screen") || word(t, i + 3).equals("hud"))
+                    ? (word(t, i + 4).equals("group") ? i + 5 : i + 4) : i + 3;
+            Parsed idExpr = parseAtom(t, at, strict);
+            int cur = idExpr.end();
+            Target target = null;
+            if (word(t, cur).equals("of") || word(t, cur).equals("for")) {
+                TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                if (tp != null) {
+                    target = tp.target();
+                    cur = tp.end();
+                }
+            }
+            return new Parsed(new Expression.DragOffset(idExpr.expression(), target, yAxis), cur);
+        }
         if (w.equals("clicked")) {
             String kind = word(t, i + 1);
             if (kind.equals("entity")) {

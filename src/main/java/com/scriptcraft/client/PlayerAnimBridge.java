@@ -368,6 +368,7 @@ public final class PlayerAnimBridge {
     private static Vec3f evalDocTransform(StudioAnimModel.AnimDoc d, StudioAnimModel.BoneId bone,
                                           TransformType type, float t, Vec3f value0) {
         if (d == null || bone == null || !d.isBoneVisible(bone)) return value0;
+        boolean boneAnimated = d.boneHasAnyKeys(bone);
         return switch (type) {
             case POSITION -> {
                 boolean hx = d.hasKeys(bone, StudioAnimModel.Channel.POS_X);
@@ -375,33 +376,65 @@ public final class PlayerAnimBridge {
                 boolean hz = d.hasKeys(bone, StudioAnimModel.Channel.POS_Z);
                 if (!hx && !hy && !hz) yield value0;
                 float x = hx ? StudioAnimModel.uiPosToEngine(bone, StudioAnimModel.Channel.POS_X,
-                        d.eval(bone, StudioAnimModel.Channel.POS_X, t), bone.defX) : value0.getX();
+                        d.eval(bone, StudioAnimModel.Channel.POS_X, t), bone.defX) : bone.defX;
                 float y = hy ? StudioAnimModel.uiPosToEngine(bone, StudioAnimModel.Channel.POS_Y,
-                        d.eval(bone, StudioAnimModel.Channel.POS_Y, t), bone.defY) : value0.getY();
+                        d.eval(bone, StudioAnimModel.Channel.POS_Y, t), bone.defY) : bone.defY;
                 float z = hz ? StudioAnimModel.uiPosToEngine(bone, StudioAnimModel.Channel.POS_Z,
-                        d.eval(bone, StudioAnimModel.Channel.POS_Z, t), bone.defZ) : value0.getZ();
+                        d.eval(bone, StudioAnimModel.Channel.POS_Z, t), bone.defZ) : bone.defZ;
                 yield new Vec3f(x, y, z);
             }
             case ROTATION -> {
                 boolean hx = d.hasKeys(bone, StudioAnimModel.Channel.ROT_X);
                 boolean hy = d.hasKeys(bone, StudioAnimModel.Channel.ROT_Y);
                 boolean hz = d.hasKeys(bone, StudioAnimModel.Channel.ROT_Z);
-                if (!hx && !hy && !hz) yield value0;
-                float rx = hx ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_X, t)) : value0.getX();
-                float ry = hy ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_Y, t)) : value0.getY();
-                float rz = hz ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_Z, t)) : value0.getZ();
+                if (!hx && !hy && !hz) {
+                    // Совместимость с Emotecraft fullyEnableParts(): если кость анимирована по позиции/изгибу,
+                    // но не по повороту (кроме головы — она остаётся следить за камерой), фиксируем 0 вместо ванильной походки.
+                    if (boneAnimated && bone != StudioAnimModel.BoneId.HEAD && bone != StudioAnimModel.BoneId.BODY) {
+                        yield Vec3f.ZERO;
+                    }
+                    yield value0;
+                }
+                float rx = hx ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_X, t)) : 0f;
+                float ry = hy ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_Y, t)) : 0f;
+                float rz = hz ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_Z, t)) : 0f;
                 yield new Vec3f(rx, ry, rz);
             }
             case BEND -> {
                 if (!bone.bendable) yield value0;
+                boolean bodyHasBend = d.hasKeys(StudioAnimModel.BoneId.BODY, StudioAnimModel.Channel.BEND_DIR)
+                        || d.hasKeys(StudioAnimModel.BoneId.BODY, StudioAnimModel.Channel.BEND_ANG);
+                boolean torsoHasBend = d.hasKeys(StudioAnimModel.BoneId.TORSO, StudioAnimModel.Channel.BEND_DIR)
+                        || d.hasKeys(StudioAnimModel.BoneId.TORSO, StudioAnimModel.Channel.BEND_ANG);
+                // BipedEntityModelMixin поворачивает голову и руки только по getBend("body"), а AnimationApplier
+                // складывает torso+body для груди. Если изгиб задан на torso (без body), направляем его в body,
+                // чтобы верхняя часть тела и грудь гнулись синхронно 1x без разрыва шеи/плеч!
+                if (bone == StudioAnimModel.BoneId.BODY && !bodyHasBend && torsoHasBend) {
+                    float[] b = d.evalBend(StudioAnimModel.BoneId.TORSO, t);
+                    yield new Vec3f((float) Math.toRadians(b[0]), (float) Math.toRadians(b[1]), 0f);
+                }
+                if (bone == StudioAnimModel.BoneId.TORSO && !bodyHasBend && torsoHasBend) {
+                    yield Vec3f.ZERO;
+                }
                 boolean hd = d.hasKeys(bone, StudioAnimModel.Channel.BEND_DIR);
                 boolean ha = d.hasKeys(bone, StudioAnimModel.Channel.BEND_ANG);
                 if (!hd && !ha) yield value0;
-                float dir = hd ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.BEND_DIR, t)) : value0.getX();
-                float ang = ha ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.BEND_ANG, t)) : value0.getY();
-                yield new Vec3f(dir, ang, 0f);
+                float[] b = d.evalBend(bone, t);
+                yield new Vec3f((float) Math.toRadians(b[0]), (float) Math.toRadians(b[1]), 0f);
             }
         };
+    }
+
+    private static Vec3f lerpTransform(TransformType type, Vec3f a, Vec3f b, float w) {
+        if (w <= 0.0001f) return a;
+        if (w >= 0.9999f) return b;
+        if (type == TransformType.BEND) {
+            float[] bl = StudioAnimModel.AnimDoc.blendBendDeg(
+                    (float) Math.toDegrees(a.getX()), (float) Math.toDegrees(a.getY()),
+                    (float) Math.toDegrees(b.getX()), (float) Math.toDegrees(b.getY()), w);
+            return new Vec3f((float) Math.toRadians(bl[0]), (float) Math.toRadians(bl[1]), 0f);
+        }
+        return lerpVec3f(a, b, w);
     }
 
     private static Vec3f lerpVec3f(Vec3f a, Vec3f b, float w) {
@@ -432,6 +465,10 @@ public final class PlayerAnimBridge {
         private StudioAnimModel.AnimDoc currentDoc;
         private float tick = 0f;
         private boolean active = true;
+        /** Активное сглаживание при циклическом повторе (после первого прохода endTick -> returnTick). */
+        private boolean loopStarted = false;
+        private float loopBlendElapsed = -1f;
+        private int loopBlendDur = 0;
 
         // Состояние плавного перехода (кроссфейда) к nextAnimation
         @Nullable
@@ -481,6 +518,9 @@ public final class PlayerAnimBridge {
                     nextDoc = null;
                     transitionElapsed = 0f;
                     transitionDuration = 0;
+                    loopStarted = false;
+                    loopBlendElapsed = -1f;
+                    loopBlendDur = 0;
                 }
                 return;
             }
@@ -492,9 +532,21 @@ public final class PlayerAnimBridge {
             switch (currentDoc.loopMode) {
                 case LOOP -> {
                     int ret = Math.max(0, Math.min(end - 1, currentDoc.returnTick));
+                    if (loopBlendElapsed >= 0f) {
+                        loopBlendElapsed += 1f;
+                        if (loopBlendElapsed >= Math.max(1, loopBlendDur)) {
+                            loopBlendElapsed = -1f;
+                            loopBlendDur = 0;
+                        }
+                    }
                     if (tick > end) {
                         int span = Math.max(1, end - ret);
                         tick = ret + ((tick - ret) % span);
+                        loopStarted = true;
+                        if (currentDoc.hasLoopBlend()) {
+                            loopBlendElapsed = 0f;
+                            loopBlendDur = currentDoc.effectiveLoopBlendTicks();
+                        }
                     }
                 }
                 case HOLD_LAST -> {
@@ -511,6 +563,9 @@ public final class PlayerAnimBridge {
                             if (dur <= 0) {
                                 currentDoc = target;
                                 tick = Math.max(0, target.beginTick);
+                                loopStarted = false;
+                                loopBlendElapsed = -1f;
+                                loopBlendDur = 0;
                             } else {
                                 nextDoc = target;
                                 fromHoldTick = end;
@@ -563,6 +618,11 @@ public final class PlayerAnimBridge {
             float t = tick + tickDelta;
             int end = Math.max(1, currentDoc.endTick);
             int stop = Math.max(end + 1, currentDoc.stopTick);
+            if (loopStarted && loopBlendElapsed >= 0f && loopBlendDur > 0) {
+                float w = smootherstep((loopBlendElapsed + tickDelta) / Math.max(1f, loopBlendDur));
+                PlayerBoneScaleTracker.updateEntityBlended(playerUuid, currentDoc, end, currentDoc, wrapOrClampTick(currentDoc, t), w);
+                return;
+            }
             if (currentDoc.loopMode == StudioAnimModel.LoopMode.ONCE && !currentDoc.hasNextAnimation() && t > end) {
                 float fade = smootherstep((t - end) / Math.max(1f, stop - end));
                 PlayerBoneScaleTracker.updateEntityFadeOut(playerUuid, currentDoc, end, fade);
@@ -596,16 +656,22 @@ public final class PlayerAnimBridge {
                 Vec3f vFrom = evalDocTransform(currentDoc, bone, type, fromHoldTick, value0);
                 float nextEval = wrapOrClampTick(nextDoc, nextTick + tickDelta);
                 Vec3f vTo = evalDocTransform(nextDoc, bone, type, nextEval, value0);
-                return lerpVec3f(vFrom, vTo, w);
+                return lerpTransform(type, vFrom, vTo, w);
             }
 
             float t = tick + tickDelta;
             int end = Math.max(1, currentDoc.endTick);
             int stop = Math.max(end + 1, currentDoc.stopTick);
+            if (loopStarted && loopBlendElapsed >= 0f && loopBlendDur > 0) {
+                float w = smootherstep((loopBlendElapsed + tickDelta) / Math.max(1f, loopBlendDur));
+                Vec3f vFrom = evalDocTransform(currentDoc, bone, type, end, value0);
+                Vec3f vTo = evalDocTransform(currentDoc, bone, type, wrapOrClampTick(currentDoc, t), value0);
+                return lerpTransform(type, vFrom, vTo, w);
+            }
             if (currentDoc.loopMode == StudioAnimModel.LoopMode.ONCE && !currentDoc.hasNextAnimation() && t > end) {
                 float fade = smootherstep((t - end) / Math.max(1f, stop - end));
                 Vec3f vHold = evalDocTransform(currentDoc, bone, type, end, value0);
-                return lerpVec3f(vHold, value0, fade);
+                return lerpTransform(type, vHold, value0, fade);
             }
             return evalDocTransform(currentDoc, bone, type, wrapOrClampTick(currentDoc, t), value0);
         }
@@ -650,7 +716,7 @@ public final class PlayerAnimBridge {
             StudioAnimModel.AnimDoc b = this.blendDoc;
             if (b != null && this.blendWeight > 0.001f) {
                 Vec3f vTo = evalDocTransform(b, bone, type, this.blendTick, value0);
-                return lerpVec3f(vFrom, vTo, this.blendWeight);
+                return lerpTransform(type, vFrom, vTo, this.blendWeight);
             }
             return vFrom;
         }

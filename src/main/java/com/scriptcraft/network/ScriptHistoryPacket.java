@@ -58,6 +58,19 @@ public final class ScriptHistoryPacket {
                     case PREVIEW -> {
                         String text = ScriptHistory.read(name, packet.snapshotId);
                         if (text != null) {
+                            // Отправляем предыдущий более старый снимок как базу для построчного Diff (+ зелёный / - красный)
+                            List<ScriptHistory.Entry> all = ScriptHistory.list(name);
+                            String baseText = "";
+                            for (int i = 0; i < all.size(); i++) {
+                                if (all.get(i).id().equals(packet.snapshotId)) {
+                                    if (i + 1 < all.size()) {
+                                        String prev = ScriptHistory.read(name, all.get(i + 1).id());
+                                        if (prev != null) baseText = prev;
+                                    }
+                                    break;
+                                }
+                            }
+                            PreviewView.sendToClientChunked(player, name, "$base:" + packet.snapshotId, baseText);
                             PreviewView.sendToClientChunked(player, name, packet.snapshotId, text);
                         }
                     }

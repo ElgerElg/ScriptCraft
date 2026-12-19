@@ -40,6 +40,7 @@ public final class ScreenManager {
         final Map<String, Integer> idIndex = new HashMap<>();
         final Map<String, Object> values = new ConcurrentHashMap<>();
         final Map<String, ScreenElement> dirtyDelta = new LinkedHashMap<>();
+        final Map<String, int[]> groupOffsets = new HashMap<>();
         boolean dimBackground = true;
         ScreenAnim anim = ScreenAnim.NONE;
         boolean dimDirty;
@@ -91,6 +92,8 @@ public final class ScreenManager {
 
     private static final Map<UUID, PlayerScreen> OPEN = new ConcurrentHashMap<>();
     private static final Set<UUID> DIRTY_PLAYERS = ConcurrentHashMap.newKeySet();
+    /** Последние сохранённые смещения перетаскивания (dx, dy) по группам/элементам для каждого игрока. */
+    private static final Map<UUID, Map<String, int[]>> DRAG_OFFSETS = new ConcurrentHashMap<>();
 
     private ScreenManager() {
     }
@@ -187,7 +190,19 @@ public final class ScreenManager {
             return;
         }
         boolean changed = false;
-        for (ScreenElement item : patch) {
+        for (ScreenElement rawItem : patch) {
+            ScreenElement item = rawItem;
+            if (!ps.groupOffsets.isEmpty()) {
+                String grp = ScreenMeta.groupId(item);
+                String eid = ScreenMeta.elementId(item);
+                int[] off = !grp.isEmpty() ? ps.groupOffsets.get(grp.toLowerCase(Locale.ROOT)) : null;
+                if (off == null && !eid.isEmpty()) {
+                    off = ps.groupOffsets.get(eid.toLowerCase(Locale.ROOT));
+                }
+                if (off != null && (off[0] != 0 || off[1] != 0)) {
+                    item = ScreenMeta.offsetBy(item, off[0], off[1]);
+                }
+            }
             String id = ScreenMeta.elementId(item);
             if (!id.isEmpty()) {
                 int idx = ps.indexOf(id);
@@ -307,6 +322,194 @@ public final class ScreenManager {
         } else if (rawAct.startsWith("/") && player.getServer() != null) {
             String cmd = rawAct.substring(1).replace("%value%", valStr).replace("%element%", id);
             player.getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), cmd);
+        }
+    }
+
+    /** Последнее смещение перетаскивания группы/элемента по X для выражения {@code drag x of "id"}. */
+    public static int dragOffsetX(@Nullable ServerPlayer player, @Nullable String id) {
+        int[] off = dragOffset(player, id);
+        return off == null ? 0 : off[0];
+    }
+
+    /** Последнее смещение перетаскивания группы/элемента по Y для выражения {@code drag y of "id"}. */
+    public static int dragOffsetY(@Nullable ServerPlayer player, @Nullable String id) {
+        int[] off = dragOffset(player, id);
+        return off == null ? 0 : off[1];
+    }
+
+    @Nullable
+    private static int[] dragOffset(@Nullable ServerPlayer player, @Nullable String id) {
+        if (player == null || id == null || id.isBlank()) return null;
+        String key = id.strip().toLowerCase(Locale.ROOT);
+        PlayerScreen ps = OPEN.get(player.getUUID());
+        if (ps != null) {
+            int[] openOff = ps.groupOffsets.get(key);
+            if (openOff != null) return openOff;
+        }
+        Map<String, int[]> map = DRAG_OFFSETS.get(player.getUUID());
+        if (map != null) {
+            int[] saved = map.get(key);
+            if (saved != null) return saved;
+        }
+        return com.scriptcraft.hud.HudManager.groupOffset(player, id);
+    }
+
+    private static boolean matchesGroupOrElement(ScreenElement el, String target) {
+        String grp = ScreenMeta.groupId(el);
+        if (!grp.isEmpty() && grp.equalsIgnoreCase(target)) return true;
+        String eid = ScreenMeta.elementId(el);
+        return !eid.isEmpty() && eid.equalsIgnoreCase(target);
+    }
+
+    /**
+     * Смещает всю группу элементов (или один элемент) на открытом экране.
+     * Если {@code relative == false}, задаёт абсолютное смещение (dx, dy) относительно исходных координат экрана.
+     */
+    public static void setGroupOffset(ServerPlayer player, String group, int dx, int dy, boolean relative) {
+        if (player == null || group == null || group.isBlank()) return;
+        String clean = group.strip();
+        String key = clean.toLowerCase(Locale.ROOT);
+        UUID uuid = player.getUUID();
+        PlayerScreen ps = OPEN.get(uuid);
+        if (ps == null) {
+            Map<String, int[]> map = DRAG_OFFSETS.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>());
+            int[] prev = map.getOrDefault(key, new int[]{0, 0});
+            int nx = relative ? prev[0] + dx : dx;
+            int ny = relative ? prev[1] + dy : dy;
+            map.put(key, new int[]{nx, ny});
+            return;
+        }
+        int[] prev = ps.groupOffsets.getOrDefault(key, new int[]{0, 0});
+        int nx = relative ? prev[0] + dx : dx;
+        int ny = relative ? prev[1] + dy : dy;
+        int ddx = nx - prev[0];
+        int ddy = ny - prev[1];
+        ps.groupOffsets.put(key, new int[]{nx, ny});
+        DRAG_OFFSETS.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(key, new int[]{nx, ny});
+        if (ddx == 0 && ddy == 0) {
+            return;
+        }
+        boolean changed = false;
+        for (int i = 0; i < ps.elements.size(); i++) {
+            ScreenElement el = ps.elements.get(i);
+            if (matchesGroupOrElement(el, clean)) {
+                ps.elements.set(i, ScreenMeta.offsetBy(el, ddx, ddy));
+                changed = true;
+            }
+        }
+        if (changed) {
+            ps.fullDirty = true;
+            DIRTY_PLAYERS.add(uuid);
+        }
+    }
+
+    /**
+     * Клиент перетаскивает группу или элемент мышью на открытом экране.
+     * Формат payload: {@code group\0element\0x\0y\0dx\0dy\0idx}
+     */
+    public static void onClientDrag(ServerPlayer player, byte kind, String payload) {
+        if (player == null || payload == null) return;
+        UUID uuid = player.getUUID();
+        PlayerScreen ps = OPEN.get(uuid);
+        if (ps == null) return;
+        String[] parts = payload.split("\0", -1);
+        if (parts.length < 6) return;
+        String group = parts[0].strip();
+        String element = parts[1].strip();
+        int x, y, dx, dy, fallbackIdx = -1;
+        try {
+            x = Integer.parseInt(parts[2]);
+            y = Integer.parseInt(parts[3]);
+            dx = Integer.parseInt(parts[4]);
+            dy = Integer.parseInt(parts[5]);
+            if (parts.length >= 7 && !parts[6].isEmpty()) {
+                fallbackIdx = Integer.parseInt(parts[6]);
+            }
+        } catch (NumberFormatException ignored) {
+            return;
+        }
+        String keyTarget = !group.isEmpty() ? group : element;
+        String keyLower = keyTarget.toLowerCase(Locale.ROOT);
+        int[] baseOff = keyLower.isEmpty() ? new int[]{0, 0} : ps.groupOffsets.getOrDefault(keyLower, new int[]{0, 0});
+        int totalOffX = baseOff[0] + dx;
+        int totalOffY = baseOff[1] + dy;
+
+        if (!keyLower.isEmpty()) {
+            DRAG_OFFSETS.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(keyLower, new int[]{totalOffX, totalOffY});
+        }
+
+        Map<String, String> ph = new LinkedHashMap<>();
+        ph.put("group", group);
+        ph.put("element", element);
+        ph.put("screen", ps.title);
+        ph.put("x", Integer.toString(x));
+        ph.put("y", Integer.toString(y));
+        ph.put("dx", Integer.toString(dx));
+        ph.put("dy", Integer.toString(dy));
+        ph.put("offset_x", Integer.toString(totalOffX));
+        ph.put("offset_y", Integer.toString(totalOffY));
+
+        if (kind == com.scriptcraft.network.InputPacket.GUI_DRAG_START) {
+            var ctx = ScriptLoader.fireEvent(ScriptEvent.GUI_DRAG_START, player, ph);
+            if (OPEN.get(uuid) != ps) return;
+            if (ctx != null && ctx.isCancelled()) {
+                ModNetwork.sendTo(player, new OpenScreenPacket(
+                        new ScreenDescription(PATCH_PREFIX + ps.title, List.copyOf(ps.elements), ps.dimBackground, ps.anim)));
+            }
+            return;
+        }
+        if (kind == com.scriptcraft.network.InputPacket.GUI_DRAG) {
+            var ctx = ScriptLoader.fireEvent(ScriptEvent.GUI_DRAG, player, ph);
+            if (OPEN.get(uuid) != ps) return;
+            if (ctx != null && ctx.isCancelled()) {
+                if (!keyLower.isEmpty()) {
+                    DRAG_OFFSETS.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(keyLower, new int[]{baseOff[0], baseOff[1]});
+                }
+                ModNetwork.sendTo(player, new OpenScreenPacket(
+                        new ScreenDescription(PATCH_PREFIX + ps.title, List.copyOf(ps.elements), ps.dimBackground, ps.anim)));
+            }
+            return;
+        }
+        if (kind == com.scriptcraft.network.InputPacket.GUI_DRAG_END) {
+            List<ScreenElement> prevElements = new ArrayList<>(ps.elements);
+            int[] prevOff = new int[]{baseOff[0], baseOff[1]};
+            if (dx != 0 || dy != 0) {
+                boolean shifted = false;
+                if (!group.isEmpty()) {
+                    for (int i = 0; i < ps.elements.size(); i++) {
+                        ScreenElement el = ps.elements.get(i);
+                        if (group.equalsIgnoreCase(ScreenMeta.groupId(el))) {
+                            ps.elements.set(i, ScreenMeta.offsetBy(el, dx, dy));
+                            shifted = true;
+                        }
+                    }
+                } else if (!element.isEmpty()) {
+                    int idx = ps.indexOf(element);
+                    if (idx >= 0) {
+                        ps.elements.set(idx, ScreenMeta.offsetBy(ps.elements.get(idx), dx, dy));
+                        shifted = true;
+                    }
+                } else if (fallbackIdx >= 0 && fallbackIdx < ps.elements.size()) {
+                    ps.elements.set(fallbackIdx, ScreenMeta.offsetBy(ps.elements.get(fallbackIdx), dx, dy));
+                    shifted = true;
+                }
+                if (shifted && !keyLower.isEmpty()) {
+                    ps.groupOffsets.put(keyLower, new int[]{totalOffX, totalOffY});
+                }
+            }
+            var ctx = ScriptLoader.fireEvent(ScriptEvent.GUI_DRAG_END, player, ph);
+            if (OPEN.get(uuid) != ps) return;
+            if (ctx != null && ctx.isCancelled()) {
+                ps.elements.clear();
+                ps.elements.addAll(prevElements);
+                ps.rebuildIndex();
+                if (!keyLower.isEmpty()) {
+                    ps.groupOffsets.put(keyLower, prevOff);
+                    DRAG_OFFSETS.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(keyLower, prevOff);
+                }
+                ModNetwork.sendTo(player, new OpenScreenPacket(
+                        new ScreenDescription(PATCH_PREFIX + ps.title, List.copyOf(ps.elements), ps.dimBackground, ps.anim)));
+            }
         }
     }
 
@@ -495,11 +698,13 @@ public final class ScreenManager {
         UUID uuid = player.getUUID();
         DIRTY_PLAYERS.remove(uuid);
         OPEN.remove(uuid);
+        DRAG_OFFSETS.remove(uuid);
         InputSync.clearScreen(player);
     }
 
     public static void clearAll() {
         DIRTY_PLAYERS.clear();
         OPEN.clear();
+        DRAG_OFFSETS.clear();
     }
 }

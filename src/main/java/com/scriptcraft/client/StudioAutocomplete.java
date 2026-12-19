@@ -152,6 +152,12 @@ public final class StudioAutocomplete {
         ev("on input \"$0\":", "on input \"<id>\":", "%value%", "on gui screen input текстовое поле");
         ev("on slider \"$0\":", "on slider \"<id>\":", "%value%", "on gui screen slider ползунок");
         ev("on toggle \"$0\":", "on toggle \"<id>\":", "%value%", "on gui screen toggle переключатель");
+        ev("on gui drag start:", "cancel, %group%, %element%, %screen%, %x%, %y%, %dx%, %dy%", "on gui screen drag start начало перетаскивания");
+        ev("on gui drag start \"$0\":", "on gui drag start \"<group_or_id>\":", "cancel, %group%, %element%, %x%, %y%", "on gui screen drag start фильтр");
+        ev("on gui drag:", "cancel, %group%, %element%, %screen%, %x%, %y%, %dx%, %dy%", "on gui screen drag перетаскивание");
+        ev("on gui drag \"$0\":", "on gui drag \"<group_or_id>\":", "cancel, %group%, %element%, %x%, %y%, %dx%, %dy%", "on gui screen drag фильтр");
+        ev("on gui drag end:", "cancel, %group%, %element%, %screen%, %x%, %y%, %dx%, %dy%, %offset_x%, %offset_y%", "on gui screen drag end drop завершение перетаскивания");
+        ev("on gui drag end \"$0\":", "on gui drag end \"<group_or_id>\":", "cancel, %group%, %element%, %x%, %y%, %dx%, %dy%, %offset_x%, %offset_y%", "on gui screen drag end drop фильтр");
         ev("on world screen click:", "%screen%, %element%, %button%", "on world 3d screen click interact мировой 3д экран клик");
         ev("on world screen click \"$0\":", "on world screen click \"<id>\":", "%screen%, %element%, %button%", "on world 3d screen click мировой экран");
         ev("on steer:", "%forward%, %sideways%, %jump%, %vehicle%", "on steer vehicle drive player вождение машина транспорт руль wasd");
@@ -485,6 +491,10 @@ public final class StudioAutocomplete {
         eff("set text of screen \"$0\" for player to \"\"", "set text of screen \"<id>\" for <цель> to <знач>", "обновить текст в GUI", "set text of screen element");
         eff("set position of screen \"$0\" for player to 0 0", "set position of screen \"<id>\" for <цель> to <X> <Y>", "переместить элемент GUI", "set position move of screen element");
         eff("set size of screen \"$0\" for player to 100 20", "set size of screen \"<id>\" for <цель> to <W> <H>", "размер элемента GUI", "set size of screen element");
+        eff("set offset of screen group \"$0\" for player to 0 0", "set offset of screen group \"<группа>\" [for <цель>] to <dX> <dY>", "задать смещение группы GUI", "set offset move screen group drag");
+        eff("move screen group \"$0\" for player by 0 0", "move screen group \"<группа>\" [for <цель>] by <dX> <dY>", "сдвинуть группу GUI относительно", "move screen group offset drag");
+        eff("set offset of hud \"$0\" for player to 0 0", "set offset of hud [group] \"<группа>\" [for <цель>] to <dX> <dY>", "задать смещение HUD-группы (синхронизация с GUI)", "set offset move hud group drag");
+        eff("move hud group \"$0\" for player by 0 0", "move hud group \"<группа>\" [for <цель>] by <dX> <dY>", "сдвинуть HUD-группу относительно", "move hud group offset drag");
         eff("set image of screen \"$0\" for player to \"\"", "set image of screen \"<id>\" for <цель> to \"...\"", "сменить текстуру в GUI", "set image texture of screen");
         eff("set skin of screen \"$0\" for player to \"%player%\"", "set skin of screen \"<id>\" for <цель> to \"...\"", "сменить скин 3D-модели в GUI", "set skin entity spin look of screen");
         eff("set value of screen bar \"$0\" for player to 50", "set value of screen bar \"<id>\" for <цель> to <N>", "значение полосы/контрола GUI", "set value max of screen bar");
@@ -661,6 +671,8 @@ public final class StudioAutocomplete {
         expr("formatted time", "реальное время сервера (HH:mm:ss)", "formatted real time clock");
         expr("screen of player", "заголовок открытого экрана", "active open screen of player");
         expr("value of screen \"$0\" of player", "value of screen \"<id>\" of player", "значение input/slider/toggle", "value of screen element input");
+        expr("drag x of \"$0\" of player", "drag x of \"<группа|id>\" [of <цель>]", "смещение X перетаскиваемой GUI/HUD-группы", "drag offset x of group screen hud");
+        expr("drag y of \"$0\" of player", "drag y of \"<группа|id>\" [of <цель>]", "смещение Y перетаскиваемой GUI/HUD-группы", "drag offset y of group screen hud");
         expr("number of all players", "онлайн сервера (число)", "number of all online players");
         expr("size of {$0::*}", "size of {список::*}", "размер списка", "size count length of list");
         expr("first element of {$0::*}", "first element of {список::*}", "первый элемент списка", "first last element index of list");
@@ -897,6 +909,9 @@ public final class StudioAutocomplete {
         gmod("no_click", "запретить клик по этому элементу на 3D-экране");
         gmod("click_sound \"$0\"", "индивидуальный звук клика на 3D-экране (или \"none\" для тишины)");
         gmod("click_sound \"none\"", "отключить звук клика на этом элементе 3D-экрана");
+        gmod("group \"$0\"", "объединить элемент в логическую группу (для Слоёв и общего Drag & Drop)");
+        gmod("draggable", "разрешить игроку перетаскивать этот элемент или всю его группу мышью");
+        gmod("drag_handle", "сделать этот элемент единственной ручкой перетаскивания своей группы");
         gmod("bar_style $0", "форма полосы (rect|pill|segmented|chevron|ring|radial|arc|framed)");
         gmod("segments 10", "число делений для segmented/chevron/ring/arc полосы (2..32)");
         gmod("thickness 6", "толщина дуги/кольца полосы в px (0 = авто)");

@@ -127,6 +127,9 @@ public final class StudioSession {
     public static List<com.scriptcraft.network.ScriptHistoryPacket.Entry> historyEntries = List.of();
     public static String historySelectedId = "";
     public static String historyPreviewText = "";
+    /** Предыдущая ревизия относительно выбранного снимка — база для Diff (+ зелёный / - красный). */
+    public static String historyBaseText = "";
+    public static boolean historyHasBase = false;
 
     private StudioSession() {
     }
@@ -174,6 +177,8 @@ public final class StudioSession {
         historyEntries = List.of();
         historySelectedId = "";
         historyPreviewText = "";
+        historyBaseText = "";
+        historyHasBase = false;
         StudioAnimEditor.reset();
         StudioAudioPlayer.stopAndRelease();
         StudioSync.reset();
@@ -832,6 +837,8 @@ public final class StudioSession {
         if (historyEntries.isEmpty()) {
             historySelectedId = "";
             historyPreviewText = "";
+            historyBaseText = "";
+            historyHasBase = false;
         } else {
             boolean still = false;
             for (var e : historyEntries) {
@@ -843,6 +850,8 @@ public final class StudioSession {
             if (!still) {
                 historySelectedId = historyEntries.get(0).id();
                 historyPreviewText = "";
+                historyBaseText = "";
+                historyHasBase = false;
                 com.scriptcraft.network.ModNetwork.sendToServer(
                         new com.scriptcraft.network.ScriptHistoryPacket.Request(
                                 com.scriptcraft.network.ScriptHistoryPacket.PREVIEW, historyScript, historySelectedId));
@@ -851,8 +860,15 @@ public final class StudioSession {
     }
 
     public static void acceptHistoryPreview(com.scriptcraft.network.ScriptHistoryPacket.PreviewView view) {
-        if (view.scriptName().equals(historyScript) && view.snapshotId().equals(historySelectedId)) {
-            historyPreviewText = view.text();
+        if (!view.scriptName().equals(historyScript)) return;
+        String baseTag = "$base:" + historySelectedId;
+        if (view.snapshotId().equals(baseTag)) {
+            historyBaseText = view.text() == null ? "" : view.text();
+            historyHasBase = !historyBaseText.isEmpty();
+            return;
+        }
+        if (view.snapshotId().equals(historySelectedId)) {
+            historyPreviewText = view.text() == null ? "" : view.text();
         }
     }
 }

@@ -168,6 +168,42 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return withExtraTag(e, "cs=", clean);
     }
 
+    /** Имя логической группы элемента (из {@code group "name"} или редактора Слоёв). */
+    public static String groupId(ScreenElement e) {
+        String v = tagValue(e, "grp=");
+        return v == null ? "" : v;
+    }
+
+    public static ScreenElement withGroupId(ScreenElement e, @Nullable String group) {
+        String clean = group == null ? "" : group.strip().replace(';', '_').replace('\u0001', ' ').replace('\u0002', ' ');
+        return withExtraTag(e, "grp=", clean);
+    }
+
+    /** Можно ли игроку перетаскивать элемент или всю его группу мышью на экране ({@code draggable}). */
+    public static boolean isDraggable(ScreenElement e) {
+        return "1".equals(tagValue(e, "drg="));
+    }
+
+    public static ScreenElement withDraggable(ScreenElement e, boolean draggable) {
+        return withExtraTag(e, "drg=", draggable ? "1" : "");
+    }
+
+    /** Является ли элемент ручкой перетаскивания группы ({@code drag_handle}). */
+    public static boolean isDragHandle(ScreenElement e) {
+        return "1".equals(tagValue(e, "dh="));
+    }
+
+    public static ScreenElement withDragHandle(ScreenElement e, boolean dragHandle) {
+        return withExtraTag(e, "dh=", dragHandle ? "1" : "");
+    }
+
+    /** Смещает позицию элемента на (dx, dy) виртуальных пикселей с сохранением якоря. */
+    public static ScreenElement offsetBy(ScreenElement e, int dx, int dy) {
+        if (dx == 0 && dy == 0) return e;
+        Layout l = e.layout();
+        return withPosition(e, l.x() + dx, l.y() + dy);
+    }
+
     @Nullable
     private static String tagValue(ScreenElement e, String prefix) {
         String extra = extraTagsOf(e);

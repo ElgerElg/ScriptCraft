@@ -219,6 +219,28 @@ final class EffectPatterns {
             }
         }
 
+        // Смещение целых групп экрана или HUD (удобно для перетаскиваемых окон и синхронизации GUI <-> HUD)
+        rule("set offset of screen group %text% for|of %target% to %num% %num%",
+                c -> new Actions.GroupOffset(c.target(1), hudName(c.text(0)), c.num(2), c.num(3), false, false));
+        rule("set offset of screen group %text% to %num% %num%",
+                c -> new Actions.GroupOffset(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2), false, false));
+        rule("move screen group %text% for|of %target% by %num% %num%",
+                c -> new Actions.GroupOffset(c.target(1), hudName(c.text(0)), c.num(2), c.num(3), false, true));
+        rule("move screen group %text% by %num% %num%",
+                c -> new Actions.GroupOffset(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2), false, true));
+        rule("set offset of hud group %text% for|of %target% to %num% %num%",
+                c -> new Actions.GroupOffset(c.target(1), hudName(c.text(0)), c.num(2), c.num(3), true, false));
+        rule("set offset of hud group %text% to %num% %num%",
+                c -> new Actions.GroupOffset(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2), true, false));
+        rule("set offset of hud %text% for|of %target% to %num% %num%",
+                c -> new Actions.GroupOffset(c.target(1), hudName(c.text(0)), c.num(2), c.num(3), true, false));
+        rule("set offset of hud %text% to %num% %num%",
+                c -> new Actions.GroupOffset(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2), true, false));
+        rule("move hud group %text% for|of %target% by %num% %num%",
+                c -> new Actions.GroupOffset(c.target(1), hudName(c.text(0)), c.num(2), c.num(3), true, true));
+        rule("move hud group %text% by %num% %num%",
+                c -> new Actions.GroupOffset(new Target.Self(), hudName(c.text(0)), c.num(1), c.num(2), true, true));
+
 
         // Масштаб и поворот элементов экрана
 

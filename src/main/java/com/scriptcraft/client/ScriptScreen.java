@@ -52,6 +52,23 @@ public class ScriptScreen extends Screen {
     private SliderElement draggingSlider;
     private ListElement draggingListScroll;
     private long lastSliderSendMs;
+    // Перетаскивание групп и элементов (v1.5.0)
+    private String activeDragKey = "";
+    private String activeDragGroup = "";
+    private String activeDragElementId = "";
+    private int activeDragIdx = -1;
+    private boolean activeDragStarted = false;
+    private double dragStartMouseX = 0.0;
+    private double dragStartMouseY = 0.0;
+    private int dragCurDx = 0;
+    private int dragCurDy = 0;
+    private int dragBoundsMinX = 0;
+    private int dragBoundsMinY = 0;
+    private int dragBoundsMaxX = 0;
+    private int dragBoundsMaxY = 0;
+    private long lastDragSendMs = 0L;
+    private int lastSentDragDx = 0;
+    private int lastSentDragDy = 0;
     private final Map<ListElement, Integer> scroll = new IdentityHashMap<>();
     private final Map<Integer, String> heldKeys = new LinkedHashMap<>();
     private final Map<String, ActiveTween> tweens = new LinkedHashMap<>();
@@ -278,6 +295,7 @@ public class ScriptScreen extends Screen {
         }
         this.description = next;
         this.ordered = ElementRenderer.sortedByLayer(next.elements(), e -> e.layout().layer());
+        cancelActiveDrag();
         for (ScreenElement e : next.elements()) {
             String eid = ScreenMeta.elementId(e);
             if (eid.isEmpty()) continue;
@@ -329,6 +347,216 @@ public class ScriptScreen extends Screen {
     private static String listKey(ListElement list) {
         Layout l = list.layout();
         return ScreenMeta.elementId(list) + ":" + l.x() + ":" + l.y() + ":" + l.anchor().name();
+    }
+
+    private void cancelActiveDrag() {
+        activeDragKey = "";
+        activeDragGroup = "";
+        activeDragElementId = "";
+        activeDragIdx = -1;
+        activeDragStarted = false;
+        dragCurDx = 0;
+        dragCurDy = 0;
+    }
+
+    private boolean isElementInActiveDrag(ScreenElement el, int orderedIdx) {
+        if (activeDragKey.isEmpty() || !activeDragStarted) return false;
+        if (!activeDragGroup.isEmpty()) {
+            return activeDragGroup.equalsIgnoreCase(ScreenMeta.groupId(el));
+        }
+        if (!activeDragElementId.isEmpty()) {
+            return activeDragElementId.equalsIgnoreCase(ScreenMeta.elementId(el));
+        }
+        return orderedIdx == activeDragIdx;
+    }
+
+    private ScreenElement applyActiveDragOffset(ScreenElement el, int orderedIdx) {
+        if ((dragCurDx == 0 && dragCurDy == 0) || !isElementInActiveDrag(el, orderedIdx)) {
+            return el;
+        }
+        return ScreenMeta.offsetBy(el, dragCurDx, dragCurDy);
+    }
+
+    private boolean isGroupDraggable(String groupId) {
+        if (groupId == null || groupId.isEmpty()) return false;
+        for (ScreenElement e : ordered) {
+            if (!ScreenMeta.isHidden(e) && groupId.equalsIgnoreCase(ScreenMeta.groupId(e)) && ScreenMeta.isDraggable(e)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean groupHasDragHandle(String groupId) {
+        if (groupId == null || groupId.isEmpty()) return false;
+        for (ScreenElement e : ordered) {
+            if (!ScreenMeta.isHidden(e) && groupId.equalsIgnoreCase(ScreenMeta.groupId(e)) && ScreenMeta.isDragHandle(e)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean canStartDragOn(ScreenElement el) {
+        if (ScreenMeta.isHidden(el) || ScreenMeta.isDisabled(el)) return false;
+        String grp = ScreenMeta.groupId(el);
+        if (!grp.isEmpty()) {
+            if (!isGroupDraggable(grp)) return false;
+            if (groupHasDragHandle(grp)) return ScreenMeta.isDragHandle(el);
+            return true;
+        }
+        return ScreenMeta.isDraggable(el);
+    }
+
+    private void beginDragCandidate(ScreenElement el, int orderedIdx, double mouseX, double mouseY) {
+        String grp = ScreenMeta.groupId(el);
+        String eid = ScreenMeta.elementId(el);
+        activeDragGroup = grp;
+        activeDragElementId = eid;
+        activeDragIdx = orderedIdx;
+        activeDragKey = !grp.isEmpty() ? ("grp:" + grp.toLowerCase(Locale.ROOT))
+                : (!eid.isEmpty() ? ("el:" + eid.toLowerCase(Locale.ROOT)) : ("idx:" + orderedIdx));
+        activeDragStarted = false;
+        dragStartMouseX = mouseX;
+        dragStartMouseY = mouseY;
+        dragCurDx = 0;
+        dragCurDy = 0;
+        lastSentDragDx = 0;
+        lastSentDragDy = 0;
+        lastDragSendMs = 0L;
+
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE;
+        for (int i = 0; i < ordered.size(); i++) {
+            ScreenElement cand = ordered.get(i);
+            if (ScreenMeta.isHidden(cand)) continue;
+            boolean match = !grp.isEmpty() ? grp.equalsIgnoreCase(ScreenMeta.groupId(cand))
+                    : (!eid.isEmpty() ? eid.equalsIgnoreCase(ScreenMeta.elementId(cand)) : i == orderedIdx);
+            if (!match) continue;
+            int[] eb = ElementRenderer.elementBounds(this.font, cand, this.virtualW, this.virtualH);
+            minX = Math.min(minX, eb[0]);
+            minY = Math.min(minY, eb[1]);
+            maxX = Math.max(maxX, eb[0] + eb[2]);
+            maxY = Math.max(maxY, eb[1] + eb[3]);
+        }
+        if (minX == Integer.MAX_VALUE) {
+            minX = 0; minY = 0; maxX = 40; maxY = 20;
+        }
+        dragBoundsMinX = minX;
+        dragBoundsMinY = minY;
+        dragBoundsMaxX = maxX;
+        dragBoundsMaxY = maxY;
+    }
+
+    private int clampDragDx(int rawDx) {
+        int bw = Math.max(1, dragBoundsMaxX - dragBoundsMinX);
+        if (bw <= this.virtualW - 8) {
+            int minDx = 4 - dragBoundsMinX;
+            int maxDx = (this.virtualW - 4) - dragBoundsMaxX;
+            return Math.max(minDx, Math.min(maxDx, rawDx));
+        }
+        int keep = Math.min(36, bw);
+        int minDx = (keep - bw) - dragBoundsMinX;
+        int maxDx = (this.virtualW - keep) - dragBoundsMinX;
+        return Math.max(minDx, Math.min(maxDx, rawDx));
+    }
+
+    private int clampDragDy(int rawDy) {
+        int bh = Math.max(1, dragBoundsMaxY - dragBoundsMinY);
+        if (bh <= this.virtualH - 8) {
+            int minDy = 4 - dragBoundsMinY;
+            int maxDy = (this.virtualH - 4) - dragBoundsMaxY;
+            return Math.max(minDy, Math.min(maxDy, rawDy));
+        }
+        int keep = Math.min(28, bh);
+        int minDy = (keep - bh) - dragBoundsMinY;
+        int maxDy = (this.virtualH - keep) - dragBoundsMinY;
+        return Math.max(minDy, Math.min(maxDy, rawDy));
+    }
+
+    private String formatDragPayload(int dx, int dy) {
+        int curX = dragBoundsMinX + dx;
+        int curY = dragBoundsMinY + dy;
+        int rawIdx = -1;
+        if (activeDragGroup.isEmpty() && activeDragElementId.isEmpty() && activeDragIdx >= 0 && activeDragIdx < ordered.size()) {
+            rawIdx = description.elements().indexOf(ordered.get(activeDragIdx));
+        }
+        return activeDragGroup + "\0" + activeDragElementId + "\0" + curX + "\0" + curY + "\0" + dx + "\0" + dy + "\0" + rawIdx;
+    }
+
+    private void syncActiveDragWidgets() {
+        for (int i = 0; i < ordered.size(); i++) {
+            ScreenElement raw = ordered.get(i);
+            if (!isElementInActiveDrag(raw, i)) continue;
+            ScreenElement shifted = applyActiveDragOffset(raw, i);
+            Button btn = buttons.get(raw);
+            if (btn != null) {
+                Layout l = shifted.layout();
+                int bw = l.width() > 0 ? l.width() : 100;
+                int bh = l.height() > 0 ? l.height() : 20;
+                btn.setX(l.anchor().resolveX(this.virtualW, bw, l.x()));
+                btn.setY(l.anchor().resolveY(this.virtualH, bh, l.y()));
+            }
+            EditBox box = inputs.get(raw);
+            if (box != null) {
+                Layout l = shifted.layout();
+                int bw = l.width() > 0 ? l.width() : InputElement.DEFAULT_WIDTH;
+                int bh = l.height() > 0 ? l.height() : InputElement.DEFAULT_HEIGHT;
+                box.setX(l.anchor().resolveX(this.virtualW, bw, l.x()));
+                box.setY(l.anchor().resolveY(this.virtualH, bh, l.y()));
+            }
+        }
+    }
+
+    /** После отпускания ЛКМ запекаем смещение в description/ordered, чтобы клиент и сервер совпадали 1-в-1. */
+    private void bakeActiveDragOffset(int dx, int dy) {
+        if (dx == 0 && dy == 0) return;
+        String grp = activeDragGroup;
+        String eid = activeDragElementId;
+        ScreenElement targetRaw = (grp.isEmpty() && eid.isEmpty() && activeDragIdx >= 0 && activeDragIdx < ordered.size())
+                ? ordered.get(activeDragIdx) : null;
+        List<ScreenElement> orig = description.elements();
+        List<ScreenElement> nextList = new ArrayList<>(orig.size());
+        Map<ScreenElement, ScreenElement> remapped = new IdentityHashMap<>();
+        for (ScreenElement e : orig) {
+            boolean match = !grp.isEmpty() ? grp.equalsIgnoreCase(ScreenMeta.groupId(e))
+                    : (!eid.isEmpty() ? eid.equalsIgnoreCase(ScreenMeta.elementId(e)) : e == targetRaw);
+            if (match) {
+                ScreenElement moved = ScreenMeta.offsetBy(e, dx, dy);
+                nextList.add(moved);
+                remapped.put(e, moved);
+            } else {
+                nextList.add(e);
+            }
+        }
+        this.description = new ScreenDescription(description.title(), nextList, description.dimBackground(), description.anim());
+        List<ScreenElement> nextOrdered = new ArrayList<>(ordered.size());
+        for (ScreenElement e : ordered) {
+            nextOrdered.add(remapped.getOrDefault(e, e));
+        }
+        this.ordered = nextOrdered;
+        // Переносим скроллы списков на новые экземпляры
+        if (!scroll.isEmpty() && !remapped.isEmpty()) {
+            Map<ListElement, Integer> nextScroll = new IdentityHashMap<>();
+            for (Map.Entry<ListElement, Integer> me : scroll.entrySet()) {
+                ScreenElement rep = remapped.getOrDefault(me.getKey(), me.getKey());
+                if (rep instanceof ListElement nl) {
+                    nextScroll.put(nl, me.getValue());
+                }
+            }
+            scroll.clear();
+            scroll.putAll(nextScroll);
+        }
+        String focusedInputId = null;
+        int focusedCursor = 0;
+        for (Map.Entry<ScreenElement, EditBox> entry : inputs.entrySet()) {
+            if (entry.getValue().isFocused()) {
+                focusedInputId = ScreenMeta.elementId(entry.getKey());
+                focusedCursor = entry.getValue().getCursorPosition();
+                break;
+            }
+        }
+        rebuildWidgets(focusedInputId, focusedCursor);
     }
 
     /** Рисует универсальный полупрозрачный круг радиуса R с пунктирным контуром поверх экрана (hover_circle). */
@@ -585,7 +813,7 @@ public class ScriptScreen extends Screen {
             if (ScreenMeta.isHidden(rawElement)) {
                 continue;
             }
-            ScreenElement element = rawElement;
+            ScreenElement element = applyActiveDragOffset(rawElement, curIdx);
             String tweenId = ScreenMeta.elementId(rawElement);
             if (ScreenMeta.followsCursor(rawElement)) {
                 int cx = mouseX - this.virtualW / 2 + 11;
@@ -784,6 +1012,18 @@ public class ScriptScreen extends Screen {
             graphics.pose().popPose();
         }
 
+        // Подсветка границ перетаскиваемой группы / элемента во время drag-and-drop
+        if (activeDragStarted) {
+            int bx1 = dragBoundsMinX + dragCurDx - 2;
+            int by1 = dragBoundsMinY + dragCurDy - 2;
+            int bw = (dragBoundsMaxX - dragBoundsMinX) + 4;
+            int bh = (dragBoundsMaxY - dragBoundsMinY) + 4;
+            graphics.pose().pushPose();
+            graphics.pose().translate(0f, 0f, z + 15f);
+            NanoVgEngine.nvgStrokeRoundedRect(graphics, bx1, by1, bw, bh, 4.0f, 1.25f, 0xCC38BDF8, 0xCC38BDF8);
+            graphics.pose().popPose();
+        }
+
         // Клиентские GUI-частицы и всплывающие цифры урона поверх экрана
         graphics.pose().pushPose();
         graphics.pose().translate(0f, 0f, z + 30f);
@@ -925,10 +1165,16 @@ public class ScriptScreen extends Screen {
             }
             int listScroll = element instanceof ListElement list ? scroll.getOrDefault(list, 0) : 0;
             String action = ElementRenderer.clickAction(this.font, element, this.virtualW, this.virtualH, mouseX, mouseY, listScroll);
+            if (action != null && !ScreenMeta.rawAction(action).isEmpty()) {
+                activate(action);
+                return true;
+            }
+            if (canStartDragOn(element)
+                    && ElementRenderer.isHovered(this.font, element, this.virtualW, this.virtualH, mouseX, mouseY)) {
+                beginDragCandidate(element, i, mouseX, mouseY);
+                return true;
+            }
             if (action != null) {
-                if (!ScreenMeta.rawAction(action).isEmpty()) {
-                    activate(action);
-                }
                 return true;
             }
         }
@@ -950,6 +1196,31 @@ public class ScriptScreen extends Screen {
             }
             return true;
         }
+        if (!activeDragKey.isEmpty() && button == 0) {
+            int rawDx = (int) Math.round(mouseX - dragStartMouseX);
+            int rawDy = (int) Math.round(mouseY - dragStartMouseY);
+            if (!activeDragStarted) {
+                if (Math.hypot(mouseX - dragStartMouseX, mouseY - dragStartMouseY) < 2.5) {
+                    return true;
+                }
+                activeDragStarted = true;
+                lastDragSendMs = System.currentTimeMillis();
+                lastSentDragDx = 0;
+                lastSentDragDy = 0;
+                ModNetwork.sendToServer(new InputPacket(InputPacket.GUI_DRAG_START, formatDragPayload(0, 0)));
+            }
+            dragCurDx = clampDragDx(rawDx);
+            dragCurDy = clampDragDy(rawDy);
+            syncActiveDragWidgets();
+            long now = System.currentTimeMillis();
+            if ((dragCurDx != lastSentDragDx || dragCurDy != lastSentDragDy) && now - lastDragSendMs >= 50L) {
+                lastDragSendMs = now;
+                lastSentDragDx = dragCurDx;
+                lastSentDragDy = dragCurDy;
+                ModNetwork.sendToServer(new InputPacket(InputPacket.GUI_DRAG, formatDragPayload(dragCurDx, dragCurDy)));
+            }
+            return true;
+        }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
@@ -965,6 +1236,20 @@ public class ScriptScreen extends Screen {
         if (draggingListScroll != null && button == 0) {
             draggingListScroll = null;
             return true;
+        }
+        if (!activeDragKey.isEmpty() && button == 0) {
+            boolean wasStarted = activeDragStarted;
+            int finalDx = wasStarted ? clampDragDx((int) Math.round(mouseX - dragStartMouseX)) : 0;
+            int finalDy = wasStarted ? clampDragDy((int) Math.round(mouseY - dragStartMouseY)) : 0;
+            if (wasStarted) {
+                String payload = formatDragPayload(finalDx, finalDy);
+                bakeActiveDragOffset(finalDx, finalDy);
+                ModNetwork.sendToServer(new InputPacket(InputPacket.GUI_DRAG_END, payload));
+            }
+            cancelActiveDrag();
+            if (wasStarted) {
+                return true;
+            }
         }
         return super.mouseReleased(mouseX, mouseY, button);
     }

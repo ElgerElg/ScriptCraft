@@ -49,6 +49,12 @@ public enum ScriptEvent {
     SCREEN_CLOSE("screen close", true, "close screen", "gui close", "close gui"),
     /** Изменилось значение input / slider / toggle на кастомном экране. %element%, %value%, %screen%. */
     GUI_CHANGE("gui change", true, "screen change", "gui input", "screen input", "input", "slider", "toggle"),
+    /** Начало перетаскивания элемента или группы на кастомном экране (on gui drag start ["id"]:). %group%, %element%, %screen%, %x%, %y%, %dx%, %dy%. */
+    GUI_DRAG_START("gui drag start", true, "screen drag start", "drag start", "start drag", "gui start drag"),
+    /** Процесс перетаскивания элемента или группы на кастомном экране (on gui drag ["id"]:). %group%, %element%, %screen%, %x%, %y%, %dx%, %dy%. */
+    GUI_DRAG("gui drag", true, "screen drag", "drag", "gui dragging", "screen dragging"),
+    /** Завершение перетаскивания элемента или группы на кастомном экране (on gui drag end ["id"]:). %group%, %element%, %screen%, %x%, %y%, %dx%, %dy%. */
+    GUI_DRAG_END("gui drag end", true, "screen drag end", "drag end", "gui drop", "screen drop", "drop gui"),
     /** Открывается ванильный экран или TAB-лист (on open inventory: / on open pause: / on open chat: / on open tab:). %menu%. */
     OPEN("open", true, "open menu", "menu open"),
     /** Закрылся перехваченный ванильный оверлей (on close tab: / on tab close:). %menu%. */

@@ -85,6 +85,8 @@ public final class HudManager {
         final LinkedHashMap<String, HudEntry> entries = new LinkedHashMap<>();
         /** Группа -> файл скрипта, который её создал последним. */
         final Map<String, String> groupOwners = new HashMap<>();
+        /** Группа (HUD или ScreenMeta groupId в нижнем регистре) -> смещение [dx, dy]. */
+        final Map<String, int[]> groupOffsets = new HashMap<>();
         /** Файл скрипта -> какие ванильные части он спрятал. Итоговая маска — объединение. */
         final Map<String, Integer> vanillaByOwner = new HashMap<>();
         /** id элемента -> шаблон с {переменными}, если элемент за ними следит. */
@@ -217,6 +219,79 @@ public final class HudManager {
         return out;
     }
 
+    private static HudEntry applyGroupOffsets(PlayerHud hud, HudEntry entry) {
+        if (hud == null || hud.groupOffsets.isEmpty()) {
+            return entry;
+        }
+        int ox = 0, oy = 0;
+        String hg = entry.group() == null ? "" : entry.group().toLowerCase(Locale.ROOT);
+        if (!hg.isEmpty()) {
+            int[] off = hud.groupOffsets.get(hg);
+            if (off != null) {
+                ox += off[0];
+                oy += off[1];
+            }
+        }
+        String sub = com.scriptcraft.screen.ScreenMeta.groupId(entry.element()).toLowerCase(Locale.ROOT);
+        if (!sub.isEmpty() && !sub.equals(hg)) {
+            int[] off = hud.groupOffsets.get(sub);
+            if (off != null) {
+                ox += off[0];
+                oy += off[1];
+            }
+        }
+        if (ox == 0 && oy == 0) {
+            return entry;
+        }
+        return entry.withElement(com.scriptcraft.screen.ScreenMeta.offsetBy(entry.element(), ox, oy));
+    }
+
+    @Nullable
+    public static int[] groupOffset(@Nullable ServerPlayer player, @Nullable String group) {
+        if (player == null || group == null || group.isBlank()) return null;
+        PlayerHud hud = HUDS.get(player.getUUID());
+        if (hud == null) return null;
+        return hud.groupOffsets.get(group.strip().toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Задаёт или добавляет смещение (dx, dy) для HUD-группы (имя {@code create hud "..."})
+     * или внутренней подгруппы элементов ({@code group "..."}). Идемпотентно переживает повторный {@code create hud} и живые обновления.
+     */
+    public static void setGroupOffset(ServerPlayer player, String group, int dx, int dy, boolean relative) {
+        if (player == null || group == null || group.isBlank()) return;
+        server = player.getServer();
+        PlayerHud hud = hud(player);
+        String key = group.strip().toLowerCase(Locale.ROOT);
+        int[] prev = hud.groupOffsets.getOrDefault(key, new int[]{0, 0});
+        int nx = relative ? prev[0] + dx : dx;
+        int ny = relative ? prev[1] + dy : dy;
+        int ddx = nx - prev[0];
+        int ddy = ny - prev[1];
+        if (nx == 0 && ny == 0) {
+            hud.groupOffsets.remove(key);
+        } else {
+            hud.groupOffsets.put(key, new int[]{nx, ny});
+        }
+        if (ddx == 0 && ddy == 0) {
+            return;
+        }
+        List<HudEntry> changed = new ArrayList<>();
+        for (Map.Entry<String, HudEntry> me : hud.entries.entrySet()) {
+            HudEntry e = me.getValue();
+            boolean matchHudGroup = e.group() != null && e.group().equalsIgnoreCase(group.strip());
+            boolean matchSubGroup = com.scriptcraft.screen.ScreenMeta.groupId(e.element()).equalsIgnoreCase(group.strip());
+            if (matchHudGroup || matchSubGroup) {
+                HudEntry shifted = e.withElement(com.scriptcraft.screen.ScreenMeta.offsetBy(e.element(), ddx, ddy));
+                me.setValue(shifted);
+                changed.add(shifted);
+            }
+        }
+        if (!changed.isEmpty()) {
+            send(player, List.of(new HudOp.Put(List.copyOf(changed))));
+        }
+    }
+
     /**
      * create hud "группа": заменяет все элементы группы новыми. Элементы с теми же id из ДРУГИХ групп
      * тоже заменяются (id уникален у игрока). Если группа не изменилась — ничего не отправляется.
@@ -231,28 +306,34 @@ public final class HudManager {
         server = player.getServer();
         PlayerHud hud = hud(player);
         hud.groupOwners.put(group, owner(script));
+        List<HudEntry> shiftedEntries = hud.groupOffsets.isEmpty() ? newEntries : new ArrayList<>(newEntries.size());
+        if (!hud.groupOffsets.isEmpty()) {
+            for (HudEntry e : newEntries) {
+                shiftedEntries.add(applyGroupOffsets(hud, e));
+            }
+        }
         List<HudEntry> old = new ArrayList<>();
         for (HudEntry e : hud.entries.values()) {
             if (e.group().equals(group)) {
                 old.add(e);
             }
         }
-        if (old.equals(newEntries) && (anim == null || anim.isEmpty())) {
+        if (old.equals(shiftedEntries) && (anim == null || anim.isEmpty())) {
             install(player.getUUID(), hud, bindings);
             return;
         }
         // Проверка лимита ДО изменения состояния.
         int remaining = 0;
         for (HudEntry e : hud.entries.values()) {
-            if (!e.group().equals(group) && newEntries.stream().noneMatch(n -> n.id().equals(e.id()))) {
+            if (!e.group().equals(group) && shiftedEntries.stream().noneMatch(n -> n.id().equals(e.id()))) {
                 remaining++;
             }
         }
-        if (remaining + newEntries.size() > MAX_ELEMENTS) {
+        if (remaining + shiftedEntries.size() > MAX_ELEMENTS) {
             throw new ScriptRuntimeException(Messages.get("hud.too_many", MAX_ELEMENTS));
         }
         for (HudEntry e : old) {
-            if (newEntries.stream().noneMatch(n -> n.id().equals(e.id()))) {
+            if (shiftedEntries.stream().noneMatch(n -> n.id().equals(e.id()))) {
                 dropElement(hud, player.getUUID(), e.id());
             }
         }
@@ -261,14 +342,14 @@ public final class HudManager {
             hud.entries.values().removeIf(e -> e.group().equals(group));
             ops.add(new HudOp.RemoveGroup(group));
         }
-        for (HudEntry e : newEntries) {
+        for (HudEntry e : shiftedEntries) {
             hud.entries.remove(e.id());
             hud.entries.put(e.id(), e);
         }
         if (anim != null && !anim.isEmpty()) {
             ops.add(new HudOp.GroupAnim(group, anim));
         }
-        ops.add(new HudOp.Put(List.copyOf(newEntries)));
+        ops.add(new HudOp.Put(List.copyOf(shiftedEntries)));
         hud.pruneOwners();
         install(player.getUUID(), hud, bindings);
         send(player, ops);
@@ -284,7 +365,7 @@ public final class HudManager {
         List<HudBinding> accepted = new ArrayList<>();
         int additions = 0;
         for (int i = 0; i < patch.size(); i++) {
-            HudEntry incoming = patch.get(i);
+            HudEntry incoming = applyGroupOffsets(hud, patch.get(i));
             HudEntry old = hud.entries.get(incoming.id());
             if (old == null) {
                 if (group.isEmpty()) continue;
@@ -1151,10 +1232,13 @@ public final class HudManager {
     private static void applyElement(UUID uuid, String id, @Nullable com.scriptcraft.screen.ScreenElement nextEl) {
         PlayerHud hud = HUDS.get(uuid);
         HudEntry entry = hud == null ? null : hud.entries.get(id);
-        if (entry == null || nextEl == null || nextEl.equals(entry.element())) {
+        if (entry == null || nextEl == null) {
             return;
         }
-        HudEntry updated = entry.withElement(nextEl);
+        HudEntry updated = applyGroupOffsets(hud, entry.withElement(nextEl));
+        if (updated.equals(entry)) {
+            return;
+        }
         hud.entries.put(id, updated);
         ServerPlayer online = server == null ? null : server.getPlayerList().getPlayer(uuid);
         if (online != null) {

@@ -1432,6 +1432,13 @@ public final class StudioExplorer {
                     sendAnimationsList(player);
                     return;
                 }
+                if ("$anim_stop_all".equals(action.path()) && server != null) {
+                    var stopPkt = com.scriptcraft.network.PlayerAnimPacket.stop(player.getUUID(), 3);
+                    for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+                        ModNetwork.sendTo(sp, stopPkt);
+                    }
+                    return;
+                }
                 WATCHING_DIR.put(player.getUUID(), path);
                 sendDir(player, path);
             }
@@ -1663,10 +1670,26 @@ public final class StudioExplorer {
                         }
                         broadcastScriptsAndLog(server);
                     } else if (path.startsWith("resources/") && server != null) {
-                        if ("$anim_save".equals(action.extra())) {
+                        String ex = action.extra() == null ? "" : action.extra();
+                        if ("$anim_save".equals(ex)) {
                             ResourceSync.reloadAndPush(server);
                             clearResourcesDirty(server);
                             sendAnimationsList(player);
+                        } else if (ex.startsWith("$anim_test:")) {
+                            ResourceSync.reloadAndPush(server);
+                            clearResourcesDirty(server);
+                            sendAnimationsList(player);
+                            String[] parts = ex.split(":");
+                            int viewMode = parts.length > 1 ? parseSafeInt(parts[1], 1) : 1;
+                            float speed = parts.length > 2 ? parseSafeFloat(parts[2], 1.0f) : 1.0f;
+                            String animId = relPathToAnimIdServer(path);
+                            if (!animId.isEmpty()) {
+                                var pkt = com.scriptcraft.network.PlayerAnimPacket.playWithMode(
+                                        player.getUUID(), animId, viewMode, speed, 4);
+                                for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+                                    ModNetwork.sendTo(sp, pkt);
+                                }
+                            }
                         } else {
                             markResourcesDirty(server);
                         }
@@ -1696,10 +1719,52 @@ public final class StudioExplorer {
             broadcastScriptsAndLog(server);
         }
         if (oldPath.startsWith("resources/") || newPath.startsWith("resources/")) {
-            markResourcesDirty(server);
+            if ((oldPath.contains("/player_animation/") || newPath.contains("/player_animation/")) && server != null) {
+                ResourceSync.reloadAndPush(server);
+                clearResourcesDirty(server);
+                sendAnimationsList(player);
+            } else {
+                markResourcesDirty(server);
+            }
         }
         broadcastRename(server, oldPath, newPath);
         broadcastDirs(server);
+    }
+
+    private static int parseSafeInt(String s, int def) {
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    private static float parseSafeFloat(String s, float def) {
+        try {
+            return Float.parseFloat(s.trim());
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    private static String relPathToAnimIdServer(String relPath) {
+        if (relPath == null || relPath.isBlank()) return "";
+        String norm = relPath.replace('\\', '/');
+        String[] segs = norm.split("/");
+        if (segs.length >= 5 && "resources".equals(segs[0]) && "assets".equals(segs[1])) {
+            String ns = segs[2];
+            StringBuilder sb = new StringBuilder();
+            for (int i = 4; i < segs.length; i++) {
+                if (!sb.isEmpty()) sb.append('/');
+                sb.append(segs[i]);
+            }
+            String fn = sb.toString();
+            if (fn.toLowerCase(Locale.ROOT).endsWith(".json")) {
+                fn = fn.substring(0, fn.length() - 5);
+            }
+            return fn.isEmpty() ? "" : (ns + ":" + fn);
+        }
+        return "";
     }
 
     private static void handleBatchMoveOrCopy(MinecraftServer server, ServerPlayer player, String rawList, String rawDstDir, boolean move) {

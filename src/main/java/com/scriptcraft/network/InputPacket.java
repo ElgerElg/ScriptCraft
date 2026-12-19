@@ -24,6 +24,9 @@ public record InputPacket(byte kind, String name) {
     public static final byte LEFT_CLICK = 9;
     public static final byte CLOSE = 10;
     public static final byte RIGHT_CLICK = 11;
+    public static final byte GUI_DRAG_START = 12;
+    public static final byte GUI_DRAG = 13;
+    public static final byte GUI_DRAG_END = 14;
 
     public static void encode(InputPacket packet, FriendlyByteBuf buf) {
         buf.writeByte(packet.kind);
@@ -52,6 +55,8 @@ public record InputPacket(byte kind, String name) {
                 com.scriptcraft.screen.ScreenManager.onClientClosed(player, packet.name);
             } else if (packet.kind == GUI_INPUT || packet.kind == GUI_SLIDER || packet.kind == GUI_TOGGLE) {
                 com.scriptcraft.screen.ScreenManager.onClientControl(player, packet.kind, packet.name);
+            } else if (packet.kind == GUI_DRAG_START || packet.kind == GUI_DRAG || packet.kind == GUI_DRAG_END) {
+                com.scriptcraft.screen.ScreenManager.onClientDrag(player, packet.kind, packet.name);
             } else if (packet.kind == OPEN && packet.name.startsWith("$") && !InputSync.watchesMenu(packet.name)) {
                 com.scriptcraft.script.InputPolicy.attempted(player, packet.name);
             } else if (packet.kind == OPEN && InputSync.watchesMenu(packet.name)) {

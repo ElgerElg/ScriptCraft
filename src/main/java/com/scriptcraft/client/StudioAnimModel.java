@@ -282,6 +282,8 @@ public final class StudioAnimModel {
         public LoopMode loopMode = LoopMode.ONCE;
         public boolean looped = false;
         public int returnTick = 0;
+        /** Длительность плавного сглаживания (в тиках) при переходе цикла с endTick обратно на returnTick. */
+        public int loopBlendTicks = 0;
         public boolean easingBefore = true;
         /** Имя следующей анимации для плавного автоперехода по окончании (например "scriptcraft:idle"). Пусто = без перехода. */
         public String nextAnimation = "";
@@ -448,6 +450,15 @@ public final class StudioAnimModel {
         }
 
         public float eval(BoneId bone, Channel ch, float tick) {
+            return evalRaw(bone, ch, tick, true);
+        }
+
+        /** Вычисляет канал без циклического завёртывания (нужно для плавного кроссфейда цикла loopBlendTicks). */
+        public float evalUnwrapped(BoneId bone, Channel ch, float tick) {
+            return evalRaw(bone, ch, tick, false);
+        }
+
+        private float evalRaw(BoneId bone, Channel ch, float tick, boolean applyLoopWrap) {
             float defVal = ch.defaultValue();
             if (!isBoneVisible(bone)) return defVal;
             if (!bone.bendable && ch.isBend()) return defVal;
@@ -455,11 +466,13 @@ public final class StudioAnimModel {
             if (map.isEmpty()) return defVal;
 
             float t = Math.max(0f, tick);
-            if (loopMode == LoopMode.HOLD_LAST && t >= endTick) {
-                t = endTick;
-            } else if (loopMode == LoopMode.LOOP && endTick > returnTick && t > endTick) {
-                int span = Math.max(1, endTick - returnTick);
-                t = returnTick + ((t - returnTick) % span);
+            if (applyLoopWrap) {
+                if (loopMode == LoopMode.HOLD_LAST && t >= endTick) {
+                    t = endTick;
+                } else if (loopMode == LoopMode.LOOP && endTick > returnTick && t > endTick) {
+                    int span = Math.max(1, endTick - returnTick);
+                    t = returnTick + ((t - returnTick) % span);
+                }
             }
 
             int floorTick = (int) Math.floor(t);
@@ -471,7 +484,8 @@ public final class StudioAnimModel {
                 if (first.tick == 0) return first.value;
                 float frac = Math.max(0f, Math.min(1f, t / Math.max(1f, first.tick)));
                 EaseCurve ease = easingBefore ? first.ease : EaseCurve.INOUTSINE;
-                return lerp(defVal, first.value, ease.eval(frac));
+                float w = ease.eval(frac);
+                return ch == Channel.BEND_DIR ? first.value : lerp(defVal, first.value, w);
             }
             if (beforeEntry != null && afterEntry == null) {
                 KeyPoint last = beforeEntry.getValue();
@@ -485,7 +499,11 @@ public final class StudioAnimModel {
                         if (totalSpan > 0) {
                             float frac = Math.max(0f, Math.min(1f, (t - last.tick) / totalSpan));
                             EaseCurve ease = easingBefore ? loopTarget.getValue().ease : last.ease;
-                            return lerp(last.value, loopTarget.getValue().value, ease.eval(frac));
+                            float w = ease.eval(frac);
+                            if (ch == Channel.BEND_DIR) {
+                                return lerpAngleDeg(last.value, loopTarget.getValue().value, w);
+                            }
+                            return lerp(last.value, loopTarget.getValue().value, w);
                         }
                     }
                     return last.value;
@@ -496,7 +514,8 @@ public final class StudioAnimModel {
                 int fadeSpan = Math.max(1, stopTick - endTick);
                 if (t >= stopTick) return defVal;
                 float frac = Math.max(0f, Math.min(1f, (t - endTick) / fadeSpan));
-                return lerp(last.value, defVal, EaseCurve.INOUTSINE.eval(frac));
+                float w = EaseCurve.INOUTSINE.eval(frac);
+                return ch == Channel.BEND_DIR ? last.value : lerp(last.value, defVal, w);
             }
             if (beforeEntry != null) {
                 KeyPoint k0 = beforeEntry.getValue();
@@ -505,19 +524,201 @@ public final class StudioAnimModel {
                 float frac = Math.max(0f, Math.min(1f, (t - k0.tick) / (k1.tick - k0.tick)));
                 EaseCurve ease = easingBefore ? k1.ease : k0.ease;
                 if (ease == EaseCurve.SMOOTH) {
-                    // Catmull-Rom сплайн по 4 соседним ключевым кадрам (как Smooth в Blockbench/GeckoLib!)
                     Map.Entry<Integer, KeyPoint> prevEntry = map.lowerEntry(k0.tick);
                     Map.Entry<Integer, KeyPoint> nextEntry = map.higherEntry(k1.tick);
                     float p0 = prevEntry != null ? prevEntry.getValue().value : k0.value;
                     float p1 = k0.value;
                     float p2 = k1.value;
                     float p3 = nextEntry != null ? nextEntry.getValue().value : k1.value;
+                    if (ch == Channel.BEND_DIR) {
+                        p0 = p1 + shortestAngleDeltaDeg(p1, p0);
+                        p2 = p1 + shortestAngleDeltaDeg(p1, p2);
+                        p3 = p2 + shortestAngleDeltaDeg(p2, p3);
+                    }
                     float val = catmullRom(p0, p1, p2, p3, frac);
                     return ch.isScale() ? Math.max(0.05f, val) : val;
                 }
-                return lerp(k0.value, k1.value, ease.eval(frac));
+                float w = ease.eval(frac);
+                if (ch == Channel.BEND_DIR) {
+                    return lerpAngleDeg(k0.value, k1.value, w);
+                }
+                return lerp(k0.value, k1.value, w);
             }
             return defVal;
+        }
+
+        /**
+         * Глобально корректная интерполяция пары изгиба (axis, bend) в градусах:
+         * — канонизирует пары (-bend, axis) == (+bend, axis ± 180°);
+         * — устраняет перевороты конечностей на стыке ±180° (как в Blender/Emotecraft/SPE);
+         * — устраняет паразитный боковой выворот при сгибании из прямой позиции (bend = 0 -> bend != 0).
+         */
+        public float[] evalBend(BoneId bone, float tick) {
+            if (!isBoneVisible(bone) || !bone.bendable) {
+                return new float[]{0f, 0f};
+            }
+            TreeMap<Integer, KeyPoint> dirMap = tracks.get(bone).get(Channel.BEND_DIR);
+            TreeMap<Integer, KeyPoint> angMap = tracks.get(bone).get(Channel.BEND_ANG);
+            if (dirMap.isEmpty() && angMap.isEmpty()) {
+                return new float[]{0f, 0f};
+            }
+
+            float t = Math.max(0f, tick);
+            if (loopMode == LoopMode.HOLD_LAST && t >= endTick) {
+                t = endTick;
+            } else if (loopMode == LoopMode.LOOP && endTick > returnTick && t > endTick) {
+                int span = Math.max(1, endTick - returnTick);
+                t = returnTick + ((t - returnTick) % span);
+            }
+
+            java.util.TreeSet<Integer> union = new java.util.TreeSet<>();
+            union.addAll(dirMap.keySet());
+            union.addAll(angMap.keySet());
+
+            int floorTick = (int) Math.floor(t);
+            Integer t0 = union.floor(floorTick);
+            Integer t1 = union.higher(floorTick);
+
+            if (t0 == null && t1 != null) {
+                float d1 = evalRaw(bone, Channel.BEND_DIR, t1, false);
+                float a1 = evalRaw(bone, Channel.BEND_ANG, t1, false);
+                if (t1 == 0) return canonicalBendDeg(d1, a1);
+                KeyPoint kA = angMap.get(t1);
+                KeyPoint kD = dirMap.get(t1);
+                EaseCurve ease = easingBefore
+                        ? (kA != null ? kA.ease : (kD != null ? kD.ease : EaseCurve.INOUTSINE))
+                        : EaseCurve.INOUTSINE;
+                float frac = Math.max(0f, Math.min(1f, t / Math.max(1f, t1)));
+                return blendBendDeg(d1, 0f, d1, a1, ease.eval(frac));
+            }
+            if (t0 != null && t1 == null) {
+                float d0 = evalRaw(bone, Channel.BEND_DIR, t0, false);
+                float a0 = evalRaw(bone, Channel.BEND_ANG, t0, false);
+                if (loopMode == LoopMode.HOLD_LAST) {
+                    return canonicalBendDeg(d0, a0);
+                }
+                if (loopMode == LoopMode.LOOP) {
+                    Integer lt = union.ceiling(returnTick);
+                    if (lt != null && t0 < endTick) {
+                        int totalSpan = (endTick - t0) + (lt - returnTick);
+                        if (totalSpan > 0) {
+                            float dL = evalRaw(bone, Channel.BEND_DIR, lt, false);
+                            float aL = evalRaw(bone, Channel.BEND_ANG, lt, false);
+                            KeyPoint kL = angMap.get(lt) != null ? angMap.get(lt) : dirMap.get(lt);
+                            KeyPoint k0 = angMap.get(t0) != null ? angMap.get(t0) : dirMap.get(t0);
+                            EaseCurve ease = easingBefore
+                                    ? (kL != null ? kL.ease : EaseCurve.INOUTSINE)
+                                    : (k0 != null ? k0.ease : EaseCurve.INOUTSINE);
+                            float frac = Math.max(0f, Math.min(1f, (t - t0) / totalSpan));
+                            return blendBendDeg(d0, a0, dL, aL, ease.eval(frac));
+                        }
+                    }
+                    return canonicalBendDeg(d0, a0);
+                }
+                if (t <= endTick) {
+                    return canonicalBendDeg(d0, a0);
+                }
+                int fadeSpan = Math.max(1, stopTick - endTick);
+                if (t >= stopTick) return new float[]{0f, 0f};
+                float frac = Math.max(0f, Math.min(1f, (t - endTick) / fadeSpan));
+                return blendBendDeg(d0, a0, d0, 0f, EaseCurve.INOUTSINE.eval(frac));
+            }
+            if (t0 != null) {
+                float d0 = evalRaw(bone, Channel.BEND_DIR, t0, false);
+                float a0 = evalRaw(bone, Channel.BEND_ANG, t0, false);
+                float d1 = evalRaw(bone, Channel.BEND_DIR, t1, false);
+                float a1 = evalRaw(bone, Channel.BEND_ANG, t1, false);
+                if (t1 <= t0) return canonicalBendDeg(d0, a0);
+                KeyPoint k0 = angMap.get(t0) != null ? angMap.get(t0) : dirMap.get(t0);
+                KeyPoint k1 = angMap.get(t1) != null ? angMap.get(t1) : dirMap.get(t1);
+                EaseCurve ease = easingBefore
+                        ? (k1 != null ? k1.ease : EaseCurve.LINEAR)
+                        : (k0 != null ? k0.ease : EaseCurve.LINEAR);
+                float frac = Math.max(0f, Math.min(1f, (t - t0) / (t1 - t0)));
+                if (ease == EaseCurve.SMOOTH) {
+                    Integer tp = union.lower(t0);
+                    Integer tn = union.higher(t1);
+                    float[] v0 = bendToVec2(tp != null ? evalRaw(bone, Channel.BEND_DIR, tp, false) : d0,
+                            tp != null ? evalRaw(bone, Channel.BEND_ANG, tp, false) : a0);
+                    float[] v1 = bendToVec2(d0, a0);
+                    float[] v2 = bendToVec2(d1, a1);
+                    float[] v3 = bendToVec2(tn != null ? evalRaw(bone, Channel.BEND_DIR, tn, false) : d1,
+                            tn != null ? evalRaw(bone, Channel.BEND_ANG, tn, false) : a1);
+                    float vx = catmullRom(v0[0], v1[0], v2[0], v3[0], frac);
+                    float vy = catmullRom(v0[1], v1[1], v2[1], v3[1], frac);
+                    return vec2ToBend(vx, vy);
+                }
+                return blendBendDeg(d0, a0, d1, a1, ease.eval(frac));
+            }
+            return new float[]{0f, 0f};
+        }
+
+        /** Сглаживает цикл (loopBlendTicks > 0) на стыке endTick -> returnTick после первого прохода. */
+        public boolean hasLoopBlend() {
+            return loopMode == LoopMode.LOOP && loopBlendTicks > 0 && endTick > returnTick;
+        }
+
+        public int effectiveLoopBlendTicks() {
+            if (!hasLoopBlend()) return 0;
+            int span = Math.max(1, endTick - returnTick);
+            return Math.max(1, Math.min(loopBlendTicks, Math.max(1, span / 2)));
+        }
+
+        public static float wrapAngleDeg180(float deg) {
+            float r = deg % 360f;
+            if (r > 180f) r -= 360f;
+            if (r <= -180f) r += 360f;
+            return r;
+        }
+
+        public static float shortestAngleDeltaDeg(float fromDeg, float toDeg) {
+            return wrapAngleDeg180(toDeg - fromDeg);
+        }
+
+        public static float lerpAngleDeg(float aDeg, float bDeg, float t) {
+            return wrapAngleDeg180(aDeg + shortestAngleDeltaDeg(aDeg, bDeg) * t);
+        }
+
+        public static float[] canonicalBendDeg(float dirDeg, float angDeg) {
+            if (Math.abs(angDeg) < 1e-4f) {
+                return new float[]{0f, 0f};
+            }
+            if (angDeg < 0f) {
+                return new float[]{wrapAngleDeg180(dirDeg + 180f), -angDeg};
+            }
+            return new float[]{wrapAngleDeg180(dirDeg), angDeg};
+        }
+
+        private static float[] bendToVec2(float dirDeg, float angDeg) {
+            double r = Math.toRadians(dirDeg);
+            return new float[]{(float) (angDeg * Math.cos(r)), (float) (angDeg * Math.sin(r))};
+        }
+
+        private static float[] vec2ToBend(float vx, float vy) {
+            float mag = (float) Math.hypot(vx, vy);
+            if (mag < 1e-4f) return new float[]{0f, 0f};
+            float dir = (float) Math.toDegrees(Math.atan2(vy, vx));
+            return new float[]{wrapAngleDeg180(dir), Math.min(180f, mag)};
+        }
+
+        /**
+         * Плавно смешивает два состояния изгиба (dir0, ang0) -> (dir1, ang1) без скачков через ±180°
+         * и без паразитного бокового скручивания при выходе из/в нулевой изгиб.
+         */
+        public static float[] blendBendDeg(float dir0, float ang0, float dir1, float ang1, float w) {
+            if (w <= 0.0001f) return canonicalBendDeg(dir0, ang0);
+            if (w >= 0.9999f) return canonicalBendDeg(dir1, ang1);
+            float[] c0 = canonicalBendDeg(dir0, ang0);
+            float[] c1 = canonicalBendDeg(dir1, ang1);
+            float d0 = c0[0], a0 = c0[1];
+            float d1 = c1[0], a1 = c1[1];
+            float delta = shortestAngleDeltaDeg(d0, d1);
+            if (a0 > 1.0f && a1 > 1.0f && Math.abs(delta) < 175.0f) {
+                return new float[]{wrapAngleDeg180(d0 + delta * w), lerp(a0, a1, w)};
+            }
+            float[] v0 = bendToVec2(d0, a0);
+            float[] v1 = bendToVec2(d1, a1);
+            return vec2ToBend(lerp(v0[0], v1[0], w), lerp(v0[1], v1[1], w));
         }
 
         private static float catmullRom(float p0, float p1, float p2, float p3, float t) {
@@ -807,6 +1008,10 @@ public final class StudioAnimModel {
                 : Math.max(0, Math.min(doc.endTick, doc.returnTick));
         emote.addProperty("isLoop", effLoop);
         emote.addProperty("returnTick", effRet);
+        if (doc.loopBlendTicks > 0) {
+            emote.addProperty("loopBlendTicks", Math.max(0, Math.min(100, doc.loopBlendTicks)));
+        }
+        emote.addProperty("easeBeforeKeyframe", doc.easingBefore);
         emote.addProperty("isEasingBefore", doc.easingBefore);
         emote.addProperty("loopMode", doc.loopMode.name());
         if (doc.nextAnimation != null && !doc.nextAnimation.isBlank()) {
@@ -976,16 +1181,40 @@ public final class StudioAnimModel {
                 out.description = root.get("description").getAsString();
             }
             JsonObject emote = root.getAsJsonObject("emote");
-            boolean degrees = !emote.has("degrees") || emote.get("degrees").getAsBoolean();
+            int formatVer = 1;
+            if (root.has("version") && root.get("version").isJsonPrimitive()) {
+                try {
+                    formatVer = root.get("version").getAsInt();
+                } catch (Exception ignored) {
+                }
+            } else if (root.has("format_version") && root.get("format_version").isJsonPrimitive()) {
+                try {
+                    formatVer = root.get("format_version").getAsInt();
+                } catch (Exception ignored) {
+                }
+            }
+            boolean degrees = !emote.has("degrees") || readBool(emote.get("degrees"), true);
             out.beginTick = emote.has("beginTick") ? emote.get("beginTick").getAsInt() : 0;
             out.endTick = emote.has("endTick") ? Math.max(1, emote.get("endTick").getAsInt()) : 40;
             out.stopTick = emote.has("stopTick") ? Math.max(out.endTick + 1, emote.get("stopTick").getAsInt()) : out.endTick + 5;
-            out.looped = emote.has("isLoop") && emote.get("isLoop").getAsBoolean();
-            out.returnTick = emote.has("returnTick") ? emote.get("returnTick").getAsInt() : 0;
+            out.looped = emote.has("isLoop") && readBool(emote.get("isLoop"), false);
+            out.returnTick = emote.has("returnTick")
+                    ? emote.get("returnTick").getAsInt()
+                    : (emote.has("returnToTick") ? emote.get("returnToTick").getAsInt() : 0);
+            out.loopBlendTicks = emote.has("loopBlendTicks") && emote.get("loopBlendTicks").isJsonPrimitive()
+                    ? Math.max(0, Math.min(100, emote.get("loopBlendTicks").getAsInt()))
+                    : (emote.has("loopSmoothTicks") && emote.get("loopSmoothTicks").isJsonPrimitive()
+                    ? Math.max(0, Math.min(100, emote.get("loopSmoothTicks").getAsInt())) : 0);
             String rawLoopMode = emote.has("loopMode") ? emote.get("loopMode").getAsString() : null;
             out.loopMode = LoopMode.parse(rawLoopMode, out.looped, out.returnTick, out.endTick);
             out.looped = out.loopMode != LoopMode.ONCE;
-            out.easingBefore = emote.has("isEasingBefore") && emote.get("isEasingBefore").getAsBoolean();
+            if (emote.has("easeBeforeKeyframe")) {
+                out.easingBefore = readBool(emote.get("easeBeforeKeyframe"), false);
+            } else if (emote.has("isEasingBefore")) {
+                out.easingBefore = readBool(emote.get("isEasingBefore"), false);
+            } else {
+                out.easingBefore = false;
+            }
             out.nextAnimation = emote.has("nextAnimation") && emote.get("nextAnimation").isJsonPrimitive()
                     ? emote.get("nextAnimation").getAsString().strip() : "";
             out.transitionTicks = emote.has("transitionTicks") && emote.get("transitionTicks").isJsonPrimitive()
@@ -997,14 +1226,29 @@ public final class StudioAnimModel {
                     JsonObject m = el.getAsJsonObject();
                     int tick = m.has("tick") ? m.get("tick").getAsInt() : 0;
                     EaseCurve ease = m.has("easing") ? EaseCurve.parse(m.get("easing").getAsString()) : EaseCurve.LINEAR;
-                    for (BoneId bone : BoneId.values()) {
-                        if (!m.has(bone.partKey) || !m.get(bone.partKey).isJsonObject()) continue;
-                        JsonObject p = m.getAsJsonObject(bone.partKey);
+                    int turn = m.has("turn") && m.get("turn").isJsonPrimitive() ? m.get("turn").getAsInt() : 0;
+                    for (Map.Entry<String, JsonElement> partEntry : m.entrySet()) {
+                        String rawPartKey = partEntry.getKey();
+                        if ("tick".equals(rawPartKey) || "easing".equals(rawPartKey)
+                                || "turn".equals(rawPartKey) || "comment".equals(rawPartKey)) {
+                            continue;
+                        }
+                        if (!partEntry.getValue().isJsonObject()) continue;
+                        // Emotecraft v1/v2 (formatVer < 3): "torso" соответствует корневой кости "body" (как в KosmX AnimationJson)!
+                        String mappedKey = (formatVer < 3 && "torso".equalsIgnoreCase(rawPartKey)) ? "body" : rawPartKey;
+                        BoneId bone = BoneId.byPartKey(mappedKey);
+                        if (bone == null) continue;
+                        JsonObject p = partEntry.getValue().getAsJsonObject();
                         for (Channel ch : Channel.values()) {
                             if (!p.has(ch.jsonKey)) continue;
-                            float v = p.get(ch.jsonKey).getAsFloat();
+                            JsonElement vEl = p.get(ch.jsonKey);
+                            if (vEl == null || !vEl.isJsonPrimitive()) continue;
+                            float v = vEl.getAsFloat();
                             if (ch.angle) {
                                 if (!degrees) v = (float) Math.toDegrees(v);
+                                if (turn != 0 && !ch.isBend()) {
+                                    v += turn * 360f;
+                                }
                             } else if (!ch.isScale()) {
                                 float def = ch == Channel.POS_X ? bone.defX : (ch == Channel.POS_Y ? bone.defY : bone.defZ);
                                 v = enginePosToUi(bone, ch, v, def);
@@ -1019,5 +1263,17 @@ public final class StudioAnimModel {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private static boolean readBool(JsonElement el, boolean def) {
+        if (el == null || !el.isJsonPrimitive()) return def;
+        var p = el.getAsJsonPrimitive();
+        if (p.isBoolean()) return p.getAsBoolean();
+        if (p.isString()) {
+            String s = p.getAsString().trim().toLowerCase(Locale.ROOT);
+            if ("true".equals(s) || "1".equals(s) || "yes".equals(s)) return true;
+            if ("false".equals(s) || "0".equals(s) || "no".equals(s)) return false;
+        }
+        return def;
     }
 }

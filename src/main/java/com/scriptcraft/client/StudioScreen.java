@@ -46,19 +46,19 @@ import java.util.UUID;
  */
 @OnlyIn(Dist.CLIENT)
 public class StudioScreen extends Screen {
-    private static final int BG = 0xF210151E;
-    private static final int SURFACE = 0xF2161D29;
-    private static final int BAR = 0xF518202D;
-    private static final int EDGE = 0xFF2B364A;
-    private static final int EDGE_HOT = 0xFF425474;
-    private static final int GOLD = 0xFFF0B85B;
-    private static final int ACCENT = 0xFF58A6FF;
-    private static final int GREEN = 0xFF4CC38A;
-    private static final int RED = 0xFFE56B6F;
-    private static final int TEXT = 0xFFE8EDF5;
-    private static final int MUTED = 0xFF8A96AA;
-    private static final int ROW = 0xFF1D2636;
-    private static final int ROW_HOT = 0xFF27344A;
+    private static int BG = 0xF210151E;
+    private static int SURFACE = 0xF2161D29;
+    private static int BAR = 0xF518202D;
+    private static int EDGE = 0xFF2B364A;
+    private static int EDGE_HOT = 0xFF425474;
+    private static int GOLD = 0xFFF0B85B;
+    private static int ACCENT = 0xFF58A6FF;
+    private static int GREEN = 0xFF4CC38A;
+    private static int RED = 0xFFE56B6F;
+    private static int TEXT = 0xFFE8EDF5;
+    private static int MUTED = 0xFF8A96AA;
+    private static int ROW = 0xFF1D2636;
+    private static int ROW_HOT = 0xFF27344A;
     private static final int YELLOW = 0x55D2A84B;
     private static final int BLUE = 0x553B7DD8;
     private static final int QUOTE = 0x4438B070;
@@ -69,7 +69,48 @@ public class StudioScreen extends Screen {
     private static final int MENU_H = 17;
     private static final int TOOL_H = 22;
 
-    private enum Drag { NONE, MOVE, N, S, E, W, NE, NW, SE, SW, TEXT, GUTTER, JOURNAL, HISTORY_SEL, VSCROLL, HSCROLL,
+    /** Текущий активный масштаб рендера Studio для GuiGraphicsScissorMixin (1.0 вне рендера Studio). */
+    private static float activeRenderScale = 1.0f;
+
+    public static float activeScissorScale() {
+        return activeRenderScale;
+    }
+
+    public static float studioUiScale() {
+        return Math.max(0.20f, Math.min(2.00f, ClientUiSettings.studioScale()));
+    }
+
+    private static void syncThemeColors() {
+        BG = StudioTheme.bg();
+        SURFACE = StudioTheme.surface();
+        BAR = StudioTheme.bar();
+        EDGE = StudioTheme.edge();
+        EDGE_HOT = StudioTheme.edgeHot();
+        GOLD = StudioTheme.gold();
+        ACCENT = StudioTheme.accent();
+        GREEN = StudioTheme.green();
+        RED = StudioTheme.red();
+        TEXT = StudioTheme.text();
+        MUTED = StudioTheme.muted();
+        ROW = StudioTheme.row();
+        ROW_HOT = StudioTheme.rowHot();
+        StudioGuiEditor.syncTheme();
+        StudioAnimEditor.syncTheme();
+        StudioUniversalEditor.syncTheme();
+        StudioVariablesEditor.syncTheme();
+    }
+
+    private int uiW() {
+        float sc = studioUiScale();
+        return Math.max(200, Math.round(this.width / sc));
+    }
+
+    private int uiH() {
+        float sc = studioUiScale();
+        return Math.max(120, Math.round(this.height / sc));
+    }
+
+    private enum Drag { NONE, MOVE, N, S, E, W, NE, NW, SE, SW, TEXT, GUTTER, JOURNAL, HISTORY_SEL, HIST_HSCROLL, VSCROLL, HSCROLL,
         SIDEBAR_RESIZE, SIDEBAR_VSCROLL, TAB_HSCROLL, TAB_MOVE, EXPLORER_MOVE, EXPLORER_MARQUEE,
         PANEL_MOVE, PANEL_N, PANEL_S, PANEL_E, PANEL_W, PANEL_NE, PANEL_NW, PANEL_SE, PANEL_SW }
 
@@ -207,6 +248,29 @@ public class StudioScreen extends Screen {
     private final List<HotkeyHit> hotkeyHits = new ArrayList<>();
     private int hkResetX, hkResetY, hkResetW;
     private int setAcX, setAcY, setAutoX, setAutoY, setSbLeftX, setSbRightX, setSbY, setLangRuX, setLangEnX, setLangY;
+    private int setKeySndX, setKeySndY;
+    private int slider3Y, setScale75X, setScale100X, setScale125X;
+    private float pendingStudioScale = -1f;
+    private int settingsLeftScroll = 0, settingsLeftMaxScroll = 0;
+    private final StudioScrollBar settingsLeftSb = new StudioScrollBar();
+    private int setLeftAreaX, setLeftAreaY, setLeftAreaW, setLeftAreaH;
+    private int themeSelectedSlot = 3; // 0=BG, 1=Panel, 2=Header, 3=Accent, 4=Gold, 5=Text
+    private final List<ThemeChipHit> themeChipHits = new ArrayList<>();
+    private final List<ThemeSlotHit> themeSlotHits = new ArrayList<>();
+    private int themeRgbX, themeRgbW, themeRgbR_Y, themeRgbG_Y, themeRgbB_Y;
+
+    private record ThemeChipHit(int x, int y, int w, int h, StudioTheme.Preset preset) {}
+    private record ThemeSlotHit(int x, int y, int w, int h, int slot) {}
+
+    private boolean histDiffMode = true;
+    private boolean histCompareLive = false;
+    private String histLastBaseRef = null;
+    private boolean histLastDiffFlag = false;
+    private boolean histLastCmpLiveFlag = false;
+    private StudioLineDiff.Result histDiffResult = null;
+    private int histDiffBtnX = -1000, histDiffBtnY, histDiffBtnW;
+    private int histCmpBtnX = -1000, histCmpBtnY, histCmpBtnW;
+    private int histHBarX = -1000, histHBarY, histHBarW, histHThumbX, histHThumbW, histHGrab;
 
     private record SidebarHit(int x, int y, int w, int h, String fullPath, String toggleDirPath,
                               boolean dir, boolean parent, int toggleX, int animX) {
@@ -442,7 +506,8 @@ public class StudioScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics g, int rawMouseX, int rawMouseY, float partialTick) {
+        syncThemeColors();
         long now = System.currentTimeMillis();
         long nowNano = System.nanoTime();
         dt = Math.max(0.0005f, Math.min(0.08f, (nowNano - lastFrameNano) / 1_000_000_000f));
@@ -456,8 +521,12 @@ public class StudioScreen extends Screen {
 
         tip = null;
         preview = null;
-        layout();
         g.fillGradient(0, 0, this.width, this.height, withAlpha(0x78070B12, openT), withAlpha(0x96090D16, openT));
+
+        float uiScale = studioUiScale();
+        int mouseX = Math.round(rawMouseX / uiScale);
+        int mouseY = Math.round(rawMouseY / uiScale);
+        layout();
 
         int slideY = Math.round((1f - openT) * 10f);
         int localMy = mouseY - slideY;
@@ -468,7 +537,11 @@ public class StudioScreen extends Screen {
         int bgMx = popupOpen ? -10000 : mouseX;
         int bgMy = popupOpen ? -10000 : localMy;
 
+        activeRenderScale = uiScale;
         g.pose().pushPose();
+        if (uiScale != 1.0f) {
+            g.pose().scale(uiScale, uiScale, 1.0f);
+        }
         g.pose().translate(0, slideY, 0);
         try {
 
@@ -478,10 +551,10 @@ public class StudioScreen extends Screen {
             NanoVgEngine.nvgDropShadow(g, px, py, pw, ph, winRad, 11f, 3.5f, withAlpha(0x88000000, openT));
         }
         if (winRad > 0f) {
-            NanoVgEngine.nvgFillRoundedGradient(g, px, py, pw, ph, winRad, 0xFA101622, 0xFA0B1019, false);
+            NanoVgEngine.nvgFillRoundedGradient(g, px, py, pw, ph, winRad, StudioTheme.winTop(), StudioTheme.winBot(), false);
             NanoVgEngine.nvgStrokeRoundedRect(g, px, py, pw, ph, winRad, 1.1f, EDGE_HOT, EDGE);
         } else {
-            g.fillGradient(px, py, px + pw, py + ph, 0xFA101622, 0xFA0B1019);
+            g.fillGradient(px, py, px + pw, py + ph, StudioTheme.winTop(), StudioTheme.winBot());
             border(g, px, py, pw, ph, EDGE);
         }
         // Световая градиентная полоса сверху окна
@@ -592,12 +665,19 @@ public class StudioScreen extends Screen {
         } finally {
             ElementRenderer.setAlphaMultiplier(1f);
             com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            g.flush();
             g.pose().popPose();
+            activeRenderScale = 1.0f;
         }
         if (tip != null) {
+            activeRenderScale = uiScale;
+            g.pose().pushPose();
+            if (uiScale != 1.0f) g.pose().scale(uiScale, uiScale, 1.0f);
             beginTopLayer(g, 820f, true);
             drawTip(g);
             endTopLayer(g);
+            g.pose().popPose();
+            activeRenderScale = 1.0f;
         }
         trackPresence();
     }
@@ -3988,80 +4068,196 @@ public class StudioScreen extends Screen {
 
     private void renderSettings(GuiGraphics g, int mx, int my) {
         hotkeyHits.clear();
+        themeChipHits.clear();
+        themeSlotHits.clear();
         int y0 = contentY() + 8;
         int availH = Math.max(120, contentH() - 12);
-        int midX = px + Math.max(255, Math.min(315, pw / 2));
+        int midX = px + Math.max(262, Math.min(340, pw * 52 / 100));
 
-        // --- Левая колонка: Уведомления + Настройки редактора ---
-        int x = px + 14;
-        int y = y0;
+        // --- Левая колонка (скроллируемая): Масштаб Studio, Звуки клавиш, Темы + Своя палитра, Уведомления, Редактор ---
+        int colX = px + 10;
+        int colW = Math.max(220, midX - colX - 8);
+        setLeftAreaX = colX;
+        setLeftAreaY = y0 - 2;
+        setLeftAreaW = colW;
+        setLeftAreaH = availH + 2;
+        NanoVgEngine.nvgFillRoundedGradient(g, colX, y0 - 2, colW, availH + 2, 6f, StudioTheme.panelTop(), StudioTheme.panelBot(), false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, colX, y0 - 2, colW, availH + 2, 6f, 1.0f, EDGE_HOT, EDGE);
+
+        int x = colX + 10;
+        int innerW = Math.max(180, colW - 24);
+        int effMx = hover(mx, my, colX, y0, colW - 8, availH) ? mx : -10000;
+        int effMy = hover(mx, my, colX, y0, colW - 8, availH) ? my : -10000;
+        boolean ru = "ru".equals(ClientUiSettings.language());
+
+        g.enableScissor(colX + 2, y0, colX + colW - 2, y0 + availH - 2);
+        int y = y0 + 5 - settingsLeftScroll;
+
+        // 1) Интерфейс Studio: Глобальный масштаб (20%–200%) + Звуки клавиш
+        g.drawString(this.font, ru ? "Интерфейс Studio" : "Studio Interface", x, y, GOLD, false);
+        y += 14;
+        float shownStudioScale = pendingStudioScale > 0f ? pendingStudioScale : ClientUiSettings.studioScale();
+        int pct = Math.round(shownStudioScale * 100f);
+        String scaleLbl = (ru ? "Масштаб Studio: " : "Studio UI Scale: ") + pct + "%";
+        g.drawString(this.font, scaleLbl, x, y, TEXT, false);
+        setScale75X = x + Math.max(106, innerW - 76);
+        setScale100X = setScale75X + 24;
+        setScale125X = setScale100X + 28;
+        paintMiniBtn(g, effMx, effMy, setScale75X, y - 2, 22, 12, "75%", "set:sc75");
+        paintMiniBtn(g, effMx, effMy, setScale100X, y - 2, 26, 12, "100%", "set:sc100");
+        paintMiniBtn(g, effMx, effMy, setScale125X, y - 2, 26, 12, "125%", "set:sc125");
+        slider3Y = y + 13;
+        sliderX = x;
+        drawSlider(g, x, slider3Y, (shownStudioScale - 0.20f) / 1.80f);
+        y += 23;
+
+        setKeySndX = x;
+        setKeySndY = y;
+        drawSettingsCheck(g, effMx, effMy, x, y, innerW, "set:keysnd",
+                ru ? "Звуки клавиш при вводе (keyboard_ux)" : "Keyboard typing sounds (keyboard_ux)",
+                ClientUiSettings.keyboardSounds());
+        y += 18;
+
+        // 2) Клиентские темы Studio + конструктор своей палитры
+        g.fill(x, y, x + innerW, y + 1, EDGE);
+        y += 6;
+        g.drawString(this.font, ru ? "Тема оформления (клиент)" : "Studio Theme (Client)", x, y, GOLD, false);
+        y += 13;
+
+        StudioTheme.Preset activePreset = StudioTheme.activePreset();
+        StudioTheme.Preset[] presets = StudioTheme.Preset.values();
+        int cols = 4;
+        int gap = 4;
+        int chipW = Math.max(44, (innerW - gap * (cols - 1)) / cols);
+        int chipH = 22;
+        for (int i = 0; i < presets.length; i++) {
+            StudioTheme.Preset pr = presets[i];
+            int cx = x + (i % cols) * (chipW + gap);
+            int cy = y + (i / cols) * (chipH + gap);
+            boolean sel = pr == activePreset;
+            boolean hot = hover(effMx, effMy, cx, cy, chipW, chipH);
+            int bgTop = 0xFF000000 | (pr == StudioTheme.Preset.CUSTOM ? ClientUiSettings.customThemeSurface() : pr.surfaceRgb);
+            int bgBot = 0xFF000000 | (pr == StudioTheme.Preset.CUSTOM ? ClientUiSettings.customThemeBg() : pr.bgRgb);
+            int ac = 0xFF000000 | (pr == StudioTheme.Preset.CUSTOM ? ClientUiSettings.customThemeAccent() : pr.accentRgb);
+            int gd = 0xFF000000 | (pr == StudioTheme.Preset.CUSTOM ? ClientUiSettings.customThemeGold() : pr.goldRgb);
+            NanoVgEngine.nvgFillRoundedGradient(g, cx, cy, chipW, chipH, 4f, bgTop, bgBot, false);
+            NanoVgEngine.nvgStrokeRoundedRect(g, cx, cy, chipW, chipH, 4f, sel ? 1.4f : 1.0f,
+                    sel ? gd : (hot ? ac : EDGE), sel ? ac : EDGE);
+            // 2 цветных кружка превью палитры + название темы
+            NanoVgEngine.nvgFillCircle(g, cx + 6.5f, cy + 7.5f, 2.7f, ac, ac);
+            NanoVgEngine.nvgFillCircle(g, cx + 12.5f, cy + 7.5f, 2.7f, gd, gd);
+            g.drawString(this.font, trim(pr.label(), chipW - 8), cx + 4, cy + 12,
+                    sel ? gd : (0xFF000000 | pr.textRgb), false);
+            themeChipHits.add(new ThemeChipHit(cx, cy, chipW, chipH, pr));
+        }
+        y += ((presets.length + cols - 1) / cols) * (chipH + gap) + 3;
+
+        // Конструктор своей палитры (6 слотов + RGB-ползунки)
+        if (activePreset == StudioTheme.Preset.CUSTOM) {
+            String[] slotNames = ru
+                    ? new String[]{"Фон", "Панель", "Шапка", "Акцент", "Золото", "Текст"}
+                    : new String[]{"BG", "Panel", "Header", "Accent", "Gold", "Text"};
+            int swW = Math.max(28, (innerW - 5 * 3) / 6);
+            for (int s = 0; s < 6; s++) {
+                int sx = x + s * (swW + 3);
+                int sRgb = ClientUiSettings.customThemeSlot(s);
+                boolean on = themeSelectedSlot == s;
+                boolean hot = hover(effMx, effMy, sx, y, swW, 20);
+                NanoVgEngine.nvgFillRoundedSolid(g, sx, y, swW, 10, 2.5f, 0xFF000000 | sRgb);
+                NanoVgEngine.nvgStrokeRoundedRect(g, sx, y, swW, 20, 3f, on ? 1.3f : 0.9f, on ? GOLD : (hot ? ACCENT : EDGE), EDGE);
+                g.drawString(this.font, trim(slotNames[s], swW - 2), sx + 2, y + 11, on ? GOLD : MUTED, false);
+                themeSlotHits.add(new ThemeSlotHit(sx, y, swW, 20, s));
+            }
+            y += 24;
+            int curRgb = ClientUiSettings.customThemeSlot(themeSelectedSlot);
+            int cr = (curRgb >> 16) & 0xFF, cg = (curRgb >> 8) & 0xFF, cb = curRgb & 0xFF;
+            g.drawString(this.font, String.format(Locale.ROOT, "%s  #%06X", slotNames[themeSelectedSlot], curRgb), x, y, TEXT, false);
+            y += 11;
+            themeRgbX = x + 14;
+            themeRgbW = Math.max(120, innerW - 44);
+            themeRgbR_Y = y + 3;
+            drawColorChannelSlider(g, x, y, themeRgbX, themeRgbW, "R", cr, 0xFFEF4444);
+            y += 12;
+            themeRgbG_Y = y + 3;
+            drawColorChannelSlider(g, x, y, themeRgbX, themeRgbW, "G", cg, 0xFF22C55E);
+            y += 12;
+            themeRgbB_Y = y + 3;
+            drawColorChannelSlider(g, x, y, themeRgbX, themeRgbW, "B", cb, 0xFF3B82F6);
+            y += 15;
+        } else {
+            themeRgbW = 0;
+        }
+
+        // 3) Уведомления
+        g.fill(x, y, x + innerW, y + 1, EDGE);
+        y += 6;
         g.drawString(this.font, Messages.get("log.settings"), x, y, GOLD, false);
-        y += 16;
+        y += 15;
         g.drawString(this.font, Messages.get("log.key"), x, y + 2, MUTED, false);
-        int kbW = Math.max(100, midX - x - 120);
+        int kbW = Math.max(92, innerW - 96);
         g.fill(x + 96, y, x + 96 + kbW, y + 14, listening ? ROW_HOT : ROW);
         border(g, x + 96, y, kbW, 14, listening ? GOLD : EDGE);
         g.drawString(this.font, trim(listening ? Messages.get("log.key_wait") : ClientUiSettings.keyLabel(), kbW - 8), x + 101, y + 3, listening ? GOLD : TEXT, false);
         keyBoxX = x + 96;
         keyBoxY = y;
-        y += 20;
+        y += 19;
         slider1Y = y + 12;
         g.drawString(this.font, Messages.get("log.time") + "  " + String.format(Locale.ROOT, "%.1f s", ClientUiSettings.seconds()), x, y, MUTED, false);
         drawSlider(g, x, slider1Y, (ClientUiSettings.seconds() - 1.5f) / 8.5f);
-        y += 24;
+        y += 23;
         slider2Y = y + 12;
         g.drawString(this.font, Messages.get("log.size") + "  " + Math.round(ClientUiSettings.scale() * 100) + "%", x, y, MUTED, false);
         drawSlider(g, x, slider2Y, (ClientUiSettings.scale() - 0.7f) / 0.8f);
-        y += 24;
+        y += 23;
         g.drawString(this.font, Messages.get("log.place"), x, y, MUTED, false);
-        y += 12;
-        place(g, mx, my, x, y, ClientUiSettings.Place.CHAT, Messages.get("log.place.chat"));
-        place(g, mx, my, x + 116, y, ClientUiSettings.Place.TOP_LEFT, Messages.get("log.place.tl"));
-        place(g, mx, my, x, y + 18, ClientUiSettings.Place.TOP_RIGHT, Messages.get("log.place.tr"));
-        place(g, mx, my, x + 116, y + 18, ClientUiSettings.Place.BOTTOM_RIGHT, Messages.get("log.place.br"));
-        sliderX = x;
+        y += 11;
+        place(g, effMx, effMy, x, y, ClientUiSettings.Place.CHAT, Messages.get("log.place.chat"));
+        place(g, effMx, effMy, x + 116, y, ClientUiSettings.Place.TOP_LEFT, Messages.get("log.place.tl"));
+        place(g, effMx, effMy, x, y + 18, ClientUiSettings.Place.TOP_RIGHT, Messages.get("log.place.tr"));
+        place(g, effMx, effMy, x + 116, y + 18, ClientUiSettings.Place.BOTTOM_RIGHT, Messages.get("log.place.br"));
 
-        y += 44;
-        g.fill(x, y, midX - 14, y + 1, EDGE);
-        y += 8;
+        // 4) Редактор кода
+        y += 42;
+        g.fill(x, y, x + innerW, y + 1, EDGE);
+        y += 7;
         g.drawString(this.font, Messages.get("studio.set.editor"), x, y, GOLD, false);
-        y += 16;
+        y += 15;
 
         setAcX = x;
         setAcY = y;
-        drawSettingsCheck(g, mx, my, x, y, midX - x - 18, "set:ac", Messages.get("studio.set.autocomplete"), ClientUiSettings.autocomplete());
-        y += 17;
+        drawSettingsCheck(g, effMx, effMy, x, y, innerW, "set:ac", Messages.get("studio.set.autocomplete"), ClientUiSettings.autocomplete());
+        y += 16;
         setAutoX = x;
         setAutoY = y;
-        drawSettingsCheck(g, mx, my, x, y, midX - x - 18, "set:auto", Messages.get("studio.set.autoclose"), ClientUiSettings.autoClose());
-        y += 17;
+        drawSettingsCheck(g, effMx, effMy, x, y, innerW, "set:auto", Messages.get("studio.set.autoclose"), ClientUiSettings.autoClose());
+        y += 16;
         setAutoReloadX = x;
         setAutoReloadY = y;
-        drawSettingsCheck(g, mx, my, x, y, midX - x - 18, "set:autoreload", Messages.get("studio.set.auto_reload"), ClientUiSettings.autoReloadOnSave());
-        y += 17;
+        drawSettingsCheck(g, effMx, effMy, x, y, innerW, "set:autoreload", Messages.get("studio.set.auto_reload"), ClientUiSettings.autoReloadOnSave());
+        y += 16;
         setYellowLintX = x;
         setYellowLintY = y;
-        drawSettingsCheck(g, mx, my, x, y, midX - x - 18, "set:yellowlint", Messages.get("studio.set.yellow_linter"), ClientUiSettings.yellowLinter());
-        y += 18;
+        drawSettingsCheck(g, effMx, effMy, x, y, innerW, "set:yellowlint", Messages.get("studio.set.yellow_linter"), ClientUiSettings.yellowLinter());
+        y += 17;
         g.drawString(this.font, Messages.get("studio.sidebar.side"), x, y + 3, MUTED, false);
         setSbY = y;
         setSbLeftX = x + 104;
         setSbRightX = x + 166;
-        drawSideBtn(g, mx, my, setSbLeftX, setSbY, 58, Messages.get("studio.sidebar.left"), !ClientUiSettings.sidebarRight());
-        drawSideBtn(g, mx, my, setSbRightX, setSbY, 58, Messages.get("studio.sidebar.right"), ClientUiSettings.sidebarRight());
-        y += 19;
+        drawSideBtn(g, effMx, effMy, setSbLeftX, setSbY, 58, Messages.get("studio.sidebar.left"), !ClientUiSettings.sidebarRight());
+        drawSideBtn(g, effMx, effMy, setSbRightX, setSbY, 58, Messages.get("studio.sidebar.right"), ClientUiSettings.sidebarRight());
+        y += 18;
         g.drawString(this.font, Messages.get("studio.set.language"), x, y + 3, MUTED, false);
         setLangY = y;
         setLangRuX = x + 104;
         setLangEnX = x + 166;
         boolean isRu = "ru".equals(ClientUiSettings.language());
-        drawSideBtn(g, mx, my, setLangRuX, setLangY, 58, "РУС", isRu);
-        drawSideBtn(g, mx, my, setLangEnX, setLangY, 58, "ENG", !isRu);
-        y += 20;
+        drawSideBtn(g, effMx, effMy, setLangRuX, setLangY, 58, "РУС", isRu);
+        drawSideBtn(g, effMx, effMy, setLangEnX, setLangY, 58, "ENG", !isRu);
+        y += 19;
         setProfX = x;
         setProfY = y;
-        drawSettingsCheck(g, mx, my, x, y, midX - x - 18, "set:prof", Messages.get("studio.set.profiler"), ClientUiSettings.showProfiler());
-        y += 20;
+        drawSettingsCheck(g, effMx, effMy, x, y, innerW, "set:prof", Messages.get("studio.set.profiler"), ClientUiSettings.showProfiler());
+        y += 19;
 
         // Палитра цвета редактора для совместной работы
         g.drawString(this.font, Messages.get("studio.set.editor_color"), x, y, MUTED, false);
@@ -4074,7 +4270,7 @@ public class StudioScreen extends Screen {
             int sx = x + i * 18;
             int sc = pal[i];
             boolean on = curEdCol == sc;
-            boolean hot = hover(mx, my, sx, y, 15, 14);
+            boolean hot = hover(effMx, effMy, sx, y, 15, 14);
             g.fill(sx, y, sx + 15, y + 14, sc == 0 ? 0xFF1F2937 : sc);
             if (sc == 0) {
                 g.drawString(this.font, "A", sx + 5, y + 3, on ? GOLD : TEXT, false);
@@ -4084,13 +4280,20 @@ public class StudioScreen extends Screen {
                 g.fill(sx + 5, y + 5, sx + 10, y + 9, 0xFF0A0E15);
             }
         }
+        y += 22;
+
+        g.disableScissor();
+        int leftContentH = (y + settingsLeftScroll) - (y0 + 5) + 8;
+        settingsLeftMaxScroll = Math.max(0, leftContentH - availH);
+        settingsLeftScroll = Math.max(0, Math.min(settingsLeftScroll, settingsLeftMaxScroll));
+        settingsLeftSb.draw(g, colX + colW - 6, y0 + 2, 4, availH - 6, settingsLeftScroll, settingsLeftMaxScroll, availH, mx, my);
 
         // --- Правая колонка: Горячие клавиши + Статус библиотек ---
         int rx = midX + 6;
-        int rw = Math.max(160, px + pw - rx - 14);
+        int rw = Math.max(160, px + pw - rx - 10);
         int libsH = 90;
         int rh = Math.max(96, availH - libsH - 8);
-        NanoVgEngine.nvgFillRoundedGradient(g, rx, y0 - 2, rw, rh + 2, 6f, 0xFF141C2B, 0xFF0E1420, false);
+        NanoVgEngine.nvgFillRoundedGradient(g, rx, y0 - 2, rw, rh + 2, 6f, StudioTheme.panelTop(), StudioTheme.panelBot(), false);
         NanoVgEngine.nvgStrokeRoundedRect(g, rx, y0 - 2, rw, rh + 2, 6f, 1.0f, EDGE_HOT, EDGE);
         g.drawString(this.font, Messages.get("studio.set.hotkeys"), rx + 10, y0 + 5, GOLD, false);
 
@@ -4132,7 +4335,7 @@ public class StudioScreen extends Screen {
 
         // Панель статуса библиотек (PlayerAnimator, Bendy-lib, LuckPerms)
         int ly = y0 + rh + 6;
-        NanoVgEngine.nvgFillRoundedGradient(g, rx, ly, rw, libsH, 6f, 0xFF141C2B, 0xFF0E1420, false);
+        NanoVgEngine.nvgFillRoundedGradient(g, rx, ly, rw, libsH, 6f, StudioTheme.panelTop(), StudioTheme.panelBot(), false);
         NanoVgEngine.nvgStrokeRoundedRect(g, rx, ly, rw, libsH, 6f, 1.0f, EDGE_HOT, EDGE);
         g.drawString(this.font, Messages.get("studio.set.libs"), rx + 10, ly + 5, GOLD, false);
         g.fill(rx + 1, ly + 17, rx + rw - 1, ly + 18, EDGE);
@@ -4191,19 +4394,30 @@ public class StudioScreen extends Screen {
         boolean hot = hover(mx, my, x, y, w, 15);
         float h = animHover("side:" + label + ":" + x, hot);
         NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, 15, 4f,
-                on ? 0xFF233654 : lerpColor(0xFF151E2E, 0xFF1E2B42, h),
-                on ? 0xFF192840 : lerpColor(0xFF101622, 0xFF162033, h), false);
+                on ? StudioTheme.rowSel() : lerpColor(StudioTheme.btnTop(), StudioTheme.btnHotTop(), h),
+                on ? StudioTheme.panelBot() : lerpColor(StudioTheme.btnBot(), StudioTheme.btnHotBot(), h), false);
         NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, 15, 4f, 1.0f, on ? GOLD : lerpColor(EDGE, ACCENT, h), EDGE);
         g.drawString(this.font, label, x + (w - this.font.width(label)) / 2, y + 4, on ? GOLD : TEXT, false);
     }
 
     private int keyBoxX, keyBoxY, slider1Y, slider2Y, sliderX;
 
+    private void drawColorChannelSlider(GuiGraphics g, int labelX, int y, int barX, int barW, String tag, int val, int col) {
+        g.drawString(this.font, tag, labelX, y, col, false);
+        float t = Math.max(0f, Math.min(1f, val / 255f));
+        NanoVgEngine.nvgFillRoundedSolid(g, barX, y + 2, barW, 4, 2f, 0xFF1A2230);
+        int fw = Math.max(3, Math.round(t * barW));
+        NanoVgEngine.nvgFillRoundedSolid(g, barX, y + 2, fw, 4, 2f, col);
+        int knob = barX + Math.round(t * Math.max(1, barW - 7));
+        NanoVgEngine.nvgFillRoundedSolid(g, knob, y, 7, 8, 3.5f, 0xFFF1F5F9);
+        g.drawString(this.font, Integer.toString(val), barX + barW + 4, y, MUTED, false);
+    }
+
     private void drawSlider(GuiGraphics g, int x, int y, float t) {
         float c = Math.max(0f, Math.min(1f, t));
         NanoVgEngine.nvgFillRoundedSolid(g, x, y, 180, 4, 2f, 0xFF1E293B);
         int fw = Math.max(4, Math.round(c * 180));
-        NanoVgEngine.nvgFillRoundedGradient(g, x, y, fw, 4, 2f, 0xFF38BDF8, GOLD, true);
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, fw, 4, 2f, ACCENT, GOLD, true);
         int knob = x + Math.round(c * 170);
         NanoVgEngine.nvgDropShadow(g, knob, y - 3, 10, 10, 5f, 3f, 1f, 0x66000000);
         NanoVgEngine.nvgFillRoundedSolid(g, knob, y - 3, 10, 10, 5f, GOLD);
@@ -4213,8 +4427,8 @@ public class StudioScreen extends Screen {
         boolean on = ClientUiSettings.place() == place;
         boolean hot = hover(mx, my, x, y, 110, 16);
         NanoVgEngine.nvgFillRoundedGradient(g, x, y, 110, 16, 4f,
-                on ? 0xFF253A59 : (hot ? 0xFF1D2B42 : 0xFF141C2B),
-                on ? 0xFF1B2B44 : (hot ? 0xFF162033 : 0xFF0F1521), false);
+                on ? StudioTheme.rowSel() : (hot ? StudioTheme.btnHotTop() : StudioTheme.btnTop()),
+                on ? StudioTheme.panelBot() : (hot ? StudioTheme.btnHotBot() : StudioTheme.btnBot()), false);
         NanoVgEngine.nvgStrokeRoundedRect(g, x, y, 110, 16, 4f, 1.0f, on ? GOLD : (hot ? ACCENT : EDGE), EDGE);
         g.drawString(this.font, label, x + 5, y + 4, on ? GOLD : TEXT, false);
     }
@@ -4228,7 +4442,7 @@ public class StudioScreen extends Screen {
         float t = easeOutCubic((System.currentTimeMillis() - menuOpenedAt) / 120f);
         int h = Math.max(8, Math.round(fullH * t));
         NanoVgEngine.nvgDropShadow(g, x, y, w, h, 5.5f, 7f, 2.5f, 0x77000000);
-        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, 5.5f, 0xFA141C2C, 0xFA0E1420, false);
+        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, 5.5f, StudioTheme.panelTop(), StudioTheme.panelBot(), false);
         NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 5.5f, 1.0f, EDGE_HOT, EDGE);
         g.enableScissor(x, y, x + w, y + h);
         String resLbl = Messages.get("studio.m.reload_resources");
@@ -4620,7 +4834,10 @@ public class StudioScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(double rawMouseX, double rawMouseY, int button) {
+        float sc = studioUiScale();
+        double mouseX = rawMouseX / sc;
+        double mouseY = rawMouseY / sc;
         layout();
         int mx = (int) mouseX;
         int my = (int) mouseY;
@@ -4698,6 +4915,17 @@ public class StudioScreen extends Screen {
         if (StudioSession.historyOpen) {
             if (histListSb.mouseClicked(mx, my, button, histListScroll, v -> histListScroll = v)) return true;
             if (histPreviewSb.mouseClicked(mx, my, button, histPreviewScroll, v -> histPreviewScroll = v)) return true;
+            if (button == 0 && histHBarW > 0 && histMaxScrollX > 0
+                    && hover(mx, my, histHBarX, histHBarY - 2, histHBarW, 10)) {
+                drag = Drag.HIST_HSCROLL;
+                if (mx >= histHThumbX && mx <= histHThumbX + histHThumbW) {
+                    histHGrab = mx - histHThumbX;
+                } else {
+                    histHGrab = histHThumbW / 2;
+                    applyHistHScrollFromMouse(mx);
+                }
+                return true;
+            }
             historyClick(mx, my, button);
             return true;
         }
@@ -5484,16 +5712,26 @@ public class StudioScreen extends Screen {
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
+    public boolean mouseDragged(double rawMouseX, double rawMouseY, int button, double rawDx, double rawDy) {
+        float sc = studioUiScale();
+        double mouseX = rawMouseX / sc;
+        double mouseY = rawMouseY / sc;
+        double dx = rawDx / sc;
+        double dy = rawDy / sc;
         int mx = (int) mouseX;
         int my = (int) mouseY;
         if (histListSb.mouseDragged(my, v -> histListScroll = v)) return true;
         if (histPreviewSb.mouseDragged(my, v -> histPreviewScroll = v)) return true;
         if (hotkeysSb.mouseDragged(my, v -> hotkeyScroll = v)) return true;
+        if (settingsLeftSb.mouseDragged(my, v -> settingsLeftScroll = v)) return true;
         if (journalListSb.mouseDragged(my, v -> listScroll = v)) return true;
         if (journalCodeSb.mouseDragged(my, v -> codeScroll = v)) return true;
         if (bookmarksSb.mouseDragged(my, v -> bmScroll = v)) return true;
         if (acSb.mouseDragged(my, v -> acScroll = v)) return true;
+        if (drag == Drag.HIST_HSCROLL) {
+            applyHistHScrollFromMouse(mx);
+            return true;
+        }
         if (naming) {
             nameField.mouseDragged(this.font, mx);
             return true;
@@ -5726,10 +5964,18 @@ public class StudioScreen extends Screen {
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        int mx = (int) mouseX;
-        int my = (int) mouseY;
+    public boolean mouseReleased(double rawMouseX, double rawMouseY, int button) {
+        float sc = studioUiScale();
+        int mx = (int) (rawMouseX / sc);
+        int my = (int) (rawMouseY / sc);
+        if (slider == 3 && pendingStudioScale > 0f) {
+            ClientUiSettings.setStudioScale(pendingStudioScale);
+            pendingStudioScale = -1f;
+            slider = 0;
+            return true;
+        }
         if (histListSb.mouseReleased() | histPreviewSb.mouseReleased() | hotkeysSb.mouseReleased()
+                | settingsLeftSb.mouseReleased()
                 | journalListSb.mouseReleased() | journalCodeSb.mouseReleased()
                 | bookmarksSb.mouseReleased() | acSb.mouseReleased()) {
             return true;
@@ -5835,7 +6081,10 @@ public class StudioScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+    public boolean mouseScrolled(double rawMouseX, double rawMouseY, double delta) {
+        float sc = studioUiScale();
+        double mouseX = rawMouseX / sc;
+        double mouseY = rawMouseY / sc;
         int step = (int) Math.signum(delta) * -3;
         if (StudioSession.historyOpen) {
             if (mouseX < histSplitX) {
@@ -5889,7 +6138,11 @@ public class StudioScreen extends Screen {
             }
         }
         if (settings) {
-            hotkeyScroll = Math.max(0, Math.min(hotkeyMaxScroll, hotkeyScroll + step * 12));
+            if (hover((int) mouseX, (int) mouseY, setLeftAreaX, setLeftAreaY, setLeftAreaW, setLeftAreaH)) {
+                settingsLeftScroll = Math.max(0, Math.min(settingsLeftMaxScroll, settingsLeftScroll + step * 12));
+            } else {
+                hotkeyScroll = Math.max(0, Math.min(hotkeyMaxScroll, hotkeyScroll + step * 12));
+            }
             return true;
         }
         if (StudioSession.PROFILER.equals(StudioSession.active) && ClientUiSettings.showProfiler()) {
@@ -5934,6 +6187,15 @@ public class StudioScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
+        if (listeningBind == null && !listening) {
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                StudioSoundFx.playEnter();
+            } else if (key == GLFW.GLFW_KEY_BACKSPACE || key == GLFW.GLFW_KEY_DELETE) {
+                StudioSoundFx.playBackspace();
+            } else if (key == GLFW.GLFW_KEY_TAB && !hasControlDown() && !hasAltDown()) {
+                StudioSoundFx.playType();
+            }
+        }
         if (listeningBind != null) {
             if (key == GLFW.GLFW_KEY_ESCAPE) {
                 listeningBind = null;
@@ -6423,6 +6685,11 @@ public class StudioScreen extends Screen {
         if (listening || listeningBind != null) {
             return true;
         }
+        if (ch == ' ') {
+            StudioSoundFx.playSpace();
+        } else if (ch > 32) {
+            StudioSoundFx.playType();
+        }
         if (gotoOpen) {
             gotoField.charTyped(ch);
             return true;
@@ -6501,18 +6768,20 @@ public class StudioScreen extends Screen {
     }
 
     private void layout() {
-        if (!StudioSession.maximized && StudioSession.placed && this.width > 0) {
+        int vw = uiW();
+        int vh = uiH();
+        if (!StudioSession.maximized && StudioSession.placed && vw > 0) {
             int shownH = StudioSession.minimized ? TITLE : Math.max(220, StudioSession.h);
-            StudioSession.w = Math.max(360, Math.min(StudioSession.w, this.width));
-            StudioSession.h = Math.max(220, Math.min(StudioSession.h, this.height));
-            StudioSession.x = Math.max(0, Math.min(StudioSession.x, Math.max(0, this.width - Math.min(StudioSession.w, 120))));
-            StudioSession.y = Math.max(0, Math.min(StudioSession.y, Math.max(0, this.height - Math.min(shownH, TITLE))));
+            StudioSession.w = Math.max(360, Math.min(StudioSession.w, vw));
+            StudioSession.h = Math.max(220, Math.min(StudioSession.h, vh));
+            StudioSession.x = Math.max(0, Math.min(StudioSession.x, Math.max(0, vw - Math.min(StudioSession.w, 120))));
+            StudioSession.y = Math.max(0, Math.min(StudioSession.y, Math.max(0, vh - Math.min(shownH, TITLE))));
         }
         if (StudioSession.minimized) {
             if (StudioSession.maximized || !StudioSession.placed) {
                 px = 0;
                 py = 0;
-                pw = this.width;
+                pw = vw;
             } else {
                 px = StudioSession.x;
                 py = StudioSession.y;
@@ -6524,8 +6793,8 @@ public class StudioScreen extends Screen {
         if (StudioSession.maximized || !StudioSession.placed) {
             px = 0;
             py = 0;
-            pw = this.width;
-            ph = this.height;
+            pw = vw;
+            ph = vh;
             return;
         }
         px = StudioSession.x;
@@ -8371,76 +8640,139 @@ public class StudioScreen extends Screen {
         if (hotkeysSb.mouseClicked(mx, my, 0, hotkeyScroll, v -> hotkeyScroll = v)) {
             return;
         }
+        if (settingsLeftSb.mouseClicked(mx, my, 0, settingsLeftScroll, v -> settingsLeftScroll = v)) {
+            return;
+        }
         listeningBind = null;
-        if (hover(mx, my, keyBoxX, keyBoxY, 170, 14)) {
-            listening = true;
-            return;
-        }
-        listening = false;
-        if (hover(mx, my, sliderX, slider1Y - 4, 180, 12)) {
-            slider = 1;
-            applySlider(mx);
-            return;
-        }
-        if (hover(mx, my, sliderX, slider2Y - 4, 180, 12)) {
-            slider = 2;
-            applySlider(mx);
-            return;
-        }
-        int y = slider2Y + 12 + 12;
-        clickPlace(mx, my, sliderX, y, ClientUiSettings.Place.CHAT);
-        clickPlace(mx, my, sliderX + 116, y, ClientUiSettings.Place.TOP_LEFT);
-        clickPlace(mx, my, sliderX, y + 18, ClientUiSettings.Place.TOP_RIGHT);
-        clickPlace(mx, my, sliderX + 116, y + 18, ClientUiSettings.Place.BOTTOM_RIGHT);
 
-        if (hover(mx, my, setAcX, setAcY, 220, 14)) {
-            ClientUiSettings.setAutocomplete(!ClientUiSettings.autocomplete());
-            return;
-        }
-        if (hover(mx, my, setAutoX, setAutoY, 220, 14)) {
-            ClientUiSettings.setAutoClose(!ClientUiSettings.autoClose());
-            return;
-        }
-        if (hover(mx, my, setAutoReloadX, setAutoReloadY, 220, 14)) {
-            ClientUiSettings.setAutoReloadOnSave(!ClientUiSettings.autoReloadOnSave());
-            return;
-        }
-        if (hover(mx, my, setYellowLintX, setYellowLintY, 220, 14)) {
-            ClientUiSettings.setYellowLinter(!ClientUiSettings.yellowLinter());
-            return;
-        }
-        if (hover(mx, my, setSbLeftX, setSbY, 58, 15)) {
-            ClientUiSettings.setSidebarRight(false);
-            return;
-        }
-        if (hover(mx, my, setSbRightX, setSbY, 58, 15)) {
-            ClientUiSettings.setSidebarRight(true);
-            return;
-        }
-        if (hover(mx, my, setLangRuX, setLangY, 58, 15)) {
-            ClientUiSettings.setLanguage("ru");
-            return;
-        }
-        if (hover(mx, my, setLangEnX, setLangY, 58, 15)) {
-            ClientUiSettings.setLanguage("en");
-            return;
-        }
-        if (hover(mx, my, setProfX, setProfY, 220, 14)) {
-            boolean next = !ClientUiSettings.showProfiler();
-            ClientUiSettings.setShowProfiler(next);
-            if (!next && StudioSession.PROFILER.equals(StudioSession.active)) {
-                StudioSession.active = StudioSession.HOME;
-            }
-            return;
-        }
-        int[] pal = ClientUiSettings.EDITOR_COLORS;
-        for (int i = 0; i < pal.length; i++) {
-            int sx = setColorX + i * 18;
-            if (hover(mx, my, sx, setColorY, 15, 14)) {
-                ClientUiSettings.setEditorColor(pal[i]);
+        boolean inLeft = hover(mx, my, setLeftAreaX, setLeftAreaY, setLeftAreaW, setLeftAreaH);
+        if (inLeft) {
+            if (hover(mx, my, setScale75X, slider3Y - 15, 22, 13)) {
+                ClientUiSettings.setStudioScale(0.75f);
                 return;
             }
+            if (hover(mx, my, setScale100X, slider3Y - 15, 26, 13)) {
+                ClientUiSettings.setStudioScale(1.00f);
+                return;
+            }
+            if (hover(mx, my, setScale125X, slider3Y - 15, 26, 13)) {
+                ClientUiSettings.setStudioScale(1.25f);
+                return;
+            }
+            if (hover(mx, my, sliderX, slider3Y - 5, 184, 14)) {
+                slider = 3;
+                applySlider(mx);
+                return;
+            }
+            if (hover(mx, my, setKeySndX, setKeySndY, 240, 14)) {
+                ClientUiSettings.setKeyboardSounds(!ClientUiSettings.keyboardSounds());
+                if (ClientUiSettings.keyboardSounds()) StudioSoundFx.playType();
+                return;
+            }
+            for (ThemeChipHit th : themeChipHits) {
+                if (hover(mx, my, th.x, th.y, th.w, th.h)) {
+                    if (th.preset == StudioTheme.Preset.CUSTOM && StudioTheme.activePreset() != StudioTheme.Preset.CUSTOM) {
+                        ClientUiSettings.seedCustomFromPreset(StudioTheme.activePreset());
+                    }
+                    ClientUiSettings.setStudioTheme(th.preset.id);
+                    syncThemeColors();
+                    return;
+                }
+            }
+            for (ThemeSlotHit sh : themeSlotHits) {
+                if (hover(mx, my, sh.x, sh.y, sh.w, sh.h)) {
+                    themeSelectedSlot = sh.slot;
+                    return;
+                }
+            }
+            if (themeRgbW > 0) {
+                if (hover(mx, my, themeRgbX - 4, themeRgbR_Y - 4, themeRgbW + 8, 10)) {
+                    slider = 10;
+                    applySlider(mx);
+                    return;
+                }
+                if (hover(mx, my, themeRgbX - 4, themeRgbG_Y - 4, themeRgbW + 8, 10)) {
+                    slider = 11;
+                    applySlider(mx);
+                    return;
+                }
+                if (hover(mx, my, themeRgbX - 4, themeRgbB_Y - 4, themeRgbW + 8, 10)) {
+                    slider = 12;
+                    applySlider(mx);
+                    return;
+                }
+            }
+            if (hover(mx, my, keyBoxX, keyBoxY, 170, 14)) {
+                listening = true;
+                return;
+            }
+            listening = false;
+            if (hover(mx, my, sliderX, slider1Y - 4, 180, 12)) {
+                slider = 1;
+                applySlider(mx);
+                return;
+            }
+            if (hover(mx, my, sliderX, slider2Y - 4, 180, 12)) {
+                slider = 2;
+                applySlider(mx);
+                return;
+            }
+            int y = slider2Y + 12 + 11;
+            clickPlace(mx, my, sliderX, y, ClientUiSettings.Place.CHAT);
+            clickPlace(mx, my, sliderX + 116, y, ClientUiSettings.Place.TOP_LEFT);
+            clickPlace(mx, my, sliderX, y + 18, ClientUiSettings.Place.TOP_RIGHT);
+            clickPlace(mx, my, sliderX + 116, y + 18, ClientUiSettings.Place.BOTTOM_RIGHT);
+
+            if (hover(mx, my, setAcX, setAcY, 220, 14)) {
+                ClientUiSettings.setAutocomplete(!ClientUiSettings.autocomplete());
+                return;
+            }
+            if (hover(mx, my, setAutoX, setAutoY, 220, 14)) {
+                ClientUiSettings.setAutoClose(!ClientUiSettings.autoClose());
+                return;
+            }
+            if (hover(mx, my, setAutoReloadX, setAutoReloadY, 220, 14)) {
+                ClientUiSettings.setAutoReloadOnSave(!ClientUiSettings.autoReloadOnSave());
+                return;
+            }
+            if (hover(mx, my, setYellowLintX, setYellowLintY, 220, 14)) {
+                ClientUiSettings.setYellowLinter(!ClientUiSettings.yellowLinter());
+                return;
+            }
+            if (hover(mx, my, setSbLeftX, setSbY, 58, 15)) {
+                ClientUiSettings.setSidebarRight(false);
+                return;
+            }
+            if (hover(mx, my, setSbRightX, setSbY, 58, 15)) {
+                ClientUiSettings.setSidebarRight(true);
+                return;
+            }
+            if (hover(mx, my, setLangRuX, setLangY, 58, 15)) {
+                ClientUiSettings.setLanguage("ru");
+                return;
+            }
+            if (hover(mx, my, setLangEnX, setLangY, 58, 15)) {
+                ClientUiSettings.setLanguage("en");
+                return;
+            }
+            if (hover(mx, my, setProfX, setProfY, 220, 14)) {
+                boolean next = !ClientUiSettings.showProfiler();
+                ClientUiSettings.setShowProfiler(next);
+                if (!next && StudioSession.PROFILER.equals(StudioSession.active)) {
+                    StudioSession.active = StudioSession.HOME;
+                }
+                return;
+            }
+            int[] pal = ClientUiSettings.EDITOR_COLORS;
+            for (int i = 0; i < pal.length; i++) {
+                int sx = setColorX + i * 18;
+                if (hover(mx, my, sx, setColorY, 15, 14)) {
+                    ClientUiSettings.setEditorColor(pal[i]);
+                    return;
+                }
+            }
         }
+        listening = false;
         if (hover(mx, my, hkResetX, hkResetY, hkResetW, 14)) {
             ClientUiSettings.resetKeyBinds();
             return;
@@ -8460,11 +8792,27 @@ public class StudioScreen extends Screen {
     }
 
     private void applySlider(int mx) {
+        if (slider >= 10 && slider <= 12) {
+            float tc = Math.max(0f, Math.min(1f, (mx - themeRgbX) / (float) Math.max(1, themeRgbW)));
+            int v = Math.round(tc * 255f);
+            int cur = ClientUiSettings.customThemeSlot(themeSelectedSlot);
+            int r = (cur >> 16) & 0xFF, gr = (cur >> 8) & 0xFF, b = cur & 0xFF;
+            if (slider == 10) r = v;
+            else if (slider == 11) gr = v;
+            else b = v;
+            ClientUiSettings.setCustomThemeSlot(themeSelectedSlot, (r << 16) | (gr << 8) | b);
+            syncThemeColors();
+            return;
+        }
         float t = Math.max(0f, Math.min(1f, (mx - sliderX) / 172f));
         if (slider == 1) {
             ClientUiSettings.setSeconds(1.5f + t * 8.5f);
         } else if (slider == 2) {
             ClientUiSettings.setScale(0.7f + t * 0.8f);
+        } else if (slider == 3) {
+            // Шаг 5% от 20% до 200%, применяем при отпускании мыши чтобы ползунок не прыгал во время драга!
+            float raw = 0.20f + t * 1.80f;
+            pendingStudioScale = Math.max(0.20f, Math.min(2.00f, Math.round(raw * 20f) / 20f));
         }
     }
 
@@ -8473,10 +8821,12 @@ public class StudioScreen extends Screen {
             StudioSession.maximized = false;
             StudioSession.minimized = false;
             if (!StudioSession.placed) {
-                StudioSession.w = Math.min(800, Math.max(360, this.width - 80));
-                StudioSession.h = Math.min(480, Math.max(220, this.height - 80));
-                StudioSession.x = (this.width - StudioSession.w) / 2;
-                StudioSession.y = (this.height - StudioSession.h) / 2;
+                int vw = uiW();
+                int vh = uiH();
+                StudioSession.w = Math.min(800, Math.max(360, vw - 80));
+                StudioSession.h = Math.min(480, Math.max(220, vh - 80));
+                StudioSession.x = (vw - StudioSession.w) / 2;
+                StudioSession.y = (vh - StudioSession.h) / 2;
                 StudioSession.placed = true;
             }
         } else {
@@ -9154,20 +9504,91 @@ public class StudioScreen extends Screen {
         histModalX = px + (pw - histModalW) / 2;
         histModalY = py + (ph - histModalH) / 2;
         NanoVgEngine.nvgDropShadow(g, histModalX, histModalY, histModalW, histModalH, 7f, 9f, 3f, 0x88000000);
-        NanoVgEngine.nvgFillRoundedGradient(g, histModalX, histModalY, histModalW, histModalH, 7f, 0xFA141C2B, 0xFA0E1420, false);
+        NanoVgEngine.nvgFillRoundedGradient(g, histModalX, histModalY, histModalW, histModalH, 7f, StudioTheme.panelTop(), StudioTheme.panelBot(), false);
         NanoVgEngine.nvgStrokeRoundedRect(g, histModalX, histModalY, histModalW, histModalH, 7f, 1.1f, ACCENT, EDGE_HOT);
 
-        // Шапка модалки
+        // Шапка модалки + кнопки Diff/Код, база сравнения и статистика (+N / -M)
+        boolean ru = "ru".equals(ClientUiSettings.language());
         NanoVgEngine.nvgFillRoundedSolid(g, histModalX + 1, histModalY + 1, histModalW - 2, 21, 6f, BAR);
         String title = StudioSession.historyRetentionDays > 0
                 ? Messages.get("studio.history.title", StudioSession.historyScript, StudioSession.historyRetentionDays)
                 : Messages.get("studio.history.title_forever", StudioSession.historyScript);
-        g.drawString(this.font, trim(title, histModalW - 32), histModalX + 8, histModalY + 7, GOLD, false);
         histCloseX = histModalX + histModalW - 18;
         histCloseY = histModalY + 4;
         boolean closeHot = hover(mx, my, histCloseX, histCloseY, 14, 14);
         NanoVgEngine.nvgFillRoundedSolid(g, histCloseX, histCloseY, 14, 14, 3.5f, closeHot ? 0xFF7F1D1D : ROW);
         g.drawCenteredString(this.font, "×", histCloseX + 7, histCloseY + 3, TEXT);
+
+        String diffLbl = histDiffMode ? (ru ? "Diff ±" : "Diff ±") : (ru ? "Код" : "Code");
+        histDiffBtnW = this.font.width(diffLbl) + 12;
+        histDiffBtnX = histCloseX - histDiffBtnW - 5;
+        histDiffBtnY = histModalY + 4;
+        boolean diffHot = hover(mx, my, histDiffBtnX, histDiffBtnY, histDiffBtnW, 14);
+        NanoVgEngine.nvgFillRoundedSolid(g, histDiffBtnX, histDiffBtnY, histDiffBtnW, 14, 3.5f,
+                histDiffMode ? (diffHot ? 0xFF1F4E3C : 0xFF173B2D) : (diffHot ? ROW_HOT : ROW));
+        NanoVgEngine.nvgStrokeRoundedRect(g, histDiffBtnX, histDiffBtnY, histDiffBtnW, 14, 3.5f, 1.0f,
+                histDiffMode ? GREEN : EDGE, EDGE);
+        g.drawString(this.font, diffLbl, histDiffBtnX + 6, histDiffBtnY + 3, histDiffMode ? GREEN : TEXT, false);
+
+        int hdrRightLimit = histDiffBtnX - 6;
+        if (histDiffMode) {
+            String cmpLbl = histCompareLive ? (ru ? "vs Текущ." : "vs Current") : (ru ? "vs Пред." : "vs Prev");
+            histCmpBtnW = this.font.width(cmpLbl) + 10;
+            histCmpBtnX = histDiffBtnX - histCmpBtnW - 4;
+            histCmpBtnY = histModalY + 4;
+            boolean cmpHot = hover(mx, my, histCmpBtnX, histCmpBtnY, histCmpBtnW, 14);
+            NanoVgEngine.nvgFillRoundedSolid(g, histCmpBtnX, histCmpBtnY, histCmpBtnW, 14, 3.5f, cmpHot ? ROW_HOT : ROW);
+            NanoVgEngine.nvgStrokeRoundedRect(g, histCmpBtnX, histCmpBtnY, histCmpBtnW, 14, 3.5f, 1.0f, cmpHot ? ACCENT : EDGE, EDGE);
+            g.drawString(this.font, cmpLbl, histCmpBtnX + 5, histCmpBtnY + 3, cmpHot ? GOLD : MUTED, false);
+            hdrRightLimit = histCmpBtnX - 6;
+        } else {
+            histCmpBtnX = -1000;
+        }
+
+        // Вычисляем Diff заранее, чтобы показать бейдж +N / -M прямо в шапке
+        String pvText = StudioSession.historyPreviewText == null ? "" : StudioSession.historyPreviewText;
+        String baseText;
+        if (histCompareLive) {
+            ScriptDocument liveDoc = StudioSession.docs.get(StudioSession.historyScript);
+            baseText = liveDoc != null && liveDoc.loaded ? String.join("\n", liveDoc.lines) : "";
+        } else {
+            baseText = StudioSession.historyBaseText == null ? "" : StudioSession.historyBaseText;
+        }
+        if (!pvText.equals(histLastPreviewRef) || !baseText.equals(histLastBaseRef)
+                || histDiffMode != histLastDiffFlag || histCompareLive != histLastCmpLiveFlag) {
+            histLastPreviewRef = pvText;
+            histLastBaseRef = baseText;
+            histLastDiffFlag = histDiffMode;
+            histLastCmpLiveFlag = histCompareLive;
+            if (histDiffMode) {
+                histDiffResult = histCompareLive
+                        ? StudioLineDiff.compute(pvText, baseText)
+                        : StudioLineDiff.compute(baseText, pvText);
+                List<StudioLineDiff.Row> rows = histDiffResult.rows();
+                histPreviewLines = new String[rows.size()];
+                for (int i = 0; i < rows.size(); i++) {
+                    histPreviewLines[i] = rows.get(i).text();
+                }
+            } else {
+                histDiffResult = null;
+                histPreviewLines = pvText.isEmpty() ? new String[0] : pvText.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
+            }
+            clearHistorySelection();
+            histScrollX = 0;
+        }
+
+        if (histDiffMode && histDiffResult != null) {
+            String plusStr = "+" + histDiffResult.addedCount();
+            String minusStr = "-" + histDiffResult.removedCount();
+            int statW = this.font.width(plusStr) + this.font.width(minusStr) + 12;
+            if (hdrRightLimit - statW > histModalX + 100) {
+                int sx = hdrRightLimit - statW;
+                g.drawString(this.font, plusStr, sx, histModalY + 7, 0xFF4ADE80, false);
+                g.drawString(this.font, minusStr, sx + this.font.width(plusStr) + 6, histModalY + 7, 0xFFF87171, false);
+                hdrRightLimit = sx - 8;
+            }
+        }
+        g.drawString(this.font, trim(title, Math.max(60, hdrRightLimit - histModalX - 8)), histModalX + 8, histModalY + 7, GOLD, false);
 
         int contentY = histModalY + 25;
         int contentH = histModalH - 54;
@@ -9175,7 +9596,7 @@ public class StudioScreen extends Screen {
         histSplitX = histModalX + leftW;
 
         // Левая колонка: список снимков
-        g.fill(histModalX + 6, contentY, histSplitX - 4, contentY + contentH, 0xFF0E131D);
+        g.fill(histModalX + 6, contentY, histSplitX - 4, contentY + contentH, StudioTheme.codeBg());
         border(g, histModalX + 6, contentY, leftW - 10, contentH, EDGE);
         histHits.clear();
         if (StudioSession.historyEntries.isEmpty()) {
@@ -9192,7 +9613,7 @@ public class StudioScreen extends Screen {
                 if (ry + rowH >= contentY && ry <= contentY + contentH) {
                     boolean sel = e.id().equals(StudioSession.historySelectedId);
                     boolean hot = hover(mx, my, histModalX + 8, ry, leftW - 14, rowH - 2);
-                    g.fill(histModalX + 8, ry, histSplitX - 6, ry + rowH - 2, sel ? 0xFF23354D : (hot ? ROW_HOT : ROW));
+                    g.fill(histModalX + 8, ry, histSplitX - 6, ry + rowH - 2, sel ? StudioTheme.rowSel() : (hot ? ROW_HOT : ROW));
                     if (sel) {
                         g.fill(histModalX + 8, ry, histModalX + 10, ry + rowH - 2, ACCENT);
                     }
@@ -9200,7 +9621,7 @@ public class StudioScreen extends Screen {
                             .atZone(java.time.ZoneId.systemDefault()).format(fmt);
                     g.drawString(this.font, ts, histModalX + 13, ry + 3, sel ? TEXT : MUTED, false);
                     String sub = e.author() + " • " + Messages.get("studio.history.lines", e.lines());
-                    g.drawString(this.font, trim(sub, leftW - 22), histModalX + 13, ry + 13, 0xFF8B99B0, false);
+                    g.drawString(this.font, trim(sub, leftW - 22), histModalX + 13, ry + 13, MUTED, false);
                     histHits.add(new HistEntryHit(histModalX + 8, ry, leftW - 14, rowH - 2, e.id()));
                 }
                 ry += rowH;
@@ -9209,49 +9630,86 @@ public class StudioScreen extends Screen {
             histListSb.draw(g, histSplitX - 9, contentY + 2, 4, contentH - 4, histListScroll, histListMax, contentH, mx, my);
         }
 
-        // Правая колонка: превью кода с подсветкой синтаксиса, выделением слов/строк и горизонтальной прокруткой
+        // Правая колонка: превью кода / зелёно-красный Diff, вертикальный + горизонтальный слайдеры прокрутки
         int rightX = histSplitX + 2;
         int rightW = histModalX + histModalW - rightX - 6;
+        int gutterW = histDiffMode ? 40 : 30;
         histCodeX = rightX;
         histCodeY = contentY;
         histCodeW = rightW;
         histCodeH = contentH;
-        histTextStartX = rightX + 32;
-        g.fill(rightX, contentY, rightX + rightW, contentY + contentH, 0xFF0B0F17);
+        histTextStartX = rightX + gutterW + 3;
+        g.fill(rightX, contentY, rightX + rightW, contentY + contentH, StudioTheme.codeBg());
         border(g, rightX, contentY, rightW, contentH, EDGE);
-
-        String pvText = StudioSession.historyPreviewText == null ? "" : StudioSession.historyPreviewText;
-        if (!pvText.equals(histLastPreviewRef)) {
-            histLastPreviewRef = pvText;
-            histPreviewLines = pvText.isEmpty() ? new String[0] : pvText.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
-            clearHistorySelection();
-            histScrollX = 0;
-        }
-        int visibleLines = Math.max(1, (contentH - 8) / LINE_H);
-        histPreviewMax = Math.max(0, histPreviewLines.length - visibleLines);
-        histPreviewScroll = Math.max(0, Math.min(histPreviewScroll, histPreviewMax));
 
         int maxPx = 0;
         for (String ln : histPreviewLines) {
             maxPx = Math.max(maxPx, ScriptColors.width(this.font, ln, ln.length()));
         }
-        histMaxScrollX = Math.max(0, maxPx - Math.max(20, rightW - 38) + 16);
+        int viewTextW = Math.max(20, rightW - gutterW - 12);
+        histMaxScrollX = Math.max(0, maxPx - viewTextW + 16);
         histScrollX = Math.max(0, Math.min(histScrollX, histMaxScrollX));
 
-        g.enableScissor(rightX + 2, contentY + 2, rightX + rightW - 2, contentY + contentH - 2);
+        int hBarReserve = histMaxScrollX > 0 ? 8 : 0;
+        int codeViewH = Math.max(16, contentH - hBarReserve);
+        int visibleLines = Math.max(1, (codeViewH - 8) / LINE_H);
+        histPreviewMax = Math.max(0, histPreviewLines.length - visibleLines);
+        histPreviewScroll = Math.max(0, Math.min(histPreviewScroll, histPreviewMax));
+
+        g.enableScissor(rightX + 2, contentY + 2, rightX + rightW - 2, contentY + codeViewH - 2);
         int textDrawX = histTextStartX - histScrollX;
+        List<StudioLineDiff.Row> diffRows = (histDiffMode && histDiffResult != null) ? histDiffResult.rows() : null;
         for (int i = histPreviewScroll; i < Math.min(histPreviewLines.length, histPreviewScroll + visibleLines + 1); i++) {
             int ly = contentY + 4 + (i - histPreviewScroll) * LINE_H;
             String rawLine = histPreviewLines[i];
+            StudioLineDiff.Row dr = (diffRows != null && i < diffRows.size()) ? diffRows.get(i) : null;
+            if (dr != null && dr.kind() == StudioLineDiff.Kind.ADDED) {
+                g.fill(rightX + 1, ly - 1, rightX + rightW - 7, ly + LINE_H - 1, 0x3622C55E);
+            } else if (dr != null && dr.kind() == StudioLineDiff.Kind.REMOVED) {
+                g.fill(rightX + 1, ly - 1, rightX + rightW - 7, ly + LINE_H - 1, 0x36EF4444);
+            }
             paintHistorySelection(g, i, ly, textDrawX, rawLine);
-            ScriptColors.draw(g, this.font, rawLine, textDrawX, ly, TEXT, 8000);
-            // Перекрываем gutter с номерами строк поверх горизонтально прокрученного текста
-            g.fill(rightX + 1, ly - 1, rightX + 29, ly + LINE_H - 1, 0xFF0E131D);
-            String num = String.valueOf(i + 1);
-            g.drawString(this.font, num, rightX + 26 - this.font.width(num), ly, 0xFF566275, false);
+            ScriptColors.draw(g, this.font, rawLine, textDrawX, ly,
+                    (dr != null && dr.kind() == StudioLineDiff.Kind.REMOVED) ? 0xFFFCA5A5 : TEXT, 8000);
+            // Перекрываем gutter с номерами строк и знаком + / - поверх горизонтально прокрученного текста
+            int gutBg = StudioTheme.gutterBg();
+            if (dr != null && dr.kind() == StudioLineDiff.Kind.ADDED) gutBg = 0xFF102A1E;
+            else if (dr != null && dr.kind() == StudioLineDiff.Kind.REMOVED) gutBg = 0xFF2E1418;
+            g.fill(rightX + 1, ly - 1, rightX + gutterW, ly + LINE_H - 1, gutBg);
+            if (dr != null) {
+                int lnNum = dr.newLine() > 0 ? dr.newLine() : dr.oldLine();
+                String num = lnNum > 0 ? String.valueOf(lnNum) : "";
+                int numCol = dr.kind() == StudioLineDiff.Kind.ADDED ? 0xFF4ADE80
+                        : (dr.kind() == StudioLineDiff.Kind.REMOVED ? 0xFFF87171 : MUTED);
+                g.drawString(this.font, num, rightX + gutterW - 11 - this.font.width(num), ly, numCol, false);
+                if (dr.kind() == StudioLineDiff.Kind.ADDED) {
+                    g.drawString(this.font, "+", rightX + gutterW - 8, ly, 0xFF4ADE80, false);
+                } else if (dr.kind() == StudioLineDiff.Kind.REMOVED) {
+                    g.drawString(this.font, "-", rightX + gutterW - 8, ly, 0xFFF87171, false);
+                }
+            } else {
+                String num = String.valueOf(i + 1);
+                g.drawString(this.font, num, rightX + gutterW - 3 - this.font.width(num), ly, MUTED, false);
+            }
         }
         g.disableScissor();
-        histPreviewSb.draw(g, rightX + rightW - 6, contentY + 2, 4, contentH - 4, histPreviewScroll, histPreviewMax, visibleLines, mx, my);
+        histPreviewSb.draw(g, rightX + rightW - 6, contentY + 2, 4, codeViewH - 4, histPreviewScroll, histPreviewMax, visibleLines, mx, my);
+
+        if (histMaxScrollX > 0) {
+            histHBarX = rightX + gutterW + 2;
+            histHBarY = contentY + contentH - 6;
+            histHBarW = Math.max(24, rightW - gutterW - 10);
+            int totalPx = viewTextW + histMaxScrollX;
+            histHThumbW = Math.max(18, Math.min(histHBarW, (histHBarW * viewTextW) / Math.max(1, totalPx)));
+            int travel = Math.max(1, histHBarW - histHThumbW);
+            histHThumbX = histHBarX + Math.round((histScrollX / (float) histMaxScrollX) * travel);
+            boolean hHot = drag == Drag.HIST_HSCROLL || hover(mx, my, histHBarX, histHBarY - 2, histHBarW, 10);
+            NanoVgEngine.nvgFillRoundedSolid(g, histHBarX, histHBarY, histHBarW, 4, 2f, 0x55090D16);
+            NanoVgEngine.nvgFillRoundedSolid(g, histHThumbX, histHBarY, histHThumbW, 4, 2f,
+                    StudioTheme.scrollThumb(drag == Drag.HIST_HSCROLL, hHot));
+        } else {
+            histHBarW = 0;
+        }
 
         // Нижние кнопки: слева — Копировать / Копировать всё; справа — Удалить / Восстановить
         int footY = histModalY + histModalH - 23;
@@ -9426,10 +9884,27 @@ public class StudioScreen extends Screen {
         }
     }
 
+    private void applyHistHScrollFromMouse(int mx) {
+        if (histMaxScrollX <= 0 || histHBarW <= histHThumbW) return;
+        int travel = Math.max(1, histHBarW - histHThumbW);
+        float norm = Math.max(0f, Math.min(1f, (mx - histHGrab - histHBarX) / (float) travel));
+        histScrollX = Math.round(norm * histMaxScrollX);
+    }
+
     private void historyClick(int mx, int my, int button) {
         if (!hover(mx, my, histModalX, histModalY, histModalW, histModalH)
                 || (button == 0 && hover(mx, my, histCloseX, histCloseY, 14, 14))) {
             StudioSession.historyOpen = false;
+            return;
+        }
+        if (button == 0 && histDiffBtnX >= 0 && hover(mx, my, histDiffBtnX, histDiffBtnY, histDiffBtnW, 14)) {
+            histDiffMode = !histDiffMode;
+            histPreviewScroll = 0;
+            return;
+        }
+        if (button == 0 && histDiffMode && histCmpBtnX >= 0 && hover(mx, my, histCmpBtnX, histCmpBtnY, histCmpBtnW, 14)) {
+            histCompareLive = !histCompareLive;
+            histPreviewScroll = 0;
             return;
         }
         if (button == 0 && histCopyX >= 0 && hover(mx, my, histCopyX, histCopyY, histCopyW, 17)) {

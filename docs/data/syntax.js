@@ -15,8 +15,34 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.4.9",
+  version: "1.5.0",
   releases: {
+    "1.5.0": {
+      "screen-drag-groups": {
+        ru: "Добавлены логические группы элементов (group \"<имя>\"), клиентский Drag & Drop (draggable, drag_handle), команды смещения групп (set offset of screen group / hud, move screen/hud group) и выражения drag x/y of — позволяет делать перетаскиваемые окна вроде кастомного чата с синхронизацией позиции HUD.",
+        en: "Added element groups (group \"<name>\"), runtime Drag & Drop (draggable, drag_handle), group offset commands (set offset of screen group / hud, move screen/hud group), and drag x/y of expressions — ideal for draggable windows like custom chat synced with HUD."
+      },
+      "event-gui-drag": {
+        ru: "Добавлены отменяемые события перетаскивания GUI: on gui drag start, on gui drag и on gui drag end с фильтром по группе/элементу и плейсхолдерами %group%, %element%, %screen%, %x%, %y%, %dx%, %dy%, %offset_x%, %offset_y%.",
+        en: "Added cancellable GUI drag events: on gui drag start, on gui drag, and on gui drag end with optional group/element filters and %group%, %element%, %screen%, %x%, %y%, %dx%, %dy%, %offset_x%, %offset_y% placeholders."
+      },
+      "screen-gui-builder": {
+        ru: "Панель «Слои» в редакторе GUI/HUD/3D получила чёткие векторные иконки в стиле Проводника, папки-группы элементов с блокировкой/скрытием/включением Drag & Drop на всю группу, перетаскивание элементов в группы и извлечение наружу, плюс карточку «Группа и Drag & Drop» в Инспекторе.",
+        en: "The Layers dock in GUI/HUD/3D Editor now features crisp Explorer-style vector icons, collapsible element group folders with group-wide lock/hide/Drag & Drop toggles, drag-into/out-of group reordering, and a Group & Drag & Drop card in Properties."
+      },
+      "studio-anim-editor": {
+        ru: "Глобально исправлены сгибания конечностей Bendy-lib для эмоций EmoteCraft / SPE (канонизация углов ±180°, ремап torso→body для v1/v2, поддержка easeBeforeKeyframe и turn); добавлены переименование анимации, настройка плавности цикла (loopBlendTicks), перетаскиваемый мышью жёлтый маркер конца анимации на таймлайне и контекстное меню «В игре» (только себе / для всех, с руками 1P / без рук).",
+        en: "Globally fixed Bendy-lib limb bending for EmoteCraft / SPE emotes (±180° canonical bend interpolation, v1/v2 torso-to-body remapping, easeBeforeKeyframe and turn support); added in-editor animation rename, loop crossfade smoothing (loopBlendTicks), mouse-draggable yellow endTick marker on the timeline, and a 4-mode \"In Game\" test dropdown (self / all players, with or without 1P arms)."
+      },
+      "studio-themes-scale": {
+        ru: "В Studio добавлены клиентские темы оформления (7 пресетов включая Emerald и Neon Moss + кастомная RGB-палитра из 6 слотов), глобальное масштабирование всей Studio и всех редакторов от 20% до 200%, встроенные тактильные звуки клавиш (тумблер в Настройках, по умолчанию ВКЛ) и Diff-анализатор в Истории скриптов с зелёной/красной подсветкой строк и ползунками прокрутки.",
+        en: "Added client Studio themes (7 presets including Emerald & Neon Moss plus a 6-slot Custom RGB palette editor), global 20%–200% Studio UI scale slider across all editors, built-in keyboard UX typing sounds (enabled by default in Settings), and a green/red line Diff viewer with vertical & horizontal scrollbars in Script History."
+      },
+      "hud-dynamic": {
+        ru: "Добавлены set offset of hud \"<группа>\" to <dx> <dy> и move hud group \"<группа>\" by <dx> <dy>: смещение сохраняется поверх повторных create hud, update hud и живых автообновлений переменных/списков.",
+        en: "Added set offset of hud \"<group>\" to <dx> <dy> and move hud group \"<group>\" by <dx> <dy>: offsets persist cleanly across repeated create hud, update hud, and live variable/list refreshes."
+      }
+    },
     "1.4.9": {
       "eff-cancel": {
         ru: "uncancel event снимает отмену в текущем событии. Добавлена таблица возможностей для всех 70 событий.",
@@ -5387,8 +5413,8 @@ command /stopanim:
       "Studio (F3 + ~) -> Player Animation"
     ],
     desc: {
-      ru: "Полноценный встроенный 3D-редактор анимаций модели игрока уровня Blockbench прямо внутри Студии ScriptCraft:\n• **Живой 3D-вьюпорт с Bendy-lib и видом от 1-го лица (`1P`)**: рендерит вашего персонажа со скином, вторым слоем, бронёй и предметами в руках; кнопка **`1P`** включает настоящую перспективную камеру от первого лица.\n• **Гизмо Поворота (`R`), Сдвига (`G`), Размера (`S`) + 2 стрелки изгиба (v1.3.2)**: кликайте по частям тела на 3D-модели — в суставе отображаются ортогональные оси `X`, `Y`, `Z`, плюс на каждой сгибаемой кости 2 отдельные стрелки `B`/`D`. В **v1.3.2** добавлен инструмент **Размер (`S`)** и каналы **`Scale X / Y / Z`** (`0.05..8.0`) для масштабирования любой части тела (голова, руки, торс, ноги или всё тело) с работой прямо в игре и от 1-го лица!\n• **Сглаживание `SMOOTH` (Catmull-Rom сплайн, v1.3.2)**: новая плавная кривая в списке Easing, строящая непрерывный кубический сплайн через соседние ключевые кадры без резких остановок (плюс 31 классическая кривая Easing).\n• **Автопереход на другую анимацию (`Transition to` + `Blend`, v1.3.2)**: в инспекторе можно выбрать следующую анимацию (например `intro` → `scriptcraft:idle`) и длительность плавного кроссфейда в тиках (`Blend: 6t`). После окончания `ONCE`-анимации персонаж автоматически и бесшовно перетекает в следующую — работает и в 3D-превью редактора, и в игре!\n• **Отсоединяемые панели, таймлайн и тест в мире**: сворачивание/отсоединение панелей, box-select ключей, кнопки **`▶ В игре`** / **`■ Стоп`** и `Ctrl+S` с мгновенной синхронизацией.",
-      en: "Full-featured Blockbench-class 3D player animation editor built right into ScriptCraft Studio:\n• **Live 3D Viewport with Bendy-lib & True 1st-Person (`1P`)**: renders your character with skin layers, armor, and held items, plus a true perspective first-person eye camera (`1P`).\n• **Rotate (`R`), Move (`G`), Scale (`S`) Gizmo + 2 Bend Arrows (v1.3.2)**: selecting any bone shows orthogonal `X`, `Y`, `Z` handles plus 2 separate Bendy-lib arrows (`B`/`D`). **v1.3.2** adds the **Scale (`S`)** tool and per-bone **`Scale X / Y / Z`** channels (`0.05..8.0`) to resize any body part (head, arms, torso, legs, or whole body) live in preview, in-world, and in 1st-person!\n• **`SMOOTH` Catmull-Rom Cubic Spline Easing (v1.3.2)**: new smooth spline easing curve in the Easing picker that flows seamlessly through neighboring keyframes with zero abrupt stops (alongside 31 classic Easing curves).\n• **Auto-Transition to Next Animation (`Transition to` + `Blend`, v1.3.2)**: pick a follow-up animation in the Inspector (e.g. `draw_sword` → `scriptcraft:combat_idle`) and crossfade duration in ticks (`Blend: 6t`). When a `ONCE` animation finishes, the player smoothly crossfades into the next animation — works in both Studio 3D preview and live gameplay!\n• **Detachable Docks, Timeline & In-World Test**: collapsible/floating panels, marquee box-selection, **`▶ In-game`** / **`■ Stop`** buttons, and `Ctrl+S` hot-sync."
+      ru: "Полноценный встроенный 3D-редактор анимаций модели игрока уровня Blockbench прямо внутри Студии ScriptCraft:\n• **Живой 3D-вьюпорт с Bendy-lib и видом от 1-го лица (`1P`)**: рендерит вашего персонажа со скином, вторым слоем, бронёй и предметами в руках; кнопка **`1P`** включает настоящую перспективную камеру от первого лица.\n• **Глобальное исправление сгибаний EmoteCraft / SPE (v1.5.0)**: каноническая интерполяция углов изгиба (устранены вывороты локтей/коленей через `±180°` и скручивание при старте из `0°`), полная совместимость с импортом SPE/EmoteCraft (`easeBeforeKeyframe`, `turn`, `version < 3` `torso`→`body`, snake_case кости) и корректные стрелки гизмо изгиба.\n• **Плавность цикла (`loopBlendTicks`), переименование, жёлтый маркер конца и тест «В игре» (v1.5.0)**: текстовое поле **Плавность цикла** задаёт длительность кроссфейда при повторе зацикленной анимации; кнопка **`✎`** переименовывает анимацию; жёлтый кейфрейм конца анимации (`endTick`) теперь перетаскивается мышью прямо по шкале таймлайна; кнопка **`▶ В игре`** открывает контекстное меню выбора режима (**только себе / для всех**, **с 1P-руками / без рук**).\n• **Гизмо Поворота (`R`), Сдвига (`G`), Размера (`S`) + `SMOOTH` сплайн + автопереход (`Transition to`)**: масштабирование любых частей тела (`0.05..8.0`), Catmull-Rom сглаживание `SMOOTH` и плавный автопереход на следующую анимацию.",
+      en: "Full-featured Blockbench-class 3D player animation editor built right into ScriptCraft Studio:\n• **Live 3D Viewport with Bendy-lib & True 1st-Person (`1P`)**: renders your character with skin layers, armor, and held items, plus a true perspective first-person eye camera (`1P`).\n• **Global EmoteCraft / SPE Limb Bending Fix (v1.5.0)**: canonical polar/Cartesian bend interpolation (eliminates backwards elbow/knee flips across `±180°` and sideways twists from `0°`), full SPE/EmoteCraft JSON parity (`easeBeforeKeyframe`, `turn`, `version < 3` `torso`→`body` remapping, snake_case bone keys), and accurate bend gizmo arrows.\n• **Loop Smoothing (`loopBlendTicks`), Rename, Draggable End Marker & In-Game Test Menu (v1.5.0)**: set loop crossfade ticks in the Inspector so looped emotes cycle seamlessly after the first play; click **`✎`** to rename animations; drag the yellow `endTick` marker directly on the timeline ruler; and click **`▶ In Game`** for a 4-option dropdown (**self / all players**, **with or without 1P arms**).\n• **Rotate (`R`), Move (`G`), Scale (`S`) Gizmos + `SMOOTH` Spline + Auto-Transition**: resize individual body parts (`0.05..8.0`), use Catmull-Rom `SMOOTH` easing, and crossfade automatically into a follow-up animation."
     },
     example: {
       ru: `# 1. В 3D-аниматоре выберите Easing "SMOOTH" для плавных движений
@@ -5449,8 +5475,8 @@ command /ready:
       "Studio (F3 + ~) -> GUI"
     ],
     desc: {
-      ru: "Встроенный визуальный WYSIWYG-редактор экранов прямо внутри Студии (`F3 + ~`):\n• Автоматически находит все блоки `open screen` и `create hud` в открытом `.sc` файле и разделяет их на отдельные экраны.\n• **Холст 1-в-1 с игрой (включая 3D-сущности и списки)**: перетаскивание мышью, ресайз за уголки, сетка/привязка, палитра элементов (`+ Box`, `+ Text`, `+ Button`, `+ Image`, `+ Player`, `+ Entity`, `+ List`, `+ Slot`, `+ Bar`, `+ Input`, `+ Slider`, `+ Toggle`), слои в стиле Photoshop и инспектор свойств.\n• **Инспектор дизайна и эффектов (v1.4.9)**: для `bar` — выбор из 8 форм (`rect`, `pill`, `segmented`, `chevron`, `ring`, `radial`, `arc`, `framed`), `Segs`/`Thk`, 5 цветов (`Fill`/`Grad`/`Bg`/`Bord`/`Trail`), скругление и 6 эффектов (`Smooth`, `Trail`, `Shimmer`, `Stripes`, `Pulse<25%`, `Glow`); для `slider`, `toggle`, `input`, `button` и `slot` — выбор стиля, цвета бегунка/трека/фокуса и рамки (работают 1-в-1 в Vanilla и NanoVG). Ошибка одного элемента изолируется красной рамкой и больше не ломает открытие Studio.\n• **Инспектор 3D-рендеров и списков**: настройка скина (ник / URL / ресурс), автоподбора Alex/Steve, второго слоя, скорости/направления вращения, взгляда за курсором или в точку (с прицелом на холсте), а также визуальный конструктор строк списка (`+Row`, `+Sep`, `+Empty`, ширина/высота позиции, иконки, головы, бейджи, выравнивание, активность и тултипы).\n• **Раскрываемые текстовые поля (`⤢`)**, **`Ctrl+Z` / `Ctrl+Y`** и **совместное редактирование GUI (`liveEdit`)**.",
-      en: "Built-in WYSIWYG screen builder inside Studio (`F3 + ~`):\n• Automatically parses all `open screen` and `create hud` blocks in any `.sc` script into selectable screens.\n• **1:1 live canvas (including 3D Entities/Players & Rich Lists)**: drag-and-drop, corner resize, snap grid, element palette (`+ Box`, `+ Text`, `+ Button`, `+ Image`, `+ Player`, `+ Entity`, `+ List`, `+ Slot`, `+ Bar`, `+ Input`, `+ Slider`, `+ Toggle`), Photoshop-style layers, and property inspector.\n• **Expanded Design & Effects Inspector (v1.4.9)**: for `bar` — 8 shapes (`rect`, `pill`, `segmented`, `chevron`, `ring`, `radial`, `arc`, `framed`), `Segs`/`Thk`, 5 color swatches (`Fill`/`Grad`/`Bg`/`Bord`/`Trail`), corner radius, and 6 effects (`Smooth`, `Trail`, `Shimmer`, `Stripes`, `Pulse<25%`, `Glow`); for `slider`, `toggle`, `input`, `button`, and `slot` — visual style dropdowns plus knob/track/focus/box swatches matching Vanilla and NanoVG 1-to-1. Per-element render errors are isolated into an error frame so Studio always stays usable.\n• **3D Render & List Row Inspector**: configure skin source (nick/URL/resource), Alex/Steve model, overlay, spin direction/speed, cursor/point look target (with canvas crosshair), plus an interactive list row builder (`+Row`, `+Sep`, `+Empty`, custom width/height, icons, heads, badges, alignment, active/disabled states, and tooltips).\n• **Expandable string fields (`⤢`)**, **`Ctrl+Z` / `Ctrl+Y`**, and **collaborative GUI editing (`liveEdit`)**."
+      ru: "Встроенный визуальный WYSIWYG-редактор экранов прямо внутри Студии (`F3 + ~`):\n• Автоматически находит все блоки `open screen`, `create hud` и `create world screen` в открытом `.sc` файле и разделяет их на отдельные экраны.\n• **Обновлённая панель «Слои» и группировка элементов (v1.5.0)**: крупные чёткие векторные иконки в стиле Проводника (`NanoVG`) для каждого типа элементов, видимости и замка; создание папок-групп (`+Группа`), сворачивание, массовая блокировка/скрытие/включение Drag & Drop всей группы в один клик, перетаскивание элементов в группу и кнопка быстрого извлечения элемента наружу; в Инспекторе (вкладка `Action`) добавлена карточка **«Группа и Drag & Drop»** (`group`, `draggable`, `drag_handle`).\n• **Инспектор дизайна и эффектов**: для `bar` — выбор из 8 форм (`rect`, `pill`, `segmented`, `chevron`, `ring`, `radial`, `arc`, `framed`), `Segs`/`Thk`, 5 цветов (`Fill`/`Grad`/`Bg`/`Bord`/`Trail`), скругление и 6 эффектов (`Smooth`, `Trail`, `Shimmer`, `Stripes`, `Pulse<25%`, `Glow`); для `slider`, `toggle`, `input`, `button` и `slot` — выбор стиля, цвета бегунка/трека/фокуса и рамки (работают 1-в-1 в Vanilla и NanoVG). Ошибка одного элемента изолируется красной рамкой и больше не ломает открытие Studio.\n• **Инспектор 3D-рендеров и списков**: настройка скина (ник / URL / ресурс), Alex/Steve, вращения, взгляда за курсором и визуальный конструктор строк списка.\n• **Раскрываемые текстовые поля (`⤢`)**, **`Ctrl+Z` / `Ctrl+Y`** и **совместное редактирование GUI (`liveEdit`)**.",
+      en: "Built-in WYSIWYG screen builder inside Studio (`F3 + ~`):\n• Automatically parses all `open screen`, `create hud`, and `create world screen` blocks in any `.sc` script into selectable screens.\n• **Upgraded Layers Dock & Element Grouping (v1.5.0)**: crisp Explorer-style `NanoVG` vector icons for every element kind, visibility eye, and lock; collapsible element group folders (`+Group`) with one-click group lock/hide/Drag & Drop toggles, drag-and-drop into/out of groups, and quick eject buttons; plus a **Group & Drag & Drop** card (`group`, `draggable`, `drag_handle`) in the Properties Action tab.\n• **Expanded Design & Effects Inspector**: for `bar` — 8 shapes (`rect`, `pill`, `segmented`, `chevron`, `ring`, `radial`, `arc`, `framed`), `Segs`/`Thk`, 5 color swatches, corner radius, and 6 effects; for `slider`, `toggle`, `input`, `button`, and `slot` — visual style dropdowns plus knob/track/focus/box swatches matching Vanilla and NanoVG 1-to-1. Per-element render errors are isolated into an error frame so Studio always stays usable.\n• **3D Render & List Row Inspector**: configure skin source, Alex/Steve model, spin, cursor look target, and rich list rows.\n• **Expandable string fields (`⤢`)**, **`Ctrl+Z` / `Ctrl+Y`**, and **collaborative GUI editing (`liveEdit`)**."
     },
     example: `# Любой блок open screen в .sc сразу открывается в визуальном GUI-редакторе Студии:
 command /menu:
@@ -9366,6 +9392,109 @@ command /fx:
 		stop vfx "plasma_ring" on player`
     },
     since: "1.4.4", related: ["studio-universal-editor", "eff-particle"]
+  },
+  {
+    id: "screen-drag-groups", category: "screen",
+    name: { ru: "Группы элементов и Drag & Drop (group / draggable / offset)", en: "Element Groups & Drag & Drop (group / draggable / offset)" },
+    syntax: [
+      "<element ...> group \"<name>\" [draggable [true|false]] [drag_handle]",
+      "set offset of screen group \"<name>\" [for <target>] to <dx> <dy>",
+      "move screen group \"<name>\" [for <target>] by <dx> <dy>",
+      "set offset of hud [group] \"<name>\" [for <target>] to <dx> <dy>",
+      "move hud group \"<name>\" [for <target>] by <dx> <dy>",
+      "drag x|y of \"<group_or_id>\" [of <target>]",
+      "offset x|y of \"<group_or_id>\" [of <target>]"
+    ],
+    desc: {
+      ru: "Позволяет объединять любые элементы `open screen` и `create hud` в логические группы (`group \"<имя>\"`) и разрешать игрокам перетаскивать их мышью в реальном времени (**v1.5.0**):\n• **`draggable`**: делает элемент или всю его группу перетаскиваемой (окно плавно двигается вместе с полями ввода, кнопками и списками, не выходя за границы экрана; клики по кнопкам, полям `input`, ползункам и скроллбару продолжают работать).\n• **`drag_handle`**: если у одного элемента в группе указан `drag_handle` (например, у заголовка окна), перетаскивать группу можно только за него.\n• **Синхронизация GUI ↔ HUD и сохранение позиции**: команды `set offset of screen group` и `set offset of hud` идемпотентно задают смещение группы (переживает `update screen`, повторный `create hud` и живое автообновление списков), а выражения `drag x of \"...\"` / `drag y of \"...\"` возвращают итоговое смещение игрока для сохранения в переменные.\n• **В редакторе Слоёв Studio**: элементы с одинаковым `group` автоматически группируются в сворачиваемые папки с блокировкой, скрытием и переключением `draggable` на всю группу.",
+      en: "Groups any `open screen` or `create hud` elements into logical containers (`group \"<name>\"`) and lets players drag them smoothly at runtime (**v1.5.0**):\n• **`draggable`**: enables mouse dragging on an element or its entire group (buttons, inputs, lists, and frames glide together clamped to screen bounds while interactive inputs, buttons, sliders, and list scrollbars keep working normally).\n• **`drag_handle`**: when set on a group member (such as a window title bar), only that handle starts dragging the group.\n• **GUI ↔ HUD Position Sync & Persistence**: `set offset of screen group` and `set offset of hud` idempotently shift groups (surviving `update screen`, repeated `create hud`, and live list refreshes), while `drag x of \"...\"` and `drag y of \"...\"` read the player's cumulative offset for variable storage.\n• **In Studio Layers Dock**: grouped elements appear inside collapsible folder rows with group-wide lock, visibility, and drag toggles."
+    },
+    example: {
+      ru: `command /panel:
+	open screen "Заметки" to player no dim:
+		box at 0 0 size 200x120 color #E60D1322 border #FF38BDF8 radius 6 layer 0 id bg group "notes" draggable design nanovg
+		text "&b✥ Заметки (тяни за шапку)" at 0 -48 size 188x14 layer 1 id hdr group "notes" drag_handle design nanovg
+		button "Закрыть" at 0 42 size 70x16 layer 2 id btn_close close group "notes" design nanovg
+	if {notes-dx::%player%} is set:
+		set offset of screen group "notes" for player to {notes-dx::%player%} {notes-dy::%player%}
+
+on gui drag end "notes":
+	set {notes-dx::%player%} to drag x of "notes" of player
+	set {notes-dy::%player%} to drag y of "notes" of player
+	set offset of hud "notes_hud" for player to {notes-dx::%player%} {notes-dy::%player%}`,
+      en: `command /panel:
+	open screen "Notes" to player no dim:
+		box at 0 0 size 200x120 color #E60D1322 border #FF38BDF8 radius 6 layer 0 id bg group "notes" draggable design nanovg
+		text "&bNotes (drag title bar)" at 0 -48 size 188x14 layer 1 id hdr group "notes" drag_handle design nanovg
+		button "Close" at 0 42 size 70x16 layer 2 id btn_close close group "notes" design nanovg
+	if {notes-dx::%player%} is set:
+		set offset of screen group "notes" for player to {notes-dx::%player%} {notes-dy::%player%}
+
+on gui drag end "notes":
+	set {notes-dx::%player%} to drag x of "notes" of player
+	set {notes-dy::%player%} to drag y of "notes" of player
+	set offset of hud "notes_hud" for player to {notes-dx::%player%} {notes-dy::%player%}`
+    },
+    since: "1.5.0", related: ["event-gui-drag", "screen-gui-builder", "hud-dynamic", "eff-open-screen"]
+  },
+  {
+    id: "event-gui-drag", category: "events",
+    name: { ru: "События перетаскивания GUI (on gui drag)", en: "GUI Drag & Drop Events (on gui drag)" },
+    syntax: [
+      "on gui drag start [\"<group|element|screen@group>\"]:",
+      "on gui drag [\"<group|element|screen@group>\"]:",
+      "on gui drag end [\"<group|element|screen@group>\"]:"
+    ],
+    desc: {
+      ru: "Срабатывают, когда игрок начинает, продолжает или завершает перетаскивание элемента или группы с флагом `draggable` на открытом экране (`open screen`). Синонимы: `screen drag start`, `screen drag`, `screen drag end`, `gui drop`.\n• **Плейсхолдеры**: `%group%` (имя группы), `%element%` (id нажатого элемента), `%screen%` (заголовок экрана), `%x%` и `%y%` (верхний левый угол группы в виртуальных пикселях), `%dx%` и `%dy%` (сдвиг текущего жеста), `%offset_x%` и `%offset_y%` (накопленное смещение от базовых координат).\n• **Отмена (`cancel event`)**: поддерживается во всех трёх событиях — при отмене окно/элемент автоматически возвращается на исходную позицию до начала жеста.",
+      en: "Fires when a player starts, drags, or drops a `draggable` element or group inside an open custom screen (`open screen`). Aliases: `screen drag start`, `screen drag`, `screen drag end`, `gui drop`.\n• **Placeholders**: `%group%` (group name), `%element%` (clicked element id), `%screen%` (screen title), `%x%` and `%y%` (group top-left in virtual pixels), `%dx%` and `%dy%` (delta of the current drag gesture), `%offset_x%` and `%offset_y%` (cumulative offset from base coordinates).\n• **Cancellation (`cancel event`)**: supported in all three events — cancelling automatically snaps the group/element back to its previous position."
+    },
+    example: {
+      ru: `# Запрещаем утаскивать окно чата слишком высоко (y < 20)
+on gui drag end "chat_panel":
+	if %y% < 20:
+		cancel event
+		send action bar "&cСлишком высоко — позиция возвращена" to player
+		stop
+	set {chat-dx::%player%} to drag x of "chat_panel" of player
+	set {chat-dy::%player%} to drag y of "chat_panel" of player
+	set offset of hud "chat_hud" for player to {chat-dx::%player%} {chat-dy::%player%}`,
+      en: `# Prevent dragging the chat panel too close to the top edge (y < 20)
+on gui drag end "chat_panel":
+	if %y% < 20:
+		cancel event
+		send action bar "&cToo high - position reverted" to player
+		stop
+	set {chat-dx::%player%} to drag x of "chat_panel" of player
+	set {chat-dy::%player%} to drag y of "chat_panel" of player
+	set offset of hud "chat_hud" for player to {chat-dx::%player%} {chat-dy::%player%}`
+    },
+    since: "1.5.0", related: ["screen-drag-groups", "event-gui-change", "event-cancellation"]
+  },
+  {
+    id: "studio-themes-scale", category: "commands",
+    name: { ru: "Темы, масштаб 20–200%, звуки клавиш и Diff-история Studio", en: "Studio Themes, 20–200% Scale, Keyboard UX & Diff History" },
+    syntax: [
+      "Studio (F3 + ~) -> Settings (Scale 20%–200%, Themes & Custom RGB, Keyboard Sounds)",
+      "Studio (F3 + ~) -> History (Diff ± / Code, vs Prev / vs Current)"
+    ],
+    desc: {
+      ru: "Большое клиентское обновление комфорта работы в **ScriptCraft Studio (v1.5.0)** (все настройки сохраняются локально на клиенте):\n• **Масштаб всей Studio (`20%–200%`, по умолчанию `100%`)**: плавный слайдер и пресеты (`75% / 100% / 125%`) масштабируют всю Студию, текстовый редактор, Проводник, GUI/HUD/3D-редактор, 3D-аниматор, Universal Editor и все модальные окна независимо от настройки GUI Scale в Minecraft.\n• **Темы оформления и свой редактор палитры**: 7 встроенных клиентских тем (**Midnight**, **Emerald**, **Cyber**, **Crimson**, **Amber**, **Arctic**, **Neon Moss**) плюс режим **Своя (Custom)** с RGB-слайдерами для 6 ключевых цветов интерфейса (фон, поверхность, панели, акцент, золото/выделение, текст) — применяются ко всем окнам и редакторам.\n• **Звуки клавиш (`Keyboard UX`)**: встроенный мягкий набор звуков нажатия клавиш, пробела, Enter и Backspace при наборе в Studio; по умолчанию включён и отключается тумблером в Настройках.\n• **Diff-анализ и ползунки в Истории скриптов**: вертикальный и горизонтальный скроллбары, бейдж `+N / -M`, подсветка добавленных строк зелёным (`+`) и удалённых красным (`-`), переключение **`Diff ± / Код`** и сравнение **`vs Пред. / vs Текущ.`**.",
+      en: "Major client-side ergonomics upgrade for **ScriptCraft Studio (v1.5.0)** (all preferences are stored locally per client):\n• **Global Studio Scale (`20%–200%`, default `100%`)**: smooth slider plus quick presets (`75% / 100% / 125%`) scaling the entire Studio, code editor, Explorer, GUI/HUD/3D Builder, 3D Animator, Universal Editor, and all modals independently of Minecraft's GUI Scale.\n• **Client Themes & Custom Palette Editor**: 7 built-in client themes (**Midnight**, **Emerald**, **Cyber**, **Crimson**, **Amber**, **Arctic**, **Neon Moss**) plus a **Custom** theme mode with RGB sliders for 6 palette slots (Background, Surface, Panels, Accent, Gold/Selection, Text) applied across every window and editor.\n• **Keyboard UX Typing Sounds**: soft built-in tactile sounds for keys, Space, Enter, and Backspace while typing in Studio; enabled by default and toggleable in Settings.\n• **Script History Diff Viewer & Scrollbars**: vertical and horizontal draggable scrollbars, `+N / -M` summary badge, green (`+`) added / red (`-`) removed line analysis, **`Diff ± / Code`** toggle, and **`vs Prev / vs Current`** comparison modes."
+    },
+    example: {
+      ru: `# Все настройки клиентские — откройте Studio (F3 + ~) -> ⚙ Настройки:
+# 1. Масштаб Studio: 20%..200% (под любой монитор, независимо от GUI Scale)
+# 2. Звуки клавиш: ВКЛ / ВЫКЛ (мягкие клики при наборе кода)
+# 3. Тема оформления: Midnight / Emerald / Cyber / Crimson / Amber / Arctic / Neon Moss / Custom
+# 4. Вкладка «История»: включите «Diff ±» чтобы сразу видеть добавленные (+) и удалённые (-) строки`,
+      en: `# All preferences are client-side — open Studio (F3 + ~) -> Settings:
+# 1. Studio Scale: 20%..200% (fits any monitor independently of Minecraft GUI Scale)
+# 2. Keyboard Sounds: ON / OFF (soft tactile feedback while coding)
+# 3. Client Theme: Midnight / Emerald / Cyber / Crimson / Amber / Arctic / Neon Moss / Custom
+# 4. Script History: switch to "Diff +/-" to inspect added (+) and removed (-) lines immediately`
+    },
+    since: "1.5.0", related: ["studio-v137-nanovg-ux", "studio-libs-and-colors", "studio-live-linter"]
   }
   ]
 };

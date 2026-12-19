@@ -57,21 +57,37 @@ import java.util.Set;
  */
 @OnlyIn(Dist.CLIENT)
 public final class StudioAnimEditor {
-    private static final int SURFACE = 0xF2161D29;
-    private static final int SURFACE_FLOAT = 0xF7141B27;
-    private static final int BAR = 0xF518202D;
-    private static final int EDGE = 0xFF2B364A;
-    private static final int EDGE_HOT = 0xFF425474;
-    private static final int GOLD = 0xFFF0B85B;
-    private static final int ACCENT = 0xFF58A6FF;
-    private static final int GREEN = 0xFF4CC38A;
-    private static final int RED = 0xFFE56B6F;
+    private static int SURFACE = 0xF2161D29;
+    private static int SURFACE_FLOAT = 0xF7141B27;
+    private static int BAR = 0xF518202D;
+    private static int EDGE = 0xFF2B364A;
+    private static int EDGE_HOT = 0xFF425474;
+    private static int GOLD = 0xFFF0B85B;
+    private static int ACCENT = 0xFF58A6FF;
+    private static int GREEN = 0xFF4CC38A;
+    private static int RED = 0xFFE56B6F;
     private static final int PURPLE = 0xFFA855F7;
     private static final int PINK = 0xFFEC4899;
-    private static final int TEXT = 0xFFE8EDF5;
-    private static final int MUTED = 0xFF8A96AA;
-    private static final int ROW = 0xFF1D2636;
-    private static final int ROW_HOT = 0xFF27344A;
+    private static int TEXT = 0xFFE8EDF5;
+    private static int MUTED = 0xFF8A96AA;
+    private static int ROW = 0xFF1D2636;
+    private static int ROW_HOT = 0xFF27344A;
+
+    public static void syncTheme() {
+        SURFACE = StudioTheme.surface();
+        SURFACE_FLOAT = StudioTheme.surfaceFloat();
+        BAR = StudioTheme.bar();
+        EDGE = StudioTheme.edge();
+        EDGE_HOT = StudioTheme.edgeHot();
+        GOLD = StudioTheme.gold();
+        ACCENT = StudioTheme.accent();
+        GREEN = StudioTheme.green();
+        RED = StudioTheme.red();
+        TEXT = StudioTheme.text();
+        MUTED = StudioTheme.muted();
+        ROW = StudioTheme.row();
+        ROW_HOT = StudioTheme.rowHot();
+    }
 
     public enum ToolMode { ROTATE, MOVE, SCALE }
 
@@ -137,7 +153,7 @@ public final class StudioAnimEditor {
 
     // Состояние перетаскивания мыши
     private enum DragKind {
-        NONE, ORBIT, PAN, GIZMO_POSE, SCRUB_PLAYHEAD, MARQUEE_SELECT, MOVE_KEYS, VALUE_SCRUB,
+        NONE, ORBIT, PAN, GIZMO_POSE, SCRUB_PLAYHEAD, DRAG_END_TICK, MARQUEE_SELECT, MOVE_KEYS, VALUE_SCRUB,
         DOCK_RESIZE, FLOAT_MOVE, FLOAT_RESIZE
     }
     private static DragKind dragKind = DragKind.NONE;
@@ -155,6 +171,7 @@ public final class StudioAnimEditor {
     private static Channel scrubChannel = null;
     private static float scrubInitVal = 0f;
     private static int dragKeyOriginTick = 0;
+    private static int dragEndTickFadeSpan = 5;
     private static final List<CopiedKey> dragMovingSnapshot = new ArrayList<>();
 
     // Поля ввода инспектора и диалогов
@@ -164,26 +181,35 @@ public final class StudioAnimEditor {
     private static final int FLD_TRANS = 14;
     private static final int FLD_NEW_NS = 15;
     private static final int FLD_NEW_NAME = 16;
+    private static final int FLD_LOOP_BLEND = 17;
+    private static final int FLD_RENAME_NS = 18;
+    private static final int FLD_RENAME_NAME = 19;
 
     private static final StudioTextField[] channelFields = new StudioTextField[Channel.values().length];
     private static int activeFieldIdx = -1;
     private static final StudioTextField endTickField = new StudioTextField().digitsOnly(5);
     private static final StudioTextField fadeField = new StudioTextField().digitsOnly(3);
     private static final StudioTextField returnTickField = new StudioTextField().digitsOnly(5);
+    private static final StudioTextField loopBlendField = new StudioTextField().digitsOnly(3);
     private static final StudioTextField transitionTicksField = new StudioTextField().digitsOnly(3);
     private static long lastInspectorSyncVer = -1L;
     private static float lastInspectorSyncTick = -999f;
     private static BoneId lastInspectorSyncBone = null;
 
-    // Состояние живого предпросмотра перехода на nextAnimation в 3D-окне Студии
+    // Состояние живого предпросмотра перехода на nextAnimation и сглаживания цикла (loopBlendTicks)
     private static AnimDoc previewNextDoc = null;
     private static float previewNextTick = 0f;
     private static float previewTransElapsed = 0f;
     private static boolean previewInTransition = false;
+    private static boolean previewLoopStarted = false;
+    private static float previewLoopBlendElapsed = -1f;
+    private static int previewLoopBlendDur = 0;
 
     // Модальные окна
     private static boolean openModal = false;
     private static boolean newModal = false;
+    private static boolean renameModal = false;
+    private static boolean testMenuOpen = false;
     private static boolean easeDropdown = false;
     private static boolean modeDropdown = false;
     private static boolean nextAnimDropdown = false;
@@ -193,6 +219,8 @@ public final class StudioAnimEditor {
     private static int nextModalScroll = 0;
     private static final StudioTextField newNsField = new StudioTextField().filenameFilter(32);
     private static final StudioTextField newNameField = new StudioTextField().filenameFilter(48);
+    private static final StudioTextField renameNsField = new StudioTextField().filenameFilter(32);
+    private static final StudioTextField renameNameField = new StudioTextField().filenameFilter(48);
     private static List<StudioExplorerPacket.Entry> serverAnimFiles = List.of();
     private static long lastListReqMs = 0L;
 
@@ -204,6 +232,7 @@ public final class StudioAnimEditor {
     private static int easeBtnX, easeBtnY, easeBtnW;
     private static int modeBtnX, modeBtnY, modeBtnW;
     private static int nextBtnX, nextBtnY, nextBtnW;
+    private static int testBtnX, testBtnY, testBtnW;
 
     /** ownerLayer: 0 = топ-бар / привязанная панель, 1..3 = плавающая панель, 10 = модальное окно. */
     private static int currentLayerTag = 0;
@@ -258,12 +287,7 @@ public final class StudioAnimEditor {
     public static void reset() {
         playing = false;
         clearTransitionPreview();
-        openModal = false;
-        newModal = false;
-        easeDropdown = false;
-        modeDropdown = false;
-        nextAnimDropdown = false;
-        helpPopup = false;
+        closeAllPopups();
         pendingEase = null;
         pendingEaseTick = -1;
         dragKind = DragKind.NONE;
@@ -272,6 +296,14 @@ public final class StudioAnimEditor {
         if (ModList.get().isLoaded("playeranimator")) {
             PlayerAnimBridge.clearStudioPreview();
         }
+    }
+
+    private static void closeAllPopups() {
+        openModal = newModal = renameModal = testMenuOpen = easeDropdown = modeDropdown = nextAnimDropdown = helpPopup = false;
+    }
+
+    private static boolean hasPopupOpen() {
+        return openModal || newModal || renameModal || testMenuOpen || easeDropdown || modeDropdown || nextAnimDropdown || helpPopup;
     }
 
     public static void onLeaveTab() {
@@ -288,6 +320,9 @@ public final class StudioAnimEditor {
         previewNextTick = 0f;
         previewTransElapsed = 0f;
         previewInTransition = false;
+        previewLoopStarted = false;
+        previewLoopBlendElapsed = -1f;
+        previewLoopBlendDur = 0;
     }
 
     public static void requestServerFiles() {
@@ -323,6 +358,7 @@ public final class StudioAnimEditor {
         DOC.loopMode = temp.loopMode;
         DOC.looped = temp.looped;
         DOC.returnTick = temp.returnTick;
+        DOC.loopBlendTicks = temp.loopBlendTicks;
         DOC.easingBefore = temp.easingBefore;
         DOC.nextAnimation = temp.nextAnimation == null ? "" : temp.nextAnimation;
         DOC.transitionTicks = temp.transitionTicks;
@@ -507,6 +543,7 @@ public final class StudioAnimEditor {
     // =========================================================================
 
     public static void render(GuiGraphics g, Font font, int x, int y, int w, int h, int mx, int my) {
+        syncTheme();
         ensureInit();
         tickPlayback();
         btns.clear();
@@ -520,7 +557,7 @@ public final class StudioAnimEditor {
 
         computeLayout(x, y, w, h);
 
-        boolean popupActive = openModal || newModal || easeDropdown || modeDropdown || nextAnimDropdown || helpPopup;
+        boolean popupActive = hasPopupOpen();
         PanelId hoveredFloat = popupActive ? null : topmostFloatingAt(mx, my);
 
         // 1) Верхняя панель
@@ -568,6 +605,10 @@ public final class StudioAnimEditor {
             renderOpenModal(g, font, mx, my);
         } else if (newModal) {
             renderNewModal(g, font, mx, my);
+        } else if (renameModal) {
+            renderRenameModal(g, font, mx, my);
+        } else if (testMenuOpen) {
+            renderTestMenuDropdown(g, font, mx, my);
         } else if (easeDropdown) {
             renderEaseDropdown(g, font, mx, my);
         } else if (modeDropdown) {
@@ -578,7 +619,7 @@ public final class StudioAnimEditor {
             renderHelpPopup(g, font, mx, my);
         }
 
-        if (hoverTip != null && !openModal && !newModal) {
+        if (hoverTip != null && !openModal && !newModal && !renameModal) {
             int tw = font.width(hoverTip) + 10;
             int tx = Math.max(4, Math.min(hoverTipX, x + w - tw - 4));
             int ty = Math.max(18, Math.min(hoverTipY, y + h - 4));
@@ -677,9 +718,21 @@ public final class StudioAnimEditor {
         switch (DOC.loopMode) {
             case LOOP -> {
                 int maxTick = Math.max(1, DOC.endTick);
+                if (previewLoopBlendElapsed >= 0f) {
+                    previewLoopBlendElapsed += dtTicks;
+                    if (previewLoopBlendElapsed >= Math.max(1, previewLoopBlendDur)) {
+                        previewLoopBlendElapsed = -1f;
+                        previewLoopBlendDur = 0;
+                    }
+                }
                 if (playhead > maxTick) {
                     int span = Math.max(1, maxTick - DOC.returnTick);
                     playhead = DOC.returnTick + ((playhead - DOC.returnTick) % span);
+                    previewLoopStarted = true;
+                    if (DOC.hasLoopBlend()) {
+                        previewLoopBlendElapsed = 0f;
+                        previewLoopBlendDur = DOC.effectiveLoopBlendTicks();
+                    }
                 }
             }
             case HOLD_LAST -> {
@@ -753,9 +806,12 @@ public final class StudioAnimEditor {
 
         boolean dirty = DOC.isDirty();
         String idBadge = (dirty ? "* " : "") + DOC.fullId();
-        int idW = Math.min(136, font.width(idBadge) + 14);
+        int idW = Math.min(130, font.width(idBadge) + 14);
         bx = drawBtn(g, font, mx, my, bx, by, idW, 16, idBadge, "file:open",
-                Messages.get("studio.anim.tip.open"), openModal, dirty ? GOLD : ACCENT) + 3;
+                Messages.get("studio.anim.tip.open"), openModal, dirty ? GOLD : ACCENT) + 2;
+
+        bx = drawBtn(g, font, mx, my, bx, by, 16, 16, "✎", "file:rename",
+                tr("Переименовать анимацию", "Rename animation"), renameModal, GOLD) + 2;
 
         bx = drawBtn(g, font, mx, my, bx, by, font.width("+") + 10, 16, "+", "file:new",
                 Messages.get("studio.anim.tip.new"), newModal, GREEN) + 3;
@@ -810,12 +866,15 @@ public final class StudioAnimEditor {
                     Messages.get("studio.anim.tip.stop_world"), false, RED);
         }
 
-        String testLbl = Messages.get("studio.anim.test_world");
+        String testLbl = Messages.get("studio.anim.test_world") + " ▾";
         int testW = font.width(testLbl) + 8;
         if (rx - testW - 3 > bx) {
             rx -= (testW + 2);
+            testBtnX = rx;
+            testBtnY = by;
+            testBtnW = testW;
             drawBtn(g, font, mx, my, rx, by, testW, 16, testLbl, "act:test_world",
-                    Messages.get("studio.anim.tip.test_world"), false, GREEN);
+                    Messages.get("studio.anim.tip.test_world"), testMenuOpen, GREEN);
         }
     }
 
@@ -1011,7 +1070,7 @@ public final class StudioAnimEditor {
                                                          int vx, int vy, int vw, int vh) {
         g.flush();
         var win = mc.getWindow();
-        double guiScale = win.getGuiScale();
+        double guiScale = win.getGuiScale() * StudioScreen.activeScissorScale();
         int glX = Math.max(0, (int) Math.round(vx * guiScale));
         int glW = Math.max(1, (int) Math.round(vw * guiScale));
         int glH = Math.max(1, (int) Math.round(vh * guiScale));
@@ -1174,6 +1233,9 @@ public final class StudioAnimEditor {
             } else {
                 PlayerAnimBridge.beginViewportPreview(previewNextDoc, previewNextTick, firstPerson);
             }
+        } else if (previewLoopStarted && previewLoopBlendElapsed >= 0f && previewLoopBlendDur > 0) {
+            float w = Math.max(0f, Math.min(1f, previewLoopBlendElapsed / Math.max(1f, previewLoopBlendDur)));
+            PlayerAnimBridge.beginBlendedViewportPreview(DOC, DOC.endTick, DOC, playhead, w, firstPerson);
         } else {
             PlayerAnimBridge.beginViewportPreview(DOC, playhead, firstPerson);
         }
@@ -1189,6 +1251,13 @@ public final class StudioAnimEditor {
                 return a + (b - a) * w;
             }
             return previewNextDoc.eval(bone, ch, previewNextTick);
+        }
+        if (previewLoopStarted && previewLoopBlendElapsed >= 0f && previewLoopBlendDur > 0) {
+            float t = Math.max(0f, Math.min(1f, previewLoopBlendElapsed / Math.max(1f, previewLoopBlendDur)));
+            float w = t * t * t * (t * (t * 6f - 15f) + 10f);
+            float a = DOC.eval(bone, ch, DOC.endTick);
+            float b = DOC.eval(bone, ch, playhead);
+            return a + (b - a) * w;
         }
         return DOC.eval(bone, ch, playhead);
     }
@@ -1440,8 +1509,10 @@ public final class StudioAnimEditor {
             float angRad = (float) Math.toRadians(evalPert(targetBone, Channel.BEND_ANG, pertBone, pertCh, pertDelta));
             float halfLen = 6f / 16f;
             float bendDisp = (float) Math.sin(angRad * 0.5f) * halfLen;
-            float bx = (float) Math.sin(dirRad) * bendDisp;
-            float bz = -(float) Math.cos(dirRad) * bendDisp;
+            // Совпадает со знаком bendy-lib IBendable.applyBend (rotAxis = (cos(dir), 0, sin(dir))):
+            // для +ang вокруг rotAxis нижняя половина конечности (0, +halfLen, 0) смещается в (-sin(dir), +cos(dir)).
+            float bx = -(float) Math.sin(dirRad) * bendDisp;
+            float bz = (float) Math.cos(dirRad) * bendDisp;
             return project(m, bx, 10f / 16f, bz);
         }
         if (pertCh == Channel.ROT_Y) {
@@ -1764,7 +1835,7 @@ public final class StudioAnimEditor {
         int bodyTop = y + 18;
         int bodyBottom = y + h - 1;
         int bodyH = Math.max(20, bodyBottom - bodyTop);
-        int neededH = (selectedBone.bendable ? 338 : 298);
+        int neededH = (selectedBone.bendable ? 358 : 318);
         inspectorMaxScroll = Math.max(0, neededH - bodyH);
         inspectorScroll = Math.max(0, Math.min(inspectorScroll, inspectorMaxScroll));
 
@@ -1877,6 +1948,26 @@ public final class StudioAnimEditor {
             g.drawString(font, "⇥ T:" + DOC.endTick, fx + 2, cy + 3, GOLD, false);
         }
         cy += 17;
+
+        if (DOC.loopMode == LoopMode.LOOP) {
+            String lbLbl = tr("Плавн. цикла:", "Loop smooth:");
+            g.drawString(font, lbLbl, x + 5, cy + 3, GREEN, false);
+            int lbfX = x + 5 + font.width(lbLbl) + 4;
+            int lbfW = Math.max(24, Math.min(44, x + 5 + innerW - lbfX - 10));
+            loopBlendField.render(g, font, lbfX, cy, lbfW, 13, activeFieldIdx == FLD_LOOP_BLEND, "0", 0xFF0C1119,
+                    activeFieldIdx == FLD_LOOP_BLEND ? GOLD : (DOC.loopBlendTicks > 0 ? GREEN : EDGE), TEXT, MUTED);
+            if (cy + 13 > bodyTop && cy < bodyBottom) {
+                fieldBoxes.add(new FieldBox(FLD_LOOP_BLEND, lbfX, cy, lbfW, 13, loopBlendField, null, currentLayerTag));
+                if (hover(effMx, effMy, x + 5, cy, innerW, 13)) {
+                    hoverTip = tr("Плавность перехода цикла (тиков): сглаживает скачок при повторе анимации",
+                            "Loop transition smoothing (ticks): smoothly blends restart after first play");
+                    hoverTipX = mx + 8;
+                    hoverTipY = my - 4;
+                }
+            }
+            g.drawString(font, "t", lbfX + lbfW + 3, cy + 3, MUTED, false);
+            cy += 17;
+        }
 
         // Автопереход на другую анимацию (например intro -> idle)
         g.fill(x + 5, cy, x + 5 + innerW, cy + 1, EDGE);
@@ -2076,7 +2167,22 @@ public final class StudioAnimEditor {
             g.fill(rtx, tlRulerY, rtx + 1, y + h - 1, 0x884CC38A);
         }
         int etx = tickToX(DOC.endTick);
-        g.fill(etx, tlRulerY, etx + 1, y + h - 1, 0xAAF0B85B);
+        boolean endMarkerHot = dragKind == DragKind.DRAG_END_TICK
+                || (Math.abs(mx - etx) <= 5 && my >= tlRulerY && my <= tlRulerY + rulerH);
+        int endCol = endMarkerHot ? 0xFFFFE082 : 0xDDF0B85B;
+        g.fill(etx, tlRulerY, etx + (endMarkerHot ? 2 : 1), y + h - 1, endCol);
+        // Перетаскиваемый жёлтый ромб/флажок конца анимации на линейке
+        if (etx >= tlTrackX - 4 && etx <= x + w + 4) {
+            g.fill(etx - 4, tlRulerY, etx + 5, tlRulerY + 5, endCol);
+            g.fill(etx - 2, tlRulerY + 5, etx + 3, tlRulerY + 7, endCol);
+            g.fill(etx - 1, tlRulerY + 7, etx + 2, tlRulerY + 9, endCol);
+            if (endMarkerHot) {
+                hoverTip = tr("Конец анимации (End: " + DOC.endTick + ") — тяните мышкой",
+                        "Animation end (End: " + DOC.endTick + ") — drag with mouse");
+                hoverTipX = mx + 8;
+                hoverTipY = my - 4;
+            }
+        }
         g.disableScissor();
 
         int rowH = 13;
@@ -2257,6 +2363,74 @@ public final class StudioAnimEditor {
 
         String createLbl = Messages.get("studio.anim.create_btn");
         drawBtn(g, font, mx, my, mx0 + mw - 86, my0 + mh - 22, 76, 16, createLbl, "modal:create_confirm", null, true, GREEN);
+        g.pose().popPose();
+    }
+
+    private static void renderRenameModal(GuiGraphics g, Font font, int mx, int my) {
+        int mw = 244, mh = 106;
+        int mx0 = rootX + (rootW - mw) / 2;
+        int my0 = rootY + (rootH - mh) / 2;
+
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 415);
+        g.fill(rootX, rootY, rootX + rootW, rootY + rootH, 0x88000000);
+        g.fill(mx0, my0, mx0 + mw, my0 + mh, 0xF8131A26);
+        border(g, mx0, my0, mw, mh, GOLD);
+        g.fill(mx0 + 1, my0 + 1, mx0 + mw - 1, my0 + 19, BAR);
+        g.drawString(font, tr("Переименовать анимацию", "Rename Animation"), mx0 + 8, my0 + 6, GOLD, false);
+        drawBtn(g, font, mx, my, mx0 + mw - 19, my0 + 3, 16, 14, "x", "modal:close", null, false, RED);
+
+        g.drawString(font, tr("Простр.:", "Namespace:"), mx0 + 10, my0 + 28, MUTED, false);
+        renameNsField.render(g, font, mx0 + 80, my0 + 25, mw - 90, 15, activeFieldIdx == FLD_RENAME_NS, "scriptcraft",
+                0xFF0C1119, activeFieldIdx == FLD_RENAME_NS ? GOLD : EDGE, TEXT, MUTED);
+        fieldBoxes.add(new FieldBox(FLD_RENAME_NS, mx0 + 80, my0 + 25, mw - 90, 15, renameNsField, null, currentLayerTag));
+
+        g.drawString(font, Messages.get("studio.anim.name") + ":", mx0 + 10, my0 + 48, MUTED, false);
+        renameNameField.render(g, font, mx0 + 80, my0 + 45, mw - 90, 15, activeFieldIdx == FLD_RENAME_NAME, "my_emote",
+                0xFF0C1119, activeFieldIdx == FLD_RENAME_NAME ? GOLD : EDGE, TEXT, MUTED);
+        fieldBoxes.add(new FieldBox(FLD_RENAME_NAME, mx0 + 80, my0 + 45, mw - 90, 15, renameNameField, null, currentLayerTag));
+
+        String okLbl = tr("Переименовать", "Rename");
+        int okW = Math.max(82, font.width(okLbl) + 14);
+        drawBtn(g, font, mx, my, mx0 + mw - okW - 10, my0 + mh - 22, okW, 16, okLbl, "modal:rename_confirm", null, true, GOLD);
+        g.pose().popPose();
+    }
+
+    private static void renderTestMenuDropdown(GuiGraphics g, Font font, int mx, int my) {
+        String[][] opts = {
+                {"test:self:0", tr("Для себя (без рук 1P)", "Self only (no 1P arms)")},
+                {"test:self:1", tr("Для себя (с руками 1P)", "Self only (with 1P arms)")},
+                {"test:all:0", tr("Для всех игроков (без рук)", "For all players (no 1P arms)")},
+                {"test:all:1", tr("Для всех игроков (с руками)", "For all players (with 1P arms)")}
+        };
+        int dw = 178;
+        for (String[] o : opts) {
+            dw = Math.max(dw, font.width(o[1]) + 22);
+        }
+        int rowH = 16;
+        int dh = opts.length * rowH + 10;
+        int dx = Math.max(rootX + 4, Math.min(testBtnX + testBtnW - dw, rootX + rootW - dw - 4));
+        int dy = Math.min(rootY + rootH - dh - 4, testBtnY + 18);
+
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 425);
+        g.fill(dx - 2, dy - 2, dx + dw + 2, dy + dh + 2, 0x77000000);
+        g.fill(dx, dy, dx + dw, dy + dh, 0xF8111722);
+        border(g, dx, dy, dw, dh, GREEN);
+        for (int i = 0; i < opts.length; i++) {
+            int ry = dy + 4 + i * rowH + (i >= 2 ? 3 : 0);
+            if (i == 2) {
+                g.fill(dx + 6, ry - 2, dx + dw - 6, ry - 1, EDGE);
+            }
+            boolean hot = hover(mx, my, dx + 2, ry, dw - 4, rowH);
+            if (hot) {
+                g.fill(dx + 2, ry, dx + dw - 2, ry + rowH, ROW_HOT);
+                g.fill(dx + 2, ry + 2, dx + 4, ry + rowH - 2, i >= 2 ? GOLD : GREEN);
+            }
+            int col = hot ? 0xFFFFFFFF : (i >= 2 ? GOLD : TEXT);
+            g.drawString(font, opts[i][1], dx + 8, ry + 4, col, false);
+            btns.add(new BtnHit(dx + 2, ry, dw - 4, rowH, opts[i][0], null, currentLayerTag));
+        }
         g.pose().popPose();
     }
 
@@ -2457,7 +2631,7 @@ public final class StudioAnimEditor {
         commitActiveField();
         activeFieldIdx = -1;
 
-        boolean popupActive = openModal || newModal || easeDropdown || modeDropdown || nextAnimDropdown || helpPopup;
+        boolean popupActive = hasPopupOpen();
         if (popupActive) {
             if (openModal && openModalSb.mouseClicked(mx, my, button, openModalScroll, v -> openModalScroll = v)) return true;
             if (easeDropdown && easeModalSb.mouseClicked(mx, my, button, easeModalScroll, v -> easeModalScroll = v)) return true;
@@ -2477,7 +2651,7 @@ public final class StudioAnimEditor {
                     return true;
                 }
             }
-            openModal = newModal = easeDropdown = modeDropdown = nextAnimDropdown = helpPopup = false;
+            closeAllPopups();
             return true;
         }
 
@@ -2633,6 +2807,15 @@ public final class StudioAnimEditor {
     private static boolean dispatchTimelineArea(int mx, int my, int button) {
         if (tlTrackW <= 0 || tlTrackH <= 0) return false;
         if (hover(mx, my, tlTrackX, tlRulerY, tlTrackW, 14)) {
+            int etx = tickToX(DOC.endTick);
+            if (button == 0 && Math.abs(mx - etx) <= 6) {
+                playing = false;
+                clearTransitionPreview();
+                DOC.pushUndo();
+                dragEndTickFadeSpan = Math.max(1, DOC.stopTick - DOC.endTick);
+                dragKind = DragKind.DRAG_END_TICK;
+                return true;
+            }
             playing = false;
             clearTransitionPreview();
             playhead = Math.max(0f, (mx - tlTrackX + timelineScrollX) / pxPerTick);
@@ -2884,6 +3067,21 @@ public final class StudioAnimEditor {
                 syncInspectorFromDoc(false);
                 return true;
             }
+            case DRAG_END_TICK -> {
+                int nextEnd = Math.max(1, Math.min(2400, xToTick(mx)));
+                if (nextEnd != DOC.endTick) {
+                    DOC.endTick = nextEnd;
+                    DOC.stopTick = DOC.endTick + Math.max(1, dragEndTickFadeSpan);
+                    if (DOC.loopMode == LoopMode.HOLD_LAST) {
+                        DOC.returnTick = DOC.endTick;
+                    } else if (DOC.returnTick >= DOC.endTick) {
+                        DOC.returnTick = Math.max(0, DOC.endTick - 1);
+                    }
+                    DOC.touch();
+                    syncInspectorFromDoc(true);
+                }
+                return true;
+            }
             case MARQUEE_SELECT -> {
                 updateMarqueeSelection();
                 return true;
@@ -3026,6 +3224,8 @@ public final class StudioAnimEditor {
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_TAB) {
                 if (newModal && key != GLFW.GLFW_KEY_TAB) {
                     confirmCreateNew();
+                } else if (renameModal && key != GLFW.GLFW_KEY_TAB) {
+                    confirmRename();
                 } else {
                     commitActiveField();
                     activeFieldIdx = -1;
@@ -3041,8 +3241,8 @@ public final class StudioAnimEditor {
         }
 
         if (key == GLFW.GLFW_KEY_ESCAPE) {
-            if (openModal || newModal || easeDropdown || modeDropdown || nextAnimDropdown || helpPopup) {
-                openModal = newModal = easeDropdown = modeDropdown = nextAnimDropdown = helpPopup = false;
+            if (hasPopupOpen()) {
+                closeAllPopups();
                 return true;
             }
             if (axisLock >= 0) {
@@ -3302,24 +3502,49 @@ public final class StudioAnimEditor {
             return;
         }
 
+        if (id.startsWith("test:")) {
+            String[] p = id.split(":");
+            boolean forAll = p.length > 1 && "all".equals(p[1]);
+            boolean withArms = p.length > 2 && "1".equals(p[2]);
+            testMenuOpen = false;
+            runWorldTest(forAll, withArms);
+            return;
+        }
+
         switch (id) {
             case "file:open" -> {
-                openModal = !openModal;
-                newModal = easeDropdown = modeDropdown = nextAnimDropdown = helpPopup = false;
+                boolean next = !openModal;
+                closeAllPopups();
+                openModal = next;
                 if (openModal) requestServerFiles();
             }
+            case "file:rename" -> {
+                boolean next = !renameModal;
+                closeAllPopups();
+                renameModal = next;
+                if (renameModal) {
+                    renameNsField.setValue(DOC.namespace);
+                    renameNameField.setValue(DOC.fileName);
+                    activeFieldIdx = FLD_RENAME_NAME;
+                    renameNameField.selectAll();
+                }
+            }
             case "file:new" -> {
-                newModal = !newModal;
-                openModal = easeDropdown = modeDropdown = nextAnimDropdown = helpPopup = false;
-                newNsField.setValue(DOC.namespace);
-                newNameField.setValue("new_anim");
-                activeFieldIdx = FLD_NEW_NAME;
-                newNameField.selectAll();
+                boolean next = !newModal;
+                closeAllPopups();
+                newModal = next;
+                if (newModal) {
+                    newNsField.setValue(DOC.namespace);
+                    newNameField.setValue("new_anim");
+                    activeFieldIdx = FLD_NEW_NAME;
+                    newNameField.selectAll();
+                }
             }
             case "file:save" -> saveCurrentToServer();
-            case "modal:close" -> openModal = newModal = easeDropdown = modeDropdown = nextAnimDropdown = helpPopup = false;
+            case "modal:close" -> closeAllPopups();
             case "modal:refresh" -> requestServerFiles();
             case "modal:create_confirm" -> confirmCreateNew();
+            case "modal:rename_confirm" -> confirmRename();
             case "tool:rot" -> toolMode = ToolMode.ROTATE;
             case "tool:pos" -> toolMode = ToolMode.MOVE;
             case "tool:scale" -> toolMode = ToolMode.SCALE;
@@ -3332,20 +3557,24 @@ public final class StudioAnimEditor {
             case "vp:1p" -> firstPersonPreview = !firstPersonPreview;
             case "vp:reset_cam" -> resetCamera();
             case "ui:help" -> {
-                helpPopup = !helpPopup;
-                openModal = newModal = easeDropdown = modeDropdown = nextAnimDropdown = false;
+                boolean next = !helpPopup;
+                closeAllPopups();
+                helpPopup = next;
             }
             case "ease:open" -> {
-                easeDropdown = !easeDropdown;
-                openModal = newModal = modeDropdown = nextAnimDropdown = helpPopup = false;
+                boolean next = !easeDropdown;
+                closeAllPopups();
+                easeDropdown = next;
             }
             case "mode:open" -> {
-                modeDropdown = !modeDropdown;
-                openModal = newModal = easeDropdown = nextAnimDropdown = helpPopup = false;
+                boolean next = !modeDropdown;
+                closeAllPopups();
+                modeDropdown = next;
             }
             case "next:open" -> {
-                nextAnimDropdown = !nextAnimDropdown;
-                openModal = newModal = easeDropdown = modeDropdown = helpPopup = false;
+                boolean next = !nextAnimDropdown;
+                closeAllPopups();
+                nextAnimDropdown = next;
                 if (nextAnimDropdown) requestServerFiles();
             }
             case "anim:loop" -> {
@@ -3403,16 +3632,16 @@ public final class StudioAnimEditor {
             case "tl:zoom_out" -> pxPerTick = Math.max(2.5f, pxPerTick - 2f);
             case "tl:del_sel" -> deleteSelectedKeys();
             case "act:test_world" -> {
-                if (ModList.get().isLoaded("playeranimator")) {
-                    PlayerAnimBridge.playInMemoryOnLocalPlayer(DOC, true, playbackSpeed);
-                    ClientToasts.push(Messages.toast("studio.anim.playing_world", DOC.fullId()));
-                } else {
-                    ClientToasts.push(Messages.toast("studio.anim.need_pa"));
-                }
+                boolean next = !testMenuOpen;
+                closeAllPopups();
+                testMenuOpen = next;
             }
             case "act:stop_world" -> {
                 if (ModList.get().isLoaded("playeranimator")) {
                     PlayerAnimBridge.stopOnLocalPlayer();
+                    if (Minecraft.getInstance().getConnection() != null) {
+                        ModNetwork.sendToServer(new StudioExplorerPacket.Action(StudioExplorerPacket.Kind.LIST, "$anim_stop_all", ""));
+                    }
                     ClientToasts.push(Messages.toast("studio.anim.stopped_world"));
                 } else {
                     ClientToasts.push(Messages.toast("studio.anim.need_pa"));
@@ -3442,6 +3671,7 @@ public final class StudioAnimEditor {
         DOC.loopMode = LoopMode.ONCE;
         DOC.looped = false;
         DOC.returnTick = 0;
+        DOC.loopBlendTicks = 0;
         DOC.easingBefore = true;
         DOC.nextAnimation = "";
         DOC.transitionTicks = 6;
@@ -3454,6 +3684,72 @@ public final class StudioAnimEditor {
         newModal = false;
         activeFieldIdx = -1;
         syncInspectorFromDoc(true);
+    }
+
+    private static void confirmRename() {
+        String ns = renameNsField.value().strip().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.-]", "");
+        String nm = renameNameField.value().strip().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_./-]", "");
+        if (ns.isEmpty()) ns = "scriptcraft";
+        if (nm.endsWith(".json")) nm = nm.substring(0, nm.length() - 5);
+        if (nm.isEmpty()) nm = DOC.fileName;
+
+        String oldRel = DOC.serverRelPath();
+        boolean changed = !ns.equals(DOC.namespace) || !nm.equals(DOC.fileName);
+        DOC.pushUndo();
+        DOC.namespace = ns;
+        DOC.fileName = nm;
+        DOC.displayName = nm;
+        DOC.touch();
+        String newRel = DOC.serverRelPath();
+
+        if (ModList.get().isLoaded("playeranimator")) {
+            PlayerAnimBridge.invalidateCache();
+            PlayerAnimBridge.cacheDoc(DOC);
+        }
+        if (Minecraft.getInstance().getConnection() != null) {
+            boolean existedOnServer = false;
+            for (StudioExplorerPacket.Entry e : serverAnimFiles) {
+                if (oldRel.equalsIgnoreCase(e.name())) {
+                    existedOnServer = true;
+                    break;
+                }
+            }
+            if (changed && existedOnServer) {
+                ModNetwork.sendToServer(new StudioExplorerPacket.Action(StudioExplorerPacket.Kind.RENAME, oldRel, newRel));
+            }
+            String json = StudioAnimModel.serialize(DOC);
+            byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+            StudioExplorerPacket.sendWriteFileToServer(newRel, "$anim_save", bytes);
+            DOC.markSaved();
+            requestServerFiles();
+        }
+        renameModal = false;
+        activeFieldIdx = -1;
+        syncInspectorFromDoc(true);
+        ClientToasts.push(tr("§aАнимация переименована: §f" + DOC.fullId(), "§aAnimation renamed: §f" + DOC.fullId()));
+    }
+
+    private static void runWorldTest(boolean forAll, boolean withArms) {
+        if (!ModList.get().isLoaded("playeranimator")) {
+            ClientToasts.push(Messages.toast("studio.anim.need_pa"));
+            return;
+        }
+        commitActiveField();
+        PlayerAnimBridge.playInMemoryOnLocalPlayer(DOC, withArms, playbackSpeed);
+        if (forAll && Minecraft.getInstance().getConnection() != null) {
+            int viewMode = withArms ? com.scriptcraft.network.PlayerAnimPacket.VIEW_ALL
+                    : com.scriptcraft.network.PlayerAnimPacket.VIEW_THIRD_PERSON;
+            String json = StudioAnimModel.serialize(DOC);
+            byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+            String extra = "$anim_test:" + viewMode + ":" + String.format(Locale.ROOT, "%.2f", playbackSpeed);
+            StudioExplorerPacket.sendWriteFileToServer(DOC.serverRelPath(), extra, bytes);
+            DOC.markSaved();
+            ClientToasts.push(tr("§aТест для всех (" + (withArms ? "с руками" : "без рук") + "): §f" + DOC.fullId(),
+                    "§aPlaying for all (" + (withArms ? "with 1P arms" : "no 1P arms") + "): §f" + DOC.fullId()));
+        } else {
+            ClientToasts.push(tr("§aТест для себя (" + (withArms ? "с руками" : "без рук") + "): §f" + DOC.fullId(),
+                    "§aPlaying for self (" + (withArms ? "with 1P arms" : "no 1P arms") + "): §f" + DOC.fullId()));
+        }
     }
 
     private static void insertSnippetIntoScript() {
@@ -3668,6 +3964,13 @@ public final class StudioAnimEditor {
                 DOC.returnTick = Math.min(DOC.endTick, v);
                 DOC.touch();
             }
+        } else if (activeFieldIdx == FLD_LOOP_BLEND) {
+            Integer v = parseIntSafe(loopBlendField.value());
+            if (v != null && v >= 0) {
+                DOC.pushUndo();
+                DOC.loopBlendTicks = Math.min(100, v);
+                DOC.touch();
+            }
         } else if (activeFieldIdx == FLD_TRANS) {
             Integer v = parseIntSafe(transitionTicksField.value());
             if (v != null && v >= 0) {
@@ -3697,6 +4000,7 @@ public final class StudioAnimEditor {
         if (activeFieldIdx != FLD_END) endTickField.setValue(Integer.toString(DOC.endTick));
         if (activeFieldIdx != FLD_FADE) fadeField.setValue(Integer.toString(DOC.beginTick));
         if (activeFieldIdx != FLD_RET) returnTickField.setValue(Integer.toString(DOC.returnTick));
+        if (activeFieldIdx != FLD_LOOP_BLEND) loopBlendField.setValue(Integer.toString(DOC.loopBlendTicks));
         if (activeFieldIdx != FLD_TRANS) transitionTicksField.setValue(Integer.toString(DOC.transitionTicks));
     }
 

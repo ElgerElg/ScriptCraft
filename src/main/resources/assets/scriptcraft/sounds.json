@@ -1,0 +1,37 @@
+{
+  "studio.key_type": {
+    "sounds": [
+      "scriptcraft:keyboard_ux/keyboard_ux1",
+      "scriptcraft:keyboard_ux/keyboard_ux2",
+      "scriptcraft:keyboard_ux/keyboard_ux3",
+      "scriptcraft:keyboard_ux/keyboard_ux4",
+      "scriptcraft:keyboard_ux/keyboard_ux5",
+      "scriptcraft:keyboard_ux/keyboard_ux6",
+      "scriptcraft:keyboard_ux/keyboard_ux7",
+      "scriptcraft:keyboard_ux/keyboard_ux8",
+      "scriptcraft:keyboard_ux/keyboard_ux9",
+      "scriptcraft:keyboard_ux/keyboard_ux10",
+      "scriptcraft:keyboard_ux/keyboard_ux11",
+      "scriptcraft:keyboard_ux/keyboard_ux12",
+      "scriptcraft:keyboard_ux/keyboard_ux13",
+      "scriptcraft:keyboard_ux/keyboard_ux14",
+      "scriptcraft:keyboard_ux/keyboard_ux15",
+      "scriptcraft:keyboard_ux/keyboard_ux16"
+    ]
+  },
+  "studio.key_space": {
+    "sounds": [
+      "scriptcraft:keyboard_ux/keyboard_ux_space"
+    ]
+  },
+  "studio.key_enter": {
+    "sounds": [
+      "scriptcraft:keyboard_ux/keyboard_ux_enter"
+    ]
+  },
+  "studio.key_back": {
+    "sounds": [
+      "scriptcraft:keyboard_ux/keyboard_ux_back"
+    ]
+  }
+}

@@ -314,6 +314,31 @@ public final class ScriptParser {
                 parseKeyed(headerLine, ScriptEvent.GUI_CHANGE, guiChangeFilter(headerLine, rawRest), body);
                 return;
             }
+            if (rest.equals("gui drag start") || rest.startsWith("gui drag start ")
+                    || rest.equals("screen drag start") || rest.startsWith("screen drag start ")
+                    || rest.equals("drag start") || rest.startsWith("drag start ")
+                    || rest.equals("start drag") || rest.startsWith("start drag ")
+                    || rest.equals("gui start drag") || rest.startsWith("gui start drag ")) {
+                parseKeyed(headerLine, ScriptEvent.GUI_DRAG_START, guiDragFilter(rawRest), body);
+                return;
+            }
+            if (rest.equals("gui drag end") || rest.startsWith("gui drag end ")
+                    || rest.equals("screen drag end") || rest.startsWith("screen drag end ")
+                    || rest.equals("drag end") || rest.startsWith("drag end ")
+                    || rest.equals("gui drop") || rest.startsWith("gui drop ")
+                    || rest.equals("screen drop") || rest.startsWith("screen drop ")
+                    || rest.equals("drop gui") || rest.startsWith("drop gui ")) {
+                parseKeyed(headerLine, ScriptEvent.GUI_DRAG_END, guiDragFilter(rawRest), body);
+                return;
+            }
+            if (rest.equals("gui drag") || rest.startsWith("gui drag ")
+                    || rest.equals("screen drag") || rest.startsWith("screen drag ")
+                    || rest.equals("gui dragging") || rest.startsWith("gui dragging ")
+                    || rest.equals("screen dragging") || rest.startsWith("screen dragging ")
+                    || rest.equals("drag") || rest.startsWith("drag ")) {
+                parseKeyed(headerLine, ScriptEvent.GUI_DRAG, guiDragFilter(rawRest), body);
+                return;
+            }
             if (rest.startsWith("open ")) {
                 parseKeyed(headerLine, ScriptEvent.OPEN, menuFilter(headerLine, rest.substring(5).strip()), body);
                 return;
@@ -5496,6 +5521,9 @@ public final class ScriptParser {
         String listEase = "";
         Boolean listClickable = null;
         String listClickSound = "";
+        String listGroup = "";
+        boolean listDraggable = false;
+        boolean listDragHandle = false;
         Anchor anchor = Anchor.CENTER;
         while (idx < t.size()) {
             String opt = word(t, idx);
@@ -5833,7 +5861,36 @@ public final class ScriptParser {
                     listClickSound = t.get(idx + 1).value().strip();
                     idx += 2;
                 }
-                default -> throw new ParseException("у list нет параметра '" + opt + "' (from, vertical, horizontal, select, header, row_height, spacing, scale, align, valign, wrap, font, design, disabled, active, empty_text, columns, background, border, at, size, anchor, layer, color, id, hidden, tooltip, hover_sound, on_hover, list_anim, text_anim, no scrollbar, clickable, no_click, click_sound)");
+                case "group", "grp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: group \"<имя>\"");
+                    listGroup = t.get(idx + 1).value().strip();
+                    idx += 2;
+                }
+                case "draggable", "drag" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false")
+                            || word(t, idx + 1).equals("yes") || word(t, idx + 1).equals("no"))) {
+                        String v = word(t, idx + 1);
+                        listDraggable = v.equals("true") || v.equals("yes");
+                        idx += 2;
+                    } else {
+                        listDraggable = true;
+                        idx++;
+                    }
+                }
+                case "drag_handle", "drag-handle", "handle" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                        listDragHandle = word(t, idx + 1).equals("true");
+                        if (listDragHandle) listDraggable = true;
+                        idx += 2;
+                    } else {
+                        listDragHandle = true;
+                        listDraggable = true;
+                        idx++;
+                    }
+                }
+                default -> throw new ParseException("у list нет параметра '" + opt + "' (from, vertical, horizontal, select, header, row_height, spacing, scale, align, valign, wrap, font, design, disabled, active, empty_text, columns, background, border, at, size, anchor, layer, color, id, hidden, tooltip, hover_sound, on_hover, list_anim, text_anim, no scrollbar, clickable, no_click, click_sound, group, draggable, drag_handle)");
             }
         }
         Layout layout = new Layout(x, y, w, h, anchor, color, layer);
@@ -5850,6 +5907,18 @@ public final class ScriptParser {
         if (!listClickSound.isEmpty()) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
             listTagSb.append("cs=").append(listClickSound.replace(';', '_'));
+        }
+        if (!listGroup.isEmpty()) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("grp=").append(listGroup.replace(';', '_'));
+        }
+        if (listDraggable) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("drg=1");
+        }
+        if (listDragHandle) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("dh=1");
         }
         if ("nanovg".equals(listDesign)) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
@@ -6721,7 +6790,8 @@ public final class ScriptParser {
             "text_loop", "text-loop", "tloop",
             "fullscreen", "fill_screen", "fill-screen",
             "clickable", "interactive", "no_click", "no-click", "non_clickable", "non-clickable", "unclickable",
-            "click_sound", "click-sound", "csound"
+            "click_sound", "click-sound", "csound",
+            "group", "grp", "draggable", "drag", "drag_handle", "drag-handle", "handle"
     );
 
     private static final Map<String, Set<String>> ELEMENT_OPTIONS = Map.ofEntries(
@@ -6898,6 +6968,9 @@ public final class ScriptParser {
         boolean shadow = false, frame = true, keepOpen = false, hidden = false, disabled = false;
         Boolean elClickable = null;
         String elClickSound = "";
+        String elGroup = "";
+        boolean elDraggable = false;
+        boolean elDragHandle = false;
         String hotkey = "";
         String tooltip = "";
         // У кнопки клик без run всё равно закрывает экран. У текста, картинки и слота клика нет, пока не написать run или close.
@@ -7123,6 +7196,35 @@ public final class ScriptParser {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: click_sound \"<звук>|none\"");
                     elClickSound = t.get(idx + 1).value().strip();
                     idx += 2;
+                }
+                case "group", "grp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: group \"<имя>\"");
+                    elGroup = t.get(idx + 1).value().strip();
+                    idx += 2;
+                }
+                case "draggable", "drag" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false")
+                            || word(t, idx + 1).equals("yes") || word(t, idx + 1).equals("no"))) {
+                        String v = word(t, idx + 1);
+                        elDraggable = v.equals("true") || v.equals("yes");
+                        idx += 2;
+                    } else {
+                        elDraggable = true;
+                        idx++;
+                    }
+                }
+                case "drag_handle", "drag-handle", "handle" -> {
+                    if (idx + 1 < t.size() && !t.get(idx + 1).quoted()
+                            && (word(t, idx + 1).equals("true") || word(t, idx + 1).equals("false"))) {
+                        elDragHandle = word(t, idx + 1).equals("true");
+                        if (elDragHandle) elDraggable = true;
+                        idx += 2;
+                    } else {
+                        elDragHandle = true;
+                        elDraggable = true;
+                        idx++;
+                    }
                 }
                 case "tooltip", "hover" -> {
                     tooltip = quoted(t, idx + 1);
@@ -8060,6 +8162,18 @@ public final class ScriptParser {
         if (!elClickSound.isEmpty()) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("cs=").append(elClickSound.replace(';', '_'));
+        }
+        if (!elGroup.isEmpty()) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("grp=").append(elGroup.replace(';', '_'));
+        }
+        if (elDraggable) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("drg=1");
+        }
+        if (elDragHandle) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("dh=1");
         }
         if (!elFont.isEmpty() && !"default".equalsIgnoreCase(elFont)) {
             if (!extraTags.isEmpty()) extraTags.append(';');
@@ -9178,125 +9292,6 @@ public final class ScriptParser {
                 continue;
             }
             if (w.equals("named") || w.equals("name")) {
-                customName = quoted(t, idx + 1);
-                idx += 2;
-                continue;
-            }
-            if (w.equals("with")) {
-                idx++;
-                w = word(t, idx);
-            }
-            switch (w) {
-                case "name", "named" -> {
-                    customName = quoted(t, idx + 1);
-                    idx += 2;
-                }
-                case "health", "hp" -> {
-                    ExprParser.Parsed hp = ExprParser.parse(t, idx + 1);
-                    health = hp.expression();
-                    idx = hp.end();
-                }
-                case "nbt" -> {
-                    if (idx + 1 >= t.size()) {
-                        throw new ParseException("нужно: with nbt \"{...}\"");
-                    }
-                    snbt = t.get(idx + 1).value();
-                    idx += 2;
-                }
-                case "weapon", "hand", "mainhand" -> {
-                    if (idx + 1 >= t.size()) throw new ParseException("укажите предмет для weapon");
-                    equip.put(net.minecraft.world.entity.EquipmentSlot.MAINHAND, t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "offhand" -> {
-                    if (idx + 1 >= t.size()) throw new ParseException("укажите предмет для offhand");
-                    equip.put(net.minecraft.world.entity.EquipmentSlot.OFFHAND, t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "helmet", "head" -> {
-                    if (idx + 1 >= t.size()) throw new ParseException("укажите предмет для helmet");
-                    equip.put(net.minecraft.world.entity.EquipmentSlot.HEAD, t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "chestplate", "chest" -> {
-                    if (idx + 1 >= t.size()) throw new ParseException("укажите предмет для chestplate");
-                    equip.put(net.minecraft.world.entity.EquipmentSlot.CHEST, t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "leggings", "legs" -> {
-                    if (idx + 1 >= t.size()) throw new ParseException("укажите предмет для leggings");
-                    equip.put(net.minecraft.world.entity.EquipmentSlot.LEGS, t.get(idx + 1).value());
-                    idx += 2;
-                }
-                case "boots", "feet" -> {
-                    if (idx + 1 >= t.size()) throw new ParseException("укажите предмет для boots");
-                    equip.put(net.minecraft.world.entity.EquipmentSlot.FEET, t.get(idx + 1).value());
-                    idx += 2;
-                }
-                default -> throw new ParseException("неизвестный параметр spawn entity: '" + t.get(idx).value()
-                        + "' (named, with health, with nbt, with weapon/helmet/chestplate/leggings/boots)");
-            }
-        }
-        return new com.scriptcraft.script.runtime.Effects.SpawnEntity(
-                entityId, target, place, x, y, z, customName, health, snbt, equip.isEmpty() ? null : equip,
-                facingCard[0], facingEnt[0], facingPlc[0]);
-    }
-
-    private static boolean looksNumericOrVar(Token tok) {
-        if (tok.quoted()) return false;
-        String v = tok.value();
-        if (v.startsWith("{") && v.endsWith("}")) return true;
-        String low = com.scriptcraft.script.runtime.ExecutionContext.normalizeLoopKey(
-                (v.length() > 2 && v.startsWith("%") && v.endsWith("%")) ? v.substring(1, v.length() - 1) : v);
-        if (low.matches("loop-(?:x|y|z|number|slot)(?:-[1-9]\\d*)?")) return true;
-        try {
-            Double.parseDouble(v);
-            return true;
-        } catch (NumberFormatException e) {
-            return false;
-        }
-    }
-
-    /** set/remove nbt "путь" of <сущность|игрок|targeted block [of цель]|loop-block|event-block|block at ...> */
-    private Action parseNbt(List<Token> t, boolean set) throws ParseException {
-        int idx = 2;
-        if (idx >= t.size()) {
-            throw new ParseException("nbt path is missing", "не указан путь nbt");
-        }
-        String path = t.get(idx).value();
-        idx++;
-        if (!word(t, idx).equals("of")) {
-            throw new ParseException("need: nbt \"path\" of <target>", "нужно: nbt \"путь\" of <цель>");
-        }
-        idx++;
-
-        String kind = "entity";
-        EntityTarget entityTarget = null;
-        Target blockViewer = null;
-        Expression blockLoc = null;
-        String tw = word(t, idx);
-        String tNorm = com.scriptcraft.script.runtime.ExecutionContext.normalizeLoopKey(
-                (tw.length() > 2 && tw.startsWith("%") && tw.endsWith("%")) ? tw.substring(1, tw.length() - 1) : tw);
-        if (tw.equals("targeted") && word(t, idx + 1).equals("block")) {
-            kind = "block";
-            idx += 2;
-            if (word(t, idx).equals("of")) {
-                TargetParser.Parsed bv = TargetParser.parse(t, idx + 1);
-                if (bv == null) {
-                    throw new ParseException("need: targeted block of <player>", "нужно: targeted block of <игрок>");
-                }
-                blockViewer = bv.target();
-                idx = bv.end();
-            }
-        } else if (tNorm.equals("loop-block") || tNorm.equals("loop-location")) {
-            kind = "block";
-            blockLoc = new Expression.Look("loc-loop-block");
-            idx++;
-        } else if (tNorm.matches("loop-(?:block|location)-[1-9]\\d*")) {
-            kind = "block";
-            blockLoc = new Expression.EventValue("loop-location-" + tNorm.substring(tNorm.lastIndexOf('-') + 1));
-            idx++;
-        } else if (tw.equals("event-block") || tw.equals("event_block") || tw.equals("clicked-block")) {
             kind = "block";
             blockLoc = new Expression.Look("loc-event-block");
             idx++;
@@ -12372,6 +12367,39 @@ public final class ScriptParser {
         String tail = s.substring(pLen).strip();
         if (tail.toLowerCase(Locale.ROOT).startsWith("of ") || tail.toLowerCase(Locale.ROOT).startsWith("on ")) {
             tail = tail.substring(3).strip();
+        }
+        if ((tail.startsWith("\"") && tail.endsWith("\"") && tail.length() >= 2)
+                || (tail.startsWith("'") && tail.endsWith("'") && tail.length() >= 2)) {
+            tail = tail.substring(1, tail.length() - 1).strip();
+        }
+        return tail.isEmpty() ? "*" : tail;
+    }
+
+    private String guiDragFilter(String rawRest) {
+        String s = rawRest.strip();
+        String low = s.toLowerCase(Locale.ROOT);
+        String[] prefixes = {
+                "screen drag start", "gui drag start", "gui start drag", "screen drag end", "gui drag end",
+                "screen dragging", "gui dragging", "screen drag", "gui drag", "screen drop", "gui drop",
+                "drag start", "start drag", "drag end", "drop gui", "drag"
+        };
+        int pLen = 0;
+        for (String p : prefixes) {
+            if (low.equals(p) || low.startsWith(p + " ")) {
+                pLen = p.length();
+                break;
+            }
+        }
+        String tail = s.substring(pLen).strip();
+        String tl = tail.toLowerCase(Locale.ROOT);
+        if (tl.startsWith("of ") || tl.startsWith("on ")) {
+            tail = tail.substring(3).strip();
+            tl = tail.toLowerCase(Locale.ROOT);
+        }
+        if (tl.startsWith("group ")) {
+            tail = tail.substring(6).strip();
+        } else if (tl.startsWith("element ")) {
+            tail = tail.substring(8).strip();
         }
         if ((tail.startsWith("\"") && tail.endsWith("\"") && tail.length() >= 2)
                 || (tail.startsWith("'") && tail.endsWith("'") && tail.length() >= 2)) {

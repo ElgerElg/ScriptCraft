@@ -40,6 +40,7 @@ public record BarValue(String value, int end, boolean expression) {
             "text_loop", "text-loop", "tloop", "fullscreen", "fill_screen", "fill-screen",
             "clickable", "interactive", "no_click", "no-click", "non_clickable", "non-clickable", "unclickable",
             "click_sound", "click-sound", "csound",
+            "group", "grp", "draggable", "drag", "drag_handle", "drag-handle", "handle",
             "hover_sound", "hover-sound", "hsound", "hover_volume", "hover-volume", "hvol",
             "hover_pitch", "hover-pitch", "hpitch", "on_hover", "on-hover", "hover_run", "hover-run"
     );

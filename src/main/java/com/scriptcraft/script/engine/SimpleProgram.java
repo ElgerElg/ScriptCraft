@@ -177,6 +177,27 @@ public final class SimpleProgram implements ScriptProgram {
                 String elem = ctx.placeholder("element");
                 yield handlerFilter.equals("*") || handlerFilter.equals("any") || handlerFilter.equalsIgnoreCase(elem);
             }
+            case GUI_DRAG_START, GUI_DRAG, GUI_DRAG_END -> {
+                if (handlerFilter.equals("*") || handlerFilter.equals("any")) {
+                    yield true;
+                }
+                String grp = ctx.placeholder("group");
+                String el = ctx.placeholder("element");
+                String scr = ctx.placeholder("screen");
+                int at = handlerFilter.indexOf('@');
+                if (at >= 0) {
+                    String wantScr = handlerFilter.substring(0, at).strip();
+                    String wantTarget = handlerFilter.substring(at + 1).strip();
+                    boolean scrOk = wantScr.isEmpty() || wantScr.equals("*") || wantScr.equalsIgnoreCase(scr);
+                    boolean tOk = wantTarget.isEmpty() || wantTarget.equals("*")
+                            || (!grp.isEmpty() && wantTarget.equalsIgnoreCase(grp))
+                            || (!el.isEmpty() && wantTarget.equalsIgnoreCase(el));
+                    yield scrOk && tOk;
+                }
+                yield (!grp.isEmpty() && handlerFilter.equalsIgnoreCase(grp))
+                        || (!el.isEmpty() && handlerFilter.equalsIgnoreCase(el))
+                        || handlerFilter.equalsIgnoreCase(scr);
+            }
             case NPC_CLICK, NPC_ATTACK -> {
                 String npc = ctx.placeholder("npc");
                 yield handlerFilter.equals("*") || handlerFilter.equals("any") || handlerFilter.equalsIgnoreCase(npc);

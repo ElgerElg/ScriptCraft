@@ -86,6 +86,18 @@ public final class ClientUiSettings {
     private static boolean autoReloadOnSave = true;
     /** Показывать предупреждения и подсказки жёлтого линтера в Studio (по умолчанию включён). */
     private static boolean yellowLinter = true;
+    /** Звуки нажатия клавиш keyboard_ux при наборе текста в Studio (по умолчанию включены). */
+    private static boolean keyboardSounds = true;
+    /** Глобальный масштаб интерфейса Studio (0.20..2.00, по умолчанию 1.00 = 100%). */
+    private static float studioScale = 1.0f;
+    /** Идентификатор клиентской темы Studio (midnight, emerald, cyber, crimson, amber, arctic, forest, custom). */
+    private static String studioTheme = "midnight";
+    private static int customThemeBg = 0x10151E;
+    private static int customThemeSurface = 0x161D29;
+    private static int customThemeBar = 0x18202D;
+    private static int customThemeAccent = 0x58A6FF;
+    private static int customThemeGold = 0xF0B85B;
+    private static int customThemeText = 0xE8EDF5;
     /** Выбранный цвет курсора/рамки редактора для совместной работы (0 = авто по нику). */
     private static int editorColor = 0;
     /** Развёрнута ли нижняя панель закладок проводника. */
@@ -283,6 +295,84 @@ public final class ClientUiSettings {
     public static void setYellowLinter(boolean value) {
         load();
         yellowLinter = value;
+        save();
+    }
+
+    public static boolean keyboardSounds() {
+        load();
+        return keyboardSounds;
+    }
+
+    public static void setKeyboardSounds(boolean value) {
+        load();
+        keyboardSounds = value;
+        save();
+    }
+
+    public static float studioScale() {
+        load();
+        return studioScale;
+    }
+
+    public static void setStudioScale(float value) {
+        load();
+        studioScale = clamp(Math.round(value * 100f) / 100f, 0.20f, 2.00f);
+        save();
+    }
+
+    public static String studioTheme() {
+        load();
+        return studioTheme;
+    }
+
+    public static void setStudioTheme(String id) {
+        load();
+        studioTheme = StudioTheme.Preset.parse(id).id;
+        save();
+    }
+
+    public static int customThemeBg() { load(); return customThemeBg; }
+    public static int customThemeSurface() { load(); return customThemeSurface; }
+    public static int customThemeBar() { load(); return customThemeBar; }
+    public static int customThemeAccent() { load(); return customThemeAccent; }
+    public static int customThemeGold() { load(); return customThemeGold; }
+    public static int customThemeText() { load(); return customThemeText; }
+
+    public static int customThemeSlot(int slot) {
+        return switch (slot) {
+            case 0 -> customThemeBg();
+            case 1 -> customThemeSurface();
+            case 2 -> customThemeBar();
+            case 3 -> customThemeAccent();
+            case 4 -> customThemeGold();
+            default -> customThemeText();
+        };
+    }
+
+    public static void setCustomThemeSlot(int slot, int rgb) {
+        load();
+        int clean = rgb & 0xFFFFFF;
+        switch (slot) {
+            case 0 -> customThemeBg = clean;
+            case 1 -> customThemeSurface = clean;
+            case 2 -> customThemeBar = clean;
+            case 3 -> customThemeAccent = clean;
+            case 4 -> customThemeGold = clean;
+            default -> customThemeText = clean;
+        }
+        studioTheme = "custom";
+        save();
+    }
+
+    public static void seedCustomFromPreset(StudioTheme.Preset preset) {
+        load();
+        if (preset == null || preset == StudioTheme.Preset.CUSTOM) return;
+        customThemeBg = preset.bgRgb;
+        customThemeSurface = preset.surfaceRgb;
+        customThemeBar = preset.barRgb;
+        customThemeAccent = preset.accentRgb;
+        customThemeGold = preset.goldRgb;
+        customThemeText = preset.textRgb;
         save();
     }
 
@@ -611,6 +701,15 @@ public final class ClientUiSettings {
         showProfiler = Boolean.parseBoolean(p.getProperty("showProfiler", "true"));
         autoReloadOnSave = Boolean.parseBoolean(p.getProperty("autoReloadOnSave", "true"));
         yellowLinter = Boolean.parseBoolean(p.getProperty("yellowLinter", "true"));
+        keyboardSounds = Boolean.parseBoolean(p.getProperty("keyboardSounds", "true"));
+        studioScale = clamp(parseFloat(p.getProperty("studioScale"), 1.0f), 0.20f, 2.00f);
+        studioTheme = StudioTheme.Preset.parse(p.getProperty("studioTheme", "midnight")).id;
+        customThemeBg = parseInt(p.getProperty("customThemeBg"), customThemeBg) & 0xFFFFFF;
+        customThemeSurface = parseInt(p.getProperty("customThemeSurface"), customThemeSurface) & 0xFFFFFF;
+        customThemeBar = parseInt(p.getProperty("customThemeBar"), customThemeBar) & 0xFFFFFF;
+        customThemeAccent = parseInt(p.getProperty("customThemeAccent"), customThemeAccent) & 0xFFFFFF;
+        customThemeGold = parseInt(p.getProperty("customThemeGold"), customThemeGold) & 0xFFFFFF;
+        customThemeText = parseInt(p.getProperty("customThemeText"), customThemeText) & 0xFFFFFF;
         editorColor = parseInt(p.getProperty("editorColor"), editorColor);
         bookmarksOpen = Boolean.parseBoolean(p.getProperty("bookmarksOpen", "true"));
         explorerGrid = Boolean.parseBoolean(p.getProperty("explorerGrid", "false"));
@@ -663,6 +762,15 @@ public final class ClientUiSettings {
             sb.append("showProfiler=").append(showProfiler).append('\n');
             sb.append("autoReloadOnSave=").append(autoReloadOnSave).append('\n');
             sb.append("yellowLinter=").append(yellowLinter).append('\n');
+            sb.append("keyboardSounds=").append(keyboardSounds).append('\n');
+            sb.append("studioScale=").append(String.format(Locale.ROOT, "%.2f", studioScale)).append('\n');
+            sb.append("studioTheme=").append(studioTheme).append('\n');
+            sb.append("customThemeBg=").append(customThemeBg).append('\n');
+            sb.append("customThemeSurface=").append(customThemeSurface).append('\n');
+            sb.append("customThemeBar=").append(customThemeBar).append('\n');
+            sb.append("customThemeAccent=").append(customThemeAccent).append('\n');
+            sb.append("customThemeGold=").append(customThemeGold).append('\n');
+            sb.append("customThemeText=").append(customThemeText).append('\n');
             sb.append("editorColor=").append(editorColor).append('\n');
             sb.append("bookmarksOpen=").append(bookmarksOpen).append('\n');
             sb.append("explorerGrid=").append(explorerGrid).append('\n');

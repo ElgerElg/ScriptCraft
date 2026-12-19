@@ -54,7 +54,7 @@ public final class StudioScrollBar {
         int drawW = hot ? this.barW + 1 : this.barW;
         int drawX = hot ? x - 1 : x;
         NanoVgEngine.nvgFillRoundedSolid(g, drawX, y, drawW, h, drawW * 0.5f, hot ? 0x66090D16 : 0x44090D16);
-        int thumbCol = dragging ? 0xFFF0B85B : (hot ? 0xFF60C5FF : 0xAA38BDF8);
+        int thumbCol = StudioTheme.scrollThumb(dragging, hot);
         NanoVgEngine.nvgFillRoundedSolid(g, drawX, this.thumbY, drawW, this.thumbH, drawW * 0.5f, thumbCol);
     }
 

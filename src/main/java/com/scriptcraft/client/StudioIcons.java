@@ -330,4 +330,174 @@ public final class StudioIcons {
             }
         }
     }
+
+    /** Глаз видимости (открыт / перечёркнут) в стиле Проводника для панели Слоёв. */
+    public static void drawEye(GuiGraphics g, float cx, float cy, float size, boolean visible, int col) {
+        float sw = Math.max(1.1f, size * 0.115f);
+        float rx = size * 0.44f;
+        float ry = size * 0.26f;
+        // Верхняя и нижняя дуги миндалевидного контура глаза (через 4 сегмента)
+        NanoVgEngine.nvgLine(g, cx - rx, cy, cx - rx * 0.42f, cy - ry, sw, col);
+        NanoVgEngine.nvgLine(g, cx - rx * 0.42f, cy - ry, cx + rx * 0.42f, cy - ry, sw, col);
+        NanoVgEngine.nvgLine(g, cx + rx * 0.42f, cy - ry, cx + rx, cy, sw, col);
+        NanoVgEngine.nvgLine(g, cx - rx, cy, cx - rx * 0.42f, cy + ry, sw, col);
+        NanoVgEngine.nvgLine(g, cx - rx * 0.42f, cy + ry, cx + rx * 0.42f, cy + ry, sw, col);
+        NanoVgEngine.nvgLine(g, cx + rx * 0.42f, cy + ry, cx + rx, cy, sw, col);
+        if (visible) {
+            NanoVgEngine.nvgFillCircle(g, cx, cy, size * 0.16f, col, col);
+        } else {
+            NanoVgEngine.nvgLine(g, cx - rx * 0.88f, cy + size * 0.34f, cx + rx * 0.88f, cy - size * 0.34f, sw * 1.15f, col);
+        }
+    }
+
+    /** 6-точечная векторная ручка перетаскивания (⋮⋮). */
+    public static void drawGrip(GuiGraphics g, float cx, float cy, float size, int col) {
+        float r = Math.max(0.85f, size * 0.085f);
+        float dx = size * 0.16f;
+        float dy = size * 0.28f;
+        for (int row = -1; row <= 1; row++) {
+            float py = cy + row * dy;
+            NanoVgEngine.nvgFillCircle(g, cx - dx, py, r, col, col);
+            NanoVgEngine.nvgFillCircle(g, cx + dx, py, r, col, col);
+        }
+    }
+
+    /** Одинарная стрелка-шеврон раскрытия группы (▾ / ▸). */
+    public static void drawChevron(GuiGraphics g, float cx, float cy, float size, boolean expanded, int col) {
+        float sw = Math.max(1.15f, size * 0.14f);
+        float d = size * 0.24f;
+        if (expanded) {
+            NanoVgEngine.nvgLine(g, cx - d, cy - d * 0.45f, cx, cy + d * 0.65f, sw, col);
+            NanoVgEngine.nvgLine(g, cx, cy + d * 0.65f, cx + d, cy - d * 0.45f, sw, col);
+        } else {
+            NanoVgEngine.nvgLine(g, cx - d * 0.45f, cy - d, cx + d * 0.65f, cy, sw, col);
+            NanoVgEngine.nvgLine(g, cx + d * 0.65f, cy, cx - d * 0.45f, cy + d, sw, col);
+        }
+    }
+
+    /** Крест перетаскивания со стрелками (4 направления — для draggable групп и элементов). */
+    public static void drawMoveCross(GuiGraphics g, float cx, float cy, float size, int col) {
+        float sw = Math.max(1.05f, size * 0.11f);
+        float arm = size * 0.36f;
+        float tip = size * 0.16f;
+        NanoVgEngine.nvgLine(g, cx - arm, cy, cx + arm, cy, sw, col);
+        NanoVgEngine.nvgLine(g, cx, cy - arm, cx, cy + arm, sw, col);
+        // Наконечники стрелок
+        NanoVgEngine.nvgLine(g, cx - arm, cy, cx - arm + tip, cy - tip, sw * 0.9f, col);
+        NanoVgEngine.nvgLine(g, cx - arm, cy, cx - arm + tip, cy + tip, sw * 0.9f, col);
+        NanoVgEngine.nvgLine(g, cx + arm, cy, cx + arm - tip, cy - tip, sw * 0.9f, col);
+        NanoVgEngine.nvgLine(g, cx + arm, cy, cx + arm - tip, cy + tip, sw * 0.9f, col);
+        NanoVgEngine.nvgLine(g, cx, cy - arm, cx - tip, cy - arm + tip, sw * 0.9f, col);
+        NanoVgEngine.nvgLine(g, cx, cy - arm, cx + tip, cy - arm + tip, sw * 0.9f, col);
+        NanoVgEngine.nvgLine(g, cx, cy + arm, cx - tip, cy + arm - tip, sw * 0.9f, col);
+        NanoVgEngine.nvgLine(g, cx, cy + arm, cx + tip, cy + arm - tip, sw * 0.9f, col);
+    }
+
+    /** Извлечь из группы / разгруппировать (стрелка выхода из рамки). */
+    public static void drawUngroup(GuiGraphics g, float cx, float cy, float size, int col) {
+        float sw = Math.max(1.05f, size * 0.115f);
+        float r = size * 0.34f;
+        // Левая скобка рамки
+        NanoVgEngine.nvgLine(g, cx - r, cy - r, cx, cy - r, sw, col);
+        NanoVgEngine.nvgLine(g, cx - r, cy - r, cx - r, cy + r, sw, col);
+        NanoVgEngine.nvgLine(g, cx - r, cy + r, cx, cy + r, sw, col);
+        // Стрелка вправо наружу
+        NanoVgEngine.nvgLine(g, cx - r * 0.35f, cy, cx + r, cy, sw, col);
+        NanoVgEngine.nvgLine(g, cx + r, cy, cx + r * 0.40f, cy - r * 0.55f, sw, col);
+        NanoVgEngine.nvgLine(g, cx + r, cy, cx + r * 0.40f, cy + r * 0.55f, sw, col);
+    }
+
+    /** Иконка «Создать группу» (папка с плюсом, адаптивная для панели слоёв). */
+    public static void drawGroupAdd(GuiGraphics g, float cx, float cy, float size, int col) {
+        drawNewFolder(g, cx, cy, size, col);
+    }
+
+    /** Стрелка вверх / вниз (поднять или опустить слой). */
+    public static void drawArrowUD(GuiGraphics g, float cx, float cy, float size, boolean up, int col) {
+        float sw = Math.max(1.2f, size * 0.13f);
+        float h = size * 0.34f;
+        float w = size * 0.26f;
+        NanoVgEngine.nvgLine(g, cx, cy - h, cx, cy + h, sw, col);
+        if (up) {
+            NanoVgEngine.nvgLine(g, cx, cy - h, cx - w, cy - h + w, sw, col);
+            NanoVgEngine.nvgLine(g, cx, cy - h, cx + w, cy - h + w, sw, col);
+        } else {
+            NanoVgEngine.nvgLine(g, cx, cy + h, cx - w, cy + h - w, sw, col);
+            NanoVgEngine.nvgLine(g, cx, cy + h, cx + w, cy + h - w, sw, col);
+        }
+    }
+
+    /** Чёткая векторная иконка типа UI-элемента в стиле Проводника (NanoVG, масштабируется чисто под любой size). */
+    public static void drawElementKind(GuiGraphics g, String kind, float cx, float cy, float size, int col) {
+        float sw = Math.max(1.1f, size * 0.11f);
+        switch (kind) {
+            case "box" -> {
+                float w = size * 0.78f, h = size * 0.62f;
+                NanoVgEngine.nvgStrokeRoundedRect(g, cx - w * 0.5f, cy - h * 0.5f, w, h, 2.0f, sw, col, col);
+                // Внутренняя угловая метка
+                NanoVgEngine.nvgLine(g, cx - w * 0.25f, cy - h * 0.18f, cx + w * 0.25f, cy - h * 0.18f, sw * 0.75f, col);
+            }
+            case "text" -> {
+                // Чёткая векторная буква T с засечками
+                float tw = size * 0.34f, th = size * 0.36f;
+                NanoVgEngine.nvgLine(g, cx - tw, cy - th, cx + tw, cy - th, sw * 1.15f, col);
+                NanoVgEngine.nvgLine(g, cx, cy - th, cx, cy + th, sw * 1.15f, col);
+                NanoVgEngine.nvgLine(g, cx - tw * 0.45f, cy + th, cx + tw * 0.45f, cy + th, sw, col);
+            }
+            case "button" -> {
+                float w = size * 0.84f, h = size * 0.56f;
+                NanoVgEngine.nvgStrokeRoundedRect(g, cx - w * 0.5f, cy - h * 0.5f, w, h, h * 0.45f, sw, col, col);
+                NanoVgEngine.nvgLine(g, cx - w * 0.24f, cy, cx + w * 0.24f, cy, sw * 1.1f, col);
+            }
+            case "image" -> {
+                float s = size * 0.78f;
+                float x = cx - s * 0.5f, y = cy - s * 0.5f;
+                NanoVgEngine.nvgStrokeRoundedRect(g, x, y, s, s, 1.6f, sw, col, col);
+                NanoVgEngine.nvgFillCircle(g, x + s * 0.28f, y + s * 0.30f, size * 0.085f, col, col);
+                NanoVgEngine.nvgFillTriangle(g,
+                        x + s * 0.12f, y + s * 0.84f,
+                        x + s * 0.46f, y + s * 0.44f,
+                        x + s * 0.86f, y + s * 0.84f, col);
+            }
+            case "input" -> {
+                float w = size * 0.84f, h = size * 0.56f;
+                NanoVgEngine.nvgStrokeRoundedRect(g, cx - w * 0.5f, cy - h * 0.5f, w, h, 1.5f, sw, col, col);
+                NanoVgEngine.nvgLine(g, cx - w * 0.16f, cy - h * 0.28f, cx - w * 0.16f, cy + h * 0.28f, sw * 1.1f, col);
+                NanoVgEngine.nvgLine(g, cx - w * 0.26f, cy - h * 0.28f, cx - w * 0.06f, cy - h * 0.28f, sw * 0.8f, col);
+                NanoVgEngine.nvgLine(g, cx - w * 0.26f, cy + h * 0.28f, cx - w * 0.06f, cy + h * 0.28f, sw * 0.8f, col);
+            }
+            case "slider" -> {
+                float hw = size * 0.40f;
+                NanoVgEngine.nvgLine(g, cx - hw, cy - size * 0.18f, cx + hw, cy - size * 0.18f, sw, col);
+                NanoVgEngine.nvgFillCircle(g, cx - size * 0.12f, cy - size * 0.18f, size * 0.13f, col, col);
+                NanoVgEngine.nvgLine(g, cx - hw, cy + size * 0.20f, cx + hw, cy + size * 0.20f, sw, col);
+                NanoVgEngine.nvgFillCircle(g, cx + size * 0.16f, cy + size * 0.20f, size * 0.13f, col, col);
+            }
+            case "toggle" -> {
+                float w = size * 0.84f, h = size * 0.50f;
+                NanoVgEngine.nvgStrokeRoundedRect(g, cx - w * 0.5f, cy - h * 0.5f, w, h, h * 0.5f, sw, col, col);
+                NanoVgEngine.nvgFillCircle(g, cx + w * 0.18f, cy, h * 0.30f, col, col);
+            }
+            case "bar" -> {
+                float w = size * 0.84f, h = size * 0.48f;
+                float x = cx - w * 0.5f, y = cy - h * 0.5f;
+                NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 2.0f, sw, col, col);
+                NanoVgEngine.nvgFillRoundedSolid(g, x + sw, y + sw, w * 0.54f, Math.max(1.2f, h - sw * 2f), 1.0f, col);
+            }
+            case "slot", "hotbar" -> {
+                float s = size * 0.74f;
+                float x = cx - s * 0.5f, y = cy - s * 0.5f;
+                NanoVgEngine.nvgStrokeRoundedRect(g, x, y, s, s, 1.5f, sw, col, col);
+                NanoVgEngine.nvgFillRoundedSolid(g, cx - s * 0.20f, cy - s * 0.20f, s * 0.40f, s * 0.40f, 1.0f, col);
+            }
+            case "list" -> drawList(g, cx, cy, size * 0.92f, col);
+            case "player" -> {
+                float hr = size * 0.17f;
+                NanoVgEngine.nvgStrokeArc(g, cx, cy - size * 0.18f, hr, 0f, 360f, sw, col);
+                NanoVgEngine.nvgStrokeArc(g, cx, cy + size * 0.34f, size * 0.30f, 200f, 340f, sw, col);
+            }
+            case "entity" -> drawCube(g, cx, cy, size * 0.92f, col);
+            default -> NanoVgEngine.nvgFillCircle(g, cx, cy, size * 0.18f, col, col);
+        }
+    }
 }

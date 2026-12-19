@@ -1186,6 +1186,22 @@ public interface Expression {
         }
     }
 
+    /** drag x/y of "<group_or_id>" [of <target>] / offset x/y of "<group_or_id>" [of <target>] */
+    record DragOffset(Expression id, @Nullable Target target, boolean yAxis) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            ServerPlayer p = target == null ? ctx.player() : target.first(ctx);
+            if (p == null) {
+                return 0.0;
+            }
+            String key = toText(id.evaluate(ctx));
+            int val = yAxis
+                    ? com.scriptcraft.screen.ScreenManager.dragOffsetY(p, key)
+                    : com.scriptcraft.screen.ScreenManager.dragOffsetX(p, key);
+            return (double) val;
+        }
+    }
+
     /** length of <текст> */
     record TextLength(Expression text) implements Expression {
         @Override
