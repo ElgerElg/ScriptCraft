@@ -656,19 +656,30 @@ public final class Actions {
             if (players.isEmpty()) {
                 return;
             }
-            List<ScreenElement> formatted = new ArrayList<>(elements.size());
-            String formattedTitle;
-            boolean prevUi = ctx.enterUiFormat();
-            try {
-                for (ScreenElement element : elements) {
-                    formatted.add(VariableLists.expand(element, ctx).format(ctx::format));
-                }
-                formattedTitle = ctx.format(title);
-            } finally {
-                ctx.exitUiFormat(prevUi);
-            }
             for (ServerPlayer player : players) {
-                com.scriptcraft.screen.ScreenManager.open(player, formattedTitle, formatted, dimBackground, anim);
+                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(player) : ctx;
+                List<ScreenElement> formatted = new ArrayList<>(elements.size());
+                List<com.scriptcraft.hud.HudBinding> bindings = new ArrayList<>(elements.size());
+                String formattedTitle;
+                boolean prevUi = pCtx.enterUiFormat();
+                try {
+                    var uiFmt = pCtx.uiFormatter(false);
+                    for (int i = 0; i < elements.size(); i++) {
+                        ScreenElement element = elements.get(i);
+                        ScreenElement out = VariableLists.expand(element, pCtx).format(uiFmt);
+                        formatted.add(out);
+                        String eid = com.scriptcraft.screen.ScreenMeta.elementId(out);
+                        String slotKey = eid.isEmpty() ? ("idx:" + i) : ("id:" + eid.toLowerCase(java.util.Locale.ROOT));
+                        com.scriptcraft.hud.HudBinding b = com.scriptcraft.hud.HudBinding.captureScreenElement(slotKey, element, pCtx);
+                        if (!b.isEmpty()) {
+                            bindings.add(b);
+                        }
+                    }
+                    formattedTitle = pCtx.format(title);
+                } finally {
+                    pCtx.exitUiFormat(prevUi);
+                }
+                com.scriptcraft.screen.ScreenManager.open(player, formattedTitle, formatted, dimBackground, anim, bindings);
             }
         }
     }
@@ -694,35 +705,49 @@ public final class Actions {
             if (players.isEmpty()) {
                 return;
             }
-            List<ScreenElement> formatted = new ArrayList<>(elements.size());
-            String formattedTitle;
-            boolean prevUi = ctx.enterUiFormat();
-            try {
-                for (ScreenElement element : elements) {
-                    formatted.add(VariableLists.expand(element, ctx).format(ctx::format));
-                }
-                formattedTitle = title == null || title.isEmpty() ? null : ctx.format(title);
-            } finally {
-                ctx.exitUiFormat(prevUi);
-            }
             for (ServerPlayer player : players) {
-                com.scriptcraft.screen.ScreenManager.updateElements(player, formattedTitle, formatted);
+                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(player) : ctx;
+                List<ScreenElement> formatted = new ArrayList<>(elements.size());
+                List<com.scriptcraft.hud.HudBinding> bindings = new ArrayList<>(elements.size());
+                String formattedTitle;
+                boolean prevUi = pCtx.enterUiFormat();
+                try {
+                    var uiFmt = pCtx.uiFormatter(false);
+                    for (int i = 0; i < elements.size(); i++) {
+                        ScreenElement element = elements.get(i);
+                        ScreenElement out = VariableLists.expand(element, pCtx).format(uiFmt);
+                        formatted.add(out);
+                        String eid = com.scriptcraft.screen.ScreenMeta.elementId(out);
+                        String slotKey = eid.isEmpty() ? ("idx:" + i) : ("id:" + eid.toLowerCase(java.util.Locale.ROOT));
+                        bindings.add(com.scriptcraft.hud.HudBinding.captureScreenElement(slotKey, element, pCtx));
+                    }
+                    formattedTitle = title == null || title.isEmpty() ? null : pCtx.format(title);
+                } finally {
+                    pCtx.exitUiFormat(prevUi);
+                }
+                com.scriptcraft.screen.ScreenManager.updateElements(player, formattedTitle, formatted, bindings);
             }
         }
+    }
+
+    private static String resolveUiId(ExecutionContext ctx, ServerPlayer p, String rawId) {
+        ExecutionContext c = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+        return c.format(rawId).strip();
     }
 
     public record ScreenSetText(Target target, String id, Expression text) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedId = ctx.format(id);
-            boolean prevUi = ctx.enterUiFormat();
-            String val;
-            try {
-                val = Expression.toText(text.evaluate(ctx));
-            } finally {
-                ctx.exitUiFormat(prevUi);
-            }
             for (ServerPlayer p : target.resolve(ctx)) {
+                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+                String resolvedId = pCtx.format(id).strip();
+                boolean prevUi = pCtx.enterUiFormat();
+                String val;
+                try {
+                    val = Expression.toText(text.evaluate(pCtx));
+                } finally {
+                    pCtx.exitUiFormat(prevUi);
+                }
                 com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withText(e, val));
             }
         }
@@ -737,10 +762,9 @@ public final class Actions {
     public record ScreenSetTexture(Target target, String id, Expression texture, boolean hud) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedId = ctx.format(id);
             String val = Expression.toText(texture.evaluate(ctx)).strip();
             for (ServerPlayer p : target.resolve(ctx)) {
-                mutateSurface(p, resolvedId, hud, e -> com.scriptcraft.screen.ScreenMeta.withTexture(e, val));
+                mutateSurface(p, resolveUiId(ctx, p, id), hud, e -> com.scriptcraft.screen.ScreenMeta.withTexture(e, val));
             }
         }
     }
@@ -748,11 +772,10 @@ public final class Actions {
     public record ScreenSetPosition(Target target, String id, Expression x, Expression y, boolean hud) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedId = ctx.format(id);
             int px = (int) Math.round(Effects.number(x, ctx));
             int py = (int) Math.round(Effects.number(y, ctx));
             for (ServerPlayer p : target.resolve(ctx)) {
-                mutateSurface(p, resolvedId, hud, e -> com.scriptcraft.screen.ScreenMeta.withPosition(e, px, py));
+                mutateSurface(p, resolveUiId(ctx, p, id), hud, e -> com.scriptcraft.screen.ScreenMeta.withPosition(e, px, py));
             }
         }
     }
@@ -761,10 +784,10 @@ public final class Actions {
     public record GroupOffset(Target target, String group, Expression dx, Expression dy, boolean hud, boolean relative) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedGroup = ctx.format(group);
             int ox = (int) Math.round(Effects.number(dx, ctx));
             int oy = (int) Math.round(Effects.number(dy, ctx));
             for (ServerPlayer p : target.resolve(ctx)) {
+                String resolvedGroup = resolveUiId(ctx, p, group);
                 if (hud) {
                     com.scriptcraft.hud.HudManager.setGroupOffset(p, resolvedGroup, ox, oy, relative);
                 } else {
@@ -777,10 +800,9 @@ public final class Actions {
     public record ScreenSetScale(Target target, String id, Expression scale, boolean hud) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedId = ctx.format(id);
             float sc = (float) Effects.number(scale, ctx);
             for (ServerPlayer p : target.resolve(ctx)) {
-                mutateSurface(p, resolvedId, hud, e -> com.scriptcraft.screen.ScreenMeta.withScale(e, sc));
+                mutateSurface(p, resolveUiId(ctx, p, id), hud, e -> com.scriptcraft.screen.ScreenMeta.withScale(e, sc));
             }
         }
     }
@@ -788,10 +810,9 @@ public final class Actions {
     public record ScreenSetRotation(Target target, String id, Expression degrees, boolean hud) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedId = ctx.format(id);
             float deg = (float) Effects.number(degrees, ctx);
             for (ServerPlayer p : target.resolve(ctx)) {
-                mutateSurface(p, resolvedId, hud, e -> com.scriptcraft.screen.ScreenMeta.withRotation(e, deg));
+                mutateSurface(p, resolveUiId(ctx, p, id), hud, e -> com.scriptcraft.screen.ScreenMeta.withRotation(e, deg));
             }
         }
     }
@@ -800,11 +821,10 @@ public final class Actions {
                                        @org.jetbrains.annotations.Nullable String colorHex) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedId = ctx.format(id);
             int rad = Math.max(0, Math.min(500, (int) Math.round(Effects.number(radius, ctx))));
             int rgb = parseColorRgb(colorHex, 0x38BDF8);
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withHoverCircle(e, rad, rgb));
+                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolveUiId(ctx, p, id), e -> com.scriptcraft.screen.ScreenMeta.withHoverCircle(e, rad, rgb));
             }
         }
     }
@@ -862,9 +882,8 @@ public final class Actions {
     public record ScreenSetVisible(Target target, String id, boolean visible) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedId = ctx.format(id);
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withHidden(e, !visible));
+                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolveUiId(ctx, p, id), e -> com.scriptcraft.screen.ScreenMeta.withHidden(e, !visible));
             }
         }
     }
@@ -872,9 +891,8 @@ public final class Actions {
     public record ScreenSetDisabled(Target target, String id, boolean disabled) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedId = ctx.format(id);
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolvedId, e -> com.scriptcraft.screen.ScreenMeta.withDisabled(e, disabled));
+                com.scriptcraft.screen.ScreenManager.mutateElement(p, resolveUiId(ctx, p, id), e -> com.scriptcraft.screen.ScreenMeta.withDisabled(e, disabled));
             }
         }
     }
@@ -882,11 +900,10 @@ public final class Actions {
     public record ScreenSetSize(Target target, String id, Expression w, Expression h, boolean hud) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedId = ctx.format(id);
             int pw = Math.max(1, (int) Math.round(Effects.number(w, ctx)));
             int ph = Math.max(1, (int) Math.round(Effects.number(h, ctx)));
             for (ServerPlayer p : target.resolve(ctx)) {
-                mutateSurface(p, resolvedId, hud, e -> com.scriptcraft.screen.ScreenMeta.withSize(e, pw, ph));
+                mutateSurface(p, resolveUiId(ctx, p, id), hud, e -> com.scriptcraft.screen.ScreenMeta.withSize(e, pw, ph));
             }
         }
     }
@@ -966,10 +983,11 @@ public final class Actions {
                                @org.jetbrains.annotations.Nullable Expression max) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedId = ctx.format(id);
-            String v = value == null ? null : HudActions.barValue(value, ctx);
-            String m = max == null ? null : HudActions.barValue(max, ctx);
             for (ServerPlayer p : target.resolve(ctx)) {
+                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+                String resolvedId = pCtx.format(id).strip();
+                String v = value == null ? null : HudActions.barValue(value, pCtx);
+                String m = max == null ? null : HudActions.barValue(max, pCtx);
                 com.scriptcraft.screen.ScreenManager.setBar(p, resolvedId, v, m);
             }
         }
@@ -1089,9 +1107,8 @@ public final class Actions {
     public record ScreenRemove(Target target, String id) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedId = ctx.format(id);
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.removeElement(p, resolvedId);
+                com.scriptcraft.screen.ScreenManager.removeElement(p, resolveUiId(ctx, p, id));
             }
         }
     }
@@ -1118,10 +1135,10 @@ public final class Actions {
     public record ScreenSetControlValue(Target target, String id, Expression value) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
-            String resolvedId = ctx.format(id);
-            Object val = value.evaluate(ctx);
             for (ServerPlayer p : target.resolve(ctx)) {
-                com.scriptcraft.screen.ScreenManager.setControlValue(p, resolvedId, val);
+                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+                Object val = value.evaluate(pCtx);
+                com.scriptcraft.screen.ScreenManager.setControlValue(p, pCtx.format(id).strip(), val);
             }
         }
     }
@@ -2299,11 +2316,20 @@ public final class Actions {
 
             List<ScreenElement> formatted = new ArrayList<>(elements.size());
             List<ScreenElement> templates = new ArrayList<>(elements.size());
+            boolean keepMissingPlayer = ctx.player() == null;
             boolean prevUi = ctx.enterUiFormat();
             try {
+                var uiFmt = ctx.uiFormatter(keepMissingPlayer);
+                java.util.function.UnaryOperator<String> tplFmt = s -> {
+                    if (s == null || s.isEmpty()) return s == null ? "" : s;
+                    if (s.charAt(0) == '\u0001' || s.startsWith("fn:")) {
+                        return ctx.formatScreenAction(s, keepMissingPlayer);
+                    }
+                    return ctx.expandPlaceholders(s);
+                };
                 for (ScreenElement element : elements) {
-                    templates.add(element.format(ctx::expandPlaceholders));
-                    formatted.add(VariableLists.expand(element, ctx).format(ctx::format));
+                    templates.add(element.format(tplFmt));
+                    formatted.add(VariableLists.expand(element, ctx).format(uiFmt));
                 }
             } finally {
                 ctx.exitUiFormat(prevUi);
@@ -2328,11 +2354,20 @@ public final class Actions {
             if (id.isEmpty() || "<none>".equals(id)) return;
             List<ScreenElement> formatted = new ArrayList<>(elements.size());
             List<ScreenElement> templates = new ArrayList<>(elements.size());
+            boolean keepMissingPlayer = ctx.player() == null;
             boolean prevUi = ctx.enterUiFormat();
             try {
+                var uiFmt = ctx.uiFormatter(keepMissingPlayer);
+                java.util.function.UnaryOperator<String> tplFmt = s -> {
+                    if (s == null || s.isEmpty()) return s == null ? "" : s;
+                    if (s.charAt(0) == '\u0001' || s.startsWith("fn:")) {
+                        return ctx.formatScreenAction(s, keepMissingPlayer);
+                    }
+                    return ctx.expandPlaceholders(s);
+                };
                 for (ScreenElement element : elements) {
-                    templates.add(element.format(ctx::expandPlaceholders));
-                    formatted.add(VariableLists.expand(element, ctx).format(ctx::format));
+                    templates.add(element.format(tplFmt));
+                    formatted.add(VariableLists.expand(element, ctx).format(uiFmt));
                 }
             } finally {
                 ctx.exitUiFormat(prevUi);

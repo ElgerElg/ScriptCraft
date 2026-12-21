@@ -545,11 +545,15 @@ public final class ScriptCommands {
         List<ArgType> types = new ArrayList<>();
         List<Object> values = new ArrayList<>();
         for (int i = 0; i < specs.size(); i++) {
-            if (specs.get(i).isLiteral()) {
+            ArgSpec spec = specs.get(i);
+            if (spec.isLiteral()) {
                 continue;
             }
-            ArgType argType = specs.get(i).type();
+            ArgType argType = spec.type();
             Object val = readArgument(ctx, argType, "a" + i);
+            if (val == null && spec.defaultValue() != null) {
+                val = coerceDefault(argType, spec.defaultValue());
+            }
             if (argType == ArgType.OFFLINE && val instanceof String s && !s.isBlank()) {
                 var srv = ctx.getSource().getServer();
                 var resolved = com.scriptcraft.script.runtime.OfflinePlayers.parseOfflinePlayer(srv, s);
@@ -566,6 +570,34 @@ public final class ScriptCommands {
             values.add(val);
         }
         return ScriptLoader.runCommand(name, ctx.getSource(), null, types, values);
+    }
+
+    @Nullable
+    private static Object coerceDefault(ArgType type, String raw) {
+        if (raw == null) return null;
+        return switch (type) {
+            case TEXT, OFFLINE, PLAYER, WORLD, ITEM -> raw;
+            case DATE -> dateText(raw);
+            case TIMESPAN -> {
+                Long ms = com.scriptcraft.script.runtime.ScriptTimespan.parseText(raw);
+                yield ms != null ? com.scriptcraft.script.runtime.ScriptTimespan.encode(ms) : raw;
+            }
+            case INTEGER -> {
+                try {
+                    yield (double) Long.parseLong(raw.strip());
+                } catch (NumberFormatException e) {
+                    yield raw;
+                }
+            }
+            case NUMBER -> {
+                try {
+                    yield Double.parseDouble(raw.strip());
+                } catch (NumberFormatException e) {
+                    yield raw;
+                }
+            }
+            case BOOLEAN -> "true".equalsIgnoreCase(raw.strip()) || "yes".equalsIgnoreCase(raw.strip()) || "1".equals(raw.strip());
+        };
     }
 
     private static com.mojang.brigadier.arguments.ArgumentType<?> argumentType(ArgType type, boolean last) {
@@ -592,8 +624,42 @@ public final class ScriptCommands {
         try {
             return readPresent(ctx, type, id);
         } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            // Если EntityArgument.getPlayer не смог разрешить селектор (например, @p/регистр из консоли),
+            // пробуем достать сырой токен аргумента и найти онлайн-игрока без учёта регистра
+            if (type == ArgType.PLAYER) {
+                String rawTok = rawArgToken(ctx, id);
+                if (rawTok != null && !rawTok.isEmpty() && !rawTok.startsWith("@")) {
+                    var srv = ctx.getSource().getServer();
+                    if (srv != null) {
+                        for (ServerPlayer p : srv.getPlayerList().getPlayers()) {
+                            if (p.getGameProfile().getName().equalsIgnoreCase(rawTok)) {
+                                return p.getGameProfile().getName();
+                            }
+                        }
+                    }
+                    return rawTok;
+                }
+            }
             return null;
         }
+    }
+
+    @Nullable
+    private static String rawArgToken(CommandContext<CommandSourceStack> ctx, String id) {
+        try {
+            var nodes = ctx.getNodes();
+            String input = ctx.getInput();
+            for (var pn : nodes) {
+                if (id.equals(pn.getNode().getName())) {
+                    var range = pn.getRange();
+                    if (range.getStart() >= 0 && range.getEnd() <= input.length() && range.getStart() < range.getEnd()) {
+                        return input.substring(range.getStart(), range.getEnd()).strip();
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return null;
     }
 
     private static Object readPresent(CommandContext<CommandSourceStack> ctx, ArgType type, String id)

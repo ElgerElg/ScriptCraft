@@ -154,7 +154,7 @@ public final class WorldScreenManager {
                 List<ScreenElement> next = new ArrayList<>(tpls.size());
                 for (int i = 0; i < tpls.size(); i++) {
                     ScreenElement tpl = tpls.get(i);
-                    ScreenElement formatted = com.scriptcraft.script.runtime.VariableLists.expand(tpl, ctx).format(ctx::format);
+                    ScreenElement formatted = com.scriptcraft.script.runtime.VariableLists.expand(tpl, ctx).format(ctx.uiFormatter(true));
                     // Сохраняем живые клиентские состояния Toggle/Slider и скрытость, если они менялись в рантайме
                     if (i < cur.elements().size()) {
                         ScreenElement prevEl = cur.elements().get(i);
@@ -465,14 +465,26 @@ public final class WorldScreenManager {
         if ("close".equalsIgnoreCase(rawAction)) {
             remove(player.getServer(), entry.id());
         } else if (rawAction != null && !rawAction.isBlank()) {
+            var clickCtx = new com.scriptcraft.script.runtime.ExecutionContext(
+                    player.getServer(), player, player.createCommandSourceStack());
+            clickCtx.setPlaceholder("screen", entry.id());
+            clickCtx.setPlaceholder("element", elId.isEmpty() ? label : elId);
             if (rawAction.startsWith("fn:")) {
-                ScriptLoader.runScreenFunction(player, rawAction.substring(3));
+                String resolvedCall = clickCtx.formatScreenAction(rawAction, false);
+                if (resolvedCall.startsWith("fn:")) resolvedCall = resolvedCall.substring(3);
+                ScriptLoader.runScreenFunction(player, resolvedCall);
             } else if (rawAction.startsWith("/")) {
-                player.getServer().getCommands().performPrefixedCommand(
-                        player.createCommandSourceStack(), rawAction.substring(1));
+                String cmd = clickCtx.formatCommand(rawAction.substring(1));
+                if (!cmd.isEmpty()) {
+                    player.getServer().getCommands().performPrefixedCommand(
+                            player.createCommandSourceStack(), cmd);
+                }
             } else {
-                player.getServer().getCommands().performPrefixedCommand(
-                        player.createCommandSourceStack(), rawAction);
+                String cmd = clickCtx.formatCommand(rawAction);
+                if (!cmd.isEmpty()) {
+                    player.getServer().getCommands().performPrefixedCommand(
+                            player.createCommandSourceStack(), cmd);
+                }
             }
         }
     }

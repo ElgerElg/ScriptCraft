@@ -83,8 +83,9 @@ public final class VariableStore {
         if (!temporary) {
             dirty = true;
         }
-        // HUD и мировые 3D-экраны с {этой переменной} обновляются здесь же. Нет подписчиков — один поиск в таблице и выход.
+        // HUD, открытые GUI и мировые 3D-экраны с {этой переменной} обновляются здесь же. Нет подписчиков — один поиск в таблице и выход.
         HudManager.onVariable(name);
+        com.scriptcraft.screen.ScreenManager.onVariable(name);
         com.scriptcraft.screen.WorldScreenManager.onVariable(name);
     }
 
@@ -146,6 +147,7 @@ public final class VariableStore {
         }
         if (!keys.isEmpty()) {
             HudManager.onVariable(head + "*");
+            com.scriptcraft.screen.ScreenManager.onVariable(head + "*");
             com.scriptcraft.screen.WorldScreenManager.onVariable(head + "*");
         }
     }
@@ -191,6 +193,7 @@ public final class VariableStore {
             dirty = true;
         }
         HudManager.onVariable(name);
+        com.scriptcraft.screen.ScreenManager.onVariable(name);
         com.scriptcraft.screen.WorldScreenManager.onVariable(name);
     }
 
@@ -361,6 +364,7 @@ public final class VariableStore {
             save();
             for (String k : touched) {
                 HudManager.onVariable(k);
+                com.scriptcraft.screen.ScreenManager.onVariable(k);
                 com.scriptcraft.screen.WorldScreenManager.onVariable(k);
             }
             return PERSISTENT.size();
@@ -391,6 +395,7 @@ public final class VariableStore {
             dirty = false;
             for (String k : touched) {
                 HudManager.onVariable(k);
+                com.scriptcraft.screen.ScreenManager.onVariable(k);
                 com.scriptcraft.screen.WorldScreenManager.onVariable(k);
             }
             ScriptCraft.LOGGER.info("[ScriptCraft] Переменные перечитаны с диска в RAM: {}", PERSISTENT.size());

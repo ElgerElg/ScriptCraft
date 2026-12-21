@@ -1158,12 +1158,22 @@ final class EffectPatterns {
                 c -> new Effects.BossBarAction("clear", null, null, null, null, null, null));
 
         // --- команды (выключаются allowCommandEffects = false)
-        rule("execute console command %text%", c -> new Effects.ConsoleCommand(c.text(0)));
-        rule("run console command %text%", c -> new Effects.ConsoleCommand(c.text(0)));
-        rule("console command %text%", c -> new Effects.ConsoleCommand(c.text(0)));
-        rule("make %target% execute command %text%", c -> new Effects.PlayerCommand(c.target(0), c.text(1)));
-        rule("make %target% run command %text%", c -> new Effects.PlayerCommand(c.target(0), c.text(1)));
-        rule("make %target% command %text%", c -> new Effects.PlayerCommand(c.target(0), c.text(1)));
+        rule("execute console command %expr%", c -> new Effects.ConsoleCommand(c.expr(0)));
+        rule("run console command %expr%", c -> new Effects.ConsoleCommand(c.expr(0)));
+        rule("console command %expr%", c -> new Effects.ConsoleCommand(c.expr(0)));
+        rule("make console execute command %expr%", c -> new Effects.ConsoleCommand(c.expr(0)));
+        rule("make console run command %expr%", c -> new Effects.ConsoleCommand(c.expr(0)));
+        rule("make console command %expr%", c -> new Effects.ConsoleCommand(c.expr(0)));
+        rule("execute command %piece% as console", c -> new Effects.ConsoleCommand(c.expr(0)));
+        rule("run command %piece% as console", c -> new Effects.ConsoleCommand(c.expr(0)));
+        rule("execute command %piece% as %target%", c -> new Effects.PlayerCommand(c.target(1), c.expr(0)));
+        rule("run command %piece% as %target%", c -> new Effects.PlayerCommand(c.target(1), c.expr(0)));
+        rule("execute player command %expr%", c -> new Effects.PlayerCommand(new Target.Self(), c.expr(0)));
+        rule("run player command %expr%", c -> new Effects.PlayerCommand(new Target.Self(), c.expr(0)));
+        rule("make %target% execute command %expr%", c -> new Effects.PlayerCommand(c.target(0), c.expr(1)));
+        rule("make %target% run command %expr%", c -> new Effects.PlayerCommand(c.target(0), c.expr(1)));
+        rule("make %target% command %expr%", c -> new Effects.PlayerCommand(c.target(0), c.expr(1)));
+        rule("sudo %target% %expr%", c -> new Effects.PlayerCommand(c.target(0), c.expr(1)));
     }
 
     private EffectPatterns() {
@@ -1386,11 +1396,42 @@ final class EffectPatterns {
         return e;
     }
 
-    /** Имя элемента/группы HUD: латиница, цифры, _ . - (до 64 символов). */
+    /**
+     * Имя элемента/группы HUD/GUI/3D-экрана: допускает латиницу, цифры, _ . : - и динамические плейсхолдеры
+     * (%player%, %loop-player%, %player's name%, {var} и т.д.).
+     */
     static String hudName(String raw) throws ParseException {
-        String v = raw.strip();
-        if (!HUD_NAME.matcher(v).matches()) {
-            throw new ParseException("имя HUD должно быть латиницей (буквы, цифры, _ . -), а не '" + raw + "'");
+        String v = raw == null ? "" : raw.strip();
+        if (v.isEmpty() || v.length() > 128) {
+            throw new ParseException("имя HUD/элемента должно быть от 1 до 128 символов, а не '" + raw + "'");
+        }
+        int braceDepth = 0;
+        boolean inPercent = false;
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (c == '\0' || c == '\u0001' || c == '\u0002' || c == '\n' || c == '\r') {
+                throw new ParseException("недопустимый символ в имени HUD/элемента '" + raw + "'");
+            }
+            if (c == '{') {
+                braceDepth++;
+                continue;
+            }
+            if (c == '}' && braceDepth > 0) {
+                braceDepth--;
+                continue;
+            }
+            if (c == '%' && braceDepth == 0) {
+                inPercent = !inPercent;
+                continue;
+            }
+            if (inPercent || braceDepth > 0) {
+                continue;
+            }
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == ':' || c == '-';
+            if (!ok) {
+                throw new ParseException("имя HUD должно быть латиницей (буквы, цифры, _ . - или %плейсхолдер%), а не '" + raw + "'");
+            }
         }
         return v;
     }

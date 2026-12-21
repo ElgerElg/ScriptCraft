@@ -81,11 +81,20 @@ public record HudBinding(
 
     /** Шаблон из сырого элемента HUD (до format). Без динамических данных — пустой binding. */
     public static HudBinding capture(HudEntry raw, ExecutionContext ctx) {
-        ScreenElement element = raw.element();
+        return captureScreenElement(raw.id(), raw.element(), ctx);
+    }
+
+    /**
+     * Шаблон из сырого элемента HUD или GUI (до format).
+     * Поддерживает TextElement, BarElement, SlotElement, VariableListElement, ButtonElement,
+     * SliderElement, ToggleElement, ListElement, ImageElement, EntityElement.
+     * Для InputElement не перетирает value, если там нет динамики (чтобы не сбивать ввод пользователя).
+     */
+    public static HudBinding captureScreenElement(String id, ScreenElement element, ExecutionContext ctx) {
         if (element instanceof TextElement t) {
             var cap = ctx.expandForHud(t.text(), false);
-            if (!cap.isDynamic()) return empty(raw.id());
-            return new HudBinding(raw.id(), cap.template(), null, null, null, null, null, cap.hasLiveExpr(), Set.of(), Set.of());
+            if (!cap.isDynamic()) return empty(id);
+            return new HudBinding(id, cap.template(), null, null, null, null, null, cap.hasLiveExpr(), Set.of(), Set.of());
         }
         if (element instanceof BarElement b) {
             var capText = ctx.expandForHud(b.text(), false);
@@ -95,18 +104,22 @@ public record HudBinding(
             String val = capVal.isDynamic() ? capVal.template() : null;
             String mx = capMax.isDynamic() ? capMax.template() : null;
             boolean live = capText.hasLiveExpr() || capVal.hasLiveExpr() || capMax.hasLiveExpr();
-            if (txt == null && val == null && mx == null) return empty(raw.id());
-            return new HudBinding(raw.id(), txt, val, mx, null, null, null, live, Set.of(), Set.of());
+            if (txt == null && val == null && mx == null) return empty(id);
+            return new HudBinding(id, txt, val, mx, null, null, null, live, Set.of(), Set.of());
         }
         if (element instanceof SlotElement s && s.content() == SlotElement.Content.TEXT) {
             var cap = ctx.expandForHud(s.value(), false);
-            if (!cap.isDynamic()) return empty(raw.id());
-            return new HudBinding(raw.id(), cap.template(), null, null, null, null, null, cap.hasLiveExpr(), Set.of(), Set.of());
+            if (!cap.isDynamic()) return empty(id);
+            return new HudBinding(id, cap.template(), null, null, null, null, null, cap.hasLiveExpr(), Set.of(), Set.of());
+        }
+        if (element instanceof com.scriptcraft.screen.InputElement) {
+            // Не перетираем ввод пользователя автообновлением InputElement
+            return empty(id);
         }
         if (element instanceof VariableListElement vl) {
-            return captureVariableList(raw.id(), vl, ctx);
+            return captureVariableList(id, vl, ctx);
         }
-        return captureGenericElement(raw.id(), element, ctx);
+        return captureGenericElement(id, element, ctx);
     }
 
     private static HudBinding empty(String id) {
@@ -161,7 +174,15 @@ public record HudBinding(
         boolean[] anyDynamic = {false};
         boolean[] anyLive = {false};
         ScreenElement baked = element.format(s -> {
-            if (s == null || s.isEmpty() || s.indexOf('%') < 0) {
+            if (s == null || s.isEmpty()) {
+                return s == null ? "" : s;
+            }
+            // Упакованные метаданные (id, group, run action) запекаем через formatScreenAction,
+            // чтобы не ломать id/fn:... при повторном пересчёте!
+            if (s.charAt(0) == '\u0001' || s.startsWith("fn:")) {
+                return ctx.formatScreenAction(s, false);
+            }
+            if (s.indexOf('%') < 0) {
                 return s;
             }
             var cap = ctx.expandForHud(s, false);

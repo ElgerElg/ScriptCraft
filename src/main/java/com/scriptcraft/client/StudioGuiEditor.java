@@ -544,12 +544,29 @@ public final class StudioGuiEditor {
         public int animOutMs = UiAnimEngine.DEFAULT_OUT_MS;
         public int animHoverMs = UiAnimEngine.DEFAULT_HOVER_MS;
         public int animDelayMs = 0;
+        public int hoverDelayMs = -1;
+        public int exitDelayMs = -1;
+        public int idleDelayMs = -1;
+        public int textDelayMs = -1;
+        public int listDelayMs = -1;
         public float animAmp = 1.0f;
         public float hoverAmp = 0f;
         public float enterAmp = 0f;
         public float exitAmp = 0f;
         public float idleAmp = 0f;
+        public float textAmp = 0f;
+        public float listAmp = 0f;
+        public float animSpeed = 1.0f;
+        public float hoverSpeed = 0f;
+        public float idleSpeed = 0f;
+        public float listSpeed = 0f;
+        public int animColor = 0;
         public String animEase = "";
+
+        public boolean hasAnyAnim() {
+            return !hoverAnim.isEmpty() || !enterAnim.isEmpty() || !exitAnim.isEmpty()
+                    || !idleAnim.isEmpty() || !listAnim.isEmpty() || !textAnim.isEmpty();
+        }
 
         // Box / Style properties
         public int styleBg = 0;
@@ -726,11 +743,23 @@ public final class StudioGuiEditor {
             c.animOutMs = animOutMs;
             c.animHoverMs = animHoverMs;
             c.animDelayMs = animDelayMs;
+            c.hoverDelayMs = hoverDelayMs;
+            c.exitDelayMs = exitDelayMs;
+            c.idleDelayMs = idleDelayMs;
+            c.textDelayMs = textDelayMs;
+            c.listDelayMs = listDelayMs;
             c.animAmp = animAmp;
             c.hoverAmp = hoverAmp;
             c.enterAmp = enterAmp;
             c.exitAmp = exitAmp;
             c.idleAmp = idleAmp;
+            c.textAmp = textAmp;
+            c.listAmp = listAmp;
+            c.animSpeed = animSpeed;
+            c.hoverSpeed = hoverSpeed;
+            c.idleSpeed = idleSpeed;
+            c.listSpeed = listSpeed;
+            c.animColor = animColor;
             c.animEase = animEase;
             c.styleBg = styleBg;
             c.styleChanged = styleChanged;
@@ -3074,6 +3103,79 @@ public final class StudioGuiEditor {
                         }
                         idx += 2;
                     }
+                    case "text_amp", "text-amp", "tamp" -> {
+                        if (idx + 1 < t.size()) {
+                            n.textAmp = (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(t.get(idx + 1).value(), 1.0)));
+                        }
+                        idx += 2;
+                    }
+                    case "list_amp", "list-amp", "lamp" -> {
+                        if (idx + 1 < t.size()) {
+                            n.listAmp = (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(t.get(idx + 1).value(), 1.0)));
+                        }
+                        idx += 2;
+                    }
+                    case "anim_speed", "anim-speed", "aspeed" -> {
+                        if (idx + 1 < t.size()) {
+                            n.animSpeed = (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(t.get(idx + 1).value(), 1.0)));
+                        }
+                        idx += 2;
+                    }
+                    case "hover_speed", "hover-speed", "hspeed" -> {
+                        if (idx + 1 < t.size()) {
+                            n.hoverSpeed = (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(t.get(idx + 1).value(), 1.0)));
+                        }
+                        idx += 2;
+                    }
+                    case "idle_speed", "idle-speed", "ispeed" -> {
+                        if (idx + 1 < t.size()) {
+                            n.idleSpeed = (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(t.get(idx + 1).value(), 1.0)));
+                        }
+                        idx += 2;
+                    }
+                    case "list_speed", "list-speed", "lspeed" -> {
+                        if (idx + 1 < t.size()) {
+                            n.listSpeed = (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(t.get(idx + 1).value(), 1.0)));
+                        }
+                        idx += 2;
+                    }
+                    case "hover_delay", "hover-delay", "hdelay" -> {
+                        if (idx + 1 < t.size()) {
+                            n.hoverDelayMs = Math.max(0, Math.min(5000, parseIntSafe(t.get(idx + 1).value(), 0)));
+                        }
+                        idx += 2;
+                    }
+                    case "exit_delay", "exit-delay", "xdelay" -> {
+                        if (idx + 1 < t.size()) {
+                            n.exitDelayMs = Math.max(0, Math.min(5000, parseIntSafe(t.get(idx + 1).value(), 0)));
+                        }
+                        idx += 2;
+                    }
+                    case "idle_delay", "idle-delay", "idelay" -> {
+                        if (idx + 1 < t.size()) {
+                            n.idleDelayMs = Math.max(0, Math.min(5000, parseIntSafe(t.get(idx + 1).value(), 0)));
+                        }
+                        idx += 2;
+                    }
+                    case "text_delay", "text-delay", "tdelay" -> {
+                        if (idx + 1 < t.size()) {
+                            n.textDelayMs = Math.max(0, Math.min(5000, parseIntSafe(t.get(idx + 1).value(), 0)));
+                        }
+                        idx += 2;
+                    }
+                    case "list_delay", "list-delay", "ldelay" -> {
+                        if (idx + 1 < t.size()) {
+                            n.listDelayMs = Math.max(0, Math.min(5000, parseIntSafe(t.get(idx + 1).value(), 0)));
+                        }
+                        idx += 2;
+                    }
+                    case "anim_color", "anim-color", "acolor" -> {
+                        if (idx + 1 < t.size()) {
+                            String rawC = t.get(idx + 1).value().strip();
+                            n.animColor = "none".equalsIgnoreCase(rawC) ? 0 : parseColorSafe(rawC, 0);
+                        }
+                        idx += 2;
+                    }
                     case "anim_ease", "anim-ease", "easing" -> {
                         if (idx + 1 < t.size()) {
                             String v = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT);
@@ -4727,7 +4829,11 @@ public final class StudioGuiEditor {
             sb.append(" layer ").append(n.layer);
         }
         if (!n.id.isEmpty() && !"bar".equals(n.kind) && !"input".equals(n.kind)) {
-            sb.append(" id ").append(n.id);
+            if (n.id.indexOf(' ') >= 0 || n.id.indexOf('\'') >= 0 || n.id.indexOf('"') >= 0) {
+                sb.append(" id \"").append(escapeQuotes(n.id)).append("\"");
+            } else {
+                sb.append(" id ").append(n.id);
+            }
         }
         if (!n.runAction.isEmpty() && !"list".equals(n.kind)) {
             if ("close".equalsIgnoreCase(n.runAction)) {
@@ -4789,6 +4895,18 @@ public final class StudioGuiEditor {
         if (n.enterAmp > 0.01f) sb.append(" enter_amp ").append(String.format(Locale.ROOT, "%.2f", n.enterAmp));
         if (n.exitAmp > 0.01f) sb.append(" exit_amp ").append(String.format(Locale.ROOT, "%.2f", n.exitAmp));
         if (n.idleAmp > 0.01f) sb.append(" idle_amp ").append(String.format(Locale.ROOT, "%.2f", n.idleAmp));
+        if (n.textAmp > 0.01f) sb.append(" text_amp ").append(String.format(Locale.ROOT, "%.2f", n.textAmp));
+        if (n.listAmp > 0.01f) sb.append(" list_amp ").append(String.format(Locale.ROOT, "%.2f", n.listAmp));
+        if (Math.abs(n.animSpeed - 1.0f) >= 0.01f) sb.append(" anim_speed ").append(String.format(Locale.ROOT, "%.2f", n.animSpeed));
+        if (n.hoverSpeed > 0.01f) sb.append(" hover_speed ").append(String.format(Locale.ROOT, "%.2f", n.hoverSpeed));
+        if (n.idleSpeed > 0.01f) sb.append(" idle_speed ").append(String.format(Locale.ROOT, "%.2f", n.idleSpeed));
+        if (n.listSpeed > 0.01f) sb.append(" list_speed ").append(String.format(Locale.ROOT, "%.2f", n.listSpeed));
+        if (n.hoverDelayMs >= 0) sb.append(" hover_delay ").append(n.hoverDelayMs);
+        if (n.exitDelayMs >= 0) sb.append(" exit_delay ").append(n.exitDelayMs);
+        if (n.idleDelayMs >= 0) sb.append(" idle_delay ").append(n.idleDelayMs);
+        if (n.textDelayMs >= 0) sb.append(" text_delay ").append(n.textDelayMs);
+        if (n.listDelayMs >= 0) sb.append(" list_delay ").append(n.listDelayMs);
+        if (n.animColor != 0) sb.append(" anim_color ").append(formatHexColor(n.animColor, true));
         if (!n.animEase.isEmpty() && !"ease_out".equalsIgnoreCase(n.animEase)) sb.append(" anim_ease ").append(n.animEase);
         if (!n.textAnim.isEmpty() && !"none".equalsIgnoreCase(n.textAnim)) {
             sb.append(" text_anim ").append(n.textAnim);
@@ -5209,6 +5327,54 @@ public final class StudioGuiEditor {
         if (n.idleAmp > 0.01f) {
             if (!extra.isEmpty()) extra.append(';');
             extra.append("ida=").append(String.format(Locale.ROOT, "%.2f", n.idleAmp));
+        }
+        if (n.textAmp > 0.01f) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("txa=").append(String.format(Locale.ROOT, "%.2f", n.textAmp));
+        }
+        if (n.listAmp > 0.01f) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("lsa=").append(String.format(Locale.ROOT, "%.2f", n.listAmp));
+        }
+        if (Math.abs(n.animSpeed - 1.0f) >= 0.01f) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("asp=").append(String.format(Locale.ROOT, "%.2f", n.animSpeed));
+        }
+        if (n.hoverSpeed > 0.01f) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("hsp=").append(String.format(Locale.ROOT, "%.2f", n.hoverSpeed));
+        }
+        if (n.idleSpeed > 0.01f) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("isp=").append(String.format(Locale.ROOT, "%.2f", n.idleSpeed));
+        }
+        if (n.listSpeed > 0.01f) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("lsp=").append(String.format(Locale.ROOT, "%.2f", n.listSpeed));
+        }
+        if (n.hoverDelayMs >= 0) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("hdly=").append(n.hoverDelayMs);
+        }
+        if (n.exitDelayMs >= 0) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("xdly=").append(n.exitDelayMs);
+        }
+        if (n.idleDelayMs >= 0) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("idly=").append(n.idleDelayMs);
+        }
+        if (n.textDelayMs >= 0) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("tdly=").append(n.textDelayMs);
+        }
+        if (n.listDelayMs >= 0) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("ldly=").append(n.listDelayMs);
+        }
+        if (n.animColor != 0) {
+            if (!extra.isEmpty()) extra.append(';');
+            extra.append("ac=").append(String.format(Locale.ROOT, "%08X", n.animColor));
         }
         if (!n.animEase.isEmpty() && !"ease_out".equalsIgnoreCase(n.animEase)) {
             if (!extra.isEmpty()) extra.append(';');
@@ -5906,6 +6072,8 @@ public final class StudioGuiEditor {
             anim = UiAnimEngine.compute(aKey, n.hoverAnim, n.enterAnim, n.exitAnim, n.idleAnim,
                     elHot, testExiting, exitEl, n.animInMs, n.animOutMs, n.animHoverMs, n.animDelayMs, n.animAmp, n.animEase,
                     n.hoverAmp, n.enterAmp, n.exitAmp, n.idleAmp,
+                    n.animSpeed, n.hoverSpeed, n.idleSpeed,
+                    n.hoverDelayMs, n.exitDelayMs, n.idleDelayMs, n.animColor,
                     nowMs, nowNs);
             if (anim.hasMatrix()) {
                 g.pose().pushPose();
@@ -5935,8 +6103,12 @@ public final class StudioGuiEditor {
             if (n.scriptDisabled) txtCol = 0xFFA0A0A0;
             byte ha = n.hAlign == ScreenMeta.ALIGN_AUTO ? ScreenMeta.ALIGN_CENTER : n.hAlign;
             byte va = n.vAlign == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : n.vAlign;
-            UiAnimEngine.drawAnimatedAlignedText(g, font, n.font, n.fontSize, btn.label(), bx + 4, by, Math.max(4, bw - 8), bh,
-                    ha, va, n.wrapWidth, txtCol, true, aKey + ":btn", n.textAnim, n.textSpeed, n.textLoop, nowMs);
+            String btnLbl = ElementRenderer.placeholders(btn.label(), null, 0, 0);
+            float btnTSpd = Math.max(0.1f, Math.min(5.0f, n.textSpeed * n.animSpeed));
+            float btnTAmp = n.textAmp > 0.01f ? n.textAmp : n.animAmp;
+            int btnTDly = n.textDelayMs >= 0 ? n.textDelayMs : n.animDelayMs;
+            UiAnimEngine.drawAnimatedAlignedText(g, font, n.font, n.fontSize, btnLbl, bx + 4, by, Math.max(4, bw - 8), bh,
+                    ha, va, n.wrapWidth, txtCol, true, aKey + ":btn", n.textAnim, btnTSpd, n.textLoop, btnTAmp, btnTDly, n.animColor);
         } else if (el instanceof InputElement in) {
             int[] b = nodeBounds(font, n, sw, sh);
             int bx = b[0], by = b[1], bw = b[2], bh = b[3];
@@ -7263,12 +7435,40 @@ public final class StudioGuiEditor {
             cy += cardH + 6;
         }
 
+        // 1.5. Карточка цвета анимации во вкладке Стиль (показывается, когда включена любая анимация!)
+        if (n.hasAnyAnim()) {
+            int animColH = 38;
+            drawDockCard(g, ix, cy, iw, animColH);
+            int acx = ix + 6, acw = iw - 12;
+            int acy = cy + 5;
+            g.drawString(font, tr("Цвет анимации", "Animation Color"), acx, acy, 0xFFE8EEF8, false);
+            acy += 13;
+            int swX = acx;
+            int shownCol = n.animColor != 0 ? n.animColor : 0xFF38BDF8;
+            NanoVgEngine.nvgFillRoundedSolid(g, swX, acy, 16, 14, 3f,
+                    (shownCol >>> 24) == 0 ? (0xFF000000 | shownCol) : shownCol);
+            NanoVgEngine.nvgStrokeRoundedRect(g, swX, acy, 16, 14, 3f, 1.0f,
+                    "animColor".equals(colorPickerField) ? GOLD : 0xFF3B4D6B, 0xFF233046);
+            inspectorHits.add(new HitBtn(swX, acy, 16, 14, "cpick:animColor",
+                    tr("Выбрать цвет анимаций (glide, glow, shimmer, scanline, neon_border...)",
+                            "Pick animation accent color (glide, glow, shimmer, scanline, neon_border...)")));
+            int clrW = n.animColor != 0 ? 16 : 0;
+            int hexW = Math.max(40, acw - 20 - (clrW > 0 ? clrW + 3 : 0));
+            drawField(g, font, mx, my, swX + 19, acy, hexW, "animColor",
+                    n.animColor == 0 ? "" : formatHexColor(n.animColor, true), inspectorHits);
+            if (clrW > 0) {
+                drawDockBtn(g, font, mx, my, acx + acw - clrW, acy, clrW, 14, "×", "anim:clear_color",
+                        tr("Сбросить цвет анимации на авто", "Reset animation color to auto"), false, inspectorHits);
+            }
+            cy += animColH + 6;
+        }
+
         // 2. Карточка Design & Typography (Vanilla / NanoVG, Font, Size, H/V Align, Word Wrap)
         cy = drawDesignAndTypographyCard(g, font, mx, my, ix, cy, iw, n);
         return cy;
     }
 
-    /** Вкладка 2 — Anim: карточка-аккордеон Animations (точки статуса + инлайн-сила x1.2) + Easing & Timing. */
+    /** Вкладка 2 — Anim: карточка-аккордеон Animations (скорость, сила, задержка и цвет для ВСЕХ анимаций) + Easing & Timing. */
     private static int renderInspectorAnimTab(GuiGraphics g, Font font, int mx, int my,
                                               int ix, int cy, int iw, GuiNode n) {
         if ("raw".equals(n.kind)) {
@@ -7282,12 +7482,12 @@ public final class StudioGuiEditor {
 
         // Расчёт точной высоты карточки-аккордеона Animations
         int accRowsH = 18; // header
-        accRowsH += 21 + (((animAccExpanded & (1 << 0)) != 0) ? 35 : 0); // hover
-        accRowsH += 21 + (((animAccExpanded & (1 << 1)) != 0) ? 35 : 0); // enter
-        accRowsH += 21 + (((animAccExpanded & (1 << 2)) != 0) ? 35 : 0); // exit
-        accRowsH += 21 + (((animAccExpanded & (1 << 3)) != 0) ? 19 : 0); // idle
-        if (hasText) accRowsH += 21 + (((animAccExpanded & (1 << 4)) != 0) ? 35 : 0); // text
-        if (isList) accRowsH += 21 + (((animAccExpanded & (1 << 5)) != 0) ? 19 : 0); // list
+        accRowsH += 21 + (((animAccExpanded & (1 << 0)) != 0) ? 53 : 0); // hover (drop + ms/Spd + Amp/Dly)
+        accRowsH += 21 + (((animAccExpanded & (1 << 1)) != 0) ? 53 : 0); // enter (drop + In/Dly + Amp)
+        accRowsH += 21 + (((animAccExpanded & (1 << 2)) != 0) ? 53 : 0); // exit (drop + Out/Dly + Amp)
+        accRowsH += 21 + (((animAccExpanded & (1 << 3)) != 0) ? 53 : 0); // idle (drop + Spd/Amp + Dly)
+        if (hasText) accRowsH += 21 + (((animAccExpanded & (1 << 4)) != 0) ? 53 : 0); // text (drop + Spd/Loop + Amp/Dly)
+        if (isList) accRowsH += 21 + (((animAccExpanded & (1 << 5)) != 0) ? 53 : 0); // list (drop + Spd/Amp + Dly)
         accRowsH += 4;
 
         drawDockCard(g, ix, cy, iw, accRowsH);
@@ -7295,22 +7495,28 @@ public final class StudioGuiEditor {
         int ay = cy + 5;
         g.drawString(font, tr("Анимации", "Animations"), cx, ay, 0xFFE8EEF8, false);
         ay += 13;
+        int halfW = (cw - 4) / 2;
+        int rightW = cw - halfW - 4;
 
         // 1) Hover
         float hovDispAmp = n.hoverAmp > 0.01f ? n.hoverAmp : n.animAmp;
         ay = drawAnimAccordionRow(g, font, mx, my, cx, ay, cw, 0, tr("Навед.", "Hover"), n.hoverAnim,
                 "hoverAmp", "x" + fmtNum(hovDispAmp), !n.hoverAnim.isEmpty());
         if ((animAccExpanded & (1 << 0)) != 0) {
-            int dropW = cw;
             String hLbl = (n.hoverAnim.isEmpty() ? tr("нет", "none") : n.hoverAnim) + " ▾";
-            drawDockBtn(g, font, mx, my, cx, ay, dropW, 14, hLbl,
-                    "anim_drop:hover:" + cx + ":" + (ay + 15) + ":" + Math.max(120, dropW),
+            drawDockBtn(g, font, mx, my, cx, ay, cw, 14, hLbl,
+                    "anim_drop:hover:" + cx + ":" + (ay + 15) + ":" + Math.max(120, cw),
                     tr("Выбрать анимацию при наведении", "Select hover animation"),
                     !n.hoverAnim.isEmpty() || "hover".equals(animDropdownCat), inspectorHits);
             ay += 17;
-            drawLabeledCompactField(g, font, mx, my, cx, ay, (cw - 4) / 2, "ms", "animHoverMs", Integer.toString(n.animHoverMs), inspectorHits);
-            drawLabeledCompactField(g, font, mx, my, cx + (cw - 4) / 2 + 4, ay, cw - (cw - 4) / 2 - 4, "Amp", "hoverAmp",
+            drawLabeledCompactField(g, font, mx, my, cx, ay, halfW, "ms", "animHoverMs", Integer.toString(n.animHoverMs), inspectorHits);
+            drawLabeledCompactField(g, font, mx, my, cx + halfW + 4, ay, rightW, "Spd", "hoverSpeed",
+                    n.hoverSpeed > 0.01f ? fmtNum(n.hoverSpeed) : "", inspectorHits);
+            ay += 18;
+            drawLabeledCompactField(g, font, mx, my, cx, ay, halfW, "Amp", "hoverAmp",
                     n.hoverAmp > 0.01f ? fmtNum(n.hoverAmp) : "", inspectorHits);
+            drawLabeledCompactField(g, font, mx, my, cx + halfW + 4, ay, rightW, "Dly", "hoverDelayMs",
+                    n.hoverDelayMs >= 0 ? Integer.toString(n.hoverDelayMs) : "", inspectorHits);
             ay += 18;
         }
 
@@ -7329,8 +7535,12 @@ public final class StudioGuiEditor {
             drawDockBtn(g, font, mx, my, cx + cw - repW, ay, repW, 14, "▶", "anim:replay",
                     tr("Проиграть появление", "Replay enter"), false, inspectorHits);
             ay += 17;
-            drawLabeledCompactField(g, font, mx, my, cx, ay, (cw - 4) / 2, "In", "animInMs", Integer.toString(n.animInMs), inspectorHits);
-            drawLabeledCompactField(g, font, mx, my, cx + (cw - 4) / 2 + 4, ay, cw - (cw - 4) / 2 - 4, "Dly", "animDelayMs", Integer.toString(n.animDelayMs), inspectorHits);
+            drawLabeledCompactField(g, font, mx, my, cx, ay, halfW, "In", "animInMs", Integer.toString(n.animInMs), inspectorHits);
+            drawLabeledCompactField(g, font, mx, my, cx + halfW + 4, ay, rightW, "Dly", "animDelayMs", Integer.toString(n.animDelayMs), inspectorHits);
+            ay += 18;
+            drawLabeledCompactField(g, font, mx, my, cx, ay, halfW, "Amp", "enterAmp",
+                    n.enterAmp > 0.01f ? fmtNum(n.enterAmp) : "", inspectorHits);
+            drawLabeledCompactField(g, font, mx, my, cx + halfW + 4, ay, rightW, "Spd", "animSpeed", fmtNum(n.animSpeed), inspectorHits);
             ay += 18;
         }
 
@@ -7349,23 +7559,35 @@ public final class StudioGuiEditor {
             drawDockBtn(g, font, mx, my, cx + cw - repW, ay, repW, 14, "◀", "anim:replay_exit",
                     tr("Проиграть вылет", "Replay exit"), false, inspectorHits);
             ay += 17;
-            drawLabeledCompactField(g, font, mx, my, cx, ay, (cw - 4) / 2, "Out", "animOutMs", Integer.toString(n.animOutMs), inspectorHits);
-            drawLabeledCompactField(g, font, mx, my, cx + (cw - 4) / 2 + 4, ay, cw - (cw - 4) / 2 - 4, "Amp", "exitAmp",
+            drawLabeledCompactField(g, font, mx, my, cx, ay, halfW, "Out", "animOutMs", Integer.toString(n.animOutMs), inspectorHits);
+            drawLabeledCompactField(g, font, mx, my, cx + halfW + 4, ay, rightW, "Dly", "exitDelayMs",
+                    n.exitDelayMs >= 0 ? Integer.toString(n.exitDelayMs) : "", inspectorHits);
+            ay += 18;
+            drawLabeledCompactField(g, font, mx, my, cx, ay, halfW, "Amp", "exitAmp",
                     n.exitAmp > 0.01f ? fmtNum(n.exitAmp) : "", inspectorHits);
+            drawLabeledCompactField(g, font, mx, my, cx + halfW + 4, ay, rightW, "Spd", "animSpeed", fmtNum(n.animSpeed), inspectorHits);
             ay += 18;
         }
 
         // 4) Idle
-        float idlDispAmp = n.idleAmp > 0.01f ? n.idleAmp : n.animAmp;
+        float idlDispSpd = n.idleSpeed > 0.01f ? n.idleSpeed : n.animSpeed;
         ay = drawAnimAccordionRow(g, font, mx, my, cx, ay, cw, 3, tr("Цикл", "Idle"), n.idleAnim,
-                "idleAmp", "x" + fmtNum(idlDispAmp), !n.idleAnim.isEmpty());
+                "idleSpeed", "x" + fmtNum(idlDispSpd), !n.idleAnim.isEmpty());
         if ((animAccExpanded & (1 << 3)) != 0) {
             String iLbl = (n.idleAnim.isEmpty() ? tr("нет", "none") : n.idleAnim) + " ▾";
             drawDockBtn(g, font, mx, my, cx, ay, cw, 14, iLbl,
                     "anim_drop:idle:" + cx + ":" + (ay + 15) + ":" + Math.max(120, cw),
                     tr("Выбрать фоновую анимацию", "Select idle animation"),
                     !n.idleAnim.isEmpty() || "idle".equals(animDropdownCat), inspectorHits);
-            ay += 19;
+            ay += 17;
+            drawLabeledCompactField(g, font, mx, my, cx, ay, halfW, "Spd", "idleSpeed",
+                    n.idleSpeed > 0.01f ? fmtNum(n.idleSpeed) : "", inspectorHits);
+            drawLabeledCompactField(g, font, mx, my, cx + halfW + 4, ay, rightW, "Amp", "idleAmp",
+                    n.idleAmp > 0.01f ? fmtNum(n.idleAmp) : "", inspectorHits);
+            ay += 18;
+            drawLabeledCompactField(g, font, mx, my, cx, ay, cw, "Dly", "idleDelayMs",
+                    n.idleDelayMs >= 0 ? Integer.toString(n.idleDelayMs) : "", inspectorHits);
+            ay += 18;
         }
 
         // 5) Text (если элемент содержит текст)
@@ -7387,27 +7609,42 @@ public final class StudioGuiEditor {
                 drawDockBtn(g, font, mx, my, cx + cw - 44, ay, 44, 14, tr("Цикл", "Loop"), "tog:textLoop",
                         tr("Зациклить печатание/декодирование", "Loop text animation"), n.textLoop, inspectorHits);
                 ay += 18;
+                drawLabeledCompactField(g, font, mx, my, cx, ay, halfW, "Amp", "textAmp",
+                        n.textAmp > 0.01f ? fmtNum(n.textAmp) : "", inspectorHits);
+                drawLabeledCompactField(g, font, mx, my, cx + halfW + 4, ay, rightW, "Dly", "textDelayMs",
+                        n.textDelayMs >= 0 ? Integer.toString(n.textDelayMs) : "", inspectorHits);
+                ay += 18;
             }
         }
 
         // 6) Rows (для list)
         if (isList) {
+            float lstDispSpd = n.listSpeed > 0.01f ? n.listSpeed : n.animSpeed;
             ay = drawAnimAccordionRow(g, font, mx, my, cx, ay, cw, 5, tr("Строки", "Rows"), n.listAnim,
-                    null, null, !n.listAnim.isEmpty());
+                    "listSpeed", "x" + fmtNum(lstDispSpd), !n.listAnim.isEmpty());
             if ((animAccExpanded & (1 << 5)) != 0) {
                 String lLbl = (n.listAnim.isEmpty() ? tr("нет", "none") : n.listAnim) + " ▾";
                 drawDockBtn(g, font, mx, my, cx, ay, cw, 14, lLbl,
                         "anim_drop:list:" + cx + ":" + (ay + 15) + ":" + Math.max(120, cw),
                         tr("Анимация перетекания строк списка", "List row transition animation"),
                         !n.listAnim.isEmpty() || "list".equals(animDropdownCat), inspectorHits);
-                ay += 19;
+                ay += 17;
+                drawLabeledCompactField(g, font, mx, my, cx, ay, halfW, "Spd", "listSpeed",
+                        n.listSpeed > 0.01f ? fmtNum(n.listSpeed) : "", inspectorHits);
+                drawLabeledCompactField(g, font, mx, my, cx + halfW + 4, ay, rightW, "Amp", "listAmp",
+                        n.listAmp > 0.01f ? fmtNum(n.listAmp) : "", inspectorHits);
+                ay += 18;
+                drawLabeledCompactField(g, font, mx, my, cx, ay, cw, "Dly", "listDelayMs",
+                        n.listDelayMs >= 0 ? Integer.toString(n.listDelayMs) : "", inspectorHits);
+                ay += 18;
             }
         }
 
         cy += accRowsH + 6;
 
-        // Карточка общих параметров: Кривая (Ease), Общая сила (Base Amp), кнопки предпросмотра
-        int baseCardH = 74;
+        // Карточка общих параметров: Кривая (Ease), Общая скорость/сила/задержка, Цвет анимации, кнопки предпросмотра
+        boolean showAnimColor = n.hasAnyAnim();
+        int baseCardH = showAnimColor ? 110 : 92;
         drawDockCard(g, ix, cy, iw, baseCardH);
         int bx = ix + 6, bw = iw - 12;
         int by = cy + 5;
@@ -7423,9 +7660,32 @@ public final class StudioGuiEditor {
         by += 17;
 
         int half = (bw - 4) / 2;
-        drawLabeledCompactField(g, font, mx, my, bx, by, half, tr("Сила", "Amp"), "animAmp", fmtNum(n.animAmp), inspectorHits);
-        drawLabeledCompactField(g, font, mx, my, bx + half + 4, by, bw - half - 4, "Dly", "animDelayMs", Integer.toString(n.animDelayMs), inspectorHits);
+        drawLabeledCompactField(g, font, mx, my, bx, by, half, tr("Скор", "Spd"), "animSpeed", fmtNum(n.animSpeed), inspectorHits);
+        drawLabeledCompactField(g, font, mx, my, bx + half + 4, by, bw - half - 4, tr("Сила", "Amp"), "animAmp", fmtNum(n.animAmp), inspectorHits);
         by += 18;
+        drawLabeledCompactField(g, font, mx, my, bx, by, bw, tr("Зад.мс", "Delay"), "animDelayMs", Integer.toString(n.animDelayMs), inspectorHits);
+        by += 18;
+
+        if (showAnimColor) {
+            int swX = bx;
+            int shownCol = n.animColor != 0 ? n.animColor : 0xFF38BDF8;
+            NanoVgEngine.nvgFillRoundedSolid(g, swX, by, 16, 14, 3f,
+                    (shownCol >>> 24) == 0 ? (0xFF000000 | shownCol) : shownCol);
+            NanoVgEngine.nvgStrokeRoundedRect(g, swX, by, 16, 14, 3f, 1.0f,
+                    "animColor".equals(colorPickerField) ? GOLD : 0xFF3B4D6B, 0xFF233046);
+            inspectorHits.add(new HitBtn(swX, by, 16, 14, "cpick:animColor",
+                    tr("Цвет анимации (glide, glow, shimmer, scanline, neon_border...)",
+                            "Animation accent color (glide, glow, shimmer, scanline, neon_border...)")));
+            int clrW = n.animColor != 0 ? 16 : 0;
+            int hexW = Math.max(36, bw - 20 - (clrW > 0 ? clrW + 3 : 0));
+            drawField(g, font, mx, my, swX + 19, by, hexW, "animColor",
+                    n.animColor == 0 ? "" : formatHexColor(n.animColor, true), inspectorHits);
+            if (clrW > 0) {
+                drawDockBtn(g, font, mx, my, bx + bw - clrW, by, clrW, 14, "×", "anim:clear_color",
+                        tr("Сбросить цвет анимации на авто", "Reset animation color to auto"), false, inspectorHits);
+            }
+            by += 18;
+        }
 
         int pBtns = hasText ? 3 : 2;
         int pbW = (bw - (pBtns - 1) * 3) / pBtns;
@@ -10665,7 +10925,15 @@ public final class StudioGuiEditor {
             if ("replay_exit".equals(sub)) {
                 animExitTestKey = aKey;
                 animExitTestStartMs = System.currentTimeMillis();
-                animExitTestDurMs = Math.max(60, sel.animOutMs);
+                float spd = Math.max(0.1f, sel.animSpeed);
+                animExitTestDurMs = Math.max(60, Math.round(sel.animOutMs / spd) + Math.max(0, sel.exitDelayMs));
+                return;
+            }
+            if ("clear_color".equals(sub)) {
+                pushUndo();
+                sel.animColor = 0;
+                if ("animColor".equals(colorPickerField)) colorPickerField = null;
+                syncLiveIfNeeded(doc);
                 return;
             }
             return;
@@ -12001,11 +12269,23 @@ public final class StudioGuiEditor {
             case "animOutMs" -> Integer.toString(n.animOutMs);
             case "animHoverMs" -> Integer.toString(n.animHoverMs);
             case "animDelayMs" -> Integer.toString(n.animDelayMs);
+            case "hoverDelayMs" -> n.hoverDelayMs >= 0 ? Integer.toString(n.hoverDelayMs) : "";
+            case "exitDelayMs" -> n.exitDelayMs >= 0 ? Integer.toString(n.exitDelayMs) : "";
+            case "idleDelayMs" -> n.idleDelayMs >= 0 ? Integer.toString(n.idleDelayMs) : "";
+            case "textDelayMs" -> n.textDelayMs >= 0 ? Integer.toString(n.textDelayMs) : "";
+            case "listDelayMs" -> n.listDelayMs >= 0 ? Integer.toString(n.listDelayMs) : "";
             case "animAmp" -> fmtNum(n.animAmp);
             case "hoverAmp" -> n.hoverAmp > 0.01f ? fmtNum(n.hoverAmp) : "";
             case "enterAmp" -> n.enterAmp > 0.01f ? fmtNum(n.enterAmp) : "";
             case "exitAmp" -> n.exitAmp > 0.01f ? fmtNum(n.exitAmp) : "";
             case "idleAmp" -> n.idleAmp > 0.01f ? fmtNum(n.idleAmp) : "";
+            case "textAmp" -> n.textAmp > 0.01f ? fmtNum(n.textAmp) : "";
+            case "listAmp" -> n.listAmp > 0.01f ? fmtNum(n.listAmp) : "";
+            case "animSpeed" -> fmtNum(n.animSpeed);
+            case "hoverSpeed" -> n.hoverSpeed > 0.01f ? fmtNum(n.hoverSpeed) : "";
+            case "idleSpeed" -> n.idleSpeed > 0.01f ? fmtNum(n.idleSpeed) : "";
+            case "listSpeed" -> n.listSpeed > 0.01f ? fmtNum(n.listSpeed) : "";
+            case "animColor" -> n.animColor == 0 ? "" : formatHexColor(n.animColor, true);
             case "textSpeed" -> fmtNum(n.textSpeed);
             case "rw_val", "rw_x", "rw_y", "rw_w", "rw_h", "rw_rad", "rw_scale", "rw_spin", "rw_color", "rw_border" -> {
                 RowWidgetNode rw = selectedRowWidget(n);
@@ -12114,7 +12394,21 @@ public final class StudioGuiEditor {
         GuiNode n = selectedNode();
         if (n == null) return;
         switch (field) {
-            case "id" -> n.id = raw.strip().replace(' ', '_');
+            case "id" -> {
+                // Пробелы внутри %...% и {...} (например hud_%player's name%) сохраняем, а внешние заменяем на '_'
+                String s = raw.strip();
+                StringBuilder cleaned = new StringBuilder(s.length());
+                boolean inPct = false;
+                int br = 0;
+                for (int ci = 0; ci < s.length(); ci++) {
+                    char ch = s.charAt(ci);
+                    if (ch == '{') br++;
+                    else if (ch == '}' && br > 0) br--;
+                    else if (ch == '%' && br == 0) inPct = !inPct;
+                    cleaned.append((ch == ' ' && !inPct && br == 0) ? '_' : ch);
+                }
+                n.id = cleaned.toString();
+            }
             case "layer" -> n.layer = parseIntSafe(raw, n.layer);
             case "x" -> n.x = parseIntSafe(raw, n.x);
             case "y" -> n.y = parseIntSafe(raw, n.y);
@@ -12122,7 +12416,7 @@ public final class StudioGuiEditor {
             case "h" -> n.h = Math.max("text".equals(n.kind) ? 0 : 1, parseIntSafe(raw, n.h));
             case "text" -> n.text = raw;
             case "color", "styleBg", "boxGrad", "boxBorder", "barBgColor", "barColor2", "barBorder", "barTrailColor",
-                    "knobColor", "trackColor", "focusColor", "listBgColor", "listBorderColor",
+                    "knobColor", "trackColor", "focusColor", "listBgColor", "listBorderColor", "animColor",
                     "r_rowColor", "r_rowGrad", "r_rowBorder", "r_rowAccent", "r_rowHover", "rc_bg", "rc_border", "rc_text",
                     "rw_color", "rw_border" -> {
                 if (raw.isBlank() || "none".equalsIgnoreCase(raw.strip())) {
@@ -12252,10 +12546,40 @@ public final class StudioGuiEditor {
             }
             case "tooltip" -> n.tooltip = raw;
             case "hotkey" -> n.hotkey = raw.strip().toLowerCase(Locale.ROOT);
-            case "animInMs" -> n.animInMs = Math.max(40, Math.min(5000, parseIntSafe(raw, n.animInMs)));
+            case "animInMs" -> {
+                n.animInMs = Math.max(40, Math.min(5000, parseIntSafe(raw, n.animInMs)));
+                UiAnimEngine.resetEnterTime("stu:" + activeScreenIdx + ":" + n.id + ":" + n.kind + ":" + n.x + ":" + n.y);
+            }
             case "animOutMs" -> n.animOutMs = Math.max(40, Math.min(5000, parseIntSafe(raw, n.animOutMs)));
             case "animHoverMs" -> n.animHoverMs = Math.max(20, Math.min(3000, parseIntSafe(raw, n.animHoverMs)));
-            case "animDelayMs" -> n.animDelayMs = Math.max(0, Math.min(5000, parseIntSafe(raw, n.animDelayMs)));
+            case "animDelayMs" -> {
+                n.animDelayMs = Math.max(0, Math.min(5000, parseIntSafe(raw, n.animDelayMs)));
+                UiAnimEngine.resetEnterTime("stu:" + activeScreenIdx + ":" + n.id + ":" + n.kind + ":" + n.x + ":" + n.y);
+                UiAnimEngine.resetAllTextAnims();
+            }
+            case "hoverDelayMs" -> {
+                String c = raw.strip();
+                n.hoverDelayMs = c.isEmpty() ? -1 : Math.max(0, Math.min(5000, parseIntSafe(c, 0)));
+            }
+            case "exitDelayMs" -> {
+                String c = raw.strip();
+                n.exitDelayMs = c.isEmpty() ? -1 : Math.max(0, Math.min(5000, parseIntSafe(c, 0)));
+            }
+            case "idleDelayMs" -> {
+                String c = raw.strip();
+                n.idleDelayMs = c.isEmpty() ? -1 : Math.max(0, Math.min(5000, parseIntSafe(c, 0)));
+                UiAnimEngine.resetEnterTime("stu:" + activeScreenIdx + ":" + n.id + ":" + n.kind + ":" + n.x + ":" + n.y);
+            }
+            case "textDelayMs" -> {
+                String c = raw.strip();
+                n.textDelayMs = c.isEmpty() ? -1 : Math.max(0, Math.min(5000, parseIntSafe(c, 0)));
+                UiAnimEngine.resetAllTextAnims();
+            }
+            case "listDelayMs" -> {
+                String c = raw.strip();
+                n.listDelayMs = c.isEmpty() ? -1 : Math.max(0, Math.min(5000, parseIntSafe(c, 0)));
+                UiAnimEngine.resetAllTextAnims();
+            }
             case "animAmp" -> n.animAmp = (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(raw.replace("x", "").replace("X", ""), n.animAmp)));
             case "hoverAmp" -> {
                 String c = raw.replace("x", "").replace("X", "").strip();
@@ -12264,6 +12588,7 @@ public final class StudioGuiEditor {
             case "enterAmp" -> {
                 String c = raw.replace("x", "").replace("X", "").strip();
                 n.enterAmp = c.isEmpty() ? 0f : (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(c, 1.0)));
+                UiAnimEngine.resetEnterTime("stu:" + activeScreenIdx + ":" + n.id + ":" + n.kind + ":" + n.x + ":" + n.y);
             }
             case "exitAmp" -> {
                 String c = raw.replace("x", "").replace("X", "").strip();
@@ -12273,7 +12598,37 @@ public final class StudioGuiEditor {
                 String c = raw.replace("x", "").replace("X", "").strip();
                 n.idleAmp = c.isEmpty() ? 0f : (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(c, 1.0)));
             }
-            case "textSpeed" -> n.textSpeed = (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(raw.replace("x", "").replace("X", ""), n.textSpeed)));
+            case "textAmp" -> {
+                String c = raw.replace("x", "").replace("X", "").strip();
+                n.textAmp = c.isEmpty() ? 0f : (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(c, 1.0)));
+                UiAnimEngine.resetAllTextAnims();
+            }
+            case "listAmp" -> {
+                String c = raw.replace("x", "").replace("X", "").strip();
+                n.listAmp = c.isEmpty() ? 0f : (float) Math.max(0.1, Math.min(3.0, parseDoubleSafe(c, 1.0)));
+            }
+            case "animSpeed" -> {
+                n.animSpeed = (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(raw.replace("x", "").replace("X", ""), n.animSpeed)));
+                UiAnimEngine.resetEnterTime("stu:" + activeScreenIdx + ":" + n.id + ":" + n.kind + ":" + n.x + ":" + n.y);
+                UiAnimEngine.resetAllTextAnims();
+            }
+            case "hoverSpeed" -> {
+                String c = raw.replace("x", "").replace("X", "").strip();
+                n.hoverSpeed = c.isEmpty() ? 0f : (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(c, 1.0)));
+            }
+            case "idleSpeed" -> {
+                String c = raw.replace("x", "").replace("X", "").strip();
+                n.idleSpeed = c.isEmpty() ? 0f : (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(c, 1.0)));
+            }
+            case "listSpeed" -> {
+                String c = raw.replace("x", "").replace("X", "").strip();
+                n.listSpeed = c.isEmpty() ? 0f : (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(c, 1.0)));
+                UiAnimEngine.resetAllTextAnims();
+            }
+            case "textSpeed" -> {
+                n.textSpeed = (float) Math.max(0.1, Math.min(5.0, parseDoubleSafe(raw.replace("x", "").replace("X", ""), n.textSpeed)));
+                UiAnimEngine.resetAllTextAnims();
+            }
             case "rw_val", "rw_x", "rw_y", "rw_w", "rw_h", "rw_rad", "rw_scale", "rw_spin" -> {
                 RowWidgetNode rw = selectedRowWidget(n);
                 if (rw != null) {
@@ -12337,6 +12692,7 @@ public final class StudioGuiEditor {
             case "focusColor" -> n.focusColor;
             case "listBgColor" -> n.listBgColor;
             case "listBorderColor" -> n.listBorderColor;
+            case "animColor" -> n.animColor;
             case "r_rowColor" -> sr != null ? sr.rowColor : 0;
             case "r_rowGrad" -> sr != null ? sr.rowGrad : 0;
             case "r_rowBorder" -> sr != null ? sr.rowBorder : 0;
@@ -12394,6 +12750,7 @@ public final class StudioGuiEditor {
             case "focusColor" -> n.focusColor = col;
             case "listBgColor" -> n.listBgColor = col;
             case "listBorderColor" -> n.listBorderColor = col;
+            case "animColor" -> n.animColor = col;
             case "r_rowColor" -> {
                 if (sr != null) sr.rowColor = col;
             }

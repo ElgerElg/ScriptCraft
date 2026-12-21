@@ -15,8 +15,26 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.5.0",
+  version: "1.5.1",
   releases: {
+    "1.5.1": {
+      "screen-ui-animations": {
+        ru: "Скорость, сила и задержка теперь реально работают для ВСЕХ категорий UI-анимаций (hover, enter, exit, idle, text, list) в GUI, HUD, 3D-экранах и редакторе: добавлены anim_speed, hover_speed, idle_speed, list_speed, text_amp, list_amp, индивидуальные задержки (hover_delay, exit_delay, idle_delay, text_delay, list_delay) и настройка цвета анимаций anim_color (для glide, glow, shimmer, scanline, neon_border, accent_bar и др.) с выбором цвета во вкладках «Стиль» и «Анимации».",
+        en: "Speed, strength, and delay now work reliably across ALL UI animation categories (hover, enter, exit, idle, text, list) in GUI, HUD, 3D World Screens, and Studio preview: added anim_speed, hover_speed, idle_speed, list_speed, text_amp, list_amp, per-animation delays (hover_delay, exit_delay, idle_delay, text_delay, list_delay), and anim_color (for glide, glow, shimmer, scanline, neon_border, accent_bar, etc.) with a color picker in both Style and Animations tabs."
+      },
+      "eff-console-command": {
+        ru: "Исправлены дефекты и появление <none> при запуске команд и функций от консоли или игрока: пустые опциональные аргументы и null-параметры функций больше не передаются как буквальная строка <none>; execute console command и make ... execute command теперь принимают любые выражения (а также формы make console execute command, execute command ... as ..., sudo и call/run/execute function); починено запекание arg-1 и %player% в кнопках GUI и 3D-экранов.",
+        en: "Fixed <none> leaks and argument defects when running commands and functions from console or players: unset optional arguments and null function text parameters no longer pass literal \"<none>\"; execute console command and make ... execute command now accept arbitrary expressions (plus make console execute command, execute command ... as ..., sudo, and call/run/execute function); fixed arg-1 and %player% baking in GUI and 3D screen buttons."
+      },
+      "screen-dynamic": {
+        ru: "Открытые GUI-экраны (open screen) теперь автоматически обновляют глобальные переменные {var}, списки {list::*}, кастомные атрибуты и живые серверные выражения (%formatted time%, %online%, %tps%, %prefix% и др.) в реальном времени так же, как HUD; клиентские плейсхолдеры (%client_time%, %client_time_sec%, %client_date%, %client_datetime%, %fps%, %ping%) обновляются каждый кадр во всех элементах GUI (включая кнопки, списки, ползунки, переключатели и подсказки полей ввода).",
+        en: "Open GUI screens (open screen) now auto-refresh global {variables}, {list::*} wildcards, custom attributes, and live server expressions (%formatted time%, %online%, %tps%, %prefix%, etc.) in real time just like HUD; client-side placeholders (%client_time%, %client_time_sec%, %client_date%, %client_datetime%, %fps%, %ping%) now update every frame across all GUI elements including buttons, lists, sliders, toggles, and input hints."
+      },
+      "hud-create": {
+        ru: "Исправлена работа динамических ID и имён групп с никнеймами и плейсхолдерами (%player%, %loop-player%, %player's name%, {var}) в HUD, GUI и 3D-экранах: create hud, update hud, hide/show/remove hud, set text/bar и screen-команды теперь всегда раскрывают плейсхолдеры в ID и сопоставляют их без учёта регистра, включая вызовы из консоли.",
+        en: "Fixed dynamic IDs and group names containing player nicknames or placeholders (%player%, %loop-player%, %player's name%, {var}) across HUD, GUI, and 3D World Screens: create hud, update hud, hide/show/remove hud, set text/bar, and screen actions now always resolve placeholders in IDs and match case-insensitively, including when executed from console."
+      }
+    },
     "1.5.0": {
       "screen-drag-groups": {
         ru: "Добавлены логические группы элементов (group \"<имя>\"), клиентский Drag & Drop (draggable, drag_handle), команды смещения групп (set offset of screen group / hud, move screen/hud group) и выражения drag x/y of — позволяет делать перетаскиваемые окна вроде кастомного чата с синхронизацией позиции HUD.",
@@ -2007,36 +2025,42 @@ set player's level to 0`,
     id: "eff-console-command", category: "effects",
     name: { ru: "Команда от консоли", en: "Console command" },
     syntax: [
-      "execute console command \"<command>\"",
-      "console command \"<command>\"",
-      "run console command \"<command>\""
+      "execute console command <expr>",
+      "console command <expr>",
+      "run console command <expr>",
+      "make console execute|run command <expr>",
+      "execute|run command <expr> as console"
     ],
     desc: {
-      ru: "Выполняет команду с правами **консоли** (`/` в начале не обязателен). Выключается `allowCommandEffects = false`. Не подставляйте сюда `%args%` в командах для обычных игроков. Из эффект-команд в чате — только операторам.",
-      en: "Runs a command with **console** permissions (leading `/` optional). Disabled by `allowCommandEffects = false`. Never put `%args%` here in commands available to regular players. From chat effect commands — operators only."
+      ru: "Выполняет команду с правами **консоли** (`/` в начале не обязателен). Принимает строку в кавычках или любое выражение (например переменную `{cmd}`). Начиная с **v1.5.1**, незаданные опциональные аргументы команды (`%arg-2%`, `%args%`) и `null`-параметры функций больше не подставляются как буквальная строка `<none>`, а аккуратно опускаются. Выключается `allowCommandEffects = false`. Из эффект-команд в чате — только операторам.",
+      en: "Runs a command with **console** permissions (leading `/` optional). Accepts a quoted string or any expression (such as `{cmd}`). Since **v1.5.1**, unset optional command arguments (`%arg-2%`, `%args%`) and `null` function parameters are omitted cleanly instead of passing a literal `<none>` string. Disabled by `allowCommandEffects = false`. From chat effect commands — operators only."
     },
-    example: `# Выполнение команды от имени консоли сервера
-command /day:
+    example: `# Выполнение команды от имени консоли сервера (включая аргументы)
+command /day [text]:
 	permission: 2
 	execute console command "time set day"
-	execute console command "weather clear"`,
+	make console execute command "weather clear %arg-1%"`,
     since: "0.1.2", related: ["eff-player-command","cfg-allowCommandEffects"]
   },
   {
     id: "eff-player-command", category: "effects",
     name: { ru: "Команда от игрока", en: "Make player run command" },
     syntax: [
-      "make <target> execute command \"<command>\"",
-      "make <target> command \"<command>\"",
-      "make <target> run command \"<command>\""
+      "make <target> execute command <expr>",
+      "make <target> command <expr>",
+      "make <target> run command <expr>",
+      "execute|run player command <expr>",
+      "execute|run command <expr> as <target>",
+      "sudo <target> <expr>"
     ],
     desc: {
-      ru: "Каждый игрок цели выполняет команду со своими правами. Выключается `allowCommandEffects = false`.",
-      en: "Each target player runs the command with their own permissions. Disabled by `allowCommandEffects = false`."
+      ru: "Каждый игрок цели выполняет команду со своими правами. Принимает строку или любое выражение. С **v1.5.1** при запуске из консоли, `on load` или `every` плейсхолдер `%player%` вычисляется отдельно для каждого целевого игрока (а не как `<none>`), а незаданные опциональные аргументы не превращаются в `<none>`. Выключается `allowCommandEffects = false`.",
+      en: "Each target player runs the command with their own permissions. Accepts a string or any expression. Since **v1.5.1**, when run from console, `on load`, or `every`, `%player%` resolves per target player instead of `<none>`, and unset optional arguments are cleanly omitted. Disabled by `allowCommandEffects = false`."
     },
-    example: `# Выполнить команду от имени игрока (с его правами)
+    example: `# Выполнить команду от имени игрока (работает и из консоли!)
 make player execute command "spawn"
-make all players execute command "me готов к игре!"`,
+make all players execute command "me (%player%) готов к игре!"
+sudo arg-1 "kit starter"`,
     since: "0.1.2", related: ["eff-console-command"]
   },
   {
@@ -3712,8 +3736,8 @@ list horizontal at 0 -90 size 240x22 row_height 18 spacing 4 align center no scr
       "close screen [of <target>]"
     ],
     desc: {
-      ru: "Обновляет уже открытый кастомный экран (`screen`) или активный `hud` игрока на лету **без повторного `open screen` и без пересоздания окна** (фокус, прокрутка и зажатые клавиши сохраняются). Поддерживается динамическая выдача оружия и брони (включая модовое оружие с SNBT вроде `tacz:modern_kinetic_gun{GunId:\"tacz:hk416d\"}`), смена и остановка 3D-анимаций (`set anim` / `play anim` / `stop anim`), поз (`walk`/`sneaking`), цветов и рамок (`set color`/`set border`), затемнения фона (`set dim of screen to true|false`), скина, моба, вращения, взгляда, координат и размеров. Все экраны и HUD также автоматически адаптируют масштаб элементов относительно их `anchor` на маленьких разрешениях / крупных GUI Scale и 4K.",
-      en: "Updates a player's currently open custom `screen` or active `hud` on the fly **without re-running `open screen` and without recreating the GUI** (focus, scroll and held keys are preserved). Supports dynamic weapon & armor equipping (including full SNBT items such as `tacz:modern_kinetic_gun{GunId:\"tacz:hk416d\"}`), live 3D animation switching (`set anim` / `play anim` / `stop anim`), poses (`walk`/`sneaking`), dynamic fill & border colors (`set color`/`set border`), screen background darkening (`set dim of screen to true|false`), 3D skin/entity/spin/look, coordinates, and size. All GUI screens and HUD overlays also globally auto-scale around each element's `anchor` on small resolutions, high GUI Scales, and 4K displays."
+      ru: "Обновляет уже открытый кастомный экран (`screen`) или активный `hud` игрока на лету **без повторного `open screen` и без пересоздания окна** (фокус, прокрутка и зажатые клавиши сохраняются). **Живое автообновление GUI (v1.5.1):** все глобальные `{переменные}` (включая списки `list from {x::*}`), кастомные `attribute` и серверные выражения (`%formatted time%`, `%online%`, `%tps%`, `%prefix%` и др.) на открытом экране обновляются автоматически без ручных циклов, а клиентские плейсхолдеры (`%client_time%`, `%client_time_sec%`, `%client_date%`, `%client_datetime%`, `%fps%`, `%ping%`) обновляются каждый кадр во всех элементах (включая кнопки, списки, ползунки, переключатели и подсказки полей ввода). ID элементов и групп поддерживают динамические плейсхолдеры вроде `id \"panel_%player%\"` с регистронезависимым поиском. Поддерживается динамическая выдача оружия и брони, смена и остановка 3D-анимаций, поз, цветов и рамок, затемнения фона, скина, моба, вращения, взгляда, координат и размеров.",
+      en: "Updates a player's currently open custom `screen` or active `hud` on the fly **without re-running `open screen` and without recreating the GUI** (focus, scroll and held keys are preserved). **Live GUI auto-refresh (v1.5.1):** global `{variables}` (including `list from {x::*}`), custom `attribute`s, and server expressions (`%formatted time%`, `%online%`, `%tps%`, `%prefix%`, etc.) inside an open screen update automatically in real time, while client-side placeholders (`%client_time%`, `%client_time_sec%`, `%client_date%`, `%client_datetime%`, `%fps%`, `%ping%`) refresh every frame across all elements (including buttons, lists, sliders, toggles, and input hints). Element and group IDs support dynamic placeholders such as `id \"panel_%player%\"` with case-insensitive lookup. Supports dynamic weapon & armor equipping, live 3D animation switching, poses, fill & border colors, screen background darkening, 3D skin/entity/spin/look, coordinates, and size."
     },
     example: `# Точечное обновление текста, скин-модели, активности списка и видимости
 set text of screen "score" for player to "&eОчки: &f%{score::%player%}%"
@@ -3735,8 +3759,8 @@ update screen for player:
       "create hud \"<group>\" for <target>:"
     ],
     desc: {
-      ru: "Рисует поверх экрана игры группу элементов, перечисленных с отступом ниже: `text`, `image`, `slot`, `bar`, `hotbar`, `list`, `entity`/`player` (кнопок нет — HUD не принимает клики). Имя группы — латиница. Повторный `create hud` с тем же именем заменяет группу целиком (если ничего не изменилось — пакет не отправляется). **Живое автообновление в реальном времени (v1.4.9):** все глобальные `{переменные}` (включая списки `{list::*}` и вычисления вроде `%round({coins::%player%})%`), кастомные `attribute`, а также любые живые серверные выражения (`%prefix%`, `%suffix%`, `%group%`, `%prefix of player%`, `%online%`, `%tps%`, `%world%`, `%gamemode%`, `%region at player%`, `%amount of ...%`, `bar value <выражение>`, `list from {x::*}`) обновляются автоматически — пакет уходит только этому игроку и только если итоговый текст/значение реально изменились. Одноразовые значения события (`%arg-1%`, `%message%`, `%{_local}%`) фиксируются в момент создания HUD. HUD хранится на сервере: после перезахода игрок получает его снова, при остановке сервера он очищается. `/sc reload` и `/sc reload <скрипт>` заново применяют HUD из `on load` и `on join` этого скрипта игрокам, которые уже онлайн: `create hud for player` без игрока в контексте идёт всем онлайн. Группа запоминает создавший её скрипт: `/sc disable` этого скрипта убирает её у всех. До 128 элементов на игрока.",
-      en: "Draws a group of elements over the game screen, listed indented below: `text`, `image`, `slot`, `bar`, `hotbar`, `list`, `entity`/`player` (no buttons — the HUD takes no clicks). The group name is Latin. Running `create hud` again with the same name replaces the whole group (nothing is sent if nothing changed). **Real-time live auto-refresh (v1.4.9):** all global `{variables}` (including `{list::*}` wildcards and math such as `%round({coins::%player%})%`), custom `attribute`s, and any live server expressions (`%prefix%`, `%suffix%`, `%group%`, `%prefix of player%`, `%online%`, `%tps%`, `%world%`, `%gamemode%`, `%region at player%`, `%amount of ...%`, `bar value <expr>`, `list from {x::*}`) refresh automatically — packets go only to that player and only when the rendered value actually changes. One-shot event values (`%arg-1%`, `%message%`, `%{_local}%`) are baked at HUD creation time. The HUD is kept on the server: players get it back after re-joining, and it is cleared when the server stops. `/sc reload` and `/sc reload <script>` reapply that script's HUD from `on load` and `on join` for players already online: `create hud for player` with no player in context goes to everyone online. A group remembers the script that created it: `/sc disable` of that script removes it for everyone. Up to 128 elements per player."
+      ru: "Рисует поверх экрана игры группу элементов, перечисленных с отступом ниже: `text`, `image`, `slot`, `bar`, `hotbar`, `list`, `entity`/`player` (кнопок нет — HUD не принимает клики). Имя группы и `id` элементов поддерживают латиницу, цифры, `_ . -` и динамические плейсхолдеры вроде `\"hud_%player%\"` или `id \"bar_%player%\"` (v1.5.1 — раскрываются при создании, скрытии, удалении и обновлении, с регистронезависимым поиском). Повторный `create hud` с тем же именем заменяет группу целиком (если ничего не изменилось — пакет не отправляется). **Живое автообновление в реальном времени (v1.4.9):** все глобальные `{переменные}` (включая списки `{list::*}` и вычисления вроде `%round({coins::%player%})%`), кастомные `attribute`, а также любые живые серверные выражения (`%prefix%`, `%suffix%`, `%group%`, `%prefix of player%`, `%online%`, `%tps%`, `%world%`, `%gamemode%`, `%region at player%`, `%amount of ...%`, `bar value <выражение>`, `list from {x::*}`) обновляются автоматически — пакет уходит только этому игроку и только если итоговый текст/значение реально изменились. Одноразовые значения события (`%arg-1%`, `%message%`, `%{_local}%`) фиксируются в момент создания HUD. HUD хранится на сервере: после перезахода игрок получает его снова, при остановке сервера он очищается. `/sc reload` и `/sc reload <скрипт>` заново применяют HUD из `on load` и `on join` этого скрипта игрокам, которые уже онлайн: `create hud for player` без игрока в контексте идёт всем онлайн. Группа запоминает создавший её скрипт: `/sc disable` этого скрипта убирает её у всех. До 128 элементов на игрока.",
+      en: "Draws a group of elements over the game screen, listed indented below: `text`, `image`, `slot`, `bar`, `hotbar`, `list`, `entity`/`player` (no buttons — the HUD takes no clicks). Group names and element `id`s allow Latin letters, digits, `_ . -`, and dynamic placeholders such as `\"hud_%player%\"` or `id \"bar_%player%\"` (v1.5.1 — resolved on create, show/hide, remove, and update with case-insensitive matching). Running `create hud` again with the same name replaces the whole group (nothing is sent if nothing changed). **Real-time live auto-refresh (v1.4.9):** all global `{variables}` (including `{list::*}` wildcards and math such as `%round({coins::%player%})%`), custom `attribute`s, and any live server expressions (`%prefix%`, `%suffix%`, `%group%`, `%prefix of player%`, `%online%`, `%tps%`, `%world%`, `%gamemode%`, `%region at player%`, `%amount of ...%`, `bar value <expr>`, `list from {x::*}`) refresh automatically — packets go only to that player and only when the rendered value actually changes. One-shot event values (`%arg-1%`, `%message%`, `%{_local}%`) are baked at HUD creation time. The HUD is kept on the server: players get it back after re-joining, and it is cleared when the server stops. `/sc reload` and `/sc reload <script>` reapply that script's HUD from `on load` and `on join` for players already online: `create hud for player` with no player in context goes to everyone online. A group remembers the script that created it: `/sc disable` of that script removes it for everyone. Up to 128 elements per player."
     },
     example: `# HUD, автоматически обновляемый при изменении переменной
 on join or load:
@@ -6206,32 +6230,33 @@ command /checkrole <offline player>:
       "<element> ... idle_anim float|bob|pulse|heartbeat|glow|neon_border|shimmer|scanline|stripes|sway|tilt_wave|breathe|blink|spin|jitter",
       "list ... list_anim glide|accent_bar|wave|shimmer|scanline|pop|slide_indent|glow_row|cascade|stagger_pop",
       "<element|row> ... text_anim typewriter|typewriter_cursor|decode|wave|rainbow|glitch|flicker|fade_chars [text_speed <0.1..5.0>] [text_loop]",
-      "<element> ... in_ms <ms> out_ms <ms> hover_ms <ms> anim_delay <ms> anim_amp <0.1..3.0> anim_ease ease_out|spring|smooth|bounce|linear",
-      "<element> ... [hover_amp <0.1..3.0>] [enter_amp <0.1..3.0>] [exit_amp <0.1..3.0>] [idle_amp <0.1..3.0>]"
+      "<element> ... in_ms <ms> out_ms <ms> hover_ms <ms> anim_delay <ms> anim_speed <0.1..5.0> anim_amp <0.1..3.0> anim_ease ease_out|spring|smooth|bounce|linear",
+      "<element> ... [hover_speed|idle_speed|list_speed <0.1..5.0>] [hover_amp|enter_amp|exit_amp|idle_amp|text_amp|list_amp <0.1..3.0>]",
+      "<element> ... [hover_delay|exit_delay|idle_delay|text_delay|list_delay <ms>] [anim_color #AARRGGBB]"
     ],
     desc: {
-      ru: "Встроенный 60–240 FPS движок плавных UI-анимаций для любых элементов GUI (`open screen`), HUD (`create hud`), 3D-экранов (`create world screen`) и живого предпросмотра в Studio GUI Editor. Работает в **Vanilla**, **NanoVG** и с кастомными `.ttf`/`.otf` шрифтами:\n• **`hover_anim`** — реакция на курсор (`scale`, `lift`, `press`, `slide_*`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `bounce`, `heartbeat`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — анимация появления (`fade`, `pop`, `slide_*`, `drop_in`, `rise_in`, `swing_in`, `glitch_in`, `zoom_in/out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x/y`).\n• **`exit_anim`** — анимация вылета/исчезновения при закрытии экрана (`fade_out`, `shrink`, `fly_*`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — фоновая анимация (`float`, `bob`, `pulse`, `heartbeat`, `glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `sway`, `tilt_wave`, `breathe`, `blink`, `spin`, `jitter`).\n• **`list_anim`** — перетекание и появление строк `list` (`glide`, `accent_bar`, `wave`, `shimmer`, `scanline`, `pop`, `slide_indent`, `glow_row`, `cascade`, `stagger_pop`).\n• **`text_anim` (v1.3.6)** — посимвольные анимации текста (`typewriter`, `typewriter_cursor`, `decode`, `wave`, `rainbow`, `glitch`, `flicker`, `fade_chars`) на `text`, `button`, `bar`, `slider`, `toggle` и в строках/колонках `list` (+ `text_speed`, `text_loop`).\n• **Тайминги, сглаживание и отдельная сила (v1.3.7):** `in_ms`, `out_ms`, `hover_ms`, `anim_delay`, общая сила `anim_amp` (`0.1..3.0`), `anim_ease` (`ease_out`, `spring`, `smooth`, `bounce`, `linear`), а также опциональная раздельная сила для каждой категории: `hover_amp`, `enter_amp`, `exit_amp`, `idle_amp` (если не заданы — наследуют `anim_amp`).",
-      en: "Built-in 60–240 FPS UI animation engine for any GUI (`open screen`), HUD (`create hud`), 3D World Screen (`create world screen`), and live preview in Studio GUI Editor. Works in **Vanilla**, **NanoVG**, and custom `.ttf`/`.otf` fonts:\n• **`hover_anim`** — cursor hover effects (`scale`, `lift`, `press`, `slide_*`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `bounce`, `heartbeat`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — open/enter animations (`fade`, `pop`, `slide_*`, `drop_in`, `rise_in`, `swing_in`, `glitch_in`, `zoom_in/out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x/y`).\n• **`exit_anim`** — close/fly-out transitions (`fade_out`, `shrink`, `fly_*`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — continuous loop effects (`float`, `bob`, `pulse`, `heartbeat`, `glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `sway`, `tilt_wave`, `breathe`, `blink`, `spin`, `jitter`).\n• **`list_anim`** — `list` row hover and entrance transitions (`glide`, `accent_bar`, `wave`, `shimmer`, `scanline`, `pop`, `slide_indent`, `glow_row`, `cascade`, `stagger_pop`).\n• **`text_anim` (v1.3.6)** — per-character text animations (`typewriter`, `typewriter_cursor`, `decode`, `wave`, `rainbow`, `glitch`, `flicker`, `fade_chars`) on `text`, `button`, `bar`, `slider`, `toggle`, and `list` rows/columns (+ `text_speed`, `text_loop`).\n• **Timing, Easing & Per-Animation Strength (v1.3.7):** `in_ms`, `out_ms`, `hover_ms`, `anim_delay`, shared `anim_amp` (`0.1..3.0`), `anim_ease` (`ease_out`, `spring`, `smooth`, `bounce`, `linear`), plus optional per-category strength overrides: `hover_amp`, `enter_amp`, `exit_amp`, `idle_amp` (inherits `anim_amp` when omitted)."
+      ru: "Встроенный 60–240 FPS движок плавных UI-анимаций для любых элементов GUI (`open screen`), HUD (`create hud`), 3D-экранов (`create world screen`) и живого предпросмотра в Studio GUI Editor. Работает в **Vanilla**, **NanoVG** и с кастомными `.ttf`/`.otf` шрифтами:\n• **`hover_anim`** — реакция на курсор (`scale`, `lift`, `press`, `slide_*`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `bounce`, `heartbeat`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — анимация появления (`fade`, `pop`, `slide_*`, `drop_in`, `rise_in`, `swing_in`, `glitch_in`, `zoom_in/out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x/y`).\n• **`exit_anim`** — анимация вылета/исчезновения при закрытии экрана (`fade_out`, `shrink`, `fly_*`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — фоновая анимация (`float`, `bob`, `pulse`, `heartbeat`, `glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `sway`, `tilt_wave`, `breathe`, `blink`, `spin`, `jitter`).\n• **`list_anim`** — перетекание и появление строк `list` (`glide`, `accent_bar`, `wave`, `shimmer`, `scanline`, `pop`, `slide_indent`, `glow_row`, `cascade`, `stagger_pop`).\n• **`text_anim` (v1.3.6)** — посимвольные анимации текста (`typewriter`, `typewriter_cursor`, `decode`, `wave`, `rainbow`, `glitch`, `flicker`, `fade_chars`) на `text`, `button`, `bar`, `slider`, `toggle` и в строках/колонках `list` (+ `text_speed`, `text_amp`, `text_delay`, `text_loop`).\n• **Полный контроль скорости, силы, задержки и цвета (v1.5.1):** общая скорость `anim_speed` (`0.1..5.0`) и индивидуальные `hover_speed`, `idle_speed`, `list_speed`, `text_speed`; общая сила `anim_amp` (`0.1..3.0`) и индивидуальные `hover_amp`, `enter_amp`, `exit_amp`, `idle_amp`, `text_amp`, `list_amp`; общая задержка `anim_delay` и индивидуальные `hover_delay`, `exit_delay`, `idle_delay`, `text_delay`, `list_delay` (мс); цвет акцента **`anim_color #AARRGGBB`** (меняет цвет `glide`, `accent_bar`, `wave`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `underline`, `flash`, курсора/декодирования текста — редактируется прямо в Studio во вкладках «Анимации» и «Стиль»).",
+      en: "Built-in 60–240 FPS UI animation engine for any GUI (`open screen`), HUD (`create hud`), 3D World Screen (`create world screen`), and live preview in Studio GUI Editor. Works in **Vanilla**, **NanoVG**, and custom `.ttf`/`.otf` fonts:\n• **`hover_anim`** — cursor hover effects (`scale`, `lift`, `press`, `slide_*`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `bounce`, `heartbeat`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — open/enter animations (`fade`, `pop`, `slide_*`, `drop_in`, `rise_in`, `swing_in`, `glitch_in`, `zoom_in/out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x/y`).\n• **`exit_anim`** — close/fly-out transitions (`fade_out`, `shrink`, `fly_*`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — continuous loop effects (`float`, `bob`, `pulse`, `heartbeat`, `glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `sway`, `tilt_wave`, `breathe`, `blink`, `spin`, `jitter`).\n• **`list_anim`** — `list` row hover and entrance transitions (`glide`, `accent_bar`, `wave`, `shimmer`, `scanline`, `pop`, `slide_indent`, `glow_row`, `cascade`, `stagger_pop`).\n• **`text_anim` (v1.3.6)** — per-character text animations (`typewriter`, `typewriter_cursor`, `decode`, `wave`, `rainbow`, `glitch`, `flicker`, `fade_chars`) on `text`, `button`, `bar`, `slider`, `toggle`, and `list` rows/columns (+ `text_speed`, `text_amp`, `text_delay`, `text_loop`).\n• **Full Speed, Strength, Delay & Color Control (v1.5.1):** base `anim_speed` (`0.1..5.0`) and per-category `hover_speed`, `idle_speed`, `list_speed`, `text_speed`; base `anim_amp` (`0.1..3.0`) and per-category `hover_amp`, `enter_amp`, `exit_amp`, `idle_amp`, `text_amp`, `list_amp`; base `anim_delay` and per-category `hover_delay`, `exit_delay`, `idle_delay`, `text_delay`, `list_delay` (ms); plus **`anim_color #AARRGGBB`** to tint `glide`, `accent_bar`, `wave`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `underline`, `flash`, and text decode/cursor effects — with a live color picker in both Studio Style and Animations tabs."
     },
     example: {
       ru: `command /animdemo:
 	open screen "Анимации" to player:
-		box at 0 0 size 240x190 color #D9111827 border #38BDF8 radius 10 design nanovg enter_anim pop
-		text "&b&lВыбор режима" at 0 -76 shadow enter_anim drop_in text_anim typewriter_cursor text_speed 1.2
-		list at 0 -10 size 200x88 design nanovg list_anim cascade text_anim fade_chars:
+		box at 0 0 size 240x190 color #D9111827 border #38BDF8 radius 10 design nanovg enter_anim pop anim_speed 1.3
+		text "&b&lВремя: %client_time_sec%" at 0 -76 shadow enter_anim drop_in text_anim typewriter_cursor text_speed 1.4 anim_color #FF22C55E
+		list at 0 -10 size 200x88 design nanovg list_anim glide list_speed 1.6 list_amp 1.2 anim_color #FFF59E0B:
 			row "&fВыживание" run "/say Выживание"
 			row "&eАрена PvP" run "/say Арена"
 			row "&bТворческий" run "/say Творческий"
-		button "&aИграть" at 0 66 size 140x24 color #22C55E design nanovg hover_anim lift hover_amp 1.8 idle_anim float idle_amp 0.6 enter_anim rise_in enter_amp 1.4 run "/say Старт!"`,
+		button "&aИграть" at 0 66 size 140x24 color #22C55E design nanovg hover_anim shimmer hover_speed 1.5 hover_delay 80 idle_anim float idle_speed 1.8 idle_amp 0.8 anim_color #FF38BDF8 run "/say Старт!"`,
       en: `command /animdemo:
 	open screen "Animations" to player:
-		box at 0 0 size 240x190 color #D9111827 border #38BDF8 radius 10 design nanovg enter_anim pop
-		text "&b&lSelect Mode" at 0 -76 shadow enter_anim drop_in text_anim typewriter_cursor text_speed 1.2
-		list at 0 -10 size 200x88 design nanovg list_anim cascade text_anim fade_chars:
+		box at 0 0 size 240x190 color #D9111827 border #38BDF8 radius 10 design nanovg enter_anim pop anim_speed 1.3
+		text "&b&lTime: %client_time_sec%" at 0 -76 shadow enter_anim drop_in text_anim typewriter_cursor text_speed 1.4 anim_color #FF22C55E
+		list at 0 -10 size 200x88 design nanovg list_anim glide list_speed 1.6 list_amp 1.2 anim_color #FFF59E0B:
 			row "&fSurvival" run "/say Survival"
 			row "&ePvP Arena" run "/say Arena"
 			row "&bCreative" run "/say Creative"
-		button "&aPlay" at 0 66 size 140x24 color #22C55E design nanovg hover_anim lift hover_amp 1.8 idle_anim float idle_amp 0.6 enter_anim rise_in enter_amp 1.4 run "/say Start!"`
+		button "&aPlay" at 0 66 size 140x24 color #22C55E design nanovg hover_anim shimmer hover_speed 1.5 hover_delay 80 idle_anim float idle_speed 1.8 idle_amp 0.8 anim_color #FF38BDF8 run "/say Start!"`
     },
     since: "1.1.9", related: ["screen-text-animations","screen-list-row-boxes","screen-button","screen-text","eff-open-screen","screen-dim-responsive"]
   },

@@ -20,7 +20,7 @@ public final class Functions {
             case OFFLINE -> offlineName(raw, param);
             case ENTITY, BLOCK, ITEM -> id(raw, param, type);
             case WORLD -> world(raw, param);
-            case TEXT -> Expression.toText(raw);
+            case TEXT -> raw == null ? null : Expression.toText(raw);
             case LOCATION -> Places.require(raw).encode();
             case NUMBER -> number(raw, param);
             case INTEGER -> (double) Math.round(number(raw, param));

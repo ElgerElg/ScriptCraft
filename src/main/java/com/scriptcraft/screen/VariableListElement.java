@@ -46,6 +46,26 @@ public record VariableListElement(
 
     @Override
     public ScreenElement format(UnaryOperator<String> formatter) {
-        return this;
+        return new VariableListElement(layout, formatter.apply(header), horizontal, select, disabled,
+                rowHeight, spacing, rowScale, align, bgColor, borderColor,
+                formatter.apply(emptyText), columnWidths, pattern, templateRow, rawBarExpr);
+    }
+
+    public VariableListElement withHeader(String nextHeader) {
+        return new VariableListElement(layout, nextHeader, horizontal, select, disabled,
+                rowHeight, spacing, rowScale, align, bgColor, borderColor,
+                emptyText, columnWidths, pattern, templateRow, rawBarExpr);
+    }
+
+    public VariableListElement withLayout(Layout nextLayout) {
+        return new VariableListElement(nextLayout, header, horizontal, select, disabled,
+                rowHeight, spacing, rowScale, align, bgColor, borderColor,
+                emptyText, columnWidths, pattern, templateRow, rawBarExpr);
+    }
+
+    public VariableListElement withDisabled(boolean nextDisabled) {
+        return new VariableListElement(layout, header, horizontal, select, nextDisabled,
+                rowHeight, spacing, rowScale, align, bgColor, borderColor,
+                emptyText, columnWidths, pattern, templateRow, rawBarExpr);
     }
 }

@@ -114,20 +114,25 @@ public final class HudActions {
             if (players.isEmpty()) {
                 return;
             }
+            String resolvedGroup = (group == null || group.isEmpty()) ? "" : ctx.format(group).strip();
             List<HudEntry> formatted = new ArrayList<>(entries.size());
             List<com.scriptcraft.hud.HudBinding> bindings = new ArrayList<>(entries.size());
             boolean prevUi = ctx.enterUiFormat();
             try {
+                var uiFmt = ctx.uiFormatter(false);
                 for (HudEntry e : entries) {
-                    bindings.add(com.scriptcraft.hud.HudBinding.capture(e, ctx));
-                    formatted.add(e.withElement(VariableLists.expand(e.element(), ctx).format(ctx::format)));
+                    String resolvedId = ctx.format(e.id()).strip();
+                    if (resolvedId.isEmpty()) resolvedId = e.id();
+                    HudEntry rawResolved = new HudEntry(resolvedId, resolvedGroup, e.visible(), e.element());
+                    bindings.add(com.scriptcraft.hud.HudBinding.capture(rawResolved, ctx));
+                    formatted.add(rawResolved.withElement(VariableLists.expand(e.element(), ctx).format(uiFmt)));
                 }
             } finally {
                 ctx.exitUiFormat(prevUi);
             }
             for (ServerPlayer p : players) {
-                if (update) HudManager.update(p, group, formatted, bindings);
-                else HudManager.create(p, group, formatted, bindings, ctx.script(), anim);
+                if (update) HudManager.update(p, resolvedGroup, formatted, bindings);
+                else HudManager.create(p, resolvedGroup, formatted, bindings, ctx.script(), anim);
             }
         }
     }
@@ -167,9 +172,10 @@ public final class HudActions {
             Expression liveMaxExpr = liveBarExpression(max, liveMax, ctx);
             boolean valLive = liveValExpr != null || isLiveTextTemplate(value, ctx);
             boolean maxLive = liveMaxExpr != null || isLiveTextTemplate(max, ctx);
+            String resolvedId = ctx.format(id).strip();
             for (ServerPlayer p : players) {
-                HudManager.setBar(p, id, v, m);
-                HudManager.rebindBar(p, id, value != null, liveValue, liveValExpr, valLive,
+                HudManager.setBar(p, resolvedId, v, m);
+                HudManager.rebindBar(p, resolvedId, value != null, liveValue, liveValExpr, valLive,
                         max != null, liveMax, liveMaxExpr, maxLive);
             }
         }
@@ -210,10 +216,11 @@ public final class HudActions {
             } finally {
                 ctx.exitUiFormat(prevUi);
             }
+            String resolvedId = ctx.format(id).strip();
             String live = tpl.isDynamic() ? tpl.template() : null;
             for (ServerPlayer p : players) {
-                HudManager.setText(p, id, formatted);
-                HudManager.rebindText(p, id, live, tpl.hasLiveExpr());
+                HudManager.setText(p, resolvedId, formatted);
+                HudManager.rebindText(p, resolvedId, live, tpl.hasLiveExpr());
             }
         }
     }
@@ -227,7 +234,8 @@ public final class HudActions {
         @Override
         public void execute(ExecutionContext ctx) {
             for (ServerPlayer p : target.resolveHud(ctx)) {
-                HudManager.setVisible(p, ctx.format(name), visible, elementOnly);
+                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+                HudManager.setVisible(p, pCtx.format(name).strip(), visible, elementOnly);
             }
         }
     }
@@ -237,7 +245,8 @@ public final class HudActions {
         @Override
         public void execute(ExecutionContext ctx) {
             for (ServerPlayer p : target.resolveHud(ctx)) {
-                HudManager.remove(p, name);
+                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+                HudManager.remove(p, pCtx.format(name).strip());
             }
         }
     }
@@ -252,11 +261,9 @@ public final class HudActions {
         }
     }
 
-    /** Контекст одного игрока, когда on load шлёт HUD без игрока в событии. */
+    /** Контекст одного игрока, когда on load/консоль шлёт HUD без игрока в событии (сохраняя аргументы и локальные переменные). */
     private static ExecutionContext playerContext(ExecutionContext ctx, ServerPlayer player) {
-        ExecutionContext one = new ExecutionContext(ctx.server(), player, null);
-        one.setScript(ctx.script());
-        return one;
+        return ctx.forTargetPlayer(player);
     }
 
     /** hide vanilla hotbar for <цель>  /  show vanilla hotbar for <цель>. */
@@ -299,7 +306,11 @@ public final class HudActions {
             double ticks = ticksExpr == null ? 8.0 : Math.max(1.0, numOr(ticksExpr, ctx, 8.0));
             int durMs = (int) Math.min(60000L, Math.round(ticks * 50.0));
             for (ServerPlayer p : players) {
-                HudManager.animate(p, groupMode, id, hasPos, tx, ty, ta, ts, tr, durMs, easing);
+                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+                String pId = Expression.toText(idExpr.evaluate(pCtx)).strip();
+                if (!pId.isEmpty()) {
+                    HudManager.animate(p, groupMode, pId, hasPos, tx, ty, ta, ts, tr, durMs, easing);
+                }
             }
         }
     }

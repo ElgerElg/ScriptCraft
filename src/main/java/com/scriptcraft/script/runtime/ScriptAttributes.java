@@ -326,6 +326,7 @@ public final class ScriptAttributes {
         if (entity instanceof ServerPlayer sp) {
             recordObserved(sp, def, read(def, sp));
             HudManager.onAttributeChange(sp.getUUID(), def.id());
+            com.scriptcraft.screen.ScreenManager.onAttributeChange(sp.getUUID(), def.id());
         }
     }
 
@@ -408,6 +409,7 @@ public final class ScriptAttributes {
                 Double prev = map.put(def.id(), cur);
                 if (prev != null && Math.abs(cur - prev) > 1e-4) {
                     HudManager.onAttributeChange(sp.getUUID(), def.id());
+                    com.scriptcraft.screen.ScreenManager.onAttributeChange(sp.getUUID(), def.id());
                 }
             }
         }

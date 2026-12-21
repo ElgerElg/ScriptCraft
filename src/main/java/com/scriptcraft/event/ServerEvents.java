@@ -273,6 +273,7 @@ public final class ServerEvents {
                 if (InputPolicy.blocked(player, "$sneak") && player.isShiftKeyDown()) player.setShiftKeyDown(false);
             }
             HudManager.tickLiveExpressions(event.getServer());
+            com.scriptcraft.screen.ScreenManager.tickLiveExpressions(event.getServer());
             com.scriptcraft.screen.ScreenManager.flushDirty(event.getServer());
             com.scriptcraft.screen.WorldScreenManager.flushDirty(event.getServer());
             HudManager.flushDirty(event.getServer());

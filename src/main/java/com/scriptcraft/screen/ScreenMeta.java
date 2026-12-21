@@ -85,6 +85,7 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof SlotElement s) return unpack(s.action()).tooltip();
         if (e instanceof BarElement bar) return unpackBarTooltip(bar.id());
         if (e instanceof ListElement list) return unpack(list.header()).tooltip();
+        if (e instanceof VariableListElement v) return unpack(v.header()).tooltip();
         if (e instanceof InputElement in) return unpack(in.action()).tooltip();
         if (e instanceof SliderElement sl) return unpack(sl.action()).tooltip();
         if (e instanceof ToggleElement tg) return unpack(tg.action()).tooltip();
@@ -111,6 +112,7 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof SlotElement s) return unpack(s.action()).hidden();
         if (e instanceof BarElement bar) return isBarHidden(bar.id());
         if (e instanceof ListElement list) return unpack(list.header()).hidden();
+        if (e instanceof VariableListElement v) return unpack(v.header()).hidden();
         if (e instanceof InputElement in) return unpack(in.action()).hidden();
         if (e instanceof SliderElement sl) return unpack(sl.action()).hidden();
         if (e instanceof ToggleElement tg) return unpack(tg.action()).hidden();
@@ -127,7 +129,8 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
             String[] parts = raw.substring(1, end).split(String.valueOf(SEP), -1);
             return parts.length > 2 ? parts[2] : "";
         }
-        String packed = (e instanceof ListElement list) ? list.header() : elementPackedAction(e);
+        String packed = (e instanceof ListElement list) ? list.header()
+                : (e instanceof VariableListElement v ? v.header() : elementPackedAction(e));
         if (packed == null || packed.isEmpty() || packed.charAt(0) != MARK) {
             return "";
         }
@@ -574,6 +577,142 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return withOptionalAmp(e, "ida=", amp);
     }
 
+    public static float textAnimAmp(ScreenElement e) {
+        return parseOptionalAmp(e, "txa=");
+    }
+
+    public static ScreenElement withTextAnimAmp(ScreenElement e, float amp) {
+        return withOptionalAmp(e, "txa=", amp);
+    }
+
+    public static float listAnimAmp(ScreenElement e) {
+        return parseOptionalAmp(e, "lsa=");
+    }
+
+    public static ScreenElement withListAnimAmp(ScreenElement e, float amp) {
+        return withOptionalAmp(e, "lsa=", amp);
+    }
+
+    public static float animSpeed(ScreenElement e) {
+        String v = tagValue(e, "asp=");
+        if (v == null || v.isEmpty()) return 1.0f;
+        try {
+            return Math.max(0.1f, Math.min(5.0f, Float.parseFloat(v)));
+        } catch (NumberFormatException ignored) {
+            return 1.0f;
+        }
+    }
+
+    public static ScreenElement withAnimSpeed(ScreenElement e, float speed) {
+        float c = Math.max(0.1f, Math.min(5.0f, speed));
+        String val = Math.abs(c - 1.0f) < 0.01f ? "" : String.format(java.util.Locale.ROOT, "%.2f", c);
+        return withExtraTag(e, "asp=", val);
+    }
+
+    private static float parseOptionalSpeed(ScreenElement e, String tag) {
+        String v = tagValue(e, tag);
+        if (v == null || v.isEmpty()) return 0f;
+        try {
+            float f = Float.parseFloat(v);
+            return f <= 0.01f ? 0f : Math.max(0.1f, Math.min(5.0f, f));
+        } catch (NumberFormatException ignored) {
+            return 0f;
+        }
+    }
+
+    private static ScreenElement withOptionalSpeed(ScreenElement e, String tag, float spd) {
+        String val = spd <= 0.01f ? "" : String.format(java.util.Locale.ROOT, "%.2f", Math.max(0.1f, Math.min(5.0f, spd)));
+        return withExtraTag(e, tag, val);
+    }
+
+    public static float hoverAnimSpeed(ScreenElement e) {
+        return parseOptionalSpeed(e, "hsp=");
+    }
+
+    public static ScreenElement withHoverAnimSpeed(ScreenElement e, float spd) {
+        return withOptionalSpeed(e, "hsp=", spd);
+    }
+
+    public static float idleAnimSpeed(ScreenElement e) {
+        return parseOptionalSpeed(e, "isp=");
+    }
+
+    public static ScreenElement withIdleAnimSpeed(ScreenElement e, float spd) {
+        return withOptionalSpeed(e, "isp=", spd);
+    }
+
+    public static float listAnimSpeed(ScreenElement e) {
+        return parseOptionalSpeed(e, "lsp=");
+    }
+
+    public static ScreenElement withListAnimSpeed(ScreenElement e, float spd) {
+        return withOptionalSpeed(e, "lsp=", spd);
+    }
+
+    private static int parseOptionalDelay(ScreenElement e, String tag) {
+        String v = tagValue(e, tag);
+        if (v == null || v.isEmpty()) return -1;
+        return Math.max(0, Math.min(5000, parseIntSafe(v, -1)));
+    }
+
+    private static ScreenElement withOptionalDelay(ScreenElement e, String tag, int ms) {
+        return withExtraTag(e, tag, ms >= 0 ? Integer.toString(Math.min(5000, ms)) : "");
+    }
+
+    public static int hoverAnimDelayMs(ScreenElement e) {
+        return parseOptionalDelay(e, "hdly=");
+    }
+
+    public static ScreenElement withHoverAnimDelayMs(ScreenElement e, int ms) {
+        return withOptionalDelay(e, "hdly=", ms);
+    }
+
+    public static int exitAnimDelayMs(ScreenElement e) {
+        return parseOptionalDelay(e, "xdly=");
+    }
+
+    public static ScreenElement withExitAnimDelayMs(ScreenElement e, int ms) {
+        return withOptionalDelay(e, "xdly=", ms);
+    }
+
+    public static int idleAnimDelayMs(ScreenElement e) {
+        return parseOptionalDelay(e, "idly=");
+    }
+
+    public static ScreenElement withIdleAnimDelayMs(ScreenElement e, int ms) {
+        return withOptionalDelay(e, "idly=", ms);
+    }
+
+    public static int textAnimDelayMs(ScreenElement e) {
+        return parseOptionalDelay(e, "tdly=");
+    }
+
+    public static ScreenElement withTextAnimDelayMs(ScreenElement e, int ms) {
+        return withOptionalDelay(e, "tdly=", ms);
+    }
+
+    public static int listAnimDelayMs(ScreenElement e) {
+        return parseOptionalDelay(e, "ldly=");
+    }
+
+    public static ScreenElement withListAnimDelayMs(ScreenElement e, int ms) {
+        return withOptionalDelay(e, "ldly=", ms);
+    }
+
+    public static int animColor(ScreenElement e) {
+        String v = tagValue(e, "ac=");
+        if (v == null || v.isEmpty()) return 0;
+        try {
+            return (int) Long.parseLong(v, 16);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    public static ScreenElement withAnimColor(ScreenElement e, int argb) {
+        return withExtraTag(e, "ac=", argb == 0 ? "" : String.format(java.util.Locale.ROOT, "%08X", argb));
+    }
+
     public static String animEase(ScreenElement e) {
         String v = tagValue(e, "ae=");
         return v == null ? "" : v;
@@ -629,12 +768,18 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof ListElement list) {
             return list.disabled() || "1".equals(tagValue(list, "dis"));
         }
+        if (e instanceof VariableListElement v) {
+            return v.disabled() || "1".equals(tagValue(v, "dis"));
+        }
         return "1".equals(tagValue(e, "dis"));
     }
 
     public static ScreenElement withDisabled(ScreenElement e, boolean disabled) {
         if (e instanceof ListElement list) {
             return list.withDisabled(disabled);
+        }
+        if (e instanceof VariableListElement v) {
+            return v.withDisabled(disabled);
         }
         return withExtraTag(e, "dis", disabled ? "1" : "");
     }
@@ -1135,6 +1280,11 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
             String nextHdr = pack(m.id(), m.keepOpen(), m.hotkey(), m.hidden(), m.tooltip(), nextExtra, m.rawAction());
             return list.withHeader(nextHdr);
         }
+        if (e instanceof VariableListElement v) {
+            ScreenMeta m = unpack(v.header());
+            String nextHdr = pack(m.id(), m.keepOpen(), m.hotkey(), m.hidden(), m.tooltip(), nextExtra, m.rawAction());
+            return v.withHeader(nextHdr);
+        }
         String packed = elementPackedAction(e);
         if (packed == null) {
             return e;
@@ -1263,6 +1413,9 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof ListElement list) {
             return list.withHeader(repackAction(list.header(), hidden));
         }
+        if (e instanceof VariableListElement v) {
+            return v.withHeader(repackAction(v.header(), hidden));
+        }
         if (e instanceof InputElement in) return new InputElement(in.layout(), in.value(), in.placeholder(), in.maxLength(), repackAction(in.action(), hidden));
         if (e instanceof SliderElement sl) return new SliderElement(sl.layout(), sl.label(), sl.min(), sl.max(), sl.value(), sl.step(), repackAction(sl.action(), hidden));
         if (e instanceof ToggleElement tg) return new ToggleElement(tg.layout(), tg.label(), tg.value(), repackAction(tg.action(), hidden));
@@ -1300,6 +1453,9 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof ListElement list) {
             return list.withLayout(next);
         }
+        if (e instanceof VariableListElement v) {
+            return v.withLayout(next);
+        }
         if (e instanceof InputElement in) return new InputElement(next, in.value(), in.placeholder(), in.maxLength(), in.action());
         if (e instanceof SliderElement sl) return new SliderElement(next, sl.label(), sl.min(), sl.max(), sl.value(), sl.step(), sl.action());
         if (e instanceof ToggleElement tg) return new ToggleElement(next, tg.label(), tg.value(), tg.action());
@@ -1318,6 +1474,10 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof ListElement list) {
             ScreenMeta m = unpack(list.header());
             return list.withHeader(pack(m.id(), m.keepOpen(), m.hotkey(), m.hidden(), m.tooltip(), extraTagsOf(list), text));
+        }
+        if (e instanceof VariableListElement v) {
+            ScreenMeta m = unpack(v.header());
+            return v.withHeader(pack(m.id(), m.keepOpen(), m.hotkey(), m.hidden(), m.tooltip(), extraTagsOf(v), text));
         }
         if (e instanceof EntityElement ent) {
             return ent.withTarget(text, ent.playerMode());

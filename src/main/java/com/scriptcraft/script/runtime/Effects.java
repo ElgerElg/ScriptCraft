@@ -1085,7 +1085,7 @@ public final class Effects {
 
     // ------------------------------------------------------------------ команды (allowCommandEffects)
 
-    private static String command(String raw, ExecutionContext ctx) {
+    private static String command(Expression rawExpr, ExecutionContext ctx) {
         if (!ScriptCraftConfig.allowCommandEffects()) {
             throw new ScriptRuntimeException(Messages.get("effect.commands_disabled"));
         }
@@ -1094,26 +1094,52 @@ public final class Effects {
         if (ctx.isEffectCommand() && (ctx.player() == null || !ctx.player().hasPermissions(2))) {
             throw new ScriptRuntimeException(Messages.get("effect.commands_need_op"));
         }
-        String cmd = ctx.format(raw).strip();
-        return cmd.startsWith("/") ? cmd.substring(1) : cmd;
+        String cmd;
+        if (rawExpr instanceof Expression.Text t) {
+            cmd = ctx.formatCommand(t.raw()).strip();
+        } else {
+            Object val = rawExpr.evaluate(ctx);
+            cmd = val == null ? "" : Expression.toText(val).strip();
+        }
+        return cmd.startsWith("/") ? cmd.substring(1).strip() : cmd;
     }
 
     /** execute console command "say hi" — от имени сервера (полные права!). */
-    public record ConsoleCommand(String raw) implements Action {
+    public record ConsoleCommand(Expression rawExpr) implements Action {
+        public ConsoleCommand(String raw) {
+            this(new Expression.Text(raw));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
+            String cmd = command(rawExpr, ctx);
+            if (cmd.isEmpty()) {
+                return;
+            }
             MinecraftServer server = ctx.server();
-            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command(raw, ctx));
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), cmd);
         }
     }
 
     /** make player execute command "spawn" — с правами самого игрока. */
-    public record PlayerCommand(Target target, String raw) implements Action {
+    public record PlayerCommand(Target target, Expression rawExpr) implements Action {
+        public PlayerCommand(Target target, String raw) {
+            this(target, new Expression.Text(raw));
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
-            String cmd = command(raw, ctx);
-            for (ServerPlayer p : target.resolve(ctx)) {
-                ctx.server().getCommands().performPrefixedCommand(p.createCommandSourceStack(), cmd);
+            List<ServerPlayer> players = target.resolve(ctx);
+            if (players.isEmpty()) {
+                return;
+            }
+            boolean perPlayerCtx = ctx.player() == null;
+            String sharedCmd = perPlayerCtx ? null : command(rawExpr, ctx);
+            for (ServerPlayer p : players) {
+                String cmd = perPlayerCtx ? command(rawExpr, ctx.forTargetPlayer(p)) : sharedCmd;
+                if (cmd != null && !cmd.isEmpty()) {
+                    ctx.server().getCommands().performPrefixedCommand(p.createCommandSourceStack(), cmd);
+                }
             }
         }
     }

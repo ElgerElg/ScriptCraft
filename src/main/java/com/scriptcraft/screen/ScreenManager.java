@@ -1,16 +1,21 @@
 package com.scriptcraft.screen;
 
+import com.scriptcraft.hud.HudBinding;
 import com.scriptcraft.network.ModNetwork;
 import com.scriptcraft.network.OpenScreenPacket;
 import com.scriptcraft.script.InputSync;
 import com.scriptcraft.script.ScriptLoader;
+import com.scriptcraft.script.runtime.ExecutionContext;
+import com.scriptcraft.script.runtime.Expression;
 import com.scriptcraft.script.runtime.ScriptEvent;
+import com.scriptcraft.script.runtime.VariableLists;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -41,6 +46,8 @@ public final class ScreenManager {
         final Map<String, Object> values = new ConcurrentHashMap<>();
         final Map<String, ScreenElement> dirtyDelta = new LinkedHashMap<>();
         final Map<String, int[]> groupOffsets = new HashMap<>();
+        /** Живые привязки (переменные, атрибуты, серверные выражения) по slotKey ("id:..." или "idx:..."). */
+        final Map<String, HudBinding> bindings = new HashMap<>();
         boolean dimBackground = true;
         ScreenAnim anim = ScreenAnim.NONE;
         boolean dimDirty;
@@ -95,6 +102,17 @@ public final class ScreenManager {
     /** Последние сохранённые смещения перетаскивания (dx, dy) по группам/элементам для каждого игрока. */
     private static final Map<UUID, Map<String, int[]>> DRAG_OFFSETS = new ConcurrentHashMap<>();
 
+    /** Живые подписки открытых GUI на переменные, кастомные атрибуты и серверные выражения (как в HudManager). */
+    private record Watch(UUID player, String slotKey) {
+    }
+
+    private static final Map<String, Set<Watch>> BY_VAR = new HashMap<>();
+    private static final Map<String, Set<Watch>> BY_ATTR = new HashMap<>();
+    private static final Set<Watch> LIVE_EXPRS = new HashSet<>();
+    private static int liveExprTick = 0;
+    @Nullable
+    private static MinecraftServer server;
+
     private ScreenManager() {
     }
 
@@ -128,27 +146,47 @@ public final class ScreenManager {
     }
 
     public static void open(ServerPlayer player, String title, List<ScreenElement> elements, boolean dimBackground, ScreenAnim anim) {
+        open(player, title, elements, dimBackground, anim, List.of());
+    }
+
+    public static void open(ServerPlayer player, String title, List<ScreenElement> elements, boolean dimBackground, ScreenAnim anim,
+                            List<HudBinding> bindings) {
         if (player == null) {
             return;
         }
+        server = player.getServer();
         ScreenAnim cleanAnim = anim == null ? ScreenAnim.NONE : anim;
         UUID uuid = player.getUUID();
         PlayerScreen prev = OPEN.get(uuid);
         boolean sameTitle = prev != null && Objects.equals(prev.title, title);
         if (sameTitle && prev.dimBackground == dimBackground && Objects.equals(prev.anim, cleanAnim) && prev.elements.equals(elements)) {
+            if (bindings != null && !bindings.isEmpty()) {
+                dropAllBindings(uuid, prev);
+                installBindings(uuid, prev, bindings);
+            }
             return;
         }
         DIRTY_PLAYERS.remove(uuid);
+        if (prev != null) {
+            dropAllBindings(uuid, prev);
+        }
         PlayerScreen next = new PlayerScreen(title, elements, dimBackground, cleanAnim);
         OPEN.put(uuid, next);
         if (!sameTitle) {
             var ctx = ScriptLoader.fireEvent(ScriptEvent.SCREEN_OPEN, player, Map.of("screen", title));
             if (OPEN.get(uuid) != next) return;
             if (ctx != null && ctx.isCancelled()) {
-                if (prev == null) OPEN.remove(uuid);
-                else OPEN.put(uuid, prev);
+                if (prev == null) {
+                    OPEN.remove(uuid);
+                } else {
+                    OPEN.put(uuid, prev);
+                    reinstallAllBindings(uuid, prev);
+                }
                 return;
             }
+        }
+        if (bindings != null && !bindings.isEmpty()) {
+            installBindings(uuid, next, bindings);
         }
         InputSync.allowScreenElements(player, elements);
         if (!sameTitle) com.scriptcraft.script.InputPolicy.refresh(player);
@@ -176,13 +214,20 @@ public final class ScreenManager {
      * Изменения батчатся до конца серверного тика и отправляются одним дельта-пакетом.
      */
     public static void updateElements(ServerPlayer player, @Nullable String titleFilter, List<ScreenElement> patch) {
+        updateElements(player, titleFilter, patch, List.of());
+    }
+
+    public static void updateElements(ServerPlayer player, @Nullable String titleFilter, List<ScreenElement> patch,
+                                      List<HudBinding> bindings) {
         if (player == null || patch.isEmpty()) {
             return;
         }
-        PlayerScreen ps = OPEN.get(player.getUUID());
+        server = player.getServer();
+        UUID uuid = player.getUUID();
+        PlayerScreen ps = OPEN.get(uuid);
         if (ps == null) {
             if (titleFilter != null && !titleFilter.isEmpty()) {
-                open(player, titleFilter, patch);
+                open(player, titleFilter, patch, true, ScreenAnim.NONE, bindings);
             }
             return;
         }
@@ -190,7 +235,9 @@ public final class ScreenManager {
             return;
         }
         boolean changed = false;
-        for (ScreenElement rawItem : patch) {
+        for (int pi = 0; pi < patch.size(); pi++) {
+            ScreenElement rawItem = patch.get(pi);
+            HudBinding rawBinding = (bindings != null && pi < bindings.size()) ? bindings.get(pi) : null;
             ScreenElement item = rawItem;
             if (!ps.groupOffsets.isEmpty()) {
                 String grp = ScreenMeta.groupId(item);
@@ -207,6 +254,8 @@ public final class ScreenManager {
             if (!id.isEmpty()) {
                 int idx = ps.indexOf(id);
                 if (idx >= 0) {
+                    String slotKey = "id:" + id.toLowerCase(Locale.ROOT);
+                    installOneBinding(uuid, ps, slotKey, rawBinding);
                     ScreenElement old = ps.elements.get(idx);
                     if (!old.equals(item)) {
                         ps.elements.set(idx, item);
@@ -223,9 +272,14 @@ public final class ScreenManager {
             if (ps.elements.size() < ScreenDescription.MAX_ELEMENTS) {
                 int nextIdx = ps.elements.size();
                 ps.elements.add(item);
+                String slotKey;
                 if (!id.isEmpty()) {
                     ps.idIndex.putIfAbsent(id.toLowerCase(Locale.ROOT), nextIdx);
+                    slotKey = "id:" + id.toLowerCase(Locale.ROOT);
+                } else {
+                    slotKey = "idx:" + nextIdx;
                 }
+                installOneBinding(uuid, ps, slotKey, rawBinding);
                 ps.fullDirty = true;
                 ps.actionsDirty = true;
                 changed = true;
@@ -233,7 +287,7 @@ public final class ScreenManager {
         }
         if (changed) {
             ps.seedValues(patch);
-            DIRTY_PLAYERS.add(player.getUUID());
+            DIRTY_PLAYERS.add(uuid);
         }
     }
 
@@ -315,13 +369,17 @@ public final class ScreenManager {
         String packedAct = ScreenMeta.elementPackedAction(updated);
         String rawAct = ScreenMeta.rawAction(packedAct);
         if (rawAct.startsWith("fn:")) {
-            String call = rawAct.substring(3).replace("%value%", valStr).replace("%element%", id);
+            String escapedVal = valStr.replace("\\", "\\\\").replace("\"", "\\\"");
+            String escapedId = id.replace("\\", "\\\\").replace("\"", "\\\"");
+            String call = rawAct.substring(3).replace("%value%", escapedVal).replace("%element%", escapedId);
             if (InputSync.mayRunScreenFunc(player, rawAct.substring(3))) {
                 ScriptLoader.runScreenFunction(player, call);
             }
         } else if (rawAct.startsWith("/") && player.getServer() != null) {
-            String cmd = rawAct.substring(1).replace("%value%", valStr).replace("%element%", id);
-            player.getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), cmd);
+            String cmd = rawAct.substring(1).replace("%value%", valStr).replace("%element%", id).strip();
+            if (!cmd.isEmpty()) {
+                player.getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), cmd);
+            }
         }
     }
 
@@ -599,6 +657,7 @@ public final class ScreenManager {
         }
         int idx = ps.indexOf(id);
         if (idx >= 0) {
+            dropBinding(player.getUUID(), ps, "id:" + id.toLowerCase(Locale.ROOT));
             ps.elements.remove(idx);
             ps.rebuildIndex();
             ps.fullDirty = true;
@@ -613,6 +672,7 @@ public final class ScreenManager {
         }
         PlayerScreen ps = OPEN.get(player.getUUID());
         if (ps != null && !ps.elements.isEmpty()) {
+            dropAllBindings(player.getUUID(), ps);
             ps.elements.clear();
             ps.idIndex.clear();
             ps.dirtyDelta.clear();
@@ -620,6 +680,292 @@ public final class ScreenManager {
             ps.actionsDirty = true;
             DIRTY_PLAYERS.add(player.getUUID());
         }
+    }
+
+    // ------------------------------------------------------------------ живые обновления GUI (переменные, атрибуты, выражения)
+
+    public static void onVariable(String name) {
+        if (name == null || name.isEmpty() || BY_VAR.isEmpty()) {
+            return;
+        }
+        Set<Watch> matched = null;
+        Set<Watch> direct = BY_VAR.get(name);
+        if (direct != null && !direct.isEmpty()) {
+            matched = new HashSet<>(direct);
+        }
+        int sep = name.lastIndexOf("::");
+        while (sep > 0) {
+            String wild = name.substring(0, sep + 2) + "*";
+            Set<Watch> wildWatches = BY_VAR.get(wild);
+            if (wildWatches != null && !wildWatches.isEmpty()) {
+                if (matched == null) matched = new HashSet<>();
+                matched.addAll(wildWatches);
+            }
+            sep = name.lastIndexOf("::", sep - 1);
+        }
+        if (matched == null || matched.isEmpty()) {
+            return;
+        }
+        for (Watch watch : matched) {
+            refresh(watch, null);
+        }
+    }
+
+    public static void onAttributeChange(UUID playerUuid, String attrId) {
+        if (playerUuid == null || attrId == null || attrId.isEmpty() || BY_ATTR.isEmpty()) {
+            return;
+        }
+        String norm = attrId.strip().toLowerCase(Locale.ROOT);
+        Set<Watch> matched = null;
+        Set<Watch> w1 = BY_ATTR.get(norm);
+        if (w1 != null) {
+            matched = new HashSet<>(w1);
+        }
+        int colon = norm.indexOf(':');
+        String alt = colon >= 0 ? norm.substring(colon + 1) : ("scriptcraft:" + norm);
+        Set<Watch> w2 = BY_ATTR.get(alt);
+        if (w2 != null) {
+            if (matched == null) matched = new HashSet<>();
+            matched.addAll(w2);
+        }
+        if (matched == null || matched.isEmpty()) {
+            return;
+        }
+        for (Watch watch : matched) {
+            if (playerUuid.equals(watch.player())) {
+                refresh(watch, null);
+            }
+        }
+    }
+
+    /** Периодический пересчёт живых серверных выражений в открытых GUI (%formatted time%, %online%, %tps%, %prefix%...). */
+    public static void tickLiveExpressions(@Nullable MinecraftServer srv) {
+        if (srv != null) {
+            server = srv;
+        }
+        MinecraftServer targetSrv = server;
+        if (targetSrv == null || LIVE_EXPRS.isEmpty()) {
+            return;
+        }
+        if (++liveExprTick % 5 != 0) {
+            return;
+        }
+        Map<UUID, ExecutionContext> ctxByPlayer = new HashMap<>();
+        for (Watch watch : List.copyOf(LIVE_EXPRS)) {
+            if (!OPEN.containsKey(watch.player())) {
+                LIVE_EXPRS.remove(watch);
+                continue;
+            }
+            ServerPlayer player = targetSrv.getPlayerList().getPlayer(watch.player());
+            if (player == null) {
+                continue;
+            }
+            ExecutionContext ctx = ctxByPlayer.computeIfAbsent(watch.player(),
+                    u -> new ExecutionContext(targetSrv, player, null));
+            try {
+                refresh(watch, ctx);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static void installBindings(UUID uuid, PlayerScreen ps, List<HudBinding> bindings) {
+        for (HudBinding b : bindings) {
+            if (b != null && !b.isEmpty()) {
+                installOneBinding(uuid, ps, b.id(), b);
+            }
+        }
+    }
+
+    private static void reinstallAllBindings(UUID uuid, PlayerScreen ps) {
+        List<HudBinding> copy = new ArrayList<>(ps.bindings.values());
+        ps.bindings.clear();
+        installBindings(uuid, ps, copy);
+    }
+
+    private static void installOneBinding(UUID uuid, PlayerScreen ps, String slotKey, @Nullable HudBinding binding) {
+        dropBinding(uuid, ps, slotKey);
+        if (binding == null || binding.isEmpty()) {
+            return;
+        }
+        HudBinding keyed = slotKey.equals(binding.id())
+                ? binding
+                : new HudBinding(slotKey, binding.text(), binding.value(), binding.max(),
+                binding.valueExpr(), binding.maxExpr(), binding.elementTemplate(),
+                binding.hasLiveExpr(), binding.extraVars(), binding.extraAttrs());
+        ps.bindings.put(slotKey, keyed);
+        Watch watch = new Watch(uuid, slotKey);
+        Set<String> vars = new HashSet<>();
+        keyed.collectNames(vars);
+        for (String v : vars) {
+            BY_VAR.computeIfAbsent(v, k -> new HashSet<>()).add(watch);
+        }
+        Set<String> attrs = new HashSet<>();
+        keyed.collectAttributes(attrs);
+        for (String a : attrs) {
+            BY_ATTR.computeIfAbsent(a, k -> new HashSet<>()).add(watch);
+        }
+        if (keyed.hasLiveExpr() || keyed.valueExpr() != null || keyed.maxExpr() != null) {
+            LIVE_EXPRS.add(watch);
+        }
+    }
+
+    private static void dropBinding(UUID uuid, PlayerScreen ps, String slotKey) {
+        HudBinding old = ps.bindings.remove(slotKey);
+        if (old == null) {
+            return;
+        }
+        Watch watch = new Watch(uuid, slotKey);
+        Set<String> vars = new HashSet<>();
+        old.collectNames(vars);
+        for (String v : vars) {
+            Set<Watch> set = BY_VAR.get(v);
+            if (set != null) {
+                set.remove(watch);
+                if (set.isEmpty()) BY_VAR.remove(v);
+            }
+        }
+        Set<String> attrs = new HashSet<>();
+        old.collectAttributes(attrs);
+        for (String a : attrs) {
+            Set<Watch> set = BY_ATTR.get(a);
+            if (set != null) {
+                set.remove(watch);
+                if (set.isEmpty()) BY_ATTR.remove(a);
+            }
+        }
+        LIVE_EXPRS.remove(watch);
+    }
+
+    private static void dropAllBindings(UUID uuid, PlayerScreen ps) {
+        if (ps == null || ps.bindings.isEmpty()) {
+            return;
+        }
+        for (String slotKey : List.copyOf(ps.bindings.keySet())) {
+            dropBinding(uuid, ps, slotKey);
+        }
+    }
+
+    private static void refresh(Watch watch, @Nullable ExecutionContext reusedCtx) {
+        MinecraftServer srv = server;
+        if (srv == null) return;
+        PlayerScreen ps = OPEN.get(watch.player());
+        if (ps == null) return;
+        HudBinding b = ps.bindings.get(watch.slotKey());
+        if (b == null) return;
+        int idx = resolveSlotIndex(ps, watch.slotKey());
+        if (idx < 0 || idx >= ps.elements.size()) return;
+        ServerPlayer player = srv.getPlayerList().getPlayer(watch.player());
+        if (player == null) return;
+
+        ExecutionContext ctx = reusedCtx != null ? reusedCtx : new ExecutionContext(srv, player, null);
+        ScreenElement cur = ps.elements.get(idx);
+        ScreenElement next = cur;
+        boolean prevUi = ctx.enterUiFormat();
+        try {
+            if (b.elementTemplate() != null) {
+                ScreenElement rebuilt = VariableLists.expand(b.elementTemplate(), ctx).format(ctx.uiFormatter(false));
+                // Применяем сохранённые смещения перетаскивания (groupOffsets) и флаги скрытости/активности
+                if (!ps.groupOffsets.isEmpty()) {
+                    String grp = ScreenMeta.groupId(rebuilt);
+                    String eid = ScreenMeta.elementId(rebuilt);
+                    int[] off = !grp.isEmpty() ? ps.groupOffsets.get(grp.toLowerCase(Locale.ROOT)) : null;
+                    if (off == null && !eid.isEmpty()) {
+                        off = ps.groupOffsets.get(eid.toLowerCase(Locale.ROOT));
+                    }
+                    if (off != null && (off[0] != 0 || off[1] != 0)) {
+                        rebuilt = ScreenMeta.offsetBy(rebuilt, off[0], off[1]);
+                    }
+                }
+                if (ScreenMeta.isHidden(cur) != ScreenMeta.isHidden(rebuilt)) {
+                    rebuilt = ScreenMeta.withHidden(rebuilt, ScreenMeta.isHidden(cur));
+                }
+                if (ScreenMeta.isDisabled(cur) != ScreenMeta.isDisabled(rebuilt)) {
+                    rebuilt = ScreenMeta.withDisabled(rebuilt, ScreenMeta.isDisabled(cur));
+                }
+                next = rebuilt;
+            } else if (cur instanceof TextElement && b.text() != null) {
+                next = ScreenMeta.withText(cur, ctx.format(b.text()));
+            } else if (cur instanceof SlotElement && b.text() != null) {
+                next = ScreenMeta.withText(cur, ctx.format(b.text()));
+            } else if (cur instanceof BarElement bar) {
+                BarElement updatedBar = bar;
+                if (b.text() != null) {
+                    updatedBar = updatedBar.withText(ctx.format(b.text()));
+                }
+                String nextVal = null;
+                if (b.valueExpr() != null) {
+                    nextVal = evalLiveBarExpr(b.valueExpr(), ctx);
+                } else if (b.value() != null) {
+                    nextVal = evalBarField(b.value(), ctx);
+                }
+                String nextMax = null;
+                if (b.maxExpr() != null) {
+                    nextMax = evalLiveBarExpr(b.maxExpr(), ctx);
+                } else if (b.max() != null) {
+                    nextMax = evalBarField(b.max(), ctx);
+                }
+                if (nextVal != null || nextMax != null) {
+                    updatedBar = updatedBar.withValues(nextVal, nextMax);
+                }
+                next = updatedBar;
+            }
+        } catch (Throwable ignored) {
+            return;
+        } finally {
+            ctx.exitUiFormat(prevUi);
+        }
+        if (next != null && !next.equals(cur)) {
+            ps.elements.set(idx, next);
+            String eid = ScreenMeta.elementId(next);
+            if (!eid.isEmpty()) {
+                ps.dirtyDelta.put(eid.toLowerCase(Locale.ROOT), next);
+            } else {
+                ps.fullDirty = true;
+            }
+            if (!Objects.equals(ScreenMeta.rawAction(ScreenMeta.elementPackedAction(cur)),
+                    ScreenMeta.rawAction(ScreenMeta.elementPackedAction(next)))) {
+                ps.actionsDirty = true;
+            }
+            DIRTY_PLAYERS.add(watch.player());
+        }
+    }
+
+    private static int resolveSlotIndex(PlayerScreen ps, String slotKey) {
+        if (slotKey.startsWith("id:")) {
+            return ps.indexOf(slotKey.substring(3));
+        }
+        if (slotKey.startsWith("idx:")) {
+            try {
+                return Integer.parseInt(slotKey.substring(4));
+            } catch (NumberFormatException ignored) {
+                return -1;
+            }
+        }
+        return -1;
+    }
+
+    private static String evalBarField(String template, ExecutionContext ctx) {
+        if (template.startsWith(BarElement.EXPR_PREFIX)) {
+            return ExecutionContext.evaluateWithContext(template, ctx);
+        }
+        if (template.startsWith("{") && template.endsWith("}") && template.length() > 2) {
+            Object raw = ctx.getVariable(template.substring(1, template.length() - 1));
+            if (raw instanceof String s && BarElement.isSource(s)) return s.strip().toLowerCase(Locale.ROOT);
+            Double d = Expression.toNumber(raw);
+            return d != null && Double.isFinite(d) ? Expression.toText(d) : "0";
+        }
+        String formatted = ctx.format(template).strip();
+        if (BarElement.isSource(formatted)) return formatted.toLowerCase(Locale.ROOT);
+        Double d = Expression.toNumber(formatted);
+        return d != null && Double.isFinite(d) ? Expression.toText(d) : "0";
+    }
+
+    private static String evalLiveBarExpr(Expression expr, ExecutionContext ctx) {
+        Object raw = expr.evaluate(ctx);
+        if (raw instanceof String s && BarElement.isSource(s)) return s.strip().toLowerCase(Locale.ROOT);
+        Double d = Expression.toNumber(raw);
+        return d != null && Double.isFinite(d) ? Expression.toText(d) : "0";
     }
 
     /**
@@ -676,10 +1022,12 @@ public final class ScreenManager {
         if (clientClosed && (current == null || !Objects.equals(current.title, title))) return;
         if (current != null) {
             OPEN.remove(uuid);
+            dropAllBindings(uuid, current);
             var ctx = ScriptLoader.fireEvent(ScriptEvent.SCREEN_CLOSE, player, Map.of("screen", current.title));
             if (OPEN.containsKey(uuid)) return; // the handler opened another screen
             if (ctx != null && ctx.isCancelled()) {
                 OPEN.put(uuid, current);
+                reinstallAllBindings(uuid, current);
                 if (clientClosed) ModNetwork.sendTo(player, new OpenScreenPacket(new ScreenDescription(
                         current.title, List.copyOf(current.elements), current.dimBackground, current.anim)));
                 return;
@@ -697,7 +1045,10 @@ public final class ScreenManager {
         }
         UUID uuid = player.getUUID();
         DIRTY_PLAYERS.remove(uuid);
-        OPEN.remove(uuid);
+        PlayerScreen removed = OPEN.remove(uuid);
+        if (removed != null) {
+            dropAllBindings(uuid, removed);
+        }
         DRAG_OFFSETS.remove(uuid);
         InputSync.clearScreen(player);
     }
@@ -706,5 +1057,8 @@ public final class ScreenManager {
         DIRTY_PLAYERS.clear();
         OPEN.clear();
         DRAG_OFFSETS.clear();
+        BY_VAR.clear();
+        BY_ATTR.clear();
+        LIVE_EXPRS.clear();
     }
 }

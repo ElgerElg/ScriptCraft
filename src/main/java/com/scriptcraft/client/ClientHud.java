@@ -177,13 +177,15 @@ public final class ClientHud {
                     if (old != null && !old.group().equals(e.group())) ELEMENT_TWEENS.remove(e.id());
                 }
             } else if (op instanceof HudOp.Remove remove) {
-                ENTRIES.remove(remove.id());
+                if (ENTRIES.remove(remove.id()) == null) {
+                    ENTRIES.keySet().removeIf(k -> k.equalsIgnoreCase(remove.id()));
+                }
                 ELEMENT_TWEENS.remove(remove.id());
             } else if (op instanceof HudOp.RemoveGroup group) {
                 com.scriptcraft.screen.ScreenAnim ga = GROUP_ANIMS.get(group.group());
                 List<HudEntry> removed = new ArrayList<>();
                 ENTRIES.values().removeIf(e -> {
-                    if (e.group().equals(group.group())) {
+                    if (e.group().equalsIgnoreCase(group.group())) {
                         ELEMENT_TWEENS.remove(e.id());
                         if (ga != null && !ga.exitAnim().isEmpty() && e.visible()) {
                             removed.add(e);

@@ -14,6 +14,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -39,15 +40,16 @@ public final class ExecutionContext {
     /** Клиентские реактивные плейсхолдеры HUD/экранов/вейпоинтов (считаются на клиенте каждый кадр). */
     private static final Set<String> CLIENT_UI_PLACEHOLDERS = Set.of(
             "health", "max_health", "absorption", "food", "saturation", "armor",
-            "air", "max_air", "xp", "level", "fps", "client_fps", "ping", "client_ping",
+            "air", "max_air", "xp", "level", "fps", "client_fps", "client fps", "ping", "client_ping", "client ping",
             "speed", "bps", "compass_yaw", "yaw", "pitch", "cooldown",
             "durability", "max_durability", "client_x", "client_y", "client_z",
             "biome", "time_hhmm", "compass_dir", "held_item",
-            "client_time", "client_time_sec", "client_date", "client_datetime",
+            "client_time", "client time", "client_time_sec", "client time sec", "client_time_seconds", "client time seconds",
+            "client_date", "client date", "client_datetime", "client datetime", "client_date_time", "client date time",
             "client_download_percent", "client_reload_percent", "client_loading_percent",
             "client_downloaded_files", "client_remaining_files", "client_total_files",
             "client_download_file", "client_download_file_name",
-            "value", "max", "percent", "distance"
+            "value", "max", "percent", "distance", "element"
     );
 
     /** Законные событийные/контекстные одиночные плейсхолдеры (даже если в данной ветке не заданы -> <none>). */
@@ -342,10 +344,52 @@ public final class ExecutionContext {
         return name;
     }
 
-    /** Кладёт arg-1, %args% и значения для player-argument и остальных. */
+    /**
+     * Создаёт производный контекст для целевого игрока (например при запуске из консоли, on load или every),
+     * полностью сохраняя аргументы команды, параметры функций, локальные переменные {_var}, плейсхолдеры и циклы.
+     */
+    public ExecutionContext forTargetPlayer(ServerPlayer target) {
+        if (target == null) {
+            return this;
+        }
+        ExecutionContext copy = new ExecutionContext(this.server, target, target.createCommandSourceStack());
+        copy.variables.putAll(this.variables);
+        copy.variables.put("player", target.getGameProfile().getName());
+        copy.variables.put("uuid", target.getStringUUID());
+        copy.variables.put("online", Integer.toString(this.server == null ? 0 : this.server.getPlayerCount()));
+        copy.effectCommand = this.effectCommand;
+        copy.uiFormat = this.uiFormat;
+        copy.script = this.script;
+        copy.currentLine = this.currentLine;
+        copy.commandArgs = this.commandArgs;
+        copy.commandArgTypes = this.commandArgTypes;
+        copy.loopPlayer = this.loopPlayer;
+        copy.loopEntity = this.loopEntity;
+        copy.loopBlockLoc = this.loopBlockLoc;
+        copy.loopBlockId = this.loopBlockId;
+        copy.loopItem = this.loopItem;
+        copy.loopSlot = this.loopSlot;
+        copy.loopDepth = this.loopDepth;
+        var fIt = this.frames.descendingIterator();
+        while (fIt.hasNext()) {
+            copy.frames.push(new LinkedHashMap<>(fIt.next()));
+        }
+        copy.localVarFrames.clear();
+        var lvIt = this.localVarFrames.descendingIterator();
+        while (lvIt.hasNext()) {
+            copy.localVarFrames.push(new LinkedHashMap<>(lvIt.next()));
+        }
+        if (copy.localVarFrames.isEmpty()) {
+            copy.localVarFrames.push(new LinkedHashMap<>());
+        }
+        return copy;
+    }
+
+    /** Кладёт arg-1, arg1, arg 1, argument-1, argument 1, %args% и значения для player-argument и остальных. */
     public void setCommandArguments(List<ArgType> types, List<Object> values) {
         commandArgTypes = List.copyOf(types);
         commandArgs = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(values));
+        variables.keySet().removeIf(k -> k.matches("(?:arg|argument)[ -]?\\d+"));
         StringBuilder all = new StringBuilder();
         for (int i = 0; i < values.size(); i++) {
             Object value = values.get(i);
@@ -357,8 +401,12 @@ public final class ExecutionContext {
                 all.append(' ');
             }
             all.append(text);
-            setPlaceholder("arg-" + (i + 1), text);
-            setPlaceholder("arg" + (i + 1), text);
+            int idx = i + 1;
+            setPlaceholder("arg-" + idx, text);
+            setPlaceholder("arg" + idx, text);
+            setPlaceholder("arg " + idx, text);
+            setPlaceholder("argument-" + idx, text);
+            setPlaceholder("argument " + idx, text);
         }
         setPlaceholder("args", all.toString());
     }
@@ -1324,6 +1372,343 @@ public final class ExecutionContext {
             return Expression.toText(num);
         }
         return val == null ? "0" : Expression.toText(val);
+    }
+
+    /**
+     * Форматирует строку запускаемой команды (/cmd ...):
+     * - не подставляет мусорное {@code <none>} вместо незаданных опциональных аргументов (%arg-2%, %args%) и null-параметров функций;
+     * - если {@code keepMissingPlayer} == true и {@code player == null} (например 3D-экран из on load),
+     *   сохраняет %player% / %uuid% / %sender% для подстановки в момент клика.
+     */
+    public String formatCommand(String raw, boolean keepMissingPlayer) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        if (raw.indexOf('%') < 0) {
+            return raw.strip();
+        }
+        StringBuilder sb = new StringBuilder(raw.length() + 16);
+        int n = raw.length();
+        int i = 0;
+        while (i < n) {
+            int p = raw.indexOf('%', i);
+            if (p < 0) {
+                sb.append(raw, i, n);
+                break;
+            }
+            sb.append(raw, i, p);
+            if (p + 1 < n && raw.charAt(p + 1) == '%') {
+                sb.append('%');
+                i = p + 2;
+                continue;
+            }
+            if (p + 1 < n && raw.charAt(p + 1) == '{') {
+                int braceEnd = scanBalancedBrace(raw, p + 1);
+                if (braceEnd > p + 2 && braceEnd + 1 < n && raw.charAt(braceEnd + 1) == '%') {
+                    String resolvedName = variableName(raw.substring(p + 2, braceEnd));
+                    Object val = getVariable(resolvedName);
+                    if (val != null) {
+                        sb.append(Expression.toText(val));
+                    }
+                    i = braceEnd + 2;
+                    continue;
+                }
+            }
+            if (p + 1 >= n || Character.isWhitespace(raw.charAt(p + 1))) {
+                sb.append('%');
+                i = p + 1;
+                continue;
+            }
+            int end = findClosingPercent(raw, p + 1);
+            if (end < 0) {
+                sb.append('%');
+                i = p + 1;
+                continue;
+            }
+            String inner = raw.substring(p + 1, end).strip();
+            if (inner.isEmpty()) {
+                sb.append('%');
+                i = end + 1;
+                continue;
+            }
+            String key = inner.toLowerCase(Locale.ROOT);
+            if (keepMissingPlayer && this.player == null
+                    && ("player".equals(key) || "uuid".equals(key) || "sender".equals(key)
+                    || "command-sender".equals(key) || "executor".equals(key))) {
+                sb.append('%').append(inner).append('%');
+                i = end + 1;
+                continue;
+            }
+            if (uiFormat && ("value".equals(key) || "element".equals(key))) {
+                sb.append('%').append(key).append('%');
+                i = end + 1;
+                continue;
+            }
+            // Незаданные опциональные аргументы команды или null-параметры функции не превращаем в строку "<none>"!
+            if (hasLocal(key) && local(key) == null) {
+                i = end + 1;
+                continue;
+            }
+            if (isUnsetCommandArgKey(key)) {
+                i = end + 1;
+                continue;
+            }
+            String resolved = resolvePercentToken(inner, false);
+            if (!"<none>".equals(resolved) || !isArgOrNullableExpr(inner)) {
+                sb.append(resolved);
+            }
+            i = end + 1;
+        }
+        return collapseCommandSpaces(sb.toString());
+    }
+
+    public String formatCommand(String raw) {
+        return formatCommand(raw, false);
+    }
+
+    private boolean isUnsetCommandArgKey(String key) {
+        if ("args".equals(key) || "arguments".equals(key)) {
+            return commandArgs.isEmpty() && variables.getOrDefault("args", "").isEmpty();
+        }
+        Matcher m = Pattern.compile("(?:arg|argument)[ -]?([1-9]\\d*)").matcher(key);
+        if (m.matches()) {
+            int idx = Integer.parseInt(m.group(1));
+            return commandArg(idx) == null && !variables.containsKey(key);
+        }
+        if (key.endsWith("-argument")) {
+            ArgType t = ArgType.parse(key.substring(0, key.length() - "-argument".length()));
+            return t != null && commandArgOfType(t) == null;
+        }
+        return false;
+    }
+
+    private static boolean isArgOrNullableExpr(String inner) {
+        String k = inner.toLowerCase(Locale.ROOT);
+        return k.matches("(?:arg|argument)[ -]?\\d+") || k.equals("args") || k.equals("arguments")
+                || k.endsWith("-argument");
+    }
+
+    private static String collapseCommandSpaces(String s) {
+        if (s == null || s.isEmpty()) return "";
+        StringBuilder out = new StringBuilder(s.length());
+        boolean inQuote = false;
+        boolean prevSpace = true;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' && (i == 0 || s.charAt(i - 1) != '\\')) {
+                inQuote = !inQuote;
+                out.append(c);
+                prevSpace = false;
+            } else if (!inQuote && Character.isWhitespace(c)) {
+                if (!prevSpace) {
+                    out.append(' ');
+                    prevSpace = true;
+                }
+            } else {
+                out.append(c);
+                prevSpace = false;
+            }
+        }
+        int len = out.length();
+        while (len > 0 && out.charAt(len - 1) == ' ') {
+            len--;
+        }
+        return out.substring(0, len);
+    }
+
+    /**
+     * Универсальный форматтер для {@link com.scriptcraft.screen.ScreenElement#format}:
+     * упакованные метаданные {@code ScreenMeta} (включая {@code id}, {@code group}, {@code fn:...} и {@code /cmd ...})
+     * прогоняет через {@link #formatScreenAction}, а обычные тексты — через {@link #format}.
+     */
+    public java.util.function.UnaryOperator<String> uiFormatter(boolean keepMissingPlayer) {
+        return s -> {
+            if (s == null || s.isEmpty()) return s == null ? "" : s;
+            if (s.charAt(0) == '\u0001') {
+                return formatScreenAction(s, keepMissingPlayer);
+            }
+            if (s.startsWith("fn:")) {
+                return formatRawScreenAction(s, keepMissingPlayer);
+            }
+            return format(s);
+        };
+    }
+
+    /**
+     * Форматирует упакованный action элемента GUI / HUD / 3D-экрана (id, group, tooltip, extraTags и rawAction).
+     * Для {@code fn:Name(args...)} безопасно запекает аргументы команды (arg-1), локальные параметры функций и {_var},
+     * даже если они указаны без %...%, а для 3D-экранов без игрока сохраняет %player%/%uuid%/%sender% до клика!
+     */
+    public String formatScreenAction(@Nullable String packedAction, boolean keepMissingPlayer) {
+        if (packedAction == null || packedAction.isEmpty()) {
+            return "";
+        }
+        com.scriptcraft.screen.ScreenMeta meta = com.scriptcraft.screen.ScreenMeta.unpack(packedAction);
+        String extra = com.scriptcraft.screen.ScreenMeta.packedExtraTags(packedAction);
+        String fmtId = format(meta.id());
+        String fmtTip = format(meta.tooltip());
+        String fmtExtra = extra.isEmpty() ? "" : formatScreenExtraTags(extra, keepMissingPlayer);
+        String fmtRaw = formatRawScreenAction(meta.rawAction(), keepMissingPlayer);
+        if (packedAction.charAt(0) != '\u0001') {
+            return fmtRaw;
+        }
+        return com.scriptcraft.screen.ScreenMeta.pack(fmtId, meta.keepOpen(), meta.hotkey(), meta.hidden(), fmtTip, fmtExtra, fmtRaw);
+    }
+
+    private String formatScreenExtraTags(String extra, boolean keepMissingPlayer) {
+        if (extra.indexOf('%') < 0 && !extra.contains("hr=")) {
+            return extra;
+        }
+        String[] toks = extra.split(";", -1);
+        StringBuilder sb = new StringBuilder(extra.length() + 16);
+        for (int i = 0; i < toks.length; i++) {
+            if (i > 0) sb.append(';');
+            String tok = toks[i];
+            if (tok.startsWith("hr=")) {
+                sb.append("hr=").append(formatRawScreenAction(tok.substring(3), keepMissingPlayer));
+            } else if (tok.indexOf('%') >= 0) {
+                sb.append(format(tok));
+            } else {
+                sb.append(tok);
+            }
+        }
+        return sb.toString();
+    }
+
+    private String formatRawScreenAction(String raw, boolean keepMissingPlayer) {
+        if (raw == null || raw.isEmpty()) return "";
+        if (raw.startsWith("fn:")) {
+            return "fn:" + formatFunctionCallArgs(raw.substring(3), keepMissingPlayer);
+        }
+        if (raw.startsWith("/")) {
+            String cmd = formatCommand(raw.substring(1), keepMissingPlayer);
+            return cmd.isEmpty() ? "/" : "/" + cmd;
+        }
+        return format(raw);
+    }
+
+    private String formatFunctionCallArgs(String call, boolean keepMissingPlayer) {
+        int open = call.indexOf('(');
+        int close = call.lastIndexOf(')');
+        if (open <= 0 || close < open) {
+            return format(call);
+        }
+        String name = call.substring(0, open).strip();
+        String inside = call.substring(open + 1, close).strip();
+        if (inside.isEmpty()) {
+            return name + "()";
+        }
+        List<String> parts = splitCallArgs(inside);
+        StringBuilder sb = new StringBuilder(call.length() + 16);
+        sb.append(name).append('(');
+        for (int i = 0; i < parts.size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(bakeScreenFuncArg(parts.get(i).strip(), keepMissingPlayer));
+        }
+        sb.append(')');
+        return sb.toString();
+    }
+
+    private String bakeScreenFuncArg(String arg, boolean keepMissingPlayer) {
+        if (arg.isEmpty()) return "\"\"";
+        // Строковый литерал в кавычках — форматируем содержимое (сохраняя %value%/%element% и %player% на 3D-экране без игрока)
+        if (arg.length() >= 2 && arg.startsWith("\"") && arg.endsWith("\"")) {
+            String inner = arg.substring(1, arg.length() - 1);
+            String formatted = formatCommand(inner, keepMissingPlayer);
+            return "\"" + escapeQuotes(formatted) + "\"";
+        }
+        // Оставляем динамические кликовые аргументы (player/sender/value/element) вычисляться в момент клика
+        String low = arg.toLowerCase(Locale.ROOT);
+        if ("player".equals(low) || "sender".equals(low) || "executor".equals(low) || "command-sender".equals(low)
+                || "%value%".equals(low) || "%element%".equals(low)) {
+            return arg;
+        }
+        if (keepMissingPlayer && this.player == null && ("%player%".equals(low) || "%uuid%".equals(low) || "%sender%".equals(low))) {
+            return arg;
+        }
+        // Некавычечные %...% (например MyFunc(%arg-1%) или MyFunc(%player%)) — раскрываем и безопасно экранируем!
+        if (arg.indexOf('%') >= 0) {
+            String formatted = formatCommand(arg, keepMissingPlayer);
+            return quoteFuncLiteral(formatted);
+        }
+        // Некавычечная локальная переменная {_var} — запекаем значение!
+        if (arg.length() > 2 && arg.startsWith("{") && arg.endsWith("}")) {
+            String rawVar = arg.substring(1, arg.length() - 1);
+            String resolvedName = variableName(rawVar);
+            if (isCallLocal(resolvedName)) {
+                Object val = getVariable(resolvedName);
+                return val == null ? "\"\"" : quoteFuncValue(val);
+            }
+            // Глобальную {var} с %player% внутри имени резолвим имя, оставляя чтение в момент клика
+            return "{" + resolvedName + "}";
+        }
+        // Некавычечные arg-1, arg 1, argument-1, args, player-argument, loop-*, локальный параметр функции — запекаем!
+        if (hasLocal(low)) {
+            Object v = local(low);
+            if (v instanceof ServerPlayer sp) return "\"" + escapeQuotes(sp.getGameProfile().getName()) + "\"";
+            return v == null ? "\"\"" : quoteFuncValue(v);
+        }
+        Matcher argM = Pattern.compile("(?:arg|argument)[ -]?([1-9]\\d*)").matcher(low);
+        if (argM.matches()) {
+            Object v = commandArg(Integer.parseInt(argM.group(1)));
+            return v == null ? "\"\"" : quoteFuncValue(v);
+        }
+        if ("args".equals(low) || "arguments".equals(low)) {
+            return quoteFuncLiteral(placeholder("args"));
+        }
+        if (low.endsWith("-argument")) {
+            ArgType t = ArgType.parse(low.substring(0, low.length() - "-argument".length()));
+            if (t != null) {
+                Object v = commandArgOfType(t);
+                return v == null ? "\"\"" : quoteFuncValue(v);
+            }
+        }
+        if (low.startsWith("loop-") || low.startsWith("loop_")) {
+            String resolved = resolvePercentToken(low, false);
+            return "<none>".equals(resolved) ? "\"\"" : quoteFuncLiteral(resolved);
+        }
+        return arg;
+    }
+
+    private static String quoteFuncValue(Object val) {
+        if (val instanceof Number || val instanceof Boolean) {
+            return Expression.toText(val);
+        }
+        return quoteFuncLiteral(Expression.toText(val));
+    }
+
+    private static String quoteFuncLiteral(String s) {
+        if (s == null) return "\"\"";
+        if (s.matches("-?\\d+(?:\\.\\d+)?") || "true".equalsIgnoreCase(s) || "false".equalsIgnoreCase(s)) {
+            return s;
+        }
+        return "\"" + escapeQuotes(s) + "\"";
+    }
+
+    private static String escapeQuotes(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private static List<String> splitCallArgs(String inside) {
+        List<String> out = new ArrayList<>();
+        int depth = 0;
+        boolean inQ = false;
+        int start = 0;
+        for (int i = 0; i < inside.length(); i++) {
+            char c = inside.charAt(i);
+            if (c == '"' && (i == 0 || inside.charAt(i - 1) != '\\')) {
+                inQ = !inQ;
+            } else if (!inQ) {
+                if (c == '(' || c == '{' || c == '[') depth++;
+                else if (c == ')' || c == '}' || c == ']') depth--;
+                else if (c == ',' && depth == 0) {
+                    out.add(inside.substring(start, i));
+                    start = i + 1;
+                }
+            }
+        }
+        out.add(inside.substring(start));
+        return out;
     }
 
     private String evaluateTemplate(String raw, boolean substituteVars, boolean applyColors, boolean uiMode) {

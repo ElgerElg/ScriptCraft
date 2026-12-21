@@ -637,13 +637,17 @@ public class ScriptScreen extends Screen {
                 Button widget;
                 if (btnStyle != null || btnNano || !btnShape.isEmpty() || customBtnText) {
                     int txtCol = (l.color() == 0xFFFFFFFF || l.color() == 0) ? 0xFFFFFFFF : (0xFF000000 | (l.color() & 0x00FFFFFF));
-                    Component vanillaComp = !btnTextAnim.isEmpty() ? Component.empty() : Component.literal(button.label());
+                    Component vanillaComp = !btnTextAnim.isEmpty() ? Component.empty() : Component.literal(ElementRenderer.placeholders(button.label(), null, 0, 0));
                     widget = new Button(x, y, w, h, vanillaComp, b -> onButton(button), s -> s.get()) {
                         @Override
                         protected void renderWidget(GuiGraphics g, int mx, int my, float pt) {
+                            String liveLabel = ElementRenderer.placeholders(button.label(), null, 0, 0);
                             if (btnNano || btnStyle != null || !btnShape.isEmpty()) {
                                 ElementRenderer.renderButtonFrame(g, button, getX(), getY(), getWidth(), getHeight(), isHoveredOrFocused(), !active);
                             } else {
+                                if (btnTextAnim.isEmpty() && !getMessage().getString().equals(liveLabel)) {
+                                    setMessage(Component.literal(liveLabel));
+                                }
                                 super.renderWidget(g, mx, my, pt);
                                 if (btnTextAnim.isEmpty()) {
                                     return;
@@ -654,21 +658,29 @@ public class ScriptScreen extends Screen {
                             byte va = btnVa == ScreenMeta.VALIGN_AUTO ? ScreenMeta.VALIGN_MIDDLE : btnVa;
                             if (!btnTextAnim.isEmpty()) {
                                 String tKey = "sbtn:" + ScreenMeta.elementId(button) + ":" + l.x() + ":" + l.y();
-                                UiAnimEngine.drawAnimatedAlignedText(g, ScriptScreen.this.font, btnFont, ScreenMeta.fontSize(button), button.label(),
+                                UiAnimEngine.drawAnimatedAlignedText(g, ScriptScreen.this.font, btnFont, ScreenMeta.fontSize(button), liveLabel,
                                         getX() + 4, getY(), Math.max(4, getWidth() - 8), getHeight(),
                                         ha, va, btnWrap, col, true,
-                                        tKey, btnTextAnim, ScreenMeta.textAnimSpeed(button), ScreenMeta.textAnimLoop(button), ScreenMeta.animAmp(button));
+                                        tKey, btnTextAnim, ElementRenderer.effTextSpeed(button), ScreenMeta.textAnimLoop(button),
+                                        ElementRenderer.effTextAmp(button), ElementRenderer.effTextDelay(button), ScreenMeta.animColor(button));
                             } else {
-                                NanoVgEngine.drawAlignedText(g, ScriptScreen.this.font, btnFont, ScreenMeta.fontSize(button), button.label(),
+                                NanoVgEngine.drawAlignedText(g, ScriptScreen.this.font, btnFont, ScreenMeta.fontSize(button), liveLabel,
                                         getX() + 4, getY(), Math.max(4, getWidth() - 8), getHeight(),
                                         ha, va, btnWrap, col, true);
                             }
                         }
                     };
                 } else {
-                    widget = Button.builder(Component.literal(button.label()), b -> onButton(button))
-                            .bounds(x, y, w, h)
-                            .build();
+                    widget = new Button(x, y, w, h, Component.literal(ElementRenderer.placeholders(button.label(), null, 0, 0)), b -> onButton(button), s -> s.get()) {
+                        @Override
+                        protected void renderWidget(GuiGraphics g, int mx, int my, float pt) {
+                            String liveLabel = ElementRenderer.placeholders(button.label(), null, 0, 0);
+                            if (!getMessage().getString().equals(liveLabel)) {
+                                setMessage(Component.literal(liveLabel));
+                            }
+                            super.renderWidget(g, mx, my, pt);
+                        }
+                    };
                 }
                 widget.active = !ScreenMeta.isDisabled(button);
                 buttons.put(element, addWidget(widget));
@@ -870,6 +882,9 @@ public class ScriptScreen extends Screen {
                     }
                     btn.render(graphics, mouseX, mouseY, partialTick);
                 } else if (box != null) {
+                    if (rawElement instanceof InputElement inEl && !inEl.placeholder().isEmpty() && inEl.placeholder().indexOf('%') >= 0) {
+                        box.setHint(Component.literal(ElementRenderer.placeholders(inEl.placeholder(), null, 0, 0)));
+                    }
                     if (element != rawElement) {
                         Layout l = element.layout();
                         int bw = l.width() > 0 ? l.width() : 120;
@@ -1454,7 +1469,10 @@ public class ScriptScreen extends Screen {
         for (ScreenElement el : ordered) {
             if (ScreenMeta.isHidden(el)) continue;
             if (!ScreenMeta.exitAnim(el).isEmpty()) {
-                max = Math.max(max, ScreenMeta.animOutMs(el));
+                float spd = Math.max(0.1f, ScreenMeta.animSpeed(el));
+                int exDly = Math.max(0, ScreenMeta.exitAnimDelayMs(el));
+                int effOut = Math.round(ScreenMeta.animOutMs(el) / spd) + exDly;
+                max = Math.max(max, effOut);
             }
         }
         return max;

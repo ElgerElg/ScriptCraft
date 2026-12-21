@@ -301,11 +301,39 @@ public final class HudManager {
         create(player, group, newEntries, bindings, script, com.scriptcraft.screen.ScreenAnim.NONE);
     }
 
+    @Nullable
+    private static String resolveEntryKey(PlayerHud hud, @Nullable String id) {
+        if (hud == null || id == null || id.isEmpty()) return null;
+        if (hud.entries.containsKey(id)) return id;
+        for (String k : hud.entries.keySet()) {
+            if (k.equalsIgnoreCase(id)) return k;
+        }
+        return null;
+    }
+
+    @Nullable
+    private static String resolveGroupKey(PlayerHud hud, @Nullable String group) {
+        if (hud == null || group == null || group.isEmpty()) return null;
+        if (hud.groupOwners.containsKey(group)) return group;
+        for (String g : hud.groupOwners.keySet()) {
+            if (g.equalsIgnoreCase(group)) return g;
+        }
+        for (HudEntry e : hud.entries.values()) {
+            if (e.group() != null && e.group().equalsIgnoreCase(group)) return e.group();
+        }
+        return null;
+    }
+
     public static void create(ServerPlayer player, String group, List<HudEntry> newEntries, List<HudBinding> bindings,
                                @Nullable String script, com.scriptcraft.screen.ScreenAnim anim) {
         server = player.getServer();
         PlayerHud hud = hud(player);
+        String existingGroup = resolveGroupKey(hud, group);
+        String targetGroup = existingGroup != null ? existingGroup : group;
         hud.groupOwners.put(group, owner(script));
+        if (existingGroup != null && !existingGroup.equals(group)) {
+            hud.groupOwners.remove(existingGroup);
+        }
         List<HudEntry> shiftedEntries = hud.groupOffsets.isEmpty() ? newEntries : new ArrayList<>(newEntries.size());
         if (!hud.groupOffsets.isEmpty()) {
             for (HudEntry e : newEntries) {
@@ -314,7 +342,7 @@ public final class HudManager {
         }
         List<HudEntry> old = new ArrayList<>();
         for (HudEntry e : hud.entries.values()) {
-            if (e.group().equals(group)) {
+            if (e.group().equalsIgnoreCase(group)) {
                 old.add(e);
             }
         }
@@ -325,7 +353,7 @@ public final class HudManager {
         // Проверка лимита ДО изменения состояния.
         int remaining = 0;
         for (HudEntry e : hud.entries.values()) {
-            if (!e.group().equals(group) && shiftedEntries.stream().noneMatch(n -> n.id().equals(e.id()))) {
+            if (!e.group().equalsIgnoreCase(group) && shiftedEntries.stream().noneMatch(n -> n.id().equalsIgnoreCase(e.id()))) {
                 remaining++;
             }
         }
@@ -333,17 +361,24 @@ public final class HudManager {
             throw new ScriptRuntimeException(Messages.get("hud.too_many", MAX_ELEMENTS));
         }
         for (HudEntry e : old) {
-            if (shiftedEntries.stream().noneMatch(n -> n.id().equals(e.id()))) {
+            if (shiftedEntries.stream().noneMatch(n -> n.id().equalsIgnoreCase(e.id()))) {
                 dropElement(hud, player.getUUID(), e.id());
             }
         }
         List<HudOp> ops = new ArrayList<>();
         if (!old.isEmpty()) {
-            hud.entries.values().removeIf(e -> e.group().equals(group));
-            ops.add(new HudOp.RemoveGroup(group));
+            hud.entries.values().removeIf(e -> e.group().equalsIgnoreCase(group));
+            ops.add(new HudOp.RemoveGroup(targetGroup));
         }
         for (HudEntry e : shiftedEntries) {
-            hud.entries.remove(e.id());
+            String dupKey = resolveEntryKey(hud, e.id());
+            if (dupKey != null) {
+                hud.entries.remove(dupKey);
+                if (!dupKey.equals(e.id())) {
+                    dropElement(hud, player.getUUID(), dupKey);
+                    ops.add(new HudOp.Remove(dupKey));
+                }
+            }
             hud.entries.put(e.id(), e);
         }
         if (anim != null && !anim.isEmpty()) {
@@ -359,20 +394,24 @@ public final class HudManager {
     public static void update(ServerPlayer player, String group, List<HudEntry> patch, List<HudBinding> bindings) {
         UUID uuid = player.getUUID();
         PlayerHud hud = HUDS.get(uuid);
-        if (hud == null || (!group.isEmpty() && !hud.groupOwners.containsKey(group))) return;
+        String resolvedGroup = group.isEmpty() ? "" : resolveGroupKey(hud, group);
+        if (hud == null || (!group.isEmpty() && resolvedGroup == null)) return;
 
         List<HudEntry> changed = new ArrayList<>();
         List<HudBinding> accepted = new ArrayList<>();
         int additions = 0;
         for (int i = 0; i < patch.size(); i++) {
             HudEntry incoming = applyGroupOffsets(hud, patch.get(i));
-            HudEntry old = hud.entries.get(incoming.id());
+            String oldKey = resolveEntryKey(hud, incoming.id());
+            HudEntry old = oldKey == null ? null : hud.entries.get(oldKey);
             if (old == null) {
                 if (group.isEmpty()) continue;
                 additions++;
-                changed.add(incoming);
+                HudEntry withGrp = incoming.group().equals(resolvedGroup) ? incoming
+                        : new HudEntry(incoming.id(), resolvedGroup, incoming.visible(), incoming.element());
+                changed.add(withGrp);
             } else {
-                if (!group.isEmpty() && !group.equals(old.group())) continue;
+                if (!group.isEmpty() && !resolvedGroup.equalsIgnoreCase(old.group())) continue;
                 HudEntry next = old.withElement(incoming.element());
                 if (!next.equals(old)) changed.add(next);
             }
@@ -425,14 +464,15 @@ public final class HudManager {
 
     public static void rebindText(ServerPlayer player, String id, @Nullable String textTemplate, boolean textHasLiveExpr) {
         PlayerHud hud = HUDS.get(player.getUUID());
-        if (hud == null || !hud.entries.containsKey(id)) {
+        String key = resolveEntryKey(hud, id);
+        if (hud == null || key == null) {
             return;
         }
-        HudBinding old = hud.bindings.get(id);
+        HudBinding old = hud.bindings.get(key);
         boolean keepLive = textHasLiveExpr || (old != null && (old.valueExpr() != null || old.maxExpr() != null
                 || (old.hasLiveExpr() && (old.value() != null || old.max() != null || old.elementTemplate() != null))));
         installOne(player.getUUID(), hud, new HudBinding(
-                id, textTemplate,
+                key, textTemplate,
                 old == null ? null : old.value(),
                 old == null ? null : old.max(),
                 old == null ? null : old.valueExpr(),
@@ -464,10 +504,11 @@ public final class HudManager {
                                  boolean touchMax, @Nullable String maxTemplate,
                                  @Nullable com.scriptcraft.script.runtime.Expression maxExpr, boolean maxHasLive) {
         PlayerHud hud = HUDS.get(player.getUUID());
-        if (hud == null || !hud.entries.containsKey(id)) {
+        String key = resolveEntryKey(hud, id);
+        if (hud == null || key == null) {
             return;
         }
-        HudBinding old = hud.bindings.get(id);
+        HudBinding old = hud.bindings.get(key);
         String value = touchValue ? valueTemplate : (old == null ? null : old.value());
         String max = touchMax ? maxTemplate : (old == null ? null : old.max());
         var vExpr = touchValue ? valueExpr : (old == null ? null : old.valueExpr());
@@ -475,7 +516,7 @@ public final class HudManager {
         boolean live = valueHasLive || maxHasLive || vExpr != null || mExpr != null
                 || (old != null && old.hasLiveExpr() && (old.text() != null || !touchValue || !touchMax));
         installOne(player.getUUID(), hud, new HudBinding(
-                id, old == null ? null : old.text(), value, max, vExpr, mExpr,
+                key, old == null ? null : old.text(), value, max, vExpr, mExpr,
                 old == null ? null : old.elementTemplate(), live,
                 old == null ? Set.of() : old.extraVars(),
                 old == null ? Set.of() : old.extraAttrs()));
@@ -484,7 +525,8 @@ public final class HudManager {
     /** set value/max of bar: null — оставить как было. Неизвестный id или не полоса — тихо пропускается. */
     public static void setBar(ServerPlayer player, String id, String value, String max) {
         PlayerHud hud = HUDS.get(player.getUUID());
-        HudEntry entry = hud == null ? null : hud.entries.get(id);
+        String key = resolveEntryKey(hud, id);
+        HudEntry entry = (hud == null || key == null) ? null : hud.entries.get(key);
         if (entry == null || !(entry.element() instanceof com.scriptcraft.screen.BarElement bar)) {
             return;
         }
@@ -493,14 +535,15 @@ public final class HudManager {
         if (v.equals(bar.value()) && m.equals(bar.max())) {
             return;
         }
-        hud.entries.put(id, Objects.requireNonNull(entry.withValues(v, m)));
-        send(player, List.of(new HudOp.Value(id, v, m)));
+        hud.entries.put(key, Objects.requireNonNull(entry.withValues(v, m)));
+        send(player, List.of(new HudOp.Value(key, v, m)));
     }
 
     /** set text of hud "id". */
     public static void setText(ServerPlayer player, String id, String text) {
         PlayerHud hud = HUDS.get(player.getUUID());
-        HudEntry entry = hud == null ? null : hud.entries.get(id);
+        String key = resolveEntryKey(hud, id);
+        HudEntry entry = (hud == null || key == null) ? null : hud.entries.get(key);
         if (entry == null) {
             return;
         }
@@ -508,8 +551,8 @@ public final class HudManager {
         if (updated == null || updated.equals(entry)) {
             return;
         }
-        hud.entries.put(id, updated);
-        send(player, List.of(new HudOp.Text(id, text)));
+        hud.entries.put(key, updated);
+        send(player, List.of(new HudOp.Text(key, text)));
     }
 
     /** Универсальное изменение любого элемента HUD (оружие/скин/анимация/цвет/размер и т.д.) с отправкой дельты клиенту. */
@@ -545,16 +588,16 @@ public final class HudManager {
         return true;
     }
 
-    /** show/hide hud "имя": имя элемента ИЛИ группы (тогда все её элементы). */
+    /** show/hide hud "имя": имя элемента ИЛИ группы (тогда все её элементы), без учёта регистра. */
     public static void setVisible(ServerPlayer player, String name, boolean visible, boolean elementOnly) {
         PlayerHud hud = HUDS.get(player.getUUID());
-        if (hud == null) {
+        if (hud == null || name == null || name.isEmpty()) {
             return;
         }
         List<HudOp> ops = new ArrayList<>();
         for (Map.Entry<String, HudEntry> me : hud.entries.entrySet()) {
             HudEntry e = me.getValue();
-            if ((e.id().equals(name) || (!elementOnly && e.group().equals(name))) && e.visible() != visible) {
+            if ((e.id().equalsIgnoreCase(name) || (!elementOnly && e.group().equalsIgnoreCase(name))) && e.visible() != visible) {
                 me.setValue(e.withVisible(visible));
                 ops.add(new HudOp.Visible(e.id(), visible));
             }
@@ -562,28 +605,31 @@ public final class HudManager {
         send(player, ops);
     }
 
-    /** remove hud "имя": элемент или вся группа. */
+    /** remove hud "имя": элемент или вся группа (без учёта регистра). */
     public static void remove(ServerPlayer player, String name) {
         PlayerHud hud = HUDS.get(player.getUUID());
-        if (hud == null) {
+        if (hud == null || name == null || name.isEmpty()) {
             return;
         }
         List<HudOp> ops = new ArrayList<>();
         List<String> gone = new ArrayList<>();
-        if (hud.entries.remove(name) != null) {
-            gone.add(name);
-            ops.add(new HudOp.Remove(name));
+        String exactId = resolveEntryKey(hud, name);
+        if (exactId != null && hud.entries.remove(exactId) != null) {
+            gone.add(exactId);
+            ops.add(new HudOp.Remove(exactId));
         }
         List<String> groupIds = new ArrayList<>();
+        String matchedGroup = null;
         for (HudEntry e : hud.entries.values()) {
-            if (e.group().equals(name)) {
+            if (e.group().equalsIgnoreCase(name)) {
                 groupIds.add(e.id());
+                if (matchedGroup == null) matchedGroup = e.group();
             }
         }
         if (!groupIds.isEmpty()) {
             groupIds.forEach(hud.entries::remove);
             gone.addAll(groupIds);
-            ops.add(new HudOp.RemoveGroup(name));
+            ops.add(new HudOp.RemoveGroup(matchedGroup != null ? matchedGroup : name));
         }
         for (String id : gone) {
             dropElement(hud, player.getUUID(), id);
@@ -617,22 +663,20 @@ public final class HudManager {
     public static void animate(ServerPlayer player, boolean groupMode, String id, boolean hasPos, int toX, int toY,
                                float toAlpha, float toScale, float toRot, int durationMs, String easing) {
         PlayerHud hud = hud(player);
+        String resolvedId = resolveEntryKey(hud, id);
+        String resolvedGrp = resolveGroupKey(hud, id);
         boolean resolvedGroup = groupMode;
-        if (!resolvedGroup && !hud.entries.containsKey(id)) {
-            for (HudEntry e : hud.entries.values()) {
-                if (e.group().equals(id)) {
-                    resolvedGroup = true;
-                    break;
-                }
-            }
+        if (!resolvedGroup && resolvedId == null && resolvedGrp != null) {
+            resolvedGroup = true;
         }
+        String effId = resolvedGroup ? (resolvedGrp != null ? resolvedGrp : id) : (resolvedId != null ? resolvedId : id);
         if (!resolvedGroup && hasPos) {
-            HudEntry existing = hud.entries.get(id);
+            HudEntry existing = hud.entries.get(effId);
             if (existing != null) {
-                hud.entries.put(id, existing.withElement(com.scriptcraft.screen.ScreenMeta.withPosition(existing.element(), toX, toY)));
+                hud.entries.put(effId, existing.withElement(com.scriptcraft.screen.ScreenMeta.withPosition(existing.element(), toX, toY)));
             }
         }
-        send(player, List.of(new HudOp.Tween(resolvedGroup, id, hasPos, toX, toY, toAlpha, toScale, toRot, durationMs, easing)));
+        send(player, List.of(new HudOp.Tween(resolvedGroup, effId, hasPos, toX, toY, toAlpha, toScale, toRot, durationMs, easing)));
     }
 
     public static void setWaypoint(ServerPlayer player, HudOp.Waypoint wp, @Nullable String script) {

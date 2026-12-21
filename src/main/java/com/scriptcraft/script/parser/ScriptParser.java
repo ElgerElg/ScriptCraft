@@ -1197,20 +1197,26 @@ public final class ScriptParser {
     }
 
     /**
-     * Test(player) / Mark(location of targeted block, stone).
+     * Test(player) / Mark(location of targeted block, stone) / call Test(player) / run function Test(player).
      * Запятые токенайзер съедает, поэтому строка разбирается целиком, до таблицы эффектов.
      */
     @Nullable
     private static Action tryFunctionCall(String text) throws ParseException {
-        int open = text.indexOf('(');
-        if (open <= 0 || !text.endsWith(")") || text.substring(0, open).indexOf('"') >= 0) {
+        String s = text.strip();
+        String low = s.toLowerCase(Locale.ROOT);
+        if (low.startsWith("call function ")) s = s.substring(14).strip();
+        else if (low.startsWith("run function ")) s = s.substring(13).strip();
+        else if (low.startsWith("execute function ")) s = s.substring(17).strip();
+        else if (low.startsWith("call ")) s = s.substring(5).strip();
+        int open = s.indexOf('(');
+        if (open <= 0 || !s.endsWith(")") || s.substring(0, open).indexOf('"') >= 0) {
             return null;
         }
-        String name = text.substring(0, open).strip();
+        String name = s.substring(0, open).strip();
         if (!name.matches("[A-Za-z_][A-Za-z0-9_]*")) {
             return null;
         }
-        String inside = text.substring(open + 1, text.length() - 1).strip();
+        String inside = s.substring(open + 1, s.length() - 1).strip();
         List<Expression> args = new ArrayList<>();
         if (!inside.isEmpty()) {
             for (String part : splitArgs(inside)) {
@@ -3959,10 +3965,11 @@ public final class ScriptParser {
             }
             return new Expression.Local(key);
         }
-        if (w.equals("script")) {
+        String strippedWord = (w.length() > 2 && w.startsWith("%") && w.endsWith("%")) ? w.substring(1, w.length() - 1).strip() : w;
+        if (strippedWord.equals("script")) {
             return new Expression.Script();
         }
-        String cleanLoop = (w.length() > 2 && w.startsWith("%") && w.endsWith("%")) ? w.substring(1, w.length() - 1) : w;
+        String cleanLoop = strippedWord;
         if (cleanLoop.startsWith("loop_") || (cleanLoop.startsWith("loop-") && cleanLoop.indexOf('_') >= 0)) {
             cleanLoop = cleanLoop.replace('_', '-');
         }
@@ -3978,14 +3985,17 @@ public final class ScriptParser {
         if (cleanLoop.matches("loop-(?:value|index|number|player|world|block|location|x|y|z|entity|entity-uuid|item|slot)(?:-[1-9]\\d*)?")) {
             return new Expression.EventValue(cleanLoop);
         }
-        java.util.regex.Matcher index = java.util.regex.Pattern.compile("arg(?:ument)?-(\\d+)").matcher(w);
+        java.util.regex.Matcher index = java.util.regex.Pattern.compile("arg(?:ument)?-?(\\d+)").matcher(strippedWord);
         if (index.matches()) {
             int n = Integer.parseInt(index.group(1));
             return n > 0 ? new Expression.Arg(n, null) : null;
         }
-        if (w.endsWith("-argument")) {
+        if (strippedWord.equals("args") || strippedWord.equals("arguments")) {
+            return new Expression.EventValue("args");
+        }
+        if (strippedWord.endsWith("-argument")) {
             com.scriptcraft.script.runtime.ArgType type = com.scriptcraft.script.runtime.ArgType.parse(
-                    w.substring(0, w.length() - "-argument".length()));
+                    strippedWord.substring(0, strippedWord.length() - "-argument".length()));
             if (type != null) {
                 return new Expression.Arg(0, type);
             }
@@ -5516,8 +5526,11 @@ public final class ScriptParser {
         int listOutMs = 260;
         int listHoverMs = 130;
         int listDelayMs = 0;
+        int listHoverDelayMs = -1, listExitDelayMs = -1, listIdleDelayMs = -1, listTextDelayMs = -1, listListDelayMs = -1;
         float listAmp = 1.0f;
-        float listHoverAmp = 0f, listEnterAmp = 0f, listExitAmp = 0f, listIdleAmp = 0f;
+        float listHoverAmp = 0f, listEnterAmp = 0f, listExitAmp = 0f, listIdleAmp = 0f, listTextAmp = 0f, listListAmp = 0f;
+        float listAnimSpeed = 1.0f, listHoverSpeed = 0f, listIdleSpeed = 0f, listListSpeed = 0f;
+        int listAnimColor = 0;
         String listEase = "";
         Boolean listClickable = null;
         String listClickSound = "";
@@ -5811,6 +5824,66 @@ public final class ScriptParser {
                     listIdleAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
                     idx += 2;
                 }
+                case "text_amp", "text-amp", "tamp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: text_amp <число>");
+                    listTextAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "list_amp", "list-amp", "lamp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: list_amp <число>");
+                    listListAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_speed", "anim-speed", "aspeed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_speed <число>");
+                    listAnimSpeed = (float) Math.max(0.1, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "hover_speed", "hover-speed", "hspeed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: hover_speed <число>");
+                    listHoverSpeed = (float) Math.max(0.1, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "idle_speed", "idle-speed", "ispeed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: idle_speed <число>");
+                    listIdleSpeed = (float) Math.max(0.1, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "list_speed", "list-speed", "lspeed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: list_speed <число>");
+                    listListSpeed = (float) Math.max(0.1, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "hover_delay", "hover-delay", "hdelay" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: hover_delay <мс>");
+                    listHoverDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "exit_delay", "exit-delay", "xdelay" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: exit_delay <мс>");
+                    listExitDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "idle_delay", "idle-delay", "idelay" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: idle_delay <мс>");
+                    listIdleDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "text_delay", "text-delay", "tdelay" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: text_delay <мс>");
+                    listTextDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "list_delay", "list-delay", "ldelay" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: list_delay <мс>");
+                    listListDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_color", "anim-color", "acolor" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_color <#цвет>");
+                    listAnimColor = word(t, idx + 1).equals("none") ? 0 : parseColor(t.get(idx + 1).value());
+                    idx += 2;
+                }
                 case "anim_ease", "anim-ease", "easing" -> {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_ease ease_out|spring|smooth|bounce|linear");
                     listEase = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
@@ -5991,6 +6064,54 @@ public final class ScriptParser {
         if (listIdleAmp > 0.01f) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
             listTagSb.append("ida=").append(String.format(Locale.ROOT, "%.2f", listIdleAmp));
+        }
+        if (listTextAmp > 0.01f) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("txa=").append(String.format(Locale.ROOT, "%.2f", listTextAmp));
+        }
+        if (listListAmp > 0.01f) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("lsa=").append(String.format(Locale.ROOT, "%.2f", listListAmp));
+        }
+        if (Math.abs(listAnimSpeed - 1.0f) >= 0.01f) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("asp=").append(String.format(Locale.ROOT, "%.2f", listAnimSpeed));
+        }
+        if (listHoverSpeed > 0.01f) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("hsp=").append(String.format(Locale.ROOT, "%.2f", listHoverSpeed));
+        }
+        if (listIdleSpeed > 0.01f) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("isp=").append(String.format(Locale.ROOT, "%.2f", listIdleSpeed));
+        }
+        if (listListSpeed > 0.01f) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("lsp=").append(String.format(Locale.ROOT, "%.2f", listListSpeed));
+        }
+        if (listHoverDelayMs >= 0) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("hdly=").append(listHoverDelayMs);
+        }
+        if (listExitDelayMs >= 0) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("xdly=").append(listExitDelayMs);
+        }
+        if (listIdleDelayMs >= 0) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("idly=").append(listIdleDelayMs);
+        }
+        if (listTextDelayMs >= 0) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("tdly=").append(listTextDelayMs);
+        }
+        if (listListDelayMs >= 0) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("ldly=").append(listListDelayMs);
+        }
+        if (listAnimColor != 0) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("ac=").append(String.format(Locale.ROOT, "%08X", listAnimColor));
         }
         if (!listEase.isEmpty() && !"ease_out".equals(listEase) && !"default".equals(listEase)) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
@@ -6699,10 +6820,19 @@ public final class ScriptParser {
         if (argStartIdx >= closeIdx) {
             return fnName + "()";
         }
-        // Находим вызов fnName(...) в исходной строке, чтобы сохранить запятые и кавычки
+        // Находим вызов fnName(...) ВНЕ кавычек в исходной строке, чтобы не перепутать с текстом кнопки вроде button "Test(1)" run Test(player)
         Pattern p = Pattern.compile("\\b" + Pattern.quote(fnName) + "\\s*\\(");
         Matcher m = p.matcher(lineText);
-        if (m.find()) {
+        while (m.find()) {
+            boolean insideStr = false;
+            for (int j = 0; j < m.start(); j++) {
+                if (lineText.charAt(j) == '"' && (j == 0 || lineText.charAt(j - 1) != '\\')) {
+                    insideStr = !insideStr;
+                }
+            }
+            if (insideStr) {
+                continue;
+            }
             int openPos = m.end() - 1;
             int depth = 0;
             boolean inQ = false;
@@ -6784,6 +6914,18 @@ public final class ScriptParser {
             "enter_amp", "enter-amp", "enamp",
             "exit_amp", "exit-amp", "examp",
             "idle_amp", "idle-amp", "iamp",
+            "text_amp", "text-amp", "tamp",
+            "list_amp", "list-amp", "lamp",
+            "anim_speed", "anim-speed", "aspeed",
+            "hover_speed", "hover-speed", "hspeed",
+            "idle_speed", "idle-speed", "ispeed",
+            "list_speed", "list-speed", "lspeed",
+            "hover_delay", "hover-delay", "hdelay",
+            "exit_delay", "exit-delay", "xdelay",
+            "idle_delay", "idle-delay", "idelay",
+            "text_delay", "text-delay", "tdelay",
+            "list_delay", "list-delay", "ldelay",
+            "anim_color", "anim-color", "acolor",
             "anim_ease", "anim-ease", "easing",
             "text_anim", "text-anim", "tanim",
             "text_speed", "text-speed", "tspeed",
@@ -7044,8 +7186,11 @@ public final class ScriptParser {
         int elOutMs = 260;
         int elHoverMs = 130;
         int elDelayMs = 0;
+        int elHoverDelayMs = -1, elExitDelayMs = -1, elIdleDelayMs = -1, elTextDelayMs = -1, elListDelayMs = -1;
         float elAmp = 1.0f;
-        float elHoverAmp = 0f, elEnterAmp = 0f, elExitAmp = 0f, elIdleAmp = 0f;
+        float elHoverAmp = 0f, elEnterAmp = 0f, elExitAmp = 0f, elIdleAmp = 0f, elTextAmp = 0f, elListAmp = 0f;
+        float elAnimSpeed = 1.0f, elHoverSpeed = 0f, elIdleSpeed = 0f, elListSpeed = 0f;
+        int elAnimColor = 0;
         String elEase = "";
 
         // Параметры 3D-рендера сущности / игрока / скина
@@ -7951,6 +8096,66 @@ public final class ScriptParser {
                     elIdleAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
                     idx += 2;
                 }
+                case "text_amp", "text-amp", "tamp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: text_amp <число>");
+                    elTextAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "list_amp", "list-amp", "lamp" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: list_amp <число>");
+                    elListAmp = (float) Math.max(0.1, Math.min(3.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_speed", "anim-speed", "aspeed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_speed <число>");
+                    elAnimSpeed = (float) Math.max(0.1, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "hover_speed", "hover-speed", "hspeed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: hover_speed <число>");
+                    elHoverSpeed = (float) Math.max(0.1, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "idle_speed", "idle-speed", "ispeed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: idle_speed <число>");
+                    elIdleSpeed = (float) Math.max(0.1, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "list_speed", "list-speed", "lspeed" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: list_speed <число>");
+                    elListSpeed = (float) Math.max(0.1, Math.min(5.0, parseDouble(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "hover_delay", "hover-delay", "hdelay" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: hover_delay <мс>");
+                    elHoverDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "exit_delay", "exit-delay", "xdelay" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: exit_delay <мс>");
+                    elExitDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "idle_delay", "idle-delay", "idelay" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: idle_delay <мс>");
+                    elIdleDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "text_delay", "text-delay", "tdelay" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: text_delay <мс>");
+                    elTextDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "list_delay", "list-delay", "ldelay" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: list_delay <мс>");
+                    elListDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_color", "anim-color", "acolor" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_color <#цвет>");
+                    elAnimColor = word(t, idx + 1).equals("none") ? 0 : parseColor(t.get(idx + 1).value());
+                    idx += 2;
+                }
                 case "anim_ease", "anim-ease", "easing" -> {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_ease ease_out|spring|smooth|bounce|linear");
                     elEase = t.get(idx + 1).value().replace("\"", "").strip().toLowerCase(Locale.ROOT).replace('-', '_');
@@ -8252,6 +8457,54 @@ public final class ScriptParser {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("ida=").append(String.format(Locale.ROOT, "%.2f", elIdleAmp));
         }
+        if (elTextAmp > 0.01f) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("txa=").append(String.format(Locale.ROOT, "%.2f", elTextAmp));
+        }
+        if (elListAmp > 0.01f) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("lsa=").append(String.format(Locale.ROOT, "%.2f", elListAmp));
+        }
+        if (Math.abs(elAnimSpeed - 1.0f) >= 0.01f) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("asp=").append(String.format(Locale.ROOT, "%.2f", elAnimSpeed));
+        }
+        if (elHoverSpeed > 0.01f) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("hsp=").append(String.format(Locale.ROOT, "%.2f", elHoverSpeed));
+        }
+        if (elIdleSpeed > 0.01f) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("isp=").append(String.format(Locale.ROOT, "%.2f", elIdleSpeed));
+        }
+        if (elListSpeed > 0.01f) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("lsp=").append(String.format(Locale.ROOT, "%.2f", elListSpeed));
+        }
+        if (elHoverDelayMs >= 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("hdly=").append(elHoverDelayMs);
+        }
+        if (elExitDelayMs >= 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("xdly=").append(elExitDelayMs);
+        }
+        if (elIdleDelayMs >= 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("idly=").append(elIdleDelayMs);
+        }
+        if (elTextDelayMs >= 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("tdly=").append(elTextDelayMs);
+        }
+        if (elListDelayMs >= 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ldly=").append(elListDelayMs);
+        }
+        if (elAnimColor != 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("ac=").append(String.format(Locale.ROOT, "%08X", elAnimColor));
+        }
         if (!elEase.isEmpty() && !"ease_out".equals(elEase) && !"default".equals(elEase)) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("ae=").append(elEase);
@@ -8485,8 +8738,15 @@ public final class ScriptParser {
             clean = clean.substring(1, clean.length() - 1).strip();
         }
         // Skript-формат с именем или значением по умолчанию: [mode: text], <text="default">
+        String defaultVal = null;
         int eqIdx = clean.indexOf('=');
         if (eqIdx > 0) {
+            String rawDef = clean.substring(eqIdx + 1).strip();
+            if (rawDef.length() >= 2 && ((rawDef.startsWith("\"") && rawDef.endsWith("\""))
+                    || (rawDef.startsWith("'") && rawDef.endsWith("'")))) {
+                rawDef = rawDef.substring(1, rawDef.length() - 1);
+            }
+            defaultVal = rawDef;
             clean = clean.substring(0, eqIdx).strip();
             optional = true;
         }
@@ -8508,7 +8768,7 @@ public final class ScriptParser {
             error(line, "a required argument cannot follow an optional one",
                     "обязательный аргумент не может стоять после необязательного");
         } else {
-            arguments.add(new ArgSpec(type, optional));
+            arguments.add(new ArgSpec(type, optional, null, defaultVal));
         }
     }
 
@@ -9292,6 +9552,125 @@ public final class ScriptParser {
                 continue;
             }
             if (w.equals("named") || w.equals("name")) {
+                customName = quoted(t, idx + 1);
+                idx += 2;
+                continue;
+            }
+            if (w.equals("with")) {
+                idx++;
+                w = word(t, idx);
+            }
+            switch (w) {
+                case "name", "named" -> {
+                    customName = quoted(t, idx + 1);
+                    idx += 2;
+                }
+                case "health", "hp" -> {
+                    ExprParser.Parsed hp = ExprParser.parse(t, idx + 1);
+                    health = hp.expression();
+                    idx = hp.end();
+                }
+                case "nbt" -> {
+                    if (idx + 1 >= t.size()) {
+                        throw new ParseException("нужно: with nbt \"{...}\"");
+                    }
+                    snbt = t.get(idx + 1).value();
+                    idx += 2;
+                }
+                case "weapon", "hand", "mainhand" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("укажите предмет для weapon");
+                    equip.put(net.minecraft.world.entity.EquipmentSlot.MAINHAND, t.get(idx + 1).value());
+                    idx += 2;
+                }
+                case "offhand" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("укажите предмет для offhand");
+                    equip.put(net.minecraft.world.entity.EquipmentSlot.OFFHAND, t.get(idx + 1).value());
+                    idx += 2;
+                }
+                case "helmet", "head" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("укажите предмет для helmet");
+                    equip.put(net.minecraft.world.entity.EquipmentSlot.HEAD, t.get(idx + 1).value());
+                    idx += 2;
+                }
+                case "chestplate", "chest" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("укажите предмет для chestplate");
+                    equip.put(net.minecraft.world.entity.EquipmentSlot.CHEST, t.get(idx + 1).value());
+                    idx += 2;
+                }
+                case "leggings", "legs" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("укажите предмет для leggings");
+                    equip.put(net.minecraft.world.entity.EquipmentSlot.LEGS, t.get(idx + 1).value());
+                    idx += 2;
+                }
+                case "boots", "feet" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("укажите предмет для boots");
+                    equip.put(net.minecraft.world.entity.EquipmentSlot.FEET, t.get(idx + 1).value());
+                    idx += 2;
+                }
+                default -> throw new ParseException("неизвестный параметр spawn entity: '" + t.get(idx).value()
+                        + "' (named, with health, with nbt, with weapon/helmet/chestplate/leggings/boots)");
+            }
+        }
+        return new com.scriptcraft.script.runtime.Effects.SpawnEntity(
+                entityId, target, place, x, y, z, customName, health, snbt, equip.isEmpty() ? null : equip,
+                facingCard[0], facingEnt[0], facingPlc[0]);
+    }
+
+    private static boolean looksNumericOrVar(Token tok) {
+        if (tok.quoted()) return false;
+        String v = tok.value();
+        if (v.startsWith("{") && v.endsWith("}")) return true;
+        String low = com.scriptcraft.script.runtime.ExecutionContext.normalizeLoopKey(
+                (v.length() > 2 && v.startsWith("%") && v.endsWith("%")) ? v.substring(1, v.length() - 1) : v);
+        if (low.matches("loop-(?:x|y|z|number|slot)(?:-[1-9]\\d*)?")) return true;
+        try {
+            Double.parseDouble(v);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /** set/remove nbt "путь" of <сущность|игрок|targeted block [of цель]|loop-block|event-block|block at ...> */
+    private Action parseNbt(List<Token> t, boolean set) throws ParseException {
+        int idx = 2;
+        if (idx >= t.size()) {
+            throw new ParseException("nbt path is missing", "не указан путь nbt");
+        }
+        String path = t.get(idx).value();
+        idx++;
+        if (!word(t, idx).equals("of")) {
+            throw new ParseException("need: nbt \"path\" of <target>", "нужно: nbt \"путь\" of <цель>");
+        }
+        idx++;
+
+        String kind = "entity";
+        EntityTarget entityTarget = null;
+        Target blockViewer = null;
+        Expression blockLoc = null;
+        String tw = word(t, idx);
+        String tNorm = com.scriptcraft.script.runtime.ExecutionContext.normalizeLoopKey(
+                (tw.length() > 2 && tw.startsWith("%") && tw.endsWith("%")) ? tw.substring(1, tw.length() - 1) : tw);
+        if (tw.equals("targeted") && word(t, idx + 1).equals("block")) {
+            kind = "block";
+            idx += 2;
+            if (word(t, idx).equals("of")) {
+                TargetParser.Parsed bv = TargetParser.parse(t, idx + 1);
+                if (bv == null) {
+                    throw new ParseException("need: targeted block of <player>", "нужно: targeted block of <игрок>");
+                }
+                blockViewer = bv.target();
+                idx = bv.end();
+            }
+        } else if (tNorm.equals("loop-block") || tNorm.equals("loop-location")) {
+            kind = "block";
+            blockLoc = new Expression.Look("loc-loop-block");
+            idx++;
+        } else if (tNorm.matches("loop-(?:block|location)-[1-9]\\d*")) {
+            kind = "block";
+            blockLoc = new Expression.EventValue("loop-location-" + tNorm.substring(tNorm.lastIndexOf('-') + 1));
+            idx++;
+        } else if (tw.equals("event-block") || tw.equals("event_block") || tw.equals("clicked-block")) {
             kind = "block";
             blockLoc = new Expression.Look("loc-event-block");
             idx++;
