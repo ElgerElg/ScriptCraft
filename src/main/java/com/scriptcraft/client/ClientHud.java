@@ -167,14 +167,28 @@ public final class ClientHud {
         hasWorldMatrices = true;
     }
 
+    private static String findEntryKey(String id) {
+        if (id == null || id.isEmpty()) return null;
+        if (ENTRIES.containsKey(id)) return id;
+        for (String k : ENTRIES.keySet()) {
+            if (k.equalsIgnoreCase(id)) return k;
+        }
+        return null;
+    }
+
     public static void apply(List<HudOp> ops) {
         long now = System.currentTimeMillis();
         for (HudOp op : ops) {
             if (op instanceof HudOp.Put put) {
                 for (HudEntry e : put.entries()) {
                     // Updating in place preserves draw order and running HUD animations.
+                    String dupKey = findEntryKey(e.id());
+                    if (dupKey != null && !dupKey.equals(e.id())) {
+                        ENTRIES.remove(dupKey);
+                        ELEMENT_TWEENS.remove(dupKey);
+                    }
                     HudEntry old = ENTRIES.put(e.id(), e);
-                    if (old != null && !old.group().equals(e.group())) ELEMENT_TWEENS.remove(e.id());
+                    if (old != null && !old.group().equalsIgnoreCase(e.group())) ELEMENT_TWEENS.remove(e.id());
                 }
             } else if (op instanceof HudOp.Remove remove) {
                 if (ENTRIES.remove(remove.id()) == null) {
@@ -223,17 +237,26 @@ public final class ClientHud {
                 hitmarkerDurMs = 0;
                 hiddenMask = 0;
             } else if (op instanceof HudOp.Value value) {
-                ENTRIES.computeIfPresent(value.id(), (id, e) -> {
-                    HudEntry updated = e.withValues(value.value(), value.max());
-                    return updated != null ? updated : e;
-                });
+                String k = findEntryKey(value.id());
+                if (k != null) {
+                    ENTRIES.computeIfPresent(k, (id, e) -> {
+                        HudEntry updated = e.withValues(value.value(), value.max());
+                        return updated != null ? updated : e;
+                    });
+                }
             } else if (op instanceof HudOp.Text text) {
-                ENTRIES.computeIfPresent(text.id(), (id, e) -> {
-                    HudEntry updated = e.withText(text.text());
-                    return updated != null ? updated : e;
-                });
+                String k = findEntryKey(text.id());
+                if (k != null) {
+                    ENTRIES.computeIfPresent(k, (id, e) -> {
+                        HudEntry updated = e.withText(text.text());
+                        return updated != null ? updated : e;
+                    });
+                }
             } else if (op instanceof HudOp.Visible visible) {
-                ENTRIES.computeIfPresent(visible.id(), (id, e) -> e.withVisible(visible.visible()));
+                String k = findEntryKey(visible.id());
+                if (k != null) {
+                    ENTRIES.computeIfPresent(k, (id, e) -> e.withVisible(visible.visible()));
+                }
             } else if (op instanceof HudOp.Vanilla vanilla) {
                 hiddenMask = vanilla.hiddenMask();
             } else if (op instanceof HudOp.Tween tw) {

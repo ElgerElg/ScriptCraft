@@ -101,13 +101,18 @@ public final class HudActions {
                 return;
             }
             List<ServerPlayer> resolved = target.resolve(ctx);
-            if (ctx.player() == null && !resolved.isEmpty()) {
-                for (ServerPlayer player : resolved) {
-                    send(playerContext(ctx, player), List.of(player));
-                }
+            if (resolved.isEmpty()) {
                 return;
             }
-            send(ctx, resolved);
+            if (resolved.size() == 1 && ctx.player() != null && ctx.player().getUUID().equals(resolved.get(0).getUUID())) {
+                send(ctx, resolved);
+                return;
+            }
+            for (ServerPlayer player : resolved) {
+                ExecutionContext pCtx = (ctx.player() != null && ctx.player().getUUID().equals(player.getUUID()))
+                        ? ctx : playerContext(ctx, player);
+                send(pCtx, List.of(player));
+            }
         }
 
         private void send(ExecutionContext ctx, List<ServerPlayer> players) {
@@ -150,13 +155,18 @@ public final class HudActions {
                 return;
             }
             List<ServerPlayer> resolved = target.resolve(ctx);
-            if (ctx.player() == null && !resolved.isEmpty()) {
-                for (ServerPlayer player : resolved) {
-                    send(playerContext(ctx, player), List.of(player));
-                }
+            if (resolved.isEmpty()) {
                 return;
             }
-            send(ctx, resolved);
+            if (resolved.size() == 1 && ctx.player() != null && ctx.player().getUUID().equals(resolved.get(0).getUUID())) {
+                send(ctx, resolved);
+                return;
+            }
+            for (ServerPlayer player : resolved) {
+                ExecutionContext pCtx = (ctx.player() != null && ctx.player().getUUID().equals(player.getUUID()))
+                        ? ctx : playerContext(ctx, player);
+                send(pCtx, List.of(player));
+            }
         }
 
         private void send(ExecutionContext ctx, List<ServerPlayer> players) {
@@ -194,13 +204,18 @@ public final class HudActions {
                 return;
             }
             List<ServerPlayer> resolved = target.resolve(ctx);
-            if (ctx.player() == null && !resolved.isEmpty()) {
-                for (ServerPlayer player : resolved) {
-                    send(playerContext(ctx, player), List.of(player));
-                }
+            if (resolved.isEmpty()) {
                 return;
             }
-            send(ctx, resolved);
+            if (resolved.size() == 1 && ctx.player() != null && ctx.player().getUUID().equals(resolved.get(0).getUUID())) {
+                send(ctx, resolved);
+                return;
+            }
+            for (ServerPlayer player : resolved) {
+                ExecutionContext pCtx = (ctx.player() != null && ctx.player().getUUID().equals(player.getUUID()))
+                        ? ctx : playerContext(ctx, player);
+                send(pCtx, List.of(player));
+            }
         }
 
         private void send(ExecutionContext ctx, List<ServerPlayer> players) {
@@ -234,7 +249,8 @@ public final class HudActions {
         @Override
         public void execute(ExecutionContext ctx) {
             for (ServerPlayer p : target.resolveHud(ctx)) {
-                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+                ExecutionContext pCtx = (ctx.player() != null && ctx.player().getUUID().equals(p.getUUID()))
+                        ? ctx : ctx.forTargetPlayer(p);
                 HudManager.setVisible(p, pCtx.format(name).strip(), visible, elementOnly);
             }
         }
@@ -245,7 +261,8 @@ public final class HudActions {
         @Override
         public void execute(ExecutionContext ctx) {
             for (ServerPlayer p : target.resolveHud(ctx)) {
-                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+                ExecutionContext pCtx = (ctx.player() != null && ctx.player().getUUID().equals(p.getUUID()))
+                        ? ctx : ctx.forTargetPlayer(p);
                 HudManager.remove(p, pCtx.format(name).strip());
             }
         }
@@ -306,7 +323,8 @@ public final class HudActions {
             double ticks = ticksExpr == null ? 8.0 : Math.max(1.0, numOr(ticksExpr, ctx, 8.0));
             int durMs = (int) Math.min(60000L, Math.round(ticks * 50.0));
             for (ServerPlayer p : players) {
-                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+                ExecutionContext pCtx = (ctx.player() != null && ctx.player().getUUID().equals(p.getUUID()))
+                        ? ctx : ctx.forTargetPlayer(p);
                 String pId = Expression.toText(idExpr.evaluate(pCtx)).strip();
                 if (!pId.isEmpty()) {
                     HudManager.animate(p, groupMode, pId, hasPos, tx, ty, ta, ts, tr, durMs, easing);

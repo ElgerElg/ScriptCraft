@@ -173,9 +173,30 @@ public record HudBinding(
         Set<String> attrs = new LinkedHashSet<>();
         boolean[] anyDynamic = {false};
         boolean[] anyLive = {false};
+        String listHeader = (element instanceof ListElement le) ? le.header() : null;
         ScreenElement baked = element.format(s -> {
             if (s == null || s.isEmpty()) {
                 return s == null ? "" : s;
+            }
+            // У ListElement поле header() хранит видимый заголовок в rawAction — сохраняем его живые выражения!
+            if (listHeader != null && s.equals(listHeader) && s.charAt(0) == '\u0001') {
+                com.scriptcraft.screen.ScreenMeta m = com.scriptcraft.screen.ScreenMeta.unpack(s);
+                String extra = com.scriptcraft.screen.ScreenMeta.packedExtraTags(s);
+                String fmtId = ctx.format(m.id());
+                String fmtTip = ctx.format(m.tooltip());
+                String rawTitle = m.rawAction();
+                String bakedTitle = rawTitle;
+                if (rawTitle.indexOf('%') >= 0) {
+                    var cap = ctx.expandForHud(rawTitle, false);
+                    if (cap.isDynamic()) {
+                        anyDynamic[0] = true;
+                        if (cap.hasLiveExpr()) anyLive[0] = true;
+                        collect(cap.template(), vars);
+                        collectAttr(cap.template(), attrs);
+                    }
+                    bakedTitle = cap.template();
+                }
+                return com.scriptcraft.screen.ScreenMeta.pack(fmtId, m.keepOpen(), m.hotkey(), m.hidden(), fmtTip, extra, bakedTitle);
             }
             // Упакованные метаданные (id, group, run action) запекаем через formatScreenAction,
             // чтобы не ломать id/fn:... при повторном пересчёте!

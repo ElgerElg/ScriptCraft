@@ -87,8 +87,21 @@ public record BarElement(Layout layout, String id, String value, String max, Bar
     /** Сервер подставляет {переменные} и %плейсхолдеры% в value/max/text; %value%, %health%... остаются клиенту. */
     @Override
     public ScreenElement format(UnaryOperator<String> formatter) {
-        return new BarElement(layout, formatter.apply(id), formatter.apply(value), formatter.apply(max), direction, backgroundColor,
-                fillTexture, backgroundTexture, textureWidth, textureHeight, formatter.apply(text), shadow);
+        return new BarElement(layout, formatter.apply(id), formatField(value, formatter), formatField(max, formatter),
+                direction, backgroundColor, fillTexture, backgroundTexture, textureWidth, textureHeight,
+                formatter.apply(text), shadow);
+    }
+
+    private static String formatField(String raw, UnaryOperator<String> formatter) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        String trimmed = raw.strip();
+        if (trimmed.startsWith("{") && trimmed.endsWith("}") && trimmed.length() > 2
+                && trimmed.indexOf('}', 1) == trimmed.length() - 1) {
+            return formatter.apply(EXPR_PREFIX + trimmed);
+        }
+        return formatter.apply(raw);
     }
 
     public BarElement withValues(@org.jetbrains.annotations.Nullable String newValue,

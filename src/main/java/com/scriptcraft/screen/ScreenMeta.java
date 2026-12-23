@@ -1386,6 +1386,31 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         return parts.length > 1 ? parts[1] : "";
     }
 
+    public static String unpackBarExtraTags(@Nullable String raw) {
+        if (raw == null || raw.isEmpty() || raw.charAt(0) != MARK) {
+            return "";
+        }
+        int end = raw.indexOf(MARK, 1);
+        if (end < 0) {
+            return "";
+        }
+        String[] parts = raw.substring(1, end).split(String.valueOf(SEP), -1);
+        return parts.length > 2 ? parts[2] : "";
+    }
+
+    /** true, если строка упакована через {@link #packBarId} (1..3 поля: H|V, tooltip, extraTags), а не через 5..6-польный {@link #pack}. */
+    public static boolean isBarPacked(@Nullable String raw) {
+        if (raw == null || raw.length() < 3 || raw.charAt(0) != MARK) {
+            return false;
+        }
+        int end = raw.indexOf(MARK, 1);
+        if (end < 0) {
+            return false;
+        }
+        String[] parts = raw.substring(1, end).split(String.valueOf(SEP), -1);
+        return parts.length >= 1 && parts.length <= 3 && ("V".equals(parts[0]) || "H".equals(parts[0]));
+    }
+
     private static String repackAction(String packed, @Nullable Boolean newHidden) {
         ScreenMeta m = unpack(packed);
         String extra = "";

@@ -657,7 +657,8 @@ public final class Actions {
                 return;
             }
             for (ServerPlayer player : players) {
-                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(player) : ctx;
+                ExecutionContext pCtx = (ctx.player() != null && ctx.player().getUUID().equals(player.getUUID()))
+                        ? ctx : ctx.forTargetPlayer(player);
                 List<ScreenElement> formatted = new ArrayList<>(elements.size());
                 List<com.scriptcraft.hud.HudBinding> bindings = new ArrayList<>(elements.size());
                 String formattedTitle;
@@ -706,7 +707,8 @@ public final class Actions {
                 return;
             }
             for (ServerPlayer player : players) {
-                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(player) : ctx;
+                ExecutionContext pCtx = (ctx.player() != null && ctx.player().getUUID().equals(player.getUUID()))
+                        ? ctx : ctx.forTargetPlayer(player);
                 List<ScreenElement> formatted = new ArrayList<>(elements.size());
                 List<com.scriptcraft.hud.HudBinding> bindings = new ArrayList<>(elements.size());
                 String formattedTitle;
@@ -731,7 +733,8 @@ public final class Actions {
     }
 
     private static String resolveUiId(ExecutionContext ctx, ServerPlayer p, String rawId) {
-        ExecutionContext c = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+        ExecutionContext c = (ctx.player() != null && ctx.player().getUUID().equals(p.getUUID()))
+                ? ctx : ctx.forTargetPlayer(p);
         return c.format(rawId).strip();
     }
 
@@ -739,7 +742,8 @@ public final class Actions {
         @Override
         public void execute(ExecutionContext ctx) {
             for (ServerPlayer p : target.resolve(ctx)) {
-                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+                ExecutionContext pCtx = (ctx.player() != null && ctx.player().getUUID().equals(p.getUUID()))
+                        ? ctx : ctx.forTargetPlayer(p);
                 String resolvedId = pCtx.format(id).strip();
                 boolean prevUi = pCtx.enterUiFormat();
                 String val;
@@ -984,7 +988,8 @@ public final class Actions {
         @Override
         public void execute(ExecutionContext ctx) {
             for (ServerPlayer p : target.resolve(ctx)) {
-                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+                ExecutionContext pCtx = (ctx.player() != null && ctx.player().getUUID().equals(p.getUUID()))
+                        ? ctx : ctx.forTargetPlayer(p);
                 String resolvedId = pCtx.format(id).strip();
                 String v = value == null ? null : HudActions.barValue(value, pCtx);
                 String m = max == null ? null : HudActions.barValue(max, pCtx);
@@ -1136,7 +1141,8 @@ public final class Actions {
         @Override
         public void execute(ExecutionContext ctx) {
             for (ServerPlayer p : target.resolve(ctx)) {
-                ExecutionContext pCtx = ctx.player() == null ? ctx.forTargetPlayer(p) : ctx;
+                ExecutionContext pCtx = (ctx.player() != null && ctx.player().getUUID().equals(p.getUUID()))
+                        ? ctx : ctx.forTargetPlayer(p);
                 Object val = value.evaluate(pCtx);
                 com.scriptcraft.screen.ScreenManager.setControlValue(p, pCtx.format(id).strip(), val);
             }

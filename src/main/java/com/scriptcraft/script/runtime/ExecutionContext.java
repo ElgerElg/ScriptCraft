@@ -345,15 +345,22 @@ public final class ExecutionContext {
     }
 
     /**
-     * Создаёт производный контекст для целевого игрока (например при запуске из консоли, on load или every),
-     * полностью сохраняя аргументы команды, параметры функций, локальные переменные {_var}, плейсхолдеры и циклы.
+     * Создаёт производный контекст для целевого игрока (например при запуске из консоли, on load, every или на другого игрока),
+     * сохраняя аргументы команды, параметры функций, локальные переменные {_var}, контекстные плейсхолдеры и циклы,
+     * но НЕ перенося чужие живые свойства игрока/блока из родительского события (x/y/z/world/gamemode/prefix...).
      */
     public ExecutionContext forTargetPlayer(ServerPlayer target) {
         if (target == null) {
             return this;
         }
         ExecutionContext copy = new ExecutionContext(this.server, target, target.createCommandSourceStack());
-        copy.variables.putAll(this.variables);
+        for (Map.Entry<String, String> me : this.variables.entrySet()) {
+            String k = me.getKey();
+            if (LIVE_PLAYER_BUILTINS.contains(k) || LIVE_SERVER_BUILTINS.contains(k)) {
+                continue;
+            }
+            copy.variables.put(k, me.getValue());
+        }
         copy.variables.put("player", target.getGameProfile().getName());
         copy.variables.put("uuid", target.getStringUUID());
         copy.variables.put("online", Integer.toString(this.server == null ? 0 : this.server.getPlayerCount()));
@@ -942,9 +949,11 @@ public final class ExecutionContext {
                 continue;
             }
 
-            // Одноразовые событийные плейсхолдеры (%player%, %arg-1%, %message%, %loop-value%...) — запекаем
-            if (variables.containsKey(key) || STATIC_OR_EPHEMERAL_BUILTINS.contains(key)
-                    || key.startsWith("loop-") || key.startsWith("loop_")) {
+            // Одноразовые событийные плейсхолдеры (%player%, %arg-1%, %message%, %loop-value%...) — запекаем.
+            // Составные выражения вроде %loop-player's world% пропускаем ниже в ExprParser + rewriteSelfPlayerLocals!
+            boolean singleLoopToken = (key.startsWith("loop-") || key.startsWith("loop_"))
+                    && key.indexOf(' ') < 0 && key.indexOf('\'') < 0;
+            if (variables.containsKey(key) || STATIC_OR_EPHEMERAL_BUILTINS.contains(key) || singleLoopToken) {
                 sb.append(escapePercentForTemplate(resolvePercentToken(inner, true)));
                 i = end + 1;
                 continue;
@@ -965,21 +974,31 @@ public final class ExecutionContext {
                 i = end + 1;
                 continue;
             }
-            Expression expr = cachedStrictExpr(expanded.text());
+            String normalizedExpr = rewriteSelfPlayerLocals(expanded.text());
+            Expression expr = cachedStrictExpr(normalizedExpr);
+            if (expr == null) {
+                expr = cachedStrictExpr(expanded.text());
+                if (expr != null) {
+                    normalizedExpr = expanded.text();
+                }
+            }
             if (expr == null) {
                 expr = cachedStrictExpr(inner);
+                if (expr != null) {
+                    normalizedExpr = inner;
+                }
             }
             if (expr == null || isRandomOrConstant(expr)
-                    || isEphemeralHudExpr(expanded.text(), expr, preserveLoopVars)) {
+                    || isEphemeralHudExpr(normalizedExpr, expr, preserveLoopVars)) {
                 sb.append(escapePercentForTemplate(resolvePercentToken(inner, true)));
                 i = end + 1;
                 continue;
             }
 
             // Живое выражение! Сохраняем в шаблоне с развёрнутыми именами переменных.
-            sb.append('%').append(expanded.text()).append('%');
+            sb.append('%').append(normalizedExpr).append('%');
             boolean tokenHasVar = expanded.hasGlobalVar();
-            boolean tokenHasAttr = com.scriptcraft.hud.HudBinding.containsAttributeRef(expanded.text());
+            boolean tokenHasAttr = com.scriptcraft.hud.HudBinding.containsAttributeRef(normalizedExpr);
             if (tokenHasVar) hasVar = true;
             if (tokenHasAttr) hasAttr = true;
             if (!isPureVarOrAttrOnly(expr)) {
@@ -1000,11 +1019,12 @@ public final class ExecutionContext {
         if (expanded.usesCallLocal()) {
             return new HudTemplate("", false, false, false);
         }
-        Expression expr = cachedStrictExpr(expanded.text());
+        String normalizedExpr = rewriteSelfPlayerLocals(expanded.text());
+        Expression expr = cachedStrictExpr(normalizedExpr);
         if (expr == null) {
             try {
                 List<com.scriptcraft.script.parser.Tokenizer.Token> toks =
-                        com.scriptcraft.script.parser.Tokenizer.tokenize(expanded.text());
+                        com.scriptcraft.script.parser.Tokenizer.tokenize(normalizedExpr);
                 if (!toks.isEmpty()) {
                     ExprParser.Parsed p = ExprParser.parse(toks, 0);
                     if (p.end() == toks.size()) {
@@ -1015,13 +1035,13 @@ public final class ExecutionContext {
                 expr = null;
             }
         }
-        if (expr == null || isRandomOrConstant(expr) || isEphemeralHudExpr(expanded.text(), expr, false)) {
+        if (expr == null || isRandomOrConstant(expr) || isEphemeralHudExpr(normalizedExpr, expr, false)) {
             return new HudTemplate("", false, false, false);
         }
         boolean hasVar = expanded.hasGlobalVar();
-        boolean hasAttr = com.scriptcraft.hud.HudBinding.containsAttributeRef(expanded.text());
+        boolean hasAttr = com.scriptcraft.hud.HudBinding.containsAttributeRef(normalizedExpr);
         boolean hasLiveExpr = !isPureVarOrAttrOnly(expr);
-        return new HudTemplate(com.scriptcraft.screen.BarElement.EXPR_PREFIX + expanded.text(), hasVar, hasAttr, hasLiveExpr);
+        return new HudTemplate(com.scriptcraft.screen.BarElement.EXPR_PREFIX + normalizedExpr, hasVar, hasAttr, hasLiveExpr);
     }
 
     private record VarExpandResult(String text, boolean hasGlobalVar, boolean usesCallLocal) {
@@ -1059,17 +1079,212 @@ public final class ExecutionContext {
         return s == null || s.indexOf('%') < 0 ? (s == null ? "" : s) : s.replace("%", "%%");
     }
 
+    private static final Set<String> HUD_EXPR_SYNTAX_WORDS = Set.of(
+            "of", "in", "at", "to", "from", "for", "the", "and", "or", "is", "not", "by", "as", "with", "between",
+            "player", "players", "all", "world", "world_name", "dimension", "biome", "gamemode",
+            "max", "min", "maximum", "minimum", "attribute", "attribute_max", "attribute_min", "attribute-max", "attribute-min",
+            "prefix", "suffix", "group", "groups", "online", "tps", "time", "formatted", "date", "now",
+            "health", "food", "level", "xp", "armor", "air", "saturation", "absorption", "name", "uuid",
+            "location", "x", "y", "z", "yaw", "pitch", "velocity", "speed", "ping", "fps", "region", "regions",
+            "amount", "count", "size", "length", "index", "first", "last", "keys", "values", "element",
+            "round", "floor", "ceil", "abs", "clamp", "sqrt", "pow", "down", "up",
+            "tool", "hand", "mainhand", "offhand", "helmet", "chestplate", "leggings", "boots", "slot", "inventory",
+            "item", "block", "entity", "npc", "value", "text", "number", "integer", "boolean", "parsed",
+            "trim", "trimmed", "lower", "upper", "substring", "replace", "split", "join", "contains",
+            "distance", "difference", "highest", "targeted", "drag", "screen", "hud", "waypoint", "waypoints", "nearest"
+    );
+
+    /** true, если локальный параметр функции указывает на целевого игрока текущего HUD/GUI. */
+    private boolean isSelfPlayerLocal(String key) {
+        if (!hasLocal(key)) return false;
+        Object val = local(key);
+        if (val == null) return false;
+        if (this.player != null) {
+            if (val instanceof ServerPlayer sp) {
+                return sp.getUUID().equals(this.player.getUUID());
+            }
+            if (val instanceof String s) {
+                return s.equalsIgnoreCase(this.player.getGameProfile().getName());
+            }
+        } else {
+            String pName = variables.get("player");
+            if (pName != null && !pName.isEmpty()) {
+                if (val instanceof ServerPlayer sp) {
+                    return sp.getGameProfile().getName().equalsIgnoreCase(pName);
+                }
+                if (val instanceof String s) {
+                    return s.equalsIgnoreCase(pName);
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Внутри {@code function ShowHud(p: player): create hud ... for p:}, {@code loop all players: create hud ... for loop-player:}
+     * или {@code command /hud <player>: create hud ... for arg-1:} заменяет ссылки на того же целевого игрока
+     * ({@code p}, {@code loop-player}, {@code arg-1}, {@code player-argument}) на {@code player},
+     * чтобы выражения вроде {@code %prefix of p%}, {@code %loop-player's world%} и {@code attribute "stamina" of loop-player}
+     * оставались живыми в HUD/GUI после завершения функции/цикла/команды.
+     */
+    private String rewriteSelfPlayerLocals(String expr) {
+        if (expr == null || expr.isEmpty()) {
+            return expr;
+        }
+        Set<String> selfTokens = null;
+        if (!frames.isEmpty()) {
+            for (Map<String, Object> frame : frames) {
+                for (String k : frame.keySet()) {
+                    if (!"player".equals(k) && !HUD_EXPR_SYNTAX_WORDS.contains(k) && isSelfPlayerLocal(k)) {
+                        if (selfTokens == null) selfTokens = new HashSet<>();
+                        selfTokens.add(k);
+                    }
+                }
+            }
+        }
+        if (matchesTargetPlayer(this.loopPlayer) || matchesTargetPlayer(variables.get("loop-player"))) {
+            if (selfTokens == null) selfTokens = new HashSet<>();
+            selfTokens.add("loop-player");
+            selfTokens.add("loop_player");
+        }
+        if (!commandArgs.isEmpty()) {
+            for (int idx = 1; idx <= commandArgs.size(); idx++) {
+                if (matchesTargetPlayer(commandArgs.get(idx - 1))) {
+                    if (selfTokens == null) selfTokens = new HashSet<>();
+                    selfTokens.add("arg-" + idx);
+                    selfTokens.add("arg" + idx);
+                    selfTokens.add("argument-" + idx);
+                }
+            }
+            Object pArg = commandArgOfType(ArgType.PLAYER);
+            if (pArg != null && matchesTargetPlayer(pArg)) {
+                if (selfTokens == null) selfTokens = new HashSet<>();
+                selfTokens.add("player-argument");
+            }
+        }
+        if (selfTokens == null || selfTokens.isEmpty()) {
+            return expr;
+        }
+        StringBuilder out = new StringBuilder(expr.length() + 16);
+        boolean inQuote = false;
+        int braceDepth = 0;
+        int n = expr.length();
+        int i = 0;
+        while (i < n) {
+            char c = expr.charAt(i);
+            if (c == '"' && (i == 0 || expr.charAt(i - 1) != '\\')) {
+                inQuote = !inQuote;
+                out.append(c);
+                i++;
+                continue;
+            }
+            if (!inQuote) {
+                if (c == '{') {
+                    braceDepth++;
+                    out.append(c);
+                    i++;
+                    continue;
+                }
+                if (c == '}' && braceDepth > 0) {
+                    braceDepth--;
+                    out.append(c);
+                    i++;
+                    continue;
+                }
+                if (braceDepth == 0 && (Character.isLetter(c) || c == '_')) {
+                    int start = i;
+                    i++;
+                    while (i < n && (Character.isLetterOrDigit(expr.charAt(i)) || expr.charAt(i) == '_' || expr.charAt(i) == '-')) {
+                        i++;
+                    }
+                    String word = expr.substring(start, i);
+                    String low = word.toLowerCase(Locale.ROOT);
+                    if (selfTokens.contains(low)) {
+                        out.append("player");
+                    } else {
+                        out.append(word);
+                    }
+                    continue;
+                }
+            }
+            out.append(c);
+            i++;
+        }
+        return out.toString();
+    }
+
+    private boolean matchesTargetPlayer(@Nullable Object val) {
+        if (val == null) return false;
+        if (this.player != null) {
+            if (val instanceof ServerPlayer sp) {
+                return sp.getUUID().equals(this.player.getUUID());
+            }
+            if (val instanceof String s) {
+                return s.equalsIgnoreCase(this.player.getGameProfile().getName());
+            }
+        } else {
+            String pName = variables.get("player");
+            if (pName != null && !pName.isEmpty()) {
+                if (val instanceof ServerPlayer sp) {
+                    return sp.getGameProfile().getName().equalsIgnoreCase(pName);
+                }
+                if (val instanceof String s) {
+                    return s.equalsIgnoreCase(pName);
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Убирает строковые литералы "..." и имена переменных {...}, чтобы не ловить ложные совпадения ключевых слов (вроде "damage"). */
+    private static String stripQuotedAndBraced(String raw) {
+        if (raw == null || (raw.indexOf('"') < 0 && raw.indexOf('{') < 0)) {
+            return raw == null ? "" : raw;
+        }
+        StringBuilder sb = new StringBuilder(raw.length());
+        boolean inQuote = false;
+        int braceDepth = 0;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '"' && (i == 0 || raw.charAt(i - 1) != '\\')) {
+                inQuote = !inQuote;
+                sb.append(' ');
+                continue;
+            }
+            if (!inQuote) {
+                if (c == '{') {
+                    braceDepth++;
+                    sb.append(' ');
+                    continue;
+                }
+                if (c == '}' && braceDepth > 0) {
+                    braceDepth--;
+                    sb.append(' ');
+                    continue;
+                }
+                if (braceDepth == 0) {
+                    sb.append(c);
+                }
+            }
+        }
+        return sb.toString();
+    }
+
     public boolean isEphemeralHudExpr(String raw, @Nullable Expression expr, boolean preserveLoopVars) {
         if (raw != null) {
+            String bare = stripQuotedAndBraced(raw);
             Pattern p = preserveLoopVars ? EPHEMERAL_EXPR_REF_KEEP_LOOP : EPHEMERAL_EXPR_REF;
-            if (p.matcher(raw).find()) {
+            if (p.matcher(bare).find()) {
                 return true;
             }
             if (!frames.isEmpty()) {
-                Matcher wm = IDENT_WORD.matcher(raw);
+                Matcher wm = IDENT_WORD.matcher(bare);
                 while (wm.find()) {
                     String w = wm.group().toLowerCase(Locale.ROOT);
-                    if (hasLocal(w)) {
+                    if (HUD_EXPR_SYNTAX_WORDS.contains(w)) {
+                        continue;
+                    }
+                    if (hasLocal(w) && !isSelfPlayerLocal(w)) {
                         return true;
                     }
                 }
@@ -1542,6 +1757,15 @@ public final class ExecutionContext {
     public String formatScreenAction(@Nullable String packedAction, boolean keepMissingPlayer) {
         if (packedAction == null || packedAction.isEmpty()) {
             return "";
+        }
+        // BarElement.id() упакован через ScreenMeta.packBarId (1..3 поля: V|H, tooltip, extraTags) — сохраняем его формат!
+        if (com.scriptcraft.screen.ScreenMeta.isBarPacked(packedAction)) {
+            boolean hidden = com.scriptcraft.screen.ScreenMeta.isBarHidden(packedAction);
+            String cleanId = format(com.scriptcraft.screen.ScreenMeta.unpackBarId(packedAction));
+            String fmtTip = format(com.scriptcraft.screen.ScreenMeta.unpackBarTooltip(packedAction));
+            String extra = com.scriptcraft.screen.ScreenMeta.unpackBarExtraTags(packedAction);
+            String fmtExtra = extra.isEmpty() ? "" : formatScreenExtraTags(extra, keepMissingPlayer);
+            return com.scriptcraft.screen.ScreenMeta.packBarId(cleanId, hidden, fmtTip, fmtExtra);
         }
         com.scriptcraft.screen.ScreenMeta meta = com.scriptcraft.screen.ScreenMeta.unpack(packedAction);
         String extra = com.scriptcraft.screen.ScreenMeta.packedExtraTags(packedAction);

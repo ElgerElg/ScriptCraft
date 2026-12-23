@@ -707,7 +707,10 @@ public final class ScreenManager {
             return;
         }
         for (Watch watch : matched) {
-            refresh(watch, null);
+            try {
+                refresh(watch, null);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -733,7 +736,10 @@ public final class ScreenManager {
         }
         for (Watch watch : matched) {
             if (playerUuid.equals(watch.player())) {
-                refresh(watch, null);
+                try {
+                    refresh(watch, null);
+                } catch (Throwable ignored) {
+                }
             }
         }
     }

@@ -272,11 +272,11 @@ public final class ServerEvents {
                 if (InputPolicy.blocked(player, "$sprint") && player.isSprinting()) player.setSprinting(false);
                 if (InputPolicy.blocked(player, "$sneak") && player.isShiftKeyDown()) player.setShiftKeyDown(false);
             }
-            HudManager.tickLiveExpressions(event.getServer());
-            com.scriptcraft.screen.ScreenManager.tickLiveExpressions(event.getServer());
-            com.scriptcraft.screen.ScreenManager.flushDirty(event.getServer());
-            com.scriptcraft.screen.WorldScreenManager.flushDirty(event.getServer());
-            HudManager.flushDirty(event.getServer());
+            try { HudManager.tickLiveExpressions(event.getServer()); } catch (Throwable t) { com.scriptcraft.ScriptCraft.LOGGER.error("[ScriptCraft] HudManager.tickLiveExpressions error", t); }
+            try { com.scriptcraft.screen.ScreenManager.tickLiveExpressions(event.getServer()); } catch (Throwable t) { com.scriptcraft.ScriptCraft.LOGGER.error("[ScriptCraft] ScreenManager.tickLiveExpressions error", t); }
+            try { com.scriptcraft.screen.ScreenManager.flushDirty(event.getServer()); } catch (Throwable t) { com.scriptcraft.ScriptCraft.LOGGER.error("[ScriptCraft] ScreenManager.flushDirty error", t); }
+            try { com.scriptcraft.screen.WorldScreenManager.flushDirty(event.getServer()); } catch (Throwable t) { com.scriptcraft.ScriptCraft.LOGGER.error("[ScriptCraft] WorldScreenManager.flushDirty error", t); }
+            try { HudManager.flushDirty(event.getServer()); } catch (Throwable t) { com.scriptcraft.ScriptCraft.LOGGER.error("[ScriptCraft] HudManager.flushDirty error", t); }
             InventoryWatch.tick(event.getServer());
             com.scriptcraft.script.ScriptProfiler.tick(event.getServer());
             com.scriptcraft.studio.ScriptHistory.tick();

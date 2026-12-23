@@ -392,6 +392,8 @@ public final class HudManager {
 
     /** An unnamed patch addresses existing IDs across groups. A named patch may also add IDs. */
     public static void update(ServerPlayer player, String group, List<HudEntry> patch, List<HudBinding> bindings) {
+        if (player == null) return;
+        if (player.getServer() != null) server = player.getServer();
         UUID uuid = player.getUUID();
         PlayerHud hud = HUDS.get(uuid);
         String resolvedGroup = group.isEmpty() ? "" : resolveGroupKey(hud, group);
@@ -404,6 +406,7 @@ public final class HudManager {
             HudEntry incoming = applyGroupOffsets(hud, patch.get(i));
             String oldKey = resolveEntryKey(hud, incoming.id());
             HudEntry old = oldKey == null ? null : hud.entries.get(oldKey);
+            HudBinding b = bindings.get(i);
             if (old == null) {
                 if (group.isEmpty()) continue;
                 additions++;
@@ -414,8 +417,12 @@ public final class HudManager {
                 if (!group.isEmpty() && !resolvedGroup.equalsIgnoreCase(old.group())) continue;
                 HudEntry next = old.withElement(incoming.element());
                 if (!next.equals(old)) changed.add(next);
+                if (!oldKey.equals(b.id())) {
+                    b = new HudBinding(oldKey, b.text(), b.value(), b.max(), b.valueExpr(), b.maxExpr(),
+                            b.elementTemplate(), b.hasLiveExpr(), b.extraVars(), b.extraAttrs());
+                }
             }
-            accepted.add(bindings.get(i));
+            accepted.add(b);
         }
         if (hud.entries.size() + additions > MAX_ELEMENTS) {
             throw new ScriptRuntimeException(Messages.get("hud.too_many", MAX_ELEMENTS));
@@ -453,7 +460,11 @@ public final class HudManager {
             return;
         }
         for (Watch watch : matched) {
-            refresh(watch, null);
+            try {
+                refresh(watch, null);
+            } catch (Throwable t) {
+                ScriptCraft.LOGGER.debug("[ScriptCraft] HudManager.onVariable refresh error for '{}': {}", watch.elementId(), t.toString());
+            }
         }
     }
 
@@ -1158,7 +1169,11 @@ public final class HudManager {
         }
         for (Watch w : matched) {
             if (playerId.equals(w.player())) {
-                refresh(w, null);
+                try {
+                    refresh(w, null);
+                } catch (Throwable t) {
+                    ScriptCraft.LOGGER.debug("[ScriptCraft] HudManager.onAttributeChange refresh error for '{}': {}", w.elementId(), t.toString());
+                }
             }
         }
     }
@@ -1200,7 +1215,8 @@ public final class HudManager {
     private static void refresh(Watch watch, @Nullable com.scriptcraft.script.runtime.ExecutionContext reusedCtx) {
         PlayerHud hud = HUDS.get(watch.player());
         HudBinding binding = hud == null ? null : hud.bindings.get(watch.elementId());
-        if (hud == null || binding == null || !hud.entries.containsKey(watch.elementId())) {
+        String entryKey = resolveEntryKey(hud, watch.elementId());
+        if (hud == null || binding == null || entryKey == null) {
             if (hud != null && binding != null) {
                 dropElement(hud, watch.player(), watch.elementId());
             } else {
@@ -1221,38 +1237,48 @@ public final class HudManager {
             String nextText = ctx != null
                     ? com.scriptcraft.script.runtime.ExecutionContext.evaluateWithContext(binding.text(), ctx)
                     : com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.text(), online, server);
-            applyText(watch.player(), watch.elementId(), nextText);
+            applyText(watch.player(), entryKey, nextText);
         }
         if (binding.value() != null || binding.max() != null || binding.valueExpr() != null || binding.maxExpr() != null) {
             String value = null;
             if (binding.value() != null) {
-                value = ctx != null
+                value = normalizeBarEvaluated(ctx != null
                         ? com.scriptcraft.script.runtime.ExecutionContext.evaluateWithContext(binding.value(), ctx)
-                        : com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.value(), online, server);
+                        : com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.value(), online, server));
             } else if (binding.valueExpr() != null && ctx != null) {
                 value = evaluateBarAst(binding.valueExpr(), ctx);
             }
             String max = null;
             if (binding.max() != null) {
-                max = ctx != null
+                max = normalizeBarEvaluated(ctx != null
                         ? com.scriptcraft.script.runtime.ExecutionContext.evaluateWithContext(binding.max(), ctx)
-                        : com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.max(), online, server);
+                        : com.scriptcraft.script.runtime.ExecutionContext.evaluateForPlayer(binding.max(), online, server));
             } else if (binding.maxExpr() != null && ctx != null) {
                 max = evaluateBarAst(binding.maxExpr(), ctx);
             }
-            applyBar(watch.player(), watch.elementId(), value, max);
+            applyBar(watch.player(), entryKey, value, max);
         }
         if (binding.elementTemplate() != null && ctx != null) {
             boolean prevUi = ctx.enterUiFormat();
             try {
                 com.scriptcraft.screen.ScreenElement nextEl = com.scriptcraft.script.runtime.VariableLists
                         .expand(binding.elementTemplate(), ctx)
-                        .format(ctx::format);
-                applyElement(watch.player(), watch.elementId(), nextEl);
+                        .format(ctx.uiFormatter(false));
+                applyElement(watch.player(), entryKey, nextEl);
             } finally {
                 ctx.exitUiFormat(prevUi);
             }
         }
+    }
+
+    @Nullable
+    private static String normalizeBarEvaluated(@Nullable String raw) {
+        if (raw == null) return null;
+        String s = raw.strip();
+        if (s.isEmpty() || "<none>".equals(s)) {
+            return "0";
+        }
+        return s;
     }
 
     @Nullable
@@ -1348,7 +1374,7 @@ public final class HudManager {
         for (String attr : attrs) {
             BY_ATTR.computeIfAbsent(attr, k -> new HashSet<>()).add(watch);
         }
-        if (binding.hasLiveExpr()) {
+        if (binding.hasLiveExpr() || binding.valueExpr() != null || binding.maxExpr() != null) {
             LIVE_EXPRS.add(watch);
         }
     }
