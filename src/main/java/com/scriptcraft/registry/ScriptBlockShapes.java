@@ -337,11 +337,13 @@ public final class ScriptBlockShapes {
             qNE = tmp;
         }
         VoxelShape res = base;
-        if (qNW) res = Shapes.or(res, top ? OCT_T_NW : OCT_B_NW);
-        if (qNE) res = Shapes.or(res, top ? OCT_T_NE : OCT_B_NE);
-        if (qSW) res = Shapes.or(res, top ? OCT_T_SW : OCT_B_SW);
-        if (qSE) res = Shapes.or(res, top ? OCT_T_SE : OCT_B_SE);
-        return res;
+        // Для нижних ступеней (top == false) основа снизу (SLAB_BOTTOM), а ступенька поднимается ВВЕРХ (OCT_T_*);
+        // для перевёрнутых верхних ступеней (top == true) основа сверху (SLAB_TOP), а выступ уходит ВНИЗ (OCT_B_*).
+        if (qNW) res = Shapes.or(res, top ? OCT_B_NW : OCT_T_NW);
+        if (qNE) res = Shapes.or(res, top ? OCT_B_NE : OCT_T_NE);
+        if (qSW) res = Shapes.or(res, top ? OCT_B_SW : OCT_T_SW);
+        if (qSE) res = Shapes.or(res, top ? OCT_B_SE : OCT_T_SE);
+        return res.optimize();
     }
 
     private static Map<Direction, VoxelShape> parseAndRotateHitbox(String raw) {

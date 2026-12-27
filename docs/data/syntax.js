@@ -33,6 +33,10 @@ window.SC_DOCS.syntax = {
       "studio-themes-scale": {
         ru: "Полностью обновлён дизайн всех контекстных меню на ПКМ в Studio (редактор кода, Проводник, Журнал и История скриптов): единая NanoVG-карточка с градиентом активной темы, мягкой тенью, верхним бликом, плавными анимациями появления и наведения, векторными иконками, секционными разделителями, красной подсветкой опасных действий и бейджами горячих клавиш справа.",
         en: "Redesigned all right-click context menus across Studio (Code Editor, Explorer, Journal, and Script History) into a unified theme-synced NanoVG component with soft shadows, specular glass highlight, smooth open & hover animations, crisp vector icons, section dividers, crimson danger styling, and right-aligned keyboard shortcut badges."
+      },
+      "struct-block-forms-shapes": {
+        ru: "Исправлен баг формы ступенек (shape: stairs / forms: stairs=...) у кастомных и динамических (dynamic: true) блоков: раньше октанты выступающей ступени были инвертированы (накладывались внутрь базовой плиты), из-за чего хитбокс был полублоком, а после натяжения текстуры на текстурные ступеньки они превращались в полублок. Теперь все 40 вариантов ступеней (прямые, внутренние и внешние углы, нижние и перевёрнутые) имеют точную форму и хитбокс.",
+        en: "Fixed a stair shape bug (shape: stairs / forms: stairs=...) on custom and dynamic (dynamic: true) blocks where the step octants were inverted into the base slab, causing a half-slab hitbox and turning textured dynamic stairs into a slab. All 40 stair variants (straight, inner/outer corners, bottom and upside-down) now build exact stair geometry and collision."
       }
     },
     "1.5.1": {
@@ -5957,6 +5961,45 @@ animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_i
       ru: `# Многострочный квестовый маркер с PNG-иконкой 24x24, шрифтом, 3D-лучом и сохранением после перезахода
 set waypoint "hq_alpha" for player at player ~~vector(25, 2, 0) text "&e&lШтаб Альфа" line "&7Дистанция: &b%distance% м" line "&aНажмите [F] у терминала" icon "pin" icon_size 20x20 font_size 11 scale 1.0 color #FACC15 bg #CC0B1120 border #FF38BDF8 radius 5 pad 4 min_distance 2 max_distance 250 fade_distance 15 anim bob beam clamp_edge persistent`,
       en: `# Multiline quest waypoint with custom 20x20 icon, font size, 3D beam, and persistence across rejoin
+set waypoint "hq_alpha" for player at player ~~vector(25, 2, 0) text "&e&lAlpha HQ" line "&7Distance: &b%distance% m" line "&aPress [F] at terminal" icon "pin" icon_size 20x20 font_size 11 scale 1.0 color #FACC15 bg #CC0B1120 border #FF38BDF8 radius 5 pad 4 min_distance 2 max_distance 250 fade_distance 15 anim bob beam clamp_edge persistent`
+    },
+    since: "1.3.8", related: ["hud-create", "hud-animate-tween", "cond-waypoint-radius", "expr-waypoint-query"]
+  },
+  {
+    id: "hud-radial-smooth-trail", category: "hud",
+    name: {
+      ru: "Круговые/кольцевые бары (radial / ring), плавность (smooth), шлейф урона (trail) и бегущая строка (marquee)",
+      en: "Radial / Ring Bars, Smooth Interpolation, Damage Trail & Marquee Text"
+    },
+    syntax: [
+      "bar \"<id>\" value <V> max <M> direction <radial | ring> size <WxH> color <#HEX> [smooth] [trail]",
+      "bar \"<id>\" value health max max_health size 140x10 color #EF4444 smooth trail",
+      "text \"<scrolling text>\" at <X> <Y> size <WxH> marquee [speed_px_sec]"
+    ],
+    desc: {
+      ru: "Новые режимы отображения для полос и текста в HUD и GUI:\n• `direction radial` (круговой сектор перезарядки скилла) и `direction ring` (кольцевой индикатор стамины/заряда вокруг прицела или иконки).\n• `smooth` — плавная покадровая доводка значения полосы на клиенте.\n• `trail` (`damage_trail`) — RPG-шлейф отнятого здоровья/энергии, который на долю секунды задерживается и плавно догоняет основную полосу.\n• `marquee [скорость]` на `text` — плавная бегущая строка с обрезкой по области `size WxH`.",
+      en: "Advanced bar and text modes for both HUDs and GUI screens:\n• `direction radial` (pie cooldown) and `direction ring` (circular ring gauge).\n• `smooth` client-side value interpolation and `trail` (`damage_trail`) RPG lag bar when values drop.\n• `marquee [speed]` on `text` for scissor-clipped scrolling ticker banners."
+    },
+    example: `create hud "combat_bars" for player:
+	bar "hp" value health max max_health at 12 -28 size 140x10 anchor bottom_left color #EF4444 smooth trail text "&f❤ %value%/%max%" shadow
+	bar "cd_ring" value cooldown max 100 direction ring at 0 0 size 26x26 anchor center color #38BDF8 background #440F172A smooth`,
+    since: "1.1.0", related: ["hud-bar", "hud-bar-sources", "screen-text"]
+  },
+  {
+    id: "hud-overlays-combat", category: "hud",
+    name: {
+      ru: "Полноэкранные эффекты и шутерные оверлеи (vignette, flash, shake, crosshair, hitmarker, damage indicator)",
+      en: "Fullscreen & Shooter Overlays (vignette, flash, shake, crosshair, hitmarker, damage indicator)"
+    },
+    syntax: [
+      "vignette [for <target>] color <#AARRGGBB> [intensity <0..2>] [pulse <Hz>]   |   clear vignette [for <target>]",
+      "flash screen [for <target>] [color <#AARRGGBB>] [in <N> ticks|seconds]",
+      "shake hud [for <target>] [intensity <px>] [in|for <N> ticks|seconds]",
+      "set crosshair [for <target>] [style <cross|dot|circle|tactical>] [color <#HEX>] [size <px>] [gap <px>] [dynamic|static]   |   reset crosshair [for <target>]",
+      "show hitmarker [for <target>] [color <#HEX>] [crit] [in <N> ticks]",
+      "show damage indicator [for <target>] from <attacker | location> [color <#HEX>] [in <N> ticks]"
+    ],
+    desc: {
       ru: "Встроенный набор боевых и атмосферных экранных эффектов:\n• **Виньетка (`vignette`)**: мягкое затемнение/окрашивание краёв экрана (кровь при низком HP, мороз, радиация) с опциональной пульсацией `pulse`.\n• **Вспышка (`flash screen`)** и **Тряска HUD (`shake hud`)**: мгновенная световая вспышка и затухающая отдача всего интерфейса при взрывах и попаданиях.\n• **Динамический прицел (`set crosshair`)**: автоматически скрывает ванильный крестик и расширяется при беге, прыжке и ударе (`dynamic`).\n• **Хитмаркер (`show hitmarker`)** и **Индикатор направления урона (`show damage indicator`)**: анимированный крестик попадания (двойной при `crit`) и направленная дуга вокруг центра экрана, указывающая на атаковавшего.",
       en: "Built-in combat and atmospheric screen overlays:\n• **Vignette (`vignette`)** with smooth edge gradients and optional sine `pulse`.\n• **Screen Flash (`flash screen`)** and damped **HUD Trauma Shake (`shake hud`)**.\n• **Dynamic Crosshair (`set crosshair`)** (`cross`, `dot`, `circle`, `tactical`) with automatic movement/jump/attack spread.\n• **Animated Hitmarker (`show hitmarker [crit]`)** and **Directional Damage Arc (`show damage indicator from attacker`)**."
     },
