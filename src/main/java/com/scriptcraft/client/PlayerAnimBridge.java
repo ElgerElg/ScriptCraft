@@ -986,6 +986,26 @@ public final class PlayerAnimBridge {
         if (cached != null) {
             return cached;
         }
+        String vaultJson = null;
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            for (String folder : List.of("player_animation", "player_animations")) {
+                vaultJson = com.scriptcraft.resources.ClientResourceVault.readStringUnderAssets(
+                        id.getNamespace() + "/" + folder + "/" + id.getPath() + ".json");
+                if (vaultJson != null) break;
+            }
+        }
+        if (vaultJson != null) {
+            try {
+                StudioAnimModel.AnimDoc doc = new StudioAnimModel.AnimDoc();
+                doc.namespace = id.getNamespace();
+                doc.fileName = id.getPath();
+                if (StudioAnimModel.deserialize(vaultJson, doc)) {
+                    DOC_CACHE.put(id, doc);
+                    return doc;
+                }
+            } catch (Exception ignored) {
+            }
+        }
         Path file = findAnimJsonFile(id);
         if (file != null) {
             try {

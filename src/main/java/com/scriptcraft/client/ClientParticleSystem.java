@@ -411,11 +411,26 @@ public final class ClientParticleSystem {
 
         ResourceLocation resolved = null;
         Minecraft mc = Minecraft.getInstance();
+        if (mc != null && ns.matches("[a-z0-9_.-]+") && com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            for (String cand : relCandidates) {
+                byte[] vaultRaw = com.scriptcraft.resources.ClientResourceVault.readBytesUnderAssets(ns + "/" + cand);
+                if (vaultRaw != null && vaultRaw.length > 0) {
+                    try (InputStream in = new java.io.ByteArrayInputStream(vaultRaw)) {
+                        NativeImage img = NativeImage.read(in);
+                        ResourceLocation dynId = new ResourceLocation(ScriptCraft.MODID, "vfx_tex/" + (++spriteTexSeq));
+                        mc.getTextureManager().register(dynId, new DynamicTexture(img));
+                        resolved = dynId;
+                        break;
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
         // 1. Локальные файлы в кэше клиента (серверные ресурсы) и в scriptcraft/resources/assets/ (одиночка/разработка)
         Path[] assetRoots = ClientResources.isRemoteMultiplayer()
                 ? new Path[]{ModPaths.cacheAssets()}
                 : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")};
-        if (mc != null && ns.matches("[a-z0-9_.-]+")) {
+        if (resolved == null && mc != null && ns.matches("[a-z0-9_.-]+")) {
             outer:
             for (Path base : assetRoots) {
                 if (!Files.isDirectory(base)) continue;

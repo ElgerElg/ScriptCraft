@@ -622,6 +622,10 @@ public final class GeoHitboxExtractor {
         };
 
         for (String rel : candidates) {
+            if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+                String txt = com.scriptcraft.resources.ClientResourceVault.readStringUnderAssets(ns + "/" + rel);
+                if (txt != null) return txt;
+            }
             for (Path root : new Path[]{ModPaths.resources().resolve("assets"), ModPaths.cacheAssets()}) {
                 Path p = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(root, ns + "/" + rel);
                 if (p != null && Files.isRegularFile(p)) {

@@ -335,6 +335,12 @@ public final class CommonGeoAnimSampler {
                 "animations/" + body + ".json",
                 body + ".animation.json"
         };
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            for (String cand : candidates) {
+                String txt = com.scriptcraft.resources.ClientResourceVault.readStringUnderAssets(ns + "/" + cand);
+                if (txt != null) return txt;
+            }
+        }
         for (Path root : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")}) {
             if (root == null) continue;
             for (String cand : candidates) {

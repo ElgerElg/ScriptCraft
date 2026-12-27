@@ -807,6 +807,12 @@ public final class ClientSkinManager {
                         "textures/entity/" + path
                 };
 
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            for (String cand : candidates) {
+                byte[] b = com.scriptcraft.resources.ClientResourceVault.readBytes("assets/" + ns + "/" + cand);
+                if (b != null && b.length > 0) return b;
+            }
+        }
         Path[] roots = ClientResources.isRemoteMultiplayer()
                 ? new Path[]{ModPaths.cache()}
                 : new Path[]{ModPaths.cache(), ModPaths.resources()};

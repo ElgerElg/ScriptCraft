@@ -231,22 +231,33 @@ public class ScriptFakeNpcRenderer extends MobRenderer<ScriptFakeNpcEntity, Play
 
         String json = null;
         if (ns != null && ns.matches("[a-z0-9_.-]+")) {
-            Path[] roots = com.scriptcraft.client.ClientResources.isRemoteMultiplayer()
-                    ? new Path[]{ModPaths.cacheAssets()}
-                    : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")};
-            for (Path base : roots) {
-                if (!Files.isDirectory(base)) continue;
+            if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
                 for (String c : candidates) {
-                    try {
-                        Path f = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(base, ns + "/" + c);
-                        if (f != null && Files.isRegularFile(f)) {
-                            json = Files.readString(f, StandardCharsets.UTF_8);
-                            break;
-                        }
-                    } catch (Exception ignored) {
+                    String txt = com.scriptcraft.resources.ClientResourceVault.readStringUnderAssets(ns + "/" + c);
+                    if (txt != null) {
+                        json = txt;
+                        break;
                     }
                 }
-                if (json != null) break;
+            }
+            if (json == null) {
+                Path[] roots = com.scriptcraft.client.ClientResources.isRemoteMultiplayer()
+                        ? new Path[]{ModPaths.cacheAssets()}
+                        : new Path[]{ModPaths.cacheAssets(), ModPaths.resources().resolve("assets")};
+                for (Path base : roots) {
+                    if (!Files.isDirectory(base)) continue;
+                    for (String c : candidates) {
+                        try {
+                            Path f = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(base, ns + "/" + c);
+                            if (f != null && Files.isRegularFile(f)) {
+                                json = Files.readString(f, StandardCharsets.UTF_8);
+                                break;
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    if (json != null) break;
+                }
             }
         }
         if (json == null && Minecraft.getInstance().getResourceManager() != null) {

@@ -777,6 +777,17 @@ public final class StudioAnimEditor {
         String ns = colon >= 0 ? s.substring(0, colon) : "scriptcraft";
         String path = colon >= 0 ? s.substring(colon + 1) : s;
         if (path.endsWith(".json")) path = path.substring(0, path.length() - 5);
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            for (String folder : List.of("player_animation", "player_animations")) {
+                String raw = com.scriptcraft.resources.ClientResourceVault.readStringUnderAssets(ns + "/" + folder + "/" + path + ".json");
+                if (raw != null) {
+                    AnimDoc d = new AnimDoc();
+                    d.namespace = ns;
+                    d.fileName = path;
+                    if (StudioAnimModel.deserialize(raw, d)) return d;
+                }
+            }
+        }
         java.nio.file.Path cacheRoot = com.scriptcraft.ModPaths.cache().resolve("assets").resolve(ns);
         for (String folder : List.of("player_animation", "player_animations")) {
             java.nio.file.Path f = cacheRoot.resolve(folder).resolve(path + ".json");

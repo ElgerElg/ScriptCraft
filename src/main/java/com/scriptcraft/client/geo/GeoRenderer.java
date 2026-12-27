@@ -206,6 +206,20 @@ public final class GeoRenderer {
     private static ResourceLocation findOrLoadTexture(String ns, String[] candidates) {
         Minecraft mc = Minecraft.getInstance();
         if (ns != null && ns.matches("[a-z0-9_.-]+")) {
+            if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+                for (String cand : candidates) {
+                    byte[] raw = com.scriptcraft.resources.ClientResourceVault.readBytesUnderAssets(ns + "/" + cand);
+                    if (raw != null && raw.length > 0) {
+                        try (InputStream in = new java.io.ByteArrayInputStream(raw)) {
+                            NativeImage img = NativeImage.read(in);
+                            ResourceLocation dynId = new ResourceLocation(ScriptCraft.MODID, "geo_tex/" + (++dynTexSeq));
+                            mc.getTextureManager().register(dynId, new DynamicTexture(img));
+                            return dynId;
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            }
             for (Path base : geoAssetRoots()) {
                 if (!Files.isDirectory(base)) continue;
                 for (String cand : candidates) {
@@ -238,6 +252,12 @@ public final class GeoRenderer {
     @Nullable
     private static String readAssetText(String ns, String[] candidates) {
         if (ns != null && ns.matches("[a-z0-9_.-]+")) {
+            if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+                for (String cand : candidates) {
+                    String txt = com.scriptcraft.resources.ClientResourceVault.readStringUnderAssets(ns + "/" + cand);
+                    if (txt != null) return txt;
+                }
+            }
             for (Path base : geoAssetRoots()) {
                 if (!Files.isDirectory(base)) continue;
                 for (String cand : candidates) {

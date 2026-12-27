@@ -75,6 +75,47 @@ public final class ClientResourceCatalog {
         }
         map.putIfAbsent("url:https", new Entry("https://", "url", Kind.SKIN_SOURCE));
 
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            for (String relFull : com.scriptcraft.resources.ClientResourceVault.listAllPaths()) {
+                String norm = relFull.replace('\\', '/').toLowerCase(Locale.ROOT);
+                if (!norm.startsWith("assets/")) continue;
+                String rest = norm.substring("assets/".length());
+                int sl = rest.indexOf('/');
+                if (sl <= 0 || sl >= rest.length() - 1) continue;
+                String ns = rest.substring(0, sl);
+                String path = rest.substring(sl + 1);
+                String full = ns + ":" + path;
+                if (path.endsWith(".png")) {
+                    map.putIfAbsent(full, new Entry(full, "texture", Kind.TEXTURE));
+                    if (path.contains("skin") || path.contains("cape") || path.contains("outfit") || path.contains("entity/")) {
+                        map.putIfAbsent("skinfile:" + full, new Entry(full, "file", Kind.SKIN_SOURCE));
+                    }
+                } else if (path.endsWith(".geo.json")) {
+                    map.putIfAbsent(full, new Entry(full, "geo", Kind.GEO_OR_ENTITY));
+                    map.putIfAbsent("mdl:" + full, new Entry(full, "geo", Kind.MODEL_FILE));
+                    String stem = fileStem(path, ".geo.json");
+                    if (!stem.isEmpty()) map.putIfAbsent(ns + ":" + stem, new Entry(ns + ":" + stem, "geo", Kind.GEO_OR_ENTITY));
+                } else if (path.endsWith(".animation.json")) {
+                    map.putIfAbsent(full, new Entry(full, "geo-anim", Kind.GEO_OR_ENTITY));
+                    map.putIfAbsent("ganim:" + full, new Entry(full, "geo-anim", Kind.GEO_ANIM_FILE));
+                    String stem = fileStem(path, ".animation.json");
+                    if (!stem.isEmpty()) map.putIfAbsent(ns + ":" + stem, new Entry(ns + ":" + stem, "geo-anim", Kind.GEO_OR_ENTITY));
+                } else if (path.startsWith("models/") && path.endsWith(".json")) {
+                    map.putIfAbsent("mdl:" + full, new Entry(full, "json", Kind.MODEL_FILE));
+                } else if ((path.startsWith("player_animation/") || path.startsWith("player_animations/")) && path.endsWith(".json")) {
+                    String stem = fileStem(path, ".json");
+                    if (!stem.isEmpty()) map.putIfAbsent(ns + ":" + stem, new Entry(ns + ":" + stem, "anim", Kind.ANIMATION));
+                } else if (path.endsWith(".ogg")) {
+                    String stem = path.startsWith("sounds/") ? path.substring("sounds/".length()) : path;
+                    if (stem.endsWith(".ogg")) stem = stem.substring(0, stem.length() - 4);
+                    if (!stem.isEmpty()) {
+                        String snd = ns + ":" + stem.replace('/', '.');
+                        map.putIfAbsent(snd, new Entry(snd, "sound", Kind.SOUND));
+                    }
+                }
+            }
+        }
+
         Path[] assetRoots = ClientResources.isRemoteMultiplayer()
                 ? new Path[]{ModPaths.cache().resolve("assets")}
                 : new Path[]{ModPaths.cache().resolve("assets"), ModPaths.resources().resolve("assets")};

@@ -15,8 +15,14 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.5.2",
+  version: "1.5.3",
   releases: {
+    "1.5.3": {
+      "cfg-resourceCacheMode": {
+        ru: "Добавлена индивидуальная серверная защита клиентского кэша ресурсов resourceCacheMode в scriptcraft/config.toml (по умолчанию \"encrypted\"): файлы хранятся в зашифрованном хранилище AES-256-GCM с обезличенными HMAC-SHA256 именами (.scv) и шифрованным индексом (.idx.scv); 256-битный ключ лежит только на сервере (scriptcraft/.vault.key), передаётся клиенту в RAM на время сессии и очищается при выходе; расшифровка происходит на лету в памяти без распаковки на диск; старые открытые файлы кэша автоматически шифруются на месте без повторного скачивания, а открытые копии удаляются. Также доступны режимы \"memory\" (строго только в RAM без записи на диск) и \"plain\" (обычный открытый кэш).",
+        en: "Added per-server client resource cache protection via resourceCacheMode in scriptcraft/config.toml (default \"encrypted\"): synced assets are stored in an AES-256-GCM encrypted vault with HMAC-SHA256 obfuscated filenames (.scv) and an encrypted index (.idx.scv); the 256-bit key stays server-side in scriptcraft/.vault.key, is delivered to client RAM only for the active session, and is wiped on disconnect; assets decrypt on the fly in memory without ever unpacking plaintext to disk; previously cached plain files are automatically migrated and encrypted locally with zero re-download and their plain copies removed. Also supports \"memory\" (strict RAM-only, nothing written to disk) and \"plain\" (open folder cache)."
+      }
+    },
     "1.5.2": {
       "expr-geo-collider-parent": {
         ru: "Невидимые ячейки автохитбокса scriptcraft:geo_collider теперь хранят в своём NBT теги исходного блока: ParentBlock (логический ID, например furniture:izba_stove), ParentFacing, ParentPos и плоские ParentX/ParentY/ParentZ (с автоподтягиванием для уже поставленных блоков). Также добавлены выражения parent block of <блок> и parent location of <блок> (и формы loop-block's parent block / parent location).",
@@ -8313,7 +8319,7 @@ command /testfx <text>:
 			image "umc:textures/gui/banner.png" at 0 -20 size 180x48 anchor center
 			text "&bHeader" at 0 24 anchor center font "fonts/Montserrat-Bold.ttf" font_size 14 shadow`
     },
-    since: "1.3.5", related: ["cfg-syncResourcesToClients","res-auto-ogg-studio","gui-rich-colors","eff-sound","cmd-reload"]
+    since: "1.3.5", related: ["cfg-resourceCacheMode","cfg-syncResourcesToClients","res-auto-ogg-studio","gui-rich-colors","eff-sound","cmd-reload"]
   },
   {
     id: "screen-text-animations", category: "screen",
@@ -9624,6 +9630,39 @@ command /spawn_gate:
 		send "&cSave schematic castle_gate in Studio ❖ Editor first!" to player`
     },
     since: "1.5.2", related: ["eff-fill-schematics", "studio-universal-editor", "struct-define-region", "cond-v126-checks"]
+  },
+  {
+    id: "cfg-resourceCacheMode", category: "config",
+    name: {
+      ru: "Защита клиентского кэша ресурсов (resourceCacheMode: encrypted / memory / plain)",
+      en: "Client Resource Cache Protection (resourceCacheMode: encrypted / memory / plain)"
+    },
+    syntax: [
+      "[resources]\n\tresourceCacheMode = \"encrypted\" | \"memory\" | \"plain\""
+    ],
+    desc: {
+      ru: "Индивидуальная серверная настройка в `scriptcraft/config.toml` (передаётся клиентам автоматически при входе), определяющая, как клиент хранит скачанные с сервера текстуры, модели `.geo.json`, анимации, звуки `.ogg` и шрифты `.ttf`/`.otf`:\n• **`\"encrypted\"` (по умолчанию)** — защищённое хранилище **AES-256-GCM**: файлы сохраняются в `scriptcraft/cache/servers/<ip>/vault/<hmac>.scv` с обезличенными HMAC-SHA256 именами (без папок и расширений) и шифрованным индексом `.idx.scv`. Уникальный 256-битный ключ генерируется и хранится **только на сервере** (`scriptcraft/.vault.key`), передаётся клиенту в оперативную память на время сессии и зануляется при выходе. Расшифровка происходит на лету в RAM внутри ресурспака, GeckoLib, NanoVG и рендереров — на диск в открытом виде ничего не распаковывается даже во время игры! Если у игрока уже были скачаны те же файлы до v1.5.3, клиент сам зашифрует их локально (0 байт по сети) и удалит открытые копии.\n• **`\"memory\"`** — строгий режим только в оперативной памяти: на диск клиента не записывается ни одного файла (старый кэш этого сервера очищается), при выходе память очищается, при следующем входе ресурсы скачиваются заново.\n• **`\"plain\"`** — классические открытые файлы в `scriptcraft/cache/servers/<ip>/assets/` (удобно для отладки или открытых ресурспаков).\n• Для ротации ключа достаточно удалить `scriptcraft/.vault.key` на сервере и перезапустить сервер.",
+      en: "Per-server setting in `scriptcraft/config.toml` (pushed automatically to clients on join) controlling how clients store synced server textures, `.geo.json` models, animations, `.ogg` sounds, and `.ttf`/`.otf` fonts:\n• **`\"encrypted\"` (default)** — **AES-256-GCM** encrypted vault: files are saved under `scriptcraft/cache/servers/<ip>/vault/<hmac>.scv` with HMAC-SHA256 obfuscated filenames (no subdirectories or extensions) and an encrypted `.idx.scv` index. A unique 256-bit key is generated and stored **only on the server** (`scriptcraft/.vault.key`), sent to client RAM for the active session, and zeroed out on disconnect. Decryption happens on the fly in RAM inside `GeneratedAssetsPack`, GeckoLib, NanoVG, and all client renderers — plaintext files are never unpacked to disk, even while playing! Existing plain files cached before v1.5.3 are automatically migrated and encrypted locally (0 bytes re-downloaded) and their plain copies deleted.\n• **`\"memory\"`** — strict RAM-only mode: zero files are written to client disk (any previous disk cache for that server is purged), cleared on disconnect, and re-downloaded on next join.\n• **`\"plain\"`** — classic open folder cache in `scriptcraft/cache/servers/<ip>/assets/` (useful for debugging or open packs).\n• To rotate the server key, delete `scriptcraft/.vault.key` on the server and restart."
+    },
+    example: {
+      ru: `# scriptcraft/config.toml (на сервере):
+[resources]
+	syncResourcesToClients = true
+	disableVanillaResourcePackPrompt = true
+	# "encrypted" (по умолчанию) | "memory" | "plain"
+	resourceCacheMode = "encrypted"
+	maxResourceSizeMb = 256
+	resourceChunkSizeKb = 256`,
+      en: `# scriptcraft/config.toml (on the server):
+[resources]
+	syncResourcesToClients = true
+	disableVanillaResourcePackPrompt = true
+	# "encrypted" (default) | "memory" | "plain"
+	resourceCacheMode = "encrypted"
+	maxResourceSizeMb = 256
+	resourceChunkSizeKb = 256`
+    },
+    since: "1.5.3", related: ["cfg-resources-cache", "cfg-syncResourcesToClients", "cfg-maxResourceSizeMb", "res-auto-ogg-studio"]
   }
   ]
 };

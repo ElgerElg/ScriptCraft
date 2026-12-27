@@ -501,6 +501,11 @@ public final class StudioLinter {
             rels.add("assets/" + ns + "/textures/entity/" + (path.endsWith(".png") ? path : path + ".png"));
             rels.add("assets/" + ns + "/textures/particle/" + (path.endsWith(".png") ? path : path + ".png"));
         }
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            for (String rel : rels) {
+                if (com.scriptcraft.resources.ClientResourceVault.exists(rel)) return false;
+            }
+        }
         for (Path root : new Path[]{ModPaths.cache(), ModPaths.resources()}) {
             if (root == null) continue;
             for (String rel : rels) {

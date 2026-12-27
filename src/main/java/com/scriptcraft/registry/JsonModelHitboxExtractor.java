@@ -341,6 +341,10 @@ public final class JsonModelHitboxExtractor {
     @Nullable
     private static String readBlockstateJsonText(String ns, String path) {
         String rel = "blockstates/" + path + ".json";
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            String txt = com.scriptcraft.resources.ClientResourceVault.readStringUnderAssets(ns + "/" + rel);
+            if (txt != null) return txt;
+        }
         for (Path root : new Path[]{ModPaths.resources().resolve("assets"), ModPaths.cacheAssets()}) {
             Path p = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(root, ns + "/" + rel);
             if (p != null && Files.isRegularFile(p)) {
@@ -386,6 +390,10 @@ public final class JsonModelHitboxExtractor {
         if (!body.contains("/")) body = "block/" + body;
 
         String rel = "models/" + body + ".json";
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            String txt = com.scriptcraft.resources.ClientResourceVault.readStringUnderAssets(ns + "/" + rel);
+            if (txt != null) return txt;
+        }
         for (Path root : new Path[]{ModPaths.resources().resolve("assets"), ModPaths.cacheAssets()}) {
             Path p = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(root, ns + "/" + rel);
             if (p != null && Files.isRegularFile(p)) {

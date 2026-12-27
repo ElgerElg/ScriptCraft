@@ -877,7 +877,24 @@ public final class GuiEntityRenderer {
                 ? new String[]{path}
                 : new String[]{path, "textures/" + path, "textures/skins/" + path, "textures/gui/" + path, "textures/entity/" + path};
 
-        // Сначала проверяем синхронизированный кэш ресурсов ScriptCraft (работает без перезагрузки ресурспаков!)
+        // Сначала проверяем защищённый vault и кэш ресурсов ScriptCraft (работает без перезагрузки ресурспаков!)
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            for (String cand : candidates) {
+                byte[] raw = com.scriptcraft.resources.ClientResourceVault.readBytes("assets/" + ns + "/" + cand);
+                if (raw != null && raw.length > 0) {
+                    try (InputStream in = new java.io.ByteArrayInputStream(raw)) {
+                        NativeImage rawImg = NativeImage.read(in);
+                        NativeImage normalized = normalizeSkinImage(rawImg);
+                        boolean slim = detectSlimFromImage(normalized);
+                        ResourceLocation dynId = registerDynamicSkin(mc, "res_" + sha1Short(ns + ":" + cand), normalized);
+                        CachedSkin ok = new CachedSkin(dynId, slim);
+                        ok.ready = true;
+                        return ok;
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
         Path[] skinRoots = ClientResources.isRemoteMultiplayer()
                 ? new Path[]{ModPaths.cache()}
                 : new Path[]{ModPaths.cache(), ModPaths.resources()};

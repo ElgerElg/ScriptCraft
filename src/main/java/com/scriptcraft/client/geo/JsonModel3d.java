@@ -179,6 +179,22 @@ public final class JsonModel3d {
         if (openDoc != null && openDoc.loaded && !openDoc.isImage && !openDoc.isAudio) {
             return classifyDocument(openDoc.name, openDoc.editStamp, openDoc.text());
         }
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            String norm = relPath.replace('\\', '/');
+            if (norm.startsWith("@")) norm = norm.substring(1);
+            if (norm.startsWith("resources/")) norm = norm.substring("resources/".length());
+            if (norm.startsWith("assets/") && com.scriptcraft.resources.ClientResourceVault.exists(norm)) {
+                String key = "vault:" + norm.toLowerCase(Locale.ROOT);
+                CachedKind cached = KIND_CACHE.get(key);
+                if (cached != null) return cached.kind;
+                String txt = com.scriptcraft.resources.ClientResourceVault.readString(norm);
+                if (txt != null) {
+                    JsonKind k = classifyContent(relPath, txt);
+                    KIND_CACHE.put(key, new CachedKind("v1", k));
+                    return k;
+                }
+            }
+        }
         Path disk = resolveLocalResourceFile(relPath);
         if (disk != null && Files.isRegularFile(disk)) {
             try {
@@ -867,6 +883,10 @@ public final class JsonModel3d {
 
     private static boolean hasTextureAsset(String ns, String subPath) {
         String rel = "assets/" + ns + "/textures/" + subPath + ".png";
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()
+                && com.scriptcraft.resources.ClientResourceVault.exists(rel)) {
+            return true;
+        }
         Path cacheRoot = ModPaths.cache();
         if (cacheRoot != null && ResourceIndex.resolveCaseInsensitive(cacheRoot, rel) != null) {
             return true;
@@ -950,6 +970,10 @@ public final class JsonModel3d {
     @Nullable
     private static String readBlockstateJsonText(String ns, String path) {
         String relAsset = "assets/" + ns + "/blockstates/" + path + ".json";
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            String txt = com.scriptcraft.resources.ClientResourceVault.readString(relAsset);
+            if (txt != null) return txt;
+        }
         Path cacheRoot = ModPaths.cache();
         if (cacheRoot != null) {
             Path p = ResourceIndex.resolveCaseInsensitive(cacheRoot, relAsset);
@@ -997,6 +1021,10 @@ public final class JsonModel3d {
         if (path.endsWith(".json")) path = path.substring(0, path.length() - 5);
 
         String relAsset = "assets/" + ns + "/models/" + path + ".json";
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            String txt = com.scriptcraft.resources.ClientResourceVault.readString(relAsset);
+            if (txt != null) return txt;
+        }
         // 1) Клиентский кэш сервера (всегда приоритетнее)
         Path cacheRoot = ModPaths.cache();
         if (cacheRoot != null) {

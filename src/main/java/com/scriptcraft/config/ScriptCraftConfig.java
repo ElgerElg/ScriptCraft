@@ -39,6 +39,7 @@ public final class ScriptCraftConfig {
     private static final ForgeConfigSpec.IntValue VARIABLE_BACKUPS;
     private static final ForgeConfigSpec.BooleanValue SYNC_RESOURCES;
     private static final ForgeConfigSpec.BooleanValue DISABLE_VANILLA_PACK_PROMPT;
+    private static final ForgeConfigSpec.ConfigValue<String> RESOURCE_CACHE_MODE;
     private static final ForgeConfigSpec.IntValue RESOURCE_MAX_MB;
     private static final ForgeConfigSpec.IntValue RESOURCE_CHUNK_KB;
     private static final ForgeConfigSpec.BooleanValue ENABLE_EFFECT_COMMANDS;
@@ -123,6 +124,17 @@ public final class ScriptCraftConfig {
                         "Set to false only if you intentionally host a separate vanilla HTTP resource pack alongside ScriptCraft.",
                         "Когда true (по умолчанию), отключает лишнее ванильное окно 'Установить серверный ресурспак: Да/Нет' от server.properties, так как ресурсы идут через кэш мода.")
                 .define("disableVanillaResourcePackPrompt", true);
+
+        RESOURCE_CACHE_MODE = b.comment(
+                        "How clients store synced server resources (configured per-server and pushed automatically on join):",
+                        "  \"encrypted\" (default) — AES-256-GCM encrypted vault with HMAC-obfuscated filenames; cached on disk for instant rejoin, decrypted only in RAM, never unpacked in plain form (server key stored only in scriptcraft/.vault.key). Existing plain cache files are auto-migrated & encrypted without re-downloading.",
+                        "  \"plain\" — standard open files in scriptcraft/cache/servers/<ip>/assets/ (for debugging/open packs).",
+                        "  \"memory\" — strict RAM-only mode (nothing written to client disk; wiped on disconnect, re-downloaded on rejoin).",
+                        "Режим хранения кэша ресурсов у клиентов (задаётся индивидуально на сервере и передаётся при входе):",
+                        "  \"encrypted\" (по умолчанию) — шифрованное хранилище AES-256-GCM с обезличенными HMAC-именами; сохраняется на диске для быстрого перезахода, расшифровывается только в RAM, открытые файлы на диск не попадают (ключ хранится только на сервере в scriptcraft/.vault.key). Старые открытые файлы кэша автоматически шифруются на месте без перекачивания.",
+                        "  \"plain\" — обычные открытые файлы в scriptcraft/cache/servers/<ip>/assets/.",
+                        "  \"memory\" — строго только в оперативной памяти (на диск клиента ничего не пишется; очищается при выходе, скачивается заново при следующем входе).")
+                .defineInList("resourceCacheMode", "encrypted", List.of("encrypted", "plain", "memory"));
 
         RESOURCE_MAX_MB = b.comment("Max total size of synced assets in MB (configured on the server and sent automatically to clients)",
                         "Максимальный общий размер синхронизируемых ресурсов в МБ (задаётся на сервере и автоматически передаётся клиентам)")
@@ -345,6 +357,16 @@ public final class ScriptCraftConfig {
 
     public static boolean disableVanillaResourcePackPrompt() {
         return safe(DISABLE_VANILLA_PACK_PROMPT::get, true);
+    }
+
+    public static String resourceCacheMode() {
+        String raw = safe(RESOURCE_CACHE_MODE::get, "encrypted");
+        if (raw == null) return "encrypted";
+        String norm = raw.strip().toLowerCase(java.util.Locale.ROOT);
+        return switch (norm) {
+            case "plain", "memory", "encrypted" -> norm;
+            default -> "encrypted";
+        };
     }
 
     public static int maxResourceSizeMb() {

@@ -37,7 +37,9 @@ public class GeneratedAssetsPack extends PathPackResources {
         if (type == PackType.CLIENT_RESOURCES && !ACTIVE) {
             return Set.of();
         }
-        Set<String> namespaces = new HashSet<>(super.getNamespaces(type));
+        Set<String> namespaces = ClientResourceVault.isProtectedMode() && type == PackType.CLIENT_RESOURCES
+                ? new HashSet<>(ClientResourceVault.listNamespaces())
+                : new HashSet<>(super.getNamespaces(type));
         if (type == PackType.CLIENT_RESOURCES) {
             namespaces.add(ScriptCraft.MODID);
             namespaces.addAll(AssetBindings.realNamespaces());
@@ -47,13 +49,31 @@ public class GeneratedAssetsPack extends PathPackResources {
     }
 
     @Nullable
+    private IoSupplier<InputStream> readPackResource(PackType type, ResourceLocation location) {
+        if (type == PackType.CLIENT_RESOURCES && ClientResourceVault.isProtectedMode()) {
+            String rel = "assets/" + location.getNamespace() + "/" + location.getPath();
+            if (!ClientResourceVault.exists(rel)) {
+                return null;
+            }
+            return () -> {
+                byte[] data = ClientResourceVault.readBytes(rel);
+                if (data == null) {
+                    throw new java.io.FileNotFoundException(rel);
+                }
+                return new ByteArrayInputStream(data);
+            };
+        }
+        return super.getResource(type, location);
+    }
+
+    @Nullable
     @Override
     public IoSupplier<InputStream> getResource(PackType type, ResourceLocation location) {
         if (type == PackType.CLIENT_RESOURCES && !ACTIVE) {
             return null;
         }
         if (type == PackType.CLIENT_RESOURCES && "sounds.json".equals(location.getPath())) {
-            IoSupplier<InputStream> authorSounds = super.getResource(type, location);
+            IoSupplier<InputStream> authorSounds = readPackResource(type, location);
             byte[] existing = null;
             if (authorSounds != null) {
                 try (InputStream in = authorSounds.get()) {
@@ -75,7 +95,7 @@ public class GeneratedAssetsPack extends PathPackResources {
             if (patched != null) {
                 return bytes(location, patched);
             }
-            IoSupplier<InputStream> own = super.getResource(type, location);
+            IoSupplier<InputStream> own = readPackResource(type, location);
             if (own != null) {
                 return dressed(location, own);
             }
@@ -92,17 +112,39 @@ public class GeneratedAssetsPack extends PathPackResources {
         }
         boolean ours = type == PackType.CLIENT_RESOURCES && ScriptCraft.MODID.equals(namespace);
         Set<String> generated = ours ? new HashSet<>(AssetBindings.generatedPaths()) : Set.of();
-        super.listResources(type, namespace, path, (location, supplier) -> {
-            if (generated.contains(location.getPath())) {
-                return;
+        if (type == PackType.CLIENT_RESOURCES && ClientResourceVault.isProtectedMode()) {
+            for (String relUnderNs : ClientResourceVault.listAssetPaths(namespace, path)) {
+                if (generated.contains(relUnderNs)) continue;
+                ResourceLocation location = ResourceLocation.tryBuild(namespace, relUnderNs);
+                if (location == null) continue;
+                byte[] patched = AssetBindings.patchAuthor(namespace, relUnderNs);
+                if (patched != null) {
+                    output.accept(location, bytes(location, patched));
+                } else {
+                    String fullRel = "assets/" + namespace + "/" + relUnderNs;
+                    IoSupplier<InputStream> sup = () -> {
+                        byte[] data = ClientResourceVault.readBytes(fullRel);
+                        if (data == null) {
+                            throw new java.io.FileNotFoundException(fullRel);
+                        }
+                        return new ByteArrayInputStream(data);
+                    };
+                    output.accept(location, dressed(location, sup));
+                }
             }
-            byte[] patched = AssetBindings.patchAuthor(location.getNamespace(), location.getPath());
-            if (patched != null) {
-                output.accept(location, bytes(location, patched));
-            } else {
-                output.accept(location, dressed(location, supplier));
-            }
-        });
+        } else {
+            super.listResources(type, namespace, path, (location, supplier) -> {
+                if (generated.contains(location.getPath())) {
+                    return;
+                }
+                byte[] patched = AssetBindings.patchAuthor(location.getNamespace(), location.getPath());
+                if (patched != null) {
+                    output.accept(location, bytes(location, patched));
+                } else {
+                    output.accept(location, dressed(location, supplier));
+                }
+            });
+        }
         String prefix = path.endsWith("/") ? path : path + "/";
         if (type == PackType.CLIENT_RESOURCES && !ScriptCraft.MODID.equals(namespace)) {
             // Настоящие id: недостающие blockstate/модели (существующие в кэше уже выданы выше).

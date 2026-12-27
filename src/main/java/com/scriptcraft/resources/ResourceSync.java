@@ -40,6 +40,10 @@ public final class ResourceSync {
         PENDING_LOGIN_MANIFEST.clear();
         ResourceIndex.rescan();
         com.scriptcraft.registry.GeoHitboxExtractor.invalidateCache();
+        if (ScriptCraftConfig.syncResourcesToClients()
+                && ClientResourceVault.MODE_ENCRYPTED.equals(ScriptCraftConfig.resourceCacheMode())) {
+            ClientResourceVault.serverVaultKey();
+        }
         if (ScriptCraftConfig.syncResourcesToClients() && ScriptCraftConfig.disableVanillaResourcePackPrompt()) {
             suppressVanillaServerResourcePack(server);
         }

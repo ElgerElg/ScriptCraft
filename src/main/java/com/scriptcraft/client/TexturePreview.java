@@ -39,6 +39,24 @@ public final class TexturePreview {
         if (MISSING.containsKey(token)) {
             return null;
         }
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            String rel = resolveRelativeAssetPath(token);
+            if (rel != null) {
+                byte[] raw = com.scriptcraft.resources.ClientResourceVault.readBytesUnderAssets(rel);
+                if (raw != null && raw.length > 0) {
+                    try (var in = new java.io.ByteArrayInputStream(raw)) {
+                        NativeImage image = NativeImage.read(in);
+                        @SuppressWarnings("removal")
+                        ResourceLocation id = new ResourceLocation(ScriptCraft.MODID, "preview/" + (seq++));
+                        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
+                        Image info = new Image(id, image.getWidth(), image.getHeight());
+                        FOUND.put(token, info);
+                        return info;
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
         Path file = resolve(token);
         if (file == null || !Files.isRegularFile(file)) {
             MISSING.put(token, Boolean.TRUE);
@@ -95,7 +113,8 @@ public final class TexturePreview {
         }
     }
 
-    private static Path resolve(String token) {
+    @org.jetbrains.annotations.Nullable
+    private static String resolveRelativeAssetPath(String token) {
         String raw = token.replace('\\', '/').replace("\"", "");
         if (raw.startsWith("assets/")) {
             raw = raw.substring("assets/".length());
@@ -118,7 +137,12 @@ public final class TexturePreview {
                 || path.contains("*") || path.contains("?") || path.contains("<") || path.contains(">") || path.contains("|")) {
             return null;
         }
-        String relAssets = ns.toLowerCase(java.util.Locale.ROOT) + "/" + path.toLowerCase(java.util.Locale.ROOT);
+        return ns.toLowerCase(java.util.Locale.ROOT) + "/" + path.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static Path resolve(String token) {
+        String relAssets = resolveRelativeAssetPath(token);
+        if (relAssets == null) return null;
         try {
             if (ClientResources.isRemoteMultiplayer()) {
                 return com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(ModPaths.cacheAssets(), relAssets);

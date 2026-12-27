@@ -269,6 +269,31 @@ public final class NanoVgEngine {
     }
 
     @Nullable
+    private static byte[] resolveFontBytes(String fontId) {
+        String clean = fontId.replace('\\', '/').trim();
+        while (clean.startsWith("/")) clean = clean.substring(1);
+        if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+            for (String cand : new String[]{clean, "assets/" + clean, "fonts/" + clean}) {
+                byte[] b = com.scriptcraft.resources.ClientResourceVault.readBytes(cand);
+                if (b != null && b.length > 0) return b;
+            }
+            String fileName = clean.contains("/") ? clean.substring(clean.lastIndexOf('/') + 1) : clean;
+            String foundPath = com.scriptcraft.resources.ClientResourceVault.findPathByFileName(fileName);
+            if (foundPath != null) {
+                byte[] b = com.scriptcraft.resources.ClientResourceVault.readBytes(foundPath);
+                if (b != null && b.length > 0) return b;
+            }
+        }
+        Path file = resolveFontFile(fontId);
+        if (file == null) return null;
+        try {
+            return Files.readAllBytes(file);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    @Nullable
     private static BakedFont getOrBakeFont(@Nullable String fontId, float displayHeight) {
         if (fontId == null || fontId.isBlank() || isVanillaFont(fontId)) {
             return null;
@@ -279,14 +304,13 @@ public final class NanoVgEngine {
             BakedFont cached = FONT_CACHE.get(key);
             return cached != null && cached.valid ? cached : null;
         }
-        Path file = resolveFontFile(fontId);
-        if (file == null) {
+        byte[] bytes = resolveFontBytes(fontId);
+        if (bytes == null || bytes.length == 0) {
             FONT_CACHE.put(key, new BakedFont(null, 1, 1, effDisplay, 1f, 0, effDisplay, null, null, false));
             return null;
         }
         ByteBuffer ttfBuf = null;
         try {
-            byte[] bytes = Files.readAllBytes(file);
             ttfBuf = MemoryUtil.memAlloc(bytes.length);
             ttfBuf.put(bytes);
             ttfBuf.flip();

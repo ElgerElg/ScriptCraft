@@ -10,6 +10,7 @@ import com.scriptcraft.network.ResourceChunkPacket;
 import com.scriptcraft.network.ResourceManifestPacket;
 import com.scriptcraft.network.ResourceRequestPacket;
 import com.scriptcraft.network.ResourceStatusPacket;
+import com.scriptcraft.resources.ClientResourceVault;
 import com.scriptcraft.resources.ResourceIndex;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -63,6 +64,8 @@ public final class ClientResources {
     private static volatile Set<String> ACTIVE_MANIFEST_PATHS = Set.of();
     private static volatile boolean manifestReceived = false;
     private static volatile int serverMaxResourceSizeMb = 0;
+    private static volatile String pendingServerCacheMode = ClientResourceVault.MODE_ENCRYPTED;
+    private static volatile byte[] pendingServerVaultKey = new byte[0];
     private static volatile boolean stalePrunedReload = false;
     /**
      * Нужна перезагрузка ресурсов из-за новой раскладки слотов пула. Не сбрасывается при выходе: таблица уже
@@ -169,7 +172,7 @@ public final class ClientResources {
             shaCacheLoaded = false;
             shaCacheDirty = false;
             try {
-                Files.createDirectories(ModPaths.cacheAssets());
+                Files.createDirectories(ModPaths.cache());
             } catch (IOException ignored) {
             }
         }
@@ -208,9 +211,19 @@ public final class ClientResources {
 
     /** Приём одной сетевой части манифеста с сервера (включая серверный лимит maxResourceSizeMb). */
     public static void onManifestPart(int partIndex, int partTotal, List<ResourceManifestPacket.Entry> partEntries, int serverMaxMb) {
+        onManifestPart(partIndex, partTotal, partEntries, serverMaxMb, ClientResourceVault.MODE_PLAIN, new byte[0]);
+    }
+
+    /** Приём одной сетевой части манифеста с сервера (лимит размера + режим защиты кэша + ключ сессии). */
+    public static void onManifestPart(int partIndex, int partTotal, List<ResourceManifestPacket.Entry> partEntries,
+                                      int serverMaxMb, String cacheMode, byte[] vaultKey) {
         awaitingInitialManifest = false;
         if (serverMaxMb > 0) {
             serverMaxResourceSizeMb = Math.min(2048, serverMaxMb);
+        }
+        if (partIndex <= 0) {
+            pendingServerCacheMode = ClientResourceVault.normalizeMode(cacheMode);
+            pendingServerVaultKey = vaultKey == null ? new byte[0] : vaultKey.clone();
         }
         if (partTotal <= 1) {
             manifestReceivingParts = false;
@@ -275,10 +288,35 @@ public final class ClientResources {
         manifestReceived = true;
         disconnectReloadPending = false;
 
-        // Удаляем устаревшие файлы текущего сервера. Если манифест пустой (например, лобби на прокси
-        // с тем же IP), кэш на диске не стираем — просто отключаем скрытый пак ниже!
-        if (!expectedPaths.isEmpty()) {
-            pruneStaleCache(cache, expectedPaths);
+        // Настраиваем режим хранения кэша (encrypted / memory / plain) по серверной политике!
+        String cacheMode = ClientResourceVault.normalizeMode(pendingServerCacheMode);
+        ClientResourceVault.configureSession(cacheMode, pendingServerVaultKey, cache, expectedPaths);
+        // Ключ больше не нужен во временном буфере
+        if (pendingServerVaultKey.length > 0) {
+            java.util.Arrays.fill(pendingServerVaultKey, (byte) 0);
+            pendingServerVaultKey = new byte[0];
+        }
+
+        if (ClientResourceVault.isMemoryMode()) {
+            // Строгий режим памяти: очищаем любые оставшиеся файлы кэша этого сервера с диска
+            int wiped = ClientResourceVault.purgeAllDiskCache(cache);
+            if (wiped > 0) {
+                ScriptCraft.LOGGER.info("[ScriptCraft] Режим кэша 'memory': удалено {} старых файлов с диска", wiped);
+            }
+        } else if (ClientResourceVault.isEncryptedMode()) {
+            if (!expectedPaths.isEmpty()) {
+                int prunedVault = ClientResourceVault.pruneVault(cache, expectedPaths);
+                if (prunedVault > 0) {
+                    stalePrunedReload = true;
+                    ScriptCraft.LOGGER.info("[ScriptCraft] Очистка vault от устаревших файлов: удалено {}", prunedVault);
+                }
+            }
+        } else {
+            // MODE_PLAIN: удаляем старый vault (если сервер переключили обратно на plain) и чистим чужой кэш
+            ClientResourceVault.purgeVaultDir(cache);
+            if (!expectedPaths.isEmpty()) {
+                pruneStaleCache(cache, expectedPaths);
+            }
         }
         NanoVgEngine.invalidateFontList();
         ClientResourceCatalog.invalidate();
@@ -315,23 +353,59 @@ public final class ClientResources {
         }
 
         int migratedCount = 0;
+        int encryptedMigratedCount = 0;
         Path legacyRoot = ModPaths.cacheRoot();
         boolean canMigrateLegacy = !cache.toAbsolutePath().normalize().equals(legacyRoot.toAbsolutePath().normalize());
         for (ResourceManifestPacket.Entry e : entries) {
             if (!expectedPaths.contains(e.path())) {
                 continue;
             }
-            Path file = cache.resolve(e.path());
-            if (!isUpToDate(file, e)) {
-                if (canMigrateLegacy && tryReuseFromLegacyCache(legacyRoot, file, e)) {
-                    migratedCount++;
+            if (ClientResourceVault.isEncryptedMode()) {
+                if (ClientResourceVault.isUpToDate(e.path(), e.sha1(), e.size())) {
+                    continue;
+                }
+                // Авто-миграция уже скачанных до обновления открытых файлов прямо в шифрованный vault (0 байт по сети!)
+                Path existingPlain = ResourceIndex.resolveCaseInsensitive(cache, e.path());
+                if (existingPlain != null && ClientResourceVault.migratePlainFileToVault(existingPlain, e.path(), e.sha1(), e.size(), true)) {
+                    encryptedMigratedCount++;
+                    continue;
+                }
+                if (canMigrateLegacy) {
+                    Path legacyPlain = ResourceIndex.resolveCaseInsensitive(legacyRoot, e.path());
+                    if (legacyPlain != null && ClientResourceVault.migratePlainFileToVault(legacyPlain, e.path(), e.sha1(), e.size(), true)) {
+                        encryptedMigratedCount++;
+                        continue;
+                    }
+                }
+                PENDING.put(e.path(), e);
+                request.add(e.path());
+            } else if (ClientResourceVault.isMemoryMode()) {
+                if (ClientResourceVault.isUpToDate(e.path(), e.sha1(), e.size())) {
                     continue;
                 }
                 PENDING.put(e.path(), e);
                 request.add(e.path());
+            } else {
+                Path file = cache.resolve(e.path());
+                if (!isUpToDate(file, e)) {
+                    if (canMigrateLegacy && tryReuseFromLegacyCache(legacyRoot, file, e)) {
+                        migratedCount++;
+                        continue;
+                    }
+                    PENDING.put(e.path(), e);
+                    request.add(e.path());
+                }
             }
         }
-        if (migratedCount > 0) {
+        if (ClientResourceVault.isEncryptedMode()) {
+            // После миграции подчищаем ВСЕ оставшиеся открытые файлы/папки и .sha1_cache.tsv, чтобы на диске не осталось ни одного открытого ресурса!
+            int purgedPlain = ClientResourceVault.purgePlaintextCache(cache);
+            ClientResourceVault.flushEncryptedIndex(true);
+            if (encryptedMigratedCount > 0 || purgedPlain > 0) {
+                ScriptCraft.LOGGER.info("[ScriptCraft] Защищённый кэш (AES-256-GCM): автоматически зашифровано {} файлов из старого кэша (0 байт по сети), очищено {} открытых остатков",
+                        encryptedMigratedCount, purgedPlain);
+            }
+        } else if (migratedCount > 0) {
             flushShaCacheIfNeeded(true);
             ScriptCraft.LOGGER.info("[ScriptCraft] Локально перенесено {} файлов из общего кэша в кэш сервера (0 байт по сети)", migratedCount);
         }
@@ -493,6 +567,10 @@ public final class ClientResources {
         finishedBatchBytes += Math.max(1L, p.total());
         if (!ResourceIndex.sha1(buffer).equals(expected.sha1())) {
             ScriptCraft.LOGGER.warn("[ScriptCraft] Ресурс {} пришёл повреждённым (SHA-1 не совпал)", p.path());
+        } else if (ClientResourceVault.isProtectedMode()) {
+            if (ClientResourceVault.putAsset(p.path(), expected.sha1(), buffer)) {
+                CHANGED.add(p.path());
+            }
         } else {
             try {
                 Path file = ModPaths.cache().resolve(p.path());
@@ -519,6 +597,9 @@ public final class ClientResources {
         liveCurrentFilePath = nextOrLastFile;
         ClientLoadScreenRenderer.onPlayDownloadProgress(doneCount, totalBatchFiles, prog, nextOrLastFile);
         if (PENDING.isEmpty()) {
+            if (ClientResourceVault.isEncryptedMode()) {
+                ClientResourceVault.flushEncryptedIndex(true);
+            }
             sendResourceStatus(ResourceStatusPacket.DOWNLOAD_FINISH, 100.0f, totalBatchFiles, totalBatchFiles,
                     totalBatchBytes, totalBatchBytes, p.path(), "");
             apply();
@@ -535,6 +616,12 @@ public final class ClientResources {
      */
     public static void reset() {
         flushShaCacheIfNeeded(true);
+        ClientResourceVault.clearSession();
+        pendingServerCacheMode = ClientResourceVault.MODE_ENCRYPTED;
+        if (pendingServerVaultKey.length > 0) {
+            java.util.Arrays.fill(pendingServerVaultKey, (byte) 0);
+            pendingServerVaultKey = new byte[0];
+        }
         ModPaths.setActiveClientCacheKey(null);
         SHA_CACHE.clear();
         shaCacheLoaded = false;
@@ -635,6 +722,14 @@ public final class ClientResources {
         ResourceLocation id = ResourceLocation.tryParse(rest.substring(0, sl) + ":" + rest.substring(sl + 1));
         if (id == null) return null;
         if (READY.contains(id)) return id;
+        if (explicitFile == null && ClientResourceVault.isProtectedMode()) {
+            byte[] raw = ClientResourceVault.readBytes(norm);
+            if (raw != null && registerDynamicFromBytes(id, raw, norm)) {
+                READY.add(id);
+                RETRY_AT.remove(id);
+                return id;
+            }
+        }
         Path file = explicitFile != null ? explicitFile : ResourceIndex.resolveCaseInsensitive(ModPaths.cache(), norm);
         if (file == null && !isRemoteMultiplayer()) {
             file = ResourceIndex.resolveCaseInsensitive(ModPaths.resources(), norm);
@@ -667,6 +762,15 @@ public final class ClientResources {
         if (current != null && current != MissingTextureAtlasSprite.getTexture()) {
             READY.add(id);
             return;
+        }
+        if ((com.scriptcraft.resources.GeneratedAssetsPack.ACTIVE || manifestReceived)
+                && ClientResourceVault.isProtectedMode()) {
+            byte[] raw = ClientResourceVault.readBytes(path);
+            if (raw != null && registerDynamicFromBytes(id, raw, path)) {
+                READY.add(id);
+                RETRY_AT.remove(id);
+                return;
+            }
         }
         Path found = (com.scriptcraft.resources.GeneratedAssetsPack.ACTIVE || manifestReceived)
                 ? ResourceIndex.resolveCaseInsensitive(ModPaths.cache(), path)
@@ -895,8 +999,27 @@ public final class ClientResources {
         if (id == null) {
             return false;
         }
+        if (ClientResourceVault.isProtectedMode()) {
+            byte[] raw = ClientResourceVault.readBytes(path);
+            return raw != null && registerDynamicFromBytes(id, raw, path);
+        }
         Path file = ResourceIndex.resolveCaseInsensitive(ModPaths.cache(), path);
         return file != null && registerDynamicFromFile(id, file);
+    }
+
+    private static boolean registerDynamicFromBytes(ResourceLocation id, byte[] raw, String label) {
+        try (java.io.InputStream in = new java.io.ByteArrayInputStream(raw)) {
+            NativeImage image = NativeImage.read(in);
+            Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
+            REGISTERED_DYNAMIC_TEXTURES.add(id);
+            if ("minecraft".equals(id.getNamespace())) {
+                bakedResourcesApplied = true;
+            }
+            return true;
+        } catch (Throwable e) {
+            ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось загрузить защищённую картинку {}: {}", label, e.toString());
+            return false;
+        }
     }
 
     private static boolean registerDynamicFromFile(ResourceLocation id, Path file) {

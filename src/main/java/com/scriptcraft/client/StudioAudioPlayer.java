@@ -103,6 +103,13 @@ public final class StudioAudioPlayer {
             }
             if (local == null && relPath.toLowerCase(Locale.ROOT).startsWith("resources/assets/")) {
                 String sub = relPath.substring("resources/".length()).toLowerCase(Locale.ROOT);
+                if (com.scriptcraft.resources.ClientResourceVault.isProtectedMode()) {
+                    byte[] raw = com.scriptcraft.resources.ClientResourceVault.readBytes(sub);
+                    if (raw != null && raw.length > 0) {
+                        acceptInlineBytes(relPath, raw);
+                        return;
+                    }
+                }
                 local = com.scriptcraft.resources.ResourceIndex.resolveCaseInsensitive(com.scriptcraft.ModPaths.cache(), sub);
             }
             if (local != null && java.nio.file.Files.isRegularFile(local)) {

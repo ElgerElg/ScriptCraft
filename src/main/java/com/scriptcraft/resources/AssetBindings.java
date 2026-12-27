@@ -540,6 +540,16 @@ public final class AssetBindings {
     /** Все namespace, у которых в кэше ресурсов есть папка sounds/ с кастомными .ogg звуками. */
     static Set<String> soundNamespaces() {
         Set<String> out = new HashSet<>();
+        if (ClientResourceVault.isProtectedMode()) {
+            for (String p : ClientResourceVault.listAllPaths()) {
+                String low = p.toLowerCase(java.util.Locale.ROOT);
+                if (!low.startsWith("assets/") || !low.endsWith(".ogg")) continue;
+                int sl = low.indexOf('/', 7);
+                if (sl > 7 && low.startsWith("sounds/", sl + 1)) {
+                    out.add(low.substring(7, sl));
+                }
+            }
+        }
         for (Path base : soundAssetBases()) {
             if (!Files.isDirectory(base)) continue;
             try (var stream = Files.list(base)) {
@@ -562,6 +572,16 @@ public final class AssetBindings {
     @Nullable
     static byte[] generateOrMergeSoundsJson(String namespace, @Nullable byte[] existingAuthorBytes) {
         List<String> oggRelPaths = new ArrayList<>();
+        if (ClientResourceVault.isProtectedMode()) {
+            for (String relUnderNs : ClientResourceVault.listAssetPaths(namespace, "sounds")) {
+                if (relUnderNs.endsWith(".ogg") && relUnderNs.startsWith("sounds/")) {
+                    String clean = relUnderNs.substring("sounds/".length(), relUnderNs.length() - 4);
+                    if (!clean.isEmpty() && !oggRelPaths.contains(clean)) {
+                        oggRelPaths.add(clean);
+                    }
+                }
+            }
+        }
         for (Path base : soundAssetBases()) {
             Path soundsDir = base.resolve(namespace).resolve("sounds");
             if (!Files.isDirectory(soundsDir)) continue;
@@ -917,15 +937,9 @@ public final class AssetBindings {
         String id = namespace + ":" + name;
         String shape = shapes.getOrDefault(id, BlockDefinition.SHAPE_CUBE);
         if (blockstate && !BlockDefinition.SHAPE_CUBE.equals(shape) && !geoBlocks.contains(id)) {
-            Path file = ModPaths.cacheAssets().resolve(namespace).resolve(path);
-            if (Files.isRegularFile(file)) {
-                try {
-                    String text = Files.readString(file, StandardCharsets.UTF_8);
-                    if (!text.contains("part=")) {
-                        return shapedBlockstate(shape, namespace + ":block/" + name).getBytes(StandardCharsets.UTF_8);
-                    }
-                } catch (IOException ignored) {
-                }
+            String text = readCacheAssetText(namespace, path);
+            if (text != null && !text.contains("part=")) {
+                return shapedBlockstate(shape, namespace + ":block/" + name).getBytes(StandardCharsets.UTF_8);
             }
         }
         String renderFromCustomModel = null;
@@ -944,12 +958,11 @@ public final class AssetBindings {
         if ((!isId(id) || (!facings.containsKey(id) && !renders.containsKey(id))) && renderFromCustomModel == null) {
             return null;
         }
-        Path file = ModPaths.cacheAssets().resolve(namespace).resolve(path);
-        if (!Files.isRegularFile(file)) {
+        String text = readCacheAssetText(namespace, path);
+        if (text == null) {
             return null;
         }
         try {
-            String text = Files.readString(file, StandardCharsets.UTF_8);
             String facing = facings.getOrDefault(id, BlockDefinition.FACING_NONE);
             String render = renderFromCustomModel != null ? renderFromCustomModel : renderOf(id);
             boolean rewriteFacing = blockstate && !BlockDefinition.FACING_NONE.equals(facing) && !text.contains("facing=");
@@ -971,8 +984,24 @@ public final class AssetBindings {
             JsonObject root = JsonParser.parseString(text).getAsJsonObject();
             root.addProperty("render_type", render);
             return root.toString().getBytes(StandardCharsets.UTF_8);
-        } catch (IOException | RuntimeException e) {
-            ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось поправить {}: {}", file, e.getMessage());
+        } catch (RuntimeException e) {
+            ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось поправить {}/{}: {}", namespace, path, e.getMessage());
+            return null;
+        }
+    }
+
+    @Nullable
+    private static String readCacheAssetText(String namespace, String relPath) {
+        if (ClientResourceVault.isProtectedMode()) {
+            return ClientResourceVault.readString("assets/" + namespace + "/" + relPath);
+        }
+        Path file = ModPaths.cacheAssets().resolve(namespace).resolve(relPath);
+        if (!Files.isRegularFile(file)) {
+            return null;
+        }
+        try {
+            return Files.readString(file, StandardCharsets.UTF_8);
+        } catch (IOException ignored) {
             return null;
         }
     }
@@ -988,6 +1017,9 @@ public final class AssetBindings {
     }
 
     private static boolean hasAsset(String id, String folder) {
+        if (ClientResourceVault.isProtectedMode()) {
+            return ClientResourceVault.exists("assets/" + ns(id) + "/" + folder + path(id) + ".json");
+        }
         return Files.isRegularFile(assetFile(id, folder));
     }
 
