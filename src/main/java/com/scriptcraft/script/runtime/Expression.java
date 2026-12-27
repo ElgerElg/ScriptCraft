@@ -1505,6 +1505,25 @@ public interface Expression {
                 return "redstone".equals(kind) ? 0.0 : "none";
             }
             net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.containing(loc.x(), loc.y(), loc.z());
+            if ("parent_block".equals(kind)) {
+                if (lvl.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptGeoColliderEntity collider) {
+                    String pid = collider.parentBlockId();
+                    if (pid != null && !pid.isBlank()) {
+                        return pid;
+                    }
+                }
+                var st = lvl.getBlockState(pos);
+                return com.scriptcraft.registry.Bindings.Snapshot.logicalBlockId(st.getBlock());
+            }
+            if ("parent_location".equals(kind)) {
+                net.minecraft.core.BlockPos pPos = pos;
+                if (lvl.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptGeoColliderEntity collider
+                        && collider.parentPos() != null) {
+                    pPos = collider.parentPos();
+                }
+                return new ScriptLocation(lvl.dimension().location().toString(),
+                        pPos.getX() + 0.5, pPos.getY(), pPos.getZ() + 0.5, 0f, 0f).encode();
+            }
             if ("redstone".equals(kind)) {
                 var st = lvl.getBlockState(pos);
                 int sig = 0;

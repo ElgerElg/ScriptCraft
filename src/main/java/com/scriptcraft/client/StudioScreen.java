@@ -1919,11 +1919,9 @@ public class StudioScreen extends Screen {
     // Контекстное меню копирования/выделения для Журнала и Истории
     private boolean selCtxOpen;
     private int selCtxX, selCtxY;
+    private long selCtxOpenedAt;
     private int selCtxMode; // 0 = journal detail, 1 = journal list, 2 = history modal
     private int selCtxLineIdx = -1;
-
-    private record SelCtxAction(String id, String label) {
-    }
 
     private record JLine(int y, int x, String text, boolean plain, boolean footer) {
     }
@@ -4751,65 +4749,57 @@ public class StudioScreen extends Screen {
         }
     }
 
-    private List<String> ctxItems() {
+    private List<StudioContextMenu.Entry> ctxEntries() {
         ScriptDocument doc = script();
+        boolean rangeLocked = false;
         String lockLabel = Messages.get("studio.lock.lock_range");
         if (doc != null) {
             int[] span = StudioSession.computeSmartRangeToToggle(doc);
             if (StudioSession.findOverlappingRangeLock(doc, span[0], span[1]) != null) {
                 lockLabel = Messages.get("studio.lock.unlock_range");
+                rangeLocked = true;
             }
         }
-        return List.of(
-                Messages.get("studio.m.cut"),
-                Messages.get("studio.m.copy"),
-                Messages.get("studio.m.paste"),
-                Messages.get("studio.m.all"),
-                lockLabel,
-                Messages.get("studio.find_replace"),
-                Messages.get("studio.m.tools")
-        );
+        return StudioContextMenu.normalize(List.of(
+                StudioContextMenu.Entry.item("cut", Messages.get("studio.m.cut"), "Ctrl+X",
+                        StudioContextMenu.Icon.CUT, StudioContextMenu.Tone.NORMAL),
+                StudioContextMenu.Entry.item("copy", Messages.get("studio.m.copy"), "Ctrl+C",
+                        StudioContextMenu.Icon.COPY, StudioContextMenu.Tone.NORMAL),
+                StudioContextMenu.Entry.item("paste", Messages.get("studio.m.paste"), "Ctrl+V",
+                        StudioContextMenu.Icon.PASTE, StudioContextMenu.Tone.NORMAL),
+                StudioContextMenu.Entry.sep(),
+                StudioContextMenu.Entry.item("select_all", Messages.get("studio.m.all"), "Ctrl+A",
+                        StudioContextMenu.Icon.SELECT_ALL, StudioContextMenu.Tone.NORMAL),
+                StudioContextMenu.Entry.item("find", Messages.get("studio.find_replace"), "Ctrl+F",
+                        StudioContextMenu.Icon.SEARCH, StudioContextMenu.Tone.ACCENT),
+                StudioContextMenu.Entry.sep(),
+                StudioContextMenu.Entry.item("lock_range", lockLabel, "",
+                        rangeLocked ? StudioContextMenu.Icon.UNLOCK : StudioContextMenu.Icon.LOCK,
+                        rangeLocked ? StudioContextMenu.Tone.GOLD : StudioContextMenu.Tone.ACCENT),
+                StudioContextMenu.Entry.item("tools", Messages.get("studio.m.tools"), "",
+                        StudioContextMenu.Icon.TOOLS, StudioContextMenu.Tone.NORMAL)
+        ));
     }
 
     private void renderCtxMenu(GuiGraphics g, int mx, int my) {
-        List<String> items = ctxItems();
-        int w = 152;
-        int fullH = items.size() * 15 + 6;
-        int x = Math.max(px + 4, Math.min(ctxX, px + pw - w - 4));
-        int y = Math.max(py + TITLE, Math.min(ctxY, py + ph - fullH - 4));
-        ctxX = x;
-        ctxY = y;
-        float t = easeOutCubic((System.currentTimeMillis() - ctxOpenedAt) / 110f);
-        int h = Math.max(8, Math.round(fullH * t));
-        NanoVgEngine.nvgDropShadow(g, x, y, w, h, 5.5f, 7f, 2.5f, 0x77000000);
-        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, 5.5f, 0xFA141C2C, 0xFA0E1420, false);
-        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 5.5f, 1.0f, EDGE_HOT, EDGE);
-        g.enableScissor(x, y, x + w, y + h);
-        for (int i = 0; i < items.size(); i++) {
-            int iy = y + 3 + i * 15;
-            boolean hot = hover(mx, my, x + 1, iy, w - 2, 15);
-            float ht = animHover("ctx:" + i, hot);
-            if (ht > 0.02f) {
-                NanoVgEngine.nvgFillRoundedSolid(g, x + 3, iy, w - 6, 15, 3.5f, withAlpha(ROW_HOT, ht));
-                NanoVgEngine.nvgFillRoundedSolid(g, x + 3, iy + 2, 2.2f, 11, 1.1f, withAlpha(GOLD, ht));
-            }
-            g.drawString(this.font, items.get(i), x + 9, iy + 4, lerpColor(TEXT, 0xFFFFFFFF, ht), false);
-        }
-        g.disableScissor();
+        List<StudioContextMenu.Entry> items = ctxEntries();
+        StudioContextMenu.Layout lay = StudioContextMenu.computeLayout(
+                this.font, items, ctxX, ctxY, px, py + TITLE, px + pw, py + ph);
+        StudioContextMenu.render(g, this.font, "code_ctx", items, lay, ctxOpenedAt, mx, my);
     }
 
-    private void runCtx(int index) {
+    private void runCtxAction(String id) {
         ScriptDocument doc = script();
-        switch (index) {
-            case 0 -> runTool("cut");
-            case 1 -> runTool("copy");
-            case 2 -> runTool("paste");
-            case 3 -> {
+        switch (id) {
+            case "cut" -> runTool("cut");
+            case "copy" -> runTool("copy");
+            case "paste" -> runTool("paste");
+            case "select_all" -> {
                 if (doc != null) doc.selectAll();
             }
-            case 4 -> toggleRangeLockInEditor(doc);
-            case 5 -> openToolPanel(1);
-            case 6 -> {
+            case "lock_range" -> toggleRangeLockInEditor(doc);
+            case "find" -> openToolPanel(1);
+            case "tools" -> {
                 StudioSession.toolPanelOpen = !StudioSession.toolPanelOpen;
                 if (StudioSession.toolPanelOpen) {
                     panelOpenedAt = System.currentTimeMillis();
@@ -4896,20 +4886,14 @@ public class StudioScreen extends Screen {
             return true;
         }
         if (selCtxOpen) {
-            List<SelCtxAction> items = selCtxActions();
-            int cw = 168;
-            int ch = items.size() * 15 + 6;
-            int cx = Math.max(px + 4, Math.min(selCtxX, px + pw - cw - 4));
-            int cy = Math.max(py + 4, Math.min(selCtxY, py + ph - ch - 4));
-            if (mx >= cx && mx < cx + cw && my >= cy && my < cy + ch) {
-                int idx = (my - (cy + 3)) / 15;
-                selCtxOpen = false;
-                if (idx >= 0 && idx < items.size()) {
-                    runSelCtx(items.get(idx).id());
-                }
-                return true;
-            }
+            List<StudioContextMenu.Entry> items = selCtxEntries();
+            StudioContextMenu.Layout lay = StudioContextMenu.computeLayout(
+                    this.font, items, selCtxX, selCtxY, px, py, px + pw, py + ph);
+            String hitId = StudioContextMenu.hitTest(lay, items, mx, my);
             selCtxOpen = false;
+            if (hitId != null) {
+                runSelCtx(hitId);
+            }
             return true;
         }
         if (StudioSession.historyOpen) {
@@ -4959,33 +4943,25 @@ public class StudioScreen extends Screen {
         }
         expFilterFocused = false;
         if (expCtxOpen) {
-            List<ExpCtxAction> items = expCtxActions();
-            int cw = 178;
-            int ch = items.size() * 15 + 6;
-            if (mx >= expCtxX && mx < expCtxX + cw && my >= expCtxY && my < expCtxY + ch) {
-                int idx = (my - (expCtxY + 3)) / 15;
-                expCtxOpen = false;
-                if (idx >= 0 && idx < items.size()) {
-                    runExpCtx(items.get(idx).id());
-                }
-                return true;
-            }
+            List<StudioContextMenu.Entry> items = expCtxEntries();
+            StudioContextMenu.Layout lay = StudioContextMenu.computeLayout(
+                    this.font, items, expCtxX, expCtxY, px, py + TITLE, px + pw, py + ph);
+            String hitId = StudioContextMenu.hitTest(lay, items, mx, my);
             expCtxOpen = false;
+            if (hitId != null) {
+                runExpCtx(hitId);
+            }
             return true;
         }
         if (ctxOpen) {
-            List<String> items = ctxItems();
-            int cw = 152;
-            int ch = items.size() * 15 + 6;
-            if (mx >= ctxX && mx < ctxX + cw && my >= ctxY && my < ctxY + ch) {
-                int idx = (my - (ctxY + 3)) / 15;
-                ctxOpen = false;
-                if (idx >= 0 && idx < items.size()) {
-                    runCtx(idx);
-                }
-                return true;
-            }
+            List<StudioContextMenu.Entry> items = ctxEntries();
+            StudioContextMenu.Layout lay = StudioContextMenu.computeLayout(
+                    this.font, items, ctxX, ctxY, px, py + TITLE, px + pw, py + ph);
+            String hitId = StudioContextMenu.hitTest(lay, items, mx, my);
             ctxOpen = false;
+            if (hitId != null) {
+                runCtxAction(hitId);
+            }
             return true;
         }
         if (menu != null) {
@@ -6949,32 +6925,39 @@ public class StudioScreen extends Screen {
         ModNetwork.sendToServer(new StudioExplorerPacket.Action(StudioExplorerPacket.Kind.READ_FILE, relPath, "$anim_open"));
     }
 
-    private record ExpCtxAction(String id, String label) {
-    }
-
-    private List<ExpCtxAction> expCtxActions() {
-        List<ExpCtxAction> list = new ArrayList<>();
+    private List<StudioContextMenu.Entry> expCtxEntries() {
+        List<StudioContextMenu.Entry> list = new ArrayList<>();
         boolean hasSel = !StudioSession.selectedExplorerPaths.isEmpty();
         boolean singleSel = StudioSession.selectedExplorerPaths.size() == 1;
         String only = singleSel ? StudioSession.selectedExplorerPath : null;
         if (only != null) {
-            list.add(new ExpCtxAction("open", Messages.get("studio.m.open") + " (Enter)"));
+            list.add(StudioContextMenu.Entry.item("open", Messages.get("studio.m.open"), "Enter",
+                    StudioContextMenu.Icon.OPEN, StudioContextMenu.Tone.NORMAL));
             if (!expCtxTargetDir && only.toLowerCase(Locale.ROOT).endsWith(".json")) {
                 var ctxKind = com.scriptcraft.client.geo.JsonModel3d.classifyExplorerPath(only, StudioSession.docs.get("@" + only));
                 if (com.scriptcraft.client.geo.JsonModel3d.is3dModelKind(ctxKind)) {
-                    list.add(new ExpCtxAction("open_model", "◈ " + Messages.get("studio.exp.open_model")));
+                    list.add(StudioContextMenu.Entry.item("open_model", Messages.get("studio.exp.open_model"), "",
+                            StudioContextMenu.Icon.MODEL_3D, StudioContextMenu.Tone.GREEN));
                 }
                 if (com.scriptcraft.client.geo.JsonModel3d.isPlayerAnimKind(ctxKind)) {
-                    list.add(new ExpCtxAction("open_anim", "✦ " + Messages.get("studio.exp.open_anim")));
+                    list.add(StudioContextMenu.Entry.item("open_anim", Messages.get("studio.exp.open_anim"), "",
+                            StudioContextMenu.Icon.ANIM, StudioContextMenu.Tone.ACCENT));
                 }
             }
+            list.add(StudioContextMenu.Entry.sep());
         }
         if (hasSel) {
-            list.add(new ExpCtxAction("cut", Messages.get("studio.exp.cut")));
-            list.add(new ExpCtxAction("copy", Messages.get("studio.exp.copy")));
+            list.add(StudioContextMenu.Entry.item("cut", Messages.get("studio.exp.cut"), "Ctrl+X",
+                    StudioContextMenu.Icon.CUT, StudioContextMenu.Tone.NORMAL));
+            list.add(StudioContextMenu.Entry.item("copy", Messages.get("studio.exp.copy"), "Ctrl+C",
+                    StudioContextMenu.Icon.COPY, StudioContextMenu.Tone.NORMAL));
         }
         if (!StudioSession.explorerClipPaths.isEmpty()) {
-            list.add(new ExpCtxAction("paste", Messages.get("studio.exp.paste")));
+            list.add(StudioContextMenu.Entry.item("paste", Messages.get("studio.exp.paste"), "Ctrl+V",
+                    StudioContextMenu.Icon.PASTE, StudioContextMenu.Tone.NORMAL));
+        }
+        if (hasSel || !StudioSession.explorerClipPaths.isEmpty()) {
+            list.add(StudioContextMenu.Entry.sep());
         }
         String curDir = StudioSession.explorerDir == null ? "" : StudioSession.explorerDir;
         String lockTarget = singleSel && only != null ? only : (!hasSel ? (curDir.isEmpty() ? "*" : curDir) : null);
@@ -6986,41 +6969,57 @@ public class StudioScreen extends Screen {
             if (directLk != null) {
                 boolean own = selfId != null && selfId.equals(directLk.ownerId());
                 if (own || StudioSession.canAdminUnlock) {
-                    list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.config")));
+                    list.add(StudioContextMenu.Entry.item("lock_toggle", Messages.get("studio.lock.config"), "",
+                            StudioContextMenu.Icon.LOCK, StudioContextMenu.Tone.ACCENT));
                 } else {
-                    list.add(new ExpCtxAction("lock_toggle", "🔒 " + directLk.ownerName()));
+                    list.add(StudioContextMenu.Entry.item("lock_toggle", directLk.ownerName(), "",
+                            StudioContextMenu.Icon.LOCK, StudioContextMenu.Tone.GOLD));
                 }
             } else if (inheritedLk != null && (selfId == null || !selfId.equals(inheritedLk.ownerId()))) {
                 if (StudioSession.canAdminUnlock) {
-                    list.add(new ExpCtxAction("lock_toggle", Messages.get("studio.lock.config") + " [" + inheritedLk.ownerName() + "]"));
+                    list.add(StudioContextMenu.Entry.item("lock_toggle",
+                            Messages.get("studio.lock.config") + " [" + inheritedLk.ownerName() + "]", "",
+                            StudioContextMenu.Icon.LOCK, StudioContextMenu.Tone.ACCENT));
                 } else {
-                    list.add(new ExpCtxAction("lock_toggle", "🔒 " + inheritedLk.ownerName()));
+                    list.add(StudioContextMenu.Entry.item("lock_toggle", inheritedLk.ownerName(), "",
+                            StudioContextMenu.Icon.LOCK, StudioContextMenu.Tone.GOLD));
                 }
             } else {
-                list.add(new ExpCtxAction("lock_toggle", Messages.get(targetIsDir ? "studio.lock.lock_folder" : "studio.lock.lock_file")));
+                list.add(StudioContextMenu.Entry.item("lock_toggle",
+                        Messages.get(targetIsDir ? "studio.lock.lock_folder" : "studio.lock.lock_file"), "",
+                        StudioContextMenu.Icon.UNLOCK, StudioContextMenu.Tone.ACCENT));
             }
         }
         if (singleSel && only != null) {
-            list.add(new ExpCtxAction("bookmark_toggle",
-                    ClientUiSettings.isBookmarked(only) ? Messages.get("studio.bm.unpin") : Messages.get("studio.bm.pin")));
+            list.add(StudioContextMenu.Entry.item("bookmark_toggle",
+                    ClientUiSettings.isBookmarked(only) ? Messages.get("studio.bm.unpin") : Messages.get("studio.bm.pin"), "",
+                    StudioContextMenu.Icon.PIN, StudioContextMenu.Tone.GOLD));
         } else if (hasSel) {
-            list.add(new ExpCtxAction("bookmark_toggle", Messages.get("studio.bm.pin")));
+            list.add(StudioContextMenu.Entry.item("bookmark_toggle", Messages.get("studio.bm.pin"), "",
+                    StudioContextMenu.Icon.PIN, StudioContextMenu.Tone.GOLD));
         } else {
-            list.add(new ExpCtxAction("bookmark_toggle",
-                    ClientUiSettings.isBookmarked(curDir) ? Messages.get("studio.bm.unpin") : Messages.get("studio.bm.pin")));
+            list.add(StudioContextMenu.Entry.item("bookmark_toggle",
+                    ClientUiSettings.isBookmarked(curDir) ? Messages.get("studio.bm.unpin") : Messages.get("studio.bm.pin"), "",
+                    StudioContextMenu.Icon.PIN, StudioContextMenu.Tone.GOLD));
         }
         if (hasSel && !curDir.isEmpty()) {
-            list.add(new ExpCtxAction("move_up", Messages.get("studio.exp.move_up")));
+            list.add(StudioContextMenu.Entry.item("move_up", Messages.get("studio.exp.move_up"), "",
+                    StudioContextMenu.Icon.MOVE_UP, StudioContextMenu.Tone.NORMAL));
         }
         if (singleSel) {
-            list.add(new ExpCtxAction("rename", Messages.get("studio.exp.rename")));
+            list.add(StudioContextMenu.Entry.item("rename", Messages.get("studio.exp.rename"), "F2",
+                    StudioContextMenu.Icon.RENAME, StudioContextMenu.Tone.NORMAL));
         }
+        list.add(StudioContextMenu.Entry.item("mkdir", Messages.get("studio.exp.mkdir"), "",
+                StudioContextMenu.Icon.NEW_FOLDER, StudioContextMenu.Tone.NORMAL));
+        list.add(StudioContextMenu.Entry.item("select_all", Messages.get("studio.m.all"), "Ctrl+A",
+                StudioContextMenu.Icon.SELECT_ALL, StudioContextMenu.Tone.NORMAL));
         if (hasSel) {
-            list.add(new ExpCtxAction("delete", Messages.get("studio.exp.delete")));
+            list.add(StudioContextMenu.Entry.sep());
+            list.add(StudioContextMenu.Entry.item("delete", Messages.get("studio.exp.delete"), "Del",
+                    StudioContextMenu.Icon.DELETE, StudioContextMenu.Tone.DANGER));
         }
-        list.add(new ExpCtxAction("select_all", Messages.get("studio.m.all") + " (Ctrl+A)"));
-        list.add(new ExpCtxAction("mkdir", Messages.get("studio.exp.mkdir")));
-        return list;
+        return StudioContextMenu.normalize(list);
     }
 
     private void runExpCtx(String id) {
@@ -7099,36 +7098,10 @@ public class StudioScreen extends Screen {
     }
 
     private void renderExpCtxMenu(GuiGraphics g, int mx, int my) {
-        List<ExpCtxAction> items = expCtxActions();
-        int w = 186;
-        int fullH = items.size() * 15 + 6;
-        int x = Math.max(px + 4, Math.min(expCtxX, px + pw - w - 4));
-        int y = Math.max(py + TITLE, Math.min(expCtxY, py + ph - fullH - 4));
-        expCtxX = x;
-        expCtxY = y;
-        float t = easeOutCubic((System.currentTimeMillis() - expCtxOpenedAt) / 110f);
-        int h = Math.max(8, Math.round(fullH * t));
-        NanoVgEngine.nvgDropShadow(g, x, y, w, h, 5.5f, 7f, 2.5f, 0x77000000);
-        NanoVgEngine.nvgFillRoundedGradient(g, x, y, w, h, 5.5f, 0xFA141C2C, 0xFA0E1420, false);
-        NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 5.5f, 1.0f, EDGE_HOT, EDGE);
-        g.enableScissor(x, y, x + w, y + h);
-        for (int i = 0; i < items.size(); i++) {
-            int iy = y + 3 + i * 15;
-            boolean hot = hover(mx, my, x + 1, iy, w - 2, 15);
-            if (hot) {
-                NanoVgEngine.nvgFillRoundedSolid(g, x + 3, iy, w - 6, 15, 3.5f, ROW_HOT);
-                NanoVgEngine.nvgFillRoundedSolid(g, x + 3, iy + 2, 2.2f, 11, 1.1f, GOLD);
-            }
-            String lbl = items.get(i).label();
-            String id = items.get(i).id();
-            int col = "delete".equals(id) ? (hot ? 0xFFFF9A9E : RED)
-                    : ("bookmark_toggle".equals(id) ? (hot ? 0xFFFFE58F : GOLD)
-                    : ("lock_toggle".equals(id) ? (hot ? GOLD : ACCENT)
-                    : ("open_model".equals(id) ? (hot ? GOLD : GREEN)
-                    : ("open_anim".equals(id) ? (hot ? GOLD : ACCENT) : (hot ? 0xFFFFFFFF : TEXT)))));
-            g.drawString(this.font, trim(lbl, w - 14), x + 8, iy + 4, col, false);
-        }
-        g.disableScissor();
+        List<StudioContextMenu.Entry> items = expCtxEntries();
+        StudioContextMenu.Layout lay = StudioContextMenu.computeLayout(
+                this.font, items, expCtxX, expCtxY, px, py + TITLE, px + pw, py + ph);
+        StudioContextMenu.render(g, this.font, "exp_ctx", items, lay, expCtxOpenedAt, mx, my);
     }
 
     private void renderExplorerDragBadge(GuiGraphics g, int mx, int my) {
@@ -8507,6 +8480,7 @@ public class StudioScreen extends Screen {
                 selCtxLineIdx = hitIdx;
                 selCtxX = mx;
                 selCtxY = my;
+                selCtxOpenedAt = System.currentTimeMillis();
                 selCtxOpen = true;
                 return;
             }
@@ -8574,6 +8548,7 @@ public class StudioScreen extends Screen {
                     selCtxLineIdx = -1;
                     selCtxX = mx;
                     selCtxY = my;
+                    selCtxOpenedAt = System.currentTimeMillis();
                     selCtxOpen = true;
                     return;
                 }
@@ -8598,6 +8573,7 @@ public class StudioScreen extends Screen {
                     selCtxLineIdx = -1;
                     selCtxX = mx;
                     selCtxY = my;
+                    selCtxOpenedAt = System.currentTimeMillis();
                     selCtxOpen = true;
                     return;
                 }
@@ -9938,6 +9914,7 @@ public class StudioScreen extends Screen {
                 selCtxLineIdx = hitIdx;
                 selCtxX = mx;
                 selCtxY = my;
+                selCtxOpenedAt = System.currentTimeMillis();
                 selCtxOpen = true;
                 return;
             }
@@ -10000,59 +9977,62 @@ public class StudioScreen extends Screen {
         }
     }
 
-    private List<SelCtxAction> selCtxActions() {
-        List<SelCtxAction> list = new ArrayList<>();
+    private List<StudioContextMenu.Entry> selCtxEntries() {
+        List<StudioContextMenu.Entry> list = new ArrayList<>();
         if (selCtxMode == 2) {
             if (hasHistorySelection()) {
-                list.add(new SelCtxAction("h_copy_sel", Messages.get("studio.copy_sel") + " (Ctrl+C)"));
+                list.add(StudioContextMenu.Entry.item("h_copy_sel", Messages.get("studio.copy_sel"), "Ctrl+C",
+                        StudioContextMenu.Icon.COPY, StudioContextMenu.Tone.ACCENT));
             }
             if (selCtxLineIdx >= 0 && selCtxLineIdx < histPreviewLines.length) {
-                list.add(new SelCtxAction("h_copy_line", Messages.get("studio.copy_line")));
+                list.add(StudioContextMenu.Entry.item("h_copy_line", Messages.get("studio.copy_line"), "",
+                        StudioContextMenu.Icon.COPY, StudioContextMenu.Tone.NORMAL));
             }
-            list.add(new SelCtxAction("h_select_all", Messages.get("studio.select_all")));
-            list.add(new SelCtxAction("h_copy_all", Messages.get("studio.history.copy_all")));
-            return list;
+            list.add(StudioContextMenu.Entry.item("h_copy_all", Messages.get("studio.history.copy_all"), "",
+                    StudioContextMenu.Icon.PASTE, StudioContextMenu.Tone.NORMAL));
+            list.add(StudioContextMenu.Entry.sep());
+            list.add(StudioContextMenu.Entry.item("h_select_all", Messages.get("studio.select_all"), "Ctrl+A",
+                    StudioContextMenu.Icon.SELECT_ALL, StudioContextMenu.Tone.NORMAL));
+            return StudioContextMenu.normalize(list);
         }
         if (selCtxMode == 0) {
             if (hasJournalSelection()) {
-                list.add(new SelCtxAction("j_copy_sel", Messages.get("studio.copy_sel") + " (Ctrl+C)"));
+                list.add(StudioContextMenu.Entry.item("j_copy_sel", Messages.get("studio.copy_sel"), "Ctrl+C",
+                        StudioContextMenu.Icon.COPY, StudioContextMenu.Tone.ACCENT));
             }
             if (selCtxLineIdx >= 0 && selCtxLineIdx < journalLines.size()) {
-                list.add(new SelCtxAction("j_copy_line", Messages.get("studio.copy_line")));
+                list.add(StudioContextMenu.Entry.item("j_copy_line", Messages.get("studio.copy_line"), "",
+                        StudioContextMenu.Icon.COPY, StudioContextMenu.Tone.NORMAL));
             }
-            list.add(new SelCtxAction("j_select_all", Messages.get("studio.select_all")));
         }
-        list.add(new SelCtxAction("j_copy_entry", Messages.get("studio.copy_entry")));
+        list.add(StudioContextMenu.Entry.item("j_copy_entry", Messages.get("studio.copy_entry"), "",
+                StudioContextMenu.Icon.COPY, StudioContextMenu.Tone.NORMAL));
         if (journalCurReason != null && !journalCurReason.isBlank()) {
-            list.add(new SelCtxAction("j_copy_reason", Messages.get("studio.copy_reason")));
+            list.add(StudioContextMenu.Entry.item("j_copy_reason", Messages.get("studio.copy_reason"), "",
+                    StudioContextMenu.Icon.COPY, StudioContextMenu.Tone.NORMAL));
+        }
+        if (selCtxMode == 0) {
+            list.add(StudioContextMenu.Entry.sep());
+            list.add(StudioContextMenu.Entry.item("j_select_all", Messages.get("studio.select_all"), "Ctrl+A",
+                    StudioContextMenu.Icon.SELECT_ALL, StudioContextMenu.Tone.NORMAL));
         }
         if (openEdFile != null && !openEdFile.isEmpty()) {
-            list.add(new SelCtxAction("j_open_ed", "✎ " + Messages.get("studio.open_in_editor")));
+            list.add(StudioContextMenu.Entry.sep());
+            list.add(StudioContextMenu.Entry.item("j_open_ed", Messages.get("studio.open_in_editor"), "",
+                    StudioContextMenu.Icon.EDIT, StudioContextMenu.Tone.GOLD));
         }
-        return list;
+        return StudioContextMenu.normalize(list);
     }
 
     private void renderSelCtxMenu(GuiGraphics g, int mx, int my) {
-        List<SelCtxAction> items = selCtxActions();
+        List<StudioContextMenu.Entry> items = selCtxEntries();
         if (items.isEmpty()) {
             selCtxOpen = false;
             return;
         }
-        int cw = 168;
-        int ch = items.size() * 15 + 6;
-        int cx = Math.max(px + 4, Math.min(selCtxX, px + pw - cw - 4));
-        int cy = Math.max(py + 4, Math.min(selCtxY, py + ph - ch - 4));
-        g.fill(cx + 2, cy + 2, cx + cw + 2, cy + ch + 2, 0x66000000);
-        g.fill(cx, cy, cx + cw, cy + ch, 0xFA141B27);
-        border(g, cx, cy, cw, ch, ACCENT);
-        for (int i = 0; i < items.size(); i++) {
-            int iy = cy + 3 + i * 15;
-            boolean hot = mx >= cx + 2 && mx < cx + cw - 2 && my >= iy && my < iy + 15;
-            if (hot) {
-                g.fill(cx + 2, iy, cx + cw - 2, iy + 15, ROW_HOT);
-            }
-            g.drawString(this.font, trim(items.get(i).label(), cw - 12), cx + 7, iy + 4, hot ? GOLD : TEXT, false);
-        }
+        StudioContextMenu.Layout lay = StudioContextMenu.computeLayout(
+                this.font, items, selCtxX, selCtxY, px, py, px + pw, py + ph);
+        StudioContextMenu.render(g, this.font, "sel_ctx", items, lay, selCtxOpenedAt, mx, my);
     }
 
     private void runSelCtx(String id) {

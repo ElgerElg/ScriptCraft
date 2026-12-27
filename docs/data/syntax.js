@@ -15,8 +15,26 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.5.1",
+  version: "1.5.2",
   releases: {
+    "1.5.2": {
+      "expr-geo-collider-parent": {
+        ru: "Невидимые ячейки автохитбокса scriptcraft:geo_collider теперь хранят в своём NBT теги исходного блока: ParentBlock (логический ID, например furniture:izba_stove), ParentFacing, ParentPos и плоские ParentX/ParentY/ParentZ (с автоподтягиванием для уже поставленных блоков). Также добавлены выражения parent block of <блок> и parent location of <блок> (и формы loop-block's parent block / parent location).",
+        en: "Auto-hitbox scriptcraft:geo_collider cells now store their source block metadata in NBT: ParentBlock (logical ID such as furniture:izba_stove), ParentFacing, ParentPos, and flat ParentX/ParentY/ParentZ (with lazy auto-resolution for already-placed blocks). Added ergonomic expressions parent block of <block> and parent location of <block> (plus possessive loop-block's parent block / parent location)."
+      },
+      "studio-schematics-editor": {
+        ru: "В «❖ Редакторе» Studio появилась полноценная фича «Схематики (Постройки)» (15-й редактор): список всех .nbt файлов сервера из scriptcraft/schematics/, живое 3D-превью из цветных вокселей с поворотом и зеркалированием в реальном времени, свободная 3D-камера выделения области Pos1/Pos2 и выбора места вставки с 3D-контуром габаритов и поворотом по R, мгновенное сохранение, вставка в мир, удаление .nbt и генерация команд save/paste schematic в .sc скрипт.",
+        en: "Added a full Schematics (Builds) editor to Studio's \"❖ Editor\" (15th feature): live server browser of scriptcraft/schematics/*.nbt files, real-time 3D shaded voxel preview with rotate & mirror, 3D free-cam pickers for Pos1/Pos2 capture and placement with live rotated bounding-box preview (R to rotate), instant server save/paste/delete, and one-click save/paste schematic code generation into .sc scripts."
+      },
+      "struct-define-region": {
+        ru: "Исправлен баг в свободной 3D-камере выделения региона: нажатие ESC больше не открывает ванильное меню паузы, а корректно отменяет выделение и возвращает игрока обратно в Studio (работает и для регионов, и для схематик).",
+        en: "Fixed the ESC bug in the 3D free-cam region picker: pressing ESC now cleanly cancels selection and returns straight to Studio instead of opening the vanilla Pause screen (applies to both Regions and Schematics)."
+      },
+      "studio-themes-scale": {
+        ru: "Полностью обновлён дизайн всех контекстных меню на ПКМ в Studio (редактор кода, Проводник, Журнал и История скриптов): единая NanoVG-карточка с градиентом активной темы, мягкой тенью, верхним бликом, плавными анимациями появления и наведения, векторными иконками, секционными разделителями, красной подсветкой опасных действий и бейджами горячих клавиш справа.",
+        en: "Redesigned all right-click context menus across Studio (Code Editor, Explorer, Journal, and Script History) into a unified theme-synced NanoVG component with soft shadows, specular glass highlight, smooth open & hover animations, crisp vector icons, section dividers, crimson danger styling, and right-aligned keyboard shortcut badges."
+      }
+    },
     "1.5.1": {
       "screen-ui-animations": {
         ru: "Скорость, сила и задержка теперь реально работают для ВСЕХ категорий UI-анимаций (hover, enter, exit, idle, text, list) в GUI, HUD, 3D-экранах и редакторе: добавлены anim_speed, hover_speed, idle_speed, list_speed, text_amp, list_amp, индивидуальные задержки (hover_delay, exit_delay, idle_delay, text_delay, list_delay) и настройка цвета анимаций anim_color (для glide, glow, shimmer, scanline, neon_border, accent_bar и др.) с выбором цвета во вкладках «Стиль» и «Анимации».",
@@ -5939,45 +5957,6 @@ animate hud group "quest_popup" for player to 0 -60 alpha 0.0 in 10 ticks ease_i
       ru: `# Многострочный квестовый маркер с PNG-иконкой 24x24, шрифтом, 3D-лучом и сохранением после перезахода
 set waypoint "hq_alpha" for player at player ~~vector(25, 2, 0) text "&e&lШтаб Альфа" line "&7Дистанция: &b%distance% м" line "&aНажмите [F] у терминала" icon "pin" icon_size 20x20 font_size 11 scale 1.0 color #FACC15 bg #CC0B1120 border #FF38BDF8 radius 5 pad 4 min_distance 2 max_distance 250 fade_distance 15 anim bob beam clamp_edge persistent`,
       en: `# Multiline quest waypoint with custom 20x20 icon, font size, 3D beam, and persistence across rejoin
-set waypoint "hq_alpha" for player at player ~~vector(25, 2, 0) text "&e&lAlpha HQ" line "&7Distance: &b%distance% m" line "&aPress [F] at terminal" icon "pin" icon_size 20x20 font_size 11 scale 1.0 color #FACC15 bg #CC0B1120 border #FF38BDF8 radius 5 pad 4 min_distance 2 max_distance 250 fade_distance 15 anim bob beam clamp_edge persistent`
-    },
-    since: "1.3.8", related: ["hud-create", "hud-animate-tween", "cond-waypoint-radius", "expr-waypoint-query"]
-  },
-  {
-    id: "hud-radial-smooth-trail", category: "hud",
-    name: {
-      ru: "Круговые/кольцевые бары (radial / ring), плавность (smooth), шлейф урона (trail) и бегущая строка (marquee)",
-      en: "Radial / Ring Bars, Smooth Interpolation, Damage Trail & Marquee Text"
-    },
-    syntax: [
-      "bar \"<id>\" value <V> max <M> direction <radial | ring> size <WxH> color <#HEX> [smooth] [trail]",
-      "bar \"<id>\" value health max max_health size 140x10 color #EF4444 smooth trail",
-      "text \"<scrolling text>\" at <X> <Y> size <WxH> marquee [speed_px_sec]"
-    ],
-    desc: {
-      ru: "Новые режимы отображения для полос и текста в HUD и GUI:\n• `direction radial` (круговой сектор перезарядки скилла) и `direction ring` (кольцевой индикатор стамины/заряда вокруг прицела или иконки).\n• `smooth` — плавная покадровая доводка значения полосы на клиенте.\n• `trail` (`damage_trail`) — RPG-шлейф отнятого здоровья/энергии, который на долю секунды задерживается и плавно догоняет основную полосу.\n• `marquee [скорость]` на `text` — плавная бегущая строка с обрезкой по области `size WxH`.",
-      en: "Advanced bar and text modes for both HUDs and GUI screens:\n• `direction radial` (pie cooldown) and `direction ring` (circular ring gauge).\n• `smooth` client-side value interpolation and `trail` (`damage_trail`) RPG lag bar when values drop.\n• `marquee [speed]` on `text` for scissor-clipped scrolling ticker banners."
-    },
-    example: `create hud "combat_bars" for player:
-	bar "hp" value health max max_health at 12 -28 size 140x10 anchor bottom_left color #EF4444 smooth trail text "&f❤ %value%/%max%" shadow
-	bar "cd_ring" value cooldown max 100 direction ring at 0 0 size 26x26 anchor center color #38BDF8 background #440F172A smooth`,
-    since: "1.1.0", related: ["hud-bar", "hud-bar-sources", "screen-text"]
-  },
-  {
-    id: "hud-overlays-combat", category: "hud",
-    name: {
-      ru: "Полноэкранные эффекты и шутерные оверлеи (vignette, flash, shake, crosshair, hitmarker, damage indicator)",
-      en: "Fullscreen & Shooter Overlays (vignette, flash, shake, crosshair, hitmarker, damage indicator)"
-    },
-    syntax: [
-      "vignette [for <target>] color <#AARRGGBB> [intensity <0..2>] [pulse <Hz>]   |   clear vignette [for <target>]",
-      "flash screen [for <target>] [color <#AARRGGBB>] [in <N> ticks|seconds]",
-      "shake hud [for <target>] [intensity <px>] [in|for <N> ticks|seconds]",
-      "set crosshair [for <target>] [style <cross|dot|circle|tactical>] [color <#HEX>] [size <px>] [gap <px>] [dynamic|static]   |   reset crosshair [for <target>]",
-      "show hitmarker [for <target>] [color <#HEX>] [crit] [in <N> ticks]",
-      "show damage indicator [for <target>] from <attacker | location> [color <#HEX>] [in <N> ticks]"
-    ],
-    desc: {
       ru: "Встроенный набор боевых и атмосферных экранных эффектов:\n• **Виньетка (`vignette`)**: мягкое затемнение/окрашивание краёв экрана (кровь при низком HP, мороз, радиация) с опциональной пульсацией `pulse`.\n• **Вспышка (`flash screen`)** и **Тряска HUD (`shake hud`)**: мгновенная световая вспышка и затухающая отдача всего интерфейса при взрывах и попаданиях.\n• **Динамический прицел (`set crosshair`)**: автоматически скрывает ванильный крестик и расширяется при беге, прыжке и ударе (`dynamic`).\n• **Хитмаркер (`show hitmarker`)** и **Индикатор направления урона (`show damage indicator`)**: анимированный крестик попадания (двойной при `crit`) и направленная дуга вокруг центра экрана, указывающая на атаковавшего.",
       en: "Built-in combat and atmospheric screen overlays:\n• **Vignette (`vignette`)** with smooth edge gradients and optional sine `pulse`.\n• **Screen Flash (`flash screen`)** and damped **HUD Trauma Shake (`shake hud`)**.\n• **Dynamic Crosshair (`set crosshair`)** (`cross`, `dot`, `circle`, `tactical`) with automatic movement/jump/attack spread.\n• **Animated Hitmarker (`show hitmarker [crit]`)** and **Directional Damage Arc (`show damage indicator from attacker`)**."
     },
@@ -6659,7 +6638,8 @@ command /lockdown <text>:
     },
     syntax: [
       "facing|direction of <targeted block | loop-block | event-block | location of loop-block | block at location>",
-      "loop-block's|event-block's|targeted block's facing|direction|roll|properties|state|location|x|y|z|world|nbt",
+      "loop-block's|event-block's|targeted block's facing|direction|roll|properties|state|location|x|y|z|world|nbt|parent block|parent location",
+      "parent block|location of <targeted block | loop-block | event-block | block at location>",
       "roll of <targeted block | loop-block | event-block | block at location>",
       "property|state <\"name\"> of <targeted block | loop-block | event-block | block at location>",
       "properties|state of <targeted block | loop-block | event-block | block at location>"
@@ -6684,7 +6664,7 @@ command /lockdown <text>:
 		if facing of loop-block is north:
 			send "&e%loop-block% (%loop-x%, %loop-y%, %loop-z%) faces north" to player`
     },
-    since: "1.2.2", related: ["eff-block-properties", "cond-block-properties"]
+    since: "1.2.2", related: ["eff-block-properties", "cond-block-properties", "expr-geo-collider-parent"]
   },
   {
     id: "struct-consumables-drinks", category: "structures",
@@ -7529,7 +7509,7 @@ fill from 0 64 0 to 12 72 12 with glass hollow
 save schematic "duel_arena_1" from 100 64 100 to 140 85 140 origin 120 64 120
 paste schematic "duel_arena_1" at player rotate 90 ignore_air`
     },
-    since: "1.2.6", related: ["eff-dynamic-worlds", "cond-v126-checks", "eff-set-block"]
+    since: "1.2.6", related: ["studio-schematics-editor", "eff-dynamic-worlds", "cond-v126-checks", "eff-set-block"]
   },
   {
     id: "eff-dynamic-worlds", category: "effects",
@@ -8725,11 +8705,11 @@ command /tpnear:
   {
     id: "studio-universal-editor", category: "commands",
     name: {
-      ru: "Универсальный Редактор Studio (14 фич), 3D-превью, FX Studio, Prop Gizmo и скроллбары (v1.4.8)",
-      en: "Universal Studio Editor (14 Features), 3D Previews, FX Studio, Prop Gizmo & Scrollbars (v1.4.8)"
+      ru: "Универсальный Редактор Studio (15 фич), Схематики, 3D-превью, FX Studio, Prop Gizmo и скроллбары (v1.5.2)",
+      en: "Universal Studio Editor (15 Features), Schematics, 3D Previews, FX Studio, Prop Gizmo & Scrollbars (v1.5.2)"
     },
     syntax: [
-      "❖ Editor  →  GUI | HUD | 3D | Waypoint | NPC | Region | Attribute | Mob/Entity | Block | Item | Recipe | Loot | FX | Prop",
+      "❖ Editor  →  GUI | HUD | 3D | Waypoint | NPC | Region | Schematic | Attribute | Mob/Entity | Block | Item | Recipe | Loot | FX | Prop",
       "Feature Browser:  Collapsible Categories + Global Search + ★ Pinned Favorite Items"
     ],
     desc: {
@@ -8762,7 +8742,7 @@ define region safe_hub:
 	break: false
 	place: false`
     },
-    since: "1.4.3", related: ["studio-live-linter", "struct-define-particle", "eff-prop-attach", "struct-define-region", "struct-define-loot", "studio-variables-manager"]
+    since: "1.4.3", related: ["studio-schematics-editor", "studio-live-linter", "struct-define-particle", "eff-prop-attach", "struct-define-region", "struct-define-loot", "studio-variables-manager"]
   },
   {
     id: "struct-define-region", category: "structures",
@@ -9504,8 +9484,8 @@ on gui drag end "chat_panel":
       "Studio (F3 + ~) -> History (Diff ± / Code, vs Prev / vs Current)"
     ],
     desc: {
-      ru: "Большое клиентское обновление комфорта работы в **ScriptCraft Studio (v1.5.0)** (все настройки сохраняются локально на клиенте):\n• **Масштаб всей Studio (`20%–200%`, по умолчанию `100%`)**: плавный слайдер и пресеты (`75% / 100% / 125%`) масштабируют всю Студию, текстовый редактор, Проводник, GUI/HUD/3D-редактор, 3D-аниматор, Universal Editor и все модальные окна независимо от настройки GUI Scale в Minecraft.\n• **Темы оформления и свой редактор палитры**: 7 встроенных клиентских тем (**Midnight**, **Emerald**, **Cyber**, **Crimson**, **Amber**, **Arctic**, **Neon Moss**) плюс режим **Своя (Custom)** с RGB-слайдерами для 6 ключевых цветов интерфейса (фон, поверхность, панели, акцент, золото/выделение, текст) — применяются ко всем окнам и редакторам.\n• **Звуки клавиш (`Keyboard UX`)**: встроенный мягкий набор звуков нажатия клавиш, пробела, Enter и Backspace при наборе в Studio; по умолчанию включён и отключается тумблером в Настройках.\n• **Diff-анализ и ползунки в Истории скриптов**: вертикальный и горизонтальный скроллбары, бейдж `+N / -M`, подсветка добавленных строк зелёным (`+`) и удалённых красным (`-`), переключение **`Diff ± / Код`** и сравнение **`vs Пред. / vs Текущ.`**.",
-      en: "Major client-side ergonomics upgrade for **ScriptCraft Studio (v1.5.0)** (all preferences are stored locally per client):\n• **Global Studio Scale (`20%–200%`, default `100%`)**: smooth slider plus quick presets (`75% / 100% / 125%`) scaling the entire Studio, code editor, Explorer, GUI/HUD/3D Builder, 3D Animator, Universal Editor, and all modals independently of Minecraft's GUI Scale.\n• **Client Themes & Custom Palette Editor**: 7 built-in client themes (**Midnight**, **Emerald**, **Cyber**, **Crimson**, **Amber**, **Arctic**, **Neon Moss**) plus a **Custom** theme mode with RGB sliders for 6 palette slots (Background, Surface, Panels, Accent, Gold/Selection, Text) applied across every window and editor.\n• **Keyboard UX Typing Sounds**: soft built-in tactile sounds for keys, Space, Enter, and Backspace while typing in Studio; enabled by default and toggleable in Settings.\n• **Script History Diff Viewer & Scrollbars**: vertical and horizontal draggable scrollbars, `+N / -M` summary badge, green (`+`) added / red (`-`) removed line analysis, **`Diff ± / Code`** toggle, and **`vs Prev / vs Current`** comparison modes."
+      ru: "Большое клиентское обновление комфорта работы в **ScriptCraft Studio (v1.5.0)** (все настройки сохраняются локально на клиенте):\n• **Масштаб всей Studio (`20%–200%`, по умолчанию `100%`)**: плавный слайдер и пресеты (`75% / 100% / 125%`) масштабируют всю Студию, текстовый редактор, Проводник, GUI/HUD/3D-редактор, 3D-аниматор, Universal Editor и все модальные окна независимо от настройки GUI Scale в Minecraft.\n• **Темы оформления и свой редактор палитры**: 7 встроенных клиентских тем (**Midnight**, **Emerald**, **Cyber**, **Crimson**, **Amber**, **Arctic**, **Neon Moss**) плюс режим **Своя (Custom)** с RGB-слайдерами для 6 ключевых цветов интерфейса (фон, поверхность, панели, акцент, золото/выделение, текст) — применяются ко всем окнам и редакторам.\n• **Звуки клавиш (`Keyboard UX`)**: встроенный мягкий набор звуков нажатия клавиш, пробела, Enter и Backspace при наборе в Studio; по умолчанию включён и отключается тумблером в Настройках.\n• **Diff-анализ и ползунки в Истории скриптов**: вертикальный и горизонтальный скроллбары, бейдж `+N / -M`, подсветка добавленных строк зелёным (`+`) и удалённых красным (`-`), переключение **`Diff ± / Код`** и сравнение **`vs Пред. / vs Текущ.`**.\n• **Обновлённые контекстные меню ПКМ (v1.5.2)**: все ПКМ-меню Studio (редактор кода, Проводник, Журнал и История) переведены на единую NanoVG-карточку в цветах активной темы с мягкой тенью, верхним бликом, плавной анимацией, векторными иконками, разделителями секций, красной подсветкой удаления и бейджами горячих клавиш справа.",
+      en: "Major client-side ergonomics upgrade for **ScriptCraft Studio (v1.5.0–1.5.2)** (all preferences are stored locally per client):\n• **Global Studio Scale (`20%–200%`, default `100%`)**: smooth slider plus quick presets (`75% / 100% / 125%`) scaling the entire Studio, code editor, Explorer, GUI/HUD/3D Builder, 3D Animator, Universal Editor, and all modals independently of Minecraft's GUI Scale.\n• **Client Themes & Custom Palette Editor**: 7 built-in client themes (**Midnight**, **Emerald**, **Cyber**, **Crimson**, **Amber**, **Arctic**, **Neon Moss**) plus a **Custom** theme mode with RGB sliders for 6 palette slots (Background, Surface, Panels, Accent, Gold/Selection, Text) applied across every window and editor.\n• **Keyboard UX Typing Sounds**: soft built-in tactile sounds for keys, Space, Enter, and Backspace while typing in Studio; enabled by default and toggleable in Settings.\n• **Script History Diff Viewer & Scrollbars**: vertical and horizontal draggable scrollbars, `+N / -M` summary badge, green (`+`) added / red (`-`) removed line analysis, **`Diff ± / Code`** toggle, and **`vs Prev / vs Current`** comparison modes.\n• **Redesigned Right-Click Context Menus (v1.5.2)**: every RMB menu in Studio (Code Editor, Explorer, Journal, and Script History) uses a unified theme-synced NanoVG glass card with soft drop shadow, specular highlight, smooth open/hover animations, crisp vector icons, section dividers, crimson danger rows, and right-aligned shortcut badges."
     },
     example: {
       ru: `# Все настройки клиентские — откройте Studio (F3 + ~) -> ⚙ Настройки:
@@ -9520,6 +9500,87 @@ on gui drag end "chat_panel":
 # 4. Script History: switch to "Diff +/-" to inspect added (+) and removed (-) lines immediately`
     },
     since: "1.5.0", related: ["studio-v137-nanovg-ux", "studio-libs-and-colors", "studio-live-linter"]
+  },
+  {
+    id: "expr-geo-collider-parent", category: "nbt",
+    name: {
+      ru: "NBT исходного блока в geo_collider и выражения parent block / parent location",
+      en: "Geo Collider ParentBlock NBT & parent block / parent location Expressions"
+    },
+    syntax: [
+      "nbt \"ParentBlock\" of <loop-block | targeted block | clicked block | block at location>",
+      "nbt \"ParentFacing\" of <loop-block | targeted block | clicked block | block at location>",
+      "nbt \"ParentX\" / \"ParentY\" / \"ParentZ\" / \"ParentPos\" of <block>",
+      "parent block of <loop-block | targeted block | clicked block | block at location>",
+      "parent location of <loop-block | targeted block | clicked block | block at location>",
+      "<loop-block | event-block | targeted block>'s parent block | parent location"
+    ],
+    desc: {
+      ru: "Когда многоблочный 3D Geo-блок с `hitbox: auto` создаёт вокруг себя невидимые ячейки хитбокса `scriptcraft:geo_collider`, каждая ячейка сохраняет в своём BlockEntity NBT метаданные главного (исходного) блока:\n• **`ParentBlock`** (`String`) — логический ID главного блока (например `\"furniture:izba_stove\"`).\n• **`ParentFacing`** (`String`) — направление главного блока (`north`, `south`, `east`, `west`…).\n• **`ParentPos`** (`{X, Y, Z}`) и плоские **`ParentX`**, **`ParentY`**, **`ParentZ`** (`Int`) — точные координаты исходного блока.\n• Для уже поставленных ранее коллайдеров теги `ParentBlock` и `ParentFacing` подтягиваются автоматически при первом чтении NBT.\n• Для максимально короткого кода доступны выражения **`parent block of <блок>`** (возвращает ID главного блока для коллайдера или ID самого блока для обычных блоков) и **`parent location of <блок>`** (возвращает локацию исходного блока — можно сразу передавать в `play block animation`, `set block`, `teleport` и др.).",
+      en: "Whenever a multi-block 3D Geo block with `hitbox: auto` generates invisible `scriptcraft:geo_collider` cells around itself, each collider cell stores its source (parent) block metadata in BlockEntity NBT:\n• **`ParentBlock`** (`String`) — logical ID of the parent block (e.g. `\"furniture:izba_stove\"`).\n• **`ParentFacing`** (`String`) — facing direction of the parent block (`north`, `south`, `east`, `west`...).\n• **`ParentPos`** (`{X, Y, Z}`) plus flat **`ParentX`**, **`ParentY`**, **`ParentZ`** (`Int`) — exact world coordinates of the parent block.\n• For legacy colliders placed in older worlds, `ParentBlock` and `ParentFacing` are lazily resolved from the parent block on first read.\n• For concise scripts, use **`parent block of <block>`** (returns the parent block ID for a collider or the block's own ID otherwise) and **`parent location of <block>`** (returns the parent `ScriptLocation`, ready for `play block animation`, `set block`, `teleport`, etc.)."
+    },
+    example: {
+      ru: `# 1. Чтение исходного блока прямо из NBT гео-коллайдера
+command /check_collider:
+	set {_parent} to nbt "ParentBlock" of targeted block
+	set {_face} to nbt "ParentFacing" of targeted block
+	send "&7Исходный блок: &e%{_parent}% &8| &7Направление: &b%{_face}%" to player
+
+# 2. Единая проверка и самого блока, и любых его хитбоксов в радиусе
+command /scan_stoves:
+	loop blocks in radius 3 of player:
+		if parent block of loop-block is "furniture:izba_stove":
+			set {_core} to parent location of loop-block
+			send "&aНайдена печь, центр в: &f%{_core}%" to player
+			stop`,
+      en: `# 1. Read the source block directly from geo_collider NBT
+command /check_collider:
+	set {_parent} to nbt "ParentBlock" of targeted block
+	set {_face} to nbt "ParentFacing" of targeted block
+	send "&7Parent block: &e%{_parent}% &8| &7Facing: &b%{_face}%" to player
+
+# 2. Match both the main block and any of its auto-hitbox colliders uniformly
+command /scan_stoves:
+	loop blocks in radius 3 of player:
+		if parent block of loop-block is "furniture:izba_stove":
+			set {_core} to parent location of loop-block
+			send "&aFound stove, core at: &f%{_core}%" to player
+			stop`
+    },
+    since: "1.5.2", related: ["struct-define-block", "expr-item-nbt", "expr-block-properties"]
+  },
+  {
+    id: "studio-schematics-editor", category: "commands",
+    name: {
+      ru: "Визуальный редактор Схематик в Studio (3D-превью, 3D-камера, создание и вставка .nbt)",
+      en: "Visual Schematics Editor in Studio (3D Preview, 3D Free-Cam, Create & Paste .nbt)"
+    },
+    syntax: [
+      "Studio (F3 + ~) → ❖ Editor → Schematics (Builds)",
+      "save schematic \"<name>\" from <pos1> to <pos2> [origin <min|player|X Y Z>] [in world \"<world>\"]",
+      "paste schematic \"<name>\" at <player|X Y Z> [rotate 0|90|180|270] [mirror none|x|z] [ignore_air] [in world \"<world>\"]"
+    ],
+    desc: {
+      ru: "Раздел **«Схематики (Постройки)»** в **❖ Редакторе Studio** позволяет управлять `.nbt` постройками визуально — без ручного ввода координат и без сторонних модов:\n• **Каталог с сервера**: автоматически загружает список всех файлов из `scriptcraft/schematics/*.nbt` (размеры `W×H×D`, количество непустых блоков, вес в КБ) и объединяет их с командами `save/paste schematic` из открытого скрипта.\n• **Интерактивное 3D-превью**: аппаратный 3D-рендер цветных вокселей с вращением ЛКМ, панорамированием ПКМ, зумом колёсиком и живым отображением выбранных `rotate` (`0/90/180/270°`) и `mirror` (`none/x/z`).\n• **Создание схематики в 3D**: нажмите **«🎥 3D-область»**, чтобы свободной камерой выделить `Pos1` (ЛКМ) и `Pos2` (ПКМ), `Enter/F` — подтвердить (`Esc` — отмена с возвратом в Studio), затем **«💾 Сохранить .nbt»** — постройка мгновенно сохранится на сервер и обновит 3D-превью.\n• **Загрузка и вставка в мир**: нажмите **«🎯 Место в 3D»**, чтобы нацелиться свободной камерой с живым зелёным 3D-контуром габаритов схематики (клавиша **`R`** вращает контур на `90°` прямо в мире!), затем **«⚡ Вставить в мир»** или **«✓ В скрипт»** для вставки готовой команды `paste schematic` / `save schematic` в код.",
+      en: "The **Schematics (Builds)** feature inside **Studio ❖ Editor** lets you browse, preview, capture, and paste `.nbt` structures visually without typing coordinates or installing extra tools:\n• **Live Server Catalog**: automatically lists every `scriptcraft/schematics/*.nbt` file on the server (dimensions `W×H×D`, non-air block count, KB size) alongside `save/paste schematic` lines in the active script.\n• **Interactive 3D Voxel Preview**: hardware depth-tested shaded 3D voxel preview with LMB orbit, RMB pan, scroll zoom, and real-time `rotate` (`0/90/180/270°`) and `mirror` (`none/x/z`) preview.\n• **3D Free-Cam Area Capture**: click **“🎥 3D Area”** to fly freely and pick `Pos1` (LMB) and `Pos2` (RMB), press `Enter/F` to confirm (`Esc` cancels and returns cleanly to Studio), then click **“💾 Save .nbt”** to save immediately and refresh the 3D preview.\n• **3D Placement & Instant Paste**: click **“🎯 3D Spot”** to pick a target position with a live green 3D bounding box of the schematic (press **`R`** to rotate by `90°` in-world!), then click **“⚡ Paste in World”** or **“✓ To Script”** to insert the generated `paste schematic` / `save schematic` line."
+    },
+    example: {
+      ru: `# Пример скрипта, сгенерированного через Studio → ❖ Редактор → Схематики:
+command /spawn_gate:
+	if schematic "castle_gate" exists:
+		paste schematic "castle_gate" at player rotate 90 ignore_air
+		send "&aВорота вставлены!" to player
+	else:
+		send "&cСначала сохраните схематику castle_gate в ❖ Редакторе Studio!" to player`,
+      en: `# Script generated via Studio -> ❖ Editor -> Schematics:
+command /spawn_gate:
+	if schematic "castle_gate" exists:
+		paste schematic "castle_gate" at player rotate 90 ignore_air
+		send "&aGate pasted!" to player
+	else:
+		send "&cSave schematic castle_gate in Studio ❖ Editor first!" to player`
+    },
+    since: "1.5.2", related: ["eff-fill-schematics", "studio-universal-editor", "struct-define-region", "cond-v126-checks"]
   }
   ]
 };

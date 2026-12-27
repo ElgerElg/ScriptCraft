@@ -616,6 +616,9 @@ public final class StudioAutocomplete {
         expr("distance between player and $0", "distance between <A> and <B>", "расстояние в блоках", "distance between player targeted block location");
         expr("block at $0", "block at <локация>", "id блока в точке", "block highest y at location vector");
         expr("camouflage of targeted block", "камуфляж динамического блока (или none)", "camouflage mimic disguise of targeted block at");
+        expr("parent block of loop-block", "ID исходного блока для geo_collider (или самого блока)", "parent block geo_collider auto hitbox ParentBlock of loop-block targeted clicked");
+        expr("parent location of loop-block", "локация исходного блока для geo_collider (или самого блока)", "parent location pos geo_collider auto hitbox ParentPos of loop-block targeted clicked");
+        expr("nbt \"ParentBlock\" of loop-block", "NBT-тег ParentBlock у geo_collider (ID исходного блока)", "nbt ParentBlock ParentFacing ParentX ParentY ParentZ geo_collider loop-block targeted block");
         expr("redstone power of targeted block", "текущий редстоун-сигнал блока (0..15)", "redstone power signal of targeted block at");
         expr("facing of targeted block", "направление блока (north/south/east/west...)", "facing direction of targeted block at");
         expr("roll of targeted block", "крен блока вокруг оси (0..3)", "roll of targeted block at");

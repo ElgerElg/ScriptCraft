@@ -345,6 +345,16 @@ public final class ModNetwork {
                 .decoder(RegionSyncPacket::decode)
                 .consumerMainThread(RegionSyncPacket::handle)
                 .add();
+        CHANNEL.messageBuilder(SchematicStudioPacket.Request.class, id++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(SchematicStudioPacket.Request::encode)
+                .decoder(SchematicStudioPacket.Request::decode)
+                .consumerMainThread(SchematicStudioPacket.Request::handle)
+                .add();
+        CHANNEL.messageBuilder(SchematicStudioPacket.Response.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(SchematicStudioPacket.Response::encode)
+                .decoder(SchematicStudioPacket.Response::decode)
+                .consumerMainThread(SchematicStudioPacket.Response::handle)
+                .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром
         LoginSyncNetwork.register();

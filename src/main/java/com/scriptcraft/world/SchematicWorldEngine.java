@@ -29,10 +29,12 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * Быстрый движок массовых операций над блоками (fill) и схематик (save/paste schematic с поворотом 90/180/270 и зеркалированием).
@@ -66,8 +68,284 @@ public final class SchematicWorldEngine {
         return schematicsDir().resolve(clean + ".nbt");
     }
 
+    public record SchematicSummary(
+            String name, int sizeX, int sizeY, int sizeZ,
+            int nonAirBlocks, long fileSizeBytes, long lastModified
+    ) {
+    }
+
+    /**
+     * Облегчённые данные 3D-превью схематики для рендера в Studio:
+     * каждый воксель упакован как {@code voxelPos[i] = (dx << 20) | (dy << 10) | dz}
+     * (координаты 0..1023, для гигантских построек делятся на {@code stride})
+     * и {@code voxelRgb[i]} — 24-битный RGB (+ бит {@code 0x01000000} для полупрозрачных блоков).
+     */
+    public record SchematicPreview(
+            String name, int sizeX, int sizeY, int sizeZ,
+            int nonAirBlocks, int stride,
+            int[] voxelPos, int[] voxelRgb
+    ) {
+    }
+
     public static boolean schematicExists(String name) {
         return Files.isRegularFile(resolveSchematicPath(name));
+    }
+
+    /** Читает и кэширует GZIP NBT корень схематики с диска. */
+    @Nullable
+    private static CompoundTag loadCachedRoot(Path path) {
+        if (!Files.isRegularFile(path)) return null;
+        try {
+            long mod = Files.getLastModifiedTime(path).toMillis();
+            CachedSchematic cached = CACHE.get(path.toString());
+            if (cached != null && cached.lastModified() == mod) {
+                return cached.root();
+            }
+            CompoundTag root;
+            try (InputStream in = Files.newInputStream(path)) {
+                root = NbtIo.readCompressed(in);
+            }
+            if (CACHE.size() > 32) {
+                CACHE.clear();
+            }
+            CACHE.put(path.toString(), new CachedSchematic(mod, root));
+            return root;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** Возвращает список всех схематик в {@code scriptcraft/schematics/**\/*.nbt}. */
+    public static List<SchematicSummary> listSchematics() {
+        Path base = schematicsDir().toAbsolutePath().normalize();
+        if (!Files.isDirectory(base)) {
+            return List.of();
+        }
+        List<SchematicSummary> out = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(base, 4)) {
+            walk.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".nbt"))
+                    .forEach(p -> {
+                        try {
+                            String rel = base.relativize(p.toAbsolutePath().normalize()).toString().replace('\\', '/');
+                            if (rel.toLowerCase(Locale.ROOT).endsWith(".nbt")) {
+                                rel = rel.substring(0, rel.length() - 4);
+                            }
+                            long sizeBytes = Files.size(p);
+                            long mod = Files.getLastModifiedTime(p).toMillis();
+                            CompoundTag root = loadCachedRoot(p);
+                            int sx = 0, sy = 0, sz = 0, nonAir = 0;
+                            if (root != null) {
+                                sx = root.getInt("SizeX");
+                                sy = root.getInt("SizeY");
+                                sz = root.getInt("SizeZ");
+                                nonAir = countNonAir(root);
+                            }
+                            out.add(new SchematicSummary(rel, sx, sy, sz, nonAir, sizeBytes, mod));
+                        } catch (Exception ignored) {
+                        }
+                    });
+        } catch (IOException ignored) {
+        }
+        out.sort(Comparator.comparing(SchematicSummary::name, String.CASE_INSENSITIVE_ORDER));
+        return out;
+    }
+
+    /** Удаляет файл схематики из {@code scriptcraft/schematics/}. */
+    public static boolean deleteSchematic(String name) {
+        Path base = schematicsDir().toAbsolutePath().normalize();
+        Path target = resolveSchematicPath(name).toAbsolutePath().normalize();
+        if (!target.startsWith(base) || !Files.isRegularFile(target)) {
+            return false;
+        }
+        try {
+            CACHE.remove(target.toString());
+            return Files.deleteIfExists(target);
+        } catch (IOException e) {
+            ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось удалить схематику '{}': {}", name, e.toString());
+            return false;
+        }
+    }
+
+    /** Строит облегчённый 3D-массив поверхностных вокселей для предпросмотра схематики в Studio. */
+    @Nullable
+    public static SchematicPreview buildPreviewData(String name, int maxVoxels) {
+        Path path = resolveSchematicPath(name);
+        CompoundTag root = loadCachedRoot(path);
+        if (root == null) return null;
+
+        int sx = root.getInt("SizeX");
+        int sy = root.getInt("SizeY");
+        int sz = root.getInt("SizeZ");
+        int[] indices = root.getIntArray("Blocks");
+        if (sx <= 0 || sy <= 0 || sz <= 0 || indices.length < sx * sy * sz) {
+            return new SchematicPreview(name, sx, sy, sz, 0, 1, new int[0], new int[0]);
+        }
+
+        ListTag palTag = root.getList("Palette", Tag.TAG_COMPOUND);
+        int palSize = palTag.size();
+        boolean[] isAir = new boolean[palSize];
+        boolean[] isTrans = new boolean[palSize];
+        int[] palRgb = new int[palSize];
+        for (int i = 0; i < palSize; i++) {
+            String blockName = palTag.getCompound(i).getString("Name").toLowerCase(Locale.ROOT);
+            isAir[i] = isAirBlockName(blockName);
+            isTrans[i] = isAir[i] || isTranslucentBlockName(blockName);
+            palRgb[i] = isAir[i] ? 0 : resolvePreviewRgb(blockName, isTrans[i]);
+        }
+
+        int nonAir = 0;
+        for (int idx : indices) {
+            if (idx >= 0 && idx < palSize && !isAir[idx]) {
+                nonAir++;
+            }
+        }
+
+        // Если схематика огромная (>1023 по оси или очень много блоков), выбираем шаг прореживания
+        int maxAxis = Math.max(sx, Math.max(sy, sz));
+        int stride = Math.max(1, (maxAxis + 1022) / 1023);
+        int cap = Math.max(256, Math.min(maxVoxels, 4500));
+
+        // Сначала собираем только видимые (поверхностные) воксели — внутренние закрытые отбрасываем
+        int est = Math.min(nonAir, 16384);
+        int[] tmpPos = new int[Math.max(16, est)];
+        int[] tmpRgb = new int[Math.max(16, est)];
+        int surfCount = 0;
+
+        for (int dy = 0; dy < sy; dy += stride) {
+            for (int dz = 0; dz < sz; dz += stride) {
+                for (int dx = 0; dx < sx; dx += stride) {
+                    int pIdx = indices[(dy * sz + dz) * sx + dx];
+                    if (pIdx < 0 || pIdx >= palSize || isAir[pIdx]) continue;
+                    if (!isTrans[pIdx] && isOccluded(indices, palSize, isTrans, sx, sy, sz, dx, dy, dz)) {
+                        continue;
+                    }
+                    if (surfCount >= tmpPos.length) {
+                        int nextLen = Math.min(nonAir, tmpPos.length * 2);
+                        if (nextLen <= tmpPos.length) nextLen = tmpPos.length + 1024;
+                        tmpPos = java.util.Arrays.copyOf(tmpPos, nextLen);
+                        tmpRgb = java.util.Arrays.copyOf(tmpRgb, nextLen);
+                    }
+                    int gx = Math.min(1023, dx / stride);
+                    int gy = Math.min(1023, dy / stride);
+                    int gz = Math.min(1023, dz / stride);
+                    tmpPos[surfCount] = (gx << 20) | (gy << 10) | gz;
+                    tmpRgb[surfCount] = palRgb[pIdx] | (isTrans[pIdx] ? 0x01000000 : 0);
+                    surfCount++;
+                }
+            }
+        }
+
+        if (surfCount <= cap) {
+            return new SchematicPreview(name, sx, sy, sz, nonAir, stride,
+                    java.util.Arrays.copyOf(tmpPos, surfCount),
+                    java.util.Arrays.copyOf(tmpRgb, surfCount));
+        }
+
+        // Равномерное прореживание поверхностных вокселей до лимита cap
+        int[] outPos = new int[cap];
+        int[] outRgb = new int[cap];
+        double step = (double) surfCount / (double) cap;
+        for (int i = 0; i < cap; i++) {
+            int src = Math.min(surfCount - 1, (int) Math.floor(i * step));
+            outPos[i] = tmpPos[src];
+            outRgb[i] = tmpRgb[src];
+        }
+        return new SchematicPreview(name, sx, sy, sz, nonAir, stride, outPos, outRgb);
+    }
+
+    private static boolean isOccluded(int[] indices, int palSize, boolean[] isTrans,
+                                      int sx, int sy, int sz, int x, int y, int z) {
+        if (x == 0 || x == sx - 1 || y == 0 || y == sy - 1 || z == 0 || z == sz - 1) {
+            return false;
+        }
+        int base = (y * sz + z) * sx + x;
+        int n1 = indices[base - 1];
+        int n2 = indices[base + 1];
+        int n3 = indices[base - sx];
+        int n4 = indices[base + sx];
+        int n5 = indices[base - sx * sz];
+        int n6 = indices[base + sx * sz];
+        return isOpaqueIdx(n1, palSize, isTrans)
+                && isOpaqueIdx(n2, palSize, isTrans)
+                && isOpaqueIdx(n3, palSize, isTrans)
+                && isOpaqueIdx(n4, palSize, isTrans)
+                && isOpaqueIdx(n5, palSize, isTrans)
+                && isOpaqueIdx(n6, palSize, isTrans);
+    }
+
+    private static boolean isOpaqueIdx(int idx, int palSize, boolean[] isTrans) {
+        return idx >= 0 && idx < palSize && !isTrans[idx];
+    }
+
+    private static int countNonAir(CompoundTag root) {
+        int[] indices = root.getIntArray("Blocks");
+        ListTag palTag = root.getList("Palette", Tag.TAG_COMPOUND);
+        int palSize = palTag.size();
+        boolean[] isAir = new boolean[palSize];
+        for (int i = 0; i < palSize; i++) {
+            isAir[i] = isAirBlockName(palTag.getCompound(i).getString("Name").toLowerCase(Locale.ROOT));
+        }
+        int count = 0;
+        for (int idx : indices) {
+            if (idx >= 0 && idx < palSize && !isAir[idx]) count++;
+        }
+        return count;
+    }
+
+    private static boolean isAirBlockName(String name) {
+        return name.isEmpty()
+                || name.equals("minecraft:air")
+                || name.equals("minecraft:cave_air")
+                || name.equals("minecraft:void_air")
+                || name.equals("scriptcraft:geo_collider")
+                || name.equals("scriptcraft:colored_light");
+    }
+
+    private static boolean isTranslucentBlockName(String name) {
+        return name.contains("glass")
+                || name.contains("water")
+                || name.contains("ice")
+                || name.contains("leaves")
+                || name.contains("vine")
+                || name.contains("barrier")
+                || name.contains("fence")
+                || name.contains("bars")
+                || name.contains("torch")
+                || name.contains("lantern");
+    }
+
+    private static int resolvePreviewRgb(String blockName, boolean translucent) {
+        ResourceLocation rl = ResourceLocation.tryParse(blockName);
+        if (rl != null) {
+            Block b = ForgeRegistries.BLOCKS.getValue(rl);
+            if (b != null && b != Blocks.AIR) {
+                int mcCol = b.defaultMapColor().col;
+                if (mcCol != 0) {
+                    return mcCol & 0x00FFFFFF;
+                }
+            }
+        }
+        // Читаемые эвристики цветов для блоков без mapColor (стекло, кастомные блоки и т.д.)
+        if (blockName.contains("glass")) return 0x8ED8F8;
+        if (blockName.contains("water")) return 0x3A7BD5;
+        if (blockName.contains("lava") || blockName.contains("glow") || blockName.contains("lamp") || blockName.contains("lantern")) return 0xF5B942;
+        if (blockName.contains("leaves") || blockName.contains("grass") || blockName.contains("moss")) return 0x4EA352;
+        if (blockName.contains("oak") || blockName.contains("spruce") || blockName.contains("wood") || blockName.contains("plank") || blockName.contains("log")) return 0x9E784B;
+        if (blockName.contains("stone") || blockName.contains("cobble") || blockName.contains("andesite") || blockName.contains("brick")) return 0x8C939E;
+        if (blockName.contains("deepslate") || blockName.contains("blackstone") || blockName.contains("obsidian")) return 0x3D424D;
+        if (blockName.contains("sand") || blockName.contains("quartz") || blockName.contains("snow") || blockName.contains("white")) return 0xDFDCD2;
+        if (blockName.contains("red") || blockName.contains("nether")) return 0xB84A4A;
+        if (blockName.contains("gold") || blockName.contains("yellow")) return 0xE5C158;
+        if (blockName.contains("diamond") || blockName.contains("cyan") || blockName.contains("prismarine")) return 0x4CC9D0;
+        if (blockName.contains("emerald") || blockName.contains("green")) return 0x3EC47C;
+        if (blockName.contains("iron") || blockName.contains("metal")) return 0xC2C7D0;
+        // Детерминированный пастельный цвет по хэшу ID для кастомных блоков
+        int h = blockName.hashCode();
+        int r = 100 + ((h >>> 16) & 0x6F);
+        int g = 100 + ((h >>> 8) & 0x6F);
+        int bl = 100 + (h & 0x6F);
+        return translucent ? 0x99CFE8 : ((r << 16) | (g << 8) | bl);
     }
 
     public static BlockState parseBlockState(ServerLevel level, String rawSpec) {

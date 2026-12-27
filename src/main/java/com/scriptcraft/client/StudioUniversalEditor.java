@@ -3,8 +3,12 @@ package com.scriptcraft.client;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.math.Axis;
 import com.scriptcraft.client.geo.GeoModelData;
 import com.scriptcraft.client.geo.GeoRenderer;
@@ -12,6 +16,8 @@ import com.scriptcraft.client.geo.JsonModel3d;
 import com.scriptcraft.client.geo.PlayerPropLayer;
 import com.scriptcraft.hud.HudOp;
 import com.scriptcraft.lang.Messages;
+import com.scriptcraft.network.ModNetwork;
+import com.scriptcraft.network.SchematicStudioPacket;
 import com.scriptcraft.screen.Anchor;
 import com.scriptcraft.screen.EntityElement;
 import com.scriptcraft.screen.Layout;
@@ -21,10 +27,12 @@ import com.scriptcraft.script.parser.RegionDefinition;
 import com.scriptcraft.script.parser.Tokenizer;
 import com.scriptcraft.script.parser.Tokenizer.Token;
 import com.scriptcraft.script.runtime.PropManager;
+import com.scriptcraft.world.SchematicWorldEngine;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
@@ -46,6 +54,7 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -125,6 +134,7 @@ public final class StudioUniversalEditor {
         NPC("npc", "NPC", FeatureCategory.WORLD, 0xFFFB923C, "NPC", "NPCs", false),
         ATTRIBUTE("attribute", "ATR", FeatureCategory.WORLD, 0xFF2DD4BF, "Атрибуты", "Attributes", false),
         REGION("region", "REG", FeatureCategory.WORLD, 0xFF38BDF8, "Регионы (Зоны)", "Regions (Zones)", false),
+        SCHEMATIC("schematic", "SCH", FeatureCategory.WORLD, 0xFF10B981, "Схематики (Постройки)", "Schematics (Builds)", false),
         ENTITY("entity", "MOB", FeatureCategory.CONTENT, 0xFFF87171, "Мобы / Сущности", "Mobs / Entities", false),
         BLOCK("block", "BLK", FeatureCategory.CONTENT, 0xFF4ADE80, "Блоки", "Blocks", false),
         ITEM("item", "ITM", FeatureCategory.CONTENT, 0xFF2DD4BF, "Предметы", "Items", false),
@@ -212,6 +222,14 @@ public final class StudioUniversalEditor {
                     String wld = props.getOrDefault("world", "overworld");
                     if (wld.contains(":")) wld = wld.substring(wld.indexOf(':') + 1);
                     yield sh + " · p" + props.getOrDefault("priority", "0") + " · " + wld + " · " + ln;
+                }
+                case SCHEMATIC -> {
+                    SchematicWorldEngine.SchematicSummary sum = findServerSchematic(id);
+                    if (sum != null) {
+                        yield sum.sizeX() + "×" + sum.sizeY() + "×" + sum.sizeZ() + " · " + sum.nonAirBlocks() + " blk · "
+                                + (startLine >= 0 ? ln : ".nbt");
+                    }
+                    yield props.getOrDefault("action", "paste") + " · " + ln;
                 }
                 case ENTITY -> props.getOrDefault("ai", "hostile") + " · " + props.getOrDefault("health", "20") + " HP · " + ln;
                 case BLOCK -> props.getOrDefault("shape", "cube") + " · " + props.getOrDefault("render", "solid") + " · " + ln;
@@ -754,6 +772,112 @@ public final class StudioUniversalEditor {
             PropSpec.text("e_lore", "Описание (|)", "Lore (|)", "", "Выбранный дроп", "Selected Drop", "&7Из ящика снабжения")
     );
 
+    private static final List<PropSpec> SCHEMATIC_PROPS = List.of(
+            PropSpec.text("id", "Имя схематики", "Schematic Name", "my_build", "Основное", "General", "castle_gate"),
+            PropSpec.select("action", "Режим кода .sc", "Script Action", new String[]{"paste", "save"}, "paste", "Основное", "General"),
+            PropSpec.text("world", "Мир (world)", "World", "", "Основное", "General", "пусто = текущий / minecraft:overworld"),
+            PropSpec.text("pos1", "Угол 1 (pos1)", "Corner 1 (pos1)", "0 64 0", "Создание (Save .nbt)", "Create (Save .nbt)", "X1 Y1 Z1"),
+            PropSpec.text("pos2", "Угол 2 (pos2)", "Corner 2 (pos2)", "8 72 8", "Создание (Save .nbt)", "Create (Save .nbt)", "X2 Y2 Z2"),
+            PropSpec.text("origin", "Точка опоры (origin)", "Origin Anchor", "min", "Создание (Save .nbt)", "Create (Save .nbt)", "min / player / X Y Z"),
+            PropSpec.text("at", "Точка вставки (at)", "Paste Target (at)", "player", "Загрузка (Paste)", "Load (Paste)", "player / X Y Z"),
+            PropSpec.select("rotate", "Поворот (rotate)", "Rotation", new String[]{"0", "90", "180", "270"}, "0", "Загрузка (Paste)", "Load (Paste)"),
+            PropSpec.select("mirror", "Зеркало (mirror)", "Mirror", new String[]{"none", "x", "z"}, "none", "Загрузка (Paste)", "Load (Paste)"),
+            PropSpec.bool("ignore_air", "Игнорировать воздух", "Ignore Air", "true", "Загрузка (Paste)", "Load (Paste)")
+    );
+
+    // ── Клиентский кэш схематик сервера (v1.5.2) ─────────────────────────────
+    private static List<SchematicWorldEngine.SchematicSummary> serverSchematics = List.of();
+    private static final Map<String, SchematicWorldEngine.SchematicPreview> schematicPreviews = new HashMap<>();
+    private static final Set<String> schematicPreviewPending = new HashSet<>();
+    private static boolean schematicListRequested = false;
+    private static String schematicDeleteArmedName = "";
+    private static long schematicDeleteArmedAt = 0L;
+
+    public static void resetSchematicCache() {
+        serverSchematics = List.of();
+        schematicPreviews.clear();
+        schematicPreviewPending.clear();
+        schematicListRequested = false;
+        schematicDeleteArmedName = "";
+    }
+
+    @Nullable
+    private static SchematicWorldEngine.SchematicSummary findServerSchematic(@Nullable String name) {
+        if (name == null || name.isBlank()) return null;
+        String clean = name.strip();
+        for (SchematicWorldEngine.SchematicSummary s : serverSchematics) {
+            if (s.name().equalsIgnoreCase(clean)) return s;
+        }
+        return null;
+    }
+
+    private static void requestSchematicList(boolean force) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null || mc.getConnection() == null) return;
+        if (!force && schematicListRequested) return;
+        schematicListRequested = true;
+        ModNetwork.sendToServer(SchematicStudioPacket.Request.list());
+    }
+
+    private static void requestSchematicPreview(@Nullable String name, boolean force) {
+        if (name == null || name.isBlank()) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null || mc.getConnection() == null) return;
+        String key = name.strip().toLowerCase(Locale.ROOT);
+        if (!force && (schematicPreviews.containsKey(key) || schematicPreviewPending.contains(key))) return;
+        if (findServerSchematic(name) == null && !force) return;
+        schematicPreviewPending.add(key);
+        ModNetwork.sendToServer(SchematicStudioPacket.Request.preview(name.strip()));
+    }
+
+    public static void onSchematicPacket(SchematicStudioPacket.Response pkt) {
+        if (pkt == null) return;
+        if (pkt.op() == SchematicStudioPacket.OP_LIST
+                || pkt.op() == SchematicStudioPacket.OP_SAVE
+                || pkt.op() == SchematicStudioPacket.OP_DELETE) {
+            serverSchematics = new ArrayList<>(pkt.summaries());
+            schematicListRequested = true;
+            syncedDocSnapshot = "";
+        }
+        if (pkt.preview() != null) {
+            String key = pkt.preview().name().strip().toLowerCase(Locale.ROOT);
+            schematicPreviews.put(key, pkt.preview());
+            schematicPreviewPending.remove(key);
+        } else if (pkt.op() == SchematicStudioPacket.OP_PREVIEW && pkt.status().startsWith("err:not_found:")) {
+            String nm = pkt.status().substring("err:not_found:".length()).strip().toLowerCase(Locale.ROOT);
+            schematicPreviewPending.remove(nm);
+            schematicPreviews.remove(nm);
+        }
+        if (pkt.op() == SchematicStudioPacket.OP_SAVE) {
+            if (pkt.ok()) {
+                String nm = pkt.status().startsWith("ok:save:") ? pkt.status().substring(8) : "";
+                ClientToasts.push(tr("&aСхематика &e" + nm + " &aсохранена в .nbt!",
+                        "&aSchematic &e" + nm + " &asaved to .nbt!"));
+            } else {
+                ClientToasts.push(tr("&cНе удалось сохранить схематику (проверьте pos1/pos2 и права)",
+                        "&cFailed to save schematic (check pos1/pos2 and permissions)"));
+            }
+        } else if (pkt.op() == SchematicStudioPacket.OP_PASTE) {
+            if (pkt.ok()) {
+                String cnt = pkt.status().startsWith("ok:paste:") ? pkt.status().substring(9) : "?";
+                ClientToasts.push(tr("&aСхематика вставлена в мир (&f" + cnt + " &aблоков)!",
+                        "&aSchematic pasted into world (&f" + cnt + " &ablocks)!"));
+            } else {
+                ClientToasts.push(tr("&cНе удалось вставить схематику (файл .nbt не найден)",
+                        "&cFailed to paste schematic (.nbt file not found)"));
+            }
+        } else if (pkt.op() == SchematicStudioPacket.OP_DELETE) {
+            if (pkt.ok()) {
+                String nm = pkt.status().startsWith("ok:delete:") ? pkt.status().substring(10) : "";
+                schematicPreviews.remove(nm.toLowerCase(Locale.ROOT));
+                ClientToasts.push(tr("&eСхематика &f" + nm + " &eудалена с сервера",
+                        "&eSchematic &f" + nm + " &edeleted from server"));
+            } else {
+                ClientToasts.push(tr("&cНе удалось удалить схематику", "&cFailed to delete schematic"));
+            }
+        }
+    }
+
     private StudioUniversalEditor() {
     }
 
@@ -768,7 +892,9 @@ public final class StudioUniversalEditor {
             String s = line.strip();
             if (s.isEmpty() || s.startsWith("#")) continue;
             String lower = s.toLowerCase(Locale.ROOT);
-            if (lower.startsWith("set waypoint ") || lower.startsWith("spawn npc ")) {
+            if (lower.startsWith("set waypoint ") || lower.startsWith("spawn npc ")
+                    || lower.startsWith("save schematic ") || lower.startsWith("paste schematic ")
+                    || lower.startsWith("load schematic ")) {
                 count++;
             } else if (s.endsWith(":") && (lower.startsWith("define block ")
                     || lower.startsWith("define item ")
@@ -1023,6 +1149,21 @@ public final class StudioUniversalEditor {
             defGlob.namespace = detectScriptNamespace(doc.lines);
             features.add(defGlob);
         }
+        // Схематики сервера из scriptcraft/schematics/*.nbt — сразу видны в списке фич для просмотра, загрузки и вставки
+        requestSchematicList(false);
+        Set<String> seenSchematics = new HashSet<>();
+        for (FeatureEntry f : nonUi) {
+            if (f.kind == FeatureKind.SCHEMATIC && f.id != null && !f.id.isBlank()) {
+                seenSchematics.add(f.id.strip().toLowerCase(Locale.ROOT));
+            }
+        }
+        for (SchematicWorldEngine.SchematicSummary sum : serverSchematics) {
+            if (seenSchematics.add(sum.name().toLowerCase(Locale.ROOT))) {
+                FeatureEntry sf = createServerSchematicEntry(sum, doc.usesSpacesIndent());
+                sf.namespace = detectScriptNamespace(doc.lines);
+                features.add(sf);
+            }
+        }
         features.sort(Comparator.comparingInt(a -> a.startLine < 0 ? Integer.MAX_VALUE : a.startLine));
 
         if (!expandedInitialized) {
@@ -1083,6 +1224,10 @@ public final class StudioUniversalEditor {
         FeatureEntry sel = features.get(activeFeatureIdx);
         if (sel.kind.uiBacked && sel.screenIndex >= 0) {
             StudioGuiEditor.selectScreenIndex(sel.screenIndex);
+        }
+        if (sel.kind == FeatureKind.SCHEMATIC) {
+            requestSchematicList(false);
+            requestSchematicPreview(sel.id, false);
         }
     }
 
@@ -1174,6 +1319,13 @@ public final class StudioUniversalEditor {
                 if (pr != null) {
                     pr.namespace = currentNamespace;
                     out.add(pr);
+                }
+            } else if (lower.startsWith("save schematic ") || lower.startsWith("paste schematic ")
+                    || lower.startsWith("load schematic ")) {
+                FeatureEntry sc = parseSchematicLine(raw, i, currentCtx);
+                if (sc != null) {
+                    sc.namespace = currentNamespace;
+                    out.add(sc);
                 }
             }
             i++;
@@ -2128,10 +2280,195 @@ public final class StudioUniversalEditor {
                 fe.props.put("item", "minecraft:diamond_sword");
                 fe.props.put("bone", "body");
             }
+            case SCHEMATIC -> {
+                fe.headerKeyword = "paste schematic";
+                fe.id = "build_" + seqNum;
+                fe.indent = ind; fe.bodyIndent = ind;
+                fe.contextName = "command /schem_" + seqNum;
+                initDefaults(fe);
+                fe.props.put("id", fe.id);
+                fe.props.put("action", "paste");
+                Minecraft mc = Minecraft.getInstance();
+                if (mc != null && mc.player != null) {
+                    int px = mc.player.getBlockX(), py = mc.player.getBlockY(), pz = mc.player.getBlockZ();
+                    fe.props.put("pos1", px + " " + py + " " + pz);
+                    fe.props.put("pos2", (px + 8) + " " + (py + 8) + " " + (pz + 8));
+                    fe.props.put("at", "player");
+                }
+            }
             default -> {
             }
         }
         return fe;
+    }
+
+    private static FeatureEntry createServerSchematicEntry(SchematicWorldEngine.SchematicSummary sum, boolean usesSpaces) {
+        FeatureEntry fe = new FeatureEntry();
+        fe.kind = FeatureKind.SCHEMATIC;
+        fe.headerKeyword = "paste schematic";
+        fe.id = sum.name();
+        fe.startLine = -1;
+        fe.endLine = -1;
+        fe.indent = usesSpaces ? "    " : "\t";
+        fe.bodyIndent = fe.indent;
+        fe.contextName = "server .nbt";
+        initDefaults(fe);
+        fe.props.put("id", sum.name());
+        fe.props.put("action", "paste");
+        fe.props.put("at", "player");
+        fe.props.put("rotate", "0");
+        fe.props.put("mirror", "none");
+        fe.props.put("ignore_air", "true");
+        return fe;
+    }
+
+    @Nullable
+    private static FeatureEntry parseSchematicLine(String raw, int lineIdx, String ctx) {
+        List<Token> toks;
+        try {
+            toks = Tokenizer.tokenize(raw.strip());
+        } catch (Exception e) {
+            return null;
+        }
+        if (toks.size() < 4) return null;
+        String head = toks.get(0).value().toLowerCase(Locale.ROOT);
+        if (!"schematic".equalsIgnoreCase(toks.get(1).value())) return null;
+        boolean isSave = "save".equals(head);
+
+        FeatureEntry fe = new FeatureEntry();
+        fe.kind = FeatureKind.SCHEMATIC;
+        fe.headerKeyword = isSave ? "save schematic" : "paste schematic";
+        fe.startLine = lineIdx;
+        fe.endLine = lineIdx + 1;
+        fe.indent = leadingWhitespace(raw);
+        fe.bodyIndent = fe.indent;
+        fe.contextName = ctx == null ? "" : ctx;
+        initDefaults(fe);
+        fe.props.put("action", isSave ? "save" : "paste");
+        fe.props.put("ignore_air", "false");
+
+        fe.id = unquote(toks.get(2).value());
+        fe.props.put("id", fe.id);
+
+        int idx = 3;
+        if (isSave) {
+            Set<String> stop = Set.of("from", "to", "origin", "anchor", "in", "world");
+            while (idx < toks.size()) {
+                String kw = toks.get(idx).value().toLowerCase(Locale.ROOT);
+                if ("from".equals(kw)) {
+                    int next = collectClauseEnd(toks, idx + 1, stop);
+                    fe.props.put("pos1", joinTokens(toks, idx + 1, next));
+                    idx = next;
+                } else if ("to".equals(kw)) {
+                    int next = collectClauseEnd(toks, idx + 1, stop);
+                    fe.props.put("pos2", joinTokens(toks, idx + 1, next));
+                    idx = next;
+                } else if ("origin".equals(kw) || "anchor".equals(kw)) {
+                    int next = collectClauseEnd(toks, idx + 1, stop);
+                    fe.props.put("origin", joinTokens(toks, idx + 1, next));
+                    idx = next;
+                } else if ("in".equals(kw) && idx + 1 < toks.size()) {
+                    idx++;
+                    if (idx < toks.size() && "world".equalsIgnoreCase(toks.get(idx).value())) idx++;
+                    if (idx < toks.size()) {
+                        fe.props.put("world", unquote(toks.get(idx).value()));
+                        idx++;
+                    }
+                } else if ("world".equals(kw) && idx + 1 < toks.size()) {
+                    fe.props.put("world", unquote(toks.get(idx + 1).value()));
+                    idx += 2;
+                } else {
+                    idx++;
+                }
+            }
+        } else {
+            Set<String> stop = Set.of("at", "rotate", "rotation", "mirror", "ignore_air", "ignore-air", "no_air", "no-air", "in", "world");
+            while (idx < toks.size()) {
+                String kw = toks.get(idx).value().toLowerCase(Locale.ROOT);
+                if ("at".equals(kw)) {
+                    int next = collectClauseEnd(toks, idx + 1, stop);
+                    fe.props.put("at", joinTokens(toks, idx + 1, next));
+                    idx = next;
+                } else if (("rotate".equals(kw) || "rotation".equals(kw)) && idx + 1 < toks.size()) {
+                    fe.props.put("rotate", toks.get(idx + 1).value());
+                    idx += 2;
+                } else if ("mirror".equals(kw) && idx + 1 < toks.size()) {
+                    fe.props.put("mirror", toks.get(idx + 1).value().toLowerCase(Locale.ROOT));
+                    idx += 2;
+                } else if ("ignore_air".equals(kw) || "ignore-air".equals(kw) || "no_air".equals(kw) || "no-air".equals(kw)) {
+                    fe.props.put("ignore_air", "true");
+                    idx++;
+                } else if ("in".equals(kw) && idx + 1 < toks.size()) {
+                    idx++;
+                    if (idx < toks.size() && "world".equalsIgnoreCase(toks.get(idx).value())) idx++;
+                    if (idx < toks.size()) {
+                        fe.props.put("world", unquote(toks.get(idx).value()));
+                        idx++;
+                    }
+                } else if ("world".equals(kw) && idx + 1 < toks.size()) {
+                    fe.props.put("world", unquote(toks.get(idx + 1).value()));
+                    idx += 2;
+                } else {
+                    idx++;
+                }
+            }
+        }
+        return fe;
+    }
+
+    private static int collectClauseEnd(List<Token> toks, int start, Set<String> stopWords) {
+        int i = start;
+        while (i < toks.size()) {
+            String w = toks.get(i).value().toLowerCase(Locale.ROOT);
+            if (stopWords.contains(w)) break;
+            i++;
+        }
+        return i;
+    }
+
+    private static List<String> serializeSchematic(FeatureEntry fe) {
+        String ind = (fe.indent == null || fe.indent.isEmpty()) ? "\t" : fe.indent;
+        String name = trimOrEmpty(fe.props.getOrDefault("id", fe.id));
+        if (name.isEmpty()) name = "my_build";
+        String action = trimOrEmpty(fe.props.getOrDefault("action", "paste")).toLowerCase(Locale.ROOT);
+        String world = trimOrEmpty(fe.props.get("world"));
+        StringBuilder sb = new StringBuilder(ind);
+        if ("save".equals(action)) {
+            String p1 = trimOrEmpty(fe.props.get("pos1"));
+            String p2 = trimOrEmpty(fe.props.get("pos2"));
+            if (p1.isEmpty()) p1 = "0 64 0";
+            if (p2.isEmpty()) p2 = "8 72 8";
+            sb.append("save schematic ").append(quote(name))
+                    .append(" from ").append(p1)
+                    .append(" to ").append(p2);
+            String origin = trimOrEmpty(fe.props.get("origin"));
+            if (!origin.isEmpty() && !"min".equalsIgnoreCase(origin) && !"auto".equalsIgnoreCase(origin)) {
+                sb.append(" origin ").append(origin);
+            }
+            if (!world.isEmpty() && !"current".equalsIgnoreCase(world) && !"any".equalsIgnoreCase(world)) {
+                sb.append(" in world ").append(quote(world));
+            }
+        } else {
+            String at = trimOrEmpty(fe.props.get("at"));
+            if (at.isEmpty()) at = "player";
+            sb.append("paste schematic ").append(quote(name)).append(" at ").append(at);
+            int rot = parseIntSafe(fe.props.get("rotate"), 0);
+            rot = (((rot % 360) + 360) % 360);
+            if (rot != 0) {
+                sb.append(" rotate ").append(rot);
+            }
+            String mir = trimOrEmpty(fe.props.get("mirror")).toLowerCase(Locale.ROOT);
+            if ("x".equals(mir) || "z".equals(mir)) {
+                sb.append(" mirror ").append(mir);
+            }
+            if ("true".equalsIgnoreCase(fe.props.get("ignore_air"))) {
+                sb.append(" ignore_air");
+            }
+            if (!world.isEmpty() && !"current".equalsIgnoreCase(world) && !"any".equalsIgnoreCase(world)) {
+                sb.append(" in world ").append(quote(world));
+            }
+        }
+        return List.of(sb.toString());
     }
 
     public static List<String> serializeFeature(FeatureEntry fe) {
@@ -2140,6 +2477,7 @@ public final class StudioUniversalEditor {
             case WAYPOINT -> List.of(serializeWaypoint(fe));
             case NPC -> List.of(serializeNpc(fe));
             case REGION -> serializeRegion(fe);
+            case SCHEMATIC -> serializeSchematic(fe);
             case RECIPE -> serializeRecipe(fe);
             case LOOT -> serializeLoot(fe);
             case PARTICLE -> serializeParticle(fe);
@@ -2756,8 +3094,11 @@ public final class StudioUniversalEditor {
             String prefix = doc.lines.isEmpty() || doc.lines.get(doc.lines.size() - 1).isBlank() ? "" : "\n\n";
             String blockText;
             int headerOffset = 0;
-            if (cur.kind == FeatureKind.WAYPOINT || cur.kind == FeatureKind.NPC || cur.kind == FeatureKind.PROP) {
-                String pfx = cur.kind == FeatureKind.WAYPOINT ? "/wp_" : (cur.kind == FeatureKind.NPC ? "/npc_" : "/prop_");
+            if (cur.kind == FeatureKind.WAYPOINT || cur.kind == FeatureKind.NPC
+                    || cur.kind == FeatureKind.PROP || cur.kind == FeatureKind.SCHEMATIC) {
+                String pfx = cur.kind == FeatureKind.WAYPOINT ? "/wp_"
+                        : (cur.kind == FeatureKind.NPC ? "/npc_"
+                        : (cur.kind == FeatureKind.SCHEMATIC ? "/schem_" : "/prop_"));
                 String cmdName = pfx + sanitizeCommandSlug(cur.id);
                 blockText = prefix + "command " + cmdName + ":\n" + joined + "\n";
                 headerOffset = 1;
@@ -2921,6 +3262,10 @@ public final class StudioUniversalEditor {
         syncActiveListItemToProps(sel);
         if (sel.kind.uiBacked && sel.screenIndex >= 0) {
             StudioGuiEditor.selectScreenIndex(sel.screenIndex);
+        }
+        if (sel.kind == FeatureKind.SCHEMATIC) {
+            requestSchematicList(false);
+            requestSchematicPreview(sel.id, false);
         }
     }
 
@@ -3229,6 +3574,7 @@ public final class StudioUniversalEditor {
             case NPC -> renderRealNpcPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case ATTRIBUTE -> renderAttributePreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case REGION -> renderRealRegionPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
+            case SCHEMATIC -> renderRealSchematicPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case ENTITY -> renderRealEntityPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case BLOCK -> renderRealBlockPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case ITEM -> renderRealItemPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
@@ -3992,6 +4338,277 @@ public final class StudioUniversalEditor {
                 + " · priority: " + fe.props.getOrDefault("priority", "0")
                 + (trimOrEmpty(fe.props.get("bypass_permission")).isEmpty() ? "" : " · bypass: " + fe.props.get("bypass_permission"));
         g.drawString(font, trimWidth(font, info, w - 12), x + 6, y + h - 13, MUTED, false);
+    }
+
+    /** Визуальный 3D-превью Схематики (боксы/воксели) + кнопки 3D-камеры создания/вставки и действий с сервером! */
+    private static void renderRealSchematicPreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                                   int x, int y, int w, int h, int mx, int my) {
+        String name = trimOrEmpty(fe.props.getOrDefault("id", fe.id));
+        SchematicWorldEngine.SchematicSummary sum = findServerSchematic(name);
+        SchematicWorldEngine.SchematicPreview prev = name.isEmpty() ? null : schematicPreviews.get(name.toLowerCase(Locale.ROOT));
+        if (sum != null && prev == null) {
+            requestSchematicPreview(name, false);
+        }
+
+        // Строка 1: Создание и управление .nbt
+        int bx = x + 6, by = y + 4;
+        String areaLbl = w < 250 ? tr("🎥 Область", "🎥 Area") : tr("🎥 3D-область", "🎥 3D Area");
+        int areaW = Math.min(108, font.width(areaLbl) + 10);
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, areaW, 15, trimWidth(font, areaLbl, areaW - 6), "act:sch_pick_area",
+                tr("Выделить углы постройки Pos1/Pos2 свободной 3D-камерой", "Pick schematic Pos1/Pos2 corners with 3D free-cam"),
+                false, ACCENT) + 3;
+
+        String saveLbl = w < 250 ? tr("💾 Сохранить", "💾 Save") : tr("💾 Сохранить .nbt", "💾 Save .nbt");
+        int saveW = Math.min(116, font.width(saveLbl) + 10);
+        if (bx + saveW <= x + w - 76) {
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, saveW, 15, trimWidth(font, saveLbl, saveW - 6), "act:sch_save_now",
+                    tr("Сохранить область Pos1..Pos2 в scriptcraft/schematics/" + name + ".nbt прямо сейчас",
+                            "Save Pos1..Pos2 area into scriptcraft/schematics/" + name + ".nbt right now"),
+                    true, GREEN) + 3;
+        }
+
+        int rx = x + w - 21;
+        addBtn(g, font, nonUiHits, mx, my, rx, by, 15, 15, "", "pv:reset",
+                tr("Сброс камеры", "Reset camera"), false, 0);
+        StudioIcons.drawRestore(g, rx + 7.5f, by + 7.5f, 9.5f, TEXT);
+        rx -= 17;
+        addBtn(g, font, nonUiHits, mx, my, rx, by, 15, 15, "", "pv:spin",
+                tr("Автовращение", "Auto-spin"), pvAutoSpin, ACCENT);
+        StudioIcons.drawReload(g, rx + 7.5f, by + 7.5f, 9.5f, pvAutoSpin ? GOLD : TEXT);
+        rx -= 17;
+        addBtn(g, font, nonUiHits, mx, my, rx, by, 15, 15, "↻", "act:sch_refresh",
+                tr("Обновить список и 3D-превью с сервера", "Refresh server schematic list & 3D preview"), false, ACCENT);
+        if (sum != null) {
+            rx -= 17;
+            boolean armed = name.equalsIgnoreCase(schematicDeleteArmedName)
+                    && (System.currentTimeMillis() - schematicDeleteArmedAt) < 4000L;
+            addBtn(g, font, nonUiHits, mx, my, rx, by, 15, 15, armed ? "!" : "×", "act:sch_delete",
+                    armed ? tr("Нажмите ещё раз для удаления .nbt с сервера!", "Click again to delete .nbt from server!")
+                            : tr("Удалить файл схематики .nbt с сервера", "Delete schematic .nbt from server"),
+                    armed, RED);
+        }
+
+        // Строка 2: Загрузка / Вставка в мир
+        int bx2 = x + 6, by2 = by + 18;
+        String spotLbl = w < 250 ? tr("🎯 Место", "🎯 Spot") : tr("🎯 Место в 3D", "🎯 3D Spot");
+        int spotW = Math.min(108, font.width(spotLbl) + 10);
+        bx2 = addBtn(g, font, nonUiHits, mx, my, bx2, by2, spotW, 15, trimWidth(font, spotLbl, spotW - 6), "act:sch_pick_paste",
+                tr("Выбрать точку вставки в 3D с живым контуром постройки и поворотом по R",
+                        "Pick paste location in 3D with live bounding-box preview & R rotate"),
+                false, GOLD) + 3;
+
+        String pasteLbl = w < 250 ? tr("⚡ Вставить", "⚡ Paste") : tr("⚡ Вставить в мир", "⚡ Paste in World");
+        int pasteW = Math.min(120, font.width(pasteLbl) + 10);
+        if (bx2 + pasteW <= x + w - 48) {
+            bx2 = addBtn(g, font, nonUiHits, mx, my, bx2, by2, pasteW, 15, trimWidth(font, pasteLbl, pasteW - 6), "act:sch_paste_now",
+                    tr("Мгновенно вставить схематику в мир с текущими rotate/mirror/ignore_air",
+                            "Immediately paste schematic into world with current rotate/mirror/ignore_air"),
+                    sum != null, 0xFF10B981) + 3;
+        }
+        String hereLbl = tr("⊕ Здесь", "⊕ Here");
+        int hereW = font.width(hereLbl) + 8;
+        if (bx2 + hereW <= x + w - 6) {
+            addBtn(g, font, nonUiHits, mx, my, bx2, by2, hereW, 15, hereLbl, "act:sch_here",
+                    tr("Задать точку вставки и Pos1/Pos2 вокруг игрока", "Set paste target & Pos1/Pos2 at player"), false, 0);
+        }
+
+        // 3D Вьюпорт вокселей / каркаса
+        int vpY = by2 + 19;
+        int vpH = Math.max(54, h - (vpY - y) - 24);
+        g.enableScissor(x + 2, vpY, x + w - 2, vpY + vpH);
+        int rotDeg = parseIntSafe(fe.props.get("rotate"), 0);
+        String mirror = trimOrEmpty(fe.props.get("mirror")).toLowerCase(Locale.ROOT);
+        if (prev != null && prev.voxelPos().length > 0) {
+            renderSchematicVoxels3d(g, prev, rotDeg, mirror, x + 2, vpY, w - 4, vpH);
+        } else {
+            renderSchematicPlaceholder3d(g, fe, sum, x + 2, vpY, w - 4, vpH);
+        }
+        g.disableScissor();
+
+        // Оверлей статуса в углу 3D-вьюпорта
+        if (sum != null) {
+            String badge = sum.sizeX() + "×" + sum.sizeY() + "×" + sum.sizeZ() + " · " + sum.nonAirBlocks() + " blk";
+            g.drawString(font, trimWidth(font, badge, w - 16), x + 8, vpY + 4, 0xFF34D399, false);
+            if (prev == null) {
+                String loadTxt = tr("Загрузка 3D-превью...", "Loading 3D preview...");
+                g.drawString(font, loadTxt, x + (w - font.width(loadTxt)) / 2, vpY + vpH / 2 - 4, GOLD, false);
+            }
+        } else {
+            int[] p1 = parseVec3Int(fe.props.get("pos1"), 0, 64, 0);
+            int[] p2 = parseVec3Int(fe.props.get("pos2"), 8, 72, 8);
+            int dx = Math.abs(p2[0] - p1[0]) + 1, dy = Math.abs(p2[1] - p1[1]) + 1, dz = Math.abs(p2[2] - p1[2]) + 1;
+            g.drawString(font, dx + "×" + dy + "×" + dz + " · " + tr("новая", "unsaved"), x + 8, vpY + 4, GOLD, false);
+            String hint = tr("Нажмите «🎥 3D-область» → «💾 Сохранить .nbt»", "Click '🎥 3D Area' → '💾 Save .nbt'");
+            String ht = trimWidth(font, hint, w - 18);
+            g.drawString(font, ht, x + (w - font.width(ht)) / 2, vpY + vpH - 14, MUTED, false);
+        }
+
+        // Нижняя строка метаданных файла .nbt
+        String kb = sum != null ? String.format(Locale.ROOT, "%.1f KB", Math.max(0.1, sum.fileSizeBytes() / 1024.0)) : "—";
+        String stateTxt = sum != null
+                ? tr("✓ .nbt на сервере (", "✓ .nbt on server (") + kb + ")"
+                : tr("○ Файл .nbt ещё не создан", "○ .nbt not saved yet");
+        String rotInfo = " · rot " + (((rotDeg % 360) + 360) % 360) + "°"
+                + (("x".equals(mirror) || "z".equals(mirror)) ? (" · mir:" + mirror) : "");
+        g.drawString(font, trimWidth(font, stateTxt + rotInfo, w - 12), x + 6, y + h - 14, sum != null ? GREEN : MUTED, false);
+    }
+
+    /** Аппаратный OpenGL 3D-рендер цветных вокселей схематики с живым поворотом и зеркалированием. */
+    private static void renderSchematicVoxels3d(GuiGraphics g, SchematicWorldEngine.SchematicPreview prev,
+                                                int rotDeg, String mirror, int x, int y, int w, int h) {
+        int sx = Math.max(1, prev.sizeX());
+        int sy = Math.max(1, prev.sizeY());
+        int sz = Math.max(1, prev.sizeZ());
+        float maxD = Math.max(sx, Math.max(sy, sz));
+        float normScale = 1.75f / maxD;
+        float baseScale = Math.min(w, h) * 0.36f * pvZoom;
+        float cx = x + w * 0.5f + pvPanX;
+        float cy = y + h * 0.54f + pvPanY;
+        int normRot = ((((rotDeg % 360) + 360) % 360) / 90) * 90;
+        boolean mirX = "x".equals(mirror) || "left_right".equals(mirror);
+        boolean mirZ = "z".equals(mirror) || "front_back".equals(mirror);
+
+        PoseStack pose = g.pose();
+        pose.pushPose();
+        try {
+            pose.translate(cx, cy, 240.0f);
+            pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
+            pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
+            pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
+
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthMask(true);
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.disableCull();
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+
+            // Тонкая сетка основания и зелёная рамка габаритов
+            float hx = (sx * 0.5f) * normScale;
+            float hy = (sy * 0.5f) * normScale;
+            float hz = (sz * 0.5f) * normScale;
+
+            // Поворот/зеркало самой схематики (живой предпросмотр rotate & mirror!)
+            pose.pushPose();
+            if (normRot != 0) pose.mulPose(Axis.YP.rotationDegrees(-normRot));
+            if (mirX) pose.scale(1f, 1f, -1f);
+            if (mirZ) pose.scale(-1f, 1f, 1f);
+
+            Matrix4f mat = pose.last().pose();
+            Tesselator tess = Tesselator.getInstance();
+            BufferBuilder buf = tess.getBuilder();
+            buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+
+            int[] vPos = prev.voxelPos();
+            int[] vRgb = prev.voxelRgb();
+            float stride = Math.max(1, prev.stride());
+            float cell = stride * normScale;
+            float offX = -hx;
+            float offY = -hy;
+            float offZ = -hz;
+
+            for (int i = 0; i < vPos.length; i++) {
+                int p = vPos[i];
+                int gx = (p >>> 20) & 0x3FF;
+                int gy = (p >>> 10) & 0x3FF;
+                int gz = p & 0x3FF;
+                int rgbRaw = vRgb[i];
+                boolean trans = (rgbRaw & 0x01000000) != 0;
+                float r = ((rgbRaw >> 16) & 0xFF) / 255f;
+                float gr = ((rgbRaw >> 8) & 0xFF) / 255f;
+                float b = (rgbRaw & 0xFF) / 255f;
+                float a = trans ? 0.58f : 1.0f;
+
+                float x0 = offX + gx * cell;
+                float y0 = offY + gy * cell;
+                float z0 = offZ + gz * cell;
+                float x1 = x0 + cell;
+                float y1 = y0 + cell;
+                float z1 = z0 + cell;
+
+                // +Y (верх, самый светлый)
+                emitVoxelQuad(buf, mat, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, r, gr, b, a);
+                // -Y (низ, тёмный)
+                emitVoxelQuad(buf, mat, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, r * 0.50f, gr * 0.50f, b * 0.50f, a);
+                // +Z / -Z (перед/зад)
+                emitVoxelQuad(buf, mat, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, r * 0.84f, gr * 0.84f, b * 0.84f, a);
+                emitVoxelQuad(buf, mat, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0, r * 0.78f, gr * 0.78f, b * 0.78f, a);
+                // +X / -X (бока)
+                emitVoxelQuad(buf, mat, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1, r * 0.68f, gr * 0.68f, b * 0.68f, a);
+                emitVoxelQuad(buf, mat, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, r * 0.64f, gr * 0.64f, b * 0.64f, a);
+            }
+            tess.end();
+
+            VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
+            LevelRenderer.renderLineBox(pose, lines, -hx, -hy, -hz, hx, hy, hz, 0.06f, 0.73f, 0.51f, 0.65f);
+            pose.popPose();
+            g.flush();
+        } catch (Throwable ignored) {
+        } finally {
+            pose.popPose();
+            RenderSystem.enableCull();
+            RenderSystem.disableDepthTest();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+        }
+    }
+
+    private static void emitVoxelQuad(BufferBuilder buf, Matrix4f m,
+                                      float x1, float y1, float z1, float x2, float y2, float z2,
+                                      float x3, float y3, float z3, float x4, float y4, float z4,
+                                      float r, float g, float b, float a) {
+        buf.vertex(m, x1, y1, z1).color(r, g, b, a).endVertex();
+        buf.vertex(m, x2, y2, z2).color(r, g, b, a).endVertex();
+        buf.vertex(m, x3, y3, z3).color(r, g, b, a).endVertex();
+        buf.vertex(m, x4, y4, z4).color(r, g, b, a).endVertex();
+    }
+
+    private static void renderSchematicPlaceholder3d(GuiGraphics g, FeatureEntry fe,
+                                                     @Nullable SchematicWorldEngine.SchematicSummary sum,
+                                                     int x, int y, int w, int h) {
+        float baseScale = Math.min(w, h) * 0.28f * pvZoom;
+        float cx = x + w * 0.5f + pvPanX;
+        float cy = y + h * 0.52f + pvPanY;
+        float dx, dy, dz;
+        if (sum != null && sum.sizeX() > 0) {
+            dx = sum.sizeX(); dy = sum.sizeY(); dz = sum.sizeZ();
+        } else {
+            int[] p1 = parseVec3Int(fe.props.get("pos1"), 0, 64, 0);
+            int[] p2 = parseVec3Int(fe.props.get("pos2"), 8, 72, 8);
+            dx = Math.max(1f, Math.abs(p2[0] - p1[0]) + 1f);
+            dy = Math.max(1f, Math.abs(p2[1] - p1[1]) + 1f);
+            dz = Math.max(1f, Math.abs(p2[2] - p1[2]) + 1f);
+        }
+        float maxD = Math.max(dx, Math.max(dy, dz));
+        float hx = (dx / maxD) * 0.92f;
+        float hy = (dy / maxD) * 0.92f;
+        float hz = (dz / maxD) * 0.92f;
+
+        PoseStack pose = g.pose();
+        pose.pushPose();
+        try {
+            pose.translate(cx, cy, 200.0f);
+            pose.mulPoseMatrix(new Matrix4f().scaling(baseScale, -baseScale, baseScale));
+            pose.mulPose(Axis.XP.rotationDegrees(pvPitch));
+            pose.mulPose(Axis.YP.rotationDegrees(pvYaw));
+            RenderSystem.enableDepthTest();
+            VertexConsumer lines = g.bufferSource().getBuffer(RenderType.lines());
+            Matrix4f mat = pose.last().pose();
+            org.joml.Matrix3f norm = pose.last().normal();
+            for (int i = -2; i <= 2; i++) {
+                float p = i * 0.6f;
+                drawPreviewLine(lines, mat, norm, -1.2f, -hy, p, 1.2f, -hy, p, 0.20f, 0.35f, 0.35f, 0.45f);
+                drawPreviewLine(lines, mat, norm, p, -hy, -1.2f, p, -hy, 1.2f, 0.20f, 0.35f, 0.35f, 0.45f);
+            }
+            LevelRenderer.renderLineBox(pose, lines, -hx, -hy, -hz, hx, hy, hz, 0.06f, 0.73f, 0.51f, 0.95f);
+            g.flush();
+        } catch (Throwable ignored) {
+        } finally {
+            pose.popPose();
+            RenderSystem.disableDepthTest();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+        }
     }
 
     private static void renderRegionWireframe3d(GuiGraphics g, String shape, FeatureEntry fe, int argb,
@@ -5074,6 +5691,7 @@ public final class StudioUniversalEditor {
             case NPC -> "named";
             case ATTRIBUTE -> "default";
             case REGION -> "greeting";
+            case SCHEMATIC -> "id";
             case LOOT -> "e_name";
             case PARTICLE -> "sprite";
             case PROP -> "item";
@@ -5432,6 +6050,21 @@ public final class StudioUniversalEditor {
                 acSelectedIdx = 0;
                 return;
             }
+        }
+
+        // 1c. Список существующих схематик на сервере для поля имени
+        if (fe.kind == FeatureKind.SCHEMATIC && "id".equals(key)) {
+            for (SchematicWorldEngine.SchematicSummary s : serverSchematics) {
+                if (q.isEmpty() || s.name().toLowerCase(Locale.ROOT).contains(q)) {
+                    out.add(new ClientResourceCatalog.Entry(s.name(),
+                            s.sizeX() + "×" + s.sizeY() + "×" + s.sizeZ(),
+                            ClientResourceCatalog.Kind.MODEL_FILE));
+                    if (out.size() >= 10) break;
+                }
+            }
+            acItems = out;
+            acSelectedIdx = 0;
+            return;
         }
 
         // 1b. Кости и карта риггинга .geo.json в редакторе 3D Prop Gizmo
@@ -5979,6 +6612,95 @@ public final class StudioUniversalEditor {
                     }
                     return true;
                 }
+                case "act:sch_pick_area" -> {
+                    if (cur != null && cur.kind == FeatureKind.SCHEMATIC) {
+                        launchSchematicAreaCam(doc, cur);
+                    }
+                    return true;
+                }
+                case "act:sch_pick_paste" -> {
+                    if (cur != null && cur.kind == FeatureKind.SCHEMATIC) {
+                        launchSchematicPasteCam(doc, cur);
+                    }
+                    return true;
+                }
+                case "act:sch_save_now" -> {
+                    if (cur != null && cur.kind == FeatureKind.SCHEMATIC) {
+                        commitFocusedProp();
+                        String nm = trimOrEmpty(cur.props.getOrDefault("id", cur.id));
+                        if (nm.isEmpty()) {
+                            ClientToasts.push(tr("&cУкажите имя схематики!", "&cEnter a schematic name first!"));
+                            return true;
+                        }
+                        int[] p1 = parseVec3Int(cur.props.get("pos1"), 0, 64, 0);
+                        int[] p2 = parseVec3Int(cur.props.get("pos2"), 8, 72, 8);
+                        String world = trimOrEmpty(cur.props.get("world"));
+                        String origin = trimOrEmpty(cur.props.getOrDefault("origin", "min"));
+                        ModNetwork.sendToServer(SchematicStudioPacket.Request.save(
+                                nm, world, p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], origin));
+                    }
+                    return true;
+                }
+                case "act:sch_paste_now" -> {
+                    if (cur != null && cur.kind == FeatureKind.SCHEMATIC) {
+                        commitFocusedProp();
+                        String nm = trimOrEmpty(cur.props.getOrDefault("id", cur.id));
+                        if (nm.isEmpty()) {
+                            ClientToasts.push(tr("&cУкажите имя схематики!", "&cEnter a schematic name first!"));
+                            return true;
+                        }
+                        String at = trimOrEmpty(cur.props.getOrDefault("at", "player"));
+                        boolean usePlayer = at.isEmpty() || "player".equalsIgnoreCase(at)
+                                || at.toLowerCase(Locale.ROOT).contains("player");
+                        int[] tp = usePlayer ? new int[]{0, 0, 0} : parseVec3Int(at, 0, 64, 0);
+                        int rot = parseIntSafe(cur.props.get("rotate"), 0);
+                        String mir = trimOrEmpty(cur.props.getOrDefault("mirror", "none"));
+                        boolean ignAir = "true".equalsIgnoreCase(cur.props.get("ignore_air"));
+                        String world = trimOrEmpty(cur.props.get("world"));
+                        ModNetwork.sendToServer(SchematicStudioPacket.Request.paste(
+                                nm, world, tp[0], tp[1], tp[2], usePlayer, rot, mir, ignAir));
+                    }
+                    return true;
+                }
+                case "act:sch_here" -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    if (cur != null && cur.kind == FeatureKind.SCHEMATIC && mc != null && mc.player != null) {
+                        pushNonUiUndo(cur);
+                        int px = mc.player.getBlockX(), py = mc.player.getBlockY(), pz = mc.player.getBlockZ();
+                        cur.props.put("at", px + " " + py + " " + pz);
+                        cur.props.put("pos1", (px - 4) + " " + py + " " + (pz - 4));
+                        cur.props.put("pos2", (px + 4) + " " + (py + 8) + " " + (pz + 4));
+                        nonUiDirty = true;
+                        ClientToasts.push(tr("&aКоординаты схематики заданы у вашей позиции",
+                                "&aSchematic coordinates set to your position"));
+                    }
+                    return true;
+                }
+                case "act:sch_refresh" -> {
+                    schematicPreviews.clear();
+                    schematicPreviewPending.clear();
+                    requestSchematicList(true);
+                    if (cur != null && cur.kind == FeatureKind.SCHEMATIC) {
+                        requestSchematicPreview(cur.props.getOrDefault("id", cur.id), true);
+                    }
+                    return true;
+                }
+                case "act:sch_delete" -> {
+                    if (cur != null && cur.kind == FeatureKind.SCHEMATIC) {
+                        String nm = trimOrEmpty(cur.props.getOrDefault("id", cur.id));
+                        long now = System.currentTimeMillis();
+                        if (nm.equalsIgnoreCase(schematicDeleteArmedName) && (now - schematicDeleteArmedAt) < 4000L) {
+                            schematicDeleteArmedName = "";
+                            ModNetwork.sendToServer(SchematicStudioPacket.Request.delete(nm));
+                        } else {
+                            schematicDeleteArmedName = nm;
+                            schematicDeleteArmedAt = now;
+                            ClientToasts.push(tr("&eНажмите [!] ещё раз, чтобы удалить &f" + nm + ".nbt &eс сервера",
+                                    "&eClick [!] again to delete &f" + nm + ".nbt &efrom server"));
+                        }
+                    }
+                    return true;
+                }
                 case "rcp:clear_all" -> {
                     if (cur != null && cur.kind == FeatureKind.RECIPE) {
                         pushNonUiUndo(cur);
@@ -6431,7 +7153,7 @@ public final class StudioUniversalEditor {
 
     private static boolean is3dOrbitKind(@Nullable FeatureKind kind) {
         return kind == FeatureKind.NPC || kind == FeatureKind.ENTITY || kind == FeatureKind.BLOCK
-                || kind == FeatureKind.ITEM || kind == FeatureKind.REGION
+                || kind == FeatureKind.ITEM || kind == FeatureKind.REGION || kind == FeatureKind.SCHEMATIC
                 || kind == FeatureKind.PARTICLE || kind == FeatureKind.PROP;
     }
 
@@ -6974,6 +7696,54 @@ public final class StudioUniversalEditor {
         });
     }
 
+    private static void launchSchematicAreaCam(ScriptDocument doc, FeatureEntry fe) {
+        commitFocusedProp();
+        StudioSession.guiEditorMode = true;
+        int[] p1 = trimOrEmpty(fe.props.get("pos1")).isEmpty() ? null : parseVec3Int(fe.props.get("pos1"), 0, 64, 0);
+        int[] p2 = trimOrEmpty(fe.props.get("pos2")).isEmpty() ? null : parseVec3Int(fe.props.get("pos2"), 8, 72, 8);
+        String nm = trimOrEmpty(fe.props.getOrDefault("id", fe.id));
+        final FeatureEntry targetFe = fe;
+        ClientRegionCamera.startSchematicAreaPicker(nm, p1, p2, res -> {
+            StudioSession.guiEditorMode = true;
+            if (res == null) return;
+            pushNonUiUndo(targetFe);
+            targetFe.props.put("world", res.world());
+            targetFe.props.put("pos1", res.x1() + " " + res.y1() + " " + res.z1());
+            targetFe.props.put("pos2", res.x2() + " " + res.y2() + " " + res.z2());
+            targetFe.props.put("action", "save");
+            nonUiDirty = true;
+            ClientToasts.push(tr("&aОбласть схематики выбрана! Нажмите «💾 Сохранить .nbt»",
+                    "&aSchematic area selected! Click '💾 Save .nbt'"));
+        });
+    }
+
+    private static void launchSchematicPasteCam(ScriptDocument doc, FeatureEntry fe) {
+        commitFocusedProp();
+        StudioSession.guiEditorMode = true;
+        String nm = trimOrEmpty(fe.props.getOrDefault("id", fe.id));
+        SchematicWorldEngine.SchematicSummary sum = findServerSchematic(nm);
+        int sx = sum != null ? Math.max(1, sum.sizeX()) : 5;
+        int sy = sum != null ? Math.max(1, sum.sizeY()) : 5;
+        int sz = sum != null ? Math.max(1, sum.sizeZ()) : 5;
+        String atStr = trimOrEmpty(fe.props.get("at"));
+        int[] initPos = (atStr.isEmpty() || atStr.toLowerCase(Locale.ROOT).contains("player"))
+                ? null : parseVec3Int(atStr, 0, 64, 0);
+        int rot = parseIntSafe(fe.props.get("rotate"), 0);
+        final FeatureEntry targetFe = fe;
+        ClientRegionCamera.startSchematicPastePicker(nm, sx, sy, sz, initPos, rot, res -> {
+            StudioSession.guiEditorMode = true;
+            if (res == null) return;
+            pushNonUiUndo(targetFe);
+            targetFe.props.put("world", res.world());
+            targetFe.props.put("at", res.x1() + " " + res.y1() + " " + res.z1());
+            targetFe.props.put("rotate", String.valueOf(res.minY()));
+            targetFe.props.put("action", "paste");
+            nonUiDirty = true;
+            ClientToasts.push(tr("&aТочка вставки выбрана: &f" + res.x1() + " " + res.y1() + " " + res.z1() + " &7(rot " + res.minY() + "°)",
+                    "&aPaste target set: &f" + res.x1() + " " + res.y1() + " " + res.z1() + " &7(rot " + res.minY() + "°)"));
+        });
+    }
+
     private static void applyAutocompleteChoice(@Nullable FeatureEntry cur, String chosen) {
         if (cur == null || focusedPropKey == null) return;
         if (!propUndoPushed) {
@@ -6983,7 +7753,10 @@ public final class StudioUniversalEditor {
         propField.setValue(chosen);
         cur.props.put(focusedPropKey, chosen);
         syncPropWriteToListItem(cur, focusedPropKey, chosen);
-        if ("id".equals(focusedPropKey)) cur.id = chosen.trim();
+        if ("id".equals(focusedPropKey)) {
+            cur.id = chosen.trim();
+            if (cur.kind == FeatureKind.SCHEMATIC) requestSchematicPreview(cur.id, false);
+        }
         if ("model".equals(focusedPropKey) || "texture".equals(focusedPropKey)) JsonModel3d.invalidateNegativeCache();
         nonUiDirty = true;
         acItems = List.of();
@@ -7129,6 +7902,7 @@ public final class StudioUniversalEditor {
             case NPC -> NPC_PROPS;
             case ATTRIBUTE -> ATTRIBUTE_PROPS;
             case REGION -> REGION_PROPS;
+            case SCHEMATIC -> SCHEMATIC_PROPS;
             case ENTITY -> ENTITY_PROPS;
             case BLOCK -> BLOCK_PROPS;
             case ITEM -> ITEM_PROPS;

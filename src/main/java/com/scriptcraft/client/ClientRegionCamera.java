@@ -13,6 +13,7 @@ import com.scriptcraft.script.parser.RegionDefinition;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderType;
@@ -35,8 +36,10 @@ import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.MovementInputUpdateEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
+import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.jetbrains.annotations.Nullable;
@@ -105,8 +108,17 @@ public final class ClientRegionCamera {
     private static boolean showWorldBoundaries = false;
     private static String focusRegionId = "";
 
+    public enum PickerMode {
+        REGION,
+        SCHEMATIC_AREA,
+        SCHEMATIC_PASTE
+    }
+
     // ── Состояние свободной 3D-камеры выделения ──────────────────────────────
     private static boolean active = false;
+    private static PickerMode pickerMode = PickerMode.REGION;
+    private static int ghostSizeX = 1, ghostSizeY = 1, ghostSizeZ = 1;
+    private static int ghostRotDeg = 0;
     private static FreeCamEntity camEntity = null;
     private static double camX, camY, camZ;
     private static float camYaw, camPitch;
@@ -148,11 +160,44 @@ public final class ClientRegionCamera {
                                    @Nullable int[] initPos1, @Nullable int[] initPos2,
                                    double initRadius, int initMinY, int initMaxY,
                                    PickCallback cb) {
+        startInternal(PickerMode.REGION, id, initialShape, colorArgb, initPos1, initPos2,
+                initRadius, initMinY, initMaxY, 1, 1, 1, 0, cb);
+    }
+
+    /** Запускает 3D-камеру выделения кубоида (Pos1/Pos2) для сохранения схематики. */
+    public static void startSchematicAreaPicker(String name, @Nullable int[] initPos1, @Nullable int[] initPos2,
+                                                PickCallback cb) {
+        startInternal(PickerMode.SCHEMATIC_AREA, name == null || name.isBlank() ? "build" : name,
+                RegionDefinition.CUBOID, 0xFF10B981, initPos1, initPos2, 10.0, 60, 80, 1, 1, 1, 0, cb);
+    }
+
+    /** Запускает 3D-камеру выбора места вставки схематики с живым 3D-контуром её габаритов и поворотом по R. */
+    public static void startSchematicPastePicker(String name, int sizeX, int sizeY, int sizeZ,
+                                                 @Nullable int[] initPos, int initRotDeg,
+                                                 PickCallback cb) {
+        int normRot = ((initRotDeg % 360) + 360) % 360;
+        normRot = (normRot / 90) * 90;
+        startInternal(PickerMode.SCHEMATIC_PASTE, name == null || name.isBlank() ? "build" : name,
+                RegionDefinition.CUBOID, 0xFF10B981, initPos, null, 10.0, 60, 80,
+                Math.max(1, sizeX), Math.max(1, sizeY), Math.max(1, sizeZ), normRot, cb);
+    }
+
+    private static void startInternal(PickerMode mode, String id, String initialShape, int colorArgb,
+                                      @Nullable int[] initPos1, @Nullable int[] initPos2,
+                                      double initRadius, int initMinY, int initMaxY,
+                                      int gsx, int gsy, int gsz, int gRot,
+                                      PickCallback cb) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null || mc.level == null) return;
 
+        pickerMode = mode;
+        ghostSizeX = Math.max(1, gsx);
+        ghostSizeY = Math.max(1, gsy);
+        ghostSizeZ = Math.max(1, gsz);
+        ghostRotDeg = gRot;
+
         regionId = id == null || id.isBlank() ? "region" : id;
-        shape = RegionDefinition.normalizeShape(initialShape);
+        shape = mode == PickerMode.REGION ? RegionDefinition.normalizeShape(initialShape) : RegionDefinition.CUBOID;
         regionColor = colorArgb != 0 ? colorArgb : 0xFF38BDF8;
         callback = cb;
 
@@ -160,7 +205,7 @@ public final class ClientRegionCamera {
         if (hasPos1) {
             p1x = initPos1[0]; p1y = initPos1[1]; p1z = initPos1[2];
         }
-        hasPos2 = initPos2 != null && initPos2.length == 3;
+        hasPos2 = mode != PickerMode.SCHEMATIC_PASTE && initPos2 != null && initPos2.length == 3;
         if (hasPos2) {
             p2x = initPos2[0]; p2y = initPos2[1]; p2z = initPos2[2];
         }
@@ -185,26 +230,45 @@ public final class ClientRegionCamera {
         active = true;
         mc.setScreen(null);
         mc.setCameraEntity(camEntity);
-        ClientToasts.push(tr("&b3D-камера региона активна! &7WASD+Space/Shift — полёт, ЛКМ/ПКМ — точки, Enter — применить",
-                "&bRegion Free-Cam active! &7WASD+Space/Shift fly, LMB/RMB pick points, Enter confirm"));
+        if (mode == PickerMode.SCHEMATIC_AREA) {
+            ClientToasts.push(tr("&a3D-камера схематики! &7ЛКМ/ПКМ — углы постройки, Enter/F — подтвердить, Esc — отмена",
+                    "&aSchematic Free-Cam! &7LMB/RMB pick corners, Enter/F confirm, Esc cancel"));
+        } else if (mode == PickerMode.SCHEMATIC_PASTE) {
+            ClientToasts.push(tr("&aВыбор места вставки! &7ЛКМ — точка, R — поворот 90°, Enter/F — подтвердить, Esc — отмена",
+                    "&aSchematic Placement! &7LMB pick spot, R rotate 90°, Enter/F confirm, Esc cancel"));
+        } else {
+            ClientToasts.push(tr("&b3D-камера региона активна! &7WASD+Space/Shift — полёт, ЛКМ/ПКМ — точки, Enter — применить, Esc — отмена",
+                    "&bRegion Free-Cam active! &7WASD+Space/Shift fly, LMB/RMB pick points, Enter confirm, Esc cancel"));
+        }
     }
 
     public static void finish(boolean confirm) {
         if (!active) return;
         Minecraft mc = Minecraft.getInstance();
         PickResult result = null;
-        if (confirm && hasPos1 && mc != null && mc.level != null) {
+        if (confirm && mc != null && mc.level != null) {
             String dim = mc.level.dimension().location().toString();
-            int ax2 = hasPos2 ? p2x : p1x;
-            int ay2 = hasPos2 ? p2y : p1y + 4;
-            int az2 = hasPos2 ? p2z : p1z;
-            int mnX = Math.min(p1x, ax2), mxX = Math.max(p1x, ax2);
-            int mnY = Math.min(p1y, ay2), mxY = Math.max(p1y, ay2);
-            int mnZ = Math.min(p1z, az2), mxZ = Math.max(p1z, az2);
-            result = new PickResult(dim, shape, mnX, mnY, mnZ, mxX, mxY, mxZ,
-                    p1x + 0.5, p1y + 0.5, p1z + 0.5,
-                    Math.round(sphereRadius * 10.0) / 10.0,
-                    Math.min(cylMinY, cylMaxY), Math.max(cylMinY, cylMaxY));
+            if (pickerMode == PickerMode.SCHEMATIC_PASTE) {
+                BlockPos target = hasPos1 ? new BlockPos(p1x, p1y, p1z) : (aimPos != null ? aimPos : mc.player != null ? mc.player.blockPosition() : BlockPos.ZERO);
+                result = new PickResult(dim, RegionDefinition.CUBOID,
+                        target.getX(), target.getY(), target.getZ(),
+                        target.getX(), target.getY(), target.getZ(),
+                        target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5,
+                        0.0, ghostRotDeg, ghostRotDeg);
+            } else if (hasPos1) {
+                int ax2 = hasPos2 ? p2x : p1x;
+                int ay2 = hasPos2 ? p2y : p1y + 4;
+                int az2 = hasPos2 ? p2z : p1z;
+                int mnX = Math.min(p1x, ax2), mxX = Math.max(p1x, ax2);
+                int mnY = Math.min(p1y, ay2), mxY = Math.max(p1y, ay2);
+                int mnZ = Math.min(p1z, az2), mxZ = Math.max(p1z, az2);
+                result = new PickResult(dim, shape, mnX, mnY, mnZ, mxX, mxY, mxZ,
+                        p1x + 0.5, p1y + 0.5, p1z + 0.5,
+                        Math.round(sphereRadius * 10.0) / 10.0,
+                        Math.min(cylMinY, cylMaxY), Math.max(cylMinY, cylMaxY));
+            }
+        } else if (!confirm) {
+            ClientToasts.push(tr("&7Выделение в 3D-камере отменено", "&73D camera selection cancelled"));
         }
         stopCameraInternal();
         PickCallback cb = callback;
@@ -212,7 +276,7 @@ public final class ClientRegionCamera {
         if (cb != null) {
             cb.onComplete(result);
         }
-        // Автоматически возвращаем игрока обратно в Studio прямо на редактор региона!
+        // Автоматически возвращаем игрока обратно в Studio прямо на открытый редактор!
         if (mc != null) {
             mc.setScreen(new StudioScreen());
         }
@@ -277,6 +341,7 @@ public final class ClientRegionCamera {
         callback = null;
         serverRegions = List.of();
         showWorldBoundaries = false;
+        StudioUniversalEditor.resetSchematicCache();
     }
 
     @SubscribeEvent
@@ -367,6 +432,20 @@ public final class ClientRegionCamera {
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onScreenOpening(ScreenEvent.Opening event) {
+        if (!active) return;
+        // В Minecraft 1.20.1 нажатие ESC открывает PauseScreen ДО Forge InputEvent.Key.
+        // Перехватываем открытие ванильного меню паузы и отменяем выделение с возвратом в Studio!
+        if (event.getNewScreen() instanceof PauseScreen) {
+            event.setCanceled(true);
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null) {
+                mc.tell(() -> finish(false));
+            }
+        }
+    }
+
     @SubscribeEvent
     public static void onInteraction(InputEvent.InteractionKeyMappingTriggered event) {
         if (!active) return;
@@ -375,6 +454,15 @@ public final class ClientRegionCamera {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.screen != null) return;
         BlockPos hit = raycastTarget(mc);
+        if (pickerMode == PickerMode.SCHEMATIC_PASTE) {
+            if (event.isAttack() || event.isUseItem()) {
+                hasPos1 = true;
+                p1x = hit.getX(); p1y = hit.getY(); p1z = hit.getZ();
+                ClientToasts.push(tr("&aТочка вставки: &f" + p1x + " " + p1y + " " + p1z + " &7(Enter/F — подтвердить)",
+                        "&aPaste target: &f" + p1x + " " + p1y + " " + p1z + " &7(Enter/F to confirm)"));
+            }
+            return;
+        }
         if (event.isAttack()) {
             // ЛКМ — Точка 1 (pos1 / center)
             hasPos1 = true;
@@ -416,23 +504,31 @@ public final class ClientRegionCamera {
     public static void onKey(InputEvent.Key event) {
         if (!active || event.getAction() != GLFW.GLFW_PRESS) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.screen != null) return;
+        if (mc == null) return;
         int key = event.getKey();
         if (key == GLFW.GLFW_KEY_ESCAPE) {
-            finish(false);
-        } else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_F) {
-            if (!hasPos1) {
+            if (mc.screen == null || mc.screen instanceof PauseScreen) {
+                finish(false);
+            }
+            return;
+        }
+        if (mc.screen != null) return;
+        if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_F) {
+            if (pickerMode != PickerMode.SCHEMATIC_PASTE && !hasPos1) {
                 ClientToasts.push(tr("&cСначала поставьте хотя бы Точку 1 (ЛКМ)!", "&cPick at least Point 1 (LMB) first!"));
             } else {
                 finish(true);
             }
-        } else if (key == GLFW.GLFW_KEY_Q) {
+        } else if (key == GLFW.GLFW_KEY_Q && pickerMode == PickerMode.REGION) {
             shape = switch (shape) {
                 case RegionDefinition.CUBOID -> RegionDefinition.SPHERE;
                 case RegionDefinition.SPHERE -> RegionDefinition.CYLINDER;
                 default -> RegionDefinition.CUBOID;
             };
             ClientToasts.push(tr("&bФорма региона: &e" + shape, "&bRegion shape: &e" + shape));
+        } else if (key == GLFW.GLFW_KEY_R && pickerMode == PickerMode.SCHEMATIC_PASTE) {
+            ghostRotDeg = (ghostRotDeg + 90) % 360;
+            ClientToasts.push(tr("&aПоворот схематики: &f" + ghostRotDeg + "°", "&aSchematic rotation: &f" + ghostRotDeg + "°"));
         }
     }
 
@@ -478,24 +574,37 @@ public final class ClientRegionCamera {
                 drawWireBox(pose, aimPos.getX() - 0.01, aimPos.getY() - 0.01, aimPos.getZ() - 0.01,
                         aimPos.getX() + 1.01, aimPos.getY() + 1.01, aimPos.getZ() + 1.01, 0xFF38BDF8, 0.95f);
             }
-            if (hasPos1) {
-                drawFilledAndWireBox(pose, p1x - 0.02, p1y - 0.02, p1z - 0.02,
-                        p1x + 1.02, p1y + 1.02, p1z + 1.02, 0xFF4CC38A, 0.35f, 1.0f);
-            }
-            if (hasPos2) {
-                drawFilledAndWireBox(pose, p2x - 0.02, p2y - 0.02, p2z - 0.02,
-                        p2x + 1.02, p2y + 1.02, p2z + 1.02, 0xFFF0B85B, 0.35f, 1.0f);
-            }
-            if (hasPos1) {
-                int bx2 = hasPos2 ? p2x : (aimPos != null ? aimPos.getX() : p1x);
-                int by2 = hasPos2 ? p2y : (aimPos != null ? aimPos.getY() : p1y);
-                int bz2 = hasPos2 ? p2z : (aimPos != null ? aimPos.getZ() : p1z);
-                double mnX = Math.min(p1x, bx2), mxX = Math.max(p1x, bx2) + 1.0;
-                double mnY = Math.min(p1y, by2), mxY = Math.max(p1y, by2) + 1.0;
-                double mnZ = Math.min(p1z, bz2), mxZ = Math.max(p1z, bz2) + 1.0;
-                double rad = hasPos2 ? sphereRadius : Math.max(1.0, Math.hypot(bx2 - p1x, bz2 - p1z));
-                drawRegionShape3d(pose, shape, mnX, mnY, mnZ, mxX, mxY, mxZ,
-                        p1x + 0.5, p1y + 0.5, p1z + 0.5, rad, regionColor, 0.95f);
+            if (pickerMode == PickerMode.SCHEMATIC_PASTE) {
+                BlockPos base = hasPos1 ? new BlockPos(p1x, p1y, p1z) : aimPos;
+                if (base != null) {
+                    int sx = (ghostRotDeg == 90 || ghostRotDeg == 270) ? ghostSizeZ : ghostSizeX;
+                    int sz = (ghostRotDeg == 90 || ghostRotDeg == 270) ? ghostSizeX : ghostSizeZ;
+                    double x1 = base.getX(), y1 = base.getY(), z1 = base.getZ();
+                    double x2 = x1 + sx, y2 = y1 + ghostSizeY, z2 = z1 + sz;
+                    drawFilledAndWireBox(pose, x1 - 0.02, y1 - 0.02, z1 - 0.02,
+                            x1 + 1.02, y1 + 1.02, z1 + 1.02, 0xFFF0B85B, 0.32f, 1.0f);
+                    drawFilledAndWireBox(pose, x1, y1, z1, x2, y2, z2, regionColor, 0.16f, 0.95f);
+                }
+            } else {
+                if (hasPos1) {
+                    drawFilledAndWireBox(pose, p1x - 0.02, p1y - 0.02, p1z - 0.02,
+                            p1x + 1.02, p1y + 1.02, p1z + 1.02, 0xFF4CC38A, 0.35f, 1.0f);
+                }
+                if (hasPos2) {
+                    drawFilledAndWireBox(pose, p2x - 0.02, p2y - 0.02, p2z - 0.02,
+                            p2x + 1.02, p2y + 1.02, p2z + 1.02, 0xFFF0B85B, 0.35f, 1.0f);
+                }
+                if (hasPos1) {
+                    int bx2 = hasPos2 ? p2x : (aimPos != null ? aimPos.getX() : p1x);
+                    int by2 = hasPos2 ? p2y : (aimPos != null ? aimPos.getY() : p1y);
+                    int bz2 = hasPos2 ? p2z : (aimPos != null ? aimPos.getZ() : p1z);
+                    double mnX = Math.min(p1x, bx2), mxX = Math.max(p1x, bx2) + 1.0;
+                    double mnY = Math.min(p1y, by2), mxY = Math.max(p1y, by2) + 1.0;
+                    double mnZ = Math.min(p1z, bz2), mxZ = Math.max(p1z, bz2) + 1.0;
+                    double rad = hasPos2 ? sphereRadius : Math.max(1.0, Math.hypot(bx2 - p1x, bz2 - p1z));
+                    drawRegionShape3d(pose, shape, mnX, mnY, mnZ, mxX, mxY, mxZ,
+                            p1x + 0.5, p1y + 0.5, p1z + 0.5, rad, regionColor, 0.95f);
+                }
             }
         }
 
@@ -634,23 +743,51 @@ public final class ClientRegionCamera {
         NanoVgEngine.nvgStrokeRoundedRect(g, x, y, w, h, 7.0f, 1.2f, regionColor, 0xFF38BDF8);
 
         String posInfo;
-        if (RegionDefinition.CUBOID.equals(shape)) {
+        String line1;
+        String line3;
+        if (pickerMode == PickerMode.SCHEMATIC_PASTE) {
+            BlockPos bp = hasPos1 ? new BlockPos(p1x, p1y, p1z) : aimPos;
+            String pt = bp != null ? (bp.getX() + " " + bp.getY() + " " + bp.getZ()) : "—";
+            posInfo = tr("Точка вставки: ", "Paste target: ") + pt
+                    + "  |  " + tr("Габариты: ", "Size: ") + ghostSizeX + "×" + ghostSizeY + "×" + ghostSizeZ
+                    + "  |  " + tr("Поворот: ", "Rot: ") + ghostRotDeg + "°";
+            line1 = tr("🎥 Вставка схематики [", "🎥 Schematic Placement [") + regionId + "] · "
+                    + tr("Скор.: ", "Speed: ") + String.format(Locale.ROOT, "%.1fx", flySpeed * 2.0);
+            line3 = tr("WASD/Space/Shift: полёт · ЛКМ: Точка · R: Поворот 90° · Enter/F: Применить · Esc: Отмена",
+                    "WASD/Space/Shift: fly · LMB: Target · R: Rotate 90° · Enter/F: Confirm · Esc: Cancel");
+        } else if (pickerMode == PickerMode.SCHEMATIC_AREA) {
             String s1 = hasPos1 ? (p1x + " " + p1y + " " + p1z) : "—";
             String s2 = hasPos2 ? (p2x + " " + p2y + " " + p2z) : "—";
-            String dims = (hasPos1 && hasPos2)
-                    ? (" (" + (Math.abs(p2x - p1x) + 1) + "×" + (Math.abs(p2y - p1y) + 1) + "×" + (Math.abs(p2z - p1z) + 1) + ")")
-                    : "";
+            String dims = "";
+            if (hasPos1 && hasPos2) {
+                int dx = Math.abs(p2x - p1x) + 1;
+                int dy = Math.abs(p2y - p1y) + 1;
+                int dz = Math.abs(p2z - p1z) + 1;
+                dims = " (" + dx + "×" + dy + "×" + dz + " = " + (dx * dy * dz) + ")";
+            }
             posInfo = "POS1: " + s1 + "  |  POS2: " + s2 + dims;
+            line1 = tr("🎥 Область схематики [", "🎥 Schematic Area [") + regionId + "] · "
+                    + tr("Скор.: ", "Speed: ") + String.format(Locale.ROOT, "%.1fx", flySpeed * 2.0);
+            line3 = tr("WASD/Space/Shift: полёт · ЛКМ: Угол 1 · ПКМ: Угол 2 · Enter/F: Применить · Esc: Отмена",
+                    "WASD/Space/Shift: fly · LMB: Corner 1 · RMB: Corner 2 · Enter/F: Confirm · Esc: Cancel");
         } else {
-            String c = hasPos1 ? (p1x + " " + p1y + " " + p1z) : "—";
-            posInfo = tr("Центр: ", "Center: ") + c + "  |  R: " + String.format(Locale.ROOT, "%.1f", sphereRadius)
-                    + (RegionDefinition.CYLINDER.equals(shape) ? ("  |  Y: " + cylMinY + ".." + cylMaxY) : "");
+            if (RegionDefinition.CUBOID.equals(shape)) {
+                String s1 = hasPos1 ? (p1x + " " + p1y + " " + p1z) : "—";
+                String s2 = hasPos2 ? (p2x + " " + p2y + " " + p2z) : "—";
+                String dims = (hasPos1 && hasPos2)
+                        ? (" (" + (Math.abs(p2x - p1x) + 1) + "×" + (Math.abs(p2y - p1y) + 1) + "×" + (Math.abs(p2z - p1z) + 1) + ")")
+                        : "";
+                posInfo = "POS1: " + s1 + "  |  POS2: " + s2 + dims;
+            } else {
+                String c = hasPos1 ? (p1x + " " + p1y + " " + p1z) : "—";
+                posInfo = tr("Центр: ", "Center: ") + c + "  |  R: " + String.format(Locale.ROOT, "%.1f", sphereRadius)
+                        + (RegionDefinition.CYLINDER.equals(shape) ? ("  |  Y: " + cylMinY + ".." + cylMaxY) : "");
+            }
+            line1 = tr("🎥 3D-камера региона [", "🎥 Region Free-Cam [") + regionId + "] · " + shape.toUpperCase(Locale.ROOT)
+                    + " · " + tr("Скор.: ", "Speed: ") + String.format(Locale.ROOT, "%.1fx", flySpeed * 2.0);
+            line3 = tr("WASD/Space/Shift: полёт · ЛКМ: Точка 1 · ПКМ: Точка 2 · Q: форма · Enter/F: Применить · Esc: Отмена",
+                    "WASD/Space/Shift: fly · LMB: Pos1 · RMB: Pos2 · Q: shape · Enter/F: Confirm · Esc: Cancel");
         }
-
-        String line1 = tr("🎥 3D-камера региона [", "🎥 Region Free-Cam [") + regionId + "] · " + shape.toUpperCase(Locale.ROOT)
-                + " · " + tr("Скор.: ", "Speed: ") + String.format(Locale.ROOT, "%.1fx", flySpeed * 2.0);
-        String line3 = tr("WASD/Space/Shift: полёт · ЛКМ: Точка 1 · ПКМ: Точка 2 · Q: форма · Enter/F: Применить · Esc: Отмена",
-                "WASD/Space/Shift: fly · LMB: Pos1 · RMB: Pos2 · Q: shape · Enter/F: Confirm · Esc: Cancel");
 
         g.drawString(font, trimWidth(font, line1, w - 16), x + 8, y + 6, 0xFFF0B85B, false);
         g.drawString(font, trimWidth(font, posInfo, w - 16), x + 8, y + 18, 0xFFE8EDF5, false);

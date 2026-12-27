@@ -345,7 +345,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
             if (existing.isAir() || existing.canBeReplaced()) {
                 level.setBlock(target, colliderState, Block.UPDATE_ALL);
                 if (level.getBlockEntity(target) instanceof ScriptGeoColliderEntity colliderBe) {
-                    colliderBe.setParentPos(pos);
+                    colliderBe.setParent(pos, def.id(), def.rotatable() ? dir : null);
                 }
             }
         }

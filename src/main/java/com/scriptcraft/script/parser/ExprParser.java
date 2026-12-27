@@ -1207,6 +1207,16 @@ public final class ExprParser {
                 return new Parsed(new Expression.BlockStateInfo(blk.expression(), "mimic"), blk.end());
             }
         }
+        // parent block|location|pos of (targeted block | loop-block | event-block | clicked block | block at <loc>)
+        if (w.equals("parent")
+                && (word(t, i + 1).equals("block") || word(t, i + 1).equals("location") || word(t, i + 1).equals("pos") || word(t, i + 1).equals("position"))
+                && word(t, i + 2).equals("of")) {
+            Parsed blk = tryParseBlockLocSubject(t, i + 3, strict);
+            if (blk != null) {
+                String infoKind = word(t, i + 1).equals("block") ? "parent_block" : "parent_location";
+                return new Parsed(new Expression.BlockStateInfo(blk.expression(), infoKind), blk.end());
+            }
+        }
         // redstone [power|signal] of (targeted block | loop-block | event-block | clicked block | block at <loc>)
         if (w.equals("redstone")) {
             int nx = i + 1;
@@ -1936,6 +1946,14 @@ public final class ExprParser {
             }
             if (p.equals("camouflage") || p.equals("mimic") || p.equals("disguise")) {
                 return new Parsed(new Expression.BlockStateInfo(blockPossLoc, "mimic"), blockPossNext + 1);
+            }
+            if (p.equals("parent")
+                    && (word(t, blockPossNext + 1).equals("block")
+                    || word(t, blockPossNext + 1).equals("location")
+                    || word(t, blockPossNext + 1).equals("pos")
+                    || word(t, blockPossNext + 1).equals("position"))) {
+                String infoKind = word(t, blockPossNext + 1).equals("block") ? "parent_block" : "parent_location";
+                return new Parsed(new Expression.BlockStateInfo(blockPossLoc, infoKind), blockPossNext + 2);
             }
             if (p.equals("redstone")) {
                 int end = (word(t, blockPossNext + 1).equals("power") || word(t, blockPossNext + 1).equals("signal"))
