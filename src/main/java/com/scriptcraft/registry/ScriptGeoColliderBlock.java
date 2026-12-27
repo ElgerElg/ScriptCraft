@@ -33,7 +33,12 @@ import org.jetbrains.annotations.Nullable;
 public class ScriptGeoColliderBlock extends Block implements EntityBlock {
 
     public ScriptGeoColliderBlock() {
-        super(BlockBehaviour.Properties.of().strength(1.5f, 6f).noOcclusion().dynamicShape());
+        super(BlockBehaviour.Properties.of()
+                .strength(1.5f, 6f)
+                .noOcclusion()
+                .dynamicShape()
+                .isViewBlocking((state, level, pos) -> false)
+                .isSuffocating((state, level, pos) -> false));
     }
 
     @Nullable
@@ -48,9 +53,75 @@ public class ScriptGeoColliderBlock extends Block implements EntityBlock {
         return RenderShape.INVISIBLE;
     }
 
+    @Override
+    @SuppressWarnings("deprecation")
+    public VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) {
+        return Shapes.empty();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public VoxelShape getVisualShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return Shapes.empty();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public boolean useShapeForLightOcclusion(BlockState state) {
+        return false;
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public int getLightBlock(BlockState state, BlockGetter level, BlockPos pos) {
+        return 0;
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
+        return 1.0f;
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
+        return true;
+    }
+
+    @Nullable
+    private static BlockEntity safeGetBlockEntity(@Nullable BlockGetter level, @Nullable BlockPos pos) {
+        if (level == null || pos == null) {
+            return null;
+        }
+        if (level instanceof LevelReader lr && !lr.hasChunkAt(pos)) {
+            return null;
+        }
+        try {
+            return level.getBlockEntity(pos);
+        } catch (IndexOutOfBoundsException | IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    @Nullable
+    private static BlockState safeGetBlockState(@Nullable BlockGetter level, @Nullable BlockPos pos) {
+        if (level == null || pos == null) {
+            return null;
+        }
+        if (level instanceof LevelReader lr && !lr.hasChunkAt(pos)) {
+            return null;
+        }
+        try {
+            return level.getBlockState(pos);
+        } catch (IndexOutOfBoundsException | IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
     @Nullable
     private static BlockPos parentPos(BlockGetter level, BlockPos pos) {
-        if (level.getBlockEntity(pos) instanceof ScriptGeoColliderEntity gce) {
+        if (safeGetBlockEntity(level, pos) instanceof ScriptGeoColliderEntity gce) {
             return gce.parentPos();
         }
         return null;
@@ -58,19 +129,20 @@ public class ScriptGeoColliderBlock extends Block implements EntityBlock {
 
     @Nullable
     private static ScriptBlock parentScriptBlock(BlockGetter level, BlockPos parentPos) {
-        BlockState st = level.getBlockState(parentPos);
-        return st.getBlock() instanceof ScriptBlock sb ? sb : null;
+        BlockState st = safeGetBlockState(level, parentPos);
+        return st != null && st.getBlock() instanceof ScriptBlock sb ? sb : null;
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         BlockPos pPos = parentPos(level, pos);
-        if (pPos == null) return Shapes.empty();
-        BlockState pState = level.getBlockState(pPos);
-        if (!(pState.getBlock() instanceof ScriptBlock sb)) return Shapes.empty();
+        if (pPos == null || pPos.equals(pos)) return Shapes.empty();
+        BlockState pState = safeGetBlockState(level, pPos);
+        if (pState == null || !(pState.getBlock() instanceof ScriptBlock sb)) return Shapes.empty();
         BlockDefinition def = sb.definition();
-        if (def != null && def.hitboxOnAnimate() && level.getBlockEntity(pPos) instanceof ScriptBlockEntity sbe) {
+        BlockEntity parentBe = safeGetBlockEntity(level, pPos);
+        if (def != null && def.hitboxOnAnimate() && parentBe instanceof ScriptBlockEntity sbe) {
             long gt = sbe.getLevel() != null ? sbe.getLevel().getGameTime() : 0L;
             GeoHitboxExtractor.ModelLayout animFrame = sbe.currentFrameLayout(def, pState, gt);
             if (animFrame != null) {
@@ -79,7 +151,7 @@ public class ScriptGeoColliderBlock extends Block implements EntityBlock {
             }
         }
         Direction facing = pState.hasProperty(ScriptBlock.FACING) ? pState.getValue(ScriptBlock.FACING) : Direction.NORTH;
-        int roll = (def != null && def.roll() && level.getBlockEntity(pPos) instanceof ScriptBlockEntity sbe)
+        int roll = (def != null && def.roll() && parentBe instanceof ScriptBlockEntity sbe)
                 ? sbe.roll() : 0;
         GeoHitboxExtractor.ModelLayout layout = GeoHitboxExtractor.layoutFor(def, facing, roll);
         VoxelShape sliced = layout.neighborCells().get(pos.subtract(pPos));
@@ -90,12 +162,12 @@ public class ScriptGeoColliderBlock extends Block implements EntityBlock {
     @SuppressWarnings("deprecation")
     public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         BlockPos pPos = parentPos(level, pos);
-        if (pPos == null) return Shapes.empty();
-        BlockState pState = level.getBlockState(pPos);
-        if (!(pState.getBlock() instanceof ScriptBlock sb)) return Shapes.empty();
+        if (pPos == null || pPos.equals(pos)) return Shapes.empty();
+        BlockState pState = safeGetBlockState(level, pPos);
+        if (pState == null || !(pState.getBlock() instanceof ScriptBlock sb)) return Shapes.empty();
         BlockDefinition def = sb.definition();
         boolean solid = def == null || def.collision();
-        if (level.getBlockEntity(pPos) instanceof ScriptBlockEntity sbe && sbe.dynamicCollision() >= 0) {
+        if (safeGetBlockEntity(level, pPos) instanceof ScriptBlockEntity sbe && sbe.dynamicCollision() >= 0) {
             solid = sbe.dynamicCollision() > 0;
         }
         if (!solid) {
@@ -121,8 +193,8 @@ public class ScriptGeoColliderBlock extends Block implements EntityBlock {
     public float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
         BlockPos pPos = parentPos(level, pos);
         if (pPos != null) {
-            BlockState pState = level.getBlockState(pPos);
-            if (pState.getBlock() instanceof ScriptBlock sb) {
+            BlockState pState = safeGetBlockState(level, pPos);
+            if (pState != null && pState.getBlock() instanceof ScriptBlock sb) {
                 return sb.getDestroyProgress(pState, player, level, pPos);
             }
         }
@@ -133,8 +205,8 @@ public class ScriptGeoColliderBlock extends Block implements EntityBlock {
     public ItemStack getCloneItemStack(BlockState state, HitResult target, BlockGetter level, BlockPos pos, Player player) {
         BlockPos pPos = parentPos(level, pos);
         if (pPos != null) {
-            BlockState pState = level.getBlockState(pPos);
-            if (pState.getBlock() instanceof ScriptBlock sb) {
+            BlockState pState = safeGetBlockState(level, pPos);
+            if (pState != null && pState.getBlock() instanceof ScriptBlock sb) {
                 return sb.getCloneItemStack(pState, target, level, pPos, player);
             }
         }

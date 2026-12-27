@@ -115,7 +115,14 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         if (!def.occludes()) {
             return false;
         }
-        return !(def.isAutoHitbox() && GeoHitboxExtractor.isCustomShaped(def));
+        if (!def.isAutoHitbox()) {
+            return true;
+        }
+        try {
+            return !GeoHitboxExtractor.isCustomShaped(def);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     @Override
@@ -148,11 +155,23 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         return isOpaqueCube(state) ? 0.2f : 1.0f;
     }
 
+    @Nullable
+    private static BlockEntity safeBlockEntity(@Nullable BlockGetter level, @Nullable BlockPos pos) {
+        if (level == null || pos == null) {
+            return null;
+        }
+        try {
+            return level.getBlockEntity(pos);
+        } catch (IndexOutOfBoundsException | IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         BlockDefinition def = definition();
-        if (def != null && def.hitboxOnAnimate() && level != null && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) {
+        if (def != null && def.hitboxOnAnimate() && safeBlockEntity(level, pos) instanceof ScriptBlockEntity sbe) {
             long gt = sbe.getLevel() != null ? sbe.getLevel().getGameTime() : 0L;
             GeoHitboxExtractor.ModelLayout animFrame = sbe.currentFrameLayout(def, state, gt);
             if (animFrame != null) {
@@ -166,7 +185,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @SuppressWarnings("deprecation")
     public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         BlockDefinition def = definition();
-        if (level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe && sbe.dynamicCollision() >= 0) {
+        if (safeBlockEntity(level, pos) instanceof ScriptBlockEntity sbe && sbe.dynamicCollision() >= 0) {
             if (sbe.dynamicCollision() == 0) {
                 return Shapes.empty();
             }
@@ -369,7 +388,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     // ==================== РЕДСТОУН СИГНАЛ ====================
 
     private static int effectiveRedstonePower(BlockGetter level, BlockPos pos, @Nullable BlockDefinition def) {
-        BlockEntity be = level.getBlockEntity(pos);
+        BlockEntity be = safeBlockEntity(level, pos);
         if (be instanceof ScriptBlockEntity sbe && sbe.dynamicSignal() >= 0) {
             return sbe.dynamicSignal();
         }

@@ -3,8 +3,10 @@ package com.scriptcraft.world;
 import com.scriptcraft.ModPaths;
 import com.scriptcraft.ScriptCraft;
 import com.scriptcraft.registry.Bindings;
+import com.scriptcraft.registry.ScriptGeoColliderEntity;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
@@ -494,6 +496,12 @@ public final class SchematicWorldEngine {
                         beTag.putInt("_rx", dx);
                         beTag.putInt("_ry", dy);
                         beTag.putInt("_rz", dz);
+                        if (be instanceof ScriptGeoColliderEntity gce && gce.parentPos() != null) {
+                            BlockPos pPos = gce.parentPos();
+                            beTag.putInt("_prx", pPos.getX() - mpos.getX());
+                            beTag.putInt("_pry", pPos.getY() - mpos.getY());
+                            beTag.putInt("_prz", pPos.getZ() - mpos.getZ());
+                        }
                         tileList.add(beTag);
                     }
                 }
@@ -626,11 +634,34 @@ public final class SchematicWorldEngine {
             BlockEntity be = level.getBlockEntity(worldPos);
             if (be != null) {
                 CompoundTag copy = beSrc.copy();
+                boolean hasRelParent = copy.contains("_prx") && copy.contains("_pry") && copy.contains("_prz");
+                int prx = copy.getInt("_prx");
+                int pry = copy.getInt("_pry");
+                int prz = copy.getInt("_prz");
                 copy.remove("_rx");
                 copy.remove("_ry");
                 copy.remove("_rz");
+                copy.remove("_prx");
+                copy.remove("_pry");
+                copy.remove("_prz");
+                if (be instanceof ScriptGeoColliderEntity && hasRelParent) {
+                    BlockPos newParent = worldPos.offset(transformOffset(prx, pry, prz, mir, rot));
+                    copy.put(ScriptGeoColliderEntity.TAG_PARENT_POS, NbtUtils.writeBlockPos(newParent));
+                    copy.putInt(ScriptGeoColliderEntity.TAG_PARENT_X, newParent.getX());
+                    copy.putInt(ScriptGeoColliderEntity.TAG_PARENT_Y, newParent.getY());
+                    copy.putInt(ScriptGeoColliderEntity.TAG_PARENT_Z, newParent.getZ());
+                    if (copy.contains(ScriptGeoColliderEntity.TAG_PARENT_FACING)) {
+                        Direction oldFace = Direction.byName(copy.getString(ScriptGeoColliderEntity.TAG_PARENT_FACING));
+                        if (oldFace != null) {
+                            Direction newFace = rot.rotate(mir.mirror(oldFace));
+                            copy.putString(ScriptGeoColliderEntity.TAG_PARENT_FACING, newFace.getSerializedName());
+                        }
+                    }
+                }
                 be.load(copy);
                 be.setChanged();
+                BlockState curSt = level.getBlockState(worldPos);
+                level.sendBlockUpdated(worldPos, curSt, curSt, Block.UPDATE_CLIENTS);
             }
         }
         return placed;

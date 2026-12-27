@@ -145,6 +145,15 @@ public final class JsonModelHitboxExtractor {
     }
 
     private static GeoHitboxExtractor.ModelLayout computeLayout(ResolvedModelSpec spec, Direction facing, int roll) {
+        try {
+            return computeLayoutUnsafe(spec, facing, roll);
+        } catch (Exception e) {
+            ScriptCraft.LOGGER.debug("[ScriptCraft] JsonModelHitboxExtractor compute error for '{}': {}", spec.modelRef(), e.getMessage());
+            return GeoHitboxExtractor.ModelLayout.FULL_BLOCK;
+        }
+    }
+
+    private static GeoHitboxExtractor.ModelLayout computeLayoutUnsafe(ResolvedModelSpec spec, Direction facing, int roll) {
         JsonArray elements = resolveElements(spec.modelRef(), 0);
         if (elements == null || elements.isEmpty()) {
             return GeoHitboxExtractor.ModelLayout.FULL_BLOCK;
@@ -156,7 +165,7 @@ public final class JsonModelHitboxExtractor {
             float angle = 0f;
             if (obj.has("rotation") && obj.get("rotation").isJsonObject()) {
                 JsonObject rot = obj.getAsJsonObject("rotation");
-                angle = rot.has("angle") ? rot.get("angle").getAsFloat() : 0f;
+                angle = rot.has("angle") && rot.get("angle").isJsonPrimitive() ? rot.get("angle").getAsFloat() : 0f;
             }
             if (Math.abs(angle) <= 1e-4f) {
                 hasUnrotated = true;
@@ -186,7 +195,7 @@ public final class JsonModelHitboxExtractor {
             AABB box;
             if (obj.has("rotation") && obj.get("rotation").isJsonObject()) {
                 JsonObject rot = obj.getAsJsonObject("rotation");
-                float angle = rot.has("angle") ? rot.get("angle").getAsFloat() : 0f;
+                float angle = rot.has("angle") && rot.get("angle").isJsonPrimitive() ? rot.get("angle").getAsFloat() : 0f;
                 if (Math.abs(angle) > 1e-4f) {
                     if (hasUnrotated && minRawDim <= 1.0f) {
                         continue;
@@ -195,7 +204,8 @@ public final class JsonModelHitboxExtractor {
                     if (y2 - y1 < 0.004f) { float mid = 0.5f * (y1 + y2); y1 = mid - 0.015f; y2 = mid + 0.015f; }
                     if (z2 - z1 < 0.004f) { float mid = 0.5f * (z1 + z2); z1 = mid - 0.015f; z2 = mid + 0.015f; }
                     float[] origin = vec3(rot.get("origin"), 8f);
-                    String axis = rot.has("axis") ? rot.get("axis").getAsString().toLowerCase(Locale.ROOT) : "y";
+                    String axis = rot.has("axis") && rot.get("axis").isJsonPrimitive()
+                            ? rot.get("axis").getAsString().toLowerCase(Locale.ROOT) : "y";
                     box = rotateElementBox(x1, y1, z1, x2, y2, z2,
                             origin[0] / 16f, origin[1] / 16f, origin[2] / 16f, axis, angle);
                 } else {

@@ -152,23 +152,28 @@ public final class GeoHitboxExtractor {
 
     private static ModelLayout computeLayoutFromJson(String json, float scale, Direction facing, int roll,
                                                      @Nullable CommonGeoAnimSampler.AnimClip clip, float animTimeSec) {
-        List<AABB> worldBoxes = extractWorldBoxes(json, scale, facing, clip, animTimeSec);
-        if (worldBoxes.isEmpty()) {
+        try {
+            List<AABB> worldBoxes = extractWorldBoxes(json, scale, facing, clip, animTimeSec);
+            if (worldBoxes.isEmpty()) {
+                return ModelLayout.FULL_BLOCK;
+            }
+            if (roll != 0) {
+                Direction.Axis axis = facing.getAxis().isVertical() ? Direction.Axis.Y : facing.getAxis();
+                List<AABB> rolled = new ArrayList<>(worldBoxes.size());
+                for (AABB b : worldBoxes) {
+                    AABB cur = b;
+                    for (int i = 0; i < roll; i++) {
+                        cur = ScriptBlockShapes.rollBoxOnce(cur, axis);
+                    }
+                    rolled.add(cur);
+                }
+                worldBoxes = rolled;
+            }
+            return sliceBoxesIntoLayout(worldBoxes, clip != null);
+        } catch (Exception e) {
+            ScriptCraft.LOGGER.warn("[ScriptCraft] Ошибка сборки Geo-хитбокса: {}", e.getMessage());
             return ModelLayout.FULL_BLOCK;
         }
-        if (roll != 0) {
-            Direction.Axis axis = facing.getAxis().isVertical() ? Direction.Axis.Y : facing.getAxis();
-            List<AABB> rolled = new ArrayList<>(worldBoxes.size());
-            for (AABB b : worldBoxes) {
-                AABB cur = b;
-                for (int i = 0; i < roll; i++) {
-                    cur = ScriptBlockShapes.rollBoxOnce(cur, axis);
-                }
-                rolled.add(cur);
-            }
-            worldBoxes = rolled;
-        }
-        return sliceBoxesIntoLayout(worldBoxes, clip != null);
     }
 
     /** Возвращает предзапечённый {@link AnimatedLayout} для конкретной анимации блока (или {@code null}, если клипа нет). */

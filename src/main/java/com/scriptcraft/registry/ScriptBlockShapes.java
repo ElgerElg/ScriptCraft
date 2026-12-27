@@ -104,7 +104,15 @@ public final class ScriptBlockShapes {
         if (def == null) {
             return Shapes.block();
         }
-        int roll = (def.roll() && level != null && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) ? sbe.roll() : 0;
+        int roll = 0;
+        if (def.roll() && level != null && pos != null) {
+            try {
+                if (level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) {
+                    roll = sbe.roll();
+                }
+            } catch (IndexOutOfBoundsException | IllegalArgumentException ignored) {
+            }
+        }
         if (def.isGeoHitbox()) {
             Direction dir = def.rotatable() ? state.getValue(ScriptBlock.FACING) : Direction.NORTH;
             return GeoHitboxExtractor.layoutFor(def, dir, roll).originShape();
@@ -194,7 +202,12 @@ public final class ScriptBlockShapes {
 
     private static boolean connectsPaneTo(BlockGetter level, BlockPos pos, Direction dir) {
         BlockPos adjPos = pos.relative(dir);
-        BlockState adj = level.getBlockState(adjPos);
+        BlockState adj;
+        try {
+            adj = level.getBlockState(adjPos);
+        } catch (IndexOutOfBoundsException | IllegalArgumentException ignored) {
+            return false;
+        }
         if (adj.isAir()) return false;
         if (adj.getBlock() instanceof ScriptBlock sb) {
             BlockDefinition d = sb.definition();
