@@ -188,6 +188,20 @@ public final class StudioLinter {
             "weather", "time", "visual_time", "vignette", "vignette_color", "blur", "grain", "glitch", "shake", "sway", "pulse", "wave",
             "color_tint", "tint_alpha", "transition_time", "transition"
     };
+    private static final String[] PATROL_DEFINE_KEYS = {
+            "world", "dimension", "mode", "loop", "speed", "point", "waypoint", "wp", "pos"
+    };
+    private static final String[] AI_DEFINE_KEYS = {
+            "patrol", "vision_range", "vision", "vision_fov", "fov", "hearing_range", "hearing",
+            "target", "targets", "ignore_creative", "ignore_permission", "ally_permission",
+            "behavior", "mode", "patrol_speed", "speed", "chase_speed",
+            "attack_range", "attack_damage", "damage", "attack_cooldown",
+            "lose_time", "memory", "investigate_time", "search_time",
+            "open_doors", "return_home",
+            "idle_anim", "idle_animation", "walk_anim", "walk_animation",
+            "chase_anim", "chase_animation", "attack_anim", "attack_animation",
+            "investigate_anim", "investigate_animation", "flee_anim", "flee_animation"
+    };
 
     /** Чистый headless-анализ (можно вызывать напрямую из автотестов!). */
     public static List<Diagnostic> analyze(String docName, List<String> lines, String fullText) {
@@ -441,6 +455,8 @@ public final class StudioLinter {
         if (low.startsWith("define entity ") || low.startsWith("define mob ") || low.startsWith("define boss ")) return "entity";
         if (low.startsWith("define attribute ")) return "attribute";
         if (low.startsWith("define region ") || low.startsWith("define zone ")) return "region";
+        if (low.startsWith("define patrol ")) return "patrol";
+        if (low.startsWith("define ai ")) return "ai";
         if (low.startsWith("define particle ") || low.startsWith("define vfx ") || low.startsWith("define fx ")) return "particle";
         return "";
     }
@@ -452,6 +468,8 @@ public final class StudioLinter {
             case "entity" -> ENTITY_DEFINE_KEYS;
             case "attribute" -> com.scriptcraft.script.parser.AttributeDefinition.KEYS.toArray(String[]::new);
             case "region" -> REGION_DEFINE_KEYS;
+            case "patrol" -> PATROL_DEFINE_KEYS;
+            case "ai" -> AI_DEFINE_KEYS;
             case "particle" -> PARTICLE_DEFINE_KEYS;
             default -> null;
         };

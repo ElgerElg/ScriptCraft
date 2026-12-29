@@ -100,6 +100,10 @@ public final class ServerEvents {
             com.scriptcraft.skin.SkinManager.onLogin(player);
             com.scriptcraft.screen.WorldScreenManager.onLogin(player);
             com.scriptcraft.script.runtime.ColoredLightManager.onLogin(player);
+            com.scriptcraft.script.runtime.SpotlightManager.onLogin(player);
+            com.scriptcraft.script.runtime.DecalManager.onLogin(player);
+            com.scriptcraft.world.AiPatrolManager.onLogin(player);
+            com.scriptcraft.screen.VanillaOverlayManager.onLogin(player);
             com.scriptcraft.script.runtime.EntityScaleManager.onLogin(player);
             com.scriptcraft.world.DynamicWorldManager.onLogin(player);
             com.scriptcraft.world.RegionManager.onLogin(player);
@@ -137,6 +141,7 @@ public final class ServerEvents {
             ResourceSync.onLogout(player);
             com.scriptcraft.studio.StudioRooms.onQuit(player);
             com.scriptcraft.screen.ScreenManager.onQuit(player);
+            com.scriptcraft.screen.VanillaOverlayManager.onQuit(player);
             com.scriptcraft.script.runtime.VehicleManager.onQuit(player);
             com.scriptcraft.script.runtime.BossBarManager.onQuit(player);
             com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerQuit(player.getUUID());
@@ -205,6 +210,9 @@ public final class ServerEvents {
         com.scriptcraft.world.DynamicRecipeManager.apply(event.getServer(), ScriptLoader.getProgram().recipes());
         com.scriptcraft.world.RegionManager.apply(event.getServer(), ScriptLoader.getProgram().regions());
         com.scriptcraft.world.LootTableManager.apply(ScriptLoader.getProgram().loots());
+        com.scriptcraft.world.AiPatrolManager.applyDefinitions(event.getServer(),
+                ScriptLoader.getProgram().patrols(), ScriptLoader.getProgram().aiProfiles());
+        com.scriptcraft.script.runtime.DecalManager.loadPersistent();
         ScriptLoader.onServerStarted(event.getServer());
     }
 
@@ -214,6 +222,7 @@ public final class ServerEvents {
         ScriptLoader.onServerStopping(event.getServer());
         VariableStore.save();
         HudManager.savePersistentWaypoints();
+        com.scriptcraft.script.runtime.DecalManager.savePersistent();
         com.scriptcraft.world.BlockStorageManager.save();
         com.scriptcraft.skin.SkinManager.onServerStopping();
     }
@@ -231,6 +240,10 @@ public final class ServerEvents {
         com.scriptcraft.world.RegionManager.onServerStopped();
         com.scriptcraft.world.MovingStructureManager.onServerStopped();
         com.scriptcraft.world.LootTableManager.clear();
+        com.scriptcraft.script.runtime.SpotlightManager.reset();
+        com.scriptcraft.script.runtime.DecalManager.reset();
+        com.scriptcraft.world.AiPatrolManager.reset();
+        com.scriptcraft.screen.VanillaOverlayManager.reset();
         com.scriptcraft.skin.SkinManager.onServerStopped();
         ResourceSync.onServerStopped();
         HudManager.onServerStopped();
@@ -287,6 +300,10 @@ public final class ServerEvents {
             com.scriptcraft.script.runtime.AnimationStateTracker.tick(event.getServer());
             com.scriptcraft.world.RegionManager.tick(event.getServer());
             com.scriptcraft.world.MovingStructureManager.tick(event.getServer());
+            com.scriptcraft.script.runtime.SpotlightManager.tick(event.getServer());
+            com.scriptcraft.script.runtime.DecalManager.tick(event.getServer());
+            com.scriptcraft.world.AiPatrolManager.tick(event.getServer());
+            com.scriptcraft.screen.VanillaOverlayManager.tick(event.getServer());
         }
     }
 
@@ -305,6 +322,9 @@ public final class ServerEvents {
     public static void onEntityJoin(EntityJoinLevelEvent event) {
         if (event.getLevel() instanceof ServerLevel level) {
             SlotMigration.onEntityJoin(level, event.getEntity());
+            if (event.getEntity() instanceof net.minecraft.world.entity.Mob mob) {
+                com.scriptcraft.world.AiPatrolManager.restoreFromEntityNbt(mob);
+            }
         }
     }
 

@@ -97,6 +97,8 @@ public final class ScriptParser {
     private final Map<String, RegionDefinition> regions = new LinkedHashMap<>();
     private final Map<String, LootTableDefinition> loots = new LinkedHashMap<>();
     private final Map<String, ParticleDefinition> particles = new LinkedHashMap<>();
+    private final Map<String, PatrolDefinition> patrols = new LinkedHashMap<>();
+    private final Map<String, AiProfileDefinition> aiProfiles = new LinkedHashMap<>();
     private final List<PeriodHandler> periods = new ArrayList<>();
     private final Map<String, FunctionDefinition> functions = new LinkedHashMap<>();
     private final List<String> errors = new ArrayList<>();
@@ -128,6 +130,8 @@ public final class ScriptParser {
                 List.copyOf(regions.values()), List.copyOf(loots.values()),
                 List.copyOf(particles.values()),
                 java.util.Collections.unmodifiableMap(new LinkedHashMap<>(attributes)),
+                List.copyOf(patrols.values()),
+                List.copyOf(aiProfiles.values()),
                 List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
     }
 
@@ -488,6 +492,9 @@ public final class ScriptParser {
             if (tryParseAnimationEventHeader(headerLine, rawRest, rest, body)) {
                 return;
             }
+            if (tryParseAiEventHeader(headerLine, rawRest, rest, body)) {
+                return;
+            }
             // "on join:", "on load:", несколько событий — "on join or load:" (одно тело на все).
             // Сначала проверяем целое имя события (например, "move or turning around"), чтобы не разбить его по "or".
             List<ScriptEvent> list = new ArrayList<>();
@@ -644,6 +651,14 @@ public final class ScriptParser {
         if (lower.startsWith("define particle ") || lower.startsWith("define vfx ") || lower.startsWith("define fx ")) {
             int pfx = lower.startsWith("define particle ") ? 16 : (lower.startsWith("define vfx ") ? 11 : 10);
             parseDefineParticle(headerLine, lower.substring(pfx).strip(), body);
+            return;
+        }
+        if (lower.startsWith("define patrol ")) {
+            parseDefinePatrol(headerLine, header.substring(14).strip(), body);
+            return;
+        }
+        if (lower.startsWith("define ai ")) {
+            parseDefineAi(headerLine, header.substring(10).strip(), body);
             return;
         }
 
@@ -2321,6 +2336,51 @@ public final class ScriptParser {
                     }
                 }
             }
+            if (w0.equals("spotlight") && i + 1 < t.size()) {
+                ExprParser.Parsed spP = null;
+                try { spP = ExprParser.parseAtom(t, i + 1); } catch (ParseException ignored) {}
+                if (spP != null) {
+                    int nx = spP.end();
+                    String opW = word(t, nx);
+                    if (opW.equals("exists") && (nx + 1 == t.size() || isJoin(word(t, nx + 1)))) {
+                        return new ParsedCond(new com.scriptcraft.script.runtime.V154Actions.SpotlightExistsCond(spP.expression(), false), nx + 1);
+                    }
+                    if (opW.equals("does") && word(t, nx + 1).equals("not") && word(t, nx + 2).equals("exist")
+                            && (nx + 3 == t.size() || isJoin(word(t, nx + 3)))) {
+                        return new ParsedCond(new com.scriptcraft.script.runtime.V154Actions.SpotlightExistsCond(spP.expression(), true), nx + 3);
+                    }
+                    if (opW.equals("is")) {
+                        boolean neg = word(t, nx + 1).equals("not");
+                        int at = neg ? nx + 2 : nx + 1;
+                        String what = word(t, at);
+                        if ((what.equals("active") || what.equals("set")) && (at + 1 == t.size() || isJoin(word(t, at + 1)))) {
+                            return new ParsedCond(new com.scriptcraft.script.runtime.V154Actions.SpotlightExistsCond(spP.expression(), neg), at + 1);
+                        }
+                    }
+                }
+            }
+            if (w0.equals("decal") && i + 1 < t.size()) {
+                ExprParser.Parsed dcP = null;
+                try { dcP = ExprParser.parseAtom(t, i + 1); } catch (ParseException ignored) {}
+                if (dcP != null) {
+                    int nx = dcP.end();
+                    String opW = word(t, nx);
+                    if (opW.equals("exists") && (nx + 1 == t.size() || isJoin(word(t, nx + 1)))) {
+                        return new ParsedCond(new com.scriptcraft.script.runtime.V154Actions.DecalExistsCond(dcP.expression(), false), nx + 1);
+                    }
+                    if (opW.equals("does") && word(t, nx + 1).equals("not") && word(t, nx + 2).equals("exist")
+                            && (nx + 3 == t.size() || isJoin(word(t, nx + 3)))) {
+                        return new ParsedCond(new com.scriptcraft.script.runtime.V154Actions.DecalExistsCond(dcP.expression(), true), nx + 3);
+                    }
+                    if (opW.equals("is")) {
+                        boolean neg = word(t, nx + 1).equals("not");
+                        int at = neg ? nx + 2 : nx + 1;
+                        if (word(t, at).equals("set") && (at + 1 == t.size() || isJoin(word(t, at + 1)))) {
+                            return new ParsedCond(new com.scriptcraft.script.runtime.V154Actions.DecalExistsCond(dcP.expression(), neg), at + 1);
+                        }
+                    }
+                }
+            }
             if (w0.equals("structure") && i + 1 < t.size()) {
                 // structure "<id>" is [not] moving|set  |  structure "<id>" exists|does not exist
                 ExprParser.Parsed stP = null;
@@ -2570,12 +2630,49 @@ public final class ScriptParser {
                         }
                     }
                 }
+                if (ek.equals("can") || ek.equals("cannot") || ek.equals("can't")) {
+                    boolean neg = ek.equals("cannot") || ek.equals("can't");
+                    int at = k + 1;
+                    if (!neg && word(t, at).equals("not")) {
+                        neg = true;
+                        at++;
+                    }
+                    if (word(t, at).equals("see") && at + 1 < t.size()) {
+                        TargetParser.ParsedEntity tgtP = TargetParser.parseEntity(t, at + 1);
+                        if (tgtP != null) {
+                            int cur = tgtP.end();
+                            Expression rng = null, fov = null;
+                            while (cur < t.size() && !isJoin(word(t, cur))) {
+                                String opt = word(t, cur);
+                                if ((opt.equals("within") || opt.equals("range") || opt.equals("distance")) && cur + 1 < t.size()) {
+                                    ExprParser.Parsed rp = ExprParser.parseAtom(t, cur + 1);
+                                    rng = rp.expression();
+                                    cur = rp.end();
+                                    if (word(t, cur).equals("blocks") || word(t, cur).equals("block")) cur++;
+                                } else if (opt.equals("fov") && cur + 1 < t.size()) {
+                                    ExprParser.Parsed fp = ExprParser.parseAtom(t, cur + 1);
+                                    fov = fp.expression();
+                                    cur = fp.end();
+                                } else {
+                                    break;
+                                }
+                            }
+                            if (cur == t.size() || isJoin(word(t, cur))) {
+                                return new ParsedCond(new com.scriptcraft.script.runtime.V154Actions.AiCanSeeCond(
+                                        entCond.target(), tgtP.target(), rng, fov, neg), cur);
+                            }
+                        }
+                    }
+                }
                 if (ek.equals("has") || (ek.equals("does") && word(t, k + 1).equals("not") && word(t, k + 2).equals("have"))) {
                     boolean neg = ek.equals("does");
                     int at = neg ? k + 3 : k + 1;
                     if (!neg && (word(t, at).equals("not") || word(t, at).equals("no"))) {
                         neg = true;
                         at++;
+                    }
+                    if (word(t, at).equals("ai") && (at + 1 == t.size() || isJoin(word(t, at + 1)))) {
+                        return new ParsedCond(new com.scriptcraft.script.runtime.V154Actions.AiHasAiCond(entCond.target(), neg), at + 1);
                     }
                     if (word(t, at).equals("free") && (word(t, at + 1).equals("seat") || word(t, at + 1).equals("seats"))) {
                         return new ParsedCond(new Condition.VehicleCheck(entCond.target(), null, "free_seat", neg), finish(t, at + 2));
@@ -4179,13 +4276,18 @@ public final class ScriptParser {
         }
         String head = word(t, 0);
 
-        if (hasBlock && !head.equals("open") && !head.equals("create") && !head.equals("update")) {
-            throw new ParseException("двоеточие допустимо только у 'open screen', 'update screen', 'create hud', 'update hud', 'loop', 'if' и 'else'");
+        if (hasBlock && !head.equals("open") && !head.equals("create") && !head.equals("update")
+                && !head.equals("overlay") && !head.equals("attach")) {
+            throw new ParseException("двоеточие допустимо только у 'open screen', 'update screen', 'overlay screen', 'attach screen', 'create hud', 'update hud', 'loop', 'if' и 'else'");
         }
         if (!hasBlock && !children.isEmpty()) {
             throw new ParseException("у этого действия не может быть вложенных строк");
         }
 
+        Action v154Action = tryParseV154Action(head, t, hasBlock, children);
+        if (v154Action != null) {
+            return v154Action;
+        }
         Action attrAction = tryParseAttributeAction(head, t);
         if (attrAction != null) {
             return attrAction;
@@ -14124,5 +14226,803 @@ public final class ScriptParser {
                     atPlace[0], xyz[0], xyz[1], xyz[2], null, null, null, null,
                     atTarget[0], null, null, null, null, worldExpr, rotExpr, mirror, ignoreAir);
         }
+    }
+
+    // =========================================================================
+    // SPOTLIGHTS, WORLD DECALS, AI / PATROL (NPC + MOBS), VANILLA MENU OVERLAYS
+    // =========================================================================
+
+    private boolean tryParseAiEventHeader(Line headerLine, String rawRest, String rest, List<Line> body) {
+        String[][] specs = {
+                {"ai spot target", "SPOT"}, {"ai spot player", "SPOT"},
+                {"npc spot player", "SPOT"}, {"npc spot target", "SPOT"},
+                {"mob spot player", "SPOT"}, {"mob spot target", "SPOT"},
+                {"entity spot player", "SPOT"}, {"entity spot target", "SPOT"},
+                {"ai lose target", "LOSE"}, {"ai lose player", "LOSE"},
+                {"npc lose target", "LOSE"}, {"npc lose player", "LOSE"},
+                {"mob lose target", "LOSE"}, {"mob lose player", "LOSE"},
+                {"entity lose target", "LOSE"},
+                {"ai reach waypoint", "WP"}, {"npc reach waypoint", "WP"},
+                {"mob reach waypoint", "WP"}, {"entity reach waypoint", "WP"},
+                {"patrol reach waypoint", "WP"}, {"reach patrol point", "WP"},
+                {"ai state change", "STATE"}, {"npc state change", "STATE"},
+                {"mob state change", "STATE"}, {"entity state change", "STATE"},
+                {"ai hear sound", "HEAR"}, {"npc hear sound", "HEAR"},
+                {"mob hear sound", "HEAR"}, {"entity hear sound", "HEAR"}
+        };
+        for (String[] sp : specs) {
+            String prefix = sp[0];
+            if (rest.equals(prefix) || rest.startsWith(prefix + " ")) {
+                ScriptEvent ev = switch (sp[1]) {
+                    case "SPOT" -> ScriptEvent.AI_SPOT_TARGET;
+                    case "LOSE" -> ScriptEvent.AI_LOSE_TARGET;
+                    case "WP" -> ScriptEvent.AI_REACH_WAYPOINT;
+                    case "STATE" -> ScriptEvent.AI_STATE_CHANGE;
+                    default -> ScriptEvent.AI_HEAR_SOUND;
+                };
+                String tail = rawRest.length() > prefix.length() ? rawRest.substring(prefix.length()).strip() : "";
+                if (tail.toLowerCase(Locale.ROOT).startsWith("of ")) tail = tail.substring(3).strip();
+                else if (tail.toLowerCase(Locale.ROOT).startsWith("for ")) tail = tail.substring(4).strip();
+                else if (tail.toLowerCase(Locale.ROOT).startsWith("in ")) tail = tail.substring(3).strip();
+                String filter = tail.replace("\"", "").replace("'", "").strip();
+                parseKeyed(headerLine, ev, filter.isEmpty() ? "*" : filter, body);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void parseDefinePatrol(Line headerLine, String raw, List<Line> body) {
+        String id = raw.replace("\"", "").replace("'", "").strip().toLowerCase(Locale.ROOT);
+        if (!id.matches("[a-z0-9_.:-]{1,64}")) {
+            error(headerLine, "некорректный id маршрута патруля '" + raw + "'");
+            return;
+        }
+        String world = "";
+        String mode = PatrolDefinition.MODE_LOOP;
+        double speed = 0.9;
+        List<PatrolDefinition.Waypoint> pts = new ArrayList<>();
+        for (Line line : body) {
+            String txt = line.text().strip();
+            int colon = txt.indexOf(':');
+            if (colon <= 0) {
+                error(line, "ожидается 'ключ: значение' в define patrol");
+                continue;
+            }
+            String k = txt.substring(0, colon).strip().toLowerCase(Locale.ROOT);
+            String v = txt.substring(colon + 1).strip();
+            switch (k) {
+                case "world", "dimension" -> world = v.replace("\"", "").replace("'", "").strip();
+                case "mode", "loop" -> mode = PatrolDefinition.normalizeMode(v.replace("\"", "").strip());
+                case "speed" -> {
+                    try { speed = Double.parseDouble(v.strip()); } catch (NumberFormatException e) { error(line, "некорректная speed: " + v); }
+                }
+                case "point", "waypoint", "wp", "pos" -> {
+                    try {
+                        List<Token> ptToks = Tokenizer.tokenize(v);
+                        if (ptToks.size() < 3) {
+                            error(line, "нужно: point: X Y Z [wait 3s] [look YAW PITCH]");
+                            continue;
+                        }
+                        double px = Double.parseDouble(ptToks.get(0).value().replace(",", ""));
+                        double py = Double.parseDouble(ptToks.get(1).value().replace(",", ""));
+                        double pz = Double.parseDouble(ptToks.get(2).value().replace(",", ""));
+                        int waitTicks = 0;
+                        float yaw = 0f, pitch = 0f;
+                        boolean hasLook = false;
+                        int pi = 3;
+                        while (pi < ptToks.size()) {
+                            String kw = ptToks.get(pi).value().toLowerCase(Locale.ROOT);
+                            if (kw.equals("wait") && pi + 1 < ptToks.size()) {
+                                String ws = ptToks.get(pi + 1).value().toLowerCase(Locale.ROOT);
+                                if (ws.endsWith("t") || ws.endsWith("ticks")) {
+                                    waitTicks = (int) Math.round(Double.parseDouble(ws.replaceAll("[^0-9.-]", "")));
+                                    pi += 2;
+                                } else if (ws.endsWith("s") || ws.endsWith("sec")) {
+                                    waitTicks = (int) Math.round(Double.parseDouble(ws.replaceAll("[^0-9.-]", "")) * 20.0);
+                                    pi += 2;
+                                } else {
+                                    double num = Double.parseDouble(ws);
+                                    String unit = pi + 2 < ptToks.size() ? ptToks.get(pi + 2).value().toLowerCase(Locale.ROOT) : "";
+                                    if (unit.startsWith("tick")) { waitTicks = (int) Math.round(num); pi += 3; }
+                                    else if (unit.startsWith("sec")) { waitTicks = (int) Math.round(num * 20.0); pi += 3; }
+                                    else { waitTicks = (int) Math.round(num * 20.0); pi += 2; }
+                                }
+                            } else if ((kw.equals("look") || kw.equals("facing")) && pi + 1 < ptToks.size()) {
+                                yaw = Float.parseFloat(ptToks.get(pi + 1).value());
+                                hasLook = true;
+                                if (pi + 2 < ptToks.size() && NUMBER.matcher(ptToks.get(pi + 2).value()).matches()) {
+                                    pitch = Float.parseFloat(ptToks.get(pi + 2).value());
+                                    pi += 3;
+                                } else {
+                                    pi += 2;
+                                }
+                            } else {
+                                pi++;
+                            }
+                        }
+                        pts.add(new PatrolDefinition.Waypoint(px, py, pz, Math.max(0, waitTicks), yaw, pitch, hasLook));
+                    } catch (Exception ex) {
+                        error(line, "ошибка в точке маршрута: " + ex.getMessage());
+                    }
+                }
+                default -> error(line, "неизвестное свойство define patrol: '" + k + "' (world, mode, speed, point)");
+            }
+        }
+        patrols.put(id, new PatrolDefinition(id, world, mode, speed, pts));
+    }
+
+    private void parseDefineAi(Line headerLine, String raw, List<Line> body) {
+        String id = raw.replace("\"", "").replace("'", "").strip().toLowerCase(Locale.ROOT);
+        if (!id.matches("[a-z0-9_.:-]{1,64}")) {
+            error(headerLine, "некорректный id профиля ИИ '" + raw + "'");
+            return;
+        }
+        Map<String, String> p = parseProperties(body);
+        try {
+            int loseTicks = parseDurationTicksProp(p.getOrDefault("lose_time", p.get("memory")), 100);
+            int invTicks = parseDurationTicksProp(p.getOrDefault("investigate_time", p.get("search_time")), 80);
+            int atkCd = parseDurationTicksProp(p.getOrDefault("attack_cooldown", "20t"), 20);
+            aiProfiles.put(id, new AiProfileDefinition(
+                    id,
+                    p.getOrDefault("patrol", ""),
+                    doubleProp(p, "vision_range", doubleProp(p, "vision", 16.0)),
+                    floatProp(p, "vision_fov", floatProp(p, "fov", 110f)),
+                    doubleProp(p, "hearing_range", doubleProp(p, "hearing", 12.0)),
+                    p.getOrDefault("target", p.getOrDefault("targets", AiProfileDefinition.TARGET_PLAYERS)),
+                    !p.containsKey("ignore_creative") || boolProp(p, "ignore_creative"),
+                    p.getOrDefault("ignore_permission", p.getOrDefault("ally_permission", "")),
+                    p.getOrDefault("behavior", p.getOrDefault("mode", AiProfileDefinition.BEHAVIOR_ATTACK)),
+                    doubleProp(p, "patrol_speed", doubleProp(p, "speed", 0.85)),
+                    doubleProp(p, "chase_speed", 1.20),
+                    doubleProp(p, "attack_range", 2.2),
+                    floatProp(p, "attack_damage", floatProp(p, "damage", 4.0f)),
+                    atkCd,
+                    loseTicks,
+                    invTicks,
+                    !p.containsKey("open_doors") || boolProp(p, "open_doors"),
+                    !p.containsKey("return_home") || boolProp(p, "return_home"),
+                    p.getOrDefault("idle_anim", p.getOrDefault("idle_animation", "")),
+                    p.getOrDefault("walk_anim", p.getOrDefault("walk_animation", "")),
+                    p.getOrDefault("chase_anim", p.getOrDefault("chase_animation", "")),
+                    p.getOrDefault("attack_anim", p.getOrDefault("attack_animation", "")),
+                    p.getOrDefault("investigate_anim", p.getOrDefault("investigate_animation", "")),
+                    p.getOrDefault("flee_anim", p.getOrDefault("flee_animation", ""))
+            ));
+        } catch (Exception e) {
+            error(headerLine, "ошибка в define ai '" + id + "': " + e.getMessage());
+        }
+    }
+
+    private static double doubleProp(Map<String, String> p, String key, double def) {
+        String v = p.get(key);
+        if (v == null || v.isBlank()) return def;
+        try {
+            return Double.parseDouble(v.strip());
+        } catch (NumberFormatException ignored) {
+            return def;
+        }
+    }
+
+    private static int parseDurationTicksProp(@Nullable String raw, int defTicks) {
+        if (raw == null || raw.isBlank()) return defTicks;
+        String s = raw.strip().toLowerCase(Locale.ROOT);
+        try {
+            if (s.endsWith("ticks") || s.endsWith("tick") || s.endsWith("t")) {
+                return Math.max(1, (int) Math.round(Double.parseDouble(s.replaceAll("[^0-9.-]", ""))));
+            }
+            if (s.endsWith("seconds") || s.endsWith("second") || s.endsWith("sec") || s.endsWith("s")) {
+                return Math.max(1, (int) Math.round(Double.parseDouble(s.replaceAll("[^0-9.-]", "")) * 20.0));
+            }
+            double val = Double.parseDouble(s);
+            return Math.max(1, (int) Math.round(val));
+        } catch (NumberFormatException ignored) {
+            return defTicks;
+        }
+    }
+
+    @Nullable
+    private Action tryParseV154Action(String head, List<Token> t, boolean hasBlock, List<Line> children) throws ParseException {
+        // 1. Vanilla Menu Overlays: overlay screen "<id>" on [vanilla] <menu> [for|to <target>]:
+        //                           attach screen "<id>" to [vanilla] <menu> [for|to <target>]:
+        if ((head.equals("overlay") || head.equals("attach")) && word(t, 1).equals("screen")) {
+            return parseVanillaOverlayBlock(t, head.equals("attach"), hasBlock, children);
+        }
+        if ((head.equals("remove") || head.equals("detach") || head.equals("delete"))
+                && (word(t, 1).equals("overlay") || (word(t, 1).equals("vanilla") && word(t, 2).equals("overlay")))) {
+            int idx = word(t, 1).equals("vanilla") ? 3 : 2;
+            ExprParser.Parsed idP = ExprParser.parseAtom(t, idx);
+            idx = idP.end();
+            String menu = null;
+            Target target = new Target.Self();
+            while (idx < t.size()) {
+                String kw = word(t, idx);
+                if ((kw.equals("from") || kw.equals("on")) && idx + 1 < t.size()) {
+                    idx++;
+                    if (word(t, idx).equals("vanilla")) idx++;
+                    if (idx < t.size()) {
+                        menu = com.scriptcraft.script.runtime.MenuNames.normalize(t.get(idx).value());
+                        idx++;
+                    }
+                } else if ((kw.equals("for") || kw.equals("to")) && idx + 1 < t.size()) {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается игрок после '" + kw + "'");
+                    target = tp.target();
+                    idx = tp.end();
+                } else {
+                    break;
+                }
+            }
+            return new com.scriptcraft.script.runtime.V154Actions.RemoveVanillaOverlay(target, idP.expression(), menu);
+        }
+        if ((head.equals("clear") || head.equals("remove"))
+                && ((word(t, 1).equals("vanilla") && (word(t, 2).equals("overlays") || word(t, 2).equals("overlay")))
+                || (word(t, 1).equals("all") && word(t, 2).equals("vanilla") && word(t, 3).equals("overlays")))) {
+            int idx = word(t, 1).equals("all") ? 4 : 3;
+            String menu = null;
+            Target target = new Target.Self();
+            while (idx < t.size()) {
+                String kw = word(t, idx);
+                if ((kw.equals("of") || kw.equals("on") || kw.equals("from")) && idx + 1 < t.size()) {
+                    idx++;
+                    if (word(t, idx).equals("vanilla")) idx++;
+                    if (idx < t.size()) {
+                        menu = com.scriptcraft.script.runtime.MenuNames.normalize(t.get(idx).value());
+                        idx++;
+                    }
+                } else if ((kw.equals("for") || kw.equals("to")) && idx + 1 < t.size()) {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается игрок после '" + kw + "'");
+                    target = tp.target();
+                    idx = tp.end();
+                } else {
+                    break;
+                }
+            }
+            return new com.scriptcraft.script.runtime.V154Actions.ClearVanillaOverlays(target, menu);
+        }
+
+        // 2. Spotlights (фонарики, прожекторы, фары)
+        if ((head.equals("spawn") || head.equals("create") || head.equals("set"))
+                && word(t, 1).equals("spotlight") && t.size() >= 4) {
+            if (head.equals("set") && !word(t, 3).equals("at")) {
+                return parseUpdateSpotlight(t);
+            }
+            return parseSpawnSpotlight(t, false);
+        }
+        if (head.equals("attach") && word(t, 1).equals("spotlight")) {
+            return parseSpawnSpotlight(t, true);
+        }
+        if (head.equals("move") && word(t, 1).equals("spotlight")) {
+            ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
+            int idx = idP.end();
+            if (word(t, idx).equals("to") || word(t, idx).equals("at")) idx++;
+            Expression locE = null, xE = null, yE = null, zE = null;
+            if (idx + 2 < t.size() && looksNumericOrCoord(t, idx)) {
+                ExprParser.Parsed xp = ExprParser.parseAtom(t, idx);
+                ExprParser.Parsed yp = ExprParser.parseAtom(t, xp.end());
+                ExprParser.Parsed zp = ExprParser.parseAtom(t, yp.end());
+                xE = xp.expression(); yE = yp.expression(); zE = zp.expression();
+            } else {
+                ExprParser.Parsed lp = ExprParser.parse(t, idx);
+                locE = lp.expression();
+            }
+            return new com.scriptcraft.script.runtime.V154Actions.MoveSpotlight(idP.expression(), locE, xE, yE, zE);
+        }
+        if ((head.equals("remove") || head.equals("delete")) && word(t, 1).equals("spotlight") && t.size() >= 3) {
+            ExprParser.Parsed idP = ExprParser.parse(t, 2);
+            return new com.scriptcraft.script.runtime.V154Actions.RemoveSpotlight(idP.expression());
+        }
+        if ((head.equals("clear") || head.equals("remove"))
+                && (word(t, 1).equals("spotlights") || (word(t, 1).equals("all") && word(t, 2).equals("spotlights")))) {
+            return new com.scriptcraft.script.runtime.V154Actions.ClearSpotlights();
+        }
+
+        // 3. World Decals (декали / наклейки на поверхности)
+        if ((head.equals("place") || head.equals("spawn") || head.equals("set"))
+                && word(t, 1).equals("decal")) {
+            return parsePlaceDecal(t);
+        }
+        if ((head.equals("remove") || head.equals("delete")) && word(t, 1).equals("decal") && t.size() >= 3) {
+            ExprParser.Parsed idP = ExprParser.parse(t, 2);
+            return new com.scriptcraft.script.runtime.V154Actions.RemoveDecal(idP.expression());
+        }
+        if ((head.equals("remove") || head.equals("clear")) && word(t, 1).equals("decals")
+                && (word(t, 2).equals("in") && word(t, 3).equals("radius") || word(t, 2).equals("within"))) {
+            int rIdx = word(t, 2).equals("within") ? 3 : 4;
+            ExprParser.Parsed rP = ExprParser.parseAtom(t, rIdx);
+            int cur = rP.end();
+            if (word(t, cur).equals("blocks") || word(t, cur).equals("block")) cur++;
+            Expression locE = null;
+            Target centerT = null;
+            if ((word(t, cur).equals("of") || word(t, cur).equals("around") || word(t, cur).equals("at")) && cur + 1 < t.size()) {
+                TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                if (tp != null && tp.end() == t.size()) {
+                    centerT = tp.target();
+                } else {
+                    locE = ExprParser.parse(t, cur + 1).expression();
+                }
+            }
+            return new com.scriptcraft.script.runtime.V154Actions.RemoveDecalsInRadius(rP.expression(), locE, centerT);
+        }
+        if ((head.equals("clear") || head.equals("remove"))
+                && (word(t, 1).equals("decals") || (word(t, 1).equals("all") && word(t, 2).equals("decals")))) {
+            return new com.scriptcraft.script.runtime.V154Actions.ClearDecals();
+        }
+
+        // 4. AI & Patrols (NPC + Mobs)
+        if (head.equals("set") && word(t, 1).equals("ai") && word(t, 2).equals("of")) {
+            TargetParser.ParsedEntity entP = TargetParser.parseEntity(t, 3);
+            if (entP == null) throw new ParseException("нужно: set ai of <npc/сущность> to \"<профиль>\"");
+            expectWord(t, entP.end(), "to");
+            ExprParser.Parsed profP = ExprParser.parse(t, entP.end() + 1);
+            return new com.scriptcraft.script.runtime.V154Actions.SetAiProfile(entP.target(), profP.expression());
+        }
+        if (head.equals("apply") && word(t, 1).equals("ai")) {
+            ExprParser.Parsed profP = ExprParser.parseAtom(t, 2);
+            expectWord(t, profP.end(), "to");
+            TargetParser.ParsedEntity entP = TargetParser.parseEntity(t, profP.end() + 1);
+            if (entP == null) throw new ParseException("нужно: apply ai \"<профиль>\" to <npc/сущность>");
+            return new com.scriptcraft.script.runtime.V154Actions.SetAiProfile(entP.target(), profP.expression());
+        }
+        if (head.equals("set") && word(t, 1).equals("patrol") && word(t, 2).equals("of")) {
+            TargetParser.ParsedEntity entP = TargetParser.parseEntity(t, 3);
+            if (entP == null) throw new ParseException("нужно: set patrol of <npc/сущность> to \"<маршрут>\"");
+            expectWord(t, entP.end(), "to");
+            ExprParser.Parsed patP = ExprParser.parse(t, entP.end() + 1);
+            return new com.scriptcraft.script.runtime.V154Actions.SetPatrol(entP.target(), patP.expression());
+        }
+        if ((head.equals("clear") || head.equals("remove")) && word(t, 1).equals("ai") && word(t, 2).equals("of")) {
+            TargetParser.ParsedEntity entP = TargetParser.parseEntity(t, 3);
+            if (entP == null) throw new ParseException("нужно: clear ai of <npc/сущность>");
+            return new com.scriptcraft.script.runtime.V154Actions.ClearAi(entP.target());
+        }
+        if (head.equals("set") && word(t, 1).equals("ai") && word(t, 2).equals("state") && word(t, 3).equals("of")) {
+            TargetParser.ParsedEntity entP = TargetParser.parseEntity(t, 4);
+            if (entP == null) throw new ParseException("нужно: set ai state of <npc/сущность> to idle|patrol|investigate|chase|attack|flee|return");
+            expectWord(t, entP.end(), "to");
+            ExprParser.Parsed stP = ExprParser.parse(t, entP.end() + 1);
+            return new com.scriptcraft.script.runtime.V154Actions.SetAiState(entP.target(), stP.expression());
+        }
+        if (head.equals("set") && word(t, 1).equals("ai") && word(t, 2).equals("target") && word(t, 3).equals("of")) {
+            TargetParser.ParsedEntity entP = TargetParser.parseEntity(t, 4);
+            if (entP == null) throw new ParseException("нужно: set ai target of <npc/сущность> to <цель>");
+            expectWord(t, entP.end(), "to");
+            if (word(t, entP.end() + 1).equals("none") || word(t, entP.end() + 1).equals("null")) {
+                return new com.scriptcraft.script.runtime.V154Actions.SetAiTarget(entP.target(), null);
+            }
+            TargetParser.ParsedEntity tgtP = TargetParser.parseEntity(t, entP.end() + 1);
+            if (tgtP == null) throw new ParseException("ожидается цель после 'to'");
+            return new com.scriptcraft.script.runtime.V154Actions.SetAiTarget(entP.target(), tgtP.target());
+        }
+        if ((head.equals("clear") || head.equals("remove")) && word(t, 1).equals("ai") && word(t, 2).equals("target") && word(t, 3).equals("of")) {
+            TargetParser.ParsedEntity entP = TargetParser.parseEntity(t, 4);
+            if (entP == null) throw new ParseException("нужно: clear ai target of <npc/сущность>");
+            return new com.scriptcraft.script.runtime.V154Actions.SetAiTarget(entP.target(), null);
+        }
+        if (head.equals("make") && t.size() >= 4) {
+            TargetParser.ParsedEntity entP = TargetParser.parseEntity(t, 1);
+            if (entP != null && word(t, entP.end()).equals("investigate")) {
+                int idx = entP.end() + 1;
+                if (word(t, idx).equals("at")) idx++;
+                Expression locE = null, xE = null, yE = null, zE = null;
+                if (idx + 2 < t.size() && looksNumericOrCoord(t, idx)) {
+                    ExprParser.Parsed xp = ExprParser.parseAtom(t, idx);
+                    ExprParser.Parsed yp = ExprParser.parseAtom(t, xp.end());
+                    ExprParser.Parsed zp = ExprParser.parseAtom(t, yp.end());
+                    xE = xp.expression(); yE = yp.expression(); zE = zp.expression();
+                } else {
+                    locE = ExprParser.parse(t, idx).expression();
+                }
+                return new com.scriptcraft.script.runtime.V154Actions.InvestigateLocation(entP.target(), locE, xE, yE, zE);
+            }
+        }
+        if ((head.equals("notify") && word(t, 1).equals("ai") && (word(t, 2).equals("sound") || word(t, 2).equals("noise")))
+                || (head.equals("alert") && word(t, 1).equals("ai"))) {
+            int idx = head.equals("notify") ? 3 : 2;
+            if (word(t, idx).equals("at")) idx++;
+            Expression locE = null, xE = null, yE = null, zE = null, radE = null;
+            if (idx + 2 < t.size() && looksNumericOrCoord(t, idx)) {
+                ExprParser.Parsed xp = ExprParser.parseAtom(t, idx);
+                ExprParser.Parsed yp = ExprParser.parseAtom(t, xp.end());
+                ExprParser.Parsed zp = ExprParser.parseAtom(t, yp.end());
+                xE = xp.expression(); yE = yp.expression(); zE = zp.expression();
+                idx = zp.end();
+            } else {
+                ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+                locE = lp.expression();
+                idx = lp.end();
+            }
+            if ((word(t, idx).equals("radius") || word(t, idx).equals("range") || word(t, idx).equals("within")) && idx + 1 < t.size()) {
+                radE = ExprParser.parseAtom(t, idx + 1).expression();
+            }
+            return new com.scriptcraft.script.runtime.V154Actions.NotifyAiSound(locE, xE, yE, zE, radE);
+        }
+        if (head.equals("add") && word(t, 1).equals("patrol") && (word(t, 2).equals("point") || word(t, 2).equals("waypoint"))) {
+            int idx = 3;
+            if (word(t, idx).equals("at")) idx++;
+            Expression locE = null, xE = null, yE = null, zE = null, waitE = null, yawE = null, pitchE = null, idE = null;
+            if (idx + 2 < t.size() && looksNumericOrCoord(t, idx)) {
+                ExprParser.Parsed xp = ExprParser.parseAtom(t, idx);
+                ExprParser.Parsed yp = ExprParser.parseAtom(t, xp.end());
+                ExprParser.Parsed zp = ExprParser.parseAtom(t, yp.end());
+                xE = xp.expression(); yE = yp.expression(); zE = zp.expression();
+                idx = zp.end();
+            } else {
+                ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+                locE = lp.expression();
+                idx = lp.end();
+            }
+            while (idx < t.size()) {
+                String kw = word(t, idx);
+                if (kw.equals("wait") && idx + 1 < t.size()) {
+                    ExprParser.Parsed wp = ExprParser.parseAtom(t, idx + 1);
+                    waitE = parseDurationSecondsExpr(t, idx + 1, wp);
+                    idx = afterDuration(t, idx + 1, wp.end());
+                } else if ((kw.equals("look") || kw.equals("facing")) && idx + 1 < t.size()) {
+                    ExprParser.Parsed ywp = ExprParser.parseAtom(t, idx + 1);
+                    yawE = ywp.expression();
+                    idx = ywp.end();
+                    if (idx < t.size() && !word(t, idx).equals("to")) {
+                        ExprParser.Parsed pp = ExprParser.parseAtom(t, idx);
+                        pitchE = pp.expression();
+                        idx = pp.end();
+                    }
+                } else if (kw.equals("to") && idx + 1 < t.size()) {
+                    idx++;
+                    if (word(t, idx).equals("patrol")) idx++;
+                    ExprParser.Parsed ip = ExprParser.parseAtom(t, idx);
+                    idE = ip.expression();
+                    idx = ip.end();
+                } else {
+                    idx++;
+                }
+            }
+            if (idE == null) throw new ParseException("нужно: add patrol point <X Y Z | loc> [wait 3s] [look yaw pitch] to \"<маршрут>\"");
+            return new com.scriptcraft.script.runtime.V154Actions.AddPatrolPoint(idE, locE, xE, yE, zE, waitE, yawE, pitchE);
+        }
+        if ((head.equals("clear") || head.equals("remove")) && word(t, 1).equals("patrol") && t.size() >= 3) {
+            ExprParser.Parsed idP = ExprParser.parse(t, 2);
+            return new com.scriptcraft.script.runtime.V154Actions.ClearPatrol(idP.expression());
+        }
+        return null;
+    }
+
+    private Action parseVanillaOverlayBlock(List<Token> t, boolean persistent, boolean hasBlock, List<Line> children) throws ParseException {
+        if (!hasBlock || children.isEmpty()) {
+            throw new ParseException("нужно: overlay screen \"<id>\" on vanilla <menu> [for <цель>]: и элементы ниже с отступом");
+        }
+        String id = quoted(t, 2);
+        int idx = 3;
+        String prep = word(t, idx);
+        if (!prep.equals("on") && !prep.equals("to") && !prep.equals("over")) {
+            throw new ParseException("ожидается 'on vanilla <меню>' или 'to vanilla <меню>'");
+        }
+        idx++;
+        if (word(t, idx).equals("vanilla")) idx++;
+        if (idx >= t.size()) {
+            throw new ParseException("укажите имя ванильного меню (inventory, pause, options, chest, crafting, chat и т.д.)");
+        }
+        String menu = com.scriptcraft.script.runtime.MenuNames.normalize(t.get(idx).value());
+        if (!com.scriptcraft.script.runtime.MenuNames.known(menu)) {
+            throw new ParseException("неизвестное ванильное меню: '" + t.get(idx).value() + "'");
+        }
+        idx++;
+        Target target = new Target.Self();
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            if (kw.equals("for") || kw.equals("to")) {
+                TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                if (tp == null) throw new ParseException("ожидается цель после '" + kw + "' (например: for player)");
+                target = tp.target();
+                idx = tp.end();
+            } else if ((kw.equals("enter_anim") || kw.equals("open_anim") || kw.equals("in_anim")
+                    || kw.equals("idle_anim") || kw.equals("loop_anim")
+                    || kw.equals("exit_anim") || kw.equals("close_anim") || kw.equals("out_anim")
+                    || kw.equals("anim_in") || kw.equals("in_ms")
+                    || kw.equals("anim_out") || kw.equals("out_ms")
+                    || kw.equals("anim_amp") || kw.equals("amp")
+                    || kw.equals("anim_ease") || kw.equals("ease")) && idx + 1 < t.size()) {
+                idx += 2;
+            } else {
+                throw new ParseException("лишнее слово в заголовке overlay screen: '" + t.get(idx).value() + "'");
+            }
+        }
+        List<ScreenElement> elements = new ArrayList<>();
+        for (ParsedElement pe : parseScreenBody(children)) {
+            elements.add(pe.element());
+        }
+        return new com.scriptcraft.script.runtime.V154Actions.SetVanillaOverlay(target, id, menu, persistent, elements);
+    }
+
+    private Action parseSpawnSpotlight(List<Token> t, boolean isAttach) throws ParseException {
+        ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
+        int idx = idP.end();
+        EntityTarget attachEnt = null;
+        byte mode = com.scriptcraft.script.runtime.SpotlightManager.MODE_WORLD;
+        Expression locE = null, xE = null, yE = null, zE = null;
+        Expression yawE = null, pitchE = null, towardsE = null;
+        Expression colE = null, rangeE = null, angleE = null, intE = null;
+        Expression spinE = null, flickE = null, beamAlphaE = null;
+        boolean beam = true;
+        Target viewer = null;
+
+        if (isAttach) {
+            expectWord(t, idx, "to");
+            TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx + 1);
+            if (ep == null) throw new ParseException("нужно: attach spotlight \"<id>\" to <игрок/сущность> ...");
+            attachEnt = ep.target();
+            mode = com.scriptcraft.script.runtime.SpotlightManager.MODE_LOOK;
+            idx = ep.end();
+        } else if (word(t, idx).equals("at")) {
+            idx++;
+            if (idx + 2 < t.size() && looksNumericOrCoord(t, idx)) {
+                ExprParser.Parsed xp = ExprParser.parseAtom(t, idx);
+                ExprParser.Parsed yp = ExprParser.parseAtom(t, xp.end());
+                ExprParser.Parsed zp = ExprParser.parseAtom(t, yp.end());
+                xE = xp.expression(); yE = yp.expression(); zE = zp.expression();
+                idx = zp.end();
+            } else {
+                ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+                locE = lp.expression();
+                idx = lp.end();
+            }
+        }
+
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            switch (kw) {
+                case "body" -> {
+                    mode = com.scriptcraft.script.runtime.SpotlightManager.MODE_BODY;
+                    idx++;
+                }
+                case "mode" -> {
+                    String m = word(t, idx + 1);
+                    if (m.equals("body") || m.equals("vehicle") || m.equals("car") || m.equals("headlight")) {
+                        mode = com.scriptcraft.script.runtime.SpotlightManager.MODE_BODY;
+                    } else if (m.equals("left_hand") || m.equals("offhand")) {
+                        mode = com.scriptcraft.script.runtime.SpotlightManager.MODE_LOOK;
+                        xE = new Expression.Literal(-0.24);
+                        yE = new Expression.Literal(-0.16);
+                        zE = new Expression.Literal(0.28);
+                    } else {
+                        mode = com.scriptcraft.script.runtime.SpotlightManager.MODE_LOOK;
+                    }
+                    idx += 2;
+                }
+                case "yaw" -> {
+                    ExprParser.Parsed ywp = ExprParser.parseAtom(t, idx + 1);
+                    yawE = ywp.expression();
+                    idx = ywp.end();
+                }
+                case "pitch" -> {
+                    ExprParser.Parsed pp = ExprParser.parseAtom(t, idx + 1);
+                    pitchE = pp.expression();
+                    idx = pp.end();
+                }
+                case "offset" -> {
+                    ExprParser.Parsed xp = ExprParser.parseAtom(t, idx + 1);
+                    ExprParser.Parsed yp = ExprParser.parseAtom(t, xp.end());
+                    ExprParser.Parsed zp = ExprParser.parseAtom(t, yp.end());
+                    xE = xp.expression(); yE = yp.expression(); zE = zp.expression();
+                    idx = zp.end();
+                }
+                case "facing", "direction", "dir" -> {
+                    ExprParser.Parsed ywp = ExprParser.parseAtom(t, idx + 1);
+                    yawE = ywp.expression();
+                    idx = ywp.end();
+                    if (idx < t.size() && looksNumericOrCoord(t, idx)) {
+                        ExprParser.Parsed pp = ExprParser.parseAtom(t, idx);
+                        pitchE = pp.expression();
+                        idx = pp.end();
+                    }
+                }
+                case "towards", "target" -> {
+                    ExprParser.Parsed tp = ExprParser.parseAtom(t, idx + 1);
+                    towardsE = tp.expression();
+                    idx = tp.end();
+                }
+                case "color" -> {
+                    ExprParser.Parsed cp = ExprParser.parseAtom(t, idx + 1);
+                    colE = cp.expression();
+                    idx = cp.end();
+                }
+                case "range", "distance", "length" -> {
+                    ExprParser.Parsed rp = ExprParser.parseAtom(t, idx + 1);
+                    rangeE = rp.expression();
+                    idx = rp.end();
+                }
+                case "angle", "fov", "cone" -> {
+                    ExprParser.Parsed ap = ExprParser.parseAtom(t, idx + 1);
+                    angleE = ap.expression();
+                    idx = ap.end();
+                }
+                case "intensity", "brightness", "power" -> {
+                    ExprParser.Parsed ip = ExprParser.parseAtom(t, idx + 1);
+                    intE = ip.expression();
+                    idx = ip.end();
+                }
+                case "spin", "rotate" -> {
+                    ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
+                    spinE = sp.expression();
+                    idx = sp.end();
+                }
+                case "flicker" -> {
+                    ExprParser.Parsed fp = ExprParser.parseAtom(t, idx + 1);
+                    flickE = fp.expression();
+                    idx = fp.end();
+                }
+                case "beam", "volumetric" -> {
+                    beam = true;
+                    idx++;
+                    if (word(t, idx).equals("alpha") && idx + 1 < t.size()) {
+                        ExprParser.Parsed ba = ExprParser.parseAtom(t, idx + 1);
+                        beamAlphaE = ba.expression();
+                        idx = ba.end();
+                    } else if (idx < t.size() && looksNumericOrCoord(t, idx)) {
+                        ExprParser.Parsed ba = ExprParser.parseAtom(t, idx);
+                        beamAlphaE = ba.expression();
+                        idx = ba.end();
+                    }
+                }
+                case "no" -> {
+                    if (word(t, idx + 1).equals("beam") || word(t, idx + 1).equals("volumetric")) {
+                        beam = false;
+                        idx += 2;
+                    } else {
+                        idx++;
+                    }
+                }
+                case "for", "to" -> {
+                    TargetParser.Parsed vp = TargetParser.parse(t, idx + 1);
+                    if (vp == null) throw new ParseException("ожидается игрок после '" + kw + "'");
+                    viewer = vp.target();
+                    idx = vp.end();
+                }
+                default -> throw new ParseException("неизвестный параметр spotlight: '" + t.get(idx).value() + "'");
+            }
+        }
+        return new com.scriptcraft.script.runtime.V154Actions.SpawnSpotlight(
+                idP.expression(), attachEnt, mode, locE, xE, yE, zE, yawE, pitchE, towardsE,
+                colE, rangeE, angleE, intE, spinE, flickE, beam, beamAlphaE, viewer);
+    }
+
+    private Action parseUpdateSpotlight(List<Token> t) throws ParseException {
+        ExprParser.Parsed idP = ExprParser.parseAtom(t, 2);
+        int idx = idP.end();
+        String prop = word(t, idx);
+        idx++;
+        if (word(t, idx).equals("to")) idx++;
+        ExprParser.Parsed v1 = ExprParser.parseAtom(t, idx);
+        Expression v2 = null;
+        if (v1.end() < t.size()) {
+            v2 = ExprParser.parseAtom(t, v1.end()).expression();
+        }
+        return new com.scriptcraft.script.runtime.V154Actions.UpdateSpotlight(idP.expression(), prop, v1.expression(), v2);
+    }
+
+    private Action parsePlaceDecal(List<Token> t) throws ParseException {
+        int idx = 2;
+        Expression idE = null;
+        if (idx < t.size() && !word(t, idx).equals("at") && !word(t, idx).equals("texture")) {
+            ExprParser.Parsed ip = ExprParser.parseAtom(t, idx);
+            idE = ip.expression();
+            idx = ip.end();
+        }
+        Expression locE = null, xE = null, yE = null, zE = null;
+        Expression faceE = null, texE = null, wE = null, hE = null;
+        Expression rotE = null, colE = null, alphaE = null, ttlE = null;
+        boolean emissive = false, persistent = false;
+        Target viewer = null;
+
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            switch (kw) {
+                case "at" -> {
+                    idx++;
+                    if (idx + 2 < t.size() && looksNumericOrCoord(t, idx)) {
+                        ExprParser.Parsed xp = ExprParser.parseAtom(t, idx);
+                        ExprParser.Parsed yp = ExprParser.parseAtom(t, xp.end());
+                        ExprParser.Parsed zp = ExprParser.parseAtom(t, yp.end());
+                        xE = xp.expression(); yE = yp.expression(); zE = zp.expression();
+                        idx = zp.end();
+                    } else {
+                        ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+                        locE = lp.expression();
+                        idx = lp.end();
+                    }
+                }
+                case "face", "side", "on" -> {
+                    ExprParser.Parsed fp = ExprParser.parseAtom(t, idx + 1);
+                    faceE = fp.expression();
+                    idx = fp.end();
+                }
+                case "texture", "tex", "image", "sprite" -> {
+                    ExprParser.Parsed tp = ExprParser.parseAtom(t, idx + 1);
+                    texE = tp.expression();
+                    idx = tp.end();
+                }
+                case "size" -> {
+                    String rawSz = idx + 1 < t.size() ? t.get(idx + 1).value() : "";
+                    int xPos = rawSz.toLowerCase(Locale.ROOT).indexOf('x');
+                    if (xPos > 0 && xPos + 1 < rawSz.length()) {
+                        try {
+                            wE = new Expression.Literal(Double.parseDouble(rawSz.substring(0, xPos)));
+                            hE = new Expression.Literal(Double.parseDouble(rawSz.substring(xPos + 1)));
+                            idx += 2;
+                        } catch (NumberFormatException e) {
+                            ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
+                            wE = sp.expression(); hE = sp.expression();
+                            idx = sp.end();
+                        }
+                    } else {
+                        ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
+                        wE = sp.expression(); hE = sp.expression();
+                        idx = sp.end();
+                    }
+                }
+                case "scale" -> {
+                    ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
+                    wE = sp.expression(); hE = sp.expression();
+                    idx = sp.end();
+                }
+                case "rotation", "rot", "rotate" -> {
+                    ExprParser.Parsed rp = ExprParser.parseAtom(t, idx + 1);
+                    rotE = rp.expression();
+                    idx = rp.end();
+                }
+                case "color", "tint" -> {
+                    ExprParser.Parsed cp = ExprParser.parseAtom(t, idx + 1);
+                    colE = cp.expression();
+                    idx = cp.end();
+                }
+                case "alpha", "opacity" -> {
+                    ExprParser.Parsed ap = ExprParser.parseAtom(t, idx + 1);
+                    alphaE = ap.expression();
+                    idx = ap.end();
+                }
+                case "emissive", "glow", "fullbright" -> {
+                    emissive = true;
+                    idx++;
+                }
+                case "persistent", "persist", "save" -> {
+                    persistent = true;
+                    idx++;
+                }
+                case "ttl", "duration", "for" -> {
+                    if (kw.equals("for") && idx + 1 < t.size()) {
+                        TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                        if (tp != null && !looksNumericOrCoord(t, idx + 1)) {
+                            viewer = tp.target();
+                            idx = tp.end();
+                            break;
+                        }
+                    }
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    ttlE = parseDurationSecondsExpr(t, idx + 1, dp);
+                    idx = afterDuration(t, idx + 1, dp.end());
+                }
+                case "to" -> {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается игрок после 'to'");
+                    viewer = tp.target();
+                    idx = tp.end();
+                }
+                default -> throw new ParseException("неизвестный параметр decal: '" + t.get(idx).value() + "'");
+            }
+        }
+        if (texE == null) {
+            throw new ParseException("нужно указать texture \"<путь>\" в place decal");
+        }
+        return new com.scriptcraft.script.runtime.V154Actions.PlaceDecal(
+                idE, locE, xE, yE, zE, faceE, texE, wE, hE, rotE, colE, alphaE, emissive, ttlE, persistent, viewer);
+    }
+
+    private boolean looksNumericOrCoord(List<Token> t, int idx) {
+        if (idx >= t.size()) return false;
+        Token tok = t.get(idx);
+        if (tok.quoted()) return false;
+        String v = tok.value();
+        return NUMBER.matcher(v).matches() || (v.startsWith("{") && v.endsWith("}")) || v.startsWith("~");
     }
 }

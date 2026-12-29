@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.scriptcraft.lang.Messages;
 import com.scriptcraft.network.RegionSyncPacket;
+import com.scriptcraft.script.parser.PatrolDefinition;
 import com.scriptcraft.script.parser.RegionDefinition;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -77,6 +78,19 @@ public final class ClientRegionCamera {
         void onComplete(@Nullable PickResult result);
     }
 
+    public record PatrolPickResult(
+            String world,
+            String mode,
+            double speed,
+            List<PatrolDefinition.Waypoint> points
+    ) {
+    }
+
+    @FunctionalInterface
+    public interface PatrolPickCallback {
+        void onComplete(@Nullable PatrolPickResult result);
+    }
+
     /** Клиентская невидимая сущность-якорь свободной камеры (игрок остаётся на месте!). */
     private static final class FreeCamEntity extends Entity {
         FreeCamEntity(Level level) {
@@ -103,15 +117,17 @@ public final class ClientRegionCamera {
         }
     }
 
-    // ── Синхронизированные регионы мира для 3D-визуализации ───────────────────
+    // ── Синхронизированные регионы и патрули мира для 3D-визуализации ─────────
     private static List<RegionDefinition> serverRegions = List.of();
+    private static List<PatrolDefinition> serverPatrols = List.of();
     private static boolean showWorldBoundaries = false;
     private static String focusRegionId = "";
 
     public enum PickerMode {
         REGION,
         SCHEMATIC_AREA,
-        SCHEMATIC_PASTE
+        SCHEMATIC_PASTE,
+        PATROL_PATH
     }
 
     // ── Состояние свободной 3D-камеры выделения ──────────────────────────────
@@ -119,6 +135,10 @@ public final class ClientRegionCamera {
     private static PickerMode pickerMode = PickerMode.REGION;
     private static int ghostSizeX = 1, ghostSizeY = 1, ghostSizeZ = 1;
     private static int ghostRotDeg = 0;
+    private static final List<PatrolDefinition.Waypoint> patrolPoints = new ArrayList<>();
+    private static String patrolMode = PatrolDefinition.MODE_LOOP;
+    private static double patrolSpeed = 0.9;
+    @Nullable private static PatrolPickCallback patrolCallback = null;
     private static FreeCamEntity camEntity = null;
     private static double camX, camY, camZ;
     private static float camYaw, camPitch;
@@ -153,6 +173,54 @@ public final class ClientRegionCamera {
         serverRegions = out;
         showWorldBoundaries = pkt.showAll();
         focusRegionId = pkt.focusRegionId() == null ? "" : pkt.focusRegionId();
+    }
+
+    public static void setServerPatrols(List<PatrolDefinition> list) {
+        serverPatrols = list == null ? List.of() : List.copyOf(list);
+    }
+
+    public static List<PatrolDefinition> serverPatrols() {
+        return serverPatrols;
+    }
+
+    /** Запускает свободную 3D-камеру расстановки точек маршрута патрулирования (v1.5.3). */
+    public static void startPatrolPick(String id, String initMode, double initSpeed,
+                                       @Nullable List<PatrolDefinition.Waypoint> initialPoints,
+                                       PatrolPickCallback cb) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null || mc.level == null) return;
+
+        pickerMode = PickerMode.PATROL_PATH;
+        regionId = id == null || id.isBlank() ? "patrol" : id.strip();
+        regionColor = 0xFFF59E0B;
+        patrolMode = PatrolDefinition.normalizeMode(initMode);
+        patrolSpeed = Math.max(0.1, Math.min(3.0, initSpeed <= 0 ? 0.9 : initSpeed));
+        patrolPoints.clear();
+        if (initialPoints != null) {
+            patrolPoints.addAll(initialPoints);
+        }
+        callback = null;
+        patrolCallback = cb;
+
+        camX = mc.player.getX();
+        camY = mc.player.getEyeY() + 1.5;
+        camZ = mc.player.getZ();
+        camYaw = mc.player.getYRot();
+        camPitch = Mth.clamp(mc.player.getXRot(), -88f, 88f);
+        lockedPlayerYaw = mc.player.getYRot();
+        lockedPlayerPitch = mc.player.getXRot();
+        lockedHeadYaw = mc.player.yHeadRot;
+        lockedBodyYaw = mc.player.yBodyRot;
+        flySpeed = 0.55;
+        lastFrameNs = System.nanoTime();
+
+        camEntity = new FreeCamEntity(mc.level);
+        syncCamEntity();
+        active = true;
+        mc.setScreen(null);
+        mc.setCameraEntity(camEntity);
+        ClientToasts.push(tr("&63D-камера маршрута патруля! &7ЛКМ — точка, Shift+ЛКМ — пост с обзором, ПКМ — удалить, R — режим, Enter/F — готово",
+                "&6Patrol Path Free-Cam! &7LMB add point, Shift+LMB guard lookout, RMB undo, R mode, Enter/F confirm"));
     }
 
     /** Запускает свободную 3D-камеру из Редактора Studio (без команд и без палок!). */
@@ -245,6 +313,26 @@ public final class ClientRegionCamera {
     public static void finish(boolean confirm) {
         if (!active) return;
         Minecraft mc = Minecraft.getInstance();
+        if (pickerMode == PickerMode.PATROL_PATH) {
+            PatrolPickResult pRes = null;
+            if (confirm && mc != null && mc.level != null) {
+                String dim = mc.level.dimension().location().toString();
+                pRes = new PatrolPickResult(dim, patrolMode, patrolSpeed, List.copyOf(patrolPoints));
+            } else if (!confirm) {
+                ClientToasts.push(tr("&7Расстановка маршрута отменена", "&7Patrol path picking cancelled"));
+            }
+            stopCameraInternal();
+            PatrolPickCallback pcb = patrolCallback;
+            patrolCallback = null;
+            patrolPoints.clear();
+            if (pcb != null) {
+                pcb.onComplete(pRes);
+            }
+            if (mc != null) {
+                mc.setScreen(new StudioScreen());
+            }
+            return;
+        }
         PickResult result = null;
         if (confirm && mc != null && mc.level != null) {
             String dim = mc.level.dimension().location().toString();
@@ -339,7 +427,10 @@ public final class ClientRegionCamera {
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         stopCameraInternal();
         callback = null;
+        patrolCallback = null;
+        patrolPoints.clear();
         serverRegions = List.of();
+        serverPatrols = List.of();
         showWorldBoundaries = false;
         StudioUniversalEditor.resetSchematicCache();
     }
@@ -454,6 +545,48 @@ public final class ClientRegionCamera {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.screen != null) return;
         BlockPos hit = raycastTarget(mc);
+        if (pickerMode == PickerMode.PATROL_PATH) {
+            long win = mc.getWindow().getWindow();
+            boolean shift = InputConstants.isKeyDown(win, GLFW.GLFW_KEY_LEFT_SHIFT)
+                    || InputConstants.isKeyDown(win, GLFW.GLFW_KEY_RIGHT_SHIFT);
+            if (event.isAttack()) {
+                double wx = hit.getX() + 0.5;
+                double wy = hit.getY() + 1.0;
+                double wz = hit.getZ() + 0.5;
+                int waitTicks = shift ? 60 : 0;
+                float ly = Math.round(camYaw * 10f) / 10f;
+                float lp = Math.round(camPitch * 10f) / 10f;
+                patrolPoints.add(new PatrolDefinition.Waypoint(wx, wy, wz, waitTicks, ly, lp, shift));
+                int idx = patrolPoints.size();
+                if (shift) {
+                    ClientToasts.push(tr("&6Точка #" + idx + " (пост 3с, обзор): &f" + hit.getX() + " " + (hit.getY() + 1) + " " + hit.getZ(),
+                            "&6Point #" + idx + " (3s lookout): &f" + hit.getX() + " " + (hit.getY() + 1) + " " + hit.getZ()));
+                } else {
+                    ClientToasts.push(tr("&aТочка #" + idx + ": &f" + hit.getX() + " " + (hit.getY() + 1) + " " + hit.getZ(),
+                            "&aPoint #" + idx + ": &f" + hit.getX() + " " + (hit.getY() + 1) + " " + hit.getZ()));
+                }
+            } else if (event.isUseItem()) {
+                if (!patrolPoints.isEmpty()) {
+                    int rmIdx = patrolPoints.size() - 1;
+                    if (shift) {
+                        double bestDist = 9.0;
+                        double hx = hit.getX() + 0.5, hy = hit.getY() + 1.0, hz = hit.getZ() + 0.5;
+                        for (int i = 0; i < patrolPoints.size(); i++) {
+                            PatrolDefinition.Waypoint wp = patrolPoints.get(i);
+                            double d2 = (wp.x() - hx) * (wp.x() - hx) + (wp.y() - hy) * (wp.y() - hy) + (wp.z() - hz) * (wp.z() - hz);
+                            if (d2 < bestDist) {
+                                bestDist = d2;
+                                rmIdx = i;
+                            }
+                        }
+                    }
+                    patrolPoints.remove(rmIdx);
+                    ClientToasts.push(tr("&eУдалена точка #" + (rmIdx + 1) + " &7(осталось: " + patrolPoints.size() + ")",
+                            "&eRemoved point #" + (rmIdx + 1) + " &7(remaining: " + patrolPoints.size() + ")"));
+                }
+            }
+            return;
+        }
         if (pickerMode == PickerMode.SCHEMATIC_PASTE) {
             if (event.isAttack() || event.isUseItem()) {
                 hasPos1 = true;
@@ -514,7 +647,13 @@ public final class ClientRegionCamera {
         }
         if (mc.screen != null) return;
         if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_F) {
-            if (pickerMode != PickerMode.SCHEMATIC_PASTE && !hasPos1) {
+            if (pickerMode == PickerMode.PATROL_PATH) {
+                if (patrolPoints.isEmpty()) {
+                    ClientToasts.push(tr("&cДобавьте хотя бы 1 точку маршрута (ЛКМ)!", "&cAdd at least 1 patrol waypoint (LMB) first!"));
+                } else {
+                    finish(true);
+                }
+            } else if (pickerMode != PickerMode.SCHEMATIC_PASTE && !hasPos1) {
                 ClientToasts.push(tr("&cСначала поставьте хотя бы Точку 1 (ЛКМ)!", "&cPick at least Point 1 (LMB) first!"));
             } else {
                 finish(true);
@@ -529,6 +668,19 @@ public final class ClientRegionCamera {
         } else if (key == GLFW.GLFW_KEY_R && pickerMode == PickerMode.SCHEMATIC_PASTE) {
             ghostRotDeg = (ghostRotDeg + 90) % 360;
             ClientToasts.push(tr("&aПоворот схематики: &f" + ghostRotDeg + "°", "&aSchematic rotation: &f" + ghostRotDeg + "°"));
+        } else if (key == GLFW.GLFW_KEY_R && pickerMode == PickerMode.PATROL_PATH) {
+            patrolMode = switch (patrolMode) {
+                case PatrolDefinition.MODE_LOOP -> PatrolDefinition.MODE_PINGPONG;
+                case PatrolDefinition.MODE_PINGPONG -> PatrolDefinition.MODE_ONCE;
+                default -> PatrolDefinition.MODE_LOOP;
+            };
+            ClientToasts.push(tr("&6Режим маршрута: &f" + patrolMode, "&6Patrol mode: &f" + patrolMode));
+        } else if ((key == GLFW.GLFW_KEY_BACKSPACE || key == GLFW.GLFW_KEY_X) && pickerMode == PickerMode.PATROL_PATH) {
+            if (!patrolPoints.isEmpty()) {
+                patrolPoints.remove(patrolPoints.size() - 1);
+                ClientToasts.push(tr("&eОтмена последней точки &7(осталось: " + patrolPoints.size() + ")",
+                        "&eUndid last waypoint &7(remaining: " + patrolPoints.size() + ")"));
+            }
         }
     }
 
@@ -574,7 +726,22 @@ public final class ClientRegionCamera {
                 drawWireBox(pose, aimPos.getX() - 0.01, aimPos.getY() - 0.01, aimPos.getZ() - 0.01,
                         aimPos.getX() + 1.01, aimPos.getY() + 1.01, aimPos.getZ() + 1.01, 0xFF38BDF8, 0.95f);
             }
-            if (pickerMode == PickerMode.SCHEMATIC_PASTE) {
+            if (pickerMode == PickerMode.PATROL_PATH) {
+                for (PatrolDefinition pd : serverPatrols) {
+                    if (pd.id().equalsIgnoreCase(regionId)) continue;
+                    if (!pd.world().isEmpty() && !pd.world().equalsIgnoreCase(curDim)) continue;
+                    drawPatrolPath3d(pose, pd.points(), pd.mode(), 0xFF64748B, 0.42f);
+                }
+                drawPatrolPath3d(pose, patrolPoints, patrolMode, 0xFFF59E0B, 0.95f);
+                if (aimPos != null) {
+                    double ax = aimPos.getX() + 0.5, ay = aimPos.getY() + 1.0, az = aimPos.getZ() + 0.5;
+                    drawCircleRing(pose, ax, ay + 0.05, az, 0.35, 0, 0xFF38BDF8, 0.85f);
+                    if (!patrolPoints.isEmpty()) {
+                        PatrolDefinition.Waypoint last = patrolPoints.get(patrolPoints.size() - 1);
+                        drawLine3d(pose, last.x(), last.y() + 0.45, last.z(), ax, ay + 0.45, az, 0xFF38BDF8, 0.7f);
+                    }
+                }
+            } else if (pickerMode == PickerMode.SCHEMATIC_PASTE) {
                 BlockPos base = hasPos1 ? new BlockPos(p1x, p1y, p1z) : aimPos;
                 if (base != null) {
                     int sx = (ghostRotDeg == 90 || ghostRotDeg == 270) ? ghostSizeZ : ghostSizeX;
@@ -676,6 +843,55 @@ public final class ClientRegionCamera {
         buf.endBatch(RenderType.lines());
     }
 
+    private static void drawLine3d(PoseStack pose, double x0, double y0, double z0,
+                                   double x1, double y1, double z1, int argb, float alpha) {
+        var buf = Minecraft.getInstance().renderBuffers().bufferSource();
+        var lines = buf.getBuffer(RenderType.lines());
+        float r = ((argb >> 16) & 0xFF) / 255f;
+        float g = ((argb >> 8) & 0xFF) / 255f;
+        float b = (argb & 0xFF) / 255f;
+        Matrix4f mat = pose.last().pose();
+        lines.vertex(mat, (float) x0, (float) y0, (float) z0).color(r, g, b, alpha).normal(0, 1, 0).endVertex();
+        lines.vertex(mat, (float) x1, (float) y1, (float) z1).color(r, g, b, alpha).normal(0, 1, 0).endVertex();
+        buf.endBatch(RenderType.lines());
+    }
+
+    private static void drawPatrolPath3d(PoseStack pose, List<PatrolDefinition.Waypoint> pts,
+                                         String mode, int argb, float alpha) {
+        if (pts == null || pts.isEmpty()) return;
+        for (int i = 0; i < pts.size(); i++) {
+            PatrolDefinition.Waypoint wp = pts.get(i);
+            int ptCol = (i == 0) ? 0xFF22C55E : (i == pts.size() - 1 ? 0xFFF59E0B : argb);
+            double r = wp.hasLook() ? 0.34 : 0.26;
+            drawFilledAndWireBox(pose,
+                    wp.x() - r, wp.y() + 0.02, wp.z() - r,
+                    wp.x() + r, wp.y() + (wp.waitTicks() > 0 ? 1.55 : 0.9), wp.z() + r,
+                    ptCol, 0.20f * alpha, alpha);
+            drawCircleRing(pose, wp.x(), wp.y() + 0.06, wp.z(), r + 0.16, 0, ptCol, alpha * 0.85f);
+            if (wp.hasLook()) {
+                double yawRad = Math.toRadians(wp.lookYaw());
+                double pitchRad = Math.toRadians(wp.lookPitch());
+                double lx = -Math.sin(yawRad) * Math.cos(pitchRad);
+                double ly = -Math.sin(pitchRad);
+                double lz = Math.cos(yawRad) * Math.cos(pitchRad);
+                drawLine3d(pose, wp.x(), wp.y() + 1.45, wp.z(),
+                        wp.x() + lx * 1.6, wp.y() + 1.45 + ly * 1.6, wp.z() + lz * 1.6,
+                        0xFF38BDF8, alpha);
+            }
+            if (i + 1 < pts.size()) {
+                PatrolDefinition.Waypoint next = pts.get(i + 1);
+                drawLine3d(pose, wp.x(), wp.y() + 0.45, wp.z(),
+                        next.x(), next.y() + 0.45, next.z(), argb, alpha);
+            }
+        }
+        if (pts.size() >= 2 && PatrolDefinition.MODE_LOOP.equals(mode)) {
+            PatrolDefinition.Waypoint last = pts.get(pts.size() - 1);
+            PatrolDefinition.Waypoint first = pts.get(0);
+            drawLine3d(pose, last.x(), last.y() + 0.45, last.z(),
+                    first.x(), first.y() + 0.45, first.z(), 0xFF22C55E, alpha * 0.75f);
+        }
+    }
+
     private static void drawWireBox(PoseStack pose, double x1, double y1, double z1,
                                     double x2, double y2, double z2, int argb, float alpha) {
         var buf = Minecraft.getInstance().renderBuffers().bufferSource();
@@ -745,7 +961,20 @@ public final class ClientRegionCamera {
         String posInfo;
         String line1;
         String line3;
-        if (pickerMode == PickerMode.SCHEMATIC_PASTE) {
+        if (pickerMode == PickerMode.PATROL_PATH) {
+            String lastPt = "—";
+            if (!patrolPoints.isEmpty()) {
+                PatrolDefinition.Waypoint lw = patrolPoints.get(patrolPoints.size() - 1);
+                lastPt = String.format(Locale.ROOT, "%.1f %.1f %.1f", lw.x(), lw.y(), lw.z());
+            }
+            posInfo = tr("Точек: ", "Points: ") + patrolPoints.size()
+                    + "  |  " + tr("Режим: ", "Mode: ") + patrolMode.toUpperCase(Locale.ROOT)
+                    + "  |  " + tr("Последняя: ", "Last: ") + lastPt;
+            line1 = tr("📍 3D-маршрут патруля [", "📍 Patrol Path [") + regionId + "] · "
+                    + tr("Скор.: ", "Speed: ") + String.format(Locale.ROOT, "%.1fx", flySpeed * 2.0);
+            line3 = tr("ЛКМ: Точка · Shift+ЛКМ: Пост(3с+обзор) · ПКМ: Удалить · R: Режим · Enter/F: Готово · Esc: Отмена",
+                    "LMB: Point · Shift+LMB: Lookout(3s) · RMB: Undo · R: Mode · Enter/F: Confirm · Esc: Cancel");
+        } else if (pickerMode == PickerMode.SCHEMATIC_PASTE) {
             BlockPos bp = hasPos1 ? new BlockPos(p1x, p1y, p1z) : aimPos;
             String pt = bp != null ? (bp.getX() + " " + bp.getY() + " " + bp.getZ()) : "—";
             posInfo = tr("Точка вставки: ", "Paste target: ") + pt

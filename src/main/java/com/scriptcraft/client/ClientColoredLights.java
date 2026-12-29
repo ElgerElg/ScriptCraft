@@ -124,22 +124,23 @@ public final class ClientColoredLights {
     }
 
     public static boolean hasAnyActiveLight() {
-        return hasActiveLights;
+        return hasActiveLights || ClientSpotlights.hasAnyActive();
     }
 
     /**
-     * Трилинейная выборка цветного RGB-света в произвольной мировой точке (x, y, z) для освещения
-     * 3D-моделей (игроков, мобов, 3D Geo-сущностей, 3D Geo-блоков, предметов и сундуков).
+     * Трилинейная выборка цветного RGB-света + направленных прожекторов/фонариков в произвольной мировой точке (x, y, z)
+     * для освещения 3D-моделей (игроков, мобов, 3D Geo-сущностей, 3D Geo-блоков, предметов и сундуков).
      * Возвращает {@code float[]{r, g, b}} (0..1+) либо {@code null}, если точка не освещена кастомным светом.
      */
     @Nullable
     public static float[] sampleLightAt(double wx, double wy, double wz) {
+        float[] spot = ClientSpotlights.sampleLightAt(wx, wy, wz);
         if (!hasActiveLights) {
-            return null;
+            return spot;
         }
         Long2ObjectOpenHashMap<float[]> field = ACTIVE_AIR_FIELD;
         if (field == null || field.isEmpty()) {
-            return null;
+            return spot;
         }
         double sx = wx - 0.5D;
         double sy = wy - 0.5D;
@@ -195,7 +196,7 @@ public final class ClientColoredLights {
                     }
                 }
                 if (cnt == 0) {
-                    return null;
+                    return spot;
                 }
                 float inv = 1.0f / cnt;
                 accR *= inv;
@@ -210,6 +211,11 @@ public final class ClientColoredLights {
             accB *= norm;
         }
 
+        if (spot != null) {
+            accR += spot[0];
+            accG += spot[1];
+            accB += spot[2];
+        }
         if (accR + accG + accB < 0.015f) {
             return null;
         }

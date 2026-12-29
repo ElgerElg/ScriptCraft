@@ -166,6 +166,8 @@ public final class ClientEvents {
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
             ClientMovingStructures.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
             ClientColoredLights.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
+            ClientSpotlights.renderWorld(event.getPoseStack(), event.getCamera().getPosition(), event.getPartialTick());
+            ClientDecals.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
             ClientHud.renderWaypointBeams(event.getPoseStack(), event.getCamera().getPosition());
             ClientRegionCamera.renderWorldBoundaries(event.getPoseStack(), event.getCamera().getPosition());
         }
@@ -201,6 +203,9 @@ public final class ClientEvents {
         ClientSkinManager.resetSession();
         ClientWorldScreens.reset();
         ClientColoredLights.reset();
+        ClientSpotlights.reset();
+        ClientDecals.reset();
+        ClientVanillaOverlays.reset();
         ClientAtmosphere.reset();
         ClientMovingStructures.reset();
         ClientParticleSystem.reset();
@@ -228,26 +233,74 @@ public final class ClientEvents {
      */
     @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
     public static void onScreenOpening(ScreenEvent.Opening event) {
+        Screen prev = event.getCurrentScreen();
         Screen screen = event.getNewScreen();
-        if (screen instanceof ScriptScreen) {
+        String prevMenu = (prev != null && !(prev instanceof ScriptScreen) && !(prev instanceof StudioScreen))
+                ? ClientMenus.name(prev) : null;
+        String nextMenu = (screen != null && !(screen instanceof ScriptScreen) && !(screen instanceof StudioScreen))
+                ? ClientMenus.name(screen) : null;
+        if (prevMenu != null && !prevMenu.equals(nextMenu)) {
+            ClientVanillaOverlays.onVanillaMenuClosed(prevMenu);
+            if (Minecraft.getInstance().getConnection() != null) {
+                ModNetwork.sendToServer(new InputPacket(InputPacket.CLOSE, prevMenu));
+            }
+        }
+        if (screen instanceof ScriptScreen || nextMenu == null) {
             return;
         }
-        String menu = ClientMenus.name(screen);
-        if (menu == null) {
+        if (ClientMenus.consumeBypass(nextMenu)) {
+            if (Minecraft.getInstance().getConnection() != null) {
+                ModNetwork.sendToServer(new InputPacket(InputPacket.OPEN, nextMenu));
+            }
             return;
         }
-        if (ClientMenus.consumeBypass(menu)) {
-            return;
-        }
-        String parent = com.scriptcraft.script.runtime.MenuNames.parentCategory(menu);
-        if (ClientInput.cancels(menu) || (parent != null && ClientInput.cancels(parent))) {
+        String parent = com.scriptcraft.script.runtime.MenuNames.parentCategory(nextMenu);
+        if (ClientInput.cancels(nextMenu) || (parent != null && ClientInput.cancels(parent))) {
             event.setCanceled(true);
         }
-        if (ClientInput.watchesMenu(menu)) {
-            ModNetwork.sendToServer(new InputPacket(InputPacket.OPEN, menu));
+        if (ClientInput.watchesMenu(nextMenu)) {
+            ModNetwork.sendToServer(new InputPacket(InputPacket.OPEN, nextMenu));
         } else if (parent != null && ClientInput.watchesMenu(parent)) {
             ModNetwork.sendToServer(new InputPacket(InputPacket.OPEN, parent));
+        } else if (!event.isCanceled() && Minecraft.getInstance().getConnection() != null) {
+            // Сообщаем серверу об открытии ванильного экрана для живого обновления оверлеев поверх ванильных меню
+            ModNetwork.sendToServer(new InputPacket(InputPacket.OPEN, nextMenu));
         }
+    }
+
+    @SubscribeEvent
+    public static void onVanillaOverlayRenderPost(ScreenEvent.Render.Post event) {
+        ClientVanillaOverlays.onScreenRenderPost(event);
+    }
+
+    @SubscribeEvent
+    public static void onVanillaOverlayMousePressed(ScreenEvent.MouseButtonPressed.Pre event) {
+        ClientVanillaOverlays.onMousePressed(event);
+    }
+
+    @SubscribeEvent
+    public static void onVanillaOverlayMouseReleased(ScreenEvent.MouseButtonReleased.Pre event) {
+        ClientVanillaOverlays.onMouseReleased(event);
+    }
+
+    @SubscribeEvent
+    public static void onVanillaOverlayMouseDragged(ScreenEvent.MouseDragged.Pre event) {
+        ClientVanillaOverlays.onMouseDragged(event);
+    }
+
+    @SubscribeEvent
+    public static void onVanillaOverlayMouseScrolled(ScreenEvent.MouseScrolled.Pre event) {
+        ClientVanillaOverlays.onMouseScrolled(event);
+    }
+
+    @SubscribeEvent
+    public static void onVanillaOverlayKeyPressed(ScreenEvent.KeyPressed.Pre event) {
+        ClientVanillaOverlays.onKeyPressed(event);
+    }
+
+    @SubscribeEvent
+    public static void onVanillaOverlayCharTyped(ScreenEvent.CharacterTyped.Pre event) {
+        ClientVanillaOverlays.onCharTyped(event);
     }
 
     /**

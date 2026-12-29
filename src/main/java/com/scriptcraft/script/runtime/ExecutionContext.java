@@ -76,7 +76,10 @@ public final class ExecutionContext {
             "downloaded_bytes", "total_bytes", "remaining_bytes",
             "downloaded_mb", "total_mb", "remaining_mb",
             "file", "current_file", "file_name",
-            "reload_percent", "reload_source", "source"
+            "reload_percent", "reload_source", "source",
+            "ai_state", "old_state", "new_state", "patrol", "waypoint", "waypoint_index",
+            "entity", "entity_uuid", "target", "target_uuid",
+            "sound_x", "sound_y", "sound_z"
     );
 
     private static final Pattern EPHEMERAL_EXPR_REF = Pattern.compile(

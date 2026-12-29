@@ -22,6 +22,8 @@ import com.scriptcraft.screen.Anchor;
 import com.scriptcraft.screen.EntityElement;
 import com.scriptcraft.screen.Layout;
 import com.scriptcraft.screen.ScreenMeta;
+import com.scriptcraft.script.parser.AiProfileDefinition;
+import com.scriptcraft.script.parser.PatrolDefinition;
 import com.scriptcraft.script.parser.RecipeDefinition;
 import com.scriptcraft.script.parser.RegionDefinition;
 import com.scriptcraft.script.parser.Tokenizer;
@@ -134,6 +136,8 @@ public final class StudioUniversalEditor {
         NPC("npc", "NPC", FeatureCategory.WORLD, 0xFFFB923C, "NPC", "NPCs", false),
         ATTRIBUTE("attribute", "ATR", FeatureCategory.WORLD, 0xFF2DD4BF, "Атрибуты", "Attributes", false),
         REGION("region", "REG", FeatureCategory.WORLD, 0xFF38BDF8, "Регионы (Зоны)", "Regions (Zones)", false),
+        PATROL("patrol", "PTR", FeatureCategory.WORLD, 0xFFF59E0B, "Патрули (Маршруты)", "Patrols (Routes)", false),
+        AI("ai", "AI", FeatureCategory.WORLD, 0xFFFB7185, "Профили ИИ", "AI Profiles", false),
         SCHEMATIC("schematic", "SCH", FeatureCategory.WORLD, 0xFF10B981, "Схематики (Постройки)", "Schematics (Builds)", false),
         ENTITY("entity", "MOB", FeatureCategory.CONTENT, 0xFFF87171, "Мобы / Сущности", "Mobs / Entities", false),
         BLOCK("block", "BLK", FeatureCategory.CONTENT, 0xFF4ADE80, "Блоки", "Blocks", false),
@@ -223,6 +227,9 @@ public final class StudioUniversalEditor {
                     if (wld.contains(":")) wld = wld.substring(wld.indexOf(':') + 1);
                     yield sh + " · p" + props.getOrDefault("priority", "0") + " · " + wld + " · " + ln;
                 }
+                case PATROL -> listItems.size() + " pts · " + props.getOrDefault("mode", "loop") + " · " + ln;
+                case AI -> props.getOrDefault("behavior", "attack") + " · " + props.getOrDefault("target", "players")
+                        + " · " + props.getOrDefault("vision_range", "16") + "m · " + ln;
                 case SCHEMATIC -> {
                     SchematicWorldEngine.SchematicSummary sum = findServerSchematic(id);
                     if (sum != null) {
@@ -772,6 +779,43 @@ public final class StudioUniversalEditor {
             PropSpec.text("e_lore", "Описание (|)", "Lore (|)", "", "Выбранный дроп", "Selected Drop", "&7Из ящика снабжения")
     );
 
+    private static final List<PropSpec> PATROL_PROPS = List.of(
+            PropSpec.text("id", "ID маршрута", "Patrol Route ID", "guard_route", "Маршрут", "Route", "guard_route"),
+            PropSpec.text("world", "Мир (world)", "World", "", "Маршрут", "Route", "minecraft:overworld"),
+            PropSpec.select("mode", "Режим (mode)", "Mode", new String[]{"loop", "pingpong", "once"}, "loop", "Маршрут", "Route"),
+            PropSpec.text("speed", "Скорость (speed)", "Speed", "0.9", "Маршрут", "Route", "0.9"),
+            PropSpec.text("w_pos", "Координаты X Y Z", "Position X Y Z", "0 64 0", "Выбранная точка", "Selected Waypoint", "10.5 64 -5.5"),
+            PropSpec.text("w_wait", "Пауза (wait)", "Wait Time", "", "Выбранная точка", "Selected Waypoint", "3s или 60t"),
+            PropSpec.text("w_look", "Взгляд (yaw pitch)", "Look (yaw pitch)", "", "Выбранная точка", "Selected Waypoint", "90 0 (опц.)")
+    );
+
+    private static final List<PropSpec> AI_PROPS = List.of(
+            PropSpec.text("id", "ID профиля ИИ", "AI Profile ID", "guard_ai", "Основное", "General", "guard_ai"),
+            PropSpec.text("patrol", "Маршрут (patrol)", "Patrol Route", "", "Основное", "General", "ID из define patrol"),
+            PropSpec.select("behavior", "Поведение", "Behavior", new String[]{"attack", "chase", "flee", "investigate", "observe"}, "attack", "Основное", "General"),
+            PropSpec.select("target", "Цели (target)", "Target Filter", new String[]{"players", "mobs", "hostile", "all", "none"}, "players", "Основное", "General"),
+            PropSpec.text("vision_range", "Дальность зрения", "Vision Range", "16", "Сенсоры (Зрение и Слух)", "Sensors (Vision & Hearing)", "16"),
+            PropSpec.text("vision_fov", "Угол обзора (FOV°)", "Vision FOV (°)", "110", "Сенсоры (Зрение и Слух)", "Sensors (Vision & Hearing)", "110"),
+            PropSpec.text("hearing_range", "Радиус слуха", "Hearing Range", "12", "Сенсоры (Зрение и Слух)", "Sensors (Vision & Hearing)", "12"),
+            PropSpec.bool("ignore_creative", "Игнор креатив/спект.", "Ignore Creative", "true", "Сенсоры (Зрение и Слух)", "Sensors (Vision & Hearing)"),
+            PropSpec.text("ignore_permission", "Право союзника", "Ally Permission", "", "Сенсоры (Зрение и Слух)", "Sensors (Vision & Hearing)", "role.guard"),
+            PropSpec.text("patrol_speed", "Скорость патруля", "Patrol Speed", "0.85", "Движение и Бой", "Movement & Combat", "0.85"),
+            PropSpec.text("chase_speed", "Скорость погони", "Chase Speed", "1.2", "Движение и Бой", "Movement & Combat", "1.2"),
+            PropSpec.text("attack_range", "Дистанция атаки", "Attack Range", "2.2", "Движение и Бой", "Movement & Combat", "2.2"),
+            PropSpec.text("attack_damage", "Урон атаки", "Attack Damage", "4.0", "Движение и Бой", "Movement & Combat", "4.0"),
+            PropSpec.text("attack_cooldown", "КД атаки", "Attack Cooldown", "20t", "Движение и Бой", "Movement & Combat", "20t или 1s"),
+            PropSpec.text("lose_time", "Память цели", "Lose Time", "5s", "Движение и Бой", "Movement & Combat", "5s"),
+            PropSpec.text("investigate_time", "Время осмотра", "Investigate Time", "4s", "Движение и Бой", "Movement & Combat", "4s"),
+            PropSpec.bool("open_doors", "Открывать двери", "Open Doors", "true", "Движение и Бой", "Movement & Combat"),
+            PropSpec.bool("return_home", "Возвращаться домой", "Return Home", "true", "Движение и Бой", "Movement & Combat"),
+            PropSpec.text("idle_anim", "Анимация покоя", "Idle Anim", "", "Анимации состояний (NPC / Geo)", "State Animations (NPC / Geo)", "idle"),
+            PropSpec.text("walk_anim", "Анимация ходьбы", "Walk Anim", "", "Анимации состояний (NPC / Geo)", "State Animations (NPC / Geo)", "walk"),
+            PropSpec.text("chase_anim", "Анимация погони", "Chase Anim", "", "Анимации состояний (NPC / Geo)", "State Animations (NPC / Geo)", "run"),
+            PropSpec.text("attack_anim", "Анимация атаки", "Attack Anim", "", "Анимации состояний (NPC / Geo)", "State Animations (NPC / Geo)", "attack"),
+            PropSpec.text("investigate_anim", "Анимация осмотра", "Investigate Anim", "", "Анимации состояний (NPC / Geo)", "State Animations (NPC / Geo)", "look_around"),
+            PropSpec.text("flee_anim", "Анимация бегства", "Flee Anim", "", "Анимации состояний (NPC / Geo)", "State Animations (NPC / Geo)", "flee")
+    );
+
     private static final List<PropSpec> SCHEMATIC_PROPS = List.of(
             PropSpec.text("id", "Имя схематики", "Schematic Name", "my_build", "Основное", "General", "castle_gate"),
             PropSpec.select("action", "Режим кода .sc", "Script Action", new String[]{"paste", "save"}, "paste", "Основное", "General"),
@@ -904,6 +948,8 @@ public final class StudioUniversalEditor {
                     || lower.startsWith("define boss ")
                     || lower.startsWith("define attribute ") || lower.startsWith("define region ")
                     || lower.startsWith("define zone ")
+                    || lower.startsWith("define patrol ")
+                    || lower.startsWith("define ai ")
                     || lower.startsWith("define recipe ")
                     || lower.startsWith("define loot "))) {
                 count++;
@@ -1361,6 +1407,10 @@ public final class StudioUniversalEditor {
             kind = FeatureKind.REGION; kw = "define region"; id = unquote(noColon.substring(14).strip());
         } else if (lower.startsWith("define zone ")) {
             kind = FeatureKind.REGION; kw = "define zone"; id = unquote(noColon.substring(12).strip());
+        } else if (lower.startsWith("define patrol ")) {
+            kind = FeatureKind.PATROL; kw = "define patrol"; id = unquote(noColon.substring(14).strip());
+        } else if (lower.startsWith("define ai ")) {
+            kind = FeatureKind.AI; kw = "define ai"; id = unquote(noColon.substring(10).strip());
         } else if (lower.startsWith("define recipe ")) {
             kind = FeatureKind.RECIPE; kw = "define recipe"; id = unquote(noColon.substring(14).strip());
         } else if (lower.startsWith("define loot ")) {
@@ -1391,6 +1441,10 @@ public final class StudioUniversalEditor {
 
         if (kind == FeatureKind.REGION) {
             parseRegionBody(fe, bodyLines);
+            return fe;
+        }
+        if (kind == FeatureKind.PATROL) {
+            parsePatrolBody(fe, bodyLines);
             return fe;
         }
         if (kind == FeatureKind.RECIPE) {
@@ -1642,6 +1696,69 @@ public final class StudioUniversalEditor {
         syncActiveListItemToProps(fe);
     }
 
+    private static void parsePatrolBody(FeatureEntry fe, List<String> bodyLines) {
+        for (String bl : bodyLines) {
+            String bs = bl.strip();
+            if (bs.isEmpty() || bs.startsWith("#")) { fe.extraRawLines.add(bs); continue; }
+            String noComment = stripInlineComment(bs);
+            int colon = noComment.indexOf(':');
+            if (colon <= 0) { fe.extraRawLines.add(bs); continue; }
+            String k = noComment.substring(0, colon).strip().toLowerCase(Locale.ROOT);
+            String v = noComment.substring(colon + 1).strip();
+            switch (k) {
+                case "world", "dimension" -> fe.props.put("world", unquote(v));
+                case "mode", "loop" -> fe.props.put("mode", PatrolDefinition.normalizeMode(unquote(v)));
+                case "speed" -> fe.props.put("speed", unquote(v));
+                case "point", "waypoint", "wp", "pos" -> {
+                    try {
+                        List<Token> toks = Tokenizer.tokenize(v);
+                        if (toks.size() >= 3) {
+                            LinkedHashMap<String, String> row = new LinkedHashMap<>();
+                            row.put("pos", toks.get(0).value().replace(",", "") + " "
+                                    + toks.get(1).value().replace(",", "") + " "
+                                    + toks.get(2).value().replace(",", ""));
+                            String waitStr = "";
+                            String lookStr = "";
+                            int pi = 3;
+                            while (pi < toks.size()) {
+                                String kw = toks.get(pi).value().toLowerCase(Locale.ROOT);
+                                if (kw.equals("wait") && pi + 1 < toks.size()) {
+                                    String w1 = toks.get(pi + 1).value();
+                                    if (pi + 2 < toks.size() && (toks.get(pi + 2).value().toLowerCase(Locale.ROOT).startsWith("sec")
+                                            || toks.get(pi + 2).value().toLowerCase(Locale.ROOT).startsWith("tick"))) {
+                                        waitStr = w1 + " " + toks.get(pi + 2).value();
+                                        pi += 3;
+                                    } else {
+                                        waitStr = w1;
+                                        pi += 2;
+                                    }
+                                } else if ((kw.equals("look") || kw.equals("facing")) && pi + 1 < toks.size()) {
+                                    String y = toks.get(pi + 1).value();
+                                    if (pi + 2 < toks.size() && toks.get(pi + 2).value().matches("-?\\d+(?:\\.\\d+)?")) {
+                                        lookStr = y + " " + toks.get(pi + 2).value();
+                                        pi += 3;
+                                    } else {
+                                        lookStr = y + " 0";
+                                        pi += 2;
+                                    }
+                                } else {
+                                    pi++;
+                                }
+                            }
+                            row.put("wait", waitStr);
+                            row.put("look", lookStr);
+                            fe.listItems.add(row);
+                        }
+                    } catch (Exception ignored) {
+                        fe.extraRawLines.add(bs);
+                    }
+                }
+                default -> fe.extraRawLines.add(bs);
+            }
+        }
+        syncActiveListItemToProps(fe);
+    }
+
     private static List<String> splitCsvRespectingQuotes(String raw) {
         List<String> out = new ArrayList<>();
         StringBuilder sb = new StringBuilder();
@@ -1672,6 +1789,11 @@ public final class StudioUniversalEditor {
             fe.props.put("e_chance", row.getOrDefault("chance", "1.0"));
             fe.props.put("e_name", row.getOrDefault("name", ""));
             fe.props.put("e_lore", row.getOrDefault("lore", ""));
+        } else if (fe.kind == FeatureKind.PATROL) {
+            Map<String, String> row = fe.listItems.isEmpty() ? Map.of() : fe.listItems.get(activeListItemIdx);
+            fe.props.put("w_pos", row.getOrDefault("pos", ""));
+            fe.props.put("w_wait", row.getOrDefault("wait", ""));
+            fe.props.put("w_look", row.getOrDefault("look", ""));
         }
     }
 
@@ -1686,11 +1808,39 @@ public final class StudioUniversalEditor {
             }
             clampActiveListItem(fe);
             fe.listItems.get(activeListItemIdx).put(key.substring(2), val);
+        } else if (fe.kind == FeatureKind.PATROL && key.startsWith("w_")) {
+            if (fe.listItems.isEmpty()) {
+                LinkedHashMap<String, String> def = new LinkedHashMap<>();
+                def.put("pos", "0 64 0"); def.put("wait", ""); def.put("look", "");
+                fe.listItems.add(def);
+                activeListItemIdx = 0;
+            }
+            clampActiveListItem(fe);
+            fe.listItems.get(activeListItemIdx).put(key.substring(2), val);
         }
     }
 
     private static String canonicalDefineKey(FeatureKind kind, String rawKey) {
         return switch (kind) {
+            case AI -> switch (rawKey) {
+                case "vision" -> "vision_range";
+                case "fov" -> "vision_fov";
+                case "hearing" -> "hearing_range";
+                case "targets" -> "target";
+                case "ally_permission" -> "ignore_permission";
+                case "mode" -> "behavior";
+                case "speed" -> "patrol_speed";
+                case "damage" -> "attack_damage";
+                case "memory" -> "lose_time";
+                case "search_time" -> "investigate_time";
+                case "idle_animation" -> "idle_anim";
+                case "walk_animation" -> "walk_anim";
+                case "chase_animation" -> "chase_anim";
+                case "attack_animation" -> "attack_anim";
+                case "investigate_animation" -> "investigate_anim";
+                case "flee_animation" -> "flee_anim";
+                default -> rawKey;
+            };
             case ENTITY -> switch (rawKey) {
                 case "hp" -> "health";
                 case "range" -> "attack_range";
@@ -2219,6 +2369,46 @@ public final class StudioUniversalEditor {
                 fe.props.put("greeting", "&aВы вошли в &bРегион #" + seqNum);
                 fe.props.put("farewell", "&7Вы покинули регион");
             }
+            case PATROL -> {
+                fe.headerKeyword = "define patrol";
+                fe.id = "patrol_" + seqNum;
+                fe.indent = ""; fe.bodyIndent = ind;
+                fe.contextName = "define";
+                fe.props.put("id", fe.id);
+                fe.props.put("mode", "loop");
+                fe.props.put("speed", "0.9");
+                Minecraft mc = Minecraft.getInstance();
+                double bx = 0.5, by = 64.0, bz = 0.5;
+                if (mc != null && mc.player != null && mc.level != null) {
+                    bx = Math.floor(mc.player.getX()) + 0.5;
+                    by = Math.floor(mc.player.getY());
+                    bz = Math.floor(mc.player.getZ()) + 0.5;
+                    fe.props.put("world", mc.level.dimension().location().toString());
+                } else {
+                    fe.props.put("world", "minecraft:overworld");
+                }
+                LinkedHashMap<String, String> p1 = new LinkedHashMap<>();
+                p1.put("pos", trimNum((float) bx) + " " + trimNum((float) by) + " " + trimNum((float) bz));
+                p1.put("wait", "3s"); p1.put("look", "0 0");
+                LinkedHashMap<String, String> p2 = new LinkedHashMap<>();
+                p2.put("pos", trimNum((float) (bx + 8)) + " " + trimNum((float) by) + " " + trimNum((float) bz));
+                p2.put("wait", ""); p2.put("look", "");
+                LinkedHashMap<String, String> p3 = new LinkedHashMap<>();
+                p3.put("pos", trimNum((float) (bx + 8)) + " " + trimNum((float) by) + " " + trimNum((float) (bz + 8)));
+                p3.put("wait", "2s"); p3.put("look", "");
+                fe.listItems.add(p1);
+                fe.listItems.add(p2);
+                fe.listItems.add(p3);
+                syncActiveListItemToProps(fe);
+            }
+            case AI -> {
+                fe.headerKeyword = "define ai";
+                fe.id = "ai_" + seqNum;
+                fe.indent = ""; fe.bodyIndent = ind;
+                fe.contextName = "define";
+                initDefaults(fe);
+                fe.props.put("id", fe.id);
+            }
             case RECIPE -> {
                 fe.headerKeyword = "define recipe";
                 fe.id = "custom_recipe_" + seqNum;
@@ -2477,6 +2667,8 @@ public final class StudioUniversalEditor {
             case WAYPOINT -> List.of(serializeWaypoint(fe));
             case NPC -> List.of(serializeNpc(fe));
             case REGION -> serializeRegion(fe);
+            case PATROL -> serializePatrol(fe);
+            case AI -> serializeAi(fe);
             case SCHEMATIC -> serializeSchematic(fe);
             case RECIPE -> serializeRecipe(fe);
             case LOOT -> serializeLoot(fe);
@@ -2485,6 +2677,65 @@ public final class StudioUniversalEditor {
             case ENTITY, BLOCK, ITEM, ATTRIBUTE -> serializeDefineBlock(fe);
             default -> List.of();
         };
+    }
+
+    private static List<String> serializePatrol(FeatureEntry fe) {
+        List<String> lines = new ArrayList<>();
+        String id = sanitizeDefineId(fe.props.getOrDefault("id", fe.id), "patrol_1");
+        String ind = fe.indent == null ? "" : fe.indent;
+        String bInd = (fe.bodyIndent == null || fe.bodyIndent.isEmpty()) ? "\t" : fe.bodyIndent;
+        lines.add(ind + "define patrol " + quote(id) + ":");
+        String world = trimOrEmpty(fe.props.get("world"));
+        if (!world.isEmpty()) lines.add(bInd + "world: " + quote(world));
+        String mode = PatrolDefinition.normalizeMode(fe.props.getOrDefault("mode", "loop"));
+        lines.add(bInd + "mode: " + mode);
+        String speed = trimOrEmpty(fe.props.get("speed"));
+        if (!speed.isEmpty() && !"0.9".equals(speed)) lines.add(bInd + "speed: " + speed);
+        for (Map<String, String> row : fe.listItems) {
+            String pos = trimOrEmpty(row.get("pos"));
+            if (pos.isEmpty()) continue;
+            StringBuilder sb = new StringBuilder();
+            sb.append(bInd).append("point: ").append(pos);
+            String wait = trimOrEmpty(row.get("wait"));
+            if (!wait.isEmpty() && !"0".equals(wait) && !"0s".equalsIgnoreCase(wait) && !"0t".equalsIgnoreCase(wait)) {
+                sb.append(" wait ").append(wait);
+            }
+            String look = trimOrEmpty(row.get("look"));
+            if (!look.isEmpty()) {
+                sb.append(" look ").append(look);
+            }
+            lines.add(sb.toString());
+        }
+        for (String extra : fe.extraRawLines) {
+            if (extra != null && !extra.isBlank()) lines.add(bInd + extra.strip());
+        }
+        return lines;
+    }
+
+    private static List<String> serializeAi(FeatureEntry fe) {
+        List<String> lines = new ArrayList<>();
+        String id = sanitizeDefineId(fe.props.getOrDefault("id", fe.id), "ai_1");
+        String ind = fe.indent == null ? "" : fe.indent;
+        String bInd = (fe.bodyIndent == null || fe.bodyIndent.isEmpty()) ? "\t" : fe.bodyIndent;
+        lines.add(ind + "define ai " + quote(id) + ":");
+        for (PropSpec sp : AI_PROPS) {
+            if ("id".equals(sp.key)) continue;
+            String val = trimOrEmpty(fe.props.get(sp.key));
+            if (val.isEmpty()) continue;
+            if (!"behavior".equals(sp.key) && !"target".equals(sp.key) && !"vision_range".equals(sp.key)
+                    && sp.defaultVal != null && val.equalsIgnoreCase(sp.defaultVal)) {
+                continue;
+            }
+            if (sp.key.endsWith("_anim") || "patrol".equals(sp.key) || "ignore_permission".equals(sp.key)) {
+                lines.add(bInd + sp.key + ": " + quote(val));
+            } else {
+                lines.add(bInd + sp.key + ": " + val);
+            }
+        }
+        for (String extra : fe.extraRawLines) {
+            if (extra != null && !extra.isBlank()) lines.add(bInd + extra.strip());
+        }
+        return lines;
     }
 
     private static List<String> serializeRegion(FeatureEntry fe) {
@@ -3574,6 +3825,8 @@ public final class StudioUniversalEditor {
             case NPC -> renderRealNpcPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case ATTRIBUTE -> renderAttributePreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case REGION -> renderRealRegionPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
+            case PATROL -> renderRealPatrolPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
+            case AI -> renderRealAiPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case SCHEMATIC -> renderRealSchematicPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case ENTITY -> renderRealEntityPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
             case BLOCK -> renderRealBlockPreview(g, font, fe, pvBoxX, pvBoxY, pvBoxW, pvBoxH, mx, my);
@@ -4338,6 +4591,221 @@ public final class StudioUniversalEditor {
                 + " · priority: " + fe.props.getOrDefault("priority", "0")
                 + (trimOrEmpty(fe.props.get("bypass_permission")).isEmpty() ? "" : " · bypass: " + fe.props.get("bypass_permission"));
         g.drawString(font, trimWidth(font, info, w - 12), x + 6, y + h - 13, MUTED, false);
+    }
+
+    /** Визуальный редактор маршрута патрулирования (2D карта точек + 3D-камера расстановки). */
+    private static void renderRealPatrolPreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                                int x, int y, int w, int h, int mx, int my) {
+        clampActiveListItem(fe);
+        int bx = x + 6, by = y + 5;
+        String camLbl = w < 250 ? tr("📍 3D-камера", "📍 3D Cam") : tr("📍 3D-камера маршрута", "📍 3D Path Picker");
+        int camW = Math.min(136, font.width(camLbl) + 12);
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, camW, 16, trimWidth(font, camLbl, camW - 6), "act:patrol_freecam",
+                tr("Открыть свободную 3D-камеру и расставить точки маршрута кликами прямо в мире!",
+                        "Open 3D free-cam to place patrol waypoints by clicking in the world!"), false, GOLD) + 3;
+        String hereLbl = tr("+ Здесь", "+ Here");
+        int hereW = font.width(hereLbl) + 10;
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, hereW, 16, hereLbl, "act:patrol_add_here",
+                tr("Добавить точку в вашей текущей позиции (с направлением взгляда)", "Add waypoint at your current position"), false, GREEN) + 3;
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 16, "+", "act:list_add",
+                tr("Добавить новую точку маршрута", "Add waypoint"), false, ACCENT) + 2;
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 16, "▲", "act:patrol_up",
+                tr("Переместить выбранную точку выше", "Move waypoint up"), false, 0) + 2;
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 16, "▼", "act:patrol_down",
+                tr("Переместить выбранную точку ниже", "Move waypoint down"), false, 0) + 2;
+        addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 16, "✕", "act:list_del",
+                tr("Удалить выбранную точку", "Delete selected waypoint"), false, RED);
+
+        int mapY = y + 25;
+        int mapH = Math.max(54, h - 42);
+        int listW = Math.min(130, Math.max(84, w * 38 / 100));
+        int mapW = Math.max(60, w - listW - 14);
+        int mapX = x + 6;
+        int listX = mapX + mapW + 4;
+
+        // Левая часть: 2D карта маршрута (вид сверху X/Z)
+        NanoVgEngine.nvgFillRoundedSolid(g, mapX, mapY, mapW, mapH, 5f, 0xFF070C15);
+        NanoVgEngine.nvgStrokeRoundedRect(g, mapX, mapY, mapW, mapH, 5f, 1f, 0xFF223048, 0xFF223048);
+
+        List<double[]> coords = new ArrayList<>();
+        double minX = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY;
+        double minZ = Double.POSITIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+        for (Map<String, String> row : fe.listItems) {
+            double[] xyz = parseVec3Double(row.get("pos"), 0, 64, 0);
+            coords.add(xyz);
+            minX = Math.min(minX, xyz[0]); maxX = Math.max(maxX, xyz[0]);
+            minZ = Math.min(minZ, xyz[2]); maxZ = Math.max(maxZ, xyz[2]);
+        }
+        if (coords.isEmpty()) {
+            String empty = tr("Нет точек — нажмите «📍 3D-камера»", "No waypoints — click '📍 3D Path Picker'");
+            g.drawString(font, trimWidth(font, empty, mapW - 10), mapX + 6, mapY + mapH / 2 - 4, MUTED, false);
+        } else {
+            double spanX = Math.max(4.0, maxX - minX);
+            double spanZ = Math.max(4.0, maxZ - minZ);
+            double pad = 16.0;
+            double scale = Math.min((mapW - pad * 2) / spanX, (mapH - pad * 2) / spanZ);
+            double midX = (minX + maxX) * 0.5;
+            double midZ = (minZ + maxZ) * 0.5;
+            int[] sx = new int[coords.size()];
+            int[] sy = new int[coords.size()];
+            for (int i = 0; i < coords.size(); i++) {
+                sx[i] = mapX + mapW / 2 + (int) Math.round((coords.get(i)[0] - midX) * scale);
+                sy[i] = mapY + mapH / 2 + (int) Math.round((coords.get(i)[2] - midZ) * scale);
+            }
+            String mode = PatrolDefinition.normalizeMode(fe.props.getOrDefault("mode", "loop"));
+            for (int i = 0; i + 1 < coords.size(); i++) {
+                drawPreviewLine2d(g, sx[i], sy[i], sx[i + 1], sy[i + 1], 0xCCF59E0B);
+            }
+            if (coords.size() >= 2 && PatrolDefinition.MODE_LOOP.equals(mode)) {
+                drawPreviewLine2d(g, sx[coords.size() - 1], sy[coords.size() - 1], sx[0], sy[0], 0xAA22C55E);
+            }
+            for (int i = 0; i < coords.size(); i++) {
+                boolean sel = i == activeListItemIdx;
+                int col = sel ? 0xFF38BDF8 : (i == 0 ? 0xFF22C55E : 0xFFF59E0B);
+                int r = sel ? 6 : 5;
+                NanoVgEngine.nvgFillRoundedSolid(g, sx[i] - r, sy[i] - r, r * 2, r * 2, r, col);
+                String num = String.valueOf(i + 1);
+                g.drawString(font, num, sx[i] - font.width(num) / 2, sy[i] - 3, 0xFF0A0F19, false);
+                nonUiHits.add(new HitRect(sx[i] - 7, sy[i] - 7, 14, 14, "act:list_sel:" + i,
+                        tr("Выбрать точку #" + (i + 1), "Select waypoint #" + (i + 1))));
+            }
+        }
+
+        // Правая часть: компактный список точек маршрута
+        NanoVgEngine.nvgFillRoundedSolid(g, listX, mapY, listW, mapH, 5f, 0xFF0B111E);
+        NanoVgEngine.nvgStrokeRoundedRect(g, listX, mapY, listW, mapH, 5f, 1f, 0xFF223048, 0xFF223048);
+        int rowH = 16;
+        listPreviewMaxScroll = Math.max(0, fe.listItems.size() * rowH - (mapH - 4));
+        listPreviewScroll = Math.max(0, Math.min(listPreviewScroll, listPreviewMaxScroll));
+        g.enableScissor(listX + 1, mapY + 2, listX + listW - 1, mapY + mapH - 2);
+        int ry = mapY + 3 - listPreviewScroll;
+        for (int i = 0; i < fe.listItems.size(); i++) {
+            Map<String, String> row = fe.listItems.get(i);
+            boolean sel = i == activeListItemIdx;
+            boolean hot = mx >= listX + 2 && mx < listX + listW - 2 && my >= ry && my < ry + rowH - 2;
+            if (ry + rowH >= mapY && ry <= mapY + mapH) {
+                NanoVgEngine.nvgFillRoundedSolid(g, listX + 2, ry, listW - 4, rowH - 2, 3f,
+                        sel ? ROW_SEL : (hot ? ROW_HOT : 0xFF121A2A));
+                String wTag = trimOrEmpty(row.get("wait")).isEmpty() ? "" : (" ⏱" + row.get("wait"));
+                String lbl = "#" + (i + 1) + " " + row.getOrDefault("pos", "0 64 0") + wTag;
+                g.drawString(font, trimWidth(font, lbl, listW - 10), listX + 5, ry + 3, sel ? GOLD : TEXT, false);
+                nonUiHits.add(new HitRect(listX + 2, ry, listW - 4, rowH - 2, "act:list_sel:" + i,
+                        tr("Редактировать точку #" + (i + 1), "Edit waypoint #" + (i + 1))));
+            }
+            ry += rowH;
+        }
+        g.disableScissor();
+
+        String foot = tr("Точек: ", "Points: ") + fe.listItems.size()
+                + " · mode: " + fe.props.getOrDefault("mode", "loop")
+                + " · speed: " + fe.props.getOrDefault("speed", "0.9");
+        g.drawString(font, trimWidth(font, foot, w - 12), x + 8, y + h - 13, MUTED, false);
+    }
+
+    /** Визуальный радар-превью профиля ИИ (конус зрения FOV, радиус слуха, радиус атаки, поведение и анимации). */
+    private static void renderRealAiPreview(GuiGraphics g, Font font, FeatureEntry fe,
+                                            int x, int y, int w, int h, int mx, int my) {
+        double visRange = Math.max(1.0, parseFloatSafe(fe.props.get("vision_range"), 16f));
+        float fov = Math.max(10f, Math.min(360f, parseFloatSafe(fe.props.get("vision_fov"), 110f)));
+        double hearRange = Math.max(0.0, parseFloatSafe(fe.props.get("hearing_range"), 12f));
+        double atkRange = Math.max(1.0, parseFloatSafe(fe.props.get("attack_range"), 2.2f));
+        String beh = AiProfileDefinition.normalizeBehavior(fe.props.getOrDefault("behavior", "attack"));
+        String trg = AiProfileDefinition.normalizeTarget(fe.props.getOrDefault("target", "players"));
+
+        int diagY = y + 6;
+        int diagH = Math.max(60, h - 42);
+        int cx = x + w / 2;
+        int cy = diagY + diagH / 2 + 8;
+        double maxR = Math.max(visRange, Math.max(hearRange, 4.0));
+        double pxPerM = Math.min((w - 28) * 0.46, (diagH - 18) * 0.46) / maxR;
+
+        // Круг слуха (голубой)
+        if (hearRange > 0.2) {
+            int hr = Math.max(6, (int) Math.round(hearRange * pxPerM));
+            drawRadarCircle(g, cx, cy, hr, 0x8838BDF8);
+        }
+        // Сектор/конус зрения (янтарный)
+        int vr = Math.max(10, (int) Math.round(visRange * pxPerM));
+        double halfRad = Math.toRadians(fov * 0.5);
+        int steps = Math.max(10, (int) (fov / 10));
+        int prevX = cx, prevY = cy;
+        for (int i = 0; i <= steps; i++) {
+            double a = -Math.PI * 0.5 - halfRad + (2.0 * halfRad * i) / steps;
+            int px = cx + (int) Math.round(Math.cos(a) * vr);
+            int py = cy + (int) Math.round(Math.sin(a) * vr);
+            if (i == 0 || i == steps) {
+                drawPreviewLine2d(g, cx, cy, px, py, 0xEEF59E0B);
+            }
+            if (i > 0) {
+                drawPreviewLine2d(g, prevX, prevY, px, py, 0xCCF59E0B);
+            }
+            prevX = px; prevY = py;
+        }
+        // Круг дистанции атаки (красный)
+        if (AiProfileDefinition.BEHAVIOR_ATTACK.equals(beh)) {
+            int ar = Math.max(4, (int) Math.round(atkRange * pxPerM));
+            drawRadarCircle(g, cx, cy, ar, 0xCCEF4444);
+        }
+        // Точка NPC / моба в центре
+        NanoVgEngine.nvgFillRoundedSolid(g, cx - 4, cy - 4, 8, 8, 4f, 0xFFFB7185);
+        g.drawString(font, "AI", cx - font.width("AI") / 2, cy + 7, 0xFFFDA4AF, false);
+
+        // Чипы параметров сверху и снизу
+        String topBadge = beh.toUpperCase(Locale.ROOT) + " · target:" + trg
+                + (!trimOrEmpty(fe.props.get("patrol")).isEmpty() ? " · patrol:" + fe.props.get("patrol") : "");
+        g.drawString(font, trimWidth(font, topBadge, w - 16), x + 8, y + 6, GOLD, false);
+
+        String leg = String.format(Locale.ROOT, "👁 %.0fm (%.0f°)  ·  👂 %.0fm  ·  ⚔ %.1fm (%.1f dmg)",
+                visRange, fov, hearRange, atkRange, parseFloatSafe(fe.props.get("attack_damage"), 4f));
+        g.drawString(font, trimWidth(font, leg, w - 16), x + 8, y + h - 26, 0xFFCBD5E1, false);
+
+        List<String> anims = new ArrayList<>();
+        for (String ak : List.of("idle_anim", "walk_anim", "chase_anim", "attack_anim", "investigate_anim", "flee_anim")) {
+            String av = trimOrEmpty(fe.props.get(ak));
+            if (!av.isEmpty()) anims.add(ak.replace("_anim", "") + ":" + av);
+        }
+        String animLine = anims.isEmpty()
+                ? tr("Двери: ", "Doors: ") + fe.props.getOrDefault("open_doors", "true")
+                + " · " + tr("Домой: ", "Return: ") + fe.props.getOrDefault("return_home", "true")
+                : tr("Анимации: ", "Anims: ") + String.join(", ", anims);
+        g.drawString(font, trimWidth(font, animLine, w - 16), x + 8, y + h - 13, MUTED, false);
+    }
+
+    private static void drawPreviewLine2d(GuiGraphics g, int x0, int y0, int x1, int y1, int col) {
+        int dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+        int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+        int err = dx - dy;
+        int cx = x0, cy = y0;
+        for (int guard = 0; guard < 1200; guard++) {
+            g.fill(cx, cy, cx + 1, cy + 1, col);
+            if (cx == x1 && cy == y1) break;
+            int e2 = err * 2;
+            if (e2 > -dy) { err -= dy; cx += sx; }
+            if (e2 < dx) { err += dx; cy += sy; }
+        }
+    }
+
+    private static void drawRadarCircle(GuiGraphics g, int cx, int cy, int r, int col) {
+        int segs = 32;
+        int px = cx + r, py = cy;
+        for (int i = 1; i <= segs; i++) {
+            double a = (Math.PI * 2.0 * i) / segs;
+            int nx = cx + (int) Math.round(Math.cos(a) * r);
+            int ny = cy + (int) Math.round(Math.sin(a) * r);
+            drawPreviewLine2d(g, px, py, nx, ny, col);
+            px = nx; py = ny;
+        }
+    }
+
+    private static double[] parseVec3Double(@Nullable String raw, double dx, double dy, double dz) {
+        if (raw == null || raw.isBlank()) return new double[]{dx, dy, dz};
+        String[] sp = raw.replace(",", " ").trim().split("\\s+");
+        if (sp.length < 3) return new double[]{dx, dy, dz};
+        return new double[]{
+                parseFloatSafe(sp[0], (float) dx),
+                parseFloatSafe(sp[1], (float) dy),
+                parseFloatSafe(sp[2], (float) dz)
+        };
     }
 
     /** Визуальный 3D-превью Схематики (боксы/воксели) + кнопки 3D-камеры создания/вставки и действий с сервером! */
@@ -6067,6 +6535,28 @@ public final class StudioUniversalEditor {
             return;
         }
 
+        // 1d. Список маршрутов патрулирования для поля patrol в профиле ИИ
+        if (fe.kind == FeatureKind.AI && "patrol".equals(key)) {
+            Set<String> seen = new LinkedHashSet<>();
+            for (FeatureEntry entry : features) {
+                if (entry.kind == FeatureKind.PATROL && !entry.id.isBlank()) {
+                    seen.add(entry.id.strip().toLowerCase(Locale.ROOT));
+                }
+            }
+            for (PatrolDefinition pd : ClientRegionCamera.serverPatrols()) {
+                if (!pd.id().isBlank()) seen.add(pd.id());
+            }
+            for (String pid : seen) {
+                if (q.isEmpty() || pid.contains(q)) {
+                    out.add(new ClientResourceCatalog.Entry(pid, "patrol", ClientResourceCatalog.Kind.ALL));
+                    if (out.size() >= 10) break;
+                }
+            }
+            acItems = out;
+            acSelectedIdx = 0;
+            return;
+        }
+
         // 1b. Кости и карта риггинга .geo.json в редакторе 3D Prop Gizmo
         if (fe.kind == FeatureKind.PROP && ("bones".equals(key) || "map".equals(key))) {
             String mSpec = qualifyWithNamespace(trimOrEmpty(fe.props.get("model")), fe.namespace);
@@ -6595,6 +7085,57 @@ public final class StudioUniversalEditor {
                     }
                     return true;
                 }
+                case "act:patrol_freecam" -> {
+                    if (cur != null && cur.kind == FeatureKind.PATROL) {
+                        launchPatrolFreeCam(doc, cur);
+                    }
+                    return true;
+                }
+                case "act:patrol_add_here" -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    if (cur != null && cur.kind == FeatureKind.PATROL && mc != null && mc.player != null && mc.level != null) {
+                        pushNonUiUndo(cur);
+                        double px = Math.round(mc.player.getX() * 10.0) / 10.0;
+                        double py = Math.round(mc.player.getY() * 10.0) / 10.0;
+                        double pz = Math.round(mc.player.getZ() * 10.0) / 10.0;
+                        if (trimOrEmpty(cur.props.get("world")).isEmpty()) {
+                            cur.props.put("world", mc.level.dimension().location().toString());
+                        }
+                        LinkedHashMap<String, String> row = new LinkedHashMap<>();
+                        row.put("pos", trimNum((float) px) + " " + trimNum((float) py) + " " + trimNum((float) pz));
+                        row.put("wait", "");
+                        row.put("look", "");
+                        cur.listItems.add(row);
+                        activeListItemIdx = cur.listItems.size() - 1;
+                        syncActiveListItemToProps(cur);
+                        nonUiDirty = true;
+                        ClientToasts.push(tr("&aДобавлена точка маршрута #" + cur.listItems.size(),
+                                "&aAdded patrol waypoint #" + cur.listItems.size()));
+                    }
+                    return true;
+                }
+                case "act:patrol_up" -> {
+                    if (cur != null && cur.kind == FeatureKind.PATROL && activeListItemIdx > 0 && activeListItemIdx < cur.listItems.size()) {
+                        pushNonUiUndo(cur);
+                        var moved = cur.listItems.remove(activeListItemIdx);
+                        activeListItemIdx--;
+                        cur.listItems.add(activeListItemIdx, moved);
+                        syncActiveListItemToProps(cur);
+                        nonUiDirty = true;
+                    }
+                    return true;
+                }
+                case "act:patrol_down" -> {
+                    if (cur != null && cur.kind == FeatureKind.PATROL && activeListItemIdx >= 0 && activeListItemIdx + 1 < cur.listItems.size()) {
+                        pushNonUiUndo(cur);
+                        var moved = cur.listItems.remove(activeListItemIdx);
+                        activeListItemIdx++;
+                        cur.listItems.add(activeListItemIdx, moved);
+                        syncActiveListItemToProps(cur);
+                        nonUiDirty = true;
+                    }
+                    return true;
+                }
                 case "act:region_here" -> {
                     Minecraft mc = Minecraft.getInstance();
                     if (cur != null && cur.kind == FeatureKind.REGION && mc != null && mc.player != null && mc.level != null) {
@@ -6727,11 +7268,24 @@ public final class StudioUniversalEditor {
                         activeListItemIdx = cur.listItems.size() - 1;
                         syncActiveListItemToProps(cur);
                         nonUiDirty = true;
+                    } else if (cur != null && cur.kind == FeatureKind.PATROL) {
+                        pushNonUiUndo(cur);
+                        LinkedHashMap<String, String> row = new LinkedHashMap<>();
+                        String defPos = "0 64 0";
+                        if (!cur.listItems.isEmpty()) {
+                            double[] last = parseVec3Double(cur.listItems.get(cur.listItems.size() - 1).get("pos"), 0, 64, 0);
+                            defPos = trimNum((float) (last[0] + 4)) + " " + trimNum((float) last[1]) + " " + trimNum((float) last[2]);
+                        }
+                        row.put("pos", defPos); row.put("wait", ""); row.put("look", "");
+                        cur.listItems.add(row);
+                        activeListItemIdx = cur.listItems.size() - 1;
+                        syncActiveListItemToProps(cur);
+                        nonUiDirty = true;
                     }
                     return true;
                 }
                 case "act:list_dup" -> {
-                    if (cur != null && cur.kind == FeatureKind.LOOT && !cur.listItems.isEmpty()) {
+                    if (cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.PATROL) && !cur.listItems.isEmpty()) {
                         clampActiveListItem(cur);
                         pushNonUiUndo(cur);
                         cur.listItems.add(activeListItemIdx + 1, new LinkedHashMap<>(cur.listItems.get(activeListItemIdx)));
@@ -6742,7 +7296,7 @@ public final class StudioUniversalEditor {
                     return true;
                 }
                 case "act:list_del" -> {
-                    if (cur != null && cur.kind == FeatureKind.LOOT && !cur.listItems.isEmpty()) {
+                    if (cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.PATROL) && !cur.listItems.isEmpty()) {
                         clampActiveListItem(cur);
                         pushNonUiUndo(cur);
                         cur.listItems.remove(activeListItemIdx);
@@ -6811,7 +7365,7 @@ public final class StudioUniversalEditor {
                         }
                         return true;
                     }
-                    if (id.startsWith("act:list_sel:") && cur != null && cur.kind == FeatureKind.LOOT) {
+                    if (id.startsWith("act:list_sel:") && cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.PATROL)) {
                         int idx = parseIntSafe(id.substring("act:list_sel:".length()), 0);
                         if (idx >= 0 && idx < cur.listItems.size()) {
                             activeListItemIdx = idx;
@@ -7042,7 +7596,7 @@ public final class StudioUniversalEditor {
             propScroll = Math.max(0, Math.min(propMaxScroll, propScroll + (int) (-delta * 26)));
             return true;
         }
-        if (cur != null && cur.kind == FeatureKind.LOOT
+        if (cur != null && (cur.kind == FeatureKind.LOOT || cur.kind == FeatureKind.PATROL)
                 && mx >= pvBoxX && mx < pvBoxX + pvBoxW && my >= pvBoxY && my < pvBoxY + pvBoxH) {
             listPreviewScroll = Math.max(0, Math.min(listPreviewMaxScroll, listPreviewScroll + (int) (-delta * 24)));
             return true;
@@ -7657,6 +8211,56 @@ public final class StudioUniversalEditor {
         refreshPropAutocomplete(cur, key, propField.value());
     }
 
+    private static void launchPatrolFreeCam(ScriptDocument doc, FeatureEntry fe) {
+        commitFocusedProp();
+        if (nonUiDirty) applyNonUiToDocument(doc, false);
+        StudioSession.guiEditorMode = true;
+        String mode = PatrolDefinition.normalizeMode(fe.props.getOrDefault("mode", "loop"));
+        double speed = parseFloatSafe(fe.props.get("speed"), 0.9f);
+        List<PatrolDefinition.Waypoint> initPts = new ArrayList<>();
+        for (Map<String, String> row : fe.listItems) {
+            double[] xyz = parseVec3Double(row.get("pos"), 0, 64, 0);
+            int waitT = 0;
+            String ws = trimOrEmpty(row.get("wait")).toLowerCase(Locale.ROOT);
+            if (!ws.isEmpty()) {
+                float num = parseFloatSafe(ws.replaceAll("[^0-9.-]", ""), 0f);
+                waitT = ws.endsWith("t") || ws.contains("tick") ? Math.round(num) : Math.round(num * 20f);
+            }
+            String lk = trimOrEmpty(row.get("look"));
+            boolean hasLook = !lk.isEmpty();
+            float ly = 0f, lp = 0f;
+            if (hasLook) {
+                String[] sp = lk.split("\\s+");
+                ly = parseFloatSafe(sp[0], 0f);
+                if (sp.length > 1) lp = parseFloatSafe(sp[1], 0f);
+            }
+            initPts.add(new PatrolDefinition.Waypoint(xyz[0], xyz[1], xyz[2], Math.max(0, waitT), ly, lp, hasLook));
+        }
+
+        final FeatureEntry targetFe = fe;
+        final ScriptDocument targetDoc = doc;
+        ClientRegionCamera.startPatrolPick(fe.id, mode, speed, initPts, res -> {
+            StudioSession.guiEditorMode = true;
+            if (res == null) return;
+            pushNonUiUndo(targetFe);
+            targetFe.props.put("world", res.world());
+            targetFe.props.put("mode", res.mode());
+            targetFe.listItems.clear();
+            for (PatrolDefinition.Waypoint wp : res.points()) {
+                LinkedHashMap<String, String> row = new LinkedHashMap<>();
+                row.put("pos", trimNum((float) wp.x()) + " " + trimNum((float) wp.y()) + " " + trimNum((float) wp.z()));
+                row.put("wait", wp.waitTicks() > 0
+                        ? (wp.waitTicks() % 20 == 0 ? (wp.waitTicks() / 20) + "s" : wp.waitTicks() + "t") : "");
+                row.put("look", wp.hasLook() ? (trimNum(wp.lookYaw()) + " " + trimNum(wp.lookPitch())) : "");
+                targetFe.listItems.add(row);
+            }
+            activeListItemIdx = Math.max(0, targetFe.listItems.size() - 1);
+            syncActiveListItemToProps(targetFe);
+            nonUiDirty = true;
+            applyNonUiToDocument(targetDoc, true);
+        });
+    }
+
     private static void launchRegionFreeCam(ScriptDocument doc, FeatureEntry fe) {
         commitFocusedProp();
         if (nonUiDirty) applyNonUiToDocument(doc, false);
@@ -7902,6 +8506,8 @@ public final class StudioUniversalEditor {
             case NPC -> NPC_PROPS;
             case ATTRIBUTE -> ATTRIBUTE_PROPS;
             case REGION -> REGION_PROPS;
+            case PATROL -> PATROL_PROPS;
+            case AI -> AI_PROPS;
             case SCHEMATIC -> SCHEMATIC_PROPS;
             case ENTITY -> ENTITY_PROPS;
             case BLOCK -> BLOCK_PROPS;

@@ -45,7 +45,8 @@ public final class ModNetwork {
     // 34: v1.4.4 (RegionAtmospherePacket, MovingStructurePacket, ParticlePacket, hitboxOnAnimate + multi-seat vehicles).
     // 35: v1.4.6 (WorldScreenEntry clickMode/clickSound + PropAttachPacket boneFilter/rigMap).
     // 36: v1.4.7 (screen motion in RegionAtmospherePacket).
-    private static final String PROTOCOL_VERSION = "36";
+    // 37: Spotlights (SpotlightPacket), World Decals (DecalPacket), AI Patrols (PatrolSyncPacket), Vanilla Menu Overlays (VanillaOverlayPacket).
+    private static final String PROTOCOL_VERSION = "37";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -354,6 +355,26 @@ public final class ModNetwork {
                 .encoder(SchematicStudioPacket.Response::encode)
                 .decoder(SchematicStudioPacket.Response::decode)
                 .consumerMainThread(SchematicStudioPacket.Response::handle)
+                .add();
+        CHANNEL.messageBuilder(SpotlightPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(SpotlightPacket::encode)
+                .decoder(SpotlightPacket::decode)
+                .consumerMainThread(SpotlightPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(DecalPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(DecalPacket::encode)
+                .decoder(DecalPacket::decode)
+                .consumerMainThread(DecalPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(PatrolSyncPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(PatrolSyncPacket::encode)
+                .decoder(PatrolSyncPacket::decode)
+                .consumerMainThread(PatrolSyncPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(VanillaOverlayPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(VanillaOverlayPacket::encode)
+                .decoder(VanillaOverlayPacket::decode)
+                .consumerMainThread(VanillaOverlayPacket::handle)
                 .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром

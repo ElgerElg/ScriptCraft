@@ -59,6 +59,16 @@ public interface ScriptProgram {
         return java.util.Map.of();
     }
 
+    /** Маршруты патрулирования из "define patrol <id>:". */
+    default java.util.List<com.scriptcraft.script.parser.PatrolDefinition> patrols() {
+        return java.util.List.of();
+    }
+
+    /** Профили поведения ИИ из "define ai <id>:". */
+    default java.util.List<com.scriptcraft.script.parser.AiProfileDefinition> aiProfiles() {
+        return java.util.List.of();
+    }
+
     @Nullable
     default com.scriptcraft.script.parser.ParticleDefinition particle(String id) {
         if (id == null || id.isBlank()) return null;

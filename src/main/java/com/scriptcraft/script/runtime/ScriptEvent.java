@@ -159,7 +159,17 @@ public enum ScriptEvent {
     /** Игрок вошёл в 3D-регион (on enter region ["<id>"]:). %event-region%, %region%, %region_name%. */
     REGION_ENTER("enter region", true, "region enter", "player enter region", "enter zone", "zone enter"),
     /** Игрок покинул 3D-регион (on leave region ["<id>"]:). %event-region%, %region%, %region_name%. */
-    REGION_LEAVE("leave region", true, "region leave", "player leave region", "exit region", "region exit", "leave zone", "zone leave");
+    REGION_LEAVE("leave region", true, "region leave", "player leave region", "exit region", "region exit", "leave zone", "zone leave"),
+    /** ИИ моба или NPC заметил цель в конусе зрения (on ai spot target / on npc spot player / on mob spot target). Можно отменить. */
+    AI_SPOT_TARGET("ai spot target", false, "npc spot player", "npc spot target", "mob spot player", "mob spot target", "entity spot player", "entity spot target", "ai spot player"),
+    /** ИИ моба или NPC потерял цель из виду (on ai lose target / on npc lose target / on mob lose target). */
+    AI_LOSE_TARGET("ai lose target", false, "npc lose target", "npc lose player", "mob lose target", "mob lose player", "entity lose target", "ai lose player"),
+    /** ИИ моба или NPC достиг точки маршрута патруля (on ai reach waypoint / on npc reach waypoint / on mob reach waypoint). */
+    AI_REACH_WAYPOINT("ai reach waypoint", false, "npc reach waypoint", "mob reach waypoint", "entity reach waypoint", "patrol reach waypoint", "reach patrol point"),
+    /** Сменилось состояние ИИ моба или NPC (on ai state change / on npc state change / on mob state change). %old_state%, %new_state%. */
+    AI_STATE_CHANGE("ai state change", false, "npc state change", "mob state change", "entity state change"),
+    /** ИИ моба или NPC услышал звук/шум (on ai hear sound / on npc hear sound / on mob hear sound). Можно отменить. */
+    AI_HEAR_SOUND("ai hear sound", false, "npc hear sound", "mob hear sound", "entity hear sound");
 
     private final String scriptName;
     private final boolean playerEvent;

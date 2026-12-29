@@ -30,7 +30,7 @@ public final class MenuNames {
             "smithing", "grindstone", "loom", "cartography", "stonecutter", "lectern",
             "chat", "pause", "death", "advancements", "stats", "social",
             "options", "controls", "video", "sound", "language", "resource_packs",
-            "skin_customization", "chat_settings",
+            "skin_customization", "chat_settings", "accessibility", "mouse_settings", "lan",
             "book", "sign", "sleep", "command_block", "tab",
             "any");
 
@@ -58,6 +58,9 @@ public final class MenuNames {
             case "packs", "resourcepacks", "resource_pack", "resource_packs_screen" -> "resource_packs";
             case "skin", "skin_options", "skin_settings" -> "skin_customization";
             case "chat_options" -> "chat_settings";
+            case "accessibility_settings", "accessibility_options" -> "accessibility";
+            case "mouse", "mouse_options" -> "mouse_settings";
+            case "share_to_lan", "open_to_lan" -> "lan";
             case "advancement", "advancements_screen" -> "advancements";
             case "bed", "in_bed", "sleep_screen" -> "sleep";
             case "commandblock", "cmd_block" -> "command_block";

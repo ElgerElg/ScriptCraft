@@ -54,15 +54,33 @@ public record InputPacket(byte kind, String name) {
             } else if (packet.kind == SCREEN_CLOSE) {
                 com.scriptcraft.screen.ScreenManager.onClientClosed(player, packet.name);
             } else if (packet.kind == GUI_INPUT || packet.kind == GUI_SLIDER || packet.kind == GUI_TOGGLE) {
-                com.scriptcraft.screen.ScreenManager.onClientControl(player, packet.kind, packet.name);
+                if (com.scriptcraft.screen.ScreenManager.activeScreen(player) != null) {
+                    com.scriptcraft.screen.ScreenManager.onClientControl(player, packet.kind, packet.name);
+                } else {
+                    // Элемент управления на оверлее поверх ванильного меню: "id\0val\0overlayId"
+                    String[] parts = packet.name.split("\0", 3);
+                    if (parts.length >= 2) {
+                        String elId = parts[0];
+                        String elVal = parts[1];
+                        String ovId = parts.length >= 3 ? parts[2] : "vanilla_overlay";
+                        ScriptLoader.fireEvent(ScriptEvent.GUI_CHANGE, player,
+                                Map.of("element", elId, "value", elVal, "screen", ovId));
+                    }
+                }
             } else if (packet.kind == GUI_DRAG_START || packet.kind == GUI_DRAG || packet.kind == GUI_DRAG_END) {
                 com.scriptcraft.screen.ScreenManager.onClientDrag(player, packet.kind, packet.name);
             } else if (packet.kind == OPEN && packet.name.startsWith("$") && !InputSync.watchesMenu(packet.name)) {
                 com.scriptcraft.script.InputPolicy.attempted(player, packet.name);
-            } else if (packet.kind == OPEN && InputSync.watchesMenu(packet.name)) {
-                ScriptLoader.fireEvent(ScriptEvent.OPEN, player, Map.of("menu", packet.name));
-            } else if (packet.kind == CLOSE && InputSync.watchesMenu(InputSync.TAB_CLOSE_TOKEN)) {
-                ScriptLoader.fireEvent(ScriptEvent.CLOSE, player, Map.of("menu", packet.name));
+            } else if (packet.kind == OPEN) {
+                com.scriptcraft.screen.VanillaOverlayManager.onVanillaMenuOpened(player, packet.name);
+                if (InputSync.watchesMenu(packet.name)) {
+                    ScriptLoader.fireEvent(ScriptEvent.OPEN, player, Map.of("menu", packet.name));
+                }
+            } else if (packet.kind == CLOSE) {
+                com.scriptcraft.screen.VanillaOverlayManager.onVanillaMenuClosed(player, packet.name);
+                if (InputSync.watchesClose(packet.name)) {
+                    ScriptLoader.fireEvent(ScriptEvent.CLOSE, player, Map.of("menu", packet.name));
+                }
             } else if (packet.kind == LEFT_CLICK && InputSync.watchesMenu(InputSync.LEFT_CLICK_TOKEN)) {
                 com.scriptcraft.event.ServerEvents.handleClientLeftClick(player, packet.name);
             } else if (packet.kind == RIGHT_CLICK && InputSync.watchesMenu(InputSync.RIGHT_CLICK_TOKEN)) {

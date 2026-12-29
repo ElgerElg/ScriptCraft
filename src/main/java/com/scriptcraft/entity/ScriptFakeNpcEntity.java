@@ -105,11 +105,17 @@ public class ScriptFakeNpcEntity extends PathfinderMob {
         this.goalSelector.addGoal(2, new LookAtPlayerGoal(this, Player.class, 10.0F, 1.0F) {
             @Override
             public boolean canUse() {
+                if (com.scriptcraft.world.AiPatrolManager.isMovingOrActive(ScriptFakeNpcEntity.this.getUUID())) {
+                    return false;
+                }
                 return ScriptFakeNpcEntity.this.isLookAtPlayers() && super.canUse();
             }
 
             @Override
             public boolean canContinueToUse() {
+                if (com.scriptcraft.world.AiPatrolManager.isMovingOrActive(ScriptFakeNpcEntity.this.getUUID())) {
+                    return false;
+                }
                 return ScriptFakeNpcEntity.this.isLookAtPlayers() && super.canContinueToUse();
             }
         });
@@ -118,8 +124,11 @@ public class ScriptFakeNpcEntity extends PathfinderMob {
     @Override
     public void onAddedToWorld() {
         super.onAddedToWorld();
-        if (!this.level().isClientSide && !getNpcId().isEmpty()) {
-            NpcManager.register(this);
+        if (!this.level().isClientSide) {
+            if (!getNpcId().isEmpty()) {
+                NpcManager.register(this);
+            }
+            com.scriptcraft.world.AiPatrolManager.restoreFromEntityNbt(this);
         }
     }
 

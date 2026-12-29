@@ -95,6 +95,9 @@ public final class ClientMenus {
         if (screen instanceof PackSelectionScreen) return "resource_packs";
         if (screen instanceof SkinCustomizationScreen) return "skin_customization";
         if (screen instanceof ChatOptionsScreen) return "chat_settings";
+        if (screen instanceof AccessibilityOptionsScreen) return "accessibility";
+        if (screen instanceof ShareToLanScreen) return "lan";
+        if (screen instanceof net.minecraft.client.gui.screens.MouseSettingsScreen) return "mouse_settings";
         if (screen instanceof AbstractCommandBlockEditScreen) return "command_block";
         if (screen instanceof LecternScreen) return "lectern";
         if (screen instanceof DispenserScreen) return "dispenser";
@@ -144,6 +147,9 @@ public final class ClientMenus {
             case "PackSelectionScreen" -> "resource_packs";
             case "SkinCustomizationScreen" -> "skin_customization";
             case "ChatOptionsScreen" -> "chat_settings";
+            case "AccessibilityOptionsScreen" -> "accessibility";
+            case "MouseSettingsScreen" -> "mouse_settings";
+            case "ShareToLanScreen" -> "lan";
             case "CommandBlockEditScreen", "MinecartCommandBlockEditScreen" -> "command_block";
             default -> null;
         };

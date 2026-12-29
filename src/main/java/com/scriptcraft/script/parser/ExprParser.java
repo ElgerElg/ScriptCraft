@@ -995,6 +995,36 @@ public final class ExprParser {
         if (w.equals("event-region") || w.equals("event_region")) {
             return new Parsed(new Expression.EventValue("region"), i + 1);
         }
+        // Spotlights, Decals, AI / Patrol и активное ванильное меню
+        if (w.equals("spotlights") || (w.equals("all") && word(t, i + 1).equals("spotlights"))) {
+            return new Parsed(new com.scriptcraft.script.runtime.V154Actions.SpotlightsExpr(false), w.equals("all") ? i + 2 : i + 1);
+        }
+        if (w.equals("spotlight") && word(t, i + 1).equals("count")) {
+            return new Parsed(new com.scriptcraft.script.runtime.V154Actions.SpotlightsExpr(true), i + 2);
+        }
+        if (w.equals("decals") || (w.equals("all") && word(t, i + 1).equals("decals"))) {
+            return new Parsed(new com.scriptcraft.script.runtime.V154Actions.DecalsExpr(false), w.equals("all") ? i + 2 : i + 1);
+        }
+        if (w.equals("decal") && word(t, i + 1).equals("count")) {
+            return new Parsed(new com.scriptcraft.script.runtime.V154Actions.DecalsExpr(true), i + 2);
+        }
+        if (w.equals("ai") && (word(t, i + 1).equals("state") || word(t, i + 1).equals("patrol")
+                || word(t, i + 1).equals("target") || word(t, i + 1).equals("waypoint"))
+                && word(t, i + 2).equals("of") && i + 3 < t.size()) {
+            TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, i + 3);
+            if (ep != null) {
+                return new Parsed(new com.scriptcraft.script.runtime.V154Actions.AiQueryExpr(word(t, i + 1), ep.target()), ep.end());
+            }
+        }
+        if (w.equals("vanilla") && word(t, i + 1).equals("menu")) {
+            int cur = i + 2;
+            Target owner = playerTarget();
+            if ((word(t, cur).equals("of") || word(t, cur).equals("for")) && cur + 1 < t.size()) {
+                TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                if (tp != null) { owner = tp.target(); cur = tp.end(); }
+            }
+            return new Parsed(new com.scriptcraft.script.runtime.V154Actions.ActiveVanillaMenuExpr(owner), cur);
+        }
         if (w.equals("all") && (word(t, i + 1).equals("regions") || word(t, i + 1).equals("zones"))) {
             return new Parsed(new com.scriptcraft.script.runtime.WorldContentActions.AllRegionsExpr(), i + 2);
         }

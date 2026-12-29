@@ -516,6 +516,7 @@ public final class ClientResources {
             READY.clear();
             RETRY_AT.clear();
             ElementRenderer.clearTextureCache();
+            ClientDecals.invalidateTextures();
             TexturePreview.clearCache();
             if (prunedFont) {
                 NanoVgEngine.clearFontCache();
@@ -687,6 +688,7 @@ public final class ClientResources {
 
         NanoVgEngine.clearFontCache();
         ElementRenderer.clearTextureCache();
+        ClientDecals.invalidateTextures();
         TexturePreview.clearCache();
         ClientResourceCatalog.invalidate();
         com.scriptcraft.client.geo.GeoRenderer.invalidateCaches();
@@ -913,6 +915,7 @@ public final class ClientResources {
             PlayerAnimBridge.invalidateCache();
         }
         ElementRenderer.clearTextureCache();
+        ClientDecals.invalidateTextures();
         TexturePreview.clearCache();
         com.scriptcraft.client.geo.GeoRenderer.invalidateCaches();
         com.scriptcraft.registry.GeoHitboxExtractor.invalidateCache();

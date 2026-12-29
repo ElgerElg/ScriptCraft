@@ -95,6 +95,16 @@ public final class SimpleProgram implements ScriptProgram {
     }
 
     @Override
+    public List<com.scriptcraft.script.parser.PatrolDefinition> patrols() {
+        return parsed.patrols();
+    }
+
+    @Override
+    public List<com.scriptcraft.script.parser.AiProfileDefinition> aiProfiles() {
+        return parsed.aiProfiles();
+    }
+
+    @Override
     public Set<String> commandNames() {
         return parsed.commands().keySet();
     }
@@ -201,6 +211,21 @@ public final class SimpleProgram implements ScriptProgram {
             case NPC_CLICK, NPC_ATTACK -> {
                 String npc = ctx.placeholder("npc");
                 yield handlerFilter.equals("*") || handlerFilter.equals("any") || handlerFilter.equalsIgnoreCase(npc);
+            }
+            case AI_SPOT_TARGET, AI_LOSE_TARGET, AI_REACH_WAYPOINT, AI_STATE_CHANGE, AI_HEAR_SOUND -> {
+                if (handlerFilter.equals("*") || handlerFilter.equals("any")) {
+                    yield true;
+                }
+                String npc = ctx.placeholder("npc");
+                String ent = ctx.placeholder("entity");
+                String pat = ctx.placeholder("patrol");
+                String st = ctx.placeholder("ai_state");
+                String newSt = ctx.placeholder("new_state");
+                yield handlerFilter.equalsIgnoreCase(npc)
+                        || handlerFilter.equalsIgnoreCase(ent)
+                        || handlerFilter.equalsIgnoreCase(pat)
+                        || handlerFilter.equalsIgnoreCase(st)
+                        || handlerFilter.equalsIgnoreCase(newSt);
             }
             case REGION_ENTER, REGION_LEAVE -> {
                 if (handlerFilter.equals("*") || handlerFilter.equals("any")) {

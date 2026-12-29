@@ -391,6 +391,7 @@ public final class ScriptLoader {
         com.scriptcraft.world.DynamicRecipeManager.apply(server, program.recipes());
         com.scriptcraft.world.RegionManager.apply(server, program.regions());
         com.scriptcraft.world.LootTableManager.apply(program.loots());
+        com.scriptcraft.world.AiPatrolManager.applyDefinitions(server, program.patrols(), program.aiProfiles());
         LuckPermsLink.publishNodes(commandNodes());
     }
 
@@ -436,10 +437,20 @@ public final class ScriptLoader {
 
     public static ExecutionContext fireEvent(ScriptEvent event, MinecraftServer server,
                                              @Nullable ServerPlayer player, Map<String, String> placeholders) {
+        return fireEntityEvent(event, server, player, null, placeholders);
+    }
+
+    public static ExecutionContext fireEntityEvent(ScriptEvent event, MinecraftServer server,
+                                                   @Nullable ServerPlayer player,
+                                                   @Nullable net.minecraft.world.entity.Entity entity,
+                                                   Map<String, String> placeholders) {
         if (server == null) {
             return null;
         }
         ExecutionContext ctx = new ExecutionContext(server, player, null);
+        if (entity != null) {
+            ctx.setPlaceholder("entity_uuid", entity.getUUID().toString());
+        }
         placeholders.forEach(ctx::setPlaceholder);
         try {
             program.fireEvent(event, ctx);

@@ -32,11 +32,13 @@ public final class InputSync {
     public static final String LEFT_CLICK_TOKEN = "$left_click";
     public static final String RIGHT_CLICK_TOKEN = "$right_click";
     public static final String TAB_CLOSE_TOKEN = "$tab_close";
+    public static final String CLOSE_PREFIX = "$close:";
     private static Set<String> keys = Set.of();
     private static Set<String> releaseKeys = Set.of();
     private static Set<String> holdKeys = Set.of();
     private static Set<String> menus = Set.of();
     private static final Map<UUID, Set<String>> SCREEN_FUNCS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Set<String>> OVERLAY_FUNCS = new ConcurrentHashMap<>();
 
     private InputSync() {
     }
@@ -96,6 +98,7 @@ public final class InputSync {
             if ("tab".equals(norm)) {
                 watch.add(TAB_CLOSE_TOKEN);
             }
+            watch.add(CLOSE_PREFIX + norm);
         }
         keys = Set.copyOf(pressSet);
         releaseKeys = Set.copyOf(relSet);
@@ -129,9 +132,38 @@ public final class InputSync {
         return menus.contains(name);
     }
 
+    public static boolean watchesClose(String menu) {
+        if (menu == null || menu.isEmpty()) return false;
+        String norm = MenuNames.normalize(menu);
+        if ("tab".equals(norm) && menus.contains(TAB_CLOSE_TOKEN)) return true;
+        if (menus.contains(CLOSE_PREFIX + norm) || menus.contains(CLOSE_PREFIX + "any")) return true;
+        String parent = MenuNames.parentCategory(norm);
+        return parent != null && menus.contains(CLOSE_PREFIX + parent);
+    }
+
     public static void clearScreen(ServerPlayer player) {
         if (player != null) {
             SCREEN_FUNCS.remove(player.getUUID());
+        }
+    }
+
+    public static void clearOverlayFuncs(ServerPlayer player) {
+        if (player != null) {
+            OVERLAY_FUNCS.remove(player.getUUID());
+        }
+    }
+
+    /** Запоминает вызовы функций ("fn:..."), доступные игроку в оверлеях поверх ванильных меню. */
+    public static void allowOverlayElements(ServerPlayer player, List<ScreenElement> elements) {
+        if (player == null) return;
+        Set<String> allowed = new LinkedHashSet<>();
+        for (ScreenElement element : elements) {
+            collectFuncAction(allowed, element);
+        }
+        if (allowed.isEmpty()) {
+            OVERLAY_FUNCS.remove(player.getUUID());
+        } else {
+            OVERLAY_FUNCS.put(player.getUUID(), Set.copyOf(allowed));
         }
     }
 
@@ -185,7 +217,9 @@ public final class InputSync {
 
     public static boolean mayRunScreenFunc(ServerPlayer player, String call) {
         Set<String> allowed = SCREEN_FUNCS.get(player.getUUID());
-        return allowed != null && allowed.contains(call);
+        if (allowed != null && allowed.contains(call)) return true;
+        Set<String> ovAllowed = OVERLAY_FUNCS.get(player.getUUID());
+        return ovAllowed != null && ovAllowed.contains(call);
     }
 
     /**

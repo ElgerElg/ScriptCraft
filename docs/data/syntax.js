@@ -25,6 +25,30 @@ window.SC_DOCS.syntax = {
       "expr-geo-collider-parent": {
         ru: "Исправлен краш клиента при пересборке чанков (ModelBlockRenderer.tesselateBlock / Ambient Occlusion) рядом с невидимыми ячейками автохитбокса scriptcraft:geo_collider: коллайдер больше не вызывает getShape/getCollisionShape при расчёте AO/окклюзии соседних блоков, защищён от выхода ParentPos за границы RenderChunkRegion (например на стыке чанков или после WorldEdit/клонирования), а вставка схематик (paste schematic) автоматически пересчитывает ParentPos и ParentFacing относительно новой позиции и поворота.",
         en: "Fixed a client chunk-rebuilding crash (ModelBlockRenderer.tesselateBlock / Ambient Occlusion) near invisible scriptcraft:geo_collider auto-hitbox cells: colliders no longer invoke getShape/getCollisionShape during neighbor AO/occlusion queries, safely guard against ParentPos coordinates outside RenderChunkRegion bounds (such as across chunk borders or after WorldEdit/clone), and paste schematic now automatically remaps ParentPos and ParentFacing for the pasted location and rotation."
+      },
+      "eff-spotlight": {
+        ru: "Добавлены динамические направленные прожекторы, фонарики и фары (spawn/attach spotlight): настоящий конус света с 3D-окклюзией стен, объёмным 3D-лучом (beam), вращением (spin), мерцанием (flicker), привязкой к взгляду игрока, руке или корпусу транспорта и подсветкой 3D-сущностей/Geo-моделей — работает на ванильном Forge без шейдеров и Embeddium.",
+        en: "Added dynamic directional spotlights, flashlights, and vehicle headlights (spawn/attach spotlight): real-time raycasted light cones with 3D wall occlusion, volumetric 3D beam, spin, flicker, player look/hand or entity/vehicle body attachment, and 3D entity/Geo illumination — works on vanilla Forge without shaders or Embeddium."
+      },
+      "eff-decal": {
+        ru: "Добавлены мировые декали / наклейки на поверхности блоков (place decal): плоские прозрачные PNG-текстуры на любой грани блока без замены блоков и спавна сущностей, совместимые с зашифрованным кэшем ClientResourceVault, с поворотом, размером WxH, тинтом, прозрачностью, свечением (emissive), плавным исчезновением (ttl/duration), сохранением (persistent) и очисткой в радиусе.",
+        en: "Added world surface decals (place decal): flat transparent PNG textures placed on any block face without replacing blocks or spawning entities, fully compatible with the encrypted ClientResourceVault cache, supporting rotation, WxH size, tint, alpha, emissive glow, smooth TTL fade-out, persistence (decals.json), and radius cleanup."
+      },
+      "struct-define-ai-patrol": {
+        ru: "Добавлена полноценная система ИИ и патрулирования (define patrol и define ai) сразу для NPC (spawn npc) и мобов (define entity / ванильные мобы): конечный автомат состояний (idle, patrol, investigate, chase, attack, flee, return), конус зрения FOV с проверкой стен, слух (notify ai sound), автоматическое открывание дверей и калиток, анимации состояний, плюс визуальные редакторы Патрулей (с 3D-камерой расстановки точек!) и Профилей ИИ (с радаром зрения и слуха) в Studio.",
+        en: "Added a full AI and patrol system (define patrol and define ai) for both NPCs (spawn npc) and mobs (define entity / vanilla mobs): finite state machine (idle, patrol, investigate, chase, attack, flee, return), FOV vision cone with wall line-of-sight checks, hearing/noise alerts (notify ai sound), automatic door and fence-gate opening, state animations, plus visual Patrol (with 3D Free-Cam waypoint picker) and AI Profile (with vision/hearing radar) editors in Studio."
+      },
+      "event-ai-patrol": {
+        ru: "Добавлены события ИИ и патрулирования для NPC и мобов: on ai/npc/mob spot target, lose target, reach waypoint, state change и hear sound.",
+        en: "Added AI and patrol events for both NPCs and mobs: on ai/npc/mob spot target, lose target, reach waypoint, state change, and hear sound."
+      },
+      "screen-vanilla-overlay": {
+        ru: "Добавлены интерактивные оверлеи поверх живых ванильных меню (overlay screen / attach screen on vanilla <menu>:), события on open и on close для всех ванильных экранов (инвентарь, креатив, ESC, настройки, управление, графика, звук, язык, ресурспаки, сундук, верстак, печь, наковальня, чародейство, торговец, чат, TAB и др.), выражение vanilla menu of player, а также 1:1 живой предпросмотр ванильных меню и переключатель Замена/Оверлей в GUI-редакторе Studio.",
+        en: "Added interactive overlays directly on top of live vanilla screens (overlay screen / attach screen on vanilla <menu>:), full on open and on close events across all vanilla menus (inventory, creative, pause/ESC, options, controls, video, sound, language, resource packs, chest, crafting, furnace, anvil, enchanting, villager, chat, TAB, etc.), vanilla menu of player expression, and 1:1 live vanilla menu previews with Replace/Overlay mode toggle in Studio GUI Editor."
+      },
+      "screen-list-row-boxes": {
+        ru: "Исправлен баг позиционирования и масштабирования суб-виджетов (RowWidget) в строках списка: предпросмотр в конструкторе строки теперь рендерится в реальных пропорциях строки списка с точными координатами перетаскивания, а 3D-виджеты player/entity и item корректно центрируются и масштабируются без срыва обрезки списка.",
+        en: "Fixed a positioning and scaling bug for list row sub-widgets (RowWidget): the Row Designer preview now matches the real list row dimensions with accurate drag coordinates, and item / 3D player / entity sub-widgets center and scale properly without clipping glitches."
       }
     },
     "1.5.2": {
@@ -9667,6 +9691,266 @@ command /spawn_gate:
 	resourceChunkSizeKb = 256`
     },
     since: "1.5.3", related: ["cfg-resources-cache", "cfg-syncResourcesToClients", "cfg-maxResourceSizeMb", "res-auto-ogg-studio"]
+  },
+  {
+    id: "eff-spotlight", category: "effects",
+    name: {
+      ru: "Динамические прожекторы, фонарики и фары (spawn / attach spotlight)",
+      en: "Dynamic Spotlights, Flashlights & Headlights (spawn / attach spotlight)"
+    },
+    syntax: [
+      "spawn|create spotlight \"<id>\" at <x y z | location> [facing <yaw> [pitch] | yaw <Y> pitch <P> | towards <loc>] [color <#HEX>] [range <N>] [angle <deg>] [intensity <N>] [spin <deg/s>] [flicker <0..1>] [beam [alpha <A>] | no beam] [for <target>]",
+      "attach spotlight \"<id>\" to <player | entity | npc \"id\"> [mode look|body|left_hand] [offset <dx dy dz>] [color <#HEX>] [range <N>] [angle <deg>] [intensity <N>] [flicker <0..1>] [beam [alpha <A>] | no beam] [for <target>]",
+      "set spotlight \"<id>\" color|range|angle|intensity|facing|yaw|pitch|spin|flicker|beam|beam_alpha to <value>",
+      "move spotlight \"<id>\" to <x y z | location>",
+      "remove spotlight \"<id>\"   |   clear spotlights",
+      "if spotlight \"<id>\" exists   |   %spotlights%   |   %spotlight count%"
+    ],
+    desc: {
+      ru: "Создаёт настоящие **направленные конусы динамического света** — тактические фонарики в руке, прожекторы охраны с вращением, полицейские маяки и фары транспорта. Работает **на ванильном Forge 1.20.1 без шейдеров, OptiFine и Embeddium**:\n• **Окклюзия стен (3D DDA)**: свет и объёмный луч обрезаются стенами и блоками — фонарик не просвечивает сквозь закрытые двери и стены.\n• **Режимы привязки**: `mode look` следует за взглядом игрока/сущности с 144Hz интерполяцией (плавно без дёрганий), `mode left_hand` смещает источник в левую руку, `mode body` привязывается к направлению корпуса машины/моба (идеально для фар!).\n• **Объёмный 3D-луч (`beam`)**: мягкий полупрозрачный световой конус в воздухе (можно настроить прозрачность `beam alpha 0.14` или отключить `no beam`).\n• **Эффекты**: непрерывное вращение `spin <град/сек>` для охранных прожекторов и маяков, случайное мерцание `flicker <0..1>` для старых ламп, плюс динамическая подсветка 3D-мобов и GeckoLib-моделей.\n• **Видимость**: по умолчанию виден всем игрокам в измерении; с `for <игрок>` — только выбранной цели. При выходе игрока или смерти сущности привязанный прожектор автоматически удаляется.",
+      en: "Creates real **directional dynamic light cones** — handheld flashlights, rotating guard searchlights, beacons, and vehicle headlights. Works on **vanilla Forge 1.20.1 without shaders, OptiFine, or Embeddium**:\n• **Wall Occlusion (3D DDA)**: both the projected light cone and volumetric beam clip against solid blocks and walls so flashlights never bleed through closed doors.\n• **Attachment Modes**: `mode look` tracks the player's or entity's camera smoothly at frame rate, `mode left_hand` offsets to the offhand, and `mode body` locks to the entity/vehicle body yaw (ideal for car headlights!).\n• **Volumetric 3D Beam (`beam`)**: soft translucent light cone in mid-air (customize opacity with `beam alpha 0.14` or disable via `no beam`).\n• **Effects**: continuous rotation (`spin <deg/s>`) for searchlights, random flicker (`flicker <0..1>`) for failing lamps, and dynamic illumination of 3D entities and GeckoLib models.\n• **Visibility**: visible to everyone in the dimension by default, or scoped with `for <target>`. Attached spotlights auto-cleanup when the host entity dies or disconnects."
+    },
+    example: {
+      ru: `# 1. Тактический фонарик в руке игрока (вкл/выкл по ПКМ)
+on right click with "minecraft:spyglass":
+	if spotlight "fl_%player%" exists:
+		remove spotlight "fl_%player%"
+		send actionbar "&7Фонарик выключен" to player
+	else:
+		attach spotlight "fl_%player%" to player color #FFF4D6 range 24 angle 34 intensity 1.3 beam alpha 0.12
+		send actionbar "&eФонарик включён" to player
+
+# 2. Вращающийся прожектор охраны с тревогой
+command /searchlight:
+	spawn spotlight "tower_beam" at location of player ~~ vector(0, 4, 0) facing 0 32 color #38BDF8 range 32 angle 26 intensity 1.4 spin 38 beam`,
+      en: `# 1. Handheld tactical flashlight toggled on right click
+on right click with "minecraft:spyglass":
+	if spotlight "fl_%player%" exists:
+		remove spotlight "fl_%player%"
+		send actionbar "&7Flashlight OFF" to player
+	else:
+		attach spotlight "fl_%player%" to player color #FFF4D6 range 24 angle 34 intensity 1.3 beam alpha 0.12
+		send actionbar "&eFlashlight ON" to player
+
+# 2. Rotating guard tower searchlight
+command /searchlight:
+	spawn spotlight "tower_beam" at location of player ~~ vector(0, 4, 0) facing 0 32 color #38BDF8 range 32 angle 26 intensity 1.4 spin 38 beam`
+    },
+    since: "1.5.3", related: ["eff-colored-light", "define-entity", "eff-decal"]
+  },
+  {
+    id: "eff-decal", category: "effects",
+    name: {
+      ru: "Декали и наклейки на поверхностях (place decal)",
+      en: "World Surface Decals (place decal)"
+    },
+    syntax: [
+      "place|spawn decal [\"<id>\"] texture \"<ns:path.png>\" at <x y z | location> [face up|down|north|south|east|west] [size <W> | <W>x<H>] [rotation <deg>] [color <#HEX>] [alpha <0..1>] [emissive] [ttl|duration <time>] [persistent] [for <target>]",
+      "remove decal \"<id>\"   |   remove decals in radius <R> of <location | target>   |   clear decals",
+      "if decal \"<id>\" exists   |   %decals%   |   %decal count%"
+    ],
+    desc: {
+      ru: "Наклеивает плоскую прозрачную PNG-текстуру прямо на любую грань блока в мире **без замены блоков и без спавна сущностей** — идеально для следов пуль, крови, граффити, плакатов, дорожной разметки, трещин и табличек:\n• **Совместимость с защитой кэша**: текстуры загружаются напрямую из `ClientResourceVault` (включая зашифрованный режим `encrypted` и `memory`), из `scriptcraft/resources/assets/...` и из ванильных ресурспаков.\n• **Геометрия и стиль**: любая грань `face up|down|north|south|east|west`, произвольный размер `size 1.5` или `size 2.5x1.2`, поворот `rotation <градусы>`, цветовой тинт `color #HEX`, прозрачность `alpha 0..1` и свечение в темноте `emissive` (без `emissive` декаль принимает реальное освещение мира и цветной RGB-свет!).\n• **Время жизни и сохранение**: `ttl 30s` / `duration 30s` автоматически и плавно растворяет декаль за последнюю секунду (удобно для следов выстрелов); `persistent` сохраняет декаль в `scriptcraft/decals.json` между перезапусками сервера.\n• **Очистка**: `remove decal \"<id>\"`, `remove decals in radius <R> of <центр>` или `clear decals`.",
+      en: "Projects a flat transparent PNG texture directly onto any block face **without replacing blocks or spawning entities** — ideal for bullet holes, blood splatters, graffiti, posters, road markings, cracks, and warning signs:\n• **Vault Compatible**: loads textures directly from `ClientResourceVault` (including `encrypted` and `memory` modes), local `scriptcraft/resources/assets/...`, and vanilla resource packs.\n• **Geometry & Styling**: any block face (`up|down|north|south|east|west`), custom `size 1.5` or `size 2.5x1.2`, `rotation <deg>`, tint `color #HEX`, opacity `alpha 0..1`, and `emissive` fullbright glow (without `emissive`, decals receive real world light plus RGB colored lights!).\n• **Lifetime & Persistence**: `ttl 30s` / `duration 30s` smoothly fades the decal out during its final second (great for bullet holes); `persistent` saves it to `scriptcraft/decals.json` across restarts.\n• **Cleanup**: `remove decal \"<id>\"`, `remove decals in radius <R> of <center>`, or `clear decals`."
+    },
+    example: {
+      ru: `# 1. Постоянный плакат на северной стене (сохраняется после рестарта)
+command /poster:
+	place decal "poster_1" texture "myrp:textures/decals/warning_poster.png" at location of targeted block face north size 1.6x2.2 persistent
+
+# 2. Временный след от выстрела с плавным исчезновением через 20 секунд
+on right click with "minecraft:iron_horse_armor":
+	raycast from eye of player distance 32
+	if raycast hit block:
+		place decal texture "myrp:textures/decals/bullet_hole.png" at %ray_location% face up size 0.35 rotation (random integer between 0 and 360) ttl 20s`,
+      en: `# 1. Persistent warning poster on a north-facing wall
+command /poster:
+	place decal "poster_1" texture "myrp:textures/decals/warning_poster.png" at location of targeted block face north size 1.6x2.2 persistent
+
+# 2. Temporary bullet hole that fades out after 20 seconds
+on right click with "minecraft:iron_horse_armor":
+	raycast from eye of player distance 32
+	if raycast hit block:
+		place decal texture "myrp:textures/decals/bullet_hole.png" at %ray_location% face up size 0.35 rotation (random integer between 0 and 360) ttl 20s`
+    },
+    since: "1.5.3", related: ["eff-spotlight", "cfg-resourceCacheMode", "eff-raycast"]
+  },
+  {
+    id: "struct-define-ai-patrol", category: "structures",
+    name: {
+      ru: "Система ИИ и маршрутов патрулирования для NPC и мобов (define patrol & define ai)",
+      en: "AI Profiles & Patrol Routes for NPCs and Mobs (define patrol & define ai)"
+    },
+    syntax: [
+      "define patrol \"<id>\":\n\tworld: \"minecraft:overworld\"\n\tmode: loop | pingpong | once\n\tspeed: <0.1..3.0>\n\tpoint: <X Y Z> [wait <time>] [look <yaw> [pitch]]",
+      "define ai \"<id>\":\n\tpatrol: \"<patrol_id>\"\n\tvision_range: <N>   |   vision_fov: <10..360>   |   hearing_range: <N>\n\ttarget: players | mobs | hostile | all | none\n\tignore_creative: true | false   |   ignore_permission: \"<node>\"\n\tbehavior: attack | chase | flee | investigate | observe\n\tpatrol_speed: <N>   |   chase_speed: <N>\n\tattack_range: <N>   |   attack_damage: <N>   |   attack_cooldown: <20t|1s>\n\tlose_time: <5s>   |   investigate_time: <4s>\n\topen_doors: true | false   |   return_home: true | false\n\tidle_anim / walk_anim / chase_anim / attack_anim / investigate_anim / flee_anim: \"<anim>\"",
+      "set ai of <entity | npc \"id\"> to \"<ai_id>\"   |   apply ai \"<ai_id>\" to <entity | npc \"id\">",
+      "set patrol of <entity | npc \"id\"> to \"<patrol_id>\"   |   clear ai of <entity | npc \"id\">",
+      "set ai state of <entity | npc \"id\"> to idle|patrol|investigate|chase|attack|flee|return",
+      "set ai target of <entity | npc \"id\"> to <target | none>   |   make <entity | npc \"id\"> investigate <loc>",
+      "notify ai sound at <loc | player> [radius <R>]   |   add patrol point <X Y Z | loc> [wait <time>] [look <yaw> <pitch>] to \"<patrol_id>\"   |   clear patrol \"<patrol_id>\"",
+      "if <entity | npc \"id\"> can [not] see <target>   |   if <entity | npc \"id\"> has [no] ai",
+      "ai state of <entity>   |   ai patrol of <entity>   |   ai target of <entity>   |   ai waypoint of <entity>"
+    ],
+    desc: {
+      ru: "Единая декларативная система **умного ИИ и патрулирования**, работающая **одинаково и для фейковых игроков-NPC (`spawn npc`), и для 3D Geo-мобов (`define entity`) и любых ванильных мобов**:\n• **Конечный автомат состояний (FSM)**: `idle` → `patrol` → `investigate` → `chase` → `attack` / `flee` → `return`. При потере цели из виду ИИ сначала осматривает последнюю известную позицию (`investigate`), а затем возвращается на маршрут (`return_home: true`).\n• **Конус зрения и проверка стен**: сущность видит цель только в пределах `vision_range` и угла обзора `vision_fov°` с реальным 3D-рейкастом препятствий (`can see`). Игроков с правом `ignore_permission` (например `role.guard`) или в креативе (`ignore_creative: true`) охрана игнорирует.\n• **Реакция на шум (`hearing_range`)**: команда `notify ai sound at <точка> radius <R>` оповещает всех NPC и мобов с ИИ в радиусе — они прерывают патруль, переходят в `investigate` и идут проверять источник шума!\n• **Умные двери**: при `open_doors: true` NPC и мобы сами открывают деревянные двери и калитки на пути и закрывают их за собой.\n• **Анимации состояний**: `idle_anim`, `walk_anim`, `chase_anim`, `attack_anim`, `investigate_anim`, `flee_anim` автоматически запускают PlayerAnimator-эмоции на NPC или GeckoLib-клипы на 3D-мобах при смене состояния.\n• **Визуальные редакторы в Studio**: в **❖ Редакторе** доступны **«Патрули (Маршруты)»** (2D-карта + кнопка **«📍 3D-камера маршрута»**, где точки ставятся ЛКМ в мире, `Shift+ЛКМ` ставит пост с паузой и взглядом, `ПКМ` удаляет, `R` меняет режим) и **«Профили ИИ»** (живой радар конуса зрения, слуха и дистанции атаки).",
+      en: "A unified declarative **smart AI and patrol system** that works identically on **Fake Player NPCs (`spawn npc`), 3D Geo mobs (`define entity`), and vanilla mobs**:\n• **Finite State Machine (FSM)**: `idle` -> `patrol` -> `investigate` -> `chase` -> `attack` / `flee` -> `return`. When losing sight of a target, the AI inspects the last known position (`investigate`) before returning to its route (`return_home: true`).\n• **FOV Vision Cone & Line-of-Sight**: entities only spot targets within `vision_range` and `vision_fov` degrees with true 3D collider raycasts (`can see`). Players with `ignore_permission` (e.g. `role.guard`) or in creative/spectator (`ignore_creative: true`) are ignored.\n• **Sound & Noise Alerts (`hearing_range`)**: `notify ai sound at <loc> radius <R>` alerts all nearby AI NPCs and mobs so they pause patrolling and investigate the noise!\n• **Automatic Doors**: with `open_doors: true`, patrolling NPCs and mobs automatically open wooden doors and fence gates along their path and close them behind themselves.\n• **State Animations**: `idle_anim`, `walk_anim`, `chase_anim`, `attack_anim`, `investigate_anim`, and `flee_anim` automatically switch PlayerAnimator emotes on NPCs or GeckoLib clips on 3D mobs.\n• **Visual Studio Editors**: open **Studio ❖ Editor** for **Patrols (Routes)** (2D map + **“📍 3D Path Picker”** free-cam where LMB adds waypoints, `Shift+LMB` adds a lookout post with wait/look, RMB removes, `R` cycles mode) and **AI Profiles** (live vision-cone, hearing, and attack radar)."
+    },
+    example: {
+      ru: `define patrol "hallway_guard":
+	world: "minecraft:overworld"
+	mode: pingpong
+	speed: 0.9
+	point: 10.5 64 5.5 wait 3s look 90 0
+	point: 24.5 64 5.5 wait 2s look -90 0
+
+define ai "scp_guard":
+	patrol: "hallway_guard"
+	vision_range: 18
+	vision_fov: 110
+	hearing_range: 14
+	target: players
+	ignore_permission: "role.guard"
+	behavior: attack
+	patrol_speed: 0.85
+	chase_speed: 1.25
+	attack_damage: 5.0
+	open_doors: true
+	idle_anim: "scriptcraft:guard_idle"
+	walk_anim: "scriptcraft:guard_walk"
+	chase_anim: "scriptcraft:guard_run"
+
+command /spawn_guard:
+	spawn npc "guard_1" at player named "&9Охранник" skin "Steve" vulnerable
+	set ai of npc "guard_1" to "scp_guard"
+
+# При выстреле или взрыве — поднимаем тревогу у ближайших охранников
+on right click with "minecraft:crossbow":
+	notify ai sound at player radius 20`,
+      en: `define patrol "hallway_guard":
+	world: "minecraft:overworld"
+	mode: pingpong
+	speed: 0.9
+	point: 10.5 64 5.5 wait 3s look 90 0
+	point: 24.5 64 5.5 wait 2s look -90 0
+
+define ai "scp_guard":
+	patrol: "hallway_guard"
+	vision_range: 18
+	vision_fov: 110
+	hearing_range: 14
+	target: players
+	ignore_permission: "role.guard"
+	behavior: attack
+	patrol_speed: 0.85
+	chase_speed: 1.25
+	attack_damage: 5.0
+	open_doors: true
+	idle_anim: "scriptcraft:guard_idle"
+	walk_anim: "scriptcraft:guard_walk"
+	chase_anim: "scriptcraft:guard_run"
+
+command /spawn_guard:
+	spawn npc "guard_1" at player named "&9Security Guard" skin "Steve" vulnerable
+	set ai of npc "guard_1" to "scp_guard"
+
+# Alert nearby guards when firing a weapon
+on right click with "minecraft:crossbow":
+	notify ai sound at player radius 20`
+    },
+    since: "1.5.3", related: ["event-ai-patrol", "eff-npc", "define-entity", "struct-define-region"]
+  },
+  {
+    id: "event-ai-patrol", category: "events",
+    name: {
+      ru: "События ИИ и патрулирования (on ai / npc / mob ...)",
+      en: "AI & Patrol Events (on ai / npc / mob ...)"
+    },
+    syntax: [
+      "on ai|npc|mob spot target [of \"<ai_id>\"]:",
+      "on ai|npc|mob lose target [of \"<ai_id>\"]:",
+      "on ai|npc|mob reach waypoint [of \"<patrol_id>\"]:",
+      "on ai|npc|mob state change [of \"<ai_id>\"]:",
+      "on ai|npc|mob hear sound [of \"<ai_id>\"]:"
+    ],
+    desc: {
+      ru: "Срабатывают при ключевых переходах конечного автомата ИИ у NPC и мобов (`define ai` / `define patrol`). Префиксы `ai`, `npc` и `mob` взаимозаменяемы.\n• **`on ai spot target`**: сущность впервые заметила цель в конусе зрения (`event-entity`, `%entity%`, `%target%`, `%ai%`, `%state%`).\n• **`on ai lose target`**: сущность потеряла цель по истечении `lose_time` (`event-entity`, `%target%`, `%ai%`).\n• **`on ai reach waypoint`**: достигнута очередная точка маршрута (`event-entity`, `%patrol%`, `%waypoint%`, `%x%`, `%y%`, `%z%`).\n• **`on ai state change`**: любая смена состояния FSM (`%state%`, `%old_state%`, `%ai%`).\n• **`on ai hear sound`**: ИИ услышал шум от `notify ai sound` (`%x%`, `%y%`, `%z%`, `%radius%`, `%ai%`).",
+      en: "Triggered on key AI finite-state-machine transitions for both NPCs and mobs (`define ai` / `define patrol`). The `ai`, `npc`, and `mob` prefixes are interchangeable.\n• **`on ai spot target`**: entity spots a target inside its vision cone (`event-entity`, `%entity%`, `%target%`, `%ai%`, `%state%`).\n• **`on ai lose target`**: entity loses track of its target after `lose_time` (`event-entity`, `%target%`, `%ai%`).\n• **`on ai reach waypoint`**: entity arrives at a patrol waypoint (`event-entity`, `%patrol%`, `%waypoint%`, `%x%`, `%y%`, `%z%`).\n• **`on ai state change`**: any FSM state transition (`%state%`, `%old_state%`, `%ai%`).\n• **`on ai hear sound`**: entity hears a sound from `notify ai sound` (`%x%`, `%y%`, `%z%`, `%radius%`, `%ai%`)."
+    },
+    example: {
+      ru: `on ai spot target of "scp_guard":
+	broadcast "&c[Охрана] &fОбнаружен нарушитель: &e%target%!"
+	play sound minecraft:block.note_block.bell at event-entity with volume 1.2 pitch 1.6
+
+on ai hear sound of "scp_guard":
+	send actionbar "&eОхранник услышал шум и идёт проверять..." to all players
+
+on ai reach waypoint of "hallway_guard":
+	log "Guard reached point #%waypoint% (%x%, %y%, %z%)"`,
+      en: `on ai spot target of "scp_guard":
+	broadcast "&c[Security] &fIntruder spotted: &e%target%!"
+	play sound minecraft:block.note_block.bell at event-entity with volume 1.2 pitch 1.6
+
+on ai hear sound of "scp_guard":
+	send actionbar "&eA guard heard a noise and is investigating..." to all players
+
+on ai reach waypoint of "hallway_guard":
+	log "Guard reached point #%waypoint% (%x%, %y%, %z%)"`
+    },
+    since: "1.5.3", related: ["struct-define-ai-patrol", "event-npc", "eff-npc"]
+  },
+  {
+    id: "screen-vanilla-overlay", category: "screen",
+    name: {
+      ru: "Интерактивные оверлеи поверх ванильных меню и 1:1 превью в Studio (overlay screen)",
+      en: "Interactive Vanilla Menu Overlays & 1:1 Studio Previews (overlay screen)"
+    },
+    syntax: [
+      "overlay screen \"<id>\" on vanilla <menu> [for <target>]:",
+      "attach screen \"<id>\" to vanilla <menu> [for <target>]:",
+      "remove overlay \"<id>\" [on vanilla <menu>] [for <target>]",
+      "clear vanilla overlays [of <menu>] [for <target>]",
+      "on open <inventory|creative_inventory|pause|options|controls|video|sound|language|resource_packs|skin_customization|chat_settings|accessibility|mouse_settings|lan|chest|crafting|furnace|anvil|enchanting|villager|chat|tab|death|advancements|stats|social|book|sign|sleep|any>:",
+      "on close <menu>:",
+      "%vanilla menu%   |   vanilla menu of <player>"
+    ],
+    desc: {
+      ru: "Позволяет **добавлять собственные кликабельные панели, кнопки, списки, поля ввода, ползунки, полосы и 3D-элементы прямо поверх живых ванильных экранов** (инвентаря `E`, ESC-паузы, настроек, сундука, верстака, печки, наковальни, чата и др.) **НЕ отменяя и не ломая само ванильное меню**:\n• **`overlay screen` vs `attach screen`**: `overlay screen` привязывает интерактивный оверлей (обычно вызывается в `on open inventory:` без `cancel event`, чтобы каждый раз обновлять живые данные); `attach screen` сразу помечает оверлей постоянным (`persistent`), поэтому его достаточно вызвать 1 раз в `on join:` и он будет автоматически появляться при каждом открытии указанного ванильного меню!\n• **Полная интерактивность**: клики по элементам оверлея перехватываются до ванильного экрана (слоты инвентаря за пределами оверлея работают штатно), поддерживаются кнопки (`run`, `fn:`, `vanilla:...`), поля ввода `input`, ползунки `slider`, переключатели `toggle`, прокрутка списков `list` колёсиком, подсказки `tooltip` и живое автообновление переменных и атрибутов.\n• **События `on open` и `on close` для всех меню**: теперь работают для всех ванильных экранов включая `options`, `controls`, `video`, `sound`, `language`, `resource_packs`, `skin_customization`, `chat_settings`, `accessibility`, `mouse_settings`, `lan`, `creative_inventory`, `furnace`, `anvil`, `enchanting`, `chest`, `crafting`, `villager`, `inventory`, `pause`, `chat`, `tab`, `death`, `advancements`, `stats`, `social`, `book`, `sign`, `sleep` и `any`.\n• **1:1 Превью ванильных меню в GUI-редакторе Studio**: при привязке экрана к любому ванильному меню на холсте редактора отображается точный макет 1:1 (например `176×166` ванильного инвентаря со всеми слотами брони, крафта 2×2 и 27+9 слотами), переключатель режима **«⇄ Замена меню / ＋ Оверлей поверх»**, кнопка скрытия ванильного фона и готовый шаблон боковой панели инвентаря!",
+      en: "Lets you **attach interactive custom panels, buttons, lists, text inputs, sliders, bars, and 3D widgets directly on top of live vanilla screens** (inventory `E`, pause/ESC, options, chest, crafting, furnace, anvil, chat, etc.) **without cancelling or replacing the vanilla screen itself**:\n• **`overlay screen` vs `attach screen`**: `overlay screen` installs an overlay (typically inside `on open inventory:` without `cancel event` to refresh live values each time); `attach screen` marks it persistent so calling it once in `on join:` automatically displays the overlay every time that vanilla menu opens!\n• **Full Interactivity**: clicks inside overlay widgets are handled cleanly while all vanilla inventory slots and buttons outside the overlay continue working normally — supports `button`, `input`, `slider`, `toggle`, scrollable `list`, tooltips, and real-time variable/attribute refresh.\n• **`on open` & `on close` for All Menus**: expanded to cover every vanilla menu including `options`, `controls`, `video`, `sound`, `language`, `resource_packs`, `skin_customization`, `chat_settings`, `accessibility`, `mouse_settings`, `lan`, `creative_inventory`, `furnace`, `anvil`, `enchanting`, `chest`, `crafting`, `villager`, `inventory`, `pause`, `chat`, `tab`, `death`, `advancements`, `stats`, `social`, `book`, `sign`, `sleep`, and `any`.\n• **1:1 Live Vanilla Menu Previews in Studio GUI Editor**: when bound to any vanilla menu, the GUI editor renders an exact 1:1 reference backdrop (such as the `176×166` vanilla inventory with armor, 2×2 crafting, and 27+9 slots), a **“⇄ Replace Menu / ＋ Overlay on Top”** mode toggle, a backdrop visibility toggle, and ready-made side-panel presets!"
+    },
+    example: {
+      ru: `# Добавляем кликабельную боковую панель прямо справа от ванильного инвентаря (E)
+on join:
+	attach screen "inv_sidebar" to vanilla inventory for player:
+		box at 136 0 size 88x166 anchor center color #E80D1524 gradient #E8162238 border #FF38BDF8 radius 7 shadow layer 0 design nanovg
+		text "&#38BDF8&l✦ МЕНЮ" at 136 -68 anchor center shadow layer 2
+		button "🎒 Рюкзак" at 136 -40 size 74x20 anchor center run "backpack" layer 2 design nanovg
+		button "🔨 Крафты" at 136 -14 size 74x20 anchor center run "crafts" layer 2 design nanovg
+		button "⚙ Настройки" at 136 12 size 74x20 anchor center run "vanilla:options" layer 2 design nanovg
+
+# Реакция на открытие и закрытие любого ванильного меню
+on open options:
+	send actionbar "&7Открыты настройки (&f%menu%&7)" to player
+
+on close inventory:
+	send actionbar "&7Инвентарь закрыт" to player`,
+      en: `# Attach a clickable side panel right beside the live 176x166 vanilla inventory (E)
+on join:
+	attach screen "inv_sidebar" to vanilla inventory for player:
+		box at 136 0 size 88x166 anchor center color #E80D1524 gradient #E8162238 border #FF38BDF8 radius 7 shadow layer 0 design nanovg
+		text "&#38BDF8&l✦ MENU" at 136 -68 anchor center shadow layer 2
+		button "Backpack" at 136 -40 size 74x20 anchor center run "backpack" layer 2 design nanovg
+		button "Recipes" at 136 -14 size 74x20 anchor center run "crafts" layer 2 design nanovg
+		button "Options" at 136 12 size 74x20 anchor center run "vanilla:options" layer 2 design nanovg
+
+# React when opening or closing any vanilla menu
+on open options:
+	send actionbar "&7Opened menu: &f%menu%" to player
+
+on close inventory:
+	send actionbar "&7Inventory closed" to player`
+    },
+    since: "1.5.3", related: ["vanilla-ui-replace", "event-open", "screen-gui-builder", "vanilla-ui-hud-v140"]
   }
   ]
 };

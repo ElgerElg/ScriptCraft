@@ -338,7 +338,15 @@ public class ScriptGeoEntity extends PathfinderMob {
     @Override
     public void tick() {
         if (!this.level().isClientSide && !goalsInitialized) {
+            com.scriptcraft.world.AiPatrolManager.restoreFromEntityNbt(this);
             rebuildAiGoals();
+        }
+        if (!this.level().isClientSide && com.scriptcraft.world.AiPatrolManager.hasActiveAi(this.getUUID())) {
+            // Пока сущностью управляет AiPatrolManager — не даём стандартным целям мешать патрулю/погоне
+            if (this.goalSelector.getAvailableGoals().size() > 1) {
+                this.goalSelector.removeAllGoals(g -> !(g instanceof FloatGoal));
+                this.targetSelector.removeAllGoals(g -> true);
+            }
         }
         if (this.level().isClientSide) {
             if (clientSpawnTick < 0) {
@@ -357,7 +365,8 @@ public class ScriptGeoEntity extends PathfinderMob {
             this.yHeadRotO = this.yRotO;
             this.yHeadRot = this.getYRot();
         }
-        if (!this.isVehicle() && (EntityDefinition.AI_TURRET.equals(getAiMode())
+        if (!this.isVehicle() && !com.scriptcraft.world.AiPatrolManager.hasActiveAi(this.getUUID())
+                && (EntityDefinition.AI_TURRET.equals(getAiMode())
                 || EntityDefinition.AI_NONE.equals(getAiMode())
                 || EntityDefinition.AI_VEHICLE.equals(getAiMode()))) {
             this.setDeltaMovement(0.0, this.isNoGravity() ? 0.0 : this.getDeltaMovement().y, 0.0);

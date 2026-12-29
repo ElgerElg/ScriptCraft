@@ -2845,12 +2845,17 @@ public final class ElementRenderer {
                         ItemStack stack = cachedItemStack(w.value(), 1);
                         if (!stack.isEmpty()) {
                             int isz = Math.max(6, Math.min(ww, wh));
-                            int ix = wx + (ww - isz) / 2;
-                            int iy = wy + (wh - isz) / 2;
+                            float sc = Math.max(0.4f, Math.min(3f, w.scale() <= 0f ? 1f : w.scale()));
                             if (inWorld3D) {
-                                renderItemInWorld3D(g, font, stack, ix, iy, isz, isz, false);
+                                int dsz = Math.max(4, Math.round(isz * sc));
+                                int ix = wx + (ww - dsz) / 2;
+                                int iy = wy + (wh - dsz) / 2;
+                                renderItemInWorld3D(g, font, stack, ix, iy, dsz, dsz, false);
                             } else {
-                                float itemSc = (isz / 16f) * Math.max(0.4f, Math.min(3f, w.scale() <= 0f ? 1f : w.scale()));
+                                float itemSc = (isz / 16f) * sc;
+                                float drawn = 16f * itemSc;
+                                float ix = wx + (ww - drawn) * 0.5f;
+                                float iy = wy + (wh - drawn) * 0.5f;
                                 g.pose().pushPose();
                                 g.pose().translate(ix, iy, 0f);
                                 g.pose().scale(itemSc, itemSc, 1f);
@@ -2867,20 +2872,25 @@ public final class ElementRenderer {
                     boolean playerMode = "player".equals(w.kind());
                     String target = w.value().isEmpty() ? (playerMode ? "%player%" : "minecraft:zombie") : w.value();
                     boolean looksLikeSkin = playerMode && (target.contains("/") || target.contains(":") || target.startsWith("http"));
-                    float sc = w.scale() <= 0.01f ? 1.0f : w.scale();
+                    float userScale = w.scale() <= 0.01f ? 1.0f : w.scale();
+                    // В EntityElement scale() — это пиксели на блок (0 = авто-подгонка по ww/wh).
+                    // У RowWidget scale() — это множитель (1.0 = по размеру виджета), поэтому переводим в пиксельный масштаб!
+                    float entScale = Math.abs(userScale - 1.0f) < 0.01f
+                            ? 0f
+                            : Math.max(4f, Math.min(ww * 0.62f, wh * 0.42f) * userScale);
                     var entLayout = new Layout(wx, wy, ww, wh, com.scriptcraft.screen.Anchor.TOP_LEFT, 0xFFFFFFFF, 0);
                     var ent = new com.scriptcraft.screen.EntityElement(
                             entLayout, playerMode, looksLikeSkin ? "" : target, looksLikeSkin ? target : "",
                             com.scriptcraft.screen.EntityElement.ModelStyle.AUTO, true,
-                            sc, 0f, 0f, 0f, w.spinSpeed(),
+                            entScale, 0f, 0f, 0f, w.spinSpeed(),
                             w.lookCursor() ? com.scriptcraft.screen.EntityElement.LookMode.CURSOR : com.scriptcraft.screen.EntityElement.LookMode.NONE,
                             0, 0, false, false, false, false, false, "", "", "");
                     if (inWorld3D) {
-                        GuiEntityRenderer.render(g, ent, wx + ww + 64, wy + wh + 64, mouseX, mouseY);
+                        GuiEntityRenderer.render(g, ent, Math.max(480, wx + ww + 64), Math.max(270, wy + wh + 64), mouseX, mouseY);
                     } else {
                         g.pose().pushPose();
                         g.pose().translate(0f, 0f, 65f);
-                        GuiEntityRenderer.render(g, ent, wx + ww + 64, wy + wh + 64, mouseX, mouseY);
+                        GuiEntityRenderer.render(g, ent, Math.max(480, wx + ww + 64), Math.max(270, wy + wh + 64), mouseX, mouseY);
                         g.pose().popPose();
                     }
                 }
@@ -3193,8 +3203,8 @@ public final class ElementRenderer {
         return action;
     }
 
-    private static String codes(String text) {
-        return text.replace('&', '\u00a7');
+    public static String codes(String text) {
+        return text == null ? "" : text.replace('&', '\u00a7');
     }
 
     private record Box(int x, int y, int w, int h) {

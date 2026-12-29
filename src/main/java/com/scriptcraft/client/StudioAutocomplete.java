@@ -58,7 +58,8 @@ public final class StudioAutocomplete {
 
     private enum BlockKind {
         NONE, CODE, SCREEN, LIST, HUD, DEFINE_ITEM, DEFINE_BLOCK, DEFINE_ENTITY,
-        DEFINE_ATTRIBUTE, DEFINE_REGION, DEFINE_PARTICLE, DEFINE_LOOT
+        DEFINE_ATTRIBUTE, DEFINE_REGION, DEFINE_PARTICLE, DEFINE_LOOT,
+        DEFINE_PATROL, DEFINE_AI
     }
 
     private static final List<Spec> EVENTS = new ArrayList<>();
@@ -76,6 +77,8 @@ public final class StudioAutocomplete {
     private static final List<Spec> REGION_PROPS = new ArrayList<>();
     private static final List<Spec> PARTICLE_PROPS = new ArrayList<>();
     private static final List<Spec> LOOT_PROPS = new ArrayList<>();
+    private static final List<Spec> PATROL_PROPS = new ArrayList<>();
+    private static final List<Spec> AI_PROPS = new ArrayList<>();
     private static final List<Spec> ATTACH_PROP_MODS = new ArrayList<>();
     private static final List<Spec> WORLD_SCREEN_MODS = new ArrayList<>();
     private static final List<Spec> BLOCK_ANIM_MODS = new ArrayList<>();
@@ -144,7 +147,18 @@ public final class StudioAutocomplete {
         ev("on open social:", "on open social: (замена экрана игроков P)", "cancel, %menu%", "on open social interactions игроки");
         ev("on open sleep:", "on open sleep: (замена экрана сна)", "cancel, %menu%", "on open sleep bed кровать сон");
         ev("on open tab:", "on open tab: (замена TAB-листа)", "cancel, %menu%", "on open tab player_list таб список игроков");
+        ev("on close $0:", "on close <inventory|pause|options|chest|tab|any>:", "%menu%", "on close menu inventory pause options chest crafting furnace anvil tab закрытие меню");
+        ev("on close inventory:", "on close inventory: (закрыл инвентарь)", "%menu%", "on close inventory инвентарь закрыл");
+        ev("on close pause:", "on close pause: (закрыл ESC паузу)", "%menu%", "on close pause esc пауза закрыл");
         ev("on close tab:", "on close tab: (отпустил TAB)", "%menu%", "on close tab player_list таб");
+        ev("on open options:", "on open options: (открытие Настроек)", "cancel, %menu%", "on open options settings controls video sound language resource_packs настройки");
+        ev("on open chest:", "on open chest: (открытие сундука)", "cancel, %menu%", "on open chest container crafting furnace anvil enchanting сундук");
+        ev("on ai spot target:", "event-entity, %entity%, %target%, %ai%, %state%", "on ai npc mob spot target see alert заметил цель ии");
+        ev("on ai spot target of \"$0\":", "on ai spot target of \"<ai_id>\":", "event-entity, %target%, %ai%", "on ai npc mob spot target of фильтр");
+        ev("on ai lose target:", "event-entity, %entity%, %target%, %ai%, %state%", "on ai npc mob lose lost target потерял цель ии");
+        ev("on ai reach waypoint:", "event-entity, %patrol%, %waypoint%, %x%, %y%, %z%", "on ai npc mob reach waypoint point patrol точка патруля ии");
+        ev("on ai state change:", "event-entity, %ai%, %state%, %old_state%", "on ai npc mob state change смена состояния ии");
+        ev("on ai hear sound:", "event-entity, %ai%, %x%, %y%, %z%, %radius%", "on ai npc mob hear sound noise услышал звук шум ии");
         ev("on screen open:", "%screen%", "on player screen gui open открытие экрана");
         ev("on screen close:", "%screen%", "on player screen gui close закрытие экрана");
         ev("on screen close \"$0\":", "on screen close \"...\":", "%screen%", "on player screen gui close");
@@ -228,6 +242,21 @@ public final class StudioAutocomplete {
         expr("attribute_max \"$0\" of player", "персональный максимум атрибута (также max attribute \"...\" of player)", "attribute_max max attribute атрибут максимум");
         expr("attribute_min \"$0\" of player", "персональный минимум атрибута (также min attribute \"...\" of player)", "attribute_min min attribute атрибут минимум");
         TOP_STRUCTURES.add(new Spec("define region $0:", "define region <id>:", "DEF", COL_DEF, "защищённая зона/регион (cuboid/sphere/cylinder, флаги PvP/build/entry, 3D-камера)", "define region zone worldguard wg cuboid sphere cylinder flags регион зона"));
+        TOP_STRUCTURES.add(new Spec("define patrol \"$0\":", "define patrol \"<id>\":", "DEF", COL_DEF, "маршрут патрулирования для NPC и мобов (point, mode, speed, 3D-камера)", "define patrol route waypoints path npc mob патруль маршрут"));
+        TOP_STRUCTURES.add(new Spec("define ai \"$0\":", "define ai \"<id>\":", "DEF", COL_DEF, "профиль ИИ для NPC и мобов (зрение FOV, слух, двери, анимации, патруль)", "define ai profile guard patrol vision hearing npc mob ии интеллект"));
+        for (String tpl : List.of("world: \"minecraft:overworld\"", "mode: loop", "mode: pingpong", "mode: once",
+                "speed: 0.9", "point: 0.5 64 0.5 wait 3s look 90 0")) {
+            PATROL_PROPS.add(new Spec(tpl, tpl, "PTR", COL_DEF, "свойство define patrol", tpl));
+        }
+        for (String tpl : List.of("patrol: \"guard_route\"", "behavior: attack", "behavior: chase", "behavior: flee",
+                "behavior: investigate", "behavior: observe", "target: players", "target: mobs", "target: hostile",
+                "target: all", "target: none", "vision_range: 16", "vision_fov: 110", "hearing_range: 12",
+                "ignore_creative: true", "ignore_permission: \"role.guard\"", "patrol_speed: 0.85", "chase_speed: 1.2",
+                "attack_range: 2.2", "attack_damage: 4.0", "attack_cooldown: 20t", "lose_time: 5s", "investigate_time: 4s",
+                "open_doors: true", "return_home: true", "idle_anim: \"idle\"", "walk_anim: \"walk\"",
+                "chase_anim: \"run\"", "attack_anim: \"attack\"", "investigate_anim: \"look_around\"", "flee_anim: \"flee\"")) {
+            AI_PROPS.add(new Spec(tpl, tpl, "AI", COL_DEF, "свойство define ai", tpl));
+        }
         TOP_STRUCTURES.add(new Spec("define loot $0:", "define loot <id>:", "DEF", COL_DEF, "таблица лута с весами, шансами и бросками (rolls)", "define loot table drop crate chest лут таблица дроп"));
         TOP_STRUCTURES.add(new Spec("define particle $0:", "define particle <id>:", "DEF", COL_DEF, "кастомные VFX-частицы / эмиттер (формы, градиенты, PNG-спрайт, FX Studio)", "define particle vfx fx emitter sprite glow частицы эффект"));
         TOP_STRUCTURES.add(new Spec("define region __global__:", "define region __global__:", "DEF", COL_DEF, "глобальный регион всего мира с каскадным наследованием флагов", "define region global world flags атмосфера глобальный"));
@@ -489,6 +518,9 @@ public final class StudioAutocomplete {
 
         // Кастомные GUI-экраны и HUD
         eff("open screen \"$0\" to player:", "open screen \"<Заголовок>\" to <цель>:", "открыть GUI-экран", "open screen gui menu");
+        eff("overlay screen \"$0\" on vanilla inventory for player:", "overlay screen \"<id>\" on vanilla <menu> [for <цель>]:", "добавить интерактивный оверлей прямо поверх живого ванильного меню (инвентарь/ESC/сундук/настройки)", "overlay attach screen on to vanilla menu inventory pause options chest оверлей инвентарь");
+        eff("remove overlay \"$0\" for player", "remove overlay \"<id>\" [on vanilla <menu>] [for <цель>]", "убрать интерактивный оверлей с ванильного меню", "remove delete overlay vanilla menu убрать оверлей");
+        eff("clear vanilla overlays for player", "clear vanilla overlays [for <цель>]", "убрать все оверлеи ванильных меню у игрока", "clear vanilla overlays очистить оверлеи");
         eff("update screen \"$0\" for player:", "update screen [\"...\"] for <цель>:", "обновить элементы GUI", "update screen gui");
         eff("close screen of player", "close screen of <цель>", "закрыть GUI-экран", "close screen gui");
         eff("set text of screen \"$0\" for player to \"\"", "set text of screen \"<id>\" for <цель> to <знач>", "обновить текст в GUI", "set text of screen element");
@@ -539,6 +571,31 @@ public final class StudioAutocomplete {
         eff("give loot \"$0\" to player", "give loot \"<id>\" to <игрок> [rolls <N>]", "выдать игроку случайный дроп из define loot", "give loot table crate drop выдать лут");
         eff("drop loot \"$0\" at player", "drop loot \"<id>\" at <локация|цель> [rolls <N>]", "выбросить дроп из define loot в мир", "drop loot table crate выбросить лут");
         eff("fill chest at targeted block with loot \"$0\" clear", "fill chest at <лок|targeted block> with loot \"<id>\" [rolls <N>] [clear]", "заполнить сундук/контейнер предметами из define loot", "fill chest container with loot table сундук лут");
+
+        // Динамические прожекторы / фонарики (Spotlights — без шейдеров!)
+        eff("attach spotlight \"$0\" to player color #FFF4D6 range 22 angle 34 intensity 1.25 beam", "attach spotlight \"<id>\" to <игрок|сущность> [body] [color #HEX] [range R] [angle A] [intensity I] [beam] [offset dx dy dz]", "привязать направленный фонарик/прожектор к взгляду или корпусу", "attach spawn spotlight flashlight headlamp beam прожектор фонарик фара луч");
+        eff("spawn spotlight \"$0\" at player yaw 0 pitch 25 color #38BDF8 range 28 angle 30 beam spin 35", "spawn spotlight \"<id>\" at <лок> [yaw Y] [pitch P] [color #HEX] [range R] [angle A] [intensity I] [beam] [spin S] [flicker F]", "создать направленный прожектор в мире (вращение, мерцание, стены)", "spawn create spotlight searchlight light beam spin flicker прожектор свет");
+        eff("set spotlight \"$0\" color to #FF4444", "set spotlight \"<id>\" color|range|angle|intensity|yaw|pitch|spin|flicker|beam to <знач>", "изменить параметры прожектора на лету", "set spotlight color range angle intensity beam прожектор");
+        eff("move spotlight \"$0\" to player", "move spotlight \"<id>\" to <лок> [yaw Y] [pitch P]", "переместить прожектор", "move spotlight прожектор");
+        eff("remove spotlight \"$0\"", "remove spotlight \"<id>\"", "удалить прожектор", "remove delete spotlight прожектор");
+        eff("clear spotlights", "clear spotlights [for <цель>]", "удалить все прожекторы", "clear all spotlights прожекторы");
+
+        // Наклейки / Декали на поверхностях (Decals)
+        eff("place decal \"$0\" texture \"minecraft:textures/block/cracked_stone_bricks.png\" at targeted block face up size 1.5", "place decal \"<id>\" texture \"<путь>\" at <лок|targeted block> [face up|down|north|south|east|west] [size W [x H]] [rotation D] [color #HEX] [alpha A] [emissive] [duration 30s] [persistent]", "наклеить PNG-декаль на грань любого блока без замены блока", "place spawn decal sticker graffiti blood bullet hole poster декаль наклейка граффити");
+        eff("remove decal \"$0\"", "remove decal \"<id>\"", "удалить декаль по ID", "remove delete decal декаль наклейка");
+        eff("remove decals in radius $0 of player", "remove decals in radius <R> of <лок|цель>", "очистить декали в радиусе", "remove clear decals in radius декали");
+        eff("clear decals", "clear decals [for <цель>]", "удалить все декали", "clear all decals декали");
+
+        // ИИ и патрулирование для NPC и мобов
+        eff("set ai of npc \"$0\" to \"guard_ai\"", "set ai of <сущность|npc \"id\"> to \"<ai_id>\" [patrol \"<patrol_id>\"]", "назначить профиль ИИ (зрение, слух, патруль, двери, анимации) NPC или мобу", "set ai profile npc mob entity patrol ии патруль");
+        eff("set patrol of npc \"$0\" to \"guard_route\"", "set patrol of <сущность|npc \"id\"> to \"<patrol_id>\"", "назначить маршрут патрулирования NPC или мобу", "set patrol route npc mob entity патруль маршрут");
+        eff("set ai state of npc \"$0\" to investigate", "set ai state of <сущность|npc \"id\"> to idle|patrol|investigate|chase|attack|flee|return", "принудительно сменить состояние ИИ", "set ai state fsm npc mob состояние ии");
+        eff("set ai target of npc \"$0\" to player", "set ai target of <сущность|npc \"id\"> to <сущность|none>", "задать или сбросить цель ИИ", "set ai target npc mob цель ии");
+        eff("clear ai of npc \"$0\"", "clear ai of <сущность|npc \"id\">", "отключить ИИ и патруль у NPC/моба", "clear remove stop ai npc mob отключить ии");
+        eff("make npc \"$0\" investigate player", "make <сущность|npc \"id\"> investigate <лок|цель>", "отправить NPC/моба проверить точку/источник шума", "make ai npc mob investigate осмотреть проверить");
+        eff("notify ai sound at player radius $0", "notify ai sound at <лок|цель> radius <R>", "поднять шум — все ИИ (NPC и мобы) в радиусе слуха пойдут проверять", "notify ai sound noise alert звук шум тревога ии");
+        eff("add patrol point player wait 3s to \"$0\"", "add patrol point <X Y Z | loc> [wait 3s] [look yaw pitch] to \"<patrol_id>\"", "динамически добавить точку к маршруту патрулирования", "add patrol point waypoint маршрут точка");
+        eff("clear patrol \"$0\"", "clear patrol \"<patrol_id>\"", "удалить/очистить маршрут патрулирования", "clear remove patrol маршрут");
 
         // ==================== УСЛОВИЯ (if ...:) ====================
         cond("{$0} is set", "{переменная} is set", "переменная задана", "is set not variable");
@@ -593,6 +650,10 @@ public final class StudioAutocomplete {
         cond("player is in region \"$0\"", "<цель|локация> is [not] in region \"<id>\"", "находится ли игрок/точка внутри региона", "player is in region zone внутри региона зона");
         cond("player is in any region", "<цель|локация> is [not] in any region", "находится ли игрок/точка в каком-либо регионе", "player is in any region zone регион");
         cond("region \"$0\" allows \"pvp\"", "region \"<id>\" allows|denies \"<флаг>\"", "разрешён или запрещён флаг в регионе", "region allows denies flag pvp break place регион флаг");
+        cond("spotlight \"$0\" exists", "spotlight \"<id>\" exists | does not exist", "активен ли прожектор с таким ID", "spotlight exists прожектор фонарик");
+        cond("decal \"$0\" exists", "decal \"<id>\" exists | does not exist", "существует ли декаль с таким ID", "decal exists декаль наклейка");
+        cond("npc \"$0\" can see player", "<сущность|npc \"id\"> can [not] see <цель>", "видит ли NPC/моб цель в своём конусе зрения без стен", "can see line of sight vision fov ai npc mob видит зрение");
+        cond("targeted entity has ai", "<сущность|npc \"id\"> has [no] ai", "управляется ли NPC/моб профилем ScriptCraft ИИ", "has ai profile patrol npc mob имеет ии");
 
         // ==================== ВЫРАЖЕНИЯ (Expressions) ====================
         expr("player's world", "измерение игрока (minecraft:overworld)", "player's world dimension мир");
@@ -628,6 +689,15 @@ public final class StudioAutocomplete {
         expr("time of world", "игровое время мира (0..24000)", "time formatted hhmm day weather difficulty seed of world");
         expr("weather of world", "погода (clear / rain / thunder)", "weather of world");
         expr("unix time", "UNIX-время в секундах", "unix time now timestamp system millis");
+        expr("spotlights", "список ID активных прожекторов", "spotlights list spotlight count прожекторы");
+        expr("spotlight count", "количество активных прожекторов", "spotlight count прожекторы");
+        expr("decals", "список ID установленных декалей", "decals list decal count декали наклейки");
+        expr("decal count", "количество установленных декалей", "decal count декали наклейки");
+        expr("ai state of targeted entity", "текущее состояние ИИ (idle/patrol/investigate/chase/attack/flee/return)", "ai state of npc mob entity состояние ии");
+        expr("ai patrol of targeted entity", "ID активного маршрута патрулирования сущности", "ai patrol route of npc mob entity патруль");
+        expr("ai target of targeted entity", "текущая цель ИИ (сущность/игрок)", "ai target of npc mob entity цель ии");
+        expr("ai waypoint of targeted entity", "номер текущей точки маршрута патрулирования", "ai waypoint index of npc mob entity точка патруля");
+        expr("vanilla menu of player", "ID текущего открытого ванильного меню игрока (inventory, pause, options, chest...)", "vanilla menu screen of player ванильное меню инвентарь");
         expr("health of player", "текущее HP (число)", "health hp of player");
         expr("max health of player", "максимум HP", "max health of player");
         expr("food level of player", "сытость (0..20)", "food level hunger saturation of player");
@@ -1362,7 +1432,8 @@ public final class StudioAutocomplete {
             scorePool(DEFINE_PROPS, trimmed.toLowerCase(Locale.ROOT), true, scored);
             return packResult(indentCols, trimmed, scored, manual);
         }
-        if (blockKind == BlockKind.DEFINE_ATTRIBUTE || blockKind == BlockKind.DEFINE_REGION || blockKind == BlockKind.DEFINE_PARTICLE || blockKind == BlockKind.DEFINE_LOOT) {
+        if (blockKind == BlockKind.DEFINE_ATTRIBUTE || blockKind == BlockKind.DEFINE_REGION || blockKind == BlockKind.DEFINE_PARTICLE
+                || blockKind == BlockKind.DEFINE_LOOT || blockKind == BlockKind.DEFINE_PATROL || blockKind == BlockKind.DEFINE_AI) {
             if (!manual && trimmed.length() < 2) {
                 return null;
             }
@@ -1370,6 +1441,8 @@ public final class StudioAutocomplete {
                 case DEFINE_ATTRIBUTE -> ATTRIBUTE_PROPS;
                 case DEFINE_REGION -> REGION_PROPS;
                 case DEFINE_PARTICLE -> PARTICLE_PROPS;
+                case DEFINE_PATROL -> PATROL_PROPS;
+                case DEFINE_AI -> AI_PROPS;
                 default -> LOOT_PROPS;
             };
             List<Scored> scored = new ArrayList<>();
@@ -1696,6 +1769,7 @@ public final class StudioAutocomplete {
                     continue;
                 }
                 if ((low.startsWith("open screen ") || low.startsWith("update screen")
+                        || low.startsWith("overlay screen ") || low.startsWith("attach screen ")
                         || low.startsWith("create world screen ") || low.startsWith("update world screen ")
                         || low.startsWith("create 3d screen ") || low.startsWith("update 3d screen ")) && low.endsWith(":")) {
                     return sawListParent ? BlockKind.LIST : BlockKind.SCREEN;
@@ -1717,6 +1791,12 @@ public final class StudioAutocomplete {
                 if (low.startsWith("define attribute ") && low.endsWith(":")) return BlockKind.DEFINE_ATTRIBUTE;
                 if ((low.startsWith("define region ") || low.startsWith("define zone ")) && low.endsWith(":")) {
                     return BlockKind.DEFINE_REGION;
+                }
+                if (low.startsWith("define patrol ") && low.endsWith(":")) {
+                    return BlockKind.DEFINE_PATROL;
+                }
+                if (low.startsWith("define ai ") && low.endsWith(":")) {
+                    return BlockKind.DEFINE_AI;
                 }
                 if ((low.startsWith("define particle ") || low.startsWith("define vfx ") || low.startsWith("define fx ")) && low.endsWith(":")) {
                     return BlockKind.DEFINE_PARTICLE;
