@@ -30,7 +30,8 @@ import java.util.Set;
  * Синтаксис целей разбирает {@code TargetParser}; здесь только выполнение.
  */
 public sealed interface Target permits Target.Self, Target.Named, Target.LoopPlayer, Target.All,
-        Target.InWorld, Target.Targeted, Target.InRadius, Target.Selector, Target.Local, Target.VarList {
+        Target.InWorld, Target.Targeted, Target.InRadius, Target.Selector, Target.Local, Target.VarList,
+        Target.LookTarget {
 
     /** Сам выбор игроков (без учёта статистики). */
     List<ServerPlayer> select(ExecutionContext ctx);
@@ -70,6 +71,45 @@ public sealed interface Target permits Target.Self, Target.Named, Target.LoopPla
         @Override
         public List<ServerPlayer> select(ExecutionContext ctx) {
             return List.of(ctx.requirePlayer());
+        }
+    }
+
+    /**
+     * target / %target% / looked player / event-entity (когда это игрок) —
+     * игрок-цель из событий {@code on look at / away}, Look-HUD или текущего прицела.
+     */
+    record LookTarget() implements Target {
+        @Override
+        public List<ServerPlayer> select(ExecutionContext ctx) {
+            if (ctx.server() == null) return List.of();
+            var pl = ctx.server().getPlayerList();
+            for (String uKey : new String[]{"target_uuid", "event_entity_uuid", "entity_uuid"}) {
+                String uStr = ctx.placeholder(uKey);
+                if (!uStr.isEmpty() && !"<none>".equals(uStr)) {
+                    try {
+                        ServerPlayer sp = pl.getPlayer(java.util.UUID.fromString(uStr));
+                        if (sp != null) return List.of(sp);
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+            }
+            for (String nKey : new String[]{"target", "target_name", "event_entity"}) {
+                String name = ctx.placeholder(nKey);
+                if (!name.isEmpty() && !"<none>".equals(name)) {
+                    ServerPlayer sp = pl.getPlayerByName(name);
+                    if (sp != null) return List.of(sp);
+                }
+            }
+            if (ctx.player() != null) {
+                var cur = com.scriptcraft.hud.LookManager.currentOf(ctx.player());
+                if (cur != null && cur.entityUuid != null) {
+                    ServerPlayer sp = pl.getPlayer(cur.entityUuid);
+                    if (sp != null) return List.of(sp);
+                }
+                ServerPlayer looked = Targeted.lookedAt(ctx.player());
+                if (looked != null) return List.of(looked);
+            }
+            return List.of();
         }
     }
 

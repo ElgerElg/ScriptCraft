@@ -22,6 +22,28 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ServerGamePacketListenerMixin {
     @Shadow
     public ServerPlayer player;
+    @Shadow
+    private int aboveGroundTickCount;
+    @Shadow
+    private boolean clientIsFloating;
+
+    @Inject(method = "tick", at = @At("HEAD"))
+    private void scriptcraft$preventFalseFlyKick(CallbackInfo ci) {
+        if (this.player != null && (com.scriptcraft.world.MovingStructureManager.isRiding(this.player)
+                || com.scriptcraft.world.RemoteCameraManager.isActive(this.player))) {
+            this.aboveGroundTickCount = 0;
+            this.clientIsFloating = false;
+        }
+    }
+
+    @Inject(method = "handleMovePlayer", at = @At("HEAD"), cancellable = true)
+    private void scriptcraft$freezeBodyDuringRemoteCamera(net.minecraft.network.protocol.game.ServerboundMovePlayerPacket pkt, CallbackInfo ci) {
+        if (this.player != null && com.scriptcraft.world.RemoteCameraManager.shouldFreezeMovement(this.player)) {
+            this.aboveGroundTickCount = 0;
+            this.clientIsFloating = false;
+            ci.cancel();
+        }
+    }
 
     @Inject(method = "onDisconnect", at = @At("HEAD"))
     private void scriptcraft$beginDisconnect(Component reason, CallbackInfo ci) {

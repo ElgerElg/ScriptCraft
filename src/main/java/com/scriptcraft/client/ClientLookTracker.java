@@ -59,6 +59,7 @@ public final class ClientLookTracker {
         List<HudEntry> liveEntries;
         boolean visible = false;
         long exitStartedMs = 0L;
+        String syncedFingerprint = "";
 
         ActiveRule(LookSyncPacket.ClientRule rule) {
             this.rule = rule;
@@ -130,6 +131,7 @@ public final class ClientLookTracker {
             ActiveRule ar = RULES.get(pkt.groupId().toLowerCase(Locale.ROOT));
             if (ar != null) {
                 ar.liveEntries = pkt.updatedEntries();
+                ar.syncedFingerprint = currentHit.fingerprint;
             }
         } else if (pkt.op() == LookSyncPacket.OP_REMOVE_GROUP) {
             String k = pkt.groupId().toLowerCase(Locale.ROOT);
@@ -393,10 +395,11 @@ public final class ClientLookTracker {
             }
 
             float z = 0f;
+            boolean pendingServer = ar.rule.needsServerRefresh() && !snap.fingerprint.equals(ar.syncedFingerprint);
             for (HudEntry entry : ar.liveEntries) {
                 if (!entry.visible()) continue;
                 ScreenElement rawEl = entry.element();
-                ScreenElement el = rawEl.format(s -> applyClientPlaceholders(s, clientPh));
+                ScreenElement el = rawEl.format(s -> applyClientPlaceholders(s, clientPh, pendingServer));
                 UiAnimEngine.AnimConfig cfg = UiAnimEngine.AnimConfig.from(el);
                 String elId = ScreenMeta.elementId(el);
                 String key = scope + ":" + (elId.isEmpty() ? entry.id() : elId);
@@ -464,24 +467,28 @@ public final class ClientLookTracker {
         return ph;
     }
 
-    private static String applyClientPlaceholders(String raw, Map<String, String> ph) {
+    private static String applyClientPlaceholders(String raw, Map<String, String> ph, boolean scrubUnresolved) {
         if (raw == null || raw.isEmpty() || raw.indexOf('%') < 0) return raw == null ? "" : raw;
         if (raw.charAt(0) == '\u0001') {
             ScreenMeta m = ScreenMeta.unpack(raw);
             String extra = ScreenMeta.packedExtraTags(raw);
             return ScreenMeta.pack(m.id(), m.keepOpen(), m.hotkey(), m.hidden(),
-                    replaceAll(m.tooltip(), ph), extra, replaceAll(m.rawAction(), ph));
+                    replaceAll(m.tooltip(), ph, scrubUnresolved), extra, replaceAll(m.rawAction(), ph, false));
         }
-        return replaceAll(raw, ph);
+        return replaceAll(raw, ph, scrubUnresolved);
     }
 
-    private static String replaceAll(String text, Map<String, String> ph) {
+    private static String replaceAll(String text, Map<String, String> ph, boolean scrubUnresolved) {
         if (text == null || text.indexOf('%') < 0) return text == null ? "" : text;
         String out = text;
         for (var e : ph.entrySet()) {
             if (out.contains(e.getKey())) {
                 out = out.replace(e.getKey(), e.getValue());
             }
+        }
+        if (scrubUnresolved && out.indexOf('%') >= 0) {
+            // Пока летит первый серверный пакет OP_UPDATE_GROUP (~50мс), не мигаем сырыми %suffix of target% или %{var}%
+            out = out.replaceAll("%\\{[^{}]+}%", "").replaceAll("%[^%\\n]{1,64}%", "");
         }
         return out;
     }

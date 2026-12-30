@@ -24,7 +24,10 @@
     "CraftMixin",
     "ItemBreakMixin",
     "ConsumeMixin",
-    "AttributeMapMixin"
+    "AttributeMapMixin",
+    "EntityMovingStructureMixin",
+    "ChunkMapMixin",
+    "ChunkMapTrackedEntityMixin"
   ],
   "client": [
     "ClientSprintMixin",

@@ -162,6 +162,10 @@ public final class LookManager {
 
     private static String prepareClientTemplate(String raw, ExecutionContext ctx, boolean[] needsServer) {
         if (raw == null || raw.isEmpty()) return "";
+        if (raw.startsWith(com.scriptcraft.screen.BarElement.EXPR_PREFIX)) {
+            needsServer[0] = true;
+            return "0";
+        }
         if (raw.charAt(0) == '\u0001' || raw.startsWith("fn:")) {
             return ctx.formatScreenAction(raw, false);
         }
@@ -273,23 +277,33 @@ public final class LookManager {
 
         // 1. Событие on look away для предыдущей цели (если была)
         if (prev != null && prev.kind != LookFilter.TARGET_NONE) {
-            Map<String, String> awayPh = new LinkedHashMap<>();
-            fillTargetPlaceholders(awayPh, prev, "old_");
-            fillTargetPlaceholders(awayPh, prev, "");
             Entity prevEnt = prev.entityUuid != null ? level.getEntity(prev.entityUuid) : null;
+            Map<String, String> awayPh = new LinkedHashMap<>();
+            fillTargetPlaceholders(awayPh, prev, prevEnt, "old_");
+            fillTargetPlaceholders(awayPh, prev, prevEnt, "");
             ExecutionContext awayCtx = new ExecutionContext(srv, player, null);
-            if (prevEnt != null) awayCtx.setPlaceholder("entity_uuid", prevEnt.getUUID().toString());
+            if (prevEnt != null) {
+                String u = prevEnt.getUUID().toString();
+                awayCtx.setPlaceholder("entity_uuid", u);
+                awayCtx.setPlaceholder("event_entity_uuid", u);
+                awayCtx.setPlaceholder("event_entity", prev.targetName);
+            }
             awayPh.forEach(awayCtx::setPlaceholder);
             fireFilteredLookEvent(ScriptEvent.LOOK_AWAY, prev, awayCtx);
         }
 
         // 2. Событие on look at для новой цели
         if (next.kind != LookFilter.TARGET_NONE) {
-            Map<String, String> ph = new LinkedHashMap<>();
-            fillTargetPlaceholders(ph, next, "");
             Entity ent = next.entityUuid != null ? level.getEntity(next.entityUuid) : null;
+            Map<String, String> ph = new LinkedHashMap<>();
+            fillTargetPlaceholders(ph, next, ent, "");
             ExecutionContext lookCtx = new ExecutionContext(srv, player, null);
-            if (ent != null) lookCtx.setPlaceholder("entity_uuid", ent.getUUID().toString());
+            if (ent != null) {
+                String u = ent.getUUID().toString();
+                lookCtx.setPlaceholder("entity_uuid", u);
+                lookCtx.setPlaceholder("event_entity_uuid", u);
+                lookCtx.setPlaceholder("event_entity", next.targetName);
+            }
             ph.forEach(lookCtx::setPlaceholder);
             fireFilteredLookEvent(ScriptEvent.LOOK_AT, next, lookCtx);
 
@@ -340,11 +354,15 @@ public final class LookManager {
         MinecraftServer srv = player.getServer();
         if (srv == null) return;
         ExecutionContext ctx = new ExecutionContext(srv, player, null);
+        Entity ent = cur.entityUuid != null ? player.serverLevel().getEntity(cur.entityUuid) : null;
         if (cur.entityUuid != null) {
-            ctx.setPlaceholder("entity_uuid", cur.entityUuid.toString());
+            String u = cur.entityUuid.toString();
+            ctx.setPlaceholder("entity_uuid", u);
+            ctx.setPlaceholder("event_entity_uuid", u);
+            ctx.setPlaceholder("event_entity", cur.targetName);
         }
         Map<String, String> ph = new LinkedHashMap<>();
-        fillTargetPlaceholders(ph, cur, "");
+        fillTargetPlaceholders(ph, cur, ent, "");
         ph.forEach(ctx::setPlaceholder);
 
         boolean prevUi = ctx.enterUiFormat();
@@ -482,7 +500,7 @@ public final class LookManager {
         return out;
     }
 
-    private static void fillTargetPlaceholders(Map<String, String> ph, CurrentLook cur, String pfx) {
+    private static void fillTargetPlaceholders(Map<String, String> ph, CurrentLook cur, @Nullable Entity ent, String pfx) {
         String kindStr = LookFilter.kindName(cur.kind);
         ph.put(pfx + "target_kind", kindStr);
         ph.put(pfx + "target_id", cur.targetId);
@@ -497,6 +515,52 @@ public final class LookManager {
         ph.put(pfx + "target_block", cur.blockId);
         ph.put(pfx + "parent_block", cur.parentBlockId.isEmpty() ? cur.blockId : cur.parentBlockId);
         ph.put(pfx + "target_facing", cur.facing);
+        if (ent instanceof ServerPlayer sp) {
+            String lpPfx = com.scriptcraft.script.runtime.LuckPermsLink.prefix(sp);
+            String lpSfx = com.scriptcraft.script.runtime.LuckPermsLink.suffix(sp);
+            String lpGrp = com.scriptcraft.script.runtime.LuckPermsLink.primaryGroup(sp);
+            String lpGrps = com.scriptcraft.script.runtime.LuckPermsLink.groups(sp);
+            ph.put(pfx + "target_prefix", lpPfx == null ? "" : lpPfx);
+            ph.put(pfx + "target_suffix", lpSfx == null ? "" : lpSfx);
+            ph.put(pfx + "target_group", lpGrp == null ? "" : lpGrp);
+            ph.put(pfx + "target_groups", lpGrps == null ? "" : lpGrps);
+            ph.put(pfx + "target_display_name", sp.getDisplayName().getString());
+            ph.put(pfx + "target_world", sp.level().dimension().location().toString());
+            ph.put(pfx + "target_world_name", sp.level().dimension().location().getPath());
+            ph.put(pfx + "target_biome", sp.level().getBiome(sp.blockPosition()).unwrapKey()
+                    .map(k -> k.location().toString()).orElse("minecraft:plains"));
+            ph.put(pfx + "target_gamemode", sp.gameMode.getGameModeForPlayer().getName());
+            ph.put(pfx + "target_ping", Integer.toString(sp.latency));
+            ph.put(pfx + "target_food", Integer.toString(sp.getFoodData().getFoodLevel()));
+            ph.put(pfx + "target_armor", Integer.toString(sp.getArmorValue()));
+            ph.put(pfx + "target_level", Integer.toString(sp.experienceLevel));
+            ph.put(pfx + "target_xp", Integer.toString(sp.totalExperience));
+            ph.put(pfx + "target_tool", com.scriptcraft.script.runtime.Places.tool(sp));
+            ph.put(pfx + "target_held_item", com.scriptcraft.script.runtime.Places.tool(sp));
+            ph.put(pfx + "target_offhand", stackId(sp.getOffhandItem()));
+            ph.put(pfx + "target_helmet", stackId(sp.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD)));
+            ph.put(pfx + "target_chestplate", stackId(sp.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST)));
+            ph.put(pfx + "target_leggings", stackId(sp.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.LEGS)));
+            ph.put(pfx + "target_boots", stackId(sp.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET)));
+            ph.put(pfx + "target_sneaking", Boolean.toString(sp.isShiftKeyDown()));
+            ph.put(pfx + "target_sprinting", Boolean.toString(sp.isSprinting()));
+            ph.put(pfx + "target_flying", Boolean.toString(sp.getAbilities().flying));
+        } else if (ent instanceof LivingEntity le) {
+            ph.put(pfx + "target_prefix", "");
+            ph.put(pfx + "target_suffix", "");
+            ph.put(pfx + "target_group", "");
+            ph.put(pfx + "target_groups", "");
+            ph.put(pfx + "target_display_name", le.getDisplayName().getString());
+            ph.put(pfx + "target_world", le.level().dimension().location().toString());
+            ph.put(pfx + "target_armor", Integer.toString(le.getArmorValue()));
+            ph.put(pfx + "target_tool", stackId(le.getMainHandItem()));
+            ph.put(pfx + "target_offhand", stackId(le.getOffhandItem()));
+        } else {
+            ph.put(pfx + "target_prefix", "");
+            ph.put(pfx + "target_suffix", "");
+            ph.put(pfx + "target_group", "");
+            ph.put(pfx + "target_groups", "");
+        }
         if (pfx.isEmpty()) {
             ph.put("world", cur.world);
             ph.put("entity", cur.targetName);
@@ -518,6 +582,12 @@ public final class LookManager {
                 ph.put("block_z", Integer.toString(cur.blockPos.getZ()));
             }
         }
+    }
+
+    private static String stackId(net.minecraft.world.item.ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return "minecraft:air";
+        var key = net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(stack.getItem());
+        return key == null ? "minecraft:air" : key.toString();
     }
 
     private static String formatNum(double d) {

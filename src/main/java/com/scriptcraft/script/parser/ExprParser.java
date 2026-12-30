@@ -1872,11 +1872,20 @@ public final class ExprParser {
             return new OwnerMatch(new Target.Named(new Expression.EventValue("shooter")),
                     new EntityTarget.ContextEntity("shooter"), i + 1, "shooter's");
         }
+        if (w.equals("target's") || w.equals("target-player's") || w.equals("target_player's")
+                || w.equals("target-entity's") || w.equals("target_entity's")
+                || w.equals("looked-player's") || w.equals("looked_player's")
+                || w.equals("looked-entity's") || w.equals("looked_entity's")) {
+            return new OwnerMatch(new Target.LookTarget(), new EntityTarget.ContextEntity("target"), i + 1, w);
+        }
+        if (w.equals("looked") && (word(t, i + 1).equals("player's") || word(t, i + 1).equals("entity's"))) {
+            return new OwnerMatch(new Target.LookTarget(), new EntityTarget.ContextEntity("target"), i + 2, "looked " + word(t, i + 1));
+        }
         if (w.equals("event-entity's") || w.equals("event_entity's")) {
-            return new OwnerMatch(null, new EntityTarget.ContextEntity("event_entity"), i + 1, w);
+            return new OwnerMatch(new Target.LookTarget(), new EntityTarget.ContextEntity("event_entity"), i + 1, w);
         }
         if (w.equals("event") && word(t, i + 1).equals("entity's")) {
-            return new OwnerMatch(null, new EntityTarget.ContextEntity("event_entity"), i + 2, "event entity's");
+            return new OwnerMatch(new Target.LookTarget(), new EntityTarget.ContextEntity("event_entity"), i + 2, "event entity's");
         }
         if (w.equals("player-argument's")) {
             Target pt = new Target.Named(new Expression.Arg(0, ArgType.PLAYER));
@@ -1987,6 +1996,14 @@ public final class ExprParser {
         } else if (w0.equals("targeted") && word(t, i + 1).equals("block's")) {
             blockPossLoc = new Expression.Look("loc-block");
             blockPossId = new Expression.Look("block");
+            blockPossNext = i + 2;
+        } else if (w0.equals("looked-block's") || w0.equals("looked_block's")) {
+            blockPossLoc = new Expression.Look("loc-event-block");
+            blockPossId = new Expression.Look("event-block");
+            blockPossNext = i + 1;
+        } else if (w0.equals("looked") && word(t, i + 1).equals("block's")) {
+            blockPossLoc = new Expression.Look("loc-event-block");
+            blockPossId = new Expression.Look("event-block");
             blockPossNext = i + 2;
         }
         if (blockPossLoc != null) {

@@ -10,7 +10,8 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * Сервер -> клиент: плавный пролёт камеры / катсцена по точкам сплайна (Catmull-Rom).
+ * Сервер -> клиент: плавный пролёт камеры / катсцена по точкам сплайна (Catmull-Rom)
+ * и удалённые CCTV-камеры в дальних чанках (v1.5.5).
  */
 public record CameraPathPacket(
         boolean stop,
@@ -23,13 +24,24 @@ public record CameraPathPacket(
         int lookEntityId,
         boolean lockInput,
         boolean lockLook,
-        boolean hideHand
+        boolean hideHand,
+        boolean infinite,
+        byte keyLockMode,
+        boolean remoteView,
+        boolean allowInteract
 ) {
+    /** Клавиатура свободна (работают ванильные клавиши и on key скрипта; WASD-ходьба всё равно зависит от lockInput). */
+    public static final byte KEYS_FREE = 0;
+    /** Заблокированы ванильные клавиши (E/Q/F/1-9/T/TAB/F5), но on key скрипта работают (удобно для переключения CCTV). */
+    public static final byte KEYS_LOCK_VANILLA = 1;
+    /** Заблокированы и ванильные клавиши, и on key скрипта (кроме ESC и хоткея Studio для операторов). */
+    public static final byte KEYS_LOCK_ALL = 2;
+
     public record Waypoint(double x, double y, double z, float yaw, float pitch, boolean hasAngles) {
     }
 
     public static CameraPathPacket stopCutscene() {
-        return new CameraPathPacket(true, List.of(), 0, false, 0, 0, 0, -1, false, false, false);
+        return new CameraPathPacket(true, List.of(), 0, false, 0, 0, 0, -1, false, false, false, false, KEYS_FREE, false, false);
     }
 
     public static void encode(CameraPathPacket p, FriendlyByteBuf buf) {
@@ -59,6 +71,10 @@ public record CameraPathPacket(
         buf.writeBoolean(p.lockInput);
         buf.writeBoolean(p.lockLook);
         buf.writeBoolean(p.hideHand);
+        buf.writeBoolean(p.infinite);
+        buf.writeByte(p.keyLockMode);
+        buf.writeBoolean(p.remoteView);
+        buf.writeBoolean(p.allowInteract);
     }
 
     public static CameraPathPacket decode(FriendlyByteBuf buf) {
@@ -85,7 +101,12 @@ public record CameraPathPacket(
         boolean lock = buf.readBoolean();
         boolean lockLook = buf.readBoolean();
         boolean hideHand = buf.readBoolean();
-        return new CameraPathPacket(false, pts, dur, hasLook, lx, ly, lz, entId, lock, lockLook, hideHand);
+        boolean infinite = buf.readBoolean();
+        byte keyLockMode = buf.readByte();
+        boolean remoteView = buf.readBoolean();
+        boolean allowInteract = buf.readBoolean();
+        return new CameraPathPacket(false, pts, dur, hasLook, lx, ly, lz, entId,
+                lock, lockLook, hideHand, infinite, keyLockMode, remoteView, allowInteract);
     }
 
     public static void handle(CameraPathPacket packet, Supplier<NetworkEvent.Context> ctx) {

@@ -76,18 +76,20 @@ public final class V144Actions {
         }
     }
 
-    /** {@code create|move|rotate|place|remove structure "<id>" ...} */
+    /** {@code create|move|rotate|place|remove|stop structure "<id>" ...} */
     public record StructureAction(
-            String mode, // create | move | rotate | place | remove
+            String mode, // create | move | rotate | place | remove | stop
             Expression idExpr,
             @Nullable Expression p1Expr, @Nullable Expression p1x, @Nullable Expression p1y, @Nullable Expression p1z,
             @Nullable Expression p2Expr, @Nullable Expression p2x, @Nullable Expression p2y, @Nullable Expression p2z,
             @Nullable Expression anchorExpr, @Nullable Expression ax, @Nullable Expression ay, @Nullable Expression az,
             @Nullable Expression durationTicksExpr,
+            @Nullable Expression speedExpr,
             @Nullable Expression angleExpr,
             @Nullable String axis,
             @Nullable String easing,
-            boolean placeBack
+            boolean placeBack,
+            boolean relativeMove
     ) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
@@ -105,17 +107,37 @@ public final class V144Actions {
                     }
                 }
                 case "move" -> {
-                    double[] target = resolveVec3(ctx, p1Expr, p1x, p1y, p1z);
-                    if (target != null && ctx.server() != null) {
-                        int ticks = Math.max(1, (int) Math.round(num(durationTicksExpr, ctx, 20f)));
-                        MovingStructureManager.move(ctx.server(), id, target[0], target[1], target[2], ticks, easing);
+                    MovingStructureManager.Structure st = MovingStructureManager.get(id);
+                    if (st == null || ctx.server() == null) return;
+                    double[] target;
+                    if (relativeMove) {
+                        double[] delta = resolveVec3RelativeTo(ctx, p1Expr, p1x, p1y, p1z, 0, 0, 0);
+                        if (delta == null) return;
+                        target = new double[]{st.curX + delta[0], st.curY + delta[1], st.curZ + delta[2]};
+                    } else {
+                        // ~ в move structure "id" to ~0 ~10 ~0 теперь отсчитывается от текущей позиции СТРУКТУРЫ!
+                        target = resolveVec3RelativeTo(ctx, p1Expr, p1x, p1y, p1z, st.curX, st.curY, st.curZ);
+                    }
+                    if (target == null) return;
+                    if (speedExpr != null) {
+                        double spd = Math.max(0.05, num(speedExpr, ctx, 4.0f));
+                        MovingStructureManager.moveBySpeed(ctx.server(), id, target[0], target[1], target[2], spd, easing, placeBack);
+                    } else {
+                        int ticks = Math.max(1, (int) Math.round(evalDurationTicks(durationTicksExpr, ctx, 20f)));
+                        MovingStructureManager.move(ctx.server(), id, target[0], target[1], target[2], ticks, easing, placeBack);
                     }
                 }
                 case "rotate" -> {
                     if (ctx.server() != null) {
                         float deg = num(angleExpr, ctx, 90f);
-                        int ticks = Math.max(1, (int) Math.round(num(durationTicksExpr, ctx, 20f)));
-                        MovingStructureManager.rotate(ctx.server(), id, deg, axis == null ? "y" : axis, ticks, easing);
+                        int ticks;
+                        if (speedExpr != null) {
+                            double degPerSec = Math.max(1.0, num(speedExpr, ctx, 90f));
+                            ticks = Math.max(1, (int) Math.round((Math.abs(deg) / degPerSec) * 20.0));
+                        } else {
+                            ticks = Math.max(1, (int) Math.round(evalDurationTicks(durationTicksExpr, ctx, 20f)));
+                        }
+                        MovingStructureManager.rotate(ctx.server(), id, deg, axis == null ? "y" : axis, ticks, easing, placeBack);
                     }
                 }
                 case "place" -> MovingStructureManager.remove(ctx.server(), id, true);
@@ -288,6 +310,36 @@ public final class V144Actions {
         ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(),
                 ParticlePacket.burst(level.dimension().location().toString(), x, y, z, cnt, def));
         return true;
+    }
+
+    private static float evalDurationTicks(@Nullable Expression e, ExecutionContext ctx, float fallback) {
+        if (e == null) return fallback;
+        Object v = e.evaluate(ctx);
+        if (v instanceof Number n) return n.floatValue();
+        String s = Expression.toText(v).strip().toLowerCase(Locale.ROOT);
+        if (s.isEmpty()) return fallback;
+        try {
+            if (s.endsWith("ms")) return Float.parseFloat(s.substring(0, s.length() - 2).strip()) / 50f;
+            if (s.endsWith("sec")) return Float.parseFloat(s.substring(0, s.length() - 3).strip()) * 20f;
+            if (s.endsWith("s")) return Float.parseFloat(s.substring(0, s.length() - 1).strip()) * 20f;
+            if (s.endsWith("t")) return Float.parseFloat(s.substring(0, s.length() - 1).strip());
+            return Float.parseFloat(s);
+        } catch (Exception ex) {
+            return fallback;
+        }
+    }
+
+    @Nullable
+    private static double[] resolveVec3RelativeTo(ExecutionContext ctx, @Nullable Expression locExpr,
+                                                  @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                                                  double refX, double refY, double refZ) {
+        if (x != null && y != null && z != null) {
+            double px = Effects.SpawnParticle.evalCoord(x, ctx, refX);
+            double py = Effects.SpawnParticle.evalCoord(y, ctx, refY);
+            double pz = Effects.SpawnParticle.evalCoord(z, ctx, refZ);
+            return new double[]{px, py, pz};
+        }
+        return resolveVec3(ctx, locExpr, x, y, z);
     }
 
     private static float num(@Nullable Expression e, ExecutionContext ctx, float fallback) {

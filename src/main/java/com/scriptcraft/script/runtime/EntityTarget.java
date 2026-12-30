@@ -73,26 +73,53 @@ public sealed interface EntityTarget permits EntityTarget.Players, EntityTarget.
         }
     }
 
-    /** victim / attacker / shooter / clicked_entity из текущего события (игрок или моб). */
+    /** victim / attacker / shooter / clicked_entity / target / event_entity из текущего события (игрок или моб). */
     record ContextEntity(String role) implements EntityTarget {
         @Override
         public List<Entity> select(ExecutionContext ctx) {
-            String uuidStr = ctx.placeholder(role + "_uuid");
-            if (!uuidStr.isEmpty() && ctx.server() != null) {
-                try {
-                    java.util.UUID uuid = java.util.UUID.fromString(uuidStr);
-                    Entity found = LeashManager.findEntity(ctx.server(), uuid, null);
+            if (ctx.server() == null) {
+                return List.of();
+            }
+            boolean isLookRole = "target".equals(role) || "event_entity".equals(role);
+            String[] uuidKeys = isLookRole
+                    ? new String[]{role + "_uuid", "target_uuid", "event_entity_uuid", "entity_uuid"}
+                    : new String[]{role + "_uuid"};
+            for (String uk : uuidKeys) {
+                String uuidStr = ctx.placeholder(uk);
+                if (!uuidStr.isEmpty() && !"<none>".equals(uuidStr)) {
+                    try {
+                        java.util.UUID uuid = java.util.UUID.fromString(uuidStr);
+                        Entity found = LeashManager.findEntity(ctx.server(), uuid, null);
+                        if (found != null) {
+                            return List.of(found);
+                        }
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+            }
+            String[] nameKeys = isLookRole
+                    ? new String[]{role, "target", "target_name", "event_entity"}
+                    : new String[]{role};
+            for (String nk : nameKeys) {
+                String name = ctx.placeholder(nk);
+                if (!name.isEmpty() && !name.equals("<none>")) {
+                    ServerPlayer p = ctx.server().getPlayerList().getPlayerByName(name);
+                    if (p != null) {
+                        return List.of(p);
+                    }
+                }
+            }
+            if (isLookRole && ctx.player() != null) {
+                var cur = com.scriptcraft.hud.LookManager.currentOf(ctx.player());
+                if (cur != null && cur.entityUuid != null) {
+                    Entity found = LeashManager.findEntity(ctx.server(), cur.entityUuid, null);
                     if (found != null) {
                         return List.of(found);
                     }
-                } catch (IllegalArgumentException ignored) {
                 }
-            }
-            String name = ctx.placeholder(role);
-            if (!name.isEmpty() && !name.equals("<none>") && ctx.server() != null) {
-                ServerPlayer p = ctx.server().getPlayerList().getPlayerByName(name);
-                if (p != null) {
-                    return List.of(p);
+                Look.Sight sight = Look.sight(ctx.player());
+                if (sight.entity() != null) {
+                    return List.of(sight.entity());
                 }
             }
             return List.of();

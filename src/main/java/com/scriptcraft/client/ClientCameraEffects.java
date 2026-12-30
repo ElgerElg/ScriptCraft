@@ -62,6 +62,14 @@ public final class ClientCameraEffects {
     private static boolean pathLockInput = true;
     private static boolean pathLockLook = true;
     private static boolean pathHideHand = true;
+    private static boolean pathInfinite = false;
+    private static byte pathKeyLockMode = CameraPathPacket.KEYS_FREE;
+    private static boolean pathRemoteView = false;
+    private static boolean pathAllowInteract = false;
+    private static int lastCamChunkX = Integer.MIN_VALUE;
+    private static int lastCamChunkZ = Integer.MIN_VALUE;
+    private static double frozenBodyX, frozenBodyY, frozenBodyZ;
+    private static boolean frozenBodyCaptured = false;
     private static float lockedPlayerYaw = 0f;
     private static float lockedPlayerPitch = 0f;
     private static float lockedPlayerHeadYaw = 0f;
@@ -69,6 +77,8 @@ public final class ClientCameraEffects {
     private static CutsceneCameraEntity cutsceneEntity = null;
     private static float cutsceneYaw = 0f;
     private static float cutscenePitch = 0f;
+    private static float baseCamYaw = 0f;
+    private static float baseCamPitch = 0f;
 
     private static long animTick = 0L;
 
@@ -166,7 +176,7 @@ public final class ClientCameraEffects {
             return;
         }
         pathPoints = List.copyOf(p.waypoints());
-        pathDurationTicks = Math.max(1, Math.min(20 * 600, p.durationTicks()));
+        pathDurationTicks = p.infinite() ? 0 : Math.max(1, Math.min(20 * 600, p.durationTicks()));
         pathElapsedTicks = 0;
         pathHasLook = p.hasLookTarget();
         pathLookX = p.lookX();
@@ -176,34 +186,69 @@ public final class ClientCameraEffects {
         pathLockInput = p.lockInput();
         pathLockLook = p.lockLook();
         pathHideHand = p.hideHand();
+        pathInfinite = p.infinite();
+        pathKeyLockMode = p.keyLockMode();
+        pathRemoteView = p.remoteView();
+        pathAllowInteract = p.allowInteract();
         lockedPlayerYaw = mc.player.getYRot();
         lockedPlayerPitch = mc.player.getXRot();
         lockedPlayerHeadYaw = mc.player.yHeadRot;
         lockedPlayerBodyYaw = mc.player.yBodyRot;
+        if (!frozenBodyCaptured) {
+            frozenBodyX = mc.player.getX();
+            frozenBodyY = mc.player.getY();
+            frozenBodyZ = mc.player.getZ();
+            frozenBodyCaptured = true;
+        }
+        lastCamChunkX = Integer.MIN_VALUE;
+        lastCamChunkZ = Integer.MIN_VALUE;
         pathActive = true;
 
         if (cutsceneEntity == null || cutsceneEntity.level() != mc.level) {
             cutsceneEntity = new CutsceneCameraEntity(mc.level);
         }
         CameraPathPacket.Waypoint first = pathPoints.get(0);
+        cutsceneYaw = first.hasAngles() ? first.yaw() : mc.player.getYRot();
+        cutscenePitch = first.hasAngles() ? first.pitch() : mc.player.getXRot();
+        baseCamYaw = cutsceneYaw;
+        baseCamPitch = cutscenePitch;
         cutsceneEntity.setPos(first.x(), first.y(), first.z());
         cutsceneEntity.xo = first.x();
         cutsceneEntity.yo = first.y();
         cutsceneEntity.zo = first.z();
         updateCutsceneFrame(0.0f);
         mc.setCameraEntity(cutsceneEntity);
+        if (mc.levelRenderer != null) {
+            mc.levelRenderer.needsUpdate();
+        }
     }
 
     public static void stopCutscene() {
+        boolean wasRemote = pathRemoteView;
         pathActive = false;
         pathPoints = List.of();
         pathElapsedTicks = 0;
         pathDurationTicks = 0;
+        pathInfinite = false;
+        pathKeyLockMode = CameraPathPacket.KEYS_FREE;
+        pathRemoteView = false;
+        pathAllowInteract = false;
+        lastCamChunkX = Integer.MIN_VALUE;
+        lastCamChunkZ = Integer.MIN_VALUE;
         Minecraft mc = Minecraft.getInstance();
+        if (wasRemote && frozenBodyCaptured && mc.player != null) {
+            mc.player.setPos(frozenBodyX, frozenBodyY, frozenBodyZ);
+            mc.player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            mc.player.fallDistance = 0f;
+        }
+        frozenBodyCaptured = false;
         if (cutsceneEntity != null && mc.getCameraEntity() == cutsceneEntity && mc.player != null) {
             mc.setCameraEntity(mc.player);
         }
         cutsceneEntity = null;
+        if (wasRemote && mc.levelRenderer != null) {
+            mc.levelRenderer.needsUpdate();
+        }
     }
 
     public static void reset() {
@@ -244,14 +289,28 @@ public final class ClientCameraEffects {
         return pathActive;
     }
 
+    /** Блокировка ванильных игровых клавиш (E, Q, F, 1-9, T, TAB, F5, ходьба...) при lock_keys / lock_all_keys. */
+    public static boolean shouldSuppressVanillaKey(net.minecraft.client.KeyMapping mapping) {
+        if (!pathActive || pathKeyLockMode == CameraPathPacket.KEYS_FREE) return false;
+        if (mapping == null) return false;
+        // Никогда не блокируем ESC (меню паузы) чтобы игрок не мог попасть в софтлок
+        if (mapping.getKey().getValue() == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) return false;
+        return true;
+    }
+
+    /** Блокировка отправки событий клавиатуры on key скрипта при lock_all_keys / lock_keys strict. */
+    public static boolean shouldBlockScriptKeys() {
+        return pathActive && pathKeyLockMode == CameraPathPacket.KEYS_LOCK_ALL;
+    }
+
     /**
-     * Глобальная блокировка ЛКМ (атаки / ломания блоков), ПКМ (использования предметов / взаимодействия) и СКМ
-     * во время активной катсцены камеры: предотвращает взаимодействие с миром и кик сервера
-     * ("Attempting to attack an invalid entity" при клике от лица удалённой клиентской камеры).
+     * Блокировка ЛКМ (атаки / ломания блоков), ПКМ (использования предметов / взаимодействия) и СКМ
+     * во время активной катсцены камеры (если явно не указано allow_interact): предотвращает взаимодействие
+     * с миром и кик сервера ("Attempting to attack an invalid entity" при клике от лица удалённой камеры).
      */
     @SubscribeEvent
     public static void onInteractionKey(net.minecraftforge.client.event.InputEvent.InteractionKeyMappingTriggered event) {
-        if (pathActive) {
+        if (pathActive && !pathAllowInteract) {
             event.setCanceled(true);
             event.setSwingHand(false);
         }
@@ -322,10 +381,23 @@ public final class ClientCameraEffects {
             if (mc.level == null || mc.player == null) {
                 stopCutscene();
             } else {
-                pathElapsedTicks++;
-                if (pathElapsedTicks >= pathDurationTicks) {
-                    stopCutscene();
-                } else if (cutsceneEntity != null && mc.getCameraEntity() != cutsceneEntity) {
+                // В режиме удалённой CCTV-камеры чанк реального тела может выгрузиться на клиенте — держим тело неподвижно!
+                if (pathRemoteView && pathLockInput && frozenBodyCaptured) {
+                    mc.player.setPos(frozenBodyX, frozenBodyY, frozenBodyZ);
+                    mc.player.xo = frozenBodyX;
+                    mc.player.yo = frozenBodyY;
+                    mc.player.zo = frozenBodyZ;
+                    mc.player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+                    mc.player.fallDistance = 0f;
+                }
+                if (!pathInfinite) {
+                    pathElapsedTicks++;
+                    if (pathElapsedTicks >= pathDurationTicks) {
+                        stopCutscene();
+                        return;
+                    }
+                }
+                if (cutsceneEntity != null && mc.getCameraEntity() != cutsceneEntity) {
                     mc.setCameraEntity(cutsceneEntity);
                 }
             }
@@ -364,7 +436,17 @@ public final class ClientCameraEffects {
             px = w.x();
             py = w.y();
             pz = w.z();
-            if (w.hasAngles()) {
+            if (!pathHasLook && !pathLockLook && mc.player != null) {
+                if (w.hasAngles()) {
+                    float dYaw = mc.player.getViewYRot(partialTick) - lockedPlayerYaw;
+                    float dPitch = mc.player.getViewXRot(partialTick) - lockedPlayerPitch;
+                    yaw = baseCamYaw + dYaw;
+                    pitch = Mth.clamp(baseCamPitch + dPitch, -89f, 89f);
+                } else {
+                    yaw = mc.player.getViewYRot(partialTick);
+                    pitch = mc.player.getViewXRot(partialTick);
+                }
+            } else if (w.hasAngles()) {
                 yaw = w.yaw();
                 pitch = w.pitch();
             }
@@ -383,7 +465,10 @@ public final class ClientCameraEffects {
             pz = catmullRom(segT, p0.z(), p1.z(), p2.z(), p3.z());
 
             if (!pathHasLook) {
-                if (p1.hasAngles() && p2.hasAngles()) {
+                if (!pathLockLook && mc.player != null) {
+                    yaw = mc.player.getViewYRot(partialTick);
+                    pitch = mc.player.getViewXRot(partialTick);
+                } else if (p1.hasAngles() && p2.hasAngles()) {
                     yaw = Mth.rotLerp(segT, p1.yaw(), p2.yaw());
                     pitch = Mth.lerp(segT, p1.pitch(), p2.pitch());
                 } else if (p1.hasAngles()) {
@@ -432,6 +517,15 @@ public final class ClientCameraEffects {
         cutsceneEntity.xRotO = pitch;
         cutsceneYaw = yaw;
         cutscenePitch = pitch;
+        int ccx = Mth.floor(px) >> 4;
+        int ccz = Mth.floor(pz) >> 4;
+        if (ccx != lastCamChunkX || ccz != lastCamChunkZ) {
+            lastCamChunkX = ccx;
+            lastCamChunkZ = ccz;
+            if (mc.levelRenderer != null) {
+                mc.levelRenderer.needsUpdate();
+            }
+        }
     }
 
     private static double catmullRom(float t, double p0, double p1, double p2, double p3) {

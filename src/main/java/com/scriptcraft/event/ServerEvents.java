@@ -144,6 +144,7 @@ public final class ServerEvents {
             com.scriptcraft.screen.ScreenManager.onQuit(player);
             com.scriptcraft.screen.VanillaOverlayManager.onQuit(player);
             com.scriptcraft.hud.LookManager.onLogout(player);
+            com.scriptcraft.world.RemoteCameraManager.onLogout(player);
             com.scriptcraft.script.runtime.VehicleManager.onQuit(player);
             com.scriptcraft.script.runtime.BossBarManager.onQuit(player);
             com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerQuit(player.getUUID());
@@ -241,6 +242,7 @@ public final class ServerEvents {
         com.scriptcraft.world.DynamicRecipeManager.onServerStopped();
         com.scriptcraft.world.RegionManager.onServerStopped();
         com.scriptcraft.world.MovingStructureManager.onServerStopped();
+        com.scriptcraft.world.RemoteCameraManager.onServerStopped();
         com.scriptcraft.world.LootTableManager.clear();
         com.scriptcraft.script.runtime.SpotlightManager.reset();
         com.scriptcraft.script.runtime.DecalManager.reset();
@@ -303,6 +305,7 @@ public final class ServerEvents {
             com.scriptcraft.script.runtime.AnimationStateTracker.tick(event.getServer());
             com.scriptcraft.world.RegionManager.tick(event.getServer());
             com.scriptcraft.world.MovingStructureManager.tick(event.getServer());
+            com.scriptcraft.world.RemoteCameraManager.tick(event.getServer());
             com.scriptcraft.script.runtime.SpotlightManager.tick(event.getServer());
             com.scriptcraft.script.runtime.DecalManager.tick(event.getServer());
             com.scriptcraft.world.AiPatrolManager.tick(event.getServer());

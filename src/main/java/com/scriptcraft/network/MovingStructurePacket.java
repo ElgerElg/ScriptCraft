@@ -11,10 +11,10 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * Сетевая синхронизация плавных движущихся конструкций ({@code MovingStructureManager}, v1.4.4).
+ * Сетевая синхронизация плавных движущихся конструкций ({@code MovingStructureManager}, v1.4.4 / v1.5.5).
  */
 public record MovingStructurePacket(
-        int action, // 0=CREATE, 1=UPDATE, 2=REMOVE
+        int action, // 0=CREATE, 1=UPDATE, 2=REMOVE, 3=REMOVE_PLACED
         String id,
         String dimension,
         double curX, double curY, double curZ,
@@ -30,15 +30,28 @@ public record MovingStructurePacket(
     public static final int CREATE = 0;
     public static final int UPDATE = 1;
     public static final int REMOVE = 2;
+    /** Удаление после постановки реальных блоков на место: клиент держит оверлей до прихода чанка (0 мерцания!). */
+    public static final int REMOVE_PLACED = 3;
 
     public static MovingStructurePacket remove(String id) {
         return new MovingStructurePacket(REMOVE, id, "", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "smooth", false, new int[0], List.of());
+    }
+
+    public static MovingStructurePacket removePlaced(String id, int baseX, int baseY, int baseZ) {
+        return new MovingStructurePacket(REMOVE_PLACED, id, "", baseX, baseY, baseZ, baseX, baseY, baseZ,
+                0, 0, 0, 0, 0, 0, 0, "smooth", false, new int[0], List.of());
     }
 
     public static void encode(MovingStructurePacket p, FriendlyByteBuf buf) {
         buf.writeByte(p.action);
         buf.writeUtf(p.id, 128);
         if (p.action == REMOVE) return;
+        if (p.action == REMOVE_PLACED) {
+            buf.writeVarInt((int) Math.round(p.targetX));
+            buf.writeVarInt((int) Math.round(p.targetY));
+            buf.writeVarInt((int) Math.round(p.targetZ));
+            return;
+        }
         buf.writeUtf(p.dimension, 128);
         buf.writeDouble(p.curX); buf.writeDouble(p.curY); buf.writeDouble(p.curZ);
         buf.writeDouble(p.targetX); buf.writeDouble(p.targetY); buf.writeDouble(p.targetZ);
@@ -63,6 +76,9 @@ public record MovingStructurePacket(
         int action = buf.readByte();
         String id = buf.readUtf(128);
         if (action == REMOVE) return remove(id);
+        if (action == REMOVE_PLACED) {
+            return removePlaced(id, buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
+        }
         String dim = buf.readUtf(128);
         double cx = buf.readDouble(), cy = buf.readDouble(), cz = buf.readDouble();
         double tx = buf.readDouble(), ty = buf.readDouble(), tz = buf.readDouble();
@@ -90,8 +106,8 @@ public record MovingStructurePacket(
     }
 
     public static void handle(MovingStructurePacket p, Supplier<NetworkEvent.Context> ctx) {
+        ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
+                com.scriptcraft.client.ClientMovingStructures.onPacket(p)));
         ctx.get().setPacketHandled(true);
-        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
-                com.scriptcraft.client.ClientMovingStructures.onPacket(p));
     }
 }

@@ -48,7 +48,9 @@ public final class ClientInput {
     }
 
     public static boolean suppress(net.minecraft.client.KeyMapping mapping) {
-        if (cancel.isEmpty() || net.minecraft.client.Minecraft.getInstance().screen != null) return false;
+        if (net.minecraft.client.Minecraft.getInstance().screen != null) return false;
+        if (ClientCameraEffects.shouldSuppressVanillaKey(mapping)) return true;
+        if (cancel.isEmpty()) return false;
         var key = mapping.getKey();
         if (key.getType() != com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM) return false;
         String name = ClientKeys.name(key.getValue());

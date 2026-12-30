@@ -78,12 +78,19 @@ public final class ExecutionContext {
             "file", "current_file", "file_name",
             "reload_percent", "reload_source", "source",
             "ai_state", "old_state", "new_state", "patrol", "waypoint", "waypoint_index",
-            "entity", "entity_uuid", "target", "target_uuid",
+            "entity", "entity_uuid", "event_entity", "event_entity_uuid", "target", "target_uuid",
             "target_name", "target_id", "target_kind", "target_type", "target_npc",
             "target_hp", "target_max_hp", "target_block", "parent_block", "target_facing", "facing",
             "target_distance", "target_x", "target_y", "target_z",
+            "target_prefix", "target_suffix", "target_group", "target_groups", "target_display_name",
+            "target_world", "target_world_name", "target_biome", "target_gamemode", "target_ping",
+            "target_food", "target_armor", "target_level", "target_xp",
+            "target_tool", "target_held_item", "target_offhand",
+            "target_helmet", "target_chestplate", "target_leggings", "target_boots",
+            "target_sneaking", "target_sprinting", "target_flying",
             "old_target", "old_target_name", "old_target_id", "old_target_kind", "old_target_type",
             "old_target_block", "old_parent_block", "old_target_distance",
+            "old_target_prefix", "old_target_suffix", "old_target_group",
             "sound_x", "sound_y", "sound_z"
     );
 
@@ -1099,7 +1106,7 @@ public final class ExecutionContext {
             "tool", "hand", "mainhand", "offhand", "helmet", "chestplate", "leggings", "boots", "slot", "inventory",
             "item", "block", "entity", "npc", "value", "text", "number", "integer", "boolean", "parsed",
             "trim", "trimmed", "lower", "upper", "substring", "replace", "split", "join", "contains",
-            "distance", "difference", "highest", "targeted", "drag", "screen", "hud", "waypoint", "waypoints", "nearest"
+            "distance", "difference", "highest", "targeted", "target", "looked", "drag", "screen", "hud", "waypoint", "waypoints", "nearest"
     );
 
     /** true, если локальный параметр функции указывает на целевого игрока текущего HUD/GUI. */

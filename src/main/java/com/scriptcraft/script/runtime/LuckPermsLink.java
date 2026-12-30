@@ -274,12 +274,12 @@ public final class LuckPermsLink {
 
     @Nullable
     public static String prefix(ServerPlayer player) {
-        return text(meta(user(player)), "getPrefix");
+        return text(meta(player), "getPrefix", "getPrefixes");
     }
 
     @Nullable
     public static String suffix(ServerPlayer player) {
-        return text(meta(user(player)), "getSuffix");
+        return text(meta(player), "getSuffix", "getSuffixes");
     }
 
     @Nullable
@@ -294,17 +294,34 @@ public final class LuckPermsLink {
 
     @Nullable
     public static String meta(ServerPlayer player, String key) {
-        return metaValue(user(player), key);
+        Object data = meta(player);
+        if (data == null || key == null || key.isBlank()) {
+            return null;
+        }
+        Object value = call(data, "getMetaValue", key);
+        return value == null ? null : value.toString();
     }
 
     /**
      * Префикс, суффикс, основная группа, список групп или meta.
-     * Онлайн — первый игрок цели. Оффлайн-имя — уже загруженный пользователь LuckPerms.
+     * Онлайн — первый игрок цели (с контекстным PlayerAdapter.getMetaData). Оффлайн-имя — загруженный профиль LuckPerms.
      */
     @Nullable
     public static String value(ExecutionContext ctx, Target target, String kind, @Nullable String key) {
         if (!available()) {
             return null;
+        }
+        List<ServerPlayer> online = target.select(ctx);
+        if (!online.isEmpty()) {
+            ServerPlayer sp = online.get(0);
+            return switch (kind) {
+                case "prefix" -> prefix(sp);
+                case "suffix" -> suffix(sp);
+                case "group" -> primaryGroup(sp);
+                case "groups" -> groups(sp);
+                case "meta" -> meta(sp, key);
+                default -> null;
+            };
         }
         Object user = subject(ctx, target);
         if (user == null) {
@@ -316,8 +333,8 @@ public final class LuckPermsLink {
             return null;
         }
         return switch (kind) {
-            case "prefix" -> text(meta(user), "getPrefix");
-            case "suffix" -> text(meta(user), "getSuffix");
+            case "prefix" -> text(meta(user), "getPrefix", "getPrefixes");
+            case "suffix" -> text(meta(user), "getSuffix", "getSuffixes");
             case "group" -> primaryOf(user);
             case "groups" -> groupsOf(user);
             case "meta" -> metaValue(user, key);
@@ -337,8 +354,8 @@ public final class LuckPermsLink {
             Object grp = call(call(api, "getGroupManager"), "getGroup", group(rawGroup));
             if (grp == null) return null;
             return switch (kind) {
-                case "prefix" -> text(meta(grp), "getPrefix");
-                case "suffix" -> text(meta(grp), "getSuffix");
+                case "prefix" -> text(meta(grp), "getPrefix", "getPrefixes");
+                case "suffix" -> text(meta(grp), "getSuffix", "getSuffixes");
                 case "meta" -> metaValue(grp, key);
                 default -> null;
             };
@@ -601,6 +618,36 @@ public final class LuckPermsLink {
     }
 
     @Nullable
+    private static Object meta(ServerPlayer player) {
+        if (!available() || player == null) {
+            return null;
+        }
+        // Сначала берём контекстный PlayerAdapter.getMetaData(player) (учитывает мир/контексты и живой кэш!)
+        try {
+            Object api = api();
+            if (api != null) {
+                Object adapter = call(api, "getPlayerAdapter", ServerPlayer.class);
+                Object md = call(adapter, "getMetaData", player);
+                if (md != null) return md;
+            }
+        } catch (RuntimeException ignored) {
+        }
+        try {
+            Class<?> bukkit = Class.forName("org.bukkit.Bukkit");
+            Class<?> playerClass = Class.forName("org.bukkit.entity.Player", true, bukkit.getClassLoader());
+            Object bukkitPlayer = bukkit.getMethod("getPlayer", UUID.class).invoke(null, player.getUUID());
+            Object api = api();
+            if (bukkitPlayer != null && api != null) {
+                Object adapter = call(api, "getPlayerAdapter", playerClass);
+                Object md = call(adapter, "getMetaData", bukkitPlayer);
+                if (md != null) return md;
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+        }
+        return meta(user(player));
+    }
+
+    @Nullable
     private static Object meta(@Nullable Object user) {
         if (user == null) {
             return null;
@@ -613,16 +660,31 @@ public final class LuckPermsLink {
     }
 
     @Nullable
-    private static String text(@Nullable Object meta, String method) {
+    private static String text(@Nullable Object meta, String method, @Nullable String mapFallbackMethod) {
         if (meta == null) {
             return null;
         }
         try {
             Object value = call(meta, method);
-            return value == null || value.toString().isBlank() ? null : value.toString();
-        } catch (RuntimeException e) {
-            return null;
+            if (value != null && !value.toString().isBlank()) {
+                return value.toString();
+            }
+        } catch (RuntimeException ignored) {
         }
+        if (mapFallbackMethod != null) {
+            try {
+                Object mapObj = call(meta, mapFallbackMethod);
+                if (mapObj instanceof java.util.Map<?, ?> m && !m.isEmpty()) {
+                    for (Object v : m.values()) {
+                        if (v != null && !v.toString().isBlank()) {
+                            return v.toString();
+                        }
+                    }
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return null;
     }
 
     private static void invalidate(Object user) {

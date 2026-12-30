@@ -175,6 +175,24 @@ final class TargetParser {
             case "victim", "attacker", "shooter" -> {
                 return new Parsed(new Target.Named(new Expression.EventValue(w)), i + 1);
             }
+            case "target", "%target%", "target-player", "target_player", "looked-player", "looked_player",
+                    "event-entity", "event_entity" -> {
+                if (w.equals("target") && word(t, i + 1).equals("of")) {
+                    break;
+                }
+                return new Parsed(new Target.LookTarget(), i + 1);
+            }
+            case "looked" -> {
+                String nw = word(t, i + 1);
+                if (nw.equals("player") || nw.equals("entity")) {
+                    return new Parsed(new Target.LookTarget(), i + 2);
+                }
+            }
+            case "event" -> {
+                if (word(t, i + 1).equals("entity")) {
+                    return new Parsed(new Target.LookTarget(), i + 2);
+                }
+            }
             case "clicked" -> {
                 if (word(t, i + 1).equals("player")) {
                     return new Parsed(new Target.Named(new Expression.EventValue("clicked_player")), i + 2);
@@ -373,6 +391,16 @@ final class TargetParser {
             }
             if (w.equals("victim") || w.equals("attacker") || w.equals("shooter")) {
                 return new ParsedEntity(new EntityTarget.ContextEntity(w), i + 1);
+            }
+            if ((w.equals("target") && !word(t, i + 1).equals("of")) || w.equals("%target%")
+                    || w.equals("target-entity") || w.equals("target_entity")
+                    || w.equals("target-player") || w.equals("target_player")
+                    || w.equals("looked-entity") || w.equals("looked_entity")
+                    || w.equals("looked-player") || w.equals("looked_player")) {
+                return new ParsedEntity(new EntityTarget.ContextEntity("target"), i + 1);
+            }
+            if (w.equals("looked") && (word(t, i + 1).equals("entity") || word(t, i + 1).equals("player"))) {
+                return new ParsedEntity(new EntityTarget.ContextEntity("target"), i + 2);
             }
             if (w.equals("event-entity") || w.equals("event_entity")) {
                 return new ParsedEntity(new EntityTarget.ContextEntity("event_entity"), i + 1);

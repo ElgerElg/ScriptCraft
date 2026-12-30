@@ -442,8 +442,9 @@ public final class StudioAutocomplete {
         eff("fade screen of player to #000000 in 4 stay 8 out 8 ticks", "fade screen of <цель> to <#HEX> in <A> stay <B> out <C> ticks", "затемнение экрана", "fade screen camera color");
         eff("set camera fov of player to $0 for 20 ticks", "set camera fov of <цель> to <FOV> for <N> ticks", "зум / FOV камеры", "set camera fov roll tilt reset");
         eff("reset camera of player", "reset camera of <цель>", "сброс эффектов камеры", "reset camera");
-        eff("play cutscene for player points \"$0\" for 6 seconds", "play cutscene for <цель> points \"x y z; ...\" for <N> seconds [free_look] [show_hand]", "катсцена: пролёт (блок. головы + скрытие руки)", "play cutscene camera path spline points free_look show_hand hide_hand катсцена камера пролет");
-        eff("stop cutscene of player", "stop cutscene of <цель>", "остановить катсцену", "stop cutscene camera");
+        eff("play cutscene for player points \"$0\" for 6 seconds", "play cutscene for <цель> points \"x y z; ...\" for <N> seconds [cctv] [view_distance 5] [lock_keys|lock_all_keys|free_keys] [free_look] [show_hand]", "катсцена: пролёт (с авто-прогрузкой дальних чанков и настройкой клавиатуры)", "play cutscene camera path spline points cctv load_chunks view_distance lock_keys free_keys free_look show_hand hide_hand катсцена камера пролет");
+        eff("play cutscene for player at {$0} cctv view_distance 5 lock_keys", "play cutscene for <цель> at <лок|X Y Z> [yaw Y] [pitch P] [cctv] [view_distance 2..8] [infinite|for <N>s] [lock_keys|lock_all_keys|free_keys] [free_look]", "удалённая CCTV-камера в любых чанках (стриминг чанков, мобов, игроков и 3D-звуков)", "play cutscene camera cctv remote static load_chunks view_distance lock_keys lock_all_keys free_keys камера видеонаблюдение чанки");
+        eff("stop cutscene of player", "stop cutscene of <цель>", "остановить катсцену / CCTV-камеру и вернуть чанки", "stop cutscene camera cctv");
 
         // 3D GeckoLib / Blockbench мобы, оружие, блоки, NPC и Props (аттачи на костях)
         eff("spawn geo entity \"$0\" at player", "spawn geo entity \"<ns:id>\" at <лок>", "призвать 3D Geo-моба/босса/турель", "spawn geo entity mob boss turret prop 3d geckolib");
@@ -483,9 +484,9 @@ public final class StudioAutocomplete {
         eff("clear vfx", "clear vfx [of <target>]", "очистить все VFX-частицы (глобально или только с цели)", "clear vfx fx custom particles of player");
         eff("set screen filter for player fog_color #1A2E1A fog_end 35 vignette 0.5 grain 0.2 over 1.5s", "set screen filter for <player> ...", "динамические фильтры тумана и пост-обработки", "set screen filter fog vignette blur grain glitch tint light_tint shake sway pulse wave");
         eff("clear screen filter for player over 1s", "clear screen filter for <player> [over <sec>]", "сбросить экранные фильтры игрока", "clear screen filter reset");
-        eff("create structure \"$0\" from 0 60 0 to 3 64 0", "create structure \"<id>\" from <p1> to <p2> [anchor <pos>]", "захватить блоки в плавную движущуюся структуру", "create structure door elevator platform структура дверь лифт");
-        eff("move structure \"$0\" to 0 64 0 over 2s easing smooth", "move structure \"<id>\" to <loc> over <time> [easing smooth]", "плавно сдвинуть дверь/лифт без мерцания", "move structure door elevator platform easing");
-        eff("rotate structure \"$0\" by 90 around y over 1.5s easing ease_in_out", "rotate structure \"<id>\" by <deg> [around x|y|z] over <time>", "плавно повернуть конструкцию", "rotate structure door gate");
+        eff("create structure \"$0\" from 0 60 0 to 3 64 0", "create structure \"<id>\" from <p1> to <p2> [anchor <pos>]", "захватить блоки (включая NBT сундуков/Geo) в плавную движущуюся конструкцию", "create structure door elevator platform структура дверь лифт");
+        eff("move structure \"$0\" by 0 10 0 speed 3.0 easing smooth and place", "move structure \"<id>\" to <лок|~dx ~dy ~dz> | by <dx dy dz> over <time> | speed <бл/с> [easing smooth] [and place]", "плавно переместить лифт/дверь с твёрдой коллизией, подъёмом/спуском игроков и мгновенной установкой блоков", "move structure door elevator platform by speed easing place лифт дверь");
+        eff("rotate structure \"$0\" by 90 around y over 1.5s easing ease_in_out and place", "rotate structure \"<id>\" by <deg> [around x|y|z] over <time> | speed <град/с> [and place]", "плавно повернуть конструкцию (с переносом игроков)", "rotate structure door gate speed place");
         eff("place structure \"$0\"", "place structure \"<id>\"", "вернуть реальные блоки конструкции на место", "place structure конструкция");
         eff("remove structure \"$0\"", "remove structure \"<id>\" [place]", "удалить движущуюся конструкцию (с place — поставить блоки)", "remove delete structure конструкция");
         eff("stop structure \"$0\"", "stop structure \"<id>\"", "остановить движение/вращение конструкции на месте", "stop pause freeze structure конструкция дверь лифт");
@@ -789,6 +790,10 @@ public final class StudioAutocomplete {
         expr("substring of $0 from 1 to 5", "substring of <текст> from <A> to <B>", "срез строки", "substring replace string");
         expr("nbt of player's tool", "SNBT предмета в руке", "nbt of slot player's tool inventory");
         expr("group of player", "основная группа LuckPerms", "group groups prefix suffix meta of player");
+        expr("prefix of target", "префикс LuckPerms цели взгляда (on look at / Look-HUD)", "prefix of target looked player luckperms префикс");
+        expr("suffix of target", "суффикс LuckPerms цели взгляда (on look at / Look-HUD)", "suffix of target looked player luckperms суффикс");
+        expr("group of target", "основная группа LuckPerms цели взгляда (on look at / Look-HUD)", "group groups meta of target looked player luckperms группа");
+        expr("health of target", "текущее здоровье цели взгляда (игрок / моб / NPC)", "health max health armor food ping gamemode of target target's");
         expr("arg-1 parsed as player", "<выражение> parsed as player", "привести текст к онлайн-игроку", "parsed as player online ник игрок");
         expr("arg-1 parsed as offline player", "<выражение> parsed as offline player", "привести текст к оффлайн-профилю", "parsed as offline player оффлайн игрок");
         expr("arg-1 parsed as integer", "<выражение> parsed as integer|number|boolean|item|block|world|timespan", "привести текст к типу", "parsed as integer number boolean item block world timespan число предмет");
@@ -881,6 +886,14 @@ public final class StudioAutocomplete {
         ph("%targeted entity%", "сущность в прицеле", "");
         ph("%targeted block%", "блок в прицеле", "");
         ph("%targeted player%", "игрок в прицеле", "");
+        ph("%target_prefix%", "префикс LuckPerms игрока в прицеле (on look at / Look-HUD)", "look at on_look prefix");
+        ph("%target_suffix%", "суффикс LuckPerms игрока в прицеле (on look at / Look-HUD)", "look at on_look suffix");
+        ph("%target_group%", "группа LuckPerms игрока в прицеле (on look at / Look-HUD)", "look at on_look group");
+        ph("%target_display_name%", "отображаемое имя цели в прицеле (on look at / Look-HUD)", "look at on_look display name");
+        ph("%target_gamemode%", "режим игры игрока в прицеле (on look at / Look-HUD)", "look at on_look gamemode");
+        ph("%target_ping%", "пинг игрока в прицеле (on look at / Look-HUD)", "look at on_look ping");
+        ph("%target_level%", "уровень опыта игрока в прицеле (on look at / Look-HUD)", "look at on_look level xp");
+        ph("%target_tool%", "предмет в руке цели в прицеле (on look at / Look-HUD)", "look at on_look tool held item");
         ph("%nl%", "перенос строки в тултипе/тексте", "screen gui");
         ph("%ray_hit%", "итог raycast: entity / block / none", "raycast");
         ph("%ray_bone%", "зона попадания raycast: head / body / left_arm / right_arm / legs", "raycast head headshot");

@@ -404,7 +404,12 @@ public final class Effects {
             double sendRadius = minVol > 0f ? Double.POSITIVE_INFINITY : Math.max(16.0, vol * 16.0) + 48.0;
             double sendSq = Double.isInfinite(sendRadius) ? Double.POSITIVE_INFINITY : sendRadius * sendRadius;
             for (ServerPlayer p : level.players()) {
-                if (Double.isInfinite(sendSq) || p.distanceToSqr(sx, sy, sz) <= sendSq) {
+                boolean nearPlayer = Double.isInfinite(sendSq) || p.distanceToSqr(sx, sy, sz) <= sendSq;
+                if (!nearPlayer && com.scriptcraft.world.RemoteCameraManager.isActive(p)) {
+                    net.minecraft.world.phys.Vec3 cam = com.scriptcraft.world.RemoteCameraManager.effectivePosition(p);
+                    nearPlayer = cam.distanceToSqr(sx, sy, sz) <= sendSq;
+                }
+                if (nearPlayer) {
                     com.scriptcraft.network.ModNetwork.sendTo(p, packet);
                 }
             }
@@ -1249,6 +1254,12 @@ public final class Effects {
 
     @Nullable
     static String storedName(Target target, ExecutionContext ctx) {
+        if (target instanceof Target.LookTarget) {
+            ServerPlayer sp = target.first(ctx);
+            if (sp != null) return sp.getGameProfile().getName();
+            String t = plainName(ctx.placeholder("target"));
+            return t != null ? t : plainName(ctx.placeholder("target_name"));
+        }
         if (target instanceof Target.Named named) {
             return plainName(Expression.toText(named.name().evaluate(ctx)));
         }
@@ -3947,13 +3958,16 @@ public final class Effects {
         }
     }
 
-    /** Плавный пролёт камеры / катсцена по точкам Catmull-Rom (абсолютные и ~относительные координаты!). */
+    /** Плавный пролёт камеры / катсцена по точкам Catmull-Rom и удалённые CCTV-камеры в дальних чанках (v1.5.5). */
     public record CameraCutscene(
             boolean stop,
             @Nullable Target target,
             @Nullable Expression pointsSpec,
             @Nullable Expression fromLoc,
             @Nullable Expression toLoc,
+            @Nullable Expression atLoc,
+            @Nullable Expression atX, @Nullable Expression atY, @Nullable Expression atZ,
+            @Nullable Expression atYaw, @Nullable Expression atPitch,
             @Nullable Expression duration,
             int ticksPerUnit,
             @Nullable EntityTarget lookEntity,
@@ -3962,7 +3976,13 @@ public final class Effects {
             @Nullable Expression lookX, @Nullable Expression lookY, @Nullable Expression lookZ,
             boolean lockInput,
             boolean lockLook,
-            boolean hideHand
+            boolean hideHand,
+            boolean infinite,
+            boolean loadChunks,
+            boolean forceCctv,
+            int viewDistance,
+            byte keyLockMode,
+            boolean allowInteract
     ) implements Action {
         @Override
         public void execute(ExecutionContext ctx) {
@@ -3974,30 +3994,62 @@ public final class Effects {
             if (stop) {
                 var stopPkt = com.scriptcraft.network.CameraPathPacket.stopCutscene();
                 for (ServerPlayer p : viewers) {
+                    com.scriptcraft.world.RemoteCameraManager.deactivate(p);
                     com.scriptcraft.network.ModNetwork.sendTo(p, stopPkt);
                 }
                 return;
             }
 
-            int durTicks = duration == null ? 100
-                    : Math.max(2, Math.min(20 * 600, (int) Math.round(number(duration, ctx) * ticksPerUnit)));
+            int durTicks = infinite ? 0
+                    : (duration == null ? 100
+                    : Math.max(2, Math.min(20 * 600, (int) Math.round(number(duration, ctx) * ticksPerUnit))));
 
             for (ServerPlayer viewer : viewers) {
                 List<com.scriptcraft.network.CameraPathPacket.Waypoint> waypoints = new java.util.ArrayList<>();
-                if (pointsSpec != null) {
-                    String raw = ctx.format(Expression.toText(pointsSpec.evaluate(ctx)));
-                    for (String seg : raw.split(";")) {
-                        String trimmed = seg.strip();
-                        if (trimmed.isEmpty()) continue;
-                        String[] parts = trimmed.split("[,\\s]+");
-                        if (parts.length < 3) continue;
-                        double wx = parseCoord(parts[0], viewer.getX());
-                        double wy = parseCoord(parts[1], viewer.getY());
-                        double wz = parseCoord(parts[2], viewer.getZ());
-                        boolean hasAng = parts.length >= 5;
-                        float wyaw = hasAng ? (float) parseCoord(parts[3], viewer.getYRot()) : 0f;
-                        float wpitch = hasAng ? (float) parseCoord(parts[4], viewer.getXRot()) : 0f;
-                        waypoints.add(new com.scriptcraft.network.CameraPathPacket.Waypoint(wx, wy, wz, wyaw, wpitch, hasAng));
+                if (atLoc != null) {
+                    ScriptLocation loc = Places.require(atLoc, ctx);
+                    float wyaw = atYaw != null ? (float) number(atYaw, ctx) : loc.yaw();
+                    float wpitch = atPitch != null ? (float) number(atPitch, ctx) : loc.pitch();
+                    waypoints.add(new com.scriptcraft.network.CameraPathPacket.Waypoint(
+                            loc.x(), loc.y(), loc.z(), wyaw, wpitch, true));
+                } else if (atX != null && atY != null && atZ != null) {
+                    double wx = parseExprOrRel(atX, viewer.getX(), ctx);
+                    double wy = parseExprOrRel(atY, viewer.getY(), ctx);
+                    double wz = parseExprOrRel(atZ, viewer.getZ(), ctx);
+                    boolean hasAng = atYaw != null || atPitch != null;
+                    float wyaw = atYaw != null ? (float) number(atYaw, ctx) : viewer.getYRot();
+                    float wpitch = atPitch != null ? (float) number(atPitch, ctx) : viewer.getXRot();
+                    waypoints.add(new com.scriptcraft.network.CameraPathPacket.Waypoint(wx, wy, wz, wyaw, wpitch, hasAng));
+                } else if (pointsSpec != null) {
+                    Object evalVal = pointsSpec.evaluate(ctx);
+                    ScriptLocation directLoc = ScriptLocation.decode(evalVal);
+                    if (directLoc != null) {
+                        float wyaw = atYaw != null ? (float) number(atYaw, ctx) : directLoc.yaw();
+                        float wpitch = atPitch != null ? (float) number(atPitch, ctx) : directLoc.pitch();
+                        waypoints.add(new com.scriptcraft.network.CameraPathPacket.Waypoint(
+                                directLoc.x(), directLoc.y(), directLoc.z(), wyaw, wpitch, true));
+                    } else {
+                        String raw = ctx.format(Expression.toText(evalVal));
+                        for (String seg : raw.split(";")) {
+                            String trimmed = seg.strip();
+                            if (trimmed.isEmpty()) continue;
+                            ScriptLocation segLoc = ScriptLocation.decode(trimmed);
+                            if (segLoc != null) {
+                                waypoints.add(new com.scriptcraft.network.CameraPathPacket.Waypoint(
+                                        segLoc.x(), segLoc.y(), segLoc.z(), segLoc.yaw(), segLoc.pitch(), true));
+                                continue;
+                            }
+                            String[] parts = trimmed.split("[,\\s]+");
+                            int off = (parts.length >= 4 && parts[0].contains(":")) ? 1 : 0;
+                            if (parts.length - off < 3) continue;
+                            double wx = parseCoord(parts[off], viewer.getX());
+                            double wy = parseCoord(parts[off + 1], viewer.getY());
+                            double wz = parseCoord(parts[off + 2], viewer.getZ());
+                            boolean hasAng = parts.length - off >= 5;
+                            float wyaw = hasAng ? (float) parseCoord(parts[off + 3], viewer.getYRot()) : 0f;
+                            float wpitch = hasAng ? (float) parseCoord(parts[off + 4], viewer.getXRot()) : 0f;
+                            waypoints.add(new com.scriptcraft.network.CameraPathPacket.Waypoint(wx, wy, wz, wyaw, wpitch, hasAng));
+                        }
                     }
                 } else if (fromLoc != null && toLoc != null) {
                     ScriptLocation a = Places.require(fromLoc, ctx);
@@ -4035,8 +4087,12 @@ public final class Effects {
                     lx = l.x(); ly = l.y(); lz = l.z();
                 }
 
+                boolean remoteView = com.scriptcraft.world.RemoteCameraManager.activate(
+                        viewer, waypoints, durTicks, infinite, loadChunks, forceCctv, viewDistance, lockInput);
+
                 var pkt = new com.scriptcraft.network.CameraPathPacket(
-                        false, waypoints, durTicks, hasLook, lx, ly, lz, entNetId, lockInput, lockLook, hideHand);
+                        false, waypoints, durTicks, hasLook, lx, ly, lz, entNetId,
+                        lockInput, lockLook, hideHand, infinite, keyLockMode, remoteView, allowInteract);
                 com.scriptcraft.network.ModNetwork.sendTo(viewer, pkt);
             }
         }

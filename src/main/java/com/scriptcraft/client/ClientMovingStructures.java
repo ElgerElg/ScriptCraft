@@ -3,17 +3,25 @@ package com.scriptcraft.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.scriptcraft.network.MovingStructurePacket;
+import com.scriptcraft.world.MovingStructureCollision;
 import com.scriptcraft.world.MovingStructureManager;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
@@ -23,32 +31,84 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Клиентский рендерер плавных движущихся конструкций (двери, гермозатворы, лифты, платформы) с субтиковой интерполяцией 60+ FPS.
+ * Клиентский движок плавных движущихся конструкций (двери, гермозатворы, лифты, платформы) — v1.4.4 / v1.5.5:
+ * - По-блочные твёрдые коллизии через {@link MovingStructureCollision} (игрок не проваливается сквозь пол лифта
+ *   и спокойно ходит внутри кабины с полом/стенами/крышей!).
+ * - Синхронная по-тиковая физика перевозки игрока вверх/вниз/вбок/при вращении + 60–240 FPS рендер по {@code partialTick}
+ *   в полном lockstep с камерой игрока (0 тряски, 0 подпрыгиваний при спуске!).
+ * - Бесшовное исчезновение оверлея при {@code REMOVE_PLACED} ровно в кадр появления реальных блоков в чанке.
  */
 @OnlyIn(Dist.CLIENT)
 public final class ClientMovingStructures {
-    private record Cell(int rx, int ry, int rz, BlockState state) {
+    private record Cell(int rx, int ry, int rz, BlockState state, boolean solid,
+                        double cMinX, double cMinY, double cMinZ,
+                        double cMaxX, double cMaxY, double cMaxZ) {
+        static Cell of(int rx, int ry, int rz, BlockState state) {
+            VoxelShape sh = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            if (sh.isEmpty()) {
+                return new Cell(rx, ry, rz, state, false, 0, 0, 0, 0, 0, 0);
+            }
+            AABB b = sh.bounds();
+            return new Cell(rx, ry, rz, state, true, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
+        }
     }
 
     private static final class ClientStruct {
+        final String id;
         final String dimension;
         final List<Cell> cells;
+        final List<Cell> solidCells;
+        final int minX, minY, minZ, maxX, maxY, maxZ;
+
         double startX, startY, startZ, targetX, targetY, targetZ;
+        double prevX, prevY, prevZ, curX, curY, curZ;
         float startRotX, startRotY, startRotZ, targetRotX, targetRotY, targetRotZ;
-        long startNs;
-        float durSec;
+        float prevRotX, prevRotY, prevRotZ, curRotX, curRotY, curRotZ;
+        int elapsedTicks;
+        int durationTicks = 1;
         String easing = "smooth";
         boolean moving;
 
-        ClientStruct(String dim, List<Cell> cells) {
+        // Ожидание прихода реальных блоков после place structure (без мерцания!)
+        boolean pendingPlacedRemove;
+        int placedBaseX, placedBaseY, placedBaseZ;
+        int placedWaitTicks;
+
+        ClientStruct(String id, String dim, List<Cell> cells) {
+            this.id = id;
             this.dimension = dim;
             this.cells = cells;
+            List<Cell> solids = new ArrayList<>();
+            int mx = 0, my = 0, mz = 0, xx = 0, xy = 0, xz = 0;
+            boolean first = true;
+            for (Cell c : cells) {
+                if (c.solid) solids.add(c);
+                if (first) {
+                    mx = xx = c.rx; my = xy = c.ry; mz = xz = c.rz;
+                    first = false;
+                } else {
+                    if (c.rx < mx) mx = c.rx; if (c.rx > xx) xx = c.rx;
+                    if (c.ry < my) my = c.ry; if (c.ry > xy) xy = c.ry;
+                    if (c.rz < mz) mz = c.rz; if (c.rz > xz) xz = c.rz;
+                }
+            }
+            this.solidCells = List.copyOf(solids);
+            this.minX = mx; this.minY = my; this.minZ = mz;
+            this.maxX = xx + 1; this.maxY = xy + 1; this.maxZ = xz + 1;
         }
     }
 
     private static final Map<String, ClientStruct> STRUCTURES = new ConcurrentHashMap<>();
 
+    static {
+        MovingStructureCollision.registerClientProvider(ClientMovingStructures::collectColliders);
+    }
+
     private ClientMovingStructures() {
+    }
+
+    public static void init() {
+        MovingStructureCollision.registerClientProvider(ClientMovingStructures::collectColliders);
     }
 
     public static void reset() {
@@ -61,6 +121,21 @@ public final class ClientMovingStructures {
             STRUCTURES.remove(p.id());
             return;
         }
+        if (p.action() == MovingStructurePacket.REMOVE_PLACED) {
+            ClientStruct cs = STRUCTURES.get(p.id());
+            if (cs != null) {
+                cs.moving = false;
+                cs.prevX = cs.curX = cs.targetX = p.targetX();
+                cs.prevY = cs.curY = cs.targetY = p.targetY();
+                cs.prevZ = cs.curZ = cs.targetZ = p.targetZ();
+                cs.pendingPlacedRemove = true;
+                cs.placedBaseX = (int) Math.round(p.targetX());
+                cs.placedBaseY = (int) Math.round(p.targetY());
+                cs.placedBaseZ = (int) Math.round(p.targetZ());
+                cs.placedWaitTicks = 0;
+            }
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (p.action() == MovingStructurePacket.CREATE) {
             if (mc == null || mc.level == null) return;
@@ -68,47 +143,203 @@ public final class ClientMovingStructures {
             List<Cell> cells = new ArrayList<>(p.blockStates().size());
             for (int i = 0; i < p.blockStates().size(); i++) {
                 BlockState st = NbtUtils.readBlockState(blockLookup, p.blockStates().get(i));
-                cells.add(new Cell(p.relCoords()[i * 3], p.relCoords()[i * 3 + 1], p.relCoords()[i * 3 + 2], st));
+                cells.add(Cell.of(p.relCoords()[i * 3], p.relCoords()[i * 3 + 1], p.relCoords()[i * 3 + 2], st));
             }
-            ClientStruct cs = new ClientStruct(p.dimension(), cells);
-            applyState(cs, p);
+            ClientStruct cs = new ClientStruct(p.id(), p.dimension(), cells);
+            applyState(cs, p, true);
             STRUCTURES.put(p.id(), cs);
         } else if (p.action() == MovingStructurePacket.UPDATE) {
             ClientStruct cs = STRUCTURES.get(p.id());
-            if (cs != null) applyState(cs, p);
+            if (cs != null) {
+                cs.pendingPlacedRemove = false;
+                applyState(cs, p, false);
+            }
         }
     }
 
-    private static void applyState(ClientStruct cs, MovingStructurePacket p) {
+    private static void applyState(ClientStruct cs, MovingStructurePacket p, boolean fresh) {
         cs.startX = p.curX(); cs.startY = p.curY(); cs.startZ = p.curZ();
         cs.targetX = p.targetX(); cs.targetY = p.targetY(); cs.targetZ = p.targetZ();
         cs.startRotX = p.curRotX(); cs.startRotY = p.curRotY(); cs.startRotZ = p.curRotZ();
         cs.targetRotX = p.targetRotX(); cs.targetRotY = p.targetRotY(); cs.targetRotZ = p.targetRotZ();
-        cs.startNs = System.nanoTime();
-        cs.durSec = Math.max(0.05f, p.durationTicks() / 20.0f);
+        if (fresh) {
+            cs.prevX = cs.curX = p.curX();
+            cs.prevY = cs.curY = p.curY();
+            cs.prevZ = cs.curZ = p.curZ();
+            cs.prevRotX = cs.curRotX = p.curRotX();
+            cs.prevRotY = cs.curRotY = p.curRotY();
+            cs.prevRotZ = cs.curRotZ = p.curRotZ();
+        } else {
+            cs.prevX = cs.curX; cs.prevY = cs.curY; cs.prevZ = cs.curZ;
+            cs.prevRotX = cs.curRotX; cs.prevRotY = cs.curRotY; cs.prevRotZ = cs.curRotZ;
+        }
+        cs.elapsedTicks = 0;
+        cs.durationTicks = Math.max(1, p.durationTicks());
         cs.easing = p.easing();
         cs.moving = p.moving();
     }
 
-    public static void renderWorld(PoseStack pose, Vec3 camPos) {
+    /** Возвращает твёрдые per-cell коллайдеры для {@link EntityMovingStructureMixin} на клиенте. */
+    public static boolean collectColliders(Level level, AABB query, List<VoxelShape> out) {
+        if (STRUCTURES.isEmpty() || level == null) return false;
+        String dim = level.dimension().location().toString();
+        boolean added = false;
+        for (ClientStruct cs : STRUCTURES.values()) {
+            if (cs.pendingPlacedRemove || !dim.equalsIgnoreCase(cs.dimension) || cs.solidCells.isEmpty()) continue;
+            AABB coarse = coarseBox(cs, cs.curX, cs.curY, cs.curZ, cs.curRotY);
+            if (!coarse.intersects(query)) continue;
+            for (Cell c : cs.solidCells) {
+                AABB cb = MovingStructureManager.cellWorldBox(
+                        cs.curX, cs.curY, cs.curZ, cs.curRotY,
+                        c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
+                if (cb.intersects(query)) {
+                    out.add(Shapes.create(cb));
+                    added = true;
+                }
+            }
+        }
+        return added;
+    }
+
+    /**
+     * Вызывается в {@code ClientTickEvent.Phase.END} (после {@code LocalPlayer.tick()}):
+     * 1) Плавно продвигает каждую конструкцию на 1 тик синхронно с сервером.
+     * 2) Плавно переносит стоящего {@link LocalPlayer} вверх/вниз/вбок/по кругу в полном lockstep с {@code xo/yo/zo} камеры!
+     * 3) Удаляет {@code REMOVE_PLACED} структуры ровно в момент прихода реальных блоков в чанк.
+     */
+    public static void tickClient(Minecraft mc) {
+        if (STRUCTURES.isEmpty() || mc == null || mc.level == null || mc.isPaused()) return;
+        String curDim = mc.level.dimension().location().toString();
+        LocalPlayer player = mc.player;
+        boolean canCarry = player != null && !player.isSpectator() && !player.noPhysics
+                && !player.getAbilities().flying && player.getVehicle() == null;
+
+        List<String> toRemove = null;
+        for (ClientStruct cs : STRUCTURES.values()) {
+            if (!curDim.equalsIgnoreCase(cs.dimension)) continue;
+
+            if (cs.pendingPlacedRemove) {
+                cs.placedWaitTicks++;
+                boolean blocksArrived = false;
+                if (!cs.cells.isEmpty()) {
+                    Cell sample = cs.cells.get(0);
+                    BlockPos probe = new BlockPos(cs.placedBaseX + sample.rx, cs.placedBaseY + sample.ry, cs.placedBaseZ + sample.rz);
+                    if (!mc.level.getBlockState(probe).isAir()) {
+                        blocksArrived = true;
+                    }
+                }
+                if (blocksArrived || cs.placedWaitTicks >= 8) {
+                    if (toRemove == null) toRemove = new ArrayList<>(2);
+                    toRemove.add(cs.id);
+                }
+                continue;
+            }
+
+            cs.prevX = cs.curX; cs.prevY = cs.curY; cs.prevZ = cs.curZ;
+            cs.prevRotX = cs.curRotX; cs.prevRotY = cs.curRotY; cs.prevRotZ = cs.curRotZ;
+
+            if (cs.moving) {
+                cs.elapsedTicks++;
+                float rawT = Mth.clamp(cs.elapsedTicks / (float) Math.max(1, cs.durationTicks), 0f, 1f);
+                float t = MovingStructureManager.ease(cs.easing, rawT);
+                cs.curX = Mth.lerp(t, cs.startX, cs.targetX);
+                cs.curY = Mth.lerp(t, cs.startY, cs.targetY);
+                cs.curZ = Mth.lerp(t, cs.startZ, cs.targetZ);
+                cs.curRotX = Mth.lerp(t, cs.startRotX, cs.targetRotX);
+                cs.curRotY = Mth.lerp(t, cs.startRotY, cs.targetRotY);
+                cs.curRotZ = Mth.lerp(t, cs.startRotZ, cs.targetRotZ);
+                if (rawT >= 1.0f) {
+                    cs.curX = cs.targetX; cs.curY = cs.targetY; cs.curZ = cs.targetZ;
+                    cs.curRotX = cs.targetRotX; cs.curRotY = cs.targetRotY; cs.curRotZ = cs.targetRotZ;
+                    cs.moving = false;
+                }
+            }
+
+            double dx = cs.curX - cs.prevX, dy = cs.curY - cs.prevY, dz = cs.curZ - cs.prevZ;
+            float dRotY = cs.curRotY - cs.prevRotY;
+            if (!canCarry || (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6 && Math.abs(dz) < 1e-6 && Math.abs(dRotY) < 1e-4f)) {
+                continue;
+            }
+
+            AABB pb = player.getBoundingBox();
+            AABB coarse = coarseBox(cs, cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY).inflate(0.35, 0.75, 0.35);
+            if (!pb.intersects(coarse)) continue;
+
+            boolean standing = false;
+            double bestNewTop = Double.NEGATIVE_INFINITY;
+            for (Cell c : cs.solidCells) {
+                AABB prevCb = MovingStructureManager.cellWorldBox(
+                        cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY,
+                        c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
+                if (pb.maxX > prevCb.minX + 0.01 && pb.minX < prevCb.maxX - 0.01
+                        && pb.maxZ > prevCb.minZ + 0.01 && pb.minZ < prevCb.maxZ - 0.01
+                        && pb.minY >= prevCb.maxY - 0.35 && pb.minY <= prevCb.maxY + 0.45) {
+                    AABB curCb = MovingStructureManager.cellWorldBox(
+                            cs.curX, cs.curY, cs.curZ, cs.curRotY,
+                            c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
+                    if (curCb.maxY > bestNewTop) {
+                        bestNewTop = curCb.maxY;
+                        standing = true;
+                    }
+                }
+            }
+
+            if (standing) {
+                double carryX = dx, carryZ = dz;
+                if (Math.abs(dRotY) > 1e-4f) {
+                    double rad = Math.toRadians(dRotY);
+                    double cos = Math.cos(rad), sin = Math.sin(rad);
+                    double rx = player.getX() - (cs.prevX + 0.5);
+                    double rz = player.getZ() - (cs.prevZ + 0.5);
+                    carryX += (rx * cos + rz * sin) - rx;
+                    carryZ += (-rx * sin + rz * cos) - rz;
+                    player.setYRot(player.getYRot() + dRotY);
+                }
+                Vec3 vel = player.getDeltaMovement();
+                boolean jumpingUp = vel.y > 0.12;
+                double nextY;
+                if (jumpingUp) {
+                    nextY = Math.max(player.getY(), bestNewTop);
+                } else if (dy > 0) {
+                    nextY = Math.max(player.getY() + dy, bestNewTop);
+                } else {
+                    // При спуске мягко «приклеиваем» ноги к полу лифта — 0 подпрыгиваний и 0 урона от падения!
+                    nextY = bestNewTop;
+                }
+                // НЕ трогаем player.xo/yo/zo — они держат начало тика, чтобы камера интерполировалась 1:1 с лифтом!
+                player.setPos(player.getX() + carryX, nextY, player.getZ() + carryZ);
+                if (!jumpingUp) {
+                    player.setOnGround(true);
+                    player.fallDistance = 0f;
+                    if (vel.y < 0.0) {
+                        player.setDeltaMovement(vel.x, 0.0, vel.z);
+                    }
+                }
+            }
+        }
+        if (toRemove != null) {
+            for (String id : toRemove) {
+                STRUCTURES.remove(id);
+            }
+        }
+    }
+
+    public static void renderWorld(PoseStack pose, Vec3 camPos, float partialTick) {
         if (STRUCTURES.isEmpty()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null) return;
         String curDim = mc.level.dimension().location().toString();
         BlockRenderDispatcher brd = mc.getBlockRenderer();
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
-        long now = System.nanoTime();
 
         for (ClientStruct cs : STRUCTURES.values()) {
             if (!curDim.equalsIgnoreCase(cs.dimension)) continue;
-            float rawT = cs.moving ? Mth.clamp(((now - cs.startNs) * 1e-9f) / cs.durSec, 0f, 1f) : 1f;
-            float t = MovingStructureManager.ease(cs.easing, rawT);
-            double wx = Mth.lerp(t, cs.startX, cs.targetX);
-            double wy = Mth.lerp(t, cs.startY, cs.targetY);
-            double wz = Mth.lerp(t, cs.startZ, cs.targetZ);
-            float rx = Mth.lerp(t, cs.startRotX, cs.targetRotX);
-            float ry = Mth.lerp(t, cs.startRotY, cs.targetRotY);
-            float rz = Mth.lerp(t, cs.startRotZ, cs.targetRotZ);
+            double wx = Mth.lerp(partialTick, cs.prevX, cs.curX);
+            double wy = Mth.lerp(partialTick, cs.prevY, cs.curY);
+            double wz = Mth.lerp(partialTick, cs.prevZ, cs.curZ);
+            float rx = Mth.lerp(partialTick, cs.prevRotX, cs.curRotX);
+            float ry = Mth.lerp(partialTick, cs.prevRotY, cs.curRotY);
+            float rz = Mth.lerp(partialTick, cs.prevRotZ, cs.curRotZ);
 
             pose.pushPose();
             pose.translate(wx - camPos.x + 0.5, wy - camPos.y, wz - camPos.z + 0.5);
@@ -122,7 +353,7 @@ public final class ClientMovingStructures {
                 pose.translate(c.rx, c.ry, c.rz);
                 int lit = LightTexture.FULL_BRIGHT;
                 try {
-                    net.minecraft.core.BlockPos litPos = net.minecraft.core.BlockPos.containing(wx + c.rx + 0.5, wy + c.ry + 0.5, wz + c.rz + 0.5);
+                    BlockPos litPos = BlockPos.containing(wx + c.rx + 0.5, wy + c.ry + 0.5, wz + c.rz + 0.5);
                     lit = net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level, litPos);
                 } catch (Throwable ignored) {
                 }
@@ -135,5 +366,29 @@ public final class ClientMovingStructures {
             pose.popPose();
         }
         buffers.endBatch();
+    }
+
+    private static AABB coarseBox(ClientStruct s, double wx, double wy, double wz, float rotY) {
+        if (Math.abs(rotY) < 0.25f) {
+            return new AABB(wx + s.minX, wy + s.minY, wz + s.minZ,
+                    wx + s.maxX, wy + s.maxY, wz + s.maxZ);
+        }
+        double rad = Math.toRadians(rotY);
+        double cos = Math.cos(rad), sin = Math.sin(rad);
+        double[] xs = {s.minX - 0.5, s.maxX - 0.5};
+        double[] zs = {s.minZ - 0.5, s.maxZ - 0.5};
+        double mnX = Double.POSITIVE_INFINITY, mxX = Double.NEGATIVE_INFINITY;
+        double mnZ = Double.POSITIVE_INFINITY, mxZ = Double.NEGATIVE_INFINITY;
+        for (double lx : xs) {
+            for (double lz : zs) {
+                double tx = wx + 0.5 + lx * cos + lz * sin;
+                double tz = wz + 0.5 - lx * sin + lz * cos;
+                if (tx < mnX) mnX = tx;
+                if (tx > mxX) mxX = tx;
+                if (tz < mnZ) mnZ = tz;
+                if (tz > mxZ) mxZ = tz;
+            }
+        }
+        return new AABB(mnX, wy + s.minY, mnZ, mxX, wy + s.maxY, mxZ);
     }
 }

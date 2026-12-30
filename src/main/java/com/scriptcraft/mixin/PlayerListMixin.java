@@ -54,4 +54,18 @@ public abstract class PlayerListMixin {
     private void scriptcraft$flushJoinMessage(Connection netManager, ServerPlayer player, CallbackInfo ci) {
         JoinQuitMessages.endJoin(player);
     }
+
+    @Inject(
+            method = "broadcast(Lnet/minecraft/world/entity/player/Player;DDDDLnet/minecraft/resources/ResourceKey;Lnet/minecraft/network/protocol/Packet;)V",
+            at = @At("TAIL")
+    )
+    private void scriptcraft$forwardRemoteCameraAudio(
+            @org.jetbrains.annotations.Nullable net.minecraft.world.entity.player.Player except,
+            double x, double y, double z, double radius,
+            net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim,
+            net.minecraft.network.protocol.Packet<?> packet,
+            CallbackInfo ci) {
+        com.scriptcraft.world.RemoteCameraManager.forwardBroadcast(
+                (PlayerList) (Object) this, except, x, y, z, radius, dim, packet);
+    }
 }

@@ -27,6 +27,7 @@ public final class ClientEvents {
     public static final class ModBusEvents {
         @SubscribeEvent
         public static void onClientSetup(FMLClientSetupEvent event) {
+            ClientMovingStructures.init();
             if (ModList.get().isLoaded("playeranimator")) {
                 event.enqueueWork(PlayerAnimBridge::register);
             }
@@ -108,6 +109,7 @@ public final class ClientEvents {
             Minecraft mc = Minecraft.getInstance();
             ClientInput.tickHeld(mc);
             ClientResources.clientTick(mc);
+            ClientMovingStructures.tickClient(mc);
             ClientColoredLights.clientTick(mc);
             ClientAtmosphere.clientTick(mc);
             ClientLookTracker.tick(mc);
@@ -165,7 +167,7 @@ public final class ClientEvents {
     @SubscribeEvent
     public static void onRenderLevelStage(net.minecraftforge.client.event.RenderLevelStageEvent event) {
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
-            ClientMovingStructures.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
+            ClientMovingStructures.renderWorld(event.getPoseStack(), event.getCamera().getPosition(), event.getPartialTick());
             ClientColoredLights.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
             ClientSpotlights.renderWorld(event.getPoseStack(), event.getCamera().getPosition(), event.getPartialTick());
             ClientDecals.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
@@ -327,6 +329,9 @@ public final class ClientEvents {
             }
         }
         // Клавиша не проглатывается: setCanceled на InputEvent.Key роняет игру.
+        if (ClientCameraEffects.shouldBlockScriptKeys()) {
+            return;
+        }
         String name = ClientKeys.name(key);
         if (name == null) {
             return;

@@ -15,8 +15,26 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.5.4",
+  version: "1.5.5",
   releases: {
+    "1.5.5": {
+      "event-look-at": {
+        ru: "Исправлены выражения с целью target (suffix of target, prefix of target, group of target, meta ... of target, health/armor/food/gamemode/ping/tool/world of target, target's ..., attribute \"...\" of target) в событиях on look at и Look-HUD: TargetParser и ExprParser теперь распознают target / target-player / target-entity / looked-player / looked-entity, контекстный LuckPerms PlayerAdapter корректно читает suffix, prefix, meta и группы онлайн-игроков с запасным перебором карт суффиксов/префиксов, а в on look at добавлен расширенный набор плейсхолдеров цели (%target_prefix%, %target_suffix%, %target_group%, %target_groups%, %target_display_name%, %target_gamemode%, %target_ping%, %target_food%, %target_armor%, %target_level%, %target_xp%, %target_tool%, %target_offhand%, %target_helmet%, %target_chestplate%, %target_leggings%, %target_boots%, %target_world%, %target_biome%, %target_sneaking%, %target_sprinting%, %target_flying%).",
+        en: "Fixed target expressions (suffix of target, prefix of target, group of target, meta ... of target, health/armor/food/gamemode/ping/tool/world of target, target's ..., attribute \"...\" of target) in on look at and Look-HUD: TargetParser and ExprParser now resolve target / target-player / target-entity / looked-player / looked-entity, contextual LuckPerms PlayerAdapter accurately reads online suffix, prefix, meta, and groups with map fallbacks, and on look at exposes expanded target placeholders (%target_prefix%, %target_suffix%, %target_group%, %target_groups%, %target_display_name%, %target_gamemode%, %target_ping%, %target_food%, %target_armor%, %target_level%, %target_xp%, %target_tool%, %target_offhand%, %target_helmet%, %target_chestplate%, %target_leggings%, %target_boots%, %target_world%, %target_biome%, %target_sneaking%, %target_sprinting%, %target_flying%)."
+      },
+      "hud-look-inspect": {
+        ru: "Обновлён клиентский Look-HUD: выражения suffix of target, prefix of target, group of target, health of target, target's ..., кастомные bar с attribute \"...\" of target и расширенные плейсхолдеры %target_prefix%, %target_suffix%, %target_group%, %target_ping%, %target_gamemode%, %target_tool% и др. корректно вычисляются в реальном времени без мелькания сырых %...% до первого ответа сервера.",
+        en: "Upgraded client-driven Look-HUD: suffix of target, prefix of target, group of target, health of target, target's ..., custom bar bindings with attribute \"...\" of target, and expanded placeholders %target_prefix%, %target_suffix%, %target_group%, %target_ping%, %target_gamemode%, %target_tool%, etc. now evaluate cleanly in real time without flashing raw %...% tokens before the first server sync."
+      },
+      "eff-moving-structures": {
+        ru: "Полностью переработаны физика, коллизия, скорость и финализация «Плавных движущихся конструкций» (лифты и двери): добавлена по-блочная твёрдая коллизия VoxelShape через Mixin на клиенте и сервере (игроки больше не проваливаются сквозь лифт и не выталкиваются из кабины со стенами и крышей!), плавный клиентский перенос игрока вверх, вниз (без подпрыгивания и урона от падения) и при вращении, исправлены склеенные длительности (2s, 3.5s, 40t) и ~-координаты относительно самой конструкции, добавлены относительное смещение by <dx dy dz>, постоянная скорость speed <бл/с> (или град/с при вращении) и автоматическая бесшовная установка блоков and place в тик прибытия (с сохранением NBT сундуков/табличек/Geo-блоков и нулевым мерцанием).",
+        en: "Overhauled Moving Structures (elevators & doors) collision, riding physics, speed, and block placement: added exact per-cell solid VoxelShape collision via Mixin on both client and server (players no longer clip through floors or get pushed out of enclosed elevator cabins), smooth lockstep client/server player carrying upward, downward (zero bounce or fall damage), and during rotation, fixed glued durations (2s, 3.5s, 40t) and ~ coordinates relative to the structure anchor, and added relative by <dx dy dz>, constant speed <blocks/sec> (or deg/sec for rotation), and instant flicker-free and place auto-solidification on arrival with BlockEntity NBT preservation."
+      },
+      "eff-camera-cutscene": {
+        ru: "Добавлена полноценная поддержка удалённых CCTV-камер в дальних/непрогруженных чанках и опциональная блокировка клавиатуры в play cutscene / move camera: сервер автоматически прогружает и стримит чанки (CCTV_TICKET + ChunkMap/TrackedEntity/PlayerList Mixin), доставляя в реальном времени блоки, всех мобов/игроков/NPC и 3D-звуки (включая кастомные .ogg) в радиусе камеры, с мгновенным возвратом чанков по stop cutscene. Добавлены форма at <лок|X Y Z> [yaw Y] [pitch P], передача переменных-локаций в points {cam}, флаги cctv / load_chunks / no_load_chunks, view_distance <2..8>, infinite, свободное вращение камеры мышкой (free_look) и контроль клавиатуры: free_keys (по умолчанию — клавиатура свободна), lock_keys (блокирует ванильные клавиши, оставляя on key скрипта для переключения камер), lock_all_keys (блокирует всё, кроме ESC) и allow_interact.",
+        en: "Added full remote CCTV camera support in distant/unloaded chunks plus optional keyboard lock/unlock controls for play cutscene and move camera: the server automatically loads and streams chunks around the remote camera (CCTV_TICKET + ChunkMap/TrackedEntity/PlayerList mixins), delivering live blocks, mobs/players/NPCs, and 3D audio (including custom .ogg sounds) from the camera's perspective and cleanly restoring chunks on stop cutscene. Added at <loc|X Y Z> [yaw Y] [pitch P], direct location variables in points {cam}, cctv / load_chunks / no_load_chunks, view_distance <2..8>, infinite, mouse pan/tilt (free_look), and keyboard controls: free_keys (default — keyboard enabled), lock_keys (blocks vanilla keys while keeping script on key active for switching cameras), lock_all_keys (blocks all keys except ESC), and allow_interact."
+      }
+    },
     "1.5.4": {
       "screen-anim-chains": {
         ru: "Добавлены 100% клиентские цепочки UI-анимаций без серверных wait и лишних пакетов для GUI, HUD, 3D-экранов и ванильных оверлеев: anim_after \"<element_id>[:enter|text|exit]\" (запуск элемента после завершения появления, печатания текста или вылета другого элемента), отрицательный anim_delay (нахлёст, например -120 мс), клиентское автоскрытие stay <мс|2.5s> с автоматическим exit_anim и каскад группы stagger <мс>, плюс выбор цепочки и кнопка «▶ Цепь» прямо в Studio GUI/HUD Editor.",
@@ -3836,28 +3854,28 @@ update screen for player:
       "create hud \"<group>\" [for <target>] on_look location <X> <Y> <Z> [radius <r>] [range <R>] [above_target [offset <Y>]]:"
     ],
     desc: {
-      ru: "Клиентский реактивный HUD, который **сам появляется при наведении прицела** на блок, игрока, сущность/моба, NPC или конкретную точку мира (`location X Y Z radius r`) и плавно исчезает (`exit_anim`), когда игрок отводит взгляд — **без `on move`, без серверного цикла и без лагов**!\n• **Как работает гибрид клиент + сервер:** клиент выполняет лёгкий raycast (~10 Гц) и мгновенно (0 мс) показывает карточку с клиентскими плейсхолдерами (`%target%`, `%target_name%`, `%target_id%`, `%target_kind%`, `%target_type%`, `%target_hp%`, `%target_max_hp%`, `%target_distance%`, `%target_x%`, `%target_y%`, `%target_z%`, `%target_block%`, `%parent_block%`, `%target_facing%`, `%target_npc%`). Если в элементах HUD использованы серверные `{переменные}`, кастомные атрибуты или выражения (например `{role::%target%}`, `%prefix%`), сервер автоматически вычисляет их в контексте цели при наведении и обновляет раз в 5 тиков только пока игрок смотрит.\n• **Режим `above_target [offset <Y>]`:** проецирует HUD в 3D прямо над целью (игроком, мобом, NPC, блоком или точкой). Без `above_target` карточка рисуется по обычному `anchor` на экране (например `top` или `center`).\n• **Фильтры и `geo_collider`:** фильтр поддерживает маски (`\"unionmc_scprp:*door*\"`, `\"*button*\"`, имя игрока/NPC, тип моба); при наведении на невидимую ячейку автохитбокса `scriptcraft:geo_collider` автоматически определяется исходный блок `ParentBlock` (`%parent_block%`).\n• **Управление и Studio:** удаляется обычным `remove hud \"<group>\"` или `clear hud`; при `/sc reload` и входе игрока автоматически пересинхронизируется. В **Studio HUD Editor** есть блок настройки `Взгл:` и кнопка **`+Карт`** для создания готовой инфокарточки с цепочкой анимаций.",
-      en: "A client-driven reactive HUD that **automatically appears when aiming at** a block, player, entity/mob, NPC, or exact world point (`location X Y Z radius r`) and smoothly fades out (`exit_anim`) when looking away — **no `on move`, no server polling loop, and zero lag**.\n• **Hybrid client + server architecture:** the client runs a lightweight ~10 Hz raycast and displays the card in 0ms using instant client placeholders (`%target%`, `%target_name%`, `%target_id%`, `%target_kind%`, `%target_type%`, `%target_hp%`, `%target_max_hp%`, `%target_distance%`, `%target_x%`, `%target_y%`, `%target_z%`, `%target_block%`, `%parent_block%`, `%target_facing%`, `%target_npc%`). Whenever the HUD also references server `{variables}`, custom attributes, or expressions (e.g. `{role::%target%}`, `%prefix%`), the server evaluates them in target context on aim change and live-refreshes every 5 ticks only while looking.\n• **`above_target [offset <Y>]` mode:** projects the HUD in 3D right above the targeted block, player, mob, NPC, or hotspot. Omit `above_target` to render at any normal screen `anchor` (`top`, `center`, etc.).\n• **Wildcard filters & `geo_collider`:** filters support wildcards (`\"myrpg:*door*\"`, `\"*button*\"`, player/NPC IDs, entity types); aiming at an auto-hitbox `scriptcraft:geo_collider` cell automatically resolves its source `ParentBlock` (`%parent_block%`).\n• **Lifecycle & Studio:** removed with standard `remove hud \"<group>\"` or `clear hud`; automatically resyncs on join and `/sc reload`. In **Studio HUD Editor**, configure `Look:` directly or click **`+Card`** to insert a ready-made inspect card with chained animations."
+      ru: "Клиентский реактивный HUD, который **сам появляется при наведении прицела** на блок, игрока, сущность/моба, NPC или конкретную точку мира (`location X Y Z radius r`) и плавно исчезает (`exit_anim`), когда игрок отводит взгляд — **без `on move`, без серверного цикла и без лагов**!\n• **Как работает гибрид клиент + сервер:** клиент выполняет лёгкий raycast (~10 Гц) и мгновенно (0 мс) показывает карточку с клиентскими плейсхолдерами (`%target%`, `%target_name%`, `%target_id%`, `%target_kind%`, `%target_type%`, `%target_hp%`, `%target_max_hp%`, `%target_distance%`, `%target_x%`, `%target_y%`, `%target_z%`, `%target_block%`, `%parent_block%`, `%target_facing%`, `%target_npc%`). Если в элементах HUD использованы серверные `{переменные}`, кастомные атрибуты или выражения цели (**улучшено в v1.5.5** — работают `prefix of target`, `suffix of target`, `group of target`, `meta \"key\" of target`, `health of target`, `target's ...`, `attribute \"...\" of target`, а также готовые `%target_prefix%`, `%target_suffix%`, `%target_group%`, `%target_display_name%`, `%target_gamemode%`, `%target_ping%`, `%target_level%`, `%target_tool%`, `%target_armor%`, `%target_food%` и др.), сервер автоматически вычисляет их в контексте цели при наведении и обновляет раз в 5 тиков только пока игрок смотрит (без мелькания сырых `%...%` до первого ответа сервера!).\n• **Режим `above_target [offset <Y>]`:** проецирует HUD в 3D прямо над целью (игроком, мобом, NPC, блоком или точкой). Без `above_target` карточка рисуется по обычному `anchor` на экране (например `top` или `center`).\n• **Фильтры и `geo_collider`:** фильтр поддерживает маски (`\"unionmc_scprp:*door*\"`, `\"*button*\"`, имя игрока/NPC, тип моба); при наведении на невидимую ячейку автохитбокса `scriptcraft:geo_collider` автоматически определяется исходный блок `ParentBlock` (`%parent_block%`).\n• **Управление и Studio:** удаляется обычным `remove hud \"<group>\"` или `clear hud`; при `/sc reload` и входе игрока автоматически пересинхронизируется. В **Studio HUD Editor** есть блок настройки `Взгл:` и кнопка **`+Карт`** для создания готовой инфокарточки с цепочкой анимаций.",
+      en: "A client-driven reactive HUD that **automatically appears when aiming at** a block, player, entity/mob, NPC, or exact world point (`location X Y Z radius r`) and smoothly fades out (`exit_anim`) when looking away — **no `on move`, no server polling loop, and zero lag**.\n• **Hybrid client + server architecture:** the client runs a lightweight ~10 Hz raycast and displays the card in 0ms using instant client placeholders (`%target%`, `%target_name%`, `%target_id%`, `%target_kind%`, `%target_type%`, `%target_hp%`, `%target_max_hp%`, `%target_distance%`, `%target_x%`, `%target_y%`, `%target_z%`, `%target_block%`, `%parent_block%`, `%target_facing%`, `%target_npc%`). Whenever the HUD also uses server `{variables}`, custom attributes, or target expressions (**upgraded in v1.5.5** — supports `prefix of target`, `suffix of target`, `group of target`, `meta \"key\" of target`, `health of target`, `target's ...`, `attribute \"...\" of target`, plus ready placeholders `%target_prefix%`, `%target_suffix%`, `%target_group%`, `%target_display_name%`, `%target_gamemode%`, `%target_ping%`, `%target_level%`, `%target_tool%`, `%target_armor%`, `%target_food%`, etc.), the server evaluates them in target context on aim change and live-refreshes every 5 ticks only while looking (with zero raw `%...%` flash before the first server sync).\n• **`above_target [offset <Y>]` mode:** projects the HUD in 3D right above the targeted block, player, mob, NPC, or hotspot. Omit `above_target` to render at any normal screen `anchor` (`top`, `center`, etc.).\n• **Wildcard filters & `geo_collider`:** filters support wildcards (`\"myrpg:*door*\"`, `\"*button*\"`, player/NPC IDs, entity types); aiming at an auto-hitbox `scriptcraft:geo_collider` cell automatically resolves its source `ParentBlock` (`%parent_block%`).\n• **Lifecycle & Studio:** removed with standard `remove hud \"<group>\"` or `clear hud`; automatically resyncs on join and `/sc reload`. In **Studio HUD Editor**, configure `Look:` directly or click **`+Card`** to insert a ready-made inspect card with chained animations."
     },
     example: {
-      ru: `# 1. Плавающая 3D-инфокарточка над любым игроком с серверной переменной {role::...} и цепочкой анимаций
+      ru: `# 1. Плавающая 3D-инфокарточка над любым игроком с префиксом, суффиксом, серверной переменной и цепочкой анимаций (v1.5.5)
 on join or load:
 	create hud "player_inspect" for player on_look player range 10 above_target offset 0.8 enter_anim slide_fade_up exit_anim fade_out:
-		box at 0 0 size 156x46 anchor center color #E60B1120 gradient #E6152238 border #FF38BDF8 radius 6 shadow blur layer 0 id card_bg design nanovg enter_anim elastic_pop
-		text "&b&l%target_name%" at 0 -12 anchor center shadow layer 1 id card_title design nanovg text_anim typewriter text_speed 1.6 anim_after "card_bg" anim_delay -90
-		text "&7Роль: &e%{role::%target%}%  &8|  &a%target_hp%&7/%target_max_hp% HP" at 0 7 anchor center shadow layer 1 id card_sub design nanovg enter_anim slide_fade_up anim_after "card_title:text" anim_delay -50
+		box at 0 0 size 178x48 anchor center color #E60B1120 gradient #E6152238 border #FF38BDF8 radius 6 shadow blur layer 0 id card_bg design nanovg enter_anim elastic_pop
+		text "&f%prefix of target%&b&l%target_name%&f%suffix of target%" at 0 -12 anchor center shadow layer 1 id card_title design nanovg text_anim typewriter text_speed 1.6 anim_after "card_bg" anim_delay -90
+		text "&7Роль: &e%{role::%target%}%  &8|  &a%target_hp%&7/%target_max_hp% HP  &8|  &7%target_ping%ms" at 0 7 anchor center shadow layer 1 id card_sub design nanovg enter_anim slide_fade_up anim_after "card_title:text" anim_delay -50
 
 # 2. Подсказка на экране при взгляде на кастомные кнопки/двери (учитывает geo_collider ParentBlock!)
 on join or load:
 	create hud "btn_hint" for player on_look block "*button*" range 4 enter_anim pop exit_anim fade_out:
 		box at 0 32 size 140x22 anchor center color #D9111827 border #FFFACC15 radius 5 design nanovg
 		text "&e[ПКМ] &fНажать (%target_distance%м)" at 0 32 anchor center shadow layer 1 design nanovg`,
-      en: `# 1. Floating 3D inspect card above any player with live server variable {role::...} and chained animations
+      en: `# 1. Floating 3D inspect card above any player with prefix, suffix, live variable, and chained animations (v1.5.5)
 on join or load:
 	create hud "player_inspect" for player on_look player range 10 above_target offset 0.8 enter_anim slide_fade_up exit_anim fade_out:
-		box at 0 0 size 156x46 anchor center color #E60B1120 gradient #E6152238 border #FF38BDF8 radius 6 shadow blur layer 0 id card_bg design nanovg enter_anim elastic_pop
-		text "&b&l%target_name%" at 0 -12 anchor center shadow layer 1 id card_title design nanovg text_anim typewriter text_speed 1.6 anim_after "card_bg" anim_delay -90
-		text "&7Role: &e%{role::%target%}%  &8|  &a%target_hp%&7/%target_max_hp% HP" at 0 7 anchor center shadow layer 1 id card_sub design nanovg enter_anim slide_fade_up anim_after "card_title:text" anim_delay -50
+		box at 0 0 size 178x48 anchor center color #E60B1120 gradient #E6152238 border #FF38BDF8 radius 6 shadow blur layer 0 id card_bg design nanovg enter_anim elastic_pop
+		text "&f%prefix of target%&b&l%target_name%&f%suffix of target%" at 0 -12 anchor center shadow layer 1 id card_title design nanovg text_anim typewriter text_speed 1.6 anim_after "card_bg" anim_delay -90
+		text "&7Role: &e%{role::%target%}%  &8|  &a%target_hp%&7/%target_max_hp% HP  &8|  &7%target_ping%ms" at 0 7 anchor center shadow layer 1 id card_sub design nanovg enter_anim slide_fade_up anim_after "card_title:text" anim_delay -50
 
 # 2. Screen prompt when looking at custom buttons (resolves geo_collider ParentBlock automatically)
 on join or load:
@@ -4658,13 +4676,13 @@ on jump:
       "looked block|parent_block|entity|player|npc|location|distance|type|name|kind|id|facing|hp|max_hp [of <player>]"
     ],
     desc: {
-      ru: "Умные события наведения прицела для **блоков** (включая ячейки автохитбокса `geo_collider`), **игроков**, **сущностей/мобов**, **NPC** и **конкретных точек мира** (`location X Y Z radius r`).\n• **Нулевая нагрузка на сервер:** клиент сам делает лёгкий ~10 Гц raycast (только если на сервере есть хотя бы один обработчик `on look at/away` или `Look-HUD`) и отправляет крошечный пакет **ТОЛЬКО в момент смены цели** с антидребезгом 60 мс (0 пакетов, пока игрок смотрит на один объект).\n• **Данные в событии `on look at`:** доступны объекты `event-block`, `event-entity`, `event-location` и плейсхолдеры `%target%`, `%target_name%`, `%target_id%`, `%target_kind%` (`block`/`player`/`entity`/`npc`/`location`), `%target_type%`, `%target_uuid%`, `%target_npc%`, `%target_hp%`, `%target_max_hp%`, `%target_block%`, `%parent_block%`, `%facing%`, `%location%`, `%x%`, `%y%`, `%z%`, `%distance%`.\n• **Данные в `on look away`:** дополнительно доступны `%old_target%`, `%old_target_name%`, `%old_target_kind%`, `%old_target_id%`, `%old_target_block%`, `%old_parent_block%`, `%old_target_distance%`.\n• **Условия и выражения в любом месте скрипта:** `<player> is [not] looking at ...` и `looked <block|parent_block|entity|player|npc|location|distance|type|name|kind|id|facing|hp|max_hp> [of <player>]` читают актуальную валидированную цель игрока без повторного рейкаста.",
-      en: "Smart crosshair aim events for **blocks** (including `geo_collider` auto-hitbox cells), **players**, **entities/mobs**, **NPCs**, and **exact world hotspots** (`location X Y Z radius r`).\n• **Zero server overhead:** the client runs a lightweight ~10 Hz raycast (only when at least one `on look at/away` handler or Look-HUD exists) and sends a tiny packet **ONLY when the targeted object changes** with 60ms debounce (0 packets while looking at the same target).\n• **Data inside `on look at`:** provides `event-block`, `event-entity`, `event-location`, plus placeholders `%target%`, `%target_name%`, `%target_id%`, `%target_kind%` (`block`/`player`/`entity`/`npc`/`location`), `%target_type%`, `%target_uuid%`, `%target_npc%`, `%target_hp%`, `%target_max_hp%`, `%target_block%`, `%parent_block%`, `%facing%`, `%location%`, `%x%`, `%y%`, `%z%`, `%distance%`.\n• **Data inside `on look away`:** also provides `%old_target%`, `%old_target_name%`, `%old_target_kind%`, `%old_target_id%`, `%old_target_block%`, `%old_parent_block%`, `%old_target_distance%`.\n• **Conditions & expressions anywhere:** `<player> is [not] looking at ...` and `looked <block|parent_block|entity|player|npc|location|distance|type|name|kind|id|facing|hp|max_hp> [of <player>]` read the player's latest validated target without redundant raycasts."
+      ru: "Умные события наведения прицела для **блоков** (включая ячейки автохитбокса `geo_collider`), **игроков**, **сущностей/мобов**, **NPC** и **конкретных точек мира** (`location X Y Z radius r`).\n• **Нулевая нагрузка на сервер:** клиент сам делает лёгкий ~10 Гц raycast (только если на сервере есть хотя бы один обработчик `on look at/away` или `Look-HUD`) и отправляет крошечный пакет **ТОЛЬКО в момент смены цели** с антидребезгом 60 мс (0 пакетов, пока игрок смотрит на один объект).\n• **Данные в событии `on look at` (расширено в v1.5.5):** доступны объекты `event-block`, `event-entity`, `event-location`, цель **`target`** во ВСЕХ выражениях (`prefix of target`, `suffix of target`, `group of target`, `meta \"key\" of target`, `health of target`, `target's health`, `target's gamemode`, `attribute \"...\" of target` и др., а также синонимы `target-player`, `target-entity`, `looked-player`, `looked-entity`) и полный набор плейсхолдеров: `%target%`, `%target_name%`, `%target_id%`, `%target_kind%` (`block`/`player`/`entity`/`npc`/`location`), `%target_type%`, `%target_uuid%`, `%target_npc%`, `%target_hp%`, `%target_max_hp%`, `%target_prefix%`, `%target_suffix%`, `%target_group%`, `%target_groups%`, `%target_display_name%`, `%target_gamemode%`, `%target_ping%`, `%target_food%`, `%target_armor%`, `%target_level%`, `%target_xp%`, `%target_tool%`, `%target_offhand%`, `%target_helmet%`, `%target_chestplate%`, `%target_leggings%`, `%target_boots%`, `%target_world%`, `%target_biome%`, `%target_sneaking%`, `%target_sprinting%`, `%target_flying%`, `%target_block%`, `%parent_block%`, `%facing%`, `%location%`, `%x%`, `%y%`, `%z%`, `%distance%`.\n• **Данные в `on look away`:** дополнительно доступны `%old_target%`, `%old_target_name%`, `%old_target_kind%`, `%old_target_id%`, `%old_target_block%`, `%old_parent_block%`, `%old_target_distance%`.\n• **Условия и выражения в любом месте скрипта:** `<player> is [not] looking at ...` и `looked <block|parent_block|entity|player|npc|location|distance|type|name|kind|id|facing|hp|max_hp> [of <player>]` читают актуальную валидированную цель игрока без повторного рейкаста.",
+      en: "Smart crosshair aim events for **blocks** (including `geo_collider` auto-hitbox cells), **players**, **entities/mobs**, **NPCs**, and **exact world hotspots** (`location X Y Z radius r`).\n• **Zero server overhead:** the client runs a lightweight ~10 Hz raycast (only when at least one `on look at/away` handler or Look-HUD exists) and sends a tiny packet **ONLY when the targeted object changes** with 60ms debounce (0 packets while looking at the same target).\n• **Data inside `on look at` (expanded in v1.5.5):** provides `event-block`, `event-entity`, `event-location`, the **`target`** selector across ALL expressions (`prefix of target`, `suffix of target`, `group of target`, `meta \"key\" of target`, `health of target`, `target's health`, `target's gamemode`, `attribute \"...\" of target`, plus aliases `target-player`, `target-entity`, `looked-player`, `looked-entity`), and rich placeholders: `%target%`, `%target_name%`, `%target_id%`, `%target_kind%` (`block`/`player`/`entity`/`npc`/`location`), `%target_type%`, `%target_uuid%`, `%target_npc%`, `%target_hp%`, `%target_max_hp%`, `%target_prefix%`, `%target_suffix%`, `%target_group%`, `%target_groups%`, `%target_display_name%`, `%target_gamemode%`, `%target_ping%`, `%target_food%`, `%target_armor%`, `%target_level%`, `%target_xp%`, `%target_tool%`, `%target_offhand%`, `%target_helmet%`, `%target_chestplate%`, `%target_leggings%`, `%target_boots%`, `%target_world%`, `%target_biome%`, `%target_sneaking%`, `%target_sprinting%`, `%target_flying%`, `%target_block%`, `%parent_block%`, `%facing%`, `%location%`, `%x%`, `%y%`, `%z%`, `%distance%`.\n• **Data inside `on look away`:** also provides `%old_target%`, `%old_target_name%`, `%old_target_kind%`, `%old_target_id%`, `%old_target_block%`, `%old_parent_block%`, `%old_target_distance%`.\n• **Conditions & expressions anywhere:** `<player> is [not] looking at ...` and `looked <block|parent_block|entity|player|npc|location|distance|type|name|kind|id|facing|hp|max_hp> [of <player>]` read the player's latest validated target without redundant raycasts."
     },
     example: {
-      ru: `# Реакция на взгляд на другого игрока (переменные работают прямо внутри события!)
+      ru: `# Реакция на взгляд на другого игрока: префикс, суффикс, группа, переменные и выражения of target (v1.5.5)
 on look at player range 8:
-	send action bar "&b%target_name% &8| &e%{role::%target%}% &8| &a%target_hp% HP &7(%distance%м)" to player
+	send action bar "&f%prefix of target%&b%target_name%&f%suffix of target% &8| &e%group of target% &8| &a%health of target% HP &7(%distance%м)" to player
 
 # Реакция на взгляд на кастомную дверь (или её geo_collider!) и отведение взгляда
 on look at block "*scp_door*" range 5:
@@ -4682,9 +4700,9 @@ command /whatilook:
 		reply "&eВы смотрите на NPC: &f%looked npc of player% &7(%looked distance of player%м)"
 	else:
 		reply "&7Цель (%looked kind of player%): &f%looked name of player% &8[%looked id of player%]"`,
-      en: `# React when looking at another player (server variables work seamlessly!)
+      en: `# React when looking at another player: prefix, suffix, group, variables, and target expressions (v1.5.5)
 on look at player range 8:
-	send action bar "&b%target_name% &8| &e%{role::%target%}% &8| &a%target_hp% HP &7(%distance%m)" to player
+	send action bar "&f%prefix of target%&b%target_name%&f%suffix of target% &8| &e%group of target% &8| &a%health of target% HP &7(%distance%m)" to player
 
 # React when looking at a custom door (including its geo_collider cells) and looking away
 on look at block "*scp_door*" range 5:
@@ -6022,20 +6040,62 @@ command /equip_pauldron:
   },
   {
     id: "eff-camera-cutscene", category: "effects",
-    name: { ru: "Катсцены и плавный пролёт камеры по точкам (play cutscene)", en: "Smooth Spline Camera Cutscenes (play cutscene)" },
+    name: { ru: "Катсцены, пролёт камеры и удалённые CCTV-камеры (play cutscene)", en: "Smooth Spline Cutscenes & Remote CCTV Cameras (play cutscene)" },
     syntax: [
-      "play cutscene for <player> points \"<X1 Y1 Z1; X2 Y2 Z2; X3 Y3 Z3...>\" for <N> seconds|ticks [looking at <target | npc \"id\" | X Y Z>] [lock|unlock] [lock_look|free_look] [hide_hand|show_hand]",
-      "move camera of <player> from \"<X1 Y1 Z1 [yaw pitch]>\" to \"<X2 Y2 Z2 [yaw pitch]>\" in <N> seconds|ticks [looking at <target>] [lock|unlock] [lock_look|free_look] [hide_hand|show_hand]",
-      "stop cutscene [for <player>]"
+      "play cutscene for <player> at <loc | X Y Z> [yaw <Y>] [pitch <P>] [for <N>s | infinite] [cctv|load_chunks|no_load_chunks] [view_distance <2..8>] [looking at <target | npc \"id\" | X Y Z>] [lock_keys [strict]|lock_all_keys|free_keys] [lock|unlock] [lock_look|free_look] [allow_interact] [hide_hand|show_hand]",
+      "play cutscene for <player> points \"<X1 Y1 Z1; X2 Y2 Z2...>\" | <{loc}> [for <N> seconds|ticks | infinite] [cctv] [view_distance <2..8>] [looking at ...] [lock_keys|lock_all_keys|free_keys] [lock|unlock] [lock_look|free_look] [hide_hand|show_hand]",
+      "move camera of <player> from <loc1> to <loc2> in <N> seconds|ticks [cctv] [view_distance <2..8>] [looking at <target>] [lock_keys|lock_all_keys|free_keys] [lock|unlock] [lock_look|free_look] [hide_hand|show_hand]",
+      "stop cutscene [of|for <player>]"
     ],
     desc: {
-      ru: "Кинематографичный пролёт камеры с по-кадровой интерполяцией по гладкому сплайну **Catmull-Rom** (240+ FPS без ступенек тиков!):\n• Поддерживаются как абсолютные координаты, так и относительные от игрока через `~` (`\"~0 ~2.2 ~5.5; ~5 ~3.5 ~1; ~0 ~2 ~-5\"`), а также явные углы `X Y Z yaw pitch` в каждой точке.\n• Опция `looking at <игрок | npc \"id\" | X Y Z>` плавно удерживает фокус камеры на персонаже, боссе или точке интереса. Во время пролёта модель самого игрока остаётся видимой со стороны (с 3D-бронёй и эмоциями)!\n• **Полный контроль над персонажем и рукой (всё опционально!)**:\n  – По умолчанию во время катсцены **заблокирована ходьба** (`lock`), **заблокирован поворот головы/тела мышкой** (`lock_look`) и **скрыта правая рука от 1-го лица** (`hide_hand`).\n  – Любое ограничение можно гибко переключить прямо в команде: `unlock` (или `free_move`) — разрешить ходьбу; `free_look` (или `lock_look false`) — разрешить вращать головой мышкой; `show_hand` (или `hand true` / `hide_hand false`) — оставить руку справа видимой; `free` — разблокировать и движение, и мышку.",
-      en: "Cinematic per-frame **Catmull-Rom spline** camera flight (butter-smooth at 240+ FPS):\n• Supports absolute coordinates, player-relative `~` offsets (`\"~0 ~2.2 ~5.5; ~5 ~3.5 ~1\"`), or explicit `X Y Z yaw pitch` per waypoint.\n• `looking at <entity | npc \"id\" | X Y Z>` smoothly tracks a target throughout the flight while keeping the local player's 3D body, armor, and emotes visible.\n• **Optional Movement, Head-Turn & First-Person Hand Controls**:\n  – By default, cutscenes lock WASD movement (`lock`), lock mouse head/body rotation (`lock_look`), and hide the right-hand first-person arm (`hide_hand`).\n  – Every flag is optional: use `unlock` (`free_move`) to allow walking, `free_look` (`lock_look false`) to allow mouse head turning, `show_hand` (`hand true` / `hide_hand false`) to keep the first-person arm visible, or `free` to unlock both movement and look."
+      ru: "Кинематографичный пролёт камеры по гладкому сплайну **Catmull-Rom** (240+ FPS) и полноценные **удалённые CCTV-камеры** в любых, даже непрогруженных чанках (**обновлено в v1.5.5**):\n• **Удалённые CCTV-камеры с прогрузкой чанков, мобов и 3D-звуков (v1.5.5):** если камера находится дальше 20 блоков от игрока (или явно указан флаг `cctv` / `load_chunks`), сервер автоматически вешает тикет прогрузки чанков вокруг камеры (радиус `view_distance <2..8>`, по умолчанию `5`), удерживает чанк реального тела игрока и переводит стриминг чанков, обновлений блоков, трекинга всех мобов/игроков/NPC и всех 3D-звуков (двери, шаги, мобы, кастомные `.ogg`) прямо на точку камеры! Отключить прогрузку чанков можно флагом `no_load_chunks`. По `stop cutscene` (или выходу игрока) чанки мгновенно возвращаются к телу игрока.\n• **Статичная камера `at <лок|X Y Z>` и переменные-локации:** `play cutscene for player at {cam1} cctv` автоматически сохраняет направление взгляда (`yaw`/`pitch`) из `{cam1}` и работает бессрочно (`infinite`) до `stop cutscene`, если не указан `for <время>`. В `points` также можно передавать переменную-локацию напрямую (`points {cam1}`).\n• **Опциональная блокировка клавиатуры (v1.5.5):**\n  – `free_keys` (`unlock_keys` / `allow_keys`, по умолчанию) — клавиатура работает как обычно (WASD-ходьба по-прежнему управляется отдельным `lock`/`unlock`).\n  – `lock_keys` (`lock_keyboard`) — блокирует все ванильные игровые клавиши (E/Q/F/1-9/T/TAB/F5 и др.), но **оставляет `on key` скрипта рабочим** — идеально для переключения CCTV-камер по горячим клавишам!\n  – `lock_all_keys` (`lock_keys strict` / `block_keys`) — блокирует и ванильные клавиши, и `on key` скрипта (кроме ESC, чтобы исключить софтлок).\n• **Движение, обзор, клики и рука:** по умолчанию `lock` (тело не двигается), `lock_look` (поворот зафиксирован), `hide_hand` (рука скрыта) и ЛКМ/ПКМ заблокированы (во избежание взаимодействия из удалённой камеры). Опционально: `unlock` (`free_move`), `free_look` (позволяет плавно поворачивать CCTV-камеру мышкой!), `show_hand`, `allow_interact`, `free`.",
+      en: "Cinematic per-frame **Catmull-Rom spline** camera flight (240+ FPS) and full **remote CCTV security cameras** in distant or unloaded chunks (**upgraded in v1.5.5**):\n• **Remote CCTV Chunk, Entity & 3D Audio Streaming (v1.5.5):** whenever the camera is more than 20 blocks from the player (or `cctv` / `load_chunks` is set), the server automatically keeps chunks loaded around the camera (`view_distance <2..8>`, default `5`), anchors the player's real body chunk, and streams live chunks, block updates, all mobs/players/NPCs, and 3D positional audio (doors, footsteps, mobs, and custom `.ogg` sounds) directly from the camera's perspective! Use `no_load_chunks` to opt out. `stop cutscene` (or logout) immediately restores chunks back to the player.\n• **Static `at <loc|X Y Z>` Cameras & Location Variables:** `play cutscene for player at {cam1} cctv` preserves the saved `yaw`/`pitch` of `{cam1}` and stays active indefinitely (`infinite`) until `stop cutscene` unless `for <duration>` is specified. `points {cam1}` also accepts saved location variables directly.\n• **Optional Keyboard Lock/Unlock Controls (v1.5.5):**\n  – `free_keys` (`unlock_keys` / `allow_keys`, default) — keyboard remains enabled (WASD walking is still governed by `lock`/`unlock`).\n  – `lock_keys` (`lock_keyboard`) — blocks all vanilla gameplay keys (E/Q/F/1-9/T/TAB/F5, etc.) while **keeping script `on key` triggers active** — ideal for cycling CCTV feeds with hotkeys!\n  – `lock_all_keys` (`lock_keys strict` / `block_keys`) — blocks both vanilla keys and script `on key` triggers (ESC always remains available).\n• **Movement, Look, Interaction & Hand Controls:** defaults to `lock`, `lock_look`, `hide_hand`, and blocked LMB/RMB interaction (preventing invalid-entity kicks from remote cameras). Optional flags: `unlock` (`free_move`), `free_look` (smooth mouse pan/tilt on CCTV cameras), `show_hand`, `allow_interact`, `free`."
     },
-    example: `command /intro:
+    example: {
+      ru: `# 1. Удалённая CCTV-камера в дальних чанках (видны мобы/игроки, слышны звуки, поворот мышкой, выход по X)
+command /setcam <text>:
+	set {cctv::%arg-1%} to eye location of player
+	reply "&aКамера &e%arg-1% &aсохранена!"
+
+command /cctv <text>:
+	if {cctv::%arg-1%} is not set:
+		reply "&cКамера не найдена!"
+		stop
+	set {-in_cctv::%player%} to true
+	play cutscene for player at {cctv::%arg-1%} cctv view_distance 5 lock_keys free_look
+
+on key X:
+	if {-in_cctv::%player%} is true:
+		delete {-in_cctv::%player%}
+		stop cutscene of player
+
+# 2. Кинематографический пролёт камеры с полной блокировкой клавиатуры
+command /intro:
 	fade screen of player to #000000 in 5 stay 4 out 10 ticks
-	play cutscene for player points "~0 ~2.2 ~5.5; ~5.2 ~3.6 ~1.5; ~1.5 ~4.0 ~-5.2; ~-5.0 ~2.8 ~-1.0" for 6 seconds looking at player`,
-    since: "0.9.10", related: ["eff-camera", "eff-npc", "eff-geo-entity"]
+	play cutscene for player points "~0 ~2.2 ~5.5; ~5.2 ~3.6 ~1.5; ~1.5 ~4.0 ~-5.2; ~-5.0 ~2.8 ~-1.0" for 6 seconds looking at player lock_all_keys`,
+      en: `# 1. Remote CCTV camera in distant chunks (live chunks, mobs, players & 3D sound, mouse pan/tilt, press X to exit)
+command /setcam <text>:
+	set {cctv::%arg-1%} to eye location of player
+	reply "&aCamera &e%arg-1% &asaved!"
+
+command /cctv <text>:
+	if {cctv::%arg-1%} is not set:
+		reply "&cCamera not found!"
+		stop
+	set {-in_cctv::%player%} to true
+	play cutscene for player at {cctv::%arg-1%} cctv view_distance 5 lock_keys free_look
+
+on key X:
+	if {-in_cctv::%player%} is true:
+		delete {-in_cctv::%player%}
+		stop cutscene of player
+
+# 2. Cinematic spline flyover with full keyboard lock
+command /intro:
+	fade screen of player to #000000 in 5 stay 4 out 10 ticks
+	play cutscene for player points "~0 ~2.2 ~5.5; ~5.2 ~3.6 ~1.5; ~1.5 ~4.0 ~-5.2; ~-5.0 ~2.8 ~-1.0" for 6 seconds looking at player lock_all_keys`
+    },
+    since: "0.9.10", related: ["eff-camera", "eff-npc", "eff-geo-entity", "event-key"]
   },
   {
     id: "res-auto-ogg-studio", category: "config",
@@ -9487,33 +9547,32 @@ on join:
     name: { ru: "Плавные движущиеся конструкции (двери / лифты)", en: "Smooth Moving Structures (Doors / Elevators)" },
     syntax: [
       "create structure \"<id>\" from <pos1> to <pos2> [anchor <pos>]",
-      "move structure \"<id>\" to <pos> [over <duration>] [easing linear|smooth|ease_in|ease_out|ease_in_out]",
-      "rotate structure \"<id>\" by <degrees> [around x|y|z] [over <duration>] [easing ...]",
+      "move structure \"<id>\" to <pos | ~dx ~dy ~dz> [over <duration> | speed <blocks_per_sec>] [easing linear|smooth|ease_in|ease_out|ease_in_out] [and place]",
+      "move structure \"<id>\" by <dx> <dy> <dz> [over <duration> | speed <blocks_per_sec>] [easing ...] [and place]",
+      "rotate structure \"<id>\" by <degrees> [around x|y|z] [over <duration> | speed <deg_per_sec>] [easing ...] [and place]",
       "stop structure \"<id>\"",
       "place structure \"<id>\"  |  remove structure \"<id>\" [place]",
       "if structure \"<id>\" is [not] moving  |  if structure \"<id>\" exists | does not exist"
     ],
     desc: {
-      ru: "Захватывает область блоков в виртуальную 3D-конструкцию (**v1.4.4**, расширено в **v1.4.5**) и плавно перемещает/вращает её на клиенте с интерполяцией — без мерцания и с реальным блочным/небесным освещением каждой ячейки! В **v1.4.5** добавлен точный **повёрнутый хитбокс коллизии** при `rotate structure` (двери и ворота не пропускают сквозь повёрнутые створки!), эффект **`stop structure \"<id>\"`** для экстренной остановки, а также условия **`structure \"<id>\" is [not] moving`** и **`structure \"<id>\" exists`**.",
-      en: "Captures a block region into a virtual 3D structure (**v1.4.4**, upgraded in **v1.4.5**) and smoothly moves/rotates it with frame-interpolated client rendering — zero flicker and per-cell real block/sky lighting! **v1.4.5** adds rotated bounding-box collision for `rotate structure` (rotating doors & gates stay solid!), **`stop structure \"<id>\"`** to pause motion in place, and the **`structure \"<id>\" is [not] moving`** / **`structure \"<id>\" exists`** conditions."
+      ru: "Захватывает область блоков (включая NBT сундуков, табличек и Geo-блоков!) в виртуальную 3D-конструкцию (**v1.4.4**, капитально переработано в **v1.5.5**) и плавно перемещает/вращает её без мерцания и с реальным освещением каждой ячейки:\n• **Настоящая по-блочная твёрдая коллизия и плавный лифт (v1.5.5):** через `EntityMovingStructureMixin` каждый твёрдый блок конструкции получает свой точный `VoxelShape` на клиенте и на сервере — игроки больше не проваливаются сквозь лифт и свободно стоят **внутри закрытой кабины со стенами и крышей**. При движении вверх, вниз (с приклейкой к полу без подпрыгивания и урона от падения!), вбок и при повороте игрок плавно едет в синхронном шаге с рендером, без рывков и без анти-флай киков сервера.\n• **Точная скорость и относительные координаты (v1.5.5):** исправлены склеенные длительности (`2s`, `3.5s`, `40t`, `500ms`) и `~`-координаты в `move structure ... to ~0 ~12 ~0` (теперь отсчитываются от текущей позиции конструкции!). Добавлены относительное смещение **`by <dx> <dy> <dz>`** и постоянная скорость **`speed <блоков/сек>`** (или `град/сек` для `rotate structure`).\n• **Мгновенная бесшовная установка блоков `and place` (v1.5.5):** добавьте `and place` (или `place`) в конец `move structure` / `rotate structure` — конструкция сама мгновенно вернёт реальные блоки (вместе с NBT) в тик прибытия, а клиент плавно уберёт виртуальный рендер сразу после материализации чанка без задержки и без мерцания! Также доступны `stop structure \"<id>\"`, `structure \"<id>\" is [not] moving` и `structure \"<id>\" exists`.",
+      en: "Captures a block region (including BlockEntity NBT for chests, signs, and Geo blocks) into a virtual 3D structure (**v1.4.4**, overhauled in **v1.5.5**) and smoothly moves/rotates it with zero flicker and real per-cell block/sky lighting:\n• **True Per-Cell Solid Collision & Smooth Elevator Riding (v1.5.5):** `EntityMovingStructureMixin` injects each solid block's exact `VoxelShape` on both client and server — players no longer clip through moving platforms and can ride safely **inside enclosed cabins with walls and roofs**. Client and server carry players smoothly upward, downward (glued to descending floors with zero bounce or fall damage), sideways, and around rotation in lockstep with rendering and anti-fly grace.\n• **Accurate Speed & Relative Movement (v1.5.5):** fixed glued durations (`2s`, `3.5s`, `40t`, `500ms`) and `~` offsets in `move structure ... to ~0 ~12 ~0` (now relative to the structure's current position!). Added relative **`by <dx> <dy> <dz>`** and constant **`speed <blocks/sec>`** (or `deg/sec` for `rotate structure`).\n• **Instant Flicker-Free Auto-Placement (`and place`, v1.5.5):** append `and place` (or `place`) to `move structure` / `rotate structure` to materialize real blocks (with NBT) on the exact arrival tick while the client holds the visual overlay until the real chunk updates — zero delay and zero flicker. Also supports `stop structure \"<id>\"`, `structure \"<id>\" is [not] moving`, and `structure \"<id>\" exists`."
     },
     example: {
-      ru: `command /elevator:
-	trigger:
-		create structure "lift_a" from 10 60 10 to 13 60 13
-		move structure "lift_a" to 10 72 10 over 3s easing smooth
-		wait 4 seconds
-		move structure "lift_a" to 10 60 10 over 3s easing ease_in_out
-		wait 3.5 seconds
-		place structure "lift_a"`,
-      en: `command /elevator:
-	trigger:
-		create structure "lift_a" from 10 60 10 to 13 60 13
-		move structure "lift_a" to 10 72 10 over 3s easing smooth
-		wait 4 seconds
-		move structure "lift_a" to 10 60 10 over 3s easing ease_in_out
-		wait 3.5 seconds
-		place structure "lift_a"`
+      ru: `# Плавный лифт с кабиной, постоянной скоростью 3 бл/с и мгновенной установкой блоков (v1.5.5)
+command /elevator:
+	create structure "lift_a" from 10 60 10 to 13 64 13
+	move structure "lift_a" by 0 12 0 speed 3.0 easing smooth and place
+	wait 6 seconds
+	create structure "lift_a" from 10 72 10 to 13 76 13
+	move structure "lift_a" by 0 -12 0 speed 3.0 easing ease_in_out and place`,
+      en: `# Smooth enclosed elevator at constant 3 blocks/sec with instant arrival placement (v1.5.5)
+command /elevator:
+	create structure "lift_a" from 10 60 10 to 13 64 13
+	move structure "lift_a" by 0 12 0 speed 3.0 easing smooth and place
+	wait 6 seconds
+	create structure "lift_a" from 10 72 10 to 13 76 13
+	move structure "lift_a" by 0 -12 0 speed 3.0 easing ease_in_out and place`
     },
     since: "1.4.4", related: ["prop-hitbox-on-animate"]
   },

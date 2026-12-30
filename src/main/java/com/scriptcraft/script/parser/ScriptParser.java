@@ -11099,8 +11099,12 @@ public final class ScriptParser {
         if (word(t, 1).equals("camera") && word(t, 2).equals("path")) idx = 3;
         Target target = null;
         Expression points = null;
+        Expression atLoc = null;
+        Expression atX = null, atY = null, atZ = null;
+        Expression atYaw = null, atPitch = null;
         Expression duration = null;
         int ticksPerUnit = 1;
+        boolean explicitDuration = false;
         EntityTarget lookEnt = null;
         Expression lookNpc = null;
         Expression lookPlace = null;
@@ -11108,16 +11112,28 @@ public final class ScriptParser {
         boolean lock = true;
         boolean lockLook = true;
         boolean hideHand = true;
+        boolean infinite = false;
+        boolean loadChunks = true;
+        boolean forceCctv = false;
+        int viewDistance = 5;
+        byte keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_FREE;
+        boolean allowInteract = false;
 
         while (idx < t.size()) {
             String w = word(t, idx);
             switch (w) {
                 case "for", "of", "to" -> {
-                    // Проверяем, не длительность ли это ("for 5 seconds")
+                    // Проверяем, не длительность ли это ("for 5 seconds" или "for 5s")
                     if (idx + 2 < t.size() && looksNumericOrVar(t.get(idx + 1)) && isTimeUnitWord(word(t, idx + 2))) {
                         duration = expression(t.get(idx + 1));
                         ticksPerUnit = timeUnitMultiplier(word(t, idx + 2));
+                        explicitDuration = true;
                         idx += 3;
+                    } else if (idx + 1 < t.size() && looksGluedDurationToken(t.get(idx + 1))) {
+                        duration = parseGluedDurationTicks(t.get(idx + 1));
+                        ticksPerUnit = 1;
+                        explicitDuration = true;
+                        idx += 2;
                     } else {
                         TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
                         if (tp == null) throw new ParseException("ожидается цель после '" + w + "'");
@@ -11130,14 +11146,107 @@ public final class ScriptParser {
                     points = p.expression();
                     idx = p.end();
                 }
-                case "in", "duration" -> {
-                    ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1);
-                    duration = p.expression();
-                    idx = p.end();
-                    if (idx < t.size() && isTimeUnitWord(word(t, idx))) {
-                        ticksPerUnit = timeUnitMultiplier(word(t, idx));
-                        idx++;
+                case "at" -> {
+                    if (idx + 3 < t.size() && looksCoordOrRel(t.get(idx + 1))
+                            && looksCoordOrRel(t.get(idx + 2)) && looksCoordOrRel(t.get(idx + 3))) {
+                        atX = t.get(idx + 1).value().startsWith("~") ? new Expression.Text(t.get(idx + 1).value()) : expression(t.get(idx + 1));
+                        atY = t.get(idx + 2).value().startsWith("~") ? new Expression.Text(t.get(idx + 2).value()) : expression(t.get(idx + 2));
+                        atZ = t.get(idx + 3).value().startsWith("~") ? new Expression.Text(t.get(idx + 3).value()) : expression(t.get(idx + 3));
+                        idx += 4;
+                    } else {
+                        ExprParser.Parsed ap = ExprParser.parseAtom(t, idx + 1);
+                        atLoc = ap.expression();
+                        idx = ap.end();
                     }
+                }
+                case "yaw" -> {
+                    ExprParser.Parsed yp = ExprParser.parseAtom(t, idx + 1);
+                    atYaw = yp.expression();
+                    idx = yp.end();
+                }
+                case "pitch" -> {
+                    ExprParser.Parsed pp = ExprParser.parseAtom(t, idx + 1);
+                    atPitch = pp.expression();
+                    idx = pp.end();
+                }
+                case "in", "duration" -> {
+                    if (idx + 1 < t.size() && looksGluedDurationToken(t.get(idx + 1))) {
+                        duration = parseGluedDurationTicks(t.get(idx + 1));
+                        ticksPerUnit = 1;
+                        explicitDuration = true;
+                        idx += 2;
+                    } else {
+                        ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1);
+                        duration = p.expression();
+                        ticksPerUnit = 1;
+                        explicitDuration = true;
+                        idx = p.end();
+                        if (idx < t.size() && isTimeUnitWord(word(t, idx))) {
+                            ticksPerUnit = timeUnitMultiplier(word(t, idx));
+                            idx++;
+                        }
+                    }
+                }
+                case "infinite", "forever", "until_stop", "until-stop", "static" -> {
+                    infinite = true;
+                    idx++;
+                }
+                case "cctv", "remote", "load_chunks", "load-chunks" -> {
+                    loadChunks = true;
+                    forceCctv = true;
+                    idx++;
+                }
+                case "no_load_chunks", "no-load-chunks" -> {
+                    loadChunks = false;
+                    forceCctv = false;
+                    idx++;
+                }
+                case "view_distance", "view-distance", "chunk_radius", "chunk-radius", "radius" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("ожидается число чанков (2..8) после " + w);
+                    try {
+                        viewDistance = Math.max(2, Math.min(8, Integer.parseInt(t.get(idx + 1).value())));
+                    } catch (NumberFormatException e) {
+                        throw new ParseException("ожидается целое число чанков (2..8) после " + w);
+                    }
+                    loadChunks = true;
+                    forceCctv = true;
+                    idx += 2;
+                }
+                case "lock_keys", "lock-keys", "lock_keyboard", "lock-keyboard" -> {
+                    idx++;
+                    if (idx < t.size()) {
+                        String next = word(t, idx);
+                        if (next.equals("strict") || next.equals("all")) {
+                            keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_LOCK_ALL;
+                            idx++;
+                        } else if (next.equals("false") || next.equals("off") || next.equals("free")) {
+                            keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_FREE;
+                            idx++;
+                        } else if (next.equals("true") || next.equals("on") || next.equals("vanilla")) {
+                            keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_LOCK_VANILLA;
+                            idx++;
+                        } else {
+                            keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_LOCK_VANILLA;
+                        }
+                    } else {
+                        keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_LOCK_VANILLA;
+                    }
+                }
+                case "lock_all_keys", "lock-all-keys", "block_keys", "block-keys" -> {
+                    keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_LOCK_ALL;
+                    idx++;
+                }
+                case "free_keys", "free-keys", "unlock_keys", "unlock-keys", "allow_keys", "allow-keys", "allow_keyboard", "allow-keyboard" -> {
+                    keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_FREE;
+                    idx++;
+                }
+                case "allow_interact", "allow-interact" -> {
+                    allowInteract = true;
+                    idx++;
+                }
+                case "lock_interact", "lock-interact", "no_interact", "no-interact" -> {
+                    allowInteract = false;
+                    idx++;
                 }
                 case "looking" -> {
                     expectWord(t, idx + 1, "at");
@@ -11174,7 +11283,7 @@ public final class ScriptParser {
                     }
                 }
                 case "unlock", "free_move" -> { lock = false; idx++; }
-                case "free" -> { lock = false; lockLook = false; idx++; }
+                case "free" -> { lock = false; lockLook = false; keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_FREE; idx++; }
                 case "lock_look", "lock_head" -> {
                     idx++;
                     if (idx < t.size() && (word(t, idx).equals("true") || word(t, idx).equals("false"))) {
@@ -11206,7 +11315,7 @@ public final class ScriptParser {
                     }
                 }
                 default -> {
-                    if (points == null && t.get(idx).quoted()) {
+                    if (points == null && atLoc == null && atX == null && t.get(idx).quoted()) {
                         points = new Expression.Text(t.get(idx).value());
                         idx++;
                     } else {
@@ -11215,11 +11324,15 @@ public final class ScriptParser {
                 }
             }
         }
-        if (points == null) {
-            throw new ParseException("укажите точки маршрута: play cutscene for player points \"~0 ~3 ~6; ~5 ~4 ~0; ~0 ~2 ~-4\" for 6 seconds");
+        if (points == null && atLoc == null && atX == null) {
+            throw new ParseException("укажите точки или позицию камеры: play cutscene for player at {cam1} cctv  или  points \"~0 ~3 ~6; ~5 ~4 ~0\" for 6 seconds");
         }
-        return new Effects.CameraCutscene(false, target, points, null, null, duration, ticksPerUnit,
-                lookEnt, lookNpc, lookPlace, lx, ly, lz, lock, lockLook, hideHand);
+        if ((atLoc != null || atX != null) && !explicitDuration) {
+            infinite = true;
+        }
+        return new Effects.CameraCutscene(false, target, points, null, null, atLoc, atX, atY, atZ, atYaw, atPitch,
+                duration, ticksPerUnit, lookEnt, lookNpc, lookPlace, lx, ly, lz,
+                lock, lockLook, hideHand, infinite, loadChunks, forceCctv, viewDistance, keyLockMode, allowInteract);
     }
 
     private Action parseMoveCamera(List<Token> t) throws ParseException {
@@ -11247,16 +11360,29 @@ public final class ScriptParser {
         boolean lock = true;
         boolean lockLook = true;
         boolean hideHand = true;
+        boolean infinite = false;
+        boolean loadChunks = true;
+        boolean forceCctv = false;
+        int viewDistance = 5;
+        byte keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_FREE;
+        boolean allowInteract = false;
 
         while (idx < t.size()) {
             String w = word(t, idx);
             if (w.equals("in") || w.equals("for") || w.equals("duration")) {
-                ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
-                duration = dp.expression();
-                idx = dp.end();
-                if (idx < t.size() && isTimeUnitWord(word(t, idx))) {
-                    ticksPerUnit = timeUnitMultiplier(word(t, idx));
-                    idx++;
+                if (idx + 1 < t.size() && looksGluedDurationToken(t.get(idx + 1))) {
+                    duration = parseGluedDurationTicks(t.get(idx + 1));
+                    ticksPerUnit = 1;
+                    idx += 2;
+                } else {
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    duration = dp.expression();
+                    ticksPerUnit = 1;
+                    idx = dp.end();
+                    if (idx < t.size() && isTimeUnitWord(word(t, idx))) {
+                        ticksPerUnit = timeUnitMultiplier(word(t, idx));
+                        idx++;
+                    }
                 }
             } else if (w.equals("looking") && word(t, idx + 1).equals("at")) {
                 idx += 2;
@@ -11275,6 +11401,44 @@ public final class ScriptParser {
                     if (ep != null) { lookEnt = ep.target(); idx = ep.end(); }
                     else { ExprParser.Parsed lp = ExprParser.parseAtom(t, idx); lookPlace = lp.expression(); idx = lp.end(); }
                 }
+            } else if (w.equals("cctv") || w.equals("remote") || w.equals("load_chunks") || w.equals("load-chunks")) {
+                loadChunks = true; forceCctv = true; idx++;
+            } else if (w.equals("no_load_chunks") || w.equals("no-load-chunks")) {
+                loadChunks = false; forceCctv = false; idx++;
+            } else if (w.equals("view_distance") || w.equals("view-distance") || w.equals("chunk_radius") || w.equals("chunk-radius")) {
+                if (idx + 1 >= t.size()) throw new ParseException("ожидается число чанков (2..8) после " + w);
+                try {
+                    viewDistance = Math.max(2, Math.min(8, Integer.parseInt(t.get(idx + 1).value())));
+                } catch (NumberFormatException e) {
+                    throw new ParseException("ожидается целое число чанков (2..8) после " + w);
+                }
+                loadChunks = true; forceCctv = true; idx += 2;
+            } else if (w.equals("lock_keys") || w.equals("lock-keys") || w.equals("lock_keyboard") || w.equals("lock-keyboard")) {
+                idx++;
+                if (idx < t.size()) {
+                    String next = word(t, idx);
+                    if (next.equals("strict") || next.equals("all")) {
+                        keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_LOCK_ALL; idx++;
+                    } else if (next.equals("false") || next.equals("off") || next.equals("free")) {
+                        keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_FREE; idx++;
+                    } else if (next.equals("true") || next.equals("on") || next.equals("vanilla")) {
+                        keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_LOCK_VANILLA; idx++;
+                    } else {
+                        keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_LOCK_VANILLA;
+                    }
+                } else {
+                    keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_LOCK_VANILLA;
+                }
+            } else if (w.equals("lock_all_keys") || w.equals("lock-all-keys") || w.equals("block_keys") || w.equals("block-keys")) {
+                keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_LOCK_ALL; idx++;
+            } else if (w.equals("free_keys") || w.equals("free-keys") || w.equals("unlock_keys") || w.equals("unlock-keys") || w.equals("allow_keys") || w.equals("allow-keys") || w.equals("allow_keyboard") || w.equals("allow-keyboard")) {
+                keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_FREE; idx++;
+            } else if (w.equals("allow_interact") || w.equals("allow-interact")) {
+                allowInteract = true; idx++;
+            } else if (w.equals("lock_interact") || w.equals("lock-interact") || w.equals("no_interact") || w.equals("no-interact")) {
+                allowInteract = false; idx++;
+            } else if (w.equals("infinite") || w.equals("forever")) {
+                infinite = true; idx++;
             } else if (w.equals("lock") || w.equals("lock_move")) {
                 idx++;
                 if (idx < t.size() && (word(t, idx).equals("true") || word(t, idx).equals("false"))) {
@@ -11284,7 +11448,7 @@ public final class ScriptParser {
             } else if (w.equals("unlock") || w.equals("free_move")) {
                 lock = false; idx++;
             } else if (w.equals("free")) {
-                lock = false; lockLook = false; idx++;
+                lock = false; lockLook = false; keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_FREE; idx++;
             } else if (w.equals("lock_look") || w.equals("lock_head")) {
                 idx++;
                 if (idx < t.size() && (word(t, idx).equals("true") || word(t, idx).equals("false"))) {
@@ -11312,8 +11476,39 @@ public final class ScriptParser {
                 throw new ParseException("неизвестный параметр move camera: '" + t.get(idx).value() + "'");
             }
         }
-        return new Effects.CameraCutscene(false, target, null, fromP.expression(), toP.expression(), duration, ticksPerUnit,
-                lookEnt, lookNpc, lookPlace, lx, ly, lz, lock, lockLook, hideHand);
+        return new Effects.CameraCutscene(false, target, null, fromP.expression(), toP.expression(),
+                null, null, null, null, null, null, duration, ticksPerUnit,
+                lookEnt, lookNpc, lookPlace, lx, ly, lz,
+                lock, lockLook, hideHand, infinite, loadChunks, forceCctv, viewDistance, keyLockMode, allowInteract);
+    }
+
+    private static boolean looksGluedDurationToken(Token tok) {
+        if (tok == null || tok.quoted()) return false;
+        String s = tok.value().toLowerCase(Locale.ROOT);
+        if (s.length() < 2 || !Character.isDigit(s.charAt(0))) return false;
+        return s.endsWith("ms") || s.endsWith("ticks") || s.endsWith("tick") || s.endsWith("seconds")
+                || s.endsWith("second") || s.endsWith("secs") || s.endsWith("sec") || s.endsWith("s") || s.endsWith("t");
+    }
+
+    private static Expression parseGluedDurationTicks(Token tok) throws ParseException {
+        String s = tok.value().toLowerCase(Locale.ROOT);
+        double mult = 1.0;
+        String numPart = s;
+        if (s.endsWith("ms")) { numPart = s.substring(0, s.length() - 2); mult = 0.02; }
+        else if (s.endsWith("ticks")) { numPart = s.substring(0, s.length() - 5); mult = 1.0; }
+        else if (s.endsWith("tick")) { numPart = s.substring(0, s.length() - 4); mult = 1.0; }
+        else if (s.endsWith("t")) { numPart = s.substring(0, s.length() - 1); mult = 1.0; }
+        else if (s.endsWith("seconds")) { numPart = s.substring(0, s.length() - 7); mult = 20.0; }
+        else if (s.endsWith("second")) { numPart = s.substring(0, s.length() - 6); mult = 20.0; }
+        else if (s.endsWith("secs")) { numPart = s.substring(0, s.length() - 4); mult = 20.0; }
+        else if (s.endsWith("sec")) { numPart = s.substring(0, s.length() - 3); mult = 20.0; }
+        else if (s.endsWith("s")) { numPart = s.substring(0, s.length() - 1); mult = 20.0; }
+        try {
+            double v = Double.parseDouble(numPart) * mult;
+            return new Expression.Literal(Math.max(1.0, (double) Math.round(v)));
+        } catch (NumberFormatException e) {
+            throw new ParseException("некорректная длительность: '" + tok.value() + "'");
+        }
     }
 
     // ------------------------------------------------------------------ HUD & Overlays 1.1.0
@@ -12038,7 +12233,10 @@ public final class ScriptParser {
             TargetParser.Parsed tp = TargetParser.parse(t, 3);
             if (tp != null) target = tp.target();
         }
-        return new Effects.CameraCutscene(true, target, null, null, null, null, 1, null, null, null, null, null, null, false, false, false);
+        return new Effects.CameraCutscene(true, target, null, null, null, null, null, null, null, null, null,
+                null, 1, null, null, null, null, null, null,
+                false, false, false, false, false, false, 0,
+                com.scriptcraft.network.CameraPathPacket.KEYS_FREE, false);
     }
 
     private static boolean looksCoordOrRel(Token tok) {
@@ -12562,6 +12760,39 @@ public final class ScriptParser {
     }
 
     private static Expression parseDurationTicksExpr(List<Token> t, ExprParser.Parsed p) {
+        if (p.expression() instanceof Expression.Text txt) {
+            String raw = txt.raw().strip().toLowerCase(Locale.ROOT);
+            try {
+                if (raw.endsWith("ms") && raw.length() > 2) {
+                    return new Expression.Literal(Double.parseDouble(raw.substring(0, raw.length() - 2).strip()) / 50.0);
+                }
+                if (raw.endsWith("ticks") && raw.length() > 5) {
+                    return new Expression.Literal(Double.parseDouble(raw.substring(0, raw.length() - 5).strip()));
+                }
+                if (raw.endsWith("tick") && raw.length() > 4) {
+                    return new Expression.Literal(Double.parseDouble(raw.substring(0, raw.length() - 4).strip()));
+                }
+                if (raw.endsWith("seconds") && raw.length() > 7) {
+                    return new Expression.Literal(Double.parseDouble(raw.substring(0, raw.length() - 7).strip()) * 20.0);
+                }
+                if (raw.endsWith("second") && raw.length() > 6) {
+                    return new Expression.Literal(Double.parseDouble(raw.substring(0, raw.length() - 6).strip()) * 20.0);
+                }
+                if (raw.endsWith("secs") && raw.length() > 4) {
+                    return new Expression.Literal(Double.parseDouble(raw.substring(0, raw.length() - 4).strip()) * 20.0);
+                }
+                if (raw.endsWith("sec") && raw.length() > 3) {
+                    return new Expression.Literal(Double.parseDouble(raw.substring(0, raw.length() - 3).strip()) * 20.0);
+                }
+                if (raw.endsWith("s") && raw.length() > 1) {
+                    return new Expression.Literal(Double.parseDouble(raw.substring(0, raw.length() - 1).strip()) * 20.0);
+                }
+                if (raw.endsWith("t") && raw.length() > 1) {
+                    return new Expression.Literal(Double.parseDouble(raw.substring(0, raw.length() - 1).strip()));
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
         String u = word(t, p.end());
         if (u.startsWith("sec") || u.equals("s")) {
             return new Expression.MathBinary(p.expression(), "*", new Expression.Literal(20.0));
@@ -12587,9 +12818,10 @@ public final class ScriptParser {
         Expression p1 = null, p1x = null, p1y = null, p1z = null;
         Expression p2 = null, p2x = null, p2y = null, p2z = null;
         Expression anc = null, ax = null, ay = null, az = null;
-        Expression dur = null, angle = null;
+        Expression dur = null, speed = null, angle = null;
         String axis = "y", easing = "smooth";
         boolean placeBack = mode.equals("place");
+        boolean relativeMove = false;
         while (idx < t.size()) {
             String kw = word(t, idx);
             switch (kw) {
@@ -12611,9 +12843,17 @@ public final class ScriptParser {
                     if (c[1] != null) { ax = c[0]; ay = c[1]; az = c[2]; } else { anc = c[0]; }
                 }
                 case "by" -> {
-                    ExprParser.Parsed ap = ExprParser.parseAtom(t, idx + 1);
-                    angle = ap.expression();
-                    idx = ap.end();
+                    if (mode.equals("move")) {
+                        idx++;
+                        Expression[] c = new Expression[3];
+                        idx = readOptionalVec3OrAtom(t, idx, c);
+                        if (c[1] != null) { p1x = c[0]; p1y = c[1]; p1z = c[2]; } else { p1 = c[0]; }
+                        relativeMove = true;
+                    } else {
+                        ExprParser.Parsed ap = ExprParser.parseAtom(t, idx + 1);
+                        angle = ap.expression();
+                        idx = ap.end();
+                    }
                 }
                 case "around", "axis" -> {
                     axis = word(t, idx + 1);
@@ -12624,11 +12864,20 @@ public final class ScriptParser {
                     dur = parseDurationTicksExpr(t, dp);
                     idx = afterDuration(t, idx + 1, dp.end());
                 }
+                case "speed", "at_speed" -> {
+                    ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
+                    speed = sp.expression();
+                    idx = sp.end();
+                    if (idx < t.size() && (word(t, idx).equals("bps") || word(t, idx).equals("blocks") || word(t, idx).equals("deg"))) {
+                        idx++;
+                    }
+                }
                 case "easing", "ease" -> {
                     easing = word(t, idx + 1);
                     idx += 2;
                 }
-                case "place", "restore" -> {
+                case "and", "then", "with" -> idx++;
+                case "place", "restore", "auto_place", "auto-place", "solidify" -> {
                     placeBack = true;
                     idx++;
                 }
@@ -12637,7 +12886,7 @@ public final class ScriptParser {
         }
         return new com.scriptcraft.script.runtime.V144Actions.StructureAction(
                 mode, idP.expression(), p1, p1x, p1y, p1z, p2, p2x, p2y, p2z,
-                anc, ax, ay, az, dur, angle, axis, easing, placeBack);
+                anc, ax, ay, az, dur, speed, angle, axis, easing, placeBack, relativeMove);
     }
 
     private static int readOptionalVec3OrAtom(List<Token> t, int idx, Expression[] out) throws ParseException {
