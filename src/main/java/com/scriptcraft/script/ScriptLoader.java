@@ -169,12 +169,14 @@ public final class ScriptLoader {
         ScriptScheduler.clear(null);
         fireScriptEvent(ScriptEvent.UNLOAD, f -> true, server);
         HudManager.unloadAll(server);
+        com.scriptcraft.hud.LookManager.clearAll();
         com.scriptcraft.screen.WorldScreenManager.clearAll(server);
         loadAllFromDisk();
         afterChange(source);
         fireScriptEvent(ScriptEvent.LOAD, f -> true, server);
         program.replayHud(f -> true, server);
         InputSync.sync(server);
+        com.scriptcraft.hud.LookManager.refreshFromScripts(server);
         int errors = lastErrors.size();
         Feedback.ok(source, "reload.all", SOURCES.size(), program.commandNames().size(), errors);
         sendErrors(source);
@@ -392,6 +394,7 @@ public final class ScriptLoader {
         com.scriptcraft.world.RegionManager.apply(server, program.regions());
         com.scriptcraft.world.LootTableManager.apply(program.loots());
         com.scriptcraft.world.AiPatrolManager.applyDefinitions(server, program.patrols(), program.aiProfiles());
+        com.scriptcraft.hud.LookManager.refreshFromScripts(server);
         LuckPermsLink.publishNodes(commandNodes());
     }
 
@@ -492,6 +495,7 @@ public final class ScriptLoader {
         fireScriptEvent(ScriptEvent.LOAD, f -> true, server);
         fireScriptEvent(ScriptEvent.SERVER_START, f -> true, server);
         InputSync.sync(server);
+        com.scriptcraft.hud.LookManager.refreshFromScripts(server);
     }
 
     /** Сервер останавливается (игроки ещё на месте, переменные ещё не сохранены): "on server stop:" и "on unload:". */

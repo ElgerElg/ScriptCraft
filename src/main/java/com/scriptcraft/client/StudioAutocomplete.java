@@ -210,6 +210,14 @@ public final class StudioAutocomplete {
         ev("on enter region \"$0\":", "on enter region \"<id>\":", "%region%, %region_name%, event-region", "on enter zone region id вход в регион");
         ev("on leave region:", "%region%, %region_name%, event-region", "on leave exit zone region выход из региона зона");
         ev("on leave region \"$0\":", "on leave region \"<id>\":", "%region%, %region_name%, event-region", "on leave exit zone region id выход из региона");
+        ev("on look at:", "нулевой лаг (отправка только при смене цели): event-block, event-entity, event-location, %target%, %target_name%, %target_kind%, %target_id%, %distance%", "on look at aim target block player entity npc location взгляд прицел наведение");
+        ev("on look at block \"$0\":", "on look at block [\"<id|wild>\"] [range <R>]:", "event-block, event-location, %target_block%, %parent_block%, %facing%, %distance%", "on look at block range взгляд на блок прицел");
+        ev("on look at player:", "on look at player [\"<ник>\"] [range <R>]:", "event-entity, %target%, %target_name%, %target_hp%, %target_max_hp%, %distance%", "on look at player range взгляд на игрока прицел");
+        ev("on look at entity \"$0\":", "on look at entity [\"<тип|id>\"] [range <R>]:", "event-entity, %target_name%, %target_type%, %target_hp%, %target_max_hp%, %distance%", "on look at entity mob range взгляд на моба сущность");
+        ev("on look at npc \"$0\":", "on look at npc [\"<id>\"] [range <R>]:", "event-entity, %target_npc%, %target_name%, %distance%", "on look at npc range взгляд на нпс");
+        ev("on look at location $0 64 0 radius 1.5 range 8:", "on look at location <X Y Z> [radius <r>] [range <R>]:", "event-location, %x%, %y%, %z%, %distance%", "on look at location point coords radius range взгляд на точку локацию");
+        ev("on look away:", "срабатывает когда игрок отвёл прицел: %old_target%, %old_target_kind%, %old_target_id%", "on look away stop unlook отвёл взгляд");
+        ev("on look away from $0:", "on look away [from block|player|entity|npc|location \"<id>\"]:", "%old_target%, %old_target_kind%, %old_target_id%", "on look away from отвёл взгляд от");
 
         // ==================== СТРУКТУРЫ ВЕРХНЕГО УРОВНЯ ====================
         TOP_STRUCTURES.add(new Spec("command /$0 [text]:", "command /<имя> [аргументы]:", "CMD", COL_FLOW, "команда чата", "command cmd команда"));
@@ -549,6 +557,7 @@ public final class StudioAutocomplete {
         eff("set item of hud \"$0\" for player to minecraft:apple 2", "set item of hud", "заменить предмет в слоте HUD", "set item slot hud");
         eff("set value of hud bar \"$0\" for player to 50", "set value of hud bar", "значение полосы HUD", "set value hud bar");
         eff("create hud \"$0\" for player:", "create hud \"<группа>\" for <цель>:", "постоянный HUD на экране", "create show hide remove clear hud hide vanilla");
+        eff("create hud \"$0\" for player on_look any range 8 above_target:", "create hud \"<группа>\" [for <цель>] on_look <block|player|entity|npc|location|any> [\"<фильтр>\"|<X Y Z>] [range <R>] [radius <r>] [above_target [offset <Y>]]:", "клиентский Look-HUD при наведении прицела (0 мс показ + живые переменные сервера)", "create hud on_look look inspect card tooltip above_target block player entity npc location взгляд карточка");
         eff("hide vanilla $0 for player", "hide vanilla <hotbar|vitals|health|food|armor|air|experience|crosshair|bossbar|scoreboard|debug|resource_overlay|portal|vignette|sleep_fade|spyglass|helmet|frostbite|hud|all> for <цель>", "скрыть часть ванильного HUD или оверлей загрузки", "hide show vanilla hud hotbar vitals debug f3 resource_overlay loading_overlay portal vignette");
         eff("show vanilla $0 for player", "show vanilla <hotbar|vitals|debug|resource_overlay|hud|all> for <цель>", "вернуть скрытую часть ванильного HUD", "show restore vanilla hud hotbar vitals debug resource_overlay");
         eff("animate hud \"$0\" for player to 0 0 alpha 1.0 scale 1.0 in 8 ticks ease_out", "animate hud [group] \"<id>\" [for <цель>] [to <X> <Y>] [alpha <A>] [scale <S>] [in <N> ticks]", "плавная 60+ FPS анимация HUD (tween)", "animate tween hud group alpha scale rotate bounce ease_out");
@@ -654,6 +663,9 @@ public final class StudioAutocomplete {
         cond("decal \"$0\" exists", "decal \"<id>\" exists | does not exist", "существует ли декаль с таким ID", "decal exists декаль наклейка");
         cond("npc \"$0\" can see player", "<сущность|npc \"id\"> can [not] see <цель>", "видит ли NPC/моб цель в своём конусе зрения без стен", "can see line of sight vision fov ai npc mob видит зрение");
         cond("targeted entity has ai", "<сущность|npc \"id\"> has [no] ai", "управляется ли NPC/моб профилем ScriptCraft ИИ", "has ai profile patrol npc mob имеет ии");
+        cond("player is looking at block \"$0\"", "<игрок> is [not] looking at block|player|entity|npc|location|any [\"<фильтр>\"] [range <R>]", "проверяет на какую цель смотрит игрок (из клиентского Look-трекера)", "player is looking at block player entity npc location any смотрит взгляд");
+        cond("player is looking at player", "<игрок> is [not] looking at player [\"<ник>\"] [range <R>]", "смотрит ли игрок на другого игрока", "player is looking at player смотрит на игрока");
+        cond("player is looking at npc \"$0\"", "<игрок> is [not] looking at npc [\"<id>\"] [range <R>]", "смотрит ли игрок на NPC", "player is looking at npc смотрит на нпс");
 
         // ==================== ВЫРАЖЕНИЯ (Expressions) ====================
         expr("player's world", "измерение игрока (minecraft:overworld)", "player's world dimension мир");
@@ -698,6 +710,15 @@ public final class StudioAutocomplete {
         expr("ai target of targeted entity", "текущая цель ИИ (сущность/игрок)", "ai target of npc mob entity цель ии");
         expr("ai waypoint of targeted entity", "номер текущей точки маршрута патрулирования", "ai waypoint index of npc mob entity точка патруля");
         expr("vanilla menu of player", "ID текущего открытого ванильного меню игрока (inventory, pause, options, chest...)", "vanilla menu screen of player ванильное меню инвентарь");
+        expr("looked block of player", "ID блока, на который смотрит игрок (с учётом geo_collider)", "looked look target block of player блок в прицеле взгляд");
+        expr("looked parent_block of player", "исходный ID блока (ParentBlock) для geo_collider в прицеле", "looked parent_block parent block geo_collider of player");
+        expr("looked entity of player", "сущность, на которую смотрит игрок", "looked look target entity mob of player сущность в прицеле");
+        expr("looked player of player", "игрок, на которого смотрит игрок", "looked look target player of player игрок в прицеле");
+        expr("looked npc of player", "ID NPC, на которого смотрит игрок", "looked look target npc of player нпс в прицеле");
+        expr("looked location of player", "точные координаты цели в прицеле игрока", "looked look target location pos of player координаты прицел");
+        expr("looked distance of player", "расстояние до цели в прицеле игрока", "looked look target distance dist of player дистанция прицел");
+        expr("looked name of player", "имя цели в прицеле (ник / имя моба / название блока)", "looked look target name of player имя цели прицел");
+        expr("looked kind of player", "тип цели в прицеле (block / player / entity / npc / location / none)", "looked look target kind type id facing hp max_hp of player");
         expr("health of player", "текущее HP (число)", "health hp of player");
         expr("max health of player", "максимум HP", "max health of player");
         expr("food level of player", "сытость (0..20)", "food level hunger saturation of player");
@@ -943,12 +964,15 @@ public final class StudioAutocomplete {
         gmod("skin_fps 8", "скорость анимации многокадрового скина в GUI/HUD");
         gmod("follow cursor", "иконка следует за курсором");
         gmod("hidden", "скрыть элемент при открытии");
-        gmod("hover_anim $0", "анимация при наведении (scale|lift|press|glow|border_glow|neon_border|shimmer|scanline|bounce|heartbeat|shake|tilt|pulse|underline|rubber|wobble|flash|slide_up|slide_down|slide_left|slide_right)");
-        gmod("enter_anim $0", "анимация появления (fade|pop|slide_up|slide_down|slide_left|slide_right|drop_in|rise_in|swing_in|glitch_in|zoom_in|zoom_out|bounce_in|flip_in|rotate_in|expand_x|expand_y)");
-        gmod("exit_anim $0", "анимация вылета при закрытии (fade_out|shrink|fly_up|fly_down|fly_left|fly_right|zoom_out|rotate_out|collapse)");
-        gmod("idle_anim $0", "фоновая анимация (float|bob|pulse|heartbeat|glow|neon_border|shimmer|scanline|stripes|sway|tilt_wave|breathe|blink|spin|jitter)");
-        gmod("list_anim $0", "анимация строк списка (glide|accent_bar|wave|shimmer|scanline|pop|slide_indent|glow_row|cascade|stagger_pop)");
-        gmod("text_anim $0", "анимация текста (typewriter|typewriter_cursor|decode|wave|rainbow|glitch|flicker|fade_chars)");
+        gmod("hover_anim $0", "анимация при наведении (scale|lift|press|glow|border_glow|neon_border|shimmer|scanline|bounce|heartbeat|shake|tilt|pulse|underline|rubber|wobble|flash|slide_up|slide_down|slide_left|slide_right|magnetic|float_up|swing|glitch_hover|prism|skew_x|elastic_scale|elevate|ripple|corner_brackets|aura|double_border)");
+        gmod("enter_anim $0", "анимация появления (fade|pop|slide_up|slide_down|slide_left|slide_right|drop_in|rise_in|swing_in|glitch_in|zoom_in|zoom_out|bounce_in|flip_in|rotate_in|expand_x|expand_y|elastic_pop|slide_fade_up|slide_fade_down|slide_fade_left|slide_fade_right|curtain_left|curtain_right|unfold_x|unfold_y|spiral_in|squash_in|skew_in|slam_in|pixel_snap)");
+        gmod("exit_anim $0", "анимация вылета при закрытии (fade_out|shrink|fly_up|fly_down|fly_left|fly_right|zoom_out|rotate_out|collapse|slide_fade_up|slide_fade_down|slide_fade_left|slide_fade_right|glitch_out|flip_out|elastic_out|spiral_out|squash_out|drop_out|curtain_out|evaporate)");
+        gmod("idle_anim $0", "фоновая анимация (float|bob|pulse|heartbeat|glow|neon_border|shimmer|scanline|stripes|sway|tilt_wave|breathe|blink|spin|jitter|orbit|wave_y|glow_pulse|rainbow_border|radar_sweep|pendulum|levitate|glitch_idle|sparkle|flicker_neon|heartbeat_glow|marquee_border)");
+        gmod("list_anim $0", "анимация строк списка (glide|accent_bar|wave|shimmer|scanline|pop|slide_indent|glow_row|cascade|stagger_pop|elastic_glide|neon_rail|slide_left_reveal|flip_in|depth_lift|aurora_hover|ripple_row|bracket_focus|type_reveal|magnetic_row)");
+        gmod("text_anim $0", "анимация текста (typewriter|typewriter_cursor|decode|wave|rainbow|glitch|flicker|fade_chars|slide_chars|bounce_chars|shimmer_text|neon_pulse|matrix|scramble_in|color_wave|rgb_glow|shake_text|pulse_chars)");
+        gmod("anim_after \"$0\"", "клиентская цепочка: запустить элемент после окончания анимации другого (\"id\", \"id:text\", \"id:exit\")");
+        gmod("stay 2500", "клиентское автоскрытие через N мс (или 2.5s / 50t) с проигрыванием exit_anim без серверного wait");
+        gmod("stagger 70", "клиентский каскад задержки N мс между элементами одной группы/экрана");
         gmod("text_speed 1.0", "скорость анимации текста (0.1..5.0)");
         gmod("text_loop", "зациклить анимацию текста (typewriter/decode/fade_chars)");
         gmod("mid \"$0\"", "текст центральной колонки строки списка");
@@ -973,7 +997,7 @@ public final class StudioAutocomplete {
         gmod("in_ms 320", "длительность появления (мс)");
         gmod("out_ms 260", "длительность вылета/закрытия (мс)");
         gmod("hover_ms 130", "длительность перехода при наведении (мс)");
-        gmod("anim_delay 0", "общая задержка запуска анимаций (мс)");
+        gmod("anim_delay 0", "задержка запуска анимаций в мс (при anim_after может быть отрицательной, напр. -120 для нахлёста)");
         gmod("hover_delay 0", "индивидуальная задержка hover-анимации (мс)");
         gmod("exit_delay 0", "индивидуальная задержка exit-анимации (мс)");
         gmod("idle_delay 0", "индивидуальная задержка idle-анимации (мс)");
@@ -991,7 +1015,7 @@ public final class StudioAutocomplete {
         gmod("text_amp 1.0", "индивидуальная сила текстовой анимации (0.1..3.0)");
         gmod("list_amp 1.0", "индивидуальная сила анимаций списка (0.1..3.0)");
         gmod("anim_color #FF38BDF8", "цвет акцента анимаций (glide, glow, shimmer, scanline, neon_border...)");
-        gmod("anim_ease ease_out", "кривая плавности (ease_out|spring|smooth|bounce|linear)");
+        gmod("anim_ease ease_out", "кривая плавности (ease_out|ease_in|ease_in_out|spring|smooth|bounce|elastic|back_out|expo_out|cubic_out|linear)");
         gmod("fullscreen", "растянуть элемент на весь экран (box/image/text/bar/list/...)");
         gmod("clickable", "разрешить клик по этому элементу на 3D-экране (переопределяет фильтр экрана)");
         gmod("no_click", "запретить клик по этому элементу на 3D-экране");

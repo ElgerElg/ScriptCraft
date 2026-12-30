@@ -1025,6 +1025,36 @@ public final class ExprParser {
             }
             return new Parsed(new com.scriptcraft.script.runtime.V154Actions.ActiveVanillaMenuExpr(owner), cur);
         }
+        if (w.equals("looked") && i + 1 < t.size()) {
+            String sub = word(t, i + 1);
+            String prop = switch (sub) {
+                case "block" -> "block";
+                case "parent_block", "parent" -> "parent_block";
+                case "entity" -> "entity";
+                case "player" -> "player";
+                case "npc" -> "npc";
+                case "location", "loc", "pos" -> "location";
+                case "distance", "dist" -> "distance";
+                case "type" -> "type";
+                case "name" -> "name";
+                case "kind" -> "kind";
+                case "id" -> "id";
+                case "facing" -> "facing";
+                case "hp", "health" -> "hp";
+                case "max_hp", "max_health" -> "max_hp";
+                default -> null;
+            };
+            if (prop != null) {
+                int cur = i + 2;
+                if (sub.equals("parent") && word(t, cur).equals("block")) cur++;
+                Target owner = playerTarget();
+                if ((word(t, cur).equals("of") || word(t, cur).equals("for")) && cur + 1 < t.size()) {
+                    TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                    if (tp != null) { owner = tp.target(); cur = tp.end(); }
+                }
+                return new Parsed(new com.scriptcraft.script.runtime.V154Actions.LookQueryExpr(prop, owner), cur);
+            }
+        }
         if (w.equals("all") && (word(t, i + 1).equals("regions") || word(t, i + 1).equals("zones"))) {
             return new Parsed(new com.scriptcraft.script.runtime.WorldContentActions.AllRegionsExpr(), i + 2);
         }

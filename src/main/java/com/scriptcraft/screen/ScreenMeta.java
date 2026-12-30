@@ -506,11 +506,45 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
     public static int animDelayMs(ScreenElement e) {
         String v = tagValue(e, "ad=");
         if (v == null || v.isEmpty()) return 0;
-        return Math.max(0, Math.min(5000, parseIntSafe(v, 0)));
+        return Math.max(-5000, Math.min(15000, parseIntSafe(v, 0)));
     }
 
     public static ScreenElement withAnimDelayMs(ScreenElement e, int ms) {
-        return withExtraTag(e, "ad=", ms > 0 ? Integer.toString(Math.min(5000, ms)) : "");
+        return withExtraTag(e, "ad=", ms != 0 ? Integer.toString(Math.max(-5000, Math.min(15000, ms))) : "");
+    }
+
+    /** ID (или id:enter | id:text | id:exit) элемента, после завершения анимации которого стартует этот элемент (v1.5.4). */
+    public static String animAfter(ScreenElement e) {
+        String v = tagValue(e, "af=");
+        return v == null ? "" : v.strip();
+    }
+
+    public static ScreenElement withAnimAfter(ScreenElement e, @Nullable String afterSpec) {
+        String clean = afterSpec == null ? "" : afterSpec.strip().replace(';', '_').replace('\u0001', '_').replace('\u0002', '_');
+        if ("none".equalsIgnoreCase(clean) || "off".equalsIgnoreCase(clean)) clean = "";
+        return withExtraTag(e, "af=", clean);
+    }
+
+    /** Клиентское время удержания на экране (мс) перед авто-вылетом и скрытием без таймеров сервера (v1.5.4). */
+    public static int animStayMs(ScreenElement e) {
+        String v = tagValue(e, "sty=");
+        if (v == null || v.isEmpty()) return 0;
+        return Math.max(0, Math.min(600000, parseIntSafe(v, 0)));
+    }
+
+    public static ScreenElement withAnimStayMs(ScreenElement e, int ms) {
+        return withExtraTag(e, "sty=", ms > 0 ? Integer.toString(Math.min(600000, ms)) : "");
+    }
+
+    /** Клиентский каскадный шаг задержки (мс) между элементами внутри группы/экрана (v1.5.4). */
+    public static int animStaggerMs(ScreenElement e) {
+        String v = tagValue(e, "stg=");
+        if (v == null || v.isEmpty()) return 0;
+        return Math.max(0, Math.min(5000, parseIntSafe(v, 0)));
+    }
+
+    public static ScreenElement withAnimStaggerMs(ScreenElement e, int ms) {
+        return withExtraTag(e, "stg=", ms > 0 ? Integer.toString(Math.min(5000, ms)) : "");
     }
 
     public static float animAmp(ScreenElement e) {

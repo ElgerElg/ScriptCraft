@@ -647,6 +647,7 @@ public final class HudManager {
         }
         hud.pruneOwners();
         send(player, ops);
+        LookManager.removeLookHud(player, name);
     }
 
     /** clear hud: убрать все элементы, маркеры и оверлеи, сбросить очередь тика и вернуть ванильный HUD. */
@@ -660,6 +661,7 @@ public final class HudManager {
         if (hud != null) {
             dropAll(player.getUUID(), hud);
         }
+        LookManager.clearLookHuds(player);
         List<HudOp> ops = List.of(
                 new HudOp.Clear(),
                 new HudOp.Vanilla(0),
@@ -793,6 +795,7 @@ public final class HudManager {
      * Онлайн-игрокам сразу уходят изменения, офлайн получат уже чистое состояние при входе.
      */
     public static void unloadScript(String script, MinecraftServer server) {
+        LookManager.unloadScript(script, server);
         for (Map.Entry<UUID, PlayerHud> me : HUDS.entrySet()) {
             PlayerHud hud = me.getValue();
             List<HudOp> ops = new ArrayList<>();

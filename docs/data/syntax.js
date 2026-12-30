@@ -15,8 +15,26 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.5.3",
+  version: "1.5.4",
   releases: {
+    "1.5.4": {
+      "screen-anim-chains": {
+        ru: "Добавлены 100% клиентские цепочки UI-анимаций без серверных wait и лишних пакетов для GUI, HUD, 3D-экранов и ванильных оверлеев: anim_after \"<element_id>[:enter|text|exit]\" (запуск элемента после завершения появления, печатания текста или вылета другого элемента), отрицательный anim_delay (нахлёст, например -120 мс), клиентское автоскрытие stay <мс|2.5s> с автоматическим exit_anim и каскад группы stagger <мс>, плюс выбор цепочки и кнопка «▶ Цепь» прямо в Studio GUI/HUD Editor.",
+        en: "Added 100% client-side UI animation chains with zero server wait timers or extra packets across GUI, HUD, 3D World Screens, and Vanilla Overlays: anim_after \"<element_id>[:enter|text|exit]\" (triggers after another element's enter, text reveal, or exit phase finishes), negative overlap anim_delay (e.g. -120 ms), client-side auto-hide stay <ms|2.5s> with automatic exit_anim, and group cascade stagger <ms>, plus chain selector and \"▶ Chain\" replay button in Studio GUI/HUD Editor."
+      },
+      "screen-ui-animations": {
+        ru: "Добавлено более 70 новых вариаций UI-анимаций во ВСЕ категории (GUI, HUD, 3D-экраны, списки и ванильные оверлеи): hover_anim (+12: magnetic, float_up, swing, glitch_hover, prism, skew_x, elastic_scale, elevate, ripple, corner_brackets, aura, double_border), enter_anim (+14: elastic_pop, slide_fade_*, curtain_left/right, unfold_x/y, spiral_in, squash_in, skew_in, slam_in, pixel_snap), exit_anim (+12: slide_fade_*, glitch_out, flip_out, elastic_out, spiral_out, squash_out, drop_out, curtain_out, evaporate), idle_anim (+12: orbit, wave_y, glow_pulse, rainbow_border, radar_sweep, pendulum, levitate, glitch_idle, sparkle, flicker_neon, heartbeat_glow, marquee_border), list_anim (+10: elastic_glide, neon_rail, slide_left_reveal, flip_in, depth_lift, aurora_hover, ripple_row, bracket_focus, type_reveal, magnetic_row), text_anim (+10: slide_chars, bounce_chars, shimmer_text, neon_pulse, matrix, scramble_in, color_wave, rgb_glow, shake_text, pulse_chars) и anim_ease (+6: ease_in, ease_in_out, elastic, back_out, expo_out, cubic_out).",
+        en: "Added 70+ new UI animation variations across ALL categories (GUI, HUD, 3D World Screens, lists, and vanilla overlays): hover_anim (+12: magnetic, float_up, swing, glitch_hover, prism, skew_x, elastic_scale, elevate, ripple, corner_brackets, aura, double_border), enter_anim (+14: elastic_pop, slide_fade_*, curtain_left/right, unfold_x/y, spiral_in, squash_in, skew_in, slam_in, pixel_snap), exit_anim (+12: slide_fade_*, glitch_out, flip_out, elastic_out, spiral_out, squash_out, drop_out, curtain_out, evaporate), idle_anim (+12: orbit, wave_y, glow_pulse, rainbow_border, radar_sweep, pendulum, levitate, glitch_idle, sparkle, flicker_neon, heartbeat_glow, marquee_border), list_anim (+10: elastic_glide, neon_rail, slide_left_reveal, flip_in, depth_lift, aurora_hover, ripple_row, bracket_focus, type_reveal, magnetic_row), text_anim (+10: slide_chars, bounce_chars, shimmer_text, neon_pulse, matrix, scramble_in, color_wave, rgb_glow, shake_text, pulse_chars), and anim_ease (+6: ease_in, ease_in_out, elastic, back_out, expo_out, cubic_out)."
+      },
+      "hud-look-inspect": {
+        ru: "Добавлены клиентские Look-HUD инфокарточки прямо внутри create hud (create hud \"<group>\" [for <target>] on_look <block|player|entity|npc|location|any> [\"<filter>\"|<X Y Z>] [range <R>] [radius <r>] [above_target [offset <Y>]]:): 0 мс показ с клиентскими плейсхолдерами (%target_name%, %target_hp%, %target_distance%, %parent_block% и др.) + автоматическая подгрузка живых серверных переменных и выражений ({role::%target%}, %prefix%, атрибуты) только при наведении, 3D-проекция над целью (above_target), поддержка geo_collider ParentBlock и кнопка «+Карт» в Studio HUD Editor.",
+        en: "Added client-driven Look-HUD inspect cards directly inside create hud (create hud \"<group>\" [for <target>] on_look <block|player|entity|npc|location|any> [\"<filter>\"|<X Y Z>] [range <R>] [radius <r>] [above_target [offset <Y>]]:): 0ms client appearance with instant placeholders (%target_name%, %target_hp%, %target_distance%, %parent_block%, etc.) plus live server variable and expression evaluation ({role::%target%}, %prefix%, attributes) only while aiming, optional 3D world-to-screen floating mode (above_target), geo_collider ParentBlock resolution, and one-click \"+Card\" preset in Studio HUD Editor."
+      },
+      "event-look-at": {
+        ru: "Добавлены умные события взгляда без лагов on look at и on look away для блоков (с geo_collider ParentBlock), игроков, сущностей/мобов, NPC и мировых точек (location X Y Z radius r): клиент сам делает лёгкий 10 Гц raycast и отправляет пакет на сервер ТОЛЬКО в момент смены цели (0 пакетов, пока игрок смотрит на один объект). Доступны event-block, event-entity, event-location, полные плейсхолдеры (%target%, %target_name%, %target_kind%, %target_id%, %parent_block%, %target_hp%, %distance%, %old_target%...), условие <player> is [not] looking at ... и выражения looked block|parent_block|entity|player|npc|location|distance|name|kind|id|facing|hp|max_hp [of <player>].",
+        en: "Added zero-lag smart look events on look at and on look away for blocks (with geo_collider ParentBlock support), players, entities/mobs, NPCs, and world hotspots (location X Y Z radius r): the client runs a lightweight 10 Hz raycast and sends a tiny packet ONLY when the looked-at target changes (0 packets while staring at the same target). Provides event-block, event-entity, event-location, full placeholders (%target%, %target_name%, %target_kind%, %target_id%, %parent_block%, %target_hp%, %distance%, %old_target%...), condition <player> is [not] looking at ..., and expressions looked block|parent_block|entity|player|npc|location|distance|name|kind|id|facing|hp|max_hp [of <player>]."
+      }
+    },
     "1.5.3": {
       "cfg-resourceCacheMode": {
         ru: "Добавлена индивидуальная серверная защита клиентского кэша ресурсов resourceCacheMode в scriptcraft/config.toml (по умолчанию \"encrypted\"): файлы хранятся в зашифрованном хранилище AES-256-GCM с обезличенными HMAC-SHA256 именами (.scv) и шифрованным индексом (.idx.scv); 256-битный ключ лежит только на сервере (scriptcraft/.vault.key), передаётся клиенту в RAM на время сессии и очищается при выходе; расшифровка происходит на лету в памяти без распаковки на диск; старые открытые файлы кэша автоматически шифруются на месте без повторного скачивания, а открытые копии удаляются. Также доступны режимы \"memory\" (строго только в RAM без записи на диск) и \"plain\" (обычный открытый кэш).",
@@ -3808,6 +3826,48 @@ update screen for player:
     since: "0.6.2", related: ["eff-open-screen","screen-entity-player","screen-list","screen-button","event-screen-open","event-key","hud-dynamic"]
   },
   {
+    id: "hud-look-inspect", category: "hud",
+    name: {
+      ru: "Look-HUD при наведении прицела (инфокарточки без лагов)",
+      en: "Look-Triggered HUD Cards (Zero-Lag Aim Inspect)"
+    },
+    syntax: [
+      "create hud \"<group>\" [for <target>] on_look <block|player|entity|npc|location|any> [\"<filter>\"] [range <R>] [above_target [offset <Y>]]:",
+      "create hud \"<group>\" [for <target>] on_look location <X> <Y> <Z> [radius <r>] [range <R>] [above_target [offset <Y>]]:"
+    ],
+    desc: {
+      ru: "Клиентский реактивный HUD, который **сам появляется при наведении прицела** на блок, игрока, сущность/моба, NPC или конкретную точку мира (`location X Y Z radius r`) и плавно исчезает (`exit_anim`), когда игрок отводит взгляд — **без `on move`, без серверного цикла и без лагов**!\n• **Как работает гибрид клиент + сервер:** клиент выполняет лёгкий raycast (~10 Гц) и мгновенно (0 мс) показывает карточку с клиентскими плейсхолдерами (`%target%`, `%target_name%`, `%target_id%`, `%target_kind%`, `%target_type%`, `%target_hp%`, `%target_max_hp%`, `%target_distance%`, `%target_x%`, `%target_y%`, `%target_z%`, `%target_block%`, `%parent_block%`, `%target_facing%`, `%target_npc%`). Если в элементах HUD использованы серверные `{переменные}`, кастомные атрибуты или выражения (например `{role::%target%}`, `%prefix%`), сервер автоматически вычисляет их в контексте цели при наведении и обновляет раз в 5 тиков только пока игрок смотрит.\n• **Режим `above_target [offset <Y>]`:** проецирует HUD в 3D прямо над целью (игроком, мобом, NPC, блоком или точкой). Без `above_target` карточка рисуется по обычному `anchor` на экране (например `top` или `center`).\n• **Фильтры и `geo_collider`:** фильтр поддерживает маски (`\"unionmc_scprp:*door*\"`, `\"*button*\"`, имя игрока/NPC, тип моба); при наведении на невидимую ячейку автохитбокса `scriptcraft:geo_collider` автоматически определяется исходный блок `ParentBlock` (`%parent_block%`).\n• **Управление и Studio:** удаляется обычным `remove hud \"<group>\"` или `clear hud`; при `/sc reload` и входе игрока автоматически пересинхронизируется. В **Studio HUD Editor** есть блок настройки `Взгл:` и кнопка **`+Карт`** для создания готовой инфокарточки с цепочкой анимаций.",
+      en: "A client-driven reactive HUD that **automatically appears when aiming at** a block, player, entity/mob, NPC, or exact world point (`location X Y Z radius r`) and smoothly fades out (`exit_anim`) when looking away — **no `on move`, no server polling loop, and zero lag**.\n• **Hybrid client + server architecture:** the client runs a lightweight ~10 Hz raycast and displays the card in 0ms using instant client placeholders (`%target%`, `%target_name%`, `%target_id%`, `%target_kind%`, `%target_type%`, `%target_hp%`, `%target_max_hp%`, `%target_distance%`, `%target_x%`, `%target_y%`, `%target_z%`, `%target_block%`, `%parent_block%`, `%target_facing%`, `%target_npc%`). Whenever the HUD also references server `{variables}`, custom attributes, or expressions (e.g. `{role::%target%}`, `%prefix%`), the server evaluates them in target context on aim change and live-refreshes every 5 ticks only while looking.\n• **`above_target [offset <Y>]` mode:** projects the HUD in 3D right above the targeted block, player, mob, NPC, or hotspot. Omit `above_target` to render at any normal screen `anchor` (`top`, `center`, etc.).\n• **Wildcard filters & `geo_collider`:** filters support wildcards (`\"myrpg:*door*\"`, `\"*button*\"`, player/NPC IDs, entity types); aiming at an auto-hitbox `scriptcraft:geo_collider` cell automatically resolves its source `ParentBlock` (`%parent_block%`).\n• **Lifecycle & Studio:** removed with standard `remove hud \"<group>\"` or `clear hud`; automatically resyncs on join and `/sc reload`. In **Studio HUD Editor**, configure `Look:` directly or click **`+Card`** to insert a ready-made inspect card with chained animations."
+    },
+    example: {
+      ru: `# 1. Плавающая 3D-инфокарточка над любым игроком с серверной переменной {role::...} и цепочкой анимаций
+on join or load:
+	create hud "player_inspect" for player on_look player range 10 above_target offset 0.8 enter_anim slide_fade_up exit_anim fade_out:
+		box at 0 0 size 156x46 anchor center color #E60B1120 gradient #E6152238 border #FF38BDF8 radius 6 shadow blur layer 0 id card_bg design nanovg enter_anim elastic_pop
+		text "&b&l%target_name%" at 0 -12 anchor center shadow layer 1 id card_title design nanovg text_anim typewriter text_speed 1.6 anim_after "card_bg" anim_delay -90
+		text "&7Роль: &e%{role::%target%}%  &8|  &a%target_hp%&7/%target_max_hp% HP" at 0 7 anchor center shadow layer 1 id card_sub design nanovg enter_anim slide_fade_up anim_after "card_title:text" anim_delay -50
+
+# 2. Подсказка на экране при взгляде на кастомные кнопки/двери (учитывает geo_collider ParentBlock!)
+on join or load:
+	create hud "btn_hint" for player on_look block "*button*" range 4 enter_anim pop exit_anim fade_out:
+		box at 0 32 size 140x22 anchor center color #D9111827 border #FFFACC15 radius 5 design nanovg
+		text "&e[ПКМ] &fНажать (%target_distance%м)" at 0 32 anchor center shadow layer 1 design nanovg`,
+      en: `# 1. Floating 3D inspect card above any player with live server variable {role::...} and chained animations
+on join or load:
+	create hud "player_inspect" for player on_look player range 10 above_target offset 0.8 enter_anim slide_fade_up exit_anim fade_out:
+		box at 0 0 size 156x46 anchor center color #E60B1120 gradient #E6152238 border #FF38BDF8 radius 6 shadow blur layer 0 id card_bg design nanovg enter_anim elastic_pop
+		text "&b&l%target_name%" at 0 -12 anchor center shadow layer 1 id card_title design nanovg text_anim typewriter text_speed 1.6 anim_after "card_bg" anim_delay -90
+		text "&7Role: &e%{role::%target%}%  &8|  &a%target_hp%&7/%target_max_hp% HP" at 0 7 anchor center shadow layer 1 id card_sub design nanovg enter_anim slide_fade_up anim_after "card_title:text" anim_delay -50
+
+# 2. Screen prompt when looking at custom buttons (resolves geo_collider ParentBlock automatically)
+on join or load:
+	create hud "btn_hint" for player on_look block "*button*" range 4 enter_anim pop exit_anim fade_out:
+		box at 0 32 size 140x22 anchor center color #D9111827 border #FFFACC15 radius 5 design nanovg
+		text "&e[RMB] &fPress (%target_distance%m)" at 0 32 anchor center shadow layer 1 design nanovg`
+    },
+    since: "1.5.4", related: ["event-look-at", "hud-create", "screen-anim-chains", "screen-ui-animations", "expr-geo-collider-parent"]
+  },
+  {
     id: "hud-create", category: "hud",
     name: { ru: "Создать HUD", en: "Create HUD" },
     syntax: [
@@ -4581,6 +4641,69 @@ on jump:
 	if {-frozen::%player%} is true:
 		cancel event`,
     since: "0.5.3", related: ["eff-cancel","eff-push", "event-move"]
+  },
+  {
+    id: "event-look-at", category: "events",
+    name: {
+      ru: "Взгляд на цель без лагов (on look at / on look away)",
+      en: "Zero-Lag Look Events (on look at / on look away)"
+    },
+    syntax: [
+      "on look at:",
+      "on look at <block|player|entity|npc|any> [\"<filter>\"] [range <R>]:",
+      "on look at location <X> <Y> <Z> [radius <r>] [range <R>]:",
+      "on look away [from <block|player|entity|npc|location|any> [\"<filter>\"]]:",
+      "<player> is [not] looking at <block|player|entity|npc|any> [\"<filter>\"] [range <R>]",
+      "<player> is [not] looking at location <X> <Y> <Z> [radius <r>]",
+      "looked block|parent_block|entity|player|npc|location|distance|type|name|kind|id|facing|hp|max_hp [of <player>]"
+    ],
+    desc: {
+      ru: "Умные события наведения прицела для **блоков** (включая ячейки автохитбокса `geo_collider`), **игроков**, **сущностей/мобов**, **NPC** и **конкретных точек мира** (`location X Y Z radius r`).\n• **Нулевая нагрузка на сервер:** клиент сам делает лёгкий ~10 Гц raycast (только если на сервере есть хотя бы один обработчик `on look at/away` или `Look-HUD`) и отправляет крошечный пакет **ТОЛЬКО в момент смены цели** с антидребезгом 60 мс (0 пакетов, пока игрок смотрит на один объект).\n• **Данные в событии `on look at`:** доступны объекты `event-block`, `event-entity`, `event-location` и плейсхолдеры `%target%`, `%target_name%`, `%target_id%`, `%target_kind%` (`block`/`player`/`entity`/`npc`/`location`), `%target_type%`, `%target_uuid%`, `%target_npc%`, `%target_hp%`, `%target_max_hp%`, `%target_block%`, `%parent_block%`, `%facing%`, `%location%`, `%x%`, `%y%`, `%z%`, `%distance%`.\n• **Данные в `on look away`:** дополнительно доступны `%old_target%`, `%old_target_name%`, `%old_target_kind%`, `%old_target_id%`, `%old_target_block%`, `%old_parent_block%`, `%old_target_distance%`.\n• **Условия и выражения в любом месте скрипта:** `<player> is [not] looking at ...` и `looked <block|parent_block|entity|player|npc|location|distance|type|name|kind|id|facing|hp|max_hp> [of <player>]` читают актуальную валидированную цель игрока без повторного рейкаста.",
+      en: "Smart crosshair aim events for **blocks** (including `geo_collider` auto-hitbox cells), **players**, **entities/mobs**, **NPCs**, and **exact world hotspots** (`location X Y Z radius r`).\n• **Zero server overhead:** the client runs a lightweight ~10 Hz raycast (only when at least one `on look at/away` handler or Look-HUD exists) and sends a tiny packet **ONLY when the targeted object changes** with 60ms debounce (0 packets while looking at the same target).\n• **Data inside `on look at`:** provides `event-block`, `event-entity`, `event-location`, plus placeholders `%target%`, `%target_name%`, `%target_id%`, `%target_kind%` (`block`/`player`/`entity`/`npc`/`location`), `%target_type%`, `%target_uuid%`, `%target_npc%`, `%target_hp%`, `%target_max_hp%`, `%target_block%`, `%parent_block%`, `%facing%`, `%location%`, `%x%`, `%y%`, `%z%`, `%distance%`.\n• **Data inside `on look away`:** also provides `%old_target%`, `%old_target_name%`, `%old_target_kind%`, `%old_target_id%`, `%old_target_block%`, `%old_parent_block%`, `%old_target_distance%`.\n• **Conditions & expressions anywhere:** `<player> is [not] looking at ...` and `looked <block|parent_block|entity|player|npc|location|distance|type|name|kind|id|facing|hp|max_hp> [of <player>]` read the player's latest validated target without redundant raycasts."
+    },
+    example: {
+      ru: `# Реакция на взгляд на другого игрока (переменные работают прямо внутри события!)
+on look at player range 8:
+	send action bar "&b%target_name% &8| &e%{role::%target%}% &8| &a%target_hp% HP &7(%distance%м)" to player
+
+# Реакция на взгляд на кастомную дверь (или её geo_collider!) и отведение взгляда
+on look at block "*scp_door*" range 5:
+	send action bar "&7Дверь: &f%parent_block% &8(%facing%)" to player
+
+on look away from block "*scp_door*":
+	send action bar "" to player
+
+# Реакция на взгляд на секретную точку в мире (X Y Z radius r) и проверка в команде
+on look at location 12.5 65.0 -8.5 radius 1.8 range 12:
+	send "&dВы заметили скрытый символ в точке %x%, %y%, %z%!" to player
+
+command /whatilook:
+	if player is looking at npc:
+		reply "&eВы смотрите на NPC: &f%looked npc of player% &7(%looked distance of player%м)"
+	else:
+		reply "&7Цель (%looked kind of player%): &f%looked name of player% &8[%looked id of player%]"`,
+      en: `# React when looking at another player (server variables work seamlessly!)
+on look at player range 8:
+	send action bar "&b%target_name% &8| &e%{role::%target%}% &8| &a%target_hp% HP &7(%distance%m)" to player
+
+# React when looking at a custom door (including its geo_collider cells) and looking away
+on look at block "*scp_door*" range 5:
+	send action bar "&7Door: &f%parent_block% &8(%facing%)" to player
+
+on look away from block "*scp_door*":
+	send action bar "" to player
+
+# React when looking at a world hotspot (X Y Z radius r) and query in commands
+on look at location 12.5 65.0 -8.5 radius 1.8 range 12:
+	send "&dYou spotted a hidden mark at %x%, %y%, %z%!" to player
+
+command /whatilook:
+	if player is looking at npc:
+		reply "&eLooking at NPC: &f%looked npc of player% &7(%looked distance of player%m)"
+	else:
+		reply "&7Target (%looked kind of player%): &f%looked name of player% &8[%looked id of player%]"`
+    },
+    since: "1.5.4", related: ["hud-look-inspect", "event-turning-around", "event-move", "expr-geo-collider-parent"]
   },
   {
     id: "event-move", category: "events",
@@ -6274,47 +6397,93 @@ command /checkrole <offline player>:
     since: "1.1.4", related: ["struct-command", "struct-auto-tab-complete", "cond-var-set", "target-named"]
   },
   {
+    id: "screen-anim-chains", category: "screen",
+    name: {
+      ru: "Клиентские цепочки UI-анимаций (anim_after / stay / stagger)",
+      en: "Client-Side UI Animation Chains (anim_after / stay / stagger)"
+    },
+    syntax: [
+      "<element> ... anim_after \"<element_id>\" [anim_delay <ms>]",
+      "<element> ... anim_after \"<element_id>:enter|text|exit\" [anim_delay <-5000..15000>]",
+      "<element> ... stay <ms | 2.5s | 50t> [exit_anim <anim>]",
+      "<element> ... stagger <ms> [group \"<group_name>\"]"
+    ],
+    desc: {
+      ru: "Декларативный клиентский таймлайн анимаций для элементов GUI (`open screen`), HUD (`create hud`), 3D-экранов (`create world screen`) и ванильных оверлеев (`overlay screen`). Выполняется **100% на клиенте при 60–240 FPS** — больше не нужно писать серверные `wait 15 ticks` и вручную отправлять пакеты показа/скрытия!\n• **`anim_after \"<id>[:enter|text|exit]\"`** (алиасы `after`, `after_anim`) — запускает появление элемента строго после завершения фазы другого элемента на том же экране/HUD: `\"card_bg\"` или `\"card_bg:enter\"` (после появления), `\"title:text\"` (после окончания печатания `typewriter` / `decode` / `scramble_in` / `matrix`), `\"banner:exit\"` (после завершения вылета/автоскрытия). Встроена защита от циклов и опечаток ID.\n• **Отрицательный `anim_delay` (нахлёст):** в паре с `anim_after` можно указать отрицательную задержку от `-5000` до `15000` мс (например `anim_after \"card_bg\" anim_delay -120`), чтобы следующий элемент плавно начинался чуть раньше конца предыдущего.\n• **`stay <мс | 2.5s | 50t>`** (алиасы `anim_stay`, `auto_hide`) — клиентское время жизни элемента после его появления: по истечении автоматически проигрывается `exit_anim` (или `fade_out`) и элемент исчезает без единого серверного таймера! (Примечание: `stay open` продолжает работать как синоним `keep open`.)\n• **`stagger <мс>`** (алиасы `group_stagger`, `anim_stagger`) — автоматический каскад задержки для элементов одной группы (`group \"...\"`) или одного экрана (0 мс, +N мс, +2N мс...).\n• **Поддержка в Studio:** во вкладке «Анимации» доступны выпадающий список **`Посл:`** (подставляет все ID и `:text`/`:exit` фазы экрана), поля **`Зад`**, **`Каск`**, **`Автоскрытие (мс)`** и кнопка **`▶ Цепь`** для живого проигрывания всей цепочки прямо на холсте.",
+      en: "Declarative client-side animation timeline for GUI (`open screen`), HUD (`create hud`), 3D World Screens (`create world screen`), and Vanilla Overlays (`overlay screen`). Runs **100% client-side at 60–240 FPS** with zero server `wait` timers or extra show/hide packets.\n• **`anim_after \"<id>[:enter|text|exit]\"`** (aliases `after`, `after_anim`) — starts this element right after another element in the same screen/HUD finishes its phase: `\"card_bg\"` or `\"card_bg:enter\"` (after enter), `\"title:text\"` (after `typewriter` / `decode` / `scramble_in` / `matrix` finishes revealing), or `\"banner:exit\"` (after exit/auto-hide finishes). Built-in cycle and typo timeout protection prevents stuck elements.\n• **Negative `anim_delay` (overlap):** when paired with `anim_after`, `anim_delay` accepts `-5000..15000` ms (e.g. `anim_after \"card_bg\" anim_delay -120`) so the next element smoothly overlaps the end of its parent.\n• **`stay <ms | 2.5s | 50t>`** (aliases `anim_stay`, `auto_hide`) — client-side lifetime after entering: automatically triggers `exit_anim` (or `fade_out`) and hides the element cleanly without server timers. (`stay open` remains an alias of `keep open`.)\n• **`stagger <ms>`** (aliases `group_stagger`, `anim_stagger`) — automatically cascades start delays across elements sharing a `group` or screen (0ms, +Nms, +2Nms...).\n• **Studio UI:** the Animations inspector provides the **`Aftr:`** dropdown (auto-listing element IDs plus `:text`/`:exit` phases), **`Dly`**, **`Stg`**, **`Stay ms`** fields, and **`▶ Chain`** button to preview the entire timeline live on canvas."
+    },
+    example: {
+      ru: `# Тост-уведомление с цепочкой анимаций и клиентским автоскрытием (0 серверных wait!)
+command /toast:
+	create hud "quest_toast" for player:
+		box at 0 26 size 210x48 anchor top color #E60F172A border #FF38BDF8 radius 8 shadow blur layer 0 id toast_bg design nanovg enter_anim elastic_pop exit_anim slide_fade_up stay 3.5s
+		text "&b&lНОВОЕ ЗАДАНИЕ" at 0 18 anchor top shadow layer 1 id toast_hdr design nanovg text_anim scramble_in text_speed 1.8 anim_after "toast_bg" anim_delay -100 stay 3.2s exit_anim fade_out
+		text "&7Найдите ключ-карту 2-го уровня" at 0 34 anchor top shadow layer 1 id toast_sub design nanovg enter_anim slide_fade_up anim_after "toast_hdr:text" anim_delay -60 stay 2.8s exit_anim fade_out
+
+# Каскад кнопок меню через stagger без ручного подсчёта anim_delay
+command /cascade_menu:
+	open screen "Каскад" to player:
+		button "&a1. Профиль" at 0 -30 size 150x22 group "menu_btns" design nanovg enter_anim slide_fade_left stagger 75 hover_anim corner_brackets close
+		button "&e2. Навыки" at 0 0 size 150x22 group "menu_btns" design nanovg enter_anim slide_fade_left stagger 75 hover_anim corner_brackets close
+		button "&b3. Настройки" at 0 30 size 150x22 group "menu_btns" design nanovg enter_anim slide_fade_left stagger 75 hover_anim corner_brackets close`,
+      en: `# Self-dismissing toast HUD with chained animations and client auto-hide (zero server wait!)
+command /toast:
+	create hud "quest_toast" for player:
+		box at 0 26 size 210x48 anchor top color #E60F172A border #FF38BDF8 radius 8 shadow blur layer 0 id toast_bg design nanovg enter_anim elastic_pop exit_anim slide_fade_up stay 3.5s
+		text "&b&lNEW OBJECTIVE" at 0 18 anchor top shadow layer 1 id toast_hdr design nanovg text_anim scramble_in text_speed 1.8 anim_after "toast_bg" anim_delay -100 stay 3.2s exit_anim fade_out
+		text "&7Find the Level-2 Keycard" at 0 34 anchor top shadow layer 1 id toast_sub design nanovg enter_anim slide_fade_up anim_after "toast_hdr:text" anim_delay -60 stay 2.8s exit_anim fade_out
+
+# Auto-cascading menu buttons via stagger without manual anim_delay math
+command /cascade_menu:
+	open screen "Cascade" to player:
+		button "&a1. Profile" at 0 -30 size 150x22 group "menu_btns" design nanovg enter_anim slide_fade_left stagger 75 hover_anim corner_brackets close
+		button "&e2. Skills" at 0 0 size 150x22 group "menu_btns" design nanovg enter_anim slide_fade_left stagger 75 hover_anim corner_brackets close
+		button "&b3. Settings" at 0 30 size 150x22 group "menu_btns" design nanovg enter_anim slide_fade_left stagger 75 hover_anim corner_brackets close`
+    },
+    since: "1.5.4", related: ["screen-ui-animations", "hud-look-inspect", "hud-create", "eff-open-screen", "screen-vanilla-overlay"]
+  },
+  {
     id: "screen-ui-animations", category: "screen",
     name: {
       ru: "Плавные UI-анимации элементов и списков (Vanilla + NanoVG)",
       en: "Smooth UI Element & List Animations (Vanilla + NanoVG)"
     },
     syntax: [
-      "<element> ... hover_anim scale|lift|press|slide_right|slide_left|slide_up|slide_down|glow|border_glow|neon_border|shimmer|scanline|bounce|heartbeat|shake|tilt|pulse|underline|rubber|wobble|flash",
-      "<element> ... enter_anim fade|pop|slide_up|slide_down|slide_left|slide_right|drop_in|rise_in|swing_in|glitch_in|zoom_in|zoom_out|bounce_in|flip_in|rotate_in|expand_x|expand_y",
-      "<element> ... exit_anim fade_out|shrink|fly_up|fly_down|fly_left|fly_right|zoom_out|rotate_out|collapse",
-      "<element> ... idle_anim float|bob|pulse|heartbeat|glow|neon_border|shimmer|scanline|stripes|sway|tilt_wave|breathe|blink|spin|jitter",
-      "list ... list_anim glide|accent_bar|wave|shimmer|scanline|pop|slide_indent|glow_row|cascade|stagger_pop",
-      "<element|row> ... text_anim typewriter|typewriter_cursor|decode|wave|rainbow|glitch|flicker|fade_chars [text_speed <0.1..5.0>] [text_loop]",
-      "<element> ... in_ms <ms> out_ms <ms> hover_ms <ms> anim_delay <ms> anim_speed <0.1..5.0> anim_amp <0.1..3.0> anim_ease ease_out|spring|smooth|bounce|linear",
-      "<element> ... [hover_speed|idle_speed|list_speed <0.1..5.0>] [hover_amp|enter_amp|exit_amp|idle_amp|text_amp|list_amp <0.1..3.0>]",
-      "<element> ... [hover_delay|exit_delay|idle_delay|text_delay|list_delay <ms>] [anim_color #AARRGGBB]"
+      "<element> ... hover_anim scale|lift|press|slide_*|glow|border_glow|neon_border|shimmer|scanline|bounce|heartbeat|shake|tilt|pulse|underline|rubber|wobble|flash|magnetic|float_up|swing|glitch_hover|prism|skew_x|elastic_scale|elevate|ripple|corner_brackets|aura|double_border",
+      "<element> ... enter_anim fade|pop|slide_*|drop_in|rise_in|swing_in|glitch_in|zoom_in|zoom_out|bounce_in|flip_in|rotate_in|expand_x|expand_y|elastic_pop|slide_fade_*|curtain_left|curtain_right|unfold_x|unfold_y|spiral_in|squash_in|skew_in|slam_in|pixel_snap",
+      "<element> ... exit_anim fade_out|shrink|fly_*|zoom_out|rotate_out|collapse|slide_fade_*|glitch_out|flip_out|elastic_out|spiral_out|squash_out|drop_out|curtain_out|evaporate",
+      "<element> ... idle_anim float|bob|pulse|heartbeat|glow|neon_border|shimmer|scanline|stripes|sway|tilt_wave|breathe|blink|spin|jitter|orbit|wave_y|glow_pulse|rainbow_border|radar_sweep|pendulum|levitate|glitch_idle|sparkle|flicker_neon|heartbeat_glow|marquee_border",
+      "list ... list_anim glide|accent_bar|wave|shimmer|scanline|pop|slide_indent|glow_row|cascade|stagger_pop|elastic_glide|neon_rail|slide_left_reveal|flip_in|depth_lift|aurora_hover|ripple_row|bracket_focus|type_reveal|magnetic_row",
+      "<element|row> ... text_anim typewriter|typewriter_cursor|decode|wave|rainbow|glitch|flicker|fade_chars|slide_chars|bounce_chars|shimmer_text|neon_pulse|matrix|scramble_in|color_wave|rgb_glow|shake_text|pulse_chars [text_speed <0.1..5.0>] [text_loop]",
+      "<element> ... in_ms <ms> out_ms <ms> hover_ms <ms> anim_delay <ms> anim_speed <0.1..5.0> anim_amp <0.1..3.0> anim_ease ease_out|ease_in|ease_in_out|spring|smooth|bounce|elastic|back_out|expo_out|cubic_out|linear",
+      "<element> ... [anim_after \"<id>[:enter|text|exit]\"] [stay <ms|2.5s>] [stagger <ms>] [anim_color #AARRGGBB]",
+      "<element> ... [hover_speed|idle_speed|list_speed <0.1..5.0>] [hover_amp|enter_amp|exit_amp|idle_amp|text_amp|list_amp <0.1..3.0>] [hover_delay|exit_delay|idle_delay|text_delay|list_delay <ms>]"
     ],
     desc: {
-      ru: "Встроенный 60–240 FPS движок плавных UI-анимаций для любых элементов GUI (`open screen`), HUD (`create hud`), 3D-экранов (`create world screen`) и живого предпросмотра в Studio GUI Editor. Работает в **Vanilla**, **NanoVG** и с кастомными `.ttf`/`.otf` шрифтами:\n• **`hover_anim`** — реакция на курсор (`scale`, `lift`, `press`, `slide_*`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `bounce`, `heartbeat`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — анимация появления (`fade`, `pop`, `slide_*`, `drop_in`, `rise_in`, `swing_in`, `glitch_in`, `zoom_in/out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x/y`).\n• **`exit_anim`** — анимация вылета/исчезновения при закрытии экрана (`fade_out`, `shrink`, `fly_*`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — фоновая анимация (`float`, `bob`, `pulse`, `heartbeat`, `glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `sway`, `tilt_wave`, `breathe`, `blink`, `spin`, `jitter`).\n• **`list_anim`** — перетекание и появление строк `list` (`glide`, `accent_bar`, `wave`, `shimmer`, `scanline`, `pop`, `slide_indent`, `glow_row`, `cascade`, `stagger_pop`).\n• **`text_anim` (v1.3.6)** — посимвольные анимации текста (`typewriter`, `typewriter_cursor`, `decode`, `wave`, `rainbow`, `glitch`, `flicker`, `fade_chars`) на `text`, `button`, `bar`, `slider`, `toggle` и в строках/колонках `list` (+ `text_speed`, `text_amp`, `text_delay`, `text_loop`).\n• **Полный контроль скорости, силы, задержки и цвета (v1.5.1):** общая скорость `anim_speed` (`0.1..5.0`) и индивидуальные `hover_speed`, `idle_speed`, `list_speed`, `text_speed`; общая сила `anim_amp` (`0.1..3.0`) и индивидуальные `hover_amp`, `enter_amp`, `exit_amp`, `idle_amp`, `text_amp`, `list_amp`; общая задержка `anim_delay` и индивидуальные `hover_delay`, `exit_delay`, `idle_delay`, `text_delay`, `list_delay` (мс); цвет акцента **`anim_color #AARRGGBB`** (меняет цвет `glide`, `accent_bar`, `wave`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `underline`, `flash`, курсора/декодирования текста — редактируется прямо в Studio во вкладках «Анимации» и «Стиль»).",
-      en: "Built-in 60–240 FPS UI animation engine for any GUI (`open screen`), HUD (`create hud`), 3D World Screen (`create world screen`), and live preview in Studio GUI Editor. Works in **Vanilla**, **NanoVG**, and custom `.ttf`/`.otf` fonts:\n• **`hover_anim`** — cursor hover effects (`scale`, `lift`, `press`, `slide_*`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `bounce`, `heartbeat`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`).\n• **`enter_anim`** — open/enter animations (`fade`, `pop`, `slide_*`, `drop_in`, `rise_in`, `swing_in`, `glitch_in`, `zoom_in/out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x/y`).\n• **`exit_anim`** — close/fly-out transitions (`fade_out`, `shrink`, `fly_*`, `zoom_out`, `rotate_out`, `collapse`).\n• **`idle_anim`** — continuous loop effects (`float`, `bob`, `pulse`, `heartbeat`, `glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `sway`, `tilt_wave`, `breathe`, `blink`, `spin`, `jitter`).\n• **`list_anim`** — `list` row hover and entrance transitions (`glide`, `accent_bar`, `wave`, `shimmer`, `scanline`, `pop`, `slide_indent`, `glow_row`, `cascade`, `stagger_pop`).\n• **`text_anim` (v1.3.6)** — per-character text animations (`typewriter`, `typewriter_cursor`, `decode`, `wave`, `rainbow`, `glitch`, `flicker`, `fade_chars`) on `text`, `button`, `bar`, `slider`, `toggle`, and `list` rows/columns (+ `text_speed`, `text_amp`, `text_delay`, `text_loop`).\n• **Full Speed, Strength, Delay & Color Control (v1.5.1):** base `anim_speed` (`0.1..5.0`) and per-category `hover_speed`, `idle_speed`, `list_speed`, `text_speed`; base `anim_amp` (`0.1..3.0`) and per-category `hover_amp`, `enter_amp`, `exit_amp`, `idle_amp`, `text_amp`, `list_amp`; base `anim_delay` and per-category `hover_delay`, `exit_delay`, `idle_delay`, `text_delay`, `list_delay` (ms); plus **`anim_color #AARRGGBB`** to tint `glide`, `accent_bar`, `wave`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `underline`, `flash`, and text decode/cursor effects — with a live color picker in both Studio Style and Animations tabs."
+      ru: "Встроенный 60–240 FPS движок плавных UI-анимаций для любых элементов GUI (`open screen`), HUD (`create hud`), 3D-экранов (`create world screen`), ванильных оверлеев (`overlay screen`) и живого предпросмотра в Studio GUI Editor. Работает в **Vanilla**, **NanoVG** и с кастомными `.ttf`/`.otf` шрифтами:\n• **`hover_anim` (33 вариации, +12 в v1.5.4)** — `scale`, `lift`, `press`, `slide_up/down/left/right`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `bounce`, `heartbeat`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`, а также новые `magnetic`, `float_up`, `swing`, `glitch_hover`, `prism`, `skew_x`, `elastic_scale`, `elevate`, `ripple`, `corner_brackets`, `aura`, `double_border`.\n• **`enter_anim` (31 вариация, +14 в v1.5.4)** — `fade`, `pop`, `slide_*`, `drop_in`, `rise_in`, `swing_in`, `glitch_in`, `zoom_in/out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x/y`, плюс `elastic_pop`, `slide_fade_up/down/left/right`, `curtain_left/right`, `unfold_x/y`, `spiral_in`, `squash_in`, `skew_in`, `slam_in`, `pixel_snap`.\n• **`exit_anim` (21 вариация, +12 в v1.5.4)** — `fade_out`, `shrink`, `fly_*`, `zoom_out`, `rotate_out`, `collapse`, плюс `slide_fade_up/down/left/right`, `glitch_out`, `flip_out`, `elastic_out`, `spiral_out`, `squash_out`, `drop_out`, `curtain_out`, `evaporate`.\n• **`idle_anim` (27 вариаций, +12 в v1.5.4)** — `float`, `bob`, `pulse`, `heartbeat`, `glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `sway`, `tilt_wave`, `breathe`, `blink`, `spin`, `jitter`, плюс `orbit`, `wave_y`, `glow_pulse`, `rainbow_border`, `radar_sweep`, `pendulum`, `levitate`, `glitch_idle`, `sparkle`, `flicker_neon`, `heartbeat_glow`, `marquee_border`.\n• **`list_anim` (20 вариаций, +10 в v1.5.4)** — `glide`, `accent_bar`, `wave`, `shimmer`, `scanline`, `pop`, `slide_indent`, `glow_row`, `cascade`, `stagger_pop`, плюс `elastic_glide`, `neon_rail`, `slide_left_reveal`, `flip_in`, `depth_lift`, `aurora_hover`, `ripple_row`, `bracket_focus`, `type_reveal`, `magnetic_row`.\n• **`text_anim` (18 вариаций, +10 в v1.5.4)** — `typewriter`, `typewriter_cursor`, `decode`, `wave`, `rainbow`, `glitch`, `flicker`, `fade_chars`, плюс `slide_chars`, `bounce_chars`, `shimmer_text`, `neon_pulse`, `matrix`, `scramble_in`, `color_wave`, `rgb_glow`, `shake_text`, `pulse_chars` (+ `text_speed`, `text_amp`, `text_delay`, `text_loop`).\n• **Кривые (`anim_ease`), цепочки (`anim_after`/`stay`/`stagger`) и тонкий контроль (v1.5.1–1.5.4):** 11 кривых плавности (`ease_out`, `ease_in`, `ease_in_out`, `spring`, `smooth`, `bounce`, `elastic`, `back_out`, `expo_out`, `cubic_out`, `linear`), клиентские цепочки (`anim_after`, `stay`, `stagger`), общие и индивидуальные `speed`/`amp`/`delay` и цвет акцента **`anim_color #AARRGGBB`**.",
+      en: "Built-in 60–240 FPS UI animation engine for GUI (`open screen`), HUD (`create hud`), 3D World Screens (`create world screen`), Vanilla Overlays (`overlay screen`), and live Studio GUI Editor preview. Works across **Vanilla**, **NanoVG**, and custom `.ttf`/`.otf` fonts:\n• **`hover_anim` (33 variations, +12 in v1.5.4)** — `scale`, `lift`, `press`, `slide_up/down/left/right`, `glow`, `border_glow`, `neon_border`, `shimmer`, `scanline`, `bounce`, `heartbeat`, `shake`, `tilt`, `pulse`, `underline`, `rubber`, `wobble`, `flash`, plus `magnetic`, `float_up`, `swing`, `glitch_hover`, `prism`, `skew_x`, `elastic_scale`, `elevate`, `ripple`, `corner_brackets`, `aura`, `double_border`.\n• **`enter_anim` (31 variations, +14 in v1.5.4)** — `fade`, `pop`, `slide_*`, `drop_in`, `rise_in`, `swing_in`, `glitch_in`, `zoom_in/out`, `bounce_in`, `flip_in`, `rotate_in`, `expand_x/y`, plus `elastic_pop`, `slide_fade_up/down/left/right`, `curtain_left/right`, `unfold_x/y`, `spiral_in`, `squash_in`, `skew_in`, `slam_in`, `pixel_snap`.\n• **`exit_anim` (21 variations, +12 in v1.5.4)** — `fade_out`, `shrink`, `fly_*`, `zoom_out`, `rotate_out`, `collapse`, plus `slide_fade_up/down/left/right`, `glitch_out`, `flip_out`, `elastic_out`, `spiral_out`, `squash_out`, `drop_out`, `curtain_out`, `evaporate`.\n• **`idle_anim` (27 variations, +12 in v1.5.4)** — `float`, `bob`, `pulse`, `heartbeat`, `glow`, `neon_border`, `shimmer`, `scanline`, `stripes`, `sway`, `tilt_wave`, `breathe`, `blink`, `spin`, `jitter`, plus `orbit`, `wave_y`, `glow_pulse`, `rainbow_border`, `radar_sweep`, `pendulum`, `levitate`, `glitch_idle`, `sparkle`, `flicker_neon`, `heartbeat_glow`, `marquee_border`.\n• **`list_anim` (20 variations, +10 in v1.5.4)** — `glide`, `accent_bar`, `wave`, `shimmer`, `scanline`, `pop`, `slide_indent`, `glow_row`, `cascade`, `stagger_pop`, plus `elastic_glide`, `neon_rail`, `slide_left_reveal`, `flip_in`, `depth_lift`, `aurora_hover`, `ripple_row`, `bracket_focus`, `type_reveal`, `magnetic_row`.\n• **`text_anim` (18 variations, +10 in v1.5.4)** — `typewriter`, `typewriter_cursor`, `decode`, `wave`, `rainbow`, `glitch`, `flicker`, `fade_chars`, plus `slide_chars`, `bounce_chars`, `shimmer_text`, `neon_pulse`, `matrix`, `scramble_in`, `color_wave`, `rgb_glow`, `shake_text`, `pulse_chars` (+ `text_speed`, `text_amp`, `text_delay`, `text_loop`).\n• **Easings (`anim_ease`), chains (`anim_after`/`stay`/`stagger`) & per-category tuning (v1.5.1–1.5.4):** 11 easing curves (`ease_out`, `ease_in`, `ease_in_out`, `spring`, `smooth`, `bounce`, `elastic`, `back_out`, `expo_out`, `cubic_out`, `linear`), client animation chains, global and per-category `speed`/`amp`/`delay`, and accent tint **`anim_color #AARRGGBB`**."
     },
     example: {
       ru: `command /animdemo:
 	open screen "Анимации" to player:
-		box at 0 0 size 240x190 color #D9111827 border #38BDF8 radius 10 design nanovg enter_anim pop anim_speed 1.3
-		text "&b&lВремя: %client_time_sec%" at 0 -76 shadow enter_anim drop_in text_anim typewriter_cursor text_speed 1.4 anim_color #FF22C55E
-		list at 0 -10 size 200x88 design nanovg list_anim glide list_speed 1.6 list_amp 1.2 anim_color #FFF59E0B:
+		box at 0 0 size 240x190 color #D9111827 border #38BDF8 radius 10 design nanovg id bg_box enter_anim elastic_pop idle_anim radar_sweep anim_speed 1.2
+		text "&b&lВремя: %client_time_sec%" at 0 -76 shadow id title_txt enter_anim slide_fade_down text_anim shimmer_text text_speed 1.4 anim_after "bg_box" anim_delay -80 anim_color #FF22C55E
+		list at 0 -10 size 200x88 design nanovg list_anim aurora_hover list_speed 1.5 list_amp 1.2 anim_after "bg_box" anim_color #FFF59E0B:
 			row "&fВыживание" run "/say Выживание"
 			row "&eАрена PvP" run "/say Арена"
 			row "&bТворческий" run "/say Творческий"
-		button "&aИграть" at 0 66 size 140x24 color #22C55E design nanovg hover_anim shimmer hover_speed 1.5 hover_delay 80 idle_anim float idle_speed 1.8 idle_amp 0.8 anim_color #FF38BDF8 run "/say Старт!"`,
+		button "&aИграть" at 0 66 size 140x24 color #22C55E design nanovg enter_anim slam_in anim_after "title_txt" hover_anim corner_brackets idle_anim levitate anim_color #FF38BDF8 run "/say Старт!"`,
       en: `command /animdemo:
 	open screen "Animations" to player:
-		box at 0 0 size 240x190 color #D9111827 border #38BDF8 radius 10 design nanovg enter_anim pop anim_speed 1.3
-		text "&b&lTime: %client_time_sec%" at 0 -76 shadow enter_anim drop_in text_anim typewriter_cursor text_speed 1.4 anim_color #FF22C55E
-		list at 0 -10 size 200x88 design nanovg list_anim glide list_speed 1.6 list_amp 1.2 anim_color #FFF59E0B:
+		box at 0 0 size 240x190 color #D9111827 border #38BDF8 radius 10 design nanovg id bg_box enter_anim elastic_pop idle_anim radar_sweep anim_speed 1.2
+		text "&b&lTime: %client_time_sec%" at 0 -76 shadow id title_txt enter_anim slide_fade_down text_anim shimmer_text text_speed 1.4 anim_after "bg_box" anim_delay -80 anim_color #FF22C55E
+		list at 0 -10 size 200x88 design nanovg list_anim aurora_hover list_speed 1.5 list_amp 1.2 anim_after "bg_box" anim_color #FFF59E0B:
 			row "&fSurvival" run "/say Survival"
 			row "&ePvP Arena" run "/say Arena"
 			row "&bCreative" run "/say Creative"
-		button "&aPlay" at 0 66 size 140x24 color #22C55E design nanovg hover_anim shimmer hover_speed 1.5 hover_delay 80 idle_anim float idle_speed 1.8 idle_amp 0.8 anim_color #FF38BDF8 run "/say Start!"`
+		button "&aPlay" at 0 66 size 140x24 color #22C55E design nanovg enter_anim slam_in anim_after "title_txt" hover_anim corner_brackets idle_anim levitate anim_color #FF38BDF8 run "/say Start!"`
     },
-    since: "1.1.9", related: ["screen-text-animations","screen-list-row-boxes","screen-button","screen-text","eff-open-screen","screen-dim-responsive"]
+    since: "1.1.9", related: ["screen-anim-chains","screen-text-animations","screen-list-row-boxes","screen-button","screen-text","eff-open-screen","screen-dim-responsive"]
   },
   {
     id: "screen-dim-responsive", category: "screen",

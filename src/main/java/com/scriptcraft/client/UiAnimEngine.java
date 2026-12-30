@@ -27,31 +27,46 @@ public final class UiAnimEngine {
     public static final List<String> HOVER_ANIMS = List.of(
             "none", "scale", "lift", "press", "slide_right", "slide_left", "slide_up", "slide_down",
             "glow", "border_glow", "neon_border", "shimmer", "scanline", "bounce", "heartbeat",
-            "shake", "tilt", "pulse", "underline", "rubber", "wobble", "flash"
+            "shake", "tilt", "pulse", "underline", "rubber", "wobble", "flash",
+            "magnetic", "float_up", "swing", "glitch_hover", "prism", "skew_x",
+            "elastic_scale", "elevate", "ripple", "corner_brackets", "aura", "double_border"
     );
     public static final List<String> ENTER_ANIMS = List.of(
             "none", "fade", "pop", "slide_up", "slide_down", "slide_left", "slide_right",
             "drop_in", "rise_in", "swing_in", "glitch_in",
-            "zoom_in", "zoom_out", "bounce_in", "flip_in", "rotate_in", "expand_x", "expand_y"
+            "zoom_in", "zoom_out", "bounce_in", "flip_in", "rotate_in", "expand_x", "expand_y",
+            "elastic_pop", "slide_fade_up", "slide_fade_down", "slide_fade_left", "slide_fade_right",
+            "curtain_left", "curtain_right", "unfold_x", "unfold_y", "spiral_in",
+            "squash_in", "skew_in", "slam_in", "pixel_snap"
     );
     public static final List<String> EXIT_ANIMS = List.of(
             "none", "fade_out", "shrink", "fly_up", "fly_down", "fly_left", "fly_right",
-            "zoom_out", "rotate_out", "collapse"
+            "zoom_out", "rotate_out", "collapse",
+            "slide_fade_up", "slide_fade_down", "slide_fade_left", "slide_fade_right",
+            "glitch_out", "flip_out", "elastic_out", "spiral_out",
+            "squash_out", "drop_out", "curtain_out", "evaporate"
     );
     public static final List<String> IDLE_ANIMS = List.of(
             "none", "float", "bob", "pulse", "heartbeat", "glow", "neon_border", "shimmer",
-            "scanline", "stripes", "sway", "tilt_wave", "breathe", "blink", "spin", "jitter"
+            "scanline", "stripes", "sway", "tilt_wave", "breathe", "blink", "spin", "jitter",
+            "orbit", "wave_y", "glow_pulse", "rainbow_border", "radar_sweep", "pendulum",
+            "levitate", "glitch_idle", "sparkle", "flicker_neon", "heartbeat_glow", "marquee_border"
     );
     public static final List<String> LIST_ANIMS = List.of(
             "none", "glide", "accent_bar", "wave", "shimmer", "scanline", "pop",
-            "slide_indent", "glow_row", "cascade", "stagger_pop"
+            "slide_indent", "glow_row", "cascade", "stagger_pop",
+            "elastic_glide", "neon_rail", "slide_left_reveal", "flip_in", "depth_lift",
+            "aurora_hover", "ripple_row", "bracket_focus", "type_reveal", "magnetic_row"
     );
     public static final List<String> TEXT_ANIMS = List.of(
             "none", "typewriter", "typewriter_cursor", "decode", "wave",
-            "rainbow", "glitch", "flicker", "fade_chars"
+            "rainbow", "glitch", "flicker", "fade_chars",
+            "slide_chars", "bounce_chars", "shimmer_text", "neon_pulse", "matrix",
+            "scramble_in", "color_wave", "rgb_glow", "shake_text", "pulse_chars"
     );
     public static final List<String> EASINGS = List.of(
-            "ease_out", "spring", "smooth", "bounce", "linear"
+            "ease_out", "spring", "smooth", "bounce", "linear",
+            "ease_in", "ease_in_out", "elastic", "back_out", "expo_out", "cubic_out"
     );
 
     public record AnimConfig(
@@ -75,19 +90,33 @@ public final class UiAnimEngine {
             int hoverDelayMs,
             int exitDelayMs,
             int idleDelayMs,
-            int animColor
+            int animColor,
+            String animAfter,
+            int stayMs,
+            int staggerMs,
+            String groupId
     ) {
         public AnimConfig(String hoverAnim, String enterAnim, String exitAnim, String idleAnim,
                           int inMs, int outMs, int hoverMs, int delayMs, float amp, String ease) {
             this(hoverAnim, enterAnim, exitAnim, idleAnim, inMs, outMs, hoverMs, delayMs, amp, ease,
-                    0f, 0f, 0f, 0f, 1.0f, 0f, 0f, -1, -1, -1, 0);
+                    0f, 0f, 0f, 0f, 1.0f, 0f, 0f, -1, -1, -1, 0, "", 0, 0, "");
         }
 
         public AnimConfig(String hoverAnim, String enterAnim, String exitAnim, String idleAnim,
                           int inMs, int outMs, int hoverMs, int delayMs, float amp, String ease,
                           float hoverAmp, float enterAmp, float exitAmp, float idleAmp) {
             this(hoverAnim, enterAnim, exitAnim, idleAnim, inMs, outMs, hoverMs, delayMs, amp, ease,
-                    hoverAmp, enterAmp, exitAmp, idleAmp, 1.0f, 0f, 0f, -1, -1, -1, 0);
+                    hoverAmp, enterAmp, exitAmp, idleAmp, 1.0f, 0f, 0f, -1, -1, -1, 0, "", 0, 0, "");
+        }
+
+        public AnimConfig(String hoverAnim, String enterAnim, String exitAnim, String idleAnim,
+                          int inMs, int outMs, int hoverMs, int delayMs, float amp, String ease,
+                          float hoverAmp, float enterAmp, float exitAmp, float idleAmp,
+                          float animSpeed, float hoverSpeed, float idleSpeed,
+                          int hoverDelayMs, int exitDelayMs, int idleDelayMs, int animColor) {
+            this(hoverAnim, enterAnim, exitAnim, idleAnim, inMs, outMs, hoverMs, delayMs, amp, ease,
+                    hoverAmp, enterAmp, exitAmp, idleAmp, animSpeed, hoverSpeed, idleSpeed,
+                    hoverDelayMs, exitDelayMs, idleDelayMs, animColor, "", 0, 0, "");
         }
 
         public static AnimConfig from(ScreenElement el) {
@@ -112,7 +141,11 @@ public final class UiAnimEngine {
                     ScreenMeta.hoverAnimDelayMs(el),
                     ScreenMeta.exitAnimDelayMs(el),
                     ScreenMeta.idleAnimDelayMs(el),
-                    ScreenMeta.animColor(el)
+                    ScreenMeta.animColor(el),
+                    ScreenMeta.animAfter(el),
+                    ScreenMeta.animStayMs(el),
+                    ScreenMeta.animStaggerMs(el),
+                    ScreenMeta.groupId(el)
             );
         }
 
@@ -121,7 +154,10 @@ public final class UiAnimEngine {
                     && (enterAnim == null || enterAnim.isEmpty())
                     && (exitAnim == null || exitAnim.isEmpty())
                     && (idleAnim == null || idleAnim.isEmpty())
-                    && delayMs <= 0;
+                    && delayMs == 0
+                    && (animAfter == null || animAfter.isEmpty())
+                    && stayMs <= 0
+                    && staggerMs <= 0;
         }
     }
 
@@ -170,6 +206,9 @@ public final class UiAnimEngine {
         long hoverStartedMs;
         boolean wasHovered;
         long enterStartMs;
+        long enterDoneMs;
+        long autoExitStartMs;
+        boolean triggeredAfter;
         long lastSeenNs;
     }
 
@@ -192,11 +231,29 @@ public final class UiAnimEngine {
     private static final Map<String, ElemState> ELEM_STATES = new ConcurrentHashMap<>();
     private static final Map<String, ListGlideState> LIST_STATES = new ConcurrentHashMap<>();
     private static final Map<String, TextAnimState> TEXT_STATES = new ConcurrentHashMap<>();
+    /** Клиентский трекер завершённых и ожидаемых фаз анимаций для цепочек {@code anim_after} (v1.5.4). */
+    private static final Map<String, Long> PHASE_END_MS = new ConcurrentHashMap<>();
+    private static final Map<String, Long> PHASE_EST_END_MS = new ConcurrentHashMap<>();
+    private static final Map<String, Long> SCOPE_OPEN_MS = new ConcurrentHashMap<>();
+    private static final Map<String, Integer> STAGGER_INDEX = new ConcurrentHashMap<>();
+    private static final Map<String, Integer> STAGGER_COUNTER = new ConcurrentHashMap<>();
+    private static String activeRenderScope = "";
+
+    public static void setActiveScope(String scope) {
+        activeRenderScope = scope == null ? "" : scope;
+    }
+
+    public static void clearActiveScope() {
+        activeRenderScope = "";
+    }
 
     public static void resetEnterTime(String key) {
         ElemState st = ELEM_STATES.get(key);
         if (st != null) {
             st.enterStartMs = System.currentTimeMillis();
+            st.enterDoneMs = 0L;
+            st.autoExitStartMs = 0L;
+            st.triggeredAfter = false;
         }
         TEXT_STATES.keySet().removeIf(k -> k.startsWith(key));
         LIST_STATES.keySet().removeIf(k -> k.startsWith("lst:") && k.contains(key));
@@ -213,6 +270,60 @@ public final class UiAnimEngine {
         ELEM_STATES.keySet().removeIf(k -> k.startsWith(prefix));
         LIST_STATES.keySet().removeIf(k -> k.startsWith(prefix));
         TEXT_STATES.keySet().removeIf(k -> k.startsWith(prefix));
+        PHASE_END_MS.keySet().removeIf(k -> k.startsWith(prefix));
+        PHASE_EST_END_MS.keySet().removeIf(k -> k.startsWith(prefix));
+        SCOPE_OPEN_MS.keySet().removeIf(k -> k.startsWith(prefix));
+        STAGGER_INDEX.keySet().removeIf(k -> k.startsWith(prefix));
+        STAGGER_COUNTER.keySet().removeIf(k -> k.startsWith(prefix));
+    }
+
+    /** Перезапускает всю цепочку анимаций в области (для кнопки «▶ Проиграть цепочку» в Studio и обновления HUD). */
+    public static void replayScope(String prefix) {
+        clearScreenStates(prefix);
+        SCOPE_OPEN_MS.put(prefix, System.currentTimeMillis());
+    }
+
+    private static String scopeOfKey(String key) {
+        if (key == null) return "";
+        int last = key.lastIndexOf(':');
+        return last > 0 ? key.substring(0, last) : key;
+    }
+
+    private static String elemIdOfKey(String key) {
+        if (key == null) return "";
+        int last = key.lastIndexOf(':');
+        String raw = (last >= 0 && last + 1 < key.length()) ? key.substring(last + 1) : key;
+        return raw.strip().toLowerCase(Locale.ROOT);
+    }
+
+    /** Регистрирует завершение фазы элемента для клиентских цепочек {@code anim_after}. */
+    public static void recordPhaseDone(String scope, String elemId, String phase, long atMs) {
+        if (elemId == null || elemId.isEmpty()) return;
+        String cleanId = elemId.strip().toLowerCase(Locale.ROOT);
+        String p = (phase == null || phase.isEmpty()) ? "enter" : phase.toLowerCase(Locale.ROOT);
+        PHASE_END_MS.putIfAbsent(scope + "|" + cleanId + "|" + p, atMs);
+        if (!activeRenderScope.isEmpty() && !activeRenderScope.equals(scope)) {
+            PHASE_END_MS.putIfAbsent(activeRenderScope + "|" + cleanId + "|" + p, atMs);
+        }
+        int colon = cleanId.lastIndexOf(':');
+        if (colon >= 0 && colon + 1 < cleanId.length()) {
+            String shortId = cleanId.substring(colon + 1);
+            PHASE_END_MS.putIfAbsent(scope + "|" + shortId + "|" + p, atMs);
+            if (!activeRenderScope.isEmpty() && !activeRenderScope.equals(scope)) {
+                PHASE_END_MS.putIfAbsent(activeRenderScope + "|" + shortId + "|" + p, atMs);
+            }
+        }
+    }
+
+    private static void recordPhaseEstimate(String scope, String elemId, String phase, long estEndMs) {
+        if (elemId == null || elemId.isEmpty()) return;
+        String cleanId = elemId.strip().toLowerCase(Locale.ROOT);
+        String p = (phase == null || phase.isEmpty()) ? "enter" : phase.toLowerCase(Locale.ROOT);
+        PHASE_EST_END_MS.put(scope + "|" + cleanId + "|" + p, estEndMs);
+        int colon = cleanId.lastIndexOf(':');
+        if (colon >= 0 && colon + 1 < cleanId.length()) {
+            PHASE_EST_END_MS.put(scope + "|" + cleanId.substring(colon + 1) + "|" + p, estEndMs);
+        }
     }
 
     public static String normalizeHover(String raw) {
@@ -257,7 +368,8 @@ public final class UiAnimEngine {
         s = switch (s) {
             case "typing", "type", "print" -> "typewriter";
             case "cursor", "terminal", "typing_cursor" -> "typewriter_cursor";
-            case "matrix", "decrypt", "scramble", "cipher" -> "decode";
+            case "decrypt", "cipher" -> "decode";
+            case "scramble" -> "scramble_in";
             case "neon", "neon_flicker" -> "flicker";
             case "drop_chars", "char_fade", "chars" -> "fade_chars";
             default -> s;
@@ -281,12 +393,13 @@ public final class UiAnimEngine {
 
     public static Transform compute(String key, AnimConfig cfg, boolean hovered,
                                     boolean exiting, long elapsedExitMs, long nowMs, long nowNs) {
-        return compute(key, cfg.hoverAnim(), cfg.enterAnim(), cfg.exitAnim(), cfg.idleAnim(),
+        return computeFull(key, cfg.hoverAnim(), cfg.enterAnim(), cfg.exitAnim(), cfg.idleAnim(),
                 hovered, exiting, elapsedExitMs,
                 cfg.inMs(), cfg.outMs(), cfg.hoverMs(), cfg.delayMs(), cfg.amp(), cfg.ease(),
                 cfg.hoverAmp(), cfg.enterAmp(), cfg.exitAmp(), cfg.idleAmp(),
                 cfg.animSpeed(), cfg.hoverSpeed(), cfg.idleSpeed(),
                 cfg.hoverDelayMs(), cfg.exitDelayMs(), cfg.idleDelayMs(), cfg.animColor(),
+                cfg.animAfter(), cfg.stayMs(), cfg.staggerMs(), cfg.groupId(),
                 nowMs, nowNs);
     }
 
@@ -295,9 +408,9 @@ public final class UiAnimEngine {
                                     boolean hovered, boolean exiting, long elapsedExitMs,
                                     int inMs, int outMs, int hoverMs, int delayMs, float rawAmp, String ease,
                                     long nowMs, long nowNs) {
-        return compute(key, hoverAnim, enterAnim, exitAnim, idleAnim,
+        return computeFull(key, hoverAnim, enterAnim, exitAnim, idleAnim,
                 hovered, exiting, elapsedExitMs, inMs, outMs, hoverMs, delayMs, rawAmp, ease,
-                0f, 0f, 0f, 0f, 1.0f, 0f, 0f, -1, -1, -1, 0, nowMs, nowNs);
+                0f, 0f, 0f, 0f, 1.0f, 0f, 0f, -1, -1, -1, 0, "", 0, 0, "", nowMs, nowNs);
     }
 
     public static Transform compute(String key,
@@ -306,10 +419,10 @@ public final class UiAnimEngine {
                                     int inMs, int outMs, int hoverMs, int delayMs, float rawAmp, String ease,
                                     float hoverAmpRaw, float enterAmpRaw, float exitAmpRaw, float idleAmpRaw,
                                     long nowMs, long nowNs) {
-        return compute(key, hoverAnim, enterAnim, exitAnim, idleAnim,
+        return computeFull(key, hoverAnim, enterAnim, exitAnim, idleAnim,
                 hovered, exiting, elapsedExitMs, inMs, outMs, hoverMs, delayMs, rawAmp, ease,
                 hoverAmpRaw, enterAmpRaw, exitAmpRaw, idleAmpRaw,
-                1.0f, 0f, 0f, -1, -1, -1, 0, nowMs, nowNs);
+                1.0f, 0f, 0f, -1, -1, -1, 0, "", 0, 0, "", nowMs, nowNs);
     }
 
     public static Transform compute(String key,
@@ -320,8 +433,27 @@ public final class UiAnimEngine {
                                     float animSpeedRaw, float hoverSpeedRaw, float idleSpeedRaw,
                                     int hoverDelayRaw, int exitDelayRaw, int idleDelayRaw, int animColor,
                                     long nowMs, long nowNs) {
+        return computeFull(key, hoverAnim, enterAnim, exitAnim, idleAnim,
+                hovered, exiting, elapsedExitMs, inMs, outMs, hoverMs, delayMs, rawAmp, ease,
+                hoverAmpRaw, enterAmpRaw, exitAmpRaw, idleAmpRaw,
+                animSpeedRaw, hoverSpeedRaw, idleSpeedRaw, hoverDelayRaw, exitDelayRaw, idleDelayRaw, animColor,
+                "", 0, 0, "", nowMs, nowNs);
+    }
+
+    private static Transform computeFull(String key,
+                                         String hoverAnim, String enterAnim, String exitAnim, String idleAnim,
+                                         boolean hovered, boolean exiting, long elapsedExitMs,
+                                         int inMs, int outMs, int hoverMs, int delayMs, float rawAmp, String ease,
+                                         float hoverAmpRaw, float enterAmpRaw, float exitAmpRaw, float idleAmpRaw,
+                                         float animSpeedRaw, float hoverSpeedRaw, float idleSpeedRaw,
+                                         int hoverDelayRaw, int exitDelayRaw, int idleDelayRaw, int animColor,
+                                         String animAfter, int stayMs, int staggerMs, String groupId,
+                                         long nowMs, long nowNs) {
         boolean hasHover = hoverAnim != null && !hoverAnim.isEmpty();
         boolean hasEnter = enterAnim != null && !enterAnim.isEmpty();
+        boolean hasAfter = animAfter != null && !animAfter.isBlank();
+        boolean hasStay = stayMs > 0;
+        boolean hasStagger = staggerMs > 0;
         boolean hasExit = exiting && exitAnim != null && !exitAnim.isEmpty();
         boolean hasIdle = idleAnim != null && !idleAnim.isEmpty();
         float amp = clamp01Range(rawAmp <= 0f ? 1f : rawAmp, 0.1f, 3.0f);
@@ -334,11 +466,27 @@ public final class UiAnimEngine {
         float iSpd = idleSpeedRaw > 0.01f ? clamp01Range(idleSpeedRaw, 0.1f, 5.0f) : baseSpd;
         int effHoverDelay = hoverDelayRaw >= 0 ? Math.min(5000, hoverDelayRaw) : 0;
         int effExitDelay = exitDelayRaw >= 0 ? Math.min(5000, exitDelayRaw) : 0;
-        int effIdleDelay = idleDelayRaw >= 0 ? Math.min(5000, idleDelayRaw) : Math.max(0, delayMs);
-        if (!hasHover && !hasEnter && !hasExit && !hasIdle && delayMs <= 0) {
+        String scope = scopeOfKey(key);
+        String elemId = elemIdOfKey(key);
+
+        int staggerAddMs = 0;
+        if (hasStagger) {
+            String grpKey = scope + "|stg|" + (groupId == null ? "" : groupId.toLowerCase(Locale.ROOT));
+            String idxKey = grpKey + "|" + elemId;
+            int idx = STAGGER_INDEX.computeIfAbsent(idxKey, k -> STAGGER_COUNTER.merge(grpKey, 1, Integer::sum) - 1);
+            staggerAddMs = Math.min(15000, idx * staggerMs);
+        }
+        int effDelay = (hasAfter ? delayMs : Math.max(0, delayMs)) + staggerAddMs;
+        int effIdleDelay = idleDelayRaw >= 0 ? Math.min(5000, idleDelayRaw) : Math.max(0, effDelay);
+        if (!hasHover && !hasEnter && !hasExit && !hasIdle && effDelay <= 0 && !hasAfter && !hasStay) {
+            // Записываем мгновенное завершение enter, чтобы другие элементы могли привязаться через anim_after!
+            if (!elemId.isEmpty()) {
+                recordPhaseDone(scope, elemId, "enter", nowMs);
+            }
             return Transform.IDENTITY;
         }
 
+        SCOPE_OPEN_MS.putIfAbsent(scope, nowMs);
         ElemState st = ELEM_STATES.computeIfAbsent(key, k -> {
             ElemState s = new ElemState();
             s.enterStartMs = nowMs;
@@ -350,9 +498,53 @@ public final class UiAnimEngine {
                 : Math.max(0.001f, Math.min(0.06f, (nowNs - st.lastSeenNs) / 1_000_000_000f));
         if ((nowNs - st.lastSeenNs) > 400_000_000L && st.lastSeenNs != 0L) {
             st.enterStartMs = nowMs;
+            st.enterDoneMs = 0L;
+            st.autoExitStartMs = 0L;
+            st.triggeredAfter = false;
             st.hoverT = 0f;
         }
         st.lastSeenNs = nowNs;
+
+        // 0. Клиентская цепочка anim_after "<parentId>[:enter|text|exit]" (v1.5.4)
+        float enterDurMs = Math.max(20f, (inMs > 0 ? inMs : DEFAULT_IN_MS) / baseSpd);
+        if (hasAfter && !exiting) {
+            String rawSpec = animAfter.strip().toLowerCase(Locale.ROOT);
+            String parentId = rawSpec;
+            String parentPhase = "enter";
+            int cIdx = rawSpec.lastIndexOf(':');
+            if (cIdx > 0 && cIdx + 1 < rawSpec.length()) {
+                String tail = rawSpec.substring(cIdx + 1);
+                if ("enter".equals(tail) || "text".equals(tail) || "exit".equals(tail)) {
+                    parentId = rawSpec.substring(0, cIdx).strip();
+                    parentPhase = tail;
+                }
+            }
+            if (!parentId.isEmpty() && !parentId.equals(elemId)) {
+                String pKey = scope + "|" + parentId + "|" + parentPhase;
+                Long doneAt = PHASE_END_MS.get(pKey);
+                Long estAt = PHASE_EST_END_MS.get(pKey);
+                long refEnd = doneAt != null ? doneAt : (estAt != null ? estAt : -1L);
+                if (refEnd < 0L) {
+                    // Защита от опечатки ID родителя или цикла: ждём до 450мс пока родитель не появится в кадре
+                    long scopeAge = nowMs - SCOPE_OPEN_MS.getOrDefault(scope, nowMs);
+                    if (scopeAge < 450L) {
+                        st.enterStartMs = nowMs;
+                        return new Transform(0f, 0f, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f, amp, hAmp, idAmp, hSpd, iSpd, false, animColor);
+                    }
+                } else {
+                    long targetStartMs = refEnd + effDelay;
+                    if (nowMs < targetStartMs) {
+                        st.enterStartMs = targetStartMs;
+                        recordPhaseEstimate(scope, elemId, "enter", targetStartMs + (hasEnter ? Math.round(enterDurMs) : 0L));
+                        return new Transform(0f, 0f, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f, amp, hAmp, idAmp, hSpd, iSpd, false, animColor);
+                    }
+                    if (!st.triggeredAfter) {
+                        st.triggeredAfter = true;
+                        st.enterStartMs = targetStartMs;
+                    }
+                }
+            }
+        }
 
         if (hovered && !st.wasHovered) {
             st.hoverStartedMs = nowMs;
@@ -370,18 +562,50 @@ public final class UiAnimEngine {
 
         float dx = 0f, dy = 0f, scale = 1f, scaleX = 1f, scaleY = 1f, rot = 0f, alpha = 1f;
 
-        // 1. Hover transform
+        // 1. Hover transform (включая 12 новых эффектов v1.5.4!)
         if (hasHover && ht > 0.001f) {
             float hoverElapsed = Math.max(0f, (nowMs - st.hoverStartedMs - effHoverDelay) / 1000f) * hSpd;
             switch (hoverAnim) {
                 case "scale" -> scale += 0.07f * hAmp * easedHt;
+                case "elastic_scale" -> {
+                    float sp = easeOutElastic(Math.min(1f, hoverElapsed * 1.9f)) * ht;
+                    scale += 0.09f * hAmp * sp;
+                }
                 case "lift" -> {
                     dy -= 2.5f * hAmp * easedHt;
                     scale += 0.025f * hAmp * easedHt;
                 }
+                case "elevate" -> {
+                    dy -= 4.2f * hAmp * easedHt;
+                    scale += 0.045f * hAmp * easedHt;
+                }
+                case "float_up" -> {
+                    dy -= (3.2f + (float) Math.sin(hoverElapsed * 4.5f) * 1.6f) * hAmp * ht;
+                    scale += 0.03f * hAmp * easedHt;
+                }
                 case "press" -> {
                     dy += 1.6f * hAmp * easedHt;
                     scale -= 0.045f * hAmp * easedHt;
+                }
+                case "magnetic" -> {
+                    float p = (float) Math.sin(hoverElapsed * 4.0f) * ht;
+                    dx += p * 2.2f * hAmp;
+                    dy -= 2.0f * hAmp * easedHt;
+                    scale += 0.055f * hAmp * easedHt;
+                }
+                case "swing" -> {
+                    float w = (float) Math.sin(hoverElapsed * 8.5f) * (float) Math.exp(-hoverElapsed * 1.5f) * ht;
+                    rot += 7.5f * hAmp * w;
+                }
+                case "skew_x" -> {
+                    scaleX += 0.08f * hAmp * easedHt;
+                    scaleY -= 0.04f * hAmp * easedHt;
+                    dx += 2.5f * hAmp * easedHt;
+                }
+                case "glitch_hover" -> {
+                    float g = (float) Math.sin(hoverElapsed * 55f) * (float) Math.cos(hoverElapsed * 23f) * ht;
+                    dx += g * 3.2f * hAmp;
+                    scaleX += Math.abs(g) * 0.06f * hAmp;
                 }
                 case "heartbeat" -> {
                     float ph = (hoverElapsed * 1.4f) % 1.0f;
@@ -419,22 +643,21 @@ public final class UiAnimEngine {
                     rot += 5.0f * hAmp * w;
                     dx += 3.0f * hAmp * w;
                 }
-                case "glow", "border_glow", "neon_border", "shimmer", "scanline", "underline", "flash" -> scale += 0.02f * hAmp * easedHt;
+                case "glow", "border_glow", "neon_border", "shimmer", "scanline", "underline", "flash",
+                        "prism", "ripple", "corner_brackets", "aura", "double_border" -> scale += 0.02f * hAmp * easedHt;
             }
         }
 
-        // 2. Entrance animation
+        // 2. Entrance animation (учитывает animAfter и новые 14 стилей v1.5.4!)
         float enterT = 1f;
+        int localDelay = hasAfter ? 0 : Math.max(0, effDelay);
         long sinceStart = Math.max(0L, nowMs - st.enterStartMs);
-        if (hasEnter && delayMs > 0 && sinceStart < delayMs) {
-            enterT = 0f;
-            alpha = 0f;
-        } else if (!hasEnter && !hasIdle && delayMs > 0 && sinceStart < delayMs) {
+        recordPhaseEstimate(scope, elemId, "enter", st.enterStartMs + localDelay + (hasEnter ? Math.round(enterDurMs) : 0L));
+        if ((hasEnter || !hasIdle) && localDelay > 0 && sinceStart < localDelay) {
             enterT = 0f;
             alpha = 0f;
         } else if (hasEnter) {
-            float dur = Math.max(20f, (inMs > 0 ? inMs : DEFAULT_IN_MS) / baseSpd);
-            float raw = Math.min(1f, Math.max(0f, (sinceStart - Math.max(0, delayMs)) / dur));
+            float raw = Math.min(1f, Math.max(0f, (sinceStart - localDelay) / enterDurMs));
             enterT = raw;
             if (raw < 1f) {
                 float e = applyEase(raw, ease);
@@ -445,6 +668,11 @@ public final class UiAnimEngine {
                         float sp = easeOutBack(raw);
                         alpha *= Math.min(1f, raw * 2.5f);
                         scale *= Math.max(0.05f, 1f - 0.28f * enAmp + 0.28f * enAmp * sp);
+                    }
+                    case "elastic_pop" -> {
+                        float el = easeOutElastic(raw);
+                        alpha *= Math.min(1f, raw * 3.2f);
+                        scale *= Math.max(0.05f, 1f - 0.45f * Math.min(1.6f, enAmp) + 0.45f * Math.min(1.6f, enAmp) * el);
                     }
                     case "slide_up" -> {
                         alpha *= clamp01(e);
@@ -461,6 +689,77 @@ public final class UiAnimEngine {
                     case "slide_right" -> {
                         alpha *= clamp01(e);
                         dx -= 24f * enAmp * inv;
+                    }
+                    case "slide_fade_up" -> {
+                        alpha *= clamp01(e * e);
+                        dy += 28f * enAmp * inv;
+                        scale *= (0.94f + 0.06f * e);
+                    }
+                    case "slide_fade_down" -> {
+                        alpha *= clamp01(e * e);
+                        dy -= 28f * enAmp * inv;
+                        scale *= (0.94f + 0.06f * e);
+                    }
+                    case "slide_fade_left" -> {
+                        alpha *= clamp01(e * e);
+                        dx += 34f * enAmp * inv;
+                        scale *= (0.94f + 0.06f * e);
+                    }
+                    case "slide_fade_right" -> {
+                        alpha *= clamp01(e * e);
+                        dx -= 34f * enAmp * inv;
+                        scale *= (0.94f + 0.06f * e);
+                    }
+                    case "curtain_left" -> {
+                        alpha *= Math.min(1f, raw * 2.5f);
+                        scaleX *= Math.max(0.03f, e);
+                        dx -= 16f * enAmp * inv;
+                    }
+                    case "curtain_right" -> {
+                        alpha *= Math.min(1f, raw * 2.5f);
+                        scaleX *= Math.max(0.03f, e);
+                        dx += 16f * enAmp * inv;
+                    }
+                    case "unfold_x" -> {
+                        float sp = easeOutBack(raw);
+                        alpha *= Math.min(1f, raw * 2.4f);
+                        scaleX *= Math.max(0.03f, sp);
+                        scaleY *= (0.75f + 0.25f * e);
+                    }
+                    case "unfold_y" -> {
+                        float sp = easeOutBack(raw);
+                        alpha *= Math.min(1f, raw * 2.4f);
+                        scaleY *= Math.max(0.03f, sp);
+                        scaleX *= (0.75f + 0.25f * e);
+                    }
+                    case "spiral_in" -> {
+                        alpha *= clamp01(e);
+                        scale *= Math.max(0.05f, e);
+                        rot -= 180f * Math.min(1.8f, enAmp) * inv;
+                    }
+                    case "squash_in" -> {
+                        float sp = easeOutElastic(raw);
+                        alpha *= Math.min(1f, raw * 3f);
+                        scaleX *= Math.max(0.2f, 1.35f - 0.35f * sp);
+                        scaleY *= Math.max(0.2f, 0.55f + 0.45f * sp);
+                    }
+                    case "skew_in" -> {
+                        alpha *= clamp01(e);
+                        dx -= 30f * enAmp * inv;
+                        scaleX *= (1f + 0.25f * enAmp * inv);
+                        rot += 8f * enAmp * inv;
+                    }
+                    case "slam_in" -> {
+                        float slam = raw < 0.7f ? (raw / 0.7f) : 1f;
+                        float punch = raw >= 0.7f ? (float) Math.sin(((raw - 0.7f) / 0.3f) * Math.PI) : 0f;
+                        alpha *= Math.min(1f, raw * 3.5f);
+                        scale *= (1f + (1f - slam * slam) * 0.9f * enAmp - punch * 0.08f * enAmp);
+                    }
+                    case "pixel_snap" -> {
+                        float stepped = (float) Math.floor(raw * 5f) / 5f;
+                        alpha *= Math.min(1f, stepped + 0.2f);
+                        scale *= (0.72f + 0.28f * stepped);
+                        dy += (1f - stepped) * 10f * enAmp;
                     }
                     case "zoom_in" -> {
                         alpha *= clamp01(e);
@@ -519,12 +818,35 @@ public final class UiAnimEngine {
             }
         }
 
-        // 3. Exit / Fly-out animation
-        if (hasExit && elapsedExitMs >= effExitDelay) {
+        if (enterT >= 0.999f && st.enterDoneMs == 0L) {
+            st.enterDoneMs = nowMs;
+            recordPhaseDone(scope, elemId, "enter", nowMs);
+        }
+
+        // 2.5. Клиентский auto-hide (stayMs > 0): по истечении stayMs автоматически запускаем exitAnim без сервера!
+        boolean effExiting = exiting;
+        long effExitElapsed = elapsedExitMs;
+        String effExitAnim = exitAnim;
+        if (hasStay && !effExiting && st.enterDoneMs > 0L) {
+            long stayElapsed = nowMs - st.enterDoneMs;
+            if (stayElapsed >= stayMs) {
+                effExiting = true;
+                effExitElapsed = stayElapsed - stayMs;
+                if (effExitAnim == null || effExitAnim.isEmpty()) {
+                    effExitAnim = "fade_out";
+                }
+            }
+        }
+
+        // 3. Exit / Fly-out animation (включая 12 новых эффектов v1.5.4!)
+        if (effExiting && effExitAnim != null && !effExitAnim.isEmpty() && effExitElapsed >= effExitDelay) {
             float durOut = Math.max(20f, (outMs > 0 ? outMs : DEFAULT_OUT_MS) / baseSpd);
-            float rawOut = Math.min(1f, Math.max(0f, (elapsedExitMs - effExitDelay) / durOut));
+            float rawOut = Math.min(1f, Math.max(0f, (effExitElapsed - effExitDelay) / durOut));
+            if (rawOut >= 0.999f) {
+                recordPhaseDone(scope, elemId, "exit", nowMs);
+            }
             float p = applyEase(rawOut, ease);
-            switch (exitAnim) {
+            switch (effExitAnim) {
                 case "fade_out" -> alpha *= clamp01(1f - p);
                 case "shrink" -> {
                     alpha *= clamp01(1f - p * 1.05f);
@@ -546,6 +868,67 @@ public final class UiAnimEngine {
                     alpha *= clamp01(1f - p);
                     dx += 30f * exAmp * p;
                 }
+                case "slide_fade_up" -> {
+                    alpha *= clamp01((1f - p) * (1f - p));
+                    dy -= 28f * exAmp * p;
+                    scale *= (1f - 0.08f * p);
+                }
+                case "slide_fade_down" -> {
+                    alpha *= clamp01((1f - p) * (1f - p));
+                    dy += 28f * exAmp * p;
+                    scale *= (1f - 0.08f * p);
+                }
+                case "slide_fade_left" -> {
+                    alpha *= clamp01((1f - p) * (1f - p));
+                    dx -= 34f * exAmp * p;
+                    scale *= (1f - 0.08f * p);
+                }
+                case "slide_fade_right" -> {
+                    alpha *= clamp01((1f - p) * (1f - p));
+                    dx += 34f * exAmp * p;
+                    scale *= (1f - 0.08f * p);
+                }
+                case "glitch_out" -> {
+                    alpha *= clamp01(1f - rawOut * 1.15f);
+                    float gWave = (float) Math.sin(rawOut * 52.0) * rawOut;
+                    dx += gWave * 9f * exAmp;
+                    scaleX *= (1f + gWave * 0.25f * exAmp);
+                }
+                case "flip_out" -> {
+                    alpha *= clamp01(1f - p * 1.1f);
+                    scaleX *= Math.max(0.03f, 1f - p);
+                }
+                case "elastic_out" -> {
+                    float kick = rawOut < 0.25f ? (1f + 0.14f * exAmp * (rawOut / 0.25f))
+                            : Math.max(0.03f, (1f + 0.14f * exAmp) * (1f - (rawOut - 0.25f) / 0.75f));
+                    alpha *= clamp01(1f - Math.max(0f, (rawOut - 0.2f) / 0.8f));
+                    scale *= kick;
+                }
+                case "spiral_out" -> {
+                    alpha *= clamp01(1f - p);
+                    scale *= Math.max(0.04f, 1f - p);
+                    rot += 180f * Math.min(1.8f, exAmp) * p;
+                }
+                case "squash_out" -> {
+                    alpha *= clamp01(1f - p * 1.1f);
+                    scaleX *= (1f + 0.45f * exAmp * p);
+                    scaleY *= Math.max(0.02f, 1f - p);
+                }
+                case "drop_out" -> {
+                    float g = rawOut * rawOut;
+                    alpha *= clamp01(1f - g);
+                    dy += 42f * exAmp * g;
+                    rot += 14f * exAmp * g;
+                }
+                case "curtain_out" -> {
+                    alpha *= clamp01(1f - p * 1.15f);
+                    scaleX *= Math.max(0.02f, 1f - p);
+                }
+                case "evaporate" -> {
+                    alpha *= clamp01((1f - p) * (1f - p));
+                    dy -= 18f * exAmp * p;
+                    scale *= (1f + 0.22f * exAmp * p);
+                }
                 case "zoom_out" -> {
                     alpha *= clamp01(1f - p);
                     scale *= (1f + 0.55f * exAmp * p);
@@ -562,22 +945,47 @@ public final class UiAnimEngine {
             }
         }
 
-        // 4. Continuous idle loop (учитывает idleSpeed/animSpeed и idleDelayMs/delayMs!)
-        boolean idleActive = hasIdle && !exiting && sinceStart >= effIdleDelay;
+        // 4. Continuous idle loop (учитывает idleSpeed/animSpeed, idleDelayMs и 12 новых эффектов v1.5.4!)
+        boolean idleActive = hasIdle && !effExiting && sinceStart >= effIdleDelay;
         float idlePhase = idleActive ? (float) (((sinceStart - effIdleDelay) / 1000.0) * iSpd) : 0f;
         if (idleActive) {
             switch (idleAnim) {
                 case "float" -> dy += (float) Math.sin(idlePhase * 2.4) * 2.2f * idAmp;
+                case "levitate" -> {
+                    dy += (float) Math.sin(idlePhase * 1.8) * 3.4f * idAmp;
+                    scale += (float) Math.cos(idlePhase * 1.8) * 0.02f * idAmp;
+                }
+                case "wave_y" -> dy += (float) (Math.sin(idlePhase * 3.2) * 2.4 + Math.sin(idlePhase * 6.4) * 0.7) * idAmp;
+                case "orbit" -> {
+                    dx += (float) Math.cos(idlePhase * 2.4) * 2.8f * idAmp;
+                    dy += (float) Math.sin(idlePhase * 2.4) * 1.8f * idAmp;
+                }
+                case "pendulum" -> {
+                    float s = (float) Math.sin(idlePhase * 2.2);
+                    rot += s * 5.2f * idAmp;
+                    dx += s * 1.8f * idAmp;
+                }
                 case "bob" -> dy -= (float) Math.abs(Math.sin(idlePhase * 3.2)) * 3.4f * idAmp;
-                case "pulse" -> {
+                case "pulse", "glow_pulse" -> {
                     float s = 0.5f + 0.5f * (float) Math.sin(idlePhase * 3.1);
                     scale += s * 0.045f * idAmp;
                 }
-                case "heartbeat" -> {
+                case "heartbeat", "heartbeat_glow" -> {
                     float ph = (idlePhase * 0.95f) % 1.0f;
                     float beat = ph < 0.14f ? (float) Math.sin((ph / 0.14f) * Math.PI)
                             : (ph >= 0.20f && ph < 0.34f ? (float) Math.sin(((ph - 0.20f) / 0.14f) * Math.PI) * 0.68f : 0f);
                     scale += beat * 0.075f * idAmp;
+                }
+                case "glitch_idle" -> {
+                    float cycle = idlePhase % 2.4f;
+                    if (cycle < 0.16f) {
+                        dx += (float) Math.sin(idlePhase * 90.0) * 3.0f * idAmp;
+                        scaleX += (float) Math.cos(idlePhase * 70.0) * 0.06f * idAmp;
+                    }
+                }
+                case "flicker_neon" -> {
+                    float w = (float) (Math.sin(idlePhase * 16.0) * Math.sin(idlePhase * 6.7));
+                    if (w < -0.55f) alpha *= Math.max(0.22f, 1f - 0.62f * Math.min(1.4f, idAmp));
                 }
                 case "sway" -> rot += (float) Math.sin(idlePhase * 1.9) * 2.4f * idAmp;
                 case "tilt_wave" -> {
@@ -825,6 +1233,113 @@ public final class UiAnimEngine {
 
             if ("stripes".equals(idleAnim) && idleOn) {
                 drawAnimatedStripes(g, x, y, w, h, nowNs / 1_000_000L, tr.alpha * customAlphaMul * Math.min(0.65f, 0.24f * iAmp), iSpd, shimmerRgb);
+            }
+
+            // Новые пост-оверлеи v1.5.4 (hover & idle): corner_brackets, aura, double_border, ripple, prism,
+            // glow_pulse, heartbeat_glow, rainbow_border, radar_sweep, sparkle, marquee_border
+            if ("corner_brackets".equals(hoverAnim) && tr.hoverT > 0.04f) {
+                int ba = Math.min(255, Math.round(tr.hoverT * 240f * tr.alpha * customAlphaMul));
+                int bc = (ba << 24) | rgb;
+                int len = Math.max(4, Math.min(Math.min(w, h) / 2, Math.round(8f * hAmp * tr.hoverT)));
+                int out = Math.max(1, Math.round(2f * (1f - tr.hoverT) + 1f));
+                g.fill(x - out, y - out, x - out + len, y - out + 1, bc);
+                g.fill(x - out, y - out, x - out + 1, y - out + len, bc);
+                g.fill(x + w + out - len, y - out, x + w + out, y - out + 1, bc);
+                g.fill(x + w + out - 1, y - out, x + w + out, y - out + len, bc);
+                g.fill(x - out, y + h + out - 1, x - out + len, y + h + out, bc);
+                g.fill(x - out, y + h + out - len, x - out + 1, y + h + out, bc);
+                g.fill(x + w + out - len, y + h + out - 1, x + w + out, y + h + out, bc);
+                g.fill(x + w + out - 1, y + h + out - len, x + w + out, y + h + out, bc);
+            }
+            if ("double_border".equals(hoverAnim) && tr.hoverT > 0.04f) {
+                int da = Math.min(255, Math.round(tr.hoverT * 210f * tr.alpha * customAlphaMul));
+                int c1 = (da << 24) | rgb;
+                int c2 = ((da / 2) << 24) | shimmerRgb;
+                float rad = Math.min(6f, h * 0.35f);
+                if (nanoVg) {
+                    NanoVgEngine.nvgStrokeRoundedRect(g, x - 1f, y - 1f, w + 2f, h + 2f, rad, 1.2f, c1, c1);
+                    NanoVgEngine.nvgStrokeRoundedRect(g, x - 3.5f, y - 3.5f, w + 7f, h + 7f, rad + 2f, 1.0f, c2, c2);
+                } else {
+                    g.fill(x - 1, y - 1, x + w + 1, y, c1);
+                    g.fill(x - 1, y + h, x + w + 1, y + h + 1, c1);
+                    g.fill(x - 3, y - 3, x + w + 3, y - 2, c2);
+                    g.fill(x - 3, y + h + 2, x + w + 3, y + h + 3, c2);
+                }
+            }
+            if (("aura".equals(hoverAnim) && tr.hoverT > 0.04f)
+                    || (("glow_pulse".equals(idleAnim) || "heartbeat_glow".equals(idleAnim)) && idleOn)) {
+                boolean byHover = "aura".equals(hoverAnim) && tr.hoverT > 0.04f;
+                float pulse = byHover ? tr.hoverT : (0.35f + 0.65f * (0.5f + 0.5f * (float) Math.sin(tr.idlePhase * 3.2)));
+                float aMul = byHover ? hAmp : iAmp;
+                for (int ring = 1; ring <= 3; ring++) {
+                    int ra = Math.min(200, Math.round(pulse * tr.alpha * customAlphaMul * (72f / ring) * Math.min(1.5f, aMul)));
+                    if (ra <= 2) continue;
+                    int rc = (ra << 24) | rgb;
+                    if (nanoVg) {
+                        NanoVgEngine.nvgStrokeRoundedRect(g, x - ring * 1.6f, y - ring * 1.6f,
+                                w + ring * 3.2f, h + ring * 3.2f, Math.min(8f, h * 0.35f + ring), 1.4f, rc, rc);
+                    } else {
+                        g.fill(x - ring, y - ring, x + w + ring, y - ring + 1, rc);
+                        g.fill(x - ring, y + h + ring - 1, x + w + ring, y + h + ring, rc);
+                    }
+                }
+            }
+            if ("ripple".equals(hoverAnim) && tr.hoverT > 0.04f) {
+                long per = Math.max(250L, Math.round(750.0 / hSpd));
+                float rp = ((nowNs / 1_000_000L) % per) / (float) per;
+                float expand = rp * 7f * hAmp;
+                int ra = Math.min(230, Math.round((1f - rp) * tr.hoverT * 210f * tr.alpha * customAlphaMul));
+                if (ra > 4) {
+                    int rc = (ra << 24) | rgb;
+                    if (nanoVg) {
+                        NanoVgEngine.nvgStrokeRoundedRect(g, x - expand, y - expand, w + expand * 2f, h + expand * 2f,
+                                Math.min(9f, h * 0.35f + expand * 0.5f), 1.4f, rc, rc);
+                    } else {
+                        int ex = Math.round(expand);
+                        g.fill(x - ex, y - ex, x + w + ex, y - ex + 1, rc);
+                        g.fill(x - ex, y + h + ex - 1, x + w + ex, y + h + ex, rc);
+                    }
+                }
+            }
+            if (("prism".equals(hoverAnim) && tr.hoverT > 0.04f) || ("rainbow_border".equals(idleAnim) && idleOn)) {
+                boolean byHover = "prism".equals(hoverAnim) && tr.hoverT > 0.04f;
+                float mul = byHover ? tr.hoverT : Math.min(1.5f, iAmp);
+                float spd = byHover ? hSpd : iSpd;
+                float ph = (((nowNs / 1_000_000L) * spd) % 2400f) / 2400f;
+                int c1 = (Math.min(255, Math.round(220f * tr.alpha * mul)) << 24) | (java.awt.Color.HSBtoRGB(ph, 0.9f, 1.0f) & 0x00FFFFFF);
+                int c2 = (Math.min(255, Math.round(220f * tr.alpha * mul)) << 24) | (java.awt.Color.HSBtoRGB((ph + 0.35f) % 1f, 0.9f, 1.0f) & 0x00FFFFFF);
+                if (nanoVg) {
+                    NanoVgEngine.nvgStrokeRoundedRect(g, x - 1f, y - 1f, w + 2f, h + 2f, Math.min(6f, h * 0.35f), 1.8f, c1, c2);
+                } else {
+                    g.fill(x - 1, y - 1, x + w + 1, y, c1);
+                    g.fill(x - 1, y + h, x + w + 1, y + h + 1, c2);
+                }
+            }
+            if ("radar_sweep".equals(idleAnim) && idleOn) {
+                long per = Math.max(300L, Math.round(1800.0 / iSpd));
+                float prog = ((nowNs / 1_000_000L) % per) / (float) per;
+                drawShimmerSweep(g, x, y, w, h, prog, tr.alpha * customAlphaMul * 0.85f * Math.min(1.5f, iAmp), rgb);
+            }
+            if ("sparkle".equals(idleAnim) && idleOn) {
+                long step = Math.max(1L, Math.round((nowNs / 1_000_000L) * iSpd / 120.0));
+                int cnt = Math.max(2, Math.min(6, Math.round(3f * iAmp)));
+                for (int si = 0; si < cnt; si++) {
+                    int hx = Math.floorMod((int) (step * 73 + si * 197 + x * 13), Math.max(4, w - 4));
+                    int hy = Math.floorMod((int) (step * 41 + si * 131 + y * 17), Math.max(4, h - 4));
+                    int sa = Math.min(255, Math.round(210f * tr.alpha * customAlphaMul));
+                    int sc = (sa << 24) | shimmerRgb;
+                    g.fill(x + hx, y + hy + 1, x + hx + 3, y + hy + 2, sc);
+                    g.fill(x + hx + 1, y + hy, x + hx + 2, y + hy + 3, sc);
+                }
+            }
+            if ("marquee_border".equals(idleAnim) && idleOn) {
+                int ma = Math.min(255, Math.round(205f * tr.alpha * customAlphaMul));
+                int mc = (ma << 24) | rgb;
+                int shift = (int) (Math.floor((nowNs / 1_000_000L) * iSpd / 45.0) % 10);
+                for (int px = x + shift; px < x + w; px += 10) {
+                    fillClippedX(g, px, y - 1, px + 5, y, x, x + w, mc);
+                    fillClippedX(g, x + w - (px - x) - 5, y + h, x + w - (px - x), y + h + 1, x, x + w, mc);
+                }
             }
         } finally {
             g.pose().popPose();
@@ -1076,7 +1591,9 @@ public final class UiAnimEngine {
         int baseRgb = argb & 0x00FFFFFF;
 
         boolean isReveal = "typewriter".equals(anim) || "typewriter_cursor".equals(anim)
-                || "decode".equals(anim) || "fade_chars".equals(anim);
+                || "decode".equals(anim) || "fade_chars".equals(anim)
+                || "slide_chars".equals(anim) || "bounce_chars".equals(anim)
+                || "scramble_in".equals(anim);
         long rawElapsed = (isReveal || effDelay > 0) ? textElapsedMs(animKey, wholeText, isReveal, nowMs, nowNs) : 0L;
         if (effDelay > 0 && rawElapsed < effDelay) {
             if (!isReveal) {
@@ -1096,6 +1613,15 @@ public final class UiAnimEngine {
             NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, line, x, y, (a << 24) | drawCol, shadow);
             return;
         }
+        if ("neon_pulse".equals(anim)) {
+            float p = 0.5f + 0.5f * (float) Math.sin((nowMs / 1000.0) * 3.8 * spd);
+            int mixR = Math.round(((baseRgb >> 16) & 0xFF) * (1f - 0.55f * p) + ((accentRgb >> 16) & 0xFF) * (0.55f * p));
+            int mixG = Math.round(((baseRgb >> 8) & 0xFF) * (1f - 0.55f * p) + ((accentRgb >> 8) & 0xFF) * (0.55f * p));
+            int mixB = Math.round((baseRgb & 0xFF) * (1f - 0.55f * p) + (accentRgb & 0xFF) * (0.55f * p));
+            int mixed = (Math.min(255, mixR) << 16) | (Math.min(255, mixG) << 8) | Math.min(255, mixB);
+            NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, line, x, y, (baseA << 24) | mixed, shadow);
+            return;
+        }
 
         List<com.scriptcraft.util.TextFormat.ColorSegment> segs =
                 com.scriptcraft.util.TextFormat.parseSegments(line, baseRgb);
@@ -1108,6 +1634,8 @@ public final class UiAnimEngine {
             if (loop) {
                 float cycle = Math.max(600f, revealDurMs + 1350f);
                 effMs = elapsed % cycle;
+            } else if (elapsed >= revealDurMs && animKey != null) {
+                recordPhaseDone(scopeOfKey(animKey), elemIdOfKey(animKey), "text", nowMs);
             }
             int shownGlobal = Math.min(totalGlobalChars, (int) Math.floor((effMs / 1000f) * charsPerSec));
             int curIdx = globalCharOffset;
@@ -1136,16 +1664,18 @@ public final class UiAnimEngine {
             return;
         }
 
-        if ("decode".equals(anim)) {
-            float charsPerSec = 20f * spd;
+        if ("decode".equals(anim) || "scramble_in".equals(anim)) {
+            float charsPerSec = ("scramble_in".equals(anim) ? 16f : 20f) * spd;
             float revealDurMs = (totalGlobalChars / charsPerSec) * 1000f;
             float effMs = elapsed;
             if (loop) {
                 float cycle = Math.max(800f, revealDurMs + 1500f);
                 effMs = elapsed % cycle;
+            } else if (elapsed >= revealDurMs && animKey != null) {
+                recordPhaseDone(scopeOfKey(animKey), elemIdOfKey(animKey), "text", nowMs);
             }
             int locked = Math.min(totalGlobalChars, (int) Math.floor((effMs / 1000f) * charsPerSec));
-            int scrambleTail = Math.max(2, Math.round(5f * amp));
+            int scrambleTail = "scramble_in".equals(anim) ? totalGlobalChars : Math.max(2, Math.round(5f * amp));
             long seedStep = nowMs / Math.max(18L, Math.round(55.0 / spd));
             int curIdx = globalCharOffset;
             int curX = x;
@@ -1167,11 +1697,14 @@ public final class UiAnimEngine {
             return;
         }
 
-        if ("fade_chars".equals(anim)) {
+        if ("fade_chars".equals(anim) || "slide_chars".equals(anim) || "bounce_chars".equals(anim)) {
             float staggerMs = Math.max(15f, 45f / spd);
             float charDurMs = Math.max(80f, 240f / spd);
             float totalDur = totalGlobalChars * staggerMs + charDurMs;
             float effMs = loop ? (elapsed % Math.max(700f, totalDur + 1200f)) : elapsed;
+            if (!loop && elapsed >= totalDur && animKey != null) {
+                recordPhaseDone(scopeOfKey(animKey), elemIdOfKey(animKey), "text", nowMs);
+            }
             int curIdx = globalCharOffset;
             int curX = x;
             for (var seg : segs) {
@@ -1183,10 +1716,12 @@ public final class UiAnimEngine {
                     String chStr = applySegCodes(String.valueOf(c), seg);
                     int cw = NanoVgEngine.measureWidth(mcFont, fontId, fontSize, chStr);
                     if (p > 0.03f) {
-                        float e = easeOutCubic(p);
-                        int dy = Math.round(-(1f - e) * 4.5f * amp);
-                        int a = Math.max(12, Math.min(255, Math.round(baseA * e)));
-                        NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, chStr, curX, y + dy, (a << 24) | seg.rgb(), shadow);
+                        float e = "bounce_chars".equals(anim) ? easeOutBounce(p) : easeOutCubic(p);
+                        int dx = "slide_chars".equals(anim) ? Math.round((1f - e) * 10f * amp) : 0;
+                        int dy = "slide_chars".equals(anim) ? 0
+                                : Math.round(-(1f - e) * ("bounce_chars".equals(anim) ? 9.5f : 4.5f) * amp);
+                        int a = Math.max(12, Math.min(255, Math.round(baseA * Math.min(1f, p * 2f))));
+                        NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, chStr, curX + dx, y + dy, (a << 24) | seg.rgb(), shadow);
                     }
                     curX += cw;
                 }
@@ -1194,7 +1729,7 @@ public final class UiAnimEngine {
             return;
         }
 
-        // Непрерывные посимвольные анимации: wave, rainbow, glitch
+        // Непрерывные посимвольные анимации: wave, rainbow, glitch, shimmer_text, color_wave, rgb_glow, matrix, shake_text, pulse_chars
         float tSec = (nowMs % 60000L) / 1000f;
         boolean glitchBurst = "glitch".equals(anim) && ((nowMs % Math.max(400L, Math.round(1800L / spd))) < Math.max(90L, Math.round(180L * amp)));
         long gSeed = nowMs / Math.max(15L, Math.round(40.0 / spd));
@@ -1207,6 +1742,7 @@ public final class UiAnimEngine {
                 int gIdx = curIdx++;
                 String rawChar = String.valueOf(c);
                 int drawRgb = seg.rgb();
+                int drawA = baseA;
                 int dx = 0;
                 int dy = 0;
 
@@ -1215,6 +1751,37 @@ public final class UiAnimEngine {
                 } else if ("rainbow".equals(anim)) {
                     float hue = (tSec * 0.42f * spd + gIdx * 0.065f) % 1.0f;
                     drawRgb = java.awt.Color.HSBtoRGB(hue, Math.min(1.0f, 0.82f * Math.max(0.5f, amp)), 1.0f) & 0x00FFFFFF;
+                } else if ("rgb_glow".equals(anim)) {
+                    float hue = (tSec * 0.55f * spd + gIdx * 0.04f) % 1.0f;
+                    drawRgb = java.awt.Color.HSBtoRGB(hue, 0.75f, 1.0f) & 0x00FFFFFF;
+                    dy = Math.round((float) Math.sin(tSec * 3.5f * spd + gIdx * 0.4f) * 1.1f * amp);
+                } else if ("shimmer_text".equals(anim)) {
+                    float sweep = ((tSec * 1.4f * spd) % 1.4f) * (totalGlobalChars + 6) - 3f;
+                    float dist = Math.abs(gIdx - sweep);
+                    if (dist < 2.8f) {
+                        float k = 1f - dist / 2.8f;
+                        int hiRgb = animColor != 0 ? accentRgb : 0xFFFFFF;
+                        int r = Math.min(255, Math.round(((drawRgb >> 16) & 0xFF) * (1f - k) + ((hiRgb >> 16) & 0xFF) * k));
+                        int gr = Math.min(255, Math.round(((drawRgb >> 8) & 0xFF) * (1f - k) + ((hiRgb >> 8) & 0xFF) * k));
+                        int b = Math.min(255, Math.round((drawRgb & 0xFF) * (1f - k) + (hiRgb & 0xFF) * k));
+                        drawRgb = (r << 16) | (gr << 8) | b;
+                    }
+                } else if ("color_wave".equals(anim)) {
+                    float k = 0.5f + 0.5f * (float) Math.sin(tSec * 4.2f * spd + gIdx * 0.45f);
+                    int r = Math.min(255, Math.round(((drawRgb >> 16) & 0xFF) * (1f - k) + ((accentRgb >> 16) & 0xFF) * k));
+                    int gr = Math.min(255, Math.round(((drawRgb >> 8) & 0xFF) * (1f - k) + ((accentRgb >> 8) & 0xFF) * k));
+                    int b = Math.min(255, Math.round((drawRgb & 0xFF) * (1f - k) + (accentRgb & 0xFF) * k));
+                    drawRgb = (r << 16) | (gr << 8) | b;
+                } else if ("matrix".equals(anim) && !Character.isWhitespace(c)) {
+                    int h = Math.floorMod((int) (gSeed * 29 + gIdx * 17), 16);
+                    drawRgb = animColor != 0 ? accentRgb : (h < 2 ? 0xBBFFCC : 0x22C55E);
+                    if (h == 0) rawChar = String.valueOf(DECODE_GLYPHS[Math.floorMod((int) (gSeed + gIdx), DECODE_GLYPHS.length)]);
+                } else if ("shake_text".equals(anim)) {
+                    dx = Math.round((float) Math.sin(tSec * 42f * spd + gIdx * 2.1f) * 1.3f * amp);
+                    dy = Math.round((float) Math.cos(tSec * 39f * spd + gIdx * 1.7f) * 1.3f * amp);
+                } else if ("pulse_chars".equals(anim)) {
+                    float k = 0.5f + 0.5f * (float) Math.sin(tSec * 5.0f * spd - gIdx * 0.5f);
+                    drawA = Math.max(45, Math.min(255, Math.round(baseA * (0.45f + 0.55f * k))));
                 } else if ("glitch".equals(anim) && glitchBurst && !Character.isWhitespace(c)) {
                     int h = Math.floorMod((int) (gSeed * 37 + gIdx * 13), 11);
                     if (h < 3) {
@@ -1230,7 +1797,7 @@ public final class UiAnimEngine {
                     int ghostCol = animColor != 0 ? accentRgb : 0xFF3864;
                     NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, chStr, curX - dx, y, (ga << 24) | ghostCol, false);
                 }
-                NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, chStr, curX + dx, y + dy, (baseA << 24) | drawRgb, shadow);
+                NanoVgEngine.drawTextLine(g, mcFont, fontId, fontSize, chStr, curX + dx, y + dy, (drawA << 24) | drawRgb, shadow);
                 curX += cw;
             }
         }
@@ -1322,16 +1889,27 @@ public final class UiAnimEngine {
 
     public static float applyEase(float t, String ease) {
         t = clamp01(t);
-        if (ease == null || ease.isEmpty() || "ease_out".equals(ease)) {
+        if (ease == null || ease.isEmpty() || "ease_out".equals(ease) || "cubic_out".equals(ease)) {
             return easeOutCubic(t);
         }
         return switch (ease) {
             case "linear" -> t;
+            case "ease_in" -> t * t * t;
+            case "ease_in_out" -> t < 0.5f ? 4f * t * t * t : 1f - (float) Math.pow(-2f * t + 2f, 3) / 2f;
             case "smooth" -> t * t * (3f - 2f * t);
-            case "spring" -> easeOutBack(t);
+            case "spring", "back_out" -> easeOutBack(t);
+            case "elastic" -> easeOutElastic(t);
+            case "expo_out" -> t >= 1f ? 1f : 1f - (float) Math.pow(2.0, -10.0 * t);
             case "bounce" -> easeOutBounce(t);
             default -> easeOutCubic(t);
         };
+    }
+
+    private static float easeOutElastic(float x) {
+        x = clamp01(x);
+        if (x == 0f || x == 1f) return x;
+        float c4 = (float) ((2.0 * Math.PI) / 3.0);
+        return (float) (Math.pow(2.0, -10.0 * x) * Math.sin((x * 10.0 - 0.75) * c4) + 1.0);
     }
 
     private static float clamp01(float v) {

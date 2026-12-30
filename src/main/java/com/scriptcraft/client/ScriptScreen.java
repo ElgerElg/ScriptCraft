@@ -846,7 +846,9 @@ public class ScriptScreen extends Screen {
             String hoverAnim = animCfg.hoverAnim();
             String enterAnim = animCfg.enterAnim();
             String idleAnim = animCfg.idleAnim();
-            String animKey = "scr:" + description.title() + ":" + (tweenId.isEmpty() ? ("#" + curIdx) : tweenId);
+            String scrScope = "scr:" + description.title();
+            UiAnimEngine.setActiveScope(scrScope);
+            String animKey = scrScope + ":" + (tweenId.isEmpty() ? ("#" + curIdx) : tweenId);
             UiAnimEngine.Transform uiTr = UiAnimEngine.compute(animKey, animCfg, hovered, exiting, exitElapsed, nowMs, nowNs);
             if (uiTr.alpha() <= 0.005f) {
                 continue;

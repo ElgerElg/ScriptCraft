@@ -735,6 +735,101 @@ public final class V154Actions {
         }
     }
 
+    // =========================================================================
+    // 5. КЛИЕНТСКИЙ LOOK-HUD И СОБЫТИЯ / УСЛОВИЯ / ВЫРАЖЕНИЯ ВЗГЛЯДА (v1.5.4)
+    // =========================================================================
+
+    public record CreateLookHud(
+            Target target,
+            String group,
+            com.scriptcraft.hud.LookFilter filter,
+            List<com.scriptcraft.hud.HudEntry> entries,
+            @Nullable com.scriptcraft.screen.ScreenAnim groupAnim
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            String owner = ctx.script() == null ? "" : ctx.script();
+            for (ServerPlayer player : target.resolve(ctx)) {
+                ExecutionContext pCtx = ctx.forTargetPlayer(player);
+                String resolvedGroup = pCtx.format(group);
+                com.scriptcraft.hud.LookFilter resolvedFilter = new com.scriptcraft.hud.LookFilter(
+                        filter.kind(),
+                        pCtx.format(filter.filter()),
+                        filter.range(),
+                        pCtx.format(filter.world()),
+                        filter.locX(), filter.locY(), filter.locZ(),
+                        filter.locRadius(), filter.aboveTarget(), filter.worldOffsetY()
+                );
+                com.scriptcraft.hud.LookManager.registerLookHud(
+                        player, resolvedGroup, owner, resolvedFilter, entries, groupAnim, pCtx);
+            }
+        }
+    }
+
+    public record LookAtCond(
+            Target target,
+            String kind,
+            @Nullable Expression filterExpr,
+            @Nullable Expression locExpr,
+            @Nullable Expression radExpr,
+            boolean negate
+    ) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            List<ServerPlayer> ps = target.resolve(ctx);
+            if (ps.isEmpty()) return negate;
+            ServerPlayer p = ps.get(0);
+            var cur = com.scriptcraft.hud.LookManager.currentOf(p);
+            boolean hit = false;
+            if (cur != null && cur.kind != com.scriptcraft.hud.LookFilter.TARGET_NONE) {
+                String fStr = filterExpr == null ? "" : txt(filterExpr, ctx, "");
+                if (com.scriptcraft.hud.LookFilter.KIND_LOCATION.equals(kind) && locExpr != null) {
+                    ScriptLocation sl = evalLocation(locExpr, ctx);
+                    double rad = radExpr == null ? 1.5 : Math.max(0.25, num(radExpr, ctx, 1.5));
+                    if (sl != null) {
+                        var lf = com.scriptcraft.hud.LookFilter.location(sl.world(), sl.x(), sl.y(), sl.z(), rad, 32.0, false, Float.NaN);
+                        hit = lf.matches(cur.kind, cur.targetId, cur.parentBlockId, cur.targetName,
+                                cur.world, cur.hitX, cur.hitY, cur.hitZ, cur.distance);
+                    }
+                } else {
+                    var lf = com.scriptcraft.hud.LookFilter.simple(kind, fStr, 32.0);
+                    hit = lf.matches(cur.kind, cur.targetId, cur.parentBlockId, cur.targetName,
+                            cur.world, cur.hitX, cur.hitY, cur.hitZ, cur.distance);
+                }
+            }
+            return negate != hit;
+        }
+    }
+
+    public record LookQueryExpr(String prop, Target target) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            List<ServerPlayer> ps = target.resolve(ctx);
+            if (ps.isEmpty()) return "";
+            var cur = com.scriptcraft.hud.LookManager.currentOf(ps.get(0));
+            if (cur == null || cur.kind == com.scriptcraft.hud.LookFilter.TARGET_NONE) {
+                return "distance".equals(prop) || "hp".equals(prop) || "max_hp".equals(prop) ? 0.0 : "";
+            }
+            return switch (prop) {
+                case "block" -> cur.blockId;
+                case "parent_block" -> cur.parentBlockId.isEmpty() ? cur.blockId : cur.parentBlockId;
+                case "entity" -> cur.entityUuid != null ? cur.entityUuid.toString() : "";
+                case "player" -> cur.kind == com.scriptcraft.hud.LookFilter.TARGET_PLAYER ? cur.targetName : "";
+                case "npc" -> cur.npcId;
+                case "location" -> cur.locationEncoded();
+                case "distance" -> cur.distance;
+                case "type" -> cur.entityType.isEmpty() ? cur.targetId : cur.entityType;
+                case "name" -> cur.targetName;
+                case "kind" -> com.scriptcraft.hud.LookFilter.kindName(cur.kind);
+                case "id" -> cur.targetId;
+                case "facing" -> cur.facing;
+                case "hp" -> cur.hp;
+                case "max_hp" -> cur.maxHp;
+                default -> cur.targetId;
+            };
+        }
+    }
+
     private static List<UUID> resolveViewers(@Nullable Target viewerTarget, ExecutionContext ctx) {
         if (viewerTarget == null) {
             List<UUID> all = new ArrayList<>(1);

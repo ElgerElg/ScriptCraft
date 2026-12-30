@@ -167,6 +167,23 @@ public final class ClientHud {
         hasWorldMatrices = true;
     }
 
+    /** Проецирует 3D-координаты мира в 2D-экранные координаты [sx, sy] (или null, если точка за камерой). */
+    public static float @org.jetbrains.annotations.Nullable [] projectWorldToScreen(double wx, double wy, double wz, int sw, int sh) {
+        if (!hasWorldMatrices) return null;
+        Vector4f v = new Vector4f(
+                (float) (wx - lastCamPos.x),
+                (float) (wy - lastCamPos.y),
+                (float) (wz - lastCamPos.z),
+                1.0f);
+        v.mul(LAST_MODEL_VIEW);
+        v.mul(LAST_PROJECTION);
+        if (v.w <= 0.001f) return null;
+        float invW = 1.0f / v.w;
+        float sx = (v.x * invW * 0.5f + 0.5f) * sw;
+        float sy = (0.5f - v.y * invW * 0.5f) * sh;
+        return new float[]{sx, sy};
+    }
+
     private static String findEntryKey(String id) {
         if (id == null || id.isEmpty()) return null;
         if (ENTRIES.containsKey(id)) return id;
@@ -519,7 +536,10 @@ public final class ClientHud {
 
                     UiAnimEngine.AnimConfig uiCfg = UiAnimEngine.AnimConfig.from(el);
                     String idleAnim = uiCfg.idleAnim();
-                    UiAnimEngine.Transform uiTr = UiAnimEngine.compute("hud:" + entry.id(), uiCfg, false, false, 0L, now, nowNs);
+                    String elId = ScreenMeta.elementId(el);
+                    String hudScope = "hud:" + entry.group();
+                    UiAnimEngine.setActiveScope(hudScope);
+                    UiAnimEngine.Transform uiTr = UiAnimEngine.compute(hudScope + ":" + (elId.isEmpty() ? entry.id() : elId), uiCfg, false, false, 0L, now, nowNs);
                     alpha *= uiTr.alpha();
                     extraScale *= uiTr.scale();
                     extraRot += uiTr.rotDeg();
@@ -733,7 +753,10 @@ public final class ClientHud {
                 UiAnimEngine.AnimConfig uiCfg = UiAnimEngine.AnimConfig.from(el);
                 String enterAnim = uiCfg.enterAnim();
                 String idleAnim = uiCfg.idleAnim();
-                UiAnimEngine.Transform uiTr = UiAnimEngine.compute("hud:" + entry.id(), uiCfg, false, false, 0L, now, nowNs);
+                String elId = ScreenMeta.elementId(el);
+                String hudScope = "hud:" + entry.group();
+                UiAnimEngine.setActiveScope(hudScope);
+                UiAnimEngine.Transform uiTr = UiAnimEngine.compute(hudScope + ":" + (elId.isEmpty() ? entry.id() : elId), uiCfg, false, false, 0L, now, nowNs);
                 alpha *= uiTr.alpha();
                 extraScale *= uiTr.scale();
                 extraRot += uiTr.rotDeg();
@@ -872,8 +895,9 @@ public final class ClientHud {
             }
         }
 
-        // В верхнем слое рисуем прицел, индикаторы урона, хитмаркер и вспышку экрана
+        // В верхнем слое рисуем Look-HUD прицела, прицел, индикаторы урона, хитмаркер и вспышку экрана
         if (!below) {
+            ClientLookTracker.renderLookHuds(graphics, mc.font, width, height);
             if (activeCrosshair != null && mc.screen == null) {
                 renderCustomCrosshair(graphics, mc, width, height, activeCrosshair);
             }

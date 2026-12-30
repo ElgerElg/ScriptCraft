@@ -612,11 +612,12 @@ public final class ClientWorldScreens {
         float x = b[0], y = b[1], w = b[2], h = b[3];
 
         UiAnimEngine.AnimConfig animCfg = UiAnimEngine.AnimConfig.from(el);
-        UiAnimEngine.Transform uiTr = animCfg.isEmpty()
-                ? UiAnimEngine.Transform.IDENTITY
-                : UiAnimEngine.compute(
-                        "ws_el:" + screenId + ":" + idx + "_" + ScreenMeta.elementId(el),
-                        animCfg, hover > 0.5f, false, 0L, nowMs, nowNs);
+        String wsScope = "ws_el:" + screenId;
+        String elId = ScreenMeta.elementId(el);
+        UiAnimEngine.setActiveScope(wsScope);
+        UiAnimEngine.Transform uiTr = UiAnimEngine.compute(
+                wsScope + ":" + (elId.isEmpty() ? ("#" + idx) : elId),
+                animCfg, hover > 0.5f, false, 0L, nowMs, nowNs);
 
         if (uiTr.hasMatrix()) {
             UiAnimEngine.applyMatrix(gg, uiTr, x + w * 0.5f, y + h * 0.5f);

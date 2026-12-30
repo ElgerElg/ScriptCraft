@@ -2249,10 +2249,13 @@ public final class ElementRenderer {
                         g.fill(gx, gy, gx + gw, gy + 1, bCol);
                         g.fill(gx, gy + gh - 1, gx + gw, gy + gh, bCol);
                     }
-                    if ("accent_bar".equals(listAnim) || "wave".equals(listAnim)) {
+                    if ("accent_bar".equals(listAnim) || "wave".equals(listAnim) || "neon_rail".equals(listAnim)) {
                         int barA = Math.min(255, Math.round(glideSt.alpha * customAnimAlphaMul * 255f));
-                        int barCol = (barA << 24) | rgb;
-                        float barThick = Math.max(1.5f, Math.min(6f, 2.8f * listAmp));
+                        int barRgb = "neon_rail".equals(listAnim) && customAnimCol == 0
+                                ? (java.awt.Color.HSBtoRGB(((nowMs % 2400L) / 2400f), 0.9f, 1.0f) & 0x00FFFFFF)
+                                : rgb;
+                        int barCol = (barA << 24) | barRgb;
+                        float barThick = Math.max(1.5f, Math.min(6f, ("neon_rail".equals(listAnim) ? 3.4f : 2.8f) * listAmp));
                         if (list.horizontal()) {
                             if (nanoList) {
                                 NanoVgEngine.nvgFillRoundedSolid(g, glideSt.curX + 2f, glideSt.curY + glideSt.curH - barThick,
@@ -2270,6 +2273,46 @@ public final class ElementRenderer {
                                 int gx = Math.round(glideSt.curX), gy = Math.round(glideSt.curY);
                                 int gh = Math.round(glideSt.curH);
                                 g.fill(gx, gy + 1, gx + Math.max(2, Math.round(barThick)), gy + gh - 1, barCol);
+                            }
+                        }
+                    }
+                    if ("aurora_hover".equals(listAnim)) {
+                        float ph = ((nowMs % 2600L) / 2600f);
+                        int a1 = Math.min(255, Math.round(glideSt.alpha * 110f * customAnimAlphaMul));
+                        int c1 = (a1 << 24) | (java.awt.Color.HSBtoRGB(ph, 0.85f, 1.0f) & 0x00FFFFFF);
+                        int c2 = (a1 << 24) | (java.awt.Color.HSBtoRGB((ph + 0.25f) % 1f, 0.85f, 1.0f) & 0x00FFFFFF);
+                        if (nanoList) {
+                            NanoVgEngine.nvgFillRoundedGradient(g, glideSt.curX, glideSt.curY, glideSt.curW, glideSt.curH, rr, c1, c2, true);
+                        } else {
+                            g.fill(Math.round(glideSt.curX), Math.round(glideSt.curY),
+                                    Math.round(glideSt.curX + glideSt.curW), Math.round(glideSt.curY + glideSt.curH), c1);
+                        }
+                    } else if ("bracket_focus".equals(listAnim)) {
+                        int ba = Math.min(255, Math.round(glideSt.alpha * 240f * customAnimAlphaMul));
+                        int bc = (ba << 24) | rgb;
+                        int gx = Math.round(glideSt.curX), gy = Math.round(glideSt.curY);
+                        int gw = Math.round(glideSt.curW), gh = Math.round(glideSt.curH);
+                        int bl = Math.max(4, Math.min(10, gh / 2));
+                        g.fill(gx, gy, gx + bl, gy + 1, bc);
+                        g.fill(gx, gy, gx + 1, gy + bl, bc);
+                        g.fill(gx + gw - bl, gy, gx + gw, gy + 1, bc);
+                        g.fill(gx + gw - 1, gy, gx + gw, gy + bl, bc);
+                        g.fill(gx, gy + gh - 1, gx + bl, gy + gh, bc);
+                        g.fill(gx, gy + gh - bl, gx + 1, gy + gh, bc);
+                        g.fill(gx + gw - bl, gy + gh - 1, gx + gw, gy + gh, bc);
+                        g.fill(gx + gw - 1, gy + gh - bl, gx + gw, gy + gh, bc);
+                    } else if ("ripple_row".equals(listAnim)) {
+                        float dur = Math.max(180f, 520f / listSpd);
+                        float rp = Math.min(1f, Math.max(0f, (nowMs - glideSt.rowEnterMs) / dur));
+                        if (rp < 1f) {
+                            int ra = Math.min(220, Math.round((1f - rp) * 140f * glideSt.alpha * customAnimAlphaMul));
+                            float rwNow = glideSt.curW * (0.15f + 0.85f * rp);
+                            float rxNow = glideSt.curX + (glideSt.curW - rwNow) * 0.5f;
+                            if (nanoList) {
+                                NanoVgEngine.nvgFillRoundedSolid(g, rxNow, glideSt.curY, rwNow, glideSt.curH, rr, (ra << 24) | rgb);
+                            } else {
+                                g.fill(Math.round(rxNow), Math.round(glideSt.curY),
+                                        Math.round(rxNow + rwNow), Math.round(glideSt.curY + glideSt.curH), (ra << 24) | rgb);
                             }
                         }
                     }
@@ -2318,9 +2361,10 @@ public final class ElementRenderer {
                     continue;
                 }
 
-                // Каскадное появление строк списка (cascade / stagger_pop) с учётом listDelay, listSpeed, listAmp
+                // Каскадное появление строк списка (cascade / stagger_pop / slide_left_reveal / flip_in / type_reveal)
                 boolean rowCascadePushed = false;
-                if ("cascade".equals(listAnim) || "stagger_pop".equals(listAnim)) {
+                if ("cascade".equals(listAnim) || "stagger_pop".equals(listAnim)
+                        || "slide_left_reveal".equals(listAnim) || "flip_in".equals(listAnim) || "type_reveal".equals(listAnim)) {
                     long rowDelay = listDly + Math.round((i * 48.0) / listSpd);
                     float rowDur = Math.max(50f, 260f / listSpd);
                     float p = Math.max(0f, Math.min(1f, (listElapsedMs - rowDelay) / rowDur));
@@ -2328,7 +2372,8 @@ public final class ElementRenderer {
                         continue;
                     }
                     if (p < 0.995f) {
-                        float e = UiAnimEngine.applyEase(p, "stagger_pop".equals(listAnim) ? "spring" : "ease_out");
+                        float e = UiAnimEngine.applyEase(p, "stagger_pop".equals(listAnim) ? "spring"
+                                : ("elastic_glide".equals(listAnim) ? "elastic" : "ease_out"));
                         rowCascadePushed = true;
                         g.pose().pushPose();
                         if ("stagger_pop".equals(listAnim)) {
@@ -2338,6 +2383,16 @@ public final class ElementRenderer {
                             g.pose().translate(rcx, rcy, 0f);
                             g.pose().scale(scR, scR, 1f);
                             g.pose().translate(-rcx, -rcy, 0f);
+                        } else if ("flip_in".equals(listAnim)) {
+                            float rcx = rx + rw * 0.5f, rcy = ry + rh * 0.5f;
+                            g.pose().translate(rcx, rcy, 0f);
+                            g.pose().scale(1f, Math.max(0.05f, e), 1f);
+                            g.pose().translate(-rcx, -rcy, 0f);
+                        } else if ("slide_left_reveal".equals(listAnim)) {
+                            g.pose().translate((1f - e) * 26f * listAmp, 0f, 0f);
+                        } else if ("type_reveal".equals(listAnim)) {
+                            g.pose().translate(0f, (1f - e) * 6f * listAmp, 0f);
+                            g.pose().scale(Math.max(0.05f, e), 1f, 1f);
                         } else {
                             g.pose().translate((1f - e) * -14f * listAmp, (1f - e) * 4f * listAmp, 0f);
                         }
@@ -2426,11 +2481,12 @@ public final class ElementRenderer {
                 boolean rowPop = false;
                 if (hasListAnim && glideSt != null && !list.horizontal()) {
                     float targetShift = 0f;
-                    if ("accent_bar".equals(listAnim)) {
+                    if ("accent_bar".equals(listAnim) || "neon_rail".equals(listAnim)) {
                         targetShift = (i == hoveredRowIdx) ? (4.5f * listAmp) : 0f;
-                    } else if ("wave".equals(listAnim)) {
-                        targetShift = (i == hoveredRowIdx) ? (5.5f * listAmp) : (hoveredRowIdx >= 0 && Math.abs(i - hoveredRowIdx) == 1 ? (2.2f * listAmp) : 0f);
-                    } else if ("slide_indent".equals(listAnim)) {
+                    } else if ("wave".equals(listAnim) || "magnetic_row".equals(listAnim)) {
+                        float mainOff = "magnetic_row".equals(listAnim) ? 7.0f : 5.5f;
+                        targetShift = (i == hoveredRowIdx) ? (mainOff * listAmp) : (hoveredRowIdx >= 0 && Math.abs(i - hoveredRowIdx) == 1 ? (2.4f * listAmp) : 0f);
+                    } else if ("slide_indent".equals(listAnim) || "elastic_glide".equals(listAnim)) {
                         targetShift = (i == hoveredRowIdx) ? (9.0f * listAmp) : 0f;
                     }
                     if ("glow_row".equals(listAnim) && i == hoveredRowIdx) {
@@ -2448,13 +2504,14 @@ public final class ElementRenderer {
                     if (targetShift != 0f || glideSt.rowOffsets.containsKey(i)) {
                         rowShiftX = Math.round(UiAnimEngine.stepRowOffset(glideSt, i, targetShift, rowDt, listSpd));
                     }
-                    if ("pop".equals(listAnim) && i == hoveredRowIdx) {
+                    if (("pop".equals(listAnim) || "depth_lift".equals(listAnim)) && i == hoveredRowIdx) {
                         rowPop = true;
                         g.pose().pushPose();
                         float rcx = rx + rw * 0.5f;
                         float rcy = ry + rh * 0.5f;
-                        float popSc = 1.0f + 0.025f * listAmp;
-                        g.pose().translate(rcx, rcy, 0f);
+                        float popSc = 1.0f + ("depth_lift".equals(listAnim) ? 0.038f : 0.025f) * listAmp;
+                        float liftY = "depth_lift".equals(listAnim) ? (-1.5f * listAmp) : 0f;
+                        g.pose().translate(rcx, rcy + liftY, 0f);
                         g.pose().scale(popSc, popSc, 1f);
                         g.pose().translate(-rcx, -rcy, 0f);
                     }

@@ -79,6 +79,11 @@ public final class ExecutionContext {
             "reload_percent", "reload_source", "source",
             "ai_state", "old_state", "new_state", "patrol", "waypoint", "waypoint_index",
             "entity", "entity_uuid", "target", "target_uuid",
+            "target_name", "target_id", "target_kind", "target_type", "target_npc",
+            "target_hp", "target_max_hp", "target_block", "parent_block", "target_facing", "facing",
+            "target_distance", "target_x", "target_y", "target_z",
+            "old_target", "old_target_name", "old_target_id", "old_target_kind", "old_target_type",
+            "old_target_block", "old_parent_block", "old_target_distance",
             "sound_x", "sound_y", "sound_z"
     );
 

@@ -118,11 +118,13 @@ public final class ClientVanillaOverlays {
         clearFocus();
         if (menu == null || menu.isEmpty()) return;
         String norm = MenuNames.normalize(menu);
+        UiAnimEngine.clearScreenStates("vovr:" + norm);
         OVERLAYS.entrySet().removeIf(en -> !en.getValue().entry.persistent() && en.getValue().entry.menu().equals(norm));
     }
 
     public static void reset() {
         OVERLAYS.clear();
+        UiAnimEngine.clearScreenStates("vovr:");
         clearFocus();
     }
 
@@ -180,30 +182,68 @@ public final class ClientVanillaOverlays {
         String hoveredTip = null;
         float z = 0f;
 
+        long nowMs = System.currentTimeMillis();
+        long nowNs = System.nanoTime();
         for (ActiveOverlay ov : list) {
-            for (ScreenElement el : ov.ordered) {
-                if (ScreenMeta.isHidden(el)) continue;
-                ScreenElement renderEl = applyLocalDraft(ov, el);
-                int scroll = renderEl instanceof ListElement le ? ov.scrolls.getOrDefault(el, 0) : 0;
+            String ovScope = "vovr:" + ov.entry.menu() + ":" + ov.entry.id();
+            UiAnimEngine.setActiveScope(ovScope);
+            ElementRenderer.setAnimKeyPrefix(ovScope + ":");
+            try {
+                int elIdx = 0;
+                for (ScreenElement el : ov.ordered) {
+                    elIdx++;
+                    if (ScreenMeta.isHidden(el)) continue;
+                    ScreenElement renderEl = applyLocalDraft(ov, el);
+                    int scroll = renderEl instanceof ListElement le ? ov.scrolls.getOrDefault(el, 0) : 0;
 
-                g.pose().pushPose();
-                g.pose().translate(0f, 0f, z);
-                if (renderEl instanceof ButtonElement btn) {
-                    renderOverlayButton(g, font, btn, sw, sh, mx, my);
-                } else if (renderEl instanceof InputElement in) {
-                    renderOverlayInput(g, font, in, ov, el == focusedInputEl, sw, sh, mx, my);
-                } else {
-                    ItemStack st = ElementRenderer.render(g, font, renderEl, sw, sh, mx, my, scroll);
-                    if (!st.isEmpty()) hoveredItem = st;
-                }
-                g.pose().popPose();
+                    UiAnimEngine.AnimConfig animCfg = UiAnimEngine.AnimConfig.from(renderEl);
+                    String elId = ScreenMeta.elementId(renderEl);
+                    String animKey = ovScope + ":" + (elId.isEmpty() ? ("#" + elIdx) : elId);
+                    boolean hovered = hitElement(font, renderEl, sw, sh, mx, my);
+                    UiAnimEngine.Transform uiTr = UiAnimEngine.compute(animKey, animCfg, hovered, false, 0L, nowMs, nowNs);
+                    if (uiTr.alpha() <= 0.005f) continue;
 
-                String tip = ScreenMeta.elementTooltip(el);
-                if (!tip.isEmpty() && hitElement(font, renderEl, sw, sh, mx, my)) {
-                    hoveredTip = tip;
+                    int[] eb = elementBounds(font, renderEl, sw, sh);
+                    g.pose().pushPose();
+                    g.pose().translate(0f, 0f, z);
+                    if (uiTr.hasMatrix()) {
+                        UiAnimEngine.applyMatrix(g, uiTr, eb[0] + eb[2] * 0.5f, eb[1] + eb[3] * 0.5f);
+                    }
+                    boolean changedAlpha = uiTr.alpha() < 0.995f;
+                    if (changedAlpha) {
+                        ElementRenderer.setAlphaMultiplier(uiTr.alpha());
+                        com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, uiTr.alpha());
+                    }
+                    try {
+                        if (renderEl instanceof ButtonElement btn) {
+                            renderOverlayButton(g, font, btn, sw, sh, mx, my);
+                        } else if (renderEl instanceof InputElement in) {
+                            renderOverlayInput(g, font, in, ov, el == focusedInputEl, sw, sh, mx, my);
+                        } else {
+                            ItemStack st = ElementRenderer.render(g, font, renderEl, sw, sh, mx, my, scroll);
+                            if (!st.isEmpty()) hoveredItem = st;
+                        }
+                        UiAnimEngine.drawPostOverlay(g, animCfg.hoverAnim(), animCfg.idleAnim(),
+                                ScreenMeta.isNanoVg(renderEl), eb[0], eb[1], eb[2], eb[3],
+                                0xFFFFFFFF, uiTr, nowNs, ElementRenderer.drawsItem(renderEl));
+                    } finally {
+                        if (changedAlpha) {
+                            ElementRenderer.setAlphaMultiplier(1f);
+                            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                        }
+                        g.pose().popPose();
+                    }
+
+                    String tip = ScreenMeta.elementTooltip(el);
+                    if (!tip.isEmpty() && hovered) {
+                        hoveredTip = tip;
+                    }
+                    float zStep = ElementRenderer.drawsItem(renderEl) ? ElementRenderer.ITEM_Z_STEP : ElementRenderer.LAYER_Z_STEP;
+                    z = Math.min(z + zStep, 300f);
                 }
-                float zStep = ElementRenderer.drawsItem(renderEl) ? ElementRenderer.ITEM_Z_STEP : ElementRenderer.LAYER_Z_STEP;
-                z = Math.min(z + zStep, 300f);
+            } finally {
+                ElementRenderer.setAnimKeyPrefix("");
+                UiAnimEngine.clearActiveScope();
             }
         }
 
@@ -553,7 +593,7 @@ public final class ClientVanillaOverlays {
         }
     }
 
-    private static boolean hitElement(Font font, ScreenElement el, int sw, int sh, double mx, double my) {
+    private static int[] elementBounds(Font font, ScreenElement el, int sw, int sh) {
         int bw, bh;
         if (el instanceof ButtonElement b) {
             bw = b.layout().width() > 0 ? b.layout().width() : 100;
@@ -579,7 +619,12 @@ public final class ClientVanillaOverlays {
         }
         int bx = el.layout().anchor().resolveX(sw, bw, el.layout().x());
         int by = el.layout().anchor().resolveY(sh, bh, el.layout().y());
-        return mx >= bx && mx < bx + bw && my >= by && my < by + bh;
+        return new int[]{bx, by, bw, bh};
+    }
+
+    private static boolean hitElement(Font font, ScreenElement el, int sw, int sh, double mx, double my) {
+        int[] b = elementBounds(font, el, sw, sh);
+        return mx >= b[0] && mx < b[0] + b[2] && my >= b[1] && my < b[1] + b[3];
     }
 
     @Nullable

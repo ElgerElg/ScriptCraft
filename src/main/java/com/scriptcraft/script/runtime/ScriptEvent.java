@@ -169,7 +169,11 @@ public enum ScriptEvent {
     /** Сменилось состояние ИИ моба или NPC (on ai state change / on npc state change / on mob state change). %old_state%, %new_state%. */
     AI_STATE_CHANGE("ai state change", false, "npc state change", "mob state change", "entity state change"),
     /** ИИ моба или NPC услышал звук/шум (on ai hear sound / on npc hear sound / on mob hear sound). Можно отменить. */
-    AI_HEAR_SOUND("ai hear sound", false, "npc hear sound", "mob hear sound", "entity hear sound");
+    AI_HEAR_SOUND("ai hear sound", false, "npc hear sound", "mob hear sound", "entity hear sound"),
+    /** Игрок навёл прицел на блок, локацию, игрока, сущность или NPC (on look at ...:). */
+    LOOK_AT("look at", true, "look target", "player look at", "aim at"),
+    /** Игрок отвёл взгляд от предыдущей цели (on look away [from ...]:). */
+    LOOK_AWAY("look away", true, "stop looking", "look off", "player look away");
 
     private final String scriptName;
     private final boolean playerEvent;

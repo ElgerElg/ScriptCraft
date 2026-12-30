@@ -462,7 +462,8 @@ public final class SimpleProgram implements ScriptProgram {
             if (raw instanceof HudActions.CreateHud || raw instanceof HudActions.Vanilla
                     || raw instanceof HudActions.SetBar || raw instanceof HudActions.SetText
                     || raw instanceof HudActions.Visibility || raw instanceof HudActions.Remove
-                    || raw instanceof HudActions.Clear) {
+                    || raw instanceof HudActions.Clear
+                    || raw instanceof com.scriptcraft.script.runtime.V154Actions.CreateLookHud) {
                 hud.add(action);
             }
         }

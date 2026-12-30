@@ -495,6 +495,9 @@ public final class ScriptParser {
             if (tryParseAiEventHeader(headerLine, rawRest, rest, body)) {
                 return;
             }
+            if (tryParseLookEventHeader(headerLine, rawRest, rest, body)) {
+                return;
+            }
             // "on join:", "on load:", несколько событий — "on join or load:" (одно тело на все).
             // Сначала проверяем целое имя события (например, "move or turning around"), чтобы не разбить его по "or".
             List<ScriptEvent> list = new ArrayList<>();
@@ -3498,6 +3501,37 @@ public final class ScriptParser {
             }
             return new ParsedCond(acc, finish(t, end));
         }
+        if (s.equals("looking") && word(t, n + 1).equals("at")) {
+            int cur = n + 2;
+            String lKind = com.scriptcraft.hud.LookFilter.KIND_ANY;
+            if (cur < t.size()) {
+                String kw = word(t, cur);
+                if (kw.equals("a") || kw.equals("an") || kw.equals("the")) cur++;
+                kw = word(t, cur);
+                if (kw.equals("block") || kw.equals("player") || kw.equals("entity") || kw.equals("mob")
+                        || kw.equals("npc") || kw.equals("location") || kw.equals("loc") || kw.equals("any")) {
+                    lKind = com.scriptcraft.hud.LookFilter.normalizeKind(kw);
+                    cur++;
+                }
+            }
+            Expression filterE = null, locE = null, radE = null;
+            if (com.scriptcraft.hud.LookFilter.KIND_LOCATION.equals(lKind) && cur < t.size() && !isJoin(word(t, cur))) {
+                ExprParser.Parsed lp = ExprParser.parseAtom(t, cur);
+                locE = lp.expression();
+                cur = lp.end();
+                if ((word(t, cur).equals("radius") || word(t, cur).equals("within")) && cur + 1 < t.size()) {
+                    ExprParser.Parsed rp = ExprParser.parseAtom(t, cur + 1);
+                    radE = rp.expression();
+                    cur = rp.end();
+                }
+            } else if (cur < t.size() && !isJoin(word(t, cur))) {
+                ExprParser.Parsed fp = ExprParser.parseAtom(t, cur);
+                filterE = fp.expression();
+                cur = fp.end();
+            }
+            return new ParsedCond(new com.scriptcraft.script.runtime.V154Actions.LookAtCond(
+                    target.target(), lKind, filterE, locE, radE, negate), finish(t, cur));
+        }
         if (s.equals("on") && word(t, n + 1).equals("fire")) {
             return new ParsedCond(new Condition.State(target.target(), Condition.Check.ON_FIRE, negate), finish(t, n + 2));
         }
@@ -4982,13 +5016,14 @@ public final class ScriptParser {
                 if ((word(t, 1).equals("world") || word(t, 1).equals("3d")) && word(t, 2).equals("screen")) {
                     return parseCreateWorldScreen(t, hasBlock, children);
                 }
-                // create hud "имя" [for|to <цель>]:  + элементы (как у open screen, кроме кнопок)
+                // create hud "имя" [for|to <цель>] [on_look <block|player|entity|npc|location|any> ["<filter>"|X Y Z] [range R] [radius r] [above_target [offset Y]]]:
                 expectWord(t, 1, "hud");
                 String group = EffectPatterns.hudName(quoted(t, 2));
                 String hEnter = "", hIdle = "", hExit = "", hEase = "";
                 int hInMs = com.scriptcraft.screen.ScreenAnim.DEFAULT_IN_MS;
                 int hOutMs = com.scriptcraft.screen.ScreenAnim.DEFAULT_OUT_MS;
                 float hAmp = 1.0f;
+                com.scriptcraft.hud.LookFilter lookFilter = null;
                 List<Token> hudRest = new ArrayList<>();
                 for (int ti = 3; ti < t.size(); ti++) {
                     String w = word(t, ti);
@@ -5006,6 +5041,11 @@ public final class ScriptParser {
                         hAmp = (float) parseDouble(t.get(++ti).value());
                     } else if ((w.equals("anim_ease") || w.equals("ease")) && ti + 1 < t.size()) {
                         hEase = t.get(++ti).value();
+                    } else if (w.equals("on_look") || w.equals("on-look") || w.equals("when_looking") || w.equals("when-looking")
+                            || w.equals("look_at") || w.equals("look-at")) {
+                        int[] nextIdx = {ti + 1};
+                        lookFilter = parseLookFilterTokens(t, nextIdx);
+                        ti = nextIdx[0] - 1;
                     } else {
                         hudRest.add(t.get(ti));
                     }
@@ -5023,6 +5063,9 @@ public final class ScriptParser {
                 }
                 List<HudEntry> entries = parseHudEntries(children, group, false);
                 var hudAnim = new com.scriptcraft.screen.ScreenAnim(hEnter, hIdle, hExit, hInMs, hOutMs, hAmp, hEase);
+                if (lookFilter != null) {
+                    return new com.scriptcraft.script.runtime.V154Actions.CreateLookHud(target, group, lookFilter, entries, hudAnim);
+                }
                 return new HudActions.CreateHud(target, group, entries, hudAnim);
             }
             default -> {
@@ -5628,6 +5671,9 @@ public final class ScriptParser {
         int listOutMs = 260;
         int listHoverMs = 130;
         int listDelayMs = 0;
+        String listAnimAfter = "";
+        int listAnimStayMs = 0;
+        int listAnimStaggerMs = 0;
         int listHoverDelayMs = -1, listExitDelayMs = -1, listIdleDelayMs = -1, listTextDelayMs = -1, listListDelayMs = -1;
         float listAmp = 1.0f;
         float listHoverAmp = 0f, listEnterAmp = 0f, listExitAmp = 0f, listIdleAmp = 0f, listTextAmp = 0f, listListAmp = 0f;
@@ -5898,7 +5944,22 @@ public final class ScriptParser {
                 }
                 case "anim_delay", "anim-delay", "delay_ms", "delay-ms" -> {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_delay <мс>");
-                    listDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    listDelayMs = Math.max(-5000, Math.min(15000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_after", "anim-after", "after_anim", "after-anim", "after" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_after \"<element_id>[:enter|text|exit]\"");
+                    listAnimAfter = t.get(idx + 1).value().replace("\"", "").strip();
+                    idx += 2;
+                }
+                case "stay", "anim_stay", "anim-stay", "auto_hide", "auto-hide" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: stay <мс | 2.5s>");
+                    listAnimStayMs = parseMsToken(t.get(idx + 1).value());
+                    idx += 2;
+                }
+                case "stagger", "group_stagger", "group-stagger", "anim_stagger", "anim-stagger" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: stagger <мс>");
+                    listAnimStaggerMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
                     idx += 2;
                 }
                 case "anim_amp", "anim-amp", "anim_power", "amp" -> {
@@ -6143,9 +6204,21 @@ public final class ScriptParser {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
             listTagSb.append("ah=").append(listHoverMs);
         }
-        if (listDelayMs > 0) {
+        if (listDelayMs != 0) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
             listTagSb.append("ad=").append(listDelayMs);
+        }
+        if (!listAnimAfter.isEmpty()) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("af=").append(listAnimAfter.replace(';', '_'));
+        }
+        if (listAnimStayMs > 0) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("sty=").append(listAnimStayMs);
+        }
+        if (listAnimStaggerMs > 0) {
+            if (!listTagSb.isEmpty()) listTagSb.append(';');
+            listTagSb.append("stg=").append(listAnimStaggerMs);
         }
         if (Math.abs(listAmp - 1.0f) >= 0.01f) {
             if (!listTagSb.isEmpty()) listTagSb.append(';');
@@ -7011,6 +7084,9 @@ public final class ScriptParser {
             "out_ms", "exit_ms", "exit-ms", "anim_out", "anim-out",
             "hover_ms", "hover-ms", "anim_hover", "anim-hover",
             "anim_delay", "anim-delay", "delay_ms", "delay-ms",
+            "anim_after", "anim-after", "after_anim", "after-anim", "after",
+            "stay", "anim_stay", "anim-stay", "auto_hide", "auto-hide",
+            "stagger", "group_stagger", "group-stagger", "anim_stagger", "anim-stagger",
             "anim_amp", "anim-amp", "anim_power", "amp",
             "hover_amp", "hover-amp", "hamp",
             "enter_amp", "enter-amp", "enamp",
@@ -7288,6 +7364,9 @@ public final class ScriptParser {
         int elOutMs = 260;
         int elHoverMs = 130;
         int elDelayMs = 0;
+        String elAnimAfter = "";
+        int elAnimStayMs = 0;
+        int elAnimStaggerMs = 0;
         int elHoverDelayMs = -1, elExitDelayMs = -1, elIdleDelayMs = -1, elTextDelayMs = -1, elListDelayMs = -1;
         float elAmp = 1.0f;
         float elHoverAmp = 0f, elEnterAmp = 0f, elExitAmp = 0f, elIdleAmp = 0f, elTextAmp = 0f, elListAmp = 0f;
@@ -7401,7 +7480,7 @@ public final class ScriptParser {
                     keepOpen = false;
                     idx++;
                 }
-                case "keep", "stay" -> {
+                case "keep" -> {
                     expectWord(t, idx + 1, "open");
                     keepOpen = true;
                     idx += 2;
@@ -8170,7 +8249,27 @@ public final class ScriptParser {
                 }
                 case "anim_delay", "anim-delay", "delay_ms", "delay-ms" -> {
                     if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_delay <мс>");
-                    elDelayMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
+                    elDelayMs = Math.max(-5000, Math.min(15000, parseInt(t.get(idx + 1).value())));
+                    idx += 2;
+                }
+                case "anim_after", "anim-after", "after_anim", "after-anim", "after" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: anim_after \"<element_id>[:enter|text|exit]\"");
+                    elAnimAfter = t.get(idx + 1).value().replace("\"", "").strip();
+                    idx += 2;
+                }
+                case "stay", "anim_stay", "anim-stay", "auto_hide", "auto-hide" -> {
+                    if (opt.equals("stay") && idx + 1 < t.size() && word(t, idx + 1).equals("open")) {
+                        keepOpen = true;
+                        idx += 2;
+                    } else {
+                        if (idx + 1 >= t.size()) throw new ParseException("нужно: stay <мс | 2.5s>");
+                        elAnimStayMs = parseMsToken(t.get(idx + 1).value());
+                        idx += 2;
+                    }
+                }
+                case "stagger", "group_stagger", "group-stagger", "anim_stagger", "anim-stagger" -> {
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: stagger <мс>");
+                    elAnimStaggerMs = Math.max(0, Math.min(5000, parseInt(t.get(idx + 1).value())));
                     idx += 2;
                 }
                 case "anim_amp", "anim-amp", "anim_power", "amp" -> {
@@ -8535,9 +8634,21 @@ public final class ScriptParser {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("ah=").append(elHoverMs);
         }
-        if (elDelayMs > 0) {
+        if (elDelayMs != 0) {
             if (!extraTags.isEmpty()) extraTags.append(';');
             extraTags.append("ad=").append(elDelayMs);
+        }
+        if (!elAnimAfter.isEmpty()) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("af=").append(elAnimAfter.replace(';', '_'));
+        }
+        if (elAnimStayMs > 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("sty=").append(elAnimStayMs);
+        }
+        if (elAnimStaggerMs > 0) {
+            if (!extraTags.isEmpty()) extraTags.append(';');
+            extraTags.append("stg=").append(elAnimStaggerMs);
         }
         if (Math.abs(elAmp - 1.0f) >= 0.01f) {
             if (!extraTags.isEmpty()) extraTags.append(';');
@@ -14231,6 +14342,143 @@ public final class ScriptParser {
     // =========================================================================
     // SPOTLIGHTS, WORLD DECALS, AI / PATROL (NPC + MOBS), VANILLA MENU OVERLAYS
     // =========================================================================
+
+    private static int parseMsToken(String raw) {
+        if (raw == null || raw.isBlank()) return 0;
+        String s = raw.replace("\"", "").strip().toLowerCase(Locale.ROOT);
+        try {
+            if (s.endsWith("ms")) return Math.max(0, Math.min(600000, (int) Math.round(Double.parseDouble(s.substring(0, s.length() - 2)))));
+            if (s.endsWith("s")) return Math.max(0, Math.min(600000, (int) Math.round(Double.parseDouble(s.substring(0, s.length() - 1)) * 1000.0)));
+            if (s.endsWith("t")) return Math.max(0, Math.min(600000, (int) Math.round(Double.parseDouble(s.substring(0, s.length() - 1)) * 50.0)));
+            return Math.max(0, Math.min(600000, (int) Math.round(Double.parseDouble(s))));
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private boolean tryParseLookEventHeader(Line headerLine, String rawRest, String rest, List<Line> body) {
+        boolean isAway = rest.equals("look away") || rest.startsWith("look away ")
+                || rest.equals("stop looking") || rest.startsWith("stop looking ")
+                || rest.equals("player look away") || rest.startsWith("player look away ");
+        boolean isAt = !isAway && (rest.equals("look at") || rest.startsWith("look at ")
+                || rest.equals("player look at") || rest.startsWith("player look at ")
+                || rest.equals("aim at") || rest.startsWith("aim at "));
+        if (!isAt && !isAway) return false;
+
+        String tail = rawRest;
+        String low = rest;
+        if (low.startsWith("player ")) {
+            tail = tail.substring(7).strip();
+            low = tail.toLowerCase(Locale.ROOT);
+        }
+        if (low.startsWith("look away")) tail = tail.substring(9).strip();
+        else if (low.startsWith("stop looking")) tail = tail.substring(12).strip();
+        else if (low.startsWith("look at")) tail = tail.substring(7).strip();
+        else if (low.startsWith("aim at")) tail = tail.substring(6).strip();
+        if (tail.toLowerCase(Locale.ROOT).startsWith("from ")) tail = tail.substring(5).strip();
+        if (tail.toLowerCase(Locale.ROOT).startsWith("at ")) tail = tail.substring(3).strip();
+
+        com.scriptcraft.hud.LookFilter lf;
+        if (tail.isEmpty()) {
+            lf = com.scriptcraft.hud.LookFilter.simple(com.scriptcraft.hud.LookFilter.KIND_ANY, "", 8.0);
+        } else {
+            try {
+                List<Token> toks = Tokenizer.tokenize(tail);
+                int[] pos = {0};
+                lf = parseLookFilterTokens(toks, pos);
+            } catch (ParseException ex) {
+                error(headerLine, ex.getMessage());
+                return true;
+            }
+        }
+        parseKeyed(headerLine, isAway ? ScriptEvent.LOOK_AWAY : ScriptEvent.LOOK_AT, lf.encode(), body);
+        return true;
+    }
+
+    private com.scriptcraft.hud.LookFilter parseLookFilterTokens(List<Token> t, int[] idxRef) throws ParseException {
+        int i = idxRef[0];
+        String kind = com.scriptcraft.hud.LookFilter.KIND_ANY;
+        String filter = "";
+        double range = 6.0;
+        String world = "";
+        double lx = 0, ly = 0, lz = 0, locRad = 1.5;
+        boolean above = false;
+        float offsetY = Float.NaN;
+
+        if (i < t.size() && !t.get(i).quoted()) {
+            String w = word(t, i);
+            if (w.equals("a") || w.equals("an") || w.equals("the")) {
+                i++;
+                w = word(t, i);
+            }
+            if (w.equals("block") || w.equals("blocks") || w.equals("player") || w.equals("players")
+                    || w.equals("entity") || w.equals("entities") || w.equals("mob") || w.equals("mobs")
+                    || w.equals("npc") || w.equals("npcs") || w.equals("location") || w.equals("loc")
+                    || w.equals("pos") || w.equals("point") || w.equals("any")) {
+                kind = com.scriptcraft.hud.LookFilter.normalizeKind(w);
+                i++;
+            }
+        }
+
+        if (com.scriptcraft.hud.LookFilter.KIND_LOCATION.equals(kind)) {
+            if (i + 2 < t.size() && looksNumericOrCoord(t, i)) {
+                lx = parseDouble(t.get(i++).value().replace(",", ""));
+                ly = parseDouble(t.get(i++).value().replace(",", ""));
+                lz = parseDouble(t.get(i++).value().replace(",", ""));
+            } else if (i < t.size() && t.get(i).quoted()) {
+                String[] sp = t.get(i++).value().replace(",", " ").trim().split("\\s+");
+                if (sp.length >= 3) {
+                    lx = parseDouble(sp[0]);
+                    ly = parseDouble(sp[1]);
+                    lz = parseDouble(sp[2]);
+                }
+            }
+        } else if (i < t.size() && (t.get(i).quoted() || (!isLookOptKeyword(word(t, i)) && !word(t, i).equals("for") && !word(t, i).equals("to")))) {
+            filter = t.get(i++).value().replace("\"", "").strip();
+        }
+
+        while (i < t.size()) {
+            String kw = word(t, i);
+            if ((kw.equals("range") || kw.equals("distance") || kw.equals("max_distance")) && i + 1 < t.size()) {
+                range = parseDouble(t.get(i + 1).value());
+                i += 2;
+            } else if ((kw.equals("radius") || kw.equals("within")) && i + 1 < t.size()) {
+                locRad = parseDouble(t.get(i + 1).value());
+                i += 2;
+            } else if ((kw.equals("world") || kw.equals("in")) && i + 1 < t.size()) {
+                if (kw.equals("in") && word(t, i + 1).equals("world") && i + 2 < t.size()) {
+                    world = t.get(i + 2).value().replace("\"", "").strip();
+                    i += 3;
+                } else {
+                    world = t.get(i + 1).value().replace("\"", "").strip();
+                    i += 2;
+                }
+            } else if (kw.equals("above_target") || kw.equals("above-target") || kw.equals("world_anchor") || kw.equals("world-anchor") || kw.equals("floating")) {
+                above = true;
+                i++;
+                if (word(t, i).equals("offset") && i + 1 < t.size()) {
+                    offsetY = (float) parseDouble(t.get(i + 1).value());
+                    i += 2;
+                }
+            } else if (kw.equals("offset") && i + 1 < t.size() && above) {
+                offsetY = (float) parseDouble(t.get(i + 1).value());
+                i += 2;
+            } else {
+                break;
+            }
+        }
+        idxRef[0] = i;
+        return new com.scriptcraft.hud.LookFilter(kind, filter, range, world, lx, ly, lz, locRad, above, offsetY);
+    }
+
+    private static boolean isLookOptKeyword(String w) {
+        return w.equals("range") || w.equals("distance") || w.equals("max_distance")
+                || w.equals("radius") || w.equals("within") || w.equals("world") || w.equals("in")
+                || w.equals("above_target") || w.equals("above-target") || w.equals("world_anchor")
+                || w.equals("world-anchor") || w.equals("floating") || w.equals("offset")
+                || w.equals("enter_anim") || w.equals("exit_anim") || w.equals("idle_anim")
+                || w.equals("anim_in") || w.equals("anim_out") || w.equals("anim_amp") || w.equals("anim_ease");
+    }
 
     private boolean tryParseAiEventHeader(Line headerLine, String rawRest, String rest, List<Line> body) {
         String[][] specs = {

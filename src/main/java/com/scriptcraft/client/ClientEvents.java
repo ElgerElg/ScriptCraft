@@ -110,6 +110,7 @@ public final class ClientEvents {
             ClientResources.clientTick(mc);
             ClientColoredLights.clientTick(mc);
             ClientAtmosphere.clientTick(mc);
+            ClientLookTracker.tick(mc);
             smoothSeatedPlayers(mc);
             if (mc.player != null) {
                 boolean nowTab = mc.screen == null && mc.options.keyPlayerList.isDown();
@@ -206,6 +207,7 @@ public final class ClientEvents {
         ClientSpotlights.reset();
         ClientDecals.reset();
         ClientVanillaOverlays.reset();
+        ClientLookTracker.clear();
         ClientAtmosphere.reset();
         ClientMovingStructures.reset();
         ClientParticleSystem.reset();
