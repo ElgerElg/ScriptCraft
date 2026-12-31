@@ -77,6 +77,14 @@ public final class ClientWorldScreens {
     private ClientWorldScreens() {
     }
 
+    public static boolean isEmpty() {
+        return SCREENS.isEmpty();
+    }
+
+    public static java.util.Collection<WorldScreenEntry> activeScreens() {
+        return SCREENS.values();
+    }
+
     public static void reset() {
         SCREENS.clear();
         CLOSING_SCREENS.clear();
@@ -87,6 +95,7 @@ public final class ClientWorldScreens {
         SORTED_ORDER_CACHE.clear();
         UiAnimEngine.clearScreenStates("ws_root:");
         UiAnimEngine.clearScreenStates("ws_el:");
+        ClientPiPCameraEngine.reset();
         currentAimHit = null;
     }
 
@@ -238,7 +247,7 @@ public final class ClientWorldScreens {
      * HOLO_BILLBOARD — всегда поворачивается лицом к камере (Yaw + Pitch);
      * HOLO_VERTICAL — поворачивается к камере только по горизонтали (Yaw).
      */
-    private static float[] effectiveAngles(WorldScreenEntry s, Vec3 viewerPos, long nowNs) {
+    public static float[] effectiveAngles(WorldScreenEntry s, Vec3 viewerPos, long nowNs) {
         byte mode = s.hologramMode();
         if (mode == WorldScreenEntry.HOLO_SPIN) {
             float spd = Math.abs(s.spinSpeed()) < 0.001f ? 45.0f : s.spinSpeed();
@@ -639,12 +648,17 @@ public final class ClientWorldScreens {
             RenderSystem.setShaderColor(1f, 1f, 1f, effAlpha);
         }
 
-        // Все элементы 3D-экрана (Button, Toggle, Slider, Input, Slot, Box, Text, Bar, Image, List, Entity)
-        // рисуются единым движком ElementRenderer с учётом прокрутки списков!
+        // Все элементы 3D-экрана (Button, Toggle, Slider, Input, Slot, Box, Text, Bar, Image, List, Entity, Camera/Mirror)
+        // рисуются единым движком ElementRenderer с учётом прокрутки списков и контекста PiP-камер!
         int listScroll = (el instanceof ListElement list)
                 ? Math.min(getListScroll(screenId, idx), ElementRenderer.listMaxScroll(font, list, resW, resH))
                 : 0;
-        ElementRenderer.render(gg, font, el, resW, resH, mx, my, listScroll);
+        ClientPiPCameraEngine.setRenderContext(screenId, idx);
+        try {
+            ElementRenderer.render(gg, font, el, resW, resH, mx, my, listScroll);
+        } finally {
+            ClientPiPCameraEngine.clearRenderContext();
+        }
         String hoverAnim = ScreenMeta.hoverAnim(el);
         String idleAnim = ScreenMeta.idleAnim(el);
         if (!hoverAnim.isEmpty() || !idleAnim.isEmpty()) {

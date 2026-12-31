@@ -2132,6 +2132,124 @@ public final class Actions {
 
     // ------------------------------------------------------------------ Мировые 3D-экраны (v1.2.6)
 
+    /** Описание живого видеопотока камеры или зеркала (PiP Render-to-Texture) для 3D-экранов. */
+    public record WorldCameraSpec(
+            boolean mirror,
+            @Nullable Expression sourcePlace,
+            @Nullable Expression cx,
+            @Nullable Expression cy,
+            @Nullable Expression cz,
+            @Nullable Expression camYaw,
+            @Nullable Expression camPitch,
+            @Nullable Expression lookPlace,
+            @Nullable Expression lx,
+            @Nullable Expression ly,
+            @Nullable Expression lz,
+            float fov,
+            int fps,
+            int resW,
+            int resH,
+            @Nullable Expression filterExpr,
+            float maxDist,
+            @Nullable Expression labelExpr
+    ) {
+        public com.scriptcraft.screen.CameraElement resolveToElement(ExecutionContext ctx, com.scriptcraft.screen.Layout layout, String packedAction) {
+            String filter = filterExpr == null ? "" : Expression.toText(filterExpr.evaluate(ctx)).strip();
+            String label = labelExpr == null ? "" : Expression.toText(labelExpr.evaluate(ctx));
+            if (mirror) {
+                return new com.scriptcraft.screen.CameraElement(
+                        layout, com.scriptcraft.screen.CameraElement.MODE_MIRROR,
+                        "", 0, 0, 0, 0f, 0f, false,
+                        false, 0, 0, 0, "",
+                        fov, fps, resW, resH, filter, maxDist, label, packedAction);
+            }
+            String src = "";
+            double px = 0, py = 64, pz = 0;
+            float yw = 0f, pt = 0f;
+            boolean hasAng = false;
+            if (cx != null && cy != null && cz != null) {
+                px = Effects.number(cx, ctx);
+                py = Effects.number(cy, ctx);
+                pz = Effects.number(cz, ctx);
+            } else if (sourcePlace != null) {
+                String raw = Expression.toText(sourcePlace.evaluate(ctx)).strip();
+                if (raw.startsWith("npc:") || raw.startsWith("player:") || raw.startsWith("entity:") || raw.equalsIgnoreCase("self")) {
+                    src = raw;
+                } else {
+                    ScriptLocation sl = Places.tryResolveLocation(sourcePlace, ctx);
+                    if (sl != null) {
+                        px = sl.x();
+                        py = sl.y();
+                        pz = sl.z();
+                        yw = sl.yaw();
+                        pt = sl.pitch();
+                        hasAng = true;
+                    } else {
+                        double[] parsed = com.scriptcraft.screen.CameraElement.tryParseCoords(raw);
+                        if (parsed != null) {
+                            px = parsed[0];
+                            py = parsed[1];
+                            pz = parsed[2];
+                            if (parsed.length >= 5) {
+                                yw = (float) parsed[3];
+                                pt = (float) parsed[4];
+                                hasAng = true;
+                            }
+                        } else {
+                            src = raw;
+                        }
+                    }
+                }
+            }
+            if (camYaw != null) {
+                yw = (float) Effects.number(camYaw, ctx);
+                hasAng = true;
+            }
+            if (camPitch != null) {
+                pt = (float) Effects.number(camPitch, ctx);
+                hasAng = true;
+            }
+
+            boolean hasLook = false;
+            double tlx = 0, tly = 0, tlz = 0;
+            String lookTgt = "";
+            if (lx != null && ly != null && lz != null) {
+                tlx = Effects.number(lx, ctx);
+                tly = Effects.number(ly, ctx);
+                tlz = Effects.number(lz, ctx);
+                hasLook = true;
+            } else if (lookPlace != null) {
+                String rawL = Expression.toText(lookPlace.evaluate(ctx)).strip();
+                if (rawL.startsWith("npc:") || rawL.startsWith("player:") || rawL.startsWith("entity:") || rawL.equalsIgnoreCase("self")) {
+                    lookTgt = rawL;
+                } else {
+                    ScriptLocation sl = Places.tryResolveLocation(lookPlace, ctx);
+                    if (sl != null) {
+                        tlx = sl.x();
+                        tly = sl.y();
+                        tlz = sl.z();
+                        hasLook = true;
+                    } else {
+                        double[] parsed = com.scriptcraft.screen.CameraElement.tryParseCoords(rawL);
+                        if (parsed != null) {
+                            tlx = parsed[0];
+                            tly = parsed[1];
+                            tlz = parsed[2];
+                            hasLook = true;
+                        } else {
+                            lookTgt = rawL;
+                        }
+                    }
+                }
+            }
+            return new com.scriptcraft.screen.CameraElement(
+                    layout, com.scriptcraft.screen.CameraElement.MODE_CAMERA,
+                    src, px, py, pz, yw, pt, hasAng,
+                    hasLook, tlx, tly, tlz, lookTgt,
+                    fov, fps, resW, resH, filter, maxDist, label, packedAction);
+        }
+    }
+
     public record CreateWorldScreen(
             Expression idExpr,
             @Nullable Target atTarget,
@@ -2157,8 +2275,24 @@ public final class Actions {
             byte hologramMode,
             @Nullable Expression spinSpeedExpr,
             String clickMode,
-            @Nullable Expression clickSoundExpr
+            @Nullable Expression clickSoundExpr,
+            @Nullable WorldCameraSpec cameraSpec
     ) implements Action {
+        public CreateWorldScreen(
+                Expression idExpr, @Nullable Target atTarget, @Nullable Expression atPlace,
+                @Nullable Expression xExpr, @Nullable Expression yExpr, @Nullable Expression zExpr,
+                boolean targetedBlock, @Nullable Expression worldExpr,
+                @Nullable Expression yawExpr, @Nullable Expression pitchExpr, @Nullable String facingPreset,
+                @Nullable com.scriptcraft.script.runtime.EntityTarget facingEntity,
+                @Nullable Expression facingPlace,
+                float worldWidth, float worldHeight, int resWidth, int resHeight,
+                @Nullable Expression distExpr, boolean doubleSided, List<ScreenElement> elements,
+                com.scriptcraft.screen.ScreenAnim anim, byte hologramMode, @Nullable Expression spinSpeedExpr,
+                String clickMode, @Nullable Expression clickSoundExpr) {
+            this(idExpr, atTarget, atPlace, xExpr, yExpr, zExpr, targetedBlock, worldExpr,
+                    yawExpr, pitchExpr, facingPreset, facingEntity, facingPlace, worldWidth, worldHeight, resWidth, resHeight,
+                    distExpr, doubleSided, elements, anim, hologramMode, spinSpeedExpr, clickMode, clickSoundExpr, null);
+        }
         public CreateWorldScreen(
                 Expression idExpr, @Nullable Target atTarget, @Nullable Expression atPlace,
                 @Nullable Expression xExpr, @Nullable Expression yExpr, @Nullable Expression zExpr,
@@ -2320,11 +2454,19 @@ public final class Actions {
             float dist = distExpr == null ? 8.0f : (float) Math.max(1.5, Math.min(64.0, Effects.number(distExpr, ctx)));
             float spinSpd = spinSpeedExpr == null ? 45.0f : (float) Effects.number(spinSpeedExpr, ctx);
 
-            List<ScreenElement> formatted = new ArrayList<>(elements.size());
-            List<ScreenElement> templates = new ArrayList<>(elements.size());
+            List<ScreenElement> formatted = new ArrayList<>(elements.size() + (cameraSpec != null ? 1 : 0));
+            List<ScreenElement> templates = new ArrayList<>(elements.size() + (cameraSpec != null ? 1 : 0));
             boolean keepMissingPlayer = ctx.player() == null;
             boolean prevUi = ctx.enterUiFormat();
             try {
+                if (cameraSpec != null) {
+                    var camLayout = new com.scriptcraft.screen.Layout(
+                            0, 0, resWidth, resHeight, com.scriptcraft.screen.Anchor.TOP_LEFT, 0xFFFFFFFF, -10);
+                    String camPacked = com.scriptcraft.screen.ScreenMeta.pack("feed", true, "", false, "", "fs=1", "");
+                    var camEl = cameraSpec.resolveToElement(ctx, camLayout, camPacked);
+                    templates.add(camEl);
+                    formatted.add(camEl);
+                }
                 var uiFmt = ctx.uiFormatter(keepMissingPlayer);
                 java.util.function.UnaryOperator<String> tplFmt = s -> {
                     if (s == null || s.isEmpty()) return s == null ? "" : s;
@@ -2417,6 +2559,41 @@ public final class Actions {
                 boolean vis = "true".equalsIgnoreCase(v) || "1".equals(v) || "yes".equalsIgnoreCase(v);
                 com.scriptcraft.screen.WorldScreenManager.mutateElement(ctx.server(), sid, eid,
                         el -> com.scriptcraft.screen.ScreenMeta.withHidden(el, !vis));
+            }
+        }
+    }
+
+    /** Переключение живой камеры или зеркала на 3D-экране в реальном времени (set camera|mirror of world screen ...). */
+    public record SetWorldScreenCamera(
+            Expression screenIdExpr,
+            @Nullable Expression elemIdExpr,
+            WorldCameraSpec spec
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            String sid = Expression.toText(screenIdExpr.evaluate(ctx)).strip();
+            if (sid.isEmpty() || "<none>".equals(sid)) return;
+            String eid = elemIdExpr == null ? null : Expression.toText(elemIdExpr.evaluate(ctx)).strip();
+            if ("<none>".equals(eid)) eid = null;
+            boolean prevUi = ctx.enterUiFormat();
+            try {
+                com.scriptcraft.screen.CameraElement resolved = spec.resolveToElement(
+                        ctx, new com.scriptcraft.screen.Layout(0, 0, 1, 1, com.scriptcraft.screen.Anchor.TOP_LEFT, 0xFFFFFFFF, 0), "");
+                String filterVal = spec.filterExpr() != null ? resolved.filter() : null;
+                String labelVal = spec.labelExpr() != null ? resolved.label() : null;
+                com.scriptcraft.screen.WorldScreenManager.mutateCameraElement(ctx.server(), sid, eid, prev -> {
+                    if (spec.mirror()) {
+                        return prev.withMirrorMode(spec.fov(), spec.fps(), filterVal, labelVal);
+                    }
+                    return prev.withCameraFeed(
+                            resolved.camSource(), resolved.camX(), resolved.camY(), resolved.camZ(),
+                            resolved.yaw(), resolved.pitch(), resolved.hasAngles(),
+                            resolved.hasLook(), resolved.lookX(), resolved.lookY(), resolved.lookZ(), resolved.lookTarget(),
+                            spec.fov(), spec.fps(), filterVal, labelVal);
+                });
+            } finally {
+                ctx.exitUiFormat(prevUi);
             }
         }
     }

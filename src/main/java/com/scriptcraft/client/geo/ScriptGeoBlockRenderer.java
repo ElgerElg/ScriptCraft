@@ -35,11 +35,11 @@ public class ScriptGeoBlockRenderer implements BlockEntityRenderer<ScriptBlockEn
     public void render(ScriptBlockEntity be, float partialTick, PoseStack poseStack,
                        MultiBufferSource bufferSource, int packedLight, int packedOverlay) {
         BlockState state = be.getBlockState();
-        if (!(state.getBlock() instanceof ScriptBlock sb)) {
+        if (!(state.getBlock() instanceof ScriptBlock sb) || !sb.isGeoFast()) {
             return;
         }
-        BlockDefinition def = sb.definition();
-        if (def == null || !def.isGeo()) {
+        BlockDefinition def = sb.fastDefinition();
+        if (def == null) {
             return;
         }
 
@@ -155,12 +155,20 @@ public class ScriptGeoBlockRenderer implements BlockEntityRenderer<ScriptBlockEn
     }
 
     @Override
+    public boolean shouldRender(ScriptBlockEntity blockEntity, net.minecraft.world.phys.Vec3 cameraPos) {
+        if (!(blockEntity.getBlockState().getBlock() instanceof ScriptBlock sb) || !sb.isGeoFast()) {
+            return false;
+        }
+        return BlockEntityRenderer.super.shouldRender(blockEntity, cameraPos);
+    }
+
+    @Override
     public boolean shouldRenderOffScreen(ScriptBlockEntity blockEntity) {
-        return true;
+        return blockEntity.getBlockState().getBlock() instanceof ScriptBlock sb && sb.isGeoFast();
     }
 
     @Override
     public int getViewDistance() {
-        return 128;
+        return 96;
     }
 }

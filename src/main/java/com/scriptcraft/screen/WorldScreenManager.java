@@ -223,6 +223,10 @@ public final class WorldScreenManager {
             collectVarsIn(in.placeholder(), vars, prefixes);
         } else if (el instanceof SlotElement s) {
             collectVarsIn(s.value(), vars, prefixes);
+        } else if (el instanceof CameraElement cam) {
+            collectVarsIn(cam.camSource(), vars, prefixes);
+            collectVarsIn(cam.lookTarget(), vars, prefixes);
+            collectVarsIn(cam.label(), vars, prefixes);
         } else if (el instanceof ListElement l) {
             collectVarsIn(l.header(), vars, prefixes);
             collectVarsIn(l.emptyText(), vars, prefixes);
@@ -369,6 +373,45 @@ public final class WorldScreenManager {
         }
     }
 
+    /** Изменяет параметры камеры или зеркала на 3D-экране (если elementId пуст — обновляет первый CameraElement). */
+    public static void mutateCameraElement(MinecraftServer server, String screenId, @Nullable String elementId,
+                                           UnaryOperator<CameraElement> mutator) {
+        String key = normId(screenId);
+        WorldScreenEntry cur = SCREENS.get(key);
+        if (cur == null) {
+            return;
+        }
+        List<ScreenElement> next = new ArrayList<>(cur.elements());
+        List<ScreenElement> tpls = TEMPLATES.get(key);
+        boolean changed = false;
+        boolean matchById = elementId != null && !elementId.isBlank();
+        for (int i = 0; i < next.size(); i++) {
+            ScreenElement el = next.get(i);
+            if (!(el instanceof CameraElement cam)) continue;
+            if (matchById && !elementId.equalsIgnoreCase(ScreenMeta.elementId(cam))) continue;
+            CameraElement updatedCam = mutator.apply(cam);
+            if (!updatedCam.equals(cam)) {
+                next.set(i, updatedCam);
+                if (tpls != null && i < tpls.size() && tpls.get(i) instanceof CameraElement tplCam) {
+                    tpls.set(i, mutator.apply(tplCam));
+                }
+                changed = true;
+            }
+            if (!matchById) {
+                break;
+            }
+        }
+        if (changed) {
+            WorldScreenEntry updated = cur.withElements(next);
+            SCREENS.put(key, updated);
+            if (tpls != null) {
+                unregisterWatches(key);
+                registerWatches(key, tpls);
+            }
+            broadcast(server, new WorldScreenPacket.Sync(WorldScreenPacket.Sync.UPSERT, List.of(updated), ""));
+        }
+    }
+
     /** Обработка клика или переключения контрола на 3D-экране от игрока. */
     public static void handleInteraction(ServerPlayer player, String screenId, int elementIndex, String newValue) {
         if (player == null || player.getServer() == null || player.isSpectator()) {
@@ -461,9 +504,11 @@ public final class WorldScreenManager {
             }
         }
 
-        // Выполняем привязанный action (fn:myFunc(), /команда или close -> удалить 3D-экран)
+        // Выполняем привязанный action (fn:myFunc(), /команда или close -> удалить 3D-экран, если не указан keep open)
         if ("close".equalsIgnoreCase(rawAction)) {
-            remove(player.getServer(), entry.id());
+            if (!ScreenMeta.unpack(ScreenMeta.elementPackedAction(el)).keepOpen()) {
+                remove(player.getServer(), entry.id());
+            }
         } else if (rawAction != null && !rawAction.isBlank()) {
             var clickCtx = new com.scriptcraft.script.runtime.ExecutionContext(
                     player.getServer(), player, player.createCommandSourceStack());
@@ -496,6 +541,8 @@ public final class WorldScreenManager {
         if (element instanceof SlotElement s) return ScreenMeta.rawAction(s.action());
         if (element instanceof ToggleElement tg) return ScreenMeta.rawAction(tg.action());
         if (element instanceof SliderElement sl) return ScreenMeta.rawAction(sl.action());
+        if (element instanceof EntityElement ent) return ScreenMeta.rawAction(ent.action());
+        if (element instanceof CameraElement cam) return ScreenMeta.rawAction(cam.action());
         return "";
     }
 

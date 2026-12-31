@@ -48,7 +48,9 @@
     "PlayerModelMixin",
     "EntityRenderDispatcherMixin",
     "BlockEntityRenderDispatcherMixin",
-    "GuiGraphicsScissorMixin"
+    "GuiGraphicsScissorMixin",
+    "MinecraftRenderTargetMixin",
+    "LevelRendererPiPAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

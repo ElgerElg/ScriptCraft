@@ -21,7 +21,26 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
                               @Nullable String creativeTab, boolean roll,
                               int inventoryRows, @Nullable String inventoryTitle,
                               int lightColor, float lightRadius, float lightIntensity,
-                              boolean hitboxOnAnimate) {
+                              boolean hitboxOnAnimate, int lightBlock) {
+    public BlockDefinition(String id, @Nullable String displayName, float hardness, float resistance,
+                           String sound, int lightLevel, boolean requiresTool, String facing,
+                           String render, @Nullable Boolean full, float friction, float speed, float jump,
+                           boolean gravity, boolean collision, int burn, int spread,
+                           String geoModel, String geoTexture, String geoAnimation,
+                           String idleAnimation, float geoScale,
+                           @Nullable String lore, boolean glow,
+                           String shape, int redstonePower, boolean dynamic, String dynamicClick,
+                           @Nullable String hitbox, @Nullable String baseTexture,
+                           @Nullable String creativeTab, boolean roll,
+                           int inventoryRows, @Nullable String inventoryTitle,
+                           int lightColor, float lightRadius, float lightIntensity,
+                           boolean hitboxOnAnimate) {
+        this(id, displayName, hardness, resistance, sound, lightLevel, requiresTool, facing, render, full,
+                friction, speed, jump, gravity, collision, burn, spread,
+                geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, lore, glow,
+                shape, redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll,
+                inventoryRows, inventoryTitle, lightColor, lightRadius, lightIntensity, hitboxOnAnimate, -1);
+    }
     public BlockDefinition(String id, @Nullable String displayName, float hardness, float resistance,
                            String sound, int lightLevel, boolean requiresTool, String facing,
                            String render, @Nullable Boolean full, float friction, float speed, float jump,
@@ -279,6 +298,26 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
 
     public boolean hasCustomHitbox() {
         return hitbox != null && !hitbox.isBlank() && !isGeoHitbox();
+    }
+
+    /** Разбор свойства {@code block_light}: auto (-1), true (15), false (0) или уровень 0..15. */
+    public static int parseLightBlock(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) {
+            return -1;
+        }
+        String s = raw.replace("\"", "").strip().toLowerCase(Locale.ROOT);
+        return switch (s) {
+            case "auto", "default" -> -1;
+            case "true", "yes", "on", "full", "solid", "opaque", "block" -> 15;
+            case "false", "no", "off", "none", "transparent", "pass" -> 0;
+            default -> {
+                try {
+                    yield Math.max(0, Math.min(15, Integer.parseInt(s)));
+                } catch (NumberFormatException ignored) {
+                    yield -1;
+                }
+            }
+        };
     }
 
     /**

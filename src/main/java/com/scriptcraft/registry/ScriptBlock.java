@@ -61,6 +61,138 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     public static final DirectionProperty FACING = BlockStateProperties.FACING;
     public static final IntegerProperty PART = IntegerProperty.create("part", 0, 9);
 
+    private static final java.util.concurrent.atomic.AtomicInteger CACHE_GEN = new java.util.concurrent.atomic.AtomicInteger(1);
+    /** Включается автоматически, только если скрипт в рантайме менял redstone/collision/mimic/roll у статичного блока. */
+    private static volatile boolean anyRuntimeStaticBe = false;
+
+    private record FastMeta(
+            int gen,
+            @Nullable BlockDefinition def,
+            boolean opaqueNormal,
+            boolean opaqueDouble,
+            int lightBlockNormal,
+            int lightBlockDouble,
+            boolean isGeo,
+            boolean isPane,
+            boolean isDynamic,
+            boolean isRoll,
+            boolean isHitboxOnAnimate,
+            boolean isGeoHitbox,
+            boolean isDoubleCapableSlab,
+            boolean isSimpleCube,
+            boolean needsBe,
+            boolean collision,
+            boolean gravity,
+            int redstonePower
+    ) {
+    }
+
+    private volatile FastMeta cachedMeta = null;
+
+    public static void invalidateAllCaches() {
+        CACHE_GEN.incrementAndGet();
+    }
+
+    private FastMeta meta() {
+        int curGen = CACHE_GEN.get();
+        FastMeta m = cachedMeta;
+        if (m != null && m.gen == curGen) {
+            return m;
+        }
+        BlockDefinition def = definition();
+        FastMeta built = buildMeta(curGen, def);
+        cachedMeta = built;
+        return built;
+    }
+
+    private static FastMeta buildMeta(int gen, @Nullable BlockDefinition def) {
+        if (def == null) {
+            return new FastMeta(gen, null, false, false, 0, 0,
+                    false, false, false, false, false, false, false, true,
+                    true, true, false, 0);
+        }
+        boolean isGeo = def.isGeo();
+        boolean isPane = BlockDefinition.SHAPE_PANE.equals(def.shape());
+        boolean isDynamic = def.dynamic();
+        boolean isRoll = def.roll();
+        boolean isHitboxOnAnimate = def.hitboxOnAnimate();
+        boolean isGeoHitbox = def.isGeoHitbox();
+        boolean isDoubleSlab = BlockDefinition.SHAPE_SLAB.equals(def.shape())
+                || BlockDefinition.SHAPE_VERTICAL_SLAB.equals(def.shape());
+
+        boolean opaqueNormal = false;
+        if (def.occludes()) {
+            if (!def.isAutoHitbox()) {
+                opaqueNormal = true;
+            } else {
+                try {
+                    opaqueNormal = !GeoHitboxExtractor.isCustomShaped(def);
+                } catch (RuntimeException ignored) {
+                    opaqueNormal = false;
+                }
+            }
+        }
+        boolean opaqueDouble = opaqueNormal || (isDoubleSlab && !isGeo && !isDynamic
+                && BlockDefinition.RENDER_SOLID.equals(def.render()));
+
+        int explicitLb = def.lightBlock();
+        int lbNormal;
+        int lbDouble;
+        if (explicitLb >= 0) {
+            lbNormal = explicitLb;
+            lbDouble = explicitLb;
+        } else {
+            boolean fullTrue = Boolean.TRUE.equals(def.full());
+            lbNormal = (opaqueNormal || fullTrue) ? 15 : 0;
+            lbDouble = (opaqueDouble || fullTrue) ? 15 : 0;
+        }
+
+        boolean isSimpleCube = !isGeoHitbox && !def.hasCustomHitbox() && !isRoll
+                && BlockDefinition.SHAPE_CUBE.equals(def.shape());
+        // Блок-сущность нужна ТОЛЬКО для Geo, хамелеонов, вращаемых (roll), панелей и анимированных хитбоксов!
+        // Обычные статичные блоки стен/полов/ступеней/плит работают без BlockEntity -> 0 нагрузки при массовом ломании!
+        boolean needsBe = isGeo || isDynamic || isRoll || isHitboxOnAnimate || isPane;
+
+        return new FastMeta(gen, def, opaqueNormal, opaqueDouble, lbNormal, lbDouble,
+                isGeo, isPane, isDynamic, isRoll, isHitboxOnAnimate, isGeoHitbox, isDoubleSlab, isSimpleCube,
+                needsBe, def.collision(), def.gravity(), def.clampedRedstonePower());
+    }
+
+    @Nullable
+    public BlockDefinition fastDefinition() {
+        return meta().def;
+    }
+
+    public boolean isGeoFast() {
+        return meta().isGeo;
+    }
+
+    public boolean isPaneFast() {
+        return meta().isPane;
+    }
+
+    public boolean needsBlockEntityFast() {
+        return meta().needsBe;
+    }
+
+    /** Ленивое получение или создание ScriptBlockEntity на сервере при динамическом изменении статичного блока из скрипта. */
+    @Nullable
+    public static ScriptBlockEntity getOrCreateBlockEntity(Level level, BlockPos pos) {
+        if (level == null || pos == null) return null;
+        BlockEntity existing = level.getBlockEntity(pos);
+        if (existing instanceof ScriptBlockEntity sbe) {
+            return sbe;
+        }
+        BlockState state = level.getBlockState(pos);
+        if (state.getBlock() instanceof ScriptBlock) {
+            anyRuntimeStaticBe = true;
+            ScriptBlockEntity created = new ScriptBlockEntity(pos, state);
+            level.setBlockEntity(created);
+            return created;
+        }
+        return null;
+    }
+
     protected ScriptBlock() {
         super(Properties.of()
                 .strength(1.5f, 6f)
@@ -69,7 +201,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
                 .dynamicShape()
                 .isViewBlocking((state, level, pos) -> state.getBlock() instanceof ScriptBlock sb && sb.isOpaqueCube(state))
                 .isSuffocating((state, level, pos) -> state.getBlock() instanceof ScriptBlock sb && sb.isOpaqueCube(state)
-                        && (sb.definition() == null || sb.definition().collision())));
+                        && sb.meta().collision));
         registerDefaultState(stateDefinition.any()
                 .setValue(LIGHT, 0)
                 .setValue(FACING, Direction.NORTH)
@@ -79,14 +211,14 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @Nullable
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
-        return new ScriptBlockEntity(pos, state);
+        FastMeta m = meta();
+        return m.needsBe ? new ScriptBlockEntity(pos, state) : null;
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public RenderShape getRenderShape(BlockState state) {
-        BlockDefinition def = definition();
-        return def != null && def.isGeo() ? RenderShape.ENTITYBLOCK_ANIMATED : RenderShape.MODEL;
+        return meta().isGeo ? RenderShape.ENTITYBLOCK_ANIMATED : RenderShape.MODEL;
     }
 
     @Nullable
@@ -98,31 +230,28 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     protected abstract ResourceLocation fallbackLootTable();
 
     /**
-     * Является ли блок полным непрозрачным кубом (для света, теней и удушья).
-     * Если {@code def == null} (до синхронизации привязок), возвращает {@code false},
-     * чтобы никогда не «отравлять» кэш окклюзии соседних блоков.
+     * Является ли блок полным непрозрачным кубом (для скрытия граней соседей, удушья и AO-затенения).
+     * Значение кэшируется в O(1) и сбрасывается только при смене Bindings / кэша хитбоксов.
      */
     protected boolean isOpaqueCube(BlockState state) {
-        BlockDefinition def = definition();
-        if (def == null) {
-            return false;
+        FastMeta m = meta();
+        if (m.isDoubleCapableSlab && state.getValue(PART) == ScriptBlockShapes.PART_DOUBLE) {
+            return m.opaqueDouble;
         }
-        if ((BlockDefinition.SHAPE_SLAB.equals(def.shape()) || BlockDefinition.SHAPE_VERTICAL_SLAB.equals(def.shape()))
-                && state.getValue(PART) == ScriptBlockShapes.PART_DOUBLE && !def.isGeo() && !def.dynamic()
-                && BlockDefinition.RENDER_SOLID.equals(def.render())) {
-            return true;
+        return m.opaqueNormal;
+    }
+
+    /**
+     * Сколько уровней света (0..15) задерживает блок.
+     * Отвязано от {@link #getOcclusionShape}, чтобы неполные 3D-модели и блоки с кастомным хитбоксом
+     * могли полностью перекрывать дневной/небесный свет ({@code block_light: true}) БЕЗ X-ray просвечивания соседей!
+     */
+    protected int effectiveLightBlock(BlockState state) {
+        FastMeta m = meta();
+        if (m.isDoubleCapableSlab && state.getValue(PART) == ScriptBlockShapes.PART_DOUBLE) {
+            return m.lightBlockDouble;
         }
-        if (!def.occludes()) {
-            return false;
-        }
-        if (!def.isAutoHitbox()) {
-            return true;
-        }
-        try {
-            return !GeoHitboxExtractor.isCustomShaped(def);
-        } catch (RuntimeException ignored) {
-            return false;
-        }
+        return m.lightBlockNormal;
     }
 
     @Override
@@ -140,13 +269,16 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @Override
     @SuppressWarnings("deprecation")
     public boolean useShapeForLightOcclusion(BlockState state) {
-        return !isOpaqueCube(state);
+        // Когда блок явно перекрывает свет (block_light: true / 1..15), выключаем световое отсечение по VoxelShape,
+        // чтобы движок света Minecraft применял getLightBlock() ко всей ячейке даже у неполных 3D-моделей!
+        return effectiveLightBlock(state) == 0 && !isOpaqueCube(state);
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public int getLightBlock(BlockState state, BlockGetter level, BlockPos pos) {
-        return isOpaqueCube(state) ? level.getMaxLightLevel() : 0;
+        int lb = effectiveLightBlock(state);
+        return lb >= 15 ? level.getMaxLightLevel() : lb;
     }
 
     @Override
@@ -170,28 +302,33 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @Override
     @SuppressWarnings("deprecation")
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        BlockDefinition def = definition();
-        if (def != null && def.hitboxOnAnimate() && safeBlockEntity(level, pos) instanceof ScriptBlockEntity sbe) {
+        FastMeta m = meta();
+        if (m.isSimpleCube) {
+            return Shapes.block();
+        }
+        if (m.isHitboxOnAnimate && m.def != null && safeBlockEntity(level, pos) instanceof ScriptBlockEntity sbe) {
             long gt = sbe.getLevel() != null ? sbe.getLevel().getGameTime() : 0L;
-            GeoHitboxExtractor.ModelLayout animFrame = sbe.currentFrameLayout(def, state, gt);
+            GeoHitboxExtractor.ModelLayout animFrame = sbe.currentFrameLayout(m.def, state, gt);
             if (animFrame != null) {
                 return animFrame.originShape();
             }
         }
-        return ScriptBlockShapes.getShape(def, state, level, pos);
+        return ScriptBlockShapes.getShape(m.def, state, level, pos);
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        BlockDefinition def = definition();
-        if (safeBlockEntity(level, pos) instanceof ScriptBlockEntity sbe && sbe.dynamicCollision() >= 0) {
-            if (sbe.dynamicCollision() == 0) {
-                return Shapes.empty();
+        FastMeta m = meta();
+        if (m.needsBe || anyRuntimeStaticBe) {
+            if (safeBlockEntity(level, pos) instanceof ScriptBlockEntity sbe && sbe.dynamicCollision() >= 0) {
+                if (sbe.dynamicCollision() == 0) {
+                    return Shapes.empty();
+                }
+                return getShape(state, level, pos, context);
             }
-            return getShape(state, level, pos, context);
         }
-        if (def != null && !def.collision()) {
+        if (!m.collision) {
             return Shapes.empty();
         }
         return getShape(state, level, pos, context);
@@ -201,8 +338,8 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @Override
     public <T extends BlockEntity> net.minecraft.world.level.block.entity.BlockEntityTicker<T> getTicker(
             Level level, BlockState state, net.minecraft.world.level.block.entity.BlockEntityType<T> type) {
-        BlockDefinition def = definition();
-        if (level.isClientSide || def == null || !def.hitboxOnAnimate() || type != ScriptRegistries.SCRIPT_BLOCK_ENTITY.get()) {
+        FastMeta m = meta();
+        if (level.isClientSide || !m.isHitboxOnAnimate || type != ScriptRegistries.SCRIPT_BLOCK_ENTITY.get()) {
             return null;
         }
         return (lvl, p, st, be) -> {
@@ -215,7 +352,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @Override
     @SuppressWarnings("deprecation")
     public boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
-        return !isOpaqueCube(state) || super.propagatesSkylightDown(state, level, pos);
+        return effectiveLightBlock(state) == 0;
     }
 
     @Override
@@ -320,33 +457,38 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @SuppressWarnings("deprecation")
     public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
         super.onPlace(state, level, pos, oldState, movedByPiston);
-        BlockDefinition def = definition();
+        FastMeta m = meta();
+        BlockDefinition def = m.def;
         if (!level.isClientSide && def != null && state.getValue(LIGHT) != def.light()) {
             level.setBlock(pos, state.setValue(LIGHT, def.light()), Block.UPDATE_ALL);
         }
-        if (!level.isClientSide && effectiveRedstonePower(level, pos, def) > 0) {
+        if (!level.isClientSide && effectiveRedstonePower(level, pos, m) > 0) {
             level.updateNeighborsAt(pos, this);
         }
-        if (!level.isClientSide && def != null && def.isGeoHitbox()) {
+        if (!level.isClientSide && m.isGeoHitbox && def != null) {
             placeGeoColliders(level, pos, state, def);
         }
-        scheduleFall(level, pos);
+        if (m.gravity) {
+            scheduleFall(level, pos);
+        }
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
         if (!state.is(newState.getBlock())) {
-            BlockDefinition def = definition();
-            boolean powered = effectiveRedstonePower(level, pos, def) > 0;
-            if (!level.isClientSide && def != null && def.isGeoHitbox()) {
-                removeGeoColliders(level, pos, state, def);
+            FastMeta m = meta();
+            boolean powered = !level.isClientSide && effectiveRedstonePower(level, pos, m) > 0;
+            if (!level.isClientSide && m.isGeoHitbox && m.def != null) {
+                removeGeoColliders(level, pos, state, m.def);
             }
-            super.onRemove(state, level, pos, newState, movedByPiston);
-            if (!level.isClientSide && powered) {
+            if (m.needsBe || anyRuntimeStaticBe) {
+                super.onRemove(state, level, pos, newState, movedByPiston);
+            }
+            if (powered) {
                 level.updateNeighborsAt(pos, this);
             }
-        } else {
+        } else if (meta().needsBe || anyRuntimeStaticBe) {
             super.onRemove(state, level, pos, newState, movedByPiston);
         }
     }
@@ -357,12 +499,14 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         java.util.Set<BlockPos> offsets = def.hitboxOnAnimate()
                 ? GeoHitboxExtractor.sweptNeighborCellsFor(def, dir, roll)
                 : GeoHitboxExtractor.layoutFor(def, dir, roll).neighborCells().keySet();
+        if (offsets.isEmpty()) return;
         BlockState colliderState = ScriptRegistries.GEO_COLLIDER.get().defaultBlockState();
+        int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
         for (BlockPos offset : offsets) {
             BlockPos target = pos.offset(offset);
             BlockState existing = level.getBlockState(target);
             if (existing.isAir() || existing.canBeReplaced()) {
-                level.setBlock(target, colliderState, Block.UPDATE_ALL);
+                level.setBlock(target, colliderState, flags);
                 if (level.getBlockEntity(target) instanceof ScriptGeoColliderEntity colliderBe) {
                     colliderBe.setParent(pos, def.id(), def.rotatable() ? dir : null);
                 }
@@ -376,41 +520,45 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         java.util.Set<BlockPos> offsets = def.hitboxOnAnimate()
                 ? GeoHitboxExtractor.sweptNeighborCellsFor(def, dir, roll)
                 : GeoHitboxExtractor.layoutFor(def, dir, roll).neighborCells().keySet();
+        if (offsets.isEmpty()) return;
+        BlockState air = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+        int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
         for (BlockPos offset : offsets) {
             BlockPos target = pos.offset(offset);
             if (level.getBlockEntity(target) instanceof ScriptGeoColliderEntity colliderBe
                     && pos.equals(colliderBe.parentPos())) {
-                level.removeBlock(target, false);
+                level.setBlock(target, air, flags);
             }
         }
     }
 
     // ==================== РЕДСТОУН СИГНАЛ ====================
 
-    private static int effectiveRedstonePower(BlockGetter level, BlockPos pos, @Nullable BlockDefinition def) {
-        BlockEntity be = safeBlockEntity(level, pos);
-        if (be instanceof ScriptBlockEntity sbe && sbe.dynamicSignal() >= 0) {
-            return sbe.dynamicSignal();
+    private static int effectiveRedstonePower(BlockGetter level, BlockPos pos, FastMeta m) {
+        if (m.needsBe || anyRuntimeStaticBe) {
+            BlockEntity be = safeBlockEntity(level, pos);
+            if (be instanceof ScriptBlockEntity sbe && sbe.dynamicSignal() >= 0) {
+                return sbe.dynamicSignal();
+            }
         }
-        return def == null ? 0 : def.clampedRedstonePower();
+        return m.redstonePower;
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public boolean isSignalSource(BlockState state) {
-        BlockDefinition def = definition();
-        return def != null && def.clampedRedstonePower() > 0;
+        return meta().redstonePower > 0 || anyRuntimeStaticBe;
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public int getSignal(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
-        return effectiveRedstonePower(level, pos, definition());
+        return effectiveRedstonePower(level, pos, meta());
     }
 
     @Override
     public boolean canConnectRedstone(BlockState state, BlockGetter level, BlockPos pos, @Nullable Direction direction) {
-        return effectiveRedstonePower(level, pos, definition()) > 0;
+        return effectiveRedstonePower(level, pos, meta()) > 0;
     }
 
     // ==================== ДИНАМИЧЕСКИЕ БЛОКИ-ХАМЕЛЕОНЫ (dynamic: true) ====================
@@ -535,12 +683,13 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @Override
     @SuppressWarnings("deprecation")
     public void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, BlockPos from, boolean moving) {
-        scheduleFall(level, pos);
+        if (meta().gravity) {
+            scheduleFall(level, pos);
+        }
     }
 
     private void scheduleFall(Level level, BlockPos pos) {
-        BlockDefinition def = definition();
-        if (def != null && def.gravity() && !level.isClientSide) {
+        if (meta().gravity && !level.isClientSide) {
             level.scheduleTick(pos, this, 2);
         }
     }

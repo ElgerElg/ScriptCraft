@@ -90,9 +90,12 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         if (state == null || !(state.getBlock() instanceof ScriptBlock sb)) {
             return base.getQuads(state, side, rand, data, renderType);
         }
-        BlockDefinition def = sb.definition();
+        boolean isPane = sb.isPaneFast();
+        if (data == ModelData.EMPTY && !isPane) {
+            return base.getQuads(state, side, rand, data, renderType);
+        }
+        BlockDefinition def = sb.fastDefinition();
         String mimicId = data.get(ScriptBlockEntity.MIMIC_BLOCK);
-        boolean isPane = def != null && BlockDefinition.SHAPE_PANE.equals(def.shape());
         Integer paneMaskObj = data.get(ScriptBlockEntity.PANE_MASK);
         int paneMask = paneMaskObj != null ? paneMaskObj : (2 | 8);
 
@@ -585,6 +588,9 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
     @NotNull
     @Override
     public TextureAtlasSprite getParticleIcon(@NotNull ModelData data) {
+        if (data == ModelData.EMPTY) {
+            return base.getParticleIcon(data);
+        }
         BlockState src = resolveSourceState(data.get(ScriptBlockEntity.MIMIC_BLOCK));
         if (src != null) {
             Integer faceObj = data.get(ScriptBlockEntity.MIMIC_FACE);
@@ -600,26 +606,29 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
     @NotNull
     @Override
     public ChunkRenderTypeSet getRenderTypes(@NotNull BlockState state, @NotNull RandomSource rand, @NotNull ModelData data) {
-        String mimicId = data.get(ScriptBlockEntity.MIMIC_BLOCK);
         if (state.getBlock() instanceof ScriptBlock sb) {
-            BlockDefinition def = sb.definition();
+            BlockDefinition def = sb.fastDefinition();
             if (def != null && BlockDefinition.RENDER_TRANSLUCENT.equals(def.render())) {
                 return TRANSLUCENT;
             }
-            if ((mimicId == null || mimicId.isEmpty()) && def != null && !BlockDefinition.SHAPE_PANE.equals(def.shape())) {
+            if (data == ModelData.EMPTY && !sb.isPaneFast()) {
                 return base.getRenderTypes(state, rand, data);
             }
-            if (def != null && BlockDefinition.SHAPE_PANE.equals(def.shape()) && (mimicId == null || mimicId.isEmpty())) {
+            String mimicId = data.get(ScriptBlockEntity.MIMIC_BLOCK);
+            if ((mimicId == null || mimicId.isEmpty()) && !sb.isPaneFast()) {
+                return base.getRenderTypes(state, rand, data);
+            }
+            if (sb.isPaneFast() && (mimicId == null || mimicId.isEmpty())) {
                 return CUTOUT;
             }
-        }
-        BlockState src = resolveSourceState(mimicId);
-        if (src != null) {
-            BakedModel srcModel = Minecraft.getInstance().getBlockRenderer().getBlockModel(src);
-            ChunkRenderTypeSet srcTypes = srcModel.getRenderTypes(src, rand, ModelData.EMPTY);
-            if (srcTypes.contains(RenderType.translucent())) return TRANSLUCENT;
-            if (srcTypes.contains(RenderType.cutout()) || srcTypes.contains(RenderType.cutoutMipped())) return CUTOUT;
-            return SOLID;
+            BlockState src = resolveSourceState(mimicId);
+            if (src != null) {
+                BakedModel srcModel = Minecraft.getInstance().getBlockRenderer().getBlockModel(src);
+                ChunkRenderTypeSet srcTypes = srcModel.getRenderTypes(src, rand, ModelData.EMPTY);
+                if (srcTypes.contains(RenderType.translucent())) return TRANSLUCENT;
+                if (srcTypes.contains(RenderType.cutout()) || srcTypes.contains(RenderType.cutoutMipped())) return CUTOUT;
+                return SOLID;
+            }
         }
         return base.getRenderTypes(state, rand, data);
     }

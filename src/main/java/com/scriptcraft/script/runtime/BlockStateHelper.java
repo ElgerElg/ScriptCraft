@@ -136,7 +136,9 @@ public final class BlockStateHelper {
         String key = propName.strip().toLowerCase(Locale.ROOT);
         String val = normalizeBoolToken(rawValue.strip().toLowerCase(Locale.ROOT));
 
-        if ("roll".equals(key) && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) {
+        if ("roll".equals(key)) {
+            ScriptBlockEntity sbe = ScriptBlock.getOrCreateBlockEntity(level, pos);
+            if (sbe == null) return;
             int rollVal;
             try {
                 rollVal = Integer.parseInt(val);
@@ -158,7 +160,9 @@ public final class BlockStateHelper {
             return;
         }
 
-        if ("collision".equals(key) && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) {
+        if ("collision".equals(key)) {
+            ScriptBlockEntity sbe = ScriptBlock.getOrCreateBlockEntity(level, pos);
+            if (sbe == null) return;
             if ("reset".equals(val) || "default".equals(val) || "auto".equals(val)) {
                 sbe.setDynamicCollision(-1);
             } else {

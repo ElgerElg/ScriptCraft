@@ -104,6 +104,7 @@ public final class GeoHitboxExtractor {
         SWEPT_CACHE.clear();
         JsonModelHitboxExtractor.invalidateCache();
         CommonGeoAnimSampler.invalidateCache();
+        ScriptBlock.invalidateAllCaches();
     }
 
     /** Возвращает true, если у блока нестандартный (не 1x1x1 полный куб) модельный хитбокс. */

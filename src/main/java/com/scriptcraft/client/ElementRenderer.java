@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.scriptcraft.screen.BarDirection;
 import com.scriptcraft.screen.BarElement;
 import com.scriptcraft.screen.ButtonElement;
+import com.scriptcraft.screen.CameraElement;
 import com.scriptcraft.screen.EntityElement;
 import com.scriptcraft.screen.ImageElement;
 import com.scriptcraft.screen.Layout;
@@ -198,6 +199,8 @@ public final class ElementRenderer {
             renderStaticSlider(g, font, sl, screenW, screenH, mouseX, mouseY);
         } else if (e instanceof com.scriptcraft.screen.ToggleElement tg) {
             renderStaticToggle(g, font, tg, screenW, screenH, mouseX, mouseY);
+        } else if (e instanceof CameraElement cam) {
+            ClientPiPCameraEngine.renderCameraElement(g, font, cam, screenW, screenH, alphaMultiplier);
         }
         return ItemStack.EMPTY;
     }
@@ -230,6 +233,12 @@ public final class ElementRenderer {
             int w = l.width() > 0 ? l.width() : EntityElement.DEFAULT_WIDTH;
             int h = l.height() > 0 ? l.height() : EntityElement.DEFAULT_HEIGHT;
             return hit(entity.action(), box(l, screenW, screenH, w, h), mouseX, mouseY);
+        }
+        if (e instanceof CameraElement cam) {
+            Layout l = cam.layout();
+            int w = l.width() > 0 ? l.width() : CameraElement.DEFAULT_WIDTH;
+            int h = l.height() > 0 ? l.height() : CameraElement.DEFAULT_HEIGHT;
+            return hit(cam.action(), box(l, screenW, screenH, w, h), mouseX, mouseY);
         }
         if (e instanceof ListElement list) {
             return listAction(font, list, screenW, screenH, mouseX, mouseY, listScroll);
@@ -274,6 +283,9 @@ public final class ElementRenderer {
         } else if (e instanceof EntityElement) {
             b = box(l, screenW, screenH, l.width() > 0 ? l.width() : EntityElement.DEFAULT_WIDTH,
                     l.height() > 0 ? l.height() : EntityElement.DEFAULT_HEIGHT);
+        } else if (e instanceof CameraElement) {
+            b = box(l, screenW, screenH, l.width() > 0 ? l.width() : CameraElement.DEFAULT_WIDTH,
+                    l.height() > 0 ? l.height() : CameraElement.DEFAULT_HEIGHT);
         } else if (e instanceof com.scriptcraft.screen.ButtonElement) {
             b = box(l, screenW, screenH, l.width() > 0 ? l.width() : 100, l.height() > 0 ? l.height() : 20);
         } else if (e instanceof com.scriptcraft.screen.InputElement) {
@@ -3388,6 +3400,7 @@ public final class ElementRenderer {
         if (e instanceof BarElement) return 80;
         if (e instanceof SlotElement) return SLOT_SIZE;
         if (e instanceof EntityElement) return EntityElement.DEFAULT_WIDTH;
+        if (e instanceof CameraElement) return CameraElement.DEFAULT_WIDTH;
         if (e instanceof ListElement) return 120;
         return 16;
     }
@@ -3405,6 +3418,7 @@ public final class ElementRenderer {
         if (e instanceof BarElement) return 8;
         if (e instanceof SlotElement) return SLOT_SIZE;
         if (e instanceof EntityElement) return EntityElement.DEFAULT_HEIGHT;
+        if (e instanceof CameraElement) return CameraElement.DEFAULT_HEIGHT;
         if (e instanceof ListElement) return 140;
         return 16;
     }

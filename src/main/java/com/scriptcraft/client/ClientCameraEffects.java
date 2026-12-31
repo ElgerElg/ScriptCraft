@@ -347,6 +347,10 @@ public final class ClientCameraEffects {
 
     @SubscribeEvent
     public static void onRenderHand(RenderHandEvent event) {
+        if (ClientPiPCameraEngine.isRenderingPiP()) {
+            event.setCanceled(true);
+            return;
+        }
         if (pathActive && pathHideHand) {
             event.setCanceled(true);
         }
@@ -648,6 +652,12 @@ public final class ClientCameraEffects {
 
     @SubscribeEvent
     public static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
+        if (ClientPiPCameraEngine.isRenderingPiP()) {
+            event.setYaw(ClientPiPCameraEngine.activeYaw());
+            event.setPitch(ClientPiPCameraEngine.activePitch());
+            event.setRoll(0f);
+            return;
+        }
         if (pathActive) {
             event.setYaw(cutsceneYaw);
             event.setPitch(cutscenePitch);
@@ -676,6 +686,10 @@ public final class ClientCameraEffects {
 
     @SubscribeEvent
     public static void onComputeFov(ViewportEvent.ComputeFov event) {
+        if (ClientPiPCameraEngine.isRenderingPiP()) {
+            event.setFOV(ClientPiPCameraEngine.activeFov());
+            return;
+        }
         if (fovOffset == 0f) {
             return;
         }

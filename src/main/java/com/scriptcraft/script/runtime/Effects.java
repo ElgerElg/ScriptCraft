@@ -4180,7 +4180,8 @@ public final class Effects {
                 return;
             }
             BlockPos pos = posHolder[0];
-            if (!(level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe)) {
+            com.scriptcraft.registry.ScriptBlockEntity sbe = com.scriptcraft.registry.ScriptBlock.getOrCreateBlockEntity(level, pos);
+            if (sbe == null) {
                 return;
             }
             if (mimicBlock == null) {
@@ -4218,7 +4219,8 @@ public final class Effects {
                 return;
             }
             BlockPos pos = posHolder[0];
-            if (!(level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe)) {
+            com.scriptcraft.registry.ScriptBlockEntity sbe = com.scriptcraft.registry.ScriptBlock.getOrCreateBlockEntity(level, pos);
+            if (sbe == null) {
                 return;
             }
             int val = powerExpr == null ? -1 : Math.max(-1, Math.min(15, (int) Math.round(number(powerExpr, ctx))));
@@ -4248,7 +4250,8 @@ public final class Effects {
                     && collider.parentPos() != null) {
                 pos = collider.parentPos();
             }
-            if (!(level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe)) {
+            com.scriptcraft.registry.ScriptBlockEntity sbe = com.scriptcraft.registry.ScriptBlock.getOrCreateBlockEntity(level, pos);
+            if (sbe == null) {
                 return;
             }
             if (collisionExpr == null) {

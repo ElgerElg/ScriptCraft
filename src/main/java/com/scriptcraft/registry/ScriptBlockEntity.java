@@ -288,7 +288,11 @@ public class ScriptBlockEntity extends BlockEntity {
     @NotNull
     @Override
     public ModelData getModelData() {
-        int paneMask = ScriptBlockShapes.computePaneMask(this.level, this.worldPosition);
+        boolean isPane = getBlockState().getBlock() instanceof ScriptBlock sb && sb.isPaneFast();
+        if (!hasMimic() && roll == 0 && !isPane) {
+            return ModelData.EMPTY;
+        }
+        int paneMask = isPane ? ScriptBlockShapes.computePaneMask(this.level, this.worldPosition) : (2 | 8);
         if (!hasMimic()) {
             return ModelData.builder()
                     .with(PANE_MASK, paneMask)
@@ -363,22 +367,28 @@ public class ScriptBlockEntity extends BlockEntity {
     @Override
     public CompoundTag getUpdateTag() {
         CompoundTag tag = super.getUpdateTag();
-        tag.putString("ScAnim", activeAnim);
-        tag.putInt("ScLoop", loopMode);
-        tag.putFloat("ScSpeed", speed);
-        tag.putInt("ScSerial", animSerial);
-        if (serverStartTick >= 0) {
-            tag.putLong("ScStartTick", serverStartTick);
+        if (!activeAnim.isEmpty()) {
+            tag.putString("ScAnim", activeAnim);
+            tag.putInt("ScLoop", loopMode);
+            tag.putFloat("ScSpeed", speed);
+            tag.putInt("ScSerial", animSerial);
+            if (serverStartTick >= 0) {
+                tag.putLong("ScStartTick", serverStartTick);
+            }
         }
-        tag.putString("ScMimic", mimicBlockId);
-        tag.putInt("ScFace", mimicFace);
+        if (!mimicBlockId.isEmpty()) {
+            tag.putString("ScMimic", mimicBlockId);
+            tag.putInt("ScFace", mimicFace);
+        }
         if (dynamicSignal >= 0) {
             tag.putInt("ScSignal", dynamicSignal);
         }
         if (dynamicCollision >= 0) {
             tag.putInt("ScCollision", dynamicCollision);
         }
-        tag.putInt("ScRoll", roll);
+        if (roll != 0) {
+            tag.putInt("ScRoll", roll);
+        }
         return tag;
     }
 
@@ -389,6 +399,14 @@ public class ScriptBlockEntity extends BlockEntity {
 
     @Override
     public AABB getRenderBoundingBox() {
-        return new AABB(this.worldPosition).inflate(20.0D);
+        if (getBlockState().getBlock() instanceof ScriptBlock sb) {
+            if (!sb.isGeoFast()) {
+                return new AABB(this.worldPosition);
+            }
+            var def = sb.fastDefinition();
+            double inflate = def != null ? Math.max(4.0D, Math.min(20.0D, def.geoScale() * 6.0D)) : 8.0D;
+            return new AABB(this.worldPosition).inflate(inflate);
+        }
+        return new AABB(this.worldPosition);
     }
 }

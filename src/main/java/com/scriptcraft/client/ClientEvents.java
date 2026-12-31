@@ -180,10 +180,12 @@ public final class ClientEvents {
         }
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             ClientParticleSystem.renderWorld(event.getPoseStack(), event.getCamera());
-            ClientHud.captureWorldMatrices(
-                    event.getPoseStack().last().pose(),
-                    event.getProjectionMatrix(),
-                    event.getCamera().getPosition());
+            if (!ClientPiPCameraEngine.isRenderingPiP()) {
+                ClientHud.captureWorldMatrices(
+                        event.getPoseStack().last().pose(),
+                        event.getProjectionMatrix(),
+                        event.getCamera().getPosition());
+            }
             ClientWorldScreens.renderWorld(
                     event.getPoseStack(),
                     event.getCamera().getPosition(),
@@ -209,6 +211,7 @@ public final class ClientEvents {
         ClientLoadScreenRenderer.resetJoinState();
         ClientResources.reset();
         ClientSkinManager.resetSession();
+        ClientPiPCameraEngine.reset();
         ClientWorldScreens.reset();
         ClientColoredLights.reset();
         ClientSpotlights.reset();

@@ -35,6 +35,7 @@ public final class Bindings {
 
     public static void set(Snapshot snapshot) {
         current = snapshot;
+        ScriptBlock.invalidateAllCaches();
     }
 
     /** Неизменяемый снимок привязок. */
@@ -576,6 +577,7 @@ public final class Bindings {
             buf.writeFloat(d.lightRadius());
             buf.writeFloat(d.lightIntensity());
             buf.writeBoolean(d.hitboxOnAnimate());
+            buf.writeVarInt(d.lightBlock());
         }
 
         private static BlockDefinition readBlock(FriendlyByteBuf buf) {
@@ -616,6 +618,7 @@ public final class Bindings {
             float lightRadius = buf.readFloat();
             float lightIntensity = buf.readFloat();
             boolean hitboxOnAnimate = buf.readBoolean();
+            int lightBlock = buf.readableBytes() > 0 ? buf.readVarInt() : -1;
             return new BlockDefinition(id, name, hardness, resistance, sound, light, requiresTool,
                     facing == null ? BlockDefinition.FACING_NONE : facing,
                     render == null ? BlockDefinition.RENDER_SOLID : render, full,
@@ -624,7 +627,7 @@ public final class Bindings {
                     lore, glow,
                     shape == null ? BlockDefinition.SHAPE_CUBE : shape,
                     redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll,
-                    0, null, lightColor, lightRadius, lightIntensity, hitboxOnAnimate);
+                    0, null, lightColor, lightRadius, lightIntensity, hitboxOnAnimate, lightBlock);
         }
 
         private static void writeItem(FriendlyByteBuf buf, ItemDefinition d) {

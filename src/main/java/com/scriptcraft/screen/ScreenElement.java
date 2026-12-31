@@ -10,7 +10,7 @@ import java.util.function.UnaryOperator;
  * Здесь нет ни одного клиентского класса, поэтому выделенный сервер не упадёт.
  */
 public sealed interface ScreenElement permits TextElement, ButtonElement, SlotElement, ImageElement, BarElement,
-        ListElement, VariableListElement, InputElement, SliderElement, ToggleElement, EntityElement {
+        ListElement, VariableListElement, InputElement, SliderElement, ToggleElement, EntityElement, CameraElement {
     ElementType type();
 
     Layout layout();
@@ -41,6 +41,7 @@ public sealed interface ScreenElement permits TextElement, ButtonElement, SlotEl
             case SLIDER -> SliderElement.readData(layout, buf);
             case TOGGLE -> ToggleElement.readData(layout, buf);
             case ENTITY -> EntityElement.readData(layout, buf);
+            case CAMERA -> CameraElement.readData(layout, buf);
         };
     }
 }

@@ -269,6 +269,8 @@
   "Кристальный блок": "Crystal Block",
   "Прозрачный 3D-фонарь с поворотом во все 6 сторон": "Transparent 3D lantern with 6-way directional rotation",
   "Неоновый фонарь": "Neon Lantern",
+  "Неполная 3D-панель бункера с уникальным хитбоксом, но полностью блокирующая дневной свет (v1.5.6)": "Non-full 3D bunker panel with a unique hitbox that completely blocks daylight (v1.5.6)",
+  "Бункерная панель": "Bunker Panel",
   "Скользкий лёд и замедляющая грязь": "Slippery ice and slowing mud",
   "Суперлёд": "Super Ice",
   "Сыпучий песок с гравитацией": "Falling sand affected by gravity",

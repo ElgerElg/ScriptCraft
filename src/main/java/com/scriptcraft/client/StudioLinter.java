@@ -159,7 +159,8 @@ public final class StudioLinter {
             "hitbox", "bounds", "shape_box", "auto_hitbox", "hitbox_on_animate", "animated_hitbox", "dynamic_hitbox",
             "animate_hitbox", "tab", "creative_tab", "roll", "creative_rotate", "axis_rotate", "turnable",
             "inventory", "rows", "chest_rows", "inventory_title", "chest_title",
-            "light_color", "rgb_light", "glow_color", "light_radius", "light_range", "light_intensity", "light_strength"
+            "light_color", "rgb_light", "glow_color", "light_radius", "light_range", "light_intensity", "light_strength",
+            "block_light", "light_block", "blocks_light", "block_skylight", "skylight_block", "opaque_light", "shade_light"
     };
     private static final String[] ENTITY_DEFINE_KEYS = {
             "name", "ai", "model", "texture", "animation", "animations", "idle_animation", "idle",

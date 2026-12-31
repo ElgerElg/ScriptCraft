@@ -75,6 +75,7 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof SliderElement sl) return unpack(sl.action()).id();
         if (e instanceof ToggleElement tg) return unpack(tg.action()).id();
         if (e instanceof EntityElement ent) return unpack(ent.action()).id();
+        if (e instanceof CameraElement cam) return unpack(cam.action()).id();
         return "";
     }
 
@@ -90,6 +91,7 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof SliderElement sl) return unpack(sl.action()).tooltip();
         if (e instanceof ToggleElement tg) return unpack(tg.action()).tooltip();
         if (e instanceof EntityElement ent) return unpack(ent.action()).tooltip();
+        if (e instanceof CameraElement cam) return unpack(cam.action()).tooltip();
         return "";
     }
 
@@ -102,6 +104,7 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof SliderElement sl) return sl.action();
         if (e instanceof ToggleElement tg) return tg.action();
         if (e instanceof EntityElement ent) return ent.action();
+        if (e instanceof CameraElement cam) return cam.action();
         return "";
     }
 
@@ -117,6 +120,7 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof SliderElement sl) return unpack(sl.action()).hidden();
         if (e instanceof ToggleElement tg) return unpack(tg.action()).hidden();
         if (e instanceof EntityElement ent) return unpack(ent.action()).hidden();
+        if (e instanceof CameraElement cam) return unpack(cam.action()).hidden();
         return false;
     }
 
@@ -1333,6 +1337,7 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof SliderElement sl) return new SliderElement(sl.layout(), sl.label(), sl.min(), sl.max(), sl.value(), sl.step(), nextPacked);
         if (e instanceof ToggleElement tg) return new ToggleElement(tg.layout(), tg.label(), tg.value(), nextPacked);
         if (e instanceof EntityElement ent) return ent.withAction(nextPacked);
+        if (e instanceof CameraElement cam) return cam.withAction(nextPacked);
         return e;
     }
 
@@ -1479,6 +1484,7 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof SliderElement sl) return new SliderElement(sl.layout(), sl.label(), sl.min(), sl.max(), sl.value(), sl.step(), repackAction(sl.action(), hidden));
         if (e instanceof ToggleElement tg) return new ToggleElement(tg.layout(), tg.label(), tg.value(), repackAction(tg.action(), hidden));
         if (e instanceof EntityElement ent) return ent.withAction(repackAction(ent.action(), hidden));
+        if (e instanceof CameraElement cam) return cam.withAction(repackAction(cam.action(), hidden));
         return e;
     }
 
@@ -1519,6 +1525,7 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         if (e instanceof SliderElement sl) return new SliderElement(next, sl.label(), sl.min(), sl.max(), sl.value(), sl.step(), sl.action());
         if (e instanceof ToggleElement tg) return new ToggleElement(next, tg.label(), tg.value(), tg.action());
         if (e instanceof EntityElement ent) return ent.withLayout(next);
+        if (e instanceof CameraElement cam) return cam.withLayout(next);
         return e;
     }
 
@@ -1540,6 +1547,9 @@ public record ScreenMeta(String id, boolean keepOpen, String hotkey, boolean hid
         }
         if (e instanceof EntityElement ent) {
             return ent.withTarget(text, ent.playerMode());
+        }
+        if (e instanceof CameraElement cam) {
+            return cam.withLabel(text);
         }
         return e;
     }

@@ -166,6 +166,7 @@ public record WorldScreenEntry(
                 if (t.equals("boxes") && kind.equals("box")) return true;
                 if (t.equals("bars") && kind.equals("bar")) return true;
                 if ((t.equals("entities") || t.equals("player") || t.equals("players")) && kind.equals("entity")) return true;
+                if ((t.equals("camera") || t.equals("cameras") || t.equals("mirror") || t.equals("mirrors")) && kind.equals("camera")) return true;
             }
             return false;
         }
@@ -178,6 +179,7 @@ public record WorldScreenEntry(
         if (el instanceof ImageElement img) return !ScreenMeta.rawAction(img.action()).isEmpty();
         if (el instanceof SlotElement s) return !ScreenMeta.rawAction(s.action()).isEmpty();
         if (el instanceof EntityElement ent) return !ScreenMeta.rawAction(ent.action()).isEmpty();
+        if (el instanceof CameraElement cam) return !ScreenMeta.rawAction(cam.action()).isEmpty();
         return false;
     }
 
@@ -191,6 +193,7 @@ public record WorldScreenEntry(
         if (el instanceof SlotElement) return "slot";
         if (el instanceof BarElement) return "bar";
         if (el instanceof EntityElement) return "entity";
+        if (el instanceof CameraElement) return "camera";
         if (el instanceof TextElement t) {
             return (t.text().isEmpty() && ScreenMeta.boxStyle(t) != null) ? "box" : "text";
         }

@@ -44,7 +44,8 @@ public final class WorldScreenPacket {
         }
 
         public static void handle(Sync pkt, Supplier<NetworkEvent.Context> ctx) {
-            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.scriptcraft.client.ClientWorldScreens.applySync(pkt));
+            ctx.get().enqueueWork(() ->
+                    DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.scriptcraft.client.ClientWorldScreens.applySync(pkt)));
             ctx.get().setPacketHandled(true);
         }
     }
