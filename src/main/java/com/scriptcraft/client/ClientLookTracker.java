@@ -66,6 +66,7 @@ public final class ClientLookTracker {
         String matchedFingerprint = "";
         String matchedTargetId = "";
         String syncedFingerprint = "";
+        boolean everSynced = false;
         boolean needsInitialReplay = false;
 
         ActiveRule(LookSyncPacket.ClientRule rule) {
@@ -163,6 +164,7 @@ public final class ClientLookTracker {
                 String resolvedFp = fp.isEmpty() ? currentHit.fingerprint : fp;
                 ar.liveEntries = pkt.updatedEntries();
                 ar.syncedFingerprint = resolvedFp;
+                ar.everSynced = true;
                 if (ar.needsInitialReplay && ar.visible) {
                     ar.needsInitialReplay = false;
                     UiAnimEngine.replayScope("lookhud:" + ar.rule.groupId());
@@ -221,8 +223,9 @@ public final class ClientLookTracker {
                         ar.needsInitialReplay = true;
                     }
                     if (ar.rule.needsServerRefresh()) {
-                        if (wasHidden || !sameMultiBlock) {
-                            // При первом появлении или переходе на ДРУГУЮ цель ждём свежие переменные без мелькания старых
+                        boolean smoothBlockSwap = !wasHidden && snap.kind == LookFilter.TARGET_BLOCK && ar.everSynced;
+                        if (wasHidden || (!sameMultiBlock && !smoothBlockSwap)) {
+                            // При первом появлении или переходе на ДРУГУЮ сущность ждём свежие переменные без мелькания старых
                             if (!snap.fingerprint.equals(ar.syncedFingerprint)) {
                                 ar.syncedFingerprint = "";
                                 ar.matchStartedMs = now;
@@ -232,6 +235,9 @@ public final class ClientLookTracker {
                                 ar.needsInitialReplay = false;
                                 UiAnimEngine.replayScope("lookhud:" + ar.rule.groupId());
                             }
+                        } else if (smoothBlockSwap) {
+                            // Ломание / перевод взгляда на соседний блок: НЕ прячем HUD, плавно запрашиваем обновление с сервера!
+                            forceImmediateReport = true;
                         } else {
                             // Соседняя ячейка того же многоблока (например geo_collider двери) — обновляем тихо без моргания!
                             ar.syncedFingerprint = snap.fingerprint;
@@ -251,6 +257,7 @@ public final class ClientLookTracker {
                     ar.exitStartedMs = now;
                     ar.matchedFingerprint = "";
                     ar.matchedTargetId = "";
+                    ar.everSynced = false;
                     ar.needsInitialReplay = false;
                 } else if (ar.rule.needsServerRefresh()) {
                     anyServerRuleMatched = true;
@@ -488,8 +495,10 @@ public final class ClientLookTracker {
                     && (ar.syncedFingerprint.isEmpty() || (!ar.matchedFingerprint.isEmpty() && !ar.matchedFingerprint.equals(ar.syncedFingerprint)));
             if (pendingServer) {
                 // Ждём ~15–50мс первого ответа сервера с реальными переменными цели — НОЛЬ мелькания сырых %{var}%!
+                // При плавном переходе между блоками (everSynced && TARGET_BLOCK) не скрываем уже показанный HUD.
+                boolean blockKeepVisible = ar.everSynced && snap.kind == LookFilter.TARGET_BLOCK && !ar.syncedFingerprint.isEmpty();
                 if (exiting && ar.syncedFingerprint.isEmpty()) continue;
-                if (!exiting && (now - ar.matchStartedMs) < 280L) continue;
+                if (!exiting && !blockKeepVisible && (now - ar.matchStartedMs) < 280L) continue;
             }
             float z = 0f;
             for (HudEntry entry : ar.liveEntries) {

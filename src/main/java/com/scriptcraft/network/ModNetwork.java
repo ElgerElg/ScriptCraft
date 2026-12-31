@@ -48,7 +48,8 @@ public final class ModNetwork {
     // 37: Spotlights (SpotlightPacket), World Decals (DecalPacket), AI Patrols (PatrolSyncPacket), Vanilla Menu Overlays (VanillaOverlayPacket).
     // 38: v1.5.4 (LookSyncPacket + LookReportPacket for client Look-HUD & on look at/away events).
     // 39: v1.5.5 (MovingStructurePacket REMOVE_PLACED + CameraPathPacket CCTV remoteView/infinite/keyLockMode/allowInteract).
-    private static final String PROTOCOL_VERSION = "41";
+    // 42: v1.5.6 (VFX once/loop/to/offset in ParticlePacket + DynamicBlockClickPacket + per-face/lock flags in BlockDefinition).
+    private static final String PROTOCOL_VERSION = "42";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -387,6 +388,11 @@ public final class ModNetwork {
                 .encoder(LookReportPacket::encode)
                 .decoder(LookReportPacket::decode)
                 .consumerMainThread(LookReportPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(DynamicBlockClickPacket.class, id++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(DynamicBlockClickPacket::encode)
+                .decoder(DynamicBlockClickPacket::decode)
+                .consumerMainThread(DynamicBlockClickPacket::handle)
                 .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром

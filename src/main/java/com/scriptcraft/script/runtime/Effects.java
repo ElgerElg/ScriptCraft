@@ -2040,9 +2040,17 @@ public final class Effects {
         @Override
         public void execute(ExecutionContext ctx) {
             String rawPart = Expression.toText(particleId.evaluate(ctx)).strip();
-            // Обратная совместимость: если id объявлен через define particle — шлём кастомный VFX-пакет
+            if (rawPart.length() >= 2 && ((rawPart.startsWith("\"") && rawPart.endsWith("\""))
+                    || (rawPart.startsWith("'") && rawPart.endsWith("'")))) {
+                rawPart = rawPart.substring(1, rawPart.length() - 1).strip();
+            }
+            // Если id объявлен через define particle — шлём кастомный VFX-пакет со всеми оверрайдами (и поддержкой {loc}!)
             if (com.scriptcraft.script.ScriptLoader.getProgram().particle(rawPart) != null) {
                 Integer cntOv = count == null ? null : (int) Math.round(number(count, ctx));
+                String colStr = colorExpr == null ? null : Expression.toText(colorExpr.evaluate(ctx)).strip();
+                String colEndStr = colorEndExpr == null ? null : Expression.toText(colorEndExpr.evaluate(ctx)).strip();
+                Float scOv = scale == null ? null : (float) Math.max(0.05, Math.min(8.0, number(scale, ctx)));
+                Float spdOv = speed == null ? null : (float) Math.max(0.05, Math.min(20.0, number(speed, ctx)));
                 double vdx = 0.0, vdy = 0.0, vdz = 0.0;
                 if (offsetVec != null) {
                     double[] v = ScriptLocation.decodeVec(offsetVec.evaluate(ctx));
@@ -2053,19 +2061,26 @@ public final class Effects {
                     double px = evalCoord(x, ctx, ref != null ? ref.getX() : 0.0) + vdx;
                     double py = evalCoord(y, ctx, ref != null ? ref.getY() : 0.0) + vdy;
                     double pz = evalCoord(z, ctx, ref != null ? ref.getZ() : 0.0) + vdz;
-                    V144Actions.trySpawnCustomParticle(ctx, rawPart, levelOf(ctx), px, py, pz, cntOv);
+                    V144Actions.trySpawnCustomParticle(ctx, rawPart, levelOf(ctx), px, py, pz, cntOv, null, colStr, colEndStr, scOv, spdOv, listeners);
                     return;
                 }
                 if (place != null) {
                     ScriptLocation loc = Places.require(place, ctx);
-                    V144Actions.trySpawnCustomParticle(ctx, rawPart, Places.level(ctx.server(), loc), loc.x() + vdx, loc.y() + vdy, loc.z() + vdz, cntOv);
+                    V144Actions.trySpawnCustomParticle(ctx, rawPart, Places.level(ctx.server(), loc), loc.x() + vdx, loc.y() + vdy, loc.z() + vdz, cntOv, null, colStr, colEndStr, scOv, spdOv, listeners);
                     return;
                 }
                 if (entityTarget != null) {
+                    if (entityTarget instanceof EntityTarget.Players pl && pl.target() instanceof Target.Named named) {
+                        ScriptLocation loc = ScriptLocation.decode(named.name().evaluate(ctx));
+                        if (loc != null) {
+                            V144Actions.trySpawnCustomParticle(ctx, rawPart, Places.level(ctx.server(), loc), loc.x() + vdx, loc.y() + vdy, loc.z() + vdz, cntOv, null, colStr, colEndStr, scOv, spdOv, listeners);
+                            return;
+                        }
+                    }
                     for (Entity ent : entityTarget.resolve(ctx)) {
                         if (ent.level() instanceof ServerLevel sLevel) {
                             double yOff = offsetVec != null ? 0.0 : Math.max(0.2, ent.getBbHeight() * 0.55);
-                            V144Actions.trySpawnCustomParticle(ctx, rawPart, sLevel, ent.getX() + vdx, ent.getY() + yOff + vdy, ent.getZ() + vdz, cntOv);
+                            V144Actions.trySpawnCustomParticle(ctx, rawPart, sLevel, ent.getX() + vdx, ent.getY() + yOff + vdy, ent.getZ() + vdz, cntOv, null, colStr, colEndStr, scOv, spdOv, listeners);
                         }
                     }
                     return;
@@ -2343,6 +2358,53 @@ public final class Effects {
         @Override
         public void execute(ExecutionContext ctx) {
             String rawPart = Expression.toText(particleId.evaluate(ctx)).strip();
+            if (rawPart.length() >= 2 && ((rawPart.startsWith("\"") && rawPart.endsWith("\""))
+                    || (rawPart.startsWith("'") && rawPart.endsWith("'")))) {
+                rawPart = rawPart.substring(1, rawPart.length() - 1).strip();
+            }
+            // Если id объявлен через define particle (даже с параметром radius!) — шлём кастомный VFX-пакет!
+            if (com.scriptcraft.script.ScriptLoader.getProgram().particle(rawPart) != null) {
+                Float radOv = radius == null ? null : (float) Math.max(0.0, Math.min(16.0, number(radius, ctx)));
+                Integer cntOv = points == null ? null : (int) Math.max(1, Math.min(256, Math.round(number(points, ctx))));
+                String colStr = colorExpr == null ? null : Expression.toText(colorExpr.evaluate(ctx)).strip();
+                String colEndStr = colorEndExpr == null ? null : Expression.toText(colorEndExpr.evaluate(ctx)).strip();
+                Float scOv = scale == null ? null : (float) Math.max(0.05, Math.min(8.0, number(scale, ctx)));
+                Float spdOv = speed == null ? null : (float) Math.max(0.05, Math.min(20.0, number(speed, ctx)));
+                double vdx = 0.0, vdy = 0.0, vdz = 0.0;
+                if (offsetVec != null) {
+                    double[] v = ScriptLocation.decodeVec(offsetVec.evaluate(ctx));
+                    if (v != null && v.length >= 3) { vdx = v[0]; vdy = v[1]; vdz = v[2]; }
+                }
+                if (x != null && y != null && z != null) {
+                    ServerPlayer ref = ctx.player();
+                    double cx = SpawnParticle.evalCoord(x, ctx, ref != null ? ref.getX() : 0.0) + vdx;
+                    double cy = SpawnParticle.evalCoord(y, ctx, ref != null ? ref.getY() : 0.0) + vdy;
+                    double cz = SpawnParticle.evalCoord(z, ctx, ref != null ? ref.getZ() : 0.0) + vdz;
+                    V144Actions.trySpawnCustomParticle(ctx, rawPart, levelOf(ctx), cx, cy, cz, cntOv, radOv, colStr, colEndStr, scOv, spdOv, listeners);
+                    return;
+                }
+                if (place != null) {
+                    ScriptLocation loc = Places.require(place, ctx);
+                    V144Actions.trySpawnCustomParticle(ctx, rawPart, Places.level(ctx.server(), loc), loc.x() + vdx, loc.y() + vdy, loc.z() + vdz, cntOv, radOv, colStr, colEndStr, scOv, spdOv, listeners);
+                    return;
+                }
+                if (entityTarget != null) {
+                    if (entityTarget instanceof EntityTarget.Players pl && pl.target() instanceof Target.Named named) {
+                        ScriptLocation loc = ScriptLocation.decode(named.name().evaluate(ctx));
+                        if (loc != null) {
+                            V144Actions.trySpawnCustomParticle(ctx, rawPart, Places.level(ctx.server(), loc), loc.x() + vdx, loc.y() + vdy, loc.z() + vdz, cntOv, radOv, colStr, colEndStr, scOv, spdOv, listeners);
+                            return;
+                        }
+                    }
+                    for (Entity ent : entityTarget.resolve(ctx)) {
+                        if (ent.level() instanceof ServerLevel sLevel) {
+                            double yOff = offsetVec != null ? 0.0 : Math.max(0.2, ent.getBbHeight() * 0.55);
+                            V144Actions.trySpawnCustomParticle(ctx, rawPart, sLevel, ent.getX() + vdx, ent.getY() + yOff + vdy, ent.getZ() + vdz, cntOv, radOv, colStr, colEndStr, scOv, spdOv, listeners);
+                        }
+                    }
+                    return;
+                }
+            }
             float dustScale = scale == null ? 1.0f : (float) Math.max(0.05, Math.min(4.0, number(scale, ctx)));
             String extra = extraParam == null ? null : ctx.format(extraParam).strip();
             String colStr = colorExpr == null ? null : Expression.toText(colorExpr.evaluate(ctx)).strip();
@@ -4166,12 +4228,50 @@ public final class Effects {
         }
     }
 
-    /** set camouflage|mimic|disguise of block ... to <block> [face 0..5] / reset camouflage of block ... */
+    /** set camouflage|mimic|disguise|texture of block ... [side|face <dir>] to <block> [face 0..5] / reset camouflage of block ... [side|face <dir>] */
     public record BlockCamouflage(SetBlock.Mode mode,
                                   @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
                                   @Nullable Expression place,
                                   @Nullable Expression mimicBlock,
-                                  @Nullable Expression faceExpr) implements Action {
+                                  @Nullable Expression faceExpr,
+                                  @Nullable Expression targetFaceExpr) implements Action {
+        public BlockCamouflage(SetBlock.Mode mode,
+                               @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                               @Nullable Expression place,
+                               @Nullable Expression mimicBlock,
+                               @Nullable Expression faceExpr) {
+            this(mode, x, y, z, place, mimicBlock, faceExpr, null);
+        }
+
+        private static int parseFaceIndex(@Nullable Expression expr, ExecutionContext ctx) {
+            if (expr == null) return -1;
+            Object val = expr.evaluate(ctx);
+            if (val instanceof Number n) {
+                int i = (int) Math.round(n.doubleValue());
+                return (i >= 0 && i <= 5) ? i : -1;
+            }
+            String s = Expression.toText(val).strip().toLowerCase(java.util.Locale.ROOT);
+            if (s.length() >= 2 && ((s.startsWith("\"") && s.endsWith("\"")) || (s.startsWith("'") && s.endsWith("'")))) {
+                s = s.substring(1, s.length() - 1).strip();
+            }
+            return switch (s) {
+                case "down", "bottom", "0" -> net.minecraft.core.Direction.DOWN.get3DDataValue();
+                case "up", "top", "1" -> net.minecraft.core.Direction.UP.get3DDataValue();
+                case "north", "2" -> net.minecraft.core.Direction.NORTH.get3DDataValue();
+                case "south", "3" -> net.minecraft.core.Direction.SOUTH.get3DDataValue();
+                case "west", "4" -> net.minecraft.core.Direction.WEST.get3DDataValue();
+                case "east", "5" -> net.minecraft.core.Direction.EAST.get3DDataValue();
+                default -> {
+                    try {
+                        int i = (int) Math.round(Double.parseDouble(s));
+                        yield (i >= 0 && i <= 5) ? i : -1;
+                    } catch (NumberFormatException ex) {
+                        yield -1;
+                    }
+                }
+            };
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             BlockPos[] posHolder = new BlockPos[1];
@@ -4184,13 +4284,16 @@ public final class Effects {
             if (sbe == null) {
                 return;
             }
+            int targetFace = parseFaceIndex(targetFaceExpr, ctx);
             if (mimicBlock == null) {
-                sbe.setMimic("", -1);
+                if (targetFace >= 0) sbe.clearFaceMimic(targetFace);
+                else sbe.clearAllMimics();
                 return;
             }
             String raw = Expression.toText(mimicBlock.evaluate(ctx)).strip().toLowerCase(java.util.Locale.ROOT);
             if (raw.isEmpty() || raw.equals("none") || raw.equals("air") || raw.equals("minecraft:air") || raw.equals("reset")) {
-                sbe.setMimic("", -1);
+                if (targetFace >= 0) sbe.clearFaceMimic(targetFace);
+                else sbe.clearAllMimics();
                 return;
             }
             Block b = com.scriptcraft.registry.Bindings.current().resolveBlock(raw);
@@ -4201,8 +4304,12 @@ public final class Effects {
             if (key == null) {
                 return;
             }
-            int face = faceExpr == null ? -1 : (int) Math.round(number(faceExpr, ctx));
-            sbe.setMimic(key.toString(), face);
+            int srcFace = parseFaceIndex(faceExpr, ctx);
+            if (targetFace >= 0) {
+                sbe.setFaceMimic(targetFace, key.toString(), srcFace);
+            } else {
+                sbe.setMimic(key.toString(), srcFace);
+            }
         }
     }
 

@@ -599,7 +599,10 @@ public final class StudioUniversalEditor {
             PropSpec.bool("gravity", "Падает как песок", "Gravity", "false", "Флаги", "Flags"),
             PropSpec.bool("glow", "Светящийся слой", "Emissive Glow", "false", "Флаги", "Flags"),
             PropSpec.bool("roll", "Вращение осями", "Axis Roll", "false", "Флаги", "Flags"),
-            PropSpec.bool("dynamic", "Хамелеон (dynamic)", "Dynamic Mimic", "false", "Флаги", "Flags")
+            PropSpec.bool("dynamic", "Хамелеон (dynamic)", "Dynamic Mimic", "false", "Флаги", "Flags"),
+            PropSpec.select("dynamic_click", "Доступ ПКМ (dynamic)", "Dynamic Click", new String[]{"creative", "op", "all", "none"}, "creative", "Флаги", "Flags"),
+            PropSpec.bool("dynamic_faces", "По граням (Ctrl+ПКМ)", "Per-Face (Ctrl+RMB)", "true", "Флаги", "Flags"),
+            PropSpec.bool("dynamic_replace", "Перезапись текстуры", "Allow Retexture", "false", "Флаги", "Flags")
     );
 
     private static final List<PropSpec> ITEM_PROPS = List.of(
@@ -709,7 +712,9 @@ public final class StudioUniversalEditor {
 
     private static final List<PropSpec> PARTICLE_PROPS = List.of(
             PropSpec.text("id", "ID частицы", "Particle ID", "custom_fx", "Основное", "General", "energy_spark"),
-            PropSpec.select("shape", "Форма эмиттера", "Emitter Shape", new String[]{"point", "sphere", "ring", "helix", "beam", "cone", "box", "burst"}, "sphere", "Основное", "General"),
+            PropSpec.select("shape", "Форма эмиттера", "Emitter Shape", new String[]{"point", "sphere", "ring", "helix", "beam", "line", "orbit", "cone", "box", "burst"}, "sphere", "Основное", "General"),
+            PropSpec.select("play_mode", "Режим (как анимация)", "Play Mode", new String[]{"once", "loop", "burst"}, "once", "Основное", "General"),
+            PropSpec.text("duration", "Длительность (сек)", "Duration (sec)", "1.5", "Основное", "General", "0..120 (для once)"),
             PropSpec.text("sprite", "PNG-спрайт", "PNG Sprite", "", "Основное", "General", "ns:textures/particle/spark.png"),
             PropSpec.text("count", "Кол-во (burst)", "Burst Count", "16", "Спавн", "Emission", "1..256"),
             PropSpec.text("rate", "Частота (/сек)", "Rate (/sec)", "12", "Спавн", "Emission", "1..120"),
@@ -727,7 +732,9 @@ public final class StudioUniversalEditor {
             PropSpec.text("drag", "Сопротивление", "Drag (0.5..1)", "0.96", "Физика", "Physics", "0.96"),
             PropSpec.text("spin", "Вращение (град/с)", "Spin (deg/s)", "0", "Физика", "Physics", "90"),
             PropSpec.bool("glow", "Свечение (unlit)", "Glow (unlit)", "true", "Физика", "Physics"),
-            PropSpec.text("bone", "Кость по умолч.", "Default Bone", "", "Привязка", "Attachment", "head / right_arm")
+            PropSpec.text("bone", "Кость по умолч.", "Default Bone", "", "Привязка и позиция", "Attachment & Offset", "head / right_arm"),
+            PropSpec.text("offset", "Смещение (x y z)", "Spawn Offset (x y z)", "0 0 0", "Привязка и позиция", "Attachment & Offset", "0 0.5 0"),
+            PropSpec.bool("local_space", "По взгляду (local)", "Local Space (yaw)", "false", "Привязка и позиция", "Attachment & Offset")
     );
 
     private static final List<PropSpec> PROP_PROPS = List.of(
@@ -1886,6 +1893,9 @@ public final class StudioUniversalEditor {
                 case "light_strength" -> "light_intensity";
                 case "variants", "shapes" -> "forms";
                 case "mimic", "chameleon" -> "dynamic";
+                case "mimic_click" -> "dynamic_click";
+                case "per_face", "multi_face", "all_faces", "mimic_faces" -> "dynamic_faces";
+                case "mimic_replace", "allow_retexture", "retexture", "overwrite_texture" -> "dynamic_replace";
                 case "creative_rotate", "axis_rotate", "turnable", "allow_roll" -> "roll";
                 default -> rawKey;
             };
@@ -1907,6 +1917,20 @@ public final class StudioUniversalEditor {
                 case "light_range" -> "light_radius";
                 case "light_strength" -> "light_intensity";
                 case "entity" -> "spawn_entity";
+                default -> rawKey;
+            };
+            case PARTICLE -> switch (rawKey) {
+                case "mode", "play" -> "play_mode";
+                case "dur" -> "duration";
+                case "pos_offset" -> "offset";
+                case "local" -> "local_space";
+                case "texture" -> "sprite";
+                case "life" -> "lifetime";
+                case "vel" -> "velocity";
+                case "color" -> "color_start";
+                case "alpha" -> "alpha_start";
+                case "size" -> "size_start";
+                case "attach_bone" -> "bone";
                 default -> rawKey;
             };
             default -> rawKey;
@@ -7092,7 +7116,41 @@ public final class StudioUniversalEditor {
                 case "pv:light" -> { pvLightTest = !pvLightTest; return true; }
                 case "pv:reset" -> { pvYaw = 35f; pvPitch = 16f; pvZoom = 1.0f; pvPanX = 0f; pvPanY = 0f; pvAutoSpin = false; return true; }
                 case "fx:burst" -> {
-                    if (cur != null && cur.kind == FeatureKind.PARTICLE) fxSpawnBurst(cur);
+                    if (cur != null && cur.kind == FeatureKind.PARTICLE) {
+                        fxPreviewMode = "burst";
+                        fxPreviewElapsed = 0f;
+                        fxSpawnBurst(cur);
+                    }
+                    return true;
+                }
+                case "fx:once" -> {
+                    if (cur != null && cur.kind == FeatureKind.PARTICLE) {
+                        fxPreviewMode = "once";
+                        fxPreviewElapsed = 0f;
+                        fxDots.clear();
+                        pvAnimPlaying = true;
+                        fxSpawnBurst(cur);
+                    }
+                    return true;
+                }
+                case "fx:loop" -> {
+                    if (cur != null && cur.kind == FeatureKind.PARTICLE) {
+                        fxPreviewMode = "loop";
+                        fxPreviewElapsed = 0f;
+                        pvAnimPlaying = true;
+                    }
+                    return true;
+                }
+                case "fx:world" -> {
+                    if (cur != null && cur.kind == FeatureKind.PARTICLE) {
+                        var def = buildParticleDefFromFeature(cur);
+                        byte pm = switch (fxPreviewMode) {
+                            case "burst" -> com.scriptcraft.network.ParticlePacket.MODE_BURST;
+                            case "loop" -> com.scriptcraft.network.ParticlePacket.MODE_LOOP;
+                            default -> com.scriptcraft.network.ParticlePacket.MODE_ONCE;
+                        };
+                        com.scriptcraft.client.ClientParticleSystem.previewInWorld(def, pm);
+                    }
                     return true;
                 }
                 case "gizmo:move" -> { gizmoMode = 0; return true; }
@@ -7765,13 +7823,17 @@ public final class StudioUniversalEditor {
     // ── v1.4.4: FX Studio live 3D particle preview & Interactive 3D Prop Gizmo ──
 
     private static final class FxPreviewDot {
-        float x, y, z, vx, vy, vz, age, maxAge;
+        float x, y, z, vx, vy, vz, age, maxAge, rotDeg;
+        boolean orbitMode;
+        float orbitRadius, orbitAngle, orbitAngularSpeed, orbitYVel;
     }
 
     private static final List<FxPreviewDot> fxDots = new ArrayList<>();
     private static long fxLastNs = System.nanoTime();
     private static float fxAccum = 0f;
     private static float fxPhase = 0f;
+    private static float fxPreviewElapsed = 0f;
+    private static String fxPreviewMode = "loop"; // once | loop | burst
     private static int gizmoMode = 0; // 0=Move, 1=Rotate, 2=Scale
     private static int gizmoDragAxis = -1;
     private static final float[] gizmoTipX = new float[3], gizmoTipY = new float[3];
@@ -7780,6 +7842,40 @@ public final class StudioUniversalEditor {
     private static boolean propShowAll = true;
     private static boolean propWalkPreview = false;
     private static int propBoneChipPage = 0;
+
+    private static com.scriptcraft.script.parser.ParticleDefinition buildParticleDefFromFeature(FeatureEntry fe) {
+        String id = sanitizeDefineId(fe.props.getOrDefault("id", fe.id), "fx_preview");
+        if (!id.contains(":") && fe.namespace != null && !fe.namespace.isBlank()) id = fe.namespace + ":" + id;
+        float[] v = parseVec3Float(fe.props.get("velocity"), 0f, 0.35f, 0f);
+        float[] off = parseVec3Float(fe.props.get("offset"), 0f, 0f, 0f);
+        int c1 = parseHexArgb(fe.props.get("color_start"), 0xFF38BDF8) & 0x00FFFFFF;
+        int c2 = parseHexArgb(fe.props.get("color_end"), 0xFFA78BFA) & 0x00FFFFFF;
+        return new com.scriptcraft.script.parser.ParticleDefinition(
+                id,
+                fe.props.getOrDefault("shape", "sphere"),
+                trimOrEmpty(fe.props.get("sprite")),
+                parseIntSafe(fe.props.get("count"), 16),
+                parseFloatSafe(fe.props.get("rate"), 12f),
+                parseFloatSafe(fe.props.get("lifetime"), 1.2f),
+                parseFloatSafe(fe.props.get("radius"), 0.5f),
+                parseFloatSafe(fe.props.get("spread"), 0.2f),
+                c1, c2,
+                parseFloatSafe(fe.props.get("alpha_start"), 1.0f),
+                parseFloatSafe(fe.props.get("alpha_end"), 0.0f),
+                parseFloatSafe(fe.props.get("size_start"), 0.25f),
+                parseFloatSafe(fe.props.get("size_end"), 0.05f),
+                v[0], v[1], v[2],
+                parseFloatSafe(fe.props.get("gravity"), 0.0f),
+                parseFloatSafe(fe.props.get("drag"), 0.96f),
+                !"false".equalsIgnoreCase(fe.props.get("glow")),
+                parseFloatSafe(fe.props.get("spin"), 0f),
+                trimOrEmpty(fe.props.get("bone")),
+                fe.props.getOrDefault("play_mode", "once"),
+                parseFloatSafe(fe.props.get("duration"), 1.5f),
+                off[0], off[1], off[2],
+                "true".equalsIgnoreCase(fe.props.get("local_space"))
+        );
+    }
 
     private static void fxSpawnBurst(FeatureEntry fe) {
         int cnt = Math.max(1, Math.min(80, parseIntSafe(fe.props.get("count"), 16)));
@@ -7791,14 +7887,40 @@ public final class StudioUniversalEditor {
         String shape = com.scriptcraft.script.parser.ParticleDefinition.normalizeShape(fe.props.get("shape"));
         float r = Math.max(0f, parseFloatSafe(fe.props.get("radius"), 0.5f));
         float sp = Math.max(0f, parseFloatSafe(fe.props.get("spread"), 0.2f));
+        float life = Math.max(0.15f, parseFloatSafe(fe.props.get("lifetime"), 1.2f));
+        float spin = parseFloatSafe(fe.props.get("spin"), 0f);
         float[] v = parseVec3Float(fe.props.get("velocity"), 0f, 0.35f, 0f);
         float px = 0, py = 0, pz = 0, vx = v[0], vy = v[1], vz = v[2];
         java.util.Random rng = new java.util.Random();
+        FxPreviewDot d = new FxPreviewDot();
+        d.maxAge = life;
+        d.rotDeg = spin != 0f ? rng.nextFloat() * 360f : 0f;
         switch (shape) {
             case "point" -> {}
             case "ring" -> {
                 double a = (i / (double) Math.max(1, total)) * Math.PI * 2.0 + fxPhase;
                 px = (float) Math.cos(a) * r; pz = (float) Math.sin(a) * r;
+            }
+            case "orbit" -> {
+                d.orbitMode = true;
+                d.orbitRadius = Math.max(0.15f, r);
+                d.orbitAngle = (float) ((i / (double) Math.max(1, total)) * Math.PI * 2.0 + fxPhase * 2.4 + rng.nextFloat() * 0.4);
+                d.orbitAngularSpeed = Math.max(1.5f, 2.5f + sp * 4f);
+                d.orbitYVel = v[1] + (rng.nextFloat() - 0.5f) * sp;
+                d.x = (float) Math.cos(d.orbitAngle) * d.orbitRadius;
+                d.y = (rng.nextFloat() - 0.5f) * Math.min(0.4f, r * 0.4f);
+                d.z = (float) Math.sin(d.orbitAngle) * d.orbitRadius;
+                fxDots.add(d);
+                return;
+            }
+            case "line" -> {
+                // В превью частицы летят от центра (-0.85, 0, 0) к маркеру цели (+0.95, 0.25, 0)
+                px = -0.85f + (rng.nextFloat() - 0.5f) * r * 0.25f;
+                py = (rng.nextFloat() - 0.5f) * r * 0.25f;
+                pz = (rng.nextFloat() - 0.5f) * r * 0.25f;
+                vx = 1.80f / life;
+                vy = 0.25f / life;
+                vz = 0f;
             }
             case "helix" -> {
                 double a = fxPhase * 3.0 + i * 0.4;
@@ -7827,12 +7949,10 @@ public final class StudioUniversalEditor {
                 pz = (float) (rr * Math.sin(ph) * Math.sin(th));
             }
         }
-        FxPreviewDot d = new FxPreviewDot();
         d.x = px; d.y = py; d.z = pz;
         d.vx = vx + (rng.nextFloat() - 0.5f) * sp;
         d.vy = vy + (rng.nextFloat() - 0.5f) * sp;
         d.vz = vz + (rng.nextFloat() - 0.5f) * sp;
-        d.maxAge = Math.max(0.15f, parseFloatSafe(fe.props.get("lifetime"), 1.2f));
         fxDots.add(d);
     }
 
@@ -7851,9 +7971,15 @@ public final class StudioUniversalEditor {
     private static void renderRealParticlePreview(GuiGraphics g, Font font, FeatureEntry fe,
                                                   int x, int y, int w, int h, int mx, int my) {
         int bx = x + 6, by = y + 4;
-        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 22, 16, pvAnimPlaying ? "⏸" : "▶", "pv:play", tr("Пауза / старт", "Play / pause"), pvAnimPlaying, ACCENT) + 3;
-        String bLbl = tr("💥 Залп", "💥 Burst");
-        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(bLbl) + 10, 16, bLbl, "fx:burst", tr("Выпустить залп частиц", "Emit burst"), false, GOLD) + 3;
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 20, 16, pvAnimPlaying ? "⏸" : "▶", "pv:play", tr("Пауза / старт", "Play / pause"), pvAnimPlaying, ACCENT) + 3;
+        String oLbl = tr("1×", "1×");
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(oLbl) + 8, 16, oLbl, "fx:once", tr("Проиграть 1 раз (once + duration)", "Play once (duration)"), "once".equals(fxPreviewMode), ACCENT) + 2;
+        String lLbl = tr("∞", "∞");
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(lLbl) + 8, 16, lLbl, "fx:loop", tr("Зациклить превью (loop)", "Loop preview"), "loop".equals(fxPreviewMode), ACCENT) + 2;
+        String bLbl = tr("Залп", "Burst");
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(bLbl) + 8, 16, bLbl, "fx:burst", tr("Мгновенный залп (burst)", "Instant burst"), "burst".equals(fxPreviewMode), GOLD) + 3;
+        String wLbl = tr("▶ В мире", "▶ World");
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, font.width(wLbl) + 8, 16, wLbl, "fx:world", tr("Запустить живой тест перед глазами в мире (без /sc reload)", "Live test in world right in front of you"), false, 0xFF22C55E) + 3;
         addBtn(g, font, nonUiHits, mx, my, x + w - 40, by, 16, 16, "", "pv:spin", tr("Автовращение", "Auto-spin"), pvAutoSpin, ACCENT);
         StudioIcons.drawReload(g, x + w - 32.0f, by + 8.0f, 10.0f, pvAutoSpin ? GOLD : TEXT);
         addBtn(g, font, nonUiHits, mx, my, x + w - 22, by, 16, 16, "", "pv:reset", tr("Сброс камеры", "Reset camera"), false, 0);
@@ -7862,20 +7988,37 @@ public final class StudioUniversalEditor {
         long now = System.nanoTime();
         float dt = Math.min(0.05f, Math.max(0f, (now - fxLastNs) / 1_000_000_000f));
         fxLastNs = now;
+        float previewDur = Math.max(0.1f, parseFloatSafe(fe.props.get("duration"), 1.5f));
+        float spinDeg = parseFloatSafe(fe.props.get("spin"), 0f);
         if (pvAnimPlaying) {
             fxPhase += dt;
-            float rate = Math.max(1f, Math.min(80f, parseFloatSafe(fe.props.get("rate"), 12f)));
-            fxAccum += dt * rate;
-            while (fxAccum >= 1f) { fxSpawnOne(fe, fxDots.size(), 16); fxAccum -= 1f; }
+            if ("once".equals(fxPreviewMode)) {
+                fxPreviewElapsed += dt;
+            }
+            boolean shouldEmit = "loop".equals(fxPreviewMode)
+                    || ("once".equals(fxPreviewMode) && fxPreviewElapsed <= previewDur);
+            if (shouldEmit) {
+                float rate = Math.max(1f, Math.min(80f, parseFloatSafe(fe.props.get("rate"), 12f)));
+                fxAccum += dt * rate;
+                while (fxAccum >= 1f) { fxSpawnOne(fe, fxDots.size(), 16); fxAccum -= 1f; }
+            }
             float grav = parseFloatSafe(fe.props.get("gravity"), 0f);
             float drag = Mth.clamp(parseFloatSafe(fe.props.get("drag"), 0.96f), 0.5f, 1f);
             float df = (float) Math.pow(drag, dt * 20f);
             fxDots.removeIf(d -> {
                 d.age += dt;
                 if (d.age >= d.maxAge) return true;
-                d.vy -= grav * dt;
-                d.vx *= df; d.vy *= df; d.vz *= df;
-                d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+                d.rotDeg += spinDeg * dt;
+                if (d.orbitMode) {
+                    d.orbitAngle += d.orbitAngularSpeed * dt;
+                    d.y += d.orbitYVel * dt;
+                    d.x = (float) Math.cos(d.orbitAngle) * d.orbitRadius;
+                    d.z = (float) Math.sin(d.orbitAngle) * d.orbitRadius;
+                } else {
+                    d.vy -= grav * dt;
+                    d.vx *= df; d.vy *= df; d.vz *= df;
+                    d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+                }
                 return false;
             });
         }
@@ -7891,19 +8034,22 @@ public final class StudioUniversalEditor {
         ResourceLocation spriteTex = rawSprite.isEmpty() ? null
                 : com.scriptcraft.client.ClientParticleSystem.resolveSpriteStrict(rawSprite, fe.namespace);
         boolean fxGlow = !"false".equalsIgnoreCase(fe.props.get("glow"));
+        String shapeNorm = com.scriptcraft.script.parser.ParticleDefinition.normalizeShape(fe.props.get("shape"));
 
-        // Полоска градиента color_start -> color_end + миниатюра загруженного PNG-спрайта
-        if (spriteTex != null) {
-            int tx = x + w - 122, ty = by + 1;
-            NanoVgEngine.nvgFillRoundedSolid(g, tx - 1, ty - 1, 16, 16, 3f, 0xFF0E1522);
-            NanoVgEngine.nvgStrokeRoundedRect(g, tx - 1, ty - 1, 16, 16, 3f, 0.8f, 0xFF475569, 0xFF475569);
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
-            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-            g.blit(spriteTex, tx, ty, 14, 14, 0f, 0f, 16, 16, 16, 16);
+        // Полоска градиента color_start -> color_end + миниатюра загруженного PNG-спрайта (только если хватает ширины)
+        if (x + w - 122 > bx + 4) {
+            if (spriteTex != null) {
+                int tx = x + w - 122, ty = by + 1;
+                NanoVgEngine.nvgFillRoundedSolid(g, tx - 1, ty - 1, 16, 16, 3f, 0xFF0E1522);
+                NanoVgEngine.nvgStrokeRoundedRect(g, tx - 1, ty - 1, 16, 16, 3f, 0.8f, 0xFF475569, 0xFF475569);
+                RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                g.blit(spriteTex, tx, ty, 14, 14, 0f, 0f, 16, 16, 16, 16);
+            }
+            NanoVgEngine.nvgFillRoundedGradient(g, x + w - 102, by + 4, 56, 8, 3f, c1 | 0xFF000000, c2 | 0xFF000000, true);
+            NanoVgEngine.nvgStrokeRoundedRect(g, x + w - 102, by + 4, 56, 8, 3f, 0.7f, 0xFF475569, 0xFF475569);
         }
-        NanoVgEngine.nvgFillRoundedGradient(g, x + w - 102, by + 4, 56, 8, 3f, c1 | 0xFF000000, c2 | 0xFF000000, true);
-        NanoVgEngine.nvgStrokeRoundedRect(g, x + w - 102, by + 4, 56, 8, 3f, 0.7f, 0xFF475569, 0xFF475569);
 
         g.enableScissor(x + 2, y + 22, x + w - 2, y + h - 14);
         // Перспективная 3D-сетка пола + перекрестие центра эмиттера
@@ -7916,9 +8062,18 @@ public final class StudioUniversalEditor {
             float[] b2p = project3d(0.9f, -0.45f, gp, cx, cy, sc);
             drawLine2d(g, b1p[0], b1p[1], b2p[0], b2p[1], 1.0f, gi == 0 ? 0x4464748B : 0x22475569);
         }
-        float[] p0 = project3d(0, 0, 0, cx, cy, sc);
-        g.fill((int) p0[0] - 6, (int) p0[1], (int) p0[0] + 7, (int) p0[1] + 1, 0x6694A3B8);
-        g.fill((int) p0[0], (int) p0[1] - 6, (int) p0[0] + 1, (int) p0[1] + 7, 0x6694A3B8);
+        if ("line".equals(shapeNorm)) {
+            float[] sPt = project3d(-0.85f, 0f, 0f, cx, cy, sc);
+            float[] ePt = project3d(0.95f, 0.25f, 0f, cx, cy, sc);
+            drawLine2d(g, sPt[0], sPt[1], ePt[0], ePt[1], 1.2f, 0x5538BDF8);
+            g.fill((int) sPt[0] - 4, (int) sPt[1], (int) sPt[0] + 5, (int) sPt[1] + 1, 0xAA38BDF8);
+            g.fill((int) ePt[0] - 4, (int) ePt[1], (int) ePt[0] + 5, (int) ePt[1] + 1, 0xAA22C55E);
+            g.fill((int) ePt[0], (int) ePt[1] - 4, (int) ePt[0] + 1, (int) ePt[1] + 5, 0xAA22C55E);
+        } else {
+            float[] p0 = project3d(0, 0, 0, cx, cy, sc);
+            g.fill((int) p0[0] - 6, (int) p0[1], (int) p0[0] + 7, (int) p0[1] + 1, 0x6694A3B8);
+            g.fill((int) p0[0], (int) p0[1] - 6, (int) p0[0] + 1, (int) p0[1] + 7, 0x6694A3B8);
+        }
         fxDots.sort((da, db) -> Float.compare(
                 project3d(db.x, db.y, db.z, cx, cy, sc)[2],
                 project3d(da.x, da.y, da.z, cx, cy, sc)[2]));
@@ -7941,7 +8096,15 @@ public final class StudioUniversalEditor {
                         RenderSystem.defaultBlendFunc();
                     }
                     RenderSystem.setShaderColor(r / 255f, gr / 255f, b / 255f, al / 255f);
-                    g.blit(spriteTex, Math.round(sp[0] - isz * 0.5f), Math.round(sp[1] - isz * 0.5f), isz, isz, 0f, 0f, 16, 16, 16, 16);
+                    if (Math.abs(d.rotDeg) > 0.5f) {
+                        g.pose().pushPose();
+                        g.pose().translate(sp[0], sp[1], 0f);
+                        g.pose().mulPose(com.mojang.math.Axis.ZP.rotationDegrees(d.rotDeg));
+                        g.blit(spriteTex, -isz / 2, -isz / 2, isz, isz, 0f, 0f, 16, 16, 16, 16);
+                        g.pose().popPose();
+                    } else {
+                        g.blit(spriteTex, Math.round(sp[0] - isz * 0.5f), Math.round(sp[1] - isz * 0.5f), isz, isz, 0f, 0f, 16, 16, 16, 16);
+                    }
                     RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
                     RenderSystem.defaultBlendFunc();
                 } else {
@@ -7952,13 +8115,17 @@ public final class StudioUniversalEditor {
         g.disableScissor();
         String sprNote;
         if (spriteTex != null) {
-            sprNote = " · PNG: " + shortTail(rawSprite, 16);
+            sprNote = " · PNG: " + shortTail(rawSprite, 14);
         } else if (!rawSprite.isEmpty()) {
             sprNote = tr(" · ⚠ PNG не найден", " · ⚠ PNG not found");
         } else {
             sprNote = "";
         }
-        g.drawString(font, trimWidth(font, "FX · spawn vfx \"" + fe.id + "\" · " + fxDots.size() + " pts" + sprNote, w - 12),
+        String modeTag = fe.props.getOrDefault("play_mode", "once");
+        String durTag = "once".equals(fxPreviewMode)
+                ? String.format(Locale.ROOT, " [%.1f/%.1fs]", Math.min(fxPreviewElapsed, previewDur), previewDur)
+                : "";
+        g.drawString(font, trimWidth(font, "FX · play vfx \"" + fe.id + "\" " + modeTag + durTag + " · " + fxDots.size() + " pts" + sprNote, w - 12),
                 x + 8, y + h - 12, !rawSprite.isEmpty() && spriteTex == null ? 0xFFF59E0B : MUTED, false);
     }
 

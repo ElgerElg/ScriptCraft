@@ -415,6 +415,29 @@ public final class ClientEvents {
             return;
         }
         if (event.isUseItem()) {
+            // Ctrl + ПКМ по динамическому блоку-хамелеону -> наложить/сбросить текстуру на конкретную наведённую грань
+            if (net.minecraft.client.gui.screens.Screen.hasControlDown()
+                    && mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult bhr
+                    && mc.hitResult.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+                net.minecraft.core.BlockPos bpos = bhr.getBlockPos();
+                net.minecraft.world.level.block.state.BlockState bst = mc.level.getBlockState(bpos);
+                if (bst.getBlock() instanceof com.scriptcraft.registry.ScriptBlock sb) {
+                    var def = sb.definition();
+                    if (def != null && def.dynamic() && def.dynamicFaces()
+                            && com.scriptcraft.registry.ScriptBlock.canPlayerUseDynamic(mc.player, def.dynamicClick())) {
+                        net.minecraft.world.item.ItemStack held = mc.player.getMainHandItem();
+                        boolean holdingBlock = held.getItem() instanceof net.minecraft.world.item.BlockItem;
+                        boolean shiftEmpty = mc.player.isShiftKeyDown() && held.isEmpty();
+                        if (holdingBlock || shiftEmpty) {
+                            ModNetwork.sendToServer(new com.scriptcraft.network.DynamicBlockClickPacket(
+                                    bpos, bhr.getDirection(), true, mc.player.isShiftKeyDown()));
+                            event.setCanceled(true);
+                            event.setSwingHand(true);
+                            return;
+                        }
+                    }
+                }
+            }
             if (ClientInput.watchesMenu(com.scriptcraft.script.InputSync.RIGHT_CLICK_TOKEN)) {
                 net.minecraft.world.phys.HitResult rHit = mc.hitResult;
                 boolean hitAir = rHit == null || rHit.getType() == net.minecraft.world.phys.HitResult.Type.MISS;

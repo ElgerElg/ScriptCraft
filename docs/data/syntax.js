@@ -25,6 +25,18 @@ window.SC_DOCS.syntax = {
       "struct-define-block": {
         ru: "Добавлено свойство block_light: true|false|0..15 (синонимы light_block, blocks_light, block_skylight, opaque_light) в define block и Редактор блоков Studio: позволяет полностью блокировать дневной/небесный и блочный свет даже у неполных 3D-моделей и блоков с уникальным хитбоксом БЕЗ X-ray просвечивания соседних блоков (также full: true теперь всегда блокирует дневной свет). Проведена глубокая оптимизация рендера и массового ломания кастомных блоков: статичные блоки больше не создают ScriptBlockEntity, не попадают в глобальный список BlockEntityRenderer, кэшируют геометрию/окклюзию/свет в O(1), имеют быстрый путь в DynamicBakedModel (ModelData.EMPTY) и обновляют многоблочные коллайдеры без каскадных обновлений соседей.",
         en: "Added block_light: true|false|0..15 (aliases light_block, blocks_light, block_skylight, opaque_light) to define block and Studio Block Editor: blocks daylight/skylight and blocklight even on non-full 3D models and custom hitboxes WITHOUT X-ray face culling on adjacent blocks (full: true also reliably blocks skylight). Delivered major custom-block rendering and mass-breaking optimizations: static custom blocks no longer allocate ScriptBlockEntity or register in the global BlockEntityRenderer list, cache occlusion/light/shape metadata in O(1), short-circuit DynamicBakedModel via ModelData.EMPTY, and remove multi-block colliders without cascading neighbor update storms."
+      },
+      "struct-define-particle": {
+        ru: "Полностью переработана система VFX-частиц (define particle, play/spawn/attach/stop vfx и FX Studio): добавлены режимы воспроизведения как у анимаций (once / loop / burst), длительность (duration / for <время>), смещение точки спавна (offset x y z), локальное пространство по взгляду (local_space), направленный полёт частиц к цели или живой сущности (to <X Y Z | лок | цель>), новые формы line и orbit, именованные инстансы (id \"<имя>\" + stop vfx \"<имя>\"), исправлены баги спавна кастомных VFX через spawn particle (включая переменные-локации {loc}, radius, градиент цветов и кавычки), исправлена потокобезопасность ParticlePacket и гравитация 1:1 с FX Studio, а в FX Studio добавлены кнопки 1× / ∞ / Залп и живой тест «▶ В мире» прямо перед глазами без /sc reload.",
+        en: "Overhauled the VFX particle system (define particle, play/spawn/attach/stop vfx, and FX Studio): added animation-style playback modes (once / loop / burst), duration (duration / for <time>), spawn offset (offset x y z), entity yaw local_space, directed particle flight toward coordinates or live moving entities (to <X Y Z | loc | target>), new line and orbit shapes, named instances (id \"<name>\" + stop vfx \"<name>\"), fixed custom VFX spawning via spawn particle (including {loc} variables, radius, color overrides, and quoted IDs), moved ParticlePacket handling onto the main client thread with 1:1 gravity matching FX Studio, and added 1× / ∞ / Burst preview modes plus a live \"▶ World\" test button inside FX Studio."
+      },
+      "struct-dynamic-blocks": {
+        ru: "Добавлена поддержка погранного текстурирования и защиты от перезаписи для всех динамических блоков-хамелеонов (кубов, полублоков, ступенек, вертикальных плит, панелей, клиньев и кастомных JSON-моделей): обычный ПКМ с блоком автоматически наносит текстуру на все незакрашенные грани, Ctrl + ПКМ — только на конкретную наведённую грань; по умолчанию включена защита от переодевания (dynamic_replace: false), не позволяющая перезаписать уже нанесённую текстуру блока или грани (свойство dynamic_faces: true/false и dynamic_replace: true/false в define block и Studio), добавлены Shift + Ctrl + ПКМ пустой рукой для сброса одной грани, сохранение граней в Pick Block (СКМ), смешанный рендер solid/cutout/translucent по граням и скриптовый синтаксис set/reset camouflage|texture ... face <north|south|east|west|up|down>.",
+        en: "Added per-face texturing and overwrite protection across all dynamic chameleon blocks (cubes, slabs, stairs, vertical slabs, panes, slopes, and custom JSON models): plain RMB with a block auto-textures untextured faces while Ctrl + RMB textures only the clicked face; overwrite protection is enabled by default (dynamic_replace: false) so already-textured blocks or faces cannot be overwritten accidentally (configurable via dynamic_faces and dynamic_replace in define block and Studio); added Shift + Ctrl + RMB with an empty hand to clear a single face, per-face Pick Block NBT cloning, mixed per-face solid/cutout/translucent chunk rendering, and per-face script commands set/reset camouflage|texture ... face <north|south|east|west|up|down>."
+      },
+      "hud-dynamic": {
+        ru: "Устранены мерцание и подлагивания HUD при ломании блоков: обновление существующей группы через create hud теперь выполняется дифф-патчем на месте без RemoveGroup (ноль мигания и сброса анимаций), в ClientHud кэшируются адаптивный масштаб и флаги слоёв, отключены лишние per-element flush и очистка буфера глубины для чистых 2D-элементов, в ClientLookTracker убрано 280-мс мигание инфокарточки при смене сломанных блоков, а ClientColoredLights больше не сканирует чанки и предметы в мире, когда нет блоков/предметов с light_color.",
+        en: "Eliminated HUD flickering and frame stutter while breaking blocks: updating an existing group via create hud now diffs in place instead of emitting RemoveGroup (zero blink or animation resets), ClientHud caches responsive scale and layer flags while eliminating per-element GPU flushes and unnecessary depth-buffer clears for pure 2D elements, ClientLookTracker keeps Look-HUD cards visible smoothly when transitioning between broken blocks, and ClientColoredLights skips chunk and item-entity scans completely when no colored light blocks, items, or script lights are active."
       }
     },
     "1.5.5": {
@@ -4920,8 +4932,8 @@ command /fill_list:
       "spawn particle ring|circle <id|#HEX> [at <target|location|x y z>] radius <R> [points <N>] [color <#HEX>] [to_color <#HEX>] [scale <S>] [for <listeners>]"
     ],
     desc: {
-      ru: "Единый синтаксис спавна обычных, цветных, двухцветных градиентных и кольцевых частиц! По умолчанию `count 12`, `speed 0.05`. Популярные id: `flame`, `heart`, `crit`, `enchanted_hit`, `smoke`, `large_smoke`, `portal`, `enchant`, `soul_fire_flame`, `explosion`, `cloud`, `happy_villager`, `angry_villager`, `end_rod`, `snowflake`, `cherry_leaves`, `totem_of_undying`, `note`, `dust`, `sonic_boom`. Любой цвет (`#RRGGBB`, `#RGB`, `0xHEX`, `rgb(r,g,b)`, имя `red`/`cyan` или переменная `{c}`) через `color` (или сразу вместо `<id>`) автоматически создаёт цветные частицы, а `to_color` добавляет плавный переход цвета. Для собственных VFX-эмиттеров с PNG-спрайтами и формами используйте `define particle` + `spawn vfx`.",
-      en: "Unified syntax for spawning standard, hex-colored, two-color gradient, and ring particles! Defaults: `count 12`, `speed 0.05`. Popular ids: `flame`, `heart`, `crit`, `enchanted_hit`, `smoke`, `large_smoke`, `portal`, `enchant`, `soul_fire_flame`, `explosion`, `cloud`, `happy_villager`, `angry_villager`, `end_rod`, `snowflake`, `cherry_leaves`, `totem_of_undying`, `note`, `dust`, `sonic_boom`. Passing any color (`#RRGGBB`, `#RGB`, `0xHEX`, `rgb(r,g,b)`, named `red`/`cyan`, or a `{c}` variable) via `color` (or directly as `<id>`) automatically spawns colored dust particles, and `to_color` enables smooth two-color transitions. For custom PNG-sprite VFX emitters use `define particle` + `spawn vfx`."
+      ru: "Единый синтаксис спавна обычных, цветных, двухцветных градиентных и кольцевых частиц! По умолчанию `count 12`, `speed 0.05`. Популярные id: `flame`, `heart`, `crit`, `enchanted_hit`, `smoke`, `large_smoke`, `portal`, `enchant`, `soul_fire_flame`, `explosion`, `cloud`, `happy_villager`, `angry_villager`, `end_rod`, `snowflake`, `cherry_leaves`, `totem_of_undying`, `note`, `dust`, `sonic_boom`. Любой цвет (`#RRGGBB`, `#RGB`, `0xHEX`, `rgb(r,g,b)`, имя `red`/`cyan` или переменная `{c}`) через `color` (или сразу вместо `<id>`) автоматически создаёт цветные частицы, а `to_color` добавляет плавный переход цвета. Если в `<id>` указан кастомный эффект из `define particle`, он также автоматически воспроизводится со всеми параметрами (`at {loc}`, `count`, `radius`, `color`, `to_color`, `scale`, `speed`); для полного управления режимами (`once`/`loop`), целью полёта `to` и `stop vfx` используйте `play vfx` / `spawn vfx`.",
+      en: "Unified syntax for spawning standard, hex-colored, two-color gradient, and ring particles! Defaults: `count 12`, `speed 0.05`. Popular ids: `flame`, `heart`, `crit`, `enchanted_hit`, `smoke`, `large_smoke`, `portal`, `enchant`, `soul_fire_flame`, `explosion`, `cloud`, `happy_villager`, `angry_villager`, `end_rod`, `snowflake`, `cherry_leaves`, `totem_of_undying`, `note`, `dust`, `sonic_boom`. Passing any color (`#RRGGBB`, `#RGB`, `0xHEX`, `rgb(r,g,b)`, named `red`/`cyan`, or a `{c}` variable) via `color` (or directly as `<id>`) automatically spawns colored dust particles, and `to_color` enables smooth two-color transitions. Passing a custom `define particle` ID also automatically plays that VFX with all overrides (`at {loc}`, `count`, `radius`, `color`, `to_color`, `scale`, `speed`); for full animation-style modes (`once`/`loop`), `to` destination flight, and `stop vfx`, use `play vfx` / `spawn vfx`."
     },
     example: {
       ru: `# 1. Обычные ванильные частицы
@@ -6664,17 +6676,17 @@ define block wall_sensor:
       en: "Dynamic Chameleon / Mimic Blocks (dynamic: true)"
     },
     syntax: [
-      "define block <id>:\n\tdynamic: true\n\tdynamic_click: creative | op | all | none\n\tbase_texture: \"minecraft:block/glass\"\n\tforms: slab, stairs, vertical_slab, pane, slope"
+      "define block <id>:\n\tdynamic: true\n\tdynamic_click: creative | op | all | none\n\tdynamic_faces: true | false\n\tdynamic_replace: false | true\n\tbase_texture: \"minecraft:block/glass\"\n\tforms: slab, stairs, vertical_slab, pane, slope"
     ],
     desc: {
-      ru: "Универсальные строительные блоки-хамелеоны (`dynamic: true`, синонимы `mimic:`, `chameleon:`), которые на лету натягивают 6-стороннюю текстуру **любого ванильного, модового или кастомного блока** прямо на свою 3D-форму (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope` или любой составной `hitbox:`) с сохранением Ambient Occlusion и правильной отсечки граней!\n• **Интерактивное управление в мире**:\n  — **ПКМ с любым блоком в руке** — маскирует блок под текстуру блока в руке (со звуком его установки).\n  — **Shift + ПКМ по замаскированному блоку** — циклически переключает грань текстуры (`авто 6 сторон` → `низ` → `верх` → `север` → `юг` → `запад` → `восток`), позволяя, например, натянуть только верхнюю текстуру бревна или кварца на все стороны ступеньки!\n  — **Shift + ПКМ пустой рукой** — сбрасывает камуфляж к исходному виду.\n  — **Средняя кнопка мыши (Pick Block)** в Креативе копирует предмет уже с сохранённым в `BlockEntityTag` камуфляжем — можно мгновенно застраивать целые залы готовыми текстурированными ступеньками и клиньями!\n• **`dynamic_click:`** — кто может менять текстуру руками: `creative` (по умолчанию — Креатив или OP), `op` (только операторы), `all` (все игроки в Выживании), `none` (только через `.sc`-скрипты!).",
-      en: "Universal builder chameleon blocks (`dynamic: true`, aliases `mimic:`, `chameleon:`) that dynamically bake the 6-face sprites of **any vanilla, modded, or ScriptCraft block** directly onto their 3D shape (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`, or any custom multi-box `hitbox:`) with full Ambient Occlusion and face culling!\n• **In-World Builder Controls**:\n  — **Right-click holding any block** — disguises the dynamic block with that block's textures.\n  — **Shift + Right-click on a disguised block** — cycles the texture face (`auto 6-sided` → `down` → `up` → `north` → `south` → `west` → `east`), letting builders wrap e.g. a log top or pillar face across all sides of stairs or wedges!\n  — **Shift + Right-click with an empty hand** — resets the camouflage.\n  — **Pick Block (Middle-click)** in Creative copies the item with `BlockEntityTag` camouflage preserved for rapid building!\n• **`dynamic_click:`** — controls who can change textures by clicking: `creative` (default — Creative or OP), `op` (operators only), `all` (all survival players), or `none` (script-only control!)."
+      ru: "Универсальные строительные блоки-хамелеоны (`dynamic: true`, синонимы `mimic:`, `chameleon:`), которые на лету натягивают текстуры **любого ванильного, модового или кастомного блока** прямо на свою 3D-форму (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`, любой составной `hitbox:` или кастомную JSON-модель `model:`) с сохранением Ambient Occlusion, правильных слоёв рендера (`solid`/`cutout`/`translucent` по граням!) и отсечки граней!\n• **Интерактивное управление в мире (обновлено в v1.5.6)**:\n  — **Обычный ПКМ с любым блоком в руке** — автоматически натягивает текстуру выбранного блока на все незакрашенные грани блока/модели (со звуком его установки).\n  — **Ctrl + ПКМ с любым блоком в руке** — натягивает текстуру **только на конкретную наведённую грань** блока или 3D-модели (если `dynamic_faces: true`, включено по умолчанию!).\n  — **Защита от переодевания (`dynamic_replace: false` по умолчанию)** — если на всём блоке или на наведённой грани уже есть текстура, клик другим блоком **не перезаписывает её** (при обычном ПКМ по полностью закрашенному блоку можно спокойно ставить рядом новые блоки!). Укажите `dynamic_replace: true`, если нужно разрешить свободную перекраску.\n  — **Shift + ПКМ пустой рукой** — полный сброс всех текстур блока; **Shift + Ctrl + ПКМ пустой рукой** — сброс только одной наведённой грани.\n  — **Shift + ПКМ с предметом** (только при `dynamic_replace: true`) — циклическое переключение грани-донора (`авто` → `низ` → `верх` → `север` → `юг` → `запад` → `восток`).\n  — **Средняя кнопка мыши (Pick Block)** в Креативе копирует предмет вместе со всеми нанесёнными гранями (`ScFace0..5`) в `BlockEntityTag`!\n• **`dynamic_click:`** — кто может менять текстуру руками: `creative` (по умолчанию — Креатив или OP), `op` (только операторы), `all` (все игроки в Выживании), `none` (только через `.sc`-скрипты!).",
+      en: "Universal builder chameleon blocks (`dynamic: true`, aliases `mimic:`, `chameleon:`) that dynamically bake textures of **any vanilla, modded, or ScriptCraft block** directly onto their 3D shape (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`, any custom multi-box `hitbox:`, or custom JSON `model:`) with full Ambient Occlusion, mixed per-face render layers (`solid`/`cutout`/`translucent`), and face culling!\n• **In-World Builder Controls (upgraded in v1.5.6)**:\n  — **Plain Right-click holding any block** — automatically applies the held block's textures to all untextured faces of the block or 3D model.\n  — **Ctrl + Right-click holding any block** — applies the held block's texture **only to the specific clicked face** (when `dynamic_faces: true`, enabled by default!).\n  — **Overwrite Lock (`dynamic_replace: false` by default)** — once a block or specific face already has a texture, clicking with another block **will not overwrite it** (plain RMB against a fully textured block lets you build adjacent blocks normally!). Set `dynamic_replace: true` to allow unrestricted retexturing.\n  — **Shift + Right-click with an empty hand** — resets all textures on the block; **Shift + Ctrl + Right-click with an empty hand** — resets only the clicked face.\n  — **Shift + Right-click with an item** (only when `dynamic_replace: true`) — cycles the donor texture face (`auto` → `down` → `up` → `north` → `south` → `west` → `east`).\n  — **Pick Block (Middle-click)** in Creative preserves both whole-block and per-face (`ScFace0..5`) textures in `BlockEntityTag`!\n• **`dynamic_click:`** — controls who can paint textures by clicking: `creative` (default — Creative or OP), `op` (operators only), `all` (all survival players), or `none` (script-only control!)."
     },
     example: {
       ru: `namespace architect
 
 # Полный набор строительных блоков-хамелеонов из 2 define:
-# куб, полублок, ступеньки, вертикальная плита, наклонный клин, стекло и стеклянная панель!
+# ПКМ — авто-текстура на незакрашенные грани | Ctrl+ПКМ — на конкретную грань | перезапись запрещена
 define block frame_block:
 	name: "&eКаркасный блок-хамелеон"
 	hardness: 1.5
@@ -6685,6 +6697,8 @@ define block frame_block:
 	base_texture: "minecraft:block/glass"
 	dynamic: true
 	dynamic_click: creative
+	dynamic_faces: true
+	dynamic_replace: false
 	forms: slab=frame_slab, stairs=frame_stairs, vertical_slab=frame_vslab, slope=frame_slope
 
 define block frame_glass:
@@ -6695,6 +6709,8 @@ define block frame_glass:
 	full: false
 	base_texture: "minecraft:block/glass"
 	dynamic: true
+	dynamic_faces: true
+	dynamic_replace: false
 	forms: pane=frame_glass_pane
 
 # Узкий угловой карниз-хамелеон с кастомным L-образным хитбоксом
@@ -6706,11 +6722,13 @@ define block frame_trim_corner:
 	full: false
 	base_texture: "minecraft:block/glass"
 	dynamic: true
+	dynamic_faces: true
+	dynamic_replace: false
 	hitbox: "0 0 12 16 16 16; 0 0 0 4 16 12"`,
       en: `namespace architect
 
 # Complete set of builder chameleon shapes from just 2 defines:
-# cube, slab, stairs, vertical slab, slope ramp, glass, and connected glass pane!
+# RMB auto-textures untextured faces | Ctrl+RMB paints a single face | overwrite locked by default
 define block frame_block:
 	name: "&eChameleon Frame Block"
 	hardness: 1.5
@@ -6721,6 +6739,8 @@ define block frame_block:
 	base_texture: "minecraft:block/glass"
 	dynamic: true
 	dynamic_click: creative
+	dynamic_faces: true
+	dynamic_replace: false
 	forms: slab=frame_slab, stairs=frame_stairs, vertical_slab=frame_vslab, slope=frame_slope
 
 define block frame_glass:
@@ -6731,9 +6751,11 @@ define block frame_glass:
 	full: false
 	base_texture: "minecraft:block/glass"
 	dynamic: true
+	dynamic_faces: true
+	dynamic_replace: false
 	forms: pane=frame_glass_pane
 
-# Custom L-shaped trim corner that also dynamically adopts any block's texture!
+# Custom L-shaped trim corner with per-face texturing and overwrite lock
 define block frame_trim_corner:
 	name: "&eChameleon Corner Trim"
 	sound: stone
@@ -6742,6 +6764,8 @@ define block frame_trim_corner:
 	full: false
 	base_texture: "minecraft:block/glass"
 	dynamic: true
+	dynamic_faces: true
+	dynamic_replace: false
 	hitbox: "0 0 12 16 16 16; 0 0 0 4 16 12"`
     },
     since: "1.2.0", related: ["eff-block-camouflage-redstone", "expr-block-camouflage-redstone", "struct-block-forms-shapes"]
@@ -6753,18 +6777,18 @@ define block frame_trim_corner:
       en: "Global Block Camouflage & Redstone Signal Control"
     },
     syntax: [
-      "set camouflage|mimic|disguise of targeted block to <block> [face <0..5>]",
-      "set camouflage|mimic|disguise of block at <X Y Z | location> to <block> [face <0..5>]",
+      "set camouflage|mimic|disguise|texture of targeted block [face <north|south|east|west|up|down|0..5>] to <block> [face <0..5>]",
+      "set camouflage|mimic|disguise|texture of block at <X Y Z | location> [face <dir>] to <block> [face <0..5>]",
       "disguise <targeted block | block at X Y Z | block at location> as <block> [face <0..5>]",
-      "reset|clear camouflage|mimic|disguise of <targeted block | block at X Y Z | block at location>",
+      "reset|clear camouflage|mimic|disguise|texture of <targeted block | block at X Y Z | block at location> [face <dir>]",
       "set redstone [power|signal] of <targeted block | block at X Y Z | block at location> to <0..15>",
       "reset|clear redstone [power|signal] of <targeted block | block at X Y Z | block at location>",
       "set collision of <targeted block | block at X Y Z | block at location> to <true|false>",
       "reset|clear collision of <targeted block | block at X Y Z | block at location>"
     ],
     desc: {
-      ru: "Позволяет глобально управлять динамическими блоками-хамелеонами, коллизией и редстоун-сигналом любых блоков ScriptCraft прямо из `.sc`-скриптов — для секретных проходов, голографических полов, реактивной брони бункеров, кейпадов, открываемых 3D-дверей и кодовых замков:\n• **`set camouflage ... to <блок> [face 0..5]`** — мгновенно маскирует динамический блок (и обновляет чанк у всех игроков поблизости без перестановки блока и с сохранением его формы ступенек/плиты!). Необязательный параметр `face 0..5` берёт конкретную грань блока-донора (`0` низ, `1` верх, `2` север, `3` юг, `4` запад, `5` восток).\n• **`reset camouflage ...`** — снимает маскировку, возвращая базовую текстуру блока.\n• **`set redstone power ... to <0..15>`** — включает или меняет силу редстоун-сигнала у конкретного блока на координатах (активируя соседние двери, поршни, лампы и редстоун-пыль), а `reset redstone power` возвращает значение `redstone_power:` из `define block`.\n• **`set collision ... to <true|false>`** — включает или отключает твёрдую коллизию блока на лету (удобно для Geo-дверей и ворот с `hitbox: auto`: при открытии анимации отключаем коллизию, при закрытии включаем), а `reset collision` возвращает настройку из `define block`.",
-      en: "Programmatically control dynamic chameleon blocks, collision solidity, and per-position redstone output from `.sc` scripts — ideal for secret passages, holographic floors, lockdown bunkers, keypads, animated 3D doors, and puzzle rooms:\n• **`set camouflage ... to <block> [face 0..5]`** — disguises a dynamic block on the fly (updating chunk meshes for all nearby players while keeping its exact slab/stairs/slope state). Optional `face 0..5` selects a single donor face (`0` down, `1` up, `2` north, `3` south, `4` west, `5` east).\n• **`reset camouflage ...`** — clears the disguise back to `base_texture`.\n• **`set redstone power ... to <0..15>`** — sets dynamic redstone signal output at that block position and notifies adjacent doors, lamps, pistons, and dust immediately; `reset redstone power` restores the `define block` default.\n• **`set collision ... to <true|false>`** — toggles solid block collision at runtime (ideal for animated Geo doors with `hitbox: auto`), while `reset collision` restores the `define block` default."
+      ru: "Позволяет глобально управлять динамическими блоками-хамелеонами (целиком и по отдельным граням!), коллизией и редстоун-сигналом любых блоков ScriptCraft прямо из `.sc`-скриптов — для секретных проходов, голографических полов, реактивной брони бункеров, кейпадов, открываемых 3D-дверей и кодовых замков:\n• **`set camouflage|texture ... to <блок>`** — мгновенно маскирует весь динамический блок (и обновляет чанк у всех игроков поблизости без перестановки блока и с сохранением его формы ступенек/плиты/модели!).\n• **`set camouflage|texture ... face <north|south|east|west|up|down|0..5> to <блок>`** (**v1.5.6**) — накладывает текстуру блока-донора **только на указанную грань** хамелеона, не затрагивая остальные 5 сторон!\n• **`reset camouflage|texture ... [face <dir>]`** — снимает маскировку целиком или только с указанной грани.\n• **`set redstone power ... to <0..15>`** — включает или меняет силу редстоун-сигнала у конкретного блока на координатах (активируя соседние двери, поршни, лампы и редстоун-пыль), а `reset redstone power` возвращает значение `redstone_power:` из `define block`.\n• **`set collision ... to <true|false>`** — включает или отключает твёрдую коллизию блока на лету (удобно для Geo-дверей и ворот с `hitbox: auto`: при открытии анимации отключаем коллизию, при закрытии включаем), а `reset collision` возвращает настройку из `define block`.",
+      en: "Programmatically control dynamic chameleon blocks (whole-block or individual faces!), collision solidity, and per-position redstone output from `.sc` scripts — ideal for secret passages, holographic floors, lockdown bunkers, keypads, animated 3D doors, and puzzle rooms:\n• **`set camouflage|texture ... to <block>`** — disguises the entire dynamic block on the fly (updating chunk meshes for all nearby players while keeping its exact slab/stairs/slope/custom model state).\n• **`set camouflage|texture ... face <north|south|east|west|up|down|0..5> to <block>`** (**v1.5.6**) — applies the donor block's texture **only to the specified face** of the chameleon block without altering the other 5 faces!\n• **`reset camouflage|texture ... [face <dir>]`** — clears the whole disguise or only the specified face back to `base_texture`.\n• **`set redstone power ... to <0..15>`** — sets dynamic redstone signal output at that block position and notifies adjacent doors, lamps, pistons, and dust immediately; `reset redstone power` restores the `define block` default.\n• **`set collision ... to <true|false>`** — toggles solid block collision at runtime (ideal for animated Geo doors with `hitbox: auto`), while `reset collision` restores the `define block` default."
     },
     example: {
       ru: `# Пример 1: Электронный кейпад — подаёт сигнал редстоуна 15 на 3 секунды по ключ-карте!
@@ -9759,57 +9783,83 @@ command /upgrade_armor:
     id: "struct-define-particle", category: "structures",
     name: { ru: "Кастомные частицы и FX Studio (define particle)", en: "Custom Particles & FX Studio (define particle)" },
     syntax: [
-      "define particle <id>:",
-      "spawn|play vfx \"<id>\" [at <target|loc|x y z>] [count <N>] [radius <R>] [color <#HEX>] [color_end <#HEX>] [scale <S>]",
-      "attach vfx \"<id>\" to <target|x y z> [bone \"<name>\"]",
-      "stop|detach vfx \"<id>\" on|from <target|x y z>",
+      "define particle <id>:\n\tshape: point|sphere|ring|helix|beam|line|orbit|cone|box|burst\n\tplay_mode: once | loop | burst\n\tduration: <sec>\n\toffset: <dx dy dz>\n\tlocal_space: true | false",
+      "play|spawn vfx \"<id>\" [at <target|loc|x y z>] [to <target|loc|x y z>] [once|loop|burst] [for <time>] [id \"<instance>\"] [offset <dx dy dz>] [bone \"<name>\"] [count <N>] [rate <R>] [speed <M>] [radius <R>] [color <#HEX>] [color_end <#HEX>] [scale <S>]",
+      "attach vfx \"<id>\" to <target|x y z> [bone \"<name>\"] [once|loop] [for <time>] [to <dest>] [offset <dx dy dz>] [id \"<instance>\"]",
+      "stop|detach vfx \"<id_or_instance>\" [on|from <target|x y z>]",
       "stop|detach [all] vfx on|from <target>   |   clear vfx [of <target>]"
     ],
     desc: {
-      ru: "Система кастомных VFX-частиц и непрерывных эмиттеров (**v1.4.4**, улучшено в **v1.4.6**) с живым 3D-превьювером **FX Studio** (`❖ Редактор` → `FX`). Поддерживает сортировку частиц по глубине, реальные координаты костей сущности при `attach vfx`, разнофазное вращение спрайтов, снятие одного (`stop vfx \"<id>\" on player` / `detach vfx \"<id>\" from player`, независимо от `namespace`!) или всех эмиттеров с конкретного игрока (`stop vfx on player` / `clear vfx of player`), а в **v1.4.6** добавлены **Tab-автодополнение текстур (`sprite`) и костей (`bone`)** в Studio, надёжная загрузка локальных PNG из `resources/`, кэша и ваниллы, миниатюра спрайта в тулбаре и корректный рендер спрайтов с учётом `glow`.",
-      en: "Custom VFX particle & emitter system (**v1.4.4**, upgraded in **v1.4.6**) paired with the live 3D **FX Studio** (`❖ Editor` → `FX`) using dedicated **`spawn vfx` / `attach vfx` / `stop vfx` / `clear vfx`** syntax. Includes back-to-front depth sorting, bone-accurate world positions on `attach vfx`, randomized per-particle spin seeds, reliable namespace-agnostic removal (`stop vfx \"<id>\" on player` / `detach vfx \"<id>\" from player` or `stop vfx on player` / `clear vfx of player` to remove all emitters from a target), and in **v1.4.6** adds **Tab resource autocomplete for `sprite` and `bone`**, reliable PNG loading from `resources/`, cache, and vanilla packs, a toolbar sprite thumbnail, and glow-aware PNG sprite preview inside Studio."
+      ru: "Система кастомных VFX-частиц и анимированных эмиттеров (**v1.4.4**, капитально переработана в **v1.5.6**) с живым 3D-превьювером **FX Studio** (`❖ Редактор` → `FX`).\n• **Режимы воспроизведения как у анимаций (`play_mode`)**:\n  — **`once`** — проигрывает эмиттер `duration` секунд (или `for <время>`) и автоматически завершается;\n  — **`loop`** — бесконечный цикл до `stop vfx \"<id>\"` (или `for <время>`);\n  — **`burst`** — мгновенный разовый залп из `count` частиц.\n• **Куда летят частицы (`to <X Y Z | лок | цель>`)**: направляет поток частиц из точки старта прямо в указанную координату, локацию `{dest}` или на движущуюся живую сущность/игрока (идеально для лучей, плазмы, передачи энергии и магических потоков — особенно с формой `shape: line`).\n• **Новые формы и параметры**: формы `line` (направленный поток A → B) и `orbit` (орбитальное вращение вокруг центра), смещение точки спавна `offset: dx dy dz`, вращение `offset` и `velocity` по взгляду сущности `local_space: true`, именованные инстансы `id \"<имя>\"` с точечной остановкой `stop vfx \"<имя>\"`.\n• **Физика 1-в-1 и живой тест в FX Studio**: гравитация и вращение спрайтов в мире совпадают 1:1 с FX Studio, а в тулбаре редактора появились режимы превью `1×` / `∞` / `Залп` и кнопка **`▶ В мире`** для мгновенного живого теста прямо перед глазами игрока без `/sc reload`!",
+      en: "Custom VFX particle & animated emitter system (**v1.4.4**, overhauled in **v1.5.6**) paired with the live 3D **FX Studio** (`❖ Editor` → `FX`).\n• **Animation-Style Playback Modes (`play_mode`)**:\n  — **`once`** — plays the emitter for `duration` seconds (or `for <time>`) and stops automatically;\n  — **`loop`** — loops continuously until `stop vfx \"<id>\"` (or an optional `for <time>`);\n  — **`burst`** — fires an instant single burst of `count` particles.\n• **Directed Flight (`to <X Y Z | loc | target>`)**: streams particles directly from the origin to coordinates, a `{dest}` location variable, or a live moving entity/player (ideal for lasers, beams, energy transfer, and spell streams — especially with `shape: line`).\n• **New Shapes & Controls**: `line` (A → B stream) and `orbit` (orbital swirl), spawn point `offset: dx dy dz`, entity-yaw `local_space: true`, named instances `id \"<name>\"` with targeted `stop vfx \"<name>\"`.\n• **1:1 World Physics & Live FX Studio Test**: in-world gravity and sprite spin match FX Studio 1:1, and the FX Studio toolbar adds `1×` / `∞` / `Burst` preview modes plus a **`▶ World`** button to test the live effect right in front of your eyes without `/sc reload`!"
     },
     example: {
-      ru: `define particle plasma_ring:
-	shape: ring
-	count: 24
-	rate: 18
-	lifetime: 1.4
-	radius: 0.9
+      ru: `define particle energy_stream:
+	shape: line
+	play_mode: once
+	duration: 2.0
+	count: 14
+	rate: 30
+	lifetime: 0.65
+	radius: 0.2
 	color_start: "#38BDF8"
 	color_end: "#A78BFA"
-	size_start: 0.25
-	size_end: 0.04
-	velocity: 0 0.35 0
+	size_start: 0.24
+	size_end: 0.05
 	glow: true
 
-command /fx:
-	trigger:
-		spawn vfx "plasma_ring" at player
-		spawn vfx "plasma_ring" at player count 36 color #FF44AA color_end #F59E0B scale 1.4
-		attach vfx "plasma_ring" to player bone "head"
-		wait 5 seconds
-		stop vfx "plasma_ring" on player`,
-      en: `define particle plasma_ring:
-	shape: ring
-	count: 24
-	rate: 18
+define particle portal_orbit:
+	shape: orbit
+	play_mode: loop
+	rate: 22
 	lifetime: 1.4
-	radius: 0.9
+	radius: 1.1
+	color_start: "#22C55E"
+	color_end: "#38BDF8"
+	size_start: 0.22
+	size_end: 0.04
+	glow: true
+
+command /cast_beam:
+	# 1. Проиграть один раз (once) в сторону цели в прицеле (или координат)
+	play vfx "energy_stream" at player bone "right_arm" to targeted entity once for 2 seconds speed 1.4
+	# 2. Запустить зацикленный орбитальный эффект с именем и выключить его через 5 сек
+	play vfx "portal_orbit" at player loop id "portal_1" offset 0 0.8 0
+	wait 5 seconds
+	stop vfx "portal_1"`,
+      en: `define particle energy_stream:
+	shape: line
+	play_mode: once
+	duration: 2.0
+	count: 14
+	rate: 30
+	lifetime: 0.65
+	radius: 0.2
 	color_start: "#38BDF8"
 	color_end: "#A78BFA"
-	size_start: 0.25
-	size_end: 0.04
-	velocity: 0 0.35 0
+	size_start: 0.24
+	size_end: 0.05
 	glow: true
 
-command /fx:
-	trigger:
-		spawn vfx "plasma_ring" at player
-		spawn vfx "plasma_ring" at player count 36 color #FF44AA color_end #F59E0B scale 1.4
-		attach vfx "plasma_ring" to player bone "head"
-		wait 5 seconds
-		stop vfx "plasma_ring" on player`
+define particle portal_orbit:
+	shape: orbit
+	play_mode: loop
+	rate: 22
+	lifetime: 1.4
+	radius: 1.1
+	color_start: "#22C55E"
+	color_end: "#38BDF8"
+	size_start: 0.22
+	size_end: 0.04
+	glow: true
+
+command /cast_beam:
+	# 1. Play once from the player's right arm toward the aimed entity
+	play vfx "energy_stream" at player bone "right_arm" to targeted entity once for 2 seconds speed 1.4
+	# 2. Start a named looped orbital emitter and stop it after 5 seconds
+	play vfx "portal_orbit" at player loop id "portal_1" offset 0 0.8 0
+	wait 5 seconds
+	stop vfx "portal_1"`
     },
     since: "1.4.4", related: ["studio-universal-editor", "eff-particle"]
   },

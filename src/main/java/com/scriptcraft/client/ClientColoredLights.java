@@ -227,17 +227,34 @@ public final class ClientColoredLights {
             return;
         }
         tickCounter++;
+        com.scriptcraft.registry.Bindings.Snapshot snap = com.scriptcraft.registry.Bindings.current();
+        boolean anyColoredBlockDefs = snap.hasColoredLightBlocks();
+        boolean anyColoredItemDefs = snap.hasColoredLightItems();
+        if (!anyColoredBlockDefs && !anyColoredItemDefs && SCRIPT_LIGHTS.isEmpty()) {
+            if (hasActiveLights || !CACHED_BLOCK_LIGHTS.isEmpty() || !CACHED_QUADS.isEmpty()) {
+                CACHED_BLOCK_LIGHTS.clear();
+                CACHED_QUADS.clear();
+                ACTIVE_AIR_FIELD = new Long2ObjectOpenHashMap<>(0);
+                hasActiveLights = false;
+            }
+            return;
+        }
         ClientLevel level = mc.level;
         Vec3 playerPos = mc.player.position();
 
-        boolean movedFar = Double.isNaN(lastScanX)
-                || playerPos.distanceToSqr(lastScanX, lastScanY, lastScanZ) > 6.25;
-        if (movedFar || (tickCounter - lastBlockScanTick) >= 10) {
-            scanNearbyBlockLights(level, mc.player.blockPosition());
-            lastBlockScanTick = tickCounter;
-            lastScanX = playerPos.x;
-            lastScanY = playerPos.y;
-            lastScanZ = playerPos.z;
+        if (anyColoredBlockDefs) {
+            boolean movedFar = Double.isNaN(lastScanX)
+                    || playerPos.distanceToSqr(lastScanX, lastScanY, lastScanZ) > 6.25;
+            if (movedFar || (tickCounter - lastBlockScanTick) >= 10) {
+                scanNearbyBlockLights(level, mc.player.blockPosition());
+                lastBlockScanTick = tickCounter;
+                lastScanX = playerPos.x;
+                lastScanY = playerPos.y;
+                lastScanZ = playerPos.z;
+                dirty = true;
+            }
+        } else if (!CACHED_BLOCK_LIGHTS.isEmpty()) {
+            CACHED_BLOCK_LIGHTS.clear();
             dirty = true;
         }
 

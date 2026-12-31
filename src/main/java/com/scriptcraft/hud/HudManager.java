@@ -366,28 +366,49 @@ public final class HudManager {
             }
         }
         List<HudOp> ops = new ArrayList<>();
-        if (!old.isEmpty()) {
-            hud.entries.values().removeIf(e -> e.group().equalsIgnoreCase(group));
-            ops.add(new HudOp.RemoveGroup(targetGroup));
+        Map<String, HudEntry> oldByLower = new LinkedHashMap<>();
+        for (HudEntry e : old) {
+            oldByLower.put(e.id().toLowerCase(java.util.Locale.ROOT), e);
         }
+        java.util.Set<String> newLowerIds = new java.util.HashSet<>(shiftedEntries.size() * 2);
         for (HudEntry e : shiftedEntries) {
+            newLowerIds.add(e.id().toLowerCase(java.util.Locale.ROOT));
+        }
+        // Дифф-обновление на месте: не шлём RemoveGroup для уже существующей группы, чтобы HUD не мигал
+        // и не перезапускал enter/exit анимации при обновлении из событий (например on block break).
+        for (HudEntry e : old) {
+            if (!newLowerIds.contains(e.id().toLowerCase(java.util.Locale.ROOT))) {
+                hud.entries.remove(e.id());
+                ops.add(new HudOp.Remove(e.id()));
+            }
+        }
+        List<HudEntry> changedEntries = new ArrayList<>(shiftedEntries.size());
+        for (HudEntry e : shiftedEntries) {
+            String low = e.id().toLowerCase(java.util.Locale.ROOT);
+            HudEntry prevSame = oldByLower.get(low);
+            if (prevSame != null && prevSame.id().equals(e.id()) && prevSame.equals(e)) {
+                continue;
+            }
             String dupKey = resolveEntryKey(hud, e.id());
-            if (dupKey != null) {
+            if (dupKey != null && !dupKey.equals(e.id())) {
                 hud.entries.remove(dupKey);
-                if (!dupKey.equals(e.id())) {
-                    dropElement(hud, player.getUUID(), dupKey);
-                    ops.add(new HudOp.Remove(dupKey));
-                }
+                dropElement(hud, player.getUUID(), dupKey);
+                ops.add(new HudOp.Remove(dupKey));
             }
             hud.entries.put(e.id(), e);
+            changedEntries.add(e);
         }
-        if (anim != null && !anim.isEmpty()) {
+        if (anim != null && !anim.isEmpty() && old.isEmpty()) {
             ops.add(new HudOp.GroupAnim(group, anim));
         }
-        ops.add(new HudOp.Put(List.copyOf(shiftedEntries)));
+        if (!changedEntries.isEmpty()) {
+            ops.add(new HudOp.Put(List.copyOf(changedEntries)));
+        }
         hud.pruneOwners();
         install(player.getUUID(), hud, bindings);
-        send(player, ops);
+        if (!ops.isEmpty()) {
+            send(player, ops);
+        }
     }
 
     /** An unnamed patch addresses existing IDs across groups. A named patch may also add IDs. */

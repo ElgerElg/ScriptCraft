@@ -1533,14 +1533,15 @@ public interface Expression {
                 return (double) sig;
             }
             if (lvl.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe && sbe.hasMimic()) {
-                net.minecraft.resources.ResourceLocation rl = net.minecraft.resources.ResourceLocation.tryParse(sbe.mimicBlockId());
+                String primaryMimic = sbe.firstNonEmptyMimic();
+                net.minecraft.resources.ResourceLocation rl = net.minecraft.resources.ResourceLocation.tryParse(primaryMimic);
                 if (rl != null) {
                     net.minecraft.world.level.block.Block mb = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getValue(rl);
                     if (mb != null) {
                         return com.scriptcraft.registry.Bindings.Snapshot.logicalBlockId(mb);
                     }
                 }
-                return sbe.mimicBlockId();
+                return primaryMimic;
             }
             return "none";
         }

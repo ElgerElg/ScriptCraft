@@ -22,6 +22,8 @@ import org.jetbrains.annotations.NotNull;
 public class ScriptBlockEntity extends BlockEntity {
     public static final ModelProperty<String> MIMIC_BLOCK = new ModelProperty<>();
     public static final ModelProperty<Integer> MIMIC_FACE = new ModelProperty<>();
+    public static final ModelProperty<String[]> FACE_MIMICS = new ModelProperty<>();
+    public static final ModelProperty<int[]> FACE_MIMIC_SRC = new ModelProperty<>();
     public static final ModelProperty<Integer> PANE_MASK = new ModelProperty<>();
     public static final ModelProperty<Integer> ROLL_PROP = new ModelProperty<>();
 
@@ -32,6 +34,8 @@ public class ScriptBlockEntity extends BlockEntity {
 
     private String mimicBlockId = "";
     private int mimicFace = -1; // -1 = auto (все 6 граней источника), 0..5 = принудительная грань Direction
+    private final String[] faceMimics = new String[]{"", "", "", "", "", ""}; // по граням Direction.get3DDataValue() (0..5)
+    private final int[] faceMimicSrc = new int[]{-1, -1, -1, -1, -1, -1};     // -1 = auto, 0..5 = принудительная грань источника
     private int dynamicSignal = -1; // -1 = по умолчанию из BlockDefinition
     private int dynamicCollision = -1; // -1 = по умолчанию из BlockDefinition, 0 = false, 1 = true
     private int roll = 0; // 0..3: крен/поворот вокруг оси блока (90° * roll)
@@ -227,8 +231,91 @@ public class ScriptBlockEntity extends BlockEntity {
     }
 
     public void setMimic(String blockId, int face) {
-        this.mimicBlockId = blockId == null ? "" : blockId.strip();
+        String clean = blockId == null ? "" : blockId.strip();
+        this.mimicBlockId = clean;
         this.mimicFace = face < -1 || face > 5 ? -1 : face;
+        java.util.Arrays.fill(this.faceMimics, "");
+        java.util.Arrays.fill(this.faceMimicSrc, -1);
+        syncMimicChange();
+    }
+
+    /** Заполняет текстурой только ещё НЕ покрашенные грани (или весь блок, если он чистый). Возвращает true, если хоть одна грань изменена. */
+    public boolean fillUntexturedFaces(String blockId, int face) {
+        String clean = blockId == null ? "" : blockId.strip();
+        if (clean.isEmpty()) return false;
+        int normFace = face < -1 || face > 5 ? -1 : face;
+        if (!hasBaseMimic() && !hasAnyFaceMimic()) {
+            this.mimicBlockId = clean;
+            this.mimicFace = normFace;
+            syncMimicChange();
+            return true;
+        }
+        if (hasBaseMimic()) {
+            return false;
+        }
+        boolean changed = false;
+        for (int i = 0; i < 6; i++) {
+            if (this.faceMimics[i].isEmpty()) {
+                this.faceMimics[i] = clean;
+                this.faceMimicSrc[i] = normFace;
+                changed = true;
+            }
+        }
+        if (changed) {
+            syncMimicChange();
+        }
+        return changed;
+    }
+
+    /** Устанавливает (или сбрасывает, если blockId пустой) текстуру конкретной грани 0..5 (Direction.get3DDataValue()). */
+    public void setFaceMimic(int faceIdx, String blockId, int srcFace) {
+        if (faceIdx < 0 || faceIdx > 5) return;
+        String clean = blockId == null ? "" : blockId.strip();
+        int normSrc = srcFace < -1 || srcFace > 5 ? -1 : srcFace;
+        if (clean.isEmpty()) {
+            clearFaceMimic(faceIdx);
+            return;
+        }
+        // Если раньше был общий mimicBlockId — сохраняем его на остальных 5 гранях, чтобы изменить только выбранную грань.
+        if (hasBaseMimic()) {
+            for (int i = 0; i < 6; i++) {
+                if (this.faceMimics[i].isEmpty()) {
+                    this.faceMimics[i] = this.mimicBlockId;
+                    this.faceMimicSrc[i] = this.mimicFace;
+                }
+            }
+            this.mimicBlockId = "";
+            this.mimicFace = -1;
+        }
+        this.faceMimics[faceIdx] = clean;
+        this.faceMimicSrc[faceIdx] = normSrc;
+        syncMimicChange();
+    }
+
+    /** Очищает текстуру только одной грани 0..5, сохраняя остальные грани нетронутыми. */
+    public void clearFaceMimic(int faceIdx) {
+        if (faceIdx < 0 || faceIdx > 5) return;
+        if (hasBaseMimic()) {
+            for (int i = 0; i < 6; i++) {
+                if (i != faceIdx && this.faceMimics[i].isEmpty()) {
+                    this.faceMimics[i] = this.mimicBlockId;
+                    this.faceMimicSrc[i] = this.mimicFace;
+                }
+            }
+            this.mimicBlockId = "";
+            this.mimicFace = -1;
+        }
+        this.faceMimics[faceIdx] = "";
+        this.faceMimicSrc[faceIdx] = -1;
+        syncMimicChange();
+    }
+
+    /** Полный сброс текстур блока и всех его граней. */
+    public void clearAllMimics() {
+        setMimic("", -1);
+    }
+
+    private void syncMimicChange() {
         syncToClients();
         if (this.level != null && this.level.isClientSide) {
             requestModelDataUpdate();
@@ -280,7 +367,42 @@ public class ScriptBlockEntity extends BlockEntity {
 
     public String mimicBlockId() { return mimicBlockId; }
     public int mimicFace() { return mimicFace; }
-    public boolean hasMimic() { return mimicBlockId != null && !mimicBlockId.isEmpty(); }
+    public boolean hasBaseMimic() { return mimicBlockId != null && !mimicBlockId.isEmpty(); }
+    public boolean hasAnyFaceMimic() {
+        for (int i = 0; i < 6; i++) {
+            if (faceMimics[i] != null && !faceMimics[i].isEmpty()) return true;
+        }
+        return false;
+    }
+    public boolean hasMimic() { return hasBaseMimic() || hasAnyFaceMimic(); }
+    public boolean isFaceTextured(int faceIdx) {
+        if (hasBaseMimic()) return true;
+        return faceIdx >= 0 && faceIdx < 6 && faceMimics[faceIdx] != null && !faceMimics[faceIdx].isEmpty();
+    }
+    public boolean areAllFacesTextured() {
+        if (hasBaseMimic()) return true;
+        for (int i = 0; i < 6; i++) {
+            if (faceMimics[i] == null || faceMimics[i].isEmpty()) return false;
+        }
+        return true;
+    }
+    public String faceMimic(int faceIdx) {
+        return (faceIdx >= 0 && faceIdx < 6 && faceMimics[faceIdx] != null) ? faceMimics[faceIdx] : "";
+    }
+    public int faceMimicSrc(int faceIdx) {
+        return (faceIdx >= 0 && faceIdx < 6) ? faceMimicSrc[faceIdx] : -1;
+    }
+    public String effectiveFaceMimic(int faceIdx) {
+        String fm = faceMimic(faceIdx);
+        return !fm.isEmpty() ? fm : (mimicBlockId == null ? "" : mimicBlockId);
+    }
+    public String firstNonEmptyMimic() {
+        if (hasBaseMimic()) return mimicBlockId;
+        for (int i = 0; i < 6; i++) {
+            if (faceMimics[i] != null && !faceMimics[i].isEmpty()) return faceMimics[i];
+        }
+        return "";
+    }
     public int dynamicSignal() { return dynamicSignal; }
     public int dynamicCollision() { return dynamicCollision; }
     public int roll() { return roll; }
@@ -299,12 +421,16 @@ public class ScriptBlockEntity extends BlockEntity {
                     .with(ROLL_PROP, roll)
                     .build();
         }
-        return ModelData.builder()
+        ModelData.Builder builder = ModelData.builder()
                 .with(MIMIC_BLOCK, mimicBlockId)
                 .with(MIMIC_FACE, mimicFace)
                 .with(PANE_MASK, paneMask)
-                .with(ROLL_PROP, roll)
-                .build();
+                .with(ROLL_PROP, roll);
+        if (hasAnyFaceMimic()) {
+            builder.with(FACE_MIMICS, faceMimics.clone());
+            builder.with(FACE_MIMIC_SRC, faceMimicSrc.clone());
+        }
+        return builder.build();
     }
 
     @Override
@@ -320,6 +446,14 @@ public class ScriptBlockEntity extends BlockEntity {
         if (!mimicBlockId.isEmpty()) {
             tag.putString("ScMimic", mimicBlockId);
             tag.putInt("ScFace", mimicFace);
+        }
+        for (int i = 0; i < 6; i++) {
+            if (!faceMimics[i].isEmpty()) {
+                tag.putString("ScFace" + i, faceMimics[i]);
+                if (faceMimicSrc[i] >= 0) {
+                    tag.putInt("ScFaceSrc" + i, faceMimicSrc[i]);
+                }
+            }
         }
         if (dynamicSignal >= 0) {
             tag.putInt("ScSignal", dynamicSignal);
@@ -337,6 +471,8 @@ public class ScriptBlockEntity extends BlockEntity {
         String prevMimic = this.mimicBlockId;
         int prevFace = this.mimicFace;
         int prevRoll = this.roll;
+        String[] prevFaces = this.faceMimics.clone();
+        int[] prevSrcs = this.faceMimicSrc.clone();
         super.load(tag);
         this.activeAnim = tag.getString("ScAnim");
         this.loopMode = tag.contains("ScLoop") ? tag.getInt("ScLoop") : -1;
@@ -352,12 +488,20 @@ public class ScriptBlockEntity extends BlockEntity {
         }
         this.mimicBlockId = tag.getString("ScMimic");
         this.mimicFace = tag.contains("ScFace") ? tag.getInt("ScFace") : -1;
+        boolean facesChanged = false;
+        for (int i = 0; i < 6; i++) {
+            this.faceMimics[i] = tag.getString("ScFace" + i);
+            this.faceMimicSrc[i] = tag.contains("ScFaceSrc" + i) ? tag.getInt("ScFaceSrc" + i) : -1;
+            if (!this.faceMimics[i].equals(prevFaces[i]) || this.faceMimicSrc[i] != prevSrcs[i]) {
+                facesChanged = true;
+            }
+        }
         this.dynamicSignal = tag.contains("ScSignal") ? tag.getInt("ScSignal") : -1;
         this.dynamicCollision = tag.contains("ScCollision") ? tag.getInt("ScCollision") : -1;
         this.roll = tag.contains("ScRoll") ? Math.floorMod(tag.getInt("ScRoll"), 4) : 0;
 
         if (this.level != null && this.level.isClientSide
-                && (!this.mimicBlockId.equals(prevMimic) || this.mimicFace != prevFace || this.roll != prevRoll)) {
+                && (!this.mimicBlockId.equals(prevMimic) || this.mimicFace != prevFace || facesChanged || this.roll != prevRoll)) {
             requestModelDataUpdate();
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(),
                     Block.UPDATE_ALL | Block.UPDATE_IMMEDIATE);
@@ -379,6 +523,14 @@ public class ScriptBlockEntity extends BlockEntity {
         if (!mimicBlockId.isEmpty()) {
             tag.putString("ScMimic", mimicBlockId);
             tag.putInt("ScFace", mimicFace);
+        }
+        for (int i = 0; i < 6; i++) {
+            if (!faceMimics[i].isEmpty()) {
+                tag.putString("ScFace" + i, faceMimics[i]);
+                if (faceMimicSrc[i] >= 0) {
+                    tag.putInt("ScFaceSrc" + i, faceMimicSrc[i]);
+                }
+            }
         }
         if (dynamicSignal >= 0) {
             tag.putInt("ScSignal", dynamicSignal);

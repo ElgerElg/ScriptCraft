@@ -860,6 +860,12 @@ public final class ScriptParser {
                     }
                     boolean dynamic = boolProp(props, "dynamic") || boolProp(props, "mimic") || boolProp(props, "chameleon");
                     String dynamicClick = BlockDefinition.parseDynamicClick(props.getOrDefault("dynamic_click", props.get("mimic_click")));
+                    boolean dynamicFaces = !props.containsKey("dynamic_faces") && !props.containsKey("per_face")
+                            && !props.containsKey("multi_face") && !props.containsKey("all_faces") && !props.containsKey("mimic_faces")
+                            || boolProp(props, "dynamic_faces") || boolProp(props, "per_face")
+                            || boolProp(props, "multi_face") || boolProp(props, "all_faces") || boolProp(props, "mimic_faces");
+                    boolean dynamicReplace = boolProp(props, "dynamic_replace") || boolProp(props, "mimic_replace")
+                            || boolProp(props, "allow_retexture") || boolProp(props, "retexture") || boolProp(props, "overwrite_texture");
                     String geoModel = props.getOrDefault("model", props.get("geo_model"));
                     String geoAnim = props.getOrDefault("animation", props.get("animations"));
                     String hitbox = props.getOrDefault("hitbox", props.getOrDefault("bounds", props.get("shape_box")));
@@ -919,7 +925,8 @@ public final class ScriptParser {
                             friction, speed, jump, boolProp(props, "gravity"), collision, Math.max(0, burn), Math.max(0, spread),
                             geoModel, props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
                             shape, redstonePower, dynamic, dynamicClick, hitbox, baseTex, blockTab, roll,
-                            invRows, invTitle, lightColor, lightRadius, lightIntensity, hitboxOnAnimate, lightBlock);
+                            invRows, invTitle, lightColor, lightRadius, lightIntensity, hitboxOnAnimate, lightBlock,
+                            dynamicFaces, dynamicReplace);
                     blocks.put(id, mainBlock);
 
                     // Единое объявление нескольких форм одного блока: forms: slab, stairs, vertical_slab, pane, slope
@@ -965,7 +972,8 @@ public final class ScriptParser {
                                     friction, speed, jump, false, collision, Math.max(0, burn), Math.max(0, spread),
                                     mainBlock.isGeo() ? geoModel : "", props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
                                     parsedForm, redstonePower, dynamic, dynamicClick, null, inheritedBaseTex, blockTab, roll,
-                                    0, null, lightColor, lightRadius, lightIntensity, false, lightBlock));
+                                    0, null, lightColor, lightRadius, lightIntensity, false, lightBlock,
+                                    dynamicFaces, dynamicReplace));
                         }
                     }
                 } else {
@@ -4362,11 +4370,14 @@ public final class ScriptParser {
         }
         if ((head.equals("spawn") || head.equals("play"))
                 && (word(t, 1).equals("vfx") || word(t, 1).equals("fx"))) {
-            return parseCustomParticleAction(t, "burst", 2);
+            return parseCustomParticleAction(t, "play", 2);
         }
-        if (head.equals("spawn") && (word(t, 1).equals("custom") || word(t, 1).equals("defined"))
+        if (head.equals("play") && (word(t, 1).equals("particle") || word(t, 1).equals("particles"))) {
+            return parseCustomParticleAction(t, "play", 2);
+        }
+        if ((head.equals("spawn") || head.equals("play")) && (word(t, 1).equals("custom") || word(t, 1).equals("defined"))
                 && (word(t, 2).equals("particle") || word(t, 2).equals("particles") || word(t, 2).equals("vfx") || word(t, 2).equals("fx"))) {
-            return parseCustomParticleAction(t, "burst", 3);
+            return parseCustomParticleAction(t, "play", 3);
         }
         if (head.equals("spawn") && (word(t, 1).equals("particle") || word(t, 1).equals("particles")
                 || (word(t, 1).equals("colored") && (word(t, 2).equals("particle") || word(t, 2).equals("particles"))))) {
@@ -12961,6 +12972,7 @@ public final class ScriptParser {
         Map<String, String> p = parseProperties(body);
         try {
             double[] vel = parseVec3Prop(p.getOrDefault("velocity", p.get("vel")), 0, 0.25, 0);
+            double[] off = parseVec3Prop(p.getOrDefault("offset", p.get("pos_offset")), 0, 0, 0);
             int c1 = p.containsKey("color_start") ? (parseSingleHexColor(p.get("color_start"), 0x38BDF8) & 0x00FFFFFF)
                     : (p.containsKey("color") ? (parseSingleHexColor(p.get("color"), 0x38BDF8) & 0x00FFFFFF) : 0x38BDF8);
             int c2 = p.containsKey("color_end") ? (parseSingleHexColor(p.get("color_end"), c1) & 0x00FFFFFF) : c1;
@@ -12968,6 +12980,13 @@ public final class ScriptParser {
             float a2 = floatProp(p, "alpha_end", 0.0f);
             float s1 = floatProp(p, "size_start", floatProp(p, "size", 0.25f));
             float s2 = floatProp(p, "size_end", 0.05f);
+            boolean hasExplicitMode = p.containsKey("play_mode") || p.containsKey("mode") || p.containsKey("play");
+            boolean hasExplicitDur = p.containsKey("duration") || p.containsKey("dur");
+            String rawPlayMode = p.getOrDefault("play_mode", p.getOrDefault("mode", p.getOrDefault("play",
+                    hasExplicitDur ? "once" : "burst")));
+            float dur = floatProp(p, "duration", floatProp(p, "dur", 1.5f));
+            boolean localSp = p.containsKey("local_space") ? boolProp(p, "local_space")
+                    : (p.containsKey("local") && boolProp(p, "local"));
             particles.put(id, new ParticleDefinition(
                     id,
                     p.getOrDefault("shape", "sphere"),
@@ -12983,7 +13002,11 @@ public final class ScriptParser {
                     floatProp(p, "drag", 0.96f),
                     !p.containsKey("glow") || boolProp(p, "glow"),
                     floatProp(p, "spin", 0f),
-                    p.getOrDefault("bone", p.getOrDefault("attach_bone", ""))));
+                    p.getOrDefault("bone", p.getOrDefault("attach_bone", "")),
+                    rawPlayMode,
+                    dur,
+                    (float) off[0], (float) off[1], (float) off[2],
+                    localSp));
         } catch (Exception e) {
             error(headerLine, "ошибка в define particle '" + id + "': " + e.getMessage());
         }
@@ -13196,13 +13219,22 @@ public final class ScriptParser {
         return v.startsWith("~") || NUMBER.matcher(v).matches();
     }
 
+    private static final java.util.Set<String> VFX_OPT_KEYWORDS = java.util.Set.of(
+            "at", "from", "to", "toward", "towards", "on", "of",
+            "once", "loop", "repeat", "burst", "instant",
+            "for", "duration", "dur", "id", "name",
+            "bone", "offset", "count", "amount", "rate", "radius",
+            "color", "colour", "to_color", "color_end", "end_color", "color2",
+            "scale", "size", "speed", "viewers", "players", "with"
+    );
+
     private Action parseCustomParticleAction(List<Token> t, String verb, int idStartIdx) throws ParseException {
         if (idStartIdx >= t.size()) {
             if ("stop".equals(verb)) {
                 return new com.scriptcraft.script.runtime.V144Actions.CustomParticleAction(
                         "detach_entity", new Expression.Literal("*"), null, null, null, null, null, null);
             }
-            throw new ParseException("нужно: spawn vfx \"<id>\" at <цель|лок|x y z>  |  attach vfx \"<id>\" to <цель> [bone \"head\"]");
+            throw new ParseException("нужно: play|spawn vfx \"<id>\" [at <цель|лок|x y z>] [to <цель|лок|x y z>] [once|loop|burst] [for <время>] [id \"<имя>\"]  |  attach vfx \"<id>\" to <цель> [bone \"head\"]");
         }
         Expression idExpr;
         int idx;
@@ -13215,21 +13247,56 @@ public final class ScriptParser {
             idExpr = idP.expression();
             idx = idP.end();
         }
+        Expression instIdExpr = null;
         EntityTarget entTar = null;
         Expression locExpr = null, bx = null, by = null, bz = null, boneExpr = null;
-        Expression cntExpr = null, radExpr = null, colExpr = null, colEndExpr = null, scExpr = null;
+        String playModeOv = null;
+        Expression durExpr = null;
+        Expression offX = null, offY = null, offZ = null, offsetVecExpr = null;
+        EntityTarget destEnt = null;
+        Expression destLoc = null, dx = null, dy = null, dz = null;
+        Expression cntExpr = null, rateExpr = null, radExpr = null, colExpr = null, colEndExpr = null, scExpr = null, spdExpr = null;
+        Target listeners = null;
+        boolean hasOrigin = false;
 
-        if (word(t, idx).equals("to") || word(t, idx).equals("on") || word(t, idx).equals("from") || word(t, idx).equals("of") || word(t, idx).equals("at")) {
-            idx++;
-            if (idx < t.size()) {
+        while (idx < t.size()) {
+            String kw = word(t, idx);
+            if (kw.equals("with")) { idx++; continue; }
+
+            // Режимы воспроизведения (как у анимаций): once / loop / burst
+            if (kw.equals("once")) { playModeOv = "once"; idx++; continue; }
+            if (kw.equals("loop") || kw.equals("repeat") || kw.equals("looped")) { playModeOv = "loop"; idx++; continue; }
+            if (kw.equals("burst") || kw.equals("instant")) { playModeOv = "burst"; idx++; continue; }
+
+            // Векторный постфикс ~~vector(...) / ^^^vector(...) сразу после цели
+            if (kw.equals("~~vector") || kw.equals("~vector") || kw.equals("^^^vector") || kw.equals("^^vector") || kw.equals("^vector")
+                    || ((kw.equals("~~") || kw.equals("~") || kw.equals("^^^") || kw.equals("^^") || kw.equals("^")) && word(t, idx + 1).equals("vector"))) {
+                ExprParser.Parsed vp = ExprParser.parseAtom(t, idx);
+                offsetVecExpr = vp.expression() instanceof Expression.LocationOffset lo ? lo.vector() : vp.expression();
+                idx = vp.end();
+                continue;
+            }
+
+            // Начальная позиция (at / from / on / of, а для attach/stop — также первый 'to')
+            boolean isOriginKw = kw.equals("at") || kw.equals("on") || kw.equals("of")
+                    || (kw.equals("from") && (!hasOrigin || "stop".equals(verb)))
+                    || (kw.equals("to") && !hasOrigin && ("attach".equals(verb) || "stop".equals(verb)));
+            if (isOriginKw && !hasOrigin) {
+                idx++;
+                if (idx >= t.size()) throw new ParseException("ожидается цель, локация или координаты после '" + kw + "'");
                 if (looksLikeCoord(t.get(idx)) && idx + 2 < t.size() && looksLikeCoord(t.get(idx + 1)) && looksLikeCoord(t.get(idx + 2))) {
                     bx = new Expression.Text(t.get(idx).value());
                     by = new Expression.Text(t.get(idx + 1).value());
                     bz = new Expression.Text(t.get(idx + 2).value());
                     idx += 3;
+                } else if (isExplicitLocationStart(t, idx)) {
+                    ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+                    locExpr = lp.expression();
+                    idx = lp.end();
                 } else {
                     TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
-                    if (ep != null && (ep.end() == t.size() || PARTICLE_OPT_KEYWORDS.contains(word(t, ep.end())))) {
+                    if (ep != null && (ep.end() == t.size() || VFX_OPT_KEYWORDS.contains(word(t, ep.end()))
+                            || word(t, ep.end()).startsWith("~") || word(t, ep.end()).startsWith("^"))) {
                         entTar = ep.target();
                         idx = ep.end();
                     } else {
@@ -13238,27 +13305,103 @@ public final class ScriptParser {
                         idx = lp.end();
                     }
                 }
+                hasOrigin = true;
+                continue;
             }
-        }
-        while (idx < t.size()) {
-            String kw = word(t, idx);
+
+            // Назначение полёта частиц: to | toward | towards <x y z | location | entity>
+            if (kw.equals("to") || kw.equals("toward") || kw.equals("towards")) {
+                idx++;
+                if (idx >= t.size()) throw new ParseException("ожидается конечная точка или цель после '" + kw + "'");
+                if (looksLikeCoord(t.get(idx)) && idx + 2 < t.size() && looksLikeCoord(t.get(idx + 1)) && looksLikeCoord(t.get(idx + 2))) {
+                    dx = new Expression.Text(t.get(idx).value());
+                    dy = new Expression.Text(t.get(idx + 1).value());
+                    dz = new Expression.Text(t.get(idx + 2).value());
+                    idx += 3;
+                } else if (isExplicitLocationStart(t, idx)) {
+                    ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+                    destLoc = lp.expression();
+                    idx = lp.end();
+                } else {
+                    TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
+                    if (ep != null && (ep.end() == t.size() || VFX_OPT_KEYWORDS.contains(word(t, ep.end())))) {
+                        destEnt = ep.target();
+                        idx = ep.end();
+                    } else {
+                        ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+                        destLoc = lp.expression();
+                        idx = lp.end();
+                    }
+                }
+                continue;
+            }
+
+            // for <duration> (если число/длительность) ИЛИ for <игроки-зрители> (если цель)
+            if (kw.equals("for") || kw.equals("duration") || kw.equals("dur")) {
+                if (kw.equals("for") && idx + 1 < t.size()) {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    String nextWord = word(t, idx + 1);
+                    boolean looksNumeric = looksLikeCoord(t.get(idx + 1)) || nextWord.matches("[0-9]+(?:\\.[0-9]+)?(?:s|sec|secs|second|seconds|t|tick|ticks|ms)?");
+                    if (!looksNumeric && tp != null && (tp.end() == t.size() || VFX_OPT_KEYWORDS.contains(word(t, tp.end())))) {
+                        listeners = tp.target();
+                        idx = tp.end();
+                        continue;
+                    }
+                }
+                ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                durExpr = parseDurationSecondsExpr(t, idx + 1, dp);
+                idx = afterDuration(t, idx + 1, dp.end());
+                continue;
+            }
+
             switch (kw) {
+                case "id", "name" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); instIdExpr = p.expression(); idx = p.end(); }
                 case "bone" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); boneExpr = p.expression(); idx = p.end(); }
+                case "offset" -> {
+                    if (idx + 3 < t.size() && looksLikeCoord(t.get(idx + 1)) && looksLikeCoord(t.get(idx + 2)) && looksLikeCoord(t.get(idx + 3))) {
+                        offX = new Expression.Text(t.get(idx + 1).value());
+                        offY = new Expression.Text(t.get(idx + 2).value());
+                        offZ = new Expression.Text(t.get(idx + 3).value());
+                        idx += 4;
+                    } else {
+                        ExprParser.Parsed vp = ExprParser.parseAtom(t, idx + 1);
+                        offsetVecExpr = vp.expression() instanceof Expression.LocationOffset lo ? lo.vector() : vp.expression();
+                        idx = vp.end();
+                    }
+                }
                 case "count", "amount" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); cntExpr = p.expression(); idx = p.end(); }
+                case "rate" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); rateExpr = p.expression(); idx = p.end(); }
                 case "radius" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); radExpr = p.expression(); idx = p.end(); }
                 case "color", "colour" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); colExpr = p.expression(); idx = p.end(); }
                 case "to_color", "color_end", "end_color", "color2" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); colEndExpr = p.expression(); idx = p.end(); }
                 case "scale", "size" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); scExpr = p.expression(); idx = p.end(); }
+                case "speed" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); spdExpr = p.expression(); idx = p.end(); }
+                case "viewers", "players" -> {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается игрок после '" + kw + "'");
+                    listeners = tp.target();
+                    idx = tp.end();
+                }
                 default -> throw new ParseException("неизвестный параметр vfx: '" + t.get(idx).value()
-                        + "' (доступны: at, to, on, from, of, bone, count, radius, color, color_end, scale)");
+                        + "' (доступны: at, from, to, once, loop, burst, for, id, offset, bone, count, rate, radius, color, color_end, scale, speed)");
             }
         }
-        String mode = "burst".equals(verb) ? "burst"
-                : ("attach".equals(verb)
-                ? (entTar != null ? "attach_entity" : "attach_block")
-                : (locExpr != null || bx != null ? "detach_block" : "detach_entity"));
+        String mode;
+        if ("stop".equals(verb)) {
+            if (locExpr != null || bx != null) mode = "detach_block";
+            else if (entTar != null) mode = "detach_entity";
+            else if (instIdExpr != null || !(idExpr instanceof Expression.Literal lit && "*".equals(lit.value()))) mode = "stop_instance";
+            else mode = "detach_entity";
+        } else if ("attach".equals(verb)) {
+            mode = (locExpr != null || bx != null) ? "attach_block" : "attach_entity";
+        } else {
+            mode = "play";
+        }
         return new com.scriptcraft.script.runtime.V144Actions.CustomParticleAction(
-                mode, idExpr, entTar, locExpr, bx, by, bz, boneExpr, cntExpr, radExpr, colExpr, colEndExpr, scExpr);
+                mode, idExpr, instIdExpr, entTar, locExpr, bx, by, bz, boneExpr,
+                playModeOv, durExpr, offX, offY, offZ, offsetVecExpr,
+                destEnt, destLoc, dx, dy, dz,
+                cntExpr, rateExpr, radExpr, colExpr, colEndExpr, scExpr, spdExpr, listeners);
     }
 
     private Action parseSetDriverAction(List<Token> t) throws ParseException {

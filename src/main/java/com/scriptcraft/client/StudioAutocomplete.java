@@ -382,8 +382,9 @@ public final class StudioAutocomplete {
         eff("toggle targeted block", "toggle [property \"...\"] of <targeted block | block at ...>", "переключить дверь/рычаг/лампу", "toggle property open powered lit block");
         eff("rotate targeted block", "rotate <targeted block | block at ...>", "повернуть блок по часовой", "rotate targeted block facing roll");
         eff("merge block nbt of targeted block to \"$0\"", "set|merge block nbt of <targeted block | block at ...> to \"{...}\"", "задать/дополнить NBT блока", "set merge block nbt entity");
-        eff("set camouflage of targeted block to $0", "set camouflage of <targeted block | block at ...> to <блок> [face 0..5]", "замаскировать динамический блок", "set camouflage mimic disguise dynamic block хамелеон камуфляж");
-        eff("reset camouflage of targeted block", "reset camouflage of <targeted block | block at ...>", "сбросить камуфляж блока", "reset clear camouflage mimic dynamic block");
+        eff("set camouflage of targeted block to $0", "set camouflage|texture of <targeted block | block at ...> [face <dir>] to <блок>", "замаскировать динамический блок целиком или по одной грани", "set camouflage mimic disguise texture dynamic block face хамелеон камуфляж");
+        eff("set camouflage of targeted block face north to $0", "set camouflage|texture of <targeted block | block at ...> face <north|south|east|west|up|down> to <блок>", "наложить текстуру на конкретную грань хамелеона", "set camouflage mimic texture face side north south east west up down");
+        eff("reset camouflage of targeted block", "reset camouflage|texture of <targeted block | block at ...> [face <dir>]", "сбросить камуфляж блока целиком или с одной грани", "reset clear camouflage mimic texture dynamic block face");
         eff("set redstone power of targeted block to $0", "set redstone power of <targeted block | block at ...> to <0..15>", "задать редстоун-сигнал блока", "set redstone power signal block редстоун сигнал");
         eff("reset redstone power of targeted block", "reset redstone power of <targeted block | block at ...>", "вернуть дефолтный редстоун блока", "reset clear redstone power signal block");
         eff("set collision of targeted block to $0", "set collision of <targeted block | block at ...> to <true|false>", "включить или выключить коллизию блока", "set collision solid block geo hitbox коллизия твердость");
@@ -1108,8 +1109,10 @@ public final class StudioAutocomplete {
         defp("shape: $0", "форма блока (cube/slab/stairs/vertical_slab/pane/slope)");
         defp("forms: slab, stairs, vertical_slab, pane, slope", "авто-генерация форм из одного define block");
         defp("redstone_power: 15", "отдача редстоун-сигнала (0..15)");
-        defp("dynamic: true", "динамический блок-хамелеон (копирует текстуры ПКМ)");
+        defp("dynamic: true", "динамический блок-хамелеон (ПКМ — авто на незакрашенные грани, Ctrl+ПКМ — на грань)");
         defp("dynamic_click: creative", "кто меняет текстуру ПКМ (creative/op/all/none)");
+        defp("dynamic_faces: true", "разрешить покраску отдельных граней блока/модели через Ctrl+ПКМ (по умолч. true)");
+        defp("dynamic_replace: false", "разрешить перезапись уже нанесённой текстуры кликом (по умолч. false — защита от перезаписи)");
         defp("hitbox: \"0 0 0 16 8 16\"", "кастомный хитбокс блока (0..16, через ;)");
         defp("hitbox: auto", "авто-хитбокс из 3D .geo.json или обычной JSON-модели (включая многоблочные модели)");
         defp("auto_hitbox: true", "авто-регулирование хитбокса по модели (для Geo и обычных блоков)");
@@ -1201,11 +1204,13 @@ public final class StudioAutocomplete {
         regp("tint_alpha: 0.15", "прозрачность цветокоррекции (0..1)");
         regp("transition_time: 1.5", "длительность плавного перехода атмосферы в секундах");
 
-        // ==================== СВОЙСТВА DEFINE PARTICLE / VFX (v1.4.4–1.4.6) ====================
-        partp("shape: sphere", "форма эмиттера (point / sphere / ring / helix / beam / cone / box / burst)");
+        // ==================== СВОЙСТВА DEFINE PARTICLE / VFX (v1.4.4–1.5.6) ====================
+        partp("shape: sphere", "форма эмиттера (point / sphere / ring / helix / beam / line / orbit / cone / box / burst)");
+        partp("play_mode: once", "режим воспроизведения как у анимаций (once / loop / burst)");
+        partp("duration: 1.5", "длительность проигрывания эмиттера в секундах (для once)");
         partp("sprite: \"$0\"", "PNG-спрайт частицы (например \"ns:particle/spark\" или пусто = мягкое свечение)");
-        partp("count: 24", "количество частиц в разовом залпе (spawn vfx)");
-        partp("rate: 16", "скорость эмиссии частиц в секунду (attach vfx)");
+        partp("count: 24", "количество частиц в разовом залпе (burst / стартовый всплеск)");
+        partp("rate: 16", "скорость эмиссии частиц в секунду (once / loop / attach)");
         partp("lifetime: 1.4", "время жизни частицы в секундах");
         partp("radius: 0.8", "радиус формы спавна в блоках");
         partp("spread: 0.2", "случайный разброс скорости частиц");
@@ -1216,11 +1221,13 @@ public final class StudioAutocomplete {
         partp("size_start: 0.25", "начальный размер частицы в блоках");
         partp("size_end: 0.04", "конечный размер частицы в блоках");
         partp("velocity: 0 0.35 0", "начальный вектор скорости (vx vy vz)");
-        partp("gravity: 0.0", "гравитация частицы (+ падает вниз, - взлетает)");
+        partp("gravity: 0.0", "гравитация частицы (+ падает вниз, - взлетает; 1:1 с FX Studio)");
         partp("drag: 0.96", "сопротивление воздуха (0.5..1.0)");
         partp("glow: true", "аддитивное свечение в темноте (true/false)");
         partp("spin: 90", "скорость вращения спрайта (град/сек)");
         partp("bone: \"head\"", "кость привязки по умолчанию (head/body/right_arm/left_arm/right_leg/left_leg/feet)");
+        partp("offset: 0 0.5 0", "смещение точки спавна относительно якоря/кости (dx dy dz)");
+        partp("local_space: true", "поворачивать offset и velocity по направлению взгляда сущности");
 
         // ==================== СВОЙСТВА DEFINE LOOT (v1.4.3) ====================
         lootp("rolls: 2..3", "количество бросков лута (число или диапазон min..max)");
@@ -1276,14 +1283,23 @@ public final class StudioAutocomplete {
         bamod("once", "проиграть анимацию 1 раз");
         bamod("speed 1.0", "скорость воспроизведения анимации блока");
 
-        vmod("at player", "точка спавна VFX-частиц");
+        vmod("at player", "точка спавна VFX-частиц (цель, локация или X Y Z)");
+        vmod("to target", "точка/цель полёта частиц (X Y Z, локация или сущность)");
+        vmod("once", "проиграть эффект один раз на время duration и остановиться");
+        vmod("loop", "зациклить эффект до stop vfx");
+        vmod("burst", "мгновенный разовый залп count частиц");
+        vmod("for 2 seconds", "длительность проигрывания эффекта");
+        vmod("id \"$0\"", "именованный ID запущенного VFX (для точечной остановки stop vfx \"<имя>\")");
+        vmod("offset 0 0.5 0", "смещение точки спавна (dx dy dz или ~~vector(...))");
         vmod("count 24", "переопределить количество частиц залпа");
+        vmod("rate 20", "переопределить частоту эмиссии (/сек)");
+        vmod("speed 1.5", "множитель скорости частиц / полёта к цели");
         vmod("radius 1.0", "переопределить радиус формы частиц");
         vmod("color #38BDF8", "переопределить начальный цвет (#HEX)");
         vmod("color_end #A78BFA", "переопределить конечный цвет градиента (#HEX)");
         vmod("to_color #A78BFA", "конечный цвет градиента для spawn particle");
         vmod("scale 1.0", "множитель размера частиц");
-        vmod("bone \"head\"", "кость привязки для attach vfx");
+        vmod("bone \"head\"", "кость привязки для attach / play vfx");
     }
 
     private static void ev(String tpl, String hint, String search) {

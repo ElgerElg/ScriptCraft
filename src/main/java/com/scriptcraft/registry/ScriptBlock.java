@@ -600,6 +600,23 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         if (def == null || !def.dynamic()) {
             return super.use(state, level, pos, player, hand, hit);
         }
+        return handleDynamicInteract(level, pos, player, hand, hit.getDirection(), false, player.isShiftKeyDown());
+    }
+
+    /**
+     * Общий обработчик ПКМ по динамическому блоку-хамелеону (обычный ПКМ и Ctrl + ПКМ через DynamicBlockClickPacket):
+     * - Обычный ПКМ с блоком в руке: автоматически применяет текстуру блока на все незакрашенные грани (или весь блок).
+     * - Ctrl + ПКМ с блоком в руке: применяет текстуру ТОЛЬКО на наведённую грань блока/модели (если dynamic_faces: true).
+     * - Защита от перезаписи (dynamic_replace: false по умолчанию): если блок/грань уже имеет текстуру, клик блоком НЕ перезаписывает её!
+     * - Shift + ПКМ пустой рукой: сброс всех текстур блока; Shift + Ctrl + ПКМ пустой рукой: сброс только наведённой грани.
+     */
+    public InteractionResult handleDynamicInteract(Level level, BlockPos pos, Player player,
+                                                   InteractionHand hand, Direction clickedFace,
+                                                   boolean ctrlHeld, boolean shiftHeld) {
+        BlockDefinition def = definition();
+        if (def == null || !def.dynamic()) {
+            return InteractionResult.PASS;
+        }
         if (!canPlayerUseDynamic(player, def.dynamicClick())) {
             return InteractionResult.PASS;
         }
@@ -607,18 +624,31 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         if (!(be instanceof ScriptBlockEntity sbe)) {
             return InteractionResult.PASS;
         }
+        ItemStack held = player.getItemInHand(hand);
+        int faceIdx = clickedFace != null ? clickedFace.get3DDataValue() : Direction.NORTH.get3DDataValue();
+        boolean perFace = def.dynamicFaces();
+        boolean canReplace = def.dynamicReplace();
 
-        // Shift + ПКМ пустой рукой — сброс камуфляжа
-        if (player.isShiftKeyDown() && held.isEmpty() && sbe.hasMimic()) {
+        // Shift + Ctrl + ПКМ пустой рукой — сброс конкретной грани
+        if (shiftHeld && ctrlHeld && held.isEmpty() && perFace && sbe.isFaceTextured(faceIdx)) {
             if (!level.isClientSide) {
-                sbe.setMimic("", -1);
+                sbe.clearFaceMimic(faceIdx);
+                level.playSound(null, pos, SoundEvents.ITEM_FRAME_REMOVE_ITEM, SoundSource.BLOCKS, 0.7f, 1.25f);
+            }
+            return InteractionResult.sidedSuccess(level.isClientSide);
+        }
+
+        // Shift + ПКМ пустой рукой — полный сброс камуфляжа со всех граней
+        if (shiftHeld && held.isEmpty() && sbe.hasMimic()) {
+            if (!level.isClientSide) {
+                sbe.clearAllMimics();
                 level.playSound(null, pos, SoundEvents.ITEM_FRAME_REMOVE_ITEM, SoundSource.BLOCKS, 0.7f, 1.1f);
             }
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
 
-        // Shift + ПКМ (не пустой рукой) по уже замаскированному блоку — переключение грани (-1 auto -> 0..5 -> -1)
-        if (player.isShiftKeyDown() && sbe.hasMimic()) {
+        // Shift + ПКМ (не пустой рукой) — переключение грани источника только если разрешена перезапись (dynamic_replace: true)
+        if (shiftHeld && !ctrlHeld && canReplace && sbe.hasBaseMimic()) {
             if (!level.isClientSide) {
                 int nextFace = sbe.mimicFace() >= 5 ? -1 : (sbe.mimicFace() + 1);
                 sbe.setMimic(sbe.mimicBlockId(), nextFace);
@@ -627,7 +657,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
 
-        // Обычный ПКМ с любым блоком в руке — натягиваем текстуру этого блока!
+        // Клик с блоком в руке
         if (held.getItem() instanceof BlockItem bi) {
             Block targetBlock = bi.getBlock();
             if (targetBlock instanceof ScriptBlock otherSb) {
@@ -637,17 +667,55 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
                 }
             }
             ResourceLocation targetKey = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(targetBlock);
-            if (targetKey != null) {
+            if (targetKey == null) {
+                return InteractionResult.PASS;
+            }
+            String keyStr = targetKey.toString();
+
+            // Ctrl + ПКМ -> применить текстуру ТОЛЬКО на конкретную наведённую грань
+            if (ctrlHeld && perFace) {
+                if (!canReplace && sbe.isFaceTextured(faceIdx)) {
+                    // Грань уже имеет текстуру — не переодеваем!
+                    if (!level.isClientSide) {
+                        level.playSound(null, pos, SoundEvents.WOODEN_BUTTON_CLICK_OFF, SoundSource.BLOCKS, 0.25f, 0.75f);
+                    }
+                    return InteractionResult.CONSUME;
+                }
                 if (!level.isClientSide) {
-                    sbe.setMimic(targetKey.toString(), -1);
+                    sbe.setFaceMimic(faceIdx, keyStr, -1);
                     SoundType st = targetBlock.defaultBlockState().getSoundType();
                     level.playSound(null, pos, st.getPlaceSound(), SoundSource.BLOCKS, 0.8f, st.getPitch());
                 }
                 return InteractionResult.sidedSuccess(level.isClientSide);
             }
+
+            // Обычный ПКМ (без Shift) -> автоматически применить текстуру на все незакрашенные грани / весь блок
+            if (!shiftHeld) {
+                if (!canReplace) {
+                    if (sbe.hasBaseMimic() || sbe.areAllFacesTextured()) {
+                        // На всём блоке уже есть текстура — не переодеваем (и позволяем ставить соседние блоки на него!)
+                        return InteractionResult.PASS;
+                    }
+                    if (!level.isClientSide) {
+                        boolean changed = sbe.fillUntexturedFaces(keyStr, -1);
+                        if (changed) {
+                            SoundType st = targetBlock.defaultBlockState().getSoundType();
+                            level.playSound(null, pos, st.getPlaceSound(), SoundSource.BLOCKS, 0.8f, st.getPitch());
+                        }
+                    }
+                    return InteractionResult.sidedSuccess(level.isClientSide);
+                } else {
+                    if (!level.isClientSide) {
+                        sbe.setMimic(keyStr, -1);
+                        SoundType st = targetBlock.defaultBlockState().getSoundType();
+                        level.playSound(null, pos, st.getPlaceSound(), SoundSource.BLOCKS, 0.8f, st.getPitch());
+                    }
+                    return InteractionResult.sidedSuccess(level.isClientSide);
+                }
+            }
         }
 
-        return super.use(state, level, pos, player, hand, hit);
+        return InteractionResult.PASS;
     }
 
     public static boolean canPlayerUseDynamic(Player player, String mode) {
@@ -667,9 +735,19 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
             BlockEntity be = level.getBlockEntity(pos);
             if (be instanceof ScriptBlockEntity sbe && (sbe.hasMimic() || sbe.roll() != 0)) {
                 CompoundTag beTag = new CompoundTag();
-                if (sbe.hasMimic()) {
+                if (sbe.hasBaseMimic()) {
                     beTag.putString("ScMimic", sbe.mimicBlockId());
                     beTag.putInt("ScFace", sbe.mimicFace());
+                }
+                for (int i = 0; i < 6; i++) {
+                    String fm = sbe.faceMimic(i);
+                    if (!fm.isEmpty()) {
+                        beTag.putString("ScFace" + i, fm);
+                        int fsrc = sbe.faceMimicSrc(i);
+                        if (fsrc >= 0) {
+                            beTag.putInt("ScFaceSrc" + i, fsrc);
+                        }
+                    }
                 }
                 if (sbe.roll() != 0) {
                     beTag.putInt("ScRoll", sbe.roll());

@@ -156,6 +156,8 @@ public final class StudioLinter {
             "model", "geo_model", "texture", "base_texture", "animation", "animations", "idle_animation", "idle",
             "scale", "lore", "glow", "shape", "form", "type", "forms", "variants", "shapes",
             "redstone_power", "signal", "redstone", "dynamic", "mimic", "chameleon", "dynamic_click", "mimic_click",
+            "dynamic_faces", "per_face", "multi_face", "all_faces", "mimic_faces",
+            "dynamic_replace", "mimic_replace", "allow_retexture", "retexture", "overwrite_texture",
             "hitbox", "bounds", "shape_box", "auto_hitbox", "hitbox_on_animate", "animated_hitbox", "dynamic_hitbox",
             "animate_hitbox", "tab", "creative_tab", "roll", "creative_rotate", "axis_rotate", "turnable",
             "inventory", "rows", "chest_rows", "inventory_title", "chest_title",
@@ -173,9 +175,11 @@ public final class StudioLinter {
             "braking", "brake", "turn_speed", "step_height", "water_float"
     };
     private static final String[] PARTICLE_DEFINE_KEYS = {
-            "shape", "sprite", "texture", "count", "rate", "lifetime", "life", "radius", "spread",
+            "shape", "play_mode", "mode", "play", "duration", "dur", "sprite", "texture",
+            "count", "rate", "lifetime", "life", "radius", "spread",
             "color", "color_start", "color_end", "alpha", "alpha_start", "alpha_end", "size", "size_start",
-            "size_end", "velocity", "vel", "gravity", "drag", "glow", "spin", "bone", "attach_bone"
+            "size_end", "velocity", "vel", "gravity", "drag", "glow", "spin",
+            "bone", "attach_bone", "offset", "pos_offset", "local_space", "local"
     };
     private static final String[] PROP_DEFINE_KEYS = {
             "bone", "mode", "item", "model", "texture", "animation", "anim", "offset", "rotation", "rot", "scale"

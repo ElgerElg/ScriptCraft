@@ -62,6 +62,8 @@ public final class Bindings {
         private final Map<String, TabDefinition> tabs;
         /** Кастомные пресеты скинов (define skin &lt;id&gt;:) -> синхронизируются клиентам и Студии. */
         private final Map<String, SkinDefinition> skins;
+        private final boolean hasColoredLightBlocks;
+        private final boolean hasColoredLightItems;
 
         public Snapshot(Map<Integer, BlockDefinition> blockDefs, Map<Integer, ItemDefinition> itemDefs) {
             this(blockDefs, itemDefs, Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
@@ -114,6 +116,35 @@ public final class Bindings {
             b.forEach((id, slot) -> ids.put(id, com.scriptcraft.ScriptCraft.MODID + ":" + ScriptRegistries.BLOCK_PREFIX + slot));
             i.forEach((id, slot) -> ids.putIfAbsent(id, com.scriptcraft.ScriptCraft.MODID + ":" + ScriptRegistries.ITEM_PREFIX + slot));
             poolIds = Collections.unmodifiableMap(ids);
+
+            boolean cBlocks = false;
+            for (BlockDefinition bd : realBlocks.values()) {
+                if (bd != null && bd.lightColor() != 0) { cBlocks = true; break; }
+            }
+            if (!cBlocks) {
+                for (BlockDefinition bd : blocks) {
+                    if (bd != null && bd.lightColor() != 0) { cBlocks = true; break; }
+                }
+            }
+            boolean cItems = false;
+            for (ItemDefinition idf : realItems.values()) {
+                if (idf != null && idf.lightColor() != 0) { cItems = true; break; }
+            }
+            if (!cItems) {
+                for (ItemDefinition idf : items) {
+                    if (idf != null && idf.lightColor() != 0) { cItems = true; break; }
+                }
+            }
+            hasColoredLightBlocks = cBlocks;
+            hasColoredLightItems = cItems;
+        }
+
+        public boolean hasColoredLightBlocks() {
+            return hasColoredLightBlocks;
+        }
+
+        public boolean hasColoredLightItems() {
+            return hasColoredLightItems;
         }
 
         @Nullable
@@ -578,6 +609,8 @@ public final class Bindings {
             buf.writeFloat(d.lightIntensity());
             buf.writeBoolean(d.hitboxOnAnimate());
             buf.writeVarInt(d.lightBlock());
+            buf.writeBoolean(d.dynamicFaces());
+            buf.writeBoolean(d.dynamicReplace());
         }
 
         private static BlockDefinition readBlock(FriendlyByteBuf buf) {
@@ -619,6 +652,8 @@ public final class Bindings {
             float lightIntensity = buf.readFloat();
             boolean hitboxOnAnimate = buf.readBoolean();
             int lightBlock = buf.readableBytes() > 0 ? buf.readVarInt() : -1;
+            boolean dynamicFaces = buf.readableBytes() <= 0 || buf.readBoolean();
+            boolean dynamicReplace = buf.readableBytes() > 0 && buf.readBoolean();
             return new BlockDefinition(id, name, hardness, resistance, sound, light, requiresTool,
                     facing == null ? BlockDefinition.FACING_NONE : facing,
                     render == null ? BlockDefinition.RENDER_SOLID : render, full,
@@ -627,7 +662,8 @@ public final class Bindings {
                     lore, glow,
                     shape == null ? BlockDefinition.SHAPE_CUBE : shape,
                     redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll,
-                    0, null, lightColor, lightRadius, lightIntensity, hitboxOnAnimate, lightBlock);
+                    0, null, lightColor, lightRadius, lightIntensity, hitboxOnAnimate, lightBlock,
+                    dynamicFaces, dynamicReplace);
         }
 
         private static void writeItem(FriendlyByteBuf buf, ItemDefinition d) {

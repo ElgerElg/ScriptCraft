@@ -72,7 +72,13 @@ public interface ScriptProgram {
     @Nullable
     default com.scriptcraft.script.parser.ParticleDefinition particle(String id) {
         if (id == null || id.isBlank()) return null;
-        String clean = id.strip().toLowerCase(java.util.Locale.ROOT);
+        String clean = id.strip();
+        if (clean.length() >= 2 && ((clean.startsWith("\"") && clean.endsWith("\""))
+                || (clean.startsWith("'") && clean.endsWith("'")))) {
+            clean = clean.substring(1, clean.length() - 1).strip();
+        }
+        clean = clean.toLowerCase(java.util.Locale.ROOT);
+        if (clean.isEmpty()) return null;
         var direct = particles().get(clean);
         if (direct != null) return direct;
         if (!clean.contains(":")) {

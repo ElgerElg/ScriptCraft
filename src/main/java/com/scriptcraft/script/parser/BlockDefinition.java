@@ -21,7 +21,28 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
                               @Nullable String creativeTab, boolean roll,
                               int inventoryRows, @Nullable String inventoryTitle,
                               int lightColor, float lightRadius, float lightIntensity,
-                              boolean hitboxOnAnimate, int lightBlock) {
+                              boolean hitboxOnAnimate, int lightBlock,
+                              boolean dynamicFaces, boolean dynamicReplace) {
+    public BlockDefinition(String id, @Nullable String displayName, float hardness, float resistance,
+                           String sound, int lightLevel, boolean requiresTool, String facing,
+                           String render, @Nullable Boolean full, float friction, float speed, float jump,
+                           boolean gravity, boolean collision, int burn, int spread,
+                           String geoModel, String geoTexture, String geoAnimation,
+                           String idleAnimation, float geoScale,
+                           @Nullable String lore, boolean glow,
+                           String shape, int redstonePower, boolean dynamic, String dynamicClick,
+                           @Nullable String hitbox, @Nullable String baseTexture,
+                           @Nullable String creativeTab, boolean roll,
+                           int inventoryRows, @Nullable String inventoryTitle,
+                           int lightColor, float lightRadius, float lightIntensity,
+                           boolean hitboxOnAnimate, int lightBlock) {
+        this(id, displayName, hardness, resistance, sound, lightLevel, requiresTool, facing, render, full,
+                friction, speed, jump, gravity, collision, burn, spread,
+                geoModel, geoTexture, geoAnimation, idleAnimation, geoScale, lore, glow,
+                shape, redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll,
+                inventoryRows, inventoryTitle, lightColor, lightRadius, lightIntensity, hitboxOnAnimate, lightBlock,
+                true, false);
+    }
     public BlockDefinition(String id, @Nullable String displayName, float hardness, float resistance,
                            String sound, int lightLevel, boolean requiresTool, String facing,
                            String render, @Nullable Boolean full, float friction, float speed, float jump,
