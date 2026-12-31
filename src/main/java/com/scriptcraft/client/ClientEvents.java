@@ -170,26 +170,29 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public static void onRenderLevelStage(net.minecraftforge.client.event.RenderLevelStageEvent event) {
+        boolean inPiP = ClientPiPCameraEngine.isRenderingPiP();
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
             ClientMovingStructures.renderWorld(event.getPoseStack(), event.getCamera().getPosition(), event.getPartialTick());
-            ClientColoredLights.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
-            ClientSpotlights.renderWorld(event.getPoseStack(), event.getCamera().getPosition(), event.getPartialTick());
             ClientDecals.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
-            ClientHud.renderWaypointBeams(event.getPoseStack(), event.getCamera().getPosition());
-            ClientRegionCamera.renderWorldBoundaries(event.getPoseStack(), event.getCamera().getPosition());
+            if (!inPiP) {
+                ClientColoredLights.renderWorld(event.getPoseStack(), event.getCamera().getPosition());
+                ClientSpotlights.renderWorld(event.getPoseStack(), event.getCamera().getPosition(), event.getPartialTick());
+                ClientHud.renderWaypointBeams(event.getPoseStack(), event.getCamera().getPosition());
+                ClientRegionCamera.renderWorldBoundaries(event.getPoseStack(), event.getCamera().getPosition());
+            }
         }
         if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             ClientParticleSystem.renderWorld(event.getPoseStack(), event.getCamera());
-            if (!ClientPiPCameraEngine.isRenderingPiP()) {
+            if (!inPiP) {
                 ClientHud.captureWorldMatrices(
                         event.getPoseStack().last().pose(),
                         event.getProjectionMatrix(),
                         event.getCamera().getPosition());
+                ClientWorldScreens.renderWorld(
+                        event.getPoseStack(),
+                        event.getCamera().getPosition(),
+                        event.getPartialTick());
             }
-            ClientWorldScreens.renderWorld(
-                    event.getPoseStack(),
-                    event.getCamera().getPosition(),
-                    event.getPartialTick());
         }
     }
 

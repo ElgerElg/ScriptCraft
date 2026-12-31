@@ -456,7 +456,7 @@ public final class ClientRegionCamera {
 
     @SubscribeEvent
     public static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
-        if (!active) return;
+        if (!active || ClientPiPCameraEngine.isRenderingPiP()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return;
         if (mc.screen != null) {

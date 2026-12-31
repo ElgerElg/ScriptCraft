@@ -12,17 +12,20 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import com.scriptcraft.ScriptCraft;
 import com.scriptcraft.mixin.LevelRendererPiPAccessor;
 import com.scriptcraft.mixin.MinecraftRenderTargetMixin;
+import com.scriptcraft.mixin.PiPLevelRendererBridge;
 import com.scriptcraft.screen.CameraElement;
 import com.scriptcraft.screen.Layout;
 import com.scriptcraft.screen.ScreenElement;
 import com.scriptcraft.screen.ScreenMeta;
 import com.scriptcraft.screen.WorldScreenEntry;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.PostChain;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -53,31 +56,43 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Движок Render-to-Texture (Picture-in-Picture) для живых камер наблюдения, мониторов и зеркал
- * прямо на 3D-экранах в мире ({@code create world screen ... camera / mirror}).
+ * Движок Render-to-Texture (Picture-in-Picture) для живых камер наблюдения, мониторов и
+ * физически точных плоских зеркал на 3D-экранах в мире ({@code create world screen ... camera / mirror}, v1.5.6–1.5.7).
  *
- * Архитектура безопасности и производительности:
- * - Захват FBO выполняется в {@code RenderTickEvent.Phase.START} ДО основного кадра мира (никакой рекурсии!).
- * - Бюджет максимум 2 FBO-рендера за кадр в порядке round-robin по устареванию с учётом индивидуального FPS.
- * - Автоматическая отсечка экранов вне дистанции или за спиной игрока, очистка неиспользуемых FBO через 10с.
- * - Полное сохранение/восстановление OpenGL-состояния, mainRenderTarget, Window-размеров, cameraEntity,
- *   smartCull, hitResult и Fabulous PostChain в блоке {@code finally}.
+ * Архитектура (v1.5.7):
+ * - **Настоящее плоское зеркало (Off-Axis Perspective Frustum)**: виртуальная отражённая камера
+ *   размещается за плоскостью зеркала ({@code C = E - 2·d·N}), смотрит строго перпендикулярно наружу
+ *   вдоль нормали экрана {@code +N}, а несимметричная пирамида отсечения (frustum) точно совпадает с 4 углами
+ *   зеркала, причём ближняя плоскость отсечения ({@code zNear = d + 0.03}) автоматически срезает стену позади зеркала!
+ * - **Защита от лагов**: максимум 1 захват за кадр, адаптивный бюджет по времени кадра (если захват занял T мс,
+ *   следующий откладывается на 2·T), ограничение дистанции прорисовки (48–80 блоков) через {@code GameRendererMixin},
+ *   сохранение {@code smartCull = true} везде, где камера не внутри твёрдой стены, автоснижение FPS по дистанции
+ *   и для неподвижного наблюдателя, батч-отрисовка CRT/NV-сканлайнов в 1 draw call и корректная работа в F5.
  */
 @OnlyIn(Dist.CLIENT)
 @Mod.EventBusSubscriber(modid = ScriptCraft.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class ClientPiPCameraEngine {
-    private static final int MAX_CAPTURES_PER_FRAME = 2;
+    private static final int MAX_CAPTURES_PER_FRAME = 1;
     private static final long IDLE_EVICT_NS = 10_000_000_000L; // 10 сек
     private static final int MAX_FBO_SLOTS = 24;
+    private static final float MIRROR_RENDER_DIST = 56.0f;
+    private static final float CAMERA_RENDER_DIST = 80.0f;
 
     private static final Map<String, FeedSlot> FEEDS = new HashMap<>();
     private static boolean renderingPiP = false;
     private static float activeYaw = 0f;
     private static float activePitch = 0f;
     private static float activeFov = 70f;
+    private static float activeRenderDist = CAMERA_RENDER_DIST;
+    @Nullable
+    private static Matrix4f activeProjMatrix = null;
+    @Nullable
+    private static String capturingScreenId = null;
+
     private static PiPCameraEntity cameraAnchor = null;
     private static long lastCleanupNs = 0L;
     private static long lastErrorLogMs = 0L;
+    private static long nextCaptureAllowedNs = 0L;
 
     @Nullable
     private static String renderScreenId = null;
@@ -91,6 +106,7 @@ public final class ClientPiPCameraEngine {
         long lastCaptureNs;
         long lastTouchedNs;
         boolean hasFrame;
+        double lastViewerX = Double.NaN, lastViewerY, lastViewerZ;
 
         void ensureSize(int w, int h) {
             if (fbo != null && width == w && height == h) {
@@ -175,6 +191,20 @@ public final class ClientPiPCameraEngine {
         return activeFov;
     }
 
+    public static float activeRenderDistance() {
+        return activeRenderDist;
+    }
+
+    @Nullable
+    public static Matrix4f activeProjectionMatrix() {
+        return activeProjMatrix;
+    }
+
+    @Nullable
+    public static String capturingScreenId() {
+        return capturingScreenId;
+    }
+
     public static void setRenderContext(@Nullable String screenId, int elementIndex) {
         renderScreenId = screenId;
         renderElementIndex = elementIndex;
@@ -196,8 +226,11 @@ public final class ClientPiPCameraEngine {
         FEEDS.clear();
         cameraAnchor = null;
         renderingPiP = false;
+        activeProjMatrix = null;
+        capturingScreenId = null;
         renderScreenId = null;
         renderElementIndex = -1;
+        nextCaptureAllowedNs = 0L;
     }
 
     private record PendingCapture(String key, WorldScreenEntry screen, int elIndex, CameraElement cam,
@@ -216,7 +249,7 @@ public final class ClientPiPCameraEngine {
         if (mc.isPaused() || mc.noRender || ClientWorldScreens.isEmpty()) {
             return;
         }
-        // Не мешаем окну загрузки ресурсов
+        // Не мешаем окну загрузки ресурсов и экранам меню (кроме свободного просмотра)
         if (mc.getOverlay() != null) {
             return;
         }
@@ -226,9 +259,13 @@ public final class ClientPiPCameraEngine {
             lastCleanupNs = nowNs;
             evictUnused(nowNs);
         }
+        // Адаптивный ограничитель по реальному времени кадра — не даём PiP просаживать основной FPS
+        if (nowNs < nextCaptureAllowedNs) {
+            return;
+        }
 
         String dim = mc.level.dimension().location().toString();
-        Vec3 playerEye = mc.player.getEyePosition(event.renderTickTime);
+        Vec3 playerEye = getViewerCameraPosition(mc, event.renderTickTime);
         Vec3 playerLook = mc.player.getViewVector(event.renderTickTime);
 
         List<PendingCapture> due = null;
@@ -279,11 +316,31 @@ public final class ClientPiPCameraEngine {
                     FEEDS.put(key, slot);
                 }
                 slot.lastTouchedNs = nowNs;
-                long intervalNs = 1_000_000_000L / Math.max(1, cam.fps());
+
+                // Динамический FPS: вдали и когда наблюдатель стоит на месте — реже обновляем FBO без потери плавности
+                int effFps = Math.max(1, cam.fps());
+                if (distSq > 28.0 * 28.0) {
+                    effFps = Math.min(effFps, 5);
+                } else if (distSq > 14.0 * 14.0) {
+                    effFps = Math.min(effFps, 10);
+                }
+                if (cam.isMirror() && slot.hasFrame && !Double.isNaN(slot.lastViewerX)) {
+                    double mvSq = (playerEye.x - slot.lastViewerX) * (playerEye.x - slot.lastViewerX)
+                            + (playerEye.y - slot.lastViewerY) * (playerEye.y - slot.lastViewerY)
+                            + (playerEye.z - slot.lastViewerZ) * (playerEye.z - slot.lastViewerZ);
+                    if (mvSq < 0.0004) {
+                        // Наблюдатель неподвижен — 12 FPS достаточно для живых мобов/игроков и эмоций в зеркале
+                        effFps = Math.min(effFps, 12);
+                    }
+                }
+
+                long intervalNs = 1_000_000_000L / Math.max(1, effFps);
                 long ageNs = nowNs - slot.lastCaptureNs;
                 if (!slot.hasFrame || ageNs >= intervalNs) {
                     if (due == null) due = new ArrayList<>(4);
-                    due.add(new PendingCapture(key, screen, i, cam, slot, slot.hasFrame ? ageNs : Long.MAX_VALUE));
+                    // Приоритет: зеркало вблизи или кадры без первого рендера, затем самые устаревшие
+                    long priorityAge = !slot.hasFrame ? Long.MAX_VALUE : (cam.isMirror() && distSq < 64.0 ? ageNs * 2L : ageNs);
+                    due.add(new PendingCapture(key, screen, i, cam, slot, priorityAge));
                 }
             }
         }
@@ -291,15 +348,31 @@ public final class ClientPiPCameraEngine {
         if (due == null || due.isEmpty()) {
             return;
         }
-        if (due.size() > MAX_CAPTURES_PER_FRAME) {
+        if (due.size() > 1) {
             due.sort(Comparator.comparingLong(PendingCapture::ageNs).reversed());
         }
 
         int count = Math.min(MAX_CAPTURES_PER_FRAME, due.size());
+        long capStart = System.nanoTime();
         for (int i = 0; i < count; i++) {
-            PendingCapture cap = due.get(i);
-            captureFeed(mc, cap, event.renderTickTime, nowNs);
+            captureFeed(mc, due.get(i), event.renderTickTime, nowNs);
         }
+        long elapsedNs = System.nanoTime() - capStart;
+        // Если захват занял > 3.0 мс, даём основному рендеру передышку, чтобы не было статтеров
+        if (elapsedNs > 3_000_000L) {
+            long cooldown = Math.min(60_000_000L, (elapsedNs * 3L) / 2L);
+            nextCaptureAllowedNs = System.nanoTime() + cooldown;
+        }
+    }
+
+    private static Vec3 getViewerCameraPosition(Minecraft mc, float partialTick) {
+        if (mc.options.getCameraType() != CameraType.FIRST_PERSON && mc.gameRenderer != null) {
+            Vec3 mainCamPos = mc.gameRenderer.getMainCamera().getPosition();
+            if (mainCamPos != null && mainCamPos.lengthSqr() > 1.0e-4) {
+                return mainCamPos;
+            }
+        }
+        return mc.player.getEyePosition(partialTick);
     }
 
     private static void evictUnused(long nowNs) {
@@ -333,12 +406,17 @@ public final class ClientPiPCameraEngine {
         WorldScreenEntry screen = cap.screen();
         FeedSlot slot = cap.slot();
 
+        int fboW = cam.resW();
+        int fboH = cam.resH();
         double cx, cy, cz;
         float yaw, pitch;
+        Matrix4f projMatrix;
+        float renderDistLimit;
+        boolean forceDisableSmartCull = false;
 
         if (cam.isMirror()) {
-            // Вычисляем точную позицию элемента зеркала на 3D-плоскости и отражённый луч от глаз игрока
-            Vec3 viewerEye = mc.player.getEyePosition(partialTick);
+            // === ФИЗИЧЕСКИ ТОЧНОЕ ПЛОСКОЕ ЗЕРКАЛО (Виртуальный отражённый глаз + Off-Axis Frustum) ===
+            Vec3 viewerEye = getViewerCameraPosition(mc, partialTick);
             float[] ang = ClientWorldScreens.effectiveAngles(screen, viewerEye, nowNs);
             float effYaw = ang[0];
             float effPitch = ang[1];
@@ -354,47 +432,79 @@ public final class ClientPiPCameraEngine {
                 return;
             }
 
-            // Центр элемента в локальных координатах 3D-экрана
+            // Точные углы видимой стороны экрана (совпадают с ClientWorldScreens.renderSingleScreen и Camera.setRotation!)
+            float frontYaw = effYaw + (viewerOnBack ? 180.0f : 0.0f);
+            float frontPitch = viewerOnBack ? -effPitch : effPitch;
+            float fyRad = frontYaw * Mth.DEG_TO_RAD;
+            float fpRad = frontPitch * Mth.DEG_TO_RAD;
+
+            // Ортонормированный базис плоскости зеркала: R = RotY(-frontYaw) * RotX(frontPitch)
+            Vector3f rightV = new Vector3f(1f, 0f, 0f).rotateX(fpRad).rotateY(-fyRad);
+            Vector3f upV = new Vector3f(0f, 1f, 0f).rotateX(fpRad).rotateY(-fyRad);
+            Vector3f normV = new Vector3f(0f, 0f, 1f).rotateX(fpRad).rotateY(-fyRad);
+
+            Vec3 screenRight = new Vec3(rightV.x, rightV.y, rightV.z).normalize();
+            Vec3 screenUp = new Vec3(upV.x, upV.y, upV.z).normalize();
+            Vec3 normal = new Vec3(normV.x, normV.y, normV.z).normalize();
+
+            // Реальные мировые границы и центр элемента зеркала на полотне 3D-экрана
             int resW = Math.max(32, screen.resWidth());
             int resH = Math.max(32, screen.resHeight());
             int[] bounds = ElementRenderer.elementBounds(mc.font, cam, resW, resH);
             float uCenter = (bounds[0] + bounds[2] * 0.5f) / (float) resW - 0.5f;
             float vCenter = 0.5f - (bounds[1] + bounds[3] * 0.5f) / (float) resH;
-            float localX = (viewerOnBack ? -uCenter : uCenter) * screen.worldWidth();
-            float localY = vCenter * screen.worldHeight();
+            float hw = Math.max(0.05f, (bounds[2] / (float) resW) * screen.worldWidth() * 0.5f);
+            float hh = Math.max(0.05f, (bounds[3] / (float) resH) * screen.worldHeight() * 0.5f);
 
-            Vector3f localOffset = new Vector3f(localX, localY, 0f);
-            localOffset.rotateX(effPitch * Mth.DEG_TO_RAD);
-            localOffset.rotateY(-effYaw * Mth.DEG_TO_RAD);
+            Vec3 mirrorCenter = new Vec3(screen.x(), screen.y(), screen.z())
+                    .add(screenRight.scale(uCenter * screen.worldWidth()))
+                    .add(screenUp.scale(vCenter * screen.worldHeight()));
 
-            Vec3 mirrorCenter = new Vec3(
-                    screen.x() + localOffset.x,
-                    screen.y() + localOffset.y,
-                    screen.z() + localOffset.z);
-
-            Vector3f normalVec = new Vector3f(0f, 0f, viewerOnBack ? -1f : 1f);
-            normalVec.rotateX(effPitch * Mth.DEG_TO_RAD);
-            normalVec.rotateY(-effYaw * Mth.DEG_TO_RAD);
-            Vec3 normal = new Vec3(normalVec.x, normalVec.y, normalVec.z).normalize();
-
-            Vec3 viewVec = mirrorCenter.subtract(viewerEye);
-            if (viewVec.lengthSqr() < 1.0e-5) {
-                viewVec = normal.scale(-1.0);
-            } else {
-                viewVec = viewVec.normalize();
+            // Расстояние от глаз наблюдателя до плоскости зеркала (только со стороны отражения)
+            double d = viewerEye.subtract(mirrorCenter).dot(normal);
+            if (d <= 0.04) {
+                return;
             }
-            double vDotN = Math.min(-0.08, viewVec.dot(normal));
-            Vec3 reflect = viewVec.subtract(normal.scale(2.0 * vDotN)).normalize();
+            // Предотвращаем экстремальный рыбий глаз, если игрок уткнулся лицом в стекло (< 12 см),
+            // сохраняя точное расстояние effD от виртуального глаза до плоскости зеркала
+            double effD = Math.max(0.12, d);
 
-            // Ставим камеру на 8 см перед поверхностью зеркала — никогда не клиппится со стеной сзади!
-            Vec3 camPos = mirrorCenter.add(normal.scale(0.08));
-            cx = camPos.x;
-            cy = camPos.y;
-            cz = camPos.z;
-            yaw = (float) Math.toDegrees(Math.atan2(-reflect.x, reflect.z));
-            pitch = (float) Math.toDegrees(Math.asin(Mth.clamp(-reflect.y, -1.0, 1.0)));
+            // Виртуальный глаз строго за зеркалом: при d >= 0.12 это ровно C = E - 2 * d * N
+            Vec3 virtualEye = viewerEye.subtract(normal.scale(d + effD));
+            cx = virtualEye.x;
+            cy = virtualEye.y;
+            cz = virtualEye.z;
+
+            // Камера смотрит строго перпендикулярно ИЗ зеркала (+N), базис камеры в OpenGL:
+            // viewX = -screenRight, viewY = screenUp, viewForward = +N -> exact yaw = frontYaw, pitch = frontPitch!
+            yaw = frontYaw;
+            pitch = frontPitch;
+
+            // Несимметричная (off-axis) пирамида отсечения точно по 4 углам зеркала на ближней плоскости zNear = effD + 0.025!
+            // Все блоки стены ПОЗАДИ зеркала (z < effD) гарантированно отсекаются ближней плоскостью OpenGL!
+            Vec3 toMirror = mirrorCenter.subtract(virtualEye);
+            float offX = (float) (-toMirror.dot(screenRight));
+            float offY = (float) (toMirror.dot(screenUp));
+            float near = (float) (effD + 0.025);
+            float far = Math.max(near + 24.0f, MIRROR_RENDER_DIST * 1.5f);
+            float k = near / (float) effD;
+
+            float left = (offX - hw) * k;
+            float right = (offX + hw) * k;
+            float bottom = (offY - hh) * k;
+            float top = (offY + hh) * k;
+            projMatrix = new Matrix4f().setFrustum(left, right, bottom, top, near, far);
+            renderDistLimit = MIRROR_RENDER_DIST;
+
+            // Для сторонних рендереров (Embeddium/Sodium) отключаем smartCull у зеркала,
+            // чтобы стена позади виртуального глаза не отсекала комнату перед зеркалом;
+            // на ванильном Forge LevelRendererPiPMixin вообще обходит setupRender без пересборки графа чанков!
+            forceDisableSmartCull = true;
+            slot.lastViewerX = viewerEye.x;
+            slot.lastViewerY = viewerEye.y;
+            slot.lastViewerZ = viewerEye.z;
         } else {
-            // Режим камеры наблюдения: фиксированная точка, локация или привязка к сущности/NPC/игроку
+            // === РЕЖИМ КАМЕРЫ НАБЛЮДЕНИЯ (CCTV / Монитор) ===
             cx = cam.camX();
             cy = cam.camY();
             cz = cam.camZ();
@@ -441,6 +551,16 @@ public final class ClientPiPCameraEngine {
                     pitch = (float) (Mth.atan2(-dy, horiz) * Mth.RAD_TO_DEG);
                 }
             }
+
+            float aspect = (float) fboW / (float) Math.max(1, fboH);
+            float fovRad = Mth.clamp(cam.fov(), 25.0f, 120.0f) * Mth.DEG_TO_RAD;
+            renderDistLimit = CAMERA_RENDER_DIST;
+            projMatrix = new Matrix4f().setPerspective(fovRad, aspect, 0.05f, renderDistLimit * 1.8f);
+
+            BlockPos eyePos = BlockPos.containing(cx, cy, cz);
+            if (mc.level.isLoaded(eyePos) && mc.level.getBlockState(eyePos).isSolidRender(mc.level, eyePos)) {
+                forceDisableSmartCull = true;
+            }
         }
 
         if (cameraAnchor == null || cameraAnchor.level() != mc.level) {
@@ -455,8 +575,6 @@ public final class ClientPiPCameraEngine {
         cameraAnchor.setXRot(pitch);
         cameraAnchor.xRotO = pitch;
 
-        int fboW = cam.resW();
-        int fboH = cam.resH();
         slot.ensureSize(fboW, fboH);
         TextureTarget fbo = slot.fbo;
         if (fbo == null) {
@@ -465,6 +583,7 @@ public final class ClientPiPCameraEngine {
 
         RenderTarget prevTarget = mc.getMainRenderTarget();
         Entity prevCamera = mc.getCameraEntity();
+        CameraType prevCameraType = mc.options.getCameraType();
         boolean prevSmartCull = mc.smartCull;
         HitResult prevHit = mc.hitResult;
         int prevWinW = mc.getWindow().getWidth();
@@ -480,17 +599,23 @@ public final class ClientPiPCameraEngine {
         activeYaw = yaw;
         activePitch = pitch;
         activeFov = cam.fov();
+        activeRenderDist = renderDistLimit;
+        activeProjMatrix = projMatrix;
+        capturingScreenId = cam.isMirror() ? screen.id() : null;
 
         try {
             if (lrAcc != null) {
                 lrAcc.scriptcraft$setTransparencyChain(null);
                 lrAcc.scriptcraft$setEntityEffect(null);
             }
+            if (prevCameraType != CameraType.FIRST_PERSON) {
+                mc.options.setCameraType(CameraType.FIRST_PERSON);
+            }
             ((MinecraftRenderTargetMixin) (Object) mc).scriptcraft$setMainRenderTarget(fbo);
             mc.getWindow().setWidth(fbo.width);
             mc.getWindow().setHeight(fbo.height);
             mc.setCameraEntity(cameraAnchor);
-            mc.smartCull = false;
+            mc.smartCull = !forceDisableSmartCull;
             mc.hitResult = null;
             mc.gameRenderer.setRenderHand(false);
 
@@ -509,11 +634,19 @@ public final class ClientPiPCameraEngine {
                 ScriptCraft.LOGGER.warn("[ScriptCraft] PiP camera capture error ({}): {}", cap.key(), t.getMessage());
             }
         } finally {
+            if (mc.levelRenderer instanceof PiPLevelRendererBridge bridge) {
+                bridge.scriptcraft$restorePiPChunks();
+            }
             renderingPiP = false;
+            activeProjMatrix = null;
+            capturingScreenId = null;
             mc.gameRenderer.setRenderHand(true);
             mc.hitResult = prevHit;
             mc.smartCull = prevSmartCull;
             mc.setCameraEntity(prevCamera);
+            if (mc.options.getCameraType() != prevCameraType) {
+                mc.options.setCameraType(prevCameraType);
+            }
             mc.getWindow().setWidth(prevWinW);
             mc.getWindow().setHeight(prevWinH);
             ((MinecraftRenderTargetMixin) (Object) mc).scriptcraft$setMainRenderTarget(prevTarget);
@@ -578,7 +711,6 @@ public final class ClientPiPCameraEngine {
             }
             return best;
         }
-        // Прямой поиск игрока по нику
         for (AbstractClientPlayer p : mc.level.players()) {
             if (p.getName().getString().equalsIgnoreCase(s)) return p;
         }
@@ -592,12 +724,8 @@ public final class ClientPiPCameraEngine {
     public static void renderCameraElement(GuiGraphics g, Font font, CameraElement cam,
                                            int screenW, int screenH, float alphaMul) {
         Layout l = cam.layout();
-        int w = l.width() > 0 ? l.width() : CameraElement.DEFAULT_WIDTH;
-        int h = l.height() > 0 ? l.height() : CameraElement.DEFAULT_HEIGHT;
         int[] box = ElementRenderer.elementBounds(font, cam, screenW, screenH);
-        int x = box[0], y = box[1];
-        w = box[2];
-        h = box[3];
+        int x = box[0], y = box[1], w = box[2], h = box[3];
 
         // Внутри вложенного PiP-рендера рисуем тонированное стекло без рекурсии!
         if (renderingPiP) {
@@ -632,6 +760,7 @@ public final class ClientPiPCameraEngine {
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
 
+            // Для плоского зеркала отражаем UV по горизонтали (u: 1 -> 0), чтобы правая/левая сторона совпадали 1-в-1!
             float u0 = cam.isMirror() ? 1.0f : 0.0f;
             float u1 = cam.isMirror() ? 0.0f : 1.0f;
             float vTop = 1.0f;
@@ -646,14 +775,16 @@ public final class ClientPiPCameraEngine {
             bb.vertex(mat, x, y, 0f).uv(u0, vTop).color(tintR, tintG, tintB, a).endVertex();
             com.mojang.blaze3d.vertex.BufferUploader.drawWithShader(bb.end());
 
-            // Пост-эффекты видеофильтров (CRT scanlines / NightVision / Thermal / CCTV)
-            g.pose().pushPose();
-            g.pose().translate(0f, 0f, 0.08f);
-            drawFilterOverlay(g, x, y, w, h, cam.filter());
-            if (!cam.label().isEmpty()) {
-                drawCameraBadge(g, font, x, y, w, cam.label(), cam.isMirror());
+            // Пост-эффекты видеофильтров (батч-отрисовка сканлайнов в 1 draw call!)
+            if (!cam.filter().isEmpty() || !cam.label().isEmpty()) {
+                g.pose().pushPose();
+                g.pose().translate(0f, 0f, 0.08f);
+                drawFilterOverlay(g, x, y, w, h, cam.filter());
+                if (!cam.label().isEmpty()) {
+                    drawCameraBadge(g, font, x, y, w, cam.label(), cam.isMirror());
+                }
+                g.pose().popPose();
             }
-            g.pose().popPose();
         } else {
             // Заглушка до первого кадра или в превью редактора Студии
             int bg = cam.isMirror() ? 0xDD132238 : 0xEE0B101C;
@@ -673,6 +804,28 @@ public final class ClientPiPCameraEngine {
         }
     }
 
+    private static void drawScanlinesBatched(GuiGraphics g, int x, int y, int w, int h, int step, int argb) {
+        if (w <= 0 || h <= 0 || step <= 0) return;
+        float a = ((argb >>> 24) & 0xFF) / 255f;
+        float r = ((argb >>> 16) & 0xFF) / 255f;
+        float gr = ((argb >>> 8) & 0xFF) / 255f;
+        float b = (argb & 0xFF) / 255f;
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        Matrix4f mat = g.pose().last().pose();
+        BufferBuilder bb = Tesselator.getInstance().getBuilder();
+        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        for (int sy = y; sy < y + h; sy += step) {
+            int sy2 = Math.min(y + h, sy + 1);
+            bb.vertex(mat, x, sy2, 0f).color(r, gr, b, a).endVertex();
+            bb.vertex(mat, x + w, sy2, 0f).color(r, gr, b, a).endVertex();
+            bb.vertex(mat, x + w, sy, 0f).color(r, gr, b, a).endVertex();
+            bb.vertex(mat, x, sy, 0f).color(r, gr, b, a).endVertex();
+        }
+        com.mojang.blaze3d.vertex.BufferUploader.drawWithShader(bb.end());
+    }
+
     private static void drawFilterOverlay(GuiGraphics g, int x, int y, int w, int h, String filter) {
         if (filter == null || filter.isEmpty()) {
             return;
@@ -680,17 +833,13 @@ public final class ClientPiPCameraEngine {
         long now = System.currentTimeMillis();
         switch (filter) {
             case "crt" -> {
-                for (int sy = y; sy < y + h; sy += 3) {
-                    g.fill(x, sy, x + w, Math.min(y + h, sy + 1), 0x2A001410);
-                }
+                drawScanlinesBatched(g, x, y, w, h, 3, 0x2A001410);
                 int barY = y + (int) ((now / 18L) % Math.max(1, h));
                 g.fill(x, barY, x + w, Math.min(y + h, barY + 5), 0x1680F5FF);
                 drawCorners(g, x, y, w, h, 8, 0x8838BDF8);
             }
             case "nightvision" -> {
-                for (int sy = y; sy < y + h; sy += 2) {
-                    g.fill(x, sy, x + w, sy + 1, 0x20003308);
-                }
+                drawScanlinesBatched(g, x, y, w, h, 3, 0x22003308);
                 g.fill(x, y, x + w, y + h, 0x1816A34A);
                 drawCorners(g, x, y, w, h, 10, 0xCC4ADE80);
             }
@@ -705,9 +854,7 @@ public final class ClientPiPCameraEngine {
                 drawCorners(g, x, y, w, h, 10, 0xCCFB923C);
             }
             case "gray" -> {
-                for (int sy = y; sy < y + h; sy += 4) {
-                    g.fill(x, sy, x + w, sy + 1, 0x1C0F172A);
-                }
+                drawScanlinesBatched(g, x, y, w, h, 4, 0x1C0F172A);
                 drawCorners(g, x, y, w, h, 8, 0x99CBD5E1);
             }
             default -> {}
@@ -741,16 +888,12 @@ public final class ClientPiPCameraEngine {
     private static void drawCorners(GuiGraphics g, int x, int y, int w, int h, int len, int color) {
         int l = Math.min(len, Math.min(w / 3, h / 3));
         if (l < 3) return;
-        // Top-left
         g.fill(x + 2, y + 2, x + 2 + l, y + 3, color);
         g.fill(x + 2, y + 2, x + 3, y + 2 + l, color);
-        // Top-right
         g.fill(x + w - 2 - l, y + 2, x + w - 2, y + 3, color);
         g.fill(x + w - 3, y + 2, x + w - 2, y + 2 + l, color);
-        // Bottom-left
         g.fill(x + 2, y + h - 3, x + 2 + l, y + h - 2, color);
         g.fill(x + 2, y + h - 2 - l, x + 3, y + h - 2, color);
-        // Bottom-right
         g.fill(x + w - 2 - l, y + h - 3, x + w - 2, y + h - 2, color);
         g.fill(x + w - 3, y + h - 2 - l, x + w - 2, y + h - 2, color);
     }

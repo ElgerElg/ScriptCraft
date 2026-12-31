@@ -483,6 +483,10 @@ public final class ClientWorldScreens {
         try {
             for (DrawItem item : visible) {
                 WorldScreenEntry screen = item.entry();
+                String capId = ClientPiPCameraEngine.capturingScreenId();
+                if (capId != null && capId.equalsIgnoreCase(screen.id())) {
+                    continue;
+                }
                 float[] ang = effectiveAngles(screen, camPos, nowNs);
                 // Вычисляем, с какой стороны экрана находится камера, и рисуем ТОЛЬКО видимую сторону
                 Vector3f camRel = new Vector3f(

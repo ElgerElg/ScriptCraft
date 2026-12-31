@@ -50,7 +50,9 @@
     "BlockEntityRenderDispatcherMixin",
     "GuiGraphicsScissorMixin",
     "MinecraftRenderTargetMixin",
-    "LevelRendererPiPAccessor"
+    "LevelRendererPiPAccessor",
+    "LevelRendererPiPMixin",
+    "ViewAreaAccessor"
   ],
   "injectors": {
     "defaultRequire": 1
