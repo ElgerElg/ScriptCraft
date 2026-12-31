@@ -227,6 +227,7 @@ public final class ServerEvents {
         HudManager.savePersistentWaypoints();
         com.scriptcraft.script.runtime.DecalManager.savePersistent();
         com.scriptcraft.world.BlockStorageManager.save();
+        com.scriptcraft.world.MovingStructureManager.onServerStopping(event.getServer());
         com.scriptcraft.skin.SkinManager.onServerStopping();
     }
 

@@ -33,24 +33,24 @@ public final class MovingStructureCollision {
      * Добавляет твёрдые per-cell коллайдеры активных движущихся конструкций к списку коллизий сущности.
      * При отсутствии активных структур стоит 0 аллокаций.
      */
-    public static List<VoxelShape> appendColliders(Level level, AABB query, List<VoxelShape> base) {
+    public static List<VoxelShape> appendColliders(Level level, @Nullable net.minecraft.world.entity.Entity entity,
+                                                   AABB query, List<VoxelShape> base) {
         if (level == null || query == null) return base;
         if (level.isClientSide) {
             ClientColliderProvider cp = clientProvider;
             if (cp == null) return base;
-            List<VoxelShape> extra = null;
             List<VoxelShape> tmp = new ArrayList<>(4);
             if (!cp.collect(level, query, tmp) || tmp.isEmpty()) {
                 return base;
             }
-            extra = new ArrayList<>(base.size() + tmp.size());
+            List<VoxelShape> extra = new ArrayList<>(base.size() + tmp.size());
             extra.addAll(base);
             extra.addAll(tmp);
             return extra;
         }
         if (!MovingStructureManager.hasAny()) return base;
         List<VoxelShape> tmp = new ArrayList<>(4);
-        if (!MovingStructureManager.collectColliders(level, query, tmp) || tmp.isEmpty()) {
+        if (!MovingStructureManager.collectColliders(level, entity, query, tmp) || tmp.isEmpty()) {
             return base;
         }
         List<VoxelShape> out = new ArrayList<>(base.size() + tmp.size());

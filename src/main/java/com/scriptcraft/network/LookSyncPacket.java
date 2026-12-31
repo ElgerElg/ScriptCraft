@@ -122,7 +122,7 @@ public record LookSyncPacket(
     }
 
     public static void handle(LookSyncPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientLookTracker.onSync(msg));
+        ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientLookTracker.onSync(msg)));
         ctx.get().setPacketHandled(true);
     }
 }

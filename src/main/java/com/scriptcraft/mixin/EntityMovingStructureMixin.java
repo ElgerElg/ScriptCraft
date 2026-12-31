@@ -30,6 +30,6 @@ public abstract class EntityMovingStructureMixin {
         if (entity != null && (entity.isSpectator() || entity.noPhysics)) {
             return base;
         }
-        return MovingStructureCollision.appendColliders(level, box, base);
+        return MovingStructureCollision.appendColliders(level, entity, box, base);
     }
 }

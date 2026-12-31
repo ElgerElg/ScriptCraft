@@ -64,6 +64,8 @@ public final class ClientMovingStructures {
         double prevX, prevY, prevZ, curX, curY, curZ;
         float startRotX, startRotY, startRotZ, targetRotX, targetRotY, targetRotZ;
         float prevRotX, prevRotY, prevRotZ, curRotX, curRotY, curRotZ;
+        double tickDx, tickDy, tickDz;
+        float tickDRotY;
         int elapsedTicks;
         int durationTicks = 1;
         String easing = "smooth";
@@ -100,6 +102,9 @@ public final class ClientMovingStructures {
 
     private static final Map<String, ClientStruct> STRUCTURES = new ConcurrentHashMap<>();
     private static final Map<Integer, String> RIDING_ENTITIES = new java.util.HashMap<>();
+    private static String localRidingStructId = null;
+    private static boolean localCarriedThisTick = false;
+    private static double localPreCarryX, localPreCarryY, localPreCarryZ;
 
     static {
         MovingStructureCollision.registerClientProvider(ClientMovingStructures::collectColliders);
@@ -115,12 +120,19 @@ public final class ClientMovingStructures {
     public static void reset() {
         STRUCTURES.clear();
         RIDING_ENTITIES.clear();
+        localRidingStructId = null;
+        localCarriedThisTick = false;
     }
 
     public static void onPacket(MovingStructurePacket p) {
         if (p == null) return;
+        if (p.action() == MovingStructurePacket.CLEAR_ALL) {
+            reset();
+            return;
+        }
         if (p.action() == MovingStructurePacket.REMOVE) {
             STRUCTURES.remove(p.id());
+            if (p.id().equals(localRidingStructId)) localRidingStructId = null;
             return;
         }
         if (p.action() == MovingStructurePacket.REMOVE_PLACED) {
@@ -204,21 +216,26 @@ public final class ClientMovingStructures {
     }
 
     /**
-     * Вызывается в {@code ClientTickEvent.Phase.END} (после {@code LocalPlayer.tick()}):
-     * 1) Плавно продвигает каждую конструкцию на 1 тик синхронно с сервером.
-     * 2) Плавно переносит стоящего {@link LocalPlayer} вверх/вниз/вбок/по кругу в полном lockstep с {@code xo/yo/zo} камеры!
-     * 3) Удаляет {@code REMOVE_PLACED} структуры ровно в момент прихода реальных блоков в чанк.
+     * Вызывается в {@code ClientTickEvent.Phase.START} (ДО {@code LocalPlayer.tick()}):
+     * 1) Продвигает конструкции на 1 тик, чтобы в физике {@code LocalPlayer.tick()} коллайдеры уже стояли на новом месте.
+     * 2) Безопасно переносит {@link LocalPlayer} с swept-захватом пола и защитой от вталкивания в соседние стены шахты.
      */
-    public static void tickClient(Minecraft mc) {
-        if (STRUCTURES.isEmpty() || mc == null || mc.level == null || mc.isPaused()) return;
+    public static void tickClientStart(Minecraft mc) {
+        localCarriedThisTick = false;
+        if (STRUCTURES.isEmpty() || mc == null || mc.level == null || mc.isPaused()) {
+            localRidingStructId = null;
+            return;
+        }
         String curDim = mc.level.dimension().location().toString();
         LocalPlayer player = mc.player;
         boolean canCarry = player != null && !player.isSpectator() && !player.noPhysics
                 && !player.getAbilities().flying && player.getVehicle() == null;
 
         List<String> toRemove = null;
-        Map<Integer, String> nextRiding = new java.util.HashMap<>();
+        String nextLocalRiding = null;
         for (ClientStruct cs : STRUCTURES.values()) {
+            cs.tickDx = cs.tickDy = cs.tickDz = 0.0;
+            cs.tickDRotY = 0f;
             if (!curDim.equalsIgnoreCase(cs.dimension)) continue;
 
             if (cs.pendingPlacedRemove) {
@@ -260,70 +277,123 @@ public final class ClientMovingStructures {
 
             double dx = cs.curX - cs.prevX, dy = cs.curY - cs.prevY, dz = cs.curZ - cs.prevZ;
             float dRotY = cs.curRotY - cs.prevRotY;
+            cs.tickDx = dx; cs.tickDy = dy; cs.tickDz = dz; cs.tickDRotY = dRotY;
+
+            if (!canCarry || nextLocalRiding != null) continue;
             if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6 && Math.abs(dz) < 1e-6 && Math.abs(dRotY) < 1e-4f) {
                 continue;
             }
 
-            AABB coarse = coarseBox(cs, cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY).inflate(0.55, 0.95, 0.55);
+            boolean wasRiding = cs.id.equals(localRidingStructId);
+            AABB coarse = coarseBox(cs, cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY)
+                    .minmax(coarseBox(cs, cs.curX, cs.curY, cs.curZ, cs.curRotY))
+                    .inflate(0.55, wasRiding ? 1.25 : 0.95, 0.55);
+            AABB pb = player.getBoundingBox();
+            if (!pb.intersects(coarse)) continue;
 
-            // 1. Локальный игрок (в полном lockstep с камерой xo/yo/zo)
-            if (canCarry && player.getBoundingBox().intersects(coarse)) {
-                AABB pb = player.getBoundingBox();
-                boolean standing = false;
-                double bestNewTop = Double.NEGATIVE_INFINITY;
-                for (Cell c : cs.solidCells) {
-                    AABB prevCb = MovingStructureManager.cellWorldBox(
-                            cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY,
-                            c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
-                    if (pb.maxX > prevCb.minX + 0.01 && pb.minX < prevCb.maxX - 0.01
-                            && pb.maxZ > prevCb.minZ + 0.01 && pb.minZ < prevCb.maxZ - 0.01
-                            && pb.minY >= prevCb.maxY - 0.35 && pb.minY <= prevCb.maxY + 0.45) {
-                        AABB curCb = MovingStructureManager.cellWorldBox(
-                                cs.curX, cs.curY, cs.curZ, cs.curRotY,
-                                c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
-                        if (curCb.maxY > bestNewTop) {
-                            bestNewTop = curCb.maxY;
-                            standing = true;
-                        }
-                    }
-                }
-
-                if (standing) {
-                    double carryX = dx, carryZ = dz;
-                    if (Math.abs(dRotY) > 1e-4f) {
-                        double rad = Math.toRadians(dRotY);
-                        double cos = Math.cos(rad), sin = Math.sin(rad);
-                        double rx = player.getX() - (cs.prevX + 0.5);
-                        double rz = player.getZ() - (cs.prevZ + 0.5);
-                        carryX += (rx * cos + rz * sin) - rx;
-                        carryZ += (-rx * sin + rz * cos) - rz;
-                        player.setYRot(player.getYRot() + dRotY);
-                    }
-                    Vec3 vel = player.getDeltaMovement();
-                    boolean jumpingUp = vel.y > 0.12;
-                    double nextY;
-                    if (jumpingUp) {
-                        nextY = Math.max(player.getY(), bestNewTop);
-                    } else if (dy > 0) {
-                        nextY = Math.max(player.getY() + dy, bestNewTop);
-                    } else {
-                        // При спуске мягко «приклеиваем» ноги к полу лифта — 0 подпрыгиваний и 0 урона от падения!
-                        nextY = bestNewTop;
-                    }
-                    // НЕ трогаем player.xo/yo/zo — они держат начало тика, чтобы камера интерполировалась 1:1 с лифтом!
-                    player.setPos(player.getX() + carryX, nextY, player.getZ() + carryZ);
-                    if (!jumpingUp) {
-                        player.setOnGround(true);
-                        player.fallDistance = 0f;
-                        if (vel.y < 0.0) {
-                            player.setDeltaMovement(vel.x, 0.0, vel.z);
-                        }
+            boolean standing = false;
+            double bestNewTop = Double.NEGATIVE_INFINITY;
+            double floorCx = player.getX(), floorCz = player.getZ();
+            for (Cell c : cs.solidCells) {
+                AABB prevCb = MovingStructureManager.cellWorldBox(
+                        cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY,
+                        c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
+                AABB curCb = MovingStructureManager.cellWorldBox(
+                        cs.curX, cs.curY, cs.curZ, cs.curRotY,
+                        c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
+                double minTop = Math.min(prevCb.maxY, curCb.maxY);
+                double maxTop = Math.max(prevCb.maxY, curCb.maxY);
+                // Игнорируем крышу/потолок кабины (выше пояса игрока), захватываем только пол!
+                if (curCb.maxY > pb.minY + (wasRiding ? 1.15 : 0.85)) continue;
+                boolean horiz = pb.maxX > Math.min(prevCb.minX, curCb.minX) + 0.02
+                        && pb.minX < Math.max(prevCb.maxX, curCb.maxX) - 0.02
+                        && pb.maxZ > Math.min(prevCb.minZ, curCb.minZ) + 0.02
+                        && pb.minZ < Math.max(prevCb.maxZ, curCb.maxZ) - 0.02;
+                if (horiz && pb.minY >= minTop - (wasRiding ? 1.10 : 0.65)
+                        && pb.minY <= maxTop + (wasRiding ? 0.85 : 0.50)) {
+                    if (curCb.maxY > bestNewTop) {
+                        bestNewTop = curCb.maxY;
+                        floorCx = (curCb.minX + curCb.maxX) * 0.5;
+                        floorCz = (curCb.minZ + curCb.maxZ) * 0.5;
+                        standing = true;
                     }
                 }
             }
 
-            // 2. Все остальные игроки (RemotePlayer), мобы, NPC и сущности на лифте:
-            //    переносим на клиенте синхронно с лифтом, устраняя 150мс задержку сетевой lerp-интерполяции!
+            if (standing) {
+                nextLocalRiding = cs.id;
+                localPreCarryX = player.getX();
+                localPreCarryY = player.getY();
+                localPreCarryZ = player.getZ();
+                localCarriedThisTick = true;
+
+                double carryX = dx, carryZ = dz;
+                if (Math.abs(dRotY) > 1e-4f) {
+                    double rad = Math.toRadians(dRotY);
+                    double cos = Math.cos(rad), sin = Math.sin(rad);
+                    double rx = player.getX() - (cs.prevX + 0.5);
+                    double rz = player.getZ() - (cs.prevZ + 0.5);
+                    carryX += (rx * cos + rz * sin) - rx;
+                    carryZ += (-rx * sin + rz * cos) - rz;
+                    player.setYRot(player.getYRot() + dRotY);
+                }
+                Vec3 vel = player.getDeltaMovement();
+                boolean jumpingUp = vel.y > 0.14;
+                double nextY = jumpingUp
+                        ? Math.max(player.getY(), bestNewTop)
+                        : (dy > 0 ? Math.max(player.getY() + dy, bestNewTop) : bestNewTop);
+                MovingStructureManager.safeCarryEntity(mc.level, player, carryX, nextY, carryZ, floorCx, floorCz);
+                if (!jumpingUp) {
+                    player.setOnGround(true);
+                    player.fallDistance = 0f;
+                    if (vel.y < 0.0) {
+                        player.setDeltaMovement(vel.x, 0.0, vel.z);
+                    }
+                }
+            }
+        }
+        localRidingStructId = nextLocalRiding;
+        if (toRemove != null) {
+            for (String id : toRemove) {
+                STRUCTURES.remove(id);
+            }
+        }
+    }
+
+    /**
+     * Вызывается в {@code ClientTickEvent.Phase.END} (ПОСЛЕ {@code LocalPlayer.tick()} и {@code level.tickEntities()}):
+     * 1) Восстанавливает {@code player.xo/yo/zo} в начало тика для плавной 240 FPS интерполяции камеры 1:1 с лифтом.
+     * 2) Плавно переносит всех остальных игроков ({@code RemotePlayer}), мобов и сущностей без 150мс сетевой задержки.
+     */
+    public static void tickClientEnd(Minecraft mc) {
+        if (STRUCTURES.isEmpty() || mc == null || mc.level == null || mc.isPaused()) return;
+        String curDim = mc.level.dimension().location().toString();
+        LocalPlayer player = mc.player;
+
+        if (localCarriedThisTick && player != null) {
+            double d2 = (player.getX() - localPreCarryX) * (player.getX() - localPreCarryX)
+                    + (player.getY() - localPreCarryY) * (player.getY() - localPreCarryY)
+                    + (player.getZ() - localPreCarryZ) * (player.getZ() - localPreCarryZ);
+            if (d2 < 16.0) {
+                player.xo = localPreCarryX;
+                player.yo = localPreCarryY;
+                player.zo = localPreCarryZ;
+            }
+        }
+
+        Map<Integer, String> nextRiding = new java.util.HashMap<>();
+        for (ClientStruct cs : STRUCTURES.values()) {
+            if (cs.pendingPlacedRemove || !curDim.equalsIgnoreCase(cs.dimension)) continue;
+            double dx = cs.tickDx, dy = cs.tickDy, dz = cs.tickDz;
+            float dRotY = cs.tickDRotY;
+            if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6 && Math.abs(dz) < 1e-6 && Math.abs(dRotY) < 1e-4f) {
+                continue;
+            }
+
+            AABB coarse = coarseBox(cs, cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY)
+                    .minmax(coarseBox(cs, cs.curX, cs.curY, cs.curZ, cs.curRotY))
+                    .inflate(0.55, 1.15, 0.55);
+
             for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) {
                 if (e == null || e == player || e.isRemoved() || e.isSpectator() || e.noPhysics || e.getVehicle() != null) {
                     continue;
@@ -336,24 +406,32 @@ public final class ClientMovingStructures {
                 if (!eb.intersects(wasRiding ? coarse.inflate(0.25, 0.75, 0.25) : coarse)) {
                     continue;
                 }
-                double belowTol = wasRiding ? 0.95 : 0.60;
+                double belowTol = wasRiding ? 1.10 : 0.65;
                 double aboveTol = wasRiding ? 0.95 : 0.65;
                 boolean standing = false;
                 double bestPrevTop = Double.NEGATIVE_INFINITY;
                 double bestNewTop = Double.NEGATIVE_INFINITY;
+                double floorCx = e.getX(), floorCz = e.getZ();
                 for (Cell c : cs.solidCells) {
                     AABB prevCb = MovingStructureManager.cellWorldBox(
                             cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY,
                             c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
-                    if (eb.maxX > prevCb.minX + 0.01 && eb.minX < prevCb.maxX - 0.01
-                            && eb.maxZ > prevCb.minZ + 0.01 && eb.minZ < prevCb.maxZ - 0.01
-                            && eb.minY >= prevCb.maxY - belowTol && eb.minY <= prevCb.maxY + aboveTol) {
-                        AABB curCb = MovingStructureManager.cellWorldBox(
-                                cs.curX, cs.curY, cs.curZ, cs.curRotY,
-                                c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
+                    AABB curCb = MovingStructureManager.cellWorldBox(
+                            cs.curX, cs.curY, cs.curZ, cs.curRotY,
+                            c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
+                    double minTop = Math.min(prevCb.maxY, curCb.maxY);
+                    double maxTop = Math.max(prevCb.maxY, curCb.maxY);
+                    if (curCb.maxY > eb.minY + (wasRiding ? 1.15 : 0.85)) continue;
+                    boolean horiz = eb.maxX > Math.min(prevCb.minX, curCb.minX) + 0.02
+                            && eb.minX < Math.max(prevCb.maxX, curCb.maxX) - 0.02
+                            && eb.maxZ > Math.min(prevCb.minZ, curCb.minZ) + 0.02
+                            && eb.minZ < Math.max(prevCb.maxZ, curCb.maxZ) - 0.02;
+                    if (horiz && eb.minY >= minTop - belowTol && eb.minY <= maxTop + aboveTol) {
                         if (curCb.maxY > bestNewTop) {
                             bestNewTop = curCb.maxY;
                             bestPrevTop = prevCb.maxY;
+                            floorCx = (curCb.minX + curCb.maxX) * 0.5;
+                            floorCz = (curCb.minZ + curCb.maxZ) * 0.5;
                             standing = true;
                         }
                     }
@@ -372,15 +450,12 @@ public final class ClientMovingStructures {
                 }
                 boolean jumpingUp = e.getDeltaMovement().y > 0.15;
                 double nextY = jumpingUp ? Math.max(e.getY(), bestNewTop) : bestNewTop;
-                double nextX = e.getX() + carryX;
-                double nextZ = e.getZ() + carryZ;
                 if (wasRiding && !jumpingUp && Math.abs(e.yo - bestPrevTop) > 0.15) {
                     e.yo = bestPrevTop;
                 }
-                e.setPos(nextX, nextY, nextZ);
+                MovingStructureManager.safeCarryEntity(mc.level, e, carryX, nextY, carryZ, floorCx, floorCz);
                 if (e instanceof net.minecraft.world.entity.LivingEntity) {
-                    // Обновляем цель lerpTo в 1 шаг, чтобы сетевой пакет с запоздалым Y не дёрнул игрока/моба обратно!
-                    e.lerpTo(nextX, nextY, nextZ, e.getYRot(), e.getXRot(), 1, false);
+                    e.lerpTo(e.getX(), e.getY(), e.getZ(), e.getYRot(), e.getXRot(), 1, false);
                 }
                 if (!jumpingUp) {
                     e.setOnGround(true);
@@ -390,11 +465,6 @@ public final class ClientMovingStructures {
         }
         RIDING_ENTITIES.clear();
         RIDING_ENTITIES.putAll(nextRiding);
-        if (toRemove != null) {
-            for (String id : toRemove) {
-                STRUCTURES.remove(id);
-            }
-        }
     }
 
     public static void renderWorld(PoseStack pose, Vec3 camPos, float partialTick) {

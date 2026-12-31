@@ -32,6 +32,12 @@ public record MovingStructurePacket(
     public static final int REMOVE = 2;
     /** Удаление после постановки реальных блоков на место: клиент держит оверлей до прихода чанка (0 мерцания!). */
     public static final int REMOVE_PLACED = 3;
+    /** Полная очистка всех виртуальных конструкций на клиенте (при входе/перезапуске сервера). */
+    public static final int CLEAR_ALL = 4;
+
+    public static MovingStructurePacket clearAll() {
+        return new MovingStructurePacket(CLEAR_ALL, "", "", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "smooth", false, new int[0], List.of());
+    }
 
     public static MovingStructurePacket remove(String id) {
         return new MovingStructurePacket(REMOVE, id, "", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "smooth", false, new int[0], List.of());
@@ -44,6 +50,7 @@ public record MovingStructurePacket(
 
     public static void encode(MovingStructurePacket p, FriendlyByteBuf buf) {
         buf.writeByte(p.action);
+        if (p.action == CLEAR_ALL) return;
         buf.writeUtf(p.id, 128);
         if (p.action == REMOVE) return;
         if (p.action == REMOVE_PLACED) {
@@ -74,6 +81,7 @@ public record MovingStructurePacket(
 
     public static MovingStructurePacket decode(FriendlyByteBuf buf) {
         int action = buf.readByte();
+        if (action == CLEAR_ALL) return clearAll();
         String id = buf.readUtf(128);
         if (action == REMOVE) return remove(id);
         if (action == REMOVE_PLACED) {

@@ -105,11 +105,15 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
+        if (event.phase == net.minecraftforge.event.TickEvent.Phase.START) {
+            ClientMovingStructures.tickClientStart(Minecraft.getInstance());
+            return;
+        }
         if (event.phase == net.minecraftforge.event.TickEvent.Phase.END) {
             Minecraft mc = Minecraft.getInstance();
             ClientInput.tickHeld(mc);
             ClientResources.clientTick(mc);
-            ClientMovingStructures.tickClient(mc);
+            ClientMovingStructures.tickClientEnd(mc);
             ClientColoredLights.clientTick(mc);
             ClientAtmosphere.clientTick(mc);
             ClientLookTracker.tick(mc);
@@ -196,6 +200,7 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public static void onLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
+        ClientMovingStructures.reset();
         ClientResources.onClientLoggingIn();
     }
 

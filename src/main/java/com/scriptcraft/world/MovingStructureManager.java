@@ -66,6 +66,7 @@ public final class MovingStructureManager {
         public final List<BlockCell> cells;
         public final List<BlockCell> solidCells;
         public final int minX, minY, minZ, maxX, maxY, maxZ; // локальные границы относительно anchor
+        public final int origAnchorX, origAnchorY, origAnchorZ;
 
         public double curX, curY, curZ;
         public double startX, startY, startZ;
@@ -91,6 +92,9 @@ public final class MovingStructureManager {
             this.curX = this.startX = this.targetX = anchorX;
             this.curY = this.startY = this.targetY = anchorY;
             this.curZ = this.startZ = this.targetZ = anchorZ;
+            this.origAnchorX = (int) Math.round(anchorX);
+            this.origAnchorY = (int) Math.round(anchorY);
+            this.origAnchorZ = (int) Math.round(anchorZ);
             int mx = 0, my = 0, mz = 0, xx = 0, xy = 0, xz = 0;
             boolean first = true;
             for (BlockCell c : cells) {
@@ -126,13 +130,41 @@ public final class MovingStructureManager {
         return until != null && until >= lastServerTick;
     }
 
+    /**
+     * Вызывается в {@code ServerStoppingEvent} ДО сохранения чанков:
+     * возвращает все активные движущиеся конструкции как реальные блоки на свои места и очищает клиентов,
+     * чтобы после перезапуска сервера никогда не оставалось зависших/неубираемых блоков или дыр в лифтах!
+     */
+    public static void onServerStopping(@Nullable MinecraftServer server) {
+        if (STRUCTURES.isEmpty()) return;
+        List<String> ids = new ArrayList<>(STRUCTURES.keySet());
+        for (String id : ids) {
+            Structure s = STRUCTURES.get(id);
+            if (s != null) {
+                s.curX = s.targetX;
+                s.curY = s.targetY;
+                s.curZ = s.targetZ;
+                s.moving = false;
+                remove(server, id, true);
+            }
+        }
+        STRUCTURES.clear();
+        RIDING_GRACE_UNTIL.clear();
+        if (server != null) {
+            ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), MovingStructurePacket.clearAll());
+        }
+    }
+
     public static void onServerStopped() {
         STRUCTURES.clear();
         RIDING_GRACE_UNTIL.clear();
     }
 
     public static void onLogin(ServerPlayer player) {
-        if (player == null || STRUCTURES.isEmpty()) return;
+        if (player == null) return;
+        // Всегда сначала очищаем возможный устаревший кэш конструкций на клиенте (например после краша/рестарта сервера)
+        ModNetwork.sendTo(player, MovingStructurePacket.clearAll());
+        if (STRUCTURES.isEmpty()) return;
         for (Structure s : STRUCTURES.values()) {
             ModNetwork.sendTo(player, toPacket(s, MovingStructurePacket.CREATE));
         }
@@ -244,6 +276,9 @@ public final class MovingStructureManager {
             ServerLevel sl = resolveLevel(server, s.dimension);
             if (sl != null) {
                 BlockPos base = BlockPos.containing(Math.round(s.curX), Math.round(s.curY), Math.round(s.curZ));
+                int shiftX = base.getX() - s.origAnchorX;
+                int shiftY = base.getY() - s.origAnchorY;
+                int shiftZ = base.getZ() - s.origAnchorZ;
                 // Быстрая пакетная установка БЕЗ каскадных neighbor-обновлений каждого блока!
                 for (BlockCell c : s.cells) {
                     BlockPos dst = base.offset(c.rx, c.ry, c.rz);
@@ -255,6 +290,15 @@ public final class MovingStructureManager {
                             tag.putInt("x", dst.getX());
                             tag.putInt("y", dst.getY());
                             tag.putInt("z", dst.getZ());
+                            // Пересчитываем ParentPos/ParentX/Y/Z для ячеек автохитбокса geo_collider!
+                            if ((shiftX != 0 || shiftY != 0 || shiftZ != 0) && tag.contains("ParentPos")) {
+                                BlockPos oldP = BlockPos.of(tag.getLong("ParentPos"));
+                                BlockPos newP = oldP.offset(shiftX, shiftY, shiftZ);
+                                tag.putLong("ParentPos", newP.asLong());
+                                tag.putInt("ParentX", newP.getX());
+                                tag.putInt("ParentY", newP.getY());
+                                tag.putInt("ParentZ", newP.getZ());
+                            }
                             be.load(tag);
                             be.setChanged();
                         }
@@ -300,13 +344,20 @@ public final class MovingStructureManager {
         return STRUCTURES.get(rawId.strip().toLowerCase(Locale.ROOT));
     }
 
-    /** Добавляет по-блочные коллайдеры серверных структур в {@link EntityMovingStructureMixin}. */
-    public static boolean collectColliders(Level level, AABB query, List<VoxelShape> out) {
+    /**
+     * Добавляет по-блочные коллайдеры серверных структур в {@link EntityMovingStructureMixin}.
+     * Для {@link ServerPlayer} во время активного движения ({@code s.moving}) пропускаем серверную блокировку,
+     * чтобы рассинхрон пинга (1–2 тика между клиентом и сервером) не вызывал ванильный откат ("moved wrongly")
+     * и падение игрока под пол лифта — на клиенте физика твёрдая на 100%.
+     */
+    public static boolean collectColliders(Level level, @Nullable Entity entity, AABB query, List<VoxelShape> out) {
         if (STRUCTURES.isEmpty() || level == null) return false;
+        boolean isServerPlayer = entity instanceof ServerPlayer;
         String dim = level.dimension().location().toString();
         boolean added = false;
         for (Structure s : STRUCTURES.values()) {
             if (!dim.equalsIgnoreCase(s.dimension) || s.solidCells.isEmpty()) continue;
+            if (isServerPlayer && s.moving) continue;
             AABB coarse = rotatedWorldBox(s, s.curX, s.curY, s.curZ, s.curRotY);
             if (!coarse.intersects(query)) continue;
             for (BlockCell c : s.solidCells) {
@@ -318,6 +369,50 @@ public final class MovingStructureManager {
             }
         }
         return added;
+    }
+
+    /** Безопасный перенос сущности без вталкивания в соседние реальные блоки стен/шахты. */
+    public static void safeCarryEntity(Level level, Entity ent, double carryX, double targetY, double carryZ,
+                                       double floorCenterX, double floorCenterZ) {
+        double dy = targetY - ent.getY();
+        if (Math.abs(dy) > 1e-5) {
+            AABB testV = ent.getBoundingBox().move(0, dy, 0);
+            if (isClearOfWorldBlocks(level, ent, testV)) {
+                ent.setPos(ent.getX(), targetY, ent.getZ());
+            } else if (dy > 0) {
+                // Если плечо слегка задело край проёма шахты — мягко подтягиваем к центру пола лифта
+                double toCx = floorCenterX - ent.getX();
+                double toCz = floorCenterZ - ent.getZ();
+                double dist = Math.hypot(toCx, toCz);
+                boolean freed = false;
+                if (dist > 0.02) {
+                    double step = Math.min(0.35, dist);
+                    double nx = (toCx / dist) * step;
+                    double nz = (toCz / dist) * step;
+                    if (isClearOfWorldBlocks(level, ent, ent.getBoundingBox().move(nx, dy, nz))) {
+                        ent.setPos(ent.getX() + nx, targetY, ent.getZ() + nz);
+                        freed = true;
+                    }
+                }
+                if (!freed) {
+                    ent.move(MoverType.SHULKER, new Vec3(0, dy, 0));
+                }
+            } else {
+                ent.move(MoverType.SHULKER, new Vec3(0, dy, 0));
+            }
+        }
+        if (Math.abs(carryX) > 1e-5 || Math.abs(carryZ) > 1e-5) {
+            AABB testH = ent.getBoundingBox().move(carryX, 0, carryZ);
+            if (isClearOfWorldBlocks(level, ent, testH)) {
+                ent.setPos(ent.getX() + carryX, ent.getY(), ent.getZ() + carryZ);
+            } else {
+                ent.move(MoverType.SHULKER, new Vec3(carryX, 0, carryZ));
+            }
+        }
+    }
+
+    public static boolean isClearOfWorldBlocks(Level level, Entity ent, AABB box) {
+        return !level.getBlockCollisions(ent, box.deflate(1e-4)).iterator().hasNext();
     }
 
     public static void tick(MinecraftServer server) {
@@ -361,29 +456,40 @@ public final class MovingStructureManager {
             float dRotY = s.curRotY - prevRotY;
             boolean moved = Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6 || Math.abs(dz) > 1e-6 || Math.abs(dRotY) > 1e-4f;
 
-            // По-блочная коллизия и перевозка (игроков внутри кабины лифта не выталкивает наружу!)
+            // По-блочная коллизия и перевозка (swept-захват пола без проваливания и без вталкивания в стены шахты!)
             AABB coarse = rotatedWorldBox(s, s.curX, s.curY, s.curZ, s.curRotY)
                     .minmax(rotatedWorldBox(s, prevX, prevY, prevZ, prevRotY));
-            AABB query = coarse.inflate(0.5, 0.9, 0.5);
+            AABB query = coarse.inflate(0.55, 1.15, 0.55);
             List<Entity> ents = sl.getEntities((Entity) null, query, e -> !e.isSpectator() && !e.noPhysics && e.isAlive());
             for (Entity ent : ents) {
                 AABB eb = ent.getBoundingBox();
+                boolean wasRiding = isEntityGrace(ent.getUUID(), nowTick);
                 boolean standing = false;
                 double supportTop = Double.NEGATIVE_INFINITY;
+                double floorCx = ent.getX(), floorCz = ent.getZ();
                 for (BlockCell c : s.solidCells) {
                     AABB prevCb = cellWorldBox(prevX, prevY, prevZ, prevRotY, c);
-                    if (eb.maxX > prevCb.minX + 0.02 && eb.minX < prevCb.maxX - 0.02
-                            && eb.maxZ > prevCb.minZ + 0.02 && eb.minZ < prevCb.maxZ - 0.02
-                            && eb.minY >= prevCb.maxY - 0.35 && eb.minY <= prevCb.maxY + 0.50) {
-                        AABB curCb = cellWorldBox(s.curX, s.curY, s.curZ, s.curRotY, c);
+                    AABB curCb = cellWorldBox(s.curX, s.curY, s.curZ, s.curRotY, c);
+                    double minTop = Math.min(prevCb.maxY, curCb.maxY);
+                    double maxTop = Math.max(prevCb.maxY, curCb.maxY);
+                    // Не перехватываем потолок/крышу кабины выше пояса сущности!
+                    if (curCb.maxY > eb.minY + (wasRiding ? 1.15 : 0.85)) continue;
+                    boolean horiz = (eb.maxX > Math.min(prevCb.minX, curCb.minX) + 0.02
+                            && eb.minX < Math.max(prevCb.maxX, curCb.maxX) - 0.02
+                            && eb.maxZ > Math.min(prevCb.minZ, curCb.minZ) + 0.02
+                            && eb.minZ < Math.max(prevCb.maxZ, curCb.maxZ) - 0.02);
+                    if (horiz && eb.minY >= minTop - (wasRiding ? 1.10 : 0.65)
+                            && eb.minY <= maxTop + (wasRiding ? 0.85 : 0.55)) {
                         if (curCb.maxY > supportTop) {
                             supportTop = curCb.maxY;
+                            floorCx = (curCb.minX + curCb.maxX) * 0.5;
+                            floorCz = (curCb.minZ + curCb.maxZ) * 0.5;
                             standing = true;
                         }
                     }
                 }
                 if (standing) {
-                    RIDING_GRACE_UNTIL.put(ent.getUUID(), nowTick + 12);
+                    RIDING_GRACE_UNTIL.put(ent.getUUID(), nowTick + 14);
                     ent.resetFallDistance();
                     ent.setOnGround(true);
                     if (moved && !(ent instanceof ServerPlayer)) {
@@ -398,7 +504,7 @@ public final class MovingStructureManager {
                             ent.setYRot(ent.getYRot() + dRotY);
                         }
                         double targetY = dy < 0 ? Math.min(ent.getY() + dy, supportTop + 0.002) : Math.max(ent.getY() + dy, supportTop);
-                        ent.setPos(ent.getX() + carryX, targetY, ent.getZ() + carryZ);
+                        safeCarryEntity(sl, ent, carryX, targetY, carryZ, floorCx, floorCz);
                         ent.hasImpulse = true;
                         Vec3 vel = ent.getDeltaMovement();
                         if (dy <= 0 && vel.y < dy) {
@@ -406,7 +512,7 @@ public final class MovingStructureManager {
                         }
                     }
                 } else if (moved && !(ent instanceof ServerPlayer)) {
-                    // Мягкое выталкивание мобов из закрывающейся двери (строго по конкретной ячейке, а не всей кабине!)
+                    // Мягкое выталкивание мобов из закрывающейся двери (только если позади есть свободное место, не в стену!)
                     for (BlockCell c : s.solidCells) {
                         AABB cb = cellWorldBox(s.curX, s.curY, s.curZ, s.curRotY, c);
                         if (!eb.intersects(cb)) continue;
@@ -414,14 +520,14 @@ public final class MovingStructureManager {
                         double pB = eb.maxZ - cb.minZ, pF = cb.maxZ - eb.minZ;
                         double pT = cb.maxY - eb.minY;
                         double minH = Math.min(Math.min(pL, pR), Math.min(pB, pF));
-                        if (pT < minH && pT < 0.55) {
-                            ent.move(MoverType.PISTON, new Vec3(0, pT + 0.01, 0));
+                        if (pT < minH && pT < 0.65) {
+                            ent.move(MoverType.SHULKER, new Vec3(0, pT + 0.01, 0));
                             ent.setOnGround(true);
                             ent.resetFallDistance();
                         } else if (Math.min(pL, pR) < Math.min(pB, pF)) {
-                            ent.move(MoverType.PISTON, new Vec3(pL < pR ? -(pL + 0.02) : (pR + 0.02), 0, 0));
+                            ent.move(MoverType.SHULKER, new Vec3(pL < pR ? -(pL + 0.02) : (pR + 0.02), 0, 0));
                         } else {
-                            ent.move(MoverType.PISTON, new Vec3(0, 0, pB < pF ? -(pB + 0.02) : (pF + 0.02)));
+                            ent.move(MoverType.SHULKER, new Vec3(0, 0, pB < pF ? -(pB + 0.02) : (pF + 0.02)));
                         }
                         break;
                     }
@@ -433,6 +539,11 @@ public final class MovingStructureManager {
                 remove(server, id, true);
             }
         }
+    }
+
+    private static boolean isEntityGrace(UUID id, int nowTick) {
+        Integer until = RIDING_GRACE_UNTIL.get(id);
+        return until != null && until >= nowTick;
     }
 
     public static AABB cellWorldBox(double wx, double wy, double wz, float rotY, BlockCell c) {

@@ -54,14 +54,19 @@ import java.util.Map;
 @OnlyIn(Dist.CLIENT)
 public final class ClientLookTracker {
 
+    private static final long LOST_GRACE_MS = 160L;
+
     private static final class ActiveRule {
         final LookSyncPacket.ClientRule rule;
         List<HudEntry> liveEntries;
         boolean visible = false;
         long exitStartedMs = 0L;
         long matchStartedMs = 0L;
+        long lastMatchedMs = 0L;
         String matchedFingerprint = "";
+        String matchedTargetId = "";
         String syncedFingerprint = "";
+        boolean needsInitialReplay = false;
 
         ActiveRule(LookSyncPacket.ClientRule rule) {
             this.rule = rule;
@@ -113,6 +118,9 @@ public final class ClientLookTracker {
 
     public static void onSync(LookSyncPacket pkt) {
         if (pkt.op() == LookSyncPacket.OP_CONFIG) {
+            boolean configChanged = (trackEvents != pkt.trackEvents())
+                    || (Math.abs(eventRange - Math.max(4.0, Math.min(32.0, pkt.eventRange()))) > 0.01)
+                    || (RULES.size() != pkt.rules().size());
             trackEvents = pkt.trackEvents();
             eventRange = Math.max(4.0, Math.min(32.0, pkt.eventRange()));
             locationHotspots = pkt.locationHotspots();
@@ -121,27 +129,42 @@ public final class ClientLookTracker {
                 String k = r.groupId().toLowerCase(Locale.ROOT);
                 ActiveRule prev = RULES.get(k);
                 ActiveRule ar = new ActiveRule(r);
-                if (prev != null && prev.visible) {
-                    ar.visible = true;
+                if (prev != null) {
+                    // Сохраняем состояние активного HUD, чтобы повторный OP_CONFIG никогда не вызывал моргание!
+                    ar.visible = prev.visible;
+                    ar.exitStartedMs = prev.exitStartedMs;
+                    ar.matchStartedMs = prev.matchStartedMs;
+                    ar.lastMatchedMs = prev.lastMatchedMs;
+                    ar.matchedFingerprint = prev.matchedFingerprint;
+                    ar.matchedTargetId = prev.matchedTargetId;
+                    if (!prev.syncedFingerprint.isEmpty() && prev.syncedFingerprint.equals(currentHit.fingerprint)) {
+                        ar.syncedFingerprint = prev.syncedFingerprint;
+                        ar.liveEntries = prev.liveEntries;
+                    }
+                    ar.needsInitialReplay = prev.needsInitialReplay;
+                } else {
+                    configChanged = true;
                 }
                 next.put(k, ar);
             }
             RULES.clear();
             RULES.putAll(next);
-            lastSentFingerprint = "force_resync";
+            if (configChanged) {
+                lastSentFingerprint = "force_resync";
+            }
         } else if (pkt.op() == LookSyncPacket.OP_UPDATE_GROUP) {
             ActiveRule ar = RULES.get(pkt.groupId().toLowerCase(Locale.ROOT));
             if (ar != null) {
                 String fp = pkt.targetFingerprint() == null ? "" : pkt.targetFingerprint();
                 // Игнорируем запоздавший ответ от уже сменившейся цели, чтобы не подменить данные нового игрока старыми!
-                if (!fp.isEmpty() && !fp.equals(currentHit.fingerprint)) {
+                if (!fp.isEmpty() && !fp.equals(currentHit.fingerprint) && !fp.equals(ar.matchedFingerprint)) {
                     return;
                 }
                 String resolvedFp = fp.isEmpty() ? currentHit.fingerprint : fp;
-                boolean firstForTarget = !resolvedFp.equals(ar.syncedFingerprint);
                 ar.liveEntries = pkt.updatedEntries();
                 ar.syncedFingerprint = resolvedFp;
-                if (firstForTarget && ar.visible) {
+                if (ar.needsInitialReplay && ar.visible) {
+                    ar.needsInitialReplay = false;
                     UiAnimEngine.replayScope("lookhud:" + ar.rule.groupId());
                 }
             }
@@ -182,18 +205,39 @@ public final class ClientLookTracker {
                     snap.kind, snap.targetId, snap.parentBlockId, snap.targetName,
                     snap.world, snap.hitX, snap.hitY, snap.hitZ, snap.distance);
             if (match) {
+                ar.lastMatchedMs = now;
+                boolean wasHidden = !ar.visible;
                 boolean switchedTarget = !snap.fingerprint.equals(ar.matchedFingerprint);
-                if (!ar.visible || switchedTarget) {
+                boolean sameMultiBlock = !wasHidden && snap.kind == LookFilter.TARGET_BLOCK
+                        && !snap.targetId.isEmpty() && snap.targetId.equals(ar.matchedTargetId);
+
+                if (wasHidden || switchedTarget) {
                     ar.visible = true;
                     ar.exitStartedMs = 0L;
                     ar.matchedFingerprint = snap.fingerprint;
-                    ar.matchStartedMs = now;
+                    ar.matchedTargetId = snap.targetId;
+                    if (wasHidden) {
+                        ar.matchStartedMs = now;
+                        ar.needsInitialReplay = true;
+                    }
                     if (ar.rule.needsServerRefresh()) {
-                        // Сбрасываем старые данные предыдущей цели и сразу запрашиваем свежие с сервера (0 мелькания!)
-                        ar.syncedFingerprint = "";
-                        ar.liveEntries = ar.rule.entries();
-                        forceImmediateReport = true;
-                    } else {
+                        if (wasHidden || !sameMultiBlock) {
+                            // При первом появлении или переходе на ДРУГУЮ цель ждём свежие переменные без мелькания старых
+                            if (!snap.fingerprint.equals(ar.syncedFingerprint)) {
+                                ar.syncedFingerprint = "";
+                                ar.matchStartedMs = now;
+                                ar.liveEntries = ar.rule.entries();
+                                forceImmediateReport = true;
+                            } else if (wasHidden) {
+                                ar.needsInitialReplay = false;
+                                UiAnimEngine.replayScope("lookhud:" + ar.rule.groupId());
+                            }
+                        } else {
+                            // Соседняя ячейка того же многоблока (например geo_collider двери) — обновляем тихо без моргания!
+                            ar.syncedFingerprint = snap.fingerprint;
+                        }
+                    } else if (wasHidden) {
+                        ar.needsInitialReplay = false;
                         UiAnimEngine.replayScope("lookhud:" + ar.rule.groupId());
                     }
                 }
@@ -201,9 +245,16 @@ public final class ClientLookTracker {
                     anyServerRuleMatched = true;
                 }
             } else if (ar.visible) {
-                ar.visible = false;
-                ar.exitStartedMs = now;
-                ar.matchedFingerprint = "";
+                // Короткий гистерезис 160мс защищает от моргания при 1-пиксельном дрожании прицела на движущемся игроке
+                if (now - ar.lastMatchedMs >= LOST_GRACE_MS) {
+                    ar.visible = false;
+                    ar.exitStartedMs = now;
+                    ar.matchedFingerprint = "";
+                    ar.matchedTargetId = "";
+                    ar.needsInitialReplay = false;
+                } else if (ar.rule.needsServerRefresh()) {
+                    anyServerRuleMatched = true;
+                }
             }
         }
 
@@ -433,11 +484,12 @@ public final class ClientLookTracker {
                 grpTr = new UiAnimEngine.Transform(0f, 0f, 1f, 1f, 1f, 0f, a, 0f, 1f, 0f, 1f);
             }
 
-            boolean pendingServer = ar.rule.needsServerRefresh() && !snap.fingerprint.equals(ar.syncedFingerprint);
+            boolean pendingServer = ar.rule.needsServerRefresh()
+                    && (ar.syncedFingerprint.isEmpty() || (!ar.matchedFingerprint.isEmpty() && !ar.matchedFingerprint.equals(ar.syncedFingerprint)));
             if (pendingServer) {
                 // Ждём ~15–50мс первого ответа сервера с реальными переменными цели — НОЛЬ мелькания сырых %{var}%!
                 if (exiting && ar.syncedFingerprint.isEmpty()) continue;
-                if (!exiting && (now - ar.matchStartedMs) < 350L) continue;
+                if (!exiting && (now - ar.matchStartedMs) < 280L) continue;
             }
             float z = 0f;
             for (HudEntry entry : ar.liveEntries) {
