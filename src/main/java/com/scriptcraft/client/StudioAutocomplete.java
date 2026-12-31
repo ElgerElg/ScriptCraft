@@ -383,8 +383,9 @@ public final class StudioAutocomplete {
         eff("rotate targeted block", "rotate <targeted block | block at ...>", "повернуть блок по часовой", "rotate targeted block facing roll");
         eff("merge block nbt of targeted block to \"$0\"", "set|merge block nbt of <targeted block | block at ...> to \"{...}\"", "задать/дополнить NBT блока", "set merge block nbt entity");
         eff("set camouflage of targeted block to $0", "set camouflage|texture of <targeted block | block at ...> [face <dir>] to <блок>", "замаскировать динамический блок целиком или по одной грани", "set camouflage mimic disguise texture dynamic block face хамелеон камуфляж");
-        eff("set camouflage of targeted block face north to $0", "set camouflage|texture of <targeted block | block at ...> face <north|south|east|west|up|down> to <блок>", "наложить текстуру на конкретную грань хамелеона", "set camouflage mimic texture face side north south east west up down");
-        eff("reset camouflage of targeted block", "reset camouflage|texture of <targeted block | block at ...> [face <dir>]", "сбросить камуфляж блока целиком или с одной грани", "reset clear camouflage mimic texture dynamic block face");
+        eff("set camouflage of targeted block face north to $0", "set camouflage|texture of <targeted block | block at ...> face <north|south|east|west|up|down> [bottom|top|left|right] to <блок>", "наложить текстуру на конкретную грань или половину грани хамелеона", "set camouflage mimic texture face side half bottom top left right split north south east west up down");
+        eff("set camouflage of targeted block face north bottom to $0", "set camouflage|texture of <targeted block | block at ...> face <dir> <bottom|top|left|right> to <блок>", "разделить грань хамелеона пополам и наложить текстуру на выбранную половину", "set camouflage mimic texture face half split bottom top left right");
+        eff("reset camouflage of targeted block", "reset camouflage|texture of <targeted block | block at ...> [face <dir> [bottom|top|left|right]]", "сбросить камуфляж блока целиком, с грани или с половины грани", "reset clear camouflage mimic texture dynamic block face half split");
         eff("set redstone power of targeted block to $0", "set redstone power of <targeted block | block at ...> to <0..15>", "задать редстоун-сигнал блока", "set redstone power signal block редстоун сигнал");
         eff("reset redstone power of targeted block", "reset redstone power of <targeted block | block at ...>", "вернуть дефолтный редстоун блока", "reset clear redstone power signal block");
         eff("set collision of targeted block to $0", "set collision of <targeted block | block at ...> to <true|false>", "включить или выключить коллизию блока", "set collision solid block geo hitbox коллизия твердость");
@@ -1112,6 +1113,7 @@ public final class StudioAutocomplete {
         defp("dynamic: true", "динамический блок-хамелеон (ПКМ — авто на незакрашенные грани, Ctrl+ПКМ — на грань)");
         defp("dynamic_click: creative", "кто меняет текстуру ПКМ (creative/op/all/none)");
         defp("dynamic_faces: true", "разрешить покраску отдельных граней блока/модели через Ctrl+ПКМ (по умолч. true)");
+        defp("dynamic_split: true", "разрешить деление грани пополам: Alt+ПКМ (верх/низ) и Alt+Ctrl+ПКМ (лево/право) (по умолч. true)");
         defp("dynamic_replace: false", "разрешить перезапись уже нанесённой текстуры кликом (по умолч. false — защита от перезаписи)");
         defp("hitbox: \"0 0 0 16 8 16\"", "кастомный хитбокс блока (0..16, через ;)");
         defp("hitbox: auto", "авто-хитбокс из 3D .geo.json или обычной JSON-модели (включая многоблочные модели)");

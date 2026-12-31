@@ -20,10 +20,19 @@ import org.jetbrains.annotations.NotNull;
  * - хранит динамическое переопределение сигнала редстоуна (dynamicSignal = -1 -> брать из define block).
  */
 public class ScriptBlockEntity extends BlockEntity {
+    public static final byte SPLIT_NONE = 0;
+    /** Горизонтальное деление грани: на стенах (N/S/W/E) — низ (0) / верх (1) по Y=0.5; на UP/DOWN — север (0) / юг (1) по Z=0.5. */
+    public static final byte SPLIT_H = 1;
+    /** Вертикальное деление грани: на N/S/UP/DOWN — запад (0) / восток (1) по X=0.5; на W/E — север (0) / юг (1) по Z=0.5. */
+    public static final byte SPLIT_V = 2;
+
     public static final ModelProperty<String> MIMIC_BLOCK = new ModelProperty<>();
     public static final ModelProperty<Integer> MIMIC_FACE = new ModelProperty<>();
     public static final ModelProperty<String[]> FACE_MIMICS = new ModelProperty<>();
     public static final ModelProperty<int[]> FACE_MIMIC_SRC = new ModelProperty<>();
+    public static final ModelProperty<byte[]> FACE_SPLIT = new ModelProperty<>();
+    public static final ModelProperty<String[]> FACE_MIMICS_2 = new ModelProperty<>();
+    public static final ModelProperty<int[]> FACE_MIMIC_SRC_2 = new ModelProperty<>();
     public static final ModelProperty<Integer> PANE_MASK = new ModelProperty<>();
     public static final ModelProperty<Integer> ROLL_PROP = new ModelProperty<>();
 
@@ -34,9 +43,32 @@ public class ScriptBlockEntity extends BlockEntity {
 
     private String mimicBlockId = "";
     private int mimicFace = -1; // -1 = auto (все 6 граней источника), 0..5 = принудительная грань Direction
-    private final String[] faceMimics = new String[]{"", "", "", "", "", ""}; // по граням Direction.get3DDataValue() (0..5)
-    private final int[] faceMimicSrc = new int[]{-1, -1, -1, -1, -1, -1};     // -1 = auto, 0..5 = принудительная грань источника
+    private final String[] faceMimics = new String[]{"", "", "", "", "", ""};  // целая грань (split=0) ИЛИ половина 0 (split=1/2)
+    private final int[] faceMimicSrc = new int[]{-1, -1, -1, -1, -1, -1};      // -1 = auto, 0..5 = принудительная грань источника
+    private final byte[] faceSplit = new byte[]{0, 0, 0, 0, 0, 0};             // 0=целая, 1=горизонтально (низ/верх), 2=вертикально (лево/право)
+    private final String[] faceMimics2 = new String[]{"", "", "", "", "", ""}; // половина 1 при split=1/2
+    private final int[] faceMimicSrc2 = new int[]{-1, -1, -1, -1, -1, -1};
     private int dynamicSignal = -1; // -1 = по умолчанию из BlockDefinition
+
+    /** Мировая ось, по которой режется грань {@code face} при режиме деления {@code splitMode} (SPLIT_H / SPLIT_V). */
+    public static net.minecraft.core.Direction.Axis splitAxis(net.minecraft.core.Direction face, int splitMode) {
+        if (splitMode == SPLIT_H) {
+            return face.getAxis().isHorizontal() ? net.minecraft.core.Direction.Axis.Y : net.minecraft.core.Direction.Axis.Z;
+        }
+        return face.getAxis() == net.minecraft.core.Direction.Axis.X
+                ? net.minecraft.core.Direction.Axis.Z : net.minecraft.core.Direction.Axis.X;
+    }
+
+    /** Возвращает индекс половины (0 или 1) по локальной точке попадания в блок [0..1]^3. */
+    public static int halfFromHit(net.minecraft.core.Direction face, int splitMode, double lx, double ly, double lz) {
+        net.minecraft.core.Direction.Axis ax = splitAxis(face, splitMode);
+        double c = switch (ax) {
+            case X -> lx;
+            case Y -> ly;
+            case Z -> lz;
+        };
+        return c < 0.5D ? 0 : 1;
+    }
     private int dynamicCollision = -1; // -1 = по умолчанию из BlockDefinition, 0 = false, 1 = true
     private int roll = 0; // 0..3: крен/поворот вокруг оси блока (90° * roll)
     private long serverStartTick = -1L;
@@ -236,10 +268,13 @@ public class ScriptBlockEntity extends BlockEntity {
         this.mimicFace = face < -1 || face > 5 ? -1 : face;
         java.util.Arrays.fill(this.faceMimics, "");
         java.util.Arrays.fill(this.faceMimicSrc, -1);
+        java.util.Arrays.fill(this.faceSplit, SPLIT_NONE);
+        java.util.Arrays.fill(this.faceMimics2, "");
+        java.util.Arrays.fill(this.faceMimicSrc2, -1);
         syncMimicChange();
     }
 
-    /** Заполняет текстурой только ещё НЕ покрашенные грани (или весь блок, если он чистый). Возвращает true, если хоть одна грань изменена. */
+    /** Заполняет текстурой только ещё НЕ покрашенные грани и незакрашенные половины разделённых граней. Возвращает true, если хоть что-то изменено. */
     public boolean fillUntexturedFaces(String blockId, int face) {
         String clean = blockId == null ? "" : blockId.strip();
         if (clean.isEmpty()) return false;
@@ -260,6 +295,11 @@ public class ScriptBlockEntity extends BlockEntity {
                 this.faceMimicSrc[i] = normFace;
                 changed = true;
             }
+            if (this.faceSplit[i] != SPLIT_NONE && this.faceMimics2[i].isEmpty()) {
+                this.faceMimics2[i] = clean;
+                this.faceMimicSrc2[i] = normFace;
+                changed = true;
+            }
         }
         if (changed) {
             syncMimicChange();
@@ -267,7 +307,23 @@ public class ScriptBlockEntity extends BlockEntity {
         return changed;
     }
 
-    /** Устанавливает (или сбрасывает, если blockId пустой) текстуру конкретной грани 0..5 (Direction.get3DDataValue()). */
+    private void expandBaseToFaces() {
+        if (!hasBaseMimic()) return;
+        for (int i = 0; i < 6; i++) {
+            if (this.faceMimics[i].isEmpty()) {
+                this.faceMimics[i] = this.mimicBlockId;
+                this.faceMimicSrc[i] = this.mimicFace;
+            }
+            if (this.faceSplit[i] != SPLIT_NONE && this.faceMimics2[i].isEmpty()) {
+                this.faceMimics2[i] = this.mimicBlockId;
+                this.faceMimicSrc2[i] = this.mimicFace;
+            }
+        }
+        this.mimicBlockId = "";
+        this.mimicFace = -1;
+    }
+
+    /** Устанавливает (или сбрасывает, если blockId пустой) текстуру конкретной грани 0..5 целиком. */
     public void setFaceMimic(int faceIdx, String blockId, int srcFace) {
         if (faceIdx < 0 || faceIdx > 5) return;
         String clean = blockId == null ? "" : blockId.strip();
@@ -276,37 +332,78 @@ public class ScriptBlockEntity extends BlockEntity {
             clearFaceMimic(faceIdx);
             return;
         }
-        // Если раньше был общий mimicBlockId — сохраняем его на остальных 5 гранях, чтобы изменить только выбранную грань.
-        if (hasBaseMimic()) {
-            for (int i = 0; i < 6; i++) {
-                if (this.faceMimics[i].isEmpty()) {
-                    this.faceMimics[i] = this.mimicBlockId;
-                    this.faceMimicSrc[i] = this.mimicFace;
-                }
-            }
-            this.mimicBlockId = "";
-            this.mimicFace = -1;
-        }
+        expandBaseToFaces();
+        this.faceSplit[faceIdx] = SPLIT_NONE;
         this.faceMimics[faceIdx] = clean;
         this.faceMimicSrc[faceIdx] = normSrc;
+        this.faceMimics2[faceIdx] = "";
+        this.faceMimicSrc2[faceIdx] = -1;
         syncMimicChange();
     }
 
-    /** Очищает текстуру только одной грани 0..5, сохраняя остальные грани нетронутыми. */
+    /** Устанавливает (или сбрасывает) текстуру одной из 2 половин грани 0..5 (splitMode: SPLIT_H / SPLIT_V, half: 0 / 1). */
+    public void setFaceHalfMimic(int faceIdx, byte splitMode, int half, String blockId, int srcFace) {
+        if (faceIdx < 0 || faceIdx > 5) return;
+        String clean = blockId == null ? "" : blockId.strip();
+        int normSrc = srcFace < -1 || srcFace > 5 ? -1 : srcFace;
+        if (clean.isEmpty()) {
+            clearFaceHalfMimic(faceIdx, half);
+            return;
+        }
+        byte normSplit = (splitMode == SPLIT_V) ? SPLIT_V : SPLIT_H;
+        expandBaseToFaces();
+        if (this.faceSplit[faceIdx] == SPLIT_NONE) {
+            String prevWhole = this.faceMimics[faceIdx];
+            int prevWholeSrc = this.faceMimicSrc[faceIdx];
+            this.faceSplit[faceIdx] = normSplit;
+            // Если грань была целиком покрашена (при dynamic_replace: true) — сохраняем старую текстуру на второй половине!
+            this.faceMimics[faceIdx] = prevWhole;
+            this.faceMimicSrc[faceIdx] = prevWholeSrc;
+            this.faceMimics2[faceIdx] = prevWhole;
+            this.faceMimicSrc2[faceIdx] = prevWholeSrc;
+        } else if (this.faceMimics[faceIdx].isEmpty() && this.faceMimics2[faceIdx].isEmpty()) {
+            this.faceSplit[faceIdx] = normSplit;
+        }
+        if (half == 0) {
+            this.faceMimics[faceIdx] = clean;
+            this.faceMimicSrc[faceIdx] = normSrc;
+        } else {
+            this.faceMimics2[faceIdx] = clean;
+            this.faceMimicSrc2[faceIdx] = normSrc;
+        }
+        syncMimicChange();
+    }
+
+    /** Очищает текстуру только одной грани 0..5 (включая обе половины), сохраняя остальные грани нетронутыми. */
     public void clearFaceMimic(int faceIdx) {
         if (faceIdx < 0 || faceIdx > 5) return;
-        if (hasBaseMimic()) {
-            for (int i = 0; i < 6; i++) {
-                if (i != faceIdx && this.faceMimics[i].isEmpty()) {
-                    this.faceMimics[i] = this.mimicBlockId;
-                    this.faceMimicSrc[i] = this.mimicFace;
-                }
-            }
-            this.mimicBlockId = "";
-            this.mimicFace = -1;
-        }
+        expandBaseToFaces();
+        this.faceSplit[faceIdx] = SPLIT_NONE;
         this.faceMimics[faceIdx] = "";
         this.faceMimicSrc[faceIdx] = -1;
+        this.faceMimics2[faceIdx] = "";
+        this.faceMimicSrc2[faceIdx] = -1;
+        syncMimicChange();
+    }
+
+    /** Очищает только одну половину (0 или 1) грани 0..5; если грань была целой — делит её и очищает выбранную половину. */
+    public void clearFaceHalfMimic(int faceIdx, int half) {
+        if (faceIdx < 0 || faceIdx > 5) return;
+        expandBaseToFaces();
+        if (this.faceSplit[faceIdx] == SPLIT_NONE) {
+            clearFaceMimic(faceIdx);
+            return;
+        }
+        if (half == 0) {
+            this.faceMimics[faceIdx] = "";
+            this.faceMimicSrc[faceIdx] = -1;
+        } else {
+            this.faceMimics2[faceIdx] = "";
+            this.faceMimicSrc2[faceIdx] = -1;
+        }
+        if (this.faceMimics[faceIdx].isEmpty() && this.faceMimics2[faceIdx].isEmpty()) {
+            this.faceSplit[faceIdx] = SPLIT_NONE;
+        }
         syncMimicChange();
     }
 
@@ -370,21 +467,47 @@ public class ScriptBlockEntity extends BlockEntity {
     public boolean hasBaseMimic() { return mimicBlockId != null && !mimicBlockId.isEmpty(); }
     public boolean hasAnyFaceMimic() {
         for (int i = 0; i < 6; i++) {
-            if (faceMimics[i] != null && !faceMimics[i].isEmpty()) return true;
+            if ((faceMimics[i] != null && !faceMimics[i].isEmpty())
+                    || (faceMimics2[i] != null && !faceMimics2[i].isEmpty())) return true;
+        }
+        return false;
+    }
+    public boolean hasAnySplit() {
+        for (int i = 0; i < 6; i++) {
+            if (faceSplit[i] != SPLIT_NONE) return true;
         }
         return false;
     }
     public boolean hasMimic() { return hasBaseMimic() || hasAnyFaceMimic(); }
     public boolean isFaceTextured(int faceIdx) {
         if (hasBaseMimic()) return true;
-        return faceIdx >= 0 && faceIdx < 6 && faceMimics[faceIdx] != null && !faceMimics[faceIdx].isEmpty();
+        if (faceIdx < 0 || faceIdx >= 6) return false;
+        if (faceSplit[faceIdx] != SPLIT_NONE) {
+            return (faceMimics[faceIdx] != null && !faceMimics[faceIdx].isEmpty())
+                    || (faceMimics2[faceIdx] != null && !faceMimics2[faceIdx].isEmpty());
+        }
+        return faceMimics[faceIdx] != null && !faceMimics[faceIdx].isEmpty();
+    }
+    public boolean isHalfTextured(int faceIdx, int half) {
+        if (hasBaseMimic()) return true;
+        if (faceIdx < 0 || faceIdx >= 6) return false;
+        if (faceSplit[faceIdx] == SPLIT_NONE) {
+            return faceMimics[faceIdx] != null && !faceMimics[faceIdx].isEmpty();
+        }
+        return half == 0
+                ? (faceMimics[faceIdx] != null && !faceMimics[faceIdx].isEmpty())
+                : (faceMimics2[faceIdx] != null && !faceMimics2[faceIdx].isEmpty());
     }
     public boolean areAllFacesTextured() {
         if (hasBaseMimic()) return true;
         for (int i = 0; i < 6; i++) {
             if (faceMimics[i] == null || faceMimics[i].isEmpty()) return false;
+            if (faceSplit[i] != SPLIT_NONE && (faceMimics2[i] == null || faceMimics2[i].isEmpty())) return false;
         }
         return true;
+    }
+    public byte faceSplit(int faceIdx) {
+        return (faceIdx >= 0 && faceIdx < 6) ? faceSplit[faceIdx] : SPLIT_NONE;
     }
     public String faceMimic(int faceIdx) {
         return (faceIdx >= 0 && faceIdx < 6 && faceMimics[faceIdx] != null) ? faceMimics[faceIdx] : "";
@@ -392,14 +515,24 @@ public class ScriptBlockEntity extends BlockEntity {
     public int faceMimicSrc(int faceIdx) {
         return (faceIdx >= 0 && faceIdx < 6) ? faceMimicSrc[faceIdx] : -1;
     }
+    public String faceMimic2(int faceIdx) {
+        return (faceIdx >= 0 && faceIdx < 6 && faceMimics2[faceIdx] != null) ? faceMimics2[faceIdx] : "";
+    }
+    public int faceMimicSrc2(int faceIdx) {
+        return (faceIdx >= 0 && faceIdx < 6) ? faceMimicSrc2[faceIdx] : -1;
+    }
     public String effectiveFaceMimic(int faceIdx) {
         String fm = faceMimic(faceIdx);
-        return !fm.isEmpty() ? fm : (mimicBlockId == null ? "" : mimicBlockId);
+        if (!fm.isEmpty()) return fm;
+        String fm2 = faceMimic2(faceIdx);
+        if (!fm2.isEmpty()) return fm2;
+        return mimicBlockId == null ? "" : mimicBlockId;
     }
     public String firstNonEmptyMimic() {
         if (hasBaseMimic()) return mimicBlockId;
         for (int i = 0; i < 6; i++) {
             if (faceMimics[i] != null && !faceMimics[i].isEmpty()) return faceMimics[i];
+            if (faceMimics2[i] != null && !faceMimics2[i].isEmpty()) return faceMimics2[i];
         }
         return "";
     }
@@ -430,6 +563,11 @@ public class ScriptBlockEntity extends BlockEntity {
             builder.with(FACE_MIMICS, faceMimics.clone());
             builder.with(FACE_MIMIC_SRC, faceMimicSrc.clone());
         }
+        if (hasAnySplit()) {
+            builder.with(FACE_SPLIT, faceSplit.clone());
+            builder.with(FACE_MIMICS_2, faceMimics2.clone());
+            builder.with(FACE_MIMIC_SRC_2, faceMimicSrc2.clone());
+        }
         return builder.build();
     }
 
@@ -454,6 +592,15 @@ public class ScriptBlockEntity extends BlockEntity {
                     tag.putInt("ScFaceSrc" + i, faceMimicSrc[i]);
                 }
             }
+            if (faceSplit[i] != SPLIT_NONE) {
+                tag.putByte("ScSplit" + i, faceSplit[i]);
+                if (!faceMimics2[i].isEmpty()) {
+                    tag.putString("ScFaceB" + i, faceMimics2[i]);
+                    if (faceMimicSrc2[i] >= 0) {
+                        tag.putInt("ScFaceSrcB" + i, faceMimicSrc2[i]);
+                    }
+                }
+            }
         }
         if (dynamicSignal >= 0) {
             tag.putInt("ScSignal", dynamicSignal);
@@ -473,6 +620,9 @@ public class ScriptBlockEntity extends BlockEntity {
         int prevRoll = this.roll;
         String[] prevFaces = this.faceMimics.clone();
         int[] prevSrcs = this.faceMimicSrc.clone();
+        byte[] prevSplits = this.faceSplit.clone();
+        String[] prevFaces2 = this.faceMimics2.clone();
+        int[] prevSrcs2 = this.faceMimicSrc2.clone();
         super.load(tag);
         this.activeAnim = tag.getString("ScAnim");
         this.loopMode = tag.contains("ScLoop") ? tag.getInt("ScLoop") : -1;
@@ -492,7 +642,13 @@ public class ScriptBlockEntity extends BlockEntity {
         for (int i = 0; i < 6; i++) {
             this.faceMimics[i] = tag.getString("ScFace" + i);
             this.faceMimicSrc[i] = tag.contains("ScFaceSrc" + i) ? tag.getInt("ScFaceSrc" + i) : -1;
-            if (!this.faceMimics[i].equals(prevFaces[i]) || this.faceMimicSrc[i] != prevSrcs[i]) {
+            byte sp = tag.contains("ScSplit" + i) ? tag.getByte("ScSplit" + i) : SPLIT_NONE;
+            this.faceSplit[i] = (sp == SPLIT_H || sp == SPLIT_V) ? sp : SPLIT_NONE;
+            this.faceMimics2[i] = tag.getString("ScFaceB" + i);
+            this.faceMimicSrc2[i] = tag.contains("ScFaceSrcB" + i) ? tag.getInt("ScFaceSrcB" + i) : -1;
+            if (!this.faceMimics[i].equals(prevFaces[i]) || this.faceMimicSrc[i] != prevSrcs[i]
+                    || this.faceSplit[i] != prevSplits[i]
+                    || !this.faceMimics2[i].equals(prevFaces2[i]) || this.faceMimicSrc2[i] != prevSrcs2[i]) {
                 facesChanged = true;
             }
         }
@@ -529,6 +685,15 @@ public class ScriptBlockEntity extends BlockEntity {
                 tag.putString("ScFace" + i, faceMimics[i]);
                 if (faceMimicSrc[i] >= 0) {
                     tag.putInt("ScFaceSrc" + i, faceMimicSrc[i]);
+                }
+            }
+            if (faceSplit[i] != SPLIT_NONE) {
+                tag.putByte("ScSplit" + i, faceSplit[i]);
+                if (!faceMimics2[i].isEmpty()) {
+                    tag.putString("ScFaceB" + i, faceMimics2[i]);
+                    if (faceMimicSrc2[i] >= 0) {
+                        tag.putInt("ScFaceSrcB" + i, faceMimicSrc2[i]);
+                    }
                 }
             }
         }

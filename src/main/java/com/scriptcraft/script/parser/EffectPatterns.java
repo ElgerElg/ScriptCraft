@@ -577,8 +577,24 @@ final class EffectPatterns {
         rule("set block at %piece% to %expr%",
                 c -> new Effects.SetBlock(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1)));
 
-        // Динамические блоки-хамелеоны (камуфляж, включая погранные текстуры v1.5.6) и управление редстоун-сигналом блока
+        // Динамические блоки-хамелеоны (камуфляж, погранные текстуры и разделение граней на 2 половины v1.5.6)
         // Поддержка targeted block, loop-block, event-block, clicked block, block at X Y Z, block at <loc> и <loc>
+        rule("set camouflage|mimic|disguise|texture of targeted block side|face %piece% half %piece% to %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(2), null, c.exprValue(0), c.exprValue(1)));
+        rule("set camouflage|mimic|disguise|texture of targeted block side|face %piece% %piece% to %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(2), null, c.exprValue(0), c.exprValue(1)));
+        rule("set camouflage|mimic|disguise|texture of block at %num% %num% %num% side|face %piece% half %piece% to %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(5), null, c.exprValue(3), c.exprValue(4)));
+        rule("set camouflage|mimic|disguise|texture of block at %num% %num% %num% side|face %piece% %piece% to %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, c.expr(5), null, c.exprValue(3), c.exprValue(4)));
+        rule("set camouflage|mimic|disguise|texture of block at %piece% side|face %piece% half %piece% to %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(3), null, c.exprValue(1), c.exprValue(2)));
+        rule("set camouflage|mimic|disguise|texture of block at %piece% side|face %piece% %piece% to %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(3), null, c.exprValue(1), c.exprValue(2)));
+        rule("set camouflage|mimic|disguise|texture of %piece% side|face %piece% half %piece% to %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(3), null, c.exprValue(1), c.exprValue(2)));
+        rule("set camouflage|mimic|disguise|texture of %piece% side|face %piece% %piece% to %expr%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(3), null, c.exprValue(1), c.exprValue(2)));
         rule("set camouflage|mimic|disguise|texture of targeted block side|face %piece% to %expr%",
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, c.expr(1), null, c.exprValue(0)));
         rule("set camouflage|mimic|disguise|texture of block at %num% %num% %num% side|face %piece% to %expr%",
@@ -619,6 +635,22 @@ final class EffectPatterns {
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.exprValue(1), c.exprValue(2), null));
         rule("disguise %piece% as %expr%",
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), c.expr(1), null, null));
+        rule("reset|clear camouflage|mimic|disguise|texture of targeted block side|face %piece% half %piece%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, null, null, c.exprValue(0), c.exprValue(1)));
+        rule("reset|clear camouflage|mimic|disguise|texture of targeted block side|face %piece% %piece%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, null, null, c.exprValue(0), c.exprValue(1)));
+        rule("reset|clear camouflage|mimic|disguise|texture of block at %num% %num% %num% side|face %piece% half %piece%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, null, null, c.exprValue(3), c.exprValue(4)));
+        rule("reset|clear camouflage|mimic|disguise|texture of block at %num% %num% %num% side|face %piece% %piece%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.XYZ, c.num(0), c.num(1), c.num(2), null, null, null, c.exprValue(3), c.exprValue(4)));
+        rule("reset|clear camouflage|mimic|disguise|texture of block at %piece% side|face %piece% half %piece%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null, null, c.exprValue(1), c.exprValue(2)));
+        rule("reset|clear camouflage|mimic|disguise|texture of block at %piece% side|face %piece% %piece%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null, null, c.exprValue(1), c.exprValue(2)));
+        rule("reset|clear camouflage|mimic|disguise|texture of %piece% side|face %piece% half %piece%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null, null, c.exprValue(1), c.exprValue(2)));
+        rule("reset|clear camouflage|mimic|disguise|texture of %piece% side|face %piece% %piece%",
+                c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.PLACE, null, null, null, c.exprValue(0), null, null, c.exprValue(1), c.exprValue(2)));
         rule("reset|clear camouflage|mimic|disguise|texture of targeted block side|face %piece%",
                 c -> new Effects.BlockCamouflage(Effects.SetBlock.Mode.LOOK, null, null, null, null, null, null, c.exprValue(0)));
         rule("reset|clear camouflage|mimic|disguise|texture of block at %num% %num% %num% side|face %piece%",

@@ -600,19 +600,31 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         if (def == null || !def.dynamic()) {
             return super.use(state, level, pos, player, hand, hit);
         }
-        return handleDynamicInteract(level, pos, player, hand, hit.getDirection(), false, player.isShiftKeyDown());
+        net.minecraft.world.phys.Vec3 loc = hit.getLocation();
+        return handleDynamicInteract(level, pos, player, hand, hit.getDirection(),
+                false, player.isShiftKeyDown(), false,
+                loc.x - pos.getX(), loc.y - pos.getY(), loc.z - pos.getZ());
     }
 
-    /**
-     * Общий обработчик ПКМ по динамическому блоку-хамелеону (обычный ПКМ и Ctrl + ПКМ через DynamicBlockClickPacket):
-     * - Обычный ПКМ с блоком в руке: автоматически применяет текстуру блока на все незакрашенные грани (или весь блок).
-     * - Ctrl + ПКМ с блоком в руке: применяет текстуру ТОЛЬКО на наведённую грань блока/модели (если dynamic_faces: true).
-     * - Защита от перезаписи (dynamic_replace: false по умолчанию): если блок/грань уже имеет текстуру, клик блоком НЕ перезаписывает её!
-     * - Shift + ПКМ пустой рукой: сброс всех текстур блока; Shift + Ctrl + ПКМ пустой рукой: сброс только наведённой грани.
-     */
     public InteractionResult handleDynamicInteract(Level level, BlockPos pos, Player player,
                                                    InteractionHand hand, Direction clickedFace,
                                                    boolean ctrlHeld, boolean shiftHeld) {
+        return handleDynamicInteract(level, pos, player, hand, clickedFace, ctrlHeld, shiftHeld, false, 0.5, 0.5, 0.5);
+    }
+
+    /**
+     * Общий обработчик ПКМ по динамическому блоку-хамелеону (обычный ПКМ, Ctrl+ПКМ и Alt+ПКМ через DynamicBlockClickPacket):
+     * - Обычный ПКМ с блоком в руке: автоматически применяет текстуру блока на все незакрашенные грани и пустые половины.
+     * - Ctrl + ПКМ с блоком в руке: применяет текстуру ТОЛЬКО на наведённую грань целиком (dynamic_faces: true).
+     * - Alt + ПКМ с блоком в руке: делит грань на 2 половины по горизонтали (низ/верх или север/юг) и красит наведённую половину (dynamic_split: true).
+     * - Alt + Ctrl + ПКМ с блоком в руке: делит грань на 2 половины по вертикали (лево/право) и красит наведённую половину.
+     * - Защита от перезаписи (dynamic_replace: false по умолчанию): уже покрашенный блок/грань/половина НЕ переодеваются!
+     * - Shift + ПКМ пустой рукой: сброс всего блока; Shift + Ctrl + ПКМ: сброс грани; Shift + Alt + ПКМ: сброс одной половины грани.
+     */
+    public InteractionResult handleDynamicInteract(Level level, BlockPos pos, Player player,
+                                                   InteractionHand hand, Direction clickedFace,
+                                                   boolean ctrlHeld, boolean shiftHeld, boolean altHeld,
+                                                   double hitX, double hitY, double hitZ) {
         BlockDefinition def = definition();
         if (def == null || !def.dynamic()) {
             return InteractionResult.PASS;
@@ -625,11 +637,28 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
             return InteractionResult.PASS;
         }
         ItemStack held = player.getItemInHand(hand);
-        int faceIdx = clickedFace != null ? clickedFace.get3DDataValue() : Direction.NORTH.get3DDataValue();
+        Direction face = clickedFace != null ? clickedFace : Direction.NORTH;
+        int faceIdx = face.get3DDataValue();
         boolean perFace = def.dynamicFaces();
+        boolean canSplit = perFace && def.dynamicSplit();
         boolean canReplace = def.dynamicReplace();
 
-        // Shift + Ctrl + ПКМ пустой рукой — сброс конкретной грани
+        // Shift + Alt + ПКМ пустой рукой — сброс конкретной половины разделённой грани
+        if (shiftHeld && altHeld && held.isEmpty() && canSplit && sbe.isFaceTextured(faceIdx)) {
+            if (!level.isClientSide) {
+                byte curSplit = sbe.faceSplit(faceIdx);
+                if (curSplit != ScriptBlockEntity.SPLIT_NONE) {
+                    int half = ScriptBlockEntity.halfFromHit(face, curSplit, hitX, hitY, hitZ);
+                    sbe.clearFaceHalfMimic(faceIdx, half);
+                } else {
+                    sbe.clearFaceMimic(faceIdx);
+                }
+                level.playSound(null, pos, SoundEvents.ITEM_FRAME_REMOVE_ITEM, SoundSource.BLOCKS, 0.7f, 1.35f);
+            }
+            return InteractionResult.sidedSuccess(level.isClientSide);
+        }
+
+        // Shift + Ctrl + ПКМ пустой рукой — сброс конкретной грани целиком
         if (shiftHeld && ctrlHeld && held.isEmpty() && perFace && sbe.isFaceTextured(faceIdx)) {
             if (!level.isClientSide) {
                 sbe.clearFaceMimic(faceIdx);
@@ -648,7 +677,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         }
 
         // Shift + ПКМ (не пустой рукой) — переключение грани источника только если разрешена перезапись (dynamic_replace: true)
-        if (shiftHeld && !ctrlHeld && canReplace && sbe.hasBaseMimic()) {
+        if (shiftHeld && !ctrlHeld && !altHeld && canReplace && sbe.hasBaseMimic()) {
             if (!level.isClientSide) {
                 int nextFace = sbe.mimicFace() >= 5 ? -1 : (sbe.mimicFace() + 1);
                 sbe.setMimic(sbe.mimicBlockId(), nextFace);
@@ -672,7 +701,29 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
             }
             String keyStr = targetKey.toString();
 
-            // Ctrl + ПКМ -> применить текстуру ТОЛЬКО на конкретную наведённую грань
+            // Alt + ПКМ (горизонтальное деление: низ/верх) или Alt + Ctrl + ПКМ (вертикальное: лево/право)
+            if (altHeld && canSplit) {
+                byte reqSplit = ctrlHeld ? ScriptBlockEntity.SPLIT_V : ScriptBlockEntity.SPLIT_H;
+                byte curSplit = sbe.faceSplit(faceIdx);
+                byte effSplit = (curSplit != ScriptBlockEntity.SPLIT_NONE
+                        && (!canReplace || !sbe.isHalfTextured(faceIdx, 0) || !sbe.isHalfTextured(faceIdx, 1)))
+                        ? curSplit : reqSplit;
+                int half = ScriptBlockEntity.halfFromHit(face, effSplit, hitX, hitY, hitZ);
+                if (!canReplace && sbe.isHalfTextured(faceIdx, half)) {
+                    if (!level.isClientSide) {
+                        level.playSound(null, pos, SoundEvents.WOODEN_BUTTON_CLICK_OFF, SoundSource.BLOCKS, 0.25f, 0.75f);
+                    }
+                    return InteractionResult.CONSUME;
+                }
+                if (!level.isClientSide) {
+                    sbe.setFaceHalfMimic(faceIdx, effSplit, half, keyStr, -1);
+                    SoundType st = targetBlock.defaultBlockState().getSoundType();
+                    level.playSound(null, pos, st.getPlaceSound(), SoundSource.BLOCKS, 0.8f, st.getPitch() * 1.08f);
+                }
+                return InteractionResult.sidedSuccess(level.isClientSide);
+            }
+
+            // Ctrl + ПКМ -> применить текстуру ТОЛЬКО на конкретную наведённую грань целиком
             if (ctrlHeld && perFace) {
                 if (!canReplace && sbe.isFaceTextured(faceIdx)) {
                     // Грань уже имеет текстуру — не переодеваем!
@@ -689,7 +740,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
                 return InteractionResult.sidedSuccess(level.isClientSide);
             }
 
-            // Обычный ПКМ (без Shift) -> автоматически применить текстуру на все незакрашенные грани / весь блок
+            // Обычный ПКМ (без Shift) -> автоматически применить текстуру на все незакрашенные грани и пустые половины
             if (!shiftHeld) {
                 if (!canReplace) {
                     if (sbe.hasBaseMimic() || sbe.areAllFacesTextured()) {
@@ -746,6 +797,18 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
                         int fsrc = sbe.faceMimicSrc(i);
                         if (fsrc >= 0) {
                             beTag.putInt("ScFaceSrc" + i, fsrc);
+                        }
+                    }
+                    byte sp = sbe.faceSplit(i);
+                    if (sp != ScriptBlockEntity.SPLIT_NONE) {
+                        beTag.putByte("ScSplit" + i, sp);
+                        String fm2 = sbe.faceMimic2(i);
+                        if (!fm2.isEmpty()) {
+                            beTag.putString("ScFaceB" + i, fm2);
+                            int fsrc2 = sbe.faceMimicSrc2(i);
+                            if (fsrc2 >= 0) {
+                                beTag.putInt("ScFaceSrcB" + i, fsrc2);
+                            }
                         }
                     }
                 }

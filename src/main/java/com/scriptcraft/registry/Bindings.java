@@ -611,6 +611,7 @@ public final class Bindings {
             buf.writeVarInt(d.lightBlock());
             buf.writeBoolean(d.dynamicFaces());
             buf.writeBoolean(d.dynamicReplace());
+            buf.writeBoolean(d.dynamicSplit());
         }
 
         private static BlockDefinition readBlock(FriendlyByteBuf buf) {
@@ -654,6 +655,7 @@ public final class Bindings {
             int lightBlock = buf.readableBytes() > 0 ? buf.readVarInt() : -1;
             boolean dynamicFaces = buf.readableBytes() <= 0 || buf.readBoolean();
             boolean dynamicReplace = buf.readableBytes() > 0 && buf.readBoolean();
+            boolean dynamicSplit = buf.readableBytes() <= 0 || buf.readBoolean();
             return new BlockDefinition(id, name, hardness, resistance, sound, light, requiresTool,
                     facing == null ? BlockDefinition.FACING_NONE : facing,
                     render == null ? BlockDefinition.RENDER_SOLID : render, full,
@@ -663,7 +665,7 @@ public final class Bindings {
                     shape == null ? BlockDefinition.SHAPE_CUBE : shape,
                     redstonePower, dynamic, dynamicClick, hitbox, baseTexture, creativeTab, roll,
                     0, null, lightColor, lightRadius, lightIntensity, hitboxOnAnimate, lightBlock,
-                    dynamicFaces, dynamicReplace);
+                    dynamicFaces, dynamicReplace, dynamicSplit);
         }
 
         private static void writeItem(FriendlyByteBuf buf, ItemDefinition d) {

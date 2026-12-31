@@ -602,6 +602,7 @@ public final class StudioUniversalEditor {
             PropSpec.bool("dynamic", "Хамелеон (dynamic)", "Dynamic Mimic", "false", "Флаги", "Flags"),
             PropSpec.select("dynamic_click", "Доступ ПКМ (dynamic)", "Dynamic Click", new String[]{"creative", "op", "all", "none"}, "creative", "Флаги", "Flags"),
             PropSpec.bool("dynamic_faces", "По граням (Ctrl+ПКМ)", "Per-Face (Ctrl+RMB)", "true", "Флаги", "Flags"),
+            PropSpec.bool("dynamic_split", "Деление грани (Alt+ПКМ)", "Split Face (Alt+RMB)", "true", "Флаги", "Flags"),
             PropSpec.bool("dynamic_replace", "Перезапись текстуры", "Allow Retexture", "false", "Флаги", "Flags")
     );
 
@@ -1895,6 +1896,7 @@ public final class StudioUniversalEditor {
                 case "mimic", "chameleon" -> "dynamic";
                 case "mimic_click" -> "dynamic_click";
                 case "per_face", "multi_face", "all_faces", "mimic_faces" -> "dynamic_faces";
+                case "split_faces", "half_faces", "face_split", "mimic_split" -> "dynamic_split";
                 case "mimic_replace", "allow_retexture", "retexture", "overwrite_texture" -> "dynamic_replace";
                 case "creative_rotate", "axis_rotate", "turnable", "allow_roll" -> "roll";
                 default -> rawKey;

@@ -4228,19 +4228,49 @@ public final class Effects {
         }
     }
 
-    /** set camouflage|mimic|disguise|texture of block ... [side|face <dir>] to <block> [face 0..5] / reset camouflage of block ... [side|face <dir>] */
+    /** set camouflage|mimic|disguise|texture of block ... [side|face <dir> [bottom|top|left|right]] to <block> [face 0..5] / reset camouflage of block ... [side|face <dir> [half]] */
     public record BlockCamouflage(SetBlock.Mode mode,
                                   @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
                                   @Nullable Expression place,
                                   @Nullable Expression mimicBlock,
                                   @Nullable Expression faceExpr,
-                                  @Nullable Expression targetFaceExpr) implements Action {
+                                  @Nullable Expression targetFaceExpr,
+                                  @Nullable Expression halfExpr) implements Action {
         public BlockCamouflage(SetBlock.Mode mode,
                                @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
                                @Nullable Expression place,
                                @Nullable Expression mimicBlock,
                                @Nullable Expression faceExpr) {
-            this(mode, x, y, z, place, mimicBlock, faceExpr, null);
+            this(mode, x, y, z, place, mimicBlock, faceExpr, null, null);
+        }
+
+        public BlockCamouflage(SetBlock.Mode mode,
+                               @Nullable Expression x, @Nullable Expression y, @Nullable Expression z,
+                               @Nullable Expression place,
+                               @Nullable Expression mimicBlock,
+                               @Nullable Expression faceExpr,
+                               @Nullable Expression targetFaceExpr) {
+            this(mode, x, y, z, place, mimicBlock, faceExpr, targetFaceExpr, null);
+        }
+
+        /** Возвращает {splitMode, halfIdx} или null, если половина не указана. */
+        private static int @Nullable [] parseHalfSpec(@Nullable Expression expr, ExecutionContext ctx) {
+            if (expr == null) return null;
+            String s = Expression.toText(expr.evaluate(ctx)).strip().toLowerCase(java.util.Locale.ROOT);
+            if (s.length() >= 2 && ((s.startsWith("\"") && s.endsWith("\"")) || (s.startsWith("'") && s.endsWith("'")))) {
+                s = s.substring(1, s.length() - 1).strip();
+            }
+            return switch (s) {
+                case "bottom", "lower", "down_half", "h0", "horizontal_0", "half1", "first" ->
+                        new int[]{com.scriptcraft.registry.ScriptBlockEntity.SPLIT_H, 0};
+                case "top", "upper", "up_half", "h1", "horizontal_1", "half2", "second" ->
+                        new int[]{com.scriptcraft.registry.ScriptBlockEntity.SPLIT_H, 1};
+                case "left", "west_half", "v0", "vertical_0" ->
+                        new int[]{com.scriptcraft.registry.ScriptBlockEntity.SPLIT_V, 0};
+                case "right", "east_half", "v1", "vertical_1" ->
+                        new int[]{com.scriptcraft.registry.ScriptBlockEntity.SPLIT_V, 1};
+                default -> null;
+            };
         }
 
         private static int parseFaceIndex(@Nullable Expression expr, ExecutionContext ctx) {
@@ -4285,14 +4315,17 @@ public final class Effects {
                 return;
             }
             int targetFace = parseFaceIndex(targetFaceExpr, ctx);
+            int[] halfSpec = parseHalfSpec(halfExpr, ctx);
             if (mimicBlock == null) {
-                if (targetFace >= 0) sbe.clearFaceMimic(targetFace);
+                if (targetFace >= 0 && halfSpec != null) sbe.clearFaceHalfMimic(targetFace, halfSpec[1]);
+                else if (targetFace >= 0) sbe.clearFaceMimic(targetFace);
                 else sbe.clearAllMimics();
                 return;
             }
             String raw = Expression.toText(mimicBlock.evaluate(ctx)).strip().toLowerCase(java.util.Locale.ROOT);
             if (raw.isEmpty() || raw.equals("none") || raw.equals("air") || raw.equals("minecraft:air") || raw.equals("reset")) {
-                if (targetFace >= 0) sbe.clearFaceMimic(targetFace);
+                if (targetFace >= 0 && halfSpec != null) sbe.clearFaceHalfMimic(targetFace, halfSpec[1]);
+                else if (targetFace >= 0) sbe.clearFaceMimic(targetFace);
                 else sbe.clearAllMimics();
                 return;
             }
@@ -4305,7 +4338,9 @@ public final class Effects {
                 return;
             }
             int srcFace = parseFaceIndex(faceExpr, ctx);
-            if (targetFace >= 0) {
+            if (targetFace >= 0 && halfSpec != null) {
+                sbe.setFaceHalfMimic(targetFace, (byte) halfSpec[0], halfSpec[1], key.toString(), srcFace);
+            } else if (targetFace >= 0) {
                 sbe.setFaceMimic(targetFace, key.toString(), srcFace);
             } else {
                 sbe.setMimic(key.toString(), srcFace);

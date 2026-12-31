@@ -70,7 +70,9 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             BlockState state,
             @Nullable BlockState s0, @Nullable BlockState s1, @Nullable BlockState s2,
             @Nullable BlockState s3, @Nullable BlockState s4, @Nullable BlockState s5,
-            int srcPack, int paneMask, int roll
+            @Nullable BlockState b0, @Nullable BlockState b1, @Nullable BlockState b2,
+            @Nullable BlockState b3, @Nullable BlockState b4, @Nullable BlockState b5,
+            int splitPack, int srcPack, int srcPack2, int paneMask, int roll
     ) {
         @Nullable
         BlockState faceSource(int i) {
@@ -80,8 +82,25 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             };
         }
 
+        @Nullable
+        BlockState faceSource2(int i) {
+            return switch (i) {
+                case 0 -> b0; case 1 -> b1; case 2 -> b2;
+                case 3 -> b3; case 4 -> b4; default -> b5;
+            };
+        }
+
+        byte faceSplitMode(int i) {
+            return (byte) ((splitPack >>> (i * 2)) & 3);
+        }
+
         int faceSrcDir(int i) {
             int raw = (srcPack >>> (i * 4)) & 0xF;
+            return raw == 15 ? -1 : raw;
+        }
+
+        int faceSrcDir2(int i) {
+            int raw = (srcPack2 >>> (i * 4)) & 0xF;
             return raw == 15 ? -1 : raw;
         }
     }
@@ -108,11 +127,19 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         BlockState baseSrc = resolveSourceState(mimicId);
         String[] fIds = data.get(ScriptBlockEntity.FACE_MIMICS);
         int[] fSrcs = data.get(ScriptBlockEntity.FACE_MIMIC_SRC);
+        byte[] fSplits = data.get(ScriptBlockEntity.FACE_SPLIT);
+        String[] fIds2 = data.get(ScriptBlockEntity.FACE_MIMICS_2);
+        int[] fSrcs2 = data.get(ScriptBlockEntity.FACE_MIMIC_SRC_2);
 
         BlockState[] fs = new BlockState[6];
-        int srcPack = 0;
+        BlockState[] fs2 = new BlockState[6];
+        int splitPack = 0, srcPack = 0, srcPack2 = 0;
         boolean any = false;
         for (int i = 0; i < 6; i++) {
+            byte sp = (fSplits != null && i < fSplits.length) ? fSplits[i] : ScriptBlockEntity.SPLIT_NONE;
+            if (sp != ScriptBlockEntity.SPLIT_H && sp != ScriptBlockEntity.SPLIT_V) sp = ScriptBlockEntity.SPLIT_NONE;
+            splitPack |= ((sp & 3) << (i * 2));
+
             BlockState src = null;
             int sf = -1;
             if (fIds != null && i < fIds.length && fIds[i] != null && !fIds[i].isEmpty()) {
@@ -129,11 +156,29 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             }
             fs[i] = src;
             if (src != null) any = true;
-            int nibble = (sf >= 0 && sf <= 5) ? sf : 15;
-            srcPack |= (nibble << (i * 4));
+            srcPack |= (((sf >= 0 && sf <= 5) ? sf : 15) << (i * 4));
+
+            BlockState src2 = null;
+            int sf2 = -1;
+            if (sp != ScriptBlockEntity.SPLIT_NONE) {
+                if (fIds2 != null && i < fIds2.length && fIds2[i] != null && !fIds2[i].isEmpty()) {
+                    src2 = resolveSourceState(fIds2[i]);
+                    sf2 = (fSrcs2 != null && i < fSrcs2.length) ? fSrcs2[i] : -1;
+                }
+                if (src2 == null) {
+                    src2 = baseSrc;
+                    sf2 = baseFace;
+                }
+                if (src2 != null) any = true;
+            }
+            fs2[i] = src2;
+            srcPack2 |= (((sf2 >= 0 && sf2 <= 5) ? sf2 : 15) << (i * 4));
         }
         if (!any) return null;
-        return new CacheKey(state, fs[0], fs[1], fs[2], fs[3], fs[4], fs[5], srcPack, isPane ? paneMask : 0, roll);
+        return new CacheKey(state,
+                fs[0], fs[1], fs[2], fs[3], fs[4], fs[5],
+                fs2[0], fs2[1], fs2[2], fs2[3], fs2[4], fs2[5],
+                splitPack, srcPack, srcPack2, isPane ? paneMask : 0, roll);
     }
 
     @NotNull
@@ -228,29 +273,43 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         int paneMask = key.paneMask;
         int roll = key.roll;
         TextureAtlasSprite[] sprites = new TextureAtlasSprite[6];
+        TextureAtlasSprite[] sprites2 = new TextureAtlasSprite[6];
+        byte[] faceSplit = new byte[6];
         boolean[] faceTranslucent = new boolean[6];
+        boolean[] faceTranslucent2 = new boolean[6];
         boolean anyTranslucent = false, anyOpaque = false;
         for (Direction d : Direction.values()) {
             int di = d.get3DDataValue();
+            byte spMode = key.faceSplitMode(di);
+            faceSplit[di] = spMode;
             BlockState fSrc = key.faceSource(di);
             int forcedIdx = key.faceSrcDir(di);
             Direction srcDir = (forcedIdx >= 0 && forcedIdx <= 5) ? Direction.from3DDataValue(forcedIdx) : d;
-            if (fSrc == null) {
-                sprites[di] = null; // грань ещё не затекстурирована — сохраняем базовую текстуру!
-            } else {
-                sprites[di] = fSrc == state ? base.getParticleIcon() : resolveSprite(fSrc, srcDir);
-            }
+            sprites[di] = fSrc == null ? null : (fSrc == state ? base.getParticleIcon() : resolveSprite(fSrc, srcDir));
             boolean tr = isTranslucentSource(def, state, fSrc, rand);
             faceTranslucent[di] = tr;
             if (tr) anyTranslucent = true; else anyOpaque = true;
+
+            if (spMode != ScriptBlockEntity.SPLIT_NONE) {
+                BlockState fSrc2 = key.faceSource2(di);
+                int forcedIdx2 = key.faceSrcDir2(di);
+                Direction srcDir2 = (forcedIdx2 >= 0 && forcedIdx2 <= 5) ? Direction.from3DDataValue(forcedIdx2) : d;
+                sprites2[di] = fSrc2 == null ? null : (fSrc2 == state ? base.getParticleIcon() : resolveSprite(fSrc2, srcDir2));
+                boolean tr2 = isTranslucentSource(def, state, fSrc2, rand);
+                faceTranslucent2[di] = tr2;
+                if (tr2) anyTranslucent = true; else anyOpaque = true;
+            } else {
+                sprites2[di] = null;
+                faceTranslucent2[di] = tr;
+            }
         }
         boolean splitLayers = anyTranslucent && anyOpaque;
 
         // Если у динамического блока есть собственная JSON-модель (в т.ч. треугольные клинья и детали с углами),
-        // берём запечённые квады base и перетягиваем текстуру только на те грани, для которых sprites[dir] != null!
+        // берём запечённые квады base и перетягиваем текстуру (включая точный разрез квадов пополам при splitMode != 0!).
         if (!isPane && def != null && !def.isGeo() && !def.customModel().isEmpty()
                 && BlockDefinition.SHAPE_CUBE.equals(def.shape())) {
-            return buildRetexturedBase(def, state, roll, sprites, faceTranslucent, splitLayers);
+            return buildRetexturedBase(def, state, roll, sprites, sprites2, faceSplit, faceTranslucent, faceTranslucent2, splitLayers);
         }
 
         VoxelShape shape = isPane
@@ -274,23 +333,47 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             float x2 = (float) (box.maxX * 16.0D);
             float y2 = (float) (box.maxY * 16.0D);
             float z2 = (float) (box.maxZ * 16.0D);
-            Vector3f from = new Vector3f(x1, y1, z1);
-            Vector3f to = new Vector3f(x2, y2, z2);
 
             for (Direction dir : Direction.values()) {
                 if (isInternalFace(box, dir, boxes)) {
                     continue;
                 }
                 int di = dir.get3DDataValue();
-                TextureAtlasSprite sprite = sprites[di] != null ? sprites[di] : fallbackBaseSprite;
-                if (sprite == null) {
-                    continue;
-                }
-                float[] uv = faceUv(dir, x1, y1, z1, x2, y2, z2);
+                byte spMode = faceSplit[di];
                 Direction cull = cullFace(dir, box);
-                BlockElementFace elemFace = new BlockElementFace(cull, -1, "", new BlockFaceUV(uv, 0));
-                BakedQuad quad = FACE_BAKERY.bakeQuad(from, to, elemFace, sprite, dir, BlockModelRotation.X0_Y0, null, true, MODEL_LOC);
-                group.add(cull, quad, faceTranslucent[di]);
+                if (spMode == ScriptBlockEntity.SPLIT_NONE) {
+                    TextureAtlasSprite sprite = sprites[di] != null ? sprites[di] : fallbackBaseSprite;
+                    if (sprite == null) continue;
+                    bakeBoxFace(group, dir, cull, x1, y1, z1, x2, y2, z2, sprite, faceTranslucent[di]);
+                } else {
+                    TextureAtlasSprite sp0 = sprites[di] != null ? sprites[di] : fallbackBaseSprite;
+                    TextureAtlasSprite sp1 = sprites2[di] != null ? sprites2[di] : fallbackBaseSprite;
+                    Direction.Axis ax = ScriptBlockEntity.splitAxis(dir, spMode);
+                    float aMin = ax == Direction.Axis.X ? x1 : (ax == Direction.Axis.Y ? y1 : z1);
+                    float aMax = ax == Direction.Axis.X ? x2 : (ax == Direction.Axis.Y ? y2 : z2);
+                    if (aMax <= 8.001f) {
+                        if (sp0 != null) bakeBoxFace(group, dir, cull, x1, y1, z1, x2, y2, z2, sp0, faceTranslucent[di]);
+                    } else if (aMin >= 7.999f) {
+                        if (sp1 != null) bakeBoxFace(group, dir, cull, x1, y1, z1, x2, y2, z2, sp1, faceTranslucent2[di]);
+                    } else {
+                        // Режем грань ровно по координате 8.0 (0.5 блока) на две пиксельно-точные половинки!
+                        if (sp0 != null) {
+                            bakeBoxFace(group, dir, cull, x1, y1, z1,
+                                    ax == Direction.Axis.X ? 8.0f : x2,
+                                    ax == Direction.Axis.Y ? 8.0f : y2,
+                                    ax == Direction.Axis.Z ? 8.0f : z2,
+                                    sp0, faceTranslucent[di]);
+                        }
+                        if (sp1 != null) {
+                            bakeBoxFace(group, dir, cull,
+                                    ax == Direction.Axis.X ? 8.0f : x1,
+                                    ax == Direction.Axis.Y ? 8.0f : y1,
+                                    ax == Direction.Axis.Z ? 8.0f : z1,
+                                    x2, y2, z2,
+                                    sp1, faceTranslucent2[di]);
+                        }
+                    }
+                }
             }
         }
         addRotatedElements(group, def, state, roll, sprites, fallbackBaseSprite, faceTranslucent);
@@ -298,33 +381,142 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         return group;
     }
 
+    private static void bakeBoxFace(QuadGroup group, Direction dir, @Nullable Direction cull,
+                                    float x1, float y1, float z1, float x2, float y2, float z2,
+                                    TextureAtlasSprite sprite, boolean translucent) {
+        Vector3f from = new Vector3f(x1, y1, z1);
+        Vector3f to = new Vector3f(x2, y2, z2);
+        float[] uv = faceUv(dir, x1, y1, z1, x2, y2, z2);
+        BlockElementFace elemFace = new BlockElementFace(cull, -1, "", new BlockFaceUV(uv, 0));
+        BakedQuad quad = FACE_BAKERY.bakeQuad(from, to, elemFace, sprite, dir, BlockModelRotation.X0_Y0, null, true, MODEL_LOC);
+        group.add(cull, quad, translucent);
+    }
+
     private QuadGroup buildRetexturedBase(@Nullable BlockDefinition def, BlockState state, int roll,
-                                          TextureAtlasSprite[] sprites, boolean[] faceTranslucent, boolean splitLayers) {
+                                          TextureAtlasSprite[] sprites, TextureAtlasSprite[] sprites2,
+                                          byte[] faceSplit, boolean[] faceTranslucent, boolean[] faceTranslucent2,
+                                          boolean splitLayers) {
         QuadGroup group = new QuadGroup(splitLayers);
         Direction.Axis rollAxis = ScriptBlockShapes.rollAxis(state, def);
         RandomSource rand = RandomSource.create(42L);
         for (Direction side : Direction.values()) {
             Direction outSide = rotateDirByAxis(side, rollAxis, roll);
             int di = outSide.get3DDataValue();
-            TextureAtlasSprite sp = sprites[di];
             for (BakedQuad q : base.getQuads(state, side, rand, ModelData.EMPTY, null)) {
-                BakedQuad outQ = sp != null
-                        ? retextureQuad(q, sp, rollAxis, roll)
-                        : (roll != 0 ? transformQuad(q, null, rollAxis, roll) : q);
-                group.add(outSide, outQ, faceTranslucent[di]);
+                emitPossiblySplitQuad(group, outSide, outSide, q, rollAxis, roll,
+                        faceSplit[di], sprites[di], sprites2[di], faceTranslucent[di], faceTranslucent2[di]);
             }
         }
         for (BakedQuad q : base.getQuads(state, null, rand, ModelData.EMPTY, null)) {
             Direction qDir = q.getDirection() != null ? rotateDirByAxis(q.getDirection(), rollAxis, roll) : Direction.NORTH;
             int di = qDir.get3DDataValue();
-            TextureAtlasSprite sp = sprites[di];
-            BakedQuad outQ = sp != null
-                    ? retextureQuad(q, sp, rollAxis, roll)
-                    : (roll != 0 ? transformQuad(q, null, rollAxis, roll) : q);
-            group.add(null, outQ, faceTranslucent[di]);
+            emitPossiblySplitQuad(group, null, qDir, q, rollAxis, roll,
+                    faceSplit[di], sprites[di], sprites2[di], faceTranslucent[di], faceTranslucent2[di]);
         }
         group.freeze();
         return group;
+    }
+
+    private static void emitPossiblySplitQuad(QuadGroup group, @Nullable Direction cullSide, Direction worldFaceDir,
+                                              BakedQuad rawQuad, Direction.Axis rollAxis, int roll,
+                                              byte spMode, @Nullable TextureAtlasSprite sp0, @Nullable TextureAtlasSprite sp1,
+                                              boolean tr0, boolean tr1) {
+        if (spMode == ScriptBlockEntity.SPLIT_NONE) {
+            BakedQuad outQ = sp0 != null
+                    ? retextureQuad(rawQuad, sp0, rollAxis, roll)
+                    : (roll != 0 ? transformQuad(rawQuad, null, rollAxis, roll) : rawQuad);
+            group.add(cullSide, outQ, tr0);
+            return;
+        }
+        // Переводим в мировое пространство блока (с учётом roll), режем плоскостью coord == 0.5 и красим каждую половину!
+        BakedQuad positioned = roll != 0 ? transformQuad(rawQuad, null, rollAxis, roll) : rawQuad;
+        Direction.Axis ax = ScriptBlockEntity.splitAxis(worldFaceDir, spMode);
+        int axisIdx = ax == Direction.Axis.X ? 0 : (ax == Direction.Axis.Y ? 1 : 2);
+        int[] v = positioned.getVertices();
+        float minA = Float.POSITIVE_INFINITY, maxA = Float.NEGATIVE_INFINITY;
+        for (int i = 0; i < 4; i++) {
+            float c = Float.intBitsToFloat(v[i * 8 + axisIdx]);
+            if (c < minA) minA = c;
+            if (c > maxA) maxA = c;
+        }
+        if (maxA <= 0.5005f) {
+            group.add(cullSide, sp0 != null ? retextureQuad(positioned, sp0, rollAxis, 0) : positioned, tr0);
+        } else if (minA >= 0.4995f) {
+            group.add(cullSide, sp1 != null ? retextureQuad(positioned, sp1, rollAxis, 0) : positioned, tr1);
+        } else {
+            BakedQuad q0 = clipQuadAtHalf(positioned, axisIdx, true);
+            if (q0 != null) {
+                group.add(cullSide, sp0 != null ? retextureQuad(q0, sp0, rollAxis, 0) : q0, tr0);
+            }
+            BakedQuad q1 = clipQuadAtHalf(positioned, axisIdx, false);
+            if (q1 != null) {
+                group.add(cullSide, sp1 != null ? retextureQuad(q1, sp1, rollAxis, 0) : q1, tr1);
+            }
+        }
+    }
+
+    /** Точное отсечение 4-вершинного BakedQuad плоскостью coord == 0.5 (алгоритм Сазерленда–Ходжмана с интерполяцией UV/света). */
+    @Nullable
+    private static BakedQuad clipQuadAtHalf(BakedQuad src, int axisIdx, boolean keepLower) {
+        int[] sv = src.getVertices();
+        // Вершины: x, y, z, color, u, v, light, normal
+        float[][] in = new float[4][6]; // x, y, z, u, v, lightFrac
+        int[] colors = new int[4];
+        int[] lights = new int[4];
+        int[] norms = new int[4];
+        for (int i = 0; i < 4; i++) {
+            int o = i * 8;
+            in[i][0] = Float.intBitsToFloat(sv[o]);
+            in[i][1] = Float.intBitsToFloat(sv[o + 1]);
+            in[i][2] = Float.intBitsToFloat(sv[o + 2]);
+            colors[i] = sv[o + 3];
+            in[i][3] = Float.intBitsToFloat(sv[o + 4]);
+            in[i][4] = Float.intBitsToFloat(sv[o + 5]);
+            lights[i] = sv[o + 6];
+            norms[i] = sv[o + 7];
+        }
+        List<float[]> outPosUv = new ArrayList<>(5);
+        List<int[]> outMeta = new ArrayList<>(5); // [color, light, norm]
+        for (int i = 0; i < 4; i++) {
+            int j = (i + 1) & 3;
+            float[] a = in[i], b = in[j];
+            float da = keepLower ? (0.5f - a[axisIdx]) : (a[axisIdx] - 0.5f);
+            float db = keepLower ? (0.5f - b[axisIdx]) : (b[axisIdx] - 0.5f);
+            boolean aIn = da >= -1e-5f;
+            boolean bIn = db >= -1e-5f;
+            if (aIn) {
+                outPosUv.add(a);
+                outMeta.add(new int[]{colors[i], lights[i], norms[i]});
+            }
+            if (aIn != bIn) {
+                float denom = (a[axisIdx] - b[axisIdx]);
+                float t = Math.abs(denom) > 1e-6f ? Math.max(0f, Math.min(1f, (a[axisIdx] - 0.5f) / denom)) : 0.5f;
+                float[] inter = new float[6];
+                for (int k = 0; k < 5; k++) {
+                    inter[k] = a[k] + (b[k] - a[k]) * t;
+                }
+                inter[axisIdx] = 0.5f;
+                outPosUv.add(inter);
+                outMeta.add(new int[]{colors[i], lights[i], norms[i]});
+            }
+        }
+        if (outPosUv.size() < 3) return null;
+        int[] nv = new int[32];
+        for (int i = 0; i < 4; i++) {
+            int idx = Math.min(i, outPosUv.size() - 1);
+            float[] p = outPosUv.get(idx);
+            int[] m = outMeta.get(idx);
+            int o = i * 8;
+            nv[o] = Float.floatToRawIntBits(p[0]);
+            nv[o + 1] = Float.floatToRawIntBits(p[1]);
+            nv[o + 2] = Float.floatToRawIntBits(p[2]);
+            nv[o + 3] = m[0];
+            nv[o + 4] = Float.floatToRawIntBits(p[3]);
+            nv[o + 5] = Float.floatToRawIntBits(p[4]);
+            nv[o + 6] = m[1];
+            nv[o + 7] = m[2];
+        }
+        return new BakedQuad(nv, src.getTintIndex(), src.getDirection(), src.getSprite(), src.isShade());
     }
 
     private static BakedQuad retextureQuad(BakedQuad src, TextureAtlasSprite newSprite,
@@ -677,6 +869,19 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
                     }
                 }
             }
+            if (mimicId == null || mimicId.isEmpty()) {
+                String[] fIds2 = data.get(ScriptBlockEntity.FACE_MIMICS_2);
+                int[] fSrcs2 = data.get(ScriptBlockEntity.FACE_MIMIC_SRC_2);
+                if (fIds2 != null) {
+                    for (int i = 0; i < fIds2.length; i++) {
+                        if (fIds2[i] != null && !fIds2[i].isEmpty()) {
+                            mimicId = fIds2[i];
+                            faceObj = (fSrcs2 != null && i < fSrcs2.length) ? fSrcs2[i] : i;
+                            break;
+                        }
+                    }
+                }
+            }
         }
         BlockState src = resolveSourceState(mimicId);
         if (src != null) {
@@ -703,9 +908,16 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             }
             String mimicId = data.get(ScriptBlockEntity.MIMIC_BLOCK);
             String[] fIds = data.get(ScriptBlockEntity.FACE_MIMICS);
+            byte[] fSplits = data.get(ScriptBlockEntity.FACE_SPLIT);
+            String[] fIds2 = data.get(ScriptBlockEntity.FACE_MIMICS_2);
             boolean hasAnyFace = false;
             if (fIds != null) {
                 for (String s : fIds) {
+                    if (s != null && !s.isEmpty()) { hasAnyFace = true; break; }
+                }
+            }
+            if (!hasAnyFace && fIds2 != null) {
+                for (String s : fIds2) {
                     if (s != null && !s.isEmpty()) { hasAnyFace = true; break; }
                 }
             }
@@ -719,22 +931,26 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             boolean needSolid = false;
             BlockState baseSrc = resolveSourceState(mimicId);
             for (int i = 0; i < 6; i++) {
-                BlockState src = null;
-                if (fIds != null && i < fIds.length && fIds[i] != null && !fIds[i].isEmpty()) {
-                    src = resolveSourceState(fIds[i]);
-                }
-                if (src == null) src = baseSrc;
-                if (src == null) {
-                    ChunkRenderTypeSet bt = base.getRenderTypes(state, rand, ModelData.EMPTY);
-                    if (bt.contains(RenderType.translucent())) needTranslucent = true;
-                    else if (bt.contains(RenderType.cutout()) || bt.contains(RenderType.cutoutMipped())) needCutout = true;
-                    else needSolid = true;
-                } else {
-                    BakedModel srcModel = Minecraft.getInstance().getBlockRenderer().getBlockModel(src);
-                    ChunkRenderTypeSet srcTypes = srcModel.getRenderTypes(src, rand, ModelData.EMPTY);
-                    if (srcTypes.contains(RenderType.translucent())) needTranslucent = true;
-                    else if (srcTypes.contains(RenderType.cutout()) || srcTypes.contains(RenderType.cutoutMipped())) needCutout = true;
-                    else needSolid = true;
+                int halves = (fSplits != null && i < fSplits.length && fSplits[i] != ScriptBlockEntity.SPLIT_NONE) ? 2 : 1;
+                for (int h = 0; h < halves; h++) {
+                    BlockState src = null;
+                    String[] arr = h == 0 ? fIds : fIds2;
+                    if (arr != null && i < arr.length && arr[i] != null && !arr[i].isEmpty()) {
+                        src = resolveSourceState(arr[i]);
+                    }
+                    if (src == null) src = baseSrc;
+                    if (src == null) {
+                        ChunkRenderTypeSet bt = base.getRenderTypes(state, rand, ModelData.EMPTY);
+                        if (bt.contains(RenderType.translucent())) needTranslucent = true;
+                        else if (bt.contains(RenderType.cutout()) || bt.contains(RenderType.cutoutMipped())) needCutout = true;
+                        else needSolid = true;
+                    } else {
+                        BakedModel srcModel = Minecraft.getInstance().getBlockRenderer().getBlockModel(src);
+                        ChunkRenderTypeSet srcTypes = srcModel.getRenderTypes(src, rand, ModelData.EMPTY);
+                        if (srcTypes.contains(RenderType.translucent())) needTranslucent = true;
+                        else if (srcTypes.contains(RenderType.cutout()) || srcTypes.contains(RenderType.cutoutMipped())) needCutout = true;
+                        else needSolid = true;
+                    }
                 }
             }
             if (needTranslucent && (needCutout || needSolid)) return CUTOUT_AND_TRANSLUCENT;

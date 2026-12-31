@@ -48,8 +48,8 @@ public final class ModNetwork {
     // 37: Spotlights (SpotlightPacket), World Decals (DecalPacket), AI Patrols (PatrolSyncPacket), Vanilla Menu Overlays (VanillaOverlayPacket).
     // 38: v1.5.4 (LookSyncPacket + LookReportPacket for client Look-HUD & on look at/away events).
     // 39: v1.5.5 (MovingStructurePacket REMOVE_PLACED + CameraPathPacket CCTV remoteView/infinite/keyLockMode/allowInteract).
-    // 42: v1.5.6 (VFX once/loop/to/offset in ParticlePacket + DynamicBlockClickPacket + per-face/lock flags in BlockDefinition).
-    private static final String PROTOCOL_VERSION = "42";
+    // 43: v1.5.6 (VFX once/loop/to/offset + DynamicBlockClickPacket Ctrl/Alt split-face + dynamicSplit in BlockDefinition).
+    private static final String PROTOCOL_VERSION = "43";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),

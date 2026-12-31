@@ -866,6 +866,10 @@ public final class ScriptParser {
                             || boolProp(props, "multi_face") || boolProp(props, "all_faces") || boolProp(props, "mimic_faces");
                     boolean dynamicReplace = boolProp(props, "dynamic_replace") || boolProp(props, "mimic_replace")
                             || boolProp(props, "allow_retexture") || boolProp(props, "retexture") || boolProp(props, "overwrite_texture");
+                    boolean dynamicSplit = !props.containsKey("dynamic_split") && !props.containsKey("split_faces")
+                            && !props.containsKey("half_faces") && !props.containsKey("face_split") && !props.containsKey("mimic_split")
+                            || boolProp(props, "dynamic_split") || boolProp(props, "split_faces")
+                            || boolProp(props, "half_faces") || boolProp(props, "face_split") || boolProp(props, "mimic_split");
                     String geoModel = props.getOrDefault("model", props.get("geo_model"));
                     String geoAnim = props.getOrDefault("animation", props.get("animations"));
                     String hitbox = props.getOrDefault("hitbox", props.getOrDefault("bounds", props.get("shape_box")));
@@ -926,7 +930,7 @@ public final class ScriptParser {
                             geoModel, props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
                             shape, redstonePower, dynamic, dynamicClick, hitbox, baseTex, blockTab, roll,
                             invRows, invTitle, lightColor, lightRadius, lightIntensity, hitboxOnAnimate, lightBlock,
-                            dynamicFaces, dynamicReplace);
+                            dynamicFaces, dynamicReplace, dynamicSplit);
                     blocks.put(id, mainBlock);
 
                     // Единое объявление нескольких форм одного блока: forms: slab, stairs, vertical_slab, pane, slope
@@ -973,7 +977,7 @@ public final class ScriptParser {
                                     mainBlock.isGeo() ? geoModel : "", props.get("texture"), geoAnim, idleAnim, geoScale, lore, glow,
                                     parsedForm, redstonePower, dynamic, dynamicClick, null, inheritedBaseTex, blockTab, roll,
                                     0, null, lightColor, lightRadius, lightIntensity, false, lightBlock,
-                                    dynamicFaces, dynamicReplace));
+                                    dynamicFaces, dynamicReplace, dynamicSplit));
                         }
                     }
                 } else {

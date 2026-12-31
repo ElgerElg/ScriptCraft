@@ -193,6 +193,77 @@ public final class ClientEvents {
         }
     }
 
+    /**
+     * Визуальная подсветка разделённой грани хамелеона при удержании Alt (горизонталь) или Alt+Ctrl (вертикаль):
+     * показывает разделительную линию и рамку выбранной половины прямо на грани блока до клика.
+     */
+    @SubscribeEvent
+    public static void onBlockHighlight(net.minecraftforge.client.event.RenderHighlightEvent.Block event) {
+        if (!Screen.hasAltDown()) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null || mc.screen != null || mc.player.isSpectator()) return;
+        net.minecraft.world.item.ItemStack held = mc.player.getMainHandItem();
+        boolean holdingBlock = held.getItem() instanceof net.minecraft.world.item.BlockItem;
+        boolean shiftEmpty = mc.player.isShiftKeyDown() && held.isEmpty();
+        if (!holdingBlock && !shiftEmpty) return;
+
+        net.minecraft.world.phys.BlockHitResult bhr = event.getTarget();
+        net.minecraft.core.BlockPos pos = bhr.getBlockPos();
+        net.minecraft.world.level.block.state.BlockState st = mc.level.getBlockState(pos);
+        if (!(st.getBlock() instanceof com.scriptcraft.registry.ScriptBlock sb)) return;
+        var def = sb.definition();
+        if (def == null || !def.dynamic() || !def.dynamicFaces() || !def.dynamicSplit()) return;
+        if (!com.scriptcraft.registry.ScriptBlock.canPlayerUseDynamic(mc.player, def.dynamicClick())) return;
+
+        net.minecraft.core.Direction face = bhr.getDirection();
+        int faceIdx = face.get3DDataValue();
+        byte splitMode = Screen.hasControlDown()
+                ? com.scriptcraft.registry.ScriptBlockEntity.SPLIT_V
+                : com.scriptcraft.registry.ScriptBlockEntity.SPLIT_H;
+        boolean locked = false;
+        if (mc.level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe) {
+            byte existing = sbe.faceSplit(faceIdx);
+            if (existing != com.scriptcraft.registry.ScriptBlockEntity.SPLIT_NONE) {
+                splitMode = existing;
+            }
+            net.minecraft.world.phys.Vec3 hl = bhr.getLocation();
+            int half = com.scriptcraft.registry.ScriptBlockEntity.halfFromHit(face, splitMode,
+                    hl.x - pos.getX(), hl.y - pos.getY(), hl.z - pos.getZ());
+            if (holdingBlock && !def.dynamicReplace() && sbe.isHalfTextured(faceIdx, half)) {
+                locked = true;
+            }
+        }
+        net.minecraft.world.phys.Vec3 loc = bhr.getLocation();
+        int half = com.scriptcraft.registry.ScriptBlockEntity.halfFromHit(face, splitMode,
+                loc.x - pos.getX(), loc.y - pos.getY(), loc.z - pos.getZ());
+        net.minecraft.core.Direction.Axis ax = com.scriptcraft.registry.ScriptBlockEntity.splitAxis(face, splitMode);
+
+        float x0 = 0f, y0 = 0f, z0 = 0f, x1 = 1f, y1 = 1f, z1 = 1f;
+        switch (face) {
+            case DOWN -> { y0 = -0.004f; y1 = -0.004f; }
+            case UP -> { y0 = 1.004f; y1 = 1.004f; }
+            case NORTH -> { z0 = -0.004f; z1 = -0.004f; }
+            case SOUTH -> { z0 = 1.004f; z1 = 1.004f; }
+            case WEST -> { x0 = -0.004f; x1 = -0.004f; }
+            case EAST -> { x0 = 1.004f; x1 = 1.004f; }
+        }
+        if (ax == net.minecraft.core.Direction.Axis.X) { if (half == 0) x1 = 0.5f; else x0 = 0.5f; }
+        else if (ax == net.minecraft.core.Direction.Axis.Y) { if (half == 0) y1 = 0.5f; else y0 = 0.5f; }
+        else { if (half == 0) z1 = 0.5f; else z0 = 0.5f; }
+
+        net.minecraft.world.phys.Vec3 cam = event.getCamera().getPosition();
+        com.mojang.blaze3d.vertex.PoseStack ps = event.getPoseStack();
+        ps.pushPose();
+        ps.translate(pos.getX() - cam.x, pos.getY() - cam.y, pos.getZ() - cam.z);
+        var vc = event.getMultiBufferSource().getBuffer(net.minecraft.client.renderer.RenderType.lines());
+        float r = locked ? 0.95f : (shiftEmpty ? 0.96f : (splitMode == com.scriptcraft.registry.ScriptBlockEntity.SPLIT_V ? 0.98f : 0.22f));
+        float g = locked ? 0.28f : (shiftEmpty ? 0.45f : (splitMode == com.scriptcraft.registry.ScriptBlockEntity.SPLIT_V ? 0.80f : 0.74f));
+        float b = locked ? 0.28f : (shiftEmpty ? 0.22f : (splitMode == com.scriptcraft.registry.ScriptBlockEntity.SPLIT_V ? 0.16f : 0.97f));
+        float a = 0.95f;
+        net.minecraft.client.renderer.LevelRenderer.renderLineBox(ps, vc, x0, y0, z0, x1, y1, z1, r, g, b, a);
+        ps.popPose();
+    }
+
     @SubscribeEvent
     public static void onRenderNameTag(net.minecraftforge.client.event.RenderNameTagEvent event) {
         if (GuiEntityRenderer.shouldSuppressNametag(event.getEntity())) {
@@ -415,22 +486,30 @@ public final class ClientEvents {
             return;
         }
         if (event.isUseItem()) {
-            // Ctrl + ПКМ по динамическому блоку-хамелеону -> наложить/сбросить текстуру на конкретную наведённую грань
-            if (net.minecraft.client.gui.screens.Screen.hasControlDown()
+            // Ctrl + ПКМ (целая грань) / Alt + ПКМ (горизонтальная половина) / Alt + Ctrl + ПКМ (вертикальная половина)
+            boolean ctrlDown = net.minecraft.client.gui.screens.Screen.hasControlDown();
+            boolean altDown = net.minecraft.client.gui.screens.Screen.hasAltDown();
+            if ((ctrlDown || altDown)
                     && mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult bhr
                     && mc.hitResult.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
                 net.minecraft.core.BlockPos bpos = bhr.getBlockPos();
                 net.minecraft.world.level.block.state.BlockState bst = mc.level.getBlockState(bpos);
                 if (bst.getBlock() instanceof com.scriptcraft.registry.ScriptBlock sb) {
                     var def = sb.definition();
-                    if (def != null && def.dynamic() && def.dynamicFaces()
+                    boolean modeAllowed = def != null && def.dynamic() && def.dynamicFaces()
+                            && (!altDown || def.dynamicSplit());
+                    if (modeAllowed
                             && com.scriptcraft.registry.ScriptBlock.canPlayerUseDynamic(mc.player, def.dynamicClick())) {
                         net.minecraft.world.item.ItemStack held = mc.player.getMainHandItem();
                         boolean holdingBlock = held.getItem() instanceof net.minecraft.world.item.BlockItem;
                         boolean shiftEmpty = mc.player.isShiftKeyDown() && held.isEmpty();
                         if (holdingBlock || shiftEmpty) {
+                            net.minecraft.world.phys.Vec3 loc = bhr.getLocation();
                             ModNetwork.sendToServer(new com.scriptcraft.network.DynamicBlockClickPacket(
-                                    bpos, bhr.getDirection(), true, mc.player.isShiftKeyDown()));
+                                    bpos, bhr.getDirection(), ctrlDown, mc.player.isShiftKeyDown(), altDown,
+                                    (float) (loc.x - bpos.getX()),
+                                    (float) (loc.y - bpos.getY()),
+                                    (float) (loc.z - bpos.getZ())));
                             event.setCanceled(true);
                             event.setSwingHand(true);
                             return;

@@ -704,6 +704,17 @@ public final class StudioGuiEditor {
         public int listBorderColor = ListElement.DEFAULT_BORDER;
         public final List<ListRowNode> listRows = new ArrayList<>();
 
+        // Live PiP Camera / Mirror properties (v1.5.6, 3D World Screens)
+        public String camFrom = "0 70 0";
+        public String camLookAt = "";
+        public double camYaw = 0.0;
+        public double camPitch = 15.0;
+        public double camFov = 75.0;
+        public int camFps = 15;
+        public String camRes = "256x160";
+        public String camFilter = "crt";
+        public String camLabel = "";
+
         // Actions & meta
         public String runAction = ""; // "", "close", "/cmd", "Func(player)"
         public boolean isFunctionCall = false;
@@ -858,6 +869,15 @@ public final class StudioGuiEditor {
             c.barPulseLow = barPulseLow;
             c.barGlow = barGlow;
             c.marqueeSpeed = marqueeSpeed;
+            c.camFrom = camFrom;
+            c.camLookAt = camLookAt;
+            c.camYaw = camYaw;
+            c.camPitch = camPitch;
+            c.camFov = camFov;
+            c.camFps = camFps;
+            c.camRes = camRes;
+            c.camFilter = camFilter;
+            c.camLabel = camLabel;
             c.inputValue = inputValue;
             c.placeholder = placeholder;
             c.maxLength = maxLength;
@@ -2844,6 +2864,20 @@ public final class StudioGuiEditor {
                         }
                     }
                 }
+                case "camera", "cam", "monitor", "cctv", "mirror" -> {
+                    boolean isMir = kind.equals("mirror");
+                    n.kind = isMir ? "mirror" : "camera";
+                    n.w = isMir ? 110 : 120;
+                    n.h = isMir ? 110 : 80;
+                    n.camFps = isMir ? 20 : 15;
+                    n.camRes = isMir ? "256x256" : "256x160";
+                    n.camFilter = isMir ? "none" : "crt";
+                    idx = 1;
+                    if (t.size() > 1 && t.get(1).quoted()) {
+                        n.id = t.get(1).value();
+                        idx = 2;
+                    }
+                }
                 default -> {
                     n.kind = "raw";
                     n.rawUnparsedLine = lineText;
@@ -3122,14 +3156,28 @@ public final class StudioGuiEditor {
                         idx += 2;
                     }
                     case "from" -> {
-                        if ("list".equals(n.kind) && idx + 1 < t.size()) {
+                        if ("camera".equals(n.kind) || "mirror".equals(n.kind)) {
+                            if (idx + 3 < t.size() && !t.get(idx + 1).quoted() && !t.get(idx + 2).quoted() && !t.get(idx + 3).quoted()
+                                    && isNumericCoordToken(t.get(idx + 1).value()) && isNumericCoordToken(t.get(idx + 2).value()) && isNumericCoordToken(t.get(idx + 3).value())) {
+                                n.camFrom = t.get(idx + 1).value() + " " + t.get(idx + 2).value() + " " + t.get(idx + 3).value();
+                                idx += 4;
+                            } else if (idx + 1 < t.size()) {
+                                n.camFrom = t.get(idx + 1).value();
+                                idx += 2;
+                            } else {
+                                idx++;
+                            }
+                        } else if ("list".equals(n.kind) && idx + 1 < t.size()) {
                             String raw = t.get(idx + 1).value();
                             if (raw.startsWith("{") && raw.endsWith("}")) raw = raw.substring(1, raw.length() - 1);
                             n.listFrom = raw;
+                            idx += 2;
                         } else if (idx + 1 < t.size()) {
                             n.sliderMin = parseDoubleSafe(t.get(idx + 1).value(), 0);
+                            idx += 2;
+                        } else {
+                            idx++;
                         }
-                        idx += 2;
                     }
                     case "min" -> {
                         if (idx + 1 < t.size()) n.sliderMin = parseDoubleSafe(t.get(idx + 1).value(), 0);
@@ -3549,7 +3597,10 @@ public final class StudioGuiEditor {
                         idx += 2;
                     }
                     case "text", "label" -> {
-                        if (idx + 1 < t.size()) n.text = t.get(idx + 1).value();
+                        if (idx + 1 < t.size()) {
+                            if ("camera".equals(n.kind) || "mirror".equals(n.kind)) n.camLabel = t.get(idx + 1).value();
+                            else n.text = t.get(idx + 1).value();
+                        }
                         idx += 2;
                     }
                     case "no", "without" -> {
@@ -3580,14 +3631,46 @@ public final class StudioGuiEditor {
                     case "yaw", "rotate", "rotation" -> {
                         if (idx + 1 < t.size()) {
                             double rv = parseDoubleSafe(t.get(idx + 1).value(), 0.0);
-                            if ("entity".equals(n.kind) || "player".equals(n.kind)) n.entYaw = rv;
+                            if ("camera".equals(n.kind) || "mirror".equals(n.kind)) n.camYaw = rv;
+                            else if ("entity".equals(n.kind) || "player".equals(n.kind)) n.entYaw = rv;
                             else n.rotation = rv;
                         }
                         idx += 2;
                     }
                     case "pitch" -> {
-                        if (idx + 1 < t.size()) n.entPitch = parseDoubleSafe(t.get(idx + 1).value(), 0.0);
+                        if (idx + 1 < t.size()) {
+                            double pv = parseDoubleSafe(t.get(idx + 1).value(), 0.0);
+                            if ("camera".equals(n.kind) || "mirror".equals(n.kind)) n.camPitch = pv;
+                            else n.entPitch = pv;
+                        }
                         idx += 2;
+                    }
+                    case "fov" -> {
+                        if (idx + 1 < t.size()) n.camFov = Math.max(20.0, Math.min(120.0, parseDoubleSafe(t.get(idx + 1).value(), 75.0)));
+                        idx += 2;
+                    }
+                    case "res", "resolution" -> {
+                        if (idx + 1 < t.size()) n.camRes = t.get(idx + 1).value().strip();
+                        idx += 2;
+                    }
+                    case "filter" -> {
+                        if (idx + 1 < t.size()) n.camFilter = t.get(idx + 1).value().strip().toLowerCase(Locale.ROOT);
+                        idx += 2;
+                    }
+                    case "looking" -> {
+                        int sIdx = (idx + 1 < t.size() && word(t, idx + 1).equals("at")) ? idx + 2 : idx + 1;
+                        if (sIdx + 1 < t.size() && (word(t, sIdx).equals("npc") || word(t, sIdx).equals("player"))) {
+                            n.camLookAt = t.get(sIdx).value() + " \"" + escapeQuotes(t.get(sIdx + 1).value()) + "\"";
+                            idx = sIdx + 2;
+                        } else if (sIdx + 2 < t.size() && isNumericCoordToken(t.get(sIdx).value()) && isNumericCoordToken(t.get(sIdx + 1).value()) && isNumericCoordToken(t.get(sIdx + 2).value())) {
+                            n.camLookAt = t.get(sIdx).value() + " " + t.get(sIdx + 1).value() + " " + t.get(sIdx + 2).value();
+                            idx = sIdx + 3;
+                        } else if (sIdx < t.size()) {
+                            n.camLookAt = t.get(sIdx).value();
+                            idx = sIdx + 1;
+                        } else {
+                            idx++;
+                        }
                     }
                     case "roll" -> {
                         if (idx + 1 < t.size()) n.entRoll = parseDoubleSafe(t.get(idx + 1).value(), 0.0);
@@ -3784,7 +3867,11 @@ public final class StudioGuiEditor {
                         idx += 2;
                     }
                     case "fps" -> {
-                        if (idx + 1 < t.size()) n.fps = Math.max(1, parseIntSafe(t.get(idx + 1).value(), 8));
+                        if (idx + 1 < t.size()) {
+                            int fv = Math.max(1, parseIntSafe(t.get(idx + 1).value(), 15));
+                            if ("camera".equals(n.kind) || "mirror".equals(n.kind)) n.camFps = Math.min(60, fv);
+                            else n.fps = fv;
+                        }
                         idx += 2;
                     }
                     case "follow" -> {
@@ -5098,9 +5185,36 @@ public final class StudioGuiEditor {
                 sb.append(" size ").append(Math.max(1, n.w)).append('x').append(Math.max(1, n.h));
                 sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
             }
+            case "camera", "mirror" -> {
+                boolean isMir = "mirror".equals(n.kind);
+                sb.append(isMir ? "mirror" : "camera");
+                if (!n.id.isEmpty()) sb.append(" \"").append(escapeQuotes(n.id)).append("\"");
+                if (!isMir) {
+                    String cf = (n.camFrom == null || n.camFrom.isBlank()) ? "0 70 0" : n.camFrom.strip();
+                    sb.append(" from ").append(cf);
+                    if (n.camLookAt != null && !n.camLookAt.isBlank()) {
+                        sb.append(" looking at ").append(n.camLookAt.strip());
+                    } else {
+                        sb.append(" yaw ").append(fmtNum(n.camYaw)).append(" pitch ").append(fmtNum(n.camPitch));
+                    }
+                }
+                sb.append(" fov ").append(fmtNum(n.camFov));
+                sb.append(" fps ").append(Math.max(1, Math.min(60, n.camFps)));
+                if (n.camRes != null && !n.camRes.isBlank()) sb.append(" res ").append(n.camRes.strip());
+                if (n.camFilter != null && !n.camFilter.isBlank() && !"none".equalsIgnoreCase(n.camFilter)) {
+                    sb.append(" filter ").append(n.camFilter.strip().toLowerCase(Locale.ROOT));
+                }
+                if (n.camLabel != null && !n.camLabel.isBlank()) {
+                    sb.append(" label \"").append(escapeQuotes(n.camLabel)).append("\"");
+                }
+                sb.append(" at ").append(n.x).append(' ').append(n.y);
+                sb.append(" size ").append(Math.max(8, n.w)).append('x').append(Math.max(8, n.h));
+                sb.append(" anchor ").append(n.anchor.name().toLowerCase(Locale.ROOT));
+            }
         }
 
-        if (!"entity".equals(n.kind) && !"player".equals(n.kind) && !"list".equals(n.kind) && !"hotbar".equals(n.kind)) {
+        if (!"entity".equals(n.kind) && !"player".equals(n.kind) && !"list".equals(n.kind)
+                && !"hotbar".equals(n.kind) && !"camera".equals(n.kind) && !"mirror".equals(n.kind)) {
             if (Math.abs(n.scale - 1.0) > 0.001) sb.append(" scale ").append(fmtNum(n.scale));
             if (Math.abs(n.rotation) > 0.01) sb.append(" rotate ").append(fmtNum(n.rotation));
         }
@@ -5765,6 +5879,35 @@ public final class StudioGuiEditor {
                         (float) n.entSpinSpeed, n.entLookMode, n.entLookX, n.entLookY,
                         n.entClip, n.entBaby, n.entSneaking, n.entWalk, n.entNametag,
                         n.entNbt, eq.toString(), packed);
+            }
+            case "camera", "mirror" -> {
+                boolean isMir = "mirror".equals(n.kind);
+                int rw = 256, rh = isMir ? 256 : 160;
+                if (n.camRes != null) {
+                    Matcher m = SIZE_PAT.matcher(n.camRes.strip());
+                    if (m.matches()) {
+                        rw = Math.max(32, Math.min(512, Integer.parseInt(m.group(1))));
+                        rh = Math.max(32, Math.min(512, Integer.parseInt(m.group(2))));
+                    }
+                }
+                double cx = 0, cy = 70, cz = 0;
+                if (n.camFrom != null) {
+                    String[] p = n.camFrom.strip().split("\\s+");
+                    if (p.length >= 3) {
+                        cx = parseDoubleSafe(p[0], 0);
+                        cy = parseDoubleSafe(p[1], 70);
+                        cz = parseDoubleSafe(p[2], 0);
+                    }
+                }
+                String filt = (n.camFilter == null || n.camFilter.isBlank()) ? "none" : n.camFilter.strip().toLowerCase(Locale.ROOT);
+                String lbl = (n.camLabel != null && !n.camLabel.isBlank()) ? n.camLabel : (isMir ? "MIRROR" : (n.id.isEmpty() ? "CAM" : n.id.toUpperCase(Locale.ROOT)));
+                yield new com.scriptcraft.screen.CameraElement(
+                        layout,
+                        isMir ? com.scriptcraft.screen.CameraElement.MODE_MIRROR : com.scriptcraft.screen.CameraElement.MODE_CAMERA,
+                        "", cx, cy, cz,
+                        (float) n.camYaw, (float) n.camPitch, true,
+                        false, 0, 0, 0, n.camLookAt == null ? "" : n.camLookAt,
+                        (float) n.camFov, Math.max(1, n.camFps), rw, rh, filt, 64f, lbl, packed);
             }
             case "list" -> {
                 String pHdr = ScreenMeta.pack(n.id, false, n.listNoScrollbar ? "noslider" : "", false,
@@ -6764,7 +6907,9 @@ public final class StudioGuiEditor {
                 { // RICH (cat 3)
                         {"list", "List", tr("Продвинутый список со строками, боксами и 3D-виджетами", "Rich scrollable list"), "rows scroll список таблица"},
                         {"player", "3D Player", tr("3D-игрок со скином (по нику, URL или из ресурсов)", "3D Player / skin render"), "skin avatar игрок скин 3d"},
-                        {"entity", "3D Entity", tr("3D-рендер сущности / моба с вращением и взглядом", "3D Entity / Mob render"), "mob model моб сущность 3d"}
+                        {"entity", "3D Entity", tr("3D-рендер сущности / моба с вращением и взглядом", "3D Entity / Mob render"), "mob model моб сущность 3d"},
+                        {"camera", "CCTV Cam", tr("Живая PiP-камера наблюдения на 3D-экране (v1.5.6)", "Live PiP CCTV camera feed on 3D World Screen (v1.5.6)"), "camera cctv monitor pip камера монитор наблюдение 3d"},
+                        {"mirror", "Mirror", tr("Живое плоское зеркало на 3D-экране (v1.5.6)", "Live planar mirror on 3D World Screen (v1.5.6)"), "mirror reflection pip зеркало отражение 3d"}
                 }
         };
         String[] catHeaders = {
@@ -7354,6 +7499,8 @@ public final class StudioGuiEditor {
             case "list" -> "Lst";
             case "entity" -> "Ent";
             case "player" -> "Plr";
+            case "camera" -> "Cam";
+            case "mirror" -> "Mir";
             default -> "Raw";
         };
     }
@@ -8629,6 +8776,40 @@ public final class StudioGuiEditor {
                 drawLabeledCompactField(g, font, mx, my, cx, cy, half, "Hand", "entWeapon", n.entWeapon, inspectorHits);
                 drawLabeledCompactField(g, font, mx, my, cx + half + 4, cy, cw - half - 4, "Helm", "entHelmet", n.entHelmet, inspectorHits);
                 cy += 17;
+            }
+            case "camera", "mirror" -> {
+                boolean isMir = "mirror".equals(n.kind);
+                drawDockBtn(g, font, mx, my, cx, cy, half, 14, tr("📹 Камера", "📹 Camera"),
+                        "cam_mode:camera", tr("Режим CCTV-камеры", "CCTV camera mode"), !isMir, inspectorHits);
+                drawDockBtn(g, font, mx, my, cx + half + 4, cy, cw - half - 4, 14, tr("🪞 Зеркало", "🪞 Mirror"),
+                        "cam_mode:mirror", tr("Режим плоского зеркала", "Planar mirror mode"), isMir, inspectorHits);
+                cy += 17;
+
+                if (!isMir) {
+                    g.drawString(font, "From:", cx, cy + 3, MUTED, false);
+                    drawField(g, font, mx, my, cx + 30, cy, cw - 54, "camFrom", n.camFrom, inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + cw - 22, cy, 22, 15, "📍", "cam_here",
+                            tr("Подставить мои текущие координаты и взгляд", "Fill from my current position & look"), false, inspectorHits);
+                    cy += 18;
+                    g.drawString(font, "Look:", cx, cy + 3, MUTED, false);
+                    cy = drawField(g, font, mx, my, cx + 30, cy, cw - 30, "camLookAt", n.camLookAt, inspectorHits) + 3;
+                    cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "Yaw", "camYaw", (int) Math.round(n.camYaw), "Pit", "camPitch", (int) Math.round(n.camPitch)) + 3;
+                }
+                cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "FOV", "camFov", (int) Math.round(n.camFov), "FPS", "camFps", n.camFps) + 3;
+                drawLabeledCompactField(g, font, mx, my, cx, cy, half, "Res", "camRes", n.camRes, inspectorHits);
+                drawLabeledCompactField(g, font, mx, my, cx + half + 4, cy, cw - half - 4, "Lbl", "camLabel", n.camLabel, inspectorHits);
+                cy += 17;
+
+                String curF = n.camFilter == null ? "none" : n.camFilter.strip().toLowerCase(Locale.ROOT);
+                String[][] fOpts = {{"none", "Off"}, {"crt", "CRT"}, {"nightvision", "NV"}, {"thermal", "Thrm"}, {"gray", "Gray"}};
+                int fw = (cw - 8) / 5;
+                for (int fi = 0; fi < fOpts.length; fi++) {
+                    int fx = cx + fi * (fw + 2);
+                    int thisW = fi == fOpts.length - 1 ? (cw - fi * (fw + 2)) : fw;
+                    drawDockBtn(g, font, mx, my, fx, cy, thisW, 13, fOpts[fi][1], "cam_filter:" + fOpts[fi][0],
+                            tr("Видеофильтр: ", "Video filter: ") + fOpts[fi][0], curF.equals(fOpts[fi][0]), inspectorHits);
+                }
+                cy += 16;
             }
             case "list" -> {
                 g.drawString(font, "Hdr:", cx, cy + 3, MUTED, false);
@@ -11920,6 +12101,33 @@ public final class StudioGuiEditor {
             syncLiveIfNeeded(doc);
             return;
         }
+        if (id.startsWith("cam_mode:") && sel != null) {
+            pushUndo();
+            String mk = id.substring("cam_mode:".length());
+            sel.kind = "mirror".equals(mk) ? "mirror" : "camera";
+            if ("mirror".equals(sel.kind) && "crt".equalsIgnoreCase(sel.camFilter)) sel.camFilter = "none";
+            syncLiveIfNeeded(doc);
+            return;
+        }
+        if (id.startsWith("cam_filter:") && sel != null) {
+            pushUndo();
+            sel.camFilter = id.substring("cam_filter:".length());
+            syncLiveIfNeeded(doc);
+            return;
+        }
+        if ("cam_here".equals(id) && sel != null) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.player != null) {
+                pushUndo();
+                net.minecraft.world.phys.Vec3 eye = mc.player.getEyePosition(1.0f);
+                sel.camFrom = String.format(Locale.ROOT, "%.1f %.1f %.1f", eye.x, eye.y, eye.z);
+                sel.camYaw = Math.round(mc.player.getYRot());
+                sel.camPitch = Math.round(mc.player.getXRot());
+                sel.camLookAt = "";
+                syncLiveIfNeeded(doc);
+            }
+            return;
+        }
         if (id.startsWith("list_align:") && sel != null) {
             pushUndo();
             sel.listAlign = (byte) parseIntSafe(id.substring("list_align:".length()), 0);
@@ -12182,6 +12390,10 @@ public final class StudioGuiEditor {
                     case "entRoll" -> sel.entRoll += delta * 5;
                     case "entLookX" -> sel.entLookX += delta * 4;
                     case "entLookY" -> sel.entLookY += delta * 4;
+                    case "camYaw" -> sel.camYaw += delta * 5;
+                    case "camPitch" -> sel.camPitch = Math.max(-90, Math.min(90, sel.camPitch + delta * 5));
+                    case "camFov" -> sel.camFov = Math.max(20, Math.min(120, sel.camFov + delta * 5));
+                    case "camFps" -> sel.camFps = Math.max(1, Math.min(60, sel.camFps + delta));
                     case "listRowHeight" -> sel.listRowHeight = Math.max(8, Math.min(120, sel.listRowHeight + delta));
                     case "listSpacing" -> sel.listSpacing = Math.max(0, Math.min(32, sel.listSpacing + delta));
                     case "r_width" -> {
@@ -12781,6 +12993,31 @@ public final class StudioGuiEditor {
                 n.h = EntityElement.DEFAULT_HEIGHT;
                 n.entSpinSpeed = 35.0;
             }
+            case "camera" -> {
+                n.w = 120;
+                n.h = 80;
+                n.camFov = 75.0;
+                n.camFps = 15;
+                n.camRes = "256x160";
+                n.camFilter = "crt";
+                n.camLabel = "CAM-01";
+                Minecraft mc = Minecraft.getInstance();
+                if (mc != null && mc.player != null) {
+                    net.minecraft.world.phys.Vec3 eye = mc.player.getEyePosition(1.0f);
+                    n.camFrom = String.format(Locale.ROOT, "%.1f %.1f %.1f", eye.x, eye.y, eye.z);
+                    n.camYaw = Math.round(mc.player.getYRot());
+                    n.camPitch = Math.round(mc.player.getXRot());
+                }
+            }
+            case "mirror" -> {
+                n.w = 110;
+                n.h = 110;
+                n.camFov = 75.0;
+                n.camFps = 20;
+                n.camRes = "256x256";
+                n.camFilter = "none";
+                n.camLabel = "";
+            }
             case "list" -> {
                 n.w = 150;
                 n.h = 120;
@@ -13042,6 +13279,14 @@ public final class StudioGuiEditor {
             case "entLookY" -> Integer.toString(n.entLookY);
             case "entWeapon" -> n.entWeapon;
             case "entHelmet" -> n.entHelmet;
+            case "camFrom" -> n.camFrom;
+            case "camLookAt" -> n.camLookAt;
+            case "camYaw" -> Integer.toString((int) Math.round(n.camYaw));
+            case "camPitch" -> Integer.toString((int) Math.round(n.camPitch));
+            case "camFov" -> Integer.toString((int) Math.round(n.camFov));
+            case "camFps" -> Integer.toString(n.camFps);
+            case "camRes" -> n.camRes;
+            case "camLabel" -> n.camLabel;
             case "r_text", "r_mid", "r_right", "r_icon", "r_head", "r_badge", "r_bar", "r_btn", "r_run", "r_hsnd", "r_hrun", "r_tooltip", "r_width", "r_height", "r_fontSize",
                     "r_rowColor", "r_rowGrad", "r_rowBorder", "r_rowAccent", "r_rowHover", "r_rowRadius", "r_textSpeed",
                     "rc_bg", "rc_border", "rc_text", "rc_radius", "rc_pad" -> {
@@ -13331,6 +13576,14 @@ public final class StudioGuiEditor {
             case "entLookY" -> n.entLookY = parseIntSafe(raw, n.entLookY);
             case "entWeapon" -> n.entWeapon = raw.strip();
             case "entHelmet" -> n.entHelmet = raw.strip();
+            case "camFrom" -> n.camFrom = raw.strip();
+            case "camLookAt" -> n.camLookAt = raw.strip();
+            case "camYaw" -> n.camYaw = parseDoubleSafe(raw, n.camYaw);
+            case "camPitch" -> n.camPitch = Math.max(-90, Math.min(90, parseDoubleSafe(raw, n.camPitch)));
+            case "camFov" -> n.camFov = Math.max(20, Math.min(120, parseDoubleSafe(raw, n.camFov)));
+            case "camFps" -> n.camFps = Math.max(1, Math.min(60, parseIntSafe(raw, n.camFps)));
+            case "camRes" -> n.camRes = raw.strip();
+            case "camLabel" -> n.camLabel = raw;
             case "r_text", "r_mid", "r_right", "r_icon", "r_head", "r_badge", "r_bar", "r_btn", "r_run", "r_hsnd", "r_hrun", "r_tooltip", "r_width", "r_height", "r_fontSize",
                     "r_rowRadius", "r_textSpeed", "rc_radius", "rc_pad" -> {
                 if (!n.listRows.isEmpty() && selectedListRowIdx >= 0 && selectedListRowIdx < n.listRows.size()) {
@@ -13847,6 +14100,19 @@ public final class StudioGuiEditor {
 
     private static String word(List<Token> t, int i) {
         return i < t.size() && !t.get(i).quoted() ? t.get(i).value().toLowerCase(Locale.ROOT) : "";
+    }
+
+    private static boolean isNumericCoordToken(String raw) {
+        if (raw == null || raw.isEmpty()) return false;
+        String s = raw.strip();
+        if (s.startsWith("~")) s = s.substring(1);
+        if (s.isEmpty()) return true;
+        try {
+            Double.parseDouble(s);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     private static String lookKindLabel(String kind) {

@@ -157,6 +157,7 @@ public final class StudioLinter {
             "scale", "lore", "glow", "shape", "form", "type", "forms", "variants", "shapes",
             "redstone_power", "signal", "redstone", "dynamic", "mimic", "chameleon", "dynamic_click", "mimic_click",
             "dynamic_faces", "per_face", "multi_face", "all_faces", "mimic_faces",
+            "dynamic_split", "split_faces", "half_faces", "face_split", "mimic_split",
             "dynamic_replace", "mimic_replace", "allow_retexture", "retexture", "overwrite_texture",
             "hitbox", "bounds", "shape_box", "auto_hitbox", "hitbox_on_animate", "animated_hitbox", "dynamic_hitbox",
             "animate_hitbox", "tab", "creative_tab", "roll", "creative_rotate", "axis_rotate", "turnable",

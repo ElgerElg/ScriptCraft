@@ -19,8 +19,8 @@ window.SC_DOCS.syntax = {
   releases: {
     "1.5.6": {
       "screen-world-pip-camera": {
-        ru: "Добавлены живые мониторы, CCTV-камеры наблюдения и плоские зеркала прямо на 3D-экранах в мире (Render-to-Texture / Picture-in-Picture через внеэкранный FBO): однострочные и с оверлеем create world screen ... camera at <X Y Z|лок|npc|player> / mirror, отдельные элементы camera \"<id>\" и mirror \"<id>\" внутри 3D-экранов для мультиэкранных постов охраны, переключение каналов на лету через set camera / set mirror of world screen, слежение за живыми NPC и игроками (looking at npc \"...\"), видеофильтры (crt, nightvision, thermal, gray, none), настройка fov/fps/res и встроенный планировщик (максимум 2 FBO/кадр, отсечка за спиной и по дистанции, защита от рекурсии и автоочистка VRAM).",
-        en: "Added live monitors, CCTV security cameras, and planar mirrors directly on in-world 3D screens (offscreen FBO Render-to-Texture / Picture-in-Picture): whole-screen create world screen ... camera at <X Y Z|loc|npc|player> / mirror (standalone or with UI overlay), individual camera \"<id>\" and mirror \"<id>\" elements for multi-feed security desks on a single 3D screen, live channel switching with set camera / set mirror of world screen, real-time NPC/player tracking (looking at npc \"...\"), video filters (crt, nightvision, thermal, gray, none), configurable fov/fps/res, and a built-in scheduler (max 2 FBO renders/frame, frustum & distance culling, recursion guard, and automatic VRAM cleanup)."
+        ru: "Добавлены живые мониторы, CCTV-камеры наблюдения и плоские зеркала прямо на 3D-экранах в мире (Render-to-Texture / Picture-in-Picture через внеэкранный FBO): однострочные и с оверлеем create world screen ... camera at <X Y Z|лок|npc|player> / mirror, отдельные элементы camera \"<id>\" и mirror \"<id>\" внутри 3D-экранов для мультиэкранных постов охраны (доступны также прямо в палитре Элементов Редактора GUI/3D-экранов Studio с кнопкой «📍» подстановки ваших координат и выбором видеофильтра!), переключение каналов на лету через set camera / set mirror of world screen, слежение за живыми NPC и игроками (looking at npc \"...\"), видеофильтры (crt, nightvision, thermal, gray, none), настройка fov/fps/res и встроенный планировщик (максимум 2 FBO/кадр, отсечка за спиной и по дистанции, защита от рекурсии и автоочистка VRAM).",
+        en: "Added live monitors, CCTV security cameras, and planar mirrors directly on in-world 3D screens (offscreen FBO Render-to-Texture / Picture-in-Picture): whole-screen create world screen ... camera at <X Y Z|loc|npc|player> / mirror (standalone or with UI overlay), individual camera \"<id>\" and mirror \"<id>\" elements for multi-feed security desks on a single 3D screen (also integrated into Studio's GUI/3D Screen Elements dock with a one-click \"📍\" current-position picker and filter chips!), live channel switching with set camera / set mirror of world screen, real-time NPC/player tracking (looking at npc \"...\"), video filters (crt, nightvision, thermal, gray, none), configurable fov/fps/res, and a built-in scheduler (max 2 FBO renders/frame, frustum & distance culling, recursion guard, and automatic VRAM cleanup)."
       },
       "struct-define-block": {
         ru: "Добавлено свойство block_light: true|false|0..15 (синонимы light_block, blocks_light, block_skylight, opaque_light) в define block и Редактор блоков Studio: позволяет полностью блокировать дневной/небесный и блочный свет даже у неполных 3D-моделей и блоков с уникальным хитбоксом БЕЗ X-ray просвечивания соседних блоков (также full: true теперь всегда блокирует дневной свет). Проведена глубокая оптимизация рендера и массового ломания кастомных блоков: статичные блоки больше не создают ScriptBlockEntity, не попадают в глобальный список BlockEntityRenderer, кэшируют геометрию/окклюзию/свет в O(1), имеют быстрый путь в DynamicBakedModel (ModelData.EMPTY) и обновляют многоблочные коллайдеры без каскадных обновлений соседей.",
@@ -31,8 +31,8 @@ window.SC_DOCS.syntax = {
         en: "Overhauled the VFX particle system (define particle, play/spawn/attach/stop vfx, and FX Studio): added animation-style playback modes (once / loop / burst), duration (duration / for <time>), spawn offset (offset x y z), entity yaw local_space, directed particle flight toward coordinates or live moving entities (to <X Y Z | loc | target>), new line and orbit shapes, named instances (id \"<name>\" + stop vfx \"<name>\"), fixed custom VFX spawning via spawn particle (including {loc} variables, radius, color overrides, and quoted IDs), moved ParticlePacket handling onto the main client thread with 1:1 gravity matching FX Studio, and added 1× / ∞ / Burst preview modes plus a live \"▶ World\" test button inside FX Studio."
       },
       "struct-dynamic-blocks": {
-        ru: "Добавлена поддержка погранного текстурирования и защиты от перезаписи для всех динамических блоков-хамелеонов (кубов, полублоков, ступенек, вертикальных плит, панелей, клиньев и кастомных JSON-моделей): обычный ПКМ с блоком автоматически наносит текстуру на все незакрашенные грани, Ctrl + ПКМ — только на конкретную наведённую грань; по умолчанию включена защита от переодевания (dynamic_replace: false), не позволяющая перезаписать уже нанесённую текстуру блока или грани (свойство dynamic_faces: true/false и dynamic_replace: true/false в define block и Studio), добавлены Shift + Ctrl + ПКМ пустой рукой для сброса одной грани, сохранение граней в Pick Block (СКМ), смешанный рендер solid/cutout/translucent по граням и скриптовый синтаксис set/reset camouflage|texture ... face <north|south|east|west|up|down>.",
-        en: "Added per-face texturing and overwrite protection across all dynamic chameleon blocks (cubes, slabs, stairs, vertical slabs, panes, slopes, and custom JSON models): plain RMB with a block auto-textures untextured faces while Ctrl + RMB textures only the clicked face; overwrite protection is enabled by default (dynamic_replace: false) so already-textured blocks or faces cannot be overwritten accidentally (configurable via dynamic_faces and dynamic_replace in define block and Studio); added Shift + Ctrl + RMB with an empty hand to clear a single face, per-face Pick Block NBT cloning, mixed per-face solid/cutout/translucent chunk rendering, and per-face script commands set/reset camouflage|texture ... face <north|south|east|west|up|down>."
+        ru: "Добавлена поддержка погранного текстурирования, разделения любой грани на 2 половины и защиты от перезаписи для всех динамических блоков-хамелеонов (кубов, полублоков, ступенек, вертикальных плит, панелей, клиньев и кастомных JSON-моделей): обычный ПКМ с блоком автоматически наносит текстуру на все незакрашенные грани и пустые половины, Ctrl + ПКМ — на конкретную грань целиком, Alt + ПКМ — делит грань по горизонтали (верх/низ или север/юг) с живой визуальной рамкой подсветки и красит наведённую половину, Alt + Ctrl + ПКМ — делит грань по вертикали (лево/право), включая точный разрез 3D-квадов кастомных JSON-моделей; по умолчанию включена защита от переодевания (dynamic_replace: false), добавлены свойства dynamic_faces / dynamic_split / dynamic_replace в define block и Редактор блоков Studio, сброс грани/половины через Shift + Ctrl/Alt + ПКМ пустой рукой, сохранение граней и половин в Pick Block (СКМ), смешанный рендер solid/cutout/translucent и скриптовый синтаксис set/reset camouflage|texture ... face <dir> [bottom|top|left|right].",
+        en: "Added per-face texturing, 2-half face splitting, and overwrite protection across all dynamic chameleon blocks (cubes, slabs, stairs, vertical slabs, panes, slopes, and custom JSON models): plain RMB with a block auto-textures untextured faces and remaining empty halves, Ctrl + RMB textures the clicked face whole, Alt + RMB splits the face horizontally (bottom/top or north/south) with a live wireframe preview highlight and paints the aimed half, and Alt + Ctrl + RMB splits vertically (left/right) with exact Sutherland-Hodgman quad clipping even on custom 3D JSON models; overwrite protection is enabled by default (dynamic_replace: false), with dynamic_faces / dynamic_split / dynamic_replace toggles in define block and Studio Block Editor, single-face/single-half clear via Shift + Ctrl/Alt + RMB with an empty hand, Pick Block NBT preservation, mixed per-face solid/cutout/translucent rendering, and per-half script commands set/reset camouflage|texture ... face <dir> [bottom|top|left|right]."
       },
       "hud-dynamic": {
         ru: "Устранены мерцание и подлагивания HUD при ломании блоков: обновление существующей группы через create hud теперь выполняется дифф-патчем на месте без RemoveGroup (ноль мигания и сброса анимаций), в ClientHud кэшируются адаптивный масштаб и флаги слоёв, отключены лишние per-element flush и очистка буфера глубины для чистых 2D-элементов, в ClientLookTracker убрано 280-мс мигание инфокарточки при смене сломанных блоков, а ClientColoredLights больше не сканирует чанки и предметы в мире, когда нет блоков/предметов с light_color.",
@@ -6676,17 +6676,17 @@ define block wall_sensor:
       en: "Dynamic Chameleon / Mimic Blocks (dynamic: true)"
     },
     syntax: [
-      "define block <id>:\n\tdynamic: true\n\tdynamic_click: creative | op | all | none\n\tdynamic_faces: true | false\n\tdynamic_replace: false | true\n\tbase_texture: \"minecraft:block/glass\"\n\tforms: slab, stairs, vertical_slab, pane, slope"
+      "define block <id>:\n\tdynamic: true\n\tdynamic_click: creative | op | all | none\n\tdynamic_faces: true | false\n\tdynamic_split: true | false\n\tdynamic_replace: false | true\n\tbase_texture: \"minecraft:block/glass\"\n\tforms: slab, stairs, vertical_slab, pane, slope"
     ],
     desc: {
-      ru: "Универсальные строительные блоки-хамелеоны (`dynamic: true`, синонимы `mimic:`, `chameleon:`), которые на лету натягивают текстуры **любого ванильного, модового или кастомного блока** прямо на свою 3D-форму (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`, любой составной `hitbox:` или кастомную JSON-модель `model:`) с сохранением Ambient Occlusion, правильных слоёв рендера (`solid`/`cutout`/`translucent` по граням!) и отсечки граней!\n• **Интерактивное управление в мире (обновлено в v1.5.6)**:\n  — **Обычный ПКМ с любым блоком в руке** — автоматически натягивает текстуру выбранного блока на все незакрашенные грани блока/модели (со звуком его установки).\n  — **Ctrl + ПКМ с любым блоком в руке** — натягивает текстуру **только на конкретную наведённую грань** блока или 3D-модели (если `dynamic_faces: true`, включено по умолчанию!).\n  — **Защита от переодевания (`dynamic_replace: false` по умолчанию)** — если на всём блоке или на наведённой грани уже есть текстура, клик другим блоком **не перезаписывает её** (при обычном ПКМ по полностью закрашенному блоку можно спокойно ставить рядом новые блоки!). Укажите `dynamic_replace: true`, если нужно разрешить свободную перекраску.\n  — **Shift + ПКМ пустой рукой** — полный сброс всех текстур блока; **Shift + Ctrl + ПКМ пустой рукой** — сброс только одной наведённой грани.\n  — **Shift + ПКМ с предметом** (только при `dynamic_replace: true`) — циклическое переключение грани-донора (`авто` → `низ` → `верх` → `север` → `юг` → `запад` → `восток`).\n  — **Средняя кнопка мыши (Pick Block)** в Креативе копирует предмет вместе со всеми нанесёнными гранями (`ScFace0..5`) в `BlockEntityTag`!\n• **`dynamic_click:`** — кто может менять текстуру руками: `creative` (по умолчанию — Креатив или OP), `op` (только операторы), `all` (все игроки в Выживании), `none` (только через `.sc`-скрипты!).",
-      en: "Universal builder chameleon blocks (`dynamic: true`, aliases `mimic:`, `chameleon:`) that dynamically bake textures of **any vanilla, modded, or ScriptCraft block** directly onto their 3D shape (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`, any custom multi-box `hitbox:`, or custom JSON `model:`) with full Ambient Occlusion, mixed per-face render layers (`solid`/`cutout`/`translucent`), and face culling!\n• **In-World Builder Controls (upgraded in v1.5.6)**:\n  — **Plain Right-click holding any block** — automatically applies the held block's textures to all untextured faces of the block or 3D model.\n  — **Ctrl + Right-click holding any block** — applies the held block's texture **only to the specific clicked face** (when `dynamic_faces: true`, enabled by default!).\n  — **Overwrite Lock (`dynamic_replace: false` by default)** — once a block or specific face already has a texture, clicking with another block **will not overwrite it** (plain RMB against a fully textured block lets you build adjacent blocks normally!). Set `dynamic_replace: true` to allow unrestricted retexturing.\n  — **Shift + Right-click with an empty hand** — resets all textures on the block; **Shift + Ctrl + Right-click with an empty hand** — resets only the clicked face.\n  — **Shift + Right-click with an item** (only when `dynamic_replace: true`) — cycles the donor texture face (`auto` → `down` → `up` → `north` → `south` → `west` → `east`).\n  — **Pick Block (Middle-click)** in Creative preserves both whole-block and per-face (`ScFace0..5`) textures in `BlockEntityTag`!\n• **`dynamic_click:`** — controls who can paint textures by clicking: `creative` (default — Creative or OP), `op` (operators only), `all` (all survival players), or `none` (script-only control!)."
+      ru: "Универсальные строительные блоки-хамелеоны (`dynamic: true`, синонимы `mimic:`, `chameleon:`), которые на лету натягивают текстуры **любого ванильного, модового или кастомного блока** прямо на свою 3D-форму (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`, любой составной `hitbox:` или кастомную JSON-модель `model:`) с сохранением Ambient Occlusion, правильных слоёв рендера (`solid`/`cutout`/`translucent` по граням и половинам!) и отсечки граней!\n• **Интерактивное управление в мире (обновлено в v1.5.6)**:\n  — **Обычный ПКМ с любым блоком в руке** — автоматически натягивает текстуру выбранного блока на все незакрашенные грани и пустые половины блока/модели (со звуком его установки).\n  — **Ctrl + ПКМ с любым блоком в руке** — натягивает текстуру **только на конкретную наведённую грань целиком** (`dynamic_faces: true` по умолчанию).\n  — **Alt + ПКМ с любым блоком в руке** — **делит грань пополам по горизонтали** (низ/верх на стенах, север/юг на верху/низу) и красит наведённую половину (`dynamic_split: true` по умолчанию; при удержании `Alt` на грани светится рамка выбранной половины!).\n  — **Alt + Ctrl + ПКМ с любым блоком в руке** — **делит грань пополам по вертикали** (лево/право) и красит наведённую половину (работает даже на кастомных 3D JSON-моделях с точным разрезом полигонов!).\n  — **Защита от переодевания (`dynamic_replace: false` по умолчанию)** — если на блоке, грани или выбранной половине уже есть текстура, клик другим блоком **не перезаписывает её** (при обычном ПКМ по полностью закрашенному блоку можно спокойно ставить рядом новые блоки!). Укажите `dynamic_replace: true`, если нужна свободная перекраска.\n  — **Shift + ПКМ пустой рукой** — сброс всего блока; **Shift + Ctrl + ПКМ пустой рукой** — сброс одной грани целиком; **Shift + Alt + ПКМ пустой рукой** — сброс только одной наведённой половины.\n  — **Средняя кнопка мыши (Pick Block)** в Креативе копирует предмет со всеми гранями и половинами (`ScFace0..5`, `ScSplit0..5`, `ScFaceB0..5`) в `BlockEntityTag`!\n• **`dynamic_click:`** — кто может менять текстуру руками: `creative` (по умолчанию — Креатив или OP), `op` (только операторы), `all` (все игроки в Выживании), `none` (только через `.sc`-скрипты!).",
+      en: "Universal builder chameleon blocks (`dynamic: true`, aliases `mimic:`, `chameleon:`) that dynamically bake textures of **any vanilla, modded, or ScriptCraft block** directly onto their 3D shape (`cube`, `slab`, `stairs`, `vertical_slab`, `pane`, `slope`, any custom multi-box `hitbox:`, or custom JSON `model:`) with full Ambient Occlusion, mixed per-face/per-half render layers (`solid`/`cutout`/`translucent`), and face culling!\n• **In-World Builder Controls (upgraded in v1.5.6)**:\n  — **Plain Right-click holding any block** — automatically applies the held block's textures to all untextured faces and remaining empty halves of split faces.\n  — **Ctrl + Right-click holding any block** — applies the held block's texture **only to the clicked face as a whole** (`dynamic_faces: true` by default).\n  — **Alt + Right-click holding any block** — **splits the clicked face in half horizontally** (bottom/top on walls, north/south on up/down) and paints only the aimed half (`dynamic_split: true` by default; holding `Alt` renders a glowing preview outline of the aimed half!).\n  — **Alt + Ctrl + Right-click holding any block** — **splits the clicked face in half vertically** (left/right) and paints only the aimed half (works on custom 3D JSON models too via exact quad clipping!).\n  — **Overwrite Lock (`dynamic_replace: false` by default)** — once a block, face, or half already has a texture, clicking with another block **will not overwrite it** (plain RMB against a fully textured block lets you place adjacent blocks normally!). Set `dynamic_replace: true` to allow unrestricted retexturing.\n  — **Shift + Right-click with an empty hand** — resets the entire block; **Shift + Ctrl + Right-click** — resets the clicked face; **Shift + Alt + Right-click** — resets only the aimed half.\n  — **Pick Block (Middle-click)** in Creative preserves whole-block, per-face, and split-half (`ScFace0..5`, `ScSplit0..5`, `ScFaceB0..5`) textures in `BlockEntityTag`!\n• **`dynamic_click:`** — controls who can paint textures by clicking: `creative` (default — Creative or OP), `op` (operators only), `all` (all survival players), or `none` (script-only control!)."
     },
     example: {
       ru: `namespace architect
 
 # Полный набор строительных блоков-хамелеонов из 2 define:
-# ПКМ — авто-текстура на незакрашенные грани | Ctrl+ПКМ — на конкретную грань | перезапись запрещена
+# ПКМ — авто-текстура | Ctrl+ПКМ — грань | Alt+ПКМ — низ/верх грани | Alt+Ctrl+ПКМ — лево/право | перезапись запрещена
 define block frame_block:
 	name: "&eКаркасный блок-хамелеон"
 	hardness: 1.5
@@ -6694,41 +6694,18 @@ define block frame_block:
 	sound: stone
 	render: cutout
 	full: false
+	block_light: true
 	base_texture: "minecraft:block/glass"
 	dynamic: true
 	dynamic_click: creative
 	dynamic_faces: true
+	dynamic_split: true
 	dynamic_replace: false
-	forms: slab=frame_slab, stairs=frame_stairs, vertical_slab=frame_vslab, slope=frame_slope
-
-define block frame_glass:
-	name: "&bКаркасное стекло-хамелеон"
-	hardness: 1.0
-	sound: glass
-	render: translucent
-	full: false
-	base_texture: "minecraft:block/glass"
-	dynamic: true
-	dynamic_faces: true
-	dynamic_replace: false
-	forms: pane=frame_glass_pane
-
-# Узкий угловой карниз-хамелеон с кастомным L-образным хитбоксом
-define block frame_trim_corner:
-	name: "&eКаркасный карниз (угол)"
-	sound: stone
-	facing: all
-	render: cutout
-	full: false
-	base_texture: "minecraft:block/glass"
-	dynamic: true
-	dynamic_faces: true
-	dynamic_replace: false
-	hitbox: "0 0 12 16 16 16; 0 0 0 4 16 12"`,
+	forms: slab=frame_slab, stairs=frame_stairs, vertical_slab=frame_vslab, slope=frame_slope`,
       en: `namespace architect
 
-# Complete set of builder chameleon shapes from just 2 defines:
-# RMB auto-textures untextured faces | Ctrl+RMB paints a single face | overwrite locked by default
+# Complete set of builder chameleon shapes:
+# RMB auto-textures | Ctrl+RMB whole face | Alt+RMB horizontal half | Alt+Ctrl+RMB vertical half | overwrite locked
 define block frame_block:
 	name: "&eChameleon Frame Block"
 	hardness: 1.5
@@ -6736,37 +6713,14 @@ define block frame_block:
 	sound: stone
 	render: cutout
 	full: false
+	block_light: true
 	base_texture: "minecraft:block/glass"
 	dynamic: true
 	dynamic_click: creative
 	dynamic_faces: true
+	dynamic_split: true
 	dynamic_replace: false
-	forms: slab=frame_slab, stairs=frame_stairs, vertical_slab=frame_vslab, slope=frame_slope
-
-define block frame_glass:
-	name: "&bChameleon Frame Glass"
-	hardness: 1.0
-	sound: glass
-	render: translucent
-	full: false
-	base_texture: "minecraft:block/glass"
-	dynamic: true
-	dynamic_faces: true
-	dynamic_replace: false
-	forms: pane=frame_glass_pane
-
-# Custom L-shaped trim corner with per-face texturing and overwrite lock
-define block frame_trim_corner:
-	name: "&eChameleon Corner Trim"
-	sound: stone
-	facing: all
-	render: cutout
-	full: false
-	base_texture: "minecraft:block/glass"
-	dynamic: true
-	dynamic_faces: true
-	dynamic_replace: false
-	hitbox: "0 0 12 16 16 16; 0 0 0 4 16 12"`
+	forms: slab=frame_slab, stairs=frame_stairs, vertical_slab=frame_vslab, slope=frame_slope`
     },
     since: "1.2.0", related: ["eff-block-camouflage-redstone", "expr-block-camouflage-redstone", "struct-block-forms-shapes"]
   },
@@ -6777,18 +6731,18 @@ define block frame_trim_corner:
       en: "Global Block Camouflage & Redstone Signal Control"
     },
     syntax: [
-      "set camouflage|mimic|disguise|texture of targeted block [face <north|south|east|west|up|down|0..5>] to <block> [face <0..5>]",
-      "set camouflage|mimic|disguise|texture of block at <X Y Z | location> [face <dir>] to <block> [face <0..5>]",
+      "set camouflage|mimic|disguise|texture of targeted block [face <north|south|east|west|up|down|0..5> [bottom|top|left|right]] to <block> [face <0..5>]",
+      "set camouflage|mimic|disguise|texture of block at <X Y Z | location> [face <dir> [bottom|top|left|right]] to <block> [face <0..5>]",
       "disguise <targeted block | block at X Y Z | block at location> as <block> [face <0..5>]",
-      "reset|clear camouflage|mimic|disguise|texture of <targeted block | block at X Y Z | block at location> [face <dir>]",
+      "reset|clear camouflage|mimic|disguise|texture of <targeted block | block at X Y Z | block at location> [face <dir> [bottom|top|left|right]]",
       "set redstone [power|signal] of <targeted block | block at X Y Z | block at location> to <0..15>",
       "reset|clear redstone [power|signal] of <targeted block | block at X Y Z | block at location>",
       "set collision of <targeted block | block at X Y Z | block at location> to <true|false>",
       "reset|clear collision of <targeted block | block at X Y Z | block at location>"
     ],
     desc: {
-      ru: "Позволяет глобально управлять динамическими блоками-хамелеонами (целиком и по отдельным граням!), коллизией и редстоун-сигналом любых блоков ScriptCraft прямо из `.sc`-скриптов — для секретных проходов, голографических полов, реактивной брони бункеров, кейпадов, открываемых 3D-дверей и кодовых замков:\n• **`set camouflage|texture ... to <блок>`** — мгновенно маскирует весь динамический блок (и обновляет чанк у всех игроков поблизости без перестановки блока и с сохранением его формы ступенек/плиты/модели!).\n• **`set camouflage|texture ... face <north|south|east|west|up|down|0..5> to <блок>`** (**v1.5.6**) — накладывает текстуру блока-донора **только на указанную грань** хамелеона, не затрагивая остальные 5 сторон!\n• **`reset camouflage|texture ... [face <dir>]`** — снимает маскировку целиком или только с указанной грани.\n• **`set redstone power ... to <0..15>`** — включает или меняет силу редстоун-сигнала у конкретного блока на координатах (активируя соседние двери, поршни, лампы и редстоун-пыль), а `reset redstone power` возвращает значение `redstone_power:` из `define block`.\n• **`set collision ... to <true|false>`** — включает или отключает твёрдую коллизию блока на лету (удобно для Geo-дверей и ворот с `hitbox: auto`: при открытии анимации отключаем коллизию, при закрытии включаем), а `reset collision` возвращает настройку из `define block`.",
-      en: "Programmatically control dynamic chameleon blocks (whole-block or individual faces!), collision solidity, and per-position redstone output from `.sc` scripts — ideal for secret passages, holographic floors, lockdown bunkers, keypads, animated 3D doors, and puzzle rooms:\n• **`set camouflage|texture ... to <block>`** — disguises the entire dynamic block on the fly (updating chunk meshes for all nearby players while keeping its exact slab/stairs/slope/custom model state).\n• **`set camouflage|texture ... face <north|south|east|west|up|down|0..5> to <block>`** (**v1.5.6**) — applies the donor block's texture **only to the specified face** of the chameleon block without altering the other 5 faces!\n• **`reset camouflage|texture ... [face <dir>]`** — clears the whole disguise or only the specified face back to `base_texture`.\n• **`set redstone power ... to <0..15>`** — sets dynamic redstone signal output at that block position and notifies adjacent doors, lamps, pistons, and dust immediately; `reset redstone power` restores the `define block` default.\n• **`set collision ... to <true|false>`** — toggles solid block collision at runtime (ideal for animated Geo doors with `hitbox: auto`), while `reset collision` restores the `define block` default."
+      ru: "Позволяет глобально управлять динамическими блоками-хамелеонами (целиком, по отдельным граням и по 2 половинам грани!), коллизией и редстоун-сигналом любых блоков ScriptCraft прямо из `.sc`-скриптов — для секретных проходов, голографических полов, реактивной брони бункеров, кейпадов, открываемых 3D-дверей и кодовых замков:\n• **`set camouflage|texture ... to <блок>`** — мгновенно маскирует весь динамический блок (и обновляет чанк у всех игроков поблизости без перестановки блока и с сохранением его формы ступенек/плиты/модели!).\n• **`set camouflage|texture ... face <north|south|east|west|up|down|0..5> [bottom|top|left|right] to <блок>`** (**v1.5.6**) — накладывает текстуру блока-донора **только на указанную грань** или **только на её половину** (`bottom`/`top` — горизонтальное деление, `left`/`right` — вертикальное деление), не затрагивая остальные стороны!\n• **`reset camouflage|texture ... [face <dir> [bottom|top|left|right]]`** — снимает маскировку целиком, только с указанной грани или с её половины.\n• **`set redstone power ... to <0..15>`** — включает или меняет силу редстоун-сигнала у конкретного блока на координатах (активируя соседние двери, поршни, лампы и редстоун-пыль), а `reset redstone power` возвращает значение `redstone_power:` из `define block`.\n• **`set collision ... to <true|false>`** — включает или отключает твёрдую коллизию блока на лету (удобно для Geo-дверей и ворот с `hitbox: auto`: при открытии анимации отключаем коллизию, при закрытии включаем), а `reset collision` возвращает настройку из `define block`.",
+      en: "Programmatically control dynamic chameleon blocks (whole-block, individual faces, or split 2-half faces!), collision solidity, and per-position redstone output from `.sc` scripts — ideal for secret passages, holographic floors, lockdown bunkers, keypads, animated 3D doors, and puzzle rooms:\n• **`set camouflage|texture ... to <block>`** — disguises the entire dynamic block on the fly (updating chunk meshes for all nearby players while keeping its exact slab/stairs/slope/custom model state).\n• **`set camouflage|texture ... face <north|south|east|west|up|down|0..5> [bottom|top|left|right] to <block>`** (**v1.5.6**) — applies the donor block's texture **only to the specified face** or **only to one half of that face** (`bottom`/`top` for horizontal split, `left`/`right` for vertical split) without altering other sides!\n• **`reset camouflage|texture ... [face <dir> [bottom|top|left|right]]`** — clears the whole disguise, a single face, or a single half back to `base_texture`.\n• **`set redstone power ... to <0..15>`** — sets dynamic redstone signal output at that block position and notifies adjacent doors, lamps, pistons, and dust immediately; `reset redstone power` restores the `define block` default.\n• **`set collision ... to <true|false>`** — toggles solid block collision at runtime (ideal for animated Geo doors with `hitbox: auto`), while `reset collision` restores the `define block` default."
     },
     example: {
       ru: `# Пример 1: Электронный кейпад — подаёт сигнал редстоуна 15 на 3 секунды по ключ-карте!
