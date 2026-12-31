@@ -99,6 +99,7 @@ public final class ClientMovingStructures {
     }
 
     private static final Map<String, ClientStruct> STRUCTURES = new ConcurrentHashMap<>();
+    private static final Map<Integer, String> RIDING_ENTITIES = new java.util.HashMap<>();
 
     static {
         MovingStructureCollision.registerClientProvider(ClientMovingStructures::collectColliders);
@@ -113,6 +114,7 @@ public final class ClientMovingStructures {
 
     public static void reset() {
         STRUCTURES.clear();
+        RIDING_ENTITIES.clear();
     }
 
     public static void onPacket(MovingStructurePacket p) {
@@ -215,6 +217,7 @@ public final class ClientMovingStructures {
                 && !player.getAbilities().flying && player.getVehicle() == null;
 
         List<String> toRemove = null;
+        Map<Integer, String> nextRiding = new java.util.HashMap<>();
         for (ClientStruct cs : STRUCTURES.values()) {
             if (!curDim.equalsIgnoreCase(cs.dimension)) continue;
 
@@ -257,66 +260,136 @@ public final class ClientMovingStructures {
 
             double dx = cs.curX - cs.prevX, dy = cs.curY - cs.prevY, dz = cs.curZ - cs.prevZ;
             float dRotY = cs.curRotY - cs.prevRotY;
-            if (!canCarry || (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6 && Math.abs(dz) < 1e-6 && Math.abs(dRotY) < 1e-4f)) {
+            if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6 && Math.abs(dz) < 1e-6 && Math.abs(dRotY) < 1e-4f) {
                 continue;
             }
 
-            AABB pb = player.getBoundingBox();
-            AABB coarse = coarseBox(cs, cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY).inflate(0.35, 0.75, 0.35);
-            if (!pb.intersects(coarse)) continue;
+            AABB coarse = coarseBox(cs, cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY).inflate(0.55, 0.95, 0.55);
 
-            boolean standing = false;
-            double bestNewTop = Double.NEGATIVE_INFINITY;
-            for (Cell c : cs.solidCells) {
-                AABB prevCb = MovingStructureManager.cellWorldBox(
-                        cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY,
-                        c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
-                if (pb.maxX > prevCb.minX + 0.01 && pb.minX < prevCb.maxX - 0.01
-                        && pb.maxZ > prevCb.minZ + 0.01 && pb.minZ < prevCb.maxZ - 0.01
-                        && pb.minY >= prevCb.maxY - 0.35 && pb.minY <= prevCb.maxY + 0.45) {
-                    AABB curCb = MovingStructureManager.cellWorldBox(
-                            cs.curX, cs.curY, cs.curZ, cs.curRotY,
+            // 1. Локальный игрок (в полном lockstep с камерой xo/yo/zo)
+            if (canCarry && player.getBoundingBox().intersects(coarse)) {
+                AABB pb = player.getBoundingBox();
+                boolean standing = false;
+                double bestNewTop = Double.NEGATIVE_INFINITY;
+                for (Cell c : cs.solidCells) {
+                    AABB prevCb = MovingStructureManager.cellWorldBox(
+                            cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY,
                             c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
-                    if (curCb.maxY > bestNewTop) {
-                        bestNewTop = curCb.maxY;
-                        standing = true;
+                    if (pb.maxX > prevCb.minX + 0.01 && pb.minX < prevCb.maxX - 0.01
+                            && pb.maxZ > prevCb.minZ + 0.01 && pb.minZ < prevCb.maxZ - 0.01
+                            && pb.minY >= prevCb.maxY - 0.35 && pb.minY <= prevCb.maxY + 0.45) {
+                        AABB curCb = MovingStructureManager.cellWorldBox(
+                                cs.curX, cs.curY, cs.curZ, cs.curRotY,
+                                c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
+                        if (curCb.maxY > bestNewTop) {
+                            bestNewTop = curCb.maxY;
+                            standing = true;
+                        }
+                    }
+                }
+
+                if (standing) {
+                    double carryX = dx, carryZ = dz;
+                    if (Math.abs(dRotY) > 1e-4f) {
+                        double rad = Math.toRadians(dRotY);
+                        double cos = Math.cos(rad), sin = Math.sin(rad);
+                        double rx = player.getX() - (cs.prevX + 0.5);
+                        double rz = player.getZ() - (cs.prevZ + 0.5);
+                        carryX += (rx * cos + rz * sin) - rx;
+                        carryZ += (-rx * sin + rz * cos) - rz;
+                        player.setYRot(player.getYRot() + dRotY);
+                    }
+                    Vec3 vel = player.getDeltaMovement();
+                    boolean jumpingUp = vel.y > 0.12;
+                    double nextY;
+                    if (jumpingUp) {
+                        nextY = Math.max(player.getY(), bestNewTop);
+                    } else if (dy > 0) {
+                        nextY = Math.max(player.getY() + dy, bestNewTop);
+                    } else {
+                        // При спуске мягко «приклеиваем» ноги к полу лифта — 0 подпрыгиваний и 0 урона от падения!
+                        nextY = bestNewTop;
+                    }
+                    // НЕ трогаем player.xo/yo/zo — они держат начало тика, чтобы камера интерполировалась 1:1 с лифтом!
+                    player.setPos(player.getX() + carryX, nextY, player.getZ() + carryZ);
+                    if (!jumpingUp) {
+                        player.setOnGround(true);
+                        player.fallDistance = 0f;
+                        if (vel.y < 0.0) {
+                            player.setDeltaMovement(vel.x, 0.0, vel.z);
+                        }
                     }
                 }
             }
 
-            if (standing) {
+            // 2. Все остальные игроки (RemotePlayer), мобы, NPC и сущности на лифте:
+            //    переносим на клиенте синхронно с лифтом, устраняя 150мс задержку сетевой lerp-интерполяции!
+            for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) {
+                if (e == null || e == player || e.isRemoved() || e.isSpectator() || e.noPhysics || e.getVehicle() != null) {
+                    continue;
+                }
+                if (e instanceof net.minecraft.world.entity.player.Player pl && pl.getAbilities().flying) {
+                    continue;
+                }
+                AABB eb = e.getBoundingBox();
+                boolean wasRiding = cs.id.equals(RIDING_ENTITIES.get(e.getId()));
+                if (!eb.intersects(wasRiding ? coarse.inflate(0.25, 0.75, 0.25) : coarse)) {
+                    continue;
+                }
+                double belowTol = wasRiding ? 0.95 : 0.60;
+                double aboveTol = wasRiding ? 0.95 : 0.65;
+                boolean standing = false;
+                double bestPrevTop = Double.NEGATIVE_INFINITY;
+                double bestNewTop = Double.NEGATIVE_INFINITY;
+                for (Cell c : cs.solidCells) {
+                    AABB prevCb = MovingStructureManager.cellWorldBox(
+                            cs.prevX, cs.prevY, cs.prevZ, cs.prevRotY,
+                            c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
+                    if (eb.maxX > prevCb.minX + 0.01 && eb.minX < prevCb.maxX - 0.01
+                            && eb.maxZ > prevCb.minZ + 0.01 && eb.minZ < prevCb.maxZ - 0.01
+                            && eb.minY >= prevCb.maxY - belowTol && eb.minY <= prevCb.maxY + aboveTol) {
+                        AABB curCb = MovingStructureManager.cellWorldBox(
+                                cs.curX, cs.curY, cs.curZ, cs.curRotY,
+                                c.rx, c.ry, c.rz, c.cMinX, c.cMinY, c.cMinZ, c.cMaxX, c.cMaxY, c.cMaxZ);
+                        if (curCb.maxY > bestNewTop) {
+                            bestNewTop = curCb.maxY;
+                            bestPrevTop = prevCb.maxY;
+                            standing = true;
+                        }
+                    }
+                }
+                if (!standing) continue;
+                nextRiding.put(e.getId(), cs.id);
                 double carryX = dx, carryZ = dz;
                 if (Math.abs(dRotY) > 1e-4f) {
                     double rad = Math.toRadians(dRotY);
                     double cos = Math.cos(rad), sin = Math.sin(rad);
-                    double rx = player.getX() - (cs.prevX + 0.5);
-                    double rz = player.getZ() - (cs.prevZ + 0.5);
+                    double rx = e.getX() - (cs.prevX + 0.5);
+                    double rz = e.getZ() - (cs.prevZ + 0.5);
                     carryX += (rx * cos + rz * sin) - rx;
                     carryZ += (-rx * sin + rz * cos) - rz;
-                    player.setYRot(player.getYRot() + dRotY);
+                    e.setYRot(e.getYRot() + dRotY);
                 }
-                Vec3 vel = player.getDeltaMovement();
-                boolean jumpingUp = vel.y > 0.12;
-                double nextY;
-                if (jumpingUp) {
-                    nextY = Math.max(player.getY(), bestNewTop);
-                } else if (dy > 0) {
-                    nextY = Math.max(player.getY() + dy, bestNewTop);
-                } else {
-                    // При спуске мягко «приклеиваем» ноги к полу лифта — 0 подпрыгиваний и 0 урона от падения!
-                    nextY = bestNewTop;
+                boolean jumpingUp = e.getDeltaMovement().y > 0.15;
+                double nextY = jumpingUp ? Math.max(e.getY(), bestNewTop) : bestNewTop;
+                double nextX = e.getX() + carryX;
+                double nextZ = e.getZ() + carryZ;
+                if (wasRiding && !jumpingUp && Math.abs(e.yo - bestPrevTop) > 0.15) {
+                    e.yo = bestPrevTop;
                 }
-                // НЕ трогаем player.xo/yo/zo — они держат начало тика, чтобы камера интерполировалась 1:1 с лифтом!
-                player.setPos(player.getX() + carryX, nextY, player.getZ() + carryZ);
+                e.setPos(nextX, nextY, nextZ);
+                if (e instanceof net.minecraft.world.entity.LivingEntity) {
+                    // Обновляем цель lerpTo в 1 шаг, чтобы сетевой пакет с запоздалым Y не дёрнул игрока/моба обратно!
+                    e.lerpTo(nextX, nextY, nextZ, e.getYRot(), e.getXRot(), 1, false);
+                }
                 if (!jumpingUp) {
-                    player.setOnGround(true);
-                    player.fallDistance = 0f;
-                    if (vel.y < 0.0) {
-                        player.setDeltaMovement(vel.x, 0.0, vel.z);
-                    }
+                    e.setOnGround(true);
+                    e.fallDistance = 0f;
                 }
             }
         }
+        RIDING_ENTITIES.clear();
+        RIDING_ENTITIES.putAll(nextRiding);
         if (toRemove != null) {
             for (String id : toRemove) {
                 STRUCTURES.remove(id);

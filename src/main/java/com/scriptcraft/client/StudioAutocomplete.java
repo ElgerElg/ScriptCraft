@@ -471,7 +471,7 @@ public final class StudioAutocomplete {
         eff("play npc animation \"$0\" on npc \"commander\"", "play npc animation \"<id>\" on npc \"<id>\"", "проиграть РП-анимацию на NPC", "play npc animation playeranimator");
         eff("make npc \"$0\" walk to player speed 1.0", "make npc \"<id>\" walk to <лок> [speed N]", "отправить NPC идти к точке", "make npc walk move look");
         eff("remove npc \"$0\"", "remove npc \"<id>\"", "удалить NPC по id", "remove delete clear all npcs");
-        eff("attach prop \"$0\" model \"gecko:shoulder_drone\" animation \"hover\" to body of player offset 6 4 3", "attach prop \"<слот>\" model \"<geo>\" [bones \"...\"] to <кость> of player [offset/rotation/scale]", "привязать 3D-модель/кости к кости игрока/NPC", "attach prop model item bone head body right_arm bones slice аттач проп");
+        eff("attach prop \"$0\" model \"gecko:shoulder_drone\" anim_file \"gecko:animations/drone.animation.json\" animation \"hover\" anim_speed 1.2 anim_mode loop to body of player offset 6 4 3", "attach prop \"<слот>\" model \"<geo>\" [anim_file \"...\"] [animation \"...\"] [anim_speed N] [anim_mode auto|loop|once|hold] [glow] [glow_texture \"...\"] [color #HEX] [bones \"...\"] to <кость> of player [offset/rotation/scale]", "привязать 3D-модель/кости к кости игрока/NPC (с файлом анимации, скоростью, режимом и свечением)", "attach prop model item bone head body right_arm anim_file anim_speed anim_mode glow color bones slice аттач проп");
         eff("attach prop \"$0\" model \"gecko:exo_suit\" rigged to player", "attach prop \"<слот>\" model \"<geo>\" rigged [map \"shoulder_r=right_arm\"] to <target>", "риггинг одной .geo.json модели на все 6 частей тела (плечи с руками, шлем с головой)", "attach prop rigged armor suit map all limbs плечи броня риг проп");
         eff("attach prop \"$0\" model \"gecko:exo_suit\" bones \"shoulder_r,pauldron_r\" to right_arm of player", "attach prop \"<слот>\" model \"<geo>\" bones \"<b1,b2>\" to <кость> of player", "кадрировать и привязать только выбранные кости из .geo.json", "attach prop bones slice parts кадрирование кости проп");
         eff("attach prop \"$0\" item \"minecraft:bundle\" to body of player offset 0 -3 4 rotation 0 180 0 scale 1.1", "attach prop \"<слот>\" item \"<item_id>\" to <кость> of player [offset/rotation/scale]", "привязать предмет к кости игрока/NPC", "attach prop item bundle sword предмет проп");
@@ -1224,7 +1224,13 @@ public final class StudioAutocomplete {
         pmod("model \"$0\"", "путь к 3D-модели .geo.json");
         pmod("item \"$0\"", "ID предмета (minecraft:... или кастомный)");
         pmod("texture \"$0\"", "кастомная PNG-текстура .geo.json модели");
-        pmod("animation \"$0\"", "клип анимации из .animation.json");
+        pmod("glow_texture \"$0\"", "текстура свечения (_glowmask.png) для .geo.json модели");
+        pmod("anim_file \"$0\"", "путь к файлу анимаций .animation.json");
+        pmod("animation \"$0\"", "имя клипа анимации из .animation.json");
+        pmod("anim_speed 1.0", "скорость воспроизведения анимации пропа (0.0..10.0)");
+        pmod("anim_mode loop", "режим анимации пропа (auto / loop / once / hold)");
+        pmod("glow", "полное свечение пропа в темноте (fullbright)");
+        pmod("color #FFFFFFFF", "цветовой оттенок и прозрачность 3D-пропа (#AARRGGBB)");
         pmod("bones \"$0\"", "кадрирование конкретных костей модели через запятую (\"shoulder_r,glove_r\")");
         pmod("rigged", "риггинг одной .geo.json модели на все 6 частей тела (плечи с руками, шлем с головой!)");
         pmod("map \"$0\"", "ручная карта костей для rigged (\"shoulder_r=right_arm; cape=body; extra=off\")");

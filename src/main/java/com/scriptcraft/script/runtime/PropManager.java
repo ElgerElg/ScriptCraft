@@ -33,17 +33,62 @@ public final class PropManager {
             float rx, float ry, float rz,
             float scale,
             String boneFilter,
-            String rigMap
+            String rigMap,
+            String animFile,
+            float animSpeed,
+            String animMode,
+            boolean fullBright,
+            String glowTexture,
+            int tintColor
     ) {
         public PropSpec(String slotId, String bone, boolean itemMode, String modelOrItem, String texture, String animation,
                         float ox, float oy, float oz, float rx, float ry, float rz, float scale) {
-            this(slotId, bone, itemMode, modelOrItem, texture, animation, ox, oy, oz, rx, ry, rz, scale, "", "");
+            this(slotId, bone, itemMode, modelOrItem, texture, animation, ox, oy, oz, rx, ry, rz, scale,
+                    "", "", "", 1.0f, "auto", false, "", 0xFFFFFFFF);
+        }
+
+        public PropSpec(String slotId, String bone, boolean itemMode, String modelOrItem, String texture, String animation,
+                        float ox, float oy, float oz, float rx, float ry, float rz, float scale,
+                        String boneFilter, String rigMap) {
+            this(slotId, bone, itemMode, modelOrItem, texture, animation, ox, oy, oz, rx, ry, rz, scale,
+                    boneFilter, rigMap, "", 1.0f, "auto", false, "", 0xFFFFFFFF);
         }
 
         public PropSpec {
             boneFilter = boneFilter == null ? "" : boneFilter.strip();
             rigMap = rigMap == null ? "" : rigMap.strip();
+            animFile = animFile == null ? "" : animFile.strip();
+            animSpeed = Float.isFinite(animSpeed) ? Math.max(0f, Math.min(10f, animSpeed)) : 1.0f;
+            animMode = normalizeAnimMode(animMode);
+            glowTexture = glowTexture == null ? "" : glowTexture.strip();
         }
+    }
+
+    public static String normalizeAnimMode(String raw) {
+        if (raw == null || raw.isBlank()) return "auto";
+        return switch (raw.strip().toLowerCase(Locale.ROOT).replace("-", "_")) {
+            case "loop", "repeat", "cycle" -> "loop";
+            case "once", "play_once", "single" -> "once";
+            case "hold", "hold_last", "hold_on_last_frame", "freeze" -> "hold";
+            default -> "auto";
+        };
+    }
+
+    public static int parseColorArgb(String raw) {
+        if (raw == null || raw.isBlank()) return 0xFFFFFFFF;
+        String s = raw.strip();
+        if (s.startsWith("#")) s = s.substring(1);
+        else if (s.startsWith("0x") || s.startsWith("0X")) s = s.substring(2);
+        try {
+            if (s.length() == 6) {
+                return 0xFF000000 | Integer.parseUnsignedInt(s, 16);
+            }
+            if (s.length() == 8) {
+                return Integer.parseUnsignedInt(s, 16);
+            }
+        } catch (NumberFormatException ignored) {
+        }
+        return 0xFFFFFFFF;
     }
 
     private static final Map<UUID, Map<String, PropSpec>> SERVER_PROPS = new ConcurrentHashMap<>();
@@ -147,14 +192,16 @@ public final class PropManager {
         PropSpec clean = new PropSpec(key, normalizeBone(spec.bone()), spec.itemMode(),
                 spec.modelOrItem(), spec.texture(), spec.animation(),
                 spec.ox(), spec.oy(), spec.oz(), spec.rx(), spec.ry(), spec.rz(), spec.scale(),
-                spec.boneFilter(), spec.rigMap());
+                spec.boneFilter(), spec.rigMap(), spec.animFile(), spec.animSpeed(),
+                spec.animMode(), spec.fullBright(), spec.glowTexture(), spec.tintColor());
         SERVER_PROPS.computeIfAbsent(targetUuid, u -> new ConcurrentHashMap<>()).put(key, clean);
         if (server != null) {
             ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), new PropAttachPacket(
                     PropAttachPacket.ATTACH, targetUuid, clean.slotId(), clean.bone(), clean.itemMode(),
                     clean.modelOrItem(), clean.texture(), clean.animation(),
                     clean.ox(), clean.oy(), clean.oz(), clean.rx(), clean.ry(), clean.rz(), clean.scale(),
-                    clean.boneFilter(), clean.rigMap()));
+                    clean.boneFilter(), clean.rigMap(), clean.animFile(), clean.animSpeed(),
+                    clean.animMode(), clean.fullBright(), clean.glowTexture(), clean.tintColor()));
         }
     }
 
@@ -186,7 +233,8 @@ public final class PropManager {
                         PropAttachPacket.ATTACH, uuid, spec.slotId(), spec.bone(), spec.itemMode(),
                         spec.modelOrItem(), spec.texture(), spec.animation(),
                         spec.ox(), spec.oy(), spec.oz(), spec.rx(), spec.ry(), spec.rz(), spec.scale(),
-                        spec.boneFilter(), spec.rigMap()))));
+                        spec.boneFilter(), spec.rigMap(), spec.animFile(), spec.animSpeed(),
+                        spec.animMode(), spec.fullBright(), spec.glowTexture(), spec.tintColor()))));
     }
 
     public static void onServerStopped() {

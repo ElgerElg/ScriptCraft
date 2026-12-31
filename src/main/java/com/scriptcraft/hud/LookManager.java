@@ -57,6 +57,7 @@ public final class LookManager {
         public String parentBlockId = "";
         public String facing = "";
         @Nullable public UUID entityUuid;
+        public int entityId = -1;
         public String entityType = "";
         public String npcId = "";
         public String targetName = "";
@@ -68,6 +69,21 @@ public final class LookManager {
 
         public String locationEncoded() {
             return new ScriptLocation(world, hitX, hitY, hitZ, 0f, 0f).encode();
+        }
+
+        public String fingerprint() {
+            if (kind == LookFilter.TARGET_NONE) return "none";
+            if (kind == LookFilter.TARGET_PLAYER || kind == LookFilter.TARGET_NPC || kind == LookFilter.TARGET_ENTITY) {
+                return "E:" + kind + ":" + entityId;
+            }
+            if (kind == LookFilter.TARGET_LOCATION) {
+                return "L:" + locKey;
+            }
+            if (kind == LookFilter.TARGET_BLOCK && blockPos != null) {
+                String id = !parentBlockId.isEmpty() ? parentBlockId : targetId;
+                return "B:" + blockPos.getX() + "," + blockPos.getY() + "," + blockPos.getZ() + ":" + id;
+            }
+            return "none";
         }
     }
 
@@ -339,7 +355,7 @@ public final class LookManager {
                     cur.hitX = le.getX();
                     cur.hitY = le.getY();
                     cur.hitZ = le.getZ();
-                    cur.distance = Math.round(player.getEyePosition().distanceTo(le.position()) * 10.0) / 10.0;
+                    cur.distance = distanceEyeToEntity(player, le);
                 }
             }
             for (ServerLookHud rule : rules.values()) {
@@ -377,7 +393,7 @@ public final class LookManager {
         } finally {
             ctx.exitUiFormat(prevUi);
         }
-        ModNetwork.sendTo(player, LookSyncPacket.updateGroup(rule.groupId, evaluated));
+        ModNetwork.sendTo(player, LookSyncPacket.updateGroup(rule.groupId, evaluated, cur.fingerprint()));
     }
 
     private static void fireFilteredLookEvent(ScriptEvent ev, CurrentLook target, ExecutionContext ctx) {
@@ -400,8 +416,19 @@ public final class LookManager {
     }
 
     private static boolean matchesRule(LookFilter f, CurrentLook cur) {
+        // Небольшой допуск 0.75 блока компенсирует расхождение клиент/сервер при движении игрока у границы range
+        double relaxedDist = Math.max(0.0, cur.distance - 0.75);
         return f.matches(cur.kind, cur.targetId, cur.parentBlockId, cur.targetName,
-                cur.world, cur.hitX, cur.hitY, cur.hitZ, cur.distance);
+                cur.world, cur.hitX, cur.hitY, cur.hitZ, relaxedDist);
+    }
+
+    private static double distanceEyeToEntity(ServerPlayer player, Entity e) {
+        net.minecraft.world.phys.Vec3 eye = player.getEyePosition();
+        net.minecraft.world.phys.AABB eb = e.getBoundingBox();
+        double cx = Math.max(eb.minX, Math.min(eye.x, eb.maxX));
+        double cy = Math.max(eb.minY, Math.min(eye.y, eb.maxY));
+        double cz = Math.max(eb.minZ, Math.min(eye.z, eb.maxZ));
+        return Math.round(eye.distanceTo(new net.minecraft.world.phys.Vec3(cx, cy, cz)) * 10.0) / 10.0;
     }
 
     private static CurrentLook buildValidatedTarget(ServerPlayer player, ServerLevel level, String worldId, LookReportPacket pkt) {
@@ -456,10 +483,11 @@ public final class LookManager {
             Entity e = level.getEntity(pkt.entityId());
             if (e == null || e == player || !e.isAlive()) return out;
             out.entityUuid = e.getUUID();
+            out.entityId = e.getId();
             out.hitX = e.getX();
             out.hitY = e.getY();
             out.hitZ = e.getZ();
-            out.distance = Math.round(player.getEyePosition().distanceTo(e.position()) * 10.0) / 10.0;
+            out.distance = distanceEyeToEntity(player, e);
             if (e instanceof LivingEntity le) {
                 out.hp = Math.round(le.getHealth() * 10.0) / 10.0;
                 out.maxHp = Math.round(le.getMaxHealth() * 10.0) / 10.0;

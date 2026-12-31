@@ -10974,6 +10974,12 @@ public final class ScriptParser {
 
         Expression texExpr = null;
         Expression animExpr = null;
+        Expression animFileExpr = null;
+        Expression animSpeedExpr = null;
+        Expression animModeExpr = null;
+        boolean fullBright = false;
+        Expression glowTexExpr = null;
+        Expression tintExpr = null;
         Expression boneFilterExpr = null;
         Expression rigMapExpr = null;
         String bone = "body";
@@ -10988,7 +10994,22 @@ public final class ScriptParser {
             String w = word(t, idx);
             switch (w) {
                 case "texture", "tex" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); texExpr = p.expression(); idx = p.end(); }
-                case "animation", "anim" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); animExpr = p.expression(); idx = p.end(); }
+                case "anim_file", "animation_file", "anim_path", "animations" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); animFileExpr = p.expression(); idx = p.end(); }
+                case "animation", "anim", "clip" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); animExpr = p.expression(); idx = p.end(); }
+                case "anim_speed", "speed" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); animSpeedExpr = p.expression(); idx = p.end(); }
+                case "anim_mode", "play_mode" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); animModeExpr = p.expression(); idx = p.end(); }
+                case "loop", "once", "hold", "auto" -> { animModeExpr = new Expression.Text(w); idx++; }
+                case "glow", "emissive", "fullbright" -> {
+                    idx++;
+                    if (idx < t.size() && (word(t, idx).equals("true") || word(t, idx).equals("false"))) {
+                        fullBright = Boolean.parseBoolean(word(t, idx));
+                        idx++;
+                    } else {
+                        fullBright = true;
+                    }
+                }
+                case "glow_texture", "glowmask", "glow_tex" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); glowTexExpr = p.expression(); idx = p.end(); }
+                case "color", "tint" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); tintExpr = p.expression(); idx = p.end(); }
                 case "bones", "bone_filter", "parts", "slice" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, idx + 1); boneFilterExpr = p.expression(); idx = p.end(); }
                 case "rigged", "auto_rig", "autorig" -> {
                     bone = com.scriptcraft.script.runtime.PropManager.BONE_ALL;
@@ -11054,7 +11075,8 @@ public final class ScriptParser {
             }
         }
         return new Effects.PropAction("attach", slotExpr.expression(), bone, itemMode, mainExpr.expression(),
-                texExpr, animExpr, entTarget, npcTarget, ox, oy, oz, rx, ry, rz, scale, boneFilterExpr, rigMapExpr);
+                texExpr, animExpr, entTarget, npcTarget, ox, oy, oz, rx, ry, rz, scale,
+                boneFilterExpr, rigMapExpr, animFileExpr, animSpeedExpr, animModeExpr, fullBright, glowTexExpr, tintExpr);
     }
 
     private Action parseDetachProp(List<Token> t) throws ParseException {

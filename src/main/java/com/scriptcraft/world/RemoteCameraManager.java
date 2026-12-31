@@ -49,6 +49,7 @@ public final class RemoteCameraManager {
 
         double curX, curY, curZ;
         @Nullable ChunkPos activeTicketChunk;
+        int chunkShiftTick;
 
         RemoteSession(UUID playerId, ServerLevel level, List<CameraPathPacket.Waypoint> waypoints,
                       int startTick, int durationTicks, int ticketRadius, boolean freezeMovement,
@@ -86,6 +87,20 @@ public final class RemoteCameraManager {
         return s != null && s.freezeMovement;
     }
 
+    /** Проверяет заранее, нужен ли режим удалённой прогрузки чанков (чтобы отправить CameraPathPacket ДО chunkMap.move). */
+    public static boolean willUseRemoteView(@Nullable ServerPlayer player, List<CameraPathPacket.Waypoint> waypoints,
+                                            boolean loadChunks, boolean forceCctv) {
+        if (player == null || waypoints == null || waypoints.isEmpty() || !loadChunks) return false;
+        if (forceCctv) return true;
+        for (CameraPathPacket.Waypoint w : waypoints) {
+            double dx = w.x() - player.getX();
+            double dy = w.y() - player.getY();
+            double dz = w.z() - player.getZ();
+            if (dx * dx + dy * dy + dz * dz >= 20.0 * 20.0) return true;
+        }
+        return false;
+    }
+
     /**
      * Активирует серверную прогрузку чанков, сущностей и звуков вокруг удалённой камеры/катсцены.
      * Вызывается автоматически, если камера дальше 20 блоков от игрока или указан флаг {@code cctv} / {@code load_chunks}.
@@ -101,22 +116,7 @@ public final class RemoteCameraManager {
         MinecraftServer server = player.getServer();
         if (server == null) return false;
 
-        // Если прогрузка отключена (no_load_chunks) — снимаем предыдущую сессию (если была) и выходим
-        if (!loadChunks) {
-            deactivate(player);
-            return false;
-        }
-
-        double maxDistSq = 0.0;
-        for (CameraPathPacket.Waypoint w : waypoints) {
-            double dx = w.x() - player.getX();
-            double dy = w.y() - player.getY();
-            double dz = w.z() - player.getZ();
-            double d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > maxDistSq) maxDistSq = d2;
-        }
-        // Для ближних катсцен (< 20 блоков) без явного флага cctv чанки и сущности уже загружены у игрока!
-        if (!forceCctv && maxDistSq < 20.0 * 20.0) {
+        if (!willUseRemoteView(player, waypoints, loadChunks, forceCctv)) {
             deactivate(player);
             return false;
         }
@@ -137,6 +137,7 @@ public final class RemoteCameraManager {
                 first.x(), first.y(), first.z()
         );
         s.activeTicketChunk = camChunk;
+        s.chunkShiftTick = server.getTickCount();
         SESSIONS.put(player.getUUID(), s);
 
         // Вешаем тикеты загрузки чанков: вокруг камеры + 2-чанковый якорь на реальном теле игрока
@@ -227,18 +228,20 @@ public final class RemoteCameraManager {
             }
 
             ChunkPos nextChunk = new ChunkPos(Mth.floor(s.curX) >> 4, Mth.floor(s.curZ) >> 4);
+            int sinceShift = nowTick - s.chunkShiftTick;
             if (!nextChunk.equals(s.activeTicketChunk)) {
                 if (s.activeTicketChunk != null) {
                     s.level.getChunkSource().removeRegionTicket(CCTV_TICKET, s.activeTicketChunk, s.ticketRadius, s.activeTicketChunk);
                 }
                 s.activeTicketChunk = nextChunk;
+                s.chunkShiftTick = nowTick;
                 s.level.getChunkSource().addRegionTicket(CCTV_TICKET, nextChunk, s.ticketRadius, nextChunk);
                 try {
                     s.level.getChunkSource().chunkMap.move(p);
                 } catch (Throwable ignored) {
                 }
-            } else if ((nowTick % 10) == 0) {
-                // Периодически освежаем трекинг новых сущностей, вошедших в поле зрения статичной CCTV-камеры
+            } else if (sinceShift == 2 || sinceShift == 6 || sinceShift == 12 || sinceShift == 20 || (nowTick % 10) == 0) {
+                // Досылаем подгрузившиеся с диска чанки и новых сущностей в зоне видимости CCTV-камеры
                 try {
                     s.level.getChunkSource().chunkMap.move(p);
                 } catch (Throwable ignored) {

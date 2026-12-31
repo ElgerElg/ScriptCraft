@@ -24,7 +24,8 @@ public record LookSyncPacket(
         List<LookFilter> locationHotspots,
         List<ClientRule> rules,
         String groupId,
-        List<HudEntry> updatedEntries
+        List<HudEntry> updatedEntries,
+        String targetFingerprint
 ) {
     public static final byte OP_CONFIG = 0;
     public static final byte OP_UPDATE_GROUP = 1;
@@ -63,16 +64,17 @@ public record LookSyncPacket(
                                         List<LookFilter> hotspots, List<ClientRule> rules) {
         return new LookSyncPacket(OP_CONFIG, trackEvents, eventRange,
                 hotspots == null ? List.of() : List.copyOf(hotspots),
-                rules == null ? List.of() : List.copyOf(rules), "", List.of());
+                rules == null ? List.of() : List.copyOf(rules), "", List.of(), "");
     }
 
-    public static LookSyncPacket updateGroup(String groupId, List<HudEntry> entries) {
+    public static LookSyncPacket updateGroup(String groupId, List<HudEntry> entries, String targetFingerprint) {
         return new LookSyncPacket(OP_UPDATE_GROUP, false, 0, List.of(), List.of(),
-                groupId, entries == null ? List.of() : List.copyOf(entries));
+                groupId, entries == null ? List.of() : List.copyOf(entries),
+                targetFingerprint == null ? "" : targetFingerprint);
     }
 
     public static LookSyncPacket removeGroup(String groupId) {
-        return new LookSyncPacket(OP_REMOVE_GROUP, false, 0, List.of(), List.of(), groupId, List.of());
+        return new LookSyncPacket(OP_REMOVE_GROUP, false, 0, List.of(), List.of(), groupId, List.of(), "");
     }
 
     public static void encode(LookSyncPacket msg, FriendlyByteBuf buf) {
@@ -86,6 +88,7 @@ public record LookSyncPacket(
             for (ClientRule r : msg.rules) r.write(buf);
         } else if (msg.op == OP_UPDATE_GROUP) {
             buf.writeUtf(msg.groupId);
+            buf.writeUtf(msg.targetFingerprint == null ? "" : msg.targetFingerprint, 128);
             buf.writeVarInt(msg.updatedEntries.size());
             for (HudEntry e : msg.updatedEntries) e.write(buf);
         } else if (msg.op == OP_REMOVE_GROUP) {
@@ -108,10 +111,11 @@ public record LookSyncPacket(
         }
         if (op == OP_UPDATE_GROUP) {
             String gid = buf.readUtf();
+            String fp = buf.readUtf(128);
             int n = Math.max(0, Math.min(256, buf.readVarInt()));
             List<HudEntry> list = new ArrayList<>(n);
             for (int i = 0; i < n; i++) list.add(HudEntry.read(buf));
-            return updateGroup(gid, list);
+            return updateGroup(gid, list, fp);
         }
         String gid = buf.readUtf();
         return removeGroup(gid);

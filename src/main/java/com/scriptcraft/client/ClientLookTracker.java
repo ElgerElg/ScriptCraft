@@ -59,6 +59,8 @@ public final class ClientLookTracker {
         List<HudEntry> liveEntries;
         boolean visible = false;
         long exitStartedMs = 0L;
+        long matchStartedMs = 0L;
+        String matchedFingerprint = "";
         String syncedFingerprint = "";
 
         ActiveRule(LookSyncPacket.ClientRule rule) {
@@ -130,8 +132,18 @@ public final class ClientLookTracker {
         } else if (pkt.op() == LookSyncPacket.OP_UPDATE_GROUP) {
             ActiveRule ar = RULES.get(pkt.groupId().toLowerCase(Locale.ROOT));
             if (ar != null) {
+                String fp = pkt.targetFingerprint() == null ? "" : pkt.targetFingerprint();
+                // Игнорируем запоздавший ответ от уже сменившейся цели, чтобы не подменить данные нового игрока старыми!
+                if (!fp.isEmpty() && !fp.equals(currentHit.fingerprint)) {
+                    return;
+                }
+                String resolvedFp = fp.isEmpty() ? currentHit.fingerprint : fp;
+                boolean firstForTarget = !resolvedFp.equals(ar.syncedFingerprint);
                 ar.liveEntries = pkt.updatedEntries();
-                ar.syncedFingerprint = currentHit.fingerprint;
+                ar.syncedFingerprint = resolvedFp;
+                if (firstForTarget && ar.visible) {
+                    UiAnimEngine.replayScope("lookhud:" + ar.rule.groupId());
+                }
             }
         } else if (pkt.op() == LookSyncPacket.OP_REMOVE_GROUP) {
             String k = pkt.groupId().toLowerCase(Locale.ROOT);
@@ -142,10 +154,10 @@ public final class ClientLookTracker {
         }
     }
 
-    /** Вызывается в ClientTickEvent.END. При отсутствии правил/событий стоит 0 CPU. */
+    /** Вызывается в ClientTickEvent.END каждый тик (20 Гц, <0.02мс). При отсутствии правил/событий стоит 0 CPU. */
     public static void tick(Minecraft mc) {
         if (!trackEvents && RULES.isEmpty()) return;
-        if ((++tickCounter & 1) != 0) return; // 10 Hz достаточно для мгновенного отклика при минимальной нагрузке
+        tickCounter++;
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null) return;
 
@@ -164,15 +176,26 @@ public final class ClientLookTracker {
 
         long now = System.currentTimeMillis();
         boolean anyServerRuleMatched = false;
+        boolean forceImmediateReport = false;
         for (ActiveRule ar : RULES.values()) {
             boolean match = ar.rule.filter().matches(
                     snap.kind, snap.targetId, snap.parentBlockId, snap.targetName,
                     snap.world, snap.hitX, snap.hitY, snap.hitZ, snap.distance);
             if (match) {
-                if (!ar.visible) {
+                boolean switchedTarget = !snap.fingerprint.equals(ar.matchedFingerprint);
+                if (!ar.visible || switchedTarget) {
                     ar.visible = true;
                     ar.exitStartedMs = 0L;
-                    UiAnimEngine.replayScope("lookhud:" + ar.rule.groupId());
+                    ar.matchedFingerprint = snap.fingerprint;
+                    ar.matchStartedMs = now;
+                    if (ar.rule.needsServerRefresh()) {
+                        // Сбрасываем старые данные предыдущей цели и сразу запрашиваем свежие с сервера (0 мелькания!)
+                        ar.syncedFingerprint = "";
+                        ar.liveEntries = ar.rule.entries();
+                        forceImmediateReport = true;
+                    } else {
+                        UiAnimEngine.replayScope("lookhud:" + ar.rule.groupId());
+                    }
                 }
                 if (ar.rule.needsServerRefresh()) {
                     anyServerRuleMatched = true;
@@ -180,12 +203,22 @@ public final class ClientLookTracker {
             } else if (ar.visible) {
                 ar.visible = false;
                 ar.exitStartedMs = now;
+                ar.matchedFingerprint = "";
             }
         }
 
-        // Отправляем отчёт на сервер ТОЛЬКО если включены on look события или серверный Look-HUD и цель РЕАЛЬНО сменилась!
+        // Отправляем отчёт на сервер при смене цели или новом совпадении серверного Look-HUD.
+        // Для игроков/сущностей/NPC, выхода из цели и совпавших Look-HUD — МГНОВЕННО (0мс задержки),
+        // лёгкий 40мс троттлинг остаётся только при быстром ведении по несовпадающим блокам рельефа!
         boolean needReport = trackEvents || anyServerRuleMatched || (!"none".equals(lastSentFingerprint) && hasAnyServerRule());
-        if (needReport && !snap.fingerprint.equals(lastSentFingerprint) && (now - lastSentMs >= 60L)) {
+        boolean changed = !snap.fingerprint.equals(lastSentFingerprint);
+        boolean highPriority = forceImmediateReport
+                || snap.kind == LookFilter.TARGET_PLAYER
+                || snap.kind == LookFilter.TARGET_NPC
+                || snap.kind == LookFilter.TARGET_ENTITY
+                || snap.kind == LookFilter.TARGET_LOCATION
+                || snap.kind == LookFilter.TARGET_NONE;
+        if (needReport && (forceImmediateReport || (changed && (highPriority || now - lastSentMs >= 40L)))) {
             lastSentFingerprint = snap.fingerprint;
             lastSentMs = now;
             ModNetwork.sendToServer(new LookReportPacket(
@@ -209,7 +242,13 @@ public final class ClientLookTracker {
         Vec3 look = p.getViewVector(1.0f);
         Vec3 end = eye.add(look.scale(maxRange));
 
-        // 1. Рейкаст блоков
+        // 1. Рейкаст блоков: COLLIDER для проверки преград перед игроками/сущностями (трава/цветы/ковры не мешают!),
+        //    OUTLINE — для точного выбора блоков (кнопки, таблички, рычаги, трава)
+        BlockHitResult solidHit = mc.level.clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, p));
+        double entitySightDistSq = maxRange * maxRange;
+        if (solidHit.getType() == HitResult.Type.BLOCK) {
+            entitySightDistSq = eye.distanceToSqr(solidHit.getLocation());
+        }
         BlockHitResult bHit = mc.level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
         double bestDistSq = maxRange * maxRange;
         boolean hasBlock = bHit.getType() == HitResult.Type.BLOCK;
@@ -217,15 +256,15 @@ public final class ClientLookTracker {
             bestDistSq = eye.distanceToSqr(bHit.getLocation());
         }
 
-        // 2. Рейкаст сущностей (игроки, NPC, мобы)
+        // 2. Рейкаст сущностей (игроки, NPC, мобы) с мягким хитбоксом 0.30
         AABB box = p.getBoundingBox().expandTowards(look.scale(maxRange)).inflate(1.0);
         EntityHitResult eHit = ProjectileUtil.getEntityHitResult(
                 mc.level, p, eye, end, box,
                 e -> !e.isSpectator() && e.isPickable() && e.isAlive(),
-                0.2f);
+                0.30f);
         if (eHit != null && eHit.getEntity() != null) {
             double edSq = eye.distanceToSqr(eHit.getLocation());
-            if (edSq <= bestDistSq + 0.05) {
+            if (edSq <= entitySightDistSq + 0.15) {
                 Entity e = eHit.getEntity();
                 s.entityId = e.getId();
                 s.hitX = eHit.getLocation().x;
@@ -394,8 +433,13 @@ public final class ClientLookTracker {
                 grpTr = new UiAnimEngine.Transform(0f, 0f, 1f, 1f, 1f, 0f, a, 0f, 1f, 0f, 1f);
             }
 
-            float z = 0f;
             boolean pendingServer = ar.rule.needsServerRefresh() && !snap.fingerprint.equals(ar.syncedFingerprint);
+            if (pendingServer) {
+                // Ждём ~15–50мс первого ответа сервера с реальными переменными цели — НОЛЬ мелькания сырых %{var}%!
+                if (exiting && ar.syncedFingerprint.isEmpty()) continue;
+                if (!exiting && (now - ar.matchStartedMs) < 350L) continue;
+            }
+            float z = 0f;
             for (HudEntry entry : ar.liveEntries) {
                 if (!entry.visible()) continue;
                 ScreenElement rawEl = entry.element();
@@ -468,7 +512,8 @@ public final class ClientLookTracker {
     }
 
     private static String applyClientPlaceholders(String raw, Map<String, String> ph, boolean scrubUnresolved) {
-        if (raw == null || raw.isEmpty() || raw.indexOf('%') < 0) return raw == null ? "" : raw;
+        if (raw == null || raw.isEmpty()) return "";
+        if (raw.indexOf('%') < 0 && (!scrubUnresolved || raw.indexOf('{') < 0)) return raw;
         if (raw.charAt(0) == '\u0001') {
             ScreenMeta m = ScreenMeta.unpack(raw);
             String extra = ScreenMeta.packedExtraTags(raw);
@@ -479,16 +524,24 @@ public final class ClientLookTracker {
     }
 
     private static String replaceAll(String text, Map<String, String> ph, boolean scrubUnresolved) {
-        if (text == null || text.indexOf('%') < 0) return text == null ? "" : text;
+        if (text == null || text.isEmpty()) return "";
+        if (text.indexOf('%') < 0 && (!scrubUnresolved || text.indexOf('{') < 0)) return text;
         String out = text;
-        for (var e : ph.entrySet()) {
-            if (out.contains(e.getKey())) {
-                out = out.replace(e.getKey(), e.getValue());
+        if (out.indexOf('%') >= 0) {
+            for (var e : ph.entrySet()) {
+                if (out.contains(e.getKey())) {
+                    out = out.replace(e.getKey(), e.getValue());
+                }
             }
         }
-        if (scrubUnresolved && out.indexOf('%') >= 0) {
-            // Пока летит первый серверный пакет OP_UPDATE_GROUP (~50мс), не мигаем сырыми %suffix of target% или %{var}%
-            out = out.replaceAll("%\\{[^{}]+}%", "").replaceAll("%[^%\\n]{1,64}%", "");
+        if (scrubUnresolved) {
+            // Пока летит ответ сервера, вычищаем и %...%, и голые {переменные} — никогда не мелькают в UI
+            if (out.indexOf('%') >= 0) {
+                out = out.replaceAll("%\\{[^{}]+}%", "").replaceAll("%[^%\\n]{1,64}%", "");
+            }
+            if (out.indexOf('{') >= 0) {
+                out = out.replaceAll("\\{[^{}\\n]{1,64}}", "");
+            }
         }
         return out;
     }

@@ -739,7 +739,15 @@ public final class StudioUniversalEditor {
             PropSpec.text("model", "Geo модель", "Geo Model", "", "Модель / Предмет", "Model / Item", "ns:geo/armor.geo.json"),
             PropSpec.text("item", "Предмет (item)", "Item ID", "minecraft:diamond_sword", "Модель / Предмет", "Model / Item", "minecraft:spyglass"),
             PropSpec.text("texture", "Текстура (Geo)", "Texture (Geo)", "", "Модель / Предмет", "Model / Item", "ns:textures/entity/armor.png"),
-            PropSpec.text("animation", "Анимация (Geo)", "Animation (Geo)", "", "Модель / Предмет", "Model / Item", "idle"),
+            PropSpec.text("glow_texture", "Текстура свечения", "Glowmask Texture", "", "Модель / Предмет", "Model / Item", "ns:textures/entity/armor_glowmask.png"),
+            PropSpec.color("color", "Оттенок (color)", "Color Tint", "#FFFFFFFF", "Модель / Предмет", "Model / Item", "#FFFFFFFF"),
+            PropSpec.bool("glow", "Свечение (fullbright)", "Glow (fullbright)", "false", "Модель / Предмет", "Model / Item"),
+            PropSpec.text("anim_file", "Файл анимации", "Animation File", "", "Анимация (Geo)", "Animation (Geo)", "ns:animations/drone.animation.json"),
+            PropSpec.text("animation", "Клип анимации", "Animation Clip", "", "Анимация (Geo)", "Animation (Geo)", "idle / hover"),
+            PropSpec.text("anim_speed", "Скорость анимации", "Animation Speed", "1.0", "Анимация (Geo)", "Animation (Geo)", "0.5 / 1.0 / 2.0"),
+            PropSpec.select("anim_mode", "Режим анимации", "Play Mode",
+                    new String[]{"auto", "loop", "once", "hold"},
+                    "auto", "Анимация (Geo)", "Animation (Geo)"),
             PropSpec.text("bones", "Кости (кадрир.)", "Bones (slice)", "", "Риг / Кадрирование", "Rig / Bone Slice", "pauldron_r,glove_r"),
             PropSpec.text("map", "Карта костей (map)", "Rig Map (bone=limb)", "", "Риг / Кадрирование", "Rig / Bone Slice", "shoulder_r=right_arm; shoulder_l=left_arm"),
             PropSpec.text("offset", "Смещение X Y Z (px)", "Offset X Y Z (px)", "0 0 0", "Трансформация (Gizmo)", "Transform (Gizmo)", "-6 5 2"),
@@ -2184,7 +2192,11 @@ public final class StudioUniversalEditor {
         }
 
         Set<String> propOpts = Set.of(
-                "texture", "tex", "animation", "anim", "bones", "bone_filter", "parts", "slice",
+                "texture", "tex", "anim_file", "animation_file", "anim_path", "animations",
+                "animation", "anim", "clip", "anim_speed", "speed", "anim_mode", "play_mode",
+                "loop", "once", "hold", "auto", "glow", "emissive", "fullbright",
+                "glow_texture", "glowmask", "glow_tex", "color", "tint",
+                "bones", "bone_filter", "parts", "slice",
                 "rigged", "auto_rig", "autorig", "map", "rig_map", "rig",
                 "to", "offset", "rotation", "rot", "scale"
         );
@@ -2193,7 +2205,22 @@ public final class StudioUniversalEditor {
             String w = t.get(idx).quoted() ? "" : t.get(idx).value().toLowerCase(Locale.ROOT);
             switch (w) {
                 case "texture", "tex" -> { if (idx + 1 < t.size()) fe.props.put("texture", t.get(idx + 1).value()); idx += 2; }
-                case "animation", "anim" -> { if (idx + 1 < t.size()) fe.props.put("animation", t.get(idx + 1).value()); idx += 2; }
+                case "anim_file", "animation_file", "anim_path", "animations" -> { if (idx + 1 < t.size()) fe.props.put("anim_file", t.get(idx + 1).value()); idx += 2; }
+                case "animation", "anim", "clip" -> { if (idx + 1 < t.size()) fe.props.put("animation", t.get(idx + 1).value()); idx += 2; }
+                case "anim_speed", "speed" -> { if (idx + 1 < t.size()) fe.props.put("anim_speed", t.get(idx + 1).value()); idx += 2; }
+                case "anim_mode", "play_mode" -> { if (idx + 1 < t.size()) fe.props.put("anim_mode", PropManager.normalizeAnimMode(t.get(idx + 1).value())); idx += 2; }
+                case "loop", "once", "hold", "auto" -> { fe.props.put("anim_mode", PropManager.normalizeAnimMode(w)); idx++; }
+                case "glow", "emissive", "fullbright" -> {
+                    idx++;
+                    if (idx < t.size() && !t.get(idx).quoted() && ("true".equalsIgnoreCase(t.get(idx).value()) || "false".equalsIgnoreCase(t.get(idx).value()))) {
+                        fe.props.put("glow", t.get(idx).value().toLowerCase(Locale.ROOT));
+                        idx++;
+                    } else {
+                        fe.props.put("glow", "true");
+                    }
+                }
+                case "glow_texture", "glowmask", "glow_tex" -> { if (idx + 1 < t.size()) fe.props.put("glow_texture", t.get(idx + 1).value()); idx += 2; }
+                case "color", "tint" -> { if (idx + 1 < t.size()) fe.props.put("color", t.get(idx + 1).value()); idx += 2; }
                 case "bones", "bone_filter", "parts", "slice" -> { if (idx + 1 < t.size()) fe.props.put("bones", t.get(idx + 1).value()); idx += 2; }
                 case "rigged", "auto_rig", "autorig" -> {
                     fe.props.put("bone", PropManager.BONE_ALL);
@@ -2845,8 +2872,20 @@ public final class StudioUniversalEditor {
             sb.append(" model ").append(quote(model));
             String tex = trimOrEmpty(fe.props.get("texture"));
             if (!tex.isEmpty()) sb.append(" texture ").append(quote(tex));
+            String glowTex = trimOrEmpty(fe.props.get("glow_texture"));
+            if (!glowTex.isEmpty()) sb.append(" glow_texture ").append(quote(glowTex));
+            String animFile = trimOrEmpty(fe.props.get("anim_file"));
+            if (!animFile.isEmpty()) sb.append(" anim_file ").append(quote(animFile));
             String anim = trimOrEmpty(fe.props.get("animation"));
             if (!anim.isEmpty()) sb.append(" animation ").append(quote(anim));
+            String animSpd = trimOrEmpty(fe.props.get("anim_speed"));
+            if (!animSpd.isEmpty() && Math.abs(parseFloatSafe(animSpd, 1f) - 1f) > 0.001f) {
+                sb.append(" anim_speed ").append(animSpd);
+            }
+            String animMode = PropManager.normalizeAnimMode(fe.props.get("anim_mode"));
+            if (!"auto".equals(animMode)) {
+                sb.append(" anim_mode ").append(animMode);
+            }
             String bones = trimOrEmpty(fe.props.get("bones"));
             if (!bones.isEmpty()) sb.append(" bones ").append(quote(bones));
             if (PropManager.BONE_ALL.equals(bone)) {
@@ -2857,6 +2896,13 @@ public final class StudioUniversalEditor {
             } else {
                 sb.append(" to ").append(bone).append(" of ").append(target);
             }
+        }
+        if ("true".equalsIgnoreCase(trimOrEmpty(fe.props.get("glow")))) {
+            sb.append(" glow");
+        }
+        String col = trimOrEmpty(fe.props.get("color"));
+        if (!col.isEmpty() && !"#FFFFFFFF".equalsIgnoreCase(col) && !"#FFFFFF".equalsIgnoreCase(col)) {
+            sb.append(" color ").append(col);
         }
         String off = trimOrEmpty(fe.props.get("offset"));
         if (!off.isEmpty() && !"0 0 0".equals(off) && !"0.00 0.00 0.00".equals(off)) {
@@ -6503,13 +6549,14 @@ public final class StudioUniversalEditor {
                 || key.equals("hold_geo_animation") || key.equals("release_geo_animation")
                 || (fe.kind == FeatureKind.PROP && key.equals("animation"))) {
             String mSpec = qualifyWithNamespace(trimOrEmpty(fe.props.get("model")), fe.namespace);
-            GeoModelData.AnimationFile af = resolveEntityOrItemAnims(
-                    fe.kind == FeatureKind.PROP ? "" : fe.props.get("animation"), mSpec);
+            String animSpecRaw = fe.kind == FeatureKind.PROP ? fe.props.get("anim_file") : fe.props.get("animation");
+            String animSpec = trimOrEmpty(animSpecRaw).isEmpty() ? "" : qualifyWithNamespace(trimOrEmpty(animSpecRaw), fe.namespace);
+            GeoModelData.AnimationFile af = resolveEntityOrItemAnims(animSpec, mSpec);
             if (af != null) {
                 for (String clip : af.clips().keySet()) {
                     if (q.isEmpty() || clip.toLowerCase(Locale.ROOT).contains(q)) {
                         out.add(new ClientResourceCatalog.Entry(clip, "clip", ClientResourceCatalog.Kind.GEO_ANIM_FILE));
-                        if (out.size() >= 8) break;
+                        if (out.size() >= 12) break;
                     }
                 }
             }
@@ -6682,8 +6729,8 @@ public final class StudioUniversalEditor {
         // 3. Ресурсы из ClientResourceCatalog
         ClientResourceCatalog.Kind kind = switch (key) {
             case "model" -> ClientResourceCatalog.Kind.MODEL_FILE;
-            case "animation" -> ClientResourceCatalog.Kind.GEO_ANIM_FILE;
-            case "texture", "sprite" -> ClientResourceCatalog.Kind.TEXTURE;
+            case "animation", "anim_file" -> ClientResourceCatalog.Kind.GEO_ANIM_FILE;
+            case "texture", "sprite", "glow_texture" -> ClientResourceCatalog.Kind.TEXTURE;
             case "skin", "glow", "cape", "layer" -> ClientResourceCatalog.Kind.SKIN_SOURCE;
             case "font" -> ClientResourceCatalog.Kind.FONT;
             case "icon" -> ClientResourceCatalog.Kind.WAYPOINT_ICON;
@@ -7051,6 +7098,8 @@ public final class StudioUniversalEditor {
                 case "gizmo:scale" -> { gizmoMode = 2; return true; }
                 case "gizmo:toggle_all" -> { propShowAll = !propShowAll; return true; }
                 case "gizmo:toggle_walk" -> { propWalkPreview = !propWalkPreview; return true; }
+                case "gizmo:anim_toggle" -> { PlayerPropLayer.setStudioAnimPaused(!PlayerPropLayer.isStudioAnimPaused()); return true; }
+                case "gizmo:anim_restart" -> { PlayerPropLayer.setStudioAnimPaused(false); PlayerPropLayer.restartStudioAnim(); return true; }
                 case "gizmo:autorig" -> {
                     if (cur != null && cur.kind == FeatureKind.PROP) {
                         pushNonUiUndo(cur);
@@ -7921,14 +7970,23 @@ public final class StudioUniversalEditor {
                 : qualifyWithNamespace(trimOrEmpty(fe.props.get("model")), fe.namespace);
         String texRaw = trimOrEmpty(fe.props.get("texture"));
         String texRef = texRaw.isEmpty() ? "" : qualifyWithNamespace(texRaw, fe.namespace);
+        String glowTexRaw = trimOrEmpty(fe.props.get("glow_texture"));
+        String glowTexRef = glowTexRaw.isEmpty() ? "" : qualifyWithNamespace(glowTexRaw, fe.namespace);
+        String animFileRaw = trimOrEmpty(fe.props.get("anim_file"));
+        String animFileRef = animFileRaw.isEmpty() ? "" : qualifyWithNamespace(animFileRaw, fe.namespace);
         String animRef = trimOrEmpty(fe.props.get("animation"));
+        float animSpd = Mth.clamp(parseFloatSafe(fe.props.get("anim_speed"), 1f), 0f, 10f);
+        String animMode = PropManager.normalizeAnimMode(fe.props.get("anim_mode"));
+        boolean fullBright = "true".equalsIgnoreCase(trimOrEmpty(fe.props.get("glow")));
+        int tintArgb = PropManager.parseColorArgb(fe.props.get("color"));
         float[] off = parseVec3Float(fe.props.get("offset"), 0, 0, 0);
         float[] rot = parseVec3Float(fe.props.get("rotation"), 0, 0, 0);
         float pSc = Mth.clamp(parseFloatSafe(fe.props.get("scale"), 1f), 0.1f, 5f);
         return new PlayerPropLayer.ClientProp(
                 fe.id, bone, itemMode, mainRef, texRef, animRef,
                 off[0], off[1], off[2], rot[0], rot[1], rot[2], pSc,
-                trimOrEmpty(fe.props.get("bones")), trimOrEmpty(fe.props.get("map")));
+                trimOrEmpty(fe.props.get("bones")), trimOrEmpty(fe.props.get("map")),
+                animFileRef, animSpd, animMode, fullBright, glowTexRef, tintArgb);
     }
 
     private static void renderRealPropPreview(GuiGraphics g, Font font, FeatureEntry fe,
@@ -7940,15 +7998,24 @@ public final class StudioUniversalEditor {
         bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 32, 16, tr("Сбр.", "Zero"), "gizmo:reset", tr("Обнулить offset/rot/scale", "Reset transform"), false, RED) + 3;
         String allLbl = tr("Все", "All");
         int allW = font.width(allLbl) + 8;
-        if (bx + allW < x + w - 58) {
+        if (bx + allW < x + w - 92) {
             bx = addBtn(g, font, nonUiHits, mx, my, bx, by, allW, 16, allLbl, "gizmo:toggle_all",
                     tr("Показать все пропы этого скрипта сразу", "Preview all attach props in this script together"), propShowAll, 0xFFF472B6) + 2;
         }
         String walkLbl = tr("Шаг", "Walk");
         int walkW = font.width(walkLbl) + 8;
-        if (bx + walkW < x + w - 24) {
-            addBtn(g, font, nonUiHits, mx, my, bx, by, walkW, 16, walkLbl, "gizmo:toggle_walk",
-                    tr("Анимация ходьбы (проверка плеч и рук)", "Walk cycle preview (test shoulder/limb rigging)"), propWalkPreview, ACCENT);
+        if (bx + walkW < x + w - 62) {
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, walkW, 16, walkLbl, "gizmo:toggle_walk",
+                    tr("Анимация ходьбы (проверка плеч и рук)", "Walk cycle preview (test shoulder/limb rigging)"), propWalkPreview, ACCENT) + 2;
+        }
+        if (!trimOrEmpty(fe.props.get("animation")).isEmpty() && bx + 36 < x + w - 24) {
+            boolean paused = PlayerPropLayer.isStudioAnimPaused();
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 16, 16, paused ? "▶" : "⏸", "gizmo:anim_toggle",
+                    paused ? tr("Продолжить анимацию пропа", "Resume prop animation") : tr("Пауза анимации пропа", "Pause prop animation"),
+                    !paused, GREEN) + 2;
+            addBtn(g, font, nonUiHits, mx, my, bx, by, 16, 16, "↺", "gizmo:anim_restart",
+                    tr("Перезапустить анимацию с начала (удобно для once/hold)", "Restart animation from 0s (great for once/hold)"),
+                    false, GOLD);
         }
         addBtn(g, font, nonUiHits, mx, my, x + w - 22, by, 16, 16, "", "pv:reset", tr("Сброс камеры", "Reset camera"), false, 0);
         StudioIcons.drawRestore(g, x + w - 14.0f, by + 8.0f, 10.0f, TEXT);
@@ -8163,11 +8230,13 @@ public final class StudioUniversalEditor {
         }
 
         String statusMode = isRigged ? "RIG(all)" : bone;
+        String animClip = trimOrEmpty(fe.props.get("animation"));
+        String animInfo = animClip.isEmpty() ? "" : (" · ▶ " + animClip + " ×" + fe.props.getOrDefault("anim_speed", "1.0"));
         String modelWarn = ("model".equals(mode) && !mSpec.isEmpty() && geoM == null)
                 ? tr(" · ⚠ .geo.json не найден", " · ⚠ .geo.json not found") : "";
         int stCol = modelWarn.isEmpty() ? MUTED : 0xFFF59E0B;
         g.drawString(font, trimWidth(font, statusMode + " · px(" + fe.props.getOrDefault("offset", "0 0 0")
-                        + ") · s=" + fe.props.getOrDefault("scale", "1.0") + modelWarn, w - 12),
+                        + ") · s=" + fe.props.getOrDefault("scale", "1.0") + animInfo + modelWarn, w - 12),
                 x + 6, y + h - 12, stCol, false);
     }
 
@@ -8361,7 +8430,21 @@ public final class StudioUniversalEditor {
             cur.id = chosen.trim();
             if (cur.kind == FeatureKind.SCHEMATIC) requestSchematicPreview(cur.id, false);
         }
-        if ("model".equals(focusedPropKey) || "texture".equals(focusedPropKey)) JsonModel3d.invalidateNegativeCache();
+        if ("model".equals(focusedPropKey) || "texture".equals(focusedPropKey) || "glow_texture".equals(focusedPropKey)) {
+            JsonModel3d.invalidateNegativeCache();
+        }
+        if (cur.kind == FeatureKind.PROP && "anim_file".equals(focusedPropKey) && trimOrEmpty(cur.props.get("animation")).isEmpty()) {
+            String afSpec = qualifyWithNamespace(trimOrEmpty(chosen), cur.namespace);
+            GeoModelData.AnimationFile af = afSpec.isEmpty() ? null : GeoRenderer.resolveAnimations(afSpec);
+            if (af != null && !af.clips().isEmpty()) {
+                cur.props.put("animation", af.clips().keySet().iterator().next());
+                PlayerPropLayer.restartStudioAnim();
+            }
+        }
+        if (cur.kind == FeatureKind.PROP && ("animation".equals(focusedPropKey) || "anim_file".equals(focusedPropKey))) {
+            PlayerPropLayer.setStudioAnimPaused(false);
+            PlayerPropLayer.restartStudioAnim();
+        }
         nonUiDirty = true;
         acItems = List.of();
         acSelectedIdx = 0;
@@ -8384,7 +8467,21 @@ public final class StudioUniversalEditor {
         cur.props.put(focusedPropKey, val);
         syncPropWriteToListItem(cur, focusedPropKey, val);
         if ("id".equals(focusedPropKey)) cur.id = val.trim();
-        if ("model".equals(focusedPropKey) || "texture".equals(focusedPropKey)) JsonModel3d.invalidateNegativeCache();
+        if ("model".equals(focusedPropKey) || "texture".equals(focusedPropKey) || "glow_texture".equals(focusedPropKey)) {
+            JsonModel3d.invalidateNegativeCache();
+        }
+        if (cur.kind == FeatureKind.PROP && "anim_file".equals(focusedPropKey) && trimOrEmpty(cur.props.get("animation")).isEmpty()) {
+            String afSpec = qualifyWithNamespace(trimOrEmpty(val), cur.namespace);
+            GeoModelData.AnimationFile af = afSpec.isEmpty() ? null : GeoRenderer.resolveAnimations(afSpec);
+            if (af != null && !af.clips().isEmpty()) {
+                cur.props.put("animation", af.clips().keySet().iterator().next());
+                PlayerPropLayer.restartStudioAnim();
+            }
+        }
+        if (cur.kind == FeatureKind.PROP && ("animation".equals(focusedPropKey) || "anim_file".equals(focusedPropKey))) {
+            PlayerPropLayer.setStudioAnimPaused(false);
+            PlayerPropLayer.restartStudioAnim();
+        }
         nonUiDirty = true;
     }
 

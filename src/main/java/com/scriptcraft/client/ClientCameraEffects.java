@@ -68,6 +68,11 @@ public final class ClientCameraEffects {
     private static boolean pathAllowInteract = false;
     private static int lastCamChunkX = Integer.MIN_VALUE;
     private static int lastCamChunkZ = Integer.MIN_VALUE;
+    private static int remoteLoadedChunks = 0;
+    private static int remoteTicksSinceShift = 0;
+    private static boolean remoteRebuiltAfterArrival = false;
+    private static int postExitRefreshTicks = 0;
+    private static int postExitLoadedChunks = 0;
     private static double frozenBodyX, frozenBodyY, frozenBodyZ;
     private static boolean frozenBodyCaptured = false;
     private static float lockedPlayerYaw = 0f;
@@ -200,14 +205,15 @@ public final class ClientCameraEffects {
             frozenBodyZ = mc.player.getZ();
             frozenBodyCaptured = true;
         }
-        lastCamChunkX = Integer.MIN_VALUE;
-        lastCamChunkZ = Integer.MIN_VALUE;
+        CameraPathPacket.Waypoint first = pathPoints.get(0);
+        lastCamChunkX = Mth.floor(first.x()) >> 4;
+        lastCamChunkZ = Mth.floor(first.z()) >> 4;
+        postExitRefreshTicks = 0;
         pathActive = true;
 
         if (cutsceneEntity == null || cutsceneEntity.level() != mc.level) {
             cutsceneEntity = new CutsceneCameraEntity(mc.level);
         }
-        CameraPathPacket.Waypoint first = pathPoints.get(0);
         cutsceneYaw = first.hasAngles() ? first.yaw() : mc.player.getYRot();
         cutscenePitch = first.hasAngles() ? first.pitch() : mc.player.getXRot();
         baseCamYaw = cutsceneYaw;
@@ -218,7 +224,20 @@ public final class ClientCameraEffects {
         cutsceneEntity.zo = first.z();
         updateCutsceneFrame(0.0f);
         mc.setCameraEntity(cutsceneEntity);
-        if (mc.levelRenderer != null) {
+
+        int pcx = mc.player.chunkPosition().x;
+        int pcz = mc.player.chunkPosition().z;
+        boolean farJump = pathRemoteView || Math.abs(lastCamChunkX - pcx) > 2 || Math.abs(lastCamChunkZ - pcz) > 2;
+        if (farJump) {
+            // Переносим центр ClientChunkCache и пересобираем ViewArea ДО/ВО ВРЕМЯ прихода чанков (авто F3+A!)
+            mc.level.getChunkSource().updateViewCenter(lastCamChunkX, lastCamChunkZ);
+            remoteLoadedChunks = countLoadedChunksNear(mc, lastCamChunkX, lastCamChunkZ);
+            remoteTicksSinceShift = 0;
+            remoteRebuiltAfterArrival = remoteLoadedChunks >= 9;
+            if (mc.levelRenderer != null) {
+                mc.levelRenderer.allChanged();
+            }
+        } else if (mc.levelRenderer != null) {
             mc.levelRenderer.needsUpdate();
         }
     }
@@ -235,6 +254,9 @@ public final class ClientCameraEffects {
         pathAllowInteract = false;
         lastCamChunkX = Integer.MIN_VALUE;
         lastCamChunkZ = Integer.MIN_VALUE;
+        remoteLoadedChunks = 0;
+        remoteTicksSinceShift = 0;
+        remoteRebuiltAfterArrival = false;
         Minecraft mc = Minecraft.getInstance();
         if (wasRemote && frozenBodyCaptured && mc.player != null) {
             mc.player.setPos(frozenBodyX, frozenBodyY, frozenBodyZ);
@@ -246,8 +268,15 @@ public final class ClientCameraEffects {
             mc.setCameraEntity(mc.player);
         }
         cutsceneEntity = null;
-        if (wasRemote && mc.levelRenderer != null) {
-            mc.levelRenderer.needsUpdate();
+        if (wasRemote && mc.player != null && mc.level != null) {
+            int pcx = mc.player.chunkPosition().x;
+            int pcz = mc.player.chunkPosition().z;
+            mc.level.getChunkSource().updateViewCenter(pcx, pcz);
+            postExitLoadedChunks = countLoadedChunksNear(mc, pcx, pcz);
+            postExitRefreshTicks = 30;
+            if (mc.levelRenderer != null) {
+                mc.levelRenderer.allChanged();
+            }
         }
     }
 
@@ -400,6 +429,72 @@ public final class ClientCameraEffects {
                 if (cutsceneEntity != null && mc.getCameraEntity() != cutsceneEntity) {
                     mc.setCameraEntity(cutsceneEntity);
                 }
+                // Автоматическая перерисовка приходящих дальних чанков CCTV (без ручного F3 + A!)
+                if (pathRemoteView && lastCamChunkX != Integer.MIN_VALUE) {
+                    remoteTicksSinceShift++;
+                    int nowLoaded = countLoadedChunksNear(mc, lastCamChunkX, lastCamChunkZ);
+                    if (nowLoaded > remoteLoadedChunks) {
+                        boolean firstWave = !remoteRebuiltAfterArrival && nowLoaded > 0;
+                        remoteLoadedChunks = nowLoaded;
+                        if (mc.levelRenderer != null) {
+                            if (firstWave) {
+                                remoteRebuiltAfterArrival = true;
+                                mc.levelRenderer.allChanged();
+                            } else {
+                                dirtyLoadedSectionsNear(mc, lastCamChunkX, lastCamChunkZ);
+                                mc.levelRenderer.needsUpdate();
+                            }
+                        }
+                    } else if (mc.levelRenderer != null && (remoteTicksSinceShift == 4 || remoteTicksSinceShift == 12 || remoteTicksSinceShift == 25)) {
+                        dirtyLoadedSectionsNear(mc, lastCamChunkX, lastCamChunkZ);
+                        mc.levelRenderer.needsUpdate();
+                    }
+                }
+            }
+        } else if (postExitRefreshTicks > 0 && mc.level != null && mc.player != null) {
+            postExitRefreshTicks--;
+            int pcx = mc.player.chunkPosition().x;
+            int pcz = mc.player.chunkPosition().z;
+            int nowLoaded = countLoadedChunksNear(mc, pcx, pcz);
+            if (nowLoaded > postExitLoadedChunks) {
+                postExitLoadedChunks = nowLoaded;
+                if (mc.levelRenderer != null) {
+                    dirtyLoadedSectionsNear(mc, pcx, pcz);
+                    mc.levelRenderer.needsUpdate();
+                }
+            }
+        }
+    }
+
+    private static int countLoadedChunksNear(Minecraft mc, int centerX, int centerZ) {
+        if (mc.level == null) return 0;
+        var src = mc.level.getChunkSource();
+        int rad = 4;
+        int count = 0;
+        for (int cx = centerX - rad; cx <= centerX + rad; cx++) {
+            for (int cz = centerZ - rad; cz <= centerZ + rad; cz++) {
+                net.minecraft.world.level.chunk.LevelChunk ch = src.getChunkNow(cx, cz);
+                if (ch != null && !ch.isEmpty()) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private static void dirtyLoadedSectionsNear(Minecraft mc, int centerX, int centerZ) {
+        if (mc.level == null || mc.levelRenderer == null) return;
+        var src = mc.level.getChunkSource();
+        int minSec = mc.level.getMinSection();
+        int maxSec = mc.level.getMaxSection();
+        int rad = 5;
+        for (int cx = centerX - rad; cx <= centerX + rad; cx++) {
+            for (int cz = centerZ - rad; cz <= centerZ + rad; cz++) {
+                net.minecraft.world.level.chunk.LevelChunk ch = src.getChunkNow(cx, cz);
+                if (ch == null || ch.isEmpty()) continue;
+                for (int sy = minSec; sy < maxSec; sy++) {
+                    mc.levelRenderer.setSectionDirty(cx, sy, cz);
+                }
             }
         }
     }
@@ -520,10 +615,24 @@ public final class ClientCameraEffects {
         int ccx = Mth.floor(px) >> 4;
         int ccz = Mth.floor(pz) >> 4;
         if (ccx != lastCamChunkX || ccz != lastCamChunkZ) {
+            boolean bigJump = lastCamChunkX == Integer.MIN_VALUE
+                    || Math.abs(ccx - lastCamChunkX) > 2 || Math.abs(ccz - lastCamChunkZ) > 2;
             lastCamChunkX = ccx;
             lastCamChunkZ = ccz;
+            if (pathRemoteView && mc.level != null) {
+                mc.level.getChunkSource().updateViewCenter(ccx, ccz);
+                remoteTicksSinceShift = 0;
+                remoteLoadedChunks = countLoadedChunksNear(mc, ccx, ccz);
+                if (bigJump) {
+                    remoteRebuiltAfterArrival = false;
+                }
+            }
             if (mc.levelRenderer != null) {
-                mc.levelRenderer.needsUpdate();
+                if (bigJump && pathRemoteView) {
+                    mc.levelRenderer.allChanged();
+                } else {
+                    mc.levelRenderer.needsUpdate();
+                }
             }
         }
     }

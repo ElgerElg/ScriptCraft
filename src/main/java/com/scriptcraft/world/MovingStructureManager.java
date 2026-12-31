@@ -399,6 +399,7 @@ public final class MovingStructureManager {
                         }
                         double targetY = dy < 0 ? Math.min(ent.getY() + dy, supportTop + 0.002) : Math.max(ent.getY() + dy, supportTop);
                         ent.setPos(ent.getX() + carryX, targetY, ent.getZ() + carryZ);
+                        ent.hasImpulse = true;
                         Vec3 vel = ent.getDeltaMovement();
                         if (dy <= 0 && vel.y < dy) {
                             ent.setDeltaMovement(vel.x, dy, vel.z);

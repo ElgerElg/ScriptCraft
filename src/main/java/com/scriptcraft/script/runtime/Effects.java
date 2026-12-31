@@ -3873,7 +3873,7 @@ public final class Effects {
         }
     }
 
-    /** Привязка / отвязка 3D-моделей (.geo.json) и предметов к костям игроков и NPC (Props, обновлено в v1.4.6). */
+    /** Привязка / отвязка 3D-моделей (.geo.json) и предметов к костям игроков и NPC (Props, обновлено в v1.5.5). */
     public record PropAction(
             String op,
             @Nullable Expression slotId,
@@ -3888,7 +3888,13 @@ public final class Effects {
             @Nullable Expression rx, @Nullable Expression ry, @Nullable Expression rz,
             @Nullable Expression scale,
             @Nullable Expression boneFilter,
-            @Nullable Expression rigMap
+            @Nullable Expression rigMap,
+            @Nullable Expression animFile,
+            @Nullable Expression animSpeed,
+            @Nullable Expression animMode,
+            boolean fullBright,
+            @Nullable Expression glowTexture,
+            @Nullable Expression tintColor
     ) implements Action {
         public PropAction(
                 String op,
@@ -3905,7 +3911,7 @@ public final class Effects {
                 @Nullable Expression scale
         ) {
             this(op, slotId, bone, itemMode, modelOrItem, texture, animation, entityTarget, npcIdTarget,
-                    ox, oy, oz, rx, ry, rz, scale, null, null);
+                    ox, oy, oz, rx, ry, rz, scale, null, null, null, null, null, false, null, null);
         }
 
         @Override
@@ -3941,6 +3947,11 @@ public final class Effects {
             String animVal = animation == null ? "" : Expression.toText(animation.evaluate(ctx)).strip();
             String filterVal = boneFilter == null ? "" : Expression.toText(boneFilter.evaluate(ctx)).strip();
             String rigVal = rigMap == null ? "" : Expression.toText(rigMap.evaluate(ctx)).strip();
+            String animFileVal = animFile == null ? "" : Expression.toText(animFile.evaluate(ctx)).strip();
+            float fAnimSpd = animSpeed == null ? 1.0f : (float) Math.max(0.0, Math.min(10.0, number(animSpeed, ctx)));
+            String animModeVal = animMode == null ? "auto" : PropManager.normalizeAnimMode(Expression.toText(animMode.evaluate(ctx)));
+            String glowTexVal = glowTexture == null ? "" : Expression.toText(glowTexture.evaluate(ctx)).strip();
+            int tintArgb = tintColor == null ? 0xFFFFFFFF : PropManager.parseColorArgb(Expression.toText(tintColor.evaluate(ctx)));
             float fox = ox == null ? 0f : (float) number(ox, ctx);
             float foy = oy == null ? 0f : (float) number(oy, ctx);
             float foz = oz == null ? 0f : (float) number(oz, ctx);
@@ -3951,7 +3962,8 @@ public final class Effects {
 
             PropManager.PropSpec spec = new PropManager.PropSpec(
                     slot, bone == null ? "body" : bone, itemMode, mainVal, texVal, animVal,
-                    fox, foy, foz, frx, fry, frz, fsc, filterVal, rigVal);
+                    fox, foy, foz, frx, fry, frz, fsc, filterVal, rigVal,
+                    animFileVal, fAnimSpd, animModeVal, fullBright, glowTexVal, tintArgb);
             for (java.util.UUID u : uuids) {
                 PropManager.attach(ctx.server(), u, spec);
             }
@@ -3994,8 +4006,9 @@ public final class Effects {
             if (stop) {
                 var stopPkt = com.scriptcraft.network.CameraPathPacket.stopCutscene();
                 for (ServerPlayer p : viewers) {
-                    com.scriptcraft.world.RemoteCameraManager.deactivate(p);
+                    // Сначала возвращаем камеру и ClientChunkCache игрока на клиенте, затем шлём домашние чанки!
                     com.scriptcraft.network.ModNetwork.sendTo(p, stopPkt);
+                    com.scriptcraft.world.RemoteCameraManager.deactivate(p);
                 }
                 return;
             }
@@ -4087,13 +4100,17 @@ public final class Effects {
                     lx = l.x(); ly = l.y(); lz = l.z();
                 }
 
-                boolean remoteView = com.scriptcraft.world.RemoteCameraManager.activate(
-                        viewer, waypoints, durTicks, infinite, loadChunks, forceCctv, viewDistance, lockInput);
+                // Сначала переключаем камеру и ClientChunkCache на клиенте, и только затем запускаем стриминг чанков с сервера!
+                boolean remoteView = com.scriptcraft.world.RemoteCameraManager.willUseRemoteView(
+                        viewer, waypoints, loadChunks, forceCctv);
 
                 var pkt = new com.scriptcraft.network.CameraPathPacket(
                         false, waypoints, durTicks, hasLook, lx, ly, lz, entNetId,
                         lockInput, lockLook, hideHand, infinite, keyLockMode, remoteView, allowInteract);
                 com.scriptcraft.network.ModNetwork.sendTo(viewer, pkt);
+
+                com.scriptcraft.world.RemoteCameraManager.activate(
+                        viewer, waypoints, durTicks, infinite, loadChunks, forceCctv, viewDistance, lockInput);
             }
         }
 

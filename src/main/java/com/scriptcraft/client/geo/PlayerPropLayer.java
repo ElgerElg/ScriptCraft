@@ -57,16 +57,34 @@ public class PlayerPropLayer<T extends LivingEntity, M extends HumanoidModel<T>>
             float rx, float ry, float rz,
             float scale,
             String boneFilter,
-            String rigMap
+            String rigMap,
+            String animFile,
+            float animSpeed,
+            String animMode,
+            boolean fullBright,
+            String glowTexture,
+            int tintColor
     ) {
         public ClientProp(String slotId, String bone, boolean itemMode, String modelOrItem, String texture, String animation,
                           float ox, float oy, float oz, float rx, float ry, float rz, float scale) {
-            this(slotId, bone, itemMode, modelOrItem, texture, animation, ox, oy, oz, rx, ry, rz, scale, "", "");
+            this(slotId, bone, itemMode, modelOrItem, texture, animation, ox, oy, oz, rx, ry, rz, scale,
+                    "", "", "", 1.0f, "auto", false, "", 0xFFFFFFFF);
+        }
+
+        public ClientProp(String slotId, String bone, boolean itemMode, String modelOrItem, String texture, String animation,
+                          float ox, float oy, float oz, float rx, float ry, float rz, float scale,
+                          String boneFilter, String rigMap) {
+            this(slotId, bone, itemMode, modelOrItem, texture, animation, ox, oy, oz, rx, ry, rz, scale,
+                    boneFilter, rigMap, "", 1.0f, "auto", false, "", 0xFFFFFFFF);
         }
 
         public ClientProp {
             boneFilter = boneFilter == null ? "" : boneFilter.strip();
             rigMap = rigMap == null ? "" : rigMap.strip();
+            animFile = animFile == null ? "" : animFile.strip();
+            animSpeed = Float.isFinite(animSpeed) ? Math.max(0f, Math.min(10f, animSpeed)) : 1.0f;
+            animMode = PropManager.normalizeAnimMode(animMode);
+            glowTexture = glowTexture == null ? "" : glowTexture.strip();
         }
     }
 
@@ -132,13 +150,35 @@ public class PlayerPropLayer<T extends LivingEntity, M extends HumanoidModel<T>>
     }
 
     private static final Map<UUID, Map<String, ClientProp>> CLIENT_PROPS = new ConcurrentHashMap<>();
+    private static final Map<String, Long> ATTACH_START_MS = new ConcurrentHashMap<>();
 
     private static volatile List<ClientProp> studioPreviewProps = null;
     private static volatile String studioActiveSlotId = null;
     private static volatile StudioGizmoCapture studioCapture = null;
+    private static volatile long studioAnimStartMs = System.currentTimeMillis();
+    private static volatile boolean studioAnimPaused = false;
+    private static volatile float studioPausedElapsedSec = 0f;
 
     public PlayerPropLayer(RenderLayerParent<T, M> parent) {
         super(parent);
+    }
+
+    public static void restartStudioAnim() {
+        studioAnimStartMs = System.currentTimeMillis();
+        studioPausedElapsedSec = 0f;
+    }
+
+    public static void setStudioAnimPaused(boolean paused) {
+        if (paused && !studioAnimPaused) {
+            studioPausedElapsedSec = Math.max(0f, (System.currentTimeMillis() - studioAnimStartMs) / 1000.0f);
+        } else if (!paused && studioAnimPaused) {
+            studioAnimStartMs = System.currentTimeMillis() - (long) (studioPausedElapsedSec * 1000.0f);
+        }
+        studioAnimPaused = paused;
+    }
+
+    public static boolean isStudioAnimPaused() {
+        return studioAnimPaused;
     }
 
     public static void beginStudioPreview(List<ClientProp> props, @Nullable String activeSlotId,
@@ -157,21 +197,33 @@ public class PlayerPropLayer<T extends LivingEntity, M extends HumanoidModel<T>>
 
     public static void handlePacket(PropAttachPacket p) {
         switch (p.action()) {
-            case PropAttachPacket.CLEAR_ALL -> CLIENT_PROPS.clear();
-            case PropAttachPacket.CLEAR_ENTITY -> CLIENT_PROPS.remove(p.targetUuid());
+            case PropAttachPacket.CLEAR_ALL -> {
+                CLIENT_PROPS.clear();
+                ATTACH_START_MS.clear();
+            }
+            case PropAttachPacket.CLEAR_ENTITY -> {
+                CLIENT_PROPS.remove(p.targetUuid());
+                String pfx = p.targetUuid().toString() + "|";
+                ATTACH_START_MS.keySet().removeIf(k -> k.startsWith(pfx));
+            }
             case PropAttachPacket.DETACH -> {
                 Map<String, ClientProp> m = CLIENT_PROPS.get(p.targetUuid());
                 if (m != null) {
                     m.remove(p.slotId());
                     if (m.isEmpty()) CLIENT_PROPS.remove(p.targetUuid());
                 }
+                ATTACH_START_MS.remove(p.targetUuid().toString() + "|" + p.slotId());
             }
-            case PropAttachPacket.ATTACH -> CLIENT_PROPS
-                    .computeIfAbsent(p.targetUuid(), u -> new ConcurrentHashMap<>())
-                    .put(p.slotId(), new ClientProp(
-                            p.slotId(), p.bone(), p.itemMode(), p.modelOrItem(), p.texture(), p.animation(),
-                            p.ox(), p.oy(), p.oz(), p.rx(), p.ry(), p.rz(), p.scale(),
-                            p.boneFilter(), p.rigMap()));
+            case PropAttachPacket.ATTACH -> {
+                CLIENT_PROPS
+                        .computeIfAbsent(p.targetUuid(), u -> new ConcurrentHashMap<>())
+                        .put(p.slotId(), new ClientProp(
+                                p.slotId(), p.bone(), p.itemMode(), p.modelOrItem(), p.texture(), p.animation(),
+                                p.ox(), p.oy(), p.oz(), p.rx(), p.ry(), p.rz(), p.scale(),
+                                p.boneFilter(), p.rigMap(), p.animFile(), p.animSpeed(),
+                                p.animMode(), p.fullBright(), p.glowTexture(), p.tintColor()));
+                ATTACH_START_MS.put(p.targetUuid().toString() + "|" + p.slotId(), System.currentTimeMillis());
+            }
             default -> {
             }
         }
@@ -179,6 +231,7 @@ public class PlayerPropLayer<T extends LivingEntity, M extends HumanoidModel<T>>
 
     public static void clearAll() {
         CLIENT_PROPS.clear();
+        ATTACH_START_MS.clear();
     }
 
     /** Возвращает итоговое распределение каждой кости .geo.json по частям тела (используется и рендером, и Studio UI). */
@@ -265,22 +318,83 @@ public class PlayerPropLayer<T extends LivingEntity, M extends HumanoidModel<T>>
         }
 
         M humanoid = this.getParentModel();
-        float lifeSec = inStudio
-                ? ((System.currentTimeMillis() % 600_000L) / 1000.0f)
+        long nowMs = System.currentTimeMillis();
+        float defaultLifeSec = inStudio
+                ? (studioAnimPaused ? studioPausedElapsedSec : Math.max(0f, (nowMs - studioAnimStartMs) / 1000.0f))
                 : ((entity.tickCount + partialTick) / 20.0f);
         String activeSlot = inStudio ? studioActiveSlotId : null;
         StudioGizmoCapture capture = inStudio ? studioCapture : null;
 
         for (ClientProp prop : props) {
+            float rawElapsedSec = defaultLifeSec;
+            if (!inStudio) {
+                Long startMs = ATTACH_START_MS.get(entity.getUUID().toString() + "|" + prop.slotId());
+                if (startMs != null) {
+                    rawElapsedSec = Math.max(0f, (nowMs - startMs) / 1000.0f);
+                }
+            }
             boolean captureThis = capture != null && activeSlot != null && activeSlot.equalsIgnoreCase(prop.slotId());
             if (!prop.itemMode() && PropManager.BONE_ALL.equals(prop.bone())) {
-                renderRiggedProp(poseStack, buffer, packedLight, humanoid, prop, lifeSec, netHeadYaw, headPitch,
+                renderRiggedProp(poseStack, buffer, packedLight, humanoid, prop, rawElapsedSec, netHeadYaw, headPitch,
                         captureThis ? capture : null);
             } else {
-                renderSingleBoneProp(poseStack, buffer, packedLight, entity, humanoid, prop, lifeSec, netHeadYaw, headPitch,
+                renderSingleBoneProp(poseStack, buffer, packedLight, entity, humanoid, prop, rawElapsedSec, netHeadYaw, headPitch,
                         captureThis ? capture : null);
             }
         }
+    }
+
+    private record ResolvedAnim(@Nullable GeoModelData.AnimationClip clip, float animTimeSec) {
+    }
+
+    private static ResolvedAnim resolvePropAnimation(ClientProp prop, float rawElapsedSec) {
+        if (prop.animation().isBlank()) {
+            return new ResolvedAnim(null, rawElapsedSec);
+        }
+        String fileSpec = !prop.animFile().isBlank() ? prop.animFile() : prop.modelOrItem();
+        GeoModelData.AnimationFile af = GeoRenderer.resolveAnimations(fileSpec);
+        if (af == null && !prop.animFile().isBlank()) {
+            af = GeoRenderer.resolveAnimations(prop.modelOrItem());
+        }
+        if (af == null) {
+            return new ResolvedAnim(null, rawElapsedSec);
+        }
+        GeoModelData.AnimationClip clip = af.find(prop.animation());
+        if (clip == null) {
+            return new ResolvedAnim(null, rawElapsedSec);
+        }
+        float speed = Math.max(0f, Math.min(10f, prop.animSpeed()));
+        float animSec = rawElapsedSec * speed;
+        GeoModelData.LoopMode mode = switch (prop.animMode()) {
+            case "loop" -> GeoModelData.LoopMode.LOOP;
+            case "once" -> GeoModelData.LoopMode.ONCE;
+            case "hold" -> GeoModelData.LoopMode.HOLD_LAST;
+            default -> clip.loopMode();
+        };
+        if (mode != clip.loopMode()) {
+            clip = new GeoModelData.AnimationClip(clip.name(), mode, clip.lengthSec(),
+                    clip.boneAnims(), clip.particleEffects(), clip.soundEffects());
+        }
+        if (clip.isFinished(animSec)) {
+            return new ResolvedAnim(null, animSec);
+        }
+        return new ResolvedAnim(clip, animSec);
+    }
+
+    private static @Nullable ResourceLocation resolvePropGlow(ClientProp prop, String texSpec) {
+        if (!prop.glowTexture().isBlank()) {
+            return GeoRenderer.resolveTexture(prop.glowTexture(), prop.modelOrItem(), "entity");
+        }
+        return GeoRenderer.resolveGlowTexture(texSpec, prop.modelOrItem(), "entity");
+    }
+
+    private static float[] argbToRgba(int argb) {
+        float a = ((argb >>> 24) & 0xFF) / 255f;
+        if (a <= 0.001f) a = 1f;
+        float r = ((argb >>> 16) & 0xFF) / 255f;
+        float g = ((argb >>> 8) & 0xFF) / 255f;
+        float b = (argb & 0xFF) / 255f;
+        return new float[]{r, g, b, a};
     }
 
     private void renderSingleBoneProp(PoseStack poseStack, MultiBufferSource buffer, int packedLight, T entity,
@@ -309,34 +423,33 @@ public class PlayerPropLayer<T extends LivingEntity, M extends HumanoidModel<T>>
         if (prop.itemMode()) {
             ItemStack stack = ItemStacks.tryCreate(prop.modelOrItem(), 1);
             if (!stack.isEmpty()) {
+                int effLight = prop.fullBright() ? net.minecraft.client.renderer.LightTexture.FULL_BRIGHT : packedLight;
                 Minecraft.getInstance().getItemRenderer().renderStatic(
                         entity, stack, ItemDisplayContext.FIXED, false,
-                        poseStack, buffer, entity.level(), packedLight, OverlayTexture.NO_OVERLAY, entity.getId());
+                        poseStack, buffer, entity.level(), effLight, OverlayTexture.NO_OVERLAY, entity.getId());
             }
         } else {
             GeoModelData.GeoModel model = GeoRenderer.resolveModel(prop.modelOrItem());
             if (model != null) {
                 String texSpec = prop.texture().isBlank() ? prop.modelOrItem() : prop.texture();
                 ResourceLocation tex = GeoRenderer.resolveTexture(texSpec, prop.modelOrItem(), "entity");
-                ResourceLocation glowTex = GeoRenderer.resolveGlowTexture(texSpec, prop.modelOrItem(), "entity");
-                GeoModelData.AnimationClip clip = null;
-                if (!prop.animation().isBlank()) {
-                    GeoModelData.AnimationFile af = GeoRenderer.resolveAnimations(prop.modelOrItem());
-                    if (af != null) clip = af.find(prop.animation());
-                }
-                GeoModelData.MolangVars vars = new GeoModelData.MolangVars(lifeSec, lifeSec, 0f, headPitch, netHeadYaw);
+                ResourceLocation glowTex = resolvePropGlow(prop, texSpec);
+                ResolvedAnim ra = resolvePropAnimation(prop, lifeSec);
+                int effLight = prop.fullBright() ? net.minecraft.client.renderer.LightTexture.FULL_BRIGHT : packedLight;
+                float[] rgba = argbToRgba(prop.tintColor());
+                GeoModelData.MolangVars vars = new GeoModelData.MolangVars(ra.animTimeSec(), lifeSec, 0f, headPitch, netHeadYaw);
                 Set<String> filter = PropManager.parseBoneFilter(prop.boneFilter());
                 if (filter.isEmpty()) {
-                    GeoRenderer.renderModel(model, clip, lifeSec, vars, poseStack, buffer,
-                            tex, glowTex, packedLight, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f, null);
+                    GeoRenderer.renderModel(model, ra.clip(), ra.animTimeSec(), vars, poseStack, buffer,
+                            tex, glowTex, effLight, OverlayTexture.NO_OVERLAY, rgba[0], rgba[1], rgba[2], rgba[3], null);
                 } else {
                     List<GeoModelData.Bone> targets = new ArrayList<>();
                     for (GeoModelData.Bone root : model.rootBones) {
                         collectFilteredBonesDfs(root, filter, targets);
                     }
                     if (!targets.isEmpty()) {
-                        GeoRenderer.renderBoneSubset(model, targets, null, clip, lifeSec, vars, poseStack, buffer,
-                                tex, glowTex, packedLight, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f);
+                        GeoRenderer.renderBoneSubset(model, targets, null, ra.clip(), ra.animTimeSec(), vars, poseStack, buffer,
+                                tex, glowTex, effLight, OverlayTexture.NO_OVERLAY, rgba[0], rgba[1], rgba[2], rgba[3]);
                     }
                 }
             }
@@ -388,13 +501,11 @@ public class PlayerPropLayer<T extends LivingEntity, M extends HumanoidModel<T>>
 
         String texSpec = prop.texture().isBlank() ? prop.modelOrItem() : prop.texture();
         ResourceLocation tex = GeoRenderer.resolveTexture(texSpec, prop.modelOrItem(), "entity");
-        ResourceLocation glowTex = GeoRenderer.resolveGlowTexture(texSpec, prop.modelOrItem(), "entity");
-        GeoModelData.AnimationClip clip = null;
-        if (!prop.animation().isBlank()) {
-            GeoModelData.AnimationFile af = GeoRenderer.resolveAnimations(prop.modelOrItem());
-            if (af != null) clip = af.find(prop.animation());
-        }
-        GeoModelData.MolangVars vars = new GeoModelData.MolangVars(lifeSec, lifeSec, 0f, headPitch, netHeadYaw);
+        ResourceLocation glowTex = resolvePropGlow(prop, texSpec);
+        ResolvedAnim ra = resolvePropAnimation(prop, lifeSec);
+        int effLight = prop.fullBright() ? net.minecraft.client.renderer.LightTexture.FULL_BRIGHT : packedLight;
+        float[] rgba = argbToRgba(prop.tintColor());
+        GeoModelData.MolangVars vars = new GeoModelData.MolangVars(ra.animTimeSec(), lifeSec, 0f, headPitch, netHeadYaw);
         boolean rigCoords = isPlayerRigCoordinates(model);
 
         for (String limb : VISIBLE_LIMBS) {
@@ -419,8 +530,8 @@ public class PlayerPropLayer<T extends LivingEntity, M extends HumanoidModel<T>>
             }
             Set<String> stops = limbStopChildren.get(limb);
             GeoRenderer.renderBoneSubset(model, targets, (stops == null || stops.isEmpty()) ? null : stops,
-                    clip, lifeSec, vars, poseStack, buffer, tex, glowTex,
-                    packedLight, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f);
+                    ra.clip(), ra.animTimeSec(), vars, poseStack, buffer, tex, glowTex,
+                    effLight, OverlayTexture.NO_OVERLAY, rgba[0], rgba[1], rgba[2], rgba[3]);
             poseStack.popPose();
         }
     }
