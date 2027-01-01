@@ -1866,9 +1866,15 @@ public interface Expression {
      * - kind="geo_entity": строго GeckoLib-моб/сущность (current geo [entity] animation of <entity>)
      * - kind="geo_block": строго GeckoLib-блок (current geo [block] animation of <block>)
      * - kind="geo_item": строго GeckoLib-предмет (current geo item animation of <player> [offhand])
+     * - kind="geo_prop": строго GeckoLib-проп (current [geo] prop "<slot>" animation of <entity>)
      */
     record CurrentAnimation(String kind, @Nullable Target target, @Nullable EntityTarget entityTarget,
-                            @Nullable Expression locExpr, boolean offhand) implements Expression {
+                            @Nullable Expression locExpr, boolean offhand, @Nullable Expression slotExpr) implements Expression {
+        public CurrentAnimation(String kind, @Nullable Target target, @Nullable EntityTarget entityTarget,
+                                @Nullable Expression locExpr, boolean offhand) {
+            this(kind, target, entityTarget, locExpr, offhand, null);
+        }
+
         @Override
         public Object evaluate(ExecutionContext ctx) {
             return switch (kind) {
@@ -1887,6 +1893,11 @@ public interface Expression {
                 case "geo_item", "item" -> {
                     ServerPlayer p = target == null ? ctx.player() : target.first(ctx);
                     yield p == null ? "none" : AnimationStateTracker.currentGeoItemAnim(p, offhand);
+                }
+                case "geo_prop", "prop" -> {
+                    net.minecraft.world.entity.Entity e = entityTarget == null ? ctx.player() : entityTarget.first(ctx);
+                    String slot = slotExpr == null ? "default" : Expression.toText(slotExpr.evaluate(ctx)).strip();
+                    yield e == null ? "none" : AnimationStateTracker.currentGeoPropAnim(e.getUUID(), slot);
                 }
                 default -> "none";
             };

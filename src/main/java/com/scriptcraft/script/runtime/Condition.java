@@ -719,6 +719,30 @@ public interface Condition {
     }
 
     /**
+     * geo prop "<slot>" animation ["<name>"] of <entity> is [not] playing | has [not] started | has [not] finished | exists.
+     */
+    record GeoPropAnimCheck(EntityTarget target, Expression slotExpr, @Nullable Expression animName, AnimState state, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            List<net.minecraft.world.entity.Entity> list = target.select(ctx);
+            if (list.isEmpty()) return false;
+            String slot = Expression.toText(slotExpr.evaluate(ctx)).strip();
+            String want = animName == null ? null : Expression.toText(animName.evaluate(ctx)).strip();
+            if ("<none>".equals(want)) want = null;
+            for (net.minecraft.world.entity.Entity e : list) {
+                boolean matched = switch (state) {
+                    case PLAYING -> AnimationStateTracker.isGeoPropPlaying(e.getUUID(), slot, want);
+                    case STARTED -> AnimationStateTracker.hasGeoPropStarted(e.getUUID(), slot, want);
+                    case FINISHED -> AnimationStateTracker.hasGeoPropFinished(e.getUUID(), slot, want);
+                    case EXISTS -> want != null && AnimationStateTracker.geoPropHasAnimation(e.getUUID(), slot, want);
+                };
+                if (matched == negate) return false;
+            }
+            return true;
+        }
+    }
+
+    /**
      * Проверка существования и/или попадания вейпоинта игрока в радиус от центра (v1.4.1):
      * - {@code waypoint "shop" exists [for player]}
      * - {@code waypoint "shop" is [not] in radius 5 of player}

@@ -1163,9 +1163,11 @@ public final class ExprParser {
         {
             int cur = i;
             if (word(t, cur).equals("current")) cur++;
-            if (word(t, cur).equals("geo")) {
-                cur++;
+            boolean startsProp = word(t, cur).equals("prop");
+            if (word(t, cur).equals("geo") || startsProp) {
+                if (!startsProp) cur++;
                 String subHint = "";
+                Expression propSlotExpr = null;
                 String cw = word(t, cur);
                 if (cw.equals("entity") || cw.equals("mob")) {
                     subHint = "entity";
@@ -1173,9 +1175,26 @@ public final class ExprParser {
                 } else if (cw.equals("block") || cw.equals("item")) {
                     subHint = cw;
                     cur++;
+                } else if (cw.equals("prop")) {
+                    subHint = "prop";
+                    cur++;
+                    if (cur < t.size() && !word(t, cur).equals("animation") && !word(t, cur).equals("anim")) {
+                        Parsed sp = parseAtom(t, cur, strict);
+                        propSlotExpr = sp.expression();
+                        cur = sp.end();
+                    }
+                    if (propSlotExpr == null) {
+                        propSlotExpr = new Expression.Text("default");
+                    }
                 }
                 if ((word(t, cur).equals("animation") || word(t, cur).equals("anim")) && word(t, cur + 1).equals("of")) {
                     int subj = cur + 2;
+                    if ("prop".equals(subHint)) {
+                        TargetParser.ParsedEntity ent = TargetParser.parseEntity(t, subj);
+                        if (ent != null) {
+                            return new Parsed(new Expression.CurrentAnimation("geo_prop", null, ent.target(), null, false, propSlotExpr), ent.end());
+                        }
+                    }
                     if (subHint.isEmpty() || "block".equals(subHint)) {
                         Parsed blkSubj = tryParseBlockLocSubject(t, subj, strict);
                         if (blkSubj != null) {

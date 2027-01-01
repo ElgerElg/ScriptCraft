@@ -18,6 +18,18 @@ window.SC_DOCS.syntax = {
   version: "1.5.7",
   releases: {
     "1.5.7": {
+      "event-geo-anim": {
+        ru: "Добавлены тиковые события процесса анимаций (`on geo entity|mob|block|item|prop animation tick|playing`) с плейсхолдерами прогресса `%tick%`, `%elapsed%`, `%remaining%`, `%progress%`, `%percent%`, а также полный жизненный цикл (`start` / `tick` / `finish`), условия и выражения для 3D-пропов (`attach prop ... animation`).",
+        en: "Added per-tick animation progress events (`on geo entity|mob|block|item|prop animation tick|playing`) exposing `%tick%`, `%elapsed%`, `%remaining%`, `%progress%`, and `%percent%`, plus full `start` / `tick` / `finish` events, conditions, and expressions for attached 3D props (`attach prop ... animation`)."
+      },
+      "event-player-anim": {
+        ru: "Добавлено тиковое событие проигрывания анимации игрока `on player animation tick|playing|progress [of \"<id>\"]` с плейсхолдерами `%tick%`, `%elapsed%`, `%remaining%`, `%progress%`, `%percent%` (нулевая нагрузка при отсутствии подписчиков).",
+        en: "Added per-tick player animation progress event `on player animation tick|playing|progress [of \"<id>\"]` exposing `%tick%`, `%elapsed%`, `%remaining%`, `%progress%`, and `%percent%` (zero overhead when no scripts listen)."
+      },
+      "eff-camera-cutscene": {
+        ru: "Добавлены закреплённая 3rd-person / орбитальная камера от игрока (`play cutscene ... third_person|follow|orbit [distance D] [height H] [shoulder S] [yaw Y] [pitch P] [world_yaw|relative_yaw] [no_clip|collide]`), плавный скриптовый поворот камеры в любой момент (`rotate camera [of <target>] to|by yaw/pitch/look at ... [in <N>s]`, `set camera orbit ...`) и блокировка переключения перспективы F5 (`lock_f5` / `allow_f5` в катсценах и автономные команды `set|lock|unlock|reset perspective`).",
+        en: "Added pinned third-person / follow / orbit player cameras (`play cutscene ... third_person|follow|orbit [distance D] [height H] [shoulder S] [yaw Y] [pitch P] [world_yaw|relative_yaw] [no_clip|collide]`), smooth on-demand scripted camera rotation (`rotate camera [of <target>] to|by yaw/pitch/look at ... [in <N>s]`, `set camera orbit ...`), and F5 perspective locking (`lock_f5` / `allow_f5` in cutscenes plus standalone `set|lock|unlock|reset perspective`)."
+      },
       "screen-world-pip-camera": {
         ru: "Исправлена камера и оптика плоского зеркала на 3D-экранах (mirror): виртуальный отражённый глаз теперь размещается строго за плоскостью зеркала (C = E - 2·d·N) и проецируется через несимметричную пирамиду отсечения (Off-Axis Perspective Frustum) точно по 4 физическим углам зеркала (включая наклонные, двусторонние и вложенные зеркала) с автоматическим отсечением стены позади зеркала ближней плоскостью, 1:1 масштабом без искажений при любых пропорциях и поддержкой вида от третьего лица (F5). Проведена глубокая оптимизация FPS для 3D-экранов с зеркалами и CCTV-камерами: LevelRendererPiPMixin полностью обходит фоновую пересборку графа чанков (setupRender / RenderChunkStorage) и компиляцию чанков во время PiP на ванильном Forge, отбирая видимые секции локально из ViewArea в радиусе 56–80 блоков с сортировкой Early-Z; отключены лишние raycast (pick), объёмные облака и тяжёлые оверлеи внутри FBO, внедрены бюджет не более 1 захвата/кадр, адаптивная защита от просадок FPS, автоснижение частоты по дистанции и при неподвижном наблюдателе, а также батч-отрисовка CRT/NV-сканлайнов в 1 draw call.",
         en: "Fixed 3D World Screen planar mirror camera optics (mirror): the virtual reflected eye is now placed accurately behind the mirror plane (C = E - 2·d·N) using an exact Off-Axis Perspective Frustum fitted to the mirror's 4 physical corners (including tilted, double-sided, and sub-panel mirrors) with automatic near-plane clipping of backing walls, distortion-free 1:1 aspect ratio at any screen size, and proper F5 third-person camera support. Delivered a major FPS optimization for 3D screens with mirrors and CCTV cameras: LevelRendererPiPMixin bypasses background chunk visibility-graph rebuilds (setupRender / RenderChunkStorage) and chunk compilation during PiP on vanilla Forge by selecting compiled sections directly from ViewArea within a clamped 56–80 block radius sorted front-to-back for Early-Z; skipped redundant pick raycasts, clouds, and nested world overlays during FBO capture; enforced max 1 capture/frame with an adaptive frame-time cooldown, distance and stationary-viewer FPS throttling, and single-draw-call batched CRT/NV scanlines."
@@ -6082,23 +6094,44 @@ command /equip_pauldron:
   },
   {
     id: "eff-camera-cutscene", category: "effects",
-    name: { ru: "Катсцены, пролёт камеры и удалённые CCTV-камеры (play cutscene)", en: "Smooth Spline Cutscenes & Remote CCTV Cameras (play cutscene)" },
+    name: { ru: "Катсцены, 3rd-person камера от игрока, поворот, F5 и CCTV (play cutscene)", en: "Cutscenes, Third-Person Player Camera, Scripted Rotation, F5 Lock & CCTV" },
     syntax: [
-      "play cutscene for <player> at <loc | X Y Z> [yaw <Y>] [pitch <P>] [for <N>s | infinite] [cctv|load_chunks|no_load_chunks] [view_distance <2..8>] [looking at <target | npc \"id\" | X Y Z>] [lock_keys [strict]|lock_all_keys|free_keys] [lock|unlock] [lock_look|free_look] [allow_interact] [hide_hand|show_hand]",
-      "play cutscene for <player> points \"<X1 Y1 Z1; X2 Y2 Z2...>\" | <{loc}> [for <N> seconds|ticks | infinite] [cctv] [view_distance <2..8>] [looking at ...] [lock_keys|lock_all_keys|free_keys] [lock|unlock] [lock_look|free_look] [hide_hand|show_hand]",
-      "move camera of <player> from <loc1> to <loc2> in <N> seconds|ticks [cctv] [view_distance <2..8>] [looking at <target>] [lock_keys|lock_all_keys|free_keys] [lock|unlock] [lock_look|free_look] [hide_hand|show_hand]",
+      "play cutscene for <player> third_person|follow|orbit [<entity|npc \"id\">] [distance <D>] [height <H>] [shoulder <S>] [yaw <Y>] [pitch <P>] [world_yaw|relative_yaw] [no_clip|collide] [looking at <target|loc>] [for <N>s | infinite] [lock|unlock] [lock_look|free_look] [lock_f5|allow_f5] [lock_keys|free_keys] [allow_interact]",
+      "rotate camera [of|for <player>] to|by yaw <Y> [pitch <P>] [distance <D>] [height <H>] [shoulder <S>] [in <N> seconds|ticks]",
+      "rotate camera [of|for <player>] to look at <entity | npc \"id\" | loc | X Y Z> [in <N> seconds|ticks]",
+      "set camera orbit [of|for <player>] [yaw <Y>] [pitch <P>] [distance <D>] [height <H>] [shoulder <S>] [world_yaw|relative_yaw] [no_clip|collide] [in <N> seconds|ticks]",
+      "set|lock [camera] perspective [of|for <player>] [to first_person|third_person|third_person_back|third_person_front] [locked|unlocked]",
+      "unlock|reset [camera] perspective [of|for <player>]",
+      "play cutscene for <player> at <loc | X Y Z> [yaw <Y>] [pitch <P>] [for <N>s | infinite] [cctv|load_chunks|no_load_chunks] [view_distance <2..8>] [looking at <target | npc \"id\" | X Y Z>] [lock_f5|allow_f5] [lock_keys [strict]|lock_all_keys|free_keys] [lock|unlock] [lock_look|free_look] [allow_interact] [hide_hand|show_hand]",
+      "play cutscene for <player> points \"<X1 Y1 Z1; X2 Y2 Z2...>\" | <{loc}> [for <N> seconds|ticks | infinite] [cctv] [view_distance <2..8>] [looking at ...] [lock_f5|allow_f5] [lock_keys|lock_all_keys|free_keys] [lock|unlock] [lock_look|free_look] [hide_hand|show_hand]",
+      "move camera of <player> from <loc1> to <loc2> in <N> seconds|ticks [cctv] [view_distance <2..8>] [looking at <target>] [lock_f5|allow_f5] [lock_keys|lock_all_keys|free_keys] [lock|unlock] [lock_look|free_look] [hide_hand|show_hand]",
       "stop cutscene [of|for <player>]"
     ],
     desc: {
-      ru: "Кинематографичный пролёт камеры по гладкому сплайну **Catmull-Rom** (240+ FPS) и полноценные **удалённые CCTV-камеры** в любых, даже непрогруженных чанках (**обновлено в v1.5.5**):\n• **Удалённые CCTV-камеры с прогрузкой чанков, мобов и 3D-звуков (v1.5.5):** если камера находится дальше 20 блоков от игрока (или явно указан флаг `cctv` / `load_chunks`), сервер автоматически вешает тикет прогрузки чанков вокруг камеры (радиус `view_distance <2..8>`, по умолчанию `5`), удерживает чанк реального тела игрока и переводит стриминг чанков, обновлений блоков, трекинга всех мобов/игроков/NPC и всех 3D-звуков (двери, шаги, мобы, кастомные `.ogg`) прямо на точку камеры! Отключить прогрузку чанков можно флагом `no_load_chunks`. По `stop cutscene` (или выходу игрока) чанки мгновенно возвращаются к телу игрока.\n• **Статичная камера `at <лок|X Y Z>` и переменные-локации:** `play cutscene for player at {cam1} cctv` автоматически сохраняет направление взгляда (`yaw`/`pitch`) из `{cam1}` и работает бессрочно (`infinite`) до `stop cutscene`, если не указан `for <время>`. В `points` также можно передавать переменную-локацию напрямую (`points {cam1}`).\n• **Опциональная блокировка клавиатуры (v1.5.5):**\n  – `free_keys` (`unlock_keys` / `allow_keys`, по умолчанию) — клавиатура работает как обычно (WASD-ходьба по-прежнему управляется отдельным `lock`/`unlock`).\n  – `lock_keys` (`lock_keyboard`) — блокирует все ванильные игровые клавиши (E/Q/F/1-9/T/TAB/F5 и др.), но **оставляет `on key` скрипта рабочим** — идеально для переключения CCTV-камер по горячим клавишам!\n  – `lock_all_keys` (`lock_keys strict` / `block_keys`) — блокирует и ванильные клавиши, и `on key` скрипта (кроме ESC, чтобы исключить софтлок).\n• **Движение, обзор, клики и рука:** по умолчанию `lock` (тело не двигается), `lock_look` (поворот зафиксирован), `hide_hand` (рука скрыта) и ЛКМ/ПКМ заблокированы (во избежание взаимодействия из удалённой камеры). Опционально: `unlock` (`free_move`), `free_look` (позволяет плавно поворачивать CCTV-камеру мышкой!), `show_hand`, `allow_interact`, `free`.",
-      en: "Cinematic per-frame **Catmull-Rom spline** camera flight (240+ FPS) and full **remote CCTV security cameras** in distant or unloaded chunks (**upgraded in v1.5.5**):\n• **Remote CCTV Chunk, Entity & 3D Audio Streaming (v1.5.5):** whenever the camera is more than 20 blocks from the player (or `cctv` / `load_chunks` is set), the server automatically keeps chunks loaded around the camera (`view_distance <2..8>`, default `5`), anchors the player's real body chunk, and streams live chunks, block updates, all mobs/players/NPCs, and 3D positional audio (doors, footsteps, mobs, and custom `.ogg` sounds) directly from the camera's perspective! Use `no_load_chunks` to opt out. `stop cutscene` (or logout) immediately restores chunks back to the player.\n• **Static `at <loc|X Y Z>` Cameras & Location Variables:** `play cutscene for player at {cam1} cctv` preserves the saved `yaw`/`pitch` of `{cam1}` and stays active indefinitely (`infinite`) until `stop cutscene` unless `for <duration>` is specified. `points {cam1}` also accepts saved location variables directly.\n• **Optional Keyboard Lock/Unlock Controls (v1.5.5):**\n  – `free_keys` (`unlock_keys` / `allow_keys`, default) — keyboard remains enabled (WASD walking is still governed by `lock`/`unlock`).\n  – `lock_keys` (`lock_keyboard`) — blocks all vanilla gameplay keys (E/Q/F/1-9/T/TAB/F5, etc.) while **keeping script `on key` triggers active** — ideal for cycling CCTV feeds with hotkeys!\n  – `lock_all_keys` (`lock_keys strict` / `block_keys`) — blocks both vanilla keys and script `on key` triggers (ESC always remains available).\n• **Movement, Look, Interaction & Hand Controls:** defaults to `lock`, `lock_look`, `hide_hand`, and blocked LMB/RMB interaction (preventing invalid-entity kicks from remote cameras). Optional flags: `unlock` (`free_move`), `free_look` (smooth mouse pan/tilt on CCTV cameras), `show_hand`, `allow_interact`, `free`."
+      ru: "Кинематографичный пролёт камеры по гладкому сплайну **Catmull-Rom** (240+ FPS), **закреплённая 3rd-person / орбитальная камера от игрока** со скриптовым поворотом и блокировкой F5 (**v1.5.7**), а также **удалённые CCTV-камеры** в дальних чанках (**v1.5.5**):\n• **Закреплённая камера от 3-го лица / орбиты вокруг игрока (v1.5.7):**\n  – `third_person` / `follow [<entity|npc \"id\">]` — привязывает камеру к игроку (или сущности/NPC) и двигается за ним в 240+ FPS с защитой от проваливания в стены (`collide` по умолчанию, отключается через `no_clip`). `yaw` по умолчанию относителен взгляда игрока (`relative_yaw`: `0` = вид со спины, `180` = вид спереди в лицо, `90` = сбоку); `distance` (по умолчанию `3.5`), `height` (`1.65`), `shoulder` (`+` правое плечо, `-` левое).\n  – `orbit [<entity|npc \"id\">]` (или флаг `world_yaw` / `fixed_yaw`) — фиксирует мировой угол камеры (не зависит от поворота тела игрока, пока скрипт сам не повернёт камеру).\n  – Работает бессрочно (`infinite`) до `stop cutscene`, если не указан `for <время>`. С `unlock free_look` игрок может свободно ходить и вертеть камерой, не имея возможности переключить F5; с `lock lock_look` (по умолчанию) угол жёстко контролируется скриптом.\n• **Плавный скриптовый поворот камеры в любой момент (v1.5.7):**\n  – `rotate camera of player to yaw 180 pitch 10 [distance 4.5] [in 1.2 seconds]` — плавно (smoothstep 240+ FPS) поворачивает активную камеру (или взгляд игрока, если катсцена не активна) к нужным углам без перезапуска и рывков.\n  – `rotate camera of player by yaw 90 pitch 0 in 1 second` — плавно докручивает камеру на относительный угол (например `by yaw 360 in 3 seconds` делает полный облёт вокруг игрока).\n  – `rotate camera of player to look at npc \"boss\" in 1 second` — наводит камеру на цель.\n  – `set camera orbit of player ...` — меняет `yaw`, `pitch`, `distance`, `height`, `shoulder`, `world_yaw`/`relative_yaw`, `no_clip`/`collide` на лету (сохраняя активный `looking at`).\n• **Блокировка F5 и управление перспективой (v1.5.7):**\n  – В катсценах переключение **F5** заблокировано по умолчанию (`lock_f5` / `lock_perspective`, отключить — `allow_f5` / `free_f5`), а исходная перспектива игрока восстанавливается после `stop cutscene`.\n  – Вне катсцен доступны автономные команды: `lock perspective of player [to first_person|third_person|third_person_front]`, `set perspective of player to third_person locked`, `unlock perspective of player` и `reset perspective of player` (полностью блокируют F5 без блокировки остальных клавиш).\n• **Удалённые CCTV-камеры с прогрузкой чанков, мобов и 3D-звуков (v1.5.5):** если камера дальше 20 блоков (или указан `cctv` / `load_chunks`), сервер стримит чанки (`view_distance <2..8>`, по умолчанию `5`), сущности и 3D-звуки с точки камеры; по `stop cutscene` чанки мгновенно возвращаются.\n• **Клавиатура, движение, клики и рука:** `free_keys` (по умолчанию), `lock_keys` (блокирует ванильные клавиши, оставляя `on key` скрипта), `lock_all_keys` (блокирует всё, кроме ESC); `lock`/`unlock`, `lock_look`/`free_look`, `hide_hand`/`show_hand`, `allow_interact`, `free`.",
+      en: "Cinematic per-frame **Catmull-Rom spline** camera flight (240+ FPS), **pinned third-person / orbit player cameras** with on-demand scripted rotation and F5 lock (**v1.5.7**), and full **remote CCTV security cameras** in distant chunks (**v1.5.5**):\n• **Pinned Third-Person & Orbit Player Camera (v1.5.7):**\n  – `third_person` / `follow [<entity|npc \"id\">]` — attaches the camera to the player (or any entity/NPC) at 240+ FPS with automatic wall-clip prevention (`collide` by default, disable with `no_clip`). `yaw` defaults to player-relative (`relative_yaw`: `0` = behind back, `180` = facing front, `90` = side profile); configure `distance` (default `3.5`), `height` (`1.65`), and `shoulder` (`+` right, `-` left).\n  – `orbit [<entity|npc \"id\">]` (or `world_yaw` / `fixed_yaw`) — locks the camera to an exact world azimuth regardless of player facing until rotated by script.\n  – Stays active (`infinite`) until `stop cutscene` unless `for <duration>` is set. Combine with `unlock free_look` for F5-locked third-person gameplay, or keep default `lock lock_look` for full scripted camera control.\n• **Smooth On-Demand Scripted Camera Rotation (v1.5.7):**\n  – `rotate camera of player to yaw 180 pitch 10 [distance 4.5] [in 1.2 seconds]` — smoothly (240+ FPS smoothstep) rotates the active camera (or the player's own view outside a cutscene) without restarting or snapping.\n  – `rotate camera of player by yaw 90 pitch 0 in 1 second` — adds a relative angle delta (e.g. `by yaw 360 in 3 seconds` performs a full 360 orbit around the player).\n  – `rotate camera of player to look at npc \"boss\" in 1 second` — aims the camera at a live entity, NPC, or location.\n  – `set camera orbit of player ...` — smoothly adjusts `yaw`, `pitch`, `distance`, `height`, `shoulder`, `world_yaw`/`relative_yaw`, or `no_clip`/`collide` on the fly while preserving an active `looking at` target.\n• **F5 Perspective Locking (v1.5.7):**\n  – During cutscenes, **F5** perspective toggling is blocked by default (`lock_f5` / `lock_perspective`; opt out with `allow_f5` / `free_f5`) and the player's original perspective is restored on `stop cutscene`.\n  – Outside cutscenes, use standalone commands: `lock perspective of player [to first_person|third_person|third_person_front]`, `set perspective of player to third_person locked`, `unlock perspective of player`, and `reset perspective of player` (blocks F5 without locking other keys).\n• **Remote CCTV Chunk, Entity & 3D Audio Streaming (v1.5.5):** cameras >20 blocks away (or marked `cctv` / `load_chunks`) stream live chunks (`view_distance <2..8>`, default `5`), entities, and 3D audio from the camera and restore chunks on `stop cutscene`.\n• **Keyboard, Movement, Interaction & Hand Controls:** `free_keys` (default), `lock_keys` (blocks vanilla keys while keeping script `on key`), `lock_all_keys` (blocks all keys except ESC); `lock`/`unlock`, `lock_look`/`free_look`, `hide_hand`/`show_hand`, `allow_interact`, `free`."
     },
     example: {
-      ru: `# 1. Удалённая CCTV-камера в дальних чанках (видны мобы/игроки, слышны звуки, поворот мышкой, выход по X)
-command /setcam <text>:
-	set {cctv::%arg-1%} to eye location of player
-	reply "&aКамера &e%arg-1% &aсохранена!"
+      ru: `# 1. Закрепить 3rd-person камеру на игроке (F5 заблокирован!) и плавно развернуть скриптом
+command /cam3p:
+	play cutscene for player third_person distance 3.8 height 1.7 shoulder 0.5 yaw 0 pitch 12 unlock lock_look lock_f5
+	wait 2 seconds
+	# Плавно облетаем камеру спереди (в лицо игроку) за 1.2 секунды:
+	rotate camera of player to yaw 180 pitch 6 distance 2.8 in 1.2 seconds
+	wait 2 seconds
+	# Возвращаем за спину и плавно выходим:
+	rotate camera of player to yaw 0 pitch 12 distance 3.8 in 1 second
+	wait 1.2 seconds
+	stop cutscene of player
 
+# 2. Автономная блокировка ванильного F5 без катсцены
+command /force_fp:
+	lock perspective of player to first_person
+
+command /free_f5:
+	unlock perspective of player
+
+# 3. Удалённая CCTV-камера в дальних чанках (выход по X)
 command /cctv <text>:
 	if {cctv::%arg-1%} is not set:
 		reply "&cКамера не найдена!"
@@ -6109,17 +6142,27 @@ command /cctv <text>:
 on key X:
 	if {-in_cctv::%player%} is true:
 		delete {-in_cctv::%player%}
-		stop cutscene of player
+		stop cutscene of player`,
+      en: `# 1. Pin a third-person camera to the player (F5 locked!) and rotate it smoothly via script
+command /cam3p:
+	play cutscene for player third_person distance 3.8 height 1.7 shoulder 0.5 yaw 0 pitch 12 unlock lock_look lock_f5
+	wait 2 seconds
+	# Smoothly swing the camera around to face the player over 1.2 seconds:
+	rotate camera of player to yaw 180 pitch 6 distance 2.8 in 1.2 seconds
+	wait 2 seconds
+	# Swing back behind the player and exit:
+	rotate camera of player to yaw 0 pitch 12 distance 3.8 in 1 second
+	wait 1.2 seconds
+	stop cutscene of player
 
-# 2. Кинематографический пролёт камеры с полной блокировкой клавиатуры
-command /intro:
-	fade screen of player to #000000 in 5 stay 4 out 10 ticks
-	play cutscene for player points "~0 ~2.2 ~5.5; ~5.2 ~3.6 ~1.5; ~1.5 ~4.0 ~-5.2; ~-5.0 ~2.8 ~-1.0" for 6 seconds looking at player lock_all_keys`,
-      en: `# 1. Remote CCTV camera in distant chunks (live chunks, mobs, players & 3D sound, mouse pan/tilt, press X to exit)
-command /setcam <text>:
-	set {cctv::%arg-1%} to eye location of player
-	reply "&aCamera &e%arg-1% &asaved!"
+# 2. Standalone vanilla F5 perspective lock without a cutscene
+command /force_fp:
+	lock perspective of player to first_person
 
+command /free_f5:
+	unlock perspective of player
+
+# 3. Remote CCTV camera in distant chunks (press X to exit)
 command /cctv <text>:
 	if {cctv::%arg-1%} is not set:
 		reply "&cCamera not found!"
@@ -6130,12 +6173,7 @@ command /cctv <text>:
 on key X:
 	if {-in_cctv::%player%} is true:
 		delete {-in_cctv::%player%}
-		stop cutscene of player
-
-# 2. Cinematic spline flyover with full keyboard lock
-command /intro:
-	fade screen of player to #000000 in 5 stay 4 out 10 ticks
-	play cutscene for player points "~0 ~2.2 ~5.5; ~5.2 ~3.6 ~1.5; ~1.5 ~4.0 ~-5.2; ~-5.0 ~2.8 ~-1.0" for 6 seconds looking at player lock_all_keys`
+		stop cutscene of player`
     },
     since: "0.9.10", related: ["eff-camera", "eff-npc", "eff-geo-entity", "event-key"]
   },
@@ -8321,7 +8359,7 @@ command /emote <text>:
   },
   {
     id: "cond-geo-animation", category: "conditions",
-    name: { ru: "Условия анимаций GeckoLib (мобы, блоки, предметы)", en: "GeckoLib Animation Conditions (Entities, Blocks, Items)" },
+    name: { ru: "Условия анимаций GeckoLib (мобы, блоки, предметы, пропы)", en: "GeckoLib Animation Conditions (Entities, Blocks, Items, Props)" },
     syntax: [
       "if <entity> is [not] playing geo animation [\"<name>\"]:   |   <entity> has [not] geo animation \"<name>\"",
       "if geo [entity|mob] animation [\"<name>\"] of <entity> is playing | has started | has finished | exists:",
@@ -8330,14 +8368,16 @@ command /emote <text>:
       "if geo block animation [\"<name>\"] of <block> is playing | has started | has finished | exists:",
       "if <player>'s tool|offhand is [not] playing geo animation [\"<name>\"]:   |   has [not] geo animation \"<name>\"",
       "if geo item animation [\"<name>\"] of <player> [in offhand] is playing | has started | has finished | exists:",
-      "current geo [entity|mob] animation of <entity>   |   current geo block animation of <block>   |   current geo item animation of <player> [offhand]"
+      "if [geo] prop \"<slot>\" animation [\"<name>\"] of <entity> is playing | has started | has finished | exists:",
+      "if [geo] prop \"<slot>\" of <entity> is [not] playing [geo] animation [\"<name>\"]:",
+      "current geo [entity|mob] animation of <entity>   |   current geo block animation of <block>   |   current geo item animation of <player> [offhand]   |   current [geo] prop \"<slot>\" animation of <entity>"
     ],
     desc: {
-      ru: "Отдельный синтаксис условий и выражений строго для **GeckoLib** (3D-сущности/мобы, 3D-блоки и 3D-предметы, всегда с явным ключевым словом `geo`, без пересечения с PlayerAnimatorAPI) (**v1.3.5**):\n• **Сущности и мобы:** `targeted entity is playing geo animation \"attack\"`, `targeted entity has geo animation \"roar\"`, `geo mob animation \"roar\" of last spawned entity has finished`, `current geo entity animation of targeted entity`.\n• **3D-блоки:** `targeted block is playing geo animation \"open\"`, `loop-block has geo animation \"open\"`, `geo block animation \"open\" of event-block has finished`, `current geo block animation of targeted block`.\n• **3D-предметы:** `player's tool is playing geo animation \"reload\"`, `player's offhand has geo animation \"fire\"`, `geo item animation \"reload\" of player has finished`, `current geo item animation of player [offhand]`.\n• Поддерживаются отрицания (`isn't playing`, `doesn't have`, `has not started`, `has not finished`, `does not exist`).",
-      en: "Dedicated condition and expression syntax strictly for **GeckoLib** (3D entities/mobs, 3D blocks, and 3D items — always using the explicit `geo` keyword, never mixed with PlayerAnimatorAPI) (**v1.3.5**):\n• **Entities & mobs:** `targeted entity is playing geo animation \"attack\"`, `targeted entity has geo animation \"roar\"`, `geo mob animation \"roar\" of last spawned entity has finished`, `current geo entity animation of targeted entity`.\n• **3D blocks:** `targeted block is playing geo animation \"open\"`, `loop-block has geo animation \"open\"`, `geo block animation \"open\" of event-block has finished`, `current geo block animation of targeted block`.\n• **3D items:** `player's tool is playing geo animation \"reload\"`, `player's offhand has geo animation \"fire\"`, `geo item animation \"reload\" of player has finished`, `current geo item animation of player [offhand]`.\n• Full negation support (`isn't playing`, `doesn't have`, `has not started`, `has not finished`, `does not exist`)."
+      ru: "Отдельный синтаксис условий и выражений строго для **GeckoLib** (3D-сущности/мобы, 3D-блоки, 3D-предметы и 3D-пропы `attach prop`, без пересечения с PlayerAnimatorAPI) (**v1.3.5**, расширено для пропов в **v1.5.7**):\n• **Сущности и мобы:** `targeted entity is playing geo animation \"attack\"`, `targeted entity has geo animation \"roar\"`, `geo mob animation \"roar\" of last spawned entity has finished`, `current geo entity animation of targeted entity`.\n• **3D-блоки:** `targeted block is playing geo animation \"open\"`, `loop-block has geo animation \"open\"`, `geo block animation \"open\" of event-block has finished`, `current geo block animation of targeted block`.\n• **3D-предметы:** `player's tool is playing geo animation \"reload\"`, `player's offhand has geo animation \"fire\"`, `geo item animation \"reload\" of player has finished`, `current geo item animation of player [offhand]`.\n• **3D-пропы (`attach prop`):** `geo prop \"cap\" animation \"spin\" of player is playing`, `prop \"cap\" of player is playing geo animation \"spin\"`, `geo prop \"cap\" animation of player has finished`, `current geo prop \"cap\" animation of player`.\n• Поддерживаются отрицания (`isn't playing`, `doesn't have`, `has not started`, `has not finished`, `does not exist`).",
+      en: "Dedicated condition and expression syntax strictly for **GeckoLib** (3D entities/mobs, 3D blocks, 3D items, and attached 3D props `attach prop` — kept separate from PlayerAnimatorAPI) (**v1.3.5**, expanded with props in **v1.5.7**):\n• **Entities & mobs:** `targeted entity is playing geo animation \"attack\"`, `targeted entity has geo animation \"roar\"`, `geo mob animation \"roar\" of last spawned entity has finished`, `current geo entity animation of targeted entity`.\n• **3D blocks:** `targeted block is playing geo animation \"open\"`, `loop-block has geo animation \"open\"`, `geo block animation \"open\" of event-block has finished`, `current geo block animation of targeted block`.\n• **3D items:** `player's tool is playing geo animation \"reload\"`, `player's offhand has geo animation \"fire\"`, `geo item animation \"reload\" of player has finished`, `current geo item animation of player [offhand]`.\n• **3D props (`attach prop`):** `geo prop \"cap\" animation \"spin\" of player is playing`, `prop \"cap\" of player is playing geo animation \"spin\"`, `geo prop \"cap\" animation of player has finished`, `current geo prop \"cap\" animation of player`.\n• Full negation support (`isn't playing`, `doesn't have`, `has not started`, `has not finished`, `does not exist`)."
     },
     example: {
-      ru: `# Проверки GeckoLib-анимаций для мобов, блоков и предметов в руке
+      ru: `# Проверки GeckoLib-анимаций для мобов, блоков, предметов и пропов
 command /checkgeo:
 	trigger:
 		if targeted entity has geo animation "roar" and targeted entity isn't playing geo animation "roar":
@@ -8345,8 +8385,10 @@ command /checkgeo:
 		if targeted block has geo animation "open" and geo block animation "open" of targeted block has finished:
 			send "&aДверь полностью открыта! (%current geo block animation of targeted block%)" to player
 		if player's tool is playing geo animation "reload":
-			send "&7Идёт перезарядка: %current geo item animation of player%" to player`,
-      en: `# GeckoLib animation checks for mobs, blocks & held items
+			send "&7Идёт перезарядка: %current geo item animation of player%" to player
+		if geo prop "cap" animation "spin" of player is playing:
+			send "&bКепка крутится: %current geo prop \"cap\" animation of player%" to player`,
+      en: `# GeckoLib animation checks for mobs, blocks, held items & attached props
 command /checkgeo:
 	trigger:
 		if targeted entity has geo animation "roar" and targeted entity isn't playing geo animation "roar":
@@ -8354,9 +8396,11 @@ command /checkgeo:
 		if targeted block has geo animation "open" and geo block animation "open" of targeted block has finished:
 			send "&aDoor is fully open! (%current geo block animation of targeted block%)" to player
 		if player's tool is playing geo animation "reload":
-			send "&7Reloading: %current geo item animation of player%" to player`
+			send "&7Reloading: %current geo item animation of player%" to player
+		if geo prop "cap" animation "spin" of player is playing:
+			send "&bCap spinning: %current geo prop \"cap\" animation of player%" to player`
     },
-    since: "1.3.5", related: ["event-geo-anim","eff-geo-entity","eff-geo-item-block","cond-player-animation"]
+    since: "1.3.5", related: ["event-geo-anim","eff-geo-entity","eff-geo-item-block","eff-prop-attach","cond-player-animation"]
   },
   {
     id: "expr-timespan", category: "expressions",
@@ -8548,32 +8592,39 @@ every 1 second:
   {
     id: "event-player-anim", category: "events",
     name: {
-      ru: "Старт и окончание анимации игрока (PlayerAnimatorAPI)",
-      en: "Player Animation Start & Finish (PlayerAnimatorAPI)"
+      ru: "Старт, тик и окончание анимации игрока (PlayerAnimatorAPI)",
+      en: "Player Animation Start, Tick & Finish (PlayerAnimatorAPI)"
     },
     syntax: [
       "on player animation start [of \"<id>\" [, \"<id2>\"]]:",
+      "on player animation tick|playing|progress [of \"<id>\" [, \"<id2>\"]]:",
       "on player animation finish|end [of \"<id>\" [, \"<id2>\"]]:",
-      "%animation%  %duration%  %speed%  %loop%  %next_animation%  %player%"
+      "%animation%  %tick%  %elapsed%  %remaining%  %progress%  %percent%  %duration%  %speed%  %loop%  %next_animation%  %player%"
     ],
     desc: {
-      ru: "Серверные события начала и точного окончания анимаций **PlayerAnimatorAPI** (**v1.3.5**):\n• **Фильтрация:** можно слушать все анимации (`on player animation start:`) или конкретные (`on player animation finish of \"gecko:wave\":` либо список `of \"gecko:wave\", \"gecko:salute\"`; короткое имя `\"wave\"` также совпадёт с `\"gecko:wave\"`).\n• **Точное серверное отслеживание:** каждый серверный тик проверяет реальную длительность из JSON (с учётом `speed`, режимов `ONCE` / `HOLD_LAST` / `LOOP`), а при наличии перехода `nextAnimation` автоматически вызывает `finish` для старой и `start` для следующей анимации.\n• **Плейсхолдеры:** `%animation%` (ID анимации), `%duration%` (длительность в секундах), `%speed%` (скорость), `%loop%` (`true`/`false`), `%next_animation%` (ID следующей анимации в цепочке), `player` / `%player%`.\n• Встроена защита от бесконечной рекурсии (до 8 вложенных запусков за один тик).\nПрямой запуск через сервер можно отменить в `start` до отправки клиенту. `finish` и автоматическая цепочка nextAnimation только уведомляют.",
-      en: "Server-side start and accurate finish events for **PlayerAnimatorAPI** animations (**v1.3.5**):\n• **Filtering:** listen globally (`on player animation start:`) or filter by one or more animation IDs (`on player animation finish of \"gecko:wave\":` or `of \"gecko:wave\", \"gecko:salute\"`; short names like `\"wave\"` also match `\"gecko:wave\"`).\n• **Tick-accurate completion:** tracked every server tick using real JSON duration (accounting for `speed` and `ONCE` / `HOLD_LAST` / `LOOP` modes), and automatically fires `finish` for the previous clip + `start` for the chained `nextAnimation`.\n• **Placeholders:** `%animation%` (animation ID), `%duration%` (seconds), `%speed%` (playback speed), `%loop%` (`true`/`false`), `%next_animation%` (chained transition ID), `player` / `%player%`.\n• Includes built-in recursion guard (up to 8 nested triggers per tick).\nCancel a direct server start in `start` before it reaches the client. `finish` and automatic nextAnimation chaining are notifications."
+      ru: "Серверные события начала, каждого тика воспроизведения и точного окончания анимаций **PlayerAnimatorAPI** (**v1.3.5**, тик-событие в **v1.5.7**):\n• **Фильтрация:** можно слушать все анимации (`on player animation start:` / `tick:` / `finish:`) или конкретные (`of \"gecko:wave\"` либо список `of \"gecko:wave\", \"gecko:salute\"`; короткое имя `\"wave\"` совпадает с `\"gecko:wave\"`).\n• **Тиковое событие (`tick` / `playing` / `progress`):** срабатывает каждый серверный тик (20 Гц), пока анимация активно играет (включая зацикленные `LOOP`), передавая `%tick%`, `%elapsed%` / `%elapsed_ms%`, `%remaining%` / `%remaining_ms%`, `%progress%` (`0.0..1.0`) и `%percent%` (`0..100`). Если ни один скрипт не подписан на `tick`, нагрузка равна нулю.\n• **Точное серверное отслеживание:** каждый тик проверяет реальную длительность из JSON (с учётом `speed`, режимов `ONCE` / `HOLD_LAST` / `LOOP`), а при наличии перехода `nextAnimation` автоматически вызывает `finish` для старой и `start` для следующей анимации.\n• **Плейсхолдеры:** `%animation%`, `%tick%`, `%elapsed%`, `%remaining%`, `%progress%`, `%percent%`, `%duration%`, `%duration_ms%`, `%speed%`, `%loop%`, `%next_animation%`, `player` / `%player%`.\n• Встроена защита от бесконечной рекурсии (до 8 вложенных запусков за один тик). Прямой запуск через сервер можно отменить в `start` до отправки клиенту; `tick`, `finish` и автоматическая цепочка `nextAnimation` только уведомляют.",
+      en: "Server-side start, per-tick progress, and accurate finish events for **PlayerAnimatorAPI** animations (**v1.3.5**, tick event added in **v1.5.7**):\n• **Filtering:** listen globally (`on player animation start:` / `tick:` / `finish:`) or filter by one or more animation IDs (`of \"gecko:wave\"` or `of \"gecko:wave\", \"gecko:salute\"`; short names like `\"wave\"` also match `\"gecko:wave\"`).\n• **Per-tick playback event (`tick` / `playing` / `progress`):** fires every server tick (20 Hz) while the animation is actively playing (including `LOOP` clips), exposing `%tick%`, `%elapsed%` / `%elapsed_ms%`, `%remaining%` / `%remaining_ms%`, `%progress%` (`0.0..1.0`), and `%percent%` (`0..100`). Zero overhead when no scripts subscribe.\n• **Tick-accurate completion:** tracked every server tick using real JSON duration (accounting for `speed` and `ONCE` / `HOLD_LAST` / `LOOP` modes), automatically firing `finish` for the previous clip + `start` for the chained `nextAnimation`.\n• **Placeholders:** `%animation%`, `%tick%`, `%elapsed%`, `%remaining%`, `%progress%`, `%percent%`, `%duration%`, `%duration_ms%`, `%speed%`, `%loop%`, `%next_animation%`, `player` / `%player%`.\n• Built-in recursion guard (up to 8 nested triggers per tick). Cancel a direct server start in `start` before it reaches the client; `tick`, `finish`, and automatic `nextAnimation` chaining are notifications."
     },
     example: {
-      ru: `# Реакция на старт и окончание анимаций игрока
+      ru: `# Реакция на старт, ход воспроизведения и окончание анимации игрока
 on player animation start of "gecko:salute":
 	play sound "minecraft:entity.experience_orb.pickup" to player
 	send "&7[Анимация] Начата %animation% (%duration% сек.)" to player
+
+on player animation tick of "gecko:salute":
+	send action bar "&b%animation%: &f%percent%% &7(тик %tick%)" to player
 
 on player animation finish of "gecko:salute", "gecko:wave":
 	send "&aАнимация %animation% завершена!" to player
 	if "%next_animation%" is not "":
 		send "&7Автопереход к: %next_animation%" to player`,
-      en: `# React to PlayerAnimatorAPI start & finish events
+      en: `# React to PlayerAnimatorAPI start, per-tick progress & finish events
 on player animation start of "gecko:salute":
 	play sound "minecraft:entity.experience_orb.pickup" to player
 	send "&7[Anim] Started %animation% (%duration%s)" to player
+
+on player animation tick of "gecko:salute":
+	send action bar "&b%animation%: &f%percent%% &7(tick %tick%)" to player
 
 on player animation finish of "gecko:salute", "gecko:wave":
 	send "&aAnimation %animation% finished!" to player
@@ -8585,59 +8636,69 @@ on player animation finish of "gecko:salute", "gecko:wave":
   {
     id: "event-geo-anim", category: "events",
     name: {
-      ru: "Старт и окончание GeckoLib-анимаций (мобы, блоки, предметы)",
-      en: "GeckoLib Animation Start & Finish (Entities, Blocks, Items)"
+      ru: "Старт, тик и окончание GeckoLib-анимаций (мобы, блоки, предметы, пропы)",
+      en: "GeckoLib Animation Start, Tick & Finish (Entities, Blocks, Items, Props)"
     },
     syntax: [
-      "on geo entity|mob animation start [of \"<name>\" [, \"<name2>\"]]:",
-      "on geo entity|mob animation finish|end [of \"<name>\" [, \"<name2>\"]]:",
-      "on geo block animation start|finish|end [of \"<name>\" [, \"<name2>\"]]:",
-      "on geo item animation start|finish|end [of \"<name>\" [, \"<name2>\"]]:",
-      "event-entity  |  event-block  |  %animation%  %duration%  %speed%  %loop%  %entity%  %block%  %item%  %hand%"
+      "on geo entity|mob animation start|tick|playing|finish|end [of \"<name>\" [, \"<name2>\"]]:",
+      "on geo block animation start|tick|playing|finish|end [of \"<name>\" [, \"<name2>\"]]:",
+      "on geo item animation start|tick|playing|finish|end [of \"<name>\" [, \"<name2>\"]]:",
+      "on [geo] prop animation start|tick|playing|finish|end [of \"<name|slot:name>\" [, ...]]:",
+      "event-entity | event-block | player | %animation% %tick% %elapsed% %remaining% %progress% %percent% %duration% %speed% %loop% %entity% %block% %item% %hand% %prop% %slot% %model%"
     ],
     desc: {
-      ru: "Отдельные серверные события старта и окончания всех трёх типов **GeckoLib**-анимаций (**v1.3.5**):\n• **3D-сущности и мобы (`on geo entity|mob animation start|finish`):** срабатывают при `play geo animation` и завершении клипа по длительности `animation_length` из `.animation.json`. Внутри доступны `event-entity` (можно делать `play geo animation ... on event-entity`, `location of event-entity`, `damage event-entity`, `event-entity's health`), `%entity%`, `%entity_uuid%`, `%animation%`, `%duration%`, `%speed%`, `%loop%`.\n• **3D-блоки (`on geo block animation start|finish`):** срабатывают при `play [geo] block animation` и его завершении. Внутри доступны `event-block` (`location of event-block`, `set block at location of event-block to ...`, `play geo block animation ... at event-block`), `%block%`, `%x%`, `%y%`, `%z%`, `%world%`, `%animation%`.\n• **3D-предметы (`on geo item animation start|finish`):** срабатывают при `play [geo] item animation` и при hold/release анимациях предмета. Внутри доступны `player`, `%item%`, `%hand%` (`mainhand`/`offhand`), `%animation%`, `%duration%`.\n• Все события поддерживают необязательный фильтр `of \"name\"` или список `of \"a\", \"b\"`.\nПрямой запуск через сервер можно отменить в `start` до отправки клиенту. `finish` и автоматическая цепочка nextAnimation только уведомляют.",
-      en: "Dedicated server-side start and finish events for all three **GeckoLib** animation targets (**v1.3.5**):\n• **3D Entities & Mobs (`on geo entity|mob animation start|finish`):** triggered by `play geo animation` and on exact clip completion using `animation_length` from `.animation.json`. Exposes `event-entity` (usable in `play geo animation ... on event-entity`, `location of event-entity`, `damage event-entity`, `event-entity's health`), `%entity%`, `%entity_uuid%`, `%animation%`, `%duration%`, `%speed%`, `%loop%`.\n• **3D Blocks (`on geo block animation start|finish`):** triggered by `play [geo] block animation` and on clip completion. Exposes `event-block` (`location of event-block`, `set block at location of event-block to ...`, `play geo block animation ... at event-block`), `%block%`, `%x%`, `%y%`, `%z%`, `%world%`, `%animation%`.\n• **3D Items (`on geo item animation start|finish`):** triggered by `play [geo] item animation` and item hold/release animations. Exposes `player`, `%item%`, `%hand%` (`mainhand`/`offhand`), `%animation%`, `%duration%`.\n• All events accept optional filters `of \"name\"` or multi-filters `of \"a\", \"b\"`.\nCancel a direct server start in `start` before it reaches the client. `finish` and automatic nextAnimation chaining are notifications."
+      ru: "Отдельные серверные события старта, каждого тика воспроизведения и окончания всех четырёх типов **GeckoLib**-анимаций (**v1.3.5**, тик-события и 3D-пропы добавлены в **v1.5.7**):\n• **3D-сущности и мобы (`on geo entity|mob animation start|tick|finish`):** срабатывают при `play geo animation`, на каждом тике проигрывания и при завершении клипа по `animation_length` из `.animation.json`. Доступны `event-entity`, `%entity%`, `%entity_uuid%`, `%animation%`, `%tick%`, `%elapsed%`, `%remaining%`, `%progress%`, `%percent%`, `%duration%`, `%speed%`, `%loop%`.\n• **3D-блоки (`on geo block animation start|tick|finish`):** срабатывают при `play [geo] block animation`, каждый тик пока анимация идёт (если блок сломан — трекер автоматически останавливается) и при завершении. Доступны `event-block`, `%block%`, `%x%`, `%y%`, `%z%`, `%world%`, `%animation%`, `%tick%`, `%progress%`, `%percent%`.\n• **3D-предметы (`on geo item animation start|tick|finish`):** срабатывают при `play [geo] item animation` и hold/release анимациях. Доступны `player`, `%item%`, `%hand%` (`mainhand`/`offhand`), `%animation%`, `%tick%`, `%progress%`, `%percent%`, `%duration%`.\n• **3D-пропы (`on [geo] prop animation start|tick|finish`, v1.5.7):** срабатывают для анимаций в `attach prop ... animation \"...\"` (на игроках и NPC, учитывают `anim_file`, `anim_speed` и `anim_mode`). Доступны `player` (если проп на игроке), `event-entity`, `%prop%` / `%slot%`, `%model%`, `%animation%`, `%tick%`, `%progress%`, `%percent%`. Фильтр `of` поддерживает как имя клипа (`\"spin\"`), так и `\"слот:клип\"` (`\"cap:spin\"`) или имя слота (`\"cap\"`).\n• Прямой запуск через сервер можно отменить в `start` до отправки клиенту; `tick` и `finish` только уведомляют.",
+      en: "Dedicated server-side start, per-tick progress, and finish events for all four **GeckoLib** animation targets (**v1.3.5**, tick events and attached props added in **v1.5.7**):\n• **3D Entities & Mobs (`on geo entity|mob animation start|tick|finish`):** triggered by `play geo animation`, every server tick while playing, and on exact clip completion using `animation_length` from `.animation.json`. Exposes `event-entity`, `%entity%`, `%entity_uuid%`, `%animation%`, `%tick%`, `%elapsed%`, `%remaining%`, `%progress%`, `%percent%`, `%duration%`, `%speed%`, `%loop%`.\n• **3D Blocks (`on geo block animation start|tick|finish`):** triggered by `play [geo] block animation`, every tick while active (automatically cleans up if the block is broken), and on completion. Exposes `event-block`, `%block%`, `%x%`, `%y%`, `%z%`, `%world%`, `%animation%`, `%tick%`, `%progress%`, `%percent%`.\n• **3D Items (`on geo item animation start|tick|finish`):** triggered by `play [geo] item animation` and item hold/release animations. Exposes `player`, `%item%`, `%hand%` (`mainhand`/`offhand`), `%animation%`, `%tick%`, `%progress%`, `%percent%`, `%duration%`.\n• **3D Props (`on [geo] prop animation start|tick|finish`, v1.5.7):** triggered for `attach prop ... animation \"...\"` on players and NPCs (honoring `anim_file`, `anim_speed`, and `anim_mode`). Exposes `player` (when attached to a player), `event-entity`, `%prop%` / `%slot%`, `%model%`, `%animation%`, `%tick%`, `%progress%`, `%percent%`. The `of` filter accepts clip names (`\"spin\"`), `\"slot:clip\"` (`\"cap:spin\"`), or slot names (`\"cap\"`).\n• Cancel a direct server start in `start` before it reaches the client; `tick` and `finish` are notifications."
     },
     example: {
-      ru: `# 1. Моб GeckoLib: звук на старте атаки и возврат в idle после завершения
-on geo mob animation start of "attack":
-	play sound "gecko:plasma_shot" at event-entity
-
-on geo mob animation finish of "attack":
-	play geo mob animation "idle" on event-entity loop
-
-# 2. 3D-блок: переход двери в открытое состояние после анимации "open"
+      ru: `# 1. 3D-блок: спавн частиц на середине анимации и переход в open_idle в конце
 on geo block animation start of "open":
 	play sound "minecraft:block.iron_door.open" at location of event-block
+
+on geo block animation tick of "open":
+	if %tick% is 10:
+		spawn particle end_rod at location of event-block count 8 speed 0.04
 
 on geo block animation finish of "open":
 	play geo block animation "open_idle" at event-block loop
 
-# 3. 3D-предмет в руке: перезарядка оружия
+# 2. 3D-предмет в руке: шкала прогресса перезарядки
+on geo item animation tick of "reload":
+	send action bar "&eПерезарядка %item%: &f%percent%%" to player
+
 on geo item animation finish of "reload":
 	set {ammo::%player%} to 30
-	send "&aОружие %item% (%hand%) перезаряжено!" to player`,
-      en: `# 1. GeckoLib mob: play sound on attack start and return to idle on finish
-on geo mob animation start of "attack":
-	play sound "gecko:plasma_shot" at event-entity
+	send "&aОружие %item% (%hand%) перезаряжено!" to player
 
-on geo mob animation finish of "attack":
-	play geo mob animation "idle" on event-entity loop
-
-# 2. 3D block: switch door into open_idle once "open" finishes
+# 3. 3D-проп (attach prop): эффект пока крутится пропеллер
+on geo prop animation tick of "cap:spin":
+	if %tick% % 5 is 0:
+		spawn particle cloud at player count 1 speed 0.01`,
+      en: `# 1. 3D block: emit particles mid-animation and switch to open_idle on finish
 on geo block animation start of "open":
 	play sound "minecraft:block.iron_door.open" at location of event-block
+
+on geo block animation tick of "open":
+	if %tick% is 10:
+		spawn particle end_rod at location of event-block count 8 speed 0.04
 
 on geo block animation finish of "open":
 	play geo block animation "open_idle" at event-block loop
 
-# 3. 3D held item: finish weapon reload
+# 2. 3D held item: live reload progress indicator
+on geo item animation tick of "reload":
+	send action bar "&eReloading %item%: &f%percent%%" to player
+
 on geo item animation finish of "reload":
 	set {ammo::%player%} to 30
-	send "&aWeapon %item% (%hand%) reloaded!" to player`
+	send "&aWeapon %item% (%hand%) reloaded!" to player
+
+# 3. 3D attached prop: subtle wind puffs while propeller spins
+on geo prop animation tick of "cap:spin":
+	if %tick% % 5 is 0:
+		spawn particle cloud at player count 1 speed 0.01`
     },
-    since: "1.3.5", related: ["eff-cancel","cond-geo-animation","eff-geo-entity","eff-geo-item-block","event-player-anim"]
+    since: "1.3.5", related: ["eff-cancel","cond-geo-animation","eff-geo-entity","eff-geo-item-block","eff-prop-attach","event-player-anim"]
   },
   {
     id: "cfg-resources-cache", category: "config",

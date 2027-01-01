@@ -130,20 +130,34 @@ public enum ScriptEvent {
     SERVER_STOP("server stop", false, "server stopping", "server shutdown"),
     /** Началась PlayerAnimator-анимация игрока (on player animation start [of "<id>"]:). %animation%, %duration%, %speed%, %loop%. */
     PLAYER_ANIM_START("player animation start", true, "player anim start"),
+    /** Идёт PlayerAnimator-анимация игрока (каждый тик: on player animation tick [of "<id>"]:). %animation%, %tick%, %elapsed%, %remaining%, %progress%, %percent%, %duration%. */
+    PLAYER_ANIM_TICK("player animation tick", true, "player anim tick", "player animation playing", "player anim playing", "player animation progress", "player anim progress"),
     /** Завершилась PlayerAnimator-анимация игрока (on player animation finish [of "<id>"]:). %animation%, %duration%, %speed%, %next_animation%. */
     PLAYER_ANIM_FINISH("player animation finish", true, "player animation end", "player anim finish", "player anim end"),
     /** Началась GeckoLib-анимация 3D-сущности/моба (on geo entity animation start [of "<name>"]:). event-entity, %animation%, %entity%, %entity_uuid%. */
     GEO_ENTITY_ANIM_START("geo entity animation start", false, "geo mob animation start", "geo entity anim start", "geo mob anim start"),
+    /** Идёт GeckoLib-анимация 3D-сущности/моба (каждый тик: on geo entity animation tick [of "<name>"]:). event-entity, %animation%, %tick%, %elapsed%, %remaining%, %progress%, %percent%. */
+    GEO_ENTITY_ANIM_TICK("geo entity animation tick", false, "geo mob animation tick", "geo entity anim tick", "geo mob anim tick", "geo entity animation playing", "geo mob animation playing"),
     /** Завершилась GeckoLib-анимация 3D-сущности/моба (on geo entity animation finish [of "<name>"]:). event-entity, %animation%, %entity%, %entity_uuid%. */
     GEO_ENTITY_ANIM_FINISH("geo entity animation finish", false, "geo entity animation end", "geo mob animation finish", "geo mob animation end", "geo entity anim finish", "geo entity anim end", "geo mob anim finish", "geo mob anim end"),
     /** Началась GeckoLib-анимация 3D-блока (on geo block animation start [of "<name>"]:). event-block, %animation%, %block%, %world%, %x%, %y%, %z%. */
     GEO_BLOCK_ANIM_START("geo block animation start", false, "geo block anim start"),
+    /** Идёт GeckoLib-анимация 3D-блока (каждый тик: on geo block animation tick [of "<name>"]:). event-block, %animation%, %tick%, %elapsed%, %remaining%, %progress%, %percent%, %block%. */
+    GEO_BLOCK_ANIM_TICK("geo block animation tick", false, "geo block anim tick", "geo block animation playing", "geo block anim playing"),
     /** Завершилась GeckoLib-анимация 3D-блока (on geo block animation finish [of "<name>"]:). event-block, %animation%, %block%, %world%, %x%, %y%, %z%. */
     GEO_BLOCK_ANIM_FINISH("geo block animation finish", false, "geo block animation end", "geo block anim finish", "geo block anim end"),
     /** Началась GeckoLib-анимация 3D-предмета в руке игрока (on geo item animation start [of "<name>"]:). player, %animation%, %item%, %hand%. */
     GEO_ITEM_ANIM_START("geo item animation start", true, "geo item anim start"),
+    /** Идёт GeckoLib-анимация 3D-предмета в руке игрока (каждый тик: on geo item animation tick [of "<name>"]:). player, %animation%, %tick%, %elapsed%, %remaining%, %progress%, %percent%, %item%, %hand%. */
+    GEO_ITEM_ANIM_TICK("geo item animation tick", true, "geo item anim tick", "geo item animation playing", "geo item anim playing"),
     /** Завершилась GeckoLib-анимация 3D-предмета в руке игрока (on geo item animation finish [of "<name>"]:). player, %animation%, %item%, %hand%. */
     GEO_ITEM_ANIM_FINISH("geo item animation finish", true, "geo item animation end", "geo item anim finish", "geo item anim end"),
+    /** Началась GeckoLib-анимация 3D-пропа (attach prop ... animation "...": on geo prop animation start [of "<name>"]:). player/event-entity, %prop%, %slot%, %model%, %animation%. */
+    GEO_PROP_ANIM_START("geo prop animation start", false, "prop animation start", "geo prop anim start", "prop anim start"),
+    /** Идёт GeckoLib-анимация 3D-пропа (каждый тик: on geo prop animation tick [of "<name>"]:). player/event-entity, %prop%, %slot%, %model%, %animation%, %tick%, %progress%, %percent%. */
+    GEO_PROP_ANIM_TICK("geo prop animation tick", false, "prop animation tick", "geo prop anim tick", "prop anim tick", "geo prop animation playing", "prop animation playing"),
+    /** Завершилась GeckoLib-анимация 3D-пропа (on geo prop animation finish [of "<name>"]:). player/event-entity, %prop%, %slot%, %model%, %animation%. */
+    GEO_PROP_ANIM_FINISH("geo prop animation finish", false, "geo prop animation end", "prop animation finish", "prop animation end", "geo prop anim finish", "geo prop anim end", "prop anim finish", "prop anim end"),
     /** У игрока началось скачивание серверных ресурсов ScriptCraft. %percent%, %downloaded%, %remaining%, %total%, %file%. */
     RESOURCE_DOWNLOAD_START("resource download start", true, "resources download start", "download start", "resource download begin", "assets download start", "start downloading resources"),
     /** Прогресс скачивания серверных ресурсов ScriptCraft (~8–10 раз/сек). %percent%, %downloaded%, %remaining%, %total%, %file%, %downloaded_mb%, %total_mb%. */

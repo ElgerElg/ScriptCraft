@@ -16,6 +16,12 @@ public record CameraEffectPacket(byte kind, float f1, float f2, int i1, int i2, 
     public static final byte FOV = 2;
     public static final byte ROLL = 3;
     public static final byte RESET = 4;
+    /**
+     * Управление перспективой (F5):
+     * i1 = режим (-2=сброс/восстановление, -1=оставить текущий, 0=FIRST_PERSON, 1=THIRD_PERSON_BACK, 2=THIRD_PERSON_FRONT),
+     * i2 = блокировка F5 (1=запретить переключение F5, 0=разрешить F5).
+     */
+    public static final byte PERSPECTIVE = 5;
 
     public static CameraEffectPacket shake(float intensity, int durationTicks) {
         return new CameraEffectPacket(SHAKE, intensity, 0f, durationTicks, 0, 0);
@@ -35,6 +41,10 @@ public record CameraEffectPacket(byte kind, float f1, float f2, int i1, int i2, 
 
     public static CameraEffectPacket reset() {
         return new CameraEffectPacket(RESET, 0f, 0f, 0, 0, 0);
+    }
+
+    public static CameraEffectPacket perspective(int cameraTypeMode, boolean lockF5) {
+        return new CameraEffectPacket(PERSPECTIVE, 0f, 0f, cameraTypeMode, lockF5 ? 1 : 0, 0);
     }
 
     public int colorArgb() {

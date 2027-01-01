@@ -185,6 +185,14 @@ public final class PropManager {
         return sb.toString();
     }
 
+    @org.jetbrains.annotations.Nullable
+    public static PropSpec getSpec(UUID targetUuid, String slotId) {
+        if (targetUuid == null || slotId == null) return null;
+        Map<String, PropSpec> map = SERVER_PROPS.get(targetUuid);
+        if (map == null) return null;
+        return map.get(slotId.strip().toLowerCase(Locale.ROOT));
+    }
+
     public static void attach(MinecraftServer server, UUID targetUuid, PropSpec spec) {
         if (targetUuid == null || spec == null) return;
         String key = spec.slotId().strip().toLowerCase(Locale.ROOT);
@@ -194,7 +202,17 @@ public final class PropManager {
                 spec.ox(), spec.oy(), spec.oz(), spec.rx(), spec.ry(), spec.rz(), spec.scale(),
                 spec.boneFilter(), spec.rigMap(), spec.animFile(), spec.animSpeed(),
                 spec.animMode(), spec.fullBright(), spec.glowTexture(), spec.tintColor());
-        SERVER_PROPS.computeIfAbsent(targetUuid, u -> new ConcurrentHashMap<>()).put(key, clean);
+        Map<String, PropSpec> slots = SERVER_PROPS.computeIfAbsent(targetUuid, u -> new ConcurrentHashMap<>());
+        PropSpec previous = slots.put(key, clean);
+        if (!clean.itemMode() && !clean.animation().isBlank()) {
+            if (!AnimationStateTracker.onGeoPropPlay(server, targetUuid, clean)) {
+                if (previous == null) slots.remove(key, clean);
+                else slots.replace(key, clean, previous);
+                return;
+            }
+        } else {
+            AnimationStateTracker.onGeoPropStop(targetUuid, key);
+        }
         if (server != null) {
             ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), new PropAttachPacket(
                     PropAttachPacket.ATTACH, targetUuid, clean.slotId(), clean.bone(), clean.itemMode(),
@@ -213,6 +231,7 @@ public final class PropManager {
             map.remove(key);
             if (map.isEmpty()) SERVER_PROPS.remove(targetUuid);
         }
+        AnimationStateTracker.onGeoPropStop(targetUuid, key);
         if (server != null) {
             ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), PropAttachPacket.detach(targetUuid, key));
         }
@@ -221,6 +240,7 @@ public final class PropManager {
     public static void clearEntity(MinecraftServer server, UUID targetUuid) {
         if (targetUuid == null) return;
         SERVER_PROPS.remove(targetUuid);
+        AnimationStateTracker.onGeoPropClear(targetUuid);
         if (server != null) {
             ModNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), PropAttachPacket.clearEntity(targetUuid));
         }

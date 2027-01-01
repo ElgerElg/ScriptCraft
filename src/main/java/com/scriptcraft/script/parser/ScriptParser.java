@@ -3808,18 +3808,21 @@ public final class ScriptParser {
     }
 
     /**
-     * Отдельный синтаксис условий СТРОГО для GeckoLib (мобы/сущности, блоки, предметы):
+     * Отдельный синтаксис условий СТРОГО для GeckoLib (мобы/сущности, блоки, предметы, пропы):
      * - geo [entity|mob] animation ["<name>"] of <entity> is [not] playing | has [not] started | has [not] finished|ended | exists
      * - geo [block] animation ["<name>"] of <targeted block | loop-block | event-block | block at <loc>> is [not] playing | has [not] started | has [not] finished|ended | exists
      * - geo [item] animation ["<name>"] of <player>'s tool|offhand | of <player> [mainhand|offhand] is [not] playing | has [not] started | has [not] finished|ended | exists
+     * - [geo] prop "<slot>" animation ["<name>"] of <entity> is [not] playing | has [not] started | has [not] finished|ended | exists
      */
     @Nullable
     private ParsedCond tryParseGeoAnimationCondition(List<Token> t, int i) throws ParseException {
-        if (!word(t, i).equals("geo")) {
+        boolean startsWithProp = word(t, i).equals("prop");
+        if (!word(t, i).equals("geo") && !startsWithProp) {
             return null;
         }
-        int cur = i + 1;
+        int cur = startsWithProp ? i : i + 1;
         String subHint = "";
+        Expression propSlotExpr = null;
         String w1 = word(t, cur);
         if (w1.equals("entity") || w1.equals("mob")) {
             subHint = "entity";
@@ -3827,6 +3830,74 @@ public final class ScriptParser {
         } else if (w1.equals("block") || w1.equals("item")) {
             subHint = w1;
             cur++;
+        } else if (w1.equals("prop")) {
+            subHint = "prop";
+            cur++;
+            if (cur < t.size() && !word(t, cur).equals("animation") && !word(t, cur).equals("anim") && !word(t, cur).equals("of")) {
+                ExprParser.Parsed sp = ExprParser.parseAtom(t, cur);
+                propSlotExpr = sp.expression();
+                cur = sp.end();
+            }
+            if (propSlotExpr == null) {
+                propSlotExpr = new Expression.Text("default");
+            }
+            // Поддержка формы: [geo] prop "<slot>" of <entity> is [not] playing [geo] animation ["<name>"]
+            if (word(t, cur).equals("of")) {
+                TargetParser.ParsedEntity pe = TargetParser.parseEntity(t, cur + 1);
+                if (pe != null) {
+                    int stIdx = pe.end();
+                    boolean neg = false;
+                    boolean ok = false;
+                    Condition.AnimState st = Condition.AnimState.PLAYING;
+                    if (word(t, stIdx).equals("is") || word(t, stIdx).equals("isn't") || word(t, stIdx).equals("isnt")) {
+                        if (word(t, stIdx).equals("isn't") || word(t, stIdx).equals("isnt")) {
+                            neg = true;
+                            stIdx++;
+                        } else {
+                            stIdx++;
+                            if (word(t, stIdx).equals("not")) {
+                                neg = true;
+                                stIdx++;
+                            }
+                        }
+                        if (word(t, stIdx).equals("playing")) {
+                            stIdx++;
+                            if (word(t, stIdx).equals("geo")) stIdx++;
+                            if (word(t, stIdx).equals("animation") || word(t, stIdx).equals("anim")) {
+                                stIdx++;
+                                ok = true;
+                            }
+                        }
+                    } else if (word(t, stIdx).equals("has") || word(t, stIdx).equals("doesn't") || word(t, stIdx).equals("doesnt")) {
+                        st = Condition.AnimState.EXISTS;
+                        if (word(t, stIdx).equals("has")) {
+                            stIdx++;
+                            if (word(t, stIdx).equals("not") || word(t, stIdx).equals("no")) {
+                                neg = true;
+                                stIdx++;
+                            }
+                        } else {
+                            neg = true;
+                            stIdx++;
+                            if (word(t, stIdx).equals("have")) stIdx++;
+                        }
+                        if (word(t, stIdx).equals("geo")) stIdx++;
+                        if (word(t, stIdx).equals("animation") || word(t, stIdx).equals("anim")) {
+                            stIdx++;
+                            ok = true;
+                        }
+                    }
+                    if (ok) {
+                        Expression pAnimName = null;
+                        if (stIdx < t.size() && !isJoin(word(t, stIdx))) {
+                            ExprParser.Parsed np = ExprParser.parseAtom(t, stIdx);
+                            pAnimName = np.expression();
+                            stIdx = np.end();
+                        }
+                        return new ParsedCond(new Condition.GeoPropAnimCheck(pe.target(), propSlotExpr, pAnimName, st, neg), finish(t, stIdx));
+                    }
+                }
+            }
         }
         if (!word(t, cur).equals("animation") && !word(t, cur).equals("anim")) {
             return null;
@@ -3848,6 +3919,16 @@ public final class ScriptParser {
         EntityTarget entityTgt = null;
         boolean offhand = false;
         int stateIdx = -1;
+
+        // 0) Проп (если subHint == "prop")
+        if ("prop".equals(subHint)) {
+            TargetParser.ParsedEntity pe = TargetParser.parseEntity(t, subjIdx);
+            if (pe != null) {
+                subjKind = "prop";
+                entityTgt = pe.target();
+                stateIdx = pe.end();
+            }
+        }
 
         // 1) Блок (если subHint пуст или "block")
         if (subHint.isEmpty() || "block".equals(subHint)) {
@@ -3952,6 +4033,7 @@ public final class ScriptParser {
         Condition cond = switch (subjKind) {
             case "block" -> new Condition.GeoBlockAnimCheck(blockLoc, nameExpr, animState, neg);
             case "item" -> new Condition.GeoItemAnimCheck(playerTgt, offhand, nameExpr, animState, neg);
+            case "prop" -> new Condition.GeoPropAnimCheck(entityTgt, propSlotExpr, nameExpr, animState, neg);
             default -> new Condition.GeoEntityAnimCheck(entityTgt, nameExpr, animState, neg);
         };
         return new ParsedCond(cond, finish(t, tail[2]));
@@ -4491,6 +4573,23 @@ public final class ScriptParser {
         }
         if (head.equals("stop") && word(t, 1).equals("cutscene")) {
             return parseStopCutscene(t);
+        }
+        if ((head.equals("rotate") || head.equals("turn")) && word(t, 1).equals("camera")) {
+            return parseRotateCamera(t, false);
+        }
+        if (head.equals("set") && word(t, 1).equals("camera")
+                && (word(t, 2).equals("orbit") || word(t, 2).equals("angle") || word(t, 2).equals("rotation")
+                || word(t, 2).equals("yaw") || word(t, 2).equals("pitch") || word(t, 2).equals("distance"))) {
+            return parseRotateCamera(t, true);
+        }
+        if (head.equals("set") && (word(t, 1).equals("perspective")
+                || (word(t, 1).equals("camera") && word(t, 2).equals("perspective")))) {
+            return parseCameraPerspective(t, "set");
+        }
+        if ((head.equals("lock") || head.equals("unlock") || head.equals("reset"))
+                && (word(t, 1).equals("perspective") || word(t, 1).equals("f5")
+                || (word(t, 1).equals("camera") && (word(t, 2).equals("perspective") || word(t, 2).equals("f5"))))) {
+            return parseCameraPerspective(t, head);
         }
         if ((head.equals("play") || head.equals("stop"))
                 && (word(t, 1).equals("animation") || (word(t, 1).equals("player") && word(t, 2).equals("animation")))) {
@@ -11421,6 +11520,15 @@ public final class ScriptParser {
         int viewDistance = 5;
         byte keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_FREE;
         boolean allowInteract = false;
+        boolean lockPerspective = true;
+        boolean followMode = false;
+        EntityTarget followEnt = null;
+        Expression followNpc = null;
+        Expression orbitDist = null;
+        Expression orbitHeight = null;
+        Expression orbitShoulder = null;
+        boolean orbitRelativeYaw = true;
+        boolean orbitClipWalls = true;
 
         while (idx < t.size()) {
             String w = word(t, idx);
@@ -11551,6 +11659,82 @@ public final class ScriptParser {
                     allowInteract = false;
                     idx++;
                 }
+                case "lock_f5", "lock-f5", "lock_perspective", "lock-perspective", "no_f5", "no-f5" -> {
+                    lockPerspective = true;
+                    idx++;
+                }
+                case "allow_f5", "allow-f5", "free_f5", "free-f5", "unlock_f5", "unlock-f5", "free_perspective", "free-perspective" -> {
+                    lockPerspective = false;
+                    idx++;
+                }
+                case "third_person", "third-person", "3rd_person", "thirdperson" -> {
+                    followMode = true;
+                    orbitRelativeYaw = true;
+                    idx++;
+                }
+                case "follow", "attach", "attached" -> {
+                    followMode = true;
+                    orbitRelativeYaw = true;
+                    idx++;
+                    if (idx < t.size() && word(t, idx).equals("npc")) {
+                        ExprParser.Parsed np = ExprParser.parseAtom(t, idx + 1);
+                        followNpc = np.expression();
+                        idx = np.end();
+                    } else if (idx < t.size() && !isCutsceneOptionWord(word(t, idx))) {
+                        TargetParser.ParsedEntity fe = TargetParser.parseEntity(t, idx);
+                        if (fe != null) {
+                            followEnt = fe.target();
+                            idx = fe.end();
+                        }
+                    }
+                }
+                case "orbit" -> {
+                    followMode = true;
+                    orbitRelativeYaw = false;
+                    idx++;
+                    if (idx < t.size() && word(t, idx).equals("npc")) {
+                        ExprParser.Parsed np = ExprParser.parseAtom(t, idx + 1);
+                        followNpc = np.expression();
+                        idx = np.end();
+                    } else if (idx < t.size() && !isCutsceneOptionWord(word(t, idx))) {
+                        TargetParser.ParsedEntity fe = TargetParser.parseEntity(t, idx);
+                        if (fe != null) {
+                            followEnt = fe.target();
+                            idx = fe.end();
+                        }
+                    }
+                }
+                case "distance", "dist", "range" -> {
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    orbitDist = dp.expression();
+                    idx = dp.end();
+                }
+                case "height", "y_offset", "y-offset", "offset_y", "offset-y" -> {
+                    ExprParser.Parsed hp = ExprParser.parseAtom(t, idx + 1);
+                    orbitHeight = hp.expression();
+                    idx = hp.end();
+                }
+                case "shoulder", "side", "offset_x", "offset-x" -> {
+                    ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
+                    orbitShoulder = sp.expression();
+                    idx = sp.end();
+                }
+                case "world_yaw", "world-yaw", "fixed_yaw", "fixed-yaw", "fixed_angle", "fixed-angle" -> {
+                    orbitRelativeYaw = false;
+                    idx++;
+                }
+                case "relative_yaw", "relative-yaw", "follow_yaw", "follow-yaw" -> {
+                    orbitRelativeYaw = true;
+                    idx++;
+                }
+                case "no_clip", "no-clip", "noclip", "through_walls", "through-walls" -> {
+                    orbitClipWalls = false;
+                    idx++;
+                }
+                case "collide", "clip_walls", "clip-walls" -> {
+                    orbitClipWalls = true;
+                    idx++;
+                }
                 case "looking" -> {
                     expectWord(t, idx + 1, "at");
                     idx += 2;
@@ -11627,15 +11811,278 @@ public final class ScriptParser {
                 }
             }
         }
-        if (points == null && atLoc == null && atX == null) {
-            throw new ParseException("укажите точки или позицию камеры: play cutscene for player at {cam1} cctv  или  points \"~0 ~3 ~6; ~5 ~4 ~0\" for 6 seconds");
+        if (points == null && atLoc == null && atX == null && !followMode) {
+            throw new ParseException("укажите точки, позицию или режим 3-го лица: play cutscene for player third_person distance 4 yaw 0 pitch 12  или  at {cam1} cctv  или  points \"~0 ~3 ~6; ~5 ~4 ~0\" for 6 seconds");
         }
-        if ((atLoc != null || atX != null) && !explicitDuration) {
+        if ((atLoc != null || atX != null || followMode) && !explicitDuration) {
             infinite = true;
         }
         return new Effects.CameraCutscene(false, target, points, null, null, atLoc, atX, atY, atZ, atYaw, atPitch,
                 duration, ticksPerUnit, lookEnt, lookNpc, lookPlace, lx, ly, lz,
-                lock, lockLook, hideHand, infinite, loadChunks, forceCctv, viewDistance, keyLockMode, allowInteract);
+                lock, lockLook, hideHand, infinite, loadChunks, forceCctv, viewDistance, keyLockMode, allowInteract,
+                lockPerspective, followMode, followEnt, followNpc, orbitDist, orbitHeight, orbitShoulder,
+                orbitRelativeYaw, orbitClipWalls);
+    }
+
+    private static boolean isCutsceneOptionWord(String w) {
+        return switch (w) {
+            case "for", "of", "to", "points", "waypoints", "path", "at", "yaw", "pitch", "in", "duration",
+                    "infinite", "forever", "until_stop", "until-stop", "static", "cctv", "remote",
+                    "load_chunks", "load-chunks", "no_load_chunks", "no-load-chunks", "view_distance", "view-distance",
+                    "chunk_radius", "chunk-radius", "radius", "lock_keys", "lock-keys", "lock_keyboard", "lock-keyboard",
+                    "lock_all_keys", "lock-all-keys", "block_keys", "block-keys", "free_keys", "free-keys",
+                    "unlock_keys", "unlock-keys", "allow_keys", "allow-keys", "allow_keyboard", "allow-keyboard",
+                    "allow_interact", "allow-interact", "lock_interact", "lock-interact", "no_interact", "no-interact",
+                    "lock_f5", "lock-f5", "lock_perspective", "lock-perspective", "no_f5", "no-f5",
+                    "allow_f5", "allow-f5", "free_f5", "free-f5", "unlock_f5", "unlock-f5",
+                    "free_perspective", "free-perspective", "third_person", "third-person", "3rd_person", "thirdperson",
+                    "follow", "attach", "attached", "orbit", "distance", "dist", "range",
+                    "height", "y_offset", "y-offset", "offset_y", "offset-y", "shoulder", "side", "offset_x", "offset-x",
+                    "world_yaw", "world-yaw", "fixed_yaw", "fixed-yaw", "fixed_angle", "fixed-angle",
+                    "relative_yaw", "relative-yaw", "follow_yaw", "follow-yaw", "no_clip", "no-clip", "noclip",
+                    "through_walls", "through-walls", "collide", "clip_walls", "clip-walls", "looking",
+                    "lock", "lock_move", "unlock", "free_move", "free", "lock_look", "lock_head",
+                    "free_look", "free_head", "unlock_look", "unlock_head", "hide_hand", "show_hand", "hand" -> true;
+            default -> false;
+        };
+    }
+
+    /**
+     * Разбирает:
+     * - rotate|turn camera [of|for <target>] to|by yaw <Y> [pitch <P>] [distance <D>] [height <H>] [shoulder <S>] [in <N>s]
+     * - rotate|turn camera [of|for <target>] [to] look|looking at <entity|npc|loc|x y z> [in <N>s]
+     * - set camera orbit|angle|rotation|yaw|pitch|distance [of|for <target>] ... [in <N>s]
+     */
+    private Action parseRotateCamera(List<Token> t, boolean isSetOrbit) throws ParseException {
+        int idx = 2;
+        String implicitField = null;
+        if (isSetOrbit) {
+            String sub = word(t, 2);
+            if (sub.equals("yaw") || sub.equals("pitch") || sub.equals("distance")) {
+                implicitField = sub;
+            }
+            idx = 3;
+        }
+        Target target = null;
+        if (idx < t.size() && (word(t, idx).equals("of") || word(t, idx).equals("for"))) {
+            TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+            if (tp == null) throw new ParseException("ожидается цель после '" + word(t, idx) + "'");
+            target = tp.target();
+            idx = tp.end();
+        }
+
+        Expression yawExpr = null;
+        Expression pitchExpr = null;
+        Expression distExpr = null;
+        Expression heightExpr = null;
+        Expression shoulderExpr = null;
+        Expression duration = null;
+        int ticksPerUnit = 1;
+        boolean relativeDelta = false;
+        Boolean relYawFlag = null;
+        Boolean clipWallsFlag = null;
+        Boolean lockPerspFlag = null;
+        EntityTarget lookEnt = null;
+        Expression lookNpc = null;
+        Expression lookPlace = null;
+        Expression lx = null, ly = null, lz = null;
+
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            if (w.equals("to")) {
+                idx++;
+                if (implicitField != null && idx < t.size() && !word(t, idx).equals("yaw")
+                        && !word(t, idx).equals("pitch") && !word(t, idx).equals("distance")) {
+                    ExprParser.Parsed ep = ExprParser.parseAtom(t, idx);
+                    switch (implicitField) {
+                        case "yaw" -> yawExpr = ep.expression();
+                        case "pitch" -> pitchExpr = ep.expression();
+                        case "distance" -> distExpr = ep.expression();
+                    }
+                    implicitField = null;
+                    idx = ep.end();
+                } else if (idx < t.size() && (word(t, idx).equals("look") || word(t, idx).equals("looking"))) {
+                    // handled on next loop iteration
+                } else if (idx < t.size() && looksNumericOrVar(t.get(idx)) && !isCutsceneOptionWord(word(t, idx))) {
+                    // Сокращение: rotate camera of player to 180 [15] [in 1s]
+                    ExprParser.Parsed yp = ExprParser.parseAtom(t, idx);
+                    yawExpr = yp.expression();
+                    idx = yp.end();
+                    if (idx < t.size() && looksNumericOrVar(t.get(idx)) && !isCutsceneOptionWord(word(t, idx))
+                            && !looksGluedDurationToken(t.get(idx))) {
+                        ExprParser.Parsed pp = ExprParser.parseAtom(t, idx);
+                        pitchExpr = pp.expression();
+                        idx = pp.end();
+                    }
+                }
+            } else if (w.equals("by")) {
+                relativeDelta = true;
+                idx++;
+                if (idx < t.size() && looksNumericOrVar(t.get(idx)) && !isCutsceneOptionWord(word(t, idx))) {
+                    ExprParser.Parsed yp = ExprParser.parseAtom(t, idx);
+                    yawExpr = yp.expression();
+                    idx = yp.end();
+                    if (idx < t.size() && looksNumericOrVar(t.get(idx)) && !isCutsceneOptionWord(word(t, idx))
+                            && !looksGluedDurationToken(t.get(idx))) {
+                        ExprParser.Parsed pp = ExprParser.parseAtom(t, idx);
+                        pitchExpr = pp.expression();
+                        idx = pp.end();
+                    }
+                }
+            } else if (w.equals("yaw")) {
+                ExprParser.Parsed yp = ExprParser.parseAtom(t, idx + 1);
+                yawExpr = yp.expression();
+                idx = yp.end();
+            } else if (w.equals("pitch")) {
+                ExprParser.Parsed pp = ExprParser.parseAtom(t, idx + 1);
+                pitchExpr = pp.expression();
+                idx = pp.end();
+            } else if (w.equals("distance") || w.equals("dist") || w.equals("range")) {
+                ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                distExpr = dp.expression();
+                idx = dp.end();
+            } else if (w.equals("height") || w.equals("y_offset") || w.equals("y-offset") || w.equals("offset_y")) {
+                ExprParser.Parsed hp = ExprParser.parseAtom(t, idx + 1);
+                heightExpr = hp.expression();
+                idx = hp.end();
+            } else if (w.equals("shoulder") || w.equals("side") || w.equals("offset_x")) {
+                ExprParser.Parsed sp = ExprParser.parseAtom(t, idx + 1);
+                shoulderExpr = sp.expression();
+                idx = sp.end();
+            } else if (w.equals("in") || w.equals("for") || w.equals("over") || w.equals("duration")) {
+                if (idx + 1 < t.size() && looksGluedDurationToken(t.get(idx + 1))) {
+                    duration = parseGluedDurationTicks(t.get(idx + 1));
+                    ticksPerUnit = 1;
+                    idx += 2;
+                } else if (w.equals("for") && target == null && idx + 1 < t.size()
+                        && !(looksNumericOrVar(t.get(idx + 1)) && isTimeUnitWord(word(t, idx + 2)))) {
+                    TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+                    if (tp == null) throw new ParseException("ожидается цель или время после 'for'");
+                    target = tp.target();
+                    idx = tp.end();
+                } else {
+                    ExprParser.Parsed dp = ExprParser.parseAtom(t, idx + 1);
+                    duration = dp.expression();
+                    ticksPerUnit = 1;
+                    idx = dp.end();
+                    if (idx < t.size() && isTimeUnitWord(word(t, idx))) {
+                        ticksPerUnit = timeUnitMultiplier(word(t, idx));
+                        idx++;
+                    }
+                }
+            } else if ((w.equals("look") || w.equals("looking")) && word(t, idx + 1).equals("at")) {
+                idx += 2;
+                if (word(t, idx).equals("npc")) {
+                    ExprParser.Parsed np = ExprParser.parseAtom(t, idx + 1);
+                    lookNpc = np.expression();
+                    idx = np.end();
+                } else if (idx + 2 < t.size() && looksCoordOrRel(t.get(idx))
+                        && looksCoordOrRel(t.get(idx + 1)) && looksCoordOrRel(t.get(idx + 2))) {
+                    lx = t.get(idx).value().startsWith("~") ? new Expression.Text(t.get(idx).value()) : expression(t.get(idx));
+                    ly = t.get(idx + 1).value().startsWith("~") ? new Expression.Text(t.get(idx + 1).value()) : expression(t.get(idx + 1));
+                    lz = t.get(idx + 2).value().startsWith("~") ? new Expression.Text(t.get(idx + 2).value()) : expression(t.get(idx + 2));
+                    idx += 3;
+                } else {
+                    TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, idx);
+                    if (ep != null) {
+                        lookEnt = ep.target();
+                        idx = ep.end();
+                    } else {
+                        ExprParser.Parsed lp = ExprParser.parseAtom(t, idx);
+                        lookPlace = lp.expression();
+                        idx = lp.end();
+                    }
+                }
+            } else if (w.equals("world_yaw") || w.equals("world-yaw") || w.equals("fixed_yaw") || w.equals("fixed-yaw")) {
+                relYawFlag = false;
+                idx++;
+            } else if (w.equals("relative_yaw") || w.equals("relative-yaw") || w.equals("follow_yaw") || w.equals("follow-yaw")) {
+                relYawFlag = true;
+                idx++;
+            } else if (w.equals("no_clip") || w.equals("no-clip") || w.equals("noclip") || w.equals("through_walls")) {
+                clipWallsFlag = false;
+                idx++;
+            } else if (w.equals("collide") || w.equals("clip_walls") || w.equals("clip-walls")) {
+                clipWallsFlag = true;
+                idx++;
+            } else if (w.equals("lock_f5") || w.equals("lock-f5") || w.equals("lock_perspective") || w.equals("lock-perspective")) {
+                lockPerspFlag = true;
+                idx++;
+            } else if (w.equals("allow_f5") || w.equals("allow-f5") || w.equals("free_f5") || w.equals("free-f5")) {
+                lockPerspFlag = false;
+                idx++;
+            } else {
+                throw new ParseException("неизвестный параметр rotate/set camera: '" + t.get(idx).value() + "'");
+            }
+        }
+        boolean anyChange = yawExpr != null || pitchExpr != null || distExpr != null || heightExpr != null
+                || shoulderExpr != null || relYawFlag != null || clipWallsFlag != null || lockPerspFlag != null
+                || lookEnt != null || lookNpc != null || lookPlace != null || lx != null;
+        if (!anyChange) {
+            throw new ParseException("укажите параметры поворота/орбиты: rotate camera of player to yaw 180 pitch 15 in 1 second");
+        }
+        return new Effects.CameraRotate(target, yawExpr, pitchExpr, distExpr, heightExpr, shoulderExpr,
+                duration, ticksPerUnit, relativeDelta, !isSetOrbit, relYawFlag, clipWallsFlag, lockPerspFlag,
+                lookEnt, lookNpc, lookPlace, lx, ly, lz);
+    }
+
+    /**
+     * Разбирает:
+     * - set [camera] perspective [of|for <target>] to first_person|third_person|third_person_back|third_person_front [locked|lock_f5|unlocked]
+     * - lock [camera] perspective|f5 [of|for <target>] [to first_person|third_person|third_person_front]
+     * - unlock|reset [camera] perspective|f5 [of|for <target>]
+     */
+    private Action parseCameraPerspective(List<Token> t, String op) throws ParseException {
+        int idx = word(t, 1).equals("camera") ? 3 : 2;
+        Target target = null;
+        if (idx < t.size() && (word(t, idx).equals("of") || word(t, idx).equals("for"))) {
+            TargetParser.Parsed tp = TargetParser.parse(t, idx + 1);
+            if (tp == null) throw new ParseException("ожидается цель после '" + word(t, idx) + "'");
+            target = tp.target();
+            idx = tp.end();
+        }
+        if (op.equals("unlock")) {
+            return new Effects.CameraPerspective(target, -1, false);
+        }
+        if (op.equals("reset")) {
+            return new Effects.CameraPerspective(target, -2, false);
+        }
+        int mode = -1; // -1 = keep current (valid for "lock perspective of player")
+        boolean lockF5 = op.equals("lock");
+        while (idx < t.size()) {
+            String w = word(t, idx);
+            if (w.equals("to")) {
+                idx++;
+                continue;
+            }
+            int parsed = parsePerspectiveModeWord(w);
+            if (parsed >= 0) {
+                mode = parsed;
+                idx++;
+            } else if (w.equals("locked") || w.equals("lock") || w.equals("lock_f5") || w.equals("lock-f5") || w.equals("no_f5")) {
+                lockF5 = true;
+                idx++;
+            } else if (w.equals("unlocked") || w.equals("free") || w.equals("allow_f5") || w.equals("free_f5")) {
+                lockF5 = false;
+                idx++;
+            } else {
+                throw new ParseException("неизвестный параметр perspective: '" + t.get(idx).value()
+                        + "' (ожидается first_person | third_person | third_person_back | third_person_front [locked])");
+            }
+        }
+        if (op.equals("set") && mode < 0) {
+            throw new ParseException("укажите перспективу: set perspective of player to first_person | third_person | third_person_front [locked]");
+        }
+        return new Effects.CameraPerspective(target, mode, lockF5);
+    }
+
+    private static int parsePerspectiveModeWord(String w) {
+        return switch (w.toLowerCase(Locale.ROOT).replace('-', '_')) {
+            case "first_person", "first", "1st", "fp", "fpv", "firstperson" -> 0;
+            case "third_person", "third_person_back", "third", "3rd", "tp", "tpv", "back", "thirdperson", "thirdperson_back" -> 1;
+            case "third_person_front", "front", "selfie", "tp_front", "3rd_front", "thirdperson_front" -> 2;
+            default -> -1;
+        };
     }
 
     private Action parseMoveCamera(List<Token> t) throws ParseException {
@@ -11669,6 +12116,7 @@ public final class ScriptParser {
         int viewDistance = 5;
         byte keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_FREE;
         boolean allowInteract = false;
+        boolean lockPerspective = true;
 
         while (idx < t.size()) {
             String w = word(t, idx);
@@ -11740,6 +12188,10 @@ public final class ScriptParser {
                 allowInteract = true; idx++;
             } else if (w.equals("lock_interact") || w.equals("lock-interact") || w.equals("no_interact") || w.equals("no-interact")) {
                 allowInteract = false; idx++;
+            } else if (w.equals("lock_f5") || w.equals("lock-f5") || w.equals("lock_perspective") || w.equals("lock-perspective") || w.equals("no_f5")) {
+                lockPerspective = true; idx++;
+            } else if (w.equals("allow_f5") || w.equals("allow-f5") || w.equals("free_f5") || w.equals("free-f5") || w.equals("unlock_f5") || w.equals("free_perspective")) {
+                lockPerspective = false; idx++;
             } else if (w.equals("infinite") || w.equals("forever")) {
                 infinite = true; idx++;
             } else if (w.equals("lock") || w.equals("lock_move")) {
@@ -11782,7 +12234,8 @@ public final class ScriptParser {
         return new Effects.CameraCutscene(false, target, null, fromP.expression(), toP.expression(),
                 null, null, null, null, null, null, duration, ticksPerUnit,
                 lookEnt, lookNpc, lookPlace, lx, ly, lz,
-                lock, lockLook, hideHand, infinite, loadChunks, forceCctv, viewDistance, keyLockMode, allowInteract);
+                lock, lockLook, hideHand, infinite, loadChunks, forceCctv, viewDistance, keyLockMode, allowInteract,
+                lockPerspective, false, null, null, null, null, null, true, true);
     }
 
     private static boolean looksGluedDurationToken(Token tok) {
@@ -13548,16 +14001,23 @@ public final class ScriptParser {
 
     /**
      * Разбирает заголовки событий анимаций (строго раздельно для PlayerAnimatorAPI и GeckoLib):
-     * - on player animation|anim start|finish|end [of "<id>"]:
-     * - on geo entity|mob animation|anim start|finish|end [of "<name>"]:
-     * - on geo block animation|anim start|finish|end [of "<name>"]:
-     * - on geo item animation|anim start|finish|end [of "<name>"]:
+     * - on player animation|anim start|tick|playing|progress|finish|end [of "<id>"]:
+     * - on geo entity|mob animation|anim start|tick|playing|finish|end [of "<name>"]:
+     * - on geo block animation|anim start|tick|playing|finish|end [of "<name>"]:
+     * - on geo item animation|anim start|tick|playing|finish|end [of "<name>"]:
+     * - on [geo] prop animation|anim start|tick|playing|finish|end [of "<name|slot:name>"]:
      */
     private boolean tryParseAnimationEventHeader(Line headerLine, String rawRest, String rest, List<Line> body) {
         record AnimEventPrefix(String prefix, ScriptEvent event) {}
         AnimEventPrefix[] table = {
                 new AnimEventPrefix("player animation start", ScriptEvent.PLAYER_ANIM_START),
                 new AnimEventPrefix("player anim start", ScriptEvent.PLAYER_ANIM_START),
+                new AnimEventPrefix("player animation tick", ScriptEvent.PLAYER_ANIM_TICK),
+                new AnimEventPrefix("player anim tick", ScriptEvent.PLAYER_ANIM_TICK),
+                new AnimEventPrefix("player animation playing", ScriptEvent.PLAYER_ANIM_TICK),
+                new AnimEventPrefix("player anim playing", ScriptEvent.PLAYER_ANIM_TICK),
+                new AnimEventPrefix("player animation progress", ScriptEvent.PLAYER_ANIM_TICK),
+                new AnimEventPrefix("player anim progress", ScriptEvent.PLAYER_ANIM_TICK),
                 new AnimEventPrefix("player animation finish", ScriptEvent.PLAYER_ANIM_FINISH),
                 new AnimEventPrefix("player animation end", ScriptEvent.PLAYER_ANIM_FINISH),
                 new AnimEventPrefix("player anim finish", ScriptEvent.PLAYER_ANIM_FINISH),
@@ -13567,6 +14027,14 @@ public final class ScriptParser {
                 new AnimEventPrefix("geo entity anim start", ScriptEvent.GEO_ENTITY_ANIM_START),
                 new AnimEventPrefix("geo mob animation start", ScriptEvent.GEO_ENTITY_ANIM_START),
                 new AnimEventPrefix("geo mob anim start", ScriptEvent.GEO_ENTITY_ANIM_START),
+                new AnimEventPrefix("geo entity animation tick", ScriptEvent.GEO_ENTITY_ANIM_TICK),
+                new AnimEventPrefix("geo entity anim tick", ScriptEvent.GEO_ENTITY_ANIM_TICK),
+                new AnimEventPrefix("geo entity animation playing", ScriptEvent.GEO_ENTITY_ANIM_TICK),
+                new AnimEventPrefix("geo entity anim playing", ScriptEvent.GEO_ENTITY_ANIM_TICK),
+                new AnimEventPrefix("geo mob animation tick", ScriptEvent.GEO_ENTITY_ANIM_TICK),
+                new AnimEventPrefix("geo mob anim tick", ScriptEvent.GEO_ENTITY_ANIM_TICK),
+                new AnimEventPrefix("geo mob animation playing", ScriptEvent.GEO_ENTITY_ANIM_TICK),
+                new AnimEventPrefix("geo mob anim playing", ScriptEvent.GEO_ENTITY_ANIM_TICK),
                 new AnimEventPrefix("geo entity animation finish", ScriptEvent.GEO_ENTITY_ANIM_FINISH),
                 new AnimEventPrefix("geo entity animation end", ScriptEvent.GEO_ENTITY_ANIM_FINISH),
                 new AnimEventPrefix("geo entity anim finish", ScriptEvent.GEO_ENTITY_ANIM_FINISH),
@@ -13578,6 +14046,10 @@ public final class ScriptParser {
 
                 new AnimEventPrefix("geo block animation start", ScriptEvent.GEO_BLOCK_ANIM_START),
                 new AnimEventPrefix("geo block anim start", ScriptEvent.GEO_BLOCK_ANIM_START),
+                new AnimEventPrefix("geo block animation tick", ScriptEvent.GEO_BLOCK_ANIM_TICK),
+                new AnimEventPrefix("geo block anim tick", ScriptEvent.GEO_BLOCK_ANIM_TICK),
+                new AnimEventPrefix("geo block animation playing", ScriptEvent.GEO_BLOCK_ANIM_TICK),
+                new AnimEventPrefix("geo block anim playing", ScriptEvent.GEO_BLOCK_ANIM_TICK),
                 new AnimEventPrefix("geo block animation finish", ScriptEvent.GEO_BLOCK_ANIM_FINISH),
                 new AnimEventPrefix("geo block animation end", ScriptEvent.GEO_BLOCK_ANIM_FINISH),
                 new AnimEventPrefix("geo block anim finish", ScriptEvent.GEO_BLOCK_ANIM_FINISH),
@@ -13585,10 +14057,35 @@ public final class ScriptParser {
 
                 new AnimEventPrefix("geo item animation start", ScriptEvent.GEO_ITEM_ANIM_START),
                 new AnimEventPrefix("geo item anim start", ScriptEvent.GEO_ITEM_ANIM_START),
+                new AnimEventPrefix("geo item animation tick", ScriptEvent.GEO_ITEM_ANIM_TICK),
+                new AnimEventPrefix("geo item anim tick", ScriptEvent.GEO_ITEM_ANIM_TICK),
+                new AnimEventPrefix("geo item animation playing", ScriptEvent.GEO_ITEM_ANIM_TICK),
+                new AnimEventPrefix("geo item anim playing", ScriptEvent.GEO_ITEM_ANIM_TICK),
                 new AnimEventPrefix("geo item animation finish", ScriptEvent.GEO_ITEM_ANIM_FINISH),
                 new AnimEventPrefix("geo item animation end", ScriptEvent.GEO_ITEM_ANIM_FINISH),
                 new AnimEventPrefix("geo item anim finish", ScriptEvent.GEO_ITEM_ANIM_FINISH),
-                new AnimEventPrefix("geo item anim end", ScriptEvent.GEO_ITEM_ANIM_FINISH)
+                new AnimEventPrefix("geo item anim end", ScriptEvent.GEO_ITEM_ANIM_FINISH),
+
+                new AnimEventPrefix("geo prop animation start", ScriptEvent.GEO_PROP_ANIM_START),
+                new AnimEventPrefix("geo prop anim start", ScriptEvent.GEO_PROP_ANIM_START),
+                new AnimEventPrefix("prop animation start", ScriptEvent.GEO_PROP_ANIM_START),
+                new AnimEventPrefix("prop anim start", ScriptEvent.GEO_PROP_ANIM_START),
+                new AnimEventPrefix("geo prop animation tick", ScriptEvent.GEO_PROP_ANIM_TICK),
+                new AnimEventPrefix("geo prop anim tick", ScriptEvent.GEO_PROP_ANIM_TICK),
+                new AnimEventPrefix("geo prop animation playing", ScriptEvent.GEO_PROP_ANIM_TICK),
+                new AnimEventPrefix("geo prop anim playing", ScriptEvent.GEO_PROP_ANIM_TICK),
+                new AnimEventPrefix("prop animation tick", ScriptEvent.GEO_PROP_ANIM_TICK),
+                new AnimEventPrefix("prop anim tick", ScriptEvent.GEO_PROP_ANIM_TICK),
+                new AnimEventPrefix("prop animation playing", ScriptEvent.GEO_PROP_ANIM_TICK),
+                new AnimEventPrefix("prop anim playing", ScriptEvent.GEO_PROP_ANIM_TICK),
+                new AnimEventPrefix("geo prop animation finish", ScriptEvent.GEO_PROP_ANIM_FINISH),
+                new AnimEventPrefix("geo prop animation end", ScriptEvent.GEO_PROP_ANIM_FINISH),
+                new AnimEventPrefix("geo prop anim finish", ScriptEvent.GEO_PROP_ANIM_FINISH),
+                new AnimEventPrefix("geo prop anim end", ScriptEvent.GEO_PROP_ANIM_FINISH),
+                new AnimEventPrefix("prop animation finish", ScriptEvent.GEO_PROP_ANIM_FINISH),
+                new AnimEventPrefix("prop animation end", ScriptEvent.GEO_PROP_ANIM_FINISH),
+                new AnimEventPrefix("prop anim finish", ScriptEvent.GEO_PROP_ANIM_FINISH),
+                new AnimEventPrefix("prop anim end", ScriptEvent.GEO_PROP_ANIM_FINISH)
         };
         for (AnimEventPrefix row : table) {
             if (rest.equals(row.prefix) || rest.startsWith(row.prefix + " ")) {

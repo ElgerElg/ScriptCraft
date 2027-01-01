@@ -2534,6 +2534,150 @@ public final class Effects {
             com.scriptcraft.network.CameraEffectPacket pkt = com.scriptcraft.network.CameraEffectPacket.reset();
             for (ServerPlayer p : target.resolve(ctx)) {
                 com.scriptcraft.network.ModNetwork.sendTo(p, pkt);
+                com.scriptcraft.world.RemoteCameraManager.deactivate(p);
+            }
+        }
+    }
+
+    /**
+     * Управление перспективой (F5) и её блокировкой (v1.5.7):
+     * - set perspective of <target> to first_person|third_person|third_person_front [locked|unlocked]
+     * - lock perspective of <target> [to ...]
+     * - unlock|reset perspective of <target>
+     */
+    public record CameraPerspective(@Nullable Target target, int cameraTypeMode, boolean lockF5) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            List<ServerPlayer> viewers = target == null
+                    ? (ctx.player() == null ? List.of() : List.of(ctx.player()))
+                    : target.resolve(ctx);
+            if (viewers.isEmpty()) return;
+            var pkt = com.scriptcraft.network.CameraEffectPacket.perspective(cameraTypeMode, lockF5);
+            for (ServerPlayer p : viewers) {
+                com.scriptcraft.network.ModNetwork.sendTo(p, pkt);
+            }
+        }
+    }
+
+    /**
+     * Плавный поворот / изменение параметров активной камеры или взгляда игрока из скрипта (v1.5.7):
+     * - rotate camera [of <target>] to yaw <Y> [pitch <P>] [distance <D>] [height <H>] [shoulder <S>] [in <N>s]
+     * - rotate camera [of <target>] by yaw <dY> [pitch <dP>] [in <N>s]
+     * - rotate camera [of <target>] to look at <entity|npc|loc|x y z> [in <N>s]
+     * - set camera orbit [of <target>] [yaw <Y>] [pitch <P>] [distance <D>] [height <H>] [shoulder <S>] [world_yaw|relative_yaw] [no_clip|collide] [in <N>s]
+     */
+    public record CameraRotate(
+            @Nullable Target target,
+            @Nullable Expression yawExpr,
+            @Nullable Expression pitchExpr,
+            @Nullable Expression distExpr,
+            @Nullable Expression heightExpr,
+            @Nullable Expression shoulderExpr,
+            @Nullable Expression duration,
+            int ticksPerUnit,
+            boolean relativeDelta,
+            boolean clearLookIfAngles,
+            @Nullable Boolean relativeYawFlag,
+            @Nullable Boolean clipWallsFlag,
+            @Nullable Boolean lockPerspectiveFlag,
+            @Nullable EntityTarget lookEntity,
+            @Nullable Expression lookNpcId,
+            @Nullable Expression lookPlace,
+            @Nullable Expression lookX, @Nullable Expression lookY, @Nullable Expression lookZ
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            List<ServerPlayer> viewers = target == null
+                    ? (ctx.player() == null ? List.of() : List.of(ctx.player()))
+                    : target.resolve(ctx);
+            if (viewers.isEmpty()) return;
+
+            int durTicks = duration == null ? 0
+                    : Math.max(0, Math.min(20 * 600, (int) Math.round(number(duration, ctx) * ticksPerUnit)));
+
+            int flags = 0;
+            float yaw = 0f, pitch = 0f, dist = 3.5f, height = 1.65f, shoulder = 0f;
+            if (yawExpr != null) {
+                flags |= com.scriptcraft.network.CameraPathPacket.UPD_YAW;
+                yaw = (float) number(yawExpr, ctx);
+            }
+            if (pitchExpr != null) {
+                flags |= com.scriptcraft.network.CameraPathPacket.UPD_PITCH;
+                pitch = (float) number(pitchExpr, ctx);
+            }
+            if (distExpr != null) {
+                flags |= com.scriptcraft.network.CameraPathPacket.UPD_DISTANCE;
+                dist = (float) number(distExpr, ctx);
+            }
+            if (heightExpr != null) {
+                flags |= com.scriptcraft.network.CameraPathPacket.UPD_HEIGHT;
+                height = (float) number(heightExpr, ctx);
+            }
+            if (shoulderExpr != null) {
+                flags |= com.scriptcraft.network.CameraPathPacket.UPD_SHOULDER;
+                shoulder = (float) number(shoulderExpr, ctx);
+            }
+            if (relativeDelta) {
+                flags |= com.scriptcraft.network.CameraPathPacket.UPD_DELTA;
+            }
+            boolean relYawVal = true;
+            if (relativeYawFlag != null) {
+                flags |= com.scriptcraft.network.CameraPathPacket.UPD_RELATIVE_YAW;
+                relYawVal = relativeYawFlag;
+            }
+            boolean clipVal = true;
+            if (clipWallsFlag != null) {
+                flags |= com.scriptcraft.network.CameraPathPacket.UPD_CLIP_WALLS;
+                clipVal = clipWallsFlag;
+            }
+            boolean lockPerspVal = true;
+            if (lockPerspectiveFlag != null) {
+                flags |= com.scriptcraft.network.CameraPathPacket.UPD_LOCK_PERSPECTIVE;
+                lockPerspVal = lockPerspectiveFlag;
+            }
+
+            boolean wantsLook = lookNpcId != null || lookEntity != null || lookPlace != null
+                    || (lookX != null && lookY != null && lookZ != null);
+            if (!wantsLook && clearLookIfAngles && (yawExpr != null || pitchExpr != null)) {
+                flags |= com.scriptcraft.network.CameraPathPacket.UPD_CLEAR_LOOK;
+            }
+
+            for (ServerPlayer viewer : viewers) {
+                boolean hasLook = false;
+                double lx = 0, ly = 0, lz = 0;
+                int entNetId = -1;
+                int vFlags = flags;
+                if (lookNpcId != null) {
+                    var npc = NpcManager.find(ctx.server(), Expression.toText(lookNpcId.evaluate(ctx)).strip());
+                    if (npc != null) {
+                        hasLook = true;
+                        entNetId = npc.getId();
+                        lx = npc.getX(); ly = npc.getEyeY(); lz = npc.getZ();
+                    }
+                } else if (lookEntity != null) {
+                    Entity le = lookEntity.first(ctx);
+                    if (le != null) {
+                        hasLook = true;
+                        entNetId = le.getId();
+                        lx = le.getX(); ly = le.getEyeY(); lz = le.getZ();
+                    }
+                } else if (lookX != null && lookY != null && lookZ != null) {
+                    hasLook = true;
+                    lx = CameraCutscene.parseExprOrRel(lookX, viewer.getX(), ctx);
+                    ly = CameraCutscene.parseExprOrRel(lookY, viewer.getY(), ctx);
+                    lz = CameraCutscene.parseExprOrRel(lookZ, viewer.getZ(), ctx);
+                } else if (lookPlace != null) {
+                    ScriptLocation l = Places.require(lookPlace, ctx);
+                    hasLook = true;
+                    lx = l.x(); ly = l.y(); lz = l.z();
+                }
+                if (hasLook) {
+                    vFlags |= com.scriptcraft.network.CameraPathPacket.UPD_SET_LOOK;
+                }
+                var pkt = com.scriptcraft.network.CameraPathPacket.updateCamera(
+                        durTicks, vFlags, yaw, pitch, dist, height, shoulder,
+                        relYawVal, clipVal, lockPerspVal, hasLook, lx, ly, lz, entNetId);
+                com.scriptcraft.network.ModNetwork.sendTo(viewer, pkt);
             }
         }
     }
@@ -4032,7 +4176,7 @@ public final class Effects {
         }
     }
 
-    /** Плавный пролёт камеры / катсцена по точкам Catmull-Rom и удалённые CCTV-камеры в дальних чанках (v1.5.5). */
+    /** Плавный пролёт камеры / катсцена по точкам Catmull-Rom, удалённые CCTV-камеры и закреплённая 3rd-person камера (v1.5.7). */
     public record CameraCutscene(
             boolean stop,
             @Nullable Target target,
@@ -4056,8 +4200,48 @@ public final class Effects {
             boolean forceCctv,
             int viewDistance,
             byte keyLockMode,
-            boolean allowInteract
+            boolean allowInteract,
+            boolean lockPerspective,
+            boolean followMode,
+            @Nullable EntityTarget followEntity,
+            @Nullable Expression followNpcId,
+            @Nullable Expression orbitDistance,
+            @Nullable Expression orbitHeight,
+            @Nullable Expression orbitShoulder,
+            boolean orbitRelativeYaw,
+            boolean orbitClipWalls
     ) implements Action {
+        public CameraCutscene(
+                boolean stop,
+                @Nullable Target target,
+                @Nullable Expression pointsSpec,
+                @Nullable Expression fromLoc,
+                @Nullable Expression toLoc,
+                @Nullable Expression atLoc,
+                @Nullable Expression atX, @Nullable Expression atY, @Nullable Expression atZ,
+                @Nullable Expression atYaw, @Nullable Expression atPitch,
+                @Nullable Expression duration,
+                int ticksPerUnit,
+                @Nullable EntityTarget lookEntity,
+                @Nullable Expression lookNpcId,
+                @Nullable Expression lookPlace,
+                @Nullable Expression lookX, @Nullable Expression lookY, @Nullable Expression lookZ,
+                boolean lockInput,
+                boolean lockLook,
+                boolean hideHand,
+                boolean infinite,
+                boolean loadChunks,
+                boolean forceCctv,
+                int viewDistance,
+                byte keyLockMode,
+                boolean allowInteract
+        ) {
+            this(stop, target, pointsSpec, fromLoc, toLoc, atLoc, atX, atY, atZ, atYaw, atPitch,
+                    duration, ticksPerUnit, lookEntity, lookNpcId, lookPlace, lookX, lookY, lookZ,
+                    lockInput, lockLook, hideHand, infinite, loadChunks, forceCctv, viewDistance,
+                    keyLockMode, allowInteract, true, false, null, null, null, null, null, true, true);
+        }
+
         @Override
         public void execute(ExecutionContext ctx) {
             List<ServerPlayer> viewers = target == null
@@ -4081,7 +4265,23 @@ public final class Effects {
 
             for (ServerPlayer viewer : viewers) {
                 List<com.scriptcraft.network.CameraPathPacket.Waypoint> waypoints = new java.util.ArrayList<>();
-                if (atLoc != null) {
+                int followEntNetId = -1;
+                float fDist = 3.5f, fHeight = 1.65f, fShoulder = 0f, fYaw = 0f, fPitch = 12f;
+
+                if (followMode) {
+                    if (followNpcId != null) {
+                        var npc = NpcManager.find(ctx.server(), Expression.toText(followNpcId.evaluate(ctx)).strip());
+                        if (npc != null) followEntNetId = npc.getId();
+                    } else if (followEntity != null) {
+                        Entity fe = followEntity.first(ctx);
+                        if (fe != null && fe != viewer) followEntNetId = fe.getId();
+                    }
+                    fDist = orbitDistance != null ? (float) Math.max(0.0, Math.min(64.0, number(orbitDistance, ctx))) : 3.5f;
+                    fHeight = orbitHeight != null ? (float) Math.max(-16.0, Math.min(32.0, number(orbitHeight, ctx))) : 1.65f;
+                    fShoulder = orbitShoulder != null ? (float) Math.max(-16.0, Math.min(16.0, number(orbitShoulder, ctx))) : 0f;
+                    fYaw = atYaw != null ? (float) number(atYaw, ctx) : (orbitRelativeYaw ? 0f : viewer.getYRot());
+                    fPitch = atPitch != null ? (float) number(atPitch, ctx) : (lockLook ? 12f : 0f);
+                } else if (atLoc != null) {
                     ScriptLocation loc = Places.require(atLoc, ctx);
                     float wyaw = atYaw != null ? (float) number(atYaw, ctx) : loc.yaw();
                     float wpitch = atPitch != null ? (float) number(atPitch, ctx) : loc.pitch();
@@ -4132,7 +4332,7 @@ public final class Effects {
                     waypoints.add(new com.scriptcraft.network.CameraPathPacket.Waypoint(a.x(), a.y(), a.z(), a.yaw(), a.pitch(), false));
                     waypoints.add(new com.scriptcraft.network.CameraPathPacket.Waypoint(b.x(), b.y(), b.z(), b.yaw(), b.pitch(), false));
                 }
-                if (waypoints.isEmpty()) continue;
+                if (!followMode && waypoints.isEmpty()) continue;
 
                 boolean hasLook = false;
                 double lx = 0, ly = 0, lz = 0;
@@ -4163,16 +4363,23 @@ public final class Effects {
                 }
 
                 // Сначала переключаем камеру и ClientChunkCache на клиенте, и только затем запускаем стриминг чанков с сервера!
-                boolean remoteView = com.scriptcraft.world.RemoteCameraManager.willUseRemoteView(
+                boolean remoteView = !followMode && com.scriptcraft.world.RemoteCameraManager.willUseRemoteView(
                         viewer, waypoints, loadChunks, forceCctv);
 
                 var pkt = new com.scriptcraft.network.CameraPathPacket(
-                        false, waypoints, durTicks, hasLook, lx, ly, lz, entNetId,
-                        lockInput, lockLook, hideHand, infinite, keyLockMode, remoteView, allowInteract);
+                        com.scriptcraft.network.CameraPathPacket.MODE_PLAY, waypoints, durTicks,
+                        hasLook, lx, ly, lz, entNetId,
+                        lockInput, lockLook, hideHand, infinite, keyLockMode, remoteView, allowInteract,
+                        lockPerspective, followMode, followEntNetId, fDist, fHeight, fShoulder, fYaw, fPitch,
+                        orbitRelativeYaw, orbitClipWalls, 0);
                 com.scriptcraft.network.ModNetwork.sendTo(viewer, pkt);
 
-                com.scriptcraft.world.RemoteCameraManager.activate(
-                        viewer, waypoints, durTicks, infinite, loadChunks, forceCctv, viewDistance, lockInput);
+                if (followMode) {
+                    com.scriptcraft.world.RemoteCameraManager.deactivate(viewer);
+                } else {
+                    com.scriptcraft.world.RemoteCameraManager.activate(
+                            viewer, waypoints, durTicks, infinite, loadChunks, forceCctv, viewDistance, lockInput);
+                }
             }
         }
 
@@ -4185,7 +4392,7 @@ public final class Effects {
             return Double.parseDouble(t);
         }
 
-        private static double parseExprOrRel(Expression expr, double origin, ExecutionContext ctx) {
+        static double parseExprOrRel(Expression expr, double origin, ExecutionContext ctx) {
             Object val = expr.evaluate(ctx);
             String txt = Expression.toText(val).strip();
             if (txt.startsWith("~")) {
