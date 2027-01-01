@@ -2,6 +2,7 @@ package com.scriptcraft.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.scriptcraft.client.ClientPiPCameraEngine;
+import com.scriptcraft.client.PiPLevelRendererBridge;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;

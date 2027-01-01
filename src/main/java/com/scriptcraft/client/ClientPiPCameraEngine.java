@@ -12,7 +12,6 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import com.scriptcraft.ScriptCraft;
 import com.scriptcraft.mixin.LevelRendererPiPAccessor;
 import com.scriptcraft.mixin.MinecraftRenderTargetMixin;
-import com.scriptcraft.mixin.PiPLevelRendererBridge;
 import com.scriptcraft.screen.CameraElement;
 import com.scriptcraft.screen.Layout;
 import com.scriptcraft.screen.ScreenElement;
