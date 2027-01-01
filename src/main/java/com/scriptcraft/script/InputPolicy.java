@@ -204,7 +204,7 @@ public final class InputPolicy {
             return !key.startsWith("_") && !key.contains("%") && !key.endsWith("::*");
         }
         if (e instanceof Expression.Text x) return !x.raw().contains("%") ||
-                Set.of("%moved%","%turned%","%sprinting%","%sneaking%","%player%","%uuid%","%key%","%menu%","%screen%").contains(x.raw());
+                Set.of("%moved%","%turned%","%sprinting%","%walking%","%moving%","%sneaking%","%player%","%uuid%","%key%","%menu%","%screen%").contains(x.raw());
         if (e instanceof Expression.MathBinary x) return safe(x.left()) && safe(x.right());
         if (e instanceof Expression.Property x) return x.target() instanceof Target.Self;
         if (e instanceof ScriptAttributes.Read x) return x.target() instanceof EntityTarget.Players players

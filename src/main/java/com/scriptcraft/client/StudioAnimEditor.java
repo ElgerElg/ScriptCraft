@@ -398,6 +398,7 @@ public final class StudioAnimEditor {
         DOC.nextAnimation = temp.nextAnimation == null ? "" : temp.nextAnimation;
         DOC.transitionTicks = temp.transitionTicks;
         DOC.torsoParenting = temp.torsoParenting;
+        DOC.dynamicHitbox = temp.dynamicHitbox;
         DOC.uuid = temp.uuid;
         for (BoneId b : BoneId.values()) {
             for (Channel ch : Channel.values()) {
@@ -1172,6 +1173,10 @@ public final class StudioAnimEditor {
             renderStandalonePlayerModel(g, mc, cx, cy, pxPerBlock, camPitch, camYaw, pivotY);
         }
 
+        if (DOC.dynamicHitbox) {
+            renderDynamicHitboxWireframe(g, lastEntityToScreen);
+        }
+
         computeBoneProjections(lastEntityToScreen);
         updateViewportHover(mx, my, x, y, w, h);
         renderSkeletonOverlayAndGizmo(g, font, mx, my);
@@ -1392,6 +1397,53 @@ public final class StudioAnimEditor {
         drawSmoothLine(g, f1.x, f1.y, fl.x, fl.y, 1.4f, 0xBB4CC38A);
         drawSmoothLine(g, f1.x, f1.y, fr.x, fr.y, 1.4f, 0xBB4CC38A);
         g.flush();
+    }
+
+    /** Рисует живую зелёную 3D-рамку динамического хитбокса и уровень глаз, когда включён DOC.dynamicHitbox. */
+    private static void renderDynamicHitboxWireframe(GuiGraphics g, Matrix4f entityToScreen) {
+        var box = com.scriptcraft.script.runtime.PlayerAnimHitboxManager.computeBox(DOC.asHitboxSource(), playhead, 180f);
+        float x0 = (float) box.minX(), y0 = (float) box.minY(), z0 = (float) box.minZ();
+        float x1 = (float) box.maxX(), y1 = (float) box.maxY(), z1 = (float) box.maxZ();
+        Vector4f c000 = project(entityToScreen, x0, y0, z0);
+        Vector4f c100 = project(entityToScreen, x1, y0, z0);
+        Vector4f c010 = project(entityToScreen, x0, y1, z0);
+        Vector4f c110 = project(entityToScreen, x1, y1, z0);
+        Vector4f c001 = project(entityToScreen, x0, y0, z1);
+        Vector4f c101 = project(entityToScreen, x1, y0, z1);
+        Vector4f c011 = project(entityToScreen, x0, y1, z1);
+        Vector4f c111 = project(entityToScreen, x1, y1, z1);
+
+        int col = 0xCC4CC38A;
+        g.pose().pushPose();
+        g.pose().translate(0f, 0f, 305f);
+        drawSmoothLine(g, c000.x, c000.y, c100.x, c100.y, 1.25f, col);
+        drawSmoothLine(g, c100.x, c100.y, c101.x, c101.y, 1.25f, col);
+        drawSmoothLine(g, c101.x, c101.y, c001.x, c001.y, 1.25f, col);
+        drawSmoothLine(g, c001.x, c001.y, c000.x, c000.y, 1.25f, col);
+
+        drawSmoothLine(g, c010.x, c010.y, c110.x, c110.y, 1.25f, col);
+        drawSmoothLine(g, c110.x, c110.y, c111.x, c111.y, 1.25f, col);
+        drawSmoothLine(g, c111.x, c111.y, c011.x, c011.y, 1.25f, col);
+        drawSmoothLine(g, c011.x, c011.y, c010.x, c010.y, 1.25f, col);
+
+        drawSmoothLine(g, c000.x, c000.y, c010.x, c010.y, 1.25f, col);
+        drawSmoothLine(g, c100.x, c100.y, c110.x, c110.y, 1.25f, col);
+        drawSmoothLine(g, c101.x, c101.y, c111.x, c111.y, 1.25f, col);
+        drawSmoothLine(g, c001.x, c001.y, c011.x, c011.y, 1.25f, col);
+
+        // Уровень глаз (eyeHeight)
+        float ey = box.eyeHeight();
+        Vector4f e0 = project(entityToScreen, x0, ey, z0);
+        Vector4f e1 = project(entityToScreen, x1, ey, z0);
+        Vector4f e2 = project(entityToScreen, x1, ey, z1);
+        Vector4f e3 = project(entityToScreen, x0, ey, z1);
+        int eyeCol = 0xCCF0B85B;
+        drawSmoothLine(g, e0.x, e0.y, e1.x, e1.y, 1.1f, eyeCol);
+        drawSmoothLine(g, e1.x, e1.y, e2.x, e2.y, 1.1f, eyeCol);
+        drawSmoothLine(g, e2.x, e2.y, e3.x, e3.y, 1.1f, eyeCol);
+        drawSmoothLine(g, e3.x, e3.y, e0.x, e0.y, 1.1f, eyeCol);
+        g.flush();
+        g.pose().popPose();
     }
 
     private static void beginActiveViewportPreview(boolean firstPerson) {
@@ -2115,7 +2167,7 @@ public final class StudioAnimEditor {
         int extraH = (selectedBone.bendable ? 42 : 0)
                 + (selectedBone == BoneId.TORSO ? 22 : 0)
                 + (DOC.loopMode == LoopMode.LOOP ? 18 : 0)
-                + 68; // секция Pivot + пресеты
+                + 90; // секция Pivot + пресеты + тумблер Динам. хитбокс
         int neededH = 324 + extraH;
         inspectorMaxScroll = Math.max(0, neededH - bodyH);
         inspectorScroll = Math.max(0, Math.min(inspectorScroll, inspectorMaxScroll));
@@ -2288,6 +2340,19 @@ public final class StudioAnimEditor {
             g.drawString(font, "t", lbfX + lbfW + 3, cy + 3, MUTED, false);
             cy += 17;
         }
+
+        // Тумблер динамического хитбокса игрока во время анимации (AABB + смещение + поворот + высота глаз)
+        String hbLbl = DOC.dynamicHitbox
+                ? tr("   Динам. хитбокс: ВКЛ", "   Dynamic Hitbox: ON")
+                : tr("   Динам. хитбокс: ВЫКЛ", "   Dynamic Hitbox: OFF");
+        drawClippedBtn(g, font, effMx, effMy, x + 5, cy, innerW, 16, hbLbl, "anim:dyn_hitbox",
+                tr("Менять хитбокс (размер, позицию, поворот и высоту глаз) игрока в реальном времени по позе анимации. Автосброс при стопе или переходе!",
+                        "Dynamically adjust player hitbox (size, offset, rotation & eye height) during animation. Auto-resets on stop or transition!"),
+                DOC.dynamicHitbox, GREEN, bodyTop, bodyBottom);
+        if (cy + 14 > bodyTop && cy < bodyBottom) {
+            StudioIcons.drawCube(g, x + 13f, cy + 8f, 9.5f, DOC.dynamicHitbox ? GREEN : MUTED);
+        }
+        cy += 20;
 
         // Автопереход на другую анимацию (например intro -> idle)
         g.fill(x + 5, cy, x + 5 + innerW, cy + 1, EDGE);
@@ -4105,6 +4170,14 @@ public final class StudioAnimEditor {
                 nextAnimDropdown = next;
                 if (nextAnimDropdown) requestServerFiles();
             }
+            case "anim:dyn_hitbox" -> {
+                DOC.pushUndo();
+                DOC.dynamicHitbox = !DOC.dynamicHitbox;
+                DOC.touch();
+                ClientToasts.push(DOC.dynamicHitbox
+                        ? tr("§aДинамический хитбокс анимации ВКЛ (виден зелёной рамкой)", "§aDynamic animation hitbox ON (green wireframe)")
+                        : tr("§7Динамический хитбокс анимации ВЫКЛ", "§7Dynamic animation hitbox OFF"));
+            }
             case "anim:loop" -> {
                 DOC.pushUndo();
                 LoopMode[] ms = LoopMode.values();
@@ -4200,6 +4273,7 @@ public final class StudioAnimEditor {
         DOC.nextAnimation = "";
         DOC.transitionTicks = 6;
         DOC.torsoParenting = false;
+        DOC.dynamicHitbox = false;
         DOC.uuid = java.util.UUID.randomUUID();
         DOC.markSaved();
         playhead = 0f;

@@ -71,6 +71,7 @@ public final class ClientCameraEffects {
     private static boolean pathRemoteView = false;
     private static boolean pathAllowInteract = false;
     private static boolean pathLockPerspective = true;
+    private static boolean pathFreezeHitbox = false;
     private static CameraType savedCameraTypeBeforeCutscene = null;
 
     // --- Автономная блокировка F5 / перспективы (работает и без катсцен) ---
@@ -294,6 +295,7 @@ public final class ClientCameraEffects {
         pathRemoteView = p.remoteView();
         pathAllowInteract = p.allowInteract();
         pathLockPerspective = p.lockPerspective();
+        pathFreezeHitbox = p.freezeHitbox();
         pathFollowMode = p.followMode();
         pathFollowEntityId = p.followEntityId();
         orbitDistance = Math.max(0f, Math.min(64f, p.orbitDistance()));
@@ -554,6 +556,7 @@ public final class ClientCameraEffects {
 
     public static void stopCutscene() {
         boolean wasRemote = pathRemoteView;
+        boolean wasFreezeHitbox = pathFreezeHitbox;
         boolean hadLockPersp = pathLockPerspective;
         CameraType restoreType = savedCameraTypeBeforeCutscene;
         pathActive = false;
@@ -565,6 +568,7 @@ public final class ClientCameraEffects {
         pathRemoteView = false;
         pathAllowInteract = false;
         pathLockPerspective = false;
+        pathFreezeHitbox = false;
         savedCameraTypeBeforeCutscene = null;
         pathFollowMode = false;
         pathFollowEntityId = -1;
@@ -578,7 +582,7 @@ public final class ClientCameraEffects {
         remoteTicksSinceShift = 0;
         remoteRebuiltAfterArrival = false;
         Minecraft mc = Minecraft.getInstance();
-        if (wasRemote && frozenBodyCaptured && mc.player != null) {
+        if ((wasRemote || wasFreezeHitbox) && frozenBodyCaptured && mc.player != null) {
             mc.player.setPos(frozenBodyX, frozenBodyY, frozenBodyZ);
             mc.player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
             mc.player.fallDistance = 0f;
@@ -639,7 +643,7 @@ public final class ClientCameraEffects {
 
     @SubscribeEvent
     public static void onMovementInput(MovementInputUpdateEvent event) {
-        if (pathActive && pathLockInput) {
+        if (pathActive && (pathLockInput || pathFreezeHitbox)) {
             event.getInput().forwardImpulse = 0f;
             event.getInput().leftImpulse = 0f;
             event.getInput().up = false;
@@ -712,12 +716,25 @@ public final class ClientCameraEffects {
         }
     }
 
+    private static void enforceFrozenHitbox(Minecraft mc) {
+        if (pathActive && frozenBodyCaptured && mc.player != null
+                && (pathFreezeHitbox || (pathRemoteView && pathLockInput))) {
+            mc.player.setPos(frozenBodyX, frozenBodyY, frozenBodyZ);
+            mc.player.xo = mc.player.xOld = frozenBodyX;
+            mc.player.yo = mc.player.yOld = frozenBodyY;
+            mc.player.zo = mc.player.zOld = frozenBodyZ;
+            mc.player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            mc.player.fallDistance = 0f;
+        }
+    }
+
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
         Minecraft mc = Minecraft.getInstance();
         if (event.phase == TickEvent.Phase.START) {
             enforceLockedPlayerRotation(mc);
             enforcePerspectiveLock(mc);
+            enforceFrozenHitbox(mc);
             return;
         }
         if (event.phase != TickEvent.Phase.END) {
@@ -725,6 +742,7 @@ public final class ClientCameraEffects {
         }
         enforceLockedPlayerRotation(mc);
         enforcePerspectiveLock(mc);
+        enforceFrozenHitbox(mc);
         if (mc.isPaused()) {
             return;
         }
@@ -759,15 +777,8 @@ public final class ClientCameraEffects {
             if (mc.level == null || mc.player == null) {
                 stopCutscene();
             } else {
-                // В режиме удалённой CCTV-камеры чанк реального тела может выгрузиться на клиенте — держим тело неподвижно!
-                if (pathRemoteView && pathLockInput && frozenBodyCaptured) {
-                    mc.player.setPos(frozenBodyX, frozenBodyY, frozenBodyZ);
-                    mc.player.xo = frozenBodyX;
-                    mc.player.yo = frozenBodyY;
-                    mc.player.zo = frozenBodyZ;
-                    mc.player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
-                    mc.player.fallDistance = 0f;
-                }
+                // Удерживаем хитбокс/тело неподвижно при freeze_hitbox или в режиме удалённой CCTV-камеры
+                enforceFrozenHitbox(mc);
                 if (!pathInfinite) {
                     pathElapsedTicks++;
                     if (pathElapsedTicks >= pathDurationTicks) {

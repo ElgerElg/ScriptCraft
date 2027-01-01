@@ -68,23 +68,74 @@ public final class RemoteCameraManager {
         }
     }
 
+    private static final class FrozenHitboxSession {
+        final UUID playerId;
+        final ServerLevel level;
+        final double x, y, z;
+        final boolean prevNoGravity;
+        final int endTick; // <= 0 => infinite until stop cutscene
+
+        FrozenHitboxSession(UUID playerId, ServerLevel level, double x, double y, double z, boolean prevNoGravity, int endTick) {
+            this.playerId = playerId;
+            this.level = level;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.prevNoGravity = prevNoGravity;
+            this.endTick = endTick;
+        }
+    }
+
     private static final Map<UUID, RemoteSession> SESSIONS = new ConcurrentHashMap<>();
+    private static final Map<UUID, FrozenHitboxSession> FROZEN_HITBOX = new ConcurrentHashMap<>();
 
     private RemoteCameraManager() {
     }
 
     public static boolean hasAny() {
-        return !SESSIONS.isEmpty();
+        return !SESSIONS.isEmpty() || !FROZEN_HITBOX.isEmpty();
     }
 
     public static boolean isActive(@Nullable ServerPlayer player) {
-        return player != null && SESSIONS.containsKey(player.getUUID());
+        return player != null && (SESSIONS.containsKey(player.getUUID()) || FROZEN_HITBOX.containsKey(player.getUUID()));
+    }
+
+    public static boolean isHitboxFrozen(@Nullable ServerPlayer player) {
+        return player != null && !FROZEN_HITBOX.isEmpty() && FROZEN_HITBOX.containsKey(player.getUUID());
     }
 
     public static boolean shouldFreezeMovement(@Nullable ServerPlayer player) {
-        if (player == null || SESSIONS.isEmpty()) return false;
+        if (player == null) return false;
+        if (!FROZEN_HITBOX.isEmpty() && FROZEN_HITBOX.containsKey(player.getUUID())) return true;
+        if (SESSIONS.isEmpty()) return false;
         RemoteSession s = SESSIONS.get(player.getUUID());
         return s != null && s.freezeMovement;
+    }
+
+    /** Жёстко фиксирует хитбокс и позицию игрока на месте во время катсцены (без сдвига гравитацией, водой или толчками). */
+    public static void freezeHitbox(@Nullable ServerPlayer player, int durationTicks, boolean infinite) {
+        if (player == null || player.getServer() == null) return;
+        UUID id = player.getUUID();
+        FrozenHitboxSession existing = FROZEN_HITBOX.get(id);
+        boolean prevNoGrav = existing != null ? existing.prevNoGravity : player.isNoGravity();
+        double ax = existing != null && existing.level == player.serverLevel() ? existing.x : player.getX();
+        double ay = existing != null && existing.level == player.serverLevel() ? existing.y : player.getY();
+        double az = existing != null && existing.level == player.serverLevel() ? existing.z : player.getZ();
+        int endTick = infinite || durationTicks <= 0 ? 0 : (player.getServer().getTickCount() + durationTicks + 2);
+        FROZEN_HITBOX.put(id, new FrozenHitboxSession(id, player.serverLevel(), ax, ay, az, prevNoGrav, endTick));
+        player.setNoGravity(true);
+        player.setDeltaMovement(Vec3.ZERO);
+        player.fallDistance = 0f;
+        player.hurtMarked = false;
+    }
+
+    public static void unfreezeHitbox(@Nullable ServerPlayer player) {
+        if (player == null) return;
+        FrozenHitboxSession old = FROZEN_HITBOX.remove(player.getUUID());
+        if (old != null && !player.hasDisconnected()) {
+            player.setNoGravity(old.prevNoGravity);
+            player.fallDistance = 0f;
+        }
     }
 
     /** Проверяет заранее, нужен ли режим удалённой прогрузки чанков (чтобы отправить CameraPathPacket ДО chunkMap.move). */
@@ -154,6 +205,7 @@ public final class RemoteCameraManager {
 
     public static void deactivate(@Nullable ServerPlayer player) {
         if (player == null) return;
+        unfreezeHitbox(player);
         RemoteSession old = SESSIONS.remove(player.getUUID());
         if (old == null) return;
         releaseTickets(old);
@@ -167,11 +219,13 @@ public final class RemoteCameraManager {
 
     public static void onLogout(@Nullable ServerPlayer player) {
         if (player == null) return;
+        unfreezeHitbox(player);
         RemoteSession old = SESSIONS.remove(player.getUUID());
         if (old != null) releaseTickets(old);
     }
 
     public static void onServerStopped() {
+        FROZEN_HITBOX.clear();
         for (RemoteSession s : SESSIONS.values()) {
             releaseTickets(s);
         }
@@ -194,8 +248,40 @@ public final class RemoteCameraManager {
     }
 
     public static void tick(@Nullable MinecraftServer server) {
-        if (server == null || SESSIONS.isEmpty()) return;
+        if (server == null) return;
         int nowTick = server.getTickCount();
+
+        // Удерживаем замороженные хитбоксы игроков во время катсцен (работает и для локальных, и для CCTV-катсцен!)
+        if (!FROZEN_HITBOX.isEmpty()) {
+            for (FrozenHitboxSession fs : new ArrayList<>(FROZEN_HITBOX.values())) {
+                ServerPlayer p = server.getPlayerList().getPlayer(fs.playerId);
+                if (p == null || p.hasDisconnected() || !p.isAlive() || p.serverLevel() != fs.level) {
+                    FROZEN_HITBOX.remove(fs.playerId);
+                    if (p != null && !p.hasDisconnected()) {
+                        p.setNoGravity(fs.prevNoGravity);
+                    }
+                    continue;
+                }
+                if (fs.endTick > 0 && nowTick >= fs.endTick) {
+                    unfreezeHitbox(p);
+                    continue;
+                }
+                if (Math.abs(p.getX() - fs.x) > 1e-4 || Math.abs(p.getY() - fs.y) > 1e-4 || Math.abs(p.getZ() - fs.z) > 1e-4) {
+                    p.setPos(fs.x, fs.y, fs.z);
+                }
+                p.xo = p.xOld = fs.x;
+                p.yo = p.yOld = fs.y;
+                p.zo = p.zOld = fs.z;
+                p.setDeltaMovement(Vec3.ZERO);
+                p.fallDistance = 0f;
+                p.hurtMarked = false;
+                if (!p.isNoGravity()) {
+                    p.setNoGravity(true);
+                }
+            }
+        }
+
+        if (SESSIONS.isEmpty()) return;
         List<ServerPlayer> toEnd = null;
 
         for (RemoteSession s : SESSIONS.values()) {

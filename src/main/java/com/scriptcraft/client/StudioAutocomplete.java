@@ -107,6 +107,7 @@ public final class StudioAutocomplete {
         ev("on jump:", "cancel, %player%", "on player jump прыжок");
         ev("on sneak:", "%sneaking%", "on player sneak crouch shift присед");
         ev("on sprint:", "%sprinting%", "on player sprint run бег");
+        ev("on walk:", "%walking%, %moving%", "on player walk walking move ходьба идти");
         ev("on break:", "cancel, %block%, %x%, %y%, %z%", "on player block break mine сломал блок");
         ev("on place:", "cancel, %block%, %x%, %y%, %z%", "on player block place поставил блок");
         ev("on right click:", "cancel, %block%, %item%, clicked entity", "on player right click block air entity пкм");
@@ -467,8 +468,8 @@ public final class StudioAutocomplete {
         eff("set camera fov of player to $0 for 20 ticks", "set camera fov of <цель> to <FOV> for <N> ticks", "зум / FOV камеры", "set camera fov roll tilt reset");
         eff("reset camera of player", "reset camera of <цель>", "сброс эффектов камеры", "reset camera");
         eff("play cutscene for player points \"$0\" for 6 seconds", "play cutscene for <цель> points \"x y z; ...\" for <N> seconds [cctv] [view_distance 5] [lock_f5|allow_f5] [lock_keys|lock_all_keys|free_keys] [free_look] [show_hand]", "катсцена: пролёт (с авто-прогрузкой дальних чанков, блокировкой F5 и настройкой клавиатуры)", "play cutscene camera path spline points cctv load_chunks view_distance lock_f5 lock_keys free_keys free_look show_hand hide_hand катсцена камера пролет");
-        eff("play cutscene for player at {$0} cctv view_distance 5 lock_keys", "play cutscene for <цель> at <лок|X Y Z> [yaw Y] [pitch P] [cctv] [view_distance 2..8] [infinite|for <N>s] [lock_f5|allow_f5] [lock_keys|lock_all_keys|free_keys] [free_look]", "удалённая CCTV-камера в любых чанках (стриминг чанков, мобов, игроков и 3D-звуков)", "play cutscene camera cctv remote static load_chunks view_distance lock_f5 lock_keys lock_all_keys free_keys камера видеонаблюдение чанки");
-        eff("play cutscene for player third_person distance 4.0 height 1.7 yaw 0 pitch 12 lock_f5", "play cutscene for <цель> third_person|follow|orbit [entity] [distance D] [height H] [shoulder S] [yaw Y] [pitch P] [world_yaw|relative_yaw] [no_clip|collide] [lock|unlock] [lock_look|free_look] [lock_f5|allow_f5]", "закреплённая 3rd-person / орбитальная камера от игрока (блокирует F5, управляется rotate camera)", "play cutscene camera third_person follow orbit shoulder distance height yaw pitch lock_f5 третье лицо камера от игрока");
+        eff("play cutscene for player at {$0} cctv view_distance 5 lock_keys freeze_hitbox", "play cutscene for <цель> at <лок|X Y Z> [yaw Y] [pitch P] [cctv] [view_distance 2..8] [infinite|for <N>s] [lock_f5|allow_f5] [lock_keys|lock_all_keys|free_keys] [freeze_hitbox|free_hitbox] [free_look]", "удалённая CCTV-камера в любых чанках (стриминг чанков, звуков и опционально неподвижный хитбокс)", "play cutscene camera cctv remote static load_chunks view_distance lock_f5 lock_keys freeze_hitbox immovable камера видеонаблюдение хитбокс");
+        eff("play cutscene for player third_person distance 4.0 height 1.7 yaw 0 pitch 12 lock_f5", "play cutscene for <цель> third_person|follow|orbit [entity] [distance D] [height H] [shoulder S] [yaw Y] [pitch P] [world_yaw|relative_yaw] [no_clip|collide] [lock|unlock] [freeze_hitbox] [lock_look|free_look] [lock_f5|allow_f5]", "закреплённая 3rd-person / орбитальная камера от игрока (блокирует F5, опционально freeze_hitbox)", "play cutscene camera third_person follow orbit shoulder distance height yaw pitch lock_f5 freeze_hitbox третье лицо камера от игрока");
         eff("rotate camera of player to yaw $0 pitch 12 in 1 second", "rotate camera [of <цель>] to|by yaw <Y> [pitch <P>] [distance <D>] [height <H>] [shoulder <S>] [in <N>s]", "плавно повернуть закреплённую камеру (или взгляд игрока) из скрипта", "rotate turn camera yaw pitch distance height shoulder orbit повернуть камеру");
         eff("set camera orbit of player yaw $0 pitch 15 distance 4.5 in 1 second", "set camera orbit [of <цель>] [yaw Y] [pitch P] [distance D] [height H] [shoulder S] [world_yaw|relative_yaw] [no_clip|collide] [in <N>s]", "плавно изменить угол/дистанцию/плечо орбитальной камеры", "set camera orbit angle rotation distance height shoulder world_yaw relative_yaw");
         eff("lock perspective of player to third_person", "lock perspective [of <цель>] [to first_person|third_person|third_person_front]", "зафиксировать вид камеры (F5) и запретить клиенту переключать перспективу", "lock perspective f5 camera first_person third_person перспектива третье лицо");
@@ -654,6 +655,8 @@ public final class StudioAutocomplete {
         cond("targeted entity is leashed", "targeted entity is leashed", "моб в прицеле на поводке", "targeted entity player is leashed");
         cond("player is sneaking", "player is sneaking", "игрок крадётся (Shift)", "player is sneaking crouching");
         cond("player is sprinting", "player is sprinting", "игрок бежит", "player is sprinting");
+        cond("player is walking", "player is walking", "игрок идёт (обычная ходьба, не бег)", "player is walking walk ходьба идёт");
+        cond("player is moving", "player is moving", "игрок/сущность движется (ходьба, бег, полёт...)", "player is moving движется движение");
         cond("player is flying", "player is flying", "игрок летит", "player is flying gliding swimming sleeping alive burning op");
         cond("player is op", "player is op", "оператор сервера", "player is op permission");
         cond("player is online", "<цель> is online", "игрок в сети", "player is online offline banned");
@@ -922,6 +925,8 @@ public final class StudioAutocomplete {
         ph("%loop-text%", "текст вейпоинта в loop waypoints", "loop waypoint text текст");
         ph("%sneaking%", "крадётся ли (true/false)", "sneak");
         ph("%sprinting%", "бежит ли (true/false)", "sprint");
+        ph("%walking%", "идёт ли обычной ходьбой (true/false)", "walk");
+        ph("%moving%", "движется ли вообще (true/false)", "walk");
         ph("%projectile%", "тип снаряда", "shoot projectile hit");
         ph("%targeted entity%", "сущность в прицеле", "");
         ph("%targeted block%", "блок в прицеле", "");

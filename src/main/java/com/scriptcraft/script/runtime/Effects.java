@@ -3673,6 +3673,7 @@ public final class Effects {
             List<ServerPlayer> audience = viewers == null ? null : viewers.resolve(ctx);
             for (ServerPlayer subject : animated) {
                 if (!AnimationStateTracker.onPlayerPlay(subject, animId, spd)) continue;
+                PlayerAnimHitboxManager.onServerPlay(subject, animId, spd);
                 com.scriptcraft.network.PlayerAnimPacket pkt = com.scriptcraft.network.PlayerAnimPacket.playWithMode(
                         subject.getUUID(), animId, vm, spd, fade);
                 if (audience != null) {
@@ -3705,6 +3706,7 @@ public final class Effects {
             List<ServerPlayer> audience = viewers == null ? null : viewers.resolve(ctx);
             for (ServerPlayer subject : animated) {
                 AnimationStateTracker.onPlayerStop(subject.getUUID());
+                PlayerAnimHitboxManager.clearServer(subject);
                 com.scriptcraft.network.PlayerAnimPacket pkt = com.scriptcraft.network.PlayerAnimPacket.stop(
                         subject.getUUID(), fade);
                 if (audience != null) {
@@ -4345,7 +4347,8 @@ public final class Effects {
             @Nullable Expression orbitHeight,
             @Nullable Expression orbitShoulder,
             boolean orbitRelativeYaw,
-            boolean orbitClipWalls
+            boolean orbitClipWalls,
+            boolean freezeHitbox
     ) implements Action {
         public CameraCutscene(
                 boolean stop,
@@ -4375,7 +4378,7 @@ public final class Effects {
             this(stop, target, pointsSpec, fromLoc, toLoc, atLoc, atX, atY, atZ, atYaw, atPitch,
                     duration, ticksPerUnit, lookEntity, lookNpcId, lookPlace, lookX, lookY, lookZ,
                     lockInput, lockLook, hideHand, infinite, loadChunks, forceCctv, viewDistance,
-                    keyLockMode, allowInteract, true, false, null, null, null, null, null, true, true);
+                    keyLockMode, allowInteract, true, false, null, null, null, null, null, true, true, false);
         }
 
         @Override
@@ -4507,7 +4510,7 @@ public final class Effects {
                         hasLook, lx, ly, lz, entNetId,
                         lockInput, lockLook, hideHand, infinite, keyLockMode, remoteView, allowInteract,
                         lockPerspective, followMode, followEntNetId, fDist, fHeight, fShoulder, fYaw, fPitch,
-                        orbitRelativeYaw, orbitClipWalls, 0);
+                        orbitRelativeYaw, orbitClipWalls, 0, freezeHitbox);
                 com.scriptcraft.network.ModNetwork.sendTo(viewer, pkt);
 
                 if (followMode) {
@@ -4515,6 +4518,11 @@ public final class Effects {
                 } else {
                     com.scriptcraft.world.RemoteCameraManager.activate(
                             viewer, waypoints, durTicks, infinite, loadChunks, forceCctv, viewDistance, lockInput);
+                }
+                if (freezeHitbox) {
+                    com.scriptcraft.world.RemoteCameraManager.freezeHitbox(viewer, durTicks, infinite);
+                } else {
+                    com.scriptcraft.world.RemoteCameraManager.unfreezeHitbox(viewer);
                 }
             }
         }

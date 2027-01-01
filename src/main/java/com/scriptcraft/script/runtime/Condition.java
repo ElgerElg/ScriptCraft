@@ -130,9 +130,9 @@ public interface Condition {
         }
     }
 
-    /** player is [not] sneaking / sprinting / flying / sleeping / burning / op / alive / blocking / gliding / swimming / downloading resources / reloading resources. */
+    /** player is [not] sneaking / sprinting / walking / moving / flying / sleeping / burning / op / alive / blocking / gliding / swimming / downloading resources / reloading resources. */
     enum Check {
-        SNEAKING, SPRINTING, FLYING, SLEEPING, ON_FIRE, OP, ALIVE, BLOCKING, GLIDING, SWIMMING,
+        SNEAKING, SPRINTING, WALKING, MOVING, FLYING, SLEEPING, ON_FIRE, OP, ALIVE, BLOCKING, GLIDING, SWIMMING,
         DOWNLOADING_RESOURCES, RELOADING_RESOURCES, RESOURCES_READY
     }
 
@@ -154,6 +154,8 @@ public interface Condition {
             return switch (check) {
                 case SNEAKING -> p.isCrouching();
                 case SPRINTING -> p.isSprinting();
+                case WALKING -> com.scriptcraft.event.ServerEvents.isWalking(p);
+                case MOVING -> com.scriptcraft.event.ServerEvents.isMoving(p);
                 case FLYING -> p.getAbilities().flying;
                 case SLEEPING -> p.isSleeping();
                 case ON_FIRE -> p.isOnFire();
@@ -543,6 +545,8 @@ public interface Condition {
                     case "burning", "on_fire" -> e.isOnFire();
                     case "sneaking" -> e.isShiftKeyDown();
                     case "sprinting" -> e.isSprinting();
+                    case "walking", "walk" -> com.scriptcraft.event.ServerEvents.isWalking(e);
+                    case "moving" -> com.scriptcraft.event.ServerEvents.isMoving(e);
                     case "swimming" -> e.isSwimming();
                     case "sleeping" -> e instanceof net.minecraft.world.entity.LivingEntity le && le.isSleeping();
                     case "glowing" -> e.isCurrentlyGlowing();

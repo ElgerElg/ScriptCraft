@@ -298,6 +298,7 @@ public final class ClientEvents {
         ClientParticleSystem.reset();
         PlayerBoneScaleTracker.clearAll();
         com.scriptcraft.script.runtime.EntityScaleManager.resetClient();
+        com.scriptcraft.script.runtime.PlayerAnimHitboxManager.resetClient();
         ClientHud.reset();
         ClientBindings.onLoggingOut();
         ClientToasts.clear();

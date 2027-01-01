@@ -30,7 +30,7 @@ public interface Expression {
         SELECTED_SLOT, HOTBAR_SLOT, EMPTY_SLOTS, IP, LANGUAGE, ATTACK_COOLDOWN,
         FALL_DISTANCE, FIRE_TICKS, VELOCITY, SPEED, FACING, LOOK_VECTOR, EYE_LOCATION,
         CHUNK, LIGHT_LEVEL, BLOCK_LIGHT, SKY_LIGHT, BIOME, ARMOR, ENTITY_TYPE,
-        SNEAKING, SPRINTING, SWIMMING, GLIDING, FLYING, ON_GROUND, SLEEPING,
+        SNEAKING, SPRINTING, WALKING, MOVING, SWIMMING, GLIDING, FLYING, ON_GROUND, SLEEPING,
         BLOCKING, BURNING, GLOWING, INVISIBLE, ALIVE, OP,
         LOCATION, ONLINE, SCREEN,
         SKIN, SKIN_MODEL, SKIN_GLOW, CAPE,
@@ -200,6 +200,8 @@ public interface Expression {
                 }
                 case SNEAKING -> e.isShiftKeyDown();
                 case SPRINTING -> e.isSprinting();
+                case WALKING -> com.scriptcraft.event.ServerEvents.isWalking(e);
+                case MOVING -> com.scriptcraft.event.ServerEvents.isMoving(e);
                 case SWIMMING -> e.isSwimming();
                 case GLIDING -> le != null && le.isFallFlying();
                 case FLYING -> p != null ? p.getAbilities().flying : !e.onGround();

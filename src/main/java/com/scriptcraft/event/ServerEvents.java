@@ -69,11 +69,43 @@ import java.util.UUID;
 public final class ServerEvents {
     private static final Map<UUID, Boolean> SNEAK_STATE = new HashMap<>();
     private static final Map<UUID, Boolean> SPRINT_STATE = new HashMap<>();
+    private static final Map<UUID, Boolean> WALK_STATE = new HashMap<>();
+    private static final Map<UUID, Boolean> MOVING_STATE = new HashMap<>();
+    private static final Map<UUID, WalkTrack> WALK_TRACK = new HashMap<>();
     private static final Map<UUID, MoveState> MOVE_STATE = new HashMap<>();
     private static final Map<UUID, Integer> LAST_LEFT_CLICK_TICK = new HashMap<>();
     private static final Map<UUID, Integer> LAST_RIGHT_CLICK_TICK = new HashMap<>();
 
+    private record WalkTrack(ResourceLocation dim, double x, double y, double z, int idleTicks) {
+    }
+
     private record MoveState(ResourceLocation dim, double x, double y, double z, float yaw, float pitch) {
+    }
+
+    /** Проверяет, идёт ли игрок/сущность (движется без спринта, полёта, плавания и транспорта). */
+    public static boolean isWalking(net.minecraft.world.entity.Entity entity) {
+        if (entity == null) return false;
+        if (entity instanceof ServerPlayer sp) {
+            return Boolean.TRUE.equals(WALK_STATE.get(sp.getUUID()));
+        }
+        if (entity.isSprinting() || entity.isSwimming() || entity.isPassenger()) {
+            return false;
+        }
+        double dx = entity.getX() - entity.xo;
+        double dz = entity.getZ() - entity.zo;
+        return (dx * dx + dz * dz) > 0.0004 || entity.getDeltaMovement().horizontalDistanceSqr() > 0.0004;
+    }
+
+    /** Проверяет, движется ли игрок/сущность вообще (ходьба, бег, прыжок, полёт и т.д.). */
+    public static boolean isMoving(net.minecraft.world.entity.Entity entity) {
+        if (entity == null) return false;
+        if (entity instanceof ServerPlayer sp) {
+            return Boolean.TRUE.equals(MOVING_STATE.get(sp.getUUID()));
+        }
+        double dx = entity.getX() - entity.xo;
+        double dy = entity.getY() - entity.yo;
+        double dz = entity.getZ() - entity.zo;
+        return (dx * dx + dy * dy + dz * dz) > 0.0004 || entity.getDeltaMovement().lengthSqr() > 0.0004;
     }
 
     private ServerEvents() {
@@ -148,11 +180,15 @@ public final class ServerEvents {
             com.scriptcraft.script.runtime.VehicleManager.onQuit(player);
             com.scriptcraft.script.runtime.BossBarManager.onQuit(player);
             com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerQuit(player.getUUID());
+            com.scriptcraft.script.runtime.PlayerAnimHitboxManager.onServerQuit(player.getUUID());
             com.scriptcraft.script.runtime.ScriptAttributes.onPlayerQuit(player.getUUID());
             com.scriptcraft.world.RegionManager.onQuit(player);
             ScoreboardManager.onQuit(player);
             SNEAK_STATE.remove(player.getUUID());
             SPRINT_STATE.remove(player.getUUID());
+            WALK_STATE.remove(player.getUUID());
+            MOVING_STATE.remove(player.getUUID());
+            WALK_TRACK.remove(player.getUUID());
             LAST_JUMP_TICK.remove(player.getUUID());
             InputPolicy.forget(player.getUUID());
             MOVE_STATE.remove(player.getUUID());
@@ -264,11 +300,15 @@ public final class ServerEvents {
         com.scriptcraft.script.runtime.NpcManager.onServerStopped();
         com.scriptcraft.script.runtime.PropManager.onServerStopped();
         com.scriptcraft.script.runtime.AnimationStateTracker.onServerStopped();
+        com.scriptcraft.script.runtime.PlayerAnimHitboxManager.onServerStopped();
         com.scriptcraft.script.runtime.ScriptAttributes.onServerStopped();
         com.scriptcraft.script.runtime.JoinQuitMessages.onServerStopped();
         com.scriptcraft.script.runtime.Effects.clearCustomNames();
         SNEAK_STATE.clear();
         SPRINT_STATE.clear();
+        WALK_STATE.clear();
+        MOVING_STATE.clear();
+        WALK_TRACK.clear();
         LAST_JUMP_TICK.clear();
         InputPolicy.clear();
         MOVE_STATE.clear();
@@ -286,6 +326,7 @@ public final class ServerEvents {
             SlotMigration.tick(event.getServer());
             ScriptLoader.tick(event.getServer());
             com.scriptcraft.script.runtime.ScriptAttributes.tickServer(event.getServer());
+            com.scriptcraft.script.runtime.PlayerAnimHitboxManager.tickServer(event.getServer());
             for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
                 InputPolicy.refresh(player);
                 if (InputPolicy.blocked(player, "$sprint") && player.isSprinting()) player.setSprinting(false);
@@ -787,6 +828,47 @@ public final class ServerEvents {
                 player.setSprinting(false);
                 InputPolicy.stopSprint(player);
                 SPRINT_STATE.put(id, prevSprint);
+            }
+        }
+
+        // Отслеживание обычной ходьбы (walk) и движения (moving) с защитой от сетевого джиттера (2 тика)
+        ResourceLocation walkDim = player.serverLevel().dimension().location();
+        double wx = player.getX();
+        double wy = player.getY();
+        double wz = player.getZ();
+        WalkTrack prevWalkTrack = WALK_TRACK.get(id);
+        boolean movingNow;
+        boolean walkingNow;
+        if (prevWalkTrack == null || !prevWalkTrack.dim().equals(walkDim)) {
+            WALK_TRACK.put(id, new WalkTrack(walkDim, wx, wy, wz, 10));
+            movingNow = false;
+            walkingNow = false;
+        } else {
+            double wdx = wx - prevWalkTrack.x();
+            double wdy = wy - prevWalkTrack.y();
+            double wdz = wz - prevWalkTrack.z();
+            boolean horizStep = (wdx * wdx + wdz * wdz) > 0.0004;
+            int nextIdle = horizStep ? 0 : Math.min(10, prevWalkTrack.idleTicks() + 1);
+            WALK_TRACK.put(id, new WalkTrack(walkDim, wx, wy, wz, nextIdle));
+            movingNow = (nextIdle < 2) || Math.abs(wdy) > 0.05;
+            walkingNow = (nextIdle < 2)
+                    && !player.isSprinting()
+                    && !player.getAbilities().flying
+                    && !player.isFallFlying()
+                    && !player.isSwimming()
+                    && !player.isPassenger();
+        }
+        MOVING_STATE.put(id, movingNow);
+        Boolean prevWalk = WALK_STATE.put(id, walkingNow);
+        if (prevWalk != null && prevWalk != walkingNow) {
+            ExecutionContext ctx = ScriptLoader.fireEvent(ScriptEvent.WALK, player, Map.of(
+                    "walking", Boolean.toString(walkingNow),
+                    "moving", Boolean.toString(movingNow)));
+            if (walkingNow && ctx != null && ctx.isCancelled() && prevWalkTrack != null) {
+                player.connection.teleport(prevWalkTrack.x(), prevWalkTrack.y(), prevWalkTrack.z(), player.getYRot(), player.getXRot());
+                WALK_TRACK.put(id, new WalkTrack(walkDim, prevWalkTrack.x(), prevWalkTrack.y(), prevWalkTrack.z(), 10));
+                WALK_STATE.put(id, false);
+                MOVING_STATE.put(id, false);
             }
         }
 

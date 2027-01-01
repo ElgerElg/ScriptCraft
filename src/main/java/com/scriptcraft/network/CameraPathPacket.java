@@ -42,7 +42,8 @@ public record CameraPathPacket(
         float orbitPitch,
         boolean orbitRelativeYaw,
         boolean orbitClipWalls,
-        int updateFlags
+        int updateFlags,
+        boolean freezeHitbox
 ) {
     public static final byte MODE_PLAY = 0;
     public static final byte MODE_STOP = 1;
@@ -78,7 +79,7 @@ public record CameraPathPacket(
     public static CameraPathPacket stopCutscene() {
         return new CameraPathPacket(MODE_STOP, List.of(), 0, false, 0, 0, 0, -1,
                 false, false, false, false, KEYS_FREE, false, false,
-                false, false, -1, 0f, 0f, 0f, 0f, 0f, true, true, 0);
+                false, false, -1, 0f, 0f, 0f, 0f, 0f, true, true, 0, false);
     }
 
     public static CameraPathPacket updateCamera(
@@ -91,7 +92,7 @@ public record CameraPathPacket(
                 hasLookTarget, lookX, lookY, lookZ, lookEntityId,
                 false, false, false, false, KEYS_FREE, false, false,
                 lockPerspective, false, -1, distance, height, shoulder, yaw, pitch,
-                relativeYaw, clipWalls, updateFlags);
+                relativeYaw, clipWalls, updateFlags, false);
     }
 
     public static void encode(CameraPathPacket p, FriendlyByteBuf buf) {
@@ -146,6 +147,7 @@ public record CameraPathPacket(
         buf.writeBoolean(p.remoteView);
         buf.writeBoolean(p.allowInteract);
         buf.writeBoolean(p.lockPerspective);
+        buf.writeBoolean(p.freezeHitbox);
         buf.writeBoolean(p.followMode);
         if (p.followMode) {
             buf.writeVarInt(p.followEntityId);
@@ -211,6 +213,7 @@ public record CameraPathPacket(
         boolean remoteView = buf.readBoolean();
         boolean allowInteract = buf.readBoolean();
         boolean lockPersp = buf.readBoolean();
+        boolean freezeHitbox = buf.readBoolean();
         boolean followMode = buf.readBoolean();
         int followEntId = -1;
         float dist = 3.5f, height = 1.65f, shoulder = 0f, yaw = 0f, pitch = 12f;
@@ -228,7 +231,7 @@ public record CameraPathPacket(
         return new CameraPathPacket(MODE_PLAY, pts, dur, hasLook, lx, ly, lz, entId,
                 lock, lockLook, hideHand, infinite, keyLockMode, remoteView, allowInteract,
                 lockPersp, followMode, followEntId, dist, height, shoulder, yaw, pitch,
-                relYaw, clipWalls, 0);
+                relYaw, clipWalls, 0, freezeHitbox);
     }
 
     public static void handle(CameraPathPacket packet, Supplier<NetworkEvent.Context> ctx) {

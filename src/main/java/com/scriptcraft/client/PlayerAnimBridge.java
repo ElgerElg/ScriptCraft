@@ -186,7 +186,7 @@ public final class PlayerAnimBridge {
         if (speedMod != null) {
             speedMod.speed = Math.max(0.05f, Math.min(10.0f, speed));
         }
-        ScriptDocAnimation docAnim = new ScriptDocAnimation(mc.player.getUUID(), doc, firstPerson, false);
+        ScriptDocAnimation docAnim = new ScriptDocAnimation(mc.player.getUUID(), doc, firstPerson, false, true);
         layer.setAnimation(docAnim);
     }
 
@@ -470,16 +470,65 @@ public final class PlayerAnimBridge {
         private int transitionDuration = 0;
         private int chainDepth = 0;
 
+        private final boolean applyHitbox;
+
         ScriptDocAnimation(@Nullable UUID playerUuid, StudioAnimModel.AnimDoc doc,
                            boolean showFirstPerson, boolean firstPersonOnly) {
+            this(playerUuid, doc, showFirstPerson, firstPersonOnly, true);
+        }
+
+        ScriptDocAnimation(@Nullable UUID playerUuid, StudioAnimModel.AnimDoc doc,
+                           boolean showFirstPerson, boolean firstPersonOnly, boolean applyHitbox) {
             this.playerUuid = playerUuid;
             this.currentDoc = doc;
             this.showFirstPerson = showFirstPerson;
             this.firstPersonOnly = firstPersonOnly;
+            this.applyHitbox = applyHitbox;
             this.tick = Math.max(0, doc.beginTick);
             if (playerUuid != null) {
                 PlayerBoneScaleTracker.updateEntity(playerUuid, doc, this.tick);
+                syncClientHitbox(this.tick);
             }
+        }
+
+        private void syncClientHitbox(float evalTick) {
+            if (!applyHitbox || playerUuid == null) return;
+            AbstractClientPlayer p = findPlayer(playerUuid);
+            if (p == null) return;
+            if (!active || currentDoc == null) {
+                com.scriptcraft.script.runtime.PlayerAnimHitboxManager.clearClientByUuid(playerUuid, p);
+                return;
+            }
+            if (nextDoc != null) {
+                if (!currentDoc.dynamicHitbox && !nextDoc.dynamicHitbox) {
+                    com.scriptcraft.script.runtime.PlayerAnimHitboxManager.clearClientByUuid(playerUuid, p);
+                    return;
+                }
+                float w = smootherstep(Math.min(1f, transitionElapsed / Math.max(1f, transitionDuration)));
+                var a = currentDoc.dynamicHitbox
+                        ? com.scriptcraft.script.runtime.PlayerAnimHitboxManager.computeBox(currentDoc.asHitboxSource(), fromHoldTick, p.yBodyRot)
+                        : new com.scriptcraft.script.runtime.PlayerAnimHitboxManager.HitboxBox(-0.3, 0.0, -0.3, 0.3, 1.8, 0.3, 1.62f);
+                var b = nextDoc.dynamicHitbox
+                        ? com.scriptcraft.script.runtime.PlayerAnimHitboxManager.computeBox(nextDoc.asHitboxSource(), wrapOrClampTick(nextDoc, nextTick), p.yBodyRot)
+                        : new com.scriptcraft.script.runtime.PlayerAnimHitboxManager.HitboxBox(-0.3, 0.0, -0.3, 0.3, 1.8, 0.3, 1.62f);
+                var blended = new com.scriptcraft.script.runtime.PlayerAnimHitboxManager.HitboxBox(
+                        a.minX() + (b.minX() - a.minX()) * w,
+                        a.minY() + (b.minY() - a.minY()) * w,
+                        a.minZ() + (b.minZ() - a.minZ()) * w,
+                        a.maxX() + (b.maxX() - a.maxX()) * w,
+                        a.maxY() + (b.maxY() - a.maxY()) * w,
+                        a.maxZ() + (b.maxZ() - a.maxZ()) * w,
+                        a.eyeHeight() + (b.eyeHeight() - a.eyeHeight()) * w);
+                com.scriptcraft.script.runtime.PlayerAnimHitboxManager.updateClientBox(p, blended);
+                return;
+            }
+            if (!currentDoc.dynamicHitbox) {
+                com.scriptcraft.script.runtime.PlayerAnimHitboxManager.clearClientByUuid(playerUuid, p);
+                return;
+            }
+            var box = com.scriptcraft.script.runtime.PlayerAnimHitboxManager.computeBox(
+                    currentDoc.asHitboxSource(), wrapOrClampTick(currentDoc, evalTick), p.yBodyRot);
+            com.scriptcraft.script.runtime.PlayerAnimHitboxManager.updateClientBox(p, box);
         }
 
         private static float wrapOrClampTick(StudioAnimModel.AnimDoc d, float rawTick) {
@@ -513,6 +562,7 @@ public final class PlayerAnimBridge {
                     loopBlendElapsed = -1f;
                     loopBlendDur = 0;
                 }
+                syncClientHitbox(tick);
                 return;
             }
 
@@ -564,6 +614,7 @@ public final class PlayerAnimBridge {
                                 transitionElapsed = 0f;
                                 transitionDuration = dur;
                             }
+                            syncClientHitbox(tick);
                             return;
                         }
                     }
@@ -571,10 +622,15 @@ public final class PlayerAnimBridge {
                         active = false;
                         if (playerUuid != null) {
                             PlayerBoneScaleTracker.clearEntity(playerUuid);
+                            if (applyHitbox) {
+                                com.scriptcraft.script.runtime.PlayerAnimHitboxManager.clearClientByUuid(playerUuid, findPlayer(playerUuid));
+                            }
                         }
+                        return;
                     }
                 }
             }
+            syncClientHitbox(tick);
         }
 
         private static float advanceTickForDoc(StudioAnimModel.AnimDoc d, float candidate) {
@@ -769,7 +825,7 @@ public final class PlayerAnimBridge {
         if (id == null) return null;
         StudioAnimModel.AnimDoc doc = resolveDoc(id);
         if (doc != null) {
-            return new ScriptDocAnimation(uuid, doc, false, false);
+            return new ScriptDocAnimation(uuid, doc, false, false, false);
         }
         KeyframeAnimation anim = resolveAnimation(id);
         if (anim != null) {
@@ -817,7 +873,7 @@ public final class PlayerAnimBridge {
         IAnimation finalAnim = null;
         StudioAnimModel.AnimDoc doc = resolveDoc(id);
         if (doc != null) {
-            finalAnim = new ScriptDocAnimation(targetUuid, doc, showFp, fpOnly);
+            finalAnim = new ScriptDocAnimation(targetUuid, doc, showFp, fpOnly, true);
         } else {
             KeyframeAnimation anim = resolveAnimation(id);
             if (anim == null) {
@@ -825,6 +881,7 @@ public final class PlayerAnimBridge {
                 return;
             }
             PlayerBoneScaleTracker.clearEntity(targetUuid);
+            com.scriptcraft.script.runtime.PlayerAnimHitboxManager.clearClientByUuid(targetUuid, target);
             KeyframeAnimationPlayer playerAnim = new KeyframeAnimationPlayer(anim);
             playerAnim.setFirstPersonMode(showFp ? FirstPersonMode.THIRD_PERSON_MODEL : FirstPersonMode.DISABLED);
             playerAnim.setFirstPersonConfiguration(new FirstPersonConfiguration(true, true, true, true));
@@ -888,6 +945,7 @@ public final class PlayerAnimBridge {
     public static void stop(UUID targetUuid, int fadeTicks) {
         PlayerBoneScaleTracker.clearEntity(targetUuid);
         AbstractClientPlayer target = findPlayer(targetUuid);
+        com.scriptcraft.script.runtime.PlayerAnimHitboxManager.clearClientByUuid(targetUuid, target);
         if (target == null) {
             return;
         }

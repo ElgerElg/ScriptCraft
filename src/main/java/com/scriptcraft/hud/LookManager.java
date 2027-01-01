@@ -572,6 +572,8 @@ public final class LookManager {
             ph.put(pfx + "target_boots", stackId(sp.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET)));
             ph.put(pfx + "target_sneaking", Boolean.toString(sp.isShiftKeyDown()));
             ph.put(pfx + "target_sprinting", Boolean.toString(sp.isSprinting()));
+            ph.put(pfx + "target_walking", Boolean.toString(com.scriptcraft.event.ServerEvents.isWalking(sp)));
+            ph.put(pfx + "target_moving", Boolean.toString(com.scriptcraft.event.ServerEvents.isMoving(sp)));
             ph.put(pfx + "target_flying", Boolean.toString(sp.getAbilities().flying));
         } else if (ent instanceof LivingEntity le) {
             ph.put(pfx + "target_prefix", "");

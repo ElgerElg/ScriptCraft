@@ -42,4 +42,15 @@ public abstract class EntityScaleMixin {
             cir.setReturnValue(custom);
         }
     }
+
+    @Inject(method = "makeBoundingBox", at = @At("RETURN"), cancellable = true)
+    private void scriptcraft$animDynamicBoundingBox(CallbackInfoReturnable<net.minecraft.world.phys.AABB> cir) {
+        Entity self = (Entity) (Object) this;
+        if (self instanceof Player player) {
+            var box = com.scriptcraft.script.runtime.PlayerAnimHitboxManager.getActiveBox(player);
+            if (box != null) {
+                cir.setReturnValue(box.toWorldAABB(player.getX(), player.getY(), player.getZ()));
+            }
+        }
+    }
 }

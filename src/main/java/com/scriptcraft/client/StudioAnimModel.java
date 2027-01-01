@@ -301,6 +301,8 @@ public final class StudioAnimModel {
         public int transitionTicks = 6;
         /** Ведёт ли поворот и сдвиг торса за собой голову и руки (иерархия верхней части тела, v1.5.8). */
         public boolean torsoParenting = false;
+        /** Менять ли динамически хитбокс (AABB и высоту глаз) игрока во время проигрывания анимации (v1.5.8). */
+        public boolean dynamicHitbox = false;
         public UUID uuid = UUID.randomUUID();
 
         private final EnumMap<BoneId, EnumMap<Channel, TreeMap<Integer, KeyPoint>>> tracks = new EnumMap<>(BoneId.class);
@@ -867,6 +869,38 @@ public final class StudioAnimModel {
             return nextAnimation != null && !nextAnimation.isBlank();
         }
 
+        /** Адаптер к общему 3D-расчёту динамического хитбокса ({@link com.scriptcraft.script.runtime.PlayerAnimHitboxManager}). */
+        public com.scriptcraft.script.runtime.PlayerAnimHitboxManager.BonePoseSource asHitboxSource() {
+            BoneId[] vals = BoneId.values();
+            return new com.scriptcraft.script.runtime.PlayerAnimHitboxManager.BonePoseSource() {
+                @Override
+                public float[] evalComposed(int boneOrdinal, float tick) {
+                    return evalComposedTransform(vals[boneOrdinal], tick);
+                }
+
+                @Override
+                public float evalScale(int boneOrdinal, int axis, float tick) {
+                    Channel c = axis == 0 ? Channel.SCALE_X : (axis == 1 ? Channel.SCALE_Y : Channel.SCALE_Z);
+                    return eval(vals[boneOrdinal], c, tick);
+                }
+
+                @Override
+                public float[] evalBend(int boneOrdinal, float tick) {
+                    return AnimDoc.this.evalBend(vals[boneOrdinal], tick);
+                }
+
+                @Override
+                public boolean isBoneVisible(int boneOrdinal) {
+                    return AnimDoc.this.isBoneVisible(vals[boneOrdinal]);
+                }
+
+                @Override
+                public boolean isTorsoParenting() {
+                    return torsoParenting;
+                }
+            };
+        }
+
         private static float lerp(float a, float b, float t) {
             return a + (b - a) * t;
         }
@@ -1134,6 +1168,9 @@ public final class StudioAnimModel {
         if (doc.torsoParenting) {
             emote.addProperty("torsoParenting", true);
         }
+        if (doc.dynamicHitbox) {
+            emote.addProperty("dynamicHitbox", true);
+        }
         emote.addProperty("nsfw", false);
         emote.addProperty("degrees", true);
 
@@ -1336,6 +1373,7 @@ public final class StudioAnimModel {
             out.transitionTicks = emote.has("transitionTicks") && emote.get("transitionTicks").isJsonPrimitive()
                     ? Math.max(0, Math.min(100, emote.get("transitionTicks").getAsInt())) : 6;
             out.torsoParenting = emote.has("torsoParenting") && readBool(emote.get("torsoParenting"), false);
+            out.dynamicHitbox = emote.has("dynamicHitbox") && readBool(emote.get("dynamicHitbox"), false);
 
             if (emote.has("moves") && emote.get("moves").isJsonArray()) {
                 for (JsonElement el : emote.getAsJsonArray("moves")) {

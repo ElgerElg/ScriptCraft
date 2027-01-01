@@ -20,6 +20,11 @@ public abstract class PlayerScaleMixin {
     @Inject(method = "getDimensions", at = @At("RETURN"), cancellable = true)
     private void scriptcraft$customPlayerDimensions(Pose pose, CallbackInfoReturnable<EntityDimensions> cir) {
         Entity self = (Entity) (Object) this;
+        var animBox = com.scriptcraft.script.runtime.PlayerAnimHitboxManager.getActiveBox(self);
+        if (animBox != null) {
+            cir.setReturnValue(animBox.toDimensions());
+            return;
+        }
         EntityDimensions orig = cir.getReturnValue();
         EntityDimensions custom = EntityScaleManager.computeDimensions(self, orig);
         if (custom != orig) {
@@ -30,6 +35,11 @@ public abstract class PlayerScaleMixin {
     @Inject(method = "getStandingEyeHeight", at = @At("RETURN"), cancellable = true)
     private void scriptcraft$customPlayerEyeHeight(Pose pose, EntityDimensions dims, CallbackInfoReturnable<Float> cir) {
         Entity self = (Entity) (Object) this;
+        var animBox = com.scriptcraft.script.runtime.PlayerAnimHitboxManager.getActiveBox(self);
+        if (animBox != null) {
+            cir.setReturnValue(animBox.eyeHeight());
+            return;
+        }
         float orig = cir.getReturnValue();
         float standRatio = orig / 1.62f;
         float custom = EntityScaleManager.computeEyeHeight(self, orig, standRatio);

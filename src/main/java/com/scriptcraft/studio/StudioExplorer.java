@@ -1435,6 +1435,8 @@ public final class StudioExplorer {
                     return;
                 }
                 if ("$anim_stop_all".equals(action.path()) && server != null) {
+                    com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerStop(player.getUUID());
+                    com.scriptcraft.script.runtime.PlayerAnimHitboxManager.clearServer(player);
                     var stopPkt = com.scriptcraft.network.PlayerAnimPacket.stop(player.getUUID(), 3);
                     for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
                         ModNetwork.sendTo(sp, stopPkt);
@@ -1675,10 +1677,12 @@ public final class StudioExplorer {
                     } else if (path.startsWith("resources/") && server != null) {
                         String ex = action.extra() == null ? "" : action.extra();
                         if ("$anim_save".equals(ex)) {
+                            com.scriptcraft.script.runtime.PlayerAnimHitboxManager.invalidateCache();
                             ResourceSync.reloadAndPush(server);
                             clearResourcesDirty(server);
                             sendAnimationsList(player);
                         } else if (ex.startsWith("$anim_test:")) {
+                            com.scriptcraft.script.runtime.PlayerAnimHitboxManager.invalidateCache();
                             ResourceSync.reloadAndPush(server);
                             clearResourcesDirty(server);
                             sendAnimationsList(player);
@@ -1687,6 +1691,8 @@ public final class StudioExplorer {
                             float speed = parts.length > 2 ? parseSafeFloat(parts[2], 1.0f) : 1.0f;
                             String animId = relPathToAnimIdServer(path);
                             if (!animId.isEmpty()) {
+                                com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerPlay(player, animId, speed);
+                                com.scriptcraft.script.runtime.PlayerAnimHitboxManager.onServerPlay(player, animId, speed);
                                 var pkt = com.scriptcraft.network.PlayerAnimPacket.playWithMode(
                                         player.getUUID(), animId, viewMode, speed, 4);
                                 for (ServerPlayer sp : server.getPlayerList().getPlayers()) {

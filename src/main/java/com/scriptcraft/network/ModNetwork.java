@@ -51,7 +51,8 @@ public final class ModNetwork {
     // 43: v1.5.6 (VFX once/loop/to/offset + DynamicBlockClickPacket Ctrl/Alt split-face + dynamicSplit in BlockDefinition).
     // 44: v1.5.7 (CameraPathPacket third-person follow/orbit, live camera rotation update & F5 perspective lock; CameraEffectPacket PERSPECTIVE).
     // 45: v1.5.8 (BodyRotationPacket + ResourceManifestPacket priority + StudioExplorerPacket SET_RESOURCE_PRIORITY & resourcePriorities).
-    private static final String PROTOCOL_VERSION = "45";
+    // 46: v1.5.8 (CameraPathPacket freezeHitbox option).
+    private static final String PROTOCOL_VERSION = "46";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),

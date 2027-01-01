@@ -89,6 +89,8 @@ public enum ScriptEvent {
     SNEAK("sneak", true, "toggle sneak"),
     /** Начал / перестал бежать. %sprinting%. */
     SPRINT("sprint", true, "toggle sprint"),
+    /** Начал / перестал идти (обычная ходьба, не бег). Можно отменить. %walking%, %moving%. */
+    WALK("walk", true, "toggle walk", "walking", "player walk"),
     /** Прыгнул. */
     JUMP("jump", true, "player jump"),
     /** Игрок сдвинулся с места. Можно отменить. %x%, %y%, %z%, %from_x%, %from_y%, %from_z%, %distance%. */

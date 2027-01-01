@@ -2645,9 +2645,10 @@ public final class ScriptParser {
                             return new ParsedCond(multi.condition(), finish(t, multi.end()));
                         }
                         if (st.equals("alive") || st.equals("burning") || st.equals("sneaking") || st.equals("crouching")
-                                || st.equals("sprinting") || st.equals("swimming") || st.equals("sleeping")
+                                || st.equals("sprinting") || st.equals("walking") || st.equals("walk") || st.equals("moving")
+                                || st.equals("swimming") || st.equals("sleeping")
                                 || st.equals("glowing") || st.equals("invisible")) {
-                            String kind = st.equals("crouching") ? "sneaking" : st;
+                            String kind = st.equals("crouching") ? "sneaking" : (st.equals("walk") ? "walking" : st);
                             return new ParsedCond(new Condition.EntityState(entCond.target(), kind, null, neg), finish(t, n + 1));
                         }
                     }
@@ -3599,6 +3600,8 @@ public final class ScriptParser {
         return switch (s) {
             case "sneaking", "crouching" -> Condition.Check.SNEAKING;
             case "sprinting" -> Condition.Check.SPRINTING;
+            case "walking", "walk" -> Condition.Check.WALKING;
+            case "moving" -> Condition.Check.MOVING;
             case "flying" -> Condition.Check.FLYING;
             case "sleeping" -> Condition.Check.SLEEPING;
             case "burning" -> Condition.Check.ON_FIRE;
@@ -11521,6 +11524,7 @@ public final class ScriptParser {
         byte keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_FREE;
         boolean allowInteract = false;
         boolean lockPerspective = true;
+        boolean freezeHitbox = false;
         boolean followMode = false;
         EntityTarget followEnt = null;
         Expression followNpc = null;
@@ -11791,6 +11795,21 @@ public final class ScriptParser {
                     }
                 }
                 case "show_hand" -> { hideHand = false; idx++; }
+                case "freeze_hitbox", "freeze-hitbox", "fixed_hitbox", "fixed-hitbox",
+                        "static_hitbox", "static-hitbox", "lock_hitbox", "lock-hitbox",
+                        "immovable", "freeze_body", "freeze-body" -> {
+                    idx++;
+                    if (idx < t.size() && (word(t, idx).equals("true") || word(t, idx).equals("false"))) {
+                        freezeHitbox = Boolean.parseBoolean(word(t, idx));
+                        idx++;
+                    } else {
+                        freezeHitbox = true;
+                    }
+                }
+                case "free_hitbox", "free-hitbox", "unlock_hitbox", "unlock-hitbox", "unfreeze_hitbox", "unfreeze-hitbox" -> {
+                    freezeHitbox = false;
+                    idx++;
+                }
                 case "hand" -> {
                     idx++;
                     if (idx < t.size() && (word(t, idx).equals("true") || word(t, idx).equals("false") || word(t, idx).equals("show") || word(t, idx).equals("hide"))) {
@@ -11821,7 +11840,7 @@ public final class ScriptParser {
                 duration, ticksPerUnit, lookEnt, lookNpc, lookPlace, lx, ly, lz,
                 lock, lockLook, hideHand, infinite, loadChunks, forceCctv, viewDistance, keyLockMode, allowInteract,
                 lockPerspective, followMode, followEnt, followNpc, orbitDist, orbitHeight, orbitShoulder,
-                orbitRelativeYaw, orbitClipWalls);
+                orbitRelativeYaw, orbitClipWalls, freezeHitbox);
     }
 
     private static boolean isCutsceneOptionWord(String w) {
@@ -11842,7 +11861,10 @@ public final class ScriptParser {
                     "relative_yaw", "relative-yaw", "follow_yaw", "follow-yaw", "no_clip", "no-clip", "noclip",
                     "through_walls", "through-walls", "collide", "clip_walls", "clip-walls", "looking",
                     "lock", "lock_move", "unlock", "free_move", "free", "lock_look", "lock_head",
-                    "free_look", "free_head", "unlock_look", "unlock_head", "hide_hand", "show_hand", "hand" -> true;
+                    "free_look", "free_head", "unlock_look", "unlock_head", "hide_hand", "show_hand", "hand",
+                    "freeze_hitbox", "freeze-hitbox", "fixed_hitbox", "fixed-hitbox", "static_hitbox", "static-hitbox",
+                    "lock_hitbox", "lock-hitbox", "immovable", "freeze_body", "freeze-body",
+                    "free_hitbox", "free-hitbox", "unlock_hitbox", "unlock-hitbox", "unfreeze_hitbox", "unfreeze-hitbox" -> true;
             default -> false;
         };
     }
@@ -12117,6 +12139,7 @@ public final class ScriptParser {
         byte keyLockMode = com.scriptcraft.network.CameraPathPacket.KEYS_FREE;
         boolean allowInteract = false;
         boolean lockPerspective = true;
+        boolean freezeHitbox = false;
 
         while (idx < t.size()) {
             String w = word(t, idx);
@@ -12220,6 +12243,17 @@ public final class ScriptParser {
                 } else hideHand = true;
             } else if (w.equals("show_hand")) {
                 hideHand = false; idx++;
+            } else if (w.equals("freeze_hitbox") || w.equals("freeze-hitbox") || w.equals("fixed_hitbox") || w.equals("fixed-hitbox")
+                    || w.equals("static_hitbox") || w.equals("static-hitbox") || w.equals("lock_hitbox") || w.equals("lock-hitbox")
+                    || w.equals("immovable") || w.equals("freeze_body") || w.equals("freeze-body")) {
+                idx++;
+                if (idx < t.size() && (word(t, idx).equals("true") || word(t, idx).equals("false"))) {
+                    freezeHitbox = Boolean.parseBoolean(word(t, idx));
+                    idx++;
+                } else freezeHitbox = true;
+            } else if (w.equals("free_hitbox") || w.equals("free-hitbox") || w.equals("unlock_hitbox") || w.equals("unlock-hitbox")
+                    || w.equals("unfreeze_hitbox") || w.equals("unfreeze-hitbox")) {
+                freezeHitbox = false; idx++;
             } else if (w.equals("hand")) {
                 idx++;
                 if (idx < t.size() && (word(t, idx).equals("true") || word(t, idx).equals("false") || word(t, idx).equals("show") || word(t, idx).equals("hide"))) {
@@ -12235,7 +12269,7 @@ public final class ScriptParser {
                 null, null, null, null, null, null, duration, ticksPerUnit,
                 lookEnt, lookNpc, lookPlace, lx, ly, lz,
                 lock, lockLook, hideHand, infinite, loadChunks, forceCctv, viewDistance, keyLockMode, allowInteract,
-                lockPerspective, false, null, null, null, null, null, true, true);
+                lockPerspective, false, null, null, null, null, null, true, true, freezeHitbox);
     }
 
     private static boolean looksGluedDurationToken(Token tok) {
