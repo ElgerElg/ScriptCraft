@@ -1155,7 +1155,7 @@ public final class StudioAnimEditor {
         float pivotY = 0.90f;
 
         PoseStack camStack = new PoseStack();
-        camStack.translate(cx, cy, 220f);
+        camStack.translate(cx, cy, 0f);
         camStack.mulPoseMatrix(new Matrix4f().scaling(pxPerBlock, pxPerBlock, -pxPerBlock));
         camStack.mulPose(Axis.ZP.rotationDegrees(180f));
         camStack.mulPose(Axis.XP.rotationDegrees(-camPitch));
@@ -1167,10 +1167,40 @@ public final class StudioAnimEditor {
             renderFloorGridSmooth(g, lastEntityToScreen);
         }
 
-        if (paLoaded && mc.player != null) {
-            renderLivePlayerWithMods(g, mc.player, cx, cy, pxPerBlock, camPitch, camYaw, pivotY);
-        } else {
-            renderStandalonePlayerModel(g, mc, cx, cy, pxPerBlock, camPitch, camYaw, pivotY);
+        // Изолированный 3D-проход: очищаем буфер глубины СТРОГО внутри scissor-прямоугольника вьюпорта
+        // и задаём широкий ортогональный Z-диапазон [-10000 .. +10000], чтобы ни фон (z=0), ни ближняя/дальняя
+        // плоскости GUI никогда не «съедали» модельку и загруженное 3D-окружение при любом зуме и угле!
+        g.flush();
+        RenderSystem.backupProjectionMatrix();
+        PoseStack mv3d = RenderSystem.getModelViewStack();
+        mv3d.pushPose();
+        mv3d.setIdentity();
+        RenderSystem.applyModelViewMatrix();
+        try {
+            var win = mc.getWindow();
+            float guiW = (float) (win.getWidth() / win.getGuiScale());
+            float guiH = (float) (win.getHeight() / win.getGuiScale());
+            Matrix4f wideOrtho = new Matrix4f().setOrtho(0.0f, guiW, guiH, 0.0f, -10000.0f, 10000.0f);
+            RenderSystem.setProjectionMatrix(wideOrtho, VertexSorting.ORTHOGRAPHIC_Z);
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthMask(true);
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+
+            if (paLoaded && mc.player != null) {
+                renderLivePlayerWithMods(g, mc.player, cx, cy, pxPerBlock, camPitch, camYaw, pivotY);
+            } else {
+                renderStandalonePlayerModel(g, mc, cx, cy, pxPerBlock, camPitch, camYaw, pivotY);
+            }
+            g.flush();
+        } finally {
+            // Повторно очищаем глубину вьюпорта ПОСЛЕ 3D-сцены, чтобы передние блоки окружения
+            // не перекрывали гизмо, рамку хитбокса, HUD-подписи и плавающие панели редактора!
+            RenderSystem.depthMask(true);
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            mv3d.popPose();
+            RenderSystem.applyModelViewMatrix();
+            RenderSystem.restoreProjectionMatrix();
+            RenderSystem.disableDepthTest();
         }
 
         if (DOC.dynamicHitbox) {
@@ -1366,6 +1396,11 @@ public final class StudioAnimEditor {
             RenderSystem.applyModelViewMatrix();
             RenderSystem.viewport(0, 0, win.getWidth(), win.getHeight());
             RenderSystem.restoreProjectionMatrix();
+            // Сбрасываем глубину внутри области 1P-вьюпорта, чтобы модальные окна и плавающие панели поверх 1P не обрезались
+            g.enableScissor(vx, vy, vx + vw, vy + vh);
+            RenderSystem.depthMask(true);
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            g.disableScissor();
             Lighting.setupForFlatItems();
             RenderSystem.disableDepthTest();
             RenderSystem.enableBlend();
@@ -1516,7 +1551,7 @@ public final class StudioAnimEditor {
 
         PoseStack pose = g.pose();
         pose.pushPose();
-        pose.translate(cx, cy, 220.0);
+        pose.translate(cx, cy, 0.0);
         pose.mulPoseMatrix(new Matrix4f().scaling(pxPerBlock, pxPerBlock, -pxPerBlock));
         pose.mulPose(Axis.ZP.rotationDegrees(180f));
         pose.mulPose(Axis.XP.rotationDegrees(-effPitch));
@@ -1586,7 +1621,7 @@ public final class StudioAnimEditor {
 
         PoseStack pose = g.pose();
         pose.pushPose();
-        pose.translate(cx, cy, 220.0);
+        pose.translate(cx, cy, 0.0);
         pose.mulPoseMatrix(new Matrix4f().scaling(pxPerBlock, pxPerBlock, -pxPerBlock));
         pose.mulPose(Axis.ZP.rotationDegrees(180f));
         pose.mulPose(Axis.XP.rotationDegrees(-effPitch));

@@ -53,6 +53,8 @@ public final class PlayerAnimBridge {
     private static final Map<ResourceLocation, KeyframeAnimation> CACHE = new HashMap<>();
     private static final Map<ResourceLocation, StudioAnimModel.AnimDoc> DOC_CACHE = new HashMap<>();
     private static final Map<ModifierLayer<?>, SpeedModifier> SPEED_MODIFIERS = new WeakHashMap<>();
+    /** Активные ScriptDocAnimation по UUID игрока — для мгновенного отключения динамического хитбокса при stop/fade. */
+    private static final Map<UUID, ScriptDocAnimation> ACTIVE_DOC_ANIMS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final StudioLivePreview STUDIO_PREVIEW = new StudioLivePreview();
     private static boolean registered = false;
 
@@ -471,6 +473,7 @@ public final class PlayerAnimBridge {
         private int chainDepth = 0;
 
         private final boolean applyHitbox;
+        private volatile boolean hitboxDetached = false;
 
         ScriptDocAnimation(@Nullable UUID playerUuid, StudioAnimModel.AnimDoc doc,
                            boolean showFirstPerson, boolean firstPersonOnly) {
@@ -491,8 +494,12 @@ public final class PlayerAnimBridge {
             }
         }
 
+        void detachHitbox() {
+            this.hitboxDetached = true;
+        }
+
         private void syncClientHitbox(float evalTick) {
-            if (!applyHitbox || playerUuid == null) return;
+            if (!applyHitbox || hitboxDetached || playerUuid == null) return;
             AbstractClientPlayer p = findPlayer(playerUuid);
             if (p == null) return;
             if (!active || currentDoc == null) {
@@ -618,11 +625,21 @@ public final class PlayerAnimBridge {
                             return;
                         }
                     }
+                    if (tick >= end && !currentDoc.hasNextAnimation()) {
+                        // Одноразовая анимация дошла до endTick (без перехода next) — мгновенно возвращаем нормальный хитбокс!
+                        if (playerUuid != null && applyHitbox && !hitboxDetached) {
+                            hitboxDetached = true;
+                            ACTIVE_DOC_ANIMS.remove(playerUuid, this);
+                            com.scriptcraft.script.runtime.PlayerAnimHitboxManager.clearClientByUuid(playerUuid, findPlayer(playerUuid));
+                        }
+                    }
                     if (tick >= stop) {
                         active = false;
                         if (playerUuid != null) {
                             PlayerBoneScaleTracker.clearEntity(playerUuid);
+                            ACTIVE_DOC_ANIMS.remove(playerUuid, this);
                             if (applyHitbox) {
+                                hitboxDetached = true;
                                 com.scriptcraft.script.runtime.PlayerAnimHitboxManager.clearClientByUuid(playerUuid, findPlayer(playerUuid));
                             }
                         }
@@ -870,10 +887,19 @@ public final class PlayerAnimBridge {
         boolean showFp = viewMode != 0;
         boolean fpOnly = viewMode == 2;
 
+        // Отключаем динамический хитбокс у предыдущей анимации ДО fade-перехода,
+        // чтобы затухающая анимация в AbstractFadeModifier не записывала старый хитбокс обратно!
+        ScriptDocAnimation prevAnim = ACTIVE_DOC_ANIMS.remove(targetUuid);
+        if (prevAnim != null) {
+            prevAnim.detachHitbox();
+        }
+
         IAnimation finalAnim = null;
         StudioAnimModel.AnimDoc doc = resolveDoc(id);
         if (doc != null) {
-            finalAnim = new ScriptDocAnimation(targetUuid, doc, showFp, fpOnly, true);
+            ScriptDocAnimation nextDocAnim = new ScriptDocAnimation(targetUuid, doc, showFp, fpOnly, true);
+            ACTIVE_DOC_ANIMS.put(targetUuid, nextDocAnim);
+            finalAnim = nextDocAnim;
         } else {
             KeyframeAnimation anim = resolveAnimation(id);
             if (anim == null) {
@@ -943,6 +969,10 @@ public final class PlayerAnimBridge {
     }
 
     public static void stop(UUID targetUuid, int fadeTicks) {
+        ScriptDocAnimation prev = ACTIVE_DOC_ANIMS.remove(targetUuid);
+        if (prev != null) {
+            prev.detachHitbox();
+        }
         PlayerBoneScaleTracker.clearEntity(targetUuid);
         AbstractClientPlayer target = findPlayer(targetUuid);
         com.scriptcraft.script.runtime.PlayerAnimHitboxManager.clearClientByUuid(targetUuid, target);
@@ -958,6 +988,27 @@ public final class PlayerAnimBridge {
         } else {
             layer.setAnimation(null);
         }
+    }
+
+    /** Страховочная проверка на каждом клиентском тике: если анимация завершилась/остановлена, мгновенно сбрасываем хитбокс. */
+    public static void tickClientHitboxWatchdog(Minecraft mc) {
+        var activeUuids = com.scriptcraft.script.runtime.PlayerAnimHitboxManager.activeClientUuids();
+        if (activeUuids.isEmpty()) {
+            return;
+        }
+        for (UUID uuid : activeUuids) {
+            ScriptDocAnimation anim = ACTIVE_DOC_ANIMS.get(uuid);
+            boolean alive = anim != null && anim.isActive() && !anim.hitboxDetached
+                    && anim.currentDoc != null && (anim.currentDoc.dynamicHitbox || (anim.nextDoc != null && anim.nextDoc.dynamicHitbox));
+            if (!alive) {
+                ACTIVE_DOC_ANIMS.remove(uuid);
+                com.scriptcraft.script.runtime.PlayerAnimHitboxManager.clearClientByUuid(uuid, findPlayer(uuid));
+            }
+        }
+    }
+
+    public static void onLoggingOut() {
+        ACTIVE_DOC_ANIMS.clear();
     }
 
     @SuppressWarnings("unchecked")

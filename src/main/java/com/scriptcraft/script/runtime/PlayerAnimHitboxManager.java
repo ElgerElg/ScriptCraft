@@ -193,7 +193,7 @@ public final class PlayerAnimHitboxManager {
                         continue;
                     }
                 }
-                if (elapsedTicks >= stop) {
+                if (elapsedTicks >= end) {
                     clearServer(p);
                     continue;
                 }
@@ -250,6 +250,11 @@ public final class PlayerAnimHitboxManager {
             maybePlayer.refreshDimensions();
             maybePlayer.setBoundingBox(maybePlayer.getDimensions(maybePlayer.getPose()).makeBoundingBox(maybePlayer.position()));
         }
+    }
+
+    public static java.util.List<UUID> activeClientUuids() {
+        if (CLIENT_BOXES.isEmpty()) return java.util.List.of();
+        return new java.util.ArrayList<>(CLIENT_BOXES.keySet());
     }
 
     public static void resetClient() {

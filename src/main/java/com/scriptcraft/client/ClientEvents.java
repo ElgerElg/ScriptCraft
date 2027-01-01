@@ -119,6 +119,9 @@ public final class ClientEvents {
             ClientAtmosphere.clientTick(mc);
             ClientLookTracker.tick(mc);
             ClientBodyRotationTracker.tick(mc);
+            if (ModList.get().isLoaded("playeranimator")) {
+                PlayerAnimBridge.tickClientHitboxWatchdog(mc);
+            }
             smoothSeatedPlayers(mc);
             if (mc.player != null) {
                 boolean nowTab = mc.screen == null && mc.options.keyPlayerList.isDown();
@@ -300,6 +303,9 @@ public final class ClientEvents {
         PlayerBoneScaleTracker.clearAll();
         com.scriptcraft.script.runtime.EntityScaleManager.resetClient();
         com.scriptcraft.script.runtime.PlayerAnimHitboxManager.resetClient();
+        if (ModList.get().isLoaded("playeranimator")) {
+            PlayerAnimBridge.onLoggingOut();
+        }
         ClientHud.reset();
         ClientBindings.onLoggingOut();
         ClientToasts.clear();

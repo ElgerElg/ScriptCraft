@@ -528,6 +528,7 @@ public abstract class ScriptItem extends Item {
         }
         if (def.holdPlayerAnim() != null && !def.holdPlayerAnim().isBlank()
                     && com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerPlay(sp, def.holdPlayerAnim(), 1.0f)) {
+            com.scriptcraft.script.runtime.PlayerAnimHitboxManager.onServerPlay(sp, def.holdPlayerAnim(), 1.0f);
             int paVm = ItemDefinition.viewModeCode(def.holdPlayerView());
             PlayerAnimPacket pkt = PlayerAnimPacket.playWithMode(sp.getUUID(), def.holdPlayerAnim(), paVm, 1.0f, 2);
             if (paVm == PlayerAnimPacket.VIEW_FIRST_PERSON) {
@@ -557,6 +558,7 @@ public abstract class ScriptItem extends Item {
         if (def.holdPlayerAnim() != null && !def.holdPlayerAnim().isBlank()) {
             if (playRelease && def.releasePlayerAnim() != null && !def.releasePlayerAnim().isBlank()
                     && com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerPlay(sp, def.releasePlayerAnim(), 1.0f)) {
+                com.scriptcraft.script.runtime.PlayerAnimHitboxManager.onServerPlay(sp, def.releasePlayerAnim(), 1.0f);
                 int paVm = ItemDefinition.viewModeCode(def.holdPlayerView());
                 PlayerAnimPacket pkt = PlayerAnimPacket.playWithMode(sp.getUUID(), def.releasePlayerAnim(), paVm, 1.0f, 2);
                 if (paVm == PlayerAnimPacket.VIEW_FIRST_PERSON) {
@@ -566,6 +568,7 @@ public abstract class ScriptItem extends Item {
                 }
             } else {
                 com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerStop(sp.getUUID());
+                com.scriptcraft.script.runtime.PlayerAnimHitboxManager.clearServer(sp);
                 ModNetwork.CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> sp),
                         PlayerAnimPacket.stop(sp.getUUID(), 3));
             }

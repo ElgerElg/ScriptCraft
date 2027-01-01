@@ -2635,32 +2635,44 @@ public final class Actions {
             String oldIdx = ctx.placeholderOrNull("loop-index");
             String oldNum = ctx.placeholderOrNull("loop-number");
             String oldKb = ctx.placeholderOrNull("loop-keybind");
+            runSteps(ids, 0, depth, oldVal, oldIdx, oldNum, oldKb, body, ctx);
+        }
+
+        private static void restorePh(ExecutionContext ctx, String key, @Nullable String prev) {
+            if (prev == null) ctx.clearPlaceholder(key);
+            else ctx.setPlaceholder(key, prev);
+        }
+
+        private static void runSteps(List<String> ids, int startIdx, int depth,
+                                     @Nullable String oldVal, @Nullable String oldIdx, @Nullable String oldNum, @Nullable String oldKb,
+                                     List<Action> body, ExecutionContext ctx) {
+            boolean suspended = false;
             try {
-                int num = 0;
-                for (String id : ids) {
-                    num++;
-                    String nStr = Integer.toString(num);
+                for (int idx = startIdx; idx < ids.size(); idx++) {
+                    if (ctx.isStopped()) return;
+                    String id = ids.get(idx);
+                    String nStr = Integer.toString(idx + 1);
                     ctx.setPlaceholder("loop-value", id);
+                    ctx.setPlaceholder("loop-value-" + depth, id);
                     ctx.setPlaceholder("loop-keybind", id);
                     ctx.setPlaceholder("loop-index", nStr);
                     ctx.setPlaceholder("loop-number", nStr);
-                    ctx.setLoopValue(depth, id);
-                    for (Action action : body) {
-                        action.execute(ctx);
-                        if (ctx.consumeContinue() || ctx.isBreak() || ctx.isStopped() || ctx.isReturned()) {
-                            break;
-                        }
-                    }
-                    if (ctx.consumeBreak() || ctx.isStopped() || ctx.isReturned()) {
-                        break;
+                    runAll(body, ctx);
+                    if (ctx.isWaiting()) {
+                        suspended = true;
+                        int next = idx + 1;
+                        ctx.appendContinuation(c -> runSteps(ids, next, depth, oldVal, oldIdx, oldNum, oldKb, body, c));
+                        return;
                     }
                 }
             } finally {
-                ctx.restorePlaceholder("loop-value", oldVal);
-                ctx.restorePlaceholder("loop-index", oldIdx);
-                ctx.restorePlaceholder("loop-number", oldNum);
-                ctx.restorePlaceholder("loop-keybind", oldKb);
-                ctx.exitLoop(depth);
+                if (!suspended) {
+                    restorePh(ctx, "loop-value", oldVal);
+                    restorePh(ctx, "loop-index", oldIdx);
+                    restorePh(ctx, "loop-number", oldNum);
+                    restorePh(ctx, "loop-keybind", oldKb);
+                    ctx.exitLoop();
+                }
             }
         }
     }
