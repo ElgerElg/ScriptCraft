@@ -50,7 +50,8 @@ public final class ModNetwork {
     // 39: v1.5.5 (MovingStructurePacket REMOVE_PLACED + CameraPathPacket CCTV remoteView/infinite/keyLockMode/allowInteract).
     // 43: v1.5.6 (VFX once/loop/to/offset + DynamicBlockClickPacket Ctrl/Alt split-face + dynamicSplit in BlockDefinition).
     // 44: v1.5.7 (CameraPathPacket third-person follow/orbit, live camera rotation update & F5 perspective lock; CameraEffectPacket PERSPECTIVE).
-    private static final String PROTOCOL_VERSION = "44";
+    // 45: v1.5.8 (BodyRotationPacket + ResourceManifestPacket priority + StudioExplorerPacket SET_RESOURCE_PRIORITY & resourcePriorities).
+    private static final String PROTOCOL_VERSION = "45";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -394,6 +395,11 @@ public final class ModNetwork {
                 .encoder(DynamicBlockClickPacket::encode)
                 .decoder(DynamicBlockClickPacket::decode)
                 .consumerMainThread(DynamicBlockClickPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(BodyRotationPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(BodyRotationPacket::encode)
+                .decoder(BodyRotationPacket::decode)
+                .consumerMainThread(BodyRotationPacket::handle)
                 .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром

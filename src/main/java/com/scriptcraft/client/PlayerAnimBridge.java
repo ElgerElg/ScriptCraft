@@ -155,6 +155,10 @@ public final class PlayerAnimBridge {
         FirstPersonMode.setFirstPersonPass(pass);
     }
 
+    public static boolean isStudioPreviewActive() {
+        return STUDIO_PREVIEW.active;
+    }
+
     public static void clearStudioPreview() {
         STUDIO_PREVIEW.active = false;
         STUDIO_PREVIEW.doc = null;
@@ -371,23 +375,13 @@ public final class PlayerAnimBridge {
         boolean boneAnimated = d.boneHasAnyKeys(bone);
         return switch (type) {
             case POSITION -> {
-                boolean hx = d.hasKeys(bone, StudioAnimModel.Channel.POS_X);
-                boolean hy = d.hasKeys(bone, StudioAnimModel.Channel.POS_Y);
-                boolean hz = d.hasKeys(bone, StudioAnimModel.Channel.POS_Z);
-                if (!hx && !hy && !hz) yield value0;
-                float x = hx ? StudioAnimModel.uiPosToEngine(bone, StudioAnimModel.Channel.POS_X,
-                        d.eval(bone, StudioAnimModel.Channel.POS_X, t), bone.defX) : bone.defX;
-                float y = hy ? StudioAnimModel.uiPosToEngine(bone, StudioAnimModel.Channel.POS_Y,
-                        d.eval(bone, StudioAnimModel.Channel.POS_Y, t), bone.defY) : bone.defY;
-                float z = hz ? StudioAnimModel.uiPosToEngine(bone, StudioAnimModel.Channel.POS_Z,
-                        d.eval(bone, StudioAnimModel.Channel.POS_Z, t), bone.defZ) : bone.defZ;
-                yield new Vec3f(x, y, z);
+                float[] tr = d.evalComposedTransform(bone, t);
+                if (tr[6] < 0.5f) yield value0;
+                yield new Vec3f(tr[0], tr[1], tr[2]);
             }
             case ROTATION -> {
-                boolean hx = d.hasKeys(bone, StudioAnimModel.Channel.ROT_X);
-                boolean hy = d.hasKeys(bone, StudioAnimModel.Channel.ROT_Y);
-                boolean hz = d.hasKeys(bone, StudioAnimModel.Channel.ROT_Z);
-                if (!hx && !hy && !hz) {
+                float[] tr = d.evalComposedTransform(bone, t);
+                if (tr[7] < 0.5f) {
                     // Совместимость с Emotecraft fullyEnableParts(): если кость анимирована по позиции/изгибу,
                     // но не по повороту (кроме головы — она остаётся следить за камерой), фиксируем 0 вместо ванильной походки.
                     if (boneAnimated && bone != StudioAnimModel.BoneId.HEAD && bone != StudioAnimModel.BoneId.BODY) {
@@ -395,10 +389,7 @@ public final class PlayerAnimBridge {
                     }
                     yield value0;
                 }
-                float rx = hx ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_X, t)) : 0f;
-                float ry = hy ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_Y, t)) : 0f;
-                float rz = hz ? (float) Math.toRadians(d.eval(bone, StudioAnimModel.Channel.ROT_Z, t)) : 0f;
-                yield new Vec3f(rx, ry, rz);
+                yield new Vec3f(tr[3], tr[4], tr[5]);
             }
             case BEND -> {
                 if (!bone.bendable) yield value0;
@@ -813,6 +804,12 @@ public final class PlayerAnimBridge {
         if (layer == null) {
             return;
         }
+        // Выравниваем тело игрока по взгляду при старте анимации, чтобы тело не было перекручено после ванильного ТП
+        float alignYaw = target.getYRot();
+        target.yBodyRot = alignYaw;
+        target.yBodyRotO = alignYaw;
+        target.yHeadRot = alignYaw;
+        target.yHeadRotO = alignYaw;
 
         boolean showFp = viewMode != 0;
         boolean fpOnly = viewMode == 2;

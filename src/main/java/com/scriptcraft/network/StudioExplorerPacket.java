@@ -39,7 +39,8 @@ public final class StudioExplorerPacket {
     public enum Kind {
         LIST, MKDIR, DELETE, RENAME, TOGGLE_SCRIPT, READ_FILE, WRITE_FILE, WRITE_FILE_PART,
         MOVE_BATCH, COPY_BATCH, DELETE_BATCH,
-        LOCK_TOGGLE, LOCK_PERMS, RANGE_LOCK_TOGGLE, TRASH_RESTORE, TRASH_DELETE, TREE_SYNC
+        LOCK_TOGGLE, LOCK_PERMS, RANGE_LOCK_TOGGLE, TRASH_RESTORE, TRASH_DELETE, TREE_SYNC,
+        SET_RESOURCE_PRIORITY
     }
 
     /** Безопасная отправка файла любого размера (до StudioExplorer.MAX_FILE_BYTES) с клиента на сервер кусками <= 20 КБ. */
@@ -230,11 +231,16 @@ public final class StudioExplorerPacket {
     public record TrashItem(String id, String origPath, boolean dir, long deletedAt, String deletedBy, long size) {
     }
 
-    /** Сервер -> клиент: полный слепок дерева проекта scriptcraft/, блокировок (файлов, папок и полей) и корзины (.trash/). */
+    /** Сервер -> клиент: полный слепок дерева проекта scriptcraft/, блокировок (файлов, папок и полей), корзины (.trash/) и приоритетов ресурсов. */
     public record TreeSnapshot(List<TreeItem> items, List<LockInfo> locks, List<RangeLockInfo> rangeLocks,
-                               List<TrashItem> trash, boolean canAdminUnlock) {
+                               List<TrashItem> trash, boolean canAdminUnlock, Map<String, Integer> resourcePriorities) {
+        public TreeSnapshot(List<TreeItem> items, List<LockInfo> locks, List<RangeLockInfo> rangeLocks,
+                            List<TrashItem> trash, boolean canAdminUnlock) {
+            this(items, locks, rangeLocks, trash, canAdminUnlock, Map.of());
+        }
+
         public TreeSnapshot(List<TreeItem> items, List<LockInfo> locks, List<TrashItem> trash, boolean canAdminUnlock) {
-            this(items, locks, List.of(), trash, canAdminUnlock);
+            this(items, locks, List.of(), trash, canAdminUnlock, Map.of());
         }
 
         public static void encode(TreeSnapshot p, FriendlyByteBuf buf) {
@@ -274,6 +280,12 @@ public final class StudioExplorerPacket {
                 buf.writeVarLong(Math.max(0L, tr.size));
             }
             buf.writeBoolean(p.canAdminUnlock);
+            Map<String, Integer> prios = p.resourcePriorities == null ? Map.of() : p.resourcePriorities;
+            buf.writeVarInt(prios.size());
+            for (Map.Entry<String, Integer> pe : prios.entrySet()) {
+                buf.writeUtf(pe.getKey() == null ? "" : pe.getKey(), 300);
+                buf.writeVarInt(pe.getValue() == null ? 0 : Math.max(0, pe.getValue()));
+            }
         }
 
         public static TreeSnapshot decode(FriendlyByteBuf buf) {
@@ -302,7 +314,18 @@ public final class StudioExplorerPacket {
                         buf.readLong(), buf.readUtf(64), buf.readVarLong()));
             }
             boolean adminUnlock = buf.readBoolean();
-            return new TreeSnapshot(items, locks, rangeLocks, trash, adminUnlock);
+            Map<String, Integer> prios = new java.util.LinkedHashMap<>();
+            if (buf.isReadable()) {
+                int nPrios = Math.min(2000, Math.max(0, buf.readVarInt()));
+                for (int i = 0; i < nPrios; i++) {
+                    String pk = buf.readUtf(300);
+                    int pv = buf.readVarInt();
+                    if (!pk.isEmpty() && pv > 0) {
+                        prios.put(pk, pv);
+                    }
+                }
+            }
+            return new TreeSnapshot(items, locks, rangeLocks, trash, adminUnlock, prios);
         }
 
         public static void handle(TreeSnapshot packet, Supplier<NetworkEvent.Context> ctx) {

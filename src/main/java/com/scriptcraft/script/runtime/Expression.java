@@ -25,7 +25,7 @@ public interface Expression {
     /** Свойство игрока или сущности в духе Skript: player's world, health of victim, biome of player... */
     enum Prop {
         HEALTH, MAX_HEALTH, FOOD, SATURATION, LEVEL, XP, AIR, MAX_AIR, ABSORPTION,
-        WALK_SPEED, FLY_SPEED, PING, X, Y, Z, YAW, PITCH, GAMEMODE, WORLD, WORLD_NAME,
+        WALK_SPEED, FLY_SPEED, PING, X, Y, Z, YAW, PITCH, BODY_YAW, HEAD_YAW, GAMEMODE, WORLD, WORLD_NAME,
         NAME, DISPLAY_NAME, UUID, HELD, OFFHAND, HELMET, CHESTPLATE, LEGGINGS, BOOTS,
         SELECTED_SLOT, HOTBAR_SLOT, EMPTY_SLOTS, IP, LANGUAGE, ATTACK_COOLDOWN,
         FALL_DISTANCE, FIRE_TICKS, VELOCITY, SPEED, FACING, LOOK_VECTOR, EYE_LOCATION,
@@ -140,6 +140,8 @@ public interface Expression {
                 case Z -> e.getZ();
                 case YAW -> (double) e.getYRot();
                 case PITCH -> (double) e.getXRot();
+                case BODY_YAW -> (double) (le != null ? le.yBodyRot : e.getYRot());
+                case HEAD_YAW -> (double) e.getYHeadRot();
                 case GAMEMODE -> p != null ? p.gameMode.getGameModeForPlayer().getName() : null;
                 case WORLD -> e.level().dimension().location().toString();
                 case WORLD_NAME -> e.level().dimension().location().getPath();

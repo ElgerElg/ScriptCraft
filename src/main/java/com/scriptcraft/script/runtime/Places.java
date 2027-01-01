@@ -240,7 +240,14 @@ public final class Places {
     }
 
     public static void teleport(ServerPlayer player, ScriptLocation loc, MinecraftServer server) {
+        teleport(player, loc, server, false);
+    }
+
+    public static void teleport(ServerPlayer player, ScriptLocation loc, MinecraftServer server, boolean keepBody) {
         player.teleportTo(level(server, loc), loc.x(), loc.y(), loc.z(), loc.yaw(), loc.pitch());
+        if (!keepBody) {
+            Effects.alignBodyRotation(player, loc.yaw());
+        }
     }
 
     public static void drop(MinecraftServer server, ScriptLocation loc, ItemStack stack) {

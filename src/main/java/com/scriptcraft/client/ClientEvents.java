@@ -117,6 +117,7 @@ public final class ClientEvents {
             ClientColoredLights.clientTick(mc);
             ClientAtmosphere.clientTick(mc);
             ClientLookTracker.tick(mc);
+            ClientBodyRotationTracker.tick(mc);
             smoothSeatedPlayers(mc);
             if (mc.player != null) {
                 boolean nowTab = mc.screen == null && mc.options.keyPlayerList.isDown();

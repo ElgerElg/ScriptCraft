@@ -500,4 +500,202 @@ public final class StudioIcons {
             default -> NanoVgEngine.nvgFillCircle(g, cx, cy, size * 0.18f, col, col);
         }
     }
+
+    // -------------------------------------------------------------------------
+    //  Векторные иконки Редактора анимаций (v1.5.8)
+    // -------------------------------------------------------------------------
+
+    /** Треугольник воспроизведения ▶. */
+    public static void drawPlay(GuiGraphics g, float cx, float cy, float size, int col) {
+        float h = size * 0.36f;
+        float w = size * 0.34f;
+        NanoVgEngine.nvgFillTriangle(g,
+                cx - w * 0.70f, cy - h,
+                cx - w * 0.70f, cy + h,
+                cx + w * 0.95f, cy, col);
+    }
+
+    /** Пауза ||. */
+    public static void drawPause(GuiGraphics g, float cx, float cy, float size, int col) {
+        float bw = Math.max(1.5f, size * 0.20f);
+        float bh = size * 0.68f;
+        float gap = size * 0.14f;
+        NanoVgEngine.nvgFillRoundedSolid(g, cx - bw - gap * 0.5f, cy - bh * 0.5f, bw, bh, 0.8f, col);
+        NanoVgEngine.nvgFillRoundedSolid(g, cx + gap * 0.5f, cy - bh * 0.5f, bw, bh, 0.8f, col);
+    }
+
+    /** Стоп ■. */
+    public static void drawStop(GuiGraphics g, float cx, float cy, float size, int col) {
+        float s = size * 0.58f;
+        NanoVgEngine.nvgFillRoundedSolid(g, cx - s * 0.5f, cy - s * 0.5f, s, s, 1.0f, col);
+    }
+
+    /** Перемотка в начало / конец (|< или >|). */
+    public static void drawSkip(GuiGraphics g, float cx, float cy, float size, boolean toEnd, int col) {
+        float h = size * 0.32f;
+        float barW = Math.max(1.2f, size * 0.13f);
+        if (toEnd) {
+            NanoVgEngine.nvgFillTriangle(g, cx - size * 0.34f, cy - h, cx - size * 0.34f, cy + h, cx + size * 0.18f, cy, col);
+            NanoVgEngine.nvgFillRoundedSolid(g, cx + size * 0.20f, cy - h, barW, h * 2f, 0.6f, col);
+        } else {
+            NanoVgEngine.nvgFillRoundedSolid(g, cx - size * 0.34f, cy - h, barW, h * 2f, 0.6f, col);
+            NanoVgEngine.nvgFillTriangle(g, cx + size * 0.34f, cy - h, cx + size * 0.34f, cy + h, cx - size * 0.18f, cy, col);
+        }
+    }
+
+    /** Шаг на 1 тик влево / вправо. */
+    public static void drawStep(GuiGraphics g, float cx, float cy, float size, boolean forward, int col) {
+        float h = size * 0.30f;
+        float w = size * 0.26f;
+        if (forward) {
+            NanoVgEngine.nvgFillTriangle(g, cx - w, cy - h, cx - w, cy + h, cx + w, cy, col);
+        } else {
+            NanoVgEngine.nvgFillTriangle(g, cx + w, cy - h, cx + w, cy + h, cx - w, cy, col);
+        }
+    }
+
+    /** Плюс + / Минус −. */
+    public static void drawPlusMinus(GuiGraphics g, float cx, float cy, float size, boolean plus, int col) {
+        float sw = Math.max(1.3f, size * 0.14f);
+        float arm = size * 0.32f;
+        NanoVgEngine.nvgLine(g, cx - arm, cy, cx + arm, cy, sw, col);
+        if (plus) {
+            NanoVgEngine.nvgLine(g, cx, cy - arm, cx, cy + arm, sw, col);
+        }
+    }
+
+    /** Инструмент «Поворот» (круговая дуга со стрелкой). */
+    public static void drawRotateTool(GuiGraphics g, float cx, float cy, float size, int col) {
+        drawReload(g, cx, cy, size, col);
+    }
+
+    /** Инструмент «Масштаб» (квадрат + диагональные стрелки). */
+    public static void drawScaleTool(GuiGraphics g, float cx, float cy, float size, int col) {
+        float sw = Math.max(1.1f, size * 0.115f);
+        float s = size * 0.36f;
+        NanoVgEngine.nvgStrokeRoundedRect(g, cx - s, cy, s, s, 0.9f, sw, col, col);
+        NanoVgEngine.nvgLine(g, cx - size * 0.04f, cy + size * 0.04f, cx + size * 0.36f, cy - size * 0.36f, sw, col);
+        NanoVgEngine.nvgLine(g, cx + size * 0.36f, cy - size * 0.36f, cx + size * 0.12f, cy - size * 0.36f, sw, col);
+        NanoVgEngine.nvgLine(g, cx + size * 0.36f, cy - size * 0.36f, cx + size * 0.36f, cy - size * 0.12f, sw, col);
+    }
+
+    /** Инструмент «Центр вращения / Пивот» (прицел с точкой в центре). */
+    public static void drawPivotTool(GuiGraphics g, float cx, float cy, float size, int col) {
+        float sw = Math.max(1.15f, size * 0.12f);
+        float r = size * 0.25f;
+        float arm = size * 0.42f;
+        NanoVgEngine.nvgStrokeArc(g, cx, cy, r, 0f, 360f, sw, col);
+        NanoVgEngine.nvgFillCircle(g, cx, cy, size * 0.10f, col, col);
+        NanoVgEngine.nvgLine(g, cx - arm, cy, cx - r * 0.7f, cy, sw, col);
+        NanoVgEngine.nvgLine(g, cx + r * 0.7f, cy, cx + arm, cy, sw, col);
+        NanoVgEngine.nvgLine(g, cx, cy - arm, cx, cy - r * 0.7f, sw, col);
+        NanoVgEngine.nvgLine(g, cx, cy + r * 0.7f, cx, cy + arm, sw, col);
+    }
+
+    /** Зеркальная поза (две встречные стрелки через вертикальную ось). */
+    public static void drawMirror(GuiGraphics g, float cx, float cy, float size, int col) {
+        float sw = Math.max(1.15f, size * 0.12f);
+        NanoVgEngine.nvgLine(g, cx, cy - size * 0.38f, cx, cy + size * 0.38f, sw * 0.9f, col);
+        float h = size * 0.24f;
+        NanoVgEngine.nvgFillTriangle(g, cx - size * 0.42f, cy, cx - size * 0.12f, cy - h, cx - size * 0.12f, cy + h, col);
+        NanoVgEngine.nvgFillTriangle(g, cx + size * 0.42f, cy, cx + size * 0.12f, cy - h, cx + size * 0.12f, cy + h, col);
+    }
+
+    /** Плащ (силуэт трапеции плаща с воротником). */
+    public static void drawCape(GuiGraphics g, float cx, float cy, float size, boolean active, int col) {
+        float sw = Math.max(1.15f, size * 0.12f);
+        float topW = size * 0.24f;
+        float botW = size * 0.38f;
+        float topY = cy - size * 0.34f;
+        float botY = cy + size * 0.36f;
+        NanoVgEngine.nvgLine(g, cx - topW, topY, cx + topW, topY, sw * 1.15f, col);
+        NanoVgEngine.nvgLine(g, cx - topW, topY, cx - botW, botY, sw, col);
+        NanoVgEngine.nvgLine(g, cx + topW, topY, cx + botW, botY, sw, col);
+        NanoVgEngine.nvgLine(g, cx - botW, botY, cx + botW, botY, sw, col);
+        if (!active) {
+            NanoVgEngine.nvgLine(g, cx - size * 0.40f, cy + size * 0.34f, cx + size * 0.40f, cy - size * 0.34f, sw * 1.2f, 0xFFE56B6F);
+        }
+    }
+
+    /** Цепочка-связка (иерархия торса / родительская связь). */
+    public static void drawLink(GuiGraphics g, float cx, float cy, float size, boolean linked, int col) {
+        float sw = Math.max(1.15f, size * 0.12f);
+        float rw = size * 0.42f;
+        float rh = size * 0.26f;
+        NanoVgEngine.nvgStrokeRoundedRect(g, cx - size * 0.42f, cy - rh * 0.5f, rw, rh, rh * 0.5f, sw, col, col);
+        NanoVgEngine.nvgStrokeRoundedRect(g, cx, cy - rh * 0.5f, rw, rh, rh * 0.5f, sw, col, col);
+        if (linked) {
+            NanoVgEngine.nvgLine(g, cx - size * 0.14f, cy, cx + size * 0.14f, cy, sw * 1.2f, col);
+        }
+    }
+
+    /** Авто-удержание кадров (якорь/кнопка-пин). */
+    public static void drawAutoHold(GuiGraphics g, float cx, float cy, float size, boolean on, int col) {
+        float sw = Math.max(1.15f, size * 0.12f);
+        float r = size * 0.17f;
+        NanoVgEngine.nvgFillCircle(g, cx - size * 0.24f, cy, r, col, col);
+        NanoVgEngine.nvgFillCircle(g, cx + size * 0.24f, cy, r, col, col);
+        if (on) {
+            NanoVgEngine.nvgLine(g, cx - size * 0.12f, cy, cx + size * 0.12f, cy, sw * 1.35f, col);
+        } else {
+            NanoVgEngine.nvgLine(g, cx - size * 0.08f, cy - size * 0.16f, cx + size * 0.08f, cy + size * 0.16f, sw, col);
+        }
+    }
+
+    /** Живой фон мира (глобус / окно в мир). */
+    public static void drawWorldBg(GuiGraphics g, float cx, float cy, float size, int col) {
+        float sw = Math.max(1.1f, size * 0.115f);
+        float r = size * 0.36f;
+        NanoVgEngine.nvgStrokeArc(g, cx, cy, r, 0f, 360f, sw, col);
+        NanoVgEngine.nvgLine(g, cx - r, cy, cx + r, cy, sw * 0.85f, col);
+        NanoVgEngine.nvgLine(g, cx, cy - r, cx, cy + r, sw * 0.85f, col);
+    }
+
+    /** Ромб ключевого кадра ◆. */
+    public static void drawKeyDiamond(GuiGraphics g, float cx, float cy, float size, boolean filled, int col) {
+        float r = size * 0.34f;
+        if (filled) {
+            NanoVgEngine.nvgFillTriangle(g, cx, cy - r, cx + r, cy, cx - r, cy, col);
+            NanoVgEngine.nvgFillTriangle(g, cx, cy + r, cx + r, cy, cx - r, cy, col);
+        } else {
+            float sw = Math.max(1.1f, size * 0.12f);
+            NanoVgEngine.nvgLine(g, cx, cy - r, cx + r, cy, sw, col);
+            NanoVgEngine.nvgLine(g, cx + r, cy, cx, cy + r, sw, col);
+            NanoVgEngine.nvgLine(g, cx, cy + r, cx - r, cy, sw, col);
+            NanoVgEngine.nvgLine(g, cx - r, cy, cx, cy - r, sw, col);
+        }
+    }
+
+    /** Отсоединить / прикрепить плавающую панель (два перекрывающихся окна или док). */
+    public static void drawPanelDock(GuiGraphics g, float cx, float cy, float size, boolean docked, int col) {
+        float sw = Math.max(1.05f, size * 0.11f);
+        if (docked) {
+            float s = size * 0.50f;
+            NanoVgEngine.nvgStrokeRoundedRect(g, cx - size * 0.34f, cy - size * 0.14f, s, s, 1.0f, sw, col, col);
+            NanoVgEngine.nvgStrokeRoundedRect(g, cx - size * 0.14f, cy - size * 0.36f, s, s, 1.0f, sw, col, col);
+        } else {
+            float s = size * 0.68f;
+            NanoVgEngine.nvgStrokeRoundedRect(g, cx - s * 0.5f, cy - s * 0.5f, s, s, 1.1f, sw, col, col);
+            NanoVgEngine.nvgFillRoundedSolid(g, cx - s * 0.5f, cy + s * 0.12f, s, s * 0.38f, 0.8f, col);
+        }
+    }
+
+    /** Знак вопроса ? (Справка). */
+    public static void drawHelp(GuiGraphics g, float cx, float cy, float size, int col) {
+        float sw = Math.max(1.2f, size * 0.13f);
+        float r = size * 0.19f;
+        NanoVgEngine.nvgStrokeArc(g, cx, cy - size * 0.14f, r, -165f, 45f, sw, col);
+        NanoVgEngine.nvgLine(g, cx + r * 0.7f, cy - size * 0.02f, cx, cy + size * 0.10f, sw, col);
+        NanoVgEngine.nvgFillCircle(g, cx, cy + size * 0.28f, size * 0.085f, col, col);
+    }
+
+    /** Стрелка копирования в другую кость (два листа со стрелкой). */
+    public static void drawCopyToBone(GuiGraphics g, float cx, float cy, float size, int col) {
+        float sw = Math.max(1.1f, size * 0.115f);
+        float w = size * 0.40f, h = size * 0.54f;
+        NanoVgEngine.nvgStrokeRoundedRect(g, cx - size * 0.38f, cy - h * 0.5f, w, h, 1.0f, sw, col, col);
+        NanoVgEngine.nvgLine(g, cx - size * 0.02f, cy, cx + size * 0.38f, cy, sw, col);
+        NanoVgEngine.nvgLine(g, cx + size * 0.38f, cy, cx + size * 0.16f, cy - size * 0.20f, sw, col);
+        NanoVgEngine.nvgLine(g, cx + size * 0.38f, cy, cx + size * 0.16f, cy + size * 0.20f, sw, col);
+    }
 }

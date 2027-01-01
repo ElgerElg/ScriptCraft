@@ -46,6 +46,7 @@
     "LivingEntityRendererMixin",
     "PlayerRendererMixin",
     "PlayerModelMixin",
+    "CapeLayerMixin",
     "EntityRenderDispatcherMixin",
     "BlockEntityRenderDispatcherMixin",
     "GuiGraphicsScissorMixin",

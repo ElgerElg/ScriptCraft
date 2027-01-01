@@ -491,8 +491,56 @@ final class EffectPatterns {
                         new Expression.RelativeFrontLocation(c.entity(1), null, null, true, false)));
         rule("teleport|tp %entity% to %num% %num% %num%",
                 c -> new Effects.TeleportToPos(c.entity(0), c.num(1), c.num(2), c.num(3)));
+        rule("teleport|tp %entity% to %expr% keep_body",
+                c -> new Effects.TeleportToLocation(c.entity(0), c.expr(1), true));
+        rule("teleport|tp %entity% to %expr% keep body",
+                c -> new Effects.TeleportToLocation(c.entity(0), c.expr(1), true));
         rule("teleport|tp %entity% to %entity%", c -> new Effects.TeleportToPlayer(c.entity(0), c.entity(1)));
         rule("teleport|tp %entity% to %expr%", c -> new Effects.TeleportToLocation(c.entity(0), c.expr(1)));
+
+        // --- Поворот головы, взгляда и тела (v1.5.8): set yaw / pitch / body yaw / head yaw / rotation, align/lock/unlock body ---
+        rule("set body yaw|body_yaw|body rotation of %entity% to %num%",
+                c -> new Effects.SetEntityRotation(c.entity(0), null, null, c.num(1), null, false));
+        rule("set %entity% 's body yaw|body_yaw|body rotation to %num%",
+                c -> new Effects.SetEntityRotation(c.entity(0), null, null, c.num(1), null, false));
+        rule("set head yaw|head_yaw|head rotation of %entity% to %num%",
+                c -> new Effects.SetEntityRotation(c.entity(0), null, null, null, c.num(1), false));
+        rule("set %entity% 's head yaw|head_yaw|head rotation to %num%",
+                c -> new Effects.SetEntityRotation(c.entity(0), null, null, null, c.num(1), false));
+        rule("set yaw and pitch of %entity% to %num% %num% keep_body",
+                c -> new Effects.SetEntityRotation(c.entity(0), c.num(1), c.num(2), null, null, false));
+        rule("set yaw and pitch of %entity% to %num% %num%",
+                c -> new Effects.SetEntityRotation(c.entity(0), c.num(1), c.num(2), null, null, true));
+        rule("set rotation of %entity% to yaw %num% pitch %num% keep_body",
+                c -> new Effects.SetEntityRotation(c.entity(0), c.num(1), c.num(2), null, null, false));
+        rule("set rotation of %entity% to yaw %num% pitch %num%",
+                c -> new Effects.SetEntityRotation(c.entity(0), c.num(1), c.num(2), null, null, true));
+        rule("set rotation of %entity% to %num% %num% keep_body",
+                c -> new Effects.SetEntityRotation(c.entity(0), c.num(1), c.num(2), null, null, false));
+        rule("set rotation of %entity% to %num% %num%",
+                c -> new Effects.SetEntityRotation(c.entity(0), c.num(1), c.num(2), null, null, true));
+        rule("set yaw of %entity% to %num% keep_body",
+                c -> new Effects.SetEntityRotation(c.entity(0), c.num(1), null, null, null, false));
+        rule("set %entity% 's yaw to %num% keep_body",
+                c -> new Effects.SetEntityRotation(c.entity(0), c.num(1), null, null, null, false));
+        rule("set yaw of %entity% to %num%",
+                c -> new Effects.SetEntityRotation(c.entity(0), c.num(1), null, null, null, true));
+        rule("set %entity% 's yaw to %num%",
+                c -> new Effects.SetEntityRotation(c.entity(0), c.num(1), null, null, null, true));
+        rule("set pitch of %entity% to %num%",
+                c -> new Effects.SetEntityRotation(c.entity(0), null, c.num(1), null, null, false));
+        rule("set %entity% 's pitch to %num%",
+                c -> new Effects.SetEntityRotation(c.entity(0), null, c.num(1), null, null, false));
+        rule("align body of %entity% to %num%",
+                c -> new Effects.BodyLockAction(c.entity(0), com.scriptcraft.network.BodyRotationPacket.MODE_SNAP_BODY, c.num(1)));
+        rule("align body of %entity%",
+                c -> new Effects.BodyLockAction(c.entity(0), com.scriptcraft.network.BodyRotationPacket.MODE_SNAP_BODY, null));
+        rule("lock body of %entity% to %num%",
+                c -> new Effects.BodyLockAction(c.entity(0), com.scriptcraft.network.BodyRotationPacket.MODE_LOCK_BODY, c.num(1)));
+        rule("lock body of %entity%",
+                c -> new Effects.BodyLockAction(c.entity(0), com.scriptcraft.network.BodyRotationPacket.MODE_LOCK_BODY, null));
+        rule("unlock body of %entity%",
+                c -> new Effects.BodyLockAction(c.entity(0), com.scriptcraft.network.BodyRotationPacket.MODE_UNLOCK_BODY, null));
 
         // --- как в Skript: кик, права, мир, предметы, движение
         rule("kick %target% due to %text%", c -> new Effects.Kick(c.target(0), c.text(1)));

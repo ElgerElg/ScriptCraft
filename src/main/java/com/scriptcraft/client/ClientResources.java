@@ -566,11 +566,13 @@ public final class ClientResources {
         BUFFERS.remove(p.path());
         RECEIVED.remove(p.path());
         finishedBatchBytes += Math.max(1L, p.total());
+        boolean okWrite = false;
         if (!ResourceIndex.sha1(buffer).equals(expected.sha1())) {
             ScriptCraft.LOGGER.warn("[ScriptCraft] Ресурс {} пришёл повреждённым (SHA-1 не совпал)", p.path());
         } else if (ClientResourceVault.isProtectedMode()) {
             if (ClientResourceVault.putAsset(p.path(), expected.sha1(), buffer)) {
                 CHANGED.add(p.path());
+                okWrite = true;
             }
         } else {
             try {
@@ -579,8 +581,27 @@ public final class ClientResources {
                 writeBytesSafely(file, buffer);
                 recordShaStat(p.path(), file, p.total(), expected.sha1());
                 CHANGED.add(p.path());
+                okWrite = true;
             } catch (IOException e) {
                 ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось записать ресурс {} в кэш: {}", p.path(), e.toString());
+            }
+        }
+        // Горячая моментальная активация приоритетных текстур/шрифтов (и GUI-текстур) прямо в процессе докачки —
+        // чтобы кастомные экраны загрузки сразу показывали картинку без фиолетово-чёрного квадрата!
+        if (okWrite && (expected.priority() > 0 || isGuiTexture(p.path()))) {
+            String lowPath = p.path().toLowerCase(java.util.Locale.ROOT);
+            if (lowPath.endsWith(".png") && lowPath.startsWith("assets/")) {
+                String[] parts = p.path().split("/", 3);
+                if (parts.length == 3) {
+                    ResourceLocation id = ResourceLocation.tryBuild(parts[1], parts[2]);
+                    if (id != null && registerDynamicFromBytes(id, buffer, p.path())) {
+                        READY.add(id);
+                        RETRY_AT.remove(id);
+                        ElementRenderer.clearTextureCache();
+                    }
+                }
+            } else if (lowPath.endsWith(".ttf") || lowPath.endsWith(".otf")) {
+                NanoVgEngine.clearFontCache();
             }
         }
         int remaining = PENDING.size();
@@ -742,6 +763,27 @@ public final class ClientResources {
             return id;
         }
         return null;
+    }
+
+    /**
+     * True, если эта картинка прямо сейчас стоит в очереди докачки с сервера и ещё не загружена в TextureManager.
+     * Позволяет ElementRenderer не рисовать фиолетово-чёрную клетку «missing texture» на кастомном экране загрузки
+     * в первые доли секунды, пока приоритетный PNG летит по сети!
+     */
+    public static boolean isTexturePendingDownload(ResourceLocation id) {
+        if (id == null || READY.contains(id) || PENDING.isEmpty()) {
+            return false;
+        }
+        String path = ("assets/" + id.getNamespace() + "/" + id.getPath()).toLowerCase(java.util.Locale.ROOT);
+        if (PENDING.containsKey(path)) {
+            return true;
+        }
+        for (String key : PENDING.keySet()) {
+            if (key.equalsIgnoreCase(path)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void ensureGuiTexture(ResourceLocation id) {

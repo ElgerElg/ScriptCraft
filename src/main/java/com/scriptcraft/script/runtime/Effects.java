@@ -865,8 +865,10 @@ public final class Effects {
                     if (e != to) {
                         if (e instanceof ServerPlayer p) {
                             p.teleportTo(sl, to.getX(), to.getY(), to.getZ(), to.getYRot(), to.getXRot());
+                            alignBodyRotation(p, to.getYRot());
                         } else {
                             e.teleportTo(sl, to.getX(), to.getY(), to.getZ(), java.util.Set.of(), to.getYRot(), to.getXRot());
+                            alignBodyRotation(e, to.getYRot());
                         }
                     }
                 }
@@ -874,10 +876,14 @@ public final class Effects {
         }
     }
 
-    /** teleport <сущность|игрок> to player's location / location of targeted block / {переменная}. */
-    public record TeleportToLocation(EntityTarget target, Expression place) implements Action {
+    /** teleport <сущность|игрок> to player's location / location of targeted block / {переменная} [keep_body]. */
+    public record TeleportToLocation(EntityTarget target, Expression place, boolean keepBody) implements Action {
+        public TeleportToLocation(EntityTarget target, Expression place) {
+            this(target, place, false);
+        }
+
         public TeleportToLocation(Target target, Expression place) {
-            this(new EntityTarget.Players(target), place);
+            this(new EntityTarget.Players(target), place, false);
         }
 
         @Override
@@ -886,9 +892,138 @@ public final class Effects {
             ServerLevel sl = Places.level(ctx.server(), loc);
             for (Entity e : target.resolve(ctx)) {
                 if (e instanceof ServerPlayer p) {
-                    Places.teleport(p, loc, ctx.server());
+                    Places.teleport(p, loc, ctx.server(), keepBody);
                 } else if (sl != null) {
                     e.teleportTo(sl, loc.x(), loc.y(), loc.z(), java.util.Set.of(), loc.yaw(), loc.pitch());
+                    if (!keepBody) {
+                        alignBodyRotation(e, loc.yaw());
+                    }
+                }
+            }
+        }
+    }
+
+    /** Мгновенно выравнивает поворот тела и головы (yBodyRot / yHeadRot) на сервере и всех клиентах (v1.5.8). */
+    public static void alignBodyRotation(Entity e, float yaw) {
+        if (e == null) return;
+        e.setYBodyRot(yaw);
+        e.setYHeadRot(yaw);
+        if (e instanceof LivingEntity le) {
+            le.yBodyRot = yaw;
+            le.yBodyRotO = yaw;
+            le.yHeadRot = yaw;
+            le.yHeadRotO = yaw;
+        }
+        com.scriptcraft.network.BodyRotationPacket.sendToTrackingAndSelf(
+                e, com.scriptcraft.network.BodyRotationPacket.snapBody(e.getUUID(), yaw));
+    }
+
+    /**
+     * set yaw|pitch|body yaw|head yaw|rotation of <сущность|игрок> to <число> [<число>] (v1.5.8).
+     */
+    public record SetEntityRotation(
+            EntityTarget target,
+            @Nullable Expression yawExpr,
+            @Nullable Expression pitchExpr,
+            @Nullable Expression bodyYawExpr,
+            @Nullable Expression headYawExpr,
+            boolean alignBodyWithYaw
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            Float setYaw = yawExpr != null ? (float) number(yawExpr, ctx) : null;
+            Float setPitch = pitchExpr != null ? (float) Math.max(-90.0, Math.min(90.0, number(pitchExpr, ctx))) : null;
+            Float setBody = bodyYawExpr != null ? (float) number(bodyYawExpr, ctx) : null;
+            Float setHead = headYawExpr != null ? (float) number(headYawExpr, ctx) : null;
+
+            for (Entity e : target.resolve(ctx)) {
+                float curYaw = e.getYRot();
+                float curPitch = e.getXRot();
+                float curBody = (e instanceof LivingEntity le) ? le.yBodyRot : curYaw;
+                float curHead = e.getYHeadRot();
+
+                float newYaw = setYaw != null ? setYaw : curYaw;
+                float newPitch = setPitch != null ? setPitch : curPitch;
+                float newBody = setBody != null ? setBody : ((setYaw != null && alignBodyWithYaw) ? newYaw : curBody);
+                float newHead = setHead != null ? setHead : (setYaw != null ? newYaw : curHead);
+
+                byte flags = 0;
+                if (setYaw != null) flags |= com.scriptcraft.network.BodyRotationPacket.FLAG_YAW;
+                if (setPitch != null) flags |= com.scriptcraft.network.BodyRotationPacket.FLAG_PITCH;
+                if (setBody != null || (setYaw != null && alignBodyWithYaw)) flags |= com.scriptcraft.network.BodyRotationPacket.FLAG_BODY;
+                if (setHead != null || setYaw != null) flags |= com.scriptcraft.network.BodyRotationPacket.FLAG_HEAD;
+
+                if (e instanceof ServerPlayer sp) {
+                    if (setYaw != null || setPitch != null) {
+                        // Телепорт с относительными координатами X/Y/Z — меняет углы мгновенно без отброса позиции!
+                        sp.connection.teleport(sp.getX(), sp.getY(), sp.getZ(), newYaw, newPitch,
+                                java.util.EnumSet.of(
+                                        net.minecraft.world.entity.RelativeMovement.X,
+                                        net.minecraft.world.entity.RelativeMovement.Y,
+                                        net.minecraft.world.entity.RelativeMovement.Z));
+                    }
+                    if ((flags & com.scriptcraft.network.BodyRotationPacket.FLAG_BODY) != 0) {
+                        sp.setYBodyRot(newBody);
+                        sp.yBodyRot = newBody;
+                        sp.yBodyRotO = newBody;
+                    }
+                    if ((flags & com.scriptcraft.network.BodyRotationPacket.FLAG_HEAD) != 0) {
+                        sp.setYHeadRot(newHead);
+                        sp.yHeadRot = newHead;
+                        sp.yHeadRotO = newHead;
+                    }
+                    com.scriptcraft.network.BodyRotationPacket.sendToTrackingAndSelf(
+                            sp, com.scriptcraft.network.BodyRotationPacket.setRot(
+                                    sp.getUUID(), newYaw, newPitch, newBody, newHead, flags));
+                } else {
+                    if (setYaw != null) {
+                        e.setYRot(newYaw);
+                        e.yRotO = newYaw;
+                    }
+                    if (setPitch != null) {
+                        e.setXRot(newPitch);
+                        e.xRotO = newPitch;
+                    }
+                    if ((flags & com.scriptcraft.network.BodyRotationPacket.FLAG_BODY) != 0) {
+                        e.setYBodyRot(newBody);
+                        if (e instanceof LivingEntity le) {
+                            le.yBodyRot = newBody;
+                            le.yBodyRotO = newBody;
+                        }
+                    }
+                    if ((flags & com.scriptcraft.network.BodyRotationPacket.FLAG_HEAD) != 0) {
+                        e.setYHeadRot(newHead);
+                        if (e instanceof LivingEntity le) {
+                            le.yHeadRot = newHead;
+                            le.yHeadRotO = newHead;
+                        }
+                    }
+                    com.scriptcraft.network.BodyRotationPacket.sendToTrackingAndSelf(
+                            e, com.scriptcraft.network.BodyRotationPacket.setRot(
+                                    e.getUUID(), newYaw, newPitch, newBody, newHead, flags));
+                }
+            }
+        }
+    }
+
+    /** align body of <target> [to <yaw>] / lock body of <target> [to <yaw>] / unlock body of <target> (v1.5.8). */
+    public record BodyLockAction(EntityTarget target, byte mode, @Nullable Expression yawExpr) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            Float explicitYaw = yawExpr != null ? (float) number(yawExpr, ctx) : null;
+            for (Entity e : target.resolve(ctx)) {
+                if (mode == com.scriptcraft.network.BodyRotationPacket.MODE_SNAP_BODY) {
+                    float yaw = explicitYaw != null ? explicitYaw : e.getYRot();
+                    alignBodyRotation(e, yaw);
+                } else if (mode == com.scriptcraft.network.BodyRotationPacket.MODE_LOCK_BODY) {
+                    boolean followLook = explicitYaw == null;
+                    float yaw = followLook ? e.getYRot() : explicitYaw;
+                    e.setYBodyRot(yaw);
+                    com.scriptcraft.network.BodyRotationPacket.sendToTrackingAndSelf(
+                            e, com.scriptcraft.network.BodyRotationPacket.lockBody(e.getUUID(), yaw, followLook));
+                } else {
+                    com.scriptcraft.network.BodyRotationPacket.sendToTrackingAndSelf(
+                            e, com.scriptcraft.network.BodyRotationPacket.unlockBody(e.getUUID()));
                 }
             }
         }
@@ -963,11 +1098,11 @@ public final class Effects {
         float pitch = (float) Math.toDegrees(-Math.atan2(dy, Math.max(1.0E-5D, horiz)));
         if (e instanceof ServerPlayer sp) {
             sp.teleportTo(sp.serverLevel(), sp.getX(), sp.getY(), sp.getZ(), yaw, pitch);
+            alignBodyRotation(sp, yaw);
         } else {
             e.setYRot(yaw);
             e.setXRot(pitch);
-            e.setYHeadRot(yaw);
-            e.setYBodyRot(yaw);
+            alignBodyRotation(e, yaw);
         }
     }
 
@@ -1079,10 +1214,10 @@ public final class Effects {
                 }
                 if (e instanceof ServerPlayer sp) {
                     sp.teleportTo(destLvl, tx, ty, tz, yaw, pitch);
+                    alignBodyRotation(sp, yaw);
                 } else {
                     e.teleportTo(destLvl, tx, ty, tz, java.util.Set.of(), yaw, pitch);
-                    e.setYHeadRot(yaw);
-                    e.setYBodyRot(yaw);
+                    alignBodyRotation(e, yaw);
                 }
             }
         }
@@ -1774,6 +1909,7 @@ public final class Effects {
                     }
                 }
                 p.teleportTo(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, yaw, p.getXRot());
+                alignBodyRotation(p, yaw);
             }
         }
     }

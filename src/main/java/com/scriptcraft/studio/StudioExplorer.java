@@ -148,6 +148,8 @@ public final class StudioExplorer {
         String n = normalizeRel(rel);
         if (n.isEmpty()) return false;
         return n.equals(".studio_locks.json")
+                || n.equals(com.scriptcraft.resources.ResourcePriorities.FILE_NAME)
+                || n.equals(".vault.key")
                 || n.equals(".trash") || n.startsWith(".trash/")
                 || n.equals("cache") || n.startsWith("cache/");
     }
@@ -1451,6 +1453,7 @@ public final class StudioExplorer {
             case RANGE_LOCK_TOGGLE -> handleRangeLockToggle(server, player, path, action.extra());
             case TRASH_RESTORE -> handleTrashRestore(server, player, action.path() == null ? "" : action.path().trim());
             case TRASH_DELETE -> handleTrashDelete(server, player, action.path() == null ? "" : action.path().trim());
+            case SET_RESOURCE_PRIORITY -> handleSetResourcePriority(server, player, path, action.extra());
             case MKDIR -> {
                 Path target = resolveSafe(path);
                 if (target == null || path.isEmpty() || isInternalMeta(path)) {
@@ -1971,7 +1974,32 @@ public final class StudioExplorer {
         }
         trash.sort(Comparator.comparingLong(StudioExplorerPacket.TrashItem::deletedAt).reversed());
         boolean adminUnlock = StudioAccess.hasAdminUnlock(player);
-        ModNetwork.sendTo(player, new StudioExplorerPacket.TreeSnapshot(items, locks, rangeLocks, trash, adminUnlock));
+        ModNetwork.sendTo(player, new StudioExplorerPacket.TreeSnapshot(
+                items, locks, rangeLocks, trash, adminUnlock,
+                com.scriptcraft.resources.ResourcePriorities.explorerPrioritiesMap()));
+    }
+
+    private static void handleSetResourcePriority(MinecraftServer server, ServerPlayer player, String relPath, String rawVal) {
+        if (!com.scriptcraft.resources.ResourcePriorities.isEligibleExplorerPath(relPath)) {
+            Feedback.toPlayer(player, "studio.bad_name", relPath);
+            return;
+        }
+        int prio = 0;
+        if (rawVal != null && !rawVal.isBlank()) {
+            try {
+                prio = Integer.parseInt(rawVal.strip());
+            } catch (NumberFormatException ignored) {
+                prio = 0;
+            }
+        }
+        int applied = com.scriptcraft.resources.ResourcePriorities.setPriority(relPath, prio);
+        com.scriptcraft.resources.ResourceIndex.rescan();
+        broadcastTreeOnly(server);
+        String ru = "ru".equals(com.scriptcraft.lang.Messages.language()) ? "ru" : "en";
+        String msg = applied > 0
+                ? ("ru".equals(ru) ? "§6★ Приоритет загрузки " + applied + ": §f" + relPath : "§6★ Download priority " + applied + ": §f" + relPath)
+                : ("ru".equals(ru) ? "§7Приоритет загрузки сброшен: §f" + relPath : "§7Download priority cleared: §f" + relPath);
+        ModNetwork.sendTo(player, new com.scriptcraft.network.NotifyPacket(msg));
     }
 
     public static void sendDir(ServerPlayer player, String dir) {
@@ -2070,7 +2098,8 @@ public final class StudioExplorer {
                 String dir = WATCHING_DIR.getOrDefault(p.getUUID(), "scripts");
                 sendDirWithoutTree(p, dir);
                 ModNetwork.sendTo(p, new StudioExplorerPacket.TreeSnapshot(
-                        treeItems, locks, rangeLocks, trash, StudioAccess.hasAdminUnlock(p)));
+                        treeItems, locks, rangeLocks, trash, StudioAccess.hasAdminUnlock(p),
+                        com.scriptcraft.resources.ResourcePriorities.explorerPrioritiesMap()));
             }
         }
     }
@@ -2098,7 +2127,8 @@ public final class StudioExplorer {
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (StudioAccess.may(p)) {
                 ModNetwork.sendTo(p, new StudioExplorerPacket.TreeSnapshot(
-                        treeItems, locks, rangeLocks, trash, StudioAccess.hasAdminUnlock(p)));
+                        treeItems, locks, rangeLocks, trash, StudioAccess.hasAdminUnlock(p),
+                        com.scriptcraft.resources.ResourcePriorities.explorerPrioritiesMap()));
             }
         }
     }

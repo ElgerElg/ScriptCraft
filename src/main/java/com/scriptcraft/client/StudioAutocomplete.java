@@ -383,7 +383,15 @@ public final class StudioAutocomplete {
         eff("kick player due to \"$0\"", "kick <цель> due to \"...\"", "кикнуть игрока", "kick ban pardon player");
 
         // Перемещение, Импульсы, Мир и Сущности
-        eff("teleport player to $0", "teleport <цель> to <x y z | цель | локация>", "телепортация", "teleport tp player location");
+        eff("teleport player to $0", "teleport <цель> to <x y z | цель | локация> [keep_body]", "телепортация (авто-выравнивание тела; keep_body — ванильное)", "teleport tp player location keep_body телепортация");
+        eff("set pitch of player to $0", "set pitch of <цель> to <число>", "установить наклон головы/взгляда (-90..90)", "set pitch rotation look head player entity наклон взгляд");
+        eff("set yaw of player to $0", "set yaw of <цель> to <число> [keep_body]", "установить поворот взгляда и тела (keep_body — только голову)", "set yaw rotation look body player entity поворот взгляд тело");
+        eff("set body yaw of player to $0", "set body yaw of <цель> to <число>", "установить поворот тела (торса) отдельно от головы", "set body yaw rotation torso player entity тело торс");
+        eff("set head yaw of player to $0", "set head yaw of <цель> to <число>", "установить поворот головы отдельно от тела", "set head yaw rotation player entity голова");
+        eff("set rotation of player to yaw $0 pitch 0", "set rotation of <цель> to yaw <Y> pitch <P> [keep_body]", "установить yaw и pitch одновременно с выравниванием тела", "set rotation yaw pitch facing player entity поворот взгляд");
+        eff("align body of player", "align body of <цель> [to <yaw>]", "мгновенно выровнять тело игрока по взгляду (или заданному углу)", "align snap sync body yaw rotation player выровнять тело");
+        eff("lock body of player", "lock body of <цель> [to <yaw>]", "зафиксировать тело по направлению взгляда (или по углу)", "lock body yaw rotation player зафиксировать тело");
+        eff("unlock body of player", "unlock body of <цель>", "снять фиксацию поворота тела (вернуть ванильное поведение)", "unlock body yaw rotation player разблокировать тело");
         eff("push player upwards with force $0", "push <сущность> upwards|forwards with force <N>", "толкнуть по направлению", "push launch upwards forwards force");
         eff("push targeted entity away from player with force $0", "push <сущность> away from|towards <цель> with force <N>", "оттолкнуть / притянуть", "push entity away from towards");
         eff("set velocity of player to $0 1 0", "set velocity of <цель> to <vx> <vy> <vz>", "задать вектор скорости", "set velocity vector motion");
@@ -760,6 +768,10 @@ public final class StudioAutocomplete {
         expr("uuid of last spawned entity", "UUID последней созданной сущности", "uuid of last spawned entity");
         expr("player's tool", "предмет в основной руке", "player's tool held item");
         expr("location of player", "локация игрока", "location x y z yaw pitch of player");
+        expr("yaw of player", "горизонтальный поворот взгляда (-180..180)", "yaw rotation look of player entity поворот");
+        expr("pitch of player", "вертикальный наклон взгляда (-90..90)", "pitch rotation look of player entity наклон");
+        expr("body yaw of player", "поворот тела (торса) сущности/игрока", "body yaw body_yaw torso rotation of player entity тело");
+        expr("head yaw of player", "поворот головы сущности/игрока", "head yaw head_yaw rotation of player entity голова");
         expr("location($0, 64, 0)", "location(x, y, z [, world])", "создать локацию", "location at coords world");
         expr("vector($0, 0, 0)", "vector(x, y, z)", "3D-вектор смещения/скорости", "vector ~~vector offset");
         expr("^^^vector($0, 0, 2)", "^^^vector(вбок, вверх, вперёд)", "локальный вектор взгляда (аналог ^ ^ ^ в Minecraft)", "vector local look ^^^ смещение взгляд перед");

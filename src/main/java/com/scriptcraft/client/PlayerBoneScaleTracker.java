@@ -56,6 +56,7 @@ public final class PlayerBoneScaleTracker {
     }
 
     private static final Map<UUID, BoneScaleSample> ACTIVE = new ConcurrentHashMap<>();
+    private static final java.util.Set<UUID> ANIMATED_ENTITIES = ConcurrentHashMap.newKeySet();
     private static volatile @Nullable BoneScaleSample previewOverride = null;
 
     private PlayerBoneScaleTracker() {
@@ -97,7 +98,13 @@ public final class PlayerBoneScaleTracker {
 
     public static void updateEntity(UUID uuid, @Nullable AnimDoc doc, float tick) {
         if (uuid == null) return;
-        if (doc == null || !doc.hasAnyScaleKeys()) {
+        if (doc == null) {
+            ANIMATED_ENTITIES.remove(uuid);
+            ACTIVE.remove(uuid);
+            return;
+        }
+        ANIMATED_ENTITIES.add(uuid);
+        if (!doc.hasAnyScaleKeys()) {
             ACTIVE.remove(uuid);
             return;
         }
@@ -145,12 +152,19 @@ public final class PlayerBoneScaleTracker {
     public static void clearEntity(UUID uuid) {
         if (uuid != null) {
             ACTIVE.remove(uuid);
+            ANIMATED_ENTITIES.remove(uuid);
         }
     }
 
     public static void clearAll() {
         ACTIVE.clear();
+        ANIMATED_ENTITIES.clear();
         previewOverride = null;
+    }
+
+    public static boolean isEntityAnimated(@Nullable LivingEntity entity) {
+        if (entity == null) return false;
+        return ANIMATED_ENTITIES.contains(entity.getUUID());
     }
 
     @Nullable

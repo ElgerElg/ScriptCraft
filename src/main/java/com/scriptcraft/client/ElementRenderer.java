@@ -449,7 +449,7 @@ public final class ElementRenderer {
             return;
         }
         ResourceLocation texture = texture(image.texture());
-        if (texture == null) {
+        if (texture == null || ClientResources.isTexturePendingDownload(texture)) {
             if (xform) g.pose().popPose();
             return;
         }

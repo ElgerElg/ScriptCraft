@@ -36,7 +36,10 @@ public record ResourceManifestPacket(
     }
 
     /** @param path путь от корня ресурсов: assets/<ns>/... */
-    public record Entry(String path, String sha1, int size) {
+    public record Entry(String path, String sha1, int size, int priority) {
+        public Entry(String path, String sha1, int size) {
+            this(path, sha1, size, 0);
+        }
     }
 
     public static void sendChunkedToClient(ServerPlayer player, List<Entry> allEntries) {
@@ -68,6 +71,7 @@ public record ResourceManifestPacket(
             buf.writeUtf(e.path(), MAX_PATH);
             buf.writeUtf(e.sha1(), 40);
             buf.writeVarInt(e.size());
+            buf.writeVarInt(Math.max(0, e.priority()));
         }
         buf.writeVarInt(maxResourceSizeMb);
         buf.writeUtf(cacheMode == null ? ClientResourceVault.MODE_ENCRYPTED : cacheMode, 16);
@@ -84,7 +88,7 @@ public record ResourceManifestPacket(
         }
         List<Entry> list = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            list.add(new Entry(buf.readUtf(MAX_PATH), buf.readUtf(40), buf.readVarInt()));
+            list.add(new Entry(buf.readUtf(MAX_PATH), buf.readUtf(40), buf.readVarInt(), buf.readVarInt()));
         }
         int serverMaxMb = buf.isReadable() ? Math.max(1, Math.min(2048, buf.readVarInt())) : 0;
         String mode = buf.isReadable() ? buf.readUtf(16) : ClientResourceVault.MODE_PLAIN;

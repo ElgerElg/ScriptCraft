@@ -158,9 +158,20 @@ public class PlayerPropLayer<T extends LivingEntity, M extends HumanoidModel<T>>
     private static volatile long studioAnimStartMs = System.currentTimeMillis();
     private static volatile boolean studioAnimPaused = false;
     private static volatile float studioPausedElapsedSec = 0f;
+    private static volatile boolean studioHideProps = false;
 
     public PlayerPropLayer(RenderLayerParent<T, M> parent) {
         super(parent);
+    }
+
+    public static void setStudioHideProps(boolean hide) {
+        studioHideProps = hide;
+    }
+
+    public static boolean hasClientProps(@Nullable UUID uuid) {
+        if (uuid == null) return false;
+        Map<String, ClientProp> m = CLIENT_PROPS.get(uuid);
+        return m != null && !m.isEmpty();
     }
 
     public static void restartStudioAnim() {
@@ -306,6 +317,9 @@ public class PlayerPropLayer<T extends LivingEntity, M extends HumanoidModel<T>>
     public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, T entity,
                        float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks,
                        float netHeadYaw, float headPitch) {
+        if (studioHideProps) {
+            return;
+        }
         List<ClientProp> preview = studioPreviewProps;
         Collection<ClientProp> props;
         boolean inStudio = (preview != null);

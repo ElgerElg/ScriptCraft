@@ -15,8 +15,26 @@
  */
 window.SC_DOCS = window.SC_DOCS || {};
 window.SC_DOCS.syntax = {
-  version: "1.5.7",
+  version: "1.5.8",
   releases: {
+    "1.5.8": {
+      "eff-rotation-body": {
+        ru: "Добавлена полная линейка команд и выражений управления поворотом головы и тела: `set pitch / yaw / body yaw / head yaw of <цель> to <N>`, `set rotation of <цель> to yaw <Y> pitch <P> [keep_body]` (с поддержкой притяжательных форм `player's pitch/yaw/body yaw`), `align body of <цель> [to <yaw>]`, `lock body of <цель> [to <yaw>]` / `unlock body of <цель>`, а также выражения `body yaw of <цель>` и `head yaw of <цель>`. Глобально исправлен ванильный перекрут тела (`yBodyRot`) при телепортации в локацию с `yaw`/`pitch` и при запуске анимаций игрока (с опциональным флагом `keep_body` для сохранения ванильного поведения).",
+        en: "Added full head & body rotation commands and expressions: `set pitch / yaw / body yaw / head yaw of <target> to <N>`, `set rotation of <target> to yaw <Y> pitch <P> [keep_body]` (including possessive `player's pitch/yaw/body yaw`), `align body of <target> [to <yaw>]`, `lock body of <target> [to <yaw>]` / `unlock body of <target>`, plus `body yaw of <target>` and `head yaw of <target>` expressions. Globally fixed vanilla body twist (`yBodyRot`) after teleporting to locations with `yaw`/`pitch` and at player animation start (with optional `keep_body` to opt out)."
+      },
+      "cfg-resource-priorities": {
+        ru: "Добавлена система приоритетов очередности скачивания серверных ресурсов (`scriptcraft/.resource_priorities.json`, по умолчанию приоритет `0`): любой файл или папку в `resources/assets/` и `resources/fonts/` можно пометить приоритетом (`1..1000`, пресеты `100 / 50 / 10` или своё число) прямо из контекстного меню ПКМ в Проводнике Studio (с цветными бейджами `★100` / `▲50`). Приоритетные текстуры и шрифты передаются клиенту в самом начале очереди и мгновенно горячо регистрируются в `TextureManager` и `NanoVgEngine` по мере прихода — кастомные экраны загрузки больше не показывают черно-фиолетовый квадрат при первом входе!",
+        en: "Added a server resource download priority system (`scriptcraft/.resource_priorities.json`, default priority `0`): mark any file or folder under `resources/assets/` or `resources/fonts/` with a priority (`1..1000`, presets `100 / 50 / 10`, or custom value) right from Studio Explorer's right-click context menu (displayed with `★100` / `▲50` badges). Priority textures and fonts stream first in the download queue and hot-register immediately into `TextureManager` and `NanoVgEngine` as they arrive — eliminating purple-black missing-texture squares on custom loading screens on first join!"
+      },
+      "studio-anim-editor": {
+        ru: "Масштабное обновление 3D-редактора анимаций игрока в Studio: заменены все иконки на чёткие векторные `StudioIcons` (NanoVG); добавлены перенос/копирование кадров в другие конечности (меню `В кость ▾` с зеркалированием + умный `Ctrl+V` / `Ctrl+Shift+V`); раскрывающееся дерево костей и каналов (`Rot / Pos / Scale / Bend / Pivot`) прямо в таймлайне с вертикальным скроллбаром вместо переключателя «Кости/Каналы»; инструмент центра вращения `Pivot [P]` с пресетами (`Стопы / Пояс / Грудь / Сустав / Центр / Край`) и исправленным вращением `BODY`; тумблер `Авто-кадры` (Auto-Hold, ВКЛ по умолчанию) с визуальными полосами удержания; полностью починен перспективный вид от 1-го лица `1P`; добавлены Фантомные блоки (включая захват мира 3×3×3 вокруг игрока и синхронизированные с таймлайном анимации GeckoLib-блоков) и режим живого прозрачного фона мира; добавлена опциональная иерархия торса (`torsoParenting` — голова и руки двигаются вместе с торсом в редакторе и в игре); исправлено движение плаща (привязан к торсу через `CapeLayerMixin`) и добавлены тумблеры показа/скрытия плаща и привязанных 3D-пропов.",
+        en: "Major overhaul of Studio's 3D Player Animation Editor: replaced all icons with crisp vector `StudioIcons` (NanoVG); added copying keyframes to other limbs (`To bone ▾` dropdown with mirror toggle + smart `Ctrl+V` / `Ctrl+Shift+V`); collapsible bone-and-channel tree (`Rot / Pos / Scale / Bend / Pivot`) directly in the timeline with a vertical scrollbar replacing the old Bones/Channels toggle; Rotation Pivot tool `[P]` with quick presets (`Feet / Waist / Chest / Joint / Mid / End`) and fixed `BODY` rotation origin; `Auto-Hold` keyframe toggle (ON by default) with visual hold-span bars; fixed the blank 1st-Person (`1P`) perspective preview; added Phantom Blocks (with one-click 3×3×3 world capture and timeline-synced GeckoLib block animations) plus a live transparent World Backdrop mode; added optional Torso Parenting (`torsoParenting` so head & arms follow torso rotation and position in both Editor and live gameplay); fixed cape animation attachment via `CapeLayerMixin` plus dedicated show/hide toggles for both cape and attached 3D props."
+      },
+      "eff-teleport": {
+        ru: "Телепортация в локацию с `yaw`/`pitch` и команды поворота взгляда теперь автоматически выравнивают тело (`yBodyRot`) по направлению взгляда (устранён ванильный перекрут торса, ломавший анимации игрока); добавлен опциональный флаг `keep_body` для сохранения ванильного поведения.",
+        en: "Teleporting to a location with `yaw`/`pitch` and facing commands now automatically align the player's body (`yBodyRot`) to match look yaw (fixing vanilla torso twist that broke player animations); added optional `keep_body` flag to preserve vanilla behavior."
+      }
+    },
     "1.5.7": {
       "event-geo-anim": {
         ru: "Добавлены тиковые события процесса анимаций (`on geo entity|mob|block|item|prop animation tick|playing`) с плейсхолдерами прогресса `%tick%`, `%elapsed%`, `%remaining%`, `%progress%`, `%percent%`, а также полный жизненный цикл (`start` / `tick` / `finish`), условия и выражения для 3D-пропов (`attach prop ... animation`).",
@@ -1811,17 +1829,17 @@ clear slot hotbar 9 of {test::%player%}'s inventory`,
     id: "eff-teleport", category: "effects",
     name: { ru: "Телепорт и поворот взгляда", en: "Teleport & Facing" },
     syntax: [
-      "teleport <target> to <x> <y> <z> [facing <target|location|north|south|east|west>]",
-      "teleport <target> to <target> [facing <target|location>]",
-      "teleport <target> to <location> [facing <target|location>]",
-      "teleport <target> in front of|behind <target> [distance <N>] [facing <target|location>]",
+      "teleport <target> to <x> <y> <z> [facing <target|location|north|south|east|west>] [keep_body]",
+      "teleport <target> to <target> [facing <target|location>] [keep_body]",
+      "teleport <target> to <location> [facing <target|location>] [keep_body]",
+      "teleport <target> in front of|behind <target> [distance <N>] [facing <target|location>] [keep_body]",
       "teleport <target> to spawn | world spawn",
       "make <target|entity> face|look at <target|location>",
       "rotate <target|entity> towards|facing <target|location>"
     ],
     desc: {
-      ru: "Телепорт по координатам, к другой цели, в локацию, **перед/позади цели (`in front of` / `behind <цель> [distance N]`)** или с мгновенным разворотом камеры (**`facing <цель|локация>`**). Также в **v1.3.2** добавлены отдельные команды поворота взгляда `make <сущность> face|look at <цель|локация>` и `rotate <сущность> towards|facing <цель|локация>`. Пресет `facing <цель|локация>` также поддерживается в `create world screen`, `spawn entity`, `spawn geo entity` и `spawn npc`!",
-      en: "Teleports to coordinates, another target, a location, **in front of / behind a target (`in front of` / `behind <target> [distance N]`)**, or with instant camera orientation (**`facing <target|location>`**). **v1.3.2** also adds standalone rotation effects `make <entity> face|look at <target|location>` and `rotate <entity> towards|facing <target|location>`. The `facing <target|location>` preset also works in `create world screen`, `spawn entity`, `spawn geo entity`, and `spawn npc`!"
+      ru: "Телепорт по координатам, к другой цели, в локацию, **перед/позади цели (`in front of` / `behind <цель> [distance N]`)** или с мгновенным разворотом камеры (**`facing <цель|локация>`**). В **v1.5.8** при телепорте к локации с `yaw`/`pitch` и при `facing` тело игрока (`yBodyRot`) автоматически выравнивается по взгляду — больше нет ванильного перекрученного торса, ломающего анимации (при желании добавьте `keep_body`, чтобы оставить ванильное поведение; для тонкого управления углами см. `eff-rotation-body`). Также поддерживаются команды `make <сущность> face|look at <цель|локация>` и `rotate <сущность> towards|facing <цель|локация>`.",
+      en: "Teleports to coordinates, another target, a location, **in front of / behind a target (`in front of` / `behind <target> [distance N]`)**, or with instant camera orientation (**`facing <target|location>`**). Since **v1.5.8**, teleporting to a location with `yaw`/`pitch` or using `facing` automatically aligns the player's body (`yBodyRot`) to match look yaw, eliminating vanilla torso twist that broke player animations (append `keep_body` to preserve vanilla behavior; see `eff-rotation-body` for full rotation & body lock controls). Also supports `make <entity> face|look at <target|location>` and `rotate <entity> towards|facing <target|location>`."
     },
     example: {
       ru: `# По координатам и локациям
@@ -5688,8 +5706,8 @@ command /stopanim:
       "Studio (F3 + ~) -> Player Animation"
     ],
     desc: {
-      ru: "Полноценный встроенный 3D-редактор анимаций модели игрока уровня Blockbench прямо внутри Студии ScriptCraft:\n• **Живой 3D-вьюпорт с Bendy-lib и видом от 1-го лица (`1P`)**: рендерит вашего персонажа со скином, вторым слоем, бронёй и предметами в руках; кнопка **`1P`** включает настоящую перспективную камеру от первого лица.\n• **Глобальное исправление сгибаний EmoteCraft / SPE (v1.5.0)**: каноническая интерполяция углов изгиба (устранены вывороты локтей/коленей через `±180°` и скручивание при старте из `0°`), полная совместимость с импортом SPE/EmoteCraft (`easeBeforeKeyframe`, `turn`, `version < 3` `torso`→`body`, snake_case кости) и корректные стрелки гизмо изгиба.\n• **Плавность цикла (`loopBlendTicks`), переименование, жёлтый маркер конца и тест «В игре» (v1.5.0)**: текстовое поле **Плавность цикла** задаёт длительность кроссфейда при повторе зацикленной анимации; кнопка **`✎`** переименовывает анимацию; жёлтый кейфрейм конца анимации (`endTick`) теперь перетаскивается мышью прямо по шкале таймлайна; кнопка **`▶ В игре`** открывает контекстное меню выбора режима (**только себе / для всех**, **с 1P-руками / без рук**).\n• **Гизмо Поворота (`R`), Сдвига (`G`), Размера (`S`) + `SMOOTH` сплайн + автопереход (`Transition to`)**: масштабирование любых частей тела (`0.05..8.0`), Catmull-Rom сглаживание `SMOOTH` и плавный автопереход на следующую анимацию.",
-      en: "Full-featured Blockbench-class 3D player animation editor built right into ScriptCraft Studio:\n• **Live 3D Viewport with Bendy-lib & True 1st-Person (`1P`)**: renders your character with skin layers, armor, and held items, plus a true perspective first-person eye camera (`1P`).\n• **Global EmoteCraft / SPE Limb Bending Fix (v1.5.0)**: canonical polar/Cartesian bend interpolation (eliminates backwards elbow/knee flips across `±180°` and sideways twists from `0°`), full SPE/EmoteCraft JSON parity (`easeBeforeKeyframe`, `turn`, `version < 3` `torso`→`body` remapping, snake_case bone keys), and accurate bend gizmo arrows.\n• **Loop Smoothing (`loopBlendTicks`), Rename, Draggable End Marker & In-Game Test Menu (v1.5.0)**: set loop crossfade ticks in the Inspector so looped emotes cycle seamlessly after the first play; click **`✎`** to rename animations; drag the yellow `endTick` marker directly on the timeline ruler; and click **`▶ In Game`** for a 4-option dropdown (**self / all players**, **with or without 1P arms**).\n• **Rotate (`R`), Move (`G`), Scale (`S`) Gizmos + `SMOOTH` Spline + Auto-Transition**: resize individual body parts (`0.05..8.0`), use Catmull-Rom `SMOOTH` easing, and crossfade automatically into a follow-up animation."
+      ru: "Полноценный встроенный 3D-редактор анимаций модели игрока уровня Blockbench прямо внутри Студии ScriptCraft:\n• **Векторные иконки, дерево костей/каналов и перенос кадров (v1.5.8)**: все иконки заменены на чёткий вектор `StudioIcons`; каждая кость в таймлайне раскрывается стрелкой `▸`/`▾` и показывает каналы `Rot / Pos / Scale / Bend / Pivot` прямо под собой (с вертикальным скроллбаром и полосами удержания); кадры любой конечности можно скопировать в другую через меню **`В кость ▾`** (с переключателем **`Зеркально`**) или умным **`Ctrl+V`** / **`Ctrl+Shift+V`**.\n• **Центр вращения (`Pivot [P]`), `Авто-кадры` (Auto-Hold) и иерархия торса (v1.5.8)**: инструмент **`[P] Pivot`** с пресетами (`Стопы / Пояс / Грудь / Сустав / Центр / Край`) и исправленным вращением корневой кости `BODY`; тумблер **`Авто-кадры`** (ВКЛ по умолчанию) автоматически фиксирует пустые удерживающие кадры у конечностей; опция **`Вести голову и руки за торсом`** (`torsoParenting`) заставляет голову и руки двигаться и поворачиваться вместе с торсом как в редакторе, так и в игре.\n• **Рабочий 1P-вид, Фантомные блоки с Geo-анимациями, живой фон мира, плащ и пропы (v1.5.8)**: исправлен перспективный вид от 1-го лица (**`1P`**); окно **Фантомных блоков** позволяет захватить окружение **3×3×3** вокруг игрока в 1 клик или поставить любой ванильный/кастомный/GeckoLib-блок и проигрывать его анимацию синхронно с таймлайном; кнопка **Мир** делает фон вьюпорта прозрачным (поверх живого мира); исправлено движение плаща (теперь следует за торсом в анимациях) и добавлены тумблеры показа/скрытия **плаща** и **привязанных 3D-пропов**.\n• **EmoteCraft / SPE, `SMOOTH`-сплайн, `loopBlendTicks` и тест «В игре»**: каноническая интерполяция Bendy-lib, масштабирование частей тела (`[S]`), плавность цикла `loopBlendTicks`, перетаскиваемый жёлтый маркер конца `endTick`, автопереход `Transition to` и меню теста (`для себя / для всех`, `с 1P-руками / без рук`).",
+      en: "Full-featured Blockbench-class 3D player animation editor built right into ScriptCraft Studio:\n• **Vector Icons, Collapsible Bone/Channel Tree & Cross-Limb Keyframe Copy (v1.5.8)**: all icons upgraded to crisp `StudioIcons` NanoVG vectors; every bone expands/collapses directly in the timeline (`▸`/`▾`) to show `Rot / Pos / Scale / Bend / Pivot` channels underneath (with a vertical scrollbar and hold-span bars); copy frames to any other limb via the **`To bone ▾`** dropdown (with **`Mirrored`** toggle) or smart **`Ctrl+V`** / **`Ctrl+Shift+V`**.\n• **Rotation Pivot Tool (`[P]`), `Auto-Hold` Keyframes & Torso Parenting (v1.5.8)**: **`[P] Pivot`** gizmo with quick presets (`Feet / Waist / Chest / Joint / Mid / End`) and fixed `BODY` rotation origin; **`Auto-Hold`** toggle (ON by default) automatically stamps unchanged hold frames on limbs when moving global bones; optional **`Parent Head/Arms`** (`torsoParenting`) makes head and arms inherit torso rotation and translation in both Editor preview and live gameplay.\n• **Fixed 1st-Person (`1P`), Phantom Blocks with Synced Geo Animations, Live World Backdrop, Cape & Props (v1.5.8)**: fixed the true perspective **`1P`** eye camera; **Phantom Blocks** captures a **3×3×3** slice of the real world around you in 1 click or spawns vanilla/custom/GeckoLib blocks with timeline-synced block animations; **World Backdrop** turns the viewport transparent over the live Minecraft world; fixed cape motion during animations via torso attachment and added show/hide toggles for both **cape** and **attached 3D props**.\n• **EmoteCraft / SPE, `SMOOTH` Spline, `loopBlendTicks` & In-Game Test Menu**: canonical Bendy-lib interpolation, per-part scaling (`[S]`), smooth loop crossfades (`loopBlendTicks`), draggable yellow `endTick` marker, `Transition to` auto-chaining, and 4-mode live test dropdown."
     },
     example: {
       ru: `# 1. В 3D-аниматоре выберите Easing "SMOOTH" для плавных движений
@@ -10360,6 +10378,96 @@ on close inventory:
 	send actionbar "&7Inventory closed" to player`
     },
     since: "1.5.3", related: ["vanilla-ui-replace", "event-open", "screen-gui-builder", "vanilla-ui-hud-v140"]
+  },
+  {
+    id: "eff-rotation-body", category: "effects",
+    name: {
+      ru: "Поворот взгляда и тела (set yaw/pitch/body yaw, align/lock body)",
+      en: "Look & Body Rotation (set yaw/pitch/body yaw, align/lock body)"
+    },
+    syntax: [
+      "set pitch of <entity> to <number>   |   set <entity>'s pitch to <number>",
+      "set yaw of <entity> to <number> [keep_body]   |   set <entity>'s yaw to <number> [keep_body]",
+      "set body yaw of <entity> to <number>   |   set head yaw of <entity> to <number>",
+      "set rotation of <entity> to yaw <Y> pitch <P> [keep_body]",
+      "set rotation of <entity> to <Y> <P> [keep_body]",
+      "align body of <entity> [to <yaw>]   |   sync body of <entity>",
+      "lock body of <entity> [to <yaw>]   |   unlock body of <entity>",
+      "yaw of <entity>  |  pitch of <entity>  |  body yaw of <entity>  |  head yaw of <entity>"
+    ],
+    desc: {
+      ru: "Полный контроль над углами поворота игроков и любых сущностей с решением проблемы ванильного перекрута торса (`yBodyRot`):\n• **Установка `pitch` и `yaw`**: `set pitch of player to 90` и `set yaw of player to 180` работают для игроков (через относительный пакет телепортации без дёргания позиции) и для всех мобов/NPC/сущностей; `set rotation of player to yaw 180 pitch 15` меняет оба угла одновременно.\n• **Глобальное выравнивание тела при телепорте и анимациях**: при `teleport ... to <локация>`, `set yaw`, `set rotation` и старте `play animation` сервер отправляет клиентам пакет `BodyRotationPacket`, который мгновенно выравнивает `yBodyRot` и `yHeadRot` без 1-секундного перекрута торса (добавьте `keep_body`, если нужно ванильное поведение).\n• **Отдельный поворот торса/головы и фиксация тела**: `set body yaw` и `set head yaw` крутят торс и голову раздельно; `align body of player [to <yaw>]` разово выравнивает тело; `lock body of player` жёстко синхронизирует торс со взглядом (или фиксирует на конкретном `to <yaw>` — идеально для катсцен, анимаций, кресел и постов), а `unlock body of player` возвращает обычное поведение.\n• **Выражения**: `yaw of <цель>`, `pitch of <цель>`, `body yaw of <цель>` и `head yaw of <цель>` (включая притяжательные `player's body yaw`).",
+      en: "Complete rotation control for players and entities while solving Minecraft's vanilla torso twist (`yBodyRot`):\n• **Setting `pitch` & `yaw`**: `set pitch of player to 90` and `set yaw of player to 180` work seamlessly on players (via relative-position teleport flags with zero position jitter) and all mobs/NPCs/entities; `set rotation of player to yaw 180 pitch 15` updates both angles atomically.\n• **Global Body Alignment on Teleport & Animations**: `teleport ... to <loc>`, `set yaw`, `set rotation`, and `play animation` automatically send `BodyRotationPacket` to all tracking clients so `yBodyRot` and `yHeadRot` snap cleanly without vanilla torso twisting (append `keep_body` to opt out).\n• **Independent Body/Head Yaw & Body Lock**: `set body yaw` and `set head yaw` rotate torso and head independently; `align body of player [to <yaw>]` snaps body alignment once; `lock body of player` continuously tracks look yaw (or locks torso to a fixed `to <yaw>` — ideal for emotes, cutscenes, and seats), while `unlock body of player` restores vanilla behavior.\n• **Expressions**: `yaw of <target>`, `pitch of <target>`, `body yaw of <target>`, and `head yaw of <target>` (including possessive `player's body yaw`)."
+    },
+    example: {
+      ru: `# Установить наклон и поворот взгляда без сдвига позиции
+command /lookdown:
+	set pitch of player to 90
+
+command /face_north:
+	set rotation of player to yaw 180 pitch 0
+	send "&7Тело: &f%body yaw of player%&7, Голова: &f%head yaw of player%" to player
+
+# Зафиксировать тело перед проигрыванием катсценной анимации
+command /salute:
+	teleport player to {ceremony_pos}
+	lock body of player to 90
+	play animation "scriptcraft:salute" on player for all players
+	wait 3 seconds
+	unlock body of player`,
+      en: `# Set look pitch and yaw without shifting player position
+command /lookdown:
+	set pitch of player to 90
+
+command /face_north:
+	set rotation of player to yaw 180 pitch 0
+	send "&7Body: &f%body yaw of player%&7, Head: &f%head yaw of player%" to player
+
+# Lock body alignment cleanly during a scripted animation
+command /salute:
+	teleport player to {ceremony_pos}
+	lock body of player to 90
+	play animation "scriptcraft:salute" on player for all players
+	wait 3 seconds
+	unlock body of player`
+    },
+    since: "1.5.8", related: ["eff-teleport", "eff-player-animation", "studio-anim-editor", "expr-location"]
+  },
+  {
+    id: "cfg-resource-priorities", category: "config",
+    name: {
+      ru: "Приоритеты скачивания ресурсов (экраны загрузки без черно-фиолетовых квадратов)",
+      en: "Resource Download Priorities (Instant Loading-Screen Assets)"
+    },
+    syntax: [
+      "Studio Explorer -> ПКМ по файлу/папке в resources/assets/ или resources/fonts/ -> Приоритет загрузки",
+      "scriptcraft/.resource_priorities.json   (0 = обычный, 1..1000 = приоритетный)"
+    ],
+    desc: {
+      ru: "Позволяет задать **очерёдность скачивания ресурсов при первом входе игрока на сервер**, чтобы логотипы, фоны, иконки и шрифты кастомного экрана загрузки приходили **самыми первыми** и отображались сразу без черно-фиолетового квадрата:\n• **Настройка в 1 клик в Проводнике Studio**: нажмите **ПКМ** на любом файле или целой папке внутри `resources/assets/` или `resources/fonts/` и выберите пресет — **Критический (`100`)**, **Высокий (`50`)**, **Средний (`10`)**, **Своё число (`0..1000`)** или **Сбросить (`0`)**. По умолчанию приоритетов нет (`0`). На строках дерева отображаются бейджи **`★100`** / **`▲50`**.\n• **Мгновенное горячее подключение на клиенте**: сервер сортирует очередь отправки по убыванию приоритета и начинает передачу приоритетных файлов практически сразу при входе (задержка снижена до 4 тиков). Как только приоритетный `.png` или `.ttf`/`.otf` долетает до клиента, он **мгновенно регистрируется в `TextureManager` и `NanoVgEngine`** (не дожидаясь завершения скачивания остальных 100 МБ моделей и звуков!).\n• **Без мигания missing-текстуры**: пока изображение `image \"ns:textures/gui/...\"` ещё летит в очереди скачивания, рендерер GUI/HUD аккуратно пропускает ванильную черно-фиолетовую заглушку и показывает картинку в тот же кадр, как файл дошёл.",
+      en: "Lets you control **which server resources download first on a player's initial join**, so custom loading-screen backgrounds, logos, icons, and fonts arrive immediately with zero purple-black missing-texture squares:\n• **One-Click Setup in Studio Explorer**: **right-click** any file or folder under `resources/assets/` or `resources/fonts/` and choose **Critical (`100`)**, **High (`50`)**, **Medium (`10`)**, **Custom (`0..1000`)**, or **Reset (`0`)**. Default priority is `0` (normal queue). Priority items show **`★100`** / **`▲50`** badges in the Explorer tree.\n• **Instant Client Hot-Loading**: the server sorts transfer queues descending by priority and starts streaming priority assets right away (manifest delay reduced to 4 ticks). The moment a priority `.png` or `.ttf`/`.otf` finishes downloading, it **hot-registers immediately in `TextureManager` and `NanoVgEngine`** without waiting for the rest of the pack or resource reload!\n• **Zero Missing-Texture Checkerboard**: while a custom `image \"ns:textures/gui/...\"` is still downloading in the queue, the GUI/HUD renderer cleanly suppresses the vanilla purple-black checkerboard and displays the real texture on the exact frame it arrives."
+    },
+    example: {
+      ru: `# 1. В Проводнике Studio нажмите ПКМ на папке:
+#    resources/assets/myserver/textures/gui/loading/
+#    -> Приоритет: Критический (100)
+# 2. Точно так же можно пометить шрифт в resources/fonts/ui.ttf -> 100.
+# 3. Используйте картинку прямо в экране загрузки ресурсов — она прогрузится первой!
+on resource download start:
+	open screen "loading_screen" to player no dim:
+		image "myserver:textures/gui/loading/bg.png" at 0 0 fullscreen layer 0
+		text "&bЗагрузка ресурсов... %resource_download_percent%%" at 0 70 anchor center font "fonts/ui.ttf" shadow layer 2`,
+      en: `# 1. In Studio Explorer, right-click the folder:
+#    resources/assets/myserver/textures/gui/loading/
+#    -> Priority: Critical (100)
+# 2. Optionally mark a font in resources/fonts/ui.ttf -> 100 as well.
+# 3. Use the texture directly in your loading screen — it downloads and renders first!
+on resource download start:
+	open screen "loading_screen" to player no dim:
+		image "myserver:textures/gui/loading/bg.png" at 0 0 fullscreen layer 0
+		text "&bDownloading resources... %resource_download_percent%%" at 0 70 anchor center font "fonts/ui.ttf" shadow layer 2`
+    },
+    since: "1.5.8", related: ["event-resource-download-reload", "cfg-resourceCacheMode", "cfg-resources-cache", "vanilla-ui-hud-v140"]
   }
   ]
 };

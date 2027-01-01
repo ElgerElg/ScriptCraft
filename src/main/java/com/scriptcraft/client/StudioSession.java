@@ -102,6 +102,7 @@ public final class StudioSession {
     /** Полное дерево проекта, персистентные блокировки и корзина .trash/ (Explorer 2.0). */
     public static List<StudioExplorerPacket.TreeItem> projectTree = List.of();
     public static final Map<String, StudioExplorerPacket.LockInfo> explorerLocks = new LinkedHashMap<>();
+    public static final Map<String, Integer> resourcePriorities = new LinkedHashMap<>();
     public static final List<StudioExplorerPacket.RangeLockInfo> rangeLocks = new ArrayList<>();
     public static List<StudioExplorerPacket.TrashItem> explorerTrash = List.of();
     public static boolean canAdminUnlock = false;
@@ -361,6 +362,28 @@ public final class StudioSession {
         }
     }
 
+    /** Прямой приоритет загрузки, заданный на конкретный файл/папку в resources/ (0 = не задан). */
+    public static int directResourcePriority(String explorerPath) {
+        if (explorerPath == null || explorerPath.isEmpty()) return 0;
+        String norm = explorerPath.replace('\\', '/').toLowerCase(java.util.Locale.ROOT);
+        Integer v = resourcePriorities.get(norm);
+        return v != null ? v : 0;
+    }
+
+    /** Эффективный приоритет загрузки (прямой или унаследованный от родительской папки в resources/). */
+    public static int effectiveResourcePriority(String explorerPath) {
+        if (explorerPath == null || explorerPath.isEmpty() || resourcePriorities.isEmpty()) return 0;
+        String cur = explorerPath.replace('\\', '/').toLowerCase(java.util.Locale.ROOT);
+        while (!cur.isEmpty()) {
+            Integer v = resourcePriorities.get(cur);
+            if (v != null && v > 0) return v;
+            int sl = cur.lastIndexOf('/');
+            if (sl <= 0) break;
+            cur = cur.substring(0, sl);
+        }
+        return 0;
+    }
+
     public static void acceptExplorerTree(StudioExplorerPacket.TreeSnapshot snap) {
         if (snap == null) return;
         projectTree = List.copyOf(snap.items());
@@ -374,6 +397,10 @@ public final class StudioSession {
         }
         explorerTrash = List.copyOf(snap.trash());
         canAdminUnlock = snap.canAdminUnlock();
+        resourcePriorities.clear();
+        if (snap.resourcePriorities() != null) {
+            resourcePriorities.putAll(snap.resourcePriorities());
+        }
         java.util.Set<String> valid = new java.util.HashSet<>(projectTree.size());
         for (StudioExplorerPacket.TreeItem it : projectTree) {
             valid.add(it.path());

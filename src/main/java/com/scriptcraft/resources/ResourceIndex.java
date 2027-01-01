@@ -37,7 +37,10 @@ public final class ResourceIndex {
     /** Для шрифтов (.ttf/.otf) допускаются заглавные буквы и папка fonts/, т.к. они загружаются напрямую через STBTruetype. */
     private static final Pattern SAFE_FONT_PATH = Pattern.compile("(?:assets|fonts)/[A-Za-z0-9_.\\-/]+\\.(?i:ttf|otf)");
 
-    public record Entry(String path, String sha1, byte[] data) {
+    public record Entry(String path, String sha1, byte[] data, int priority) {
+        public Entry(String path, String sha1, byte[] data) {
+            this(path, sha1, data, 0);
+        }
     }
 
     private static volatile Map<String, Entry> entries = Map.of();
@@ -178,8 +181,9 @@ public final class ResourceIndex {
      * @return null при успехе или текст ошибки (тогда индекс пуст и ничего не раздаётся)
      */
     public static synchronized String rescan() {
+        ResourcePriorities.reload();
         Path root = ModPaths.resources();
-        Map<String, Entry> map = new LinkedHashMap<>();
+        Map<String, Entry> rawMap = new LinkedHashMap<>();
         long total = 0;
         long limit = ScriptCraftConfig.maxResourceSizeMb() * 1024L * 1024L;
         for (Path dir : new Path[]{root.resolve("assets"), root.resolve("fonts")}) {
@@ -201,16 +205,16 @@ public final class ResourceIndex {
                     ScriptCraft.LOGGER.warn("[ScriptCraft] Ресурс пропущен (недопустимые символы в имени, нужны латиница/цифры/_.-): {}", rel);
                     continue;
                 }
-                if (map.containsKey(canonical)) {
+                if (rawMap.containsKey(canonical)) {
                     // При коллизии регистра на Linux приоритет у уже лежащего точного lowercase-файла
                     if (!rel.equals(canonical)) {
                         ScriptCraft.LOGGER.warn("[ScriptCraft] Ресурс '{}' пропущен: уже есть файл с тем же именем в нижнем регистре '{}'", rel, canonical);
                         continue;
                     }
-                    Entry prev = map.get(canonical);
+                    Entry prev = rawMap.get(canonical);
                     total -= prev.data().length;
                 }
-                if (map.size() >= ResourceManifestPacket.MAX_ENTRIES) {
+                if (rawMap.size() >= ResourceManifestPacket.MAX_ENTRIES) {
                     return fail("too many files (max " + ResourceManifestPacket.MAX_ENTRIES + ")");
                 }
                 try {
@@ -219,15 +223,28 @@ public final class ResourceIndex {
                     if (total > limit) {
                         return fail("assets > maxResourceSizeMb (" + ScriptCraftConfig.maxResourceSizeMb() + " MB)");
                     }
-                    map.put(canonical, new Entry(canonical, sha1(data), data));
+                    int prio = ResourcePriorities.priorityFor(canonical);
+                    rawMap.put(canonical, new Entry(canonical, sha1(data), data, prio));
                 } catch (IOException e) {
                     ScriptCraft.LOGGER.warn("[ScriptCraft] Не удалось прочитать ресурс {}: {}", rel, e.toString());
                 }
             }
         }
+        // Сортируем по убыванию приоритета скачивания, затем по пути (приоритетные файлы уходят клиентам первыми!)
+        List<Entry> sorted = new ArrayList<>(rawMap.values());
+        sorted.sort((a, b) -> {
+            int cmp = Integer.compare(b.priority(), a.priority());
+            return cmp != 0 ? cmp : a.path().compareTo(b.path());
+        });
+        Map<String, Entry> map = new LinkedHashMap<>(sorted.size() * 2);
+        int priorityCount = 0;
+        for (Entry e : sorted) {
+            map.put(e.path(), e);
+            if (e.priority() > 0) priorityCount++;
+        }
         entries = Collections.unmodifiableMap(map);
         totalBytes = total;
-        ScriptCraft.LOGGER.info("[ScriptCraft] Ресурсы для клиентов: {} файлов, {} КБ", map.size(), total / 1024);
+        ScriptCraft.LOGGER.info("[ScriptCraft] Ресурсы для клиентов: {} файлов ({} с приоритетом), {} КБ", map.size(), priorityCount, total / 1024);
         return null;
     }
 
@@ -249,7 +266,7 @@ public final class ResourceIndex {
     public static List<ResourceManifestPacket.Entry> manifestEntries() {
         List<ResourceManifestPacket.Entry> list = new ArrayList<>(entries.size());
         for (Entry e : entries.values()) {
-            list.add(new ResourceManifestPacket.Entry(e.path(), e.sha1(), e.data().length));
+            list.add(new ResourceManifestPacket.Entry(e.path(), e.sha1(), e.data().length, e.priority()));
         }
         return list;
     }

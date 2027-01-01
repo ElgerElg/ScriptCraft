@@ -83,7 +83,10 @@ public final class StudioAnimModel {
         BEND_ANG("bend", "Bend °", true, 0xFFEC4899, 5f),
         SCALE_X("scaleX", "Scale X", false, 0xFFEF4444, 0.05f),
         SCALE_Y("scaleY", "Scale Y", false, 0xFF22C55E, 0.05f),
-        SCALE_Z("scaleZ", "Scale Z", false, 0xFF3B82F6, 0.05f);
+        SCALE_Z("scaleZ", "Scale Z", false, 0xFF3B82F6, 0.05f),
+        PIVOT_X("pivotX", "Pivot X", false, 0xFFF59E0B, 0.5f),
+        PIVOT_Y("pivotY", "Pivot Y", false, 0xFF10B981, 0.5f),
+        PIVOT_Z("pivotZ", "Pivot Z", false, 0xFF38BDF8, 0.5f);
 
         public final String jsonKey;
         public final String shortLabel;
@@ -107,6 +110,10 @@ public final class StudioAnimModel {
             return this == SCALE_X || this == SCALE_Y || this == SCALE_Z;
         }
 
+        public boolean isPivot() {
+            return this == PIVOT_X || this == PIVOT_Y || this == PIVOT_Z;
+        }
+
         public float defaultValue() {
             return isScale() ? 1.0f : 0.0f;
         }
@@ -126,6 +133,9 @@ public final class StudioAnimModel {
                 case "scalex", "scale_x", "sx" -> SCALE_X;
                 case "scaley", "scale_y", "sy" -> SCALE_Y;
                 case "scalez", "scale_z", "sz" -> SCALE_Z;
+                case "pivotx", "pivot_x", "pvx" -> PIVOT_X;
+                case "pivoty", "pivot_y", "pvy" -> PIVOT_Y;
+                case "pivotz", "pivot_z", "pvz" -> PIVOT_Z;
                 default -> null;
             };
         }
@@ -289,6 +299,8 @@ public final class StudioAnimModel {
         public String nextAnimation = "";
         /** Длительность кроссфейд-перехода в тиках к {@link #nextAnimation}. */
         public int transitionTicks = 6;
+        /** Ведёт ли поворот и сдвиг торса за собой голову и руки (иерархия верхней части тела, v1.5.8). */
+        public boolean torsoParenting = false;
         public UUID uuid = UUID.randomUUID();
 
         private final EnumMap<BoneId, EnumMap<Channel, TreeMap<Integer, KeyPoint>>> tracks = new EnumMap<>(BoneId.class);
@@ -730,6 +742,107 @@ public final class StudioAnimModel {
                     + (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
         }
 
+        public boolean hasPivotKeys(BoneId bone) {
+            return hasKeys(bone, Channel.PIVOT_X) || hasKeys(bone, Channel.PIVOT_Y) || hasKeys(bone, Channel.PIVOT_Z);
+        }
+
+        public boolean hasTorsoTransformKeys() {
+            return hasKeys(BoneId.TORSO, Channel.ROT_X) || hasKeys(BoneId.TORSO, Channel.ROT_Y) || hasKeys(BoneId.TORSO, Channel.ROT_Z)
+                    || hasKeys(BoneId.TORSO, Channel.POS_X) || hasKeys(BoneId.TORSO, Channel.POS_Y) || hasKeys(BoneId.TORSO, Channel.POS_Z)
+                    || hasPivotKeys(BoneId.TORSO);
+        }
+
+        /**
+         * Вычисляет итоговую позицию (в единицах движка) и поворот (в радианах ZYX) для кости с учётом:
+         * 1) пользовательского центра вращения (Pivot X/Y/Z: {@code Translate(T + P) * R * Translate(-P)});
+         * 2) иерархии торса ({@link #torsoParenting}): если включено, голова и руки наследуют поворот и сдвиг торса!
+         * Возвращает {@code [engineX, engineY, engineZ, rotXRad, rotYRad, rotZRad, posActive(0|1), rotActive(0|1)]}.
+         */
+        public float[] evalComposedTransform(BoneId bone, float tick) {
+            boolean ownPos = hasKeys(bone, Channel.POS_X) || hasKeys(bone, Channel.POS_Y) || hasKeys(bone, Channel.POS_Z);
+            boolean ownRot = hasKeys(bone, Channel.ROT_X) || hasKeys(bone, Channel.ROT_Y) || hasKeys(bone, Channel.ROT_Z);
+            boolean ownPivot = hasPivotKeys(bone);
+            boolean inheritTorso = torsoParenting
+                    && (bone == BoneId.HEAD || bone == BoneId.RIGHT_ARM || bone == BoneId.LEFT_ARM)
+                    && hasTorsoTransformKeys();
+
+            float rx = ownRot ? (float) Math.toRadians(eval(bone, Channel.ROT_X, tick)) : 0f;
+            float ry = ownRot ? (float) Math.toRadians(eval(bone, Channel.ROT_Y, tick)) : 0f;
+            float rz = ownRot ? (float) Math.toRadians(eval(bone, Channel.ROT_Z, tick)) : 0f;
+
+            if (bone == BoneId.BODY) {
+                float ex = ownPos ? uiPosToEngine(BoneId.BODY, Channel.POS_X, eval(BoneId.BODY, Channel.POS_X, tick), 0f) : 0f;
+                float ey = ownPos ? uiPosToEngine(BoneId.BODY, Channel.POS_Y, eval(BoneId.BODY, Channel.POS_Y, tick), 0f) : 0f;
+                float ez = ownPos ? uiPosToEngine(BoneId.BODY, Channel.POS_Z, eval(BoneId.BODY, Channel.POS_Z, tick), 0f) : 0f;
+                if (ownPivot && ownRot) {
+                    float px = uiPosToEngine(BoneId.BODY, Channel.POS_X, eval(BoneId.BODY, Channel.PIVOT_X, tick), 0f);
+                    float py = uiPosToEngine(BoneId.BODY, Channel.POS_Y, eval(BoneId.BODY, Channel.PIVOT_Y, tick), 0f);
+                    float pz = uiPosToEngine(BoneId.BODY, Channel.POS_Z, eval(BoneId.BODY, Channel.PIVOT_Z, tick), 0f);
+                    org.joml.Matrix4f m = new org.joml.Matrix4f()
+                            .translate(ex + px, ey + py, ez + pz)
+                            .rotateZ(rz).rotateY(ry).rotateX(rx)
+                            .translate(-px, -py, -pz);
+                    ex = m.m30();
+                    ey = m.m31();
+                    ez = m.m32();
+                }
+                boolean posAct = ownPos || (ownPivot && ownRot);
+                return new float[]{ex, ey, ez, rx, ry, rz, posAct ? 1f : 0f, ownRot ? 1f : 0f};
+            }
+
+            float tx = ownPos ? uiPosToEngine(bone, Channel.POS_X, eval(bone, Channel.POS_X, tick), bone.defX) : bone.defX;
+            float ty = ownPos ? uiPosToEngine(bone, Channel.POS_Y, eval(bone, Channel.POS_Y, tick), bone.defY) : bone.defY;
+            float tz = ownPos ? uiPosToEngine(bone, Channel.POS_Z, eval(bone, Channel.POS_Z, tick), bone.defZ) : bone.defZ;
+
+            float px = ownPivot ? eval(bone, Channel.PIVOT_X, tick) : 0f;
+            float py = ownPivot ? -eval(bone, Channel.PIVOT_Y, tick) : 0f;
+            float pz = ownPivot ? eval(bone, Channel.PIVOT_Z, tick) : 0f;
+
+            org.joml.Matrix4f selfM = new org.joml.Matrix4f()
+                    .translate(tx + px, ty + py, tz + pz)
+                    .rotateZ(rz).rotateY(ry).rotateX(rx)
+                    .translate(-px, -py, -pz);
+
+            if (inheritTorso) {
+                float ttx = uiPosToEngine(BoneId.TORSO, Channel.POS_X, eval(BoneId.TORSO, Channel.POS_X, tick), 0f);
+                float tty = uiPosToEngine(BoneId.TORSO, Channel.POS_Y, eval(BoneId.TORSO, Channel.POS_Y, tick), 0f);
+                float ttz = uiPosToEngine(BoneId.TORSO, Channel.POS_Z, eval(BoneId.TORSO, Channel.POS_Z, tick), 0f);
+                float trx = (float) Math.toRadians(eval(BoneId.TORSO, Channel.ROT_X, tick));
+                float tryy = (float) Math.toRadians(eval(BoneId.TORSO, Channel.ROT_Y, tick));
+                float trz = (float) Math.toRadians(eval(BoneId.TORSO, Channel.ROT_Z, tick));
+                boolean tPiv = hasPivotKeys(BoneId.TORSO);
+                float tpx = tPiv ? eval(BoneId.TORSO, Channel.PIVOT_X, tick) : 0f;
+                float tpy = tPiv ? -eval(BoneId.TORSO, Channel.PIVOT_Y, tick) : 0f;
+                float tpz = tPiv ? eval(BoneId.TORSO, Channel.PIVOT_Z, tick) : 0f;
+                org.joml.Matrix4f torsoM = new org.joml.Matrix4f()
+                        .translate(ttx + tpx, tty + tpy, ttz + tpz)
+                        .rotateZ(trz).rotateY(tryy).rotateX(trx)
+                        .translate(-tpx, -tpy, -tpz);
+                torsoM.mul(selfM, selfM);
+            }
+
+            float[] eul = extractEulerZYX(selfM);
+            boolean posAct = ownPos || (ownPivot && ownRot) || inheritTorso;
+            boolean rotAct = ownRot || inheritTorso;
+            return new float[]{selfM.m30(), selfM.m31(), selfM.m32(), eul[0], eul[1], eul[2], posAct ? 1f : 0f, rotAct ? 1f : 0f};
+        }
+
+        /** Извлекает точные углы Эйлера (rx, ry, rz) в радианах из матрицы порядка R = Rz * Ry * Rx. */
+        public static float[] extractEulerZYX(org.joml.Matrix4f m) {
+            float sinY = Math.max(-1f, Math.min(1f, -m.m02()));
+            float ry = (float) Math.asin(sinY);
+            float cosY = (float) Math.cos(ry);
+            float rx, rz;
+            if (Math.abs(cosY) > 1e-4f) {
+                rx = (float) Math.atan2(m.m12(), m.m22());
+                rz = (float) Math.atan2(m.m01(), m.m00());
+            } else {
+                rx = (float) Math.atan2(-m.m21(), m.m11());
+                rz = 0f;
+            }
+            return new float[]{rx, ry, rz};
+        }
+
         public boolean hasAnyScaleKeys() {
             for (BoneId b : BoneId.values()) {
                 if (hasKeys(b, Channel.SCALE_X) || hasKeys(b, Channel.SCALE_Y) || hasKeys(b, Channel.SCALE_Z)) {
@@ -800,7 +913,7 @@ public final class StudioAnimModel {
 
         private static float mirrorSign(Channel ch) {
             return switch (ch) {
-                case ROT_Y, ROT_Z, POS_X, BEND_DIR -> -1f;
+                case ROT_Y, ROT_Z, POS_X, BEND_DIR, PIVOT_X -> -1f;
                 default -> 1f;
             };
         }
@@ -1018,6 +1131,9 @@ public final class StudioAnimModel {
             emote.addProperty("nextAnimation", doc.nextAnimation.strip());
             emote.addProperty("transitionTicks", Math.max(0, Math.min(100, doc.transitionTicks)));
         }
+        if (doc.torsoParenting) {
+            emote.addProperty("torsoParenting", true);
+        }
         emote.addProperty("nsfw", false);
         emote.addProperty("degrees", true);
 
@@ -1032,7 +1148,7 @@ public final class StudioAnimModel {
                     m.addProperty("turn", 0);
                     JsonObject partObj = new JsonObject();
                     float rawVal;
-                    if (ch.angle || ch.isScale()) {
+                    if (ch.angle || ch.isScale() || ch.isPivot()) {
                         rawVal = kp.value;
                     } else {
                         float def = ch == Channel.POS_X ? bone.defX : (ch == Channel.POS_Y ? bone.defY : bone.defZ);
@@ -1219,6 +1335,7 @@ public final class StudioAnimModel {
                     ? emote.get("nextAnimation").getAsString().strip() : "";
             out.transitionTicks = emote.has("transitionTicks") && emote.get("transitionTicks").isJsonPrimitive()
                     ? Math.max(0, Math.min(100, emote.get("transitionTicks").getAsInt())) : 6;
+            out.torsoParenting = emote.has("torsoParenting") && readBool(emote.get("torsoParenting"), false);
 
             if (emote.has("moves") && emote.get("moves").isJsonArray()) {
                 for (JsonElement el : emote.getAsJsonArray("moves")) {
@@ -1249,7 +1366,7 @@ public final class StudioAnimModel {
                                 if (turn != 0 && !ch.isBend()) {
                                     v += turn * 360f;
                                 }
-                            } else if (!ch.isScale()) {
+                            } else if (!ch.isScale() && !ch.isPivot()) {
                                 float def = ch == Channel.POS_X ? bone.defX : (ch == Channel.POS_Y ? bone.defY : bone.defZ);
                                 v = enginePosToUi(bone, ch, v, def);
                             }

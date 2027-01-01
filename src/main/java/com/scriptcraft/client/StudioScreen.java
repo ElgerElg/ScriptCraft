@@ -521,7 +521,11 @@ public class StudioScreen extends Screen {
 
         tip = null;
         preview = null;
-        g.fillGradient(0, 0, this.width, this.height, withAlpha(0x78070B12, openT), withAlpha(0x96090D16, openT));
+        boolean animWorldBg = !settings && StudioSession.ANIMATOR.equals(StudioSession.active)
+                && StudioAnimEditor.isWorldBackdropActive() && !StudioSession.minimized;
+        if (!animWorldBg) {
+            g.fillGradient(0, 0, this.width, this.height, withAlpha(0x78070B12, openT), withAlpha(0x96090D16, openT));
+        }
 
         float uiScale = studioUiScale();
         int mouseX = Math.round(rawMouseX / uiScale);
@@ -545,17 +549,23 @@ public class StudioScreen extends Screen {
         g.pose().translate(0, slideY, 0);
         try {
 
-        // Тень и NanoVG-корпус окна студии
+        // Тень и NanoVG-корпус окна студии (в режиме «Фон: Мир» аниматора оставляем живой 3D-мир за окном прозрачным!)
         float winRad = StudioSession.maximized ? 0f : 7.0f;
-        if (!StudioSession.maximized && !StudioSession.minimized) {
-            NanoVgEngine.nvgDropShadow(g, px, py, pw, ph, winRad, 11f, 3.5f, withAlpha(0x88000000, openT));
-        }
-        if (winRad > 0f) {
-            NanoVgEngine.nvgFillRoundedGradient(g, px, py, pw, ph, winRad, StudioTheme.winTop(), StudioTheme.winBot(), false);
-            NanoVgEngine.nvgStrokeRoundedRect(g, px, py, pw, ph, winRad, 1.1f, EDGE_HOT, EDGE);
+        if (animWorldBg) {
+            int headerH = TITLE + MENU_H + 2;
+            g.fillGradient(px, py, px + pw, py + headerH, StudioTheme.winTop(), StudioTheme.winBot());
+            border(g, px, py, pw, headerH, EDGE);
         } else {
-            g.fillGradient(px, py, px + pw, py + ph, StudioTheme.winTop(), StudioTheme.winBot());
-            border(g, px, py, pw, ph, EDGE);
+            if (!StudioSession.maximized && !StudioSession.minimized) {
+                NanoVgEngine.nvgDropShadow(g, px, py, pw, ph, winRad, 11f, 3.5f, withAlpha(0x88000000, openT));
+            }
+            if (winRad > 0f) {
+                NanoVgEngine.nvgFillRoundedGradient(g, px, py, pw, ph, winRad, StudioTheme.winTop(), StudioTheme.winBot(), false);
+                NanoVgEngine.nvgStrokeRoundedRect(g, px, py, pw, ph, winRad, 1.1f, EDGE_HOT, EDGE);
+            } else {
+                g.fillGradient(px, py, px + pw, py + ph, StudioTheme.winTop(), StudioTheme.winBot());
+                border(g, px, py, pw, ph, EDGE);
+            }
         }
         // Световая градиентная полоса сверху окна
         NanoVgEngine.nvgFillRoundedGradient(g, px + (winRad > 0f ? 6 : 0), py, Math.max(10, pw - (winRad > 0f ? 12 : 0)), 1.6f, 0.8f,
@@ -3597,6 +3607,31 @@ public class StudioScreen extends Screen {
                     rightLim = animX - 2;
                 }
 
+                // Индикатор приоритета загрузки ресурса (★100 / ▲50) для файлов и папок в resources/assets|fonts
+                if (com.scriptcraft.resources.ResourcePriorities.isEligibleExplorerPath(full)) {
+                    int directPrio = StudioSession.directResourcePriority(full);
+                    int effPrio = directPrio > 0 ? directPrio : StudioSession.effectiveResourcePriority(full);
+                    if (effPrio > 0) {
+                        String prioBadge = (effPrio >= 80 ? "★" : "▲") + effPrio;
+                        int bw = this.font.width(prioBadge) + 2;
+                        if (rightLim - bw > paneX + indentPx + 20) {
+                            rightLim -= bw;
+                            int pCol = directPrio > 0
+                                    ? (effPrio >= 80 ? GOLD : (effPrio >= 30 ? ACCENT : GREEN))
+                                    : 0x888A96AA;
+                            g.drawString(this.font, prioBadge, rightLim + 1, ry + 3, pCol, false);
+                            if (hover(mx, my, rightLim, ry + 1, bw, 12) && my < listBottom) {
+                                boolean ru = "ru".equals(Messages.language());
+                                tip = directPrio > 0
+                                        ? (ru ? "Приоритет загрузки: " + effPrio + " (скачивается первым)" : "Download priority: " + effPrio + " (downloads first)")
+                                        : (ru ? "Унаследованный приоритет загрузки: " + effPrio : "Inherited download priority: " + effPrio);
+                                tipX = mx + 8;
+                                tipY = my + 12;
+                            }
+                        }
+                    }
+                }
+
                 // Индикатор блокировки файла/папки или заблокированных полей внутри (🔒)
                 StudioExplorerPacket.LockInfo directLock = StudioSession.explorerLocks.get(full);
                 StudioExplorerPacket.LockInfo effLock = directLock != null ? directLock : StudioSession.findLock(full);
@@ -4498,7 +4533,10 @@ public class StudioScreen extends Screen {
 
     private void renderNameBox(GuiGraphics g) {
         String hint = "mkdir".equals(namingMode) ? Messages.get("studio.exp.folder_name")
-                : ("rename".equals(namingMode) ? Messages.get("studio.exp.rename") : Messages.get("studio.new_name"));
+                : ("rename".equals(namingMode) ? Messages.get("studio.exp.rename")
+                : ("res_prio".equals(namingMode)
+                ? ("ru".equals(Messages.language()) ? "Приоритет загрузки (0–1000, 0 = сброс):" : "Download priority (0–1000, 0 = clear):")
+                : Messages.get("studio.new_name")));
         int w = 224;
         int h = 52;
         int x = px + (pw - w) / 2;
@@ -6990,6 +7028,30 @@ public class StudioScreen extends Screen {
                         StudioContextMenu.Icon.UNLOCK, StudioContextMenu.Tone.ACCENT));
             }
         }
+        if (singleSel && only != null && com.scriptcraft.resources.ResourcePriorities.isEligibleExplorerPath(only)) {
+            boolean ru = "ru".equals(Messages.language());
+            int curPrio = StudioSession.directResourcePriority(only);
+            list.add(StudioContextMenu.Entry.sep());
+            list.add(StudioContextMenu.Entry.item("prio:100",
+                    (ru ? "Приоритет: Критический (100)" : "Priority: Critical (100)") + (curPrio == 100 ? " ✓" : ""),
+                    ru ? "Загрузка" : "Loading",
+                    StudioContextMenu.Icon.PIN, StudioContextMenu.Tone.GOLD));
+            list.add(StudioContextMenu.Entry.item("prio:50",
+                    (ru ? "Приоритет: Высокий (50)" : "Priority: High (50)") + (curPrio == 50 ? " ✓" : ""), "",
+                    StudioContextMenu.Icon.MOVE_UP, StudioContextMenu.Tone.ACCENT));
+            list.add(StudioContextMenu.Entry.item("prio:10",
+                    (ru ? "Приоритет: Средний (10)" : "Priority: Medium (10)") + (curPrio == 10 ? " ✓" : ""), "",
+                    StudioContextMenu.Icon.MOVE_UP, StudioContextMenu.Tone.GREEN));
+            list.add(StudioContextMenu.Entry.item("prio:custom",
+                    ru ? "Приоритет: Своё число..." : "Priority: Custom number...",
+                    curPrio > 0 ? ("#" + curPrio) : "",
+                    StudioContextMenu.Icon.RENAME, StudioContextMenu.Tone.NORMAL));
+            if (curPrio > 0) {
+                list.add(StudioContextMenu.Entry.item("prio:0",
+                        ru ? "Сбросить приоритет (0)" : "Clear priority (0)", "",
+                        StudioContextMenu.Icon.DELETE, StudioContextMenu.Tone.NORMAL));
+            }
+        }
         if (singleSel && only != null) {
             list.add(StudioContextMenu.Entry.item("bookmark_toggle",
                     ClientUiSettings.isBookmarked(only) ? Messages.get("studio.bm.unpin") : Messages.get("studio.bm.pin"), "",
@@ -7044,6 +7106,23 @@ public class StudioScreen extends Screen {
             case "open_anim" -> {
                 if (StudioSession.selectedExplorerPath != null) {
                     openInAnimEditor(StudioSession.selectedExplorerPath);
+                }
+            }
+            case "prio:100", "prio:50", "prio:10", "prio:0" -> {
+                if (StudioSession.selectedExplorerPath != null) {
+                    String val = id.substring("prio:".length());
+                    ModNetwork.sendToServer(new StudioExplorerPacket.Action(
+                            StudioExplorerPacket.Kind.SET_RESOURCE_PRIORITY,
+                            StudioSession.selectedExplorerPath, val));
+                }
+            }
+            case "prio:custom" -> {
+                if (StudioSession.selectedExplorerPath != null) {
+                    naming = true;
+                    namingMode = "res_prio";
+                    renameTarget = StudioSession.selectedExplorerPath;
+                    int cur = StudioSession.directResourcePriority(renameTarget);
+                    nameField.setValue(cur > 0 ? Integer.toString(cur) : "100");
                 }
             }
             case "lock_toggle" -> toggleLockSelectedOrCurrent();
@@ -7410,6 +7489,18 @@ public class StudioScreen extends Screen {
         if ("mkdir".equals(namingMode)) {
             String rel = dir.isEmpty() ? raw : dir + "/" + raw;
             ModNetwork.sendToServer(new StudioExplorerPacket.Action(StudioExplorerPacket.Kind.MKDIR, rel, ""));
+            return;
+        }
+        if ("res_prio".equals(namingMode)) {
+            int val = 0;
+            try {
+                val = Integer.parseInt(raw.strip());
+            } catch (NumberFormatException ignored) {
+                val = 0;
+            }
+            ModNetwork.sendToServer(new StudioExplorerPacket.Action(
+                    StudioExplorerPacket.Kind.SET_RESOURCE_PRIORITY,
+                    renameTarget, Integer.toString(Math.max(0, Math.min(1000, val)))));
             return;
         }
         if ("rename".equals(namingMode)) {

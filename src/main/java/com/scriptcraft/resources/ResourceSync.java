@@ -102,7 +102,8 @@ public final class ResourceSync {
         if (ScriptCraftConfig.syncResourcesToClients()) {
             MinecraftServer srv = player.getServer();
             if (srv != null && !srv.isSingleplayerOwner(player.getGameProfile())) {
-                PENDING_LOGIN_MANIFEST.put(player.getUUID(), srv.getTickCount() + LOGIN_MANIFEST_DELAY_TICKS);
+                int delay = ResourcePriorities.hasAnyPriority() ? 4 : LOGIN_MANIFEST_DELAY_TICKS;
+                PENDING_LOGIN_MANIFEST.put(player.getUUID(), srv.getTickCount() + delay);
             } else {
                 com.scriptcraft.network.ResourceManifestPacket.sendChunkedToClient(player, ResourceIndex.manifestEntries());
             }
@@ -144,11 +145,16 @@ public final class ResourceSync {
         int files = 0;
         long totalReqBytes = 0L;
         String firstFile = "";
+        java.util.List<ResourceIndex.Entry> ordered = new java.util.ArrayList<>();
         for (String path : new LinkedHashSet<>(paths)) {
             ResourceIndex.Entry e = index.get(path);
-            if (e == null) {
-                continue;
+            if (e != null) {
+                ordered.add(e);
             }
+        }
+        // Гарантируем отправку приоритетных файлов (экраны загрузки, иконки, шрифты) строго первыми!
+        ordered.sort((a, b) -> Integer.compare(b.priority(), a.priority()));
+        for (ResourceIndex.Entry e : ordered) {
             files++;
             byte[] data = e.data();
             totalReqBytes += data.length;
